@@ -9,6 +9,13 @@ A fixed sliding-window mask contracts over the number of unmasked keys per query
 extent—sets the score, softmax and attend coefficients. Fixed masks without a derivable visibility law reject rather
 than inheriting the full key count.
 
+## 2026-10-15 — Feature reductions inherit fixed-linear-map scaling
+
+Let N be the product of the reduced feature extents. Under the fixed-linear-map coordinate-independence reading, a
+mean has coefficients 1/N, so its forward scale contracts by N^-1/2 and its per-coordinate VJP by N^-1. A sum has
+unit coefficients, so its forward scale grows by N^1/2 and its VJP is unchanged. Keeping size-one output axes does
+not change these rules.
+
 ## 2026-10-14 — Conditional capture alternatives do not change coefficients
 
 The earlier obstruction handling was unsound: its diffuse-law premise was not accepted, yet it removed the capture

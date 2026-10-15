@@ -3,6 +3,10 @@
   boolean and 0/-inf masks lower by executed values and run with exact value and gradient checks at changed extents;
   generated setup is checked for sliding-window attention, while unsupported visibility laws reject.
 
+- **P0.10.3 reductions (2026-10-15).** Feature means and sums use measured fixed-linear-map rules and execute through
+  permuted layouts with either `keepdim` setting; position means accept verified multi-axis layouts, and an unchanged
+  explicit dtype is exact.
+
 - **P0.10.3 separate attention projections (2026-10-15).** Unequal query/key/value feature widths and the shared
   packed bias's three slices execute exactly in GraphModel at both widths and layouts; primitive run and TP limit
   values and gradients are checked at both widths.

@@ -4764,7 +4764,7 @@ def test_empty_mean_dimensions_reject_all_axis_reduction(check, dim):
         def forward(self, x):
             return x.mean(dim=dim)
 
-    with pytest.raises(FrontendError, match="mean.*features"):
+    with pytest.raises(FrontendError, match="mean.*batch axis"):
         trace(Model, lambda _: (torch.randn(2, 3, 4),), (4, 8), {"x": "BTF"}, check=check)
 
 
@@ -5042,8 +5042,9 @@ def test_handlers_materialize_metadata_only_layout_inserted_position_selection(l
 
     inputs = (torch.randn(*shape),)
     if layout == "BTF" and operation in {"mean", "select", "slice_flatten"}:
-        error = "mean: mean requires" if operation == "mean" else "getitem: position selection requires"
-        with pytest.raises(FrontendError, match=error + " a canonical token layout"):
+        error = "mean: mean requires all position axes" if operation == "mean" \
+            else "getitem: position selection requires a canonical token layout"
+        with pytest.raises(FrontendError, match=error):
             trace(Model, lambda _: inputs, (4, 8), {"x": layout}, check=check)
         return
     traced = trace(Model, lambda _: inputs, (4, 8), {"x": layout}, check=check)
@@ -5103,7 +5104,7 @@ def test_getitem_none_combined_selection_values_shapes_gradients(selector, featu
 
     inputs = (torch.randn(2, 3, 4),)
     if reduce and not isinstance(selector, int):
-        with pytest.raises(FrontendError, match="mean: mean requires a canonical token layout"):
+        with pytest.raises(FrontendError, match="mean: mean requires all position axes"):
             trace(Model, lambda _: inputs, (4, 8), {"x": "BTF"}, check=False)
         return
     traced = trace(Model, lambda _: inputs, (4, 8), {"x": "BTF"}, check=False)
@@ -5111,7 +5112,7 @@ def test_getitem_none_combined_selection_values_shapes_gradients(selector, featu
 
 
 @pytest.mark.parametrize("keep", [False, True])
-def test_mean_multiple_position_axes_rejects(keep):
+def test_mean_multiple_position_axes_executes(keep):
     class Model(nn.Module):
         def __init__(self, width):
             super().__init__()
@@ -5120,8 +5121,8 @@ def test_mean_multiple_position_axes_rejects(keep):
             return x.mean((1, 2), keep).flatten(1)
 
     inputs = (torch.randn(2, 3, 5, 4),)
-    with pytest.raises(FrontendError, match="mean: mean requires a canonical token layout"):
-        trace(Model, lambda _: inputs, (4, 8), {"x": "BTTF"}, check=False)
+    traced = trace(Model, lambda _: inputs, (4, 8), {"x": "BTTF"}, check=True)
+    _assert_traced_input_gradient(traced, Model(8), inputs)
 
 
 @pytest.mark.parametrize("keepdim", [False, True])
@@ -5345,6 +5346,94 @@ def test_position_mean_equal_fixed_position_feature_sizes(keepdim):
     inputs = (torch.randn(2, 4, 4),)
     traced = trace(Model, lambda _: inputs, (4, 8), {"x": "BTF"})
     _assert_traced_input_gradient(traced, Model(8), inputs)
+
+
+@pytest.mark.parametrize("operation", ["mean", "sum"])
+@pytest.mark.parametrize("keepdim", [False, True])
+def test_feature_reduction_executes_values_and_gradients(operation, keepdim):
+    class Model(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.projection = nn.Linear(3, width)
+
+        def forward(self, x):
+            value = self.projection(x)
+            return getattr(value, operation)(-1, keepdim=keepdim)
+
+    inputs = (torch.randn(2, 4, 3),)
+    traced = trace(Model, lambda _: inputs, (4, 8), {"x": "BTF"}, check=True)
+    _assert_traced_input_gradient(traced, Model(8), inputs, width=8)
+    op = next(op for op in traced.graph.ops if op.kind == "feature_reduce")
+    assert op.attrs["operation"] == operation
+    assert op.attrs["keepdim"] is keepdim
+
+
+@pytest.mark.parametrize("operation", ["mean", "sum"])
+@pytest.mark.parametrize("keepdim", [False, True])
+def test_permuted_feature_reduction_executes_values_and_gradients(operation, keepdim):
+    class Model(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.width = width
+
+        def forward(self, x):
+            reduced = getattr(x, operation)(3, keepdim=keepdim)
+            return reduced.sum(1)
+
+    def inputs(model):
+        return (torch.randn(2, model.width, 3, 5),)
+
+    traced = trace(Model, inputs, (4, 8), {"x": "BFTF"}, check=True)
+    _assert_traced_input_gradient(traced, Model(8), inputs(Model(8)), width=8)
+    op = next(op for op in traced.graph.ops
+              if op.kind == "feature_reduce" and op.attrs["reduce_axes"] == (3,))
+    assert op.attrs["operation"] == operation
+    assert op.attrs["keepdim"] is keepdim
+    assert op.attrs["reduce_axes"] == (3,)
+    expected_layout = list(op.inputs[0].physical_layout)
+    if keepdim:
+        expected_layout[3] = op.output.dims[-1]
+    else:
+        expected_layout.pop(3)
+    assert op.output.physical_layout == tuple(expected_layout)
+
+
+def test_noncanonical_position_mean_and_exact_dtype_execute():
+    class Model(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.projection = nn.Linear(3, width)
+            self.downstream = nn.Linear(width, 2)
+
+        def forward(self, x):
+            return self.downstream(self.projection(x).mean((0, 2), dtype=x.dtype))
+
+    inputs = (torch.randn(5, 2, 7, 3),)
+    traced = trace(Model, lambda _: inputs, (4, 8), {"x": "TBTF"}, check=True)
+    _assert_traced_input_gradient(traced, Model(8), inputs, width=8)
+    op = next(op for op in traced.graph.ops if op.kind == "position_mean")
+    assert op.attrs["mean_axes"] == (0, 2)
+
+
+def test_reduction_missing_rules_reject_precisely():
+    class DtypeChange(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+
+        def forward(self, x):
+            return x.mean(-1, dtype=torch.float64)
+
+    class Maximum(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+
+        def forward(self, x):
+            return x.amax(1)
+
+    with pytest.raises(FrontendError, match="mean.*dtype must equal the input dtype"):
+        trace(DtypeChange, lambda _: (torch.randn(2, 3, 4),), (4, 8), {"x": "BTF"})
+    with pytest.raises(FrontendError, match="amax.*winner-dependent reduction and backward rule"):
+        trace(Maximum, lambda _: (torch.randn(2, 3, 4),), (4, 8), {"x": "BFT"})
 
 
 @pytest.mark.parametrize(("module", "function", "argument"), [

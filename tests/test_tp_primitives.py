@@ -377,10 +377,39 @@ def test_grouped_heads_limit(optimizer):
     assert_matches(cmp, 32, at_least=4)
 
 
+@pytest.mark.parametrize("operation", ["mean", "sum"])
+def test_feature_reduce_limit(operation):
+    from tensor_engine import Graph
+    from tensor_engine.tp.program import LimitModel
+
+    g = Graph()
+    width, one = g.dim("width", width=1), g.dim("one")
+    source = g.linear(g.input("x", g.dim("in"), encoding="dense"), width, "W_in")
+    reduced = g.feature_reduce(source, width, one, operation, operation, (2,), True)
+    g.loss(g.linear(reduced, g.dim("out"), "W_out"))
+    derivation = derive_for(g, SGD)
+    model = LimitModel(g, derivation, parameterize(derivation, SGD), SGD,
+                       {"in": 4, "width": 4, "one": 1, "out": 3}, virtual=4, sample=16, seed=0)
+    tokens = torch.zeros(2, 3, dtype=torch.long)
+    inputs = {"x": torch.randn(2, 3, 4, generator=torch.Generator().manual_seed(0))}
+    values = model.forward(tokens, inputs=inputs)
+    actual, expected = values[(operation, 0)], values[("W_in", 0)]
+    assert actual.shape == (2, 3, 1)
+    for exponent, term in expected.value.terms.items():
+        reduced_value = getattr(term.coef, operation)(-1, keepdim=True)
+        torch.testing.assert_close(actual.value.coef(exponent), reduced_value)
+    model.backward(tokens)
+    assert expected.grad is not None
+    for exponent, term in actual.grad.terms.items():
+        scale = expected.shape[-1] if operation == "mean" else 1
+        torch.testing.assert_close(expected.grad.coef(exponent), term.coef.expand(expected.shape) / scale)
+
+
 # ----- coverage: every registered primitive has a limit, and a value check against finite width ---------------------
 
 # Finite-width comparisons or explicit unsupported-layout rejection: kind -> test.
 VALUE_CHECKED = {
+    "feature_reduce": "test_feature_reduce_limit",
     "position_mean": "test_position_mean_limit",
     "spatial_pool": "test_spatial_pool_tp_physical_layout_matches_torch",
     "spatial_transform": "test_spatial_transform_tp_physical_layout_matches_torch",
