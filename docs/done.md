@@ -1,4 +1,8 @@
 # Done
+- **P0.10.1 lazy piecewise bounds (2026-10-15).** Parametric exploration linearises each `Envelope` only at an
+  uncovered point and guards that active piece, instead of constructing the global arrangement of every piece pair.
+  The verifier independently checks those guards; DeepSeek integration remains open.
+
 - **P0.10.1 regional reconstruction scaling (2026-10-15).** Exact incremental row-basis selection replaces a combinatorial tight-row search,
   and affine right-hand sides are solved once per coordinate rather than once per variable. The Adam-with-positions
   transformer family now reaches a verified five-region atlas; engine integration remains open.

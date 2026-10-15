@@ -17,7 +17,7 @@ from tensor_engine.parametric import (
     region_implies_nonnegative,
     verify_atlas,
 )
-from tensor_engine.exponents import Mono, mono_min
+from tensor_engine.exponents import Envelope, Mono, mono_min
 
 
 def affine(constant=0, *coefficients):
@@ -235,6 +235,36 @@ def test_piecewise_bound_refines_a_narrow_binding_cone():
                   if isinstance(certificate, RegionalCertificate)
                   and _contains(certificate.region, point)]
         assert values == [expected] * len(values) and values
+
+
+def test_piecewise_bound_only_refines_active_pieces(monkeypatch):
+    """Dominated envelope pieces do not create their global hyperplane arrangement."""
+    import tensor_engine.parametric as parametric
+
+    bound = Envelope(((Mono(), *(Mono.of(u=power) for power in range(1, 25))),))
+    family = ParametricFamily(
+        names=("x",), parameters=("u",),
+        rows=(ParametricRow({0: Fraction(1)}, bound),), pins=(), order=(0,),
+    )
+    solves = 0
+    original = parametric._solve_region
+
+    def measured(*args, **kwargs):
+        nonlocal solves
+        solves += 1
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(parametric, "_solve_region", measured)
+    atlas = explore(family)
+    assert verify_atlas(family, atlas) == []
+    assert [evaluate(certificate_primal(certificate)[0], (Fraction(3),))
+            for certificate in atlas.regions] == [Fraction(0)]
+    assert solves == 1
+
+    certificate = atlas.regions[0]
+    broken = replace(certificate, region=ParameterRegion())
+    assert "active piece is not guarded" in " ".join(
+        verify_atlas(family, replace(atlas, regions=(broken,))))
 
 
 def test_infeasible_and_unbounded_regions_are_certified():

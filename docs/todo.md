@@ -540,9 +540,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        normals, and the split tree stops on exact path implication; feasibility checks use exactly verified LP
        certificates. Independent disjunction groups are represented and checked exactly; exploration first certifies
        a regional relaxation map and recursively branches only when that map violates a group. Open: replacement of `_couplings`,
-       engine integration (Stage C): the 127-variable Adam-with-positions transformer family now explores in 11.7 s,
-       but a DeepSeek-V4 integration attempt did not return within four minutes, exceeded 750 MB, and was reverted; profile and
-       remove its piecewise/implication blow-up. Also open: the Lean lemma that a checked atlas covers every
+       engine integration (Stage C): the 127-variable Adam-with-positions transformer family now explores in 11.7 s.
+       Piecewise bounds are now refined lazily at their active pieces rather than by a global arrangement. A prior
+       DeepSeek-V4 integration attempt did not return within four minutes and exceeded 750 MB; integration, exact-content
+       implication caching, and DeepSeek Adam/Muon measurement remain open. Also open: the Lean lemma that a checked atlas covers every
        nonnegative rate vector and its regional stage maps are the complete branch union's lexicographic optimum and
        equal the exported envelope (Stage D). Then exercise shipped `derive_for` in the Lean comparison
        using its certificates, including an adversarial primitive that differs only on a narrow cone missed by the

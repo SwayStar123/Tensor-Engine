@@ -9,7 +9,7 @@ from math import gcd, lcm
 from .lp import (Polyhedron, exact_dual, infeasibility_witness, rational_point,
                  _solve_exact)
 from .exponents import Envelope, Mono
-from itertools import combinations, product
+from itertools import product
 
 Affine = tuple[Fraction, tuple[Fraction, ...]]
 Bound = Affine | Mono | Envelope
@@ -56,6 +56,32 @@ def _linear_bound(value: Bound, parameters: Sequence[str], point: Sequence[Fract
     return max(minima, key=lambda item: item[1])[0]
 
 
+def _bound_cell(value: Bound, parameters: Sequence[str], point: Sequence[Fraction]) -> tuple[Affine, ...]:
+    """Guards for one local linear piece of a symbolic bound."""
+    if not isinstance(value, Envelope):
+        return ()
+    groups = [[(_mono_affine(term, parameters), term.at(dict(zip(parameters, point))))
+               for term in group] for group in value.groups]
+    minima = [min(group, key=lambda item: item[1]) for group in groups]
+    winner_index = max(range(len(minima)), key=lambda index: minima[index][1])
+    winner = minima[winner_index][0]
+    guards = []
+    guards.extend(_affine_add(term, _affine_scale(-1, winner))
+                  for term, _ in groups[winner_index])
+    guards.extend(_affine_add(winner, _affine_scale(-1, minimum))
+                  for index, (minimum, _) in enumerate(minima) if index != winner_index)
+    return tuple(dict.fromkeys(_primitive(guard) for guard in guards if any(guard[1])))
+
+
+def _linear_cell(family: "ParametricFamily", point: Sequence[Fraction]) -> tuple["ParametricFamily", tuple[Affine, ...]]:
+    values = [row.bound for row in family.rows] + [pin.value for pin in family.pins]
+    values += [row.bound for group in family.disjunctions for branch in group for row in branch.rows]
+    values += [pin.value for group in family.disjunctions for branch in group for pin in branch.pins]
+    guards = tuple(dict.fromkeys(guard for value in values
+                                 for guard in _bound_cell(value, family.parameters, point)))
+    return _linear_family(family, point), guards
+
+
 def _linear_family(family: "ParametricFamily", point: Sequence[Fraction]) -> "ParametricFamily":
     row = lambda item: ParametricRow(item.form, _linear_bound(item.bound, family.parameters, point))
     pin = lambda item: ParametricPin(item.variable, _linear_bound(item.value, family.parameters, point))
@@ -65,21 +91,6 @@ def _linear_family(family: "ParametricFamily", point: Sequence[Fraction]) -> "Pa
                          for group in family.disjunctions)
     return ParametricFamily(family.names, family.parameters, tuple(row(item) for item in family.rows),
                             tuple(pin(item) for item in family.pins), family.order, disjunctions)
-
-
-def _envelope_splits(family: "ParametricFamily") -> tuple[Affine, ...]:
-    values = [row.bound for row in family.rows] + [pin.value for pin in family.pins]
-    values += [row.bound for group in family.disjunctions for branch in group for row in branch.rows]
-    values += [pin.value for group in family.disjunctions for branch in group for pin in branch.pins]
-    forms = []
-    for value in values:
-        if not isinstance(value, Envelope):
-            continue
-        terms = tuple(dict.fromkeys(term for group in value.groups for term in group))
-        for left, right in combinations(terms, 2):
-            forms.append(_affine_add(_mono_affine(left, family.parameters),
-                                     _affine_scale(-1, _mono_affine(right, family.parameters))))
-    return tuple(dict.fromkeys(form for form in forms if any(form[1])))
 
 
 def _has_symbolic_bounds(family: "ParametricFamily") -> bool:
@@ -491,11 +502,14 @@ def verify_atlas(family: ParametricFamily,
     for index, certificate in enumerate(certificates):
         checked_family = family
         if _has_symbolic_bounds(family):
-            point = _parameter_point(_region_inequalities(certificate.region), len(family.parameters))
+            point = _relative_interior(certificate.region, len(family.parameters))
             if point is None:
                 problems.append(f"region {index}: piecewise bound region has no representative point")
                 continue
-            checked_family = _linear_family(family, point)
+            checked_family, active = _linear_cell(family, point)
+            for guard in active:
+                if not region_implies_nonnegative(certificate.region, guard):
+                    problems.append(f"region {index}: active piece is not guarded throughout the region")
         problems.extend(f"region {index}: {problem}" for problem in _verify_status(checked_family, certificate))
     if not certificates:
         return problems + ["atlas does not cover the nonnegative parameter cone"]
@@ -553,6 +567,19 @@ def verify_atlas(family: ParametricFamily,
                 problems.append("atlas does not cover the nonnegative parameter cone")
                 return problems
     return problems
+
+
+def _relative_interior(region: ParameterRegion, dimensions: int) -> tuple[Fraction, ...] | None:
+    """Find a point away from every inequality that is not fixed by the region's equalities."""
+    equalities = ParameterRegion(equal=region.equal)
+    inequalities = _region_inequalities(equalities)
+    for form in region.nonnegative:
+        fixed = (region_implies_nonnegative(equalities, form)
+                 and region_implies_nonnegative(equalities, _affine_scale(-1, form)))
+        inequalities.append((tuple(-value for value in form[1]), form[0], not fixed))
+    inequalities.extend((tuple(-value for value in form[1]), form[0], True)
+                        for form in region.positive)
+    return _parameter_point(inequalities, dimensions)
 
 
 def _extend_row_basis(basis: dict[int, list[Fraction]], form: dict[int, Fraction], n: int) -> bool:
@@ -940,11 +967,8 @@ def _at(form: Affine, point: Sequence[Fraction]) -> Fraction:
 
 def explore(family: ParametricFamily) -> ParametricAtlas:
     """Discover exact regional bases until their guards cover the parameter orthant."""
-    splits = _envelope_splits(family)
-    if splits:
-        return _explore_piecewise(family, splits)
     if _has_symbolic_bounds(family):
-        family = _linear_family(family, (Fraction(0),) * len(family.parameters))
+        return _explore_symbolic(family)
     if family.disjunctions:
         return _explore_disjunction(family)
     k = len(family.parameters)
@@ -977,49 +1001,42 @@ def explore(family: ParametricFamily) -> ParametricAtlas:
     raise ValueError("could not cover the parameter cone")
 
 
-def _explore_piecewise(family: ParametricFamily, splits: tuple[Affine, ...]) -> ParametricAtlas:
-    """Refine only at comparisons occurring in piecewise bounds, then solve each resulting cell."""
+def _explore_symbolic(family: ParametricFamily) -> ParametricAtlas:
+    """Explore symbolic bounds one active cell at a time."""
     k = len(family.parameters)
     certificates: list[FamilyCertificate] = []
+    pending = [tuple(Fraction(0) for _ in range(k)), tuple(Fraction(1) for _ in range(k))]
     orthant = tuple(
-        (tuple(Fraction(-1) if i == j else Fraction(0) for i in range(k)), Fraction(0), False)
+        (tuple(Fraction(-1) if i == j else Fraction(0) for i in range(k)),
+         Fraction(0), False)
         for j in range(k)
     )
-
-    def build(index, path):
-        if not _strict_feasible(list(path)):
-            return AtlasEmpty()
-        if index < len(splits):
-            constant, coefficients = splits[index]
-            return AtlasSplit(
-                splits[index],
-                build(index + 1, path + ((coefficients, -constant, True),)),
-                build(index + 1, path + ((tuple(-x for x in coefficients), constant, False),
-                                         (coefficients, -constant, False))),
-                build(index + 1, path + ((tuple(-x for x in coefficients), constant, True),)),
-            )
-        point = _parameter_point(path, k)
-        if point is None:
-            return AtlasEmpty()
-        local = explore(_linear_family(family, point))
-        cell = _path_region(path[len(orthant):])
-        start = len(certificates)
+    while pending:
+        point = pending.pop()
+        if any(_point_in_region(certificate.region, point) for certificate in certificates):
+            continue
+        linear, guards = _linear_cell(family, point)
+        local = explore(linear)
         for certificate in local.regions:
+            if not _point_in_region(certificate.region, point):
+                continue
             region = certificate.region
-            narrowed = ParameterRegion(region.nonnegative + cell.nonnegative,
-                                       region.positive + cell.positive,
-                                       region.equal + cell.equal)
+            narrowed = ParameterRegion(tuple(dict.fromkeys(region.nonnegative + guards)),
+                                       region.positive, region.equal)
             certificates.append(replace(certificate, region=narrowed))
         forms = tuple(dict.fromkeys(
-            form for certificate in certificates[start:]
-            for form in certificate.region.nonnegative + certificate.region.positive
+            form for certificate in certificates
+            for form in certificate.region.nonnegative + certificate.region.positive + certificate.region.equal
             if form[0] or any(form[1])
         ))
-        return _split_tree(forms, certificates, k, path=path)
-
-    tree = build(0, orthant)
-    atlas = ParametricAtlas(tuple(certificates), tree)
-    problems = verify_atlas(family, atlas)
-    if problems:
-        raise ValueError("invalid explored piecewise atlas: " + "; ".join(problems))
-    return atlas
+        try:
+            tree = _split_tree(forms, certificates, k, path=orthant)
+        except _Uncovered as error:
+            pending.append(error.point)
+            continue
+        atlas = ParametricAtlas(tuple(certificates), tree)
+        problems = verify_atlas(family, atlas)
+        if problems:
+            raise ValueError("invalid explored symbolic atlas: " + "; ".join(problems))
+        return atlas
+    raise ValueError("could not cover the symbolic parameter cone")
