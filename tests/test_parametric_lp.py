@@ -370,3 +370,22 @@ def test_disjunctive_relaxation_certifies_a_narrow_cone_choice():
 
 def _affine_negative(form):
     return -form[0], tuple(-value for value in form[1])
+
+
+def test_redundant_tight_rows_reconstruct_the_full_affine_basis():
+    """Many repeated tight rows do not trigger a combinatorial basis search."""
+    variables = 20
+    rows = tuple(
+        ParametricRow({variable: Fraction(1)}, affine(0, 1))
+        for variable in range(variables)
+        for _ in range(5)
+    )
+    family = ParametricFamily(
+        tuple(f"x{i}" for i in range(variables)), ("u",), rows, (), tuple(range(variables)),
+    )
+    atlas = explore(family)
+    assert verify_atlas(family, atlas) == []
+    for certificate in atlas.regions:
+        primal = certificate_primal(certificate)
+        assert primal is not None
+        assert primal == (affine(0, 1),) * variables

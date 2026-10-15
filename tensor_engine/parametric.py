@@ -555,22 +555,25 @@ def verify_atlas(family: ParametricFamily,
     return problems
 
 
-def _rank(equations: Sequence[tuple[dict[int, Fraction], Fraction]], n: int) -> int:
-    matrix = [[form.get(i, Fraction(0)) for i in range(n)] for form, _ in equations]
-    rank = 0
-    for column in range(n):
-        pivot = next((row for row in range(rank, len(matrix)) if matrix[row][column]), None)
-        if pivot is None:
-            continue
-        matrix[rank], matrix[pivot] = matrix[pivot], matrix[rank]
-        scale = matrix[rank][column]
-        matrix[rank] = [value / scale for value in matrix[rank]]
-        for row in range(len(matrix)):
-            if row != rank and matrix[row][column]:
-                scale = matrix[row][column]
-                matrix[row] = [a - scale * b for a, b in zip(matrix[row], matrix[rank])]
-        rank += 1
-    return rank
+def _extend_row_basis(basis: dict[int, list[Fraction]], form: dict[int, Fraction], n: int) -> bool:
+    """Add a row to an exact echelon basis, returning whether it increased the rank."""
+    row = [form.get(column, Fraction(0)) for column in range(n)]
+    for pivot, existing in basis.items():
+        if row[pivot]:
+            scale = row[pivot]
+            row = [left - scale * right for left, right in zip(row, existing)]
+    pivot = next((column for column, value in enumerate(row) if value), None)
+    if pivot is None:
+        return False
+    scale = row[pivot]
+    row = [value / scale for value in row]
+    for existing in basis.values():
+        if existing[pivot]:
+            factor = existing[pivot]
+            for column in range(n):
+                existing[column] -= factor * row[column]
+    basis[pivot] = row
+    return True
 
 
 def _point_in_region(region: ParameterRegion, point: Sequence[Fraction]) -> bool:
@@ -666,33 +669,50 @@ def _solve_region(family: ParametricFamily, parameter: tuple[Fraction, ...]) -> 
         point = rational_point(rows, fixed, result.x)
 
     equations = [({pin.variable: Fraction(1)}, pin.value) for pin in family.pins]
+    fixed_forms = {pin.variable: pin.value for pin in family.pins}
+    stage_values = []
+    for target, dual in zip(family.order, duals):
+        combined = _combination([(row.form, Fraction(0)) for row in family.rows], dual)
+        combined[target] = combined.get(target, Fraction(0)) - 1
+        value = _affine_zero(len(parameter))
+        for row, multiplier in dual.items():
+            value = _affine_add(value, _affine_scale(multiplier, family.rows[row].bound))
+        for variable, coefficient in combined.items():
+            if variable in fixed_forms:
+                value = _affine_add(value, _affine_scale(-coefficient, fixed_forms[variable]))
+        stage_values.append(value)
+        fixed_forms[target] = value
+        equations.append(({target: Fraction(1)}, value))
     tight = [index for index, (form, bound) in enumerate(rows)
              if sum(value * point[i] for i, value in form.items()) == bound]
-    needed = n - _rank([(form, value[0]) for form, value in equations], n)
-    chosen = next((choice for choice in combinations(tight, needed)
-                   if _rank([(form, value[0]) for form, value in equations]
-                            + [rows[index] for index in choice], n) == n), None)
-    if chosen is None:
+    basis = {}
+    for form, _ in equations:
+        _extend_row_basis(basis, form, n)
+    chosen = []
+    for index in tight:
+        if _extend_row_basis(basis, rows[index][0], n):
+            chosen.append(index)
+        if len(basis) == n:
+            break
+    if len(basis) != n:
         raise ValueError(f"optimal face at {parameter} does not define a unique primal map")
     symbolic = equations + [(family.rows[index].form, family.rows[index].bound) for index in chosen]
-    primal = []
-    for variable in range(n):
-        values = []
-        for coordinate in range(len(family.parameters) + 1):
-            numeric = [(form, bound[0] if coordinate == 0 else bound[1][coordinate - 1])
-                       for form, bound in symbolic]
-            solution = _solve_exact(numeric, list(range(n)))
-            if solution is None:
-                raise ValueError("singular optimal basis")
-            values.append(solution[variable])
-        primal.append((values[0], tuple(values[1:])))
+    solutions = []
+    for coordinate in range(len(family.parameters) + 1):
+        numeric = [(form, bound[0] if coordinate == 0 else bound[1][coordinate - 1])
+                   for form, bound in symbolic]
+        solution = _solve_exact(numeric, list(range(n)))
+        if solution is None:
+            raise ValueError("singular optimal basis")
+        solutions.append(solution)
+    primal = [(solutions[0][variable], tuple(solution[variable] for solution in solutions[1:]))
+              for variable in range(n)]
     slacks = []
     for row in family.rows:
         used = _affine_zero(len(parameter))
         for variable, coefficient in row.form.items():
             used = _affine_add(used, _affine_scale(coefficient, primal[variable]))
         slacks.append(_affine_add(row.bound, _affine_scale(Fraction(-1), used)))
-    stage_values = tuple(primal[target] for target in family.order)
     guards = []
     for slack in slacks:
         if any(slack[1]):
@@ -700,7 +720,7 @@ def _solve_region(family: ParametricFamily, parameter: tuple[Fraction, ...]) -> 
         elif slack[0] < 0:
             raise ValueError(f"reconstructed map violates a constant row at {parameter}")
     return RegionalCertificate(ParameterRegion(nonnegative=tuple(dict.fromkeys(guards))), tuple(primal),
-                               tuple(duals), stage_values)
+                               tuple(duals), tuple(stage_values))
 
 
 def _path_inside_region(path, region: ParameterRegion) -> bool:

@@ -1,4 +1,8 @@
 # Done
+- **P0.10.1 regional reconstruction scaling (2026-10-15).** Exact incremental row-basis selection replaces a combinatorial tight-row search,
+  and affine right-hand sides are solved once per coordinate rather than once per variable. The Adam-with-positions
+  transformer family now reaches a verified five-region atlas; engine integration remains open.
+
 - **P0.10.1 parametric coverage scaling, partial (2026-10-15).** Regional guards contain only primitive
   parameter-dependent slacks, exact LP implication stops covered or empty split paths, and disjunction exploration
   certifies feasible regional relaxation maps before recursively branching. Engine integration remains open.
