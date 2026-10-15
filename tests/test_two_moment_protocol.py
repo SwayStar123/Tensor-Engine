@@ -3,6 +3,7 @@ import math
 import pytest
 import torch
 import experiments.two_moment_protocol as protocol
+from tensor_engine import Mono
 from experiments.two_moment_protocol import Estimates, Observation, estimate, fit_axes, observe, summarize_slopes
 
 
@@ -140,16 +141,16 @@ STATED_LAWS = {
 def test_normalization_uses_each_statistics_stated_law(monkeypatch):
     training = {
         "left": protocol.TrainingScale(
-            mean_gradient=protocol.Mono.of(tokens="1/4"),
-            token_noise=protocol.Mono.of(batch="-1/3", tokens="-1/5"),
-            first_moment="signal",
-            second_moment="signal",
+            mean_gradient=Mono.of(tokens="1/4"),
+            token_noise=Mono.of(batch="-1/3", tokens="-1/5"),
             axis_ranges=(("batch", 1, 2), ("tokens", 1, 2)),
+            mean_noise_ratio=2.0,
         ),
         "right": protocol.TrainingScale(
-            mean_gradient=protocol.Mono.of(batch="-2", tokens="-2"),
-            token_noise=protocol.Mono.of(batch="-1/5", tokens="-1/3"),
+            mean_gradient=Mono.of(batch="-2", tokens="-2"),
+            token_noise=Mono.of(batch="-1/5", tokens="-1/3"),
             axis_ranges=(("batch", 1, 2), ("tokens", 1, 2)),
+            mean_noise_ratio=0.5,
         ),
     }
     batches, durations = (4, 8), (16, 32)

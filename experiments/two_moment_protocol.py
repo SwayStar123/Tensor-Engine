@@ -11,7 +11,7 @@ from typing import Mapping, Sequence
 
 import torch
 
-from tensor_engine import ADAM, Mono, TrainingScale, derive_for, parameterize
+from tensor_engine import ADAM, TrainingScale, derive_for, parameterize
 from tensor_engine.model_zoo.models import mlp
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_optim import EngineOptimizer
@@ -67,17 +67,13 @@ def summarize_slopes(paired_slopes: torch.Tensor) -> SlopeReport:
     return SlopeReport(mean, intervals)
 
 
-def _training_scale() -> TrainingScale:
-    return TrainingScale(mean_gradient=Mono.of(tokens="-1/2"), token_noise=Mono(), axis_ranges=())
-
-
 def shipped_path(batch: int, duration: int,
                  training: TrainingScale | Mapping[str, TrainingScale] | None = None,
                  ) -> tuple[GraphModel, EngineOptimizer]:
     graph = mlp(depth=1, biases=False)
     derivation = derive_for(graph, ADAM)
     rules = parameterize(derivation, ADAM,
-                         training=_training_scale() if training is None else training)
+                         training=TrainingScale.weak_force() if training is None else training)
     ratios = {"width": 1.0, "batch": batch / DEFAULT_BATCHES[0],
               "tokens": duration / DEFAULT_DURATIONS[0]}
     model = GraphModel(graph, derivation, rules, Shape({"in": 3, "hidden": 4, "out": 2}, ratios, {})).double()
@@ -246,8 +242,12 @@ def _scale_factors(names: Sequence[str], batches: Sequence[int], durations: Sequ
     for batch in batches:
         for duration in durations:
             ratios = {"batch": batch / batches[0], "tokens": duration / durations[0]}
-            a = {name: scales[name].moments()[0].value(ratios) for name in names}
-            b = {name: scales[name].moments()[1].value(ratios) for name in names}
+            a, b = {}, {}
+            for name in names:
+                mono_a, mono_b, _, error = scales[name].moments()
+                if error is not None:
+                    raise ValueError(f"group {name}: {error}")
+                a[name], b[name] = mono_a.value(ratios), mono_b.value(ratios)
             sigma = {name: scales[name].token_noise.value(ratios) for name in names}
             # Force is quadratic in the stated first-moment scale a.
             row = [a[name] ** 2 for name in names]
@@ -272,7 +272,7 @@ def seed_result(seed: int, batches: Sequence[int] = DEFAULT_BATCHES,
     """
     rows, regime = [], []
     statistic_names = group_names = None
-    selected_training = _training_scale() if training is None else training
+    selected_training = TrainingScale.weak_force() if training is None else training
     for batch in batches:
         for duration in durations:
             result = observe(batch, duration, seed, repetitions, selected_training)
