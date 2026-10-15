@@ -298,3 +298,75 @@ def test_multiple_disjunctions_are_conjoined_and_certified():
                 if _contains(certificate.region, point)]
         assert maps
         assert [evaluate(primal[0], point) for primal in maps] == [expected] * len(maps)
+
+
+def test_many_independent_disjunctions_use_one_relaxation_atlas(monkeypatch):
+    import tensor_engine.parametric as parametric
+
+    count = 12
+    upper_u = []
+    upper_v = []
+    groups = []
+    for variable in range(count):
+        upper_u.append(ParametricRow({variable: Fraction(1)}, affine(0, 1, 0)))
+        upper_v.append(ParametricRow({variable: Fraction(1)}, affine(0, 0, 1)))
+        groups.append((
+            ParametricBranch(rows=(ParametricRow(
+                {variable: Fraction(-1)}, affine(0, -1, 0)),)),
+            ParametricBranch(rows=(ParametricRow(
+                {variable: Fraction(-1)}, affine(0, 0, -1)),)),
+        ))
+    family = ParametricFamily(
+        tuple(f"x{i}" for i in range(count)), ("u", "v"), tuple(upper_u + upper_v), (),
+        tuple(range(count)), tuple(groups),
+    )
+    solves = 0
+    original = parametric._solve_region
+
+    def measured(*args, **kwargs):
+        nonlocal solves
+        solves += 1
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(parametric, "_solve_region", measured)
+    atlas = explore(family)
+    assert verify_atlas(family, atlas) == []
+    point = (Fraction(2), Fraction(3))
+    maps = [certificate_primal(certificate) for certificate in atlas.regions
+            if _contains(certificate.region, point)]
+    assert maps
+    assert [[evaluate(form, point) for form in primal] for primal in maps] == [[Fraction(2)] * count]
+    # The relaxation has two bases; enumerating the 12 binary groups would need 4096 leaves.
+    assert solves <= 4
+
+
+def test_disjunctive_relaxation_certifies_a_narrow_cone_choice():
+    from tensor_engine.parametric import DisjunctiveCertificate
+
+    bounds = (affine(0, 1, Fraction(-1499, 1000)),
+              affine(0, -1, Fraction(1501, 1000)), affine(0, 0, 0))
+    family = ParametricFamily(
+        ("x",), ("u", "v"),
+        tuple(ParametricRow({0: Fraction(1)}, bound) for bound in bounds), (), (0,),
+        (tuple(ParametricBranch(rows=(ParametricRow({0: Fraction(-1)},
+                                                    _affine_negative(bound)),))
+               for bound in bounds),),
+    )
+    atlas = explore(family)
+    assert verify_atlas(family, atlas) == []
+    point = (Fraction(3), Fraction(2))
+    certificates = [certificate for certificate in atlas.regions
+                    if _contains(certificate.region, point)]
+    assert certificates
+    assert all(isinstance(certificate, DisjunctiveCertificate)
+               and certificate.choices == (2,) for certificate in certificates)
+    assert [evaluate(certificate_primal(certificate)[0], point)
+            for certificate in certificates] == [Fraction(0)] * len(certificates)
+    broken = replace(certificates[0], choices=(0,))
+    regions = tuple(broken if item is certificates[0] else item for item in atlas.regions)
+    assert any("branch row 0 is not a region guard" in problem
+               for problem in verify_atlas(family, replace(atlas, regions=regions)))
+
+
+def _affine_negative(form):
+    return -form[0], tuple(-value for value in form[1])

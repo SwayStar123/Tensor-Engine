@@ -163,12 +163,13 @@ class UnboundedCertificate:
 
 @dataclass(frozen=True)
 class DisjunctiveCertificate:
-    """A winning union branch and a certificate for every losing branch."""
+    """A relaxation optimum made feasible by one choice per disjunction."""
 
     region: ParameterRegion
-    winner: int
     certificate: FamilyCertificate
-    losing: tuple[FamilyCertificate, ...]
+    choices: tuple[int, ...] | None = None
+    winner: int | None = None
+    losing: tuple[FamilyCertificate, ...] = ()
 
 
 FamilyCertificate = (RegionalCertificate | InfeasibleCertificate | UnboundedCertificate
@@ -255,36 +256,37 @@ def _branch_family(family: ParametricFamily, branch: int) -> ParametricFamily:
 
 def _verify_status(family: ParametricFamily, certificate: FamilyCertificate) -> list[str]:
     if isinstance(certificate, DisjunctiveCertificate):
+        if certificate.choices is None:
+            return _verify_enumerated_disjunction(family, certificate)
         problems = []
-        if certificate.winner < 0 or certificate.winner >= len(family.disjunctions[0]):
-            return ["winner refers to an absent branch"]
-        if len(certificate.losing) != len(family.disjunctions[0]) - 1:
-            problems.append("a losing branch certificate is missing")
-            return problems
-        winner_family = _branch_family(family, certificate.winner)
-        winner = replace(certificate.certificate, region=certificate.region)
-        problems.extend("winner: " + item for item in _verify_status(winner_family, winner))
-        losing_index = 0
-        for branch in range(len(family.disjunctions[0])):
-            if branch == certificate.winner:
+        if len(certificate.choices) != len(family.disjunctions):
+            return ["disjunctive choice count differs from the family"]
+        relaxation = replace(family, disjunctions=())
+        inner = replace(certificate.certificate, region=certificate.region)
+        problems.extend("relaxation: " + item for item in _verify_status(relaxation, inner))
+        primal = certificate_primal(certificate.certificate)
+        if primal is None:
+            return problems + ["disjunctive relaxation has no finite primal map"]
+        assumptions = _region_inequalities(certificate.region)
+        for group, choice in enumerate(certificate.choices):
+            if choice < 0 or choice >= len(family.disjunctions[group]):
+                problems.append(f"disjunction {group} choice refers to an absent branch")
                 continue
-            other = certificate.losing[losing_index]
-            losing_index += 1
-            branch_family = _branch_family(family, branch)
-            narrowed = replace(other, region=certificate.region)
-            problems.extend(f"branch {branch}: {item}" for item in _verify_status(branch_family, narrowed))
-            ours_values = _certificate_stage_values(certificate.certificate)
-            their_values = _certificate_stage_values(other)
-            if ours_values is not None and their_values is not None:
-                differences = []
-                for ours, theirs in zip(ours_values, their_values):
-                    differences.append(_affine_add(ours, _affine_scale(-1, theirs)))
-                    if ours != theirs:
+            branch = family.disjunctions[group][choice]
+            for row, item in enumerate(branch.rows):
+                used = _affine_zero(len(family.parameters))
+                for variable, coefficient in item.form.items():
+                    used = _affine_add(used, _affine_scale(coefficient, primal[variable]))
+                slack = _affine_add(item.bound, _affine_scale(-1, used))
+                if _strict_feasible(assumptions + [(slack[1], -slack[0], True)]):
+                    problems.append(f"disjunction {group} branch row {row} is not a region guard")
+            for pin, item in enumerate(branch.pins):
+                difference = _affine_add(primal[item.variable], _affine_scale(-1, item.value))
+                for sign in (Fraction(1), Fraction(-1)):
+                    failure = _affine_scale(sign, difference)
+                    if _strict_feasible(assumptions + [(failure[1], -failure[0], True)]):
+                        problems.append(f"disjunction {group} branch pin {pin} is not fixed on the region")
                         break
-                if differences and _strict_feasible(
-                        _region_inequalities(certificate.region)
-                        + [(differences[-1][1], -differences[-1][0], True)]):
-                    problems.append(f"branch {branch}: bound can beat the winner")
         return problems
     if isinstance(certificate, RegionalCertificate):
         return verify_region(family, certificate)
@@ -322,6 +324,41 @@ def _verify_status(family: ParametricFamily, certificate: FamilyCertificate) -> 
     target = family.order[certificate.stage]
     if certificate.direction[target] <= 0:
         problems.append(f"stage {family.names[target]} does not increase along unbounded direction")
+    return problems
+
+
+def _verify_enumerated_disjunction(
+        family: ParametricFamily, certificate: DisjunctiveCertificate) -> list[str]:
+    problems = []
+    if certificate.winner is None or not 0 <= certificate.winner < len(family.disjunctions[0]):
+        return ["winner refers to an absent branch"]
+    if len(certificate.losing) != len(family.disjunctions[0]) - 1:
+        return ["a losing branch certificate is missing"]
+    winner_family = _branch_family(family, certificate.winner)
+    winner = replace(certificate.certificate, region=certificate.region)
+    problems.extend("winner: " + item for item in _verify_status(winner_family, winner))
+    losing_index = 0
+    for branch in range(len(family.disjunctions[0])):
+        if branch == certificate.winner:
+            continue
+        other = certificate.losing[losing_index]
+        losing_index += 1
+        branch_family = _branch_family(family, branch)
+        narrowed = replace(other, region=certificate.region)
+        problems.extend(f"branch {branch}: {item}" for item in _verify_status(branch_family, narrowed))
+        ours_values = _certificate_stage_values(certificate.certificate)
+        their_values = _certificate_stage_values(other)
+        if ours_values is None or their_values is None:
+            continue
+        differences = []
+        for ours, theirs in zip(ours_values, their_values):
+            differences.append(_affine_add(ours, _affine_scale(-1, theirs)))
+            if ours != theirs:
+                break
+        if differences and _strict_feasible(
+                _region_inequalities(certificate.region)
+                + [(differences[-1][1], -differences[-1][0], True)]):
+            problems.append(f"branch {branch}: bound can beat the winner")
     return problems
 
 
@@ -719,7 +756,8 @@ def _path_region(path) -> ParameterRegion:
     return ParameterRegion(tuple(nonnegative), tuple(positive))
 
 
-def _explore_disjunction(family: ParametricFamily) -> ParametricAtlas:
+def _explore_branched_relaxation(family: ParametricFamily) -> ParametricAtlas:
+    """Branch one group and compare its recursively relaxed children."""
     branch_atlases = [explore(_branch_family(family, branch))
                       for branch in range(len(family.disjunctions[0]))]
     forms = []
@@ -772,7 +810,8 @@ def _explore_disjunction(family: ParametricFamily) -> ParametricAtlas:
                 _at(value, point) for value in _certificate_stage_values(pair[1])))
         losing = tuple(item for branch, item in enumerate(selected) if branch != winner_branch)
         region = _path_region(path)
-        certificates.append(DisjunctiveCertificate(region, winner_branch, winner, losing))
+        certificates.append(DisjunctiveCertificate(
+            region, winner, winner=winner_branch, losing=losing))
         return AtlasLeaf(len(certificates) - 1)
 
     tree = build(0, orthant)
@@ -781,6 +820,98 @@ def _explore_disjunction(family: ParametricFamily) -> ParametricAtlas:
     if problems:
         raise ValueError("invalid explored disjunctive atlas: " + "; ".join(problems))
     return atlas
+
+
+def _branch_guards(branch: ParametricBranch, primal: tuple[Affine, ...], k: int):
+    nonnegative = []
+    equal = []
+    for row in branch.rows:
+        used = _affine_zero(k)
+        for variable, coefficient in row.form.items():
+            used = _affine_add(used, _affine_scale(coefficient, primal[variable]))
+        slack = _affine_add(row.bound, _affine_scale(-1, used))
+        if any(slack[1]):
+            nonnegative.append(_primitive(slack))
+        elif slack[0] < 0:
+            return None
+    for pin in branch.pins:
+        difference = _affine_add(primal[pin.variable], _affine_scale(-1, pin.value))
+        if any(difference[1]):
+            equal.append(_primitive(difference))
+        elif difference[0]:
+            return None
+    return tuple(dict.fromkeys(nonnegative)), tuple(dict.fromkeys(equal))
+
+
+def _explore_disjunction(family: ParametricFamily) -> ParametricAtlas:
+    """Certify a union from its relaxation, branching only when it is not feasible."""
+    relaxation = replace(family, disjunctions=())
+    relaxed = explore(relaxation)
+    k = len(family.parameters)
+    orthant = tuple(
+        (tuple(Fraction(-1) if i == j else Fraction(0) for i in range(k)),
+         Fraction(0), False)
+        for j in range(k)
+    )
+    certificates: list[FamilyCertificate] = []
+
+    def add_at(point: tuple[Fraction, ...]) -> bool:
+        inner = next((item for item in relaxed.regions
+                      if _point_in_region(item.region, point)), None)
+        if inner is None:
+            raise ValueError(f"relaxation atlas has no certificate at {point}")
+        primal = certificate_primal(inner)
+        if primal is None:
+            return False
+        choices = []
+        nonnegative = list(inner.region.nonnegative)
+        equal = list(inner.region.equal)
+        for group in family.disjunctions:
+            selected = None
+            for choice, branch in enumerate(group):
+                guards = _branch_guards(branch, primal, k)
+                if guards is None:
+                    continue
+                branch_nonnegative, branch_equal = guards
+                if (all(_at(form, point) >= 0 for form in branch_nonnegative)
+                        and all(_at(form, point) == 0 for form in branch_equal)):
+                    selected = choice, branch_nonnegative, branch_equal
+                    break
+            if selected is None:
+                return False
+            choice, branch_nonnegative, branch_equal = selected
+            choices.append(choice)
+            nonnegative.extend(branch_nonnegative)
+            equal.extend(branch_equal)
+        region = ParameterRegion(tuple(dict.fromkeys(nonnegative)),
+                                 inner.region.positive,
+                                 tuple(dict.fromkeys(equal)))
+        certificates.append(DisjunctiveCertificate(region, inner, tuple(choices)))
+        return True
+
+    seeds = [tuple(Fraction(0) for _ in range(k)), tuple(Fraction(1) for _ in range(k))]
+    while True:
+        while seeds:
+            point = seeds.pop()
+            if any(_point_in_region(item.region, point) for item in certificates):
+                continue
+            if not add_at(point):
+                return _explore_branched_relaxation(family)
+        forms = tuple(dict.fromkeys(
+            form for item in certificates
+            for form in item.region.nonnegative + item.region.positive + item.region.equal
+            if form[0] or any(form[1])
+        ))
+        try:
+            tree = _split_tree(forms, certificates, k, path=orthant)
+        except _Uncovered as error:
+            seeds.append(error.point)
+            continue
+        atlas = ParametricAtlas(tuple(certificates), tree)
+        problems = verify_atlas(family, atlas)
+        if problems:
+            raise ValueError("invalid explored disjunctive atlas: " + "; ".join(problems))
+        return atlas
 
 
 def _at(form: Affine, point: Sequence[Fraction]) -> Fraction:

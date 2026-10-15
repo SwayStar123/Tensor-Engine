@@ -538,9 +538,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        (`Derivation.joint_optimality_unchecked`). The standalone parametric family and exact verifier for supplied
        regional maps are done (`docs/done.md`). Regional guards now omit constant slacks, use primitive integer
        normals, and the split tree stops on exact path implication; feasibility checks use exactly verified LP
-       certificates. Independent disjunction groups are represented and checked exactly, but exploration still
-       recursively enumerates their alternatives. Open: regional relaxation branch-and-bound, replacement of
-       `_couplings`, profiling, and engine integration (Stage C); and the Lean lemma that a checked atlas covers every
+       certificates. Independent disjunction groups are represented and checked exactly; exploration first certifies
+       a regional relaxation map and recursively branches only when that map violates a group. Open: replacement of `_couplings`,
+       profiling, and engine integration (Stage C); and the Lean lemma that a checked atlas covers every
        nonnegative rate vector and its regional stage maps are the complete branch union's lexicographic optimum and
        equal the exported envelope (Stage D). Then exercise shipped `derive_for` in the Lean comparison
        using its certificates, including an adversarial primitive that differs only on a narrow cone missed by the
