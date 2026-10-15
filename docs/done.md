@@ -8,6 +8,9 @@
   permuted layouts with either `keepdim` setting; position means accept verified multi-axis layouts, and an unchanged
   explicit dtype is exact.
 
+- **P0.10.3 unfold (2026-10-15).** `F.unfold`, `nn.Unfold` and `Tensor.unfold` carry runtime extent lineage and tap
+  features; covariance statistics remain open.
+
 - **P0.11.3 initialized cross-entropy gain lr (2026-10-15).** A small-ball argument gives an $O_p(n^{-1/3})$
   sign-flip bound and an $O_p(\eta n^{-1/6}\sqrt{\log n})$ effect. Fresh first-step Adam counterfactuals show the
   hidden, logit, and linearization remainders vanish at their measured finite-width rates, consistent with but not a
