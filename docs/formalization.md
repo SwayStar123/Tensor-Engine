@@ -66,7 +66,6 @@ Levels, after a sidechat's estimate; the first three level-2 claims took an agen
   byte-identical)
 
 ## L2 — sums (behind every rule)
-- [ ] Forced-response recurrence (`Proofs/HDepth/ForcedResponse.lean`): the standalone Lean theorem proves the exact least constant and, for `A_l = I + C_l/L` with `‖C_l‖ ≤ K`, the uniform `√2 e^K` bound. Open: connect this α = 1 premise to an engine computation; no claim is registered.
 - [x] Sum of mean + independent noise: E[(Σ(m+ξ_j))²] = K²m² + Ks² (`sum_gains`, `init_gain`)
 - [x] Weaken independence to pairwise uncorrelated (round 2): `sum_of_mean_plus_noise`, `linear_init_forward` (random x;
   W's row uncorrelated, independent of x), `linear_backward_random`, `attend_mean_plus_noise`, `contract_init_forward`,

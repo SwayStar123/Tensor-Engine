@@ -32,8 +32,8 @@ import torch
 from tensor_engine import Mono, rules, torch_ops
 from tensor_engine.assumptions import Coherence
 from tensor_engine.claims import (ATTEND_CLAIMS_REAL, ATTEND_COHERENT_BOUND, ATTEND_RANDOM_WEIGHTS,
-                                  ATTEND_SPREAD_PRODUCT, RESIDUAL_BRANCH_ORTHOGONAL,
-                                  RESIDUAL_CLAIMS_REAL, RESIDUAL_DEPTH_SUMS, RESIDUAL_STACK_FORWARD_REAL)
+                                  ATTEND_SPREAD_PRODUCT, RESIDUAL_BRANCH_ORTHOGONAL, RESIDUAL_CLAIMS_REAL,
+                                  RESIDUAL_DEPTH_SUMS, RESIDUAL_STACK_FORWARD_REAL)
 
 D = torch.float64
 ROOT = Path(__file__).resolve().parent.parent
@@ -70,8 +70,8 @@ def softmax_jvp(p: torch.Tensor, ds: torch.Tensor) -> torch.Tensor:
 
 def test_claims_registered():
     for claim in (ATTEND_COHERENT_BOUND, ATTEND_RANDOM_WEIGHTS, ATTEND_SPREAD_PRODUCT, ATTEND_CLAIMS_REAL,
-                  RESIDUAL_DEPTH_SUMS, RESIDUAL_BRANCH_ORTHOGONAL,
-                  RESIDUAL_STACK_FORWARD_REAL, RESIDUAL_CLAIMS_REAL):
+                  RESIDUAL_DEPTH_SUMS, RESIDUAL_BRANCH_ORTHOGONAL, RESIDUAL_STACK_FORWARD_REAL,
+                  RESIDUAL_CLAIMS_REAL):
         assert claim.theorems() == [f"{claim.name}_identity_holds"]
         assert claim.statement and claim.used_by
 

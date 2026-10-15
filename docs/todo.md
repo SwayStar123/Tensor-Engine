@@ -305,9 +305,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
           hypothesis, discharged only at t = 0, so there is no nonzero-lr Lean instance;
         - the double limit n, L → ∞ at α = ½ (Euler-scheme ODE q' = c0² F(q)): the forward statement is for the n → ∞
           recursion at each L only;
-        - external HDEPTH Lean items (unverified source; 2026-10-15): the forced-response theorem is proved only as a
-          standalone result. Open: connect its `A_l = I + C_l/L` premise to the α = 1 engine path; drop `b1^2 < b2`
-          from the `PNAdam` trained-stack path (which still uses `adamBound`); and prove Theorem 4's new parts;
+        - forced response (`Proofs/HDepth/ForcedResponse.lean`, not yet built or claimed): wire the near-identity
+          theorem to the engine's coherent depth read (`prop_grown`, α = 1);
+        - drop `b1^2 < b2` from the `PNAdam` trained-stack path (it still uses `adamBound`; `adamCS` needs none);
+        - external Theorem 4's new parts (general φ, learned gain Γ, explicit F_T / U_T; unverified source);
         - engine (P0.7.4 open; the structural tied/untied selector and its regression tests are done): prospectively
           specify and run a valid replacement for the failed preregistered small-N block-sign null, and establish the
           stated whole-channel policy beyond one step. Coherence for momentum, decoupled decay, stale state, and later

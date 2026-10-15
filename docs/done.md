@@ -1,7 +1,4 @@
 # Done
-- **Forced-response Lean lemma (2026-10-15).** Proved the exact least response constant and the `√2 e^K` bound
-  for `A_l = I + C_l/L`; engine linkage remains open.
-
 - **P0.10.3 separate attention projections (2026-10-15).** Unequal query/key/value feature widths and the shared
   packed bias's three slices execute exactly in GraphModel at both widths and layouts; primitive run and TP limit
   values and gradients are checked at both widths.
