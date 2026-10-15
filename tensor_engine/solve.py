@@ -449,6 +449,29 @@ def _imposed_ancestors(graph: Graph) -> set[Tensor]:
     return needed
 
 
+def _unattained_gradients(graph: Graph, a: Assumptions, zero: set[str]) -> tuple[set[str], set[str]]:
+    """The parameters whose gradient rests on an unattained claim, and the stream-free tensors reached only through
+    one: a gradient that is an upper bound does not attain a parameter's update (`Param.mu`) at its scale. Which claims
+    a backward rule reads does not depend on the scale values, so they are evaluated at O(1)."""
+    weak_tensors: set[Tensor] = set()
+    weak_params: set[str] = set()
+    for op in reversed(graph.ops):
+        ones = [ONE] * len(op.inputs)
+        p = None
+        if op.param is not None:
+            p = ParamScales(None if op.param.name in zero else ONE, ONE if op.param.trainable else None, None)
+        with claims_used() as used:
+            rules.backward(op, ones, ONE, p, ONE if op.has_factor else None, a)
+        weak = op.output in weak_tensors or any(c.unattained for c in used)
+        weak_tensors.update(op.inputs if weak else ())
+        if p is not None:
+            with claims_used() as used:
+                rules.param_activation(op, ones, a, ONE)
+            if weak or any(c.unattained for c in used):
+                weak_params.add(op.param.name)
+    return weak_params, weak_tensors
+
+
 def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str], grown: dict[str, Mono],
            with_desiderata: bool = False):
     """The stability rows (each ``expr <= 0``), the desiderata the assumptions ask for (`Desideratum`; only if
@@ -473,6 +496,8 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
     imposed_ancestors = _imposed_ancestors(graph)
     change_terms_of: dict[Tensor, list] = {}     # a tensor's change terms in every channel, for nondegeneracy
     change_bounded: set[Tensor] = set()          # changes resting on an unattained claim
+    weak_params, _ = _unattained_gradients(graph, a, zero)
+    weak_updates = {Var("mu", name) for name in weak_params}     # updates whose gradient is only an upper bound
     live = {}
     for name, p in graph.params.items():
         mu = Affine.var(Var("mu", name)) if p.trainable else None      # a frozen parameter has no updates
@@ -550,13 +575,14 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
         attained = not any(c.unattained for c in used)
         if not attained:
             exempt.append(out.name)
-        if any(c.unattained for c in used[delta_before:]) or any(t in change_bounded for t in op.inputs):
+        if (any(c.unattained for c in used[delta_before:]) or any(t in change_bounded for t in op.inputs)
+                or name in weak_params):
             change_bounded.add(out)
         for t, what, saturates, gain in dict.fromkeys(ctx.reads):
             if t.producer is None:
                 continue                      # a graph input has scale exactly 1
-            forward_scale = ([exact[t]] if exact[t] is not None else forward_terms_of[t])
-            if t.name in ctx.bounded:
+            forward_scale = [exact[t]] if exact[t] is not None else forward_terms_of[t]
+            if t.name in ctx.bounded or any(v in weak_updates for term in forward_scale if isinstance(term, Affine) for v, _ in term.coeffs):
                 forward_scale = []
             change_scale = change_terms_of[t] if t not in change_bounded else []
             scale = forward_scale + change_scale

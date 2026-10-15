@@ -563,19 +563,12 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        construction). Post-change timings are not measured (the cloud profiling runs timed out).
        (h) Capture laws (`capture.join_scaled`) treat a piecewise scale as unordered; envelope comparison is exact, so
        they could order parts by it.
-       Nondegeneracy as a primitive rule: partial (direct tensor reads) 2026-10-15. Upper bounds now prove vanishing
-       only when every alternative vanishes, while attained alternatives alone prove and enforce nondegeneracy. Open:
-       (a) norm reads are reported on the trained scale, not
-       enforced. A norm's rules (output = gain, gradient / rms) need eps dominance from step 0, so the criterion is its
-       init scale. Enforced so (prototyped), all 85 grid rules are unchanged, DeepTiedAdam's embedding scale is
-       determined (the trained criterion made it an order-dependent trade-off), and DeepGqaAdam's `k_norm` reads keys
-       n^-1/2 at init that no stable parameterization avoids. Needs the 8 solver certificates regenerated and built in
-       Lean (no toolchain here). (b) composite reads (the normalised residual's renormalised lerp) and parameter reads
-       (pool positional bias, sink-softmax sink logit, depth_read query logits) are not represented. (c) The mHC
-       trained Sinkhorn-input measurement still falls approximately as L^-1/2 while the engine predicts Theta(1);
-       reconcile its unattained gradient/update assumptions with the shipped optimizer path.
-       Non-vanishing verdicts require exact init scales; certify them against conditions C0-C7 in the unverified
-       external note `external/2026-10-16b`.
+       Nondegeneracy as a primitive rule (direct tensor reads done 2026-10-15). Open: (a) enforce norm reads at init
+       scale (prototype: the 85 grid rules unchanged; needs the 8 solver certificates rebuilt in Lean, as do the regenerated
+       DeepTiedAdam / PrenormTanhHalfSgd ones); (b) composite reads (normalised residual lerp) and parameter reads (pool
+       bias, sink logit, depth_read query logits); (c) derived `Read.change_attained` is always False (the build skips
+       change terms), so `regimes` ignores the change alternatives enforcement uses. Certify non-vanishing verdicts
+       against conditions C0-C7 of the unverified `external/2026-10-16b`.
     2. **Conformance on the user's module: done.** See `docs/done.md`; fused attention intermediates remain
        unobservable, while depth is numerically covered by an observable residual stack.
     3. **Frontend reach.** The community-model corpus records trace outcomes.

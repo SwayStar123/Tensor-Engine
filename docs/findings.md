@@ -10,7 +10,6 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 3. Update "Current beliefs" if the finding changes what is believed.
 
 - [Read bounds distinguish vanishing, nondegenerate and unknown](findings_log.md#2026-10-15--read-bounds-distinguish-vanishing-nondegenerate-and-unknown)
-- [Input provenance makes mHC's Sinkhorn read nondegenerate](findings_log.md#2026-10-15--input-provenance-makes-mhcs-sinkhorn-read-nondegenerate)
 - [Fixed-window attention scales with visible keys, not stored keys](findings_log.md#2026-10-15--fixed-window-attention-scales-with-visible-keys-not-stored-keys)
 
 - [Mixed coupling certificates compose](findings_log.md#2026-10-15--mixed-coupling-certificates-compose)
@@ -160,11 +159,11 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 
 ## Current beliefs (summary; updated 2026-10-15)
 
-mHC's Sinkhorn read has an attained Theta(1) forward alternative, while shipped-path measurements still show its
-logits falling approximately as L^-1/2 over the tested finite depths; no other
-represented direct tensor read in the checked shipped derivations is known to vanish. A read whose upper bounds do not
-all vanish and whose attained alternatives are not Theta(1) is explicitly unknown; parameter and composite reads are
-not represented yet.
+mHC's Sinkhorn read vanishes with depth (L^-1/2, matching the shipped-path measurement): its logits bias is only
+grown by an update whose gradient the Sinkhorn backward annihilates for identical streams, so nothing attained makes the
+read Theta(1). No other represented direct tensor read in the checked shipped derivations is known to vanish. A read
+whose upper bounds do not all vanish and whose attained alternatives are not Theta(1) is unknown; parameter and
+composite reads are not represented yet.
 A fixed sliding-window attention mask scales by the number of unmasked keys per query, not the stored key extent;
 fixed masks without a derivable visibility law reject.
 

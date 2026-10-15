@@ -6,21 +6,15 @@ The full dated entries, newest first; kept verbatim. The summary of current beli
 ## 2026-10-15 — Read bounds distinguish vanishing, nondegenerate and unknown
 
 A read vanishes only when every forward/change upper-bound alternative vanishes on one ray, and it is nondegenerate
-only when an attained alternative is Theta(1); the remaining cases are explicitly unknown and are not issues.
-Enforcement still requires the latter attained witness. The 20 attention/norm issues introduced by using only attained
-alternatives were false positives and are removed, with no derivation-rule changes relative to round 1. The synthetic
-mHC hyper-residual multiplier still moves from L^-1 to L^-3/2 and its Sinkhorn read remains nondegenerate, not unknown,
-because its attained forward alternative is Theta(1). Its shipped trained-read measurement still falls approximately
-as L^-1/2 over the tested finite depths; parameter and composite reads remain outside the represented set.
-
-## 2026-10-15 — Input provenance makes mHC's Sinkhorn read nondegenerate
-
-A regime read now depends on the attainment of its input's forward and change alternatives, not on unrelated claims
-used by the consuming op. Consequently mHC's Sinkhorn input is enforced at Theta(1): its residual multiplier changes
-from the earlier rule that made the logits decay as L^-1/2. The shipped-path measurement at steps 1, 10, and 40 has
-depth slope about -0.51, so it contradicts the corrected derived rule rather than selecting it; theory remains the
-source of the rule. The exact derivation golden and LoRA smoke regressions delimit the claim that other covered reads
-do not vanish. Composite reads (the normalised residual lerp) and parameter reads remain open.
+only when an attained alternative is Theta(1); the rest is unknown and enforcement needs the attained witness. Taking
+attainment from the input's own alternatives (not the consuming op's claims) first enforced mHC's Sinkhorn input at
+Theta(1) and moved the hyper-residual multiplier from L^-1 to L^-3/2, which the shipped-path measurement (logits
+falling as L^-1/2 at steps 1, 10, 40) contradicted. The attained alternative was the zero-init bias S_res's grown
+size, i.e. its update, but its gradient comes through the Sinkhorn backward, which annihilates the gradient of
+identical streams (`SINKHORN_STEP_DERIVATIVE.unattained`). A parameter whose gradient rests on an unattained backward
+claim now attains no update (`solve._unattained_gradients`), so the read is not enforced, the multiplier is L^-1 again
+and the read vanishes as L^-1/2, as measured. The same pinning of every read tensor makes DeepTiedAdam's embedding
+scale and PrenormTanhHalfSgd's U scale choices of the order, not gauges: their rescaling moves a norm input at its eps.
 
 ## 2026-10-15 — Fixed-window attention scales with visible keys, not stored keys
 

@@ -606,10 +606,10 @@ def u1_b4 : Bnd := ⟨[(21, 1)], [19], Proof.leaf [(10, 1), (40, 1), (42, 1), (4
 /-- mu[v] given ['sigma[U]']: at most -1 (leaf). -/
 def u1_b5 : Bnd := ⟨[(18, 1)], [19], Proof.leaf [(10, 1), (41, 1), (42, 1), (44, 1)]⟩
 
-/-- A symmetry that lowers sigma[U]. -/
-def u1_g0 : Gauge := ⟨19, dense 22 [(0, -1), (4, -1), (5, -1), (7, -1), (8, -1), (11, -1), (12, -1), (15, -1), (16, -1), (17, -1), (18, 1), (19, -1), (20, -1), (21, 1)]⟩
+/-- Lowering sigma[U] lets sigma[v] rise. -/
+def u1_t0 : Tradeoff := ⟨19, 21, dense 22 [(0, -1), (4, -1), (5, -1), (6, -1/2), (7, -1), (8, -1), (11, -1), (12, -1), (13, -1/2), (15, -1), (16, -1), (17, -2), (18, -1/2), (19, -1), (20, -3/2)]⟩
 
-/-- Uniqueness data of `lp1`: 1 pivots (1 moved by a symmetry, 0 trade-offs), 6 bounds, 12 face bounds. -/
+/-- Uniqueness data of `lp1`: 1 pivots (0 moved by a symmetry, 1 trade-offs), 6 bounds, 12 face bounds. -/
 def u1 : Uniqueness where
   lp := u1_lp
   disjunctions := u1_disj
@@ -630,10 +630,10 @@ def u1 : Uniqueness where
     u1_b4,  -- sigma[v]
     u1_b5  -- mu[v]
   ]
-  gauge := [
-    u1_g0  -- sigma[U]
+  gauge := []
+  tradeoffs := [
+    u1_t0  -- sigma[U] / sigma[v]
   ]
-  tradeoffs := []
   face := [
     ⟨[(16, 1)], []⟩,  -- 1 mu[U] <= 0
     ⟨[(16, (-1))], []⟩,  -- (-1) mu[U] <= 0

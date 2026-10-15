@@ -1,13 +1,4 @@
-"""The desiderata the solver imposes beyond stability, and the case split that enforces them.
-
-Stability is "scale <= 1" (upper bounds), which leaves rescaling gauges and the residual multiplier against the blocks'
-learning rates undetermined. `Assumptions.desiderata` adds lower bounds on scales: nondegenerate reads (an input an op
-reads against an O(1) scale of its own, `rules._regime`, has an attained trained alternative at Theta(1)) and non-lazy
-tensors (no computed tensor's own change is below its init scale). A lower bound on a max of terms is a disjunction
-over the terms
-(`Desideratum`), so the feasible set is a union of polyhedra; `enforce` takes the lexicographic maximum over it by case
-split, and `solve._solve` keeps the result only where the exact check (`violates`) passes. `DesiderataReport` is what
-a `solve.Derivation` reports about them (`regimes`, `degenerate`, `unmet`, `undetermined`, `gauge`, `uniqueness`)."""
+"""Desiderata, their case-split enforcement, and derivation reporting."""
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -99,11 +90,7 @@ class DesiderataReport:
         return self.uniqueness().gauge()
 
     def regimes(self) -> dict[Read, dict[str, Fraction] | None | str]:
-        """Classify each read as vanishing on a ray, nondegenerate (``None``), or ``"unknown"``.
-
-        Upper bounds prove vanishing only where every forward/change alternative vanishes. A lower bound proves
-        nondegeneracy only when an attained alternative is Theta(1); all other cases are unknown.
-        """
+        """Classify reads as a vanishing-ray witness, nondegenerate (`None`), or `"unknown"`."""
         self._structure()
         result = {}
         for read in self.reads:

@@ -253,6 +253,21 @@ def test_a_traced_unfused_width_scale_before_a_gelu_is_reported(scaled):
         "init scale or change) n^-1 vanishes there"] if scaled else [])
 
 
+def test_a_grown_bias_behind_an_unattained_gradient_does_not_attain_its_read():
+    """mHC's Sinkhorn backward annihilates the gradient of identical streams (`SINKHORN_STEP_DERIVATIVE.unattained`), so
+    the zero-init logits bias S_res and its projection W_res have no attained update: the bias's grown size is not an
+    attained alternative of the Sinkhorn read. S_pre (a sigmoid read) keeps its."""
+    from tensor_engine.assumptions import Assumptions
+    from tensor_engine.primitives.hyper_residual import conformance_graph
+    from tensor_engine.solve import _unattained_gradients, resolve_assumptions
+    g = conformance_graph()
+    zero = {name for name, p in g.params.items() if p.zero_init}
+    weak, _ = _unattained_gradients(g, resolve_assumptions(g, Assumptions()), zero)
+    assert {"S_res", "W_res"} <= weak and "S_pre" not in weak
+    attained = {read.tensor: read.attained for read in derive_for(g, ADAM).reads if read.tensor.startswith("S_")}
+    assert attained == {"S_pre": True, "S_post": True, "S_res": False, "S_head_pre": True}
+
+
 @pytest.mark.slow
 @pytest.mark.parametrize("optimizer", [ADAM, MUON])
 @pytest.mark.parametrize("step", [1, 10, 40])
@@ -263,13 +278,11 @@ def test_the_mhc_trained_reads_conform_to_the_engine(optimizer, step):
     from tensor_engine.validate import measure
     g, ratios = conformance_graph(), (1, 2, 4, 8)
     d = derive_for(g, optimizer)
-    assert _rays(d)[("B", "S_res")] is None and _rays(d)[("A", "S_pre")] is None
+    assert _rays(d)[("B", "S_res")] == {"depth": 1} and _rays(d)[("A", "S_pre")] is None
     _, _, data = measure(g, optimizer, "depth", ratios, {"vocab": 64, "d": 32, "n": 4, "d_ff": 64}, {"stream": 2},
                          batch=2, seq=4, seeds=3, step=step, init_independent_of=(), derivation=d)
     for tensor in ("S_pre", "S_res"):
         measured = [max(data[r][("forward", tensor)], data[r][("delta", tensor)]) for r in ratios]
         slope = np.polyfit(np.log(ratios), np.log(measured), 1)[0]
         expected = float(d.trained(tensor).get("depth"))
-        if abs(slope - expected) >= 0.1 and tensor == "S_res":
-            pytest.xfail("open: mHC's measured trained Sinkhorn input falls despite its attained Theta(1) forward bound")
         assert abs(slope - expected) < 0.1, (tensor, slope, expected)

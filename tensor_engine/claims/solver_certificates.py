@@ -30,6 +30,7 @@ class LexSolve:
     desiderata: tuple = ()  # the `solve.Desideratum`s of the derivation's final solve (`capture` fills them in)
     requested: tuple = ()   # requirements actually passed to this final solver call
     loss: tuple = ()        # names of the tensors the loss reads (`capture` fills them in)
+    reads: tuple = ()       # names of the tensors ops read against an O(1) scale of their own (`rules._regime`)
     enforced: bool = False  # solved over the union the desiderata make (`solve._enforce`), not over the rows alone
 
 
@@ -66,6 +67,7 @@ def capture(run) -> list[LexSolve]:
         seen[(axis, tuple(call.pinned.items()), tuple(call.order))] = call
     final = state["derivation"].desiderata
     loss = tuple(t.name for t in state["derivation"].graph.loss_inputs)
+    reads = tuple(dict.fromkeys(read.tensor for read in state["derivation"].reads))
     for call in seen.values():
         # Mandatory constraints (such as imposed scales) are already on the call; certification also records the
         # derivation's final nondegeneracy requirements, while `requested` retains the actual solver feasible set.
@@ -76,7 +78,7 @@ def capture(run) -> list[LexSolve]:
             names = ", ".join(sorted(map(str, missing)))
             raise ValueError(f"cannot capture final desiderata: variables absent from solver call: {names}")
         call.desiderata = tuple(dict.fromkeys((*call.desiderata, *final)))
-        call.loss = loss
+        call.loss, call.reads = loss, reads
     return list(seen.values())
 
 

@@ -108,7 +108,7 @@ class Tradeoff:
 @dataclass
 class GaugeDirection:
     """A certified symmetry that moves one pivot: ``direction`` (over the objectives; the bound variables follow) is
-    zero on the pins and the other pivots, lowers its pivot, keeps every row (every row of two or more variables
+    zero on the pins, the other pivots and the tensors the loss or an O(1)-scale read sees, lowers its pivot, keeps every row (every row of two or more variables
     exactly: only the bounds on a single tensor's scale change), and keeps the desiderata."""
     pivot: Var
     direction: dict[Var, Fraction]
@@ -283,9 +283,10 @@ class Space:
 
 # ----- gauge directions ---------------------------------------------------------------------------------
 
-def _direction(space: Space, pivots: list[int], p: int) -> list[Fraction] | None:
+def _direction(space: Space, pivots: list[int], p: int, reads: list[int]) -> list[Fraction] | None:
     """A symmetry that moves pivot ``p``: zero on the pins, the other pivots and the bound variables of the tensors the
-    loss reads (the loss would see them), negative on ``p``, positive on some
+    loss reads (the loss would see them) and the tensors read against an O(1) scale (``reads``: a norm's eps, a
+    saturating op's knee: a rescaling moves what they see), negative on ``p``, positive on some
     other objective (it is compensated: a direction that only lowers ``p`` is no symmetry), every row with two or more
     variables kept exactly (a row of one variable, a bound on one tensor's scale, may gain slack; so may the rows built
     from the previous solve's scales, `Certificate.frozen`), one alternative of every disjunction that holds at x* kept,
@@ -304,7 +305,7 @@ def _direction(space: Space, pivots: list[int], p: int) -> list[Fraction] | None
     for alternatives in held:       # every alternative that holds at x* is kept: sufficient, and mostly necessary
         for form, _ in alternatives:
             rows.append((split(form), Fraction(0)))
-    fixed_zero = list(cert.pins) + list(cert.loss) + [k for k in pivots if k != p]
+    fixed_zero = list(cert.pins) + list(cert.loss) + reads + [k for k in pivots if k != p]
     for i in fixed_zero:
         rows += [(split({i: Fraction(1)}), Fraction(0)), (split({i: Fraction(-1)}), Fraction(0))]
     rows += [(split({p: Fraction(1)}), Fraction(-1)), (split({p: Fraction(-1)}), Fraction(1))]
@@ -354,6 +355,7 @@ def analyse(call: sc.LexSolve, cert: sc.Certificate | None = None) -> SolveUniqu
         return {t: Fraction(sign)}
 
     determined = [t for t in order if space.provable(unit(t), ())]
+    reads = [i for i, v in enumerate(names) if v.owner in call.reads and v.kind not in REPORTED]
 
     def resolved(pivots: list[int]) -> bool:
         """Every objective is determined with only the pins fixed, determined given the pivots, or (a pivot) at its
@@ -375,7 +377,7 @@ def analyse(call: sc.LexSolve, cert: sc.Certificate | None = None) -> SolveUniqu
     rigid: list[int] = []
     choices: list[int] = []
     for k, p in enumerate(pivots):
-        direction = _direction(space, pivots, p)
+        direction = _direction(space, pivots, p, reads)
         if direction is not None:
             gauge[p] = direction
         elif space.provable(unit(p, -1), tuple(pivots[:k])):

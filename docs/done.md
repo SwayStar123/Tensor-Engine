@@ -1,8 +1,4 @@
 # Done
-- **PARTIAL — P0.10.1 nondegeneracy for direct tensor reads (2026-10-15).** One declaration drives each direct read;
-  all upper bounds prove vanishing, while attained alternatives prove and enforce nondegeneracy. Parameter and
-  composite reads remain open.
-
 - **P0.10.3 attention masks (2026-10-15).** Rectangular unmasked attention and fixed full, causal, or sliding-window
   boolean and 0/-inf masks lower by executed values and run with exact value and gradient checks at changed extents;
   generated setup is checked for sliding-window attention, while unsupported visibility laws reject. Causal is

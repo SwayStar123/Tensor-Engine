@@ -11,7 +11,7 @@ import pytest
 from tensor_engine import ADAM, MUON, SGD, Assumptions, Graph, Mono, derive_for, solve
 from tensor_engine.solve import evaluate
 from tensor_engine.assumptions import DESIDERATA, STATED_DESIDERATA, Coherence
-from tensor_engine.exponents import ONE, Affine, Var
+from tensor_engine.exponents import Affine, Var
 from tensor_engine.rules import ParamScales
 from tensor_engine.lp import SearchCertificate, SearchNode, verify as verify_certificate
 from tensor_engine.model_zoo.models import attention_block, deep_transformer, mlp, prenorm_tanh_stack, transformer
@@ -450,16 +450,25 @@ def test_an_imposed_alpha_below_one_is_not_absorbed_by_block_init(alpha):
     assert on.enforced == ()
 
 
-def test_a_consumer_unattained_claim_does_not_disable_its_input_read():
-    """Sinkhorn's unattained output-change bound does not qualify the already computed input logits' scale."""
+def test_no_desideratum_is_imposed_through_an_unattained_gradient():
+    """The desiderata are lower bounds. `SINKHORN_STEP_DERIVATIVE` is an upper bound that is not attained for streams that
+    are copies (`Claim.unattained`, the deviations of hyper_residual's conformance case), and its backward gives the
+    logits bias S_res no attained update, so the bias's grown size is no attained alternative of the Sinkhorn read: the
+    mixing stays lazy under mHC, its logits are not required to be Theta(1) and are reported vanishing. Enforcing them
+    anyway (the claim marked attained here) moves the residual multiplier to L^-3/2, and the measured stream changes
+    then do not follow (`tests/test_conformance.py`, the hyper_residual case)."""
+    from dataclasses import replace
+    from tensor_engine.primitives import sinkhorn
     from tensor_engine.primitives.hyper_residual import conformance_graph
     d, off = derive_for(conformance_graph(), ADAM), derive_for(conformance_graph(), ADAM, OFF)
     (read,) = [read for read in d.reads if read.kind == "sinkhorn"]
-    assert read.attained and read.enforced
-    assert not _same_rules(d, off)
-    assert d.factors["res"] == Mono.of(depth="-3/2")
-    assert d.trained(read.tensor) == ONE
-    assert d.lazy() == {} and d.unmet() == {} and d.degenerate() == {}
+    assert not read.attained and not read.enforced and d.regimes()[read] == {"depth": 1}
+    assert _same_rules(d, off) and d.factors["res"] == Mono.of(depth=-1)
+    assert "B" in d.lazy() and d.unmet() == {} and d.degenerate() == {} and d.exempt == ("B",)
+    attained = replace(sinkhorn.SINKHORN_STEP_DERIVATIVE, unattained="")
+    with mock.patch.object(sinkhorn, "SINKHORN_STEP_DERIVATIVE", attained):
+        forced = derive_for(conformance_graph(), ADAM)
+    assert forced.factors["res"] == Mono.of(depth="-3/2") and forced.lazy() == {}
 
 
 def test_attainment_is_read_from_claims_not_from_primitives():

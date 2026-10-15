@@ -27,14 +27,21 @@ F = Fraction
 
 # ----- every certified derivation --------------------------------------------------------------------
 
+# The choices the order makes in a certified derivation: a rescaling of a pivot that would be a gauge moves a tensor an op
+# reads against its own O(1) scale (a norm's eps: the stream of DeepTiedAdam, the tanh input of PrenormTanhHalfSgd).
+CHOICES = {"DeepTiedAdam": {"width": ["sigma[embed]"]}, "PrenormTanhHalfSgd": {"width": ["sigma[U]"]}}
+
+
 @pytest.mark.parametrize("name", CERTIFIED)
-def test_every_certified_solve_is_order_independent_up_to_gauge(name):
-    """No choice on any axis of any certified derivation: every pivot is moved by a symmetry or determined both
-    ways. (Without the desiderata the order decides alpha = 1 against 1/2, the nGPT readout and the gelu's gauge:
+def test_every_certified_solve_is_order_independent_up_to_gauge_but_for_its_choices(name):
+    """Every pivot is moved by a symmetry, determined both ways, or (`CHOICES`) a choice of the order. (Without the
+    desiderata the order decides alpha = 1 against 1/2, the nGPT readout and the gelu's gauge:
     `test_uniqueness_anomalies.py`.)"""
     for a in analyses(name):
-        assert a.order_independent and a.tradeoffs == [], (name, uq.axis_name(a.call.axis), a.tradeoffs)
-        assert {str(v) for v in a.pivots} == {str(g.pivot) for g in a.gauge} | {str(v) for v in a.rigid}
+        axis = uq.axis_name(a.call.axis)
+        assert [str(t.objective) for t in a.tradeoffs] == CHOICES.get(name, {}).get(axis, []), (name, axis)
+        assert {str(v) for v in a.pivots} == ({str(g.pivot) for g in a.gauge} | {str(v) for v in a.rigid}
+                                              | {str(t.objective) for t in a.tradeoffs})
 
 
 @pytest.mark.parametrize("name", CERTIFIED)
@@ -81,7 +88,8 @@ def test_every_objective_has_its_bound_and_every_pivot_its_reason(name):
             if t not in determined and t not in u.pivots:     # gauge-fixed: determined once the pivots are fixed
                 assert any(b.form == {t: F(1)} and b.extra == u.pivots for b in u.bounds)
         for p in u.pivots:
-            assert any(g.pivot == p for g in u.gauge) or any(b.form == {p: F(-1)} for b in u.bounds)
+            assert (any(g.pivot == p for g in u.gauge) or any(w.pivot == p for w in u.tradeoffs)
+                    or any(b.form == {p: F(-1)} for b in u.bounds))
 
 
 @pytest.mark.parametrize("name", CERTIFIED)
@@ -124,8 +132,8 @@ def _direction(a, g) -> dict[Var, F]:
 @pytest.mark.parametrize("name", CERTIFIED)
 def test_gauge_directions_are_symmetries_of_the_derivations_tensors(name):
     """Every certified gauge direction of every solve (single axes and rays), on the derivation's tensors
-    (`solve.evaluate` at x* + direction, exact scales, not the LP): every tensor a saturating op reads and every tensor the
-    loss reads keeps its forward scale, its change and its gradient; at every op whose forward rule has several terms
+    (`solve.evaluate` at x* + direction, exact scales, not the LP): every tensor read against an O(1) scale (a norm's eps
+    included) and every tensor the loss reads keeps its forward scale, its change and its gradient; at every op whose forward rule has several terms
     (a sum, a max) all terms move together with the output; the direction does move some tensor. Only tensors that power-law
     ops (linear, gain, norm, ...) read alone move."""
     _, d, _, _ = certificates(name)
@@ -134,12 +142,6 @@ def test_gauge_directions_are_symmetries_of_the_derivations_tensors(name):
         for g in a.certificate.gauge:
             direction = _direction(a, g)
             problems = uq.symmetry_problems(d, a.call, direction)
-            if name in {"DeepTiedAdam", "PrenormTanhHalfSgd"} and problems:
-                assert any("forward[stream] moves" in problem for problem in problems)
-                assert any("forward[stream] moves" in problem for problem in
-                           uq.symmetry_problems(d, a.call, {v: -c for v, c in direction.items()}))
-                checked += 1
-                continue
             assert problems == [], (name, g.pivot)
             moved = {v: a.call.solution[v] + c for v, c in _direction(a, g).items()}
             effects = uq.effects_at(d, a.call, moved)
@@ -399,14 +401,17 @@ def test_the_residual_multipliers_are_determined_on_depth():
     assert d.undetermined() == [] and d.unmet() == {}
 
 
-def test_the_tied_embeddings_gauge_survives_exact_norm_inputs():
-    """The former tied-embedding gauge is rejected in both signs because it moves a norm input at its eps boundary."""
+def test_a_rescaling_that_moves_a_norm_input_is_a_choice_not_a_gauge():
+    """The tied-embedding rescaling (sigma, mu of the embedding, the residual multipliers down, the unembedding up) moves
+    the stream a norm reads at its eps boundary: in both signs `symmetry_problems` rejects it, so no analysed gauge
+    contains it and its pivot is a choice."""
     a = [a for a in analyses("DeepTiedAdam") if a.call.axis == "width"][0]
-    (g,) = [g for g in a.gauge if str(g.pivot) == "sigma[embed]"]
-    assert {str(v): c for v, c in g.direction.items()} == {
-        "sigma[embed]": -1, "mu[embed]": -1, "alpha[res_attn]": -1, "alpha[res_mlp]": -1, "alpha[unembed]": 1}
+    assert all(str(g.pivot) != "sigma[embed]" for g in a.gauge)
+    (choice,) = a.tradeoffs
+    assert str(choice.objective) == "sigma[embed]" and str(choice.partner) == "alpha[unembed]"
+    direction = {Var("sigma", "embed"): F(-1), Var("mu", "embed"): F(-1), Var("alpha", "res_attn"): F(-1),
+                 Var("alpha", "res_mlp"): F(-1), Var("alpha", "unembed"): F(1)}
     d = certificates("DeepTiedAdam")[1]
-    direction = g.direction
     for signed in (direction, {variable: -coefficient for variable, coefficient in direction.items()}):
         assert any("forward[stream] moves" in problem for problem in uq.symmetry_problems(d, a.call, signed))
     assert not a.lp.frozen
