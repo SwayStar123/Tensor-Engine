@@ -196,7 +196,8 @@ SINKHORN_EXECUTED = Claim(
                "Theta(eps) when n eps = O(1) (in particular for fixed n). The final column-sum map is "
                "eps / m^2-Lipschitz on [m, infinity). A row or column normalization doubles any symmetric "
                "entrywise log-ratio bound between positive inputs. A pointwise v logit perturbation changes "
-               "softmax-plus-eps entries by at most exp(+-2 v)."),
+               "softmax-plus-eps entries by at most exp(+-2 v); each complete row/column round quadruples that "
+               "log-ratio bound."),
     terms=((("eps", F(1)),),),
     lean_identity="""
 ∀ (n : ℕ) (κ ε ρlo ρhi T m : ℝ) (K : Fin n → Fin n → ℝ) (a b : Fin n → ℝ),
@@ -226,6 +227,11 @@ SINKHORN_EXECUTED = Claim(
     (∀ i j, |Z i j - Z' i j| ≤ v) →
     ∀ i j, Real.exp (-2 * v) * Ops.sinkhornSoftmax ε Z i j ≤ Ops.sinkhornSoftmax ε Z' i j ∧
       Ops.sinkhornSoftmax ε Z' i j ≤ Real.exp (2 * v) * Ops.sinkhornSoftmax ε Z i j) ∧
+  (∀ (r : ℕ) (d : ℝ) (A B : Fin n → Fin n → ℝ), 0 ≤ d →
+    (∀ i j, 0 < A i j) → (∀ i j, 0 < B i j) →
+    (∀ i j, Real.exp (-d) * A i j ≤ B i j ∧ B i j ≤ Real.exp d * A i j) →
+    ∀ i j, Real.exp (-((4 : ℝ) ^ r * d)) * Ops.sinkhornRounds ε r A i j ≤ Ops.sinkhornRounds ε r B i j ∧
+      Ops.sinkhornRounds ε r B i j ≤ Real.exp ((4 : ℝ) ^ r * d) * Ops.sinkhornRounds ε r A i j) ∧
   (∀ (iters : ℕ) (Z : Fin n → Fin n → ℝ),
     (∀ i j, 0 < Ops.sinkhorn iters ε Z i j) ∧
     (∀ j, ∑ i, Ops.sinkhorn iters ε Z i j ≤ 1 - ε / (n * (1 + n * ε) + ε)) ∧

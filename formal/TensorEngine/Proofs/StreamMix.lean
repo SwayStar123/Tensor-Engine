@@ -521,6 +521,58 @@ lemma ratio_step {n : ℕ} (d ε : ℝ) (A B : Fin n → Fin n → ℝ)
       exact this
     · simpa only [hexp] using (hc i j).2
 
+/-- Each complete row/column round quadruples a symmetric log-ratio bound. -/
+lemma ratio_rounds {n : ℕ} (r : ℕ) (d ε : ℝ) (A B : Fin n → Fin n → ℝ)
+    (hd : 0 ≤ d) (hε : 0 ≤ ε) (hA : ∀ i j, 0 < A i j) (hB : ∀ i j, 0 < B i j)
+    (h : ∀ i j, Real.exp (-d) * A i j ≤ B i j ∧ B i j ≤ Real.exp d * A i j) :
+    ∀ i j,
+      Real.exp (-((4 : ℝ) ^ r * d)) * sinkhornRounds ε r A i j ≤ sinkhornRounds ε r B i j ∧
+      sinkhornRounds ε r B i j ≤ Real.exp ((4 : ℝ) ^ r * d) * sinkhornRounds ε r A i j := by
+  induction r generalizing d A B with
+  | zero =>
+      simpa only [sinkhornRounds, pow_zero, one_mul] using h
+  | succ r ih =>
+      have hrows := (ratio_step d ε A B hd hε hA hB h).1
+      have hArows : ∀ i j, 0 < sinkhornRows ε A i j := fun i j => by
+        rw [sinkhornRows_apply]
+        exact div_pos (hA i j) (add_pos_of_pos_of_nonneg
+          (Finset.sum_pos (fun k _ => hA i k) ⟨j, Finset.mem_univ j⟩) hε)
+      have hBrows : ∀ i j, 0 < sinkhornRows ε B i j := fun i j => by
+        rw [sinkhornRows_apply]
+        exact div_pos (hB i j) (add_pos_of_pos_of_nonneg
+          (Finset.sum_pos (fun k _ => hB i k) ⟨j, Finset.mem_univ j⟩) hε)
+      have hrows' : ∀ i j,
+          Real.exp (-(2 * d)) * sinkhornRows ε A i j ≤ sinkhornRows ε B i j ∧
+          sinkhornRows ε B i j ≤ Real.exp (2 * d) * sinkhornRows ε A i j := by
+        intro i j
+        constructor
+        · simpa only [neg_mul] using (hrows i j).1
+        · exact (hrows i j).2
+      have hcols := (ratio_step (2 * d) ε (sinkhornRows ε A) (sinkhornRows ε B)
+        (by positivity) hε hArows hBrows hrows').2
+      have hAcols : ∀ i j, 0 < sinkhornCols ε (sinkhornRows ε A) i j := fun i j => by
+        rw [sinkhornCols_apply]
+        exact div_pos (hArows i j) (add_pos_of_pos_of_nonneg
+          (Finset.sum_pos (fun k _ => hArows k j) ⟨i, Finset.mem_univ i⟩) hε)
+      have hBcols : ∀ i j, 0 < sinkhornCols ε (sinkhornRows ε B) i j := fun i j => by
+        rw [sinkhornCols_apply]
+        exact div_pos (hBrows i j) (add_pos_of_pos_of_nonneg
+          (Finset.sum_pos (fun k _ => hBrows k j) ⟨i, Finset.mem_univ i⟩) hε)
+      have hcols' : ∀ i j,
+          Real.exp (-(4 * d)) * sinkhornCols ε (sinkhornRows ε A) i j ≤
+            sinkhornCols ε (sinkhornRows ε B) i j ∧
+          sinkhornCols ε (sinkhornRows ε B) i j ≤
+            Real.exp (4 * d) * sinkhornCols ε (sinkhornRows ε A) i j := by
+        intro i j
+        have he : 2 * (2 * d) = 4 * d := by ring
+        constructor
+        · have hneg : -2 * (2 * d) = -(4 * d) := by ring
+          simpa only [hneg] using (hcols i j).1
+        · simpa only [he] using (hcols i j).2
+      have hr := ih (4 * d) (sinkhornCols ε (sinkhornRows ε A))
+        (sinkhornCols ε (sinkhornRows ε B)) (by positivity) hAcols hBcols hcols'
+      simpa only [sinkhornRounds, pow_succ, mul_assoc] using hr
+
 /-- A pointwise additive perturbation of logits gives a symmetric multiplicative
     comparison of the softmax-plus-floor entries. -/
 lemma ratio_softmax {n : ℕ} (v ε : ℝ) (Z Z' : Fin n → Fin n → ℝ)
@@ -1375,7 +1427,8 @@ theorem sinkhorn_executed_identity_holds : sinkhorn_executed_identity := by
   have hypos : ∀ i j, 0 < y i j := fun i j => mul_pos (mul_pos (ha i) (hK i j)) (hb j)
   have hs : ∀ j, 0 < ∑ k, y k j := fun j => Finset.sum_pos (fun k _ => hypos k j) ⟨j, Finset.mem_univ j⟩
   refine ⟨fun j => ?_, fun i j => ?_, fun j => ?_, fun j => ?_, fun s s' t hs' hst => ?_,
-    fun s s' hslo hslo' => ?_, fun d A B hd hA hB hratio => ?_, fun v Z Z' hratio => ?_, fun iters Z => ?_,
+    fun s s' hslo hslo' => ?_, fun d A B hd hA hB hratio => ?_, fun v Z Z' hratio => ?_,
+    fun r d A B hd hA hB hratio => ?_, fun iters Z => ?_,
     fun iters H Z hn hiters hZ hsmall => ?_⟩
   · exact (Finset.sum_div _ _ _).symm
   · -- within a column y_kj ρlo ≤ κ² ρhi y_ij, so s_j ρlo ≤ n κ² ρhi y_ij
@@ -1460,6 +1513,7 @@ theorem sinkhorn_executed_identity_holds : sinkhorn_executed_identity := by
     exact div_le_div_of_nonneg_left (mul_nonneg hε (abs_nonneg _)) (sq_pos_of_pos hm) hden
   · exact ratio_step d ε A B hd hε hA hB hratio
   · exact ratio_softmax v ε Z Z' hε hratio
+  · exact ratio_rounds r d ε A B hd hε hA hB hratio
   · exact sinkhorn_exec_defect ε hε iters Z
   · exact sinkhorn_entries_uniform iters ε H Z hn hiters hZ hε hsmall
 
@@ -1606,5 +1660,6 @@ end TensorEngine
 #print axioms TensorEngine.initial_exponential_invariant
 #print axioms TensorEngine.sinkhornRounds_exponential_state
 #print axioms TensorEngine.sinkhorn_entries_uniform
+#print axioms TensorEngine.ratio_rounds
 #print axioms TensorEngine.ratio_softmax
 #print axioms TensorEngine.sinkhorn_executed_identity_holds
