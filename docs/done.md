@@ -1,4 +1,8 @@
 # Done
+- **P0.10.8 capture structure (2026-10-15).** Normalised residual capture uses the derived learned-step scale and
+  branch-minus-stream law before renormalisation. Joint sign symmetry and a width-uniform lower sample-energy bound
+  preserve a diffuse law; a mean-carrying law remains unknown. Rule-B and depth-support premises remain open.
+
 - **P0.11.3 initialized cross-entropy gain lr (2026-10-15).** A small-ball argument gives an $O_p(n^{-1/3})$
   sign-flip bound and an $O_p(\eta n^{-1/6}\sqrt{\log n})$ effect. Fresh first-step Adam counterfactuals show the
   hidden, logit, and linearization remainders vanish at their measured finite-width rates, consistent with but not a
