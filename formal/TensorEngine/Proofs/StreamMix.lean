@@ -521,6 +521,77 @@ lemma ratio_step {n : ℕ} (d ε : ℝ) (A B : Fin n → Fin n → ℝ)
       exact this
     · simpa only [hexp] using (hc i j).2
 
+/-- A pointwise additive perturbation of logits gives a symmetric multiplicative
+    comparison of the softmax-plus-floor entries. -/
+lemma ratio_softmax {n : ℕ} (v ε : ℝ) (Z Z' : Fin n → Fin n → ℝ)
+    (hε : 0 ≤ ε) (h : ∀ i j, |Z i j - Z' i j| ≤ v) :
+    ∀ i j, Real.exp (-2 * v) * sinkhornSoftmax ε Z i j ≤ sinkhornSoftmax ε Z' i j ∧
+      sinkhornSoftmax ε Z' i j ≤ Real.exp (2 * v) * sinkhornSoftmax ε Z i j := by
+  intro i j
+  have hv : 0 ≤ v := (abs_nonneg (Z i j - Z' i j)).trans (h i j)
+  let S : (Fin n → Fin n → ℝ) → Fin n → ℝ := fun X r => ∑ l, Real.exp (X r l)
+  have hS : ∀ X r, 0 < S X r := fun X r =>
+    Finset.sum_pos (fun l _ => Real.exp_pos _) ⟨j, Finset.mem_univ j⟩
+  have hterm : ∀ l, Real.exp (Z i l) ≤ Real.exp v * Real.exp (Z' i l) := by
+    intro l
+    rw [← Real.exp_add]
+    exact Real.exp_le_exp.mpr (by linarith [le_of_abs_le (h i l)])
+  have hterm' : ∀ l, Real.exp (Z' i l) ≤ Real.exp v * Real.exp (Z i l) := by
+    intro l
+    rw [← Real.exp_add]
+    exact Real.exp_le_exp.mpr (by linarith [neg_le_of_abs_le (h i l)])
+  have hsum : S Z i ≤ Real.exp v * S Z' i := by
+    rw [Finset.mul_sum]
+    exact Finset.sum_le_sum fun l _ => hterm l
+  have hsum' : S Z' i ≤ Real.exp v * S Z i := by
+    rw [Finset.mul_sum]
+    exact Finset.sum_le_sum fun l _ => hterm' l
+  have hraw : Real.exp (Z' i j) / S Z' i ≤
+      Real.exp (2 * v) * (Real.exp (Z i j) / S Z i) := by
+    rw [← mul_div_assoc, div_le_div_iff₀ (hS Z' i) (hS Z i)]
+    rw [show Real.exp (2 * v) = Real.exp v * Real.exp v by rw [← Real.exp_add]; congr 1 <;> ring]
+    have hm := mul_le_mul (hterm' j) hsum (hS Z i).le
+      (mul_nonneg (Real.exp_pos _).le (Real.exp_pos _).le)
+    nlinarith
+  have hraw' : Real.exp (Z i j) / S Z i ≤
+      Real.exp (2 * v) * (Real.exp (Z' i j) / S Z' i) := by
+    rw [← mul_div_assoc, div_le_div_iff₀ (hS Z i) (hS Z' i)]
+    rw [show Real.exp (2 * v) = Real.exp v * Real.exp v by rw [← Real.exp_add]; congr 1 <;> ring]
+    have hm := mul_le_mul (hterm j) hsum' (hS Z' i).le
+      (mul_nonneg (Real.exp_pos _).le (Real.exp_pos _).le)
+    nlinarith
+  have hstable : ∀ X, Real.exp (X i j - maxFin n (X i)) /
+      (∑ l, Real.exp (X i l - maxFin n (X i))) = Real.exp (X i j) / S X i := by
+    intro X
+    simp_rw [Real.exp_sub]
+    rw [← Finset.sum_div]
+    field_simp
+    simp [S]
+  have hfactor : 1 ≤ Real.exp (2 * v) := by
+    rw [← Real.exp_zero]
+    exact Real.exp_le_exp.mpr (by linarith)
+  have hu : sinkhornSoftmax ε Z' i j ≤ Real.exp (2 * v) * sinkhornSoftmax ε Z i j := by
+    simp only [sinkhornSoftmax, softmaxRow, sumFin_eq_sum]
+    change Real.exp (Z' i j - maxFin n (Z' i)) /
+        (∑ l, Real.exp (Z' i l - maxFin n (Z' i))) + ε ≤
+      Real.exp (2 * v) * (Real.exp (Z i j - maxFin n (Z i)) /
+        (∑ l, Real.exp (Z i l - maxFin n (Z i))) + ε)
+    rw [hstable Z', hstable Z]
+    exact add_floor_ratio hε hfactor hraw
+  have hu' : sinkhornSoftmax ε Z i j ≤ Real.exp (2 * v) * sinkhornSoftmax ε Z' i j := by
+    simp only [sinkhornSoftmax, softmaxRow, sumFin_eq_sum]
+    change Real.exp (Z i j - maxFin n (Z i)) /
+        (∑ l, Real.exp (Z i l - maxFin n (Z i))) + ε ≤
+      Real.exp (2 * v) * (Real.exp (Z' i j - maxFin n (Z' i)) /
+        (∑ l, Real.exp (Z' i l - maxFin n (Z' i))) + ε)
+    rw [hstable Z, hstable Z']
+    exact add_floor_ratio hε hfactor hraw'
+  constructor
+  · have hm := mul_le_mul_of_nonneg_left hu' (Real.exp_pos (-2 * v)).le
+    rw [← mul_assoc, ← Real.exp_add, show -2 * v + 2 * v = 0 by ring, Real.exp_zero, one_mul] at hm
+    exact hm
+  · exact hu
+
 /-- Bounded logits give the within-row ratio used by the executed Sinkhorn invariant. -/
 lemma sinkhornSoftmax_row_ratio {n : ℕ} (ε H : ℝ) (Z : Fin n → Fin n → ℝ)
     (hε : 0 ≤ ε) (hZ : ∀ i j, |Z i j| ≤ H) :
@@ -1304,7 +1375,7 @@ theorem sinkhorn_executed_identity_holds : sinkhorn_executed_identity := by
   have hypos : ∀ i j, 0 < y i j := fun i j => mul_pos (mul_pos (ha i) (hK i j)) (hb j)
   have hs : ∀ j, 0 < ∑ k, y k j := fun j => Finset.sum_pos (fun k _ => hypos k j) ⟨j, Finset.mem_univ j⟩
   refine ⟨fun j => ?_, fun i j => ?_, fun j => ?_, fun j => ?_, fun s s' t hs' hst => ?_,
-    fun s s' hslo hslo' => ?_, fun d A B hd hA hB hratio => ?_, fun iters Z => ?_,
+    fun s s' hslo hslo' => ?_, fun d A B hd hA hB hratio => ?_, fun v Z Z' hratio => ?_, fun iters Z => ?_,
     fun iters H Z hn hiters hZ hsmall => ?_⟩
   · exact (Finset.sum_div _ _ _).symm
   · -- within a column y_kj ρlo ≤ κ² ρhi y_ij, so s_j ρlo ≤ n κ² ρhi y_ij
@@ -1388,6 +1459,7 @@ theorem sinkhorn_executed_identity_holds : sinkhorn_executed_identity := by
     rw [div_mul_eq_mul_div]
     exact div_le_div_of_nonneg_left (mul_nonneg hε (abs_nonneg _)) (sq_pos_of_pos hm) hden
   · exact ratio_step d ε A B hd hε hA hB hratio
+  · exact ratio_softmax v ε Z Z' hε hratio
   · exact sinkhorn_exec_defect ε hε iters Z
   · exact sinkhorn_entries_uniform iters ε H Z hn hiters hZ hε hsmall
 
@@ -1534,4 +1606,5 @@ end TensorEngine
 #print axioms TensorEngine.initial_exponential_invariant
 #print axioms TensorEngine.sinkhornRounds_exponential_state
 #print axioms TensorEngine.sinkhorn_entries_uniform
+#print axioms TensorEngine.ratio_softmax
 #print axioms TensorEngine.sinkhorn_executed_identity_holds

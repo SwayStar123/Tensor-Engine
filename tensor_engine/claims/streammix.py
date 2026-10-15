@@ -195,7 +195,8 @@ SINKHORN_EXECUTED = Claim(
                "m = 1 / (4 exp(8 H)), each defect lies between eps / (T + eps) and eps / (m + eps), hence is "
                "Theta(eps) when n eps = O(1) (in particular for fixed n). The final column-sum map is "
                "eps / m^2-Lipschitz on [m, infinity). A row or column normalization doubles any symmetric "
-               "entrywise log-ratio bound between positive inputs."),
+               "entrywise log-ratio bound between positive inputs. A pointwise v logit perturbation changes "
+               "softmax-plus-eps entries by at most exp(+-2 v)."),
     terms=((("eps", F(1)),),),
     lean_identity="""
 ∀ (n : ℕ) (κ ε ρlo ρhi T m : ℝ) (K : Fin n → Fin n → ℝ) (a b : Fin n → ℝ),
@@ -221,6 +222,10 @@ SINKHORN_EXECUTED = Claim(
       Ops.sinkhornRows ε B i j ≤ Real.exp (2 * d) * Ops.sinkhornRows ε A i j) ∧
     (∀ i j, Real.exp (-2 * d) * Ops.sinkhornCols ε A i j ≤ Ops.sinkhornCols ε B i j ∧
       Ops.sinkhornCols ε B i j ≤ Real.exp (2 * d) * Ops.sinkhornCols ε A i j)) ∧
+  (∀ (v : ℝ) (Z Z' : Fin n → Fin n → ℝ),
+    (∀ i j, |Z i j - Z' i j| ≤ v) →
+    ∀ i j, Real.exp (-2 * v) * Ops.sinkhornSoftmax ε Z i j ≤ Ops.sinkhornSoftmax ε Z' i j ∧
+      Ops.sinkhornSoftmax ε Z' i j ≤ Real.exp (2 * v) * Ops.sinkhornSoftmax ε Z i j) ∧
   (∀ (iters : ℕ) (Z : Fin n → Fin n → ℝ),
     (∀ i j, 0 < Ops.sinkhorn iters ε Z i j) ∧
     (∀ j, ∑ i, Ops.sinkhorn iters ε Z i j ≤ 1 - ε / (n * (1 + n * ε) + ε)) ∧
