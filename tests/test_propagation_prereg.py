@@ -22,7 +22,6 @@ from tests import propagation_cases as P
 PATH = Path(__file__).parent / "golden" / "propagation_preregistered.json"
 DATA = json.loads(PATH.read_text())
 OLD, DERIVED = DATA["old"], DATA["derived"]
-
 # the predictions the derived reading changed from the pre-registered default, each with why. A key is a case / optimizer;
 # the value maps what changed (a parameter's init scale) to the explanation.
 STOP_GRADIENT = ("the weight's input is a stop-gradient copy, so no gradient reaches the input through the weight's "
@@ -31,16 +30,40 @@ STOP_GRADIENT = ("the weight's input is a stop-gradient copy, so no gradient rea
 INDEXER = "the lightning indexer reads its input through a stop-gradient (`detach`): " + STOP_GRADIENT
 V4_INDEXER = ["blocks.0.csa.body.indexer." + w + ".weight" for w in ("weights", "wgate", "wk", "wq")]
 V41_INDEXER = [f"{stage}.0.attn.body.indexer.{w}.weight" for stage in ("dec", "enc") for w in ("weights", "wq")]
-# Under Muon the routers of DeepSeek-V4 / V4.1 and Kimi K3 keep n^-1 (exact scales, findings 2026-10-12): the coupled
-# lr min(n^-1/2, experts^1/2 n^-1) is not returned, since at it the residual stream's gradient grows every sweep; at
-# n^-1 the router's change max(n^-1/2, experts^-1/2) vanishes where width and the experts grow together (reported).
+EXPERT_INPUT = ("corrected replica commit 40898d0 adds expert granularity to the routed-linear fan rule: the expert "
+                "narrows along that axis, so its input matrix gains the granularity^-1/2 init factor")
+EXPERT_OUTPUT = ("corrected replica commit 40898d0 adds expert granularity to the routed-linear fan rule: the expert "
+                 "narrows along that axis, so its output matrix gains the granularity^1/2 factor")
+# DeepSeek's expert gate / up: the built share of their input's change along granularity is read per axis (its fixed
+# point jumps inside the cone, findings 2026-10-14 'Built shares can jump inside the cone'): g^-1/2 under Adam, g^-1/4
+# under Muon, so the granularity^-1/2 init factor drops to 1 (Adam: the old default's init, nothing to explain) or g^-1/4
+NARROW_INPUT = ("the expert narrows along granularity (corrected replica commit 40898d0) and the built share of its "
+                "input's change along granularity is g^-1/4 under Muon (read per axis): the input matrix's init "
+                "factor is granularity^-1/4")
+V4_EXPERTS = [f"blocks.0.moe{i}.body.w_{part}" for i in (1, 2) for part in ("gate", "up", "down")]
+V41_EXPERTS = [f"{stage}.0.moe.body.w_{part}" for stage in ("dec", "enc") for part in ("gate", "up", "down")]
+K3_EXPERTS = [f"blocks.0.layers.{i}.moe.w_{part}" for i in range(4) for part in ("gate", "in", "out")]
+
+
+def expert_changes(names: list[str]) -> dict[str, str]:
+    return {name: EXPERT_OUTPUT if name.endswith(("w_down", "w_out")) else EXPERT_INPUT for name in names}
+
+
+def narrow_expert_changes(names: list[str], opt: str) -> dict[str, str]:
+    """DeepSeek's experts: the output matrix as `expert_changes`; the inputs per `NARROW_INPUT` (none under Adam)."""
+    return {name: EXPERT_OUTPUT if name.endswith("w_down") else NARROW_INPUT for name in names
+            if name.endswith("w_down") or opt == "muon"}
+
+
 CHANGED = {
     "two_heads_detached/sgd": {"W_side": STOP_GRADIENT},
     "two_heads_detached/adam": {"W_side": STOP_GRADIENT},
-    "deepseek_v4/adam": {name: INDEXER for name in V4_INDEXER},
-    "deepseek_v4/muon": {name: INDEXER for name in V4_INDEXER},
-    "deepseek_v41/adam": {name: INDEXER for name in V41_INDEXER},
-    "deepseek_v41/muon": {name: INDEXER for name in V41_INDEXER},
+    **{f"deepseek_v4/{opt}": {**{name: INDEXER for name in V4_INDEXER}, **narrow_expert_changes(V4_EXPERTS, opt)}
+       for opt in ("adam", "muon")},
+    **{f"deepseek_v41/{opt}": {**{name: INDEXER for name in V41_INDEXER}, **narrow_expert_changes(V41_EXPERTS, opt)}
+       for opt in ("adam", "muon")},
+    **{f"{model}/{opt}": expert_changes(K3_EXPERTS)
+       for model in ("kimi_k3", "kimi_k3_residual") for opt in ("adam", "muon")},
 }
 
 
@@ -99,7 +122,7 @@ POSTHOC_OLD, POSTHOC_DERIVED = DATA["old_posthoc"], DATA["derived_posthoc"]
 NARROW_EXPERTS = ("gate / up narrow along granularity (fan_in > fan_out there); the derived share of the stream's change "
                   "built through their transposes is g^-1/2 (Adam) or g^-1/4 (SGD, Muon), not the whole change, so they "
                   "take a larger init (the other readers of the stream's gradient, the shared expert's up-projection, "
-                  "carry more of it)")
+                  "carry more of it); the output matrix gains the matching granularity^1/2 factor")
 
 
 @pytest.mark.slow
@@ -110,23 +133,25 @@ def test_posthoc_derived_predictions_are_frozen(key):
     assert P.snapshot(case.build(), P.OPTIMIZERS[key.split("/")[1]], Assumptions(), ()) == POSTHOC_DERIVED[key]["engine"]
 
 
-POSTHOC_CHANGED = {"moe_granularity": {"W_gate", "W_up"},        # NARROW_EXPERTS
-                   "tied_roundtrip": set()}      # the share of W's detached use is 0 (built through the opposite
-                                                  # orientation), the old default's reading: nothing changes
-# ROUTER: under Muon the router's change vanishes where width and the experts (granularity) grow together, and the
-# evaluation at the coupled lr min(n^-1/2, experts^1/2 granularity^1/2 n^-1) is clean, so it is returned.
-# COUPLED_STREAM: under Adam the narrow experts' coupled down-projection lr makes their change grow where width and
-# granularity grow together unless the stream's own change shrinks there: embed and ln take max(g^-1/2, n^-1/2) (exact
-# evaluation of the old rules: W_gate's change grows as min(g^1/4, n^1/4); findings 2026-10-12).
-POSTHOC_COUPLED = {"moe_granularity/muon": {"W_router"}, "moe_granularity/adam": {"embed", "ln"}}
+# Besides NARROW_EXPERTS, the sampled coupled rules: under Muon the router's change vanishes where width and the experts
+# (granularity) grow together, and the evaluation at the sampled lr min(n^-1/2, experts^1/2 granularity^1/2 n^-1) is
+# clean, so it is returned; under Adam the narrow experts' sampled down-projection lr makes their change grow where
+# width and granularity grow together unless the stream's own change shrinks there: embed and ln take
+# max(g^-1/2, n^-1/2) (exact evaluation; findings 2026-10-12).
+POSTHOC_CHANGED = {
+    "moe_granularity/adam": {"W_gate", "W_up", "embed", "ln"},
+    "moe_granularity/sgd": {"W_gate", "W_up"},
+    "moe_granularity/muon": {"W_gate", "W_up", "W_router"},
+    # The share of W's detached use is 0 (built through the opposite orientation): nothing changes.
+    **{f"tied_roundtrip/{optimizer}": set() for optimizer in ("adam", "sgd", "muon")},
+}
 
 
 @pytest.mark.parametrize("key", sorted(POSTHOC_DERIVED))
 def test_posthoc_changes_are_explained(key):
     old = POSTHOC_OLD[key]["readings"]["spectral"]["engine"]["params"]
     new = POSTHOC_DERIVED[key]["engine"]["params"]
-    assert {name for name in new if old[name] != new[name]} == (POSTHOC_CHANGED[key.split("/")[0]]
-                                                                 | POSTHOC_COUPLED.get(key, set())), NARROW_EXPERTS
+    assert {name for name in new if old[name] != new[name]} == POSTHOC_CHANGED[key], NARROW_EXPERTS
 
 
 # ----- the Tensor Programs limit on the rows where the derived reading differs or is new ---------------------------------

@@ -39,7 +39,7 @@ class _Ctx:
     def factor(self, op):
         return Mono()
 
-    def saturate(self, x, cap):
+    def saturate(self, op, x, cap):
         return x.min(cap)
 
     def require_le(self, expr, bound, why):
@@ -237,6 +237,16 @@ def test_graph_model_runs_the_stack_once_per_block_and_predicts_the_read():
 
 # ----- the derivation -------------------------------------------------------------------------------------------------
 
+GRAPH_NORMS = {"ln_attn0", "ln_attn1", "ln_mlp0", "ln_mlp1", "ln_f"}
+
+
+def eps_notes(d) -> set[str]:
+    """The ops of d's notes, which must all be fixed-eps notes along depth (and d has no issue): every norm reads a
+    convex combination of the L blocks' outputs (L^-1/2 at init), whose second moment the norm's fixed eps outgrows."""
+    assert d.issues == [] and all("fixed eps" in i and "along depth" in i for i in d.assumed), (d.issues, d.assumed)
+    return {i.split()[0] for i in d.assumed}
+
+
 def test_block_attnres_needs_no_depth_factor_under_either_depth_coherence(monkeypatch):
     """The reads are convex combinations: bounded by their sources at init and in their change, so no rule carries a
     depth factor, whether blocks' changes add coherently over depth or not (the convex bound is coherence-free).
@@ -245,7 +255,7 @@ def test_block_attnres_needs_no_depth_factor_under_either_depth_coherence(monkey
     for alignment in ("aligned", "independent"):
         patch_depth_coherence(monkeypatch, shared=alignment)
         d = derive_for(attnres_graph(), ADAM, init_independent_of=("depth",))
-        assert d.issues == [] and d.lazy() == {}
+        assert eps_notes(d) == GRAPH_NORMS and d.lazy() == {}
         assert d.forward["read_attn0"] == L("-1/2") and d.delta["read_attn0"] == Mono()
         r = parameterize(d, ADAM)
         assert all(rule.lr.get("depth") == 0 for rule in r.values())
@@ -259,10 +269,10 @@ def test_block_attnres_with_muon_and_a_derived_branch_multiplier():
     """Muon: the same picture. A free multiplier on every sublayer's output is a near gauge (the reads are scale
     invariant up to the embedding's share): the engine keeps it at 1, as K3."""
     d = derive_for(attnres_graph(), MUON, init_independent_of=("depth",))
-    assert d.issues == [] and d.lazy() == {}
+    assert eps_notes(d) == GRAPH_NORMS and d.lazy() == {}
     assert all(rule.lr.get("depth") == 0 for rule in parameterize(d, MUON).values())
     free = derive_for(attnres_graph(branch_scale=None), ADAM, init_independent_of=("depth",))
-    assert free.issues == []
+    assert eps_notes(free) == GRAPH_NORMS
     assert set(free.factors.values()) == {Mono()}
 
 
@@ -351,7 +361,9 @@ def test_frontend_traces_block_attnres_along_width_and_depth():
     assert sum(op.kind == "depth_read" for op in block.ops) == 4
     for opt in (ADAM, MUON):
         d = derive_for(t.graph, opt, init_independent_of=("depth",))
-        assert d.issues == [] and d.lazy() == {}
+        assert eps_notes(d) == {"blocks.0.layers.0.ln_attn.weight", "blocks.0.layers.0.ln_mlp.weight",
+                                "blocks.0.layers.1.ln_attn.weight", "blocks.0.layers.1.ln_mlp.weight",
+                                "ln_f.weight"} and d.lazy() == {}
         r = parameterize(d, opt)
         assert all(rule.lr.get("depth") == 0 for rule in r.values())
         hidden = r["blocks.0.layers.0.qkv.weight"].lr

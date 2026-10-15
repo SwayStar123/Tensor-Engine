@@ -3,10 +3,90 @@
   of their own (`rules._regime`), norms included; `Derivation.regimes` reports each with a ray where it vanishes, as
   an issue naming the op. Saturating reads through attained claims stay enforced. Findings 2026-10-14.
 
-- **P0.10.1 piecewise scales (2026-10-12).** Scales are max-of-min envelopes, exact on every ray; LP negative reads use
-  the previous solve's exact scale; degenerate reads (trained scale vanishing on a ray) are issues; desiderata are
-  pruned of dominated alternatives; `derive` evaluates at the rules it returns; the Lean differential compares
-  piecewise calls along rays. Findings 2026-10-12; open items in `todo.md` P0.10.1.
+- **Exact norm minimum with piecewise scales (2026-10-15).** The exact min(relative, saturated) norm encoding runs on
+  envelope scales, which closes todo P0.10.1 (c). Negative reads of a forward scale take its exact affine form where
+  it has one, which narrows (b) (findings 2026-10-15).
+
+- **Exact normal form in polynomial time (2026-10-14).** `Envelope` comparison branches on each group's strict
+  minimiser (disjoint open cones of a hyperplane arrangement: polynomially many for a fixed number of axes), its LP
+  is an exact integer matrix-game simplex whose answers are certified (a ray or a Gordan certificate), and the normal
+  form inserts groups against the kept irredundant set. The frontier replicas' reductions (up to 103,079,215,104
+  Cartesian choices, refused past 65,536) now finish (findings 2026-10-14 'Normal form without a Cartesian search').
+
+- **Piecewise integration repairs (2026-10-14).** Positivity witnesses track the current returned terms, Muon's
+  rank-capped spectral learning rate cancels the hard-use rank branch, and preregistration explanations match the
+  merged frontier snapshots.
+
+- **Joint-ray router diagnosis (2026-10-14).** Routing tests record the exact Muon/HyperP score-read degeneracy when
+  expert count and width grow together.
+
+- **P0.10.1 piecewise representation (2026-10-12).** `Envelope` represents max-of-min scales and supports exact
+  algebra and comparison. Finite-ray projection checks are sampled regressions, while certified coupled-rule
+  discovery remains open in `todo.md` P0.10.1.
+
+- **P0.10.8 capture certificates, partial (2026-10-14).** Ordinary residual and stream capture joins are scale-aware,
+  with a growing-depth dominated-mean regression; diffuse obstructions are reported only as conditional alternatives,
+  normalised residual writes are unknown, and executed rule-A/descent bounds are formalized.
+
+- **P0.10.3 spatial extent transforms (2026-10-14).** Added fixed integer padding/cropping and nearest integer
+  interpolation with exact execution and extent tracking; covariance-based statistics remain open.
+
+- **P0.1 normalised residual at α = ½ (2026-10-14).** A norm's LP change is the exact min(relative, saturated) (a
+  stability disjunction, certified piecewise with union searches); the nGPT stream with imposed α = ½ derives without
+  `init_independent_of`. Transport hypothesis stated; Adam / SGD storage-covariance tests; shipped-path experiment
+  `experiments/normalized_stream_depth.py`.
+
+- **P0.10.3 physical-axis concatenation (2026-10-14).** Batch, position and spatial concatenation validates its exact
+  axis across builds, carries sliced source extents, and executes changed extents with value and gradient checks.
+
+- **P0.5 TP limit: fixed-output norm radial reads (2026-10-14).** The radial VJP retains epsilon terms and expands
+  through Taylor degree eight; denser orders fail before derivative work. Growing L2 remains open.
+
+- **Norm eps check (2026-10-14).** `Primitive.eps_moment` and `Derivation.assumed`: every fixed eps that outgrows its
+  moment at init is noted; it explains K3's step-0 TP rows (findings 2026-10-14 'K3's step-0 TP rows are a fixed norm eps; ...').
+- **Frontier TP fill (2026-10-14).** `compare` reports `Trace.fill`; `tp_depth --batch`; the frontier runs' fill
+  measured and the stale replica table bisected (findings 2026-10-14 'Frontier TP runs saturate the fill; replica
+  table stale').
+- **Four-step TP depth slopes (2026-10-13).** Diagnosed as a TP particle artifact plus a layer-average transient
+  (no engine error); added `Trace.fill` and a corrected `experiments/tp_depth.py`
+  (findings 2026-10-13 'Four-step TP depth slopes were a particle artifact and a layer-average transient').
+
+- **P0.10.3 attention, partial (2026-10-14).** Packed-projection MultiheadAttention supports unmasked cross-attention
+  with equal query/key/value feature widths and returned per-head weights.
+
+- **P0.5 Muon hard use count (2026-10-14).** Auto-rank reads the product of every input-axis extent over which a
+  parameter is broadcast rather than indexed; indexed dimensions match from the right and consume one occurrence.
+  Graph primitive builders add feature axes to the frontend's physical batch/position count.
+
+- **CompleteP exponent comparison, part of P0.10.10 (2026-10-14).** Table 1's α = 1 and α = ½ AdamW exponents are
+  compared on a centered-LayerNorm, random-bias, ReLU-squared, logits-/N fixture; disagreements are classified with
+  exact engine values. Concrete constants (d_head = 64, FFN 4N, the ALiBi table) remain open.
+
+- **RoPE frontend literal fix (2026-10-14).** Lowering preserves fractional position scales and rejects inverse or
+  position-scale changes between traced builds.
+
+- **Frontier validation fix (2026-10-14).** Replica granularity now rejects non-positive and inexact expert widths;
+  torch routing rejects invalid top-k counts at its shared execution boundary.
+
+- **Frontier eager Torch routing (2026-10-11).** Added eager Torch modules for validated frozen-table hash routing,
+  persistent Quantile Balancing, and explicit-scale aux-free bias state.
+
+- **P0 activation correlations (2026-10-13).** Activation value and derivative correlations now share scale-aware,
+  kink-split quadrature; tested through RMS 1000 and near both endpoints.
+
+- **P0.3 witness provenance fix (2026-10-14).** Term rows resolve the op that produced their tensor, so existing
+  positivity claims are applied to the correct primitive.
+
+- **Imposed residual scales, pre-norm part of P0.1 (2026-10-13).** Imposed scales constrain the maximal forward input
+  scale; alternatives compose without expanding unrelated additive paths, and solver certificates retain the imposed
+  constraints. A subdominant initialized alternative remains free, while a dominating mismatch rejects.
+
+- **P0.2 trained transformer stack in Lean (2026-10-14).** Attention (plain or QK-norm, fixed heads) and MLP (relu or gelu)
+  as exact sublayers on the shipped ops; at α = 1 with Gaussian init and positive-epsilon AdamW, the executed
+  trained stream stays within O(1) of the init stream uniformly in width, depth and length
+  (`prenorm_transformer_trained_alpha_one`). Its hypotheses are satisfiable for any gradient history; the exhibited
+  nonzero parameter steps do not prove a positive stream displacement. The scales are the engine's for
+  `deep_transformer(scale_heads=False)` (tested). The constants are uniform but numerically useless.
 
 - **P0.10.9 fixed-filter and asymmetric-noise clocks (2026-10-13).** Every fixed-filter regime uses one matching
   solver with its explicit mean-response and covariance scalings; missing or incompatible public inputs are
@@ -437,7 +517,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
     - α = ½ trained: HDEPTH / HORTH hold for weight-independent (sign-symmetric) histories, `prenorm_hdepth_from_symmetry`
       and `*_half_sym`; for gradient-based training HDEPTH remains a hypothesis (open, P0.7.4);
     - the depth recursion for arbitrary sublayers (`substack_*`, `mixed_*`) with the MLP sublayer's bounds proved and the
-      attention sublayer's as a stated hypothesis;
+      attention sublayer's as a stated hypothesis (proved since P0.2);
   - **T2, attention theory**:
     - a Gaussian witness with nonzero attention weights for the trained attention theorem
       (`trained_attention_gaussian_witness`, V = H = T = 2) and the probability of its norm-input lower-bound event
@@ -504,8 +584,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 
 - **Cloud wave 2, engine results** (2026-10-04/05):
   - **T8:** the desiderata solver (`desiderata.enforce` / `split`, accepted only if exact, else the pure order is kept and
-    `unmet()` says so); an imposed alpha < 1 now puts depth into the blocks' init (CompleteP's per-block scale) and a pinned SP init
-    is non-lazy; the derivation dump is byte-identical.
+    `unmet()` says so) and a pinned SP init is non-lazy; the derivation dump is byte-identical.
   - **T9:** the propagation derivation (`provenance.built_parts`, `solve._derived_propagation`), depth-tied blocks and copy sums
     derived per stream / sum; the stated entries `depth-tied blocks` and `common part of copy sums`.
   - **T11:** `Primitive.first_step` / `Transform.first_step`, `step_constants.py`, `use_kernels.py`; the key bias's structural zero from
@@ -654,4 +733,4 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **P0.10.3 corpus (2026-10-09; corrected 2026-10-10):** community-model outcomes were recorded with exact
   diagnostics. Four corpus models trace; ResNet graph execution still fails at its final matmul.
 
-- **P0.8.1 partial (2026-10-09): rule-model coverage batch.** Modelled depth_push, depth_read and mix, with differential and mutation tests; fixed depth-read's POSITIONS_RANK resolution.
+- **P0.8.1 partial (2026-10-09): rule-model coverage batch.** Modelled depth_push, depth_read and mix, with differential and mutation tests; fixed depth-read's per-use rank resolution.

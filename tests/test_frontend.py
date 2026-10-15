@@ -1,4 +1,5 @@
 """PyTorch frontend: ordinary nn.Modules traced at two widths and turned into engine graphs."""
+import copy
 import math
 from dataclasses import replace
 
@@ -8,15 +9,40 @@ import torch.nn.functional as F
 from torch import nn
 
 from tensor_engine import ADAM, MUON, Mono, Sphere, UnitInit, derive, derive_for, parameterize
+from tensor_engine.calculus import Orthogonal
 from experiments.models.vit import ViT
-from tensor_engine.frontend import (FrontendError, _Recorder, _build_check_graph, _check_graph, _parameter_operation,
-                                    _symbolic_trace, trace)
+from tensor_engine.frontend import (FrontendError, _Recorder, _build_check_graph, _check_graph,
+                                    _is_interpolate_target, _is_pad_target, _parameter_operation, _symbolic_trace,
+                                    trace)
+from tensor_engine.primitives.rope import rotary
 
 from tensor_engine.model_zoo.hdit import HDiT
 from tensor_engine.model_zoo.torch_models import CNN, GPT, MLP
+from tensor_engine.param_geometry import param_geometry
+from tensor_engine.primitives import of
+from tensor_engine.primitives.grouped import grouped_linear
 
 n = lambda p: Mono.of(width=p)  # noqa: E731
 TOKENS = lambda m: (torch.randint(0, 64, (2, 16)),)  # noqa: E731
+
+
+def test_equal_feature_dimensions_count_unmatched_gain_occurrence_as_a_use():
+    class Gain(nn.Module):
+        def __init__(self, width, batch, seq):
+            super().__init__()
+            self.gain = nn.Parameter(torch.ones(width))
+            self.batch = batch
+            self.seq = seq
+
+        def forward(self, x):
+            return x * self.gain
+
+    example = lambda m: (torch.randn(m.batch, m.seq, m.gain.numel(), m.gain.numel()),)  # noqa: E731
+    traced = trace(Gain, example, widths=None,
+                   axes={"width": (2, 4), "batch": (2, 6), "seq": (3, 12)}, layouts={"x": "BTFF"})
+    op = next(op for op in traced.graph.ops if op.param is traced.graph.params["gain"])
+    assert op.attrs["uses"] == Mono.of(batch=1, seq=1, width=1)
+    assert param_geometry(traced.graph)["gain"].uses == Mono.of(batch=1, seq=1, width=1)
 
 
 def test_generated_position_comparison_is_an_exact_fixed_table():
@@ -348,6 +374,115 @@ def test_probe_reports_effective_positions_without_fitting_an_exponent():
     assert before.lr == Mono.of(width=-1)
 
 
+def test_frontend_sets_hard_parameter_uses_from_batch_and_positions():
+    class Projection(nn.Module):
+        def __init__(self, width, batch, seq):
+            super().__init__()
+            self.proj = nn.Linear(width, width, bias=False)
+            self.batch = batch
+            self.seq = seq
+
+        def forward(self, x):
+            return self.proj(x)
+
+    traced = trace(Projection, lambda m: (torch.ones(m.batch, m.seq, m.proj.in_features),), widths=None,
+                   axes={"width": (4, 8), "batch": (2, 4), "seq": (3, 12)}, layouts={"x": "BTF"})
+    op = next(op for op in traced.graph.ops if op.kind == "linear")
+    assert op.attrs["uses"] == Mono.of(batch=1, seq=1)
+    assert op.attrs["positions"] == Mono()
+    geometry = param_geometry(traced.graph)["proj.weight"]
+    assert Orthogonal(rank="auto").resolved(geometry).rank == Mono.of(batch=1, seq=1)
+
+
+def test_partial_feature_parameters_count_each_broadcast_feature_axis():
+    class Model(nn.Module):
+        def __init__(self, width, head_a, head_b):
+            super().__init__()
+            self.norm = nn.LayerNorm(width)
+            self.gain = nn.Parameter(torch.ones(width))
+            self.bias = nn.Parameter(torch.zeros(width))
+            self.head_a = head_a
+            self.head_b = head_b
+
+        def forward(self, x):
+            return self.norm(x) * self.gain + self.bias
+
+    example = lambda m: (torch.randn(2, 3, m.head_a, m.head_b, m.norm.normalized_shape[0]),)  # noqa: E731
+    traced = trace(Model, example, widths=None,
+                   axes={"width": (4, 8), "head_a": (2, 4), "head_b": (3, 9)},
+                   layouts={"x": "BTFFF"})
+    expected = Mono.of(head_a=1, head_b=1)
+    for name in ("norm.weight", "norm.bias", "gain", "bias"):
+        op = next(op for op in traced.graph.ops if op.param is traced.graph.params[name])
+        assert op.attrs["uses"] == expected
+        assert param_geometry(traced.graph)[name].uses == expected
+
+
+@pytest.mark.parametrize("batched", [False, True])
+def test_grouped_linear_hard_uses_follow_batch_and_positions(batched):
+    class Projection(nn.Module):
+        def __init__(self, width, groups, batch, seq):
+            super().__init__()
+            self.weight = nn.Parameter(torch.randn(groups, width, width))
+            self.batch = batch
+            self.seq = seq
+
+        def forward(self, x):
+            return grouped_linear(x, self.weight, batched=batched)
+
+    def example(model):
+        features = (model.weight.shape[0], model.weight.shape[-1]) if batched else (model.weight.shape[-1],)
+        return (torch.randn(model.batch, model.seq, *features),)
+
+    layout = "BTFF" if batched else "BTF"
+    traced = trace(Projection, example, widths=None,
+                   axes={"width": (4, 8), "groups": (2, 6), "batch": (2, 4), "seq": (3, 12)},
+                   layouts={"x": layout})
+    op = next(op for op in traced.graph.ops if op.kind == "grouped")
+    expected = Mono.of(batch=1, seq=1)
+    assert op.attrs["uses"] == expected
+    geometry = param_geometry(traced.graph)["weight"]
+    assert geometry.uses == expected
+    assert Orthogonal(rank="auto").resolved(geometry).rank == expected
+
+
+def test_traced_elementwise_parameter_owners_record_hard_uses():
+    class Owners(nn.Module):
+        def __init__(self, width, batch, seq):
+            super().__init__()
+            self.proj = nn.Linear(width, width)
+            self.norm = nn.LayerNorm(width)
+            self.gain = nn.Parameter(torch.ones(width))
+            self.shift = nn.Parameter(torch.zeros(width))
+            self.blend = nn.Parameter(torch.tensor(0.5))
+            self.batch = batch
+            self.seq = seq
+
+        def forward(self, x):
+            y = self.norm(self.proj(x))
+            y = y * self.gain + self.shift
+            return torch.lerp(y, x, self.blend)
+
+    traced = trace(Owners, lambda m: (torch.randn(m.batch, m.seq, m.gain.numel()),), widths=None,
+                   axes={"width": (4, 8), "batch": (2, 4), "seq": (3, 12)}, layouts={"x": "BTF"})
+    expected = {
+        "proj.weight": "linear",
+        "proj.bias": "bias",
+        "norm.weight": "norm",
+        "norm.bias": "bias",
+        "gain": "gain",
+        "shift": "bias",
+        "blend": "lerp",
+    }
+    uses = Mono.of(batch=1, seq=1)
+    for name, kind in expected.items():
+        op = next(op for op in traced.graph.ops if op.param is not None and op.param.name == name)
+        assert op.kind == kind
+        parameter_uses = uses + (Mono.of(width=1) if name == "blend" else Mono())
+        assert op.attrs.get("uses") == parameter_uses, (name, op.attrs)
+        assert param_geometry(traced.graph)[name].uses == parameter_uses
+
+
 def test_probe_handles_a_biased_linear_executed_output():
     class Biased(nn.Module):
         def __init__(self, width):
@@ -438,21 +573,114 @@ def test_functional_layer_norm_and_position_selection_execute_exactly(selection)
 @pytest.mark.parametrize("batch_first", [False, True])
 def test_multihead_attention_need_weights_false(batch_first):
     class Attention(nn.Module):
-        def __init__(self, width):
+        def __init__(self, width, batch, seq):
             super().__init__()
             self.attn = nn.MultiheadAttention(width, 2, batch_first=batch_first)
             self.read = nn.Linear(width, 3)
+            self.batch = batch
+            self.seq = seq
 
         def forward(self, x):
             return self.read(self.attn(x, x, x, need_weights=False)[0])
 
     def example(model):
-        shape = (2, 3, model.attn.embed_dim) if batch_first else (3, 2, model.attn.embed_dim)
+        shape = ((model.batch, model.seq, model.attn.embed_dim) if batch_first else
+                 (model.seq, model.batch, model.attn.embed_dim))
         return (torch.randn(shape),)
 
     layout = "BTF" if batch_first else "TBF"
-    traced = trace(Attention, example, (8, 16), {"x": layout})
+    traced = trace(Attention, example, widths=None,
+                   axes={"width": (8, 16), "batch": (2, 4), "seq": (3, 12)}, layouts={"x": layout})
     assert not derive(traced.graph).issues
+    for name in ("attn.in_proj_weight", "attn.out_proj.weight"):
+        op = next(op for op in traced.graph.ops if op.param is not None and op.param.name == name)
+        assert op.attrs["uses"] == Mono.of(batch=1, seq=1)
+        assert op.attrs["positions"] == Mono()
+        assert Orthogonal(rank="auto").resolved(param_geometry(traced.graph)[name]).rank == Mono.of(batch=1, seq=1)
+
+
+@pytest.mark.parametrize("batch_first", [False, True])
+def test_multihead_cross_attention_returns_per_head_weights(batch_first):
+    class Attention(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.attn = nn.MultiheadAttention(width, 2, batch_first=batch_first)
+
+        def forward(self, query, source):
+            return self.attn(query, source, source, need_weights=True, average_attn_weights=False)
+
+    def example(model, query_length=3, source_length=5):
+        width = model.attn.embed_dim
+        if batch_first:
+            return torch.randn(2, query_length, width), torch.randn(2, source_length, width)
+        return torch.randn(query_length, 2, width), torch.randn(source_length, 2, width)
+
+    layouts = {"query": "BTF", "source": "BTF"} if batch_first else {"query": "TBF", "source": "TBF"}
+    traced = trace(Attention, example, (8, 16), layouts)
+    for width in (8, 16):
+        model = Attention(width)
+        for query_length, source_length in ((3, 5), (4, 7)):
+            inputs = example(model, query_length, source_length)
+            gm = _symbolic_trace(model, inputs)
+            recorder = _Recorder(gm)
+            recorder.run(*inputs)
+            _check_graph(traced, model, inputs, gm, recorder.values, traced.ratios(width))
+
+            check_model = copy.deepcopy(model).double()
+            engine, _ = _build_check_graph(traced, check_model, traced.ratios(width), gm)
+            expected_inputs = tuple(value.double().requires_grad_() for value in inputs)
+            actual_inputs = tuple(value.detach().clone().requires_grad_() for value in expected_inputs)
+            expected = check_model(*expected_inputs)
+            losses, values = engine(None, inputs=dict(zip(("query", "source"), actual_inputs)),
+                                    record=True, retain_grad=True)
+            actual = tuple(losses[traced.graph.loss_inputs.index(tensor)] if tensor in traced.graph.loss_inputs
+                           else values[tensor.name][-1] for tensor in traced.graph.return_inputs)
+            assert expected[1].shape == actual[1].shape == (2, 2, query_length, source_length)
+            for expected_value, actual_value in zip(expected, actual):
+                torch.testing.assert_close(actual_value, expected_value)
+            for output_index in range(2):
+                projections = tuple(torch.randn_like(value) if index == output_index else torch.zeros_like(value)
+                                    for index, value in enumerate(expected))
+                expected_gradients = torch.autograd.grad(
+                    sum((value * projection).sum() for value, projection in zip(expected, projections)),
+                    expected_inputs, retain_graph=True)
+                actual_gradients = torch.autograd.grad(
+                    sum((value * projection).sum() for value, projection in zip(actual, projections)),
+                    actual_inputs, retain_graph=True)
+                for expected_gradient, actual_gradient in zip(expected_gradients, actual_gradients):
+                    torch.testing.assert_close(actual_gradient, expected_gradient,
+                                               msg=lambda message: f"returned tensor {output_index}: {message}")
+
+
+def test_multihead_attention_rejects_averaged_returned_weights_precisely():
+    class Attention(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.attn = nn.MultiheadAttention(width, 2, batch_first=True)
+
+        def forward(self, x):
+            return self.attn(x, x, x, need_weights=True)
+
+    with pytest.raises(FrontendError, match="averaged.*weights require feature-axis reduction"):
+        trace(Attention, lambda model: (torch.randn(2, 3, model.attn.embed_dim),),
+              (8, 16), {"x": "BTF"})
+
+
+def test_multihead_attention_rejects_separate_projection_dimensions_precisely():
+    class Attention(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.attn = nn.MultiheadAttention(width, 2, kdim=width // 2, vdim=width // 2, batch_first=True)
+
+        def forward(self, query, source):
+            return self.attn(query, source, source, need_weights=False)[0]
+
+    def example(model):
+        return (torch.randn(2, 3, model.attn.embed_dim),
+                torch.randn(2, 5, model.attn.kdim))
+
+    with pytest.raises(FrontendError, match="separate kdim/vdim projections are unsupported"):
+        trace(Attention, example, (8, 16), {"query": "BTF", "source": "BTF"}, check=False)
 
 
 def test_shape_assert_uses_export_fallback_and_matches_fx_graph():
@@ -2266,9 +2494,11 @@ def test_frozen_zero_functional_linear_bias_does_not_detach_weight():
 @pytest.mark.parametrize("embedding_first", [False, True])
 def test_functional_linear_and_embedding_tied_weight_execute_in_both_orders(embedding_first):
     class Tied(nn.Module):
-        def __init__(self, width):
+        def __init__(self, width, seq, tokens):
             super().__init__()
             self.weight = nn.Parameter(torch.randn(7, width))
+            self.seq = seq
+            self.tokens = tokens
 
         def forward(self, x, tokens):
             if embedding_first:
@@ -2279,8 +2509,18 @@ def test_functional_linear_and_embedding_tied_weight_execute_in_both_orders(embe
                 embedded = F.embedding(tokens, self.weight, padding_idx=0, scale_grad_by_freq=True)
             return logits, embedded
 
-    example = lambda m: (torch.randn(2, 3, m.weight.shape[1]), torch.tensor([[0, 1, 1], [2, 0, 2]]))  # noqa: E731
-    trace(Tied, example, (4, 8), {"x": "BTF", "tokens": "BT"})
+    example = lambda m: (torch.randn(2, m.seq, m.weight.shape[1]),  # noqa: E731
+                         torch.randint(0, 7, (2, m.tokens)))
+    traced = trace(Tied, example, widths=None, axes={"width": (4, 8), "seq": (3, 6), "tokens": (3, 12)},
+                   layouts={"x": "BTF", "tokens": "BT"})
+    ops = [op for op in traced.graph.ops if op.param is traced.graph.params["weight"]]
+    linear = next(op for op in ops if "embedding" not in op.attrs)
+    embedding = next(op for op in ops if "embedding" in op.attrs)
+    assert linear.attrs["uses"] == Mono.of(seq=1)
+    assert embedding.attrs["uses"] == Mono.of(tokens=1)
+    assert linear.attrs["positions"] == embedding.attrs["positions"] == Mono()
+    projected = param_geometry(traced.graph.along({"seq": 1, "tokens": 1}))["weight"]
+    assert Orthogonal(rank="auto").resolved(projected).rank == Mono.of(t=1)
 
 
 @pytest.mark.parametrize("groups", [1, 2])
@@ -2300,6 +2540,30 @@ def test_conv2d_executes_with_recorded_spatial_attributes(groups):
     if groups != 1:
         expected["groups"] = convolution.param.group_dims[0]
     assert convolution.attrs["spatial"] == expected
+
+
+@pytest.mark.parametrize("groups", [1, 2])
+def test_conv2d_hard_uses_follow_strided_output_positions(groups):
+    class Convolution(nn.Module):
+        def __init__(self, width, batch, spatial_a, spatial_b):
+            super().__init__()
+            self.conv = nn.Conv2d(4, width, kernel_size=3, stride=2, groups=groups, bias=False)
+            self.batch = batch
+            self.spatial_a = spatial_a
+            self.spatial_b = spatial_b
+
+        def forward(self, x):
+            return self.conv(x)
+
+    example = lambda m: (torch.randn(m.batch, 4, 2 * m.spatial_a + 1, 2 * m.spatial_b + 1),)  # noqa: E731
+    traced = trace(Convolution, example, widths=None,
+                   axes={"width": (4, 8), "batch": (2, 4), "spatial_a": (2, 4), "spatial_b": (3, 9)},
+                   layouts={"x": "BCHW"})
+    op = next(op for op in traced.graph.ops if op.param is not None and op.param.name == "conv.weight")
+    assert op.attrs["uses"] == Mono.of(batch=1, spatial_a=1, spatial_b=1)
+    assert op.attrs["positions"] == Mono()
+    assert Orthogonal(rank="auto").resolved(param_geometry(traced.graph)["conv.weight"]).rank == \
+        Mono.of(batch=1, spatial_a=1, spatial_b=1)
 
 
 @pytest.mark.parametrize("padding_mode", ["reflect", "replicate", "circular"])
@@ -3471,6 +3735,12 @@ def test_physical_reshape_tracks_position_slice_and_concat_extents():
             return y.reshape(y.shape[0], y.shape[1], self.proj.out_features)
 
     traced = trace(Model, lambda _: (torch.randn(2, 4, 3),), (4, 8), {"x": "BTF"}, check=False)
+    concat = next(op for op in traced.graph.ops if op.kind == "concat")
+    assert concat.attrs["source_extent"] == (
+        "add",
+        ("slice", ("input", "x", 1), 1, None, None),
+        ("slice", ("input", "x", 1), None, 2, None),
+    )
     model = Model(4)
     for positions in (6, 9):
         inputs = (torch.randn(2, positions, 3),)
@@ -3478,6 +3748,104 @@ def test_physical_reshape_tracks_position_slice_and_concat_extents():
         recorder = _Recorder(gm)
         recorder.run(*inputs)
         _check_graph(traced, model, inputs, gm, recorder.values)
+
+
+@pytest.mark.parametrize(("axis", "base_shapes", "changed_shapes"), [
+    (0, ((2, 4, 3), (3, 4, 3)), ((4, 7, 3), (1, 7, 3))),
+    (1, ((2, 2, 3), (2, 3, 3)), ((3, 5, 3), (3, 2, 3))),
+])
+def test_concat_over_batch_or_position_executes_changed_extent_and_gradients(axis, base_shapes, changed_shapes):
+    class Model(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.proj = nn.Linear(3, width, bias=False)
+
+        def forward(self, left, right):
+            return torch.cat((self.proj(left), self.proj(right)), dim=axis)
+
+    example = lambda _: tuple(torch.randn(shape) for shape in base_shapes)  # noqa: E731
+    traced = trace(Model, example, (4, 8), {"left": "BTF", "right": "BTF"}, check=True)
+    concat = next(op for op in traced.graph.ops if op.kind == "concat")
+    assert concat.attrs["physical_axis"] == axis
+    assert concat.attrs["source_extent"] == (
+        "add", ("input", "left", axis), ("input", "right", axis))
+    assert traced.graph.return_inputs[0].producer is concat
+
+    model = Model(4)
+    inputs = tuple(torch.randn(shape) for shape in changed_shapes)
+    gm = _symbolic_trace(model, inputs)
+    recorder = _Recorder(gm)
+    recorder.run(*inputs)
+    _check_graph(traced, model, inputs, gm, recorder.values)
+
+
+def test_concat_over_spatial_axis_executes_changed_extent_and_gradients():
+    class Model(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.top_proj = nn.Conv2d(3, width, 1, bias=False)
+            self.bottom_proj = nn.Conv2d(3, width, 1, bias=False)
+
+        def forward(self, top, bottom):
+            return torch.cat((self.top_proj(top), self.bottom_proj(bottom)), dim=2)
+
+    example = lambda _: (torch.randn(2, 3, 2, 5), torch.randn(2, 3, 3, 5))  # noqa: E731
+    traced = trace(Model, example, (4, 8), {"top": "BCHW", "bottom": "BCHW"}, check=True)
+    concat = next(op for op in traced.graph.ops if op.kind == "concat")
+    assert concat.attrs["physical_axis"] == 2
+    assert concat.attrs["source_extent"] == (
+        "add",
+        ("input", "top", 2),
+        ("input", "bottom", 2),
+    )
+
+    model = Model(4)
+    inputs = (torch.randn(3, 3, 4, 7), torch.randn(3, 3, 2, 7))
+    gm = _symbolic_trace(model, inputs)
+    recorder = _Recorder(gm)
+    recorder.run(*inputs)
+    _check_graph(traced, model, inputs, gm, recorder.values)
+
+
+def test_concat_over_sliced_batch_tracks_extent_and_executes_changed_batch():
+    class Model(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.proj = nn.Linear(3, width, bias=False)
+
+        def forward(self, x):
+            y = self.proj(x)
+            return torch.cat((y[:1], y[1:]), dim=0)
+
+    traced = trace(Model, lambda _: (torch.randn(3, 4, 3),), (4, 8), {"x": "BTF"}, check=True)
+    concat = next(op for op in traced.graph.ops if op.kind == "concat")
+    assert concat.attrs["source_extent"] == (
+        "add",
+        ("slice", ("input", "x", 0), None, 1, None),
+        ("slice", ("input", "x", 0), 1, None, None),
+    )
+
+    model = Model(4)
+    inputs = (torch.randn(7, 5, 3),)
+    gm = _symbolic_trace(model, inputs)
+    recorder = _Recorder(gm)
+    recorder.run(*inputs)
+    _check_graph(traced, model, inputs, gm, recorder.values)
+
+
+@pytest.mark.parametrize("check", [False, True])
+def test_concat_dimension_must_match_exactly_across_builds(check):
+    class Model(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.axis = 0 if width == 4 else 1
+
+        def forward(self, left, right):
+            return torch.cat((left, right), dim=self.axis)
+
+    example = lambda _: (torch.randn(2, 2, 3), torch.randn(2, 2, 3))  # noqa: E731
+    with pytest.raises(FrontendError, match=r"cat: concatenation dimension differs between builds: \(0, 1\)"):
+        trace(Model, example, (4, 8), {"left": "BTF", "right": "BTF"}, check=check)
 
 
 def test_position_slice_rejects_runtime_extent_bound_instead_of_freezing_it():
@@ -3603,6 +3971,50 @@ def test_rotary_negation_preserves_outputs_and_gradients(form):
 
     traced = trace(Rotary, lambda _: (torch.randn(2, 3, 4),), (8, 16), {"x": "BTF"})
     assert any(op.kind == "scale" and op.attrs.get("base_factor", 0) < 0 for op in traced.graph.ops)
+
+
+def test_rope_marker_rejects_an_odd_rotary_dimension_during_trace():
+    class Rotary(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.proj = nn.Linear(4, width, bias=False)
+
+        def forward(self, x):
+            return rotary(self.proj(x))
+
+    with pytest.raises(ValueError, match=r"rope: rotary feature dimension must be even, got 3"):
+        trace(Rotary, lambda _: (torch.randn(2, 4, 4),), (3, 5), {"x": "BTF"})
+
+
+def test_rope_marker_preserves_fractional_position_scale():
+    class Rotary(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.proj = nn.Linear(4, width, bias=False)
+
+        def forward(self, x):
+            return rotary(self.proj(x), position_scale=1.5)
+
+    traced = trace(Rotary, lambda _: (torch.randn(2, 4, 4),), (4, 8), {"x": "BTF"}, check=True)
+    rope = next(op for op in traced.graph.ops if op.kind == "rope")
+    assert rope.attrs["position_scale"] == 1.5
+
+
+@pytest.mark.parametrize("literal", ["inverse", "position_scale"])
+def test_rope_marker_rejects_literals_that_differ_between_builds(literal):
+    class Rotary(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.width = width
+            self.proj = nn.Linear(4, width, bias=False)
+
+        def forward(self, x):
+            inverse = self.width == 8 if literal == "inverse" else False
+            position_scale = 1 if literal == "inverse" or self.width == 8 else 1.5
+            return rotary(self.proj(x), inverse=inverse, position_scale=position_scale)
+
+    with pytest.raises(FrontendError, match=rf"rope.*{literal} differs between builds"):
+        trace(Rotary, lambda _: (torch.randn(2, 4, 4),), (8, 16), {"x": "BTF"}, check=False)
 
 
 def test_feature_slice_resolves_fx_bounds_in_each_build():
@@ -3959,27 +4371,33 @@ def test_broadcast_expansion_dimensions_fans_outputs_and_gradients(check, parame
 @pytest.mark.parametrize("bias", [False, True])
 def test_functional_linear_maps_only_last_feature_axis(check, bias):
     class Model(nn.Module):
-        def __init__(self, width):
+        def __init__(self, width, head_a, head_b):
             super().__init__()
             self.weight = nn.Parameter(torch.randn(width, 4))
             self.read = nn.Parameter(torch.randn(2, width))
             self.bias = nn.Parameter(torch.randn(width)) if bias else None
+            self.head_a = head_a
+            self.head_b = head_b
 
         def forward(self, x):
             return F.linear(F.linear(x, self.weight, self.bias), self.read)
 
-    inputs = (torch.randn(2, 3, 5, 4),)
-    traced = trace(Model, lambda _: inputs, (6, 12), {"x": "BTFF"}, check=check)
+    example = lambda m: (torch.randn(2, 3, m.head_a, m.head_b, 4),)  # noqa: E731
+    traced = trace(Model, example, widths=None,
+                   axes={"width": (6, 12), "head_a": (2, 4), "head_b": (3, 9)},
+                   layouts={"x": "BTFFF"}, check=check)
     p = traced.graph.params["weight"]
     assert [traced.base_sizes[d.name] for d in p.in_dims] == [4]
     assert [traced.base_sizes[d.name] for d in p.out_dims] == [6]
     linear = next(op for op in traced.graph.ops if op.param is p)
     assert traced.graph.fans(linear) == (Mono(), n(1))
-    assert [traced.base_sizes[d.name] for d in linear.output.dims] == [5, 6]
+    assert [traced.base_sizes[d.name] for d in linear.output.dims] == [2, 3, 6]
+    assert linear.attrs["uses"] == Mono.of(head_a=1, head_b=1)
     downstream = next(op for op in traced.graph.ops if op.param is traced.graph.params["read"])
     assert traced.graph.fans(downstream) == (n(1), Mono())
-    assert [traced.base_sizes[d.name] for d in downstream.output.dims] == [5, 2]
-    model = Model(6)
+    assert [traced.base_sizes[d.name] for d in downstream.output.dims] == [2, 3, 2]
+    model = Model(6, 2, 3)
+    inputs = example(model)
     gm = _symbolic_trace(model)
     recorder = _Recorder(gm)
     recorder.run(*inputs)
@@ -4292,14 +4710,13 @@ def test_handlers_materialize_metadata_layout_or_reject(operation):
             return y.flatten(2).transpose(1, 2)
 
     inputs = (torch.randn(2, 4, 3),)
-    rejected = {"offset", "detach", "dropout", "concat", "repeat", "softmax", "softmax_position", "normalize",
+    rejected = {"offset", "detach", "dropout", "repeat", "softmax", "softmax_position", "normalize",
                 "linear", "matmul", "slice", "feature_slice"}
-    if operation in {"concat", "repeat"}:
+    if operation == "repeat":
         native = Model(4)(*inputs)
-        expected = inputs[0].repeat(1, 2, 1) if operation == "concat" else inputs[0].repeat_interleave(2, dim=2)
+        expected = inputs[0].repeat_interleave(2, dim=2)
         torch.testing.assert_close(native, expected)
-        named_op = "cat" if operation == "concat" else "repeat_interleave"
-        with pytest.raises(FrontendError, match=rf"{named_op}: .*non-token physical layout"):
+        with pytest.raises(FrontendError, match=r"repeat_interleave: .*non-token physical layout"):
             trace(Model, lambda _: inputs, (4, 8), {"x": "BTF"}, check=False)
     elif operation in rejected:
         with pytest.raises(FrontendError, match="non-token physical layout|position axis|position permutation|"
@@ -4490,7 +4907,7 @@ def test_position_mean_owns_reduction_and_statistical_rejection():
 
 @pytest.mark.parametrize("axis", [1, 2, -2])
 @pytest.mark.parametrize("check", [False, True])
-def test_cat_multiple_position_axes_rejects_before_execution(axis, check):
+def test_cat_multiple_position_axes_records_physical_axis(axis, check):
     class Model(nn.Module):
         def __init__(self, width):
             super().__init__()
@@ -4499,8 +4916,9 @@ def test_cat_multiple_position_axes_rejects_before_execution(axis, check):
             return torch.cat((x, x + 1), dim=axis).flatten(1, 2)
 
     x = torch.arange(48, dtype=torch.float32).reshape(2, 2, 3, 4)
-    with pytest.raises(FrontendError, match="cat: concatenation requires a single physical position axis"):
-        trace(Model, lambda _: (x,), (4, 8), {"x": "BTTF"}, check=check)
+    traced = trace(Model, lambda _: (x,), (4, 8), {"x": "BTTF"}, check=check)
+    concat = next(op for op in traced.graph.ops if op.kind == "concat")
+    assert concat.attrs["physical_axis"] == axis % x.ndim
 
 
 @pytest.mark.parametrize("physical", [False, True])
@@ -4769,3 +5187,215 @@ def test_runtime_ids_reshape_noncanonical_embedding_rejects(check, shape):
 
     with pytest.raises(FrontendError, match="reshape.*integer.*layout"):
         trace(Model, lambda _: (torch.zeros(2, 3, dtype=torch.long),), (4, 8), {"ids": "BT"}, check=check)
+
+
+@pytest.mark.parametrize("operation", ["pad", "interpolate"])
+def test_spatial_extent_transform_executes_at_changed_size_with_gradients(operation):
+    class SpatialTransform(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.projection = nn.Conv2d(2, width, 1, bias=False)
+
+        def forward(self, x):
+            x = self.projection(x)
+            if operation == "pad":
+                x = F.pad(x, (-1, 2, -2, 1), mode="constant", value=0.25)
+            else:
+                x = F.interpolate(x, scale_factor=(2, 3), mode="nearest")
+            x = x.permute(2, 0, 3, 1)
+            return x.reshape(x.shape[0], x.shape[1], x.shape[2], self.projection.out_channels)
+
+    def example(model):
+        return (torch.randn(2, 2, 4, 5),)
+
+    traced = trace(SpatialTransform, example, (3, 5), {"x": "BCHW"}, check=True)
+    transform = next(op for op in traced.graph.ops if op.kind == "spatial_transform")
+    primitive = of(transform)
+    assert not primitive.keeps_entries(transform)
+    assert primitive.value_preserving_inputs(transform) == ()
+    with pytest.raises(NotImplementedError, match=f"{transform.output.name}.*moment"):
+        primitive.predict(transform, [(1.0, 0.0)], None)
+    with pytest.raises(NotImplementedError, match=f"{transform.output.name}.*first-step"):
+        primitive.first_step(transform, [], None, None)
+    spatial = (("add", ("input", "x", 2), -1), ("add", ("input", "x", 3), 1)) if operation == "pad" else (
+        ("mul", ("input", "x", 2), 2), ("mul", ("input", "x", 3), 3))
+    assert transform.attrs["physical_shape"][2:] == spatial
+    downstream = [op for op in traced.graph.ops if op.kind == "reshape" and "physical_shape" in op.attrs][-1]
+    assert downstream.attrs["physical_shape"][:3] == (spatial[0], "batch", spatial[1])
+
+    model = SpatialTransform(5).double()
+    inputs = (torch.randn(3, 2, 7, 6, dtype=torch.double),)
+    gm = _symbolic_trace(model, inputs)
+    recorder = _Recorder(gm)
+    recorder.run(*inputs)
+    _check_graph(traced, model, inputs, gm, recorder.values, traced.ratios(5))
+
+    engine, _ = _build_check_graph(traced, model, traced.ratios(5), gm)
+    module_input = inputs[0].detach().clone().requires_grad_()
+    graph_input = inputs[0].detach().clone().requires_grad_()
+    expected = model(module_input)
+    _, values = engine(None, inputs={"x": graph_input}, record=True, retain_grad=True)
+    actual = values[traced.graph.return_inputs[0].name][-1]
+    projection = torch.randn_like(expected)
+    expected_input, expected_parameter = torch.autograd.grad(
+        (expected * projection).sum(), (module_input, model.projection.weight))
+    actual_input, actual_parameter = torch.autograd.grad(
+        (actual * projection).sum(), (graph_input, engine.params["projection.weight__0"]))
+    torch.testing.assert_close(actual, expected)
+    torch.testing.assert_close(actual_input, expected_input)
+    torch.testing.assert_close(actual_parameter.reshape_as(expected_parameter), expected_parameter)
+
+
+@pytest.mark.parametrize("operation", ["pad", "interpolate"])
+@pytest.mark.parametrize("trace_path", ["export", "fallback"])
+def test_exported_spatial_extent_transform_executes_with_gradients(operation, trace_path):
+    class SpatialTransform(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+
+        def forward(self, x):
+            if trace_path == "fallback":
+                assert x.shape[2] <= 8
+            if operation == "pad":
+                return F.pad(x, (-1, 2, -2, 1), mode="constant", value=0.25)
+            return F.interpolate(x, scale_factor=(2, 3), mode="nearest")
+
+    def example(model):
+        return (torch.randn(2, 3, 4, 5),)
+
+    use_export = trace_path == "export"
+    traced = trace(SpatialTransform, example, (3, 5), {"x": "BCHW"}, use_export=use_export)
+    model = SpatialTransform(5).double()
+    module_input = torch.randn(3, 3, 7, 6, dtype=torch.double, requires_grad=True)
+    graph_input = module_input.detach().clone().requires_grad_()
+    inputs = (graph_input,)
+    gm = _symbolic_trace(model, inputs, use_export=use_export)
+    spatial_node = next(node for node in gm.graph.nodes
+                        if _is_pad_target(node.target) or _is_interpolate_target(node.target))
+    assert (_is_pad_target(spatial_node.target) if operation == "pad"
+            else _is_interpolate_target(spatial_node.target))
+    if trace_path == "fallback" and operation == "pad":
+        assert spatial_node.target is torch._C._nn.pad
+    recorder = _Recorder(gm)
+    recorder.run(*inputs)
+    _check_graph(traced, model, inputs, gm, recorder.values, traced.ratios(5))
+
+    engine, _ = _build_check_graph(traced, model, traced.ratios(5), gm)
+    expected = model(module_input)
+    _, values = engine(None, inputs={"x": graph_input}, record=True, retain_grad=True)
+    actual = values[traced.graph.return_inputs[0].name][-1]
+    projection = torch.randn_like(expected)
+    expected_input, = torch.autograd.grad((expected * projection).sum(), (module_input,))
+    actual_input, = torch.autograd.grad((actual * projection).sum(), (graph_input,))
+    torch.testing.assert_close(actual, expected)
+    torch.testing.assert_close(actual_input, expected_input)
+
+
+@pytest.mark.parametrize("operation, first, second", [
+    ("pad", ((1, 0), 0.25), ((2, 0), 0.25)),
+    ("pad", ((1, 0), 0.25), ((1, 0), 0.5)),
+    ("pad", ((1, 0, 0, 0), "constant", 0.25), ((1, 0, 0, 0), "reflect", 0.25)),
+    ("interpolate", (2, "nearest", None, None, False), (3, "nearest", None, None, False)),
+    ("interpolate", (2, "bilinear", False, None, False), (2, "bilinear", True, None, False)),
+    ("interpolate", (2, "nearest", None, None, False), (2, "nearest", None, False, False)),
+    ("interpolate", (2, "bilinear", False, None, False), (2, "bilinear", False, None, True)),
+])
+def test_spatial_extent_transform_rejects_differing_literals(operation, first, second):
+    class Differing(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.width = width
+
+        def forward(self, x):
+            option = first if self.width == 3 else second
+            if operation == "pad":
+                pad, mode, value = option if len(option) == 3 else (option[0], "constant", option[1])
+                return F.pad(x, pad, mode=mode, value=value if mode == "constant" else None)
+            scale, mode, align, recompute, antialias = option
+            return F.interpolate(x, scale_factor=scale, mode=mode, align_corners=align,
+                                 recompute_scale_factor=recompute, antialias=antialias)
+
+    message = "padding" if operation == "pad" else "interpolation"
+    with pytest.raises(FrontendError, match=message + " literals differ"):
+        trace(Differing, lambda model: (torch.randn(2, 3, 4, 5),), (3, 5), {"x": "BCHW"})
+
+
+@pytest.mark.parametrize("operation", ["pad", "interpolate"])
+def test_spatial_extent_transform_accepts_same_literals_across_builds(operation):
+    class Same(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+
+        def forward(self, x):
+            if operation == "pad":
+                return F.pad(x, (-1, 2), value=0.25)
+            return F.interpolate(x, scale_factor=(2, 3), mode="nearest", recompute_scale_factor=False)
+
+    trace(Same, lambda model: (torch.randn(2, 3, 4, 5),), (3, 5), {"x": "BCHW"})
+
+
+@pytest.mark.parametrize("scale", [True, (2, True)])
+def test_spatial_interpolate_rejects_boolean_scale_factor(scale):
+    class BooleanScale(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+
+        def forward(self, x):
+            return F.interpolate(x, scale_factor=scale, mode="nearest")
+
+    with pytest.raises(FrontendError, match="fixed positive integer"):
+        trace(BooleanScale, lambda model: (torch.randn(2, 3, 4, 5),), (3, 5), {"x": "BCHW"})
+
+
+@pytest.mark.parametrize("pad", [True, (1, True)])
+def test_spatial_pad_rejects_boolean_amount(pad):
+    class BooleanPad(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+
+        def forward(self, x):
+            return F.pad(x, pad)
+
+    with pytest.raises(FrontendError, match="integer padding"):
+        trace(BooleanPad, lambda model: (torch.randn(2, 3, 4, 5),), (3, 5), {"x": "BCHW"})
+
+
+def test_spatial_pad_rejects_nonpositive_traced_extent():
+    class EmptyCrop(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.width = width
+
+        def forward(self, x):
+            return F.pad(x, (-3, -3))
+
+    with pytest.raises(FrontendError, match="pad.*positive output spatial extents"):
+        trace(EmptyCrop, lambda model: (torch.randn(2, 3, 4, model.width + 3),),
+              (3, 4), {"x": "BCHW"})
+
+
+def test_spatial_pad_rejects_constant_only_output_axis():
+    class ConstantOnly(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+
+        def forward(self, x):
+            return F.pad(x, (-4, 1), value=0.0)
+
+    with pytest.raises(
+            FrontendError,
+            match=r"pad.*cropping removes every source entry on spatial axis 3 in a build"):
+        trace(ConstantOnly, lambda _: (torch.randn(2, 3, 4, 4),), (3, 5), {"x": "BCHW"})
+
+
+def test_pure_crop_ignores_its_pad_value():
+    from tensor_engine.graph import Graph
+    from tensor_engine.primitives.spatial_transform import SpatialTransform
+    g = Graph()
+    x = g.input("x", (g.dim("width", width=1),), encoding="dense")
+    crop = g.spatial_transform(x, "crop", ("pad", (-1, 0), 0.25)).producer
+    pad = g.spatial_transform(x, "pad", ("pad", (1, 0), 0.25)).producer
+    rule = SpatialTransform()
+    assert rule.homogeneous(crop) == (0,) and rule.homogeneous(pad) == ()
+    assert rule.coordinate_scale_input(crop, None) == 0 and rule.coordinate_scale_input(pad, None) is None
+    assert rule.forward_zero(crop, [True], None) and not rule.forward_zero(pad, [True], None)

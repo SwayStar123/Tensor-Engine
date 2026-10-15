@@ -128,10 +128,9 @@ def structure(value) -> Structure | Beta:
     return _parse(value, Structure, True, "update structure")
 
 
-# a FLAT update's rank cap R that follows the positions each use's weight gradient sums over per step (P_eff, the
-# linear rule's ``positions``) instead of a fixed Mono: the rank of a gradient summed over P positions is at most P
-# (`Assumptions.update_ranks`, e.g. `update_norms.Balanced`'s default)
-POSITIONS_RANK = "positions"
+# A FLAT update's rank cap R that follows the hard number of outer-product terms in each use's gradient.
+# Correlation does not affect this unconditional cap (`Assumptions.update_ranks`, e.g. `update_norms.Balanced`).
+USES_RANK = "uses"
 
 
 @dataclass(frozen=True)
@@ -166,7 +165,9 @@ SIMPLE_GIA_CHECK = Stated(
 DEPTH_COHERENCE = Stated(
     "depth coherence policy",
     "Own and local block changes are bounded coherently; propagated changes are read independently for untied blocks "
-    "and coherently for tied blocks. These whole-channel readings are assumed, not derived.",
+    "and coherently for tied blocks. These whole-channel readings are assumed, not derived. At alpha = 1/2 the "
+    "independent reading requires a depth-uniform prefix bound on propagated changes; this is assumed, not derived "
+    "for gradient histories.",
 )
 
 ADAM_EPS_ABOVE_NOISE = Stated(
@@ -219,6 +220,11 @@ NORM_EPS_DOMINANCE = Stated(
     "norm eps dominance",
     "the normalising second moment dominates the recorded epsilon; otherwise epsilon attenuates the output. "
     "Exactly zero inputs are handled structurally (`Primitive.eps_dominated`).")
+
+NORMALIZED_STREAM_TRANSPORT = Stated(
+    "normalised-stream transport",
+    "along the parameter path, every branch output and pre-normalisation sum stays bounded away from zero, and "
+    "suffix tangent transport is O(1) uniformly in depth")
 
 LAYER_NORM_IID = Stated(
     "LayerNorm iid coordinates",
@@ -362,8 +368,8 @@ class Assumptions:
         T^beta independent ones (the coherence beta in `rules.sum_gains`). 1 = independent positions;
         smaller = correlated (repeated tokens, shared context). At init (uniform attention) the output is
         then ~ T^(-beta/2) of the value scale. See docs/findings.md for measured values.
-    update_ranks: per-parameter cap R on a FLAT update's rank (see `rules.update_gains`): a Mono, or `POSITIONS_RANK`
-        (R grows like each use's independent positions per step, the linear rule's ``positions``).
+    update_ranks: per-parameter cap R on a FLAT update's rank (see `rules.update_gains`): a Mono, or `USES_RANK`
+        (R follows each use's hard per-step outer-product count; correlation does not affect this bound).
     depth_tied: output names of the residual ops whose block has the SAME weights at every layer
         (`Graph.tie_depth`: one matrix used at all L layers, a looped / universal transformer). Their layers' Jacobians
         coincide and their inputs are near-identical, so the L branch outputs, the propagated changes and the tied

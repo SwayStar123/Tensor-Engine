@@ -92,17 +92,19 @@ POSTHOC: tuple[Case, ...] = (
 )
 
 
-def frontier_graph(model: str):
+def frontier_graph(model: str, axes: tuple[str, ...] | None = None):
     """A frontier replica's traced graph (routers, MLA's down projections, hyper-connection mixers, indexers)."""
     import torch
 
     from experiments.models.frontier import REPLICAS
     from tensor_engine.frontend import trace
     rep = REPLICAS[model]
+    trace_axes = rep.trace_axes if axes is None else {axis: rep.trace_axes[axis] for axis in axes}
     torch.manual_seed(0)
     # Frontier hyper-connections contain fused cancellation paths whose executor gradients are not yet equivalent.
-    return trace(lambda **kw: rep.build(**kw), lambda m: (torch.randint(0, 256, (2, rep.seq)),), None, {"idx": "BT"},
-                 axes=rep.trace_axes, check=False).graph
+    return trace(lambda **kw: rep.build(**{**rep.defaults, **kw}),
+                 lambda m: (torch.randint(0, 256, (2, rep.seq)),), None, {"idx": "BT"},
+                 axes=trace_axes, check=False).graph
 
 
 FRONTIER = ("deepseek_v4", "deepseek_v41", "kimi_k3", "kimi_k3_residual")
@@ -141,8 +143,9 @@ def derived_from(graph, optimizer, start, assumptions: Assumptions | None = None
     """The derivation with its share iteration started from ``start`` (a `Propagation`): the fixed point it reaches."""
     from tensor_engine import solve
     a = solve.resolve_assumptions(graph, assumptions or Assumptions())
+    pretrained = {}
     return solve._derived_propagation(
-        a, lambda x: solve._derive_with(graph, x, independent_of, None, a), start)
+        a, lambda x: solve._derive_with(graph, x, independent_of, None, a, pretrained), start)
 
 
 def tp_rows(case: Case, optimizer_name: str, assumptions: Assumptions | None = None, steps: int = 3, virtual: int = 128,
@@ -170,4 +173,3 @@ def tp_rows(case: Case, optimizer_name: str, assumptions: Assumptions | None = N
     return [[r.quantity, r.name, r.step, None if r.engine is None else str(r.engine),
              None if r.tp is None else str(r.tp), r.verdict + (f' [{r.note}]' if r.note else '')] for r in keep] + [
         ["summary", "all", 0, None, None, f"{sum(r.verdict == 'agree' for r in rows)}/{len(rows)} agree"]]
-

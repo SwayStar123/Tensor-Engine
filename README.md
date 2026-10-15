@@ -65,7 +65,8 @@ Every coefficient is an exact rational monomial or min/max envelope, zero initia
 provenance enabled, entries record observed single-toggle sensitivities; failed alternatives are reported separately;
 untoggleable primitive statements remain global. It intentionally omits O(1) constants
 such as the base learning rate: theory does not determine them. Record the optimizer and gauge beside the document.
-`load_rules` reconstructs the rules and their reference sizes.
+`load_rules` reconstructs the rules and their reference sizes. A Muon parameter's rule also carries its input-capture
+certificate (`Rule.capture`, exported under `capture`).
 
 For a hand-built IR, the same path starts with a `Graph`:
 
@@ -219,6 +220,7 @@ like shapes and never fitted to losses. See [`docs/probes.md`](docs/probes.md).
 | **Optimizers** (`calculus.py`) | Each optimizer is a chain of gradient transforms: SGD, Adam, Lion, Adafactor, Muon, Shampoo, SOAP, plus blocking and grafting, update-RMS matching and QK-Clip. `Sphere(...)` puts any of them on a hypersphere. ε and momentum rules follow from the transform; weight decay follows from an equilibrium-radius claim (none on a sphere, where the radius replaces it). Batch/duration rules read each transform's declared memory class. |
 | **Constants** (`constants.py`) | Unit-scaling constants (activation gains, attention averaging, cross-position correlation, dropout's 1/(1−p)) by closed form or quadrature, never fitted. |
 | **Assumptions** (`assumptions.py`) | Alignment, coherence and propagation are typed, stated assumptions. Every rule lists the ones it reads, so a validation mismatch can be traced to one. |
+| **Input capture** (`capture.py`) | Muon's lr assumes its update captures a Θ(1) share of the input energy. `Derivation.capture` gives each Muon parameter its own-input, population, persistence and depth obligations, each derived, conditional on stated premises or undetermined, from per-primitive input-law rules and the loss's position invariances. Conditional alternatives do not change coefficients. |
 
 Defaults preserve slow-memory Adam and fixed-memory post-filter normalisers. Adam may instead be declared hybrid
 (fixed beta1, slow beta2); in weak force its lr and decay scale as `sqrt(B/D)` and epsilon as `B^-1/2`.
@@ -294,7 +296,7 @@ by a few large files, so neither percentage is a fraction of engine behavior pro
 | Path | Contents |
 |---|---|
 | `tensor_engine/` | The engine. Main modules: `graph` (the IR), `primitives/` (per-op rules), `calculus` (optimizer transforms), `solve` (constraints → exponents), `parameterize` (gauge rendering), `sde` (batch / duration), `frontend` (torch.fx tracing), `codegen` (the rules as a standalone file), `torch_model` / `torch_optim` (execution, lr-free), `claims/` (the formal claims). |
-| `tensor_engine/` (analysis) | `roles` (residual streams and per-row sphere sides, read from graph structure), `provenance` (Tensor Programs bookkeeping: where each vector came from), `onset` (which tensors and updates are zero at which step), `nondegeneracy` (when each rate switches on, and the LP rows that witness it), `uniqueness` (whether the derivation follows from the constraints or from the priority order), `param_geometry` (each parameter's operator geometry), `assumptions`, `constants`, `validate` (conformance checks). |
+| `tensor_engine/` (analysis) | `roles` (residual streams and per-row sphere sides, read from graph structure), `provenance` (Tensor Programs bookkeeping: where each vector came from), `onset` (which tensors and updates are zero at which step), `capture` (Muon's input-capture obligations), `nondegeneracy` (when each rate switches on, and the LP rows that witness it), `uniqueness` (whether the derivation follows from the constraints or from the priority order), `param_geometry` (each parameter's operator geometry), `assumptions`, `constants`, `validate` (conformance checks). |
 | `tensor_engine/tp/` | The Tensor Programs infinite-width limit of engine graphs: a validation of the engine, never an input to it. |
 | `tensor_engine/` (optimizer execution) | `torch_precond` (the update direction of each calculus transform), `newton_schulz` (Muon's orthogonalisation), `update_norms` and `score_clip` (frontier optimizers' update normalisation and QK-Clip), `walk` (how far steps move a parameter under pure-noise gradients, for DoG and the confinement detector), `adam_noise`, `sampled_map` and `gradient_spectrum` (the pieces the walk and SOAP's spread use). |
 | `tests/` | Unit, conformance and differential tests. Every primitive and transform gets a numerical conformance test that measures its scales in torch at several sizes. `tests/golden/` pins the engine's behaviour (see `tools/behaviour_dump.py`). |

@@ -100,7 +100,9 @@ def test_derive_memo_is_exact_and_per_call(monkeypatch):
     assert with_memo.params == without_memo.params and with_memo.factors == without_memo.factors
     assert (with_memo.forward, with_memo.delta, with_memo.grad) == (without_memo.forward, without_memo.delta,
                                                                     without_memo.grad)
-    assert with_memo.coupled == without_memo.coupled and with_memo.issues == without_memo.issues
+    assert with_memo.sampled == without_memo.sampled
+    assert with_memo.joint_optimality_unchecked == without_memo.joint_optimality_unchecked
+    assert with_memo.issues == without_memo.issues
 
 
 def test_memo_does_not_leak_between_derive_calls_or_failures():
@@ -115,7 +117,7 @@ def test_memo_does_not_leak_between_derive_calls_or_failures():
 
 
 def test_memo_returns_copies():
-    """Callers add entries to the returned solution (`_couplings` adds gradient scales): a memo hit must not see them."""
+    """A caller may add entries to its returned solution; a memo hit must not see them."""
     token = solve._solve_memo.set({})
     try:
         rows = _rows([({A: 1}, 1)])
@@ -180,8 +182,8 @@ def test_coupled_ray_reports_desiderata_fallback(monkeypatch, infeasible):
         return {variable: Fraction(0)}
 
     monkeypatch.setattr(solve, "_solve_axis", axis_solver)
-    solve._couplings(graph, [], [variable], [variable], ["width", "depth"],
-                     {variable: {}}, lambda w: {}, lambda values, w: SimpleNamespace(issues=[]),
+    solve._couplings(graph, [], (), [variable], [variable], ["width", "depth"],
+                     {variable: {}}, lambda w: {}, lambda values, w: object(),
                      lambda: (object(),), lambda d, w: True, unmet=unmet)
     assert set(unmet) == {"depth=1, width=1"}
     assert ("HiGHS Infeasible; stability constraints are infeasible"
@@ -202,8 +204,8 @@ def test_couplings_combine_independent_axis_groups(monkeypatch):
         return {variable: min(rate("a"), rate("b")) + min(rate("c"), rate("d"))}
 
     monkeypatch.setattr(solve, "_solve_axis", axis_solver)
-    envelopes, _ = solve._couplings(
-        SimpleNamespace(params={}), [], [variable], [variable], axes,
+    envelopes, _, _ = solve._couplings(
+        SimpleNamespace(params={}), [], (), [variable], [variable], axes,
         {variable: {axis: F(0) for axis in axes}}, lambda weights: {},
         lambda values, weights: SimpleNamespace(params={}),
     )

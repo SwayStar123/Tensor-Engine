@@ -4,7 +4,7 @@ from __future__ import annotations
 from .. import rules
 from ..claims import GAIN_BACKWARD, GAIN_DELTA, GAIN_FORWARD, GAIN_PARAM_GRADIENT
 from ..exponents import ONE
-from ..graph import Dim, Graph, Tensor
+from ..graph import Dim, Graph, Tensor, parameter_axes
 from .base import POSITION, Primitive, mapped_parameter, passes
 
 
@@ -15,10 +15,10 @@ def aligned(op, w):
     dims = list(op.output.dims)
     if own == dims[len(dims) - len(own):]:
         return w
-    varying = [d for d in dims if d in own]
-    w = w.permute([own.index(d) for d in varying])
+    axes = parameter_axes(tuple(dims), tuple(own), op.output.name)
     sizes = iter(w.shape)
-    return w.reshape([next(sizes) if d in own else 1 for d in dims])
+    indexed = set(axes)
+    return w.reshape([next(sizes) if axis in indexed else 1 for axis in range(len(dims))])
 
 
 class Gain(Primitive):
@@ -36,7 +36,11 @@ class Gain(Primitive):
         p = graph.params.get(param_name) if param_name else None
         if p is None:
             p = graph._param(param_name or name, dims)
-        return graph._op(Gain.kind, (x,), x.dims, name, param=p)
+        return graph._op(Gain.kind, (x,), x.dims, name, param=p,
+                         uses=graph._parameter_uses(x, dims, name=name))
+
+    def capture_law(self, op, laws, scales):
+        return laws[0]
 
     # ----- theory --------------------------------------------------------------------------------------------------
     def forward(self, op, xs, p, ctx):
@@ -113,7 +117,7 @@ class Gain(Primitive):
 
     def limit(self, op, model, xs, layer, name):
         return model.tape.bilinear(model.fn(op), xs[0], model.param(op, layer), model.act_axes(op.output.dims),
-                                   name=name)
+                                   name=name, weighted=1)       # one weight per output entry
 
     def limit_fluctuation(self, op, model, layer, exponent, coef):
         w = model.param(op, layer).value

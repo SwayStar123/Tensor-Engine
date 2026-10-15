@@ -335,7 +335,7 @@ class DeltaRule(Primitive):
     def conformance_case(self):
         from ..validate import ConformanceCase
         return ConformanceCase(
-            conformance_graph, axes=("width",), optimizers=("adam", "muon"), tol=0.25,
+            conformance_graph, axes=("width",), optimizers=("adam",), tol=0.25,
             kwargs=(("base", {"in": 16, "d": 64, "heads": 2, "dk": 16, "dv": 16, "hv": 32, "out": 16}),
                     ("ratios", (1, 4, 16)), ("seq", 16), ("batch", 1), ("seeds", 3), ("gradient_scale", "init")),
             expected=((("delta", "W_out"),

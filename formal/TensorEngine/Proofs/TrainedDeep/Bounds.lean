@@ -65,6 +65,13 @@ theorem gains_of {m nn : ℕ} (hm : 0 < m) (hnn : 0 < nn) (k sd Bs Bt : ℝ) (W0
   ⟨fun v => Trained.ms_linear_le_of_opBound hm hnn k _ W0 hop v, fun v => ms_linear_le_of_entries hm k Bs ΔW hΔ v,
     fun v => ms_linear_le_of_entries hm k Bt G hG v, by positivity, by positivity, by positivity⟩
 
+theorem Gains.mono {m nn : ℕ} {k : ℝ} {W0 G ΔW : Fin m → Fin nn → ℝ} {g s t g' s' t' : ℝ} (h : Gains k W0 G ΔW g s t)
+    (hg : g ≤ g') (hs : s ≤ s') (ht : t ≤ t') : Gains k W0 G ΔW g' s' t' :=
+  ⟨fun v => (h.g0 v).trans (mul_le_mul_of_nonneg_right hg (ms_nonneg _ _)),
+    fun v => (h.gs v).trans (mul_le_mul_of_nonneg_right hs (ms_nonneg _ _)),
+    fun v => (h.gt v).trans (mul_le_mul_of_nonneg_right ht (ms_nonneg _ _)), h.n0.trans hg, h.ns.trans hs,
+    h.nt.trans ht⟩
+
 /-! ### one block at one draw -/
 
 section Block

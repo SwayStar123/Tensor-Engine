@@ -309,12 +309,14 @@ def _claim_refs(term: Affine | None, records: list) -> tuple[ClaimRef, ...]:
 
 def _row_infos(call: sc.LexSolve, build: tuple) -> list[RowInfo]:
     rows, row_ops, calls, emitted = build
+    producers = {op.output.name: op for op, _ in row_ops if op is not None}
     infos = []
     for r, (expr, why) in enumerate(call.rows):
         op, phase = row_ops[r]
         m, s = _TERM.match(why), _STREAM.match(why)
         term = None
         if m:
+            op = producers.get(m.group(2), op)
             term = expr + Affine.var(Var(m.group(1), m.group(2)))
         elif s:
             term = expr + Affine.var(Var("S", s.group(1)))
@@ -336,7 +338,8 @@ def _row_infos(call: sc.LexSolve, build: tuple) -> list[RowInfo]:
         if term is not None and not any(ref.how in MATCHES for ref in refs):
             refs += _pseudo_source(term)
         infos.append(RowInfo(r, why, cls, channel, owner, op.output.name if op else None, op.kind if op else None,
-                             phase == "forward", str(term) if term is not None else "", refs, assumption,
+                             channel == "F" or (channel is None and phase == "forward"),
+                             str(term) if term is not None else "", refs, assumption,
                              _symbols(term, op) if term is not None and op is not None else (),
                              primitives.of(op).variant(op) if op is not None else None,
                              channel == "Dlocal" and any(v.kind == "Dshared" for v in _vars(term))))
@@ -471,8 +474,8 @@ def _preferred_dual(cert: sc.Certificate, fixed: dict[int, Fraction], target: in
 def witnesses(run, penalty: dict[str, float] | None = None):
     """(derivation, [WitnessSet per lexicographic solve]) for ``run()``, a call of `derive` / `derive_for`.
 
-    Every witness is an exact dual certificate of its step (the returned certificates pass
-    `solver_certificates.verify`)."""
+    Every witness is an exact dual certificate on its selected piece; union optimality needs
+    `solver_certificates.verify` with matching uniqueness data."""
     penalty = {**PENALTY, **(penalty or {})}
     result = {}
     calls, builds = _capture(lambda: result.setdefault("d", run()))
@@ -495,7 +498,7 @@ def witnesses(run, penalty: dict[str, float] | None = None):
             found[cert.names[t]] = Witness(cert.names[t], cert.point[t], dual, preferred, highs)
             fixed[t] = cert.point[t]
         chosen = dataclasses.replace(cert, steps=steps)
-        problems = sc.verify(chosen)
+        problems = sc.verify_certificate(chosen, piece=True)
         if problems:
             raise RuntimeError(f"{chosen.label}: preferred duals do not verify: {problems}")
         sets.append(WitnessSet(cert.label, call.axis, chosen, infos, found))

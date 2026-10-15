@@ -585,24 +585,21 @@ ORTHOGONAL_SATURATED_BRANCH = Stated(
     "certify the minimum singular value.")
 ORTHOGONAL_INPUT_CAPTURE = Stated(
     "orthogonal input-covariance capture",
-    "Condition on the update-time history that fixes the executed update U, and draw the evaluation-time input x "
-    "from its conditional law. Define C_in = E[x x^T | history] and "
-    "H_U = E[||U x||^2 | history] = tr(U C_in U^T). "
     "The learning-rate width exponent assumes the joint input/update capture kappa_in = H_U / tr(C_in) = Theta(1), "
-    "not either marginal scale or the update's entry RMS. If kappa_in ~ n^-z, output action is proportional to "
-    "lr^2 kappa_in, so the learning-rate width exponent receives +z/2. The graph does not determine this joint "
-    "alignment and capture, so it is stated rather than inferred from a parameter role.")
+    "H_U = tr(U C_in U^T) for the executed update U and the evaluated input second moment C_in; kappa_in ~ n^-z "
+    "corrects it by +z/2. Each parameter's own-input, population, persistence and depth obligations are derived or "
+    "stated in `Derivation.capture` (`capture.py`).")
 
 @dataclass(frozen=True)
 class Orthogonal(Transform):
     """Muon: Q(G) = U V^T (unit singular values), flat over r = min(R, fan_in, fan_out) directions, where R is
-    the rank of the gradient it orthogonalises: at most the linearly independent positions per step (batch x
+    the rank of the gradient it orthogonalises: at most the hard outer-product terms per step (batch x
     sequence, times the momentum horizon). Entries are sqrt(r / (fan_in fan_out)).
     ``rank``: R. "full" (default): R >= every fan (many positions per step: r = min(fan_in, fan_out), entries
     1/sqrt(max(fan_in, fan_out))); "one": R = 1 (a step on O(1) examples; also the Tensor Programs limit, a fixed
     batch as width grows: entries 1/sqrt(fan_in fan_out)); a Mono: R grows like it, and the regime follows from
-    min(R, fan_in, fan_out); "auto": R = the parameter's ``uses`` (`ParamGeometry.uses`: the per-step independent
-    terms, batch x positions, its gradient sums over, read off the graph), so the regime is derived: R << width is
+    min(R, fan_in, fan_out); "auto": R = the parameter's ``uses`` (`ParamGeometry.uses`: the hard per-step
+    outer-product terms, batch x positions, its gradient sums over, read off the graph), so the regime is derived: R << width is
     rank one-like (entries sqrt(R) / n for a square matrix, a sum of R outer products), R >> width the flat
     full-rank one (entries 1/sqrt(n)), with the switch where R reaches min(fan_in, fan_out). `resolved(geometry)`
     makes it a Mono ("one" if R is fixed); until then (a bare transform with no parameter) it is uncapped, like

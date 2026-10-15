@@ -80,6 +80,8 @@ BRIDGE_TEXT = {
 INTENTIONAL_RULE_GAPS = {
     "position_mean": "a fixed-count linear reduction; its exponent rule is the identity",
     "spatial_pool": "a fixed-count reduction; its exponent rule is the identity",
+    "spatial_transform": ("fixed padding, cropping, and nearest-neighbour replication; its exponent rule follows "
+                          "directly from fixed-count coordinate selection and constants"),
     "stop_gradient": "a structural gradient cut; its zero backward is definitional and needs no asymptotic claim",
     "stream": "a structural source annotation; it performs no exponent computation to justify",
 }
@@ -118,9 +120,18 @@ ASSUMPTION_DISPOSITIONS = {
     "mixing independent of the writes": "conditional modelling assumption — learned mixing can correlate with the values it combines",
     "negligible sinkhorn eps": "conditional modelling assumption — whether epsilon dominates is set by numerical scale",
     "non-lazy tensors": "solver obligation checked post-solve at tensor_engine/solve.py:189 via Derivation.lazy",
-    "nondegenerate reads": "solver obligation checked post-solve at tensor_engine/desiderata.py:71 via Derivation.regimes",
+    "nondegenerate reads": "solver obligation checked post-solve at tensor_engine/desiderata.py:80 via Derivation.regimes",
+    "normalised-stream transport": "unproved transport hypothesis — intentionally unconnected: depth accumulation through repeated normalised retractions is not derived",
     "norm eps dominance": "conditional modelling assumption — the input mean square need not dominate the executor epsilon",
     "orthogonal input-covariance capture": "conditional modelling assumption — the update need not capture a Θ(1) share of the evaluated input covariance",
+    "own-frame gap": "conditional modelling assumption — the conditioning of the update's own inputs depends on the batch and the weights",
+    "dictionary frame gap": "conditional modelling assumption — the dictionary's Gram gap at the parameter's input depends on the data and the weights",
+    "joint mean-gradient witness": "conditional modelling assumption — the backward signal can cancel along the input's shared mean",
+    "key-contrast witness": "conditional modelling assumption — per-position factors need not vary the shared mean's projection",
+    "diffuse input law": "conditional modelling assumption — the population input covariance off its structural frames need not be spread",
+    "row-space share": "conditional modelling assumption — a fixed-fraction row space can miss a concentrated input law",
+    "momentum frame ledger": "conditional modelling assumption — the input drift per step against the gradient is a constant-level condition",
+    "depth cone": "conditional modelling assumption — depth-uniform residual support, conditioning and transport of the first-update tangents are not derived; momentum can cancel the cone",
     "orthogonal saturated Newton-Schulz branch": "conditional modelling assumption — a fixed-step quintic is linear on singular directions below its crossover",
     "orthogonal mixed terms": "conditional modelling assumption — cross-term cancellation depends on the joint input law",
     "orthogonal_flat_spectrum": "conditional modelling assumption — an orthogonalised update need not have a flat nonzero spectrum",

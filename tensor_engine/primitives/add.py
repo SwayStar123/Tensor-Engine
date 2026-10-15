@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from .. import provenance, rules
+from ..capture import join_scaled
 from ..claims import ADD_BACKWARD, ADD_BOUND, ADD_FORWARD
 from ..exponents import mono_max
 from ..graph import Graph, Tensor
@@ -21,6 +22,9 @@ class Add(Primitive):
     def add(graph: Graph, a: Tensor, b: Tensor, name: str | None = None) -> Tensor:
         graph._same(a, b)
         return graph._op(Add.kind, (a, b), a.dims, name or f"{a.name}+{b.name}")
+
+    def capture_law(self, op, laws, scales):
+        return join_scaled(laws, [scales[t.name] for t in op.inputs])
 
     # ----- theory --------------------------------------------------------------------------------------------------
     def forward(self, op, xs, p, ctx):

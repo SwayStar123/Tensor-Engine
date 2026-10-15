@@ -32,6 +32,7 @@ import math
 
 from .. import provenance, rules
 from ..assumptions import Coherence, GradientScale, Stated
+from ..capture import Law
 from ..claims import (ROUTE_BACKWARD_VALUES, ROUTE_FORWARD, ROUTE_NORMALIZER, ROUTE_WEIGHT_CHANGE, SPARSE_RMS)
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Dim, Graph, Tensor
@@ -102,6 +103,10 @@ class Route(Primitive):
         mark_active(scores, over, k)
         return graph._op(Route.kind, (scores, values), values.dims[1:], name, top=k, top_dim=top_dim,
                          normalize=normalize, factor=scale, base_scale=base_scale, free_axes=free_axes)
+
+    def capture_law(self, op, laws, scales):
+        # The scores may depend on the values, so selection can turn even a symmetric value law into a mean.
+        return Law.UNKNOWN
 
     # ----- theory --------------------------------------------------------------------------------------------------
     def weights(self, op, score):
@@ -199,6 +204,13 @@ class Route(Primitive):
 
     def trace(self, builder, node, args):
         from ..frontend import FrontendError, Value
+        configurations = builder.literal(node, 6, "configuration")
+        if any(configuration is not None for configuration in configurations):
+            names = sorted({type(configuration).__name__ for configuration in configurations
+                            if configuration is not None})
+            raise FrontendError(
+                f"{node.name}: route configuration {', '.join(names)} cannot be lowered exactly; "
+                "configured routing selection and state transitions are not represented in the engine graph")
         scores, values = args[0], args[1]
         if len(scores.axes) < 1 or scores.axes[-1].role != "feat":
             raise FrontendError(f"{node.name}: route's scores must end with the group axis")
@@ -266,13 +278,29 @@ def executed_scale(op, ctx) -> float:
     return op.attrs["base_scale"] * ctx.factor(op)
 
 
-def route(scores, values, k: int, normalize: bool = True, scale: float = 1.0, bias=None):
+def route(scores, values, k: int, normalize: bool = True, scale: float = 1.0, bias=None, configuration=None,
+          token_ids=None, update_state: bool = False):
     """Top-k routing: per position, the k members with the largest ``scores + bias`` (``bias``: a non-gradient
     selection bias, e.g. a load-balancing bias; it changes the selection only), weights w = scores of the selected
     (divided by their sum if ``normalize``) times ``scale``, and the weighted sum of their ``values``.
+    Balancing state is updated only when the caller explicitly passes ``update_state=True`` (normally
+    ``update_state=module.training``).
     scores (..., N), values (..., N, d) -> (..., d)."""
     from .. import torch_ops
-    return torch_ops.route(scores, values, k, normalize, scale, bias=bias)
+    experts = scores.shape[-1]
+    if isinstance(k, bool) or not isinstance(k, int) or not 0 < k <= experts:
+        raise ValueError(f"route: k must be a positive integer no greater than the {experts} experts, got {k!r}")
+    if configuration is not None and bias is not None:
+        raise ValueError("route: pass either bias or configuration, not both")
+    index = None
+    if update_state and configuration is None:
+        raise ValueError("route: update_state requires a routing configuration")
+    if configuration is not None:
+        index = configuration.selection(scores, k, token_ids)
+    out = torch_ops.route(scores, values, k, normalize, scale, bias=bias, index=index)
+    if update_state:
+        configuration.observe(index, scores, k)
+    return out
 
 
 # ----- the MoE block the conformance cases measure -------------------------------------------------------------------

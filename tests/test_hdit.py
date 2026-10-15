@@ -64,9 +64,9 @@ def test_shared_conditioning_couples_stack_depths(hdit_half_derivation):
     d = hdit_half_derivation
     r = parameterize(d, ADAM)
     assert d.issues == []
-    # min over the two stacks, not the (conservative) product of both depths
+    # min over the two stacks, not the (conservative) product of both depths; sampled, not exact
     lr = r["time_in"].lr
-    assert isinstance(lr, Envelope)
+    assert isinstance(lr, Envelope) and "mu[time_in]" in d.sampled
     for outer, mid in ((16, 4), (4, 16), (9, 9)):
         expected = max(outer, mid) ** -0.5          # the deeper stack binds
         assert abs(lr.value({"width": 1, "depth_outer": outer, "depth_mid": mid}) - expected) < 1e-12
@@ -113,10 +113,11 @@ def test_hdit_stacks_found_by_building_two_depths():
 
 def test_couplings_only_where_a_quantity_feeds_several_stacks(hdit_derivation, hdit_half_derivation):
     from tensor_engine.model_zoo.models import deep_transformer
-    assert derive(deep_transformer(branch_scale=Mono.of(depth="-1/2")), init_independent_of=("depth",)).coupled == []
-    assert hdit_derivation.coupled == []
-    coupled = hdit_half_derivation.coupled
-    assert coupled and all(c.startswith(("mu[time_in]", "mu[map")) for c in coupled)
+    ordinary = derive(deep_transformer(branch_scale=Mono.of(depth="-1/2")), init_independent_of=("depth",))
+    assert ordinary.sampled == {} and hdit_derivation.sampled == {}
+    sampled = hdit_half_derivation.sampled
+    assert sampled and all(label.startswith(("mu[time_in]", "mu[map")) for label in sampled)
+    assert hdit_half_derivation.joint_optimality_unchecked == []
     # its gradient sums over every block of both stacks (read once per block, `solve._repeated_reads`): L blocks of
     # L^-1/2 each add coherently in training, so the deeper stack dominates (one block's contribution, L^-1/2, made
     # the shallower one dominate before the sum over blocks was counted)
@@ -134,7 +135,7 @@ def test_independent_level_widths_derive_cross_level_rules():
               axes={"width_outer": (32, 64), "width_mid": (64, 128)}, check=False)
     d = derive(t.graph)
     r = parameterize(d, ADAM)
-    assert d.issues == [] and d.lazy() == {} and d.coupled == []
+    assert d.issues == [] and d.lazy() == {} and d.sampled == {}
     o = lambda p: Mono.of(width_outer=p)  # noqa: E731
     m = lambda p: Mono.of(width_mid=p)    # noqa: E731
     assert (r["merge.proj.weight"].init_std, r["merge.proj.weight"].lr) == (o(-1), o(-1))

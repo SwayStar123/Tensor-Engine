@@ -66,7 +66,8 @@ def forward_sweep(graph: Graph, rule, start: Callable[[str], bool], combine) -> 
         for op in graph.ops:
             value = rule(op, flags)
             if of(op).stream_role == "start" and previous:
-                value = combine(value, [previous[r.output.name] for r in residuals.get(op.output.name, ())])
+                stream_ops = residuals.get(op.output.name, ())
+                value = combine(value, [previous[r.output.name] for r in stream_ops], op, stream_ops)
             flags[op.output.name] = value
         if flags == previous:
             return flags
@@ -78,7 +79,7 @@ def _zeros(graph: Graph, pzero: dict[str, bool]) -> dict[str, bool]:
     """Tensor zero flags with these parameter zero flags."""
     def rule(op, z):
         return of(op).forward_zero(op, [z[t.name] for t in op.inputs], pzero[op.param.name] if op.param else None)
-    return forward_sweep(graph, rule, lambda name: False, lambda x, rs: x and all(rs))
+    return forward_sweep(graph, rule, lambda name: False, lambda x, rs, start, ops: x and all(rs))
 
 
 def _copies(graph: Graph) -> dict[str, frozenset[str]]:
@@ -101,19 +102,31 @@ def invariant_params(graph: Graph, copies: dict[str, frozenset[str]] | None = No
     invariances hold only at (a weighted read of identical copies is the weights' sum times the copy); default none,
     the invariances of every block at every step (e.g. a bias the same at every position added to the keys of a
     softmax, which only shifts every score of a query by one constant)."""
+    _, null = invariances(graph, copies)
+    return frozenset(p for p, flag in null.items() if flag)
+
+
+def invariances(graph: Graph, copies: dict[str, frozenset[str]] | None = None
+                ) -> tuple[dict[str, frozenset], dict[str, bool]]:
+    """The reverse sweep of `invariant_params`: each tensor's invariances (`Primitive.invariance` kinds) and, per
+    parameter, whether the loss ignores it."""
     copies = copies or {}
     uses: dict[str, list[frozenset]] = {t.name: [] for t in graph.tensors.values()}
     for t in graph.loss_inputs:
         uses[t.name].append(frozenset())
+    kinds_of: dict[str, frozenset] = {}
     null: dict[str, bool] = {}
     for op in reversed(graph.ops):
         out = frozenset.intersection(*uses[op.output.name]) if uses[op.output.name] else frozenset()
+        kinds_of[op.output.name] = out
         operands = of(op).invariance(op, out, [copies.get(t.name, frozenset()) for t in op.inputs])
         for t, kinds in zip(op.inputs, operands):
             uses[t.name].append(kinds)
         if op.param is not None:
             null[op.param.name] = null.get(op.param.name, True) and ANY in operands[len(op.inputs)]
-    return frozenset(p for p, flag in null.items() if flag)
+    for name, kinds in uses.items():
+        kinds_of.setdefault(name, frozenset.intersection(*kinds) if kinds else frozenset())
+    return kinds_of, null
 
 
 def first_block_null(graph: Graph) -> frozenset[str]:
@@ -228,7 +241,7 @@ def onset(graph: Graph, zero: Iterable[str] = (), strict: bool = True) -> Onset:
             p = op.param.name if op.param else None
             return of(op).changes(op, [d[t.name] for t in op.inputs], [z0[t.name] for t in op.inputs],
                                   [z1[t.name] for t in op.inputs], p in moved, pz0[p] if p else None)
-        flags = forward_sweep(graph, rule, lambda name: False, lambda x, rs: x or any(rs))
+        flags = forward_sweep(graph, rule, lambda name: False, lambda x, rs, start, ops: x or any(rs))
         for t, flag in flags.items():
             if flag and change[t] is None:
                 change[t] = k

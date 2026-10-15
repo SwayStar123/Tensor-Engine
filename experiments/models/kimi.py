@@ -112,10 +112,15 @@ class SiTUGLU(nn.Module):
 
 
 class LatentMoE(nn.Module):
-    def __init__(self, d: int, experts: int, k: int = 2):
+    def __init__(self, d: int, experts: int, granularity: int = 1, k: int = 2):
         super().__init__()
         latent = d // 2
-        ff = latent
+        if isinstance(granularity, bool) or not isinstance(granularity, int) or granularity <= 0:
+            raise ValueError(f"Kimi LatentMoE: granularity must be a positive integer, got {granularity!r}")
+        if latent == 0 or latent % granularity:
+            raise ValueError(f"Kimi LatentMoE: granularity {granularity} must exactly divide latent width {latent}")
+        ff = latent // granularity
+        experts, k = experts * granularity, k * granularity
         self.w_down, self.w_up = nn.Linear(d, latent, bias=False), nn.Linear(latent, d, bias=False)
         self.router = nn.Linear(d, experts, bias=False)
         self.w_gate = nn.Parameter(torch.randn(experts, ff, latent) / latent ** 0.5)
@@ -141,9 +146,10 @@ class LatentMoE(nn.Module):
 class Layer(nn.Module):
     """A pre-norm layer: a token mixer and a LatentMoE, each with its own norm."""
 
-    def __init__(self, d: int, mixer: nn.Module, experts: int):
+    def __init__(self, d: int, mixer: nn.Module, experts: int, granularity: int):
         super().__init__()
-        self.norm1, self.mixer, self.norm2, self.moe = nn.RMSNorm(d), mixer, nn.RMSNorm(d), LatentMoE(d, experts)
+        self.norm1, self.mixer, self.norm2 = nn.RMSNorm(d), mixer, nn.RMSNorm(d)
+        self.moe = LatentMoE(d, experts, granularity)
 
     def forward(self, x):
         x = x + self.mixer(self.norm1(x))
@@ -153,9 +159,10 @@ class Layer(nn.Module):
 class K3Block(nn.Module):
     """3 KDA layers and a Gated-MLA layer (plain residual stream)."""
 
-    def __init__(self, d: int, experts: int):
+    def __init__(self, d: int, experts: int, granularity: int):
         super().__init__()
-        self.layers = nn.ModuleList([Layer(d, KDA(d), experts) for _ in range(3)] + [Layer(d, GatedMLA(d), experts)])
+        self.layers = nn.ModuleList([Layer(d, KDA(d), experts, granularity) for _ in range(3)]
+                                    + [Layer(d, GatedMLA(d), experts, granularity)])
 
     def forward(self, x):
         for layer in self.layers:
@@ -167,10 +174,11 @@ class AttnResLayer(nn.Module):
     """A layer whose two sublayers each read the depth stack and the block's partial sum (Block AttnRes, K3 Eq. 8-10:
     a zero-initialised pseudo-query per read, softmax over RMSNorm'd sources, values the raw sums)."""
 
-    def __init__(self, d: int, mixer: nn.Module, experts: int):
+    def __init__(self, d: int, mixer: nn.Module, experts: int, granularity: int):
         super().__init__()
         self.q_mixer, self.q_moe = nn.Parameter(torch.zeros(d)), nn.Parameter(torch.zeros(d))
-        self.norm1, self.mixer, self.norm2, self.moe = nn.RMSNorm(d), mixer, nn.RMSNorm(d), LatentMoE(d, experts)
+        self.norm1, self.mixer, self.norm2 = nn.RMSNorm(d), mixer, nn.RMSNorm(d)
+        self.moe = LatentMoE(d, experts, granularity)
 
     def forward(self, stack, partial):
         y = self.mixer(self.norm1(depth_read(stack, self.q_mixer, partial)))
@@ -181,10 +189,10 @@ class AttnResLayer(nn.Module):
 class K3AttnResBlock(nn.Module):
     """One AttnRes block: 3 KDA layers and a Gated-MLA layer adding into the block's partial sum, pushed at the end."""
 
-    def __init__(self, d: int, experts: int):
+    def __init__(self, d: int, experts: int, granularity: int):
         super().__init__()
-        self.layers = nn.ModuleList([AttnResLayer(d, KDA(d), experts) for _ in range(3)]
-                                    + [AttnResLayer(d, GatedMLA(d), experts)])
+        self.layers = nn.ModuleList([AttnResLayer(d, KDA(d), experts, granularity) for _ in range(3)]
+                                    + [AttnResLayer(d, GatedMLA(d), experts, granularity)])
 
     def forward(self, stack):
         partial = None
@@ -196,12 +204,13 @@ class K3AttnResBlock(nn.Module):
 class KimiK3(nn.Module):
     """``attnres``: Block Attention Residuals (K3); else a plain pre-norm residual stream."""
 
-    def __init__(self, width: int = 64, depth: int = 1, experts: int = 4, vocab: int = 256, attnres: bool = True):
+    def __init__(self, width: int = 64, depth: int = 1, experts: int = 4, vocab: int = 256, attnres: bool = True,
+                 granularity: int = 1):
         super().__init__()
         self.attnres = attnres
         self.embed = nn.Embedding(vocab, width)
         block = K3AttnResBlock if attnres else K3Block
-        self.blocks = nn.ModuleList([block(width, experts) for _ in range(depth)])
+        self.blocks = nn.ModuleList([block(width, experts, granularity) for _ in range(depth)])
         if attnres:
             self.q_out = nn.Parameter(torch.zeros(width))
         self.norm = nn.RMSNorm(width)

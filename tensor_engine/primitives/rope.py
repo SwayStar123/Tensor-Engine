@@ -1,9 +1,16 @@
 """rope: rotary position embedding, rotating pairs of the last dim by position-dependent angles."""
 from __future__ import annotations
 
+from ..capture import Law
 from ..claims import ROPE_ROTATION
 from ..graph import Dim, Graph, Tensor
 from .base import Primitive
+
+
+def rotary(x, inverse: bool = False, position_scale: float = 1):
+    """Torch-level RoPE marker used by models that trace through the engine."""
+    from ..torch_ops import rope
+    return rope(x, x.dim() - 3, inverse=inverse, position_scale=position_scale)
 
 
 class Rope(Primitive):
@@ -14,12 +21,48 @@ class Rope(Primitive):
     builders = ("rope",)
 
     @staticmethod
-    def rope(graph: Graph, x: Tensor, name: str, over: Dim) -> Tensor:
+    def rope(graph: Graph, x: Tensor, name: str, over: Dim, inverse: bool = False,
+             position_scale: float = 1) -> Tensor:
         """Rotary position embedding: rotate pairs of ``over`` (a suffix dim, e.g. head_dim) by
         position-dependent angles. Orthogonal at every position, so scales, changes and gradients
         pass through unchanged."""
         graph._suffix(x, (over,))
-        return graph._op(Rope.kind, (x,), x.dims, name, over=over)
+        attrs = {"over": over}
+        if inverse:
+            attrs["inverse"] = True
+        if position_scale != 1:
+            attrs["position_scale"] = position_scale
+        return graph._op(Rope.kind, (x,), x.dims, name, **attrs)
+
+    def traced(self):
+        return (rotary,)
+
+    def validate_shape(self, op, ctx) -> None:
+        size = ctx.size(op.attrs["over"])
+        if size % 2:
+            raise ValueError(f"rope {op.output.name!r}: rotary feature dimension must be even, got {size}")
+
+    def trace(self, builder, node, args):
+        from ..frontend import FrontendError, Value
+        x = args[0]
+        sizes = builder.sizes(node, -1)
+        odd = next((size for size in sizes if size % 2), None)
+        if odd is not None:
+            raise ValueError(f"rope: rotary feature dimension must be even, got {odd}")
+        inverses = builder.literal(node, 1, "inverse", False)
+        if len(set(inverses)) != 1:
+            raise FrontendError(f"rope {node.name}: inverse differs between builds")
+        position_scales = builder.literal(node, 2, "position_scale", 1)
+        if len(set(position_scales)) != 1:
+            raise FrontendError(f"rope {node.name}: position_scale differs between builds")
+        inverse = inverses[0]
+        position_scale = position_scales[0]
+        return Value(builder.g.rope(x.tensor, node.name, x.tensor.dims[-1], inverse=inverse,
+                                    position_scale=position_scale), list(x.axes))
+
+    def capture_law(self, op, laws, scales):
+        # a rotation that differs per position: a centred law stays centred, a shared mean does not stay shared
+        return Law.DIFFUSE if laws[0] is Law.DIFFUSE else Law.UNKNOWN
 
     # ----- theory: a fixed rotation per position, linear and norm-preserving ---------------------------------------
     def forward(self, op, xs, p, ctx):
@@ -57,7 +100,8 @@ class Rope(Primitive):
 
     def run(self, op, xs, w, ctx):
         from .. import torch_ops
-        return torch_ops.rope(xs[0], len(op.output.dims) - 1)      # feature dims between the positions and the last
+        return torch_ops.rope(xs[0], len(op.output.dims) - 1, inverse=op.attrs.get("inverse", False),
+                              position_scale=op.attrs.get("position_scale", 1))
 
     def predict(self, op, xs, ctx):
         return xs[0][0], 0.0                # a different rotation at every position
@@ -68,7 +112,7 @@ class Rope(Primitive):
 
         from ..step_constants import StepRule
         # a rotation preserves the sum of squares; it differs between positions, so a shared gradient does not stay shared
-        return StepRule(lambda g: (replace(g, abs_mean=None, kurt=3.0, share=0.0),))                            # a rotation preserves the sum of squares (claim ROPE_ROTATION)
+        return StepRule(lambda g: (replace(g, abs_mean=None, kurt=3.0, share=0.0),))
 
     def limit(self, op, model, xs, layer, name):
         return model.tape.linear_map(xs[0], model.fn(op), model.act_axes(op.output.dims), name)   # a fixed linear map

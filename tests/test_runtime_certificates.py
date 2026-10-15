@@ -5,7 +5,6 @@ import pytest
 
 from tensor_engine import ADAM, Graph, Mono, derive, derive_for
 from tensor_engine.errors import DerivationError
-from tensor_engine.exponents import mono_max, mono_min
 from tensor_engine.lp import Certificate, rational_point, verify
 import tensor_engine.solve as solver
 
@@ -93,15 +92,44 @@ def test_corrupted_returned_envelope_is_rejected(monkeypatch):
     original = solver._couplings
 
     def corrupt(*args, **kwargs):
-        envelopes, notes = original(*args, **kwargs)
+        envelopes, sampled, unchecked = original(*args, **kwargs)
         key = next(iter(envelopes))
-        envelope = envelopes[key]
-        envelopes[key] = (mono_min if envelope.kind == "min" else mono_max)(
-            [term + solver.Mono.of(width=1) for term in envelope.terms])
-        return envelopes, notes
+        envelopes[key] = envelopes[key] + Mono.of(width=1)
+        return envelopes, sampled, unchecked
 
     monkeypatch.setattr(solver, "_couplings", corrupt)
-    with pytest.raises(DerivationError, match="envelope"):
+    with pytest.raises(DerivationError, match=r"sampled rule mu\[W_\w+\]: rendered"):
+        derive_for(mlp_with_positions(), ADAM)
+
+
+def test_corrupted_returned_gradient_is_rejected(monkeypatch):
+    """The gradients are evaluated at the returned rules; one moved by a width factor no longer matches the gradient
+    the certified ray solves record."""
+    original = solver._at_returned_rules
+
+    def corrupt(graph, d):
+        d = original(graph, d)
+        d.params["W_in"].grad_out = d.params["W_in"].grad_out + Mono.of(width=1)
+        return d
+
+    monkeypatch.setattr(solver, "_at_returned_rules", corrupt)
+    with pytest.raises(DerivationError, match=r"returned gradient grad\[W_in\]"):
+        derive_for(mlp_with_positions(), ADAM)
+
+
+def test_corrupted_gradient_evaluation_and_sample_are_rejected(monkeypatch):
+    original = solver._verify_gradients
+
+    def corrupt(derivation, certificates):
+        sampled = [c for c in certificates if c.samples and solver._reproduces(derivation, c)]
+        for certificate in sampled[:1]:          # the coupled pass's solves (the passes before it record none)
+            label = next(iter(certificate.samples))
+            certificate.samples[label] += 1
+            certificate.sample_inputs[label][0] += 1
+        return original(derivation, certificates)
+
+    monkeypatch.setattr(solver, "_verify_gradients", corrupt)
+    with pytest.raises(DerivationError, match="gradient evaluation"):
         derive_for(mlp_with_positions(), ADAM)
 
 
@@ -124,3 +152,38 @@ def test_standalone_certificate_cannot_invent_a_pin_to_bypass_optimality():
 def test_rational_point_reconstructs_fixed_and_free_coordinates():
     rows = [({1: Fraction(1)}, Fraction(1, 1001))]
     assert rational_point(rows, {0: Fraction(7)}, [7.0, 0.001]) == [Fraction(7), Fraction(0)]
+
+
+@pytest.mark.parametrize("corruption", [None, "sample", "inputs", "evaluation"])
+def test_search_gradient_samples_use_the_certified_result(corruption):
+    """A search over stability case splits certifies a returned sampled rule and the gradient at it as a solve does."""
+    from types import SimpleNamespace
+    from tensor_engine.exponents import Affine, Var
+    from tensor_engine.desiderata import Desideratum
+
+    variable = Var("mu", "weight")
+    rows = [(Affine(Mono.of(width=-1), ((variable, Fraction(1)),)), "upper")]
+    either = Desideratum("stability", (Affine.var(variable) - Mono.of(width=1),
+                                       Affine.var(variable) - Mono.of(width=2)), "bounded")
+    evaluator = lambda label, point: point[0]
+    token = solver._gradient_evaluators.set({})
+    try:
+        certificate = solver._certify_branches(rows, [variable], [variable], "width", {},
+                                               (either,), {variable: Fraction(1)}, (("grad[weight]",), evaluator))
+        rule = SimpleNamespace(mu=Mono.of(width=1), grad=Mono.of(width=1))
+        derivation = SimpleNamespace(params={"weight": rule}, factors={}, sampled={"mu[weight]": "sampled"})
+        assert verify(certificate) == [] and certificate.samples == {"grad[weight]": Fraction(1)}
+        if corruption == "sample":
+            certificate.samples["grad[weight]"] += 1
+        elif corruption == "inputs":
+            certificate.sample_inputs["grad[weight]"][0] += 1
+        elif corruption == "evaluation":
+            solver._gradient_evaluators.get()[id(certificate)] = lambda label, point: point[0] + 1
+        solver._verify_sampled_rules(derivation, (certificate,))
+        if corruption is None:
+            solver._verify_gradients(derivation, (certificate,))
+        else:
+            with pytest.raises(DerivationError, match="gradient evaluation"):
+                solver._verify_gradients(derivation, (certificate,))
+    finally:
+        solver._gradient_evaluators.reset(token)

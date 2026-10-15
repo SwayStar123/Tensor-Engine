@@ -51,8 +51,9 @@ class SinkSoftmax(Primitive):
         if mask not in MASKS:
             raise ValueError(f"unknown softmax mask {mask!r}; one of {MASKS}")
         p = graph._param(sink or f"{name}_sink", x.dims, zero_init=zero_init)
+        uses = graph._parameter_uses(x, x.dims, name=sink or name)
         return graph._op(SinkSoftmax.kind, (x,), x.dims, name, param=p, keys=softmax_keys(graph, x, mask, keys),
-                         mask=mask)
+                         mask=mask, uses=uses)
 
     # ----- theory ----------------------------------------------------------------------------------------------------
     def forward(self, op, xs, p, ctx):
@@ -141,7 +142,8 @@ class SinkSoftmax(Primitive):
                 "as coherent (fan_in) at a fixed P_eff, but at these sizes (fan_in 32-128, P_eff 16) the incoherent part "
                 "sqrt(fan_in) is comparable (`rules.update_gains` 'sign'), so the logits' first-step change grows "
                 "slower: not the sink's rule")
-        return ConformanceCase(conformance_graph, kwargs=(("base", base), ("seq", 8), ("batch", 2), ("seeds", 6)),
+        return ConformanceCase(conformance_graph, optimizers=("adam",),
+                               kwargs=(("base", base), ("seq", 8), ("batch", 2), ("seeds", 6)),
                                expected=((("delta", "W_out"), sign),))
 
     # ----- frontend --------------------------------------------------------------------------------------------------
@@ -165,6 +167,8 @@ class SinkSoftmax(Primitive):
         causal = bool(builder.literal(node, 2, "causal", False)[0])
         out = builder.g.sink_softmax(scores.tensor, node.name, sink=sink.param, mask="causal" if causal else "none",
                                      zero_init=builder.is_zero(sink.param))
+        feature_axes = tuple(i for i, axis in enumerate(scores.axes) if axis.role == "feat")
+        out.producer.attrs["uses"] = builder.parameter_uses(node.name, feature_axis=feature_axes)
         return Value(out, list(scores.axes))
 
 

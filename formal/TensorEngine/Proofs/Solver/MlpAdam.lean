@@ -7,7 +7,7 @@ namespace TensorEngine.Solver.MlpAdam
 
 open TensorEngine.Solver
 
-/-- Axis width: 54 rows, 30 variables, 9 steps. -/
+/-- Selected piece; union maximality uses unique_checks. Axis width: 60 rows, 30 variables, 9 steps. -/
 def lp0 : Certificate where
   names := ["Dlocal[W_h1]", "Dlocal[W_out]", "Dlocal[b_h1]", "Dlocal[b_out]", "Dlocal[h1]", "Dshared[W_h1]", "Dshared[W_in]", "Dshared[W_out]", "Dshared[b_h1]", "Dshared[b_in]", "Dshared[b_out]", "Dshared[h0]", "Dshared[h1]", "F[W_h1]", "F[W_in]", "F[W_out]", "F[b_h1]", "F[b_in]", "F[b_out]", "F[h0]", "F[h1]", "mu[W_h1]", "mu[W_in]", "mu[W_out]", "mu[b_h1]", "mu[b_in]", "mu[b_out]", "sigma[W_h1]", "sigma[W_in]", "sigma[W_out]"]
   rows := [
@@ -64,24 +64,32 @@ def lp0 : Certificate where
     ⟨[(1, 1), (3, (-1))], 0⟩,  -- 50: term of Dlocal[b_out]
     ⟨[(3, 1)], 0⟩,  -- 51: b_out changes by O(1) per step
     ⟨[(22, (-1)), (28, 1)], 0⟩,  -- 52: W_in's own change is not below its init scale
-    ⟨[(9, (-1)), (17, 1)], 0⟩  -- 53: h0's own change is not below its init scale
+    ⟨[(9, (-1)), (17, 1)], 0⟩,  -- 53: h0's own change is not below its init scale
+    ⟨[(6, (-1)), (14, 1)], 0⟩,  -- 54: selected alternative: b_in's own change is not below its init scale
+    ⟨[(21, (-1)), (27, 1)], (1/2)⟩,  -- 55: selected alternative: W_h1's own change is not below its init scale
+    ⟨[(5, (-1)), (13, 1)], 0⟩,  -- 56: selected alternative: b_h1's own change is not below its init scale
+    ⟨[(8, (-1)), (16, 1)], 0⟩,  -- 57: selected alternative: h1's own change is not below its init scale
+    ⟨[(23, (-1)), (29, 1)], (1/2)⟩,  -- 58: selected alternative: W_out's own change is not below its init scale
+    ⟨[(7, (-1)), (15, 1)], 0⟩  -- 59: selected alternative: b_out's own change is not below its init scale
   ]
   pins := []
   loss := [3, 10, 18]
   point := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-1/2), 0, 0, 0, 0, 0, (-1), 0, (-1), 0, 0, 0, (-1/2), 0, (-1)]
   steps := [
-    ⟨28, [(2, 1), (3, 1), (52, 1)]⟩,  -- max sigma[W_in] = 0
+    ⟨28, [(0, 1), (1, 1)]⟩,  -- max sigma[W_in] = 0
     ⟨22, [(2, 1), (3, 1)]⟩,  -- max mu[W_in] = 0
     ⟨25, [(8, 1), (9, 1)]⟩,  -- max mu[b_in] = 0
-    ⟨27, [(0, 1), (4, 1), (10, 1), (14, 1), (15, 1)]⟩,  -- max sigma[W_h1] = -1/2
-    ⟨21, [(8, 1), (12, 1), (17, 1), (18, 1)]⟩,  -- max mu[W_h1] = -1
+    ⟨27, [(2, 1), (7, 1), (12, 1), (19, 1), (20, 1)]⟩,  -- max sigma[W_h1] = -1/2
+    ⟨21, [(2, 1), (7, 1), (12, 1), (17, 1), (18, 1)]⟩,  -- max mu[W_h1] = -1
     ⟨24, [(25, 1), (26, 1)]⟩,  -- max mu[b_h1] = 0
     ⟨29, [(25, 1), (31, 1), (42, 1), (43, 1)]⟩,  -- max sigma[W_out] = -1
-    ⟨23, [(8, 1), (12, 1), (19, 1), (27, 1), (33, 1), (41, 1), (43, 1)]⟩,  -- max mu[W_out] = -1
+    ⟨23, [(2, 1), (7, 1), (12, 1), (19, 1), (27, 1), (33, 1), (41, 1), (43, 1)]⟩,  -- max mu[W_out] = -1
     ⟨26, [(48, 1), (49, 1)]⟩  -- max mu[b_out] = 0
   ]
 
 def certificates : List Certificate := [lp0]
+
+def u0_lp : Certificate := {lp0 with rows := [⟨[(14, (-1)), (28, 1)], 0⟩, ⟨[(14, 1)], 0⟩, ⟨[(6, (-1)), (22, 1)], 0⟩, ⟨[(6, 1)], 0⟩, ⟨[(14, 1), (17, (-1))], 0⟩, ⟨[(17, (-1)), (25, 1)], 0⟩, ⟨[(17, 1)], 0⟩, ⟨[(6, 1), (9, (-1))], 0⟩, ⟨[(9, (-1)), (25, 1)], 0⟩, ⟨[(9, 1)], 0⟩, ⟨[(17, 1), (19, (-1))], 0⟩, ⟨[(19, 1)], 0⟩, ⟨[(9, 1), (11, (-1))], 0⟩, ⟨[(11, 1)], 0⟩, ⟨[(13, (-1)), (19, 1), (27, 1)], (-1/2)⟩, ⟨[(13, 1)], 0⟩, ⟨[(5, (-1)), (19, 1), (21, 1)], (-1)⟩, ⟨[(5, (-1)), (11, 1), (21, 1)], (-1)⟩, ⟨[(5, 1)], 0⟩, ⟨[(0, (-1)), (11, 1), (27, 1)], (-1/2)⟩, ⟨[(0, 1)], 0⟩, ⟨[(13, 1), (16, (-1))], 0⟩, ⟨[(16, (-1)), (24, 1)], 0⟩, ⟨[(16, 1)], 0⟩, ⟨[(5, 1), (8, (-1))], 0⟩, ⟨[(8, (-1)), (24, 1)], 0⟩, ⟨[(8, 1)], 0⟩, ⟨[(0, 1), (2, (-1))], 0⟩, ⟨[(2, 1)], 0⟩, ⟨[(16, 1), (20, (-1))], 0⟩, ⟨[(20, 1)], 0⟩, ⟨[(8, 1), (12, (-1))], 0⟩, ⟨[(12, 1)], 0⟩, ⟨[(2, 1), (4, (-1))], 0⟩, ⟨[(4, 1)], 0⟩, ⟨[(15, (-1)), (20, 1), (29, 1)], (-1/2)⟩, ⟨[(15, 1)], 0⟩, ⟨[(7, (-1)), (20, 1), (23, 1)], (-1)⟩, ⟨[(7, (-1)), (12, 1), (23, 1)], (-1)⟩, ⟨[(7, 1)], 0⟩, ⟨[(1, (-1)), (4, 1), (29, 1)], (-1)⟩, ⟨[(1, (-1)), (4, 1), (23, 1)], (-1)⟩, ⟨[(1, (-1)), (12, 1), (29, 1)], (-1)⟩, ⟨[(1, 1)], 0⟩, ⟨[(15, 1), (18, (-1))], 0⟩, ⟨[(18, (-1)), (26, 1)], 0⟩, ⟨[(18, 1)], 0⟩, ⟨[(7, 1), (10, (-1))], 0⟩, ⟨[(10, (-1)), (26, 1)], 0⟩, ⟨[(10, 1)], 0⟩, ⟨[(1, 1), (3, (-1))], 0⟩, ⟨[(3, 1)], 0⟩, ⟨[(22, (-1)), (28, 1)], 0⟩, ⟨[(9, (-1)), (17, 1)], 0⟩]}
 
 /-- The desiderata with several alternatives (one row each): `x*` satisfies one of each. -/
 def u0_disj : List (List Row) := [
@@ -93,31 +101,31 @@ def u0_disj : List (List Row) := [
   [⟨[(7, (-1)), (15, 1)], 0⟩, ⟨[(15, 1), (26, (-1))], 0⟩, ⟨[(1, (-1)), (15, 1)], 0⟩]  -- 5: b_out's own change is not below its init scale
 ]
 
-/-- max sigma[W_in] given the earlier objectives: at most 0 (leaf). -/
+/-- Union max sigma[W_in] given the earlier objectives: at most 0 (leaf). -/
 def u0_l0 : Bnd := ⟨[(28, 1)], [], Proof.leaf [(2, 1), (3, 1), (52, 1)]⟩
 
-/-- max mu[W_in] given the earlier objectives: at most 0 (leaf). -/
+/-- Union max mu[W_in] given the earlier objectives: at most 0 (leaf). -/
 def u0_l1 : Bnd := ⟨[(22, 1)], [28], Proof.leaf [(2, 1), (3, 1)]⟩
 
-/-- max mu[b_in] given the earlier objectives: at most 0 (leaf). -/
+/-- Union max mu[b_in] given the earlier objectives: at most 0 (leaf). -/
 def u0_l2 : Bnd := ⟨[(25, 1)], [28, 22], Proof.leaf [(8, 1), (9, 1)]⟩
 
-/-- max sigma[W_h1] given the earlier objectives: at most -1/2 (leaf). -/
+/-- Union max sigma[W_h1] given the earlier objectives: at most -1/2 (leaf). -/
 def u0_l3 : Bnd := ⟨[(27, 1)], [28, 22, 25], Proof.leaf [(0, 1), (4, 1), (10, 1), (14, 1), (15, 1)]⟩
 
-/-- max mu[W_h1] given the earlier objectives: at most -1 (leaf). -/
+/-- Union max mu[W_h1] given the earlier objectives: at most -1 (leaf). -/
 def u0_l4 : Bnd := ⟨[(21, 1)], [28, 22, 25, 27], Proof.leaf [(8, 1), (12, 1), (17, 1), (18, 1)]⟩
 
-/-- max mu[b_h1] given the earlier objectives: at most 0 (leaf). -/
+/-- Union max mu[b_h1] given the earlier objectives: at most 0 (leaf). -/
 def u0_l5 : Bnd := ⟨[(24, 1)], [28, 22, 25, 27, 21], Proof.leaf [(25, 1), (26, 1)]⟩
 
-/-- max sigma[W_out] given the earlier objectives: at most -1 (leaf). -/
+/-- Union max sigma[W_out] given the earlier objectives: at most -1 (leaf). -/
 def u0_l6 : Bnd := ⟨[(29, 1)], [28, 22, 25, 27, 21, 24], Proof.leaf [(25, 1), (31, 1), (42, 1), (43, 1)]⟩
 
-/-- max mu[W_out] given the earlier objectives: at most -1 (leaf). -/
+/-- Union max mu[W_out] given the earlier objectives: at most -1 (leaf). -/
 def u0_l7 : Bnd := ⟨[(23, 1)], [28, 22, 25, 27, 21, 24, 29], Proof.leaf [(8, 1), (12, 1), (19, 1), (27, 1), (33, 1), (41, 1), (43, 1)]⟩
 
-/-- max mu[b_out] given the earlier objectives: at most 0 (leaf). -/
+/-- Union max mu[b_out] given the earlier objectives: at most 0 (leaf). -/
 def u0_l8 : Bnd := ⟨[(26, 1)], [28, 22, 25, 27, 21, 24, 29, 23], Proof.leaf [(48, 1), (49, 1)]⟩
 
 /-- sigma[W_in] given []: at most 0 (leaf). -/
@@ -155,7 +163,7 @@ def u0_g1 : Gauge := ⟨27, dense 30 [(0, -1), (2, -1), (4, -1), (5, -1), (8, -1
 
 /-- Uniqueness data of `lp0`: 2 pivots (2 moved by a symmetry, 0 trade-offs), 9 bounds, 18 face bounds. -/
 def u0 : Uniqueness where
-  lp := lp0
+  lp := u0_lp
   disjunctions := u0_disj
   pivots := [28, 27]
   lex := [
@@ -211,7 +219,9 @@ def uniqueness : List Uniqueness := [u0]
 /-- Kernel evaluation of the exact uniqueness checker on every solve. -/
 theorem unique_checks : uniqueness.all uniqueOk = true := by decide +kernel
 
-/-- `uniqueness` holds exactly the certificates. -/
-theorem certificates_eq : uniqueness.map (·.lp) = certificates := rfl
+def uniquenessCertificates : List Certificate := [u0_lp]
+
+/-- `uniqueness` holds exactly the union-feasible certificates. -/
+theorem certificates_eq : uniqueness.map (·.lp) = uniquenessCertificates := rfl
 
 end TensorEngine.Solver.MlpAdam
