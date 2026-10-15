@@ -224,7 +224,7 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 - orthogonal saturated Newton-Schulz branch — conditional modelling assumption — a fixed-step quintic is linear on singular directions below its crossover: `calculus.ORTHOGONAL_SATURATED_BRANCH`
 - orthogonal_flat_spectrum — conditional modelling assumption — an orthogonalised update need not have a flat nonzero spectrum: `calculus.FLAT_SPECTRUM`
 - own-frame gap — conditional modelling assumption — the conditioning of the update's own inputs depends on the batch and the weights: `capture.OWN_FRAME_GAP`
-- post-filter normalisation memory class — conditional transfer regime — a post-filter normaliser's centred stationary response and integrated covariance are not derived: `calculus.POST_FILTER_NORMALISATION_MEMORY`, `sde.POST_FILTER_NORMALISATION_MEMORY`
+- fixed-memory transform response — conditional transfer regime — a fixed-memory transform without declared centred-response data needs user-stated stationary mean-response and integrated-covariance scalings: `sde.FIXED_MEMORY_RESPONSE`, `sde.CENTRED_RESPONSE_SUSCEPTIBILITY`
 - query update as a readout — conditional modelling assumption — query updates behave as readouts only under the stated dependence structure: `primitives.depth_read.QUERY_UPDATE`, `primitives.depth_read.DepthRead.assumes`
 - row-space share — conditional modelling assumption — a fixed-fraction row space can miss a concentrated input law: `capture.ROW_SPACE_SHARE`
 - scan gradient independence — conditional modelling assumption — scan states and their backward signals can correlate after training: `primitives.delta_rule.GRADIENT_INDEPENDENCE`, `primitives.delta_rule.DeltaRule.assumes`
