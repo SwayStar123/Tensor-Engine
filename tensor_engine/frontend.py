@@ -113,9 +113,12 @@ class Axis:
     source_extent: tuple | None = field(default=None, compare=False)
 
 
-def position_axis(value: "Value") -> Axis:
-    """The innermost position axis of a value (an extent-free one when it has none)."""
-    return next((axis for axis in reversed(value.axes) if axis.role == "pos"), Axis("pos"))
+def position_axis(n, value: "Value") -> Axis:
+    """The innermost position axis of a value."""
+    axis = next((axis for axis in reversed(value.axes) if axis.role == "pos"), None)
+    if axis is None:
+        raise FrontendError(f"{n.name}: attention operand has no position axis")
+    return axis
 
 
 def canonical_extent(extent):
@@ -137,13 +140,9 @@ def canonical_extent(extent):
     return rest[0] if len(rest) == 1 else (kind, *sorted(rest, key=repr))
 
 
-CAUSAL_RECTANGULAR = ("causal attention with a key extent different from the query extent (independently scaling "
-                      "query and key lengths) needs a rectangular visible-count rule")
-
-
 def finite_key_count(query_axis: Axis, key_axis: Axis):
-    """The key positions' count expression when their extent differs from the queries' (cross-attention, appended
-    positions), else None: the keys are the queries' positions."""
+    """The key positions' count expression when it differs from the queries' (cross-attention, appended positions),
+    else None."""
     if key_axis.runtime_position is None and query_axis.runtime_position is not None:
         raise FrontendError("attention over a fixed-size key axis with a runtime-varying query axis: its key count "
                             "is not represented")
@@ -1863,14 +1862,16 @@ class _Builder:
         """Compose attention once for module and functional frontends. A key position extent that differs from
         the query's (cross-attention, appended positions) is the finite key count."""
         count = finite_key_count(query_axis, key_axis)
-        if count is not None and mask != "none":
-            if keys == ONE:
-                raise FrontendError(f"{n.name}: " + (CAUSAL_RECTANGULAR if mask == "causal" else
-                                                     "a sliding-window mask over a fixed key extent different from "
-                                                     "the query extent has no visible-count rule"))
-            count = None        # query and key lengths share one scaling law: the key exponent is all there is
         scores = self.g.contract(q, k, over=over, name=prefix + "_scores", scale=self.factor(*scales), keys=keys,
                                  key_count=count)
+        if count is not None and mask != "none":
+            if mask == "window" and keys == ONE:
+                raise FrontendError(f"{n.name}: a sliding-window mask over a fixed key extent different from the "
+                                    "query extent has no visible-count rule")
+            # The scores keep the stored key count (all K columns are computed). Causal rows passed
+            # `require_square_causal_rows` (t + 1 visible keys) and window rows are the keymask's count, so softmax
+            # and attend need no finite count.
+            count = None
         scores.producer.attrs["base_factor"] = float(scales[0])
         if mask == "window":
             scores = self.g.keymask(scores, prefix + "_mask", "window", count=mask_count)
@@ -1883,8 +1884,10 @@ class _Builder:
             probs.producer.attrs["attention_layout"] = True
         return Value(self.g.attend(probs, v, output_name, key_count=count), axes), probs
 
-    def attention_mask(self, n, value, query_sizes, key_sizes, *, true_means_visible):
-        """Classify a fixed attention mask by its executed values in every build."""
+    def attention_mask(self, n, value, query_sizes, key_sizes, *, true_means_visible, is_causal):
+        """Classify a fixed attention mask by its executed values in every build; causal needs queries <= keys."""
+        if is_causal:
+            self.require_square_causal_rows(n, query_sizes, key_sizes)
         if value is None:
             return "none", None
         if isinstance(value, fx.Node) and self.val(value).kind != "const":
@@ -1934,9 +1937,17 @@ class _Builder:
             counts.append(window)
         if len(set(modes)) != 1:
             raise FrontendError(f"{n.name}: attention mask kind differs between builds: {modes}")
+        if modes[0] == "causal":
+            self.require_square_causal_rows(n, query_sizes, key_sizes)
         if modes[0] != "window":
             return modes[0], None
         return "window", counts[0] if len(set(counts)) == 1 else self.dim(*counts)
+
+    def require_square_causal_rows(self, n, query_sizes, key_sizes):
+        """Causal rows t see t + 1 keys only when no query passes the last key and both lengths share one law."""
+        if self.factor(*query_sizes) != self.factor(*key_sizes) or any(q > k for q, k in zip(query_sizes, key_sizes)):
+            raise FrontendError(f"{n.name}: causal attention needs queries <= keys under one shared scaling law "
+                                "(rectangular causal visible counts are not represented)")
 
     def multihead_attention(self, n, mod):
         """Packed attention as projections, shared attention primitives, and an output projection."""
@@ -1959,6 +1970,9 @@ class _Builder:
         appended = mod.bias_k is not None or mod.bias_v is not None or mod.add_zero_attn
         if (mod.bias_k is None) != (mod.bias_v is None):
             raise FrontendError(f"{n.target}: nn.MultiheadAttention requires bias_k and bias_v together")
+        if appended and (attn_mask is not None or causal):
+            raise FrontendError(f"{n.target}: nn.MultiheadAttention attn_mask or is_causal with appended key/value "
+                                "positions requires rectangular mask semantics")
         inputs = [self.val(node) for node in n.args[:3]]
         trace_nodes = [self.traced.tensor_nodes[value.tensor.name] for value in inputs]
         expected = ["batch", "pos", "feat"] if mod.batch_first else ["pos", "batch", "feat"]
@@ -1972,13 +1986,8 @@ class _Builder:
         x, key, value = inputs
         query_sizes = self.sizes(n.args[0], 1 if mod.batch_first else 0)
         key_sizes = self.sizes(n.args[1], 1 if mod.batch_first else 0)
-        if causal and self.factor(*query_sizes) != self.factor(*key_sizes):
-            raise FrontendError(f"{n.target}: {CAUSAL_RECTANGULAR}")
         mask, mask_count = self.attention_mask(n, attn_mask, query_sizes, key_sizes,
-                                               true_means_visible=False)
-        if appended and attn_mask is not None:
-            raise FrontendError(f"{n.target}: nn.MultiheadAttention attn_mask with appended key/value positions "
-                                "requires rectangular mask semantics")
+                                               true_means_visible=False, is_causal=causal)
         if causal:
             if mask not in ("none", "causal"):
                 raise FrontendError(f"{n.target}: is_causal cannot be combined with this explicit attention mask")
@@ -2856,7 +2865,7 @@ class _Builder:
                 # query head): copies of the keys, whose gradient sums over them
                 k = self.g.expand(k, q_dims, n.name + "_shared_keys")
             y = self.g.contract(a.tensor, k, over=a.axes[-1].dim, name=n.name,
-                                key_count=finite_key_count(position_axis(a), b.axes[-1]))
+                                key_count=finite_key_count(position_axis(n, a), b.axes[-1]))
             return Value(y, a.axes[:-1] + [Axis("pos", runtime_position=b.axes[-1].runtime_position)])
         # probs @ v: sums over key positions
         if a.axes[-1].role == "pos" and b.axes[-2].role == "pos" and b.axes[-1].role == "feat":
@@ -2897,10 +2906,8 @@ class _Builder:
         query_sizes = self.sizes(n.args[0], -2)
         key_sizes = self.sizes(n.args[1], -2)
         causal = bool(arg("is_causal", 5, False))
-        if causal and self.factor(*query_sizes) != self.factor(*key_sizes):
-            raise FrontendError(f"{n.name}: {CAUSAL_RECTANGULAR}")
         mask, mask_count = self.attention_mask(n, arg("attn_mask", 3), query_sizes, key_sizes,
-                                               true_means_visible=True)
+                                               true_means_visible=True, is_causal=causal)
         if causal:
             if mask != "none":
                 raise FrontendError(f"{n.name}: is_causal cannot be combined with an explicit attention mask")
@@ -2913,8 +2920,8 @@ class _Builder:
                                      q.axes[:-1] + [v.axes[-1]], tuple(float(value) for value in cs),
                                      mask=mask, mask_count=mask_count, keys=self.factor(*key_sizes), dropout=rates,
                                      training=[True] * len(rates), prefix=n.name, output_name=n.name,
-                                     attention_layout=False, query_axis=position_axis(q),
-                                     key_axis=position_axis(k))
+                                     attention_layout=False, query_axis=position_axis(n, q),
+                                     key_axis=position_axis(n, k))
         return attended
 
     def reshape(self, n, x: Value) -> Value:

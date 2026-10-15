@@ -32,9 +32,6 @@ class Softmax(Primitive):
         ``key_count``: the finite key-count expression when it is not the queries'."""
         if mask not in MASKS:
             raise ValueError(f"unknown softmax mask {mask!r}; one of {MASKS}")
-        if mask == "causal" and key_count is not None:
-            raise ValueError("causal attention with a key extent different from the query extent needs a "
-                             "rectangular visible-count rule")
         return graph._op(Softmax.kind, (x,), x.dims, name, keys=softmax_keys(graph, x, mask, keys), mask=mask,
                          **count_attrs(key_count))
 

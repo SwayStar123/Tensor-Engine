@@ -581,10 +581,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        reciprocal table division, nonsequential or unequal repeated blocks, varying spatial options or position selectors, non-feature trailing norms,
        embedding `max_norm` / sparse gradients, and MultiheadAttention averaged returned weights (missing a general
        feature-reduction output rule). Runtime key-padding and other runtime attention masks still need a stated
-       visible-count law, a mask-kind rule and exact broadcast-gradient execution. Rectangular causal attention with
-       independently scaling query and key lengths lacks a visible-count scaling rule; irregular fixed masks lack a
-       derivable visible-count law; general finite additive biases lack a fixed-table score rule and execution.
-       Any attention mask combined with MultiheadAttention appended key/value positions needs rectangular / padded
+       visible-count law, a mask-kind rule and exact broadcast-gradient execution. Rectangular causal with queries > keys
+       or independent query/key scaling (needs min(t+1, K) visible-count rows); irregular fixed masks lack a derivable
+       visible-count law; general finite additive biases lack a fixed-table score rule and execution. Any attention
+       mask (or `is_causal`) combined with MultiheadAttention appended key/value positions needs rectangular / padded
        mask semantics.
     4. **Rules as data and single-toggle provenance: done.** See `docs/done.md`.
     5. **Library hygiene.** Public API, lazy imports, README examples, inline API docs, and the non-uploading package
