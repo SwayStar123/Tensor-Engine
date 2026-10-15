@@ -274,7 +274,7 @@ class Transform:
     output_homogeneity = (1, 0)
     # Exponents of those moments in the quantity receiving damping (None: undamped).
     damping_homogeneity = None
-    # Gradient degree of a proved centred fixed-memory response; None means underived.
+    # Declared gradient degree used by the stated centred fixed-memory response law; None means undeclared.
     stationary_response_degree = None
 
     def __init_subclass__(cls, **kwargs):

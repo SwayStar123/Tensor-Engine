@@ -86,8 +86,7 @@ class CertificateStatus(Choice):
 
 @dataclass(frozen=True)
 class TrainingScale:
-    """Scaling inputs, including offset-certificate bounds ``eps_bias`` and ``rho3`` and the
-    base-point signal/noise ratio ``mean_noise_ratio`` used to certify dominance over ``axis_ranges``."""
+    """Inputs for batch/duration scaling and its certificates."""
     mean_gradient: Mono = Mono()
     token_noise: Mono = Mono()
     axis_ranges: tuple[tuple[str, float, float], ...] = ()
