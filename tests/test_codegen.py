@@ -113,7 +113,7 @@ def test_generated_setup_sliding_attention_changed_extent_values_and_gradients(f
             self.v_proj = nn.Linear(width, width)
             q = torch.arange(query)[:, None]
             k = torch.arange(key)[None, :]
-            self.register_buffer("mask", mask_value((k <= q) & (q - k < window), True)[None, None])
+            self.register_buffer("mask", mask_value((k <= q) & (q - k < window), True))
 
         def forward(self, query, memory):
             return F.scaled_dot_product_attention(self.q_proj(query), self.k_proj(memory), self.v_proj(memory),
