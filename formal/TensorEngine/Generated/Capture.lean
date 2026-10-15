@@ -59,4 +59,14 @@ def depth_cone_identity : Prop :=
   ∀ (r : ℕ) (w lam : Fin r → ℝ) (a b : ℝ), 0 < a → a ≤ b → (∀ i, 0 ≤ w i) → (∀ i, a ≤ lam i ∧ lam i ≤ b) →
     4 * a * b * (∑ i, w i) * (∑ i, w i * lam i ^ 2) ≤ (a + b) ^ 2 * (∑ i, w i * lam i) ^ 2
 
+/-- A common cone around the executed shared update makes the layer contributions add linearly; opposite layer gradients show why summed-gradient descent alone is insufficient.
+    Used by: capture.certificates (the depth-tied shared-update obligation).
+    Read by (generated): capture.certificates. -/
+def tied_coherence_identity : Prop :=
+  (∀ (L m n : ℕ) (g : Fin L → Fin m → Fin n → ℝ) (u : Fin m → Fin n → ℝ) (size : Fin L → ℝ)
+      (rho updateNorm : ℝ), 0 ≤ rho → 0 ≤ updateNorm →
+    (∀ l, 0 ≤ size l ∧ rho * size l * updateNorm ≤ ∑ i, ∑ j, g l i j * u i j) →
+    rho * updateNorm * (∑ l, size l) ≤ ∑ l, ∑ i, ∑ j, g l i j * u i j) ∧
+  (∃ (g₀ g₁ u : ℝ), g₀ + g₁ = 0 ∧ (g₀ + g₁) * u = 0 ∧ g₀ * u < 0 ∧ 0 < g₁ * u)
+
 end TensorEngine

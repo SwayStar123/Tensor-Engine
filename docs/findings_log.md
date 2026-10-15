@@ -3,6 +3,13 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-15 — Depth-tied capture needs a shared-update cone
+
+A depth-tied tensor is read at identical sites in every copy of its repeated block, so the graph supplies one shared
+update and identical transport structure. Summed-gradient Muon descent still permits an individual layer to ascend.
+The depth certificate is conditional when each layer gradient lies in a uniform cone around the executed shared
+update, their sum has a uniform non-cancellation bound, and stripped output transport remains order one.
+
 ## 2026-10-14 — Conditional capture alternatives do not change coefficients
 
 The earlier obstruction handling was unsound: its diffuse-law premise was not accepted, yet it removed the capture

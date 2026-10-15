@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from .assumptions import Choice, Stated
-from .claims.capture import CAPTURE_DESCENT, CAPTURE_FRAME, ledger
+from .claims.capture import CAPTURE_DESCENT, CAPTURE_FRAME, TIED_COHERENCE, ledger
 from .exponents import ONE, Mono
 
 if TYPE_CHECKING:
@@ -130,6 +130,11 @@ DEPTH_CONE = Stated(
     "depth cone",
     "Each block tangent K_l r has K_l >= 0, a depth-uniform residual-support share rho*, condition number <= Q*, "
     "comparable size, and order-one stripped transport to the output; momentum preserves their common cone.")
+DEPTH_TIED_CONE = Stated(
+    "depth-tied shared-update cone",
+    "For the executed shared update U = transform(sum_l G_l), there are depth-uniform rho,c > 0 with "
+    "<G_l,U> >= rho ||G_l||_F ||U||_F for every layer and ||sum_l G_l||_F >= c sum_l ||G_l||_F; "
+    "the identical repeated-block transport has bounded condition number and order-one stripped output transport.")
 
 
 def input_laws(graph: Graph, scales: dict[str, Mono], factors: dict[str, Mono] | None = None) -> dict[str, Law]:
@@ -280,9 +285,11 @@ def certificates(d, optimizer, contract: Stated, updates: dict[str, int | None])
             depth_obligation = None
         elif name in graph.depth_tied:
             depth_obligation = Obligation(
-                Outcome.UNDETERMINED,
-                f"depth {depth[name]}: one shared update uses the summed gradient across layers; per-layer descent "
-                "and a common cone do not follow")
+                Outcome.CONDITIONAL,
+                f"depth {depth[name]}: the same tensor is read at the same sites in every identical repeated block; "
+                f"under the shared-update cone, layer alignments sum with bound rho |U|_F sum_l |G_l|_F "
+                f"({TIED_COHERENCE.name}), while summed descent alone allows opposite layer gradients",
+                (DEPTH_TIED_CONE,))
         else:
             depth_obligation = Obligation(
                 Outcome.CONDITIONAL, f"depth {depth[name]}: first-update tangents J_l U_l with <r, J_l U_l> >= 0 "

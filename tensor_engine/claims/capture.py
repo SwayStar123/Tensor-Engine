@@ -89,12 +89,27 @@ CONE_BOUND = Claim(
 """,
 )
 
+TIED_COHERENCE = Claim(
+    name="tied_coherence",
+    used_by="capture.certificates (the depth-tied shared-update obligation)",
+    statement=("A common cone around the executed shared update makes the layer contributions add linearly; "
+               "opposite layer gradients show why summed-gradient descent alone is insufficient."),
+    terms=(),
+    lean_identity="""
+(∀ (L m n : ℕ) (g : Fin L → Fin m → Fin n → ℝ) (u : Fin m → Fin n → ℝ) (size : Fin L → ℝ)
+    (rho updateNorm : ℝ), 0 ≤ rho → 0 ≤ updateNorm →
+  (∀ l, 0 ≤ size l ∧ rho * size l * updateNorm ≤ ∑ i, ∑ j, g l i j * u i j) →
+  rho * updateNorm * (∑ l, size l) ≤ ∑ l, ∑ i, ∑ j, g l i j * u i j) ∧
+(∃ (g₀ g₁ u : ℝ), g₀ + g₁ = 0 ∧ (g₀ + g₁) * u = 0 ∧ g₀ * u < 0 ∧ 0 < g₁ * u)
+""",
+)
+
 
 def ledger(mu: float) -> float:
     """`LEDGER_BOUND` (3)'s constant mu^2 / (1 - mu): old momentum's leak per unit q d / F."""
     return mu ** 2 / (1 - mu)
 
 
-CLAIMS: tuple[Claim, ...] = (CAPTURE_FRAME, CAPTURE_DESCENT, LEDGER_BOUND, KEY_POSITION_NULL, CONE_BOUND)
+CLAIMS: tuple[Claim, ...] = (CAPTURE_FRAME, CAPTURE_DESCENT, LEDGER_BOUND, KEY_POSITION_NULL, CONE_BOUND, TIED_COHERENCE)
 
 __all__ = claim_exports(globals())

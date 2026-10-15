@@ -1,4 +1,8 @@
 # Done
+- **P0.10.8(g) depth-tied capture (2026-10-15).** A repeated block structurally supplies one shared update and
+  identical use sites; its depth obligation is conditional on an explicit per-layer shared-update cone and
+  non-cancellation bound. The coherence sum and the opposing-gradient obstruction are formalized.
+
 - **P0.10.3 separate attention projections (2026-10-15).** Unequal query/key/value feature widths and the shared
   packed bias's three slices execute exactly in GraphModel at both widths and layouts; primitive run and TP limit
   values and gradients are checked at both widths.

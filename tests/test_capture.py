@@ -10,8 +10,8 @@ import torch
 
 from tensor_engine import Graph, derive_for, parameterize
 from tensor_engine.calculus import ORTHOGONAL_INPUT_CAPTURE, Chain, Orthogonal
-from tensor_engine.capture import (DIFFUSE_LAW, KEY_CONTRAST, MEAN_GRADIENT_WITNESS, MOMENTUM_LEDGER,
-                                   ROW_SPACE_SHARE, Law, Outcome, input_laws)
+from tensor_engine.capture import (DEPTH_TIED_CONE, DIFFUSE_LAW, KEY_CONTRAST, MEAN_GRADIENT_WITNESS,
+                                   MOMENTUM_LEDGER, ROW_SPACE_SHARE, Law, Outcome, input_laws)
 from tensor_engine.exponents import Mono
 from tensor_engine.newton_schulz import NEWTON_SCHULZ, NEWTON_SCHULZ_STEPS, newton_schulz_polynomial, orthogonalise
 from tensor_engine.walk import momentum_filter
@@ -312,10 +312,34 @@ def test_persistence_and_depth_obligations():
     tied = derive_for(deep_transformer(tied_depth=True), MUON, init_independent_of=("depth",))
     shared = set(tied.capture) & tied.graph.depth_tied
     assert shared
-    assert all(tied.capture[name].depth.outcome is Outcome.UNDETERMINED for name in shared)
-    assert all(tied.capture[name].depth.stated == () for name in shared)
+    assert all(tied.capture[name].depth.outcome is Outcome.CONDITIONAL for name in shared)
+    assert all(tied.capture[name].depth.stated == (DEPTH_TIED_CONE,) for name in shared)
+    assert all("same tensor is read at the same sites" in tied.capture[name].depth.reason for name in shared)
+    assert all("opposite layer gradients" in tied.capture[name].depth.reason for name in shared)
     assert all(untied.capture[name].depth.outcome is Outcome.CONDITIONAL for name in shared)
     assert all(untied.capture[name].depth.stated == (DEPTH_CONE,) for name in shared)
+
+
+def test_depth_tied_shared_update_cone_and_counterexample():
+    """The executed update obeys the claimed sum bound under the premise, not for opposing layer gradients."""
+    generator = torch.Generator().manual_seed(3108)
+    base = torch.randn(7, 5, generator=generator, dtype=torch.float64)
+    gradients = [scale * base for scale in (0.3, 0.8, 1.7)]
+    update = orthogonalise(sum(gradients), eps=1e-6)
+    norms = torch.tensor([gradient.norm() for gradient in gradients])
+    alignments = torch.tensor([(gradient * update).sum() for gradient in gradients])
+    rho = min(alignments / (norms * update.norm()))
+    assert rho > 0
+    assert rho * update.norm() * norms.sum() <= alignments.sum() + 1e-12
+
+    first = torch.randn(6, 4, generator=generator, dtype=torch.float64)
+    opposing = -2 * first
+    shared_update = orthogonalise(first + opposing, eps=1e-6)
+    first_alignment = (first * shared_update).sum()
+    opposing_alignment = (opposing * shared_update).sum()
+    summed_alignment = ((first + opposing) * shared_update).sum()
+    assert summed_alignment > 0
+    assert first_alignment < 0 < opposing_alignment
 
 
 def test_law_lattice():
