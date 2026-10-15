@@ -1,4 +1,7 @@
 # Done
+- **P0.10.3 appended attention positions (2026-10-15).** MultiheadAttention bias / zero key-value positions execute;
+  attention predictions use traced key extents.
+
 - **P0.10.3 separate attention projections (2026-10-15).** Unequal query/key/value feature widths and the shared
   packed bias's three slices execute exactly in GraphModel at both widths and layouts; primitive run and TP limit
   values and gradients are checked at both widths.
