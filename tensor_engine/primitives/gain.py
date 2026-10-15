@@ -50,7 +50,7 @@ class Gain(Primitive):
         init = rules._present_terms(GAIN_DELTA, (0,), sigma=p.sigma, dx=dxs[0])
         update = rules._present_terms(GAIN_DELTA, (1,), mu=p.mu, x=xs[0])
         grown = rules._present_terms(GAIN_DELTA, (2,), grown=p.grown, dx=dxs[0])
-        acted = rules.parameter_dx_terms(ctx, init, grown, decorrelates=True)
+        acted = rules.parameter_dx_terms(ctx, init, grown, decorrelates=False)    # constant init
         if ctx.channel not in (rules.Channel.PROP, rules.Channel.PROP_GROWN):
             return init + update + grown
         return update + acted

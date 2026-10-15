@@ -318,6 +318,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
           establish the propagated-channel policy for general gradient histories beyond the finite one-step check.
           Attainment of the coherent grown-map sum, including momentum, decoupled decay, stale state, and later
           histories, remains a stated assumption; its stability upper bound is unconditional.
+          Validation: measure the cross-layer coherence of the mHC gates' grown parts on a small trained DeepSeek
+          replica (validation only, never an input).
       - Next cases: sequence length → ∞ (listed as uncovered), then groups, heads and experts.
    6. **O(1) constants from the limit** (step 1 done 2026-10-04/05, T11, `docs/done.md`; the function-space step per class is
       predicted to 0.89-1.18 of measured for Adam at widths 64-512). The experiment's answer: **no step-1 criterion explains the sweep's per-group constants**; the

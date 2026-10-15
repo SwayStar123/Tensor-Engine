@@ -165,6 +165,13 @@ GROWN_MAP_ATTAINMENT = Stated(
     "Nondegeneracy reads the coherent grown-map (PROP_GROWN) depth sum as attained.",
 )
 
+GROWN_MAP_COHERENT_READING = Stated(
+    "grown-map coherent reading",
+    "Grown-map propagation (PROP_GROWN) is summed coherently over depth (Cauchy-Schwarz worst case, no assumption). "
+    "If it were incoherent across layers (stated, unproved), rules for writers acting on it could be looser "
+    "(e.g. L^-1/2 instead of L^-1).",
+)
+
 ADAM_EPS_ABOVE_NOISE = Stated(
     "adam_eps_above_noise",
     "For structurally absent initial gradients, the limit assumes Adam damping suppresses finite-width numerical noise. "

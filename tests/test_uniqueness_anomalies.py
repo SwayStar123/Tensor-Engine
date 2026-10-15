@@ -121,11 +121,7 @@ def test_the_depth_plus_width_trade_off_spends_a_width_slack_of_one_half():
 
 
 def test_without_the_multiplier_free_on_width_gqa_still_trades_on_depth_plus_width():
-    """Restricting alpha[res_attn] to depth leaves the joint-axis trade-off on the other residual multiplier.
-
-    Splitting inherited changes by whether an init or grown map propagates them removes the former W_o alternative:
-    its grown-map bound is independent of the init-map width slack.
-    """
+    """Restricting one multiplier leaves only the other depth/width trade-off."""
     g = deep_transformer(kv_groups=True)
     for op in g.free_scales:
         if op.output.name == "res_attn":

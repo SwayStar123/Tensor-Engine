@@ -65,8 +65,8 @@ from . import primitives, rules
 from .desiderata import (MAX_CASES, Desideratum, DesiderataReport, complete as _complete,
                          enforce as _enforce, split as _split, violates as _violates)
 from .claims.core import claims_used
-from .assumptions import (DEPTH_COHERENCE, DESIDERATA, GROWN_MAP_ATTAINMENT, STATED_DESIDERATA, Beta, Coherence,
-                          GradientScale, Propagation, Stated, Structure)
+from .assumptions import (DEPTH_COHERENCE, DESIDERATA, GROWN_MAP_ATTAINMENT, GROWN_MAP_COHERENT_READING,
+                          STATED_DESIDERATA, Beta, Coherence, GradientScale, Propagation, Stated, Structure)
 from .errors import CaseSplitLimitError, CertificateValidationError, DerivationError
 from .exponents import ONE, Affine, Envelope, Mono, Var, mono_max
 from .graph import Graph, Op, Param, Tensor, along_scale
@@ -1845,6 +1845,8 @@ def _stated(graph: Graph, assumptions: Assumptions, change: dict[Tensor, dict]) 
                and rules.sum_grows(primitives.of(start := graph.stream_of(op.output).producer).stream_depth(start))]
     if any(channels[Channel.PROP] is not None for channels in growing):
         stated.append(DEPTH_COHERENCE)
+    if any(channels[Channel.PROP_GROWN] is not None for channels in growing):
+        stated.append(GROWN_MAP_COHERENT_READING)
     # Reliance is not tracked per desideratum row: any requested nondegeneracy on a growing stream with a grown term.
     if "nondegenerate" in assumptions.desiderata and any(channels[Channel.PROP_GROWN] is not None for channels in growing):
         stated.append(GROWN_MAP_ATTAINMENT)

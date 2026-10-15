@@ -2,8 +2,8 @@ from fractions import Fraction
 
 import pytest
 
-from tensor_engine import ADAM, SGD, Assumptions, Graph, Mono, derive_for, parameterize, rules, solve
-from tensor_engine.assumptions import DEPTH_COHERENCE, GROWN_MAP_ATTAINMENT, Propagation
+from tensor_engine import ADAM, SGD, Assumptions, Graph, Mono, derive_for, parameterize, primitives, rules, solve
+from tensor_engine.assumptions import DEPTH_COHERENCE, GROWN_MAP_ATTAINMENT, GROWN_MAP_COHERENT_READING, Propagation
 from tensor_engine.model_zoo.models import prenorm_mlp_stack
 from tensor_engine.primitives import depth_read
 from tensor_engine.primitives.hyper_residual import conformance_graph
@@ -31,17 +31,18 @@ def test_zero_init_writer_obeys_one_step_depth_rules(alpha):
     assert adam.lr.get("width") == -1
 
 
-def _stream_updates(monkeypatch, **kwargs):
+def _stream_updates(monkeypatch, graph=None, **kwargs):
     """The derivation and the evaluated change channels of its stream updates (the last evaluation's)."""
     seen = []
     stated = solve._stated
 
     def spy(graph, assumptions, change):
-        seen.append([change[op.output] for op in graph.ops if op.kind == "residual"])
+        seen.append([change[op.output] for op in graph.ops if primitives.of(op).stream_role == "update"])
         return stated(graph, assumptions, change)
 
     monkeypatch.setattr(solve, "_stated", spy)
-    derivation = derive_for(prenorm_mlp_stack(Mono.of(depth="-1/2")), ADAM, init_independent_of=("depth",), **kwargs)
+    graph = graph or prenorm_mlp_stack(Mono.of(depth="-1/2"))
+    derivation = derive_for(graph, ADAM, init_independent_of=("depth",), **kwargs)
     return derivation, seen[-1]
 
 
@@ -61,19 +62,36 @@ def test_random_init_writer_carries_init_map_change_to_the_stream(monkeypatch):
     assert GROWN_MAP_ATTAINMENT in random.stated
 
 
+# (graph, its stream writers, whether a zero-init writer still leaves a PROP term on the stream). The hyper residual's
+# mixing is an active init map whatever its gate writers' init, so the stream change always passes it (PROP).
 _STREAM_WRITERS = {
-    "depth_push": (depth_read.attnres_graph, ("W_o0", "W_o1", "W_down0", "W_down1")),
-    "hyper_residual": (conformance_graph, ("W_down", "W_res", "W_post")),
+    "depth_push": (depth_read.attnres_graph, ("W_o0", "W_o1", "W_down0", "W_down1"), False),
+    "hyper_residual": (conformance_graph, ("W_down", "W_res", "W_post"), True),
 }
 
 
 @pytest.mark.parametrize("kind", _STREAM_WRITERS)
-def test_growing_stream_primitives_state_depth_coherence_only_with_an_init_map_term(kind):
-    graph, writers = _STREAM_WRITERS[kind]
-    zero = derive_for(graph(), ADAM, init_independent_of=("depth",), init={name: "zero" for name in writers})
-    random = derive_for(graph(), ADAM, init_independent_of=("depth",))
-    assert DEPTH_COHERENCE not in zero.stated
+def test_growing_stream_primitives_state_depth_coherence_only_with_an_init_map_term(monkeypatch, kind):
+    graph, writers, mixed = _STREAM_WRITERS[kind]
+    zero, zero_updates = _stream_updates(monkeypatch, graph(), init={name: "zero" for name in writers})
+    random, random_updates = _stream_updates(monkeypatch, graph())
+    zero_prop = any(by[rules.Channel.PROP] is not None for by in zero_updates)
+    assert zero_prop == mixed
+    assert (DEPTH_COHERENCE in zero.stated) == zero_prop
+    assert all(by[rules.Channel.PROP] is not None for by in random_updates)
     assert DEPTH_COHERENCE in random.stated
+
+
+def test_coherent_grown_reading_is_stated_only_on_a_growing_stream():
+    zero = derive_for(prenorm_mlp_stack(Mono.of(depth="-1/2")), ADAM, init_independent_of=("depth",),
+                      init={"W_b": "zero"})
+    graph = Graph()
+    width = graph.dim("hidden", width=1)
+    stream = graph.stream(graph.input("x", width), "stream", depth=Mono())
+    graph.loss(graph.residual(stream, graph.linear(stream, width, "block"), "res", scale=Mono()))
+    fixed = derive_for(graph, ADAM)
+    assert GROWN_MAP_COHERENT_READING in zero.stated
+    assert GROWN_MAP_COHERENT_READING not in fixed.stated
 
 
 def test_grown_map_attainment_is_stated_only_for_nondegeneracy():
