@@ -76,7 +76,8 @@ from .lp import SearchCertificate, SearchNode, highs_status
 from .lp import exact_dual, infeasibility_witness, rational_point, verify as verify_certificate
 from .param_geometry import ParamGeometry, param_geometry
 from .parametric import ParametricBranch, ParametricFamily, ParametricPin, ParametricRow
-from .parametric_explore import WorkBudgetExceeded, explore
+from ._parametric_affine import WorkBudgetExceeded
+from .parametric_explore import explore
 from .parametric_verify import atlas_envelope, verify_atlas
 from .rules import Assumptions, Channel, ParamScales
 

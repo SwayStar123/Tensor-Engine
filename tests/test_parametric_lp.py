@@ -15,7 +15,8 @@ from tensor_engine.parametric import (
     ParametricRow,
     RegionalCertificate,
 )
-from tensor_engine.parametric_explore import WorkBudgetExceeded, explore
+from tensor_engine._parametric_affine import WorkBudgetExceeded
+from tensor_engine.parametric_explore import explore
 from tensor_engine.parametric_verify import certificate_primal, region_implies_nonnegative, verify_atlas
 from tensor_engine.exponents import Envelope, Mono, mono_min
 
@@ -86,8 +87,10 @@ def test_b6_exact_regions_cover_narrow_cone_and_sampling_misses_it():
         assert values
         assert values == [optimum] * len(values)
     sampled = ((Fraction(u), Fraction(v)) for u in (1, 2, 4) for v in (1, 2, 4))
-    wrong = lambda u, v: min(u - Fraction(1499, 1000) * v,
-                             Fraction(1501, 1000) * v - u)
+    def wrong(u, v):
+        return min(u - Fraction(1499, 1000) * v,
+                   Fraction(1501, 1000) * v - u)
+
     assert all(wrong(u, v) == min(wrong(u, v), Fraction(0)) for u, v in sampled)
     assert wrong(Fraction(3), Fraction(2)) == Fraction(1, 500)
 

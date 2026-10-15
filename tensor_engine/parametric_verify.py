@@ -8,7 +8,10 @@ from itertools import product
 
 from .exponents import Envelope, Mono
 from .lp import combination
-from .parametric import *
+from .parametric import (Affine, AtlasEmpty, AtlasLeaf, AtlasSplit, AtlasTree,
+                         DisjunctiveCertificate, FamilyCertificate, InfeasibleCertificate,
+                         ParameterRegion, ParametricAtlas, ParametricFamily,
+                         RegionalCertificate, UnboundedCertificate)
 from ._parametric_affine import (_affine_add, _affine_scale, _affine_zero, _has_symbolic_bounds,
                                 _linear_cell, _parameter_point, _region_failures,
                                 _region_inequalities, _strict_feasible)
@@ -392,82 +395,6 @@ def verify_region(family: ParametricFamily, certificate: RegionalCertificate) ->
             problems.append(f"stage {name}: primal and dual affine values differ")
         fixed.add(target)
     return problems
-
-
-    certificates = atlas.regions if isinstance(atlas, ParametricAtlas) else tuple(atlas)
-    problems: list[str] = _family_structure_problems(family)
-    problems.extend(_atlas_structure_problems(atlas, len(family.parameters)))
-    if problems:
-        return problems
-    for index, certificate in enumerate(certificates):
-        checked_family = family
-        if _has_symbolic_bounds(family):
-            point = _relative_interior(certificate.region, len(family.parameters))
-            if point is None:
-                problems.append(f"region {index}: piecewise bound region has no representative point")
-                continue
-            checked_family, active = _linear_cell(family, point)
-            for guard in active:
-                if not region_implies_nonnegative(certificate.region, guard):
-                    problems.append(f"region {index}: active piece is not guarded throughout the region")
-        problems.extend(f"region {index}: {problem}" for problem in _verify_status(checked_family, certificate))
-    if not certificates:
-        return problems + ["atlas does not cover the nonnegative parameter cone"]
-    if isinstance(atlas, ParametricAtlas):
-        orthant = [
-            (tuple(Fraction(-1) if i == j else Fraction(0)
-                   for i in range(len(family.parameters))), Fraction(0), False)
-            for j in range(len(family.parameters))
-        ]
-
-        def visit(node: AtlasTree, path, where: str):
-            if isinstance(node, AtlasEmpty):
-                if _strict_feasible(orthant + path):
-                    problems.append(f"{where}: split-tree empty leaf is feasible")
-                return
-            if isinstance(node, AtlasLeaf):
-                if node.certificate < 0 or node.certificate >= len(certificates):
-                    problems.append(f"{where}: split-tree leaf refers to an absent region")
-                    return
-                region = certificates[node.certificate].region
-                failures = [[(form[1], -form[0], True)] for form in region.nonnegative]
-                failures += [[(form[1], -form[0], False)] for form in region.positive]
-                failures += [[(form[1], -form[0], True),
-                              (tuple(-x for x in form[1]), form[0], True)]
-                             for form in region.equal]
-                for alternatives in failures:
-                    if any(_strict_feasible(orthant + path + [choice])
-                           for choice in alternatives):
-                        problems.append(
-                            f"{where}: split-tree leaf is not inside region {node.certificate}")
-                        return
-                return
-            constant, coefficients = node.form
-            negative = (coefficients, -constant, True)
-            positive = (tuple(-x for x in coefficients), constant, True)
-            at_most = (tuple(-x for x in coefficients), constant, False)
-            at_least = (coefficients, -constant, False)
-            visit(node.negative, path + [negative], where + "/negative")
-            visit(node.equal, path + [at_most, at_least], where + "/equal")
-            visit(node.positive, path + [positive], where + "/positive")
-
-        visit(atlas.tree, [], "root")
-        return problems
-    choices = [_region_failures(certificate.region) for certificate in certificates]
-    if any(not failures for failures in choices):
-        return problems
-    nonnegative = [
-        (tuple(Fraction(-1) if i == j else Fraction(0) for i in range(len(family.parameters))),
-         Fraction(0), False)
-        for j in range(len(family.parameters))
-    ]
-    for selected in product(*choices):
-        for alternatives in product(*selected):
-            if _strict_feasible(nonnegative + list(alternatives)):
-                problems.append("atlas does not cover the nonnegative parameter cone")
-                return problems
-    return problems
-
 
 
 def verify_atlas(family: ParametricFamily,

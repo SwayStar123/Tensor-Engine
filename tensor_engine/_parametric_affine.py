@@ -95,8 +95,12 @@ def _linear_cell(family: "ParametricFamily", point: Sequence[Fraction]) -> tuple
 
 
 def _linear_family(family: "ParametricFamily", point: Sequence[Fraction]) -> "ParametricFamily":
-    row = lambda item: ParametricRow(item.form, _linear_bound(item.bound, family.parameters, point))
-    pin = lambda item: ParametricPin(item.variable, _linear_bound(item.value, family.parameters, point))
+    def row(item):
+        return ParametricRow(item.form, _linear_bound(item.bound, family.parameters, point))
+
+    def pin(item):
+        return ParametricPin(item.variable, _linear_bound(item.value, family.parameters, point))
+
     disjunctions = tuple(tuple(ParametricBranch(tuple(row(item) for item in branch.rows),
                                                 tuple(pin(item) for item in branch.pins))
                                for branch in group)
@@ -177,9 +181,6 @@ def _region_inequalities(region: ParameterRegion):
     return result
 
 
-def verify_atlas(family: ParametricFamily,
-                 atlas: ParametricAtlas | Sequence[RegionalCertificate]) -> list[str]:
-    """Verify regional identities and exact coverage of the nonnegative orthant."""
 def _parameter_point(path, k: int) -> tuple[Fraction, ...] | None:
     """Return a rational point in a strict affine cell, using HiGHS only as a proposer."""
     from scipy.optimize import linprog

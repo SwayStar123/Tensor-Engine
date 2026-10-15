@@ -2,20 +2,20 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from contextlib import nullcontext
 from dataclasses import replace
 from fractions import Fraction
-from itertools import product
 
 from .lp import DENOMINATOR, Polyhedron, combination, exact_dual, infeasibility_witness, rational_point
-from .parametric import *
+from .parametric import (Affine, AtlasEmpty, AtlasLeaf, AtlasSplit, AtlasTree,
+                         DisjunctiveCertificate, FamilyCertificate, InfeasibleCertificate,
+                         ParameterRegion, ParametricAtlas, ParametricBranch, ParametricFamily,
+                         RegionalCertificate, UnboundedCertificate)
 from ._parametric_affine import (_affine_add, _affine_scale, _affine_zero, _charge_work,
                                  _feasibility_cache, _has_symbolic_bounds, _linear_cell,
                                  _parameter_point, _primitive, _region_failures, _strict_feasible,
-                                 _work_budget, WorkBudgetExceeded)
+                                 _work_budget)
 from .parametric_verify import (_branch_family, _certificate_outcome, _certificate_stage_values,
-                                _relative_interior, _verify_status, certificate_primal,
-                                region_implies_nonnegative, verify_atlas)
+                                _verify_status, certificate_primal, verify_atlas)
 
 
 class _Uncovered(ValueError):
@@ -72,13 +72,12 @@ class _SparseFactorization:
 
 
 def _point_in_region(region: ParameterRegion, point: Sequence[Fraction]) -> bool:
-    at = lambda form: form[0] + sum(a * b for a, b in zip(form[1], point))
+    def at(form):
+        return form[0] + sum(a * b for a, b in zip(form[1], point))
+
     return (all(at(form) >= 0 for form in region.nonnegative)
             and all(at(form) > 0 for form in region.positive)
             and all(at(form) == 0 for form in region.equal))
-
-
-    return None
 
 
 def _regional_map(family: ParametricFamily, parameter: tuple[Fraction, ...],
