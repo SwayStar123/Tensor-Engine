@@ -69,13 +69,14 @@ def summarize_slopes(paired_slopes: torch.Tensor) -> SlopeReport:
 
 def shipped_path(batch: int, duration: int,
                  training: TrainingScale | Mapping[str, TrainingScale] | None = None,
+                 reference: tuple[int, int] = (DEFAULT_BATCHES[0], DEFAULT_DURATIONS[0]),
                  ) -> tuple[GraphModel, EngineOptimizer]:
     graph = mlp(depth=1, biases=False)
     derivation = derive_for(graph, ADAM)
     rules = parameterize(derivation, ADAM,
                          training=TrainingScale.weak_force() if training is None else training)
-    ratios = {"width": 1.0, "batch": batch / DEFAULT_BATCHES[0],
-              "tokens": duration / DEFAULT_DURATIONS[0]}
+    ratios = {"width": 1.0, "batch": batch / reference[0],
+              "tokens": duration / reference[1]}
     model = GraphModel(graph, derivation, rules, Shape({"in": 3, "hidden": 4, "out": 2}, ratios, {})).double()
     return model, EngineOptimizer(param_groups(model, 1e-2, 1e-8, optimizer=ADAM))
 
@@ -113,8 +114,12 @@ def _stream(seed: int, stream: int, repetition: int = 0) -> torch.Generator:
 
 
 def observe(batch: int, duration: int, seed: int, repetitions: int = DEFAULT_REPETITIONS,
-            training: TrainingScale | Mapping[str, TrainingScale] | None = None) -> Observation:
-    """Train for D/B updates, then measure independent gradients without updating."""
+            training: TrainingScale | Mapping[str, TrainingScale] | None = None,
+            reference: tuple[int, int] = (DEFAULT_BATCHES[0], DEFAULT_DURATIONS[0])) -> Observation:
+    """Train for D/B updates, then measure independent gradients without updating.
+
+    `reference` is the (batch, duration) at which the scaling ratios equal one.
+    """
     if batch < 2 or batch % 2:
         raise ValueError(f"batch {batch} must be a positive even integer")
     if duration <= 0:
@@ -124,7 +129,7 @@ def observe(batch: int, duration: int, seed: int, repetitions: int = DEFAULT_REP
     if repetitions < 2:
         raise ValueError("fixed-state estimation needs at least two repetitions")
     torch.manual_seed(seed)
-    model, optimizer = shipped_path(batch, duration, training)
+    model, optimizer = shipped_path(batch, duration, training, reference)
     train = _stream(seed, 0)
     for _ in range(duration // batch):
         _gradients(model, optimizer, *_tokens(batch, train))
@@ -275,7 +280,8 @@ def seed_result(seed: int, batches: Sequence[int] = DEFAULT_BATCHES,
     selected_training = TrainingScale.weak_force() if training is None else training
     for batch in batches:
         for duration in durations:
-            result = observe(batch, duration, seed, repetitions, selected_training)
+            result = observe(batch, duration, seed, repetitions, selected_training,
+                             (batches[0], durations[0]))
             current_names, values = _statistics(result.estimates)
             current_groups = tuple(result.estimates.force)
             if statistic_names is None:
@@ -284,7 +290,8 @@ def seed_result(seed: int, batches: Sequence[int] = DEFAULT_BATCHES,
                 raise RuntimeError("physical optimizer groups changed across the batch-duration grid")
             rows.append(values)
             regime.append(result.estimates.regime)
-    assert statistic_names is not None and group_names is not None
+    if statistic_names is None or group_names is None:
+        raise ValueError("batches and durations must be non-empty")
     factors = _scale_factors(group_names, batches, durations, selected_training)
     normalized = torch.stack(rows) / factors
     slopes = fit_axes(normalized, batches, durations)

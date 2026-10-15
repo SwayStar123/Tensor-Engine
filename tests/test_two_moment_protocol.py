@@ -89,6 +89,9 @@ def test_log_fit_recovers_exponents_and_unidentified_sign_is_nan():
     uncertain[0] = 0
     unresolved = fit_axes(uncertain, batches, durations)
     assert torch.isnan(unresolved).all()
+    mixed = values.clone()
+    mixed[0] = -mixed[0]
+    assert torch.isnan(fit_axes(mixed, batches, durations)).all()
 
 
 def _scalar(value):
@@ -110,8 +113,12 @@ def _synthetic_observation(batch, duration, seed, violation=0.0):
 
 
 def test_rule_normalization_recovers_known_exponents(monkeypatch):
-    monkeypatch.setattr(protocol, "observe", lambda batch, duration, seed, repetitions, training:
-                        _synthetic_observation(batch, duration, seed, violation=0.4))
+    # Default weak_force law: force factor D^-1 and forcing factor B^-1, which the synthetic raw
+    # force (duration^-1) and forcing (batch^-1) follow up to the injected violation.
+    def synthetic(batch, duration, seed, repetitions, training, reference):
+        return _synthetic_observation(batch, duration, seed, violation=0.4)
+
+    monkeypatch.setattr(protocol, "observe", synthetic)
     result = protocol.seed_result(1)
     left = result.statistic_names.index("rotation_blind_force_rms_squared[left]")
     right = result.statistic_names.index("rotation_blind_force_rms_squared[right]")
@@ -161,7 +168,7 @@ def test_normalization_uses_each_statistics_stated_law(monkeypatch):
         (p, q), (dp, dq) = STATED_LAWS[name], departure[name]
         return _scalar(x ** (p + dp) * t ** (q + dq))
 
-    def synthetic(batch, duration, seed, repetitions, selected_training):
+    def synthetic(batch, duration, seed, repetitions, selected_training, reference):
         x, t = batch / batches[0], duration / durations[0]
         force = {g: raw(f"rotation_blind_force_rms_squared[{g}]", x, t) for g in training}
         joint = {(g, h): raw(f"rotation_blind_joint_noise_rms[{g},{h}]", x, t).reshape(1, 1)
@@ -217,17 +224,26 @@ def _asymmetric_observation(batch, duration, seed, wrong_scaling=False):
     return Observation(estimates, {}, {}, {}, _scalar(0))
 
 
-def test_skew_normalization_recovers_iid_and_alternative_exponents(monkeypatch):
-    monkeypatch.setattr(protocol, "observe", lambda batch, duration, seed, repetitions, training:
-                        _asymmetric_observation(batch, duration, seed))
-    conforming = protocol.seed_result(2, batches=(4, 8), durations=(16, 32))
-    skew = conforming.statistic_names.index("skew_contrast[group]")
-    assert conforming.slopes[skew].tolist() == pytest.approx([0, 0], abs=0.12)
+def _mean_skew_slopes(seeds):
+    results = [protocol.seed_result(seed, batches=(4, 8), durations=(16, 32)) for seed in seeds]
+    skew = results[0].statistic_names.index("skew_contrast[group]")
+    return summarize_slopes(torch.stack([result.slopes for result in results])).slopes[skew]
 
-    monkeypatch.setattr(protocol, "observe", lambda batch, duration, seed, repetitions, training:
-                        _asymmetric_observation(batch, duration, seed, wrong_scaling=True))
-    alternative = protocol.seed_result(2, batches=(4, 8), durations=(16, 32))
-    assert alternative.slopes[skew].tolist() == pytest.approx([1.5, 0], abs=0.12)
+
+def test_skew_normalization_recovers_iid_and_alternative_exponents(monkeypatch):
+    def conforming(batch, duration, seed, repetitions, training, reference):
+        return _asymmetric_observation(batch, duration, seed)
+
+    def wrong_scaling(batch, duration, seed, repetitions, training, reference):
+        return _asymmetric_observation(batch, duration, seed, wrong_scaling=True)
+
+    # Per-seed slope sd is 0.07 (measured over 40 seeds), so the 16-seed mean has sd 0.0175 and
+    # abs=0.07 is 4 sd; the wrong-scaling mean (exponent 1.5) is 20 sd away.
+    seeds = range(1, 17)
+    monkeypatch.setattr(protocol, "observe", conforming)
+    assert _mean_skew_slopes(seeds).tolist() == pytest.approx([0, 0], abs=0.07)
+    monkeypatch.setattr(protocol, "observe", wrong_scaling)
+    assert _mean_skew_slopes(seeds).tolist() == pytest.approx([1.5, 0], abs=0.07)
 
 
 @pytest.mark.slow
@@ -309,6 +325,15 @@ def test_validation_errors_name_the_failed_contract():
             observe(4, duration, 1)
     with pytest.raises(ValueError, match="at least one physical optimizer group"):
         estimate({}, {}, {}, 2, 8)
+    uneven = {"a": torch.zeros(3, 2), "b": torch.zeros(4, 2)}
+    with pytest.raises(ValueError, match="same repetition count"):
+        estimate(uneven, uneven, uneven, 2, 8)
+    ones = {"a": torch.ones(3, 2)}
+    with pytest.raises(ValueError, match="batch 3 must be a positive even integer"):
+        estimate(ones, ones, ones, 3, 8)
+    for duration in (0, -4):
+        with pytest.raises(ValueError, match=f"duration {duration} must be positive"):
+            estimate(ones, ones, ones, 2, duration)
     with pytest.raises(ValueError, match="at least two repetitions"):
         estimate({"a": torch.zeros(1, 2)}, {"a": torch.zeros(1, 2)},
                  {"a": torch.zeros(1, 2)}, 2, 8)
