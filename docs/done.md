@@ -1,8 +1,7 @@
 # Done
-- **P0.10.1 nondegeneracy for direct tensor reads (2026-10-14).** Ops declare direct tensor inputs they read against
-  an O(1) scale of their own (`rules._regime`), norms included; `Derivation.regimes` reports each with a ray where it
-  vanishes, as
-  an issue naming the op. Saturating reads through attained claims stay enforced. Findings 2026-10-14.
+- **PARTIAL — P0.10.1 nondegeneracy for direct tensor reads (2026-10-15).** One primitive declaration drives each
+  direct operand read; attained forward/change alternatives alone determine enforcement and reporting. Parameter and
+  composite reads remain open.
 
 - **P0.10.1 exact regional coupling (2026-10-15).** Parametric families now check finite, infeasible, unbounded, and disjunctive regions with exact lexicographic comparisons and total-work budgets. Symbolically distinct fixed-support component maps are adopted; other cases are explicitly sampled-on-budget.
 

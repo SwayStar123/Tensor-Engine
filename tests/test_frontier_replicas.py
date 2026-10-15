@@ -85,14 +85,15 @@ ROUTER_DEGENERATE = {("deepseek_v4", "muon"), ("deepseek_v41", "muon"), ("kimi_k
                      ("deepseek_v41", "deepseek_v41")}
 
 
-# mHC's mixing logits (the Sinkhorn's input) vanish with depth in training under every optimizer (findings 2026-10-14).
-MIXING_DEGENERATE = {"deepseek_v4", "deepseek_v41"}
+# No represented direct mHC read is expected to vanish after nondegeneracy enforcement.
+MIXING_DEGENERATE = set()
 
 
 @pytest.mark.parametrize("model,optimizer", CASES)
 def test_replica_derives_without_issues(model, optimizer):
     d, r = rules(model, optimizer)
-    vanishing = [("router" if ".router." in read.tensor else read.kind) for read, ray in d.regimes().items() if ray]
+    vanishing = [("router" if ".router." in read.tensor else read.kind)
+                 for read, ray in d.regimes().items() if isinstance(ray, dict)]
     expected = {name for name, applies in (("router", (model, optimizer) in ROUTER_DEGENERATE),
                                            ("sinkhorn", model in MIXING_DEGENERATE)) if applies}
     assert set(vanishing) == expected and len(d.issues) == len(vanishing), d.issues
@@ -135,12 +136,11 @@ def test_muon_gradients_do_not_grow_with_the_experts():
 
 
 def test_mhc_mixing_gate_and_out_projections_carry_depth():
-    """DeepSeek's mHC has no depth multiplier; the engine moves L^-1 into the branch out-projections and L^-1/2 into
-    the Sinkhorn mixing's gate and static bias."""
+    """DeepSeek's mHC keeps its enforced static mixing bias update at Theta(1)."""
     _, r = rules("deepseek_v4", "adam")
     assert r["blocks.0.csa.body.out.wo_b.weight"].init_std.get("depth") == -1
     assert r["blocks.0.csa.hc.alpha_res"].init_std.get("depth") == F(depth="-1/2").get("depth")
-    assert r["blocks.0.csa.hc.base_res"].lr.get("depth") == F(depth="-1/2").get("depth")
+    assert r["blocks.0.csa.hc.base_res"].lr.get("depth") == 0
 
 
 def test_rms_matched_muon_does_not_transfer_across_width_on_its_own():

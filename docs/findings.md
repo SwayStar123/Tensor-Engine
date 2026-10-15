@@ -9,6 +9,7 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [Attained read envelopes expose an open mHC conformance gap](findings_log.md#2026-10-15--attained-read-envelopes-expose-an-open-mhc-conformance-gap)
 - [Input provenance makes mHC's Sinkhorn read nondegenerate](findings_log.md#2026-10-15--input-provenance-makes-mhcs-sinkhorn-read-nondegenerate)
 - [Regional coupling certificates are conditional on the encoded family](findings_log.md#2026-10-15--regional-coupling-certificates-are-conditional-on-the-encoded-family)
 - [The exact norm minimum works with piecewise scales](findings_log.md#2026-10-15--the-exact-norm-minimum-works-with-piecewise-scales)
@@ -144,11 +145,12 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 - [Open conflict: Power Lines' AdamW timescale shrinks with tokens per parameter; the engine holds it fixed](findings_log.md#2026-10-06--open-conflict-power-lines-adamw-timescale-shrinks-with-tokens-per-parameter-the-engine-holds-it-fixed)
 - [PR #4 review corrections: shared parameters, explicit laws and theory-only constants](findings_log.md#2026-10-06--pr-4-review-corrections-shared-parameters-explicit-laws-and-theory-only-constants)
 
-## Current beliefs (summary; updated 2026-10-14)
+## Current beliefs (summary; updated 2026-10-15)
 
 mHC's Sinkhorn read is now theoretically constrained to Theta(1), while shipped-path measurements still show its
 logits falling approximately as L^-1/2 over the tested finite depths; no other
-shipped derivation reads a nonlinearity below its own scale in training.
+represented direct tensor read in the checked shipped derivations is known to vanish. Reads with no attained forward
+or change alternative are explicitly unknown; parameter and composite reads are not represented yet.
 
 Under Muon or HyperP, a router at its per-axis rule has a vanishing trained score scale where its expert count and
 input width grow together, although either coordinate axis alone is nondegenerate. The sampled joint rule avoids it and

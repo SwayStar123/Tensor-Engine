@@ -48,16 +48,26 @@ def mapped_parameter(map_, value: float | None) -> tuple[float, float]:
         return float(representative.detach()), float(derivative.detach())
 
 import math
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from ..assumptions import Stated
 from ..capture import Law
-from ..exponents import ONE
+from ..exponents import ONE, Mono
 
 if TYPE_CHECKING:
     from ..graph import Op
 
 Moments = tuple[float, float]       # (RMS, cross-position correlation rho) of a tensor at init (`constants.py`)
+
+
+@dataclass(frozen=True)
+class RegimeRead:
+    """A primitive operand read against an O(1) reference scale."""
+    input_index: int
+    what: str
+    saturates: bool = True
+    gain: Mono = ONE
 
 
 class UnsupportedFirstStepError(NotImplementedError):
@@ -88,12 +98,15 @@ class Primitive:
     claims: tuple[str, ...] = ()            # names of the claims its rules read (`primitives.CLAIMS_USED`)
     assumes: tuple[Stated, ...] = ()        # what its rules assume that is not a modelling choice
     builders: tuple[str, ...] = ()          # its static methods installed as `Graph` methods (`install`)
-    regime_reads: tuple[tuple[str, bool], ...] = ()  # (role, saturates) reads declared by this primitive
     built_gradient_order: int | None = 1  # generic operating point; None declares a structurally vanishing derivative
 
     def output_layout(self, op):
         """Verified physical output axes, or None when this primitive has not established them."""
         return None
+
+    def regime_reads(self, op) -> tuple[RegimeRead, ...]:
+        """Operand reads declared by this primitive variant."""
+        return ()
 
     def validate_shape(self, op, ctx) -> None:
         """Reject an op whose concrete feature dimensions violate its execution contract."""

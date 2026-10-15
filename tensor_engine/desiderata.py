@@ -12,7 +12,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from fractions import Fraction
 
-from .exponents import ONE, Affine, Mono, Var, ray_label, witness
+from .exponents import ONE, Affine, Mono, Var, mono_max, ray_label, witness
 from .errors import CaseSplitLimitError
 
 
@@ -25,12 +25,27 @@ class Read:
     what: str                   # its role in the rule ("input", "logits", ...)
     saturates: bool             # above that scale the op saturates (else it is scale-free there, as a norm)
     gain: Mono                  # the op reads the input times this (`rules._regime`)
-    attained: bool              # the input's forward and change scales rest on attained claims
+    forward_attained: bool      # the input's forward scale rests on attained claims
+    change_attained: bool       # the input's change scale rests on attained claims
+
+    @property
+    def attained(self) -> bool:
+        """Whether at least one trained-scale alternative is attained."""
+        return self.forward_attained or self.change_attained
 
     @property
     def enforced(self) -> bool:
         """Whether this saturating read has an attained scale and is therefore a nondegeneracy desideratum."""
         return self.saturates and self.attained
+
+    def scale(self, derivation):
+        """The read's envelope of attained forward/change alternatives, including its gain."""
+        alternatives = []
+        if self.forward_attained:
+            alternatives.append(derivation.forward[self.tensor])
+        if self.change_attained and derivation.delta[self.tensor] is not None:
+            alternatives.append(derivation.delta[self.tensor])
+        return mono_max(alternatives) + self.gain if alternatives else None
 
 
 @dataclass(frozen=True)
@@ -75,28 +90,31 @@ class DesiderataReport:
         upstream-most scale of each is set at its largest allowed value."""
         return self.uniqueness().gauge()
 
-    def regimes(self) -> dict[Read, dict[str, Fraction] | None]:
-        """Every input an op reads against an O(1) scale of its own (`rules._regime`: a bounded activation, a softmax,
-        a norm, ...), with a scaling ray on which the read (its trained scale, init or change per step, times the
-        op's gain) vanishes, an axis where one does; None: Theta(1) or larger on every ray, where the claims it rests
-        on are attained (scales are upper bounds otherwise, so a ray is always sound). Every vanishing read is an
-        issue; the enforced ones (`Read.enforced`) are the desideratum (`degenerate`)."""
+    def regimes(self) -> dict[Read, dict[str, Fraction] | None | str]:
+        """Return each declared read and a ray on which its attained trained scale vanishes; `None` means no such ray.
+
+        ``"unknown"`` means that no forward or change alternative is attained.
+        """
         self._structure()
-        return {r: _vanishing_ray(self._read(r)) for r in self.reads}
+        return {r: (_vanishing_ray(scale) if (scale := self._read(r)) is not None else "unknown") for r in self.reads}
 
     def _read(self, r: Read):
-        return self.trained(r.tensor) + r.gain
+        return r.scale(self)
 
     def degenerate(self) -> dict[Read, Mono]:
         """The enforced reads `regimes` finds vanishing, with their read scale. Empty for a derived parameterization
         unless nothing stable avoids it (`Assumptions.desiderata`)."""
-        return {r: self._read(r) for r, ray in self.regimes().items() if r.enforced and ray is not None}
+        return {r: self._read(r) for r, ray in self.regimes().items()
+                if r.enforced and ray not in (None, "unknown")}
 
     def degenerate_issues(self) -> list[str]:
         """An issue per op and input `regimes` finds vanishing, naming a ray where it does."""
-        return [f"degenerate: {r.kind} {r.op} reads its {r.what} {r.tensor} below its own O(1) scale on the ray "
+        unknown = [f"unknown regime: {r.kind} {r.op} reads its {r.what} {r.tensor}, but no attained forward or change "
+                   "alternative determines its trained scale" for r, verdict in self.regimes().items()
+                   if verdict == "unknown"]
+        return unknown + [f"degenerate: {r.kind} {r.op} reads its {r.what} {r.tensor} below its own O(1) scale on the ray "
                 f"{ray_label(ray)}: the read (trained: init scale or change) {self._read(r)} vanishes there"
-                for r, ray in self.regimes().items() if ray is not None]
+                for r, ray in self.regimes().items() if ray not in (None, "unknown")]
 
     def _structure(self) -> None:
         """Fill `reads` and `exempt` where the derivation was built by `evaluate` (not solved): read them off the
@@ -244,9 +262,7 @@ def violates(d, reads: tuple[Read, ...], exempt: tuple[str, ...], a, weights: di
     def at(m: Mono) -> Fraction:
         return m.at(weights)
 
-    if "nondegenerate" in a.desiderata and any(
-            at(d.forward[r.tensor] + r.gain) < 0 and (d.delta[r.tensor] is None or at(d.delta[r.tensor] + r.gain) < 0)
-            for r in reads if r.enforced):
+    if "nondegenerate" in a.desiderata and any(at(r.scale(d)) < 0 for r in reads if r.enforced):
         return True
     if "non_lazy" in a.desiderata:
         for t in d.graph.tensors.values():

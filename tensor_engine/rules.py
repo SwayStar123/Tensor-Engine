@@ -35,6 +35,7 @@ from .claims import (ALIGNED_UPDATE_ACTION, EQUICORRELATED_SUM, FLAT_UPDATE_ACTI
                      LINEAR_INIT_FORWARD, MUL_DELTA, SIGN_UPDATE_COHERENCE, SUM_OF_MEAN_PLUS_NOISE,
                      PROPAGATION_SPLIT)
 from .exponents import ONE, Affine, Envelope, Mono, frac, mono_max
+from .errors import DerivationError
 from .graph import Op
 
 
@@ -254,10 +255,7 @@ def _bounded(ctx: Context, op: Op, x, what: str) -> None:
 
 def _regime(ctx: Context, op: Op, x, input_index: int, what: str, saturates: bool = True,
             gain: Mono = ONE) -> None:
-    """The op reads its input ``x`` (an input's scale object) times ``gain`` (an l2 norm reads a vector's length: an
-    entry times the size's square root) against an O(1) scale of its own (an activation's knee, a softmax's
-    temperature, a norm's eps): below it the read is degenerate (`Derivation.regimes`); above it a saturating op
-    saturates (``saturates``: an upper bound), a scale-free one (a norm) does not."""
+    """Declare an O(1)-referenced operand read and impose its upper bound when saturating."""
     ctx.regime(input_index, what, saturates, gain)
     if saturates:
         _bounded(ctx, op, x + gain, what)
@@ -318,6 +316,11 @@ def forward(op: Op, xs: list, p: ParamScales | None, ctx: Context) -> list:
     by the previous op's delta calls (`solve._delta_terms` ends in "prop": a normalized residual's step sums over depth
     with the channel's coherence, so the term depended on the order the ops were evaluated in)."""
     primitive = primitives.of(op)
+    for read in primitive.regime_reads(op):
+        if not 0 <= read.input_index < len(xs):
+            raise DerivationError(f"{op.kind} op {op.output.name!r} declares regime input {read.input_index}, "
+                                  f"but the op has {len(xs)} inputs")
+        _regime(ctx, op, xs[read.input_index], read.input_index, read.what, read.saturates, read.gain)
     terms = primitive.forward(op, xs, p, ctx)
     if p is not None and p.sigma is not None and p.mu is None and p.grown is not None:
         channel, ctx.channel = ctx.channel, Channel.SHARED

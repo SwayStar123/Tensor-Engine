@@ -26,13 +26,12 @@ from ..assumptions import SPREAD_ATTENTION, Coherence, GradientScale
 from ..claims import BLOCK_SOFTMAX_DERIVATIVE, CONVEX_MEAN_PLUS_NOISE, SINK_SOFTMAX_NORMALISATION
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Tensor
-from .base import Primitive
+from .base import Primitive, RegimeRead
 from .softmax import MASKS, softmax_keys
 
 
 class SinkSoftmax(Primitive):
     kind = "sink_softmax"
-    regime_reads = (("input", True),)
     first_step_excluded = (
         "sink attention needs the joint per-key attention-mass moments E[(sum_q p_qk)(sum_q' p_q'l)] in "
         "every shared-value and values-gradient term, and the sink logit's own gradient law is not derived")
@@ -57,8 +56,10 @@ class SinkSoftmax(Primitive):
                          mask=mask, uses=uses)
 
     # ----- theory ----------------------------------------------------------------------------------------------------
+    def regime_reads(self, op):
+        return (RegimeRead(0, "input"),)
+
     def forward(self, op, xs, p, ctx):
-        rules._regime(ctx, op, xs[0], 0, "input")
         rules._bounded(ctx, op, p.grown if p.sigma is None else p.sigma, "sink logit")
         return SINK_SOFTMAX_NORMALISATION.exponent(keys=op.attrs["keys"])
 

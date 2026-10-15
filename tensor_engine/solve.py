@@ -558,8 +558,8 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
                 forward_scale = []
             change_scale = change_terms_of[t] if t not in change_bounded else []
             scale = forward_scale + change_scale
-            read_attained = bool(scale)
-            read = Read(out.name, op.kind, t.name, what, saturates, gain, read_attained)
+            read = Read(out.name, op.kind, t.name, what, saturates, gain,
+                        bool(forward_scale), bool(change_scale))
             reads.append(read)
             if with_desiderata and "nondegenerate" in a.desiderata and scale and read.enforced:
                 desiderata.append(Desideratum("nondegenerate", tuple(Affine(-gain) - term for term in scale),

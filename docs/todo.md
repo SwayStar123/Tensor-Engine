@@ -547,13 +547,15 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        comparisons are now reused, but isolated full before/after/master timings are still required.
        (h) Capture laws (`capture.join_scaled`) treat a piecewise scale as unordered; envelope comparison is exact, so
        they could order parts by it.
-       Nondegeneracy as a primitive rule: done 2026-10-14. Open: (a) norm reads are reported on the trained scale, not
+       Nondegeneracy as a primitive rule: partial (direct tensor reads) 2026-10-15. Open: (a) norm reads are reported on the trained scale, not
        enforced. A norm's rules (output = gain, gradient / rms) need eps dominance from step 0, so the criterion is its
        init scale. Enforced so (prototyped), all 85 grid rules are unchanged, DeepTiedAdam's embedding scale is
        determined (the trained criterion made it an order-dependent trade-off), and DeepGqaAdam's `k_norm` reads keys
        n^-1/2 at init that no stable parameterization avoids. Needs the 8 solver certificates regenerated and built in
        Lean (no toolchain here). (b) composite reads (the normalised residual's renormalised lerp) and parameter reads
-       (sink logit, positional bias, depth_read's query logits) are not represented.
+       (pool positional bias, sink-softmax sink logit, depth_read query logits) are not represented. (c) The mHC
+       trained Sinkhorn-input measurement still falls approximately as L^-1/2 while the engine predicts Theta(1);
+       reconcile its unattained gradient/update assumptions with the shipped optimizer path.
        Non-vanishing verdicts require exact init scales; certify them against conditions C0-C7 in the unverified
        external note `external/2026-10-16b`.
     2. **Conformance on the user's module: done.** See `docs/done.md`; fused attention intermediates remain

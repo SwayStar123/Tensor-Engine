@@ -34,7 +34,7 @@ from ..capture import Law
 from ..claims import BLOCK_SOFTMAX_DERIVATIVE, BLOCK_SOFTMAX_WEIGHTS, CONVEX_MEAN_PLUS_NOISE
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor, as_dims
-from .base import Primitive
+from .base import Primitive, RegimeRead
 
 SPREAD_POOLING = Stated(
     "spread pooling",
@@ -46,7 +46,6 @@ SPREAD_POOLING = Stated(
 
 class Pool(Primitive):
     kind = "pool"
-    regime_reads = (("logits", True),)
     first_step_excluded = (
         "its output has T / ratio positions while StepConstants.uses remains batch * seq_len; its softmax-weight "
         "and centered-value second moments depend on the logits and positional bias laws; "
@@ -86,9 +85,11 @@ class Pool(Primitive):
         return Law.UNKNOWN
 
     # ----- theory ----------------------------------------------------------------------------------------------------
+    def regime_reads(self, op):
+        return (RegimeRead(1, "logits"),)
+
     def forward(self, op, xs, p, ctx):
         x, z = xs
-        rules._regime(ctx, op, z, 1, "logits")
         if p is not None:
             rules._bounded(ctx, op, p.grown if p.sigma is None else p.sigma, "positional bias")
         size = _size(op)

@@ -16,7 +16,7 @@ from .. import provenance, rules
 from ..assumptions import Stated
 from ..claims import SINKHORN_ENTRIES, SINKHORN_STEP_DERIVATIVE
 from ..graph import Dim, Graph, Tensor
-from .base import Primitive
+from .base import Primitive, RegimeRead
 
 BOUNDED_LOGITS = Stated(
     "bounded sinkhorn logits",
@@ -33,7 +33,6 @@ NEGLIGIBLE_EPS = Stated(
 
 class Sinkhorn(Primitive):
     kind = "sinkhorn"
-    regime_reads = (("input", True),)
     first_step_excluded = (
         "the Sinkhorn projection is an iteration of row and column normalisations: its backward map has no "
         "Gaussian closed form (claims.SINKHORN_STEP_DERIVATIVE is an upper bound composed over the "
@@ -61,8 +60,10 @@ class Sinkhorn(Primitive):
         return graph._op(Sinkhorn.kind, (logits,), logits.dims, name, rows=rows, cols=cols, iters=iters, eps=eps)
 
     # ----- theory --------------------------------------------------------------------------------------------------
+    def regime_reads(self, op):
+        return (RegimeRead(0, "input"),)
+
     def forward(self, op, xs, p, ctx):
-        rules._regime(ctx, op, xs[0], 0, "input")
         # entries in [1/(n kappa^2), kappa^2/n] for logits of range log kappa (claims.SINKHORN_ENTRIES)
         return SINKHORN_ENTRIES.exponent(size=op.attrs["rows"].size)
 

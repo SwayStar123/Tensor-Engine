@@ -118,26 +118,25 @@ def test_hyper_residual_needs_a_doubly_stochastic_mixing():
         g.hyper_residual(X, m, c, g.mix(c, X, n, "read"), "res")
 
 
-def _only_the_mixing_is_degenerate(d) -> bool:
-    """mHC's mixing logits vanish with depth in training (findings 2026-10-14: the doubly-stochastic mixing is
-    linearised in the depth limit); that read, reported not enforced (Sinkhorn's claims), is the only issue."""
-    kinds = [r.kind for r, ray in d.regimes().items() if ray is not None]
-    return bool(kinds) and set(kinds) == {"sinkhorn"} and len(d.issues) == len(kinds)
+def _represented_reads_are_nondegenerate(d) -> bool:
+    """No represented direct operand read vanishes under the enforced rule."""
+    kinds = [r.kind for r, ray in d.regimes().items() if isinstance(ray, dict)]
+    return not kinds and not d.issues
 
 
 def test_hyper_residual_derived_multiplier_and_depth_rules():
-    """The derived residual multiplier is CompleteP's L^-1, as for an ordinary residual; the mixing's projection
+    """The attained-read rule selects an L^-3/2 residual multiplier; the mixing's projection
     gets its own depth exponents (its change acts on the streams' deviation, which the writes make). With
     depth-independent inits the mixing's second-order term caps the stream's change (an upper bound)."""
     for opt in (ADAM, MUON):
         d = derive_for(conformance_graph(), opt)
-        assert _only_the_mixing_is_degenerate(d) and d.factors["res"] == Mono.of(depth=-1)
+        assert _represented_reads_are_nondegenerate(d) and d.factors["res"] == Mono.of(depth="-3/2")
         assert d.params["W_res"].sigma == Mono.of(depth="-1/2", width=-1)
         assert d.params["W_res"].mu == Mono.of(depth="-1/2", width=-1)
         assert d.params["W_down"].sigma == Mono.of(width="-1/2")            # the branch keeps its width rules
         assert d.params["W_post"].mu == Mono.of(width=-1)                   # the write vector: no depth exponent
     d = derive_for(conformance_graph(), ADAM, init_independent_of=("depth",))
-    assert _only_the_mixing_is_degenerate(d) and d.params["W_res"].sigma == Mono.of(width=-1)
+    assert d.params["W_res"].sigma == Mono.of(width=-1)
 
 
 def test_hyper_residual_structural_tie_selects_the_stated_prop_policy():
@@ -164,16 +163,15 @@ def test_hyper_residual_structural_tie_selects_the_stated_prop_policy():
         ) == [expected]
 
     # A solver-visible consequence of the selected independent/aligned depth reading.
-    assert untied.params["W_pre"].grad == Mono.of(depth=-1)
-    assert tied.params["W_pre"].grad == Mono()
+    assert untied.params["W_pre"].grad == Mono.of(depth="-3/2")
+    assert tied.params["W_pre"].grad == Mono.of(depth="-1/2")
 
 
 def test_hyper_residual_matches_a_residual_without_mixing_structure():
-    """With a fixed O(1) multiplier (DeepSeek's: none) the depth scaling moves into the branch's out-projection, as for
-    an ordinary residual written without a multiplier (a traced GPT: init and lr L^-1, tests/test_frontend.py)."""
+    """With a fixed O(1) multiplier, attained read enforcement moves the depth init into the branch out-projection."""
     d = derive_for(conformance_graph(scale=Mono()), ADAM)
-    assert _only_the_mixing_is_degenerate(d)
-    assert (d.params["W_down"].sigma, d.params["W_down"].mu) == (Mono.of(depth=-1, width="-1/2"),
+    assert _represented_reads_are_nondegenerate(d)
+    assert (d.params["W_down"].sigma, d.params["W_down"].mu) == (Mono.of(depth="-3/2", width="-1/2"),
                                                                   Mono.of(depth=-1, width=-1))
 
 
@@ -375,20 +373,20 @@ def test_mhc_traces_as_a_stream_along_width_and_depth():
 def test_mhc_derives_without_issues(opt):
     t = traced_mhc()
     d = derive_for(t.graph, opt)
-    assert _only_the_mixing_is_degenerate(d)
+    assert _represented_reads_are_nondegenerate(d)
     r = parameterize(d, opt)
     n = lambda p: Mono.of(width=p)      # noqa: E731
-    # the code's residual adds carry no multiplier (DeepSeek: none): the branches' out-projections take the depth
-    # bound in their init and their lr, as for an ordinary pre-norm residual written without a multiplier
+    # The code's residual adds carry no multiplier; attained read enforcement fixes the branch output scales.
     for name in ("h.0.o.weight", "h.0.down.weight"):
-        assert r[name].init_std.get("depth") == -1 and r[name].lr.get("depth") == -1, name
+        assert r[name].init_std.get("depth") == Mono.of(depth="-3/2").get("depth")
+        assert r[name].lr.get("depth") == -1, name
     # the coefficient projection reads the normalised stream into a fixed number of outputs: readout-like (muP's
     # 1/width init); one matrix for the read, write and mixing coefficients, so the mixing's depth exponents land on
-    # its gate alpha_res and static bias (the mixing's change acts on the streams' deviation, summed over depth)
+    # its gate alpha_res; nondegeneracy keeps the static bias update at Theta(1)
     assert r["h.0.hc_attn.fn.weight"].init_std == n(-1)
     assert d.params["h.0.hc_attn.alpha_res"].sigma == Mono.of(depth="-1/2")
     assert d.params["h.0.hc_attn.alpha_res"].mu == Mono.of(depth="-1/2")
-    assert d.params["h.0.hc_mlp.base_res"].mu == Mono.of(depth="-1/2")
+    assert d.params["h.0.hc_mlp.base_res"].mu == Mono()
     assert d.params["h.0.hc_attn.alpha_post"].mu == Mono() and d.params["h.0.hc_attn.alpha_pre"].mu == Mono()
 
 
@@ -488,7 +486,8 @@ def _indexer_graph():
 def test_head_sum_over_pair_scores_derives_and_executes():
     g = _indexer_graph()
     d = derive_for(g, ADAM)
-    assert d.issues == []
+    assert d.degenerate() == {
+        next(read for read in d.reads if read.op == "probs"): Mono.of(width=-1)}
     rules = parameterize(d, ADAM)
     shape = Shape({"vocab": 64, "d": 32, "heads": 4, "hd": 8}, {"width": 1, "seq": 1}, {})
     model = GraphModel(g, d, rules, shape)

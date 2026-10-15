@@ -526,8 +526,7 @@ def symmetry_problems(derivation, call: sc.LexSolve, direction: dict[Var, Fracti
     """Why ``direction`` (the solve's variables' change, e.g. a certified gauge direction) is not a symmetry of the
     derivation's tensors, by `solve.evaluate` at x* and at x* + direction (exact scales, not the LP); empty if it is.
 
-    A symmetry rescales what only covariant ops read. So: (a) a tensor an enforced read reads (`Read.enforced`; a
-    norm's input is scale-free above its eps, a gauge only upwards: below, `regimes` reports it) and
+    A symmetry rescales what only covariant ops read. So: (a) every tensor with a regime-sensitive read and
     every tensor the loss reads keep their forward scale, their change and their gradient; (b) at every op whose
     forward rule has several terms (a sum, a max: not a power law of its inputs), all terms move by the same amount,
     the output by that amount: the op sees one common rescaling.
@@ -540,7 +539,7 @@ def symmetry_problems(derivation, call: sc.LexSolve, direction: dict[Var, Fracti
         return [f"does not evaluate: {error}"]
     problems = []
     derivation.degenerate()                     # fills `reads` for a derivation built by `evaluate`
-    pinned = [r.tensor for r in derivation.reads if r.enforced] + [t.name for t in graph.loss_inputs]
+    pinned = [r.tensor for r in derivation.reads] + [t.name for t in graph.loss_inputs]
     for name in dict.fromkeys(pinned):
         for kind, before, after in (("forward", base.forward, alt.forward), ("delta", base.delta, alt.delta),
                                     ("grad", base.grad, alt.grad)):
