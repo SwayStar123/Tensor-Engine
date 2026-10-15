@@ -301,6 +301,57 @@ section Executed
 
 open Ops
 
+/-- A row normalization only changes the left scaling potential. -/
+lemma scaling_rows {n : ℕ} (ε : ℝ) (A : Fin n → Fin n → ℝ) (x y : Fin n → ℝ)
+    (B : Fin n → Fin n → ℝ) (hB : ∀ i j, B i j = x i * A i j * y j) :
+    ∀ i j, sinkhornRows ε B i j =
+      (x i / (∑ l, B i l + ε)) * A i j * y j := by
+  intro i j
+  rw [sinkhornRows_apply, hB]
+  ring
+
+/-- A column normalization only changes the right scaling potential. -/
+lemma scaling_cols {n : ℕ} (ε : ℝ) (A : Fin n → Fin n → ℝ) (x y : Fin n → ℝ)
+    (B : Fin n → Fin n → ℝ) (hB : ∀ i j, B i j = x i * A i j * y j) :
+    ∀ i j, sinkhornCols ε B i j =
+      x i * A i j * (y j / (∑ k, B k j + ε)) := by
+  intro i j
+  rw [sinkhornCols_apply, hB]
+  ring
+
+/-- If a column's incoming mass dominates `ε`, its normalized mass lies in `[1/2, 1]`. -/
+lemma cols_sum_band {n : ℕ} (ε m : ℝ) (B : Fin n → Fin n → ℝ)
+    (hε : 0 ≤ ε) (hm0 : 0 < m) (hm : ε ≤ m) (hs : ∀ j, m ≤ ∑ i, B i j) :
+    ∀ j, (1 / 2 : ℝ) ≤ ∑ i, sinkhornCols ε B i j ∧
+      ∑ i, sinkhornCols ε B i j ≤ 1 := by
+  intro j
+  have hden : 0 < ∑ i, B i j + ε := add_pos_of_pos_of_nonneg (hm0.trans_le (hs j)) hε
+  simp_rw [sinkhornCols_apply]
+  rw [← Finset.sum_div]
+  constructor
+  · rw [le_div_iff₀ hden]
+    nlinarith [hm.trans (hs j)]
+  · rw [div_le_one hden]
+    exact le_add_of_nonneg_right hε
+
+/-- If a row's incoming mass dominates `ε`, its normalized mass lies in `[1/2, 1]`. -/
+lemma rows_sum_band {n : ℕ} (ε m : ℝ) (B : Fin n → Fin n → ℝ)
+    (hε : 0 ≤ ε) (hm0 : 0 < m) (hm : ε ≤ m) (hs : ∀ i, m ≤ ∑ j, B i j) :
+    ∀ i, (1 / 2 : ℝ) ≤ ∑ j, sinkhornRows ε B i j ∧
+      ∑ j, sinkhornRows ε B i j ≤ 1 := by
+  intro i
+  have hden : 0 < ∑ j, B i j + ε := add_pos_of_pos_of_nonneg (hm0.trans_le (hs i)) hε
+  simp_rw [sinkhornRows_apply]
+  rw [← Finset.sum_div]
+  constructor
+  · rw [le_div_iff₀ hden]
+    nlinarith [hm.trans (hs i)]
+  · rw [div_le_one hden]
+    exact le_add_of_nonneg_right hε
+
+/- Remaining iteration-uniform proof: establish the row/column potential-ratio and sum-floor lemmas, combine them
+with these scaling and mass-band lemmas into the post-column invariant, then induct over `sinkhornRounds`. -/
+
 /-- The final column step `y ↦ y_ij / (s_j + ε)` of a positive `y` of total at most `T`: positive entries, column sums
     `s_j / (s_j + ε)` with defect at least `ε / (T + ε)`. -/
 lemma cols_defect {n : ℕ} (ε T : ℝ) (y : Fin n → Fin n → ℝ) (hy : ∀ i j, 0 < y i j) (hε : 0 ≤ ε)
@@ -603,3 +654,7 @@ end TensorEngine
 
 #print axioms TensorEngine.sinkhorn_one_uniform
 #print axioms TensorEngine.sinkhorn_one_uniform_defect
+#print axioms TensorEngine.scaling_rows
+#print axioms TensorEngine.scaling_cols
+#print axioms TensorEngine.cols_sum_band
+#print axioms TensorEngine.rows_sum_band

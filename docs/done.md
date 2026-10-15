@@ -1,4 +1,7 @@
 # Done
+- **Executed Sinkhorn potentials, partial (2026-10-15).** Lean proves that row and column normalization update only
+  their corresponding diagonal potential, and proves the normalization mass bands needed by the uniform invariant.
+
 - **Executed positive-epsilon Sinkhorn (2026-10-15).** Under bounded logits and `4 exp(8 H) eps <= 1`, its entries
   stay Theta(1/n), copy deviations contract geometrically, and epsilon is executed at inverse composed depth.
 
