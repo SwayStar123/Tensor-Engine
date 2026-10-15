@@ -119,6 +119,12 @@ class Primitive:
         `onset.column_constant_gradients`)."""
         return frozenset()
 
+    def column_constant_gradient_inputs(self, op) -> frozenset[int]:
+        """The inputs whose gradient is column-constant whenever the output's is, proved by this op's own backward (a
+        fixed scalar or other copy-uniform linear map; an input-dependent Jacobian, as an activation's, does not).
+        Default: none."""
+        return frozenset()
+
     def validate_shape(self, op, ctx) -> None:
         """Reject an op whose concrete feature dimensions violate its execution contract."""
 

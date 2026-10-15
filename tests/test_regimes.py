@@ -308,6 +308,19 @@ def test_a_declared_column_constant_gradient_reaches_the_sinkhorn_through_a_tran
     assert _weak(g) == ({"W_res"}, {"W_res"})
 
 
+def test_an_input_dependent_backward_does_not_pass_the_property_back(monkeypatch):
+    """A gelu between the Sinkhorn and the declaring consumer multiplies the gradient by an input-dependent derivative:
+    it does not preserve a column-constant gradient, so nothing is weak."""
+    from tensor_engine.primitives.mix import Mix
+    g = Graph()
+    vocab, d, n, m = g.dim("vocab"), g.dim("d", width=1), g.dim("n"), g.dim("m", width=1)
+    x = g.norm(g.linear(g.input("tokens", vocab), d, "embed"), "ln0", gain=False)
+    weights = g.act(g.sinkhorn(g.linear(x, (n, n), "W_res"), n, n, "B"), "gelu", "gate")
+    g.loss(g.linear(g.norm(g.mix(weights, g.linear(x, (n, n, m), "W_x"), (n, n), "read"), "ln"), vocab, "head"))
+    monkeypatch.setattr(Mix, "column_constant_inputs", lambda self, op: frozenset({0}))
+    assert _weak(g) == (set(), set())
+
+
 def test_a_consumer_attribute_named_copies_does_not_weaken_a_sinkhorn():
     """Only a declaration counts: the primitive's own graph with an unrelated consumer claiming ``copies``."""
     g = PRIMITIVES["sinkhorn"].conformance_case().graph()

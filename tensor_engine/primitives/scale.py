@@ -47,6 +47,9 @@ class Scale(Primitive):
     def carried(self, op):
         return op.inputs
 
+    def column_constant_gradient_inputs(self, op):
+        return frozenset({0})       # the backward multiplies by the fixed factor
+
     def own_through(self, op, ins, fwd, scales, ctx):
         return ins[0] + ctx.factor(op)
 
