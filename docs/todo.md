@@ -305,7 +305,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
           hypothesis, discharged only at t = 0, so there is no nonzero-lr Lean instance;
         - the double limit n, L → ∞ at α = ½ (Euler-scheme ODE q' = c0² F(q)): the forward statement is for the n → ∞
           recursion at each L only;
-        - engine (P0.7.4 open; the structural tied/untied selector and its regression tests are done): prospectively
+        - engine (P0.7.4 open; finite-dimensional response-norm attainment is formalized, but the propagator-Gram identity and near-identity corollary are not; the structural tied/untied selector and its regression tests are done): prospectively
           specify and run a valid replacement for the failed preregistered small-N block-sign null, and establish the
           stated whole-channel policy beyond one step. Coherence for momentum, decoupled decay, stale state, and later
           histories remains a stated assumption rather than a structural derivation.

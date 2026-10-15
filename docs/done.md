@@ -1,4 +1,6 @@
 # Done
+- **P0.7.4 forced-response exactness, partial (2026-10-15).** The finite-dimensional response operator's norm is proved to be attained, so its best forcing bound is genuinely exact; the propagator-Gram formula and near-identity depth-uniform corollary remain open.
+
 - **P0.10.3 separate attention projections (2026-10-15).** Unequal query/key/value feature widths and the shared
   packed bias's three slices execute exactly in GraphModel at both widths and layouts; primitive run and TP limit
   values and gradients are checked at both widths.

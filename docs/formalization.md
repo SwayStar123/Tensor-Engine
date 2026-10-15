@@ -66,6 +66,8 @@ Levels, after a sidechat's estimate; the first three level-2 claims took an agen
   byte-identical)
 
 ## L2 — sums (behind every rule)
+- `forced_response_exact_norm_identity_holds` proves that every finite-dimensional response operator attains its operator norm. It supplies the exactness half of the forced-response interpretation used by `rules.depth_coherence` / `rules.sum_gains`; the identification with the propagator Gram matrix, the `sqrt 2 * exp K` corollary, and gradient-history HDEPTH remain unverified.
+
 - [x] Sum of mean + independent noise: E[(Σ(m+ξ_j))²] = K²m² + Ks² (`sum_gains`, `init_gain`)
 - [x] Weaken independence to pairwise uncorrelated (round 2): `sum_of_mean_plus_noise`, `linear_init_forward` (random x;
   W's row uncorrelated, independent of x), `linear_backward_random`, `attend_mean_plus_noise`, `contract_init_forward`,

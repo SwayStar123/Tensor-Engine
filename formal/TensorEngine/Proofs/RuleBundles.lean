@@ -44,6 +44,29 @@ theorem attend_spread_product_identity_holds : attend_spread_product_identity :=
 theorem attend_claims_real_identity_holds : attend_claims_real_identity :=
   fun R => R.claims
 
+theorem forced_response_exact_norm_identity_holds : forced_response_exact_norm_identity := by
+  intro E F _ _ _ _ _ _ T
+  have := FiniteDimensional.proper ℝ E
+  refine ⟨fun x => T.le_opNorm x, ?_⟩
+  have hs : (Metric.sphere (0 : E) 1).Nonempty := by
+    obtain ⟨x, hx⟩ := exists_norm_eq E (show 0 ≤ (1 : ℝ) by norm_num)
+    exact ⟨x, by simpa [Metric.mem_sphere] using hx⟩
+  obtain ⟨x, hx, hmax⟩ :=
+    (isCompact_sphere (0 : E) 1).exists_isMaxOn hs T.continuous.norm.continuousOn
+  refine ⟨x, by simpa [Metric.mem_sphere] using hx, le_antisymm (T.le_opNorm x |>.trans_eq ?_) ?_⟩
+  · rw [show ‖x‖ = 1 by simpa [Metric.mem_sphere] using hx, mul_one]
+  · apply ContinuousLinearMap.opNorm_le_bound T (norm_nonneg _)
+    intro y
+    by_cases hy : y = 0
+    · simp [hy]
+    let z := ‖y‖⁻¹ • y
+    have hz : ‖z‖ = 1 := by simp [z, norm_smul, hy]
+    have hm := hmax (show z ∈ Metric.sphere (0 : E) 1 by simpa [Metric.mem_sphere])
+    have ey : y = ‖y‖ • z := by simp [z, smul_smul, hy]
+    have hmul := mul_le_mul_of_nonneg_left hm (norm_nonneg y)
+    rw [ey, map_smul]
+    simpa [norm_smul, hz, mul_comm] using hmul
+
 theorem residual_depth_sums_identity_holds : residual_depth_sums_identity := by
   intro Ω _ _ n M y hy
   refine ⟨Rules.Bundles.ms_sum_integral y hy, fun ω => Rules.Bundles.ms_sum_le (fun m i => y m i ω),

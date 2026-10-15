@@ -221,6 +221,26 @@ ATTEND_CLAIMS_REAL = Claim(
 """,
 )
 
+FORCED_RESPONSE_EXACT_NORM = Claim(
+    name="forced_response_exact_norm",
+    used_by=("rules.depth_coherence / rules.sum_gains: certifies the coherent alpha=1 reading once the residual "
+             "recurrence is represented by its finite-dimensional response operator; the init-map gradient-history "
+             "control remains assumptions.DEPTH_COHERENCE"),
+    statement=("Every continuous linear response operator between nontrivial finite-dimensional real normed spaces "
+               "has an attained operator norm: ||T x|| <= ||T|| ||x|| for every forcing x, and some unit forcing "
+               "attains equality. Consequently ||T|| is the least valid forced-response constant (the witness rules "
+               "out a merely one-sided estimate). Applied to the weighted forcing space with norm squared "
+               "||u0||^2 + L sum ||d_l||^2 and the evaluation map at depth m, this is the exact response norm. "
+               "This claim establishes exactness/attainment; identifying T T* with the stated propagator Gram sum "
+               "and the uniform sqrt(2)e^K corollary are not yet formalized here."),
+    terms=(),
+    lean_identity="""
+∀ {E F : Type} [NormedAddCommGroup E] [NormedSpace ℝ E] [FiniteDimensional ℝ E] [Nontrivial E]
+    [NormedAddCommGroup F] [NormedSpace ℝ F] (T : E →L[ℝ] F),
+  (∀ x, ‖T x‖ ≤ ‖T‖ * ‖x‖) ∧ (∃ x, ‖x‖ = 1 ∧ ‖T x‖ = ‖T‖)
+""",
+)
+
 RESIDUAL_DEPTH_SUMS = Claim(
     name="residual_depth_sums",
     used_by=("rules.sum_gains (the depth sum of a residual's blocks: aligned L^2, independent L, equicorrelated "
@@ -370,7 +390,7 @@ RESIDUAL_CLAIMS_REAL = Claim(
 
 CLAIMS: tuple[Claim, ...] = (ATTEND_COHERENT_BOUND, ATTEND_RANDOM_WEIGHTS, ATTEND_LINEAR_VALUES,
                              ATTEND_SPREAD_PRODUCT, ATTEND_CLAIMS_REAL,
-                             RESIDUAL_DEPTH_SUMS, RESIDUAL_BRANCH_ORTHOGONAL, RESIDUAL_STACK_FORWARD_REAL,
+                             FORCED_RESPONSE_EXACT_NORM, RESIDUAL_DEPTH_SUMS, RESIDUAL_BRANCH_ORTHOGONAL, RESIDUAL_STACK_FORWARD_REAL,
                              RESIDUAL_CLAIMS_REAL)
 
 # the claims, exported by name from `tensor_engine.claims`
