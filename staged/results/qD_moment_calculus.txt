@@ -1,0 +1,66 @@
+External result (gpt-pro, 2026-10-15), condensed transcription of the reply to prompt D (a closed moment calculus for
+scaling exponents). Unverified. The source also wrote a probe core (moment_state_probe.py, 11 tests) not included here.
+
+MAIN. A fixed state (mean, bulk variance, finitely many linear spikes) cannot close: it fails before training, and one
+sign-Adam step turns a rank-two gradient into a structured update with arbitrarily many macroscopic singular modes.
+Replacement: axis-aware moments + dependence / alias provenance + nonlinear coordinate-response functions + certified
+contraction bounds (relational state, nonlinear-law fallback; mean/bulk/spikes as a certified fast path).
+
+1. Counterexamples. ReLU: A = +-1, B in {-sqrt2, 0, sqrt2} w.p. 1/4, 1/2, 1/4, both mean 0 var 1; F_n(x) = (1/n) sum
+(ReLU(x_i) - 1/2): E F_n(A)^2 = 1/(4n), E F_n(B)^2 = (sqrt2/4 - 1/2)^2 + 3/(8n): RMS exponents -1/2 vs 0 (exact law matters;
+t -> E(X - t)_+ determines the law). Residual add: (X, X) vs (X, -X) need cross-tensor dependence / provenance (correlated
+permutations: keep the shared source and operators). Fixed map: C_A = P + eps Q, C_B = Q + eps P, same spectrum; W = P gives
+1/2 vs eps/2 (needs tr(W C W^T)). Sign-Adam: G_ij = i/n - (j + 1/2)/n (rank <= 2), sign(G) full rank with k leading singular
+values of order n for any fixed k (kernel sign(a_i - b_j) is the compact description).
+
+2. Conventions: per-use coordinate mean, evaluation-law feature mean, raw use Gram K_ab = X_a^T X_b/n, raw second moment.
+
+3. Primitives. Fresh Gaussian W indep of X: (Y_1i..Y_Pi)|X ~ N(0, n s^2 K) (raw K incl. means: a nonzero input mean does not
+change the fan-in rule). Fixed W: mu_Y = W mu, C_Y = W C W^T. Dependent W: mixed statistics; reuse via conditional
+representation W = Y X^+ + Z(I - X X^+). Activations: one- and two-coordinate nonlinear expectations; Gaussian ReLU moments;
+gated product E[A SiLU(B)] = 0 for independent centered branches; backward needs joint law of X and Ybar. Norms: exact
+consecutive norm identity R_e2(R_e1(x)) = x/sqrt((1 + e2) q + e1 e2) (no second exponent); Jacobians with radial eps/r^3 and
+LayerNorm constant direction; learned gains need weighted coordinate statistics. Residual: K_Z = K_X + c^2 K_Y + c(K_XY + K_YX)
+(max is an upper bound without noncancellation). Concat, reshape, slice, gather exact index maps; pooling w^T K w (a common
+component removes P^-1/2 suppression); max pool needs the joint extremal law. Embedding: X = Pi E, E K_X = s^2 Pi Pi^T
+(repeat correlations structural), tied embedding/head accumulate all uses before Adam; used-row vs whole-table statistics.
+Attention: m_Y = A m_V, K_Y = A K_V A^T (expectation E[A K_V A^T]); score contrasts (row-constant scores vanish); centered
+pairs Var S = tau^2 d q k, correlated E S = tau d r (order d contrast); head-width exponents differ from model width; fixed-
+head attention not Gaussian; saturating softmax leaves the power-law domain (e^{-n^a}). Routing: K^Y_ab = sum r_ae r_bf
+K^ef_ab; cross-expert terms need centering; top-k uses active gate weights; support-preservation margin certificate.
+
+4. One step. Canonical storage G = sum_s a_s b_s^T; SGD U = G; first Adam U = psi(G), psi(g) = g/(|g| + eps) (betas cancel).
+W+ x+ - W x = W dx - eta U x - eta U dx (keep the last term). Exact response: G_ij = a_i^T b_j, F_z(a) = int psi(a^T b) z
+d nu_{b,z}: (U z)_i = n F_z(a_i), ||U z||^2/m = n^2 int F_z^2 d nu_a, no independence. SGD reduces to use-space second moments
+F_z(a) = a^T k_z. Gaussian sign response: E[z sign(g)] = mu_z(2 Phi(mu_g/sigma_g) - 1) + (2 c_zg/sigma_g) phi(mu_g/sigma_g);
+eps > 0 via integration by parts. Single use G = delta x^T, eps = 0: U x = sign(delta) ||x||_1 (dense vs sparse inputs with
+equal l2 differ by sqrt n in l1: different Adam lr exponents). Zero leading response needs a fluctuation certificate; later
+Adam steps need growing history kernels.
+
+5. Gradient reuse: G = sum alpha_s delta_s x_s^T, X_st = x_s.x_t, D_st = delta_s.delta_t: Q^G = X (.) D, ||G||_F^2 =
+alpha^T (X (.) D) alpha (population E[X_st D_st]). kappa_G = ||sum G_s||^2/sum ||G_s||^2 in [0, P]; equal norms
+1 + (P-1) rho; N_eff = (sum ||G_s||)^2/||sum G_s||^2. Action: ||G x_t||^2 = c_t^T D c_t, c_ts = alpha_s X_st; Adam needs the
+response function of the summed gradient; gains g_s = delta_s (.) z_s.
+
+6. State: axis/storage info, shared-source provenance, raw use Grams and cross-use queries, coordinate-law / response
+expressions, query-specific bounds and zero certificates. Compressed C = mu mu^T + s^2 I + S Lambda S^T + E;
+H_U = ||U mu||^2 + s^2 ||U||_F^2 + tr(U S Lambda S^T U^T) + tr(U E U^T), sound when the last term is controlled (relative Loewner
+bound certifies every linear action; small residual trace is not enough). Structural: shapes, reductions, masks, index maps,
+aliases, storage maps, lookup incidence, summation order; conditional centering at init (fresh centered output projection
+=> martingale depth energy), lost after training. Positive closure for init chains with fresh Gaussian mixing, finitely many
+inputs, retained nonlinear compositions.
+
+7. Exponents: eta from action a_eta = a_A* - a_{A_U}; reused parameter must satisfy all tested-use constraints; scalar eps
+picks a reference scale. Baseline gauge (x = Theta(1), delta = Theta(1/n)): hidden W SGD 0 / Adam -1; embedding +1 / 0;
+gains +1 / 0; stored readout +1 / 0. Storage W = s Theta: eta_SGD / s^2, eta_Adam / s, eps * s. Depth: RMS(L^-alpha sum u) =
+Theta(L^{s - alpha + (1 + chi)/2}); coherent direct contributions give eta ~ L^{alpha - 1}. Families: GPT LayerNorm removes
+only the constant direction, tied embedding/head jointly; LLaMA RMSNorm keeps coordinate means, SwiGLU joint gate/value law,
+RoPE changes cross-position alignment; MoE expert count is no averaging factor; ViT patch projection has fixed fan-in;
+ConvNets fan-in kernel area x channels, spatial sharing uses actual patch Grams. Tied readout f_v = s E_v^T h with
+h = E_token: self-token inner product order n vs independent rows sqrt n: an n^-1 multiplier controls the self channel, an
+n^-1/2 multiplier does not.
+
+8. Probe: axis-aware means and raw moments, use / cross-use contractions, norm denominators, attention value contraction,
+routing traffic / margins; per-use diagonal gradient energy D_G = sum ||delta_s||^2 ||x_s||^2 and kappa_G =
+||param.grad||^2/D_G (no P x P Gram); executed update action H_U = sum pi ||U X_a||^2 and cross pairing (W X)^T U X.
+Measurements falsify guards and estimate slopes; they don't prove asymptotics.

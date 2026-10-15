@@ -1,0 +1,72 @@
+External result (gpt-pro, 2026-10-15), condensed transcription of the reply to prompt C (complete batch-size and
+duration theory for every optimizer). Unverified.
+
+MAIN. A conditional compositional compiler, not a universal exponent table. Certificates need the joint executed
+transition law, memory clocks, small-mean-gradient response and accumulated-update covariance. Under the weak-force
+reference g = D^-1/2 F(theta) + B^-1/2 Z: slow-momentum sign/polar eta ~ B/D; slow-moment Adam eta ~ sqrt(B/D).
+
+1. N = D/B, h = B/D, s = kh. Targets: trajectory transfer, terminal-optimal, anytime (distinct). Optimizer as a joint
+transition (Y slow, Z fast) sharing the gradient innovation across numerator/denominator/momentum/blend. Primitive
+interface: transition, scale action, state clock, regularity/tail obligations; response and covariance derived from the
+composed transition. Limit theorem: corrected retained process Y^c = Y^c(0) + A_h + M_h with drift and quadratic
+variation converging, Lindeberg, compact containment, initial convergence, unique martingale problem => SDE (degenerate
+allowed); fast Markov correction via Poisson equation (I - P_y) chi = u - pi u. Frozen stationary fast subsystem:
+b = -(eta/h) mu, A = (eta^2/h) Gamma (plus corrector drift / cross-covariance if parameter-dependent). Exponents: eta ~
+B^r_B D^r_D, mu ~ B^p D^p, Gamma ~ B^q D^q: r + p = (1,-1), 2r + q = (1,-1), so 2p - q = (1,-1) (necessary only; shapes must
+match). Memory classes by clock (delta = 1 - beta, memory h/delta): fixed (delta -> delta0), sub-horizon (delta -> 0,
+h/delta -> 0, homogenize), horizon (delta/h -> lambda, retain), longer (delta/h -> 0, retain init and bias correction
+c_{k+1} = beta c_k + 1 - beta). Exact clock beta(B) = e^{-B/tau}.
+
+2. Gaussian filtered normalizers: X = sum w_j g_{k-j}, U = R(X), R odd degree zero; Q2 = sum w^2, rho_l = sum w_j w_{j+l}/Q2;
+J_R = E R(Z) Z^T, V_R = E R R^T. Response E U = sqrt(h/Q2) J_R F; Hermite: J_R J_R^T/Q2 <= Gamma_R(w) <= V_R/Q2, so
+eta ~ sqrt(h Q2). Sign: J = sqrt(2/pi), Gamma = 1 + (4/pi) sum arcsin rho_l in [2/(pi Q2), 1/Q2]; pure EMA delta -> 0:
+delta Gamma -> 2 log 2; eta = c sqrt(h delta): d theta = -(2c/sqrt pi) F ds + c sqrt(2 log 2) dW. Horizon EMA delta = lambda h:
+M = sqrt(D) m, dM = lambda(F - M) ds + lambda dW, eta = c h, d theta = -c sign(M) ds (not parameter white noise).
+Lion: c_k = q g_k + (1-q) m_{k-1}, m_k = (1-delta) m + delta g; w0 = q, w_j = (1-q) delta (1-delta)^{j-1}; Q2 = q^2 +
+(1-q)^2 delta/(2-delta); eta ~ sqrt(h(q^2 + delta)). Hybrid delta = lambda h, q -> q* > 0, eta = c sqrt h:
+d theta = -c j (F + (1-q*)/q* M) ds - c dW_sign with d<W_g, W_sign> = j ds (marginal covariance data insufficient).
+q/sqrt h -> a: eta = c h, d theta = -c E[sign(M + aZ)] ds; q -> 0, q/sqrt h -> inf: eta = c q sqrt h, d theta = -c j M ds.
+Polar: DQ_X[E] = (I - QQ^T) E H^-1 + Q Omega (1/sigma, 1/(sigma_i + sigma_j)); averaged response via density
+D_A E R(A+X)[E] = E[R(A+X) <C^-1 X, E>] (no inverse singular moments). iid Gaussian: J_polar = j_mn E, j_mn = E||G||_*/(mn)
+>= sqrt2 Gamma((mn+1)/2)/(mn Gamma(mn/2)) (not dimension-uniform). Rates sqrt h (fixed), sqrt(h delta) (sub-horizon), h
+(horizon); OU covariance C_R = 2 int Cov(R(Z0), R(Zt)) dt. Executed Newton-Schulz psi_K = p_K o ... o p_1, slope prod a_j
+(~484.9 for five a = 3.4445): no singular floor; use J_NS = E[Psi_K(G)<G, E>]; Frobenius epsilon dominance makes it degree
+one. Adam: m = aM, v = b^2 V, eps = e b: eta = c h b/a, eps = e b; reference a = D^-1/2, b = B^-1/2 => eta ~ sqrt h; four
+fast/slow combinations share the exponent, differ in limit structure; inverse-denominator integrability. Rate table: raw /
+linear momentum B/sqrt D; Adam sqrt(B/D); fixed-memory normalizer sqrt(B/D); sub-horizon EMA normalizer sqrt((B/D) delta);
+horizon EMA normalizer B/D.
+
+3. Third cumulants: E R(Z_B) = E R(Z) + (1/(6 sqrt B)) K3 : E[R(Z) H3(Z)] + O(1/B); filter factor sum w^3/(sum w^2)^{3/2};
+sign mu0 = -(kappa3/(3 sqrt(2 pi B))) sum w^3/Q2^{3/2}. Accumulated bias (eta/h) mu0 = O(sqrt(D)/B) for fixed memory:
+B >> sqrt D sufficient; sub-horizon O(delta sqrt(D)/B). Lattice: +-1 noise, odd B, shift D^-1/2 F inside the 1/B gap when
+B/sqrt D -> 0: zero susceptibility despite CLT; needs a local response certificate at the force scale.
+
+4. Epsilon follows its operand (sqrt v + eps: scale sqrt v; sqrt(v + eps): scale v; ||X|| + eps). Decoupled decay
+eta lambda / h -> l(s): lambda ~ h/eta (Adam: a/b); independent decay omega ~ h, exact 1 - omega = e^{-h l}; coupled decay
+follows the mean-gradient carrier (lambda_c ~ D^-1/2). Schedule profiles eta_k = eta0 f(kh), beta = e^{-h lambda(kh)},
+eps = e(kh) b(kh); drift sees f, diffusion f^2; equal lr area != equal trajectories. Tracking-optimal EMA:
+delta^3 ~ 4 B v^2/sigma^2 (not B/D).
+
+5. Coincidence of trajectory and terminal optimum: R(c) = A + r R(c) + o(r) uniformly on a compact set with a unique
+interior minimizer. Fast memory: gamma_drift = 1 - d, gamma_diffusion = (1 + q)/2; 0.36 needs d = 0.64, q = -0.28; slow:
+Var(sum f U) ~ N^0.72. Spectrum x cooldown re-derived: gamma = ((r+1)p - r)/((r+1)p + 1), p = 1.2292 at cosine; r = 0, 1, 2,
+3: 0.5514, 0.4217, 0.36, 0.3239; batch: eta* ~ sqrt(B) D^-gamma under sqrt(B) susceptibility. Lagged second moment
+gamma = 1 - nu/2 (nu = 1.28) needs fast beta1, beta2 ~ 1/N, eps negligible; drift also needs mean update ~ N^-0.64; both
+slow restores 1/2. Weight decay: lambda ~ D^{gamma - 1} keeps shrinkage exposure; a confound, not a derivation. Moving
+optimum: eta*^3 = 4 B v^2/(kappa sigma^2), gamma = (2q - s)/3.
+
+6. Anytime: elapsed-token averaging w_j ~ B_j (Q_j + Q0)^p, age-based beta, eta_k = c B^a (Q + Q0)^-gamma are horizon-free
+but not identical to horizon-aware trajectories; schedule-free basic theorem still picks its step with the horizon; 2-D
+quadratic shows optimal horizons are not prefixes (5/9 vs {1, 1/2}).
+
+7. Measurements: frozen-checkpoint replays through the actual optimizer program; mu0, J (paired +-eps forcing through the
+whole replay, several eps), Gamma (HAC with truncation sensitivity), finite-horizon kernels for slow states; Muon probes on
+small singular directions. Interventions: endpoint order r = 0..3; fixed vs horizon beta2; horizon beta1 too; matched
+integrated decay exposure; scaled vs fixed eps; independent B, D sweeps; matched-state vs independent checkpoints. Lag
+hypothesis needs E g^2 ~ N^-1.28, v_hat ~ N^-1, Gamma ~ N^-0.28, Var(sum fU) ~ N^0.72. Fit loss surfaces in (log eta, log B,
+log D), run-level bootstrap; 0.36 vs 0.50 needs slope SE ~ 0.05; equivalence tests with declared tolerances.
+
+8. Report fields: target, clock, scaling path, exact graph, gradient law, memory regimes, response, centering bound,
+fluctuations, regularity, hyperparameters, optimality assumptions, evidence status, failure condition; an explicit
+NO_JOINT_DRIFT_DIFFUSION_SCALING output. 0.36 belongs in a terminal-optimality certificate until the interventions identify
+the mechanism.

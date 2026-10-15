@@ -1,0 +1,50 @@
+External result (gpt-pro, 2026-10-15), condensed transcription of the reply to prompt B (certify every first-step and
+every-step coefficient of a transformer as Theta(1)). Unverified.
+
+MAIN. Universal certification is false: structurally zero attention gradients, nonzero gradients with zero tested-use
+action, executed histories with zero movement. Positive: both smooth-readout brackets >= 1/16 analytically (limits 1/4);
+a uniform temporal floor is refuted by a Gaussian two-layer Adam example positive at every step.
+
+1. ATTENTION. q = Wq x, k, v; z = q.k/tau; p = softmax; o = sum p v; d_i cotangent into the value sum; C(p) = diag p - p p^T;
+a_ij = d_i.v_j; r_ij = p_ij d_i.(v_j - o_i), r_i = C(p_i) a_i. G_V = sum p_ij d_i x_j^T; G_Q = (1/tau) sum_i (sum_j r_ij k_j) x_i^T;
+G_K = (1/tau) sum_j (sum_i r_ij q_i) x_j^T. ker C(p) = span 1, so r_i = 0 iff d_i.v_j constant over attended keys. One-key rows
+C = 0. Contrast bound: |z| <= H, ||Pi a|| >= v*: ||C(p) a|| >= e^{-2H} v*/K; with ||K r||^2 >= k* ||r||^2: ||K r/tau|| >=
+sqrt(k*) e^{-2H} v*/(tau K).
+Tested use (conditional Gaussian hypothesis: empirical input-coordinate law -> N(0, S) given limiting globals H, b
+H-measurable): g_r = sum_j b_j x_jr; omega = b^T S b, chi_k = (S b)_k. SGD action chi_k; Adam
+A = (chi_k/sqrt omega) m(eps/sqrt omega), m(r) = E Z^2/(|Z| + r) >= 2 q0/(2 + r), q0 = phi(2). Squared coefficient
+C_k = E[chi_k^2/omega m(.)^2] (joint law; no ratio of expectations); positive iff P(omega > 0, chi_k != 0) > 0; event bound
+C_k >= p* chi*^2/omega+ (2 q0/(2 + eps*/sqrt omega-))^2. Degeneracy: G = X1 - X2, tested X1 + X2 independent: zero action.
+Gains: G_gamma_q = sum_i N(a_i) (.) zeta_i, zeta_i = (1/tau) sum_j r_ij k_j; scalar gain gamma G_gamma = Cov_{j~p}(z_j, a_j)
+(can vanish with nonzero score gradient). Coordinatewise gain: C_SGD = E U^2 G^2, C_Adam = E U^2 G^2/(|G| + eps)^2; event
+bounds. Pre-attention gain / embedding: G sums Q, K, V branches / all occurrences; branch Gram C_ab = E 1_E U^2 G_a G_b,
+C >= rho diag(C), tr C >= s*: C_SGD >= rho s*, C_Adam >= rho s*/(M + eps)^2. Exact cancellation: z+- = g^2 (m +- 1),
+v+- = g (m +- 1), y = g(m + tanh g^2), m = -tanh 1 - 2 sech^2 1: branch derivatives -2 sech^2 1, sech^2 1, sech^2 1 sum to 0.
+RMS norm Jacobian radial eigenvalue eps_N/r^3 (zero at eps_N = 0); LayerNorm also kills the constant direction.
+P_eff: value gradient C_V,k = E[(S p)_k^2/(p^T S p) m(.)^2]; S = I: P_eff = 1/sum p^2, eps = 0 conditional coefficient
+(2/pi) p_k^2 P_eff; |z| <= H: max(1, K e^{-2H}) <= P_eff <= K, coefficient >= (2/pi) e^{-6H}/K; iid N(0, s^2) scores:
+P_eff/K -> e^{-s^2}. Contrast count (tr C)^2/tr C^2 in [1, K-1]. Open: the conditional laws and margins for an arbitrary
+transformer (fixed-head attention keeps non-Gaussian globals).
+
+2. SMOOTH READOUTS (proved). f = F', F = SiLU or exact GELU. f(-x) = 1 - f(x); on x >= 0: 1/2 <= f <= 7/6 and
+0 <= x <= y => f(y) >= min(f(x), 1) (GELU f' = (2 - x^2) phi, max f - 1 <= 2/(3e sqrt pi) < 1/6; SiLU f' =
+s(1-s)[2 - x tanh(x/2)], f - 1 <= (x-1)e^{-x} <= e^{-2} for x >= 1, f <= 1 on [0,1]); global -1/6 <= f <= 7/6.
+Conditional: s >= 0 => (f(s+a) + f(s-a))/2 >= 5/12 (|a| <= s: >= 1/2; else x = |a| - s, y = |a| + s, (1 + f(y) - f(x))/2).
+Any conditionally symmetric Y_s: H(s) = E[f(s + Y_s) | s]: s > 0: 5/12 <= H <= 7/6; s < 0: -1/6 <= H <= 7/12. Pairing s, -s
+with a = f(s): 1/2 <= a <= 1 gives >= (7a - 2)/12 >= 1/8; 1 < a <= 7/6 gives >= (7 - 2a)/12 >= 7/18; so
+E[f(S) f(S + Y_S)] >= 1/16. SGD Y = -c f(s) U, Adam Y = -c f(s)U/(|f(s)U| + eps): both >= 1/16 for all c > 0, eps >= 0.
+Stronger SGD: B(c) >= 1/12 (h = f - 1/2 odd, |h| <= 2/3, Gaussian convolution keeps sign). Limits c -> inf: 1/4 for both.
+
+3. EVERY STEP. E_t = alpha_t^T K_t alpha_t, positive iff alpha_t not in ker K_t. Exact two-step Adam zero: l = theta^2/2,
+theta0 = a, eta = (1 + b1)(a + eps): theta1 = -b1 a, m_hat_2 = 0. SGD mean-field two-layer ReLU: y = 3/4 + 1/(2 pi),
+eta = 1/y: f_1 = y exactly, second-step gradients vanish; E_1 >= q0^2 > 0, E_2 = 0. Adam (any 0 < b1, b2 < 1, eta, eps > 0):
+loss l(f) = (r* - f)_+^2/(2 r*), r* = eta_A q0/(2(1 + eps_A)): first step reaches f_1 >= 2 r* (pairing A0 = +-v), stays flat
+(monotone C_t, D_t), so dZ_t = eta_Z a_t A0 1_{Z0>0}/(sqrt(b_t)|A0| + eps_Z); E_t >= q0^2 eta_Z^2 a_t^2/(sqrt b_t + eps_Z)^2 > 0
+every t, but E_t/E_1 <= (1 + eps_Z)^2/(2 eps_Z^2 q0^2) b1^{2(t-1)} -> 0: no uniform floor. Restoring conditions:
+K_t >= k* E_1 I gives E_t >= k* (1-b1)/(1+b1) E_1; persistent innovation dist^2(R_tt, span R_t,<t) >= nu* E_1 gives
+E_t >= (1-b1)^2 nu* E_1.
+
+4. DEPTH ROWS. Delta Psi = eta L^{b - alpha} sum U_l, sum ||U||^2 ~ L, kappa ~ L^zeta two-sided: ||Delta Psi||^2 ~
+L^{2b - 2alpha + 1 + zeta}; binding b = alpha - (1 + zeta)/2 (coherent zeta = 1: alpha - 1; incoherent: alpha - 1/2).
+Stream bound: ||A_m|| <= A*, prefix (K/L), ||E_j|| <= C_E D_j/L: max D^2 <= 3 A*^2 exp(3(K + C_E^2)). Binding lower needs
+<A_L, Delta h_L> >= rho ||A_L||^2. Executed-transformer prefix estimate and joint lower margin not proved.
