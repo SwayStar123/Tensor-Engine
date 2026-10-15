@@ -110,6 +110,17 @@ class GraphModel(torch.nn.Module):
         self.op_scale: dict[tuple[Op, int], float] = {}   # unit scaling: (op, layer) -> output scale
         self.blocks = roles.blocks(graph)
         self.in_block = {op: s for s, block in self.blocks.items() for op in block.ops}
+        self._fixed_buffer_names: dict[tuple[str, int], str] = {}
+        for op in graph.ops:
+            if "buffer" not in op.attrs:
+                continue
+            copies = shape.blocks(graph, self.in_block[op]) if op in self.in_block else 1
+            for layer in range(copies):
+                key = op.attrs["buffer"], layer
+                if key not in self._fixed_buffer_names:
+                    storage = f"_fixed_buffer_{len(self._fixed_buffer_names)}"
+                    self.register_buffer(storage, torch.empty(0))
+                    self._fixed_buffer_names[key] = storage
         self.factors = {} if derivation is None else {
             name: m.value(shape.ratios) for name, m in derivation.factors.items()
         }
@@ -146,7 +157,17 @@ class GraphModel(torch.nn.Module):
                            init_scale=self._init_scale, multiplier=self.use_multiplier,
                            base_residuals=self._base_residuals, base_std=self.base_std, unit=self.unit,
                            init_op=self._init_op, training=self.training,
-                           dtype=self._dtype_anchor.dtype, runtime_size=self._runtime_size)
+                           dtype=self._dtype_anchor.dtype, runtime_size=self._runtime_size,
+                           buffer=lambda name: self.fixed_buffer(name, 0))
+
+    def fixed_buffer(self, name: str, layer: int) -> torch.Tensor:
+        key = name, layer
+        if key not in self._fixed_buffer_names:
+            raise ValueError(f"unknown fixed graph buffer {name!r} at layer {layer}")
+        value = getattr(self, self._fixed_buffer_names[key])
+        if value.numel() == 0:
+            raise ValueError(f"fixed graph buffer {name!r} at layer {layer} has not been loaded")
+        return value
 
     def _runtime_size(self, name: str, axis: int) -> int:
         if name not in self._runtime_shapes:
@@ -227,7 +248,7 @@ class GraphModel(torch.nn.Module):
 
     def _init(self, op: Op) -> torch.nn.Parameter:
         """A parameter at its engine init; a frozen one (`Param.trainable`) does not require gradients."""
-        shape = [self.shape.size(self.graph, d.name) for d in op.param.shape]
+        shape = op.attrs.get("parameter_shape", [self.shape.size(self.graph, d.name) for d in op.param.shape])
         scale = self._init_scale(op)
         value = torch.zeros(shape) if scale is None else of(op).init(op, shape, scale, self.ctx)
         return torch.nn.Parameter(value, requires_grad=op.param.trainable)
@@ -318,7 +339,8 @@ class GraphModel(torch.nn.Module):
                 w = w.detach()
             if "parameter_map" in op.attrs:
                 w = op.attrs["parameter_map"].apply(w)
-        out = of(op).run(op, xs, w, self.ctx)
+        ctx = replace(self.ctx, buffer=lambda name: self.fixed_buffer(name, layer))
+        out = of(op).run(op, xs, w, ctx)
         if (op, layer) in self.op_scale:
             out = out * self.op_scale[(op, layer)]
         values[op.output] = out

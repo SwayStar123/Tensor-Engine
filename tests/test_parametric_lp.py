@@ -14,12 +14,10 @@ from tensor_engine.parametric import (
     ParametricPin,
     ParametricRow,
     RegionalCertificate,
-    certificate_primal,
-    explore,
-    region_implies_nonnegative,
-    verify_atlas,
-    WorkBudgetExceeded,
 )
+from tensor_engine._parametric_affine import WorkBudgetExceeded
+from tensor_engine.parametric_explore import explore
+from tensor_engine.parametric_verify import certificate_primal, region_implies_nonnegative, verify_atlas
 from tensor_engine.exponents import Envelope, Mono, mono_min
 
 
@@ -89,8 +87,10 @@ def test_b6_exact_regions_cover_narrow_cone_and_sampling_misses_it():
         assert values
         assert values == [optimum] * len(values)
     sampled = ((Fraction(u), Fraction(v)) for u in (1, 2, 4) for v in (1, 2, 4))
-    wrong = lambda u, v: min(u - Fraction(1499, 1000) * v,
-                             Fraction(1501, 1000) * v - u)
+    def wrong(u, v):
+        return min(u - Fraction(1499, 1000) * v,
+                   Fraction(1501, 1000) * v - u)
+
     assert all(wrong(u, v) == min(wrong(u, v), Fraction(0)) for u, v in sampled)
     assert wrong(Fraction(3), Fraction(2)) == Fraction(1, 500)
 
@@ -113,6 +113,47 @@ def test_split_tree_mutations_are_rejected():
         tree=replace(atlas.tree, negative=atlas.tree.positive, positive=atlas.tree.negative),
     )
     assert verify_atlas(family, wrong_side)
+    bad_index = replace(atlas, tree=AtlasLeaf("0"))
+    assert any("leaf certificate is not an integer" in problem
+               for problem in verify_atlas(family, bad_index))
+    bad_node = replace(atlas, tree=object())
+    assert any("node has invalid type" in problem
+               for problem in verify_atlas(family, bad_node))
+
+
+def test_split_tree_form_with_wrong_parameter_dimension_is_reported():
+    family = ParametricFamily(
+        names=("x",),
+        parameters=("u",),
+        rows=(ParametricRow({0: Fraction(1)}, affine(0, 1)),),
+        pins=(),
+        order=(0,),
+    )
+    atlas = explore(family)
+    malformed = replace(
+        atlas,
+        tree=AtlasSplit(affine(0, 1, 1), AtlasLeaf(0), AtlasLeaf(0), AtlasLeaf(0)),
+    )
+    assert any("split-tree form has the wrong parameter dimension" in problem
+               for problem in verify_atlas(family, malformed))
+
+
+def test_symbolic_certificate_region_with_wrong_parameter_dimension_is_reported():
+    family = ParametricFamily(
+        names=("x",),
+        parameters=("u",),
+        rows=(ParametricRow({0: Fraction(1)}, Mono.of(u=1)),),
+        pins=(),
+        order=(0,),
+    )
+    atlas = explore(family)
+    malformed = replace(
+        atlas.regions[0],
+        region=ParameterRegion(nonnegative=(affine(0, 1, 2),)),
+    )
+    changed = replace(atlas, regions=(malformed,) + atlas.regions[1:])
+    assert any("affine form has the wrong parameter dimension" in problem
+               for problem in verify_atlas(family, changed))
 
 
 @pytest.mark.parametrize("seed", range(3))
@@ -249,7 +290,7 @@ def test_piecewise_bound_refines_a_narrow_binding_cone():
 
 def test_piecewise_bound_only_refines_active_pieces(monkeypatch):
     """Dominated envelope pieces do not create their global hyperplane arrangement."""
-    import tensor_engine.parametric as parametric
+    import tensor_engine.parametric_explore as parametric
 
     bound = Envelope(((Mono(), *(Mono.of(u=power) for power in range(1, 25))),))
     family = ParametricFamily(
@@ -334,6 +375,46 @@ def test_disjunctive_winner_cannot_hide_unbounded_or_feasible_branch():
                      losing=(bounded.certificate,))
     assert any("feasible branch beats" in problem
                for problem in verify_atlas(bounded_family, replace(bounded_atlas, regions=(broken,))))
+
+
+def test_nested_disjunction_preserves_an_unbounded_outcome():
+    from tensor_engine.parametric import DisjunctiveCertificate, UnboundedCertificate
+
+    family = ParametricFamily(
+        ("x",), (), (), (), (0,),
+        ((ParametricBranch(),
+          ParametricBranch(rows=(ParametricRow({0: Fraction(1)}, affine(0)),))),
+         (ParametricBranch(),)),
+    )
+    atlas = explore(family)
+    outer = atlas.regions[0]
+    assert isinstance(outer, DisjunctiveCertificate)
+    assert isinstance(outer.certificate, DisjunctiveCertificate)
+    assert isinstance(outer.certificate.certificate, UnboundedCertificate)
+    assert verify_atlas(family, atlas) == []
+
+    bounded = outer.losing[0]
+    broken = replace(outer, winner=1, certificate=bounded,
+                     losing=(outer.certificate,))
+    problems = verify_atlas(family, replace(atlas, regions=(broken,)))
+    assert any("unbounded branch can beat the winner" in problem for problem in problems)
+
+
+@pytest.mark.parametrize(
+    ("branch", "message"),
+    ((ParametricBranch(rows=(ParametricRow({1: Fraction(1)}, affine(0)),)),
+      "row refers to an absent variable"),
+     (ParametricBranch(pins=(ParametricPin(1, affine(0)),)),
+      "pin refers to an absent variable")),
+)
+def test_malformed_disjunctive_branch_is_reported(branch, message):
+    family = ParametricFamily(
+        ("x",), (), (ParametricRow({0: Fraction(1)}, affine(0)),), (), (0,),
+        ((branch, ParametricBranch()),),
+    )
+    valid_family = replace(family, disjunctions=((ParametricBranch(), ParametricBranch()),))
+    atlas = explore(valid_family)
+    assert any(message in problem for problem in verify_atlas(family, atlas))
 
 
 def test_disjunctive_comparison_continues_after_identical_regional_stage():
@@ -422,7 +503,7 @@ def test_multiple_disjunctions_are_conjoined_and_certified():
 
 
 def test_many_independent_disjunctions_use_one_relaxation_atlas(monkeypatch):
-    import tensor_engine.parametric as parametric
+    import tensor_engine.parametric_explore as parametric
 
     count = 12
     upper_u = []
@@ -514,7 +595,7 @@ def test_redundant_tight_rows_reconstruct_the_full_affine_basis():
 
 def test_sparse_factorization_shares_rank_selection_and_affine_solve():
     """A sparse dependency chain reconstructs every affine right-hand side exactly."""
-    from tensor_engine.parametric import _SparseFactorization
+    from tensor_engine.parametric_explore import _SparseFactorization
 
     factorization = _SparseFactorization(3, 2, {0: 1, 1: 2, 2: 2})
     assert factorization.add({0: Fraction(1), 1: Fraction(1)}, affine(1, 1, 0))
@@ -532,7 +613,7 @@ def test_sparse_factorization_shares_rank_selection_and_affine_solve():
 
 def test_explore_caches_identical_feasibility_queries(monkeypatch):
     """Split containment and final verification share exact feasibility answers."""
-    import tensor_engine.parametric as parametric
+    import tensor_engine._parametric_affine as parametric
 
     family = ParametricFamily(
         ("x",), ("u", "v"),

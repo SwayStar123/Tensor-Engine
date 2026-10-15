@@ -11,6 +11,7 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 
 - [Read bounds distinguish vanishing, nondegenerate and unknown](findings_log.md#2026-10-15--read-bounds-distinguish-vanishing-nondegenerate-and-unknown)
 - [Input provenance makes mHC's Sinkhorn read nondegenerate](findings_log.md#2026-10-15--input-provenance-makes-mhcs-sinkhorn-read-nondegenerate)
+- [Mixed coupling certificates compose](findings_log.md#2026-10-15--mixed-coupling-certificates-compose)
 - [Regional coupling certificates are conditional on the encoded family](findings_log.md#2026-10-15--regional-coupling-certificates-are-conditional-on-the-encoded-family)
 - [The exact norm minimum works with piecewise scales](findings_log.md#2026-10-15--the-exact-norm-minimum-works-with-piecewise-scales)
 - [mHC's mixing logits vanish with depth in training; no other shipped read is degenerate](findings_log.md#2026-10-14--mhcs-mixing-logits-vanish-with-depth-in-training-no-other-shipped-read-is-degenerate)
@@ -18,7 +19,17 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 - [Built shares can jump inside the cone](findings_log.md#2026-10-14--built-shares-can-jump-inside-the-cone)
 - [Normal form without a Cartesian search](findings_log.md#2026-10-14--normal-form-without-a-cartesian-search)
 - [Coupled rules are sampled, not exact](findings_log.md#2026-10-14--coupled-rules-are-sampled-not-exact)
+- [Joint symmetry preserves diffuse capture under RMS renormalisation](findings_log.md#2026-10-15--joint-symmetry-preserves-diffuse-capture-under-rms-renormalisation)
 
+- [Sample-wise RMS renormalisation does not preserve diffuse capture](findings_log.md#2026-10-15--sample-wise-rms-renormalisation-does-not-preserve-diffuse-capture)
+
+- [Normalised residual capture depends on alpha and subtraction](findings_log.md#2026-10-15--normalised-residual-capture-depends-on-alpha-and-subtraction)
+
+- [Feature reductions inherit fixed-linear-map scaling](findings_log.md#2026-10-15--feature-reductions-inherit-fixed-linear-map-scaling)
+
+- [Cross-entropy gain-lr correction leaves trained weights open](findings_log.md#2026-10-15--cross-entropy-gain-lr-correction-leaves-trained-weights-open)
+
+- [Depth-tied capture needs a shared-update cone](findings_log.md#2026-10-15--depth-tied-capture-needs-a-shared-update-cone)
 - [Conditional capture alternatives do not change coefficients](findings_log.md#2026-10-14--conditional-capture-alternatives-do-not-change-coefficients)
 
 - [Obstructed capture does not determine an lr](findings_log.md#2026-10-14--obstructed-capture-does-not-determine-an-lr)
@@ -153,6 +164,11 @@ represented direct tensor read in the checked shipped derivations is known to va
 all vanish and whose attained alternatives are not Theta(1) is explicitly unknown; parameter and composite reads are
 not represented yet.
 
+
+Feature means and sums are fixed linear maps with fan-in equal to the product of reduced feature extents. Under the
+coordinate-independence reading, a mean's forward scale is fan-in^-1/2 and its per-coordinate VJP is fan-in^-1; a
+sum's are fan-in^1/2 and one. `keepdim` changes only the physical size-one axes.
+
 Under Muon or HyperP, a router at its per-axis rule has a vanishing trained score scale where its expert count and
 input width grow together, although either coordinate axis alone is nondegenerate. The sampled joint rule avoids it and
 is returned where its evaluation settles (the MoE block), not in the frontier replicas (their residual streams do not
@@ -189,8 +205,8 @@ compositions are errors rather than a clock inferred from only one component.
 
 Envelope algebra and comparisons are exact over nonnegative scaling rays. A polynomial bound for a fixed number of
 axes is argued, not proved. Coupled rules use verified regional atlases for encoded fixed-support components when
-exploration completes; symbolic comparison decides adoption, while other cases are labelled sampled-on-budget.
-Support-changing faces and cross-component composition remain unverified. A residual stream's fixed point can jump inside the cone (a block gain crossing 1 at n = L); such built shares are read
+exploration completes; exact and sampled components compose per variable. Budget exhaustion, support changes, and
+unrepresentable maps retain distinct sampled diagnostics. A residual stream's fixed point can jump inside the cone (a block gain crossing 1 at n = L); such built shares are read
 per axis.
 
 Stacked optimizer transforms use each independent matrix block's geometry. Score clipping is per score coordinate
@@ -217,6 +233,11 @@ the discrepancy is unexplained.
 The six-input batch construction has exact population first-step orthogonality; every-step cancellation remains a
 conjecture, and the nonzero finite-width residual has no established rate ([log](findings_log.md#2026-10-12--batch-adam-cancellation-is-a-width-limit-prediction-not-a-finite-width-property)).
 A generic sufficient batch criterion and every-finite-step `B = 1` positivity are externally reported, not engine theorems.
+
+The constant Adam gain lr survives initialized cross-entropy: the proved sign-flip bound is $O_p(n^{-1/3})$ and the
+induced hidden/logit/linearization error is $O_p(\eta n^{-1/6}\sqrt{\log n})$.  The trained-weight case remains open;
+finite-step operator and rank bounds do not control the adaptive cotangent alignment needed for its sign pattern.
+Three reset-moment Adam steps are finite-width evidence only.
 
 
 First-step coefficients reject reshape selections until sparse gradient moments are supported.
@@ -324,7 +345,9 @@ before they are relied on.
   - A co-leading unknown or second mean-carrying summand makes the propagated capture law unknown unless a
     non-cancellation premise is stated; dominated summands do not affect the leading law.
   - A diffuse obstruction is an undetermined conditional alternative under the diffuse-law premise. It neither changes
-    the parameter's lr nor removes the stated capture contract; normalised residual writes have unknown capture law.
+    the parameter's lr nor removes the stated capture contract. Normalised residuals join the learned-step-scaled
+    branch-minus-stream write before renormalisation. Under the diffuse premise's joint sign symmetry and
+    width-uniform lower sample-energy bound, RMS renormalisation preserves `DIFFUSE`; it maps `MEAN` to `UNKNOWN`.
   - Executed Muon satisfies proved rule-A and descent bounds. Measurements support row-space capture, while rule B is
     architecture/input dependent and correlated routing, products and several KDA operations remain unknown.
   - The sign-coherence law fan_in / √P_eff holds exactly, constant included, in the Gaussian model (cloud task T3).

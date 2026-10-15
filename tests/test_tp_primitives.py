@@ -8,6 +8,8 @@ operations (bilinear moments, smooth maps, fixed linear maps, a selection), so t
 backward pass through it and the update rules acting on its parameters at once. The widths are two ratios of a base of
 16-32 (the finite side), the particle count of the limit 32 per base unit.
 """
+import re
+
 import pytest
 import torch
 
@@ -87,6 +89,49 @@ def test_position_mean_downstream_growing_matrix_forward_backward(keepdim):
     assert source.grad.terms.keys() == mean.grad.terms.keys()
     for exponent, term in mean.grad.terms.items():
         torch.testing.assert_close(source.grad.coef(exponent), term.coef.expand(source.shape) / source.shape[1])
+
+
+@pytest.mark.parametrize("width", [2, 4])
+def test_bias_shared_storage_slices_match_run_and_limit_with_gradients(width):
+    from fractions import Fraction
+    from types import SimpleNamespace
+
+    from tensor_engine import Graph
+    from tensor_engine.primitives import of
+    from tensor_engine.torch_model import Shape
+    from tensor_engine.tp.series import Series
+    from tensor_engine.tp.tape import Layout, Node, Tape
+
+    g = Graph()
+    feature, packed = g.dim("feature"), g.dim("packed")
+    source = g.input("x", feature, encoding="dense")
+    outputs = [g.bias(source, f"bias_{i}", param_name="packed_bias", param_dims=(packed,),
+                      param_slice=(Fraction(i, 3), Fraction(i + 1, 3)))
+               for i in range(3)]
+    ops = [output.producer for output in outputs]
+    stored = torch.arange(1, 3 * width + 1, dtype=torch.float64, requires_grad=True)
+    x = torch.zeros(1, 1, width, dtype=torch.float64, requires_grad=True)
+    finite = [of(op).run(op, [x], stored, None) for op in ops]
+    for i, output in enumerate(finite):
+        torch.testing.assert_close(output, stored[i * width:(i + 1) * width].expand_as(output))
+    sum(((i + 1) * output).sum() for i, output in enumerate(finite)).backward()
+    torch.testing.assert_close(x.grad, torch.full_like(x, 6))
+    torch.testing.assert_close(stored.grad, torch.cat([torch.full((width,), i + 1, dtype=torch.float64)
+                                                       for i in range(3)]))
+
+    tape = Tape(Layout(g, {"feature": width, "packed": 3 * width}, 1), torch.float64)
+    x_node = Node(Series.of(x.detach()), ("B", "P", feature), x.shape, "x")
+    parameter = Node(Series.of(stored.detach()), (packed,), stored.shape, "packed_bias")
+    shape = Shape({"feature": width, "packed": 3 * width}, {"width": 1.0}, {})
+    model = SimpleNamespace(param=lambda op, layer: parameter, shape=shape, graph=g, tape=tape)
+    limit = [of(op).limit(op, model, [x_node], 0, f"limit_{i}") for i, op in enumerate(ops)]
+    for i, output in enumerate(limit):
+        torch.testing.assert_close(output.value.coef(0),
+                                   stored.detach()[i * width:(i + 1) * width].expand_as(x))
+    tape.backward([(output, Series.of(torch.full_like(x, i + 1))) for i, output in enumerate(limit)])
+    torch.testing.assert_close(x_node.grad.coef(0), torch.full_like(x, 6))
+    torch.testing.assert_close(parameter.grad.coef(0),
+                               torch.cat([torch.full((width,), i + 1, dtype=torch.float64) for i in range(3)]))
 
 
 @pytest.mark.parametrize("operation", ["mean", "pool_layout"])
@@ -334,13 +379,43 @@ def test_grouped_heads_limit(optimizer):
     assert_matches(cmp, 32, at_least=4)
 
 
+@pytest.mark.parametrize("operation", ["mean", "sum"])
+def test_feature_reduce_limit(operation):
+    from tensor_engine import Graph
+    from tensor_engine.tp.program import LimitModel
+
+    g = Graph()
+    width, one = g.dim("width", width=1), g.dim("one")
+    source = g.linear(g.input("x", g.dim("in"), encoding="dense"), width, "W_in")
+    reduced = g.feature_reduce(source, width, one, operation, operation, (2,), True)
+    g.loss(g.linear(reduced, g.dim("out"), "W_out"))
+    derivation = derive_for(g, SGD)
+    model = LimitModel(g, derivation, parameterize(derivation, SGD), SGD,
+                       {"in": 4, "width": 4, "one": 1, "out": 3}, virtual=4, sample=16, seed=0)
+    tokens = torch.zeros(2, 3, dtype=torch.long)
+    inputs = {"x": torch.randn(2, 3, 4, generator=torch.Generator().manual_seed(0))}
+    values = model.forward(tokens, inputs=inputs)
+    actual, expected = values[(operation, 0)], values[("W_in", 0)]
+    assert actual.shape == (2, 3, 1)
+    for exponent, term in expected.value.terms.items():
+        reduced_value = getattr(term.coef, operation)(-1, keepdim=True)
+        torch.testing.assert_close(actual.value.coef(exponent), reduced_value)
+    model.backward(tokens)
+    assert expected.grad is not None
+    for exponent, term in actual.grad.terms.items():
+        scale = expected.shape[-1] if operation == "mean" else 1
+        torch.testing.assert_close(expected.grad.coef(exponent), term.coef.expand(expected.shape) / scale)
+
+
 # ----- coverage: every registered primitive has a limit, and a value check against finite width ---------------------
 
 # Finite-width comparisons or explicit unsupported-layout rejection: kind -> test.
 VALUE_CHECKED = {
+    "feature_reduce": "test_feature_reduce_limit",
     "position_mean": "test_position_mean_limit",
     "spatial_pool": "test_spatial_pool_tp_physical_layout_matches_torch",
     "spatial_transform": "test_spatial_transform_tp_physical_layout_matches_torch",
+    "unfold": "test_unfold_limit_rejects",
     "linear": "tests/test_tp_limit.py", "bias": "tests/test_tp_limit.py", "act": "tests/test_tp_limit.py",
     "norm": "tests/test_tp_limit.py", "add": "tests/test_tp_limit.py", "gain": "tests/test_tp_limit.py",
     "mul": "tests/test_tp_limit.py", "scale": "tests/test_tp_limit.py", "rope": "tests/test_tp_limit.py",
@@ -390,6 +465,27 @@ def test_a_normalised_first_position_read_has_an_infinite_second_moment_gradient
         rows.append((grad.pow(2).mean().sqrt().item(), grad.median().item()))
     assert rows[2][0] > 3 * rows[0][0]                        # the RMS grows with n
     assert rows[2][1] < 1.2 * rows[0][1]                      # the median does not
+
+
+def test_unfold_limit_rejects():
+    from tensor_engine.primitives import of
+    from tensor_engine.primitives.unfold import conformance_graph
+
+    op = next(op for op in conformance_graph().ops if op.kind == "unfold")
+    rule = of(op)
+    covariance = "sliding-window position covariance"
+    calls = {
+        "limit": (lambda: rule.limit(op, None, [], 0, "unfold@0"),
+                  f"unfold@0: unfold TP requires {covariance} statistics"),
+        "predict": (lambda: rule.predict(op, [], None), f"{op.output.name}: unfold moment statistics are not implemented"),
+        "first_step": (lambda: rule.first_step(op, [], None, None),
+                       f"{op.output.name}: unfold requires first-step gradient statistics"),
+        "limit_fluctuation": (lambda: rule.limit_fluctuation(op, None, 0, None, None),
+                              f"{op.output.name}: unfold fluctuation requires {covariance} statistics"),
+    }
+    for hook, (call, message) in calls.items():
+        with pytest.raises(NotImplementedError, match=re.escape(message)):
+            call()
 
 
 def test_position_mean_limit():

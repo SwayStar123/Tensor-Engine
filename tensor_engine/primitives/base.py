@@ -132,6 +132,10 @@ class Primitive:
         """Scale of this stream op's contribution to its stream fixed point."""
         return scales[op.output.name]
 
+    def capture_write_law(self, op: Op, laws: list, scales: dict) -> Law:
+        """Law of the quantity this stream op writes, before it is combined with the carried stream."""
+        return self.capture_law(op, laws, scales)
+
     def value_preserving_inputs(self, op: Op) -> tuple[int, ...]:
         """Inputs whose values this op returns unchanged, for following structural facts upstream."""
         return ()

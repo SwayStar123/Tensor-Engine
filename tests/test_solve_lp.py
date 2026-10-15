@@ -221,6 +221,91 @@ def test_couplings_combine_independent_axis_groups(monkeypatch):
     assert set(envelope.terms) == expected
 
 
+def test_couplings_compose_exact_and_sampled_axis_groups(monkeypatch):
+    """An exact component must not overwrite a sampled coupling of the same variable."""
+    from types import SimpleNamespace
+
+    axes = ["a", "b", "c", "d"]
+    variable = Var("mu", "weight")
+    left, right = Var("bound", "left"), Var("bound", "right")
+    rows = [
+        (Affine(Mono.of(a=-1), ((left, F(1)),)), "left <= a"),
+        (Affine(Mono.of(b=-1), ((left, F(1)),)), "left <= b"),
+        (Affine(Mono.of(c=-1), ((right, F(1)),)), "right <= c"),
+        (Affine(Mono.of(d=-1), ((right, F(1)),)), "right <= d"),
+        (Affine(Mono(), ((variable, F(1)), (left, F(-1)), (right, F(-1)))), "mu <= left + right"),
+    ]
+
+    real_explore = solve.explore
+
+    def explore(family, max_regions=None):
+        if family.parameters == ("c", "d"):
+            raise solve.WorkBudgetExceeded(0)
+        return real_explore(family, max_regions=max_regions)
+
+    monkeypatch.setattr(solve, "explore", explore)
+    envelopes, labels, unchecked = solve._couplings(
+        SimpleNamespace(params={}), rows, (), [variable, left, right], [variable, left, right], axes,
+        {item: {axis: solve._solve_axis(rows, [variable, left, right], [variable, left, right], axis, {})[item]
+                for axis in axes} for item in (variable, left, right)}, lambda weights: {},
+        lambda values, weights: SimpleNamespace(params={}),
+    )
+
+    envelope = envelopes[("mu", "weight")]
+    assert envelope.at({"a": F(5), "b": F(2), "c": F(7), "d": F(3)}) == 5
+    assert "(a, b): certified fixed-support atlas" in labels[str(variable)]
+    assert "(c, d): sampled-on-budget:" in labels[str(variable)]
+    assert "budget exhausted after 0 work units" in labels[str(variable)]
+    assert unchecked == []
+
+
+def test_solve_composes_certified_and_budget_sampled_components(monkeypatch):
+    """The solve-level result keeps an exact component when another component exhausts its atlas budget."""
+    from types import SimpleNamespace
+
+    from tensor_engine.graph import Param
+
+    graph = Graph()
+    graph.params["weight"] = Param("weight", ())
+    variable = Var("mu", "weight")
+    sigma = Var("sigma", "weight")
+    left, right = Var("bound", "left"), Var("bound", "right")
+    rows = [
+        (Affine(Mono.of(a=-1), ((left, F(1)),)), "left <= a"),
+        (Affine(Mono.of(b=-1), ((left, F(1)),)), "left <= b"),
+        (Affine(Mono.of(c=-1), ((right, F(1)),)), "right <= c"),
+        (Affine(Mono.of(d=-1), ((right, F(1)),)), "right <= d"),
+        (Affine(Mono(), ((variable, F(1)), (left, F(-1)), (right, F(-1)))), "mu <= left + right"),
+        (Affine(Mono(), ((sigma, F(1)),)), "sigma <= 0"),
+        (Affine(Mono(), ((sigma, F(-1)),)), "sigma >= 0"),
+    ]
+    order = [variable, left, right, sigma]
+    monkeypatch.setattr(solve, "_build", lambda *args: (rows, (), (), (), (), (), ()))
+    monkeypatch.setattr(solve, "_objective_order", lambda *args: list(order))
+
+    def evaluated(g, scales, assumptions, factors):
+        result = SimpleNamespace(mu=scales["weight"].mu, grad=Mono())
+        return solve.Derivation(g, assumptions, {"weight": result}, {}, {}, {}, {})
+
+    monkeypatch.setattr(solve, "_evaluated", evaluated)
+    real_explore = solve.explore
+
+    def explore(family, max_regions=None):
+        if family.parameters == ("c", "d"):
+            raise solve.WorkBudgetExceeded(0)
+        return real_explore(family, max_regions=max_regions)
+
+    monkeypatch.setattr(solve, "explore", explore)
+    derivation = solve._solve(
+        graph, solve.Assumptions(desiderata=()), (), {}, set(), {}, {}, frozenset(), couplings=True,
+    )
+
+    rule = derivation.params["weight"].mu
+    assert rule.at({"a": F(5), "b": F(2), "c": F(7), "d": F(3)}) == 5
+    assert "(a, b): certified fixed-support atlas" in derivation.coupled[str(variable)]
+    assert "(c, d): sampled-on-budget: budget exhausted after 0 work units" in derivation.coupled[str(variable)]
+
+
 def test_coupled_piece_slopes_remain_exact_above_denominator_64(monkeypatch):
     from types import SimpleNamespace
 

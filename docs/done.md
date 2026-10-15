@@ -3,7 +3,11 @@
   all upper bounds prove vanishing, while attained alternatives prove and enforce nondegeneracy. Parameter and
   composite reads remain open.
 
-- **P0.10.1 exact regional coupling (2026-10-15).** Parametric families now check finite, infeasible, unbounded, and disjunctive regions with exact lexicographic comparisons and total-work budgets. Symbolically distinct fixed-support component maps are adopted; other cases are explicitly sampled-on-budget.
+- **P0.10.1 exact regional coupling (2026-10-15).** Parametric families check finite, infeasible, unbounded, and nested
+  disjunctive regions with exact lexicographic comparisons; malformed certificate regions and split forms are
+  diagnostics, not solver inputs, including invalid tree-node types and non-integer leaf references. The immutable
+  model, shared affine operations and budget exception, verification, and exploration have explicit module boundaries.
+  Exact and sampled components compose per variable; sampled diagnostics distinguish budget, support, and representation fallbacks.
 
 - **Sampled-rule verification hardening (2026-10-15).** Every sampled-rule certificate now reproduces the complete
   returned rule vector and rechecks its gradient samples; exact finite differences are retained, failed sampling grids
@@ -29,6 +33,37 @@
 - **P0.10.1 piecewise representation (2026-10-12).** `Envelope` represents max-of-min scales and supports exact
   algebra and comparison. Finite-ray projection checks are sampled regressions, while certified coupled-rule
   discovery remains open in `todo.md` P0.10.1.
+
+- **P0.10.8 capture structure (2026-10-15).** Normalised residual capture uses the derived learned-step scale and
+  branch-minus-stream law before renormalisation. Joint sign symmetry and a width-uniform lower sample-energy bound
+  preserve a diffuse law; a mean-carrying law remains unknown. Rule-B and depth-support premises remain open.
+
+- **P0.10.3 reductions (2026-10-15).** Feature means and sums use measured fixed-linear-map rules and execute through
+  permuted layouts with either `keepdim` setting; position means accept verified multi-axis layouts, and an unchanged
+  explicit dtype is exact.
+
+- **P0.10.3 unfold (2026-10-15).** `F.unfold`, `nn.Unfold` and `Tensor.unfold` carry runtime extent lineage and tap
+  features; covariance statistics remain open.
+
+- **P0.10.3 sparse embeddings and scalar parameter storage (2026-10-15).** Sparse embedding gradients compare
+  numerically through tracing and reject at EngineOptimizer pending an update rule; scalar gain and lerp parameters
+  retain zero-dimensional or singleton PyTorch storage through execution and parameter groups.
+
+- **P0.11.3 initialized cross-entropy gain lr (2026-10-15).** A small-ball argument gives an $O_p(n^{-1/3})$
+  sign-flip bound and an $O_p(\eta n^{-1/6}\sqrt{\log n})$ effect. Fresh first-step Adam counterfactuals show the
+  hidden, logit, and linearization remainders vanish at their measured finite-width rates, consistent with but not a
+  verification of the proved bound.
+
+- **Depth-tied capture obstruction (2026-10-15).** For every nonzero matrix and nonnegative damping, the executed
+  five-step shared Muon direction descends on the sum of use gradients `-G` and `2G` while ascending at the first;
+  P0.10.8(g)'s graph-to-transport step remains open.
+
+- **P0.10.3 separate attention projections (2026-10-15).** Unequal query/key/value feature widths and the shared
+  packed bias's three slices execute exactly in GraphModel at both widths and layouts; primitive run and TP limit
+  values and gradients are checked at both widths.
+
+- **P0.10.3 eval BatchNorm (2026-10-15).** BatchNorm1d/2d running statistics execute from each concrete stack
+  member's registered buffers across changed widths and runtime position extents; differing fixed eps literals reject.
 
 - **P0.10.8 capture certificates, partial (2026-10-14).** Ordinary residual and stream capture joins are scale-aware,
   with a growing-depth dominated-mean regression; diffuse obstructions are reported only as conditional alternatives,

@@ -22,9 +22,15 @@ depth slope about -0.51, so it contradicts the corrected derived rule rather tha
 source of the rule. The exact derivation golden and LoRA smoke regressions delimit the claim that other covered reads
 do not vanish. Composite reads (the normalised residual lerp) and parameter reads remain open.
 
+## 2026-10-15 — Mixed coupling certificates compose
+
+Per-variable rules retain every disconnected exact or sampled component, with each fallback reason attached to its
+component. This changes the synthetic mixed-component fixture that dropped its sampled coupling; support-changing and
+unrepresentable components remain sampled.
+
 ## 2026-10-15 — Regional coupling certificates are conditional on the encoded family
 
-A completed regional atlas now replaces ray fitting when its symbolic map differs from the per-axis product; malformed certificates report verifier problems. Certification covers one encoded fixed-support axis component. Support-changing faces and cross-component composition remain unverified, and exhausted or unrepresentable atlases are labelled sampled-on-budget. The narrow-cone regression changes the synthetic coupled rule that the old `{0,1,2}` adoption grid missed; frontier replicas were not used to establish this result.
+A completed fixed-support component atlas replaces ray fitting when its map is representable. Budget exhaustion, support changes, and unrepresentable maps fall back to sampling with distinct labels; cross-component composition is checked only on sampled rays.
 
 ## 2026-10-15 — The exact norm minimum works with piecewise scales
 
@@ -80,20 +86,8 @@ Open: the share between the axes (the jump itself).
 
 ## 2026-10-14 — Normal form without a Cartesian search
 
-`Envelope` comparison decided min F > max_k min H_k by searching every choice of one member per H_k: up to
-103,079,215,104 choices on DeepSeek-V4 / Muon (28 groups, 60 monomials, 4 axes), refused past 65,536, so the frontier
-replicas' shares fell back to bounds. Exact replacement, polynomial for a fixed number of axes d:
-- the violating rays form an open set, so one exists iff one exists where every H_k has a unique minimiser;
-  branching on that strict minimiser makes the partial choices disjoint open cones of the arrangement of the
-  hyperplanes m = h, at most O(N^(d-1)) for N hyperplanes, each visited node one LP;
-- the LP is the matrix game max over the simplex of min_r r . w, an integer-preserving simplex on d tableau rows whose
-  answer is checked either way (the ray on every row, or a Gordan certificate y >= 0, y . rows <= 0); Bland's rule
-  visits each basis once, so its pivots are polynomial for fixed d;
-- the normal form inserts groups one at a time against the kept irredundant set, so each check is against the output
-  so far, not all groups.
-DeepSeek-V4 / Muon's captured instance: 7 groups kept, 351 LPs, 0.06 s (was: refused; uncapped, not finished).
-`Envelope + Envelope` keeps only the pairs of groups that attain the sum on an open set (`_summands`) before the normal
-form. Per-replica work: the PR description.
+Envelope comparison now uses exact arrangement cells and certified fixed-dimensional LPs; the captured DeepSeek-V4 /
+Muon case keeps 7 groups after 351 LPs (0.06 s).
 
 ## 2026-10-14 — Coupled rules are sampled, not exact
 
@@ -103,6 +97,60 @@ where another piece binds would be missed. Its rules are returned as sampled: ce
 solve's recorded evaluation (`_verify_gradients`). A sampled rule whose exact evaluation adds an issue is not returned:
 the per-axis product is kept and `Derivation.joint_optimality_unchecked` names it. This supersedes the 2026-10-12
 reading that finite-ray reconstruction established coupled rules on every ray.
+
+## 2026-10-15 — Joint symmetry preserves diffuse capture under RMS renormalisation
+
+Correction to the entry below: its example was low-rank and did not satisfy the diffuse premise. Joint sign symmetry
+makes the mean after even RMS rescaling exactly zero, and a width-uniform lower sample-energy bound transfers the
+covariance operator bound. Thus RMS renormalisation preserves `DIFFUSE` under the clarified premise; `MEAN` remains
+`UNKNOWN`. A full-rank diffuse family with only marginal coordinate symmetry gains a constant mean-energy share, so
+the joint premise is necessary.
+
+## 2026-10-15 — Sample-wise RMS renormalisation does not preserve diffuse capture
+
+A sample-wise positive RMS factor can correlate with direction, so an exactly centred diffuse population can acquire
+a leading mean after renormalisation. Normalised-residual capture therefore maps both `DIFFUSE` and `MEAN` to `UNKNOWN`
+unless a quantitative premise controls the resulting population mean.
+
+## 2026-10-15 — Normalised residual capture depends on alpha and subtraction
+
+Normalised residual capture propagates `alpha * (branch - stream)` before renormalisation; dominance and cancellation
+determine the joined law.
+
+## 2026-10-15 — Feature reductions inherit fixed-linear-map scaling
+
+Let N be the product of the reduced feature extents. Under the fixed-linear-map coordinate-independence reading, a
+mean has coefficients 1/N, so its forward scale contracts by N^-1/2 and its per-coordinate VJP by N^-1. A sum has
+unit coefficients, so its forward scale grows by N^1/2 and its VJP is unchanged. Keeping size-one output axes does
+not change these rules.
+
+## 2026-10-15 — Cross-entropy gain-lr correction leaves trained weights open
+
+For fixed-output cross-entropy with $R_{ij}=\Theta(n^{-1})$, initialized logits and the softmax-cotangent correction
+are $O_p(n^{-1/2})$.  Conditional on $R$, $\|R^Ta_0\|_2=\Theta_p(n^{-1/2})$ gives the required Gaussian small-ball
+bound for the weight-independent cotangent $a_0$.  Writing the coupled gain cotangent as $q=q_0+e$, the operator
+bounds give $\|e\|_2=O_p(n^{-1})$; thresholding at $n^{-4/3}$ proves an $O_p(n^{-1/3})$ sign-flip fraction, not the
+previously claimed $O_p(n^{-1/2})$.  For Gaussian normalized inputs,
+$\|\hat x\|_\infty=O_p(\sqrt{\log n})$, so bounded $W$ and scaled $R$ operators make the resulting hidden-RMS, logit,
+and loss-linearization errors $O_p(\eta n^{-1/6}\sqrt{\log n})$.  Constant gain lr therefore retains the initialized
+$\Theta(\eta)$ scales under the prior nondegeneracy premise, with actual loss descent only for sufficiently small
+$\eta$.
+
+For $W_T=W_0+\Delta W$, $R_T=R_0+\Delta R$, and $a_T=\operatorname{softmax}(R_TW_Th)-e_y$, the exact difference from
+$q_0=W_0^TR_0^Ta_0$ contains $\Delta W^TR_T^Ta_T$ and the corresponding readout and cotangent terms.  The engine's
+finite-step operator sizes bound each only at $O_p(n^{-1/2})$, the order of $q_0$ itself.  Low rank does not control
+this adaptive projection: a rank-one, bounded-operator $\Delta W$ can cancel $q_0$.  Moreover, entrywise Adam does not
+preserve the rank of a batch gradient.  A trained-weight result therefore needs anti-concentration and nonvanishing
+weighted-$\ell_1$ alignment for the trained cotangent, not operator-size or rank bounds alone.  The trained-weight and
+$R_{ij}=\Theta(n^{-1/2})$ cases remain open.
+
+## 2026-10-15 — Depth-tied capture needs a shared-update cone
+
+Depth tying supplies corresponding syntactic use sites, one shared tensor, and one accumulated update; it does not
+make activation values or downstream Jacobian transport identical across depth. A formal nonzero-sum example for the
+executed Muon direction shows that summed-gradient descent can coexist with ascent at one use. Per-use capture remains
+undetermined pending a repeated-block value/Jacobian transport lemma implying a cone, bounded variation, or a Holder
+depth field at the engine-derived residual exponent.
 
 ## 2026-10-14 — Conditional capture alternatives do not change coefficients
 
