@@ -48,7 +48,9 @@ MODELLED_KINDS = {"linear", "bias", "act", "norm", "add", "gain", "lerp", "offse
                   "reshape", "expand", "concat", "contract", "softmax", "attend", "residual", "dropout",
                   "depth_stack", "stop_gradient", "keymask", "pool", "depth_push", "depth_read", "mix",
                   "grouped", "shortconv", "sink_softmax", "route", "sinkhorn", "delta_rule", "hyper_residual"}
-NOT_MODELLED_BRANCHES = {"KEYMASK_VISIBLE_COUNTS"}
+# claims the model does not read: an unmodelled branch, and one read at build time (`Sinkhorn.mixing_bound`'s column
+# defect, which reaches the model as `hyper_residual`'s encoded `defect`)
+NOT_MODELLED_BRANCHES = {"KEYMASK_VISIBLE_COUNTS", "SINKHORN_EXECUTED"}
 # The registered kinds and activations the Lean rule model does not cover yet: an explicit, reviewed gap (docs/todo.md
 # P0.8.1), not a silent one. Shrink these as the model grows; a new primitive or activation must be added to the model
 # or listed here (test_every_kind_is_modelled_or_listed).
@@ -201,7 +203,21 @@ _ERROR = ("an error path (the rule raises: no part of a concatenation dominates 
           "recorded as queries, and the model's `concatTotal` throws the same way")
 _NO_DECAY_GAP = "every shipped gate leaves growing memory unresolved"
 
+_MIX_FIXED_SUM = ("todo, Open mHC: the rule model lacks `mix`'s fixed-sum change path (weights from an "
+                  "exact-column-sum producer acting on copies), so a query there could not be compared")
+
 UNEXERCISED_BRANCHES = {
+    ("tensor_engine/primitives/mix.py", "Mix.delta", "if", "seen is None", "false"): _MIX_FIXED_SUM,
+    ("tensor_engine/primitives/mix.py", "_seen", "if", "ctx.channel == rules.Channel.DEVIATION", "false"):
+        _MIX_FIXED_SUM,
+    ("tensor_engine/primitives/mix.py", "_seen", "if", "ctx.channel == rules.Channel.DEVIATION", "true"):
+        _MIX_FIXED_SUM,
+    ("tensor_engine/primitives/mix.py", "_seen", "if", "len(over) != 1 or not _fixed_sums(op)", "false"):
+        _MIX_FIXED_SUM,
+    ("tensor_engine/primitives/mix.py", "_seen", "ifexp", "ctx.deviation_axis == over[0].name", "false"):
+        _MIX_FIXED_SUM,
+    ("tensor_engine/primitives/mix.py", "_seen", "ifexp", "ctx.deviation_axis == over[0].name", "true"):
+        _MIX_FIXED_SUM,
     ("tensor_engine/rules.py", "_prune.le", "if", "isinstance(diff, Affine)", "true"): _LP,
     ("tensor_engine/rules.py", "_prune.le", "if", "diff.coeffs", "true"): _LP,
     ("tensor_engine/rules.py", "_prune.le", "if", "diff.coeffs", "false"): _LP,

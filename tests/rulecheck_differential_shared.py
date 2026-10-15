@@ -120,19 +120,6 @@ def growing_mix_graph() -> Graph:
     return g
 
 
-def growing_hyper_residual_graph() -> Graph:
-    g = Graph()
-    n, d = g.dim("streams", heads=1), g.dim("features", width=1)
-    stream = g.stream(g.input("stream_input", (n, d), encoding="dense"), "stream",
-                      depth=Mono.of(depth=1))
-    logits = g.input("logits", (n, n), encoding="dense")
-    mixing = g.sinkhorn(logits, n, n, "mixing")
-    write = g.input("write", n, encoding="dense")
-    branch = g.input("branch", d, encoding="dense")
-    g.loss(g.hyper_residual(stream, mixing, write, branch, "residual", scale=Mono()))
-    return g
-
-
 def same_qk_delta_rule_graph() -> Graph:
     """A delta rule whose identical q/k tensor contracts over a growing key dimension."""
     g = Graph()
@@ -285,11 +272,12 @@ GRAPHS = {
     "frontier_shortconv_growing_zero": lambda: growing_shortconv_graph(zero_init=True),
     "frontier_sink_softmax": sink_softmax_graph,
     "frontier_sink_softmax_growing_random": growing_sink_softmax_graph,
+    # copies (`copies`): the deviation channel, a residual and a stream on a copy axis
+    "frontier_gated_broadcast": lambda: M.gated_residual(broadcast=True),
     "frontier_route": route_graph,
     "frontier_route_unnormalized": lambda: route_graph(normalize=False),
     "frontier_sinkhorn": sinkhorn_graph,
     "frontier_delta_rule": delta_rule_graph,
-    "frontier_hyper_residual": hyper_residual_graph,
     **SHARED_GRAPHS,
 
     # depth-tied blocks (the `dt` assumption: coherent forward bound, delta and tied gradient) and the sum over expand copies
@@ -418,6 +406,7 @@ def _op_fields(op) -> dict:
         f[key] = _o(at[key]) if key in at else "_"
     f["top"] = _o(at.get("top"))
     f["rows"] = _m(getattr(at["rows"], "size", at["rows"])) if at.get("rows") is not None else "_"
+    f["positive_eps"] = "1" if op.kind == "sinkhorn" and at.get("eps", 0) > 0 else "0"
     f["block"] = _m(at["block"].size) if at.get("block") is not None else "_"
     if op.kind == "depth_push":
         start = stack_start(op.inputs[0])
@@ -425,6 +414,7 @@ def _op_fields(op) -> dict:
     elif op.kind == "depth_read":
         f["depth"] = _m(stack_depth(op.inputs[0]))
     f["summed"] = _m(mix_summed(op)) if op.kind == "mix" else "_"
+    f["targets"] = _m(total_size(at["targets"])) if op.kind == "mix" and at.get("targets") else "_"
     f["kernel"] = _m(at["kernel"].size) if op.kind == "shortconv" else "_"
     f["group"] = _m(p.group) if op.kind == "grouped" else "_"
     f["support"] = _o(at.get("support")) if op.kind in {"linear", "grouped"} else "_"
@@ -436,9 +426,11 @@ def _op_fields(op) -> dict:
     f["erase"] = "1" if at.get("erase") else "0"
     f["scalar_decay"] = "1" if op.kind == "delta_rule" and "decay" in at["slots"] and \
         op.inputs[at["slots"].index("decay")].dims != op.inputs[0].dims else "0"
-    f["copies"] = "1" if at.get("copies") else "0"
     f["stream_size"] = _m(op.inputs[0].dims[0].size) if op.kind == "hyper_residual" else "_"
     f["feature_size"] = _m(total_size(op.inputs[0].dims[1:])) if op.kind == "hyper_residual" else "_"
+    f["defect"] = _o(at.get("defect")) if op.kind == "hyper_residual" else "_"
+    f["mixing_deviation"] = "1" if op.kind == "hyper_residual" and at.get("mixing_deviation") else "0"
+    f["stream_axis"] = op.inputs[0].dims[0].name if op.kind == "hyper_residual" else "-"
     if op.kind not in {"linear", "grouped"} or at.get("support_over") is None:
         f["routed_group"] = "0"
         f["routed_output"] = "_"
@@ -469,9 +461,12 @@ class _Context:
     """A standalone rule context: the channel, the resolved multiplier, the exact input scale and the assumptions
     of one call; it records the rule's `require_le` and `emit` calls."""
 
-    def __init__(self, assumptions, channel="shared", factor=None, exact=None):
+    def __init__(self, assumptions, channel="shared", factor=None, exact=None,
+                 deviation_axis="", deviation=None):
         self.assumptions, self.channel, self._factor, self._exact = assumptions, channel, factor, exact
         self.requires, self.emits = [], []
+        self.deviation_axis = deviation_axis
+        self._deviation = deviation
 
     def require_le(self, expr, bound, why):
         self.requires.append((expr, bound))
@@ -489,6 +484,9 @@ class _Context:
         if self._factor is None:
             raise KeyError("factor")
         return self._factor
+
+    def deviation(self, tensor, axis):
+        return [self._deviation] if axis == self.deviation_axis and self._deviation is not None else None
 
 
 def _expected(terms, requires=(), emits=()):
@@ -519,16 +517,17 @@ def _axes(op, *monos) -> list[str]:
     return sorted(found)
 
 
-def _call(impl: dict, fn: str, op, xs, dxs, g, p, factor, exact, a, channel):
+def _call(impl: dict, fn: str, op, xs, dxs, g, p, factor, exact, a, channel,
+          deviation_axis="", deviation=None):
     """One query line and its expected answer: the rule `fn` of rules.py (``impl[fn]``) called on these inputs."""
     has_factor = "factor" in op.attrs
     fields = {**_op_fields(op), **_assumption_fields(a), "xs": _l(xs)}
     try:
         # the rule runs inside `window()`: the branches taken here are the ones the comparison exercises
         if fn in ("forward", "delta"):
-            ctx = _Context(a, channel, factor if has_factor else None, exact)
+            ctx = _Context(a, channel, factor if has_factor else None, exact, deviation_axis, deviation)
             fields.update(_param_fields(p), channel=channel, factor=_o(factor if has_factor else None),
-                          exact=_o(exact))
+                          exact=_o(exact), deviation_axis=deviation_axis or "-", deviation=_o(deviation))
             if fn == "forward":
                 with window():
                     out = impl["forward"](op, xs, p, ctx)
@@ -646,6 +645,8 @@ def _sweep_query(args) -> tuple[str, tuple]:
         solve.evaluate(*args)
     finally:
         solve._propagate = real
+    # the last round of `solve._sweep`: the changes' convergence at the copies' final deviations
+    calls = [c for c in calls if c[1].deviations is calls[-1][1].deviations]
     scales, ctx, streams_in, (fwd, change, updated) = calls[-1]
     inputs = [t for t in graph.tensors.values() if t.producer is None]
     order = inputs + [op.output for op in graph.ops]
@@ -1232,13 +1233,14 @@ def test_pool_delta_sees_logits_or_bias_change_without_values_change(dxs, p, mon
     assert _mismatches(_direct_pool_queries(dxs, p, assumptions))
 
 
-def _direct_query(graph, kind, fn, xs, *, dxs=None, p=None, assumptions=None, channel="shared") -> dict:
+def _direct_query(graph, kind, fn, xs, *, dxs=None, p=None, assumptions=None, channel="shared",
+                  deviation_axis="", deviation=None, expected_error=False) -> dict:
     """One nondegenerate primitive query, without relying on the solver's selected scales."""
     op = next(op for op in graph.ops if op.kind == kind)
     a = assumptions or Assumptions()
     q, expected = _call({fn: getattr(rules, fn)}, fn, op, xs, dxs, Mono.of(batch=Fraction(-1, 7)), p,
-                        Mono.of(depth=Fraction(-1, 11)), None, a, channel)
-    assert expected != ERROR
+                        Mono.of(depth=Fraction(-1, 11)), None, a, channel, deviation_axis, deviation)
+    assert (expected == ERROR) == expected_error
     return {q: expected}
 
 
@@ -1263,47 +1265,51 @@ def _frontier_variant_queries() -> dict:
             queries.update(_direct_query(graph, "delta_rule", "delta", xs, dxs=dxs,
                                          assumptions=assumptions))
 
-    graph = growing_hyper_residual_graph()
-    op = next(op for op in graph.ops if op.kind == "hyper_residual")
-    op.attrs["copies"] = False
-    xs = [Mono.of(width=Fraction(i, 8)) for i in range(1, 5)]
-    init = Assumptions(gradient_scale="init")
-    queries.update(_hyper_branch_gradient_queries())
-    for index in range(len(xs)):
-        dxs = [None] * len(xs)
-        dxs[index] = Mono.of(batch=Fraction(index + 1, 10))
-        queries.update(_direct_query(graph, "hyper_residual", "delta", xs, dxs=dxs, assumptions=init))
+    queries.update(_hyper_residual_queries())
+
     return queries
 
 
-def _hyper_branch_gradient_queries():
-    graph = growing_hyper_residual_graph()
-    xs = [Mono.of(width=Fraction(i, 8)) for i in range(1, 5)]
+def _hyper_residual_queries() -> dict:
+    """Exact (eps = 0) and executed (eps > 0, a column defect) mixing with an explicit stream deviation, in the shared
+    and the geometric-memory deviation channel."""
     queries = {}
-    for mode, stream_gain in (("init", "1/2"), ("training", 1)):
-        result = _direct_query(graph, "hyper_residual", "backward", xs,
-                               assumptions=Assumptions(gradient_scale=mode))
-        query, answer = next(iter(result.items()))
-        assert " stream_size=heads:1 " in query
-        # Sum of n weighted gradients: sqrt(n) at init, n in training.
-        assert answer[0][3] == Mono.of(width="3/8", batch=Fraction(-1, 7),
-                                       depth=Fraction(-1, 11), heads=stream_gain)
-        queries.update(result)
+    xs = [Mono.of(width=Fraction(-1, 5)), Mono(), Mono.of(depth=Fraction(-1, 7)),
+          Mono.of(width=Fraction(1, 9))]
+    dxs = [Mono.of(batch=Fraction(-1, 3)), Mono.of(width=Fraction(-2, 7)), None, None]
+    for eps in (0.0, 1e-6):
+        graph = hyper_residual_graph(eps=eps)
+        axis = next(op for op in graph.ops if op.kind == "hyper_residual").inputs[0].dims[0].name
+        # both changes, the stream's only and the mixing's only
+        for changes in (dxs, [dxs[0], None, None, None], [None, dxs[1], None, None]):
+            for channel in ("shared", "deviation"):
+                queries.update(_direct_query(graph, "hyper_residual", "delta", xs, dxs=changes, channel=channel,
+                                             deviation_axis=axis, deviation=Mono.of(depth=Fraction(-3, 8)),
+                                             expected_error=eps > 0 and channel == "deviation"))
+            queries.update(_direct_query(graph, "hyper_residual", "delta", xs, dxs=changes))
+        for scale in ("init", "training"):
+            queries.update(_direct_query(graph, "hyper_residual", "backward", xs,
+                                         assumptions=Assumptions(gradient_scale=scale)))
+        # a deviation along another copy axis takes the depth-summed path
+        queries.update(_direct_query(graph, "hyper_residual", "delta", xs, dxs=dxs, channel="deviation",
+                                     deviation_axis="d", deviation=Mono.of(depth=Fraction(-3, 8))))
     return queries
-
-
-def test_hyper_residual_branch_gradient_rejects_always_coherent(monkeypatch):
-    from tensor_engine.primitives import hyper_residual
-
-    _hyper_branch_gradient_queries()
-    monkeypatch.setattr(hyper_residual, "WEIGHTED_SUM_ORTHOGONAL", hyper_residual.WEIGHTED_SUM_COHERENT)
-    with pytest.raises(AssertionError):
-        _hyper_branch_gradient_queries()
 
 
 @requires_lean
-def test_hyper_residual_growing_branch_gradients_match_model():
-    assert not _mismatches(_hyper_branch_gradient_queries())
+def test_hyper_residual_delta_reads_the_deviation_and_the_defect(monkeypatch):
+    """Lean's model matches the mixing change's action on the stream's deviation and, with a column defect, on its mean;
+    the contract rejects reading the change on the whole stream."""
+    assert not _mismatches(_hyper_residual_queries())
+    real = rules.delta
+
+    def without_deviation(op, xs, dxs, p, ctx):
+        if op.kind == "hyper_residual":
+            ctx._deviation = None
+        return real(op, xs, dxs, p, ctx)
+
+    monkeypatch.setattr(rules, "delta", without_deviation)
+    assert _mismatches(_hyper_residual_queries())
 
 
 @requires_lean
@@ -1669,11 +1675,11 @@ def test_attribute_discovery_query_paths_cover_corpus_assumptions():
     queries, _, _, calls = _attribute_corpus()
     assert _attribute_corpus() is _attribute_corpus()
     assert collected()[0] is queries
-    assumptions = [args[-2] for args, _ in calls]
+    assumptions = [args[9] for args, _ in calls]            # `_call`'s positional assumptions and channel
     assert {a.gradient_scale for a in assumptions} >= {"init", "training"}
     assert any(rank != USES_RANK for a in assumptions for _, rank in a.update_ranks)
     assert any(rank == USES_RANK for a in assumptions for _, rank in a.update_ranks)
-    assert {args[-1] for args, _ in calls if args[1] == "delta"} == set(rules.Channel)
+    assert {args[10] for args, _ in calls if args[1] == "delta"} == set(rules.Channel)
 
 
 @pytest.mark.slow
@@ -1704,8 +1710,9 @@ def _attribute_encoding_witnesses():
     values = {
         "per": ("coordinate", "example"), "normalized": (False, True), "normalize": (False, True),
         "fn": ("identity", "sigmoid"), "norm_kind": ("rms", "l2"),
+        "eps": (0.0, 1e-6),
         "batched": (False, True), "transpose": (False, True), "erase": (False, True),
-        "copies": (False, True),
+        "mixing_deviation": (False, True),
         "slots": (("q", "k", "v", "beta", "decay"), ("q", "k", "v", "decay", "beta")),
     }
     fields = {"support_over": "routed_output", "over": "over"}
@@ -1740,25 +1747,28 @@ def _attribute_encoding_witnesses():
                         continue
                     pair = (None, op.param.out_dims[0])
                     owner.attrs["support"] = Mono()
-                elif attr in {"over", "kernel", "block", "rows"}:
+                elif attr in {"over", "kernel", "block", "rows", "targets"}:
                     pair = (graph.dim(f"encoding_a_{len(graph.dims)}", width=1),
                             graph.dim(f"encoding_b_{len(graph.dims)}", width=3))
                 else:
                     pair = values.get(attr, (Mono(), Mono.of(width=1)))
-                if attr == "over":
+                if attr in {"over", "targets"}:
                     pair = tuple((value,) for value in pair)
                 calls = []
                 for value in pair:
                     owner.attrs[attr] = value
                     calls.append(_call(*args))
-                if calls[0][1] == calls[1][1] or ERROR in (calls[0][1], calls[1][1]):
+                if calls[0][1] == calls[1][1] or (ERROR in (calls[0][1], calls[1][1]) and
+                                                   attr not in {"eps", "mixing_deviation"}):
                     continue
                 field = fields.get(attr, attr)
+                if attr == "eps" and op.kind == "sinkhorn":
+                    field = "positive_eps"
                 if attr == "over" and op.kind == "mix":
                     field = "summed"
                 encoded = []
                 for value in pair:
-                    if attr in {"over", "kernel", "block", "rows", "support_over"}:
+                    if attr in {"over", "kernel", "block", "rows", "support_over", "targets"}:
                         if isinstance(value, tuple):
                             size = total_size(value)
                         else:
@@ -1774,6 +1784,8 @@ def _attribute_encoding_witnesses():
                         encoded.append("|".join(value))
                     else:
                         encoded.append(value)
+                if attr == "eps" and op.kind == "sinkhorn":
+                    encoded = ["0", "1"]
                 witnesses[key] = (args, owner, owner.attrs.copy(), attr, pair, field, encoded)
             finally:
                 owner.attrs.clear()
@@ -2032,7 +2044,7 @@ def test_finite_rank_helper_attribute_read_fails_encoding_coverage(monkeypatch, 
     key = ("linear", "helper_finite_rank")
     assert key in witnesses
     args = witnesses[key][0]
-    assert dict(args[-2].update_ranks)[args[2].param.name] != USES_RANK
+    assert dict(args[9].update_ranks)[args[2].param.name] != USES_RANK
     with pytest.raises(AssertionError, match="helper_finite_rank"):
         _assert_attribute_encoding({key: witnesses[key]})
 
@@ -2094,7 +2106,7 @@ def test_every_attribute_witness_pair_is_consumed_by_protocol():
     """The executable must preserve every attribute-only difference in Python's answers."""
     pairs = list(_attribute_witness_calls(_attribute_encoding_witnesses()))
     queries = [query for _, calls in pairs for query, _ in calls]
-    answers = [_parse_answer(line) for line in _run_lean(queries)]
+    answers = [ERROR if line.startswith("error ") else _parse_answer(line) for line in _run_lean(queries)]
     for i, (key, calls) in enumerate(pairs):
         actual = answers[2 * i:2 * i + 2]
         expected = [answer for _, answer in calls]

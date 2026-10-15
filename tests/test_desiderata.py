@@ -411,19 +411,19 @@ def test_an_imposed_alpha_below_one_is_not_absorbed_by_block_init(alpha):
 def test_no_desideratum_is_imposed_through_a_rule_that_reads_an_unattained_claim():
     """The desiderata are lower bounds. `SINKHORN_STEP_DERIVATIVE` is an upper bound that is not attained for streams that
     are copies (`Claim.unattained`, the deviations of hyper_residual's conformance case), so none is imposed through
-    the Sinkhorn op: the mixing stays lazy under mHC and its logits are not required to be Theta(1). Enforcing them
-    anyway (the claim marked attained here) moves the residual multiplier to L^-3/2, and the measured stream changes
-    then do not follow (`tests/test_conformance.py`, the hyper_residual case)."""
+    the Sinkhorn op (B stays exempt). The mixing is not lazy anyway: its change acts on the streams' contracted
+    deviation (`copies`, claims.HYPER_STREAM_DEVIATION), so its gates' rules make it Theta(1), and enforcing the
+    desideratum (the claim marked attained here) changes nothing: the residual multiplier stays L^-1."""
     from dataclasses import replace
     from tensor_engine.primitives import sinkhorn
     from tensor_engine.primitives.hyper_residual import conformance_graph
     d, off = derive_for(conformance_graph(), ADAM), derive_for(conformance_graph(), ADAM, OFF)
     assert _same_rules(d, off) and d.factors["res"] == Mono.of(depth=-1)
-    assert "B" in d.lazy() and d.unmet() == {} and d.degenerate() == {} and d.exempt == ("B",)
+    assert d.lazy() == {} and d.unmet() == {} and d.degenerate() == {} and d.exempt == ("B",)
     attained = replace(sinkhorn.SINKHORN_STEP_DERIVATIVE, unattained="")
     with mock.patch.object(sinkhorn, "SINKHORN_STEP_DERIVATIVE", attained):
         forced = derive_for(conformance_graph(), ADAM)
-    assert forced.factors["res"] == Mono.of(depth="-3/2") and forced.lazy() == {}
+    assert forced.factors["res"] == Mono.of(depth=-1) and forced.lazy() == {}
 
 
 def test_attainment_is_read_from_claims_not_from_primitives():

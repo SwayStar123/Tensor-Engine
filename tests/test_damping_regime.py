@@ -105,7 +105,6 @@ def test_registered_cli_runs_real_configurations_and_fails_false_supported_crite
         ("P2.1", "qk_norm", 1, 1, "UNEXPECTED-PASS"),
         ("P2.2", "qk_norm", 1, 1, "NOT_EVALUATED"),
         ("P2.4", "qk_norm_untied", 1, 0, "EXPECTED-FAIL"),
-        ("P3.2", "deepseek_v4", 3, 0, "EXPECTED-FAIL"),
     ],
 )
 def test_registered_cli_exercises_real_case_and_optimizer_wiring(
@@ -139,6 +138,14 @@ def test_registered_cli_exercises_real_case_and_optimizer_wiring(
     if expected_outcome != "NOT_EVALUATED":
         assert "needs step" not in output
     assert set(json.loads(result.read_text())["registered"]) == {prediction}
+
+
+def test_registered_deepseek_case_reports_undetermined_sinkhorn_scale(monkeypatch):
+    monkeypatch.setattr(damping_regime, "REGISTERED", {"P3.2": damping_regime.REGISTERED["P3.2"]})
+    with pytest.raises(ValueError, match=r"forward scale is undetermined for positive eps.*entry bound"):
+        damping_regime.main([
+            "--case", "deepseek_v4", "--ratios", "0.5", "1", "2", "--seeds", "1", "--steps", "3",
+        ])
 
 
 def test_registered_outcome_marks_failures_and_unexpected_passes_for_nonzero_exit():

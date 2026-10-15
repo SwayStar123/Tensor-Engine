@@ -3,6 +3,36 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-14 — Zero-epsilon Sinkhorn annihilates source-constant cotangents
+
+The executed Sinkhorn's final column normalization has exactly unit column sums at zero epsilon, now proved directly
+for `Ops.sinkhorn`. Its backward copy rule therefore annihilates the source-constant cotangent whether the square
+matrix axes have distinct names or repeat one axis; other centered axes retain the full bound.
+
+## 2026-10-14 — Fixed Sinkhorn epsilon leaves growing-depth mHC undetermined
+
+The numeric epsilon executed by `torch_ops.sinkhorn` is constant across depth shapes; the former default L^-1 reading
+was not executed. The engine now records the constant scale and rejects nonconstant declarations. Its Lean theorem
+proves positivity and a column-defect bound for `Ops.sinkhorn`, but no quantitative entry floor for that iteration.
+Consequently the positive-epsilon deviation, geometric-memory rule, and growing-depth DeepSeek replica derivation are
+undetermined. Exact-column-sum (`eps = 0`) rules remain conditional on bounded logits; the traced replica still uses its
+default positive epsilon.
+
+## 2026-10-14 — The executed eps-final Sinkhorn: geometric copy memory, eps forcing and a leak
+
+`torch_ops.sinkhorn` ends on an eps-regularised column step, so its column sums are 1 - eta_k with
+eta_k = eps / (s_k + eps) >= eps / (n (1 + n eps) + eps) (Lean, on `Ops.sinkhorn` for every iters). With an entry floor
+delta, d(M^T X) <= (1 - n delta - eta_lo) d(X) + (eta_hi - eta_lo) |mean|: copy deviations keep geometric memory for
+every eps >= 0, plus an eps forcing from the mean; a mixing change reaches the mean only through eps-scaled column sums.
+The defect also leaks the copy-constant part by (1 - eta_lo)^L, so a fixed eps has no depth-uniform reading. Read
+within the budget eps L = O(1), the eps terms are one block's write, and the engine derives the mixing gates without
+their former L^-1/2 (unmeasured). Its rows are not normalised at finite iters (residual a constant of kappa and iters
+under bounded logits; 1e-17 at near-zero logits, 1e-4 at logit scale 3 with 20 iters), so a copy-constant cotangent
+reaches the streams unequally: the streams' centered gradient is the whole gradient, the mixing gates' is first order
+in the deviation (not second), and no gate keeps a copy-breaking onset deficit. The measured second-order Sinkhorn gate
+(slope -1.5) and step-1 deficits were near-converged, pre-asymptotic constants, as is a width-constant eps (an eps
+~ n^-1/4 gives the gates n^-3/4 at init). The external eleventh follow-up's exact-final-column bound is eta = 0.
+
 ## 2026-10-14 — α = ½ depth-coherence measurements are finite-range evidence
 
 Three-seed measurements through depth 128 do not establish a depth-uniform prefix or
@@ -340,6 +370,17 @@ in a folded storage. With `init_independent_of=("depth",)` the branch adds L^−
 gains L^−½: the CompleteP paper's α = ½ column and the external one-step boundary rates
 (`docs/research/hdepth_one_step.md`, fifth follow-up). The `deep_alpha_half` golden section and the external G0
 counterexample, which was posed on its rates, are therefore about α = 1, not the engine's α = ½ rule.
+
+## 2026-10-12 — Centered copy flow, Sinkhorn bounds, and transformed onset
+
+Finite nonnegative Sinkhorn products have a depth-uniform upper norm bound; matching lower and centered-deviation
+orders require zero epsilon and structural survival. Primitive-specific centered backward rules cover affine and
+bilinear ops, activations, and RMS normalisation; deterministic copy-indexed parameters remain exact until differing
+updates, whose first transformed onset is reported.
+
+Provenance: `python -m experiments.frontier_mhc_depth --depths 2,4,8,16,32 --out results/mhc_depth.jsonl`; the
+conformance graph and DeepSeek replicas matched the initial orders and V4.1's first-step deficit but refuted the
+predicted step-2 closure, leaving later onset undetermined.
 
 ## 2026-10-12 — Damped first steps: review correction
 

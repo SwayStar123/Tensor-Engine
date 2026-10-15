@@ -1,4 +1,10 @@
 # Done
+- **P0.5 copy-aware mHC foundations (2026-10-14).** Copy deviations and centered backward are in the IR; the executed
+  Sinkhorn's positivity, column defect and exact zero-epsilon column sums are proved. Its source-centered backward rule
+  covers distinct and repeated matrix axes. Fixed positive epsilon's forward scale and growing-depth
+  transfer are reported undetermined; the differential Lean model now mirrors those guards and the deviation input.
+  The quantitative entry floor and positive-epsilon replica rules remain open.
+
 - **P0.10.3 spatial extent transforms (2026-10-14).** Added fixed integer padding/cropping and nearest integer
   interpolation with exact execution and extent tracking; covariance-based statistics remain open.
 

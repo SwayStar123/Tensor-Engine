@@ -142,6 +142,19 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      Explain the tied-head `k_norm` first-update discrepancy under engine-scale damping (findings 2026-10-10).
    - Cloud wave 2 (T11, T12; `docs/done.md`: every primitive has a limit, the Monte Carlo residue is removed at its source and
      the null threshold derived, the four frontier replicas show no TP-larger row, the limit's per-step cost is constant). Open:
+     - derive the zero means the limit now resolves statistically (Stein / orthogonality facts: a gradient against the
+       activation it is a function of, a gradient orthogonal to a normalised input) as exact facts in the series, so the
+       resolution floor and `tp/nulltest.py` go away (a true mean below ~0.5 of the term's sd at V = 100 particles is read as
+       zero today). A 2026-10-08 attempt (branch `p0-5a-r3`, not merged) failed review three times; an exact zero must
+       be pointwise in the unreduced coordinates (not per contraction), annihilated algebraically before the VJP is
+       evaluated (never after rounding), and must keep eps-significant regimes (L2 with growing dimension; zero
+       slices) and unsupported statistics (`batch_positions`) on the executed path;
+     - the limit's backward pass differentiates at the leading-order inputs, so exact identities (a norm's radial gradient)
+       break at lower orders once a series has several: differentiate at the full series (or re-project) so first-block zeros
+       hold at every step. Parked 2026-10-14 after two rounds (branch `parked-tpfull-2026-10-14`): name-based suppression of
+       `first_block_null` gradients is wrong because a positive norm eps makes the first-block gradient genuinely nonzero;
+       needs the eps term carried through an exact primitive VJP (or suppression only at eps = 0), never a flush threshold;
+
      - zero means the limit still resolves statistically. Exact now (findings 2026-10-14 "A normaliser's radial
        identity makes weighted reads of its input exact"): a weighted sum's (mix, gain) weights against a normaliser of
        its output, with every radial-VJP combination retained in `WINDOW` for fixed-output norms. Epsilon radial terms
@@ -466,14 +479,25 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       configured eager routes reject until the graph represents them exactly;
     - hash routing (selection by a frozen token table) in the frontier replicas;
   - **Open, mHC:**
-    - track the streams' deviation scale in the IR (it tightens dM·dX and the read / mixing gradients, now measured
-      0.3-1.9 below the bound; T12 class A: the exact first-block zeros are derived by `onset.first_block_null`, the later
-      blocks' r^-1 read-gate gradient and the mixing gates' onset from update 2 are still the stated `DISTINCT_STREAMS`, P0.5);
-      the copy-aware rules (centered copy propagation, finite-Sinkhorn bounds) are parked on branch
-      `parked-mhc-2026-10-13` after 15 rounds: positive-ε Sinkhorn has no proven depth-uniform contraction, and every
-      attempt either assumed exact double stochasticity or aborted the DeepSeek replicas' derivation. Open: a sound representation and bound for the whole
-      executed map (`torch_ops.sinkhorn`, ending on an ε-regularised column step); the external bound (eleventh
-      follow-up, unverified) needs an exact final column step;
+    - the copy deviation is in the IR (`copies`) and the executed ε-final Sinkhorn is represented soundly (findings
+      2026-10-14). Open:
+      - prove a quantitative entry floor for `Ops.sinkhorn` under bounded logits, uniform in declared axes, before
+        restoring positive-epsilon geometric memory;
+      - re-enable the DeepSeek expert-exposure, Muon-gradient and mixing-depth replica assertions once that entry
+        floor lets the replicas derive; their prior error-only tests did not exercise the behaviours they named;
+      - represent an actually runtime-scaled Sinkhorn epsilon before deriving width or depth exponents; numeric epsilon
+        is fixed and makes growing-depth transfer undetermined;
+      - ops without a centered-backward rule bound centered gradients by the whole gradient (`rope`, attention, ...):
+        derive their own rules where the copies' symmetry tightens them;
+      - copy onset: optimizer state beyond the first sign / Adam step stays undetermined (both replicas refute the
+        init-scale closure); unify `onset._copies` with `copies.flows`;
+      - the measured copy-aware gradients (read gates n^-1, Sinkhorn gate n^-3/2, step-1 deficits) rest on near-unit
+        row sums and a small eps: declare the row residual's scale (iters ~ log of the axes) as eps's is, to derive them;
+      - `mix`'s fixed-sum change path and the combination logic of `copy_backward` (which overwrites gradients:
+        `sinkhorn`'s eps-scaled annihilation, `mix`'s rescaling shortcut, the centered overrides) are not in the Lean
+        rule model; `sinkhorn` is not marked equivariant, so its output deviates fully in the copy analysis;
+      - a width-constant eps (the default reading) moves init gradient exponents (gates n^-1 -> n^-1/2: an SGD lr
+        shift) through a 1e-6 term that crosses over near n ~ 1e12: report where an eps term sets an exponent;
     - single-pass mHC (a read with the previous sublayer's coefficients, across a block boundary);
     - `frontend.multiplier` along depth axes;
   - **Open, delta rule:**

@@ -1,35 +1,20 @@
-"""sinkhorn: the Sinkhorn-Knopp projection of exp(logits) onto doubly-stochastic matrices over two fixed dims.
-
-
-DeepSeek-style finite mHC projection: a softmax along the columns' dim (each row) plus eps, then normalising
-each column (dividing by its sum + eps), then ``iters - 1`` more (row, column) rounds, so it ends with a column
-normalisation: every column sums to 1 (up to eps), every row approximately. Uses: mHC's residual mixing (a
-doubly-stochastic matrix is an l2 contraction closed under products, `primitives.hyper_residual`), optimal-transport
-attention (Sinkformer-style doubly-stochastic weights) and balanced assignment matrices.
-
-Theory like softmax: the logits must be O(1) (bounded range); the entries are then Theta(1/n) (claims.SINKHORN_ENTRIES,
-two-sided) and the derivative ~ v/n (claims.SINKHORN_STEP_DERIVATIVE, an upper bound composed over the steps).
-"""
+"""Finite DeepSeek Sinkhorn ending in an epsilon-regularised column normalization."""
 from __future__ import annotations
 
 from .. import provenance, rules
 from ..assumptions import Stated
-from ..claims import SINKHORN_ENTRIES, SINKHORN_STEP_DERIVATIVE
+from ..claims import SINKHORN_ENTRIES, SINKHORN_EXECUTED, SINKHORN_STEP_DERIVATIVE
+from ..exponents import Mono, mono_max
 from ..graph import Dim, Graph, Tensor
-from .base import Primitive
+from .base import MixingBound, Primitive
 
 BOUNDED_LOGITS = Stated(
     "bounded sinkhorn logits",
-    "the logits' range over the matrix is O(1) (log kappa bounded independently of the scaling axes), so every entry "
-    "of the projection is Theta(1/n) (claims.SINKHORN_ENTRIES) and the derivative's constant C(kappa, iters) of "
+    "the logits' range over the matrix is O(1) (log kappa bounded independently of the scaling axes), so for zero "
+    "epsilon every entry of the projection is Theta(1/n) (claims.SINKHORN_ENTRIES) and the derivative's constant "
+    "C(kappa, iters) of "
     "claims.SINKHORN_STEP_DERIVATIVE is O(1); logits whose range grows (a sharpening assignment) make the entries "
     "and the derivative rules under-estimates")
-
-NEGLIGIBLE_EPS = Stated(
-    "negligible sinkhorn eps",
-    "the executed iteration adds eps (1e-6) to the first softmax and to every normaliser; the identities are exact "
-    "for eps = 0, and eps << 1 / (n kappa^2) is assumed (the entries' lower bound)")
-
 
 class Sinkhorn(Primitive):
     kind = "sinkhorn"
@@ -37,31 +22,37 @@ class Sinkhorn(Primitive):
         "the Sinkhorn projection is an iteration of row and column normalisations: its backward map has no "
         "Gaussian closed form (claims.SINKHORN_STEP_DERIVATIVE is an upper bound composed over the "
         "iterations)")
-    assumes = (BOUNDED_LOGITS, NEGLIGIBLE_EPS)
-    doubly_stochastic = True                # its output is a doubly-stochastic matrix (`primitives.hyper_residual`)
+    assumes = (BOUNDED_LOGITS,)
     built_gradient_order = None             # the bound does not determine the order at symmetric inputs
 
-    claims = ("SINKHORN_ENTRIES", "SINKHORN_STEP_DERIVATIVE")
+    claims = ("SINKHORN_ENTRIES", "SINKHORN_STEP_DERIVATIVE", "SINKHORN_EXECUTED")
 
     builders = ("sinkhorn",)
 
     @staticmethod
     def sinkhorn(graph: Graph, logits: Tensor, rows: Dim, cols: Dim, name: str, iters: int = 20,
                  eps: float = 1e-6) -> Tensor:
-        """Sinkhorn projection of exp(logits) over its last two dims ``(rows, cols)`` (of equal sizes), ``iters``
-        (row, column) rounds ending with a column normalisation (DeepSeek's mHC kernel)."""
+        """The executed projection of ``logits`` over its last two dims ``(rows, cols)`` (of equal sizes)."""
         if logits.dims[-2:] != (rows, cols):
             raise ValueError(f"sinkhorn {name}: {logits.name}'s last two dims must be {(rows, cols)}, not "
                              f"{logits.dims}")
         if rows.size != cols.size:
-            raise ValueError(f"sinkhorn {name}: a doubly-stochastic matrix needs rows and cols of one size")
+            raise ValueError(f"sinkhorn {name}: a square projection needs rows and cols of one size")
         if iters < 1:
             raise ValueError(f"sinkhorn {name}: iters must be >= 1")
+        if eps < 0:
+            raise ValueError(f"sinkhorn {name}: eps must be >= 0")
         return graph._op(Sinkhorn.kind, (logits,), logits.dims, name, rows=rows, cols=cols, iters=iters, eps=eps)
+
+    def stated(self, op, assumptions=None):
+        return self.assumes
 
     # ----- theory --------------------------------------------------------------------------------------------------
     def forward(self, op, xs, p, ctx):
         rules._bounded(ctx, op, xs[0], "input")
+        if op.attrs["eps"] > 0 and getattr(ctx, "required_output", True):
+            raise ValueError(f"sinkhorn {op.output.name}: forward scale is undetermined for positive eps because no "
+                             "axis-uniform entry bound for the executed projection is established")
         # entries in [1/(n kappa^2), kappa^2/n] for logits of range log kappa (claims.SINKHORN_ENTRIES)
         return SINKHORN_ENTRIES.exponent(size=op.attrs["rows"].size)
 
@@ -76,6 +67,44 @@ class Sinkhorn(Primitive):
     def backward(self, op, xs, g, p, factor, a):
         # the adjoint of the change map: the same bound
         return SINKHORN_STEP_DERIVATIVE.exponent(v=g, size=op.attrs["rows"].size)
+
+    def fixed_sums(self, op):
+        # the final column step makes the sums over the row axis s / (s + eps): exactly one only for eps = 0
+        exact = "eps_zero_column_sums_one" in SINKHORN_EXECUTED.facts
+        return frozenset({op.attrs["rows"].name}) if op.attrs["eps"] == 0 and exact else frozenset()
+
+    def mixing_bound(self, op, source):
+        if source != op.attrs["rows"].name:
+            return None
+        iters, eps = op.attrs["iters"], op.attrs["eps"]
+        scale = None if eps == 0 else Mono()
+        text = ("The executed projection is positive and column-substochastic; no quantitative entry floor is "
+                "claimed. It transports the stream without expanding it and its transpose transports the gradient "
+                f"at every layer (iters={iters}, eps={eps:g}; claims.COLUMN_SUBSTOCHASTIC_TRANSPORT)")
+        if scale is None:
+            return MixingBound(Stated("finite Sinkhorn mixing", text + "; eps = 0 makes the column sums exactly one, so "
+                                      "a change of the mixing annihilates copies (claims.FIXED_SUM_ANNIHILATION)"), None)
+        return MixingBound(Stated(
+            "finite Sinkhorn mixing with eps",
+            text + "; eps > 0 leaves column defects eta_k = eps / (s_k + eps) whose spread forces a deviation "
+            "(eta_hi - eta_lo) |mean| per layer and through which a change of the mixing reaches the mean: both are "
+            f"eps times the mixing's variation, read at the fixed numeric eps's scale {scale}"),
+            mono_max(SINKHORN_EXECUTED.exponent(eps=scale)), deviation=False)
+
+    def copy_backward(self, op, xs, g, p, factor, a, sym):
+        """Propagate source-centered cotangents; exact column sums annihilate the source-constant part."""
+        grads = rules.backward(op, xs, g, p, factor, a)
+        axis = op.attrs["rows"].name
+        scale = None if op.attrs["eps"] == 0 else Mono()
+        centered = dict.fromkeys(sym.axes[0], grads[0])
+        if axis in sym.out_axes:
+            part = sym.centered[axis]
+            terms = ([] if part is None else rules.backward(op, xs, part, p, factor, a)) + (
+                [] if scale is None else [grads[0] + scale])
+            centered[axis] = mono_max(terms) if terms else None
+            if scale is None:
+                grads[0] = centered[axis]
+        return grads, [centered]
 
     def carried(self, op):
         return ()                           # weights over streams, not the logits' coordinates
@@ -98,8 +127,6 @@ class Sinkhorn(Primitive):
         return torch_ops.sinkhorn(xs[0], op.attrs["iters"], op.attrs["eps"])
 
     def predict(self, op, xs, ctx):
-        """Entries ~ 1/n (exactly 1/n for constant logits); the matrices of different positions are alike when the
-        logits are dominated by a shared part (a static bias), correlation taken as 1."""
         return 1.0 / ctx.size(op.attrs["rows"]), 1.0
 
     def limit(self, op, model, xs, layer, name):
@@ -135,7 +162,7 @@ def _conformance_graph() -> Graph:
     g = Graph()
     vocab, d, n, m = g.dim("vocab"), g.dim("d", width=1), g.dim("n"), g.dim("m", width=1)
     x = g.norm(g.linear(g.input("tokens", vocab), d, "embed"), "ln", gain=False)
-    b = g.sinkhorn(g.linear(x, (n, n), "W_logits"), n, n, "B")
+    b = g.sinkhorn(g.linear(x, (n, n), "W_logits"), n, n, "B", eps=0)
     y = g.mix(b, g.linear(x, (n, n, m), "W_v"), (n, n), "read")
     g.loss(g.linear(g.norm(y, "ln_y", gain=False), vocab, "head"))
     return g
