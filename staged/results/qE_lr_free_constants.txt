@@ -1,0 +1,59 @@
+External result (gpt-pro, 2026-10-15), condensed transcription of the reply to prompt E (lr-free training on top of the
+compiler's exponents: online per-group constants). Unverified. The source also wrote quadratic_constant_checks.py (not
+included).
+
+MAIN. Joint-response estimation with causal quadratic replay: estimate task statistics, predict candidate per-group
+constants' performance, audit against counterfactual trajectories reconstructed from the actual run. Proved: cumulative
+regret bound on additive-noise quadratics with coupled groups and moving optima covarying with own noise; terminal-optimal
+constants for a commuting power-law model with a dimension-independent regret bound under a residual-energy envelope.
+Limits: not a cheap optimizer (virtual states, joint grid); guarantee is regret, not a universal terminal-risk ratio.
+
+1. Model (compiler-normalized coordinates): f_t = (x - m_t)^T H (x - m_t)/2, g = H(x - m) + xi, x+ = x - A g,
+A = s_t D(c) (shared schedule s_t, group constants c_g), m_{t+1} = m_t + d_t + zeta_t, Cov(xi, zeta) = [[Sigma, C^T], [C, Q]].
+Error e+ = (I - A H) e - d - A xi - zeta; innovation covariance W(A) = A Sigma A^T + A C^T + C A^T + Q (cross terms leading);
+mean/covariance recurrences, R = (e_bar^T H e_bar + tr(H P))/2. Endogenous conditional optima: K_g = H_gg^-1 H_g,-g A_-g,
+d_g = K_g (H e)_-g, Q_g = K_g Sigma_-g,-g K_g^T, C_g = K_g Sigma_-g,g: change when other groups' constants change.
+
+2. Statistics: H, residual-weighted spectral measure mu(E) = e^T H P_E e/2 (not the eigenvalue histogram; gradient-seeded
+Lanczos), Sigma, d, Q, C, temporal cross-covariances. Two independent audit gradients separate from the update gradient;
+cross-fitted estimators (signal g^a g^b/(2 lambda), noise sym[(g - g^a)(g - g^b)^T], motion sym[v^a v^b^T], motion-noise
+v^a (g - g^b)^T). Null biases with one audit: E v^a v^a^T = E v v^T + 2 H^-1 V H^-1; E v^a (g - g^a)^T = E v xi^T - H^-1 V
+(artificially negative). Hoeffding confidence sets, PSD-constrained joint covariance.
+
+3. Estimator: finite candidate grid in a certified safe box; one virtual quadratic trajectory per candidate; exact replay
+gradient g^(j) = g + H(x^(j) - x); audited candidate loss (g^a)^T (x^(j) - x) + ||x^(j) - x||_H^2/2 (unbiased for
+f(x^(j)) - f(x)); blocks of length tau, exponential weights on block scores, execute the sampled candidate on the one
+physical trajectory for the block. Shared adaptive schedule must be broadcast identically and not depend on the sampled
+candidate (physical-loss controllers must be replayed).
+
+4. THEOREM 1: affine oracle, common ball radius R, contraction ||I - s D(c) H||_H <= 1 - gamma, audit score range Lambda,
+eta_meta = sqrt(8 log N/(M Lambda^2)): E sum f(x_t) - min_j E sum f(x_t^(j)) <= Lambda sqrt(T tau log N/2) + 2 R^2 T/(gamma tau);
+tau ~ (T/(gamma^2 log N))^(1/3) gives O(R^2 gamma^-1/3 T^2/3 (log N)^1/3). No independence of motion and noise needed.
+Continuous constants: grid log-radius delta adds T R L_A delta/gamma.
+
+5. Power law: lambda_i = lambda0 i^-p, lambda_i e_i^2/2 = A i^-q, beta = (q-1)/p: R_T(a) = K (aT)^-beta + V a + o,
+K = A Gamma(beta)/(p (2 lambda0)^beta), V = sum sigma_i^2/4; a* = (beta K/V)^{1/(beta+1)} T^{-beta/(beta+1)}; constant depends on
+residual alignment and noise; compiler must already have the right T exponent. (1 +- eps) estimates of K, V give constant
+within ((1+eps)/(1-eps))^{1/(beta+1)} and risk within (1+eps)/(1-eps). Envelope (18) lambda_i e_t,i^2/2 <= A i^-q for all
+trajectories: regret mixing term 4 A K_pq (T/tau) sum_k (1 + a_min lambda0 k)^-beta, dimension-free; R_T = O~(T^{(beta+1)/(2beta+1)})
+(beta < 1), O~(T^2/3) (beta >= 1). Not extended to noncommuting coupling.
+
+6. Scaling stability: 0 < c- <= c_g <= c+ uniformly in all axes; joint curvature cap
+s_t lambda_max(D_max^1/2 H_bar D_max^1/2) <= 1 (per-group H_gg checks insufficient: 11^T + eps I); forcing bound
+||A xi + d + zeta||_H <= gamma R. A needed extra power must be reported as a failed scaling certificate.
+
+7. Degradation: score error eps_t adds 2 sum eps_t; covariance errors ||W_hat - W|| <= a^2 ||dSigma|| + 2a ||dC|| + ||dQ||,
+geometric amplification 1/(gamma(2 - gamma)); replay defects d+ <= (1-gamma) d + r. Relative risk (25) needs relative
+covariance bounds, demanding near cancellation; otherwise additive.
+
+8. Failure modes: one global scalar arbitrarily worse (two groups, (r, q) = (1, eps^2), (eps^3, eps): ratio Theta(eps^-1/2));
+dropping covariance misses exact cancellation (v = -a0 xi: zero innovation risk at a0); on-policy statistics need not
+identify counterfactual response (v(a) = (-a + F(a)) xi); two moments don't characterize sign/Adam response (Rademacher vs
+sparse three-point noise: E sign(mu + xi) = 0 vs 1 - p); unexcited curvature and target jumps.
+
+9. Falsification: two scalar groups, unit Hessians, joint grid, fixed clock, prescribed (xi, v) law; compare joint replay,
+C deleted, best global scalar vs exact grid oracle; tests: replay identity, calibration coverage (audit-reuse biases),
+regret bound; then 32-128 power-law modes, vary residual-curvature alignment, add coupling. Checks run: replay discrepancy
+2.2e-16; covariance recurrence 0.04909 vs MC 0.04913 +- 0.0002; C = -0.5 cross-fit -0.49966 vs same-audit -0.70199;
+Q = 0.25 cross-fit 0.24827 vs naive 0.65274; global scalar 500x worse at eps = 1e-6. Open: efficient certified compression
+(joint replay exponential in groups), contraction for actual Adam/Muon histories, whole-run terminal-risk ratio.
