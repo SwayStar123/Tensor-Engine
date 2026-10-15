@@ -63,7 +63,7 @@ from . import torch_ops as ops
 from .activations import traced_functions, traced_methods, traced_modules, traced_shifted
 from .assumptions import Stated
 from .exponents import ONE, Mono
-from .graph import Dim, Graph, Tensor
+from .graph import Dim, Graph, Op, Tensor
 from .parameterize import Rule
 from .primitives import PRIMITIVES, of
 from .torch_bridge import param_groups
@@ -700,6 +700,8 @@ def _compare_one_projection_gradients(traced: Traced, parameters, engine,
                                       members: Mapping[str, tuple[str, ...]] | None, projection,
                                       gradients) -> None:
     """Compare gradients with relative, global and cancellation roundoff bounds."""
+    gradients = {key: value.to_dense() if value is not None and value.layout != torch.strided else value
+                 for key, value in gradients.items()}
     global_scale = max((float(gradient.detach().abs().max()) for gradient in gradients.values()
                         if gradient is not None), default=0.0)
     compared: set[tuple[str, int]] = set()
@@ -724,7 +726,7 @@ def _compare_one_projection_gradients(traced: Traced, parameters, engine,
             graph_gradient = graph_gradient.reshape_as(parameter)
         elif graph_gradient is not None and name in traced.transposed:
             graph_gradient = graph_gradient.t()
-        elif graph_gradient is not None and layout == "broadcast":
+        elif graph_gradient is not None and layout == "broadcast" and parameter.numel() != 1:
             graph_gradient = graph_gradient.reshape_as(parameter)
         if graph_gradient is not None and graph_gradient.shape != parameter.shape:
             raise FrontendError(f"graph check: parameter gradient {name!r} has shape {tuple(parameter.shape)}, "
@@ -1420,6 +1422,16 @@ class _Builder:
             op.attrs["parameter_map"] = value.parameter_map
         return tensor
 
+    def preserve_scalar_storage(self, op: Op, name: str) -> None:
+        """Keep the concrete rank of a semantically scalar parameter in executable graphs."""
+        shapes = {tuple(parameters[name].shape) for parameters in self.params}
+        if len(shapes) != 1:
+            raise FrontendError(f"{op.output.name}: scalar parameter {name!r} storage shape varies between builds")
+        shape = shapes.pop()
+        if math.prod(shape) != 1:
+            raise FrontendError(f"{op.output.name}: scalar parameter {name!r} has storage shape {shape}")
+        op.attrs["parameter_shape"] = shape
+
     # ----- main loop ----------------------------------------------------------------------------
     def run(self) -> None:
         nodes = [list(gm.graph.nodes) for gm in self.gms]
@@ -1659,11 +1671,12 @@ class _Builder:
         if isinstance(mod, nn.Embedding):
             builds = [m[n.target] for m in self.modules]
             if any(b.max_norm is not None for b in builds):
-                raise FrontendError(f"{path}: nn.Embedding max_norm is not supported")
-            if any(b.sparse for b in builds):
-                raise FrontendError(f"{path}: nn.Embedding sparse gradients are not supported")
-            if len({(b.padding_idx, b.scale_grad_by_freq) for b in builds}) != 1:
+                raise FrontendError(f"{path}: nn.Embedding max_norm requires a general row-wise weight-manifold "
+                                    "projection rule with forward-time parameter mutation")
+            if len({(b.padding_idx, b.scale_grad_by_freq, b.sparse) for b in builds}) != 1:
                 raise FrontendError(f"{path}: nn.Embedding options must not vary with a scaling axis")
+            if mod.sparse and mod.scale_grad_by_freq:
+                raise FrontendError(f"{path}: nn.Embedding scale_grad_by_freq is not supported with sparse gradients")
             vocab = self.dim(*(m[n.target].num_embeddings for m in self.modules))
             ids = self.g.input(n.name + "_ids", vocab, encoding=x.encoding)
             self.traced.integer_inputs[ids.name] = n.args[0].name
@@ -2178,13 +2191,14 @@ class _Builder:
                 self.literal(n1, 4, "norm_type", 2.0), self.literal(n1, 5, "scale_grad_by_freq", False),
                 self.literal(n1, 6, "sparse", False))
             if any(value is not None for value in max_norm):
-                raise FrontendError(f"{n1.name}: F.embedding max_norm is not supported")
+                raise FrontendError(f"{n1.name}: F.embedding max_norm requires a general row-wise weight-manifold "
+                                    "projection rule with forward-time parameter mutation")
             if len(set(norm_type)) != 1 or norm_type[0] != 2.0:
                 raise FrontendError(f"{n1.name}: F.embedding norm_type is only meaningful with unsupported max_norm")
-            if any(sparse):
-                raise FrontendError(f"{n1.name}: F.embedding sparse gradients are not supported")
-            if len(set(padding_idx)) != 1 or len(set(scale_by_freq)) != 1:
+            if len(set(padding_idx)) != 1 or len(set(scale_by_freq)) != 1 or len(set(sparse)) != 1:
                 raise FrontendError(f"{n1.name}: F.embedding options must not vary with a scaling axis")
+            if sparse[0] and scale_by_freq[0]:
+                raise FrontendError(f"{n1.name}: F.embedding scale_grad_by_freq is not supported with sparse gradients")
             vocab = self.dim(*(self.params[i][weight.param].shape[0] for i in range(len(self.params))))
             encoded = self.g.input(n1.name + "_ids", vocab, encoding=ids.encoding)
             self.traced.integer_inputs[encoded.name] = n1.args[0].name
@@ -2680,6 +2694,8 @@ class _Builder:
                     order = self.physical_token_order(n, x)
                     tensor = self.g.reshape(tensor, self.feat_dims(x.axes), n.name + "_gain_canonical", order=order)
                 output = self.parameter_use(self.g.gain(tensor, n.name, dims, param_name=c.param), c)
+                if not dims:
+                    self.preserve_scalar_storage(output.producer, c.param)
                 feature_axes = tuple(i for i, axis in enumerate(x.axes) if axis.role == "feat")
                 output.producer.attrs["uses"] = (output.producer.attrs.get("uses", ONE)
                                                  + self.parameter_uses(n.name, feature_axis=feature_axes))
@@ -2744,7 +2760,9 @@ class _Builder:
         if not (isinstance(w, Value) and w.kind == "param"):
             raise FrontendError(f"{n.name}: lerp weight must be a parameter")
         a, b = self.materialize_virtual_broadcast(n, a, b)
+        self.traced.parameter_layouts[w.param] = "broadcast"
         output = self.g.lerp(a.tensor, b.tensor, n.name, w.param)
+        self.preserve_scalar_storage(output.producer, w.param)
         feature_axes = tuple(i for i, axis in enumerate(a.axes) if axis.role == "feat")
         output.producer.attrs["uses"] = (output.producer.attrs.get("uses", ONE)
                                          + self.parameter_uses(n.name, feature_axis=feature_axes))
