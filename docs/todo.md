@@ -561,8 +561,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        fixed TP linear-map axis-order validation remains open;
        cross-build pool configurations, explicit mean dtype, and unequal-rank virtual broadcasts reject.
        The xarch LoRA smoke derivations exceed the certified desiderata case-split limit.
-       Other rejected frontend items: width-dependent fixed tables, eval-mode BatchNorm running statistics
-       (a fixed per-channel affine map), noncanonical position selection,
+       Other rejected frontend items: width-dependent fixed tables, noncanonical position selection,
        runtime-ID comparison execution,
        runtime-variable execution after splitting a position axis or merging it with a non-position axis
        (need executable redistribution rules),

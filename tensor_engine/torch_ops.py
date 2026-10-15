@@ -296,6 +296,7 @@ class Context:
     training: bool = True                         # training mode (random ops such as dropout draw their masks)
     dtype: torch.dtype = torch.float32            # execution and init-moment prediction dtype
     runtime_size: Callable[[str, int], int] | None = None  # source input axis extent during execution
+    buffer: Callable[[str], torch.Tensor] | None = None     # fixed graph buffer at the current build
 
     def numel(self, dims) -> int:
         return math.prod(self.size(d) for d in dims)
