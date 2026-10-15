@@ -6,9 +6,10 @@ from collections import defaultdict
 from pathlib import Path
 
 if __package__:
-    from tools.lean_import_parser import imported_modules
-else:
-    from lean_import_parser import imported_modules
+    from tools.lean_import_closure import imports as imported_modules
+else:       # run as a script
+    from lean_import_closure import imports as imported_modules
+
 
 def modules(root: Path) -> dict[str, Path]:
     """Return project module names and files below ``root``."""

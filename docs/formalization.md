@@ -25,13 +25,13 @@ material"):
 - the import checker derives project imports from declaration dependencies, named simp/unfold arguments and theorems
   named by axiom prints; declaration-free modules require none (`python tools/lean_imports.py --write` after moving
   declarations; a Lean test checks it). It also reports a direct Mathlib import when removing it preserves access to
-  every external constant used by the module's declarations. A change therefore rebuilds only its users
-  (`python tools/lean_import_graph.py
-  --changed <module>`; `tests/test_lean_import_graph.py` budgets the claims', the rule model's and `Ops.Norm`'s). A
+  every external constant used by the module's declarations (report only, never rewritten). A change therefore
+  rebuilds only its users (`python tools/lean_import_graph.py --changed <module>`;
+  `tests/test_lean_import_graph.py` budgets the claims', the rule model's and `Ops.Norm`'s). A
   proof file that would mix lemmas of different dependence is split: `<File>Basic` (no proven claim, no rule model),
   `<File>Claims` (proven claims), `<File>Rule` (the rule model's records and helpers), `<File>Model` (evaluates
   `forwardPrim`, `delta` or `backward`), combined as `RuleClaims` / `ModelClaims`, or by rule (`PerOp6Delta`). An
-  axiom-check module imports the modules holding the theorems it prints. Mathlib imports are focused (no umbrellas).
+  axiom-check module reaches the modules holding the theorems it prints. Mathlib imports are focused (no umbrellas).
   A by-name comparison against `76f4e068` found zero statement-type changes modulo proof irrelevance; 26 raw terms
   differed only in the proof chosen for the proposition-valued instance `ContinuousSMul ℝ ℝ`;
 - `tests/test_claims.py` fails on a stale generated file, a claim without a proof, or a proof depending on any axiom

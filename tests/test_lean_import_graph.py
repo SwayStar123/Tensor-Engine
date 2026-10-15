@@ -44,63 +44,138 @@ def test_import_graph_accepts_lean_import_forms(tmp_path: Path):
     }
 
 
+def test_import_graph_ignores_comments_and_reads_multi_module_lines(tmp_path: Path):
+    package = tmp_path / "TensorEngine"
+    package.mkdir()
+    for name in ("Commented", "First", "Second", "Hidden"):
+        (package / f"{name}.lean").write_text("", encoding="utf-8")
+    (package / "Root.lean").write_text(
+        "/- import TensorEngine.Hidden -/\nimport TensorEngine.Commented -- note\n"
+        "import TensorEngine.First TensorEngine.Second\n", encoding="utf-8")
+    _, graph = import_graph(tmp_path)
+    assert graph["TensorEngine.Root"] == {"TensorEngine.Commented", "TensorEngine.First", "TensorEngine.Second"}
+
+
 class _FixtureExternal:
-    files = {"Mathlib.Data.Nat.Basic": None}
+    """Mathlib.B imports Mathlib.A; Mathlib.C stands alone."""
+    _imports = {"Mathlib.A": [], "Mathlib.B": ["Mathlib.A"], "Mathlib.C": []}
+    files = {m: None for m in _imports}
 
     def imports(self, module):
-        return []
+        return self._imports.get(module, [])
 
     def closure(self, modules):
-        return set(modules)
+        seen, todo = set(), list(modules)
+        while todo:
+            if (m := todo.pop()) not in seen:
+                seen.add(m)
+                todo += self.imports(m)
+        return seen
 
     def reduce(self, modules):
-        return sorted(modules)
+        below = set().union(*(self.closure(self.imports(m)) for m in modules)) if modules else set()
+        return sorted(set(modules) - below)
 
 
-def _fixture_uses(tmp_path: Path, lines: list[str]) -> lean_imports.Uses:
+def _fixture(tmp_path: Path, monkeypatch, sources: dict[str, str], uses: list[str]) -> lean_imports.Uses:
+    """Project modules `TensorEngine.<name>` with these sources and a declaration-use dump of `uses` lines."""
+    paths = {}
+    for name, text in sources.items():
+        paths[f"TensorEngine.{name}"] = tmp_path / f"{name}.lean"
+        paths[f"TensorEngine.{name}"].write_text(text, encoding="utf-8")
+    monkeypatch.setattr(lean_imports, "modules", lambda: paths)
+    monkeypatch.setattr(lean_imports, "External", _FixtureExternal)
     dump = tmp_path / "uses.txt"
-    dump.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    dump.write_text("\n".join(uses) + "\n", encoding="utf-8")
     return lean_imports.Uses(dump)
 
 
+def _decl(name: str, module: str, used: str = "", external: str = "") -> str:
+    """A dump line: declaration, module, source lines, used declarations, used external modules."""
+    return f"{name}\tTensorEngine.{module}\t3\t3\t{used}\t{external}"
+
+
 def test_checker_reports_redundant_project_and_external_imports(tmp_path: Path, monkeypatch):
-    a = tmp_path / "A.lean"
-    b = tmp_path / "B.lean"
-    a.write_text("import TensorEngine.B\nimport Mathlib.Data.Nat.Basic\ndef a := 1\n", encoding="utf-8")
-    b.write_text("def b := 1\n", encoding="utf-8")
-    monkeypatch.setattr(lean_imports, "modules", lambda: {"TensorEngine.A": a, "TensorEngine.B": b})
-    monkeypatch.setattr(lean_imports, "External", _FixtureExternal)
-    uses = _fixture_uses(tmp_path, [
-        "TensorEngine.a\tTensorEngine.A\t3\t3\t\t",
-        "TensorEngine.b\tTensorEngine.B\t1\t1\t\t",
-    ])
-    assert lean_imports.check(uses)["TensorEngine.A"][0] == [
-        "TensorEngine.B", "Mathlib.Data.Nat.Basic",
-    ]
+    uses = _fixture(tmp_path, monkeypatch, {
+        "A": "import TensorEngine.B\nimport Mathlib.A\ndef a := 1\n", "B": "def b := 1\n",
+    }, [_decl("a", "A"), _decl("b", "B")])
+    assert lean_imports.check(uses)["TensorEngine.A"] == (["TensorEngine.B"], [], ["Mathlib.A"])
+
+
+def test_checker_keeps_used_project_and_external_imports(tmp_path: Path, monkeypatch):
+    uses = _fixture(tmp_path, monkeypatch, {
+        "A": "import TensorEngine.B\nimport Mathlib.A\ndef a := 1\n", "B": "def b := 1\n",
+    }, [_decl("a", "A", "b", "Mathlib.A"), _decl("b", "B")])
+    assert lean_imports.check(uses) == {}
+
+
+def test_checker_flags_external_import_reached_through_project_import(tmp_path: Path, monkeypatch):
+    uses = _fixture(tmp_path, monkeypatch, {
+        "A": "import TensorEngine.B\nimport Mathlib.A\ndef a := 1\n", "B": "import Mathlib.B\ndef b := 1\n",
+    }, [_decl("a", "A", "b", "Mathlib.A"), _decl("b", "B", "", "Mathlib.B")])
+    assert lean_imports.check(uses) == {"TensorEngine.A": ([], [], ["Mathlib.A"])}
+
+
+def test_checker_flags_external_import_reached_through_another_external_import(tmp_path: Path, monkeypatch):
+    uses = _fixture(tmp_path, monkeypatch, {"A": "import Mathlib.A\nimport Mathlib.B\ndef a := 1\n"},
+                    [_decl("a", "A", "", "Mathlib.A")])
+    assert lean_imports.check(uses) == {"TensorEngine.A": ([], [], ["Mathlib.A"])}
 
 
 def test_checker_requires_no_imports_for_declaration_free_module(tmp_path: Path, monkeypatch):
-    a = tmp_path / "A.lean"
-    b = tmp_path / "B.lean"
-    a.write_text("import TensorEngine.B\n", encoding="utf-8")
-    b.write_text("def b := 1\n", encoding="utf-8")
-    monkeypatch.setattr(lean_imports, "modules", lambda: {"TensorEngine.A": a, "TensorEngine.B": b})
-    monkeypatch.setattr(lean_imports, "External", _FixtureExternal)
-    uses = _fixture_uses(tmp_path, ["TensorEngine.b\tTensorEngine.B\t1\t1\t\t"])
-    assert lean_imports.check(uses)["TensorEngine.A"] == (["TensorEngine.B"], [])
+    uses = _fixture(tmp_path, monkeypatch, {"A": "import TensorEngine.B\n", "B": "def b := 1\n"}, [_decl("b", "B")])
+    assert lean_imports.check(uses)["TensorEngine.A"] == (["TensorEngine.B"], [], [])
 
 
-def test_checker_derives_axiom_import_from_printed_theorem(tmp_path: Path, monkeypatch):
-    axioms = tmp_path / "Axioms.lean"
-    proof = tmp_path / "Proof.lean"
-    axioms.write_text("namespace TensorEngine\n#print axioms theorem_a\nend TensorEngine\n", encoding="utf-8")
-    proof.write_text("theorem theorem_a : True := by trivial\n", encoding="utf-8")
-    monkeypatch.setattr(lean_imports, "modules", lambda: {
-        "TensorEngine.Axioms": axioms, "TensorEngine.Proof": proof,
-    })
-    monkeypatch.setattr(lean_imports, "External", _FixtureExternal)
-    uses = _fixture_uses(tmp_path, ["TensorEngine.theorem_a\tTensorEngine.Proof\t1\t1\t\t"])
-    assert lean_imports.check(uses)["TensorEngine.Axioms"] == ([], ["TensorEngine.Proof"])
+PRINT = "namespace TensorEngine\n#print axioms theorem_a\nend TensorEngine\n"
+PRINT_SOURCES = {"Leaf": "theorem theorem_a : True := trivial\n", "Root": "import TensorEngine.Leaf\n"}
+PRINT_USES = [_decl("TensorEngine.theorem_a", "Leaf")]
+
+
+def test_checker_requires_printed_theorem_module_directly_when_unreached(tmp_path: Path, monkeypatch):
+    uses = _fixture(tmp_path, monkeypatch, {"Leaf": PRINT_SOURCES["Leaf"], "Axioms": PRINT}, PRINT_USES)
+    assert lean_imports.check(uses) == {"TensorEngine.Axioms": ([], ["TensorEngine.Leaf"], [])}
+
+
+def test_checker_accepts_printed_theorem_reached_through_imported_root(tmp_path: Path, monkeypatch):
+    uses = _fixture(tmp_path, monkeypatch, PRINT_SOURCES | {"Axioms": "import TensorEngine.Root\n" + PRINT},
+                    PRINT_USES)
+    assert lean_imports.check(uses) == {}
+
+
+def test_checker_reports_import_unused_by_axiom_print_module(tmp_path: Path, monkeypatch):
+    uses = _fixture(tmp_path, monkeypatch, PRINT_SOURCES | {
+        "Other": "def other := 1\n",
+        "Axioms": "import TensorEngine.Root\nimport TensorEngine.Other\n" + PRINT,
+    }, PRINT_USES + [_decl("other", "Other")])
+    assert lean_imports.check(uses) == {"TensorEngine.Axioms": (["TensorEngine.Other"], [], [])}
+
+
+def test_checker_rejects_unresolved_printed_name(tmp_path: Path, monkeypatch):
+    uses = _fixture(tmp_path, monkeypatch, PRINT_SOURCES | {
+        "Axioms": "import TensorEngine.Root\n#print axioms missing\n"}, PRINT_USES)
+    with pytest.raises(ValueError, match="TensorEngine.Axioms.*missing.*no project declaration"):
+        lean_imports.check(uses)
+
+
+def test_checker_rejects_ambiguous_printed_name(tmp_path: Path, monkeypatch):
+    uses = _fixture(tmp_path, monkeypatch, {
+        "One": "theorem t : True := trivial\n", "Two": "namespace N\ntheorem t : True := trivial\nend N\n",
+        "Axioms": "import TensorEngine.One\nimport TensorEngine.Two\nnamespace N\n#print axioms t\nend N\n",
+    }, [_decl("t", "One"), _decl("N.t", "Two")])
+    with pytest.raises(ValueError, match="TensorEngine.Axioms.*t.*TensorEngine.One.*TensorEngine.Two"):
+        lean_imports.check(uses)
+
+
+def test_write_keeps_trailing_comments_and_external_imports_in_the_import_block(tmp_path: Path, monkeypatch):
+    uses = _fixture(tmp_path, monkeypatch, {
+        "A": "import Mathlib.A\nimport TensorEngine.B -- why\nimport TensorEngine.C\ndef a := 1\n",
+        "B": "def b := 1\n", "C": "def c := 1\n", "D": "def d := 1\n",
+    }, [_decl("a", "A", "b d"), _decl("b", "B"), _decl("c", "C"), _decl("d", "D")])
+    assert lean_imports.check(uses, write=True)["TensorEngine.A"] == (["TensorEngine.C"], ["TensorEngine.D"],
+                                                                     ["Mathlib.A"])
+    assert (tmp_path / "A.lean").read_text(encoding="utf-8") == (
+        "import Mathlib.A\nimport TensorEngine.B -- why\nimport TensorEngine.D\ndef a := 1\n")
 
 
 @pytest.fixture(scope="module")
