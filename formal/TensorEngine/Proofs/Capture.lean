@@ -343,4 +343,30 @@ theorem depth_cone_identity_holds : depth_cone_identity := by
   have hk : 0 ≤ 4 * a * b * ∑ i, w i := by positivity
   nlinarith [mul_le_mul_of_nonneg_left h2 hk, sq_nonneg ((a + b) * ∑ i, w i * lam i - 2 * a * b * ∑ i, w i)]
 
+theorem tied_coherence_identity_holds : tied_coherence_identity := by
+  constructor
+  · intro L m n steps eps rho g
+    dsimp only
+    intro hcone
+    calc
+      rho * Real.sqrt (∑ i, ∑ j, Ops.orthogonalise steps eps (fun i j => ∑ l, g l i j) i j ^ 2) *
+            (∑ l, Real.sqrt (∑ i, ∑ j, g l i j ^ 2)) =
+          ∑ l, rho * Real.sqrt (∑ i, ∑ j, g l i j ^ 2) *
+            Real.sqrt (∑ i, ∑ j, Ops.orthogonalise steps eps (fun i j => ∑ l, g l i j) i j ^ 2) := by
+              rw [Finset.mul_sum]
+              apply Finset.sum_congr rfl
+              intro l _
+              ring
+      _ ≤ ∑ l, ∑ i, ∑ j, g l i j * Ops.orthogonalise steps eps (fun i j => ∑ l, g l i j) i j :=
+        Finset.sum_le_sum fun l _ => hcone l
+  · let g : Fin 2 → Fin 1 → Fin 1 → ℝ := fun l _ _ => if l = 0 then -1 else 2
+    refine ⟨g, ?_, ?_⟩
+    · intro h
+      have h00 := congrFun (congrFun h 0) 0
+      norm_num [g] at h00
+    · have hdescent := Capture.orthogonalise_descent 5 1 (by norm_num)
+          (fun i j => ∑ l, g l i j)
+      norm_num [g] at hdescent ⊢
+      linarith
+
 end TensorEngine

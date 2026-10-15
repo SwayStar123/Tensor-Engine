@@ -59,4 +59,21 @@ def depth_cone_identity : Prop :=
   ∀ (r : ℕ) (w lam : Fin r → ℝ) (a b : ℝ), 0 < a → a ≤ b → (∀ i, 0 ≤ w i) → (∀ i, a ≤ lam i ∧ lam i ≤ b) →
     4 * a * b * (∑ i, w i) * (∑ i, w i * lam i ^ 2) ≤ (a + b) ^ 2 * (∑ i, w i * lam i) ^ 2
 
+/-- With Frobenius norms and the executed shared Muon direction, a per-use cone is sufficient by summation but is not graph-derived; a nonzero-sum counterexample shows summed descent is insufficient.
+    Used by: capture.certificates (why the depth-tied shared-update obligation remains undetermined).
+    Read by (generated): capture.certificates. -/
+def tied_coherence_identity : Prop :=
+  (∀ (L m n steps : ℕ) (eps rho : ℝ) (g : Fin L → Fin m → Fin n → ℝ),
+    let total := fun i j => ∑ l, g l i j
+    let u := Ops.orthogonalise steps eps total
+    (∀ l, rho * Real.sqrt (∑ i, ∑ j, g l i j ^ 2) * Real.sqrt (∑ i, ∑ j, u i j ^ 2)
+      ≤ ∑ i, ∑ j, g l i j * u i j) →
+    rho * Real.sqrt (∑ i, ∑ j, u i j ^ 2) * (∑ l, Real.sqrt (∑ i, ∑ j, g l i j ^ 2))
+      ≤ ∑ l, ∑ i, ∑ j, g l i j * u i j) ∧
+  (∃ (g : Fin 2 → Fin 1 → Fin 1 → ℝ),
+    (fun i j => ∑ l, g l i j) ≠ 0 ∧
+    let u := Ops.orthogonalise 5 1 (fun i j => ∑ l, g l i j)
+    0 < ∑ i, ∑ j, (∑ l, g l i j) * u i j ∧
+    ∑ i, ∑ j, g 0 i j * u i j < 0 ∧ 0 < ∑ i, ∑ j, g 1 i j * u i j)
+
 end TensorEngine
