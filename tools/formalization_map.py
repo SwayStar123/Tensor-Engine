@@ -190,6 +190,7 @@ RESEARCH_AREA_REASONS = {
     "TrainedStack": "trained-stack theory, not a shipped rule",
     "AdamPositions": "effective-position research, not a shipped rule",
     "Blocks": "block Tensor Programs research, not a shipped rule",
+    "PostFilter": "post-filter clock research, not yet consumed by the engine (todo P0.11)",
 }
 
 
