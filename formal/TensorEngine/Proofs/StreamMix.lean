@@ -460,6 +460,61 @@ lemma sinkhornSoftmax_row_ratio {n : ℕ} (ε H : ℝ) (Z : Fin n → Fin n → 
   simp only [sinkhornSoftmax, softmaxRow, sumFin_eq_sum]
   exact add_floor_ratio hε hfactor hraw
 
+/-- Bounded logits also control entries across different rows; the two factors of
+    `exp (2H)` come from the selected logits and from their row normalizers. -/
+lemma sinkhornSoftmax_cross_row_ratio {n : ℕ} (ε H : ℝ) (Z : Fin n → Fin n → ℝ)
+    (hε : 0 ≤ ε) (hZ : ∀ i j, |Z i j| ≤ H) :
+    ∀ i k j, sinkhornSoftmax ε Z k j ≤ Real.exp (4 * H) * sinkhornSoftmax ε Z i j := by
+  intro i k j
+  have hH : 0 ≤ H := (abs_nonneg (Z i j)).trans (hZ i j)
+  let S : Fin n → ℝ := fun r => ∑ l, Real.exp (Z r l)
+  have hS : ∀ r, 0 < S r := fun r =>
+    Finset.sum_pos (fun l _ => Real.exp_pos _) ⟨j, Finset.mem_univ j⟩
+  have hterm : ∀ l, Real.exp (Z i l) ≤ Real.exp (2 * H) * Real.exp (Z k l) := by
+    intro l
+    rw [← Real.exp_add]
+    apply Real.exp_le_exp.mpr
+    have hil := (le_abs_self (Z i l)).trans (hZ i l)
+    have hkl := neg_le_of_abs_le (hZ k l)
+    linarith
+  have hsum : S i ≤ Real.exp (2 * H) * S k := by
+    rw [Finset.mul_sum]
+    exact Finset.sum_le_sum fun l _ => hterm l
+  have hnum : Real.exp (Z k j) ≤ Real.exp (2 * H) * Real.exp (Z i j) := by
+    rw [← Real.exp_add]
+    apply Real.exp_le_exp.mpr
+    have hkj := (le_abs_self (Z k j)).trans (hZ k j)
+    have hij := neg_le_of_abs_le (hZ i j)
+    linarith
+  have hraw : Real.exp (Z k j) / S k ≤
+      Real.exp (4 * H) * (Real.exp (Z i j) / S i) := by
+    rw [← mul_div_assoc]
+    rw [div_le_div_iff₀ (hS k) (hS i)]
+    have he : Real.exp (4 * H) = Real.exp (2 * H) * Real.exp (2 * H) := by
+      rw [← Real.exp_add]
+      congr 1
+      ring
+    rw [he]
+    have := mul_le_mul hnum hsum (hS i).le
+      (mul_nonneg (Real.exp_pos _).le (Real.exp_pos _).le)
+    nlinarith
+  have hstable : ∀ r, Real.exp (Z r j - maxFin n (Z r)) /
+        (∑ l, Real.exp (Z r l - maxFin n (Z r))) = Real.exp (Z r j) / S r := by
+    intro r
+    simp_rw [Real.exp_sub]
+    rw [← Finset.sum_div]
+    field_simp
+    simp [S]
+  have hfactor : 1 ≤ Real.exp (4 * H) := by
+    rw [← Real.exp_zero]
+    exact Real.exp_le_exp.mpr (by positivity)
+  simp only [sinkhornSoftmax, softmaxRow, sumFin_eq_sum]
+  change Real.exp (Z k j - maxFin n (Z k)) / (∑ l, Real.exp (Z k l - maxFin n (Z k))) + ε ≤
+    Real.exp (4 * H) *
+      (Real.exp (Z i j - maxFin n (Z i)) / (∑ l, Real.exp (Z i l - maxFin n (Z i))) + ε)
+  rw [hstable k, hstable i]
+  exact add_floor_ratio hε hfactor hraw
+
 /-- A pointwise comparison of two kernel rows survives weighting by a nonnegative right potential. -/
 lemma weighted_row_ratio {n : ℕ} (A : Fin n → Fin n → ℝ) (y : Fin n → ℝ) (ρ : ℝ)
     (hy : ∀ j, 0 ≤ y j) (hA : ∀ i k j, A k j ≤ ρ * A i j) :
@@ -823,6 +878,7 @@ end TensorEngine
 #print axioms TensorEngine.sum_floor_after_rows
 #print axioms TensorEngine.add_floor_ratio
 #print axioms TensorEngine.sinkhornSoftmax_row_ratio
+#print axioms TensorEngine.sinkhornSoftmax_cross_row_ratio
 #print axioms TensorEngine.weighted_row_ratio
 #print axioms TensorEngine.weighted_col_ratio
 #print axioms TensorEngine.row_col_scaling
