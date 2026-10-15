@@ -77,7 +77,7 @@ class MaxOf(Expr):
 @dataclass(frozen=True, eq=False)
 class Minimum(Expr):
     a: Expr
-    b: Expr                     # one term each; an ordered Mono operand, or an exact symbolic minimum in Python
+    b: Expr                     # one term each; Monos: the operand <= the other, else b; symbolic: exact LP minimum (Python only)
 
 
 @dataclass(frozen=True, eq=False)

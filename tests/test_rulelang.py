@@ -10,7 +10,7 @@ from tensor_engine import Mono, rules
 from tensor_engine.assumptions import Assumptions
 from tensor_engine.exponents import Affine, Var as LPVar
 from tensor_engine.rulelang import (NOTHING, ONE_, Absent, Case, Cat, Change, Do, Emit, If, Input, IsMono, Let, MaxOf,
-                                    Minimum, Ref, Require, RuleSet, Str, Sub, Sum, Term, claim, present)
+                                    Ref, Require, RuleSet, Str, Sub, Sum, Term, claim, present)
 from tensor_engine.rulelang.lean import TARGET, arms, camel, dispatch, render
 from tensor_engine.rulelang.semantics import delta as run_delta
 from tensor_engine.rulelang.semantics import forward as run_forward
@@ -60,12 +60,6 @@ def test_a_ported_kind_has_no_hand_written_rule_left(direction):
     """A kind whose primitive runs its rule set for a direction has neither a Python method nor a Lean branch of its own
     for it: the generated rule is the only one."""
     from tensor_engine.primitives import PRIMITIVES, Primitive
-    if direction == "forward":
-        root = TARGET.parents[3]
-        ported = len(set().union(*(set(kinds) for kinds in dispatch().values())))
-        count = rf"{ported} of (?:the )?{len(PRIMITIVES)}"
-        for path in (root / "README.md", root / "docs/formalization.md", root / "docs/done.md"):
-            assert re.search(count, path.read_text(encoding="utf-8")), f"stale single-source count in {path}"
     # the kinds the hand-written rule names (an `nth` / `need` message and a claim input's name are not kinds)
     body = re.sub(r'\b(?:nth|need)\b[^"\n]*"[^"]*"|\("[^"]*",', "", _model_function(LEAN_RULES[direction]))
     assert set(dispatch()[direction]) == PORTED[direction]
@@ -73,6 +67,15 @@ def test_a_ported_kind_has_no_hand_written_rule_left(direction):
         assert getattr(type(PRIMITIVES[kind]), direction) is getattr(Primitive, direction), kind
         assert f'"{kind}"' not in body, f"Rules/Model.lean still has a hand-written {direction} rule for {kind}"
 
+
+
+def test_docs_state_the_single_source_count():
+    from tensor_engine.primitives import PRIMITIVES
+    root = TARGET.parents[3]
+    ported = len(set().union(*(set(kinds) for kinds in dispatch().values())))
+    count = rf"{ported} of (?:the )?{len(PRIMITIVES)}"
+    for path in (root / "README.md", root / "docs/formalization.md", root / "docs/done.md", root / "docs/todo.md"):
+        assert re.search(count, path.read_text(encoding="utf-8")), f"stale single-source count in {path}"
 
 # ----- the evaluator --------------------------------------------------------------------------------------------------
 

@@ -308,6 +308,15 @@ theorem exponent_getElem (c : Claim) (env : List (String × Exp)) (ts : List Exp
     cases h
     exact forall₂_getElem (mapM_forall₂ _ _ _ hm') i t m ht hm
 
+theorem oneTerm_eq {ts : List Exp} {x : Exp} {s s' : Effects} (h : (oneTerm ts).run s = .ok (x, s')) :
+    ts = [x] := by
+  match ts, h with
+  | [t], h =>
+    have h' : (t, s) = (x, s') := Except.ok.inj h
+    rw [(Prod.mk.inj h').1]
+  | [], h => first | cases h | simp [oneTerm] at h
+  | _ :: _ :: _, h => first | cases h | simp [oneTerm] at h
+
 /-- **Soundness of the rule language.** If `q` is read by `e`, every successful evaluation of `e` whose `require_le`
     checks hold gives terms that bound `q` (`q N ≤ C Σ_t N^(2 val t)`). -/
 theorem reads_sound (hr : ∀ a, 0 ≤ r a) {env : Env} {e : Expr} {q : ℝ → ℝ} (h : Reads A r env e q) :
@@ -423,6 +432,8 @@ theorem reads_sound (hr : ∀ a, 0 ≤ r a) {env : Env} {e : Expr} {q : ℝ → 
     obtain ⟨tb, s3, h5, h6⟩ := run_bind_ok' _ _ _ _ _ h4
     obtain ⟨y, s4, h7, h8⟩ := run_bind_ok' _ _ _ _ _ h6
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj (ok_pure_inj h8)
+    obtain rfl := oneTerm_eq h3
+    obtain rfl := oneTerm_eq h7
     by_cases hxy : x.le y = true
     · simp only [hxy, ite_true]
       exact iha s ta s1 h1 (checksHold_of_kr (kr_oneTerm ta) h3
