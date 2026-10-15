@@ -31,7 +31,7 @@ Rounds 6 and 7 (the Gaussian witness for any shape: T >= 2 distinct tokens, H >=
     Gaussian arrays at the engine's scales) simulated in float64 over many draws at several widths: the attention weights are
     nonzero and not uniform, the second moments E[q_i^2], E[S^2], E[lg^2] are below the proved bounds with ratios of order 1;
   * `test_value_independence_is_one_over_T`: Gaussian value-row second moments and the truncated expectation bound with K_Z=8;
-  * `test_cross_term_second_moment`, `test_score_event_bound`: the exact second moments behind the probability bound;
+  * `test_cross_term_quadratic_moment`, `test_score_event_bound`: the exact second moments behind the probability bound;
   * `test_lower_event_bound_has_proved_mass_at_realistic_widths`: the crossing of `probBound` with 1/2 (N = 201 for T = H = 2,
     the Lean threshold 270; round 6's bound crossed at ~2^24) for several shapes;
   * `test_probability_bound_exceeds_monte_carlo`: the bound against a Monte Carlo estimate of P(E_N^c) (3 seeds).
@@ -576,7 +576,7 @@ def test_gaussian_value_row_identity_is_headwise(monkeypatch):
 
 
 @pytest.mark.parametrize("T,H", [(2, 2), (4, 2)])
-def test_cross_term_second_moment(T, H):
+def test_cross_term_quadratic_moment(T, H):
     """`Gw.ho_sq`: E<h, o>^2 = N^-1 E[|h|^2 |Z|^2] <= T d^3 / N^2 (<h, o> = sum_i h_i (res_i - h_i), the residual's cross term)."""
     for N in (24, 48):
         lhs, rhs, n = [], [], None

@@ -14,10 +14,10 @@ namespace TensorEngine
 #print axioms positions_witness_identity_holds
 #print axioms AdamPositions.stein_lin
 #print axioms AdamPositions.stein_sign
-#print axioms AdamPositions.sign_positions_second_moment
+#print axioms AdamPositions.sign_positions_quadratic_moment
 #print axioms AdamPositions.sign_positions_lln
-#print axioms AdamPositions.positions_second_moment
-#print axioms AdamPositions.positions_second_moment_le
+#print axioms AdamPositions.positions_quadratic_moment
+#print axioms AdamPositions.positions_quadratic_moment_le
 #print axioms AdamPositions.sign_gain_theta
 #print axioms AdamPositions.witness_two_positions
 #print axioms AdamPositions.sum_abs_sub_card_mul_eps_le_sum_mul_adamFirst

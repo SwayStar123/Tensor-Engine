@@ -112,7 +112,7 @@ def _act(fn):
 # ----- the readings the claims carry ------------------------------------------------------------------------------
 
 def test_elementwise_claims_exponent_readings():
-    assert ACT_RELU_FORWARD.terms == ((("x", F(1)),),) and ACT_RELU_FORWARD.value("second_moment") == F(1, 2)
+    assert ACT_RELU_FORWARD.terms == ((("x", F(1)),),) and ACT_RELU_FORWARD.value("quadratic_moment") == F(1, 2)
     assert ACT_BOUNDED_FORWARD.terms == ((("x", F(1)),),) and ACT_SIGMOID_FORWARD.terms == ((),)
     assert ACT_LIPSCHITZ.terms == ((("dx", F(1)),),) and ACT_BACKWARD.terms == ((("g", F(1)),),)
     assert ACT_BACKWARD_ADJOINT.terms == () and MUL_BACKWARD_ADJOINT.terms == () and BROADCAST_BACKWARD_ADJOINT.terms == ()
@@ -474,7 +474,7 @@ def test_act_constants_satisfy_the_provable_brackets():
 
 def test_act_relu_constant_agrees_with_quadrature():
     from tensor_engine import constants
-    assert abs(constants.act_rms("relu") - math.sqrt(float(ACT_RELU_FORWARD.value("second_moment")))) < 1e-14
+    assert abs(constants.act_rms("relu") - math.sqrt(float(ACT_RELU_FORWARD.value("quadratic_moment")))) < 1e-14
 
 
 # ----- findings ---------------------------------------------------------------------------------------------------------
@@ -582,20 +582,20 @@ def test_concat_rule_is_size_weighted():
 
 # ----- numeric sanity of a few claims (statements are proved in Lean; this guards against vacuous readings) -----------------
 
-def test_relu_second_moment_half():
+def test_relu_quadratic_moment_half():
     gen = torch.Generator().manual_seed(1)
     z = torch.randn(1000000, generator=gen, dtype=torch.float64) * 3.0
     assert (torch.relu(z).pow(2).mean() / z.pow(2).mean()).item() == pytest.approx(0.5, abs=0.01)
 
 
-def test_mul_second_moment_product_of_second_moments():
+def test_mul_quadratic_moment_product_of_quadratic_moments():
     gen = torch.Generator().manual_seed(2)
     a = torch.randn(1000000, generator=gen, dtype=torch.float64) * 2.0 + 0.7       # not mean zero: independence only
     b = torch.randn(1000000, generator=gen, dtype=torch.float64) * 0.5
     assert ((a * b).pow(2).mean() / (a.pow(2).mean() * b.pow(2).mean())).item() == pytest.approx(1.0, abs=0.02)
 
 
-def test_residual_stack_second_moment():
+def test_residual_stack_quadratic_moment():
     """E[(x0 + a sum_l b_l)^2] = x0^2 + L a^2 s^2 for independent mean-zero branches."""
     gen = torch.Generator().manual_seed(3)
     L, a, s, x0 = 64, 0.25, 0.8, 1.0

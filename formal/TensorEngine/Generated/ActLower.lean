@@ -148,7 +148,7 @@ def normal_cdf_brackets_identity : Prop :=
     (lo : ℝ) ≤ cdf (gaussianReal 0 1) v ∧ cdf (gaussianReal 0 1) v ≤ hi
 
 /-- The Gaussian-process kernel recursion `Limits.kernel` (q_0 = sigma^2 q0, q_{l+1} = sigma^2 E phi(sqrt(q_l) Z)^2, the variance of layer l+1's pre-activations in the width limit, `mlp_limit`) is positive at every depth l, for sigma != 0, q0 > 0 and any continuous phi with polynomial growth (|phi y| <= C (1 + |y|^p)) that is not identically zero: phi^2 is positive on a nonempty open set, which N(0, q) charges for q > 0 (Mathlib: Lebesgue measure is absolutely continuous w.r.t. `gaussianReal`), and integrable by the growth bound. In particular for the executed activations relu, tanh, sigmoid and silu. Positivity only: the constants are the brackets above. Also for the exact GELU (`Ops.gelu`). No exponent reading.
-    Used by: Limits (`mlp_limit` / `mlp_second_moment`: the kernel q_l is positive at every depth, so the GP limit's pre-activations never degenerate to 0); nondegeneracy of init-forward witness paths through activations. -/
+    Used by: Limits (`mlp_limit` / `mlp_quadratic_moment`: the kernel q_l is positive at every depth, so the GP limit's pre-activations never degenerate to 0); nondegeneracy of init-forward witness paths through activations. -/
 def act_kernel_pos_identity : Prop :=
   (∀ (σ q0 : ℝ) (φ : ℝ → ℝ) (C : ℝ) (p : ℕ), σ ≠ 0 → 0 < q0 → Continuous φ →
       (∀ y, |φ y| ≤ C * (1 + |y| ^ p)) → (∃ z, φ z ≠ 0) → ∀ l, 0 < Limits.kernel σ φ q0 l) ∧

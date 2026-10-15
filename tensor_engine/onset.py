@@ -288,7 +288,7 @@ def _step_order(optimizer, param, geometry, mu: Mono, g: Mono | None, training: 
                 damping: bool) -> Mono | None:
     if g is None:
         return None
-    degree = optimizer.noise_powers(param, geometry)[0]
+    degree = optimizer.stochastic_powers(param, geometry)[0]
     damped = optimizer.below_damping_degree(param, geometry)
     # Below the training-scale damping, measure the transform's stated homogeneity from that scale.
     if damping and damped is not None and g != g.max(training):

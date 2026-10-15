@@ -19,7 +19,7 @@ Each `Activation` says, for one activation name (what `Graph.act` records as ``f
   0), which the structural-zero analysis reads (`onset`).
 * ``derivative_at_zero``: the derivative selected by the executed torch autograd at its non-smooth points, used for
   constants of a degenerate zero-RMS Gaussian rather than a symmetric finite-difference convention.
-* ``second_moment_claim``: for a homogeneous activation, the claim whose constant ``second_moment`` is
+* ``quadratic_moment_claim``: for a homogeneous activation, the claim whose constant ``quadratic_moment`` is
   E[phi(z)^2] for z ~ N(0, 1), so its unit-scaling constant is exact (`constants.act_rms`; else quadrature).
 * ``lipschitz_claim`` / ``backward_claim``: the claims bounding its output's change by its input's and its derivative
   (the act rule's delta and backward); None reads the shared claims ACT_LIPSCHITZ / ACT_BACKWARD, which cover the first
@@ -96,7 +96,7 @@ class Activation:
     zero_at_zero: bool = True
     flat_at_zero: bool = False
     derivative_at_zero: float = 1.0
-    second_moment_claim: str | None = None
+    quadratic_moment_claim: str | None = None
     lipschitz_claim: str | None = None      # None: the shared ACT_LIPSCHITZ
     backward_claim: str | None = None       # None: the shared ACT_BACKWARD
     breakpoints: tuple[float, ...] = ()      # non-smooth input locations, for Gaussian quadrature
@@ -111,7 +111,7 @@ ACTIVATIONS: dict[str, Activation] = {
     "relu": Activation("homogeneous", "torch.nn.functional.relu", lambda x: np.maximum(x, 0.0),
                        modules=("torch.nn.ReLU",), functions=("torch.nn.functional.relu", "torch.relu"),
                        methods=("relu",), forward_claim="ACT_RELU_FORWARD", flat_at_zero=True, derivative_at_zero=0.0,
-                       second_moment_claim="ACT_RELU_FORWARD", breakpoints=(0.0,), gaussian_mean_nonzero=True),
+                       quadratic_moment_claim="ACT_RELU_FORWARD", breakpoints=(0.0,), gaussian_mean_nonzero=True),
     "relu6": Activation("bounded_input", "torch.nn.functional.relu6", _relu6,
                         modules=("torch.nn.ReLU6",), functions=("torch.nn.functional.relu6",),
                         forward_claim="ACT_BOUNDED_FORWARD", flat_at_zero=True, derivative_at_zero=0.0,

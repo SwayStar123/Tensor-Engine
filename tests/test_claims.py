@@ -21,6 +21,24 @@ GENERATED = claims.generated_files()
 REPO = Path(__file__).parents[1]
 
 
+def test_removed_schedule_vocabulary_is_absent():
+    removed = tuple("".join(parts) for parts in (
+        ("first", "_moment"), ("second", "_moment"), ("Domi", "nance"), ("fixed", "_dominant_"),
+        ("noise", "_powers"), ("POST_FILTER", "_NORMALISATION_MEMORY"),
+        ("SDE", "_NORMALISER"), ("SDE", "_LEARNING_RATE")))
+    roots = ("tensor_engine", "tests", "tools", "experiments", "docs")
+    for root in roots:
+        for path in (REPO / root).rglob("*"):
+            if not path.is_file() or "tests/golden" in path.as_posix() or path == REPO / "docs/findings_log.md":
+                continue
+            try:
+                content = path.read_text(encoding="utf-8")
+            except UnicodeDecodeError:
+                continue
+            for word in removed:
+                assert word not in content, f"removed vocabulary {word!r} remains in {path.relative_to(REPO)}"
+
+
 @pytest.mark.parametrize("path", sorted(GENERATED), ids=lambda p: p.relative_to(FORMAL).as_posix())
 def test_generated_lean_is_current(path):
     assert path.exists() and path.read_text(encoding="utf-8") == GENERATED[path],         f"{path.name} is stale: run `python -m tensor_engine.claims --write` (then re-check the proofs)"

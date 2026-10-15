@@ -55,7 +55,7 @@ def test_every_claim_of_the_area_is_covered_here():
 # ---------------------------------------------------------------- (a) the claims' readings equal the transforms'
 
 def test_normalising_transforms_have_gradient_degree_zero_and_sgd_one():
-    """The entry's coefficient on the gradient exponent is the update's homogeneity degree (`noise_powers` e)."""
+    """The entry's coefficient on the gradient exponent is the update's homogeneity degree (`stochastic_powers` e)."""
     assert ADAM_STEP_BOUND.coef(0, "grad") == 0 and SIGN_STEP.coef(0, "grad") == 0
     assert SGD_MOMENTUM.coef(0, "grad") == 1
     assert ADAM_DAMPING.coef(0, "grad") == 1                                   # eps sits next to sqrt(v): degree 1

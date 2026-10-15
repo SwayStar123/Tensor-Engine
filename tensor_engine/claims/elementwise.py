@@ -35,14 +35,14 @@ ACT_RELU_FORWARD = Claim(
                "output's RMS is the input's times sqrt(1/2), a pure constant. The 1/2 is exact; "
                "Gauss-Hermite quadrature on the kink is not."),
     terms=((("x", F(1)),),),
-    constants=(("second_moment", F(1, 2)),),
+    constants=(("quadratic_moment", F(1, 2)),),
     lean_identity="""
 (∀ (c z : ℝ), 0 ≤ c → Ops.relu (c * z) = c * Ops.relu z) ∧
-  ∀ (v : NNReal), ∫ z, (Ops.relu z) ^ 2 ∂(gaussianReal 0 v) = (v : ℝ) * {k_second_moment}
+  ∀ (v : NNReal), ∫ z, (Ops.relu z) ^ 2 ∂(gaussianReal 0 v) = (v : ℝ) * {k_quadratic_moment}
 """,
     lean_scaling="""
 ∀ (N ξ : ℝ), 0 < N →
-  (N ^ ξ) ^ 2 * {k_second_moment} = (N ^ ({c0_x} * ξ)) ^ 2 * {k_second_moment}
+  (N ^ ξ) ^ 2 * {k_quadratic_moment} = (N ^ ({c0_x} * ξ)) ^ 2 * {k_quadratic_moment}
 """,
 )
 

@@ -256,7 +256,7 @@ def test_soap_rank_one_step_needs_a_damping_above_the_arithmetic_noise():
         assert (tiny > 10) if dtype == torch.float32 else (abs(tiny - 1) < 1e-2), (dtype, tiny)
 
 
-def test_soap_second_moment_stays_with_the_eigenvalue_rank_when_the_basis_turns():
+def test_soap_quadratic_moment_stays_with_the_eigenvalue_rank_when_the_basis_turns():
     """The documented convention (`calculus.Rotated.execute`): at a basis refresh the second moment is kept as it is in the new
     basis, so slot k continues the k-th smallest eigenvalue's direction (eigh's order), with no transport of v. Pinned on
     a step after a basis change; a diagonal-preserving transport of v (|Q_new^T Q_old|^2) gives a different update, so
@@ -377,7 +377,7 @@ def test_transforms_state_their_assumptions_and_derive_for_reports_them():
     transforms its trained parameters run, once each."""
     from tensor_engine import Sphere
     from tensor_engine.calculus import (FLAT_SPECTRUM, ORTHOGONAL_INPUT_CAPTURE, ORTHOGONAL_SATURATED_BRANCH,
-                                        POST_FILTER_NORMALISATION_MEMORY, Elementwise, Grafted, Kronecker)
+                                        FILTERED_NORMALISATION_MEMORY, Elementwise, Grafted, Kronecker)
     orthogonal = (FLAT_SPECTRUM, ORTHOGONAL_SATURATED_BRANCH, ORTHOGONAL_INPUT_CAPTURE)
     assert Orthogonal().assumes == orthogonal
     assert Elementwise().assumes == (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, ADAM_EPS_ABOVE_NOISE)
@@ -393,11 +393,11 @@ def test_transforms_state_their_assumptions_and_derive_for_reports_them():
         return tuple(s for s in d.stated if s not in primitive | capture)
 
     assert transforms(MUON) == (
-        *orthogonal, POST_FILTER_NORMALISATION_MEMORY, CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE)
+        *orthogonal, FILTERED_NORMALISATION_MEMORY, CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE)
     assert transforms(Sphere(MUON, edge=ADAM)) == (
-        CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, POST_FILTER_NORMALISATION_MEMORY, *orthogonal)
+        CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, FILTERED_NORMALISATION_MEMORY, *orthogonal)
     assert transforms(ADAM) == (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE,)
-    assert transforms(LION) == (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, POST_FILTER_NORMALISATION_MEMORY)
+    assert transforms(LION) == (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, FILTERED_NORMALISATION_MEMORY)
     assert transforms(Chain(Kronecker())) == (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE,)
 
 

@@ -29,7 +29,7 @@ namespace TensorEngine
 #print axioms Rules.Bundles.hDsum_orth_ch
 #print axioms Rules.Bundles.val_depth_half
 #print axioms Rules.Bundles.ResidualBase.toDeep
-#print axioms Rules.Bundles.attend_second_moment_eq
+#print axioms Rules.Bundles.attend_quadratic_moment_eq
 #print axioms Rules.Bundles.atWitness_claims
 #print axioms Rules.Bundles.rsWitness_claims
 #print axioms Rules.Bundles.attn_witness_bounds

@@ -298,7 +298,7 @@ NORMAL_CDF_BRACKETS = Claim(
 
 ACT_KERNEL_POS = Claim(
     name="act_kernel_pos",
-    used_by=("Limits (`mlp_limit` / `mlp_second_moment`: the kernel q_l is positive at every depth, so the GP limit's "
+    used_by=("Limits (`mlp_limit` / `mlp_quadratic_moment`: the kernel q_l is positive at every depth, so the GP limit's "
              "pre-activations never degenerate to 0); nondegeneracy of init-forward witness paths through activations"),
     statement=("The Gaussian-process kernel recursion `Limits.kernel` (q_0 = sigma^2 q0, q_{l+1} = sigma^2 "
                "E phi(sqrt(q_l) Z)^2, the variance of layer l+1's pre-activations in the width limit, `mlp_limit`) "

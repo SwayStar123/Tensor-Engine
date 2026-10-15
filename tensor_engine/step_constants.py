@@ -22,7 +22,7 @@ through the Jacobian they share (claim `step_function_space_coherent`; `use_kern
 spectral transforms `ParamStep.coupling`). The constants read from the claims (area StepConstants, proved in Lean): the sign step's
 sqrt(2/pi) (`step_gaussian_atoms`), the expected gains of Gaussian backward signals (`step_gain_gaussian`), Muon's p^5(1)
 (`step_first_order_gain`), the chi mean of an input norm (`step_norm_mean`), the softmax backward second moment
-(`softmax_backward_second_moment`), the rank-cap bracket of a Muon step (`muon_rank_cap`).
+(`softmax_backward_quadratic_moment`), the rank-cap bracket of a Muon step (`muon_rank_cap`).
 
 Assumptions (each says where a mismatch with a measurement could come from): (1) coordinates of forward tensors and of
 backward signals are Gaussian with the predicted second moments (the width limit at init; `gp_limit`); (2) the backward

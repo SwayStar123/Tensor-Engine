@@ -75,12 +75,12 @@ def gaussian_mean(f, feature: float = 1.0, breaks=(), error: bool = False):
 
 def act_rms(fn: str, input_rms: float = 1.0) -> float:
     """RMS of fn(x) for x ~ N(0, input_rms^2). Exact for an activation that declares its second moment
-    (`Activation.second_moment_claim`, e.g. relu: claims.ACT_RELU_FORWARD, E[relu(z)^2] = 1 / 2); the others by
+    (`Activation.quadratic_moment_claim`, e.g. relu: claims.ACT_RELU_FORWARD, E[relu(z)^2] = 1 / 2); the others by
     composite Gauss-Legendre quadrature at the activation's own length scale (O(1) in x, so 1 / input_rms in z):
     accurate at every input scale (`gaussian_mean`)."""
-    claim = REGISTRY[fn].second_moment_claim
+    claim = REGISTRY[fn].quadratic_moment_claim
     if claim is not None:
-        return input_rms * math.sqrt(float(getattr(claims, claim).value("second_moment")))
+        return input_rms * math.sqrt(float(getattr(claims, claim).value("quadratic_moment")))
     r = abs(input_rms)
     if r == 0:
         return abs(float(ACTIVATIONS[fn](np.array(0.0))))

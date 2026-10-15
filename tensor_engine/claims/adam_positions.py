@@ -31,9 +31,9 @@ LEAN_IMPORTS = ("Mathlib.MeasureTheory.Measure.MeasureSpaceDef", "Mathlib.Probab
                 "TensorEngine.Proofs.AdamPositions.Witness")
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 EXTRA_THEOREMS: tuple[str, ...] = (
-    "AdamPositions.stein_lin", "AdamPositions.stein_sign", "AdamPositions.sign_positions_second_moment",
-    "AdamPositions.sign_positions_lln", "AdamPositions.positions_second_moment",
-    "AdamPositions.positions_second_moment_le", "AdamPositions.sign_gain_theta", "AdamPositions.witness_two_positions",
+    "AdamPositions.stein_lin", "AdamPositions.stein_sign", "AdamPositions.sign_positions_quadratic_moment",
+    "AdamPositions.sign_positions_lln", "AdamPositions.positions_quadratic_moment",
+    "AdamPositions.positions_quadratic_moment_le", "AdamPositions.sign_gain_theta", "AdamPositions.witness_two_positions",
     "AdamPositions.sum_abs_sub_card_mul_eps_le_sum_mul_adamFirst",
     "AdamPositions.StdNoise.integral_sq_lin_mul_lin", "AdamPositions.linear_positions",
     "AdamPositions.witness_two_positions_linear",

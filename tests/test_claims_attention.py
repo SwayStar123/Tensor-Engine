@@ -409,7 +409,7 @@ def test_softmax_derivative_any_scores_on_executed_softmax():
     assert abs(ds[1].pow(2).sum().item() - 0.25 * 2.0) <= 1e-15
 
 
-def test_self_contraction_second_moment_and_cauchy_schwarz():
+def test_self_contraction_quadratic_moment_and_cauchy_schwarz():
     """contract_self_diagonal (round 3) on the executed torch_ops.contract: |S_qk| <= sqrt(S_qq S_kk) for any rows
     (factor >= 0); for i.i.d. coordinates with kurtosis kappa, E[S_qq^2] = factor^2 (d^2 s^4 + d (kappa - 1) s^4)
     (Monte Carlo, Gaussian kappa = 3 and Rademacher kappa = 1)."""

@@ -45,7 +45,7 @@ def pos_var(A, g):
     return float(g @ gram(A) @ g)
 
 
-def sign_second_moment(A, g, q, n):
+def sign_quadratic_moment(A, g, q, n):
     S, gam, w = gram(A)[q, q], pos_gamma(A, g, q), pos_var(A, g)
     return n * (n - 1) * (2 / math.pi) * gam ** 2 / w + n * S
 
@@ -96,12 +96,12 @@ def run_actions(A, gs, q, n, trials, eps, seed, chunk=250):
 
 @pytest.mark.parametrize("kind", ["independent_equal", "independent_unequal", "equicorrelated", "random_mixing"])
 @pytest.mark.parametrize("n", [64, 256])
-def test_sign_second_moment_matches_exact_formula(kind, n):
+def test_sign_quadratic_moment_matches_exact_formula(kind, n):
     ratios = []
     for seed in SEEDS:
         A, gs, q = model(kind)
         acts, _ = run_actions(A, gs, q, n, trials=2000, eps=1e-13, seed=seed)
-        want = np.array([sign_second_moment(A, g, q, n) for g in gs])
+        want = np.array([sign_quadratic_moment(A, g, q, n) for g in gs])
         ratios.append((acts ** 2).mean(0) / want)
     ratios = np.array(ratios)                                 # (seeds, rows)
     assert np.abs(ratios.mean() - 1) < 0.04, ratios.mean()    # three seeds pooled
@@ -142,7 +142,7 @@ def test_damped_adam_is_below_the_sign_and_matches_its_exact_form(eps_rel):
         mu = gam / w * coherent_mean(eps, w)
         want = n * (n - 1) * mu ** 2 + n * terms.mean()       # exact form with the measured E (x s)^2
         ratios.append((acts ** 2).mean() / want)
-        assert (acts ** 2).mean() <= 1.04 * sign_second_moment(A, g, q, n)         # the sign is the most coherent
+        assert (acts ** 2).mean() <= 1.04 * sign_quadratic_moment(A, g, q, n)         # the sign is the most coherent
         assert mu >= 0 and abs(mu) <= math.sqrt(2 / math.pi) * abs(gam) / math.sqrt(w) + 1e-12
         assert coherent_mean(eps, w) >= math.sqrt(2 / math.pi) * math.sqrt(w) - eps - 1e-12
     assert abs(np.mean(ratios) - 1) < 0.06, ratios
@@ -169,7 +169,7 @@ def test_damped_adam_negative_gamma_mean_and_coherence_magnitude(input_scale):
     (1.0, 2.5, 1.0),
     (1.0, 1.0, 4.0),
 ])
-def test_linear_step_exact_second_moment_scales_with_inputs_and_epsilon(a_scale, g_scale, eps_scale):
+def test_linear_step_exact_quadratic_moment_scales_with_inputs_and_epsilon(a_scale, g_scale, eps_scale):
     A0 = equicorr(4, 0.2)
     g0 = np.array([1.0, -0.5, 0.75, 1.25])
     A, g, q, n, eps = a_scale * A0, g_scale * g0, 1, 24, eps_scale * 3.0
@@ -191,15 +191,15 @@ def test_linear_step_scale_laws_and_engine_epsilon_cancel_gradient_scale():
     A = equicorr(4, 0.2)
     g, q, n, eps = np.array([1.0, -0.5, 0.75, 1.25]), 1, 24, 3.0
 
-    def second_moment(A, g, eps):
+    def quadratic_moment(A, g, eps):
         w, gam, S = pos_var(A, g), pos_gamma(A, g, q), gram(A)[q, q]
         return (n * S * w + n * (n + 1) * gam ** 2) / eps ** 2
 
-    base = second_moment(A, g, eps)
-    assert second_moment(3 * A, g, eps) / base == pytest.approx(3 ** 4)
-    assert second_moment(A, 2.5 * g, eps) / base == pytest.approx(2.5 ** 2)
-    assert second_moment(A, g, 4 * eps) / base == pytest.approx(4 ** -2)
-    assert second_moment(A, 2.5 * g, 2.5 * eps) == pytest.approx(base)
+    base = quadratic_moment(A, g, eps)
+    assert quadratic_moment(3 * A, g, eps) / base == pytest.approx(3 ** 4)
+    assert quadratic_moment(A, 2.5 * g, eps) / base == pytest.approx(2.5 ** 2)
+    assert quadratic_moment(A, g, 4 * eps) / base == pytest.approx(4 ** -2)
+    assert quadratic_moment(A, 2.5 * g, 2.5 * eps) == pytest.approx(base)
 
     grad = Mono.of(width=F(-3, 2), depth=F(2, 3))
     (eps_exponent,) = ADAM_DAMPING.exponent(grad=grad)

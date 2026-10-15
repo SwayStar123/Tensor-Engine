@@ -1675,7 +1675,7 @@ EXTRA_THEOREMS: tuple[str, ...] = (
     "Programs.limGram_stage", "Programs.cholRec_congr", "Programs.limStage_eq_cholRec",
     "Programs.cholRec_inner_offdiag", "Programs.cholRec_inner_diag", "Programs.cholRec_inner_ne",
     "Programs.gs_radicand", "Programs.limGram_radicand_nonneg", "Programs.integral_mv_mul",
-    "Programs.limit_kernel", "Programs.netsor_reuse_second_moments",
+    "Programs.limit_kernel", "Programs.netsor_reuse_quadratic_moments",
     "Programs.cholRec_delta", "Programs.nonDegenerate_example",
     "Programs.col_kill", "Programs.map_colSplit", "Programs.map_rowSplit", "Programs.resT_col_fwd",
     "Programs.linear_reconWith_fwd", "Programs.linearT_reconWith", "Programs.reconWith_snoc", "Programs.fibreT",

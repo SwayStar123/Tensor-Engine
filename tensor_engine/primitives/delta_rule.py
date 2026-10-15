@@ -72,7 +72,7 @@ INTEGRABLE_READ = Stated(
     "E[1 / |o_0|^2] is infinite, the smallest |o| among n heads falls like 1 / n and carries the gradient's mean square, "
     "which then grows like n^(1/2) (finite widths: the top 1% of heads hold 50-63% of the squared gradient, the first "
     "position's gradient is 7-9 times the others'; tests/test_tp_primitives.py::"
-    "test_a_normalised_first_position_read_has_an_infinite_second_moment_gradient). A rule that is linear in the gradient "
+    "test_a_normalised_first_position_read_has_an_infinite_quadratic_moment_gradient). A rule that is linear in the gradient "
     "(SGD) sized from the bulk then over-steps those heads")
 
 SLOTS = ("q", "k", "v", "beta", "decay")

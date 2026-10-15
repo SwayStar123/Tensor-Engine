@@ -13,8 +13,8 @@ namespace TensorEngine
 #print axioms Ops.sumFin_eq_sum
 #print axioms integral_sq_sum
 #print axioms uncorrelated_of_iIndepFun
-#print axioms second_moment_random_weights
-#print axioms second_moment_weighted_uncorr
+#print axioms quadratic_moment_random_weights
+#print axioms quadratic_moment_weighted_uncorr
 #print axioms weighted_mean_plus_noise_uncorr
 #print axioms sum_of_mean_plus_noise_independent
 #print axioms equicorrelated_sum_uniform

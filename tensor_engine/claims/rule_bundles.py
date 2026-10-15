@@ -40,7 +40,7 @@ EXTRA_THEOREMS: tuple[str, ...] = (
     "Rules.Bundles.hDsum_orth_ch",
     "Rules.Bundles.val_depth_half",
     "Rules.Bundles.ResidualBase.toDeep",
-    "Rules.Bundles.attend_second_moment_eq",
+    "Rules.Bundles.attend_quadratic_moment_eq",
     # non-vacuity witnesses on growing rays (zero training history): T ~ N keys, L ~ N blocks
     "Rules.Bundles.atWitness_claims",
     "Rules.Bundles.rsWitness_claims",

@@ -25,7 +25,7 @@ normalised sphere step divides by). Gaussian constants enter only through the ex
     part is its own, larger-at-small-width, term);
   * `step_norm_mean`: E ||x|| over K iid Gaussian inputs is at most sigma sqrt(K) (Jensen) and exactly sqrt(2/pi) sigma at K = 1
     (the chi mean sigma sqrt(2) Gamma((K + 1)/2) / Gamma(K / 2) between them is classical, not proved here);
-  * `softmax_backward_second_moment`: the exact second moment of the softmax backward map for uncorrelated weight
+  * `softmax_backward_quadratic_moment`: the exact second moment of the softmax backward map for uncorrelated weight
     gradients, Sum_k p_k^2 (1 - 2 p_k + Sum_j p_j^2) sigma^2 (attention's backward constant).
 
 What is NOT stated here: the forward and backward constants of linear maps, norms, activations and attention are the exact
@@ -249,7 +249,7 @@ def softmax_row_backward_energy(p):
 
 
 SOFTMAX_BACKWARD_SECOND_MOMENT = ConstClaim(
-    name="softmax_backward_second_moment",
+    name="softmax_backward_quadratic_moment",
     used_by=_USED_BY_SIDE + ": the backward constant of softmax attention (the score gradient of uncorrelated weight gradients)",
     statement=("The softmax backward map as executed (`Ops.causalSoftmaxBackRow`: dS_k = P_k (dP_k - Sum_j P_j dP_j) on the "
                "q + 1 unmasked keys of row q, for any scores s) applied to weight gradients dP_k that are pairwise uncorrelated, mean "

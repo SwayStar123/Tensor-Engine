@@ -93,7 +93,7 @@ def test_the_engine_functions_read_the_claims_they_apply():
     assert "step_constants.expected_l1" in found["step_gain_gaussian"]
     assert "step_constants.sign_function_space" in found["step_function_space_sign"]
     assert "step_constants.chi_mean" in found["step_norm_mean"]
-    assert any(label.startswith("primitives.softmax") for label in found["softmax_backward_second_moment"])
+    assert any(label.startswith("primitives.softmax") for label in found["softmax_backward_quadratic_moment"])
     assert "step_constants._rank_cap_constants" in found["muon_rank_cap"]
     assert "step_constants.shared_factor" in found["step_function_space_coherent"]
 
@@ -200,9 +200,9 @@ def test_the_gamma_matched_root_mean():
     assert sc.gamma_root_var(7, 0.0) == pytest.approx(math.sqrt(7), rel=1e-12)
 
 
-# ----- softmax_backward_second_moment against autograd -------------------------------------------------------------------
+# ----- softmax_backward_quadratic_moment against autograd -------------------------------------------------------------------
 
-def test_softmax_backward_second_moment_against_autograd():
+def test_softmax_backward_quadratic_moment_against_autograd():
     T, sigma, N = 6, 0.7, 40_000
     g = torch.Generator().manual_seed(5)
     scores = torch.randn(1, T, T, generator=g, dtype=D)                       # one head, fixed scores

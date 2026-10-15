@@ -114,7 +114,7 @@ class ParamResult:
     geometry: ParamGeometry   # its operator geometry (`param_geometry`), which an optimizer assignment reads
     structure: Structure | Beta = Structure.ALIGNED   # matrix-update structure the derivation assumed
     # entry scale of the same gradient at init scale (`GradientScale.INIT`), for the parameters whose update grows with
-    # the gradient (`Optimizer.noise_powers`); None where it was not evaluated
+    # the gradient (`Optimizer.stochastic_powers`); None where it was not evaluated
     grad_init: Mono | None = None
 
     @property
@@ -916,7 +916,7 @@ def derive_for(graph: Graph, optimizer, assumptions: Assumptions = Assumptions()
     d = derive(graph, _for(graph, optimizer, assumptions), init_independent_of, init)
     geometry = param_geometry(graph)
     if d.assumptions.gradient_scale == GradientScale.TRAINING and any(
-            optimizer.noise_powers(p, geometry[name])[0] for name, p in graph.params.items() if p.trainable):
+            optimizer.stochastic_powers(p, geometry[name])[0] for name, p in graph.params.items() if p.trainable):
         # an update that grows with the gradient (SGD) is sized by the largest gradient of the run: the init-scale
         # gradient of the same parameterization, where a normaliser divides by an activation that has not grown yet
         at_init = _evaluate(graph, d.scales, replace(d.assumptions, gradient_scale=GradientScale.INIT), d.evaluated_factors)

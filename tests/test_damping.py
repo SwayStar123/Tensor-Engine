@@ -128,14 +128,14 @@ def test_alternating_gradient_exhibits_the_excluded_momentum_cancellation():
     g1 = 1.0
     g2 = -beta * g1
     numerator = beta * g1 + g2
-    second_moment = 0.99 * g1 ** 2 + g2 ** 2
+    quadratic_moment = 0.99 * g1 ** 2 + g2 ** 2
     assert numerator == pytest.approx(0.0)
-    assert second_moment > 0
+    assert quadratic_moment > 0
 
 
 @pytest.mark.parametrize("beta2", [0.5, 0.9, 0.99])
 @pytest.mark.parametrize("history", [(4.0, 1.0, 1.0), (1.0, 1.0, 4.0)])
-def test_bias_corrected_second_moment_bounds_and_exact_recurrence(beta2, history):
+def test_bias_corrected_quadratic_moment_bounds_and_exact_recurrence(beta2, history):
     state = 0.0
     for value in history:
         state = beta2 * state + (1 - beta2) * value ** 2

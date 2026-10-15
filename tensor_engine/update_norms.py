@@ -93,8 +93,8 @@ class UnitRMS(Transform):
         return self.inner.assumptions_for(first_update)
 
     @property
-    def second_moment_normalised(self):
-        return self.inner.second_moment_normalised
+    def quadratic_moment_normalised(self):
+        return self.inner.quadratic_moment_normalised
 
     @property
     def output_homogeneity(self):

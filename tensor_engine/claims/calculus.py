@@ -326,7 +326,7 @@ SGD_MOMENTUM = Claim(
     statement=("The executed SGD momentum buffer m_{t+1} = b m_t + g_t (zero-initialised) is the exact weighted "
                "sum m_t = sum_{j<t} b^(t-1-j) g_j, so the update is linear: scaling every gradient by "
                "c = N^gamma scales the update by c (degree 1, entry exponent = gradient exponent, "
-               "`noise_powers` e = 1), unlike the normalising transforms (degree 0)."),
+               "`stochastic_powers` e = 1), unlike the normalising transforms (degree 0)."),
     terms=((("grad", F(1)),),),
     lean_identity="""
 ∀ (b : ℝ) (g m : ℕ → ℝ), m 0 = 0 → (∀ t, m (t + 1) = b * m t + g t) →

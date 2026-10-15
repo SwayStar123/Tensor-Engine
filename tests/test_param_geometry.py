@@ -126,7 +126,7 @@ def test_preset_assignments_equal_the_sphere_constructor(preset, graph):
     g = GRAPHS[graph]()
     geo = param_geometry(g)
     for name, p in g.params.items():
-        for method in ("transform_for", "manifold_for", "structure_for", "rank_for", "noise_powers"):
+        for method in ("transform_for", "manifold_for", "structure_for", "rank_for", "stochastic_powers"):
             assert getattr(assignment, method)(p, geo[name]) == getattr(sphere, method)(p, geo[name]), (name, method)
     d = derive_for(g, sphere, init_independent_of=("depth",))
     assert derive_for(g, assignment, init_independent_of=("depth",)).params == d.params

@@ -21,7 +21,7 @@ namespace TensorEngine
 #print axioms Limits.layer_step
 #print axioms Limits.post_meanSquare_tendsto
 #print axioms Limits.mlp_limit
-#print axioms Limits.mlp_second_moment
+#print axioms Limits.mlp_quadratic_moment
 #print axioms Limits.PseudoLipschitz.growth
 #print axioms Limits.PseudoLipschitz.continuous
 #print axioms Limits.PseudoLipschitz.sq

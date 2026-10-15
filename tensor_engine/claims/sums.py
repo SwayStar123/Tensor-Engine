@@ -94,7 +94,7 @@ CLAIMS = (SUM_OF_MEAN_PLUS_NOISE, EQUICORRELATED_SUM)
 # independent case of `sum_of_mean_plus_noise` (the round-1 statement, now a corollary); the equicorrelated
 # (unit second moments, one common correlation) case of `equicorrelated_sum`
 EXTRA_THEOREMS: tuple[str, ...] = ("Ops.sumFin_eq_sum", "integral_sq_sum", "uncorrelated_of_iIndepFun",
-                                   "second_moment_random_weights", "second_moment_weighted_uncorr",
+                                   "quadratic_moment_random_weights", "quadratic_moment_weighted_uncorr",
                                    "weighted_mean_plus_noise_uncorr", "sum_of_mean_plus_noise_independent",
                                    "equicorrelated_sum_uniform")
 

@@ -51,7 +51,7 @@ MLP_INIT_FORWARD = Claim(
                "`act_relu_forward` ([x]) -> `linear_init_forward` composed."),
     terms=((("sigma2", F(1)), ("fan_mid", F(1, 2)), ("sigma1", F(1)), ("fan_in", F(1, 2)), ("x", F(1)),
             ("factor1", F(1)), ("factor2", F(1))),),
-    constants=(("relu_second_moment", ACT_RELU_FORWARD.value("second_moment")),),
+    constants=(("relu_quadratic_moment", ACT_RELU_FORWARD.value("quadratic_moment")),),
     lean_identity=PROBABILITY + """
   (n m p : ℕ) (k1 k2 s1 s2 : ℝ) (W1 : Fin m → Fin n → Ω → ℝ) (W2 : Fin p → Fin m → Ω → ℝ)
   (x : Fin n → ℝ) (i : Fin p),
@@ -67,17 +67,17 @@ MLP_INIT_FORWARD = Claim(
   IndepFun (fun ω i' j => W2 i' j ω) (fun ω j l => W1 j l ω) →
   IndepFun (fun ω j => W2 i j ω) (fun ω j => Ops.relu (Ops.linear k1 (fun j' l => W1 j' l ω) x j)) ∧
   (∀ j, ∫ ω, (Ops.relu (Ops.linear k1 (fun j' l => W1 j' l ω) x j)) ^ 2
-      = k1 ^ 2 * (s1 ^ 2 * ∑ l, x l ^ 2) * {k_relu_second_moment}) ∧
+      = k1 ^ 2 * (s1 ^ 2 * ∑ l, x l ^ 2) * {k_relu_quadratic_moment}) ∧
   ∫ ω, (Ops.linear k2 (fun i' j => W2 i' j ω)
           (fun j => Ops.relu (Ops.linear k1 (fun j' l => W1 j' l ω) x j)) i) ^ 2
-    = k2 ^ 2 * (s2 ^ 2 * ((m : ℝ) * (k1 ^ 2 * (s1 ^ 2 * ∑ l, x l ^ 2) * {k_relu_second_moment})))
+    = k2 ^ 2 * (s2 ^ 2 * ((m : ℝ) * (k1 ^ 2 * (s1 ^ 2 * ∑ l, x l ^ 2) * {k_relu_quadratic_moment})))
 """,
     lean_scaling="""
 ∀ (N f fm σ1 σ2 ξ κ1 κ2 : ℝ), 0 < N →
   (N ^ κ2) ^ 2 * ((N ^ σ2) ^ 2 * (N ^ fm * ((N ^ κ1) ^ 2 * ((N ^ σ1) ^ 2 * (N ^ f * (N ^ ξ) ^ 2))
-      * {k_relu_second_moment})))
+      * {k_relu_quadratic_moment})))
     = (N ^ ({c0_sigma2} * σ2 + {c0_fan_mid} * fm + {c0_sigma1} * σ1 + {c0_fan_in} * f + {c0_x} * ξ
-        + {c0_factor1} * κ1 + {c0_factor2} * κ2)) ^ 2 * {k_relu_second_moment}
+        + {c0_factor1} * κ1 + {c0_factor2} * κ2)) ^ 2 * {k_relu_quadratic_moment}
 """,
 )
 

@@ -135,7 +135,7 @@ EXTRA_THEOREMS: tuple[str, ...] = (
     "Limits.map_linear_gaussian", "Limits.map_row_gaussian", "Limits.pi_avg", "Limits.lln_pi",
     "Limits.continuous_gaussAvg", "Limits.integral_pow_four_gaussianReal", "Limits.variance_sq_gaussianReal",
     "Limits.layer_concentration", "Limits.layer_step", "Limits.post_meanSquare_tendsto", "Limits.mlp_limit",
-    "Limits.mlp_second_moment",
+    "Limits.mlp_quadratic_moment",
     "Limits.PseudoLipschitz.growth", "Limits.PseudoLipschitz.continuous", "Limits.PseudoLipschitz.sq",
     "Limits.pseudoLipschitz_one_add_norm_pow", "Limits.pseudoLipschitz_condAvg", "Limits.condAvg_sub_le",
     "Limits.condSq_le", "Limits.cheb_pi", "Limits.netsor_step", "Limits.netsor_master",

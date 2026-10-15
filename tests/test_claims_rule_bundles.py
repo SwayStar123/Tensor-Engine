@@ -231,7 +231,7 @@ def _tokens(kind, T, n, g):
 
 
 @pytest.mark.parametrize("kind", ["random", "shared", "identical"])
-def test_attend_linear_values_gram_and_exact_second_moment(kind):
+def test_attend_linear_values_gram_and_exact_quadratic_moment(kind):
     """V_kj = kv (W z_k)_j: E V_kj V_k'j = kv^2 sd^2 <z_k, z_k'>, E V^2 = kv^2 sd^2 zz (claims.LINEAR_INIT_FORWARD);
     P independent of W: E z^2 = sum_kk' E[P_k P_k'] E[V_k V_k'] exactly (`attend_random_weights` (1)); the value-independence
     reading (the P-weighted off-diagonal Gram mass is ~ |z|^2 / T) holds for independent random tokens and fails

@@ -98,7 +98,7 @@ def test_reported_variance_matches_the_estimators_spread():
     assert 0.6 < reported / float(spread) < 1.6
 
 
-def test_adam_metric_uses_second_moment_state():
+def test_adam_metric_uses_quadratic_moment_state():
     model = nn.Linear(2, 1, bias=False).double()
     optimizer = torch.optim.Adam(model.parameters(), eps=0.0)
     parameter = model.weight

@@ -417,7 +417,7 @@ def test_every_primitive_limit_has_a_value_check():
     assert sorted(set(VALUE_CHECKED) - set(PRIMITIVES)) == []
 
 
-def test_a_normalised_first_position_read_has_an_infinite_second_moment_gradient():
+def test_a_normalised_first_position_read_has_an_infinite_quadratic_moment_gradient():
     """The delta rule's read at the first position is o_0 = beta (k_0 . q_0) v_0 for unit k, q: the scalar k . q has a density
     at zero, so the head-wise RMSNorm after it (gradient g / |o|) has E[1 / |o|^2] = infinity. The mean square of the gradient
     over n heads is then set by the smallest |o| (min |k . q| ~ 1 / n, so a single head contributes ~ n^2 / n) and grows

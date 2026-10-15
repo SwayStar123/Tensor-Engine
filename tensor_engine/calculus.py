@@ -83,7 +83,7 @@ class Optimizer:
         """Cap R on the rank of this parameter's "flat" updates (None: R >= every fan)."""
         return None
 
-    def noise_powers(self, param, geometry: ParamGeometry) -> tuple:
+    def stochastic_powers(self, param, geometry: ParamGeometry) -> tuple:
         """(e, p) for the batch/duration rules (`sde.schedule`): the update ~ g^e, and the damping is added
         to a quantity ~ g^p (None: no damping)."""
         raise NotImplementedError
@@ -92,7 +92,7 @@ class Optimizer:
         """Whether this parameter's transform normalises its momentum-filtered gradient."""
         return False
 
-    def second_moment_normalised(self, param, geometry: ParamGeometry) -> bool:
+    def quadratic_moment_normalised(self, param, geometry: ParamGeometry) -> bool:
         """Whether the update denominator is a running root second moment."""
         return False
 
@@ -105,6 +105,18 @@ class Optimizer:
     def damping_homogeneity_for(self, param, geometry: ParamGeometry):
         return self.transform_for(param, geometry).damping_homogeneity
 
+    def rule_data_for(self, param, geometry: ParamGeometry) -> TransformRuleData:
+        transform = self.transform_for(param, geometry)
+        return TransformRuleData(
+            transform=transform,
+            memory_class=self.memory_class_for(param, geometry),
+            output_homogeneity=self.output_homogeneity_for(param, geometry),
+            damping_homogeneity=self.damping_homogeneity_for(param, geometry),
+            quadratic_moment_normalised=self.quadratic_moment_normalised(param, geometry),
+            stationary_response_degree=transform.stationary_response_degree,
+            entrywise=transform.entrywise,
+        )
+
     def below_damping_degree(self, param, geometry: ParamGeometry) -> int | None:
         raise NotImplementedError(f"{type(self).__name__} does not select a below-damping transform rule")
 
@@ -112,7 +124,7 @@ class Optimizer:
         """Assumptions of the complete update selected for this parameter."""
         assumptions = self.transform_for(param, geometry).assumptions_for(first_update)
         if self.normalises_after_filter(param, geometry):
-            assumptions += (POST_FILTER_NORMALISATION_MEMORY,)
+            assumptions += (FILTERED_NORMALISATION_MEMORY,)
         return tuple(dict.fromkeys(assumptions))
 
     def lr(self, r: ParamResult, alpha: Mono) -> Mono:
@@ -214,6 +226,24 @@ def _linear_map(rows: int, cols: int) -> Callable:
 _TRANSFORMS: list[type] = []      # every Transform subclass, in definition order (`executed_transforms`)
 
 
+@dataclasses.dataclass(frozen=True)
+class TransformRuleData:
+    """The fully resolved transform and manifold data used by the duration rule."""
+    transform: "Transform"
+    memory_class: MemoryClass
+    output_homogeneity: tuple[int, int]
+    damping_homogeneity: tuple[int, int] | None
+    quadratic_moment_normalised: bool
+    stationary_response_degree: int | None
+    entrywise: bool
+
+    def momentum_filter(self, betas):
+        return self.transform.momentum_filter(betas)
+
+    def __str__(self):
+        return str(self.transform)
+
+
 class Transform:
     """A gradient transform Q: one optimizer (see module docstring for what a subclass states)."""
     structure = Structure.ALIGNED
@@ -223,12 +253,14 @@ class Transform:
     null_from_start = False  # the confinement null follows its steps exactly from step 0 (see `early_steps`)
     entrywise = False       # each entry's update depends on its own gradient history only: a plain torch step
     normalises_after_filter = False  # the direction is normalised after its momentum filter
-    second_moment_normalised = False # denominator is a running root second moment
+    quadratic_moment_normalised = False # denominator is a running root second moment
     memory_class = MemoryClass.SLOW
     # Exponents (first moment, root second moment) of the transform output scale.
     output_homogeneity = (1, 0)
     # Exponents of those moments in the quantity receiving damping (None: undamped).
     damping_homogeneity = None
+    # Gradient degree of a proved centred fixed-memory response; None means underived.
+    stationary_response_degree = None
 
     def __init_subclass__(cls, **kwargs):
         super().__init_subclass__(**kwargs)
@@ -351,6 +383,7 @@ class Identity(Transform):
     entrywise = True
     null_from_start = True      # linear in the gradients: the filter's correlation is exact from step 0
     memory_class: MemoryClass = MemoryClass.SLOW
+    stationary_response_degree = 1
 
     def __post_init__(self):
         try:
@@ -442,8 +475,12 @@ class Elementwise(Transform):
         return (1, -1) if self.damped else (0, 0)
 
     @property
-    def second_moment_normalised(self):
+    def quadratic_moment_normalised(self):
         return self.damped
+
+    @property
+    def stationary_response_degree(self):
+        return 0 if self.damped else None
 
     @property
     def damping_homogeneity(self):
@@ -577,7 +614,7 @@ FLAT_GRADIENT_SPECTRUM = Stated(
     "(claims.FLAT_SINGULAR_VALUE), which a full-rank preconditioner (Shampoo, SOAP with rank='full') maps; a "
     "decaying gradient spectrum breaks it like Muon's flat spectrum.")
 
-POST_FILTER_NORMALISATION_MEMORY = Stated(
+FILTERED_NORMALISATION_MEMORY = Stated(
     "post-filter normalisation memory class",
     "Updates normalised after their momentum filter use the transform's declared fixed or horizon memory. "
     "Their batch/duration factors require the transform's own centred stationary averaged response and "
@@ -806,7 +843,7 @@ class Kronecker(Transform):
     memory_class: MemoryClass = MemoryClass.SLOW
 
     spectral = True
-    second_moment_normalised = True
+    quadratic_moment_normalised = True
     damping_homogeneity = (0, 2)
 
     def __post_init__(self):
@@ -951,7 +988,7 @@ class Rotated(Transform):
     decay: Fraction | tuple[Fraction, Fraction] | None = None    # covariance spectrum decay a: spread from it
     every: int = 10          # executed: steps between eigenbasis refreshes
     memory_class: MemoryClass = MemoryClass.SLOW
-    second_moment_normalised = True
+    quadratic_moment_normalised = True
     output_homogeneity = (1, -1)
     damping_homogeneity = (0, 1)
 
@@ -1108,8 +1145,8 @@ class Grafted(Transform):
         return self.norm.normalises_after_filter
 
     @property
-    def second_moment_normalised(self):
-        return self.norm.second_moment_normalised or self.direction.second_moment_normalised
+    def quadratic_moment_normalised(self):
+        return self.norm.quadratic_moment_normalised or self.direction.quadratic_moment_normalised
 
     @property
     def damping_homogeneity(self):
@@ -1286,7 +1323,7 @@ class Chain(Optimizer):
         transform = self._for(param, geometry)
         return transform.cap if transform.structure == Structure.FLAT else None
 
-    def noise_powers(self, param, geometry: ParamGeometry) -> tuple:
+    def stochastic_powers(self, param, geometry: ParamGeometry) -> tuple:
         transform, probe = self._for(param, geometry), Mono.of(gradient=1)
         damping = transform.eps(probe, ONE, ONE)
         return transform.entry(probe, ONE, ONE).get("gradient"), (None if damping is None else damping.get("gradient"))
@@ -1297,17 +1334,14 @@ class Chain(Optimizer):
     def normalises_after_filter(self, param, geometry: ParamGeometry) -> bool:
         return self._for(param, geometry).normalises_after_filter
 
-    def second_moment_normalised(self, param, geometry: ParamGeometry) -> bool:
-        return self._for(param, geometry).second_moment_normalised
+    def quadratic_moment_normalised(self, param, geometry: ParamGeometry) -> bool:
+        return self._for(param, geometry).quadratic_moment_normalised
 
     def memory_class_for(self, param, geometry: ParamGeometry) -> MemoryClass:
-        transform = self._for(param, geometry)
-        imposed = (MemoryClass.FIXED,) if transform.normalises_after_filter else ()
-        return _composed_memory_class(self.name, transform.memory_class, *imposed)
+        return self._for(param, geometry).memory_class
 
     def output_homogeneity_for(self, param, geometry: ParamGeometry) -> tuple[int, int]:
-        transform = self._for(param, geometry)
-        return (0, 0) if transform.normalises_after_filter else transform.output_homogeneity
+        return self._for(param, geometry).output_homogeneity
 
     def damping_homogeneity_for(self, param, geometry: ParamGeometry):
         return self._for(param, geometry).damping_homogeneity
@@ -1319,11 +1353,11 @@ class Chain(Optimizer):
         return alpha + (r.grad if grad is None else grad), r.geometry.read_fan_in, r.param.fan_out
 
     def lr(self, r, alpha):
-        """lr = stored update - entry(gradient). A transform whose step grows with the gradient (``noise_powers`` degree
+        """lr = stored update - entry(gradient). A transform whose step grows with the gradient (``stochastic_powers`` degree
         above 0, SGD) is sized by the largest gradient of the run (`ParamResult.grad_peak`), so that no step is larger than
         the update the rules ask for; a normalised step does not depend on it."""
         transform = self._for(r.param, r.geometry)
-        degree = self.noise_powers(r.param, r.geometry)[0]
+        degree = self.stochastic_powers(r.param, r.geometry)[0]
         return _difference(r.mu - alpha, transform.entry(*self._stored(r, alpha, r.grad_peak if degree else None)))
 
     def eps(self, r, alpha):
@@ -1384,7 +1418,7 @@ class Manifold:
             raise ValueError(f"{r.param.name}: a zero-initialised matrix has no sphere to stay on")
         return r.mu - r.sigma if self.step == "normalized" else inner_lr()
 
-    def noise_powers(self, e, p) -> tuple:
+    def stochastic_powers(self, e, p) -> tuple:
         """A normalised step is rescaled to lr * radius: its size no longer depends on the gradient."""
         return (0 if self.step == "normalized" else e), p
 
@@ -1434,19 +1468,19 @@ class Assignment(Optimizer):
     def eps(self, r, alpha):
         return self._update(r.param, r.geometry)[0].eps(r, alpha)
 
-    def noise_powers(self, param, geometry):
+    def stochastic_powers(self, param, geometry):
         optimizer, manifold = self._update(param, geometry)
-        e, p = optimizer.noise_powers(param, geometry)
-        return (e, p) if manifold is None else manifold.noise_powers(e, p)
+        e, p = optimizer.stochastic_powers(param, geometry)
+        return (e, p) if manifold is None else manifold.stochastic_powers(e, p)
 
     def normalises_after_filter(self, param, geometry):
         optimizer, manifold = self._update(param, geometry)
         inner = optimizer.normalises_after_filter(param, geometry)
         return inner if manifold is None else manifold.normalises_after_filter(inner)
 
-    def second_moment_normalised(self, param, geometry):
+    def quadratic_moment_normalised(self, param, geometry):
         optimizer, manifold = self._update(param, geometry)
-        return manifold is None and optimizer.second_moment_normalised(param, geometry)
+        return manifold is None and optimizer.quadratic_moment_normalised(param, geometry)
 
     def memory_class_for(self, param, geometry):
         optimizer, manifold = self._update(param, geometry)
@@ -1459,6 +1493,13 @@ class Assignment(Optimizer):
         if manifold is not None and manifold.normalises_after_filter(False):
             return (0, 0)
         return optimizer.output_homogeneity_for(param, geometry)
+
+    def rule_data_for(self, param, geometry):
+        data = super().rule_data_for(param, geometry)
+        optimizer, manifold = self._update(param, geometry)
+        if manifold is not None and manifold.normalises_after_filter(False):
+            return dataclasses.replace(data, stationary_response_degree=None, entrywise=False)
+        return data
 
     def below_damping_degree(self, param, geometry):
         optimizer, manifold = self._update(param, geometry)

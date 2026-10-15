@@ -77,7 +77,7 @@ namespace TensorEngine
 #print axioms Programs.limGram_radicand_nonneg
 #print axioms Programs.integral_mv_mul
 #print axioms Programs.limit_kernel
-#print axioms Programs.netsor_reuse_second_moments
+#print axioms Programs.netsor_reuse_quadratic_moments
 #print axioms Programs.cholRec_delta
 #print axioms Programs.nonDegenerate_example
 #print axioms Programs.col_kill

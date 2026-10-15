@@ -167,7 +167,7 @@ def sign_step_scaling : Prop :=
         ((SignType.sign (b1 * m' t + (1 - b1) * (N ^ γ * g t)) : SignType) : ℝ)
           = N ^ ((0 : ℝ) * γ) * ((SignType.sign (b1 * m t + (1 - b1) * g t) : SignType) : ℝ)
 
-/-- The executed SGD momentum buffer m_{t+1} = b m_t + g_t (zero-initialised) is the exact weighted sum m_t = sum_{j<t} b^(t-1-j) g_j, so the update is linear: scaling every gradient by c = N^gamma scales the update by c (degree 1, entry exponent = gradient exponent, `noise_powers` e = 1), unlike the normalising transforms (degree 0).
+/-- The executed SGD momentum buffer m_{t+1} = b m_t + g_t (zero-initialised) is the exact weighted sum m_t = sum_{j<t} b^(t-1-j) g_j, so the update is linear: scaling every gradient by c = N^gamma scales the update by c (degree 1, entry exponent = gradient exponent, `stochastic_powers` e = 1), unlike the normalising transforms (degree 0).
     Used by: calculus.Identity.entry (SGD: Q(G) = G, entry g; the update is homogeneous of degree 1 in the gradient).
     Read by (generated): calculus.Identity.entry. -/
 def sgd_momentum_identity : Prop :=

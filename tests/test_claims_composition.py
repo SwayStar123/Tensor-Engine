@@ -68,7 +68,7 @@ def test_mlp_claims_compose_the_per_op_claims():
     for name in ("sigma1", "sigma2", "g", "factor1", "factor2"):
         assert MLP_INIT_BACKWARD.coef(0, name) == 1
     # the relu constant is the elementwise claim's (E[relu(z)^2] = v/2), not a literal of its own
-    assert MLP_INIT_FORWARD.value("relu_second_moment") == ACT_RELU_FORWARD.value("second_moment")
+    assert MLP_INIT_FORWARD.value("relu_quadratic_moment") == ACT_RELU_FORWARD.value("quadratic_moment")
     assert MLP_INIT_BACKWARD.value("active_fraction") == F(1, 2)
 
 
