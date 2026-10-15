@@ -59,7 +59,10 @@ class _Ctx:
 
 def test_area_and_claim_names():
     assert AREA == "StreamMix"
-    assert len({c.name for c in CLAIMS}) == len(CLAIMS) == 11
+    assert [c.name for c in CLAIMS] == [
+        "weighted_sum_coherent", "weighted_sum_orthogonal", "coefficient_gradient", "weighted_sum_vjp",
+        "sinkhorn_entries", "sinkhorn_step_derivative", "sinkhorn_executed", "fixed_sum_annihilation",
+        "hyper_stream_deviation", "column_substochastic_transport", "hyper_depth_bound"]
 
 
 def test_weighted_sum_readings():
@@ -75,7 +78,7 @@ def test_stream_readings():
     s, k, d, c, b = Mono(), Mono.of(depth=-1), Mono.of(depth=1), Mono(), Mono.of(width=F(-1, 2))
     assert HYPER_DEPTH_BOUND.exponent(factor=k, depth=d, write=c, branch=b, stream=s) == [k + d / 2 + c + b - s]
     assert HYPER_STREAM_DEVIATION.exponent(eps=k, change=c, mean=b) == [k + c + b]
-    assert SINKHORN_EXECUTED.exponent(eps=k, change=G) == [k + G]
+    assert SINKHORN_EXECUTED.exponent(eps=k, change=G, size=N) == [k + G, N * -1]
     assert FIXED_SUM_ANNIHILATION.exponent(change=k, deviation=b) == [k + b]
     assert SINKHORN_ENTRIES.exponent(size=N) == [N * -1]
     assert SINKHORN_STEP_DERIVATIVE.exponent(v=G, size=N) == [G - N]
@@ -303,8 +306,8 @@ def test_sinkhorn_drives_rule(monkeypatch):
 
     positive = g.sinkhorn(g.input("z_positive", (n, n), encoding="dense"), n, n, "B_positive").producer
     patch_claim(monkeypatch, rules, "SINKHORN_EXECUTED", _with_terms(
-        SINKHORN_EXECUTED, ((("eps", F(-9)), ("change", F(1))),)))
-    assert rules.forward(positive, [Mono()], None, ctx) == [N * -2]
+        SINKHORN_EXECUTED, SINKHORN_EXECUTED.terms[:1] + ((("size", F(-5)),),)))
+    assert rules.forward(positive, [Mono()], None, ctx) == [N * -5]
 
 
 def test_sinkhorn_fixed_sums_reads_executed_claim(monkeypatch):

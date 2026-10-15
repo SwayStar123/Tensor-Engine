@@ -240,8 +240,6 @@ def generate(traced, model: nn.Module, rules: Mapping[str, Rule], width: float |
     ops = {op.output.name: op for op in traced.graph.ops}
     numeric_constants = {}
     for (output, attribute), (scale, reason) in numeric_scales.items():
-        if output not in ops or attribute not in ops[output].attrs:
-            raise ValueError(f"derived numeric constant {output}.{attribute} names no op attribute in the trace")
         numeric_constants[f"{output}.{attribute}"] = {
             "value": ops[output].attrs[attribute] * scale.value(ratios),
             "scale": str(scale),

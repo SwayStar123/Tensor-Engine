@@ -9,6 +9,7 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [DeepSeek V4 / V4.1 predictions under the executed-Sinkhorn copy rules](findings_log.md#2026-10-16--deepseek-v4--v41-predictions-under-the-executed-sinkhorn-copy-rules)
 - [Executed positive-epsilon Sinkhorn has bounded entries and fixed-size defect
   sensitivity](findings_log.md#2026-10-15--executed-positive-epsilon-sinkhorn-has-bounded-entries-and-fixed-size-defect-sensitivity)
 - [Width-constant positive epsilon retains Sinkhorn's source-constant cotangent](findings_log.md#2026-10-15--width-constant-positive-epsilon-retains-sinkhorns-source-constant-cotangent)
@@ -436,6 +437,9 @@ before they are relied on.
 - **The long-horizon lr-free gap (T6):** the level is a cause only in part, and the best levels sit 1.4-2x *above*
   DoG's, the opposite of the model's reading; P1 and P4 held qualitatively, P3 not confirmed; the measured local γ falls
   with T where the model has it rise.
+- **mHC under DeepSeek's constant gate:** the engine's `hyper_stream_deviation` reading is an upper bound
+  (`upper_only`), not shown attained for a near-identity mixing (inconclusive run); the predictions it feeds changed
+  with the executed-Sinkhorn copy rules (findings 2026-10-16 "DeepSeek V4 / V4.1 predictions ...").
 - **Gradient noise scale as the lr-free input (P1.9a):** it does not set the switch time or the level and does not
   explain per-group constants (Euclidean metric; Muon proxied).
 - **HyperP's lr optimum** drifts slightly negative on every vision task (-0.18 to -0.28 octaves per doubling) for an
@@ -448,6 +452,7 @@ before they are relied on.
 - "edge of coherence" exactness;
 - the "injected noise held fixed" reading of anytime (the injected noise grows ~ log t, proved);
 - α = γ as the decay exponent at T ≤ 8000.
+
 Schedule-free on the sphere and `CurvatureFeedback` were superseded by the anytime recipe and their code removed
 (2026-10-04); the findings stand, with restore pointers.
 

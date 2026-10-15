@@ -8,7 +8,7 @@ import numpy as np
 from .. import provenance, rules
 from ..assumptions import SPREAD_ATTENTION
 from ..claims import SOFTMAX_DERIVATIVE, SOFTMAX_UNIFORM_INIT
-from ..exponents import Mono
+from ..exponents import Mono, mono_max
 from ..graph import Graph, Tensor
 from .base import KEYS, Primitive, count_attrs, finite_keys, passes, require_square_first_step, visible_keys
 
@@ -57,7 +57,6 @@ class Softmax(Primitive):
 
     def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
         """First-order centering of the smooth softmax Jacobian applied to the cotangent."""
-        from ..exponents import mono_max
 
         grads = rules.backward(op, xs, g, p, factor, a)
         centered = [{}]

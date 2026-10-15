@@ -166,9 +166,8 @@ class Derivation(DesiderataReport):
     # graph without a noise source
     noise: dict[str, Mono | None] = field(default_factory=dict)
     # by (tensor, copy axis): the deviation from the copies' symmetric point (None: exact copies) at the reported gradient
-    # scale, and by (per-copy parameter, axis) its gradient's centered part (`copies`); empty without copies
+    # scale (`copies`); empty without copies
     deviation: dict[tuple[str, str], Mono | None] = field(default_factory=dict)
-    param_centered: dict[tuple[str, str], Mono | None] = field(default_factory=dict)
     # derive's own arguments (init_independent_of, init), so `uniqueness.report` can re-run the solves it made
     derived_with: tuple = ()
     # the (sigma, mu, grown) scales and free multipliers the derivation was evaluated at, per parameter: what
@@ -447,7 +446,9 @@ def _forward_paths(op: Op, terms: list[Affine], inputs: list[list[Affine]]) -> l
     return list(dict.fromkeys(alternatives))
 
 
-def _ancestors(roots) -> set[Tensor]:
+def _imposed_ancestors(graph: Graph) -> set[Tensor]:
+    """Tensors whose exact forward alternatives feed an imposed-scale input."""
+    roots = (op.inputs[index] for op in graph.ops for index in op.attrs.get("imposed_scale_inputs", ()))
     needed = set(roots)
     todo = list(needed)
     while todo:
@@ -459,16 +460,6 @@ def _ancestors(roots) -> set[Tensor]:
                 needed.add(input_tensor)
                 todo.append(input_tensor)
     return needed
-
-
-def _imposed_ancestors(graph: Graph) -> set[Tensor]:
-    """Tensors whose exact forward alternatives feed an imposed-scale input."""
-    roots = (op.inputs[index] for op in graph.ops for index in op.attrs.get("imposed_scale_inputs", ()))
-    return _ancestors(roots)
-
-
-def _required_tensors(graph: Graph) -> set[Tensor]:
-    return _ancestors(graph.loss_inputs + graph.return_inputs)
 
 
 def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str], grown: dict[str, Mono],
@@ -507,7 +498,6 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
     noise: dict[Tensor, dict] = {}     # per noise channel
     flows = copies.flows(graph)
     trained: dict[Tensor, object] = {}  # upper bound on the trained scale (forward or change): noise and deviation rules
-    required = _required_tensors(graph)
     for t in graph.tensors.values():
         if t.producer is None:
             fwd[t], exact[t], change[t] = ONE, ONE, NO_CHANGE
@@ -520,7 +510,6 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
 
     for op in graph.ops:
         out = op.output
-        ctx.required_output = out in required
         name = op.param.name if op.param else None
         xs = [fwd[t] for t in op.inputs]
         ctx.operands, ctx.reads = {id(x): t for t, x in zip(op.inputs, xs)}, []
@@ -1942,9 +1931,10 @@ class _EvalContext(_Channels):
         self.assumptions = assumptions
         self.deviations = {}
         self.factors = factors
-        self.numeric_scales = {(op.output.name, attribute): value[0]
-                               for op in graph.ops
-                               for attribute, value in primitives.of(op).numeric_scales(op, graph).items()}
+        self.numeric_records = {(op.output.name, attribute): value
+                                for op in graph.ops
+                                for attribute, value in primitives.of(op).numeric_scales(op, graph).items()}
+        self.numeric_scales = {key: value[0] for key, value in self.numeric_records.items()}
         self.issues: list[str] = []
         self.settled = True     # every residual stream's fixed point (changes, noise, gradients) was reached
 
@@ -1973,22 +1963,21 @@ MAX_STREAM_ITERATIONS = 200
 
 
 def evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumptions = Assumptions(),
-             factors: dict[str, Mono] | None = None, copy_updates: dict | None = None) -> Derivation:
+             factors: dict[str, Mono] | None = None) -> Derivation:
     """Propagate concrete (sigma, mu) exponents through the graph and check every desideratum.
 
     Also usable on a hand-written parameterization (e.g. a paper's table) to audit it. Assumptions the graph's structure
     determines (`resolve_assumptions`, and `Assumptions.propagation`: which part of each change is built through a
     weight's transpose, `provenance.derive_propagation`) are derived for this parameterization unless given. Degenerate
     reads (`Derivation.degenerate`) are reported among its issues.
-    ``copy_updates``: the per-copy parameters' update deviations the gradients read the copies at (`copies.onset`).
     """
-    derivation = _evaluated(graph, scales, assumptions, factors, copy_updates)
+    derivation = _evaluated(graph, scales, assumptions, factors)
     derivation.issues.extend(derivation.degenerate_issues())
     return derivation
 
 
 def _evaluated(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumptions = Assumptions(),
-               factors: dict[str, Mono] | None = None, copy_updates: dict | None = None) -> Derivation:
+               factors: dict[str, Mono] | None = None) -> Derivation:
     """`evaluate` without the degeneracy report (the solver's own evaluations)."""
     assumptions = resolve_assumptions(graph, assumptions)
     factors = dict(factors or {})
@@ -1998,7 +1987,7 @@ def _evaluated(graph: Graph, scales: dict[str, ParamScales], assumptions: Assump
     missing = [op.output.name for op in graph.free_scales if op.output.name not in factors]
     if missing:
         raise DerivationError(f"free multipliers need values to evaluate: {missing}")
-    return _derived_propagation(assumptions, lambda a: _evaluate(graph, scales, a, factors, copy_updates))
+    return _derived_propagation(assumptions, lambda a: _evaluate(graph, scales, a, factors))
 
 
 def _derived_propagation(assumptions: Assumptions, step, start: Propagation | None = None, final=None) -> Derivation:
@@ -2160,9 +2149,8 @@ def _activations(assumptions: Assumptions, fwd: dict, change: dict) -> dict:
 
 
 def _evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumptions,
-              factors: dict[str, Mono], copy_updates: dict | None = None) -> Derivation:
-    """`evaluate` with every assumption resolved. ``copy_updates``: the per-copy parameters' update deviations the
-    gradients read the copies at (`copies.onset`; default: none at init scale, their updates at training scale)."""
+              factors: dict[str, Mono]) -> Derivation:
+    """`evaluate` with every assumption resolved."""
     ctx, fwd, change, streams = _sweep(graph, scales, assumptions, factors)
     for t in graph.tensors.values():
         if t.producer is None or _in_stream(t.producer):
@@ -2177,36 +2165,15 @@ def _evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
     ctx.issues.extend(_own_component_issues(graph, fwd, scales, ctx))
 
     acts = _activations(assumptions, fwd, change)
-    symmetry = _copy_symmetry(graph, ctx, fwd, acts, scales, assumptions, copy_updates)
-    grad, centered = _backward(graph, acts, scales, ctx, symmetry=symmetry)
+    symmetry = _copy_symmetry(graph, ctx, fwd, scales, assumptions)
+    grad, _ = _backward(graph, acts, scales, ctx, symmetry=symmetry)
     params = {}
     geometry = param_geometry(graph)
-    uses: dict[str, list[Mono]] = {}   # gradient entry scale contributed by each use of a parameter
-    centered_uses: dict[str, list[Mono]] = {}
-    tied = _tied_gradient_gains(graph, assumptions)
-
-    def param_uses(grad, centered, symmetry, names):
-        for op in graph.ops:
-            if op.param is None or op.param.name not in names or op.attrs.get("parameter_detached"):
-                continue
-            g = grad[op.output]
-            if g is None:
-                continue
-            xs = [acts[t] for t in op.inputs]
-            activation = rules.param_activation(op, xs, assumptions, ctx.factor(op) if op.has_factor else ONE)
-            uses.setdefault(op.param.name, []).append(g + activation + tied.get(op.param.name, ONE))
-            if symmetry is not None:
-                parts = symmetry.param_centered(op, xs, g, {a: v for (t, a), v in centered.items() if t is op.output},
-                                                activation, assumptions)
-                for axis, part in parts.items():
-                    centered_uses.setdefault((op.param.name, axis), []).extend(
-                        [] if part is None else [part + tied.get(op.param.name, ONE)])
-
-    param_uses(grad, centered, symmetry, set(graph.params))
+    uses = _param_uses(graph, grad, acts, ctx)
     null = set() if symmetry is None else set(graph.params) - set(uses)
     if null:
         # zero at the copies' symmetric point only: the rule is the reading with the copies broken
-        param_uses(_backward(graph, acts, scales, ctx)[0], {}, None, null)
+        uses.update(_param_uses(graph, _backward(graph, acts, scales, ctx)[0], acts, ctx, names=null))
     param_grads = {name: mono_max(values) for name, values in uses.items()}
     for name, param in graph.params.items():
         if name not in param_grads:
@@ -2221,30 +2188,26 @@ def _evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
     def combined(t, channels):
         return mono_max(change[t][c] for c in channels if change[t][c] is not None)
 
-    numeric_scales = {(op.output.name, attribute): value
-                      for op in graph.ops
-                      for attribute, value in primitives.of(op).numeric_scales(op, graph).items()}
     return Derivation(graph, assumptions, params,
                       forward={t.name: v for t, v in fwd.items()},
                       delta={t.name: combined(t, CHANNELS) for t in graph.tensors.values()},
                       own={t.name: combined(t, (Channel.SHARED, Channel.LOCAL)) for t in graph.tensors.values()},
                       grad={t.name: v for t, v in grad.items()},
                       issues=ctx.issues, assumed=_eps_notes(graph, fwd), factors=factors,
-                      numeric_scales=numeric_scales,
+                      numeric_scales=ctx.numeric_records,
                       stated=_stated(graph, assumptions) + _tied_stated(graph, assumptions) + _copy_stated(assumptions),
                       noise={t.name: mono_max(v for by in noise.values() if (v := by[t]) is not None)
                              for t in graph.tensors.values()} if noise else {},
                       deviation={} if symmetry is None else {(t.name, a): v for (t, a), v in symmetry.deviations.items()},
-                      param_centered={key: mono_max(v) if v else None for key, v in centered_uses.items()},
                       scales=scales, evaluated_factors=dict(factors), settled=ctx.settled)
 
 
-def _copy_symmetry(graph: Graph, ctx: _EvalContext, fwd: dict, acts: dict, scales: dict[str, ParamScales],
-                   assumptions: Assumptions, copy_updates: dict | None):
+def _copy_symmetry(graph: Graph, ctx: _EvalContext, fwd: dict, scales: dict[str, ParamScales],
+                   assumptions: Assumptions):
     """The copies' state the backward pass reads (`copies.Symmetry`), or None without copies: per copy axis the
     deviations at the gradient scale (at the init scales; the trained ones at training scale) of the per-copy parameters'
-    random parts and update deviations (``copy_updates``, by (parameter, axis); default: none at init, their updates at
-    training scale, the sweep's own) and the loss's invariances of every tensor (`onset.invariances`)."""
+    random parts and updates (none at init, their updates at training scale, the sweep's own) and the loss's
+    invariances of every tensor (`onset.invariances`)."""
     from .onset import invariances
     flows = copies.flows(graph)
     if not flows:
@@ -2252,12 +2215,9 @@ def _copy_symmetry(graph: Graph, ctx: _EvalContext, fwd: dict, acts: dict, scale
     init = assumptions.gradient_scale == GradientScale.INIT
     deviations, relative = {}, {}
     for flow in flows:
-        if copy_updates is not None:
-            updates = {name: copy_updates[(name, flow.axis)] for name in flow.per_copy}
-        else:
-            updates = {} if init else {name: scales[name].mu for name in flow.per_copy}
-        if init or copy_updates is not None:
-            found = copies.deviations(graph, flow, fwd if init else acts, scales, updates, ctx)
+        updates = {} if init else {name: scales[name].mu for name in flow.per_copy}
+        if init:
+            found = copies.deviations(graph, flow, fwd, scales, updates, ctx)
             deviations.update({(t, flow.axis): v for t, v in found.items()})
         else:
             deviations.update({key: v for key, v in ctx.deviations.items() if key[1] == flow.axis})
@@ -2269,19 +2229,26 @@ def _copy_symmetry(graph: Graph, ctx: _EvalContext, fwd: dict, acts: dict, scale
     return copies.Symmetry(flows, deviations, relative, invariances(graph)[0])
 
 
-def _param_grads(graph: Graph, grad: dict, acts: dict, ctx: _EvalContext) -> dict[str, Mono]:
-    """Each parameter's gradient entry scale: products of output gradients and activations (a shared parameter sums its
-    uses; its scale is that of the largest). A parameter none of whose uses gets a gradient is absent."""
+def _param_uses(graph: Graph, grad: dict, acts: dict, ctx: _EvalContext, names: set[str] | None = None) -> dict:
+    """The gradient entry scale contributed by each use of a parameter (a shared parameter sums its uses), for
+    ``names`` (default: all)."""
     uses: dict[str, list[Mono]] = {}
     tied = _tied_gradient_gains(graph, ctx.assumptions)
     for op in graph.ops:
-        if op.param is None or op.attrs.get("parameter_detached"):
+        if op.param is None or (names is not None and op.param.name not in names) or op.attrs.get("parameter_detached"):
             continue
         g = grad[op.output]
         if g is not None:
-            uses.setdefault(op.param.name, []).append(
-                g + rules.param_activation(op, [acts[t] for t in op.inputs], ctx.assumptions,
-                                           ctx.factor(op) if op.has_factor else ONE) + tied.get(op.param.name, ONE))
+            activation = rules.param_activation(op, [acts[t] for t in op.inputs], ctx.assumptions,
+                                                ctx.factor(op) if op.has_factor else ONE)
+            uses.setdefault(op.param.name, []).append(g + activation + tied.get(op.param.name, ONE))
+    return uses
+
+
+def _param_grads(graph: Graph, grad: dict, acts: dict, ctx: _EvalContext) -> dict[str, Mono]:
+    """Each parameter's gradient entry scale (the largest of its uses'). A parameter none of whose uses gets a gradient
+    is absent."""
+    uses = _param_uses(graph, grad, acts, ctx)
     return {name: mono_max(values) for name, values in uses.items()}
 
 
@@ -2417,10 +2384,8 @@ def _propagate(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalContext, 
         if t.producer is None:
             fwd[t], change[t] = ONE, NO_CHANGE
     updated = dict(streams)
-    required = _required_tensors(graph)
     for op in graph.ops:
         out = op.output
-        ctx.required_output = out in required
         name = op.param.name if op.param else None
         xs = [fwd[t] for t in op.inputs]
         fwd[out] = mono_max(rules.forward(op, xs, scales.get(name), ctx)) if forward is None else forward[out.name]

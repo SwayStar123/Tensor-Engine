@@ -3,12 +3,22 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-16 — DeepSeek V4 / V4.1 predictions under the executed-Sinkhorn copy rules
+
+The derived DeepSeek predictions (`tests/test_propagation_prereg.py`'s ledger) changed in four ways. `alpha_res` and
+`base_res` lose their depth factor (L^-1/2, or L^-1 in the V4.1 decoder, to 1): the mixing contracts each block's write
+instead of summing over blocks. The mixing-logit gate's gradient goes from L^-1/2 (L^-1 in the V4.1 decoder) to 1:
+`Sinkhorn.copy_backward` passes the source-centered output cotangent (not its epsilon defect) and `HyperResidual`
+contracts it with the stream deviation. The collapse gate's gradient goes from 1 to L^-1: it reads the source-centered
+stream deviation, which is L^-1, not the unchanged copy component. The Sinkhorn epsilon is derived at the inverse
+composed depth (eps * L fixed), so the mean retention exp(-Theta(eps L)) stays Theta(1).
+
 ## 2026-10-15 — Width-constant positive epsilon retains Sinkhorn's source-constant cotangent
 
 A positive Sinkhorn epsilon with no growing composed depth has exponent one, not the exact-column-sum semantics
 reserved for literal zero epsilon. At fixed matrix size its source-constant cotangent therefore remains at exponent
-one when no transferred numeric-scale record is needed. No derivation golden or snapshot changes: the corrected regime
-has no numeric-scale record, and the affected copy-backward result is covered directly.
+one when no transferred numeric-scale record is needed. No derivation golden or snapshot changes from this sub-fix:
+the corrected regime has no numeric-scale record, and the affected copy-backward result is covered directly.
 
 ## 2026-10-15 — Executed positive-epsilon Sinkhorn has bounded entries and fixed-size defect sensitivity
 

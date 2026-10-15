@@ -1,10 +1,10 @@
 """Propagate deviations from copy symmetry and their centered gradients."""
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 
 from . import rules
-from .assumptions import GradientScale, Stated
+from .assumptions import Stated
 from .exponents import Mono, mono_max
 from .errors import DerivationError
 from .graph import Graph, Op, Tensor
@@ -17,12 +17,6 @@ COPY_DEVIATION = Stated(
     "Jacobian rule, and an op without one bounds them by the whole gradient (sound, loose where the copies' symmetry "
     "would make them smaller). Bounds are exact for affine and bilinear ops; activation-kink crossings assume bounded "
     "input density at each kink.")
-
-
-UNDAMPED_STEPS = Stated(
-    "undamped copy-breaking steps",
-    "A scale-invariant step can break copy symmetry at full update scale; `Transform.copy_power` determines its onset. "
-    "Steps linear in the gradient preserve the gradient's deviation order.")
 
 
 @dataclass(frozen=True)
@@ -176,26 +170,6 @@ class Symmetry:
                           {a: r for (p, a), r in self.relative.items() if p == name},
                           self.invariance.get(op.output.name, frozenset()))
 
-    def param_centered(self, op: Op, xs: list, g: Mono, centered_out: dict, activation: Mono, a) -> dict:
-        """Return centered parameter-gradient scales by copy axis."""
-        out = {}
-        probe = Mono.of(probe=1)
-        for f in self.flows:
-            if op.param.name not in f.per_copy:
-                continue
-            if op.param.zero_init and op.param.is_matrix and self.relative.get((op.param.name, f.axis)) is None:
-                raise DerivationError(f"{op.kind} {op.output.name}: centered gradient of zero-initialized per-copy weight "
-                                   f"{op.param.name} is undetermined before that weight has grown")
-            part = centered_out.get(f.axis)
-            terms = [] if part is None else [part + activation]
-            for i, t in enumerate(op.inputs):
-                dev = self.deviations.get((t, f.axis))
-                moved = [x + probe if j == i else x for j, x in enumerate(xs)]
-                if dev is not None and rules.param_activation(op, moved, a).get("probe"):
-                    terms.append(g + activation + dev - xs[i])
-            out[f.axis] = mono_max(terms) if terms else None
-        return out
-
 
 def centered(primitive, op: Op, xs: list, grads: list, p, factor, a, sym: OpSymmetry) -> list[dict]:
     """Return the default centered VJPs for a primitive."""
@@ -232,73 +206,3 @@ def bilinear_centered(primitive, op: Op, xs: list, g, p, factor, a, sym: OpSymme
                 terms.append(grads[i] + dev - xs[other])
             out[i][axis] = mono_max(terms) if terms else None
     return grads, out
-
-
-# ----- over optimizer steps -----------------------------------------------------------------------------------------
-
-@dataclass(frozen=True)
-class CopyOnset:
-    """Copy-gradient deficits through the validated steps; later nonlinear steps are undetermined."""
-    deficit: dict[str, tuple[Mono | None, ...]]
-    stated: tuple[Stated, ...]
-    undetermined_after: int | None = None
-
-
-def onset(graph: Graph, derivation, optimizer, linear_steps: bool = False) -> CopyOnset | None:
-    """Compute per-copy gradient deficits until linear steps converge; nonlinear transforms report only their validated onset."""
-    from . import solve
-    from .param_geometry import param_geometry
-    fs = flows(graph)
-    if not fs:
-        return None
-    geometry = param_geometry(graph)
-    full = {(name, f.axis): derivation.scales[name].mu for f in fs for name in f.per_copy}
-    if not linear_steps:
-        for name in dict.fromkeys(name for name, _ in full):
-            param = graph.params[name]
-            if not param.trainable:
-                continue
-            transform = optimizer.transform_for(param, geometry[name])
-            try:
-                transform.copy_power(True)
-                transform.copy_power(False)
-            except NotImplementedError as error:
-                raise DerivationError(
-                    f"copies.onset: parameter {name!r} selects transform {transform.name!r}, "
-                    "which has no copy-gradient onset rule"
-                ) from error
-    state: dict[tuple[str, str], Mono | None] = {key: None for key in full}
-    a = replace(derivation.assumptions, gradient_scale=GradientScale.INIT)
-    reference = solve.evaluate(graph, derivation.scales, a, derivation.evaluated_factors, copy_updates=full)
-    readings = []
-    limit = solve.MAX_STREAM_ITERATIONS if linear_steps else 1
-    for _ in range(limit):
-        d = solve.evaluate(graph, derivation.scales, a, derivation.evaluated_factors, copy_updates=state)
-        moved = dict(state)
-        for (name, axis), part in d.param_centered.items():
-            r = d.params.get(name)
-            if r is None or part is None or not graph.params[name].trainable:
-                continue
-            param = graph.params[name]
-            linear = linear_steps or optimizer.noise_powers(param, geometry[name])[0]
-            size = r.mu + (r.grad - derivation.params[name].grad if linear else Mono())
-            power = 1 if linear_steps else optimizer.transform_for(param, geometry[name]).copy_power(not readings)
-            step = size + (part - r.grad) * power
-            moved[(name, axis)] = step if state[(name, axis)] is None else state[(name, axis)].max(step)
-        if moved == state:
-            break
-        state = moved
-        readings.append(solve.evaluate(graph, derivation.scales, a, derivation.evaluated_factors,
-                                       copy_updates=state))
-    else:
-        if linear_steps:
-            raise DerivationError(f"copies.onset: the per-copy deviations did not reach a fixed point: {state}")
-
-    def grad(d, name):
-        r = d.params.get(name)
-        return None if r is None else r.grad
-    names = [name for name, r in reference.params.items() if any(grad(d, name) != r.grad for d in readings)]
-    return CopyOnset({name: tuple(None if grad(d, name) is None else grad(d, name) - reference.params[name].grad
-                                  for d in readings) for name in names},
-                     (COPY_DEVIATION,) if linear_steps else (COPY_DEVIATION, UNDAMPED_STEPS),
-                     None if linear_steps else 1)

@@ -8,7 +8,7 @@ from .. import provenance, rules
 from ..activations import ACTIVATIONS
 from ..capture import Law
 from ..claims import ACT_BACKWARD, ACT_LIPSCHITZ
-from ..exponents import ONE
+from ..exponents import ONE, mono_max
 from ..graph import Graph, Tensor
 from .base import Primitive
 
@@ -72,7 +72,6 @@ class Act(Primitive):
 
     def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
         """First-order centering of ``phi'(x) g``: ``phi'(x) dg + phi''(x) dx g``."""
-        from ..exponents import mono_max
 
         grads = rules.backward(op, xs, g, p, factor, a)
         centered = [{}]

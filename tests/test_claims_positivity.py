@@ -30,6 +30,7 @@ from tensor_engine.claims.positivity import (ATTAIN_KINDS, ATTAINS, ATTEND_NOISE
                                              RMS_NORM_BACKWARD_LOWER_INIT, RMS_NORM_OUTPUT_LOWER,
                                              SOFTMAX_BACKWARD_LOWER_INIT, SOFTMAX_SPREAD_LOWER, attains)
 from tensor_engine.graph import total_size
+from tensor_engine.primitives.hyper_residual import conformance_graph as hyper_residual_graph
 from tensor_engine.model_zoo import models as M
 from tests.patching import patch_everywhere
 
@@ -444,7 +445,9 @@ GRAPHS = [lambda: M.mlp(2), lambda: M.mlp(3, "tanh", biases=False), lambda: M.ml
           lambda: _attention_graph(self_contract=True), M.hdit_graph, _structural, _l2_gained,
           # dropout: the noise source (per coordinate / per example) and its neighbours in a stack
           lambda: M.dropout_mlp(), lambda: M.dropout_mlp(per="example"), lambda: M.dropout_stack(1),
-          lambda: M.dropout_attention()]
+          lambda: M.dropout_attention(),
+          # positive-epsilon Sinkhorn mixing (the conformance cases use eps = 0)
+          lambda: hyper_residual_graph(eps=1e-6)]
 # every primitive's conformance graph (`Primitive.conformance_case`): a new primitive's terms are instrumented
 GRAPHS += [case.graph for case in primitives.conformance_cases().values()]
 

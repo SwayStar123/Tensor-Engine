@@ -18,11 +18,13 @@ from tensor_engine import ADAM, Assumptions, Graph, Mono, parameterize, roles, r
 from tensor_engine.calculus import MUON
 from tensor_engine.codegen import generate
 from tensor_engine.errors import DerivationError
+from tensor_engine.exponents import ONE
 from tensor_engine.frontend import FrontendError, _build_check_graph, trace
 from tensor_engine.primitives import of
 from tensor_engine.primitives.expand import copy_map, expand_copies
 from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.primitives.mix import mix, mix_values
+from tensor_engine.primitives.sinkhorn import Sinkhorn
 from tensor_engine.torch_ops import hyper_residual, hyper_update, mix_streams, sinkhorn
 from tensor_engine.solve import derive, derive_for
 from tensor_engine.torch_model import GraphModel, Shape
@@ -35,7 +37,6 @@ W = Mono.of(width=1)
 
 class _Ctx:
     channel = "shared"
-    required_output = True
 
     def __init__(self, assumptions):
         self.assumptions = assumptions
@@ -325,21 +326,26 @@ def _positive_eps_stream():
     return g, stream, mixing, write, g.input("branch", (d,), encoding="dense")
 
 
-def test_positive_epsilon_hyper_residual_reads_eps_within_the_leak_budget():
+def test_positive_epsilon_hyper_residual_leak_budget_holds_at_the_derived_scale():
     g, stream, mixing, write, branch = _positive_eps_stream()
     assert mixing.producer.attrs["eps"] == 1e-6
     result = g.hyper_residual(stream, mixing, write, branch, "res")
     g.loss(result)
     d = derive(g)
     assert d.numeric_scales[("mixing", "eps")][0] == Mono.of(depth=-1)
+    op = result.producer
+    assert op.attrs["defect"] == Mono.of(depth=-1)
+    assert (op.attrs["defect"] + op.attrs["depth"]).le(ONE)
 
 
-def test_fixed_epsilon_over_growing_depth_is_scaled_by_the_engine():
+def test_a_fixed_epsilon_scale_over_growing_depth_leaks_the_stream(monkeypatch):
+    # not constructible through the public API (the engine always derives eps at the inverse composed depth): the
+    # derived scale is replaced by a fixed one
+    monkeypatch.setattr(Sinkhorn, "_eps_scale", staticmethod(lambda composition_depth: ONE))
     g, stream, mixing, write, branch = _positive_eps_stream()
-    result = g.hyper_residual(stream, mixing, write, branch, "res")
-    g.loss(result)
-    d = derive(g)
-    assert d.numeric_scales[("mixing", "eps")][0] == Mono.of(depth=-1)
+    g.loss(g.hyper_residual(stream, mixing, write, branch, "res"))
+    with pytest.raises(ValueError, match="leaks the stream over"):
+        derive(g)
 
 
 def test_numeric_constant_rejects_conflicting_consumer_depths():
@@ -348,7 +354,7 @@ def test_numeric_constant_rejects_conflicting_consumer_depths():
     other = g.stream(g.input("other", stream.dims, encoding="dense"), "other_stream", depth=Mono.of(other_depth=1))
     second = g.hyper_residual(other, mixing, write, branch, "second")
     g.loss(g.add(first, second, "out"))
-    with pytest.raises(ValueError, match="sinkhorn mixing: conflicting composed-depth requirements"):
+    with pytest.raises(DerivationError, match="sinkhorn mixing: conflicting composed-depth requirements"):
         derive(g)
 
 
@@ -599,7 +605,6 @@ def test_mla_shared_rope_key_derives_without_a_per_copy_gradient():
         assert d.issues == []
         assert d.deviation[(expands[0].output.name, flow.axis)] is None
         assert d.deviation[(softmax.output.name, flow.axis)] == Mono()
-        assert d.param_centered == {}
         assert d.params["k_pe.weight"].grad == Mono()
         assert rules["k_pe.weight"].init_std == Mono.of(width=-1)
         assert rules["k_pe.weight"].lr == shared_lr

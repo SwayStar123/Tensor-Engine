@@ -191,7 +191,8 @@ SINKHORN_EXECUTED = Claim(
     statement=("The executed Sinkhorn (`torch_ops.sinkhorn`, the Lean `Ops.sinkhorn` checked against it) is "
                "positive with every column sum at most 1 - eps / (n (1 + n eps) + eps), for every iters and eps >= 0 "
                "and eps = 0 gives unit column sums. If |Z_ij| <= H and 4 exp(8 H) eps <= 1, every entry is between "
-               "1 / (4 exp(8 H) n) and 2 exp(8 H) / n, uniformly in the iteration count. Thus the deviation "
+               "1 / (4 exp(8 H) n) and 2 exp(8 H) / n, uniformly in the iteration count (with n = N^size, the entries' "
+               "two-sided exponent is -size). Thus the deviation "
                "contraction is at most 1 - 1 / (4 exp(8 H)). If every pre-final column sum is at least "
                "m = 1 / (4 exp(8 H)), each defect lies between eps / (T + eps) and eps / (m + eps), hence is "
                "Theta(eps) when n eps = O(1) (in particular for fixed n). The final column-sum map is "
@@ -206,7 +207,7 @@ SINKHORN_EXECUTED = Claim(
                "bounded by s_j (exp(2 * 4^(r+1) v) - 1). For a matrix size constant along every declared scaling "
                "axis, the resulting source-constant cotangent bound has exponent eps + cotangent; no growing-size "
                "dimension factor is claimed."),
-    terms=((("eps", F(1)), ("change", F(1))),),
+    terms=((("eps", F(1)), ("change", F(1))), (("size", F(-1)),)),
     lean_identity="""
 ∀ (n : ℕ) (κ ε ρlo ρhi T m : ℝ) (K : Fin n → Fin n → ℝ) (a b : Fin n → ℝ),
   (∀ i j, 0 < K i j) → (∀ i j k l, K i j ≤ κ * K k l) → (∀ i, 0 < a i) → (∀ j, 0 < b j) → 0 ≤ ε →
@@ -275,8 +276,9 @@ SINKHORN_EXECUTED = Claim(
         ((Real.exp (2 * (4 : ℝ) ^ (r + 1) * v) - 1) * ∑ i, A i j)
 """,
     lean_scaling="""
-∀ (N e v : ℝ), 0 < N →
-  (N ^ (e + v)) ^ 2 = (N ^ ({c0_eps} * e + {c0_change} * v)) ^ 2
+∀ (N e v k : ℝ), 0 < N →
+  (N ^ (e + v)) ^ 2 = (N ^ ({c0_eps} * e + {c0_change} * v)) ^ 2 ∧
+    (N ^ k)⁻¹ = N ^ ({c1_size} * k)
 """,
     facts=frozenset({"eps_zero_column_sums_one"}),
 )
@@ -427,6 +429,7 @@ ATTAINS_ENTRIES: dict[tuple[str, str, str, int, str], str] = {
     # ----- sinkhorn -----
     # entries in [1/(n kappa^2), kappa^2/n]: the claim's own lower half (bounded logits)
     ("sinkhorn", "forward", "sinkhorn_entries", 0, "1"): "lower: sinkhorn_entries",
+    ("sinkhorn", "forward", "sinkhorn_executed", 1, "1"): "lower: sinkhorn_executed",
     ("sinkhorn", "delta", "sinkhorn_step_derivative", 0, "dx0"): _SINKHORN,
     ("sinkhorn", "backward", "sinkhorn_step_derivative", 0, "in0: g"): _SINKHORN,
     # ----- hyper_residual: X' = mix(M, X) + s c (x) b -----
@@ -438,6 +441,8 @@ ATTAINS_ENTRIES: dict[tuple[str, str, str, int, str], str] = {
     **{("hyper_residual", "delta", "equicorrelated_sum", 0, role): _DEPTH_COHERENT for role in _HYPER_DELTA},
     **{("hyper_residual", "delta", "equicorrelated_sum", 1, role): _DEPTH_CLT for role in _HYPER_DELTA},
     **{("hyper_residual", "delta", "fixed_sum_annihilation", 0, role): "upper_only: " + _HYPER_DELTA[role] + _TIES
+       for role in ("dx1+gain+gain+x0", "dx0+dx1+gain+gain")},
+    **{("hyper_residual", "delta", "hyper_stream_deviation", 0, role): "upper_only: " + _HYPER_DELTA[role] + _TIES
        for role in ("dx1+gain+gain+x0", "dx0+dx1+gain+gain")},
     ("hyper_residual", "backward", "column_substochastic_transport", 0, "in0: g"):
         "upper_only: the transport does not expand the gradient (sum over streams); no lower order is proved",

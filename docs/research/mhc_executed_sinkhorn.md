@@ -1,7 +1,8 @@
 # The executed positive-ε Sinkhorn map (mHC)
 
 External analysis (gpt-pro 2026-10-15; raw text `external/2026-10-15c:staged/results/q2_mhc_executed_sinkhorn.txt`).
-The entry floor, defect band, and final-sum Lipschitz bound are now Lean-verified; the full logit-Jacobian remains unverified. This covers the map that `torch_ops.sinkhorn` executes ($A=\mathrm{softmax}_{\rm row}(Z)+\epsilon\mathbf1\mathbf1^\top$, a
+The entry floor, defect band, and final-sum Lipschitz bound are now Lean-verified; the full logit-Jacobian remains
+unverified. This covers the map that `torch_ops.sinkhorn` executes ($A=\mathrm{softmax}_{\rm row}(Z)+\epsilon\mathbf1\mathbf1^\top$, a
 column step, $K-1$ row / column pairs, every division by sum + ε), not the ideal doubly stochastic constraint.
 $Z$ is $r\times r$ with $|Z_{ij}|\le H$ (within-row entry ratios of $A$ at most $R=e^{2H}$), $a_0=1+r\epsilon$ is $A$'s row
 sum, $N=2K-1$ normalisations, and $0<\epsilon<1$ unless stated. Constants: $s=1-\epsilon$, $\sigma=1/(1+(r-1)R^2)$,

@@ -8,7 +8,7 @@ from .. import rules
 from ..assumptions import LAYER_NORM_IID, NORM_EPS_DOMINANCE, Stated
 from ..capture import Law
 from ..claims import GAIN_PARAM_GRADIENT, L2_NORM_BACKWARD, L2_NORM_OUTPUT, RMS_NORM_BACKWARD, RMS_NORM_OUTPUT
-from ..exponents import ONE, Mono
+from ..exponents import ONE, Mono, mono_max
 from ..graph import Dim, Graph, Tensor, total_size
 from .base import SCALE, Primitive, mapped_parameter, passes
 
@@ -83,7 +83,6 @@ class Norm(Primitive):
 
     def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
         """Centre ``J(x)g`` to first order: ``J(x) dg + dJ(x)[dx] g`` (and ``dgain * J(x)g``)."""
-        from ..exponents import mono_max
 
         grads = rules.backward(op, xs, g, p, factor, a)
         centered = [{}]

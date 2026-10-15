@@ -10,10 +10,8 @@ from tensor_engine import Graph, copies, derive_for, solve
 from tensor_engine.calculus import ADAM
 from tensor_engine.exponents import Mono, ONE
 from tensor_engine.primitives.hyper_residual import conformance_graph
-from tensor_engine.errors import DerivationError
 from tensor_engine.primitives.sinkhorn import Sinkhorn
 from tensor_engine.torch_ops import sinkhorn
-from tensor_engine.torch_precond import chain_direction
 
 from tensor_engine.model_zoo.models import gated_residual, multi_stream
 
@@ -195,27 +193,14 @@ def test_sinkhorn_distinct_axes_vjp_uses_source_centered_cotangent():
 
 
 def test_trained_gate_gradients_deviate_wholly():
-    """At training scale the read gates deviate fully, and with them the gates' gradients."""
+    """At training scale the read gates deviate fully."""
     d = derive_for(conformance_graph(), ADAM, init_independent_of=("depth",))
     assert d.deviation[("A", "n")] == ONE
-    assert d.param_centered[("W_pre", "n")] == d.grad["W_pre"]
-    assert d.param_centered[("W_res", "n")] == d.grad["W_res"]
+
 
 def test_random_static_biases_break_the_symmetry():
     d = derive_for(conformance_graph(random_biases=True), ADAM, init_independent_of=("depth",))
     assert d.deviation[("S_pre", "n")] == ONE
-    assert copies.onset(d.graph, d, ADAM).deficit == {}
-
-def test_onset_of_the_copy_breaking():
-    """A generic mixing (sigmoid gates) leaves the read gates a step-1 deficit; the executed Sinkhorn's rows are not
-    normalised, so a copy-constant cotangent reaches the streams unequally and no gate keeps one."""
-    d = derive_for(multi_stream(mixing="sigmoid"), ADAM, init_independent_of=("depth",))
-    onset = copies.onset(d.graph, d, ADAM)
-    assert onset.undetermined_after == 1
-    assert set(onset.deficit) == {"W_pre1", "S_pre1", "W_pre2", "S_pre2", "W_head_pre", "S_head_pre"}
-    assert set(onset.deficit.values()) == {(Mono.of(width="-1/4"),)}
-    d = derive_for(conformance_graph(eps=0.0), ADAM, init_independent_of=("depth",))
-    assert copies.onset(d.graph, d, ADAM).deficit == {}
 
 
 def test_positive_epsilon_keeps_the_certified_init_gate_gradients():
@@ -228,46 +213,6 @@ def test_positive_epsilon_keeps_the_certified_init_gate_gradients():
     assert init_grads(eps=1e-6) == {"W_res": Fraction(-1, 2), "S_res": Fraction(-1, 2),
                                     "W_pre": Fraction(-1)}
 
-
-def test_gaussian_sign_correlation_has_square_root_deficit():
-    """The Gaussian sign-correlation lemma has a square-root correlation deficit."""
-    torch.manual_seed(0)
-    count = 2_000_000
-    x = torch.randn(count)
-    z = torch.randn(count)
-    deficits = torch.tensor([1e-1, 3e-2, 1e-2, 3e-3])
-    measured = []
-    for deficit in deficits:
-        rho = 1 - deficit
-        y = rho * x + torch.sqrt(1 - rho.square()) * z
-        measured.append(1 - (x.sign() * y.sign()).mean())
-    slope = (torch.log(torch.stack(measured)[-1] / measured[0])
-             / torch.log(deficits[-1] / deficits[0]))
-    assert slope.item() == pytest.approx(0.5, abs=0.04)
-
-
-def test_chain_direction_adam_first_step_has_the_predicted_copy_power():
-    """The executed Adam direction has the predicted square-root correlation deficit."""
-    torch.manual_seed(1)
-    count = 100_000
-    x, z = torch.randn(count), torch.randn(count)
-    measured = []
-    deficits = torch.tensor([1e-1, 3e-2, 1e-2, 3e-3])
-    for deficit in deficits:
-        rho = 1 - deficit
-        grads = (x, rho * x + torch.sqrt(1 - rho.square()) * z)
-        updates = [chain_direction("adam", grad, {}, 1, (0.9, 0.99), 1e-12) for grad in grads]
-        measured.append(1 - (updates[0] * updates[1]).mean())
-    slope = torch.log(measured[-1] / measured[0]) / torch.log(deficits[-1] / deficits[0])
-    assert slope.item() == pytest.approx(0.5, abs=0.05)
-
-
-def test_copy_onset_uses_the_named_parameter_transform():
-    d = derive_for(multi_stream(mixing="sigmoid"), ADAM, init_independent_of=("depth",))
-    adam = copies.onset(d.graph, d, ADAM)
-    linear = copies.onset(d.graph, d, ADAM, linear_steps=True)
-    assert adam.deficit["W_pre1"] == (Mono.of(width="-1/4"),)
-    assert linear.undetermined_after is None
 
 def test_copy_deviation_nonconvergence_is_reported(monkeypatch):
     sweep_changes = solve._sweep_changes
@@ -284,22 +229,6 @@ def test_copy_deviation_nonconvergence_is_reported(monkeypatch):
     d = derive_for(conformance_graph(), ADAM, init_independent_of=("depth",))
     assert any("copy deviations along n" in issue and "fixed point" in issue for issue in d.issues)
 
-
-def test_trained_copy_deviation_nonconvergence_is_an_error(monkeypatch):
-    d = derive_for(conformance_graph(), ADAM, init_independent_of=("depth",))
-    evaluate = solve.evaluate
-
-    def converged_evaluate(*args, **kwargs):
-        monkeypatch.setattr(solve, "MAX_STREAM_ITERATIONS", 100)
-        try:
-            return evaluate(*args, **kwargs)
-        finally:
-            monkeypatch.setattr(solve, "MAX_STREAM_ITERATIONS", 1)
-
-    monkeypatch.setattr(solve, "MAX_STREAM_ITERATIONS", 1)
-    monkeypatch.setattr(solve, "evaluate", converged_evaluate)
-    with pytest.raises(DerivationError, match=r"copies\.onset:.*did not reach a fixed point"):
-        copies.onset(d.graph, d, ADAM, linear_steps=True)
 
 def test_stream_change_nonconvergence_is_reported(monkeypatch):
     graph = multi_stream()
@@ -333,10 +262,6 @@ def test_stream_noise_nonconvergence_is_reported(monkeypatch):
     assert any("test-noise did not reach a fixed point" in issue and "last state" in issue for issue in ctx.issues)
 
 
-def test_zero_initialized_per_copy_matrix_gets_a_centered_gradient():
-    d = derive_for(multi_stream(eps=0), ADAM, init_independent_of=("depth",))
-    assert d.param_centered[("S_res1", "n")] == d.grad["S_res1"]
-
 def _nonlinear_centered_graph(kind, source):
     graph = Graph()
     d, n = graph.dim("d", width=1), graph.dim("n")
@@ -361,14 +286,12 @@ def _nonlinear_centered_graph(kind, source):
 def test_nonlinear_centered_backward_from_input_deviation(kind):
     d, nonlinear_input = _nonlinear_centered_graph(kind, "input")
     assert d.deviation[(nonlinear_input.name, "n")] == ONE
-    assert d.param_centered[("probe", "n")] == d.grad["probe"]
 
 
 @pytest.mark.parametrize("kind", ["act", "norm"])
 def test_nonlinear_centered_backward_from_cotangent_deviation(kind):
     d, nonlinear_input = _nonlinear_centered_graph(kind, "cotangent")
     assert d.deviation[(nonlinear_input.name, "n")] is None
-    assert d.param_centered[("probe", "n")] == d.grad["probe"]
 
 
 @pytest.mark.parametrize("kind", ["act", "norm"])
@@ -428,11 +351,7 @@ def test_copy_indexed_constant_parameter_keeps_stream_exact(kind):
     d_ = derive_for(graph, ADAM)
     initial = solve.evaluate(graph, d_.scales, replace(d_.assumptions, gradient_scale=INIT),
                              d_.evaluated_factors)
-    updates = {(name, flow.axis): (ONE if name == kind else None) for name in flow.per_copy}
-    trained = solve.evaluate(graph, d_.scales, d_.assumptions, d_.evaluated_factors,
-                             copy_updates=updates)
     assert initial.deviation[(value.name, "n")] is None
-    assert trained.deviation[(value.name, "n")] == ONE
 
 
 @pytest.mark.parametrize("broadcast", [False, True])

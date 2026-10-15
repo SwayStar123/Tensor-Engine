@@ -4,7 +4,8 @@ from __future__ import annotations
 from .. import provenance, rules
 from ..assumptions import Stated
 from ..claims import SINKHORN_ENTRIES, SINKHORN_EXECUTED, SINKHORN_STEP_DERIVATIVE
-from ..exponents import ONE, Mono, mono_max
+from ..errors import DerivationError
+from ..exponents import ONE, mono_max
 from ..graph import Dim, Graph, Tensor
 from .base import MixingBound, Primitive
 
@@ -12,16 +13,23 @@ BOUNDED_LOGITS = Stated(
     "bounded sinkhorn logits",
     "the logits satisfy |Z_ij| <= H with H bounded independently of the scaling axes, and positive epsilon satisfies "
     "4 exp(8 H) eps <= 1; then every executed entry is Theta(1/n) uniformly in the iteration count "
-    "(claims.SINKHORN_EXECUTED), and the derivative's constant "
-    "C(kappa, iters) of "
-    "claims.SINKHORN_STEP_DERIVATIVE is O(1); logits whose range grows (a sharpening assignment) make the entries "
-    "and the derivative rules under-estimates")
+    "(claims.SINKHORN_EXECUTED). The derivative's constant is the one of claims.SINKHORN_STEP_DERIVATIVE, "
+    "proved for pure normalisations; an executed eps > 0 step changes an entry's relative size by at most a factor "
+    "of two per normalisation (the log-ratio lemmas of claims.SINKHORN_EXECUTED), so for the fixed iters the "
+    "constant is O(1) (4^iters-type), not iteration-uniform; logits whose range grows (a sharpening assignment) "
+    "make the entries and the derivative rules under-estimates")
 
 FIXED_SIZE_DEFECT_SENSITIVITY = Stated(
     "fixed-size Sinkhorn defect sensitivity",
     "the Sinkhorn matrix size is constant along every declared scaling axis, so the finite-difference per-column "
     "bound in claims.SINKHORN_EXECUTED absorbs all matrix-size factors and gives eps + change; when it grows, only "
     "the untightened whole-change or whole-gradient bound is used")
+
+POSITIVE_EPS_TRANSFER = Stated(
+    "positive sinkhorn epsilon transfer",
+    "positive epsilon is transferred by the numeric-scale record as eps * (composed depth) fixed, so the mean "
+    "retention exp(-Theta(eps L)) stays Theta(1); without a growing composed depth epsilon is width-constant")
+
 
 class Sinkhorn(Primitive):
     kind = "sinkhorn"
@@ -56,8 +64,8 @@ class Sinkhorn(Primitive):
         return graph._op(Sinkhorn.kind, (logits,), logits.dims, name, rows=rows, cols=cols, iters=iters, eps=eps)
 
     def stated(self, op, assumptions=None):
-        sensitivity = ((FIXED_SIZE_DEFECT_SENSITIVITY,) if op.attrs["eps"] > 0 else ())
-        return self.assumes + sensitivity
+        positive = (FIXED_SIZE_DEFECT_SENSITIVITY, POSITIVE_EPS_TRANSFER) if op.attrs["eps"] > 0 else ()
+        return self.assumes + positive
 
     def numeric_scales(self, op, graph):
         if op.attrs["eps"] == 0:
@@ -73,7 +81,7 @@ class Sinkhorn(Primitive):
         distinct = set(depths)
         if len(distinct) > 1:
             requirements = ", ".join(sorted(map(str, distinct)))
-            raise ValueError(f"sinkhorn {op.output.name}: conflicting composed-depth requirements {requirements}")
+            raise DerivationError(f"sinkhorn {op.output.name}: conflicting composed-depth requirements {requirements}")
         depth = next(iter(distinct), None)
         if depth is None or not depth.powers:
             return {}
@@ -90,15 +98,19 @@ class Sinkhorn(Primitive):
     # ----- theory --------------------------------------------------------------------------------------------------
     def forward(self, op, xs, p, ctx):
         rules._bounded(ctx, op, xs[0], "input")
-        # For eps > 0 this is the iteration-uniform executed bound in SINKHORN_EXECUTED; eps = 0 uses SINKHORN_ENTRIES.
-        return SINKHORN_ENTRIES.exponent(size=op.attrs["rows"].size)
+        size = op.attrs["rows"].size
+        # eps > 0: the iteration-uniform executed entry bound; eps = 0: the exact-column-sum entry bound
+        if op.attrs["eps"] > 0:
+            return rules._present(SINKHORN_EXECUTED, size=size)
+        return SINKHORN_ENTRIES.exponent(size=size)
 
     def delta(self, op, xs, dxs, p, ctx):
         dx = dxs[0]
         if dx is None:
             return []
         rules._bounded(ctx, op, dx, "input change")
-        # each step subtracts the relative change's weighted mean (claims.SINKHORN_STEP_DERIVATIVE): ~ v/n
+        # each step subtracts the relative change's weighted mean (claims.SINKHORN_STEP_DERIVATIVE): ~ v/n; for eps > 0
+        # the constant is 4^iters-type (iters fixed): relative change at most doubles per step, entries Theta(1/n)
         return SINKHORN_STEP_DERIVATIVE.exponent(v=dx, size=op.attrs["rows"].size)
 
     def backward(self, op, xs, g, p, factor, a):
@@ -130,7 +142,7 @@ class Sinkhorn(Primitive):
         return MixingBound(Stated(
             "finite Sinkhorn mixing with eps",
             text + f"; the numeric eps has scale {scale}"),
-            mono_max(SINKHORN_EXECUTED.exponent(eps=scale, change=ONE) if fixed_size else [ONE]))
+            mono_max(rules._present(SINKHORN_EXECUTED, eps=scale, change=ONE) if fixed_size else [ONE]))
 
     def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
         """Propagate source-centered cotangents; exact column sums annihilate the source-constant part."""
@@ -144,7 +156,7 @@ class Sinkhorn(Primitive):
             # The proved per-column bound absorbs dimension factors only for a fixed-size matrix.
             constant = ([] if scale is None else
                         [grads[0]] if op.attrs["rows"].size.powers else
-                        SINKHORN_EXECUTED.exponent(eps=scale, change=g))
+                        rules._present(SINKHORN_EXECUTED, eps=scale, change=g))
             terms = ([] if part is None else rules.backward(op, xs, part, p, factor, a)) + constant
             centered[axis] = mono_max(terms) if terms else None
             if scale is None:

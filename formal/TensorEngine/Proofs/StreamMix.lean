@@ -1734,8 +1734,10 @@ theorem sinkhorn_executed_identity_holds : sinkhorn_executed_identity := by
   · exact sinkhorn_column_defect_sensitivity r ε H v Z Z' hn hZ hZ' hpert hε hsmall
 
 theorem sinkhorn_executed_scaling_holds : sinkhorn_executed_scaling := by
-  intro N e hN
-  simp
+  intro N e v k hN
+  refine ⟨by simp, ?_⟩
+  rw [← Real.rpow_neg hN.le]
+  congr 1; ring
 
 /-! ### fixed_sum_annihilation -/
 

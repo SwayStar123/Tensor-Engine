@@ -17,7 +17,7 @@ from .sde import CorrectorStatus, TrainingScale, Undetermined
 from .errors import CertificateValidationError, DerivationError
 from .solve import Derivation, derive, resolve_assumptions
 
-SCHEMA_VERSION = 7
+SCHEMA_VERSION = 8
 COEFFICIENTS = ("init_std", "multiplier", "lr", "eps", "weight_decay",
                 "one_minus_beta1", "one_minus_beta2")
 
@@ -406,7 +406,7 @@ def load_rules(data: Mapping) -> LoadedRules:
                             capture=_load_capture(parameter["capture"], name),
                             plain_step=parameter["plain_step"])
     numeric_scales = {}
-    for i, entry in enumerate(data.get("numeric_scales", ())):
+    for i, entry in enumerate(data["numeric_scales"]):
         field = f"numeric_scales[{i}]"
         key = (entry["op"], entry["attribute"])
         if key in numeric_scales:

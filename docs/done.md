@@ -1,9 +1,10 @@
 # Done
 - **P0.5 mHC executed Sinkhorn bounds (2026-10-15, PR #22).** The engine carries simultaneous-axis Sinkhorn copy
   symmetry, derives and exports its inverse-composed-depth epsilon, and uses either that exponent or the
-  width-constant positive-epsilon exponent in fixed-size copy propagation while rejecting conflicting consumers. Lean proves the bounded-logit entry floor, Theta(epsilon) defect band, and an
-  epsilon-scaled column-defect sensitivity to the logits (`sinkhorn_column_defect_sensitivity`, iters-dependent
-  constant); growing-size sensitivity, an iteration-uniform Jacobian, and Lean `mix` / `copy_backward` combination models remain open.
+  width-constant positive-epsilon exponent in fixed-size copy propagation while rejecting conflicting consumers. Lean
+  proves the bounded-logit entry floor, Theta(epsilon) defect band, and an epsilon-scaled column-defect sensitivity to
+  the logits (`sinkhorn_column_defect_sensitivity`, iters-dependent constant); growing-size sensitivity, an
+  iteration-uniform Jacobian, and Lean `mix` / `copy_backward` combination models remain open.
 
 - **P0.10.3 attention masks (2026-10-15).** Rectangular unmasked attention and fixed full, causal, or sliding-window
   boolean and 0/-inf masks lower by executed values and run with exact value and gradient checks at changed extents;

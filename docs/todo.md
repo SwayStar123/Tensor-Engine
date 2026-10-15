@@ -150,7 +150,6 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      Explain the tied-head `k_norm` first-update discrepancy under engine-scale damping (findings 2026-10-10).
    - Cloud wave 2 (T11, T12; `docs/done.md`: every primitive has a limit, the Monte Carlo residue is removed at its source and
      the null threshold derived, the four frontier replicas show no TP-larger row, the limit's per-step cost is constant). Open:
-
      - zero means the limit still resolves statistically. Exact now (findings 2026-10-14 "A normaliser's radial
        identity makes weighted reads of its input exact"): a weighted sum's (mix, gain) weights against a normaliser of
        its output, with every radial-VJP combination retained in `WINDOW` for fixed-output norms. Epsilon radial terms
@@ -489,7 +488,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
         `route.delta` via `_product_delta`); `tests/test_damping_regime.py` pins it;
       - ops without a centered-backward rule bound centered gradients by the whole gradient (`rope`, attention, ...):
         derive their own rules where the copies' symmetry tightens them;
-      - copy onset: optimizer state beyond the first sign / Adam step stays undetermined (both replicas refute the
+      - copy onset: the onset analysis (`copies.onset`, `Transform.copy_power`) was removed until a derived result
+        consumes it; optimizer state beyond the first sign / Adam step stays undetermined (both replicas refute the
         init-scale closure); unify `onset._copies` with `copies.flows`;
       - the measured copy-aware gradients (read gates n^-1, Sinkhorn gate n^-3/2, step-1 deficits) rest on near-unit
         row sums and a small eps: declare the row residual's scale (iters ~ log of the axes) as eps's is, to derive them;

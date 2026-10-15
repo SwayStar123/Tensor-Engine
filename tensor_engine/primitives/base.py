@@ -1,4 +1,33 @@
-"""Primitive contracts and dispatch for graph operations."""
+"""The primitive contract: everything the engine knows about one op kind, in one class.
+
+A primitive is one small class (`Primitive` subclass, one module per op kind) registered in
+`tensor_engine.primitives.PRIMITIVES`. Its builders (``builders``: static methods taking the graph first, e.g.
+`Linear.linear`) are the `Graph` methods that add its ops; graph.py installs them and keeps only the IR's
+infrastructure. Every part of the engine that needs to know what an op does asks its
+primitive (`primitives.of(op)`), never the op's kind:
+
+* theory (`rules.forward` / `delta` / `backward` / `param_activation` dispatch here): scale exponents of the
+  output at init, of its change per step, of the gradients, and of a parameter's gradient activation, each
+  computed from the claims the primitive declares in ``claims`` (claim names in `tensor_engine.claims`), under
+  the fixed assumptions it states in ``assumes`` (reported with every derivation of a graph using it,
+  `solve.Derivation.stated`);
+* structure: its place in a residual stream (``stream_role``), which inputs' coordinates its output carries
+  (`carried`), whether its parameter is a multiplier, how an init-coherent own component passes through it
+  (`own_through`, `solve`), which inputs its own parameter scales (``parameter_scaled_inputs``), and the scale of
+  what a fixed epsilon is added to (`eps_moment`, `solve`), the derived scale of an executed numeric attribute
+  (`numeric_scales`) and how a stream mixing acts on copies (`mixing_bound`, `copy_backward`; `copies`);
+* analysis: structural zeros (`forward_zero`, `backward_zero`, `changes`, `eps_dominated`; `onset`), parities at
+  init and training-time coherence (`init_parity`, `change_coherence`; `provenance`);
+* execution (`torch_model.GraphModel`): `run`, the init-RMS prediction `predict`, its parameter's `init`, its base
+  constants (`base_gain`, `base_factor`) and whether unit scaling divides its output by a constant
+  (``unit_constant``). torch is imported inside these methods only, so a derivation never imports torch;
+* the infinite-width limit (`tp.program.LimitModel`): which series operation it is (`limit`) and whether it
+  carries an init fluctuation (`limit_fluctuation`).
+
+Methods without a default must be defined by every primitive; the defaults are the ones that hold for any op
+(e.g. a parameter-free op has no parameter gradient). Rules must read claims and the shared helpers through
+module globals (``from ..claims import X``; ``rules.helper(...)``) so tests can patch them in every module.
+"""
 from __future__ import annotations
 
 
