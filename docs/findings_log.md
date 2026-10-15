@@ -3,6 +3,15 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-15 — A symmetric Adam shift does not by itself give the readout coefficient
+
+For positive damping `rho`, Gaussian integration by parts turns the exact Adam readout coefficient into
+`a tau^2 E[f(s) f(s + Y) rho / (|f(s)u| + rho)^2]`. The even weight depends on `s` through `|f(s)|`, so the
+unweighted conditional-symmetry bracket cannot be paired at `s` and `-s`. At `rho = 0` that weight vanishes almost
+everywhere and misses the sign shift's jump at `u = 0`; the coefficient instead contains the centred finite
+difference `sign(f(s)) (F(s + a) - F(s - a))`. Positivity therefore needs a direct reflected inequality for the two
+unequal finite-difference radii, not the external 1/16 expectation bound alone.
+
 ## 2026-10-15 — The smooth SGD readout bracket is uniform in the shift
 
 For executed SiLU and exact GELU, `E[F'(s) F'(s - c F'(s)u)] >= 1/16` for every real `c` and all centred Gaussian

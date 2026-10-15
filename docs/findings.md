@@ -9,6 +9,7 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [A symmetric Adam shift does not by itself give the readout coefficient](findings_log.md#2026-10-15--a-symmetric-adam-shift-does-not-by-itself-give-the-readout-coefficient)
 - [The smooth SGD readout bracket is uniform in the shift](findings_log.md#2026-10-15--the-smooth-sgd-readout-bracket-is-uniform-in-the-shift)
 
 - [Conditional capture alternatives do not change coefficients](findings_log.md#2026-10-14--conditional-capture-alternatives-do-not-change-coefficients)
