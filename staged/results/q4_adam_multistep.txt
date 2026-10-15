@@ -1,0 +1,51 @@
+External result (gpt-pro, 2026-10-15), condensed transcription of the reply to prompt 4 (Adam feature learning
+beyond the first step). Unverified.
+
+MAIN: the signed lower bound asked for is FALSE; mean-square feature movement is nondegenerate at every finite step
+in a fully trained one-example two-layer network.
+
+1. MODEL. x = 1, f_n = (1/n) sum_i A_i phi(Z_i), (A_i^0, Z_i^0) iid N(0, I_2), both layers trained by bias-corrected
+Adam, eps outside the sqrt, raw eps e_A/n, e_Z/n. Histories H_s = g_s A_{s-1} phi'(Z_{s-1}), R_s = g_s phi(Z_{s-1}),
+g_s = l'(f_{s-1}). alpha_sj = (1-b)b^(s-j)/(1-b^s), nu_sj = (1-r)r^(s-j)/(1-r^s),
+A_s(h; e) = sum alpha_sj h_j / (sqrt(sum nu_sj h_j^2) + e). Z_s = Z_{s-1} - eta_Z A_s(H; e_Z), A_s = A_{s-1} - eta_A A_s(R; e_A).
+Observables: E_s = E[(phi(Z_s) - phi(Z_{s-1}))^2] (incremental), F_s = E[(phi(Z_s) - phi(Z_0))^2] (cumulative),
+S_s = E[A_{s-1} phi'(Z_{s-1}) A_s(H; e_Z)] (signed projected update). ReLU/GELU/SiLU: |phi'| <= 2, phi(z) >= z/2,
+phi'(z) >= 1/2 for z > 0, phi(z) - z -> 0, phi'(z) -> 1 as z -> +inf.
+
+2. COUNTEREXAMPLE (signed). g_1 = a > 0; S_2(b) = E[B (beta H_1 + b B) / ((1+beta)(sqrt((rho H_1^2 + b^2 B^2)/(1+rho)) + e_Z))],
+B = A_1 phi'(Z_1). S_2(0) > 0 for small lrs; S_2(b) -> -sqrt(1+rho)/(1+beta) E|B| < 0 as b -> -inf; continuity gives
+b* < 0 with S_2(b*) = 0. Realised by the actual quadratic loss l(f) = (kappa/2)(f - y)^2, kappa = (b* - a)/f_1 > 0,
+y = -a/kappa (f_0 = 0, f_1 < 0 for small lrs). Then S_1 > 0, S_2 = 0 under executed two-step Adam, g_2 != 0. No
+positive signed or absolute bound relative to S_1 holds universally; a positive-measure event cannot repair it.
+
+3. THEOREM (two steps, both layers trained). g_1 != 0, ReLU/GELU/SiLU: for EVERY g_2, E_2 >= c* E_1 and F_2 >= c* E_1,
+c* = c*(beta, rho, e_Z/|g_1|, e_A/|g_1|, eta_Z, eta_A) > 0 explicit: with a = g_1 > 0, Q = eta_A, q = Q a/(a + 2 e_A),
+tau = beta a/(8(2+Q)), k0 = beta a/(4(1+beta)(4a + e_Z)), V = 2(1+Q) + q/(4 beta), k1 = q/(4(1+beta)(V + e_Z/tau)),
+delta = min{1, tau q/(8 beta a), e_Z k1/(4a)}, C2 = sqrt((1+rho)(1+beta^2/rho))/(1+beta) (|A_2| <= C2), R = 1 + eta_Z C2,
+p_Z = Phi(R+1) - Phi(R), p0 = Phi(-1) - Phi(-2), p1 = Phi(0) - Phi(-delta); c* = (p_Z/64) min{p0 k0^2, p1 k1^2}.
+Proof: events Z_0 in [R, R+1] with A_0 in [-2,-1] (|g_2| <= tau: old momentum carries movement, |A_2| >= k0) or
+A_0 in [-delta, 0] (|g_2| > tau: trained readout gives a new hidden gradient, |A_2| >= k1, |A_1| <= k1/2 so no
+cancellation); E_1 <= 4 eta_Z^2. Finite width: empirical energies converge (init LLN + continuity of the executed recursion).
+
+4. THEOREM (every finite t). Same model, same beta_1 both layers, g_1 != 0, eta, e > 0, 0 < beta, rho < 1: E_t > 0 for
+every finite derivative history (hence the self-consistent one). Large positive Z_0 limit: readout runs Adam on g_s with
+zero effective eps; c_s = eta_A sum_{r<=s} lambda_r p_r/d_r, p_s = sum beta^(s-j) g_j, lambda_s = (1-beta)/(1-beta^s),
+d_s = sqrt(sum nu_sj g_j^2). Identity: N_t(A) = sum beta^(t-s) g_s (A - c_{s-1}) = p_t (A - c_{t-1}) + eta_A sum_{r<t}
+beta^(t-r) lambda_r p_r^2/d_r, the last sum >= eta_A beta^(t-1) |g_1| > 0. Readout learning puts a positive-square term
+into the hidden momentum. Explicit certificate: E_t >= [Phi(M+2) - Phi(M+1)][Phi(R_t+1) - Phi(R_t)][eta_Z gamma_t /
+(4(2BG + e_Z))]^2 with M = eta_A sum_{s<t} C_s, H = eta_Z sum_{s<=t} C_s, B = 2M + 2, G = max|g_s|, d* = |g_1| sqrt(nu_t1),
+K = 4(H+1) + 2 e_A/d*, gamma_t = lambda_t eta_A beta^(t-1) |g_1|, R_t = max{2(H+1), 4G(MK + B)/gamma_t}; C_s =
+(sum alpha_sj^2/nu_sj)^(1/2). The probability can be tiny: nondegeneracy, not a practical coefficient.
+
+5. Cumulative F_t > 0 for every finite t: T_t(A) = sum A_s is not identically zero (the pre-k terms have a nonzero jump in
+the second derivative at A = 0, later terms are analytic). No time-uniform fraction of first-step movement follows.
+
+6. GENERAL CRITERION. For one fixed input x the input-coordinate contraction cannot cancel (coefficients x_j^2/(|x_j|
+sqrt(v) + e) >= 0). Minibatch / deeper layers: the inner coordinate sum must be done before squaring. Necessary and
+sufficient: with secant Jacobian J_t of the feature observable, D_t the Adam preconditioner, v_{t,s} = J_t D_t G_s,
+temporal Gram K_t(s,r) = E<v_ts, v_tr>: E||dPsi_t||^2 = alpha_t^T K_t alpha_t > 0 iff alpha_t not in ker K_t (coercivity only
+in the actual Adam-history direction). Sufficient "visible innovation": iota_t = ||(I - Pi_{<t}) v_tt||^2 > 0 gives
+E||dPsi_t||^2 >= alpha_tt^2 iota_t. Uniform quantitative theorem needs alpha_t^T K_t alpha_t >= c E_1 (not implied by Gaussian init).
+
+7. TP IVb: Lemma 3.1.5 false (X = Y = -1, F = G = ReLU: E[XY] = 1, E[F(X)G(Y)] = 0); Assumption 2.8.2 excludes GELU/SiLU;
+the sign-preservation requirement there is for first-step feature evolution only.
