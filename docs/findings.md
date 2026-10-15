@@ -158,11 +158,8 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 
 ## Current beliefs (summary; updated 2026-10-15)
 
-For copied hyper-residual streams the Sinkhorn backward annihilates the leading mixing gradient, so nothing attained
-makes mHC's Sinkhorn read Theta(1): it vanishes with depth (L^-1/2, as measured on the shipped path). Other direct
-operand reads in the checked derivations are not known to vanish. A read whose upper bounds do not all vanish and whose
-attained alternatives (forward or change) are not Theta(1) is unknown; parameter, composite and non-copy-stream reads
-are not represented yet.
+Direct operand reads are classified from attained forward and change alternatives; mHC's Sinkhorn read vanishes
+with depth ([findings_log](findings_log.md#2026-10-15--read-bounds-distinguish-vanishing-nondegenerate-and-unknown)).
 A fixed sliding-window attention mask scales by the number of unmasked keys per query, not the stored key extent;
 fixed masks without a derivable visibility law reject.
 

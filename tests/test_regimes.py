@@ -276,38 +276,117 @@ def _weak(graph):
 
 def test_a_grown_bias_behind_an_unattained_gradient_does_not_attain_its_read():
     """mHC's Sinkhorn backward annihilates the gradient of streams that are copies (`SINKHORN_STEP_DERIVATIVE.unattained`,
-    applied where a consumer's stream started as copies), so everything upstream of the mixing has an unattained gradient;
-    the zero-init logits bias's grown size is then no attained alternative of the Sinkhorn read. Every other read keeps its."""
+    where the loss is invariant to the projection by copy symmetry), and the mixing is reached by no other path: the
+    logits projection and its zero-init bias have no attained gradient, so the bias's grown size is no attained
+    alternative of the Sinkhorn read. Every other read keeps its."""
     from tensor_engine.primitives.hyper_residual import conformance_graph
     g = conformance_graph()
-    assert _weak(g) == ({"S_res", "W_res", "embed"}, {"S_res", "W_res", "copies", "embed", "stream", "tokens", "xh"})
+    assert _weak(g) == ({"S_res", "W_res"}, {"S_res", "W_res"})
     attained = {(read.op, read.tensor): read.attained for read in derive_for(g, ADAM).reads}
     assert attained == {("xh", "stream"): True, ("A", "S_pre"): True, ("C", "S_post"): True, ("B", "S_res"): False,
                         ("ln", "read"): True, ("xf", "res"): True, ("head_pre", "S_head_pre"): True,
                         ("ln_f", "collapse"): True}
 
 
-def test_a_sinkhorn_of_streams_that_are_not_copies_keeps_its_gradients_attained():
-    """The claim fails only for copies: the primitive's own (non-copy) conformance graph has no weak gradient."""
-    assert _weak(PRIMITIVES["sinkhorn"].conformance_case().graph()) == (set(), set())
+def _sinkhorn_behind_a_scale() -> Graph:
+    """A Sinkhorn projection behind a transparent scale, weighting a mix (no stream, no hyper-residual)."""
+    g = Graph()
+    vocab, d, n, m = g.dim("vocab"), g.dim("d", width=1), g.dim("n"), g.dim("m", width=1)
+    x = g.norm(g.linear(g.input("tokens", vocab), d, "embed"), "ln0", gain=False)
+    weights = g.scale(g.sinkhorn(g.linear(x, (n, n), "W_res"), n, n, "B"), Mono(), "B_scaled")
+    g.loss(g.linear(g.norm(g.mix(weights, g.linear(x, (n, n, m), "W_x"), (n, n), "read"), "ln"), vocab, "head"))
+    return g
+
+
+def test_a_declared_column_constant_gradient_reaches_the_sinkhorn_through_a_transparent_op(monkeypatch):
+    """The consumer's declaration (`Primitive.column_constant_inputs`) passes back through the scale (`carried`) to the
+    Sinkhorn, whose claim then fails; without a declaration nothing does."""
+    from tensor_engine.primitives.mix import Mix
+    g = _sinkhorn_behind_a_scale()
+    assert _weak(g) == (set(), set())
+    monkeypatch.setattr(Mix, "column_constant_inputs", lambda self, op: frozenset({0}))
+    assert _weak(g) == ({"W_res"}, {"W_res"})
+
+
+def test_a_consumer_attribute_named_copies_does_not_weaken_a_sinkhorn():
+    """Only a declaration counts: the primitive's own graph with an unrelated consumer claiming ``copies``."""
+    g = PRIMITIVES["sinkhorn"].conformance_case().graph()
+    assert _weak(g) == (set(), set())
+    next(op for op in g.ops if op.kind == "mix").attrs["copies"] = True
+    assert _weak(g) == (set(), set())
+
+
+def _two_branches() -> Graph:
+    g = Graph()
+    fixed, width = g.dim("fixed"), g.dim("width", width=1)
+    x = g.input("x", fixed)
+    a, b = g.linear(x, width, "W_a"), g.linear(x, width, "W_b")
+    g.loss(g.linear(g.add(g.mul(a, b, "prod"), b, "sum"), fixed, "W_out"))
+    return g
+
+
+def _cut_input_1_of_mul(monkeypatch):
+    from tensor_engine import claims
+    from tensor_engine.primitives.mul import Mul
+    from tests.patching import patch_claim
+    patch_claim(monkeypatch, claims, "MUL_BACKWARD", replace(claims.MUL_BACKWARD, unattained="test"))
+    monkeypatch.setattr(Mul, "unattained_inputs", lambda self, op, claim, graph: frozenset({1}))
 
 
 def test_an_unattained_backward_result_weakens_only_its_input(monkeypatch):
     """Weakness follows the edge: a two-input op whose backward reads an unattained claim for input 1 only (as its
     primitive declares in `unattained_inputs`) weakens input 1's branch, not input 0's, and not the op's own parameter."""
-    from tensor_engine import claims
-    from tensor_engine.primitives.mul import Mul
-    from tests.patching import patch_claim
     g = Graph()
     fixed, width = g.dim("fixed"), g.dim("width", width=1)
     x = g.input("x", fixed)
-    product = g.mul(g.linear(x, width, "W_a"), g.linear(x, width, "W_b"), "prod")
-    g.loss(g.linear(product, fixed, "W_out"))
+    g.loss(g.linear(g.mul(g.linear(x, width, "W_a"), g.linear(x, width, "W_b"), "prod"), fixed, "W_out"))
     assert _weak(g) == (set(), set())
-    patch_claim(monkeypatch, claims, "MUL_BACKWARD", replace(claims.MUL_BACKWARD, unattained="test"))
-    monkeypatch.setattr(Mul, "unattained_inputs", lambda self, op, claim, graph: frozenset({1}))
-    params, tensors = _weak(g)
-    assert params == {"W_b"} and tensors == {g.tensors["W_b"].name, "x"}
+    _cut_input_1_of_mul(monkeypatch)
+    assert _weak(g) == ({"W_b"}, {"W_b"})
+
+
+def test_one_attained_path_keeps_a_tensor_and_its_parameter_attained(monkeypatch):
+    """Fan-out: W_b reaches the loss through the cut mul edge and through an attained add; the paths reconverge, so W_b
+    and the parameter upstream of it stay attained."""
+    _cut_input_1_of_mul(monkeypatch)
+    assert _weak(_two_branches()) == (set(), set())
+
+
+def test_a_change_with_mixed_attained_and_unattained_contributions_keeps_the_attained_ones(monkeypatch):
+    """merged = W_a + W_b, both forwards vanishing with O(1) updates, W_a's update unattained: the read of merged keeps
+    W_b's Theta(1) contribution (nondegenerate); with both unattained it is unknown."""
+    from tensor_engine import solve
+    g = Graph()
+    fixed, width = g.dim("fixed"), g.dim("width", width=1)
+    x = g.input("x", fixed)
+    merged = g.add(g.linear(x, width, "W_a"), g.linear(x, width, "W_b"), "merged")
+    g.loss(g.linear(g.act(merged, "tanh", "act"), fixed, "W_out"))
+    scales = {"W_a": ParamScales(-N, ONE), "W_b": ParamScales(-N, ONE), "W_out": ParamScales(-N, -N)}
+
+    def verdict(weak):
+        monkeypatch.setattr(solve, "_unattained_gradients", lambda *args: (set(weak), set()))
+        d = evaluate(g, scales)
+        (read,) = d.reads
+        return d.forward["merged"], read.change_attained, d.regimes()[read]
+    assert verdict({"W_a"}) == (-N, True, None)
+    assert verdict({"W_a", "W_b"}) == (-N, False, "unknown")
+    assert verdict(set()) == (-N, True, None)
+
+
+def test_a_wholly_unattained_change_does_not_borrow_the_larger_unattained_term(monkeypatch):
+    """The attained change is the attained terms' own scale: W_a's Theta(1) update is unattained and W_b's attained
+    update vanishes, so the read stays unknown rather than taking the Theta(1) total."""
+    from tensor_engine import solve
+    g = Graph()
+    fixed, width = g.dim("fixed"), g.dim("width", width=1)
+    x = g.input("x", fixed)
+    merged = g.add(g.linear(x, width, "W_a"), g.linear(x, width, "W_b"), "merged")
+    g.loss(g.linear(g.act(merged, "tanh", "act"), fixed, "W_out"))
+    monkeypatch.setattr(solve, "_unattained_gradients", lambda *args: ({"W_a"}, set()))
+    d = evaluate(g, {"W_a": ParamScales(-N, ONE), "W_b": ParamScales(-N, -N), "W_out": ParamScales(-N, -N)})
+    (read,) = d.reads
+    assert d.delta["merged"] == ONE and d.attained_delta["merged"] == -N
+    assert d.regimes()[read] == "unknown"
 
 
 @pytest.mark.slow

@@ -114,6 +114,11 @@ class Primitive:
         in some structure (e.g. streams that are copies) returns fewer."""
         return frozenset(range(max(1, len(op.inputs))))
 
+    def column_constant_inputs(self, op) -> frozenset[int]:
+        """The inputs whose gradient is constant across the copies of a stream by this op's structure (read by
+        `onset.column_constant_gradients`)."""
+        return frozenset()
+
     def validate_shape(self, op, ctx) -> None:
         """Reject an op whose concrete feature dimensions violate its execution contract."""
 

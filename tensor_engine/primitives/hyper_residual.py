@@ -116,6 +116,11 @@ class HyperResidual(Primitive):
                          free_axes=free_axes, stream=start.name, depth=of(start.producer).stream_depth(start.producer),
                          copies=copies)
 
+    def column_constant_inputs(self, op):
+        """A doubly-stochastic mixing of streams that started as copies sees only the gradient's deviation from its
+        column-constant part (`HYPER_STREAM_DEVIATION`)."""
+        return frozenset({1}) if op.attrs.get("copies") else frozenset()
+
     def copy_flow(self, op, copies):
         """Identical streams stay identical under a doubly-stochastic mixing (every column sums to one) and keep that if the
         write vector and the branch are also identical along the stream axis."""

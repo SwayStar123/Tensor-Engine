@@ -42,8 +42,8 @@ class Read:
         alternatives = []
         if self.forward_attained:
             alternatives.append(derivation.forward[self.tensor])
-        if self.change_attained and derivation.delta[self.tensor] is not None:
-            alternatives.append(derivation.delta[self.tensor])
+        if self.change_attained and derivation.attained_delta.get(self.tensor) is not None:
+            alternatives.append(derivation.attained_delta[self.tensor])
         return mono_max(alternatives) + self.gain if alternatives else None
 
 

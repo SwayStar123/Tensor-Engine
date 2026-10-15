@@ -145,6 +145,8 @@ class Derivation(DesiderataReport):
     delta: dict[str, Mono | None]      # total change per step
     own: dict[str, Mono | None]        # change caused by parameter updates (shared or local channel)
     grad: dict[str, Mono | None]
+    # the part of it resting on attained claims and updates only (`_propagate`); a missing tensor has none
+    attained_delta: dict[str, Mono | None] = field(default_factory=dict)
     issues: list[str] = field(default_factory=list)       # violated checks after solving
     # ops whose fixed eps outgrows its moment: their rules hold only below a crossover (`_eps_notes`)
     assumed: list[str] = field(default_factory=list)
@@ -458,33 +460,51 @@ def _unattained_inputs(graph: Graph, op, used) -> frozenset[int]:
     return frozenset(found)
 
 
-def _unattained_gradients(graph: Graph, a: Assumptions, zero: set[str]) -> tuple[set[str], set[str]]:
-    """The parameters whose gradient rests on an unattained claim, and the tensors whose gradient does: a gradient that
-    is an upper bound does not attain a parameter's update (`Param.mu`) at its scale. A tensor is weak if a consumer's
-    backward result for it reads an unattained claim where it fails (per input, `Primitive.unattained_inputs`) or the
-    consumer's output gradient is weak; a parameter if its op's output gradient or its `param_activation` is. Which
-    claims a rule reads does not depend on the scale values, so they are evaluated at O(1). The claims a backward call
-    reads are not attributed to its results: a primitive that reads an unattained claim for one input only says so in
-    `unattained_inputs`."""
-    weak_tensors: set[Tensor] = set()
-    weak_params: set[str] = set()
+def _unattained_gradients(graph: Graph, a: Assumptions, zero: set[str]) -> tuple[set[str], set[Tensor]]:
+    """The parameters and tensors whose gradient is only an upper bound, so that a parameter's update (`Param.mu`) is not
+    attained at its scale. A gradient is attained if some path from the loss to it is: an edge (consumer, input) is
+    attained when the consumer's output gradient is and its backward result for that input does not read an unattained
+    claim where it fails (`Primitive.unattained_inputs`); a parameter when one of its uses has an attained output gradient
+    and `param_activation` reads none. One attained path suffices (the paths add). Which claims a rule reads does not
+    depend on the scale values, so they are evaluated at O(1). The claims a backward call reads are not attributed to its
+    results: a primitive that reads an unattained claim for one input only says so in `unattained_inputs`."""
+    attained: set[Tensor] = set(graph.loss_inputs)
+    strong: set[str] = set()
     for op in reversed(graph.ops):
         ones = [ONE] * len(op.inputs)
         p = None
         if op.param is not None:
             p = ParamScales(None if op.param.name in zero else ONE, ONE if op.param.trainable else None, None)
         with claims_used() as used:
-            rules.backward(op, ones, ONE, p, ONE if op.has_factor else None, a)
-        if op.output in weak_tensors:
-            weak_tensors.update(op.inputs)
-        else:
-            weak_tensors.update(op.inputs[i] for i in _unattained_inputs(graph, op, used) if i < len(op.inputs))
+            gxs = rules.backward(op, ones, ONE, p, ONE if op.has_factor else None, a)
+        reached = op.output in attained
+        cut = _unattained_inputs(graph, op, used)
+        attained.update(t for i, (t, gx) in enumerate(zip(op.inputs, gxs)) if reached and i not in cut and gx is not None)
         if p is not None:
             with claims_used() as used:
                 rules.param_activation(op, ones, a, ONE)
-            if op.output in weak_tensors or _unattained_inputs(graph, op, used):
-                weak_params.add(op.param.name)
-    return weak_params, weak_tensors
+            if reached and not _unattained_inputs(graph, op, used):
+                strong.add(op.param.name)
+    return set(graph.params) - strong, {t for t in graph.tensors.values() if t not in attained}
+
+
+def _attained_change(op, xs, change, live, frozen, partial, update_ok, claims_ok, a, known, ctx, exact) -> list:
+    """The change terms of ``op`` that rest on attained claims and updates only: its delta rule re-run with the inputs
+    whose change is not wholly attained absent and, if its update is not attained, its parameter frozen. Sound but
+    incomplete: an input with any unattained change term contributes none, and a rule that needs a new exact minimum
+    for it (not in the LP) contributes none. ``exact``: the exact forward scales of the inputs, for the desiderata."""
+    name = op.param.name if op.param else None
+    if not claims_ok or _in_stream(op):
+        return []
+    scratch = _LPContext(a, known)
+    scratch.divisors, scratch.minimums = ctx.divisors, dict(ctx.minimums)
+    if exact is not None:
+        scratch.exact = {t.name: exact[t] for t in op.inputs}
+    inputs = {t: NO_CHANGE if t in partial else change[t] for t in op.inputs}
+    terms = _delta_terms(op, xs, inputs, live.get(name) if update_ok else frozen.get(name), frozen.get(name), scratch)
+    if len(scratch.minimums) != len(ctx.minimums):
+        return []
+    return [term for c in CHANNELS for term in terms[c]]
 
 
 def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str], grown: dict[str, Mono],
@@ -510,7 +530,8 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
     forward_alternatives: dict[Tensor, list] = {}
     imposed_ancestors = _imposed_ancestors(graph)
     change_terms_of: dict[Tensor, list] = {}     # a tensor's change terms in every channel, for nondegeneracy
-    change_bounded: set[Tensor] = set()          # changes resting on an unattained claim
+    attained_terms_of: dict[Tensor, list] = {}   # the part of those that rests on attained claims and updates only
+    partial: set[Tensor] = set()                 # tensors with change terms resting on an unattained claim or update
     weak_params, _ = _unattained_gradients(graph, a, zero)
     weak_updates = {Var("mu", name) for name in weak_params}     # updates whose gradient is only an upper bound
     live = {}
@@ -590,16 +611,17 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
         attained = not _unattained_inputs(graph, op, used)
         if not attained:
             exempt.append(out.name)
-        if (_unattained_inputs(graph, op, used[delta_before:]) or any(t in change_bounded for t in op.inputs)
-                or name in weak_params):
-            change_bounded.add(out)
+        claims_ok = not _unattained_inputs(graph, op, used[delta_before:])
+        whole = claims_ok and name not in weak_params and not any(t in partial for t in op.inputs)
+        if not whole:
+            partial.add(out)
         for t, what, saturates, gain in dict.fromkeys(ctx.reads):
             if t.producer is None:
                 continue                      # a graph input has scale exactly 1
             forward_scale = [exact[t]] if exact[t] is not None else forward_terms_of[t]
             if t.name in ctx.bounded or any(v in weak_updates for term in forward_scale if isinstance(term, Affine) for v, _ in term.coeffs):
                 forward_scale = []
-            change_scale = change_terms_of[t] if t not in change_bounded else []
+            change_scale = attained_terms_of.get(t, [])
             scale = forward_scale + change_scale
             read = Read(out.name, op.kind, t.name, what, saturates, gain,
                         bool(forward_scale), bool(change_scale))
@@ -634,9 +656,13 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
             ctx.le(S, ONE, f"stream {stream} changes by O(1) per step")
             change[out] = {**NO_CHANGE, Channel.PROP: S}
             change_terms_of[out] = [S]
+            attained_terms_of[out] = [S] if whole else []
         else:
             # (without desiderata only the presence of an alternative is read: the upper-bound terms, not the exact ones)
             change_terms_of[out] = [term for c in CHANNELS for term in (terms if at_exact is None else at_exact)[c]]
+            attained_terms_of[out] = change_terms_of[out] if whole else _attained_change(
+                op, xs, change, live, frozen, partial - {out}, claims_ok and name not in weak_params, claims_ok, a, known,
+                ctx, exact if with_desiderata and None not in exact_inputs else None)
             change[out] = {c: _bound_var(ctx, terms[c], Var("D" + c, out.name), f"{out.name} changes by O(1) per step")
                            for c in CHANNELS}
         ctx.frozen = False
@@ -1934,6 +1960,8 @@ class _EvalContext(_Channels):
         self.factors = factors
         self.issues: list[str] = []
         self.settled = True     # every residual stream's fixed point (changes, noise, gradients) was reached
+        self.attained_change: dict[str, Mono | None] = {}     # `_propagate`: change resting on attained terms only
+        self.weak_params: set[str] = set()                    # parameters with no attained update (`_sweep` fills it)
 
     def require_le(self, expr: Mono, bound: Mono, why: str) -> None:
         if not expr.le(bound):
@@ -2077,8 +2105,10 @@ def _sweep(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumption
     the evaluation context (with its issues), forward scales, changes per channel and the streams' changes."""
     streams: dict[str, Mono] = {}
     interior = 0                # sweeps that moved the streams only inside the cone (every axis already settled)
+    weak = _unattained_gradients(graph, assumptions, {n for n, p in graph.params.items() if p.zero_init})[0]
     for _ in range(MAX_STREAM_ITERATIONS):
         ctx = _EvalContext(assumptions, factors)
+        ctx.weak_params = weak
         fwd, change, updated = _propagate(graph, scales, ctx, streams, injected, forward)
         if updated == streams:
             break
@@ -2150,6 +2180,7 @@ def _evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
     return Derivation(graph, assumptions, params,
                       forward={t.name: v for t, v in fwd.items()},
                       delta={t.name: combined(t, CHANNELS) for t in graph.tensors.values()},
+                      attained_delta=ctx.attained_change,
                       own={t.name: combined(t, (Channel.SHARED, Channel.LOCAL)) for t in graph.tensors.values()},
                       grad={t.name: v for t, v in grad.items()},
                       issues=ctx.issues, assumed=_eps_notes(graph, fwd), factors=factors, stated=_stated(graph, assumptions) + _tied_stated(graph, assumptions) + _copy_stated(assumptions),
@@ -2301,6 +2332,7 @@ def _propagate(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalContext, 
     frozen = {name: ParamScales(s.sigma, None, s.grown) for name, s in scales.items()}
     fwd: dict[Tensor, Mono] = {}
     change: dict[Tensor, dict] = {}
+    partial: set[Tensor] = set()
     for t in graph.tensors.values():
         if t.producer is None:
             fwd[t], change[t] = ONE, NO_CHANGE
@@ -2313,7 +2345,13 @@ def _propagate(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalContext, 
         ctx.require_le(fwd[out], ONE, f"{out.name} is O(1) at init")
         if out in graph.unit_tensors and fwd[out] != ONE:
             ctx.issues.append(f"violated: {out.name} is exactly unit scale at init (scale {fwd[out]})")
-        terms = _delta_terms(op, xs, change, scales.get(name), frozen.get(name), ctx)
+        with claims_used() as used:
+            terms = _delta_terms(op, xs, change, scales.get(name), frozen.get(name), ctx)
+        claims_ok = not _unattained_inputs(graph, op, used)
+        update_ok = name not in ctx.weak_params
+        whole = claims_ok and update_ok and not any(t in partial for t in op.inputs)
+        if not whole:
+            partial.add(out)
         if injected and out in injected:
             terms[Channel.LOCAL] = terms[Channel.LOCAL] + [injected[out]]
         if _in_stream(op):
@@ -2322,8 +2360,19 @@ def _propagate(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalContext, 
             candidates += [v for v in (streams.get(stream), updated.get(stream)) if v is not None]
             updated[stream] = mono_max(candidates)
             change[out] = {**NO_CHANGE, Channel.PROP: streams.get(stream, updated[stream])}
+            attained = change[out] if whole else NO_CHANGE
         else:
             change[out] = {c: mono_max(terms[c]) for c in CHANNELS}
+            attained = change[out]
+            if not whole:       # the rule re-run on the attained contributions (`_attained_change`)
+                attained = NO_CHANGE
+                if claims_ok:
+                    inputs = {t: NO_CHANGE if t in partial else change[t] for t in op.inputs}
+                    again = _delta_terms(op, xs, inputs, scales.get(name) if update_ok else frozen.get(name),
+                                         frozen.get(name), _EvalContext(ctx.assumptions, ctx.factors))
+                    attained = {c: mono_max(again[c]) for c in CHANNELS}
+        values = [v for v in attained.values() if v is not None]
+        ctx.attained_change[out.name] = mono_max(values) if values else None
     return fwd, change, updated
 
 

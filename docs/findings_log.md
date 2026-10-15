@@ -5,13 +5,11 @@ The full dated entries, newest first; kept verbatim. The summary of current beli
 
 ## 2026-10-15 — Read bounds distinguish vanishing, nondegenerate and unknown
 
-A read vanishes only if every forward/change upper bound vanishes on a ray, is nondegenerate only if an attained
-alternative (forward or change, same alternatives in reporting and enforcement) is Theta(1), and is otherwise unknown.
-An alternative is attained unless it rests on an unattained claim where that claim fails (`Primitive.unattained_inputs`)
-or on an update whose gradient does. For copied hyper-residual streams the Sinkhorn backward annihilates the leading
-mixing gradient, so the logits bias attains no update and the shipped test measures the logits as L^-1/2, as derived.
-Other direct operand reads in the tested derivation grid are nondegenerate (the routers under orthogonalised updates
-excepted, findings 2026-10-12); attained changes now make muP's attention
+For copied hyper-residual streams the Sinkhorn backward annihilates the leading mixing gradient (its gradient is column-constant across a copied
+stream's copies, `onset.column_constant_gradients`); the shipped test measures the logits as L^-1/2, as
+derived. Direct operand reads are classified from separately tracked attained forward and change alternatives: a
+gradient is attained if some path from the loss is, and a change term only if it rests on attained claims and updates
+(an input with any unattained change term contributes none: sound, incomplete). Attained changes make muP's attention
 logits nondegenerate again. Parameter, composite and non-copy-stream reads remain open.
 
 ## 2026-10-15 — Fixed-window attention scales with visible keys, not stored keys
