@@ -699,6 +699,67 @@ lemma col_step_potential_ratio {n : ℕ} (A B : Fin n → Fin n → ℝ) (x y : 
   exact col_ratio hε hm hρ (hy j) (hy l) (hb j) (hb l) (hcols j) (hcols l)
     (hs j) (hs l) (hbratio j l)
 
+/-- A row normalization turns a carried row floor into the column floor needed by
+    the following column normalization. -/
+lemma row_step_col_floor {n : ℕ} (A B : Fin n → Fin n → ℝ) (x y : Fin n → ℝ)
+    (ε m q ρ : ℝ) (hB : ∀ i j, B i j = x i * A i j * y j)
+    (hx : ∀ i, 0 ≤ x i) (hA : ∀ i j, 0 ≤ A i j) (hy : ∀ j, 0 ≤ y j)
+    (hε : 0 ≤ ε) (hm : 0 < m) (hεm : ε ≤ m)
+    (hrows : ∀ i, m ≤ ∑ j, B i j) (hyratio : ∀ j l, y j ≤ q * y l)
+    (hwithin : ∀ i j l, A i l ≤ ρ * A i j) (hqρ : 0 < q * ρ) :
+    ∀ j, 1 / (2 * q * ρ) ≤ ∑ i, sinkhornRows ε B i j := by
+  have hband := rows_sum_band ε m B hε hm hεm hrows
+  let x' : Fin n → ℝ := fun i => x i / (∑ j, B i j + ε)
+  have hx' : ∀ i, 0 ≤ x' i := fun i => div_nonneg (hx i)
+    (add_nonneg (hm.le.trans (hrows i)) hε)
+  have hscale : ∀ i j, sinkhornRows ε B i j = x' i * A i j * y j :=
+    scaling_rows ε A x y B hB
+  have hfloor := sum_floor_after_rows (sinkhornRows ε B) x' A y q ρ
+    hscale hx' hA hy hyratio hwithin
+  intro j
+  have hn : (0 : ℝ) < n := by exact_mod_cast Fin.pos j
+  have htotal : (n : ℝ) / 2 ≤ ∑ i, ∑ l, sinkhornRows ε B i l := by
+    calc
+      (n : ℝ) / 2 = ∑ _i : Fin n, (1 / 2 : ℝ) := by
+        rw [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul]
+        ring
+      _ ≤ ∑ i, ∑ l, sinkhornRows ε B i l :=
+        Finset.sum_le_sum fun i _ => (hband i).1
+  have hupper := hfloor j
+  rw [div_le_iff₀ (by nlinarith : 0 < 2 * q * ρ)]
+  nlinarith [hupper]
+
+/-- A column normalization turns an incoming column floor into the row floor
+    carried by the next post-column state. -/
+lemma col_step_row_floor {n : ℕ} (A B : Fin n → Fin n → ℝ) (x y : Fin n → ℝ)
+    (ε m q ρ : ℝ) (hB : ∀ i j, B i j = x i * A i j * y j)
+    (hx : ∀ i, 0 ≤ x i) (hA : ∀ i j, 0 ≤ A i j) (hy : ∀ j, 0 ≤ y j)
+    (hε : 0 ≤ ε) (hm : 0 < m) (hεm : ε ≤ m)
+    (hcols : ∀ j, m ≤ ∑ i, B i j) (hxratio : ∀ i k, x i ≤ q * x k)
+    (hcross : ∀ i k j, A k j ≤ ρ * A i j) (hqρ : 0 < q * ρ) :
+    ∀ i, 1 / (2 * q * ρ) ≤ ∑ j, sinkhornCols ε B i j := by
+  have hband := cols_sum_band ε m B hε hm hεm hcols
+  let y' : Fin n → ℝ := fun j => y j / (∑ i, B i j + ε)
+  have hy' : ∀ j, 0 ≤ y' j := fun j => div_nonneg (hy j)
+    (add_nonneg (hm.le.trans (hcols j)) hε)
+  have hscale : ∀ i j, sinkhornCols ε B i j = x i * A i j * y' j :=
+    scaling_cols ε A x y B hB
+  have hfloor := sum_floor_after_cols (sinkhornCols ε B) x A y' q ρ
+    hscale hx hA hy' hxratio hcross
+  intro i
+  have hn : (0 : ℝ) < n := by exact_mod_cast Fin.pos i
+  have htotal : (n : ℝ) / 2 ≤ ∑ k, ∑ j, sinkhornCols ε B k j := by
+    rw [Finset.sum_comm]
+    calc
+      (n : ℝ) / 2 = ∑ _j : Fin n, (1 / 2 : ℝ) := by
+        rw [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul]
+        ring
+      _ ≤ ∑ j, ∑ k, sinkhornCols ε B k j :=
+        Finset.sum_le_sum fun j _ => (hband j).1
+  have hupper := hfloor i
+  rw [div_le_iff₀ (by nlinarith : 0 < 2 * q * ρ)]
+  nlinarith [hupper]
+
 /- Remaining iteration-uniform proof: show that `row_col_scaling`'s witnesses satisfy the numeric fields using
 `row_ratio`, `col_ratio`, the sum floors and mass bands, then induct over `sinkhornRounds`. -/
 
@@ -1024,3 +1085,5 @@ end TensorEngine
 #print axioms TensorEngine.row_col_scaling
 #print axioms TensorEngine.row_step_potential_ratio
 #print axioms TensorEngine.col_step_potential_ratio
+#print axioms TensorEngine.row_step_col_floor
+#print axioms TensorEngine.col_step_row_floor

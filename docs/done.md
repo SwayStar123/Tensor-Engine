@@ -1,4 +1,7 @@
 # Done
+- **Executed Sinkhorn mass floors, partial (2026-10-15).** Lean derives the column floor after a row normalization
+  and the carried row floor after a column normalization; round preservation and iteration remain open.
+
 - **Executed Sinkhorn round ratios, partial (2026-10-15).** Lean derives the updated left and right potential-ratio
   bounds from kernel ratios and the incoming normalization-mass floor; mass-floor preservation and iteration remain open.
 
