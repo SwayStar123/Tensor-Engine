@@ -573,6 +573,43 @@ lemma initial_cols_scaling_ratio {n : ℕ} (A : Fin n → Fin n → ℝ) (ε ρ 
     ring
   · exact initial_cols_potential_ratio A ε ρ hA hε hρ hratio
 
+/-- The initial column step has a row-mass floor once every incoming column can absorb
+    the additive floor and kernel rows have a pointwise ratio bound. -/
+lemma initial_cols_row_floor {n : ℕ} (A : Fin n → Fin n → ℝ) (ε m ρ : ℝ)
+    (hA : ∀ i j, 0 < A i j) (hε : 0 ≤ ε) (hm0 : 0 < m) (hεm : ε ≤ m)
+    (hcols : ∀ j, m ≤ ∑ i, A i j) (hρ : 0 < ρ)
+    (hratio : ∀ i k j, A k j ≤ ρ * A i j) :
+    ∀ i, 1 / (2 * ρ) ≤ ∑ j, sinkhornCols ε A i j := by
+  let y : Fin n → ℝ := fun j => 1 / (∑ i, A i j + ε)
+  have hy : ∀ j, 0 ≤ y j := fun j => (one_div_pos.mpr <|
+    add_pos_of_pos_of_nonneg
+      (Finset.sum_pos (fun i _ => hA i j) ⟨j, Finset.mem_univ j⟩) hε).le
+  have hscale : ∀ i j, sinkhornCols ε A i j = 1 * A i j * y j := by
+    intro i j
+    rw [sinkhornCols_apply]
+    simp only [y, one_mul]
+    ring
+  have hfloor := sum_floor_after_cols (sinkhornCols ε A) (fun _ => 1) A y 1 ρ
+    hscale (fun _ => zero_le_one) (fun i j => (hA i j).le) hy
+    (fun _ _ => by simp) hratio
+  have hband := cols_sum_band ε m A hε hm0 hεm hcols
+  intro i
+  have hn : (0 : ℝ) < n := by exact_mod_cast Fin.pos i
+  have htotal : (n : ℝ) / 2 ≤ ∑ k, ∑ j, sinkhornCols ε A k j := by
+    rw [Finset.sum_comm]
+    calc
+      (n : ℝ) / 2 = ∑ _j : Fin n, (1 / 2 : ℝ) := by
+        rw [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul]
+        ring
+      _ ≤ ∑ j, ∑ k, sinkhornCols ε A k j :=
+        Finset.sum_le_sum fun j _ => (hband j).1
+  have hupper := hfloor i
+  have hupper' : (∑ k, ∑ j, sinkhornCols ε A k j) ≤
+      n * ρ * ∑ j, sinkhornCols ε A i j := by
+    simpa only [mul_one] using hupper
+  rw [div_le_iff₀ (by positivity : 0 < 2 * ρ)]
+  nlinarith [hupper']
+
 /-- A row/column round preserves the positive diagonal-scaling representation.  The witnesses are
     the actual updated potentials, rather than potentials reconstructed after the iteration. -/
 lemma row_col_scaling {n : ℕ} (A B : Fin n → Fin n → ℝ) (x y : Fin n → ℝ) (ε : ℝ)
@@ -602,8 +639,8 @@ lemma row_col_scaling {n : ℕ} (A B : Fin n → Fin n → ℝ) (x y : Fin n →
   refine ⟨x', y', hx', hy', ?_⟩
   simpa only [y', s] using scaling_cols ε A x' y C hC
 
-/- Remaining iteration-uniform proof: establish the row-mass field of `PostColumnInvariant` after
-the initial column step, show that `row_col_scaling`'s witnesses satisfy the numeric fields using
+/- Remaining iteration-uniform proof: instantiate the initial `PostColumnInvariant` from the
+row-mass floor, then show that `row_col_scaling`'s witnesses satisfy the numeric fields using
 `row_ratio`, `col_ratio`, the sum floors and mass bands, then induct over `sinkhornRounds`. -/
 
 /-- The final column step `y ↦ y_ij / (s_j + ε)` of a positive `y` of total at most `T`: positive entries, column sums
@@ -923,4 +960,5 @@ end TensorEngine
 #print axioms TensorEngine.weighted_col_ratio
 #print axioms TensorEngine.initial_cols_potential_ratio
 #print axioms TensorEngine.initial_cols_scaling_ratio
+#print axioms TensorEngine.initial_cols_row_floor
 #print axioms TensorEngine.row_col_scaling
