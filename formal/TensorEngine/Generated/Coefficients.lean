@@ -129,4 +129,17 @@ def activation_derivative_sups_identity : Prop :=
     (∀ x : ℝ, |Ops.geluVjp 1 x| ≤ ((5 : ℝ) / 4)) ∧
     (∀ x y : ℝ, |Ops.geluVjp 1 x - Ops.geluVjp 1 y| ≤ ((4 : ℝ) / 5) * |x - y|))
 
+/-- For the executed SiLU and exact GELU derivatives: reflection sends F'(-x) to 1-F'(x), F'(x) is at least 1/2 for x >= 0, and F'(x) is globally at most 5/4. A Gaussian density with nonnegative mean is no smaller at a nonnegative x than at -x (at zero variance both sides vanish). Finally, conditional averages A,C in [1/2,5/4] obey the reflected-pair scalar lower bound. These are pointwise and algebraic facts only: they do not prove an expectation, positivity of the activation bracket, its 1/4 limit, or a coefficient certificate. The intended coefficient assumption is the still-unproved positive bracket E[F'(s) F'(s-cF'(s)u)] > 0 for independent centered Gaussians; it is not enabled.
+    Used by: claims.coefficient_certificates (nondegeneracy: the limiting coefficient of each witness path's attained term is nonzero; not routed into a rule): intended groundwork for a future positive all-step smooth-readout coefficient; certificate use remains disabled until an iterated-integral theorem connects these pointwise facts to the bracket. -/
+def shift_bracket_groundwork_identity : Prop :=
+  ((∀ x : ℝ, Ops.siluVjp 1 (-x) = 1 - Ops.siluVjp 1 x) ∧
+   (∀ x : ℝ, 0 ≤ x → 1 / 2 ≤ Ops.siluVjp 1 x) ∧
+   (∀ x : ℝ, Ops.siluVjp 1 x ≤ 5 / 4)) ∧
+  ((∀ x : ℝ, Ops.geluVjp 1 (-x) = 1 - Ops.geluVjp 1 x) ∧
+   (∀ x : ℝ, 0 ≤ x → 1 / 2 ≤ Ops.geluVjp 1 x) ∧
+   (∀ x : ℝ, Ops.geluVjp 1 x ≤ 5 / 4)) ∧
+  (∀ a x : ℝ, ∀ v : NNReal, 0 ≤ a → 0 ≤ x → gaussianPDFReal a v (-x) ≤ gaussianPDFReal a v x) ∧
+  (∀ d A C : ℝ, 1 / 2 ≤ d → 1 / 2 ≤ A → 1 / 2 ≤ C → C ≤ 5 / 4 →
+    1 / 8 ≤ d * A + (1 - d) * (1 - C))
+
 end TensorEngine

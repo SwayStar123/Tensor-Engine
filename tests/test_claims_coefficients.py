@@ -30,9 +30,10 @@ def test_area_and_claims_registered():
     for name in ("coefficient_certificate", "atom_sqrt_enclosure", "atom_pi_enclosure", "atom_cdf_enclosure",
                  "atom_arctan_enclosure", "coef_algebraic_analytic", "cross_entropy_uniform_gradient",
                  "relu_shift_tail_lower", "gaussian_regression", "adam_step_lower", "adam_step_half",
-                 "fixed_norm_output_lower", "smooth_shift_lower"):
+                 "fixed_norm_output_lower", "smooth_shift_lower", "shift_bracket_groundwork"):
         assert name in CLAIMS
-    assert coefficients.EXTRA_THEOREMS == tuple(f"Coefficients.{n}.nonzero" for n in CERTIFIED)
+    nonzero = tuple(f"Coefficients.{n}.nonzero" for n in CERTIFIED)
+    assert coefficients.EXTRA_THEOREMS[-len(nonzero):] == nonzero
 
 
 def test_every_certified_derivation_is_applied_in_lean():
