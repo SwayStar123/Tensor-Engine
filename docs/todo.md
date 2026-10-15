@@ -46,7 +46,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      the unconditional form, so it cannot be instantiated for the self score;
    - rule model (T14 E): lower bounds for pretrained weights; a witness with a trained, non-aligned grown part;
    - the trained-stack leftovers (HDEPTH for gradient-based histories, attention with growing heads or at α = ½,
-     mixed optimizers, a nonzero Muon-history witness): P0.7.4;
+     mixed optimizers, a nonzero Muon-history witness; the finite-horizon Adam restriction is done): P0.7.4;
    - pinned multipliers and per-parameter structures of a pretrained derivation (`derive`'s overrides) are
      solver-level, Python only: certify the pinned LP sequences (`claims/solver_certificates.py`) for the adapter stack
      with the residual multiplier frozen.
@@ -626,7 +626,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        susceptibility). Today: Adam is slow; fixed-β post-filter normalisers (Muon, Lion, sign) have
        these laws underived (report so). Record the sufficient offset condition b_B = O(√h); for scalar transforms
        one certificate is 2ρ3 τ_w √D/B ≤ ε_bias (ε_bias the permitted accumulated bias); Muon needs joint third
-       cumulants. Replaces the current noise / signal split for normalising optimizers. Report the
+       cumulants. Prove the decoupled-decay product limit under explicit positive coefficient and schedule-mass
+       hypotheses, including the vanishing, finite-positive, and divergent log-shrinkage regimes. Replaces the
+       current noise / signal split for normalising optimizers. Report the
        forgetting condition for runs that change regime: κ1 Δs ≳ ½ log D + log(|m0|/σ) post-transition relaxation
        times. Validation: a prospective, calibrated shipped-path protocol (per-group force, joint noise and
        second-moment forcing across budgets). See `adam_clock_rule.md`, last section (unverified).
@@ -706,11 +708,13 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       final-loss-optimal decay under horizon rescaling is unproved (findings 2026-10-10). Justify that bridge or keep
       it as an explicit extra assumption; run arm D and merge arm N with the P2.16 wd-transfer sweep. External,
       unverified (`adam_clock_rule.md`, 2026-10-16 section): in its power-law quadratic model a constant horizon is optimal only at spectral matching and −0.527 is not a joint optimum.
-    - **SDE limit for transforms that normalise after the momentum filter.** Derive a joint lr / β diffusion
-      limit; the implemented rules explicitly assume fixed β on the batch / duration axes.
+    - **SDE limit for transforms that normalise after the momentum filter.** Complete-tap moments and conditional clock
+      algebra are proved. Open: derive the nonlinear response and integrated-covariance exponents; prove the functional
+      diffusion for kappa < 1 and integrated-OU endpoint for kappa = 1, including the nonlinear homogenisation corrector;
+      then consume stated response data in the engine (the implemented rules still assume fixed beta).
 
-12. **Test runtime follow-up.** Reduce the sampled-walk and uncached rulecheck corpus costs (no caching of mutable
-    objects); re-measure Windows `pytest -n 4`. Lean incremental cost is structural (parked 2026-10-13, branch
+12. **Test runtime follow-up.** Reduce the uncached rulecheck corpus build and witness replay further, then re-measure
+    Windows `pytest -n 4` (no caching of mutable objects). Lean incremental cost is structural (parked 2026-10-13, branch
     `impl3-leanimp-1629b`): ~230 proofs import the whole rule model; a real reduction needs proofs to depend only on
     the claims they use.
 

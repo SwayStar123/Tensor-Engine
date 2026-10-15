@@ -6,6 +6,19 @@
   the logits (`sinkhorn_column_defect_sensitivity`, iters-dependent constant); growing-size sensitivity, an
   iteration-uniform Jacobian, and Lean `mix` / `copy_backward` combination models remain open.
 
+- **P0.12 rulecheck corpus (2026-10-16).** Every attribute-corpus consumer lives in one test module, so
+  `--dist loadfile` builds the corpus once (cloud shards: one ~700 s build instead of four to five), and the cache holds
+  only immutable pickled bytes, copied per consumer.
+
+- **P0.12 sampled-walk simulation (2026-10-15).** The oracle retains only snapshots used by its unchanged window
+  statistics; a representative single-threaded case fell from 3.56 s to 2.83 s (call time).
+
+- **P0.11 post-filter clock, partial (2026-10-15).** Proved complete filter-tap power sums, positive derived
+  tau_w/N_cov relations, explicit analytic CDF and two-point sign response identities, and conditional
+  lr/coupled-decay clock algebra; bridged declared Nesterov taps to the executed pre-normalisation
+  input. Decoupled-decay limits, nonlinear response scaling, functional limits, the corrector, and engine
+  consumption remain open.
+
 - **P0.10.3 attention masks (2026-10-15).** Rectangular unmasked attention and fixed full, causal, or sliding-window
   boolean and 0/-inf masks lower by executed values and run with exact value and gradient checks at changed extents;
   generated setup is checked for sliding-window attention, while unsupported visibility laws reject. Causal is
@@ -786,3 +799,5 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   diagnostics. Four corpus models trace; ResNet graph execution still fails at its final matmul.
 
 - **P0.8.1 partial (2026-10-09): rule-model coverage batch.** Modelled depth_push, depth_read and mix, with differential and mutation tests; fixed depth-read's per-use rank resolution.
+
+- **Finite-horizon trained Adam bounds** (2026-10-15): trained-stack matrix and gain paths and trained-attention entry bounds use the finite-horizon Cauchy–Schwarz maximum for `0 ≤ β₁ < 1` and `0 < β₂ < 1`.

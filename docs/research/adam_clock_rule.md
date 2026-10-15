@@ -348,6 +348,34 @@ gradient energy under a horizon-long $\beta_2$ with a fast $\beta_1$ ($\gamma=1-
 $1<\nu<2$). Mixing the $D^{-1}$ and $D^{-1/2}$ rules, or a growing raw noise scale under well-tracked Adam, cannot give
 an exponent below ½.
 
+## Joint post-filter lr / memory clock (conditional algebra, 2026-10-15)
+
+Write $h=B/D$, where $B$ is batch size and $D$ is duration, and let $1-\mu\asymp h^\kappa$ with
+$0\leq\kappa\leq1$, where $\mu$ is filter momentum.  Let $m$ and $g$ be the assumed exponents of the
+mean response and integrated covariance, and let $\eta$ be the learning-rate exponent.
+
+**Proved.** `post_filter_moments_identity_holds` gives the complete filter-tap power sums $S_2,S_3,S_4$ and,
+for positive $B$, positivity and denominator-cleared relations for $\tau_w=S_3/S_2^{3/2}$ and
+$N_{\rm cov}=B S_2^2/S_4$. `post_filter_sign_response_identity_holds` proves the derivative of the analytic
+Gaussian-CDF response and proves that the explicit two-point sign average is zero on $|f|<s$ and has derivative
+zero at the origin. It does not identify the Gaussian expression with a probability-law expectation.
+
+**Algebraic consequence.** Conditional on $m=(1-\kappa)/2$ and $g=-\kappa$,
+`post_filter_joint_clock_algebra_identity_holds` substitutes these values into
+$\eta+m-1=0$ and $2\eta+g-1=0$. It gives $\eta=(1+\kappa)/2$, coupled-decay exponent
+$(1-\kappa)/2$. It makes no claim about decoupled decay. A result there would need to analyse the product of
+$\theta^+=(1-c h^{d_d}\rho)\theta$ over $D=B/h$ updates under explicit assumptions on $c$ and the schedule mass;
+that limit theorem remains open. More generally,
+`post_filter_response_exponent_algebra_identity_holds` proves the same matching arithmetic from $2m-g=1$.
+
+**Conjecture.** An executed nonlinear degree-zero post-filter normaliser has the response exponents above. The
+fast-mixing diffusion for $\kappa<1$, integrated-OU endpoint for $\kappa=1$, sufficient offset and skew
+conditions, and nonlinear homogenisation corrector are also conjectural. The formal results do not prove nonlinear
+response scaling, homogenisation, the endpoint limit, or the corrector.
+
+Future engine support must require explicit response/covariance and validity certificates; missing or inconsistent
+data is an error.
+
 ## Joint-transition compiler (external, gpt-pro 2026-10-15, unverified)
 External, unverified (gpt-pro 2026-10-15; raw text `external/2026-10-15e:staged/results/qC_batch_duration_theory.txt`). Details
 (normaliser constants, schedules, the 0.36 interventions) stay in the raw text; $h=B/D$.

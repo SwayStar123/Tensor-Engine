@@ -34,6 +34,13 @@ At positive epsilon, fixed matrix size permits the proved epsilon-scaled defect 
 sound whole-gradient or whole-change bound because the theorem does not establish its dimension factors. The Lean rule
 model still omits `mix` and `copy_backward` combination semantics.
 
+## 2026-10-15 — Post-filter joint clock is conditional algebra
+
+If a degree-zero normaliser after one linear filter with $1-\mu\asymp h^\kappa$ has weak-force response and
+integrated-covariance exponents $(1-\kappa)/2$ and $-\kappa$, matching gives lr $h^{(1+\kappa)/2}$ and coupled decay
+$h^{(1-\kappa)/2}$. This conditional algebra does not determine decoupled decay; the response laws, required limit
+certificates, and decoupled-decay product limit remain open.
+
 ## 2026-10-15 — Fixed-window attention scales with visible keys, not stored keys
 
 A fixed sliding-window mask contracts over the number of unmasked keys per query, so that count—not the stored key

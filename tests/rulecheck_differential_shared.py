@@ -40,6 +40,7 @@ from __future__ import annotations
 import copy
 import functools
 import importlib
+import pickle
 import random
 from pathlib import Path
 from urllib.parse import quote
@@ -984,9 +985,8 @@ def recorder_scope() -> tuple[list, set]:
     return list(modules.values()), functions
 
 
-@functools.cache
 def collected():
-    """`collect()` once per process, with the branch recorder attached (None without `sys.monitoring`): the queries,
+    """The collected queries, failures and branches (None without `sys.monitoring`): the queries,
     the derivations skipped and the branches (`tests.branch_coverage.Arm`, taken or not) of the rules while the
     queries' expected answers were computed."""
     queries, failed, arms, _ = _attribute_corpus()
@@ -1764,9 +1764,7 @@ def _instrument_attribute_call(args, reads):
     return _call({**impl, fn: instrument}, *args[1:])
 
 
-@functools.cache
-def _attribute_corpus():
-    """Collect once, recording attribute reads and the actual serialized rule contexts."""
+def _build_attribute_corpus():
     calls = {}
     snapshots = {}
     real = _call
@@ -1813,11 +1811,19 @@ def _attribute_corpus():
     return queries, failed, arms, tuple(calls.values())
 
 
+@functools.cache
+def _attribute_corpus_payload():
+    return pickle.dumps(_build_attribute_corpus())
+
+
+def _attribute_corpus():
+    return pickle.loads(_attribute_corpus_payload())
+
+
 @pytest.mark.slow
 def test_attribute_discovery_query_paths_cover_corpus_assumptions():
     queries, _, _, calls = _attribute_corpus()
-    assert _attribute_corpus() is _attribute_corpus()
-    assert collected()[0] is queries
+    assert collected()[0] == queries
     assumptions = [args[9] for args, _ in calls]            # `_call`'s positional assumptions and channel
     assert {a.gradient_scale for a in assumptions} >= {"init", "training"}
     assert any(rank != USES_RANK for a in assumptions for _, rank in a.update_ranks)
@@ -2058,20 +2064,22 @@ def isolated_attribute_corpora(monkeypatch):
 
 @pytest.mark.slow
 def test_attribute_mutation_corpora_leave_shared_cache_untouched():
-    shared = _attribute_corpus()
+    first = _attribute_corpus()
+    args, reads = first[3][0]
+    reads.setdefault(args[2], set()).add("cache_probe")
+    second = _attribute_corpus()
+    assert all("cache_probe" not in attrs for _, owner_reads in second[3]
+               for attrs in owner_reads.values())
     with pytest.MonkeyPatch.context() as patch:
         isolated_attribute_corpora.__wrapped__(patch)
-        first = _attribute_corpus()
-        assert first is not shared
-        args, reads = first[3][0]
+        isolated = _attribute_corpus()
+        args, reads = isolated[3][0]
         reads.setdefault(args[2], set()).add("cache_probe")
     with pytest.MonkeyPatch.context() as patch:
         isolated_attribute_corpora.__wrapped__(patch)
-        second = _attribute_corpus()
-        assert second is not first
-        assert all("cache_probe" not in attrs for _, reads in second[3] for attrs in reads.values())
-    assert _attribute_corpus() is shared
-    assert all("cache_probe" not in attrs for _, reads in shared[3] for attrs in reads.values())
+        fresh = _attribute_corpus()
+        assert all("cache_probe" not in attrs for _, owner_reads in fresh[3]
+                   for attrs in owner_reads.values())
 
 
 @pytest.mark.slow
@@ -2123,7 +2131,7 @@ def test_attribute_discovery_tracks_graph_and_other_owner_snapshots(monkeypatch)
         return queries, []
 
     monkeypatch.setattr(module, "collect", collect_probe)
-    monkeypatch.setattr(module, "_attribute_corpus", functools.cache(_attribute_corpus.__wrapped__))
+    monkeypatch.setattr(module, "_attribute_corpus", _build_attribute_corpus)
     calls = _attribute_corpus()[3]
     assert len(calls) == 2
     states = []
@@ -2160,7 +2168,7 @@ def test_attribute_snapshots_reuse_owners_across_read_sets(monkeypatch):
         return {}, []
 
     monkeypatch.setattr(module, "collect", collect_probe)
-    monkeypatch.setattr(module, "_attribute_corpus", functools.cache(_attribute_corpus.__wrapped__))
+    monkeypatch.setattr(module, "_attribute_corpus", _build_attribute_corpus)
     calls = _attribute_corpus()[3]
     assert len(calls) == 1
     recorded_args, reads = calls[0]
