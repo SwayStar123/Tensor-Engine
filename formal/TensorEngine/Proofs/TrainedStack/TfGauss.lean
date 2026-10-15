@@ -4,7 +4,6 @@
    (`ptHop_of_gauss`), and its complement has probability at most the union bound, one tail (9 e^-8)^(fan-in + fan-out)
    per matrix, 6L + 1 of them (`measure_ptEvent_compl`). -/
 import TensorEngine.Proofs.TrainedStack.TfNet
-import TensorEngine.Proofs.TrainedDeep.Gauss
 
 set_option linter.unusedSectionVars false
 

@@ -11,10 +11,10 @@ from tools.lean_import_graph import import_graph, reverse_dependents
 FORMAL = Path(__file__).parents[1] / "formal"
 # Rebuild sizes (the module and its transitive importers) measured on 2026-10-14 after the split, rounded up to the
 # next ten; before it they were 347 (Generated.Norm, the largest area), 228 (Rules.Model), 229 (the claim table) and
-# 432 (Ops.Norm).
+# 432 (Ops.Norm). Master's trained-stack modules genuinely use Norm; the merged sizes are 114 and 143.
 BUDGETS = {"TensorEngine.Rules.Model": 70, "TensorEngine.Rules.Forward": 80, "TensorEngine.Rules.Delta": 90,
-           "TensorEngine.Rules.Backward": 20, "TensorEngine.Ops.Norm": 140}
-GENERATED_BUDGET = 110
+           "TensorEngine.Rules.Backward": 20, "TensorEngine.Ops.Norm": 150}
+GENERATED_BUDGET = 120
 
 
 def test_transitive_reverse_dependents(tmp_path: Path):

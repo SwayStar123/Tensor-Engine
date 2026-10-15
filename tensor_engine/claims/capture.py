@@ -5,7 +5,7 @@ from .core import F, Claim, claim_exports
 
 AREA = "Capture"
 LEAN_IMPORTS = ("Mathlib.Analysis.Normed.Module.Basic", "Mathlib.Analysis.SpecificLimits.Normed",
-                "TensorEngine.OpsReal.Updates")
+                "TensorEngine.Ops.Updates", "TensorEngine.OpsReal")
 EXTRA_THEOREMS: tuple[str, ...] = ()
 
 CAPTURE_FRAME = Claim(
