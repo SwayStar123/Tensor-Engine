@@ -44,7 +44,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      the unconditional form, so it cannot be instantiated for the self score;
    - rule model (T14 E): lower bounds for pretrained weights; a witness with a trained, non-aligned grown part;
    - the trained-stack leftovers (HDEPTH for gradient-based histories, attention with growing heads or at α = ½,
-     mixed optimizers, a nonzero Muon-history witness): P0.7.4;
+     mixed optimizers, a nonzero Muon-history witness; the finite-horizon Adam restriction is done): P0.7.4;
    - pinned multipliers and per-parameter structures of a pretrained derivation (`derive`'s overrides) are
      solver-level, Python only: certify the pinned LP sequences (`claims/solver_certificates.py`) for the adapter stack
      with the residual multiplier frozen.

@@ -96,8 +96,8 @@ _HYPS = (
     "score multiplier kappa have the engine's scales (as UPPER bounds); the lower bounds xl, xlf of the two norms' "
     "inputs and the embedding's init scale are lower scales; (2) an event E_N (measurable) on which every draw satisfies "
     "`Cond`: the six init matrices have the operator-norm bound |W0 v|^2 <= 64 sd^2 (m + n) |v|^2 for ALL v, every step "
-    "and grown part has entries bounded by a, g (Adam: a = eta_max adamBound, g = t eta_max adamBound, "
-    "`abs_adamDir_le`; any gradient sequence), the gains are bounded, eps >= 0, the base point's norm inputs have mean "
+    "and grown part has entries bounded by a, g (Adam: a = eta_max adamCSMax(beta1, beta2, t), g = t eta_max adamCSMax(beta1, beta2, t), "
+    "`abs_adamDir_le_cs`; any gradient sequence), the gains are bounded, eps >= 0, the base point's norm inputs have mean "
     "square at least xl (embed, every position) and xlf (the residual sum), the query row attends all keys; NOTHING "
     "about how the steps depend on the init weights (this is what makes it the trained network); (3) the base point's "
     "FORWARD claims, which hold at initialisation (the engine's value-independence assumption is one of them, `fZ`): "
@@ -121,18 +121,18 @@ TRAINED_ATTENTION_ADAM_ENTRIES = Claim(
              "optimizer: `AdamNet`, `cond_of_natural`"),
     statement=("Deterministic. If a matrix's step at count t >= 1 is dW = -eta_t adamDir(g_ij, t) and its grown part "
                "G = -sum_(1 <= s < t) eta_s adamDir(g_ij, s) for ARBITRARY gradient sequences g_ij of each entry "
-               "(`AdamMat`; 0 <= beta1, beta1^2 < beta2 < 1, eps >= 0), with |eta_s| <= eta_max for 1 <= s <= t, then "
-               "every entry satisfies |dW_ij| <= eta_max adamBound(beta1, beta2) and |G_ij| <= t eta_max adamBound "
-               "(`abs_adamDir_le`: the sup of Adam's direction is a constant of the betas whatever the gradients); a "
+               "(`AdamMat`; 0 <= beta1, beta1 < 1 and 0 < beta2 < 1, eps >= 0), with |eta_s| <= eta_max for 1 <= s <= t, then "
+               "every entry satisfies |dW_ij| <= eta_max * adamCSMax(beta1, beta2, t) and "
+               "|G_ij| <= t * eta_max * adamCSMax(beta1, beta2, t) (`abs_adamDir_le_cs`: the sup of Adam's direction is a constant of the betas whatever the gradients); a "
                "gain's step likewise. These are the entry bounds a, g that `Cond` asks of a trained network; with "
                "them a trained matrix acts on any input with the aligned gain n^2 (`ms_linear_entry`). Not covered: "
                "weight decay, retraction, duration-scaled betas."),
     terms=(),
     lean_identity="""∀ (m nn : ℕ) (dW G : Fin m → Fin nn → ℝ) (b1 b2 ε : ℝ) (t : ℕ) (η : ℕ → ℝ),
-  Rules.TrainedAttn.AdamMat dW G b1 b2 ε t η → 0 ≤ b1 → b1 ^ 2 < b2 → b2 < 1 → 0 ≤ ε → 1 ≤ t →
+  Rules.TrainedAttn.AdamMat dW G b1 b2 ε t η → 0 ≤ b1 → b1 < 1 → 0 < b2 → b2 < 1 → 0 ≤ ε → 1 ≤ t →
   ∀ ηm : ℝ, (∀ s, 1 ≤ s → s ≤ t → |η s| ≤ ηm) →
-    (∀ i j, |dW i j| ≤ ηm * Rules.Actions.adamBound b1 b2) ∧
-    (∀ i j, |G i j| ≤ t * ηm * Rules.Actions.adamBound b1 b2)""",
+    (∀ i j, |dW i j| ≤ ηm * Rules.Actions.adamCSMax b1 b2 t) ∧
+    (∀ i j, |G i j| ≤ t * ηm * Rules.Actions.adamCSMax b1 b2 t)""",
 )
 
 TRAINED_ATTENTION_SCORE_CONSTS = Claim(
@@ -227,7 +227,7 @@ RULE_MODEL_ATTN_HD_ADAM_TRAINED_NATURAL = Claim(
     statement=(_SEMANTICS + " " + _QUANTITIES + " As `rule_model_attn_hd_adam_trained`, with `Cond` DERIVED: (a) "
                "`AdamNet`: every matrix's step and grown part are the executed Adam directions of ARBITRARY gradient "
                "sequences (`AdamMat`) with learning-rate schedules bounded by eta_max whose entry bounds "
-               "a = eta_max adamBound, g = t eta_max adamBound are the model's `Par` entries, and the gains' steps "
+               "a = eta_max adamCSMax(beta1, beta2, t), g = t eta_max adamCSMax(beta1, beta2, t) are the model's `Par` entries, and the gains' steps "
                "likewise (`AdamVec`); (b) `GaussInit`: each init matrix is sd Z with Z the matrix's Gaussian array; E "
                "is ANY measurable event inside the operator-norm event of the six matrices (`GaussAll`) and the base "
                "point's lower-bound event (`LowEv`: ms(embed) >= xl at every position, ms(res) >= xlf); "
@@ -370,7 +370,7 @@ TRAINED_ATTENTION_NONVACUOUS = Claim(
                "multiplier kappa = 1/D (the engine's width^-1), the attention, output and unembedding matrices ZERO. "
                "The training history is NONZERO for the embedding and the two norm gains: two Adam steps (beta1 = 0, "
                "beta2 = 3/4, eps = 1, learning rate 1) of the constant gradient 1 (`AdamNet`: step -1/2 and grown part "
-               "-1/2 on every entry, entry bounds eta_max adamBound = 2 and t eta_max adamBound = 4), learning rate 0 "
+               "-1/2 on every entry, entry bounds eta_max adamCSMax(beta1, beta2, t) = 2 and t eta_max adamCSMax(beta1, beta2, t) = 4), learning rate 0 "
                "(zero matrices stay zero) for the other matrices. All hypotheses hold: `Scales` (sizes, the engine's "
                "scales as upper bounds, xl = xlf = 1/2 from below), `Cond` on E (the embedding's operator norm^2 "
                "n <= 64 (n + 1), entry bounds, gains, ms(embed) = ms(res) = 1 >= 1/2, the query row), the base point's "
