@@ -886,6 +886,14 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('position_mean', 'forward', 'passthrough', 0, 'x0'): 'exact',
     ('position_mean', 'delta', 'passthrough', 0, 'dx0'): 'exact',
     ('position_mean', 'backward', 'passthrough', 0, 'in0: g'): 'exact',
+    # ----- feature reduce -----
+    # forward: a fixed sum of n coordinates; under the stated pairwise-uncorrelated coordinates E[S^2] = n x^2 factor^2,
+    # attained (both terms of the sum model have size sqrt(n))
+    ('feature_reduce', 'forward', 'equicorrelated_sum', 0, 'factor+gain+x0'): 'exact',
+    ('feature_reduce', 'forward', 'equicorrelated_sum', 1, 'factor+gain+x0'): 'exact',
+    ('feature_reduce', 'delta', 'equicorrelated_sum', 0, 'dx0+factor+gain'):
+        'upper_only: the coherent count n rests on trained changes aligning across the reduced coordinates',
+    ('feature_reduce', 'backward', 'passthrough', 0, 'in0: factor+g'): 'exact',
     # ----- residual -----
     ('residual', 'forward', 'normalized_residual_forward', 0, '1'):
         ('upper_only: ms(out) = ms(h)/(ms(h) + eps) needs ms(h) >= eps: h = (1 - c) x + c b is orthogonal '

@@ -35,11 +35,14 @@ class FeatureReduce(Primitive):
                          operation=operation, reduce_axes=axes, keepdim=keepdim)
 
     def forward(self, op, xs, p, ctx):
-        return rules._keep(xs[0] + total_size(op.attrs["over"]) / 2 + ctx.factor(op))
+        size = total_size(op.attrs["over"])
+        return rules._prune([xs[0] + gain + ctx.factor(op) for gain in rules.sum_gains(size, "independent")])
 
     def delta(self, op, xs, dxs, p, ctx):
-        return rules._keep(None if dxs[0] is None else
-                           dxs[0] + total_size(op.attrs["over"]) + ctx.factor(op))
+        if dxs[0] is None:
+            return []
+        size = total_size(op.attrs["over"])
+        return rules._prune([dxs[0] + gain + ctx.factor(op) for gain in rules.sum_gains(size, "aligned")])
 
     def backward(self, op, xs, g, p, factor, a):
         return [g + factor]
