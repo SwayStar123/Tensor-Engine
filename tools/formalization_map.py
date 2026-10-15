@@ -84,6 +84,7 @@ INTENTIONAL_RULE_GAPS = {
                           "directly from fixed-count coordinate selection and constants"),
     "stop_gradient": "a structural gradient cut; its zero backward is definitional and needs no asymptotic claim",
     "stream": "a structural source annotation; it performs no exponent computation to justify",
+    "zero": "an exact-zero tensor; every value, change and gradient is zero by definition, so there is no asymptotic claim",
 }
 
 # Audited dispositions keyed by assumption name; tests require complete coverage.
