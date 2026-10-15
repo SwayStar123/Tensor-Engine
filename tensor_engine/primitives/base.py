@@ -112,6 +112,10 @@ class Primitive:
         """Scale of this stream op's contribution to its stream fixed point."""
         return scales[op.output.name]
 
+    def capture_write_law(self, op: Op, laws: list, scales: dict) -> Law:
+        """Law of the quantity this stream op writes, before it is combined with the carried stream."""
+        return self.capture_law(op, laws, scales)
+
     def value_preserving_inputs(self, op: Op) -> tuple[int, ...]:
         """Inputs whose values this op returns unchanged, for following structural facts upstream."""
         return ()
@@ -433,6 +437,51 @@ def visible_keys(t) -> "Mono | None":
     """The visible-key count of a pairwise tensor from its producer (`Primitive.visible_keys`), or None."""
     from . import of
     return None if t.producer is None else of(t.producer).visible_keys(t.producer)
+
+
+def count_attrs(key_count) -> dict:
+    """The op attribute of a finite key-position count expression (none: the keys are the queries' positions)."""
+    return {} if key_count is None else {"position_count": key_count}
+
+
+def finite_keys(op, ctx, seq_len: int) -> int:
+    """The number of key positions an attention op mixes over: its finite count at the context's input extents."""
+    return evaluate_position_count(op.attrs.get("position_count"), seq_len, ctx.position_extents)
+
+
+def require_square_first_step(op, mask, keys: int, seq_len: int) -> None:
+    """Reject a causal attention op over more keys than queries: the keys beyond the queries get zero gradient, which
+    the first-step use correlations (built for equal lengths) do not represent."""
+    if mask == "causal" and keys != seq_len:
+        raise UnsupportedFirstStepError(op.kind, op, "first-step constants of rectangular causal attention "
+                                                     "(keys beyond the queries) are not derived")
+
+
+def evaluate_position_count(expr, seq_len: int, extents=None) -> int:
+    if expr is None:
+        return seq_len
+    if isinstance(expr, int):
+        return expr
+    kind, *args = expr
+    if kind == "input":
+        key = (args[0], args[1])
+        if extents is None or key not in extents:
+            raise ValueError(f"position count requires concrete extent for input {args[0]!r} axis {args[1]}")
+        return extents[key]
+    if kind == "slice":
+        size = evaluate_position_count(args[0], seq_len, extents)
+        return len(range(size)[slice(*args[1:])])
+    values = [evaluate_position_count(arg, seq_len, extents) for arg in args]
+    if kind == "add":
+        return sum(values)
+    if kind == "mul":
+        result = 1
+        for value in values:
+            result *= value
+        return result
+    if kind == "floordiv":
+        return values[0] // values[1]
+    raise ValueError(f"unknown position-count expression {expr!r}")
 
 
 def mix(a: Moments, b: Moments) -> Moments:

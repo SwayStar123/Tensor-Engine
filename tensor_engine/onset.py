@@ -67,7 +67,7 @@ def forward_sweep(graph: Graph, rule, start: Callable[[str], bool], combine) -> 
             value = rule(op, flags)
             if of(op).stream_role == "start" and previous:
                 stream_ops = residuals.get(op.output.name, ())
-                value = combine(value, [previous[r.output.name] for r in stream_ops], op, stream_ops)
+                value = combine(value, previous, op, stream_ops)
             flags[op.output.name] = value
         if flags == previous:
             return flags
@@ -79,7 +79,9 @@ def _zeros(graph: Graph, pzero: dict[str, bool]) -> dict[str, bool]:
     """Tensor zero flags with these parameter zero flags."""
     def rule(op, z):
         return of(op).forward_zero(op, [z[t.name] for t in op.inputs], pzero[op.param.name] if op.param else None)
-    return forward_sweep(graph, rule, lambda name: False, lambda x, rs, start, ops: x and all(rs))
+    return forward_sweep(
+        graph, rule, lambda name: False,
+        lambda x, previous, start, ops: x and all(previous[r.output.name] for r in ops))
 
 
 def _copies(graph: Graph) -> dict[str, frozenset[str]]:
@@ -239,7 +241,9 @@ def onset(graph: Graph, zero: Iterable[str] = (), strict: bool = True) -> Onset:
             p = op.param.name if op.param else None
             return of(op).changes(op, [d[t.name] for t in op.inputs], [z0[t.name] for t in op.inputs],
                                   [z1[t.name] for t in op.inputs], p in moved, pz0[p] if p else None)
-        flags = forward_sweep(graph, rule, lambda name: False, lambda x, rs, start, ops: x or any(rs))
+        flags = forward_sweep(
+            graph, rule, lambda name: False,
+            lambda x, previous, start, ops: x or any(previous[r.output.name] for r in ops))
         for t, flag in flags.items():
             if flag and change[t] is None:
                 change[t] = k

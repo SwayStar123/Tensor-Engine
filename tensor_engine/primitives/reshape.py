@@ -144,7 +144,11 @@ class Reshape(Primitive):
             kept[axis] = index
             value = value[tuple(kept)]
         if "position_index" in op.attrs or select:
-            return value.reshape(*value.shape[:-len(sizes)], *sizes)
+            shape = (*value.shape[:-len(sizes)], *sizes)
+            if math.prod(shape) != value.numel():
+                raise ValueError(f"{op.output.name}: sliced feature reshape requires {shape}, "
+                                 f"but the input has {value.numel()} elements")
+            return value.reshape(*shape)
         if op.attrs.get("slice") and math.prod(sizes) != math.prod(xs[0].shape[2:]):
             # which features it keeps (or which positions it folds in) is not recorded
             raise NotImplementedError(f"slice {op.output.name} changes the number of features "

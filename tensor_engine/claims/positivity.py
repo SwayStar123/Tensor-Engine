@@ -664,6 +664,16 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('spatial_transform', 'backward', 'passthrough', 0, 'in0: g'):
         ('upper_only: padding/cropping can discard output-gradient energy, and interpolation sums repeated-copy '
          'gradients that can cancel'),
+    # ----- unfold -----
+    ('unfold', 'forward', 'passthrough', 0, 'x0'):
+        ('upper_only: F.unfold padding adds zero entries and a stride or step beyond the window drops inputs, so the '
+         'gathered energy can fall below the input scale; attained for unpadded windows covering every input'),
+    ('unfold', 'delta', 'passthrough', 0, 'dx0'):
+        ('upper_only: padding adds zero change and a stride or step beyond the window drops inputs, so the gathered '
+         'change energy can fall below the input-change scale; attained for unpadded windows covering every input'),
+    ('unfold', 'backward', 'passthrough', 0, 'in0: g'):
+        ('upper_only: the gradient of an input is the sum over the windows copying it, which can cancel, and '
+         'gradients on padded entries or windows of a dropped stride are discarded'),
     # ----- gain -----
     ('gain', 'forward', 'gain_forward', 0, 'sigma+x0'): 'lower: gain_forward',
     ('gain', 'delta', 'gain_delta', 0, 'dx0+sigma'): 'upper_only: ' + _TIES,
@@ -886,6 +896,14 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('position_mean', 'forward', 'passthrough', 0, 'x0'): 'exact',
     ('position_mean', 'delta', 'passthrough', 0, 'dx0'): 'exact',
     ('position_mean', 'backward', 'passthrough', 0, 'in0: g'): 'exact',
+    # ----- feature reduce -----
+    # forward: a fixed sum of n coordinates; under the stated pairwise-uncorrelated coordinates E[S^2] = n x^2 factor^2,
+    # attained (both terms of the sum model have size sqrt(n))
+    ('feature_reduce', 'forward', 'equicorrelated_sum', 0, 'factor+gain+x0'): 'exact',
+    ('feature_reduce', 'forward', 'equicorrelated_sum', 1, 'factor+gain+x0'): 'exact',
+    ('feature_reduce', 'delta', 'equicorrelated_sum', 0, 'dx0+factor+gain'):
+        'upper_only: the coherent count n rests on trained changes aligning across the reduced coordinates',
+    ('feature_reduce', 'backward', 'passthrough', 0, 'in0: factor+g'): 'exact',
     # ----- residual -----
     ('residual', 'forward', 'normalized_residual_forward', 0, '1'):
         ('upper_only: ms(out) = ms(h)/(ms(h) + eps) needs ms(h) >= eps: h = (1 - c) x + c b is orthogonal '
@@ -947,6 +965,10 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('stream', 'forward', 'passthrough', 0, 'x0'): 'exact',
     ('stream', 'delta', 'passthrough', 0, 'dx0'): 'exact',
     ('stream', 'backward', 'passthrough', 0, 'in0: g'): 'exact',
+    # ----- zero -----
+    ('zero', 'forward', 'passthrough', 0, 'x0'):
+        ("upper_only: the output is exactly zero, so the source's exponent is a finite upper bound that is never "
+         "attained (exponents hold no additive zero)"),
 }
 
 ATTAIN_KINDS = ("exact", "lower", "upper_only")

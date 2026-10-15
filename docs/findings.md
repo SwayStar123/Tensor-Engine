@@ -14,6 +14,16 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 - [Executed Sinkhorn copy semantics distinguish exact and regularised
   columns](findings_log.md#2026-10-14--executed-sinkhorn-copy-semantics-distinguish-exact-and-regularised-columns)
 
+- [Fixed-window attention scales with visible keys, not stored keys](findings_log.md#2026-10-15--fixed-window-attention-scales-with-visible-keys-not-stored-keys)
+
+- [Joint symmetry preserves diffuse capture under RMS renormalisation](findings_log.md#2026-10-15--joint-symmetry-preserves-diffuse-capture-under-rms-renormalisation)
+
+- [Sample-wise RMS renormalisation does not preserve diffuse capture](findings_log.md#2026-10-15--sample-wise-rms-renormalisation-does-not-preserve-diffuse-capture)
+
+- [Normalised residual capture depends on alpha and subtraction](findings_log.md#2026-10-15--normalised-residual-capture-depends-on-alpha-and-subtraction)
+
+- [Feature reductions inherit fixed-linear-map scaling](findings_log.md#2026-10-15--feature-reductions-inherit-fixed-linear-map-scaling)
+
 - [Cross-entropy gain-lr correction leaves trained weights open](findings_log.md#2026-10-15--cross-entropy-gain-lr-correction-leaves-trained-weights-open)
 
 - [Depth-tied capture needs a shared-update cone](findings_log.md#2026-10-15--depth-tied-capture-needs-a-shared-update-cone)
@@ -141,7 +151,16 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 - [Open conflict: Power Lines' AdamW timescale shrinks with tokens per parameter; the engine holds it fixed](findings_log.md#2026-10-06--open-conflict-power-lines-adamw-timescale-shrinks-with-tokens-per-parameter-the-engine-holds-it-fixed)
 - [PR #4 review corrections: shared parameters, explicit laws and theory-only constants](findings_log.md#2026-10-06--pr-4-review-corrections-shared-parameters-explicit-laws-and-theory-only-constants)
 
-## Current beliefs (summary; updated 2026-10-14)
+## Current beliefs (summary; updated 2026-10-15)
+
+A fixed sliding-window attention mask scales by the number of unmasked keys per query, not the stored key extent;
+fixed masks without a derivable visibility law reject.
+
+
+
+Feature means and sums are fixed linear maps with fan-in equal to the product of reduced feature extents. Under the
+coordinate-independence reading, a mean's forward scale is fan-in^-1/2 and its per-coordinate VJP is fan-in^-1; a
+sum's are fan-in^1/2 and one. `keepdim` changes only the physical size-one axes.
 
 Padding and nearest interpolation change coordinate provenance: they are spatial transforms, not value-preserving
 reshapes. Their fixed coordinate maps have exact Tensor Programs semantics; moment, first-step and TP fluctuation
@@ -308,7 +327,9 @@ before they are relied on.
   - A co-leading unknown or second mean-carrying summand makes the propagated capture law unknown unless a
     non-cancellation premise is stated; dominated summands do not affect the leading law.
   - A diffuse obstruction is an undetermined conditional alternative under the diffuse-law premise. It neither changes
-    the parameter's lr nor removes the stated capture contract; normalised residual writes have unknown capture law.
+    the parameter's lr nor removes the stated capture contract. Normalised residuals join the learned-step-scaled
+    branch-minus-stream write before renormalisation. Under the diffuse premise's joint sign symmetry and
+    width-uniform lower sample-energy bound, RMS renormalisation preserves `DIFFUSE`; it maps `MEAN` to `UNKNOWN`.
   - Executed Muon satisfies proved rule-A and descent bounds. Measurements support row-space capture, while rule B is
     architecture/input dependent and correlated routing, products and several KDA operations remain unknown.
   - The sign-coherence law fan_in / √P_eff holds exactly, constant included, in the Gaussian model (cloud task T3).
