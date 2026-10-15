@@ -27,12 +27,13 @@ from collections import deque
 import torch
 
 from .claims import CONFINEMENT_NULL_SPREAD
-from .calculus import MemoryClass, ManifoldPer, ManifoldStep, Optimizer, group_transform, with_settings
+from .calculus import (Elementwise, MemoryClass, ManifoldPer, ManifoldStep, Optimizer, TransformRuleData,
+                       group_transform, with_settings)
 from .exponents import ONE, Mono
 from .newton_schulz import orthogonalise  # noqa: F401  (re-exported)
 from .torch_precond import TransformGroups
 from .sampled_map import SampledMap, map_error, null_correlation_map
-from .sde import anytime, schedule
+from .sde import TrainingScale, anytime, schedule
 from .walk import (confinement_floor, confinement_schedule, filter_walk, first_window_start, lag_correlation,
                    momentum_filter, sphere_dim, window_null)
 from .walk import noise_walk as derived_walk
@@ -138,21 +139,23 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
         defaults = dict(betas=betas, momentum=momentum, eps=eps, sphere=False,
                         per="matrix", step="normalized", out_ndim=1, side="in", weight_decay=0.0)
         super().__init__(groups, defaults)
-        probe = Mono.of(gradient=1)
+        # Weak force: sigma is fixed and A ~ sigma D^-1/2; the stated base ratio selects the noise contribution to b.
+        execution_scale = TrainingScale(Mono.of(tokens="-1/2"), axis_ranges=(("batch", 1, 1), ("tokens", 1, 1)),
+                                        mean_noise_ratio=0.5)
         self.beta_duration_rules = []
         for group in self.param_groups:
             transform = group["transform"]
-            post_filter = (group["sphere"] and group["step"] == ManifoldStep.NORMALIZED.value
-                           or transform.normalises_after_filter)
-            damping = transform.eps(probe, ONE, ONE)
-            self.beta_duration_rules.append(schedule(
-                update_power=0 if post_filter else transform.entry(probe, ONE, ONE).get("gradient"),
-                damping_homogeneity=None if damping is None else transform.damping_homogeneity,
-                normalises_after_filter=post_filter,
-                second_moment_normalised=not post_filter and transform.second_moment_normalised,
-                memory_class=group["memory_class"],
-                output_homogeneity=(0, 0) if post_filter else transform.output_homogeneity,
-            ))
+            normalised_sphere = group["sphere"] and group["step"] == ManifoldStep.NORMALIZED.value
+            data = TransformRuleData(
+                transform=transform,
+                memory_class=MemoryClass(group["memory_class"]),
+                output_homogeneity=(0, 0) if normalised_sphere else transform.output_homogeneity,
+                damping_homogeneity=transform.damping_homogeneity,
+                second_moment_normalised=transform.second_moment_normalised and not normalised_sphere,
+                stationary_response_degree=None if normalised_sphere else transform.stationary_response_degree,
+                entrywise=transform.entrywise and not normalised_sphere,
+            )
+            self.beta_duration_rules.append(schedule(data, execution_scale, betas=group["betas"]))
         self.lr_free = lr_free
         if lr_free:
             self.ratios = [g["lr"] for g in self.param_groups]
@@ -223,7 +226,7 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
         if anytime:
             if not lr_free:
                 raise ValueError("anytime needs lr_free")
-            self.duration_rules = schedule(normalises_gradient=True)
+            self.duration_rules = schedule(Elementwise(), execution_scale)
             self.base_betas = [tuple(group["betas"]) for group in self.param_groups]
             powers = tuple(average_power) if isinstance(average_power, (tuple, list)) else (average_power,)
             self.average_powers = powers
