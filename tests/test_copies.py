@@ -111,7 +111,7 @@ def test_sinkhorn_copy_backward_centers_only_the_source_axis(distinct_axes):
 def test_positive_epsilon_sinkhorn_copy_backward_keeps_source_constant_cotangent(eps_scale):
     """A finite positive-eps column step only suppresses, rather than annihilates, this cotangent."""
     graph = Graph()
-    streams = graph.dim("streams", width=1)
+    streams = graph.dim("streams")
     projected = graph.sinkhorn(graph.input("logits", (streams, streams), encoding="dense"),
                                streams, streams, "projected", eps=1e-6)
     op = projected.producer
@@ -124,8 +124,41 @@ def test_positive_epsilon_sinkhorn_copy_backward_keeps_source_constant_cotangent
         op, [ONE], ONE, None, None, solve.Assumptions(),
         {("projected", "eps"): eps_scale}, sym)
 
+    assert grads[0] == ONE
+    assert centered[0][streams.name] == eps_scale
+
+
+def test_positive_epsilon_sinkhorn_growing_size_uses_whole_gradient_bound():
+    graph = Graph()
+    streams = graph.dim("streams", width=1)
+    projected = graph.sinkhorn(graph.input("logits", (streams, streams), encoding="dense"),
+                               streams, streams, "projected", eps=1e-6)
+    op = projected.producer
+    axes = frozenset({streams.name})
+    sym = copies.OpSymmetry((axes,), ({streams.name: None},), axes,
+                            {streams.name: None}, ONE, {streams.name: None}, {}, frozenset())
+
+    grads, centered = Sinkhorn().copy_backward(
+        op, [ONE], ONE, None, None, solve.Assumptions(),
+        {("projected", "eps"): Mono.of(width=-1)}, sym)
+
     assert grads[0] == Mono.of(width=-1)
-    assert centered[0][streams.name] == grads[0] + eps_scale
+    assert centered[0][streams.name] == grads[0]
+
+
+def test_fixed_size_sinkhorn_source_constant_vjp_is_linear_in_epsilon():
+    torch.manual_seed(23)
+    logits = torch.randn(4, 4, dtype=torch.float64)
+    cotangent = torch.arange(1, 5, dtype=torch.float64).expand(4, 4)
+    epsilons = (1e-3, 3e-4, 1e-4)
+    scaled_norms = []
+    for eps in epsilons:
+        x = logits.clone().requires_grad_()
+        projected = sinkhorn(x, iters=3, eps=eps)
+        (vjp,) = torch.autograd.grad((projected * cotangent).sum(), x)
+        scaled_norms.append(vjp.norm().item() / eps)
+
+    assert scaled_norms == pytest.approx([scaled_norms[0]] * len(scaled_norms), rel=0.025)
 
 
 def test_sinkhorn_distinct_axes_vjp_uses_source_centered_cotangent():

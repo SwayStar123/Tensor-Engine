@@ -1,9 +1,9 @@
 # Done
 - **P0.5 mHC executed Sinkhorn bounds (2026-10-15, PR #22).** The engine carries simultaneous-axis Sinkhorn copy
-  symmetry, derives and exports its inverse-composed-depth epsilon, uses that exponent in copy propagation and rejects
+  symmetry, derives and exports its inverse-composed-depth epsilon, uses that exponent in fixed-size copy propagation and rejects
   conflicting consumers. Lean proves the bounded-logit entry floor, Theta(epsilon) defect band, and an
   epsilon-scaled column-defect sensitivity to the logits (`sinkhorn_column_defect_sensitivity`, iters-dependent
-  constant); an iteration-uniform Jacobian and Lean `mix` / `copy_backward` models remain open.
+  constant); growing-size sensitivity, an iteration-uniform Jacobian, and Lean `mix` / `copy_backward` combination models remain open.
 
 - **P0.11.3 initialized cross-entropy gain lr (2026-10-15).** A small-ball argument gives an $O_p(n^{-1/3})$
   sign-flip bound and an $O_p(\eta n^{-1/6}\sqrt{\log n})$ effect. Fresh first-step Adam counterfactuals show the

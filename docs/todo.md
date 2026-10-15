@@ -490,7 +490,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       - the measured copy-aware gradients (read gates n^-1, Sinkhorn gate n^-3/2, step-1 deficits) rest on near-unit
         row sums and a small eps: declare the row residual's scale (iters ~ log of the axes) as eps's is, to derive them;
       - `mix`'s fixed-sum change path and the combination logic of `copy_backward` (which overwrites gradients:
-        `sinkhorn`'s eps-scaled annihilation, `mix`'s rescaling shortcut, the centered overrides) are not in the Lean
+        `sinkhorn`'s fixed-size eps-scaled bound, `mix`'s rescaling shortcut, the centered overrides) are not in the Lean
         rule model;
       - a width-constant eps (the default reading) moves init gradient exponents (gates n^-1 -> n^-1/2: an SGD lr
         shift) through a 1e-6 term that crosses over near n ~ 1e12: report where an eps term sets an exponent;

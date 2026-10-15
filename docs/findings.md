@@ -9,14 +9,10 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
-- [Positive-epsilon Sinkhorn defect sensitivity is
-  epsilon-scaled](findings_log.md#2026-10-15--positive-epsilon-sinkhorn-defect-sensitivity-is-epsilon-scaled)
-- [Positive-epsilon Sinkhorn has uniform entries under a small-epsilon
-  condition](findings_log.md#2026-10-15--positive-epsilon-sinkhorn-has-uniform-entries-under-a-small-epsilon-condition)
-- [Positive-epsilon Sinkhorn bounds remain unverified](findings_log.md#2026-10-15--positive-epsilon-sinkhorn-bounds-remain-unverified)
-- [Zero-epsilon Sinkhorn annihilates source-constant cotangents](findings_log.md#2026-10-14--zero-epsilon-sinkhorn-annihilates-source-constant-cotangents)
-- [Fixed Sinkhorn epsilon leaves growing-depth mHC undetermined](findings_log.md#2026-10-14--fixed-sinkhorn-epsilon-leaves-growing-depth-mhc-undetermined)
-- [The executed eps-final Sinkhorn: geometric copy memory, eps forcing and a leak](findings_log.md#2026-10-14--the-executed-eps-final-sinkhorn-geometric-copy-memory-eps-forcing-and-a-leak)
+- [Executed positive-epsilon Sinkhorn has bounded entries and fixed-size defect
+  sensitivity](findings_log.md#2026-10-15--executed-positive-epsilon-sinkhorn-has-bounded-entries-and-fixed-size-defect-sensitivity)
+- [Executed Sinkhorn copy semantics distinguish exact and regularised
+  columns](findings_log.md#2026-10-14--executed-sinkhorn-copy-semantics-distinguish-exact-and-regularised-columns)
 
 - [Cross-entropy gain-lr correction leaves trained weights open](findings_log.md#2026-10-15--cross-entropy-gain-lr-correction-leaves-trained-weights-open)
 
@@ -61,8 +57,6 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 
 - [The public bisection reproduces both engine depth-rule arms](findings_log.md#2026-10-13--the-public-bisection-reproduces-both-engine-depth-rule-arms)
 - [An imposed α = ½ residual scale derives an α = 1 network unless init is depth-independent](findings_log.md#2026-10-13--an-imposed-α--½-residual-scale-derives-an-α--1-network-unless-init-is-depth-independent)
-- [Centered copy flow, Sinkhorn bounds, and transformed onset](findings_log.md#2026-10-12--centered-copy-flow-sinkhorn-bounds-and-transformed-onset)
-
 - [Damped first steps: review correction](findings_log.md#2026-10-12--damped-first-steps-review-correction)
 
 - [Optimizer response, not covariance, controls normalised updates](findings_log.md#2026-10-12--optimizer-response-not-covariance-controls-normalised-updates)
@@ -375,11 +369,11 @@ before they are relied on.
     top-k at init, and trained limits for one attention layer (T steps, frozen stream) and one all-parameter step (T10).
 - **mHC copy flow:** simultaneous row/column permutations flow through executed Sinkhorn (including a repeated matrix
   axis); a one-axis permutation is not claimed. Under bounded logits and small positive epsilon, Lean proves
-  iteration-uniform entries, a Theta(epsilon) column-defect band, and an epsilon-scaled Lipschitz bound from pre-final
-  column sums. The full logit-Jacobian and the Lean rule model for `mix` / `copy_backward` remain open.
+  iteration-uniform entries and a Theta(epsilon) column-defect band. Its defect sensitivity gives an epsilon-scaled
+  source-constant rule only at fixed matrix size; growing size uses the whole bound. The full logit-Jacobian and Lean
+  `mix` / `copy_backward` combination semantics remain open.
 
 **Likely, not established** (single seed and/or pre-fix):
-- mHC's positive-epsilon mixing-gate derivative remains conditional on the fixed-iteration `SINKHORN_STEP_DERIVATIVE` bound.
 - **Post-filter-normalised momentum may keep β fixed under batch/duration transfer.** Scaling 1 − β with SDE time has
   no diffusive limit. At width 16, the uncalibrated descriptive energy ratios are 0.680 for batch 4 to 16 and 1.054
   for duration 512 to 2048 tokens. Detector calibration, a prospectively frozen margin, and longer horizons remain

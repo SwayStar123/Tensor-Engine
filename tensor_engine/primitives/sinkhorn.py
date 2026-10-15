@@ -4,7 +4,7 @@ from __future__ import annotations
 from .. import provenance, rules
 from ..assumptions import Stated
 from ..claims import SINKHORN_ENTRIES, SINKHORN_EXECUTED, SINKHORN_STEP_DERIVATIVE
-from ..exponents import Mono, mono_max
+from ..exponents import ONE, Mono, mono_max
 from ..graph import Dim, Graph, Tensor
 from .base import MixingBound, Primitive
 
@@ -16,6 +16,12 @@ BOUNDED_LOGITS = Stated(
     "C(kappa, iters) of "
     "claims.SINKHORN_STEP_DERIVATIVE is O(1); logits whose range grows (a sharpening assignment) make the entries "
     "and the derivative rules under-estimates")
+
+FIXED_SIZE_DEFECT_SENSITIVITY = Stated(
+    "fixed-size Sinkhorn defect sensitivity",
+    "the Sinkhorn matrix size is constant along every declared scaling axis, so the finite-difference per-column "
+    "bound in claims.SINKHORN_EXECUTED absorbs all matrix-size factors and gives eps + change; when it grows, only "
+    "the untightened whole-change or whole-gradient bound is used")
 
 class Sinkhorn(Primitive):
     kind = "sinkhorn"
@@ -50,7 +56,8 @@ class Sinkhorn(Primitive):
         return graph._op(Sinkhorn.kind, (logits,), logits.dims, name, rows=rows, cols=cols, iters=iters, eps=eps)
 
     def stated(self, op, assumptions=None):
-        return self.assumes
+        sensitivity = ((FIXED_SIZE_DEFECT_SENSITIVITY,) if op.attrs["eps"] > 0 else ())
+        return self.assumes + sensitivity
 
     def numeric_scales(self, op, graph):
         if op.attrs["eps"] == 0:
@@ -108,17 +115,22 @@ class Sinkhorn(Primitive):
             return None
         iters, eps = op.attrs["iters"], op.attrs["eps"]
         scale = None if eps == 0 else self._eps_scale(composition_depth)
+        fixed_size = not op.attrs["rows"].size.powers
+        reading = ("the matrix size is constant, so its dimension factors are O(1) and "
+                   "SINKHORN_EXECUTED gives eps + change" if fixed_size else
+                   "the matrix size scales, so SINKHORN_EXECUTED supplies no eps-tightened change exponent and the "
+                   "whole-change bound is used")
         text = ("Under bounded logits and 4 exp(8H) eps <= 1, entries are uniformly Theta(1/n), deviations contract "
                 "geometrically, and SINKHORN_EXECUTED's defect-sensitivity bound makes the column-defect variation "
                 "eps times an iters-fixed function of the logit change "
-                f"(iters={iters}, eps={eps:g}; SINKHORN_EXECUTED, SINKHORN_STEP_DERIVATIVE)")
+                f"(iters={iters}, eps={eps:g}; {reading}; SINKHORN_EXECUTED)")
         if scale is None:
             return MixingBound(Stated("finite Sinkhorn mixing", text + "; eps = 0 makes the column sums exactly one, so "
                                       "a change of the mixing annihilates copies (claims.FIXED_SUM_ANNIHILATION)"), None)
         return MixingBound(Stated(
             "finite Sinkhorn mixing with eps",
             text + f"; the numeric eps has scale {scale}"),
-            mono_max(SINKHORN_EXECUTED.exponent(eps=scale)), deviation=True)
+            mono_max(SINKHORN_EXECUTED.exponent(eps=scale, change=ONE) if fixed_size else [ONE]), deviation=True)
 
     def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
         """Propagate source-centered cotangents; exact column sums annihilate the source-constant part."""
@@ -128,9 +140,11 @@ class Sinkhorn(Primitive):
         centered = dict.fromkeys(sym.axes[0], grads[0])
         if axis in sym.out_axes:
             part = sym.centered[axis]
-            # SINKHORN_EXECUTED defect sensitivity: under BOUNDED_LOGITS the source-constant VJP is O(eps).
-            terms = ([] if part is None else rules.backward(op, xs, part, p, factor, a)) + (
-                [] if scale is None else [grads[0] + scale])
+            # The proved per-column bound absorbs dimension factors only for a fixed-size matrix.
+            constant = ([] if scale is None else
+                        [grads[0]] if op.attrs["rows"].size.powers else
+                        SINKHORN_EXECUTED.exponent(eps=scale, change=g))
+            terms = ([] if part is None else rules.backward(op, xs, part, p, factor, a)) + constant
             centered[axis] = mono_max(terms) if terms else None
             if scale is None:
                 grads[0] = centered[axis]

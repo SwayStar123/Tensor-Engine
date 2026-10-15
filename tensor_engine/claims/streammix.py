@@ -186,7 +186,8 @@ SINKHORN_STEP_DERIVATIVE = Claim(
 
 SINKHORN_EXECUTED = Claim(
     name="sinkhorn_executed",
-    used_by=("the sinkhorn primitive's forward rule and the hyper_residual deviation and column-defect rules"),
+    used_by=("the sinkhorn primitive's forward and fixed-size column-defect sensitivity rules, and the "
+             "hyper_residual deviation rule"),
     statement=("The executed Sinkhorn (`torch_ops.sinkhorn`, the Lean `Ops.sinkhorn` checked against it) is "
                "positive with every column sum at most 1 - eps / (n (1 + n eps) + eps), for every iters and eps >= 0 "
                "and eps = 0 gives unit column sums. If |Z_ij| <= H and 4 exp(8 H) eps <= 1, every entry is between "
@@ -202,8 +203,10 @@ SINKHORN_EXECUTED = Claim(
                "exp(4^(r+1) v) - 1. Under the bounded-logit assumptions, every pre-final column sum is at least "
                "1 / (4 exp(8 H)). For two bounded-logit inputs, the next final column step has "
                "column-defect change at most eps / m^2 times the pre-final column-sum change, with the latter "
-               "bounded by s_j (exp(2 * 4^(r+1) v) - 1)."),
-    terms=((("eps", F(1)),),),
+               "bounded by s_j (exp(2 * 4^(r+1) v) - 1). For a matrix size constant along every declared scaling "
+               "axis, the resulting source-constant cotangent bound has exponent eps + cotangent; no growing-size "
+               "dimension factor is claimed."),
+    terms=((("eps", F(1)), ("change", F(1))),),
     lean_identity="""
 ∀ (n : ℕ) (κ ε ρlo ρhi T m : ℝ) (K : Fin n → Fin n → ℝ) (a b : Fin n → ℝ),
   (∀ i j, 0 < K i j) → (∀ i j k l, K i j ≤ κ * K k l) → (∀ i, 0 < a i) → (∀ j, 0 < b j) → 0 ≤ ε →
@@ -272,8 +275,8 @@ SINKHORN_EXECUTED = Claim(
         ((Real.exp (2 * (4 : ℝ) ^ (r + 1) * v) - 1) * ∑ i, A i j)
 """,
     lean_scaling="""
-∀ (N e : ℝ), 0 < N →
-  (N ^ e) ^ 2 = (N ^ ({c0_eps} * e)) ^ 2
+∀ (N e v : ℝ), 0 < N →
+  (N ^ (e + v)) ^ 2 = (N ^ ({c0_eps} * e + {c0_change} * v)) ^ 2
 """,
     facts=frozenset({"eps_zero_column_sums_one"}),
 )

@@ -75,7 +75,7 @@ def test_stream_readings():
     s, k, d, c, b = Mono(), Mono.of(depth=-1), Mono.of(depth=1), Mono(), Mono.of(width=F(-1, 2))
     assert HYPER_DEPTH_BOUND.exponent(factor=k, depth=d, write=c, branch=b, stream=s) == [k + d / 2 + c + b - s]
     assert HYPER_STREAM_DEVIATION.exponent(eps=k, change=c, mean=b) == [k + c + b]
-    assert SINKHORN_EXECUTED.exponent(eps=k) == [k]
+    assert SINKHORN_EXECUTED.exponent(eps=k, change=G) == [k + G]
     assert FIXED_SUM_ANNIHILATION.exponent(change=k, deviation=b) == [k + b]
     assert SINKHORN_ENTRIES.exponent(size=N) == [N * -1]
     assert SINKHORN_STEP_DERIVATIVE.exponent(v=G, size=N) == [G - N]
@@ -302,7 +302,8 @@ def test_sinkhorn_drives_rule(monkeypatch):
     assert rules.backward(op, [Mono()], G, None, None, Assumptions()) == [G - N * 3]
 
     positive = g.sinkhorn(g.input("z_positive", (n, n), encoding="dense"), n, n, "B_positive").producer
-    patch_claim(monkeypatch, rules, "SINKHORN_EXECUTED", _with_terms(SINKHORN_EXECUTED, ((("eps", F(-9)),),)))
+    patch_claim(monkeypatch, rules, "SINKHORN_EXECUTED", _with_terms(
+        SINKHORN_EXECUTED, ((("eps", F(-9)), ("change", F(1))),)))
     assert rules.forward(positive, [Mono()], None, ctx) == [N * -2]
 
 
@@ -323,7 +324,7 @@ def test_hyper_residual_drives_rule(monkeypatch):
     xs = [stream, mixing, write, branch]
     exact, executed = (_op(conformance_graph(eps=eps), "hyper_residual") for eps in (0.0, 1e-6))
     depth, eps = executed.attrs["depth"], executed.attrs["defect"]
-    assert exact.attrs["defect"] is None and eps == Mono()
+    assert exact.attrs["defect"] is None and eps == -depth
     patch_claim(monkeypatch, rules, "HYPER_DEPTH_BOUND", _with_terms(
         HYPER_DEPTH_BOUND, ((("factor", F(1)), ("depth", F(1)), ("write", F(1)), ("branch", F(1)),
                              ("stream", F(-1))),)))

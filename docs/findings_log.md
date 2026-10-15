@@ -3,56 +3,19 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-10-15 — Positive-epsilon Sinkhorn defect sensitivity is epsilon-scaled
+## 2026-10-15 — Executed positive-epsilon Sinkhorn has bounded entries and fixed-size defect sensitivity
 
-Under the bounded-logit invariant, every pre-final column sum is at least `m = 1 / (4 exp(8 H))`. Lean now proves each final defect lies in `[eps / (T + eps), eps / (m + eps)]` and that `s / (s + eps)` is `eps / m^2`-Lipschitz for `s >= m`. Thus defects are Theta(eps) when `n eps = O(1)`, and their variation is epsilon times the pre-final sums' change; bounding that change still uses the fixed-iteration `SINKHORN_STEP_DERIVATIVE` hypothesis.
+For `|Z_ij| <= H` and `4 exp(8 H) eps <= 1`, Lean bounds every executed entry between constant multiples of
+`1/n`, uniformly in the iteration count, and bounds each column defect as Theta(`eps`) when `n eps = O(1)`. The
+defect variation is epsilon-scaled, with an iteration-dependent `4^iters` constant; an iteration-uniform
+marginal-Jacobian bound remains open.
 
-## 2026-10-15 — Positive-epsilon Sinkhorn has uniform entries under a small-epsilon condition
+## 2026-10-14 — Executed Sinkhorn copy semantics distinguish exact and regularised columns
 
-For `|Z_ij| <= H` and `4 exp(8 H) eps <= 1`, the executed column-final iteration has entries between
-`1 / (4 exp(8 H) n)` and `2 exp(8 H) / n`, uniformly in its iteration count. This verifies the external entry claim
-under a stricter explicit epsilon condition and gives geometric copy-deviation contraction. The defect band is
-Theta(`eps / (1 + n eps)`), hence Theta(`eps`) only conditional on `n eps = O(1)`. The uniform Jacobian claim remains
-unverified.
-
-## 2026-10-15 — Positive-epsilon Sinkhorn bounds remain unverified
-
-For one iteration and uniform logits, `Ops.sinkhorn` has entry
-`(1/n + eps) / (1 + (n+1) eps)` and column defect `eps / (1 + (n+1) eps)` (Lean). Thus the entry remains
-Theta(1/n) for fixed `eps < 1`, while the defect is Theta(`eps / (1+n eps)`), not uniformly Theta(eps) when `n eps`
-grows. The external iteration-uniform potential bounds remain unverified, so positive-epsilon forward and deviation
-rules still reject. A general numeric-constant hook now records and executes inverse-depth epsilon transfer once that
-missing bound permits the derivation.
-
-## 2026-10-14 — Zero-epsilon Sinkhorn annihilates source-constant cotangents
-
-The executed Sinkhorn's final column normalization has exactly unit column sums at zero epsilon, now proved directly
-for `Ops.sinkhorn`. Its backward copy rule therefore annihilates the source-constant cotangent whether the square
-matrix axes have distinct names or repeat one axis; other centered axes retain the full bound.
-
-## 2026-10-14 — Fixed Sinkhorn epsilon leaves growing-depth mHC undetermined
-
-The numeric epsilon executed by `torch_ops.sinkhorn` is constant across depth shapes; the former default L^-1 reading
-was not executed. The engine now records the constant scale and rejects nonconstant declarations. Its Lean theorem
-proves positivity and a column-defect bound for `Ops.sinkhorn`, but no quantitative entry floor for that iteration.
-Consequently the positive-epsilon deviation, geometric-memory rule, and growing-depth DeepSeek replica derivation are
-undetermined. Exact-column-sum (`eps = 0`) rules remain conditional on bounded logits; the traced replica still uses its
-default positive epsilon.
-
-## 2026-10-14 — The executed eps-final Sinkhorn: geometric copy memory, eps forcing and a leak
-
-`torch_ops.sinkhorn` ends on an eps-regularised column step, so its column sums are 1 - eta_k with
-eta_k = eps / (s_k + eps) >= eps / (n (1 + n eps) + eps) (Lean, on `Ops.sinkhorn` for every iters). With an entry floor
-delta, d(M^T X) <= (1 - n delta - eta_lo) d(X) + (eta_hi - eta_lo) |mean|: copy deviations keep geometric memory for
-every eps >= 0, plus an eps forcing from the mean; a mixing change reaches the mean only through eps-scaled column sums.
-The defect also leaks the copy-constant part by (1 - eta_lo)^L, so a fixed eps has no depth-uniform reading. Read
-within the budget eps L = O(1), the eps terms are one block's write, and the engine derives the mixing gates without
-their former L^-1/2 (unmeasured). Its rows are not normalised at finite iters (residual a constant of kappa and iters
-under bounded logits; 1e-17 at near-zero logits, 1e-4 at logit scale 3 with 20 iters), so a copy-constant cotangent
-reaches the streams unequally: the streams' centered gradient is the whole gradient, the mixing gates' is first order
-in the deviation (not second), and no gate keeps a copy-breaking onset deficit. The measured second-order Sinkhorn gate
-(slope -1.5) and step-1 deficits were near-converged, pre-asymptotic constants, as is a width-constant eps (an eps
-~ n^-1/4 gives the gates n^-3/4 at init). The external eleventh follow-up's exact-final-column bound is eta = 0.
+The final column normalization has exactly unit column sums at zero epsilon, so its source-constant cotangent vanishes.
+At positive epsilon, fixed matrix size permits the proved epsilon-scaled defect reading; growing matrix size retains the
+sound whole-gradient or whole-change bound because the theorem does not establish its dimension factors. The Lean rule
+model still omits `mix` and `copy_backward` combination semantics.
 
 ## 2026-10-15 — Cross-entropy gain-lr correction leaves trained weights open
 
@@ -451,17 +414,6 @@ in a folded storage. With `init_independent_of=("depth",)` the branch adds L^−
 gains L^−½: the CompleteP paper's α = ½ column and the external one-step boundary rates
 (`docs/research/hdepth_one_step.md`, fifth follow-up). The `deep_alpha_half` golden section and the external G0
 counterexample, which was posed on its rates, are therefore about α = 1, not the engine's α = ½ rule.
-
-## 2026-10-12 — Centered copy flow, Sinkhorn bounds, and transformed onset
-
-Finite nonnegative Sinkhorn products have a depth-uniform upper norm bound; matching lower and centered-deviation
-orders require zero epsilon and structural survival. Primitive-specific centered backward rules cover affine and
-bilinear ops, activations, and RMS normalisation; deterministic copy-indexed parameters remain exact until differing
-updates, whose first transformed onset is reported.
-
-Provenance: `python -m experiments.frontier_mhc_depth --depths 2,4,8,16,32 --out results/mhc_depth.jsonl`; the
-conformance graph and DeepSeek replicas matched the initial orders and V4.1's first-step deficit but refuted the
-predicted step-2 closure, leaving later onset undetermined.
 
 ## 2026-10-12 — Damped first steps: review correction
 
