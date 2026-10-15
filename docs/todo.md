@@ -576,9 +576,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        (need executable redistribution rules),
        runtime-derived position selectors (need executable selector expressions),
        runtime-derived functional pool configurations, scalar constants and parameter maps reject rather than freezing,
-       growing-axis selection (needs sparse backward rules), reordered feature axes, scalar skip-parameter storage,
+       growing-axis selection (needs sparse backward rules), reordered feature axes,
        reciprocal table division, nonsequential or unequal repeated blocks, varying spatial options or position selectors, non-feature trailing norms,
-       embedding `max_norm` / sparse gradients, and MultiheadAttention averaged returned weights, runtime key-padding
+       embedding `max_norm` (needs a general row-wise weight-manifold projection rule with exact forward-time
+       mutation), and MultiheadAttention averaged returned weights, runtime key-padding
        masks (visible-count, mask-kind and broadcast-gradient rules), noncausal / additive / rectangular attention
        masks, and bias-key / bias-value /
        zero-attention.
