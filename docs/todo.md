@@ -557,16 +557,16 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        Keyword tuple inputs, canonical ID reshapes/views, encoded integer-input and block-pooled extent lineage through
        reshapes, and recorded reduction-layout guards are done
        (P0.10.3; `docs/done.md`). Open:
-       feature-reduction output dimensions, physical layout propagation through unsupported extent-changing primitives
+       physical layout propagation through unsupported extent-changing primitives
        (unfold and transposed convolution),
-       noncanonical reduction layout support,
-       growing-count scaling rules,
+       position sums and maxima, feature maxima (winner-dependent backward and TP rules are missing),
+       growing-count scaling rules outside feature reductions,
        exact tied-leading max-pool TP expansions, position-mean, spatial-pool and spatial-transform covariance-aware
        TP fluctuation transforms/moment/first-step statistics;
        TP position_mean with keepdim=False
        and fixed linear maps with noncanonical output rank reject pending physical-layout tracking;
        fixed TP linear-map axis-order validation remains open;
-       cross-build pool configurations, explicit mean dtype, and unequal-rank virtual broadcasts reject.
+       cross-build pool configurations, dtype-changing reductions, and unequal-rank virtual broadcasts reject.
        The xarch LoRA smoke derivations exceed the certified desiderata case-split limit.
        Other rejected frontend items: width-dependent fixed tables, noncanonical position selection,
        runtime-ID comparison execution,

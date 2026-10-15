@@ -3,6 +3,13 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-15 — Feature reductions inherit fixed-linear-map scaling
+
+Let N be the product of the reduced feature extents. Under the fixed-linear-map coordinate-independence reading, a
+mean has coefficients 1/N, so its forward scale contracts by N^-1/2 and its per-coordinate VJP by N^-1. A sum has
+unit coefficients, so its forward scale grows by N^1/2 and its VJP is unchanged. Keeping size-one output axes does
+not change these rules.
+
 ## 2026-10-15 — Cross-entropy gain-lr correction leaves trained weights open
 
 For fixed-output cross-entropy with $R_{ij}=\Theta(n^{-1})$, initialized logits and the softmax-cotangent correction
