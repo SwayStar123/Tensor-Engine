@@ -9,6 +9,7 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [A symmetric Adam shift does not by itself give the readout coefficient](findings_log.md#2026-10-15--a-symmetric-adam-shift-does-not-by-itself-give-the-readout-coefficient)
 - [The smooth SGD theorem is uniform; the certificate has an eta box](findings_log.md#2026-10-15--the-smooth-sgd-theorem-is-uniform-the-certificate-has-an-eta-box)
 - [The smooth SGD readout stays nonzero at every base learning rate](findings_log.md#2026-10-15--the-smooth-sgd-readout-stays-nonzero-at-every-base-learning-rate)
 

@@ -1,4 +1,7 @@
 # Done
+- **P0.3 Adam conditional-symmetry route audited (2026-10-15).** The exact positive- and zero-damping reductions were
+  derived; their unequal reflected radii explain why the unweighted 1/16 bracket alone does not certify GELU/Adam.
+
 - **P0.3 smooth SGD readout certificate (2026-10-15).** The executed SiLU and exact-GELU derivative bracket is at least
   1/16 for every shift and Gaussian variance; the shipped SiLU/SGD certificate covers its eta <= 10 box. GELU/Adam
   remains open.
