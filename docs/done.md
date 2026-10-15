@@ -1,4 +1,7 @@
 # Done
+- **P0.3 all-lr smooth SGD readout (2026-10-15).** The executed SiLU and exact-GELU derivative bracket is at least
+  1/16 for every shift and Gaussian variance; SGD certificates use the lower mean-square reading. GELU/Adam remains open.
+
 - **P0.10.3 separate attention projections (2026-10-15).** Unequal query/key/value feature widths and the shared
   packed bias's three slices execute exactly in GraphModel at both widths and layouts; primitive run and TP limit
   values and gradients are checked at both widths.

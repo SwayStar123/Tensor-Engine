@@ -347,16 +347,42 @@ ACTIVATION_DERIVATIVE_SUPS = Claim(
 """,
 )
 
+SMOOTH_READOUT_BRACKET = Claim(
+    name="smooth_readout_bracket",
+    used_by=(f"{_USED_BY}: lower bound for the hidden-update readout under executed SiLU or exact GELU; "
+             "the coefficient certificate reads the generated lower constant"),
+    statement=("For every real shift coefficient c and all centred Gaussian variances, including zero, the nested "
+               "expectation of D(s) D(s-c D(s)u) is at least 1/16, for each executed derivative D = siluVjp 1 "
+               "or geluVjp 1. This is the SGD smooth-readout bracket, not the normalised Adam shift."),
+    terms=(),
+    constants=(("lower", F(1, 16)),),
+    lean_identity="""
+(∀ c : ℝ, ∀ σ τ : NNReal,
+  {k_lower} ≤ ∫ p : ℝ × ℝ, Ops.siluVjp 1 p.1 *
+    Ops.siluVjp 1 (p.1 - c * Ops.siluVjp 1 p.1 * p.2)
+    ∂(gaussianReal 0 σ).prod (gaussianReal 0 τ)) ∧
+(∀ c : ℝ, ∀ σ τ : NNReal,
+  {k_lower} ≤ ∫ p : ℝ × ℝ, Ops.geluVjp 1 p.1 *
+    Ops.geluVjp 1 (p.1 - c * Ops.geluVjp 1 p.1 * p.2)
+    ∂(gaussianReal 0 σ).prod (gaussianReal 0 τ))
+""",
+)
+
 CLAIMS: tuple[Claim, ...] = (COEFFICIENT_CERTIFICATE, ATOM_SQRT_ENCLOSURE, ATOM_PI_ENCLOSURE, ATOM_GAUSS_ENCLOSURE,
                              ATOM_CDF_ENCLOSURE, ATOM_ARCTAN_ENCLOSURE, COEF_ALGEBRAIC_ANALYTIC,
                              CROSS_ENTROPY_UNIFORM_GRADIENT, RELU_SHIFT_TAIL_LOWER, GAUSSIAN_REGRESSION,
                              ADAM_STEP_LOWER, ADAM_STEP_HALF, FIXED_NORM_OUTPUT_LOWER, SMOOTH_SHIFT_LOWER,
-                             ACTIVATION_DERIVATIVE_SUPS)
+                             ACTIVATION_DERIVATIVE_SUPS, SMOOTH_READOUT_BRACKET)
 
 # further Lean theorems whose axioms the tests check: the certified derivations
 # (claims.coefficient_certificates.CERTIFIED; `Coefficients.<Name>.nonzero` applies `coefficient_certificate` to its
 # certificate)
-EXTRA_THEOREMS: tuple[str, ...] = tuple(
+EXTRA_THEOREMS: tuple[str, ...] = (
+    "Coefficients.siluD_neg", "Coefficients.siluD_ge_half", "Coefficients.siluD_le_five_quarters",
+    "Coefficients.geluD_neg", "Coefficients.geluD_ge_half", "Coefficients.geluD_le_five_quarters",
+    "Coefficients.gaussianPDFReal_reflect_le", "Coefficients.reflected_shift_pair_lower",
+    "Coefficients.silu_readout_bracket_lower", "Coefficients.gelu_readout_bracket_lower",
+) + tuple(
     f"Coefficients.{name}.nonzero" for name in ("MlpSgd", "MlpAdam", "MlpMuon", "DeepTransformerAdam", "MlpTanhAdam",
                                                 "MlpSiluSgd", "MlpSigmoidMuon", "MlpGeluAdam"))
 
