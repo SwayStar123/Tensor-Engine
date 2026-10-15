@@ -110,7 +110,7 @@ def test_undetermined_skew_coefficients_survive_public_export():
     (ADAM, TrainingScale(epsilon_response="undetermined"),
      "J/sqrt(Gamma) response ratio is not fixed"),
     (Chain(Elementwise(memory_class="fixed")), TrainingScale(stationary_response="undetermined"),
-     "fixed-beta stationary response centring is undetermined"),
+     "first moment a: A and noise have different exponents but no range is stated for tokens"),
 ])
 def test_other_undetermined_regimes_survive_public_export(optimizer, training, reason):
     derivation = derive_for(mlp(biases=False), optimizer)

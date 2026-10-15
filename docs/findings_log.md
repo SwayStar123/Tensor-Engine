@@ -3,6 +3,12 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-15 — Two-moment schedules derive their regimes
+
+Batch/duration predictions now derive first- and second-moment dominance from A, sigma and stated axis ranges.
+Slow post-filter normalisers therefore use lr proportional to B/D, hybrid memory applies in every derived regime,
+and fixed-memory transforms without a declared or stated response remain explicitly underived.
+
 ## 2026-10-14 — Conditional capture alternatives do not change coefficients
 
 The earlier obstruction handling was unsound: its diffuse-law premise was not accepted, yet it removed the capture

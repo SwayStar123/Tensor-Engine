@@ -20,7 +20,7 @@ from .geometry import DEEPSEEK_V41, HYPERP, MOONLIGHT, NGPT, PRESETS, SYNTHESIS,
 from .parameterize import Gauge, MultiplierFree, Rule, UnitInit, format_table, parameterize
 from .rules_data import LoadedRules, export_rules, load_rules
 from .exponents import Envelope, Mono
-from .sde import (CorrectorStatus, Dominance, EpsilonResponse, SkewBatchRegime,
+from .sde import (CorrectorStatus, EpsilonResponse, SkewBatchRegime,
                   StationaryResponse, TrainingScale, Undetermined)
 from .solve import Derivation, DerivationError, ParamResult, derive, derive_for
 from .damping import Damping, damping
@@ -29,7 +29,7 @@ __all__ = [
     "__version__", "derive", "derive_for", "parameterize", "format_table", "damping", "Damping",
     "Optimizer", "Chain", "Assignment", "Sphere", "Transform", "Identity", "Elementwise",
     "Orthogonal", "Kronecker", "Rotated", "Grafted", "Manifold", "ManifoldPer", "ManifoldStep", "DecayRadius",
-    "Gauge", "MultiplierFree", "UnitInit", "TrainingScale", "Dominance", "MemoryClass",
+    "Gauge", "MultiplierFree", "UnitInit", "TrainingScale", "MemoryClass",
     "StationaryResponse", "SkewBatchRegime", "EpsilonResponse", "CorrectorStatus",
     "Undetermined",
     "SGD", "ADAM", "LION", "ADAFACTOR", "MUON", "SHAMPOO", "SHAMPOO2", "SOAP",

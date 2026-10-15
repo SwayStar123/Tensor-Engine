@@ -80,7 +80,7 @@ def derivation() -> str:
                 buf.append(head + "\n" + show(d))
                 for gauge in (MultiplierFree(), UnitInit()):
                     for ts in (None, TrainingScale(stationary_response="centred"),
-                               TrainingScale(first_moment="signal", second_moment="signal")):
+                               TrainingScale(axis_ranges=(("batch", 1, 2), ("tokens", 1, 2)))):
                         try:
                             t = format_table(parameterize(d, opt, gauge, ts))
                         except Exception as e:
@@ -98,15 +98,11 @@ def derivation() -> str:
                   "graft": Grafted(Elementwise(), Elementwise())}
     for n, t in transforms.items():
         buf.append(f"calc {n}: entry={t.entry(g, fi, fo)} eps={t.eps(g, fi, fo)} struct={t.structure}")
-    for e in (0, 1, -1):
-        for p in (None, 1, 2):
-            for label, scale in (("noise", TrainingScale()),
-                                 ("signal", TrainingScale(first_moment="signal", second_moment="signal"))):
-                damping = None if p is None else (0, p)
-                rendered = sde.schedule(scale=scale, update_power=e, damping_homogeneity=damping)
-                buf.append(f"sde e={e} p={p} {label}: {rendered}")
-    buf.append(f"sde legacy: {sde.schedule(True)} {sde.schedule(False)}")
-    buf.append(f"anytime: {sde.anytime(sde.schedule(True), 4e9, 1e9)}")
+    schedule_scale = TrainingScale(Mono.of(tokens=-1), axis_ranges=(("batch", 16, 64),
+                                                                    ("tokens", 4096, 16384)))
+    for label, transform in transforms.items():
+        buf.append(f"sde {label}: {sde.schedule(transform, schedule_scale)}")
+    buf.append(f"anytime: {sde.anytime(sde.schedule(Elementwise(), schedule_scale), 4e9, 1e9)}")
     n = Mono.of(width=1)
     P = Mono.of(positions=1)
     for how in ("aligned", "independent", "1/2", "1/3"):

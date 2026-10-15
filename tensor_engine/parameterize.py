@@ -64,6 +64,8 @@ class Rule:
     corrector_status: CorrectorStatus | None = field(default=None, kw_only=True)
     biased_drift: str | None = field(default=None, kw_only=True)
     augmented_state: str | None = field(default=None, kw_only=True)
+    memory_class: str | None = field(default=None, kw_only=True)
+    response_source: str | None = field(default=None, kw_only=True)
     capture: Capture | None = field(default=None, kw_only=True)    # its input-capture certificate (`capture`)
     # A plain per-parameter step (entrywise transform, no manifold): what a torch optimizer
     # given these lr / eps / wd groups executes (codegen). Frozen parameters have no step.
@@ -108,21 +110,13 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
                 raise ValueError(f"{name}: missing batch/duration assumptions")
             group_training = training[name]
         if group_training:
-            e, _ = optimizer.noise_powers(r.param, r.geometry)
             memory = optimizer.memory_class_for(r.param, r.geometry)
             transform = optimizer.transform_for(r.param, r.geometry)
-            after_filter = optimizer.normalises_after_filter(r.param, r.geometry)
-            second_moment = optimizer.second_moment_normalised(r.param, r.geometry)
-            if memory == MemoryClass.HYBRID and not second_moment:
+            if memory == MemoryClass.HYBRID and not transform.second_moment_normalised:
                 raise DerivationError(
                     f"{name}: transform {transform} has no running second moment required by hybrid memory")
             try:
-                extra = schedule(scale=group_training, update_power=e,
-                                 damping_homogeneity=optimizer.damping_homogeneity_for(r.param, r.geometry),
-                                 normalises_after_filter=after_filter,
-                                 second_moment_normalised=second_moment,
-                                 memory_class=memory,
-                                 output_homogeneity=optimizer.output_homogeneity_for(r.param, r.geometry))
+                extra = schedule(transform, group_training)
             except ValueError as error:
                 raise ValueError(f"{name}: transform {transform}: {error}") from error
         lr, eps = optimizer.lr(r, alpha), optimizer.eps(r, alpha)
@@ -145,6 +139,8 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
                            corrector_status=None if extra is None else extra.corrector_status,
                            biased_drift=None if extra is None else extra.biased_drift,
                            augmented_state=None if extra is None else extra.augmented_state,
+                           memory_class=None if extra is None else memory.value,
+                           response_source=None if extra is None else extra.response_source,
                            capture=capture, plain_step=plain)
     return rules
 

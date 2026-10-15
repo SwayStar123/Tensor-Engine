@@ -229,6 +229,8 @@ class Transform:
     output_homogeneity = (1, 0)
     # Exponents of those moments in the quantity receiving damping (None: undamped).
     damping_homogeneity = None
+    # Gradient degree of a proved centred fixed-memory response; None means underived.
+    stationary_response_degree = None
 
     def __init_subclass__(cls, **kwargs):
         super().__init_subclass__(**kwargs)
@@ -351,6 +353,7 @@ class Identity(Transform):
     entrywise = True
     null_from_start = True      # linear in the gradients: the filter's correlation is exact from step 0
     memory_class: MemoryClass = MemoryClass.SLOW
+    stationary_response_degree = 1
 
     def __post_init__(self):
         try:
@@ -444,6 +447,10 @@ class Elementwise(Transform):
     @property
     def second_moment_normalised(self):
         return self.damped
+
+    @property
+    def stationary_response_degree(self):
+        return 0 if self.damped else None
 
     @property
     def damping_homogeneity(self):
@@ -1301,13 +1308,10 @@ class Chain(Optimizer):
         return self._for(param, geometry).second_moment_normalised
 
     def memory_class_for(self, param, geometry: ParamGeometry) -> MemoryClass:
-        transform = self._for(param, geometry)
-        imposed = (MemoryClass.FIXED,) if transform.normalises_after_filter else ()
-        return _composed_memory_class(self.name, transform.memory_class, *imposed)
+        return self._for(param, geometry).memory_class
 
     def output_homogeneity_for(self, param, geometry: ParamGeometry) -> tuple[int, int]:
-        transform = self._for(param, geometry)
-        return (0, 0) if transform.normalises_after_filter else transform.output_homogeneity
+        return self._for(param, geometry).output_homogeneity
 
     def damping_homogeneity_for(self, param, geometry: ParamGeometry):
         return self._for(param, geometry).damping_homogeneity
