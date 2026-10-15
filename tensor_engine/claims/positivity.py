@@ -965,6 +965,10 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('stream', 'forward', 'passthrough', 0, 'x0'): 'exact',
     ('stream', 'delta', 'passthrough', 0, 'dx0'): 'exact',
     ('stream', 'backward', 'passthrough', 0, 'in0: g'): 'exact',
+    # ----- zero -----
+    ('zero', 'forward', 'passthrough', 0, 'x0'):
+        ("upper_only: the output is exactly zero, so the source's exponent is a finite upper bound that is never "
+         "attained (exponents hold no additive zero)"),
 }
 
 ATTAIN_KINDS = ("exact", "lower", "upper_only")

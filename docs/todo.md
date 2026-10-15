@@ -555,8 +555,11 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        unobservable, while depth is numerically covered by an observable residual stack.
     3. **Frontend reach.** The community-model corpus records trace outcomes.
        Keyword tuple inputs, canonical ID reshapes/views, encoded integer-input and block-pooled extent lineage through
-       reshapes, and recorded reduction-layout guards are done
-       (P0.10.3; `docs/done.md`). Open:
+       reshapes, recorded reduction-layout guards, and finite appended-attention position metadata are done
+       (P0.10.3; `docs/done.md`). Open: first-step constants of unequal-length cross-attention (the k/v projections'
+       gradients carry the source's use counts, but the statistics are tracked over the query positions; raises ValueError in `uses_of`), of appended key/value positions (position selection; raises), of
+       rectangular causal attention (keys beyond the queries; rejects) and of sliding-window (keymask) attention
+       (rejects), and a static key axis of unknown size against a position-varying query;
        position sums and maxima, feature maxima (winner-dependent backward and TP rules are missing),
        growing-count scaling rules outside feature reductions,
        exact tied-leading max-pool TP expansions, position-mean, spatial-pool and spatial-transform covariance-aware
@@ -579,10 +582,12 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        growing-axis selection (needs sparse backward rules), reordered feature axes,
        reciprocal table division, nonsequential or unequal repeated blocks, varying spatial options or position selectors, non-feature trailing norms,
        embedding `max_norm` (needs a general row-wise weight-manifold projection rule with exact forward-time
-       mutation), and MultiheadAttention averaged returned weights, runtime key-padding
-       masks (visible-count, mask-kind and broadcast-gradient rules), noncausal / additive / rectangular attention
-       masks, and bias-key / bias-value /
-       zero-attention.
+       mutation), and MultiheadAttention averaged returned weights. Runtime key-padding and other runtime attention
+       masks still need a stated visible-count law, a mask-kind rule and exact broadcast-gradient execution.
+       Rectangular causal with queries > keys or independent query/key scaling (needs min(t+1, K) visible-count rows);
+       irregular fixed masks lack a derivable visible-count law; general finite additive biases lack a fixed-table
+       score rule and execution. Any attention mask (or `is_causal`) combined with MultiheadAttention appended
+       key/value positions needs rectangular / padded mask semantics.
     4. **Rules as data and single-toggle provenance: done.** See `docs/done.md`.
     5. **Library hygiene.** Public API, lazy imports, README examples, inline API docs, and the non-uploading package
        check are done (`docs/done.md`). Open: an authorized versioned PyPI release, which needs a license and absolute

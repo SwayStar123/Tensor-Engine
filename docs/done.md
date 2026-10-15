@@ -1,4 +1,12 @@
 # Done
+- **P0.10.3 attention masks (2026-10-15).** Rectangular unmasked attention and fixed full, causal, or sliding-window
+  boolean and 0/-inf masks lower by executed values and run with exact value and gradient checks at changed extents;
+  generated setup is checked for sliding-window attention, while unsupported visibility laws reject. Causal is
+  supported only with queries <= keys under one shared scaling law, windows with queries <= keys; first-step
+  constants of rectangular causal attention reject.
+- **P0.10.3 appended attention positions (2026-10-15).** MultiheadAttention bias / zero key-value positions execute;
+  attention predictions use traced key extents; a mask or `is_causal` with appended positions rejects.
+
 - **P0.10.8 capture structure (2026-10-15).** Normalised residual capture uses the derived learned-step scale and
   branch-minus-stream law before renormalisation. Joint sign symmetry and a width-uniform lower sample-energy bound
   preserve a diffuse law; a mean-carrying law remains unknown. Rule-B and depth-support premises remain open.
