@@ -80,12 +80,14 @@ class _Params(torch.nn.ParameterDict):
 
 class GraphModel(torch.nn.Module):
     def __init__(self, graph: Graph, derivation: Derivation | None, rules: Mapping[str, Rule], shape: Shape,
-                 base_std: Mapping[str, float] | None = None, unit: bool = False, seq_len: int | None = None):
+                 base_std: Mapping[str, float] | None = None, unit: bool = False, seq_len: int | None = None,
+                 position_extents: Mapping[tuple[str, int], int] | None = None):
         """``unit``: unit scaling. Stored matrices start with unit entries and a forward multiplier
         carries their base gain, 1/sqrt(base fan-in) (use with the `UnitInit` gauge, whose rules move the
         width dependence into the multiplier too); with ``seq_len``, the ops with a unit-scaling constant
         (activations, attention's average) are also divided by their theoretical init RMS for unit inputs
-        (`constants.py`), so every tensor starts at unit scale."""
+        (`constants.py`), so every tensor starts at unit scale. ``position_extents`` maps a graph-input name and
+        physical axis to its concrete position count."""
         super().__init__()
         self.register_buffer("_dtype_anchor", torch.empty(0), persistent=False)
         self.graph, self.shape, self.rules, self.unit = graph, shape, rules, unit
@@ -143,7 +145,7 @@ class GraphModel(torch.nn.Module):
                 if key not in self.params:   # shared parameters are created at their first use
                     self.params[key] = self._init(op)
         if unit and seq_len is not None:
-            self.op_scale = self.unit_op_scales(seq_len)
+            self.op_scale = self.unit_op_scales(seq_len, position_extents)
         # ops whose largest |output| per feature coordinate (e.g. per head) training forwards record, (op, layer) ->
         # tensor over the output's feature dims (`score_clip.ScoreClip` adds its scores and reads them after a step)
         self.track: set[Op] = set()
@@ -200,7 +202,7 @@ class GraphModel(torch.nn.Module):
         return weight_std(op, self.ctx)
 
     def predicted_rms(self, seq_len: int, unit_inputs: bool = False, input_rho: float | None = None,
-                      with_rho: bool = False, make_unit: bool = False):
+                      with_rho: bool = False, make_unit: bool = False, position_extents=None):
         """RMS of every tensor at init (block tensors per layer), from the rules and the constants of
         `constants.py`, under their stated assumptions (Gaussian pre-activations, independent product
         inputs, i.i.d. scores). Each tensor also carries its cross-position correlation rho, which
@@ -210,8 +212,9 @@ class GraphModel(torch.nn.Module):
         ``unit_inputs``: every op sees unit-RMS, uncorrelated inputs (unit scaling's op constants).
         ``make_unit``: set the output scale (per layer) of each op with a unit-scaling constant so its
         predicted output is exactly unit (unit scaling's op constants).
+        ``position_extents`` maps a graph-input name and physical axis to its concrete position count.
         Returns {name: [rms per layer]}, or {name: [(rms, rho) per layer]} with ``with_rho``."""
-        ctx = replace(self.ctx, seq_len=seq_len, notes={})
+        ctx = replace(self.ctx, seq_len=seq_len, position_extents=position_extents, notes={})
         state: dict[Tensor, Moments] = {}
         out: dict[str, list] = {}
 
@@ -230,11 +233,11 @@ class GraphModel(torch.nn.Module):
         self._walk(run, state)
         return out
 
-    def unit_op_scales(self, seq_len: int) -> dict[tuple[Op, int], float]:
+    def unit_op_scales(self, seq_len: int, position_extents=None) -> dict[tuple[Op, int], float]:
         """Unit scaling's op constants: divide the output of each op with a unit-scaling constant (per layer)
         by its predicted init RMS, correlations across positions included, so it starts at unit scale."""
         self.op_scale = {}
-        self.predicted_rms(seq_len, make_unit=True)
+        self.predicted_rms(seq_len, make_unit=True, position_extents=position_extents)
         return self.op_scale
 
     @staticmethod

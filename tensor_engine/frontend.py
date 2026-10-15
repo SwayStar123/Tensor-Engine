@@ -1818,11 +1818,12 @@ class _Builder:
         scores = self.g.contract(q, k, over=over, name=prefix + "_scores", scale=self.factor(*scales))
         scores.producer.attrs["base_factor"] = float(scales[0])
         probs = self.g.softmax(scores, prefix + "_probs", mask="causal" if causal else "none")
+        key_count = probs.producer.attrs.get("position_count")
         probs = PRIMITIVES["dropout"].dropped(
             self, n, Value(probs, []), dropout, training, "coordinate", prefix + "_probs_drop").tensor
         if attention_layout and any(rate != 0 for rate in dropout):
             probs.producer.attrs["attention_layout"] = True
-        return Value(self.g.attend(probs, v, output_name), axes), probs
+        return Value(self.g.attend(probs, v, output_name, key_count=key_count), axes), probs
 
     def multihead_attention(self, n, mod):
         """Packed attention as projections, shared attention primitives, and an output projection."""
@@ -1835,12 +1836,16 @@ class _Builder:
         need_weights = bool(option("need_weights", 4, True))
         average_weights = bool(option("average_attn_weights", 6, True))
         if need_weights and average_weights:
-            raise FrontendError(f"{n.target}: averaged nn.MultiheadAttention weights require feature-axis reduction")
+            raise FrontendError(f"{n.target}: averaged nn.MultiheadAttention weights require a "
+                                "feature-reduction output rule")
         if option("key_padding_mask", 3, None) is not None:
             raise FrontendError(f"{n.target}: nn.MultiheadAttention key_padding_mask is data-dependent; "
                                 "its visible-key scaling law is not represented")
         attn_mask = option("attn_mask", 5, None)
         causal = bool(option("is_causal", 7, False))
+        if attn_mask is not None and (mod.bias_k is not None or mod.bias_v is not None or mod.add_zero_attn):
+            raise FrontendError(f"{n.target}: nn.MultiheadAttention attn_mask with appended key/value positions "
+                                "requires rectangular mask semantics")
         if attn_mask is not None:
             masks = [r[attn_mask.name] if isinstance(attn_mask, fx.Node) else attn_mask for r in self.records]
             def causal_mask(mask):
@@ -1852,8 +1857,8 @@ class _Builder:
                 return torch.all(mask[forbidden] == float("-inf")) and torch.all(mask[~forbidden] == 0)
             if not causal or not all(causal_mask(mask) for mask in masks):
                 raise FrontendError(f"{n.target}: only a standard causal attn_mask with is_causal=True is supported")
-        if mod.bias_k is not None or mod.bias_v is not None or mod.add_zero_attn:
-            raise FrontendError(f"{n.target}: unsupported nn.MultiheadAttention projection configuration")
+        if (mod.bias_k is None) != (mod.bias_v is None):
+            raise FrontendError(f"{n.target}: nn.MultiheadAttention requires bias_k and bias_v together")
         inputs = [self.val(node) for node in n.args[:3]]
         trace_nodes = [self.traced.tensor_nodes[value.tensor.name] for value in inputs]
         expected = ["batch", "pos", "feat"] if mod.batch_first else ["pos", "batch", "feat"]
@@ -1872,7 +1877,7 @@ class _Builder:
         packed = self.dim(*(3 * m[n.target].embed_dim for m in self.modules))
         heads = self.dim(*(m[n.target].num_heads for m in self.modules))
         head_dim = self.dim(*(m[n.target].head_dim for m in self.modules))
-        pieces = []
+        projected = []
         projection_weights = ((mod.in_proj_weight,) * 3 if not separate else
                               (mod.q_proj_weight, mod.k_proj_weight, mod.v_proj_weight))
         for i, (source, label, weight) in enumerate(zip(inputs, "qkv", projection_weights)):
@@ -1892,8 +1897,37 @@ class _Builder:
             part = (self.g.slice(y, (model_dim,), f"{n.name}_{label}_slice",
                                  {0: (Fraction(i, 3), Fraction(i + 1, 3))})
                     if not separate else y)
-            pieces.append(self.g.reshape(part, (heads, head_dim), f"{n.name}_{label}_heads"))
-        q, k, v = pieces
+            projected.append(part)
+        q, k, v = [self.g.reshape(part, (heads, head_dim), f"{n.name}_{label}_heads")
+                   for part, label in zip(projected, "qkv")]
+
+        key_axis = key.axes[1]
+
+        def append_position(source, flat, axis, label, parameter=None):
+            token = self.g.slice(flat, (model_dim,), f"{n.name}_{label}_token_source",
+                                 position_index=(1, slice(0, 1)))
+            token = self.g.zero(token, f"{n.name}_{label}_zero")
+            if parameter is not None:
+                parameter_name = f"{n.target}.bias_{label}"
+                self.record_param(parameter_name, parameter)
+                self.traced.parameter_layouts[parameter_name] = "broadcast"
+                token = self.g.bias(token, parameter_name, dims=(model_dim,), zero_init=self.is_zero(parameter_name))
+                batch_counts = tuple(self.shapes(node)[0][0 if mod.batch_first else 1] for node in n.args[:1])
+                token.producer.attrs["uses"] = self.factor(*batch_counts)
+            token = self.g.reshape(token, (heads, head_dim), f"{n.name}_{label}_token_heads")
+            extent = axis.runtime_position or self.sizes(n.args[1], 1 if mod.batch_first else 0)[0]
+            extent = ("add", extent, 1)
+            output = self.g.concat([source, token], (heads, head_dim), f"{n.name}_{label}_append",
+                                   along="positions", source_extent=extent)
+            return output, replace(axis, runtime_position=extent, source_extent=extent)
+
+        if mod.bias_k is not None:
+            k, key_axis = append_position(k, projected[1], key_axis, "k", mod.bias_k)
+            v, _ = append_position(v, projected[2], key.axes[1], "v", mod.bias_v)
+        if mod.add_zero_attn:
+            previous = key_axis
+            k, key_axis = append_position(k, projected[1], previous, "k_zero")
+            v, _ = append_position(v, projected[2], previous, "v_zero")
         scales = tuple(1 / math.sqrt(m[n.target].head_dim) for m in self.modules)
         attended, probs = self.attention(
             n, q, k, v, head_dim, x.axes[:-1] + [Axis("feat", heads), Axis("feat", head_dim)], scales,
@@ -1914,7 +1948,7 @@ class _Builder:
         if need_weights:
             weights_tensor = self.g.reshape(probs, (heads,), n.name + "_weights", order=(0, 3, 1, 2))
             weights = Value(weights_tensor,
-                            [x.axes[0], Axis("feat", heads), x.axes[1], key.axes[1]],
+                            [x.axes[0], Axis("feat", heads), x.axes[1], key_axis],
                             physical_axes=["batch", "feat", "pos", "pos"])
         return (result, weights)
 

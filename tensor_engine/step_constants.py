@@ -455,12 +455,16 @@ class StepContext:
         """K: the independent uses of an op's parameter per step, batch x positions (every activation has a position axis)."""
         return float(self.batch * self.seq_len)
 
-    def uses_of(self, x: Stat) -> Uses:
+    def uses_of(self, x: Stat, positions: int | None = None) -> Uses:
         """The correlation structure of a tensor's uses: its own, or equicorrelated from its ``rho`` / ``rho_across``."""
+        positions = self.seq_len if positions is None else positions
         if x.uses is not None:
+            if x.uses.within.shape != (positions, positions):
+                raise ValueError(f"use correlation has shape {x.uses.within.shape}; expected "
+                                 f"({positions}, {positions}) for this position axis")
             return x.uses
         across = x.rho if x.rho_across is None else x.rho_across
-        return Uses(equicorrelated(self.seq_len, x.rho), across)
+        return Uses(equicorrelated(positions, x.rho), across)
 
     def pair_correlation(self, x: Stat) -> float:
         """The average correlation of a tensor's values over two distinct uses of the batch: within one sequence for the fraction
@@ -883,7 +887,8 @@ class StepConstants:
 
 def step_constants(model, optimizer, *, batch: int = 1, seq_len: int = 1, data: DataLaw | None = None,
                    probe: SpectralProbe | None = None, base_lr: float = 1.0,
-                   input_stats: Mapping[str, Stat] | None = None) -> StepConstants:
+                   input_stats: Mapping[str, Stat] | None = None,
+                   position_extents: Mapping[tuple[str, int], int] | None = None) -> StepConstants:
     """The first step of a `GraphModel`'s parameters under an engine optimizer descriptor, composed from the
     primitives' and transforms' rules (module docstring). ``batch``, ``seq_len``: the sequences and positions of the
     batch the gradient is summed over (loss summed over positions, averaged over the batch, as `validate.measure`);
@@ -893,7 +898,8 @@ def step_constants(model, optimizer, *, batch: int = 1, seq_len: int = 1, data: 
     (`assumptions.SpectralProbe`), which spectral transforms read for validation-only diagnostics; default flat.
     Group constants always use the unprobed theory. Dense inputs default to independent zero-mean Gaussian coordinates
     with their encoding's RMS; ``input_stats`` supplies named input moments and correlations instead. These laws are
-    reported in ``stated``. Output scaling of ops that publish prediction metadata is rejected until that metadata
+    reported in ``stated``. ``position_extents`` maps a graph-input name and physical axis to its concrete position
+    count. Output scaling of ops that publish prediction metadata is rejected until that metadata
     can represent the scale. Shared parameters across depth are unsupported until their joint gradient laws are composed."""
     from .primitives import of
     from .torch_model import param_groups
@@ -902,7 +908,7 @@ def step_constants(model, optimizer, *, batch: int = 1, seq_len: int = 1, data: 
     graph = model.graph
     if graph.depth_tied:
         raise NotImplementedError("first-step constants for depth-tied parameters require aggregation of shared-use gradient laws")
-    ctx = replace(model.ctx, seq_len=seq_len, notes={})
+    ctx = replace(model.ctx, seq_len=seq_len, position_extents=position_extents, notes={})
     data = data or DataLaw()
     if data.transitions is not None:
         raise NotImplementedError("first-step constants of a Markov data law: its targets depend on the inputs")
@@ -1010,8 +1016,9 @@ def step_constants(model, optimizer, *, batch: int = 1, seq_len: int = 1, data: 
                                  logit_moment(g, classes) if g.mixed else 1.0)
     reported_inputs = {t.name: stat for t, stat in inputs.items()
                        if not ENCODINGS[t.encoding].selects or t.name in input_stats}
-    theory = None if probe is None else step_constants(model, optimizer, batch=batch, seq_len=seq_len, data=data,
-                                                       base_lr=base_lr, input_stats=input_stats)
+    theory = None if probe is None else step_constants(
+        model, optimizer, batch=batch, seq_len=seq_len, data=data, base_lr=base_lr, input_stats=input_stats,
+        position_extents=position_extents)
     return StepConstants(out, forward, backward, loss_ms, batch, seq_len, classes, data, reported_inputs,
                          probe is not None, theory, overridden_inputs=frozenset(input_stats))
 

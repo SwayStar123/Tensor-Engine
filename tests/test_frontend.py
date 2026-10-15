@@ -21,6 +21,8 @@ from tensor_engine.model_zoo.hdit import HDiT
 from tensor_engine.model_zoo.torch_models import CNN, GPT, MLP
 from tensor_engine.param_geometry import param_geometry
 from tensor_engine.primitives import of
+from tensor_engine.primitives.base import evaluate_position_count
+from tensor_engine.primitives.softmax import softmax_forward_energy
 from tensor_engine.primitives.grouped import grouped_linear
 
 n = lambda p: Mono.of(width=p)  # noqa: E731
@@ -733,9 +735,117 @@ def test_multihead_attention_rejects_averaged_returned_weights_precisely():
         def forward(self, x):
             return self.attn(x, x, x, need_weights=True)
 
-    with pytest.raises(FrontendError, match="averaged.*weights require feature-axis reduction"):
+    with pytest.raises(FrontendError, match="averaged.*weights require a feature-reduction output rule"):
         trace(Attention, lambda model: (torch.randn(2, 3, model.attn.embed_dim),),
               (8, 16), {"x": "BTF"})
+
+
+@pytest.mark.parametrize("option, appended", [("bias", 1), ("zero", 1), ("both", 2)])
+@pytest.mark.parametrize("batch_first", [True, False])
+def test_multihead_attention_appended_key_value_positions_execute(option, appended, batch_first):
+    class Attention(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.attn = nn.MultiheadAttention(
+                width, 2, batch_first=batch_first, add_bias_kv=option in ("bias", "both"),
+                add_zero_attn=option in ("zero", "both"))
+
+        def forward(self, q, source):
+            return self.attn(q, source, source, need_weights=True, average_attn_weights=False)
+
+    def example(model, query_len=3, source_len=5):
+        shape = lambda length: ((2, length, model.attn.embed_dim) if batch_first else
+                                (length, 2, model.attn.embed_dim))
+        return torch.randn(shape(query_len)), torch.randn(shape(source_len))
+
+    layout = "BTF" if batch_first else "TBF"
+    traced = trace(Attention, example, (8, 16), {"q": layout, "source": layout})
+    for width in (8, 16):
+        model = Attention(width)
+        inputs = example(model, 4, 6)
+        gm = _symbolic_trace(model, inputs)
+        recorder = _Recorder(gm)
+        recorder.run(*inputs)
+        _check_graph(traced, model, inputs, gm, recorder.values, traced.ratios(width))
+    attention_ops = [op for op in traced.graph.ops if op.kind in ("contract", "softmax", "attend")]
+    extents = {("q", 1 if batch_first else 0): 3, ("source", 1 if batch_first else 0): 5}
+    keys = 5 + appended
+    with pytest.raises(ValueError, match="concrete extent for input 'source' axis"):
+        evaluate_position_count(attention_ops[0].attrs["position_count"], 3)
+    assert [(op.kind, evaluate_position_count(op.attrs["position_count"], 3, extents))
+            for op in attention_ops] == [("contract", keys), ("softmax", keys), ("attend", keys)]
+    assert softmax_forward_energy(3, 0.0, "none", keys) == pytest.approx(1 / keys)
+    from tensor_engine.step_constants import Stat
+    from tensor_engine.use_kernels import Uses, equicorrelated
+
+    softmax_op = next(op for op in attention_ops if op.kind == "softmax")
+    contract_op = next(op for op in attention_ops if op.kind == "contract")
+    attend_op = next(op for op in attention_ops if op.kind == "attend")
+
+    class StepContext:
+        seq_len = 3
+        ctx = type("Context", (), {
+            "notes": {softmax_op.output: (0.0, "none")},
+            "position_extents": extents,
+            "factor": staticmethod(lambda op: 1.0),
+            "numel": staticmethod(lambda dims: 1),
+        })()
+
+        @staticmethod
+        def uses_of(stat, positions=3):
+            return stat.uses or Uses(equicorrelated(positions, stat.rho), stat.rho_across or stat.rho)
+
+    score_grad = of(softmax_op).first_step(softmax_op, [], None, StepContext).backward(Stat(1.0))[0]
+    assert score_grad.rms ** 2 == pytest.approx((keys - 1) / keys ** 2)
+    _, key_grad = of(contract_op).first_step(
+        contract_op, [Stat(1.0), Stat(1.0)], None, StepContext).backward(Stat(1.0, rows_sum_zero=True))
+    assert key_grad.uses.within.shape == (keys, keys)
+    assert key_grad.uses.mean == pytest.approx(-1 / (keys - 1))
+    query_uses = Uses(equicorrelated(3, 0.0), 0.0)
+    _, value_grad = of(attend_op).first_step(
+        attend_op, [Stat(1 / keys), Stat(1.0)], None, StepContext).backward(Stat(1.0, uses=query_uses))
+    assert value_grad.rms ** 2 == pytest.approx(3 / keys ** 2)
+    if option in ("bias", "both"):
+        token_biases = [op for op in traced.graph.ops
+                        if op.kind == "bias" and op.param.name in ("attn.bias_k", "attn.bias_v")]
+        assert [op.param.name for op in token_biases] == ["attn.bias_k", "attn.bias_v"]
+        assert all(op.param.out_dims == op.output.dims for op in token_biases)
+
+
+@pytest.mark.parametrize("option", ["bias", "zero"])
+def test_multihead_attention_rejects_mask_with_appended_positions(option):
+    class Attention(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.attn = nn.MultiheadAttention(width, 2, batch_first=True, add_bias_kv=option == "bias",
+                                              add_zero_attn=option == "zero")
+            self.register_buffer("mask", torch.zeros(3, 3))
+
+        def forward(self, x):
+            return self.attn(x, x, x, need_weights=False, attn_mask=self.mask, is_causal=True)[0]
+
+    with pytest.raises(FrontendError, match="attn_mask with appended key/value positions requires rectangular"):
+        trace(Attention, lambda model: (torch.randn(2, 3, model.attn.embed_dim),), (8, 16), {"x": "BTF"})
+
+
+def test_multihead_attention_returned_weights_preserve_appended_key_axis_when_sliced():
+    class Attention(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.attn = nn.MultiheadAttention(width, 2, batch_first=True, add_bias_kv=True, add_zero_attn=True)
+
+        def forward(self, x):
+            _, weights = self.attn(x, x, x, need_weights=True, average_attn_weights=False)
+            return weights.flatten(2, 3)
+
+    traced = trace(Attention, lambda model: (torch.randn(2, 3, model.attn.embed_dim),),
+                   (8, 16), {"x": "BTF"})
+    model = Attention(8)
+    inputs = (torch.randn(2, 5, 8),)
+    gm = _symbolic_trace(model, inputs)
+    recorder = _Recorder(gm)
+    recorder.run(*inputs)
+    _check_graph(traced, model, inputs, gm, recorder.values, traced.ratios(8))
 
 
 @pytest.mark.parametrize("batch_first", [True, False])

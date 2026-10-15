@@ -242,6 +242,10 @@ class Primitive:
         probabilities take it as their ``keys`` when not given (`Graph.softmax`, `Graph.attend`)."""
         return None
 
+    def position_count(self, op: Op):
+        """Finite expression for the output's key-position count, when the op defines one."""
+        return op.attrs.get("position_count")
+
     def own_through(self, op: Op, ins: list, fwd: dict, scales: dict, ctx) -> Any:
         """Scale of an own (source-row) component through the op (`solve._own_component_issues`), given the inputs'
         own components ``ins`` (None: absent) and forward scales ``fwd``; None: dropped. The default drops it (a
@@ -405,6 +409,38 @@ def visible_keys(t) -> "Mono | None":
     """The visible-key count of a pairwise tensor from its producer (`Primitive.visible_keys`), or None."""
     from . import of
     return None if t.producer is None else of(t.producer).visible_keys(t.producer)
+
+
+def position_count(t):
+    from . import of
+    return None if t.producer is None else of(t.producer).position_count(t.producer)
+
+
+def evaluate_position_count(expr, seq_len: int, extents=None) -> int:
+    if expr is None:
+        return seq_len
+    if isinstance(expr, int):
+        return expr
+    kind, *args = expr
+    if kind == "input":
+        key = (args[0], args[1])
+        if extents is None or key not in extents:
+            raise ValueError(f"position count requires concrete extent for input {args[0]!r} axis {args[1]}")
+        return extents[key]
+    if kind == "slice":
+        size = evaluate_position_count(args[0], seq_len, extents)
+        return len(range(size)[slice(*args[1:])])
+    values = [evaluate_position_count(arg, seq_len, extents) for arg in args]
+    if kind == "add":
+        return sum(values)
+    if kind == "mul":
+        result = 1
+        for value in values:
+            result *= value
+        return result
+    if kind == "floordiv":
+        return values[0] // values[1]
+    raise ValueError(f"unknown position-count expression {expr!r}")
 
 
 def mix(a: Moments, b: Moments) -> Moments:
