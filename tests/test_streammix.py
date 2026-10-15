@@ -123,7 +123,7 @@ def test_hyper_residual_derived_multiplier_and_depth_rules():
         d = derive_for(conformance_graph(), opt)
         assert d.issues == [] and d.factors["res"] == Mono.of(depth=-1)
         assert d.params["W_res"].sigma == Mono.of(depth="-1/2", width=-1)
-        assert d.params["W_res"].mu == Mono.of(depth="-1/2", width=-1)
+        assert d.params["W_res"].mu == Mono.of(depth=-1, width=-1)
         assert d.params["W_down"].sigma == Mono.of(width="-1/2")            # the branch keeps its width rules
         assert d.params["W_post"].mu == Mono.of(width=-1)                   # the write vector: no depth exponent
     d = derive_for(conformance_graph(), ADAM, init_independent_of=("depth",))
@@ -376,8 +376,8 @@ def test_mhc_derives_without_issues(opt):
     # 1/width init); one matrix for the read, write and mixing coefficients, so the mixing's depth exponents land on
     # its gate alpha_res and static bias (the mixing's change acts on the streams' deviation, summed over depth)
     assert r["h.0.hc_attn.fn.weight"].init_std == n(-1)
-    assert d.params["h.0.hc_attn.alpha_res"].sigma == Mono.of(depth="-1/2")
-    assert d.params["h.0.hc_attn.alpha_res"].mu == Mono.of(depth="-1/2")
+    assert d.params["h.0.hc_attn.alpha_res"].sigma == Mono.of(depth=-1)
+    assert d.params["h.0.hc_attn.alpha_res"].mu == Mono.of(depth=-1)
     assert d.params["h.0.hc_mlp.base_res"].mu == Mono.of(depth="-1/2")
     assert d.params["h.0.hc_attn.alpha_post"].mu == Mono() and d.params["h.0.hc_attn.alpha_pre"].mu == Mono()
 

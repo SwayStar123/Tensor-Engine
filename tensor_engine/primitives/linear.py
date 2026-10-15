@@ -134,9 +134,10 @@ class Linear(Primitive):
         if ctx.channel == rules.Channel.SHARED and random is not None:
             ctx.emit(rules.Channel.LOCAL, random)    # a random W rotates a shared change into a local one
             random = None
+        grown = [rules._sum(p.grown, u, dx) for u in updates]
+        acted = rules.parameter_dx_terms(ctx, rules._keep(random), rules._keep(*grown))
         return rules._keep(*(rules._sum(mu, u, x) for u in updates),           # dW @ x
-                           random,
-                           *(rules._sum(p.grown, u, dx) for u in updates))     # grown part of W @ dx: aligned
+                           *acted)                                             # parameter map acting on dx
 
     def backward(self, op, xs, g, p, factor, a):
         fi, fo = read_fans(op)

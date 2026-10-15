@@ -60,20 +60,21 @@ class ShortConv(Primitive):
         a = ctx.assumptions
         taps, dx = op.attrs["kernel"].size, dxs[0]
         aligned = 0 if a.activation_alignment == Coherence.ALIGNED else 1
-        terms = []
+        init = []
         if dx is not None and p.sigma is not None:
             # random taps on a change of the window: the CLT term for the part independent of the taps, and for the
             # part built by backprop through them (`Propagation`, relative size ``share``) Cauchy-Schwarz, as a matrix
             # by its operator norm
             share = rules.built_share(a, op)
-            terms.append(SHORTCONV_WINDOW.exponent(sigma=p.sigma, taps=taps, x=dx)[1])
+            init.append(SHORTCONV_WINDOW.exponent(sigma=p.sigma, taps=taps, x=dx)[1])
             if share is not None:
-                terms.append(SHORTCONV_WINDOW.exponent(sigma=p.sigma, taps=taps, x=dx + share)[0])
+                init.append(SHORTCONV_WINDOW.exponent(sigma=p.sigma, taps=taps, x=dx + share)[0])
+        terms = []
         if p.mu is not None:       # the taps' update on the window it was built from
             terms.append(SHORTCONV_WINDOW.exponent(sigma=p.mu, taps=taps, x=xs[0])[aligned])
-        if dx is not None and p.grown is not None:
-            terms.append(SHORTCONV_WINDOW.exponent(sigma=p.grown, taps=taps, x=dx)[aligned])
-        return terms
+        grown = ([] if dx is None or p.grown is None else
+                 [SHORTCONV_WINDOW.exponent(sigma=p.grown, taps=taps, x=dx)[aligned]])
+        return terms + rules.parameter_dx_terms(ctx, init, grown)
 
     def backward(self, op, xs, g, p, factor, a):
         taps = op.attrs["kernel"].size
