@@ -1,6 +1,7 @@
 """PyTorch frontend: ordinary nn.Modules traced at two widths and turned into engine graphs."""
 import copy
 import math
+import re
 from dataclasses import replace
 from fractions import Fraction
 
@@ -21,6 +22,7 @@ from tensor_engine.model_zoo.hdit import HDiT
 from tensor_engine.model_zoo.torch_models import CNN, GPT, MLP
 from tensor_engine.param_geometry import param_geometry
 from tensor_engine.primitives import of
+from tensor_engine.primitives.base import evaluate_position_count
 from tensor_engine.primitives.grouped import grouped_linear
 
 n = lambda p: Mono.of(width=p)  # noqa: E731
@@ -664,6 +666,9 @@ def test_multihead_attention_need_weights_false(batch_first):
     traced = trace(Attention, example, widths=None,
                    axes={"width": (8, 16), "batch": (2, 4), "seq": (3, 12)}, layouts={"x": layout})
     assert not derive(traced.graph).issues
+    attention_ops = [op for op in traced.graph.ops if op.kind in ("contract", "softmax", "attend")]
+    assert [op.kind for op in attention_ops] == ["contract", "softmax", "attend"]
+    assert all("position_count" not in op.attrs for op in attention_ops)
     for name in ("attn.in_proj_weight", "attn.out_proj.weight"):
         op = next(op for op in traced.graph.ops if op.param is not None and op.param.name == name)
         assert op.attrs["uses"] == Mono.of(batch=1, seq=1)
@@ -733,9 +738,117 @@ def test_multihead_attention_rejects_averaged_returned_weights_precisely():
         def forward(self, x):
             return self.attn(x, x, x, need_weights=True)
 
-    with pytest.raises(FrontendError, match="averaged.*weights require feature-axis reduction"):
+    with pytest.raises(FrontendError, match="averaged.*weights require a feature-reduction output rule"):
         trace(Attention, lambda model: (torch.randn(2, 3, model.attn.embed_dim),),
               (8, 16), {"x": "BTF"})
+
+
+@pytest.mark.parametrize("option, appended", [("bias", 1), ("zero", 1), ("both", 2)])
+@pytest.mark.parametrize("batch_first", [True, False])
+def test_multihead_attention_appended_key_value_positions_execute(option, appended, batch_first):
+    class Attention(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.attn = nn.MultiheadAttention(
+                width, 2, batch_first=batch_first, add_bias_kv=option in ("bias", "both"),
+                add_zero_attn=option in ("zero", "both"))
+
+        def forward(self, q, source):
+            return self.attn(q, source, source, need_weights=True, average_attn_weights=False)
+
+    def example(model, query_len=3, source_len=5):
+        shape = lambda length: ((2, length, model.attn.embed_dim) if batch_first else
+                                (length, 2, model.attn.embed_dim))
+        return torch.randn(shape(query_len)), torch.randn(shape(source_len))
+
+    layout = "BTF" if batch_first else "TBF"
+    traced = trace(Attention, example, (8, 16), {"q": layout, "source": layout})
+    for width in (8, 16):
+        model = Attention(width)
+        inputs = example(model, 4, 6)
+        gm = _symbolic_trace(model, inputs)
+        recorder = _Recorder(gm)
+        recorder.run(*inputs)
+        _check_graph(traced, model, inputs, gm, recorder.values, traced.ratios(width))
+    attention_ops = [op for op in traced.graph.ops if op.kind in ("contract", "softmax", "attend")]
+    extents = {("q", 1 if batch_first else 0): 3, ("source", 1 if batch_first else 0): 5}
+    keys = 5 + appended
+    with pytest.raises(ValueError, match="concrete extent for input 'source' axis"):
+        evaluate_position_count(attention_ops[0].attrs["position_count"], 3)
+    assert [(op.kind, evaluate_position_count(op.attrs["position_count"], 3, extents))
+            for op in attention_ops] == [("contract", keys), ("softmax", keys), ("attend", keys)]
+    from tensor_engine.step_constants import Stat
+    from tensor_engine.use_kernels import Uses, equicorrelated
+
+    softmax_op = next(op for op in attention_ops if op.kind == "softmax")
+    contract_op = next(op for op in attention_ops if op.kind == "contract")
+    attend_op = next(op for op in attention_ops if op.kind == "attend")
+
+    class StepContext:
+        seq_len = 3
+        ctx = type("Context", (), {
+            "notes": {softmax_op.output: (0.0, "none")},
+            "position_extents": extents,
+            "factor": staticmethod(lambda op: 1.0),
+            "numel": staticmethod(lambda dims: 1),
+        })()
+
+        @staticmethod
+        def uses_of(stat, positions=3):
+            return stat.uses or Uses(equicorrelated(positions, stat.rho), stat.rho_across or stat.rho)
+
+    score_grad = of(softmax_op).first_step(softmax_op, [], None, StepContext).backward(Stat(1.0))[0]
+    assert score_grad.rms ** 2 == pytest.approx((keys - 1) / keys ** 2)
+    _, key_grad = of(contract_op).first_step(
+        contract_op, [Stat(1.0), Stat(1.0)], None, StepContext).backward(Stat(1.0, rows_sum_zero=True))
+    assert key_grad.uses.within.shape == (keys, keys)
+    assert key_grad.uses.mean == pytest.approx(-1 / (keys - 1))
+    query_uses = Uses(equicorrelated(3, 0.0), 0.0)
+    _, value_grad = of(attend_op).first_step(
+        attend_op, [Stat(1 / keys), Stat(1.0)], None, StepContext).backward(Stat(1.0, uses=query_uses))
+    assert value_grad.rms ** 2 == pytest.approx(3 / keys ** 2)
+    if option in ("bias", "both"):
+        token_biases = [op for op in traced.graph.ops
+                        if op.kind == "bias" and op.param.name in ("attn.bias_k", "attn.bias_v")]
+        assert [op.param.name for op in token_biases] == ["attn.bias_k", "attn.bias_v"]
+        assert all(op.param.out_dims == op.output.dims for op in token_biases)
+
+
+@pytest.mark.parametrize("option", ["bias", "zero"])
+def test_multihead_attention_rejects_mask_with_appended_positions(option):
+    class Attention(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.attn = nn.MultiheadAttention(width, 2, batch_first=True, add_bias_kv=option == "bias",
+                                              add_zero_attn=option == "zero")
+            self.register_buffer("mask", torch.zeros(3, 3, dtype=torch.bool))   # all visible: the classifier accepts it
+
+        def forward(self, x):
+            return self.attn(x, x, x, need_weights=False, attn_mask=self.mask)[0]
+
+    with pytest.raises(FrontendError, match=re.escape("nn.MultiheadAttention attn_mask or is_causal with appended "
+                                                      "key/value positions requires rectangular mask semantics")):
+        trace(Attention, lambda model: (torch.randn(2, 3, model.attn.embed_dim),), (8, 16), {"x": "BTF"})
+
+
+def test_multihead_attention_returned_weights_preserve_appended_key_axis_when_sliced():
+    class Attention(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.attn = nn.MultiheadAttention(width, 2, batch_first=True, add_bias_kv=True, add_zero_attn=True)
+
+        def forward(self, x):
+            _, weights = self.attn(x, x, x, need_weights=True, average_attn_weights=False)
+            return weights.flatten(2, 3)
+
+    traced = trace(Attention, lambda model: (torch.randn(2, 3, model.attn.embed_dim),),
+                   (8, 16), {"x": "BTF"})
+    model = Attention(8)
+    inputs = (torch.randn(2, 5, 8),)
+    gm = _symbolic_trace(model, inputs)
+    recorder = _Recorder(gm)
+    recorder.run(*inputs)
+    _check_graph(traced, model, inputs, gm, recorder.values, traced.ratios(8))
 
 
 @pytest.mark.parametrize("batch_first", [True, False])
@@ -2187,13 +2300,310 @@ class MaskedAttention(nn.Module):
         return self.head(F.scaled_dot_product_attention(q, k, v, attn_mask=self.mask))
 
 
-def test_sdpa_softmax_mask_follows_is_causal():
+def test_sdpa_softmax_mask_follows_is_causal_and_fixed_mask():
     masks = lambda t: {op.attrs["mask"] for op in t.graph.ops if op.kind == "softmax"}   # noqa: E731
     assert masks(trace(GPT, TOKENS, (32, 64), {"idx": "BT"})) == {"causal"}               # is_causal=True
     images = lambda m: (torch.randn(2, 3, 32, 32), torch.randn(2, 1))                      # noqa: E731
     assert masks(trace(HDiT, images, (32, 64), {"x": "BCHW", "c_noise": "BF"}, check=False)) == {"none"}
-    with pytest.raises(FrontendError, match="attn_mask"):
-        trace(MaskedAttention, TOKENS, (32, 64), {"idx": "BT"})
+    masked = trace(MaskedAttention, TOKENS, (32, 64), {"idx": "BT"})
+    assert masks(masked) == {"causal"}
+
+    class NearCausal(MaskedAttention):
+        def __init__(self, width):
+            super().__init__(width)
+            self.mask[0, 1] = True
+
+    with pytest.raises(FrontendError, match="fixed attention mask has no derivable visible-key scaling law"):
+        trace(NearCausal, TOKENS, (32, 64), {"idx": "BT"})
+
+
+@pytest.mark.parametrize("frontend", ["sdpa", "mha"])
+@pytest.mark.parametrize("growing_window", [False, True])
+@pytest.mark.parametrize("mask_dtype", [torch.bool, torch.float32])
+@pytest.mark.parametrize("visibility", ["full", "causal", "sliding"])
+def test_fixed_attention_masks_execute_at_changed_extents(frontend, growing_window, mask_dtype, visibility):
+    if visibility != "sliding" and growing_window:
+        pytest.skip("only sliding visibility has a window")
+
+    def mask_value(allowed, true_means_visible):
+        if mask_dtype == torch.bool:
+            return allowed if true_means_visible else ~allowed
+        return torch.zeros_like(allowed, dtype=mask_dtype).masked_fill(~allowed, float("-inf"))
+
+    class SDPA(nn.Module):
+        def __init__(self, width, query, key, window):
+            super().__init__()
+            self.q_proj = nn.Linear(width, width)
+            self.k_proj = nn.Linear(width, width)
+            self.v_proj = nn.Linear(width, width)
+            self.query, self.key = query, key
+            q = torch.arange(query)[:, None]
+            k = torch.arange(key)[None, :]
+            allowed = {"full": torch.ones(query, key, dtype=torch.bool),
+                       "causal": k <= q,
+                       "sliding": (k <= q) & (q - k < window)}[visibility]
+            self.register_buffer("mask", mask_value(allowed, True)[None])
+
+        def forward(self, query, memory):
+            q = self.q_proj(query)
+            k = self.k_proj(memory)
+            v = self.v_proj(memory)
+            return F.scaled_dot_product_attention(q, k, v, attn_mask=self.mask)
+
+    class MHA(nn.Module):
+        def __init__(self, width, query, key, window):
+            super().__init__()
+            self.attn = nn.MultiheadAttention(width, 2, batch_first=True)
+            self.query, self.key = query, key
+            q = torch.arange(query)[:, None]
+            k = torch.arange(key)[None, :]
+            allowed = {"full": torch.ones(query, key, dtype=torch.bool),
+                       "causal": k <= q,
+                       "sliding": (k <= q) & (q - k < window)}[visibility]
+            self.register_buffer("mask", mask_value(allowed, False))
+
+        def forward(self, query, memory):
+            return self.attn(query, memory, memory, attn_mask=self.mask, need_weights=False)[0]
+
+    model_type = SDPA if frontend == "sdpa" else MHA
+    width = lambda model: model.q_proj.in_features if frontend == "sdpa" else model.attn.embed_dim  # noqa: E731
+    example = lambda model: (torch.randn(2, model.query, width(model)),  # noqa: E731
+                             torch.randn(2, model.key, width(model)))
+    axes = {"width": (8, 16), "query": (6, 12), "key": (16, 32)}    # every build (one-axis probes too) has queries <= keys
+    if visibility == "causal":                      # causal rows need queries <= keys under one scaling law
+        axes = {"width": (8, 16), "length": (3, 6)}
+        build = lambda width, length: model_type(width, length, 2 * length, 2)  # noqa: E731
+    elif growing_window:
+        axes["window"] = (2, 4)
+        build = model_type
+    else:
+        build = lambda width, query, key: model_type(width, query, key, 2)
+    traced = trace(build, example, widths=None, axes=axes,
+                   layouts={"query": "BTF", "memory": "BTF"})
+
+    expected_keys = (Mono.of(window=1) if growing_window else
+                     Mono.of(length=1) if visibility == "causal" else
+                     Mono.of(key=1) if visibility == "full" else Mono())
+    ops = {kind: next(op for op in traced.graph.ops if op.kind == kind)
+           for kind in ("contract", "softmax", "attend")}
+    if visibility == "sliding":
+        ops["keymask"] = next(op for op in traced.graph.ops if op.kind == "keymask")
+    for kind in ops:
+        assert ops[kind].attrs["keys"] == expected_keys
+    assert ops["softmax"].attrs["mask"] == ("causal" if visibility == "causal" else "none")
+    if visibility == "sliding":
+        count = ops["keymask"].attrs["count"]
+        assert count.size == expected_keys if growing_window else count == 2
+    if frontend == "sdpa":
+        coefficients = derive(traced.graph)
+        assert coefficients.forward[ops["softmax"].output.name] == -expected_keys
+        assert coefficients.grad[ops["contract"].output.name].get("window") == -expected_keys.get("window")
+        assert coefficients.forward[ops["attend"].output.name].get("window") == -expected_keys.get("window") / 2
+
+    configs = [{"width": 8, "query": 6, "key": 16},
+               {"width": 16, "query": 12, "key": 32}]
+    if visibility == "causal":
+        configs = [{"width": 8, "length": 3}, {"width": 16, "length": 6}]
+    if growing_window:
+        configs[0]["window"], configs[1]["window"] = 2, 4
+    for config in configs:
+        model = build(**config)
+        inputs = example(model)
+        gm = _symbolic_trace(model, inputs)
+        recorder = _Recorder(gm)
+        recorder.run(*inputs)
+        _check_graph(traced, model, inputs, gm, recorder.values, traced.ratios(config))
+
+
+def test_attention_masks_reject_missing_rules_precisely():
+    class Mask(nn.Module):
+        def __init__(self, width, kind):
+            super().__init__()
+            self.proj = nn.Linear(width, 3 * width)
+            if kind == "irregular":
+                value = torch.eye(5, dtype=torch.bool)
+                value[0, 1] = True
+            elif kind == "bias":
+                value = torch.arange(25, dtype=torch.float32).reshape(5, 5) / 25
+            else:
+                value = None
+            if value is not None:
+                self.register_buffer("mask", value)
+            self.kind = kind
+
+        def forward(self, x):
+            q, k, v = self.proj(x).chunk(3, dim=-1)
+            return F.scaled_dot_product_attention(q, k, v, attn_mask=self.mask)
+
+    class RuntimeMask(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.proj = nn.Linear(width, 3 * width)
+
+        def forward(self, x, mask):
+            q, k, v = self.proj(x).chunk(3, dim=-1)
+            return F.scaled_dot_product_attention(q, k, v, attn_mask=mask)
+
+    example = lambda m: (torch.randn(2, 5, m.proj.in_features),)  # noqa: E731
+    with pytest.raises(FrontendError, match="fixed attention mask has no derivable visible-key scaling law"):
+        trace(lambda width: Mask(width, "irregular"), example, (8, 16), {"x": "BTF"})
+    with pytest.raises(FrontendError, match="finite additive attention bias needs a fixed-table score rule"):
+        trace(lambda width: Mask(width, "bias"), example, (8, 16), {"x": "BTF"})
+    runtime_example = lambda m: (*example(m), torch.ones(5, 5, dtype=torch.bool))  # noqa: E731
+    with pytest.raises(FrontendError, match="runtime attention mask needs a visible-count law"):
+        trace(RuntimeMask, runtime_example, (8, 16), {"x": "BTF", "mask": "TT"})
+
+
+CAUSAL_ROWS = "causal attention needs queries <= keys under one shared scaling law"
+CAUSAL_ROUTES = ["sdpa_flag", "sdpa_mask", "mha_flag", "mha_mask"]
+
+
+class CausalRoute(nn.Module):
+    def __init__(self, route, width, query, key):
+        super().__init__()
+        self.route = route
+        self.width = width
+        self.attn = nn.MultiheadAttention(width, 2, batch_first=True)
+        allowed = torch.arange(key)[None, :] <= torch.arange(query)[:, None]
+        # MHA needs a mask alongside its flag; an all-visible one leaves the flag as the only causal source
+        self.register_buffer("mask", allowed if route == "sdpa_mask" else ~allowed & (route == "mha_mask"))
+
+    def forward(self, query, memory):
+        if self.route.startswith("mha"):
+            flag = self.route == "mha_flag"
+            return self.attn(query, memory, memory, attn_mask=self.mask, is_causal=flag, need_weights=False)[0]
+        if self.route == "sdpa_flag":
+            return F.scaled_dot_product_attention(query, memory, memory, is_causal=True)
+        return F.scaled_dot_product_attention(query, memory, memory, attn_mask=self.mask)
+
+
+def _causal_example(m):
+    return torch.randn(2, m.mask.shape[0], m.width), torch.randn(2, m.mask.shape[1], m.width)
+
+
+@pytest.mark.parametrize("route", CAUSAL_ROUTES)
+def test_rectangular_causal_attention_executes_with_shared_scaling_law(route):
+    build = lambda width, length: CausalRoute(route, width, 3 * length, 5 * length)  # noqa: E731
+    traced = trace(build, _causal_example, widths=None, axes={"width": (8, 16), "length": (1, 2)},
+                   layouts={"query": "BTF", "memory": "BTF"})
+    softmax = next(op for op in traced.graph.ops if op.kind == "softmax")
+    assert softmax.attrs["mask"] == "causal"
+    assert softmax.attrs["keys"] == Mono.of(length=1)
+    for config in ({"width": 8, "length": 1}, {"width": 16, "length": 2}):
+        model = build(**config)
+        inputs = _causal_example(model)
+        gm = _symbolic_trace(model, inputs)
+        recorder = _Recorder(gm)
+        recorder.run(*inputs)
+        _check_graph(traced, model, inputs, gm, recorder.values, traced.ratios(config))
+
+
+@pytest.mark.parametrize("route", CAUSAL_ROUTES)
+@pytest.mark.parametrize("case", ["more_queries_shared_law", "queries_le_keys_independent_laws"])
+def test_causal_attention_rejects_saturated_or_independently_scaled_rows(route, case):
+    if case == "more_queries_shared_law":
+        build, axes = lambda width, length: CausalRoute(route, width, 5 * length, 3 * length), {"length": (1, 2)}  # noqa: E731
+    else:
+        build, axes = lambda width, query, key: CausalRoute(route, width, query, key), {"query": (3, 6), "key": (10, 20)}  # noqa: E731
+    with pytest.raises(FrontendError, match=re.escape(CAUSAL_ROWS)):
+        trace(build, _causal_example, widths=None, axes={"width": (8, 16), **axes},
+              layouts={"query": "BTF", "memory": "BTF"})
+
+
+class ProjectedCausal(nn.Module):
+    def __init__(self, width, length):
+        super().__init__()
+        self.width, self.length = width, length
+        self.q, self.k, self.v = (nn.Linear(width, width) for _ in range(3))
+        self.head = nn.Linear(width, 5)
+
+    def forward(self, query, memory):
+        attended = F.scaled_dot_product_attention(self.q(query), self.k(memory), self.v(memory), is_causal=True)
+        return self.head(attended)
+
+
+def _projected_causal_model(query, key):
+    """`ProjectedCausal` traced with ``query * length`` queries over ``key * length`` keys."""
+    from tensor_engine.torch_model import GraphModel, Shape
+
+    example = lambda m: (torch.randn(2, query * m.length, m.width),  # noqa: E731
+                         torch.randn(2, key * m.length, m.width))
+    traced = trace(ProjectedCausal, example, widths=None, axes={"width": (8, 16), "length": (1, 2)},
+                   layouts={"query": "BTF", "memory": "BTF"})
+    derivation = derive_for(traced.graph, ADAM)
+    base = {name: size for name, size in traced.base_sizes.items() if name in traced.graph.dims}
+    shape = Shape(base, traced.ratios({"width": 8, "length": 1}), {})
+    return GraphModel(traced.graph, derivation, parameterize(derivation, ADAM), shape)
+
+
+def test_rectangular_causal_attention_first_step_is_rejected_precisely():
+    from tensor_engine.step_constants import step_constants
+
+    model_of = _projected_causal_model
+
+    assert step_constants(model_of(3, 3), ADAM, batch=2, seq_len=3).params
+    with pytest.raises(NotImplementedError, match=r"first-step constants of rectangular causal attention "
+                                                  r"\(keys beyond the queries\) are not derived"):
+        step_constants(model_of(3, 5), ADAM, batch=2, seq_len=3)
+
+
+def test_causal_cross_attention_prediction_ignores_keys_beyond_the_queries():
+    def attend_rms(keys):
+        model = _projected_causal_model(3, keys)
+        attend = next(op for op in model.graph.ops if op.kind == "attend")
+        return model.predicted_rms(3, with_rho=True)[attend.output.name]
+    assert attend_rms(5)[0] == pytest.approx(attend_rms(3)[0])
+
+
+class WindowRoute(nn.Module):
+    """sdpa with a sliding-window mask of ``window`` over ``query`` x ``key`` positions."""
+
+    def __init__(self, width, query, key, window=2):
+        super().__init__()
+        self.width = width
+        self.proj = nn.Linear(width, width)
+        rows, cols = torch.arange(query)[:, None], torch.arange(key)[None, :]
+        self.register_buffer("mask", (cols <= rows) & (rows - cols < window))
+
+    def forward(self, query, memory):
+        return F.scaled_dot_product_attention(self.proj(query), memory, memory, attn_mask=self.mask)
+
+
+def _window_example(m):
+    return torch.randn(2, m.mask.shape[0], m.width), torch.randn(2, m.mask.shape[1], m.width)
+
+
+def _window_trace(build, axes):
+    return trace(build, _window_example, widths=None, axes={"width": (8, 16), **axes},
+                 layouts={"query": "BTF", "memory": "BTF"})
+
+
+def test_window_attention_rejects_more_queries_than_keys():
+    # 5 queries vs 4 keys: a milder overshoot than the NaN-producing one, whose visible counts would be wrong
+    with pytest.raises(FrontendError, match=re.escape("sliding-window attention needs queries <= keys")):
+        _window_trace(lambda width, length: WindowRoute(width, 5 * length, 4 * length), {"length": (1, 2)})
+
+
+def test_window_attention_rejects_a_fixed_key_extent_under_growing_queries():
+    with pytest.raises(FrontendError, match="sliding-window mask over a fixed key extent"):
+        _window_trace(lambda width, length: WindowRoute(width, 3 * length, 6), {"length": (1, 2)})
+
+
+def test_window_cross_attention_prediction_is_driven_by_the_keymask_count():
+    from tensor_engine.torch_model import GraphModel, Shape
+
+    def predicted(keys, window=2):
+        traced = _window_trace(lambda width, length: WindowRoute(width, 3 * length, keys * length, window),
+                               {"length": (1, 2)})
+        derivation = derive_for(traced.graph, ADAM)
+        base = {name: size for name, size in traced.base_sizes.items() if name in traced.graph.dims}
+        model = GraphModel(traced.graph, derivation, parameterize(derivation, ADAM),
+                           Shape(base, traced.ratios({"width": 8, "length": 1}), {}))
+        attend = next(op for op in traced.graph.ops if op.kind == "attend")
+        return {"attend": model.predicted_rms(3, with_rho=True)[attend.output.name]}
+    cross, square, narrower = predicted(5), predicted(3), predicted(5, window=1)
+    assert cross["attend"][0] == pytest.approx(square["attend"][0])
+    assert narrower["attend"][0][0] != pytest.approx(cross["attend"][0][0])
 
 
 class ManualAttention(nn.Module):
@@ -5824,3 +6234,212 @@ def test_pure_crop_ignores_its_pad_value():
     assert rule.homogeneous(crop) == (0,) and rule.homogeneous(pad) == ()
     assert rule.coordinate_scale_input(crop, None) == 0 and rule.coordinate_scale_input(pad, None) is None
     assert rule.forward_zero(crop, [True], None) and not rule.forward_zero(pad, [True], None)
+
+
+def test_cross_attention_key_count_is_the_source_extent_without_appended_positions():
+    class Attention(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.attn = nn.MultiheadAttention(width, 2, batch_first=True)
+
+        def forward(self, q, source):
+            return self.attn(q, source, source, need_weights=False)[0]
+
+    def example(model):
+        return torch.randn(2, 3, model.attn.embed_dim), torch.randn(2, 5, model.attn.embed_dim)
+
+    traced = trace(Attention, example, (8, 16), {"q": "BTF", "source": "BTF"})
+    attention_ops = [op for op in traced.graph.ops if op.kind in ("contract", "softmax", "attend")]
+    extents = {("q", 1): 3, ("source", 1): 5}
+    assert [(op.kind, evaluate_position_count(op.attrs["position_count"], 3, extents))
+            for op in attention_ops] == [("contract", 5), ("softmax", 5), ("attend", 5)]
+    softmax_op = attention_ops[1]
+
+    class StepContext:
+        seq_len = 3
+        ctx = type("Context", (), {"notes": {softmax_op.output: (0.0, "none")}, "position_extents": extents})()
+
+    from tensor_engine.step_constants import Stat
+
+    score_grad = of(softmax_op).first_step(softmax_op, [], None, StepContext).backward(Stat(1.0))[0]
+    assert score_grad.rms ** 2 == pytest.approx(4 / 25)
+
+
+def test_matmul_cross_attention_key_count_is_the_source_extent():
+    class Attention(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.q = nn.Linear(width, width)
+            self.k = nn.Linear(width, width)
+            self.v = nn.Linear(width, width)
+
+        def forward(self, x, source):
+            scores = self.q(x) @ self.k(source).transpose(-2, -1)
+            return torch.softmax(scores, dim=-1) @ self.v(source)
+
+    traced = trace(Attention, lambda model: (torch.randn(2, 5, model.q.in_features),
+                                             torch.randn(2, 3, model.q.in_features)),
+                   (8, 16), {"x": "BTF", "source": "BTF"})
+    assert traced.graph.position_extents == {("x", 1): 5, ("source", 1): 3}
+    attention_ops = [op for op in traced.graph.ops if op.kind in ("contract", "softmax", "attend")]
+    assert [(op.kind, evaluate_position_count(op.attrs["position_count"], 5, traced.graph.position_extents))
+            for op in attention_ops] == [("contract", 3), ("softmax", 3), ("attend", 3)]
+
+
+# unit test only: every traced route gives attention operands an input lineage (parameters cannot be attention operands)
+def test_axes_without_lineage_need_equal_traced_extents():
+    from types import SimpleNamespace
+
+    from tensor_engine.frontend import Axis, checked_key_count
+
+    n, bare = SimpleNamespace(name="attn"), Axis("pos")
+    assert checked_key_count(n, bare, bare, (4, 8), (4, 8)) is None
+    with pytest.raises(FrontendError, match=r"attn: attention query extents \(4, 8\) and key extents \(6, 12\) differ"):
+        checked_key_count(n, bare, bare, (4, 8), (6, 12))
+
+
+def test_self_attention_lineage_in_either_operand_order_records_no_key_count():
+    from tensor_engine.frontend import Axis, finite_key_count
+
+    a, b = ("input", "x", 1), ("input", "x", 2)
+    for query, key in ((("mul", a, b), ("mul", b, a)), (("mul", b, a), ("mul", a, b))):
+        assert finite_key_count(Axis("pos", runtime_position=query), Axis("pos", runtime_position=key)) is None
+    assert finite_key_count(Axis("pos", runtime_position=a), Axis("pos", runtime_position=("add", a, 1))) == ("add", a, 1)
+
+
+def test_traced_input_extents_reach_attention_predictions_and_first_step():
+    from tensor_engine.primitives.attend import attend_out
+    from tensor_engine.step_constants import step_constants
+    from tensor_engine.torch_model import GraphModel, Shape
+
+    def model_of(bias_kv, query_len, source_len):
+        class Attention(nn.Module):
+            def __init__(self, width):
+                super().__init__()
+                self.attn = nn.MultiheadAttention(width, 2, bias=False, batch_first=True, add_bias_kv=bias_kv,
+                                                  kdim=2 * width, vdim=2 * width)
+                self.head = nn.Linear(width, 5)
+
+            def forward(self, q, source):
+                return self.head(self.attn(q, source, source, need_weights=False)[0])
+
+        traced = trace(Attention, lambda model: (torch.randn(2, query_len, model.head.in_features),
+                                                 torch.randn(2, source_len, 2 * model.head.in_features)),
+                       (8, 16), {"q": "BTF", "source": "BTF"})
+        derivation = derive_for(traced.graph, ADAM)
+        base = {name: size for name, size in traced.base_sizes.items() if name in traced.graph.dims}
+        return traced, GraphModel(traced.graph, derivation, parameterize(derivation, ADAM),
+                                  Shape(base, traced.ratios(8), {}))
+
+    traced, model = model_of(True, 3, 5)
+    predicted = model.predicted_rms(3, with_rho=True)
+    value_rms, value_rho = predicted["attn_v_append"][0]
+    assert predicted["attn_attended"][0][0] == pytest.approx(
+        attend_out(3, predicted["attn_scores"][0][0], value_rms, value_rho, "none", 6)[0])
+    with pytest.raises(NotImplementedError, match="non-bijective selection"):
+        step_constants(model, ADAM, batch=2, seq_len=3)
+    traced.graph.position_extents.clear()
+    with pytest.raises(ValueError, match="concrete extent for input 'source' axis"):
+        model.predicted_rms(3)
+    traced, model = model_of(False, 3, 3)
+    assert step_constants(model, ADAM, batch=2, seq_len=3).params
+    traced, model = model_of(False, 3, 5)
+    with pytest.raises(ValueError, match="use correlation has shape"):
+        step_constants(model, ADAM, batch=2, seq_len=3)
+
+
+def test_window_attention_scores_keep_the_stored_key_count():
+    class Window(nn.Module):
+        def __init__(self, width, length):
+            super().__init__()
+            self.width = width
+            self.length = length
+            allowed = torch.arange(5 * length)[None, :] <= torch.arange(3 * length)[:, None]
+            self.register_buffer("mask", allowed & (torch.arange(3 * length)[:, None]
+                                                    - torch.arange(5 * length)[None, :] < 2))
+
+        def forward(self, q, k, v):
+            return F.scaled_dot_product_attention(q, k, v, attn_mask=self.mask)
+
+    example = lambda m: (torch.randn(2, 3 * m.length, m.width),  # noqa: E731
+                         torch.randn(2, 5 * m.length, m.width), torch.randn(2, 5 * m.length, m.width))
+    traced = trace(Window, example, widths=None, axes={"width": (8, 16), "length": (1, 2)},
+                   layouts={name: "BTF" for name in ("q", "k", "v")})
+    ops = {op.kind: op for op in traced.graph.ops}
+    assert evaluate_position_count(ops["contract"].attrs["position_count"], 3, traced.graph.position_extents) == 5
+    assert "position_count" not in ops["softmax"].attrs
+    assert "position_count" not in ops["attend"].attrs
+    assert ops["keymask"].attrs["count"] == 2
+
+
+def test_extent_canonicalisation_flattens_associative_trees_and_folds_literals():
+    from tensor_engine.frontend import Axis, finite_key_count
+
+    a, b, c = (("input", "x", k) for k in range(3))
+    axis = lambda extent: Axis("pos", runtime_position=extent)  # noqa: E731
+    left = ("add", ("add", a, b), ("add", c, 1), 2)
+    right = ("add", 3, c, ("add", b, a))
+    assert finite_key_count(axis(left), axis(right)) is None
+    assert finite_key_count(axis(("mul", ("mul", a, 2), ("mul", b, 3))), axis(("mul", 6, b, a))) is None
+    assert finite_key_count(axis(left), axis(("add", 4, c, b, a))) == ("add", a, b, c, 4)
+
+
+def test_chained_matmul_cross_attention_keeps_query_lineage_and_source_key_count():
+    class Attention(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.q = nn.Linear(width, width)
+            self.k = nn.Linear(width, width)
+            self.v = nn.Linear(width, width)
+
+        def forward(self, x, source):
+            k, v = self.k(source).transpose(-2, -1), self.v(source)
+            first = torch.softmax(self.q(x) @ k, dim=-1) @ v
+            return torch.softmax(first @ k, dim=-1) @ v
+
+    traced = trace(Attention, lambda model: (torch.randn(2, 5, model.q.in_features),
+                                             torch.randn(2, 3, model.q.in_features)),
+                   (8, 16), {"x": "BTF", "source": "BTF"})
+    attention_ops = [op for op in traced.graph.ops if op.kind in ("contract", "softmax", "attend")]
+    assert len(attention_ops) == 6
+    assert [evaluate_position_count(op.attrs["position_count"], 5, traced.graph.position_extents)
+            for op in attention_ops] == [3] * 6
+
+
+def test_attend_first_step_value_gradient_correlation_is_over_the_keys():
+    import numpy as np
+
+    from tensor_engine.step_constants import Stat
+    from tensor_engine.use_kernels import Uses, equicorrelated
+
+    class Attention(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.attn = nn.MultiheadAttention(width, 2, batch_first=True)
+
+        def forward(self, q, source):
+            return self.attn(q, source, source, need_weights=False)[0]
+
+    traced = trace(Attention, lambda model: (torch.randn(2, 3, model.attn.embed_dim),
+                                             torch.randn(2, 5, model.attn.embed_dim)),
+                   (8, 16), {"q": "BTF", "source": "BTF"})
+    attend_op = next(op for op in traced.graph.ops if op.kind == "attend")
+
+    class StepContext:
+        seq_len = 3
+        ctx = type("Context", (), {"notes": {attend_op.inputs[0]: (0.0, "none")},
+                                   "position_extents": traced.graph.position_extents,
+                                   "numel": staticmethod(lambda dims: 1)})()
+
+        @staticmethod
+        def uses_of(stat, positions=3):
+            return stat.uses or Uses(equicorrelated(positions, stat.rho), stat.rho_across or stat.rho)
+
+    gradient = Stat(1.0, uses=Uses(equicorrelated(3, 0.5), 0.5))
+    _, value_grad = of(attend_op).first_step(
+        attend_op, [Stat(0.2), Stat(1.0)], None, StepContext).backward(gradient)
+    within = value_grad.uses.within
+    assert within.shape == (5, 5)
+    assert np.all(np.abs(within) <= 1 + 1e-9)
+    assert value_grad.rho == pytest.approx((within.sum() - np.trace(within)) / (5 * 4))
+    assert -1 <= value_grad.rho <= 1

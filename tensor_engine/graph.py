@@ -196,6 +196,7 @@ class Graph:
         self.unit_tensors: list[Tensor] = []
         self.depth_tied: set[str] = set()      # parameters shared by every layer of their stream's block (`tie_depth`)
         self.stated: list[Stated] = []
+        self.position_extents: dict[tuple[str, int], int] = {}   # (graph input, axis) -> its traced position count
 
     # ----- declarations -------------------------------------------------------------
     def dim(self, name: str, **axes: Number) -> Dim:

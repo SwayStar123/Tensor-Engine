@@ -11,6 +11,8 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 
 - [Read bounds distinguish vanishing, nondegenerate and unknown](findings_log.md#2026-10-15--read-bounds-distinguish-vanishing-nondegenerate-and-unknown)
 - [Input provenance makes mHC's Sinkhorn read nondegenerate](findings_log.md#2026-10-15--input-provenance-makes-mhcs-sinkhorn-read-nondegenerate)
+- [Fixed-window attention scales with visible keys, not stored keys](findings_log.md#2026-10-15--fixed-window-attention-scales-with-visible-keys-not-stored-keys)
+
 - [Mixed coupling certificates compose](findings_log.md#2026-10-15--mixed-coupling-certificates-compose)
 - [Regional coupling certificates are conditional on the encoded family](findings_log.md#2026-10-15--regional-coupling-certificates-are-conditional-on-the-encoded-family)
 - [The exact norm minimum works with piecewise scales](findings_log.md#2026-10-15--the-exact-norm-minimum-works-with-piecewise-scales)
@@ -163,6 +165,9 @@ logits falling approximately as L^-1/2 over the tested finite depths; no other
 represented direct tensor read in the checked shipped derivations is known to vanish. A read whose upper bounds do not
 all vanish and whose attained alternatives are not Theta(1) is explicitly unknown; parameter and composite reads are
 not represented yet.
+A fixed sliding-window attention mask scales by the number of unmasked keys per query, not the stored key extent;
+fixed masks without a derivable visibility law reject.
+
 
 
 Feature means and sums are fixed linear maps with fan-in equal to the product of reduced feature extents. Under the

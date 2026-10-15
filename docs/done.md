@@ -3,6 +3,14 @@
   all upper bounds prove vanishing, while attained alternatives prove and enforce nondegeneracy. Parameter and
   composite reads remain open.
 
+- **P0.10.3 attention masks (2026-10-15).** Rectangular unmasked attention and fixed full, causal, or sliding-window
+  boolean and 0/-inf masks lower by executed values and run with exact value and gradient checks at changed extents;
+  generated setup is checked for sliding-window attention, while unsupported visibility laws reject. Causal is
+  supported only with queries <= keys under one shared scaling law, windows with queries <= keys; first-step
+  constants of rectangular causal attention reject.
+- **P0.10.3 appended attention positions (2026-10-15).** MultiheadAttention bias / zero key-value positions execute;
+  attention predictions use traced key extents; a mask or `is_causal` with appended positions rejects.
+
 - **P0.10.1 exact regional coupling (2026-10-15).** Parametric families check finite, infeasible, unbounded, and nested
   disjunctive regions with exact lexicographic comparisons; malformed certificate regions and split forms are
   diagnostics, not solver inputs, including invalid tree-node types and non-integer leaf references. The immutable

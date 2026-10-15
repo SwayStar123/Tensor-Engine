@@ -22,6 +22,12 @@ depth slope about -0.51, so it contradicts the corrected derived rule rather tha
 source of the rule. The exact derivation golden and LoRA smoke regressions delimit the claim that other covered reads
 do not vanish. Composite reads (the normalised residual lerp) and parameter reads remain open.
 
+## 2026-10-15 — Fixed-window attention scales with visible keys, not stored keys
+
+A fixed sliding-window mask contracts over the number of unmasked keys per query, so that count—not the stored key
+extent—sets the score, softmax and attend coefficients. Fixed masks without a derivable visibility law reject rather
+than inheriting the full key count.
+
 ## 2026-10-15 — Mixed coupling certificates compose
 
 Per-variable rules retain every disconnected exact or sampled component, with each fallback reason attached to its

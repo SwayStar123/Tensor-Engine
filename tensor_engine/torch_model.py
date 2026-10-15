@@ -158,6 +158,7 @@ class GraphModel(torch.nn.Module):
                            base_residuals=self._base_residuals, base_std=self.base_std, unit=self.unit,
                            init_op=self._init_op, training=self.training,
                            dtype=self._dtype_anchor.dtype, runtime_size=self._runtime_size,
+                           position_extents=self.graph.position_extents,
                            buffer=lambda name: self.fixed_buffer(name, 0))
 
     def fixed_buffer(self, name: str, layer: int) -> torch.Tensor:
