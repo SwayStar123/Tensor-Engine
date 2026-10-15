@@ -14,6 +14,7 @@ from tensor_engine.parametric import (
     explore,
     verify_atlas,
 )
+from tensor_engine.exponents import Mono, mono_min
 
 
 def affine(constant=0, *coefficients):
@@ -190,6 +191,24 @@ def test_disjunctive_branch_wins_only_on_narrow_cone():
                     for certificate in atlas.regions)
     assert any("losing branch certificate is missing" in problem
                for problem in verify_atlas(family, replace(atlas, regions=regions)))
+
+
+def test_piecewise_bound_refines_a_narrow_binding_cone():
+    bound = mono_min((Mono.of(u=1, v=Fraction(-1499, 1000)),
+                      Mono.of(u=-1, v=Fraction(1501, 1000)), Mono()))
+    family = ParametricFamily(
+        names=("x",), parameters=("u", "v"),
+        rows=(ParametricRow({0: Fraction(1)}, bound),), pins=(), order=(0,),
+    )
+    atlas = explore(family)
+    assert verify_atlas(family, atlas) == []
+    for point, expected in (((Fraction(3), Fraction(2)), Fraction(0)),
+                            ((Fraction(1499), Fraction(1000)), Fraction(0)),
+                            ((Fraction(1), Fraction(1)), Fraction(-499, 1000))):
+        values = [evaluate(certificate.primal[0], point) for certificate in atlas.regions
+                  if isinstance(certificate, RegionalCertificate)
+                  and _contains(certificate.region, point)]
+        assert values == [expected] * len(values) and values
 
 
 def test_infeasible_and_unbounded_regions_are_certified():

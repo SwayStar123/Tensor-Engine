@@ -7,9 +7,11 @@ from fractions import Fraction
 
 from .lp import (Polyhedron, exact_dual, infeasibility_witness, rational_point,
                  _solve_exact)
+from .exponents import Envelope, Mono
 from itertools import combinations, product
 
 Affine = tuple[Fraction, tuple[Fraction, ...]]
+Bound = Affine | Mono | Envelope
 DENOMINATOR = 1000
 TOL = 1e-7
 
@@ -26,12 +28,59 @@ def _affine_zero(k: int) -> Affine:
     return Fraction(0), (Fraction(0),) * k
 
 
+def _mono_affine(value: Mono, parameters: Sequence[str]) -> Affine:
+    return Fraction(0), tuple(value.get(name) for name in parameters)
+
+
+def _linear_bound(value: Bound, parameters: Sequence[str], point: Sequence[Fraction]) -> Affine:
+    if isinstance(value, tuple):
+        return value
+    if isinstance(value, Mono):
+        return _mono_affine(value, parameters)
+    groups = [[(_mono_affine(term, parameters), term.at(dict(zip(parameters, point))))
+               for term in group] for group in value.groups]
+    minima = [min(group, key=lambda item: item[1]) for group in groups]
+    return max(minima, key=lambda item: item[1])[0]
+
+
+def _linear_family(family: "ParametricFamily", point: Sequence[Fraction]) -> "ParametricFamily":
+    row = lambda item: ParametricRow(item.form, _linear_bound(item.bound, family.parameters, point))
+    pin = lambda item: ParametricPin(item.variable, _linear_bound(item.value, family.parameters, point))
+    branches = tuple(ParametricBranch(tuple(row(item) for item in branch.rows),
+                                      tuple(pin(item) for item in branch.pins))
+                     for branch in family.branches)
+    return ParametricFamily(family.names, family.parameters, tuple(row(item) for item in family.rows),
+                            tuple(pin(item) for item in family.pins), family.order, branches)
+
+
+def _envelope_splits(family: "ParametricFamily") -> tuple[Affine, ...]:
+    values = [row.bound for row in family.rows] + [pin.value for pin in family.pins]
+    values += [row.bound for branch in family.branches for row in branch.rows]
+    values += [pin.value for branch in family.branches for pin in branch.pins]
+    forms = []
+    for value in values:
+        if not isinstance(value, Envelope):
+            continue
+        terms = tuple(dict.fromkeys(term for group in value.groups for term in group))
+        for left, right in combinations(terms, 2):
+            forms.append(_affine_add(_mono_affine(left, family.parameters),
+                                     _affine_scale(-1, _mono_affine(right, family.parameters))))
+    return tuple(dict.fromkeys(form for form in forms if any(form[1])))
+
+
+def _has_symbolic_bounds(family: "ParametricFamily") -> bool:
+    values = [row.bound for row in family.rows] + [pin.value for pin in family.pins]
+    values += [row.bound for branch in family.branches for row in branch.rows]
+    values += [pin.value for branch in family.branches for pin in branch.pins]
+    return any(not isinstance(value, tuple) for value in values)
+
+
 @dataclass(frozen=True)
 class ParametricRow:
     """An inequality ``form . x <= bound[0] + bound[1] . w``."""
 
     form: dict[int, Fraction]
-    bound: Affine
+    bound: Bound
 
 
 @dataclass(frozen=True)
@@ -39,7 +88,7 @@ class ParametricPin:
     """An equality fixing one LP coordinate to an affine parameter form."""
 
     variable: int
-    value: Affine
+    value: Bound
 
 
 @dataclass(frozen=True)
@@ -357,7 +406,14 @@ def verify_atlas(family: ParametricFamily,
     certificates = atlas.regions if isinstance(atlas, ParametricAtlas) else tuple(atlas)
     problems: list[str] = []
     for index, certificate in enumerate(certificates):
-        problems.extend(f"region {index}: {problem}" for problem in _verify_status(family, certificate))
+        checked_family = family
+        if _has_symbolic_bounds(family):
+            point = _parameter_point(_region_inequalities(certificate.region), len(family.parameters))
+            if point is None:
+                problems.append(f"region {index}: piecewise bound region has no representative point")
+                continue
+            checked_family = _linear_family(family, point)
+        problems.extend(f"region {index}: {problem}" for problem in _verify_status(checked_family, certificate))
     if not certificates:
         return problems + ["atlas does not cover the nonnegative parameter cone"]
     if isinstance(atlas, ParametricAtlas):
@@ -664,6 +720,11 @@ def _at(form: Affine, point: Sequence[Fraction]) -> Fraction:
 
 def explore(family: ParametricFamily) -> ParametricAtlas:
     """Discover exact regional bases until their guards cover the parameter orthant."""
+    splits = _envelope_splits(family)
+    if splits:
+        return _explore_piecewise(family, splits)
+    if _has_symbolic_bounds(family):
+        family = _linear_family(family, (Fraction(0),) * len(family.parameters))
     if family.branches:
         return _explore_disjunction(family)
     k = len(family.parameters)
@@ -696,3 +757,49 @@ def explore(family: ParametricFamily) -> ParametricAtlas:
     raise ValueError("could not cover the parameter cone")
 
 
+def _explore_piecewise(family: ParametricFamily, splits: tuple[Affine, ...]) -> ParametricAtlas:
+    """Refine only at comparisons occurring in piecewise bounds, then solve each resulting cell."""
+    k = len(family.parameters)
+    certificates: list[FamilyCertificate] = []
+    orthant = tuple(
+        (tuple(Fraction(-1) if i == j else Fraction(0) for i in range(k)), Fraction(0), False)
+        for j in range(k)
+    )
+
+    def build(index, path):
+        if not _strict_feasible(list(path)):
+            return AtlasEmpty()
+        if index < len(splits):
+            constant, coefficients = splits[index]
+            return AtlasSplit(
+                splits[index],
+                build(index + 1, path + ((coefficients, -constant, True),)),
+                build(index + 1, path + ((tuple(-x for x in coefficients), constant, False),
+                                         (coefficients, -constant, False))),
+                build(index + 1, path + ((tuple(-x for x in coefficients), constant, True),)),
+            )
+        point = _parameter_point(path, k)
+        if point is None:
+            return AtlasEmpty()
+        local = explore(_linear_family(family, point))
+        cell = _path_region(path[len(orthant):])
+        start = len(certificates)
+        for certificate in local.regions:
+            region = certificate.region
+            narrowed = ParameterRegion(region.nonnegative + cell.nonnegative,
+                                       region.positive + cell.positive,
+                                       region.equal + cell.equal)
+            certificates.append(replace(certificate, region=narrowed))
+        forms = tuple(dict.fromkeys(
+            form for certificate in certificates[start:]
+            for form in certificate.region.nonnegative + certificate.region.positive
+            if form[0] or any(form[1])
+        ))
+        return _split_tree(forms, certificates, k, path=path)
+
+    tree = build(0, orthant)
+    atlas = ParametricAtlas(tuple(certificates), tree)
+    problems = verify_atlas(family, atlas)
+    if problems:
+        raise ValueError("invalid explored piecewise atlas: " + "; ".join(problems))
+    return atlas

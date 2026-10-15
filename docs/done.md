@@ -1,4 +1,7 @@
 # Done
+- **P0.10.1 piecewise parametric bounds (2026-10-15).** Exploration refines the rate cone by the actual pieces of
+  `Envelope` rows and pins before producing and checking linear regional certificates.
+
 - **P0.10.1 optimal-region exploration (2026-10-15).** Exact basis maps are discovered from uncovered sign strata; a three-way split tree proves orthant coverage and row feasibility is checked semantically.
 
 - **P0.10.1 regional-certificate foundation (2026-10-15).** Parametric LP rows and pins now have an exact rational
