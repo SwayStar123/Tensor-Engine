@@ -23,12 +23,13 @@ $m=s\sigma/R$, $a_*=s/(s+\epsilon R)$, $g=a_*^2(1-\tanh H)\in(0,1]$, $\rho=1-g<1
   $\prod_l(1-\bar\eta_l)=e^{-\Theta(\epsilon L)}$, so fixed $\epsilon$ destroys infinite-depth memory even as $K\to\infty$,
   and $\epsilon_L\sim L^\zeta$ needs $\zeta\le-1$. $\epsilon L=O(1)$ with $D_0=O(c)$ gives $D=O(c)$ for any $K\ge1$ (a
   bounded mean at $\alpha=\tfrac12$ is not proved). The row imbalance is harmless if $L^{1-\alpha}\rho^{K-1}=O(1)$. One
-  block with $r=2$, $K=1$, rows $(H,-H)$ gives a fixed $d(D_1)=|\eta_1-\eta_2|\,\|\mu\|>0$.
+  block with $r=2$, $K=1$, both logit rows $(H,-H)$, $H>0$, any $0<\epsilon<1$, no branch and $X_0=\mathbf1\mu^\top$,
+  $\mu\neq0$, gives $\eta_{1,2}=\epsilon/(2p+3\epsilon),\ \epsilon/(2(1-p)+3\epsilon)$ with $p=1/(1+e^{-2H})$, hence an
+  $L$-independent $d(D_1)=|\eta_1-\eta_2|\,\|\mu\|>0$.
 - **Jacobians.** An exact JVP recursion exists for $h=d\log B$. $|d\log M|\le2(1+4/g)\|dZ\|_\infty$ and
   $\|d\eta\|_\infty=O(\epsilon)\|dZ\|_\infty$, uniformly in $K$. The marginal Jacobians decay like $K\rho^K$.
 - **Cotangents.** Exact column sums annihilate constant-input sensitivity ($J_M^*[\mathbf1v^\top]=-J_\eta^*[v]$). A
-  copy-constant output cotangent instead needs the row-sum derivative to cancel, and at finite $K$ it does not
-  (measured norm 0.75 at $\epsilon=0$, $K=1$). With $G=\mathbf1\nu^\top+E$:
+  copy-constant output cotangent instead needs the row-sum derivative to cancel, and at finite $K$ it does not. With $G=\mathbf1\nu^\top+E$:
   $\nabla_Z=J_M^*[DE^\top]+J_{\rm row}^*[D\nu]-J_\eta^*[G\mu]$. This is $O(c+\epsilon\|\mu\|)$ generically, and $O(c^2)$
   only with both marginal cancellations and $E=O(c)$ (a separate backward hypothesis). These are upper bounds.
 - **For the engine.** Do not tag the map doubly stochastic or spectral-norm ≤ 1. Its unconditional stability norm is the
