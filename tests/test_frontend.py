@@ -733,9 +733,43 @@ def test_multihead_attention_rejects_averaged_returned_weights_precisely():
         def forward(self, x):
             return self.attn(x, x, x, need_weights=True)
 
-    with pytest.raises(FrontendError, match="averaged.*weights require feature-axis reduction"):
+    with pytest.raises(FrontendError, match="averaged.*weights require a feature-reduction output rule"):
         trace(Attention, lambda model: (torch.randn(2, 3, model.attn.embed_dim),),
               (8, 16), {"x": "BTF"})
+
+
+@pytest.mark.parametrize("option", ["bias", "zero"])
+@pytest.mark.parametrize("batch_first", [True, False])
+def test_multihead_attention_appended_key_value_positions_execute(option, batch_first):
+    class Attention(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.attn = nn.MultiheadAttention(
+                width, 2, batch_first=batch_first, add_bias_kv=option == "bias",
+                add_zero_attn=option == "zero")
+
+        def forward(self, x):
+            return self.attn(x, x, x, need_weights=True, average_attn_weights=False)
+
+    def example(model, seq=3):
+        shape = (2, seq, model.attn.embed_dim) if batch_first else (seq, 2, model.attn.embed_dim)
+        return (torch.randn(shape),)
+
+    traced = trace(Attention, example, (8, 16), {"x": "BTF" if batch_first else "TBF"})
+    for width in (8, 16):
+        model = Attention(width)
+        inputs = example(model, 5)
+        gm = _symbolic_trace(model, inputs)
+        recorder = _Recorder(gm)
+        recorder.run(*inputs)
+        _check_graph(traced, model, inputs, gm, recorder.values, traced.ratios(width))
+    appended = [op for op in traced.graph.ops if op.kind == "concat" and op.output.name.endswith("_append")]
+    assert [op.attrs["source_extent"][-1] for op in appended] == [1, 1]
+    if option == "bias":
+        token_biases = [op for op in traced.graph.ops
+                        if op.kind == "bias" and op.param.name in ("attn.bias_k", "attn.bias_v")]
+        assert [op.param.name for op in token_biases] == ["attn.bias_k", "attn.bias_v"]
+        assert all(op.param.out_dims == op.output.dims for op in token_biases)
 
 
 @pytest.mark.parametrize("batch_first", [True, False])
