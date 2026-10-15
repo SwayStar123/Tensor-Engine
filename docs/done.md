@@ -1,4 +1,10 @@
 # Done
+- **Propagation-split fix round (2026-10-15).** Depth reads retain the initial-query action, hyper-residual mixing
+  gates bound every propagated channel they act on, and coherent grown-map lower bounds state their assumption.
+
+- **P0.7.4 propagation split, partial (2026-10-15).** Parameter-on-change terms route by acting map (init to the
+  independent channel, grown to the coherent one); evidence and limitations: findings 2026-10-15.
+
 - **P0.10.3 separate attention projections (2026-10-15).** Unequal query/key/value feature widths and the shared
   packed bias's three slices execute exactly in GraphModel at both widths and layouts; primitive run and TP limit
   values and gradients are checked at both widths.
