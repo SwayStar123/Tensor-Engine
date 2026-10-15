@@ -557,16 +557,18 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        Keyword tuple inputs, canonical ID reshapes/views, encoded integer-input and block-pooled extent lineage through
        reshapes, and recorded reduction-layout guards are done
        (P0.10.3; `docs/done.md`). Open:
-       feature-reduction output dimensions, physical layout propagation through unsupported extent-changing primitives
-       (unfold and transposed convolution),
-       noncanonical reduction layout support,
-       growing-count scaling rules,
+       position sums and maxima, feature maxima (winner-dependent backward and TP rules are missing),
+       growing-count scaling rules outside feature reductions,
        exact tied-leading max-pool TP expansions, position-mean, spatial-pool and spatial-transform covariance-aware
        TP fluctuation transforms/moment/first-step statistics;
        TP position_mean with keepdim=False
        and fixed linear maps with noncanonical output rank reject pending physical-layout tracking;
        fixed TP linear-map axis-order validation remains open;
-       cross-build pool configurations, explicit mean dtype, and unequal-rank virtual broadcasts reject.
+       unfold moment, first-step and TP covariance statistics remain unavailable;
+       transposed convolution rejects: needs rule-model encoding plus differential witnesses for the effective input
+       and output tap-count fans (attrs); depends on PR #15/#16 (formal/TensorEngine/Rules/, rule language), do after
+       they merge;
+       cross-build pool configurations, dtype-changing reductions, and unequal-rank virtual broadcasts reject.
        The xarch LoRA smoke derivations exceed the certified desiderata case-split limit.
        Other rejected frontend items: width-dependent fixed tables, noncanonical position selection,
        runtime-ID comparison execution,
@@ -574,9 +576,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        (need executable redistribution rules),
        runtime-derived position selectors (need executable selector expressions),
        runtime-derived functional pool configurations, scalar constants and parameter maps reject rather than freezing,
-       growing-axis selection (needs sparse backward rules), reordered feature axes, scalar skip-parameter storage,
+       growing-axis selection (needs sparse backward rules), reordered feature axes,
        reciprocal table division, nonsequential or unequal repeated blocks, varying spatial options or position selectors, non-feature trailing norms,
-       embedding `max_norm` / sparse gradients, and MultiheadAttention averaged returned weights, runtime key-padding
+       embedding `max_norm` (needs a general row-wise weight-manifold projection rule with exact forward-time
+       mutation), and MultiheadAttention averaged returned weights, runtime key-padding
        masks (visible-count, mask-kind and broadcast-gradient rules), noncausal / additive / rectangular attention
        masks, and bias-key / bias-value /
        zero-attention.

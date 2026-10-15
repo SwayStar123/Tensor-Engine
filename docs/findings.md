@@ -15,6 +15,8 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 
 - [Normalised residual capture depends on alpha and subtraction](findings_log.md#2026-10-15--normalised-residual-capture-depends-on-alpha-and-subtraction)
 
+- [Feature reductions inherit fixed-linear-map scaling](findings_log.md#2026-10-15--feature-reductions-inherit-fixed-linear-map-scaling)
+
 - [Cross-entropy gain-lr correction leaves trained weights open](findings_log.md#2026-10-15--cross-entropy-gain-lr-correction-leaves-trained-weights-open)
 
 - [Depth-tied capture needs a shared-update cone](findings_log.md#2026-10-15--depth-tied-capture-needs-a-shared-update-cone)
@@ -143,6 +145,12 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 - [PR #4 review corrections: shared parameters, explicit laws and theory-only constants](findings_log.md#2026-10-06--pr-4-review-corrections-shared-parameters-explicit-laws-and-theory-only-constants)
 
 ## Current beliefs (summary; updated 2026-10-15)
+
+
+
+Feature means and sums are fixed linear maps with fan-in equal to the product of reduced feature extents. Under the
+coordinate-independence reading, a mean's forward scale is fan-in^-1/2 and its per-coordinate VJP is fan-in^-1; a
+sum's are fan-in^1/2 and one. `keepdim` changes only the physical size-one axes.
 
 Padding and nearest interpolation change coordinate provenance: they are spatial transforms, not value-preserving
 reshapes. Their fixed coordinate maps have exact Tensor Programs semantics; moment, first-step and TP fluctuation
