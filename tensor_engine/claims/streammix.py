@@ -431,6 +431,14 @@ ATTAINS_ENTRIES: dict[tuple[str, str, str, int, str], str] = {
         "upper_only: " + _HYPER_DELTA["dx1+factor+gain+gain+x2+x3"] + _TIES,
     ("hyper_residual", "delta", "mul_delta", 2, "dx0+dx1+gain+gain"):
         "upper_only: " + _HYPER_DELTA["dx0+dx1+gain+gain"] + _TIES,
+    **{("hyper_residual", "delta", "equicorrelated_sum", term, "emit prop_grown: " + role):
+       (_DEPTH_COHERENT if term == 0 else _DEPTH_CLT)
+       for term in (0, 1) for role in ("dx0+dx1+gain+gain", "dx1+factor+gain+gain+x2+x3")},
+    ("hyper_residual", "delta", "mul_delta", 0,
+     "emit prop_grown: dx1+factor+gain+gain+x2+x3"):
+        "upper_only: " + _HYPER_DELTA["dx1+factor+gain+gain+x2+x3"] + _TIES,
+    ("hyper_residual", "delta", "mul_delta", 2, "emit prop_grown: dx0+dx1+gain+gain"):
+        "upper_only: " + _HYPER_DELTA["dx0+dx1+gain+gain"] + _TIES,
     ("hyper_residual", "backward", "doubly_stochastic_contraction", 0, "in0: g"):
         ("upper_only: M g keeps the gradient's mean over streams and contracts the rest: the whole gradient's "
          "scale only when the streams' gradients are alike"),

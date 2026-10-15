@@ -115,11 +115,12 @@ def test_muon_gradients_do_not_grow_with_the_experts():
 
 
 def test_mhc_mixing_gate_and_out_projections_carry_depth():
-    """DeepSeek's mHC has no depth multiplier; the engine moves L^-1 into the branch out-projections and L^-1/2 into
-    the Sinkhorn mixing's gate and static bias."""
+    """DeepSeek's mHC has no depth multiplier; the engine moves L^-1 into the branch out-projections and the
+    Sinkhorn mixing gate.  A gate update acts on deviations written by earlier blocks, so those grown-map changes
+    add coherently over depth rather than with the init-map's square-root depth gain."""
     _, r = rules("deepseek_v4", "adam")
     assert r["blocks.0.csa.body.out.wo_b.weight"].init_std.get("depth") == -1
-    assert r["blocks.0.csa.hc.alpha_res"].init_std.get("depth") == F(depth="-1/2").get("depth")
+    assert r["blocks.0.csa.hc.alpha_res"].init_std.get("depth") == -1
     assert r["blocks.0.csa.hc.base_res"].lr.get("depth") == F(depth="-1/2").get("depth")
 
 

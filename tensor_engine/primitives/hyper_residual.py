@@ -29,7 +29,7 @@ Theory, the residual's (`primitives.residual`) generalised:
 from __future__ import annotations
 
 from .. import provenance, rules
-from ..assumptions import DEPTH_COHERENCE, Coherence, GradientScale, Stated
+from ..assumptions import Coherence, GradientScale, Stated
 from ..capture import factor_scale, join_scaled
 from ..claims import (COEFFICIENT_GRADIENT, DOUBLY_STOCHASTIC_CONTRACTION, HYPER_DEPTH_BOUND, HYPER_STREAM_DEVIATION,
                       HYPER_STREAM_FORWARD, WEIGHTED_SUM_COHERENT, WEIGHTED_SUM_ORTHOGONAL)
@@ -79,10 +79,6 @@ class HyperResidual(Primitive):
               "COEFFICIENT_GRADIENT", "WEIGHTED_SUM_COHERENT", "WEIGHTED_SUM_ORTHOGONAL")   # changes: `rules._product_delta`
 
     builders = ("hyper_residual",)
-
-    def stated(self, op, assumptions=None) -> tuple[Stated, ...]:
-        depth = (DEPTH_COHERENCE,) if rules.sum_grows(op.attrs["depth"]) else ()
-        return self.assumes + depth
 
     @staticmethod
     def hyper_residual(graph: Graph, stream: Tensor, mixing: Tensor, write: Tensor, branch: Tensor, name: str,
@@ -172,8 +168,14 @@ class HyperResidual(Primitive):
         # (claims.HYPER_STREAM_DEVIATION); dM dX: the change's own deviation, at most dX
         deviation = rules._present(HYPER_STREAM_DEVIATION, start=None if op.attrs.get("copies") else stream,
                                    factor=k, depth=depth, write=write, branch=branch)
-        mixes = [t for gain in over_depth for dev in deviation
+        mixing_channel = rules.Channel.PROP_GROWN if ctx.channel == rules.Channel.PROP else ctx.channel
+        mixing_depth = rules.sum_gains(op.attrs["depth"], rules.depth_coherence(mixing_channel, tied))
+        mixes = [t for gain in mixing_depth for dev in deviation
                  for t in rules._product_delta(None, d_mixing, dev, d_stream, gain + sources)]
+        if ctx.channel == rules.Channel.PROP:
+            for term in mixes:
+                ctx.emit(rules.Channel.PROP_GROWN, term)
+            mixes = []
         return rules._keep(*through, *writes, *mixes)
 
     def backward(self, op, xs, g, p, factor, a):

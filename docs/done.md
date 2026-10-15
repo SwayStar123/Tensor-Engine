@@ -1,4 +1,9 @@
 # Done
+- **P0.7.4 propagation split, partial (2026-10-15).** Zero-init residual branches derive at alpha = 1/2;
+  parameter-on-change terms route by acting map (init to the independent channel, grown to the coherent one), and
+  each reading states its own assumption. The differential protocol and positivity inventory cover both channels;
+  evidence and limitations: findings 2026-10-15.
+
 - **P0.11.3 initialized cross-entropy gain lr (2026-10-15).** A small-ball argument gives an $O_p(n^{-1/3})$
   sign-flip bound and an $O_p(\eta n^{-1/6}\sqrt{\log n})$ effect. Fresh first-step Adam counterfactuals show the
   hidden, logit, and linearization remainders vanish at their measured finite-width rates, consistent with but not a

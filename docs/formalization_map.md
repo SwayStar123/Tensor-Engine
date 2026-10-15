@@ -192,7 +192,7 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 - coefficient-gradient independence — conditional modelling assumption — learned mixing coefficients can correlate with their gradients: `primitives.mix.GRADIENT_INDEPENDENCE`, `primitives.mix.Mix.assumes`
 - conditionally Gaussian update coherence — conditional modelling assumption — covariance predicts a normalised update response only under the stated conditional input law: `assumptions.CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE`, `calculus.CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE`
 - damping_above_roundoff — conditional modelling assumption — floating-point roundoff and damping are executor choices: `calculus.DAMPING_ABOVE_ROUNDOFF`
-- depth coherence policy — conditional modelling assumption — the descent pairing after step one and a Theta(1) stream gradient along training are not derived; whole-channel readings await a provenance split: `assumptions.DEPTH_COHERENCE`, `nondegeneracy.DEPTH_COHERENCE`, `primitives.depth_push.DEPTH_COHERENCE`, `primitives.hyper_residual.DEPTH_COHERENCE`, `primitives.residual.DEPTH_COHERENCE`
+- depth coherence policy — conditional modelling assumption — a depth-uniform init-map prefix bound is not derived: `assumptions.DEPTH_COHERENCE`, `primitives.depth_push.DEPTH_COHERENCE`, `primitives.hyper_residual.DEPTH_COHERENCE`, `primitives.residual.DEPTH_COHERENCE`
 - depth cone — conditional modelling assumption — depth-uniform residual support, conditioning and transport of the first-update tangents are not derived; momentum can cancel the cone: `capture.DEPTH_CONE`
 - dictionary frame gap — conditional modelling assumption — the dictionary's Gram gap at the parameter's input depends on the data and the weights: `capture.DICTIONARY_GAP`
 - diffuse input law — conditional modelling assumption — the population input covariance off its structural frames need not be spread: `capture.DIFFUSE_LAW`
@@ -205,6 +205,7 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 - fresh masks — conditional modelling assumption — mask resampling is an executor/data-stream choice: `primitives.dropout.MASK_INDEPENDENCE`, `primitives.dropout.Dropout.assumes`
 - gaussian_rotated_gradient — conditional modelling assumption — Gaussianity after rotation is a distributional approximation: `calculus.GAUSSIAN_GRADIENT`, `gradient_spectrum.GAUSSIAN_GRADIENT`
 - gradient independence — conditional modelling assumption — activation and backward-gradient independence is data- and state-dependent: `primitives.contract.Contract.assumes`
+- grown-map attainment — conditional modelling assumption — attainment of the coherent grown-map depth sum is not derived: `assumptions.GROWN_MAP_ATTAINMENT`, `nondegeneracy.GROWN_MAP_ATTAINMENT`
 - integrable normalised read — conditional modelling assumption — inverse normalisers can have non-integrable tails under some input laws: `primitives.delta_rule.INTEGRABLE_READ`, `primitives.delta_rule.DeltaRule.assumes`
 - iso-horizon training dynamics — conditional modelling assumption — changing TPP can change the finite-horizon loss trajectory rather than preserve SDE-time dynamics: `sde.ISO_HORIZON`
 - joint mean-gradient witness — conditional modelling assumption — the backward signal can cancel along the input's shared mean: `capture.MEAN_GRADIENT_WITNESS`
