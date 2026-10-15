@@ -49,13 +49,13 @@ ARMS = {"A": (None, Assumptions()), "B": (Mono.of(depth="-1/2"), Assumptions(des
 
 # ----- model and data ---------------------------------------------------------------------------------------------------
 class Probe(GraphModel):
-    """A `GraphModel` that can read the init weights at chosen (parameter, layer) uses: ``reads_new(name, layer)`` says
-    whether a use reads the trained weights (None: all do)."""
-    reads_new = None
+    """A `GraphModel` that can read init weights at chosen (parameter, layer) uses: ``reads(name, layer)`` is None for
+    the trained weights or the layer whose init weights the use reads (``reads`` None: all trained)."""
+    reads = None
 
     def _key(self, op, layer):
-        key = super()._key(op, layer)
-        return key if self.reads_new is None or self.reads_new(op.param.name, layer) else OLD + key
+        source = None if self.reads is None else self.reads(op.param.name, layer)
+        return super()._key(op, layer) if source is None else OLD + super()._key(op, source)
 
 
 def graph_for(arch: str, branch_scale, tied: bool):
@@ -67,14 +67,16 @@ def graph_for(arch: str, branch_scale, tied: bool):
     return g
 
 
-def build(arch: str, arm: str, opt: str, depth: int, seed: int, tied: bool = False):
+def build(arch: str, arm: str, opt: str, depth: int, seed: int, tied: bool = False, width: float = 1):
     branch_scale, assumptions = ARMS[arm]
     graph = graph_for(arch, branch_scale, tied)
     optimizer = OPTIMIZERS[opt]
     d = derive_for(graph, optimizer, assumptions, init_independent_of=("depth",))
     rules = parameterize(d, optimizer)
     torch.manual_seed(seed)
-    shape = Shape(BASES[arch], _ratios("depth", depth / BASE_DEPTH), {"stream": BASE_DEPTH})
+    ratios = _ratios("depth", depth / BASE_DEPTH)
+    ratios["width"] = width
+    shape = Shape(BASES[arch], ratios, {"stream": BASE_DEPTH})
     model = Probe(graph, d, rules, shape).double()
     for key, p in list(model.params.items()):
         model.params[OLD + key] = torch.nn.Parameter(p.detach().clone(), requires_grad=False)
@@ -109,15 +111,24 @@ def forward(model, batch: Batch, record: bool = False):
     return model(batch.tokens, record=record, inputs=batch.inputs)
 
 
-def stepper(model, optimizer, lr: float):
-    """A function taking one engine optimizer step on a batch."""
-    opt = EngineOptimizer(param_groups(model, lr, BASE_EPS, optimizer=optimizer))
+def stepper(model, optimizer, lr: float, weight_decay: float | None = None):
+    """A function taking one engine optimizer step on a batch (the engine's decay rules at base ``weight_decay``)."""
+    opt = EngineOptimizer(param_groups(model, lr, BASE_EPS, optimizer=optimizer, base_weight_decay=weight_decay))
 
     def step(batch: Batch) -> None:
         opt.zero_grad()
         loss_fn(forward(model, batch)[0], batch.targets).backward()
         opt.step()
     return step
+
+
+def read(model, batch: Batch, reads):
+    """Every recorded tensor of a forward in which each use reads ``reads(name, layer)`` (`Probe`)."""
+    model.reads = reads
+    try:
+        return forward(model, batch, record=True)[1]
+    finally:
+        model.reads = None
 
 
 # ----- the decomposition ------------------------------------------------------------------------------------------------
@@ -159,12 +170,8 @@ def decompose(model, batch: Batch, us: list[Unit]):
     ``prop`` (the stream's change pushed through u) is split into ``prop0``, pushed through u's init weights, and ``cross``,
     its change times the update of u's weights."""
     def run(reads_new):
-        model.reads_new = reads_new
-        try:
-            return forward(model, batch, record=True)[1]
-        finally:
-            model.reads_new = None
-    old, new = run(lambda name, layer: False), run(None)
+        return read(model, batch, lambda name, layer: None if reads_new(name, layer) else layer)
+    old, new = run(lambda name, layer: False), run(lambda name, layer: True)
     own, direct, prop, prop0, init = [], [], [], [], []
     for u in us:
         name, i = u.residual.inputs[1].name, u.layer

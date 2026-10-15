@@ -106,6 +106,9 @@ class Linear(Primitive):
                          positions=graph.positions if positions is None else positions,
                          uses=graph._parameter_uses(x, x.dims, uses, name))
 
+    def capture_law(self, op, laws, scales):
+        return laws[0]  # W x carries its input's frame or mean (iid W at init)
+
     # ----- theory --------------------------------------------------------------------------------------------------
     def forward(self, op, xs, p, ctx):
         x = xs[0]

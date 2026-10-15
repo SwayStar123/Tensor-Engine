@@ -9,12 +9,37 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [Conditional capture alternatives do not change coefficients](findings_log.md#2026-10-14--conditional-capture-alternatives-do-not-change-coefficients)
+
+- [Obstructed capture does not determine an lr](findings_log.md#2026-10-14--obstructed-capture-does-not-determine-an-lr)
+- [Capture-law sums require a non-cancellation premise](findings_log.md#2026-10-14--capture-law-sums-require-a-non-cancellation-premise)
+- [Shared depth parameters do not inherit per-layer Muon descent](findings_log.md#2026-10-14--shared-depth-parameters-do-not-inherit-per-layer-muon-descent)
+- [Muon capture is proved for rule A; rule B is input dependent](findings_log.md#2026-10-14--muon-capture-is-proved-for-rule-a-rule-b-is-input-dependent)
+
+- [α = ½ depth-coherence measurements are finite-range evidence](findings_log.md#2026-10-14--α--½-depth-coherence-measurements-are-finite-range-evidence)
+
+- [Fixed spatial maps have exact TP execution](findings_log.md#2026-10-14--fixed-spatial-maps-have-exact-tp-execution)
+- [Spatial extent changes are not reshapes](findings_log.md#2026-10-14--spatial-extent-changes-are-not-reshapes)
+
+- [A normalised residual's α = ½ step was infeasible through a stale norm scale](findings_log.md#2026-10-14--a-normalised-residuals-α--½-step-was-infeasible-through-a-stale-norm-scale)
+
+- [Full-order radial VJPs retain epsilon past diagnostic crossovers](findings_log.md#2026-10-14--full-order-radial-vjps-retain-epsilon-past-diagnostic-crossovers)
+- [A normaliser's radial identity makes weighted reads of its input exact](findings_log.md#2026-10-14--a-normalisers-radial-identity-makes-weighted-reads-of-its-input-exact)
+
+- [K3's step-0 TP rows are a fixed norm eps; the limit's eps handling hinges on a tolerance](findings_log.md#2026-10-14--k3s-step-0-tp-rows-are-a-fixed-norm-eps-the-limits-eps-handling-hinges-on-a-tolerance)
+- [Frontier TP runs saturate the fill; replica table stale](findings_log.md#2026-10-14--frontier-tp-runs-saturate-the-fill-replica-table-stale)
+- [Four-step TP depth slopes were a particle artifact and a layer-average transient](findings_log.md#2026-10-13--four-step-tp-depth-slopes-were-a-particle-artifact-and-a-layer-average-transient)
+
 - [Hard use counts cap Muon rank](findings_log.md#2026-10-14--hard-use-counts-cap-muon-rank)
 
+- [CompleteP literal score scaling changes the query/key rules](findings_log.md#2026-10-14--completep-literal-score-scaling-changes-the-querykey-rules)
+- [CompleteP and engine differ on α = ½ hidden decay](findings_log.md#2026-10-14--completep-and-engine-differ-on-α--½-hidden-decay)
 - [Expert granularity moves routed-expert initialization](findings_log.md#2026-10-13--expert-granularity-moves-routed-expert-initialization)
 - [Activation correlation quadrature must scale with the feature RMS](findings_log.md#2026-10-12--activation-correlation-quadrature-must-scale-with-the-feature-rms)
 
 - [Imposed scales respect additive forward maxima](findings_log.md#2026-10-13--imposed-scales-respect-additive-forward-maxima)
+
+- [Executed AdamW witnesses require positive epsilon](findings_log.md#2026-10-14--executed-adamw-witnesses-require-positive-epsilon)
 
 - [Fixed-dominant damping needs distinct response data](findings_log.md#2026-10-13--fixed-dominant-damping-needs-distinct-response-data)
 - [Fixed-filter transfer requires two response scalings](findings_log.md#2026-10-13--fixed-filter-transfer-requires-two-response-scalings)
@@ -110,9 +135,21 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 
 ## Current beliefs (summary; updated 2026-10-14)
 
+Padding and nearest interpolation change coordinate provenance: they are spatial transforms, not value-preserving
+reshapes. Their fixed coordinate maps have exact Tensor Programs semantics; moment, first-step and TP fluctuation
+rules remain open and reject explicitly.
+
+For fixed-output norms, the TP limit expands every radial-VJP combination retained in `WINDOW` and always carries the
+epsilon term; crossovers beyond `updates.REACH` are diagnostic only. Growing-dimension L2 and other zero means parity
+cannot prove remain on the executed or null-tested paths.
+
 Expert granularity changes routed input initialization by g^-1/2 and routed output
 initialization by g^1/2, where g is expert granularity; RoPE changes no exponent. Corrected replicas' derived rows are
 recorded, while preregistered rows remain unchanged.
+
+The α = ½ trained-transformer theorem is conditional on prefix and own-channel bounds that remain unproved for
+gradient histories. Measurements through depth 128 are finite-range evidence, not a depth-uniform result; the formal
+witness establishes only a conditional bound and nonzero parameter steps, not positive transformer-stream displacement.
 
 Fixed-filter transfer is conditional on user-stated stationary mean-response and integrated-covariance scalings;
 centring alone supplies neither, and missing or incompatible matching data are undetermined.
@@ -133,9 +170,17 @@ when those coordinates retain independent parameter slices through reshapes, but
 Scale-aware damping makes zero-init adapter steps eps-dominated rather than sign-like. Sphere dynamics remain
 explicitly unsupported by the TP limit.
 
+Four-step attention and MLP residual changes of the pre-norm transformer (Adam) have depth order zero, as the engine
+predicts. The earlier negative slopes were a TP particle artifact (`Trace.fill`) plus the layer average's position
+factor ([log](findings_log.md#2026-10-13--four-step-tp-depth-slopes-were-a-particle-artifact-and-a-layer-average-transient)).
+The 2026-10-05 frontier-replica table is stale. The trace fix of 2026-10-08 and engine-scale Adam ε add K3 TP-smaller
+rows: a fixed norm ε the limit resolves and the engine assumed away (now reported per op), plus 14 first-step Adam-ε
+rows ([log](findings_log.md#2026-10-14--k3s-step-0-tp-rows-are-a-fixed-norm-eps-the-limits-eps-handling-hinges-on-a-tolerance)). The replica runs saturate the fill, which moves only a few later-step verdicts
+([log](findings_log.md#2026-10-14--frontier-tp-runs-saturate-the-fill-replica-table-stale)).
 Axis-dependent op multipliers marked as imposed constrain the maximum over the marked input's forward alternatives.
-Subdominant initialization exponents remain free, while an alternative that raises the maximum rejects. A normalised
-residual's saturated norm-change bound still makes its depth-independent learned step infeasible.
+Subdominant initialization exponents remain free, while an alternative that raises the maximum rejects. A norm's
+change is min(relative, saturated), solved exactly; a normalised residual with imposed α = ½ derives a
+depth-independent step (lr L^−½), resting on the stated, unproved normalised-stream transport hypothesis.
 
 The checked four-step attention and MLP residuals scale down with depth although the engine predicts depth order zero;
 the discrepancy is unexplained.
@@ -190,7 +235,11 @@ before they are relied on.
     default reading "update" reproduces lr·wd by arithmetic; only "init" carries the principle, and the GPU
     wd-transfer test (open) validates a prediction, not a constant. With momentum the equilibrium radius² is
     K_a = 1 + 2 Σ a^d ρ_d times the per-step reading (≈19× for Adam β1 = 0.9, ≈23× for Muon 0.95; proved, measured
-    within 0.5%); the exponents are unchanged at fixed β (findings 2026-10-06).
+    within 0.5%); the exponents are unchanged at fixed β (findings 2026-10-06). At α = ½ this gives an extra L^½
+    hidden-decay factor relative to CompleteP, whose lr·λ decays as L^-½; the two agree at α = 1.
+  - **CompleteP attention:** imposing the paper's literal $1/N$ score factor with fixed head dimension makes the
+    engine's query/key rows differ from its shared hidden-weight row. Adding ALiBi as a fixed-table offset does not
+    change those exponents; its numerical slopes and the paper's constant dimensions remain unverified.
   - **Duration-dependent decay:** the SDE coefficients fix noise and decay horizons, but do not prove that this
     preserves the loss process or final-loss-optimal decay. For Adam at a fixed task they need not: counterexamples
     have a diverging rescaled force and nonconvergent optimal base constants (external, unverified; findings
@@ -222,7 +271,10 @@ before they are relied on.
   derivations are order independent up to a certified gauge. The full quotient claim remains open.
   - α = 1 holds for any training history.
   - α = ½ (depth-independent init; otherwise the derivation is α = 1, 2026-10-13) needs different blocks'
-    propagated changes to add incoherently (κ = O(1)), proved only for weight-independent histories. The shipped
+    propagated changes to add incoherently: a prefix bound on the executed prop channel (weaker than κ = O(1), λ_max(B)
+    ≤ K/L or per-block cross bounds, which all fluctuate at fixed width), with O(1) own-change depth sums (Lean, AdamW
+    transformer). Finite-range measurements through depth 128 are consistent with both bounds; neither is established
+    depth-uniform. For gradient histories neither is proved. The shipped
     α = ½ rules keep κ near one (n = 128, L = 16…256, two steps: slopes −0.008±0.029 pre, 0.008±0.029 post); an
     order-one gain lr instead reproduces an external one-step Θ(L) instance (findings 2026-10-12, 2026-10-13).
   - With the stated non-laziness desideratum, coherent own updates imply α = 1 and incoherent own updates imply
@@ -238,6 +290,14 @@ before they are relied on.
   - Batch and duration exponents follow from each transform.
   - Muon's auto rank is capped by the product of all input extents over which the parameter is broadcast, not Adam's
     correlation-discounted P_eff. Parameter dimensions match input dimensions from the right, consuming one occurrence.
+  - A parameter shared across depth has one update from the summed layer gradients; its per-layer descent and depth
+    capture remain undetermined rather than inheriting the independent-block common-cone certificate.
+  - A co-leading unknown or second mean-carrying summand makes the propagated capture law unknown unless a
+    non-cancellation premise is stated; dominated summands do not affect the leading law.
+  - A diffuse obstruction is an undetermined conditional alternative under the diffuse-law premise. It neither changes
+    the parameter's lr nor removes the stated capture contract; normalised residual writes have unknown capture law.
+  - Executed Muon satisfies proved rule-A and descent bounds. Measurements support row-space capture, while rule B is
+    architecture/input dependent and correlated routing, products and several KDA operations remain unknown.
   - The sign-coherence law fan_in / √P_eff holds exactly, constant included, in the Gaussian model (cloud task T3).
   - In the ε-dominant linear response, 1/P_eff describes only the relative coherent term: the action second moment
     additionally scales as w/ε². This factor has zero exponent when the engine-prescribed ε tracks the gradient.

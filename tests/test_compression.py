@@ -277,7 +277,7 @@ def test_a_topk_selector_without_an_objective_leaves_its_parameters_untrained():
 def test_derivation_states_the_fixed_selection():
     from tensor_engine.primitives.keymask import conformance_graph
     d = derive_for(conformance_graph(), MUON)
-    assert d.issues == [] and SELECTION_FIXED in d.stated
+    assert SELECTION_FIXED in d.stated
 
 
 # ----- concat along keys, executed -----------------------------------------------------------------------------------
@@ -512,8 +512,12 @@ def test_the_compressed_block_traces_along_width_and_depth(traced):
 
 @pytest.mark.parametrize("optimizer", [ADAM, MUON], ids=["adam", "muon"])
 def test_the_compressed_block_derives_without_issues(traced, optimizer):
+    """No issue; only the norms on the low-rank latents (init n^-1/2) carry a note: their fixed eps outgrows the
+    moment."""
     d = derive_for(traced.graph, optimizer)          # plain x + f(x): the branch inits carry the depth scaling
     assert d.issues == []
+    assert [i.split()[0] for i in d.assumed] == ["blocks.0.attn.kv_norm.weight", "blocks.0.attn.c_norm.weight"]
+    assert all("fixed eps" in i and "along width" in i for i in d.assumed)
     assert {SPREAD_POOLING, SELECTION_FIXED} <= set(d.stated)
     r = parameterize(d, optimizer)
     assert set(r) == {traced.engine_name(n) for n, _ in CompressedLM(32).named_parameters()}

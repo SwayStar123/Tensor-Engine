@@ -8,9 +8,43 @@
   `rulecheck` links without Mathlib. Statements unchanged up to which proof of the Prop `ContinuousSMul ℝ ℝ` 26
   derivative statements carry (import load order picks between two equal-priority instances).
 
+- **P0.10.8 capture certificates, partial (2026-10-14).** Ordinary residual and stream capture joins are scale-aware,
+  with a growing-depth dominated-mean regression; diffuse obstructions are reported only as conditional alternatives,
+  normalised residual writes are unknown, and executed rule-A/descent bounds are formalized.
+
+- **P0.10.3 spatial extent transforms (2026-10-14).** Added fixed integer padding/cropping and nearest integer
+  interpolation with exact execution and extent tracking; covariance-based statistics remain open.
+
+- **P0.1 normalised residual at α = ½ (2026-10-14).** A norm's LP change is the exact min(relative, saturated) (a
+  stability disjunction, certified piecewise with union searches); the nGPT stream with imposed α = ½ derives without
+  `init_independent_of`. Transport hypothesis stated; Adam / SGD storage-covariance tests; shipped-path experiment
+  `experiments/normalized_stream_depth.py`.
+
+- **P0.10.3 physical-axis concatenation (2026-10-14).** Batch, position and spatial concatenation validates its exact
+  axis across builds, carries sliced source extents, and executes changed extents with value and gradient checks.
+
+- **P0.5 TP limit: fixed-output norm radial reads (2026-10-14).** The radial VJP retains epsilon terms and expands
+  through Taylor degree eight; denser orders fail before derivative work. Growing L2 remains open.
+
+- **Norm eps check (2026-10-14).** `Primitive.eps_moment` and `Derivation.assumed`: every fixed eps that outgrows its
+  moment at init is noted; it explains K3's step-0 TP rows (findings 2026-10-14 'K3's step-0 TP rows are a fixed norm eps; ...').
+- **Frontier TP fill (2026-10-14).** `compare` reports `Trace.fill`; `tp_depth --batch`; the frontier runs' fill
+  measured and the stale replica table bisected (findings 2026-10-14 'Frontier TP runs saturate the fill; replica
+  table stale').
+- **Four-step TP depth slopes (2026-10-13).** Diagnosed as a TP particle artifact plus a layer-average transient
+  (no engine error); added `Trace.fill` and a corrected `experiments/tp_depth.py`
+  (findings 2026-10-13 'Four-step TP depth slopes were a particle artifact and a layer-average transient').
+
+- **P0.10.3 attention, partial (2026-10-14).** Packed-projection MultiheadAttention supports unmasked cross-attention
+  with equal query/key/value feature widths and returned per-head weights.
+
 - **P0.5 Muon hard use count (2026-10-14).** Auto-rank reads the product of every input-axis extent over which a
   parameter is broadcast rather than indexed; indexed dimensions match from the right and consume one occurrence.
   Graph primitive builders add feature axes to the frontend's physical batch/position count.
+
+- **CompleteP exponent comparison, part of P0.10.10 (2026-10-14).** Table 1's α = 1 and α = ½ AdamW exponents are
+  compared on a centered-LayerNorm, random-bias, ReLU-squared, logits-/N fixture; disagreements are classified with
+  exact engine values. Concrete constants (d_head = 64, FFN 4N, the ALiBi table) remain open.
 
 - **RoPE frontend literal fix (2026-10-14).** Lowering preserves fractional position scales and rejects inverse or
   position-scale changes between traced builds.
@@ -30,6 +64,13 @@
 - **Imposed residual scales, pre-norm part of P0.1 (2026-10-13).** Imposed scales constrain the maximal forward input
   scale; alternatives compose without expanding unrelated additive paths, and solver certificates retain the imposed
   constraints. A subdominant initialized alternative remains free, while a dominating mismatch rejects.
+
+- **P0.2 trained transformer stack in Lean (2026-10-14).** Attention (plain or QK-norm, fixed heads) and MLP (relu or gelu)
+  as exact sublayers on the shipped ops; at α = 1 with Gaussian init and positive-epsilon AdamW, the executed
+  trained stream stays within O(1) of the init stream uniformly in width, depth and length
+  (`prenorm_transformer_trained_alpha_one`). Its hypotheses are satisfiable for any gradient history; the exhibited
+  nonzero parameter steps do not prove a positive stream displacement. The scales are the engine's for
+  `deep_transformer(scale_heads=False)` (tested). The constants are uniform but numerically useless.
 
 - **P0.10.9 fixed-filter and asymmetric-noise clocks (2026-10-13).** Every fixed-filter regime uses one matching
   solver with its explicit mean-response and covariance scalings; missing or incompatible public inputs are
@@ -460,7 +501,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
     - α = ½ trained: HDEPTH / HORTH hold for weight-independent (sign-symmetric) histories, `prenorm_hdepth_from_symmetry`
       and `*_half_sym`; for gradient-based training HDEPTH remains a hypothesis (open, P0.7.4);
     - the depth recursion for arbitrary sublayers (`substack_*`, `mixed_*`) with the MLP sublayer's bounds proved and the
-      attention sublayer's as a stated hypothesis;
+      attention sublayer's as a stated hypothesis (proved since P0.2);
   - **T2, attention theory**:
     - a Gaussian witness with nonzero attention weights for the trained attention theorem
       (`trained_attention_gaussian_witness`, V = H = T = 2) and the probability of its norm-input lower-bound event

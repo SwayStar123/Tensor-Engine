@@ -58,6 +58,15 @@ theorem pow_two {q : ℝ → ℝ} {v : ℝ} (h : UB q v) (n : ∀ N : ℝ, 1 ≤
   have := mul h h n n
   simpa [sq, two_mul] using this
 
+theorem bound0 {q : ℝ → ℝ} (h : UB q 0) : ∃ C, 0 ≤ C ∧ ∀ N : ℝ, 1 ≤ N → q N ≤ C := by
+  obtain ⟨C, hC, h⟩ := h
+  exact ⟨C, hC, fun N hN => by simpa using h N hN⟩
+
+/-- A nonnegative function whose square is O(1) is at most a constant. -/
+theorem bound0_sq {q : ℝ → ℝ} (h : UB (fun N => q N ^ 2) 0) : ∃ C, 0 ≤ C ∧ ∀ N : ℝ, 1 ≤ N → q N ≤ C := by
+  obtain ⟨C, hC, h⟩ := bound0 h
+  exact ⟨Real.sqrt C, Real.sqrt_nonneg _, fun N hN => (le_abs_self _).trans (Real.abs_le_sqrt (h N hN))⟩
+
 end UB
 
 variable {A : Finset String} {r : String → ℝ}

@@ -18,7 +18,8 @@ function.
 
 Scope and approximations (each one says where a mismatch with finite width could come from):
 * width -> infinity at fixed batch, positions, depth and number of steps (TP's limit);
-* backward passes and updates use leading orders (the limit of the gradient and of the update);
+* backward passes and updates use leading orders (the limit of the gradient and of the update), except a normaliser's
+  input gradient, its exact derivative at the full series (`Tape.smooth`'s ``radial``);
 * moments are their LLN limits; their r^-1/2 fluctuations are dropped, except that a moment whose LLN limit is
   exactly zero and whose output has fixed dimension (the logits of a muP head, a LoRA's A x with the rank fixed) is
   kept as its fluctuation: a sampled Gaussian term of the series (`series.bilinear`), shared by every later use.
@@ -26,6 +27,9 @@ Scope and approximations (each one says where a mismatch with finite width could
   (exact at init: coordinates are i.i.d. there); `fluctuations=False` reports all of them there (the LLN-only limit,
   in which a LoRA's adapters never move);
 * entrywise updates (Adam) integrate over a fixed sample of coordinates (`sample`);
+* Gaussian conditioning and Z-dot regressions are in-sample over the particles: their error grows with `Trace.fill`,
+  which every step raises
+  (findings 2026-10-13 'Four-step TP depth slopes were a particle artifact and a layer-average transient');
 * a random init (one that differs between two seeds) is assumed sign-symmetric: it is a parity
   source (true of the registry's Gaussian inits).
 """
@@ -128,7 +132,8 @@ class Trace:
     masks: list = field(default_factory=list)      # masks[t][(tensor, layer)]: entries that are exactly -inf, if any
     saturated: int | None = None                   # the step whose forward pass met a bounded map's input growing with r
     resolution: Resolution | None = None           # the run's null tests of law-of-large-numbers sums (`nulltest`)
-    damping: float | None = None                   # the smallest width ratio at which a damping neglected as beyond reach wins
+    crossover: float | None = None                 # smallest reported impractical crossover; norm radial terms remain retained
+    fill: float = 0.0                              # the largest `GaussianMatrix.fill` of the run
 
 
 class GrownMatrix:
@@ -445,12 +450,13 @@ class LimitModel:
             return lambda *xs: run(op, list(xs), None, self.ctx)
         return lambda x, w: run(op, [x], w, self.ctx)
 
-    def smooth(self, fn, op: Op, x: Node, axes, name: str, shift=0) -> Node:
-        """A single-input smooth map, its degree and oddness probed once per op (`symmetry`)."""
+    def smooth(self, fn, op: Op, x: Node, axes, name: str, shift=0, radial: tuple | None = None) -> Node:
+        """A single-input smooth map, its degree and oddness probed once per op (`symmetry`); ``radial``: a normaliser's
+        (`Tape.smooth`)."""
         if op not in self._symmetry:
             self._symmetry[op] = symmetry(fn, x.shape, self.dtype)
         degree, odd = self._symmetry[op]
-        return self.tape.smooth(fn, [x], [degree], axes, shift=shift, odd=odd, name=name)
+        return self.tape.smooth(fn, [x], [degree], axes, shift=shift, odd=odd, name=name, radial=radial)
 
     def _run(self, op: Op, values: dict, layer: int, block: str | None) -> None:
         primitive = of(op)
@@ -610,7 +616,7 @@ class LimitModel:
                 if self.is_grown(p):
                     p.discard()
                 else:
-                    p.grad = None
+                    p.clear()
                 sizes[key] = None
             elif self.is_grown(p):
                 p.step(t)
@@ -622,8 +628,8 @@ class LimitModel:
     def _step_explicit(self, key: str, node: Node, t: int):
         name = key.rsplit("__", 1)[0]
         h, st = self.hyper[name], self.state[key]
-        g = node.grad if node.grad is not None else Series()
-        node.grad = None
+        g = node.cotangent() or Series()
+        node.clear()
         delta = h.transform.limit_rule().explicit_step(self, key, node, g, t, h, st)
         node.value = (node.value + delta).prune()
         mark_init(node.value, self.param_init.get(key))
@@ -660,12 +666,15 @@ class LimitModel:
             if t == steps:
                 break
             self.backward(targets)
-            trace.grads.append({k: v.grad for k, v in values.items() if v.grad is not None})
+            trace.grads.append({k: v.cotangent() for k, v in values.items() if v.cotangent() is not None})
             trace.updates.append(self.step(t + 1))
             for v in values.values():
-                v.grad = None
+                v.clear()
         self.tape.clear()
         trace.resolution = self.resolution
         unreached = take_unreached()
-        trace.damping = min(unreached, default=None)
+        trace.crossover = min(unreached, default=None)
+        matrices = [m for p in self.params.values()
+                    for m in (p.members if isinstance(p, GroupedMatrix) else [p]) if isinstance(m, GrownMatrix)]
+        trace.fill = max((m.gauss.fill for m in matrices if m.gauss is not None), default=0.0)
         return trace

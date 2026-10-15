@@ -28,10 +28,12 @@ large source cannot dominate the weights), values the raw sources. With n = the 
 """
 from __future__ import annotations
 
+import functools
 import math
 
 from .. import provenance, rules
-from ..assumptions import TESTED_USE_NONCANCELLATION, Coherence, Stated, Structure
+from ..assumptions import NORM_EPS_DOMINANCE, TESTED_USE_NONCANCELLATION, Coherence, Stated, Structure
+from ..capture import join_scaled
 from ..claims import DEPTHMIX_CONVEX_BOUND, DEPTHMIX_MEAN, DEPTHMIX_SPREAD_WEIGHTS, DEPTHMIX_UNIFORM_WEIGHTS
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Tensor
@@ -71,7 +73,7 @@ class DepthRead(Primitive):
     first_step_excluded = (
         "a softmax mixture over the depth stack's entries, an axis the first-step `Stat` does not carry (see "
         "depth_stack), with a zero-initialised pseudo-query")
-    assumes = (UNCORRELATED, QUERY_UPDATE)
+    assumes = (UNCORRELATED, QUERY_UPDATE, NORM_EPS_DOMINANCE)       # the keys are RMS-normalised sources
 
     claims = ("DEPTHMIX_UNIFORM_WEIGHTS", "DEPTHMIX_MEAN", "DEPTHMIX_SPREAD_WEIGHTS", "DEPTHMIX_CONVEX_BOUND")
 
@@ -82,6 +84,9 @@ class DepthRead(Primitive):
         update = ((TESTED_USE_NONCANCELLATION,)
                   if assumptions is not None and _structure(op, assumptions) == Structure.SIGN else ())
         return self.assumes + update
+
+    def eps_moment(self, op, ins):
+        return functools.reduce(Mono.min, ins) * 2      # each source's keys divide by sqrt(ms + eps): the smallest
 
     @staticmethod
     def depth_read(graph: Graph, stack: Tensor, name: str, partial: Tensor | None = None, query: str | None = None,
@@ -103,6 +108,9 @@ class DepthRead(Primitive):
         return graph._op(DepthRead.kind, inputs, stack.dims, name, param=p,
                          positions=graph.positions if positions is None else positions,
                          uses=graph._parameter_uses(stack, stack.dims, uses, name))
+
+    def capture_law(self, op, laws, scales):
+        return join_scaled(laws, [scales[t.name] for t in op.inputs])  # a mixture of the stack's sources
 
     # ----- theory ----------------------------------------------------------------------------------------------------
     def forward(self, op, xs, p, ctx):

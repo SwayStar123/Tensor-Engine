@@ -6,6 +6,7 @@ from fractions import Fraction
 
 from .. import rules
 from ..assumptions import LAYER_NORM_IID, NORM_EPS_DOMINANCE, Stated
+from ..capture import Law
 from ..claims import GAIN_PARAM_GRADIENT, L2_NORM_BACKWARD, L2_NORM_OUTPUT, RMS_NORM_BACKWARD, RMS_NORM_OUTPUT
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor, total_size
@@ -80,7 +81,7 @@ class Norm(Primitive):
         elif x_exact == ONE:
             change = gain + dx
         else:
-            change = gain   # LP with an input not at unit scale: use the saturated bound
+            change = ctx.minimum(op, gain + dx - x_exact, gain)
         return rules._keep(change, p.mu if p else None)
 
     def backward(self, op, xs, g, p, factor, a):
@@ -94,6 +95,12 @@ class Norm(Primitive):
     def param_activation(self, op, xs, a, factor=ONE):      # claims.GAIN_PARAM_GRADIENT, x = the normalised entries
         return rules._pick(GAIN_PARAM_GRADIENT.exponent(copies=rules._broadcast(op), x=l2_shift(op), mean=ONE,
                                                         noise=ONE), a)
+
+    def capture_law(self, op, laws, scales):
+        # a per-position rescale keeps a frame or a mean; centring removes the mean's component along all-ones
+        if op.attrs.get("norm_kind", "rms") == "layer" and laws[0] is Law.MEAN:
+            return Law.UNKNOWN
+        return laws[0]
 
     def invariance(self, op, out, copies):
         # x / rms(x): degree 0 in x (the gain scales the output, not the input's scale)
@@ -122,6 +129,12 @@ class Norm(Primitive):
 
     def eps_dominated(self, op, z):
         return z[0]
+
+    def eps_moment(self, op, ins):
+        if not op.attrs.get("default_eps") and op.attrs.get("eps", 1e-12) == 0:
+            return None
+        moment = ins[0] * 2                 # the second moment; an L2 norm sums it over its dims
+        return moment + total_size(op.attrs["over"]) if op.attrs.get("norm_kind", "rms") == "l2" else moment
 
     def init_parity(self, op, xs, sweep):
         return xs[0]                        # x / rms(x) is odd; gains are deterministic
@@ -205,10 +218,13 @@ class Norm(Primitive):
         def normalise(a):
             return self.run(op, [a], None, model.ctx)
         grows = [d for d in op.attrs["over"] if model.layout.grows(d)]
-        if op.attrs.get("norm_kind", "rms") == "l2" and grows:
+        if op.attrs.get("norm_kind", "rms") == "l2" and grows:     # eps against the particles' sum, not the true one
             coef, power = model.layout.sum_factor(grows)
             out = model.smooth(lambda a: normalise(a) / math.sqrt(coef), op, xs[0], axes, name,
                                shift=Fraction(-power, 2))
+        elif op.attrs.get("stats", "features") == "features":     # its exact input gradient (`Tape.smooth`'s radial)
+            over = tuple(range(len(axes) - len(op.attrs["over"]), len(axes)))
+            out = model.smooth(normalise, op, xs[0], axes, name, radial=(lambda a: radial_share(op, a, model.ctx), over))
         else:
             out = model.smooth(normalise, op, xs[0], axes, name)
         if op.param is not None:
@@ -216,6 +232,16 @@ class Norm(Primitive):
             out = model.tape.bilinear(torch_ops.gain, out, model.param(op, layer), axes, name=name)
         return out
 
+
+def radial_share(op, x, ctx):
+    """share = eps / (ms + eps), kept over the normalised dims: x . J^T g = share f(x) . g (J x = share f(x))."""
+    dims = tuple(range(x.dim() - len(op.attrs["over"]), x.dim()))
+    kind = op.attrs.get("norm_kind", "rms")
+    if kind == "layer":
+        x = x - x.mean(dims, keepdim=True)
+    ms = x.pow(2).sum(dims, keepdim=True) if kind == "l2" else x.pow(2).mean(dims, keepdim=True)
+    eps = _eps(op, ctx)
+    return eps / (ms + eps)
 
 
 def _feature_statistics(op) -> None:

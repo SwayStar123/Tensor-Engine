@@ -1,12 +1,11 @@
-/- A residual stack of SUBLAYERS (attention or MLP alike) under a stated Lipschitz hypothesis. The stack theorems of
-   `TrainedDeep` read the block only through four pointwise bounds along the realised trajectory: the block's output
-   (`F`), its shared and local channel changes (`U0`, `U1`), and the Lipschitz bound of its prop channel in the stream's
-   change (`Λ`: ms db_P <= Λ ms s). This file states the depth recursion for ARBITRARY sublayers with exactly those bounds,
-   so a stack whose blocks are [attention, MLP] pairs (or any other sublayers) is controlled as soon as each sublayer
-   supplies them; the MLP sublayer's bounds are proved (`PNNet.blk_at`), the attention sublayer's are a HYPOTHESIS here.
-   The Lipschitz hypothesis may hold only on a ball ms s <= S0 (softmax is locally Lipschitz in the scores): the
-   Gronwall bound closes the ball by induction (`gronwall_ball`), which is the honest form of "attention is Lipschitz
-   once the stream's change is bounded". -/
+/- A residual stack of SUBLAYERS (attention or MLP alike) on a SEQUENCE stream. The stream is T token vectors, measured by
+   `mxs`, the largest token mean square (the prefix maximum at the last position: causal attention moves output i by its
+   inputs at every j <= i, so a bound in the token's own movement or in the token average is not T-uniform). The stack
+   theorems read a sublayer only through four pointwise bounds along the realised trajectory: its output (`F`), its shared
+   and local channel changes (`U0`, `U1`), and the Lipschitz bound of its prop channel in the stream's change
+   (`Λ`: mxs db_P <= Λ mxs s). The attention and MLP sublayers' bounds are proved globally (`AttnSub.lean`,
+   `MlpSub.lean`; the exact pair stack in `PairStack.lean`). The hypothesis may hold only on a ball mxs s <= S0: the Gronwall bound closes the ball
+   by induction (`gronwall_ball`). -/
 import Mathlib.Algebra.Field.GeomSum
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.TrainedDeep.Basic
@@ -46,175 +45,205 @@ theorem gronwall_ball {a : ℕ → ℝ} {A0 β S0 : ℝ} (hA0 : 0 ≤ A0) (hβ :
       _ ≤ A0 + A0 * ((1 + β) ^ j - 1) := by linarith
       _ = A0 * (1 + β) ^ j := by ring
 
+/-! ### the sequence norm -/
+
+/-- The largest token mean square of a sequence (0 for T = 0). -/
+noncomputable def mxs (T n : ℕ) (X : Fin T → Fin n → ℝ) : ℝ := ⨆ i, ms n (X i)
+
+section Mxs
+variable {T n : ℕ}
+
+theorem mxs_nonneg (X : Fin T → Fin n → ℝ) : 0 ≤ mxs T n X := Real.iSup_nonneg fun i => ms_nonneg n (X i)
+
+theorem ms_le_mxs (X : Fin T → Fin n → ℝ) (i : Fin T) : ms n (X i) ≤ mxs T n X :=
+  le_ciSup (f := fun i => ms n (X i)) (Finite.bddAbove_range _) i
+
+theorem mxs_le {X : Fin T → Fin n → ℝ} {a : ℝ} (h : ∀ i, ms n (X i) ≤ a) (ha : 0 ≤ a) : mxs T n X ≤ a :=
+  Real.iSup_le h ha
+
+/-- The coherent depth sum, per token and so for `mxs`: mxs(Σ_{l<j} v_l) ≤ j Σ_{l<j} mxs v_l. -/
+theorem mxs_sum_range_le (j : ℕ) (v : ℕ → Fin T → Fin n → ℝ) :
+    mxs T n (fun i a => ∑ l ∈ range j, v l i a) ≤ j * ∑ l ∈ range j, mxs T n (v l) := by
+  refine mxs_le (fun i => ?_) (mul_nonneg (Nat.cast_nonneg _) (Finset.sum_nonneg fun l _ => mxs_nonneg _))
+  exact (ms_sum_range_le n j (fun l => v l i)).trans
+    (mul_le_mul_of_nonneg_left (Finset.sum_le_sum fun l _ => ms_le_mxs (v l) i) (Nat.cast_nonneg _))
+
+theorem mxs_split2 (x y : Fin T → Fin n → ℝ) (k : ℝ) :
+    mxs T n (fun i a => x i a + k * y i a) ≤ 2 * mxs T n x + 2 * (k ^ 2 * mxs T n y) := by
+  refine mxs_le (fun i => ?_) (by have := mxs_nonneg x; have := mxs_nonneg y; positivity)
+  have h := ms_add2 n (x i) (fun a => k * y i a)
+  rw [ms_smul] at h
+  have := ms_le_mxs x i
+  have := mul_le_mul_of_nonneg_left (ms_le_mxs y i) (sq_nonneg k)
+  linarith
+
+theorem mxs_split4 (s x y z : Fin T → Fin n → ℝ) (k : ℝ) :
+    mxs T n (fun i a => s i a + k * x i a + k * y i a + k * z i a)
+      ≤ 4 * mxs T n s + 4 * (k ^ 2 * mxs T n x) + 4 * (k ^ 2 * mxs T n y) + 4 * (k ^ 2 * mxs T n z) := by
+  refine mxs_le (fun i => ?_)
+    (by have := mxs_nonneg s; have := mxs_nonneg x; have := mxs_nonneg y; have := mxs_nonneg z; positivity)
+  have h := ms_add4 n (s i) (fun a => k * x i a) (fun a => k * y i a) (fun a => k * z i a)
+  rw [ms_smul, ms_smul, ms_smul] at h
+  have := ms_le_mxs s i
+  have := mul_le_mul_of_nonneg_left (ms_le_mxs x i) (sq_nonneg k)
+  have := mul_le_mul_of_nonneg_left (ms_le_mxs y i) (sq_nonneg k)
+  have := mul_le_mul_of_nonneg_left (ms_le_mxs z i) (sq_nonneg k)
+  linarith
+
+end Mxs
+
 /-! ### the sublayer stack -/
 
-/-- A sublayer: its output and the three channels of its change, as functions of the stream and of the stream's change
-    (carried in the prop channel). -/
-structure Sub (n : ℕ) where
-  b : (Fin n → ℝ) → Fin n → ℝ
-  db : (Fin n → ℝ) → (Fin n → ℝ) → Fin 3 → Fin n → ℝ
+/-- A sublayer on T tokens of width n: its output and the three channels of its change, as functions of the stream and of
+    the stream's change (carried in the prop channel). -/
+structure Sub (T n : ℕ) where
+  b : (Fin T → Fin n → ℝ) → Fin T → Fin n → ℝ
+  db : (Fin T → Fin n → ℝ) → (Fin T → Fin n → ℝ) → Fin 3 → Fin T → Fin n → ℝ
 
-variable {n : ℕ}
+variable {T n : ℕ}
 
 /-- The stream x_l and its change s_l before sublayer l: x_(l+1) = x_l + k b_l(x_l), s_(l+1) = s_l + k Σ_c db_l,c(x_l, s_l). -/
-noncomputable def substate (S : ℕ → Sub n) (k : ℝ) (x0 s0 : Fin n → ℝ) : ℕ → (Fin n → ℝ) × (Fin n → ℝ)
+noncomputable def substate (S : ℕ → Sub T n) (k : ℝ) (x0 s0 : Fin T → Fin n → ℝ) :
+    ℕ → (Fin T → Fin n → ℝ) × (Fin T → Fin n → ℝ)
   | 0 => (x0, s0)
   | l + 1 =>
     let p := substate S k x0 s0 l
-    (fun i => p.1 i + k * (S l).b p.1 i,
-     fun i => p.2 i + k * ((S l).db p.1 p.2 0 i + (S l).db p.1 p.2 1 i + (S l).db p.1 p.2 2 i))
+    (fun i a => p.1 i a + k * (S l).b p.1 i a,
+     fun i a => p.2 i a + k * ((S l).db p.1 p.2 0 i a + (S l).db p.1 p.2 1 i a + (S l).db p.1 p.2 2 i a))
 
-noncomputable def subx (S : ℕ → Sub n) (k : ℝ) (x0 s0 : Fin n → ℝ) (l : ℕ) : Fin n → ℝ := (substate S k x0 s0 l).1
-noncomputable def subs (S : ℕ → Sub n) (k : ℝ) (x0 s0 : Fin n → ℝ) (l : ℕ) : Fin n → ℝ := (substate S k x0 s0 l).2
+noncomputable def subx (S : ℕ → Sub T n) (k : ℝ) (x0 s0 : Fin T → Fin n → ℝ) (l : ℕ) : Fin T → Fin n → ℝ :=
+  (substate S k x0 s0 l).1
+noncomputable def subs (S : ℕ → Sub T n) (k : ℝ) (x0 s0 : Fin T → Fin n → ℝ) (l : ℕ) : Fin T → Fin n → ℝ :=
+  (substate S k x0 s0 l).2
 
 section
-variable (S : ℕ → Sub n) (k : ℝ) (x0 s0 : Fin n → ℝ)
+variable (S : ℕ → Sub T n) (k : ℝ) (x0 s0 : Fin T → Fin n → ℝ)
 
 theorem subx_succ (l : ℕ) :
-    subx S k x0 s0 (l + 1) = fun i => subx S k x0 s0 l i + k * (S l).b (subx S k x0 s0 l) i := rfl
+    subx S k x0 s0 (l + 1) = fun i a => subx S k x0 s0 l i a + k * (S l).b (subx S k x0 s0 l) i a := rfl
 
 theorem subs_succ (l : ℕ) :
-    subs S k x0 s0 (l + 1) = fun i => subs S k x0 s0 l i + k * ((S l).db (subx S k x0 s0 l) (subs S k x0 s0 l) 0 i
-      + (S l).db (subx S k x0 s0 l) (subs S k x0 s0 l) 1 i + (S l).db (subx S k x0 s0 l) (subs S k x0 s0 l) 2 i) := rfl
+    subs S k x0 s0 (l + 1) = fun i a => subs S k x0 s0 l i a + k * ((S l).db (subx S k x0 s0 l) (subs S k x0 s0 l) 0 i a
+      + (S l).db (subx S k x0 s0 l) (subs S k x0 s0 l) 1 i a + (S l).db (subx S k x0 s0 l) (subs S k x0 s0 l) 2 i a) := rfl
+
+/-- The channel-c sum of the sublayers before j along the trajectory. -/
+noncomputable def subsum (j : ℕ) (c : Fin 3) : Fin T → Fin n → ℝ :=
+  fun i a => ∑ l ∈ range j, (S l).db (subx S k x0 s0 l) (subs S k x0 s0 l) c i a
 
 theorem subx_eq (j : ℕ) :
-    subx S k x0 s0 j = fun i => x0 i + k * ∑ l ∈ range j, (S l).b (subx S k x0 s0 l) i := by
+    subx S k x0 s0 j = fun i a => x0 i a + k * ∑ l ∈ range j, (S l).b (subx S k x0 s0 l) i a := by
   induction j with
-  | zero => funext i; simp [subx, substate]
+  | zero => funext i a; simp [subx, substate]
   | succ j ih =>
-    rw [subx_succ]; funext i
-    show subx S k x0 s0 j i + k * (S j).b (subx S k x0 s0 j) i = _
-    rw [congrFun ih i, Finset.sum_range_succ]; ring
+    rw [subx_succ]; funext i a
+    show subx S k x0 s0 j i a + k * (S j).b (subx S k x0 s0 j) i a = _
+    rw [congrFun (congrFun ih i) a, Finset.sum_range_succ]; ring
 
 theorem subs_eq (j : ℕ) :
-    subs S k x0 s0 j = fun i => s0 i + (k * ∑ l ∈ range j, (S l).db (subx S k x0 s0 l) (subs S k x0 s0 l) 0 i
-      + k * ∑ l ∈ range j, (S l).db (subx S k x0 s0 l) (subs S k x0 s0 l) 1 i
-      + k * ∑ l ∈ range j, (S l).db (subx S k x0 s0 l) (subs S k x0 s0 l) 2 i) := by
+    subs S k x0 s0 j = fun i a => s0 i a + k * subsum S k x0 s0 j 0 i a + k * subsum S k x0 s0 j 1 i a
+      + k * subsum S k x0 s0 j 2 i a := by
   induction j with
-  | zero => funext i; simp [subs, substate]
+  | zero => funext i a; simp [subs, substate, subsum]
   | succ j ih =>
-    rw [subs_succ]; funext i
-    show subs S k x0 s0 j i + k * ((S j).db (subx S k x0 s0 j) (subs S k x0 s0 j) 0 i
-      + (S j).db (subx S k x0 s0 j) (subs S k x0 s0 j) 1 i + (S j).db (subx S k x0 s0 j) (subs S k x0 s0 j) 2 i) = _
-    rw [congrFun ih i]; simp only [Finset.sum_range_succ]; ring
+    rw [subs_succ]; funext i a
+    show subs S k x0 s0 j i a + k * ((S j).db (subx S k x0 s0 j) (subs S k x0 s0 j) 0 i a
+      + (S j).db (subx S k x0 s0 j) (subs S k x0 s0 j) 1 i a + (S j).db (subx S k x0 s0 j) (subs S k x0 s0 j) 2 i a) = _
+    rw [congrFun (congrFun ih i) a]; simp only [subsum, Finset.sum_range_succ]; ring
 
 end
 
 /-- The four pointwise bounds of sublayer l along the realised trajectory: output F, shared U0, local U1, prop Lipschitz Λ. -/
-def SubOK (S : ℕ → Sub n) (k : ℝ) (x0 s0 : Fin n → ℝ) (F U0 U1 Λ : ℝ) (l : ℕ) : Prop :=
-  ms n ((S l).b (subx S k x0 s0 l)) ≤ F ∧ ms n ((S l).db (subx S k x0 s0 l) (subs S k x0 s0 l) 0) ≤ U0 ∧
-    ms n ((S l).db (subx S k x0 s0 l) (subs S k x0 s0 l) 1) ≤ U1 ∧
-    ms n ((S l).db (subx S k x0 s0 l) (subs S k x0 s0 l) 2) ≤ Λ * ms n (subs S k x0 s0 l)
+def SubOK (S : ℕ → Sub T n) (k : ℝ) (x0 s0 : Fin T → Fin n → ℝ) (F U0 U1 Λ : ℝ) (l : ℕ) : Prop :=
+  mxs T n ((S l).b (subx S k x0 s0 l)) ≤ F ∧ mxs T n ((S l).db (subx S k x0 s0 l) (subs S k x0 s0 l) 0) ≤ U0 ∧
+    mxs T n ((S l).db (subx S k x0 s0 l) (subs S k x0 s0 l) 1) ≤ U1 ∧
+    mxs T n ((S l).db (subx S k x0 s0 l) (subs S k x0 s0 l) 2) ≤ Λ * mxs T n (subs S k x0 s0 l)
+
+/-- The channel-c depth sum of constant-bounded channels: mxs(Σ_{l<j} db_l,c) ≤ L² U when j ≤ L and every mxs db_l,c ≤ U. -/
+theorem mxs_subsum_le (S : ℕ → Sub T n) (k : ℝ) (x0 s0 : Fin T → Fin n → ℝ) {U : ℝ} {j L : ℕ} (hj : j ≤ L) (hU : 0 ≤ U)
+    (c : Fin 3) (h : ∀ l < j, mxs T n ((S l).db (subx S k x0 s0 l) (subs S k x0 s0 l) c) ≤ U) :
+    mxs T n (subsum S k x0 s0 j c) ≤ (L : ℝ) ^ 2 * U := by
+  have hjL : (j : ℝ) ≤ L := by exact_mod_cast hj
+  have hj0 : (0 : ℝ) ≤ j := Nat.cast_nonneg _
+  have h2 : ∑ l ∈ range j, mxs T n ((S l).db (subx S k x0 s0 l) (subs S k x0 s0 l) c) ≤ j * U := by
+    calc _ ≤ ∑ _l ∈ range j, U := Finset.sum_le_sum fun l hl => h l (Finset.mem_range.1 hl)
+      _ = _ := by simp
+  calc _ ≤ (j : ℝ) * (j * U) :=
+        (mxs_sum_range_le j (fun l => (S l).db (subx S k x0 s0 l) (subs S k x0 s0 l) c)).trans
+          (mul_le_mul_of_nonneg_left h2 hj0)
+    _ ≤ (L : ℝ) ^ 2 * U := by nlinarith [mul_le_mul hjL hjL hj0 (by linarith : (0 : ℝ) ≤ L)]
 
 /-- **The stream's change through L arbitrary sublayers, on a ball.** If every sublayer l < L satisfies its four bounds
     whenever the stream's changes before it are all at most S0 (the Lipschitz hypothesis on the ball), and the Gronwall
-    bound (4 ms s_0 + 4 k² L² (U0 + U1)) (1 + 4 k² L Λ)^L is at most S0, then for every j <= L
-    ms s_j <= (4 ms s_0 + 4 k² L² (U0 + U1)) (1 + 4 k² L Λ)^j. No orthogonality: coherent depth sums. -/
-theorem substack_ss_bound (S : ℕ → Sub n) (k : ℝ) (x0 s0 : Fin n → ℝ) {F U0 U1 Λ S0 : ℝ} (L : ℕ)
+    bound (4 mxs s_0 + 4 k² L² (U0 + U1)) (1 + 4 k² L Λ)^L is at most S0, then for every j <= L
+    mxs s_j <= (4 mxs s_0 + 4 k² L² (U0 + U1)) (1 + 4 k² L Λ)^j. No orthogonality: coherent depth sums. -/
+theorem substack_ss_bound (S : ℕ → Sub T n) (k : ℝ) (x0 s0 : Fin T → Fin n → ℝ) {F U0 U1 Λ S0 : ℝ} (L : ℕ)
     (hU0 : 0 ≤ U0) (hU1 : 0 ≤ U1) (hΛ : 0 ≤ Λ)
-    (hS : (4 * ms n s0 + 4 * (k ^ 2 * ((L : ℝ) ^ 2 * (U0 + U1)))) * (1 + 4 * k ^ 2 * L * Λ) ^ L ≤ S0)
-    (hOK : ∀ l < L, (∀ l' ≤ l, ms n (subs S k x0 s0 l') ≤ S0) → SubOK S k x0 s0 F U0 U1 Λ l) :
-    ∀ j ≤ L, ms n (subs S k x0 s0 j) ≤
-      (4 * ms n s0 + 4 * (k ^ 2 * ((L : ℝ) ^ 2 * (U0 + U1)))) * (1 + 4 * k ^ 2 * L * Λ) ^ j := by
+    (hS : (4 * mxs T n s0 + 4 * (k ^ 2 * ((L : ℝ) ^ 2 * (U0 + U1)))) * (1 + 4 * k ^ 2 * L * Λ) ^ L ≤ S0)
+    (hOK : ∀ l < L, (∀ l' ≤ l, mxs T n (subs S k x0 s0 l') ≤ S0) → SubOK S k x0 s0 F U0 U1 Λ l) :
+    ∀ j ≤ L, mxs T n (subs S k x0 s0 j) ≤
+      (4 * mxs T n s0 + 4 * (k ^ 2 * ((L : ℝ) ^ 2 * (U0 + U1)))) * (1 + 4 * k ^ 2 * L * Λ) ^ j := by
   have hk := sq_nonneg k
   have hL0 : (0 : ℝ) ≤ L := Nat.cast_nonneg _
-  have hA0 : 0 ≤ 4 * ms n s0 + 4 * (k ^ 2 * ((L : ℝ) ^ 2 * (U0 + U1))) := by
-    have := ms_nonneg n s0; positivity
-  refine gronwall_ball (a := fun j => ms n (subs S k x0 s0 j)) hA0 (by positivity) L hS (fun j hj hball => ?_)
-  -- the bounds of the sublayers l < j: needs ms s_l' <= S0 for l' <= l < j
-  have hb : ∀ l ∈ range j, l < L := fun l hl => by have := Finset.mem_range.1 hl; omega
-  have hOKj : ∀ l ∈ range j, SubOK S k x0 s0 F U0 U1 Λ l := fun l hl =>
-    hOK l (hb l hl) (fun l' hl' => hball l' (by have := Finset.mem_range.1 hl; omega))
+  have hA0 : 0 ≤ 4 * mxs T n s0 + 4 * (k ^ 2 * ((L : ℝ) ^ 2 * (U0 + U1))) := by
+    have := mxs_nonneg s0; positivity
+  refine gronwall_ball (a := fun j => mxs T n (subs S k x0 s0 j)) hA0 (by positivity) L hS (fun j hj hball => ?_)
+  have hOKj : ∀ l < j, SubOK S k x0 s0 F U0 U1 Λ l := fun l hl =>
+    hOK l (by omega) (fun l' hl' => hball l' (by omega))
   have hjL : (j : ℝ) ≤ L := by exact_mod_cast hj
-  have hj0 : (0 : ℝ) ≤ j := Nat.cast_nonneg _
-  have hjj : (j : ℝ) * j ≤ L ^ 2 := by nlinarith
-  have hS0 : ms n (fun i => ∑ l ∈ range j, (S l).db (subx S k x0 s0 l) (subs S k x0 s0 l) 0 i) ≤ (L : ℝ) ^ 2 * U0 := by
-    have h1 := ms_sum_range_le n j (fun l => (S l).db (subx S k x0 s0 l) (subs S k x0 s0 l) 0)
-    have h2 : ∑ l ∈ range j, ms n ((S l).db (subx S k x0 s0 l) (subs S k x0 s0 l) 0) ≤ j * U0 := by
-      calc _ ≤ ∑ _l ∈ range j, U0 := Finset.sum_le_sum fun l hl => (hOKj l hl).2.1
-        _ = _ := by simp
-    calc _ ≤ (j : ℝ) * (j * U0) := h1.trans (mul_le_mul_of_nonneg_left h2 hj0)
-      _ ≤ (L : ℝ) ^ 2 * U0 := by nlinarith
-  have hS1 : ms n (fun i => ∑ l ∈ range j, (S l).db (subx S k x0 s0 l) (subs S k x0 s0 l) 1 i) ≤ (L : ℝ) ^ 2 * U1 := by
-    have h1 := ms_sum_range_le n j (fun l => (S l).db (subx S k x0 s0 l) (subs S k x0 s0 l) 1)
-    have h2 : ∑ l ∈ range j, ms n ((S l).db (subx S k x0 s0 l) (subs S k x0 s0 l) 1) ≤ j * U1 := by
-      calc _ ≤ ∑ _l ∈ range j, U1 := Finset.sum_le_sum fun l hl => (hOKj l hl).2.2.1
-        _ = _ := by simp
-    calc _ ≤ (j : ℝ) * (j * U1) := h1.trans (mul_le_mul_of_nonneg_left h2 hj0)
-      _ ≤ (L : ℝ) ^ 2 * U1 := by nlinarith
-  have hSP : ms n (fun i => ∑ l ∈ range j, (S l).db (subx S k x0 s0 l) (subs S k x0 s0 l) 2 i)
-      ≤ L * Λ * ∑ l ∈ range j, ms n (subs S k x0 s0 l) := by
-    have h1 := ms_sum_range_le n j (fun l => (S l).db (subx S k x0 s0 l) (subs S k x0 s0 l) 2)
-    have h2 : ∑ l ∈ range j, ms n ((S l).db (subx S k x0 s0 l) (subs S k x0 s0 l) 2)
-        ≤ Λ * ∑ l ∈ range j, ms n (subs S k x0 s0 l) := by
+  have hS0 := mxs_subsum_le S k x0 s0 hj hU0 0 fun l hl => (hOKj l hl).2.1
+  have hS1 := mxs_subsum_le S k x0 s0 hj hU1 1 fun l hl => (hOKj l hl).2.2.1
+  have hSP : mxs T n (subsum S k x0 s0 j 2) ≤ L * Λ * ∑ l ∈ range j, mxs T n (subs S k x0 s0 l) := by
+    have h2 : ∑ l ∈ range j, mxs T n ((S l).db (subx S k x0 s0 l) (subs S k x0 s0 l) 2)
+        ≤ Λ * ∑ l ∈ range j, mxs T n (subs S k x0 s0 l) := by
       rw [Finset.mul_sum]
-      exact Finset.sum_le_sum fun l hl => (hOKj l hl).2.2.2
-    have h3 : 0 ≤ ∑ l ∈ range j, ms n ((S l).db (subx S k x0 s0 l) (subs S k x0 s0 l) 2) :=
-      Finset.sum_nonneg fun l _ => ms_nonneg _ _
-    calc _ ≤ (j : ℝ) * ∑ l ∈ range j, ms n ((S l).db (subx S k x0 s0 l) (subs S k x0 s0 l) 2) := h1
-      _ ≤ (L : ℝ) * ∑ l ∈ range j, ms n ((S l).db (subx S k x0 s0 l) (subs S k x0 s0 l) 2) :=
+      exact Finset.sum_le_sum fun l hl => (hOKj l (Finset.mem_range.1 hl)).2.2.2
+    have h3 : 0 ≤ ∑ l ∈ range j, mxs T n ((S l).db (subx S k x0 s0 l) (subs S k x0 s0 l) 2) :=
+      Finset.sum_nonneg fun l _ => mxs_nonneg _
+    calc _ ≤ (j : ℝ) * ∑ l ∈ range j, mxs T n ((S l).db (subx S k x0 s0 l) (subs S k x0 s0 l) 2) :=
+          mxs_sum_range_le j _
+      _ ≤ (L : ℝ) * ∑ l ∈ range j, mxs T n ((S l).db (subx S k x0 s0 l) (subs S k x0 s0 l) 2) :=
           mul_le_mul_of_nonneg_right hjL h3
-      _ ≤ (L : ℝ) * (Λ * ∑ l ∈ range j, ms n (subs S k x0 s0 l)) := mul_le_mul_of_nonneg_left h2 hL0
+      _ ≤ (L : ℝ) * (Λ * ∑ l ∈ range j, mxs T n (subs S k x0 s0 l)) := mul_le_mul_of_nonneg_left h2 hL0
       _ = _ := by ring
-  -- the split of s_j
-  have hsplit : ms n (subs S k x0 s0 j) ≤ 4 * ms n s0
-      + 4 * (k ^ 2 * ms n (fun i => ∑ l ∈ range j, (S l).db (subx S k x0 s0 l) (subs S k x0 s0 l) 0 i))
-      + 4 * (k ^ 2 * ms n (fun i => ∑ l ∈ range j, (S l).db (subx S k x0 s0 l) (subs S k x0 s0 l) 1 i))
-      + 4 * (k ^ 2 * ms n (fun i => ∑ l ∈ range j, (S l).db (subx S k x0 s0 l) (subs S k x0 s0 l) 2 i)) := by
-    rw [subs_eq S k x0 s0 j]
-    have h := ms_add4 n s0 (fun i => k * ∑ l ∈ range j, (S l).db (subx S k x0 s0 l) (subs S k x0 s0 l) 0 i)
-      (fun i => k * ∑ l ∈ range j, (S l).db (subx S k x0 s0 l) (subs S k x0 s0 l) 1 i)
-      (fun i => k * ∑ l ∈ range j, (S l).db (subx S k x0 s0 l) (subs S k x0 s0 l) 2 i)
-    rw [ms_smul, ms_smul, ms_smul] at h
-    have e : (fun i => s0 i + (k * ∑ l ∈ range j, (S l).db (subx S k x0 s0 l) (subs S k x0 s0 l) 0 i
-        + k * ∑ l ∈ range j, (S l).db (subx S k x0 s0 l) (subs S k x0 s0 l) 1 i
-        + k * ∑ l ∈ range j, (S l).db (subx S k x0 s0 l) (subs S k x0 s0 l) 2 i))
-        = fun i => s0 i + k * ∑ l ∈ range j, (S l).db (subx S k x0 s0 l) (subs S k x0 s0 l) 0 i
-        + k * ∑ l ∈ range j, (S l).db (subx S k x0 s0 l) (subs S k x0 s0 l) 1 i
-        + k * ∑ l ∈ range j, (S l).db (subx S k x0 s0 l) (subs S k x0 s0 l) 2 i := by
-      funext i; ring
-    rw [e]; exact h
+  have hsplit := mxs_split4 s0 (subsum S k x0 s0 j 0) (subsum S k x0 s0 j 1) (subsum S k x0 s0 j 2) k
+  rw [← subs_eq] at hsplit
   have e1 := mul_le_mul_of_nonneg_left hS0 hk
   have e2 := mul_le_mul_of_nonneg_left hS1 hk
   have e3 := mul_le_mul_of_nonneg_left hSP hk
-  show ms n (subs S k x0 s0 j) ≤ _ + _ * ∑ l ∈ range j, ms n (subs S k x0 s0 l)
+  show mxs T n (subs S k x0 s0 j) ≤ _ + _ * ∑ l ∈ range j, mxs T n (subs S k x0 s0 l)
   nlinarith
 
-/-- The base-point stream through L sublayers whose outputs have ms <= F (given the changes' ball): ms x_j <= 2 ms x_0 + 2 k² L² F. -/
-theorem substack_xs_bound (S : ℕ → Sub n) (k : ℝ) (x0 s0 : Fin n → ℝ) {F U0 U1 Λ : ℝ} (L : ℕ) (hF : 0 ≤ F)
+/-- The base-point stream through L sublayers whose outputs have mxs <= F: mxs x_j <= 2 mxs x_0 + 2 k² L² F. -/
+theorem substack_xs_bound (S : ℕ → Sub T n) (k : ℝ) (x0 s0 : Fin T → Fin n → ℝ) {F U0 U1 Λ : ℝ} (L : ℕ) (hF : 0 ≤ F)
     (hOK : ∀ l < L, SubOK S k x0 s0 F U0 U1 Λ l) {j : ℕ} (hj : j ≤ L) :
-    ms n (subx S k x0 s0 j) ≤ 2 * ms n x0 + 2 * (k ^ 2 * ((L : ℝ) ^ 2 * F)) := by
+    mxs T n (subx S k x0 s0 j) ≤ 2 * mxs T n x0 + 2 * (k ^ 2 * ((L : ℝ) ^ 2 * F)) := by
   rw [subx_eq S k x0 s0 j]
-  have h1 := ms_add2 n x0 (fun i => k * ∑ l ∈ range j, (S l).b (subx S k x0 s0 l) i)
-  rw [ms_smul] at h1
-  have h2 := ms_sum_range_le n j (fun l => (S l).b (subx S k x0 s0 l))
-  have h3 : ∑ l ∈ range j, ms n ((S l).b (subx S k x0 s0 l)) ≤ j * F := by
+  have h1 := mxs_split2 x0 (fun i a => ∑ l ∈ range j, (S l).b (subx S k x0 s0 l) i a) k
+  have h2 := mxs_sum_range_le j (fun l => (S l).b (subx S k x0 s0 l))
+  have h3 : ∑ l ∈ range j, mxs T n ((S l).b (subx S k x0 s0 l)) ≤ j * F := by
     calc _ ≤ ∑ _l ∈ range j, F := Finset.sum_le_sum fun l hl =>
           (hOK l (by have := Finset.mem_range.1 hl; omega)).1
       _ = j * F := by simp
   have hjL : (j : ℝ) ≤ L := by exact_mod_cast hj
   have hj0 : (0 : ℝ) ≤ j := Nat.cast_nonneg _
   have h4 : (j : ℝ) * (j * F) ≤ (L : ℝ) ^ 2 * F := by
-    have : (j : ℝ) * j ≤ L ^ 2 := by nlinarith
-    nlinarith
-  have hk := sq_nonneg k
-  have h5 : ms n (fun i => ∑ l ∈ range j, (S l).b (subx S k x0 s0 l) i) ≤ (L : ℝ) ^ 2 * F :=
-    h2.trans ((mul_le_mul_of_nonneg_left h3 hj0).trans h4)
-  nlinarith [mul_le_mul_of_nonneg_left h5 hk]
+    nlinarith [mul_le_mul hjL hjL hj0 (by linarith : (0 : ℝ) ≤ L)]
+  have h5 := h2.trans ((mul_le_mul_of_nonneg_left h3 hj0).trans h4)
+  nlinarith [mul_le_mul_of_nonneg_left h5 (sq_nonneg k)]
 
 /-- **Uniform in the depth**: if k² L² Λ <= c1 and k² L² (U0 + U1) <= c2 (alpha = 1: k = O(1/L) and O(1) constants), then
-    ms s_j <= (4 ms s_0 + 4 c2) exp(4 c1) for every j <= L, provided that bound is at most S0 (the ball). -/
-theorem substack_ss_uniform (S : ℕ → Sub n) (k : ℝ) (x0 s0 : Fin n → ℝ) {F U0 U1 Λ S0 c1 c2 : ℝ} (L : ℕ) (hL : 0 < L)
-    (hU0 : 0 ≤ U0) (hU1 : 0 ≤ U1) (hΛ : 0 ≤ Λ) (hc1 : k ^ 2 * (L : ℝ) ^ 2 * Λ ≤ c1)
-    (hc2 : k ^ 2 * (L : ℝ) ^ 2 * (U0 + U1) ≤ c2) (hS : (4 * ms n s0 + 4 * c2) * Real.exp (4 * c1) ≤ S0)
-    (hOK : ∀ l < L, (∀ l' ≤ l, ms n (subs S k x0 s0 l') ≤ S0) → SubOK S k x0 s0 F U0 U1 Λ l) :
-    ∀ j ≤ L, ms n (subs S k x0 s0 j) ≤ (4 * ms n s0 + 4 * c2) * Real.exp (4 * c1) := by
+    mxs s_j <= (4 mxs s_0 + 4 c2) exp(4 c1) for every j <= L, provided that bound is at most S0 (the ball). -/
+theorem substack_ss_uniform (S : ℕ → Sub T n) (k : ℝ) (x0 s0 : Fin T → Fin n → ℝ) {F U0 U1 Λ S0 c1 c2 : ℝ} (L : ℕ)
+    (hL : 0 < L) (hU0 : 0 ≤ U0) (hU1 : 0 ≤ U1) (hΛ : 0 ≤ Λ) (hc1 : k ^ 2 * (L : ℝ) ^ 2 * Λ ≤ c1)
+    (hc2 : k ^ 2 * (L : ℝ) ^ 2 * (U0 + U1) ≤ c2) (hS : (4 * mxs T n s0 + 4 * c2) * Real.exp (4 * c1) ≤ S0)
+    (hOK : ∀ l < L, (∀ l' ≤ l, mxs T n (subs S k x0 s0 l') ≤ S0) → SubOK S k x0 s0 F U0 U1 Λ l) :
+    ∀ j ≤ L, mxs T n (subs S k x0 s0 j) ≤ (4 * mxs T n s0 + 4 * c2) * Real.exp (4 * c1) := by
   have hLR : (0 : ℝ) < L := by exact_mod_cast hL
   have hk := sq_nonneg k
-  have hms := ms_nonneg n s0
-  set A0 := 4 * ms n s0 + 4 * (k ^ 2 * ((L : ℝ) ^ 2 * (U0 + U1))) with hA0
+  have hms := mxs_nonneg s0
+  set A0 := 4 * mxs T n s0 + 4 * (k ^ 2 * ((L : ℝ) ^ 2 * (U0 + U1))) with hA0
   have hc2n : 0 ≤ c2 := le_trans (by positivity) hc2
-  have hA0le : A0 ≤ 4 * ms n s0 + 4 * c2 := by rw [hA0]; nlinarith
+  have hA0le : A0 ≤ 4 * mxs T n s0 + 4 * c2 := by rw [hA0]; nlinarith
   have hA0n : 0 ≤ A0 := by rw [hA0]; positivity
   set β := 4 * k ^ 2 * L * Λ with hβ
   have hβn : 0 ≤ β := by rw [hβ]; positivity

@@ -204,6 +204,9 @@ Raw text `external/2026-10-13f:staged/results/attention_a1_bounds.txt` (condense
 - **Depth:** at α = 1 the recursion closes without a smallness condition. At α = ½ it needs propagated coherence at
   every partial depth and position, or the weaker input-normalised Gram bound λ_max(B) ≤ B0 (a designed example has
   κ = Θ(L) but λ_max ≤ 1/8); the one-step Gaussian-attention coherence is not proved (measured ≤ 2.04).
+- **Formalised** (fixed heads, α = 1; `attention_*`, `mlp_sublayer_bounds`, `prenorm_transformer_trained_alpha_one`): the
+  op inequalities, the telescope and the four bounds, plain or QK-norm; F and Λ are attained up to factors 1 and 2
+  (tested). The envelopes are linked to Gaussian init and AdamW (§5's Adam half; Muon's is not).
 - **Growing head count at fixed head size is different:** at Gaussian init the propagated Lipschitz constant grows at
   least like log n (one of n heads has an extreme value difference), with or without QK-norm; normalising values per
   head as well gives constants uniform in n, H, d, T and L.
@@ -223,6 +226,17 @@ h_{l+1} = Norm(h_l + c a_l ⊙ (Norm(F_l(h_l)) − h_l)), c = L^−α, a_l a lea
   a_l(0) ~ 1): the one-step stream movement lies between depth-independent multiples of the base lr λ, and the second
   step stays bounded. Ordinary MLP stacks are conditional on a pathwise transport bound. A saturating bound
   (‖Δh‖ ≤ 2) must not be read as infeasibility.
+- **Checked here (2026-10-14), exponent level.** Init overlap A^L = exp(−Ls²/2 + O(Ls³)) (a0 = 1: 0.597 at L = 4096
+  vs e^−½ = 0.607); (2) has an O(s³) remainder (n = 4096); C2, d* and the λ bound reproduce. With δ_F ~ nη_W per block
+  and a coherent own channel, a bounded, lr-linear stream response needs Lc(a0 nη_W + η_a) = Θ(1): the α = ½ rates;
+  matched ε is the gradient size c/n of both groups; a0 ~ L^−½ gives Θ(1) own change. Imposed α = 1 reproduces the
+  α = 1 column. Not checked: the structured-block theorem and the MLP transport bound (now an engine assumption).
+- **Shipped path** (`experiments/normalized_stream_depth.py`, MLP stack, n = 64 / 128, L = 16 / 64 / 256, three
+  seeds): the α = ½ rules give own-change slopes −0.49 / −0.50 and depth-stable movement. At base lr 0.5 the
+  preregistered lr-linearity (halving ratio ≥ 1.8) failed in every arm (α = ½: 1.37–1.56, α = 1: 1.56–1.60; movement
+  ≈ 0.8 on the unit sphere); post hoc at base lr 0.05 (preregistered before that run): α = ½ 1.94–1.98 at every L,
+  depth-independent rates 1.72 → 1.32 at L = 16 → 256 with movement 0.50 → 0.92 (saturation). α = ½ movement
+  L = 256 / L = 16: 0.95 / 0.84 at base lr 0.5, 0.74 / 0.70 at 0.05 (inside [0.67, 1.5], but drifting down).
 
 ## Tenth follow-up: attention coherence at α = ½ (same source, unverified)
 
@@ -236,6 +250,24 @@ Raw text `external/2026-10-13h:staged/results/p3_attention_coherence.txt` (conde
   κ_P = O(1) is stronger than stability needs: a zero-O-init example has κ_P = Θ(L) with λ_max(B) = O(1/L).
 - Float64 (n = 256, T = 4, nonzero Gaussian init): κ_P ≤ 1.49 and L·λ_max(B) ≤ 1.53 up to L = 128, with and without
   QK-norm.
+- **Checked here (2026-10-14)** (Lean claims in `tensor_engine/claims/trained_stack.py`; numbers in findings
+  2026-10-14):
+  - The recursion needs only the prefix bound k² mxs(Σ_{j<J} P_j) ≤ (K/L) Σ_{j<J} mxs s_j on the executed prop channel
+    P; with O(1) own-change depth sums it bounds the AdamW-trained transformer (`prenorm_transformer_alpha_half_trained`,
+    network hypotheses witnessed). Finite-range measurements through depth 128 are consistent with both bounds;
+    neither is established depth-uniform.
+  - The certificate λ_max(B) ≤ K/L fails at fixed T n once L > K T n / tr B (rank, `alpha_half_certificate_depth`).
+    Per-block and cumulative cross bounds (`alpha_half_prefix_from_cross`, which with the proved Lipschitz bounds gives
+    the prefix bound) are consistent with the width-first drift picture but also grow at fixed width: their first terms
+    fluctuate like √(aL)/J. The measurements do not establish a depth-uniform condition.
+  - When the history ignores each block's W_o / W_down, the init maps' cross terms vanish in expectation at each token
+    (`prenorm_transformer_alpha_half_sym_prefix`; not P, not pathwise). Sketch for gradient histories, not formalised:
+    by Gaussian conditioning on W_o^j's adaptive probes (its outputs W z and backward inputs Wᵀ g along training;
+    `gaussian_conditioning_two_sided` covers fixed probes), E⟨S_j, k W a_j⟩ = E⟨S_j, k M_j a_j⟩ with M_j = W P_Z +
+    P_G W P_Z^⊥, so only that drift correlates blocks. It says nothing once the probes span the width.
+  - The external E_j bound fails under the engine's α = ½ decay (lr·wd depth-independent): decaying W_o, W_v alone adds
+    exactly (P_o P_v − 1) Q_j, the decay of W_q, W_k and the norm gains is O(1) and not a multiple of Q_j, and the
+    measured per-block remainder grows like L while P's prefix ratio stays flat.
 
 ## Eleventh follow-up: finite-Sinkhorn mHC mixing (same source, unverified)
 

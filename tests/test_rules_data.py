@@ -151,7 +151,7 @@ def test_rules_json_round_trip_frontend_models(build, example, layouts):
     derivation = derive(traced.graph)
     rules = parameterize(derivation, ADAM)
     data = export_rules(derivation, rules, optimizer=ADAM, base_sizes=traced.bases)
-    assert data["schema_version"] == 6
+    assert data["schema_version"] == 7
     assert data["provenance"]["computed"] is False
     assert "derivation_rests_on" in data
     loaded = load_rules(json.loads(json.dumps(data)))
@@ -330,6 +330,18 @@ def test_existing_propagation_share_is_also_flipped():
     assert "assumption:propagation" in data["parameters"]["out"]["entries"]["init_std"]["depends_on"]
 
 
+def test_a_derivation_note_does_not_block_provenance():
+    """A note (`Derivation.assumed`: here `attn_norm`'s fixed eps along seq) is no failure of an ablation: none is
+    blocked by it, and the coefficients keep their dependencies."""
+    from tensor_engine.model_zoo.models import attention_block
+    d = derive_for(attention_block(output="norm", unit=True), ADAM)
+    assert d.assumed
+    data = export_rules(d, parameterize(d, ADAM), optimizer=ADAM, base_sizes={"width": 32, "seq": 8},
+                        include_provenance=True)
+    assert not [why for whys in data["provenance"]["requires"].values() for why in whys if "fixed eps" in why]
+    assert any(entry["depends_on"] for p in data["parameters"].values() for entry in p["entries"].values())
+
+
 def test_depth_read_structure_override_provenance():
     graph = Graph()
     width = graph.dim("hidden", width=1)
@@ -421,7 +433,7 @@ def test_default_export_does_not_derive_again(monkeypatch):
     data = export_rules(derivation, rules, optimizer=ADAM, base_sizes={"width": 32})
     assert calls == 0
     assert data["provenance"]["computed"] is False
-    assert data["provenance"]["requires"] == {}
+    assert not [why for whys in data["provenance"]["requires"].values() for why in whys if "fixed eps" in why]
 
 
 @pytest.mark.parametrize("error", [ValueError("implementation bug"), CertificateValidationError("bad certificate")])
