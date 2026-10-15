@@ -11,5 +11,6 @@ namespace TensorEngine
 #print axioms momentum_ledger_identity_holds
 #print axioms key_position_null_identity_holds
 #print axioms depth_cone_identity_holds
+#print axioms tied_coherence_identity_holds
 
 end TensorEngine
