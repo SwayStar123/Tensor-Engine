@@ -356,8 +356,8 @@ not in the follow-ups above. Notation: $h=B/D$, $\delta=1-\beta$; reference weak
 $Z$ sharing the gradient innovation; corrected retained process with converging drift and quadratic variation, Lindeberg,
 compact containment, initial convergence, unique martingale problem; fast Markov correction by the Poisson equation):
 - With frozen stationary fast states, drift $-(\eta/h)\mu$ and diffusion $(\eta^2/h)\Gamma$. Exponents $\eta\sim B^{r_B}D^{r_D}$,
-  $\mu\sim B^pD^p$, $\Gamma\sim B^qD^q$ must satisfy $r+p=(1,-1)$, $2r+q=(1,-1)$, hence $2p-q=(1,-1)$: necessary only,
-  shapes must also match. The source calls the output a conditional compiler, not an exponent table.
+  $\mu\sim B^{p_B}D^{p_D}$, $\Gamma\sim B^{q_B}D^{q_D}$ must satisfy, componentwise in (B, D), $r+p=(1,-1)$, $2r+q=(1,-1)$, hence
+  $2p-q=(1,-1)$: necessary only, shapes must also match. The source calls the output a conditional compiler, not an exponent table.
 - Memory classes by clock: fixed ($\delta\to\delta_0$), sub-horizon ($\delta\to0$, $h/\delta\to0$), horizon ($\delta/h\to\lambda$),
   longer ($\delta/h\to0$, with bias correction retained). Rates for the normaliser of an EMA-filtered gradient:
   fixed $\sqrt{B/D}$, sub-horizon $\sqrt{(B/D)\delta}$, horizon $B/D$ (Adam $\sqrt{B/D}$; raw / linear momentum $B/\sqrt D$).
@@ -387,7 +387,5 @@ identify the mechanism, 0.36 belongs in a terminal-optimality certificate.
 horizon-free but not equal to horizon-aware trajectories; a 2-D quadratic shows optimal horizons are not prefixes (5/9
 against $\{1,\tfrac12\}$).
 
-**Measurement protocol (source).** Frozen-checkpoint replays through the actual optimizer program estimating $\mu_0$, $J$ (paired
-$\pm\epsilon$ forcing, several $\epsilon$), $\Gamma$ (HAC, truncation sensitivity); interventions on endpoint order, fixed vs
-horizon $\beta_2$ / $\beta_1$, matched decay exposure, scaled vs fixed $\epsilon$, independent $B$ and $D$ sweeps; telling 0.36 from
-0.50 needs slope SE $\approx0.05$. The report should carry an explicit `NO_JOINT_DRIFT_DIFFUSION_SCALING` output.
+**Validation.** Replay the executed optimizer from frozen checkpoints to estimate $\mu_0$, $J$ and the HAC covariance $\Gamma$, and
+emit `NO_JOINT_DRIFT_DIFFUSION_SCALING` when the matching equations fail; the intervention list is in the raw text.

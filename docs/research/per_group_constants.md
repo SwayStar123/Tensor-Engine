@@ -78,7 +78,7 @@ External, unverified (gpt-pro 2026-10-15; raw text `external/2026-10-15f:staged/
 
 **Proved by the source (additive-noise quadratics $f=(x-m_t)^\top H(x-m_t)/2$, $x^+=x-s_tD(c)g$, moving optimum
 $m_{t+1}=m_t+d_t+\zeta_t$, $\mathrm{Cov}(\xi,\zeta)$ arbitrary).**
-- Innovation covariance $W(A)=A\Sigma A^\top+AC^\top+CA+Q$: the cross term with $C=\mathrm{Cov}(\zeta,\xi)$ is leading. Endogenous
+- Innovation covariance $W(A)=A\Sigma A^\top+AC^\top+CA^\top+Q$ ($A=s_tD(c)$ is block-diagonal and symmetric): the cross term with $C=\mathrm{Cov}(\zeta,\xi)$ is leading. Endogenous
   tracking is covered: the conditional optimum of group $g$ moves with the other groups' constants ($d_g,Q_g,C_g$ change when
   they do).
 - **Regret.** Finite candidate grid of $N$ constant vectors, one virtual trajectory each, replayed with the exact gradient

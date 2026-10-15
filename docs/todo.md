@@ -65,7 +65,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        gradient joint-law bound (W_v); the centred score-gradient bound (W_q/W_k); those bounds plus fixed-dimensional
        norm backward (q_norm/k_norm); and a quantitative q/k/v branch-cancellation bound (ln_attn/embed).  One-key
        centred-softmax rows are exactly zero and must remain excluded.  Prove these for attention's actual
-       softmax-dependent joint law before certifying a row. External, unverified (`adam_feature_learning.md`, transformer section): zero-action and cancellation witnesses, plus tested-use coefficients under a conditional-Gaussian hypothesis. Parked 2026-10-10 after four gpt-6-astra rounds
+       softmax-dependent joint law before certifying a row. See the unverified transformer witnesses and conditional coefficients in `adam_feature_learning.md`. Parked 2026-10-10 after four gpt-6-astra rounds
        (groundwork merged). Prove a conditional second-moment claim for the optimizer-response probe under an
        explicit nondegenerate residual hypothesis; then cover changing inputs, multiple queries and coupled training.
        Calibrate checkpoint `f_hat` against its null on three seeds;

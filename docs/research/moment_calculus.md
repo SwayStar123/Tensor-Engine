@@ -1,8 +1,7 @@
 # The moment calculus cannot close; a relational-state replacement
 
-External, unverified (gpt-pro 2026-10-15; raw text `external/2026-10-15e:staged/results/qD_moment_calculus.txt`). The source also
-wrote a probe core (`moment_state_probe.py`, 11 tests) that is not in the repo. Relevant to todo P0.10.1 (moment propagation
-through primitives) and P0.7.3 (reuse and coherence).
+External, unverified (gpt-pro 2026-10-15; raw text `external/2026-10-15e:staged/results/qD_moment_calculus.txt`). Relevant to todo P0.10.1 (moment
+propagation through primitives) and P0.7.3 (reuse and coherence).
 
 **Constructed counterexamples (exact; each is a statement about a fixed state of mean, bulk variance and finitely many
 linear spikes).**
@@ -12,7 +11,8 @@ linear spikes).**
 - **Dependence must be kept.** $(X,X)$ and $(X,-X)$ have equal marginals; a residual add separates them (needs
   cross-tensor provenance / shared source).
 - **A fixed map reads the covariance, not the spectrum.** $C_A=P+\varepsilon Q$, $C_B=Q+\varepsilon P$ have the same spectrum;
-  $W=P$ gives $\tfrac12$ against $\varepsilon/2$ (needs $\mathrm{tr}(WCW^\top)$).
+  $W=P$ gives $\tfrac12$ against $\varepsilon/2$ (needs $\mathrm{tr}(WCW^\top)$; the transcription does not define $P,Q$ or the
+  normalisation, presumably complementary projections of equal rank).
 - **Sign-Adam produces unbounded structure from rank two.** $G_{ij}=i/n-(j+\tfrac12)/n$ has rank $\le2$, yet $\mathrm{sign}(G)$ has $k$
   leading singular values of order $n$ for any fixed $k$ (the kernel $\mathrm{sign}(a_i-b_j)$ is the compact description).
   A fixed spike count cannot close under one Adam step.

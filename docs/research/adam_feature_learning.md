@@ -28,6 +28,7 @@ $C_t=\mathbb E[(\phi(Z_t)-\phi(Z_0))^2]$; signed $S_t=\mathbb E[A_{t-1}\phi'(Z_{
 
 ## Transformer coefficients and the every-step floor (external, gpt-pro 2026-10-15, unverified)
 External, unverified (gpt-pro 2026-10-15; raw text `external/2026-10-15e:staged/results/qB_transformer_coefficients.txt`).
+$q_0=\varphi(2)$ below is as written in the source ($\varphi$ presumably the standard normal density; not re-derived).
 
 **Proved (source's statements).**
 - **Smooth readout bracket.** $f=F'$ with $F$ = SiLU or exact GELU: $f(-x)=1-f(x)$, global $-\tfrac16\le f\le\tfrac76$. For any
