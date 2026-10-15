@@ -11,7 +11,9 @@ Modes (the key restriction of sliding-window, block-sparse and selected-key atte
 * "topk": the top k keys of a separate *selector* score tensor (the lightning indexer of DeepSeek-V3.2 / V4, any
   routed or retrieval attention), among its finite entries (so a selector masked first restricts the choice). The
   selection is piecewise constant: the selector gets NO gradient through it (it is trained by an objective of its
-  own, `objective`), and its discrete change over a step is a stated assumption.
+  own, `objective`), and its discrete change over a step is a stated assumption;
+* "padding_bool" / "padding_additive": a runtime (batch, keys) exclusion mask or additive score bias. The boolean
+  mask has no gradient; the additive mask receives the score gradient summed over queries and features by broadcast.
 
 Theory (claims.KEYMASK_RESTRICTION): the identity on the visible scores (forward x, change dx, gradient g to the
 scores, nothing to the selector). The visible count (claims.KEYMASK_VISIBLE_COUNTS for block causality: seq - ratio) is
@@ -31,11 +33,11 @@ from dataclasses import dataclass
 from .. import provenance
 from ..assumptions import Stated
 from ..claims import KEYMASK_RESTRICTION, KEYMASK_VISIBLE_COUNTS
-from ..exponents import ONE, Mono
+from ..exponents import ONE, Mono, mono_max
 from ..graph import Dim, Graph, Tensor
 from .base import Primitive
 
-MODES = ("window", "blocks", "topk")
+MODES = ("window", "blocks", "topk", "padding_bool", "padding_additive")
 
 SELECTION_FIXED = Stated(
     "selection fixed over a step",
@@ -64,23 +66,27 @@ class Keymask(Primitive):
         "window" (the last ``count`` positions, causal), "blocks" (compressed entry i visible to query t iff
         floor(t / r) > i, r the size of the ``block`` dim) or "topk" (the top ``count`` keys of ``selector``, a
         pairwise tensor whose dims are a prefix of the scores': broadcast over the rest, e.g. one selection shared by
-        every head). ``count``: an int (fixed) or a Dim (its size, growing as the Dim does). ``keys``: how the visible
+        every head), or a (batch, keys) padding mask. ``count``: an int (fixed) or a Dim (its size, growing as the Dim
+        does). ``keys``: how the visible
         count grows (default: from ``count``, or for "blocks" the graph's ``seq`` over the block size,
         claims.KEYMASK_VISIBLE_COUNTS). The producing contraction's ``keys`` becomes the visible count."""
         if mode not in MODES:
             raise ValueError(f"unknown keymask mode {mode!r}; one of {MODES}")
-        if (mode == "topk") != (selector is not None):
-            raise ValueError(f"keymask {name}: a selector is given exactly for mode 'topk'")
+        selected = mode in ("topk", "padding_bool", "padding_additive")
+        if selected != (selector is not None):
+            raise ValueError(f"keymask {name}: mode {mode!r} has an invalid selector")
         if selector is not None and selector.dims != scores.dims[:len(selector.dims)]:
             raise ValueError(f"keymask {name}: selector dims {selector.dims} must prefix the scores' {scores.dims}")
         if mode == "blocks":
             if not isinstance(block, Dim):
                 raise ValueError(f"keymask {name}: mode 'blocks' needs the block dim (its size r)")
             default = KEYMASK_VISIBLE_COUNTS.exponent(seq=graph.seq, ratio=block.size)[0]
-        else:
+        elif mode in ("window", "topk"):
             if count is None:
                 raise ValueError(f"keymask {name}: mode {mode!r} needs a count")
             default = count.size if isinstance(count, Dim) else ONE
+        else:
+            default = graph.seq
         keys = default if keys is None else keys
         producer = scores.producer
         if producer is not None and "keys" in producer.attrs:
@@ -95,12 +101,17 @@ class Keymask(Primitive):
 
     def delta(self, op, xs, dxs, p, ctx):
         # the visible scores' change; the selection is held fixed over a step (SELECTION_FIXED)
-        return [] if dxs[0] is None else KEYMASK_RESTRICTION.exponent(x=dxs[0])
+        present = [dxs[0]]
+        if op.attrs["mode"] == "padding_additive":
+            present.append(dxs[1])
+        present = [value for value in present if value is not None]
+        return [] if not present else [mono_max(present)]
 
     def backward(self, op, xs, g, p, factor, a):
         # the visible scores get g, the masked ones 0; a top-k selector (input 1) gets no gradient through the
         # selection, so the list holds the scores' entry only
-        return KEYMASK_RESTRICTION.exponent(x=g)
+        result = KEYMASK_RESTRICTION.exponent(x=g)
+        return [*result, *result] if op.attrs["mode"] == "padding_additive" else result
 
     def visible_keys(self, op):
         return op.attrs["keys"]
@@ -116,7 +127,8 @@ class Keymask(Primitive):
         return False
 
     def backward_zero(self, op, z, pz):
-        return [False] + [True] * (len(op.inputs) - 1), None
+        mask_zero = op.attrs["mode"] != "padding_additive"
+        return [False] + [mask_zero] * (len(op.inputs) - 1), None
 
     def changes(self, op, d, z0, z1, dp, pz0):
         return any(d)                       # the scores, or the selector (a changed selection)
@@ -130,12 +142,19 @@ class Keymask(Primitive):
         if isinstance(count, Dim):
             count = ctx.size(count)
         block = ctx.size(op.attrs["block"]) if op.attrs["block"] is not None else None
+        if op.attrs["mode"].startswith("padding_"):
+            mask = xs[1][:, None, :, *([None] * len(op.output.dims))]
+            if op.attrs["mode"] == "padding_bool":
+                return xs[0].masked_fill(mask, float("-inf"))
+            return xs[0] + mask
         scores = xs[0].movedim((1, 2), (-2, -1))
         selector = xs[1].movedim((1, 2), (-2, -1)) if len(xs) > 1 else None
         return keymask(scores, op.attrs["mode"], count=count, block=block, selector=selector).movedim((-2, -1), (1, 2))
 
     def predict(self, op, xs, ctx):
         # the visible scores keep their moments; the restriction is noted for the softmax / attend downstream
+        if op.attrs["mode"].startswith("padding_"):
+            return xs[0]
         count = op.attrs["count"]
         block = op.attrs["block"]
         within = ctx.notes.get(op.inputs[1]) if len(op.inputs) > 1 else None

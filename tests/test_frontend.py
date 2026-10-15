@@ -666,7 +666,7 @@ def test_multihead_attention_rejects_averaged_returned_weights_precisely():
               (8, 16), {"x": "BTF"})
 
 
-def test_multihead_attention_rejects_separate_projection_dimensions_precisely():
+def test_multihead_attention_rejects_separate_projection_bias_precisely():
     class Attention(nn.Module):
         def __init__(self, width):
             super().__init__()
@@ -679,8 +679,68 @@ def test_multihead_attention_rejects_separate_projection_dimensions_precisely():
         return (torch.randn(2, 3, model.attn.embed_dim),
                 torch.randn(2, 5, model.attn.kdim))
 
-    with pytest.raises(FrontendError, match="separate kdim/vdim projections are unsupported"):
+    with pytest.raises(FrontendError, match="separate projections with bias.*cannot be represented exactly"):
         trace(Attention, example, (8, 16), {"query": "BTF", "source": "BTF"}, check=False)
+
+
+@pytest.mark.parametrize("mask_kind", ["boolean", "additive"])
+def test_multihead_attention_key_padding_and_separate_projections_execute_at_runtime_shapes(mask_kind):
+    class Attention(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.attn = nn.MultiheadAttention(
+                width, 2, kdim=width // 2, vdim=width // 4, bias=False, batch_first=True)
+
+        def forward(self, query, key, value, key_padding_mask):
+            return self.attn(query, key, value, key_padding_mask=key_padding_mask,
+                             need_weights=False)[0]
+
+    def example(model, query_length=3, source_length=5):
+        mask = torch.zeros(2, source_length, dtype=torch.bool)
+        mask[:, -1] = True
+        if mask_kind == "additive":
+            mask = mask.to(torch.float32) * -2.5
+        return (torch.randn(2, query_length, model.attn.embed_dim),
+                torch.randn(2, source_length, model.attn.kdim),
+                torch.randn(2, source_length, model.attn.vdim), mask)
+
+    traced = trace(Attention, example, (8, 16),
+                   {"query": "BTF", "key": "BTF", "value": "BTF", "key_padding_mask": "BT"})
+    projection_inputs = {
+        op.param.name: op.param.in_dims[0]
+        for op in traced.graph.ops if op.param is not None and op.param.name.endswith("_proj_weight")
+    }
+    assert projection_inputs["attn.q_proj_weight"] != projection_inputs["attn.k_proj_weight"]
+    assert projection_inputs["attn.k_proj_weight"] != projection_inputs["attn.v_proj_weight"]
+    mask_op = next(op for op in traced.graph.ops
+                   if op.kind == "keymask" and op.output.name.endswith("key_padding_mask"))
+    assert mask_op.attrs["mode"] == f"padding_{'bool' if mask_kind == 'boolean' else 'additive'}"
+    assert mask_op.inputs[1].layout[1] == traced.graph.seq
+
+    for width in (8, 16):
+        model = Attention(width)
+        inputs = example(model, query_length=4, source_length=7)
+        gm = _symbolic_trace(model, inputs)
+        recorder = _Recorder(gm)
+        recorder.run(*inputs)
+        _check_graph(traced, model, inputs, gm, recorder.values, traced.ratios(width))
+
+
+def test_multihead_attention_key_padding_mask_dtype_must_be_exact_across_builds():
+    class Attention(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.attn = nn.MultiheadAttention(width, 2, bias=False, batch_first=True)
+
+        def forward(self, x, mask):
+            return self.attn(x, x, x, key_padding_mask=mask, need_weights=False)[0]
+
+    def example(model):
+        dtype = torch.bool if model.attn.embed_dim == 8 else torch.float32
+        return torch.randn(2, 5, model.attn.embed_dim), torch.zeros(2, 5, dtype=dtype)
+
+    with pytest.raises(FrontendError, match="consistently boolean or floating-point across builds"):
+        trace(Attention, example, (8, 16), {"x": "BTF", "mask": "BT"}, check=False)
 
 
 def test_shape_assert_uses_export_fallback_and_matches_fx_graph():

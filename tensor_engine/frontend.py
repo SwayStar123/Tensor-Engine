@@ -1779,10 +1779,13 @@ class _Builder:
         raise FrontendError(f"unsupported module {type(mod).__name__} at {path}")
 
     def attention(self, n, q, k, v, over, axes, scales, *, causal, dropout, training, prefix,
-                  output_name, attention_layout):
+                  output_name, attention_layout, key_padding_mask=None):
         """Compose attention once for module and functional frontends."""
         scores = self.g.contract(q, k, over=over, name=prefix + "_scores", scale=self.factor(*scales))
         scores.producer.attrs["base_factor"] = float(scales[0])
+        if key_padding_mask is not None:
+            mask, mode = key_padding_mask
+            scores = self.g.keymask(scores, prefix + "_key_padding_mask", mode, selector=mask)
         probs = self.g.softmax(scores, prefix + "_probs", mask="causal" if causal else "none")
         probs = PRIMITIVES["dropout"].dropped(
             self, n, Value(probs, []), dropout, training, "coordinate", prefix + "_probs_drop").tensor
@@ -1802,9 +1805,7 @@ class _Builder:
         average_weights = bool(option("average_attn_weights", 6, True))
         if need_weights and average_weights:
             raise FrontendError(f"{n.target}: averaged nn.MultiheadAttention weights require feature-axis reduction")
-        if option("key_padding_mask", 3, None) is not None:
-            raise FrontendError(f"{n.target}: nn.MultiheadAttention key_padding_mask is data-dependent; "
-                                "its visible-key scaling law is not represented")
+        mask_arg = option("key_padding_mask", 3, None)
         attn_mask = option("attn_mask", 5, None)
         causal = bool(option("is_causal", 7, False))
         if attn_mask is not None:
@@ -1818,8 +1819,6 @@ class _Builder:
                 return torch.all(mask[forbidden] == float("-inf")) and torch.all(mask[~forbidden] == 0)
             if not causal or not all(causal_mask(mask) for mask in masks):
                 raise FrontendError(f"{n.target}: only a standard causal attn_mask with is_causal=True is supported")
-        if mod.in_proj_weight is None:
-            raise FrontendError(f"{n.target}: nn.MultiheadAttention separate kdim/vdim projections are unsupported")
         if mod.bias_k is not None or mod.bias_v is not None or mod.add_zero_attn:
             raise FrontendError(f"{n.target}: unsupported nn.MultiheadAttention projection configuration")
         inputs = [self.val(node) for node in n.args[:3]]
@@ -1834,30 +1833,62 @@ class _Builder:
                       for value, label in zip(inputs, "qkv")]
         x, key, value = inputs
         model_dim = x.axes[-1].dim
-        if key.axes[-1].dim != model_dim or value.axes[-1].dim != model_dim:
-            raise FrontendError(f"{n.target}: cross-attention with distinct key/value feature sizes is unsupported")
+        separate = mod.in_proj_weight is None
+        if separate and mod.in_proj_bias is not None:
+            raise FrontendError(f"{n.target}: nn.MultiheadAttention separate projections with bias are unsupported: "
+                                "the packed bias parameter cannot be represented exactly")
+        if not separate and (key.axes[-1].dim != model_dim or value.axes[-1].dim != model_dim):
+            raise FrontendError(f"{n.target}: packed MultiheadAttention requires equal query/key/value feature sizes")
         packed = self.dim(*(3 * m[n.target].embed_dim for m in self.modules))
         heads = self.dim(*(m[n.target].num_heads for m in self.modules))
         head_dim = self.dim(*(m[n.target].head_dim for m in self.modules))
         pieces = []
-        for i, (source, label) in enumerate(zip(inputs, "qkv")):
-            y = self.param_linear(source.tensor, packed, f"{n.target}.in_proj_weight", mod.in_proj_weight,
+        projection_weights = ((mod.in_proj_weight,) * 3 if not separate else
+                              (mod.q_proj_weight, mod.k_proj_weight, mod.v_proj_weight))
+        for i, (source, label, weight) in enumerate(zip(inputs, "qkv", projection_weights)):
+            output_dim = packed if not separate else model_dim
+            weight_name = (f"{n.target}.in_proj_weight" if not separate else
+                           f"{n.target}.{label}_proj_weight")
+            y = self.param_linear(source.tensor, output_dim, weight_name, weight,
                                   f"{n.name}_{label}_in_proj", trace_node=trace_nodes[i])
-            if mod.in_proj_bias is not None:
+            if not separate and mod.in_proj_bias is not None:
                 bias_name = f"{n.target}.in_proj_bias"
                 self.record_param(bias_name, mod.in_proj_bias)
                 if not self.dropped(bias_name):
                     y = self.g.bias(y, f"{n.name}_{label}_in_proj_bias", zero_init=self.is_zero(bias_name),
                                     param_name=bias_name)
-            part = self.g.slice(y, (model_dim,), f"{n.name}_{label}_slice", {0: (Fraction(i, 3), Fraction(i + 1, 3))})
+            part = (self.g.slice(y, (model_dim,), f"{n.name}_{label}_slice",
+                                 {0: (Fraction(i, 3), Fraction(i + 1, 3))})
+                    if not separate else y)
             pieces.append(self.g.reshape(part, (heads, head_dim), f"{n.name}_{label}_heads"))
         q, k, v = pieces
+        padding = None
+        if mask_arg is not None:
+            if not isinstance(mask_arg, fx.Node):
+                raise FrontendError(f"{n.target}: nn.MultiheadAttention key_padding_mask must be a runtime input")
+            mask_value = self.val(mask_arg)
+            if [axis.role for axis in mask_value.axes] != ["batch", "pos"]:
+                raise FrontendError(f"{n.target}: nn.MultiheadAttention key_padding_mask must have shape "
+                                    "(batch, source)")
+            dtypes = [record[mask_arg.name].dtype for record in self.records]
+            if len(set(dtypes)) != 1 or (dtypes[0] != torch.bool and not dtypes[0].is_floating_point):
+                raise FrontendError(f"{n.target}: nn.MultiheadAttention key_padding_mask must be consistently "
+                                    "boolean or floating-point across builds")
+            if any(self.sizes(mask_arg, axis) != self.sizes(n.args[1], source_axis)
+                   for axis, source_axis in ((0, 0 if mod.batch_first else 1), (1, 1 if mod.batch_first else 0))):
+                raise FrontendError(f"{n.target}: nn.MultiheadAttention key_padding_mask shape does not match "
+                                    "the key batch and source axes")
+            mask_tensor = mask_value.tensor
+            if mask_tensor is None:
+                mask_tensor = self.g.input(mask_arg.name, (), encoding="dense")
+                mask_value.axes = self.rebase_position_lineage(mask_value.axes, mask_tensor)
+            padding = (mask_tensor, "padding_bool" if dtypes[0] == torch.bool else "padding_additive")
         scales = tuple(1 / math.sqrt(m[n.target].head_dim) for m in self.modules)
         attended, probs = self.attention(
             n, q, k, v, head_dim, x.axes[:-1] + [Axis("feat", heads), Axis("feat", head_dim)], scales,
             causal=causal, dropout=[m[n.target].dropout for m in self.modules],
             training=[m[n.target].training for m in self.modules], prefix=n.name,
-            output_name=n.name + "_attended", attention_layout=True)
+            output_name=n.name + "_attended", attention_layout=True, key_padding_mask=padding)
         merged = self.g.reshape(attended.tensor, (model_dim,), n.name + "_merge")
         out = self.param_linear(merged, model_dim, f"{n.target}.out_proj.weight", mod.out_proj.weight,
                                 n.name + "_out_proj", trace_node=trace_nodes[0])
