@@ -590,8 +590,14 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        one certificate is 2ρ3 τ_w √D/B ≤ ε_bias (ε_bias the permitted accumulated bias); Muon needs joint third
        cumulants. Replaces the current noise / signal split for normalising optimizers. Report the
        forgetting condition for runs that change regime: κ1 Δs ≳ ½ log D + log(|m0|/σ) post-transition relaxation
-       times. Validation: a prospective, calibrated shipped-path protocol (per-group force, joint noise and
-       second-moment forcing across budgets).
+       times. The fixed-state shipped path measures `GraphModel` minibatch gradients at frozen parameters along an
+       `EngineOptimizer` trajectory on a crossed B-by-D grid. It estimates force, joint noise, forcing and the raw
+       third-cumulant contrast for each physical group. For iid token gradients, the raw third cumulant scales as
+       B^-2: division by the root-second-moment scale cubed leaves the CLT's B^-1/2 standardised-skew decay.
+       Across-seed slope intervals use the empirical variance of seed estimates. Regime ratios are point contrasts
+       only; simultaneous regime identification remains open pending jointly calibrated bounds with coverage for
+       both boundaries and mixed groups. Primitive-level analytic alternatives, an independently held-out calibrated
+       null, power and the preregistered GPU run remain open.
     7. **Public transfer evidence.** One GPT run at ≥ 2k width transferred from a small proxy with the engine's
        coefficients, base constants tuned on the proxy. Batch and duration transfer are the weakest axes (P1.7's
        γ ≈ 0.36 vs ½), so state them as such in the docs until validated.
