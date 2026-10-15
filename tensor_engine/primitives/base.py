@@ -243,7 +243,6 @@ class Primitive:
         return None
 
     def position_count(self, op: Op):
-        """Finite expression for the output's key-position count, when the op defines one."""
         return op.attrs.get("position_count")
 
     def own_through(self, op: Op, ins: list, fwd: dict, scales: dict, ctx) -> Any:
