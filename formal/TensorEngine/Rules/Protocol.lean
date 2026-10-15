@@ -42,7 +42,7 @@
                                                   (`PreNorm.opsHalf`), one input each
    Op keys (`OpInfo`): kind, fn, pname (`_`: no parameter), pin, pout (the parameter's fan_in / fan_out),
      transpose, positions, uses, action_positions, backward_action_positions (opt), norm_kind, over (opt), keys (opt),
-     depth (opt), normalized, positive_eps, defect (opt), defect_tracks_composition, mixing_deviation, stream_axis,
+     depth (opt), normalized, positive_eps, defect (opt), stream_axis,
      block (pool block size, opt), same (inputs[0] is inputs[1]), insizes (list), outsize, oname (op.output.name), per (dropout: `coordinate`
      or `example`), selects (a linear map of a one-hot graph input: a column lookup, `fans` reads its fan-in as 1).
    Parameter keys: p (bool: ParamScales present), sigma, mu, grown (opt).
@@ -174,9 +174,7 @@ def opInfo (f : Fields) : Except String OpInfo := do
            erase := bool f "erase", scalarDecay := bool f "scalar_decay",
            streamSize := ← opt f "stream_size", featureSize := ← opt f "feature_size",
            streamAxis := str f "stream_axis" "",
-           positiveEps := bool f "positive_eps", defect := ← opt f "defect",
-           defectTracksComposition := bool f "defect_tracks_composition",
-           mixingDeviation := bool f "mixing_deviation" }
+           positiveEps := bool f "positive_eps", defect := ← opt f "defect" }
 
 def params (f : Fields) : Except String (Option ParamScales) := do
   if !bool f "p" then return none

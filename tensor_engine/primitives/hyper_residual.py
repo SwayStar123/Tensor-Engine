@@ -84,8 +84,7 @@ class HyperResidual(Primitive):
                 "non-cancelling")
         return graph._op(HyperResidual.kind, (stream, mixing, write, branch), stream.dims, name, factor=scale,
                          free_axes=free_axes, stream=start.name, depth=depth, defect=bound.defect,
-                         mixing_bound=bound.stated, mixing_deviation=bound.deviation,
-                         defect_tracks_composition=bound.defect_tracks_composition)
+                         mixing_bound=bound.stated)
 
     def stated(self, op, assumptions=None):
         depth = (DEPTH_COHERENCE,) if rules.sum_grows(op.attrs["depth"]) else ()
@@ -124,7 +123,7 @@ class HyperResidual(Primitive):
         # the start transported by the mixings plus the writes summed over depth (claims.COLUMN_SUBSTOCHASTIC_TRANSPORT),
         # which must stay within the stream's scale (claims.HYPER_DEPTH_BOUND)
         stream, _, write, branch = xs
-        defect = (-op.attrs["depth"] if op.attrs["defect_tracks_composition"] else op.attrs["defect"])
+        defect = op.attrs["defect"]
         if defect is not None and not (defect + op.attrs["depth"]).le(ONE):
             raise ValueError(
                 f"hyper_residual {op.output.name}: the mixing {op.inputs[1].name}'s column sums fall short of one at scale "
@@ -143,9 +142,6 @@ class HyperResidual(Primitive):
         sources = rules.aligned_gain(op.inputs[0].dims[0].size, a.activation_alignment)   # sum_j dM_jk X_j
         through = [] if d_stream is None else COLUMN_SUBSTOCHASTIC_TRANSPORT.exponent(x=d_stream)
         if ctx.channel == rules.Channel.DEVIATION and ctx.deviation_axis == op.inputs[0].dims[0].name:
-            if not op.attrs["mixing_deviation"]:
-                raise ValueError(f"hyper_residual {op.output.name}: positive-epsilon mixing has no proved quantitative entry "
-                                 "floor, so its deviation and geometric memory are undetermined")
             # geometric memory (claims.HYPER_STREAM_DEVIATION): the contracted deviation, one block's write, and the
             # mixing's deviation on the stream's deviation and, through its column sums, on the mean (the forcing)
             writes = rules._product_delta(write, d_write, branch, d_branch, k)
@@ -168,7 +164,7 @@ class HyperResidual(Primitive):
             return []
         on_deviation = [t for dev in deviations
                         for t in FIXED_SUM_ANNIHILATION.exponent(change=d_mixing, deviation=dev)]
-        defect = (-op.attrs["depth"] if op.attrs["defect_tracks_composition"] else op.attrs["defect"])
+        defect = op.attrs["defect"]
         on_mean = [] if defect is None else [t for mean in means
                                              for t in HYPER_STREAM_DEVIATION.exponent(eps=defect, change=d_mixing,
                                                                                        mean=mean)]

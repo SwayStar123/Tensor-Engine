@@ -130,7 +130,7 @@ class Sinkhorn(Primitive):
         return MixingBound(Stated(
             "finite Sinkhorn mixing with eps",
             text + f"; the numeric eps has scale {scale}"),
-            mono_max(SINKHORN_EXECUTED.exponent(eps=scale, change=ONE) if fixed_size else [ONE]), deviation=True)
+            mono_max(SINKHORN_EXECUTED.exponent(eps=scale, change=ONE) if fixed_size else [ONE]))
 
     def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
         """Propagate source-centered cotangents; exact column sums annihilate the source-constant part."""

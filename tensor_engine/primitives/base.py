@@ -61,8 +61,6 @@ class MixingBound:
     """An executed stream mixing's transport, column defect, and whether copy contraction is quantified."""
     stated: Stated
     defect: Mono | None
-    deviation: bool = True
-    defect_tracks_composition: bool = False
 
 
 class Primitive:

@@ -440,9 +440,6 @@ def _op_fields(op) -> dict:
     f["stream_size"] = _m(op.inputs[0].dims[0].size) if op.kind == "hyper_residual" else "_"
     f["feature_size"] = _m(total_size(op.inputs[0].dims[1:])) if op.kind == "hyper_residual" else "_"
     f["defect"] = _o(at.get("defect")) if op.kind == "hyper_residual" else "_"
-    f["defect_tracks_composition"] = "1" if op.kind == "hyper_residual" and \
-        at.get("defect_tracks_composition") else "0"
-    f["mixing_deviation"] = "1" if op.kind == "hyper_residual" and at.get("mixing_deviation") else "0"
     f["stream_axis"] = op.inputs[0].dims[0].name if op.kind == "hyper_residual" else "-"
     if op.kind not in {"linear", "grouped"} or at.get("support_over") is None:
         f["routed_group"] = "0"
@@ -1422,14 +1419,13 @@ def _hyper_residual_queries() -> dict:
         # a deviation along another copy axis takes the depth-summed path
         queries.update(_direct_query(graph, "hyper_residual", "delta", xs, dxs=dxs, channel="deviation",
                                      deviation_axis="d", deviation=Mono.of(depth=Fraction(-3, 8))))
-    queries.update(_hyper_residual_defect_queries(xs, dxs))
+    queries.update(_hyper_residual_defect_queries(xs))
     return queries
 
 
-def _hyper_residual_defect_queries(xs, dxs) -> dict:
-    """The mixing's defect as the op carries it: its forward step, a defect that leaks the stream over the blocks
-    (undetermined), a defect inverse in the composed depth, and a mixing without a proved entry floor (undetermined
-    deviation)."""
+def _hyper_residual_defect_queries(xs) -> dict:
+    """The mixing's defect as the op carries it: its forward step and a defect that leaks the stream over the blocks
+    (undetermined)."""
     queries = {}
 
     def op_of(**attrs):
@@ -1440,13 +1436,6 @@ def _hyper_residual_defect_queries(xs, dxs) -> dict:
     queries.update(_direct_query(op_of(), "hyper_residual", "forward", xs))
     queries.update(_direct_query(op_of(defect=Mono.of(depth=Fraction(1, 2))), "hyper_residual", "forward", xs,
                                  expected_error=True))
-    tracking = op_of(defect_tracks_composition=True)
-    queries.update(_direct_query(tracking, "hyper_residual", "forward", xs))
-    queries.update(_direct_query(tracking, "hyper_residual", "delta", xs, dxs=dxs))
-    axis = next(op for op in tracking.ops if op.kind == "hyper_residual").inputs[0].dims[0].name
-    queries.update(_direct_query(op_of(mixing_deviation=False), "hyper_residual", "delta", xs, dxs=dxs,
-                                 channel="deviation", deviation_axis=axis,
-                                 deviation=Mono.of(depth=Fraction(-3, 8)), expected_error=True))
     return queries
 
 
@@ -1866,7 +1855,6 @@ def _attribute_encoding_witnesses():
         "fn": ("identity", "sigmoid"), "norm_kind": ("rms", "l2"),
         "eps": (0.0, 1e-6),
         "batched": (False, True), "transpose": (False, True), "erase": (False, True),
-        "mixing_deviation": (False, True), "defect_tracks_composition": (False, True),
         "slots": (("q", "k", "v", "beta", "decay"), ("q", "k", "v", "decay", "beta")),
     }
     fields = {"support_over": "routed_output", "over": "over"}
@@ -1920,7 +1908,7 @@ def _attribute_encoding_witnesses():
                 except _Piecewise:
                     continue                  # no witness here: this context's mutated answer is piecewise
                 if calls[0][1] == calls[1][1] or (ERROR in (calls[0][1], calls[1][1]) and
-                                                   attr not in {"eps", "mixing_deviation"}):
+                                                   attr != "eps"):
                     continue
                 field = fields.get(attr, attr)
                 if attr == "eps" and op.kind == "sinkhorn":
