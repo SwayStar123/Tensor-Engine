@@ -78,6 +78,7 @@ BRIDGE_TEXT = {
 
 # These are review decisions, not suppressions: flags remain visible with why no engine bridge should be invented.
 INTENTIONAL_RULE_GAPS = {
+    "feature_reduce": "a fixed-count linear reduction; its exponent rule is the CLT/LLN count factor, with coordinate independence stated",
     "position_mean": "a fixed-count linear reduction; its exponent rule is the identity",
     "spatial_pool": "a fixed-count reduction; its exponent rule is the identity",
     "spatial_transform": ("fixed padding, cropping, and nearest-neighbour replication; its exponent rule follows "
@@ -90,6 +91,7 @@ INTENTIONAL_RULE_GAPS = {
 ASSUMPTION_DISPOSITIONS = {
     "centred response with nonzero susceptibility": "conditional transfer regime — the transform's stationary response must react linearly to a weak force",
     "fixed-memory stationary response": "conditional transfer regime — fixed-memory factors require a stationary averaged response and integrated covariance",
+    "feature-reduction coordinate independence": "conditional modelling assumption — reduced coordinates can correlate after training and add coherently; stated, checked only by the width-scaling conformance test, not proved",
     "first-moment forgetting condition": "conditional regime-change assumption — enough post-transition relaxation is required to erase the old first moment",
     "LayerNorm iid coordinates": "conditional modelling assumption: LayerNorm's centring correction assumes iid zero-mean coordinates; moment propagation remains open (P0.10.1)",
     "Simple GIA Check": "conditional modelling assumption — gradient independence depends on the program's weight-reuse pattern",
