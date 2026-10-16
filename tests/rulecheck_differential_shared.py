@@ -418,7 +418,6 @@ def _op_fields(op) -> dict:
         f[key] = _o(at[key]) if key in at else "_"
     f["top"] = _o(at.get("top"))
     f["rows"] = _m(getattr(at["rows"], "size", at["rows"])) if at.get("rows") is not None else "_"
-    f["positive_eps"] = "1" if op.kind == "sinkhorn" and at.get("eps", 0) > 0 else "0"
     f["block"] = _m(at["block"].size) if at.get("block") is not None else "_"
     if op.kind == "depth_push":
         start = stack_start(op.inputs[0])
@@ -1859,7 +1858,6 @@ def _attribute_encoding_witnesses():
     values = {
         "per": ("coordinate", "example"), "normalized": (False, True), "normalize": (False, True),
         "fn": ("identity", "sigmoid"), "norm_kind": ("rms", "l2"),
-        "eps": (0.0, 1e-6),
         "batched": (False, True), "transpose": (False, True), "erase": (False, True),
         "slots": (("q", "k", "v", "beta", "decay"), ("q", "k", "v", "decay", "beta")),
     }
@@ -1913,12 +1911,9 @@ def _attribute_encoding_witnesses():
                         calls.append(_call(*args))
                 except _Piecewise:
                     continue                  # no witness here: this context's mutated answer is piecewise
-                if calls[0][1] == calls[1][1] or (ERROR in (calls[0][1], calls[1][1]) and
-                                                   attr != "eps"):
+                if calls[0][1] == calls[1][1] or ERROR in (calls[0][1], calls[1][1]):
                     continue
                 field = fields.get(attr, attr)
-                if attr == "eps" and op.kind == "sinkhorn":
-                    field = "positive_eps"
                 if attr == "over" and op.kind == "mix":
                     field = "summed"
                 encoded = []
@@ -1939,8 +1934,6 @@ def _attribute_encoding_witnesses():
                         encoded.append("|".join(value))
                     else:
                         encoded.append(value)
-                if attr == "eps" and op.kind == "sinkhorn":
-                    encoded = ["0", "1"]
                 witnesses[key] = (args, owner, owner.attrs.copy(), attr, pair, field, encoded)
             finally:
                 owner.attrs.clear()

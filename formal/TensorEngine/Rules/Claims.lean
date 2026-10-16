@@ -347,9 +347,9 @@ def SHORTCONV_WINDOW : Claim :=
 def SIGN_UPDATE_COHERENCE : Claim :=
   { name := "sign_update_coherence", terms := [[("fan_in", (1 : Rat)), ("positions", (-1 / 2 : Rat))], [("fan_in", (1 / 2 : Rat))]], constants := [] }
 
-/-- `sinkhorn_entries` -/
-def SINKHORN_ENTRIES : Claim :=
-  { name := "sinkhorn_entries", terms := [[("size", (-1 : Rat))]], constants := [] }
+/-- `sinkhorn_executed` -/
+def SINKHORN_EXECUTED : Claim :=
+  { name := "sinkhorn_executed", terms := [[("eps", (1 : Rat)), ("change", (1 : Rat))], [("size", (-1 : Rat))]], constants := [] }
 
 /-- `sinkhorn_step_derivative` -/
 def SINKHORN_STEP_DERIVATIVE : Claim :=

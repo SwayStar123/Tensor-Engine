@@ -124,31 +124,6 @@ WEIGHTED_SUM_VJP = Claim(
 
 # ----- Sinkhorn ------------------------------------------------------------------------------------------------------
 
-SINKHORN_ENTRIES = Claim(
-    name="sinkhorn_entries",
-    used_by="the sinkhorn primitive's forward (entries ~ 1/n for logits of bounded range)",
-    statement=("For P_ij = Q_ij / sum_k Q_kj, where Q = diag(a) K diag(b), a and b are positive, K is positive "
-               "with all entries within a factor kappa, and every row of Q sums to one: at eps = 0 every column of "
-               "P sums to one and 1 / (n kappa^2) <= P_ij <= kappa^2 / n. With n = N^size and bounded kappa, "
-               "the two-sided exponent is -size."),
-    terms=((("size", F(-1)),),),
-    lean_identity="""
-∀ (n : ℕ) (κ : ℝ) (K : Fin n → Fin n → ℝ) (a b : Fin n → ℝ),
-  (∀ i j, 0 < K i j) → (∀ i j k l, K i j ≤ κ * K k l) →
-  (∀ i, 0 < a i) → (∀ j, 0 < b j) →
-  (∀ i, ∑ j, a i * K i j * b j = 1) →
-  (∀ j, ∑ i, (a i * K i j * b j) / ∑ k, a k * K k j * b j = 1) ∧
-  (∀ i j, 0 ≤ (a i * K i j * b j) / ∑ k, a k * K k j * b j ∧
-    (a i * K i j * b j) / ∑ k, a k * K k j * b j ≤ 1) ∧
-  (∀ i j, 1 / ((n : ℝ) * κ ^ 2) ≤ (a i * K i j * b j) / ∑ k, a k * K k j * b j ∧
-    (a i * K i j * b j) / ∑ k, a k * K k j * b j ≤ κ ^ 2 / n)
-""",
-    lean_scaling="""
-∀ (N k : ℝ), 0 < N →
-  (N ^ k)⁻¹ = N ^ ({c0_size} * k)
-""",
-)
-
 SINKHORN_STEP_DERIVATIVE = Claim(
     name="sinkhorn_step_derivative",
     used_by="the sinkhorn primitive's backward and change rules (derivative ~ v / n)",
@@ -158,7 +133,7 @@ SINKHORN_STEP_DERIVATIVE = Claim(
                "For weights y_k >= 0 summing to 1 with y_k <= ymax, deterministically sum_i (w_i - m)^2 <= "
                "2 (1 + n ymax) sum_i w_i^2 and sum_i (y_i (w_i - m))^2 <= ymax^2 2 (1 + n ymax) sum_i w_i^2 "
                "(m^2 <= sum_k y_k w_k^2 <= ymax sum_k w_k^2, Jensen). With entries ymax <= kappa^2 / n "
-               "(`sinkhorn_entries`) each step's relative-change map has l2 gain at most sqrt(2 (1 + kappa^2)), "
+               "(`sinkhorn_executed`) each step's relative-change map has l2 gain at most sqrt(2 (1 + kappa^2)), "
                "independent of n; composing the 2 T steps of T iterations (a fixed count) and dP = P (x) w with "
                "P <= kappa^2 / n gives |dP| <= C(kappa, T) |dlogits| / n, and the backward map (its adjoint) the "
                "same: exponent v - size, an upper bound (the composition's constant is not optimised, and the "
@@ -386,7 +361,7 @@ HYPER_DEPTH_BOUND = Claim(
 )
 
 CLAIMS = (WEIGHTED_SUM_COHERENT, WEIGHTED_SUM_ORTHOGONAL, COEFFICIENT_GRADIENT, WEIGHTED_SUM_VJP,
-          SINKHORN_ENTRIES, SINKHORN_STEP_DERIVATIVE, SINKHORN_EXECUTED,
+          SINKHORN_STEP_DERIVATIVE, SINKHORN_EXECUTED,
           FIXED_SUM_ANNIHILATION, HYPER_STREAM_DEVIATION, COLUMN_SUBSTOCHASTIC_TRANSPORT, HYPER_DEPTH_BOUND)
 
 # further Lean theorems whose axioms the tests check
@@ -427,8 +402,7 @@ ATTAINS_ENTRIES: dict[tuple[str, str, str, int, str], str] = {
     ("mix", "backward", "equicorrelated_sum", 0, "in1: factor+g+gain+x0"): _ALIGNED,
     ("mix", "backward", "equicorrelated_sum", 1, "in1: factor+g+gain+x0"): "exact",
     # ----- sinkhorn -----
-    # entries in [1/(n kappa^2), kappa^2/n]: the claim's own lower half (bounded logits)
-    ("sinkhorn", "forward", "sinkhorn_entries", 0, "1"): "lower: sinkhorn_entries",
+    # entries Theta(1/n): the claim's own lower half (bounded logits)
     ("sinkhorn", "forward", "sinkhorn_executed", 1, "1"): "lower: sinkhorn_executed",
     ("sinkhorn", "delta", "sinkhorn_step_derivative", 0, "dx0"): _SINKHORN,
     ("sinkhorn", "backward", "sinkhorn_step_derivative", 0, "in0: g"): _SINKHORN,

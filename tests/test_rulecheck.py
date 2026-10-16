@@ -48,9 +48,7 @@ MODELLED_KINDS = {"linear", "bias", "act", "norm", "add", "gain", "lerp", "offse
                   "reshape", "expand", "concat", "contract", "softmax", "attend", "residual", "dropout",
                   "depth_stack", "stop_gradient", "keymask", "pool", "depth_push", "depth_read", "mix",
                   "grouped", "shortconv", "sink_softmax", "route", "sinkhorn", "delta_rule", "hyper_residual"}
-# claims the model does not read: an unmodelled branch, and one read at build time (`Sinkhorn.mixing_bound`'s column
-# defect, which reaches the model as `hyper_residual`'s encoded `defect`)
-NOT_MODELLED_BRANCHES = {"KEYMASK_VISIBLE_COUNTS", "SINKHORN_EXECUTED"}
+NOT_MODELLED_BRANCHES = {"KEYMASK_VISIBLE_COUNTS"}
 # The registered kinds and activations the Lean rule model does not cover yet: an explicit, reviewed gap (docs/todo.md
 # P0.8.1), not a silent one. Shrink these as the model grows; a new primitive or activation must be added to the model
 # or listed here (test_every_kind_is_modelled_or_listed).

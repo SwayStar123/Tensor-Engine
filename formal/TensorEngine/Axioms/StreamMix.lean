@@ -14,8 +14,6 @@ namespace TensorEngine
 #print axioms coefficient_gradient_scaling_holds
 #print axioms weighted_sum_vjp_identity_holds
 #print axioms weighted_sum_vjp_scaling_holds
-#print axioms sinkhorn_entries_identity_holds
-#print axioms sinkhorn_entries_scaling_holds
 #print axioms sinkhorn_step_derivative_identity_holds
 #print axioms sinkhorn_step_derivative_scaling_holds
 #print axioms sinkhorn_executed_identity_holds

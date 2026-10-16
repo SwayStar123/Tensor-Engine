@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from .. import provenance, rules
 from ..assumptions import Stated
-from ..claims import SINKHORN_ENTRIES, SINKHORN_EXECUTED, SINKHORN_STEP_DERIVATIVE
+from ..claims import SINKHORN_EXECUTED, SINKHORN_STEP_DERIVATIVE
 from ..errors import DerivationError
 from ..exponents import ONE, mono_max
 from ..graph import Dim, Graph, Tensor
@@ -40,7 +40,7 @@ class Sinkhorn(Primitive):
     assumes = (BOUNDED_LOGITS,)
     built_gradient_order = None             # the bound does not determine the order at symmetric inputs
 
-    claims = ("SINKHORN_ENTRIES", "SINKHORN_STEP_DERIVATIVE", "SINKHORN_EXECUTED")
+    claims = ("SINKHORN_STEP_DERIVATIVE", "SINKHORN_EXECUTED")
 
     builders = ("sinkhorn",)
 
@@ -99,10 +99,8 @@ class Sinkhorn(Primitive):
     def forward(self, op, xs, p, ctx):
         rules._bounded(ctx, op, xs[0], "input")
         size = op.attrs["rows"].size
-        # eps > 0: the iteration-uniform executed entry bound; eps = 0: the exact-column-sum entry bound
-        if op.attrs["eps"] > 0:
-            return rules._present(SINKHORN_EXECUTED, size=size)
-        return SINKHORN_ENTRIES.exponent(size=size)
+        # the iteration-uniform executed entry bound, valid for every eps >= 0
+        return rules._present(SINKHORN_EXECUTED, size=size)
 
     def delta(self, op, xs, dxs, p, ctx):
         dx = dxs[0]

@@ -19,7 +19,7 @@ import torch
 from tensor_engine import Assumptions, Graph, Mono, rules
 from tensor_engine.claims.streammix import (AREA, ATTAINS_ENTRIES, CLAIMS, COEFFICIENT_GRADIENT,
                                             COLUMN_SUBSTOCHASTIC_TRANSPORT, FIXED_SUM_ANNIHILATION, HYPER_DEPTH_BOUND,
-                                            HYPER_STREAM_DEVIATION, SINKHORN_ENTRIES, SINKHORN_EXECUTED,
+                                            HYPER_STREAM_DEVIATION, SINKHORN_EXECUTED,
                                             SINKHORN_STEP_DERIVATIVE, WEIGHTED_SUM_COHERENT, WEIGHTED_SUM_ORTHOGONAL,
                                             WEIGHTED_SUM_VJP)
 from tensor_engine.primitives.hyper_residual import conformance_graph
@@ -61,7 +61,7 @@ def test_area_and_claim_names():
     assert AREA == "StreamMix"
     assert [c.name for c in CLAIMS] == [
         "weighted_sum_coherent", "weighted_sum_orthogonal", "coefficient_gradient", "weighted_sum_vjp",
-        "sinkhorn_entries", "sinkhorn_step_derivative", "sinkhorn_executed", "fixed_sum_annihilation",
+        "sinkhorn_step_derivative", "sinkhorn_executed", "fixed_sum_annihilation",
         "hyper_stream_deviation", "column_substochastic_transport", "hyper_depth_bound"]
 
 
@@ -80,7 +80,6 @@ def test_stream_readings():
     assert HYPER_STREAM_DEVIATION.exponent(eps=k, change=c, mean=b) == [k + c + b]
     assert SINKHORN_EXECUTED.exponent(eps=k, change=G, size=N) == [k + G, N * -1]
     assert FIXED_SUM_ANNIHILATION.exponent(change=k, deviation=b) == [k + b]
-    assert SINKHORN_ENTRIES.exponent(size=N) == [N * -1]
     assert SINKHORN_STEP_DERIVATIVE.exponent(v=G, size=N) == [G - N]
     assert COLUMN_SUBSTOCHASTIC_TRANSPORT.exponent(x=X) == [X]
 
@@ -132,18 +131,6 @@ def test_weighted_sum_vjp_by_autograd():
     (g * (s * (w[:, None] * x).sum(0))).sum().backward()
     assert torch.allclose(x.grad, s * w[:, None].detach() * g)
     assert torch.allclose(w.grad, s * (g * x.detach()).sum(1))
-
-
-def test_sinkhorn_entries_cross_ratio_bounds():
-    """Every iterate after a column step: unit column sums, entries in [1/(n kappa^2), kappa^2/n] (eps = 0)."""
-    torch.manual_seed(3)
-    for n, spread in ((3, 0.5), (4, 1.5), (8, 1.0)):
-        logits = torch.rand(20, n, n, dtype=DT) * spread
-        kappa = (logits.amax((-1, -2)) - logits.amin((-1, -2))).exp()[:, None, None]
-        for iters in (1, 2, 5, 20):
-            p = sinkhorn(logits, iters=iters, eps=0.0)
-            assert torch.allclose(p.sum(-2), torch.ones(20, n, dtype=DT))
-            assert (p >= 1 / (n * kappa ** 2) - 1e-12).all() and (p <= kappa ** 2 / n + 1e-12).all()
 
 
 def test_sinkhorn_step_derivative():
@@ -295,19 +282,17 @@ def test_mix_backward_drives_rule(monkeypatch):
 def test_sinkhorn_drives_rule(monkeypatch):
     g = Graph()
     n = g.dim("n", width=1)
-    op = g.sinkhorn(g.input("z", (n, n), encoding="dense"), n, n, "B", eps=0).producer
-    patch_claim(monkeypatch, rules, "SINKHORN_ENTRIES", _with_terms(SINKHORN_ENTRIES, ((("size", F(-2)),),)))
-    patch_claim(monkeypatch, rules, "SINKHORN_STEP_DERIVATIVE", _with_terms(
-        SINKHORN_STEP_DERIVATIVE, ((("v", F(1)), ("size", F(-3))),)))
-    ctx = _Ctx()
-    assert rules.forward(op, [Mono()], None, ctx) == [N * -2]
-    assert rules.delta(op, [Mono()], [X], None, ctx) == [X - N * 3]
-    assert rules.backward(op, [Mono()], G, None, None, Assumptions()) == [G - N * 3]
-
+    exact = g.sinkhorn(g.input("z", (n, n), encoding="dense"), n, n, "B", eps=0).producer
     positive = g.sinkhorn(g.input("z_positive", (n, n), encoding="dense"), n, n, "B_positive").producer
     patch_claim(monkeypatch, rules, "SINKHORN_EXECUTED", _with_terms(
         SINKHORN_EXECUTED, SINKHORN_EXECUTED.terms[:1] + ((("size", F(-5)),),)))
-    assert rules.forward(positive, [Mono()], None, ctx) == [N * -5]
+    patch_claim(monkeypatch, rules, "SINKHORN_STEP_DERIVATIVE", _with_terms(
+        SINKHORN_STEP_DERIVATIVE, ((("v", F(1)), ("size", F(-3))),)))
+    ctx = _Ctx()
+    for op in (exact, positive):
+        assert rules.forward(op, [Mono()], None, ctx) == [N * -5]
+    assert rules.delta(exact, [Mono()], [X], None, ctx) == [X - N * 3]
+    assert rules.backward(exact, [Mono()], G, None, None, Assumptions()) == [G - N * 3]
 
 
 def test_sinkhorn_fixed_sums_reads_executed_claim(monkeypatch):

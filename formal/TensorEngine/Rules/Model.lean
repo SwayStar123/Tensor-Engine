@@ -65,7 +65,6 @@ structure OpInfo where
   keys : Option Exp := none          -- attrs["keys"]
   top : Option Exp := none           -- route: selected members
   rows : Option Exp := none          -- sinkhorn: matrix side
-  positiveEps : Bool := false        -- sinkhorn: attrs["eps"] > 0
   depth : Option Exp := none         -- attrs["depth"]
   block : Option Exp := none         -- attrs["block"].size (pool)
   summed : Option Exp := none        -- mix: values' remaining coordinates, including broadcast keys
@@ -480,7 +479,7 @@ def forwardPrim (op : OpInfo) (xs : List Exp) (p : Option ParamScales) (ctx : Ct
       ("top", ← need op.top "attrs[top]"), ("value", ← nth xs 1 "xs[1]")]
   if kind == "sinkhorn" then
     bounded x
-    return ← SINKHORN_ENTRIES.exponent [("size", ← need op.rows "attrs[rows].size")]
+    return ← SINKHORN_EXECUTED.present [("size", some (← need op.rows "attrs[rows].size"))]
   if kind == "delta_rule" then
     let q ← need (slot op xs "q") "q"
     let k ← need (slot op xs "k") "k"

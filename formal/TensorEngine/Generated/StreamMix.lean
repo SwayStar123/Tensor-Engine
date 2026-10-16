@@ -79,26 +79,7 @@ def weighted_sum_vjp_scaling : Prop :=
   ∀ (N κ a γ : ℝ), 0 < N →
     (N ^ κ) ^ 2 * ((N ^ a) ^ 2 * (N ^ γ) ^ 2) = (N ^ ((1 : ℝ) * γ + (1 : ℝ) * a + (1 : ℝ) * κ)) ^ 2
 
-/-- For P_ij = Q_ij / sum_k Q_kj, where Q = diag(a) K diag(b), a and b are positive, K is positive with all entries within a factor kappa, and every row of Q sums to one: at eps = 0 every column of P sums to one and 1 / (n kappa^2) <= P_ij <= kappa^2 / n. With n = N^size and bounded kappa, the two-sided exponent is -size.
-    Used by: the sinkhorn primitive's forward (entries ~ 1/n for logits of bounded range).
-    Read by (generated): primitives.sinkhorn.Sinkhorn.forward. -/
-def sinkhorn_entries_identity : Prop :=
-  ∀ (n : ℕ) (κ : ℝ) (K : Fin n → Fin n → ℝ) (a b : Fin n → ℝ),
-    (∀ i j, 0 < K i j) → (∀ i j k l, K i j ≤ κ * K k l) →
-    (∀ i, 0 < a i) → (∀ j, 0 < b j) →
-    (∀ i, ∑ j, a i * K i j * b j = 1) →
-    (∀ j, ∑ i, (a i * K i j * b j) / ∑ k, a k * K k j * b j = 1) ∧
-    (∀ i j, 0 ≤ (a i * K i j * b j) / ∑ k, a k * K k j * b j ∧
-      (a i * K i j * b j) / ∑ k, a k * K k j * b j ≤ 1) ∧
-    (∀ i j, 1 / ((n : ℝ) * κ ^ 2) ≤ (a i * K i j * b j) / ∑ k, a k * K k j * b j ∧
-      (a i * K i j * b j) / ∑ k, a k * K k j * b j ≤ κ ^ 2 / n)
-
-/-- Exponent reading of `sinkhorn_entries_identity` (coefficients generated from the engine). -/
-def sinkhorn_entries_scaling : Prop :=
-  ∀ (N k : ℝ), 0 < N →
-    (N ^ k)⁻¹ = N ^ ((-1 : ℝ) * k)
-
-/-- One Sinkhorn normalisation step y_i = x_i / sum_k x_k (positive x, along a column or a row) moves under a relative change x_i (1 + t w_i) by dy_i = y_i (w_i - sum_k y_k w_k) at t = 0 (HasDerivAt): the relative change loses its y-weighted mean, and the next step sees y's relative change w_i - m. For weights y_k >= 0 summing to 1 with y_k <= ymax, deterministically sum_i (w_i - m)^2 <= 2 (1 + n ymax) sum_i w_i^2 and sum_i (y_i (w_i - m))^2 <= ymax^2 2 (1 + n ymax) sum_i w_i^2 (m^2 <= sum_k y_k w_k^2 <= ymax sum_k w_k^2, Jensen). With entries ymax <= kappa^2 / n (`sinkhorn_entries`) each step's relative-change map has l2 gain at most sqrt(2 (1 + kappa^2)), independent of n; composing the 2 T steps of T iterations (a fixed count) and dP = P (x) w with P <= kappa^2 / n gives |dP| <= C(kappa, T) |dlogits| / n, and the backward map (its adjoint) the same: exponent v - size, an upper bound (the composition's constant is not optimised, and the lower bound is not proved). The first step's softmax is the same map with x = exp(logits).
+/-- One Sinkhorn normalisation step y_i = x_i / sum_k x_k (positive x, along a column or a row) moves under a relative change x_i (1 + t w_i) by dy_i = y_i (w_i - sum_k y_k w_k) at t = 0 (HasDerivAt): the relative change loses its y-weighted mean, and the next step sees y's relative change w_i - m. For weights y_k >= 0 summing to 1 with y_k <= ymax, deterministically sum_i (w_i - m)^2 <= 2 (1 + n ymax) sum_i w_i^2 and sum_i (y_i (w_i - m))^2 <= ymax^2 2 (1 + n ymax) sum_i w_i^2 (m^2 <= sum_k y_k w_k^2 <= ymax sum_k w_k^2, Jensen). With entries ymax <= kappa^2 / n (`sinkhorn_executed`) each step's relative-change map has l2 gain at most sqrt(2 (1 + kappa^2)), independent of n; composing the 2 T steps of T iterations (a fixed count) and dP = P (x) w with P <= kappa^2 / n gives |dP| <= C(kappa, T) |dlogits| / n, and the backward map (its adjoint) the same: exponent v - size, an upper bound (the composition's constant is not optimised, and the lower bound is not proved). The first step's softmax is the same map with x = exp(logits).
     Used by: the sinkhorn primitive's backward and change rules (derivative ~ v / n).
     Read by (generated): primitives.sinkhorn.Sinkhorn.delta, primitives.sinkhorn.Sinkhorn.backward. -/
 def sinkhorn_step_derivative_identity : Prop :=
