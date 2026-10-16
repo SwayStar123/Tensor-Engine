@@ -86,7 +86,7 @@ class Pool(Primitive):
 
     # ----- theory ----------------------------------------------------------------------------------------------------
     def regime_reads(self, op):
-        return (RegimeRead(1, "logits"), *((RegimeRead(None, "positional bias"),) if op.param else ()))
+        return (RegimeRead(1, "logits"), *((RegimeRead(None, "positional bias", optional=True),) if op.param else ()))
 
     def forward(self, op, xs, p, ctx):
         x, z = xs

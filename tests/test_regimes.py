@@ -14,6 +14,7 @@ import pytest
 from tensor_engine import ADAM, MUON, Graph, Mono, derive_for
 from tensor_engine.exponents import ONE
 from tensor_engine.primitives import PRIMITIVES
+from tensor_engine import rules
 from tensor_engine.rules import ParamScales
 from tensor_engine.solve import evaluate
 
@@ -236,6 +237,22 @@ def test_a_pretrained_zero_init_parameter_is_read_at_its_grown_size(kind, what):
     assert (read.forward_attained, read.change_attained, read.enforced) == (True, False, True)
     assert d.regimes()[read] is None
     assert d.unmet() == {}
+
+
+def test_an_optional_parameter_read_is_skipped_without_scales_and_a_required_one_is_not():
+    """The differential harness also calls a rule with the op's weight absent: a pool's optional bias read is then
+    skipped (only its logits are bounded), a sink logit's is an error, as in the Lean model."""
+    from tensor_engine.assumptions import Assumptions
+    from tests import rulecheck_differential_shared as shared
+    real = {name: getattr(rules, name) for name in ("forward", "delta", "backward", "param_activation")}
+
+    def forward_without_scales(kind, graph):
+        op = next(o for o in graph.ops if o.kind == kind)
+        return shared._call(real, "forward", op, [ONE] * len(op.inputs), [], None, None, None, None, Assumptions(),
+                            "shared")[1]
+    pooled = forward_without_scales("pool", shared.random_bias_pool_graph())
+    assert pooled != shared.ERROR and len(pooled[1]) == 1
+    assert forward_without_scales("sink_softmax", shared.growing_sink_softmax_graph()) == shared.ERROR
 
 
 def test_a_parameter_read_without_a_parameter_is_an_error(monkeypatch):
