@@ -447,13 +447,7 @@ def test_an_imposed_alpha_below_one_is_not_absorbed_by_block_init(alpha):
 
 
 def test_no_desideratum_is_imposed_through_an_unattained_gradient():
-    """The desiderata are lower bounds. `SINKHORN_STEP_DERIVATIVE` is an upper bound that is not attained for streams that
-    are copies (`Claim.unattained`, the deviations of hyper_residual's conformance case), and its backward gives the
-    logits bias S_res no attained update, so the bias's grown size is no attained alternative of the Sinkhorn read: its
-    logits are not required to be Theta(1) and are reported unknown, so none is imposed through the Sinkhorn op (B stays
-    exempt). The mixing is not lazy anyway: its change acts on the streams' contracted deviation (`copies`,
-    claims.HYPER_STREAM_DEVIATION), so its gates' rules make it Theta(1), and enforcing the desideratum (the claim marked
-    attained here) changes nothing: the residual multiplier stays L^-1."""
+    """An unattained Sinkhorn update cannot impose a nondegeneracy lower bound; copy-deviation scaling remains L^-1."""
     from dataclasses import replace
     from tensor_engine.primitives import sinkhorn
     from tensor_engine.primitives.hyper_residual import conformance_graph

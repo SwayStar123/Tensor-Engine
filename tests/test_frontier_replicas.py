@@ -136,6 +136,14 @@ KNOWN_ISSUES = {
 }
 
 
+_V4_SINKHORN = [("sinkhorn", "blocks.0.csa.hc.base_res"), ("sinkhorn_1", "blocks.0.moe1.hc.base_res"),
+                ("sinkhorn_2", "blocks.0.hca.hc.base_res"), ("sinkhorn_3", "blocks.0.moe2.hc.base_res")]
+_V41_SINKHORN = [("sinkhorn", "enc.0.attn.hc.base_res"), ("sinkhorn_1", "enc.0.moe.hc.base_res"),
+                 ("sinkhorn_2", "dec.0.attn.hc.base_res"), ("sinkhorn_3", "dec.0.moe.hc.base_res")]
+# mHC's Sinkhorn reads (op, parameter) per model; the models without mHC have none.
+SINKHORN_READS = {"deepseek_v4": _V4_SINKHORN, "deepseek_v41": _V41_SINKHORN}
+
+
 def _issue(kind, op, tensor, ray, scale):
     return (f"degenerate: {kind} {op} reads its input {tensor} below its own O(1) scale on the ray {ray}: the read "
             f"(trained: init scale or change) {scale} vanishes there")
@@ -345,3 +353,10 @@ def test_mhc_replicas_first_block_read_and_mixing_gates_are_null_by_copy_symmetr
     from tensor_engine.onset import first_block_null
     null = first_block_null(traced(model).graph)
     assert null == {f"{prefix}.{name}" for name in ("alpha_pre", "base_pre")}
+
+
+@pytest.mark.parametrize("model,optimizer", CASES)
+def test_sinkhorn_reads_are_unknown_not_vanishing_or_nondegenerate(model, optimizer):
+    d, _ = rules(model, optimizer)
+    sinkhorn = sorted((read.op, read.tensor, verdict) for read, verdict in d.regimes().items() if read.kind == "sinkhorn")
+    assert sinkhorn == sorted((op, tensor, "unknown") for op, tensor in SINKHORN_READS.get(model, []))
