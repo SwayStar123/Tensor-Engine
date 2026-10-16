@@ -11,7 +11,7 @@ upstream updates unattained and its read is never enforced; the shipped test mea
 derived. Direct operand reads are classified from separately tracked attained forward and change alternatives: a
 gradient is attained if some path from the loss is, and a change term only if it rests on attained claims and updates
 (an input with any unattained change term contributes none: sound, incomplete). Attained changes make muP's attention
-logits nondegenerate again. Composite and depth_read query-logit reads remain open; a pool's positional bias and a sink logit are reads of the op's own parameter.
+logits nondegenerate again. A pool's positional bias and a sink logit are reads of the op's own parameter. Open: the composite residual lerp and depth_read's query logits (their init and update gains differ, which one read gain cannot express), norm reads at init scale (the prototype left the 85 grid rules unchanged; it needs the solver certificates rebuilt in Lean), and attained-change provenance beyond per-op (sound, incomplete).
 
 ## 2026-10-15 — Post-filter joint clock is conditional algebra
 

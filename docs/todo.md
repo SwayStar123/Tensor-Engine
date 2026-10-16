@@ -563,12 +563,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        construction). Post-change timings are not measured (the cloud profiling runs timed out).
        (h) Capture laws (`capture.join_scaled`) treat a piecewise scale as unordered; envelope comparison is exact, so
        they could order parts by it.
-       Nondegeneracy as a primitive rule (direct tensor reads done 2026-10-15). Open: (a) enforce norm reads at init
-       scale (prototype: the 85 grid rules unchanged; needs the 8 solver certificates rebuilt in Lean, as do the regenerated
-       DeepTiedAdam / PrenormTanhHalfSgd ones); (b) not represented: the normalised residual's composite lerp read and depth_read's query logits (their init and
-       update gains differ; one `RegimeRead` gain cannot express both). (c) change provenance is per op: an input whose change has any unattained term, or a rule needing an exact minimum
-       for the attained re-run, contributes no attained term (sound, incomplete: only "unknown"). Certify non-vanishing verdicts
-       against conditions C0-C7 of the unverified `external/2026-10-16b`.
+       **Regime reads:** enforce norm init reads; represent composite residual and `depth_read` gains; improve
+       attained-change provenance; certify non-vanishing verdicts against C0-C7 (unverified external note
+       external/2026-10-16b).
     2. **Conformance on the user's module: done.** See `docs/done.md`; fused attention intermediates remain
        unobservable, while depth is numerically covered by an observable residual stack.
     3. **Frontend reach.** The community-model corpus records trace outcomes.
