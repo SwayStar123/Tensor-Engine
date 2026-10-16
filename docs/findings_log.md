@@ -3,6 +3,16 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-15 — Read bounds distinguish vanishing, nondegenerate and unknown
+
+The Sinkhorn claim's lower bound is unproved in general (copied streams, where the backward annihilates the leading
+mixing gradient, are one known failure; the projection is also gauge-invariant), so every Sinkhorn leaves its
+upstream updates unattained and its read is never enforced; the shipped test measures mHC's logits as L^-1/2, as
+derived. Direct operand reads are classified from separately tracked attained forward and change alternatives: a
+gradient is attained if some path from the loss is, and a change term only if it rests on attained claims and updates
+(an input with any unattained change term contributes none: sound, incomplete). Attained changes make muP's attention
+logits nondegenerate again. A pool's positional bias and a sink logit are reads of the op's own parameter. Open: the composite residual lerp and depth_read's query logits (their init and update gains differ, which one read gain cannot express), norm reads at init scale (the prototype left the 85 grid rules unchanged; it needs the solver certificates rebuilt in Lean), and attained-change provenance beyond per-op (sound, incomplete).
+
 ## 2026-10-15 — Post-filter joint clock is conditional algebra
 
 If a degree-zero normaliser after one linear filter with $1-\mu\asymp h^\kappa$ has weak-force response and

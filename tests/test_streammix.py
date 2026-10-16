@@ -16,6 +16,7 @@ import torch.nn.functional as F
 
 from tensor_engine import ADAM, Assumptions, Graph, Mono, parameterize, roles, rules
 from tensor_engine.calculus import MUON
+from tensor_engine.exponents import ray_label
 from tensor_engine.frontend import FrontendError, _build_check_graph, trace
 from tensor_engine.primitives import of
 from tensor_engine.primitives.expand import copy_map, expand_copies
@@ -41,6 +42,9 @@ class _Ctx:
         return Mono()
 
     def require_le(self, *args):
+        pass
+
+    def regime(self, *args):
         pass
 
 
@@ -115,19 +119,36 @@ def test_hyper_residual_needs_a_doubly_stochastic_mixing():
         g.hyper_residual(X, m, c, g.mix(c, X, n, "read"), "res")
 
 
+def _assert_only_these_mixing_reads_vanish(d, rows):
+    """mHC's mixing logits vanish with depth in training (findings 2026-10-15: the doubly-stochastic mixing is
+    linearised in the depth limit); those reads, not enforced (their bias update has no attained gradient: the Sinkhorn
+    backward annihilates it for identical streams), are exactly the vanishing ones and the only issues.
+    ``rows``: (op, input, ray, read scale) in issue order."""
+    assert sorted((r.op, r.tensor, ray_label(ray)) for r, ray in d.regimes().items() if isinstance(ray, dict)) == sorted(
+        (op, tensor, ray) for op, tensor, ray, _ in rows)
+    assert d.issues == [f"degenerate: sinkhorn {op} reads its input {tensor} below its own O(1) scale on the ray {ray}: "
+                        f"the read (trained: init scale or change) {scale} vanishes there"
+                        for op, tensor, ray, scale in rows]
+
+
+_CONFORMANCE_READ = [("B", "S_res", "depth=1", "L^(-1/2)")]
+
+
 def test_hyper_residual_derived_multiplier_and_depth_rules():
     """The derived residual multiplier is CompleteP's L^-1, as for an ordinary residual; the mixing's projection
     gets its own depth exponents (its change acts on the streams' deviation, which the writes make). With
     depth-independent inits the mixing's second-order term caps the stream's change (an upper bound)."""
     for opt in (ADAM, MUON):
         d = derive_for(conformance_graph(), opt)
-        assert d.issues == [] and d.factors["res"] == Mono.of(depth=-1)
+        _assert_only_these_mixing_reads_vanish(d, _CONFORMANCE_READ)
+        assert d.factors["res"] == Mono.of(depth=-1)
         assert d.params["W_res"].sigma == Mono.of(depth="-1/2", width=-1)
         assert d.params["W_res"].mu == Mono.of(depth="-1/2", width=-1)
         assert d.params["W_down"].sigma == Mono.of(width="-1/2")            # the branch keeps its width rules
         assert d.params["W_post"].mu == Mono.of(width=-1)                   # the write vector: no depth exponent
     d = derive_for(conformance_graph(), ADAM, init_independent_of=("depth",))
-    assert d.issues == [] and d.params["W_res"].sigma == Mono.of(width=-1)
+    _assert_only_these_mixing_reads_vanish(d, [("B", "S_res", "depth=1, width=1", "max(L^(-1/2), n^(-1/2))")])
+    assert d.params["W_res"].sigma == Mono.of(width=-1)
 
 
 def test_hyper_residual_structural_tie_selects_the_stated_prop_policy():
@@ -162,7 +183,7 @@ def test_hyper_residual_matches_a_residual_without_mixing_structure():
     """With a fixed O(1) multiplier (DeepSeek's: none) the depth scaling moves into the branch's out-projection, as for
     an ordinary residual written without a multiplier (a traced GPT: init and lr L^-1, tests/test_frontend.py)."""
     d = derive_for(conformance_graph(scale=Mono()), ADAM)
-    assert d.issues == []
+    _assert_only_these_mixing_reads_vanish(d, _CONFORMANCE_READ)
     assert (d.params["W_down"].sigma, d.params["W_down"].mu) == (Mono.of(depth=-1, width="-1/2"),
                                                                   Mono.of(depth=-1, width=-1))
 
@@ -362,10 +383,11 @@ def test_mhc_traces_as_a_stream_along_width_and_depth():
 
 
 @pytest.mark.parametrize("opt", [ADAM, MUON], ids=lambda o: o.name)
-def test_mhc_derives_without_issues(opt):
+def test_mhc_issues_are_exactly_the_mixing_reads(opt):
     t = traced_mhc()
     d = derive_for(t.graph, opt)
-    assert d.issues == []
+    _assert_only_these_mixing_reads_vanish(d, [("sinkhorn", "h.0.hc_attn.base_res", "depth=1", "L^(-1/2)"),
+     ("sinkhorn_1", "h.0.hc_mlp.base_res", "depth=1", "L^(-1/2)")])
     r = parameterize(d, opt)
     n = lambda p: Mono.of(width=p)      # noqa: E731
     # the code's residual adds carry no multiplier (DeepSeek: none): the branches' out-projections take the depth
@@ -478,7 +500,8 @@ def _indexer_graph():
 def test_head_sum_over_pair_scores_derives_and_executes():
     g = _indexer_graph()
     d = derive_for(g, ADAM)
-    assert d.issues == []
+    read = next(read for read in d.reads if read.op == "probs")
+    assert d.regimes()[read] is None and d.unmet() == {}
     rules = parameterize(d, ADAM)
     shape = Shape({"vocab": 64, "d": 32, "heads": 4, "hd": 8}, {"width": 1, "seq": 1}, {})
     model = GraphModel(g, d, rules, shape)

@@ -3,8 +3,9 @@ import pytest
 import torch
 from torch import nn
 
-from tensor_engine import Graph, Mono
+from tensor_engine import Assumptions, Graph, Mono
 from tensor_engine.parameterize import Rule
+from tensor_engine.solve import _EvalContext
 from tensor_engine.torch_model import GraphModel, Shape
 
 
@@ -78,7 +79,7 @@ def test_feature_l2_coefficients_match_output_and_backward_scaling(over_count):
     over = (first, last) if over_count == 2 else (last,)
     y = graph.norm(x, "l2", gain=False, kind="l2", over=over)
     primitive = Norm()
-    (forward,) = primitive.forward(y.producer, [Mono()], None, None)
+    (forward,) = primitive.forward(y.producer, [Mono()], None, _EvalContext(Assumptions(), {}))
     (backward,) = primitive.backward(y.producer, [Mono()], Mono(), None, Mono(), None)
     outputs, gradients = [], []
     for width in (8, 16):

@@ -2007,34 +2007,34 @@ def u1_b26 : Bnd := ⟨[(93, 1)], [], Proof.leaf [(202, 1), (203, 1)]⟩
 /-- alpha[unembed] given ['sigma[embed]', 'sigma[ln_attn]', 'sigma[W_v]', 'sigma[q_norm]', 'sigma[k_norm]', 'sigma[W_o]', 'sigma[ln_mlp]', 'sigma[W_down]', 'sigma[ln_f]']: at most -1 (leaf). -/
 def u1_b27 : Bnd := ⟨[(83, 1)], [102, 104, 101, 107, 103, 98, 106, 96, 105], Proof.leaf [(198, 1), (206, 1), (207, 1)]⟩
 
-/-- A symmetry that lowers sigma[embed]. -/
-def u1_g0 : Gauge := ⟨102, dense 108 [(39, -1), (57, -1), (65, -1), (66, -1), (68, -1), (79, -1), (80, -1), (81, -1), (83, 1), (90, -1), (102, -1)]⟩
-
 /-- A symmetry that lowers sigma[ln_attn]. -/
-def u1_g1 : Gauge := ⟨104, dense 108 [(2, -1), (5, -1), (7, -1), (9, -1), (16, -1), (19, -1), (21, -1), (23, -1), (26, -1), (33, -1), (36, -1), (38, -1), (41, -1), (44, -1), (51, -1), (54, -1), (56, -1), (59, -1), (62, -1), (73, -1), (80, 1), (85, 1), (87, 1), (92, -1), (97, 1), (99, 1), (104, -1)]⟩
+def u1_g0 : Gauge := ⟨104, dense 108 [(2, -1), (5, -1), (7, -1), (9, -1), (16, -1), (19, -1), (21, -1), (23, -1), (26, -1), (33, -1), (36, -1), (38, -1), (41, -1), (44, -1), (51, -1), (54, -1), (56, -1), (59, -1), (62, -1), (73, -1), (80, 1), (85, 1), (87, 1), (92, -1), (97, 1), (99, 1), (104, -1)]⟩
 
 /-- A symmetry that lowers sigma[W_v]. -/
-def u1_g2 : Gauge := ⟨101, dense 108 [(2, -1), (5, -1), (7, -1), (9, -1), (16, -1), (19, -1), (21, -1), (26, -1), (33, -1), (36, -1), (38, -1), (44, -1), (51, -1), (54, -1), (56, -1), (62, -1), (80, 1), (89, -1), (101, -1)]⟩
+def u1_g1 : Gauge := ⟨101, dense 108 [(2, -1), (5, -1), (7, -1), (9, -1), (16, -1), (19, -1), (21, -1), (26, -1), (33, -1), (36, -1), (38, -1), (44, -1), (51, -1), (54, -1), (56, -1), (62, -1), (80, 1), (89, -1), (101, -1)]⟩
 
 /-- A symmetry that lowers sigma[q_norm]. -/
-def u1_g3 : Gauge := ⟨107, dense 108 [(11, -1), (28, -1), (46, -1), (64, -1), (76, -1), (77, -1), (78, -1), (82, 1), (95, -1), (107, -1)]⟩
+def u1_g2 : Gauge := ⟨107, dense 108 [(11, -1), (28, -1), (46, -1), (64, -1), (76, -1), (77, -1), (78, -1), (82, 1), (95, -1), (107, -1)]⟩
 
 /-- A symmetry that lowers sigma[k_norm]. -/
-def u1_g4 : Gauge := ⟨103, dense 108 [(8, -1), (22, -1), (40, -1), (58, -1), (70, -1), (71, -1), (72, -1), (82, 1), (91, -1), (103, -1)]⟩
+def u1_g3 : Gauge := ⟨103, dense 108 [(8, -1), (22, -1), (40, -1), (58, -1), (70, -1), (71, -1), (72, -1), (82, 1), (91, -1), (103, -1)]⟩
 
 /-- A symmetry that lowers sigma[W_o]. -/
-def u1_g5 : Gauge := ⟨98, dense 108 [(2, -1), (16, -1), (33, -1), (51, -1), (80, 1), (86, -1), (98, -1)]⟩
+def u1_g4 : Gauge := ⟨98, dense 108 [(2, -1), (16, -1), (33, -1), (51, -1), (80, 1), (86, -1), (98, -1)]⟩
 
 /-- A symmetry that lowers sigma[ln_mlp]. -/
-def u1_g6 : Gauge := ⟨106, dense 108 [(25, -1), (43, -1), (61, -1), (75, -1), (88, 1), (94, -1), (100, 1), (106, -1)]⟩
+def u1_g5 : Gauge := ⟨106, dense 108 [(25, -1), (43, -1), (61, -1), (75, -1), (88, 1), (94, -1), (100, 1), (106, -1)]⟩
 
 /-- A symmetry that lowers sigma[W_down]. -/
-def u1_g7 : Gauge := ⟨96, dense 108 [(0, -1), (14, -1), (31, -1), (49, -1), (81, 1), (84, -1), (96, -1)]⟩
+def u1_g6 : Gauge := ⟨96, dense 108 [(0, -1), (14, -1), (31, -1), (49, -1), (81, 1), (84, -1), (96, -1)]⟩
 
 /-- A symmetry that lowers sigma[ln_f]. -/
-def u1_g8 : Gauge := ⟨105, dense 108 [(24, -1), (42, -1), (60, -1), (74, -1), (83, 1), (93, -1), (105, -1)]⟩
+def u1_g7 : Gauge := ⟨105, dense 108 [(24, -1), (42, -1), (60, -1), (74, -1), (83, 1), (93, -1), (105, -1)]⟩
 
-/-- Uniqueness data of `lp1`: 9 pivots (9 moved by a symmetry, 0 trade-offs), 28 bounds, 56 face bounds. -/
+/-- Lowering sigma[embed] lets alpha[unembed] rise. -/
+def u1_t0 : Tradeoff := ⟨102, 83, dense 108 [(39, -1), (57, -1), (65, -1), (66, -1), (68, -1), (79, -1), (80, -1), (81, -1), (84, -1), (85, -1), (86, -1), (87, -1), (88, -1), (89, -1), (90, -1), (96, -1/2), (97, -1/2), (98, -1/2), (99, -1/2), (100, -1/2), (101, -1/2), (102, -1)]⟩
+
+/-- Uniqueness data of `lp1`: 9 pivots (8 moved by a symmetry, 1 trade-offs), 28 bounds, 56 face bounds. -/
 def u1 : Uniqueness where
   lp := u1_lp
   disjunctions := u1_disj
@@ -2100,17 +2100,18 @@ def u1 : Uniqueness where
     u1_b27  -- alpha[unembed]
   ]
   gauge := [
-    u1_g0,  -- sigma[embed]
-    u1_g1,  -- sigma[ln_attn]
-    u1_g2,  -- sigma[W_v]
-    u1_g3,  -- sigma[q_norm]
-    u1_g4,  -- sigma[k_norm]
-    u1_g5,  -- sigma[W_o]
-    u1_g6,  -- sigma[ln_mlp]
-    u1_g7,  -- sigma[W_down]
-    u1_g8  -- sigma[ln_f]
+    u1_g0,  -- sigma[ln_attn]
+    u1_g1,  -- sigma[W_v]
+    u1_g2,  -- sigma[q_norm]
+    u1_g3,  -- sigma[k_norm]
+    u1_g4,  -- sigma[W_o]
+    u1_g5,  -- sigma[ln_mlp]
+    u1_g6,  -- sigma[W_down]
+    u1_g7  -- sigma[ln_f]
   ]
-  tradeoffs := []
+  tradeoffs := [
+    u1_t0  -- sigma[embed] / alpha[unembed]
+  ]
   face := [
     ⟨[(80, 1)], []⟩,  -- 1 alpha[res_attn] <= 0
     ⟨[(80, (-1))], []⟩,  -- (-1) alpha[res_attn] <= 0

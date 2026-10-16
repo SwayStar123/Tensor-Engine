@@ -78,6 +78,9 @@ class _Ctx:
     def require_le(self, *args):
         pass
 
+    def regime(self, *args):
+        pass
+
     def emit(self, *args):
         pass
 
@@ -317,6 +320,9 @@ class _SymCtx:
         return x.min(cap)
 
     def require_le(self, *args):
+        pass
+
+    def regime(self, *args):
         pass
 
     def emit(self, channel, term):

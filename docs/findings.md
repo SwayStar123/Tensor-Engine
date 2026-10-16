@@ -15,6 +15,7 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [Read bounds distinguish vanishing, nondegenerate and unknown](findings_log.md#2026-10-15--read-bounds-distinguish-vanishing-nondegenerate-and-unknown)
 - [Post-filter joint clock is conditional algebra](findings_log.md#2026-10-15--post-filter-joint-clock-is-conditional-algebra)
 
 - [Fixed-window attention scales with visible keys, not stored keys](findings_log.md#2026-10-15--fixed-window-attention-scales-with-visible-keys-not-stored-keys)
@@ -165,6 +166,8 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 
 ## Current beliefs (summary; updated 2026-10-15)
 
+Direct operand reads are classified from attained forward and change alternatives; mHC's Sinkhorn read vanishes
+with depth ([findings_log](findings_log.md#2026-10-15--read-bounds-distinguish-vanishing-nondegenerate-and-unknown)).
 
 
 A fixed sliding-window attention mask scales by the number of unmasked keys per query, not the stored key extent;

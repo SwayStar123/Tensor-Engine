@@ -1,5 +1,5 @@
 """The desiderata the solver enforces beyond stability (`Assumptions.desiderata`, `solve.Desideratum`): nondegenerate reads
-(a tensor an op reads through a saturating function has trained scale Theta(1)) and non-lazy tensors (`Derivation.lazy`
+(an input an op reads against an O(1) scale of its own has trained scale Theta(1)) and non-lazy tensors (`Derivation.lazy`
 empty). They are lower bounds on a max of terms, so each is a disjunction over the terms; the solver binds them where the
 pure upstream-first order violates one, by case split, and keeps a solution only if it satisfies them exactly."""
 import copy
@@ -50,17 +50,26 @@ def test_a_derivation_the_order_already_satisfies_is_unchanged(graph, kwargs):
 def test_a_derived_parameterization_is_non_lazy_and_nondegenerate():
     d = derive_for(deep_transformer(), ADAM, init_independent_of=("depth",))
     assert d.unmet() == {} and d.lazy() == {} and d.degenerate() == {}
-    assert d.reads == ("scores", "W_up") and {s.name for s in d.stated} >= {"non-lazy tensors", "nondegenerate reads"}
+    assert _reads(d) == [("norm", "stream"), ("norm", "W_q"), ("norm", "W_k"), ("softmax", "scores"),
+                         ("norm", "res_attn"), ("act", "W_up"), ("norm", "res_mlp")]
+    assert {s.name for s in d.stated} >= {"non-lazy tensors", "nondegenerate reads"}
     assert all(STATED_DESIDERATA[f] not in derive_for(deep_transformer(), ADAM, OFF, init_independent_of=("depth",)).stated
                for f in DESIDERATA)
 
 
+def _reads(d) -> list[tuple[str, str]]:
+    return [(r.kind, r.tensor) for r in d.reads]
+
+
 def test_reads_are_found_from_the_rules_not_from_names():
-    """A tensor an op's rule requires to be O(1) is read through a saturating function: the pre-activation of a bounded
-    activation (not a relu's), the scores of a softmax."""
-    assert derive_for(mlp(act="relu"), ADAM).reads == ()
-    assert derive_for(mlp(act="tanh"), ADAM).reads == ("b_in", "b_h1")
-    assert derive_for(attention_block("scaled"), ADAM).reads == ("scores",)
+    """An input an op's rule reads against an O(1) scale of its own (`rules._regime`): the pre-activation of a bounded
+    activation (not a relu's) and the scores of a softmax, which saturate above it, and a norm's input, scale-free
+    above its eps."""
+    assert _reads(derive_for(mlp(act="relu"), ADAM)) == []
+    assert _reads(derive_for(mlp(act="tanh"), ADAM)) == [("act", "b_in"), ("act", "b_h1")]
+    d = derive_for(attention_block("scaled"), ADAM)
+    assert [(r.kind, r.op, r.tensor, r.saturates) for r in d.reads] == [
+        ("norm", "ln", "embed", False), ("softmax", "probs", "scores", True), ("norm", "ln_f", "res", False)]
 
 
 def test_nondegeneracy_removes_the_gauge_a_bounded_activation_breaks():
@@ -74,16 +83,21 @@ def test_nondegeneracy_removes_the_gauge_a_bounded_activation_breaks():
 
 
 def test_an_evaluated_parameterization_reports_degenerate_reads():
-    """The audit of a hand-written parameterization: pre-activations that vanish with width in training (at init and in
-    their change per step) are reported; ones that vanish only at init are not (the update brings them to Theta(1))."""
+    """The audit distinguishes reads whose every trained-scale bound vanishes from reads that vanish only at init (the
+    attained Theta(1) update makes them nondegenerate)."""
     g = mlp(depth=2, biases=False, act="tanh")
     small = {name: ParamScales(sigma=-p.fan_in / 2 - Mono.of(width=1), mu=-p.fan_in - Mono.of(width=1))
              for name, p in g.params.items()}
     d = evaluate(g, small)
-    assert d.degenerate() == {"W_in": Mono.of(width=-1), "W_h1": Mono.of(width=-2)}
+    assert {(read.op, read.tensor): scale for read, scale in d.degenerate().items()} == {
+        ("h0", "W_in"): Mono.of(width=-1), ("h1", "W_h1"): Mono.of(width=-2)}
     late = {name: ParamScales(sigma=-p.fan_in / 2 - Mono.of(width=1), mu=-p.fan_in) for name, p in g.params.items()}
     d = evaluate(g, late)
-    assert {"W_in", "W_h1"} <= set(d.vanishing()) and d.degenerate() == {} and not d.issues
+    assert {"W_in", "W_h1"} <= set(d.vanishing())
+    assert d.degenerate() == {}
+    assert {(read.op, read.tensor): verdict for read, verdict in d.regimes().items()} == {
+        ("h0", "W_in"): None, ("h1", "W_h1"): None}
+    assert d.unmet() == {}
     assert derive_for(g, ADAM).degenerate() == {}
 
 
@@ -121,7 +135,8 @@ def test_relaxed_change_bounds_cannot_hide_a_nondegenerate_violation(monkeypatch
                for alternative in item.alternatives for variable, _ in alternative.coeffs)
     assert d.delta["left"] == d.delta["right"] == d.delta["merged"] == Mono.of(width=-2)
     assert d.enforced == ()
-    assert d.unmet() == {"nondegenerate": {"merged": Mono.of(width=-2)}}
+    (read, scale), = d.unmet()["nondegenerate"].items()
+    assert (read.op, read.tensor, read.what, scale) == ("tanh(merged)", "merged", "input", Mono.of(width=-2))
 
 
 def test_a_forced_laziness_is_derived_and_reported():
@@ -136,14 +151,12 @@ def test_a_forced_laziness_is_derived_and_reported():
 
 
 @pytest.mark.parametrize("optimizer", [SGD, ADAM, MUON])
-def test_attention_logits_are_symbolically_nondegenerate_given_aligned_changes(optimizer):
-    """Under the aligned-change assumption, muP's vanishing initial logits have a symbolic Theta(1) change.
-
-    The finite-step experiment supports this result for SGD and Muon; Adam remains unresolved.
-    """
+def test_attention_logits_are_nondegenerate_through_an_attained_aligned_change(optimizer):
+    """muP's vanishing initial logits have a Theta(1) change under the stated update alignment (no unattained claim)."""
     d = derive_for(transformer(), optimizer)
     assert d.factors["scores0"] == Mono.of(width=-1) and d.forward["scores0"] == Mono.of(width=F(-1, 2))
-    assert d.delta["scores0"] == Mono() and d.unmet() == {} and d.enforced == ()
+    assert d.delta["scores0"] == Mono() and d.enforced == ()
+    assert d.unmet() == {}
     assert _same_rules(d, derive_for(transformer(), optimizer, OFF))
 
 
@@ -433,16 +446,19 @@ def test_an_imposed_alpha_below_one_is_not_absorbed_by_block_init(alpha):
     assert on.enforced == ()
 
 
-def test_no_desideratum_is_imposed_through_a_rule_that_reads_an_unattained_claim():
+def test_no_desideratum_is_imposed_through_an_unattained_gradient():
     """The desiderata are lower bounds. `SINKHORN_STEP_DERIVATIVE` is an upper bound that is not attained for streams that
-    are copies (`Claim.unattained`, the deviations of hyper_residual's conformance case), so none is imposed through
-    the Sinkhorn op: the mixing stays lazy under mHC and its logits are not required to be Theta(1). Enforcing them
+    are copies (`Claim.unattained`, the deviations of hyper_residual's conformance case), and its backward gives the
+    logits bias S_res no attained update, so the bias's grown size is no attained alternative of the Sinkhorn read: the
+    mixing stays lazy under mHC, its logits are not required to be Theta(1) and are reported vanishing. Enforcing them
     anyway (the claim marked attained here) moves the residual multiplier to L^-3/2, and the measured stream changes
     then do not follow (`tests/test_conformance.py`, the hyper_residual case)."""
     from dataclasses import replace
     from tensor_engine.primitives import sinkhorn
     from tensor_engine.primitives.hyper_residual import conformance_graph
     d, off = derive_for(conformance_graph(), ADAM), derive_for(conformance_graph(), ADAM, OFF)
+    (read,) = [read for read in d.reads if read.kind == "sinkhorn"]
+    assert not read.attained and not read.enforced and d.regimes()[read] == {"depth": 1}
     assert _same_rules(d, off) and d.factors["res"] == Mono.of(depth=-1)
     assert "B" in d.lazy() and d.unmet() == {} and d.degenerate() == {} and d.exempt == ("B",)
     attained = replace(sinkhorn.SINKHORN_STEP_DERIVATIVE, unattained="")
@@ -472,6 +488,19 @@ def test_the_depth_exponent_follows_from_non_laziness_and_the_stated_depth_coher
     d = derive_for(deep_transformer(), ADAM, init_independent_of=("depth",))
     assert d.factors["res_attn"] == d.factors["res_mlp"] == Mono.of(depth=exponent)
     assert d.unmet() == {} and d.undetermined() == []
+
+
+@pytest.mark.parametrize("infeasible", [True, False])
+def test_a_search_leaf_lists_its_pins_in_the_order_lean_checks(infeasible):
+    """`lp.search_check` (Lean's `Solver.searchCheck`) reads a leaf's pins sorted; pinned in another order (b before a),
+    a feasible or an infeasible leaf's certificate must still pass it."""
+    from tensor_engine.lp import search_check
+    a, b, c = (Var("sigma", name) for name in "abc")
+    w = Affine(Mono.of(width=1))
+    rows = [(Affine.var(c) + w, "c <= -1")] + [(w - Affine.var(c), "c >= 1")] * infeasible
+    pinned = {b: F(0), a: F(0)}
+    search = solve._certify_branches(rows, [a, b, c], [c], "width", pinned, (), None if infeasible else {c: F(-1), **pinned})
+    assert bool(search.tree.leaf.infeasible) == infeasible and search_check(search)
 
 
 def test_relaxed_maximum_has_a_verified_union_membership_witness(monkeypatch):

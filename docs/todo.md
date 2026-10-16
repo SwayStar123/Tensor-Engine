@@ -563,6 +563,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        construction). Post-change timings are not measured (the cloud profiling runs timed out).
        (h) Capture laws (`capture.join_scaled`) treat a piecewise scale as unordered; envelope comparison is exact, so
        they could order parts by it.
+       **Regime reads:** enforce norm init reads; represent composite residual and `depth_read` gains; improve
+       attained-change provenance; certify non-vanishing verdicts against C0-C7 (unverified external note
+       external/2026-10-16b).
     2. **Conformance on the user's module: done.** See `docs/done.md`; fused attention intermediates remain
        unobservable, while depth is numerically covered by an observable residual stack.
     3. **Frontend reach.** The community-model corpus records trace outcomes.
@@ -584,7 +587,6 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        and output tap-count fans (attrs); depends on PR #15/#16 (formal/TensorEngine/Rules/, rule language), do after
        they merge;
        cross-build pool configurations, dtype-changing reductions, and unequal-rank virtual broadcasts reject.
-       The xarch LoRA smoke derivations exceed the certified desiderata case-split limit.
        Other rejected frontend items: width-dependent fixed tables, noncanonical position selection,
        runtime-ID comparison execution,
        runtime-variable execution after splitting a position axis or merging it with a non-position axis

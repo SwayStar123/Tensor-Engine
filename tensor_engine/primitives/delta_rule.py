@@ -32,7 +32,7 @@ from ..claims import (DELTA_RULE_BACKWARD_BETA, DELTA_RULE_BACKWARD_DECAY, DELTA
                       DELTA_RULE_READOUT_MOMENT, DELTA_RULE_STATE_BOUND, DELTA_RULE_UNROLL)
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Tensor
-from .base import Primitive
+from .base import Primitive, RegimeRead
 
 UNCORRELATED_SCORES = Stated(
     "uncorrelated scores",
@@ -133,12 +133,15 @@ class DeltaRule(Primitive):
                          erase=bool(erase), slots=tuple(slots))
 
     # ----- theory --------------------------------------------------------------------------------------------------
+    def regime_reads(self, op):
+        slots = op.attrs["slots"]
+        return (RegimeRead(slots.index("decay"), "decay"),) if "decay" in slots else ()
+
     def forward(self, op, xs, p, ctx):
         x = _parts(op, xs)
         key_size, _, memory = _sizes(op)
         b = x.get("beta", ONE)
         if "decay" in x:
-            rules._bounded(ctx, op, x["decay"], "decay")
             if not memory.le(ONE):
                 gate = op.inputs[op.attrs["slots"].index("decay")]
                 gap = _has_contraction_gap(gate)

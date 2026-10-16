@@ -48,16 +48,27 @@ def mapped_parameter(map_, value: float | None) -> tuple[float, float]:
         return float(representative.detach()), float(derivative.detach())
 
 import math
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from ..assumptions import Stated
 from ..capture import Law
-from ..exponents import ONE
+from ..exponents import ONE, Mono
 
 if TYPE_CHECKING:
     from ..graph import Op
 
 Moments = tuple[float, float]       # (RMS, cross-position correlation rho) of a tensor at init (`constants.py`)
+
+
+@dataclass(frozen=True)
+class RegimeRead:
+    """A primitive operand read against an O(1) reference scale: an input, or (``input_index`` None) the op's own
+    parameter, read at its init scale (its grown size if zero-init)."""
+    input_index: int | None
+    what: str
+    saturates: bool = True
+    gain: Mono = ONE
 
 
 class UnsupportedFirstStepError(NotImplementedError):
@@ -93,6 +104,16 @@ class Primitive:
     def output_layout(self, op):
         """Verified physical output axes, or None when this primitive has not established them."""
         return None
+
+    def regime_reads(self, op) -> tuple[RegimeRead, ...]:
+        """Operand reads declared by this primitive variant."""
+        return ()
+
+    def unattained_inputs(self, op, claim, graph) -> frozenset[int]:
+        """The inputs whose results (their gradient, and the op's output) rest on ``claim`` (`Claim.unattained`) as an
+        upper bound only, where the op uses it in ``graph``. Default: all of them; a primitive whose backward results
+        differ in attainment returns fewer."""
+        return frozenset(range(max(1, len(op.inputs))))
 
     def validate_shape(self, op, ctx) -> None:
         """Reject an op whose concrete feature dimensions violate its execution contract."""

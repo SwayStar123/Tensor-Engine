@@ -10,7 +10,7 @@ from ..capture import Law
 from ..claims import GAIN_PARAM_GRADIENT, L2_NORM_BACKWARD, L2_NORM_OUTPUT, RMS_NORM_BACKWARD, RMS_NORM_OUTPUT
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor, total_size
-from .base import SCALE, Primitive, mapped_parameter, passes
+from .base import SCALE, Primitive, RegimeRead, mapped_parameter, passes
 
 STATS = ("features", "batch_positions")     # what a statistic is computed over (`Graph.norm`)
 
@@ -61,7 +61,12 @@ class Norm(Primitive):
         return graph._op(Norm.kind, (x,), x.dims, name, param=p, over=over, norm_kind=kind, eps=eps, **attrs)
 
     # ----- theory --------------------------------------------------------------------------------------------------
+    def regime_reads(self, op):
+        length = total_size(op.attrs["over"]) / 2 if op.attrs.get("norm_kind") == "l2" else ONE
+        return (RegimeRead(0, "input", False, length),)
+
     def forward(self, op, xs, p, ctx):
+        # x / sqrt(ms + eps) (l2: n ms + eps): linear once eps dominates
         return [_output(op, p)]
 
     def delta(self, op, xs, dxs, p, ctx):
