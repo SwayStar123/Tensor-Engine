@@ -10,6 +10,7 @@ import torch
 import torch.nn.functional as torch_f
 
 from tensor_engine import Mono, derive_for
+from tensor_engine.exponents import ray_label
 from tensor_engine import torch_ops
 from tensor_engine.frontend import trace
 from tensor_engine.geometry import PRESETS
@@ -86,18 +87,73 @@ ROUTER_DEGENERATE = {("deepseek_v4", "muon"), ("deepseek_v41", "muon"), ("kimi_k
                      ("deepseek_v41", "deepseek_v41")}
 
 
+_ROUTER_RAY = "experts=1, width=1"
+_ROUTER_SCALE = "max(experts^(-1/2) granularity^(-1/2), n^(-1/2))"
+
+# The degenerate reads of each case, in issue order: (kind, op, input, ray, read scale): the routers' scores under
+# orthogonalised updates (`ROUTER_DEGENERATE`). mHC's Sinkhorn reads are unknown, not vanishing (findings 2026-10-16).
+KNOWN_ISSUES = {
+    ("deepseek_v4", "muon"): [
+        ("act", "sqrt_softplus", "blocks.0.moe1.body.router.weight", _ROUTER_RAY, _ROUTER_SCALE),
+        ("act", "sqrt_softplus_1", "blocks.0.moe2.body.router.weight", _ROUTER_RAY, _ROUTER_SCALE),
+    ],
+    ("deepseek_v41", "muon"): [
+        ("act", "sqrt_softplus", "enc.0.moe.body.router.weight", _ROUTER_RAY, _ROUTER_SCALE),
+        ("act", "sqrt_softplus_1", "dec.0.moe.body.router.weight", _ROUTER_RAY, _ROUTER_SCALE),
+    ],
+    ("kimi_k3", "muon"): [
+        ("act", "sigmoid_2", "blocks.0.layers.0.moe.router.weight", _ROUTER_RAY, _ROUTER_SCALE),
+        ("act", "sigmoid_8", "blocks.0.layers.1.moe.router.weight", _ROUTER_RAY, _ROUTER_SCALE),
+        ("act", "sigmoid_14", "blocks.0.layers.2.moe.router.weight", _ROUTER_RAY, _ROUTER_SCALE),
+        ("act", "sigmoid_19", "blocks.0.layers.3.moe.router.weight", _ROUTER_RAY, _ROUTER_SCALE),
+    ],
+    ("kimi_k3_residual", "muon"): [
+        ("act", "sigmoid_2", "blocks.0.layers.0.moe.router.weight", _ROUTER_RAY, _ROUTER_SCALE),
+        ("act", "sigmoid_8", "blocks.0.layers.1.moe.router.weight", _ROUTER_RAY, _ROUTER_SCALE),
+        ("act", "sigmoid_14", "blocks.0.layers.2.moe.router.weight", _ROUTER_RAY, _ROUTER_SCALE),
+        ("act", "sigmoid_19", "blocks.0.layers.3.moe.router.weight", _ROUTER_RAY, _ROUTER_SCALE),
+    ],
+    ("deepseek_v4", "hyperp"): [
+        ("act", "sqrt_softplus", "blocks.0.moe1.body.router.weight", _ROUTER_RAY, _ROUTER_SCALE),
+        ("act", "sqrt_softplus_1", "blocks.0.moe2.body.router.weight", _ROUTER_RAY, _ROUTER_SCALE),
+    ],
+    ("kimi_k3", "hyperp"): [
+        ("act", "sigmoid_2", "blocks.0.layers.0.moe.router.weight", _ROUTER_RAY, _ROUTER_SCALE),
+        ("act", "sigmoid_8", "blocks.0.layers.1.moe.router.weight", _ROUTER_RAY, _ROUTER_SCALE),
+        ("act", "sigmoid_14", "blocks.0.layers.2.moe.router.weight", _ROUTER_RAY, _ROUTER_SCALE),
+        ("act", "sigmoid_19", "blocks.0.layers.3.moe.router.weight", _ROUTER_RAY, _ROUTER_SCALE),
+    ],
+    ("kimi_k3", "moonlight"): [
+        ("act", "sigmoid_2", "blocks.0.layers.0.moe.router.weight", _ROUTER_RAY, _ROUTER_SCALE),
+        ("act", "sigmoid_8", "blocks.0.layers.1.moe.router.weight", _ROUTER_RAY, _ROUTER_SCALE),
+        ("act", "sigmoid_14", "blocks.0.layers.2.moe.router.weight", _ROUTER_RAY, _ROUTER_SCALE),
+        ("act", "sigmoid_19", "blocks.0.layers.3.moe.router.weight", _ROUTER_RAY, _ROUTER_SCALE),
+    ],
+    ("deepseek_v41", "deepseek_v41"): [
+        ("act", "sqrt_softplus", "enc.0.moe.body.router.weight", _ROUTER_RAY, _ROUTER_SCALE),
+        ("act", "sqrt_softplus_1", "dec.0.moe.body.router.weight", _ROUTER_RAY, _ROUTER_SCALE),
+    ],
+}
+
+
+def _issue(kind, op, tensor, ray, scale):
+    return (f"degenerate: {kind} {op} reads its input {tensor} below its own O(1) scale on the ray {ray}: the read "
+            f"(trained: init scale or change) {scale} vanishes there")
+
+
 @pytest.mark.parametrize("model,optimizer", CASES)
-def test_replica_derives_without_issues(model, optimizer):
+def test_replica_issues_are_exactly_the_known_degenerate_reads(model, optimizer):
     d, r = rules(model, optimizer)
+    known = KNOWN_ISSUES.get((model, optimizer), [])
+    vanishing = sorted((read.op, read.tensor, ray_label(ray)) for read, ray in d.regimes().items()
+                       if isinstance(ray, dict))
+    assert vanishing == sorted((op, tensor, ray) for _, op, tensor, ray, _ in known)
+    assert d.issues == [_issue(*row) for row in known]
     if (model, optimizer) in ROUTER_DEGENERATE:
         routers = {name for name in d.params if ".router." in name}
-        assert [i.split(" vanishes")[0] for i in d.issues] == [f"degenerate: {name}" for name in d.params
-                                                                if name in routers], d.issues
         kept = {note.split(":")[0] for note in d.joint_optimality_unchecked if "coupled-rule evaluation failed" in note
                 and note.endswith("per-axis product kept, joint optimality is not checked")}
         assert kept == {f"mu[{name}]" for name in routers}
-    else:
-        assert d.issues == []
     names = {t_name for t_name in (traced(model).engine_name(n) for n, _ in REPLICAS[model].build(
         **REPLICAS[model].defaults).named_parameters())}
     assert set(r) == names

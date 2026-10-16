@@ -55,9 +55,8 @@ NARROW_INPUT = ("the expert narrows along granularity but the built share of its
 ROUTER_VANISHES = ("under orthogonalised updates the router's joint rule is not returned (the residual streams do not "
                    "settle; findings 2026-10-12): it keeps its per-axis product, at which its output change vanishes "
                    "where width and the experts grow together, a degenerate read the derivation reports")
-ROUTER_ISSUE = ("degenerate: {} vanishes in training on the ray experts=1, width=1 (init scale or change "
-                "max(experts^(-1/2) granularity^(-1/2), n^(-1/2))), but the op reading it has a Theta(1) input scale of "
-                "its own: it stays in its linear regime")
+ROUTER_ISSUE = ("degenerate: act {} reads its input {} below its own O(1) scale on the ray experts=1, width=1: the read "
+                "(trained: init scale or change) max(experts^(-1/2) granularity^(-1/2), n^(-1/2)) vanishes there")
 ROUTER_FAN_OUT = "routed_linear expands the router fan_out from experts to experts*granularity"
 ROUTER_GRAD = ("the router backward contraction averages the granularity routes, adding granularity^-1 to its "
                "L^-1 experts^-1/2 gradient")
@@ -78,7 +77,8 @@ def _record(changes, prefix, names, old, new, reason):
         changes[prefix + (name,)] = (old, new, reason)
 
 
-def _router_changes(changes, routers, optimizer):
+def _router_changes(changes, ops, routers, optimizer):
+    """``ops``: the activations reading the routers, in issue order."""
     for router in routers:
         changes[("uses", router, "fan_out")] = ("experts", "experts granularity", ROUTER_FAN_OUT)
         changes[("uses", router, "grad")] = ("L^-1 experts^(-1/2)", "L^-1 experts^(-1/2) granularity^-1", ROUTER_GRAD)
@@ -86,7 +86,7 @@ def _router_changes(changes, routers, optimizer):
             changes[("uses", router, "output_delta")] = ("1", "max(experts^(-1/2) granularity^(-1/2), n^(-1/2))",
                                                          ROUTER_VANISHES)
     if optimizer == "muon":
-        changes[("issues",)] = ([], [ROUTER_ISSUE.format(router) for router in routers], ROUTER_VANISHES)
+        changes[("issues",)] = ([], [ROUTER_ISSUE.format(op, router) for op, router in zip(ops, routers)], ROUTER_VANISHES)
 
 
 def _expert_use_leaves(changes, names, optimizer):
@@ -148,7 +148,8 @@ def _deepseek_changes(version, optimizer):
                                                 NARROW_INPUT)
             changes[("uses", name, "input")] = (None, f"{body.rsplit('.', 1)[0]}.norm.weight",
                                                    EXPERT_USE_REASONS["input"])
-    _router_changes(changes, [f"{body}.router.weight" for body in experts], optimizer)
+    _router_changes(changes, ("sqrt_softplus", "sqrt_softplus_1"), [f"{body}.router.weight" for body in experts],
+                    optimizer)
     for name in collapses:
         changes[("uses", name, "grad")] = ("1", "L^-1", COLLAPSE)
     return changes
@@ -171,7 +172,8 @@ def _kimi_changes(optimizer):
         _expert_use_leaves(changes, names, optimizer)
         for name in names:
             changes[("uses", name, "input")] = (None, f"{body}.w_down.weight", EXPERT_USE_REASONS["input"])
-    _router_changes(changes, [f"blocks.0.layers.{i}.moe.router.weight" for i in range(4)], optimizer)
+    _router_changes(changes, ("sigmoid_2", "sigmoid_8", "sigmoid_14", "sigmoid_19"),
+                    [f"blocks.0.layers.{i}.moe.router.weight" for i in range(4)], optimizer)
     return changes
 
 

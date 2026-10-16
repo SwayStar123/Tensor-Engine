@@ -26,7 +26,7 @@ from ..assumptions import SPREAD_ATTENTION, Coherence, GradientScale
 from ..claims import BLOCK_SOFTMAX_DERIVATIVE, CONVEX_MEAN_PLUS_NOISE, SINK_SOFTMAX_NORMALISATION
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Tensor
-from .base import Primitive
+from .base import Primitive, RegimeRead
 from .softmax import MASKS, softmax_keys
 
 
@@ -56,9 +56,10 @@ class SinkSoftmax(Primitive):
                          mask=mask, uses=uses)
 
     # ----- theory ----------------------------------------------------------------------------------------------------
+    def regime_reads(self, op):
+        return (RegimeRead(0, "input"), RegimeRead(None, "sink logit"))
+
     def forward(self, op, xs, p, ctx):
-        rules._bounded(ctx, op, xs[0], "input")
-        rules._bounded(ctx, op, p.grown if p.sigma is None else p.sigma, "sink logit")
         return SINK_SOFTMAX_NORMALISATION.exponent(keys=op.attrs["keys"])
 
     def delta(self, op, xs, dxs, p, ctx):

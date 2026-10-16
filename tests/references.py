@@ -178,13 +178,14 @@ ENGINE_ISO_HORIZON_ADAMW = {
 
 KNOWN_DISAGREEMENTS[("POWER_LINES_ADAMW", "timescale_tpp")] = (
     "Power Lines minimizes final validation loss while TPP changes, so the loss trajectory and endpoint change. "
-    "The engine instead assumes dimensionless training dynamics and every relaxation time are fixed in SDE time; "
-    "it therefore predicts constant B/(eta lambda D). The engine fixes noise and decay horizons; equivalence to "
-    "final-loss-optimal decay is unproved."
+    "An external, unverified quadratic result says joint eta/lambda optimisation never gives a polynomial decay "
+    "horizon, and makes a constant horizon final-loss optimal only at alpha=min(beta0, 2). It therefore does not "
+    "settle this conflict, but identifies the engine's constant horizon as a trajectory-matching assumption."
 )
 KNOWN_DISAGREEMENTS[("POWER_LINES_ADAMW", "weight_decay_at_fixed_n_b_eta")] = (
-    "Power Lines' fitted timescale gives lambda ~ D^-0.473 at fixed N, B and eta. The engine's iso-horizon "
-    "assumption gives eta lambda ~ B/D and hence lambda ~ D^-1."
+    "Power Lines' fitted timescale gives lambda ~ D^-0.473 at fixed N, B and eta. The external, unverified result "
+    "says fixed-eta fits can have a polynomial exposure, including D^-0.527, whereas joint optimisation cannot. "
+    "The engine's iso-horizon assumption instead gives eta lambda ~ B/D and hence lambda ~ D^-1."
 )
 
 KNOWN_DISAGREEMENTS[("COMPLETE_D_P_SCHEDULE", "eps")] = (

@@ -24,6 +24,15 @@ N, L = Mono.of(width=1), Mono.of(depth=1)
 AXES = ("width", "depth", "batch", "tokens")
 
 
+def _gelu_on_an_interior_scale() -> Graph:
+    g = Graph()
+    fixed, width = g.dim("fixed"), g.dim("width", width=1)
+    x = g.linear(g.input("x", fixed), width, "W_in")
+    small = g.add(g.scale(x, -N, "w"), g.scale(x, -L, "l"), "small")
+    g.loss(g.linear(g.act(small, "gelu", "act"), fixed, "W_out"))
+    return g
+
+
 # ----- the algebra ---------------------------------------------------------------------------------------------------
 
 def _tree(rng, depth):
@@ -214,52 +223,13 @@ def _routed_block(score_scale: Mono) -> Graph:
 
 def test_a_routed_block_with_small_scores_reads_them_at_their_scale():
     """The normaliser divides by the scores (width^-1 here): the LP reads their exact scale and the derivation settles.
-    The router's input is small at init but moves by Theta(1) per step: not linearised in training."""
+    Its attained Theta(1) change makes the read nondegenerate although its init scale vanishes."""
     d = derive_for(_routed_block(-N), ADAM)
     assert (d.params["W_router"].sigma, d.params["W_router"].mu) == (-N, -N)
     assert d.delta["routed"] == ONE
-    assert d.forward["W_router"] == N * Fraction(-1, 2) and d.trained("W_router") == ONE and d.degenerate() == {}
-    assert d.issues == []
-
-
-# ----- degenerate reads ----------------------------------------------------------------------------------------------
-
-def _act_on(fn: str, scale: Mono | None, interior: bool = False) -> Graph:
-    g = Graph()
-    fixed, width = g.dim("fixed"), g.dim("width", width=1)
-    x = g.linear(g.input("x", fixed), width, "W_in")
-    small = g.add(g.scale(x, -N, "w"), g.scale(x, -L, "l"), "small") if interior else g.scale(x, scale, "small")
-    g.loss(g.linear(g.act(small, fn, "act"), fixed, "W_out"))
-    return g
-
-
-def _degenerate(d) -> list[str]:
-    return [issue for issue in d.issues if issue.startswith("degenerate:")]
-
-
-def test_a_linearised_gelu_is_reported():
-    """A fixed width^-1 scale before a GELU (unfused, so no weight can absorb it): the GELU is read in its linear
-    regime on every width ray."""
-    d = derive_for(_act_on("gelu", -N), ADAM)
-    assert _degenerate(d) == ["degenerate: small vanishes in training along width (init scale or change n^-1), but the "
-                              "op reading it has a Theta(1) input scale of its own: it stays in its linear regime"]
-
-
-def test_a_gelu_input_vanishing_only_inside_the_cone_is_reported():
-    """width^-1 + depth^-1 is Theta(1) on each axis alone: the per-axis check passed it."""
-    g = _act_on("gelu", None, interior=True)
-    scales = {"W_in": ParamScales(ONE, ONE), "W_out": ParamScales(-N, -N)}
-    assert _degenerate(evaluate(g, scales)) == [
-        "degenerate: small vanishes in training on the ray depth=1, width=1 (init scale or change max(L^-1, n^-1)), "
-        "but the op reading it has a Theta(1) input scale of its own: it stays in its linear regime"]
-
-
-@pytest.mark.parametrize("fn, scale", [("gelu", None), ("gelu", ONE), ("relu", -N)])
-def test_theta_1_inputs_and_scale_free_ops_are_not_reported(fn, scale):
-    """A derived (free) multiplier or a fixed Theta(1) scale keeps the GELU's input Theta(1); a ReLU has no input scale
-    of its own (relu(c x) = c relu(x)), so a vanishing input does not linearise it."""
-    d = derive_for(_act_on(fn, scale), ADAM)
-    assert _degenerate(d) == [] and d.degenerate() == {}
+    assert d.forward["W_router"] == N * Fraction(-1, 2) and d.trained("W_router") == ONE
+    read = next(read for read in d.reads if read.op == "gate")
+    assert d.regimes()[read] is None and d.unmet() == {}
 
 
 # ----- sampled projections agree with one-axis evaluations ----------------------------------------------------------
@@ -296,8 +266,8 @@ def _derived(make, optimizer):
     _derived(_mlp_with_positions, ADAM),        # a coupled learning rate min(n^-1/2, positions^1/2 n^-1)
     lambda: evaluate(_routing(), {"b": ParamScales(None, -N - L)}),
     lambda: evaluate(_norm(gain=False), {"b": ParamScales(-N, -L)}),
-    lambda: evaluate(_act_on("gelu", None, interior=True), {"W_in": ParamScales(ONE, ONE),
-                                                          "W_out": ParamScales(-N, -N)}),
+    lambda: evaluate(_gelu_on_an_interior_scale(), {"W_in": ParamScales(ONE, ONE),
+                                                    "W_out": ParamScales(-N, -N)}),
     pytest.param(_derived(lambda: moe_block("sqrt_softplus"), MUON), marks=pytest.mark.slow),   # the router's lr
 ], ids=["positions", "routing", "norm", "gelu", "moe_muon"])
 def test_an_evaluation_projects_to_the_evaluation_on_sampled_rays(make):

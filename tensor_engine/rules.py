@@ -35,6 +35,7 @@ from .claims import (ALIGNED_UPDATE_ACTION, EQUICORRELATED_SUM, FLAT_UPDATE_ACTI
                      LINEAR_INIT_FORWARD, MUL_DELTA, SIGN_UPDATE_COHERENCE, SUM_OF_MEAN_PLUS_NOISE,
                      PROPAGATION_SPLIT)
 from .exponents import ONE, Affine, Envelope, Mono, frac, mono_max
+from .errors import DerivationError
 from .graph import Op
 
 
@@ -90,6 +91,8 @@ class Context(Protocol):
     def emit(self, channel: Channel, term: Any) -> None: ...
 
     def require_le(self, expr: Any, bound: Mono, why: str) -> None: ...
+
+    def regime(self, input_index: int | None, what: str, saturates: bool, gain: Mono) -> None: ...   # see `_regime`
 
     def issue(self, message: str) -> None: ...
 
@@ -257,6 +260,14 @@ def _bounded(ctx: Context, op: Op, x, what: str) -> None:
     ctx.require_le(x, ONE, f"{what} of {op.kind} {op.output.name} must be O(1)")
 
 
+def _regime(ctx: Context, op: Op, x, input_index: int | None, what: str, saturates: bool = True,
+            gain: Mono = ONE) -> None:
+    """Declare an O(1)-referenced operand read and impose its upper bound when saturating."""
+    ctx.regime(input_index, what, saturates, gain)
+    if saturates:
+        _bounded(ctx, op, x + gain, what)
+
+
 def _sum(*parts):
     """Sum of exponents, or None if any part is absent (a change that does not occur)."""
     if any(x is None for x in parts):
@@ -312,6 +323,18 @@ def forward(op: Op, xs: list, p: ParamScales | None, ctx: Context) -> list:
     by the previous op's delta calls (`solve._delta_terms` ends in "prop": a normalized residual's step sums over depth
     with the channel's coherence, so the term depended on the order the ops were evaluated in)."""
     primitive = primitives.of(op)
+    for read in primitive.regime_reads(op):
+        if read.input_index is None:
+            if p is None:
+                raise DerivationError(f"{op.kind} op {op.output.name!r} declares its parameter as a regime read, "
+                                      "but has none")
+            operand = p.grown if p.sigma is None else p.sigma
+        elif not 0 <= read.input_index < len(xs):
+            raise DerivationError(f"{op.kind} op {op.output.name!r} declares regime input {read.input_index}, "
+                                  f"but the op has {len(xs)} inputs")
+        else:
+            operand = xs[read.input_index]
+        _regime(ctx, op, operand, read.input_index, read.what, read.saturates, read.gain)
     terms = primitive.forward(op, xs, p, ctx)
     if p is not None and p.sigma is not None and p.mu is None and p.grown is not None:
         channel, ctx.channel = ctx.channel, Channel.SHARED

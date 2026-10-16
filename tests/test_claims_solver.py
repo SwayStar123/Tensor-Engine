@@ -176,7 +176,7 @@ def test_capture_rejects_a_desideratum_with_an_absent_variable(monkeypatch):
 
     def fake_solve(*args, couplings=False, **kwargs):
         solve._solve_axis([], [x], [x], "width", {})
-        return SimpleNamespace(desiderata=(item,), graph=SimpleNamespace(loss_inputs=()))
+        return SimpleNamespace(desiderata=(item,), graph=SimpleNamespace(loss_inputs=()), reads=())
 
     monkeypatch.setattr(solve, "_solve", fake_solve)
     with pytest.raises(ValueError, match=r"variables absent.*mu\[absent\]"):

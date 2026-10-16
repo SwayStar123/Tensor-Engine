@@ -13,11 +13,11 @@ from .exponents import Envelope, Mono, mono_max, mono_min
 from .graph import Tensor
 from .calculus import DecayRadius
 from .parameterize import Gauge, MultiplierFree, Rule, parameterize
-from .sde import CorrectorStatus, TrainingScale, Undetermined
+from .sde import CertificateStatus, CorrectorStatus, TrainingScale, Undetermined
 from .errors import CertificateValidationError, DerivationError
 from .solve import Derivation, derive, resolve_assumptions
 
-SCHEMA_VERSION = 8
+SCHEMA_VERSION = 10
 COEFFICIENTS = ("init_std", "multiplier", "lr", "eps", "weight_decay",
                 "one_minus_beta1", "one_minus_beta2")
 
@@ -286,8 +286,12 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
             "rests_on": [{"name": item.name, "statement": item.statement} for item in rule.assumes],
             "diagnostics": {
                 "corrector_status": None if rule.corrector_status is None else rule.corrector_status.value,
+                "offset_certificate_status": (None if rule.offset_certificate_status is None else
+                                              rule.offset_certificate_status.value),
                 "biased_drift": rule.biased_drift,
                 "augmented_state": rule.augmented_state,
+                "memory_class": rule.memory_class,
+                "response_source": rule.response_source,
             },
             "capture": None if rule.capture is None else _capture(rule.capture),
             "entries": entries,
@@ -389,7 +393,8 @@ def load_rules(data: Mapping) -> LoadedRules:
         assumes = tuple(Stated(item["name"], item["statement"]) for item in parameter["rests_on"])
         diagnostics = parameter["diagnostics"]
         corrector = diagnostics["corrector_status"]
-        for field in ("biased_drift", "augmented_state"):
+        offset_certificate = diagnostics["offset_certificate_status"]
+        for field in ("biased_drift", "augmented_state", "memory_class", "response_source"):
             if diagnostics[field] is not None and not isinstance(diagnostics[field], str):
                 raise ValueError(f"{name}.{field}: expected a string or null")
         if corrector is not None:
@@ -397,12 +402,20 @@ def load_rules(data: Mapping) -> LoadedRules:
                 corrector = CorrectorStatus(corrector)
             except ValueError:
                 raise ValueError(f"{name}.corrector_status: unknown value {corrector!r}") from None
+        if offset_certificate is not None:
+            try:
+                offset_certificate = CertificateStatus(offset_certificate)
+            except ValueError:
+                raise ValueError(f"{name}.offset_certificate_status: unknown value {offset_certificate!r}") from None
         result[name] = Rule(name, parameter["shape"], values["multiplier"], values["init_std"], values["lr"],
                             values["eps"], values["weight_decay"], values["one_minus_beta1"],
                             values["one_minus_beta2"], assumes=assumes,
                             corrector_status=corrector,
+                            offset_certificate_status=offset_certificate,
                             biased_drift=diagnostics["biased_drift"],
                             augmented_state=diagnostics["augmented_state"],
+                            memory_class=diagnostics["memory_class"],
+                            response_source=diagnostics["response_source"],
                             capture=_load_capture(parameter["capture"], name),
                             plain_step=parameter["plain_step"])
     numeric_scales = {}

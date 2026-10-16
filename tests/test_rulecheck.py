@@ -201,6 +201,10 @@ _LP = ("todo P0.8.1: the solver's linear-program pass uses symbolic `Affine` exp
 _ERROR = ("an error path (the rule raises: no part of a concatenation dominates the size); failing calls are not "
           "recorded as queries, and the model's `concatTotal` throws the same way")
 _NO_DECAY_GAP = "every shipped gate leaves growing memory unresolved"
+_BAD_DECLARATION = ("a primitive declaring a regime input its op lacks is a programming error, raised before any rule runs "
+                    "(tests/test_regimes.py); no query is built from one")
+_MALFORMED_CALL = ("an op that owns a parameter its rule reads as a regime read, called without that parameter's scales, "
+                   "is malformed: it raises (tests/test_regimes.py) and the harness builds no such query")
 
 _MIX_FIXED_SUM = ("todo, Open mHC: the rule model lacks `mix`'s fixed-sum change path (weights from an "
                   "exact-column-sum producer acting on copies), so a query there could not be compared")
@@ -217,6 +221,8 @@ UNEXERCISED_BRANCHES = {
         _MIX_FIXED_SUM,
     ("tensor_engine/primitives/mix.py", "_seen", "ifexp", "ctx.deviation_axis == over[0].name", "true"):
         _MIX_FIXED_SUM,
+    ("tensor_engine/rules.py", "forward", "if", "not 0 <= read.input_index < len(xs)", "true"): _BAD_DECLARATION,
+    ("tensor_engine/rules.py", "forward", "if", "p is None", "true"): _MALFORMED_CALL,
     ("tensor_engine/rules.py", "_prune.le", "if", "isinstance(diff, Affine)", "true"): _LP,
     ("tensor_engine/rules.py", "_prune.le", "if", "diff.coeffs", "true"): _LP,
     ("tensor_engine/rules.py", "_prune.le", "if", "diff.coeffs", "false"): _LP,

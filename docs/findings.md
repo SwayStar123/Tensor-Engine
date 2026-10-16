@@ -4,18 +4,25 @@ Results the engine and its validation produced beyond reproducing published rule
 index of the dated entries. **The full entries are in [`findings_log.md`](findings_log.md)**, newest first and kept
 verbatim. When code, docs or todo items cite "findings <date> '<title>'", that title is listed in the index below.
 
+- [Moment-candidate boundaries and transform-declared laws remain undetermined](findings_log.md#2026-10-15--moment-candidate-boundaries-and-transform-declared-laws-remain-undetermined)
+- [Constant decay horizon is conditionally final-loss optimal only at spectral matching](findings_log.md#2026-10-15--constant-decay-horizon-is-conditionally-final-loss-optimal-only-at-spectral-matching)
+- [Fixed-filter response remains a stated law](findings_log.md#2026-10-15--fixed-filter-response-remains-a-stated-law)
+- [Moment dominance requires a relative base scale](findings_log.md#2026-10-15--moment-dominance-requires-a-relative-base-scale)
+- [Two-moment schedules derive their regimes](findings_log.md#2026-10-15--two-moment-schedules-derive-their-regimes)
+
 **Adding a finding:**
 1. Put the dated entry at the top of `findings_log.md`.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [mHC Sinkhorn reads are unknown under the copy-deviation rules](findings_log.md#2026-10-16--mhc-sinkhorn-reads-are-unknown-under-the-copy-deviation-rules)
 - [DeepSeek V4 / V4.1 predictions under the executed-Sinkhorn copy rules](findings_log.md#2026-10-16--deepseek-v4--v41-predictions-under-the-executed-sinkhorn-copy-rules)
 - [Executed positive-epsilon Sinkhorn has bounded entries and fixed-size defect
   sensitivity](findings_log.md#2026-10-15--executed-positive-epsilon-sinkhorn-has-bounded-entries-and-fixed-size-defect-sensitivity)
 - [Width-constant positive epsilon retains Sinkhorn's source-constant cotangent](findings_log.md#2026-10-15--width-constant-positive-epsilon-retains-sinkhorns-source-constant-cotangent)
 - [Executed Sinkhorn copy semantics distinguish exact and regularised
   columns](findings_log.md#2026-10-14--executed-sinkhorn-copy-semantics-distinguish-exact-and-regularised-columns)
-
+- [Read bounds distinguish vanishing, nondegenerate and unknown](findings_log.md#2026-10-15--read-bounds-distinguish-vanishing-nondegenerate-and-unknown)
 - [Post-filter joint clock is conditional algebra](findings_log.md#2026-10-15--post-filter-joint-clock-is-conditional-algebra)
 
 - [Fixed-window attention scales with visible keys, not stored keys](findings_log.md#2026-10-15--fixed-window-attention-scales-with-visible-keys-not-stored-keys)
@@ -166,6 +173,8 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 
 ## Current beliefs (summary; updated 2026-10-15)
 
+Direct operand reads are classified from attained forward and change alternatives; mHC's Sinkhorn read is unknown
+(neither vanishing nor attained) under the copy-deviation rules ([findings_log](findings_log.md#2026-10-16--mhc-sinkhorn-reads-are-unknown-under-the-copy-deviation-rules)).
 
 
 A fixed sliding-window attention mask scales by the number of unmasked keys per query, not the stored key extent;
@@ -206,6 +215,14 @@ needed to select a decoupled-decay exponent over $D=B/h$ updates is open. The no
 response scaling, functional limit, and corrector remain unproved. When fixed damping dominates, its response and
 covariance scalings are distinct inputs to the same
 matching equations; co-scaled response data do not determine them.
+
+Two-moment dominance follows from the mean-gradient and token-noise monomials only after their positive relative
+constant is stated at the base point. Different exponents without that statement are undetermined; stated axis ranges
+then decide dominance or expose a crossover.
+
+Two-moment dominance follows from the mean-gradient and token-noise monomials only after their positive relative
+constant is stated at the base point. Different exponents without that statement are undetermined; stated axis ranges
+then decide dominance or expose a crossover.
 
 Normalised updates are diagnosed by their actual-transform response, with all uses summed before the transform and
 an explicit conditional-state average that retains intercepts. Covariance overlap is only a conditionally Gaussian
@@ -302,12 +319,10 @@ before they are relied on.
   - **CompleteP attention:** imposing the paper's literal $1/N$ score factor with fixed head dimension makes the
     engine's query/key rows differ from its shared hidden-weight row. Adding ALiBi as a fixed-table offset does not
     change those exponents; its numerical slopes and the paper's constant dimensions remain unverified.
-  - **Duration-dependent decay:** the SDE coefficients fix noise and decay horizons, but do not prove that this
-    preserves the loss process or final-loss-optimal decay. For Adam at a fixed task they need not: counterexamples
-    have a diverging rescaled force and nonconvergent optimal base constants (external, unverified; findings
-    2026-10-12). Power Lines fits
-    $\tau_{opt}\propto\mathrm{TPP}^{-0.527}$; equivalence requires an extra, unproved assumption. Arm-D / arm-N GPU
-    validation remains open (findings 2026-10-10).
+  - **Duration-dependent decay:** the SDE coefficients fix a trajectory-matching decay horizon; an external,
+    unverified noisy power-law result makes it final-loss optimal only at $\alpha=\min(\beta_0,2)$, and says joint
+    optimisation cannot yield Power Lines' polynomial horizon (fixed-$\eta$ fits can). Verify this result and run
+    arm-D / arm-N GPU validation.
   - **The rule model:** a Lean model of the rules is tied to `rules.py` by a differential test. That test covers 30 op
     kinds in about 159k queries. A coverage gate lists the 4 frontier kinds and 6 activations that are not modelled
     yet. The pretrained-weight drift from cloud

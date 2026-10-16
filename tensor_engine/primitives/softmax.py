@@ -10,7 +10,7 @@ from ..assumptions import SPREAD_ATTENTION
 from ..claims import SOFTMAX_DERIVATIVE, SOFTMAX_UNIFORM_INIT
 from ..exponents import Mono, mono_max
 from ..graph import Graph, Tensor
-from .base import KEYS, Primitive, count_attrs, finite_keys, passes, require_square_first_step, visible_keys
+from .base import KEYS, Primitive, RegimeRead, count_attrs, finite_keys, passes, require_square_first_step, visible_keys
 
 MASKS = ("causal", "none")      # which keys a query sees (`Graph.softmax`)
 
@@ -36,8 +36,10 @@ class Softmax(Primitive):
                          **count_attrs(key_count))
 
     # ----- theory --------------------------------------------------------------------------------------------------
+    def regime_reads(self, op):
+        return (RegimeRead(0, "input"),)
+
     def forward(self, op, xs, p, ctx):
-        rules._bounded(ctx, op, xs[0], "input")
         # T weights summing to 1: uniform at init, within e^{+-2M}/T for a score range <= 2M (spread attention: assumed)
         return SOFTMAX_UNIFORM_INIT.exponent(keys=op.attrs["keys"])
 

@@ -19,6 +19,13 @@
   input. Decoupled-decay limits, nonlinear response scaling, functional limits, the corrector, and engine
   consumption remain open.
 
+- **P0.10.6 core two-moment rule (2026-10-15).** Derived duration schedules from declared transform homogeneity
+  and memory, with log-space dominance boundaries and explicit provenance for stated, transform-declared and
+  underived fixed-memory responses; formal claims cover exponent readings and the AdamW change of variables only.
+
+- **P0.11 Power Lines decay assumption (2026-10-15).** Stated the constant horizon as trajectory matching; external,
+  unverified theory makes final-loss optimality conditional on spectral matching.
+
 - **P0.10.3 attention masks (2026-10-15).** Rectangular unmasked attention and fixed full, causal, or sliding-window
   boolean and 0/-inf masks lower by executed values and run with exact value and gradient checks at changed extents;
   generated setup is checked for sliding-window attention, while unsupported visibility laws reject. Causal is
@@ -169,8 +176,6 @@
 - **Optimizer fix round (2026-10-13).** Constant-beta bias correction again matches `1 - beta**t` exactly while
   scheduled betas retain cumulative products; a graft with one undamped component now renders epsilon from its
   damped component's moment scale, while incompatible dampings and undefined zero-direction rescaling reject.
-
-- **P0.10.6 memory-class batch/duration rule (2026-10-12).** Rendered clocks drive transform execution.
 
 - **Lean import memory (2026-10-13).** Replaced the shared Mathlib umbrella with focused per-module imports, including generated claims. Transitive Mathlib closures fell from 8,530 modules at both the median and maximum to 24 at the median and 87 at the maximum across 951 TensorEngine modules.
 

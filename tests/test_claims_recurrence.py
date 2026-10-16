@@ -105,6 +105,9 @@ class _Ctx:
     def require_le(self, *args):
         pass
 
+    def regime(self, *args):
+        pass
+
     def issue(self, message):
         pass
 

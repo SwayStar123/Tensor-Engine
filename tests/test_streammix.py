@@ -47,6 +47,9 @@ class _Ctx:
     def require_le(self, *args):
         pass
 
+    def regime(self, *args):
+        pass
+
 
 def _mix_graph(shared: bool):
     """A mix over a growing n whose weights are a coordinatewise function of the values (a slice: sharing their
@@ -119,16 +122,28 @@ def test_hyper_residual_needs_a_substochastic_product_bound():
         g.hyper_residual(X, m, c, g.mix(c, X, n, "read"), "res")
 
 
+def _assert_sinkhorn_reads_unknown(d):
+    """No issue, and every Sinkhorn read is neither vanishing nor attained nondegenerate (`Derivation.regimes`): its
+    backward is an upper bound only (`SINKHORN_STEP_DERIVATIVE.unattained`), so no scale of the logits is attained and
+    the read is never enforced."""
+    assert d.issues == []
+    reads = [read for read in d.reads if read.kind == "sinkhorn"]
+    assert reads and {d.regimes()[read] for read in reads} == {"unknown"}
+    assert not any(read.enforced for read in reads)
+
+
 def test_hyper_residual_derived_multiplier_and_depth_rules():
     for opt in (ADAM, MUON):
         d = derive_for(conformance_graph(), opt)
-        assert d.issues == [] and d.factors["res"] == Mono.of(depth=-1)
+        _assert_sinkhorn_reads_unknown(d)
+        assert d.factors["res"] == Mono.of(depth=-1)
         assert d.params["W_res"].sigma == Mono.of(width=-1)
         assert d.params["W_res"].mu == Mono.of(width=-1)
         assert d.params["W_down"].sigma == Mono.of(width="-1/2")
         assert d.params["W_post"].mu == Mono.of(width=-1)
     d = derive_for(conformance_graph(), ADAM, init_independent_of=("depth",))
-    assert d.issues == [] and d.params["W_res"].sigma == Mono.of(width=-1)
+    _assert_sinkhorn_reads_unknown(d)
+    assert d.params["W_res"].sigma == Mono.of(width=-1)
 
 
 def test_hyper_residual_structural_tie_selects_the_stated_prop_policy():
@@ -162,7 +177,7 @@ def test_hyper_residual_structural_tie_selects_the_stated_prop_policy():
 
 def test_hyper_residual_matches_a_residual_without_mixing_structure():
     d = derive_for(conformance_graph(scale=Mono()), ADAM)
-    assert d.issues == []
+    _assert_sinkhorn_reads_unknown(d)
     assert (d.params["W_down"].sigma, d.params["W_down"].mu) == (
         Mono.of(depth=-1, width="-1/2"), Mono.of(depth=-1, width=-1))
 
@@ -562,6 +577,26 @@ def test_codegen_rejects_incomplete_sinkhorn_constants():
                  depths={"depth": 4}, numeric_scales={})
 
 
+@pytest.mark.parametrize("opt", [ADAM, MUON], ids=lambda o: o.name)
+def test_mhc_derives_without_issues_and_leaves_its_mixing_reads_unknown(opt):
+    t = traced_mhc()
+    d = derive_for(t.graph, opt)
+    _assert_sinkhorn_reads_unknown(d)
+    r = parameterize(d, opt)
+    n = lambda p: Mono.of(width=p)      # noqa: E731
+    # the code's residual adds carry no multiplier (DeepSeek: none): the branches' out-projections take the depth
+    # bound in their init and their lr, as for an ordinary pre-norm residual written without a multiplier
+    for name in ("h.0.o.weight", "h.0.down.weight"):
+        assert r[name].init_std.get("depth") == -1 and r[name].lr.get("depth") == -1, name
+    # the coefficient projection reads the normalised stream into a fixed number of outputs: readout-like (muP's
+    # 1/width init); one matrix for the read, write and mixing coefficients, so the mixing's depth exponents land on
+    # its gate alpha_res and static bias (the mixing contracts the streams' deviation, so they carry no depth exponent)
+    assert r["h.0.hc_attn.fn.weight"].init_std == n(-1)
+    assert d.params["h.0.hc_attn.alpha_res"].sigma == Mono() and d.params["h.0.hc_attn.alpha_res"].mu == Mono()
+    assert d.params["h.0.hc_mlp.base_res"].mu == Mono()
+    assert d.params["h.0.hc_attn.alpha_post"].mu == Mono() and d.params["h.0.hc_attn.alpha_pre"].mu == Mono()
+
+
 class MLAKey(nn.Module):
     """MLA's decoupled rope key: one rope key per position, shared by every head (broadcast), concatenated with the
     per-head no-rope keys."""
@@ -669,7 +704,8 @@ def _indexer_graph():
 def test_head_sum_over_pair_scores_derives_and_executes():
     g = _indexer_graph()
     d = derive_for(g, ADAM)
-    assert d.issues == []
+    read = next(read for read in d.reads if read.op == "probs")
+    assert d.regimes()[read] is None and d.unmet() == {}
     model = GraphModel(g, d, parameterize(d, ADAM),
                        Shape({"vocab": 64, "d": 32, "heads": 4, "hd": 8}, {"width": 1, "seq": 1}, {}))
     (logits,), rec = model(torch.randint(0, 64, (2, 5)), record=True)

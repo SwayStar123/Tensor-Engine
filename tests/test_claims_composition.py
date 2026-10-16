@@ -164,6 +164,9 @@ class _RecordingCtx:
     def require_le(self, expr, bound, why):
         self.constraints.append(expr)
 
+    def regime(self, *args):
+        pass
+
     def emit(self, *args):
         pass
 

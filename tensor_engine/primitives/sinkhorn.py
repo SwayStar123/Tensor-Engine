@@ -7,7 +7,7 @@ from ..claims import SINKHORN_EXECUTED, SINKHORN_STEP_DERIVATIVE
 from ..errors import DerivationError
 from ..exponents import ONE, mono_max
 from ..graph import Dim, Graph, Tensor
-from .base import MixingBound, Primitive
+from .base import MixingBound, Primitive, RegimeRead
 
 BOUNDED_LOGITS = Stated(
     "bounded sinkhorn logits",
@@ -96,8 +96,10 @@ class Sinkhorn(Primitive):
         return -composition_depth
 
     # ----- theory --------------------------------------------------------------------------------------------------
+    def regime_reads(self, op):
+        return (RegimeRead(0, "input"),)
+
     def forward(self, op, xs, p, ctx):
-        rules._bounded(ctx, op, xs[0], "input")
         size = op.attrs["rows"].size
         # the iteration-uniform executed entry bound, valid for every eps >= 0
         return rules._present(SINKHORN_EXECUTED, size=size)
