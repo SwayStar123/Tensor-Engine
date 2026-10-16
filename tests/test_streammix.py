@@ -383,7 +383,7 @@ def test_mhc_traces_as_a_stream_along_width_and_depth():
 
 
 @pytest.mark.parametrize("opt", [ADAM, MUON], ids=lambda o: o.name)
-def test_mhc_derives_without_issues(opt):
+def test_mhc_issues_are_exactly_the_mixing_reads(opt):
     t = traced_mhc()
     d = derive_for(t.graph, opt)
     _assert_only_these_mixing_reads_vanish(d, [("sinkhorn", "h.0.hc_attn.base_res", "depth=1", "L^(-1/2)"),
