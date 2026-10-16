@@ -623,6 +623,20 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        forgetting condition for runs that change regime: κ1 Δs ≳ ½ log D + log(|m0|/σ) post-transition relaxation
        times. Validation: a prospective, calibrated shipped-path protocol (per-group force, joint noise and
        second-moment forcing across budgets). See `adam_clock_rule.md`, last section (unverified).
+
+    6. **Two-moment batch / duration rule.** Open: a prospective, calibrated shipped-path validation protocol
+       measuring per-group force, joint noise and second-moment forcing across budgets. The centred fixed-filter
+       response law itself remains unproved; P0.11's post-filter item is the formal route. Add sub-horizon memory
+       (`delta -> 0`, `h/delta -> 0`) and longer-than-horizon memory clocks; gradient-coupled L2 decay also remains open
+       (external, unverified theory in `docs/research/adam_clock_rule.md`; see its last sections).
+
+    6. **Two-moment batch / duration rule.** Fixed-state shipped-path moment / slope probes exist
+       (`experiments/two_moment_protocol.py`, descriptive); calibrated vector / matrix convergence tests, simultaneous
+       regime bounds, held-out null / power, analytic alternatives and the preregistered GPU run remain open. The
+       centred fixed-filter response law itself remains unproved; P0.11's post-filter item is the formal route. Add
+       sub-horizon memory (`delta -> 0`, `h/delta -> 0`) and longer-than-horizon memory clocks; gradient-coupled L2
+       decay also remains open (external, unverified theory in `docs/research/adam_clock_rule.md`; see its last
+       sections).
     7. **Public transfer evidence.** One GPT run at ≥ 2k width transferred from a small proxy with the engine's
        coefficients, base constants tuned on the proxy. Batch and duration transfer are the weakest axes (P1.7's
        γ ≈ 0.36 vs ½), so state them as such in the docs until validated.
@@ -650,7 +664,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        per-use capture is undetermined; (h) derive
        joint sign symmetry and the width-uniform lower sample-energy bound used to preserve diffuse capture through
        normalised-residual RMS rescaling from supported input and primitive laws.
-    9. **Fixed-filter and asymmetric-noise validation.** Conditional outputs are in `docs/done.md`. Open: derive or
+    9. **Fixed-filter and asymmetric-noise validation.** Conditional outputs are in `docs/done.md`. Open: prove the
+       stated centred response law, or derive or
        measure stationary mean-response and integrated-covariance scalings; measure the skew statistic
        E[d²(m − m′)]/s_B³; on GPU test the B^0.64 / B^0.28
        signatures required by a true 0.36 batch exponent.
@@ -703,6 +718,12 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       algebra are proved. Open: derive the nonlinear response and integrated-covariance exponents; prove the functional
       diffusion for kappa < 1 and integrated-OU endpoint for kappa = 1, including the nonlinear homogenisation corrector;
       then consume stated response data in the engine (the implemented rules still assume fixed beta).
+
+    - **Power Lines decay conflict.** Conditionally answered by an external, unverified result: the constant horizon
+      is final-loss optimal only at spectral matching. Open: verify that result, run arm D, and merge arm N with the
+      P2.16 wd-transfer sweep.
+    - **SDE limit for transforms that normalise after the momentum filter.** Derive a joint lr / β diffusion
+      limit; the implemented rules explicitly assume fixed β on the batch / duration axes.
 
 12. **Test runtime follow-up.** Reduce the uncached rulecheck corpus build and witness replay further, then re-measure
     Windows `pytest -n 4` (no caching of mutable objects). Lean incremental cost is structural (parked 2026-10-13, branch
