@@ -49,7 +49,7 @@ from fractions import Fraction
 
 import pytest
 
-from tensor_engine import Assumptions, Graph, Mono, Propagation, claims, provenance, rules, solve
+from tensor_engine import Assumptions, Graph, Mono, Propagation, claims, primitives, provenance, rules, solve
 from tensor_engine.exponents import Envelope
 from tensor_engine.assumptions import USES_RANK
 from tensor_engine.calculus import ADAM, MUON, SGD, Chain, Orthogonal, Sphere
@@ -593,6 +593,11 @@ def _along_args(args, rates):
             None if factors is None else {name: _along(m, rates) for name, m in factors.items()})
 
 
+def _reads_parameter(op) -> bool:
+    """Whether the op's declared regime reads include its own parameter (`RegimeRead.input_index` None)."""
+    return op.param is not None and any(read.input_index is None for read in primitives.of(op).regime_reads(op))
+
+
 def _record(args, queries: dict, variants: int = VARIANTS) -> None:
     """Re-run the evaluation `args` with the four rules wrapped; add each call (and `variants` copies with every input
     scale shifted at random) to ``queries`` (query -> expected answer). A call with a piecewise scale among its inputs
@@ -641,8 +646,10 @@ def _record(args, queries: dict, variants: int = VARIANTS) -> None:
             sxs = [sh(x) for x in xs]
             record(fn, op, sxs, [sh(d) for d in dxs], sh(g), ps, sh(factor), sxs[0] if exact is not None else None,
                    a, channel, checked=False)
-        if p is not None:
-            # the op's weight absent: the rules must still agree, by the same result or by both raising
+        if p is not None and not (fn == "forward" and _reads_parameter(op)):
+            # the op's weight absent: the rules must still agree, by the same result or by both raising. Not for an op
+            # whose forward rule reads its own parameter as a regime read: that call is malformed (it raises; the
+            # model's `Option` for the weight has no such obligation to compare)
             record(fn, op, xs, dxs, g, None, factor, exact, a, channel, checked=False)
 
     def factor_of(op, ctx):

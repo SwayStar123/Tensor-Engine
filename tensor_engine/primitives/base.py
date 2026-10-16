@@ -69,7 +69,6 @@ class RegimeRead:
     what: str
     saturates: bool = True
     gain: Mono = ONE
-    optional: bool = False      # a parameter read skipped where the op's parameter has no scales (a pool's bias)
 
 
 class UnsupportedFirstStepError(NotImplementedError):

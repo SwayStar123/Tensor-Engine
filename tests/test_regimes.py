@@ -239,20 +239,23 @@ def test_a_pretrained_zero_init_parameter_is_read_at_its_grown_size(kind, what):
     assert d.unmet() == {}
 
 
-def test_an_optional_parameter_read_is_skipped_without_scales_and_a_required_one_is_not():
-    """The differential harness also calls a rule with the op's weight absent: a pool's optional bias read is then
-    skipped (only its logits are bounded), a sink logit's is an error, as in the Lean model."""
-    from tensor_engine.assumptions import Assumptions
-    from tests import rulecheck_differential_shared as shared
-    real = {name: getattr(rules, name) for name in ("forward", "delta", "backward", "param_activation")}
+def test_a_biased_pool_cannot_be_evaluated_with_its_scale_entry_missing():
+    """The op owns a parameter its rule reads as a regime read: a call without that parameter's scales is malformed."""
+    from tensor_engine.errors import DerivationError
+    g = PRIMITIVES["pool"].conformance_case().graph()
+    scales = {name: s for name, s in derive_for(g, ADAM).scales.items() if name != "pooled_bias"}
+    with pytest.raises(DerivationError, match="declares its parameter as a regime read, but has none"):
+        evaluate(g, scales)
 
-    def forward_without_scales(kind, graph):
-        op = next(o for o in graph.ops if o.kind == kind)
-        return shared._call(real, "forward", op, [ONE] * len(op.inputs), [], None, None, None, None, Assumptions(),
-                            "shared")[1]
-    pooled = forward_without_scales("pool", shared.random_bias_pool_graph())
-    assert pooled != shared.ERROR and len(pooled[1]) == 1
-    assert forward_without_scales("sink_softmax", shared.growing_sink_softmax_graph()) == shared.ERROR
+
+def test_a_pool_without_a_bias_has_no_positional_bias_read():
+    from tensor_engine.primitives.pool import conformance_graph
+    g = conformance_graph()
+    op = next(o for o in g.ops if o.kind == "pool")
+    assert op.param is not None
+    assert [r.input_index for r in PRIMITIVES["pool"].regime_reads(op)] == [1, None]
+    op.param = None
+    assert [r.input_index for r in PRIMITIVES["pool"].regime_reads(op)] == [1]
 
 
 def test_a_parameter_read_without_a_parameter_is_an_error(monkeypatch):

@@ -318,8 +318,6 @@ def forward(op: Op, xs: list, p: ParamScales | None, ctx: Context) -> list:
     primitive = primitives.of(op)
     for read in primitive.regime_reads(op):
         if read.input_index is None:
-            if p is None and read.optional:
-                continue
             if p is None:
                 raise DerivationError(f"{op.kind} op {op.output.name!r} declares its parameter as a regime read, "
                                       "but has none")
