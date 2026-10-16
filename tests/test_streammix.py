@@ -203,7 +203,7 @@ def test_sinkhorn_follows_deepseeks_kernel_order():
     assert torch.allclose(p.sum(-2), torch.ones(3, 5, 4), atol=1e-5)          # columns: exact up to eps
     assert torch.allclose(p.sum(-1), torch.ones(3, 5, 4), atol=1e-3)          # rows: approximately
     assert torch.equal(sinkhorn(logits, eps=eps), p)
-    # entries within [1/(n kappa^2), kappa^2/n] for logits of range log kappa (claims.SINKHORN_ENTRIES)
+    # near-converged entries within [1/(n kappa^2), kappa^2/n] (numeric; the proved bound is claims.SINKHORN_EXECUTED)
     kappa = (logits.amax((-1, -2)) - logits.amin((-1, -2))).exp()[..., None, None]
     assert (p >= 1 / (4 * kappa ** 2) - 1e-6).all() and (p <= kappa ** 2 / 4 + 1e-6).all()
 
