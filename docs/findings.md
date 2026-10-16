@@ -210,6 +210,10 @@ Two-moment dominance follows from the mean-gradient and token-noise monomials on
 constant is stated at the base point. Different exponents without that statement are undetermined; stated axis ranges
 then decide dominance or expose a crossover.
 
+Two-moment dominance follows from the mean-gradient and token-noise monomials only after their positive relative
+constant is stated at the base point. Different exponents without that statement are undetermined; stated axis ranges
+then decide dominance or expose a crossover.
+
 Normalised updates are diagnosed by their actual-transform response, with all uses summed before the transform and
 an explicit conditional-state average that retains intercepts. Covariance overlap is only a conditionally Gaussian
 special case (with factor `2/pi` for a sign step at zero epsilon); nonlinear RMS-normalised inputs can have coherent

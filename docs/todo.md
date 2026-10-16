@@ -627,6 +627,14 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        response law itself remains unproved; P0.11's post-filter item is the formal route. Add sub-horizon memory
        (`delta -> 0`, `h/delta -> 0`) and longer-than-horizon memory clocks; gradient-coupled L2 decay also remains open
        (external, unverified theory in `docs/research/adam_clock_rule.md`; see its last sections).
+
+    6. **Two-moment batch / duration rule.** Fixed-state shipped-path moment / slope probes exist
+       (`experiments/two_moment_protocol.py`, descriptive); calibrated vector / matrix convergence tests, simultaneous
+       regime bounds, held-out null / power, analytic alternatives and the preregistered GPU run remain open. The
+       centred fixed-filter response law itself remains unproved; P0.11's post-filter item is the formal route. Add
+       sub-horizon memory (`delta -> 0`, `h/delta -> 0`) and longer-than-horizon memory clocks; gradient-coupled L2
+       decay also remains open (external, unverified theory in `docs/research/adam_clock_rule.md`; see its last
+       sections).
     7. **Public transfer evidence.** One GPT run at ≥ 2k width transferred from a small proxy with the engine's
        coefficients, base constants tuned on the proxy. Batch and duration transfer are the weakest axes (P1.7's
        γ ≈ 0.36 vs ½), so state them as such in the docs until validated.
