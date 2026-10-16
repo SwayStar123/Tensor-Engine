@@ -249,13 +249,16 @@ def test_a_biased_pool_cannot_be_evaluated_with_its_scale_entry_missing():
 
 
 def test_a_pool_without_a_bias_has_no_positional_bias_read():
-    from tensor_engine.primitives.pool import conformance_graph
-    g = conformance_graph()
-    op = next(o for o in g.ops if o.kind == "pool")
-    assert op.param is not None
-    assert [r.input_index for r in PRIMITIVES["pool"].regime_reads(op)] == [1, None]
-    op.param = None
-    assert [r.input_index for r in PRIMITIVES["pool"].regime_reads(op)] == [1]
+    g = Graph()
+    feats, d = g.dim("feats"), g.dim("d", width=1)
+    block = g.dim("block", compression=1)
+    h = g.linear(g.input("x", feats, encoding="dense"), d, "W_in")
+    g.loss(g.linear(g.pool(g.linear(h, d, "W_v"), g.linear(h, d, "W_z", zero_init=True), block, "pooled", bias=False),
+                    g.dim("classes"), "W_out"))
+    (op,) = [o for o in g.ops if o.kind == "pool"]
+    assert op.param is None and [r.input_index for r in PRIMITIVES["pool"].regime_reads(op)] == [1]
+    d = derive_for(g, ADAM)
+    assert [(r.op, r.what) for r in d.reads if r.kind == "pool"] == [("pooled", "logits")]
 
 
 def test_a_parameter_read_without_a_parameter_is_an_error(monkeypatch):
