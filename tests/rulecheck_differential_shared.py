@@ -1186,7 +1186,8 @@ def test_comparison_sees_each_depth_stack_direction_mutated(direction, monkeypat
     assert selected, direction
     if direction == "delta":
         # Check weighted and absent input changes.
-        op = next(op for op in depth_stack_graph().ops if op.kind == "depth_stack")
+        graph = depth_stack_graph()
+        op = next(op for op in graph.ops if op.kind == "depth_stack")
         ctx = solve._EvalContext(graph, Assumptions(), {})
         assert rules.delta(op, [Mono.of(width=2)], [Mono.of(width=1, depth=3)], None,
                            ctx) == [Mono.of(width=1, depth=2)]
