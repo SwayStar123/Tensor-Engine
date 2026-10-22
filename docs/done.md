@@ -1,4 +1,7 @@
 # Done
+- **P0.3 init-positivity audit (2026-10-22).** The survey now covers the derivation and frontier-suite corpora and
+  fails on unknown, excluded, or issue-bearing cases; unsupported residual, attention, and concat lower rows remain
+  `upper_only`.
 - **P0.10.8 capture laws and routed expert probes (2026-10-22).** Capture propagation now follows Sinkhorn and
   key-mask execution and conditionally follows delta-rule reads, routing, learned pooling and products under one
   explicit joint-independence law. Muon capture probes measure each expert only on its executed routed tokens.

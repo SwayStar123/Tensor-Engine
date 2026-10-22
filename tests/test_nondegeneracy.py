@@ -125,6 +125,21 @@ def test_unknown_zero_parameter():
         nd.onset(mlp(), zero=["nope"])
 
 
+def test_concat_with_unequal_part_scales_keeps_gradient_slices_upper_only():
+    g = Graph()
+    d = g.dim("d", width=1)
+    x = g.input("x", d)
+    small = g.scale(x, Mono.of(width="-1/2"), "small")
+    cat = g.concat([x, small], (g.dim("cat", width=1),), "cat")
+    g.loss(g.linear(cat, g.dim("out"), "readout"))
+    assert next(op for op in g.ops if op.kind == "concat").inputs == (x, small)
+    table = nd.attains_table()
+    for part in ("in0: g", "in1: g"):
+        status, reason = table[("concat", "backward", "reshape_forward", 0, part)]
+        assert status == "upper_only"
+        assert "exchangeable gradient coordinates are not structurally established" in reason
+
+
 # ----- witness paths -----------------------------------------------------------------------------------------
 
 RUNS = {
