@@ -1,9 +1,7 @@
 /- Bounds along a ray with real exponents (`UB q v`: q(N) ≤ C N^v for N ≥ 1, C ≥ 0), their algebra, the exponents
    of the concrete monomials of `Rules/PreNormStack.lean`, and the passage from bounds that hold on an event to
    bounds of truncated expectations (no integrability needed for an upper bound). -/
-import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
-import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.TrainedDeep.Net
 import TensorEngine.Rules.PreNormStack
 
