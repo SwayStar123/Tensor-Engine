@@ -559,7 +559,7 @@ def test_exact_input_minimum_reuses_identical_pieces_and_constraints():
 def test_build_shares_each_norm_minimum_between_the_lp_and_exact_input_passes():
     from tensor_engine.model_zoo.models import deep_transformer
     graph = deep_transformer(stream="normalized", branch_scale=Mono.of(depth="-1/2"))
-    rows, stability, *_ = solve._build(graph, Assumptions(), {}, set(), {}, True)
+    rows, stability, *_ = solve._build(graph, solve.resolve_assumptions(graph, Assumptions()), {}, set(), {}, True)
     owners = [{v.owner for a in d.alternatives for v, _ in a.coeffs if v.kind == "M"} for d in stability]
     assert all(len(o) == 1 for o in owners)
     minimums = [next(iter(o)) for o in owners]

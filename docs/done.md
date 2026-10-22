@@ -1,4 +1,8 @@
 # Done
+- **P0.7.1 broadcast parameter sums (2026-10-22).** Bias, gain, norm-gain, residual-step, depth-read and sink sums use
+  per-use gradient-mean provenance: primitive loss invariances force exact zero means, while unresolved loss/data means
+  are parameter-specific stated statistics; the global init/training switch no longer selects them.
+
 - **P0.5 mHC executed Sinkhorn bounds (2026-10-15, PR #22).** The engine carries simultaneous-axis Sinkhorn copy
   symmetry, derives and exports its inverse-composed-depth epsilon, and uses either that exponent or the
   width-constant positive-epsilon exponent in fixed-size copy propagation while rejecting conflicting consumers. Lean

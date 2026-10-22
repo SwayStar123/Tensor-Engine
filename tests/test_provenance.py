@@ -8,7 +8,7 @@ from tensor_engine import ADAM, MUON, SGD, Graph, Mono, derive_for
 from tensor_engine.geometry import HYPERP
 from tensor_engine.onset import onset, orders
 from tensor_engine.provenance import (change_coherence, coherence_disagreements, first_steps, init_coherence,
-                                      init_provenance,
+                                      init_provenance, broadcast_parameter_means,
                                       odd_product, par_merge, par_mul, update_structures)
 
 from tensor_engine.model_zoo.models import deep_transformer, mlp, transformer
@@ -31,6 +31,35 @@ def test_standard_graphs_match_the_engine():
         assert all(c.derived == c.configured for c in change_coherence(g))
         for opt in (SGD, ADAM):
             assert all(u.agrees for u in update_structures(g, opt))
+
+
+def test_broadcast_parameter_means_are_per_use_data_statistics():
+    graph = mlp(depth=2)
+    means = dict(broadcast_parameter_means(graph))
+    bias = next(op for op in graph.ops if op.kind == "bias")
+    mean = means[bias.output.name]
+    assert mean.exponent == -(bias.output.size - bias.param.fan_out) / 2
+    assert mean.statistic == f"mean loss-gradient contribution over broadcast copies at {bias.output.name}"
+
+    training = derive_for(graph, ADAM)
+    initial = derive_for(graph, ADAM, training.assumptions.__class__(gradient_scale="init"))
+    assert training.params[bias.param.name].grad == initial.params[bias.param.name].grad
+    assert any(s.name == f"broadcast gradient mean at {bias.output.name}"
+               for s in training.param_stated[bias.param.name])
+
+
+def test_softmax_shift_forces_zero_broadcast_mean():
+    graph = Graph()
+    features = graph.dim("features")
+    heads = graph.dim("heads", width=1)
+    head_dim = graph.dim("head_dim")
+    hidden = graph.linear(graph.input("x", features, encoding="dense"), (heads, head_dim), "hidden")
+    scores = graph.contract(hidden, hidden, over=head_dim, name="scores")
+    shifted = graph.bias(scores, "score_shift", dims=(heads,))
+    graph.loss(graph.softmax(shifted, "probabilities"))
+    means = dict(broadcast_parameter_means(graph))
+    assert means[shifted.name].exponent is None
+    assert means[shifted.name].statistic is None
 
 
 def test_mup_head_is_independent_of_its_input_at_init():

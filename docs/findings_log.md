@@ -3,6 +3,22 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-22 — Broadcast parameter sums expose their data means
+
+Broadcast parameter gradients no longer change merely because `gradient_scale` changes. Primitive loss invariances
+make a per-copy mean structurally zero (including a bias that only shifts a softmax row); otherwise the derivation
+states the mean loss-gradient contribution for that parameter use at the square-root-diluted exponent. This preserves
+the prior init reading without pretending it follows from initialization: training-scale rows that formerly selected
+the coherent term now use the stated per-use statistic. Q/K norm gains consequently no longer appear in the damping
+report solely because it compares the global init and training switches.
+
+## 2026-10-22 — Broadcast parameter gradients were selected by one global switch
+
+Before P0.7.1's per-parameter derivation, every broadcast parameter sum used the same `gradient_scale` choice.
+A bias summed over K copies used K at training scale and sqrt(K) at init scale; gain-like parameters added the
+activation exponent to those readings. The choice did not inspect the parameter's loss lineage: exact centring and a
+data-dependent nonzero mean were indistinguishable. This is the preregistered baseline for the rule change below.
+
 ## 2026-10-16 — mHC Sinkhorn reads are unknown under the copy-deviation rules
 
 With the mixing contracting the streams' deviation, the mixing-logit gate and bias carry no depth exponent, so the

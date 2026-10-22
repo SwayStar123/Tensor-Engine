@@ -142,6 +142,17 @@ class Stated:
     statement: str
 
 
+@dataclass(frozen=True)
+class BroadcastMean:
+    """Mean of one contribution to a broadcast parameter's summed gradient.
+
+    ``exponent`` is relative to the contribution's O(1) scale.  ``None`` means an exact structural zero;
+    ``statistic`` is present precisely when the mean is a data/loss statistic rather than a graph identity.
+    """
+    exponent: Mono | None
+    statistic: str | None = None
+
+
 def attained_divisors(names) -> Stated:
     """The forward scales a rule divides by (reads negatively) that rest on an unattained claim (`solve._build`)."""
     return Stated("attained divisors",
@@ -380,6 +391,8 @@ class Assumptions:
         updates of weights that act on the copies' paths and are not upstream of the shared value: that part adds
         coherently (copies), the rest as a CLT sum (copies / 2). At init the copies are independent and mean zero
         (``gradient_scale`` init). None (default): derived from the graph (`provenance.copy_common`); a tuple overrides it.
+    broadcast_means: per-use means of broadcast parameter-gradient contributions. None derives exact zeros from loss
+        invariances and otherwise records the named loss/data statistic (`provenance.broadcast_parameter_means`).
     desiderata: the requirements the solver enforces on top of stability, a subset of `DESIDERATA`: "nondegenerate"
         (a tensor read by a saturating op has trained scale Theta(1)) and "non_lazy" (no computed tensor outside a
         residual stream is lazy). If the upstream-first solution violates a requirement, the solver attempts to
@@ -409,6 +422,7 @@ class Assumptions:
     init_coherent: tuple[Tensor, ...] | None = None
     depth_tied: tuple[str, ...] | None = None
     copy_common: tuple[str, ...] | None = None
+    broadcast_means: tuple[tuple[str, BroadcastMean], ...] | None = None
     desiderata: tuple[str, ...] = DESIDERATA
 
     def __post_init__(self):
@@ -430,6 +444,10 @@ class Assumptions:
         for name in ("depth_tied", "copy_common"):
             if getattr(self, name) is not None:
                 put(name, tuple(getattr(self, name)))
+        if self.broadcast_means is not None:
+            if any(not isinstance(mean, BroadcastMean) for _, mean in self.broadcast_means):
+                raise ValueError("broadcast_means values must be BroadcastMean instances")
+            put("broadcast_means", tuple(sorted(dict(self.broadcast_means).items())))
         unknown = sorted(set(self.desiderata) - set(DESIDERATA))
         if unknown:
             raise ValueError(f"unknown desiderata {unknown}: expected a subset of {DESIDERATA}")

@@ -289,9 +289,20 @@ def _present(claim, **inputs) -> list:
     return replace(claim, terms=kept).exponent(**present)
 
 
-def _pick(terms: list, a: "Assumptions"):
-    """Of a sum's coherent (training) and independent (CLT) terms, the one the assumptions select."""
-    return terms[0] if a.gradient_scale == GradientScale.TRAINING else terms[1]
+def _pick(terms: list, a: "Assumptions", op: Op):
+    """Read a broadcast parameter sum from its graph-derived per-use mean."""
+    means = dict(a.broadcast_means or ())
+    if op.output.name not in means:
+        if len(terms) == 2 and terms[0] == terms[1]:
+            return terms[0]
+        raise DerivationError(f"{op.kind} op {op.output.name!r}, parameter {op.param.name!r}: "
+                              "broadcast gradient mean was not resolved")
+    mean = means[op.output.name]
+    if mean.exponent is None:
+        return terms[1]
+    if mean.statistic is not None:
+        return terms[1]
+    return terms[0] + mean.exponent
 
 
 def pick_copy_sum(terms: list, a: "Assumptions", name: str):

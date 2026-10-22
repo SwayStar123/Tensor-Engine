@@ -599,3 +599,30 @@ def copy_common(graph: Graph) -> list[str]:
         if any(id(v) in ups for v in trainable for ups in feeds):
             out.append(op.output.name)
     return out
+
+
+def broadcast_parameter_means(graph: Graph):
+    """Per-use means for gradients of parameters shared over output entries.
+
+    A loss invariance can force the complete parameter gradient to vanish; in particular this is how the existing
+    primitive invariances expose centring by LayerNorm and the shift identity of softmax.  Every other mean depends on
+    the terminal loss cotangent and the data seen at that use.  The graph deliberately does not guess that statistic:
+    it is recorded explicitly at the square-root-diluted exponent rather than inferred from a training phase.
+    """
+    from .assumptions import BroadcastMean
+    from .onset import invariant_params
+
+    null = invariant_params(graph)
+    out = []
+    for op in graph.ops:
+        p = op.param
+        if p is None or p.is_matrix:
+            continue
+        if p.name in null:
+            mean = BroadcastMean(None)
+        else:
+            axes = sorted(d.name for d in op.output.dims if d not in p.out_dims + p.in_dims)
+            statistic = f"mean loss-gradient contribution over {', '.join(axes) or 'broadcast copies'} at {op.output.name}"
+            mean = BroadcastMean(-(op.output.size - p.fan_out) / 2, statistic)
+        out.append((op.output.name, mean))
+    return out
