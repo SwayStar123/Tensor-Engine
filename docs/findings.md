@@ -5,9 +5,12 @@ index of the dated entries. **The full entries are in [`findings_log.md`](findin
 verbatim. When code, docs or todo items cite "findings <date> '<title>'", that title is listed in the index below.
 
 - [Same-estimator calibration leaves the Muon router contrast unresolved](findings_log.md#2026-10-22--same-estimator-calibration-leaves-the-muon-router-contrast-unresolved)
-
 - [Delta-rule capture law requires joint score/value independence](findings_log.md#2026-10-22--delta-rule-capture-law-requires-joint-scorevalue-independence)
 - [Capture laws distinguish executed identities from joint data dependence](findings_log.md#2026-10-22--capture-laws-distinguish-executed-identities-from-joint-data-dependence)
+- [Coherent grown-map propagation tightens pretrained blocks](findings_log.md#2026-10-16--coherent-grown-map-propagation-tightens-pretrained-blocks)
+- [mHC Sinkhorn reads are unknown under the copy-deviation rules](findings_log.md#2026-10-16--mhc-sinkhorn-reads-are-unknown-under-the-copy-deviation-rules)
+- [DeepSeek V4 / V4.1 predictions under the executed-Sinkhorn copy rules](findings_log.md#2026-10-16--deepseek-v4--v41-predictions-under-the-executed-sinkhorn-copy-rules)
+- [Zero-init propagation exposed two engine errors](findings_log.md#2026-10-15--zero-init-propagation-exposed-two-engine-errors)
 
 - [Moment-candidate boundaries and transform-declared laws remain undetermined](findings_log.md#2026-10-15--moment-candidate-boundaries-and-transform-declared-laws-remain-undetermined)
 - [Constant decay horizon is conditionally final-loss optimal only at spectral matching](findings_log.md#2026-10-15--constant-decay-horizon-is-conditionally-final-loss-optimal-only-at-spectral-matching)
@@ -20,12 +23,6 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
-- [Coherent grown-map propagation tightens pretrained blocks](findings_log.md#2026-10-16--coherent-grown-map-propagation-tightens-pretrained-blocks)
-
-- [Zero-init propagation exposed two engine errors](findings_log.md#2026-10-15--zero-init-propagation-exposed-two-engine-errors)
-
-- [mHC Sinkhorn reads are unknown under the copy-deviation rules](findings_log.md#2026-10-16--mhc-sinkhorn-reads-are-unknown-under-the-copy-deviation-rules)
-- [DeepSeek V4 / V4.1 predictions under the executed-Sinkhorn copy rules](findings_log.md#2026-10-16--deepseek-v4--v41-predictions-under-the-executed-sinkhorn-copy-rules)
 - [Executed positive-epsilon Sinkhorn has bounded entries and fixed-size defect
   sensitivity](findings_log.md#2026-10-15--executed-positive-epsilon-sinkhorn-has-bounded-entries-and-fixed-size-defect-sensitivity)
 - [Width-constant positive epsilon retains Sinkhorn's source-constant cotangent](findings_log.md#2026-10-15--width-constant-positive-epsilon-retains-sinkhorns-source-constant-cotangent)

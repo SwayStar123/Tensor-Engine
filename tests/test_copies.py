@@ -233,8 +233,9 @@ def test_copy_deviation_nonconvergence_is_reported(monkeypatch):
 
 def test_stream_change_nonconvergence_is_reported(monkeypatch):
     graph = multi_stream()
+    stream_changes = {"stream": {Channel.PROP: ONE, Channel.PROP_GROWN: ONE}}
     monkeypatch.setattr(solve, "MAX_STREAM_ITERATIONS", 1)
-    monkeypatch.setattr(solve, "_propagate", lambda *args: ({}, {}, {"stream": {Channel.PROP: ONE, Channel.PROP_GROWN: ONE}}))
+    monkeypatch.setattr(solve, "_propagate", lambda *args: ({}, {}, stream_changes))
     ctx = solve._sweep_changes(graph, {}, solve.Assumptions(), {}, None, {})[0]
     assert any("stream changes did not reach a fixed point" in issue and "last state:" in issue for issue in ctx.issues)
 

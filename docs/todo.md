@@ -313,8 +313,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
           hypothesis, discharged only at t = 0, so there is no nonzero-lr Lean instance;
         - the double limit n, L → ∞ at α = ½ (Euler-scheme ODE q' = c0² F(q)): the forward statement is for the n → ∞
           recursion at each L only;
-        - engine (P0.7.4 partial): initialization-map and grown-map routing, its differential protocol, and its
-          positivity inventory are implemented and regression-tested. Open:
+        - engine (P0.7.4 partial): initialization-map and grown-map routing, its differential protocol, its
+          positivity inventory, and checked formal term selection are implemented and regression-tested. Open:
           establish the propagated-channel policy for general gradient histories beyond the finite one-step check.
           Attainment of the coherent grown-map sum, including momentum, decoupled decay, stale state, and later
           histories, remains a stated assumption; its stability upper bound is unconditional.
