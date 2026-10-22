@@ -3,6 +3,20 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-22 — Zero-init product growth gives a conditional logarithmic onset
+
+For an aligned product linearised near its zero-init saddle, with constant positive partner scale `s` and
+backpropagated-gradient scale `b`, gradient descent gives growth factor λ = 1 + lr·s·b. A width deficit `d` therefore
+crosses in `d ln(n) / ln(λ)` steps. `onset.orders` reports this conditional prediction from supplied O(1) scales; it
+does not fit the task-dependent constants. A replicated noisy-recurrence calibration tests restricted-mean crossing
+times under material right censoring and measures rejection under both the null and a wrong initial exponent.
+
+Adam's transform is sign-like only when the gradient magnitude exceeds epsilon. Thus a deficient first gradient is
+damping-dominated when its deficit makes `|g_first| / epsilon` vanish. Epsilon should track the smallest gradient only
+when sign-like behaviour is required over that transient; the engine's steady-training-gradient placement remains the
+general rule because no such transient requirement is universal. Applying the null to shipped finite-width crossings
+remains conditional on independently supplied local O(1) scales.
+
 ## 2026-10-16 — mHC Sinkhorn reads are unknown under the copy-deviation rules
 
 With the mixing contracting the streams' deviation, the mixing-logit gate and bias carry no depth exponent, so the

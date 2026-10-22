@@ -122,7 +122,7 @@ ASSUMPTION_DISPOSITIONS = {
     "gradient independence": "conditional modelling assumption — activation and backward-gradient independence is data- and state-dependent",
     "integrable normalised read": "conditional modelling assumption — inverse normalisers can have non-integrable tails under some input laws",
     "iso-horizon training dynamics": "conditional modelling assumption — changing TPP can change the finite-horizon loss trajectory rather than preserve SDE-time dynamics",
-    "linearised logarithmic onset": "conditional modelling approximation — the near-saddle growth factor and linear regime are not derived",
+    "linearised logarithmic onset": "conditional modelling approximation — the scalar recurrence gives the growth factor conditionally; its local scales and linear validity regime are supplied",
     "mask-independent gradient": "conditional modelling assumption — the output gradient depends on the current mask through downstream computation",
     "mixing independent of the writes": "conditional modelling assumption — learned mixing can correlate with the values it combines",
     "non-lazy tensors": "solver obligation checked post-solve at tensor_engine/solve.py:189 via Derivation.lazy",

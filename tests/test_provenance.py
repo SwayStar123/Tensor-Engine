@@ -1,4 +1,5 @@
 """Alignment derived from the graph (Tensor Programs bookkeeping) vs the engine's configured defaults."""
+import math
 import subprocess
 import sys
 
@@ -6,7 +7,7 @@ import pytest
 
 from tensor_engine import ADAM, MUON, SGD, Graph, Mono, derive_for
 from tensor_engine.geometry import HYPERP
-from tensor_engine.onset import onset, orders
+from tensor_engine.onset import linearized_growth_factor, onset, orders
 from tensor_engine.provenance import (change_coherence, coherence_disagreements, first_steps, init_coherence,
                                       init_provenance,
                                       odd_product, par_merge, par_mul, update_structures)
@@ -99,6 +100,81 @@ def test_rank_bottleneck_onset_from_the_graph():
         for state in o.tensor_grad[-2:]:
             assert state["W_up_A"] == state["W_down_A"] == n(width="-1/2", depth="-1")
             assert state["W_up_B"] == state["W_down_B"] == n(width="-1", depth="-1")
+
+
+def test_linearised_product_onset_reports_the_theoretical_growth_factor():
+    o = orders(derive_for(lora_stack(), SGD), SGD)
+    prediction = o.logarithmic_onset("update", "W_up_B", 1024, 0.5, 2.0, 0.25)
+
+    assert prediction.deficit == 0.5
+    assert prediction.growth_factor == 1.25
+    assert prediction.steps == pytest.approx(0.5 * math.log(1024) / math.log(1.25))
+    with pytest.raises(ValueError, match="positive finite learning rate"):
+        linearized_growth_factor(0.5, 0.0, 0.25)
+    with pytest.raises(ValueError, match="growth increment must be positive and finite"):
+        linearized_growth_factor(1e308, 2.0, 1.0)
+
+    tiny = o.logarithmic_onset("update", "W_up_B", 1024, 2 ** -54, 1.0, 1.0)
+    assert tiny.growth_factor == 1.0
+    assert tiny.steps == pytest.approx(0.5 * math.log(1024) / math.log1p(2 ** -54))
+
+
+def _crossing_slopes(rng, exponent: float, growth_factor: float, *, experiments: int,
+                     samples: int = 192, horizon: int = 12):
+    """Restricted-mean crossing-time slope; horizon+1 represents right censoring."""
+    import numpy as np
+
+    widths = np.array([64, 128, 256, 512, 1024], dtype=float)
+    crossing = []
+    censored = []
+    for width in widths:
+        value = np.zeros((experiments, samples))
+        time = np.full((experiments, samples), horizon + 1.0)
+        for step in range(1, horizon + 1):
+            value = growth_factor * value + 0.1 * width ** -exponent * rng.normal(size=value.shape)
+            newly = (time == horizon + 1) & (np.abs(value) >= 0.25)
+            time[newly] = step
+        crossing.append(time.mean(axis=1))
+        censored.append(np.mean(time == horizon + 1, axis=1))
+    slopes = np.polyfit(np.log(widths), np.stack(crossing), 1)[0]
+    return slopes, np.mean(censored, axis=0)
+
+
+def _wilson_interval(successes: int, trials: int, z: float = 3.0) -> tuple[float, float]:
+    rate = successes / trials
+    denominator = 1 + z ** 2 / trials
+    centre = (rate + z ** 2 / (2 * trials)) / denominator
+    half_width = z * math.sqrt(rate * (1 - rate) / trials + z ** 2 / (4 * trials ** 2)) / denominator
+    return centre - half_width, centre + half_width
+
+
+@pytest.mark.slow
+def test_sgd_logarithmic_onset_has_a_censored_recurrence_null_and_power_control():
+    """Independent trials calibrate size and power for materially censored crossings."""
+    import numpy as np
+
+    o = orders(derive_for(lora_stack(), SGD), SGD)
+    prediction = o.logarithmic_onset("update", "W_up_B", 1024, 0.6, 2.0, 0.5)
+    samples = 192
+    calibration_rng = np.random.default_rng(814)
+    calibration, _ = _crossing_slopes(
+        calibration_rng, prediction.deficit, prediction.growth_factor, experiments=384, samples=samples)
+    lower, upper = np.quantile(calibration, [0.025, 0.975])
+
+    null_rng = np.random.default_rng(2718)
+    alternative_rng = np.random.default_rng(3141)
+    null, null_censoring = _crossing_slopes(
+        null_rng, prediction.deficit, prediction.growth_factor, experiments=256, samples=samples)
+    alternative, _ = _crossing_slopes(
+        alternative_rng, 1.0, prediction.growth_factor, experiments=256, samples=samples)
+    null_rejections = int(np.sum((null < lower) | (null > upper)))
+    alternative_rejections = int(np.sum((alternative < lower) | (alternative > upper)))
+    null_interval = _wilson_interval(null_rejections, null.size)
+    power_interval = _wilson_interval(alternative_rejections, alternative.size)
+
+    assert 0.1 < np.mean(null_censoring) < 0.3
+    assert null_interval[0] < 0.05 < null_interval[1]
+    assert power_interval[0] > 0.9
 
 
 @pytest.mark.parametrize("build", [lambda: mlp(depth=3), transformer, deep_transformer],
