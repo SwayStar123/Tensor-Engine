@@ -584,7 +584,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     3. **Frontend reach.** The community-model corpus records trace outcomes.
        Keyword tuple inputs, canonical ID reshapes/views, encoded integer-input and block-pooled extent lineage through
        reshapes, recorded reduction-layout guards, and finite appended-attention position metadata are done
-       (P0.10.3; `docs/done.md`). Open: first-step constants of unequal-length cross-attention (the k/v projections'
+       (P0.10.3; `docs/done.md`). Open: a general row-wise weight-manifold coefficient rule (including grouped
+       selection and its conditional init/update/lr consequences); first-step constants of unequal-length
+       cross-attention (the k/v projections'
        gradients carry the source's use counts, but the statistics are tracked over the query positions; raises ValueError in `uses_of`), of appended key/value positions (position selection; raises), of
        rectangular causal attention (keys beyond the queries; rejects) and of sliding-window (keymask) attention
        (rejects), and a static key axis of unknown size against a position-varying query;
@@ -608,8 +610,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        runtime-derived functional pool configurations, scalar constants and parameter maps reject rather than freezing,
        growing-axis selection (needs sparse backward rules), reordered feature axes,
        reciprocal table division, nonsequential or unequal repeated blocks, varying spatial options or position selectors, non-feature trailing norms,
-       embedding `max_norm` (needs a general row-wise weight-manifold projection rule with exact forward-time
-       mutation), and MultiheadAttention averaged returned weights. Runtime key-padding and other runtime attention
+       MultiheadAttention averaged returned weights. Runtime key-padding and other runtime attention
        masks still need a stated visible-count law, a mask-kind rule and exact broadcast-gradient execution.
        Rectangular causal with queries > keys or independent query/key scaling (needs min(t+1, K) visible-count rows);
        irregular fixed masks lack a derivable visible-count law; general finite additive biases lack a fixed-table
