@@ -20,7 +20,7 @@ import torch
 from tensor_engine import ADAM, derive, parameterize
 from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
 from tensor_engine.model_zoo.models import deep_transformer
-from experiments.position_correlation import DATA, windows
+from experiments.tinystories import splits, windows
 
 BASE = {"vocab": 256, "d_model": 64, "heads": 2, "head_dim": 32, "d_ff": 256}
 BASE_DEPTH = {"stream": 2}
@@ -67,9 +67,7 @@ def main():
     ap.add_argument("--lrs", default="0.001,0.002,0.004,0.008,0.016,0.032")
     args = ap.parse_args()
 
-    raw = np.frombuffer(open(DATA, "rb").read(), dtype=np.uint8)
-    split = int(len(raw) * 0.9)
-    data = {"train": raw[:split], "eval": raw[split:]}
+    data = splits((("train", 0.9), ("eval", 1.0)))
     graph = deep_transformer()
     derivation = derive(graph, init_independent_of=("depth",))
     rules = dict(parameterize(derivation, ADAM))   # width/depth only; the batch rule is applied in train()
