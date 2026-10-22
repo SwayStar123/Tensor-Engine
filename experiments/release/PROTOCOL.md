@@ -1,6 +1,7 @@
 # Release experiment: regular tuning vs engine transfer
 
-Written before any code; changes after the first JUPITER submission are logged at the end with their reason.
+Pre-registered: written before any stage ran. Changes after Stage 1 starts are appended to the change log at the end,
+each with its reason; gates are never edited after their stage has run.
 
 ## Question
 
@@ -12,74 +13,142 @@ tuned at the target size, on (1) a Llama-style transformer and (2) the DeepSeek-
 - **Llama** (`experiments/models/llama.py`): pre-RMSNorm, SwiGLU (hidden 8/3·d rounded up to 64), RoPE (base 10⁴),
   GQA with kv heads = heads/4 (repeat_interleave, then SDPA causal), QK-norm (parameter-free per-head RMSNorm),
   untied embeddings, no biases. Head dim 64.
-- **DeepSeek** (`experiments/models/deepseek.py`, `DeepSeekV41`): the replica unchanged except fixed sizes raised to
-  release values: head dim 64, rotary dim 16, indexer dim 32 × 4 heads, window 128, top-k 64 (encoder) / 128
-  (decoder), 2 output groups, 8 experts with k = 2, 4 mHC streams. Depth L = encoder blocks = decoder blocks. The
-  replica computes every expert densely (its `route` reads all expert outputs), so compute counts all experts.
-- Both: vocabulary 50304 (GPT-2 BPE, 50257, padded), sequence 1024, bf16 autocast, fp32 master weights and states.
+- **DeepSeek** (`experiments/models/deepseek.py`, `DeepSeekV41`): the replica with its fixed sizes raised to release
+  values (`Dims`): head dim 64, rotary dim 16, indexer dim 32 × 4 heads, window 128, top-k 64 (encoder) / 128
+  (decoder), 2 output groups, 8 experts with k = 2, 4 mHC streams. Depth L = encoder blocks = decoder blocks.
+  - The engine traces the dense-dispatch module (every expert computed, `route` selects).
+  - Training executes `sparse_moe=True`: only the selected experts run, with the same parameters, the same top-k
+    selection, the same weights and the same sum.
+  - The frontend's graph check ties the dense module to the traced graph. Every run then checks, before step 0,
+    that each MoE module's sparse forward output and parameter gradients equal its dense ones on that run's
+    weights (float64, max abs difference ≤ 1e-10 × output scale). The run refuses to start otherwise.
+- Both models: vocabulary 50304 (GPT-2 BPE, 50257, padded), sequence 1024, bf16 autocast, fp32 master weights and
+  optimizer states.
 
 ## Data
 
-FineWeb-Edu `sample-100BT` (HuggingFaceFW/fineweb-edu, ODC-By), GPT-2 tokenizer, EOS between documents, uint16
-shards with SHA-256 manifest. Split by crc32(document id) mod 1000: 0 test, 1 val, rest train. Training windows are
-a seeded permutation of fixed 1025-token windows (never repeated within a run). Val (10M tokens) selects every
-constant; test (10M tokens) is only reported.
+- Corpus: FineWeb-Edu `sample-100BT` (HuggingFaceFW/fineweb-edu, ODC-By), GPT-2 tokenizer, EOS between documents.
+  Shards are uint16 with a SHA-256 manifest.
+- Split by crc32(document id) mod 1000: 0 test, 1 val, the rest train.
+- Training windows are a seeded affine permutation of fixed 1025-token windows; no window repeats within a run.
+- Val (10M tokens) selects every constant. Test (10M tokens) is only reported.
 
 ## Arms
 
 | arm | init | per-group lr / eps / wd / betas | tuned |
 |---|---|---|---|
 | **SP** | every ≥2-D weight N(0, 0.02) (Llama) / N(0, 0.006) (DeepSeek, V3 report); other parameters as constructed | one lr; AdamW β (0.9, 0.95), ε 1e-8, wd 0.1 on ≥2-D weights; grad clip 1.0 | lr at every size |
-| **μP** | TP5 Table 3 (Adam), base-width form (`docs/papers/tp5.md`), width-scaled dims found by comparing parameter shapes of two builds (as the `mup` package); width only | as SP, hidden and output lr ÷ ñ, output init var ÷ ñ | lr on the proxy only |
-| **Engine** | `trace` → `derive_for(…, ADAM)` → `parameterize(…, ADAM, MultiplierFree(), training=TrainingScale.weak_force())`; `Traced.init_`, `Traced.param_groups` (ratios: width, experts, depth, batch, tokens) into `torch.optim.AdamW` | engine per group; base β (0.9, 0.95), ε 1e-8, wd 0.1 at the proxy; no clipping (the theory says nothing about it) | base lr on the proxy only |
+| **μP** | TP5 Table 3 (Adam), base-width form (`docs/papers/tp5.md`); width-scaled dims found by comparing parameter shapes of two builds (as the `mup` package does); width only | as SP; hidden and output lr ÷ ñ; output init var ÷ ñ (ñ = width / base width) | lr on the proxy only |
+| **Engine** | `trace` → `derive_for(…, ADAM)` → `parameterize(…, ADAM, MultiplierFree(), training=TrainingScale.weak_force())`; `Traced.init_` and `Traced.param_groups` (ratios: width, experts, depth, batch, tokens) into `torch.optim.AdamW` | engine per group; base β (0.9, 0.95), ε 1e-8, wd 0.1 at the reference (proxy) point; no clipping (the theory is silent on it) | base lr on the proxy only |
 
-Schedule for every arm: linear warmup over 2% of steps, cosine to 10% of peak. lr grids are half-octave (×√2).
-Engine runs log the derivation's `stated` assumptions and refuse to start if `derivation.issues` is non-empty or any
-rule used is `Undetermined`.
+- Every arm uses the same schedule: linear warmup over 2% of steps, then cosine to 10% of peak.
+- lr grids are half-octave (×√2).
+- An engine run logs the derivation's stated assumptions. It refuses to start if `derivation.issues` is non-empty or
+  any rule it uses is `Undetermined`.
 
-## Stages
+## Stages of evidence
 
-Batch B in sequences of 1024 tokens. "Grid" = 7 half-octave lr points, extended by 2 when the minimum is at an edge.
-Seeds: 1 on the full grid, then seeds 2 and 3 on the best point and its two neighbours.
+Batch B is counted in sequences of 1024 tokens. A "grid" is 7 half-octave lr points, extended by 2 points when the
+minimum is at an edge. Seeds: seed 1 runs the full grid; seeds 2 and 3 run the best point and its two neighbours.
 
 | stage | Llama | DeepSeek | arms | shows |
 |---|---|---|---|---|
 | **W** width | d ∈ {256, 512, 1024, 2048}, L 8 | d ∈ {256, 512, 1024, 2048}, L 2 | all | (a) landscapes vs width |
 | **L** depth | L ∈ {4, 8, 16, 32} at d_L | L ∈ {1, 2, 4, 8} at d_L | all | (a) landscapes vs depth |
-| **D** duration | proxy at ¼, 1, 4 × its tokens | — | SP, Engine | duration rule check |
-| **P** proxy | d 512, L 8, 20 tok/param, B 128; grid of 9 × 3 seeds | d 512, L 2, same | SP(=μP at proxy), Engine | the only tuning of SP-transfer, μP, Engine |
-| **T** target | see budget table, 20 tok/param, B 256 / 512 | see budget table | all | (b) final loss, (c) tuning compute |
+| **D** duration | proxy at ¼, 1 and 4 × its tokens | — | SP, Engine | duration rule check |
+| **P** proxy | d 512, L 8, 20 tok/param, B 128; grid of 9 points × 3 seeds | d 512, L 2, same | SP (= μP at the proxy), Engine | the only tuning of SP-transfer, μP and Engine |
+| **T** target | see the budget table; 20 tok/param, B 256 / 512 | see the budget table | all | (b) final loss, (c) tuning compute |
 
-W and L use fixed B = 256 and fixed tokens D_W per variant (pure width / depth transfer). In T, the engine transfers
-width, depth, batch and duration at once from P. Target runs: Engine 3 seeds at the P optimum; SP tuned 5 grid
-points × 1 seed centred on the W/L trend, then 2 more seeds at its best; SP-transfer (P's SP optimum) 1 seed; μP
-transfer 1 seed.
+- **W and L** use a fixed B = 256 and fixed tokens D_W per variant, so they test pure width / depth transfer.
+- **T:** the engine transfers width, depth, batch and duration at once from P.
+- **Target runs:**
+  - Engine: 3 seeds at the P optimum.
+  - Tuned SP: 5 grid points × 1 seed, centred on the extrapolation of the SP optima in W (a linear fit of log₂ lr*
+    vs log₂ non-embedding params), then 2 more seeds at its best point.
+  - SP-transfer (P's SP optimum): 1 seed.
+  - μP-transfer: 1 seed.
+- **β control (pre-registered):** one Engine run at the target, seed 1, identical to the headline Engine run except
+  that every group's betas are held at the proxy values (0.9, 0.95). The headline Engine arm keeps the derived
+  betas whatever this control shows. The control is reported next to it.
 
 ## Deliverables and analysis
 
-- (a) Val loss vs log₂ lr per width / depth / duration for each arm; optimum location (parabola fit in log lr over
-  the best point ± 1, seeds averaged) and its drift slope per arm.
-- (b) Test loss at the target: Engine (3-seed mean ± range) vs best tuned SP (3 seeds), SP-transfer, μP-transfer.
-- (c) Tuning GPU-hours per arm: the P sweep for the transfer arms; the target sweep for tuned SP (landscapes are
-  evidence, not tuning, and are counted for no arm).
-- Claim rule: "Engine matches tuned SP" iff the 3-seed mean gap is within the larger seed range; otherwise the sign
-  and size are reported. A diverged run counts as loss = ∞ in the landscape and is plotted as such.
+- **(a)** Val loss vs log₂ lr per width / depth / duration for each arm.
+  - Optimum location: a parabola fit in log₂ lr over the best point ± 1 (seeds averaged).
+  - Drift slope per arm: the least-squares slope of the optimum location vs log₂ width (or log₂ depth).
+- **(b)** Test loss at the target: Engine (3-seed mean and range) vs tuned SP (3 seeds), SP-transfer, μP-transfer and
+  the β control.
+- **(c)** Tuning GPU-hours per arm. For the transfer arms this is the P sweep; for tuned SP it is the target sweep.
+  Landscapes are evidence, not tuning, and are counted for no arm.
+- **Claim rule:** "Engine matches tuned SP" iff the gap between the 3-seed means is within the larger of the two
+  3-seed ranges. Otherwise the sign and size of the gap are reported.
+- A diverged run counts as loss = ∞.
 
-## Compute (GPU-hours, H100-class GH200, 989 TF bf16 peak)
+## Validation ladder (go / no-go before MEDIUM)
 
-FLOPs/token = 6·(non-embedding + head params) + 6·L·T·d (Llama) / + 42·L·T·d (DeepSeek, materialised attention).
-Assumed MFU: Llama 25% (d ≤ 512), 35% (1024), 40% (≥ 2048); DeepSeek half of that. Tokens = 20 × total params
-(embeddings included). The 15% contingency covers grid extensions, failed and requeued jobs.
+Each gate has a numeric criterion, the reference it is checked against, and the action on failure. A failed gate
+stops the ladder until it is diagnosed. The fix and the re-run are logged below. No gate is loosened to pass.
 
-| variant | D_W | d_L (Ll / DS) | T Llama | T DeepSeek | W | L | D | P | T | total (+15%) | days on 32 GPUs |
+### Stage 0: local (RTX 3090 + CPU)
+
+| gate | criterion | reference | on failure |
+|---|---|---|---|
+| 0.1 tests | `tests/test_release_*.py` pass: both models × three arms build and step; config / sweep / analysis tools | — | fix the code |
+| 0.2 resume | a run killed after a timer checkpoint and resumed gives train-loss and eval records **bit-identical** to the uninterrupted run (deterministic mode), on CPU and on the 3090 | the uninterrupted run | fix checkpoint / RNG / data position |
+| 0.3 traced = executed | the frontend's graph check passes at release `Dims`, and the sparse MoE forward and gradients equal the dense ones within 1e-10 relative (float64) | the traced graph, via the dense module | fix the dispatch; report to the main session if it needs an engine change |
+| 0.4 coordinates | `experiments/release/coord.py`, widths 128 / 256 / 512, 3 seeds, at init and after 10 steps at the P-optimal lr. Engine and μP: the per-width-doubling log₂ slope of the RMS of every block output, the final residual and the logits is within ±0.15. SP after 10 steps: the logits' slope ≥ +0.3. The engine arm additionally passes `validate.module_conformance` at tolerance 0.4. | width-independent RMS (Engine, μP); TP5's prediction that SP Adam updates grow with width (SP) | engine failure: stop and report as an engine finding. μP / SP failure: fix the baseline code. |
+| 0.5 dry run | Llama and DeepSeek at widths 128 / 256 / 512, 5 lrs, 300 steps on a local byte-level corpus; `analyze.py` produces every plot and table | — | fix the pipeline |
+
+### Stage 1: JUPITER `develbooster` (≤ 4 nodes, ≤ 2 h per job)
+
+| gate | criterion | on failure |
+|---|---|---|
+| 1.1 environment | `slurm/check_env.sbatch` passes: torch sees 4 GPUs, bf16, the flash SDPA backend, NCCL all-reduce across 2 nodes, torch.compile of one block of each model, and both engine traces at release sizes | switch to the Apptainer fallback |
+| 1.2 throughput | each Stage W / L / T shape runs 50 steps. Record measured tokens/s and MFU; replace the plan's assumed MFU with the measured one and recompute the budget. For DeepSeek, also record sparse-MoE throughput against the dense module. | adjust micro-batch / act_ckpt / compile; report the revised budget |
+| 1.3 requeue | a 2-node run with `--time=00:20:00` and `--signal=B:USR1@300` checkpoints on the signal, requeues and resumes. The loss continues from the checkpointed step, and the step / token counters match. | fix the sbatch / trainer |
+| 1.4 data order | every rank's batch indices across 2 nodes equal the single-process global batch slice (logged hashes) | fix data.py |
+
+### Stage 2: pilot (the SMALL variant end to end, plus μP in W and the parity run)
+
+| gate | criterion | reference / null | on failure |
+|---|---|---|---|
+| 2.1 engine optimum fixed | Engine's fitted optimum over W widths 256 to 2048 (Llama and DeepSeek): range ≤ 0.75 octaves, and the drift slope magnitude ≤ 0.25 octaves per width doubling. SP's drift slope < 0 (lr* falls with width). | the half-octave grid spacing; for SP, TP5 Table 3 (SP Adam needs lr ∝ 1/fan_in for hidden weights) | stop; diagnose the coefficients (coord check at the failing width, `module_conformance`); report as an engine finding; no MEDIUM |
+| 2.2 parity | SP Llama with d 768, L 12, B 512, lr 6e-4, warmup 715 steps, 10B tokens (build-nanogpt's GPT-2-124M settings) reaches a test loss below the OpenAI GPT-2 124M checkpoint's loss on our test split. build-nanogpt's 124M run passes that checkpoint within 10B FineWeb-Edu tokens; the margin is unpublished, so only the inequality is used. | `gpt2` checkpoint evaluated by `analyze.py --reference-gpt2` | stop; audit data / loss / loop |
+| 2.3 transfer | Engine's 3-seed mean test loss at the pilot target ≤ tuned SP's 3-seed mean + the larger of the two 3-seed ranges, for each architecture | tuned SP | stop and diagnose before MEDIUM |
+| 2.4 β control | report the control − Engine gap. If the control is better by more than the Engine's seed range, flag it to the user before MEDIUM. The headline arm stays as pre-registered. | Engine headline run | decision for the user |
+| 2.5 stability | no divergence at the best grid point or its neighbours in any seed, and every curve has an interior minimum after at most one 2-point extension | — | widen / shift the grid for MEDIUM (logged) |
+
+Analysis and plots must run end to end on the pilot data.
+
+### Stage 3: MEDIUM
+
+Starts only after every Stage 2 gate passes and the user gives go.
+
+## Compute (GPU-hours, GH200 at 989 TF bf16 peak; MFU assumed until Stage 1 measures it)
+
+- **FLOPs per token:**
+  - Llama: 6·(non-embedding + head params) + 6·L·T·d.
+  - DeepSeek: 6·(active non-embedding + head params) + 42·L·T·d (materialised attention). Active means 2 of the 8
+    routed experts, since the MoE is sparse.
+- **Assumed MFU:** Llama 25% (d ≤ 512), 35% (1024), 40% (≥ 2048); DeepSeek half of that.
+- **Tokens** = 20 × total params, embeddings and all experts included.
+- **Contingency:** +15% for grid extensions and failed or requeued jobs.
+
+| variant | D_W | d_L (Llama / DeepSeek) | T Llama | T DeepSeek | W | L | D | P | T (incl. β control) | total (+15%) | days on 32 GPUs |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| small (no μP) | 1.05B | 512 / 512 | d1024 L16, 280M, 5.6B tok, B256 (7 h/run) | d1024 L4, 234M, 4.7B, B256 (10 h) | 248 | 167 | 74 | 78 | 178 | **860** | 1.1 |
-| medium | 2.1B | 1024 / 512 | d2048 L24, 1.27B, 25B, B512 (130 h) | d1536 L6, 594M, 12B, B512 (58 h) | 743 | 708 | 74 | 78 | 2260 | **4400** | 5.8 |
-| large | 4.2B | 1024 / 1024 | d2560 L32, 2.47B, 49B, B512 (503 h) | d2048 L8, 1.24B, 25B, B512 (263 h) | 1484 | 2088 | 74 | 78 | 9188 | **14900** | 19 |
+| small = pilot (+ μP in W, + parity run) | 1.05B | 512 / 512 | d1024 L16, 280M, 5.6B tok (7 h/run) | d1024 L4, 234M, 4.7B (6 h) | 296 | 140 | 74 | 68 | 160 | **850** | 1.1 |
+| medium | 2.1B | 1024 / 512 | d2048 L24, 1.27B, 25B (130 h) | d1536 L6, 594M, 12B (33 h) | 590 | 627 | 74 | 68 | 2118 | **4000** | 5.2 |
+| large | 4.2B | 1024 / 1024 | d2560 L32, 2.47B, 49B (503 h) | d2048 L8, 1.24B, 25B (137 h) | 1179 | 1625 | 74 | 68 | 8310 | **12900** | 17 |
 
-Each run uses whole nodes (4 GPUs). Jobs stop at 12 h: they checkpoint on SIGUSR1 (sent 10 min before the limit)
-and every 30 min, and requeue themselves; resume restores model, optimizer, RNG and data position exactly.
+- Each run uses whole nodes (4 GPUs).
+- Jobs stop at 12 h. A job checkpoints on SIGUSR1 (sent 10 min before the limit) and every 30 min, then requeues
+  itself.
+- Resume restores model, optimizer, RNG and data position exactly.
 
-## Changes after submission
+## Running on JUPITER
+
+(setup checklist and per-stage submit commands: written with the Slurm scripts)
+
+## Change log
 
 (none)
