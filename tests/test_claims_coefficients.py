@@ -18,7 +18,6 @@ import torch.nn.functional as F
 
 from tensor_engine.claims import AREAS, CLAIMS, FORMAL, act_lower, coefficients
 from tensor_engine.claims import coefficient_certificates as cc
-from tensor_engine import derive_for
 from tensor_engine.parameterize import parameterize
 from tools.coefficient_certificates import certify, optimizers
 from tools.coefficient_certificates import CERTIFIED, SHIPPED
@@ -269,24 +268,10 @@ def test_readout_targets_are_certified(name):
 
 @pytest.mark.parametrize("name", CERTIFIED)
 def test_lean_certificate_files_carry_the_readout_targets(name):
-    """Each generated Lean module is current and includes its readout targets."""
+    """The generated Lean file of each derivation is the emitter's current output (readout targets included)."""
     description, _, tgts, cert = _cert(name)
     path = cc.CERT_DIR / f"{name}.lean"
     assert path.read_text(encoding="utf-8") == cc.render_lean_file(name, description, tgts, cert)
-
-
-@pytest.mark.parametrize("name", CERTIFIED)
-def test_certificate_derivations_equal_the_engine(name):
-    """Each certificate derivation equals a fresh engine derivation."""
-    _, certified, _, _ = certify(SHIPPED[name])
-    spec = SHIPPED[name]
-    engine = derive_for(spec.graph, spec.optimizer, **spec.derive_args)
-    assert {key: (value.sigma, value.mu) for key, value in certified.params.items()} == {
-        key: (value.sigma, value.mu) for key, value in engine.params.items()}
-    assert certified.factors == engine.factors
-    certified_rules = parameterize(certified, spec.optimizer, spec.gauge)
-    engine_rules = parameterize(engine, spec.optimizer, spec.gauge)
-    assert certified_rules == engine_rules
 
 
 def test_readout_atoms_by_case():

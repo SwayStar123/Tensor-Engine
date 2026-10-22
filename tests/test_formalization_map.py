@@ -4,6 +4,7 @@ file of the project is attributed to an area."""
 from tensor_engine.claims import AREAS
 from tests.lean_runner import failure, lake
 from tools import formalization_map as fm
+from tools.coefficient_certificates import CERTIFIED as COEFFICIENTS
 from tools.solver_certificates import CERTIFIED
 import pytest
 
@@ -40,91 +41,25 @@ def test_roots_cover_every_claim_theorem_and_the_differential_modules():
     assert {c for _, c, _ in roots} <= set(fm.ORDER)
 
 
-def test_certificate_bridge_requires_an_asserted_certificate_engine_comparison():
-    generators = (("tools.generators", "make"),)
-    positive = """
-from tools.generators import make
-from tensor_engine import derive
-def compare(certificate, actual):
-    assert certificate == actual
-def test_bridge():
-    certificate = make("One")
-    actual = derive()
-    compare(certificate, actual)
-"""
-    assert fm._certificate_comparisons(positive, generators) == {"One"}
-
-    no_comparison = positive.replace("assert certificate == actual", "certificate\n    actual")
-    no_certificate = positive.replace("    compare(certificate, actual)\n", "    compare(0, actual)\n")
-    no_engine = positive.replace("    compare(certificate, actual)\n", "    compare(certificate, 0)\n")
-    assert fm._certificate_comparisons(no_comparison, generators) == set()
-    assert fm._certificate_comparisons(no_certificate, generators) == set()
-    assert fm._certificate_comparisons(no_engine, generators) == set()
+def test_declared_certificate_bridges_exist_and_cover_every_certified_name():
+    assert fm.uncovered_certificates() == []
+    expected = {f"TensorEngine.Proofs.{area}.{name}" for area, names in (("Solver", CERTIFIED), ("Coefficients", COEFFICIENTS))
+                for name in names}
+    assert fm.certificate_modules() == expected
 
 
-def test_certificate_bridge_rejects_comparisons_that_are_not_certificate_against_engine():
-    generators = (("tools.generators", "make"),)
-    header = """
-from tools.generators import make
-from tensor_engine import derive
-from tensor_engine.parameterize import parameterize
-from tensor_engine.exponents import Mono
-def test_probe():
-    c = make("One")
-"""
-    positive = header + "    assert c == derive()"
-    assert fm._certificate_comparisons(positive, generators) == {"One"}
-    for probe in ("assert parameterize(c) == parameterize(c)",     # no operand is certificate data
-                  "assert c == Mono()",                           # constructing an object is not an engine result
-                  "assert c is not derive()",                     # not an equality
-                  "assert c != derive()",
-                  "assert c == c"):                               # no engine side
-        assert fm._certificate_comparisons(header + "    " + probe, generators) == set(), probe
+def test_a_renamed_or_missing_declared_test_is_reported():
+    renamed = (("tools.solver_certificates", ("tests/test_claims_solver.py::test_certified_optima_are_renamed",)),)
+    problems = fm.uncovered_certificates(renamed)
+    assert {p.split(":")[1].split()[0] for p in problems} == set(CERTIFIED)
 
 
-def test_certificate_bridge_rejects_file_checks_self_checks_and_split_tests():
-    generators = (("tools.generators", "make"),)
-    source = """
-from tools.generators import make
-from tensor_engine import derive
-from tensor_engine.claims import solver_certificates as sc
-def test_certificate_activity():
-    certificate = make("One")
-    path = sc.CERT_DIR / "One.lean"
-    assert sc.CERT_DIR.exists()
-    assert path.read_text() == sc.render_lean_file(certificate)
-    assert sc.verify(certificate) == []
-def test_unrelated_engine_assertion():
-    assert derive() == 1
-"""
-    assert fm._certificate_comparisons(source, generators) == set()
-
-
-def test_certificate_bridge_attributes_only_the_compared_generator_key():
-    source = """
-from tools.generators import make
-from tensor_engine import derive
-def test_bridge():
-    first = make("One")
-    second = make("Two")
-    assert first == derive()
-    assert second
-"""
-    assert fm._certificate_comparisons(source, (("tools.generators", "make"),)) == {"One"}
-
-
-def test_certificate_bridge_expands_imported_parametrization_data():
-    source = """
-import pytest
-from tools.solver_certificates import CERTIFIED, certificates
-from tensor_engine import solve
-@pytest.mark.parametrize("name", CERTIFIED)
-def test_bridge(name):
-    certificate = certificates(name)
-    assert certificate == solve._solve_axis()
-"""
-    assert fm._certificate_comparisons(
-        source, (("tools.solver_certificates", "certificates"),)) == set(CERTIFIED)
+def test_a_certified_name_without_a_declared_test_is_reported(monkeypatch):
+    import tools.solver_certificates as generator
+    monkeypatch.setattr(generator, "CERTIFIED", (*CERTIFIED, "Uncovered"))
+    problems = fm.uncovered_certificates(fm.CERTIFICATE_BRIDGES[:1])
+    assert [p for p in problems if "has no declared test" in p] == [
+        f"tools.solver_certificates: Uncovered has no declared test among {fm.CERTIFICATE_BRIDGES[0][1]}"]
 
 
 def test_claims_read_by_rules_are_rule_bridged():

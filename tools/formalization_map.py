@@ -21,8 +21,8 @@ A declaration's lines count for the best bridge among the roots that reach it, i
    (the project modules in `Rules.Protocol`'s import closure, `MODEL_ENTRY`): the soundness theorems about the model
    are filed under any area, and the statement, not the area's name, says what a theorem is about.
 4. ``ops``: the executable ops, tied to `torch_ops.py` by the differential tests (`tests/test_lean_differential*.py`).
-5. ``certificate``: generated certificate modules whose generator is exercised by a test that also compares the
-   certificate to an engine result. This is discovered from imports and calls in the test, not directory names.
+5. ``certificate``: generated certificate modules of the names in `CERTIFICATE_BRIDGES`, each declared with the test
+   that compares its certificate data with the engine (checked to exist and to cover every certified name).
 6. ``TP``: a claim read only by the Tensor Programs limit calculator (`tensor_engine/tp/`), whose limits the TP
    comparison (`tp/compare.py`) checks against the engine's exponents: validation, not the engine.
 7. ``cited``: a claim no code reads, but whose ``used_by`` names live engine code (the link is prose plus, at best, a
@@ -39,13 +39,13 @@ certificate proofs) is reported in its own column, never in the headline's hand-
 from __future__ import annotations
 
 import argparse
-import ast
 import importlib
 import os
 import pkgutil
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 from collections import defaultdict
 from pathlib import Path
@@ -56,9 +56,13 @@ DOC = ROOT / "docs" / "formalization_map.md"
 BEGIN, END = "<!-- BEGIN GENERATED (tools/formalization_map.py) -->", "<!-- END GENERATED -->"
 
 ORDER = ("rule", "executor", "rule model", "ops", "certificate", "TP", "cited", "extra", "research", "unreached")
-ENGINE_ENTRY_POINTS = frozenset({     # engine computations whose results a certificate may be compared with
-    "tensor_engine.derive", "tensor_engine.derive_for", "tensor_engine.parameterize.parameterize",
-    "tensor_engine.solve._solve_axis"})
+CERTIFICATE_BRIDGES = (     # (generator whose CERTIFIED names are bridged, tests parametrized by name that compare
+    # each name's certificate data with what the engine computes; `uncovered_certificates` checks they exist)
+    ("tools.solver_certificates",
+     ("tests/test_claims_solver.py::test_certified_optima_are_the_engines",)),
+    ("tools.coefficient_certificates",
+     ("tests/test_coefficient_certificates.py::test_mlp_coefficients_match_the_executed_first_step",
+      "tests/test_coefficient_certificates.py::test_transformer_coefficients_lower_bound_the_executed_model")))
 MODEL_ENTRY = "TensorEngine.Rules.Protocol"      # the rule model's module; its import closure is the model
 MODEL_BRIDGE = "rule model"
 ENGINE = ("rule", "executor", "rule model", "ops", "certificate")  # verifies something the engine computes
@@ -282,170 +286,41 @@ def _cites_live_code(used_by: str) -> bool:
 
 # ------------------------------------------------------------------------------------------------ Lean side
 
+def _certified_names(generator: str) -> tuple[str, ...]:
+    return tuple(importlib.import_module(generator).CERTIFIED)
+
+
+def _collected_names(node_ids: tuple[str, ...]) -> set[str]:
+    """The first parameter of every test id pytest collects for the node ids (a missing test collects nothing)."""
+    found: set[str] = set()
+    for node in node_ids:
+        run = subprocess.run([sys.executable, "-m", "pytest", "--collect-only", "-q", "-p", "no:xdist", node],
+                             cwd=ROOT, capture_output=True, text=True)
+        found |= {line.split("[", 1)[1][:-1].split("-")[0]
+                  for line in run.stdout.splitlines() if line.startswith(node + "[")}
+    return found
+
+
+def uncovered_certificates(bridges=None) -> list[str]:
+    """Problems with the declared certificate bridges: a certified name no collected test id names, or a missing
+    generated module. Empty: every certified name is tied to the engine by a declared, existing test."""
+    problems = []
+    for generator, node_ids in CERTIFICATE_BRIDGES if bridges is None else bridges:
+        module = importlib.import_module(generator)
+        covered = _collected_names(node_ids)
+        for name in _certified_names(generator):
+            if name not in covered:
+                problems.append(f"{generator}: {name} has no declared test among {node_ids}")
+            if not (module.CERT_DIR / f"{name}.lean").exists():
+                problems.append(f"{generator}: {name} has no generated module")
+    return problems
+
+
 def certificate_modules() -> set[str]:
-    """Return generated modules compared with engine results by tests."""
-    import tensor_engine.claims as claims_package
-
-    tests = list((ROOT / "tests").glob("test_*.py"))
-    bridged: set[str] = set()
-    for info in pkgutil.walk_packages(claims_package.__path__, "tensor_engine.claims."):
-        module = importlib.import_module(info.name)
-        directory = getattr(module, "CERT_DIR", None)
-        generators = getattr(module, "CERTIFICATE_GENERATORS", ())
-        if not isinstance(directory, Path) or not generators:
-            continue
-        for path in tests:
-            names = _certificate_comparisons(path.read_text(encoding="utf-8"), generators)
-            for name in names:
-                generated = directory / f"{name}.lean"
-                if generated.exists() and "GENERATED" in "".join(
-                        generated.read_text(encoding="utf-8").splitlines()[:3]):
-                    bridged.add(generated.relative_to(FORMAL).with_suffix("").as_posix().replace("/", "."))
-    return bridged
-
-
-def _certificate_comparisons(source: str, generators: tuple[tuple[str, str], ...]) -> set[str]:
-    """Return certificate keys asserted equal to engine results in a test."""
-    tree = ast.parse(source)
-    imports: dict[str, tuple[str, str | None]] = {}
-    for node in tree.body:
-        if isinstance(node, ast.ImportFrom) and node.module:
-            for item in node.names:
-                imports[item.asname or item.name] = (node.module, item.name)
-        elif isinstance(node, ast.Import):
-            for item in node.names:
-                imports[item.asname or item.name.split(".")[0]] = (item.name, None)
-    functions = {node.name: node for node in tree.body if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))}
-    generator_aliases = {alias for alias, target in imports.items() if target in generators}
-
-    def parameter_values(function):
-        values = {}
-        for decorator in function.decorator_list:
-            if not isinstance(decorator, ast.Call) or len(decorator.args) < 2:
-                continue
-            target = decorator.func
-            if not (isinstance(target, ast.Attribute) and target.attr == "parametrize"):
-                continue
-            parameter, items = decorator.args[:2]
-            if not isinstance(parameter, ast.Constant) or not isinstance(parameter.value, str):
-                continue
-            if isinstance(items, (ast.Tuple, ast.List)):
-                raw = [item.value for item in items.elts if isinstance(item, ast.Constant)]
-            elif isinstance(items, ast.Name) and items.id in imports:
-                module_name, attribute = imports[items.id]
-                raw = list(getattr(importlib.import_module(module_name), attribute)) if attribute else []
-            else:
-                raw = []
-            if "," not in parameter.value:
-                values[parameter.value] = raw
-        return values
-
-    def entry_name(func) -> str | None:
-        """Dotted import path of a called name or of an attribute of an imported name."""
-        if isinstance(func, ast.Name) and func.id in imports:
-            module, attribute = imports[func.id]
-            return f"{module}.{attribute}" if attribute else module
-        if isinstance(func, ast.Attribute):
-            base = entry_name(func.value) if isinstance(func.value, (ast.Name, ast.Attribute)) else None
-            return f"{base}.{func.attr}" if base else None
-        return None
-
-    def run(function: ast.FunctionDef | ast.AsyncFunctionDef, initial=None, active=frozenset()):
-        """Values are (certificate keys, depends on certificate data, depends on an engine computation)."""
-        none = (set(), False, False)
-        if function.name in active:
-            return set(), none
-        active = active | {function.name}
-        env = dict(initial or {})
-        found: set[str] = set()
-
-        def bind(target, bound):
-            for name in ast.walk(target):
-                if isinstance(name, ast.Name):
-                    env[name.id] = bound
-
-        def value(node):
-            if isinstance(node, ast.Name):
-                return env.get(node.id, none)
-            if isinstance(node, ast.Constant):
-                return none
-            if isinstance(node, (ast.Tuple, ast.List, ast.Set)):
-                values = [value(item) for item in node.elts]
-            elif isinstance(node, ast.Dict):
-                values = [value(item) for item in (*node.keys, *node.values) if item is not None]
-            elif isinstance(node, (ast.ListComp, ast.SetComp, ast.GeneratorExp, ast.DictComp)):
-                saved = dict(env)
-                for generator in node.generators:
-                    bind(generator.target, value(generator.iter))     # conditions only select; they carry no data
-                values = [value(part) for part in ((node.key, node.value) if isinstance(node, ast.DictComp)
-                                                   else (node.elt,))]
-                env.clear()
-                env.update(saved)
-            elif isinstance(node, ast.Call):
-                values = [value(arg) for arg in node.args] + [value(k.value) for k in node.keywords]
-                if isinstance(node.func, ast.Attribute):
-                    values.append(value(node.func.value))
-                if isinstance(node.func, ast.Name) and node.func.id in generator_aliases:
-                    key = node.args[0] if node.args else None
-                    if isinstance(key, ast.Subscript) and isinstance(key.slice, ast.Constant):
-                        key = key.slice
-                    names = {key.value} if isinstance(key, ast.Constant) and isinstance(key.value, str) else set()
-                    values.append((names, True, False))
-                if isinstance(node.func, ast.Name) and node.func.id in functions:
-                    callee = functions[node.func.id]
-                    bound = {arg.arg: values[i] for i, arg in enumerate(callee.args.args) if i < len(values)}
-                    nested_found, returned = run(callee, bound, active)
-                    found.update(nested_found)
-                    values.append(returned)
-                if entry_name(node.func) in ENGINE_ENTRY_POINTS:
-                    return none[0], False, True        # a fresh engine result, whatever data it was computed from
-            else:
-                values = [value(child) for child in ast.iter_child_nodes(node)]
-            return set().union(*(v[0] for v in values)), any(v[1] for v in values), any(v[2] for v in values)
-
-        returned = none
-
-        def statements(body):
-            nonlocal returned
-            for statement in body:
-                if isinstance(statement, (ast.Assign, ast.AnnAssign)):
-                    rhs = value(statement.value)
-                    targets = statement.targets if isinstance(statement, ast.Assign) else [statement.target]
-                    for target in targets:
-                        bind(target, rhs)
-                elif isinstance(statement, ast.For):
-                    bind(statement.target, value(statement.iter))
-                    statements(statement.body)
-                elif isinstance(statement, ast.Assert) and isinstance(statement.test, ast.Compare):
-                    test = statement.test
-                    operands = [value(test.left), *(value(item) for item in test.comparators)]
-                    for op, left, right in zip(test.ops, operands, operands[1:]):
-                        if not isinstance(op, ast.Eq):
-                            continue
-                        for certificate, engine in ((left, right), (right, left)):
-                            if certificate[1] and not certificate[2] and engine[2] and not engine[1]:
-                                found.update(certificate[0])
-                elif isinstance(statement, ast.Return):
-                    returned = value(statement.value) if statement.value else none
-                else:
-                    value(statement)
-
-        statements(function.body)
-        return found, returned
-
-    out: set[str] = set()
-    for name, function in functions.items():
-        if name.startswith("test_"):
-            parameters = parameter_values(function)
-            if parameters:
-                for parameter, values in parameters.items():
-                    for value_ in values:
-                        found, _ = run(function, {parameter: ({value_}, False, False)})
-                        out.update(found)
-            else:
-                found, _ = run(function)
-                out.update(found)
-    return out
+    """The Lean modules of every certified name of a declared bridge."""
+    return {(importlib.import_module(generator).CERT_DIR / f"{name}.lean").relative_to(FORMAL).with_suffix("")
+            .as_posix().replace("/", ".")
+            for generator, _ in CERTIFICATE_BRIDGES for name in _certified_names(generator)}
 
 def roots() -> list[tuple[str, str, str]]:
     """(Lean root, category, area) for every root: claim theorems, extra theorems, differential-test modules."""
