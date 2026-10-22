@@ -412,3 +412,35 @@ def test_manifold_enums_are_serialized_as_plain_strings_for_weights_only_load():
     saved_group = restored["param_groups"][0]
     assert type(saved_group["per"]) is str and type(saved_group["step"]) is str
     assert (saved_group["per"], saved_group["step"]) == ("row", "normalized")
+
+
+def test_step_observer_receives_only_states_updated_in_the_current_step():
+    first = torch.nn.Parameter(torch.zeros(2))
+    second = torch.nn.Parameter(torch.zeros(2))
+    observed_ages = []
+
+    def observer(group, states):
+        observed_ages.append([state["t"] for state in states])
+
+    optimizer = EngineOptimizer([{"params": [first, second], "lr": 0.1, "eps": 2.0,
+                                  "direction": "adam", "name": "pair"}], betas=(0.5, 0.75),
+                                step_observer=observer)
+    gradients = ((torch.tensor([3.0, 4.0]), None),
+                 (torch.tensor([1.0, 2.0]), torch.tensor([8.0, 4.0])))
+    for pair in gradients:
+        for parameter, gradient in zip((first, second), pair):
+            parameter.grad = gradient
+        optimizer.step()
+
+    assert observed_ages == [[1], [2, 1]]
+    assert [optimizer.state[first]["t"], optimizer.state[second]["t"]] == [2, 1]
+
+
+def test_default_optimizer_does_not_checkpoint_observation_state():
+    parameter = torch.nn.Parameter(torch.zeros(2))
+    optimizer = EngineOptimizer([{"params": [parameter], "lr": 0.1, "direction": "adam"}])
+    parameter.grad = torch.ones(2)
+    optimizer.step()
+
+    assert "damping_history" not in optimizer.param_groups[0]
+    assert "damping_history" not in optimizer.state_dict()["param_groups"][0]
