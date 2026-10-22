@@ -6,7 +6,8 @@ import torch
 
 from tensor_engine import ADAM, SGD, Graph, Mono, derive_for, parameterize
 from tensor_engine.tp.program import LimitModel
-from tensor_engine.tp.series import Series, Term, smooth
+from tensor_engine.tp.series import Series, Term
+from tensor_engine.tp.tape import Layout, Node, Tape
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.frontend import ParameterMap
 from tensor_engine.model_zoo.models import dropout_mlp, prenorm_mlp_stack
@@ -109,18 +110,22 @@ def test_width_varying_dropout_is_explicitly_unsupported(per, exponent):
                       inputs={"x": torch.ones(2, 1, 4, dtype=torch.float64)})
 
 
-def test_dense_full_order_expansion_is_rejected_before_derivative_work():
-    value = torch.ones(1, dtype=torch.float64)
-    dense = Series({Fraction(0): Term(value, {}), Fraction(-1, 50): Term(value, {})})
+def test_sigmoid_vjp_retains_degree_nine_for_a_one_eighteenth_gap():
+    graph = Graph()
+    tape = Tape(Layout(graph, {}, 1))
+    base = torch.tensor([0.7], dtype=torch.float64)
+    correction = torch.tensor([1.0], dtype=torch.float64)
+    x = Node(Series({Fraction(0): Term(base, {}), Fraction(-1, 18): Term(correction, {})}),
+             ("B",), (1,), "x")
+    out = tape.smooth(torch.sigmoid, [x], [None], ("B",), name="sigmoid")
+    tape.backward([(out, Series.of(torch.ones_like(base)))])
 
-    def expansion_started(_):
-        raise AssertionError("the expansion started before its resource bound was checked")
-
-    with pytest.raises(
-        NotImplementedError,
-        match=r"requires degree 50 for minimum relative order gap 1/50; maximum supported degree is 8",
-    ):
-        smooth(expansion_started, [dense], [None], all_orders=True)
+    y = [torch.sigmoid(base)]
+    for degree in range(1, 10):
+        square = sum((y[k] * y[degree - 1 - k] for k in range(degree)), torch.zeros_like(base))
+        y.append(correction * (y[degree - 1] - square) / degree)
+    expected = y[9] - sum((y[k] * y[9 - k] for k in range(10)), torch.zeros_like(base))
+    torch.testing.assert_close(x.grad.terms[Fraction(-1, 2)].coef, expected, rtol=1e-9, atol=1e-12)
 
 
 def test_fading_dropout_in_eval_mode_is_identity():
