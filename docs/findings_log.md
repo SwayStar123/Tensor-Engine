@@ -13,6 +13,22 @@ rejects finer exponent spacing before derivative work; polynomial-cost Taylor-mo
 QK-Clip decomposes only paired concatenations on the contracted feature axis; malformed or conflicting decompositions
 reject, and identical parameter actions coalesce.
 
+## 2026-10-22 — Base constants do not transfer across architectures by gauge; gates and exposure break even the one-scalar form
+
+In the fixed-preconditioner additive-noise quadratic the terminal risk is a sum of per-group functionals of each group's
+residual-weighted spectrum, noise and exposure, so Llama constants moved to a role-matched DeepSeek group are optimal
+only when each transferred value minimises the target group's functional, and one global scalar repairs the matched
+groups exactly only when every role's whole risk functional is rescaled by the same factor
+(`docs/research/cross_arch_constants.md`). On the shipped unconstrained entrywise path with a degree-0 transform (Adam,
+sign, Lion) and shared base constants, the engine's lr / eps / decay exponents make the effective trajectory the same in
+the muP and unit gauges, so the gauge cannot change those groups' optimal constants (manifold and positive-degree paths
+are not covered). Exact counterexamples: an extra group adding its rate to a matched group's output mode makes zero-shot
+transfer oscillate, and no scalar repairs two matched groups with different extra shares; a routed expert's optimal constant is (k/N)^(1/(alpha+1) - 1/2) times the dense group's, the engine's sqrt(B)
+rule being exact only at spectral exponent alpha = 1; a log-constant error delta costs the group's excess loss times
+(e^(-alpha delta) + alpha e^delta)/(1 + alpha) - 1. The exact-risk agreement (within 1.5% and 1%) regenerates from
+`experiments/cross_arch_toys.py` (`tests/test_cross_arch_toys.py`); whether DeepSeek's multiplicative gates and
+router act as such extra groups is a hypothesis, not a finding.
+
 ## 2026-10-22 — Same-estimator calibration leaves the Muon router contrast unresolved
 
 The calibration uses 512 independent ensembles per measurement: one shuffled numerator divided by an
