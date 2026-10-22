@@ -159,7 +159,7 @@ def modify_engine_groups(groups, model, spec: dict, width: int, depth: int, task
     if spec.get("free_A"):
         traced, rules, _ = xc.engine(task.name, "mup")
         depths = {a: depth for a in set(task.stacks.values())}
-        mup = {g["name"]: g for g in xc.trainable(traced.param_groups(model, rules, width, 1.0, xc.ADAM_EPS, depths))}
+        mup = {g["name"]: g for g in xc.trainable(traced.param_groups(model, rules, {"width": width, **depths}, 1.0, xc.ADAM_EPS))}
         base_lr = 1.0 if lr_free else 2.0 ** spec["lr"]
         for g in groups:
             if is_A(g["name"]):

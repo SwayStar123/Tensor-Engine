@@ -154,11 +154,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        identity makes weighted reads of its input exact"): a weighted sum's (mix, gain) weights against a normaliser of
        its output, with every radial-VJP combination retained in `WINDOW` for fixed-output norms. Epsilon radial terms
        are retained regardless of their diagnostic crossover. Open: growing L2's width-dependent true-sum epsilon;
-       graph-input gradients (`tokens`, dense `x`;
-       124000 of 316520 tested entries in the TP tests, read only by grad rows); Stein-type zeros (a gradient against
-       the activation it is a function of, E[g x] = sigma^2 E[g']); deviation moments of non-copies and the
-       other broadcast sums (B / C gates, `q_norm` / `k_norm` gains over growing heads, expand sums); full-series VJPs
-       of the other smooth maps; the first-block Sinkhorn gates' zero still rests on `Series.flush`;
+       graph-input and Stein zeros need a symbolic dependency DAG (and Gaussian integration by parts for Stein);
+       deviation and broadcast moments need copy covariance; Sinkhorn projection cancellation needs symbolic projected
+       cotangents; smooth-map VJPs need polynomial-cost Taylor-mode propagation beyond degree eight;
      - value symmetry of copies, the rest of class A: the exact first-block zeros are derived (`onset.first_block_null`);
        derive the streams' deviation from copies (init: the per-stream gates' fluctuation, r^-1/2; after an update O(1)) by
        propagating it through the delta rules from the stream-indexed parameters, and that a coefficient gradient is first
@@ -453,6 +451,17 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     nondegeneracy (now on the trained scale, findings 2026-10-12); no shipped derivation is known to need a priority.
     If one does: (a) decide which desideratum wins, (b) exact post-checked violation levels with per-stage certificates
     (a 2026-10-11 attempt minimised LP relaxations only). Open: growing head_dim collapses the heads in the muP limit
+
+  explained, the two desiderata are constraints, `derive` reports undetermined objectives, order independence up to a
+  certified gauge for the 12 certified derivations):
+  - desiderata priority / minimum-violation enforcement: the reusable scan now preserves enforced axes and coupled
+    fallback reasons and expands its explicit model-zoo manifest to include `multi_stream`, GQA, tied-depth, lookup,
+    detached-head, frozen-copy and dropout variants; it also covers four checked frontend models and five geometry
+    presets under SGD, Adam and Muon where applicable. Add the frontier replicas and extend the manifest to the
+    remaining model configurations, shipped optimizers and frontend configurations before claiming
+    repository-wide coverage. Then, if a real derivation needs priority, decide which desideratum wins and
+    implement exact rational, post-checked violation levels with per-stage certificates (the 2026-10-11 attempt
+    minimised LP relaxations only). Open: growing head_dim collapses the heads in the muP limit
     (Bordelon et al. Result 1), a degeneracy no desideratum states; establish or reject the aligned-change regime for
     every optimizer with a calibrated acceptance test of the trained-logit slope (predeclared step, width range, null,
     threshold shown to reject a wrong exponent; Adam's slope is clearly negative at 4-10 steps, the damped regime).
@@ -462,8 +471,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     this needs a certified Pareto frontier (the general implication is false, `docs/done.md`);
   - certify the symmetry of the derivation's tensors in Lean (`uniqueness.symmetry_problems` is Python): a rule-level
     homogeneity theorem per primitive;
-  - find a real derivation whose enforcement needs a case split and certify it (none in a 16-model scan; the branched proof is
-    exercised by a synthetic union and a Lean control);
+  - find a real derivation whose enforcement needs a case split and certify it; the branched proof is exercised by a
+    synthetic union and a Lean control, but the repository-wide scan remains incomplete as above;
   - per-term claim attainment: needs, per claim term, a configuration-specific attainment argument (not a random witness:
     Sinkhorn's bounded-logit regime and null cotangents show a witness is not sufficient), terms ineligible for lower
     bounds unless witnessed (a 2026-10-12 attempt was reverted);
@@ -477,8 +486,6 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     a matching configuration-specific lower bound must be upper-only. Claim-wide `Claim.unattained` exclusions remain,
     but are not per-term evidence; a 2026-10-22 reporting-only attempt was removed because it changed no eligibility;
   - the dropout MLP with a pinned SP init still has a choice (sigma[W_in] against mu[W_h1]): find what orders it;
-  - desiderata priority / minimum-violation optimization is unimplemented: enforcement is all-or-nothing and reports the
-    fallback (PR #4 review, 2026-10-06).
   - derive the depth alignments from structure (they decide α = 1 against ½ given non-laziness): P0.7.4;
 
 - **Frontier architectures: open** (the primitives, replicas, first validation and executable Lean checks for
@@ -499,11 +506,17 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     - the executed ε-final Sinkhorn uses the iteration-uniform entry bound and inverse composed-depth ε described in
       `docs/research/mhc_executed_sinkhorn.md`. Open:
       - an iteration-uniform logit-Jacobian: the proved column-defect sensitivity
-        (`sinkhorn_column_defect_sensitivity`) carries an iters-dependent constant 4^iters;
+        (`sinkhorn_column_defect_sensitivity`) carries an iters-dependent constant 4^iters. Recommended route
+        (`docs/research/spectral_view.md` §1): the log-response is projectively iteration-invariant (proved, every
+        ε), the ε = 0 sup bound is iteration-uniform by a Dobrushin recursion conditional on kernel floors (F) for the
+        row-normalised states, the weighted-L2 bound needs the marginal-oscillation summability (H_osc); Lean targets
+        listed there, ε > 0 sup bound conjectured;
       - the DeepSeek P3.2 damping case now derives, but its damping step hits `ScaleTooComplex` (33 > 32 monomials in
         `route.delta` via `_product_delta`); `tests/test_damping_regime.py` pins it;
-      - ops without a centered-backward rule bound centered gradients by the whole gradient (`rope`, attention, ...):
-        derive their own rules where the copies' symmetry tightens them;
+      - centered backward remains conservative for input-dependent or random Jacobians (`dropout`, `delta_rule`,
+        `route`, `pool`, `depth_read`); each can tighten only with an additional law for its masks, selections, winners,
+        state, or mixing weights. RoPE remains conservative when its rotary dimension is the copy axis because its
+        coordinate-dependent rotations do not preserve copy-constant cotangents;
       - copy onset: the onset analysis (`copies.onset`, `Transform.copy_power`) was removed until a derived result
         consumes it; optimizer state beyond the first sign / Adam step stays undetermined (both replicas refute the
         init-scale closure); unify `onset._copies` with `copies.flows`;
@@ -540,7 +553,6 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
   - **Open, calculus:**
     - K3's per-head UnitRMS constant (block versus full-matrix maximum fan, a factor of 1.31 in K3) and a geometry
       preset that applies it to per-head blocks via an assignment predicate on `Param.group_dims`;
-    - QK-Clip's rule for MLA's decoupled rope parts in the replicas (K3 is NoPE).
   - **Open, all new primitives:**
     - Tensor Programs limits: done (T12, every registered primitive has one; `tests/test_tp_primitives.py`);
     - Lean rule-model constructors and the rulecheck differential for the new kinds;
@@ -591,12 +603,23 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        attained-change provenance; certify non-vanishing verdicts against C0-C7 (unverified external note
        external/2026-10-16b). Resolve the reads left `unknown`: the four mHC Sinkhorn reads per
        DeepSeek V4 / V4.1 replica (PR #22: the copy-deviation envelope is Θ(1), no attained contribution) need an
-       attained lower bound on the Sinkhorn logit-Jacobian to become nondegenerate (or a proof they vanish).
+       attained lower bound on the Sinkhorn logit-Jacobian to become nondegenerate (or a proof they vanish). Spectral
+       route (`docs/research/spectral_view.md` §1, S4): at ε = 0 the forward Jacobian has the iteration-uniform
+       pointwise lower bound (f/(4n))·Δ(dZ) (Δ the cross-ratio oscillation), an attained v − size only along families
+       with Δ(dZ) = Θ(‖dZ‖_∞). Which downstream cotangents the finite or limit map's adjoint annihilates (the read's
+       nondegeneracy) is not treated there and stays open.
     2. **Conformance on the user's module: done.** See `docs/done.md`; fused attention intermediates remain
        unobservable, while depth is numerically covered by an observable residual stack.
     3. **Frontend reach.** The community-model corpus records trace outcomes.
        Keyword tuple inputs, canonical ID reshapes/views, encoded integer-input and block-pooled extent lineage through
        reshapes, recorded reduction-layout guards, and finite appended-attention position metadata are done
+       (P0.10.3; `docs/done.md`). Open: first-step constants for unequal-length, rectangular-causal, and sliding-window
+       attention need cross-position between-sequence covariance and source-axis loss/Jacobian transport, followed by
+       executed numerical calibration and wrong-count detectors; appended key/value positions (position selection still
+       raises), top-k selector covariance, and a static key axis of unknown size against a position-varying query;
+
+       reshapes, recorded reduction-layout guards, finite appended-attention position metadata, and SDPA
+       grouped-query key/value broadcasting are done
        (P0.10.3; `docs/done.md`). Open: first-step constants of unequal-length cross-attention (the k/v projections'
        gradients carry the source's use counts, but the statistics are tracked over the query positions; raises ValueError in `uses_of`), of appended key/value positions (position selection; raises), of
        rectangular causal attention (keys beyond the queries; rejects) and of sliding-window (keymask) attention
@@ -1000,3 +1023,4 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
 
 - Merge/split under-updating in HDiT with independent level widths.
 - CNN lr grid not bracketed.
+- Formalize Proposition 4's scoped entrywise degree-0 gauge invariance (`docs/research/cross_arch_constants.md`).
