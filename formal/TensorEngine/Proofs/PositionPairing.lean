@@ -1,0 +1,92 @@
+/- Deterministic tested-use pairing for a gradient summed over positions. -/
+import TensorEngine.Generated.PositionPairing
+import TensorEngine.Proofs.AdamPositions.General
+
+open scoped BigOperators
+
+namespace TensorEngine
+
+private lemma adam_pairing_nonneg_eps (g ε : ℝ) (hε : 0 ≤ ε) :
+    |g| - ε ≤ g * (g / (|g| + ε)) := by
+  rcases hε.eq_or_lt with rfl | hε
+  · by_cases hg : g = 0
+    · simp [hg]
+    · rcases lt_or_gt_of_ne hg with hgneg | hgpos
+      · rw [abs_of_neg hgneg]
+        simp only [add_zero, sub_zero]
+        have hdiv : g / -g = -1 := by
+          field_simp
+        rw [hdiv]
+        simp
+      · rw [abs_of_pos hgpos]
+        simp only [add_zero, sub_zero]
+        rw [div_self hg]
+        simp
+  · exact AdamPositions.abs_sub_eps_le_mul_adamFirst hε g
+
+private lemma adam_pairing_nnz (g ε : ℝ) (hε : 0 ≤ ε) :
+    |g| - (if g = 0 then (0 : ℝ) else 1) * ε ≤ g * (g / (|g| + ε)) := by
+  by_cases hg : g = 0
+  · simp [hg]
+  · simpa [hg] using adam_pairing_nonneg_eps g ε hε
+
+private lemma aggregate_eq {m n K : ℕ} (δ : Fin K → Fin m → ℝ) (x : Fin K → Fin n → ℝ)
+    (G U : Fin m → Fin n → ℝ) (hG : ∀ i r, G i r = ∑ k, δ k i * x k r) :
+    ∑ k, ∑ i, δ k i * (∑ r, U i r * x k r) = ∑ i, ∑ r, G i r * U i r := by
+  simp_rw [hG, Finset.sum_mul, Finset.mul_sum]
+  rw [Finset.sum_comm]
+  apply Finset.sum_congr rfl
+  intro i _
+  rw [Finset.sum_comm]
+  apply Finset.sum_congr rfl
+  intro r _
+  apply Finset.sum_congr rfl
+  intro k _
+  ring
+
+private lemma block_bound {m n K : ℕ} (δ : Fin K → Fin m → ℝ) (x : Fin K → Fin n → ℝ)
+    (G U : Fin m → Fin n → ℝ) (lower : ℝ)
+    (hG : ∀ i r, G i r = ∑ k, δ k i * x k r)
+    (hlower : lower ≤ ∑ i, ∑ r, G i r * U i r) (h0 : 0 ≤ lower) :
+    lower ^ 2 ≤ (∑ k, ∑ i, δ k i ^ 2) * ∑ k, ∑ i, (∑ r, U i r * x k r) ^ 2 := by
+  let y : Fin K × Fin m → ℝ := fun q => ∑ r, U q.2 r * x q.1 r
+  have hpair : lower ≤ ∑ q : Fin K × Fin m, δ q.1 q.2 * y q := by
+    rw [Fintype.sum_prod_type]
+    simpa [y, aggregate_eq δ x G U hG] using hlower
+  have hsum : 0 ≤ ∑ q : Fin K × Fin m, δ q.1 q.2 * y q := h0.trans hpair
+  calc
+    lower ^ 2 ≤ (∑ q : Fin K × Fin m, δ q.1 q.2 * y q) ^ 2 :=
+      (sq_le_sq₀ h0 hsum).2 hpair
+    _ ≤ (∑ q : Fin K × Fin m, δ q.1 q.2 ^ 2) * ∑ q : Fin K × Fin m, y q ^ 2 :=
+      Finset.sum_mul_sq_le_sq_mul_sq Finset.univ _ _
+    _ = _ := by simp [y, Fintype.sum_prod_type]
+
+theorem position_block_pairing_identity_holds : position_block_pairing_identity := by
+  intro m n K δ x ε hε G U hG hU h0
+  apply block_bound δ x G U _ hG _ h0
+  calc
+    (∑ i, ∑ r, |G i r|) - m * n * ε = ∑ i, ∑ r, (|G i r| - ε) := by simp; ring
+    _ ≤ ∑ i, ∑ r, G i r * U i r := by
+      apply Finset.sum_le_sum
+      intro i _
+      apply Finset.sum_le_sum
+      intro r _
+      rw [hU]
+      exact adam_pairing_nonneg_eps _ _ hε
+
+theorem position_block_pairing_nnz_identity_holds : position_block_pairing_nnz_identity := by
+  intro m n K δ x ε hε G U hG hU h0
+  apply block_bound δ x G U _ hG _ h0
+  calc
+    (∑ i, ∑ r, |G i r|) - (∑ i, ∑ r, if G i r = 0 then (0 : ℝ) else 1) * ε =
+        ∑ i, ∑ r, (|G i r| - (if G i r = 0 then (0 : ℝ) else 1) * ε) := by
+          simp_rw [Finset.sum_sub_distrib, ← Finset.sum_mul]
+    _ ≤ ∑ i, ∑ r, G i r * U i r := by
+      apply Finset.sum_le_sum
+      intro i _
+      apply Finset.sum_le_sum
+      intro r _
+      rw [hU]
+      exact adam_pairing_nnz _ _ hε
+
+end TensorEngine

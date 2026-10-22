@@ -1,0 +1,56 @@
+"""Claims and numerical checks for a gradient summed over positions."""
+import math
+from pathlib import Path
+
+import torch
+
+from tensor_engine.claims import POSITION_BLOCK_PAIRING, POSITION_BLOCK_PAIRING_NNZ
+from tensor_engine.torch_precond import chain_direction
+
+
+DT = torch.float64
+
+
+def _action(delta, x, eps):
+    gradient = delta.T @ x
+    update = chain_direction("adam", gradient, {}, 1, (0.9, 0.99), eps)
+    action = x @ update.T
+    return gradient, update, action
+
+
+def test_position_pairing_claims_name_the_engine_reading_and_have_proofs():
+    for claim in (POSITION_BLOCK_PAIRING, POSITION_BLOCK_PAIRING_NNZ):
+        assert "gradient sums over K positions" in claim.used_by
+        assert "not routed into coefficient certificates" in claim.used_by
+    proof = (Path(__file__).parents[1] / "formal" / "TensorEngine" / "Proofs" / "PositionPairing.lean").read_text()
+    assert "theorem position_block_pairing_identity_holds" in proof
+    assert "theorem position_block_pairing_nnz_identity_holds" in proof
+
+
+def test_deterministic_block_pairing_on_executed_elementwise_first_step():
+    generator = torch.Generator().manual_seed(2718)
+    for eps in (0.0, 0.07, 0.4):
+        delta = torch.randn(7, 3, generator=generator, dtype=DT)
+        x = torch.randn(7, 11, generator=generator, dtype=DT)
+        gradient, _, action = _action(delta, x, eps)
+        energy = delta.square().sum() * action.square().sum()
+        dense_lower = (gradient.abs().sum() - gradient.numel() * eps).clamp_min(0).square()
+        nnz_lower = (gradient.abs().sum() - gradient.count_nonzero() * eps).clamp_min(0).square()
+        assert dense_lower <= energy * (1 + 1e-12)
+        assert nnz_lower <= energy * (1 + 1e-12)
+
+
+def test_gaussian_position_bound_matches_direct_monte_carlo_at_zero_damping():
+    """P2's epsilon-zero deterministic-delta instance, evaluated through executed Adam step one."""
+    samples, positions, rows, width, scale = 2000, 5, 2, 17, 0.8
+    generator = torch.Generator().manual_seed(314159)
+    delta = torch.randn(positions, rows, generator=generator, dtype=DT)
+    values = []
+    for _ in range(samples):
+        x = scale * torch.randn(positions, width, generator=generator, dtype=DT)
+        _, _, action = _action(delta, x, 0.0)
+        values.append(action.square().sum())
+    estimate = torch.stack(values).mean().item()
+    lower = width ** 2 * (2 / math.pi) * scale ** 2
+    assert lower <= estimate
+    assert estimate <= 3.0 * lower

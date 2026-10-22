@@ -1,4 +1,8 @@
 # Done
+- **P0.3 position pairing, deterministic part (2026-10-22).** Lean proves the first-step damped-Adam block bound for
+  a linear gradient summed over positions, with both dense and nonzero-entry epsilon charges; the Gaussian and
+  Paley–Zygmund expectation bounds remain open. A CPU Monte Carlo check is numerical, not a proof.
+
 - **P0.5 mHC executed Sinkhorn bounds (2026-10-15, PR #22).** The engine carries simultaneous-axis Sinkhorn copy
   symmetry, derives and exports its inverse-composed-depth epsilon, and uses either that exponent or the
   width-constant positive-epsilon exponent in fixed-size copy propagation while rejecting conflicting consumers. Lean
