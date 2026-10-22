@@ -36,7 +36,7 @@ def join(*laws: Law) -> Law:
 def join_scaled(laws, exponents) -> Law:
     """Ignore dominated summands; an unorderable exponent is co-leading."""
     def dominated(e):
-        return any(isinstance(e, Mono) and isinstance(f, Mono) and e.le(f) and e != f for f in exponents)
+        return any(e.le(f) and not f.le(e) for f in exponents)
     top = [law for law, e in zip(laws, exponents) if not dominated(e)]
     return join(*top)
 

@@ -18,8 +18,8 @@ supplies the two engine-side pieces of that argument (docs: the nondegeneracy pl
 rows whose lower bound rests on an assumption (e.g. residual multipliers that bind only through the
 depth-coherence assumption) or is an upper bound only.
 
-Nothing here feeds a derivation: it reads the engine's LPs (via `claims.solver_certificates.capture`) and the
-graph, and reports.
+The solver reuses only the positivity-table classification for negative forward-scale reads; witness selection and
+reporting otherwise only read completed derivations.
 """
 from __future__ import annotations
 
@@ -424,6 +424,21 @@ def role_matches(row: RowInfo, role: str) -> bool:
         name = "mu" if name == "grown" else name
         canon[name] = canon.get(name, Fraction(0)) + c
     return canon == have
+
+
+def forward_upper_only(op: Op, term: Affine, records: list[tuple[str, tuple]], table: dict) -> bool:
+    """Whether a forward term is classified only as an upper bound by the positivity table."""
+    term = term if isinstance(term, Affine) else Affine(term)
+    refs = []
+    for claim, outputs in records:
+        refs.extend(ClaimRef(claim, index, how) for index, output in enumerate(outputs)
+                    if (how := _match(term, output, False)) in MATCHES)
+    if not refs:
+        return False
+    row = RowInfo(-1, "", "init", "F", op.output.name, op.output.name, op.kind, True, str(term), tuple(refs),
+                  symbols=_symbols(term, op), fn=primitives.of(op).variant(op))
+    found = [value for ref in row.cited for value in _entries(table, row, "forward", ref)]
+    return bool(found) and all(how == "upper_only" for how, _ in found)
 
 
 def _preferred_dual(cert: sc.Certificate, fixed: dict[int, Fraction], target: int,
