@@ -1,7 +1,19 @@
 # Findings log
 
-The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
+The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
+
+## 2026-10-22 — Correction: the LoRA law is only identified as a squared-norm pushforward
+
+The formal result identifies the first change in the closed-form fixed-gradient recurrence with the squared-norm pushforward of the product Gaussian row law. It does not derive the gradients from a loss or prove a named chi-square law, connected moments, nondegeneracy, or an Adam history; those claims remain open.
+
+## 2026-10-22 — Fixed-rank LoRA's first fixed-gradient change has squared-norm form
+
+For a fixed input and upstream gradient, the assumed-gradient zero-init recurrence gives the first adapter-output change as a
+constant times `sum_k (A_k x)^2`. With `r` independent Gaussian rows this is a scaled chi-square-`r` variable, so at
+fixed `r` the requested Gaussian law is false (except degenerate zero scales). Lean proves the two-step algebra and
+Gaussian squared-norm pushforward. Identifying its moments or named chi-square law, deriving the displayed gradients
+from a loss, and proving changing-loss or Adam histories remain open.
 
 ## 2026-10-16 — mHC Sinkhorn reads are unknown under the copy-deviation rules
 
