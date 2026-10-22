@@ -3,6 +3,13 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-22 — Capture laws distinguish executed identities from joint data dependence
+
+Key masking preserves the visible scores' law, bounded-logit Sinkhorn has a leading mean, and a delta-rule read
+inherits the averaged value law under its stated score law. Thus a diffuse value stream remains diffuse, consistent
+with KDA's measured rank-capped fresh-capture slope -0.89 (descriptive, not a proof). Routing, learned pooling and
+products preserve a law only under the explicit joint-independence premise; without it they remain unknown.
+
 ## 2026-10-16 — mHC Sinkhorn reads are unknown under the copy-deviation rules
 
 With the mixing contracting the streams' deviation, the mixing-logit gate and bias carry no depth exponent, so the

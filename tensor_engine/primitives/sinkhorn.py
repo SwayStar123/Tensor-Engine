@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from .. import provenance, rules
+from ..capture import Law
 from ..assumptions import Stated
 from ..claims import SINKHORN_EXECUTED, SINKHORN_STEP_DERIVATIVE
 from ..errors import DerivationError
@@ -43,6 +44,9 @@ class Sinkhorn(Primitive):
     claims = ("SINKHORN_STEP_DERIVATIVE", "SINKHORN_EXECUTED")
 
     builders = ("sinkhorn",)
+
+    def capture_law(self, op, laws, scales):
+        return Law.MEAN
 
     def equivariant_at(self, op):
         """A square matrix is equivariant only to the same permutation on both axes."""

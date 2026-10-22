@@ -1,4 +1,8 @@
 # Done
+- **P0.10.8 capture laws and routed expert probes (2026-10-22).** Capture propagation now follows delta-rule,
+  Sinkhorn and key-mask execution and conditionally follows routing, learned pooling and products under one explicit
+  joint-independence law. Muon capture probes measure each expert only on its executed routed tokens.
+
 - **P0.5 mHC executed Sinkhorn bounds (2026-10-15, PR #22).** The engine carries simultaneous-axis Sinkhorn copy
   symmetry, derives and exports its inverse-composed-depth epsilon, and uses either that exponent or the
   width-constant positive-epsilon exponent in fixed-size copy propagation while rejecting conflicting consumers. Lean

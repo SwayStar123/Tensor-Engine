@@ -77,6 +77,11 @@ class GradientScale(Choice):
     TRAINING = "training"         # training correlates the terms of such sums (LLN): the larger, stability's
 
 
+class JointLaw(Choice):
+    UNKNOWN = "unknown"
+    INDEPENDENT = "independent"
+
+
 class Beta(str):
     """A coherence exponent beta: K terms add like K^beta independent ones (K_eff = K^beta, `rules.sum_gains`).
 
@@ -204,6 +209,14 @@ TESTED_USE_NONCANCELLATION = Stated(
     "on activations, backward signals and any data-dependent mixing weights; P_eff and a nonzero aggregate gradient "
     "alone do not imply it.",
 )
+
+JOINT_CAPTURE_INDEPENDENCE = Stated(
+    "joint capture independence",
+    "For a data-dependent selection or weighted average, the weights and selected set are jointly independent of "
+    "the values' centred component conditional on its recorded common component. For an elementwise product, the "
+    "centred factors are jointly independent and have width-uniform nondegenerate bounded fourth and operator "
+    "moments. These joint laws preserve the recorded capture law; marginal symmetry or pairwise independence alone "
+    "does not.")
 
 
 # stated by the softmax and attend primitives (docs/findings.md 2026-10-02 "Two unstated assumptions found by
@@ -368,6 +381,8 @@ class Assumptions:
         T^beta independent ones (the coherence beta in `rules.sum_gains`). 1 = independent positions;
         smaller = correlated (repeated tokens, shared context). At init (uniform attention) the output is
         then ~ T^(-beta/2) of the value scale. See docs/findings.md for measured values.
+    capture_joint_law: whether data-dependent weighted selections and products satisfy
+        `JOINT_CAPTURE_INDEPENDENCE`. UNKNOWN leaves their capture law unknown.
     update_ranks: per-parameter cap R on a FLAT update's rank (see `rules.update_gains`): a Mono, or `USES_RANK`
         (R follows each use's hard per-step outer-product count; correlation does not affect this bound).
     depth_tied: output names of the residual ops whose block has the SAME weights at every layer
@@ -405,6 +420,7 @@ class Assumptions:
     activation_alignment: Coherence = Coherence.ALIGNED
     gradient_scale: GradientScale = GradientScale.TRAINING
     value_independence: Beta = Beta("1")
+    capture_joint_law: JointLaw = JointLaw.UNKNOWN
     update_ranks: tuple[tuple[str, Mono | str], ...] = ()
     init_coherent: tuple[Tensor, ...] | None = None
     depth_tied: tuple[str, ...] | None = None
@@ -422,6 +438,7 @@ class Assumptions:
             raise ValueError(f"propagation must be a Propagation or None, not {self.propagation!r}")
         put("activation_alignment", _parse(self.activation_alignment, Coherence, False, "activation_alignment"))
         put("gradient_scale", _parse(self.gradient_scale, GradientScale, False, "gradient_scale"))
+        put("capture_joint_law", _parse(self.capture_joint_law, JointLaw, False, "capture_joint_law"))
         try:
             beta = Beta(self.value_independence)
         except ValueError:

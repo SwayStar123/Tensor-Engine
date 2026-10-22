@@ -8,8 +8,9 @@ import numpy as np
 import pytest
 import torch
 
-from tensor_engine import Graph, derive_for, parameterize
+from tensor_engine import Assumptions, Graph, derive_for, parameterize
 from tensor_engine.calculus import ORTHOGONAL_INPUT_CAPTURE, Chain, Orthogonal
+from tensor_engine.assumptions import JOINT_CAPTURE_INDEPENDENCE
 from tensor_engine.capture import (DEPTH_CONE_GEOMETRY, DEPTH_RESIDUAL_SHARE, DIFFUSE_LAW, GRADIENT_MEAN_SHARE,
                                    KEY_CONTRAST, MOMENTUM_LEDGER, ROW_SPACE_SHARE, Law, Outcome, input_laws)
 from tensor_engine.exponents import Mono
@@ -166,6 +167,21 @@ def test_shared_loss_couples_distinct_gated_projections():
     assert trained > 0.1
 
 
+def test_expert_capture_uses_only_tokens_routed_to_each_member():
+    from experiments.muon_capture import _member_inputs
+
+    shared = torch.tensor([[1.0, 10.0], [2.0, 20.0], [3.0, 30.0], [4.0, 40.0]])
+    selected = torch.tensor([[True, False], [False, True], [True, False], [False, True]])
+    routed = _member_inputs(shared, 2, 2, selected)
+    torch.testing.assert_close(routed[0], shared[[0, 2]])
+    torch.testing.assert_close(routed[1], shared[[1, 3]])
+
+    carried = torch.stack((shared, -shared), dim=1).unsqueeze(0)
+    routed = _member_inputs(carried, 2, 2, selected.unsqueeze(0))
+    torch.testing.assert_close(routed[0], shared[[0, 2]])
+    torch.testing.assert_close(routed[1], -shared[[1, 3]])
+
+
 def test_data_dependent_weighting_does_not_preserve_a_diffuse_law():
     """Correlated route and pool scores bias symmetric values, unlike independent scores."""
     torch.manual_seed(5)
@@ -195,6 +211,13 @@ def test_data_dependent_weighting_does_not_preserve_a_diffuse_law():
     derivation = derive_for(g, Chain(Orthogonal(rank="one"), "rank_one"))
     assert derivation.capture["route_read"].population.outcome is Outcome.UNDETERMINED
     assert derivation.capture["pool_read"].population.outcome is Outcome.UNDETERMINED
+    conditional = derive_for(g, Chain(Orthogonal(rank="one"), "rank_one"),
+                             Assumptions(capture_joint_law="independent"))
+    assert conditional.capture["route_read"].law is Law.DIFFUSE
+    assert conditional.capture["pool_read"].law is Law.DIFFUSE
+    assert conditional.capture["route_read"].law_stated == (JOINT_CAPTURE_INDEPENDENCE,)
+    assert conditional.capture["pool_read"].law_stated == (JOINT_CAPTURE_INDEPENDENCE,)
+    assert JOINT_CAPTURE_INDEPENDENCE in conditional.stated
 
 
 def _block(act: str, glu: bool, rope: bool, bias: bool = False, mean: bool = False) -> Graph:
@@ -374,16 +397,24 @@ def test_primitive_capture_laws_by_branch():
     def tensor(name, size=Mono(), producer=None):
         return SimpleNamespace(name=name, size=size, producer=producer)
 
-    def law(kind, laws, attrs=None, sizes=None, scales=None):
+    class Scales(dict):
+        assumptions = Assumptions()
+
+    def law(kind, laws, attrs=None, sizes=None, scales=None, assumptions=Assumptions()):
         sizes = sizes or [Mono()] * len(laws)
         inputs = [tensor(f"x{i}", size) for i, size in enumerate(sizes)]
         op = SimpleNamespace(kind=kind, inputs=inputs, attrs=attrs or {})
-        return of(op).capture_law(op, laws, scales or {x.name: Mono() for x in inputs})
+        values = Scales(scales or {x.name: Mono() for x in inputs})
+        values.assumptions = assumptions
+        return of(op).capture_law(op, laws, values)
 
     passthrough = ("linear", "depth_stack", "expand", "gain", "grouped", "scale", "stop_gradient", "stream")
     for kind in passthrough:
         assert [law(kind, [x]) for x in (F, M, D, U)] == [F, M, D, U]
     assert law("route", [U, F]) is U
+    assert [law("keymask", [x]) for x in (F, M, D, U)] == [F, M, D, U]
+    assert [law("sinkhorn", [x]) for x in (F, M, D, U)] == [M, M, M, M]
+    assert [law("delta_rule", [F, F, x]) for x in (F, M, D, U)] == [M, M, D, U]
 
     for kind in ("dropout", "position_mean", "shortconv"):
         assert [law(kind, [x]) for x in (F, M, D, U)] == [M, M, D, U]
@@ -411,6 +442,10 @@ def test_primitive_capture_laws_by_branch():
         assert law("mul", laws) is expected
     assert law("mul", [D, D]) is U
     assert law("mul", [D, F]) is U
+    joint = Assumptions(capture_joint_law="independent")
+    assert law("mul", [D, D], assumptions=joint) is D
+    assert law("route", [F, D], assumptions=joint) is D
+    assert law("pool", [D, F], assumptions=joint) is D
 
     big, small = Mono(), Mono.of(width=-1)
     assert law("concat", [D, M], sizes=[Mono(), Mono()], scales={"x0": big, "x1": big}) is M

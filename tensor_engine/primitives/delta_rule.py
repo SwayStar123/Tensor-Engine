@@ -26,6 +26,7 @@ from __future__ import annotations
 import math
 
 from .. import provenance, rules
+from ..capture import averaged
 from ..assumptions import Coherence, GradientScale, Stated
 from ..claims import (DELTA_RULE_BACKWARD_BETA, DELTA_RULE_BACKWARD_DECAY, DELTA_RULE_BACKWARD_KEY,
                       DELTA_RULE_BACKWARD_QUERY, DELTA_RULE_BACKWARD_VALUE, DELTA_RULE_CONTRACTION,
@@ -104,6 +105,9 @@ class DeltaRule(Primitive):
               "DELTA_RULE_BACKWARD_BETA", "DELTA_RULE_BACKWARD_DECAY")
 
     builders = ("delta_rule",)
+
+    def capture_law(self, op, laws, scales):
+        return averaged(laws[2])
 
     @staticmethod
     def delta_rule(graph: Graph, q: Tensor, k: Tensor, v: Tensor, decay: Tensor | None, beta: Tensor | None,
