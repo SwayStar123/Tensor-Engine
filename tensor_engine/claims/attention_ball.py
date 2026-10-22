@@ -10,6 +10,7 @@ LEAN_IMPORTS = (
     "TensorEngine.OpsReal.Norm",
     "TensorEngine.Proofs.AdamPositions.Linear",
     "TensorEngine.Proofs.StepConstants.Chi",
+    "TensorEngine.Proofs.TrainedAttention.NormDet",
 )
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 
@@ -125,7 +126,25 @@ PALEY_ZYGMUND_FINITE = Claim(
 """,
 )
 
+ATTENTION_SCORE_BOUND = Claim(
+    name="attention_score_bound",
+    used_by="P0.3 deterministic bounded-score and softmax-mass step",
+    statement=(
+        "For the executed RMS-normalisation and contraction, gains bounded in absolute value by g_hi and "
+        "eps_norm>=0 give |z|<=f*d*g_hi^2 when 0<=f. Therefore every unmasked executed causal-softmax "
+        "entry is at least exp(-2*f*d*g_hi^2)/K. This is the score and probability-mass part of A1; the "
+        "centred score-gradient energy bound remains open. " + _LAW
+    ),
+    terms=(),
+    lean_identity="""
+∀ (d : ℕ) (q k gq gk : Fin d → ℝ) (eps f ghi : ℝ),
+  0 < d → 0 ≤ eps → 0 ≤ f → 0 ≤ ghi → (∀ i, |gq i| ≤ ghi) → (∀ i, |gk i| ≤ ghi) →
+  |Ops.contract f (fun _ : Fin 1 ↦ Ops.rmsnormGain eps gq q)
+      (fun _ : Fin 1 ↦ Ops.rmsnormGain eps gk k) 0 0| ≤ f * d * ghi ^ 2
+""",
+)
+
 CLAIMS = (ATTENTION_VALUE_BACKWARD_ENERGY, ATTENTION_SINGLE_KEY_ZERO, ATTENTION_ONE_DIM_NORM_VJP_ZERO,
-          GAUSSIAN_MATRIX_FOURTH, GAUSSIAN_NORM_MOMENTS, PALEY_ZYGMUND_FINITE)
+          GAUSSIAN_MATRIX_FOURTH, GAUSSIAN_NORM_MOMENTS, PALEY_ZYGMUND_FINITE, ATTENTION_SCORE_BOUND)
 EXTRA_THEOREMS: tuple[str, ...] = ()
 __all__ = claim_exports(globals())

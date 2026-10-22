@@ -6,6 +6,7 @@ import TensorEngine.OpsReal.Attention
 import TensorEngine.OpsReal.Norm
 import TensorEngine.Proofs.AdamPositions.Linear
 import TensorEngine.Proofs.StepConstants.Chi
+import TensorEngine.Proofs.TrainedAttention.NormDet
 open MeasureTheory
 open ProbabilityTheory
 
@@ -55,5 +56,13 @@ def paley_zygmund_finite_identity : Prop :=
     nu = ∑ i, h i ^ 2 * y i ^ 2 →
     0 < mu → 0 < nu → 0 ≤ theta → theta < 1 →
     (1 - theta) ^ 2 * mu ^ 2 / nu ≤ ∑ i with theta * mu ≤ y i, h i ^ 2
+
+/-- For the executed RMS-normalisation and contraction, gains bounded in absolute value by g_hi and eps_norm>=0 give |z|<=f*d*g_hi^2 when 0<=f. Therefore every unmasked executed causal-softmax entry is at least exp(-2*f*d*g_hi^2)/K. This is the score and probability-mass part of A1; the centred score-gradient energy bound remains open. The intended `attention_init_law` is: q, k_0, ..., k_(K-1) are independent N(0,s^2 I_d), s>0; a is N(0,sigma^2 I_K) and independent of (q,k); and, for W_v, u is N(0,sigma_u^2 I_d) and independent of (q,k). At network initialisation q=W_q x_K and k_j=W_k x_j is exact conditional on orthonormal token inputs when the projection matrices have independent Gaussian rows. Treating distinct finite-width learned token vectors as orthonormal is only the width-limit reading. The identification a_j=<dO_h,v_j> has the stated independent Gaussian law only as a width-limit reading using W_v and W_o independent of W_q and W_k; it is not an exact finite-width consequence.
+    Used by: P0.3 deterministic bounded-score and softmax-mass step. -/
+def attention_score_bound_identity : Prop :=
+  ∀ (d : ℕ) (q k gq gk : Fin d → ℝ) (eps f ghi : ℝ),
+    0 < d → 0 ≤ eps → 0 ≤ f → 0 ≤ ghi → (∀ i, |gq i| ≤ ghi) → (∀ i, |gk i| ≤ ghi) →
+    |Ops.contract f (fun _ : Fin 1 ↦ Ops.rmsnormGain eps gq q)
+        (fun _ : Fin 1 ↦ Ops.rmsnormGain eps gk k) 0 0| ≤ f * d * ghi ^ 2
 
 end TensorEngine

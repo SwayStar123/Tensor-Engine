@@ -12,5 +12,6 @@ namespace TensorEngine
 #print axioms gaussian_matrix_fourth_identity_holds
 #print axioms gaussian_norm_moments_identity_holds
 #print axioms paley_zygmund_finite_identity_holds
+#print axioms attention_score_bound_identity_holds
 
 end TensorEngine

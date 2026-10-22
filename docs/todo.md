@@ -71,7 +71,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        stated tested position. Candidates: W_v, W_q, W_k; q/k_norm lack a shared-gain Adam constant; ln_attn is a
        three-branch sum (cancellation witness); embed uncovered. Aggregate damped-Adam pairing is now proved insufficient by an
        exact cancellation witness. Missing per row: the value
-       gradient's Paley--Zygmund probability step (its fixed-matrix fourth-moment bound and exact chi-square moments are proved); the centred score-gradient bound (W_q/W_k); those bounds plus fixed-dimensional
+       gradient's Paley--Zygmund probability step (its fixed-matrix fourth-moment bound and exact chi-square moments are proved); A1's executed score bound is proved, while its centred score-gradient bound (W_q/W_k) remains; those bounds plus fixed-dimensional
        norm backward (q_norm/k_norm); and a quantitative q/k/v branch-cancellation bound (ln_attn/embed).  One-key
        centred-softmax rows are exactly zero and must remain excluded.  Prove these for attention's actual
        softmax-dependent joint law before certifying a row. See `adam_feature_learning.md` (unverified). Parked 2026-10-10 after four gpt-6-astra rounds

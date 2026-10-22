@@ -157,4 +157,27 @@ theorem paley_zygmund_finite_identity_holds : paley_zygmund_finite_identity := b
   rw [div_le_iff₀ hnu0]
   simpa [A, mul_pow] using hsquare
 
+theorem attention_score_bound_identity_holds : attention_score_bound_identity := by
+  intro d q k gq gk eps f ghi hd heps hf hghi hgq hgk
+  let qh := rmsnormGain eps gq q
+  let kh := rmsnormGain eps gk k
+  have hqms := Rules.TrainedAttn.ms_rmsnormGain_le d eps heps gq q ghi hgq
+  have hkms := Rules.TrainedAttn.ms_rmsnormGain_le d eps heps gk k ghi hgk
+  have hq : ∑ i, qh i ^ 2 ≤ d * ghi ^ 2 := by
+    simpa [qh, meanSquare_eq, pow_two, sumFin_eq_sum] using (div_le_iff₀' (by exact_mod_cast hd : (0 : ℝ) < d)).mp hqms
+  have hk : ∑ i, kh i ^ 2 ≤ d * ghi ^ 2 := by
+    simpa [kh, meanSquare_eq, pow_two, sumFin_eq_sum] using (div_le_iff₀' (by exact_mod_cast hd : (0 : ℝ) < d)).mp hkms
+  have hcs := Finset.sum_mul_sq_le_sq_mul_sq Finset.univ qh kh
+  have hsquare : (f * ∑ i, qh i * kh i) ^ 2 ≤ (f * d * ghi ^ 2) ^ 2 := by
+    have hq0 : 0 ≤ ∑ i, qh i ^ 2 := Finset.sum_nonneg fun _ _ ↦ sq_nonneg _
+    have hk0 : 0 ≤ ∑ i, kh i ^ 2 := Finset.sum_nonneg fun _ _ ↦ sq_nonneg _
+    have hdg : 0 ≤ (d : ℝ) * ghi ^ 2 := mul_nonneg (by positivity) (sq_nonneg _)
+    have hab : (∑ i, qh i ^ 2) * (∑ i, kh i ^ 2) ≤ (d * ghi ^ 2) ^ 2 :=
+      mul_le_mul hq hk hk0 hdg |>.trans_eq (by ring)
+    nlinarith [mul_nonneg (sq_nonneg f) (sub_nonneg.mpr hab)]
+  simp only [contract, dot, sumFin_eq_sum, qh, kh]
+  rw [mul_comm]
+  apply abs_le_of_sq_le_sq hsquare
+  positivity
+
 end TensorEngine

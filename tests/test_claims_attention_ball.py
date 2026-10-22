@@ -6,6 +6,7 @@ import torch
 from tensor_engine import torch_ops
 from tensor_engine.claims import (
     ATTENTION_ONE_DIM_NORM_VJP_ZERO,
+    ATTENTION_SCORE_BOUND,
     ATTENTION_SINGLE_KEY_ZERO,
     ATTENTION_VALUE_BACKWARD_ENERGY,
     GAUSSIAN_MATRIX_FOURTH,
@@ -22,6 +23,7 @@ def test_attention_ball_claims_name_executed_ops_and_law() -> None:
             ATTENTION_VALUE_BACKWARD_ENERGY,
             ATTENTION_SINGLE_KEY_ZERO,
             ATTENTION_ONE_DIM_NORM_VJP_ZERO,
+            ATTENTION_SCORE_BOUND,
             GAUSSIAN_MATRIX_FOURTH,
             GAUSSIAN_NORM_MOMENTS,
             PALEY_ZYGMUND_FINITE,
@@ -35,6 +37,8 @@ def test_attention_ball_claims_name_executed_ops_and_law() -> None:
     assert "E||g||^4=d(d+2)" in GAUSSIAN_NORM_MOMENTS.statement
     assert "finite Cauchy--Schwarz" in PALEY_ZYGMUND_FINITE.statement
     assert "(1-theta)^2 mu^2/nu" in PALEY_ZYGMUND_FINITE.statement
+    assert "|z|<=f*d*g_hi^2" in ATTENTION_SCORE_BOUND.statement
+    assert "exp(-2*f*d*g_hi^2)/K" in ATTENTION_SCORE_BOUND.statement
 
 
 def test_attention_init_backward_monte_carlo_a3_to_a6() -> None:
