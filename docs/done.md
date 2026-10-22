@@ -4,9 +4,31 @@
   each reading states its own assumption. The differential protocol and positivity inventory cover both channels;
   evidence and limitations: findings 2026-10-15.
 
+- **P0.6 JUPITER bundle (2026-10-22).** `experiments/p06_jupiter.py` packages the LoRA radius, HyperP drift (with
+  the `sphere_step_rank` probe and a spectral-normalisation counterfactual), DeepSeek-V4 transfer and mHC grown-gate
+  coherence (`mhc_grown_coherence`) runs as sharded, resumable task lists for the release harness; collect validates
+  shards and evaluates the pre-registered criteria (commits 27da0da4, 47a65256). Not yet run.
+
+- **P0.5 bounded smooth-map backward series** (2026-10-22): smooth primitive VJPs expand through Taylor degree eight;
+  larger required degrees fail explicitly, and the normaliser radial path retains its closed-form identity.
+
+- **P0.9 MLA QK-Clip (2026-10-22).** A minimal decoupled-RoPE replica executes QK-Clip through `EngineOptimizer`: the
+  graph-derived plan applies sqrt(eta) to the per-head NoPE query/key, eta to the RoPE query, and leaves the shared
+  RoPE key unchanged. Malformed or conflicting decompositions reject; identical parameter actions coalesce.
+
 - **P0.10.8 capture laws and routed expert probes (2026-10-22).** Capture propagation now follows Sinkhorn and
   key-mask execution and conditionally follows delta-rule reads, routing, learned pooling and products under one
   explicit joint-independence law. Muon capture probes measure each expert only on its executed routed tokens.
+
+- **P0.10.3 attention extent safeguards (2026-10-22).** First-step propagation preserves and validates position extents
+  when backward paths merge, use-pair averaging follows each tensor's extent, and traced fixed masks reject empty query
+  rows; unsupported source-axis covariance laws still reject explicitly.
+
+- **P0.10.3 functional GQA (2026-10-22).** SDPA supports grouped-query broadcasting and node-named frontend errors.
+
+- **P0.10.5 target scales (2026-10-22).** Traced application methods take one absolute target-value mapping for every
+  scaling axis, including batch and tokens; they derive ratios from recorded trace bases and reject missing or unknown
+  axes.
 
 - **P0.10.10 concrete CompleteP comparison (2026-10-22).** Checked concrete-shape traces compare α = ½ and α = 1
   coefficients with fixed $d_\text{head}=64$, growing head count, FFN width $4N$, and executable $L^{-\alpha}$
@@ -22,6 +44,10 @@
 
 - **TP represented-prefix truncation (2026-10-22).** Relative n^-1/2 CLT truncations retain every larger represented
   correction, and optimizer transforms preserve the shift provenance they consume; unrepresented terms remain open.
+
+- **P0.9 centered backward rules (2026-10-22).** Fixed affine Jacobians pass the centered cotangent; parameter-affine
+  rules also include their parameter deviation, with lerp preserving the cancellation in `(1 - w)g`. Feature
+  reductions annihilate a reduced copy axis; RoPE tightens only axes distinct from its rotary dimension.
 
 - **P0.5 mHC executed Sinkhorn bounds (2026-10-15, PR #22).** The engine carries simultaneous-axis Sinkhorn copy
   symmetry, derives and exports its inverse-composed-depth epsilon, and uses either that exponent or the
@@ -216,7 +242,6 @@
 - **Damped first steps, partial (2026-10-12).** `damping` reports retained and built terms conditional on
   `BUILT_DERIVATIVE_ORDER`; structurally vanishing paths and the failed V4 criteria remain open (findings 2026-10-12).
 
-
 - **Learned-gain depth experiment (2026-10-13).** Shipped-path pre/post-κ regression and measurements; interpretation in findings 2026-10-12/13.
 
 - **Rank-r onset (2026-10-12).** Exact structural-zero onset and stated-approximation transient orders
@@ -236,6 +261,7 @@
 
 - **P0.5 TP follow-ups (2026-10-12).** Added asymptotic eps-dominated Adam steps; the TP limit rejects every sphere mode explicitly.
 
+- **P0.5 TP follow-ups (2026-10-12).** Added asymptotic eps-dominated Adam steps and explicit sphere rejection.
 
 - **P0.7.3 AdamPositions linear theorem** (2026-10-11): proved exact Gaussian first and second moments for the
   unbounded response G/ε. Its relative coherent term is 1/P_eff and its total scale is w/ε²; the latter has zero
@@ -520,6 +546,9 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
     test modules (beba616).
   - Deferred items and follow-ups: todo P0.9.
 
+- **P0.9 LC1 leftovers (2026-10-22).** Removed 87 unused Lean declarations from the deferred program,
+  GELU/CDF, wave-1, T13 and T14 modules (-489 source lines); all affected importers rebuild.
+
 - **P0.9 maintenance follow-ups (2026-10-11).** Shared the behaviour/rulecheck op grid and pre-norm test scaffolding;
   finished the T2/S7 test cleanup; moved the model zoo into `tensor_engine.model_zoo`; centralized claim exports and
   Gaussian quadrature; moved transform execution onto transforms while preserving torch-free imports; and made
@@ -733,6 +762,9 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   - `Derivation.noise_ratio` / `noise_target`.
 
   Findings 2026-10-03 "Dropout scaling derived".
+- **P0.9 fading drop-path limit (2026-10-22).** For a fixed batch and `-1/2 <= e < 0`, the TP limit keeps the
+  typical-path rescale at twice the fading noise-ratio exponent through forward and reverse mode; more-negative
+  exponents exceed the series window, and growing-coordinate masks remain rejected.
 - **Frozen and pretrained parameters** (2026-10-02):
   - `Param.trainable` / `Graph.freeze(pretrained=True | optimizer)`;
   - the frontend reads requires_grad and `trace(pretrained=...)`.

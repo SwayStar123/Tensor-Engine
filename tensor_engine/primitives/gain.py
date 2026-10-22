@@ -118,7 +118,7 @@ class Gain(Primitive):
 
         def gradient(g):
             rows = ctx.numel(op.param.shape)
-            uses = sc.uses(op) * ctx.numel(op.output.dims) / rows     # claims.GAIN_PARAM_GRADIENT
+            uses = sc.uses(op, x) * ctx.numel(op.output.dims) / rows
             effective_init = ctx.init_scale(op)
             effective_init = None if effective_init is None else effective_init * ctx.multiplier(op)
             derivative = (mapped_parameter(op.attrs["parameter_map"], effective_init)[1]
