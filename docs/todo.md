@@ -457,8 +457,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     every shipped gate currently leaves growing memory an explicit unresolved assumption under float32;
   - prove or refute "every order's lexicographic maximum lies on the gauge orbit" (needs the Pareto frontier of S; measured true
     on random orders in 4 derivations; the two-sided "every orbit point is equally optimal" is false for the lexicographic order);
-  - certify the symmetry of the derivation's tensors in Lean (`uniqueness.symmetry_problems` is Python): a rule-level
-    homogeneity theorem per primitive;
+  - certify the symmetry of the derivation's tensors in Lean (`uniqueness.symmetry_problems` is Python). Partial:
+    relational forward homogeneity for `stream`, `depth_stack`, and `stop_gradient`, with a generated shipped-rule
+    inventory and runtime consistency check. Open: forward homogeneity for the remaining rule-model primitives; delta
+    and backward homogeneity for every primitive (their shifts depend on parameters, factors, sizes, and channels).
   - find a real derivation whose enforcement needs a case split and certify it (none in a 16-model scan; the branched proof is
     exercised by a synthetic union and a Lean control);
   - per-term claim attainment: needs, per claim term, a configuration-specific attainment argument (not a random witness:

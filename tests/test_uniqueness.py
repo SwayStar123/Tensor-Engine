@@ -16,6 +16,7 @@ from fractions import Fraction
 import pytest
 
 from tensor_engine import ADAM, SGD, Assumptions, Graph, Mono, derive_for, solve
+from tensor_engine import primitives
 from tensor_engine import uniqueness as uq
 from tensor_engine.claims import solver_certificates as sc
 from tensor_engine.exponents import Affine, Var
@@ -158,6 +159,70 @@ def test_the_symmetry_check_rejects_what_is_not_one():
     alone = {Var("sigma", "W_in"): F(-1)}
     relu = certificates("MlpAdam")[1]
     assert any("terms move" in p for p in uq.symmetry_problems(relu, a.call, alone))
+
+
+def test_symmetry_check_rejects_one_term_rule_disagreeing_with_output():
+    analysis = analyses("MlpAdam")[0]
+    gauge = analysis.certificate.gauge[0]
+    derivation = certificates("MlpAdam")[1]
+    graph, _, evaluate = uq._along(derivation, analysis.call)
+    base, _, _ = evaluate(analysis.call.solution)
+    direction = _direction(analysis, gauge)
+    shifted = {**analysis.call.solution,
+               **{var: analysis.call.solution[var] + change for var, change in direction.items()}}
+    alt, _, _ = evaluate(shifted)
+    op = next(op for op in graph.ops if op.kind == "act")
+    assert alt.forward[op.output.name].get("t") - base.forward[op.output.name].get("t") == -1
+    problem = uq._forward_term_problem(
+        op, [Mono()], [Mono()], base.forward[op.output.name], alt.forward[op.output.name])
+    assert problem == "act h0: terms move by [Fraction(-1, 1), Fraction(0, 1)]"
+
+
+def test_certified_forward_inventory_is_the_shipped_inventory():
+    assert primitives.FORWARD_HOMOGENEITY_CERTIFICATES == (
+        ("stream", "forwardPrim_stream_homogeneous"),
+        ("stop_gradient", "forwardPrim_stopGradient_homogeneous"),
+        ("depth_stack", "forwardPrim_depthStack_homogeneous"),
+    )
+
+
+@pytest.mark.parametrize("kind,theorem", primitives.FORWARD_HOMOGENEITY_CERTIFICATES)
+def test_certified_forward_rule_mutation_fails_shape_check(monkeypatch, kind, theorem):
+    graph = Graph()
+    d = graph.dim("d", width=1)
+    x = graph.input("x", d)
+    if kind == "stream":
+        output = graph.stream(x, "out", depth=Mono())
+    elif kind == "depth_stack":
+        output = graph.depth_stack(x, "out", depth=Mono())
+    else:
+        output = graph.stop_gradient(x, "out")
+    primitive = primitives.PRIMITIVES[kind]
+
+    def changed(op, xs, p, ctx):
+        return [Mono()]
+
+    changed.forward_homogeneity_theorem = theorem
+    monkeypatch.setattr(primitive, "forward", changed)
+    with pytest.raises(
+            RuntimeError,
+            match=rf"^{kind} out: forward rule is inconsistent with {theorem}$"):
+        uq.rules.forward(output.producer, [Mono.of(width=1)], None, None)
+
+
+@pytest.mark.parametrize("kind,theorem", primitives.FORWARD_HOMOGENEITY_CERTIFICATES)
+def test_certified_forward_inventory_mutation_fails_linkage(monkeypatch, kind, theorem):
+    changed = tuple((entry_kind, theorem + "_stale" if entry_kind == kind else entry_theorem)
+                    for entry_kind, entry_theorem in primitives.FORWARD_HOMOGENEITY_CERTIFICATES)
+    monkeypatch.setattr(primitives, "FORWARD_HOMOGENEITY_CERTIFICATES", changed)
+    graph = Graph()
+    d = graph.dim("d", width=1)
+    x = graph.input("x", d)
+    output = (graph.stream(x, "out", depth=Mono()) if kind == "stream" else
+              graph.depth_stack(x, "out", depth=Mono()) if kind == "depth_stack" else
+              graph.stop_gradient(x, "out"))
+    with pytest.raises(RuntimeError, match=rf"{kind} out: .*stale"):
+        uq.rules.forward(output.producer, [Mono.of(width=1)], None, None)
 
 
 @pytest.mark.parametrize("name", CERTIFIED)

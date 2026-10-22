@@ -4,7 +4,7 @@ from __future__ import annotations
 from .. import rules
 from ..exponents import Mono
 from ..graph import Graph, Tensor
-from .base import Primitive
+from .base import Primitive, forward_homogeneous
 
 
 class Stream(Primitive):
@@ -31,6 +31,7 @@ class Stream(Primitive):
         return laws[0]  # the blocks' writes join at `capture.input_laws`
 
     # ----- theory: the identity (the stream's accumulated change is the solver's) -----------------------------------
+    @forward_homogeneous("forwardPrim_stream_homogeneous")
     def forward(self, op, xs, p, ctx):
         return [xs[0]]
 

@@ -525,6 +525,17 @@ def exact_at(derivation, call: sc.LexSolve, point: dict[Var, Fraction]) -> bool 
     return not moved.issues and not any(worse.values())
 
 
+def _forward_term_problem(op, before, after, before_output, after_output) -> str | None:
+    """Return the common-rescaling violation for one op's reconstructed terms."""
+    if len(before) != len(after):
+        return f"{op.kind} {op.output.name}: reconstructed term count changed from {len(before)} to {len(after)}"
+    moves = {a.get("t") - b.get("t") for b, a in zip(before, after)}
+    moves.add(after_output.get("t") - before_output.get("t"))
+    if len(moves) > 1:
+        return f"{op.kind} {op.output.name}: terms move by {sorted(moves)}"
+    return None
+
+
 def symmetry_problems(derivation, call: sc.LexSolve, direction: dict[Var, Fraction]) -> list[str]:
     """Why ``direction`` (the solve's variables' change, e.g. a certified gauge direction) is not a symmetry of the
     derivation's tensors, by `solve.evaluate` at x* and at x* + direction (exact scales, not the LP); empty if it is.
@@ -555,12 +566,11 @@ def symmetry_problems(derivation, call: sc.LexSolve, direction: dict[Var, Fracti
             ctx = solve._EvalContext(graph, assumptions, factors)
             runs.append(rules.forward(op, [run.forward[t.name] for t in op.inputs],
                                       solved.get(op.param.name) if op.param else None, ctx))
-        (before, after), moves = runs, set()
-        if len(before) > 1:
-            moves = {a.get("t") - b.get("t") for b, a in zip(before, after)}
-            moves.add(alt.forward[op.output.name].get("t") - base.forward[op.output.name].get("t"))
-            if len(moves) > 1:
-                problems.append(f"{op.kind} {op.output.name}: terms move by {sorted(moves)}")
+        (before, after) = runs
+        problem = _forward_term_problem(
+            op, before, after, base.forward[op.output.name], alt.forward[op.output.name])
+        if problem is not None:
+            problems.append(problem)
     return problems
 
 
