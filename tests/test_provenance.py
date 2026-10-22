@@ -1,4 +1,5 @@
 """Alignment derived from the graph (Tensor Programs bookkeeping) vs the engine's configured defaults."""
+import math
 import subprocess
 import sys
 
@@ -6,7 +7,7 @@ import pytest
 
 from tensor_engine import ADAM, MUON, SGD, Graph, Mono, derive_for
 from tensor_engine.geometry import HYPERP
-from tensor_engine.onset import onset, orders
+from tensor_engine.onset import linearized_growth_factor, onset, orders
 from tensor_engine.provenance import (change_coherence, coherence_disagreements, first_steps, init_coherence,
                                       init_provenance,
                                       odd_product, par_merge, par_mul, update_structures)
@@ -99,6 +100,50 @@ def test_rank_bottleneck_onset_from_the_graph():
         for state in o.tensor_grad[-2:]:
             assert state["W_up_A"] == state["W_down_A"] == n(width="-1/2", depth="-1")
             assert state["W_up_B"] == state["W_down_B"] == n(width="-1", depth="-1")
+
+
+def test_linearised_product_onset_reports_the_theoretical_growth_factor():
+    o = orders(derive_for(lora_stack(), SGD), SGD)
+    prediction = o.logarithmic_onset("update", "W_up_B", 1024, 0.5, 2.0, 0.25)
+
+    assert prediction.deficit == 0.5
+    assert prediction.growth_factor == 1.25
+    assert prediction.steps == pytest.approx(0.5 * math.log(1024) / math.log(1.25))
+    with pytest.raises(ValueError, match="positive finite learning rate"):
+        linearized_growth_factor(0.5, 0.0, 0.25)
+
+
+def _crossing_slope(rng, exponent: float, *, samples: int = 192) -> float:
+    """Restricted-mean crossing-time slope; horizon+1 represents right censoring."""
+    import numpy as np
+
+    widths = np.array([64, 128, 256, 512, 1024], dtype=float)
+    crossing = []
+    for width in widths:
+        value = np.zeros(samples)
+        time = np.full(samples, 25.0)
+        for step in range(1, 25):
+            value = 1.6 * value + 0.1 * width ** -exponent * rng.normal(size=samples)
+            newly = (time == 25) & (np.abs(value) >= 0.25)
+            time[newly] = step
+        crossing.append(time.mean())
+    return float(np.polyfit(np.log(widths), crossing, 1)[0])
+
+
+def test_sgd_logarithmic_onset_has_a_censored_recurrence_null_and_power_control():
+    """The acceptance interval includes censoring and rejects the wrong initial-deficit exponent."""
+    import numpy as np
+
+    null_rng = np.random.default_rng(814)
+    null = np.array([_crossing_slope(null_rng, 0.5) for _ in range(160)])
+    lower, upper = np.quantile(null, [0.025, 0.975])
+    observed = _crossing_slope(np.random.default_rng(2718), 0.5, samples=768)
+    wrong = _crossing_slope(np.random.default_rng(3141), 1.0, samples=768)
+
+    theoretical = 0.5 / math.log(1.6)
+    assert lower < theoretical < upper
+    assert lower < observed < upper
+    assert wrong > upper
 
 
 @pytest.mark.parametrize("build", [lambda: mlp(depth=3), transformer, deep_transformer],
