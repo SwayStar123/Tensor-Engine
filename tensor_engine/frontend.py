@@ -283,6 +283,8 @@ class Traced:
     base_sizes: dict[str, int] = field(default_factory=dict)   # dim name -> its size in the base build
     constant_parameter_maps: set[str] = field(default_factory=set)
     tensor_nodes: dict[str, str] = field(default_factory=dict)  # engine tensor -> base-build FX node
+    layout_nodes: dict[str, str] = field(default_factory=dict)  # engine tensor reshaping a node's value -> that node
+    unobservable: dict[str, str] = field(default_factory=dict)  # engine tensor inside a fused op, no FX node -> why
     # output -> executed (input, output) nodes and whether the use is transposed in parameter storage
     linear_nodes: dict[str, tuple[str, str, bool]] = field(default_factory=dict)
     storage_member_dims: dict[str, tuple[Dim, Dim]] = field(default_factory=dict)
@@ -1643,8 +1645,16 @@ class _Builder:
                 raise FrontendError(f"the builds trace differently at {n1.name}")
             self.current_stack = self.stack_of(n1)
             self.groups[n1.name] = group
+            first_op = len(self.g.ops)
             value = self.visit(n1)
             self.values[n1.name] = value
+            for op in self.g.ops[first_op:]:
+                # a layout step (reshape) keeps its input's entries, so the input's node measures it too (module
+                # conformance; not a node of its own, so not a `tensor_nodes` entry the P_eff probe reads)
+                source = (self.traced.tensor_nodes.get(op.inputs[0].name)
+                          or self.traced.layout_nodes.get(op.inputs[0].name)) if op.inputs else None
+                if op.kind == "reshape" and source is not None:
+                    self.traced.layout_nodes[op.output.name] = source
             if isinstance(value, Value) and value.tensor is not None:
                 self.traced.tensor_nodes[value.tensor.name] = n1.name
         self.current_stack = None
@@ -2059,6 +2069,7 @@ class _Builder:
         """Compose attention once for module and functional frontends. A key position extent that differs from
         the query's (cross-attention, appended positions) is the finite key count."""
         count = checked_key_count(n, query_axis, key_axis, query_sizes, key_sizes)
+        first_op = len(self.g.ops)
         scores = self.g.contract(q, k, over=over, name=prefix + "_scores", scale=self.factor(*scales), keys=keys,
                                  key_count=count)
         if count is not None and mask == "window":
@@ -2076,6 +2087,8 @@ class _Builder:
             self, n, Value(probs, []), dropout, training, "coordinate", prefix + "_probs_drop").tensor
         if attention_layout and any(rate != 0 for rate in dropout):
             probs.producer.attrs["attention_layout"] = True
+        for op in self.g.ops[first_op:]:
+            self.traced.unobservable[op.output.name] = f"internal to the fused attention {n.name}"
         return Value(self.g.attend(probs, v, output_name, key_count=count), axes), probs
 
     def attention_mask(self, n, value, query_sizes, key_sizes, *, true_means_visible, is_causal):
@@ -3093,6 +3106,7 @@ class _Builder:
                         inserted = True
             x = replace(x, tensor=self.g.expand(x.tensor, self.feat_dims(axes), n.name + suffix + "_shared"),
                         axes=axes)
+            self.traced.unobservable[x.tensor.name] = f"shared heads broadcast inside the attention {n.name}"
         return x
 
     def matmul(self, n, args) -> Value:

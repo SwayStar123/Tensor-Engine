@@ -736,10 +736,9 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 
 - **P0.10.2:** module conformance checks width/depth coefficients and detects incorrect init and depth factors. Tests:
   `tests/test_module_conformance.py`.
-  Release-model fixes: `-inf` masked scores are left out of the measured delta (their `-inf - -inf` was NaN; keys
-  entering / leaving a top-k selection are outside the delta, `SELECTION_FIXED`), `objective`-marked outputs enter the
-  measured loss (an indexer's parameters otherwise get no gradient), and `allow_unobservable=True` lists intermediates no
-  module node produces (fused SDPA internals, layout steps) in `result.unobservable` instead of raising (default: raises).
+  Release-model fixes: masked `-inf` scores leave the measured delta, top-k selections are held fixed through the
+  measured step (`SELECTION_FIXED`), `objective` outputs enter the measured loss, layout steps of fused attention are
+  measured, and `allow_unobservable=True` lists a fused op's internals (`Traced.unobservable`) in `result.unobservable`.
 
 - **Cloud wave 2, engine results** (2026-10-04/05):
   - **T8:** the desiderata solver (`desiderata.enforce` / `split`, accepted only if exact, else the pure order is kept and

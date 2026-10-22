@@ -262,6 +262,37 @@ def _argument(builder, node, args, index: int, key: str):
 
 # ----- the torch computation (layout: (batch, *dims, queries, keys)) ---------------------------------------------------
 
+class HeldSelection:
+    """While active, the i-th top-k `keymask` call of a pass reuses the selection the first pass drew for it (call
+    order), so a measured step holds the selection fixed as `SELECTION_FIXED` assumes. `rewind` starts the next pass."""
+    active: "HeldSelection | None" = None
+
+    def __init__(self):
+        self.masks, self.calls, self.first_pass = [], 0, None
+
+    def __enter__(self):
+        HeldSelection.active = self
+        return self
+
+    def __exit__(self, *exc):
+        HeldSelection.active = None
+
+    def rewind(self):
+        if self.first_pass is None:
+            self.first_pass = self.calls
+        elif self.calls != self.first_pass:
+            raise RuntimeError(f"a pass made {self.calls} top-k keymask calls, the first pass {self.first_pass}")
+        self.calls = 0
+
+    def mask(self, draw):
+        if self.calls == len(self.masks):
+            if self.first_pass is not None:
+                raise RuntimeError("a pass made more top-k keymask calls than the first pass")
+            self.masks.append(draw())
+        self.calls += 1
+        return self.masks[self.calls - 1]
+
+
 def visible(mode: str, Tq: int, Tk: int, count: int | None = None, block: int | None = None, selector=None,
             device=None):
     """The boolean visibility (broadcastable to (..., Tq, Tk)) of a keymask mode (see the module docstring)."""
@@ -273,10 +304,11 @@ def visible(mode: str, Tq: int, Tk: int, count: int | None = None, block: int | 
     if mode == "blocks":
         return k < torch.div(q, block, rounding_mode="floor")
     if mode == "topk":
-        finite = torch.isfinite(selector)
-        chosen = torch.zeros_like(finite)
-        top = selector.detach().topk(min(count, Tk), dim=-1).indices
-        return chosen.scatter(-1, top, True) & finite
+        def draw():
+            finite = torch.isfinite(selector)
+            top = selector.detach().topk(min(count, Tk), dim=-1).indices
+            return torch.zeros_like(finite).scatter(-1, top, True) & finite
+        return draw() if HeldSelection.active is None else HeldSelection.active.mask(draw)
     raise ValueError(f"unknown keymask mode {mode!r}")
 
 
