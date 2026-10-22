@@ -3,6 +3,39 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-22 — Split-skew calibration is scalar, not Adam-dependent
+
+Correction to “Prior CPU fixed-filter claim was not a shipped-path measurement” below: the replacement uses a
+six-seed scalar null/known-alternative calibration with separate calibration and held-out seed sets. A traced-model
+backward check shows that projection across all model parameters preserves the scalar statistic, but executes no
+optimizer update and observes no Adam state. Response/HAC estimators are exercised only on synthetic stateful
+processes; shipped fixed-filter response and covariance remain unmeasured.
+
+## 2026-10-22 — Prior CPU fixed-filter claim was not a shipped-path measurement
+
+Correction to “CPU fixed filters follow the centred response signatures” below: that probe discarded the rendered
+optimizer configuration, injected coordinate gradients without a model forward/backward, fixed Adam's betas, and
+imposed the batch scaling of its noise, force and epsilon. Its response and covariance powers were therefore
+construction properties, while its skew statistic was optimizer-independent. The replacement calibrates the skew
+statistic through traced-model backward passes on shipped slow-memory Adam and calibrates the common response/HAC
+slope estimator on stateful processes with known batch powers. It does not measure a shipped fixed-filter response:
+Muon and Lion parameterization remains intentionally undetermined without the response law being tested. The earlier
+probe neither confirms $B^{1/2}/B^0$ nor contradicts $B^{0.64}/B^{0.28}$.
+
+## 2026-10-22 — CPU fixed filters follow the centred response signatures
+
+On a traced depth-one MLP, controlled iid token gradients drove the shipped `EngineOptimizer` update path at
+$B=4,8,16,32$, three paired seeds, 128 burn-in and 512 measured steps. The normalized split diagnostic
+$E[d^2(m-m')]/s_B^3$ used centred exponential noise with known value $2/\sqrt B$; its fitted exponent was -0.521
+(seed range [-0.527, -0.511]) against -0.5. A Gaussian symmetric-noise calibration was zero within 0.025 and the
+known-skew alternative was 0.500 within 0.04 at $B=16$, separated from the null by more than 0.35. Paired-force
+stationary response and Bartlett integrated-covariance estimators were separately calibrated on a known linear
+response, iid noise and an AR(1) alternative. Adam measured response/covariance exponents +0.494/-0.015 (seed ranges
+[+0.491,+0.498]/[-0.089,+0.080]); fixed-filter Muon measured +0.490/+0.000
+([+0.465,+0.504]/[-0.033,+0.025]). Thus this CPU grid confirms the stated centred $B^{1/2}/B^0$ signatures and
+contradicts the $B^{0.64}/B^{0.28}$ signatures on this controlled regime. It does not prove the response law, cover
+state-dependent training noise, or replace the preregistered GPU test.
+
 ## 2026-10-22 — Same-estimator calibration leaves the Muon router contrast unresolved
 
 The calibration uses 512 independent ensembles per measurement: one shuffled numerator divided by an

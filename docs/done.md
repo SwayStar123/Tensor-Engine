@@ -1,4 +1,8 @@
 # Done
+- **P0.10.9 estimator calibration correction (2026-10-22).** The split-skew estimator has multi-seed scalar
+  null/alternative calibration and a traced-backward transport check; response/HAC estimators are exercised on
+  synthetic stateful processes.
+
 - **P0.10.8 capture laws and routed expert probes (2026-10-22).** Capture propagation now follows Sinkhorn and
   key-mask execution and conditionally follows delta-rule reads, routing, learned pooling and products under one
   explicit joint-independence law. Muon capture probes measure each expert only on its executed routed tokens.
