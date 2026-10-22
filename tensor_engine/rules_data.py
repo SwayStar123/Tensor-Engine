@@ -29,6 +29,7 @@ class LoadedRules:
     rules: dict[str, Rule]
     base_sizes: dict[str, int | float]
     derivation_rests_on: tuple[Stated, ...]
+    derivation_assumed: tuple[str, ...]
     provenance: dict[str, dict[str, tuple[str, ...]]]
     provenance_computed: bool
     provenance_requires: dict[str, tuple[str, ...]]
@@ -306,7 +307,8 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
             "provenance": {"computed": include_provenance, "method": "single-toggle ablation",
                            "stated_items": "global (not toggleable)",
                            "requires": requires},
-            "derivation_rests_on": rests_on, "numeric_scales": numeric_scales, "parameters": parameters}
+            "derivation_rests_on": rests_on, "derivation_assumed": list(derivation.assumed),
+            "numeric_scales": numeric_scales, "parameters": parameters}
 
 
 def _capture(c: Capture) -> dict:
@@ -445,6 +447,11 @@ def load_rules(data: Mapping) -> LoadedRules:
     used |= {axis for scale, _ in numeric_scales.values() for axis in scale.axes}
     sizes = _validate_base_sizes(data["base_sizes"], used)
     assumptions = tuple(Stated(item["name"], item["statement"]) for item in data["derivation_rests_on"])
+    raw_assumed = data["derivation_assumed"]
+    if (not isinstance(raw_assumed, list)
+            or any(not isinstance(item, str) or not item for item in raw_assumed)):
+        raise ValueError("derivation_assumed: expected a list of nonempty strings")
+    assumed = tuple(raw_assumed)
     metadata = data["provenance"]
     requires = {label: tuple(items) for label, items in metadata["requires"].items()}
-    return LoadedRules(result, sizes, assumptions, provenance, metadata["computed"], requires, numeric_scales)
+    return LoadedRules(result, sizes, assumptions, assumed, provenance, metadata["computed"], requires, numeric_scales)
