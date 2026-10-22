@@ -63,13 +63,17 @@ from experiments.xarch_adamg import AdamG
 from tensor_engine.model_zoo.torch_models import GPT
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "references" / "prodigy"))
-from prodigyopt import Prodigy  # noqa: E402  (the reference implementation)
+
+def data_root() -> Path:
+    return Path(os.environ.get("TE_DATA", ROOT / "data")).expanduser()
+
+def bases_root() -> Path:
+    return Path(os.environ.get("TE_BASES", ROOT / "results" / "xarch_bases")).expanduser()
 
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
-BASES = ROOT / "results" / "xarch_bases"      # pretrained GPT bases for the LoRA task
+BASES = bases_root()      # pretrained GPT bases for the LoRA task
 PRETRAINING = "mup"                           # the preset the bases are pretrained with (`xarch_pretrain`)
-TUNED = ("sp", "mup", "hyperp")
+TUNED = ("sp", "mup", "hyperp", "hyperp_spectral")
 LR_FREE = ("anytime", "dog", "dog-cos", "prodigy", "prodigy-cos", "eprodigy-cos", "adamg-cos", "adamg")
 POWERS = (2.0, 4.0, 8.0, 16.0)               # anytime averaging powers (r chosen on val)
 WARMUP = 0.05
@@ -86,7 +90,8 @@ if DEVICE == "cuda":
 class Images:
     """CIFAR-10 on the device, uint8. Splits: train (45000), val (5000, from the training set), test."""
 
-    def __init__(self, root=ROOT / "data", limit: int | None = None):
+    def __init__(self, root=None, limit: int | None = None):
+        root = data_root() if root is None else root
         folder = Path(root) / "cifar-10-batches-py"
         load = lambda f: pickle.load(open(folder / f, "rb"), encoding="bytes")  # noqa: E731
         parts = [load(f"data_batch_{i}") for i in range(1, 6)]
@@ -227,15 +232,21 @@ TASKS = {
 
 
 @functools.cache
+def trace_task(task_name: str, pretrained=None):
+    task = TASKS[task_name]
+    torch.manual_seed(0)
+    return trace(lambda w: task.build(w, 1), task.example, task.trace_widths, task.layouts, stacks=task.stacks,
+                 pretrained=pretrained, check=task.check)
+
+
+@functools.cache
 def engine(task_name: str, preset: str):
     """Trace the task's model (one block per stack, two widths) and derive the preset's rules. A pretrained task's
     frozen base is declared pretrained with the optimizer of the preset that pretrained it (`PRETRAINING`), so its
     init and grown part are the plain model's under that optimizer (`Graph.freeze(pretrained=...)`)."""
     task = TASKS[task_name]
     geometry = PRESETS[preset]
-    torch.manual_seed(0)
-    traced = trace(lambda w: task.build(w, 1), task.example, task.trace_widths, task.layouts, stacks=task.stacks,
-                   pretrained=PRESETS[PRETRAINING].optimizer if task.pretrained else None, check=task.check)
+    traced = trace_task(task_name, PRESETS[PRETRAINING].optimizer if task.pretrained else None)
     d = derive_for(traced.graph, geometry.optimizer)
     if d.issues:
         raise RuntimeError(f"{task_name} / {preset}: derivation issues {d.issues}")
@@ -284,11 +295,27 @@ class Arm:
         out = {}
         if isinstance(o, EngineOptimizer) and o.lr_free:
             out.update(angle=o.angle, t0=getattr(o, "t0", None), eta0=getattr(o, "eta0", None))
-        if isinstance(o, (Prodigy,)):
+        if o.__class__.__module__.split(".")[0] == "prodigyopt":
             out["d"] = o.param_groups[0]["d"]
         if isinstance(o, ScaledProdigy):
             out["d"] = o.d
         return out
+
+
+class SpectralSphereOptimizer(EngineOptimizer):
+    """Normalize matrix-sphere directions to radius / sqrt(min_fan) operator norm."""
+
+    def _direction(self, group, state, gradient):
+        if not (group["sphere"] and group["step"] == "normalized"):
+            return super()._direction(group, state, gradient)
+        if group["per"] != "matrix":
+            raise ValueError(f"{group.get('name', '')}: spectral counterfactual requires a matrix sphere")
+        rows = gradient.shape[0]
+        direction = group["transform"].execute(
+            gradient.reshape(rows, -1), state, state["t"], group["betas"], group["eps"]
+        )
+        target = state["radius"] / math.sqrt(min(direction.shape))
+        return direction * target / torch.linalg.matrix_norm(direction, ord=2).clamp_min(1e-12)
 
 
 def trainable(groups: list[dict]) -> list[dict]:
@@ -316,7 +343,7 @@ def make_arm(task: Task, method: str, width: int, depth: int, seed: int, lr: flo
               "adamg": None, "adamg-cos": None}.get(method, "hyperp")
     if preset is not None:
         traced, rules, geometry = engine(task.name, preset)
-        traced.init_(model, rules, width, depths)
+        traced.init_(model, rules, {"width": width, **depths})
     if task.pretrained:
         load_pretrained(model, width, depth, allow_random_base)   # after init_: the base is the pretrained one
     if model_hook is not None:
@@ -328,15 +355,22 @@ def make_arm(task: Task, method: str, width: int, depth: int, seed: int, lr: flo
         opt = torch.optim.AdamW(params, lr=lr, betas=(0.9, 0.99), eps=ADAM_EPS, weight_decay=wd)
         return Arm(model, opt, scaled_schedule(opt, cosine))
     if method == "mup":
-        groups = trainable(traced.param_groups(model, rules, width, lr, ADAM_EPS, depths, base_weight_decay=wd))
+        groups = trainable(traced.param_groups(model, rules, {"width": width, **depths}, lr, ADAM_EPS, base_weight_decay=wd))
         opt = torch.optim.AdamW(groups, betas=(0.9, 0.99))
         return Arm(model, opt, scaled_schedule(opt, cosine))
     if method == "eprodigy-cos":
-        groups = trainable(traced.param_groups(model, rules, width, 1.0, ADAM_EPS, depths))
+        groups = trainable(traced.param_groups(model, rules, {"width": width, **depths}, 1.0, ADAM_EPS))
         groups = [{"params": g["params"], "scale": g["lr"], "eps": ADAM_EPS} for g in groups]
         opt = ScaledProdigy(groups, lr=1.0)
         return Arm(model, opt, scaled_schedule(opt, lambda t, s: cosine(t, s, warmup=0)))
     if method in ("prodigy", "prodigy-cos"):
+        reference = ROOT / "references" / "prodigy"
+        if str(reference) not in sys.path:
+            sys.path.insert(0, str(reference))
+        try:
+            from prodigyopt import Prodigy
+        except ImportError as error:
+            raise ImportError(f"{method} requires references/prodigy (prodigyopt)") from error
         opt = Prodigy(params, lr=1.0, weight_decay=wd)
         factor = (lambda t, s: cosine(t, s, warmup=0)) if method == "prodigy-cos" else (lambda t, s: 1.0)
         return Arm(model, opt, scaled_schedule(opt, factor))
@@ -346,13 +380,14 @@ def make_arm(task: Task, method: str, width: int, depth: int, seed: int, lr: flo
         return Arm(model, opt, scaled_schedule(opt, factor))
 
     # engine sphere arms (HyperP geometry)
-    base_lr = lr if method == "hyperp" else 1.0
-    groups = trainable(traced.param_groups(model, rules, width, base_lr, SPHERE_EPS, depths,
+    base_lr = lr if method in ("hyperp", "hyperp_spectral") else 1.0
+    groups = trainable(traced.param_groups(model, rules, {"width": width, **depths}, base_lr, SPHERE_EPS,
                                            optimizer=geometry.optimizer))
     if groups_hook is not None:
         groups_hook(groups, model, method == "anytime")
-    if method == "hyperp":
-        opt = EngineOptimizer(groups)
+    if method in ("hyperp", "hyperp_spectral"):
+        cls = SpectralSphereOptimizer if method == "hyperp_spectral" else EngineOptimizer
+        opt = cls(groups)
         return Arm(model, opt, scaled_schedule(opt, cosine))
     if method == "anytime":
         opt = EngineOptimizer(groups, lr_free=True, anytime=True, average_power=POWERS)
@@ -414,9 +449,9 @@ def evaluate(task: Task, model, data, split: str) -> dict:
 
 def run(task_name: str, method: str, width: int, depth: int, seed: int, steps: int, lr: float | None = None,
         wd: float = 0.0, batch_size: int | None = None, allow_random_base: bool = False, data=None,
-        keep: list | None = None) -> dict:
+        keep: list | None = None, step_callback=None) -> dict:
     """Train one arm and evaluate it on val and test. Returns a JSON-able record (``keep``: a list the
-    trained model is appended to)."""
+    trained model is appended to). ``step_callback`` receives start, before-step, and after-step events."""
     task = TASKS[task_name]
     data = data or dataset(task.data)
     t_start = time.time()
@@ -427,6 +462,8 @@ def run(task_name: str, method: str, width: int, depth: int, seed: int, steps: i
     record = dict(task=task_name, method=method, width=width, depth=depth, seed=seed, steps=steps, lr=lr, wd=wd,
                   batch_size=bs, device=DEVICE)
     model.train()
+    if step_callback is not None:
+        step_callback("start", 0, arm, None)
     train_loss = []
     for t in range(steps):
         arm.schedule(t, steps)
@@ -437,7 +474,11 @@ def run(task_name: str, method: str, width: int, depth: int, seed: int, steps: i
             return record
         opt.zero_grad(set_to_none=True)
         loss.backward()
+        if step_callback is not None:
+            step_callback("before_step", t + 1, arm, inputs)
         opt.step()
+        if step_callback is not None:
+            step_callback("after_step", t + 1, arm, inputs)
         if t >= steps - max(1, steps // 20):
             train_loss.append(loss.item())
     record["train_loss"] = float(np.mean(train_loss))
@@ -461,7 +502,7 @@ def run(task_name: str, method: str, width: int, depth: int, seed: int, steps: i
 
 def key(r: dict) -> tuple:
     return (r["task"], r["method"], r["width"], r["depth"], r["seed"], r["steps"],
-            None if r.get("lr") is None else round(math.log2(r["lr"]), 3), r.get("wd", 0.0))
+            r.get("lr"), r.get("wd", 0.0))
 
 
 def load(paths) -> list[dict]:

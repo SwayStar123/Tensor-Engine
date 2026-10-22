@@ -217,7 +217,7 @@ class Norm(Primitive):
 
         def gradient(g):
             rows = ctx.numel(op.param.shape)
-            uses = sc.uses(op) * ctx.numel(op.output.dims) / rows     # claims.GAIN_PARAM_GRADIENT: sum over the copies too
+            uses = sc.uses(op, x) * ctx.numel(op.output.dims) / rows
             xhat = Stat(math.sqrt(r), kurt=x.kurt)
             multiplier = ctx.multiplier(op) * fixed_gain * map_derivative
             return GradientLaw(rows, dense_columns(1, uses, xhat), multiplier, g, uses, False, xhat,

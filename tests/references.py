@@ -89,6 +89,16 @@ MUON_SPECTRAL = {
     ("input", "muon_lr"): n("1/2"), ("hidden", "muon_lr"): ONE, ("output", "muon_lr"): n("-1/2"),
 }
 
+# Kimi K3 dimensions and Per-Head Muon rule (`docs/papers/kimi_k3.md:36-43`): the report gives 96 heads and width
+# 7,168; the pinned released configuration gives KDA head dimension 128. Neither states which fans the RMS multiplier reads.
+KIMI_K3_PER_HEAD_MUON = {"heads": 96, "head_dim": 128, "model_dim": 7168}
+
+# Kimi K2, QK-Clip's MLA assignments (`docs/papers/kimi_k2.md:22-32`). Values are shares of
+# log(gamma_h); zero means the shared parameter is deliberately unchanged.
+KIMI_K2_MLA_QK_CLIP = {
+    "q_nope": Fraction(1, 2), "k_nope": Fraction(1, 2), "q_rope": Fraction(1), "k_rope": Fraction(0),
+}
+
 KNOWN_DISAGREEMENTS = {
     ("U_MUP", "input", "unit_adam_lr"): (
         "u-muP scales the embedding LR by 1/sqrt(fan_out) based on sweeps, not theory. The "

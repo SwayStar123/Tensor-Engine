@@ -166,9 +166,11 @@ class Contract(Primitive):
 
         def passed(g, other, uses, fan_in):
             return replace(g, rms=abs(f) * other.rms * g.rms, abs_mean=None, kurt=3.0, rho=uses.mean, rho_across=uses.across,
-                           uses=uses, mixed=True, rows_sum_zero=False, inv_width=wishart_inv_width(g.inv_width, fan_in))
+                           uses=uses, mixed=True, rows_sum_zero=False, inv_width=wishart_inv_width(g.inv_width, fan_in),
+                           positions=uses.seq)
         return StepRule(lambda g: (passed(g, b, query_independent, sizes[0]),
-                                   passed(g, a, summed_to_zero if g.rows_sum_zero else key_independent, sizes[1])))
+                                   passed(g, a, summed_to_zero if g.rows_sum_zero else key_independent, sizes[1])),
+                        positions=queries)
 
     def limit(self, op, model, xs, layer, name):
         a, b = xs
