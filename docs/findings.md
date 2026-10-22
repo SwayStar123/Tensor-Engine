@@ -5,6 +5,7 @@ index of the dated entries. **The full entries are in [`findings_log.md`](findin
 verbatim. When code, docs or todo items cite "findings <date> '<title>'", that title is listed in the index below.
 
 - [mHC first-step copy deviations and residual-gate transient orders](findings_log.md#2026-10-23--mhc-first-step-copy-deviations-and-residual-gate-transient-orders)
+- [Product-onset coefficient is conditional](findings_log.md#2026-10-22--product-onset-coefficient-is-conditional)
 - [Smooth-map series use exact jets within an explicit budget](findings_log.md#2026-10-22--smooth-map-series-use-exact-jets-within-an-explicit-budget)
 - [A depth supremum is not a uniform lower coefficient](findings_log.md#2026-10-22--a-depth-supremum-is-not-a-uniform-lower-coefficient)
 - [Norm epsilon is exact; frontier fill remains diagnostic](findings_log.md#2026-10-22--norm-epsilon-is-exact-frontier-fill-remains-diagnostic)
@@ -407,7 +408,9 @@ before they are relied on.
     is the frozen layer-0 embedding and its pinned zero changes are not the predicted typical-layer stream. At finite
     width step 1 and the SGD deficit hold, while
     steps 2-4 carry an n^-1/2 transient (pre-registered slopes failed there; post hoc two-term fits place the onset at
-    step 2). The ~ln n onset for gradient-linear steps additionally uses a stated linearisation with undetermined λ.
+    step 2). For a verified scalar product saddle, a caller-supplied constant Jacobian conditionally gives the leading
+    crossing coefficient `d / ln(λ)`; amplitude and threshold leave an unknown O(1) intercept. The graph prerequisite
+    and Jacobian remain underived (2026-10-22).
   - The lr-free gap (+0.21 on 2026-10-03; +0.24 against tuned SP in the 2026-10-06 runs) is caused neither by the
     frozen base nor by A's init.
   - On the sphere, A's radius is a gauge for B's lr (exact symmetry, verified), and the sphere executor is not the

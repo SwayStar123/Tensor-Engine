@@ -14,6 +14,10 @@ gradient is now n^-3/2 at gradient step 0 against the engine's n^-1/2 at onset s
 (TP's side) and r^-0.6 at step 1; the step-1 `W_res` deviation plateaus (slope 0.00), supporting n^0. The finite `xh`
 deviation is r^-0.5 at steps 0, 1 and 2, so TP's step-1 order is reproduced but the n^0 at step 2 is not at these
 widths. The gate-gradient transient and `xh` orders remain open.
+## 2026-10-22 — Product-onset coefficient is conditional
+
+For a verified scalar product saddle, the supplied constant Jacobian gives `ln(λ)` and leading crossing coefficient
+`d / ln(λ)`; amplitude and threshold leave an unknown O(1) intercept. The noisy rank test calibrates only the detector.
 
 ## 2026-10-22 — Smooth-map series use exact jets within an explicit budget
 
@@ -25,6 +29,7 @@ denser maps reject with the operation, degree, gap, window, budget degree and nu
 
 For conditionally orthogonal gradient branches of unequal depth order, the uniform lower mean-square coefficient keeps
 only the dominant branch. The depth-one lift of a decaying branch is an upper bound, not an exact lower coefficient.
+
 ## 2026-10-22 — Norm epsilon is exact; frontier fill remains diagnostic
 
 For fixed-output norms, every epsilon radial term is retained at the order given by its series exponents, independent
@@ -81,6 +86,7 @@ $\sigma^{-1}(1-\beta)^{-1/2}$ and integrated covariance proportional to $(1-\bet
 this proves the conjectured mean-response exponent for $0\leq\kappa<1$. The $\kappa=1$ response is instead an order-one
 nonlinear Gaussian CDF expression. RMS and matrix maps still need uniform denominator or spectral control, so this
 instance does not justify inferring a response law from homogeneity.
+
 ## 2026-10-22 — Same-estimator calibration leaves the Muon router contrast unresolved
 
 The calibration uses 512 independent ensembles per measurement: one shuffled numerator divided by an
