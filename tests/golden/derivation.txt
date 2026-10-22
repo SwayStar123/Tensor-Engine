@@ -3019,7 +3019,7 @@ b_out  out              1           1         B D^-1           1         1   B D
   grad ln_attn0: n^-1
   grad embed: n^-1
   grad tokens: 1
-  issues=[]
+  issues=['degenerate: attend attn0 reads its head-specific score part scores0 below its trained scale on the ray width=1: the read (init / trained) n^(-1/2) vanishes there', 'degenerate: attend attn1 reads its head-specific score part scores1 below its trained scale on the ray width=1: the read (init / trained) n^(-1/2) vanishes there']
   factors={'scores0': n^-1, 'scores1': n^-1}
   coupled=[]
   joint_optimality_unchecked=[]
@@ -3355,7 +3355,7 @@ unembed   vocab x d_model             n^-1        1         B D^-1 n  -    n^-1 
   grad ln_attn0: n^-1
   grad embed: n^-1
   grad tokens: 1
-  issues=[]
+  issues=['degenerate: attend attn0 reads its head-specific score part scores0 below its trained scale on the ray width=1: the read (init / trained) n^(-1/2) vanishes there', 'degenerate: attend attn1 reads its head-specific score part scores1 below its trained scale on the ray width=1: the read (init / trained) n^(-1/2) vanishes there']
   factors={'scores0': n^-1, 'scores1': n^-1}
   coupled=[]
   joint_optimality_unchecked=[]
@@ -3691,7 +3691,7 @@ unembed   vocab x d_model             n^-1        1         B D^-1           n^-
   grad ln_attn0: n^-1
   grad embed: n^-1
   grad tokens: 1
-  issues=[]
+  issues=['degenerate: attend attn0 reads its head-specific score part scores0 below its trained scale on the ray width=1: the read (init / trained) n^(-1/2) vanishes there', 'degenerate: attend attn1 reads its head-specific score part scores1 below its trained scale on the ray width=1: the read (init / trained) n^(-1/2) vanishes there']
   factors={'scores0': n^-1, 'scores1': n^-1}
   coupled=[]
   joint_optimality_unchecked=[]
@@ -4027,7 +4027,7 @@ unembed   vocab x d_model             n^-1        1         undetermined (transf
   grad ln_attn0: n^-1
   grad embed: n^-1
   grad tokens: 1
-  issues=[]
+  issues=['degenerate: attend attn0 reads its head-specific score part scores0 below its trained scale on the ray width=1: the read (init / trained) n^(-1/2) vanishes there', 'degenerate: attend attn1 reads its head-specific score part scores1 below its trained scale on the ray width=1: the read (init / trained) n^(-1/2) vanishes there']
   factors={'scores0': n^-1, 'scores1': n^-1}
   coupled=[]
   joint_optimality_unchecked=[]
@@ -4363,7 +4363,7 @@ unembed   vocab x d_model             n^-1        1         undetermined (transf
   grad ln_attn0: n^-1
   grad embed: n^-1
   grad tokens: 1
-  issues=[]
+  issues=['degenerate: attend attn0 reads its head-specific score part scores0 below its trained scale on the ray width=1: the read (init / trained) n^(-1/2) vanishes there', 'degenerate: attend attn1 reads its head-specific score part scores1 below its trained scale on the ray width=1: the read (init / trained) n^(-1/2) vanishes there']
   factors={'scores0': n^-1, 'scores1': n^-1}
   coupled=[]
   joint_optimality_unchecked=[]
@@ -4699,7 +4699,7 @@ unembed   vocab x d_model             n^-1        1         B D^-1           n^-
   grad ln_attn0: n^(-1/2)
   grad embed: n^(-1/2)
   grad tokens: 1
-  issues=[]
+  issues=['degenerate: attend attn0 reads its head-specific score part scores0 below its trained scale on the ray width=1: the read (init / trained) n^(-1/2) vanishes there', 'degenerate: attend attn1 reads its head-specific score part scores1 below its trained scale on the ray width=1: the read (init / trained) n^(-1/2) vanishes there']
   factors={'scores0': n^-1, 'scores1': n^-1}
   coupled=[]
   joint_optimality_unchecked=[]
@@ -5035,7 +5035,7 @@ unembed   vocab x d_model             n^(-1/2)    1         B D^-1          -   
   grad ln_attn0: n^(-1/2)
   grad embed: n^(-1/2)
   grad tokens: 1
-  issues=[]
+  issues=['degenerate: attend attn0 reads its head-specific score part scores0 below its trained scale on the ray width=1: the read (init / trained) n^(-1/2) vanishes there', 'degenerate: attend attn1 reads its head-specific score part scores1 below its trained scale on the ray width=1: the read (init / trained) n^(-1/2) vanishes there']
   factors={'scores0': n^-1, 'scores1': n^-1}
   coupled=[]
   joint_optimality_unchecked=[]
@@ -5371,7 +5371,7 @@ unembed   vocab x d_model             n^(-1/2)    1         B D^-1 n^(-1/2)  n^(
   grad ln_attn0: n^(-1/2)
   grad embed: n^(-1/2)
   grad tokens: 1
-  issues=[]
+  issues=['degenerate: attend attn0 reads its head-specific score part scores0 below its trained scale on the ray width=1: the read (init / trained) n^(-1/2) vanishes there', 'degenerate: attend attn1 reads its head-specific score part scores1 below its trained scale on the ray width=1: the read (init / trained) n^(-1/2) vanishes there']
   factors={'scores0': n^-1, 'scores1': n^-1}
   coupled=[]
   joint_optimality_unchecked=[]
@@ -5707,7 +5707,7 @@ unembed   vocab x d_model             n^(-1/2)    1         undetermined (transf
   grad ln_attn0: n^(-1/2)
   grad embed: n^(-1/2)
   grad tokens: 1
-  issues=[]
+  issues=['degenerate: attend attn0 reads its head-specific score part scores0 below its trained scale on the ray width=1: the read (init / trained) n^(-1/2) vanishes there', 'degenerate: attend attn1 reads its head-specific score part scores1 below its trained scale on the ray width=1: the read (init / trained) n^(-1/2) vanishes there']
   factors={'scores0': n^-1, 'scores1': n^-1}
   coupled=[]
   joint_optimality_unchecked=[]
@@ -6043,7 +6043,7 @@ unembed   vocab x d_model             n^(-1/2)    1         undetermined (transf
   grad ln_attn0: n^(-1/2)
   grad embed: n^(-1/2)
   grad tokens: 1
-  issues=[]
+  issues=['degenerate: attend attn0 reads its head-specific score part scores0 below its trained scale on the ray width=1: the read (init / trained) n^(-1/2) vanishes there', 'degenerate: attend attn1 reads its head-specific score part scores1 below its trained scale on the ray width=1: the read (init / trained) n^(-1/2) vanishes there']
   factors={'scores0': n^-1, 'scores1': n^-1}
   coupled=[]
   joint_optimality_unchecked=[]
@@ -17268,7 +17268,7 @@ logit_scale  vocab                       1           1         B D^-1           
   grad embed: n^-1
   grad tokens: 1
   grad positions: 1
-  issues=[]
+  issues=['degenerate: attend attn reads its head-specific score part scores below its trained scale on the ray width=1: the read (init / trained) n^(-1/2) vanishes there']
   factors={'scores': n^-1, 'res_attn': L^-1, 'res_mlp': L^-1}
   coupled=[]
   joint_optimality_unchecked=[]
@@ -17575,7 +17575,7 @@ unembed    vocab x d_model             n^-1        1         B D^-1 n    -    n^
   grad embed: n^-1
   grad tokens: 1
   grad positions: 1
-  issues=[]
+  issues=['degenerate: attend attn reads its head-specific score part scores below its trained scale on the ray width=1: the read (init / trained) n^(-1/2) vanishes there']
   factors={'scores': n^-1, 'res_attn': L^-1, 'res_mlp': L^-1}
   coupled=[]
   joint_optimality_unchecked=[]
@@ -17882,7 +17882,7 @@ unembed    vocab x d_model             n^-1        1         B D^-1           n^
   grad embed: n^-1
   grad tokens: 1
   grad positions: 1
-  issues=[]
+  issues=['degenerate: attend attn reads its head-specific score part scores below its trained scale on the ray width=1: the read (init / trained) n^(-1/2) vanishes there']
   factors={'scores': n^-1, 'res_attn': L^-1, 'res_mlp': L^-1}
   coupled=[]
   joint_optimality_unchecked=[]
@@ -18189,7 +18189,7 @@ unembed    vocab x d_model             n^-1        1         undetermined (trans
   grad embed: n^-1
   grad tokens: 1
   grad positions: 1
-  issues=[]
+  issues=['degenerate: attend attn reads its head-specific score part scores below its trained scale on the ray width=1: the read (init / trained) n^(-1/2) vanishes there']
   factors={'scores': n^-1, 'res_attn': L^-1, 'res_mlp': L^-1}
   coupled=[]
   joint_optimality_unchecked=[]
@@ -18496,7 +18496,7 @@ unembed    vocab x d_model             n^-1        1         undetermined (trans
   grad embed: n^-1
   grad tokens: 1
   grad positions: 1
-  issues=[]
+  issues=['degenerate: attend attn reads its head-specific score part scores below its trained scale on the ray width=1: the read (init / trained) n^(-1/2) vanishes there']
   factors={'scores': n^-1, 'res_attn': L^-1, 'res_mlp': L^-1}
   coupled=[]
   joint_optimality_unchecked=[]
