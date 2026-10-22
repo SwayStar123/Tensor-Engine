@@ -850,5 +850,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 
 - **Finite-horizon trained Adam bounds** (2026-10-15): trained-stack matrix and gain paths and trained-attention entry bounds use the finite-horizon Cauchy–Schwarz maximum for `0 ≤ β₁ < 1` and `0 < β₂ < 1`.
 - **P0.11 paper-reference fixes (partial)** (2026-10-22): content-checked the repaired shallow-horizon citation and
-  CompleteP/Complete(d)P 9b note references, source-checked all six Complete(d)P schedule fields, and derived every
-  engine-side schedule value at test time.
+  CompleteP/Complete(d)P 9b note references, derived every engine-side schedule value at test time, and parsed
+  verbatim paper evidence (table cell or text) for 161 of 188 `PAPER_CLAIM_RECORDS` fields: all of the Complete(d)P
+  schedule and eps records and the transformer record except QK-norm, CompleteP (both alphas, branch scale), u-muP, both routers
+  (MoE fixed, Complete-muE), MSSP router init and LRs, four depth multipliers and two attention-logit scales.

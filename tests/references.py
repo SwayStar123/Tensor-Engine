@@ -7,6 +7,7 @@ A mismatch is a finding, not a failing engine: known ones are listed in
 Exponents are in width n (as Mono). Keys: (param_role, quantity).
 """
 from fractions import Fraction
+from typing import NamedTuple
 
 from tensor_engine import Mono
 
@@ -300,14 +301,181 @@ PAPER_CLAIM_RECORDS = {
         "DEPTH_COHERENCE_CLAIMS", "ATTENTION_LOGIT_SCALE", "ATTENTION_LOGIT_SCALE_HEADS",
     )
 }
+
+
+class Source(NamedTuple):
+    """A verbatim `quote` in `file`; `cell` selects one column of a table-row quote."""
+
+    file: str
+    quote: str
+    cell: int | None = None
+    variance: bool = False  # the cell states a variance, the record a standard deviation
+
+
+_CP = "docs/papers/completep.md"
+_CDP = "docs/papers/complete_d_p.md"
+_TP5 = "docs/papers/tp5.md"
+_UMUP = "docs/papers/u_mup.md"
+_MOE = "docs/papers/mup_moe.md"
+_MUE = "docs/papers/complete_mue.md"
+_MSSP = "docs/papers/moe_mss.md"
+_TP6 = "docs/papers/tp6.md"
+
+_CP_ROWS = {
+    "emb_init": r"| Emb. Init. Var. [183] | $\sigma_\text{base}^2$ | $\sigma_\text{base}^2$ | $\sigma_\text{base}^2$ |",
+    "emb_lr": r"| Emb. LR (AdamW) [186] | $\eta_\text{base}$ | $\eta_\text{base}$ | $\eta_\text{base}$ |",
+    "preln_init": r"| Pre-LN Init. Var. [190] | $\sigma_\text{base}^2$ | $\sigma_\text{base}^2$ | $\sigma_\text{base}^2$ |",
+    "hidden_init": r"| Hidden Init. Var. [197] | $\sigma_\text{base}^2$ | $\sigma_\text{base}^2\cdot m_N^{-1}$ | $\sigma_\text{base}^2\cdot m_N^{-1}$ |",
+    "hidden_wd": r"| Hidden WD (AdamW) [206] | $\lambda_\text{base}$ | $\lambda_\text{base}\cdot m_N$ | $\lambda_\text{base}\cdot m_N$ |",
+    "final_init": r"| Final-LN Init. Var. [217] | $\sigma_\text{base}^2$ | $\sigma_\text{base}^2$ | $\sigma_\text{base}^2$ |",
+    "final_lr": r"| Final-LN LR (AdamW) [220] | $\eta_\text{base}$ | $\eta_\text{base}$ | $\eta_\text{base}$ |",
+    "unemb_init": r"| Unemb. Init. Var. [224] | $\sigma_\text{base}^2$ | $\sigma_\text{base}^2$ | $\sigma_\text{base}^2$ |",
+    "unemb_lr": r"| Unemb. LR (AdamW) [227] | $\eta_\text{base}$ | $\eta_\text{base}$ | $\eta_\text{base}$ |",
+    "unemb_fwd": r"| Unemb. Fwd. [230] | $\mathbf X^L\mathbf W_\text{unemb}^\top$ | $\mathbf X^L\mathbf W_\text{unemb}^\top\cdot m_N^{-1}$ | $\mathbf X^L\mathbf W_\text{unemb}^\top\cdot m_N^{-1}$ |",
+    "emb_unemb_eps": r"| AdamW $\epsilon$ (Emb. & Unemb.) [237] | $\epsilon_\text{base}$ | $\epsilon_\text{base}\cdot m_N^{-1}$ | $\epsilon_\text{base}\cdot m_N^{-1}$ |",
+    "preln_lr": r"| Pre-LN LR | $\eta_\text{base}m_L^{\alpha-1}$ | $\eta_\text{base}$ (no depth dependence) | $\eta_\text{base}m_L^{-1/2}$ |",
+    "hidden_lr": r"| Hidden LR | $\eta_\text{base}m_N^{-1}m_L^{\alpha-1}$ | $\eta_\text{base}m_N^{-1}$ | $\eta_\text{base}m_N^{-1}m_L^{-1/2}$ |",
+    "bias_lr": r"| Hidden Bias LR | $\eta_\text{base}m_L^{\alpha-1}$ | $\eta_\text{base}$ | $\eta_\text{base}m_L^{-1/2}$ |",
+    "branch": r"| MHA residual multiplier | $m_L^{-\alpha}$ | $m_L^{-1}$ | $m_L^{-1/2}$ |",
+    "block_eps": r"| AdamW $\epsilon$ (residual blocks) | $\epsilon_\text{base}m_N^{-1}m_L^{-\alpha}$ | $\epsilon_\text{base}m_N^{-1}m_L^{-1}$ | $\epsilon_\text{base}m_N^{-1}m_L^{-1/2}$ |",
+}
+_CDP_ROWS = {
+    "emb_init": r"| Input Emb. [33] | (blank = $\sigma_\texttt{b}^2$) | (blank) | none |",
+    "hidden_init": r"| Hidden weights [34] | $\times m_N^{-1}$ | $\times m_N^{-1}$ | none |",
+    "unemb_init": r"| Unemb. Weights [37] | $\times m_N^{-2}$ | $\times m_N^{-2}$ | [$\times1$] |",
+    "emb_lr": r"| Input Emb. [40] | (blank) | (blank) | $\times\sqrt{m_B/m_D}$ | none |",
+    "hidden_lr": r"| Hidden weights [41] | $\times m_N^{-1}$ | $\times m_N^{-1}\times m_L^{\alpha-1}$ | same | none |",
+    "norm_lr": r"| Hidden biases/norm [42] | (blank) | $\times m_L^{\alpha-1}$ | same | none |",
+    "unemb_ln_lr": r"| Unemb. LN [43] | (blank) | (blank) | same | none |",
+    "unemb_lr": r"| Unemb. weights [44] | $\times m_N^{-1}$ | $\times m_N^{-1}$ | same | [$\times1$] |",
+    "hidden_eps": r"| Hidden weights/biases/norms [47] | $\times m_N^{-1}$ | $\times m_N^{-1}\times m_L^{-\alpha}$ | $\times\sqrt{m_D/m_B}$ | none |",
+    "emb_eps": r"| Input Emb. [49] | $\times m_N^{-1}$ | $\times m_N^{-1}$ | same | [$\times1$] |",
+    "out_eps": r"| Output weights/biases/norms [50] | (blank) | (blank) | same | none |",
+}
+_TP5_ROWS = {
+    "init": r"| Init. Var. | $\nicefrac1{\fanin}$ (same as SP) | **$\nicefrac1{\fanin^2}$** (SP: $\nicefrac1{\fanin}$) | $\nicefrac1{\fanin}$ (same as SP) |",
+    "sgd": r"| SGD LR | **$\fanout$** (SP: $1$) | **$\nicefrac1{\fanin}$** (SP: $1$) | $1$ (same as SP) |",
+    "adam": r"| Adam LR | $1$ (same as SP) | **$\nicefrac1{\fanin}$** (SP: $1$) | **$\nicefrac1{\fanin}$** (SP: $1$) |",
+}
+_UMUP_ROWS = {
+    "mult": r"| u-µP [s4:52] | parameter ($A_W$) (footnote †) | $1$ | $\frac1{\sqrt{\fanin}}$ | $\frac1{\fanin}$ (footnote ‡) | $\frac1{\sqrt{\depth}}$ (footnote *) |",
+    "lr": r"| u-µP [s4:56] | Adam LR ($C_W$) | $\eta\,\frac1{\sqrt{\fanout}}$ | $\eta\,\frac1{\sqrt{\fanin}}$ | $\eta$ | $\frac1{\sqrt{\depth}}$ |",
+}
+_MSSP_ROWS = {
+    "init": r"| Router (gating) Init. Std. | $N^{-1}$ \| **$0$** | $N^{-1/2}$ | $N^{-1/2}$ | main:692 |",
+    "sgd": r"| Router (gating) SGD LR | $N^{-1}$ | $MN^{-1}$ | $1$ | main:695 |",
+    "adam": r"| Router (gating) Adam LR | $N^{-1}$ | $N^{-1}$ | $N^{-1}$ | main:698 |",
+}
+_MUE_ROW = r"| Backbone width [383] | Router readout $W_\text{gate}$, $\rho_d=d/d_\star$ | -- | -- | $\rho_d^{-1/2}$ | $\rho_d^{-1}$ |"
+_TP6_ROW = r"| Depth-μP (SGD) | $a/\sqrt{\mathrm{depth}}$ | $\eta$ |"
+
+
+def _completep_sources(depth_cell):
+    """CompleteP Table 1 (cell 3 is its alpha column); depth-dependent rows read the alpha = 1 (cell 2) or 1/2 (cell 3) column."""
+    def table(row, variance=False):
+        return Source(_CP, _CP_ROWS[row], 3, variance)
+
+    def depth(row):
+        return Source(_CP, _CP_ROWS[row], depth_cell)
+
+    sources = {}
+    for name in ("ln_f", "b_ln_f"):
+        sources[(name, "init_std")] = table("final_init", True)
+        sources[(name, "lr")] = table("final_lr")
+    sources.update({
+        ("embed", "init_std"): table("emb_init", True), ("embed", "lr"): table("emb_lr"),
+        ("embed", "eps"): table("emb_unemb_eps"),
+        ("unembed", "init_std"): table("unemb_init", True), ("unembed", "multiplier"): table("unemb_fwd"),
+        ("unembed", "lr"): table("unemb_lr"), ("unembed", "eps"): table("emb_unemb_eps"),
+    })
+    for name in _COMPLETEP_PRE_LN:
+        sources[(name, "init_std")] = table("preln_init", True)
+        sources[(name, "lr")] = depth("preln_lr")
+    for name in _COMPLETEP_HIDDEN:
+        sources[(name, "init_std")] = table("hidden_init", True)
+        sources[(name, "lr")] = depth("hidden_lr")
+        sources[(name, "eps")] = depth("block_eps")
+        sources[(name, "weight_decay")] = table("hidden_wd")
+    for name in _COMPLETEP_HIDDEN_BIASES:
+        sources[(name, "lr")] = depth("bias_lr")
+    return sources
+
+
+def _complete_d_p_transformer_sources():
+    """Complete(d)P Table 1, mu-P column (cell 1): its width factors, which the Complete(d)P column only extends by depth."""
+    def cell(row, variance=False):
+        return Source(_CDP, _CDP_ROWS[row], 1, variance)
+
+    sources = {
+        ("embed", "adam_lr"): cell("emb_lr"), ("embed", "adam_eps"): cell("emb_eps"),
+        ("embed", "init_std"): cell("emb_init", True),
+        ("W_q0", "init_std"): cell("hidden_init", True),
+        ("ln_attn0", "adam_lr"): cell("norm_lr"), ("ln_attn0", "adam_eps"): cell("hidden_eps"),
+        ("ln_f", "adam_lr"): cell("unemb_ln_lr"), ("ln_f", "adam_eps"): cell("out_eps"),
+        ("unembed", "adam_lr"): cell("unemb_lr"), ("unembed", "adam_eps"): cell("out_eps"),
+        ("unembed", "init_std"): cell("unemb_init", True),
+    }
+    for name in ("W_q0", "W_o0", "W_down0"):
+        sources[(name, "adam_lr")] = cell("hidden_lr")
+        sources[(name, "adam_eps")] = cell("hidden_eps")
+    return sources
+
+
 PAPER_CLAIM_EVIDENCE = {
     name: {field: None for field in claims} for name, claims in PAPER_CLAIM_RECORDS.items()
 }
+PAPER_CLAIM_EVIDENCE["TP5_TABLE3"].update({
+    **{(role, "init_std"): Source(_TP5, _TP5_ROWS["init"], column, True) for role, column in (("output", 2), ("hidden", 3))},
+    **{(role, quantity): Source(_TP5, _TP5_ROWS[row], column)
+       for role, column in (("input", 1), ("bias", 1), ("output", 2), ("hidden", 3))
+       for quantity, row in (("sgd_lr", "sgd"), ("adam_lr", "adam"))},
+})
+PAPER_CLAIM_EVIDENCE["COMPLETE_D_P_EPS"].update({
+    ("input", "adam_eps"): Source(_CDP, _CDP_ROWS["emb_eps"], 1),
+    ("hidden", "adam_eps"): Source(_CDP, _CDP_ROWS["hidden_eps"], 1),
+    ("bias", "adam_eps"): Source(_CDP, _CDP_ROWS["hidden_eps"], 1),
+    ("output", "adam_eps"): Source(_CDP, _CDP_ROWS["out_eps"], 1),
+})
+PAPER_CLAIM_EVIDENCE["COMPLETEP_ALPHA_HALF"].update(_completep_sources(3))
+PAPER_CLAIM_EVIDENCE["COMPLETEP_ALPHA_ONE"].update(_completep_sources(2))
+PAPER_CLAIM_EVIDENCE["COMPLETEP_BRANCH_SCALE"].update({
+    Fraction(1, 2): Source(_CP, _CP_ROWS["branch"], 3), Fraction(1): Source(_CP, _CP_ROWS["branch"], 2),
+})
+PAPER_CLAIM_EVIDENCE["U_MUP"].update({
+    (role, quantity): Source(_UMUP, _UMUP_ROWS[row], column)
+    for role, column in (("input", 2), ("hidden", 3), ("output", 4))
+    for quantity, row in (("multiplier", "mult"), ("unit_adam_lr", "lr"))
+})
+PAPER_CLAIM_EVIDENCE["COMPLETE_D_P_TRANSFORMER"].update(_complete_d_p_transformer_sources())
+PAPER_CLAIM_EVIDENCE["MUP_MOE_ROUTER_FIXED"].update({
+    "init_std": Source(_MOE, r"$\mu$P: $1.0$ (green)", variance=True),
+    "multiplier": Source(_MOE, r"simpleP: $1.0$ (gray) $\mid$ $\mu$P: $1/d_\text{input}$ (green)"),
+    "adam_lr": Source(_MOE, r"$1.0$ (gray), same for simpleP and $\mu$P"),
+})
+PAPER_CLAIM_EVIDENCE["COMPLETE_MUE_ROUTER"].update({
+    "init_std": Source(_MUE, _MUE_ROW, 4), "multiplier": Source(_MUE, _MUE_ROW, 2), "adam_lr": Source(_MUE, _MUE_ROW, 5),
+})
+for _name, _cell in (("MSSP_ROUTER_REGIME_I", 1), ("MSSP_ROUTER_REGIME_III", 3)):
+    PAPER_CLAIM_EVIDENCE[_name].update({
+        quantity: Source(_MSSP, _MSSP_ROWS[row], _cell) for quantity, row in
+        (("init_std", "init"), ("sgd_lr", "sgd"), ("adam_lr", "adam"))
+    })
+PAPER_CLAIM_EVIDENCE["DEPTH_COHERENCE_CLAIMS"].update({
+    ("COMPLETEP", "multiplier"): Source(_CP, _CP_ROWS["branch"], 2),
+    ("DEPTH_MUP", "multiplier"): Source(_TP6, _TP6_ROW, 1),
+    ("BORDELON", "multiplier"): Source("docs/papers/depthwise.md", r"is fixed at $1/\sqrt L$"),
+    ("YAO_NFD", "multiplier"): Source(
+        "docs/papers/infinite_depth_dynamics.md", r"\bm h_\ell=\bm h_{\ell-1}+\frac1{\sqrt L}\bm a_\ell"),
+})
+PAPER_CLAIM_EVIDENCE["ATTENTION_LOGIT_SCALE"].update({
+    "TP5": Source(_TP5, r"Table 3 and $1/d$ attention"),
+    "U_MUP": Source(_UMUP, r"\alpha_\mathrm{attn}\,d_\mathrm{head}^{-1}"),
+})
 PAPER_CLAIM_EVIDENCE["COMPLETE_D_P_SCHEDULE"].update({
-    "lr": ("docs/papers/complete_d_p.md", r"**Learning rates** [tab:39-44]: base value $\eta_\texttt{b}$ for all five rows (multirow); batch/token factor $\times\sqrt{m_B/m_D}$ (multirow over all five rows)."),
-    "weight_decay": ("docs/papers/complete_d_p.md", r"**Weight decay** [tab:52-55]: base value $\lambda_\texttt{b}$ for the three rows (multirow); batch/token factor $\times\sqrt{m_B/m_D}$ (multirow over all three rows)."),
-    "one_minus_beta1": ("docs/papers/complete_d_p.md", r"**Adam momenta** [tab:58-59]: base value $(1-\beta_{1,\texttt b})$ and $(1-\beta_{2,\texttt b})$ in the base/$\mu$P columns; Complete(d)P factor $\times\frac{m_B}{m_D}$ on each."),
-    "one_minus_beta2": ("docs/papers/complete_d_p.md", r"**Adam momenta** [tab:58-59]: base value $(1-\beta_{1,\texttt b})$ and $(1-\beta_{2,\texttt b})$ in the base/$\mu$P columns; Complete(d)P factor $\times\frac{m_B}{m_D}$ on each."),
-    "eps": ("docs/papers/complete_d_p.md", r"**AdamW $\epsilon$** [tab:46-50]: base value $\epsilon_\texttt{b}$ for all four rows (multirow); batch/token factor $\times\sqrt{m_D/m_B}$ (multirow over all four rows)."),
-    "steps": ("docs/papers/complete_d_p.md", r"**Training iterations** $\propto\frac{m_D}{m_B}$ [tab:61]."),
+    "lr": Source(_CDP, r"**Learning rates** [tab:39-44]: base value $\eta_\texttt{b}$ for all five rows (multirow); batch/token factor $\times\sqrt{m_B/m_D}$ (multirow over all five rows)."),
+    "weight_decay": Source(_CDP, r"**Weight decay** [tab:52-55]: base value $\lambda_\texttt{b}$ for the three rows (multirow); batch/token factor $\times\sqrt{m_B/m_D}$ (multirow over all three rows)."),
+    "one_minus_beta1": Source(_CDP, r"**Adam momenta** [tab:58-59]: base value $(1-\beta_{1,\texttt b})$ and $(1-\beta_{2,\texttt b})$ in the base/$\mu$P columns; Complete(d)P factor $\times\frac{m_B}{m_D}$ on each."),
+    "one_minus_beta2": Source(_CDP, r"**Adam momenta** [tab:58-59]: base value $(1-\beta_{1,\texttt b})$ and $(1-\beta_{2,\texttt b})$ in the base/$\mu$P columns; Complete(d)P factor $\times\frac{m_B}{m_D}$ on each."),
+    "eps": Source(_CDP, r"**AdamW $\epsilon$** [tab:46-50]: base value $\epsilon_\texttt{b}$ for all four rows (multirow); batch/token factor $\times\sqrt{m_D/m_B}$ (multirow over all four rows)."),
+    "steps": Source(_CDP, r"**Training iterations** $\propto\frac{m_D}{m_B}$ [tab:61]."),
 })
