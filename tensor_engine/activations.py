@@ -33,7 +33,7 @@ from __future__ import annotations
 import importlib
 import math
 from dataclasses import dataclass
-from functools import lru_cache
+from functools import lru_cache, wraps
 from typing import Any, Callable
 
 import numpy as np
@@ -51,16 +51,53 @@ def _erf(x):
 
 # Kimi K3 Eq. 5: per-step retention is at least e^-5.
 DECAY_LOG_FLOOR = -5.0
+DECAY_FLOAT32_GAP = 2.0 ** -24
 
 
+@dataclass(frozen=True)
+class Float32Contraction:
+    """An executed cap whose non-NaN outputs retain a gap after conversion to float32."""
+    gap: float
+    execution_dtype = "float32"
+
+    def __post_init__(self):
+        if not 0.0 < self.gap < 1.0:
+            raise ValueError(f"float32 contraction gap must be between zero and one, got {self.gap}")
+
+    def cap(self, value):
+        import torch
+        one = torch.ones((), dtype=value.dtype, device=value.device)
+        source_predecessor = torch.nextafter(one, torch.zeros_like(one))
+        consumer_bound = torch.as_tensor(1.0 - self.gap, dtype=value.dtype, device=value.device)
+        return torch.minimum(value, torch.minimum(source_predecessor, consumer_bound))
+
+    def wrap(self, fn):
+        """Make the certificate part of execution rather than unchecked activation metadata."""
+        @wraps(fn)
+        def capped(x):
+            return self.cap(fn(x))
+        capped.float32_contraction = self
+        return capped
+
+
+DECAY_CONTRACTION = Float32Contraction(DECAY_FLOAT32_GAP)
+
+
+@DECAY_CONTRACTION.wrap
 def bounded_decay(x):
-    """Retention gate in [exp(DECAY_LOG_FLOOR), 1]."""
+    """Retention gate whose conversion to float32 remains below one."""
     import torch
     return torch.exp(DECAY_LOG_FLOOR * torch.sigmoid(x))
 
 
 def _bounded_decay_numpy(x):
-    return np.exp(DECAY_LOG_FLOOR / (1.0 + np.exp(-x)))
+    decay = np.exp(DECAY_LOG_FLOOR / (1.0 + np.exp(-x)))
+    one = np.ones((), dtype=decay.dtype)
+    source_predecessor = np.nextafter(one, np.zeros_like(one))
+    consumer_bound = np.asarray(1.0 - DECAY_FLOAT32_GAP, dtype=decay.dtype)
+    return np.minimum(decay, np.minimum(source_predecessor, consumer_bound))
+
+
 def sqrt_softplus(x):
     """sqrt(softplus(x)) = sqrt(log(1 + e^x)): DeepSeek-V4's router score (torch)."""
     import torch.nn.functional as F
@@ -100,10 +137,18 @@ class Activation:
     lipschitz_claim: str | None = None      # None: the shared ACT_LIPSCHITZ
     backward_claim: str | None = None       # None: the shared ACT_BACKWARD
     breakpoints: tuple[float, ...] = ()      # non-smooth input locations, for Gaussian quadrature
-    contraction_gap: bool = False            # bounded-input rule implies output <= 1 - c for some c > 0
     preserves_values: bool = False           # the executed activation returns its input unchanged
     strictly_positive: bool = False          # every finite executed output is positive
     gaussian_mean_nonzero: bool | None = None # exact property under a nondegenerate centred Gaussian
+
+    def __post_init__(self):
+        contraction = getattr(self.torch, "float32_contraction", None)
+        if contraction is not None and not isinstance(contraction, Float32Contraction):
+            raise TypeError("activation float32_contraction must be a Float32Contraction")
+
+    @property
+    def float32_contraction(self) -> Float32Contraction | None:
+        return getattr(self.torch, "float32_contraction", None)
 
 
 ACTIVATIONS: dict[str, Activation] = {
@@ -147,7 +192,8 @@ ACTIVATIONS: dict[str, Activation] = {
     "bounded_decay": Activation("bounded_input", bounded_decay, _bounded_decay_numpy,
                                 functions=("tensor_engine.activations.bounded_decay",),
                                 forward_claim="BOUNDED_DECAY_FORWARD", zero_at_zero=False,
-                                derivative_at_zero=-1.25 * math.exp(-2.5), gaussian_mean_nonzero=True),
+                                derivative_at_zero=-1.25 * math.exp(-2.5),
+                                gaussian_mean_nonzero=True),
     # router scores: positive, O(1) for an O(1) input (softplus 0 = log 2), Lipschitz 1 and 1/2; for a large input
     # softplus is linear and for a very negative one exponentially small, hence the O(1)-input requirement. Executed as
     # F.softplus (beta 1; x itself above its threshold 20, within e^-20 of log(1 + e^x))

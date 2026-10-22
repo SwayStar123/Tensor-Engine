@@ -302,7 +302,9 @@ three. By area:
   action on the deviation and its column sums times the mean (`fixed_sum_annihilation`). The full logit-Jacobian
   remains open; its fixed-iteration bound is the rule's stated hypothesis.
 - **Recurrence:** the scan's exact unrolling; the erasure's contraction (0 <= e beta, e beta |k|^2 <= 2); the state
-  bound; the readout's moment; the VJPs in q, v, k, beta, decay; short-conv window moments; the bounded decay gate.
+  bound; the readout's moment; the VJPs in q, v, k, beta, decay; short-conv window moments; the bounded-decay gate's
+  uncapped real core. The executor's branch-aware cap analytically preserves delta = 2^-24 through the scan's float32
+  cast for non-NaN inputs; targeted source-dtype, extreme and gradient tests cover execution, which is not modelled in Lean.
 - **Compression:** block softmax weights and derivative; the convex mean plus noise; the sink normalisation; key
   restriction and visible counts.
 - **DepthMix:** uniform weights at a zero query; the mean of uncorrelated sources; the spread of weights; the convex

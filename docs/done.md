@@ -1,4 +1,9 @@
 # Done
+- **P0.7.5 executed decay gap (2026-10-22).** A cap constructed with the shipped bounded-decay gate certifies
+  delta = 2^-24 after its float16, bfloat16, float32, or float64 output is cast to the scan's float32; targeted
+  recurrence tests cover finite extrema and infinities. Non-NaN certified gates reject growing delta-rule memory;
+  uncertified gates remain explicit unresolved assumptions.
+
 - **P0.5 mHC executed Sinkhorn bounds (2026-10-15, PR #22).** The engine carries simultaneous-axis Sinkhorn copy
   symmetry, derives and exports its inverse-composed-depth epsilon, and uses either that exponent or the
   width-constant positive-epsilon exponent in fixed-size copy propagation while rejecting conflicting consumers. Lean
