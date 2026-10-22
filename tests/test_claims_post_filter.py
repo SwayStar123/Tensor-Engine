@@ -4,6 +4,9 @@ import math
 import numpy as np
 import pytest
 import torch
+from numpy.polynomial.legendre import leggauss
+from scipy.integrate import quad
+from scipy.special import ndtr
 
 from tensor_engine import newton_schulz, walk
 from tensor_engine.calculus import Orthogonal
@@ -14,6 +17,47 @@ def _closed_moments(mu: float) -> tuple[float, float, float]:
         (1 - mu**2) ** p + (1 - mu) ** p * mu ** (2 * p) / (1 - mu**p)
         for p in (2, 3, 4)
     )
+
+
+def _gaussian_sign_mean(shift: float, scale: float) -> float:
+    def density(x: float) -> float:
+        return math.exp(-0.5 * (x / scale) ** 2) / (math.sqrt(2 * math.pi) * scale)
+
+    split = -shift
+    negative = quad(density, -math.inf, split, epsabs=1e-12)[0]
+    positive = quad(density, split, math.inf, epsabs=1e-12)[0]
+    return positive - negative
+
+
+def _sign_integrated_covariance(delta: float) -> float:
+    beta = 1 - delta
+    cutoff = math.ceil(math.log(1e-10) / math.log(beta))
+    nodes, weights = leggauss(256)
+    nodes = 8 * nodes
+    weights = 8 * weights
+    density = np.exp(-nodes**2 / 2) / math.sqrt(2 * math.pi)
+    correlations = beta ** np.arange(1, cutoff)
+    conditional_means = 2 * ndtr(
+        np.outer(nodes, correlations / np.sqrt(1 - correlations**2))
+    ) - 1
+    lag_covariances = (weights * density * np.sign(nodes)) @ conditional_means
+    return 1 + 2 * math.fsum(lag_covariances)
+
+
+def test_gaussian_sign_response_and_covariance_exponents():
+    deltas = np.array([2.0**-k for k in range(6, 11)])
+    scales = np.sqrt(deltas / (2 - deltas))
+    shifts = scales * 1e-3
+    susceptibilities = [
+        (_gaussian_sign_mean(shift, scale) - _gaussian_sign_mean(-shift, scale)) / (2 * shift)
+        for shift, scale in zip(shifts, scales)
+    ]
+    covariances = [_sign_integrated_covariance(delta) for delta in deltas]
+
+    susceptibility_exponent = np.polyfit(np.log(deltas), np.log(susceptibilities), 1)[0]
+    covariance_exponent = np.polyfit(np.log(deltas), np.log(covariances), 1)[0]
+    assert susceptibility_exponent == pytest.approx(-0.5, abs=2e-3)
+    assert covariance_exponent == pytest.approx(-1, abs=1e-2)
 
 
 @pytest.mark.parametrize("mu", [0.0, 0.5, 0.9, 0.99, 0.999])

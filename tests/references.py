@@ -89,6 +89,12 @@ MUON_SPECTRAL = {
     ("input", "muon_lr"): n("1/2"), ("hidden", "muon_lr"): ONE, ("output", "muon_lr"): n("-1/2"),
 }
 
+# Kimi K2, QK-Clip's MLA assignments (`docs/papers/kimi_k2.md:22-32`). Values are shares of
+# log(gamma_h); zero means the shared parameter is deliberately unchanged.
+KIMI_K2_MLA_QK_CLIP = {
+    "q_nope": Fraction(1, 2), "k_nope": Fraction(1, 2), "q_rope": Fraction(1), "k_rope": Fraction(0),
+}
+
 KNOWN_DISAGREEMENTS = {
     ("U_MUP", "input", "unit_adam_lr"): (
         "u-muP scales the embedding LR by 1/sqrt(fan_out) based on sweeps, not theory. The "
