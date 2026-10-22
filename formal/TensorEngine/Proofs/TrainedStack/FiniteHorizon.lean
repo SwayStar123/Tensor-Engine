@@ -2,26 +2,30 @@ import Mathlib.Analysis.Normed.Operator.Basic
 
 namespace TensorEngine.Rules.TrainedDeep
 
+
 section Block
 
-variable {E : Type} [SeminormedAddCommGroup E] [NormedSpace ℝ E]
+variable {X H Y : Type} [SeminormedAddCommGroup X] [NormedSpace ℝ X]
+  [SeminormedAddCommGroup H] [NormedSpace ℝ H]
+  [SeminormedAddCommGroup Y] [NormedSpace ℝ Y]
 
-def fhBlock (φ : E → E) (A Γ B : E →L[ℝ] E) (x : E) : E := B (φ (A (Γ x)))
+def fhBlock (φ : H → H) (A : X →L[ℝ] H) (Γ : X →L[ℝ] X)
+    (B : H →L[ℝ] Y) (x : X) : Y := B (φ (A (Γ x)))
 
 def finiteF (ρ K g0 uW ug : ℝ) : ℝ := ρ * (K + uW) ^ 2 * (g0 + ug)
 
 def finiteU (ρ K g0 uW ug : ℝ) : ℝ :=
   ρ * (uW * (2 * K + uW) * (g0 + ug) + K ^ 2 * ug)
 
-/-- A finite-horizon bound for a learned-gain block.  All map bounds are induced operator-norm
-    bounds; in particular they are neither entrywise nor Frobenius norms. -/
-theorem finite_block_bounds (φ : E → E) (A0 At Γ0 Γt B0 Bt : E →L[ℝ] E)
+/-- `F_T` and `U_T` bounds in induced operator norm. -/
+theorem finite_block_bounds (φ : H → H) (A0 At : X →L[ℝ] H)
+    (Γ0 Γt : X →L[ℝ] X) (B0 Bt : H →L[ℝ] Y)
     (ρ K g0 uW ug rL : ℝ) (hρ : 0 ≤ ρ) (hK : 0 ≤ K) (hg0 : 0 ≤ g0)
     (huW : 0 ≤ uW) (hug : 0 ≤ ug) (hr : 0 ≤ rL) (hr1 : rL ≤ 1)
     (hφ0 : φ 0 = 0) (hφ : ∀ x y, ‖φ x - φ y‖ ≤ ρ * ‖x - y‖)
     (hA0 : ‖A0‖ ≤ K) (hB0 : ‖B0‖ ≤ K) (hΓ0 : ‖Γ0‖ ≤ g0)
     (hdA : ‖At - A0‖ ≤ uW * rL) (hdB : ‖Bt - B0‖ ≤ uW * rL)
-    (hdΓ : ‖Γt - Γ0‖ ≤ ug * rL) (x : E) (hx : ‖x‖ ≤ 1) :
+    (hdΓ : ‖Γt - Γ0‖ ≤ ug * rL) (x : X) (hx : ‖x‖ ≤ 1) :
     ‖fhBlock φ At Γt Bt x‖ ≤ finiteF ρ K g0 uW ug ∧
     ‖fhBlock φ At Γt Bt x - fhBlock φ A0 Γ0 B0 x‖ ≤ finiteU ρ K g0 uW ug * rL := by
   have hAt : ‖At‖ ≤ K + uW := calc
@@ -36,7 +40,7 @@ theorem finite_block_bounds (φ : E → E) (A0 At Γ0 Γt B0 Bt : E →L[ℝ] E)
     ‖Γt‖ ≤ ‖Γt - Γ0‖ + ‖Γ0‖ := by simpa using norm_add_le (Γt - Γ0) Γ0
     _ ≤ ug * rL + g0 := add_le_add hdΓ hΓ0
     _ ≤ g0 + ug := by nlinarith
-  have phi_bound (z : E) : ‖φ z‖ ≤ ρ * ‖z‖ := by simpa [hφ0] using hφ z 0
+  have phi_bound (z : H) : ‖φ z‖ ≤ ρ * ‖z‖ := by simpa [hφ0] using hφ z 0
   have hΓx : ‖Γt x‖ ≤ (g0 + ug) * 1 :=
     (Γt.le_opNorm x).trans (mul_le_mul hΓt hx (norm_nonneg _) (by positivity))
   have hAx : ‖At (Γt x)‖ ≤ (K + uW) * ((g0 + ug) * 1) :=
@@ -79,50 +83,53 @@ theorem finite_block_bounds (φ : E → E) (A0 At Γ0 Γt B0 Bt : E →L[ℝ] E)
       _ = ρ * (uW * (2 * K + uW) * (g0 + ug) + K ^ 2 * ug) * rL := by ring
   exact ⟨by simpa [finiteF] using hsize, by simpa [finiteU] using hmove⟩
 
-/-- The scalar identity maps give a nondegenerate instance of the block hypotheses. -/
-theorem finite_block_witness : fhBlock id (1 : ℝ →L[ℝ] ℝ) (1 : ℝ →L[ℝ] ℝ) (1 : ℝ →L[ℝ] ℝ) 1 = 1 := by
-  rfl
-
-/-- At residual exponent alpha = 1, averaging `L` uniformly bounded branches gives a
-    depth-independent stream bound and the corresponding pairwise movement bound. -/
-theorem finite_stream_bounds (L : ℕ) (hL : 0 < L) (h0 h0' : E) (f f' : ℕ → E)
-    (F ET : ℝ) (hF : 0 ≤ F) (hE : ‖h0' - h0‖ ≤ ET)
-    (hf : ∀ l < L, ‖f l‖ ≤ F) (hf' : ∀ l < L, ‖f' l‖ ≤ F) :
+/-- Averaging bounded branches preserves their size and averages their movement. -/
+theorem finite_stream_bounds (L : ℕ) (hL : 0 < L) (h0 h0' : Y) (f f' : ℕ → Y)
+    (F U rL ET : ℝ) (hF : 0 ≤ F) (hU : 0 ≤ U) (hr : 0 ≤ rL)
+    (hE : ‖h0' - h0‖ ≤ ET) (hf' : ∀ l < L, ‖f' l‖ ≤ F)
+    (hfd : ∀ l < L, ‖f' l - f l‖ ≤ U * rL) :
     (∀ l ≤ L, ‖h0' + (L : ℝ)⁻¹ • ∑ j ∈ Finset.range l, f' j‖ ≤ ‖h0‖ + ET + F) ∧
     (∀ l ≤ L, ‖(h0' + (L : ℝ)⁻¹ • ∑ j ∈ Finset.range l, f' j) -
-      (h0 + (L : ℝ)⁻¹ • ∑ j ∈ Finset.range l, f j)‖ ≤ ET + 2 * F) := by
-  have hsum (g : ℕ → E) (hg : ∀ j < L, ‖g j‖ ≤ F) (l : ℕ) (hl : l ≤ L) :
-      ‖(L : ℝ)⁻¹ • ∑ j ∈ Finset.range l, g j‖ ≤ F := by
+      (h0 + (L : ℝ)⁻¹ • ∑ j ∈ Finset.range l, f j)‖ ≤ ET + U * rL) := by
+  have hsum (g : ℕ → Y) (C : ℝ) (hC : 0 ≤ C) (hg : ∀ j < L, ‖g j‖ ≤ C) (l : ℕ) (hl : l ≤ L) :
+      ‖(L : ℝ)⁻¹ • ∑ j ∈ Finset.range l, g j‖ ≤ C := by
     rw [norm_smul, Real.norm_eq_abs, abs_inv, abs_of_pos (by exact_mod_cast hL)]
     calc
       (L : ℝ)⁻¹ * ‖∑ j ∈ Finset.range l, g j‖ ≤ (L : ℝ)⁻¹ * ∑ j ∈ Finset.range l, ‖g j‖ := by
         gcongr
         exact norm_sum_le _ _
-      _ ≤ (L : ℝ)⁻¹ * (l * F) := by
+      _ ≤ (L : ℝ)⁻¹ * (l * C) := by
         gcongr
         simpa using Finset.sum_le_sum fun j hj => hg j (lt_of_lt_of_le (Finset.mem_range.1 hj) hl)
-      _ ≤ F := by
+      _ ≤ C := by
         rw [inv_mul_le_iff₀ (by exact_mod_cast hL)]
         have hl' : (l : ℝ) ≤ L := by exact_mod_cast hl
-        nlinarith
+        exact mul_le_mul_of_nonneg_right hl' hC
   refine ⟨fun l hl => ?_, fun l hl => ?_⟩
   · calc
       _ ≤ ‖h0'‖ + ‖(L : ℝ)⁻¹ • ∑ j ∈ Finset.range l, f' j‖ := norm_add_le _ _
       _ ≤ (‖h0‖ + ET) + F := by
         gcongr
         exact (norm_le_norm_add_norm_sub' h0' h0).trans (add_le_add le_rfl hE)
-        exact hsum f' hf' l hl
+        exact hsum f' F hF hf' l hl
       _ = ‖h0‖ + ET + F := by ring
   · rw [show (h0' + (L : ℝ)⁻¹ • ∑ j ∈ Finset.range l, f' j) -
         (h0 + (L : ℝ)⁻¹ • ∑ j ∈ Finset.range l, f j) =
-        (h0' - h0) + ((L : ℝ)⁻¹ • ∑ j ∈ Finset.range l, f' j) -
-          ((L : ℝ)⁻¹ • ∑ j ∈ Finset.range l, f j) by abel]
-    calc
-      _ ≤ ‖h0' - h0‖ + ‖(L : ℝ)⁻¹ • ∑ j ∈ Finset.range l, f' j‖ +
-          ‖(L : ℝ)⁻¹ • ∑ j ∈ Finset.range l, f j‖ := by
-        exact (norm_sub_le _ _).trans (add_le_add (norm_add_le _ _) le_rfl)
-      _ ≤ ET + F + F := add_le_add (add_le_add hE (hsum f' hf' l hl)) (hsum f hf l hl)
-      _ = ET + 2 * F := by ring
+        (h0' - h0) + (L : ℝ)⁻¹ • ∑ j ∈ Finset.range l, (f' j - f j) by
+          rw [Finset.sum_sub_distrib, smul_sub]
+          abel]
+    exact (norm_add_le _ _).trans (add_le_add hE (hsum (fun j => f' j - f j) (U * rL) (mul_nonneg hU hr) hfd l hl))
+
+/-- The block bounds supply both branch hypotheses of the stream theorem. -/
+theorem finite_block_stream_bounds (L : ℕ) (hL : 0 < L) (h0 h0' : Y)
+    (f f' : ℕ → Y) (F U rL ET : ℝ) (hF : 0 ≤ F) (hU : 0 ≤ U)
+    (hr : 0 ≤ rL) (hE : ‖h0' - h0‖ ≤ ET)
+    (hb : ∀ l < L, ‖f' l‖ ≤ F ∧ ‖f' l - f l‖ ≤ U * rL) :
+    (∀ l ≤ L, ‖h0' + (L : ℝ)⁻¹ • ∑ j ∈ Finset.range l, f' j‖ ≤ ‖h0‖ + ET + F) ∧
+    (∀ l ≤ L, ‖(h0' + (L : ℝ)⁻¹ • ∑ j ∈ Finset.range l, f' j) -
+      (h0 + (L : ℝ)⁻¹ • ∑ j ∈ Finset.range l, f j)‖ ≤ ET + U * rL) :=
+  finite_stream_bounds L hL h0 h0' f f' F U rL ET hF hU hr hE
+    (fun l hl => (hb l hl).1) (fun l hl => (hb l hl).2)
 
 end Block
 

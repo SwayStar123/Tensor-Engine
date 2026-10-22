@@ -1,13 +1,23 @@
-"""Finite-horizon learned-gain block claim."""
+from pathlib import Path
 
 from tensor_engine.claims import trained_stack
 
 
-def test_finite_horizon_claim_records_constants_and_scope():
-    claim = trained_stack.FINITE_HORIZON_GAIN_BLOCK
-    assert "F_T=rho(K+u_W)^2(g0+u_g)" in claim.statement
-    assert "U_T=rho[u_W(2K+u_W)(g0+u_g)+K^2u_g]" in claim.statement
-    assert "induced operator norms, not RMS or Frobenius norms" in claim.statement
-    assert "Muon and SGD require separate finite-horizon update bounds" in claim.statement
-    assert "Rules.TrainedDeep.finite_block_bounds" in trained_stack.EXTRA_THEOREMS
-    assert "Rules.TrainedDeep.finite_stream_bounds" in trained_stack.EXTRA_THEOREMS
+ROOT = Path(__file__).parents[1]
+
+
+def test_generated_claim_states_composed_stream_inequalities():
+    generated = (ROOT / "formal/TensorEngine/Generated/TrainedStack.lean").read_text()
+    proposition = generated.split("def finite_horizon_gain_block_identity", 1)[1]
+    assert "‖f' l‖ ≤ F ∧ ‖f' l - f l‖ ≤ U * rL" in proposition
+    assert "≤ ‖h0‖ + ET + F" in proposition
+    assert "≤ ET + U * rL" in proposition
+    assert "ET + 2 * F" not in proposition
+
+
+def test_generated_proof_applies_composition_theorem():
+    proof = (ROOT / "formal/TensorEngine/Proofs/TrainedStack.lean").read_text()
+    body = proof.split("theorem finite_horizon_gain_block_identity_holds", 1)[1]
+    assert "Rules.TrainedDeep.finite_block_stream_bounds" in body
+    assert "rfl" not in body.split("end TensorEngine", 1)[0]
+    assert "Rules.TrainedDeep.finite_block_stream_bounds" in trained_stack.EXTRA_THEOREMS

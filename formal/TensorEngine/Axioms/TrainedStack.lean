@@ -164,6 +164,6 @@ namespace TensorEngine
 #print axioms Rules.TrainedDeep.TfWitness.tf_half_conditional_bound
 #print axioms Rules.TrainedDeep.finite_block_bounds
 #print axioms Rules.TrainedDeep.finite_stream_bounds
-#print axioms Rules.TrainedDeep.finite_block_witness
+#print axioms Rules.TrainedDeep.finite_block_stream_bounds
 
 end TensorEngine
