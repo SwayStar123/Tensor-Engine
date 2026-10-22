@@ -123,6 +123,24 @@ def scaled(stat: Stat, factor: float) -> Stat:
     return replace(stat, rms=abs(factor) * stat.rms, abs_mean=abs(factor) * stat.abs)
 
 
+def table_scaled(sc: "StepContext", stat: Stat, table: np.ndarray) -> Stat:
+    """Statistics of ``table * x`` under the stated exchangeable-coordinate law, by exact finite-table quadrature."""
+    power = float(np.mean(table ** 2))
+    fourth = float(np.mean(table ** 4))
+    absolute = float(np.mean(np.abs(table)))
+    if power == 0:
+        return Stat(0.0)
+    uses = sc.uses_of(stat)
+    gram = np.mean(table[:, None, :] * table[None, :, :], axis=2) / power
+    within = uses.within * gram
+    across = uses.across * float(np.mean(gram))
+    spread = None if uses.spread_within is None else uses.spread_within * gram ** 2
+    transformed = Uses(within, across, spread, uses.spread_across * float(np.mean(gram ** 2)))
+    return replace(stat, rms=stat.rms * math.sqrt(power), abs_mean=stat.abs * absolute,
+                   kurt=stat.kurt * fourth / power ** 2, rho=mean_offdiagonal(within),
+                   rho_across=across, uses=transformed)
+
+
 def mixed_gaussian(g: Stat, ms: float, fan_in: float | None = None) -> Stat:
     """The gradient after a random linear map (a sum over many independent terms): Gaussian of mean square ``ms``, the
     correlations of the uses kept (the same matrix acts on every use), and now a random Jacobian. ``fan_in``: the map's

@@ -551,7 +551,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     1. **Graph equals model.** The default trace-time differential check is done (P0.10.1; `docs/done.md`). Open:
        exact feature slices and indexed parameter views. Unsupported physical
        operations reject regardless of `check`; supported exponent-only channel operations require `check=False` until executable.
-       Derive covariance constants for correlated permutations and table multipliers.
+       Derive joint covariance constants for correlated permutation branches. Fixed-table multiplier moments and
+       first-step use covariances are derived by exact finite-table quadrature.
        Remove opt-outs after exact execution is supported.
        Batch-position L2 is explicitly rejected; support requires batch/position reduction-size rules in the IR.
        Selection first-step coefficients explicitly reject; support requires sparse gradient moments.

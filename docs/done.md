@@ -1,4 +1,8 @@
 # Done
+- **P0.10.1 fixed-table multiplier constants (2026-10-22).** Recorded finite tables now give exact RMS, absolute and
+  fourth moments and transform first-step use covariances in both forward and backward rules; correlated permutation
+  branches remain open.
+
 - **P0.5 mHC executed Sinkhorn bounds (2026-10-15, PR #22).** The engine carries simultaneous-axis Sinkhorn copy
   symmetry, derives and exports its inverse-composed-depth epsilon, and uses either that exponent or the
   width-constant positive-epsilon exponent in fixed-size copy propagation while rejecting conflicting consumers. Lean
