@@ -1,7 +1,9 @@
+import json
+
 import pytest
 import torch
 
-from experiments.damping_observation import DampingObservation, DampingObserver, validate_damping_history
+from experiments.damping_observation import DampingObservation, DampingObserver, damping_history_json, validate_damping_history
 from tensor_engine import ADAM
 from tensor_engine.torch_optim import EngineOptimizer
 
@@ -134,3 +136,48 @@ def test_history_validation_accepts_real_observations_from_every_step():
 
     validate_damping_history(history, ["weight"], 2)
     assert [step["weight"].ratio for step in history] == pytest.approx([1.0, 2.0])
+
+
+@pytest.mark.parametrize(
+    "observation,match",
+    [
+        (DampingObservation("observed", -0.5, 1), "step 1, parameter group 'a': negative ratio"),
+        (DampingObservation("observed", 0.5, 0), "step 1, parameter group 'a': entries 0 is not a positive integer"),
+        (DampingObservation("observed", 0.5, -2), "entries -2 is not a positive integer"),
+        (DampingObservation("observed", 0.5, 1.5), "entries 1.5 is not a positive integer"),
+        (DampingObservation("observed", 0.5, True), "entries True is not a positive integer"),
+    ],
+)
+def test_history_validation_rejects_invalid_ratio_or_entries(observation, match):
+    with pytest.raises(RuntimeError, match=match):
+        validate_damping_history([{"a": observation}], ["a"], 1)
+
+
+@pytest.mark.parametrize(
+    "ratio,expected",
+    [(0.999999, "epsilon_dominant"), (1.0, "boundary"), (1.000001, "gradient_dominant"),
+     (0.0, "epsilon_dominant")],
+)
+def test_preregistered_boundary_classes(ratio, expected):
+    observation = DampingObservation("observed", ratio, 1)
+    validate_damping_history([{"a": observation}], ["a"], 1)
+    assert observation.classification == expected
+
+
+def test_history_json_round_trips_status_ratio_entries_and_classification_per_group_and_step():
+    history = [
+        {"low": DampingObservation("observed", 0.5, 3), "edge": DampingObservation("observed", 1.0, 2),
+         "high": DampingObservation("observed", 4.0, 1), "off": DampingObservation("inactive"),
+         "other": DampingObservation("not_observable"), "zero": DampingObservation("not_evaluated", entries=5)},
+    ]
+
+    loaded = json.loads(json.dumps(damping_history_json(history)))
+
+    assert loaded == [{
+        "low": {"status": "observed", "ratio": 0.5, "entries": 3, "classification": "epsilon_dominant"},
+        "edge": {"status": "observed", "ratio": 1.0, "entries": 2, "classification": "boundary"},
+        "high": {"status": "observed", "ratio": 4.0, "entries": 1, "classification": "gradient_dominant"},
+        "off": {"status": "inactive", "ratio": None, "entries": 0, "classification": "NOT_EVALUATED"},
+        "other": {"status": "not_observable", "ratio": None, "entries": 0, "classification": "NOT_EVALUATED"},
+        "zero": {"status": "not_evaluated", "ratio": None, "entries": 5, "classification": "NOT_EVALUATED"},
+    }]

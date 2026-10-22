@@ -258,13 +258,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
         trained network is not addressed, and the hypothesis of `sign_coherent_actions` (engine finding 6) stays an
         assumption for a backprop-trained network beyond the TP step.
       - Open:
-        - shared-weight diagnostics: compute the joint gradient of all uses; single-use probes are done (`docs/done.md`);
-          integrate the joint-use check in tensor_engine/frontend.py.
-        - derive the forward and roles-swapped backward P_eff coherence laws from supported structural rules and
-          explicit assumptions; shape counts and finite-size probes do not determine them;
+        - derive forward and roles-swapped coherence laws from structural rules and explicit assumptions; the Gaussian
+          block model is swap-symmetric, and graph provenance for its covariances is still absent;
         - gradient directions that change between steps / EMA mixing acting as a larger P_eff (still a hypothesis);
-        - tied embedding / head and shared QK: uses with DIFFERENT structure (lookup vs read) are not in the model (its
-          uses share one covariance); the same machinery with stacked uses;
+        - distinct-structure shared uses are diagnosed jointly but remain outside the population model;
         - reconcile w = P_eff γ² / S_qq (the summed gradient entry is √P_eff times the test use's own contribution)
           with the batch axis of `sde.py` (P2.13): the identity is exact in the model;
         - see `docs/research/moment_calculus.md` (unverified: reuse statistics, tied-readout self channel);
@@ -425,12 +422,11 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     small and noisy to reproduce it. It needs the GPU bases: decompose its output change per coordinate and check
     outlier coordinates / the last MLP's activation scale (if it is a coordinate effect it is an RMS-over-coordinates
     artefact, not a rate), and the last hidden layer's scale (u) at the end of pretraining;
-  - SGD / damped onset: `onset.orders` predicts no fixed-step onset; a linearised recurrence predicts
-    ~½ ln n / ln λ steps (findings 2026-10-12). Open: λ (the near-saddle growth per step) from theory; Adam's eps
-    rule tracks the training gradient, so a
-    zero-init parameter's deficient first gradients are damping-dominated once the deficit exceeds eps's constant:
-    decide whether eps should track the smallest gradient the step must stay sign-like for; the observed SGD
-    finite-width onsets are descriptive only: a calibrated test needs a null for the censored crossing-time distribution;
+  - SGD / damped onset: a math helper gives the conditional leading log-width coefficient for an explicit scalar
+    deficit and supplied zero-diagonal two-factor Jacobian (findings 2026-10-22). Open: derive product-pair structure
+    and its Jacobian from graph rules before attaching this prediction to `onset.orders`; extend to block Jacobians;
+    calibrate shipped-path SGD crossings, including the undetermined amplitude/threshold intercept. The required O(1)
+    derivatives remain task statistics;
   - Adam / Muon finite-width validation remains open: calibrate an Adam curve detector on separate seeds, test
     removed/sign-flipped/step-shuffled/time-shifted nulls, validate the proposed 1/k transient on held-out seeds,
     derive the absent relative correction of a nonzero LLN moment, and validate Muon. TP RMS truncation handles only

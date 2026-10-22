@@ -2,13 +2,23 @@
 - **P0.10.1 Sinkhorn forward response (2026-10-22).** Lean proves the executed cross-ratio identity and output-floor pointwise lower bound; replica forward reads remain conditional on stated first-update cross-ratio nondegeneracy. The executed backward/VJP lower bound remains open.
 - **P0.5 damping observation and preregistration (2026-10-22).** An opt-in observer records each active Adam group's
   `sqrt(v_hat) / eps` from executed state (zero epsilon: not evaluated) with a history validator; the
-  damping-history protocol is committed. Runner wiring and execution remain open.
+  damping-history protocol is committed. Runner wiring and execution remain open. The validator also rejects negative
+  ratios and non-positive-integer entries; the history JSON carries each record's status.
+
+- **P0.9 conditional scalar-product onset (2026-10-22).** An explicit-deficit math helper computes the leading
+  log-width coefficient from a supplied zero-diagonal two-factor Jacobian; deterministic and noisy-recurrence tests
+  validate the coefficient and detector. Epsilon remains at the training-gradient scale because sign-like transient
+  steps are not a general requirement.
+
 - **P0.3 depth-uniform certificates (2026-10-22).** Retained depth-decaying terms uniformly, recorded finite-depth
   dominance thresholds, and added conditional-centering provenance under its stated moment and symmetry assumption.
   DeepTransformerAdam now certifies 19/29 targets; `mu[W_o]` fails its Adam-epsilon bracket at an allowed box corner.
 
 - **P0.3 init-positivity survey tool (2026-10-22).** The direction-aware survey shares the report classifier and the
   frontier suite's case matrix; it fails on unknown, excluded, or issue-bearing cases. The full audit remains open.
+
+- **P0.7.3 shared-weight diagnostic (2026-10-15).** Shared dense and lookup uses report joint and per-use P_eff with a
+  gradient-energy decomposition including κ_G, checked against autograd and a dense one-hot oracle.
 - **P0.6 JUPITER bundle (2026-10-22).** `experiments/p06_jupiter.py` packages the LoRA radius, HyperP drift (with
   the `sphere_step_rank` probe and a spectral-normalisation counterfactual), DeepSeek-V4 transfer and mHC grown-gate
   coherence (`mhc_grown_coherence`) runs as sharded, resumable task lists for the release harness; collect validates
