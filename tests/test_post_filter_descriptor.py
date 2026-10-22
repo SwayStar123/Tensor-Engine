@@ -64,7 +64,7 @@ def test_every_calculus_transform_and_combinator_derives_post_filter_normalisati
         assert chain.normalises_after_filter(param, geometry) is _probe_normalises(transform), transform
 
     def assigned(transform, manifold):
-        return Assignment([(lambda _: True, Chain(transform), manifold)], "probe")
+        return Assignment([(lambda _param, _geometry: True, Chain(transform), manifold)], "probe")
 
     descriptor_cases = [
         (assigned(Identity(), None), Identity(), False),

@@ -482,7 +482,7 @@ class Tape:
                     derivative_roles[linear] = "independent" if i == linear else "linear"
                 batch = series_smooth(pull, [x.value for x in inputs] + [stacked],
                                       derivative_degrees + [1], shift=shift, roles=derivative_roles,
-                                      window=BACKWARD_WINDOW, all_orders=True,
+                                      window=WINDOW, all_orders=True,
                                       like=likes + [stacked.terms[0].coef])
                 for k, (eg, _, pg, source_origin) in enumerate(parts):
                     for e, term in batch.terms.items():

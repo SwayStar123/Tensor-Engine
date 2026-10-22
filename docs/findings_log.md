@@ -66,6 +66,13 @@ endpoints' 95% Monte Carlo brackets were [+0.257, +0.330] and [+0.251, +0.299], 
 run: Adam is consistent with the null, while Muon and therefore
 the general aligned-premise question remain open at this calibration resolution.
 
+## 2026-10-22 — Per-block UnitRMS reads the transform domain's fans
+
+For a full-rank orthogonal block with `r` rows and `c` columns, RMS is `1 / sqrt(max(r, c))`, so UnitRMS multiplies
+each block by `gamma sqrt(max(r, c))`. K3 states per-head orthogonalisation but not which fans its RMS multiplier uses;
+the engine's transform-domain rule uses each head block. Its released 96 by 128 by 7168 projection shape makes
+the alternative full-matrix coefficient larger by `sqrt(12288 / 7168) = sqrt(12 / 7)`, about 1.31.
+
 ## 2026-10-22 — Delta-rule capture law requires joint score/value independence
 
 Correction to the entry below: a delta-rule read inherits the averaged value law only under the explicit joint
