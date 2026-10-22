@@ -3,6 +3,26 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-22 — Reverse mode must retain the forward series window
+
+A reverse window narrower than the represented forward series silently removed valid subleading parameter gradients.
+Reverse mode now retains the full series window; the fixed-batch fading drop-path correction therefore reaches gradients
+and SGD updates throughout the supported `-1/2 <= e < 0` range.
+
+## 2026-10-22 — Fading drop-path support is bounded by the series window
+
+The typical fixed-batch per-example correction is order `r^(2e)` for every `e < 0`, but the shipped TP series retains
+only orders within one power of the leading term. It therefore supports `-1/2 <= e < 0` and explicitly rejects
+`e < -1/2`; fading coordinate masks remain open because their growing trial count needs an aggregate limit.
+
+## 2026-10-22 — Fading fixed-batch drop-path has a typical correction at twice the noise exponent
+
+If the dropout noise ratio is `rho = c r^e`, `e < 0`, its drop probability is
+`p = rho^2 / (1 + rho^2)`. Each of a fixed number of per-example masks is therefore `1 + rho^2` with probability
+`1 - p`, and zero otherwise: the typical correction is order `r^(2e)`, while the rare deviation has probability and
+L1 order `r^(2e)`, L2 order `r^e`, and vanishes in probability. The shipped TP limit now represents that exact typical
+path. A growing collection of coordinate masks can instead have Poisson or LLN aggregates and remains unsupported.
+
 ## 2026-10-16 — mHC Sinkhorn reads are unknown under the copy-deviation rules
 
 With the mixing contracting the streams' deviation, the mixing-logit gate and bias carry no depth exponent, so the

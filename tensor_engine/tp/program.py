@@ -18,8 +18,8 @@ function.
 
 Scope and approximations (each one says where a mismatch with finite width could come from):
 * width -> infinity at fixed batch, positions, depth and number of steps (TP's limit);
-* backward passes and updates use leading orders (the limit of the gradient and of the update), except a normaliser's
-  input gradient, its exact derivative at the full series (`Tape.smooth`'s ``radial``);
+* backward passes retain the represented series window; a normaliser uses its exact derivative at the full series
+  (`Tape.smooth`'s ``radial``);
 * moments are their LLN limits; their r^-1/2 fluctuations are dropped, except that a moment whose LLN limit is
   exactly zero and whose output has fixed dimension (the logits of a muP head, a LoRA's A x with the rank fixed) is
   kept as its fluctuation: a sampled Gaussian term of the series (`series.bilinear`), shared by every later use.
