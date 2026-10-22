@@ -103,11 +103,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      ~3k lines) and in the norm programs;
    - attention step 2 beyond the proved frozen, single-head S = 2 case: general S, multiple heads and a trained
      embedding;
-   - singular-Gram batches: repeated-input outputs are done for Adam and Muon (T3); Adam has only a conditional transfer
-     for arbitrary trained-network observables, so its concrete repeated-tanh empirical-average corollary remains open.
-     Weighted SGD has an unequal-weight execution test. Also open: dependent distinct inputs, B > d with distinct inputs
-     (the forward pivots at later steps), and Muon with unequal multiplicities (needs sample-indexed losses throughout
-     MuonBatch). ReLU remains excluded: `KinksOK` fails for repeated inputs;
+   - singular-Gram batches: repeated-input outputs are done for Adam and Muon (T3), and Adam's five selectable trained
+     quantities and mixed-time degree-one empirical averages now transfer (`adam_batch_dedup_quantities`,
+     `adam_batch_tanh_repeated_avg`). Still open: unequal-multiplicity weighted Adam/Muon and weighted SGD;
+     dependent distinct inputs and B > d (later forward pivots). ReLU remains excluded (`KinksOK` fails);
    - a Lean statement of the rank-r onset (zero-init B behind A x, r fixed; NETSOR⊤ assumes growing dims). The exact
      structural analysis and stated-approximation predictions are implemented (`onset.orders`, findings 2026-10-12,
      checked against every parameter and non-stream tensor row);

@@ -65,6 +65,7 @@ theorem dedup_tanh_repeat {B' m : ℕ} (hm : 0 < m) (hB' : 0 < B') (ys : ℕ →
     push_cast
     field_simp
 
+
 section Limit
 
 variable {B' m : ℕ} (hm : 0 < m) (hB' : 0 < B') {ys : ℕ → ℝ} {xs : ℕ → Fin d → ℝ} {η β₁ β₂ ε : ℝ} (T : ℕ)
@@ -105,6 +106,56 @@ theorem tanh_repeat_out_limit {t b : ℕ} (ht : t ≤ T) (hb : b < m * B') :
   have hD := dedup_tanh_repeat hm hB' ys xs η β₁ β₂ ε
   have hle : B' ≤ m * B' := Nat.le_mul_of_pos_left B' hm
   exact hD.toConst hle T t hb (adam_out_limit hreg hRS ht hb')
+
+/-- **Every degree-one pseudo-Lipschitz empirical average of the executed repeated-batch quantities has the
+    distinct-batch limit.** The selected sample `u` in the distinct batch is represented by sample `m * u` in the
+    repeated batch. -/
+theorem tanh_repeat_avg_limit {D : ℕ} (sel : Fin D → Fin 5 × ℕ × ℕ)
+    (hsel : ∀ e, (sel e).2.1 ≤ T) (hselB : ∀ e, (sel e).2.2 < B')
+    {f : (Fin D → ℝ) → ℝ} {L : ℝ} (hf : Limits.PseudoLipschitz f L 1) :
+    ToConst (M := K (m * B') d T + 1)
+      (fun n Ws => (∑ i, f fun e => netQ
+        (tanhCfg (m * B') (Nat.mul_pos hm hB') (fun b => ys (b / m)) (fun b => xs (b / m)) η β₁ β₂ ε)
+        T Ws (sel e).1 (sel e).2.1 (m * (sel e).2.2) i) / n)
+      (∫ ξ, f (fun e => trainQ (tanhCfg B' hB' ys xs η β₁ β₂ ε) (sel e).1 (sel e).2.1 (sel e).2.2
+        (uStar (tanhCfg B' hB' ys xs η β₁ β₂ ε) T (Fstar (tanhCfg B' hB' ys xs η β₁ β₂ ε) T)
+          (Gstar (tanhCfg B' hB' ys xs η β₁ β₂ ε) T) ξ)
+        (zStar (tanhCfg B' hB' ys xs η β₁ β₂ ε) T (Fstar (tanhCfg B' hB' ys xs η β₁ β₂ ε) T)
+          (Gstar (tanhCfg B' hB' ys xs η β₁ β₂ ε) T) ξ)) ∂(stdPi (K B' d T))) := by
+  let c := tanhCfg (m * B') (Nat.mul_pos hm hB') (fun b => ys (b / m)) (fun b => xs (b / m)) η β₁ β₂ ε
+  let c' := tanhCfg B' hB' ys xs η β₁ β₂ ε
+  have hreg := reg_tanhCfg (B := B') (hB := hB') (ys := ys) (xs := xs) (η := η) (β₁ := β₁) hβ₂ hβ₂' hε
+  have hp := gram_pivots_tanhCfg (hB := hB') (ys := ys) (xs := xs) (η := η) (β₁ := β₁) T hys hβ₂ hβ₂' hε hη hβ₁ hβ₁' hK
+  have hRS := rankStable_of_pivots hreg T (outerPL_star T hreg).1 (outerPL_star T hreg).2
+    (fun t ht b hb => (hp t ht b hb).2)
+  have hD : Dedup c c' (fun b => b / m) := dedup_tanh_repeat hm hB' ys xs η β₁ β₂ ε
+  have hle : B' ≤ m * B' := Nat.le_mul_of_pos_left B' hm
+  let F : ∀ n, (ℕ → Net n d) → ℝ := fun n S =>
+    (∑ i, f fun e => netQState c' (S (sel e).2.1) (sel e).1 (sel e).2.2 i) / n
+  have hlim : ToConst (M := K c'.B d T + 1) (fun n Ws => F n (fun t => run c' (init c' T Ws) t))
+      (∫ ξ, f (fun e => trainQ c' (sel e).1 (sel e).2.1 (sel e).2.2
+        (uStar c' T (Fstar c' T) (Gstar c' T) ξ) (zStar c' T (Fstar c' T) (Gstar c' T) ξ)) ∂(stdPi (K c'.B d T))) := by
+    simpa [F, netQ, c'] using adam_net_avg_limit hreg hRS sel hsel hselB hf
+  have htransfer := hD.trajectory_toConst hle T F hlim
+  refine fun δ hδ => (htransfer δ hδ).congr' (Eventually.of_forall fun n => ?_)
+  congr 1
+  ext Ws
+  simp only [Set.mem_setOf_eq, F, c, c']
+  have havg : (∑ i, f fun e => netQState c'
+      (run c (init c T Ws) (sel e).2.1) (sel e).1 (sel e).2.2 i) / n =
+      (∑ i, f fun e => netQ c T Ws (sel e).1 (sel e).2.1 (m * (sel e).2.2) i) / n := by
+    congr 2
+    funext i
+    congr 1
+    funext e
+    unfold netQ
+    have hs : (m * (sel e).2.2) / m = (sel e).2.2 := by
+      rw [Nat.mul_comm]
+      exact Nat.mul_div_left _ hm
+    simpa only [hs] using hD.netQState_eq (run c (init c T Ws) (sel e).2.1)
+      ((Nat.mul_lt_mul_left hm).2 (hselB e)) (by simp [c, c', tanhCfg, hs]) (sel e).1 i
+  rw [havg]
+  rfl
 
 end Limit
 
