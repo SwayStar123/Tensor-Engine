@@ -84,10 +84,6 @@ theorem hasDerivAt_normCdf (x : ℝ) : HasDerivAt normCdf (normPdf x) x := by
 lemma continuous_normCdf : Continuous normCdf :=
   continuous_iff_continuousAt.mpr fun x => (hasDerivAt_normCdf x).continuousAt
 
-lemma differentiable_normCdf : Differentiable ℝ normCdf := fun x => (hasDerivAt_normCdf x).differentiableAt
-
-lemma measurable_normCdf : Measurable normCdf := continuous_normCdf.measurable
-
 lemma strictMono_normCdf : StrictMono normCdf :=
   strictMono_of_hasDerivAt_pos hasDerivAt_normCdf normPdf_pos
 
@@ -97,9 +93,6 @@ lemma normCdf_le_one (x : ℝ) : normCdf x ≤ 1 := cdf_le_one _ x
 
 lemma normCdf_pos (x : ℝ) : 0 < normCdf x :=
   lt_of_le_of_lt (normCdf_nonneg (x - 1)) (strictMono_normCdf (by linarith))
-
-lemma normCdf_lt_one (x : ℝ) : normCdf x < 1 :=
-  lt_of_lt_of_le (strictMono_normCdf (by linarith : x < x + 1)) (normCdf_le_one (x + 1))
 
 lemma tendsto_normCdf_atTop : Filter.Tendsto normCdf Filter.atTop (nhds 1) := tendsto_cdf_atTop _
 
@@ -131,8 +124,5 @@ lemma normCdf_neg (x : ℝ) : normCdf (-x) = 1 - normCdf x := by
 lemma normCdf_zero : normCdf 0 = 1 / 2 := by
   have := normCdf_add_neg 0
   rw [neg_zero] at this; linarith
-
-lemma one_half_le_normCdf {x : ℝ} (hx : 0 ≤ x) : 1 / 2 ≤ normCdf x := by
-  rw [← normCdf_zero]; exact strictMono_normCdf.monotone hx
 
 end TensorEngine.Gelu

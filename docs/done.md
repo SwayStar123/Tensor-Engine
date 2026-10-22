@@ -496,6 +496,9 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
     test modules (beba616).
   - Deferred items and follow-ups: todo P0.9.
 
+- **P0.9 LC1 leftovers (2026-10-22).** Removed 87 unused Lean declarations from the deferred program,
+  GELU/CDF, wave-1, T13 and T14 modules (-489 source lines); all affected importers rebuild.
+
 - **P0.9 maintenance follow-ups (2026-10-11).** Shared the behaviour/rulecheck op grid and pre-norm test scaffolding;
   finished the T2/S7 test cleanup; moved the model zoo into `tensor_engine.model_zoo`; centralized claim exports and
   Gaussian quadrature; moved transform execution onto transforms while preserving torch-free imports; and made
