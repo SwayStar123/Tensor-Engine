@@ -731,3 +731,9 @@ def test_a_norms_learned_weight_is_a_gate_like_a_gain_and_a_bare_or_frozen_norm_
     assert _inner_norm_roles()["norm.weight"].gates == ()
     assert _inner_norm_roles(affine=False)["a.weight"].gates == ()
     assert _inner_norm_roles(trainable=False)["a.weight"].gates == ()
+
+
+def test_a_normalised_residuals_step_is_a_gate_and_an_unnormalised_residual_has_none():
+    from tests.test_primitives import _stream_graph
+    assert parameter_roles(_stream_graph(normalized=True))["W_block"].gates == ("step",)
+    assert parameter_roles(_stream_graph(normalized=False))["W_block"].gates == ()

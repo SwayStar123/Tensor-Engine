@@ -341,7 +341,9 @@ def parameter_roles(graph: Graph) -> dict[str, ParamRole]:
     Gates: trainable groups feeding the factor operand of a multiplicative primitive (`multiplicative_inputs`), and
     the trainable parameter of an op that scales its own inputs (`parameter_multiplied_inputs`: a norm weight, a
     gain, a lerp weight, a normalised residual's step), for every group upstream of the scaled operand (nearest
-    factor on each path) that reaches a stream write or output. A frozen factor is no gate.
+    factor on each path) that reaches a stream write or output. A frozen factor is no gate; a plain linear / conv
+    weight is a path, not a gate; a depth read's query weights stream tensors (the depth stack, the partial sum), which
+    the upstream search does not cross, so it gates nothing.
     """
     structure = _RoleStructure(graph)
     geometry = param_geometry(graph)

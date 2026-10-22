@@ -3,7 +3,9 @@
   (geometry, stream side, primitive paths to each stream write or output, the structure feeding the last projection
   before a write; embeddings keep their input encoding; stream axes apart from other axes, heads and experts not told
   apart) and the trainable groups gating a group's output: factor operands of multiplicative primitives and the own
-  parameter of norms, gains, lerps and a normalised residual (`parameter_multiplied_inputs`), transitive to the stream.
+  parameter of norms, gains, lerps, a normalised residual (`parameter_multiplied_inputs`), transitive
+  to the stream; a plain linear / conv weight is a path, not a gate, and a depth read's query
+  (weights over stream tensors) gates nothing.
   Stream axes are `s` (decided by the base-size scalings the user declares), other axes `o`.
 
 - **P0.6 JUPITER bundle (2026-10-22).** `experiments/p06_jupiter.py` packages the LoRA radius, HyperP drift (with

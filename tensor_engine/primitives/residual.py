@@ -170,7 +170,7 @@ class Residual(Primitive):
         return (1,) if _normalized(op) else ()
 
     def parameter_multiplied_inputs(self, op):
-        return (1,) if op.param is not None else ()      # only a normalised residual has a parameter: its step
+        return (1,) if _normalized(op) else ()
 
     def own_through(self, op, ins, fwd, scales, ctx):
         stream, branch = ins
