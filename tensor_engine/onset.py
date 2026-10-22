@@ -18,6 +18,7 @@ Used by `solve.derive` (kept free of the LP / witness machinery, see `nondegener
 from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
+import math
 from typing import Callable, Iterable
 
 from .assumptions import GradientScale, Propagation, Stated
@@ -42,8 +43,36 @@ TRANSIENT_PROPAGATION = Stated(
 LOGARITHMIC_ONSET = Stated(
     "linearised logarithmic onset",
     "An onset after a number of steps growing with width is inferred by linearising the near-saddle recurrence; "
-    "its growth factor is not derived.",
+    "for an aligned zero-init product, its growth factor is 1 + learning rate times partner scale times "
+    "backpropagated-gradient scale, with those scales constant over the linearised regime.",
 )
+
+
+@dataclass(frozen=True)
+class LogarithmicOnset:
+    """Linearised crossing-time prediction; ``growth_factor`` is rounded to a float."""
+    deficit: float
+    growth_factor: float
+    steps: float
+
+
+def linearized_growth_factor(learning_rate: float, partner_scale: float,
+                             backpropagated_gradient_scale: float) -> float:
+    """Conditional growth factor for positive, constant local scales in common coordinates."""
+    return 1.0 + _linearized_growth_increment(
+        learning_rate, partner_scale, backpropagated_gradient_scale)
+
+
+def _linearized_growth_increment(learning_rate: float, partner_scale: float,
+                                 backpropagated_gradient_scale: float) -> float:
+    values = (learning_rate, partner_scale, backpropagated_gradient_scale)
+    if not all(math.isfinite(value) and value > 0 for value in values):
+        raise ValueError("linearised onset requires positive finite learning rate, partner scale, and "
+                         "backpropagated-gradient scale")
+    increment = learning_rate * partner_scale * backpropagated_gradient_scale
+    if not math.isfinite(increment) or increment <= 0:
+        raise ValueError("linearised onset growth increment must be positive and finite")
+    return increment
 
 
 def _stream_ops(graph: Graph) -> dict[str, list[Op]]:
@@ -284,6 +313,31 @@ class Orders:
         while k > 1 and steps[k - 2][name] == claim:
             k -= 1
         return k
+
+    def logarithmic_onset(self, quantity: str, name: str, width: float, learning_rate: float,
+                          partner_scale: float, backpropagated_gradient_scale: float) -> LogarithmicOnset:
+        """Report the linearised onset when ``name`` retains a width deficit after every fixed step.
+
+        This is conditional on aligned product dynamics and constant local scales; base constants are supplied rather
+        than fitted by the theory-only engine. A fixed-step onset or a non-width deficit is an explicit error.
+        """
+        if width <= 1 or not math.isfinite(width):
+            raise ValueError("linearised onset requires a finite width greater than one")
+        if self.first(quantity, name) is not None:
+            raise ValueError(f"{quantity} {name} reaches its steady order at a fixed step")
+        current = getattr(self, quantity)[-1][name]
+        steady = self.steady[quantity][name]
+        if current is None or steady is None:
+            raise ValueError(f"{quantity} {name} has no finite transient and steady orders")
+        difference = steady - current
+        other = {axis: power for axis, power in difference.powers if axis != "width" and power}
+        deficit = float(difference.get("width"))
+        if deficit <= 0 or other:
+            raise ValueError(f"{quantity} {name} does not have a positive width-only deficit: {difference}")
+        increment = _linearized_growth_increment(learning_rate, partner_scale, backpropagated_gradient_scale)
+        log_growth = math.log1p(increment)
+        growth = 1.0 + increment
+        return LogarithmicOnset(deficit, growth, deficit * math.log(width) / log_growth)
 
 
 def _step_order(optimizer, param, geometry, mu: Mono, g: Mono | None, training: Mono, peak: Mono,
