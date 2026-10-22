@@ -1,6 +1,6 @@
 /- Deterministic tested-use pairing for a gradient summed over positions. -/
 import TensorEngine.Generated.PositionPairing
-import TensorEngine.Proofs.AdamPositions.General
+import TensorEngine.Proofs.AdamPositions.Witness
 
 open scoped BigOperators
 open MeasureTheory ProbabilityTheory
@@ -290,5 +290,14 @@ theorem gaussian_fixed_delta_pairing_zero_identity_holds : gaussian_fixed_delta_
       rw [mul_pow, hsqrt]
       ring
     _ ≤ _ := h
+
+theorem gaussian_fixed_delta_witness_identity_holds : gaussian_fixed_delta_witness_identity := by
+  intro n s hn hs
+  have h := gaussian_fixed_delta_pairing_zero_identity_holds n 1 (fun _ ↦ 1)
+    (fun r k omega ↦ AdamPositions.noise n 1 r k omega) s
+    (AdamPositions.noise_stdNoise n 1) hs (by simp)
+  constructor
+  · positivity
+  · simpa using h
 
 end TensorEngine

@@ -13,5 +13,6 @@ namespace TensorEngine
 #print axioms positive_part_square_jensen_identity_holds
 #print axioms gaussian_fixed_delta_pairing_identity_holds
 #print axioms gaussian_fixed_delta_pairing_zero_identity_holds
+#print axioms gaussian_fixed_delta_witness_identity_holds
 
 end TensorEngine

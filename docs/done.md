@@ -1,4 +1,7 @@
 # Done
+- **P0.3 fixed-delta non-vacuity (2026-10-22).** An explicit nonzero row on the finite product-Gaussian space has a
+  strictly positive zero-damping coherence lower bound; random-delta P2 and Paley–Zygmund P3 remain open.
+
 - **P0.3 fixed-delta Gaussian pairing (2026-10-22).** Lean proves the conditional damped-Adam action bound, including
   action integrability from the unit entry bound, and its scale-free zero-damping corollary. Random deltas remain open.
 

@@ -79,8 +79,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
 
      - attention backward at init: the deterministic block pairing for G = Σ_k δ_k x_kᵀ is proved
        (`position_block_pairing`, including its nnz form). The fixed-row Gaussian gradient's exact expected l1 norm
-       and the pointwise `1/4` Adam-gain implication on a positive large-sum event are also proved. Still missing are
-       the random-delta independence/product-law reduction, resulting small-ball expectation bound and non-vacuity witness
+       and the pointwise `1/4` Adam-gain implication on a positive large-sum event are also proved. The fixed-delta
+       Gaussian claim has an explicit nonzero product-Gaussian witness. Still missing are
+       the random-delta independence/product-law reduction and resulting small-ball expectation bound
        (the fixed-delta conditional bound and its zero-damping corollary are proved),
        the Paley–Zygmund probability/moment bound (including the `theta = 0` Adam case) and witness, and the
        attention-specific value, centred-score, norm-backward and branch-cancellation bounds listed above. These unlock the 7. Needs the P_eff

@@ -2,7 +2,7 @@
    Do not edit: change the claim in Python and regenerate. Proofs live in Proofs/PositionPairing.lean. -/
 import TensorEngine.OpsReal
 import Mathlib.Algebra.BigOperators.Ring.Finset
-import TensorEngine.Proofs.AdamPositions.General
+import TensorEngine.Proofs.AdamPositions.Witness
 open MeasureTheory
 open ProbabilityTheory
 
@@ -74,5 +74,16 @@ def gaussian_fixed_delta_pairing_zero_identity : Prop :=
     n ^ 2 * (2 / Real.pi) * s ^ 2 ≤
       ∫ omega, ∑ k, (∑ r, ((∑ q, c q * (s * Z r q omega)) /
         |∑ q, c q * (s * Z r q omega)|) * (s * Z r k omega)) ^ 2
+
+/-- A deterministic nonzero backward signal on the explicit product-Gaussian noise space satisfies the zero-damping bound with a strictly positive left side whenever the tested width and input scale are positive. Thus the fixed-delta P2 hypotheses and conclusion are non-vacuous.
+    Used by: first-step coefficient of a linear op whose gradient sums over K positions, tested at its own inputs averaged over positions; not routed into coefficient certificates in this round. -/
+def gaussian_fixed_delta_witness_identity : Prop :=
+  ∀ (n : ℕ) (s : ℝ), 0 < n → 0 < s →
+    0 < n ^ 2 * (2 / Real.pi) * s ^ 2 ∧
+    n ^ 2 * (2 / Real.pi) * s ^ 2 ≤
+      ∫ omega : AdamPositions.NoiseSpace n 1, ∑ k : Fin 1,
+        (∑ r, ((s * AdamPositions.noise n 1 r 0 omega) /
+          |s * AdamPositions.noise n 1 r 0 omega|) *
+          (s * AdamPositions.noise n 1 r k omega)) ^ 2
 
 end TensorEngine

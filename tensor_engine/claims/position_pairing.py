@@ -11,7 +11,7 @@ from .core import Claim, claim_exports
 AREA = "PositionPairing"
 LEAN_IMPORTS = (
     "Mathlib.Algebra.BigOperators.Ring.Finset",
-    "TensorEngine.Proofs.AdamPositions.General",
+    "TensorEngine.Proofs.AdamPositions.Witness",
 )
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 
@@ -133,8 +133,26 @@ GAUSSIAN_FIXED_DELTA_PAIRING_ZERO = Claim(
 """,
 )
 
+GAUSSIAN_FIXED_DELTA_WITNESS = Claim(
+    name="gaussian_fixed_delta_witness",
+    used_by=_USE,
+    statement=("A deterministic nonzero backward signal on the explicit product-Gaussian noise space satisfies "
+               "the zero-damping bound with a strictly positive left side whenever the tested width and input "
+               "scale are positive. Thus the fixed-delta P2 hypotheses and conclusion are non-vacuous."),
+    terms=(),
+    lean_identity="""
+∀ (n : ℕ) (s : ℝ), 0 < n → 0 < s →
+  0 < n ^ 2 * (2 / Real.pi) * s ^ 2 ∧
+  n ^ 2 * (2 / Real.pi) * s ^ 2 ≤
+    ∫ omega : AdamPositions.NoiseSpace n 1, ∑ k : Fin 1,
+      (∑ r, ((s * AdamPositions.noise n 1 r 0 omega) /
+        |s * AdamPositions.noise n 1 r 0 omega|) *
+        (s * AdamPositions.noise n 1 r k omega)) ^ 2
+""",
+)
+
 CLAIMS = (POSITION_BLOCK_PAIRING, POSITION_BLOCK_PAIRING_NNZ, ADAM_GAIN_ON_LARGE_SUM,
           GAUSSIAN_ROW_ABS_SUM, POSITIVE_PART_SQUARE_JENSEN, GAUSSIAN_FIXED_DELTA_PAIRING,
-          GAUSSIAN_FIXED_DELTA_PAIRING_ZERO)
+          GAUSSIAN_FIXED_DELTA_PAIRING_ZERO, GAUSSIAN_FIXED_DELTA_WITNESS)
 EXTRA_THEOREMS: tuple[str, ...] = ()
 __all__ = claim_exports(globals())
