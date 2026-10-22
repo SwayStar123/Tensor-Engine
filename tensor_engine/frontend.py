@@ -2346,9 +2346,29 @@ class _Builder:
             if p != 2:
                 raise FrontendError(f"{n1.name}: F.normalize supports only p=2, not p={p!r}")
             dim = n1.kwargs.get("dim", n1.args[2] if len(n1.args) > 2 else 1) % len(x.axes)
-            if x.axes[dim].role != "feat" or dim != len(x.axes) - 1:
-                raise FrontendError(f"{n1.name}: F.normalize only over the last feature axis")
-            return replace(x, tensor=self.g.norm(x.tensor, n1.name, gain=False, over=(x.axes[dim].dim,), kind="l2"))
+            epses = self.literal(n1, 3, "eps", 1e-12)
+            if len(set(epses)) != 1:
+                raise FrontendError(f"{n1.name}: F.normalize epsilon differs between builds")
+            input_shape = tuple("batch" if axis.role == "batch" else
+                                self.dim(*self.sizes(n1.args[0], k)).size if axis.role == "pos" else axis.dim
+                                for k, axis in enumerate(x.axes))
+            x.tensor.layout = input_shape
+            over = (x.axes[dim].dim,) if x.axes[dim].role == "feat" else x.tensor.dims
+            role = x.axes[dim].role
+            if role == "pos" and sum(axis.role == role for axis in x.axes) > 1:
+                raise FrontendError(f"{n1.name}: F.normalize over one of multiple position axes has no verified "
+                                    "executor-axis identity")
+            occurrence = sum(axis.role == role for axis in x.axes[:dim])
+            stored = [axis for axis, stored_role in enumerate(x.storage_axes) if stored_role == role]
+            if occurrence >= len(stored):
+                raise FrontendError(f"{n1.name}: reduced {role} axis has no executed storage axis")
+            try:
+                output = self.g.norm(x.tensor, n1.name, gain=False, over=over, kind="l2", reduce_axes=(dim,),
+                                     execute_axes=(stored[occurrence],), execute_layout=x.storage_axes,
+                                     eps=float(epses[0]), clamp_eps=True)
+            except ValueError as exc:
+                raise FrontendError(str(exc)) from exc
+            return replace(x, tensor=output)
         if _is_pad_target(t):
             return self.spatial_pad(n1, args[0])
         if _is_interpolate_target(t):

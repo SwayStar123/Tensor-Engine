@@ -54,18 +54,24 @@ def test_batch_position_norm_multidimensional_features(kind, gain):
 
 
 @pytest.mark.parametrize("gain", [False, True])
-@pytest.mark.parametrize("width", [8, 16])
-def test_batch_position_l2_rejects_unrepresented_reduction_size(gain, width):
+def test_batch_position_l2_uses_batch_and_position_reduction_size(gain):
     from tensor_engine import torch_ops
 
-    x = torch.ones(2, 4, width, dtype=torch.float64)
+    x = torch.ones(2, 4, 8, dtype=torch.float64)
     actual = torch_ops.norm(x, 1, kind="l2", batch_positions=True)
     torch.testing.assert_close(actual, torch.full_like(x, 8 ** -0.5))
-    graph = Graph(positions=Mono.of(tokens=1))
+    graph = Graph(seq=Mono.of(tokens=1))
     h = graph.input("x", graph.dim("features", width=1), encoding="dense")
-    with pytest.raises(NotImplementedError, match="norm unsupported_l2.*batch_positions.*L2"):
-        graph.norm(h, "unsupported_l2", gain=gain, kind="l2", stats="batch_positions")
-    assert not graph.params
+    output = graph.norm(h, "l2", gain=gain, kind="l2", stats="batch_positions")
+    assert output.producer.attrs["reduction_size"] == Mono.of(batch=1, tokens=1)
+
+
+def test_l2_rejects_an_executed_axis_with_the_wrong_physical_kind():
+    graph = Graph(seq=Mono.of(position=1))
+    h = graph.input("x", graph.dim("features"), encoding="dense")
+    with pytest.raises(ValueError, match="norm wrong_axis.*select.*pos.*batch"):
+        graph.norm(h, "wrong_axis", gain=False, kind="l2", reduce_axes=(1,), execute_axes=(0,),
+                   execute_layout=("batch", "pos", "feat"))
 
 
 @pytest.mark.parametrize("over_count", [1, 2])
