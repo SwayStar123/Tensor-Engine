@@ -184,10 +184,14 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        (a normalised scalar-times-vector read at the first position has E[1 / |o|^2] = infinity and the RMS of the delta
        rule's output gradient over n heads grows like n^1/2) is not an engine quantity; it matters for RMS-based comparisons
        and ε, not for the projections' step;
-     - a limit computation that reaches hundreds of steps: the particles must resolve every Gaussian direction the run creates
+   - a feature-learning limit computation that reaches hundreds of steps: the lazy NNGP/NTK kernel recursion and exact
+     output responses are implemented (`tp.kernel`; theory and the Adam obstruction in
+     `docs/research/tp_dynamic_mean_field.md`), but the particles must resolve every Gaussian direction the full run creates
        (`Trace.fill`, reported, not corrected: at fill 0.75 four Adam steps doubled per-step changes, findings 2026-10-13
        'Four-step TP depth slopes were a particle artifact and a layer-average transient'; 488 steps need n ~ 10^4-10^5 for an MLP, far more for a GPT), so a DMFT-type kernel recursion with exact response
-       functions, or truncation with a proved bound on the dropped energy; then the horizon experiment on the sweep's data
+       functions (the forward/backward two-time recursion is specified but not implemented), or truncation with a proved
+       bound on the dropped energy. Adam additionally needs low-dimensional particles for the batch-gradient coordinate
+       law; then the horizon experiment on the sweep's data
        (TinyStories) instead of a bigram chain.
 6. **Cross-architecture validation** (first pass done, `docs/done.md`; the project's end goal). Open:
    - LoRA: anytime trails tuned SP by ~0.21; not the frozen base, and not A's init (2026-10-03, T5). Cause found at
