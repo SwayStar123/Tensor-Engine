@@ -157,7 +157,7 @@ def test_rules_json_round_trip_frontend_models(build, example, layouts):
     derivation = derive(traced.graph)
     rules = parameterize(derivation, ADAM)
     data = export_rules(derivation, rules, optimizer=ADAM, base_sizes=traced.bases)
-    assert data["schema_version"] == 11
+    assert data["schema_version"] == 12
     assert data["provenance"]["computed"] is False
     assert "derivation_rests_on" in data
     loaded = load_rules(json.loads(json.dumps(data)))
@@ -189,6 +189,24 @@ def test_malformed_rational_names_coefficient():
     data["parameters"]["out"]["entries"]["lr"]["expression"]["exponents"]["width"] = "bad"
     with pytest.raises(ValueError, match=r"out\.lr\.width: malformed rational"):
         load_rules(data)
+
+
+def test_structural_roles_round_trip_and_reject_malformed_gate_references():
+    derivation = derive(_hand_graph())
+    rules = parameterize(derivation, ADAM)
+    data = export_rules(derivation, rules, optimizer=ADAM, base_sizes={"width": 32})
+    assert data["parameters"]["in"]["role"] == {
+        "key": list(rules["in"].role.role_key), "gates": list(rules["in"].role.gates)}
+    assert load_rules(json.loads(json.dumps(data))).rules["in"].role == rules["in"].role
+
+    malformed = json.loads(json.dumps(data))
+    malformed["parameters"]["in"]["role"]["key"] = []
+    with pytest.raises(ValueError, match=r"in\.role\.key"):
+        load_rules(malformed)
+    unknown = json.loads(json.dumps(data))
+    unknown["parameters"]["in"]["role"]["gates"] = ["not-a-parameter"]
+    with pytest.raises(ValueError, match=r"in\.role\.gates: unknown parameters"):
+        load_rules(unknown)
 
 
 def test_coupled_envelope_round_trip():

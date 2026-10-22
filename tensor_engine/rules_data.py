@@ -13,11 +13,12 @@ from .exponents import Envelope, Mono, mono_max, mono_min
 from .graph import Tensor
 from .calculus import DecayRadius
 from .parameterize import Gauge, MultiplierFree, Rule, parameterize
+from .roles import ParamRole
 from .sde import CertificateStatus, CorrectorStatus, TrainingScale, Undetermined
 from .errors import CertificateValidationError, DerivationError
 from .solve import Derivation, derive, resolve_assumptions
 
-SCHEMA_VERSION = 11
+SCHEMA_VERSION = 12
 COEFFICIENTS = ("init_std", "multiplier", "lr", "eps", "weight_decay",
                 "one_minus_beta1", "one_minus_beta2")
 
@@ -256,9 +257,11 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
     sizes = _validate_base_sizes(base_sizes, used)
 
     rendered = parameterize(derivation, optimizer, gauge, training, decay_radius)
-    if dict(rules) != rendered:
+    if dict(rules) != rendered or any(name not in rendered or rule.role != rendered[name].role
+                                      for name, rule in rules.items()):
         different = sorted(set(rules) | set(rendered))
-        different = [name for name in different if rules.get(name) != rendered.get(name)]
+        different = [name for name in different if (rules.get(name) != rendered.get(name)
+                     or (name in rules and name in rendered and rules[name].role != rendered[name].role))]
         raise ValueError(f"rules do not match the derivation and rendering options: {different}")
     provenance = {name: {coefficient: () for coefficient in COEFFICIENTS} for name in rules}
     requires = {}
@@ -283,6 +286,7 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
         parameters[name] = {
             "shape": rule.shape,
             "plain_step": rule.plain_step,
+            "role": {"key": list(rule.role.role_key), "gates": list(rule.role.gates)},
             "rests_on": [{"name": item.name, "statement": item.statement} for item in rule.assumes],
             "diagnostics": {
                 "corrector_status": None if rule.corrector_status is None else rule.corrector_status.value,
@@ -401,6 +405,17 @@ def load_rules(data: Mapping) -> LoadedRules:
                 raise ValueError(f"{name}.{coefficient}: invalid status {status!r}")
             provenance[name][coefficient] = tuple(entry["depends_on"])
         assumes = tuple(Stated(item["name"], item["statement"]) for item in parameter["rests_on"])
+        role_data = parameter["role"]
+        if (not isinstance(role_data, Mapping) or not isinstance(role_data.get("key"), list)
+                or not role_data["key"] or not all(isinstance(item, str) for item in role_data["key"])):
+            raise ValueError(f"{name}.role.key: expected a nonempty list of strings")
+        if (not isinstance(role_data.get("gates"), list)
+                or not all(isinstance(item, str) for item in role_data["gates"])):
+            raise ValueError(f"{name}.role.gates: expected a list of parameter names")
+        unknown_gates = set(role_data["gates"]) - set(data["parameters"])
+        if unknown_gates:
+            raise ValueError(f"{name}.role.gates: unknown parameters {sorted(unknown_gates)}")
+        role = ParamRole(tuple(role_data["key"]), tuple(role_data["gates"]))
         diagnostics = parameter["diagnostics"]
         corrector = diagnostics["corrector_status"]
         offset_certificate = diagnostics["offset_certificate_status"]
@@ -427,6 +442,7 @@ def load_rules(data: Mapping) -> LoadedRules:
                             memory_class=diagnostics["memory_class"],
                             response_source=diagnostics["response_source"],
                             capture=_load_capture(parameter["capture"], name),
+                            role=role,
                             plain_step=parameter["plain_step"])
     numeric_scales = {}
     for i, entry in enumerate(data["numeric_scales"]):

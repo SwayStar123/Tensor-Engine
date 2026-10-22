@@ -8,6 +8,7 @@ import functools
 import pytest
 import torch
 import torch.nn.functional as torch_f
+import torch.nn as nn
 
 from tensor_engine import Mono, derive_for
 from tensor_engine.exponents import ray_label
@@ -16,6 +17,8 @@ from tensor_engine.frontend import trace
 from tensor_engine.geometry import PRESETS
 from tensor_engine.parameterize import parameterize
 from tensor_engine.primitives import of
+from tensor_engine.roles import parameter_roles
+from tensor_engine.model_zoo.torch_models import Llama
 
 from experiments.frontier_rules import OPTIMIZERS
 from experiments.models.frontier import REPLICAS
@@ -23,6 +26,32 @@ from experiments.models import deepseek, kimi
 from tests.references import KIMI_K2_MLA_QK_CLIP
 
 F = Mono.of
+
+
+class _RoleReplica(nn.Module):
+    """A small pre-norm Llama-style SwiGLU path whose labels can all be changed."""
+
+    def __init__(self, width, labels=("tokens", "norm", "gate", "up", "down", "head"), gated=True):
+        super().__init__()
+        self.labels, self.gated = labels, gated
+        self.parts = nn.ModuleDict(dict(zip(labels, (
+            nn.Embedding(32, width), nn.RMSNorm(width), nn.Linear(width, width, bias=False),
+            nn.Linear(width, width, bias=False), nn.Linear(width, width, bias=False),
+            nn.Linear(width, 32, bias=False)))))
+
+    def forward(self, idx):
+        tokens, norm, gate, up, down, head = (self.parts[label] for label in self.labels)
+        x = tokens(idx)
+        h = norm(x)
+        branch = torch_f.silu(gate(h)) * up(h) if self.gated else torch_f.silu(gate(h)) + up(h)
+        return head(x + down(branch))
+
+
+def _role_replica(labels=("tokens", "norm", "gate", "up", "down", "head"), gated=True):
+    traced_model = trace(lambda width: _RoleReplica(width, labels, gated),
+                         lambda model: (torch.randint(0, 32, (2, 4)),), None, {"idx": "BT"},
+                         axes={"width": (16, 32)})
+    return traced_model, parameter_roles(traced_model.graph)
 
 
 @functools.cache
@@ -401,3 +430,43 @@ def test_sinkhorn_reads_are_unknown_not_vanishing_or_nondegenerate(model, optimi
     d, _ = rules(model, optimizer)
     sinkhorn = sorted((read.op, read.tensor, verdict) for read, verdict in d.regimes().items() if read.kind == "sinkhorn")
     assert sinkhorn == sorted((op, tensor, "unknown") for op, tensor in SINKHORN_READS.get(model, []))
+
+
+def test_llama_and_v41_corresponding_parameter_groups_have_the_same_structural_roles():
+    llama = trace(lambda width: Llama(width, block_size=8),
+                  lambda model: (torch.randint(0, 64, (2, 8)),), None, {"idx": "BT"},
+                  axes={"width": (32, 64)})
+    llama_roles = parameter_roles(llama.graph)
+    v41_roles = parameter_roles(traced("deepseek_v41").graph)
+    pairs = (
+        ("tok.weight", "embed.weight"),
+        ("blocks.0.w1.weight", "enc.0.moe.body.shared_gate.weight"),
+        ("blocks.0.w3.weight", "enc.0.moe.body.shared_up.weight"),
+        ("blocks.0.w2.weight", "enc.0.moe.body.shared_down.weight"),
+        ("out.weight", "head.weight"),
+    )
+    for llama_name, v41_name in pairs:
+        assert llama_roles[llama_name].role_key == v41_roles[v41_name].role_key
+
+    assert llama_roles["blocks.0.w3.weight"].gates == ("blocks.0.w1.weight",)
+    assert v41_roles["enc.0.moe.body.shared_up.weight"].gates == (
+        "enc.0.moe.body.shared_gate.weight",)
+    assert v41_roles["enc.0.moe.body.w_down"].gates == (
+        "enc.0.moe.body.router.weight", "enc.0.moe.hc.base_post")
+
+
+def test_structural_roles_ignore_module_names_and_gate_mutation_changes_the_marker():
+    original_trace, original = _role_replica()
+    renamed_trace, renamed = _role_replica(("a", "b", "c", "d", "e", "f"))
+    original_names = tuple(original_trace.graph.params)
+    renamed_names = tuple(renamed_trace.graph.params)
+    assert all(left != right for left, right in zip(original_names, renamed_names))
+    rename = dict(zip(original_names, renamed_names))
+    for left, right in zip(original_names, renamed_names):
+        assert original[left].role_key == renamed[right].role_key
+        assert tuple(rename[name] for name in original[left].gates) == renamed[right].gates
+
+    _, additive = _role_replica(gated=False)
+    up = "parts.up.weight"
+    assert original[up].gates == ("parts.gate.weight",)
+    assert additive[up].gates == ()

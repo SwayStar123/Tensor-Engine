@@ -39,6 +39,9 @@ class HyperResidual(Primitive):
 
     builders = ("hyper_residual",)
 
+    def multiplicative_inputs(self, op):
+        return ((0, 1), (3, 2))
+
     def input_composition_depth(self, op, input_index):
         return op.attrs["depth"] if input_index == 1 else None
 

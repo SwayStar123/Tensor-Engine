@@ -18,6 +18,9 @@ class Mul(Primitive):
 
     builders = ("mul",)
 
+    def multiplicative_inputs(self, op):
+        return ((0, 1), (1, 0))
+
     @staticmethod
     def mul(graph: Graph, a: Tensor, b: Tensor, name: str | None = None) -> Tensor:
         """Elementwise product of two activations (e.g. a GLU gate)."""

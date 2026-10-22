@@ -124,12 +124,12 @@ dominates. The measurement that closes the gap is open; what the result excludes
 
 | Quantity | Available today | Missing |
 |---|---|---|
-| Role matching $\pi$ | `ParamGeometry`, transform, `Rule` exponents (`Derivation`, `parameterize`) | a `role_key` export incl. branch membership |
+| Role matching $\pi$ | `Rule.role`: graph-derived geometry, stream side, branch/output membership and gate-factor groups | — |
 | Exposure $e_h$ | $k/N$ inside `route` (ROUTE_BACKWARD_VALUES) | `Rule.exposure` (Mono + constant) |
 | Jacobian factor $s_h$ or $\kappa_h$ | exponents; unit-gauge forward constants per primitive | numeric O(1) init scale of each output path, or FLeRM's $\kappa$ on B |
 | Shared-mode taring | nothing | a `shares(h)` listing of the groups writing each output mode; the split needs measurement |
 | Common factor | executed-Sinkhorn $q$ bounds | one scalar, or measurement |
-| Residual set (router, `hc.fn`, gate / base vectors, collapse, indexer, compressor, multiplicative splits) | nothing | measurement (open, section 3) or 1-D sweeps |
+| Residual set (router, `hc.fn`, gate / base vectors, collapse, indexer, compressor, multiplicative splits) | structural multiplicative factors | constants: measurement (open, section 3) or 1-D sweeps |
 
 The architecture inventory (which init scalars sit on which output path) belongs in the JUPITER configuration, checked
 against the actual model.

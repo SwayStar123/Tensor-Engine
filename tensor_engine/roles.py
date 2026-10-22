@@ -12,6 +12,14 @@ from .graph import Graph, Op, Tensor
 from .primitives import of
 
 
+@dataclass(frozen=True)
+class ParamRole:
+    """A parameter group's name-independent structural key and the groups that multiply its output."""
+
+    role_key: tuple[str, ...]
+    gates: tuple[str, ...] = ()
+
+
 def carried(op: Op) -> tuple:
     """The inputs whose feature coordinates ``op``'s output carries (`Primitive.carried`)."""
     return of(op).carried(op)
@@ -172,4 +180,121 @@ def stream_sides(graph: Graph) -> dict[str, str]:
             result[name] = next(iter(sides))
         else:
             result[name] = "out" if set(p.out_dims) <= stream_dims and not set(p.in_dims) <= stream_dims else "in"
+    return result
+
+
+def parameter_roles(graph: Graph) -> dict[str, ParamRole]:
+    """Derive transfer roles and trainable multiplicative factors from graph structure.
+
+    Keys contain operator geometry, stream side, local primitive junctions, and the
+    stream-write or output path reached. Names are used only to identify reported gate
+    groups, never to construct a key.
+    """
+    from .param_geometry import param_geometry
+
+    geometry = param_geometry(graph)
+    sides = stream_sides(graph)
+    consumers: dict[int, list[tuple[Op, int]]] = {}
+    for op in graph.ops:
+        for index, value in enumerate(op.inputs):
+            consumers.setdefault(id(value), []).append((op, index))
+
+    streams = stream_tensors(graph)
+    writes = [op for op in graph.ops if id(op.output) in streams and
+              (of(op).stream_role == "update" or of(op).sums_operands)]
+    write_index = {id(op): index for index, op in enumerate(writes)}
+    returned = {id(value): index for index, value in enumerate(graph.return_inputs)}
+
+    def powers(value) -> str:
+        return ",".join(f"{axis}^{power}" for axis, power in value.powers) or "1"
+
+    def upstream_params(tensor: Tensor) -> set[str]:
+        found: set[str] = set()
+        seen: set[int] = set()
+        pending = [tensor]
+        while pending:
+            value = pending.pop()
+            if id(value) in seen:
+                continue
+            seen.add(id(value))
+            if id(value) in streams:
+                continue
+            if value.producer is not None:
+                if value.producer.param is not None:
+                    found.add(value.producer.param.name)
+                    continue
+                pending.extend(value.producer.inputs)
+        return found
+
+    terminal_ids = set(returned) | {id(op.output) for op in writes}
+
+    def reaches_terminal(tensor: Tensor) -> bool:
+        seen, pending = set(), [tensor]
+        while pending:
+            value = pending.pop()
+            if id(value) in terminal_ids:
+                return True
+            if id(value) in seen:
+                continue
+            seen.add(id(value))
+            pending.extend(op.output for op, _ in consumers.get(id(value), ()))
+        return False
+
+    landmarks = {"act", "mul", "contract", "attend", "route", "mix", "hyper_residual"}
+
+    def destinations(tensor: Tensor) -> tuple[str, ...]:
+        found: set[str] = set()
+        seen: set[tuple[int, tuple[str, ...]]] = set()
+        pending = [(tensor, ())]
+        while pending:
+            value, path = pending.pop()
+            state = (id(value), path)
+            if state in seen:
+                continue
+            seen.add(state)
+            if value.producer is not None and id(value.producer) in write_index:
+                found.add(f"write:{write_index[id(value.producer)]}:" + "/".join(path))
+                continue
+            if id(value) in returned:
+                found.add(f"output:{returned[id(value)]}:" + "/".join(path))
+                continue
+            for op, input_index in consumers.get(id(value), ()):
+                step = path
+                if op.kind in landmarks and id(op) not in write_index and len(path) < 3:
+                    variant = of(op).variant(op)
+                    label = f"{op.kind}[{input_index}]" + (f"={variant}" if variant else "")
+                    step = path + (label,)
+                pending.append((op.output, step))
+        return tuple(sorted(found))
+
+    gates: dict[str, set[str]] = {name: set() for name in graph.params}
+    for op in graph.ops:
+        if not reaches_terminal(op.output):
+            continue
+        for value_index, factor_index in of(op).multiplicative_inputs(op):
+            values = upstream_params(op.inputs[value_index])
+            factors = upstream_params(op.inputs[factor_index])
+            for name in values:
+                gates[name].update(factors - {name})
+
+    uses: dict[str, list[Op]] = {name: [] for name in graph.params}
+    for op in graph.ops:
+        if op.param is not None:
+            uses[op.param.name].append(op)
+
+    result = {}
+    for name, param in graph.params.items():
+        g = geometry[name]
+        param_uses = uses[name]
+        paths = tuple(sorted({path for op in param_uses for path in destinations(op.output)}))
+        reads_encoded = any(t.producer is None and t.encoding in ("one_hot", "position_index")
+                            for op in param_uses for t in op.inputs)
+        position = "input" if reads_encoded else "output" if paths and all(p.startswith("output:") for p in paths) \
+            else "hidden"
+        if position == "input":
+            paths = ()
+        key = (f"position:{position}", f"side:{sides.get(name, 'none')}",
+               f"fan_in:{powers(g.fan_in)}", f"fan_out:{powers(g.fan_out)}",
+               f"vector:{str(g.vector).lower()}", f"group:{powers(param.group)}", *paths)
+        result[name] = ParamRole(key, tuple(sorted(gates[name])))
     return result

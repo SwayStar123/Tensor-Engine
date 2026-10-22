@@ -81,6 +81,9 @@ class Route(Primitive):
 
     builders = ("route",)
 
+    def multiplicative_inputs(self, op):
+        return ((1, 0),)
+
     @staticmethod
     def route(graph: Graph, scores: Tensor, values: Tensor, over: Dim, top: Dim | Mono, name: str,
               normalize: bool = True, scale: Mono | None = ONE, base_scale: float = 1.0,

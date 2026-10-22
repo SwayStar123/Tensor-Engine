@@ -252,6 +252,14 @@ class Primitive:
         """Inputs whose contribution is multiplied by this op's parameter; default: none."""
         return ()
 
+    def multiplicative_inputs(self, op: Op) -> tuple[tuple[int, int], ...]:
+        """Directed ``(value, factor)`` operands where a trainable factor multiplies a value.
+
+        Structural role analysis follows these edges to report which parameter groups gate
+        another group's path. Primitives with such an operation declare it locally.
+        """
+        return ()
+
     def stream_depth(self, op: Op):
         """For a stream-starting op (``stream_role`` "start"): how its number of blocks grows (a `Mono`)."""
         raise NotImplementedError(f"{self.kind} does not start a stream")
