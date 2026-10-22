@@ -40,6 +40,7 @@ from tensor_engine.torch_optim import EngineOptimizer
 EPS = 1e-8
 WARMUP = 0.05
 SIZE_AXES = ("width", "depth", "experts")
+DEFAULT_BATCH = 16
 
 
 def engine(model: str):
@@ -96,7 +97,14 @@ def evaluate(net, data, split: str, windows: int = 256) -> float:
     return total / count
 
 
-def run_one(model, arm, sizes, lr, seed, steps, batch, data, traced, rules) -> dict:
+def require_finite_parameters(net, context: str) -> None:
+    """Raise with the parameter name when a model contains a non-finite value."""
+    for name, parameter in net.named_parameters():
+        if not torch.isfinite(parameter).all():
+            raise RuntimeError(f"non-finite parameter {name} {context}")
+
+
+def train(model, arm, sizes, lr, seed, steps, batch, data, traced, rules):
     net, opt, base = build(model, arm, sizes, seed, lr, traced, rules)
     gen = torch.Generator().manual_seed(1000 + seed)
     loss = float("nan")
@@ -107,11 +115,19 @@ def run_one(model, arm, sizes, lr, seed, steps, batch, data, traced, rules) -> d
         (x,), y = data.batch(gen, batch)
         loss = F.cross_entropy(net(x).flatten(0, 1), y.flatten())
         if not torch.isfinite(loss):
-            return {"val": float("inf"), "test": float("inf"), "train": float("inf")}
+            return net, float("inf")
         opt.zero_grad()
         loss.backward()
         opt.step()
-    return {"val": evaluate(net, data, "val"), "test": evaluate(net, data, "test"), "train": loss.item()}
+        require_finite_parameters(net, f"after training step {t + 1}")
+    return net, loss.item()
+
+
+def run_one(model, arm, sizes, lr, seed, steps, batch, data, traced, rules) -> dict:
+    net, loss = train(model, arm, sizes, lr, seed, steps, batch, data, traced, rules)
+    if not math.isfinite(loss):
+        return {"val": float("inf"), "test": float("inf"), "train": float("inf")}
+    return {"val": evaluate(net, data, "val"), "test": evaluate(net, data, "test"), "train": loss}
 
 
 def cell_key(rec: dict) -> tuple:
@@ -155,9 +171,9 @@ def main():
     ap.add_argument("--experts", type=int, default=None,
                     help="experts when not the swept axis (default: the replica's)")
     ap.add_argument("--lrs", default="-10,-9,-8,-7,-6,-5,-4")
-    ap.add_argument("--seeds", type=int, default=3)
+    ap.add_argument("--seeds", default="0,1,2", help="comma list of seed values")
     ap.add_argument("--steps", type=int, default=400)
-    ap.add_argument("--batch", type=int, default=16)
+    ap.add_argument("--batch", type=int, default=DEFAULT_BATCH)
     ap.add_argument("--out", required=True)
     args = ap.parse_args()
     if args.widths is not None:
@@ -182,7 +198,7 @@ def main():
             print(f"{args.model} engine, sizes {sizes}, swept {args.axis}", flush=True)
             describe(traced, rules, rep, sizes, args.axis)
         for e in [float(v) for v in args.lrs.split(",")]:
-            for seed in range(args.seeds):
+            for seed in [int(seed) for seed in args.seeds.split(",")]:
                 rec = {"model": args.model, "arm": args.arm, "axis": args.axis, "value": value, **sizes,
                        "log2_lr": e, "seed": seed, "steps": args.steps, "batch": args.batch}
                 if cell_key(rec) in done:

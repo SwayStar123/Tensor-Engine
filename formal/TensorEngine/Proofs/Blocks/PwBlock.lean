@@ -288,9 +288,6 @@ lemma pl_asmMapT_coord (hD : 0 < D) (K : ℕ) (q : Fin (K * D)) :
     PseudoLipschitz (fun u => asmMapT (D := D) K u q) (|1| * (D : ℝ) ^ (0 + 1)) 0 :=
   pl_comp_lin (pl_coord q) (asmMapT (D := D) K) D (by exact_mod_cast hD) (asmMapT_zero K) (asmMapT_lip K)
 
-lemma asmMapT_eq (K : ℕ) (u : Fin (K * (D * D)) → ℝ) (q : Fin (K * D)) :
-    asmMapT (D := D) K u q = asmRow D u (finProdFinEquiv.symm q).1 (finProdFinEquiv.symm q).2 := rfl
-
 variable (S)
 
 /-- **The master theorem for block programs with piecewise nonlinearities.** Block nonlinearities and moments given
