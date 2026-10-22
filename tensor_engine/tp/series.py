@@ -55,12 +55,13 @@ class Term:
     coef: torch.Tensor
     parity: dict
     comps: tuple | None = None
+    dependencies: frozenset = frozenset()
 
     def parts(self) -> list[tuple[torch.Tensor, dict]]:
         return list(self.comps) if self.comps else [(self.coef, self.parity)]
 
     @staticmethod
-    def of(parts: list[tuple[torch.Tensor, dict]]) -> "Term":
+    def of(parts: list[tuple[torch.Tensor, dict]], dependencies=frozenset()) -> "Term":
         """The term that is the sum of these (coef, parity) parts, parts of equal parity added together. At most
         ``MAX_PARTS`` parts are kept: beyond that the two weakest (smallest RMS) are merged, their parity the conservative
         merge, so the exact zeros of the strongest parts survive and the exactness lost is bounded by the weakest parts'
@@ -75,17 +76,17 @@ class Term:
             (c1, p1), (c2, p2) = comps[0], comps[1]
             comps = [(c1 + c2, par_merge(p1, p2))] + comps[2:]
         if len(comps) == 1:
-            return Term(comps[0][0], comps[0][1])
+            return Term(comps[0][0], comps[0][1], dependencies=frozenset(dependencies))
         total, parity = comps[0][0], comps[0][1]
         for c, p in comps[1:]:
             total, parity = total + c, par_merge(parity, p)
-        return Term(total, parity, tuple(comps))
+        return Term(total, parity, tuple(comps), frozenset(dependencies))
 
     def mapped(self, fn) -> "Term":
         """The term under a linear map of its coefficient (every component)."""
         if not self.comps:
-            return Term(fn(self.coef), self.parity)
-        return Term.of([(fn(c), p) for c, p in self.comps])
+            return Term(fn(self.coef), self.parity, dependencies=self.dependencies)
+        return Term.of([(fn(c), p) for c, p in self.comps], self.dependencies)
 
     def __repr__(self) -> str:
         rms = self.coef.double().pow(2).mean().sqrt().item() if self.coef.numel() else 0.0
@@ -101,8 +102,8 @@ class Series:
         self.terms: dict[Fraction, Term] = dict(terms or {})
 
     @staticmethod
-    def of(coef: torch.Tensor, exp=0, parity: dict | None = None) -> "Series":
-        return Series({Fraction(exp): Term(coef, dict(parity or {}))})
+    def of(coef: torch.Tensor, exp=0, parity: dict | None = None, dependencies=frozenset()) -> "Series":
+        return Series({Fraction(exp): Term(coef, dict(parity or {}), dependencies=frozenset(dependencies))})
 
     @property
     def lead(self) -> Fraction | None:
@@ -122,22 +123,23 @@ class Series:
     def items(self):
         return sorted(self.terms.items(), key=lambda kv: -kv[0])
 
-    def add_term(self, e, coef: torch.Tensor, parity: dict) -> None:
-        self.add_parts(e, [(coef, parity)])
+    def add_term(self, e, coef: torch.Tensor, parity: dict, dependencies=frozenset()) -> None:
+        self.add_parts(e, [(coef, parity)], dependencies)
 
-    def add_parts(self, e, parts: list) -> None:
+    def add_parts(self, e, parts: list, dependencies=frozenset()) -> None:
         """Add ``parts`` ((coef, parity) each) to order ``e``; parts of equal parity merge, the others stay apart."""
         e = Fraction(e)
         existing = self.terms[e].parts() if e in self.terms else []
+        dependencies = frozenset(dependencies) | (self.terms[e].dependencies if e in self.terms else frozenset())
         if not existing and len(parts) == 1:
-            self.terms[e] = Term(parts[0][0], dict(parts[0][1]))
+            self.terms[e] = Term(parts[0][0], dict(parts[0][1]), dependencies=dependencies)
         else:
-            self.terms[e] = Term.of(existing + list(parts))
+            self.terms[e] = Term.of(existing + list(parts), dependencies)
 
     def __add__(self, other: "Series") -> "Series":
         out = Series(self.terms)
         for e, t in other.terms.items():
-            out.add_parts(e, t.parts())
+            out.add_parts(e, t.parts(), t.dependencies)
         return out.prune()
 
     def __neg__(self) -> "Series":
@@ -168,7 +170,7 @@ class Series:
             if t.comps:
                 live = [(c, p) for c, p in t.comps if bool(torch.any(c != 0))]
                 if len(live) < len(t.comps):
-                    terms[e] = Term.of(live)
+                    terms[e] = Term.of(live, t.dependencies)
         if terms:
             top = max(terms)
             terms = {e: t for e, t in terms.items() if e >= top - window}
@@ -247,18 +249,22 @@ def bilinear(fn, a: Series, b: Series, shift=0, rescale: float = 1.0, moment: bo
     for ea, ta in a.terms.items():
         for eb, tb in b.terms.items():
             if not moment:
+                dependencies = ta.dependencies | tb.dependencies
                 if not ta.comps and not tb.comps:
-                    out.add_term(ea + eb + shift, fn(ta.coef, tb.coef) * rescale, par_mul(ta.parity, tb.parity))
+                    out.add_term(ea + eb + shift, fn(ta.coef, tb.coef) * rescale,
+                                 par_mul(ta.parity, tb.parity), dependencies)
                 else:
                     out.add_parts(ea + eb + shift, [(fn(ca, cb) * rescale, par_mul(pa, pb))
-                                                    for ca, pa in ta.parts() for cb, pb in tb.parts()])
+                                                    for ca, pa in ta.parts() for cb, pb in tb.parts()], dependencies)
                 continue
             for ca, pa in ta.parts():
                 for cb, pb in tb.parts():
                     if not odd_product(along(pa), along(pb)):
-                        out.add_term(ea + eb + shift, fn(ca, cb) * rescale, par_mul(pa, pb))
+                        out.add_term(ea + eb + shift, fn(ca, cb) * rescale, par_mul(pa, pb),
+                                     ta.dependencies | tb.dependencies)
                     elif fluctuation is not None:
-                        out.add_term(ea + eb + Fraction(fluctuation[0]), fn(ca, cb) * fluctuation[1], {})
+                        out.add_term(ea + eb + Fraction(fluctuation[0]), fn(ca, cb) * fluctuation[1], {},
+                                     ta.dependencies | tb.dependencies)
     return out.prune()
 
 
@@ -298,6 +304,7 @@ def smooth(fn, xs: list[Series], degrees: list, shift=0, odd: bool = False, like
     arrays = [t.coef.contiguous() if t is not None else torch.zeros_like(_shape_of(x, z)) for (b, t), x, z in zip(bases, xs, like)]
     out_e = Fraction(shift) + sum((Fraction(d) * b for (b, _), d in zip(bases, degrees) if d is not None), Fraction(0))
     pars = [t.parity if t is not None else {} for _, t in bases]
+    base_dependencies = frozenset().union(*(t.dependencies for _, t in bases if t is not None))
     roles = [None] * len(xs)
     if odd and len(xs) == 1:
         roles[0] = "odd"
@@ -325,11 +332,11 @@ def smooth(fn, xs: list[Series], degrees: list, shift=0, odd: bool = False, like
             out = par_mul(out, factor)
         return out
 
-    corrections = []          # (relative order, input index, tangent, parity)
+    corrections = []          # (relative order, input index, tangent, parity, dependencies)
     for i, (x, (b, _)) in enumerate(zip(xs, bases)):
         for e, t in x.terms.items():
             if e < b and e - b >= -window:
-                corrections.append((e - b, i, t.coef, t.parity))
+                corrections.append((e - b, i, t.coef, t.parity, t.dependencies))
     max_degree = None
     if all_orders and corrections:
         min_gap = min(-d for d, *_ in corrections)
@@ -341,14 +348,14 @@ def smooth(fn, xs: list[Series], degrees: list, shift=0, odd: bool = False, like
             )
 
     out = Series()
-    out.add_term(out_e, fn(*arrays), parity({}))
-    for delta, i, tan, par in corrections:
+    out.add_term(out_e, fn(*arrays), parity({}), base_dependencies)
+    for delta, i, tan, par, dependencies in corrections:
         tangents = [torch.zeros_like(a) for a in arrays]
         tangents[i] = tan.contiguous()
         _, d1 = torch.func.jvp(fn, tuple(arrays), tuple(tangents))
-        out.add_term(out_e + delta, d1, parity({i: [par]}))
-    for d_k, i, u, pu in corrections:
-        for d_l, j, v, pv in corrections:
+        out.add_term(out_e + delta, d1, parity({i: [par]}), base_dependencies | dependencies)
+    for d_k, i, u, pu, du in corrections:
+        for d_l, j, v, pv, dv in corrections:
             if d_k + d_l < -window or i == j == linear:      # (the second derivative in a linear input is zero)
                 continue
             tu = [torch.zeros_like(a) for a in arrays]
@@ -359,7 +366,8 @@ def smooth(fn, xs: list[Series], degrees: list, shift=0, odd: bool = False, like
                 return torch.func.jvp(fn, args, _tu)[1]
 
             _, d2 = torch.func.jvp(first, tuple(arrays), tuple(tv))
-            out.add_term(out_e + d_k + d_l, 0.5 * d2, parity({i: [pu, pv]} if i == j else {i: [pu], j: [pv]}))
+            out.add_term(out_e + d_k + d_l, 0.5 * d2,
+                         parity({i: [pu, pv]} if i == j else {i: [pu], j: [pv]}), base_dependencies | du | dv)
     if all_orders and corrections:
         def directional(function, directions):
             def derivative(*args):
@@ -373,19 +381,22 @@ def smooth(fn, xs: list[Series], degrees: list, shift=0, odd: bool = False, like
                 delta = sum((d for d, *_ in selected), Fraction(0))
                 if delta < -window:
                     continue
-                inputs = [i for _, i, _, _ in selected]
+                inputs = [i for _, i, _, _, _ in selected]
                 if linear is not None and inputs.count(linear) > 1:
                     continue
                 derivative = fn
                 tangent_parities = {}
-                for _, i, tangent, part in selected:
+                selected_dependencies = base_dependencies
+                for _, i, tangent, part, dependencies in selected:
+                    selected_dependencies |= dependencies
                     directions = [torch.zeros_like(a) for a in arrays]
                     directions[i] = tangent.contiguous()
                     derivative = directional(derivative, tuple(directions))
                     tangent_parities.setdefault(i, []).append(part)
                 multiplicities = (chosen.count(k) for k in set(chosen))
                 divisor = math.prod(math.factorial(n) for n in multiplicities)
-                out.add_term(out_e + delta, derivative(*arrays) / divisor, parity(tangent_parities))
+                out.add_term(out_e + delta, derivative(*arrays) / divisor, parity(tangent_parities),
+                             selected_dependencies)
     return out.prune(window)
 
 

@@ -45,6 +45,9 @@ def test_the_adapters_move_in_the_limit():
     assert trace.values[0][("A", 0)].lead == 0 and trace.values[1][("B", 0)].lead == 0
     assert trace.updates[0]["A__0"] is None and trace.updates[0]["B__0"][0] == 0
     assert trace.updates[1]["A__0"][0] == Fraction(-1) and trace.updates[1]["B__0"][0] == 0
+    errors = [e for records in trace.zdot_raw_moment_standard_errors.values()
+              for record in records for e in record.standard_errors.flatten()]
+    assert errors and all(torch.isfinite(e) and e >= 0 for e in errors)
 
 
 @pytest.mark.slow
