@@ -3,6 +3,11 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-22 — Confinement aggregation must allow correlated matrices
+
+Shared gradients can correlate matrices' confinement ratios. The detector now bounds arbitrary cross-matrix
+covariance instead of shrinking its reported null spread as if the ratios were independent.
+
 ## 2026-10-16 — mHC Sinkhorn reads are unknown under the copy-deviation rules
 
 With the mixing contracting the streams' deviation, the mixing-logit gate and bias carry no depth exponent, so the
