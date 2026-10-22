@@ -13,9 +13,10 @@ import pytest
 import torch
 
 from tensor_engine.provenance import source
+from tensor_engine.graph import Graph
 from tensor_engine.tp.series import Series, Term, bilinear
 from tensor_engine.tp.nulltest import Resolution, resolution_floor, threshold
-from tensor_engine.tp.tape import Layout, Tape
+from tensor_engine.tp.tape import Layout, Node, Tape
 
 
 def particles(n: int, seed: int) -> torch.Tensor:
@@ -24,6 +25,25 @@ def particles(n: int, seed: int) -> torch.Tensor:
 
 def inner(a: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
     return (a * b).mean(0, keepdim=True)
+
+
+def log_slope(widths: torch.Tensor, values: list[torch.Tensor]) -> float:
+    y = torch.stack([value.square().mean().sqrt() for value in values]).log()
+    x = widths.log()
+    return ((x - x.mean()) @ (y - y.mean()) / (x - x.mean()).square().sum()).item()
+
+
+def null_slopes(widths: torch.Tensor, samples: list[int], exponent: float, count: int, seed: int) -> torch.Tensor:
+    """Log-RMS slopes for exact Gaussian scale r^exponent, independently simulated for calibration."""
+    gen = torch.Generator().manual_seed(seed)
+    rms = []
+    for width, n in zip(widths, samples):
+        chi2 = torch._standard_gamma(torch.full((count,), n / 2, dtype=torch.float64), generator=gen) * 2
+        rms.append(width.pow(exponent) * (chi2 / n).sqrt())
+    values = torch.stack(rms, dim=1).log()
+    x = widths.log()
+    return ((values - values.mean(1, keepdim=True)) @ (x - x.mean())
+            / (x - x.mean()).square().sum())
 
 
 def test_parts_of_different_parity_stay_apart_and_each_moment_is_exactly_zero():
@@ -61,6 +81,238 @@ def test_a_clt_fluctuation_is_a_global_constant_for_a_later_coordinatewise_momen
     later = bilinear(lambda g, x: g * x, fluct, Series.of(h, 0, source("T")))
     assert later.terms[Fraction(1, 2)].parity == source("T")
     assert bilinear(inner, later, Series.of(particles(n, 4), 0), moment=True).is_zero
+
+
+def test_a_growing_outputs_each_keep_their_zero_mean_moment_fluctuation():
+    """The moment rule is coordinatewise: growing the unsummed output does not turn off its CLT term."""
+    graph = Graph()
+    output = graph.dim("output", width=1)
+    summed = graph.dim("summed", width=1)
+    layout = Layout(graph, {"output": 2, "summed": 3}, virtual=8)
+    layout.add_source("S", (output, summed))
+    tape = Tape(layout, fluctuations=True)
+    shape = (layout.vsize(output), layout.vsize(summed))
+    a = torch.randn(shape, generator=torch.Generator().manual_seed(1), dtype=torch.float64)
+    b = torch.randn(shape, generator=torch.Generator().manual_seed(2), dtype=torch.float64)
+    left = Node(Series.of(a, 0, source("S"), {"S": {"output", "summed"}}), (output, summed), shape)
+    right = Node(Series.of(b), (output, summed), shape)
+    result = tape.bilinear(lambda x, y: (x * y).sum(-1), left, right, (output,), moment=(summed,))
+    expected = (a * b).sum(-1) * math.sqrt(3 / layout.vsize(summed))
+    assert result.value.lead == Fraction(1, 2)
+    assert result.value.terms[Fraction(1, 2)].parity == source("S")
+    torch.testing.assert_close(result.value.coef(Fraction(1, 2)), expected)
+    without = Tape(layout, fluctuations=False).bilinear(
+        lambda x, y: (x * y).sum(-1), left, right, (output,), moment=(summed,))
+    assert without.value.is_zero
+
+
+def test_growing_output_reduction_has_null_calibrated_finite_width_slopes():
+    """Calibrated Gaussian nulls accept coordinate and reduction slopes and reject a shared-output fluctuation."""
+    widths = torch.tensor([32.0, 64.0, 128.0, 256.0], dtype=torch.float64)
+    coordinates = [[] for _ in widths]
+    reductions = [[] for _ in widths]
+    seeds = 32
+    for seed in range(seeds):
+        gen = torch.Generator().manual_seed(seed)
+        for k, width in enumerate(widths.to(torch.int64)):
+            n = int(width)
+            y = torch.randn(n, n, generator=gen, dtype=torch.float64).sum(1)
+            coordinates[k].append(y)
+            reductions[k].append(y.sum().reshape(1))
+    coordinate_values = [torch.cat(at_width) for at_width in coordinates]
+    reduction_values = [torch.cat(at_width) for at_width in reductions]
+
+    alpha = 0.01
+    null_count = 4096
+    laws = [(coordinate_values, [seeds * int(n) for n in widths], 0.5),
+            (reduction_values, [seeds] * len(widths), 1.0)]
+    thresholds = []
+    for k, (values, samples, exponent) in enumerate(laws):
+        calibration = null_slopes(widths, samples, exponent, null_count, 100 + k)
+        threshold = (calibration - exponent).abs().quantile(1 - alpha).item()
+        validation = null_slopes(widths, samples, exponent, null_count, 200 + k)
+        false_alarm = ((validation - exponent).abs() > threshold).double().mean().item()
+        assert 0.005 < false_alarm < 0.02
+        assert abs(log_slope(widths, values) - exponent) <= threshold
+        thresholds.append((threshold, validation, exponent))
+    reduction_threshold, reduction_null, reduction_exponent = thresholds[1]
+    planted_slopes = reduction_null + 1.5 - reduction_exponent
+    rejection = ((planted_slopes - reduction_exponent).abs() > reduction_threshold).double().mean().item()
+    assert rejection > 0.99
+
+    graph = Graph()
+    output = graph.dim("output", width=1)
+    summed = graph.dim("summed", width=1)
+    layout = Layout(graph, {"output": 1, "summed": 1}, virtual=32)
+    layout.add_source("S", (output, summed))
+    sample = torch.randn(32, 32, generator=torch.Generator().manual_seed(9), dtype=torch.float64)
+    left = Node(Series.of(sample, parity=source("S"), coords={"S": {"output", "summed"}}),
+                (output, summed), sample.shape)
+    right = Node(Series.of(torch.ones_like(sample)), (output, summed), sample.shape)
+    tape = Tape(layout)
+    first = tape.bilinear(lambda x, y: (x * y).sum(-1), left, right,
+                          (output,), moment=(summed,))
+    ones = Node(Series.of(torch.ones(32, dtype=torch.float64)), (output,), (32,))
+    second = tape.bilinear(lambda x, y: (x * y).sum(), first, ones, (), moment=(output,))
+    assert first.value.lead == Fraction(1, 2)
+    assert second.value.lead == Fraction(1)
+
+
+def test_chained_moments_follow_transformed_coordinate_provenance():
+    graph = Graph()
+    output = graph.dim("output", width=1)
+    summed = graph.dim("summed", width=1)
+    layout = Layout(graph, {"output": 1, "summed": 1}, virtual=32)
+    layout.add_source("A", (summed,))
+    layout.add_source("B", (output, summed))
+    tape = Tape(layout)
+    gen = torch.Generator().manual_seed(17)
+    a = torch.randn(32, generator=gen, dtype=torch.float64)
+    b = torch.randn(32, 32, generator=gen, dtype=torch.float64)
+    a_node = Node(Series.of(a, parity=source("A"), coords={"A": {"summed"}}), (summed,), a.shape)
+    b_node = Node(Series.of(b, parity=source("B"), coords={"B": {"output", "summed"}}),
+                  (output, summed), b.shape)
+    expanded = tape.linear_map(a_node, lambda x: x.expand(32, 32), (output, summed),
+                               forward_axes=(summed,), transpose_axes=(summed,), sums=(output,))
+    centered = tape.smooth(lambda x: x.square() - 1, [b_node], [None], (output, summed))
+    first = tape.bilinear(lambda x, y: (x * y).sum(-1), expanded, centered,
+                          (output,), moment=(summed,))
+    ones = Node(Series.of(torch.ones(32, dtype=torch.float64)), (output,), (32,))
+    second = tape.bilinear(lambda x, y: (x * y).sum(), first, ones, (), moment=(output,))
+    assert first.value.lead == Fraction(1, 2)
+    assert first.value.terms[first.value.lead].coords["A"] == {"output"}
+    assert second.value.lead == 1
+
+
+def test_reduction_then_expansion_does_not_restore_coordinate_independence():
+    graph = Graph()
+    output = graph.dim("output", width=1)
+    summed = graph.dim("summed", width=1)
+    layout = Layout(graph, {"output": 1, "summed": 1}, virtual=32)
+    layout.add_source("W", (output, summed))
+    tape = Tape(layout)
+    w = torch.randn(32, 32, generator=torch.Generator().manual_seed(23), dtype=torch.float64)
+    w_node = Node(Series.of(w, parity=source("W"), coords={"W": {"output", "summed"}}),
+                  (output, summed), w.shape)
+    ones_matrix = Node(Series.of(torch.ones_like(w)), (output, summed), w.shape)
+    scalar = tape.bilinear(lambda x, y: (x * y).sum(), w_node, ones_matrix, (), moment=(output, summed))
+    expanded = tape.linear_map(scalar, lambda x: x.expand(32), (output,),
+                               forward_axes=(), transpose_axes=(), sums=(output,))
+    ones = Node(Series.of(torch.ones(32, dtype=torch.float64)), (output,), (32,))
+    result = tape.bilinear(lambda x, y: (x * y).sum(), expanded, ones, (), moment=(output,))
+    assert scalar.value.lead == 1
+    assert scalar.value.terms[scalar.value.lead].coords == {}
+    assert expanded.value.terms[expanded.value.lead].coords == {}
+    assert result.value.lead == 2
+
+
+def test_one_linear_map_reduction_then_copy_drops_independence():
+    graph = Graph()
+    axis = graph.dim("i", width=1)
+    layout = Layout(graph, {"i": 1}, virtual=32)
+    layout.add_source("W", (axis,))
+    tape = Tape(layout)
+    w = torch.randn(32, generator=torch.Generator().manual_seed(31), dtype=torch.float64)
+    source_node = Node(Series.of(w, Fraction(1, 2), parity=source("W"), coords={"W": {"i"}}),
+                       (axis,), w.shape)
+    repeated = tape.linear_map(source_node, lambda x: x.sum().expand_as(x), (axis,),
+                               forward_axes=(), transpose_axes=(), sums=(axis,), reduces=(axis,))
+    ones = Node(Series.of(torch.ones_like(w)), (axis,), w.shape)
+    result = tape.bilinear(lambda x, y: (x * y).sum(), repeated, ones, (), moment=(axis,))
+    assert repeated.value.terms[repeated.value.lead].coords == {}
+    assert result.value.lead == 2
+
+
+def test_smooth_provenance_is_specific_to_each_taylor_order():
+    graph = Graph()
+    axis = graph.dim("i", width=1)
+    layout = Layout(graph, {"i": 1}, virtual=32)
+    layout.add_source("S", (axis,))
+    tape = Tape(layout)
+    leading = torch.randn(32, generator=torch.Generator().manual_seed(32), dtype=torch.float64)
+    correction = torch.randn(32, generator=torch.Generator().manual_seed(33), dtype=torch.float64)
+    value = Series({Fraction(0): Term(leading, source("S"), {"S": frozenset()}),
+                    Fraction(-1, 2): Term(correction, source("S"), {"S": frozenset({"i"})})})
+    node = Node(value, (axis,), leading.shape)
+    mapped = tape.smooth(lambda x: x, [node], [1], (axis,), odd=True)
+    assert mapped.value.terms[0].coords == {}
+    assert mapped.value.terms[Fraction(-1, 2)].coords["S"] == {"i"}
+    ones = Node(Series.of(torch.ones_like(leading)), (axis,), leading.shape)
+    result = tape.bilinear(lambda x, y: (x * y).sum(), mapped, ones, (), moment=(axis,))
+    assert result.value.lead == 1
+
+
+def test_smooth_identity_gradient_sum_uses_only_cotangent_provenance():
+    graph = Graph()
+    axis = graph.dim("i", width=1)
+    layout = Layout(graph, {"i": 1}, virtual=32)
+    layout.add_source("S", (axis,))
+    tape = Tape(layout)
+    scalar = Node(Series.of(torch.tensor(0.0)), (), (), "parameter")
+    values = torch.randn(32, generator=torch.Generator().manual_seed(34), dtype=torch.float64)
+    varying = Node(Series.of(values, parity=source("S"), coords={"S": {"i"}}), (axis,), values.shape)
+    expanded = tape.add(scalar, varying, (axis,))
+    mapped = tape.smooth(lambda x: x, [expanded], [1], (axis,), odd=True)
+    shared_seed = Series.of(torch.ones_like(values), parity=source("S"), coords={"S": set()})
+
+    tape.backward([(mapped, shared_seed)])
+
+    assert expanded.grad.terms[0].coords == {"S": frozenset()}
+    assert scalar.grad.lead == 1
+    assert scalar.grad.terms[1].coords == {"S": frozenset()}
+
+
+def test_linear_map_transpose_preserves_reverse_only_coordinate_provenance():
+    graph = Graph()
+    axis = graph.dim("i", width=1)
+    layout = Layout(graph, {"i": 1}, virtual=32)
+    layout.add_source("S", (axis,))
+    tape = Tape(layout)
+    scalar = Node(Series.of(torch.tensor(0.0)), (), (), "parameter")
+    zeros = Node(Series.of(torch.zeros(32, dtype=torch.float64)), (axis,), (32,))
+    expanded = tape.add(scalar, zeros)
+    mapped = tape.linear_map(expanded, lambda x: x, (axis,), "identity",
+                             forward_axes=(axis,), transpose_axes=(axis,))
+    varying_seed = Series.of(torch.ones(32, dtype=torch.float64), parity=source("S"), coords={"S": {"i"}})
+
+    tape.backward([(mapped, varying_seed)])
+
+    assert expanded.grad.terms[0].coords == {"S": frozenset({"i"})}
+    assert scalar.grad.lead == Fraction(1, 2)
+
+
+def test_linear_map_requires_both_coordinate_actions_for_deterministic_values():
+    tape = Tape(Layout(Graph(), {}, virtual=1))
+    node = Node(Series.of(torch.zeros(2, dtype=torch.float64)), ("F",), (2,))
+    with pytest.raises(NotImplementedError, match="map: forward and transpose coordinate actions must be declared"):
+        tape.linear_map(node, lambda x: x, node.axes, "map")
+
+
+def test_chained_provenance_laws_have_calibrated_finite_width_slopes():
+    widths = torch.tensor([32.0, 64.0, 128.0, 256.0], dtype=torch.float64)
+    independent = [[] for _ in widths]
+    repeated = [[] for _ in widths]
+    seeds = 128
+    for seed in range(seeds):
+        gen = torch.Generator().manual_seed(1000 + seed)
+        for k, width in enumerate(widths.to(torch.int64)):
+            n = int(width)
+            a = torch.randn(n, generator=gen, dtype=torch.float64)
+            b = torch.randn(n, n, generator=gen, dtype=torch.float64)
+            independent[k].append((a * (b.square() - 1)).sum().reshape(1))
+            w = torch.randn(n, n, generator=gen, dtype=torch.float64)
+            repeated[k].append((w.sum() * n).reshape(1))
+    values = [[torch.cat(at_width) for at_width in law] for law in (independent, repeated)]
+    for index, (law, exponent) in enumerate(zip(values, (1.0, 2.0))):
+        calibration = null_slopes(widths, [seeds] * len(widths), exponent, 4096, 300 + index)
+        tolerance = (calibration - exponent).abs().quantile(0.99).item()
+        validation = null_slopes(widths, [seeds] * len(widths), exponent, 4096, 400 + index)
+        false_alarm = ((validation - exponent).abs() > tolerance).double().mean().item()
+        assert 0.005 < false_alarm < 0.02
+        assert abs(log_slope(widths, law) - exponent) <= tolerance
+        competing = validation + 1.5 - exponent
+        rejection = ((competing - exponent).abs() > tolerance).double().mean().item()
+        assert rejection > 0.99
 
 
 def test_a_map_even_in_one_input_keeps_the_parity_of_each_derivative():

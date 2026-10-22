@@ -104,7 +104,9 @@ class DepthStack(Primitive):
         return xs[0]
 
     def limit(self, op, model, xs, layer, name):
-        return model.tape.linear_map(xs[0], model.fn(op), ("B", "P", "N") + tuple(op.output.dims), name)
+        axes = ("B", "P", "N") + tuple(op.output.dims)
+        return model.tape.linear_map(xs[0], model.fn(op), axes, name,
+                                     forward_axes=op.output.dims, transpose_axes=xs[0].axes)
 
     # ----- the torch frontend ----------------------------------------------------------------------------------------
     def traced(self):

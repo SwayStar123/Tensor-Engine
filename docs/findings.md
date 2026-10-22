@@ -4,6 +4,10 @@ Results the engine and its validation produced beyond reproducing published rule
 index of the dated entries. **The full entries are in [`findings_log.md`](findings_log.md)**, newest first and kept
 verbatim. When code, docs or todo items cite "findings <date> '<title>'", that title is listed in the index below.
 
+- [Coordinate actions, not axis names, determine fluctuation provenance](findings_log.md#2026-10-22--coordinate-actions-not-axis-names-determine-fluctuation-provenance)
+- [Correction: fluctuation scaling follows term provenance](findings_log.md#2026-10-22--correction-fluctuation-scaling-follows-term-provenance)
+- [Correction: nonzero-moment fluctuations remain open](findings_log.md#2026-10-22--correction-nonzero-moment-fluctuations-remain-open)
+- [Coordinatewise zero-LLN moment fluctuations](findings_log.md#2026-10-22--coordinatewise-zero-lln-moment-fluctuations)
 - [Moment-candidate boundaries and transform-declared laws remain undetermined](findings_log.md#2026-10-15--moment-candidate-boundaries-and-transform-declared-laws-remain-undetermined)
 - [Constant decay horizon is conditionally final-loss optimal only at spectral matching](findings_log.md#2026-10-15--constant-decay-horizon-is-conditionally-final-loss-optimal-only-at-spectral-matching)
 - [Fixed-filter response remains a stated law](findings_log.md#2026-10-15--fixed-filter-response-remains-a-stated-law)
@@ -198,6 +202,10 @@ rules remain open and reject explicitly.
 For fixed-output norms, the TP limit expands every radial-VJP combination retained in `WINDOW` and always carries the
 epsilon term; crossovers beyond `updates.REACH` are diagnostic only. Growing-dimension L2 and other zero means parity
 cannot prove remain on the executed or null-tested paths.
+
+Zero-LLN TP terms carry operation-transformed conditional-independence provenance along growing axes, so a later
+reduction gets a CLT factor only for independent, not repeated, coordinates. Relative fluctuations of nonzero moments,
+including cancellation between distinct outputs, remain open.
 
 Expert granularity changes routed input initialization by g^-1/2 and routed output
 initialization by g^1/2, where g is expert granularity; RoPE changes no exponent. Corrected replicas' derived rows are

@@ -165,7 +165,7 @@ def test_mean_pool_linear_map_rejects_incorrect_axis_count(operation):
     node = Node(Series.of(x), ("B", "P", "F"), tuple(x.shape), "x")
     fn = (lambda x: x.mean(1)) if operation == "mean" else (lambda x: x.reshape(2, 3, 2, 2))
     with pytest.raises(NotImplementedError, match=rf"{operation}.*physical rank"):
-        tape.linear_map(node, fn, node.axes, operation)
+        tape.linear_map(node, fn, node.axes, operation, forward_axes=(), transpose_axes=())
 
 
 def test_sink_softmax_limit():
