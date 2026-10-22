@@ -419,7 +419,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     a fresh plain GPT, nor in the toy adapter stack at finite width or in the limit, and a CPU-pretrained base was too
     small and noisy to reproduce it. It needs the GPU bases: decompose its output change per coordinate and check
     outlier coordinates / the last MLP's activation scale (if it is a coordinate effect it is an RMS-over-coordinates
-    artefact, not a rate), and the last hidden layer's scale (u) at the end of pretraining;
+    artefact, not a rate), and the last hidden layer's scale (u) at the end of pretraining; GPU run prepared in
+    `experiments/lora_coord_check.py`;
   - SGD / damped onset: `onset.orders` predicts no fixed-step onset; a linearised recurrence predicts
     ~½ ln n / ln λ steps (findings 2026-10-12). Open: λ (the near-saddle growth per step) from theory; Adam's eps
     rule tracks the training gradient, so a
@@ -430,8 +431,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     slopes failed at steps 2-4, findings 2026-10-12); predict the finite-width curve from the limit's subleading terms;
   - the limit's Z-dot noise floor hides r^-1/2 effects (order-0 Monte Carlo terms ~ N^-1/2): increase V adaptively, or
     remove the term where parity / independence says it is exactly zero (an unfrozen base's W x at a repeated input);
-  - pretrained structure: the grown part now acts with its pretraining structure; add a coordinate check of a Muon /
-    HyperP-pretrained base fine-tuned with Adam;
+  - pretrained structure: the grown part now acts with its pretraining structure; run the Muon / HyperP-to-Adam
+    coordinate check in `experiments/pretrained_base_coord.py`;
   - the `lora_stack` limit under HyperP (sphere) is unsupported; the limit now rejects it explicitly with the
     parameter and sphere mode, pending sphere dynamics.
 
@@ -441,8 +442,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
   - fading (rare-event) dropout is rejected in the TP training limit: represent it correctly before enabling it (PR #4
     review, 2026-10-06);
   - A1 vs A2 at alpha = 1: harden the transfer sweep (finer grid around p*, lr retuned per depth, a task where a
-    moderate p is optimal, a transformer); if A2 holds, decide whether the engine's default desideratum should
-    be the stream's ratio.
+    moderate p is optimal, a transformer; prepared in `experiments/dropout_transfer.py`); if A2 holds, decide whether
+    the engine's default desideratum should be the stream's ratio.
 - **P0.7.5 follow-ups** (uniqueness part 2 and conditional delta-rule diagnostics are done, `docs/done.md`; T8: both anomalies
   explained, the two desiderata are constraints, `derive` reports undetermined objectives, order independence up to a
   certified gauge for the 12 certified derivations):
@@ -517,8 +518,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
   - **Open, AttnRes (DepthMix):**
     - calibrate selected per-step depth changes at steps 5/20/50 for Adam and Muon with the paired three-seed
       finite-depth null harness, including a known violation injected into the executed model as a power control at
-      every operating point. The earlier 41/40/29 counts are uncalibrated and have no power control; only after this
-      run may an optimizer-dependent conclusion be drawn or the trained-depth changes be derived;
+      every operating point (`experiments/attnres_depth_steps.py`). The earlier 41/40/29 counts are uncalibrated and
+      have no power control; only after this run may an optimizer-dependent conclusion be drawn or the trained-depth
+      changes be derived;
     - derive the gradients' layer profile (~l^-1/2);
     - per-source-group scales in a depth read (with a 1/L branch multiplier the embedding entry dominates);
     - a primitive-independent conformance case for tensors read by every block remains open; the existing numerical
@@ -536,11 +538,12 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     - regenerate the execution golden on the reference Windows machine after the activation-correlation map correction;
     - coordinate checks along width / depth / experts are done (findings);
     - lr transfer along width on the DeepSeek-V4 replica is done (3 seeds): the engine's optimum stays put, one
-      global lr drifts as ~n^-1 (findings). Open: depth and experts transfer, the K3 and V4.1 replicas, and longer runs;
+      global lr drifts as ~n^-1 (findings). Open: run depth and experts transfer, K3 and V4.1, and longer schedules with
+      `experiments/frontier_transfer.py`;
     - the readout-like projections' small-width deltas (n^-0.35..-0.6 after 5 steps) still need rechecking with
       P_eff ∝ width. The shipped K3 graph/path now supports that joint ray and smaller base widths, but even the
       width 16, depth 1, P = 1 pilot did not reach its first finite run promptly on CPU; a container-sized frontier
-      harness is still needed before recording a three-seed result.
+      three-seed GPU run is prepared as `experiments/frontier_transfer.py --peff-width`.
 10. **A library for arbitrary architectures** (2026-10-06; the current focus). The user's path is: trace a model,
     get its coefficients, tune the O(1) base constants on a small model themselves, transfer. The engine's job ends
     at correct coefficients plus a statement of what they assume; tuning is the user's. Today the path works for

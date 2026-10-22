@@ -1,25 +1,6 @@
-"""Learning-rate transfer along a scaling axis on a frontier replica: the engine's rules vs the published practice, with
-the same optimizer (validation; small, sequential on the shared GPU).
-
-Arms (both the model's published optimizer assignment, `geometry.MOONLIGHT`: update-RMS-matched Muon, gamma 0.2, on the
-matrices whose fans both grow, AdamW elsewhere, as Moonlight / Kimi and, with gamma 0.18, DeepSeek-V4):
-* ``engine``: the engine's init and per-parameter lr / eps exponents for that optimizer (`Traced.init_`,
-  `Traced.param_groups`): RMS-matched Muon's hidden lr goes as width^-1/2;
-* ``published``: one lr for every parameter at every size and PyTorch's default init (the published recipes give one
-  global lr and no scaling rule).
-Per swept value, a log2-spaced lr grid; per (value, lr), 3 seeds; constant lr after a 5% warmup, cosine to 0. The best lr
-per value is chosen on the validation split, the reported loss is on the held-out test split (never the batches it is
-selected on). Transfer = how much the best lr moves with the swept size, and the test loss at each value's best lr
-(`frontier_transfer_report`).
-
-Any scaling axis of the replica can be swept (``--axis width|depth|experts``); the other sizes stay at the replica's
-defaults unless ``--width`` / ``--depth`` / ``--experts`` override them. Width-like axes (width, experts) enter the rules
-as ratios to the trace's base value (`Traced.bases`), depth as the number of blocks (base 1). Runs already in ``--out``
-(same model, arm, sizes, lr, seed, steps, batch) are skipped, so an interrupted sweep resumes.
-
-    python -m experiments.frontier_transfer --model deepseek_v4 --arm engine --widths 64,128,256 --out results/...
-    python -m experiments.frontier_transfer --model deepseek_v4 --arm engine --axis depth --values 1,2,4,8 --out ...
-"""
+"""Measure LR transfer and zero-exponent module changes across width, depth, or experts in frontier replicas; the
+prediction is at most one LR-grid interval of optimum movement and a three-seed 95% slope interval containing zero at
+the base-size-selected LR, while either miss rejects its null; expected GPU runtime is 2--8 hours per model/axis arm."""
 from __future__ import annotations
 
 import argparse
@@ -40,6 +21,7 @@ from tensor_engine.torch_optim import EngineOptimizer
 EPS = 1e-8
 WARMUP = 0.05
 SIZE_AXES = ("width", "depth", "experts")
+_DERIVATIONS = {}
 
 
 def engine(model: str):
@@ -50,12 +32,12 @@ def engine(model: str):
                    {"idx": "BT"}, axes=rep.trace_axes)
     d = derive_for(traced.graph, MOONLIGHT)
     assert not d.issues, d.issues
+    _DERIVATIONS[id(traced)] = d
     return traced, parameterize(d, MOONLIGHT, PRESETS["mup"].gauge)
 
 
 def split_sizes(rep, sizes: dict, traced) -> tuple[dict, dict]:
-    """The sizes as `Traced` takes them: width-like axes (``traced.bases``: width, experts, ...; entered as ratios to the
-    base) and depth-like ones (the trace axes without a base: blocks per stack)."""
+    """Split sizes into width-like and depth-like trace axes."""
     widths = {a: sizes[a] for a in traced.bases}
     depths = {a: sizes[a] for a in rep.trace_axes if a not in traced.bases}
     return widths, depths
@@ -96,8 +78,18 @@ def evaluate(net, data, split: str, windows: int = 256) -> float:
     return total / count
 
 
-def run_one(model, arm, sizes, lr, seed, steps, batch, data, traced, rules) -> dict:
+def run_one(model, arm, sizes, lr, seed, steps, batch, data, traced, rules, axis="width") -> dict:
     net, opt, base = build(model, arm, sizes, seed, lr, traced, rules)
+    outputs = {}
+    hooks = [module.register_forward_hook(
+        lambda _module, _inputs, output, name=name: outputs.__setitem__(name, output.detach())
+        if torch.is_tensor(output) and output.is_floating_point() else None)
+        for name, module in net.named_modules() if name]
+    (probe,), _ = data.batch(torch.Generator().manual_seed(91), min(batch, 2))
+    with torch.no_grad():
+        net(probe)
+    before_outputs = dict(outputs)
+    before_params = {name: param.detach().clone() for name, param in net.named_parameters() if param.requires_grad}
     gen = torch.Generator().manual_seed(1000 + seed)
     loss = float("nan")
     for t in range(steps):
@@ -107,16 +99,168 @@ def run_one(model, arm, sizes, lr, seed, steps, batch, data, traced, rules) -> d
         (x,), y = data.batch(gen, batch)
         loss = F.cross_entropy(net(x).flatten(0, 1), y.flatten())
         if not torch.isfinite(loss):
-            return {"val": float("inf"), "test": float("inf"), "train": float("inf")}
+            for hook in hooks:
+                hook.remove()
+            return {"status": "diverged", "val": float("inf"), "test": float("inf"), "train": float("inf"),
+                    "module_changes": {}, "parameter_update": float("nan"), "optimizer_groups": []}
         opt.zero_grad()
         loss.backward()
         opt.step()
-    return {"val": evaluate(net, data, "val"), "test": evaluate(net, data, "test"), "train": loss.item()}
+    with torch.no_grad():
+        net(probe)
+    for hook in hooks:
+        hook.remove()
+    rms = lambda tensor: tensor.double().pow(2).mean().sqrt().item()  # noqa: E731
+    changes = {name: rms(outputs[name] - value) for name, value in before_outputs.items()
+               if name in outputs and outputs[name].shape == value.shape}
+    parameter_update = math.sqrt(sum((param.detach() - before_params[name]).double().pow(2).sum().item()
+                                     for name, param in net.named_parameters() if name in before_params) /
+                                 sum(param.numel() for param in before_params.values()))
+    group_behavior = [{"direction": group["direction"], "lr": float(base_lr)}
+                      for group, base_lr in zip(opt.param_groups, base)]
+    from experiments.frontier_check import _predicted
+    derivation = _DERIVATIONS[id(traced)]
+    expected = {name: prediction["delta"] for name in changes
+                if "delta" in (prediction := _predicted(traced, derivation, name, axis))}
+    return {"status": "complete", "val": evaluate(net, data, "val"), "test": evaluate(net, data, "test"),
+            "train": loss.item(),
+            "module_changes": changes, "module_expected": expected, "parameter_update": parameter_update,
+            "optimizer_groups": group_behavior}
+
+
+def module_change_intervals(rows: list[dict]) -> list[dict]:
+    """Per-module width slopes and their paired three-seed t intervals."""
+    grouped = {}
+    for row in rows:
+        for module, expected in row["module_expected"].items():
+            if expected != 0:
+                continue
+            change = row["module_changes"].get(module)
+            if change is None or not math.isfinite(change) or change <= 0:
+                raise ValueError(f"{module}: missing, non-finite, or nonpositive module change")
+            grouped.setdefault((row["model"], row["arm"], module), {}).setdefault(row["seed"], []).append(
+                (row["value"], change))
+    reports = []
+    for (model, arm, module), by_seed in sorted(grouped.items()):
+        slopes = []
+        if set(by_seed) != {0, 1, 2}:
+            raise ValueError(f"{module}: expected seeds 0, 1, 2")
+        for seed, points in by_seed.items():
+            if len({value for value, _ in points}) < 2:
+                raise ValueError(f"{module}: seed {seed} has fewer than two sizes")
+            points = [(math.log2(value), math.log2(change)) for value, change in sorted(points)]
+            x_mean = sum(x for x, _ in points) / len(points)
+            slopes.append(sum((x - x_mean) * y for x, y in points) /
+                          sum((x - x_mean) ** 2 for x, _ in points))
+        mean = sum(slopes) / 3
+        sd = math.sqrt(sum((slope - mean) ** 2 for slope in slopes) / 2)
+        radius = 4.303 * sd / math.sqrt(3)
+        low, high = mean - radius, mean + radius
+        reports.append({"model": model, "arm": arm, "module": module,
+                        "slope": mean, "ci95": [low, high], "zero_in_interval": low <= 0 <= high})
+    if not reports:
+        raise ValueError("no zero-exponent modules were measured")
+    return reports
+
+
+def transfer_report(rows: list[dict], model: str, arm: str, axis: str, values: list[int],
+                    lrs: list[float], seeds: int) -> dict:
+    """Validate the sweep and evaluate transfer from the base-size learning rate."""
+    if seeds != 3:
+        raise ValueError("the preregistered report requires exactly three seeds")
+    by_cell = {}
+    for row in rows:
+        if row["model"] != model or row["arm"] != arm or row["axis"] != axis:
+            continue
+        key = (row["value"], row["log2_lr"], row["seed"])
+        if key in by_cell:
+            raise ValueError(f"duplicate cell {key}")
+        by_cell[key] = row
+    required = {(value, lr, seed) for value in values for lr in lrs for seed in range(seeds)}
+    missing = sorted(required - set(by_cell))
+    extra = sorted(set(by_cell) - required)
+    if missing or extra:
+        raise ValueError(f"incomplete sweep: missing={missing}, extra={extra}")
+    for key, row in by_cell.items():
+        if row.get("status") != "complete":
+            raise ValueError(f"cell {key}: run did not complete")
+        for metric in ("val", "test", "train", "parameter_update"):
+            value = row.get(metric)
+            if value is None or not math.isfinite(value):
+                raise ValueError(f"cell {key}: {metric} is missing or non-finite")
+        if not row.get("module_expected"):
+            raise ValueError(f"cell {key}: module expectations are missing")
+        for module, exponent in row["module_expected"].items():
+            if exponent == 0:
+                change = row.get("module_changes", {}).get(module)
+                if change is None or not math.isfinite(change) or change <= 0:
+                    raise ValueError(f"cell {key}, {module}: unusable module change")
+
+    selected = {}
+    for value in values:
+        means = {lr: sum(by_cell[value, lr, seed]["val"] for seed in range(seeds)) / seeds for lr in lrs}
+        # Exact ties select the lower learning rate exponent.
+        selected[value] = min(lrs, key=lambda lr: (means[lr], lr))
+    indices = [sorted(lrs).index(selected[value]) for value in values]
+    module_lr = selected[values[0]]
+    module_rows = [by_cell[value, module_lr, seed] for value in values for seed in range(seeds)]
+    zero_sets = [{name for name, exponent in row["module_expected"].items() if exponent == 0}
+                 for row in module_rows]
+    if not zero_sets[0] or any(names != zero_sets[0] for names in zero_sets[1:]):
+        raise ValueError("transferred-LR cells do not share a nonempty set of zero-exponent modules")
+    modules = module_change_intervals(module_rows)
+    return {"tie_rule": "lowest log2_lr", "selected_log2_lr": {str(v): selected[v] for v in values},
+            "module_log2_lr": module_lr,
+            "movement_grid_intervals": max(indices) - min(indices),
+            "movement_accepts": max(indices) - min(indices) <= 1, "modules": modules}
+
+
+class SmokeText:
+    """Deterministic byte data with the production data interface, without a download."""
+
+    def __init__(self, seq: int):
+        self.seq = seq
+        self.eval_windows = 1
+
+    def batch(self, generator, size):
+        tokens = torch.randint(0, 256, (size, self.seq + 1), generator=generator, device=DEVICE)
+        return (tokens[:, :-1],), tokens[:, 1:]
+
+    def eval_batches(self, _split, size):
+        yield self.batch(torch.Generator().manual_seed(71), min(size, 2))
+
+
+def smoke(model: str, arm: str) -> dict:
+    """One real replica step through tracing, parameter groups, schedule, training, and evaluation."""
+    from experiments.models.frontier import REPLICAS
+    rep = REPLICAS[model]
+    sizes = dict(rep.defaults)
+    sizes.update(width=16, depth=1)
+    if "experts" in sizes:
+        sizes["experts"] = 2
+    fixed = {name: value for name, value in sizes.items() if name not in ("width", "depth")}
+    torch.manual_seed(0)
+    traced = trace(lambda width, depth: rep.build(width=width, depth=depth, **fixed),
+                   lambda _module: (torch.randint(0, 256, (1, 8)),), None, {"idx": "BT"},
+                   axes={"width": (16, 32), "depth": (1, 2)})
+    derivation = derive_for(traced.graph, MOONLIGHT)
+    if derivation.issues:
+        raise RuntimeError(f"{model} smoke derivation issues {derivation.issues}")
+    rules = parameterize(derivation, MOONLIGHT, PRESETS["mup"].gauge)
+    _DERIVATIONS[id(traced)] = derivation
+    result = run_one(model, arm, sizes, 2.0 ** -8, 0, 1, 1, SmokeText(8), traced, rules)
+    if not all(math.isfinite(result[key]) for key in ("train", "val", "test", "parameter_update")):
+        raise RuntimeError(f"{model} {arm} smoke produced a non-finite result")
+    if result["parameter_update"] == 0:
+        raise RuntimeError(f"{model} {arm} smoke did not update parameters")
+    if not result["optimizer_groups"]:
+        raise RuntimeError(f"{model} {arm} smoke constructed no optimizer groups")
+    return result
 
 
 def cell_key(rec: dict) -> tuple:
-    """What identifies a run. Records from before the axis option have no ``axis`` / ``value``: they swept width."""
-    return (rec["model"], rec["arm"], rec.get("axis", "width"), rec.get("value", rec.get("width")), rec.get("width"),
+    """Identify one run."""
+    return (rec["model"], rec["arm"], rec["axis"], rec["value"], rec.get("width"),
             rec.get("depth"), rec.get("experts"), rec["log2_lr"], rec["seed"], rec["steps"], rec.get("batch"))
 
 
@@ -129,8 +273,7 @@ def done_cells(path: str) -> set:
 
 
 def describe(traced, rules, rep, sizes: dict, axis: str, top: int = 6) -> None:
-    """Print how the engine's rules at these sizes differ from the base build: the multiplier on lr, init std and eps
-    of each parameter (1 = the trace's base value), so the log shows the rules really move along the swept axis."""
+    """Print parameter multipliers at ``sizes``."""
     widths, depths = split_sizes(rep, sizes, traced)
     ratios = traced.ratios(widths, depths)
     print("  rules at ratios [" + ", ".join(f"{k}={v:.4g}" for k, v in ratios.items()) + "]", flush=True)
@@ -143,13 +286,49 @@ def describe(traced, rules, rep, sizes: dict, axis: str, top: int = 6) -> None:
               flush=True)
 
 
+def validate_sweep(ap: argparse.ArgumentParser, args) -> tuple[list[int], list[float]]:
+    """Parse and validate a production sweep before any work or output creation."""
+    if args.steps <= 0:
+        ap.error("--steps must be positive")
+    if args.batch <= 0:
+        ap.error("--batch must be positive")
+    if args.seeds != 3:
+        ap.error("--seeds must be 3 for the preregistered three-seed report")
+    for axis in SIZE_AXES:
+        size = getattr(args, axis)
+        if size is not None and size <= 0:
+            ap.error(f"--{axis} must be positive")
+    if args.values is None:
+        if args.axis != "width":
+            ap.error(f"--values is required with --axis {args.axis}")
+        args.values = "64,128,256"
+    try:
+        values = [int(value) for value in args.values.split(",")]
+    except ValueError:
+        ap.error("--values must be a comma-separated list of integers")
+    if any(value <= 0 for value in values):
+        ap.error("--values must contain only positive sizes")
+    if len(values) < 2:
+        ap.error("--values must contain at least two sizes")
+    if len(set(values)) != len(values):
+        ap.error("--values must not contain duplicate sizes")
+    try:
+        lrs = [float(value) for value in args.lrs.split(",")]
+    except ValueError:
+        ap.error("--lrs must be a comma-separated list of exponents")
+    if not lrs or any(not math.isfinite(lr) for lr in lrs):
+        ap.error("--lrs must contain only finite exponents")
+    if len(set(lrs)) != len(lrs):
+        ap.error("--lrs must not contain duplicate exponents")
+    return values, lrs
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--model", default="deepseek_v4")
     ap.add_argument("--arm", choices=("engine", "published"), required=True)
     ap.add_argument("--axis", choices=SIZE_AXES, default="width")
     ap.add_argument("--values", default=None, help="comma list of sizes along --axis (width default 64,128,256)")
-    ap.add_argument("--widths", default=None, help="alias for --values with --axis width")
     ap.add_argument("--width", type=int, default=None, help="width when not the swept axis (default: the replica's)")
     ap.add_argument("--depth", type=int, default=None, help="depth when not the swept axis (default: the replica's)")
     ap.add_argument("--experts", type=int, default=None,
@@ -159,16 +338,24 @@ def main():
     ap.add_argument("--steps", type=int, default=400)
     ap.add_argument("--batch", type=int, default=16)
     ap.add_argument("--out", required=True)
+    ap.add_argument("--report", default=None, help="module-change decision JSON (default: OUT.modules.json)")
+    ap.add_argument("--peff-width", action="store_true",
+                    help="scale the batch so effective training positions are proportional to swept width")
+    ap.add_argument("--smoke", action="store_true", help="run one tiny CPU cell")
     args = ap.parse_args()
-    if args.widths is not None:
-        if args.axis != "width" or args.values is not None:
-            ap.error("--widths is the alias of --values for --axis width")
-        args.values = args.widths
-    if args.values is None:
-        if args.axis != "width":
-            ap.error(f"--values is required with --axis {args.axis}")
-        args.values = "64,128,256"
-    values = [int(v) for v in args.values.split(",")]
+    if args.peff_width and args.axis != "width":
+        ap.error("--peff-width requires --axis width")
+    if args.smoke:
+        result = {"smoke": smoke(args.model, args.arm), "model": args.model, "arm": args.arm}
+        from pathlib import Path
+        Path(args.out).parent.mkdir(parents=True, exist_ok=True)
+        with open(args.out, "w", encoding="utf-8") as f:
+            f.write(json.dumps(result) + "\n")
+        print(f"smoke wrote {args.out}")
+        return
+    values, lrs = validate_sweep(ap, args)
+    from pathlib import Path
+    Path(args.out).parent.mkdir(parents=True, exist_ok=True)
     from experiments.models.frontier import REPLICAS
     rep = REPLICAS[args.model]
     base_sizes = {**rep.defaults, **{a: getattr(args, a) for a in SIZE_AXES if getattr(args, a) is not None}}
@@ -181,16 +368,19 @@ def main():
         if args.arm == "engine":
             print(f"{args.model} engine, sizes {sizes}, swept {args.axis}", flush=True)
             describe(traced, rules, rep, sizes, args.axis)
-        for e in [float(v) for v in args.lrs.split(",")]:
+        cell_batch = max(1, round(args.batch * value / values[0])) if args.peff_width else args.batch
+        for e in lrs:
             for seed in range(args.seeds):
                 rec = {"model": args.model, "arm": args.arm, "axis": args.axis, "value": value, **sizes,
-                       "log2_lr": e, "seed": seed, "steps": args.steps, "batch": args.batch}
+                       "log2_lr": e, "seed": seed, "steps": args.steps, "batch": cell_batch,
+                       "peff_width": args.peff_width}
                 if cell_key(rec) in done:
                     print(f"skip {args.model} {args.arm} {args.axis}={value} lr 2^{e:g} seed {seed}: already in "
                           f"{args.out}", flush=True)
                     continue
                 t0 = time.time()
-                res = run_one(args.model, args.arm, sizes, 2.0 ** e, seed, args.steps, args.batch, data, traced, rules)
+                res = run_one(args.model, args.arm, sizes, 2.0 ** e, seed, args.steps, cell_batch, data, traced, rules,
+                              args.axis)
                 seconds = time.time() - t0
                 rec.update(res, seconds=round(seconds, 1))
                 print(f"{args.model} {args.arm} {args.axis}={value} lr 2^{e:g} seed {seed}: val {res['val']:.4f} "
@@ -199,6 +389,20 @@ def main():
                 with open(args.out, "a", encoding="utf-8") as f:
                     f.write(json.dumps(rec) + "\n")
                 done.add(cell_key(rec))
+    with open(args.out, encoding="utf-8") as f:
+        rows = [json.loads(line) for line in f if line.strip()]
+    report = transfer_report(rows, args.model, args.arm, args.axis, values,
+                             lrs, args.seeds)
+    report_path = args.report or args.out + ".modules.json"
+    with open(report_path, "w", encoding="utf-8") as f:
+        json.dump(report, f, indent=2)
+    print(f"optimum movement: {report['movement_grid_intervals']} grid intervals; "
+          f"{'accept' if report['movement_accepts'] else 'reject'}", flush=True)
+    for result in report["modules"]:
+        decision = "consistent" if result["zero_in_interval"] else "reject"
+        low, high = result["ci95"]
+        print(f"module {result['module']}: slope {result['slope']:+.3f}, "
+              f"95% CI [{low:+.3f}, {high:+.3f}] => {decision} with zero", flush=True)
 
 
 if __name__ == "__main__":
