@@ -1,4 +1,6 @@
 # Done
+- **P0.3 attention-init groundwork, partial (2026-10-22).** Proved the executed one-row W_v energy bound and the K=1 softmax / d=1 zero-epsilon RMSNorm degeneracies (`AttnBall`); numerically checked loose A3--A6 bounds. Gaussian small-ball lemmas, q/k bounds, gain moments, non-vacuity, and certificate wiring remain open.
+
 - **P0.5 mHC executed Sinkhorn bounds (2026-10-15, PR #22).** The engine carries simultaneous-axis Sinkhorn copy
   symmetry, derives and exports its inverse-composed-depth epsilon, and uses either that exponent or the
   width-constant positive-epsilon exponent in fixed-size copy propagation while rejecting conflicting consumers. Lean

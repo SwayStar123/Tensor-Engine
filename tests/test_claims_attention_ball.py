@@ -1,0 +1,63 @@
+"""Claims and finite-dimensional numerical checks for attention-init backward small balls."""
+from __future__ import annotations
+
+import torch
+
+from tensor_engine import torch_ops
+from tensor_engine.claims import (
+    ATTENTION_ONE_DIM_NORM_VJP_ZERO,
+    ATTENTION_SINGLE_KEY_ZERO,
+    ATTENTION_VALUE_BACKWARD_ENERGY,
+)
+from tensor_engine.primitives.softmax import softmax
+
+
+def test_attention_ball_claims_name_executed_ops_and_law() -> None:
+    statements = " ".join(
+        claim.statement
+        for claim in (
+            ATTENTION_VALUE_BACKWARD_ENERGY,
+            ATTENTION_SINGLE_KEY_ZERO,
+            ATTENTION_ONE_DIM_NORM_VJP_ZERO,
+        )
+    )
+    for text in ("attention_init_law", "Ops.attendBackV", "causal softmax", "Ops.rmsnormGainVjp"):
+        assert text in statements
+    for clause in ("independent N(0,s^2 I_d)", "a is N(0,sigma^2 I_K)", "u is N(0,sigma_u^2 I_d)"):
+        assert clause in statements
+
+
+def test_attention_init_backward_monte_carlo_a3_to_a6() -> None:
+    """Loose fixed-dimension bounds; the reported ratios make their numerical slack visible."""
+    torch.manual_seed(20261022)
+    draws, k, d = 2048, 3, 4
+    q = torch.randn(draws, 1, d, dtype=torch.float64, requires_grad=True)
+    keys = torch.randn(draws, k, d, dtype=torch.float64, requires_grad=True)
+    gq = torch.ones(d, dtype=torch.float64, requires_grad=True)
+    gk = torch.ones(d, dtype=torch.float64, requires_grad=True)
+    a = torch.randn(draws, 1, k, dtype=torch.float64)
+    u = torch.randn(draws, d, dtype=torch.float64)
+    qhat = torch_ops.norm(q, 1, gain=gq, eps=0.0, kind="rms")
+    khat = torch_ops.norm(keys, 1, gain=gk, eps=0.0, kind="rms")
+    scores = torch_ops.contract(qhat, khat, 1, factor=d**-0.5)
+    p = softmax(scores, mask="none")
+
+    # A3 is pointwise, rather than a sampling assertion.
+    value_energy = p.square().sum((-1, -2)) * u.square().sum(-1)
+    assert torch.all(value_energy >= u.square().sum(-1) / k - 1e-12)
+
+    r = torch.autograd.grad(p, scores, a, create_graph=True)[0]
+    score_loss = (scores * r.detach()).sum()
+    dq, dk = torch.autograd.grad(score_loss, (q, keys), retain_graph=True)
+    q_energy = dq.square().sum(-1).squeeze(1)
+    k_energy = dk.square().sum((-1, -2))
+    threshold = 1e-6
+    assert (q_energy >= threshold).double().mean().item() >= 0.95
+    assert (k_energy >= threshold).double().mean().item() >= 0.95
+
+    yq, yk = torch.autograd.grad(score_loss, (gq, gk))
+    for y in (yq, yk):
+        second = y.square().mean().item()
+        fourth = y.pow(4).mean().item()
+        assert second > 1e-4
+        assert fourth < 1e12 * second**2
