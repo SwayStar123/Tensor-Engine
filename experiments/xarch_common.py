@@ -230,15 +230,22 @@ TASKS = {
 
 
 @functools.cache
+def trace_task(task_name: str, pretrained=None):
+    """Trace one task independently of an optimizer derivation."""
+    task = TASKS[task_name]
+    torch.manual_seed(0)
+    return trace(lambda w: task.build(w, 1), task.example, task.trace_widths, task.layouts, stacks=task.stacks,
+                 pretrained=pretrained, check=task.check)
+
+
+@functools.cache
 def engine(task_name: str, preset: str):
     """Trace the task's model (one block per stack, two widths) and derive the preset's rules. A pretrained task's
     frozen base is declared pretrained with the optimizer of the preset that pretrained it (`PRETRAINING`), so its
     init and grown part are the plain model's under that optimizer (`Graph.freeze(pretrained=...)`)."""
     task = TASKS[task_name]
     geometry = PRESETS[preset]
-    torch.manual_seed(0)
-    traced = trace(lambda w: task.build(w, 1), task.example, task.trace_widths, task.layouts, stacks=task.stacks,
-                   pretrained=PRESETS[PRETRAINING].optimizer if task.pretrained else None, check=task.check)
+    traced = trace_task(task_name, PRESETS[PRETRAINING].optimizer if task.pretrained else None)
     d = derive_for(traced.graph, geometry.optimizer)
     if d.issues:
         raise RuntimeError(f"{task_name} / {preset}: derivation issues {d.issues}")

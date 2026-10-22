@@ -29,6 +29,12 @@ from experiments.xarch_common import TASKS, cached_run, load
 OFFSETS = (-3, -2, -1, 0, 1, 2)       # initial grid: octaves around the task's centre for the arm
 
 
+def _validate_grid_coordinate(name, value, *, positive=False):
+    if not math.isfinite(value) or (positive and value <= 0) or round(value, 3) != value:
+        qualifier = "positive " if positive else "finite "
+        raise ValueError(f"{name} must be a {qualifier}multiple of 0.001, got {value}")
+
+
 def fit_optimum(log2_lrs, losses):
     """Vertex of a parabola in (log2 lr, log loss) through the minimum and up to two neighbours each
     side; None at a grid edge or if not convex (as experiments/lr_transfer.py)."""
@@ -51,8 +57,8 @@ def mean_val(records, log2_lr):
 
 def sweep(path, task, method, width, depth, steps, seeds, centre, spacing=1.0, max_extend=3):
     """Grid of ``spacing`` octaves around ``centre``, extended at an edge while the best mean val loss is there."""
-    if not math.isfinite(spacing) or spacing <= 0:
-        raise ValueError(f"spacing must be finite and positive, got {spacing}")
+    _validate_grid_coordinate("spacing", spacing, positive=True)
+    _validate_grid_coordinate("centre", centre)
     grid = [centre + o * spacing for o in OFFSETS]
     records = []
 

@@ -115,7 +115,33 @@ def test_cosine_schedule_warms_up_and_reaches_zero():
     assert X.cosine(0, steps, warmup=0) == 1.0
 
 
-@pytest.mark.parametrize("spacing", [0.0, -1.0, float("inf"), float("nan")])
-def test_transfer_sweep_rejects_nonpositive_or_nonfinite_spacing(spacing, tmp_path):
-    with pytest.raises(ValueError, match="spacing must be finite and positive"):
+@pytest.mark.parametrize("spacing", [0.0, -1.0, 0.0001, float("inf"), float("nan")])
+def test_transfer_sweep_rejects_unrepresentable_spacing(spacing, tmp_path):
+    with pytest.raises(ValueError, match="spacing must be a positive multiple of 0.001"):
         xarch_transfer.sweep(tmp_path / "unused.jsonl", "vit", "sp", 2, 1, 1, [], -4.0, spacing, max_extend=0)
+
+
+@pytest.mark.parametrize("centre", [-4.0001, float("inf"), float("nan")])
+def test_transfer_sweep_rejects_unrepresentable_centre(centre, tmp_path):
+    with pytest.raises(ValueError, match="centre must be a finite multiple of 0.001"):
+        xarch_transfer.sweep(tmp_path / "unused.jsonl", "vit", "sp", 2, 1, 1, [], centre, max_extend=0)
+
+
+def test_transfer_half_octave_grid_remains_distinct_and_extends_by_half(monkeypatch, tmp_path):
+    def fake_cached_run(path, **kwargs):
+        exponent = math.log2(kwargs["lr"])
+        return {**kwargs, "val_loss": 1 + (exponent + 2.9) ** 2, "test_loss": 1.0}
+
+    monkeypatch.setattr(xarch_transfer, "cached_run", fake_cached_run)
+    records = xarch_transfer.sweep(
+        tmp_path / "unused.jsonl", "vit", "sp", 2, 1, 1, [0, 1], -4.0, spacing=0.5, max_extend=1
+    )
+    for seed in (0, 1):
+        seed_records = [record for record in records if record["seed"] == seed]
+        points = sorted(math.log2(record["lr"]) for record in seed_records)
+        assert points == pytest.approx([-5.5, -5.0, -4.5, -4.0, -3.5, -3.0, -2.5])
+        assert len(set(points)) == len(points)
+        assert points[-1] - points[-2] == pytest.approx(0.5)
+        losses = [next(record["val_loss"] for record in seed_records if math.log2(record["lr"]) == point)
+                  for point in points]
+        assert xarch_transfer.fit_optimum(points, losses) == pytest.approx(-2.9, abs=0.05)

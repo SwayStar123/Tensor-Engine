@@ -20,8 +20,10 @@ from experiments.xarch_common import (
     dataset,
     load,
     run,
+    trace_task,
 )
 from tensor_engine.newton_schulz import orthogonalise
+from tensor_engine.param_geometry import param_geometry
 from tensor_engine.probes import muon_effective_rank
 
 DEFAULT_LR = {"hyperp": -6.0, "hyperp_spectral": -6.0, "mup": -8.0, "sp": -9.0}
@@ -53,7 +55,7 @@ def _tensor_output(output, name):
 class StepMeasurement:
     """Two-phase callback for :func:`xarch_common.run`."""
 
-    def __init__(self, model, optimizer, probe, log_steps):
+    def __init__(self, model, optimizer, probe, log_steps, scaling):
         self.model = model
         self.optimizer = optimizer
         self.probe = tuple(x.detach().clone() for x in probe)
@@ -63,6 +65,7 @@ class StepMeasurement:
         self.snapshots = {}
         self.old_logits = None
         self.groups = {id(p): g for g in optimizer.param_groups for p in g["params"]}
+        self.scaling = scaling
         owners = defaultdict(list)
         for module_name, module in model.named_modules():
             if module_name and not list(module.children()):
@@ -76,6 +79,9 @@ class StepMeasurement:
                     raise ValueError(f"{name}: expected exactly one owning leaf module, found {len(found)}")
                 self.owners[id(parameter)] = found[0]
         self.names = {id(p): n for n, p in model.named_parameters()}
+        for parameter_id in self.owners:
+            if parameter_id not in scaling:
+                raise ValueError(f"{self.names[parameter_id]}: missing fan-scaling metadata")
         self.hooks = [
             module.register_forward_pre_hook(
                 lambda mod, args, module_name=module_name: self.inputs.__setitem__(
@@ -135,11 +141,14 @@ class StepMeasurement:
             old_output = old_output.double()
             rho = float((new_output.double() - old_output).norm() / old_output.norm().clamp_min(1e-300))
             transform = group.get("transform")
+            fan_in_grows, fan_out_grows = self.scaling[id(parameter)]
             self.records.append({
                 "step": step,
                 "parameter": name,
                 "fan_out": old_matrix.shape[0],
                 "fan_in": old_matrix.shape[1],
+                "fan_in_grows": fan_in_grows,
+                "fan_out_grows": fan_out_grows,
                 "relative_frobenius": float(delta.double().norm() / old_matrix.double().norm().clamp_min(1e-300)),
                 "relative_spectral": float(
                     singular[0] / torch.linalg.svdvals(old_matrix.double())[0].clamp_min(1e-300)
@@ -176,7 +185,8 @@ def parse_lrs(text):
 def cell_key(record):
     return (
         record["task"], record["method"], record["axis"], record["value"], record["seed"],
-        record["steps"], round(math.log2(record["lr"]), 8),
+        record["width"], record["depth"], record["steps"], record["lr"],
+        record["batch_size"], tuple(record["log_steps"]),
     )
 
 
@@ -187,18 +197,32 @@ def measure(task_name, method, axis, value, width, depth, seed, steps, lr, log_s
         raise ValueError(f"log steps must be in 1..{steps}, got {invalid}")
     width, depth = (value, depth) if axis == "width" else (width, value)
     task = TASKS[task_name]
+    effective_batch_size = task.batch_size if batch_size is None else batch_size
+    if effective_batch_size <= 0:
+        raise ValueError(f"batch size must be positive, got {effective_batch_size}")
+    traced = trace_task(task_name)
+    geometry = param_geometry(traced.graph)
     data_obj = data_obj or dataset(task.data)
-    probe, _ = data_obj.batch(torch.Generator().manual_seed(7), batch_size or task.batch_size, augment=False)
+    probe, _ = data_obj.batch(torch.Generator().manual_seed(7), effective_batch_size, augment=False)
     holder = {}
 
     def callback(phase, step, arm, inputs):
         if phase == "start":
-            holder["measurement"] = StepMeasurement(arm.model, arm.opt, probe, log_steps)
+            scaling = {}
+            for name, parameter in arm.model.named_parameters():
+                if parameter.requires_grad and parameter.dim() >= 2:
+                    graph_name = traced.engine_name(name)
+                    if graph_name not in geometry:
+                        raise ValueError(f"{name}: missing fan-scaling metadata for {graph_name}")
+                    parameter_geometry = geometry[graph_name]
+                    scaling[id(parameter)] = (parameter_geometry.fan_in_grows, parameter_geometry.fan_out_grows)
+            holder["measurement"] = StepMeasurement(arm.model, arm.opt, probe, log_steps, scaling)
             return
         holder["measurement"](phase, step, arm, inputs)
 
     try:
-        result = run(task_name, method, width, depth, seed, steps, lr=lr, data=data_obj, batch_size=batch_size,
+        result = run(task_name, method, width, depth, seed, steps, lr=lr, data=data_obj,
+                     batch_size=effective_batch_size,
                      allow_random_base=True, step_callback=callback)
     finally:
         measurement = holder.get("measurement")
@@ -208,7 +232,8 @@ def measure(task_name, method, axis, value, width, depth, seed, steps, lr, log_s
         raise RuntimeError("training did not emit the start callback")
     return {
         "task": task_name, "method": method, "axis": axis, "value": value, "width": width, "depth": depth,
-        "seed": seed, "steps": steps, "lr": lr, "measurements": measurement.records,
+        "seed": seed, "steps": steps, "lr": lr, "batch_size": effective_batch_size,
+        "log_steps": sorted(set(log_steps)), "measurements": measurement.records,
         "train_loss": result.get("train_loss"), "diverged": result["diverged"],
     }
 
@@ -222,25 +247,23 @@ def _slope(values, ys):
 
 
 def hidden_families(runs):
-    """Select families whose two fans are fixed positive multiples of model width in every run."""
+    """Select structurally both-fan-growing families present in every run."""
     values = {record["value"] for record in runs}
-    shapes = defaultdict(lambda: defaultdict(set))
+    flags = defaultdict(lambda: defaultdict(set))
     for record in runs:
         for row in record["measurements"]:
-            shapes[row["parameter"]][record["value"]].add(
-                (row["fan_in"] / record["width"], row["fan_out"] / record["width"])
+            flags[row["parameter"]][record["value"]].add(
+                (row["fan_in_grows"], row["fan_out_grows"])
             )
-    for name, by_value in shapes.items():
-        for value, ratios in by_value.items():
-            if len(ratios) != 1:
-                raise ValueError(f"{name}: inconsistent fan/width ratios at value {value}: {sorted(ratios)}")
+    for name, by_value in flags.items():
+        for value, observed in by_value.items():
+            if len(observed) != 1:
+                raise ValueError(f"{name}: inconsistent fan scaling at value {value}: {sorted(observed)}")
     return {
-        name for name, by_value in shapes.items()
+        name for name, by_value in flags.items()
         if set(by_value) == values
         and all(any(row["parameter"] == name for row in record["measurements"]) for record in runs)
-        and all(len(ratios) == 1 for ratios in by_value.values())
-        and len({next(iter(ratios)) for ratios in by_value.values()}) == 1
-        and min(next(iter(next(iter(by_value.values()))))) > 0
+        and all(next(iter(observed)) == (True, True) for observed in by_value.values())
     }
 
 
@@ -253,7 +276,10 @@ def report(path):
     records = load(path)
     by_config = defaultdict(list)
     for record in records:
-        by_config[(record["task"], record["method"], record["axis"])].append(record)
+        fixed = record["depth"] if record["axis"] == "width" else record["width"]
+        by_config[(record["task"], record["method"], record["axis"], fixed, record["steps"],
+                   record["lr"], record["batch_size"],
+                   tuple(record["log_steps"]))].append(record)
     windows = {
         "early": lambda t: t <= 10,
         "mid": lambda t: 11 <= t <= 500,
@@ -261,16 +287,22 @@ def report(path):
         "average>=100": lambda t: t >= 100,
     }
     for config, runs in sorted(by_config.items()):
-        task, method, axis = config
+        task, method, axis, fixed, steps, lr, batch_size, log_steps = config
         values = sorted({r["value"] for r in runs})
         if len(values) < 2 or any(value <= 0 for value in values):
             raise ValueError(f"{task} {method} {axis}: report needs at least two positive values")
         hidden = hidden_families(runs)
-        print(f"\n{task} {method} {axis}")
+        complement = "depth" if axis == "width" else "width"
+        print(f"\n{task} {method} {axis}; {complement} {fixed}; steps {steps}; log2 lr {math.log2(lr):g}; "
+              f"batch {batch_size}; log steps {','.join(map(str, log_steps))}")
         selected = [
             (record, row) for record in runs for row in record["measurements"]
             if row["parameter"] in hidden
         ]
+        cells = [(record["value"], record["seed"]) for record in runs]
+        duplicates = sorted(cell for cell in set(cells) if cells.count(cell) > 1)
+        if duplicates:
+            raise ValueError(f"{task} {method} {axis}: duplicate value/seed cells {duplicates}")
         print("  hidden families: " + ", ".join(sorted(hidden)))
         missing = [value for value in values if not any(record["value"] == value for record, _ in selected)]
         if missing:
@@ -381,7 +413,11 @@ def main(argv=None):
         for value in values:
             for seed in seeds:
                 probe = dict(task=args.task, method=method, axis=args.axis, value=value, seed=seed,
-                             steps=args.steps, lr=lr)
+                             width=value if args.axis == "width" else args.width,
+                             depth=args.depth if args.axis == "width" else value,
+                             steps=args.steps, lr=lr,
+                             batch_size=TASKS[args.task].batch_size if args.batch_size is None else args.batch_size,
+                             log_steps=sorted(set(log_steps)))
                 if cell_key(probe) in existing:
                     continue
                 record = measure(args.task, method, args.axis, value, args.width, args.depth, seed, args.steps,

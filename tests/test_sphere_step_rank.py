@@ -76,7 +76,7 @@ def test_rho_uses_the_training_steps_own_batch():
     optimizer = torch.optim.SGD(model.parameters(), lr=0.1)
     batch = (torch.tensor([[1.0, 2.0, -1.0], [0.5, -2.0, 3.0]]),)
     probe = (torch.tensor([[-4.0, 0.25, 2.0], [3.0, 1.0, -0.5]]),)
-    measurement = S.StepMeasurement(model, optimizer, probe, [1])
+    measurement = S.StepMeasurement(model, optimizer, probe, [1], {id(model[0].weight): (True, True)})
     target = torch.tensor([0, 1])
     loss = nn.functional.cross_entropy(model(*batch), target)
     optimizer.zero_grad()
@@ -95,19 +95,30 @@ def test_rho_uses_the_training_steps_own_batch():
 def test_callback_rejects_unknown_phase_and_out_of_range_steps():
     model = nn.Sequential(nn.Linear(3, 3, bias=False))
     measurement = S.StepMeasurement(model, torch.optim.SGD(model.parameters(), lr=0.1),
-                                    (torch.ones(1, 3),), [1])
+                                    (torch.ones(1, 3),), [1], {id(model[0].weight): (True, True)})
     with pytest.raises(ValueError, match="unknown measurement phase"):
         measurement("finish", 1, None, None)
     measurement.close()
     with pytest.raises(ValueError, match="1..2"):
         S.measure("vit", "sp", "width", 2, 2, 1, 0, 2, 0.1, [0], data_obj=TinyData())
+    with pytest.raises(ValueError, match="batch size must be positive"):
+        S.measure("vit", "sp", "width", 2, 2, 1, 0, 2, 0.1, [1], data_obj=TinyData(), batch_size=0)
+
+
+def test_measurement_names_missing_scaling_metadata():
+    model = nn.Sequential(nn.Linear(3, 3, bias=False))
+    with pytest.raises(ValueError, match="0.weight: missing fan-scaling metadata"):
+        S.StepMeasurement(model, torch.optim.SGD(model.parameters(), lr=0.1),
+                          (torch.ones(1, 3),), [1], {})
 
 
 def test_measure_closes_hooks_and_records_divergence(monkeypatch):
-    tiny = X.Task("vit", lambda width, depth: nn.Sequential(nn.Linear(3, width, bias=False)), (2,),
-                  lambda model: (torch.randn(2, 3),), {"input": "BF"}, {}, "tiny", batch_size=2,
+    tiny = X.Task("vit", lambda width, depth: nn.Sequential(nn.Linear(3, width, bias=False)), (2, 4),
+                  lambda model: (torch.randn(2, 3),), {"input_1": "BF"}, {}, "tiny", batch_size=2,
                   width=2, depth=1, check=False)
     monkeypatch.setitem(S.TASKS, "vit", tiny)
+    X.engine.cache_clear()
+    X.trace_task.cache_clear()
     closed = []
     original = S.StepMeasurement
 
@@ -128,15 +139,20 @@ def test_measure_closes_hooks_and_records_divergence(monkeypatch):
     assert record["diverged"] == 0
     assert record["train_loss"] is None
     assert closed == [True]
+    X.engine.cache_clear()
+    X.trace_task.cache_clear()
 
 
 def test_hidden_families_require_both_fans_to_scale_with_width():
     runs = []
     for width in (4, 8):
         rows = [
-            {"parameter": "hidden", "fan_in": width // 2, "fan_out": 2 * width},
-            {"parameter": "input", "fan_in": 3, "fan_out": width},
-            {"parameter": "readout", "fan_in": width, "fan_out": 2},
+            {"parameter": "hidden", "fan_in": width // 2, "fan_out": 2 * width,
+             "fan_in_grows": True, "fan_out_grows": True},
+            {"parameter": "input", "fan_in": 3, "fan_out": width,
+             "fan_in_grows": False, "fan_out_grows": True},
+            {"parameter": "readout", "fan_in": width, "fan_out": 2,
+             "fan_in_grows": True, "fan_out_grows": False},
         ]
         runs.append({"value": width, "width": width, "measurements": rows})
     assert S.hidden_families(runs) == {"hidden"}
@@ -149,14 +165,53 @@ def test_hidden_families_require_both_fans_to_scale_with_width():
 def test_hidden_families_report_old_depth_records_and_reject_inconsistent_fans():
     runs = [
         {"value": depth, "width": 8, "measurements": [
-            {"parameter": "block.weight", "fan_in": 4, "fan_out": 16},
+            {"parameter": "block.weight", "fan_in": 4, "fan_out": 16,
+             "fan_in_grows": True, "fan_out_grows": True},
         ]}
         for depth in (2, 4)
     ]
     assert S.hidden_families(runs) == {"block.weight"}
-    runs[1]["measurements"].append({"parameter": "block.weight", "fan_in": 8, "fan_out": 16})
+    runs[1]["measurements"].append({"parameter": "block.weight", "fan_in": 8, "fan_out": 16,
+                                    "fan_in_grows": False, "fan_out_grows": True})
     with pytest.raises(ValueError, match="block.weight.*inconsistent"):
         S.hidden_families(runs)
+
+
+def _report_record(value, **overrides):
+    record = {
+        "task": "vit", "method": "sp", "axis": "width", "value": value,
+        "width": value, "depth": 1, "seed": 0, "steps": 3, "lr": 0.125,
+        "batch_size": 4, "log_steps": [1], "measurements": [{
+            "parameter": "hidden", "fan_in": value, "fan_out": value, "step": 1,
+            "fan_in_grows": True, "fan_out_grows": True,
+            "r_eff": float(value), "rho": 0.5, "logit_change": 0.25,
+        }],
+    }
+    record.update(overrides)
+    return record
+
+
+def test_cache_and_report_identity_include_every_fixed_condition(tmp_path, capsys):
+    variants = [
+        {}, {"depth": 2}, {"steps": 4}, {"lr": 0.12500000001}, {"batch_size": 8}, {"log_steps": [1, 2]},
+    ]
+    records = [_report_record(value, **variant) for variant in variants for value in (2, 4)]
+    path = tmp_path / "rank.jsonl"
+    path.write_text("".join(json.dumps(record) + "\n" for record in records))
+    assert len({S.cell_key(_report_record(2, **variant)) for variant in variants}) == len(variants)
+    S.report(path)
+    output = capsys.readouterr().out
+    assert output.count("hidden families: hidden") == len(variants)
+    for text in ("depth 2", "steps 4", "log2 lr -3", "batch 8", "log steps 1,2"):
+        assert text in output
+
+
+def test_report_rejects_duplicate_value_seed_cells(tmp_path):
+    records = [_report_record(value) for value in (2, 4)] + [_report_record(2)]
+    path = tmp_path / "rank.jsonl"
+    path.write_text("".join(json.dumps(record) + "\n" for record in records))
+    with pytest.raises(ValueError, match="duplicate value/seed cells"):
+        S.report(path)
 
 
 def test_cli_smoke_writes_and_reports_two_widths(tmp_path, monkeypatch, capsys):
@@ -168,7 +223,7 @@ def test_cli_smoke_writes_and_reports_two_widths(tmp_path, monkeypatch, capsys):
         ),
         (2, 4),
         lambda model: (torch.randn(2, 3),),
-        {"input": "BF"},
+        {"input_1": "BF"},
         {},
         "tiny",
         batch_size=4,
@@ -178,6 +233,8 @@ def test_cli_smoke_writes_and_reports_two_widths(tmp_path, monkeypatch, capsys):
     )
     monkeypatch.setitem(X.TASKS, "vit", tiny)
     monkeypatch.setitem(S.TASKS, "vit", tiny)
+    X.engine.cache_clear()
+    X.trace_task.cache_clear()
     tiny_data = TinyData()
     monkeypatch.setattr(S, "dataset", lambda name: tiny_data)
     model_devices = []
@@ -216,4 +273,6 @@ def test_cli_smoke_writes_and_reports_two_widths(tmp_path, monkeypatch, capsys):
                        .replace(",", " ").split() if token.replace("+", "").replace("-", "", 1)
                        .replace(".", "", 1).isdigit())
     monkeypatch.setitem(X.TASKS, "vit", original)
+    X.engine.cache_clear()
+    X.trace_task.cache_clear()
 
