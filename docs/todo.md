@@ -688,10 +688,12 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
 
 11. **Paper-reference follow-ups** (2026-10-06). `docs/papers/` (56 source-anchored paper files) was built by
     comparing each paper with the files that cite it. Its 9b sections list where our files disagree; open items:
-    3. **Gain learning rate.** Open: derive the stated trained-cotangent premise, including a bound for the actual
+    3. **Gain learning rate.** The constant gain lr rests on an unproved, unstated trained-cotangent premise. Open:
+       derive it, including a bound for the actual
        coupled-minus-independent remainder (the natural softmax remainder fails the current finite-width bound); prove
-       the $R_{ij}=\Theta(n^{-1/2})$ premise; and state and
-       justify the accumulated-moment condition needed for multi-step Adam. The shipped-path CPU measurements cover
+       the $R_{ij}=\Theta(n^{-1/2})$ premise; and state and justify the transform-owned positive-epsilon and
+       accumulated-moment conditions needed for Adam. An engine-checkable form must use intrinsic conditions on the
+       executed cotangent or make the graph IR identify a reference cotangent and remainder. CPU measurements cover
        only finite-width small-ball and weighted-alignment diagnostics. The
        gain-only GPU transfer sweep needs a JUPITER Slurm bundle.
     - **Post-filter SDE transfer validation.** Width-16 shipped-path ratios are descriptive only (findings 2026-10-11).

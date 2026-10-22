@@ -221,13 +221,6 @@ NORM_EPS_DOMINANCE = Stated(
     "the normalising second moment dominates the recorded epsilon; otherwise epsilon attenuates the output. "
     "Exactly zero inputs are handled structurally (`Primitive.eps_dominated`).")
 
-GAIN_COTANGENT_NONDEGENERACY = Stated(
-    "gain cotangent nondegeneracy",
-    "At each trained step, the gain cotangent satisfies the small-ball, perturbation, and weighted-alignment "
-    "conditions in `docs/research/gain_cotangent_nondegeneracy.md`. Multi-step Adam additionally needs the "
-    "accumulated-moment premise left open there.",
-)
-
 NORMALIZED_STREAM_TRANSPORT = Stated(
     "normalised-stream transport",
     "along the parameter path, every branch output and pre-normalisation sum stays bounded away from zero, and "

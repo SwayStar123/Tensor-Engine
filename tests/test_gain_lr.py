@@ -6,7 +6,6 @@ import torch.nn.functional as F
 
 from tensor_engine import ADAM, Graph, derive_for, parameterize
 from tensor_engine import torch_ops
-from tensor_engine.assumptions import GAIN_COTANGENT_NONDEGENERACY
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_optim import EngineOptimizer
 
@@ -131,21 +130,6 @@ def _assert_exponent_ci(samples, prediction, tolerance=0.4):
     assert abs(samples.mean() - prediction) + 2.2 * standard_error < tolerance
 
 
-def test_gain_cotangent_assumption_is_scoped_to_learned_norm_gain():
-    graph, _ = _graph()
-    derivation = derive_for(graph, ADAM)
-    assert GAIN_COTANGENT_NONDEGENERACY in derivation.stated
-    assert GAIN_COTANGENT_NONDEGENERACY in derivation.param_stated["gain"]
-    assert GAIN_COTANGENT_NONDEGENERACY not in derivation.param_stated["square"]
-    assert GAIN_COTANGENT_NONDEGENERACY not in derivation.param_stated["readout"]
-    assert GAIN_COTANGENT_NONDEGENERACY in parameterize(derivation, ADAM)["gain"].assumes
-
-    without_gain = Graph()
-    hidden = without_gain.dim("hidden", width=1)
-    without_gain.loss(without_gain.norm(without_gain.input("x", hidden), "fixed", gain=False))
-    assert GAIN_COTANGENT_NONDEGENERACY not in derive_for(without_gain, ADAM).stated
-
-
 def _assert_remainders_vanish(draws, widths=(64, 128, 256, 512)):
     widths = np.asarray(widths)
     for name in ("hidden_remainder", "logit_remainder", "linearization_remainder"):
@@ -196,41 +180,42 @@ def _gain_diagnostic_draw(seed, readout_power, widths=(64, 128, 256, 512)):
             target = torch.tensor([(seed + step_index + 1) % 4])
             (logits,), recorded = model(None, record=True, retain_grad=True, inputs={"x": x})
             F.cross_entropy(logits[:, 0], target).backward(retain_graph=True)
-            q = recorded["gain"][0].grad.detach().flatten()
+            q_c = recorded["gain"][0].grad.detach().flatten()
             xhat = torch_ops.norm(x, 1, eps=1e-12, kind="rms").detach().flatten()
-            gradient = q * xhat
+            gradient = q_c * xhat
             torch.testing.assert_close(
                 gradient.reshape_as(model.params["gain__0"]), model.params["gain__0"].grad,
             )
-            scale = q.norm() / np.sqrt(width)
             tau = 0.5 * (width / widths[0]) ** (-1 / 3)
-            small_ball = (q.abs() <= tau * scale).double().mean().item()
-            alignment = gradient.abs().sum() / (q.norm() * xhat.norm())
             model.zero_grad()
             recorded["gain"][0].grad = None
             independent_output_gradient = torch.full_like(logits, 1 / logits.shape[-1])
             independent_output_gradient[:, 0, target.item()] -= 1
             logits.backward(independent_output_gradient)
-            independent_q = recorded["gain"][0].grad.detach().flatten()
-            independent_scale = independent_q.norm() / np.sqrt(width)
-            remainder = q - independent_q
-            remainder_ratio = remainder.abs().max() / (tau * independent_scale)
+            q_0 = recorded["gain"][0].grad.detach().flatten()
+            scale = q_0.norm() / np.sqrt(width)
+            small_ball = (q_0.abs() <= tau * scale).double().mean().item()
+            alignment = gradient.abs().sum() / (q_c.norm() * xhat.norm())
+            remainder = q_c - q_0
+            remainder_ratio = remainder.abs().max() / (tau * scale)
+            flip_fraction = (q_c.sign() != q_0.sign()).double().mean()
             # Conditional Rademacher 99% upper cutoff from Hoeffding's inequality.
+            reference_gradient = q_0 * xhat
             null_cutoff = (
-                np.sqrt(2 * np.log(200)) * gradient.norm() / (q.norm() * xhat.norm())
+                np.sqrt(2 * np.log(200)) * reference_gradient.norm() / (q_0.norm() * xhat.norm())
             ).item()
 
-            broken_q = torch.full_like(q, tau * scale / 4)
+            broken_q = torch.full_like(q_0, tau * scale / 4)
             head = xhat.abs().argmin()
             broken_q[head] = torch.sqrt(
-                q.square().sum() - broken_q.square().sum() + broken_q[head].square()
+                q_0.square().sum() - broken_q.square().sum() + broken_q[head].square()
             )
             broken_scale = broken_q.norm() / np.sqrt(width)
             broken_small_ball = (broken_q.abs() <= tau * broken_scale).double().mean().item()
             broken_alignment = (broken_q * xhat).abs().sum() / (broken_q.norm() * xhat.norm())
-            spread_q = torch.full_like(q, 1.1 * tau * scale)
+            spread_q = torch.full_like(q_0, 1.1 * tau * scale)
             spread_q[head] = torch.sqrt(
-                q.square().sum() - spread_q.square().sum() + spread_q[head].square()
+                q_0.square().sum() - spread_q.square().sum() + spread_q[head].square()
             )
             spread_scale = spread_q.norm() / np.sqrt(width)
             spread_small_ball = (spread_q.abs() <= tau * spread_scale).double().mean().item()
@@ -240,6 +225,7 @@ def _gain_diagnostic_draw(seed, readout_power, widths=(64, 128, 256, 512)):
                 "small_ball": small_ball,
                 "alignment": alignment.item(),
                 "remainder_ratio": remainder_ratio.item(),
+                "flip_fraction": flip_fraction.item(),
                 "null_cutoff": null_cutoff,
                 "broken_small_ball": broken_small_ball,
                 "broken_alignment": broken_alignment.item(),
@@ -490,6 +476,7 @@ def test_gain_cotangent_diagnostics_for_both_readout_initializations_and_trainin
             0.5 * (row["width"] / 64) ** (-1 / 3) for row in measurements
         ])
         assert np.all(small_ball <= envelope)
+        assert np.array([row["flip_fraction"] for row in measurements]).max() < 0.5
         # This fixture identifies the natural independent-softmax remainder, but it violates the stated bound.
         assert np.array([row["remainder_ratio"] for row in measurements]).max() > 1
 
