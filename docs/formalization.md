@@ -853,7 +853,10 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
 - [x] Round 6 (T3), repeated inputs (`adam_batch_dedup`, `adam_batch_tanh_repeated`): a batch with repeated inputs trains exactly like
   the batch of distinct inputs with aggregated loss derivatives (gradients, runs, outputs; every width); the infinite-width limit
   transfers (initial arrays and marginal of the Gaussian family); tanh + logistic with each of B' nonsingular-Gram samples repeated m
-  times converges for every T, m, although the repeated batch's Gram matrix is singular for m ≥ 2. Open: dependent distinct inputs and B > d.
+  times converges for every T, m, although the repeated batch's Gram matrix is singular for m ≥ 2. The five selectable
+  finite-width quantities agree coordinatewise under deduplication (`adam_batch_dedup_quantities`), and their mixed-time
+  degree-one empirical averages converge to the distinct-batch expectation (`adam_batch_tanh_repeated_avg`). Unequal
+  weights, dependent distinct inputs and B > d remain open.
 - [x] Round 4, relu with Adam: `claims/adam_relu.py` (L4 — non-smooth activations, above)
 - Open: initial-weight law in network form; ε → 0; that the limit moves (checked numerically)
 
