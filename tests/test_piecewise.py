@@ -216,8 +216,7 @@ def _routed_block(score_scale: Mono) -> Graph:
     x = g.norm(h, "ln")
     s = g.scale(g.act(g.linear(x, experts, "W_router"), "sigmoid", "gate"), score_scale, "scores")
     y = g.grouped(g.act(g.grouped(x, experts, ff, "W_up"), "relu", "hid"), experts, d, "W_down")
-    routed = g.route(s, y, experts, topk, "routed")
-    h = g.add(h, routed, "res")
+    h = g.add(h, g.route(s, y, experts, topk, "routed"), "res")
     g.loss(g.linear(g.norm(h, "ln_f"), vocab, "unembed"))
     return g
 
@@ -225,7 +224,7 @@ def _routed_block(score_scale: Mono) -> Graph:
 def test_a_routed_block_with_small_scores_reads_them_at_their_scale():
     """The normaliser divides by the scores (width^-1 here): the LP reads their exact scale and the derivation settles.
     Its attained Theta(1) change makes the read nondegenerate although its init scale vanishes."""
-    d = derive_for(_routed_block(-N), MUON)
+    d = derive_for(_routed_block(-N), ADAM)
     assert (d.params["W_router"].sigma, d.params["W_router"].mu) == (-N, -N)
     assert d.delta["routed"] == ONE
     assert d.forward["W_router"] == N * Fraction(-1, 2) and d.trained("W_router") == ONE

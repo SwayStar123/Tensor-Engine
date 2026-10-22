@@ -1,7 +1,7 @@
 # Done
-- **P0.9 routed sign coherence, partial (2026-10-22).** A matrix action used directly as a route operand derives the
-  conditional-count exponent when selections are independent uniform k-subsets and its cotangent weights are declared
-  uniform and input-independent. Other paths, including the shipped `moe_block`, remain undetermined.
+- **P0.9 routed sign coherence, partial (2026-10-22).** A route with declared independent uniform selection and
+  uniform input-independent cotangent weights derives the conditional-count exponent at its direct matrix operand;
+  elsewhere, including the shipped `moe_block`, Adam lr and weight decay are undetermined.
 
 - **P0.5 mHC executed Sinkhorn bounds (2026-10-15, PR #22).** The engine carries simultaneous-axis Sinkhorn copy
   symmetry, derives and exports its inverse-composed-depth epsilon, and uses either that exponent or the

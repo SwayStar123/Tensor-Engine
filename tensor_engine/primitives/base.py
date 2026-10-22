@@ -147,13 +147,13 @@ class Primitive:
         """The repetition depth over which an input's executed effect composes, when declared by this primitive."""
         return None
 
-    def param_stated(self, op: Op, assumptions=None) -> tuple[Stated, ...]:
-        """Assumptions used by this op's parameter rule."""
+    def param_stated(self, op: Op) -> tuple[Stated, ...]:
+        """Assumptions used by parameters in the repeated block containing this op."""
         return ()
 
-    def block_param_stated(self, op: Op, assumptions=None) -> tuple[Stated, ...]:
-        """Assumptions used by every parameter in the repeated block containing this op."""
-        return ()
+    def coefficient_issue(self, op: Op, structure) -> str | None:
+        """Why this op's parameter has undetermined lr (and so weight decay) under this update structure, if so."""
+        return None
 
     def contraction_gap(self, op: Op) -> bool:
         """Whether this op's rule bounds its output below one by a positive constant."""

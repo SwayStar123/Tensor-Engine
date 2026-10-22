@@ -331,10 +331,9 @@ def test_gradients_match_finite_width(case):
         tokens, targets, inputs = data(positions=6, dense=8)
         graph, extra = conformance_graph(), {"inputs": inputs}
         base = {"in": 16, "d": 16, "heads": 2, "dk": 8, "dv": 8, "hv": 16, "out": 8}
-    optimizer = MUON if case == "moe" else ADAM
-    cmp = limit_vs_finite(graph, optimizer, base, tokens, targets, 1, ratios=(16,), virtual=8,
-                          limit_seeds=3, finite_seeds=4,
-                          gradients=True, **extra)
+    optimizer = MUON if case == "moe" else ADAM     # the routed block's Adam lr is undetermined
+    cmp = limit_vs_finite(graph, optimizer, base, tokens, targets, 1, ratios=(16,), virtual=8, limit_seeds=3,
+                          finite_seeds=4, gradients=True, **extra)
     errors = [(k[1][0], round(e, 3), round(t + 0.1, 3)) for k, e, t in cmp.errors(16)
               if k[1][0].startswith("grad") and abs(e) > t + 0.1]
     assert errors == []
@@ -372,22 +371,20 @@ def test_moe_limit(optimizer):
     from tensor_engine.primitives.route import moe_block
     tokens, targets, _ = data(positions=8)
     base = {"vocab": 16, "d_model": 16, "ff": 16, "experts": 4, "topk": 2, "shared_ff": 16}
-    graph = moe_block("sqrt_softplus", shared_act="softplus")
-    cmp = limit_vs_finite(graph, optimizer, base, tokens, targets, 2)
+    cmp = limit_vs_finite(moe_block("sqrt_softplus", shared_act="softplus"), optimizer, base, tokens, targets, 2)
     # the routed sum picks k of N members per position: its sampling error is that of a few independent positions
     assert_matches(cmp, 32, names={"scores", "gate", "glu", "W_down", "routed", "moe", "res"}, at_least=8, slack=0.08)
     assert_converges(cmp)
 
 
 def test_moe_adam_limit_rejects_undetermined_sign_coherence():
-    """The real MoE has no declared score/value gradient law, so its Adam coefficients cannot seed a TP limit."""
+    """The real MoE has no declared score/value gradient law, so its Adam lr cannot seed a TP limit."""
     from tensor_engine.primitives.route import moe_block
     rules = parameterize(derive_for(moe_block("sqrt_softplus", shared_act="softplus"), ADAM), ADAM)
     for name in ("W_router", "W_gate", "W_up", "W_down"):
         assert isinstance(rules[name].lr, Undetermined)
-        assert isinstance(rules[name].eps, Undetermined)
-        assert name in rules[name].lr.reason and "routed sign coherence" in rules[name].lr.reason
-        assert rules[name].eps.reason == rules[name].lr.reason
+        assert not isinstance(rules[name].eps, Undetermined)
+        assert "routed sign coherence" in rules[name].lr.reason
 
 
 @pytest.mark.parametrize("optimizer", [SGD, ADAM, MUON], ids=["sgd", "adam", "muon"])

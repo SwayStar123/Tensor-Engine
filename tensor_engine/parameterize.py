@@ -127,7 +127,8 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
             except ValueError as error:
                 raise ValueError(f"{name}: transform {transform}: {error}") from error
         if r.coefficient_issue:
-            lr = eps = wd = Undetermined(r.coefficient_issue)
+            lr = wd = Undetermined(r.coefficient_issue)
+            eps = optimizer.eps(r, alpha)
         else:
             lr, eps = optimizer.lr(r, alpha), optimizer.eps(r, alpha)
             wd = optimizer.weight_decay(r, lr, DecayRadius(decay_radius).value)

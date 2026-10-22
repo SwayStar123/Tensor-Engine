@@ -18,10 +18,9 @@ Theory (claims in `claims/routing.py`):
   the selected set is held fixed over a step (stated);
 * backward: the values' gradient is c w_e g for the selected members and 0 for the others, so its RMS over the
   members carries their exposure k / N (claims.ROUTE_BACKWARD_VALUES): this is where each member's data exposure
-  B k / N enters the members' parameter gradients, Adam's eps and SGD's lr; for sign-like update coherence, a
-  separately declared iid-selection and uniform independent-gradient law gives max(1, P k / N) positions when the
-  route operand is the matrix action itself; the scores' gradient is c <g, v_e - u> / S over the value coordinates
-  (CLT at init, aligned in training) on the selected members
+  B k / N enters the members' parameter gradients, Adam's eps and SGD's lr; sign-like update coherence needs a
+  declared law (`IID_UNIFORM_ROUTED_SIGN_COHERENCE`) and is otherwise undetermined; the scores' gradient is
+  c <g, v_e - u> / S over the value coordinates (CLT at init, aligned in training) on the selected members
   (claims.SPARSE_RMS over the N members).
 
 The builder marks the upstream broadcast `grouped` ops whose outputs carry ``over`` with their ``active`` count k
@@ -244,8 +243,7 @@ class Route(Primitive):
     def conformance_case(self):
         from ..validate import ConformanceCase
         return ConformanceCase(
-            graph=lambda: moe_block("sqrt_softplus", shared_act="softplus"),
-            axes=("width", "experts"),
+            graph=lambda: moe_block("sqrt_softplus", shared_act="softplus"), axes=("width", "experts"),
             optimizers=("muon",), tol=0.25,
             kwargs=(("ratios", (1, 2, 4)), ("base", MOE_BASE), ("batch", 2), ("seq", 16), ("seeds", 3),
                     ("gradient_scale", "init")),
@@ -329,10 +327,9 @@ def route(scores, values, k: int, normalize: bool = True, scale: float = 1.0, bi
 # base sizes: ``topk`` is the number of selected experts (it grows along ``granularity``, as the experts do while each
 # expert's hidden width shrinks)
 MOE_BASE = {"vocab": 64, "d_model": 32, "ff": 32, "experts": 4, "topk": 2, "shared_ff": 32}
-# measured deviations (findings): conformance of the MoE block, Adam and Muon, along width and experts, at batch 2 x
-# seq 16. The granularity axis is measured by tests/test_routing.py (its changes are second order in the maximal-update
-# reading: the experts' hidden activations start at granularity^(-1/2), so da db dominates the glu's change, which a
-# first step at a small lr does not reach).
+# measured deviations (findings): conformance of the MoE block under Muon (Adam's lr is undetermined for the routed
+# block, so it cannot be executed), along width and experts, at batch 2 x seq 16. The granularity axis is measured by
+# tests/test_routing.py, with its own open Muon deviation in the experts' changes.
 MOE_EXPECTED: tuple = (
     (("delta", "routed"),
      "discrete re-selection over the step (stated: selection fixed over a step): the positions whose k-th and (k+1)-th "
