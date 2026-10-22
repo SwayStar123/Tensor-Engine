@@ -1,5 +1,7 @@
 # Done
-- **P0.10.1 Sinkhorn forward reads (2026-10-22).** Lean cross-ratio identity and output-floor tangent bound; the replica reads are conditional on a stated premise ("the first logit update dZ has cross-ratio oscillation Delta(W) >= rho ||dZ||_inf and ||dZ||_inf attains the read's scale").
+- **P0.10.1 Sinkhorn copied-stream defect (2026-10-23).** Lean cross-ratio identity and output-floor tangent bound; the
+  copy rule reports the fixed-K defect eps C rho^(K-1) (C, rho unproved) and contracts it under the declared
+  `Assumptions.sinkhorn_defect_decay`; exact zero only at eps = 0 (symmetric logits with eps > 0 keep the defect).
 - **P0.5 fixed-point copy-deviation TP check (2026-10-23).** The default TP report compares each reported
   non-conventional hyper-residual copy deviation once its changing tensors and trained parameter updates reach their
   fixed points, or reports it unavailable with the missing dependency; frozen parameters contribute only their init

@@ -1,6 +1,6 @@
 # The spectral view against the engine's open theory items
 
-Internal (2026-10-22). Scope: the finite executed Sinkhorn response (S1–S4) and normalised-stream transport (N1), the
+Internal (2026-10-22, S5 2026-10-23). Scope: the finite executed Sinkhorn response (S1–S5) and normalised-stream transport (N1), the
 two open items where the spectral lineage's norm arguments (`docs/papers/spectral.md`, `modular_norm.md`) apply; the
 other open items stay in `docs/todo.md` (P0.1, P0.3, P0.4, P0.5, P0.7.4). Labels: **proved** (complete here),
 **conditional** (complete given the named hypothesis), **conjectured**, **checked** (`experiments/spectral_view.py`,
@@ -64,8 +64,7 @@ lower bound, uniform in K. It yields the exponent v − size of `sinkhorn_step_d
 with Δ(dZ) = Θ(‖dZ‖_∞) (a family dZ_n = u_n1ᵀ + n^{−100}E has Δ > 0 at every n but no such exponent), and says nothing
 about directions in V (see the kernel remark under S1). Checked at K = 200 for the fixed checkerboard direction
 E = e_{00} + e_{11} − e_{01} − e_{10} (Δ(E) = 4): n·max|dM| / ((e^{−4H}/4)Δ(E)) = 83.48, 71.54, 68.86 for seeds 0, 1, 2;
-Δ(d log M)/Δ(E) = 1 to 1e-12. The adjoint (which downstream cotangents the finite or limit map annihilates, the question
-behind the mHC reads) is not treated here; it stays in todo P0.10.
+Δ(d log M)/Δ(E) = 1 to 1e-12. The adjoint on the mHC reads' cotangents (copied streams) is S5.
 
 **Engine.** Exponents unchanged (v − size forward and backward). The composed constants C(κ, T) of
 `SINKHORN_STEP_DERIVATIVE` and the 4^{r+1} of `SINKHORN_EXECUTED` could be replaced for ε = 0 after formalizing S2 with
@@ -98,6 +97,43 @@ theorem sinkhorn_step_weighted_contraction {n : ℕ} (ε : ℝ) (hε : 0 ≤ ε)
 ```
 plus the HasDerivAt link of the executed ε row / column step to W ↦ W − s ⊙ P-mean (the ε-generalisation of
 `sinkhorn_step_derivative`'s first conjunct) and, separately, (H_osc) for the executed map.
+
+### 1.5 S5: the adjoint on copied streams (column-constant cotangents)
+
+With n identical input copies x the mixing reads out_k = c_k(M) x, c_k := Σ_j M_jk, so the loss sees M only through the
+column sums, with cotangent G_jk = h_k (column-constant; h_k := ⟨u_k, x⟩ from the downstream cotangent u_k) and
+∇_Z L = Σ_k h_k ∇_Z c_k(Z).
+
+**S5a (proved; ε = 0, every K, Z).** The last step is a column normalisation, so c ≡ 1 and ∇_Z L = 0 identically (the
+engine: `Sinkhorn.fixed_sums`, `FIXED_SUM_ANNIHILATION`, `onset.first_block_null`; no symmetry used).
+
+**S5b (conjectured; ε > 0).** The last step gives c_k = s_k/(s_k + ε), ∂c_k/∂s_k = ε/(s_k + ε)², and the earlier steps
+contract the dependence on Z, so ‖∇_Z c‖ ≤ ε C ρ^(K−1) with ρ < 1 from the entry floor of `sinkhorn_executed`. Checked
+(`tests/test_streammix.py`): at uniform and at diagonal logits the response is nonzero and falls by more than 10× per
+extra iteration (uniform: ×ε per iteration; a fp64 probe at random logits gives ρ ≈ 0.05–0.08, ≈ 1e-20 at K = 20).
+
+**Not true: "exactly zero at permutation-symmetric logits for every K and ε".** Sinkhorn is equivariant, S(PZQ) = P S(Z) Q,
+so at Z = PZQ the gradient lies in the invariant subspace of the loss's symmetries. The loss is symmetric under row
+permutations only (identical sources), not column permutations (the h_k differ), so at uniform Z the invariant subspace is
+the column-constant matrices G_jk = γ_k: the row softmax annihilates row-constant shifts and ε > 0 has no column gauge
+(S1), so that subspace is not annihilated. Where the gradient vanishes it vanishes because c ≡ 1 (S5a), not by
+symmetry; for ε > 0 symmetric logits keep an S5b defect (checked above). Even if equivariance gave zero it would need the
+logits themselves permutation-symmetric: the replicas' first-block logits Z = α_res·fn(rms(flat X)) + base_res have fn a
+random per-copy linear map (`copies.exact_axes` is empty at the Sinkhorn input; checked in `tests/test_frontier_replicas.py`)
+and are not symmetric at init.
+
+**Engine.** ε = 0: exactly zero, structural (above). ε > 0: the copy rule keeps the source-constant term at the
+gradient's scale for a fixed K (an upper bound, with the coefficient ε C ρ^(K−1) reported, C and ρ unproved), and takes
+the ε scale minus γ under the user-declared iteration growth `Assumptions.sinkhorn_defect_decay`.
+
+**Lean target** (statement only; open, finite-difference form like `sinkhorn_column_defect_sensitivity`):
+```
+theorem sinkhorn_column_sum_sensitivity {n : ℕ} (hn : 1 ≤ n) (H ε : ℝ) (hε : 0 < ε) (hεH : 4 * Real.exp (8 * H) * ε ≤ 1) :
+  ∃ C ρ : ℝ, 0 ≤ C ∧ ρ < 1 ∧ ∀ (K : ℕ) (Z Z' : Fin n → Fin n → ℝ), (∀ i j, |Z i j| ≤ H) → (∀ i j, |Z' i j| ≤ H) →
+    ∀ k, |∑ i, Ops.sinkhorn (K + 1) ε Z' i k - ∑ i, Ops.sinkhorn (K + 1) ε Z i k|
+          ≤ ε * C * ρ ^ K * ⨆ i, ⨆ j, |Z' i j - Z i j|
+```
+(ρ, C independent of K, Z, Z'; n may enter C.)
 
 ## 2. Normalised stream: a pathwise operator-norm reduction of the transport hypothesis
 

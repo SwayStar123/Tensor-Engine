@@ -37,7 +37,6 @@ from .claims import (ALIGNED_UPDATE_ACTION, EQUICORRELATED_SUM, FLAT_UPDATE_ACTI
 from .exponents import ONE, Affine, Envelope, Mono, frac, mono_max
 from .errors import DerivationError
 from .graph import Op
-from .primitives.base import ConditionalAttainment
 
 
 class Channel(Choice):
@@ -93,8 +92,7 @@ class Context(Protocol):
 
     def require_le(self, expr: Any, bound: Mono, why: str) -> None: ...
 
-    def regime(self, input_index: int | None, what: str, saturates: bool, gain: Mono,
-               conditional: ConditionalAttainment | None) -> None: ...   # see `_regime`
+    def regime(self, input_index: int | None, what: str, saturates: bool, gain: Mono) -> None: ...   # see `_regime`
 
     def issue(self, message: str) -> None: ...
 
@@ -263,9 +261,9 @@ def _bounded(ctx: Context, op: Op, x, what: str) -> None:
 
 
 def _regime(ctx: Context, op: Op, x, input_index: int | None, what: str, saturates: bool = True,
-            gain: Mono = ONE, conditional: ConditionalAttainment | None = None) -> None:
+            gain: Mono = ONE) -> None:
     """Declare an O(1)-referenced operand read and impose its upper bound when saturating."""
-    ctx.regime(input_index, what, saturates, gain, conditional)
+    ctx.regime(input_index, what, saturates, gain)
     if saturates:
         _bounded(ctx, op, x + gain, what)
 
@@ -336,7 +334,7 @@ def forward(op: Op, xs: list, p: ParamScales | None, ctx: Context) -> list:
                                   f"but the op has {len(xs)} inputs")
         else:
             operand = xs[read.input_index]
-        _regime(ctx, op, operand, read.input_index, read.what, read.saturates, read.gain, read.conditional)
+        _regime(ctx, op, operand, read.input_index, read.what, read.saturates, read.gain)
     terms = primitive.forward(op, xs, p, ctx)
     if p is not None and p.sigma is not None and p.mu is None and p.grown is not None:
         channel, ctx.channel = ctx.channel, Channel.SHARED

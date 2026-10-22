@@ -9,14 +9,12 @@
 """
 from __future__ import annotations
 
-from dataclasses import replace
-
 import pytest
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-from tensor_engine import ADAM, Assumptions, Graph, Mono, claims, parameterize, roles, rules
+from tensor_engine import ADAM, Assumptions, Graph, Mono, parameterize, roles, rules
 from tensor_engine.calculus import MUON
 from tensor_engine.codegen import generate
 from tensor_engine.errors import DerivationError
@@ -26,7 +24,7 @@ from tensor_engine.primitives import of
 from tensor_engine.primitives.expand import copy_map, expand_copies
 from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.primitives.mix import mix, mix_values
-from tensor_engine.primitives.sinkhorn import Sinkhorn, FORWARD_CROSS_RATIO_ATTAINMENT, LOGIT_CROSS_RATIO_NONDEGENERACY
+from tensor_engine.primitives.sinkhorn import Sinkhorn
 from tensor_engine.torch_ops import hyper_residual, hyper_update, mix_streams, sinkhorn
 from tensor_engine.solve import derive, derive_for
 from tensor_engine.torch_model import GraphModel, Shape
@@ -112,17 +110,6 @@ def test_sinkhorn_requires_bounded_logits():
     g.loss(g.linear(g.mix(b, g.linear(x, (n, n, d), "V"), (n, n), "y"), vocab, "head"))
     d_ = derive(g)
     assert d_.params["W"].sigma.get("width") <= -1                         # the engine shrinks W to keep logits O(1)
-
-
-def test_positive_eps_sinkhorn_states_the_cross_ratio_premise_only_with_epsilon():
-    g = Graph()
-    n = g.dim("n")
-    logits = g.input("logits", (n, n), encoding="dense")
-    exact = g.sinkhorn(logits, n, n, "exact", eps=0).producer
-    regularised = g.sinkhorn(logits, n, n, "regularised", eps=1e-6).producer
-    primitive = Sinkhorn()
-    assert LOGIT_CROSS_RATIO_NONDEGENERACY not in primitive.stated(exact)
-    assert LOGIT_CROSS_RATIO_NONDEGENERACY in primitive.stated(regularised)
 
 
 def test_hyper_residual_needs_a_substochastic_product_bound():
@@ -277,6 +264,82 @@ def test_copied_stream_mixing_gradient_is_column_constant_not_a_row_softmax_gaug
     exact_loss = (mix_streams(sinkhorn(exact_logits, iters=4, eps=0), stream) * upstream).sum()
     (exact_grad,) = torch.autograd.grad(exact_loss, exact_logits)
     assert exact_grad.abs().max().item() < 1e-14
+
+
+@pytest.mark.parametrize("state", ["uniform", "diagonal"])
+def test_permutation_symmetric_logits_keep_a_contracting_copy_defect_only_with_positive_eps(state):
+    """Copies are identical, so the loss sees the mixing only through its column sums. At permutation-symmetric logits
+    exact normalisation makes the response exactly zero for every iteration count; with eps > 0 the symmetry does not
+    (the column sums are s / (s + eps)), and the response is a nonzero defect contracting per iteration (eps C rho^(K-1);
+    docs/research/spectral_view.md 1.5)."""
+    n = 4
+    z0 = torch.zeros(n, n, dtype=torch.float64) if state == "uniform" else 0.7 * torch.eye(n, dtype=torch.float64)
+    h = torch.randn(n, dtype=torch.float64, generator=torch.Generator().manual_seed(5))
+
+    def response(iters, eps):
+        z = z0.clone().requires_grad_()
+        (sinkhorn(z, iters, eps).sum(-2) * h).sum().backward()
+        return z.grad.abs().max().item()
+
+    assert [response(k, 0.0) for k in (1, 2, 3, 4, 5)] == [0.0] * 5
+    defect = [response(k, 1e-2) for k in (1, 2, 3, 4, 5)]
+    assert all(value > 0 for value in defect)
+    assert all(later < 0.1 * earlier for earlier, later in zip(defect, defect[1:]))
+
+
+def test_sinkhorn_states_the_copy_defect_by_the_iteration_declaration():
+    g = Graph()
+    n = g.dim("n")
+    logits = g.input("logits", (n, n), encoding="dense")
+    exact = g.sinkhorn(logits, n, n, "exact", eps=0).producer
+    regularised = g.sinkhorn(logits, n, n, "regularised", eps=1e-6, iters=7).producer
+    primitive = Sinkhorn()
+    names = lambda op, a=None: {s.name: s.statement for s in primitive.stated(op, a)}      # noqa: E731
+    assert not {name for name in names(exact) if "iteration" in name}
+    fixed = names(regularised)
+    assert "declared Sinkhorn iteration growth" not in fixed
+    assert "K=7" in fixed["fixed Sinkhorn iteration count"] and "unproved" in fixed["fixed Sinkhorn iteration count"]
+    declared = names(regularised, Assumptions(sinkhorn_defect_decay=Mono.of(width="1/2")))
+    assert "fixed Sinkhorn iteration count" not in declared
+    assert "n^(1/2)" in declared["declared Sinkhorn iteration growth"]
+
+
+@pytest.mark.parametrize("bad", [Mono.of(width=-1), "width", None])
+def test_sinkhorn_defect_decay_must_be_positive_exponents(bad):
+    with pytest.raises(ValueError, match="sinkhorn_defect_decay"):
+        Assumptions(sinkhorn_defect_decay=bad)
+
+
+@pytest.mark.parametrize("random_biases", [False, True])
+def test_declared_sinkhorn_iteration_growth_contracts_the_mixing_gradient(random_biases):
+    """With a fixed iteration count the copy rule keeps the source-constant term at the gradient's scale; a declared
+    growth contracts it to the copies' centered part, which sets the logits' gradient and so Adam's epsilon. Exact
+    column sums (eps = 0) and a growth declared along no scaling axis of the graph change nothing."""
+    def scales(eps, decay):
+        d = derive_for(conformance_graph(random_biases=random_biases, eps=eps), ADAM,
+                       Assumptions(sinkhorn_defect_decay=decay))
+        r = parameterize(d, ADAM)
+        return {name: (str(d.params[name].grad_out), str(r[name].eps)) for name in ("W_res", "S_res")}
+
+    fixed = scales(1e-6, Mono())
+    assert fixed == {name: ("1", "1") for name in ("W_res", "S_res")}
+    declared = scales(1e-6, Mono.of(width="1/2"))
+    assert declared == {name: ("L^-1", "L^-1") for name in ("W_res", "S_res")}
+    assert scales(0.0, Mono.of(width="1/2")) == scales(0.0, Mono())
+
+
+@pytest.mark.parametrize("grows", [False, True])
+def test_copy_rule_source_constant_takes_the_eps_scale_minus_the_declared_decay(grows):
+    g = Graph()
+    n = g.dim("n", width=1) if grows else g.dim("n")
+    op = g.sinkhorn(g.input("logits", (n, n), encoding="dense"), n, n, "B", eps=1e-6).producer
+    gradient, change, eps_scale, decay = Mono(), Mono.of(depth=-1), Mono.of(depth=-1), Mono.of(width="1/2")
+    undeclared = Sinkhorn._source_constant(op, gradient, change, eps_scale, Mono())
+    declared = Sinkhorn._source_constant(op, gradient, change, eps_scale, decay)
+    if grows:
+        assert undeclared == [gradient] and declared == [gradient + eps_scale - decay]
+    else:
+        assert [term - decay for term in undeclared] == declared
 
 
 @pytest.mark.parametrize("iters", [1, 2, 5, 20])
@@ -634,14 +697,10 @@ def test_codegen_rejects_incomplete_sinkhorn_constants():
 
 
 @pytest.mark.parametrize("opt", [ADAM, MUON], ids=lambda o: o.name)
-def test_mhc_derives_without_issues_and_makes_positive_eps_mixing_reads_nondegenerate(opt):
+def test_mhc_derives_without_issues_and_leaves_its_mixing_reads_unknown(opt):
     t = traced_mhc()
     d = derive_for(t.graph, opt)
-    reads = [read for read in d.reads if read.kind == "sinkhorn"]
-    verdicts = [d.regimes()[read] for read in reads]
-    assert reads and all(verdict is FORWARD_CROSS_RATIO_ATTAINMENT for verdict in verdicts)
-    assert FORWARD_CROSS_RATIO_ATTAINMENT.premise == LOGIT_CROSS_RATIO_NONDEGENERACY
-    assert not any(read.attained for read in reads)
+    _assert_sinkhorn_reads_unknown(d)
     r = parameterize(d, opt)
     n = lambda p: Mono.of(width=p)      # noqa: E731
     # the code's residual adds carry no multiplier (DeepSeek: none): the branches' out-projections take the depth
@@ -655,31 +714,6 @@ def test_mhc_derives_without_issues_and_makes_positive_eps_mixing_reads_nondegen
     assert d.params["h.0.hc_attn.alpha_res"].sigma == Mono() and d.params["h.0.hc_attn.alpha_res"].mu == Mono()
     assert d.params["h.0.hc_mlp.base_res"].mu == Mono()
     assert d.params["h.0.hc_attn.alpha_post"].mu == Mono() and d.params["h.0.hc_attn.alpha_pre"].mu == Mono()
-
-
-def _unchecked_theorems(attainment):
-    checked = {name for area in claims.AREAS for name in claims.theorems(area)}
-    return [name for name in attainment.theorems if name not in checked]
-
-
-def test_conditional_attainment_cites_only_theorems_the_claims_check():
-    assert _unchecked_theorems(FORWARD_CROSS_RATIO_ATTAINMENT) == []
-    assert _unchecked_theorems(replace(FORWARD_CROSS_RATIO_ATTAINMENT, theorems=("bogus_theorem",))) == ["bogus_theorem"]
-
-
-@pytest.mark.parametrize("mutation", ("premise", "theorems"))
-def test_sinkhorn_conditional_verdict_requires_premise_and_formal_basis(monkeypatch, mutation):
-    original = Sinkhorn.regime_reads
-
-    def mutated(self, op):
-        read, = original(self, op)
-        conditional = None if mutation == "premise" else replace(read.conditional, theorems=())
-        return (replace(read, conditional=conditional),)
-
-    monkeypatch.setattr(Sinkhorn, "regime_reads", mutated)
-    d = derive_for(traced_mhc().graph, ADAM)
-    verdicts = [verdict for read, verdict in d.regimes().items() if read.kind == "sinkhorn"]
-    assert verdicts and all(verdict == "unknown" for verdict in verdicts)
 
 
 class MLAKey(nn.Module):

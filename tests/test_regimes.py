@@ -16,7 +16,7 @@ from tensor_engine.exponents import ONE
 from tensor_engine.primitives import PRIMITIVES
 from tensor_engine import rules
 from tensor_engine.rules import ParamScales
-from tensor_engine.solve import _OperandRead, evaluate
+from tensor_engine.solve import evaluate
 
 N, L = Mono.of(width=1), Mono.of(depth=1)
 
@@ -296,7 +296,7 @@ def test_identical_operand_scales_keep_the_declared_input():
     ctx = _LPContext(Assumptions(), {})
     ctx.operands = op.inputs
     rules._regime(ctx, op, scales[0], 0, "first")
-    assert ctx.reads == [_OperandRead(first, "first", True, ONE, None)]
+    assert ctx.reads == [(first, "first", True, ONE)]
 
 
 def test_duplicate_tensor_reads_keep_each_op_identity():
@@ -358,14 +358,15 @@ def test_a_grown_bias_behind_an_unattained_gradient_does_not_attain_its_read():
                         ("ln_f", "collapse"): True}
 
 
-@pytest.mark.parametrize("eps", [1e-6, 0.0])
-def test_sinkhorn_backward_remains_upper_only(eps):
-    """The forward cross-ratio result does not attain the executed Sinkhorn backward edge."""
+def test_a_sinkhorn_never_attains_its_upstream_updates():
+    """`SINKHORN_STEP_DERIVATIVE` is an upper bound whose lower bound is unproved (copies are one known failure, the
+    projection's row / column gauge shifts another): an ordinary consumer, no copied stream, still leaves the logits'
+    parameter weak, so a zero-init bias's grown size is no attained alternative of the read through it."""
     g = Graph()
     vocab, d, n, m = g.dim("vocab"), g.dim("d", width=1), g.dim("n"), g.dim("m", width=1)
     x = g.norm(g.linear(g.input("tokens", vocab), d, "embed"), "ln0", gain=False)
     logits = g.bias(g.linear(x, (n, n), "W_res"), "S_res")
-    weights = g.sinkhorn(logits, n, n, "B", eps=eps)
+    weights = g.sinkhorn(logits, n, n, "B")
     g.loss(g.linear(g.norm(g.mix(weights, g.linear(x, (n, n, m), "W_x"), (n, n), "read"), "ln"), vocab, "head"))
     assert _weak(g) == ({"S_res", "W_res"}, {"S_res", "W_res"})
     (read,) = [read for read in derive_for(g, ADAM).reads if read.kind == "sinkhorn"]

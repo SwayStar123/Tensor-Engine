@@ -615,9 +615,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        they could order parts by it.
        **Regime reads:** enforce norm init reads; represent composite residual and `depth_read` gains; improve
        attained-change provenance; certify non-vanishing verdicts against C0-C7 (unverified external note
-       external/2026-10-16b). The four mHC Sinkhorn reads are conditional on a stated premise ("the first logit update dZ has cross-ratio oscillation Delta(W) >= rho ||dZ||_inf and ||dZ||_inf attains the read's scale"; Lean
-       S1 identity and S4 tangent bound). Open: prove the executed derivative link (W = d log(softmax(Z)+eps)[dZ] and
-       Delta(d log M) = Delta(W)), derive the premise, and prove an executed backward/VJP lower bound (upper-only).
+       external/2026-10-16b). The four mHC Sinkhorn reads stay `unknown`: their copied-stream gradient is the defect
+       eps C rho^(K-1) (exact zero only at eps = 0; findings 2026-10-23). Open astra target (statement in
+       `docs/research/spectral_view.md` 1.5): executed Sinkhorn column-sum sensitivity <= eps C rho^(K-1), rho < 1 from
+       the entry floor; then the engine can state the coefficient instead of reporting C, rho as unproved.
     2. **Conformance on the user's module: done.** See `docs/done.md`; fused attention intermediates remain
        unobservable, while depth is numerically covered by an observable residual stack.
     3. **Frontend reach.** The community-model corpus records trace outcomes.

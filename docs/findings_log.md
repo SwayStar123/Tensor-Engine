@@ -3,6 +3,19 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-23 — Sinkhorn's copied-stream cotangent is a contracting defect, exact zero only at epsilon zero
+
+Refines 2026-10-15 "Width-constant positive epsilon retains Sinkhorn's source-constant cotangent": that term was an
+upper bound. For identical stream copies the loss sees the mixing through its column sums only (cotangent
+column-constant); executed, the response contracts like eps C rho^(K-1) per iteration (rho ~ 0.05-0.08 at random logits,
+the factor eps per iteration at uniform logits; ~1e-18 on the V4.1 replica's alpha_res / base_res, which never train). It
+is exactly zero only at eps = 0 (column sums identically one), not by permutation symmetry: symmetric logits with eps > 0
+keep a nonzero defect, and the replicas' first-block logits (a random per-copy linear) are not symmetric anyway.
+Without a declared iteration growth (`Assumptions.sinkhorn_defect_decay`) the engine keeps the term at the gradient's
+scale and reports the coefficient eps C rho^(K-1) with C, rho unproved (open Lean target, spectral_view.md 1.5); the
+declaration contracts it by the stated exponents. The 2026-10-22 conditional nondegenerate verdict for these reads is
+withdrawn (the premise fails on copy-symmetric inputs) and they stay `unknown`.
+
 ## 2026-10-22 — Executed Sinkhorn forward reads require cross-ratio nondegeneracy
 
 The executed map preserves cross ratios relative to `softmax(Z) + eps` (`sinkhorn_cross_ratio_invariant`), and an
