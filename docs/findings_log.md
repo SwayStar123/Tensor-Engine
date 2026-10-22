@@ -3,6 +3,17 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-22 — Shared parameters need a summed rule-B decomposition
+
+A `MEAN` law does not justify the single-use rank-one formula for a parameter used more than once: its gradient sums
+use-site VJPs with potentially distinct positions, factors, cotangent means, and input means. Capture now reports rule
+B undetermined for that case; deriving conditions for the summed decomposition remains open.
+
+## 2026-10-22 — Feedback reachability does not yet imply rule-B failure
+
+Feedback reachability selects DeepSeek-V4's four in-block mHC projections, but no theorem yet connects that property
+to rule-B failure. The model-zoo graph currently gives them and the controls the same conditional `FRAME` capture.
+
 ## 2026-10-16 — mHC Sinkhorn reads are unknown under the copy-deviation rules
 
 With the mixing contracting the streams' deviation, the mixing-logit gate and bias carry no depth exponent, so the

@@ -8,9 +8,10 @@ import numpy as np
 import pytest
 import torch
 
-from tensor_engine import Graph, derive_for, parameterize
+from tensor_engine import MUON, Graph, derive_for, parameterize
 from tensor_engine.calculus import ORTHOGONAL_INPUT_CAPTURE, Chain, Orthogonal
-from tensor_engine.capture import (DEPTH_CONE_GEOMETRY, DEPTH_RESIDUAL_SHARE, DIFFUSE_LAW, GRADIENT_MEAN_SHARE,
+from tensor_engine.capture import (CENTERED_REMAINDER, COTANGENT_MEAN_SHARE, DEPTH_CONE_GEOMETRY,
+                                   DEPTH_RESIDUAL_SHARE, DICTIONARY_GAP, DIFFUSE_LAW,
                                    KEY_CONTRAST, MOMENTUM_LEDGER, ROW_SPACE_SHARE, Law, Outcome, input_laws)
 from tensor_engine.exponents import Mono
 from tensor_engine.newton_schulz import NEWTON_SCHULZ, NEWTON_SCHULZ_STEPS, newton_schulz_polynomial, orthogonalise
@@ -251,7 +252,8 @@ def test_mlp_down_law(act, glu, law):
         assert alternative["outcome"] == "undetermined"
         assert alternative["rests_on"] == [{"name": DIFFUSE_LAW.name, "statement": DIFFUSE_LAW.statement}]
     elif law is Law.MEAN:
-        assert population.outcome is Outcome.CONDITIONAL and population.stated == (GRADIENT_MEAN_SHARE,)
+        assert population.outcome is Outcome.CONDITIONAL
+        assert population.stated == (COTANGENT_MEAN_SHARE, CENTERED_REMAINDER)
     else:
         assert population.outcome is Outcome.UNDETERMINED
         assert population.stated == ()
@@ -261,6 +263,31 @@ def test_bias_leaves_the_mean_undetermined():
     d = derive_for(_block("tanh", False, rope=False, bias=True), RANK_ONE)
     assert d.capture["W_down"].law is Law.UNKNOWN
     assert d.capture["W_down"].population.outcome is Outcome.UNDETERMINED
+
+
+def test_shared_matrix_mean_capture_requires_a_multi_use_decomposition():
+    """A single-use VJP identity does not certify the sum from distinct shared-matrix uses."""
+    g = Graph()
+    d_in, d, out = g.dim("d_in", width=1), g.dim("d", width=1), g.dim("out")
+    hidden = g.linear(g.input("x", d_in, encoding="dense"), d, "W_in")
+    mean_input = g.act(hidden, "gelu", "mean_input")
+    diffuse_input = g.act(hidden, "tanh", "diffuse_input")
+    first = g.linear(mean_input, d, "W_shared")
+    second = g.linear(diffuse_input, d, "shared_use", shared="W_shared", scale=Mono.of(width=-1) / 2)
+    g.loss(g.linear(g.add(first, second, "sum"), out, "head"))
+
+    derivation = derive_for(g, RANK_ONE)
+    uses = [op for op in g.ops if op.param is g.params["W_shared"]]
+    assert uses[0].inputs[0] is mean_input
+    assert uses[1].inputs[0] is diffuse_input
+    assert uses[0].attrs["factor"] == Mono()
+    assert uses[1].attrs["factor"] == Mono.of(width=-1) / 2
+
+    certificate = derivation.capture["W_shared"]
+    assert certificate.law is Law.MEAN
+    assert certificate.population.outcome is Outcome.UNDETERMINED
+    assert certificate.population.stated == ()
+    assert "gradient sums multiple use-site VJPs" in certificate.population.reason
 
 
 @pytest.mark.parametrize("rope", [False, True])
@@ -274,7 +301,7 @@ def test_key_null_derived_and_executed(rope):
     assert not d.capture["W_q"].position_null and not d.capture["W_v"].position_null
     key = d.capture["W_k"].population
     assert key.outcome is (Outcome.CONDITIONAL if rope else Outcome.UNDETERMINED)
-    assert key.stated == ((GRADIENT_MEAN_SHARE,) if rope else (KEY_CONTRAST, DIFFUSE_LAW))
+    assert key.stated == ((COTANGENT_MEAN_SHARE, CENTERED_REMAINDER) if rope else (KEY_CONTRAST, DIFFUSE_LAW))
     torch.manual_seed(0)
     base = {"d_in": 32, "d": 32, "heads": 4, "head_dim": 8, "d_ff": 32, "out": 5}
     model = GraphModel(g, d, parameterize(d, RANK_ONE), Shape(base, {"width": 1.0}, {})).double()
@@ -299,7 +326,8 @@ def test_persistence_and_depth_obligations():
     assert capped.capture["W_q"].persistence.stated == (MOMENTUM_LEDGER,)
     assert full.capture["W_q"].persistence.outcome is Outcome.DERIVED
     assert full.capture["W_q"].population.stated == (ROW_SPACE_SHARE,)       # full rank: a fixed share of the directions
-    assert full.capture["head"].population.stated == (GRADIENT_MEAN_SHARE,)   # a fixed fan-out on the GELU's shared mean
+    # A fixed fan-out on the GELU's shared mean.
+    assert full.capture["head"].population.stated == (COTANGENT_MEAN_SHARE, CENTERED_REMAINDER)
     assert all(c.depth is None for c in full.capture.values())
     stack = derive_for(prenorm_mlp_stack(), MUON)
     repeated = {op.param.name for block in blocks(stack.graph).values() for op in block.ops if op.param is not None}
@@ -644,3 +672,51 @@ def test_a_malformed_certificate_is_rejected():
     population["correction"] = {"kind": "max", "terms": [population["correction"]]}
     with pytest.raises(ValueError, match=r"population\.correction: expected monomial"):
         load_rules(malformed)
+
+
+@pytest.mark.slow
+def test_deepseek_v4_capture_is_not_inferred_from_feedback_reachability():
+    """The exported certificates apply the propagated input law, not a feedback-name proxy."""
+    import json
+
+    from tensor_engine import export_rules, load_rules
+    from tests.propagation_cases import frontier_graph
+
+    derivation = derive_for(frontier_graph("deepseek_v4"), MUON, init_independent_of=())
+    rules = parameterize(derivation, MUON)
+    exported = json.loads(json.dumps(export_rules(
+        derivation, rules, optimizer=MUON, base_sizes={"width": 32})))
+    loaded = load_rules(exported)
+    feedback = (
+        "blocks.0.csa.hc.fn.weight",
+        "blocks.0.hca.hc.fn.weight",
+        "blocks.0.moe1.hc.fn.weight",
+        "blocks.0.moe2.hc.fn.weight",
+    )
+    controls = (
+        "blocks.0.csa.body.wkv.weight",
+        "blocks.0.csa.body.wgate_c.weight",
+        "blocks.0.hca.body.wkv.weight",
+        "blocks.0.hca.body.wgate_c.weight",
+        "collapse.fn.weight",
+    )
+    for name in feedback + controls:
+        certificate = derivation.capture[name]
+        assert certificate.law is Law.FRAME
+        assert not certificate.position_null
+        assert certificate.population.outcome is Outcome.CONDITIONAL
+        assert certificate.population.stated == (DICTIONARY_GAP,)
+
+        serialized = exported["parameters"][name]["capture"]
+        assert serialized["law"] == Law.FRAME.value
+        assert serialized["position_null"] is False
+        assert serialized["population"]["outcome"] == Outcome.CONDITIONAL.value
+        assert serialized["population"]["rests_on"] == [
+            {"name": DICTIONARY_GAP.name, "statement": DICTIONARY_GAP.statement}]
+
+        round_tripped = loaded.rules[name].capture
+        assert round_tripped is not None
+        assert round_tripped.law is Law.FRAME
+        assert not round_tripped.position_null
+        assert round_tripped.population.outcome is Outcome.CONDITIONAL
+        assert round_tripped.population.stated == (DICTIONARY_GAP,)

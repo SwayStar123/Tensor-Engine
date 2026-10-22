@@ -28,6 +28,15 @@ def capture_descent_identity : Prop :=
     ((17 : ℝ) / 25) * (∑ i, ∑ l, g i l ^ 2) / (Real.sqrt (∑ i, ∑ l, g i l ^ 2) + eps)
       ≤ ∑ i, ∑ l, g i l * Ops.orthogonalise k eps g i l
 
+/-- A single executed linear weight VJP splits exactly into its position-mean term and centred remainder.
+    Used by: capture.certificates (rule B: decomposition of the single-use linear weight VJP identified by pairing.FIRST_STEP_DESCENT into its position-mean term and centred remainder).
+    Read by (generated): capture._capture. -/
+def linear_mean_decomposition_identity : Prop :=
+  ∀ (m n N : ℕ), 0 < N → ∀ (k : ℝ) (y : Fin N → Fin m → ℝ) (x : Fin N → Fin n → ℝ) (i : Fin m) (l : Fin n),
+    k * ∑ j, y j i * x j l =
+      (N : ℝ) * k * ((N : ℝ)⁻¹ * ∑ j, y j i) * ((N : ℝ)⁻¹ * ∑ j, x j l) +
+        k * ∑ j, y j i * (x j l - (N : ℝ)⁻¹ * ∑ j', x j' l)
+
 /-- Nesterov momentum leakage outside the current input frame satisfies the stated ledger bound.
     Used by: capture.certificates (the persistence obligation's constant mu^2 / (1 - mu), `ledger`). -/
 def momentum_ledger_identity : Prop :=

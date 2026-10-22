@@ -3,6 +3,7 @@
    normalised input X has Gram V diag(φ^k(d)) Vᵀ, and the orbit band of `Updates.nsPoly_iterate` gives
    (17/25)² d ≤ φ^k(d) ≤ (121/100)² on [0, 1]. -/
 import TensorEngine.Generated.Capture
+import TensorEngine.Proofs.Pairing
 import TensorEngine.Proofs.UpdateActions.NewtonSchulz
 
 set_option linter.unusedSimpArgs false
@@ -14,6 +15,40 @@ namespace TensorEngine
 namespace Capture
 
 open Rules.Actions
+
+noncomputable def positionMean {N n : ℕ} (x : Fin N → Fin n → ℝ) : Fin n → ℝ :=
+  fun l => (N : ℝ)⁻¹ * ∑ j, x j l
+
+-- Accumulates positions, matching the executed weight VJP.
+noncomputable def linearWeightGrad {m n N : ℕ} (k : ℝ) (y : Fin N → Fin m → ℝ)
+    (x : Fin N → Fin n → ℝ) : Matrix (Fin m) (Fin n) ℝ :=
+  fun i l => k * ∑ j, y j i * x j l
+
+noncomputable def cotangentMean {m N : ℕ} (y : Fin N → Fin m → ℝ) : Fin m → ℝ :=
+  fun i => (N : ℝ)⁻¹ * ∑ j, y j i
+
+noncomputable def centeredRemainder {m n N : ℕ} (k : ℝ) (y : Fin N → Fin m → ℝ)
+    (x : Fin N → Fin n → ℝ) : Matrix (Fin m) (Fin n) ℝ :=
+  fun i l => k * ∑ j, y j i * (x j l - positionMean x l)
+
+theorem linear_mean_decomposition_identity_holds : linear_mean_decomposition_identity := by
+  intro m n N hN k y x i l
+  have hn : (N : ℝ) ≠ 0 := Nat.cast_ne_zero.mpr (Nat.ne_of_gt hN)
+  have hb : (N : ℝ) * cotangentMean y i = ∑ j, y j i := by
+    simp [cotangentMean, hn]
+  change linearWeightGrad k y x i l =
+    (N : ℝ) * k * cotangentMean y i * positionMean x l + centeredRemainder k y x i l
+  simp only [linearWeightGrad, centeredRemainder]
+  have h : ∑ j, y j i * x j l =
+      (∑ j, y j i) * positionMean x l + ∑ j, y j i * (x j l - positionMean x l) := by
+    rw [Finset.sum_mul]
+    rw [← Finset.sum_add_distrib]
+    apply Finset.sum_congr rfl
+    intro j _
+    ring
+  rw [h]
+  rw [← hb]
+  ring
 
 /-- The eigenvalue map of k Newton-Schulz steps keeps at least (17/25)² of every Gram eigenvalue in [0, 1]. -/
 theorem phi_iterate_ge {d : ℝ} (h0 : 0 ≤ d) (h1 : d ≤ 1) (k : ℕ) : (17 / 25) ^ 2 * d ≤ phi^[k] d := by

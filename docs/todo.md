@@ -657,12 +657,16 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        persistence and depth obligations per parameter; rule A and descent are proved for the executed
        `Ops.orthogonalise`, the ledger, key-null algebra and Kantorovich abstractly (`Proofs/Capture.lean`); a diffuse
        obstruction is only a conditional alternative and does not change the lr or its capture contract. Open:
-       (a) rule B still needs the centred-gradient identity, input mean-energy and cotangent-share bounds, and
-       remainder dominance; the depth cone still needs the executed residual/Jacobian pairing, projection sign,
+       (a) rule B derives the input mean-energy bound from a `MEAN` law and, for one non-transposed linear use, the
+       centred single-use VJP decomposition; cotangent-share, centred-remainder dominance, and a decomposition and
+       bound for sums of shared-parameter use-site VJPs remain open. The depth cone still needs the executed
+       residual/Jacobian pairing, projection sign,
        depth-uniform residual share, conditioning, comparable size, transport, and momentum preservation;
-       (b) rule B fails measurably for DeepSeek's in-block mHC mixing projections (`hc.fn`: κ_in ~n^-0.14..-0.53,
-       findings 2026-10-14) but holds for their kv / gate projections and the final `collapse.fn`: derive what
-       separates them; Kimi K3's fixed fan-out weights drift (median slope -0.18 over n <= 256): Θ(1) or slow decay is
+       (b) feedback reachability selects DeepSeek's in-block mHC `hc.fn` projections, but no primitive/VJP theorem
+       connects it to their measured rule-B failure. The current model-zoo graph propagates the same `FRAME` law and
+       dictionary-gap premise through these projections, the kv / gate value paths, and terminal `collapse.fn`;
+       derive the missing primitive/VJP distinction before making a rule-B separation.
+       Kimi K3's fixed fan-out weights drift (median slope -0.18 over n <= 256): Θ(1) or slow decay is
        unresolved; (c) the KDA output projection's input (a gated delta-rule read) measures near-diffuse when
        rank-capped (fresh slope -0.89); `delta_rule`, `sinkhorn` and `keymask` have no law rule, while routing,
        learned pooling and products remain unknown without an explicit joint-independence premise;
