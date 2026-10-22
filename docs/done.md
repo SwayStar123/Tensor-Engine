@@ -1,4 +1,6 @@
 # Done
+- **P0.4 fixed-rank LoRA onset, partial (2026-10-22).** Lean now derives the iid-Gaussian matrix-to-row pushforward, scaled chi-square law, r(r+2) fourth moment, and two-step SGD moments. For Adam it proves the first epsilon-corrected update, two-gradient moment recurrence, nonzero A step-2 update, and etaA*etaB cross-term; probabilistic Adam orders, stack dataflow and transient propagation remain open.
+
 - **P0.5 mHC executed Sinkhorn bounds (2026-10-15, PR #22).** The engine carries simultaneous-axis Sinkhorn copy
   symmetry, derives and exports its inverse-composed-depth epsilon, and uses either that exponent or the
   width-constant positive-epsilon exponent in fixed-size copy propagation while rejecting conflicting consumers. Lean
