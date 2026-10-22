@@ -578,8 +578,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        attained-change provenance; certify non-vanishing verdicts against C0-C7 (unverified external note
        external/2026-10-16b). The four mHC Sinkhorn reads per DeepSeek V4 / V4.1 replica remain `unknown`: compose
        `sinkhorn_normalization_derivative_lower` through the executed alternating row/column normalizations while
-       tracking their gauges, then prove the executed `base_res` first update has a nonzero doubly-centred component
-       under explicit graph assumptions (or prove it is gauge-only). The current assumptions permit both.
+       tracking the exact row-logit gauge and positive-epsilon column-gauge defect, then prove the executed `base_res`
+       logit gradient is nonzero at Theta(1) scale. First-step pairing then puts its update outside the row-gauge
+       kernel. The current assumptions do not provide that gradient lower bound.
     2. **Conformance on the user's module: done.** See `docs/done.md`; fused attention intermediates remain
        unobservable, while depth is numerically covered by an observable residual stack.
     3. **Frontend reach.** The community-model corpus records trace outcomes.

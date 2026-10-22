@@ -15,6 +15,7 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [Executed Sinkhorn retains only the row-logit gauge exactly](findings_log.md#2026-10-22--executed-sinkhorn-retains-only-the-row-logit-gauge-exactly)
 - [mHC Sinkhorn reads remain unknown after the normalization lower bound](findings_log.md#2026-10-22--mhc-sinkhorn-reads-remain-unknown-after-the-normalization-lower-bound)
 - [mHC Sinkhorn reads are unknown under the copy-deviation rules](findings_log.md#2026-10-16--mhc-sinkhorn-reads-are-unknown-under-the-copy-deviation-rules)
 - [DeepSeek V4 / V4.1 predictions under the executed-Sinkhorn copy rules](findings_log.md#2026-10-16--deepseek-v4--v41-predictions-under-the-executed-sinkhorn-copy-rules)
@@ -175,7 +176,9 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 ## Current beliefs (summary; updated 2026-10-15)
 
 Direct operand reads are classified from attained forward and change alternatives; mHC's Sinkhorn read is unknown
-(neither vanishing nor attained) under the copy-deviation rules ([findings_log](findings_log.md#2026-10-16--mhc-sinkhorn-reads-are-unknown-under-the-copy-deviation-rules)).
+(neither vanishing nor attained) under the copy-deviation rules. The executed finite positive-epsilon map has exact
+row-logit gauge invariance, not the exact projection's additional column gauge; a Theta(1) nonzero logit gradient is
+still unproved ([findings_log](findings_log.md#2026-10-22--executed-sinkhorn-retains-only-the-row-logit-gauge-exactly)).
 
 
 A fixed sliding-window attention mask scales by the number of unmasked keys per query, not the stored key extent;

@@ -223,6 +223,35 @@ def test_sinkhorn_follows_deepseeks_kernel_order():
     assert (p >= 1 / (4 * kappa ** 2) - 1e-6).all() and (p <= kappa ** 2 / 4 + 1e-6).all()
 
 
+@pytest.mark.parametrize("eps", [0.0, 1e-6])
+def test_executed_sinkhorn_is_exactly_row_logit_gauge_invariant(eps):
+    """The initial row softmax removes one additive constant per logits row, including with positive epsilon."""
+    torch.manual_seed(11)
+    logits = torch.randn(3, 4, 4, dtype=torch.float64)
+    row_shift = torch.randn(3, 4, 1, dtype=torch.float64)
+    actual = sinkhorn(logits + row_shift, iters=5, eps=eps)
+    expected = sinkhorn(logits, iters=5, eps=eps)
+    assert torch.allclose(actual, expected, rtol=2e-14, atol=2e-14)
+
+
+def test_positive_eps_executed_sinkhorn_has_no_column_logit_gauge():
+    """Finite positive-epsilon Sinkhorn does not inherit exact Sinkhorn's additive column-logit gauge."""
+    logits = torch.tensor([[0.2, -0.4], [0.7, 0.1]], dtype=torch.float64)
+    column_shift = torch.tensor([[0.3, -0.2]], dtype=torch.float64)
+    base = sinkhorn(logits, iters=2, eps=0.02)
+    shifted = sinkhorn(logits + column_shift, iters=2, eps=0.02)
+    assert torch.linalg.vector_norm(shifted - base).item() > 1e-6
+
+
+def test_executed_sinkhorn_logit_gradient_is_row_centred():
+    """Row-logit gauge invariance makes every differentiable scalar loss gradient orthogonal to that gauge."""
+    torch.manual_seed(12)
+    logits = torch.randn(4, 4, dtype=torch.float64, requires_grad=True)
+    cotangent = torch.randn(4, 4, dtype=torch.float64)
+    (sinkhorn(logits, iters=4, eps=1e-3) * cotangent).sum().backward()
+    assert torch.allclose(logits.grad.sum(dim=-1), torch.zeros(4, dtype=torch.float64), rtol=0, atol=2e-15)
+
+
 @pytest.mark.parametrize("iters", [1, 2, 5, 20])
 def test_finite_sinkhorn_obeys_schur_bound(iters):
     torch.manual_seed(10 + iters)

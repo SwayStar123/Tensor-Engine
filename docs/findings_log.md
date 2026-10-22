@@ -3,6 +3,16 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-22 — Executed Sinkhorn retains only the row-logit gauge exactly
+
+The proposed exact-Sinkhorn argument does not transfer unchanged to the executed finite, positive-epsilon map. Its
+initial row softmax makes `sinkhorn(Z + a 1^T) = sinkhorn(Z)` exactly, so every logit gradient is row-centred. An
+additive column-logit shift changes the executed output: positive-epsilon normalisations are not invariant to input
+rescaling, and finite alternation has not reached the exact doubly-stochastic projection. Thus the gradient need not be
+doubly centred. Pairing a nonzero logit gradient with its first SGD/Adam update would prove that update is outside the
+row-gauge kernel, but the engine has no structural lower bound making that gradient nonzero at Theta(1) scale. Marking
+the four reads nondegenerate would therefore turn a conditional implication into an unconditional attainment claim.
+
 ## 2026-10-22 — mHC Sinkhorn reads remain unknown after the normalization lower bound
 
 Each of the four reads in either DeepSeek replica is the change of a Sinkhorn output `B` through its logits edge,
