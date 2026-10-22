@@ -4,6 +4,11 @@ Results the engine and its validation produced beyond reproducing published rule
 index of the dated entries. **The full entries are in [`findings_log.md`](findings_log.md)**, newest first and kept
 verbatim. When code, docs or todo items cite "findings <date> '<title>'", that title is listed in the index below.
 
+- [Fixed tables and common-source products compose jointly](findings_log.md#2026-10-22--fixed-tables-and-common-source-products-compose-jointly)
+- [Zero fixed tables have exact zero statistics](findings_log.md#2026-10-22--zero-fixed-tables-have-exact-zero-statistics)
+- [Correlated-permutation products require homogeneous Gaussian variance](findings_log.md#2026-10-22--correlated-permutation-products-require-homogeneous-gaussian-variance)
+- [Fixed tables require feature-wise fourth moments at finite width](findings_log.md#2026-10-22--fixed-tables-require-feature-wise-fourth-moments-at-finite-width)
+- [Fixed tables preserve use covariance](findings_log.md#2026-10-22--fixed-tables-preserve-use-covariance)
 - [Moment-candidate boundaries and transform-declared laws remain undetermined](findings_log.md#2026-10-15--moment-candidate-boundaries-and-transform-declared-laws-remain-undetermined)
 - [Constant decay horizon is conditionally final-loss optimal only at spectral matching](findings_log.md#2026-10-15--constant-decay-horizon-is-conditionally-final-loss-optimal-only-at-spectral-matching)
 - [Fixed-filter response remains a stated law](findings_log.md#2026-10-15--fixed-filter-response-remains-a-stated-law)
@@ -171,7 +176,12 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 - [Open conflict: Power Lines' AdamW timescale shrinks with tokens per parameter; the engine holds it fixed](findings_log.md#2026-10-06--open-conflict-power-lines-adamw-timescale-shrinks-with-tokens-per-parameter-the-engine-holds-it-fixed)
 - [PR #4 review corrections: shared parameters, explicit laws and theory-only constants](findings_log.md#2026-10-06--pr-4-review-corrections-shared-parameters-explicit-laws-and-theory-only-constants)
 
-## Current beliefs (summary; updated 2026-10-15)
+## Current beliefs (summary; updated 2026-10-22)
+
+Fixed-table covariance, finite-width fourth moments, and common-source product moments use exact feature averages; an
+all-zero table has exact zero statistics and gradients. Correlated coordinate permutations use Wick constants only for
+position-homogeneous products of one zero-mean Gaussian source; position-dependent variance rejects, and other source
+laws remain open.
 
 Direct operand reads are classified from attained forward and change alternatives; mHC's Sinkhorn read is unknown
 (neither vanishing nor attained) under the copy-deviation rules ([findings_log](findings_log.md#2026-10-16--mhc-sinkhorn-reads-are-unknown-under-the-copy-deviation-rules)).
