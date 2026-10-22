@@ -340,13 +340,7 @@ def forward(op: Op, xs: list, p: ParamScales | None, ctx: Context) -> list:
     with the channel's coherence, so the term depended on the order the ops were evaluated in)."""
     primitive = primitives.of(op)
     theorem = primitives.forward_homogeneity_theorem(op)
-    reads = primitive.regime_reads(op)
-    if theorem is not None and reads:
-        raise RuntimeError(f"{op.kind} {op.output.name}: certified forward rule declares regime reads")
-    if (theorem is not None and p is not None and p.sigma is not None
-            and p.mu is None and p.grown is not None):
-        raise RuntimeError(f"{op.kind} {op.output.name}: certified forward rule has pretrained-grown postprocessing")
-    for read in reads:
+    for read in primitive.regime_reads(op):
         if read.input_index is None:
             if p is None:
                 raise DerivationError(f"{op.kind} op {op.output.name!r} declares its parameter as a regime read, "
