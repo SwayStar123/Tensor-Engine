@@ -3,6 +3,14 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-22 — mHC residual-gate transient onset disagrees with TP
+
+In the zero-epsilon two-step hyper-residual fixture, TP gradient step k corresponds to onset tensor-gradient step
+k + 1. After that alignment, the engine predicts the residual gate `S_res` at n^-1/2 on onset step 1 while TP is
+exactly zero at gradient step 0, then predicts n^0 on onset step 2 while TP reports n^-1 at gradient step 1. The
+reported fixed-point centered copy deviations agree. The transient disagreement is unresolved; optimizer state beyond
+the first Adam step and the copy-flow/onset unification remain open.
+
 ## 2026-10-16 — mHC Sinkhorn reads are unknown under the copy-deviation rules
 
 With the mixing contracting the streams' deviation, the mixing-logit gate and bias carry no depth exponent, so the
