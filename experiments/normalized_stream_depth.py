@@ -1,4 +1,17 @@
-"""Validate the shipped normalised residual stream's depth parameterisation."""
+"""Validate the shipped normalised residual stream's depth parameterisation.
+
+``--drift`` is the preregistered alpha-half movement study.  For each width and
+learning rate it fits ``m_inf + C / sqrt(L)`` and ``a L**b`` on every depth but
+the largest, then compares their prediction errors at the held-out largest
+depth.  We call the result a finite-depth correction only if its error is at
+most half the power-law error, the fitted limit is positive, and increasing
+width changes the 256/16 ratio by less than 0.1.  We call it genuine depth
+dependence only under the reverse factor-of-two comparison with a nonzero
+power whose magnitude exceeds 0.03.  A width effect is reported when the
+L=64 or L=256 width-extrapolation changes by more than 0.1 from n=64 to n=512.
+Everything else is inconclusive.  These rules were written before the expanded
+measurements; no result is selected or fitted into engine rules.
+"""
 from __future__ import annotations
 
 import argparse
@@ -152,6 +165,50 @@ def measurement(widths=(64, 128), depths=(16, 64, 256), seeds=3, base_lr: float 
     return rows
 
 
+def movement_fits(depths, movements):
+    """Fit the two preregistered laws, holding out the largest depth."""
+    depths = np.asarray(depths, dtype=float)
+    movements = np.asarray(movements, dtype=float)
+    if len(depths) < 4 or depths.shape != movements.shape or np.any(depths <= 0) or np.any(movements <= 0):
+        raise ValueError("fits need at least four paired positive depths and movements")
+    train = slice(None, -1)
+    finite = np.polyfit(depths[train] ** -0.5, movements[train], 1)
+    power = np.polyfit(np.log(depths[train]), np.log(movements[train]), 1)
+    target = movements[-1]
+    finite_prediction = float(np.polyval(finite, depths[-1] ** -0.5))
+    power_prediction = float(np.exp(np.polyval(power, np.log(depths[-1]))))
+    return {
+        "finite_limit": float(finite[1]),
+        "finite_coefficient": float(finite[0]),
+        "finite_holdout_error": abs(finite_prediction - target),
+        "power_exponent": float(power[0]),
+        "power_coefficient": float(np.exp(power[1])),
+        "power_holdout_error": abs(power_prediction - target),
+    }
+
+
+def drift_measurement(widths, depths, seeds, base_lrs):
+    """Run only the shipped alpha-half arm used by the preregistered study."""
+    results = []
+    for base_lr in base_lrs:
+        for n in widths:
+            rows = []
+            for depth in depths:
+                samples = [run_case(n, depth, seed, "alpha_half", base_lr=base_lr)["movement_1"]
+                           for seed in range(seeds)]
+                rows.append({"depth": depth,
+                             "means": {"movement_1": float(np.mean(samples))},
+                             "sds": {"movement_1": float(np.std(samples, ddof=1)) if seeds > 1 else 0.0},
+                             "samples": {"movement_1": samples}})
+            result = {"width": n, "arm": "alpha_half", "base_lr": base_lr, "rows": rows,
+                      "movement_ratio": rows[-1]["means"]["movement_1"] / rows[0]["means"]["movement_1"],
+                      "own_slope": float("nan"), "own_slope_se": float("nan")}
+            if len(depths) >= 4:
+                result["fits"] = movement_fits(depths, [row["means"]["movement_1"] for row in rows])
+            results.append(result)
+    return results
+
+
 def print_measurement(results):
     for result in results:
         for row in result["rows"]:
@@ -178,9 +235,13 @@ def main():
     parser.add_argument("--depths", type=int, nargs="+", default=[16, 64, 256])
     parser.add_argument("--seeds", type=int, default=3)
     parser.add_argument("--base-lr", type=float, default=BASE_LR)
+    parser.add_argument("--drift", action="store_true")
     args = parser.parse_args()
     print_rules(args.base_lr)
-    print_measurement(measurement(args.n, args.depths, args.seeds, args.base_lr))
+    if args.drift:
+        print_measurement(drift_measurement(args.n, args.depths, args.seeds, [args.base_lr]))
+    else:
+        print_measurement(measurement(args.n, args.depths, args.seeds, args.base_lr))
 
 
 if __name__ == "__main__":

@@ -94,3 +94,15 @@ def test_output_identifies_base_learning_rate(capsys):
     summaries = [line for line in lines if line.startswith("SUMMARY ")]
     assert rules and summaries
     assert all("base_lr=0.0123" in line for line in rules + summaries)
+
+
+def test_movement_fits_distinguishes_finite_correction_from_power_law():
+    depths = [16, 32, 64, 128, 256]
+    finite = [0.8 + 0.4 / math.sqrt(depth) for depth in depths]
+    power = [1.2 * depth ** -0.08 for depth in depths]
+    finite_fit = experiment.movement_fits(depths, finite)
+    power_fit = experiment.movement_fits(depths, power)
+    assert finite_fit["finite_holdout_error"] < finite_fit["power_holdout_error"] * 0.01
+    assert finite_fit["finite_limit"] == pytest.approx(0.8)
+    assert power_fit["power_holdout_error"] < power_fit["finite_holdout_error"] * 0.01
+    assert power_fit["power_exponent"] == pytest.approx(-0.08)

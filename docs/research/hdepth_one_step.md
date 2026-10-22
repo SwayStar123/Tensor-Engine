@@ -238,6 +238,36 @@ h_{l+1} = Norm(h_l + c a_l ⊙ (Norm(F_l(h_l)) − h_l)), c = L^−α, a_l a lea
   depth-independent rates 1.72 → 1.32 at L = 16 → 256 with movement 0.50 → 0.92 (saturation). α = ½ movement
   L = 256 / L = 16: 0.95 / 0.84 at base lr 0.5, 0.74 / 0.70 at 0.05 (inside [0.67, 1.5], but drifting down).
 
+
+### Alpha-half movement drift: finite-depth test (2026-10-22)
+
+For init, let `s=L^-1/2`, `rho²=(1-s)²+s²`, `A=(1-s)/rho`, and `B=s/rho`.  In the width-first law a coordinate obeys
+`H_{l+1}=A H_l+B Z_l`, where the ReLU-MLP Gaussian `Z_l` is obtained by two successive Gaussian covariance maps (the
+first followed by the exact ReLU kernel).  Thus the input overlap is exactly `A^L`; since
+`log A=-s²/2-s³+O(s⁴)`, it is `exp(-1/2-L^-1/2+O(L^-1))`.  The same Gaussian law, augmented with reverse-mode
+cotangents, gives a deterministic recursion for the first step: at every parameter coordinate replace its gradient
+`g` by `g/(|g|+epsilon)`, apply the engine learning-rate coefficient, rerun the forward covariance recursion, and
+return `m(L)²=E[(H_L^+-H_L)²]`.  Gaussian expectations are ordinary one- or two-dimensional quadratures.  This is an
+exact specification of the width-first first step (up to quadrature), rather than a closure assumption; its Taylor
+expansion permits a leading `C L^-1/2` correction from both `A^L` and the accumulated normalisation remainder.
+
+The TP calculator implements the normalised-residual executor, its radial derivative, and entrywise Adam at fixed
+`L`, but its series axis is width: it does not expand the resulting fixed-depth calculation jointly in `L`, nor expose
+this experiment's scalar movement as a ready-made observable.  Consequently it cannot decide between the two
+preregistered depth laws without a new depth-asymptotic/observable layer; the recursion above is the applicable limit
+calculation here.
+
+The partial CPU run (float64, shipped `GraphModel`, five seeds, n=64, base lr 0.05) found movement means (sample SD):
+`L=16: 0.156875 (0.011458)`, `32: 0.143314 (0.022732)`, `64: 0.143016 (0.026627)`, and
+`128: 0.136202 (0.010159)`; the 128/16 ratio is 0.868.  This is consistent with a finite-depth correction but cannot
+apply the preregistered held-out comparison robustly or distinguish finite width.  The remaining depths, widths,
+base lr 0.5, and width extrapolations remain unverified and are required before explaining the drift.
+
+Reference-machine commands for the unrun grid are:
+`python -m experiments.normalized_stream_depth --drift --n 64 128 256 --depths 16 32 64 128 256 512 1024 --seeds 5 --base-lr 0.05`, the same command with `--base-lr 0.5`, and
+`python -m experiments.normalized_stream_depth --drift --n 64 128 256 512 --depths 64 256 --seeds 5 --base-lr 0.05`
+(and base lr 0.5).  The last command has only the width-extrapolation rows and intentionally does not fit a depth law.
+
 ## Tenth follow-up: attention coherence at α = ½ (same source, unverified)
 
 Raw text `external/2026-10-13h:staged/results/p3_attention_coherence.txt` (condensed transcription).

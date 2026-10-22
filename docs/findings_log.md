@@ -3,6 +3,13 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-22 — Alpha-half movement drift remains consistent with a finite-depth correction
+
+The exact init overlap has `log(A^L) = -1/2 - L^-1/2 + O(L^-1)`, and accumulated cubic normalisation remainders have
+the same leading depth correction.  A five-seed shipped-path CPU run at n=64 and base lr 0.05 gave movement 0.156875,
+0.143314, 0.143016, 0.136202 at L=16,32,64,128.  This strengthens the existence of the downward drift but does not
+identify its cause: the preregistered held-out largest-depth comparison and width extrapolation remain unrun.
+
 ## 2026-10-16 — mHC Sinkhorn reads are unknown under the copy-deviation rules
 
 With the mixing contracting the streams' deviation, the mixing-logit gate and bias carry no depth exponent, so the
