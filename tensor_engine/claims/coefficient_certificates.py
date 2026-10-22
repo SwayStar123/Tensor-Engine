@@ -28,8 +28,10 @@ of a coordinate where it is known, and the claims and assumptions it rests on):
   (`rms_norm_output_lower`: x / (x + eps) increases);
 * stream / residual at init: at least the stream's first term (orthogonal branches, `residual_forward`): a lower bound;
   and at most the start plus the depth sum of the branches (E out^2 = start + a^2 sum_l E b_l^2 over L = blocks N^depth blocks,
-  a the derived factor): a term smaller than the start's in the limit vanishes (`_stream_upper_bounds`; none gives no bound
-  where the stream grows);
+  a the derived factor): every depth-decaying term is retained at its supremum over N >= 1 (`_stream_upper_bounds`).
+  `prenorm_init_depth` proves the analogous infinite-width pre-norm recursion is uniform for alpha >= 1/2; this general
+  graph reading remains the stated branch-orthogonality model. `prenorm_transformer_trained_alpha_one` in TrainedStack
+  bounds an executed fixed-head trained transformer, but does not prove these init moments or backward non-cancellation;
 * norm over a FIXED number d of coordinates (qk-norm over head_dim): E[ms / (ms + eps)] >= (1 - delta)(1 - sqrt(2 d t / (pi v))),
   t = eps (1 - delta) / delta (`fixed_norm_output_lower`, proved in Lean), a lower bound only (no law, no E|.|);
 * attend: ms >= ms(v) / K over K keys (`attend_noise_lower` with `softmax_spread_lower`; assumption
@@ -40,8 +42,9 @@ of a coordinate where it is known, and the claims and assumptions it rests on):
   `gradient_independence`); relu backward: mask of a symmetric pre-activation, ms / 2, E|.| = sqrt(ms / pi);
   RMS norm backward over a growing dim: the Gaussian u / r, ms = ms(u) / (ms(x) + eps) between the input's bounds
   (`_norm_backward`: `rms_norm_backward`, the radial term is O(n^-1/2)); residual backward: the stream gets g, the branch
-  factor g; the gradient of a tensor read by several ops is the sum of the paths, and a path whose mean-square exponent is
-  strictly below the others' vanishes against them (`_combine_uses`; with nothing dominating, or an unread path, no reading);
+  factor g; the gradient of a tensor read by several ops is the sum of the paths. A path dominated only in depth is kept
+  via uniform reverse-triangle bounds and an explicit first valid depth L0 (`_combine_uses`); width-dominated paths still
+  vanish in the unchanged width limit (with nothing dominating, or an unread path, no reading);
   tanh / sigmoid / silu / gelu backward: ms(g) E phi'(z)^2 (`act_backward_lower` / `act_gelu_backward_lower` (1), a
   Gaussian-moment atom; for silu / gelu of any centred Gaussian the v-free brackets [1/8, 9/4], [1/4, 13/16]),
   E|.| >= E|g| E phi'^2 / sup|phi'| (sup 1, 1/4, 5/4, 5/4: `activation_derivative_sups`, proved).
@@ -569,11 +572,29 @@ def _dominated(a: Mono, b: Mono) -> bool:
     return a != b and all(a.get(ax) <= b.get(ax) for ax in axes)
 
 
+def _depth_only_dominated(a: Mono, b: Mono) -> bool:
+    """Whether ``a < b`` only because its depth exponent is smaller."""
+    axes = (a.axes | b.axes) - {"depth"}
+    return all(a.get(axis) == b.get(axis) for axis in axes) and a.get("depth") < b.get("depth")
+
+
+def _at_depth_floor(q: Q, exponent: Mono, floor: int = 1) -> Q:
+    """Lift a depth-decaying quantity to its supremum for depth ratio ``N >= floor``."""
+    delta = exponent.get("depth") - q.x.get("depth")
+    assert delta >= 0 and all(q.x.get(a) == exponent.get(a) for a in (q.x.axes | exponent.axes) - {"depth"})
+    factor = Fraction(1, 1) if floor == 1 else Fraction(floor) ** (-delta)
+    return Q(mul(lit(factor), q.e), exponent)
+
+
 def _q_add(a: Q, b: Q) -> Q | None:
     """a + b in the limit (nonnegative terms): the sum at equal exponents, the dominant term if one is, None if they are
     not comparable."""
     if a.x == b.x:
         return Q(add(a.e, b.e), a.x)
+    if _depth_only_dominated(b.x, a.x):
+        return Q(add(a.e, _at_depth_floor(b, a.x).e), a.x)
+    if _depth_only_dominated(a.x, b.x):
+        return Q(add(_at_depth_floor(a, b.x).e, b.e), b.x)
     if _dominated(b.x, a.x):
         return a
     if _dominated(a.x, b.x):
@@ -588,6 +609,8 @@ def q_sub(a: Q, b: Q) -> Q | None:
         # a (1 - b / a): the factors a and b share cancel inside b / a (interval arithmetic would not see them
         # cancel across a difference); equal to a - b wherever a != 0, which a certified positive result implies
         return Q(mul(a.e, sub(ONE_E, mul(b.e, inv(a.e)))), a.x)
+    if _depth_only_dominated(b.x, a.x):
+        return Q(sub(a.e, _at_depth_floor(b, a.x).e), a.x)
     if _dominated(b.x, a.x):
         return a
     return None
@@ -648,6 +671,8 @@ class Reading:
     assumptions: tuple[str, ...] = ()
     nz: "Q | None" = None          # upper bound on the limit fraction of nonzero coordinates (None: 1)
     abs_cites: tuple[str, ...] = ()
+    depth_min: int = 1             # uniform for every depth ratio N >= depth_min
+    depth_side: Q | None = None    # positive reverse-triangle bracket at depth_min
 
     @property
     def nonzero(self) -> "Q":
@@ -926,8 +951,8 @@ def forward_readings(cfg: Config) -> dict[str, Reading | Unavailable]:
 def _stream_upper_bounds(cfg: Config, readings) -> dict[str, Q]:
     """Upper bound of each stream's mean square, from the first pass (the branches' upper bounds do not read the stream's):
     E out^2 = start + a^2 sum over the L blocks of the branch moments (`residual_forward`, branches mean zero and
-    uncorrelated at init), the depth sum counted as L = blocks N^depth, a = the derived factor. A term whose exponent
-    is below the start's vanishes in the limit; none above it (a growing stream) gives no bound."""
+    uncorrelated at init), the depth sum counted as L = blocks N^depth, a = the derived factor. Depth-decaying terms
+    are lifted to their supremum over N >= 1; a growing term still gives no bound."""
     out: dict[str, Q] = {}
     for op in cfg.graph.ops:
         if op.kind != "stream":
@@ -1073,8 +1098,8 @@ def _combine_uses(name: str, parts: list) -> Reading | Unavailable:
     """The gradient of a tensor read by several ops: the sum of the contributions. Without a reading of the correlation
     between terms there is one case: a term whose mean square is of a strictly larger exponent than every other's UPPER
     bound dominates in the limit (ms(a + b) is within (sqrt ms(a) +- sqrt ms(b))^2 and E|a + b| >= E|a| - sqrt ms(b), so
-    the dominated terms vanish against it: a residual stream's gradient is the next block's, plus a branch path smaller by
-    the branch factor). Else no reading."""
+    depth-only dominated terms are retained at their supremum from an explicit L0, while width-only dominated terms vanish.
+    Else no reading."""
     n = len(parts)
     if n == 1:
         return parts[0]
@@ -1083,8 +1108,50 @@ def _combine_uses(name: str, parts: list) -> Reading | Unavailable:
         return Unavailable(f"gradient of {name}: a sum over {n} uses (no reading): {bad[0].reason}")
     for r in parts:
         others = [o for o in parts if o is not r]
-        if all(o.ms_hi is not None and _dominated(o.ms_hi.x, r.ms.x) for o in others):
+        if not all(o.ms_hi is not None and _dominated(o.ms_hi.x, r.ms.x) for o in others):
+            continue
+        depth_terms = [o for o in others if _depth_only_dominated(o.ms_hi.x, r.ms.x)]
+        if not depth_terms:
             return r
+        if r.ms_hi is None or r.abs is None:
+            continue
+        # Minkowski and the reverse triangle inequality are finite-depth statements.  Find the first depth at which
+        # their lower bracket is positive over the entire constants box; unlike the former limit rule this never drops
+        # a depth-decaying path silently.
+        def bracket_at(floor):
+            errors = [_at_depth_floor(o.ms_hi, r.ms.x, floor).sqrt() for o in depth_terms]
+            error = errors[0]
+            for term in errors[1:]:
+                error = Q(add(error.e, term.e), error.x)
+            side = Q(sub(r.ms.sqrt().e, error.e), r.ms.sqrt().x)
+            bound = interval(annotate(side.e, box_of(thetas(side.e))), box_of(thetas(side.e)))
+            return bound is not None and bound[0] > 0, errors, error, side
+
+        floor = 1
+        ok, errors, error, side = bracket_at(floor)
+        while not ok and floor < 1_000_000:
+            floor *= 2
+            ok, errors, error, side = bracket_at(floor)
+        if ok:
+            lo, hi = floor // 2 + 1, floor
+            while lo < hi:
+                mid = (lo + hi) // 2
+                if bracket_at(mid)[0]:
+                    hi = mid
+                else:
+                    lo = mid + 1
+            floor = lo
+            _, errors, error, side = bracket_at(floor)
+            upper_root = r.ms_hi.sqrt()
+            for term in errors:
+                upper_root = Q(add(upper_root.e, term.e), upper_root.x)
+            lower_abs = q_sub(r.abs, error)
+            if lower_abs is not None:
+                cites, assumptions = _merge(r, *depth_terms)
+                return Reading(side.sq(), upper_root.sq(), lower_abs, r.law, cites, assumptions,
+                               r.nz, r.abs_cites, floor, side)
+        return Unavailable(f"gradient of {name}: depth-dominated uses need a positive reverse-triangle bracket; "
+                           "no uniform depth threshold L0 <= 1000000")
     return Unavailable(f"gradient of {name}: a sum over {n} uses, none dominating the others in the limit (no reading of "
                        "their correlation)")
 
@@ -1206,6 +1273,10 @@ def _update_coefficient(op: Op, cfg: Config, fwd, bwd, optimizer, t: Target) -> 
     readings = [delta] + ([x] if x is not None else [])
     cites, assumptions = _merge(*readings)
     side = []
+    for reading in readings:
+        if reading.depth_side is not None:
+            side.append(Entry(f"{t.target} side: depth reverse-triangle bracket > 0 for every depth ratio "
+                              f"N >= L0 = {reading.depth_min}", reading.depth_side.e, side=True))
     if kind == "sgd" and op.kind in ("linear", "bias"):
         coef = eta.sq() * k.sq().sq() * delta.ms
         if x is not None:

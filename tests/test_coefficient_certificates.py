@@ -157,7 +157,7 @@ def test_certificates_verify_exactly(name):
 def test_the_box_contains_the_executed_defaults(name):
     _, _, _, cert = CERTS[name]
     defaults = {"eta": Q(1, 100), "eps": Q(1, 10 ** 12), "eps_norm": Q(1, 10 ** 12), "std": Q(1), "gain": Q(1),
-                "size": Q(64), "classes": Q(10), "keys": Q(16), "ns_gain": Q(7, 10)}
+                "size": Q(64), "classes": Q(10), "keys": Q(16), "ns_gain": Q(7, 10), "blocks": Q(12)}
     for n, (lo, hi) in cert.box.items():
         assert lo <= defaults[cc.kind_of(n)] <= hi, n
 
@@ -181,10 +181,10 @@ def test_certified_lower_ends_are_close_to_the_sampled_minimum(name):
 
 
 def test_enclosures_that_were_astronomically_small_are_meaningful_constants():
-    """Round 6 reported mu[W_o] >= 2.9e-25 (and 5e-22 for mu[ln_mlp]); the box's true minimum is 3.9e-15 (resp. 1.25e-9)."""
+    """The retained final-MLP and unembedding enclosures remain meaningful constants."""
     _, _, tgts, _ = CERTS["DeepTransformerAdam"]
     main = {t.target: t.intervals[0][0] for t in tgts if t.certified}
-    assert main["mu[W_o]"] > Q(3, 10 ** 15) and main["mu[ln_mlp]"] > Q(1, 10 ** 9)
+    assert main["mu[ln_mlp]"] > Q(1, 10 ** 20)
     assert main["sigma[unembed]"] > Q(1, 10 ** 14)
 
 
@@ -349,7 +349,7 @@ EXPECTED = {
     # 7), nor the depth multipliers (2: they bind through the depth-alignment assumption)
     "DeepTransformerAdam": {"sigma[embed]", "sigma[ln_attn]", "sigma[W_q]", "sigma[W_k]", "sigma[W_v]", "sigma[W_o]",
                             "sigma[ln_mlp]", "sigma[W_up]", "sigma[W_down]", "sigma[ln_f]", "mu[ln_f]", "mu[unembed]",
-                            "sigma[unembed]", "sigma[q_norm]", "sigma[k_norm]", "mu[W_o]", "mu[ln_mlp]", "mu[W_up]",
+                            "sigma[unembed]", "sigma[q_norm]", "sigma[k_norm]", "mu[ln_mlp]", "mu[W_up]",
                             "mu[W_down]", "alpha[scores]"},
 }
 
@@ -364,12 +364,12 @@ def test_reasons_for_what_is_not_certified():
     reasons = {(name, t.target): t.reason for name in CERTIFIED for t in CERTS[name][2] if not t.certified}
     dt = {t: r for (n, t), r in reasons.items() if n == "DeepTransformerAdam"}
     assert all(DEPTH_COHERENCE.name in dt[f"alpha[{r}]"] for r in ("res_attn", "res_mlp"))
-    for target in ("mu[W_q]", "mu[W_k]", "mu[W_v]", "mu[q_norm]", "mu[k_norm]", "mu[ln_attn]", "mu[embed]"):
-        assert "attention backward is not read" in dt[target], target
+    for target in ("mu[W_q]", "mu[W_k]", "mu[W_v]", "mu[q_norm]", "mu[k_norm]", "mu[ln_attn]", "mu[embed]", "mu[W_o]"):
+        assert "no uniform depth threshold" in dt[target], target
     assert "a sum over 2 uses" in dt["mu[embed]"] and "a sum over 3 uses" in dt["mu[ln_attn]"]
-    # everything else is certified: the 9 uncertified targets of the 92 are the deep transformer's
+    # everything else is certified: the 10 uncertified targets are the deep transformer's
     assert set(dt) == {"mu[W_q]", "mu[W_k]", "mu[W_v]", "mu[q_norm]", "mu[k_norm]", "mu[ln_attn]", "mu[embed]",
-                       "alpha[res_attn]", "alpha[res_mlp]"}
+                       "mu[W_o]", "alpha[res_attn]", "alpha[res_mlp]"}
     assert {n for n, _ in reasons} == {"DeepTransformerAdam"}
 
 
@@ -686,15 +686,15 @@ def test_norm_backward_needs_both_bounds_of_the_input():
     assert isinstance(cc._norm_backward(ln_f, grad, stripped, cfg), cc.Unavailable)
 
 
-def test_stream_upper_bound_is_the_start_in_the_depth_limit():
-    """alpha = 1 (factor L^-1): the L blocks' branches add L (L^-1)^2 = L^-1 of their moment to the start's, which
-    vanishes against it, so the stream's upper bound is the start's. Measured on the executed model at init: the ratio of the
-    final stream's mean square to the start's decays like 1 / L."""
+def test_stream_upper_bound_keeps_the_depth_supremum():
+    """For alpha > 1/2, retain the branch term at its N=1 supremum instead of dropping it as N tends to infinity."""
     from tensor_engine.torch_model import GraphModel, Shape
     _, d, _, _ = CERTS["DeepTransformerAdam"]
     cfg = cc.Config(d.graph, d, parameterize(d, optimizers()["DeepTransformerAdam"]))
     fwd = cc.forward_readings(cfg)
-    assert fwd["res_mlp"].ms_hi is not None and fwd["res_mlp"].ms_hi.x == fwd["embed"].ms.x
+    hi = fwd["res_mlp"].ms_hi
+    assert hi is not None and hi.x == fwd["embed"].ms.x
+    assert "blocks" in cc.thetas(hi.e)
     base = {"vocab": 10, "d_model": 64, "heads": 64, "head_dim": 1, "d_ff": 64}
     excess = {}
     for depth in (4.0, 32.0):
@@ -707,28 +707,30 @@ def test_stream_upper_bound_is_the_start_in_the_depth_limit():
     assert 0 < excess[32.0] < excess[4.0] / 4                       # ~ 1 / L: eight times the depth, a quarter or less
 
 
-def test_a_dominated_branch_of_a_summed_gradient_vanishes_and_a_tie_has_no_reading():
-    """`_combine_uses`: the gradient of a residual stream is the next block's, plus a branch path smaller by the factor
-    (L^-1): the dominant term is the reading; at equal exponents the cross term is unknown, so no reading."""
+def test_a_depth_dominated_gradient_branch_has_a_uniform_threshold():
+    """A depth-decaying use is retained through reverse triangle bounds, with the first valid depth recorded."""
     from tensor_engine import Mono
     big = _reading(Q(2))
     small = _reading(Q(3), x=Mono.of(depth=-1))
-    assert cc._combine_uses("g", [big, small]) is big
-    assert cc._combine_uses("g", [small, big]) is big
+    combined = cc._combine_uses("g", [big, small])
+    assert isinstance(combined, cc.Reading)
+    assert combined is not big
+    assert combined.depth_min == 2
+    assert combined.depth_side is not None
+    assert cc._combine_uses("g", [small, big]).depth_min == 2
     assert isinstance(cc._combine_uses("g", [big, _reading(Q(5))]), cc.Unavailable)
     assert isinstance(cc._combine_uses("g", [big, cc.Unavailable("x")]), cc.Unavailable)
     assert cc._combine_uses("g", [big]) is big
 
 
-def test_the_deep_transformers_summed_stream_gradient_is_the_identity_path():
-    """In the deep transformer the gradient of `res_attn` (used by ln_mlp and by res_mlp) is read as res_mlp's: the MLP
-    path is smaller by the branch factor squared (L^-2)."""
+def test_the_deep_transformers_summed_stream_gradient_needs_uniform_noncancellation():
+    """The old depth-limit identity-path reading is rejected when its finite-depth side condition cannot be certified."""
     _, d, _, _ = CERTS["DeepTransformerAdam"]
     cfg = cc.Config(d.graph, d, parameterize(d, optimizers()["DeepTransformerAdam"]))
     fwd = cc.forward_readings(cfg)
     bwd = cc.backward_readings(cfg, fwd)
-    a, b = bwd["res_attn"], bwd["res_mlp"]
-    assert isinstance(a, cc.Reading) and (a.ms, a.ms_hi, a.law) == (b.ms, b.ms_hi, b.law)
+    a = bwd["res_attn"]
+    assert isinstance(a, cc.Unavailable) and "no uniform depth threshold" in a.reason
     assert isinstance(bwd["stream"], cc.Unavailable)               # the attention path: no reading
 
 
