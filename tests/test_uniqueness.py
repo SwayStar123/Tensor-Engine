@@ -217,10 +217,8 @@ def test_imposed_scale_remains_in_the_certified_solve_feasible_set():
 
 
 @pytest.mark.parametrize("name", ["MlpAdam", "DeepTransformerAdam", "NgptAdam", "AttentionScaledAdam"])
-def test_every_order_that_has_an_optimum_lands_on_the_gauge_orbit(name):
-    """Not proved (docs/findings.md): over random priority orders (the engine's, with swaps) every lexicographic maximum that
-    exists lies on the orbit x* + (nonnegative) span of the gauge directions, on every objective; the others are unbounded
-    (the order maximises a gauge partner before its pivot: a `DerivationError`, never another answer)."""
+def test_sampled_orders_that_have_an_optimum_land_on_the_gauge_orbit(name):
+    """A measurement on shipped derivations, not the false general all-orders claim."""
     rng = random.Random(7)
     inside = outside = 0
     for call, a in zip(certificates(name)[2], analyses(name)):
@@ -228,8 +226,6 @@ def test_every_order_that_has_an_optimum_lands_on_the_gauge_orbit(name):
             continue
         plain = [(d.alternatives[0], d.why) for d in call.desiderata if len(d.alternatives) == 1]
         choices = tuple(d for d in call.desiderata if len(d.alternatives) > 1)
-        gauge = [(call.variables[g.pivot], g.dir) for g in a.certificate.gauge]
-        index = {v: i for i, v in enumerate(call.variables)}
         for _ in range(40):
             order = list(call.order)
             for _ in range(rng.randint(1, 12)):
@@ -239,12 +235,42 @@ def test_every_order_that_has_an_optimum_lands_on_the_gauge_orbit(name):
                 y = solve._solve_axis(call.rows + plain, call.variables, order, call.axis, call.pinned, choices)
             except solve.DerivationError:
                 continue
-            c = [(y[p] - call.solution[p]) / d[index[p]] for p, d in gauge]
-            on_orbit = c and min(c) >= 0 and all(
-                y[v] == call.solution[v] + sum(ck * d[index[v]] for ck, (_, d) in zip(c, gauge)) for v in call.order)
+            on_orbit = not uq.gauge_orbit_problems(a, y)
             inside += bool(on_orbit)
             outside += not on_orbit
     assert inside >= 10 and outside == 0, (inside, outside)
+
+
+def test_an_orders_lexicographic_maximum_can_be_off_the_gauge_orbit():
+    """Refutation in the minimal three-objective exponent LP.
+
+    Its feasible set is ``b >= 0``, ``-1 <= a+b <= 0``, and ``c+a+2b = 0``.  In the engine order
+    (a,b,c), x*=(0,0,0), and (-1,1,-1) is a certified gauge direction.  Nevertheless order (c,a,b) has the finite
+    maximum (-1,0,1), which is Pareto maximal and off that orbit.
+    """
+    c = Var("mu", "c")
+    call = _lp([A, B, c], [({B: -1}, 0), ({A: 1, B: 1}, 0), ({A: -1, B: -1}, 1),
+                            ({c: 1, A: 1, B: 2}, 0), ({c: -1, A: -1, B: -2}, 0)])
+    analysis = uq.analyse(call)
+    alternative = solve._solve_axis(call.rows, call.variables, [c, A, B], "width", {})
+
+    assert analysis.order_independent
+    assert alternative == {c: 1, A: -1, B: 0}
+    assert uq.gauge_orbit_problems(analysis, alternative) == [
+        "mu[b]: expected 1 on the gauge orbit, got 0",
+        "mu[c]: expected -1 on the gauge orbit, got 1",
+    ]
+
+
+def test_gauge_orbit_check_rejects_a_perturbed_solution():
+    analysis = analyses("MlpAdam")[0]
+    perturbed = dict(analysis.call.solution)
+    objective = analysis.call.order[-1]
+    perturbed[objective] += 1
+    assert uq.gauge_orbit_problems(analysis, perturbed) == [
+        f"{objective}: expected {analysis.call.solution[objective]} on the gauge orbit, got "
+        f"{analysis.call.solution[objective] + 1}"
+    ]
 
 
 def test_the_gauge_orbit_is_one_sided_not_a_product():

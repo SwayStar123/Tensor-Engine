@@ -503,6 +503,11 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 
 ## Verification and theory
 
+- **All-orders gauge claim refuted in general** (P0.7.5, 2026-10-22).  For
+  `S = {b >= 0, -1 <= a+b <= 0, c+a+2b = 0}`, engine order `(a,b,c)` returns `x*=(0,0,0)` and certifies the gauge
+  ray `(-1,1,-1)`, but order `(c,a,b)` has the finite Pareto maximum `(-1,0,1)`, off that ray.  Thus the engine reports
+  only gauge-fixed order independence; sampled shipped derivations remain consistent with the stronger claim.
+
 - **Cloud wave 2, theory and formalization results** (2026-10-04/05; findings entries "cloud task T8" ... "T12"):
   - **T8, uniqueness part 2** (P0.7.5; follow-ups remain in todo):
     - both anomalies explained and pinned by interventions (`tests/test_uniqueness_anomalies.py`): grouped K/V removes the

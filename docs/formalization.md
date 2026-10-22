@@ -323,8 +323,9 @@ Not done:
   per solve, each objective either at its maximum with only the pins fixed (a dual step: order independent) or
   competing (a witness point: any order maximising it first ends above x*; unbounded ones with a recession ray); the
   reported sigma / mu / alpha bounded on the lexicographic optimal face; if no objective competes, every priority
-  order has x* as its lexicographic maximum with the same values. Not covered: the alternatives' optimality for their
-  orders (verified in Python only) and their effects (`evaluate`). Findings: docs/findings.md (2026-10-03, uniqueness)
+  order with the certified pivots fixed has x* as its lexicographic maximum with the same values. Not covered: the
+  alternatives' optimality for their orders (verified in Python only) and their effects (`evaluate`). Findings:
+  docs/findings.md (2026-10-03, uniqueness)
 - [x] Certificate files, as emitted since the maintenance pass (L1): each witness and ray is its own `def`
   (`u<k>_w<j>`, `u<k>_r<j>`) with a sparse point `dense n [(i, v), ...]`; `checks` is derived from `unique_checks`
   (`all_check_of_unique rfl unique_checks`: `uniqueOk` includes `check u.lp`, so each certificate is checked once);
@@ -352,11 +353,12 @@ Not done:
   up to a gauge (0 choices, 58 gauge directions). Statement review: the headline theorems bound the engine's LP (captured rows), not
   the executed network; the symmetry of a gauge direction is an LP symmetry up to `Frozen` rows, and that it is a symmetry of the
   derivation's tensors is checked by `solve.evaluate` in Python (`uniqueness.symmetry_problems`), not Lean; the orbit conjunct is
-  one-sided (moving the pivots down only) and is NOT a quotient claim; the all-orders claim "every order's lexicographic maximum lies on
-  the orbit" is not proved and its two-sided form is false for the lexicographic order (`test_the_gauge_orbit_is_one_sided_not_a_product`);
+  one-sided (moving the pivots down only) and is NOT a quotient claim; the all-orders implication is false even for a
+  three-objective polyhedron (`test_an_orders_lexicographic_maximum_can_be_off_the_gauge_orbit`), while its status for
+  each shipped derivation still requires that derivation's Pareto frontier;
   the case-split proof is exercised by a synthetic union and Lean's control, since no real enforced solve branched; the fixed-point
   iteration over `known` scales is not covered.
-- Still open: the quotient claim (needs the Pareto frontier of S); symmetry of the derivation's tensors in Lean (a rule-level homogeneity
+- Still open: the per-shipped-derivation all-orders claim (needs each Pareto frontier of S); symmetry of the derivation's tensors in Lean (a rule-level homogeneity
   theorem per primitive); a real branched enforcement. Todo P0.7.5 follow-ups.
 
 ## Rule fixes from the Tensor Programs limit (round 2)
