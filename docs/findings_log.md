@@ -3,6 +3,18 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-22 — Post-filter transfer passes a finite-sample residual detector
+
+The earlier 80-block maximum did not justify its claimed percentile. The frozen replacement is 0.093, rounded above
+the maximum absolute log effect from 299 independent 12-pair null blocks. By the nonparametric tolerance-bound
+formula, this maximum covers 99% of the null distribution with 95.05% confidence. Thirty disjoint held-out null blocks
+stay below it, while the old batch and duration clock controls exceed it.
+
+The executable validation compares measurements directly with predictions from the configured group coefficients,
+resolved filter, and a Monte Carlo map of the executed 16x16 normaliser. All three seed blocks pass at batch 4 to 16
+and at 4x and 16x duration. The conservative detector therefore does not resolve the systematic duration shortfall;
+the finite-width map correction does not remove it, and sampling uncertainty remains open.
+
 ## 2026-10-22 — Post-filter batch discrepancy is the predicted finite-horizon transient
 
 For the width-16 pure-noise fixture, exact unrolling of the zero-state Nesterov filter and coupled-decay recurrence,

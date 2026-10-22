@@ -4,6 +4,7 @@ Results the engine and its validation produced beyond reproducing published rule
 index of the dated entries. **The full entries are in [`findings_log.md`](findings_log.md)**, newest first and kept
 verbatim. When code, docs or todo items cite "findings <date> '<title>'", that title is listed in the index below.
 
+- [Post-filter transfer passes a finite-sample residual detector](findings_log.md#2026-10-22--post-filter-transfer-passes-a-finite-sample-residual-detector)
 - [Post-filter batch discrepancy is the predicted finite-horizon transient](findings_log.md#2026-10-22--post-filter-batch-discrepancy-is-the-predicted-finite-horizon-transient)
 - [Moment-candidate boundaries and transform-declared laws remain undetermined](findings_log.md#2026-10-15--moment-candidate-boundaries-and-transform-declared-laws-remain-undetermined)
 - [Constant decay horizon is conditionally final-loss optimal only at spectral matching](findings_log.md#2026-10-15--constant-decay-horizon-is-conditionally-final-loss-optimal-only-at-spectral-matching)
@@ -441,11 +442,10 @@ before they are relied on.
   `mix` / `copy_backward` combination semantics remain open.
 
 **Likely, not established** (single seed and/or pre-fix):
-- **Post-filter-normalised momentum keeps β fixed under the tested pure-noise transfer, conditional on the Gaussian
-  response-map approximation.** The exact filter/decay recursion predicts finite-horizon batch and duration ratios
-  0.684 and 1.091; three 12-pair seed sets measured batch ratios 0.680--0.683 and duration ratios 1.054--1.086.
-  Duration measurements through 16x base tokens did not converge monotonically to 1.091, so that approximation's
-  finite-width accuracy remains open (findings 2026-10-22).
+- **Post-filter-normalised fixed-β transfer matches the tested width-16 pure-noise batch case.** A finite-sample
+  residual detector accepts the executed-map predictions across three 12-pair blocks and rejects old-rule controls.
+  Duration measurements through 16x tokens also pass that conservative detector, but their systematic shortfall
+  remains unexplained after the finite-width map correction (findings 2026-10-22).
 - (α ⅔, level 2), chosen at d_model 128, also beats tuned cosine at d_model 512 / 8 blocks (2k-4k, 3 seeds; 8k, one
   seed): one configuration, not a default yet;
 - the LoRA lr-free fix B lr x8 with level x2 (gap +0.242 → +0.031 at width 256); its width dependence;
