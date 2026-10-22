@@ -233,7 +233,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
         `dI = 1`, `dO = d`. A general result needs a class-normalised Gram--Schmidt recursion, its rho-weighted Bessel and
         GIA statements, and a growing-ray transfer from arbitrary positive sequences `n_a(n) / n -> rho_a` (including
         inexact ratios), with a nonzero multi-class witness. Only then can `propagation_zdot` replace its square-class
-        statement and justify the generic `fan_in` / `fan_out` engine decomposition (item 2.4);
+        statement and justify the generic `fan_in` / `fan_out` engine decomposition (item 2.4). Parked 2026-10-22 after a gpt-6-astra round
+        that produced only definitions; first missing lemma: the block program's Z-dot coefficient equals the
+        class-filtered Gaussian projection coefficient (aspect ratio included);
       - uniqueness of the share fixed point beyond the contraction class (consumers coupled through one tensor's total);
    2. **Rectangular weights and per-head blocks in the master theorem** (done 2026-10-04/05, T10, area `Blocks`, `docs/done.md`).
       Open:
@@ -241,7 +243,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
          nonlinear in the moments), or a hypercontractive L^p (p > 2) bound for (1/m) sum |(W delta)_i|^p with delta
          W-measurable, or equicontinuity in the moments of the frozen-program averages. Also several layers, Adam, GQA / MQA
          training, S -> infinity as a block program, a Lean nondegeneracy witness for the all-trained step, a trained witness on
-         the random stream;
+         the random stream; Parked 2026-10-22 after a gpt-6-astra round with no limit result; first missing
+         lemma: the finite-T block unrolling with its finite-pivot rank bound;
       2. MoE: T >= 2 steps, a trained stream / readout, Adam, sigmoid / unnormalised gates in training, a Lean witness for the
          trained statistics, top-k over a GROWING number of experts with a capacity fraction (the threshold is an empirical
          quantile: needs its convergence, then `block_master_stat_piecewise` applies), the exact selection frequency k/N
