@@ -369,8 +369,11 @@ def test_a_sinkhorn_never_attains_its_upstream_updates():
     weights = g.sinkhorn(logits, n, n, "B")
     g.loss(g.linear(g.norm(g.mix(weights, g.linear(x, (n, n, m), "W_x"), (n, n), "read"), "ln"), vocab, "head"))
     assert _weak(g) == ({"S_res", "W_res"}, {"S_res", "W_res"})
-    (read,) = [read for read in derive_for(g, ADAM).reads if read.kind == "sinkhorn"]
+    derivation = derive_for(g, ADAM)
+    (read,) = [read for read in derivation.reads if read.kind == "sinkhorn"]
     assert not read.attained
+    assert any("parameter W_res's update is upper-only because its cotangent has no attained path" in reason
+               for reason in derivation.unattained_lower_bounds)
 
 
 def _two_branches() -> Graph:

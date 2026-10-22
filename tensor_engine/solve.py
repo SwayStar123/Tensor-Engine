@@ -147,6 +147,8 @@ class Derivation(DesiderataReport):
     grad: dict[str, Mono | None]
     # the part of it resting on attained claims and updates only (`_propagate`); a missing tensor has none
     attained_delta: dict[str, Mono | None] = field(default_factory=dict)
+    # Candidate lower bounds rejected by the build, including their claim terms and local configuration.
+    unattained_lower_bounds: tuple[str, ...] = ()
     issues: list[str] = field(default_factory=list)       # violated checks after solving
     # ops whose fixed eps outgrows its moment: their rules hold only below a crossover (`_eps_notes`)
     assumed: list[str] = field(default_factory=list)
@@ -549,6 +551,7 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
     imposed: list[tuple[frozenset[str], Desideratum]] = []
     reads: list[Read] = []
     exempt: list[str] = []
+    unattained_lower_bounds: list[str] = []
     forward_terms_of: dict[Tensor, list] = {}
     forward_alternatives: dict[Tensor, list] = {}
     imposed_ancestors = _imposed_ancestors(graph)
@@ -637,6 +640,13 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
         attained = not _unattained_inputs(graph, op, used)
         if not attained:
             exempt.append(out.name)
+            for claim in dict.fromkeys(used):
+                cut = primitives.of(op).unattained_inputs(op, claim, graph) if claim.unattained else frozenset()
+                if cut:
+                    claim_terms = ", ".join(f"{claim.name}#{i}" for i in range(len(claim.terms)))
+                    inputs = ", ".join(str(i) for i in sorted(cut))
+                    unattained_lower_bounds.append(
+                        f"{out.name}: {claim_terms} is upper-only for {op.kind} input {inputs}: {claim.unattained}")
         claims_ok = not _unattained_inputs(graph, op, used[delta_before:])
         whole = claims_ok and name not in weak_params and not any(t in partial for t in op.inputs)
         if not whole:
@@ -731,8 +741,11 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
                 else:
                     noise[out][c] = _bound_var(ctx, noise_terms, Var("N" + c, out.name), f"{out.name}'s {c} is O(1)")
                 ctx.frozen = ctx.used_known = False
+        if name in weak_params:
+            unattained_lower_bounds.append(
+                f"{out.name}: parameter {name}'s update is upper-only because its cotangent has no attained path")
     return (ctx.rows, tuple(ctx.disjunctions), _pruned(desiderata), tuple(reads), tuple(exempt),
-            frozenset(ctx.divided), tuple(imposed))
+            frozenset(ctx.divided), tuple(imposed), tuple(dict.fromkeys(unattained_lower_bounds)))
 
 
 def _deviation_var(graph: Graph, op: Op, trained: dict, p, ctx: _LPContext, flow):
@@ -1593,7 +1606,8 @@ def _along_assumptions(assumptions: Assumptions, rates: dict[str, Fraction],
 
 def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, zero, fixed, grown, streams,
            couplings: bool = False, pinned_factors: dict[str, Mono] | None = None) -> Derivation:
-    rows, stability, _, reads, exempt, divided, imposed = _build(graph, assumptions, known, zero, grown)
+    rows, stability, _, reads, exempt, divided, imposed, unattained_lower_bounds = _build(
+        graph, assumptions, known, zero, grown)
     variables = sorted({v for expr in [*(e for e, _ in rows), *(a for d in stability for a in d.alternatives)]
                         for v, _ in expr.coeffs}, key=lambda v: (v.kind, v.owner))
     order = _objective_order(graph, zero, streams)
@@ -1714,6 +1728,7 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
         state = {str(v): dict(values[v]) for v in order if v.kind == "S"}
         raise DerivationError(f"stream changes did not settle at their attained values; last state: {state}")
     derivation.reads, derivation.exempt = reads, exempt
+    derivation.unattained_lower_bounds = unattained_lower_bounds
     if divided:
         derivation.stated += (attained_divisors(divided),)
     derivation.enforced = tuple(axis for axis, how in mode.items() if how == "enforced")

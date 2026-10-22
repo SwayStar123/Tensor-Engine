@@ -454,6 +454,8 @@ def test_no_desideratum_is_imposed_through_an_unattained_gradient():
     d, off = derive_for(conformance_graph(), ADAM), derive_for(conformance_graph(), ADAM, OFF)
     (read,) = [read for read in d.reads if read.kind == "sinkhorn"]
     assert not read.attained and not read.enforced and d.regimes()[read] == "unknown"
+    assert any("sinkhorn_step_derivative#0 is upper-only for sinkhorn" in reason
+               for reason in d.unattained_lower_bounds)
     assert _same_rules(d, off) and d.factors["res"] == Mono.of(depth=-1)
     assert d.lazy() == {} and d.unmet() == {} and d.degenerate() == {} and d.exempt == ("B",)
     attained = replace(sinkhorn.SINKHORN_STEP_DERIVATIVE, unattained="")
