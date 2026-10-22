@@ -738,9 +738,9 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   `tests/test_module_conformance.py`.
   Release-model features, tested on small modules (the DeepSeek / Llama replicas are only run by hand): masked `-inf`
   scores leave the measured delta, top-k selections are held fixed through the measured passes, `objective` outputs
-  enter the loss, layout steps of fused attention are measured through their node only for the quantities they keep
-  exactly (a copy: all; an offset: change and gradient; a scale: none; gradients only where the node has one
-  gradient-carrying consumer), and `allow_unobservable=True` lists the rest in `result.unobservable`.
+  enter the loss, layout steps of fused attention are measured through their node only for the quantities they keep exactly
+  (a reshape: all; an expand: value and change; an offset: change and gradient; a scale or slice: not aliased), gradients
+  only where the node has one gradient-carrying consumer, and `allow_unobservable=True` lists the rest in `result.unobservable`.
 
 - **Cloud wave 2, engine results** (2026-10-04/05):
   - **T8:** the desiderata solver (`desiderata.enforce` / `split`, accepted only if exact, else the pure order is kept and

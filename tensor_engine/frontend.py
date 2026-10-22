@@ -1679,11 +1679,11 @@ class _Builder:
         primitive = of(op)
         source = (self.traced.tensor_nodes.get(op.inputs[0].name)
                   or self.traced.layout_nodes.get(op.inputs[0].name)) if op.inputs else None
-        if source is None or not (primitive.keeps_entries(op) or primitive.copy_axes(op, repeated=True)):
+        exact = primitive.exact_quantities(op)
+        if source is None or not exact:
             return
         name = op.output.name
         self.traced.layout_nodes[name] = source
-        exact = primitive.exact_quantities(op)
         for quantity in ("forward", "grad", "delta"):
             if reason := self.traced.unobservable.get((quantity, op.inputs[0].name)):
                 self.hide(name, reason, (quantity,))
@@ -1695,7 +1695,8 @@ class _Builder:
         """Whether a traced node reads its input as a differentiable value (not a shape, an id or a detached copy)."""
         value = self.values.get(user.name)
         return user.op == "output" or (isinstance(value, Value) and value.kind == "float" and not value.detached
-                                       and value.tensor.producer.kind != StopGradient.kind)
+                                       and (value.tensor.producer is None
+                                            or value.tensor.producer.kind != StopGradient.kind))
 
     def shared_source(self, name: str, consumers: Counter) -> str | None:
         """The tensor along ``name``'s layout chain whose node gradient is not ``name``'s own because it sums several

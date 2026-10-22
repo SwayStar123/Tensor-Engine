@@ -1,5 +1,6 @@
 """Conformance of rules on ordinary frontend modules, rather than GraphModel."""
 from dataclasses import replace
+from functools import partial
 from types import MethodType, SimpleNamespace
 
 import pytest
@@ -11,8 +12,8 @@ from tensor_engine import ADAM, Mono, derive, parameterize
 from tensor_engine.frontend import FrontendError, Traced, _Builder, _MULTIPLIERS, multiplier, trace
 from tensor_engine.graph import Graph
 from tensor_engine.torch_optim import EngineOptimizer
-from tensor_engine.validate import (BASE_EPS, HeldSelection, ModuleConformance, UnsupportedMeasurementError, _change, _module_measure, _rms,
-                                    expected_quantities, measured, module_conformance)
+from tensor_engine.validate import (BASE_EPS, HeldSelection, ModuleConformance, UnsupportedMeasurementError, _change,
+                                    _module_measure, _rms, expected_quantities, measured, module_conformance)
 from tensor_engine.model_zoo.torch_models import GPT
 from tensor_engine.primitives.keymask import keymask, objective
 
@@ -271,18 +272,24 @@ def test_a_layout_tensor_of_a_node_with_two_consumers_has_no_measured_gradient(c
     assert ("grad", SDPA + "value_canonical") not in traced.unobservable
 
 
-def test_only_entry_preserving_steps_alias_a_node_and_a_slice_does_not():
+def test_a_layout_step_aliases_its_node_only_for_the_quantities_it_keeps_exactly():
     g = Graph()
-    f, half = g.dim("f"), g.dim("half")
+    f, half, copies = g.dim("f"), g.dim("half"), g.dim("copies")
     x = g.input("x", (f,))
-    kept = g.reshape(x, (f,), "kept")
+    reshaped = g.reshape(x, (f,), "reshaped")
     cut = g.slice(x, (half,), "cut", select={"f": (0, 0.5)})
-    builder = SimpleNamespace(traced=SimpleNamespace(tensor_nodes={"x": "node_x"}, layout_nodes={}, unobservable={}),
-                              hide=lambda *args: None)
+    scaled = g.scale(x, Mono.of(width="-1/2"), "scaled")
+    shifted = g.offset(x, "shifted", value=0.7)
+    repeated = g.expand(x, (copies, f), "repeated")
+    builder = SimpleNamespace(traced=SimpleNamespace(tensor_nodes={"x": "node_x"}, layout_nodes={}, unobservable={}))
+    builder.hide = partial(_Builder.hide, builder)
     for op in g.ops:
         _Builder.alias_layout(builder, op)
-    assert builder.traced.layout_nodes == {kept.name: "node_x"}
-    assert cut.name not in builder.traced.layout_nodes
+    hidden = {name: {q for q in ("forward", "grad", "delta") if (q, name) in builder.traced.unobservable}
+              for name in builder.traced.layout_nodes}
+    assert hidden == {reshaped.name: set(), shifted.name: {"forward"}, repeated.name: {"grad"}}
+    assert all(node == "node_x" for node in builder.traced.layout_nodes.values())
+    assert cut.name not in builder.traced.layout_nodes and scaled.name not in builder.traced.layout_nodes
 
 
 def test_an_unmapped_measurable_quantity_still_raises_when_unobservable_is_allowed():
