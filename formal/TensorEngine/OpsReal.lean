@@ -55,6 +55,11 @@ theorem sumFin_eq_sum {M : Type} [AddCommMonoid M] (n : ℕ) (f : Fin n → M) :
     linear k w x i = (∑ j, w i j * x j) * k := by
   simp [linear]
 
+@[simp] theorem linearWeightVjp_apply {P m n : ℕ} (k : ℝ) (δ : Fin P → Fin m → ℝ)
+    (x : Fin P → Fin n → ℝ) (i : Fin m) (j : Fin n) :
+    linearWeightVjp k δ x i j = k * ∑ q, δ q i * x q j := by
+  simp [linearWeightVjp, sumFin_eq_sum, mul_comm]
+
 @[simp] theorem linearT_apply {m n : ℕ} (k : ℝ) (w : Fin m → Fin n → ℝ) (x : Fin m → ℝ) (j : Fin n) :
     linearT k w x j = (∑ i, x i * w i j) * k := by
   simp [linearT]

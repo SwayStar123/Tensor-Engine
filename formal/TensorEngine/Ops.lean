@@ -61,6 +61,11 @@ def linear [Zero α] [Add α] [Mul α] {m n : Nat} (factor : α) (w : Fin m → 
     Fin m → α :=
   fun i => dot n (w i) x * factor
 
+/-- Weight VJP of `linear`, accumulated over its positions. -/
+def linearWeightVjp [Zero α] [Add α] [Mul α] {P m n : Nat} (factor : α)
+    (δ : Fin P → Fin m → α) (x : Fin P → Fin n → α) : Fin m → Fin n → α :=
+  fun i j => sumFin P (fun q => δ q i * x q j) * factor
+
 /-- `torch_ops.linear(..., transpose=True)` (flattened): y_j = (sum_i x_i W_ij) * factor. -/
 def linearT [Zero α] [Add α] [Mul α] {m n : Nat} (factor : α) (w : Fin m → Fin n → α) (x : Fin m → α) :
     Fin n → α :=
