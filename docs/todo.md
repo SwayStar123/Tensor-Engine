@@ -576,18 +576,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        they could order parts by it.
        **Regime reads:** enforce norm init reads; represent composite residual and `depth_read` gains; improve
        attained-change provenance; certify non-vanishing verdicts against C0-C7 (unverified external note
-       external/2026-10-16b). The four mHC Sinkhorn reads per DeepSeek V4 / V4.1 replica remain `unknown`: compose
-       `sinkhorn_composed_vjp_closed` gives the conditional constant
-       `c = eps / ((4 exp(8H) n) (n (1+n eps)+eps))` per column normalization on the row-centred cotangent; internal
-       row states have floor `1 / ((4 exp(8H) n)(n+eps))` and defect `eps/(n+eps)`, so the executed composition has a
-       positive lower factor under `|Z| <= H` and `4 exp(8H) eps <= 1`. The copied-stream mixing cotangent is
-       source-constant (a column-constant matrix), not a row-softmax gauge; positive epsilon retains it, and a
-       scale-invariant update can restore an O(1) logit step. The init law does not decide whether the target
-       coefficients `<g_k,x>` vary: downstream stream-dependent consumers can distinguish them, but neither a
-       uniform variance lower bound nor equality follows. Positive-epsilon Sinkhorn now states the exact missing
-       assumption `||G-row_mean(G)||_F >= rho ||G||_F` for an axis-independent `rho > 0`. Open: make attainment
-       conditional on `eps > 0` and this projected-cotangent assumption, then classify the four reads; the global
-       ATTAINS entry also covers `eps = 0`, where exact column normalization kills the copied-stream cotangent.
+       external/2026-10-16b). The four mHC Sinkhorn reads per DeepSeek V4 / V4.1 replica are conditionally
+       nondegenerate for executed `eps > 0`, under the stated bounded-logit and projected-cotangent assumptions;
+       `eps = 0` remains upper-only because exact column normalization kills the copied-stream cotangent. Open:
+       derive the axis-independent projected-cotangent constant `rho > 0` from a training law, rather than state it.
     2. **Conformance on the user's module: done.** See `docs/done.md`; fused attention intermediates remain
        unobservable, while depth is numerically covered by an observable residual stack.
     3. **Frontend reach.** The community-model corpus records trace outcomes.

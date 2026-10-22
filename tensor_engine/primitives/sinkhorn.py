@@ -107,6 +107,12 @@ class Sinkhorn(Primitive):
     def regime_reads(self, op):
         return (RegimeRead(0, "input"),)
 
+    def unattained_inputs(self, op, claim, graph):
+        """The proved VJP lower bound applies exactly to the regularised variant's stated projection."""
+        if claim is SINKHORN_STEP_DERIVATIVE and op.attrs["eps"] > 0:
+            return frozenset()
+        return super().unattained_inputs(op, claim, graph)
+
     def forward(self, op, xs, p, ctx):
         size = op.attrs["rows"].size
         # the iteration-uniform executed entry bound, valid for every eps >= 0

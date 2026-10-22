@@ -91,7 +91,7 @@ _ROUTER_RAY = "experts=1, width=1"
 _ROUTER_SCALE = "max(experts^(-1/2) granularity^(-1/2), n^(-1/2))"
 
 # The degenerate reads of each case, in issue order: (kind, op, input, ray, read scale): the routers' scores under
-# orthogonalised updates (`ROUTER_DEGENERATE`). mHC's Sinkhorn reads are unknown, not vanishing (findings 2026-10-16).
+# orthogonalised updates (`ROUTER_DEGENERATE`).
 KNOWN_ISSUES = {
     ("deepseek_v4", "muon"): [
         ("act", "sqrt_softplus", "blocks.0.moe1.body.router.weight", _ROUTER_RAY, _ROUTER_SCALE),
@@ -355,11 +355,11 @@ def test_mhc_replicas_first_block_read_and_mixing_gates_are_null_by_copy_symmetr
     assert null == {f"{prefix}.{name}" for name in ("alpha_pre", "base_pre")}
 
 
-@pytest.mark.parametrize("model,optimizer", CASES)
-def test_sinkhorn_reads_are_unknown_not_vanishing_or_nondegenerate(model, optimizer):
+@pytest.mark.parametrize("model,optimizer", [case for case in CASES if case[0] in SINKHORN_READS])
+def test_positive_eps_sinkhorn_reads_are_conditionally_nondegenerate(model, optimizer):
     d, _ = rules(model, optimizer)
     sinkhorn = sorted((read.op, read.tensor, verdict) for read, verdict in d.regimes().items() if read.kind == "sinkhorn")
-    assert sinkhorn == sorted((op, tensor, "unknown") for op, tensor in SINKHORN_READS.get(model, []))
+    assert sinkhorn == sorted((op, tensor, None) for op, tensor in SINKHORN_READS.get(model, []))
     if model in SINKHORN_READS:
         assumptions = {stated.name: stated.statement for stated in d.stated}
         assert "target-varying Sinkhorn cotangent" in assumptions

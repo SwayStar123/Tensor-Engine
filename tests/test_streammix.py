@@ -641,10 +641,12 @@ def test_codegen_rejects_incomplete_sinkhorn_constants():
 
 
 @pytest.mark.parametrize("opt", [ADAM, MUON], ids=lambda o: o.name)
-def test_mhc_derives_without_issues_and_leaves_its_mixing_reads_unknown(opt):
+def test_mhc_derives_without_issues_and_makes_positive_eps_mixing_reads_nondegenerate(opt):
     t = traced_mhc()
     d = derive_for(t.graph, opt)
-    _assert_sinkhorn_reads_unknown(d)
+    reads = [read for read in d.reads if read.kind == "sinkhorn"]
+    assert reads and {d.regimes()[read] for read in reads} == {None}
+    assert all(read.attained for read in reads)
     r = parameterize(d, opt)
     n = lambda p: Mono.of(width=p)      # noqa: E731
     # the code's residual adds carry no multiplier (DeepSeek: none): the branches' out-projections take the depth

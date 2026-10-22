@@ -1,4 +1,5 @@
 # Done
+- **P0.10.1 conditional Sinkhorn reads** (2026-10-22): positive-epsilon reads consume the proved projected VJP lower bound under the stated target-variation assumption; exact-column reads remain upper-only.
 - **P0.10.1 mHC target-cotangent decision** (2026-10-22): the init law does not force equality or a uniform variance lower bound; positive-epsilon Sinkhorn now states the exact target-variation assumption.
 - **P0.10.1 Sinkhorn internal states** (2026-10-22): proved entry floors and positive defects at every executed row state; the composed VJP lower factor is unconditional on the post-softmax row-centred cotangent in the bounded-logit regime.
 - **P0.10.1 executed Sinkhorn gauge check** (2026-10-22): verified exact row-logit invariance and row-centred gradients; finite positive-epsilon execution has no exact column-logit gauge.

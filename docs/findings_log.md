@@ -3,6 +3,15 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-22 — Positive-epsilon mHC Sinkhorn reads are conditionally nondegenerate
+
+Each first-block DeepSeek V4 / V4.1 read is the change of a Sinkhorn output through the `base_res` logit-bias edge
+(and through the gated logit edge once its gate switches on). For executed `eps > 0`, the engine now treats that edge
+as attained by `sinkhorn_composed_vjp_closed`, conditional on bounded logits and the stated projection bound
+`||G-row_mean(G)||_F >= rho ||G||_F` with axis-independent `rho > 0`; all four reads in each replica are therefore
+nondegenerate. For `eps = 0` the edge stays upper-only: exact column normalization annihilates the source-constant
+cotangent produced by copied streams. The init law still does not derive `rho`.
+
 ## 2026-10-22 — mHC target variation is an assumption, not an init-law consequence
 
 The four first-block V4/V4.1 reads change the positive-epsilon Sinkhorn output through `base_res` (and the
