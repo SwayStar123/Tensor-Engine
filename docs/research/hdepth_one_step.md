@@ -244,24 +244,28 @@ h_{l+1} = Norm(h_l + c a_l ⊙ (Norm(F_l(h_l)) − h_l)), c = L^−α, a_l a lea
 For init, let `s=L^-1/2`, `rho²=(1-s)²+s²`, `A=(1-s)/rho`, and `B=s/rho`.  In the width-first law a coordinate obeys
 `H_{l+1}=A H_l+B Z_l`, where the ReLU-MLP Gaussian `Z_l` is obtained by two successive Gaussian covariance maps (the
 first followed by the exact ReLU kernel).  Thus the input overlap is exactly `A^L`; since
-`log A=-s²/2-s³+O(s⁴)`, it is `exp(-1/2-L^-1/2+O(L^-1))`.  The same Gaussian law, augmented with reverse-mode
-cotangents, gives a deterministic recursion for the first step: at every parameter coordinate replace its gradient
-`g` by `g/(|g|+epsilon)`, apply the engine learning-rate coefficient, rerun the forward covariance recursion, and
-return `m(L)²=E[(H_L^+-H_L)²]`.  Gaussian expectations are ordinary one- or two-dimensional quadratures.  This is an
-exact specification of the width-first first step (up to quadrature), rather than a closure assumption; its Taylor
-expansion permits a leading `C L^-1/2` correction from both `A^L` and the accumulated normalisation remainder.
+`log A=-s²/2-s³+O(s⁴)`, it is `exp(-1/2-L^-1/2+O(L^-1))`.  The analogous trained recursion is not a covariance recursion. A matrix-gradient coordinate is a product of its
+input and cotangent coordinates, and Adam applies `g/(|g|+epsilon)` before the updated matrix is reused; the resulting
+weight, input, and cotangent law is non-Gaussian. In engine units the matrix epsilon is
+`epsilon=BASE_EPS L^-1/2/n`, so `n g/(|n g|+BASE_EPS L^-1/2)` is the required width-limit transform. Merely augmenting
+the forward Gaussian covariance therefore does not specify `m(L)`, and the round-one claim that low-dimensional
+Gaussian quadrature was exact was incorrect. A distributional limit executor is still required before the drift has
+a theory prediction.
 
 The TP calculator implements the normalised-residual executor, its radial derivative, and entrywise Adam at fixed
 `L`, but its series axis is width: it does not expand the resulting fixed-depth calculation jointly in `L`, nor expose
 this experiment's scalar movement as a ready-made observable.  Consequently it cannot decide between the two
-preregistered depth laws without a new depth-asymptotic/observable layer; the recursion above is the applicable limit
-calculation here.
+preregistered depth laws without a new depth-asymptotic/observable layer; a non-Gaussian distributional executor is the missing layer.
 
 The partial CPU run (float64, shipped `GraphModel`, five seeds, n=64, base lr 0.05) found movement means (sample SD):
 `L=16: 0.156875 (0.011458)`, `32: 0.143314 (0.022732)`, `64: 0.143016 (0.026627)`, and
 `128: 0.136202 (0.010159)`; the 128/16 ratio is 0.868.  This is consistent with a finite-depth correction but cannot
 apply the preregistered held-out comparison robustly or distinguish finite width.  The remaining depths, widths,
 base lr 0.5, and width extrapolations remain unverified and are required before explaining the drift.
+
+Before seeing the expanded grid, the decision rule was strengthened: its factor-of-two held-out comparison must hold
+in at least 90% of joint seed bootstraps. The script computes that condition from the retained per-seed samples and
+prints fit records separately without changing the measurement lines.
 
 Reference-machine commands for the unrun grid are:
 `python -m experiments.normalized_stream_depth --drift --n 64 128 256 --depths 16 32 64 128 256 512 1024 --seeds 5 --base-lr 0.05`, the same command with `--base-lr 0.5`, and

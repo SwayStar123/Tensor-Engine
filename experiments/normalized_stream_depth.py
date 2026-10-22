@@ -11,6 +11,10 @@ power whose magnitude exceeds 0.03.  A width effect is reported when the
 L=64 or L=256 width-extrapolation changes by more than 0.1 from n=64 to n=512.
 Everything else is inconclusive.  These rules were written before the expanded
 measurements; no result is selected or fitted into engine rules.
+
+On 2026-10-22, before the expanded grid was available, the held-out rule was
+also required to hold in at least 90% of seed bootstraps.  ``bootstrap_fits``
+implements that test from the per-seed samples retained by ``drift_measurement``.
 """
 from __future__ import annotations
 
@@ -187,6 +191,28 @@ def movement_fits(depths, movements):
     }
 
 
+def bootstrap_fits(rows, *, resamples=2000, seed=0):
+    """Bootstrap the two held-out fit errors by resampling seeds jointly across depths."""
+    if resamples < 1:
+        raise ValueError(f"resamples must be positive, got {resamples}")
+    samples = [np.asarray(row["samples"]["movement_1"], dtype=float) for row in rows]
+    if len(rows) < 4 or not samples or any(x.ndim != 1 or len(x) != len(samples[0]) for x in samples):
+        raise ValueError("bootstrap needs at least four depths with equally many seed samples")
+    if len(samples[0]) < 2:
+        raise ValueError("bootstrap needs at least two seeds")
+    rng = np.random.default_rng(seed)
+    finite_wins = 0
+    power_wins = 0
+    for _ in range(resamples):
+        indices = rng.integers(0, len(samples[0]), len(samples[0]))
+        fits = movement_fits([row["depth"] for row in rows],
+                             [float(np.mean(values[indices])) for values in samples])
+        finite_wins += fits["finite_holdout_error"] <= 0.5 * fits["power_holdout_error"]
+        power_wins += fits["power_holdout_error"] <= 0.5 * fits["finite_holdout_error"]
+    return {"finite_win_fraction": finite_wins / resamples,
+            "power_win_fraction": power_wins / resamples}
+
+
 def drift_measurement(widths, depths, seeds, base_lrs):
     """Run only the shipped alpha-half arm used by the preregistered study."""
     results = []
@@ -221,6 +247,15 @@ def print_measurement(results):
               f"own_slope={result['own_slope']:.6g}+-{result['own_slope_se']:.6g}")
 
 
+def print_drift_fits(results):
+    """Print fit results separately, preserving the existing measurement output."""
+    for result in results:
+        if "fits" not in result:
+            continue
+        fields = " ".join(f"{name}={value:.6g}" for name, value in result["fits"].items())
+        print(f"FIT arm={result['arm']} n={result['width']} base_lr={result['base_lr']:.6g} {fields}")
+
+
 def print_rules(base_lr: float = BASE_LR):
     for arm in ("alpha_half", "alpha_one"):
         _, _, rules = _derive(arm)
@@ -239,7 +274,9 @@ def main():
     args = parser.parse_args()
     print_rules(args.base_lr)
     if args.drift:
-        print_measurement(drift_measurement(args.n, args.depths, args.seeds, [args.base_lr]))
+        results = drift_measurement(args.n, args.depths, args.seeds, [args.base_lr])
+        print_measurement(results)
+        print_drift_fits(results)
     else:
         print_measurement(measurement(args.n, args.depths, args.seeds, args.base_lr))
 

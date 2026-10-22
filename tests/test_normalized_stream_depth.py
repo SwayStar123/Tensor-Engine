@@ -106,3 +106,24 @@ def test_movement_fits_distinguishes_finite_correction_from_power_law():
     assert finite_fit["finite_limit"] == pytest.approx(0.8)
     assert power_fit["power_holdout_error"] < power_fit["finite_holdout_error"] * 0.01
     assert power_fit["power_exponent"] == pytest.approx(-0.08)
+
+
+def test_bootstrap_fits_resamples_seed_trajectories():
+    depths = [16, 32, 64, 128, 256]
+    rows = []
+    for depth in depths:
+        center = 0.8 + 0.4 / math.sqrt(depth)
+        samples = [center - 0.002, center, center + 0.002]
+        rows.append({"depth": depth, "samples": {"movement_1": samples}})
+    result = experiment.bootstrap_fits(rows, resamples=100, seed=4)
+    assert result["finite_win_fraction"] == 1.0
+    assert result["power_win_fraction"] == 0.0
+
+
+def test_drift_fit_printer_is_separate(capsys):
+    results = [{"width": 64, "arm": "alpha_half", "base_lr": 0.05,
+                "fits": {"finite_limit": 0.125, "finite_holdout_error": 0.003}}]
+    experiment.print_drift_fits(results)
+    assert capsys.readouterr().out == (
+        "FIT arm=alpha_half n=64 base_lr=0.05 finite_limit=0.125 "
+        "finite_holdout_error=0.003\n")
