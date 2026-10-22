@@ -547,13 +547,16 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
             for p in group["params"]:
                 if p.grad is None:
                     continue
-                if group["weight_decay"]:
+                if group["weight_decay"] and not group.get("gradient_coupled_l2", False):
                     p.mul_(1 - group["lr"] * group["weight_decay"])
+                grad = p.grad
+                if group["weight_decay"] and group.get("gradient_coupled_l2", False):
+                    grad = grad.add(p, alpha=group["weight_decay"])
                 members, rows = self._members(group, p)
                 if group.get("group_ndim", 0) == 0 and "member_shape" not in group:
-                    self._step_matrix(group, p.view(rows, -1), p.grad, self.state[p])
+                    self._step_matrix(group, p.view(rows, -1), grad, self.state[p])
                     continue
-                views, grads = p.view(members, rows, -1), p.grad.reshape(members, rows, -1)
+                views, grads = p.view(members, rows, -1), grad.reshape(members, rows, -1)
                 states = self.state[p].setdefault("members", [{} for _ in range(members)])
                 for matrix, grad, state in zip(views, grads, states):
                     self._step_matrix(group, matrix, grad, state)

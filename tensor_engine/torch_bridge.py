@@ -73,6 +73,7 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
             group["eps"] = base_eps * rule.eps.value(ratios)
         if base_weight_decay is not None:
             group["weight_decay"] = 0.0 if rule.weight_decay is None else base_weight_decay * rule.weight_decay.value(ratios)
+            group["gradient_coupled_l2"] = rule.gradient_coupled_l2
         if optimizer is not None:
             group.update(_stored_update_config(optimizer, graph.params[name], geometry[name], sides.get(name, "in"),
                                                name in transposed))
