@@ -3,6 +3,16 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-22 — Norm-epsilon crossover is support-aware
+
+A tensor-wide RMS crossover can discard a radial coefficient where the ordinary coefficient is zero. Reachability is
+therefore decided per coefficient entry; zero ordinary support retains the radial term at every width.
+
+## 2026-10-22 — Frontier attempts produced no preserved result
+
+The P=64 K3/Adam run exceeded 40 CPU minutes; P=32 completed with fill 1.0 and is rejected. No frontier result or
+epsilon rows were preserved.
+
 ## 2026-10-16 — mHC Sinkhorn reads are unknown under the copy-deviation rules
 
 With the mixing contracting the streams' deviation, the mixing-logit gate and bias carry no depth exponent, so the
