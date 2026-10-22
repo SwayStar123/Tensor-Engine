@@ -26,12 +26,56 @@ def test_task_lists_are_deterministic_and_unique(tmp_path):
 def test_run_uses_own_shard_and_done_is_an_idempotence_marker(tmp_path, monkeypatch):
     monkeypatch.setenv("RELEASE_ROOT", str(tmp_path))
     calls = []
-    monkeypatch.setattr(p06.subprocess, "run", lambda command, check: calls.append(command) or type("R", (), {"returncode": 0})())
+    def run(command, check):
+        calls.append(command)
+        task = p06.MATRIX["lora"][0]
+        rows = [{"variant": spec["name"], "width": 256, "depth": 4, "seed": 0, "steps": 1000}
+                for spec in __import__("experiments.lora_gap", fromlist=["resolve"]).resolve("baselines_wide")]
+        (tmp_path / "p06/lora/0000.jsonl").write_text("".join(json.dumps(row) + "\n" for row in rows))
+        return type("R", (), {"returncode": 0})()
+    monkeypatch.setattr(p06.subprocess, "run", run)
     assert p06.run_task("lora", "0000") == 0
     assert calls[0][-2:] == ["--out", str(tmp_path / "p06/lora/0000.jsonl")]
     assert (tmp_path / "p06/lora/0000.done").is_file()
     assert p06.run_task("lora", "0000") == 0
     assert len(calls) == 1
+
+
+def test_successful_empty_shard_is_not_marked_done(tmp_path, monkeypatch):
+    monkeypatch.setenv("RELEASE_ROOT", str(tmp_path))
+    def run(command, check):
+        (tmp_path / "p06/lora/0000.jsonl").write_text("")
+        return type("R", (), {"returncode": 0})()
+    monkeypatch.setattr(p06.subprocess, "run", run)
+    with pytest.raises(ValueError, match="shard is empty"):
+        p06.run_task("lora", "0000")
+    assert not (tmp_path / "p06/lora/0000.done").exists()
+
+
+def test_shard_validation_rejects_missing_lr_and_variant_cells():
+    frontier = p06.MATRIX["frontier"][0]
+    lrs = [float(value) for value in p06._arg(frontier, "--lrs").split(",")]
+    rows = [{"model": "deepseek_v4", "arm": "engine", "axis": "width", "value": 64,
+             "seed": 0, "steps": 600, "log2_lr": lr} for lr in lrs[:-1]]
+    with pytest.raises(ValueError, match="does not match task"):
+        p06._validate_shard("frontier", frontier, rows)
+
+    lora = p06.MATRIX["lora"][0]
+    with pytest.raises(ValueError, match="does not match task"):
+        p06._validate_shard("lora", lora,
+                            [{"variant": "sp_lr-9.5", "width": 256, "seed": 0, "steps": 1000}])
+
+
+def test_collect_revalidates_done_shards(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("RELEASE_ROOT", str(tmp_path))
+    folder = tmp_path / "p06/lora"
+    folder.mkdir(parents=True)
+    (folder / "0000.jsonl").write_text("")
+    (folder / "0000.done").touch()
+    monkeypatch.setattr(p06, "MATRIX", {**p06.MATRIX, "lora": p06.MATRIX["lora"][:1]})
+    monkeypatch.setattr(p06, "_write_summary", lambda *args: None)
+    p06.collect(("lora",))
+    assert "lora: missing=- failed=0000" in capsys.readouterr().out
 
 
 def test_run_propagates_failure_without_done(tmp_path, monkeypatch):
@@ -46,9 +90,14 @@ def test_collect_merges_completed_shards_and_records_missing(tmp_path, monkeypat
     folder = tmp_path / "p06/lora"
     folder.mkdir(parents=True)
     record = _lora_rows()[0]
+    record["variant"] = "hyperp_lr-3.5"
+    record["depth"] = 4
+    record["steps"] = 1000
     (folder / "0000.jsonl").write_text(json.dumps(record) + "\n")
     (folder / "0000.done").touch()
-    monkeypatch.setattr(p06, "MATRIX", {**p06.MATRIX, "lora": p06.MATRIX["lora"][:2]})
+    task = p06._task("lora_gap", "--width", 256, "--steps", 1000,
+                     "--variants", "hyperp_lr-3.5", "--seeds", 0)
+    monkeypatch.setattr(p06, "MATRIX", {**p06.MATRIX, "lora": (task, p06.MATRIX["lora"][1])})
     monkeypatch.setattr(p06.subprocess, "run", lambda *args, **kwargs: type("R", (), {"returncode": 0})())
     p06.collect(("lora",))
     assert json.loads((tmp_path / "p06/summary/lora.jsonl").read_text()) == record
@@ -95,6 +144,21 @@ def test_hyperp_criteria_use_per_seed_fits():
     assert any(line.startswith("H1 INCONCLUSIVE") and "mean=0.193" in line for line in failed)
 
 
+@pytest.mark.parametrize("surviving", (1, 4))
+def test_hyperp_criteria_require_every_registered_seed(surviving):
+    rows = _transfer_rows("hyperp", -.2)
+    rows = [row for row in rows if row["seed"] < surviving]
+    # Put the omitted seeds at a grid edge, so their fits are explicitly unbracketed.
+    for seed in range(surviving, 5):
+        for size in (64, 128):
+            for exponent in (-5, -4, -3, -2):
+                rows.append({"task": "vit", "axis": "width", "method": "hyperp", "steps": 2000,
+                             "width": size, "seed": seed, "lr": 2 ** exponent,
+                             "val_loss": exponent + 10, "test_loss": 1})
+    result = p06._hyper(rows)
+    assert result == [f"H1 INCOMPLETE vit/width missing seeds {list(range(surviving, 5))}"]
+
+
 def test_collect_annotates_and_separates_real_xarch_records(tmp_path, monkeypatch):
     monkeypatch.setenv("RELEASE_ROOT", str(tmp_path))
     folder = tmp_path / "p06/hyperp"
@@ -120,6 +184,7 @@ def test_collect_annotates_and_separates_real_xarch_records(tmp_path, monkeypatc
             shard.with_suffix(".done").touch()
             index += 1
     monkeypatch.setattr(p06, "MATRIX", {**p06.MATRIX, "hyperp": tuple(tasks)})
+    monkeypatch.setattr(p06, "_validate_shard", lambda name, task, rows: True)
     monkeypatch.setattr(p06.subprocess, "run",
                         lambda *args, **kwargs: type("R", (), {"returncode": 0})())
 
@@ -166,16 +231,36 @@ def _rank_rows(gap_slope):
         for seed in range(5):
             gap = gap_slope * math.log2(value / 64)
             rows.append({"task": "vit", "axis": "width", "method": "hyperp", "value": value,
-                         "seed": seed, "measurements": [{"parameter": "w", "step": 100,
+                         "seed": seed, "steps": 2000, "depth": 4,
+                         "measurements": [{"parameter": "w", "step": 100,
                          "fan_in_grows": True, "fan_out_grows": True, "fan_in": value,
                          "fan_out": value, "r_eff": value / 2 ** gap, "rho": 2.0}]})
     return rows
 
 
 def test_rank_criterion_uses_measurement_window():
-    hyper = _transfer_rows("hyperp", -.2)
+    hyper = [{**row, "depth": 4} for row in _transfer_rows("hyperp", -.2)]
     assert p06._rank(_rank_rows(.4), hyper)[0].startswith("H2 PASS")
     assert p06._rank(_rank_rows(2), hyper)[0].startswith("H2 FAIL")
+
+
+def test_rank_criterion_separates_horizons_and_requires_paired_registered_seeds():
+    rank = _rank_rows(.4)
+    conflicting = [{**row, "steps": 600,
+                    "measurements": [{**row["measurements"][0], "r_eff": row["value"] / 4}]}
+                   for row in rank]
+    hyper = [{**row, "depth": 4} for row in _transfer_rows("hyperp", -.2)]
+    assert p06._rank(rank + conflicting, hyper)[0].startswith("H2 PASS vit/width steps=2000")
+
+    rank = [row for row in rank if row["seed"] != 0]
+    # A different transfer seed is unbracketed, proving independently complete subsets cannot be pooled.
+    for row in hyper:
+        if row["seed"] == 1:
+            row["val_loss"] = math.log2(row["lr"]) + 10
+    result = p06._rank(rank, hyper)
+    assert result[0].startswith("H2 INCOMPLETE vit/width steps=2000")
+    assert "missing seeds [0]" in result[0]
+    assert "missing seeds [1]" in result[0]
 
 
 def _mhc_rows(power, random_power=0):

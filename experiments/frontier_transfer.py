@@ -104,7 +104,6 @@ def require_finite_parameters(net, context: str) -> None:
 
 
 def train(model, arm, sizes, lr, seed, steps, batch, data, traced, rules):
-    """Train one replica with the transfer experiment's optimizer and warmup-cosine schedule."""
     net, opt, base = build(model, arm, sizes, seed, lr, traced, rules)
     gen = torch.Generator().manual_seed(1000 + seed)
     loss = float("nan")

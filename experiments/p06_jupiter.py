@@ -137,13 +137,14 @@ def run_task(name: str, identifier: str) -> int:
     root = release_root() / "p06" / name
     root.mkdir(parents=True, exist_ok=True)
     done = root / f"{identifier}.done"
-    if done.exists():
+    task = MATRIX[name][index]
+    if done.exists() and _validate_shard(name, task, _load(root / f"{identifier}.jsonl")):
         return 0
     shard = root / f"{identifier}.jsonl"
-    task = MATRIX[name][index]
     command = [sys.executable, "-m", f"experiments.{task.script}", *task.args, "--out", str(shard)]
     result = subprocess.run(command, check=False)
     if result.returncode == 0:
+        _validate_shard(name, task, _load(shard))
         done.touch()
     return result.returncode
 
@@ -151,6 +152,64 @@ def run_task(name: str, identifier: str) -> int:
 def _load(path: Path) -> list[dict]:
     with path.open(encoding="utf-8") as source:
         return [json.loads(line) for line in source if line.strip()]
+
+
+def _optional_arg(task: Task, name: str, default):
+    return _arg(task, name) if name in task.args else default
+
+
+def _validate_shard(name: str, task: Task, rows: list[dict]) -> bool:
+    """Reject a successful shard unless it contains exactly its registered cells."""
+    if not rows:
+        raise ValueError(f"{name} shard is empty")
+    seed = int(_arg(task, "--seeds"))
+    steps = int(_arg(task, "--steps"))
+    if name == "lora":
+        from experiments.lora_gap import resolve
+        expected = {spec["name"] for spec in resolve(_arg(task, "--variants"))}
+        actual = {row.get("variant") for row in rows}
+        identities = [(row.get("variant"), row.get("width"), row.get("depth"), row.get("seed"), row.get("steps"))
+                      for row in rows]
+        valid = actual == expected and all(identity[1:] == (int(_arg(task, "--width")), 4, seed, steps)
+                                           for identity in identities)
+    elif name in ("hyperp", "rank"):
+        axis = _arg(task, "--axis")
+        value = int(_arg(task, "--values"))
+        method = _arg(task, "--methods")
+        fixed_axis = "depth" if axis == "width" else "width"
+        fixed = int(_arg(task, f"--{fixed_axis}"))
+        task_name = _arg(task, "--task")
+        configs = [(row.get("task"), row.get("method"), row.get(axis), row.get(fixed_axis), row.get("seed"),
+                    row.get("steps")) for row in rows]
+        valid = all(config == (task_name, method, value, fixed, seed, steps) for config in configs)
+        identities = [(*config, row.get("lr")) if name == "hyperp" else config
+                      for config, row in zip(configs, rows)]
+        if name == "hyperp":
+            from experiments.xarch_common import TASKS
+            from experiments.xarch_transfer import OFFSETS
+            spacing = float(_optional_arg(task, "--spacing", 1.0))
+            centre = TASKS[task_name].centre["hyperp" if method == "hyperp_spectral" else method]
+            expected = {centre + offset * spacing for offset in OFFSETS}
+            actual = {math.log2(row["lr"]) for row in rows}
+            valid = valid and expected <= actual and len(actual) == len(rows) and len(actual) <= len(expected) + 3
+    elif name == "frontier":
+        expected = {float(value) for value in _arg(task, "--lrs").split(",")}
+        identities = [(row.get("model"), row.get("arm"), row.get("axis"), row.get("value"), row.get("seed"),
+                       row.get("steps"), row.get("log2_lr")) for row in rows]
+        prefix = (_arg(task, "--model"), _arg(task, "--arm"), _arg(task, "--axis"),
+                  int(_arg(task, "--values")), seed, steps)
+        valid = ({identity[-1] for identity in identities} == expected
+                 and all(identity[:-1] == prefix for identity in identities))
+    else:
+        identities = [(row.get("model"), row.get("arm"), row.get("depth"), row.get("seed"), row.get("steps"))
+                      for row in rows]
+        expected = (_arg(task, "--models"), _arg(task, "--arms"), int(_arg(task, "--depths")), seed, steps)
+        valid = identities == [expected]
+    if len(identities) != len(set(identities)):
+        raise ValueError(f"{name} shard has duplicate cells")
+    if not valid:
+        raise ValueError(f"{name} shard does not match task {task.args}")
+    return True
 
 
 def _interval(values):
@@ -163,6 +222,21 @@ def _interval(values):
 
 def _status(ok):
     return "PASS" if ok else "FAIL"
+
+
+def _require_registered_seeds(cells: dict[int, object]) -> str | None:
+    expected = set(SEEDS)
+    actual = set(cells)
+    if actual == expected:
+        return None
+    missing = sorted(expected - actual)
+    unexpected = sorted(actual - expected)
+    parts = []
+    if missing:
+        parts.append(f"missing seeds {missing}")
+    if unexpected:
+        parts.append(f"unexpected seeds {unexpected}")
+    return "; ".join(parts)
 
 
 def _lora(rows):
@@ -215,11 +289,15 @@ def _hyper(rows):
         if steps != 2000:
             continue
         selected = [r for r in rows if (r["task"], r["axis"], r["method"], r["steps"]) == (task, axis, method, steps)]
-        ds = list(per_seed_drifts(selected, axis).values())
-        if not ds:
-            continue
-        mean, ci = _interval(ds)
+        per_seed = per_seed_drifts(selected, axis)
+        seed_error = _require_registered_seeds(per_seed)
         key = f"{task}/{axis}"
+        claim = "H1" if method == "hyperp" else "H3" if method == "hyperp_spectral" else "H4"
+        if seed_error:
+            lines.append(f"{claim} INCOMPLETE {key} {seed_error}")
+            continue
+        ds = list(per_seed.values())
+        mean, ci = _interval(ds)
         if method == "hyperp":
             result = "PASS" if all(d < 0 for d in ds) and mean <= -.1 else ("REFUTED" if ci[0] <= 0 <= ci[1] else "INCONCLUSIVE")
             if result == "PASS": h1_pass.add((task, axis))
@@ -261,32 +339,46 @@ def _rank(rows, hyper_rows):
     from experiments.sphere_step_rank import hidden_families
     from experiments.xarch_transfer import per_seed_drifts
     lines = []
-    groups = sorted({(r["task"], r["axis"], r["method"]) for r in rows})
-    for task, axis, method in groups:
+    groups = sorted({(r["task"], r["axis"], r["method"], r["steps"],
+                      r["depth"] if r["axis"] == "width" else r["width"]) for r in rows})
+    for task, axis, method, steps, fixed in groups:
         if method != "hyperp":
             continue
-        selected = [r for r in rows if (r["task"], r["axis"], r["method"]) == (task, axis, method)]
+        fixed_axis = "depth" if axis == "width" else "width"
+        selected = [r for r in rows if (r["task"], r["axis"], r["method"], r["steps"], r[fixed_axis])
+                    == (task, axis, method, steps, fixed)]
+        key = f"{task}/{axis} steps={steps} {fixed_axis}={fixed}"
+        if steps != 2000:
+            continue
         hidden = hidden_families(selected)
         gap, rho = {}, {}
         for record in selected:
             measured = [m for m in record["measurements"] if m["parameter"] in hidden and m["step"] >= 100]
             if measured:
-                key = (record["value"], record["seed"])
-                gap[key] = float(np.median([math.log2(min(m["fan_in"], m["fan_out"]) / m["r_eff"]) for m in measured]))
-                rho[key] = float(np.median([math.log2(m["rho"]) for m in measured]))
+                cell = (record["value"], record["seed"])
+                if cell in gap:
+                    raise ValueError(f"duplicate rank cell {key} value={cell[0]} seed={cell[1]}")
+                gap[cell] = float(np.median([math.log2(min(m["fan_in"], m["fan_out"]) / m["r_eff"]) for m in measured]))
+                rho[cell] = float(np.median([math.log2(m["rho"]) for m in measured]))
         values = sorted({v for v, _ in gap})
-        seeds = sorted({s for _, s in gap})
-        gap_slopes = [float(np.polyfit(np.log2(values), [gap[(v, s)] for v in values], 1)[0])
-                      for s in seeds if all((v, s) in gap for v in values)]
-        rho_slopes = [float(np.polyfit(np.log2(values), [rho[(v, s)] for v in values], 1)[0])
-                      for s in seeds if all((v, s) in rho for v in values)]
+        gap_slopes = {s: float(np.polyfit(np.log2(values), [gap[(v, s)] for v in values], 1)[0])
+                      for s in SEEDS if all((v, s) in gap for v in values)}
+        rho_slopes = {s: float(np.polyfit(np.log2(values), [rho[(v, s)] for v in values], 1)[0])
+                      for s in SEEDS if all((v, s) in rho for v in values)}
         hrows = [r for r in hyper_rows if r["task"] == task and r["axis"] == axis
-                 and r["method"] == "hyperp" and r["steps"] == 2000]
-        measured = float(np.mean(list(per_seed_drifts(hrows, axis).values())))
-        predicted = -.5 * float(np.mean(gap_slopes))
+                 and r["method"] == "hyperp" and r["steps"] == steps and r[fixed_axis] == fixed]
+        drifts = per_seed_drifts(hrows, axis)
+        errors = [_require_registered_seeds(cells) for cells in (gap_slopes, rho_slopes, drifts)]
+        if any(errors):
+            detail = "; ".join(error for error in errors if error)
+            lines.append(f"H2 INCOMPLETE {key} {detail}")
+            continue
+        predicted_by_seed = {seed: -.5 * gap_slopes[seed] for seed in SEEDS}
+        predicted = float(np.mean(list(predicted_by_seed.values())))
+        measured = float(np.mean([drifts[seed] for seed in SEEDS]))
         delta = abs(predicted - measured)
         status = _status(delta <= .1) if axis == "width" else "READING"
-        lines.append(f"H2 {status} {task}/{axis} predicted={predicted:.3f} measured={measured:.3f} delta={delta:.3f} rho_slope={np.mean(rho_slopes):.3f} limit=0.1 cells={len(selected)} families={sorted(hidden)}")
+        lines.append(f"H2 {status} {key} predicted={predicted:.3f} measured={measured:.3f} delta={delta:.3f} rho_slope={np.mean(list(rho_slopes.values())):.3f} limit=0.1 cells={len(selected)} families={sorted(hidden)}")
     return lines
 
 
@@ -414,7 +506,13 @@ def collect(names: tuple[str, ...]) -> None:
             elif not done.exists():
                 failed.append(identifier)
             else:
-                rows.extend(_annotate_shard(name, task, _load(shard)))
+                try:
+                    shard_rows = _load(shard)
+                    _validate_shard(name, task, shard_rows)
+                except (KeyError, TypeError, ValueError):
+                    failed.append(identifier)
+                else:
+                    rows.extend(_annotate_shard(name, task, shard_rows))
         missing[name] = absent + failed
         records[name] = rows
         print(f"{name}: missing={','.join(absent) or '-'} failed={','.join(failed) or '-'}")

@@ -30,9 +30,9 @@ OFFSETS = (-3, -2, -1, 0, 1, 2)       # initial grid: octaves around the task's 
 
 
 def _validate_grid_coordinate(name, value, *, positive=False):
-    if not math.isfinite(value) or (positive and value <= 0) or round(value, 3) != value:
+    if not math.isfinite(value) or (positive and value <= 0):
         qualifier = "positive " if positive else "finite "
-        raise ValueError(f"{name} must be a {qualifier}multiple of 0.001, got {value}")
+        raise ValueError(f"{name} must be {qualifier}and finite, got {value}")
 
 
 def fit_optimum(log2_lrs, losses):
@@ -51,7 +51,8 @@ def fit_optimum(log2_lrs, losses):
 
 
 def mean_val(records, log2_lr):
-    vals = [r["val_loss"] for r in records if round(math.log2(r["lr"]), 3) == round(log2_lr, 3)]
+    lr = 2.0 ** log2_lr
+    vals = [r["val_loss"] for r in records if r["lr"] == lr]
     return float(np.mean(vals)) if vals and all(np.isfinite(vals)) else float("inf")
 
 
@@ -64,7 +65,7 @@ def per_seed_drifts(records, axis):
         fits = []
         for size in sizes:
             selected = [r for r in records if r[axis] == size and r["seed"] == seed]
-            per = {round(math.log2(r["lr"]), 3): r["val_loss"] for r in selected}
+            per = {math.log2(r["lr"]): r["val_loss"] for r in selected}
             xs = sorted(per)
             fit = fit_optimum(xs, [per[x] for x in xs])
             if fit is None:
@@ -109,7 +110,7 @@ def report(path, axis):
     methods = sorted({m for m, _ in rows}, key=lambda m: ("sp", "mup", "hyperp").index(m) if m in ("sp", "mup", "hyperp") else 9)
     for method in methods:
         sizes = sorted(v for m, v in rows if m == method)
-        lrs = sorted({round(math.log2(r["lr"]), 3) for v in sizes for r in rows[(method, v)]})
+        lrs = sorted({math.log2(r["lr"]) for v in sizes for r in rows[(method, v)]})
         print(f"\n{method}: mean val loss over seeds (log2 lr columns); best on val; test at best (mean +- sd);"
               f" fitted optimum per seed (median [min, max])")
         print(f"{axis:>6} " + " ".join(f"{e:>7g}" for e in lrs) + "   best   test at best        fit")
@@ -119,12 +120,12 @@ def report(path, axis):
             means = [mean_val(recs, e) for e in lrs]
             b = lrs[int(np.argmin(means))]
             best_lr[v] = b
-            tests = [r["test_loss"] for r in recs if round(math.log2(r["lr"]), 3) == b]
-            test_at[v] = {e: [r["test_loss"] for r in recs if round(math.log2(r["lr"]), 3) == e] for e in lrs}
+            tests = [r["test_loss"] for r in recs if math.log2(r["lr"]) == b]
+            test_at[v] = {e: [r["test_loss"] for r in recs if math.log2(r["lr"]) == e] for e in lrs}
             seeds = sorted({r["seed"] for r in recs})
             fits = []
             for s in seeds:
-                per = {round(math.log2(r["lr"]), 3): r["val_loss"] for r in recs if r["seed"] == s}
+                per = {math.log2(r["lr"]): r["val_loss"] for r in recs if r["seed"] == s}
                 xs = [e for e in lrs if e in per]
                 f = fit_optimum(xs, [per[e] for e in xs])
                 if f is not None:
@@ -132,7 +133,7 @@ def report(path, axis):
             optima[v] = float(np.median(fits)) if len(fits) == len(seeds) else None
             fit = (f"{np.median(fits):+.2f} [{min(fits):+.2f}, {max(fits):+.2f}]" if len(fits) == len(seeds)
                    else f"edge for {len(seeds) - len(fits)} seed(s)")
-            acc = [r.get("test_acc") for r in recs if round(math.log2(r["lr"]), 3) == b]
+            acc = [r.get("test_acc") for r in recs if math.log2(r["lr"]) == b]
             acc_s = f" acc {np.mean(acc):.3f}" if acc and acc[0] is not None else ""
             print(f"{v:>6} " + " ".join(f"{m:7.4f}" if math.isfinite(m) else "    inf" for m in means)
                   + f"  {b:+5g}   {np.mean(tests):.4f} +- {np.std(tests):.4f}{acc_s}   {fit}")

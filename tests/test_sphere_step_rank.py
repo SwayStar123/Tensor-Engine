@@ -18,10 +18,10 @@ class TinyData:
 
     @staticmethod
     def _generator(generator):
-        return torch.Generator().manual_seed(generator.initial_seed())
+        return torch.Generator(device=X.DEVICE).manual_seed(generator.initial_seed())
 
     def batch(self, generator, n, augment=True):
-        x = torch.randn(n, 3, generator=self._generator(generator)).to(X.DEVICE)
+        x = torch.randn(n, 3, generator=self._generator(generator), device=X.DEVICE)
         target = torch.zeros(n, dtype=torch.long, device=X.DEVICE)
         self.devices.append((x.device, target.device))
         return (x,), target

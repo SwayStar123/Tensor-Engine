@@ -239,7 +239,6 @@ TASKS = {
 
 @functools.cache
 def trace_task(task_name: str, pretrained=None):
-    """Trace one task independently of an optimizer derivation."""
     task = TASKS[task_name]
     torch.manual_seed(0)
     return trace(lambda w: task.build(w, 1), task.example, task.trace_widths, task.layouts, stacks=task.stacks,
@@ -509,7 +508,7 @@ def run(task_name: str, method: str, width: int, depth: int, seed: int, steps: i
 
 def key(r: dict) -> tuple:
     return (r["task"], r["method"], r["width"], r["depth"], r["seed"], r["steps"],
-            None if r.get("lr") is None else round(math.log2(r["lr"]), 3), r.get("wd", 0.0))
+            r.get("lr"), r.get("wd", 0.0))
 
 
 def load(paths) -> list[dict]:

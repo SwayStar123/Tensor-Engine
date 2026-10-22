@@ -1,10 +1,8 @@
 # Done
-- **P0.6 JUPITER bundle (2026-10-22).** Deterministic sharded task lists, resumable runs, collection, reports and
-  pre-registered criteria are packaged in `experiments/p06_jupiter.py`; no cluster results yet.
-
-- **P0.6 validation scripts (2026-10-22).** `experiments/sphere_step_rank.py` (HyperP step stable rank, layer / logit
-  change, matched nulls, a spectral-normalisation counterfactual arm) and `experiments/mhc_grown_coherence.py`
-  (cross-layer coherence of trained mHC gate changes, with sign, random-direction and aligned controls); not yet run.
+- **P0.6 JUPITER bundle (2026-10-22).** `experiments/p06_jupiter.py` packages the LoRA radius, HyperP drift (with
+  the `sphere_step_rank` probe and a spectral-normalisation counterfactual), DeepSeek-V4 transfer and mHC grown-gate
+  coherence (`mhc_grown_coherence`) runs as sharded, resumable task lists for the release harness; collect validates
+  shards and evaluates the pre-registered criteria. Not yet run.
 
 - **P0.5 mHC executed Sinkhorn bounds (2026-10-15, PR #22).** The engine carries simultaneous-axis Sinkhorn copy
   symmetry, derives and exports its inverse-composed-depth epsilon, and uses either that exponent or the
