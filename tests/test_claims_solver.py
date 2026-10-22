@@ -19,7 +19,7 @@ from tensor_engine import solve
 from tensor_engine.claims import FORMAL, solver
 from tensor_engine.claims import solver_certificates as sc
 from tensor_engine.exponents import Affine, Envelope, Var
-from tools.solver_certificates import CERTIFIED, certificates, lean_file, uniqueness
+from tools.solver_certificates import CERTIFIED, capture, certificates, lean_file, uniqueness
 
 F = Fraction
 CERTS = {name: certificates(name) for name in CERTIFIED}
@@ -115,8 +115,8 @@ def test_certified_optima_are_the_engines(name):
             assert rule.at(weights) == x, (call.axis, v, rule)
 
 
-def test_adapter_override_certificates_pin_the_shipped_derivation():
-    """The generated data fixes both override paths to the rules returned by the engine."""
+def test_adapter_override_certificate_pins_the_shipped_derivation():
+    """The generated data fixes the pinned multiplier and imposed init rules returned by the engine."""
     expected = {
         "res": Mono.of(depth=-1),
         "W_up_A": (Mono.of(width="-1/2"), Mono.of(width=-1)),
@@ -124,16 +124,26 @@ def test_adapter_override_certificates_pin_the_shipped_derivation():
         "W_down_A": (Mono.of(width="-1/2"), Mono.of(width=-1)),
         "W_down_B": (None, Mono.of(width="-1/2")),
     }
-    for name in ("AdapterPinnedAdam", "AdapterPinnedStructuredAdam"):
-        _, derivation, calls, certs = CERTS[name]
-        actual = {parameter: (derivation.params[parameter].sigma, derivation.params[parameter].mu)
-                  for parameter in expected if parameter != "res"}
-        assert derivation.factors["res"] == expected["res"]
-        assert actual == {parameter: rule for parameter, rule in expected.items() if parameter != "res"}
-        assert all(sc.certified_values(call, cert) == {variable: call.solution[variable]
-                                                      for variable in sc.certified_values(call, cert)}
-                   for call, cert in zip(calls, certs))
-    assert dict(CERTS["AdapterPinnedStructuredAdam"][1].assumptions.structures)["W_up_A"] == "flat"
+    derivation = CERTS["AdapterPinnedAdam"][1]
+    actual = {parameter: (derivation.params[parameter].sigma, derivation.params[parameter].mu)
+              for parameter in expected if parameter != "res"}
+    assert derivation.factors["res"] == expected["res"]
+    assert actual == {parameter: rule for parameter, rule in expected.items() if parameter != "res"}
+
+
+def test_structure_override_certificate_changes_the_shipped_derivation():
+    """The structure override changes an LP row and rule, rather than only copied provenance."""
+    from tensor_engine import Assumptions, derive
+    from tensor_engine.model_zoo.models import mlp
+
+    structured = CERTS["MlpStructuredOverride"]
+    result = {}
+    control_calls = capture(lambda: result.setdefault("derivation", derive(mlp(), Assumptions())))
+    control = result["derivation"]
+    assert dict(structured[1].assumptions.structures)["W_h1"] == "flat"
+    assert [call.rows for call in structured[2]] != [call.rows for call in control_calls]
+    assert structured[1].params["W_h1"].mu == Mono.of(width="-1/2")
+    assert control.params["W_h1"].mu == Mono.of(width=-1)
 
 
 def test_envelope_rules_reproduce_the_certified_solves():

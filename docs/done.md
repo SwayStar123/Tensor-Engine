@@ -1,6 +1,7 @@
 # Done
 - **P0.2 pinned override certificates (2026-10-22).** Exact generated Python and Lean certificates cover the pretrained
-  adapter stack with its residual multiplier frozen, adapter init overrides, and a per-parameter structure override.
+  adapter stack with its residual multiplier frozen and adapter init overrides, plus a per-parameter structure
+  override on an MLP where the derived learning-rate rule changes.
 
 - **P0.5 mHC executed Sinkhorn bounds (2026-10-15, PR #22).** The engine carries simultaneous-axis Sinkhorn copy
   symmetry, derives and exports its inverse-composed-depth epsilon, and uses either that exponent or the

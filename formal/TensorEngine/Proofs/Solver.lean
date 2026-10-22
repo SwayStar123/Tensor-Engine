@@ -26,7 +26,7 @@ import TensorEngine.Proofs.Solver.DeepGqaAdam
 import TensorEngine.Proofs.Solver.PrenormTanhHalfSgd
 import TensorEngine.Proofs.Solver.AttentionUnitScoresAdam
 import TensorEngine.Proofs.Solver.AdapterPinnedAdam
-import TensorEngine.Proofs.Solver.AdapterPinnedStructuredAdam
+import TensorEngine.Proofs.Solver.MlpStructuredOverride
 
 open MeasureTheory ProbabilityTheory
 
@@ -762,11 +762,11 @@ theorem Solver.AdapterPinnedAdam.unique : ∀ u ∈ Solver.AdapterPinnedAdam.uni
   fun u hu => uniqueness_certificate_identity_holds u
     (List.all_eq_true.mp Solver.AdapterPinnedAdam.unique_checks u hu)
 
-theorem Solver.AdapterPinnedStructuredAdam.lex_max : ∀ u ∈ Solver.AdapterPinnedStructuredAdam.uniqueness,
+theorem Solver.MlpStructuredOverride.lex_max : ∀ u ∈ Solver.MlpStructuredOverride.uniqueness,
     Solver.LexMaxS u u.lp.pins u.lp.order (fun i => ((u.lp.at i : ℚ) : ℝ)) :=
   fun u hu => (uniqueness_certificate_identity_holds u
-    (List.all_eq_true.mp Solver.AdapterPinnedStructuredAdam.unique_checks u hu)).1
+    (List.all_eq_true.mp Solver.MlpStructuredOverride.unique_checks u hu)).1
 
-theorem Solver.AdapterPinnedStructuredAdam.unique : ∀ u ∈ Solver.AdapterPinnedStructuredAdam.uniqueness, u.Sound :=
+theorem Solver.MlpStructuredOverride.unique : ∀ u ∈ Solver.MlpStructuredOverride.uniqueness, u.Sound :=
   fun u hu => uniqueness_certificate_identity_holds u
-    (List.all_eq_true.mp Solver.AdapterPinnedStructuredAdam.unique_checks u hu)
+    (List.all_eq_true.mp Solver.MlpStructuredOverride.unique_checks u hu)
