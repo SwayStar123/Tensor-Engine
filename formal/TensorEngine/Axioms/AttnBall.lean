@@ -21,6 +21,7 @@ namespace TensorEngine
 #print axioms attention_score_bound_identity_holds
 #print axioms attention_query_conditional_trace_identity_holds
 #print axioms attention_query_spread_identity_holds
+#print axioms gaussian_rms_direction_moment_identity_holds
 #print axioms attention_query_probability_assembly_identity_holds
 #print axioms attention_reverse_markov_identity_holds
 #print axioms attention_query_constants_positive_identity_holds

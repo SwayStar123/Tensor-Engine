@@ -22,6 +22,7 @@ from tensor_engine.claims import (
     GAUSSIAN_MATRIX_SMALL_BALL,
     GAUSSIAN_NORM_MOMENTS,
     GAUSSIAN_NORM_SMALL_BALL,
+    GAUSSIAN_RMS_DIRECTION_MOMENT,
     PALEY_ZYGMUND,
     PALEY_ZYGMUND_FINITE,
 )
@@ -51,6 +52,7 @@ def test_attention_ball_claims_name_executed_ops_and_law() -> None:
             ATTENTION_QUERY_SPREAD,
             ATTENTION_QUERY_PROBABILITY_ASSEMBLY,
             ATTENTION_KEY_CONSTANTS_POSITIVE,
+            GAUSSIAN_RMS_DIRECTION_MOMENT,
         )
     )
     for text in ("attention_init_law", "Ops.attendBackV", "causal softmax", "Ops.rmsnormGainVjp"):
@@ -79,6 +81,19 @@ def test_attention_ball_claims_name_executed_ops_and_law() -> None:
     assert "m=exp(-2B)/K" in ATTENTION_QUERY_CONDITIONAL_TRACE.statement
     assert "E[S_q]=(K-1)(d-1)gamma^2" in ATTENTION_QUERY_SPREAD.statement
     assert "c*(beta-eta)" in ATTENTION_QUERY_PROBABILITY_ASSEMBLY.statement
+    assert "E[k k^T/(||k||^2/d)]=I_d" in GAUSSIAN_RMS_DIRECTION_MOMENT.statement
+
+
+def test_gaussian_rms_direction_and_projection_moments() -> None:
+    torch.manual_seed(20261022)
+    draws, d, gamma = 100_000, 4, 1.3
+    z = torch.randn(draws, d, dtype=torch.float64)
+    y = gamma * z / z.square().mean(-1, keepdim=True).sqrt()
+    second = y.T @ y / draws
+    assert torch.allclose(second, gamma**2 * torch.eye(d, dtype=torch.float64), atol=0.015, rtol=0)
+    q = torch.tensor([1.0, -2.0, 0.5, 3.0], dtype=torch.float64)
+    projected = y - (y @ q / q.square().sum()).unsqueeze(1) * q
+    assert abs(projected.square().sum(-1).mean().item() - (d - 1) * gamma**2) < 0.02
 
 
 def test_scalar_gain_norm_vjp_is_tangent_projection() -> None:

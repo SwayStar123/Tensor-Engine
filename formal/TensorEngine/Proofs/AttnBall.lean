@@ -465,6 +465,75 @@ theorem attention_query_spread_identity_holds : attention_query_spread_identity 
       _ ≤ ∑ j, ∑ c, v j c ^ 2 := sub_le_self _ (div_nonneg
         (Finset.sum_nonneg fun _ _ ↦ sq_nonneg _) (by positivity))
 
+theorem gaussian_rms_direction_moment_identity_holds :
+    gaussian_rms_direction_moment_identity := by
+  intro d v gamma hd hv c c'
+  let μ := Measure.pi fun _ : Fin d ↦ gaussianReal 0 v
+  let y : (Fin d → ℝ) → Fin d → ℝ := rmsnormGain 0 (fun _ ↦ gamma)
+  have hiso := rms_gaussian_row_isotropy v 0 gamma c c'
+  have hymeas : ∀ i, Measurable (fun z => y z i) := by
+    intro i
+    have hm := measurable_rmsnormGain d 0 gamma
+    exact (measurable_pi_apply i).comp hm
+  have hyint : ∀ i, Integrable (fun z => y z i ^ 2) μ := by
+    intro i
+    have hbound : ∀ z, |y z i ^ 2| ≤ d * gamma ^ 2 := by
+      intro z
+      rw [abs_of_nonneg (sq_nonneg _)]
+      exact rmsnormGain_sq_le d 0 gamma (by positivity) z i
+    exact Integrable.mono' (integrable_const (d * gamma ^ 2))
+      ((hymeas i).pow_const 2).aestronglyMeasurable (ae_of_all _ hbound)
+  have htrace : (∑ i, ∫ z, y z i ^ 2 ∂μ) = d * gamma ^ 2 := by
+    rw [← integral_finsetSum _ fun i _ ↦ hyint i]
+    calc
+      (∫ z, ∑ i, y z i ^ 2 ∂μ) = ∫ _z, (d : ℝ) * gamma ^ 2 ∂μ := by
+        apply integral_congr_ae
+        have hnull : μ {z | z = 0} = 0 := by
+          rw [show {z : Fin d → ℝ | z = 0} = ({0} : Set (Fin d → ℝ)) by ext z; simp]
+          rw [Measure.pi_singleton]
+          have hv0 : v ≠ 0 := ne_of_gt hv
+          have hn : (gaussianReal 0 v) {0} = 0 :=
+            @measure_singleton _ _ _ (nullSingletonClass_gaussianReal hv0) 0
+          simp [hn, hd.ne']
+        have hae : ∀ᵐ z ∂μ, z ≠ 0 := by
+          rw [ae_iff]
+          simpa only [not_ne_iff] using hnull
+        filter_upwards [hae] with z hz
+        have hz' : ∑ i, z i ^ 2 ≠ 0 := by
+          intro hs
+          have hall : ∀ i, z i = 0 := by
+            intro i
+            have hi : z i ^ 2 = 0 := by
+              exact (Finset.sum_eq_zero_iff_of_nonneg (fun j _ ↦ sq_nonneg (z j))).mp hs i
+                (Finset.mem_univ _)
+            exact sq_eq_zero_iff.mp hi
+          exact hz (funext hall)
+        simp only [y, rmsnormGain_apply, add_zero]
+        have hms : meanSquare d z = (∑ i, z i ^ 2) / d := by
+          rw [meanSquare_eq]
+        have hms0 : 0 < meanSquare d z := by rw [hms]; positivity
+        rw [show (∑ i, (z i / Real.sqrt (meanSquare d z) * gamma) ^ 2) =
+            gamma ^ 2 / meanSquare d z * ∑ i, z i ^ 2 by
+          rw [Finset.mul_sum]
+          apply Finset.sum_congr rfl
+          intro i _
+          have hs : Real.sqrt (meanSquare d z) ≠ 0 := ne_of_gt (Real.sqrt_pos.2 hms0)
+          field_simp [hs]
+          rw [Real.sq_sqrt hms0.le]
+          ring]
+        rw [hms]
+        field_simp
+      _ = _ := by simp
+  have hiso' : (∫ z, y z c * y z c' ∂μ) =
+      if c = c' then (∑ i, ∫ z, y z i ^ 2 ∂μ) / d else 0 := by
+    simpa [y, μ] using hiso
+  rw [hiso']
+  split_ifs with hcc
+  · rw [htrace]
+    have hdR : (d : ℝ) ≠ 0 := by exact_mod_cast (ne_of_gt hd)
+    field_simp
+  · rfl
+
 theorem attention_query_probability_assembly_identity_holds :
     attention_query_probability_assembly_identity := by
   intro spread bad good joint beta eta c hspread hbad hgood hjoint hc

@@ -6,6 +6,8 @@ import Mathlib.MeasureTheory.Integral.MeanInequalities
 import TensorEngine.OpsReal.Attention
 import TensorEngine.OpsReal.Norm
 import TensorEngine.Proofs.AdamPositions.Linear
+import TensorEngine.Proofs.AttnCond.Norm
+import TensorEngine.Proofs.Composition.Lemmas
 import TensorEngine.Proofs.StepConstants.Chi
 import TensorEngine.Proofs.TrainedAttention.NormDet
 open MeasureTheory
@@ -140,13 +142,22 @@ def attention_query_conditional_trace_identity : Prop :=
         (∑ c, ∑ j, if j ≤ q then
           (v j c - (∑ i, if i ≤ q then v i c else 0) / (((q : ℕ) : ℝ) + 1)) ^ 2 else 0)
 
-/-- For K>0, the centred projected-key spread has the exact deterministic decomposition S_q=sum_j||v_j||^2-||sum_j v_j||^2/K and hence 0<=S_q<=sum_j||v_j||^2. For L1 with scalar key gain gamma and eps_norm=0, rotational invariance gives E[v_j v_j^T]=gamma^2(I-P_q), so independence of the K keys evaluates the decomposition to E[S_q]=(K-1)(d-1)gamma^2; also ||v_j||^2<=d gamma^2 pointwise, hence S_q<=K d gamma^2. Lean proves the exact decomposition and bound; the rotational-invariance Gaussian moment is the remaining measure-theoretic bridge, not silently asserted as kernel-checked. The intended `attention_init_law` is: q, k_0, ..., k_(K-1) are independent N(0,s^2 I_d), s>0; a is N(0,sigma^2 I_K) and independent of (q,k); and, for W_v, u is N(0,sigma_u^2 I_d) and independent of (q,k). At network initialisation q=W_q x_K and k_j=W_k x_j is exact conditional on orthonormal token inputs when the projection matrices have independent Gaussian rows. Treating distinct finite-width learned token vectors as orthonormal is only the width-limit reading. The identification a_j=<dO_h,v_j> has the stated independent Gaussian law only as a width-limit reading using W_v and W_o independent of W_q and W_k; it is not an exact finite-width consequence.
+/-- For K>0, the centred projected-key spread has the exact deterministic decomposition S_q=sum_j||v_j||^2-||sum_j v_j||^2/K and hence 0<=S_q<=sum_j||v_j||^2. For L1 with scalar key gain gamma and eps_norm=0, rotational invariance gives E[v_j v_j^T]=gamma^2(I-P_q), so independence of the K keys evaluates the decomposition to E[S_q]=(K-1)(d-1)gamma^2; also ||v_j||^2<=d gamma^2 pointwise, hence S_q<=K d gamma^2. Lean proves the exact decomposition and bound; `gaussian_rms_direction_moment` proves the Gaussian matrix moment from the explicit product law. The displayed projected moment follows by contracting that matrix identity with the fixed projection I-P_q. The intended `attention_init_law` is: q, k_0, ..., k_(K-1) are independent N(0,s^2 I_d), s>0; a is N(0,sigma^2 I_K) and independent of (q,k); and, for W_v, u is N(0,sigma_u^2 I_d) and independent of (q,k). At network initialisation q=W_q x_K and k_j=W_k x_j is exact conditional on orthonormal token inputs when the projection matrices have independent Gaussian rows. Treating distinct finite-width learned token vectors as orthonormal is only the width-limit reading. The identification a_j=<dO_h,v_j> has the stated independent Gaussian law only as a width-limit reading using W_v and W_o independent of W_q and W_k; it is not an exact finite-width consequence.
     Used by: P0.3 A4 Gaussian projected-key spread. -/
 def attention_query_spread_identity : Prop :=
   ∀ (K d : ℕ) (v : Fin K → Fin d → ℝ), 0 < K →
     (∑ c, ∑ j, (v j c - (∑ i, v i c) / K) ^ 2) =
       (∑ j, ∑ c, v j c ^ 2) - (∑ c, (∑ j, v j c) ^ 2) / K ∧
     (∑ c, ∑ j, (v j c - (∑ i, v i c) / K) ^ 2) ≤ ∑ j, ∑ c, v j c ^ 2
+
+/-- Let z have the explicit product law of d independent N(0,v) coordinates, with d>0 and v>0. For the executed epsilon-zero RMS norm with scalar gain gamma, E[k_hat_c k_hat_c']=gamma^2 delta_cc'. Equivalently, E[k k^T/(||k||^2/d)]=I_d before applying the gain. This is the missing L1 rotational-invariance bridge: the proof uses the already-proved sign/permutation symmetry of Mathlib's product Gaussian, the pointwise RMS trace off the Gaussian-null origin, and no assumed moment conclusion. The intended `attention_init_law` is: q, k_0, ..., k_(K-1) are independent N(0,s^2 I_d), s>0; a is N(0,sigma^2 I_K) and independent of (q,k); and, for W_v, u is N(0,sigma_u^2 I_d) and independent of (q,k). At network initialisation q=W_q x_K and k_j=W_k x_j is exact conditional on orthonormal token inputs when the projection matrices have independent Gaussian rows. Treating distinct finite-width learned token vectors as orthonormal is only the width-limit reading. The identification a_j=<dO_h,v_j> has the stated independent Gaussian law only as a width-limit reading using W_v and W_o independent of W_q and W_k; it is not an exact finite-width consequence.
+    Used by: P0.3 A4/A5 rotational-invariance moment for epsilon-zero scalar q/k norm. -/
+def gaussian_rms_direction_moment_identity : Prop :=
+  ∀ (d : ℕ) (v : NNReal) (gamma : ℝ), 0 < d → 0 < v → ∀ c c' : Fin d,
+    (∫ z, Ops.rmsnormGain 0 (fun _ ↦ gamma) z c *
+        Ops.rmsnormGain 0 (fun _ ↦ gamma) z c'
+        ∂(Measure.pi fun _ : Fin d ↦ gaussianReal 0 v)) =
+      if c = c' then gamma ^ 2 else 0
 
 /-- If a spread event has probability at least beta, the bad-radius event has probability at most eta, and the conditional Gaussian small-ball contributes the factor c=(1-theta)^2/3 on their difference, then the resulting product-space event has probability at least c*(beta-eta). This is the union-bound arithmetic in A4. Substituting beta=(K-1)(d-1)/(2Kd-(K-1)(d-1)) and eta=s^2/R^2 gives pi_q from `attention_query_constants_positive`; positivity still requires eta<beta. Lean proves the assembly for arbitrary nonnegative masses, while `conditional_gaussian_matrix_small_ball` supplies c on the explicit product space. The intended `attention_init_law` is: q, k_0, ..., k_(K-1) are independent N(0,s^2 I_d), s>0; a is N(0,sigma^2 I_K) and independent of (q,k); and, for W_v, u is N(0,sigma_u^2 I_d) and independent of (q,k). At network initialisation q=W_q x_K and k_j=W_k x_j is exact conditional on orthonormal token inputs when the projection matrices have independent Gaussian rows. Treating distinct finite-width learned token vectors as orthonormal is only the width-limit reading. The identification a_j=<dO_h,v_j> has the stated independent Gaussian law only as a width-limit reading using W_v and W_o independent of W_q and W_k; it is not an exact finite-width consequence.
     Used by: P0.3 A4 reverse-Markov, radius-Markov, and conditional-small-ball assembly. -/
