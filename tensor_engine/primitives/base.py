@@ -55,6 +55,7 @@ from typing import TYPE_CHECKING, Any
 from ..assumptions import Stated
 from ..capture import Law
 from ..exponents import ONE, Mono
+from ..regime import ScaleComparison
 
 if TYPE_CHECKING:
     from ..graph import Op
@@ -64,12 +65,22 @@ Moments = tuple[float, float]       # (RMS, cross-position correlation rho) of a
 
 @dataclass(frozen=True)
 class RegimeRead:
-    """A primitive operand read against an O(1) reference scale: an input, or (``input_index`` None) the op's own
-    parameter, read at its init scale (its grown size if zero-init)."""
+    """A structural read of an input, or (``input_index`` None) the op's own parameter."""
     input_index: int | None
     what: str
     saturates: bool = True
     gain: Mono = ONE
+    assumes: tuple[Stated, ...] = ()
+
+
+@dataclass(frozen=True)
+class RelativeRegimeRead:
+    """A structural read expressed relative to another scale."""
+    comparison: ScaleComparison
+    what: str
+    saturates: bool = True
+    gain: Mono = ONE
+    assumes: tuple[Stated, ...] = ()
 
 
 class UnsupportedFirstStepError(NotImplementedError):
@@ -113,7 +124,7 @@ class Primitive:
         """Verified physical output axes, or None when this primitive has not established them."""
         return None
 
-    def regime_reads(self, op) -> tuple[RegimeRead, ...]:
+    def regime_reads(self, op) -> tuple[RegimeRead | RelativeRegimeRead, ...]:
         """Operand reads declared by this primitive variant."""
         return ()
 
