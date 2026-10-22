@@ -1,13 +1,14 @@
 """Alignment derived from the graph (Tensor Programs bookkeeping) vs the engine's configured defaults."""
 import subprocess
+from dataclasses import replace
 import sys
 
 import pytest
 
 from tensor_engine import ADAM, MUON, SGD, Assumptions, DerivationError, Graph, Mono, derive_for
-from tensor_engine.assumptions import BroadcastMean
+from tensor_engine.assumptions import BroadcastMean, GradientScale
 from tensor_engine.geometry import HYPERP
-from tensor_engine.solve import BROADCAST_MEAN_PREFIX
+from tensor_engine.solve import BROADCAST_MEAN_PREFIX, _evaluate
 from tensor_engine.onset import invariant_param_uses, onset, orders
 from tensor_engine.provenance import (change_coherence, coherence_disagreements, first_steps, init_coherence,
                                       init_provenance, broadcast_parameter_means,
@@ -44,7 +45,7 @@ def test_broadcast_parameter_means_are_per_use_data_statistics():
     bias = output.producer
     mean = means[bias.output.name]
     assert mean.exponent == Mono()
-    assert mean.statistic == f"mean loss-gradient contribution over copies at {bias.output.name}"
+    assert mean.statistic == f"training-time mean loss-gradient contribution over copies at {bias.output.name}"
 
 
 def test_shared_parameter_means_are_per_use_before_aggregation():
@@ -87,6 +88,36 @@ def test_broadcast_mean_override_inherits_the_named_statistic():
     assert "Theta(n^-1)" in stated.statement
 
 
+def test_init_gradients_drop_the_default_mean_but_keep_a_supplied_one():
+    graph = Graph()
+    copies, features = graph.dim("copies", width=1), graph.dim("features")
+    output = graph.bias(graph.input("x", (copies, features), encoding="dense"), "shifted", dims=(features,))
+    graph.loss(output)
+    bias = output.producer
+    init = Assumptions(gradient_scale=GradientScale.INIT)
+    default = derive_for(graph, ADAM, init).params[bias.param.name].grad
+    supplied = ((bias.output.name, BroadcastMean(Mono.of(width=1), "class prior")),)
+    kept = derive_for(graph, ADAM, replace(init, broadcast_means=supplied)).params[bias.param.name].grad
+    training = derive_for(graph, ADAM, Assumptions()).params[bias.param.name].grad
+    assert default == Mono.of(width="1/2")
+    assert kept == Mono.of(width=2)
+    assert training == Mono.of(width=1)
+
+
+def test_init_reading_of_a_resolved_training_derivation_matches_init_grads():
+    """`damping` re-reads a resolved derivation at init scale: the default mean must drop there too."""
+    graph = Graph()
+    copies, features = graph.dim("copies", width=1), graph.dim("features")
+    output = graph.bias(graph.input("x", (copies, features), encoding="dense"), "shifted", dims=(features,))
+    graph.loss(output)
+    name = output.producer.param.name
+    training = derive_for(graph, ADAM)
+    reread = _evaluate(graph, training.scales, replace(training.assumptions, gradient_scale=GradientScale.INIT),
+                       training.evaluated_factors)
+    direct = derive_for(graph, ADAM, Assumptions(gradient_scale=GradientScale.INIT))
+    assert reread.params[name].grad == direct.params[name].grad == Mono.of(width="1/2")
+
+
 def test_unknown_broadcast_mean_use_is_an_error():
     with pytest.raises(DerivationError, match="broadcast_means names no broadcast parameter use.*missing"):
         derive_for(mlp(depth=2), ADAM,
@@ -123,13 +154,13 @@ def test_key_indexed_softmax_bias_retains_broadcast_gradient():
     assert shifted.name not in invariant_param_uses(graph)
     mean = dict(broadcast_parameter_means(graph))[shifted.name]
     assert mean.exponent == Mono()
-    assert mean.statistic == "mean loss-gradient contribution over queries at key_shift"
+    assert mean.statistic == "training-time mean loss-gradient contribution over queries at key_shift"
 
     derivation = derive_for(graph, ADAM)
     assert derivation.params["key_bias"].grad == Mono.of(width=1)
     stated = {item.name: item.statement for item in derivation.param_stated["key_bias"]}
     assert stated[f"{BROADCAST_MEAN_PREFIX}{shifted.name}"] == (
-        "mean loss-gradient contribution over queries at key_shift is Theta(1); "
+        "training-time mean loss-gradient contribution over queries at key_shift is Theta(1); "
         "this loss/data statistic is not forced by graph structure"
     )
 

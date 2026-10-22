@@ -1248,7 +1248,8 @@ def _broadcast_param_stated(graph: Graph, assumptions: Assumptions) -> dict[str,
         mean = means.get(op.output.name)
         # an output as large as the parameter has no copies to sum over
         if (op.param is None or mean is None or mean.statistic is None
-                or op.output.size == op.param.fan_out):
+                or op.output.size == op.param.fan_out
+                or (mean.training_only and assumptions.gradient_scale == GradientScale.INIT)):
             continue
         value = "exactly zero" if mean.exponent is None else f"Theta({mean.exponent})"
         stated = Stated(f"{BROADCAST_MEAN_PREFIX}{op.output.name}",

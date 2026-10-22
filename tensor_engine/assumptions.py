@@ -147,10 +147,12 @@ class BroadcastMean:
     """Mean of one contribution to a broadcast parameter's summed gradient.
 
     ``exponent`` is relative to the contribution's O(1) scale. ``None`` is an exact zero; ``statistic`` names a
-    loss/data assumption that is reported with the affected parameter.
+    loss/data assumption that is reported with the affected parameter. ``training_only`` marks a graph-derived
+    mean that training builds: the initial-gradient reading (`GradientScale.INIT`) sees noise alone.
     """
     exponent: Mono | None
     statistic: str | None = None
+    training_only: bool = False
 
 
 def attained_divisors(names) -> Stated:

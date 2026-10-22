@@ -7,8 +7,8 @@ The full dated entries, newest first; kept verbatim. The summary of current beli
 
 Broadcast gradients combine a per-use structural-zero or stated mean with their noise term before shared uses are
 aggregated, and the summed gradient is the larger of the mean and noise terms (the old training reading kept the mean
-term alone). Nonzero means remain explicit loss/data assumptions. For the q/k-norm gains, shared across heads, the noise
-term dominates: lr L -> L n^(-1/2), wd L^-1 -> L^-1 n^(1/2), and the init/training damping mismatch of 2026-10-10 is gone.
+term alone). Nonzero means remain explicit loss/data assumptions; the default Theta(1) mean is a training-time
+statement, so `init_grads` reads the noise term alone unless the user supplies a mean. No golden row changes.
 
 ## 2026-10-16 — mHC Sinkhorn reads are unknown under the copy-deviation rules
 

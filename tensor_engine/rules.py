@@ -298,7 +298,7 @@ def _pick(terms: list, a: "Assumptions", op: Op):
         raise DerivationError(f"{op.kind} op {op.output.name!r}, parameter {op.param.name!r}: "
                               "broadcast gradient mean was not resolved")
     mean = means[op.output.name]
-    if mean.exponent is None:
+    if mean.exponent is None or (mean.training_only and a.gradient_scale == GradientScale.INIT):
         return terms[1]
     return (terms[0] + mean.exponent).max(terms[1])
 

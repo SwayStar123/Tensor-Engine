@@ -616,7 +616,7 @@ def broadcast_parameter_means(graph: Graph):
             mean = BroadcastMean(None)
         else:
             axes = sorted(d.name for d in op.output.dims if d not in p.out_dims + p.in_dims)
-            statistic = f"mean loss-gradient contribution over {', '.join(axes) or 'broadcast copies'} at {op.output.name}"
-            mean = BroadcastMean(Mono(), statistic)
+            statistic = f"training-time mean loss-gradient contribution over {', '.join(axes) or 'broadcast copies'} at {op.output.name}"
+            mean = BroadcastMean(Mono(), statistic, training_only=True)
         out.append((op.output.name, mean))
     return out
