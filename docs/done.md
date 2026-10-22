@@ -1,4 +1,8 @@
 # Done
+- **P0.10.1(e) router-gradient measurement (2026-10-22).** Adam and Muon on the traced `EngineOptimizer` joint ray
+  leave the finite-width routed score sum consistent with its calibrated shuffled-coordinate null; an aligned control
+  fires.
+
 - **P0.5 mHC executed Sinkhorn bounds (2026-10-15, PR #22).** The engine carries simultaneous-axis Sinkhorn copy
   symmetry, derives and exports its inverse-composed-depth epsilon, and uses either that exponent or the
   width-constant positive-epsilon exponent in fixed-size copy propagation while rejecting conflicting consumers. Lean

@@ -3,6 +3,18 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-22 — Trained router score sums remain at their shuffled-alignment null
+
+On the shipped traced-module and `EngineOptimizer` path, a top-2 MoE with expert count equal to width took seven
+optimizer updates before an eighth backward at widths 8, 12, 16 and 24 (three seeds, 32 positions per step). The RMS
+routed score-VJP inner sum `sum_j g_j (v_ej - u_j)` had log-log slope -0.212 under Adam and -0.221 under Muon. Sixteen independent
+coordinate permutations inside every selected token-expert pair gave slopes -0.150 and -0.331, so the paired
+actual/null contrasts were -0.062 and +0.109, inside their calibrated 95% null intervals [-0.109, +0.116] and
+[-0.175, +0.170]. Their per-width ratios stayed near one (Adam 1.13, 1.11, 1.01, 1.10; Muon 1.00, 0.95, 0.94, 1.13).
+A deliberately fully aligned positive control divided by its shuffled null had slopes +0.461 and +0.507, outside
+those intervals, so the detector resolves the predicted +1/2 separation at these sizes. These finite trained runs are
+consistent with the shuffled-alignment null and do not support the asymptotic router degeneracy's aligned premise.
+
 ## 2026-10-16 — mHC Sinkhorn reads are unknown under the copy-deviation rules
 
 With the mixing contracting the streams' deviation, the mixing-logit gate and bias carry no depth exponent, so the
