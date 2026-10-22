@@ -394,6 +394,27 @@ ADAM_BATCH_DEDUP = Claim(
 """),
 )
 
+ADAM_BATCH_DEDUP_QUANTITIES = Claim(
+    name="adam_batch_dedup_quantities",
+    used_by="the remaining repeated-batch empirical-average corollary",
+    statement=("Exact, every width and network state: under `Dedup c c' σ`, if a repeated sample's loss derivative "
+               "equals its distinct class loss derivative, all five quantities selected by `adam_batch_limit` "
+               "(h1, act(h1), h2, v and delta2) agree coordinatewise. This closes the finite-width identification "
+               "needed for empirical averages; lifting averages evaluated at several training times through the "
+               "Gaussian-family restriction remains open."),
+    terms=(),
+    lean_identity=_l("""
+∀ {d n : ℕ} (c c' : §Cfg d) (σ : ℕ → ℕ), §Dedup c c' σ → ∀ (S : §Net n d) (b : ℕ), b < c.B →
+  c'.dl (σ b) = c.dl b → ∀ (k : Fin 5) (i : Fin n),
+  ![§bH1 S.U (c'.xs (σ b)) i, c'.act (§bH1 S.U (c'.xs (σ b)) i),
+    §bH2 c'.act S.W S.U (c'.xs (σ b)) i, S.v i,
+    §bDelta2 c'.act c'.dact (c'.dl (σ b)) S.W S.U S.v (c'.xs (σ b)) i] k =
+  ![§bH1 S.U (c.xs b) i, c.act (§bH1 S.U (c.xs b) i),
+    §bH2 c.act S.W S.U (c.xs b) i, S.v i,
+    §bDelta2 c.act c.dact (c.dl b) S.W S.U S.v (c.xs b) i] k
+"""),
+)
+
 _CP = "(§tanhCfg B' hB' ys xs η β₁ β₂ e0)"
 _CM = "(§tanhCfg (m * B') (Nat.mul_pos hm hB') (fun b => ys (b / m)) (fun b => xs (b / m)) η β₁ β₂ e0)"
 
@@ -435,6 +456,7 @@ ADAM_BATCH_TANH_REPEATED = Claim(
 
 CLAIMS: tuple[Claim, ...] = (ADAM_BATCH_GRADIENT, ADAM_BATCH_EXECUTED, ADAM_BATCH_OUTER_CONSISTENT, ADAM_BATCH_LIMIT,
                              ADAM_BATCH_PIVOTS, ADAM_BATCH_TANH_LOGISTIC, ADAM_BATCH_DIAG_PIVOTS, ADAM_BATCH_TANH_DIAG,
-                             ADAM_BATCH_GRAM_PIVOTS, ADAM_BATCH_TANH_GRAM, ADAM_BATCH_DEDUP, ADAM_BATCH_TANH_REPEATED)
+                             ADAM_BATCH_GRAM_PIVOTS, ADAM_BATCH_TANH_GRAM, ADAM_BATCH_DEDUP,
+                             ADAM_BATCH_DEDUP_QUANTITIES, ADAM_BATCH_TANH_REPEATED)
 
 __all__ = claim_exports(globals())

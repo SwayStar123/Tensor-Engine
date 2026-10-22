@@ -154,6 +154,18 @@ lemma Dedup.out_eq (S : Net n d) {b : ℕ} (hb : b < c.B) :
     bOut c'.act S.W S.U S.v (c'.xs (σ b)) = bOut c.act S.W S.U S.v (c.xs b) := by
   rw [h.act, h.xs b hb]
 
+/-- Every selectable trained quantity agrees on a sample and its deduplicated class when the network state agrees. -/
+lemma Dedup.netQState_eq (S : Net n d) {b : ℕ} (hb : b < c.B) (hdl : c'.dl (σ b) = c.dl b)
+    (k : Fin 5) (i : Fin n) :
+    ![bH1 S.U (c'.xs (σ b)) i, c'.act (bH1 S.U (c'.xs (σ b)) i),
+      bH2 c'.act S.W S.U (c'.xs (σ b)) i, S.v i,
+      bDelta2 c'.act c'.dact (c'.dl (σ b)) S.W S.U S.v (c'.xs (σ b)) i] k =
+    ![bH1 S.U (c.xs b) i, c.act (bH1 S.U (c.xs b) i),
+      bH2 c.act S.W S.U (c.xs b) i, S.v i,
+      bDelta2 c.act c.dact (c.dl b) S.W S.U S.v (c.xs b) i] k := by
+  have hx := h.xs b hb
+  fin_cases k <;> simp [h.act, h.dact, hx, hdl]
+
 end Run
 
 /-! ### The initial network does not depend on the batch -/
