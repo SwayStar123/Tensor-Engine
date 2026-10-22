@@ -151,3 +151,14 @@ Compared `docs/research/*.md` for this paper (grep for "Małaśnicki", "Malanick
 - **No dedicated research note.** There is no `docs/research/` note for this paper. It is referenced only in passing: `docs/research/lr_large_scale.md:33` ("Width init per Malanicki et al. for MoE; everything else per Complete(d)P"). The surname is spelled "Malanicki" there; the paper's first author is "Jan Małaśnicki" [L:76]. That note does not say which rule "per Malanicki et al." means; the rule in this paper is the Table 1 $\mu$P column: expert init var $1/d_\text{input}$, LR $1/d_\text{input}$; router init var $1.0$, multiplier $1/d_\text{input}$, LR $1.0$ [L:203-204].
 - **Router rule vs `docs/research/complete_mue.md`.** The Complete-muE note records the router readout as ordinary backbone $\mu$P with init std $\rho_d^{-1/2}$ and LR $\rho_d^{-1}$ (hidden-layer entries) [docs/research/complete_mue.md:29, 69, 144]. This paper's $\mu$P for MoE classifies the router as an *output weight*: init var $1.0$, multiplier $1/d_\text{input}$, LR $1.0$ (Table 1, [L:204], derived at [L:408]). Transcriber's arithmetic (not in either paper): the two rules give the same size of logit change per Adam step (effective weight LR $1/d_\text{input}$ in both) but different logits at initialization, about $d^{-1/2}$ for the output-weight rule (init std $1/d_\text{input}$ on the effective weight) against $\Theta(1)$ for the hidden-weight rule (init std $d^{-1/2}$). This is a disagreement between the two papers about the same layer; our note does not mention it. See also `docs/papers/complete_mue.md` 9a-3.
 - **Scope vs `docs/research/complete_mue.md:148-150`.** That note says a large-scale LR paper "used Malanicki et al. MoE init and did not use an active-width/route-scale rule". Consistent with this paper: it has no route scale or active-width rule (the router output is $\text{top-}k(\text{softmax})$ with no scaling factor, $k$ fixed [L:242, L:220]).
+
+## Literal TeX excerpts
+
+Verbatim lines of the TeX source (runs of spaces collapsed, blank and rule lines omitted); `% [prefix:N]` is the source line number, not TeX. Cells are `&`-separated. `tests/references.py` points every sourced value here.
+
+`mup_moe/iclr2026_conference.tex`:
+
+```tex
+\textbf{Component} & \textbf{Init. Var.} & \textbf{Multiplier} & \textbf{LR (Adam)} \\ % [L:196]
+Router (MoE) & \textcolor{gray}{$1/d_\text{input}$} \textcolor{gray}{$|$} \textcolor{darkgreen}{$1.0$} & \textcolor{gray}{$1.0$} \textcolor{gray}{$|$} \textcolor{darkgreen}{$1/d_\text{input}$} & \textcolor{gray}{$1.0$} \\ % [L:204]
+```
