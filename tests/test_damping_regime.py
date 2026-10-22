@@ -7,6 +7,7 @@ import pytest
 import torch
 
 from experiments import damping_regime
+from experiments import unit_scores_widths
 from experiments._context import default_dtype
 from tensor_engine import torch_ops
 from tensor_engine.errors import ScaleTooComplex
@@ -14,6 +15,158 @@ from tensor_engine.exponents import Mono
 
 
 RS = np.array([1.0, 2.0, 4.0])
+
+
+def test_innovation_ratio_has_a_proportional_null_and_detects_a_built_direction():
+    retained = torch.tensor([1.0, -2.0, 3.0])
+    null_ratio, threshold, null_detected = damping_regime.calibrated_innovation(4 * retained, retained)
+    built_ratio, built_threshold, built_detected = damping_regime.calibrated_innovation(
+        4 * retained + torch.tensor([2.0, 1.0, 0.0]), retained)
+
+    assert null_ratio <= threshold
+    assert not null_detected
+    assert built_ratio > built_threshold
+    assert built_detected
+
+
+def test_calibrated_innovation_marks_zero_retained_energy_undefined():
+    assert damping_regime.calibrated_innovation(torch.ones(3), torch.zeros(3)) == (
+        None, None, damping_regime.NOT_EVALUATED)
+    assert damping_regime.calibrated_innovation(torch.zeros(3), torch.zeros(3)) == (
+        None, None, damping_regime.NOT_EVALUATED)
+
+
+def test_calibrated_innovation_marks_a_zero_current_gradient_undefined():
+    result = damping_regime.calibrated_innovation(torch.zeros(3), torch.ones(3))
+
+    assert result == (None, None, damping_regime.NOT_EVALUATED)
+    assert damping_regime.innovation_ratio(torch.zeros(3), torch.ones(3)) is None
+
+
+def test_zero_innovation_gradient_still_validates_tensor_metadata():
+    with pytest.raises(ValueError, match="matching gradient and retained tensors"):
+        damping_regime.calibrated_innovation(torch.zeros(2), torch.ones(3))
+
+
+def test_run_emits_calibrated_innovation_decisions():
+    case = damping_regime.CASES["attention"]()
+    derivation = damping_regime.derive_for(case.graph, damping_regime.ADAM)
+    rules = damping_regime.parameterize(derivation, damping_regime.ADAM)
+
+    result = damping_regime.run(case, derivation, rules, damping_regime.ADAM, 1, 0, 2, 0.02, 1.0)
+
+    assert result["innovation:W_q"][0] <= result["innovation_threshold:W_q"][0]
+    assert result["innovation_detected:W_q"][0] is False
+    assert result["innovation:W_q"][1] > result["innovation_threshold:W_q"][1]
+    assert result["innovation_detected:W_q"][1] is True
+    group_names = [group["name"] for group in damping_regime.param_groups(
+        damping_regime.GraphModel(case.graph, derivation, rules,
+                                  damping_regime.Shape(case.base, {"width": 1.0}, case.depth)),
+        0.02, 1.0, optimizer=damping_regime.ADAM)]
+    for name in group_names:
+        assert np.isfinite(result[f"group_ratio:{name}"][0])
+        assert result[f"group_regime:{name}"][0] in ("epsilon", "gradient", "boundary")
+
+
+def test_run_does_not_evaluate_a_zero_first_gradient(monkeypatch):
+    case = damping_regime.CASES["attention"]()
+    derivation = damping_regime.derive_for(case.graph, damping_regime.ADAM)
+    rules = damping_regime.parameterize(derivation, damping_regime.ADAM)
+    monkeypatch.setattr(damping_regime, "loss_fn", lambda logits, targets: logits[0].sum() * 0)
+
+    result = damping_regime.run(case, derivation, rules, damping_regime.ADAM, 1, 0, 1, 0.02, 1.0)
+
+    assert result["innovation:W_q"] == [None]
+    assert result["innovation_threshold:W_q"] == [None]
+    assert result["innovation_detected:W_q"] == [damping_regime.NOT_EVALUATED]
+
+
+def test_damping_observer_bias_corrects_each_active_moment_at_its_own_age():
+    first = torch.nn.Parameter(torch.zeros(2))
+    second = torch.nn.Parameter(torch.zeros(2))
+    observer = damping_regime.DampingObserver()
+    optimizer = damping_regime.EngineOptimizer(
+        [{"params": [first, second], "lr": 0.1, "eps": 2.0, "direction": "adam", "name": "pair"}],
+        betas=(0.5, 0.75),
+    )
+    optimizer.register_step_post_hook(observer)
+    first.grad = torch.tensor([3.0, 4.0])
+    optimizer.step()
+    optimizer.param_groups[0]["betas"] = (0.5, 0.25)
+    first.grad = torch.tensor([1.0, 2.0])
+    second.grad = torch.tensor([8.0, 4.0])
+    optimizer.step()
+
+    ratio, entries = observer.latest[id(optimizer.param_groups[0])]
+    corrected = sum((optimizer.state[p]["v"].double() /
+                     (1 - optimizer.state[p]["v_beta_product"])).sum().item() for p in (first, second))
+    assert ratio == pytest.approx((corrected / 4) ** 0.5 / 2)
+    assert entries == 4
+    assert [optimizer.state[first]["t"], optimizer.state[second]["t"]] == [2, 1]
+
+
+def test_damping_observer_requires_executed_bias_correction():
+    group = {"name": "weight", "transform": damping_regime.ADAM.transform, "eps": 1.0}
+    with pytest.raises(RuntimeError, match="executed moment states"):
+        damping_regime.DampingObserver().observe(group, [{"v": torch.ones(2), "t": 1}])
+
+
+def test_damping_observer_records_an_inactive_group():
+    active = torch.nn.Parameter(torch.zeros(2))
+    inactive = torch.nn.Parameter(torch.zeros(2))
+    observer = unit_scores_widths.DampingHistory()
+    optimizer = damping_regime.EngineOptimizer([
+        {"params": [active], "lr": 0.1, "eps": 2.0, "direction": "adam", "name": "active"},
+        {"params": [inactive], "lr": 0.1, "eps": 2.0, "direction": "adam", "name": "inactive"},
+    ])
+    optimizer.register_step_post_hook(observer)
+    active.grad = torch.ones(2)
+
+    optimizer.step()
+
+    assert observer.history["inactive"] == [{"ratio": None, "regime": "inactive"}]
+    first_active = observer.history["active"][0]
+    assert first_active["ratio"] == pytest.approx(0.5)
+    assert first_active["regime"] == "epsilon"
+
+    active.grad = None
+    inactive.grad = torch.ones(2)
+    optimizer.step()
+
+    assert observer.latest[id(optimizer.param_groups[0])] is None
+    assert observer.history["active"][1] == {"ratio": None, "regime": "inactive"}
+    second_active = observer.history["inactive"][1]
+    assert second_active["ratio"] == pytest.approx(0.5)
+    assert second_active["regime"] == "epsilon"
+
+
+def test_unit_scores_adam_result_records_every_named_group_and_step(monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+
+    assert unit_scores_widths.main([
+        "--opt", "adam", "--ratios", "1", "--steps", "2", "--seeds", "1", "--eps", "1",
+    ]) is None
+
+    result = json.loads(next((tmp_path / "results").glob("unit_scores_widths_adam_*.json")).read_text())
+    damping = result["runs"]["1.0"][0]["damping"]
+    graph = unit_scores_widths.unit(lambda: unit_scores_widths.attention_graph(scale_heads=False), "scores")()
+    optimizer, derivation, rules = unit_scores_widths.rules_for("adam", graph, False)
+    model = damping_regime.GraphModel(graph, derivation, rules, damping_regime.Shape(
+        unit_scores_widths.BASE, damping_regime._Ones({"width": 1.0}), {}))
+    expected = [group["name"] for group in damping_regime.param_groups(
+        model, unit_scores_widths.LR["adam"], 1.0, optimizer=optimizer)]
+    for name in expected:
+        observations = damping[name]
+        assert [observation["regime"] for observation in observations] == [
+            "epsilon" if observation["ratio"] < 1 else
+            "gradient" if observation["ratio"] > 1 else "boundary"
+            for observation in observations
+        ]
+        assert np.isfinite(observations[0]["ratio"]), name
+        assert np.isfinite(observations[1]["ratio"]), name
+    assert result["configuration"] == {
+        "optimizer": "adam", "naive": False, "eps": 1.0, "steps": 2, "seeds": 1, "ratios": [1.0],
+    }
 
 
 def _runs(**series):
@@ -140,7 +293,17 @@ def test_registered_cli_exercises_real_case_and_optimizer_wiring(
     assert f"  {expected_outcome} {prediction}:" in output
     if expected_outcome != "NOT_EVALUATED":
         assert "needs step" not in output
-    assert set(json.loads(result.read_text())["registered"]) == {prediction}
+    persisted = json.loads(result.read_text())
+    assert set(persisted["registered"]) == {prediction}
+    sample = persisted["runs"][str(float(ratios[0]))][0]
+    ratio_keys = {key for key in sample if key.startswith("group_ratio:")}
+    regime_keys = {key for key in sample if key.startswith("group_regime:")}
+    assert {key.replace("group_ratio:", "group_regime:") for key in ratio_keys} == regime_keys
+    for key in ratio_keys:
+        regimes = sample[key.replace("group_ratio:", "group_regime:")]
+        assert all(np.isfinite(sample[key]))
+        assert regimes == ["epsilon" if ratio < 1 else "gradient" if ratio > 1 else "boundary"
+                           for ratio in sample[key]]
 
 
 @pytest.mark.slow

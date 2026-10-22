@@ -12,15 +12,20 @@ for a ladder of width ratios r and several seeds, and fits the slope of log RMS(
 from __future__ import annotations
 
 import argparse
+import json
 import math
+import os
 
 import numpy as np
 import torch
 
 from tensor_engine import ADAM, SGD, derive_for, parameterize
-from tensor_engine.tp.finite import finite_trace, rms
+from tensor_engine.tp.finite import _Ones, rms
 from tensor_engine.tp.program import LimitModel
+from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
+from tensor_engine.torch_optim import EngineOptimizer
 from experiments._context import default_dtype
+from experiments.damping_observation import DampingHistory
 from tests.tp_models import attention_graph, unit
 
 OPTS = {"sgd": SGD, "adam": ADAM}
@@ -57,8 +62,29 @@ def score_stats(values, steps):
             [rms(values[t][("scores", 0)] - values[t - 1][("scores", 0)]) for t in range(1, steps + 1)])
 
 
+def finite_run(graph, derivation, rules, optimizer, ratio, seed, steps, lr, eps, tokens, targets):
+    observer = DampingHistory() if optimizer == ADAM else None
+    torch.manual_seed(seed)
+    model = GraphModel(graph, derivation, rules, Shape(BASE, _Ones({"width": float(ratio)}), {}))
+    opt = EngineOptimizer(param_groups(model, lr, eps, optimizer=optimizer), betas=(0.9, 0.99), momentum=0.95)
+    if observer is not None:
+        opt.register_step_post_hook(observer)
+    values = []
+    for step in range(steps + 1):
+        logits, record = model(tokens, record=True)
+        values.append({(name, i): x.detach().clone() for name, tensors in record.items()
+                       for i, x in enumerate(tensors)})
+        if step == steps:
+            break
+        opt.zero_grad()
+        loss_fn(logits, targets).backward()
+        opt.step()
+    return {"scores": score_stats(values, steps),
+            "damping": {} if observer is None else observer.history}
+
+
 @default_dtype(torch.float64)
-def main():
+def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--opt", default="sgd", choices=list(OPTS))
     ap.add_argument("--ratios", type=float, nargs="+", default=[1, 4, 16, 64])
@@ -67,7 +93,7 @@ def main():
     ap.add_argument("--naive", action="store_true")
     ap.add_argument("--eps", type=float, default=1e-12, help="base epsilon of Adam (the engine's rules scale it per parameter)")
     ap.add_argument("--limit", action="store_true", help="also run the infinite-width limit (slow)")
-    args = ap.parse_args()
+    args = ap.parse_args(argv)
     g = unit(lambda: attention_graph(scale_heads=False), "scores")()
     o, d, rules = rules_for(args.opt, g, args.naive)
     for k in ("W_q", "W_k"):
@@ -78,12 +104,11 @@ def main():
     for r in args.ratios:
         runs = []
         for s in range(args.seeds):
-            f = finite_trace(g, d, rules, o, BASE, {"width": float(r)}, tokens, targets, steps, base_lr=LR[args.opt],
-                             base_eps=args.eps, seed=s)
-            runs.append(score_stats(f["values"], steps))
-        table[r] = np.array(runs)
+            runs.append(finite_run(g, d, rules, o, r, s, steps, LR[args.opt], args.eps, tokens, targets))
+        table[r] = runs
     print(f"\nscores: RMS at steps 0..{steps} | RMS of the change since init at steps 1..{steps} (mean over {args.seeds} seeds)")
-    for r, a in table.items():
+    for r, runs in table.items():
+        a = np.array([run["scores"] for run in runs])
         m, sd = a.mean(0), a.std(0)
         print(f"  r={r:<5g} RMS " + " ".join(f"{x:7.3f}" for x in m[:steps + 1]) + "  |  change " +
               " ".join(f"{x:7.4f}+-{y:.4f}" for x, y in zip(m[steps + 1:2 * steps + 1], sd[steps + 1:2 * steps + 1]))
@@ -91,8 +116,17 @@ def main():
     rs = np.array(list(table))
     print("\nslope d log(change) / d log r between the first and last width, per step:")
     for t in range(steps):
-        ch = np.array([table[r].mean(0)[steps + 1 + t] for r in rs])
-        print(f"  step {t + 1}: {np.log(ch[-1] / ch[0]) / np.log(rs[-1] / rs[0]):+.3f}   (values {np.round(ch, 4).tolist()})")
+        ch = np.array([np.array([run["scores"] for run in table[r]]).mean(0)[steps + 1 + t] for r in rs])
+        slope = np.log(ch[-1] / ch[0]) / np.log(rs[-1] / rs[0]) if len(rs) > 1 else float("nan")
+        print(f"  step {t + 1}: {slope:+.3f}   (values {np.round(ch, 4).tolist()})")
+    if args.opt == "adam":
+        os.makedirs("results", exist_ok=True)
+        tag = (f"r{args.ratios[0]:g}-{args.ratios[-1]:g}_k{steps}_s{args.seeds}_eps{args.eps:g}" +
+               ("_naive" if args.naive else ""))
+        with open(f"results/unit_scores_widths_adam_{tag}.json", "w") as f:
+            json.dump({"configuration": {"optimizer": args.opt, "naive": args.naive, "eps": args.eps,
+                                         "steps": steps, "seeds": args.seeds, "ratios": args.ratios},
+                       "runs": {str(r): runs for r, runs in table.items()}}, f)
     if args.limit:
         lim = LimitModel(g, d, rules, o, BASE, {}, base_lr=LR[args.opt], virtual=128, sample=512, seed=0).train(
             tokens, targets, steps)
