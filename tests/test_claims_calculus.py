@@ -15,6 +15,7 @@ import torch
 from tensor_engine import Mono, calculus
 from tensor_engine.exponents import Envelope
 from tensor_engine.calculus import Elementwise, Grafted, Identity, Kronecker, Orthogonal, Rotated
+from tensor_engine.newton_schulz import newton_schulz_linear_at_growth
 from tensor_engine.claims import (ADAM_DAMPING, ADAM_STEP_BOUND, AREAS, FLAT_SINGULAR_VALUE, GRAFT_NORM,
                                   GRAM_EIGENVALUE, KRONECKER_DAMPING, KRONECKER_RANK_ONE, KRONECKER_SINGULAR_MAP,
                                   ORTHOGONAL_DAMPING, RANK_ONE_FROBENIUS, ROTATED_DAMPING, ROTATED_RANK_ONE, SGD_MOMENTUM,
@@ -78,8 +79,11 @@ def test_orthogonal_entries_and_eps(g, fans):
     frob = _scalar(RANK_ONE_FROBENIUS, entry=g, fan_in=fi, fan_out=fo)
     assert frob == g + (fi + fo) / 2
     assert Orthogonal().eps(g, fi, fo) == _scalar(ORTHOGONAL_DAMPING, frob=frob) == frob
-    assert Orthogonal().entry(g, fi, fo) == _scalar(SPECTRAL_ENTRY_SCALE, sing=ONE, rank=fi.min(fo), fan_in=fi,
-                                                    fan_out=fo) == -fi.max(fo) / 2        # flat over r = min
+    rank = fi.min(fo)
+    growth = rank.at({axis: Fraction(1) for axis in rank.axes})
+    singular = -rank / 2 if newton_schulz_linear_at_growth(growth) else ONE
+    expected = _scalar(SPECTRAL_ENTRY_SCALE, sing=singular, rank=rank, fan_in=fi, fan_out=fo)
+    assert Orthogonal().entry(g, fi, fo) == expected
     assert Orthogonal(rank="one").entry(g, fi, fo) == _scalar(SPECTRAL_ENTRY_SCALE, sing=ONE, rank=ONE, fan_in=fi,
                                                               fan_out=fo) == -(fi + fo) / 2
 
@@ -111,7 +115,9 @@ def test_rotated_and_grafted_entries_and_eps(g, fans):
     fi, fo = fans
     assert Rotated(True, True).entry(g, fi, fo) == _scalar(SPECTRAL_ENTRY_SCALE, sing=ONE, rank=ONE, fan_in=fi,
                                                            fan_out=fo)
-    assert Rotated(True, True, rank="full").entry(g, fi, fo) == Orthogonal().entry(g, fi, fo)
+    full_rank = fi.min(fo)
+    assert Rotated(True, True, rank="full").entry(g, fi, fo) == _scalar(
+        SPECTRAL_ENTRY_SCALE, sing=ONE, rank=full_rank, fan_in=fi, fan_out=fo)
     for norm, direction in ((Elementwise(), Kronecker()), (Identity(), Orthogonal()), (Elementwise(), Rotated())):
         graft = Grafted(norm, direction)
         assert graft.entry(g, fi, fo) == _scalar(GRAFT_NORM, norm_entry=norm.entry(g, fi, fo))
@@ -412,8 +418,7 @@ def test_rotated_eps_comes_from_its_claim(monkeypatch):
 # needs rule integration
 @pytest.mark.parametrize("g,fans", list(itertools.product(GRADS, FANS)))
 def test_orthogonal_rank_cap(g, fans):
-    """R = 1 is the rank-one entry, R >= the fans the full one, in between the claim at rank R; R on an axis of its own
-    (unordered with the fans) gives the min of the two readings, an Envelope."""
+    """R = 1 is rank-one, a slow-growing R stays saturated, and a reachable growing R becomes linear."""
     fi, fo = fans
     assert Orthogonal(rank=ONE).entry(g, fi, fo) == Orthogonal(rank="one").entry(g, fi, fo)
     assert Orthogonal(rank=fi.max(fo) * 2).entry(g, fi, fo) == Orthogonal().entry(g, fi, fo)
@@ -424,6 +429,9 @@ def test_orthogonal_rank_cap(g, fans):
     entry = Orthogonal(rank=own).entry(g, fi, fo)
     if fi.min(fo) == ONE:
         assert entry == Orthogonal(rank="one").entry(g, fi, fo)
+    elif newton_schulz_linear_at_growth(fi.min(fo).min(own).at(
+            {axis: Fraction(1) for axis in fi.axes | fo.axes | own.axes})):
+        assert entry == -(fi + fo) / 2
     else:
         assert isinstance(entry, Envelope) and entry.kind == "min"
         assert set(entry.terms) == {_scalar(SPECTRAL_ENTRY_SCALE, sing=ONE, rank=r, fan_in=fi, fan_out=fo)

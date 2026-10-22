@@ -16,9 +16,25 @@ n = lambda p: Mono.of(width=p)  # noqa: E731
 MATRICES = ("W_in", "W_h1", "W_out")
 
 
+def test_fixed_step_muon_crosses_to_linear_order_on_a_growing_flat_rank():
+    """Frobenius-normalised flat singular values eventually remain linear under a fixed iteration count."""
+    import math
+
+    from tensor_engine.newton_schulz import (newton_schulz_crossover_rank, newton_schulz_polynomial)
+
+    ranks = [10 ** k for k in range(8, 13)]
+    rms_entries = [newton_schulz_polynomial(1 / math.sqrt(rank)) / math.sqrt(rank) for rank in ranks]
+    slopes = [math.log(y / x) / math.log(10) for x, y in zip(rms_entries, rms_entries[1:])]
+    assert newton_schulz_crossover_rank() < ranks[0]
+    assert slopes == pytest.approx([-1.0] * len(slopes), abs=2e-3)
+    assert Orthogonal().entry(Mono(), n(1), n(1)) == n(-1)
+    assert Orthogonal(rank=n(Fraction(1, 2))).entry(Mono(), n(1), n(1)) == n(Fraction(-3, 4))
+
+
 def test_chains_give_the_classic_closed_forms():
     """The rules the hand-written SGD / Adam / Muon classes encoded, now derived by chains (muP gauge,
-    multiplier 1): Adam lr = mu, eps = grad; SGD lr = mu - grad; Muon (matrices) lr = mu + max(fi, fo)/2
+    multiplier 1): Adam lr = mu, eps = grad; SGD lr = mu - grad; fixed-step Muon (matrices) lr =
+    mu + (fi + fo)/2
     with Adam for vectors; Lion as Adam with no eps anywhere."""
     for graph in (mlp(), deep_transformer()):
         for opt in (SGD, ADAM, MUON, LION):
@@ -27,7 +43,7 @@ def test_chains_give_the_classic_closed_forms():
             for name, r in d.params.items():
                 fi, fo, matrix = r.param.fan_in, r.param.fan_out, r.param.is_matrix
                 lr = {"sgd": r.mu - r.grad, "adam": r.mu, "lion": r.mu,
-                      "muon": r.mu + fi.max(fo) / 2 if matrix else r.mu}[opt.name]
+                      "muon": r.mu + (fi + fo) / 2 if matrix else r.mu}[opt.name]
                 eps = {"sgd": None, "adam": r.grad, "lion": None,
                        "muon": r.grad + (fi + fo) / 2 if matrix else r.grad}[opt.name]
                 assert rules[name].lr == lr, (opt.name, name)
@@ -519,8 +535,10 @@ def test_executed_transforms_come_from_the_transform_classes():
                                                                                    "muon_rms", "balanced")
     assert all(t.executable for t in executed_transforms())
     assert Grafted(Elementwise(), Orthogonal(rank="one")).cap == Mono()
-    capped = Chain(Grafted(Elementwise(), Orthogonal(rank=n(1))))
-    assert capped.rank_for(mlp().params["W_h1"], None) == n(1)
+    linear = Chain(Grafted(Elementwise(), Orthogonal(rank=n(1))))
+    assert linear.rank_for(mlp().params["W_h1"], None) is None
+    unreached = Chain(Grafted(Elementwise(), Orthogonal(rank=n(Fraction(1, 2)))))
+    assert unreached.rank_for(mlp().params["W_h1"], None) == n(Fraction(1, 2))
     assert Grafted(Elementwise(), Kronecker(0.5, 0.25)).transposed() == Grafted(Elementwise(), Kronecker(0.25, 0.5))
 
 

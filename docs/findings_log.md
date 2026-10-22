@@ -3,6 +3,25 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-22 — Fixed-step Newton–Schulz has a width crossover
+
+Frobenius normalisation makes the bulk singular values of a growing full-rank fixed-aspect-ratio matrix scale as
+rank^-1/2. For a fixed iteration count, the executed Newton–Schulz polynomial is linear below its lifting threshold,
+so sufficiently large widths retain that rank^-1/2 factor rather than reaching the polar-factor plateau. The engine
+now derives the crossover from that polynomial: it retains the linear order when the crossover is reachable
+and otherwise states the saturated regime. Thus the executed fixed-step full-rank square update is eventually width^-1,
+correcting the width^-1/2 prediction recorded in the fixed-sample finding below; `Structure.FLAT` describes only the
+saturated polar-like convention. Momentum does not impose an algebraic-rank horizon: after `t` steps with batch size
+`B` and positions `P`, rank is at most `t * B * P`.
+
+## 2026-10-22 — Fixed-sample TP Muon is not the FLAT convention
+
+For both an MLP and an attention block, the fixed-batch, fixed-position Tensor Programs limit gives Muon a fixed-rank
+update: its growing square-matrix entries scale as width^-1. The engine's default `rank="full"` uses
+`Structure.FLAT` and predicts width^-1/2 instead. `rank="one"` matches the TP update rows. This is a regime distinction,
+not an engine defect: real training may have batch times positions comparable to or larger than width, while the TP
+limit holds that count fixed. The unresolved choice of Muon's default remains with the user.
+
 ## 2026-10-16 — mHC Sinkhorn reads are unknown under the copy-deviation rules
 
 With the mixing contracting the streams' deviation, the mixing-logit gate and bias carry no depth exponent, so the

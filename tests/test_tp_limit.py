@@ -15,7 +15,7 @@ from tensor_engine.tp.finite import finite_trace, rms
 from tensor_engine.tp.gaussian import GaussianMatrix
 from tensor_engine.tp.program import LimitModel
 from tensor_engine.tp.series import Scalar
-from tensor_engine.tp.updates import adam_direction, newton_schulz_core
+from tensor_engine.tp.updates import adam_direction, muon_core, newton_schulz_core, take_unreached
 
 from tensor_engine.model_zoo.models import deep_transformer, mlp
 from .tp_models import attention_graph, executor_features, mlp_zero_readout, unit
@@ -171,6 +171,26 @@ def test_muon_core_is_newton_schulz_on_the_span():
     assert (full - core).norm() / full.norm() < 5e-3
 
 
+def test_muon_core_matches_executed_eps_dominated_asymptotics():
+    """The full update has the executed polynomial's linear order, without a copied gain constant."""
+    d = x = torch.eye(2, dtype=torch.float64)
+    core, exponent = muon_core(d, x, Fraction(-1), Fraction(0), torch.ones(2, dtype=torch.float64),
+                               1.0, 1.0, 0, 0, Scalar(1e-12))
+    assert exponent == 0
+    ratios = torch.tensor([1e18, 1e19, 1e20], dtype=torch.float64)
+    executed = torch.stack([
+        d @ newton_schulz_core(torch.eye(2, dtype=torch.float64) / r, d.T @ d, x.T @ x, 1e-12) @ x.T
+        for r in ratios
+    ])
+    predicted = torch.stack([d @ (core / r * float(r) ** exponent) @ x.T for r in ratios])
+    relative_error = (executed - predicted).flatten(1).norm(dim=1) / executed.flatten(1).norm(dim=1)
+    assert relative_error[-1] < relative_error[0]
+    rms = executed.square().mean(dim=(1, 2)).sqrt()
+    slopes = torch.log(rms[1:] / rms[:-1]) / math.log(10)
+    assert slopes.tolist() == pytest.approx([-1.0, -1.0], abs=1e-3)
+    assert take_unreached() == pytest.approx([math.sqrt(2) * 1e12])
+
+
 @pytest.mark.parametrize("opt, lr", [(SGD, 0.5), (ADAM, 0.02)], ids=["sgd", "adam"])
 def test_finite_width_converges_to_the_limit(opt, lr):
     """Feature and logit changes after 2 steps at width ratio 64 are within a few % of the limit."""
@@ -248,10 +268,14 @@ def test_engine_agrees_with_the_limit_on_mlps(opt):
     assert [str(r) for r in _bad(_verdicts(mlp(depth=3, act="tanh"), opt, MLP_BASE))] == []
 
 
-def test_muon_updates_are_finite_rank_in_the_limit():
-    """Engine (flat, rank ~ n): hidden update entries n^-1/2. TP (rank B*P): n^-1, same action on inputs."""
-    bad = _bad(_verdicts(mlp(depth=2), MUON, MLP_BASE))
-    assert {(r.quantity, r.name, r.engine, r.tp) for r in bad} == {("update", "W_h1", Fraction(-1, 2), Fraction(-1))}
+def test_fixed_step_muon_has_the_finite_rank_update_order_in_the_limit():
+    """The fixed-depth linear branch gives the hidden update the TP limit's n^-1 entry order."""
+    rows = _verdicts(mlp(depth=2), MUON, MLP_BASE)
+    assert {(r.step, r.engine, r.tp, r.verdict) for r in rows
+            if r.quantity == "update" and r.name == "W_h1"} == {
+        (1, Fraction(-1), Fraction(-1), "agree"),
+        (2, Fraction(-1), Fraction(-1), "agree"),
+    }
 
 
 def test_zero_init_readout_learns_features_from_step_two():
@@ -299,13 +323,38 @@ def test_shared_qk_scores_are_order_one_at_init():
 
 
 def test_muon_rank_one_regime_matches_the_limit():
-    """At fixed batch x positions the orthogonalised update has finite rank: Muon with R fixed agrees everywhere;
-    the default (R >= every fan) differs only in the hidden update entries."""
+    """At fixed batch x positions the orthogonalised update has finite rank; unrelated attention onset mismatches
+    remain explicit in the complete verdict."""
     from tensor_engine import Mono
     from tensor_engine.calculus import Chain, Orthogonal
     assert _bad(_verdicts(mlp(depth=2), Chain(Orthogonal(rank=Mono()), "muon"), MLP_BASE)) == []
-    bad = _bad(_verdicts(mlp(depth=2), MUON, MLP_BASE))
-    assert {(r.quantity, r.name, r.engine, r.tp) for r in bad} == {("update", "W_h1", Fraction(-1, 2), Fraction(-1))}
+    rows = _verdicts(mlp(depth=2), MUON, MLP_BASE)
+    assert {(r.step, r.engine, r.tp, r.verdict) for r in rows
+            if r.quantity == "update" and r.name == "W_h1"} == {
+        (1, Fraction(-1), Fraction(-1), "agree"),
+        (2, Fraction(-1), Fraction(-1), "agree"),
+    }
+
+    tokens, targets = _tf_data()
+    graph = attention_graph(scale_heads=False)
+    one = Chain(Orthogonal(rank=Mono()), "muon_rank_one")
+    rank_one_bad = _bad(_verdicts(graph, one, TF_BASE, {"stream": 2}, tokens, targets, steps=1))
+    assert {(r.quantity, r.name, r.step, r.engine, r.tp, r.verdict) for r in rank_one_bad} == {
+        ("delta", name, 1, Fraction(0), Fraction(-1, 2), "TP smaller; the engine predicts r^0 at this step")
+        for name in ("scores", "probs")
+    } | {
+        ("grad", name, 0, Fraction(-1), Fraction(-3, 2), "TP smaller; engine's order from step 1")
+        for name in ("W_q", "W_k")
+    } | {
+        ("grad", name, 0, Fraction(0), Fraction(-1, 2), "TP smaller; engine's order from step 1")
+        for name in ("scores", "probs")
+    } | {
+        ("update", name, 1, Fraction(-1), Fraction(-3, 2), "TP smaller; engine's order from step 2")
+        for name in ("W_q", "W_k")
+    }
+    flat_bad = _bad(_verdicts(graph, MUON, TF_BASE, {"stream": 2}, tokens, targets, steps=1))
+    verdict = lambda r: (r.quantity, r.name, r.step, r.engine, r.tp, r.verdict)  # noqa: E731
+    assert {verdict(r) for r in flat_bad} == {verdict(r) for r in rank_one_bad}
 
 
 def test_standard_parameterization_blows_up():

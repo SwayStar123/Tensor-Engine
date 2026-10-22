@@ -26,6 +26,7 @@ import numpy as np
 
 NEWTON_SCHULZ = (3.4445, -4.7750, 2.0315)      # Muon's quintic: s -> a s + b s^3 + c s^5 per singular value
 NEWTON_SCHULZ_STEPS = 5
+ASYMPTOTIC_REACH = 1e6
 
 
 @dataclass(frozen=True)
@@ -67,6 +68,26 @@ def newton_schulz_polynomial(s):
     for _ in range(NEWTON_SCHULZ_STEPS):
         s = a * s + b * s ** 3 + c * s ** 5
     return s
+
+
+def newton_schulz_linear_gain() -> float:
+    """Derivative at zero of the executed fixed-depth singular-value map."""
+    slope = 1.0
+    for _ in range(NEWTON_SCHULZ_STEPS):
+        slope *= NEWTON_SCHULZ[0]
+    return slope
+
+
+def newton_schulz_crossover_rank() -> float:
+    """Flat-spectrum rank where its Frobenius-normalised singular values leave the linear regime."""
+    return newton_schulz_linear_gain() ** 2
+
+
+def newton_schulz_linear_at_growth(growth) -> bool:
+    """Whether a flat rank with this exponent crosses into the linear branch within the modeled reach."""
+    if growth == 0:
+        return False
+    return newton_schulz_crossover_rank() ** (1 / float(growth)) <= ASYMPTOTIC_REACH
 
 
 def spectrum_status(normalised_singular_values, weights=None,
