@@ -139,8 +139,8 @@ def test_fading_dropout_in_eval_mode_is_identity():
                                    rtol=0, atol=0)
 
 
-def test_nulltest_guarantee_is_scoped_to_symmetric_null_terms():
-    """A rare centered Bernoulli is mean zero but the symmetric bound can fail badly."""
+def test_asymmetric_null_is_rejected_instead_of_using_the_symmetric_threshold():
+    """A rare centered Bernoulli proves that empirical moments cannot calibrate the asymmetric null."""
     from tensor_engine.tp.nulltest import Resolution
 
     terms, probability = 64, 0.001
@@ -148,10 +148,9 @@ def test_nulltest_guarantee_is_scoped_to_symmetric_null_terms():
     # On the event all Bernoulli draws are zero, every centered term equals -p.
     total = torch.tensor([-terms * probability], dtype=torch.float64)
     second = torch.tensor([terms * probability ** 2], dtype=torch.float64)
-    assert resolution.resolved("asymmetric", total, second, terms).item()
     assert (1 - probability) ** terms > resolution.alpha
-    assert "independent symmetric null terms" in str(resolution)
-    assert "heuristic otherwise" in str(resolution)
+    with pytest.raises(ValueError, match="asymmetric null sum 'asymmetric'.*tail or moment bound"):
+        resolution.resolved("asymmetric", total, second, terms, symmetric=False)
 
 
 def test_depth_tied_stack_finite_width_converges_to_limit():

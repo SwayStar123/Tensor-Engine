@@ -20,10 +20,12 @@ number of entries a run will test is not known when the first is, so the tests a
 k holds up to B_k = FIRST_BUDGET GROWTH^k entries and is run at level ALPHA / 2^(k+1), so each of its entries is tested
 at z_k with 2 exp(-z_k^2 / 2) = ALPHA / (2^(k+1) B_k); by the union bound the false alarms of epoch k have probability at
 most ALPHA / 2^(k+1) and those of the run at most ALPHA, whatever the number of epochs it reaches (`Resolution`).
-This probability guarantee is conditional on every null integrand satisfying independence and sign symmetry. The
-calculator also tests general nonlinear/training-dependent integrands whose zero mean does not establish those
-conditions; there the threshold is a resolution heuristic, not a certified false-alarm bound. In particular, a
-centered Bernoulli variable with unequal probabilities is zero mean but not sign symmetric.
+This probability guarantee is conditional on every null integrand satisfying independence and sign symmetry. There is
+no finite distribution-free replacement for an asymmetric zero-mean integrand at fixed particle count: a centred
+Bernoulli with success probability p has T = -sqrt(m) with probability (1-p)^m, arbitrarily close to one as p tends to
+zero. Such an integrand is rejected rather than silently tested with an invalid threshold. A caller may only request
+the test after establishing sign symmetry; a finite-sample skew test would additionally need a deterministic tail or
+moment bound that the sampled first three moments cannot supply.
 
 For a run of N tests the threshold is that of the epoch holding them, between sqrt(2 ln(2 N / ALPHA)) and the same at
 GROWTH times N, 5.9 to 6.6 at N = 1e6.
@@ -70,10 +72,15 @@ class Resolution:
         self.used += entries
         return threshold(self.budget, self.alpha / 2 ** (self.epoch + 1))
 
-    def resolved(self, name: str, total, second, terms: int):
+    def resolved(self, name: str, total, second, terms: int, *, symmetric: bool = True):
         """The mask of entries of ``total`` (sums of ``terms`` terms, ``second`` the sums of their squares) told from
         zero, as one family of the run (tensors of ``name``). The advertised false-alarm bound requires independent
-        symmetric null terms; this method does not verify those assumptions for the caller's integrand."""
+        symmetric null terms. ``symmetric=False`` rejects because zero mean and empirical moments alone admit no
+        finite-sample family-wise test with power (the centred-Bernoulli construction in the module documentation)."""
+        if not symmetric:
+            raise ValueError(
+                f"cannot resolve asymmetric null sum {name!r}: a finite-sample tail or moment bound is required"
+            )
         z = self.level(total.numel())
         mask = total.abs() >= z * second.clamp_min(0).sqrt()
         self.families += 1
@@ -88,4 +95,4 @@ class Resolution:
             return "no sum tested"
         return (f"{self.unresolved} of {self.tested} entries of {self.families} sums not told from zero-mean sums "
                 f"(z between {self.z_min:.1f} and {self.z_max:.1f}; family-wise false-alarm bound {self.alpha:g} "
-                "only for independent symmetric null terms; heuristic otherwise)")
+                "for independent symmetric null terms)")
