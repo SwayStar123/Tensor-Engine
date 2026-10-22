@@ -163,7 +163,8 @@ class GrownMatrix:
         if self.gauss is not None:
             for e, t in x.terms.items():
                 out.add_parts(e + self.scale.exp, [(z * self.scale.coef, par)
-                                                   for z, par in self.gauss.parts(t.coef, t.parity, transpose)])
+                                                   for z, par in self.gauss.parts(t.coef, t.parity, transpose)],
+                              t.origin)
         for u in self.updates:
             out = out + u.apply(x, transpose)
         return out.prune()
