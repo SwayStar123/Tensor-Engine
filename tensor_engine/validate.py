@@ -65,8 +65,7 @@ class ConformanceCase:
     along each of ``axes`` under each optimizer of ``optimizers`` (names from `calculus.transform_named`, so the case
     holds no torch objects), with a tolerance on |measured - engine| and the known, explained deviations
     (``expected``: {(quantity, tensor or parameter name): reason}, or {(axis, quantity, name): reason} for a deviation
-    along one axis only). ``kwargs`` go to `conformance` (base sizes,
-    ratios, batch, seq, seeds, gradient_scale, ...)."""
+    along one axis only). ``kwargs`` go to `conformance` (base sizes, ratios, batch, seq, seeds, gradient_scale, ...)."""
     graph: object                                   # () -> Graph
     axes: tuple[str, ...] = ("width",)
     optimizers: tuple[str, ...] = ("adam", "muon")

@@ -26,6 +26,40 @@ def off(checks, tol, expected=()):
     return [str(c) for c in checks if c.exceeds(tol) and (c.quantity, c.name) not in expected]
 
 
+def test_growing_position_reduction_conformance():
+    positions = Mono.of(seq=1)
+    graph = Graph(seq=positions, positions=positions)
+    width = graph.dim("width", width=1)
+    hidden = graph.linear(graph.input("x", graph.dim("in"), encoding="dense"), width, "W_in")
+    graph.freeze("W_in")
+    hidden = graph.bias(hidden, "b")
+    out = graph.dim("out")
+    for operation in ("mean", "sum"):
+        reduced = graph.position_reduce(hidden, operation, keepdim=True, operation=operation)
+        graph.loss(graph.linear(reduced, out, f"W_{operation}"))
+    checks = conformance(graph, ADAM, "seq", ratios=(1, 2, 4, 8),
+                         base={"in": 16, "width": 32, "out": 8}, seq=8,
+                         positions=Mono.of(seq=1), batch=4, seeds=4)
+    found = {(check.quantity, check.name): check for check in checks}
+    upstream = found[("forward", "W_in")]
+    input_grad = found[("grad", "b")]
+    upstream_delta = found[("delta", "b")]
+    for operation, forward_gain, backward_gain, delta_gain in (
+        ("mean", -0.5, -1.0, 0.0),
+        ("sum", 0.5, 0.0, 1.0),
+    ):
+        reduced = found[("forward", operation)]
+        assert reduced.engine - upstream.engine == pytest.approx(forward_gain)
+        assert abs((reduced.measured - upstream.measured) - forward_gain) < 0.2
+        output_grad = found[("grad", operation)]
+        assert input_grad.engine - output_grad.engine == pytest.approx(backward_gain)
+        assert abs((input_grad.measured - output_grad.measured) - backward_gain) < 0.2
+        reduced_delta = found[("delta", operation)]
+        assert reduced_delta.engine - upstream_delta.engine == pytest.approx(delta_gain)
+        assert abs(reduced_delta.error) < 0.2
+        assert abs((reduced_delta.measured - upstream_delta.measured) - delta_gain) < 0.2
+
+
 @pytest.mark.parametrize("opt", [Chain(t) for t in executed_transforms()], ids=lambda o: o.name)
 def test_mlp_width(opt):
     """Every executed transform (`calculus.executed_transforms`) as a chain: a new optimizer is checked automatically.

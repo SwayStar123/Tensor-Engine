@@ -3,6 +3,15 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-22 — Growing position sums and means have distinct CLT and LLN scales
+
+For a pooled count n and positions pairwise orthogonal in uncentered second moment at initialisation, a sum's RMS
+scale gains n^(1/2), while a mean gains n^(-1/2). Assuming the relevant trained changes are coherently aligned across
+the growing reduced positions, the sum's change gains n and the mean's change is Theta(1); their per-input gradients
+gain 1 and n^(-1), respectively. This is conditional on
+the stated orthogonality and alignment assumptions. A Gaussian maximum grows as sqrt(2 log n), so the power-law
+exponent IR cannot represent it exactly and growing maxima remain rejected rather than being assigned exponent zero.
+
 ## 2026-10-16 — mHC Sinkhorn reads are unknown under the copy-deviation rules
 
 With the mixing contracting the streams' deviation, the mixing-logit gate and bias carry no depth exponent, so the
