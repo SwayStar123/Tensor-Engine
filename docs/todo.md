@@ -446,10 +446,12 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
 - **P0.7.5 follow-ups** (uniqueness part 2 and conditional delta-rule diagnostics are done, `docs/done.md`; T8: both anomalies
   explained, the two desiderata are constraints, `derive` reports undetermined objectives, order independence up to a
   certified gauge for the 12 certified derivations):
-  - desiderata priority / minimum-violation enforcement: the attention conflict that motivated it was a mis-stated
-    nondegeneracy (now on the trained scale, findings 2026-10-12); no shipped derivation is known to need a priority.
-    If one does: (a) decide which desideratum wins, (b) exact post-checked violation levels with per-stage certificates
-    (a 2026-10-11 attempt minimised LP relaxations only). Open: growing head_dim collapses the heads in the muP limit
+  - desiderata priority / minimum-violation enforcement: the reusable scan covers 18 model-zoo graphs under SGD, Adam
+    and Muon, all five geometry presets, and four frontend-traced models under those optimizers (71 derivations).
+    CompleteP falls back on the coupled depth/width ray under all three optimizers; all other scanned cases are exact
+    without a case split. Decide which desideratum wins, then implement exact rational, post-checked violation levels
+    with per-stage certificates (the 2026-10-11 attempt minimised LP relaxations only). Frontier replicas and the
+    synthetic multi-stream fixture remain to be added to the scan. Open: growing head_dim collapses the heads in the muP limit
     (Bordelon et al. Result 1), a degeneracy no desideratum states; establish or reject the aligned-change regime for
     every optimizer with a calibrated acceptance test of the trained-logit slope (predeclared step, width range, null,
     threshold shown to reject a wrong exponent; Adam's slope is clearly negative at 4-10 steps, the damped regime).
@@ -459,14 +461,12 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     on random orders in 4 derivations; the two-sided "every orbit point is equally optimal" is false for the lexicographic order);
   - certify the symmetry of the derivation's tensors in Lean (`uniqueness.symmetry_problems` is Python): a rule-level
     homogeneity theorem per primitive;
-  - find a real derivation whose enforcement needs a case split and certify it (none in a 16-model scan; the branched proof is
-    exercised by a synthetic union and a Lean control);
+  - find a real derivation whose enforcement needs a case split and certify it (none in the 71-derivation scan; the
+    branched proof is exercised by a synthetic union and a Lean control);
   - per-term claim attainment: needs, per claim term, a configuration-specific attainment argument (not a random witness:
     Sinkhorn's bounded-logit regime and null cotangents show a witness is not sufficient), terms ineligible for lower
     bounds unless witnessed (a 2026-10-12 attempt was reverted);
   - the dropout MLP with a pinned SP init still has a choice (sigma[W_in] against mu[W_h1]): find what orders it;
-  - desiderata priority / minimum-violation optimization is unimplemented: enforcement is all-or-nothing and reports the
-    fallback (PR #4 review, 2026-10-06).
   - derive the depth alignments from structure (they decide α = 1 against ½ given non-laziness): P0.7.4;
 
 - **Frontier architectures: open** (the primitives, replicas, first validation and executable Lean checks for

@@ -1,4 +1,7 @@
 # Done
+- **P0.7.5 desiderata scan (2026-10-22):** added a reusable, per-derivation status scan and regression test for 71
+  model-zoo, geometry and frontend derivations; it exposes CompleteP's coupled-ray fallback.
+
 - **P0.5 mHC executed Sinkhorn bounds (2026-10-15, PR #22).** The engine carries simultaneous-axis Sinkhorn copy
   symmetry, derives and exports its inverse-composed-depth epsilon, and uses either that exponent or the
   width-constant positive-epsilon exponent in fixed-size copy propagation while rejecting conflicting consumers. Lean
