@@ -31,7 +31,7 @@ import torch.nn.functional as F
 from tensor_engine import ADAM, derive, parameterize
 from tensor_engine.frontend import trace
 from experiments.frontend_probes import PROBES
-from experiments.position_correlation import DATA, windows
+from experiments.tinystories import splits, windows
 
 
 @dataclass
@@ -47,12 +47,10 @@ class Task:
 
 def gpt_task(steps: int) -> Task:
     seq = 128
-    raw = np.frombuffer(open(DATA, "rb").read(), dtype=np.uint8)
-    split = int(len(raw) * 0.9)
-    data = {False: raw[:split], True: raw[split:]}
+    parts = splits(((False, 0.9), (True, 1.0)))
 
     def batch(rng, evaluating):
-        s = windows(data[evaluating], 32 if evaluating else 16, seq, rng)
+        s = windows(parts[evaluating], 32 if evaluating else 16, seq, rng)
         return (s[:, :-1],), s[:, 1:]
 
     spec = PROBES["gpt"]

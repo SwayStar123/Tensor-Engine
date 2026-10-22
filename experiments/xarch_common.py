@@ -155,11 +155,8 @@ class Text:
 
 def stories() -> Text:
     """TinyStories (the GPT4 valid file, as every GPT experiment here): 90 / 5 / 5 contiguous split."""
-    path = glob.glob(os.path.expanduser(
-        "~/.cache/huggingface/hub/datasets--roneneldan--TinyStories/snapshots/*/TinyStoriesV2-GPT4-valid.txt"))[0]
-    raw = np.frombuffer(open(path, "rb").read(), dtype=np.uint8)
-    a, b = int(len(raw) * 0.9), int(len(raw) * 0.95)
-    return Text({"train": raw[:a], "val": raw[a:b], "test": raw[b:]})
+    from experiments.tinystories import splits
+    return Text(splits((("train", 0.9), ("val", 0.95), ("test", 1.0))))
 
 
 def python_source() -> Text:

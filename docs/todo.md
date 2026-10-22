@@ -164,10 +164,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        propagating it through the delta rules from the stream-indexed parameters, and that a coefficient gradient is first
        order in it (read gates, collapse) or second order (Sinkhorn gate): that gives the later blocks' r^-1 and the mixing
        gates' onset from update 2, and retires `DISTINCT_STREAMS`;
-     - skew-corrected null test: a first-order Edgeworth threshold needs > 2.6e5 particles to be valid at the family-wise
-       z = 5.04, so it cannot run at V = 8; needs a finite-sample bound for skewed terms (2026-10-12 attempt reverted);
-     - explain the measured four-step depth slopes through L = 16: `res_attn` -0.14 and `res_mlp` -0.30 against the
-       engine's 0 (three-seed measurements in findings 2026-10-12);
+     - certified null test remains open: tape conditioning can couple particle rows and the carried global parity proves
+       neither row independence nor conditional sign symmetry, while a first-order Edgeworth bound is invalid at V = 8;
      - run the frontier replicas at P >= 64, V >= 8 and two or more training steps; Muon damping that wins only beyond
        `updates.REACH` (r = 1e6) is still dropped with a note: treat it exactly, as Adam's and norm eps now are; a TP check of Muon's rank
        structure against `Structure.FLAT` (class D is a documented convention); `offset` with a table has no limit;
@@ -188,7 +186,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        (`Trace.fill`, reported, not corrected: at fill 0.75 four Adam steps doubled per-step changes, findings 2026-10-13
        'Four-step TP depth slopes were a particle artifact and a layer-average transient'; 488 steps need n ~ 10^4-10^5 for an MLP, far more for a GPT), so a DMFT-type kernel recursion with exact response
        functions, or truncation with a proved bound on the dropped energy; then the horizon experiment on the sweep's data
-       (TinyStories) instead of a bigram chain.
+       (TinyStories) instead of a bigram chain. Parked 2026-10-22; the missing piece is the self-consistent
+       single-site sampling of the two-time covariances and responses over the engine graph.
 6. **Cross-architecture validation** (first pass done, `docs/done.md`; the project's end goal). Open:
    - LoRA: anytime trails tuned SP by ~0.21; not the frozen base, and not A's init (2026-10-03, T5). Cause found at
      width 256 (2026-10-06): A's sphere radius, a gauge for B's lr (radius x8 recovers μP; lr-free B x8 + level x2:
@@ -399,7 +398,6 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      - D6: `torch_optim.null_spread` and the claim `confinement_null_spread` (the formalization lead restates it);
      - G6: split `frontend` / `solve` / `calculus`;
      - UD3: the Lean clone families (Programs/Adam vs AdamBatch, PreNormLimit vs ResidualLimit, ...);
-     - UD9: one shared TinyStories loader for the experiments (every touched experiment would need a GPU re-run);
      - LC1 leftovers: lemmas whose removal rebuilds hundreds of modules (`OpsReal.ropeAngle_eq`, Gelu / Cdf,
        `Programs/{Chol, GS, Master, Degenerate/Chol, Stability/Basic, Transpose/ResampleT}`) and the wave-1 / T13 / T14 areas;
      - LC2: the remaining duplicates are small, and sharing them adds imports to widely imported files.
@@ -426,8 +424,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     zero-init parameter's deficient first gradients are damping-dominated once the deficit exceeds eps's constant:
     decide whether eps should track the smallest gradient the step must stay sign-like for; the observed SGD
     finite-width onsets are descriptive only: a calibrated test needs a null for the censored crossing-time distribution;
-  - Adam / Muon at finite width: the step-2 onset carries an n^-1/2 transient whose weight falls like 1/k (pre-registered
-    slopes failed at steps 2-4, findings 2026-10-12); predict the finite-width curve from the limit's subleading terms;
+  - Adam / Muon finite-width validation remains open: calibrate an Adam curve detector on separate seeds, test
+    removed/sign-flipped/step-shuffled/time-shifted nulls, validate the proposed 1/k transient on held-out seeds,
+    derive the absent relative correction of a nonzero LLN moment, and validate Muon. TP RMS truncation handles only
+    represented relative n^-1/2 CLT fluctuations; unrepresented corrections remain undetermined;
   - the limit's Z-dot noise floor hides r^-1/2 effects (order-0 Monte Carlo terms ~ N^-1/2): increase V adaptively, or
     remove the term where parity / independence says it is exactly zero (an unfrozen base's W x at a repeated input);
   - pretrained structure: the grown part now acts with its pretraining structure; add a coordinate check of a Muon /
@@ -565,9 +565,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        shown to be the lexicographic maximum or start-independent (narrowed: a negative read of a forward scale with an
        exact affine form takes it, so only reads without one freeze); (c) closed by the exact norm minimum, which works
        with envelope constants because each LP solve is along one ray, where `const.at` is exact; (d) desiderata pruning is argued in
-       Python, not in the solver certificates; (e) the router's joint-ray degeneracy under scale-invariant updates is
-       derived (findings 2026-10-14), but its aligned score-gradient sum remains unverified: measure it on the shipped
-       path with width equal to expert count. (f) A built share whose fixed point jumps inside the cone is read per axis
+       Python, not in the solver certificates; (e) the shipped-path finite-width score-gradient sum is consistent with
+       its shuffled-alignment null for Adam, but Muon's boundary contrast needs a larger calibration or widths
+       (findings 2026-10-22). (f) A built share whose fixed point jumps inside the cone is read per axis
        (findings 2026-10-14 'Built shares can jump inside the cone'): represent the jump (a share on each side of
        n = L) instead. (g) Runtime, open: DeepSeek-V4 `derive_for` took 128 s (Adam) / 56 s (Muon) on master 4ec11256 and 395 s for both
        on this branch before the share-state reuse; an Adam profile put 61 s in propagation sweeps (delta-term
@@ -682,11 +682,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        measure stationary mean-response and integrated-covariance scalings; measure the skew statistic
        E[d²(m − m′)]/s_B³; on GPU test the B^0.64 / B^0.28
        signatures required by a true 0.36 batch exponent.
-    10. **CompleteP α = ½ comparison (partial).** Table 1 is compared on the paper's centered-LayerNorm, random-bias,
-        logits-/N graph, with ALiBi recorded as a fixed table. Open: an executable concrete-shape fixture checking
-        $d_\text{head}=64$ and FFN width $4N$; the exponent IR records only fixed vs width-growing dimensions. See
-        findings 2026-10-14, “CompleteP literal score scaling changes the query/key rules” and “CompleteP and engine
-        differ on α = ½ hidden decay”.
+    10. **CompleteP α = ½ comparison (partial).** Checked concrete-shape traces compare the paper's α = ½ and α = 1
+        coefficients with fixed $d_\text{head}=64$, growing head count, FFN width $4N$, and executable
+        $L^{-\alpha}$ residual factors. Open: lower and execute the paper's width-varying per-head ALiBi table through
+        `frontend.trace(check=True)`; that lowering is not implemented.
 
 11. **Paper-reference follow-ups** (2026-10-06). `docs/papers/` (56 source-anchored paper files) was built by
     comparing each paper with the files that cite it. Its 9b sections list where our files disagree; open items:
