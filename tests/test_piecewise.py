@@ -208,6 +208,20 @@ def test_a_divisor_with_an_exact_scale_is_read_exactly():
     assert not any(isinstance(why, solve.Frozen) for _, why in ctx.rows)
 
 
+def test_a_composite_scale_read_negatively_is_an_exact_maximum():
+    """A multi-term forward bound remains a variable and gains an attainment split, rather than taking a value from
+    an iteration start. The existing upper rows and this split say F[x] = max(sigma[W], width^-1) exactly."""
+    ctx = _LPContext(Assumptions(), {"x": -N})
+    parameter = Affine.var(Var("sigma", "W"))
+    bound = solve._bound_var(ctx, [parameter, Affine(-N)], Var("F", "x"), "x is O(1)")
+    change = Affine.var(Var("Dshared", "x"))
+    assert ctx.sound(change - bound) == change - bound
+    assert not ctx.used_known
+    (attainment,) = ctx.disjunctions
+    assert set(attainment.alternatives) == {bound - parameter, bound + N}
+    assert all(not isinstance(why, solve.Frozen) for _, why in ctx.rows)
+
+
 def _routed_block(score_scale: Mono) -> Graph:
     g = Graph()
     vocab, d, ff = g.dim("vocab"), g.dim("d_model", width=1), g.dim("ff", width=1)
@@ -290,8 +304,9 @@ def test_derive_recovers_the_joint_rule_when_coupled_axes_are_solved():
     assert d.params["W_h"].mu == mono_min([Mono.of(width="-1/2"), Mono.of(positions="1/2", width=-1)])
 
 
-def test_noise_rows_built_from_the_previous_solve_are_frozen():
-    """A norm's noise term divides by its input's scale, read from the previous solve: its rows are `Frozen`."""
+def test_noise_rows_use_the_exact_trained_scale_maximum():
+    """A norm's noise term divides by its input's trained scale. Its bound remains in the LP and an attainment split
+    makes the maximum exact, so neither its result nor its certificate depends on a previous solve."""
     g = dropout_stack(1)
     d = derive_for(g, ADAM)
     known_reads = []
@@ -306,12 +321,13 @@ def test_noise_rows_built_from_the_previous_solve_are_frozen():
 
     solve._noise_terms = spy
     try:
-        rows, *_ = solve._build(g, solve.resolve_assumptions(g, d.assumptions), dict(d.forward),
-                                {n for n, p in g.params.items() if p.zero_init}, {})
+        rows, stability, *_ = solve._build(g, solve.resolve_assumptions(g, d.assumptions), dict(d.forward),
+                                           {n for n, p in g.params.items() if p.zero_init}, {})
     finally:
         solve._noise_terms = real
-    built = [why for _, why in rows if why in known_reads]
-    assert known_reads and len(built) >= len(known_reads) and all(isinstance(why, solve.Frozen) for why in built)
+    assert not known_reads
+    assert any(item.why.startswith("exact maximum T[") for item in stability)
+    assert all(not isinstance(why, solve.Frozen) for _, why in rows)
 
 
 def test_a_stream_fixed_point_that_jumps_across_the_cone_is_reported_not_iterated():
