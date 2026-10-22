@@ -11,7 +11,7 @@ import torch
 from tensor_engine import ADAM, MUON, SGD, derive_for, parameterize
 from tensor_engine.tp import BASE_EPS
 from tensor_engine.tp.finite import finite_trace, rms
-from experiments.unit_scores_widths import float64_inputs
+from experiments._context import default_dtype
 from tests.tp_models import attention_graph, unit
 
 OPTS = {"sgd": SGD, "adam": ADAM, "muon": MUON}
@@ -62,6 +62,7 @@ def slope(rs, ys):
     return float(np.polyfit(np.log(rs), np.log(ys), 1)[0])
 
 
+@default_dtype(torch.float64)
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--opts", nargs="+", default=list(OPTS))
@@ -72,8 +73,6 @@ def main():
     args = ap.parse_args()
     if args.lr is not None and args.lr <= 0:
         ap.error("--lr must be positive")
-    torch.set_default_dtype(torch.float64)
-    float64_inputs()
     tokens, targets = data()
     rs = np.array(args.ratios)
     for opt in args.opts:
