@@ -303,8 +303,6 @@ PAPER_CLAIM_RECORDS = {
 
 
 class Source(NamedTuple):
-    """Location and parse instructions for a literal paper excerpt."""
-
     file: str  # the docs/papers file holding the excerpt
     lines: str  # `prefix:N` or `prefix:first-last`, the `% [prefix:N]` anchors of its TeX lines
     cell: int | None = None  # the `&`-separated column of the joined lines
@@ -347,7 +345,6 @@ _ETA = ((r"\eta", None),)  # the global learning rate of u-muP's and Depth-muP's
 
 
 def _completep_sources(alpha):
-    """CompleteP Table 1's alpha column, read at this alpha."""
     bind = ((r"\alpha", alpha),)
 
     def cell(row, variance=False, term=None):
@@ -382,7 +379,7 @@ def _cdp(row, cell, variance=False, term=None):
 
 
 def _complete_d_p_transformer_sources():
-    """Complete(d)P Table 1's mu-P column: its width factors, which the Complete(d)P column only extends by depth."""
+    # Parse width factors from the mu-P column; Complete(d)P adds only depth factors.
     sources = {
         ("embed", "adam_lr"): _cdp("emb_lr", 2), ("embed", "adam_eps"): _cdp("emb_eps", 2),
         ("embed", "init_std"): _cdp("emb_init", 2, True),
@@ -399,7 +396,7 @@ def _complete_d_p_transformer_sources():
 
 
 def _mssp_sources(column, bind, init_term=None):
-    """One regime column of the router rows; `bind` fixes how M and L enter the recorded width exponents."""
+    # bind maps M and L onto recorded axes.
     return {
         quantity: Source(_MSSP, _MSSP_ROWS[row], column, term=term, bind=bind)
         for quantity, row, term in (
