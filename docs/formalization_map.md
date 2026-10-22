@@ -55,23 +55,23 @@ on the built `formal/` tree). Regenerate after adding claims, proofs or readers.
 <!-- BEGIN GENERATED (tools/formalization_map.py) -->
 
 **Headlines (hand-written declaration lines reachable from the corresponding roots):**
-- **single-source (claims the engine reads): 8%** (10587 of 135700 lines); **claim-count share: 24%** (129 of 530 claims).
-- **rule model (the Lean model and the theorems whose statements are about it), tied to `rules.py` by a differential test (sampled, not proved): 25%** (33479 of 135700 lines).
-The line volume is dominated by a few large files. All bridge figures describe code reachable from roots, not a fraction of engine behavior proved. The four engine-related bridges total 33%; 33% including TP. Generated Lean is not counted: 25079 lines.
+- **single-source (claims the engine reads): 8%** (10602 of 135360 lines); **claim-count share: 24%** (130 of 531 claims).
+- **rule model (the Lean model and the theorems whose statements are about it), tied to `rules.py` by a differential test (sampled, not proved): 25%** (33466 of 135360 lines).
+The line volume is dominated by a few large files. All bridge figures describe code reachable from roots, not a fraction of engine behavior proved. The four engine-related bridges total 33%; 33% including TP. Generated Lean is not counted: 25089 lines.
 
 ### Volume by bridge
 
 | bridge | lines | share | what ties it to the engine |
 |---|---:|---:|---|
-| rule | 10277 | 7.6% | claims -> rule (single-source; the rule computes from the claim) |
+| rule | 10292 | 7.6% | claims -> rule (single-source; the rule computes from the claim) |
 | executor | 310 | 0.2% | claims -> executor (the training code reads the claim) |
-| rule model | 33479 | 24.7% | Lean rule model (and theorems whose statements are about it) + differential test against `rules.py` |
+| rule model | 33466 | 24.7% | Lean rule model (and theorems whose statements are about it) + differential test against `rules.py` |
 | ops | 51 | 0.0% | executable ops + differential test against `torch_ops.py` |
 | TP | 459 | 0.3% | TP comparison (`tp/compare.py`): validation tooling, not the engine |
 | cited | 3915 | 2.9% | cited in `used_by` only (no code reads it; at best a numeric test) |
-| extra | 45559 | 33.6% | axiom-checked lemmas no claim uses, whose statements are not about the rule model |
-| research | 40173 | 29.6% | none (research) |
-| unreached | 1477 | 1.1% | none (no root uses it) |
+| extra | 45547 | 33.6% | axiom-checked lemmas no claim uses, whose statements are not about the rule model |
+| research | 40168 | 29.7% | none (research) |
+| unreached | 1152 | 0.9% | none (no root uses it) |
 
 ### Per area
 
@@ -79,24 +79,24 @@ Lines are the lines hand-written declarations span (their doc comments included;
 
 | area | lines | verifies engine | main bridge | claims read | readers | generated lines |
 |---|---:|---:|---|---:|---|---:|
-| Programs | 27204 | 1% | extra | 0 / 35 | - | 766 |
-| Blocks | 14226 | 0% | extra | 0 / 40 | - | 506 |
-| RuleCheck | 12798 | 98% | rule model | 0 / 6 | - | 56 |
-| TrainedAttention | 5951 | 83% | rule model | 0 / 13 | - | 216 |
+| Programs | 27147 | 1% | extra | 0 / 35 | - | 766 |
+| Blocks | 14169 | 0% | extra | 0 / 40 | - | 506 |
+| RuleCheck | 12748 | 99% | rule model | 0 / 6 | - | 56 |
+| TrainedAttention | 5882 | 84% | rule model | 0 / 13 | - | 216 |
 | TrainedStack | 4588 | 89% | rule model | 0 / 22 | - | 407 |
-| AttentionLimit | 4368 | 0% | extra | 0 / 8 | - | 118 |
-| PreNormLimit | 4133 | 0% | research | 0 / 12 | - | 231 |
+| AttentionLimit | 4325 | 0% | extra | 0 / 8 | - | 118 |
+| PreNormLimit | 4122 | 0% | research | 0 / 12 | - | 231 |
 | AdamBatch | 4016 | 0% | research | 0 / 12 | - | 238 |
-| TrainedDeep | 3682 | 99% | rule model | 0 / 10 | - | 205 |
-| TrainedRules | 3658 | 93% | rule model | 1 / 18 | rules | 250 |
+| TrainedDeep | 3672 | 99% | rule model | 0 / 10 | - | 205 |
+| TrainedRules | 3627 | 93% | rule model | 1 / 18 | rules | 250 |
 | MuonBatch | 3230 | 7% | research | 1 / 6 | step_constants | 109 |
 | AdamRelu | 2646 | 0% | research | 0 / 8 | - | 84 |
-| AttentionHeads | 2614 | 0% | extra | 0 / 8 | - | 104 |
+| AttentionHeads | 2612 | 0% | extra | 0 / 8 | - | 104 |
 | RatesPair | 2309 | 0% | extra | 0 / 3 | - | 115 |
 | ResidualLimit | 2278 | 0% | research | 0 / 7 | - | 138 |
 | Composition | 2271 | 3% | cited | 1 / 7 | primitives | 272 |
 | NormLimit | 2180 | 0% | research | 0 / 9 | - | 171 |
-| RuleBundles | 2108 | 84% | rule model | 0 / 9 | - | 108 |
+| RuleBundles | 2098 | 84% | rule model | 0 / 9 | - | 108 |
 | Rates | 2076 | 0% | extra | 0 / 2 | - | 81 |
 | RuleModel | 1664 | 100% | rule model | - | - | 337 |
 | StreamMix | 1640 | 96% | rule | 10 / 10 | primitives | 205 |
@@ -109,15 +109,15 @@ Lines are the lines hand-written declarations span (their doc comments included;
 | Elementwise | 1126 | 71% | rule | 23 / 32 | primitives, rules | 457 |
 | Solver | 1112 | 0% | cited | 0 / 3 | - | 15351 |
 | Coefficients | 1099 | 0% | research | 0 / 15 | - | 869 |
+| StepConstants | 1073 | 98% | rule | 9 / 9 | primitives, step_constants | 124 |
 | shared: Attention, AttentionHeads, AttentionLimit, Blocks, Positivity, RuleBundles, RuleCheck, TrainedAttention, TrainedDeep, TrainedRules, TrainedStack | 1065 | 46% | extra | - | - | 0 |
-| StepConstants | 1057 | 98% | rule | 8 / 8 | primitives, step_constants | 114 |
-| AdamPositions | 884 | 32% | extra | 0 / 6 | - | 94 |
+| AdamPositions | 877 | 32% | extra | 0 / 6 | - | 94 |
 | StableDegree | 870 | 0% | research | 0 / 6 | - | 125 |
 | ErfBridge | 783 | 0% | research | 0 / 6 | - | 50 |
 | Positivity | 741 | 2% | extra | 0 / 16 | - | 230 |
 | Pairing | 693 | 0% | research | 0 / 13 | - | 160 |
 | Attention | 602 | 66% | rule | 10 / 10 | primitives | 242 |
-| Ops | 600 | 97% | rule | - | - | 0 |
+| Ops | 597 | 98% | rule | - | - | 0 |
 | Steps | 560 | 0% | research | 0 / 7 | - | 128 |
 | Gaussian | 523 | 0% | extra | 0 / 4 | - | 58 |
 | Calculus | 520 | 100% | rule | 14 / 15 | calculus | 288 |
@@ -129,7 +129,7 @@ Lines are the lines hand-written declarations span (their doc comments included;
 | Compression | 324 | 100% | rule | 6 / 6 | primitives | 106 |
 | Linear | 292 | 82% | rule | 6 / 7 | primitives, rules | 133 |
 | Routing | 290 | 52% | rule | 6 / 9 | primitives | 113 |
-| shared: ActLower, AdamRelu, Attention, AttentionHeads, AttentionLimit, BatchLimit, Blocks, Coefficients, Elementwise, NonSmooth, NormLimit, Positivity, PreNormLimit, Programs, RatesPair, ResidualLimit, RuleBundles, RuleCheck, TrainedAttention, TrainedDeep, TrainedRules, TrainedStack, TrainingNoAtom | 284 | 35% | extra | - | - | 0 |
+| shared: ActLower, AdamRelu, Attention, AttentionHeads, AttentionLimit, BatchLimit, Blocks, Coefficients, Elementwise, NonSmooth, NormLimit, Positivity, PreNormLimit, Programs, RatesPair, ResidualLimit, RuleBundles, RuleCheck, TrainedAttention, TrainedDeep, TrainedRules, TrainedStack, TrainingNoAtom | 278 | 36% | extra | - | - | 0 |
 | UpdateNorms | 269 | 45% | cited | 4 / 6 | calculus, update_norms | 85 |
 | shared: AttentionLimit, Calculus, TrainedAttention, TrainedDeep, TrainedRules, TrainedStack | 258 | 100% | rule | - | - | 0 |
 | shared: Blocks, Steps | 229 | 0% | extra | - | - | 0 |
@@ -152,7 +152,7 @@ Lines are the lines hand-written declarations span (their doc comments included;
 
 Every claim's category (the bridge its `_holds` theorems count for). `cited` and `research` claims are proved but nothing in the engine executes them.
 
-- **rule** (128): `Sums.sum_of_mean_plus_noise`, `Sums.equicorrelated_sum`, `Linear.linear_init_forward`, `Linear.linear_init_coherent`, `Linear.linear_zero_init_grown`, `Linear.linear_lookup`, `Linear.linear_backward_random`, `Linear.linear_backward_aligned`, `Norm.rms_norm_output`, `Norm.rms_norm_backward`, `Norm.l2_norm_output`, `Norm.l2_norm_backward`, `Attention.rope_rotation`, `Attention.attend_mean_plus_noise`, `Attention.contract_init_forward`, `Attention.contract_self_diagonal`, `Attention.contract_backward_keys`, `Attention.contract_backward_queries`, `Attention.softmax_uniform_init`, `Attention.softmax_derivative`, `Attention.attend_backward_values`, `Attention.attend_backward_probs`, `Elementwise.act_lipschitz`, `Elementwise.act_backward`, `Elementwise.mul_forward`, `Elementwise.mul_backward`, `Elementwise.mul_delta`, `Elementwise.add_forward`, `Elementwise.add_bound`, `Elementwise.add_backward`, `Elementwise.gain_forward`, `Elementwise.gain_backward`, `Elementwise.gain_delta`, `Elementwise.broadcast_backward_sum`, `Elementwise.gain_param_gradient`, `Elementwise.residual_forward`, `Elementwise.residual_backward`, `Elementwise.normalized_residual_forward`, `Elementwise.normalized_residual_backward`, `Elementwise.lerp_forward`, `Elementwise.lerp_backward`, `Elementwise.lerp_delta`, `Elementwise.reshape_forward`, `Elementwise.concat_forward`, `Elementwise.expand_forward`, `Updates.aligned_update_action`, `Updates.independent_update_action`, `Updates.sign_update_coherence`, `Updates.flat_update_action`, `Calculus.rank_one_frobenius`, `Calculus.spectral_entry_scale`, `Calculus.flat_singular_value`, `Calculus.gram_eigenvalue`, `Calculus.kronecker_rank_one`, `Calculus.kronecker_singular_map`, `Calculus.adam_step_bound`, `Calculus.sign_step`, `Calculus.sgd_momentum`, `Calculus.adam_damping`, `Calculus.orthogonal_damping`, `Calculus.kronecker_damping`, `Calculus.graft_norm`, `Calculus.rotated_damping`, `Schedules.sde_steps`, `Schedules.sde_moment_candidate`, `Schedules.sde_transform_response`, `Schedules.sde_fixed_mean_response`, `Schedules.sde_fixed_integrated_covariance`, `Schedules.sde_fixed_matching`, `Schedules.sde_horizon_response`, `Schedules.anytime_rule`, `Schedules.weight_decay_equilibrium`, `Composition.residual_depth_bound`, `Dropout.dropout_forward`, `Dropout.dropout_noise`, `MuonBatch.muon_rank_cap`, `TrainedRules.propagation_split`, `Recurrence.delta_rule_unroll`, `Recurrence.delta_rule_contraction`, `Recurrence.delta_rule_state_bound`, `Recurrence.delta_rule_readout_moment`, `Recurrence.delta_rule_backward_query`, `Recurrence.delta_rule_backward_value`, `Recurrence.delta_rule_backward_key`, `Recurrence.delta_rule_backward_beta`, `Recurrence.delta_rule_backward_decay`, `Recurrence.shortconv_window`, `StreamMix.weighted_sum_coherent`, `StreamMix.weighted_sum_orthogonal`, `StreamMix.coefficient_gradient`, `StreamMix.weighted_sum_vjp`, `StreamMix.sinkhorn_step_derivative`, `StreamMix.sinkhorn_executed`, `StreamMix.fixed_sum_annihilation`, `StreamMix.hyper_stream_deviation`, `StreamMix.column_substochastic_transport`, `StreamMix.hyper_depth_bound`, `Routing.route_normalizer`, `Routing.route_forward`, `Routing.route_backward_values`, `Routing.route_weight_change`, `Routing.sparse_rms`, `Routing.sparse_aligned_sum`, `UpdateNorms.unit_rms_rescale`, `UpdateNorms.orthogonal_full_rank_rms`, `UpdateNorms.balanced_unit_rows`, `UpdateNorms.qk_clip`, `Compression.block_softmax_weights`, `Compression.block_softmax_derivative`, `Compression.convex_mean_plus_noise`, `Compression.sink_softmax_normalisation`, `Compression.keymask_restriction`, `Compression.keymask_visible_counts`, `DepthMix.depthmix_uniform_weights`, `DepthMix.depthmix_mean`, `DepthMix.depthmix_spread_weights`, `DepthMix.depthmix_convex_bound`, `StepConstants.step_gaussian_atoms`, `StepConstants.step_first_order_gain`, `StepConstants.step_gain_gaussian`, `StepConstants.step_function_space_sign`, `StepConstants.step_norm_mean`, `StepConstants.softmax_backward_second_moment`, `StepConstants.step_function_space_coherent`, `StepConstants.readout_coherence`, `Capture.capture_frame`, `Capture.capture_descent`, `Capture.tied_coherence`
+- **rule** (129): `Sums.sum_of_mean_plus_noise`, `Sums.equicorrelated_sum`, `Linear.linear_init_forward`, `Linear.linear_init_coherent`, `Linear.linear_zero_init_grown`, `Linear.linear_lookup`, `Linear.linear_backward_random`, `Linear.linear_backward_aligned`, `Norm.rms_norm_output`, `Norm.rms_norm_backward`, `Norm.l2_norm_output`, `Norm.l2_norm_backward`, `Attention.rope_rotation`, `Attention.attend_mean_plus_noise`, `Attention.contract_init_forward`, `Attention.contract_self_diagonal`, `Attention.contract_backward_keys`, `Attention.contract_backward_queries`, `Attention.softmax_uniform_init`, `Attention.softmax_derivative`, `Attention.attend_backward_values`, `Attention.attend_backward_probs`, `Elementwise.act_lipschitz`, `Elementwise.act_backward`, `Elementwise.mul_forward`, `Elementwise.mul_backward`, `Elementwise.mul_delta`, `Elementwise.add_forward`, `Elementwise.add_bound`, `Elementwise.add_backward`, `Elementwise.gain_forward`, `Elementwise.gain_backward`, `Elementwise.gain_delta`, `Elementwise.broadcast_backward_sum`, `Elementwise.gain_param_gradient`, `Elementwise.residual_forward`, `Elementwise.residual_backward`, `Elementwise.normalized_residual_forward`, `Elementwise.normalized_residual_backward`, `Elementwise.lerp_forward`, `Elementwise.lerp_backward`, `Elementwise.lerp_delta`, `Elementwise.reshape_forward`, `Elementwise.concat_forward`, `Elementwise.expand_forward`, `Updates.aligned_update_action`, `Updates.independent_update_action`, `Updates.sign_update_coherence`, `Updates.flat_update_action`, `Calculus.rank_one_frobenius`, `Calculus.spectral_entry_scale`, `Calculus.flat_singular_value`, `Calculus.gram_eigenvalue`, `Calculus.kronecker_rank_one`, `Calculus.kronecker_singular_map`, `Calculus.adam_step_bound`, `Calculus.sign_step`, `Calculus.sgd_momentum`, `Calculus.adam_damping`, `Calculus.orthogonal_damping`, `Calculus.kronecker_damping`, `Calculus.graft_norm`, `Calculus.rotated_damping`, `Schedules.sde_steps`, `Schedules.sde_moment_candidate`, `Schedules.sde_transform_response`, `Schedules.sde_fixed_mean_response`, `Schedules.sde_fixed_integrated_covariance`, `Schedules.sde_fixed_matching`, `Schedules.sde_horizon_response`, `Schedules.anytime_rule`, `Schedules.weight_decay_equilibrium`, `Composition.residual_depth_bound`, `Dropout.dropout_forward`, `Dropout.dropout_noise`, `MuonBatch.muon_rank_cap`, `TrainedRules.propagation_split`, `Recurrence.delta_rule_unroll`, `Recurrence.delta_rule_contraction`, `Recurrence.delta_rule_state_bound`, `Recurrence.delta_rule_readout_moment`, `Recurrence.delta_rule_backward_query`, `Recurrence.delta_rule_backward_value`, `Recurrence.delta_rule_backward_key`, `Recurrence.delta_rule_backward_beta`, `Recurrence.delta_rule_backward_decay`, `Recurrence.shortconv_window`, `StreamMix.weighted_sum_coherent`, `StreamMix.weighted_sum_orthogonal`, `StreamMix.coefficient_gradient`, `StreamMix.weighted_sum_vjp`, `StreamMix.sinkhorn_step_derivative`, `StreamMix.sinkhorn_executed`, `StreamMix.fixed_sum_annihilation`, `StreamMix.hyper_stream_deviation`, `StreamMix.column_substochastic_transport`, `StreamMix.hyper_depth_bound`, `Routing.route_normalizer`, `Routing.route_forward`, `Routing.route_backward_values`, `Routing.route_weight_change`, `Routing.sparse_rms`, `Routing.sparse_aligned_sum`, `UpdateNorms.unit_rms_rescale`, `UpdateNorms.orthogonal_full_rank_rms`, `UpdateNorms.balanced_unit_rows`, `UpdateNorms.qk_clip`, `Compression.block_softmax_weights`, `Compression.block_softmax_derivative`, `Compression.convex_mean_plus_noise`, `Compression.sink_softmax_normalisation`, `Compression.keymask_restriction`, `Compression.keymask_visible_counts`, `DepthMix.depthmix_uniform_weights`, `DepthMix.depthmix_mean`, `DepthMix.depthmix_spread_weights`, `DepthMix.depthmix_convex_bound`, `StepConstants.step_gaussian_atoms`, `StepConstants.step_first_order_gain`, `StepConstants.step_gain_gaussian`, `StepConstants.step_function_space_sign`, `StepConstants.step_norm_mean`, `StepConstants.softmax_backward_second_moment`, `StepConstants.step_function_space_coherent`, `StepConstants.readout_coherence`, `StepConstants.quintic_divided_difference`, `Capture.capture_frame`, `Capture.capture_descent`, `Capture.tied_coherence`
 - **executor** (1): `Schedules.confinement_null_spread`
 - **rule model** (51): `RuleCheck.rule_model_graph_sound`, `RuleCheck.rule_model_forward_graph_from_claims`, `RuleCheck.rule_model_evaluate_sound`, `RuleCheck.rule_model_mlp2_real`, `RuleCheck.rule_model_mlp2_real_nonvacuous`, `RuleCheck.rule_model_pretrained_head_nonvacuous`, `UpdateActions.update_gains_cover`, `UpdateActions.adam_actions`, `UpdateActions.sign_coherent_actions`, `UpdateActions.muon_actions`, `UpdateActions.sgd_actions`, `TrainedRules.trained_propagation_gain`, `TrainedRules.trained_in_probability`, `TrainedRules.trained_output_in_probability`, `TrainedRules.rule_model_mlp2_trained`, `TrainedRules.rule_model_mlp2_trained_gaussian`, `TrainedRules.rule_model_mlp2_adam_trained`, `TrainedRules.rule_model_mlp2_muon_trained`, `TrainedRules.rule_model_mlp2_adam_trained_gaussian`, `TrainedRules.rule_model_mlp2_muon_trained_gaussian`, `TrainedRules.trained_nonvacuous`, `TrainedRules.trained_nonvacuous_history`, `TrainedRules.trained_nonvacuous_history_muon`, `RuleBundles.attend_claims_real`, `RuleBundles.residual_claims_real`, `TrainedDeep.prenorm_prop_alpha`, `TrainedDeep.prenorm_adam_trained_alpha_one`, `TrainedDeep.prenorm_adam_trained_alpha_half`, `TrainedDeep.prenorm_stream_uniform_alpha_one`, `TrainedDeep.prenorm_stream_uniform_alpha_half`, `TrainedDeep.prenorm_trained_nonvacuous`, `TrainedDeep.prenorm_trained_nonvacuous_history`, `TrainedDeep.prenorm_adam_trained_alpha_half_sym`, `TrainedDeep.prenorm_trained_nonvacuous_history_half`, `TrainedAttention.trained_attention_score_consts`, `TrainedAttention.rule_model_attn_hd_adam_trained`, `TrainedAttention.rule_model_attn_hd_adam_trained_natural`, `TrainedAttention.rule_model_attn_plain_adam_trained`, `TrainedAttention.rule_model_attn_plain_adam_trained_natural`, `TrainedAttention.trained_attention_nonvacuous`, `TrainedAttention.trained_attention_gaussian_witness`, `TrainedStack.prenorm_muon_trained_alpha_one`, `TrainedStack.prenorm_muon_trained_alpha_half_sym`, `TrainedStack.prenorm_muon_trained_nonvacuous`, `TrainedStack.prenorm_gain_adam_trained_alpha_one`, `TrainedStack.prenorm_gain_adam_trained_alpha_half_sym`, `TrainedStack.prenorm_gain_muon_trained`, `TrainedStack.prenorm_gain_trained_nonvacuous`, `TrainedStack.prenorm_transformer_trained_alpha_one`, `TrainedStack.prenorm_transformer_alpha_half_trained`, `TrainedStack.prenorm_transformer_alpha_half_conditional_bound`
 - **TP** (1): `Limits.mlp_gaussian_process_limit`
@@ -173,7 +173,7 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 | TrainedAttention | 7 / 13 | 28 / 66 |
 | TrainedStack | 10 / 22 | 34 / 133 |
 
-503 of 2078 theorem roots.
+503 of 2079 theorem roots.
 
 ### Flags: the engine relies on it, nothing proves it
 
