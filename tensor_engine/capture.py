@@ -114,10 +114,12 @@ OWN_FRAME_GAP = Stated(
 DICTIONARY_GAP = Stated(
     "dictionary frame gap",
     "Every positive-probability item in the fixed dictionary has a width-uniform Gram gap at the parameter input.")
-GRADIENT_MEAN_SHARE = Stated(
-    "gradient mean share",
-    "The input mean satisfies ||mu||^2 >= q0 tr C, the backward cotangent's position mean b has a width-uniform "
-    "Theta(1) RMS share, and the centred cross term satisfies ||R||_F <= e ||b|| ||mu|| for e < 1.")
+COTANGENT_MEAN_SHARE = Stated(
+    "cotangent mean share",
+    "The backward cotangent's position mean b has a width-uniform Theta(1) RMS share.")
+CENTERED_REMAINDER = Stated(
+    "centred-gradient remainder dominance",
+    "For G = b mu^T + R, the centred term satisfies ||R||_F <= e ||b|| ||mu|| for a width-uniform e < 1.")
 KEY_CONTRAST = Stated(
     "key-contrast witness",
     "The shared mean's projection varies across positions by a Theta(1) relative amount.")
@@ -193,7 +195,8 @@ def _rank(cap: Mono | None, g: ParamGeometry) -> tuple[Mono, Mono] | None:
     return own.min(fo), own
 
 
-def _capture(frame: Mono, r: Mono, law: Law, null: bool, flat: bool, frame_stated: Stated) -> Obligation:
+def _capture(frame: Mono, r: Mono, law: Law, null: bool, flat: bool, frame_stated: Stated,
+             feedback_control: bool = False) -> Obligation:
     if frame.le(r):
         if flat:
             return Obligation(Outcome.CONDITIONAL, "a flat saturated update spans a fixed share of the frame's "
@@ -210,9 +213,16 @@ def _capture(frame: Mono, r: Mono, law: Law, null: bool, flat: bool, frame_state
                                                 "and rule C suggests the listed lr correction",
                           (DIFFUSE_LAW,), correction)
     if law is Law.MEAN and not null:
-        return Obligation(Outcome.CONDITIONAL, "rule B needs a mean-energy bound, cotangent mean share, and "
-                          "centred-cross-term remainder bound",
-                          (GRADIENT_MEAN_SHARE,))
+        if feedback_control:
+            return Obligation(
+                Outcome.UNDETERMINED,
+                "an endogenous stream-write control has no primitive law for the cotangent mean share or centred "
+                "remainder dominance")
+        return Obligation(
+            Outcome.CONDITIONAL,
+            "rule B: the mean law derives the input mean-energy bound and G = b mu^T + R is an algebraic identity; "
+            "the cotangent mean share and centred remainder dominance remain stated",
+            (COTANGENT_MEAN_SHARE, CENTERED_REMAINDER))
     if law is Law.MEAN:
         return Obligation(Outcome.UNDETERMINED, f"blind to position-constant inputs: rule B needs a key contrast, "
                                                 f"else rule C (lr exponent +{correction})", (KEY_CONTRAST, DIFFUSE_LAW),
@@ -256,6 +266,43 @@ def _depth_axes(graph: Graph) -> dict[str, Mono]:
     return out
 
 
+def _endogenous_stream_write_controls(graph: Graph) -> set[str]:
+    """Parameters whose outputs control a write back into the stream they read."""
+    from functools import cache
+
+    consumers = {name: [] for name in graph.tensors}
+    for op in graph.ops:
+        for tensor in op.inputs:
+            consumers[tensor.name].append(op)
+
+    @cache
+    def reaches(source: str, target: str) -> bool:
+        pending = [source]
+        seen = set()
+        while pending:
+            name = pending.pop()
+            if name == target:
+                return True
+            if name in seen:
+                continue
+            seen.add(name)
+            pending.extend(op.output.name for op in consumers[name])
+        return False
+
+    residuals = [op for op in graph.ops if op.kind == "hyper_residual"]
+    out = set()
+    for op in graph.ops:
+        if op.param is None:
+            continue
+        for residual in residuals:
+            reads_stream = reaches(residual.inputs[0].name, op.inputs[0].name)
+            controls_write = any(reaches(op.output.name, operand.name) for operand in residual.inputs[1:3])
+            if reads_stream and controls_write:
+                out.add(op.param.name)
+                break
+    return out
+
+
 def certificates(d, optimizer, contract: Stated, updates: dict[str, int | None]) -> dict[str, Capture]:
     from .calculus import FLAT_SPECTRUM, Transform
     from .onset import invariances
@@ -269,6 +316,7 @@ def certificates(d, optimizer, contract: Stated, updates: dict[str, int | None])
     laws = input_laws(graph, trained, d.evaluated_factors, _trained_param_scales(d))
     kinds, _ = invariances(graph)
     depth = _depth_axes(graph)
+    feedback_controls = _endogenous_stream_write_controls(graph)
     axes = set().union(*(t.size.axes for t in graph.tensors.values()), *(m.axes for m in depth.values()))
     out = {}
     for name, p in graph.params.items():
@@ -296,8 +344,8 @@ def certificates(d, optimizer, contract: Stated, updates: dict[str, int | None])
         else:
             r, frame = ranks
             flat = FLAT_SPECTRUM in stated
-            own = _capture(frame, r, law, null, flat, OWN_FRAME_GAP)
-            population = _capture(g.read_fan_in, r, law, null, flat, DICTIONARY_GAP)
+            own = _capture(frame, r, law, null, flat, OWN_FRAME_GAP, name in feedback_controls)
+            population = _capture(g.read_fan_in, r, law, null, flat, DICTIONARY_GAP, name in feedback_controls)
             stated_filter = type(transform).momentum_filter is not Transform.momentum_filter
             decay = momentum_filter(transform)[2] if stated_filter else None
             persistence = _persistence(law, drift, g.read_fan_in.le(frame), decay)

@@ -1,4 +1,6 @@
 # Done
+- **P0.10.8 Muon rule-B separation (2026-10-22).** The centred-gradient split is formalised; capture reports the mean-energy premise as derived from a `MEAN` law and lists cotangent-share and remainder dominance separately. Generic graph reachability now leaves endogenous stream-write controls undetermined, separating DeepSeek-V4's in-block mHC controls from its terminal collapse.
+
 - **P0.5 mHC executed Sinkhorn bounds (2026-10-15, PR #22).** The engine carries simultaneous-axis Sinkhorn copy
   symmetry, derives and exports its inverse-composed-depth epsilon, and uses either that exponent or the
   width-constant positive-epsilon exponent in fixed-size copy propagation while rejecting conflicting consumers. Lean

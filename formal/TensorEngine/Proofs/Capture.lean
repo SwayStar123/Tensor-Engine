@@ -15,6 +15,16 @@ namespace Capture
 
 open Rules.Actions
 
+/-- The linear gradient splits exactly into its position-mean rank-one term and the centred remainder. -/
+theorem linearGradient_eq_mean_add_centered {m n N : ℕ} (y : Fin N → Fin m → ℝ)
+    (x : Fin N → Fin n → ℝ) (mu : Fin n → ℝ) (i : Fin m) (l : Fin n) :
+    ∑ j, y j i * x j l = (∑ j, y j i) * mu l + ∑ j, y j i * (x j l - mu l) := by
+  rw [Finset.sum_mul]
+  rw [← Finset.sum_add_distrib]
+  apply Finset.sum_congr rfl
+  intro j _
+  ring
+
 /-- The eigenvalue map of k Newton-Schulz steps keeps at least (17/25)² of every Gram eigenvalue in [0, 1]. -/
 theorem phi_iterate_ge {d : ℝ} (h0 : 0 ≤ d) (h1 : d ≤ 1) (k : ℕ) : (17 / 25) ^ 2 * d ≤ phi^[k] d := by
   have hs0 : 0 ≤ Real.sqrt d := Real.sqrt_nonneg _

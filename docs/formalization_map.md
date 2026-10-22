@@ -211,7 +211,8 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 - gradient independence — conditional modelling assumption — activation and backward-gradient independence is data- and state-dependent: `primitives.contract.Contract.assumes`
 - integrable normalised read — conditional modelling assumption — inverse normalisers can have non-integrable tails under some input laws: `primitives.delta_rule.INTEGRABLE_READ`, `primitives.delta_rule.DeltaRule.assumes`
 - iso-horizon training dynamics — conditional modelling assumption — changing TPP can change the finite-horizon loss trajectory rather than preserve SDE-time dynamics: `sde.ISO_HORIZON`
-- gradient mean share — conditional modelling assumption — the input mean-energy bound, cotangent share and centred-cross-term remainder bound are data-dependent: `capture.GRADIENT_MEAN_SHARE`
+- cotangent mean share — conditional modelling assumption — the cotangent position mean can vanish or decay with width: `capture.COTANGENT_MEAN_SHARE`
+- centred-gradient remainder dominance — conditional modelling assumption — the centred gradient can dominate its rank-one mean term: `capture.CENTERED_REMAINDER`
 - key-contrast witness — conditional modelling assumption — per-position factors need not vary the shared mean's projection: `capture.KEY_CONTRAST`
 - linearised logarithmic onset — conditional modelling approximation — the near-saddle growth factor and linear regime are not derived: `onset.LOGARITHMIC_ONSET`
 - mask-independent gradient — conditional modelling assumption — the output gradient depends on the current mask through downstream computation: `primitives.dropout.MASK_INDEPENDENT_GRADIENT`, `primitives.dropout.Dropout.assumes`

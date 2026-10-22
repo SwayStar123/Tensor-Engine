@@ -3,6 +3,10 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-22 — Feedback controls do not inherit rule-B capture
+
+A projection whose output controls a write back into the stream it reads has no primitive law deriving its cotangent mean share or centred-gradient remainder dominance. Capture therefore reports the class undetermined. This structural property selects DeepSeek-V4's four in-block mHC projections, but not value-path projections or the terminal collapse; it explains the earlier measured separation without parameter-name rules.
+
 ## 2026-10-16 — mHC Sinkhorn reads are unknown under the copy-deviation rules
 
 With the mixing contracting the streams' deviation, the mixing-logit gate and bias carry no depth exponent, so the
