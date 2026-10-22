@@ -58,6 +58,9 @@ class Keymask(Primitive):
 
     builders = ("keymask",)
 
+    def capture_law(self, op, laws, scales):
+        return laws[0]
+
     @staticmethod
     def keymask(graph: Graph, scores: Tensor, name: str, mode: str, keys: Mono | None = None,
                 selector: Tensor | None = None, count: int | Dim | None = None, block: Dim | None = None) -> Tensor:

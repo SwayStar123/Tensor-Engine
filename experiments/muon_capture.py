@@ -1,13 +1,5 @@
-"""Muon input capture on the shipped path of the frontier replicas, against the engine's capture certificates.
-
-For every Muon-trained weight of the traced representative block with one stored-orientation matrix use (single
-matrices, per-head and expert stacks; the input is the FX node at the traced input's structural position, recorded on
-the built module, and a stack member reads its own slice where the input carries the stack axis; an expert is evaluated
-on every token, not only its routed ones; skipped weights are printed) the executed direction U of each member (the
-`EngineOptimizer` step's quintic output, recorded, not changed) and the use's inputs X give kappa_in = ||X U^T||_F^2 /
-||X||_F^2 on the step's own batch and on a fixed fresh probe batch, at the first update and at step ``steps``. The
-diffuse reference is min(rank, fan_out) / fan_in (rule C, rank = tokens per step). Log-log slopes over the widths,
-three seeds; the certificate (`Derivation.capture`) is printed next to them.
+"""Measure each Muon update direction against the inputs that produced it; expert members use only their routed
+tokens.
 
     python -m experiments.muon_capture --model kimi_k3 --values 64,128,256
 """
@@ -25,9 +17,15 @@ from experiments.frontier_check import _replicas, engine, make, text
 from tensor_engine.torch_optim import EngineOptimizer
 
 
-def _kappa(xs: list[torch.Tensor], us: list[torch.Tensor]) -> float:
+def _kappa(xs: list[torch.Tensor | None], us: list[torch.Tensor]) -> float:
     """kappa_in of each member's update over its inputs, averaged over the members of a stacked parameter."""
-    return float(np.mean([(x.double() @ u.double().T).pow(2).sum() / x.double().pow(2).sum() for x, u in zip(xs, us)]))
+    if len(xs) != len(us):
+        raise ValueError(f"capture has {len(xs)} member inputs for {len(us)} update directions")
+    measured = [(x.double() @ u.double().T).pow(2).sum() / x.double().pow(2).sum()
+                for x, u in zip(xs, us) if x is not None]
+    if not measured:
+        raise ValueError("capture has no members with observed inputs")
+    return float(np.mean(measured))
 
 
 @functools.cache
@@ -64,23 +62,86 @@ def _uses(model: str, net, opt, recorder) -> tuple[dict, list[str]]:
         if not nodes:
             skipped.append(f"{name}: no FX node at the input's position")
             continue
-        out[p] = (name, nodes[0])
+        routes = []
+        frontier = [uses[0].output]
+        seen = set()
+        while frontier:
+            tensor = frontier.pop()
+            if tensor in seen:
+                continue
+            seen.add(tensor)
+            consumers = [op for op in graph.ops if tensor in op.inputs]
+            routes.extend(op for op in consumers if op.kind == "route" and op.inputs[1] is tensor)
+            frontier.extend(op.output for op in consumers if op.kind != "route" and tensor.dims[0] in op.output.dims)
+        if len(routes) > 1:
+            raise ValueError(f"{name}: expert values feed {len(routes)} routing ops")
+        route_node = None
+        if routes:
+            route_position = positions.get(routes[0].output.name)
+            route_nodes = [node for node, at in recorder.positions.items() if at == route_position]
+            if len(route_nodes) != 1:
+                raise ValueError(f"{name}: routed expert values have {len(route_nodes)} FX route nodes")
+            route_node = route_nodes[0]
+        elif uses[0].attrs.get("support_over") is not None:
+            raise ValueError(f"{name}: active expert parameter has no downstream route")
+        out[p] = (name, nodes[0], route_node)
     return out, skipped
 
 
-def _member_inputs(x: torch.Tensor, members: int, cols: int) -> list[torch.Tensor]:
+def _member_inputs(x: torch.Tensor, members: int, cols: int,
+                   selected: torch.Tensor | None = None) -> list[torch.Tensor | None]:
     """The inputs each member of a stack reads: its own slice when the input carries the stack axis just before the
     features, else the shared input."""
-    if members > 1 and x.dim() >= 4 and x.shape[-2] == members:
-        return [x[..., e, :].reshape(-1, cols) for e in range(members)]
-    return [x.reshape(-1, cols)] * members
+    carried = members > 1 and x.dim() >= 4 and x.shape[-2] == members
+    values = ([x[..., e, :].reshape(-1, cols) for e in range(members)] if carried
+              else [x.reshape(-1, cols)] * members)
+    if selected is None:
+        return values
+    masks = selected.reshape(-1, members)
+    if masks.shape[0] != values[0].shape[0]:
+        raise ValueError(f"routed selection has {masks.shape[0]} tokens, inputs have {values[0].shape[0]}")
+    routed = [value[masks[:, e]] for e, value in enumerate(values)]
+    return [value if len(value) else None for value in routed]
+
+
+class _CaptureRecorder:
+    """Wrap `_ModuleRecorder` and retain the exact selected-member masks of executed route calls."""
+
+    def __new__(cls, model, stacks):
+        from tensor_engine.primitives.route import route
+        from tensor_engine.validate import _ModuleRecorder
+
+        class Recorder(_ModuleRecorder):
+            def __init__(self):
+                super().__init__(model, stacks)
+                self.selections = {}
+
+            def run_node(self, node):
+                selected = None
+                if node.op == "call_function" and node.target is route:
+                    args, kwargs = self.fetch_args_kwargs_from_env(node)
+                    scores = args[0]
+                    k = args[2] if len(args) > 2 else kwargs["k"]
+                    bias = args[5] if len(args) > 5 else kwargs.get("bias")
+                    configuration = args[6] if len(args) > 6 else kwargs.get("configuration")
+                    token_ids = args[7] if len(args) > 7 else kwargs.get("token_ids")
+                    if configuration is None:
+                        biased = scores if bias is None else scores + bias.detach()
+                        selected = biased.detach().topk(k, dim=-1).indices
+                    else:
+                        selected = configuration.selection(scores, k, token_ids)
+                value = super().run_node(node)
+                if selected is not None:
+                    self.selections[node.name] = torch.zeros_like(scores, dtype=torch.bool).scatter(-1, selected, True)
+                return value
+
+        return Recorder()
 
 
 def measure(model: str, sizes: dict, seed: int, steps: int, batch: int, data, lr: float) -> dict:
-    from tensor_engine.validate import _ModuleRecorder
     traced, _, _ = engine(model, "muon")
     net, opt = make(model, "muon", sizes, seed, lr)
-    recorder = _ModuleRecorder(net, traced.stacks)
+    recorder = _CaptureRecorder(net, traced.stacks)
     tracked, skipped = _uses(model, net, opt, recorder)
     directions: dict[int, torch.Tensor] = {}
     executed = EngineOptimizer._direction
@@ -93,8 +154,10 @@ def measure(model: str, sizes: dict, seed: int, steps: int, batch: int, data, lr
     def inputs(x):
         with torch.no_grad():
             recorder.values = {}
+            recorder.selections = {}
             recorder.run(x)
-        return {p: recorder.values.get(node) for p, (_, node) in tracked.items()}
+        return ({p: recorder.values.get(node) for p, (_, node, _) in tracked.items()},
+                {p: recorder.selections.get(route) for p, (_, _, route) in tracked.items()})
 
     (probe,), _ = data.batch(torch.Generator().manual_seed(7), batch)
     gen = torch.Generator().manual_seed(seed)
@@ -103,13 +166,14 @@ def measure(model: str, sizes: dict, seed: int, steps: int, batch: int, data, lr
     try:
         for step in range(1, steps + 1):
             (x,), y = data.batch(gen, batch)
-            fresh, own = inputs(probe), inputs(x)
+            fresh, fresh_selected = inputs(probe)
+            own, own_selected = inputs(x)
             loss = F.cross_entropy(net(x).flatten(0, 1), y.flatten())
             opt.zero_grad()
             loss.backward()
             opt.step()
             if step in (1, steps):
-                for p, (name, _) in tracked.items():
+                for p, (name, _, _) in tracked.items():
                     states = opt.state[p].get("members", [opt.state[p]])
                     if own[p] is None or any(id(s) not in directions for s in states):
                         skipped.append(f"{name}: no input value or direction")
@@ -119,9 +183,13 @@ def measure(model: str, sizes: dict, seed: int, steps: int, batch: int, data, lr
                     if own[p].shape[-1] != cols:
                         skipped.append(f"{name}: input width {own[p].shape[-1]} != fan-in {cols}")
                         continue
-                    xs, fs = (_member_inputs(t, len(us), cols) for t in (own[p], fresh[p]))
-                    rank = min(xs[0].shape[0], *us[0].shape)
-                    out[(name, step)] = (_kappa(xs, us), _kappa(fs, us), rank / cols)
+                    xs = _member_inputs(own[p], len(us), cols, own_selected[p])
+                    fs = _member_inputs(fresh[p], len(us), cols, fresh_selected[p])
+                    if not any(x is not None for x in xs) or not any(x is not None for x in fs):
+                        skipped.append(f"{name}: no routed inputs")
+                        continue
+                    diffuse = np.mean([min(len(x), *u.shape) / cols for x, u in zip(fs, us) if x is not None])
+                    out[(name, step)] = (_kappa(xs, us), _kappa(fs, us), float(diffuse))
     finally:
         EngineOptimizer._direction = executed
     for line in sorted(set(skipped)):
