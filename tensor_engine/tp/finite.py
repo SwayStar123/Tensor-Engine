@@ -22,7 +22,8 @@ class _Ones(dict):
 
 def finite_trace(graph, derivation, rules, optimizer, base: dict, ratios: dict, tokens, targets, steps: int, *,
                  base_depth: dict | None = None, base_lr: float = 1e-2, base_eps: float | None = BASE_EPS,
-                 betas=(0.9, 0.99), momentum: float = 0.95, seed: int = 0, inputs: dict | None = None) -> dict:
+                 betas=(0.9, 0.99), momentum: float = 0.95, seed: int = 0, inputs: dict | None = None,
+                 step_observer=None) -> dict:
     """``inputs``: graph inputs not built from ``tokens`` (dense ones), as `GraphModel.forward`.
 
     ``base_eps`` scales the engine epsilon; the zero-gradient limit assumes damping dominates finite-width noise.
@@ -30,7 +31,7 @@ def finite_trace(graph, derivation, rules, optimizer, base: dict, ratios: dict, 
     torch.manual_seed(seed)
     model = GraphModel(graph, derivation, rules, Shape(base, _Ones(ratios), base_depth or {}))
     groups = param_groups(model, base_lr, base_eps, optimizer=optimizer)
-    opt = EngineOptimizer(groups, betas=betas, momentum=momentum)
+    opt = EngineOptimizer(groups, betas=betas, momentum=momentum, step_observer=step_observer)
     values, grads, params = [], [], []
     for t in range(steps + 1):
         logits, rec = model(tokens, record=True, retain_grad=t < steps, inputs=inputs)
