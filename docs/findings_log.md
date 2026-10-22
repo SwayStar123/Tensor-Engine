@@ -3,6 +3,15 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-22 — Fixed-depth Newton–Schulz rank structure
+
+Fixed finite rank uses a separately stated per-direction polar-like condition. Under the flat growing-rank condition—
+every Frobenius-normalised singular value is Θ(r^-1/2), where `r` is rank—every growing-rank ray eventually reaches the
+fixed-depth Newton–Schulz linear branch. Its update is then a scalar multiple of its gradient, so its descriptor uses
+SGD's `Structure.ALIGNED`; on a square width-`n` ray its entries are Θ(n^-1). Spiked spectra do not satisfy this
+condition and are not covered. After `t` steps algebraic rank is at most `tBP`, where `B` is batch size and `P` is
+positions per example; the default rank and numerical input-capture scaling remain open.
+
 ## 2026-10-16 — mHC Sinkhorn reads are unknown under the copy-deviation rules
 
 With the mixing contracting the streams' deviation, the mixing-logit gate and bias carry no depth exponent, so the

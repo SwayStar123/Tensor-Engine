@@ -36,8 +36,8 @@ from enum import StrEnum
 from fractions import Fraction
 from typing import TYPE_CHECKING, Callable
 
-from .assumptions import (ADAM_EPS_ABOVE_NOISE, CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, Choice, Stated,
-                          Structure)
+from .assumptions import (ADAM_EPS_ABOVE_NOISE, CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE,
+                          Choice, Stated, Structure)
 from .claims import (ADAM_DAMPING, ADAM_STEP_BOUND, FLAT_SINGULAR_VALUE, GRAFT_NORM, GRAM_EIGENVALUE,
                      KRONECKER_DAMPING, KRONECKER_RANK_ONE, KRONECKER_SINGULAR_MAP, ORTHOGONAL_DAMPING,
                      ORTHOGONAL_FULL_RANK_RMS, RANK_ONE_FROBENIUS, ROTATED_DAMPING, SGD_MOMENTUM, SIGN_STEP,
@@ -45,7 +45,7 @@ from .claims import (ADAM_DAMPING, ADAM_STEP_BOUND, FLAT_SINGULAR_VALUE, GRAFT_N
 from .errors import DerivationError
 from .exponents import ONE, Mono
 from .gradient_spectrum import GAUSSIAN_GRADIENT, spread_exponent
-from .newton_schulz import NEWTON_SCHULZ, NEWTON_SCHULZ_STEPS
+from .newton_schulz import newton_schulz_linear_onset_rank
 from .param_geometry import ParamGeometry, both_fans_grow, fixed_fan_in, is_matrix, is_vector
 
 if TYPE_CHECKING:
@@ -354,6 +354,10 @@ class Transform:
         entry rule is the "nominal" one a shape-based update-RMS normalisation divides by (`UnitRMS`)."""
         return self
 
+    def shape_rms_entry(self, g: Mono, fi: Mono, fo: Mono) -> Mono:
+        """Entry exponent of the shape-based RMS used to normalise this transform."""
+        return self.full_rank().entry(g, fi, fo)
+
     def full_rank_rms(self, rows: int, cols: int) -> float:
         """The RMS of the executed direction's entries for a full-rank gradient of this (rows, cols) shape, where the
         shape alone fixes it (Muon: 1/sqrt(max(rows, cols))); what `UnitRMS(by="shape")` divides by."""
@@ -626,15 +630,14 @@ DAMPING_ABOVE_ROUNDOFF = Stated(
     "in the rotated basis turns any roundoff above eps into O(1) entries (findings 2026-10-02: float32 needs "
     "eps / ||G||_F >~ 1e-5).")
 
-_NS_LINEAR_GAIN = NEWTON_SCHULZ[0] ** NEWTON_SCHULZ_STEPS
-_NS_LINEAR_CROSSOVER = _NS_LINEAR_GAIN ** -1
-ORTHOGONAL_SATURATED_BRANCH = Stated(
-    "orthogonal saturated Newton-Schulz branch",
-    "Fixed-K Muon uses the polar-like width rule only when every counted singular direction passes the criterion "
-    f"computed by newton_schulz.spectrum_status (linear crossover a^-K={_NS_LINEAR_CROSSOVER:.6g}); for a flat "
-    "rank-r spectrum "
-    f"this requires r << a^(2K)={_NS_LINEAR_GAIN ** 2:.6g}. An MP model describes the bulk crossover but does not "
-    "certify the minimum singular value.")
+ORTHOGONAL_FINITE_RANK_POLAR_BRANCH = Stated(
+    "orthogonal finite-rank polar-like branch",
+    "The finite-rank polar-like width rule requires every counted singular direction to pass "
+    "newton_schulz.spectrum_status; a bulk spectral model does not certify the minimum singular value.")
+ORTHOGONAL_FLAT_GROWING_RANK_LINEAR_BRANCH = Stated(
+    "orthogonal flat-spectrum growing-rank linear branch",
+    "Every Frobenius-normalised singular value is Theta(r^-1/2) for growing counted rank r, so the fixed-depth "
+    f"Newton-Schulz map eventually enters its linear regime above the onset scale {newton_schulz_linear_onset_rank():.6g}.")
 ORTHOGONAL_INPUT_CAPTURE = Stated(
     "orthogonal input-covariance capture",
     "The learning-rate width exponent assumes the joint input/update capture kappa_in = H_U / tr(C_in) = Theta(1), "
@@ -644,20 +647,7 @@ ORTHOGONAL_INPUT_CAPTURE = Stated(
 
 @dataclass(frozen=True)
 class Orthogonal(Transform):
-    """Muon: Q(G) = U V^T (unit singular values), flat over r = min(R, fan_in, fan_out) directions, where R is
-    the rank of the gradient it orthogonalises: at most the hard outer-product terms per step (batch x
-    sequence, times the momentum horizon). Entries are sqrt(r / (fan_in fan_out)).
-    ``rank``: R. "full" (default): R >= every fan (many positions per step: r = min(fan_in, fan_out), entries
-    1/sqrt(max(fan_in, fan_out))); "one": R = 1 (a step on O(1) examples; also the Tensor Programs limit, a fixed
-    batch as width grows: entries 1/sqrt(fan_in fan_out)); a Mono: R grows like it, and the regime follows from
-    min(R, fan_in, fan_out); "auto": R = the parameter's ``uses`` (`ParamGeometry.uses`: the hard per-step
-    outer-product terms, batch x positions, its gradient sums over, read off the graph), so the regime is derived: R << width is
-    rank one-like (entries sqrt(R) / n for a square matrix, a sum of R outer products), R >> width the flat
-    full-rank one (entries 1/sqrt(n)), with the switch where R reaches min(fan_in, fan_out). `resolved(geometry)`
-    makes it a Mono ("one" if R is fixed); until then (a bare transform with no parameter) it is uncapped, like
-    "full". The lr is sqrt(fan_out / fan_in) in every regime (the stored update size moves with r). Its damping
-    normalises G by ||G||_F + eps. Vectors run Adam. Executed as Nesterov momentum, then
-    Newton-Schulz (`newton_schulz.py`, which also holds its correlation map)."""
+    """Fixed-depth Newton-Schulz; rank selects its gradient-rank cap (see FLAT_SPECTRUM)."""
     rank: str | Mono = "full"
     momentum: float = 0.95      # executed Nesterov momentum
     memory_class: MemoryClass = MemoryClass.FIXED
@@ -687,8 +677,9 @@ class Orthogonal(Transform):
 
     @property
     def assumes(self):
-        common = (ORTHOGONAL_SATURATED_BRANCH, ORTHOGONAL_INPUT_CAPTURE)
-        return common if self.rank == "one" else (FLAT_SPECTRUM, *common)
+        branch = (ORTHOGONAL_FINITE_RANK_POLAR_BRANCH if self.cap == ONE
+                  else ORTHOGONAL_FLAT_GROWING_RANK_LINEAR_BRANCH)
+        return (branch, ORTHOGONAL_INPUT_CAPTURE)
 
     @classmethod
     def variants(cls):
@@ -707,12 +698,14 @@ class Orthogonal(Transform):
 
     @property
     def structure(self):
-        return Structure.ALIGNED if self.rank == "one" else Structure.FLAT
+        # The growing-rank linear branch is c*G, so it uses Identity (SGD)'s Structure.ALIGNED.
+        return Structure.ALIGNED
 
     def entry(self, g, fi, fo):
         # claims.SPECTRAL_ENTRY_SCALE with r = min(R, fan_in, fan_out)
         rank = fi.min(fo) if self.cap is None else fi.min(fo).min(self.cap)
-        return _spectral_entry(ONE, rank, fi, fo)
+        # On growing rays the fixed polynomial is linear; on fixed-rank rays -rank / 2 is zero as required.
+        return _spectral_entry(-rank / 2, rank, fi, fo)
 
     def eps(self, g, fi, fo):
         (out,) = ORTHOGONAL_DAMPING.exponent(frob=_frobenius(g, fi, fo))
@@ -776,6 +769,9 @@ class Orthogonal(Transform):
         # sqrt(r / (rows cols)) = 1 / sqrt(max(rows, cols))
         per_rank = float(ORTHOGONAL_FULL_RANK_RMS.value("frobenius_per_rank"))
         return math.sqrt(per_rank * min(rows, cols) / (rows * cols))
+
+    def shape_rms_entry(self, g, fi, fo):
+        return -fi.max(fo) / 2
 
 
 def _frobenius(entry: Mono, fi: Mono, fo: Mono) -> Mono:

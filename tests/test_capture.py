@@ -10,8 +10,9 @@ import torch
 
 from tensor_engine import Graph, derive_for, parameterize
 from tensor_engine.calculus import ORTHOGONAL_INPUT_CAPTURE, Chain, Orthogonal
-from tensor_engine.capture import (DEPTH_CONE_GEOMETRY, DEPTH_RESIDUAL_SHARE, DIFFUSE_LAW, GRADIENT_MEAN_SHARE,
-                                   KEY_CONTRAST, MOMENTUM_LEDGER, ROW_SPACE_SHARE, Law, Outcome, input_laws)
+from tensor_engine.capture import (DEPTH_CONE_GEOMETRY, DEPTH_RESIDUAL_SHARE, DICTIONARY_GAP, DIFFUSE_LAW,
+                                   GRADIENT_MEAN_SHARE, KEY_CONTRAST, MOMENTUM_LEDGER, ROW_SPACE_SHARE, Law, Outcome,
+                                   input_laws)
 from tensor_engine.exponents import Mono
 from tensor_engine.newton_schulz import NEWTON_SCHULZ, NEWTON_SCHULZ_STEPS, newton_schulz_polynomial, orthogonalise
 from tensor_engine.walk import momentum_filter
@@ -298,7 +299,7 @@ def test_persistence_and_depth_obligations():
     capped, full = (derive_for(_block("gelu", False, rope=False), optimizer) for optimizer in (RANK_ONE, MUON))
     assert capped.capture["W_q"].persistence.stated == (MOMENTUM_LEDGER,)
     assert full.capture["W_q"].persistence.outcome is Outcome.DERIVED
-    assert full.capture["W_q"].population.stated == (ROW_SPACE_SHARE,)       # full rank: a fixed share of the directions
+    assert full.capture["W_q"].population.stated == (DICTIONARY_GAP,)       # linear branch: SGD's aligned action
     assert full.capture["head"].population.stated == (GRADIENT_MEAN_SHARE,)   # a fixed fan-out on the GELU's shared mean
     assert all(c.depth is None for c in full.capture.values())
     stack = derive_for(prenorm_mlp_stack(), MUON)

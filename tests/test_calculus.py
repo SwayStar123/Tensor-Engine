@@ -5,7 +5,7 @@ import pytest
 
 from tensor_engine import Mono, derive_for, parameterize
 from tensor_engine.assumptions import (ADAM_EPS_ABOVE_NOISE, CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE,
-                                       SIMPLE_GIA_CHECK, STATED_DESIDERATA, TESTED_USE_NONCANCELLATION,
+                                       SIMPLE_GIA_CHECK, STATED_DESIDERATA, Structure, TESTED_USE_NONCANCELLATION,
                                        VANISHING_Z_DOT)
 from tensor_engine.calculus import ADAFACTOR, ADAM, LION, MUON, SGD, SHAMPOO, SHAMPOO2, SOAP, Chain, Orthogonal, Rotated
 from tensor_engine.param_geometry import param_geometry
@@ -16,9 +16,63 @@ n = lambda p: Mono.of(width=p)  # noqa: E731
 MATRICES = ("W_in", "W_h1", "W_out")
 
 
+@pytest.mark.parametrize("growth", [Fraction(1, 2), Fraction(1, 10), Fraction(1, 100)])
+def test_fixed_step_muon_crosses_to_linear_order_under_flat_spectrum(growth):
+    """Every positive rational rank growth eventually crosses the fixed polynomial's finite threshold."""
+    import math
+
+    from tensor_engine.newton_schulz import (newton_schulz_linear_onset_rank, newton_schulz_polynomial)
+
+    first_rank = math.ceil(newton_schulz_linear_onset_rank()) * 100
+    ranks = [first_rank * 10 ** k for k in range(5)]
+    log_widths = [math.log(rank) / float(growth) for rank in ranks]
+    log_entries = [
+        math.log(newton_schulz_polynomial(1 / math.sqrt(rank))) + math.log(rank) / 2 - log_width
+        for rank, log_width in zip(ranks, log_widths)
+    ]
+    slopes = [(y - x) / (v - u)
+              for x, y, u, v in zip(log_entries, log_entries[1:], log_widths, log_widths[1:])]
+    assert slopes == pytest.approx([-1.0] * len(slopes), abs=2e-3)
+    assert Orthogonal(rank=n(growth)).entry(Mono(), n(1), n(1)) == n(-1)
+
+
+def test_fixed_step_muon_spiked_growing_rank_is_not_in_the_linear_branch():
+    import math
+
+    from tensor_engine.calculus import ORTHOGONAL_FLAT_GROWING_RANK_LINEAR_BRANCH
+    from tensor_engine.newton_schulz import newton_schulz_polynomial
+
+    rank = 1_000_000
+    leading = math.sqrt(0.5)
+    tail = math.sqrt(0.5 / (rank - 1))
+    leading_gain = newton_schulz_polynomial(leading) / leading
+    tail_gain = newton_schulz_polynomial(tail) / tail
+    assert leading_gain == pytest.approx(1.57, abs=0.01)
+    assert tail_gain == pytest.approx(477.66, abs=0.01)
+    assert tail_gain / leading_gain > 300
+    assert ORTHOGONAL_FLAT_GROWING_RANK_LINEAR_BRANCH in Orthogonal(rank=n(1)).assumes
+
+
+def test_fixed_step_muon_linear_branch_has_sgd_update_gains():
+    from tensor_engine.rules import update_gains
+
+    rank = Mono.of(batch=Fraction(1, 100), positions=Fraction(1, 10))
+    assert Orthogonal(rank=rank).entry(Mono(), n(1), n(1)) == n(-1)
+    assert Orthogonal(rank=rank).structure is SGD.transform.structure
+    assert update_gains(n(1), n(Fraction(1, 2)), Orthogonal(rank=rank).structure) == update_gains(
+        n(1), n(Fraction(1, 2)), SGD.transform.structure)
+
+
+@pytest.mark.parametrize("rank", [Mono.of(batch=1, width=-1), Mono.of(batch=2, width=-1)])
+def test_muon_rejects_rank_laws_that_shrink_on_a_scaling_ray(rank):
+    with pytest.raises(ValueError, match=r"Orthogonal rank .*cannot shrink along an axis"):
+        Orthogonal(rank=rank)
+
+
 def test_chains_give_the_classic_closed_forms():
     """The rules the hand-written SGD / Adam / Muon classes encoded, now derived by chains (muP gauge,
-    multiplier 1): Adam lr = mu, eps = grad; SGD lr = mu - grad; Muon (matrices) lr = mu + max(fi, fo)/2
+    multiplier 1): Adam lr = mu, eps = grad; SGD lr = mu - grad; fixed-step Muon (matrices) lr =
+    mu + (fi + fo)/2
     with Adam for vectors; Lion as Adam with no eps anywhere."""
     for graph in (mlp(), deep_transformer()):
         for opt in (SGD, ADAM, MUON, LION):
@@ -27,7 +81,7 @@ def test_chains_give_the_classic_closed_forms():
             for name, r in d.params.items():
                 fi, fo, matrix = r.param.fan_in, r.param.fan_out, r.param.is_matrix
                 lr = {"sgd": r.mu - r.grad, "adam": r.mu, "lion": r.mu,
-                      "muon": r.mu + fi.max(fo) / 2 if matrix else r.mu}[opt.name]
+                      "muon": r.mu + (fi + fo) / 2 if matrix else r.mu}[opt.name]
                 eps = {"sgd": None, "adam": r.grad, "lion": None,
                        "muon": r.grad + (fi + fo) / 2 if matrix else r.grad}[opt.name]
                 assert rules[name].lr == lr, (opt.name, name)
@@ -373,12 +427,11 @@ def test_executability_is_the_transforms_own_answer():
 
 
 def test_transforms_state_their_assumptions_and_derive_for_reports_them():
-    """Orthogonal assumes a flat singular spectrum over its rank; derive_for reports the assumptions of the
-    transforms its trained parameters run, once each."""
+    """Derive reports each assumption of the transforms its trained parameters run once."""
     from tensor_engine import Sphere
-    from tensor_engine.calculus import (FLAT_SPECTRUM, ORTHOGONAL_INPUT_CAPTURE, ORTHOGONAL_SATURATED_BRANCH,
+    from tensor_engine.calculus import (ORTHOGONAL_FLAT_GROWING_RANK_LINEAR_BRANCH, ORTHOGONAL_INPUT_CAPTURE,
                                         POST_FILTER_NORMALISATION_MEMORY, Elementwise, Grafted, Kronecker)
-    orthogonal = (FLAT_SPECTRUM, ORTHOGONAL_SATURATED_BRANCH, ORTHOGONAL_INPUT_CAPTURE)
+    orthogonal = (ORTHOGONAL_FLAT_GROWING_RANK_LINEAR_BRANCH, ORTHOGONAL_INPUT_CAPTURE)
     assert Orthogonal().assumes == orthogonal
     assert Elementwise().assumes == (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, ADAM_EPS_ABOVE_NOISE)
     assert Elementwise(power=2).assumes == (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE,)
@@ -519,17 +572,24 @@ def test_executed_transforms_come_from_the_transform_classes():
                                                                                    "muon_rms", "balanced")
     assert all(t.executable for t in executed_transforms())
     assert Grafted(Elementwise(), Orthogonal(rank="one")).cap == Mono()
-    capped = Chain(Grafted(Elementwise(), Orthogonal(rank=n(1))))
-    assert capped.rank_for(mlp().params["W_h1"], None) == n(1)
+    linear = Chain(Grafted(Elementwise(), Orthogonal(rank=n(1))))
+    assert linear.rank_for(mlp().params["W_h1"], None) is None
+    growing = Chain(Grafted(Elementwise(), Orthogonal(rank=n(Fraction(1, 2)))))
+    assert growing.rank_for(mlp().params["W_h1"], None) is None
     assert Grafted(Elementwise(), Kronecker(0.5, 0.25)).transposed() == Grafted(Elementwise(), Kronecker(0.25, 0.5))
 
 
 def test_assumptions_follow_the_rank_regime():
     from tensor_engine.calculus import (DAMPING_ABOVE_ROUNDOFF, FLAT_GRADIENT_SPECTRUM, FLAT_SPECTRUM,
-                                        ORTHOGONAL_INPUT_CAPTURE, ORTHOGONAL_SATURATED_BRANCH, Kronecker)
-    common = (ORTHOGONAL_SATURATED_BRANCH, ORTHOGONAL_INPUT_CAPTURE)
-    assert Orthogonal(rank="one").assumes == common
-    assert Orthogonal().assumes == (FLAT_SPECTRUM, *common)
+                                        ORTHOGONAL_FINITE_RANK_POLAR_BRANCH,
+                                        ORTHOGONAL_FLAT_GROWING_RANK_LINEAR_BRANCH, ORTHOGONAL_INPUT_CAPTURE,
+                                        Kronecker)
+    polar = (ORTHOGONAL_FINITE_RANK_POLAR_BRANCH, ORTHOGONAL_INPUT_CAPTURE)
+    linear = (ORTHOGONAL_FLAT_GROWING_RANK_LINEAR_BRANCH, ORTHOGONAL_INPUT_CAPTURE)
+    assert Orthogonal(rank="one").assumes == polar
+    assert Orthogonal(rank=Mono()).assumes == polar
+    assert Orthogonal(rank=Mono.of(width=Fraction(1, 2))).assumes == linear
+    assert Orthogonal().assumes == linear
     assert Kronecker(rank="full").assumes == (FLAT_GRADIENT_SPECTRUM,) and Kronecker().assumes == ()
     assert Rotated(rank="full").assumes == (FLAT_GRADIENT_SPECTRUM, FLAT_SPECTRUM)
     assert Rotated().assumes == (DAMPING_ABOVE_ROUNDOFF,) and Rotated(spread=Fraction(1, 2)).assumes == ()
@@ -537,7 +597,8 @@ def test_assumptions_follow_the_rank_regime():
 
 @pytest.mark.parametrize("graph", [mlp(), deep_transformer()])
 def test_orthogonal_assumptions_follow_each_executed_parameter_transform(graph):
-    from tensor_engine.calculus import (Elementwise, ORTHOGONAL_INPUT_CAPTURE, ORTHOGONAL_SATURATED_BRANCH)
+    from tensor_engine.calculus import (Elementwise, ORTHOGONAL_FINITE_RANK_POLAR_BRANCH,
+                                        ORTHOGONAL_FLAT_GROWING_RANK_LINEAR_BRANCH, ORTHOGONAL_INPUT_CAPTURE)
     geometry = param_geometry(graph)
     derivation = derive_for(graph, MUON, init_independent_of=("depth",))
     for name, param in graph.params.items():
@@ -545,14 +606,22 @@ def test_orthogonal_assumptions_follow_each_executed_parameter_transform(graph):
             continue
         transform = MUON.transform_for(param, geometry[name])
         if isinstance(transform, Orthogonal):
-            assert ORTHOGONAL_SATURATED_BRANCH in transform.assumes, name
+            branch = (ORTHOGONAL_FINITE_RANK_POLAR_BRANCH if transform.cap == Mono()
+                      else ORTHOGONAL_FLAT_GROWING_RANK_LINEAR_BRANCH)
+            other = (ORTHOGONAL_FLAT_GROWING_RANK_LINEAR_BRANCH if transform.cap == Mono()
+                     else ORTHOGONAL_FINITE_RANK_POLAR_BRANCH)
+            assert branch in transform.assumes, name
+            assert other not in transform.assumes, name
             assert ORTHOGONAL_INPUT_CAPTURE in transform.assumes, name
-            assert ORTHOGONAL_SATURATED_BRANCH in derivation.param_stated[name], name
+            assert branch in derivation.param_stated[name], name
+            assert other not in derivation.param_stated[name], name
             assert ORTHOGONAL_INPUT_CAPTURE in derivation.param_stated[name], name
         elif isinstance(transform, Elementwise):
-            assert ORTHOGONAL_SATURATED_BRANCH not in transform.assumes, name
+            assert ORTHOGONAL_FINITE_RANK_POLAR_BRANCH not in transform.assumes, name
+            assert ORTHOGONAL_FLAT_GROWING_RANK_LINEAR_BRANCH not in transform.assumes, name
             assert ORTHOGONAL_INPUT_CAPTURE not in transform.assumes, name
-            assert ORTHOGONAL_SATURATED_BRANCH not in derivation.param_stated[name], name
+            assert ORTHOGONAL_FINITE_RANK_POLAR_BRANCH not in derivation.param_stated[name], name
+            assert ORTHOGONAL_FLAT_GROWING_RANK_LINEAR_BRANCH not in derivation.param_stated[name], name
             assert ORTHOGONAL_INPUT_CAPTURE not in derivation.param_stated[name], name
         else:
             pytest.fail(f"{name}: unexpected Muon transform {transform}")
