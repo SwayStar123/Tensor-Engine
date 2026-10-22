@@ -96,7 +96,15 @@ def evaluate(net, data, split: str, windows: int = 256) -> float:
     return total / count
 
 
-def run_one(model, arm, sizes, lr, seed, steps, batch, data, traced, rules) -> dict:
+def require_finite_parameters(net, context: str) -> None:
+    """Raise with the parameter name when a model contains a non-finite value."""
+    for name, parameter in net.named_parameters():
+        if not torch.isfinite(parameter).all():
+            raise RuntimeError(f"non-finite parameter {name} {context}")
+
+
+def train(model, arm, sizes, lr, seed, steps, batch, data, traced, rules):
+    """Train one replica with the transfer experiment's optimizer and warmup-cosine schedule."""
     net, opt, base = build(model, arm, sizes, seed, lr, traced, rules)
     gen = torch.Generator().manual_seed(1000 + seed)
     loss = float("nan")
@@ -107,11 +115,19 @@ def run_one(model, arm, sizes, lr, seed, steps, batch, data, traced, rules) -> d
         (x,), y = data.batch(gen, batch)
         loss = F.cross_entropy(net(x).flatten(0, 1), y.flatten())
         if not torch.isfinite(loss):
-            return {"val": float("inf"), "test": float("inf"), "train": float("inf")}
+            return net, float("inf")
         opt.zero_grad()
         loss.backward()
         opt.step()
-    return {"val": evaluate(net, data, "val"), "test": evaluate(net, data, "test"), "train": loss.item()}
+        require_finite_parameters(net, f"after training step {t + 1}")
+    return net, loss.item()
+
+
+def run_one(model, arm, sizes, lr, seed, steps, batch, data, traced, rules) -> dict:
+    net, loss = train(model, arm, sizes, lr, seed, steps, batch, data, traced, rules)
+    if not math.isfinite(loss):
+        return {"val": float("inf"), "test": float("inf"), "train": float("inf")}
+    return {"val": evaluate(net, data, "val"), "test": evaluate(net, data, "test"), "train": loss}
 
 
 def cell_key(rec: dict) -> tuple:
