@@ -1,9 +1,6 @@
 # Done
-- **Release gate and analysis dry run (2026-10-22).** Synthetic boundary fixtures cover every go/no-go gate, exact
-  SMALL/MEDIUM matrices, ordered exploratory phases, planted optima and drift, divergence, and generated reports.
-
-- **Release-run harness (2026-10-22).** Added deterministic preprocessing, DCP resume, validation-stage packing and
-  collection, sweep analysis, and JUPITER launch tooling; it is unvalidated until the ladder's Stage 1.
+- **Release-run harness (2026-10-22).** Added deterministic preprocessing and resume, exact model-sized scheduling,
+  memory-planned micro-batches, validation-stage collection and sweep analysis; it remains unvalidated until Stage 1.
 
 - **P0.10.8 capture laws and routed expert probes (2026-10-22).** Capture propagation now follows Sinkhorn and
   key-mask execution and conditionally follows delta-rule reads, routing, learned pooling and products under one

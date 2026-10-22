@@ -11,7 +11,7 @@ tuned at the target size, on (1) a Llama-style transformer and (2) the DeepSeek-
 ## Models
 
 - **Llama** (`experiments/models/llama.py`): pre-RMSNorm, SwiGLU (hidden 11/4·d: close to Llama's 8/3 and exactly proportional to width), RoPE (base 10⁴),
-  GQA with kv heads = heads/4 (repeat_interleave, then SDPA causal), QK-norm (parameter-free per-head RMSNorm),
+  GQA with kv heads = heads/4 (SDPA `enable_gqa`), QK-norm (parameter-free per-head RMSNorm),
   untied embeddings, no biases. Head dim 64.
 - **DeepSeek** (`experiments/models/deepseek.py`, `DeepSeekV41`): the replica with its fixed sizes raised to release
   values (`Dims`): head dim 64, rotary dim 16, indexer dim 32 × 4 heads, window 128, top-k 64 (encoder) / 128
@@ -233,7 +233,7 @@ stops the ladder until it is diagnosed. The fix and the re-run are logged below.
 | gate | criterion | on failure |
 |---|---|---|
 | 1b.1 environment | `check_env`: torch sees 4 GPUs, bf16, the flash SDPA backend, NCCL all-reduce across 2 nodes, torch.compile of one block of each model, and both engine traces at release sizes | switch to the Apptainer fallback |
-| 1b.2 throughput | every Stage W / L / T shape runs 60 steps on its planned node count. Record measured tokens/s and MFU, replace the assumed MFU with the measured one, and recompute the budget. For DeepSeek, also record sparse vs dense MoE throughput. | adjust micro-batch / act_ckpt / compile; report the revised budget |
+| 1b.2 throughput | exactly one distinct engine configuration across every Stage W / L / P / T shape runs 60 steps on its planned node count. Record measured tokens/s, MFU, and peak allocated memory; flag peaks above 90 GB, replace the assumed MFU with the measured one, and recompute the budget. For DeepSeek, also record sparse vs dense MoE throughput. | adjust micro-batch / act_ckpt / compile; report the revised budget |
 | 1b.3 requeue | a 2-node run with `--time=00:20:00` and `--signal=B:USR1@300` checkpoints on the signal, requeues and resumes. The loss continues from the checkpointed step, and the step / token counters match. | fix the sbatch / trainer |
 | 1b.4 data order | across 2 nodes, every rank's batch indices equal the single-process global batch slice (the trainer's logged hashes) | fix data.py |
 

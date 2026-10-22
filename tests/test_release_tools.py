@@ -4,6 +4,8 @@ import csv
 import pytest
 import torch
 
+from experiments.models.deepseek import DeepSeekV41, Dims
+from experiments.models.llama import Llama
 from experiments.release import (
     analyze,
     collect,
@@ -129,6 +131,45 @@ def test_duration_parity_smoke_and_requeue_matrices(tmp_path):
         row["head_dim"] == 16 and row["batch_seqs"] == 8 and row["micro_seqs"] == 4
         for row in smoke
     )
+
+
+@pytest.mark.parametrize("arch", ["llama", "deepseek"])
+def test_parameter_estimate_is_exact_model_count(arch):
+    width, depth, vocab, experts = 128, 2, 320, 4
+    if arch == "llama":
+        model = Llama(width, depth, vocab, 128, head_dim=64)
+    else:
+        model = DeepSeekV41(
+            width, depth, experts, vocab=vocab,
+            dims=Dims(**sweep.DEEPSEEK_DIMS),
+        )
+    assert sweep._estimate_params(arch, width, depth, vocab, experts) == sum(
+        parameter.numel() for parameter in model.parameters()
+    )
+
+
+def test_medium_target_resources_follow_time_and_parallel_rules():
+    llama = sweep.base_config("medium", "T", "llama", "engine", 2048, 24, -8, 1)
+    deepseek = sweep.base_config("medium", "T", "deepseek", "engine", 1536, 6, -8, 1)
+    assert llama["nodes"] == 4
+    assert deepseek["nodes"] == 2
+    assert llama["parallel"] == "ddp"
+    assert deepseek["parallel"] == "ddp"
+
+
+def test_bench_has_each_distinct_release_shape_once(tmp_path):
+    rows = sweep.generate("medium", "1b", "bench", tmp_path)
+    identities = [
+        tuple(row[key] for key in (
+            "arch", "width", "depth", "experts", "batch_seqs", "nodes",
+            "parallel", "micro_seqs", "act_ckpt",
+        ))
+        for row in rows
+    ]
+    assert len(identities) == len(set(identities))
+    assert all(row["tokens"] == 60 * row["batch_seqs"] * row["seq"] for row in rows)
+    targets = {(row["arch"], row["width"], row["depth"]) for row in rows if row["stage"] == "T"}
+    assert targets == {("llama", 2048, 24), ("deepseek", 1536, 6)}
     assert (
         sweep.generate("small", "requeue", "requeue", tmp_path)[0]["name"]
         == "requeue-llama"
@@ -309,32 +350,28 @@ def test_gate_1b1_pass_fail_and_missing(tmp_path):
 
 
 def _write_bench_matrix(root):
-    for arch in ("llama", "deepseek"):
-        for stage in ("W", "L", "T"):
-            for width, depth in sweep._shape(stage, arch, "small"):
-                name = f"bench-{arch}-{stage}-{width}-{depth}"
-                row = {
-                    "name": name,
-                    "bench": True,
-                    "arch": arch,
-                    "stage": stage,
-                    "width": width,
-                    "depth": depth,
-                    "finished": True,
-                    "steps": 60,
-                    "tokens_per_s": 10.0,
-                    "mfu": 0.2,
-                }
-                if arch == "deepseek":
-                    row.update(sparse_tokens_per_s=8.0, dense_tokens_per_s=2.0)
-                _write_run(root, row)
+    for config in sweep.generate("small", "1b", "bench", root / "absent"):
+        row = {
+            **config,
+            "finished": True,
+            "steps": 60,
+            "tokens_per_s": 10.0,
+            "mfu": 0.2,
+            "max_mem_gb": 80.0,
+        }
+        if row["arch"] == "deepseek":
+            row.update(sparse_tokens_per_s=8.0, dense_tokens_per_s=2.0)
+        _write_run(root, row)
 
 
 def test_gate_1b2_pass_fail_and_missing(tmp_path):
     assert _gate_status("1b", tmp_path, "1b.2") == "MISSING"
     _write_bench_matrix(tmp_path)
     assert _gate_status("1b", tmp_path, "1b.2") == "PASS"
-    path = next((tmp_path / "runs").glob("bench-llama-W-*/final.json"))
+    path = next(
+        path for path in (tmp_path / "runs").glob("*/final.json")
+        if json.loads(path.read_text()).get("bench")
+    )
     row = json.loads(path.read_text())
     row["steps"] = 59
     path.write_text(json.dumps(row))

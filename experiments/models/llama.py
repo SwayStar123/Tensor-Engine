@@ -37,10 +37,10 @@ class LlamaBlock(nn.Module):
             q = F.rms_norm(q, (self.head_dim,))
             k = F.rms_norm(k, (self.head_dim,))
         q, k = rotary(q), rotary(k)
-        repeat = self.heads // self.kv_heads
-        k = k.repeat_interleave(repeat, dim=2)
-        v = v.repeat_interleave(repeat, dim=2)
-        y = F.scaled_dot_product_attention(q.transpose(1, 2), k.transpose(1, 2), v.transpose(1, 2), is_causal=True)
+        y = F.scaled_dot_product_attention(
+            q.transpose(1, 2), k.transpose(1, 2), v.transpose(1, 2),
+            is_causal=True, enable_gqa=True,
+        )
         x = x + self.wo(y.transpose(1, 2).reshape(batch, seq, -1))
         z = self.mlp_norm(x)
         return x + self.w2(F.silu(self.w1(z)) * self.w3(z))

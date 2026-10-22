@@ -50,6 +50,7 @@ class RunConfig:
     stop_at_step: int | None = None
     gauge: str = "mup"
     role_lr: dict[str, float] | None = None
+    bench: bool = False
 
     def __post_init__(self):
         choices = {

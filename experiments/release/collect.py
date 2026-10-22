@@ -119,19 +119,25 @@ def _throughput(runs):
     if not bench:
         return "MISSING"
     expected = {
-        (arch, stage, width, depth)
-        for arch in ("llama", "deepseek")
-        for stage in ("W", "L", "T")
-        for width, depth in sweep._shape(stage, arch, "small")
+        tuple(config[key] for key in (
+            "arch", "width", "depth", "experts", "batch_seqs", "nodes",
+            "parallel", "micro_seqs", "act_ckpt",
+        ))
+        for config in sweep.generate("small", "1b", "bench", Path("/nonexistent"))
     }
     actual = {
-        (r.get("arch"), r.get("stage"), r.get("width"), r.get("depth")) for r in bench
+        tuple(r.get(key) for key in (
+            "arch", "width", "depth", "experts", "batch_seqs", "nodes",
+            "parallel", "micro_seqs", "act_ckpt",
+        )) for r in bench
     }
     valid = actual == expected and all(
         r.get("finished") is True
         and r.get("steps", 0) >= 60
         and r.get("tokens_per_s", 0) > 0
         and r.get("mfu", 0) > 0
+        and r.get("max_mem_gb") is not None
+        and r.get("max_mem_gb") <= 90
         and (
             r.get("arch") != "deepseek"
             or (
@@ -391,6 +397,28 @@ def collect(stage, root):
     lines.extend(
         f"| {gate} | {criterion} | **{status}** |" for gate, criterion, status in rows
     )
+    if stage == "1b":
+        benches = [row for row in analyze.load_runs(root) if row.get("bench") is True]
+        if benches:
+            lines.extend((
+                "", "## Throughput shapes", "",
+                "| shape | tokens/s | MFU | max memory (GB) | estimated run GPU-hours |",
+                "|---|---:|---:|---:|---:|",
+            ))
+            for row in sorted(benches, key=lambda item: (item["arch"], item["width"], item["depth"])):
+                memory = row.get("max_mem_gb")
+                flag = " ⚠ above 90 GB" if memory is not None and memory > 90 else ""
+                rate = row.get("tokens_per_s")
+                planned = sweep.base_config(
+                    "small", row["stage"], row["arch"], "engine",
+                    row["width"], row["depth"], row["log2_lr"], row["seed"],
+                )
+                gpu_hours = planned["tokens"] * planned["nodes"] * 4 / rate / 3600 if rate else "missing"
+                lines.append(
+                    f"| {row['arch']} d{row['width']} L{row['depth']} | "
+                    f"{rate or 'missing'} | {row.get('mfu', 'missing')} | "
+                    f"{memory if memory is not None else 'null'}{flag} | {gpu_hours} |"
+                )
     if failed:
         lines.extend(("", "## Failed runs"))
         for row in failed:

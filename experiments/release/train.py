@@ -39,12 +39,12 @@ def _log(path, record):
         stream.write(json.dumps(record, sort_keys=True) + "\n")
 
 
-def _distributed():
+def _distributed(device):
     world = int(os.environ.get("WORLD_SIZE", "1"))
     rank = int(os.environ.get("RANK", "0"))
     local = int(os.environ.get("LOCAL_RANK", "0"))
     if world > 1 and not dist.is_initialized():
-        dist.init_process_group("nccl" if torch.cuda.is_available() else "gloo")
+        dist.init_process_group("nccl" if device.type == "cuda" else "gloo")
     return rank, world, local
 
 
@@ -152,8 +152,9 @@ def main(path):
     if cfg.deterministic:
         os.environ["CUBLAS_WORKSPACE_CONFIG"] = ":4096:8"
         torch.use_deterministic_algorithms(True)
-    rank, world, local = _distributed()
+    local = int(os.environ.get("LOCAL_RANK", "0"))
     device = torch.device(f"cuda:{local}" if torch.cuda.is_available() else "cpu")
+    rank, world, local = _distributed(device)
     if device.type == "cuda":
         torch.cuda.set_device(device)
     if cfg.batch_seqs % (world * cfg.micro_seqs):
@@ -202,7 +203,7 @@ def main(path):
         for block in stacks:
             block.compile()
     if world > 1:
-        if cfg.parallel == "fsdp":
+        if cfg.parallel == "fsdp" and device.type == "cuda":
             from torch.distributed._composable.fsdp import (
                 MixedPrecisionPolicy,
                 fully_shard,
@@ -253,7 +254,12 @@ def main(path):
                 "git_commit": commit,
                 "torch": torch.__version__,
                 "cuda": torch.version.cuda,
+                "device": str(device),
                 "world": world,
+                "parallel_runtime": (
+                    "fsdp" if cfg.parallel == "fsdp" and device.type == "cuda"
+                    else "ddp" if world > 1 else "single"
+                ),
                 "engine": {
                     key: info[key] for key in ("stated", "groups") if key in info
                 },
@@ -262,6 +268,8 @@ def main(path):
         )
     accumulation = cfg.batch_seqs // (world * cfg.micro_seqs)
     diverged = None
+    latest_tokens_per_s = None
+    max_mem = None
     last_ckpt = time.monotonic()
     for step in range(start_step, steps):
         scale = _schedule(step, steps, cfg.warmup_frac, cfg.final_lr_frac)
@@ -280,7 +288,8 @@ def main(path):
             inputs, targets = _batch(train, order, part, cfg.seq, device)
             sync = (
                 model.no_sync()
-                if world > 1 and cfg.parallel == "ddp" and micro + 1 < accumulation
+                if isinstance(model, torch.nn.parallel.DistributedDataParallel)
+                and micro + 1 < accumulation
                 else nullcontext()
             )
             with (
@@ -328,6 +337,14 @@ def main(path):
                         "tokens": val_tokens,
                     },
                 )
+        if step % 10 == 0 or step + 1 == steps:
+            max_mem = None
+            if device.type == "cuda":
+                peak = torch.tensor(torch.cuda.max_memory_allocated(device), device=device)
+                if world > 1:
+                    dist.all_reduce(peak, op=dist.ReduceOp.MAX)
+                max_mem = float(peak) / 2**30
+            latest_tokens_per_s = (step + 1 - start_step) * cfg.batch_seqs * cfg.seq / (now - started)
         if rank == 0 and (step % 10 == 0 or step + 1 == steps):
             seconds = now - started
             _log(
@@ -342,10 +359,8 @@ def main(path):
                     "grad_norm": float(grad_norm),
                     "clipped": cfg.clip is not None and float(grad_norm) > cfg.clip,
                     "seconds": seconds,
-                    "tokens_per_s": (step + 1 - start_step)
-                    * cfg.batch_seqs
-                    * cfg.seq
-                    / seconds,
+                    "tokens_per_s": latest_tokens_per_s,
+                    "max_mem_gb": max_mem,
                 },
             )
         if rank == 0 and step < 3:
@@ -445,6 +460,11 @@ def main(path):
                 "seed",
                 "batch_seqs",
                 "tokens",
+                "micro_seqs",
+                "nodes",
+                "parallel",
+                "act_ckpt",
+                "bench",
             )
         }
         final.update(
@@ -456,6 +476,13 @@ def main(path):
             diverged=diverged,
             gpu_seconds=gpu_seconds,
             finished=diverged is None,
+            tokens_per_s=latest_tokens_per_s,
+            mfu=(
+                latest_tokens_per_s * arms.flops_per_token(cfg, model)
+                / (world * 989e12)
+                if latest_tokens_per_s is not None else None
+            ),
+            max_mem_gb=max_mem,
         )
         (run / "final.json").write_text(
             json.dumps(final, indent=2, sort_keys=True) + "\n"

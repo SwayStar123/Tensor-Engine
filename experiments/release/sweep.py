@@ -7,6 +7,13 @@ import json
 import math
 import os
 from pathlib import Path
+from types import SimpleNamespace
+
+import torch
+
+from experiments.models.deepseek import DeepSeekV41, Dims
+from experiments.models.llama import Llama
+from . import arms
 
 # Single source of truth for protocol dimensions, grids, and compute accounting.
 PROTOCOL = {
@@ -74,8 +81,63 @@ def _shape(stage, arch, variant):
 
 
 def _estimate_params(arch, width, depth, vocab=50304, experts=8):
-    multiplier = 12 if arch == "llama" else 18 + 8 * experts
-    return 2 * vocab * width + multiplier * depth * width * width
+    with torch.device("meta"):
+        if arch == "llama":
+            model = Llama(width, depth, vocab, 1024)
+        elif arch == "deepseek":
+            model = DeepSeekV41(
+                width, depth, experts, vocab=vocab, dims=Dims(**DEEPSEEK_DIMS)
+            )
+        else:
+            raise ValueError(f"unknown architecture {arch!r}")
+    return sum(parameter.numel() for parameter in model.parameters())
+
+
+def _resources(arch, width, depth, params, tokens, batch_seqs, seq, vocab, experts):
+    """Memory = 16P/shards + micro*(activation bytes/sequence + 6*seq*vocab), capped at 80 GiB."""
+    mfu = (0.25 if width <= 512 else 0.35 if width == 1024 else 0.40)
+    if arch == "deepseek":
+        mfu /= 2
+    # Match arms.flops_per_token without allocating storage.
+    with torch.device("meta"):
+        if arch == "llama":
+            model = Llama(width, depth, vocab, seq)
+        else:
+            model = DeepSeekV41(
+                width, depth, experts, vocab=vocab, dims=Dims(**DEEPSEEK_DIMS)
+            )
+    cfg = SimpleNamespace(
+        arch=arch, depth=depth, seq=seq, width=width,
+        vocab=vocab, experts=experts,
+    )
+    work = arms.flops_per_token(cfg, model) * tokens
+    capacity_10h = 10 * 3600 * 4 * PROTOCOL["peak_flops"] * mfu
+    nodes = min(8, max(1, math.ceil(work / capacity_10h)))
+    parallel = "fsdp" if params > 1.5e9 else "ddp"
+    state = 16 * params / (4 * nodes if parallel == "fsdp" else 1)
+    if arch == "llama":
+        activation = seq * width * depth * 34 * 2
+        act_ckpt = False
+    else:
+        heads = width // DEEPSEEK_DIMS["head_dim"]
+        block_inputs = 4 * depth * seq * width * 4 * 2
+        scores = heads * seq * (seq + seq / 2) * 12
+        activation = block_inputs + scores
+        act_ckpt = True
+    per_sequence = activation + seq * vocab * 6
+    capacity = batch_seqs // (4 * nodes)
+    micro = 1
+    while (
+        micro * 2 <= capacity
+        and capacity % (micro * 2) == 0
+        and state + micro * 2 * per_sequence <= 80 * 2**30
+    ):
+        micro *= 2
+    if state + micro * per_sequence > 80 * 2**30:
+        raise ValueError(
+            f"{arch} d{width} L{depth}: one sequence exceeds the 80 GiB memory budget"
+        )
+    return nodes, parallel, micro, act_ckpt
 
 
 def base_config(variant, stage, arch, arm, width, depth, lr, seed):
@@ -88,9 +150,10 @@ def base_config(variant, stage, arch, arm, width, depth, lr, seed):
     batch = 128 if stage == "P" else 256 if arch == "llama" else 512
     if stage in ("W", "L", "D"):
         batch = 256
-    # Conservative microbatches for 96 GB GH200s; node count keeps estimated long runs below 12 h segments.
-    micro = 2 if width <= 1024 else 1
-    nodes = min(8, max(1, math.ceil(params * tokens / 2e18)))
+    nodes, parallel, micro, act_ckpt = _resources(
+        arch, width, depth, params, tokens, batch, 1024, 50304,
+        8 if arch == "deepseek" else 0,
+    )
     reference = {"batch_seqs": batch, "tokens": tokens}
     proxy_w, proxy_d = PROTOCOL["proxy"][arch]
     if stage == "T":
@@ -135,8 +198,8 @@ def base_config(variant, stage, arch, arm, width, depth, lr, seed):
         "final_eval_tokens": 10 * 2**20,
         "data_dir": "data",
         "compile": True,
-        "act_ckpt": arch == "deepseek",
-        "parallel": "fsdp" if params > 1.5e9 else "ddp",
+        "act_ckpt": act_ckpt,
+        "parallel": parallel,
         "ckpt_minutes": 30,
         "deterministic": False,
         "engine_hold_betas": False,
@@ -399,14 +462,17 @@ def generate(variant, stage, phase, results):
     elif phase in ("smoke", "bench"):
         for arch in ("llama", "deepseek"):
             for arm in ["sp", "mup", "engine"] if phase == "smoke" else ["engine"]:
-                for w, d in (
-                    [(64, 2), (128, 2)]
-                    if phase == "smoke"
-                    else _shape("W", arch, variant)
-                ):
+                shapes = [(64, 2), (128, 2)] if phase == "smoke" else [
+                    (stage_name, w, d)
+                    for stage_name in ("W", "L", "P", "T")
+                    for w, d in _shape(stage_name, arch, variant)
+                ]
+                seen = set()
+                for shape in shapes:
+                    stage_name, w, d = ("smoke", *shape) if phase == "smoke" else shape
                     c = base_config(
                         variant,
-                        "smoke" if phase == "smoke" else stage,
+                        stage_name,
                         arch,
                         arm,
                         w,
@@ -448,7 +514,20 @@ def generate(variant, stage, phase, results):
                                 "topk_decoder": 8,
                                 "groups": 2,
                             }
-                    configs.append(c)
+                    identity = tuple(c[key] for key in (
+                        "arch", "width", "depth", "experts", "batch_seqs", "nodes",
+                        "parallel", "micro_seqs", "act_ckpt",
+                    ))
+                    if identity not in seen:
+                        seen.add(identity)
+                        if phase == "bench":
+                            c.update(
+                                bench=True,
+                                tokens=60 * c["batch_seqs"] * c["seq"],
+                                eval_every=0,
+                                final_eval_tokens=c["batch_seqs"] * c["seq"],
+                            )
+                        configs.append(c)
     elif phase == "xglobal":
         for arch in ("llama", "deepseek"):
             w, d = PROTOCOL["proxy"][arch]

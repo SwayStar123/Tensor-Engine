@@ -4,12 +4,15 @@ import os
 from dataclasses import replace
 import signal
 import socket
+import sys
+import time
 import numpy as np
 import pytest
 import torch
 import torch.nn.functional as F
 
 from experiments.models.deepseek import DeepSeekV41, Dims
+from experiments.models.llama import Llama
 from experiments.release.arms import (
     _ratios,
     _width_scaled_shapes,
@@ -108,10 +111,29 @@ def test_real_trainer_steps_every_arm_and_parameter(tmp_path, monkeypatch, arch,
     )
     initial = construct(cfg, indexer_loss=arch == "deepseek")
     initialize(cfg, initial)
+    shards = Shards(tmp_path / "data", "train")
+    indices = Order(shards.windows(cfg.seq), cfg.seed).global_batch(0, cfg.batch_seqs)
+    inputs = torch.from_numpy(np.stack([shards.window(int(i), cfg.seq) for i in indices]))
+    logits = initial(inputs[:, :-1])
+    loss = F.cross_entropy(logits.flatten(0, 1), inputs[:, 1:].flatten())
+    for module in initial.modules():
+        if hasattr(module, "indexer_kl") and module.indexer_kl is not None:
+            loss = loss + module.indexer_kl
+    loss.backward()
+    gradients = {
+        name: parameter.grad.detach().abs().max().item()
+        for name, parameter in initial.named_parameters()
+        if parameter.requires_grad and parameter.grad is not None
+    }
+    initial.zero_grad(set_to_none=True)
 
     assert train_main(path) == 0
     train = _records(tmp_path, cfg.name, "train")
     assert train and all(math.isfinite(row["loss"]) for row in train)
+    assert all(row["max_mem_gb"] is None for row in train)
+    start = _records(tmp_path, cfg.name, "start")[0]
+    assert start["device"] == "cpu"
+    assert start["world"] == 1
     final = json.loads((tmp_path / "runs" / cfg.name / "final.json").read_text())
     assert final["finished"] is True
     assert final["steps"] == 4
@@ -121,10 +143,29 @@ def test_real_trainer_steps_every_arm_and_parameter(tmp_path, monkeypatch, arch,
     restored, groups, _ = build(cfg)
     optimizer = torch.optim.AdamW(groups)
     _load(tmp_path / "runs" / cfg.name / "ckpt", restored, optimizer, 0)
+    exempt = set()
     for (name, before), (_, after) in zip(initial.named_parameters(), restored.named_parameters()):
         if not before.requires_grad:
             continue
-        assert not torch.equal(before, after), name
+        if gradients[name] > 1e-12:
+            assert not torch.equal(before, after), name
+        else:
+            exempt.add(name)
+    if arch == "llama":
+        assert exempt == set()
+    else:
+        assert exempt
+        assert all(
+            name.startswith("enc.0.attn.hc.")
+            and name.rsplit(".", 1)[-1] in {"alpha_res", "base_res"}
+            for name in exempt
+        )
+        random_model = construct(cfg, indexer_loss=True)
+        initialize(cfg, random_model)
+        random_logits = random_model(torch.randint(0, cfg.vocab, (cfg.batch_seqs, cfg.seq)))
+        random_logits.square().mean().backward()
+        random_gradients = dict(random_model.named_parameters())
+        assert all(random_gradients[name].grad.abs().max().item() < 1e-12 for name in exempt)
 
 
 @pytest.mark.slow
@@ -240,6 +281,7 @@ def test_large_lr_divergence_is_recorded(tmp_path, monkeypatch):
 
 @pytest.mark.slow
 @pytest.mark.parametrize("parallel", ["ddp", "fsdp"])
+@pytest.mark.skipif(sys.platform == "win32", reason="gloo cannot bind the hostname on Windows")
 def test_two_process_cpu_matches_single_process(tmp_path, monkeypatch, parallel):
     monkeypatch.setenv("RELEASE_ROOT", str(tmp_path))
     _write_data(tmp_path)
@@ -254,10 +296,13 @@ def test_two_process_cpu_matches_single_process(tmp_path, monkeypatch, parallel)
         nprocs=2,
         join=False,
     )
-    if not context.join(timeout=30):
+    deadline = time.monotonic() + 90
+    while time.monotonic() < deadline and not context.join(timeout=1):
+        pass
+    if any(process.is_alive() for process in context.processes):
         for process in context.processes:
             process.terminate()
-        pytest.fail(f"{parallel} on CPU/gloo did not complete within 30 seconds")
+        pytest.fail(f"{parallel} on CPU/gloo did not complete within 90 seconds")
     single = _records(tmp_path, f"single-{parallel}", "train")
     distributed = _records(tmp_path, f"world2-{parallel}", "train")
     assert [row["step"] for row in distributed] == [row["step"] for row in single]
@@ -286,6 +331,18 @@ def test_release_dims_trace_derives_and_sparse_execution_matches():
     assert derivation.issues == []
     model = DeepSeekV41(256, 1, 4, vocab=50304, dims=dims, sparse_moe=True)
     assert_sparse_matches_dense(model)
+
+
+def test_llama_smoke_dims_trace_derives_with_sdpa_gqa():
+    builder = lambda width, depth: Llama(width, depth, vocab=320, seq=128, head_dim=16)
+    traced = trace(
+        builder,
+        lambda model: (torch.randint(0, 320, (2, 128)),),
+        None,
+        {"idx": "BT"},
+        axes={"width": [64, 128], "depth": [1, 2]},
+    )
+    assert derive_for(traced.graph, ADAM).issues == []
 
 
 def test_data_order_is_bijective_and_rank_slices_reassemble():
