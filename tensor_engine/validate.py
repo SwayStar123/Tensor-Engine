@@ -29,6 +29,7 @@ from .assumptions import GradientScale
 from .exponents import ONE, Mono
 from .onset import forward_sweep, onset
 from .primitives import of
+from .primitives.keymask import objective
 from .solve import Derivation, derive_for
 from .torch_model import GraphModel, Shape, param_groups
 from .torch_optim import EngineOptimizer
@@ -37,6 +38,23 @@ from .frontend import _MULTIPLIERS, _symbolic_trace, set_multiplier_values
 
 class UnsupportedMeasurementError(RuntimeError):
     """A module executor cannot observe a quantity required by the traced graph."""
+
+
+@dataclass(frozen=True)
+class Unobservable:
+    """A traced quantity the user's module cannot expose: ``module_conformance(allow_unobservable=True)`` reports it
+    here instead of raising."""
+    axis: str
+    quantity: str
+    name: str
+    op: str              # the engine op producing the tensor
+    reason: str
+
+
+class ModuleConformance(dict):
+    """``{axis: [Check]}`` of `module_conformance`, plus the quantities it could not observe (always a list; empty
+    unless ``allow_unobservable``)."""
+    unobservable: list[Unobservable]
 
 
 @dataclass
@@ -113,6 +131,14 @@ def _rms(xs, likes=None) -> float:
         x = x.detach().double()[~torch.isneginf(like.detach())]
         return x.pow(2).mean().item() if x.numel() else 0.0
     return math.sqrt(float(np.mean([ms(x, y) for x, y in zip(xs, xs if likes is None else likes)])))
+
+
+def _change(after, before):
+    """The step's change ``after - before`` over the entries visible both before and after, -inf elsewhere (`_rms`
+    leaves those out). A key mask's masked scores do not move (``-inf - -inf`` would be NaN), and the keys that enter or
+    leave a top-k selection are outside the engine's delta (`keymask.SELECTION_FIXED`: the selection is held fixed)."""
+    masked = torch.isneginf(after) | torch.isneginf(before)
+    return torch.where(masked, after.new_tensor(-math.inf), after - before)
 
 
 def _positions(seq: int, positions: Mono, ratios) -> int:
@@ -328,14 +354,25 @@ class _ModuleRecorder(torch.fx.Interpreter):
     def __init__(self, model, stacks):
         super().__init__(_symbolic_trace(model))
         self.values = {}
+        self.objectives = []        # values marked `objective`: auxiliary loss terms (the graph's loss inputs)
         self.positions = _node_positions(self.module, stacks)
         self.streams = {prefix: [] for prefix in stacks}
         self.stream_ends = {prefix: max(position[2] for position in self.positions.values()
                                        if position[0] == "stack" and position[1] == prefix)
                             for prefix in stacks}
 
+    def loss(self, output):
+        """The summed outputs plus every auxiliary objective's visible entries (O(1) sensitivity each, as the graph
+        puts them among its loss inputs); a mask's -inf scores carry no loss."""
+        tensors = [output] if isinstance(output, torch.Tensor) else list(output)
+        if not tensors or not all(isinstance(x, torch.Tensor) for x in tensors):
+            raise ValueError("the user's module must return a tensor or a sequence of tensors")
+        return sum(x.sum() for x in tensors) + sum(x[~torch.isneginf(x)].sum() for x in self.objectives)
+
     def run_node(self, node):
         value = super().run_node(node)
+        if node.target is objective:
+            self.objectives.append(value)
         position = self.positions[node.name]
         if (position[0] == "stack" and position[2] == self.stream_ends[position[1]]
                 and isinstance(value, torch.Tensor) and value.is_floating_point()):
@@ -435,11 +472,7 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                 inputs = tuple(x.to(device) if isinstance(x, torch.Tensor) else x for x in example(model))
                 model.eval()
                 recorder = _ModuleRecorder(model, traced.stacks)
-                output = recorder.run(*inputs)
-                tensors = [output] if isinstance(output, torch.Tensor) else list(output)
-                if not tensors or not all(isinstance(x, torch.Tensor) for x in tensors):
-                    raise ValueError("the user's module must return a tensor or a sequence of tensors")
-                sum(x.sum() for x in tensors).backward()
+                recorder.loss(recorder.run(*inputs)).backward()
                 recorded = {}
                 for name, position in positions.items():
                     xs = _recorded_values(recorder, name, position)
@@ -453,9 +486,8 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                 for step in range(steps):
                     opt.zero_grad()
                     model.train()
-                    output = model(*inputs)
-                    tensors = [output] if isinstance(output, torch.Tensor) else list(output)
-                    sum(x.sum() for x in tensors).backward()
+                    stepper = _ModuleRecorder(model, traced.stacks)
+                    stepper.loss(stepper.run(*inputs)).backward()
                     if step == 0:
                         for torch_name, p in model.named_parameters():
                             if p.grad is not None:
@@ -470,7 +502,7 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                     xs = _recorded_values(after, name, position)
                     if len(xs) != len(before[name]):
                         raise ValueError(f"{name}: depth-stack recording changed across the optimizer step")
-                    acc.setdefault(("delta", name), []).append(_rms([x - y for x, y in zip(xs, before[name])]))
+                    acc.setdefault(("delta", name), []).append(_rms([_change(x, y) for x, y in zip(xs, before[name])]))
             out[ratio] = {key: (math.sqrt(np.mean(v)) if key[0] == "param" else float(np.mean(v)))
                           for key, v in acc.items()}
     finally:
@@ -482,12 +514,14 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
 def module_conformance(build: Callable, example: Callable, traced, derivation: Derivation, rules: Mapping,
                        optimizer, ratios=(1, 2, 4), *, base_lr: float = 1e-3, base_eps: float = BASE_EPS,
                        seeds: int = 3, steps: int = 1, device="cpu",
-                       gradient_scale: GradientScale | str = GradientScale.TRAINING
-                       ) -> dict[str, list[Check]]:
+                       gradient_scale: GradientScale | str = GradientScale.TRAINING,
+                       allow_unobservable: bool = False) -> ModuleConformance:
     """Measure forward, gradient, and update slopes across traced axes.
 
     Probes run in eval mode; steps run in training mode. With multiple steps, delta is cumulative and
-    comparison uses a one-step prediction. Unsupported traced intermediates fail explicitly.
+    comparison uses a one-step prediction. A traced intermediate no module node produces (a fused op's internals or a layout step, e.g.
+    ``F.scaled_dot_product_attention``'s scores / probabilities) fails explicitly, or with ``allow_unobservable`` is
+    listed in the result's ``unobservable`` (never dropped silently); any other missing quantity still fails.
     """
     if len(ratios) < 3:
         raise ValueError("module conformance requires at least three size ratios")
@@ -498,7 +532,9 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
     axes = list(traced.build_axes)
     if not axes:
         raise ValueError("the trace has no scaling axes")
-    result = {}
+    result = ModuleConformance()
+    result.unobservable = []
+    internal = set(traced.graph.tensors) - set(traced.tensor_nodes) - {f"{prefix}.stream" for prefix in traced.stacks}
     for axis in axes:
         base_size = traced.bases[axis]
         sizes = [base_size * ratio for ratio in ratios]
@@ -513,9 +549,14 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
         result[axis] = _checks(traced.graph, derivation, rules, optimizer, axis, executed, data, gradient_scale,
                                init_independent_of=("depth",), positions=ONE, seq=16)
         got, expected = measured(result[axis]), expected_quantities(traced.graph)
-        if not expected <= got:
-            raise UnsupportedMeasurementError(
-                f"{axis}: module measurement missing {sorted(expected - got)}")
+        missing = expected - got
+        hidden = {key for key in missing if key[1] in internal}
+        if missing - hidden or (hidden and not allow_unobservable):
+            raise UnsupportedMeasurementError(f"{axis}: module measurement missing {sorted(missing)}")
+        result.unobservable += [
+            Unobservable(axis, quantity, name, traced.graph.tensors[name].producer.kind,
+                         "no module node produces this traced intermediate (a fused op's internals, or a layout step)")
+            for quantity, name in sorted(hidden)]
         if not result[axis]:
             raise ValueError(f"{axis}: module conformance produced no checks")
     return result

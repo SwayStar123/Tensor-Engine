@@ -10,9 +10,10 @@ from tensor_engine import ADAM, Mono, derive, parameterize
 from tensor_engine.frontend import FrontendError, Traced, _MULTIPLIERS, multiplier, trace
 from tensor_engine.graph import Graph
 from tensor_engine.torch_optim import EngineOptimizer
-from tensor_engine.validate import (UnsupportedMeasurementError, expected_quantities, measured,
+from tensor_engine.validate import (UnsupportedMeasurementError, _change, _rms, expected_quantities, measured,
                                     module_conformance)
 from tensor_engine.model_zoo.torch_models import GPT
+from tensor_engine.primitives.keymask import objective
 
 torch.fx.wrap("multiplier")
 
@@ -76,6 +77,55 @@ def test_user_module_conformance_reports_unobservable_attention_intermediates():
     with pytest.raises(UnsupportedMeasurementError, match="scaled_dot_product_attention_(scores|probs)"):
         module_conformance(build, GPT_EXAMPLE, traced, derivation, rules, ADAM,
                            ratios=(4, 8, 16), seeds=1)
+
+
+@pytest.mark.slow
+def test_user_module_conformance_lists_unobservable_attention_intermediates_when_allowed():
+    build, traced, derivation, rules = _gpt_case()
+    result = module_conformance(build, GPT_EXAMPLE, traced, derivation, rules, ADAM,
+                                ratios=(4, 8, 16), seeds=1, allow_unobservable=True)
+    listed = {(u.quantity, u.name) for u in result.unobservable}
+    missing = expected_quantities(traced.graph) - measured(result["width"])
+    assert listed and listed == missing
+    assert {u.op for u in result.unobservable} <= {"softmax", "contract", "attend"}
+    assert all(u.axis in result and u.reason for u in result.unobservable)
+    assert all(check.quantity in ("forward", "grad", "param", "delta") for check in result["width"])
+
+
+class AuxiliaryObjective(nn.Module):
+    """A readout `aux` trained only by an `objective`-marked output, as a top-k indexer is."""
+
+    def __init__(self, width):
+        super().__init__()
+        self.up = nn.Linear(16, width, bias=False)
+        self.aux = nn.Linear(width, 8, bias=False)
+        self.down = nn.Linear(width, 8, bias=False)
+
+    def forward(self, x):
+        h = torch.relu(self.up(x))
+        objective(self.aux(h.detach()))
+        return self.down(h)
+
+
+def test_module_conformance_trains_objective_marked_outputs():
+    traced = trace(AuxiliaryObjective, EXAMPLE, (16, 32), {"x": "BF"})
+    derivation = derive(traced.graph)
+    checks = module_conformance(AuxiliaryObjective, EXAMPLE, traced, derivation, parameterize(derivation, ADAM), ADAM,
+                                seeds=1)["width"]
+    assert expected_quantities(traced.graph) <= measured(checks)
+    assert {c.name for c in checks if c.quantity == "param"} >= {"aux.weight"}
+
+
+def test_masked_scores_do_not_move_and_do_not_make_the_change_nan():
+    before = torch.tensor([[1.0, -torch.inf, 2.0], [-torch.inf, -torch.inf, 3.0]])
+    after = before + torch.tensor([[0.5, 0.0, -0.5], [0.0, 0.0, 1.0]])
+    assert _rms([_change(after, before)]) == pytest.approx(((0.25 + 0.25 + 1.0) / 3) ** 0.5)
+
+
+def test_keys_entering_or_leaving_a_selection_are_left_out_of_the_change():
+    before = torch.tensor([1.0, -torch.inf, 2.0])
+    after = torch.tensor([1.5, 2.0, -torch.inf])
+    assert _rms([_change(after, before)]) == pytest.approx(0.5)
 
 
 @pytest.mark.slow
