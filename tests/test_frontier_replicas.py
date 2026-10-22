@@ -17,7 +17,7 @@ from tensor_engine.frontend import trace
 from tensor_engine.geometry import PRESETS
 from tensor_engine.parameterize import parameterize
 from tensor_engine.primitives import of
-from tensor_engine.sde import parameter_exposures, schedule
+from tensor_engine.sde import schedule
 from tensor_engine.model_zoo.torch_models import Llama
 
 from experiments.frontier_rules import OPTIMIZERS
@@ -55,16 +55,14 @@ def test_deepseek_v41_rules_export_the_exposure_the_clocks_use():
     derivation = rules("deepseek_v41", "adam")[0]
     training = TrainingScale(axis_ranges=(("batch", 1, 1), ("tokens", 1, 1), ("experts", 1, 4)),
                              mean_noise_ratio=0.5)
-    exposures = parameter_exposures(derivation.graph)
     plain = parameterize(derivation, ADAM)
     rendered = parameterize(derivation, ADAM, training=training)
     routed = Exposure(Mono.of(experts=-1), Fraction(1, 2))
-    routed_names = {name for name in rendered if ".moe.body." in name
-                    and not any(part in name for part in ("shared_", "embed"))}
-    assert routed_names == {f"{block}.0.moe.body.{leaf}" for block in ("enc", "dec")
-                            for leaf in ("router.weight", "w_gate", "w_up", "w_down")}
+    routed_names = {f"{block}.0.moe.body.{leaf}" for block in ("enc", "dec")
+                    for leaf in ("router.weight", "w_gate", "w_up", "w_down")}
+    assert routed_names == {name for name, rule in rendered.items() if rule.exposure != Exposure()}
     for name, rule in rendered.items():
-        assert rule.exposure == exposures[name] == (routed if name in routed_names else Exposure()), name
+        assert rule.exposure == (routed if name in routed_names else Exposure()), name
         unit = schedule(ADAM.rule_data_for(derivation.params[name].param, derivation.params[name].geometry),
                         training, exposure=Exposure())
         assert rule.eps - plain[name].eps == unit.eps + (Mono.of(experts="1/2") if name in routed_names else Mono()), name

@@ -89,8 +89,9 @@ class Route(Primitive):
               free_axes: tuple[str, ...] | None = None, top_base_size: int | None = None) -> Tensor:
         """Top-k routing: c sum over the ``top`` members of ``over`` with the largest scores of w_e values_e.
 
-        ``top``: the number k of selected members, a `Dim` (its size at the shape is the executed k; e.g.
-        ``graph.dim("topk", granularity=1)``) or a `Mono` (how k grows; derivation only). ``normalize``: weights
+        ``top``: the number k of selected members, a `Dim` (its size at the shape is the executed k) or a
+        `Mono` (how k grows; derivation only, with ``top_base_size`` the integer reference k). ``over`` and a ``top``
+        Dim need an exact ``base_size``: the exposure is k/N, constant ``top_base/over_base``. ``normalize``: weights
         s_e / sum of the selected scores (else s_e). ``scale``: how the route scale c grows (fixed; None: derived by
         the engine, varying only along ``free_axes``); ``base_scale``: its base value (e.g. 1.5 or 2.5)."""
         if scores.dims != (over,):
@@ -160,7 +161,7 @@ class Route(Primitive):
 
     def backward(self, op, xs, g, p, factor, a):
         top = op.attrs["top"]
-        over = op.attrs["over"]
+        over = op.attrs["over"]     # the size of inputs[0]'s only dim (checked in `route`): one source
         weight, normaliser = self.weights(op, xs[0])
         d_values = ROUTE_BACKWARD_VALUES.exponent(scale=factor, weight=weight, g=g, top=top, over=over)
         # c <g, v_e - u> / S summed over the value coordinates: aligned in training, else independent terms
@@ -376,6 +377,7 @@ def moe_block(router: str = "sigmoid", shared_act: str = "silu", normalize: bool
     g = Graph()
     vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
     ff = g.dim("ff", width=1, granularity=-1)
+    # base sizes 1: the exact exposure constant k/N is for the unit reference point
     experts = g.dim("experts", base_size=1, experts=1, granularity=1)
     topk = g.dim("topk", base_size=1, granularity=1)
     shared_ff = g.dim("shared_ff", width=1)

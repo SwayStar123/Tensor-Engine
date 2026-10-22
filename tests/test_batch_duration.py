@@ -28,6 +28,22 @@ def test_schedule_uses_parameter_exposure_scaling():
     assert result.eps == Mono.of(batch="-1/2", experts="1/2")
 
 
+def test_exposure_moves_sgd_lr_and_decay_but_not_the_betas():
+    # lr ~ B D^(-1/2) and decay ~ D^(-1/2) are not degree 0 under (B, D) -> (B + e, D + e), e = experts^-1: the shifts
+    # are e^(1/2) and e^(-1/2); the horizon B/D and the steps D/B cancel e, so the beta clocks stay put
+    scale = TrainingScale(Mono.of(tokens=-1),
+                          axis_ranges=(("batch", 16, 64), ("tokens", 4096, 16384), ("experts", 1, 4)),
+                          mean_noise_ratio=1)
+    exposure = Exposure(Mono.of(experts=-1), Fraction(1, 4))
+    unit = schedule(Identity(), scale, exposure=Exposure())
+    result = schedule(Identity(), scale, exposure=exposure)
+    assert result.lr == unit.lr + Mono.of(experts="-1/2")
+    assert result.weight_decay == unit.weight_decay + Mono.of(experts="1/2")
+    assert result.weight_decay_decoupled == unit.weight_decay_decoupled
+    assert (result.one_minus_beta1, result.one_minus_beta2, result.steps) == (
+        unit.one_minus_beta1, unit.one_minus_beta2, unit.steps)
+
+
 def test_fixed_offset_certificate_uses_exposure_scale_and_constant():
     transform = Identity(memory_class="fixed")
     exposure = Exposure(Mono.of(experts=-1), Fraction(1, 2))

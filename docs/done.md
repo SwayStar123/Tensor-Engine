@@ -1,5 +1,5 @@
 # Done
-- **P0.10.4 rule exposure (2026-10-22).** `Rule.exposure` and JSON export expose each parameter clock's exact
+- **P0.10.4 rule exposure (2026-10-23).** `Rule.exposure` and JSON export expose each parameter clock's exact
   graph-derived exposure (1 dense, $k/N$ routed).
 
 - **P0.6 JUPITER bundle (2026-10-22).** `experiments/p06_jupiter.py` packages the LoRA radius, HyperP drift (with
