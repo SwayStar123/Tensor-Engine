@@ -1,4 +1,8 @@
 # Done
+- **P0.9 conditional scalar-product onset (2026-10-22).** An explicit-deficit math helper computes the leading
+  log-width coefficient from a supplied zero-diagonal two-factor Jacobian; deterministic and noisy-recurrence tests
+  validate the coefficient and detector. Epsilon remains at the training-gradient scale because sign-like transient
+  steps are not a general requirement.
 - **P0.5 mHC executed Sinkhorn bounds (2026-10-15, PR #22).** The engine carries simultaneous-axis Sinkhorn copy
   symmetry, derives and exports its inverse-composed-depth epsilon, and uses either that exponent or the
   width-constant positive-epsilon exponent in fixed-size copy propagation while rejecting conflicting consumers. Lean

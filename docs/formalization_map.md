@@ -213,7 +213,6 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 - iso-horizon training dynamics — conditional modelling assumption — changing TPP can change the finite-horizon loss trajectory rather than preserve SDE-time dynamics: `sde.ISO_HORIZON`
 - gradient mean share — conditional modelling assumption — the input mean-energy bound, cotangent share and centred-cross-term remainder bound are data-dependent: `capture.GRADIENT_MEAN_SHARE`
 - key-contrast witness — conditional modelling assumption — per-position factors need not vary the shared mean's projection: `capture.KEY_CONTRAST`
-- linearised logarithmic onset — conditional modelling approximation — the near-saddle growth factor and linear regime are not derived: `onset.LOGARITHMIC_ONSET`
 - mask-independent gradient — conditional modelling assumption — the output gradient depends on the current mask through downstream computation: `primitives.dropout.MASK_INDEPENDENT_GRADIENT`, `primitives.dropout.Dropout.assumes`
 - mixing independent of the writes — conditional modelling assumption — learned mixing can correlate with the values it combines: `primitives.hyper_residual.FIXED_MIXING`, `primitives.hyper_residual.HyperResidual.assumes`
 - momentum frame ledger — conditional modelling assumption — the input drift per step against the gradient is a constant-level condition: `capture.MOMENTUM_LEDGER`
