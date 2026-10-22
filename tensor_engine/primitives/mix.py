@@ -97,6 +97,9 @@ class Mix(Primitive):
         # per position a mixture over a feature-like dim (streams, heads), or with ``keys`` an average over positions
         return averaged(laws[1]) if op.attrs.get("keys") is not None else laws[1]
 
+    def capture_inputs(self, op, laws, scales):
+        return (1,)
+
     def invariance(self, op, out, copies):
         """sum_i w_ik x_i of values that are identical along the summed dims is (sum_i w_ik) x: a change of the weights
         rescales the output (one sum, without targets), so read up to a rescaling the weights do not matter; with
