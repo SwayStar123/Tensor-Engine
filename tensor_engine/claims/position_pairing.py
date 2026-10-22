@@ -82,9 +82,7 @@ GAUSSIAN_ROW_ABS_SUM = Claim(
 POSITIVE_PART_SQUARE_JENSEN = Claim(
     name="positive_part_square_jensen",
     used_by="gaussian_fixed_delta_pairing",
-    statement=("Jensen's inequality for the squared positive part used after deterministic position pairing. "
-               "Both the random variable and its squared positive part are integrable; mere first-moment "
-               "integrability would not make the right-hand expectation finite."),
+    statement="Jensen's inequality for the squared positive part.",
     terms=(),
     lean_identity="""
 ∀ {Omega : Type} [MeasureSpace Omega] [IsProbabilityMeasure (volume : Measure Omega)]
@@ -98,9 +96,7 @@ POSITIVE_PART_SQUARE_JENSEN = Claim(
 GAUSSIAN_FIXED_DELTA_PAIRING = Claim(
     name="gaussian_fixed_delta_pairing",
     used_by=_USE,
-    statement=("For one fixed nonzero backward-signal row and Gaussian position inputs, deterministic pairing "
-               "and conditional Jensen give the damped first-step action lower bound. The action is integrable "
-               "because every update entry has magnitude at most one."),
+    statement="Damped fixed-row Gaussian action lower bound.",
     terms=(),
     lean_identity="""
 ∀ {Omega : Type} [MeasureSpace Omega] [IsProbabilityMeasure (volume : Measure Omega)]
@@ -131,18 +127,17 @@ GAUSSIAN_FIXED_DELTA_PAIRING_ZERO = Claim(
 GAUSSIAN_FIXED_DELTA_WITNESS = Claim(
     name="gaussian_fixed_delta_witness",
     used_by=_USE,
-    statement=("A deterministic nonzero backward signal on the explicit product-Gaussian noise space satisfies "
-               "the zero-damping bound with a strictly positive left side whenever the tested width and input "
-               "scale are positive. Thus the fixed-delta P2 hypotheses and conclusion are non-vacuous."),
+    statement="A two-position product-Gaussian witness with two nonzero coefficients for the zero-damping bound.",
     terms=(),
     lean_identity="""
 ∀ (n : ℕ) (s : ℝ), 0 < n → 0 < s →
-  0 < n ^ 2 * (2 / Real.pi) * s ^ 2 ∧
-  n ^ 2 * (2 / Real.pi) * s ^ 2 ≤
-    ∫ omega : AdamPositions.NoiseSpace n 1, ∑ k : Fin 1,
-      (∑ r, ((s * AdamPositions.noise n 1 r 0 omega) /
-        |s * AdamPositions.noise n 1 r 0 omega|) *
-        (s * AdamPositions.noise n 1 r k omega)) ^ 2
+  ∃ c : Fin 2 → ℝ, c 0 ≠ 0 ∧ c 1 ≠ 0 ∧
+    0 < n ^ 2 * (2 / Real.pi) * s ^ 2 ∧
+    n ^ 2 * (2 / Real.pi) * s ^ 2 ≤
+      ∫ omega : AdamPositions.NoiseSpace n 2, ∑ k : Fin 2,
+        (∑ r, (((∑ q, c q * (s * AdamPositions.noise n 2 r q omega)) /
+        |∑ q, c q * (s * AdamPositions.noise n 2 r q omega)|) *
+        (s * AdamPositions.noise n 2 r k omega))) ^ 2
 """,
 )
 

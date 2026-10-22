@@ -58,9 +58,10 @@ def test_deterministic_block_pairing_on_executed_elementwise_first_step():
 
 def test_gaussian_position_bound_matches_direct_monte_carlo_at_zero_damping():
     """P2's epsilon-zero deterministic-delta instance, evaluated through executed Adam step one."""
-    samples, positions, rows, width, scale = 2000, 5, 2, 17, 0.8
+    samples, positions, width, scale = 2000, 5, 17, 0.8
     generator = torch.Generator().manual_seed(314159)
-    delta = torch.randn(positions, rows, generator=generator, dtype=DT)
+    coefficients = torch.randn(positions, generator=generator, dtype=DT)
+    delta = coefficients[:, None]
     values = []
     for _ in range(samples):
         x = scale * torch.randn(positions, width, generator=generator, dtype=DT)

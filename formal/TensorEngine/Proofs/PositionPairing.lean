@@ -1,4 +1,4 @@
-/- Deterministic tested-use pairing for a gradient summed over positions. -/
+/- Deterministic pairing for a gradient summed over positions. -/
 import TensorEngine.Generated.PositionPairing
 import TensorEngine.Proofs.AdamPositions.Witness
 
@@ -293,11 +293,11 @@ theorem gaussian_fixed_delta_pairing_zero_identity_holds : gaussian_fixed_delta_
 
 theorem gaussian_fixed_delta_witness_identity_holds : gaussian_fixed_delta_witness_identity := by
   intro n s hn hs
-  have h := gaussian_fixed_delta_pairing_zero_identity_holds n 1 (fun _ ↦ 1)
-    (fun r k omega ↦ AdamPositions.noise n 1 r k omega) s
-    (AdamPositions.noise_stdNoise n 1) hs (by simp)
-  constructor
+  refine ⟨fun _ ↦ 1, one_ne_zero, one_ne_zero, ?_, ?_⟩
   · positivity
-  · simpa using h
+  have h := gaussian_fixed_delta_pairing_zero_identity_holds n 2 (fun _ ↦ 1)
+    (fun r k omega ↦ AdamPositions.noise n 2 r k omega) s
+    (AdamPositions.noise_stdNoise n 2) hs (by norm_num)
+  simpa using h
 
 end TensorEngine

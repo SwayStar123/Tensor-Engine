@@ -46,7 +46,7 @@ def gaussian_row_abs_sum_identity : Prop :=
     (∫ omega, ∑ r, |∑ k, c k * (s * Z r k omega)|) =
       n * Real.sqrt (2 / Real.pi) * s * Real.sqrt (∑ k, c k * c k)
 
-/-- Jensen's inequality for the squared positive part used after deterministic position pairing. Both the random variable and its squared positive part are integrable; mere first-moment integrability would not make the right-hand expectation finite.
+/-- Jensen's inequality for the squared positive part.
     Used by: gaussian_fixed_delta_pairing. -/
 def positive_part_square_jensen_identity : Prop :=
   ∀ {Omega : Type} [MeasureSpace Omega] [IsProbabilityMeasure (volume : Measure Omega)]
@@ -55,7 +55,7 @@ def positive_part_square_jensen_identity : Prop :=
     (max 0 ((∫ omega, Y omega) - C)) ^ 2 ≤
       ∫ omega, (max 0 (Y omega - C)) ^ 2
 
-/-- For one fixed nonzero backward-signal row and Gaussian position inputs, deterministic pairing and conditional Jensen give the damped first-step action lower bound. The action is integrable because every update entry has magnitude at most one.
+/-- Damped fixed-row Gaussian action lower bound.
     Used by: Foundation for a future first-step linear-op coefficient; not yet linked to the engine or certificate generator. -/
 def gaussian_fixed_delta_pairing_identity : Prop :=
   ∀ {Omega : Type} [MeasureSpace Omega] [IsProbabilityMeasure (volume : Measure Omega)]
@@ -75,15 +75,16 @@ def gaussian_fixed_delta_pairing_zero_identity : Prop :=
       ∫ omega, ∑ k, (∑ r, ((∑ q, c q * (s * Z r q omega)) /
         |∑ q, c q * (s * Z r q omega)|) * (s * Z r k omega)) ^ 2
 
-/-- A deterministic nonzero backward signal on the explicit product-Gaussian noise space satisfies the zero-damping bound with a strictly positive left side whenever the tested width and input scale are positive. Thus the fixed-delta P2 hypotheses and conclusion are non-vacuous.
+/-- A two-position product-Gaussian witness with two nonzero coefficients for the zero-damping bound.
     Used by: Foundation for a future first-step linear-op coefficient; not yet linked to the engine or certificate generator. -/
 def gaussian_fixed_delta_witness_identity : Prop :=
   ∀ (n : ℕ) (s : ℝ), 0 < n → 0 < s →
-    0 < n ^ 2 * (2 / Real.pi) * s ^ 2 ∧
-    n ^ 2 * (2 / Real.pi) * s ^ 2 ≤
-      ∫ omega : AdamPositions.NoiseSpace n 1, ∑ k : Fin 1,
-        (∑ r, ((s * AdamPositions.noise n 1 r 0 omega) /
-          |s * AdamPositions.noise n 1 r 0 omega|) *
-          (s * AdamPositions.noise n 1 r k omega)) ^ 2
+    ∃ c : Fin 2 → ℝ, c 0 ≠ 0 ∧ c 1 ≠ 0 ∧
+      0 < n ^ 2 * (2 / Real.pi) * s ^ 2 ∧
+      n ^ 2 * (2 / Real.pi) * s ^ 2 ≤
+        ∫ omega : AdamPositions.NoiseSpace n 2, ∑ k : Fin 2,
+          (∑ r, (((∑ q, c q * (s * AdamPositions.noise n 2 r q omega)) /
+          |∑ q, c q * (s * AdamPositions.noise n 2 r q omega)|) *
+          (s * AdamPositions.noise n 2 r k omega))) ^ 2
 
 end TensorEngine
