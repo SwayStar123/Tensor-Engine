@@ -1,5 +1,6 @@
 /- Gaussian moments used by the smooth-shift expectation bounds. -/
 import TensorEngine.Proofs.Updates
+import TensorEngine.Proofs.Limits.Gaussian
 
 open MeasureTheory ProbabilityTheory
 
@@ -64,5 +65,10 @@ theorem integral_sq_gaussianReal_scale (τ : NNReal) :
   have h := variance_id_gaussianReal (μ := 0) (v := τ ^ 2)
   rw [variance_eq_integral aemeasurable_id] at h
   simpa [integral_id_gaussianReal] using h
+
+/-- All absolute polynomial moments of a centred Gaussian are integrable. -/
+lemma integrable_abs_pow_gaussianReal (p : ℕ) (v : NNReal) :
+    Integrable (fun u : ℝ => |u| ^ p) (gaussianReal 0 v) :=
+  Limits.integrable_abs_pow_gaussian p v
 
 end TensorEngine.ShiftExp

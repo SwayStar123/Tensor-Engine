@@ -1,5 +1,6 @@
 import TensorEngine.Generated.ShiftExp
 import TensorEngine.Proofs.ShiftExp.Gaussian
+import TensorEngine.Proofs.ShiftExp.Expectation
 
 namespace TensorEngine
 
@@ -11,5 +12,9 @@ theorem shift_gaussian_moments_identity_holds : shift_gaussian_moments_identity 
   intro τ hτ
   exact ⟨ShiftExp.integral_sq_gaussianReal_scale τ,
     ShiftExp.integral_abs_cube_gaussianReal τ hτ⟩
+
+theorem shift_sgd_expectation_identity_holds : shift_sgd_expectation_identity := by
+  intro F F' S2 B c hF hL hm hB hc v τ hτ
+  exact ShiftExp.sgd_shift_expectation hF hL hm hB hc v τ hτ
 
 end TensorEngine

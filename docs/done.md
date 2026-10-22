@@ -1,4 +1,8 @@
 # Done
+- **P0.3 smooth-shift SGD expectation (2026-10-22).** `shift_sgd_expectation` integrates the pointwise SGD Taylor
+  bound on the independent Gaussian product law, proves every term integrable, factorises both moments, and substitutes
+  the exact second and absolute-third Gaussian moments; Adam, monotone shift, and non-vacuity remain open.
+
 - **P0.3 smooth-shift Gaussian moments (2026-10-22).** `shift_gaussian_moments` proves
   `E[u²] = τ²` and `E[|u|³] = 2 sqrt(2/π) τ³` for `u ~ N(0, τ²)` and `τ > 0`; product-law integration remains open.
 

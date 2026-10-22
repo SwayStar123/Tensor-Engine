@@ -40,6 +40,27 @@ SHIFT_GAUSSIAN_MOMENTS = Claim(
 """,
 )
 
-CLAIMS = (SHIFT_ACTIVATION_LIPSCHITZ, SHIFT_GAUSSIAN_MOMENTS)
+SHIFT_SGD_EXPECTATION = Claim(
+    name="shift_sgd_expectation",
+    used_by="smooth-shift SGD coefficient certificates",
+    statement=("For independent s ~ N(0,v) and u ~ N(0,tau^2), a differentiable F with measurable, bounded, "
+               "S2-Lipschitz derivative satisfies c tau^2 E[F'(s)^2](1-S2 sqrt(2/pi)c tau) <= -E[uG], "
+               "where G=F(s-cF'(s)u)-F(s), c>=0, and tau>0. Every integrated term is proved integrable."),
+    terms=(),
+    lean_identity="""
+∀ (F F' : ℝ → ℝ) (S2 B c : ℝ),
+  (∀ x, HasDerivAt F (F' x) x) →
+  (∀ x y, |F' x - F' y| ≤ S2 * |x - y|) →
+  Measurable F' → (∀ x, |F' x| ≤ B) → 0 ≤ c →
+  ∀ (v τ : NNReal), τ ≠ 0 →
+    c * (τ : ℝ) ^ 2 * (∫ s, F' s ^ 2 ∂(ProbabilityTheory.gaussianReal 0 v)) *
+        (1 - S2 * Real.sqrt (2 / Real.pi) * c * τ) ≤
+      -(∫ z : ℝ × ℝ, z.2 * (F (z.1 - c * F' z.1 * z.2) - F z.1)
+        ∂((ProbabilityTheory.gaussianReal 0 v).prod
+          (ProbabilityTheory.gaussianReal 0 (τ ^ 2))))
+""",
+)
+
+CLAIMS = (SHIFT_ACTIVATION_LIPSCHITZ, SHIFT_GAUSSIAN_MOMENTS, SHIFT_SGD_EXPECTATION)
 EXTRA_THEOREMS: tuple[str, ...] = ()
 __all__ = claim_exports(globals())

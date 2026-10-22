@@ -22,3 +22,12 @@ def test_shift_gaussian_moments_are_exact_and_nondegenerate():
     assert "u ^ 2" in claim.lean_identity
     assert "|u| ^ 3" in claim.lean_identity
     assert "2 * Real.sqrt (2 / Real.pi)" in claim.lean_identity
+
+
+def test_shift_sgd_expectation_uses_the_product_gaussian_law():
+    claim = CLAIMS["shift_sgd_expectation"]
+    assert "τ ≠ 0" in claim.lean_identity
+    assert "0 ≤ c" in claim.lean_identity
+    assert ".prod" in claim.lean_identity
+    assert "F (z.1 - c * F' z.1 * z.2) - F z.1" in claim.lean_identity
+    assert "1 - S2 * Real.sqrt (2 / Real.pi) * c * τ" in claim.lean_identity

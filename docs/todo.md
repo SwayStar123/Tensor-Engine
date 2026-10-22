@@ -87,9 +87,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        gap), with error-controlled quadrature past c = 10⁴. See `adam_feature_learning.md` (unverified analytic bracket). The Adam target is a different integral (findings
        2026-10-10); state and prove it separately. Gpt-6.1 and gpt-6-astra rounds (2026-10-08/10) did not reach either;
      - the 9 open coefficients (7 need the attention joint-law lower bound above, 2 bind through depth coherence), and
-       `monotone_shift_taylor` / `smooth_shift_taylor` product-law integration and non-vacuity (the executed
-       activations' derivative Lipschitz hypotheses and Gaussian second / absolute-third moments are proved as
-       `shift_activation_lipschitz` and `shift_gaussian_moments`; T14 C / D, `docs/done.md`);
+       `monotone_shift_taylor` and the Adam half of `smooth_shift_taylor` product-law integration, plus non-vacuity
+       (the executed derivative Lipschitz hypotheses, Gaussian moments, and exact SGD product-law inequality are
+       proved as `shift_activation_lipschitz`, `shift_gaussian_moments`, and `shift_sgd_expectation`; T14 C / D);
      - lift the depth-limit statements of the certificates (the stream's upper bound, the dominance rule: limits in L)
        to a uniform bound, via the pre-norm results of P0.7.4 (`PreNormLimit`, `TrainedStack`).
 4. **Tensor Programs Master Theorem, staged** (workstream D):

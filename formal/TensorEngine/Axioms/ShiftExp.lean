@@ -8,5 +8,6 @@ namespace TensorEngine
 
 #print axioms shift_activation_lipschitz_identity_holds
 #print axioms shift_gaussian_moments_identity_holds
+#print axioms shift_sgd_expectation_identity_holds
 
 end TensorEngine
