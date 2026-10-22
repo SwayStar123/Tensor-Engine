@@ -33,6 +33,7 @@ class LexSolve:
     reads: tuple = ()       # names of the tensors ops read against an O(1) scale of their own (`rules._regime`)
     parameter_reads: tuple = ()     # names of the parameters ops read so
     enforced: bool = False  # solved over the union the desiderata make (`solve._enforce`), not over the rows alone
+    original_desiderata: tuple = ()  # before solve._pruned: certificates must not trust Python's pruning
 
 
 # ----- capture -------------------------------------------------------------------------------------
@@ -40,7 +41,12 @@ class LexSolve:
 def capture(run) -> list[LexSolve]:
     """Every `_solve_axis` call of the final `_solve` of ``run()`` (a call of `derive` / `derive_for`)."""
     calls, state = [], {"final": False}
-    solve_axis, solve_ = solve._solve_axis, solve._solve
+    solve_axis, solve_, pruned = solve._solve_axis, solve._solve, solve._pruned
+
+    def recording_pruned(items):
+        result = pruned(items)
+        state.setdefault("prunings", []).append((tuple(items), result))
+        return result
 
     def recording_axis(rows, variables, order, axis, pinned, desiderata=()):
         solution = solve_axis(rows, variables, order, axis, pinned, desiderata)
@@ -56,7 +62,9 @@ def capture(run) -> list[LexSolve]:
         state["derivation"] = derivation
         return derivation
 
-    with mock.patch.object(solve, "_solve_axis", recording_axis), mock.patch.object(solve, "_solve", recording_solve):
+    with (mock.patch.object(solve, "_solve_axis", recording_axis),
+          mock.patch.object(solve, "_solve", recording_solve),
+          mock.patch.object(solve, "_pruned", recording_pruned)):
         run()
     # Each solve once, the last of its repeats. A solve with desiderata is `derive`'s attempt to do better than the order
     # on an axis where it violated one: kept (`Derivation.enforced`) only if its point satisfied them exactly, and then it
@@ -67,6 +75,7 @@ def capture(run) -> list[LexSolve]:
         axis = call.axis if isinstance(call.axis, str) else tuple(sorted(call.axis.items()))
         seen[(axis, tuple(call.pinned.items()), tuple(call.order))] = call
     final = state["derivation"].desiderata
+    original = next((raw for raw, result in reversed(state.get("prunings", ())) if result == final), final)
     loss = tuple(t.name for t in state["derivation"].graph.loss_inputs)
     reads = tuple(dict.fromkeys(read.tensor for read in state["derivation"].reads if not read.parameter))
     parameter_reads = tuple(dict.fromkeys(read.tensor for read in state["derivation"].reads if read.parameter))
@@ -74,12 +83,13 @@ def capture(run) -> list[LexSolve]:
         # Mandatory constraints (such as imposed scales) are already on the call; certification also records the
         # derivation's final nondegeneracy requirements, while `requested` retains the actual solver feasible set.
         available = set(call.variables)
-        missing = {variable for item in final for alternative in item.alternatives
+        missing = {variable for item in original for alternative in item.alternatives
                    for variable, _ in alternative.coeffs if variable not in available}
         if missing:
             names = ", ".join(sorted(map(str, missing)))
             raise ValueError(f"cannot capture final desiderata: variables absent from solver call: {names}")
-        call.desiderata = tuple(dict.fromkeys((*call.desiderata, *final)))
+        call.desiderata = tuple(dict.fromkeys((*call.desiderata, *original)))
+        call.original_desiderata = original
         call.loss, call.reads, call.parameter_reads = loss, reads, parameter_reads
     return list(seen.values())
 

@@ -95,6 +95,23 @@ def test_certificates_verify_exactly(name):
         assert sc.verify(cert, union) == [], cert.label
 
 
+def test_certificates_reinstate_every_python_pruned_desideratum():
+    """Certificate unions use the pre-pruning requirements, so their Lean proofs do not assume `_pruned` is sound."""
+    examples = []
+    for name in CERTIFIED:
+        for call in CERTS[name][2]:
+            if call.original_desiderata != call.desiderata:
+                examples.append((name, call))
+            assert all(item in call.desiderata for item in call.original_desiderata)
+    assert any(name == "PrenormTanhHalfSgd" and any(
+        not alternative.coeffs and alternative.const == Mono()
+        for item in call.original_desiderata for alternative in item.alternatives)
+        for name, call in examples)
+    assert any(name == "AttentionUnitScoresAdam" and any(
+        item not in solve._pruned(list(call.original_desiderata)) for item in call.original_desiderata)
+        for name, call in examples)
+
+
 @pytest.mark.parametrize("name", CERTIFIED)
 def test_certified_optima_are_the_engines(name):
     """Per solve: the certified point is the engine's solution. And `derive`'s returned rules (sigma, mu,
