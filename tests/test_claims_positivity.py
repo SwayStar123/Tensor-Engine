@@ -346,7 +346,7 @@ def _param_variants(op):
         return [None]
     s, m, gr = _sym("sigma"), _sym("mu"), _sym("grown")
     variants = [rules.ParamScales(s, m, gr), rules.ParamScales(s, m, None)]
-    if op.kind in ("linear", "bias"):
+    if op.kind in ("linear", "bias") or op.param.zero_init:
         variants.append(rules.ParamScales(None, m, gr))       # zero init
     return variants
 
@@ -381,7 +381,10 @@ def rule_keys(ops) -> dict:
     for op in ops:
         n = len(op.inputs)
         xs, g = [_sym(f"x{i}") for i in range(n)], _sym("g")
-        for a in SYM_ASSUMPTIONS:
+        assumptions = list(SYM_ASSUMPTIONS)
+        if op.kind == "linear":
+            assumptions.append(Assumptions(init_coherent=(op.output,)))
+        for a in assumptions:
             for params in _param_variants(op):
                 for direction, channel, sign, present in _calls(op):
                     dxs = [_sym(f"dx{i}", sign) if present[i] else None for i in range(n)]
@@ -458,6 +461,17 @@ GRAPHS = [lambda: M.mlp(2), lambda: M.mlp(3, "tanh", biases=False), lambda: M.ml
 GRAPHS += [case.graph for case in primitives.conformance_cases().values()]
 
 
+@pytest.mark.slow
+def test_forward_attainment_classifies_supported_graphs_during_derivation():
+    """Every supported primitive and representative shared parameter route is classified fail-closed."""
+    from tensor_engine import ADAM, derive_for
+
+    graphs = [case.graph() for case in primitives.conformance_cases().values()]
+    graphs += [M.deep_transformer(tied=True), M.deep_transformer(modern=True, tied=True)]
+    for graph in graphs:
+        derive_for(graph, ADAM)
+
+
 def op_signature(op) -> tuple:
     """Everything the rules can see of an op but its names: kind, wiring (which inputs are the same tensor), parameter
     flags, sizes and attributes. Ops with equal signatures return the same keys (checked on the whole GRAPHS set:
@@ -492,7 +506,10 @@ def test_attains_covers_every_returned_term(returned):
 
 
 def test_attains_has_no_stale_entries(returned):
-    stale = sorted(k for k in ATTAINS if k not in returned)
+    # A fixed reduction can cancel its symbolic gain against its factor only after
+    # dimensions are substituted; the derivation coverage above exercises that row.
+    runtime_folds = {('feature_reduce', 'forward', 'passthrough', 0, 'factor+x0')}
+    stale = sorted(k for k in ATTAINS if k not in returned and k not in runtime_folds)
     assert not stale, f"ATTAINS entries no rule returns: {stale}"
 
 

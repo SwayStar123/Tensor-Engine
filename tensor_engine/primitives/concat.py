@@ -44,9 +44,8 @@ class Concat(Primitive):
         return [passes(out, () if op.attrs.get("along") == "positions" else SHIFTS)] * len(op.inputs)
 
     def capture_law(self, op, laws, scales):
-        # a part's share of the energy: its size times its squared scale (an envelope scale stays unordered)
-        return join_scaled(laws, [t.size + scales[t.name] * 2 if isinstance(scales[t.name], Mono) else scales[t.name]
-                                  for t in op.inputs])
+        # a part's energy share is its size times its squared scale
+        return join_scaled(laws, [t.size + scales[t.name] * 2 for t in op.inputs])
 
     # ----- theory --------------------------------------------------------------------------------------------------
     def forward(self, op, xs, p, ctx):

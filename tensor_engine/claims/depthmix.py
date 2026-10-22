@@ -153,6 +153,8 @@ ATTAINS_ENTRIES = {
     ('depth_read', 'forward', 'depthmix_convex_bound', 0, 'x1'):
         ("upper_only: a read with a random query is at most its largest source; attained when the sources agree, "
          "n^-1/2 smaller for uncorrelated sources at weights independent of them"),
+    ('depth_read', 'forward', 'depthmix_mean', 0, 'x0'): 'exact',
+    ('depth_read', 'forward', 'depthmix_mean', 1, 'x1'): 'exact',
     ('depth_read', 'delta', 'passthrough', 0, 'dx0'): 'exact',
     ('depth_read', 'delta', 'depthmix_uniform_weights', 0, 'dx1'): 'exact',
     **{('depth_read', 'delta', claim, 0, role): _QUERY for claim in _UPDATE_CLAIMS + ("equicorrelated_sum",)
