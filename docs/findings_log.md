@@ -5,7 +5,7 @@ The full dated entries, newest first; kept verbatim. The summary of current beli
 
 ## 2026-10-22 — Same-estimator calibration leaves the Muon router contrast unresolved
 
-The corrected calibration uses 512 independent ensembles per measurement: one shuffled numerator divided by an
+The calibration uses 512 independent ensembles per measurement: one shuffled numerator divided by an
 independent arithmetic mean of 16 shuffles, followed by the same seed-geometric mean and width-slope estimator as the
 observed contrast. On the shipped traced-module `EngineOptimizer` path, a top-2 MoE with expert count equal to width, at widths 8, 12, 16 and 24 with three seeds, seven updates and an eighth backward, Adam's score,
 shuffle and contrast slopes were -0.154, -0.182 and +0.028. Its empirical null interval was [-0.151, +0.185], with
