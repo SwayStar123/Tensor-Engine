@@ -1,6 +1,7 @@
-"""Numerical checks for `docs/research/spectral_view.md`: the executed Sinkhorn's projective log-response invariance and
-iteration dependence of its logit Jacobian (S1, S2, S4), and the normalised stream's per-block transport factor and its
-submultiplicative product against the actual suffix transport at finite depth (N1). CPU, float64, deterministic per seed."""
+"""Numerical checks for `docs/research/spectral_view.md`: the executed Sinkhorn's projective log-response invariance
+and iteration dependence of its logit Jacobian (S1, S2, S4), and the normalised stream's per-block transport factor and
+its submultiplicative product against the actual suffix transport at finite depth (N1). CPU, float64, deterministic per
+seed."""
 from __future__ import annotations
 
 import argparse
@@ -17,7 +18,8 @@ CPU = torch.device("cpu")      # every tensor is created on the CPU explicitly; 
 def cross_osc(W: torch.Tensor) -> float:
     """max_{i,k,j,l} |W_ij + W_kl - W_il - W_kj|: zero iff W is a row constant plus a column constant."""
     Wc = W - W.mean(1, keepdim=True) - W.mean(0, keepdim=True) + W.mean()
-    return (Wc[:, None, :, None] + Wc[None, :, None, :] - Wc[:, None, None, :] - Wc[None, :, :, None]).abs().max().item()
+    four = Wc[:, None, :, None] + Wc[None, :, None, :] - Wc[:, None, None, :] - Wc[None, :, :, None]
+    return four.abs().max().item()
 
 
 def _jacobian(Z: torch.Tensor, iters: int, eps: float) -> torch.Tensor:
@@ -101,7 +103,7 @@ def suffix_transport(seed: int, n: int, L: int, a: float = 1.0) -> dict:
     T, log_prod = torch.eye(n, device=CPU), 0.0
     for _ in range(L):
         A = torch.randn(n, n, generator=g, device=CPU) / math.sqrt(n)
-    B = torch.randn(n, n, generator=g, device=CPU) / math.sqrt(n)
+        B = torch.randn(n, n, generator=g, device=CPU) / math.sqrt(n)
         J = torch.autograd.functional.jacobian(lambda x: _step(x, A, B, c, a), h)
         log_prod += math.log(_opnorm(J))
         T = J @ T
@@ -119,11 +121,13 @@ def main() -> None:
             if isinstance(eps, float):
                 print(f"seed {seed} eps {eps:g}: invariance defect {r['invariance_defect']:.1e}; sup log-Jacobian "
                       + " ".join(f"K={K}:{v:.3f}" for K, v in r["sup_log_jacobian"].items()))
-        print(f"seed {seed}: lower-bound ratio {s['lower_bound_ratio']:.2f}, crossosc ratio {s['lower_bound_crossosc']:.4f}")
+        print(f"seed {seed}: lower-bound ratio {s['lower_bound_ratio']:.2f}, "
+              f"crossosc ratio {s['lower_bound_crossosc']:.4f}")
         for L in (16, 64):
             b, t = block_factor(seed, 64, L), suffix_transport(seed, 64, L)
-            print(f"seed {seed} n=64 L={L}: cos {b['cos']:+.3f} Lambda {b['lambda']:.2f} ||D step|| {b['step_norm']:.3f} "
-                  f"<= g {b['g']:.3f}; actual ||T|| {t['actual']:.2f} vs product {math.exp(t['log_product']):.3g}")
+            print(f"seed {seed} n=64 L={L}: cos {b['cos']:+.3f} Lambda {b['lambda']:.2f} "
+                  f"||D step|| {b['step_norm']:.3f} <= g {b['g']:.3f}; "
+                  f"actual ||T|| {t['actual']:.2f} vs product {math.exp(t['log_product']):.3g}")
 
 
 if __name__ == "__main__":
