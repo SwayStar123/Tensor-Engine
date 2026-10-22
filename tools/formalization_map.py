@@ -176,6 +176,7 @@ RESEARCH_AREA_REASONS = {
     "Coefficients": "certificate metatheory; certificate-to-runtime attribution is tracked separately in P0.8.4(c)",
     "Stability": "program-stability research, not a shipped rule",
     "AdamLimit": "optimizer limit research, not a shipped rule",
+    "LoraOnset": "fixed-rank onset research, not a shipped rule",
     "MuonLimit": "optimizer limit research, not a shipped rule",
     "NonSmooth": "nonsmooth limit research, not a shipped rule",
     "Rates": "finite-width rate research, not a shipped rule",
