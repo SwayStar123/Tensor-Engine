@@ -71,10 +71,49 @@ def test_a_map_even_in_one_input_keeps_the_parity_of_each_derivative():
     from tensor_engine.tp.series import smooth
     x = Series({Fraction(0): Term(particles(64, 0), source("U")), Fraction(-1, 2): Term(particles(64, 1), source("V"))})
     g = Series.of(particles(64, 2), 0, source("W"))
-    out = smooth(lambda a, b: a * a * b, [x, g], [None, 1], linear=1, even=0)
+    out = smooth(lambda a, b: a * a * b, [x, g], [None, 1], roles=["even", "linear"])
     assert out.terms[Fraction(0)].parity == source("W")
     assert out.terms[Fraction(-1, 2)].parity == par_mul(par_mul(source("W"), source("U")), source("V"))
     torch.testing.assert_close(out.terms[Fraction(-1, 2)].coef, 2 * x.coef(0) * x.coef(Fraction(-1, 2)) * g.coef(0))
+
+
+def test_a_linear_maps_vjps_derive_the_original_operands_roles():
+    """For f(x,z)=x sigmoid(z), dx is independent of x while dz remains linear in x."""
+    from tensor_engine.graph import Graph
+    from tensor_engine.provenance import par_generic, par_mul
+    from tensor_engine.tp.tape import Node
+    graph = Graph()
+    d = graph.dim("d")
+    tape = Tape(Layout(graph, {"d": 4}, 1))
+    shape, axes = (8, 4), ("B", d)
+    x = Node(Series.of(particles(32, 10).reshape(shape), parity=source("A")), axes, shape, "x")
+    z = Node(Series.of(particles(32, 11).reshape(shape), parity=source("B")), axes, shape, "z")
+    g = Series.of(particles(32, 12).reshape(shape), parity=source("C"))
+    tape.smooth(lambda a, b: a * torch.sigmoid(b), [x, z], [1, None], axes, linear=0)
+    gx, gz = tape.entries[-1].vjp(g)
+    dx_parity = par_mul(source("C"), par_generic(source("B")))
+    assert gx.terms[Fraction(0)].parity == dx_parity
+    assert gz.terms[Fraction(0)].parity == par_mul(source("A"), dx_parity)
+
+
+def test_pool_vjps_preserve_the_declared_values_linearity():
+    """Pooling's values VJP is independent of values; its logits and bias VJPs remain linear in them."""
+    from tensor_engine.graph import Graph
+    from tensor_engine.primitives.pool import pool
+    from tensor_engine.tp.tape import Node
+    graph = Graph()
+    d = graph.dim("d")
+    tape = Tape(Layout(graph, {"d": 3}, 1))
+    inputs = [
+        Node(Series.of(particles(24, 20).reshape(2, 4, 3), parity=source("V")), ("B", "P", d), (2, 4, 3), "v"),
+        Node(Series.of(particles(24, 21).reshape(2, 4, 3), parity=source("Z")), ("B", "P", d), (2, 4, 3), "z"),
+        Node(Series.of(particles(6, 22).reshape(2, 3), parity=source("Q")), ("K", d), (2, 3), "bias"),
+    ]
+    tape.smooth(lambda v, z, b: pool(v, z, 2, b), inputs, [1, None, None], ("B", "P", d), linear=0)
+    grads = tape.entries[-1].vjp(Series.of(particles(12, 23).reshape(2, 2, 3), parity=source("G")))
+    assert "V" not in grads[0].terms[Fraction(0)].parity
+    assert grads[1].terms[Fraction(0)].parity["V"] == -1
+    assert grads[2].terms[Fraction(0)].parity["V"] == -1
 
 
 def test_the_resolution_threshold_follows_from_the_number_of_tests_and_the_false_alarm_rate():
