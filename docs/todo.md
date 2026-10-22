@@ -347,8 +347,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
            the builders and transforms, asserted equal to the registry, every case run through `first_step`, one exact
            exclusion set, and mutation tests (deleted case, unlisted variant, `None` return, conditional raise).
       6. the sweep's data law: only a unigram law is modelled, not the context dependence of the targets;
-      7. Lean: the Stein / Daleckii-Krein divergence weights (checked against autograd to 1e-14 only), the population gradient,
-         the invariance sweep (`Primitive.invariance`, `onset.invariant_params`);
+      7. Lean: the quintic divided difference and its repeated-positive-value formula are proved, and the engine reads its
+         weights from that claim. Open: derive the matrix Daleckii-Krein derivative, its partial trace and normalisation
+         chain rule (including fivefold composition and zero singular values), then Stein's identity for the resulting
+         weights; the population gradient; the invariance sweep (`Primitive.invariance`, `onset.invariant_params`);
       8. fallback if the engine cannot predict the constants: online estimation of a few per-class scalars (item 18).
 
 8. **Close the gap between the engine and the formalization** (2026-10-03 review). Today the Lean rule model is a

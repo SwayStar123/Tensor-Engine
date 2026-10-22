@@ -135,4 +135,15 @@ def readout_coherence_identity : Prop :=
     (∫ ω, ∑ a, ∑ b, (∑ i, ∑ j, W a i ω * A i j * W b j ω) ^ 2
       = n * (n + 1) * ∑ i, ∑ j, A i j ^ 2 + n * (∑ i, A i i) ^ 2)
 
+/-- The scalar divided difference in the Daleckii--Krein derivative for the executed Newton--Schulz quintic p(x)=a*x+b*x^3+c*x^5. For positive distinct singular values s,t, (t*p(t)-s*p(s))/(t^2-s^2) is the displayed polynomial. At a repeated positive singular value its continuous value is (p(s)+s*p'(s))/(2s)=a+2*b*s^2+3*c*s^4. These are the off-diagonal terms in D=V diag(c) V^T; the engine evaluates the same formula for p iterated five times by scalar composition and the chain rule. The implementation uses p'(0) for a smooth odd map at zero and rejects a non-finite zero derivative; that zero-limit and the matrix derivative remain to be proved.
+    Used by: tensor_engine.step_constants (the first-step gains and function-space step of every transform): `spectral_divergence`, the Stein weights of every declared spectral transform.
+    Read by (generated): step_constants.spectral_divergence. -/
+def spectral_divergence_weights_identity : Prop :=
+  (∀ (a b c s t : ℝ), s ≠ t → s ≠ -t →
+    (t * (a * t + b * t ^ 3 + c * t ^ 5) - s * (a * s + b * s ^ 3 + c * s ^ 5)) /
+        (t ^ 2 - s ^ 2) = a + b * (t ^ 2 + s ^ 2) + c * (t ^ 4 + t ^ 2 * s ^ 2 + s ^ 4)) ∧
+  (∀ (a b c s : ℝ), s ≠ 0 →
+    ((a * s + b * s ^ 3 + c * s ^ 5) + s * (a + 3 * b * s ^ 2 + 5 * c * s ^ 4)) / (2 * s)
+      = a + 2 * b * s ^ 2 + 3 * c * s ^ 4)
+
 end TensorEngine

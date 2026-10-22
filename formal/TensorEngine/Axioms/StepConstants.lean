@@ -14,6 +14,7 @@ namespace TensorEngine
 #print axioms softmax_backward_second_moment_identity_holds
 #print axioms step_function_space_coherent_identity_holds
 #print axioms readout_coherence_identity_holds
+#print axioms spectral_divergence_weights_identity_holds
 #print axioms StepConstants.orthogonalise_rank_one
 #print axioms StepConstants.orthogonalise_rank_one_ne_zero
 

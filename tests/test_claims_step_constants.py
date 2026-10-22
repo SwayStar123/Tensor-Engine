@@ -391,6 +391,23 @@ def test_the_partial_divergence_of_the_executed_quintic(shape):
     assert np.abs(v @ np.diag(c) @ v.T - numeric).max() < 1e-5
 
 
+def test_divergence_uses_the_claim_and_has_the_repeated_singular_value_limit(monkeypatch):
+    """The claim supplies the weights, and its continuous divided difference handles a nondegenerate repeated spectrum."""
+    from tensor_engine.claims.step_constants import SPECTRAL_DIVERGENCE_WEIGHTS
+
+    g = np.diag([2.0, 2.0, 1.0])
+    power, derivative = (lambda x: x ** 3), (lambda x: 3 * x ** 2)
+    v, c = sc.spectral_divergence(g, power, derivative, normalised=False)
+    jac = torch.autograd.functional.jacobian(
+        lambda x: x @ (x.T @ x), torch.tensor(g)).numpy()
+    assert np.allclose(v @ np.diag(c) @ v.T, np.einsum("ijil->jl", jac), rtol=1e-14, atol=1e-14)
+
+    changed = ConstClaim(**{**SPECTRAL_DIVERGENCE_WEIGHTS.__dict__, "formula": lambda *args: np.zeros(3)})
+    patch_claim(monkeypatch, sc, "SPECTRAL_DIVERGENCE_WEIGHTS", changed)
+    _, changed_weights = sc.spectral_divergence(g, power, derivative, normalised=False)
+    assert np.array_equal(changed_weights, np.zeros(3))
+
+
 def test_a_markov_data_law_samples_its_chain():
     import torch
     from tensor_engine.assumptions import DataLaw

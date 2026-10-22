@@ -339,6 +339,63 @@ def wishart_inv_width(w: float, fan_in: float) -> float:
     return w * (1.0 + 1.0 / fan_in) + 1.0 / fan_in
 
 
+def spectral_divergence_weights(s, fs, dfs, rows: int, cols: int, normalised: bool):
+    """Daleckii--Krein partial-divergence weights, including the repeated-value limit."""
+    import numpy as np
+
+    s = np.asarray(s, dtype=float)
+    fs = np.asarray(fs, dtype=float)
+    dfs = np.asarray(dfs, dtype=float)
+    rank = len(s)
+    norm = float(np.linalg.norm(s)) if normalised else 1.0
+    weights = np.zeros(cols)
+    zero = s == 0
+    if np.any(zero) and not np.all(np.isfinite(dfs[zero])):
+        raise ValueError("spectral divergence is undefined at a zero singular value for this map")
+    for k in range(rank):
+        terms = []
+        for ell in range(rank):
+            if ell == k:
+                continue
+            if s[ell] == s[k]:
+                terms.append(dfs[k] if s[k] == 0 else (fs[k] + s[k] * dfs[k]) / (2.0 * s[k]))
+            else:
+                terms.append((s[ell] * fs[ell] - s[k] * fs[k]) / (s[ell] ** 2 - s[k] ** 2))
+        radial = dfs[k] if s[k] == 0 else fs[k] / s[k]
+        weights[k] = dfs[k] + sum(terms) + (rows - rank) * radial
+        if normalised:
+            t = s[k] / norm
+            weights[k] -= t ** 2 * dfs[k]
+    if cols > rank:
+        ratios = dfs.copy()
+        np.divide(fs, s, out=ratios, where=~zero)
+        weights[rank:] = np.sum(ratios)
+    return weights
+
+
+SPECTRAL_DIVERGENCE_WEIGHTS = ConstClaim(
+    name="spectral_divergence_weights",
+    used_by=(_USED_BY_SIDE + ": `spectral_divergence`, the Stein weights of every declared spectral transform"),
+    statement=("The scalar divided difference in the Daleckii--Krein derivative for the executed Newton--Schulz "
+               "quintic p(x)=a*x+b*x^3+c*x^5. For positive distinct singular values s,t, "
+               "(t*p(t)-s*p(s))/(t^2-s^2) is the displayed polynomial. At a repeated positive singular value its "
+               "continuous value is (p(s)+s*p'(s))/(2s)=a+2*b*s^2+3*c*s^4. These are the off-diagonal terms in "
+               "D=V diag(c) V^T; the engine evaluates the same formula for p iterated five times by scalar composition "
+               "and the chain rule. The implementation uses p'(0) for a smooth odd map at zero and rejects a non-finite "
+               "zero derivative; that zero-limit and the matrix derivative remain to be proved."),
+    terms=(),
+    formula=spectral_divergence_weights,
+    lean_identity="""
+(∀ (a b c s t : ℝ), s ≠ t → s ≠ -t →
+  (t * (a * t + b * t ^ 3 + c * t ^ 5) - s * (a * s + b * s ^ 3 + c * s ^ 5)) /
+      (t ^ 2 - s ^ 2) = a + b * (t ^ 2 + s ^ 2) + c * (t ^ 4 + t ^ 2 * s ^ 2 + s ^ 4)) ∧
+(∀ (a b c s : ℝ), s ≠ 0 →
+  ((a * s + b * s ^ 3 + c * s ^ 5) + s * (a + 3 * b * s ^ 2 + 5 * c * s ^ 4)) / (2 * s)
+    = a + 2 * b * s ^ 2 + 3 * c * s ^ 4)
+""",
+)
+
+
 READOUT_COHERENCE = ConstClaim(
     name="readout_coherence",
     used_by=_USED_BY_SIDE + ": the anisotropy of the Jacobian to the logits (`step_constants.logit_moment`, `Stat.inv_width`), "
@@ -368,7 +425,8 @@ READOUT_COHERENCE = ConstClaim(
 )
 
 CLAIMS = (STEP_GAUSSIAN_ATOMS, STEP_FIRST_ORDER_GAIN, STEP_GAIN_GAUSSIAN, STEP_FUNCTION_SPACE_SIGN, STEP_NORM_MEAN,
-          SOFTMAX_BACKWARD_SECOND_MOMENT, STEP_FUNCTION_SPACE_COHERENT, READOUT_COHERENCE)
+          SOFTMAX_BACKWARD_SECOND_MOMENT, STEP_FUNCTION_SPACE_COHERENT, READOUT_COHERENCE,
+          SPECTRAL_DIVERGENCE_WEIGHTS)
 
 # further Lean theorems whose axioms the tests check
 EXTRA_THEOREMS: tuple[str, ...] = (

@@ -59,7 +59,8 @@ from .assumptions import DataLaw, SpectralProbe, Stated
 from .use_kernels import (Coherence, Uses, coherence, cross_shared, dense, draw, equicorrelated, indicator_uses,
                           mean_offdiagonal, project)
 from .claims import (STEP_FIRST_ORDER_GAIN, STEP_FUNCTION_SPACE_COHERENT, STEP_FUNCTION_SPACE_SIGN, STEP_GAIN_GAUSSIAN,
-                     MUON_RANK_CAP, READOUT_COHERENCE, STEP_GAUSSIAN_ATOMS, STEP_NORM_MEAN)
+                     MUON_RANK_CAP, READOUT_COHERENCE, SPECTRAL_DIVERGENCE_WEIGHTS, STEP_GAUSSIAN_ATOMS,
+                     STEP_NORM_MEAN)
 
 
 def sign_mean() -> float:
@@ -587,18 +588,7 @@ def spectral_divergence(g: np.ndarray, f: Callable, df: Callable, normalised: bo
     norm = float(np.linalg.norm(s)) if normalised else 1.0
     t = s / norm
     fs, dfs = f(t), df(t) / norm                  # f and its derivative in s
-    sf = s * fs
-    c = np.zeros(n)
-    tiny = 1e-300
-    for k in range(r):
-        den = s ** 2 - s[k] ** 2
-        others = np.arange(r) != k
-        safe = np.where(np.abs(den[others]) > tiny, den[others], tiny)
-        c[k] = dfs[k] + np.sum((sf[others] - sf[k]) / safe) + (m - r) * fs[k] / max(s[k], tiny)
-        if normalised:
-            c[k] -= t[k] ** 2 * df(t[k:k + 1])[0] / norm
-    if n > r:
-        c[r:] = np.sum(fs / np.maximum(s, tiny))
+    c = SPECTRAL_DIVERGENCE_WEIGHTS.formula(s, fs, dfs, m, n, normalised)
     return vt.T, c
 
 
