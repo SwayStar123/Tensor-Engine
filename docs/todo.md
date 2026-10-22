@@ -113,7 +113,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      checked against every parameter and non-stream tensor row);
      the representative-stream mismatch remains under P0.5.24. A Lean claim would
      need the step dataflow over the engine's rules, or the two-step LoRA limit tied to it;
-   - TailUI for non-rank-stable programs; the initial-weight law in network form.
+   - TailUI for non-rank-stable programs: bounded scalar products and finite sums are done; h2_t and δh2_t still need
+     a fixed-threshold bound whose exceptional probability tends to zero for the loss scalar (tightness alone is insufficient), jointly with TailUI of the executed Gaussian matrix action. The next lemma is closure under `P(|a_n| > C) → 0`, using output convergence to a deterministic limit; then h2_t still needs the dependent `W x/√n` TailUI bound. Also open:
+     the initial-weight law in network form.
    (ε = 0 and α ∈ [½, 1) depth-uniformity for pre-norm: done under stated conditions, remainders under P0.7.4.
    Dimension classes and per-head blocks: done by cloud wave 2 (T10), remainders under P0.7.2.)
 5. **TP limit calculator follow-ups** (the calculator is done: `tensor_engine/tp/`, `provenance.py`). Open:

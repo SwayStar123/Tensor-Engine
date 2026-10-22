@@ -6,6 +6,7 @@ import TensorEngine.Proofs.Common
 import TensorEngine.Proofs.StableDegree.Stable
 import TensorEngine.Proofs.StableDegree.Adam
 import TensorEngine.Proofs.StableDegree.AdamFree
+import TensorEngine.Proofs.StableDegree.Domination
 
 open MeasureTheory ProbabilityTheory
 
@@ -49,5 +50,9 @@ theorem adam_net_avg_degree_free_identity_holds : adam_net_avg_degree_free_ident
     exact Programs.StableDeg.adam_net_avg_degree_free hc hRS sel hsel hk p
   · exact Programs.StableDeg.adam_net_avg_degree_free (Programs.AdamMlp.reg_tanhCfg hb2 hb2' he)
       (Programs.AdamMlp.rankStable_tanhCfg T hη hb0 hb1 hb2 hb2' he) sel hsel hk p
+
+theorem tailui_algebra_identity_holds : tailui_algebra_identity :=
+  ⟨fun H a C hC ha hH => Programs.StableDeg.tailUI_mul_of_uniform_bound a hC ha hH,
+   fun A B H CA CB hCA hCB hA hB hH => Programs.StableDeg.tailUI_add_of_dom hCA hCB hA hB hH⟩
 
 end TensorEngine
