@@ -29,8 +29,8 @@ from __future__ import annotations
 import math
 
 from .. import provenance, rules
-from ..assumptions import Stated
-from ..capture import Law
+from ..assumptions import JOINT_CAPTURE_INDEPENDENCE, JointLaw, Stated
+from ..capture import Law, averaged
 from ..claims import BLOCK_SOFTMAX_DERIVATIVE, BLOCK_SOFTMAX_WEIGHTS, CONVEX_MEAN_PLUS_NOISE
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor, as_dims
@@ -81,8 +81,12 @@ class Pool(Primitive):
         return graph._op(Pool.kind, (values, logits), out, name, param=param, block=block, overlap=overlap, uses=uses)
 
     def capture_law(self, op, laws, scales):
-        # The logits may depend on the values, so softmax weighting need not preserve their mean law.
-        return Law.UNKNOWN
+        if scales.assumptions.capture_joint_law is JointLaw.UNKNOWN:
+            return Law.UNKNOWN
+        return averaged(laws[0])
+
+    def capture_stated(self, op, laws, scales):
+        return (JOINT_CAPTURE_INDEPENDENCE,) if self.capture_law(op, laws, scales) is not Law.UNKNOWN else ()
 
     # ----- theory ----------------------------------------------------------------------------------------------------
     def regime_reads(self, op):
