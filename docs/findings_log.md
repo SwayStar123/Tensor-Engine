@@ -3,6 +3,11 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-22 — Executed bounded decay has a float32 contraction gap
+
+`bounded_decay` caps supported floating outputs so their float32 conversion is at most `1 - 2^-24`; execution tests
+cover saturation, infinities, and gradients.
+
 ## 2026-10-22 — Same-estimator calibration leaves the Muon router contrast unresolved
 
 The calibration uses 512 independent ensembles per measurement: one shuffled numerator divided by an
@@ -4024,6 +4029,7 @@ each with a test:
 - `validate.measure` draws every graph input from its encoding and the targets from the loss input
   (`positions=` for a growing sequence), so dense-input graphs can be measured; the existing callers draw
   the same random numbers as before.
+
 ## 2026-10-02 — SOAP's rank-one conformance failure is floating-point noise above a too-small damping
 
 The SOAP conformance failure (refactor entry below: every per-step change ~ width^1.5-2.1 at batch 1 x 1 position)
