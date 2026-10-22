@@ -7,9 +7,8 @@ import re
 import pytest
 
 from tensor_engine import Mono, rules
-from tensor_engine.exponents import ONE
 from tensor_engine.assumptions import Assumptions
-from tensor_engine.exponents import Affine, Var as LPVar, mono_max
+from tensor_engine.exponents import ONE, Affine, Var as LPVar, mono_max
 from tensor_engine.rulelang import (NOTHING, ONE_, Absent, Case, Cat, Change, Do, Emit, If, Input, IsMono, Let, MaxOf,
                                     Ref, Regime, Require, RuleSet, Str, Sub, Sum, Term, claim, present)
 from tensor_engine.rulelang.lean import TARGET, arms, camel, dispatch, render

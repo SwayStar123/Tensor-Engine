@@ -62,7 +62,6 @@ from ..exponents import ONE, Mono
 if TYPE_CHECKING:
     from ..graph import Op
 
-BOUNDED_CHANGE = "input change of {kind} {name} must be O(1)"      # a rule's `Require` of its input change
 Moments = tuple[float, float]       # (RMS, cross-position correlation rho) of a tensor at init (`constants.py`)
 
 
@@ -118,10 +117,16 @@ class Primitive:
         """Verified physical output axes, or None when this primitive has not established them."""
         return None
 
+    def declared_regime_reads(self, op) -> tuple[RegimeRead, ...]:
+        """Operand reads of a hand-written forward, which `rules.forward` applies before it. A rule set declares
+        its reads as `Regime` effects instead (applied when it is evaluated), never here as well."""
+        return ()
+
     def regime_reads(self, op) -> tuple[RegimeRead, ...]:
-        """The operand reads of this variant. A primitive that does not override this and runs a rule set has its
-        rule set's `Regime` effects (applied when the rule set is evaluated); otherwise `rules.forward` applies them."""
-        return () if self.rule_set is None else semantics.regime_reads(self.rule_set, op)
+        """Every operand read of this variant, declared or the rule set's (for introspection; `rules.forward` applies
+        only the declared ones)."""
+        return self.declared_regime_reads(op) + (
+            () if self.rule_set is None else semantics.regime_reads(self.rule_set, op))
 
     def unattained_inputs(self, op, claim, graph) -> frozenset[int]:
         """The inputs whose results (their gradient, and the op's output) rest on ``claim`` (`Claim.unattained`) as an

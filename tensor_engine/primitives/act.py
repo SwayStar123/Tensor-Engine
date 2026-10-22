@@ -10,7 +10,7 @@ from ..capture import Law
 from ..exponents import ONE, mono_max
 from ..graph import Graph, Tensor
 from ..rulelang import Case, Input, Str, Var, claim, present
-from .base import BOUNDED_CHANGE, Primitive
+from .base import Primitive
 
 FN = Str("fn")
 
@@ -27,11 +27,11 @@ def _by_fn(table: tuple, read, body) -> Case:
 def _rule_set(table: tuple) -> rulelang.RuleSet:
     """The rules for the activations in ``table`` ((fn, `Activation`) pairs): an activation's own claims
     (`Activation.forward_claim`, ``lipschitz_claim``, ``backward_claim``) or the shared ones."""
-    regime = rulelang.If(rulelang.StrIn(FN, tuple(fn for fn, a in table if a.scale == "bounded_input")),
-                         rulelang.Regime(0, "input"), rulelang.NOTHING)
-    bounded = rulelang.If(rulelang.StrIn(FN, tuple(fn for fn, a in table if a.scale == "bounded_input")),
-                          rulelang.If(rulelang.Absent(rulelang.DX), rulelang.NOTHING,
-                                      rulelang.Require(rulelang.DX, BOUNDED_CHANGE)), rulelang.NOTHING)
+    is_bounded = rulelang.StrIn(FN, tuple(fn for fn, a in table if a.scale == "bounded_input"))
+    regime = rulelang.If(is_bounded, rulelang.Regime(0, "input"), rulelang.NOTHING)
+    bounded = rulelang.If(is_bounded, rulelang.If(rulelang.Absent(rulelang.DX), rulelang.NOTHING,
+                                                  rulelang.Require(rulelang.DX, rulelang.BOUNDED_CHANGE)),
+                          rulelang.NOTHING)
     return rulelang.RuleSet(
         "act",
         # no forward claim: output ~ input (identity; sin at an O(1) input)
@@ -42,15 +42,18 @@ def _rule_set(table: tuple) -> rulelang.RuleSet:
         backward=(_by_fn(table, lambda a: a.backward_claim or "ACT_BACKWARD", lambda c: claim(c, g=Var("grad"))),))
 
 
-_seen: list = [{}, None]        # the registry as last read, and its rules
+class _Registry:
+    """The activation registry as last read and its rules (rebuilt only when the registry changed)."""
+    snapshot: dict = {}
+    rules: rulelang.RuleSet | None = None
 
 
 def _registered() -> rulelang.RuleSet:
     """The rules for the registry as it is now (activations can be registered at run time; `claims` and the generated
     Lean rule cover the registry at import and generation time)."""
-    if _seen[1] is None or _seen[0] != ACTIVATIONS:
-        _seen[0], _seen[1] = dict(ACTIVATIONS), _rule_set(tuple(sorted(ACTIVATIONS.items())))
-    return _seen[1]
+    if _Registry.rules is None or _Registry.snapshot != ACTIVATIONS:
+        _Registry.snapshot, _Registry.rules = dict(ACTIVATIONS), _rule_set(tuple(sorted(ACTIVATIONS.items())))
+    return _Registry.rules
 
 
 class Act(Primitive):

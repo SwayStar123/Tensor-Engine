@@ -92,7 +92,7 @@ class Pool(Primitive):
         return (JOINT_CAPTURE_INDEPENDENCE,) if self.capture_law(op, laws, scales) is not Law.UNKNOWN else ()
 
     # ----- theory ----------------------------------------------------------------------------------------------------
-    def regime_reads(self, op):
+    def declared_regime_reads(self, op):
         return (RegimeRead(1, "logits"), *((RegimeRead(None, "positional bias"),) if op.param else ()))
 
     def forward(self, op, xs, p, ctx):

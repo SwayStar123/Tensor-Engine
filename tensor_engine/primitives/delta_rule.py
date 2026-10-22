@@ -145,7 +145,7 @@ class DeltaRule(Primitive):
                          erase=bool(erase), slots=tuple(slots))
 
     # ----- theory --------------------------------------------------------------------------------------------------
-    def regime_reads(self, op):
+    def declared_regime_reads(self, op):
         slots = op.attrs["slots"]
         return (RegimeRead(slots.index("decay"), "decay"),) if "decay" in slots else ()
 

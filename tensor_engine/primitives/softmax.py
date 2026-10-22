@@ -9,8 +9,8 @@ from .. import provenance, rulelang, rules
 from ..assumptions import SPREAD_ATTENTION
 from ..exponents import Mono, mono_max
 from ..graph import Graph, Tensor
-from ..rulelang import DX, G, NOTHING, Absent, Attr, Do, If, Need, Require, claim
-from .base import BOUNDED_CHANGE, KEYS, Primitive, count_attrs, finite_keys, passes, visible_keys
+from ..rulelang import BOUNDED_CHANGE, DX, G, NOTHING, Absent, Attr, Do, If, Need, Require, claim
+from .base import KEYS, Primitive, count_attrs, finite_keys, passes, visible_keys
 
 MASKS = ("causal", "none")      # which keys a query sees (`Graph.softmax`)
 VISIBLE = Need(Attr("keys"), "attrs[keys]")
@@ -40,7 +40,8 @@ class Softmax(Primitive):
         # T weights summing to 1: uniform at init, within e^{+-2M}/T for a score range <= 2M (spread attention: assumed)
         forward=rulelang.Do(rulelang.Regime(0, "input"), claim("SOFTMAX_UNIFORM_INIT", keys=VISIBLE)),
         # d p_k = p_k (d s_k - <p, d s>): the backward map applied to ds (claims.SOFTMAX_DERIVATIVE)
-        delta=If(Absent(DX), NOTHING, Do(Require(DX, BOUNDED_CHANGE), claim("SOFTMAX_DERIVATIVE", v=DX, keys=VISIBLE))),
+        delta=If(Absent(DX), NOTHING,
+                 Do(Require(DX, BOUNDED_CHANGE), claim("SOFTMAX_DERIVATIVE", v=DX, keys=VISIBLE))),
         # within e^{+-4M} of v/K for a score range <= 2M (spread attention, assumed); sharp attention (range ~ ln K)
         # gives O(v)
         backward=(claim("SOFTMAX_DERIVATIVE", v=G, keys=VISIBLE),))

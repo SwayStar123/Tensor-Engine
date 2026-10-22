@@ -66,7 +66,8 @@ class Bias(Primitive):
     # (claims.BROADCAST_BACKWARD_SUM)
     rule_set = rulelang.RuleSet(
         "bias", forward=claim("ADD_FORWARD", a=X, b=Else(Var("sigma"), Need(Var("grown"), "grown"))),
-        delta=present("ADD_BOUND", a=DX, b=If(Flag("has_param"), Var("mu"), NOTHING)), backward=(claim("ADD_BACKWARD", g=G),),
+        delta=present("ADD_BOUND", a=DX, b=If(Flag("has_param"), Var("mu"), NOTHING)),
+        backward=(claim("ADD_BACKWARD", g=G),),
         param_activation=pick(claim("BROADCAST_BACKWARD_SUM", copies=COPIES, mean=ONE_, noise=ONE_)))
     claims = rule_set.claims()
 

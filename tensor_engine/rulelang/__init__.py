@@ -77,7 +77,7 @@ class MaxOf(Expr):
 @dataclass(frozen=True, eq=False)
 class Saturate(Expr):
     a: Expr
-    b: Expr                     # one term each; Python: the context's saturate (piecewise minimum), Lean: ordered choice
+    b: Expr                     # one term each; Python: ctx.saturate (piecewise minimum), Lean: ordered choice
 
 
 @dataclass(frozen=True, eq=False)
@@ -152,9 +152,13 @@ class Require(Expr):
     why: str
 
 
+BOUNDED_CHANGE = "input change of {kind} {name} must be O(1)"      # a `Require` of an op's input change
+
+
 @dataclass(frozen=True, eq=False)
 class Regime(Expr):
-    """Declare an operand read against an O(1) reference and, when saturating, require its scaled value bounded."""
+    """Declare an operand read against an O(1) reference and, when saturating, require its scaled value bounded.
+    Which reads are declared depends on the op alone (`semantics.regime_reads` raises otherwise)."""
     input_index: int | None
     what: str
     saturates: bool = True

@@ -209,7 +209,11 @@ _MALFORMED_CALL = ("an op that owns a parameter its rule reads as a regime read,
 _MIX_FIXED_SUM = ("todo, Open mHC: the rule model lacks `mix`'s fixed-sum change path (weights from an "
                   "exact-column-sum producer acting on copies), so a query there could not be compared")
 
+_REGISTRY_CACHE = "the activation registry never changes while the queries are built (its cache refills at run-time registration)"
+
 UNEXERCISED_BRANCHES = {
+    ("tensor_engine/primitives/act.py", "_registered", "if", "_Registry.rules is None or _Registry.snapshot != ACTIVATIONS",
+     "true"): _REGISTRY_CACHE,
     ("tensor_engine/primitives/mix.py", "Mix.delta", "if", "seen is None", "false"): _MIX_FIXED_SUM,
     ("tensor_engine/primitives/mix.py", "_seen", "if", "ctx.channel == rules.Channel.DEVIATION", "false"):
         _MIX_FIXED_SUM,

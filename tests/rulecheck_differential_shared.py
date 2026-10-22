@@ -131,19 +131,6 @@ def growing_mix_graph() -> Graph:
     return g
 
 
-def growing_hyper_residual_graph() -> Graph:
-    g = Graph()
-    n, d = g.dim("streams", heads=1), g.dim("features", width=1)
-    stream = g.stream(g.input("stream_input", (n, d), encoding="dense"), "stream",
-                      depth=Mono.of(depth=1))
-    logits = g.input("logits", (n, n), encoding="dense")
-    mixing = g.sinkhorn(logits, n, n, "mixing")
-    write = g.input("write", n, encoding="dense")
-    branch = g.input("branch", d, encoding="dense")
-    g.loss(g.hyper_residual(stream, mixing, write, branch, "residual", scale=Mono()))
-    return g
-
-
 def same_qk_delta_rule_graph() -> Graph:
     """A delta rule whose identical q/k tensor contracts over a growing key dimension."""
     g = Graph()
@@ -1520,34 +1507,11 @@ def _frontier_variant_queries() -> dict:
             queries.update(_direct_query(graph, "delta_rule", "delta", xs, dxs=dxs,
                                          assumptions=assumptions))
 
-    graph = growing_hyper_residual_graph()
-    op = next(op for op in graph.ops if op.kind == "hyper_residual")
-    op.attrs["copies"] = False
-    xs = [Mono.of(width=Fraction(i, 8)) for i in range(1, 5)]
+    queries.update(_hyper_residual_queries())
     init = Assumptions(gradient_scale="init")
-    queries.update(_hyper_branch_gradient_queries())
-    for index in range(len(xs)):
-        dxs = [None] * len(xs)
-        dxs[index] = Mono.of(batch=Fraction(index + 1, 10))
-        queries.update(_direct_query(graph, "hyper_residual", "delta", xs, dxs=dxs, assumptions=init))
     # a lerp's step gradient at init (no derivation evaluates a lerp graph at that gradient scale)
     queries.update(_direct_query(M.hdit_graph(), "lerp", "param_activation",
                                  [Mono.of(width=Fraction(1, 3)), Mono.of(width=Fraction(1, 5))], assumptions=init))
-    return queries
-
-
-def _hyper_branch_gradient_queries():
-    graph = growing_hyper_residual_graph()
-    xs = [Mono.of(width=Fraction(i, 8)) for i in range(1, 5)]
-    queries = {}
-    for mode, stream_gain in (("init", "1/2"), ("training", 1)):
-        result = _direct_query(graph, "hyper_residual", "backward", xs,
-                               assumptions=Assumptions(gradient_scale=mode))
-        query, answer = next(iter(result.items()))
-        assert " stream_size=heads:1 " in query
-        assert answer[0][3] == Mono.of(width="3/8", batch=Fraction(-1, 7),
-                                       depth=Fraction(-1, 11), heads=stream_gain)
-        queries.update(result)
     return queries
 
 

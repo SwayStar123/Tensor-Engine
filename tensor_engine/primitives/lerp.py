@@ -66,7 +66,6 @@ class Lerp(Primitive):
                 centered[i][axis] = mono_max(terms) if terms else None
         return grads, centered
 
-
     def carried(self, op):
         return op.inputs
 

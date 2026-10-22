@@ -332,10 +332,7 @@ def forward(op: Op, xs: list, p: ParamScales | None, ctx: Context) -> list:
     by the previous op's delta calls (`solve._delta_terms` ends in "prop": a normalized residual's step sums over depth
     with the channel's coherence, so the term depended on the order the ops were evaluated in)."""
     primitive = primitives.of(op)
-    # a rule set's own `Regime` effects are applied by evaluating it
-    reads_are_rule_sets = (type(primitive).regime_reads is primitives.base.Primitive.regime_reads
-                           and primitive.runs_rule_set("forward"))
-    for read in () if reads_are_rule_sets else primitive.regime_reads(op):
+    for read in primitive.declared_regime_reads(op):
         if read.input_index is None:
             if p is None:
                 raise DerivationError(f"{op.kind} op {op.output.name!r} declares its parameter as a regime read, "

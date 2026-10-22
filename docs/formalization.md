@@ -385,8 +385,8 @@ Not done:
 ## Rule-level verification (`claims/rulecheck.py`, `formal/TensorEngine/Rules/`)
 Both real engine bugs so far were rules.py applying a correct fact wrongly; the claims layer cannot catch that.
 - [x] Executable Lean model of the rules (`Rules/Model.lean` and the modules it names: forward, delta in all three
-  channels with requirements and emits, backward, param_activation and their helpers, 37 of the 40 kinds (`feature_reduce`, `unfold`, `zero` are not yet modelled); claims'
-  coefficients generated from the Python claims by `tests/gen_rulecheck_claims.py`, one module per claim), evaluated
+  channels with requirements and emits, backward, param_activation and their helpers, 37 of the 40 kinds
+  (`feature_reduce`, `unfold`, `zero` are not yet modelled); claims' coefficients generated from the Python claims by `tests/gen_rulecheck_claims.py`, one module per claim), evaluated
   by the `rulecheck` exe
 - [x] One source for 22 of 40 kinds (P0.8.2): their rules are rule-language data (`tensor_engine/rulelang`,
   `Primitive.rule_set`) generated into `Rules/Gen.lean` (`python -m tensor_engine.rulelang --write`) and run by

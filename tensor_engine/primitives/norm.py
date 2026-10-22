@@ -9,7 +9,8 @@ from ..assumptions import LAYER_NORM_IID, NORM_EPS_DOMINANCE, Stated
 from ..capture import Law
 from ..exponents import mono_max
 from ..graph import Dim, Graph, Tensor, total_size
-from ..rulelang import COPIES, DX, G, NOTHING, ONE_, Absent, Cat, Flag, If, Input, Let, Need, Ref, Saturate, Str, Sub, Sum, Term, Var, claim, pick, str_eq
+from ..rulelang import (COPIES, DX, G, NOTHING, ONE_, Absent, Cat, Flag, If, Input, Let, Need, Ref, Saturate, Str, Sub,
+                        Sum, Term, Var, claim, pick, str_eq)
 from .base import SCALE, Primitive, mapped_parameter, passes
 
 STATS = ("features", "batch_positions")     # what a statistic is computed over (`Graph.norm`)

@@ -14,6 +14,7 @@ import pytest
 from tensor_engine import ADAM, MUON, Graph, Mono, derive_for
 from tensor_engine.exponents import ONE
 from tensor_engine.primitives import PRIMITIVES
+from tensor_engine.primitives.base import Primitive
 from tensor_engine import rules
 from tensor_engine.rules import ParamScales
 from tensor_engine.solve import evaluate
@@ -89,7 +90,7 @@ def test_a_saturating_read_bounds_its_gain(monkeypatch):
     def gained(self, op):
         return (RegimeRead(0, "gained input", gain=N),)
 
-    monkeypatch.setattr(Act, "regime_reads", gained)
+    monkeypatch.setattr(Act, "declared_regime_reads", gained)
     d = evaluate(_act_on("gelu", ONE), {"W_in": ParamScales(ONE, ONE), "W_out": ParamScales(-N, -N)})
     assert "violated: gained input of act act must be O(1) (scale n)" in d.issues
 
@@ -266,7 +267,7 @@ def test_a_parameter_read_without_a_parameter_is_an_error(monkeypatch):
     from tensor_engine.primitives.act import Act
     from tensor_engine.primitives.base import RegimeRead
 
-    monkeypatch.setattr(Act, "regime_reads", lambda self, op: (RegimeRead(None, "input"),))
+    monkeypatch.setattr(Act, "declared_regime_reads", lambda self, op: (RegimeRead(None, "input"),))
     with pytest.raises(DerivationError, match="declares its parameter as a regime read, but has none"):
         derive_for(_act_on("gelu", ONE), ADAM)
 
@@ -276,7 +277,7 @@ def test_a_read_with_an_invalid_input_index_is_an_error(monkeypatch):
     from tensor_engine.primitives.act import Act
     from tensor_engine.primitives.base import RegimeRead
 
-    monkeypatch.setattr(Act, "regime_reads", lambda self, op: (RegimeRead(1, "input"),))
+    monkeypatch.setattr(Act, "declared_regime_reads", lambda self, op: (RegimeRead(1, "input"),))
     with pytest.raises(DerivationError, match="input 1, but the op has 1 inputs"):
         derive_for(_act_on("gelu", ONE), ADAM)
 
@@ -464,3 +465,11 @@ def test_the_mhc_trained_reads_conform_to_the_engine(optimizer, step):
         slope = np.polyfit(np.log(ratios), np.log(measured), 1)[0]
         expected = float(d.trained(tensor).get("depth"))
         assert abs(slope - expected) < 0.1, (tensor, slope, expected)
+
+
+def test_a_reads_declaration_is_never_applied_beside_a_rule_sets_regime():
+    """A primitive either declares its reads (hand-written forward) or has `Regime` effects in its rule set, so no read
+    is applied twice."""
+    for kind, primitive in PRIMITIVES.items():
+        if primitive.runs_rule_set("forward"):
+            assert type(primitive).declared_regime_reads is Primitive.declared_regime_reads, kind

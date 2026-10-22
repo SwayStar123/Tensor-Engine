@@ -106,7 +106,7 @@ class Sinkhorn(Primitive):
         return -composition_depth
 
     # ----- theory --------------------------------------------------------------------------------------------------
-    def regime_reads(self, op):
+    def declared_regime_reads(self, op):
         return (RegimeRead(0, "input"),)
 
     def forward(self, op, xs, p, ctx):

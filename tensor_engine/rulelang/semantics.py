@@ -9,7 +9,6 @@ from typing import Any, Callable
 
 from .. import claims as claims_package
 from .. import rules
-from ..assumptions import Assumptions
 from ..exponents import ONE, Mono, mono_max
 from . import (walk, Absent, And, Attr, Case, Cat, Change, Claim, Cond, Do, Else, Emit, Expr, Flag, If, Input, IsMono,
                IsOne, Le, Let, MaxOf, Need, Not, Or, PropagationGain, Ref, Regime, Require, RuleSet, Saturate, Scale, Str, StrIn,
@@ -317,7 +316,14 @@ class _Recorder:
 
     def __init__(self):
         self.reads: list = []
-        self.assumptions = Assumptions()
+
+    @property
+    def assumptions(self):
+        raise ValueError("a Regime declaration cannot depend on the assumptions")
+
+    @property
+    def channel(self):
+        raise ValueError("a Regime declaration cannot depend on the channel")
 
     def regime(self, input_index, what, saturates, gain):
         self.reads.append((input_index, what, saturates, gain))
