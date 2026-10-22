@@ -252,6 +252,18 @@ class Primitive:
         """Inputs whose contribution is multiplied by this op's parameter; default: none."""
         return ()
 
+    def multiplicative_inputs(self, op: Op) -> tuple[tuple[int, int], ...]:
+        """Operand-index pairs ``(value, trainable_factor)``."""
+        return ()
+
+    def role_path(self, op: Op, input_index: int) -> str | None:
+        """This operand's structural path contribution, or ``None`` when transparent."""
+        variant = self.variant(op)
+        if (len(op.inputs) == 1 and variant is None) or self.sums_operands:
+            return None
+        label = f"{self.kind}[{input_index}]"
+        return label + (f"={variant}" if variant else "")
+
     def stream_depth(self, op: Op):
         """For a stream-starting op (``stream_role`` "start"): how its number of blocks grows (a `Mono`)."""
         raise NotImplementedError(f"{self.kind} does not start a stream")

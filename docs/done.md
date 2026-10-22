@@ -1,4 +1,8 @@
 # Done
+- **P0.10 structural parameter roles (2026-10-22).** Primitive-declared paths and stream-local destinations produce
+  name-independent role keys; trainable multiplicative factor groups reach `Rule` and JSON. Llama/V4.1 shared roles,
+  MLA attention decomposition, replica renaming and a removed-gate mutation are covered.
+
 - **P0.6 JUPITER bundle (2026-10-22).** `experiments/p06_jupiter.py` packages the LoRA radius, HyperP drift (with
   the `sphere_step_rank` probe and a spectral-normalisation counterfactual), DeepSeek-V4 transfer and mHC grown-gate
   coherence (`mhc_grown_coherence`) runs as sharded, resumable task lists for the release harness; collect validates
