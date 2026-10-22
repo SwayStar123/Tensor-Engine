@@ -3,6 +3,12 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-22 — Correction: sphere convergence remains unverified
+
+The supported rule is limited to normalized per-matrix retraction for ungrouped explicit series. The earlier
+single-TP-sample comparison did not calibrate its null or detect an incorrect retraction, so its convergence claim is
+withdrawn; raw steps, implicit grown matrices, grouped explicit matrices and per-row spheres remain unsupported.
+
 ## 2026-10-16 — mHC Sinkhorn reads are unknown under the copy-deviation rules
 
 With the mixing contracting the streams' deviation, the mixing-logit gate and bias carry no depth exponent, so the
