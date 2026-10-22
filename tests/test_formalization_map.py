@@ -4,6 +4,7 @@ file of the project is attributed to an area."""
 from tensor_engine.claims import AREAS
 from tests.lean_runner import failure, lake
 from tools import formalization_map as fm
+from tools.solver_certificates import CERTIFIED
 import pytest
 
 
@@ -90,6 +91,20 @@ def test_bridge():
     assert second
 """
     assert fm._certificate_comparisons(source, (("tools.generators", "make"),)) == {"One"}
+
+
+def test_certificate_bridge_expands_imported_parametrization_data():
+    source = """
+import pytest
+from tools.solver_certificates import CERTIFIED, certificates
+from tensor_engine import solve
+@pytest.mark.parametrize("name", CERTIFIED)
+def test_bridge(name):
+    certificate = certificates(name)
+    assert certificate == solve._solve_axis()
+"""
+    assert fm._certificate_comparisons(
+        source, (("tools.solver_certificates", "certificates"),)) == set(CERTIFIED)
 
 
 def test_claims_read_by_rules_are_rule_bridged():

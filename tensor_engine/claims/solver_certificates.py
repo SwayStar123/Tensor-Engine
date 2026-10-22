@@ -14,6 +14,7 @@ from ..exponents import Affine, Envelope, Mono, Var
 from ..lp import Certificate, Polyhedron, Row, SearchCertificate, SearchNode, search_check, verify as verify_certificate
 
 CERT_DIR = Path(__file__).resolve().parents[2] / "formal" / "TensorEngine" / "Proofs" / "Solver"
+CERTIFICATE_GENERATORS = (("tools.solver_certificates", "certificates"),)
 DENOMINATOR = 1000      # rationalisation of HiGHS's floats, as `_solve_axis` does
 TOL = 1e-7
 

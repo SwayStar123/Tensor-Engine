@@ -1,4 +1,6 @@
 # Done
+- **P0.8.4(c) certificate bridges (2026-10-22).** Declared both certificate generators and required a direct,
+  per-module comparison of generated certificate data with a fresh engine derivation; map regeneration remains open.
 
 - **P0.5 mHC executed Sinkhorn bounds (2026-10-15, PR #22).** The engine carries simultaneous-axis Sinkhorn copy
   symmetry, derives and exports its inverse-composed-depth epsilon, and uses either that exponent or the

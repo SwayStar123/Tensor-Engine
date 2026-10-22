@@ -118,6 +118,7 @@ from . import act_lower
 from .coefficients import ACTIVATION_DERIVATIVE_SUPS
 
 CERT_DIR = Path(__file__).resolve().parents[2] / "formal" / "TensorEngine" / "Proofs" / "Coefficients"
+CERTIFICATE_GENERATORS = (("tools.coefficient_certificates", "certify"),)
 SQRT_DIGITS = 8                     # significant digits of the sqrt atoms' rational enclosures (relative resolution)
 SIGNIFICANT = 6                     # claimed enclosures: the computed interval rounded outward to this many digits
 PI_INTERVAL = (Fraction(3141592, 10 ** 6), Fraction(3141593, 10 ** 6))

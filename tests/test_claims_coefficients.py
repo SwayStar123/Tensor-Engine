@@ -268,10 +268,23 @@ def test_readout_targets_are_certified(name):
 
 @pytest.mark.parametrize("name", CERTIFIED)
 def test_lean_certificate_files_carry_the_readout_targets(name):
-    """The generated Lean file of each derivation is the emitter's current output (readout targets included)."""
+    """Each generated Lean module is current and includes its readout targets."""
     description, _, tgts, cert = _cert(name)
     path = cc.CERT_DIR / f"{name}.lean"
     assert path.read_text(encoding="utf-8") == cc.render_lean_file(name, description, tgts, cert)
+
+
+@pytest.mark.parametrize("name", CERTIFIED)
+def test_certificate_derivations_equal_the_engine(name):
+    """Each certificate derivation equals a fresh engine derivation."""
+    _, certified, _, _ = certify(SHIPPED[name])
+    engine = SHIPPED[name].run()
+    assert {key: (value.sigma, value.mu) for key, value in certified.params.items()} == {
+        key: (value.sigma, value.mu) for key, value in engine.params.items()}
+    assert certified.factors == engine.factors
+    certified_rules = parameterize(certified, SHIPPED[name].optimizer, SHIPPED[name].gauge)
+    engine_rules = parameterize(engine, SHIPPED[name].optimizer, SHIPPED[name].gauge)
+    assert certified_rules == engine_rules
 
 
 def test_readout_atoms_by_case():

@@ -302,7 +302,7 @@ def certificate_modules() -> set[str]:
 
 
 def _certificate_comparisons(source: str, generators: tuple[tuple[str, str], ...]) -> set[str]:
-    """Find generator keys compared against calls into non-claims engine code, within one test call tree."""
+    """Return certificate keys asserted equal to engine results in a test."""
     tree = ast.parse(source)
     imports: dict[str, tuple[str, str | None]] = {}
     for node in tree.body:
@@ -315,7 +315,32 @@ def _certificate_comparisons(source: str, generators: tuple[tuple[str, str], ...
     functions = {node.name: node for node in tree.body if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))}
     generator_aliases = {alias for alias, target in imports.items() if target in generators}
 
-    def run(function: ast.FunctionDef | ast.AsyncFunctionDef, initial=None):
+    def parameter_values(function):
+        values = {}
+        for decorator in function.decorator_list:
+            if not isinstance(decorator, ast.Call) or len(decorator.args) < 2:
+                continue
+            target = decorator.func
+            if not (isinstance(target, ast.Attribute) and target.attr == "parametrize"):
+                continue
+            parameter, items = decorator.args[:2]
+            if not isinstance(parameter, ast.Constant) or not isinstance(parameter.value, str):
+                continue
+            if isinstance(items, (ast.Tuple, ast.List)):
+                raw = [item.value for item in items.elts if isinstance(item, ast.Constant)]
+            elif isinstance(items, ast.Name) and items.id in imports:
+                module_name, attribute = imports[items.id]
+                raw = list(getattr(importlib.import_module(module_name), attribute)) if attribute else []
+            else:
+                raw = []
+            if "," not in parameter.value:
+                values[parameter.value] = raw
+        return values
+
+    def run(function: ast.FunctionDef | ast.AsyncFunctionDef, initial=None, active=frozenset()):
+        if function.name in active:
+            return set(), (set(), False)
+        active = active | {function.name}
         env = dict(initial or {})
         found: set[str] = set()
 
@@ -340,10 +365,12 @@ def _certificate_comparisons(source: str, generators: tuple[tuple[str, str], ...
                 if isinstance(node.func, ast.Name) and node.func.id in functions:
                     callee = functions[node.func.id]
                     bound = {arg.arg: values[i] for i, arg in enumerate(callee.args.args) if i < len(values)}
-                    nested_found, returned = run(callee, bound)
+                    nested_found, returned = run(callee, bound, active)
                     found.update(nested_found)
                     values.append(returned)
                 target = imports.get(node.func.id) if isinstance(node.func, ast.Name) else None
+                if isinstance(node.func, ast.Attribute) and isinstance(node.func.value, ast.Name):
+                    target = imports.get(node.func.value.id)
                 if target and target[0].startswith("tensor_engine") \
                         and not target[0].startswith("tensor_engine.claims"):
                     values.append((set(), True))
@@ -352,32 +379,50 @@ def _certificate_comparisons(source: str, generators: tuple[tuple[str, str], ...
             return set().union(*(v[0] for v in values)), any(v[1] for v in values)
 
         returned = (set(), False)
-        for statement in function.body:
-            if isinstance(statement, (ast.Assign, ast.AnnAssign)):
-                rhs = value(statement.value)
-                targets = statement.targets if isinstance(statement, ast.Assign) else [statement.target]
-                for target in targets:
-                    for name in ast.walk(target):
+
+        def statements(body):
+            nonlocal returned
+            for statement in body:
+                if isinstance(statement, (ast.Assign, ast.AnnAssign)):
+                    rhs = value(statement.value)
+                    targets = statement.targets if isinstance(statement, ast.Assign) else [statement.target]
+                    for target in targets:
+                        for name in ast.walk(target):
+                            if isinstance(name, ast.Name):
+                                env[name.id] = rhs
+                elif isinstance(statement, ast.For):
+                    rhs = value(statement.iter)
+                    for name in ast.walk(statement.target):
                         if isinstance(name, ast.Name):
                             env[name.id] = rhs
-            elif isinstance(statement, ast.Assert) and isinstance(statement.test, ast.Compare):
-                operands = [value(statement.test.left), *(value(item) for item in statement.test.comparators)]
-                for left, right in zip(operands, operands[1:]):
-                    if left[1] and not left[0]:
-                        found.update(right[0])
-                    if right[1] and not right[0]:
-                        found.update(left[0])
-            elif isinstance(statement, ast.Return):
-                returned = value(statement.value) if statement.value else (set(), False)
-            else:
-                value(statement)
+                    statements(statement.body)
+                elif isinstance(statement, ast.Assert) and isinstance(statement.test, ast.Compare):
+                    operands = [value(statement.test.left), *(value(item) for item in statement.test.comparators)]
+                    for left, right in zip(operands, operands[1:]):
+                        if left[1]:
+                            found.update(right[0])
+                        if right[1]:
+                            found.update(left[0])
+                elif isinstance(statement, ast.Return):
+                    returned = value(statement.value) if statement.value else (set(), False)
+                else:
+                    value(statement)
+
+        statements(function.body)
         return found, returned
 
     out: set[str] = set()
     for name, function in functions.items():
         if name.startswith("test_"):
-            found, _ = run(function)
-            out.update(found)
+            parameters = parameter_values(function)
+            if parameters:
+                for parameter, values in parameters.items():
+                    for value_ in values:
+                        found, _ = run(function, {parameter: ({value_}, False)})
+                        out.update(found)
+            else:
+                found, _ = run(function)
+                out.update(found)
     return out
 
 def roots() -> list[tuple[str, str, str]]:
