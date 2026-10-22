@@ -66,9 +66,9 @@ def initialize(cfg, model):
         info["mup_shapes"] = shapes
         return info
     traced, derivation, rules = _engine(cfg)
-    widths, depths = _ratios(cfg)
-    traced.init_(model, rules, widths, depths)
-    traced.apply_multipliers(model, rules, widths, depths, factors=derivation.factors)
+    scale = target_scale(cfg)
+    traced.init_(model, rules, scale)
+    traced.apply_multipliers(model, rules, scale, factors=derivation.factors)
     return {
         "traced": traced,
         "derivation": derivation,
@@ -90,15 +90,12 @@ def make_groups(cfg, model, info):
         }
         return _ordinary_groups(cfg, model, base_lr, scales)
     traced, rules = info["traced"], info["rules"]
-    widths, depths = _ratios(cfg)
-    # Batch and token ratios use depths until Traced.param_groups accepts general scale axes.
     groups = traced.param_groups(
         model,
         rules,
-        widths,
+        target_scale(cfg),
         base_lr,
         cfg.eps,
-        depths,
         base_weight_decay=cfg.weight_decay,
         base_betas=tuple(cfg.betas),
     )
@@ -182,16 +179,12 @@ def _replace_width(cfg, width):
     return replace(cfg, width=width)
 
 
-def _ratios(cfg):
-    widths = {"width": cfg.width}
-    if cfg.arch == "deepseek" and "experts" in cfg.trace_axes:
-        widths["experts"] = cfg.experts
-    depths = {
-        "depth": cfg.depth,
-        "batch": cfg.batch_seqs / cfg.reference["batch_seqs"],
-        "tokens": cfg.tokens / cfg.reference["tokens"],
-    }
-    return widths, depths
+def target_scale(cfg):
+    """Absolute target values of every traced scaling axis; batch / tokens bases are the config's reference."""
+    scale = {"width": cfg.width, "depth": cfg.depth, "batch": cfg.batch_seqs, "tokens": cfg.tokens}
+    if "experts" in cfg.trace_axes:
+        scale["experts"] = cfg.experts
+    return scale
 
 
 def _engine(cfg):
@@ -204,13 +197,14 @@ def _engine(cfg):
         cfg.qk_norm,
         cfg.experts,
         tuple((name, tuple(values)) for name, values in sorted(cfg.trace_axes.items())),
+        (cfg.reference["batch_seqs"], cfg.reference["tokens"]),
     )
     return _cached_engine(key, cfg.gauge)
 
 
 @lru_cache(maxsize=None)
 def _cached_engine(key, gauge):
-    arch, dims_items, vocab, seq, head_dim, qk_norm, experts, axes_items = key
+    arch, dims_items, vocab, seq, head_dim, qk_norm, experts, axes_items, (batch, tokens) = key
     axes = dict(axes_items)
     example = lambda model: (torch.randint(0, vocab, (2, seq)),)
     if arch == "llama":
@@ -227,7 +221,8 @@ def _cached_engine(key, gauge):
             builder = lambda width, depth: DeepSeekV41(
                 width, depth, experts, vocab=vocab, dims=dims, sparse_moe=False
             )
-    traced = trace(builder, example, None, {"idx": "BT"}, axes=axes)
+    traced = trace(builder, example, None, {"idx": "BT"}, axes=axes,
+                   scale_bases={"batch": batch, "tokens": tokens})
     derivation = derive_for(traced.graph, ADAM)
     if derivation.issues:
         raise RuntimeError(f"engine derivation issues: {derivation.issues}")

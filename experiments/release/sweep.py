@@ -22,16 +22,19 @@ PROTOCOL = {
             "D_W": 1_050_000_000,
             "d_L": {"llama": 512, "deepseek": 512},
             "targets": {"llama": (1024, 16), "deepseek": (1024, 4)},
+            "target_batch": 256,
         },
         "medium": {
             "D_W": 2_100_000_000,
             "d_L": {"llama": 1024, "deepseek": 512},
             "targets": {"llama": (2048, 24), "deepseek": (1536, 6)},
+            "target_batch": 512,
         },
         "large": {
             "D_W": 4_200_000_000,
             "d_L": {"llama": 1024, "deepseek": 1024},
             "targets": {"llama": (2560, 32), "deepseek": (2048, 8)},
+            "target_batch": 512,
         },
     },
     "widths": [256, 512, 1024, 2048],
@@ -147,9 +150,8 @@ def base_config(variant, stage, arch, arm, width, depth, lr, seed):
     )
     if stage == "D":
         tokens = 20 * params
-    batch = 128 if stage == "P" else 256 if arch == "llama" else 512
-    if stage in ("W", "L", "D"):
-        batch = 256
+    # PROTOCOL: W / L at B 256, the proxy (P, and D's durations of it) at B 128, T at the variant's target batch
+    batch = {"P": 128, "D": 128, "T": PROTOCOL["variants"][variant]["target_batch"]}.get(stage, 256)
     nodes, parallel, micro, act_ckpt = _resources(
         arch, width, depth, params, tokens, batch, 1024, 50304,
         8 if arch == "deepseek" else 0,

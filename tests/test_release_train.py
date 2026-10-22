@@ -14,7 +14,7 @@ import torch.nn.functional as F
 from experiments.models.deepseek import DeepSeekV41, Dims
 from experiments.models.llama import Llama
 from experiments.release.arms import (
-    _ratios,
+    target_scale,
     _width_scaled_shapes,
     assert_sparse_matches_dense,
     build,
@@ -253,8 +253,7 @@ def test_engine_group_coefficients_controls_and_roles(tmp_path, monkeypatch):
     start = _records(tmp_path, cfg.name, "start")[0]
     logged = {group["name"]: group for group in start["engine"]["groups"]}
     model, _, info = build(replace(cfg, role_lr={"hidden": 1.0}, engine_hold_betas=False))
-    widths, depths = _ratios(cfg)
-    ratios = info["traced"].ratios(widths, depths)
+    ratios = info["traced"].ratios(target_scale(cfg))
     for name in ("blocks.0.wq.weight", "out.weight"):
         engine_name = info["traced"].engine_name(name)
         expected = info["rules"][engine_name].lr.value(ratios) * 2**cfg.log2_lr
