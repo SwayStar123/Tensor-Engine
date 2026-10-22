@@ -62,9 +62,6 @@ noncomputable instance (N : ℝ) : MeasureSpace (atΩ N) := ⟨coins (atI N)⟩
 instance (N : ℝ) : IsProbabilityMeasure (volume : Measure (atΩ N)) :=
   inferInstanceAs (IsProbabilityMeasure (coins (atI N)))
 
-theorem volume_atΩ (N : ℝ) : (volume : Measure (atΩ N)) = coins (atI N) := rfl
-
-/-- The witness's attention row: uniform weights, Rademacher values, no change. -/
 noncomputable def atData : AttendData atΩ atT atd where
   P := fun N _ _ => 1 / (atT N : ℝ)
   V := fun N ω k j => coin (k, j) ω
