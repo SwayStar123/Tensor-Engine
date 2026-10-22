@@ -3,13 +3,11 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-10-22 — Gain probe covers cotangent diagnostics, not the remainder or damping
+## 2026-10-22 — Gain probe is descriptive and its second scaling is manual
 
-Across widths 64--512, four CPU seeds, two readout scalings, and every Adam step from zero through three, the
-shipped-path probe measured the reference cotangent's small-ball fraction and the actual gain gradient's
-weighted-$\ell_1$ alignment, plus coupled-versus-reference sign flips; a
-constructed concentrated control failed those diagnostics. The coupled-minus-independent softmax remainder violated
-the predeclared infinity-norm bound, so this is finite-width partial evidence and not conformance to the full premise.
+Across widths 64--512, four CPU seeds, and Adam steps zero through three, the shipped readout scaling and a manually
+rescaled trajectory were measured descriptively. The probe records reference-cotangent small-ball mass, actual-gradient
+alignment, sign flips, and the coupled-minus-reference remainder; it establishes no asymptotic or optimizer premise.
 
 ## 2026-10-16 — mHC Sinkhorn reads are unknown under the copy-deviation rules
 

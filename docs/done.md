@@ -1,7 +1,6 @@
 # Done
-- **Gain-cotangent diagnostic (2026-10-22).** A CPU probe measures reference-cotangent small-ball mass, actual
-  gain-gradient alignment, sign flips, and the failing remainder bound at Adam steps zero through three; the note
-  proves the conditional sign-flip implication only.
+- **Gain-cotangent instrumentation (2026-10-22).** A descriptive CPU probe records the gain-free gradient and
+  cotangent diagnostics at Adam steps zero through three; its second readout scaling is a manual intervention.
 
 - **P0.5 mHC executed Sinkhorn bounds (2026-10-15, PR #22).** The engine carries simultaneous-axis Sinkhorn copy
   symmetry, derives and exports its inverse-composed-depth epsilon, and uses either that exponent or the

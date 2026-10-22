@@ -221,6 +221,11 @@ NORM_EPS_DOMINANCE = Stated(
     "the normalising second moment dominates the recorded epsilon; otherwise epsilon attenuates the output. "
     "Exactly zero inputs are handled structurally (`Primitive.eps_dominated`).")
 
+GAIN_GRADIENT_DENSITY = Stated(
+    "gain gradient density",
+    "at each trained step, the executed coordinatewise gain gradient g satisfies "
+    "||g||_1 >= c sqrt(n) ||g||_2 for a width-independent c > 0")
+
 NORMALIZED_STREAM_TRANSPORT = Stated(
     "normalised-stream transport",
     "along the parameter path, every branch output and pre-normalisation sum stays bounded away from zero, and "

@@ -1225,12 +1225,16 @@ def _primitive_param_stated(graph: Graph) -> dict[str, tuple[Stated, ...]]:
     result: dict[str, tuple[Stated, ...]] = {}
     for block in blocks(graph).values():
         assumptions = tuple(dict.fromkeys(
-            assumption for op in block.ops for assumption in primitives.of(op).param_stated(op)))
+            assumption for op in block.ops for assumption in primitives.of(op).block_param_stated(op)))
         if not assumptions:
             continue
         names = dict.fromkeys(op.param.name for op in block.ops if op.param is not None)
         for name in names:
             result[name] = tuple(dict.fromkeys(result.get(name, ()) + assumptions))
+    for op in graph.ops:
+        if op.param is not None:
+            assumptions = primitives.of(op).param_stated(op)
+            result[op.param.name] = tuple(dict.fromkeys(result.get(op.param.name, ()) + assumptions))
     return result
 
 

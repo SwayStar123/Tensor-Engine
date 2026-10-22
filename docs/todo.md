@@ -692,9 +692,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        derive it, including a bound for the actual
        coupled-minus-independent remainder (the natural softmax remainder fails the current finite-width bound); prove
        the $R_{ij}=\Theta(n^{-1/2})$ premise; and state and justify the transform-owned positive-epsilon and
-       accumulated-moment conditions needed for Adam. An engine-checkable form must use intrinsic conditions on the
-       executed cotangent or make the graph IR identify a reference cotangent and remainder. CPU measurements cover
-       only finite-width small-ball and weighted-alignment diagnostics. The
+       accumulated-moment conditions needed for Adam. The engine currently states only the intrinsic density condition
+       on the executed gain gradient; a reference-cotangent argument would require the graph IR to identify its
+       reference and remainder. Descriptive CPU measurements cover the shipped scaling and a manual $n^{-1/2}$ readout
+       intervention, not the asymptotic premises. The
        gain-only GPU transfer sweep needs a JUPITER Slurm bundle.
     - **Post-filter SDE transfer validation.** Width-16 shipped-path ratios are descriptive only (findings 2026-10-11).
       Calibrate `_paired_log_effect` through enough complete independent 12-pair `_noise_with_decay_run` null
