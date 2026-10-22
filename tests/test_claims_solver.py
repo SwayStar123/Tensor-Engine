@@ -97,13 +97,15 @@ def test_certificates_verify_exactly(name):
 
 @pytest.mark.parametrize("name", CERTIFIED)
 def test_certified_optima_are_the_engines(name):
-    """Every certified optimum equals a fresh engine solve and the returned rule."""
-    _, d, calls, certs = certificates(name)
+    """Each solve certifies exactly its maximised and pinned variables, at the values of a fresh engine solve and of the
+    returned rules."""
+    _, d, calls, certs = CERTS[name]
     for call, cert in zip(calls, certs):
         values = sc.certified_values(call, cert)
         engine_solution = solve._solve_axis(
             call.rows, call.variables, call.order, call.axis, call.pinned, call.requested)
-        assert values == {v: x for v, x in engine_solution.items() if v in values}
+        assert set(values) == set(call.order) | set(call.pinned)
+        assert values == {v: engine_solution[v] for v in values}
         weights = {call.axis: F(1)} if isinstance(call.axis, str) else call.axis
         for v, x in values.items():
             if v.kind == "alpha":

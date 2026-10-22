@@ -21,8 +21,9 @@ A declaration's lines count for the best bridge among the roots that reach it, i
    (the project modules in `Rules.Protocol`'s import closure, `MODEL_ENTRY`): the soundness theorems about the model
    are filed under any area, and the statement, not the area's name, says what a theorem is about.
 4. ``ops``: the executable ops, tied to `torch_ops.py` by the differential tests (`tests/test_lean_differential*.py`).
-5. ``certificate``: generated certificate modules of the names in `CERTIFICATE_BRIDGES`, each declared with the test
-   that compares its certificate data with the engine (checked to exist and to cover every certified name).
+5. ``certificate``: the generated per-name certificate modules (not the hand-written modules they import) of
+   `CERTIFICATE_BRIDGES`, each name tied by a declared, existing test to the engine: Solver against a fresh solve and
+   the derivation's rules; Coefficients as a measured lower bound / band against the executed first step.
 6. ``TP``: a claim read only by the Tensor Programs limit calculator (`tensor_engine/tp/`), whose limits the TP
    comparison (`tp/compare.py`) checks against the engine's exponents: validation, not the engine.
 7. ``cited``: a claim no code reads, but whose ``used_by`` names live engine code (the link is prose plus, at best, a
@@ -40,6 +41,7 @@ from __future__ import annotations
 
 import argparse
 import importlib
+import json
 import os
 import pkgutil
 import re
@@ -56,7 +58,7 @@ DOC = ROOT / "docs" / "formalization_map.md"
 BEGIN, END = "<!-- BEGIN GENERATED (tools/formalization_map.py) -->", "<!-- END GENERATED -->"
 
 ORDER = ("rule", "executor", "rule model", "ops", "certificate", "TP", "cited", "extra", "research", "unreached")
-CERTIFICATE_BRIDGES = (     # (generator whose CERTIFIED names are bridged, tests parametrized by name that compare
+CERTIFICATE_BRIDGES = (     # (generator whose CERTIFIED names are bridged, tests parametrized by `name` that compare
     # each name's certificate data with what the engine computes; `uncovered_certificates` checks they exist)
     ("tools.solver_certificates",
      ("tests/test_claims_solver.py::test_certified_optima_are_the_engines",)),
@@ -79,7 +81,7 @@ BRIDGE_TEXT = {
     "executor": "claims -> executor (the training code reads the claim)",
     "rule model": "Lean rule model (and theorems whose statements are about it) + differential test against `rules.py`",
     "ops": "executable ops + differential test against `torch_ops.py`",
-    "certificate": "generated certificate + test comparing it with the engine result",
+    "certificate": "generated per-name certificate + test comparing it with the engine (Solver: exact; Coefficients: measured bound)",
     "TP": "TP comparison (`tp/compare.py`): validation tooling, not the engine",
     "cited": "cited in `used_by` only (no code reads it; at best a numeric test)",
     "extra": "axiom-checked lemmas no claim uses, whose statements are not about the rule model",
@@ -174,7 +176,7 @@ ASSUMPTION_DISPOSITIONS = {
 }
 
 RESEARCH_AREA_REASONS = {
-    "Solver": "certificate metatheory; certificate-to-runtime attribution is tracked separately in P0.8.4(c)",
+    "Solver": "certificate metatheory; the generated per-name modules are credited via CERTIFICATE_BRIDGES",
     "Steps": "worked training-step theory, not a shipped rule",
     "Gaussian": "probability infrastructure, not a shipped rule",
     "Limits": "limit-theorem infrastructure, not a shipped rule",
@@ -183,7 +185,7 @@ RESEARCH_AREA_REASONS = {
     "Positivity": "nondegeneracy research, not an exponent computation",
     "ActLower": "activation lower-bound research, not an exponent computation",
     "Pairing": "update-pairing research, not a shipped rule",
-    "Coefficients": "certificate metatheory; certificate-to-runtime attribution is tracked separately in P0.8.4(c)",
+    "Coefficients": "certificate metatheory; the generated per-name modules are credited via CERTIFICATE_BRIDGES",
     "Stability": "program-stability research, not a shipped rule",
     "AdamLimit": "optimizer limit research, not a shipped rule",
     "MuonLimit": "optimizer limit research, not a shipped rule",
@@ -290,24 +292,38 @@ def _certified_names(generator: str) -> tuple[str, ...]:
     return tuple(importlib.import_module(generator).CERTIFIED)
 
 
-def _collected_names(node_ids: tuple[str, ...]) -> set[str]:
-    """The first parameter of every test id pytest collects for the node ids (a missing test collects nothing)."""
-    found: set[str] = set()
-    for node in node_ids:
-        run = subprocess.run([sys.executable, "-m", "pytest", "--collect-only", "-q", "-p", "no:xdist", node],
-                             cwd=ROOT, capture_output=True, text=True)
-        found |= {line.split("[", 1)[1][:-1].split("-")[0]
-                  for line in run.stdout.splitlines() if line.startswith(node + "[")}
-    return found
+_COLLECT = """
+import json, sys, pytest
+class Names:
+    found = {}
+    def pytest_collection_modifyitems(self, items):
+        for item in items:
+            params = getattr(item, "callspec", None) and item.callspec.params
+            if params and "name" in params:
+                self.found.setdefault(item.nodeid.split("[")[0], []).append(params["name"])
+plugin = Names()
+pytest.main(["--collect-only", "-q", "-p", "no:xdist", *sys.argv[1:]], plugins=[plugin])
+print(json.dumps(plugin.found))
+"""
 
 
-def uncovered_certificates(bridges=None) -> list[str]:
-    """Problems with the declared certificate bridges: a certified name no collected test id names, or a missing
-    generated module. Empty: every certified name is tied to the engine by a declared, existing test."""
+def collect_declared(bridges=None) -> dict[str, set[str]]:
+    """Node id -> the `name` parameters of the tests pytest collects for the declared node ids (one subprocess; a
+    missing node id makes pytest collect nothing)."""
+    node_ids = [node for _, nodes in (CERTIFICATE_BRIDGES if bridges is None else bridges) for node in nodes]
+    run = subprocess.run([sys.executable, "-c", _COLLECT, *node_ids], cwd=ROOT, capture_output=True, text=True)
+    return {node: set(names) for node, names in json.loads(run.stdout.splitlines()[-1]).items()}
+
+
+def uncovered_certificates(bridges=None, collected=None) -> list[str]:
+    """Problems with the declared certificate bridges: a certified name no collected test is parametrized by, or a
+    missing generated module. Empty: every certified name is tied to the engine by a declared, existing test."""
+    bridges = CERTIFICATE_BRIDGES if bridges is None else bridges
+    collected = collect_declared(bridges) if collected is None else collected
     problems = []
-    for generator, node_ids in CERTIFICATE_BRIDGES if bridges is None else bridges:
+    for generator, node_ids in bridges:
         module = importlib.import_module(generator)
-        covered = _collected_names(node_ids)
+        covered = set().union(*(collected.get(node, set()) for node in node_ids))
         for name in _certified_names(generator):
             if name not in covered:
                 problems.append(f"{generator}: {name} has no declared test among {node_ids}")
@@ -429,11 +445,14 @@ def file_areas() -> dict[str, str]:
     return out
 
 
-def line_categories(deps) -> dict[str, dict[int, str]]:
-    """Module -> line -> the best category of the declarations covering it."""
+def line_categories(deps, generated=None) -> dict[str, dict[int, str]]:
+    """Module -> line -> the best category of the declarations covering it. Only generated modules (by default
+    `is_generated`) take the certificate category: the hand-written modules a certificate imports are not credited."""
+    generated = is_generated if generated is None else generated
     rank = {c: i for i, c in enumerate(ORDER)}
     lines: dict[str, dict[int, str]] = defaultdict(dict)
     for module, start, end, categories in deps:
+        categories = [c for c in categories if c != "certificate" or generated(module)]
         best = min(categories, key=rank.__getitem__, default="unreached")
         for line in range(start, end + 1):
             old = lines[module].get(line)

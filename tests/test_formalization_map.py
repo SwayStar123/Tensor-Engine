@@ -49,15 +49,16 @@ def test_declared_certificate_bridges_exist_and_cover_every_certified_name():
 
 
 def test_a_renamed_or_missing_declared_test_is_reported():
-    renamed = (("tools.solver_certificates", ("tests/test_claims_solver.py::test_certified_optima_are_renamed",)),)
-    problems = fm.uncovered_certificates(renamed)
+    node = fm.CERTIFICATE_BRIDGES[0][1][0]
+    problems = fm.uncovered_certificates(fm.CERTIFICATE_BRIDGES[:1], {node + "_renamed": set(CERTIFIED)})
     assert {p.split(":")[1].split()[0] for p in problems} == set(CERTIFIED)
 
 
 def test_a_certified_name_without_a_declared_test_is_reported(monkeypatch):
     import tools.solver_certificates as generator
     monkeypatch.setattr(generator, "CERTIFIED", (*CERTIFIED, "Uncovered"))
-    problems = fm.uncovered_certificates(fm.CERTIFICATE_BRIDGES[:1])
+    collected = {fm.CERTIFICATE_BRIDGES[0][1][0]: set(CERTIFIED)}
+    problems = fm.uncovered_certificates(fm.CERTIFICATE_BRIDGES[:1], collected)
     assert [p for p in problems if "has no declared test" in p] == [
         f"tools.solver_certificates: Uncovered has no declared test among {fm.CERTIFICATE_BRIDGES[0][1]}"]
 
@@ -72,10 +73,16 @@ def test_claims_read_by_rules_are_rule_bridged():
         == "cited"
 
 
+def test_only_generated_modules_take_the_certificate_category():
+    deps = [("Gen", 1, 2, ["certificate"]), ("Hand", 1, 2, ["certificate", "research"]), ("Only", 1, 1, ["certificate"])]
+    lines = fm.line_categories(deps, generated=lambda module: module == "Gen")
+    assert (lines["Gen"][1], lines["Hand"][1], lines["Only"][1]) == ("certificate", "research", "unreached")
+
+
 def test_a_line_counts_for_the_best_bridge_that_uses_it():
     deps = [("M", 1, 3, ["research", "rule"]), ("M", 3, 4, ["TP"]),
             ("M", 5, 6, ["research", "certificate"]), ("M", 10, 10, [])]
-    lines = fm.line_categories(deps)["M"]
+    lines = fm.line_categories(deps, generated=lambda module: True)["M"]
     assert [lines[i] for i in (1, 2, 3, 4, 5, 6, 10)] == [
         "rule", "rule", "rule", "TP", "certificate", "certificate", "unreached"]
 

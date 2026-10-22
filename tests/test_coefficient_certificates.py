@@ -494,8 +494,7 @@ def test_mlp_coefficients_match_the_executed_first_step(name):
             assert ratio >= 0.95, (target, ratio)
 
 
-@pytest.mark.parametrize("depth", [1.0, 8.0])
-@pytest.mark.parametrize("name", ["DeepTransformerAdam"])
+@pytest.mark.parametrize("name,depth", [("DeepTransformerAdam", 1.0), ("DeepTransformerAdam", 8.0)])
 def test_transformer_coefficients_lower_bound_the_executed_model(name, depth):
     """Deep transformer (Adam): 16 positions, loss at the last one, base width 64 (heads of size 1), 10 tokens, width
     ratio 4, depth ratio 1 (2 layers) and 8 (16 layers: the residual factor 1/8, the depth limit the stream's upper bound

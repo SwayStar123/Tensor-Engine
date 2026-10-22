@@ -1,9 +1,7 @@
 # Done
-- **P0.8.4(c) certificate bridges (2026-10-22).** `CERTIFICATE_BRIDGES` (`tools/formalization_map.py`) declares, per
-  generator, the tests that compare each certified name with the engine: Solver certified optima against a fresh
-  `_solve_axis` and the derivation's rules; Coefficients certified expressions against the executed first step. The
-  map test collects the declared node ids and fails on a missing test or an uncovered certified name. Map not
-  regenerated.
+- **P0.8.4(c) certificate bridges (2026-10-22).** `CERTIFICATE_BRIDGES` declares per generator the tests tying each
+  certified name to the engine (Solver: exact against a fresh solve; Coefficients: measured bound against the executed
+  first step); the map test fails on a missing test or uncovered name. Only generated per-name modules are credited.
 
 - **P0.5 mHC executed Sinkhorn bounds (2026-10-15, PR #22).** The engine carries simultaneous-axis Sinkhorn copy
   symmetry, derives and exports its inverse-composed-depth epsilon, and uses either that exponent or the
