@@ -686,8 +686,13 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
         findings 2026-10-14, “CompleteP literal score scaling changes the query/key rules” and “CompleteP and engine
         differ on α = ½ hidden decay”.
 
-11. **Paper-reference follow-ups.** The repaired shallow-horizon citation and aggregate paper-claim records have
-    content-checked sources. Open: replace the remaining moving 9b line citations with stable content checks.
+11. **Paper-reference follow-ups.** The shallow-horizon citation is content-checked and all six Complete(d)P schedule
+    fields have parsed, verbatim evidence. Open: replace the remaining moving 9b line citations with stable content
+    checks, and source every field of `TP5_TABLE3`, `COMPLETE_D_P_EPS`, `COMPLETEP_ALPHA_HALF`,
+    `COMPLETEP_ALPHA_ONE`, `COMPLETEP_BRANCH_SCALE`, `U_MUP`, `MUON_SPECTRAL`,
+    `COMPLETE_D_P_TRANSFORMER`, `POWER_LINES_ADAMW`, `MUP_MOE_ROUTER_FIXED`, `COMPLETE_MUE_ROUTER`,
+    `MSSP_ROUTER_REGIME_I`, `MSSP_ROUTER_REGIME_III`, `DEPTH_COHERENCE_CLAIMS`,
+    `ATTENTION_LOGIT_SCALE`, and `ATTENTION_LOGIT_SCALE_HEADS` with verbatim value-bearing paper text.
     3. **Gain learning rate.** Independent-cotangent first-step theory checked (findings 2026-10-07). Open:
        trained-cotangent anti-concentration and nonvanishing weighted-$\ell_1$ alignment after finitely many steps,
        the $R_{ij}=\Theta(n^{-1/2})$ initialization, and a gain-only GPU transfer sweep.  Operator-size and rank bounds
