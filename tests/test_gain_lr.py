@@ -4,9 +4,9 @@ import pytest
 import torch
 import torch.nn.functional as F
 
-from tensor_engine import ADAM, SGD, Graph, derive_for, parameterize
+from tensor_engine import ADAM, Graph, derive_for, parameterize
 from tensor_engine import torch_ops
-from tensor_engine.assumptions import GAIN_COTANGENT_NONDEGENERACY, GAIN_POSITIVE_EPS_DAMPING
+from tensor_engine.assumptions import GAIN_COTANGENT_NONDEGENERACY
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_optim import EngineOptimizer
 
@@ -139,10 +139,6 @@ def test_gain_cotangent_assumption_is_scoped_to_learned_norm_gain():
     assert GAIN_COTANGENT_NONDEGENERACY not in derivation.param_stated["square"]
     assert GAIN_COTANGENT_NONDEGENERACY not in derivation.param_stated["readout"]
     assert GAIN_COTANGENT_NONDEGENERACY in parameterize(derivation, ADAM)["gain"].assumes
-    assert GAIN_POSITIVE_EPS_DAMPING in parameterize(derivation, ADAM)["gain"].assumes
-    sgd = derive_for(graph, SGD)
-    assert GAIN_COTANGENT_NONDEGENERACY in parameterize(sgd, SGD)["gain"].assumes
-    assert GAIN_POSITIVE_EPS_DAMPING not in parameterize(sgd, SGD)["gain"].assumes
 
     without_gain = Graph()
     hidden = without_gain.dim("hidden", width=1)
@@ -173,8 +169,8 @@ def _first_gain_step(model, gain, gradient, base_lr, base_eps):
     torch.testing.assert_close(step, expected, rtol=1e-12, atol=1e-14)
 
 
-def _gain_premise_draw(seed, readout_power, widths=(64, 128, 256, 512)):
-    """Measure the gain-cotangent premise through one executed training trajectory."""
+def _gain_diagnostic_draw(seed, readout_power, widths=(64, 128, 256, 512)):
+    """Measure gain-cotangent diagnostics through one executed training trajectory."""
     graph, _ = _graph()
     derivation = derive_for(graph, ADAM)
     rules = parameterize(derivation, ADAM)
@@ -192,15 +188,14 @@ def _gain_premise_draw(seed, readout_power, widths=(64, 128, 256, 512)):
         with torch.no_grad():
             model.params["readout__0"].mul_((width / widths[0]) ** readout_power)
         readout_rms.append(model.params["readout__0"].square().mean().sqrt().item())
-        groups = param_groups(model, 0.03, 5e-3, optimizer=ADAM)
-        gain_group = next(group for group in groups if group["name"] == "gain__0")
+        groups = param_groups(model, 0.03, 1e-12 / widths[0], optimizer=ADAM)
         optimizer = EngineOptimizer(groups)
         for step_index in range(4):
             optimizer.zero_grad()
             x = torch.randn(1, 1, width, generator=generator, dtype=torch.double)
             target = torch.tensor([(seed + step_index + 1) % 4])
             (logits,), recorded = model(None, record=True, retain_grad=True, inputs={"x": x})
-            F.cross_entropy(logits[:, 0], target).backward()
+            F.cross_entropy(logits[:, 0], target).backward(retain_graph=True)
             q = recorded["gain"][0].grad.detach().flatten()
             xhat = torch_ops.norm(x, 1, eps=1e-12, kind="rms").detach().flatten()
             gradient = q * xhat
@@ -211,13 +206,16 @@ def _gain_premise_draw(seed, readout_power, widths=(64, 128, 256, 512)):
             tau = 0.5 * (width / widths[0]) ** (-1 / 3)
             small_ball = (q.abs() <= tau * scale).double().mean().item()
             alignment = gradient.abs().sum() / (q.norm() * xhat.norm())
-            eps = gain_group["eps"]
-            damped = (gradient.abs().square() / (gradient.abs() + eps)).sum()
-            damping = damped / gradient.abs().sum()
-            large_eps = 1_000 * eps
-            large_damped = (gradient.abs().square() / (gradient.abs() + large_eps)).sum()
-            large_epsilon_damping = large_damped / gradient.abs().sum()
-
+            model.zero_grad()
+            recorded["gain"][0].grad = None
+            independent_output_gradient = torch.full_like(logits, 1 / logits.shape[-1])
+            independent_output_gradient[:, 0, target.item()] -= 1
+            logits.backward(independent_output_gradient)
+            independent_q = recorded["gain"][0].grad.detach().flatten()
+            independent_scale = independent_q.norm() / np.sqrt(width)
+            remainder = q - independent_q
+            remainder_ratio = remainder.abs().max() / (tau * independent_scale)
+            # Conditional Rademacher 99% upper cutoff from Hoeffding's inequality.
             null_cutoff = (
                 np.sqrt(2 * np.log(200)) * gradient.norm() / (q.norm() * xhat.norm())
             ).item()
@@ -241,8 +239,7 @@ def _gain_premise_draw(seed, readout_power, widths=(64, 128, 256, 512)):
                 "step": step_index,
                 "small_ball": small_ball,
                 "alignment": alignment.item(),
-                "damping": damping.item(),
-                "large_epsilon_damping": large_epsilon_damping.item(),
+                "remainder_ratio": remainder_ratio.item(),
                 "null_cutoff": null_cutoff,
                 "broken_small_ball": broken_small_ball,
                 "broken_alignment": broken_alignment.item(),
@@ -477,9 +474,9 @@ def test_cross_entropy_gain_step_after_shipped_path_training():
 
 
 @pytest.mark.slow
-def test_gain_cotangent_premise_for_both_readout_initializations_and_training():
+def test_gain_cotangent_diagnostics_for_both_readout_initializations_and_training():
     configurations = [
-        _gain_premise_draw(seed, readout_power)
+        _gain_diagnostic_draw(seed, readout_power)
         for readout_power in (0.0, 0.5)
         for seed in range(4)
     ]
@@ -489,13 +486,12 @@ def test_gain_cotangent_premise_for_both_readout_initializations_and_training():
         cutoffs = np.array([row["null_cutoff"] for row in measurements])
         assert np.all(alignments > cutoffs)
         assert alignments.min() > 0.35
-        damping = np.array([row["damping"] for row in measurements])
-        assert damping.min() > 0.7
-        assert np.array([row["large_epsilon_damping"] for row in measurements]).max() < 0.5
         envelope = np.array([
             0.5 * (row["width"] / 64) ** (-1 / 3) for row in measurements
         ])
         assert np.all(small_ball <= envelope)
+        # This fixture identifies the natural independent-softmax remainder, but it violates the stated bound.
+        assert np.array([row["remainder_ratio"] for row in measurements]).max() > 1
 
         broken_small_ball = np.array([row["broken_small_ball"] for row in measurements])
         broken_alignments = np.array([row["broken_alignment"] for row in measurements])

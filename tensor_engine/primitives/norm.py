@@ -110,7 +110,7 @@ class Norm(Primitive):
         return rules._pick(GAIN_PARAM_GRADIENT.exponent(copies=rules._broadcast(op), x=l2_shift(op), mean=ONE,
                                                         noise=ONE), a)
 
-    def own_param_stated(self, op):
+    def param_stated(self, op):
         return (GAIN_COTANGENT_NONDEGENERACY,) if op.param is not None else ()
 
     def capture_law(self, op, laws, scales):

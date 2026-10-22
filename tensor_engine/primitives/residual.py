@@ -76,7 +76,7 @@ class Residual(Primitive):
         depth = (DEPTH_COHERENCE,) if rules.sum_grows(op.attrs["depth"]) else ()
         return depth + ((NORM_EPS_DOMINANCE, NORMALIZED_STREAM_TRANSPORT) if _normalized(op) else ())
 
-    def param_stated(self, op: Op) -> tuple[Stated, ...]:
+    def block_param_stated(self, op: Op) -> tuple[Stated, ...]:
         return (NORMALIZED_STREAM_TRANSPORT,) if _normalized(op) else ()
 
     def capture_law(self, op, laws, scales):

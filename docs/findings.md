@@ -4,7 +4,8 @@ Results the engine and its validation produced beyond reproducing published rule
 index of the dated entries. **The full entries are in [`findings_log.md`](findings_log.md)**, newest first and kept
 verbatim. When code, docs or todo items cite "findings <date> '<title>'", that title is listed in the index below.
 
-- [Gain-cotangent diagnostics survive two initializations through three steps](findings_log.md#2026-10-22--gain-cotangent-diagnostics-survive-two-initializations-through-three-steps)
+- [Gain probe covers cotangent diagnostics, not the remainder or damping](findings_log.md#2026-10-22--gain-probe-covers-cotangent-diagnostics-not-the-remainder-or-damping)
+- [Gain-cotangent conformance survives two initializations through three steps](findings_log.md#2026-10-22--gain-cotangent-conformance-survives-two-initializations-through-three-steps)
 
 - [Moment-candidate boundaries and transform-declared laws remain undetermined](findings_log.md#2026-10-15--moment-candidate-boundaries-and-transform-declared-laws-remain-undetermined)
 - [Constant decay horizon is conditionally final-loss optimal only at spectral matching](findings_log.md#2026-10-15--constant-decay-horizon-is-conditionally-final-loss-optimal-only-at-spectral-matching)
@@ -269,8 +270,9 @@ The constant Adam gain lr survives initialized cross-entropy: the proved sign-fl
 induced hidden/logit/linearization error is $O_p(\eta n^{-1/6}\sqrt{\log n})$.  The trained-weight case remains open;
 finite-step operator and rank bounds do not control the adaptive cotangent alignment needed for its sign pattern.
 For both readout initialization scales, every sampled state at Adam steps zero through three passes the direct
-small-ball, weighted-alignment, and first-step damping diagnostics in the width-64--512 CPU fixture. The required
-coupled-minus-independent perturbation is not identified by this fixture, so this is finite-width partial evidence only.
+small-ball and weighted-alignment diagnostics in the width-64--512 CPU fixture. The natural
+coupled-minus-independent softmax remainder violates the predeclared infinity-norm bound, so the full premise fails
+this finite-width diagnostic.
 
 
 First-step coefficients reject reshape selections until sparse gradient moments are supported.
