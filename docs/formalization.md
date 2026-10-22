@@ -1061,8 +1061,12 @@ T2 (attention):
   (3η²/2) y_0 [...], antisymmetry, vanishing first row, leading order, nonvanishing). Tie to `attnMomStar`: open (numerical validation only: the limit's Monte
   Carlo within 0.4-4.4%, finite width off by 9-15% at η = 1.0). The checklist line "nonzero scores at step 2 remain numerical" stays true for `attnMomStar`.
 - [x] Adam's first update on a zero-limit gradient (`attention_adam_first_step`, `Proofs/AttentionLimit/AdamFirst.lean`): `adamDir b1 b2 eps g 1 = g_0/(|g_0| + eps)`,
-  the sign regime (scale invariance, coherent gain sum |b_j| of a rank-one gradient) and the eps regime (≤ |g_0|/eps). Not covered: Adam inside the NETSOR-plus
-  attention program (still SGD only).
+  the sign regime (scale invariance, coherent gain sum |b_j| of a rank-one gradient) and the eps regime (≤ |g_0|/eps).
+  Under `0 ≤ β₁ < 1`, `0 < β₂ < 1`, and supplied positive epsilon, `attention_adam_rank_s_outer`,
+  `attention_adam_matrix_invariant`, `attention_adam_run_executed`, and `attention_adam_weights_rank_s` prove the
+  finite-width matrix-action, recurrence, complete-history, and rank-S weight identities. The associated rank-S map is
+  bounded and Lipschitz for positive epsilon. Concrete `GenX.Program` / `InMap` packaging, its action/event execution
+  induction (`attention_adam_t_steps_executed`), outer consistency, limits, and pivots remain open.
 
 T5 (LoRA and pretrained graphs; the two rule-level items are under Rule-level verification, above):
 - [ ] Limit with fixed-dimension fluctuations: nothing in Lean covers a rank-r CLT bottleneck (A x with r fixed) feeding a zero-init B. Candidate claim (`claims/programs.py`
@@ -1217,3 +1221,5 @@ Recorded in `docs/findings.md` where they concern the engine; each traceable to 
 
 
 PR #4 review scope corrections (2026-10-06): depth-tied TP execution is tested numerically (`test_depth_tied_stack_finite_width_converges_to_limit`: a three-layer shared-weight stack, SGD, width ratio 32, three seeds, one-step feature/logit changes within 10% of the limit), but first-step constants reject joint depth ties. Fading-width dropout has no supported TP series limit. The null-test exponential bound covers independent symmetric null terms only; Stein-zero integrands require additional theory. Probe-assisted step constants are validation diagnostics; unprobed group constants are the theory path. Desiderata certificates do not establish priority or minimum-violation optimization.
+
+- Attention Adam: all five executed parameters are identified with their rank-S Adam history formulas, and the shared entrywise map is bounded/Lipschitz; limit-outer consistency, concrete `GenX.Program` packaging, its execution induction, the limit, and pivots remain open.
