@@ -1,4 +1,10 @@
 # Done
+
+- **P0.10.1 exact composite scale reads (2026-10-22).** Negative reads of multi-term forward or trained scales now add
+  an exact maximum-attainment split instead of freezing a previous solve; the disjunctive solver and its certificates
+  select the start-independent lexicographic maximum. Symbolic stream bounds propagate before their first defining
+  term, while termless maxima add no split (findings 2026-10-22 "Frozen composite-scale rows can have several fixed points").
+
 - **P0.5 mHC executed Sinkhorn bounds (2026-10-15, PR #22).** The engine carries simultaneous-axis Sinkhorn copy
   symmetry, derives and exports its inverse-composed-depth epsilon, and uses either that exponent or the
   width-constant positive-epsilon exponent in fixed-size copy propagation while rejecting conflicting consumers. Lean

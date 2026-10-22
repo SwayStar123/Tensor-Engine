@@ -561,15 +561,15 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        pinning, DeepSeek-scale exploration, and Lean regional coverage (design source: `docs/research/pl_scales_parametric_lp.md`, unverified).
        (a) a divisor resting on an unattained claim is stated (`assumptions.attained_divisors`);
        terms the positivity tables mark upper_only (e.g. `normalized_residual_forward`) are not unattained claims, so a
-       division by them is neither stated nor checked; (b) the frozen-row fixed point is not
-       shown to be the lexicographic maximum or start-independent (narrowed: a negative read of a forward scale with an
-       exact affine form takes it, so only reads without one freeze); (c) closed by the exact norm minimum, which works
+       division by them is neither stated nor checked; (b) closed: exact attainment disjunctions replace frozen rows
+       for negative reads of composite forward/trained maxima, and stream bounds propagate before a defining term is
+       registered; (c) closed by the exact norm minimum, which works
        with envelope constants because each LP solve is along one ray, where `const.at` is exact; (d) desiderata pruning is argued in
        Python, not in the solver certificates; (e) the router's joint-ray degeneracy under scale-invariant updates is
        derived (findings 2026-10-14), but its aligned score-gradient sum remains unverified: measure it on the shipped
        path with width equal to expert count. (f) A built share whose fixed point jumps inside the cone is read per axis
-       (findings 2026-10-14 'Built shares can jump inside the cone'): represent the jump (a share on each side of
-       n = L) instead. (g) Runtime, open: DeepSeek-V4 `derive_for` took 128 s (Adam) / 56 s (Muon) on master 4ec11256 and 395 s for both
+       (findings 2026-10-14 'Built shares can jump inside the cone'): `Envelope` cannot represent this discontinuity;
+       add an exact regional scale with separate negative/equality/positive cone branches, then carry it through propagation. (g) Runtime, open: DeepSeek-V4 `derive_for` took 128 s (Adam) / 56 s (Muon) on master 4ec11256 and 395 s for both
        on this branch before the share-state reuse; an Adam profile put 61 s in propagation sweeps (delta-term
        construction). Post-change timings are not measured (the cloud profiling runs timed out).
        (h) Capture laws (`capture.join_scaled`) treat a piecewise scale as unordered; envelope comparison is exact, so

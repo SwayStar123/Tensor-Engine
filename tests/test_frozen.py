@@ -3,9 +3,10 @@ import pytest
 import torch
 import torch.nn as nn
 
-from tensor_engine import ADAM, Graph, Mono, derive_for, parameterize
+from tensor_engine import ADAM, Graph, Mono, derive_for, parameterize, solve
 from tensor_engine.codegen import generate
 from tensor_engine.frontend import trace
+from tensor_engine.exponents import Var
 from tensor_engine.solve import DerivationError
 from tensor_engine.torch_bridge import param_groups
 from tensor_engine.torch_model import GraphModel, Shape
@@ -210,12 +211,23 @@ def test_stream_change_is_maximised_before_the_block_that_reads_it():
     the logits change by O(1) and nothing is lazy, fresh or pretrained base alike, the same as pinning A's init."""
     pinned = derive_for(adapter_stack(pretrained=True), ADAM, init={"W_up_A": n(width=-1), "W_down_A": n(width=-1)})
     for pretrained in (None, True):
-        d = derive_for(adapter_stack(pretrained=pretrained), ADAM)
+        graph = adapter_stack(pretrained=pretrained)
+        d = derive_for(graph, ADAM)
         assert d.issues == [] and d.lazy() == {}
         assert d.params["unembed"].sigma == n(width=-1)
         assert (d.params["W_up_A"].sigma, d.params["W_up_B"].mu) == (n(width=-1), Mono())
         assert d.delta["unembed"] == Mono() and d.delta["stream"] == Mono()
         assert {k: (r.sigma, r.mu) for k, r in d.params.items()} == {k: (r.sigma, r.mu) for k, r in pinned.params.items()}
+        rows, splits, *_ = solve._build(
+            graph, solve.resolve_assumptions(graph, d.assumptions), dict(d.forward),
+            {name for name, parameter in graph.params.items() if parameter.zero_init}, {})
+        stream = Var("S", "stream")
+        read = next(i for i, (expression, why) in enumerate(rows)
+                    if why == "saturated change of ln" and dict(expression.coeffs).get(stream) == -1)
+        definition = next(i for i, (expression, why) in enumerate(rows)
+                          if why == "change of stream stream" and dict(expression.coeffs).get(stream) == -1)
+        assert read < definition
+        assert all(split.why != "exact maximum S[stream]" for split in splits)
 
 
 def test_the_pretraining_derivation_takes_only_the_pretrained_inits():
@@ -238,6 +250,13 @@ def test_a_stream_nothing_moves_keeps_upstream_first():
     d = derive_for(g, ADAM)
     assert d.issues == [] and d.delta["stream"] is None
     assert d.params["W_up"].sigma == n(width="-1/2") and d.params["unembed"].mu == n(width=-1)
+    rows, splits, *_ = solve._build(
+        g, solve.resolve_assumptions(g, d.assumptions), dict(d.forward),
+        {name for name, parameter in g.params.items() if parameter.zero_init}, {})
+    stream = Var("S", "stream")
+    assert any(why == "saturated change of ln" and dict(expression.coeffs).get(stream) == -1
+               for expression, why in rows)
+    assert all(split.why != "exact maximum S[stream]" for split in splits)
 
 
 def test_frontend_declares_pretrained_frozen_parameters():

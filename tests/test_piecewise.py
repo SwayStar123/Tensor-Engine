@@ -14,7 +14,8 @@ from tensor_engine.exponents import (ONE, Affine, Envelope, Var, _groups, _posit
                                         mono_min, witness)
 from tensor_engine.errors import DerivationError, ScaleTooComplex
 from tensor_engine.graph import along_scale
-from tensor_engine.model_zoo.models import dropout_stack, slow_stream
+from tensor_engine.lp import SearchCertificate, verify as verify_certificate
+from tensor_engine.model_zoo.models import slow_stream
 from tensor_engine.primitives.route import moe_block
 from tensor_engine.rules import ParamScales
 from tensor_engine.solve import _LPContext, evaluate
@@ -59,6 +60,86 @@ def _rays(rng, count=40):
     rays = [{a: Fraction(int(a == b)) for a in AXES} for b in AXES]
     rays += [{a: Fraction(rng.randint(0, 6)) for a in AXES} for _ in range(count)]
     return [w for w in rays if any(w.values())]
+
+
+def _at_width(expr: Affine, values: dict[Var, Fraction]) -> Fraction:
+    return expr.const.at({"width": Fraction(1)}) + sum(values[var] * coefficient for var, coefficient in expr.coeffs)
+
+
+def _maximum_splits(ctx: _LPContext) -> dict[str, tuple[Affine, ...]]:
+    ctx.finalize_attained_maxima()
+    return {desideratum.why: desideratum.alternatives for desideratum in ctx.disjunctions
+            if desideratum.why.startswith("exact maximum")}
+
+
+def test_a_negative_chained_forward_read_attains_the_expanded_maximum():
+    ctx = _LPContext(Assumptions(), {})
+    sigma = Var("sigma", "p")
+    inner_var, outer_var = Var("F", "inner"), Var("F", "outer")
+    inner = solve._bound_var(ctx, [Affine.var(sigma), -N], inner_var, "inner bound")
+    outer = solve._bound_var(ctx, [inner], outer_var, "outer bound")
+    ctx.sound(-outer)
+
+    splits = _maximum_splits(ctx)
+    assert set(splits) == {"exact maximum F[inner]", "exact maximum F[outer]"}
+    loose = {sigma: Fraction(-1), inner_var: Fraction(0), outer_var: Fraction(0)}
+    assert min(_at_width(alternative, loose) for alternative in splits["exact maximum F[outer]"]) <= 0
+    assert all(_at_width(alternative, loose) > 0 for alternative in splits["exact maximum F[inner]"])
+    exact = {sigma: Fraction(-1), inner_var: Fraction(-1), outer_var: Fraction(-1)}
+    assert all(min(_at_width(alternative, exact) for alternative in alternatives) <= 0
+               for alternatives in splits.values())
+
+
+def test_a_primitive_trained_scale_divisor_attains_the_expanded_graph_maximum():
+    graph = Graph()
+    fixed, copies = graph.dim("fixed"), graph.dim("copies", width=1)
+    stream = graph.stream(graph.scale(graph.input("x", fixed), -N * 3, "small"), "stream", depth=L)
+    branch = graph.bias(graph.scale(stream, -N * 2, "branchsmall"), "w", zero_init=False)
+    residual = graph.residual(stream, branch, "res", scale=-L)
+    copied = graph.expand(residual, (copies, fixed), "copied")
+    biased = graph.bias(copied, "b", zero_init=False)
+    graph.loss(graph.norm(biased, "norm", gain=False))
+
+    rows, stability, *_ = solve._build(graph, Assumptions(), {}, set(), {})
+    variables = sorted({variable for expression, _ in rows for variable, _ in expression.coeffs}
+                       | {variable for split in stability for alternative in split.alternatives
+                          for variable, _ in alternative.coeffs}, key=lambda variable: (variable.kind, variable.owner))
+    objective = solve._objective_order(graph, set(), {"stream"})
+    objective += [variable for variable in variables if variable not in objective]
+    pinned = {Var("sigma", "b"): Fraction(-1), Var("mu", "b"): Fraction(-2),
+              Var("sigma", "w"): Fraction(-3), Var("mu", "w"): Fraction(-3)}
+    result = solve._solve_axis(rows, variables, objective, "width", pinned, stability)
+    expected = {Var("F", "b"): Fraction(-1), Var("Dshared", "b"): Fraction(-2),
+                Var("Dprop", "b"): Fraction(-3), Var("Dprop", "copied"): Fraction(-3),
+                Var("S", "stream"): Fraction(-3), Var("Dshared", "w"): Fraction(-3),
+                Var("T", "b"): Fraction(-1), Var("V", "norm@copies"): Fraction(0)}
+    assert {variable: result[variable] for variable in expected} == expected
+
+
+def test_a_rejected_attained_change_minimum_does_not_leak_into_the_main_lp(monkeypatch):
+    g = Graph()
+    n = g.dim("n", width=1)
+    x = g.input("x", n)
+    out = g.norm(x, "norm", gain=False)
+    op = out.producer
+    ctx = _LPContext(Assumptions(), {})
+    scratch_only = Var("F", "scratch")
+
+    def delta_terms(op, xs, change, live, frozen, scratch):
+        bound = solve._bound_var(scratch, [-N], scratch_only, "scratch bound")
+        scratch.sound(-bound)
+        scratch.minimum(op, ONE, -N)
+        return {channel: [] for channel in solve.CHANNELS}
+
+    monkeypatch.setattr(solve, "_delta_terms", delta_terms)
+    result = solve._attained_change(op, [ONE], {x: solve.NO_CHANGE}, {}, {}, set(), True, True,
+                                    Assumptions(), {}, ctx, None)
+    assert result == []
+    assert ctx.rows == []
+    assert ctx.disjunctions == []
+    assert ctx.minimums == {}
+    assert scratch_only not in ctx.maxima
+    assert scratch_only not in ctx.attained_maxima
 
 
 @pytest.mark.parametrize("seed", range(30))
@@ -208,6 +289,55 @@ def test_a_divisor_with_an_exact_scale_is_read_exactly():
     assert not any(isinstance(why, solve.Frozen) for _, why in ctx.rows)
 
 
+def test_a_composite_scale_read_negatively_is_an_exact_maximum():
+    """A negative composite read adds an exact-max attainment split."""
+    ctx = _LPContext(Assumptions(), {"x": -N})
+    parameter = Affine.var(Var("sigma", "W"))
+    bound = solve._bound_var(ctx, [parameter, Affine(-N)], Var("F", "x"), "x is O(1)")
+    change = Affine.var(Var("Dshared", "x"))
+    assert ctx.sound(change - bound) == change - bound
+    assert not ctx.used_known
+    ctx.finalize_attained_maxima()
+    (attainment,) = ctx.disjunctions
+    assert set(attainment.alternatives) == {bound - parameter, bound + N}
+    assert all(not isinstance(why, solve.Frozen) for _, why in ctx.rows)
+
+
+def test_a_composite_forward_fixed_point_is_the_certified_maximum_from_every_start():
+    """The graph-level F(p) = max(p, -1) counterexample selects p = 0 from either former frozen-row start."""
+    g = Graph()
+    n = g.dim("n", width=1)
+    x = g.input("x", n)
+    h = g.bias(g.scale(x, -N, "small"), "b", zero_init=False)
+    g.loss(g.norm(h, "norm", gain=False))
+
+    derived = derive_for(g, ADAM)
+    assert derived.params["b"].sigma == ONE
+    public = [certificate for certificate in derived.certificates
+              if isinstance(certificate, SearchCertificate)
+              and "exact maximum F[b]" in certificate.disjunction_whys]
+    assert len(public) == 1
+    assert verify_certificate(public[0]) == []
+
+    assumptions = solve.resolve_assumptions(g, solve._for(g, ADAM, Assumptions()))
+    for start in (ONE, -N):
+        certificates, requests = [], []
+        certificate_token = solve._solve_certificates.set(certificates)
+        request_token = solve._branch_requests.set(requests)
+        try:
+            result = solve._solve(g, assumptions, (), {"b": start}, set(), {}, {}, frozenset())
+            searches = [solve._certify_branches(*request) for request in requests]
+        finally:
+            solve._branch_requests.reset(request_token)
+            solve._solve_certificates.reset(certificate_token)
+        assert result.params["b"].sigma == ONE
+        assert result.forward["b"] == ONE
+        exact = [certificate for certificate in searches
+                 if "exact maximum F[b]" in certificate.disjunction_whys]
+        assert len(exact) == 1
+        assert verify_certificate(exact[0]) == []
+
+
 def _routed_block(score_scale: Mono) -> Graph:
     g = Graph()
     vocab, d, ff = g.dim("vocab"), g.dim("d_model", width=1), g.dim("ff", width=1)
@@ -290,35 +420,8 @@ def test_derive_recovers_the_joint_rule_when_coupled_axes_are_solved():
     assert d.params["W_h"].mu == mono_min([Mono.of(width="-1/2"), Mono.of(positions="1/2", width=-1)])
 
 
-def test_noise_rows_built_from_the_previous_solve_are_frozen():
-    """A norm's noise term divides by its input's scale, read from the previous solve: its rows are `Frozen`."""
-    g = dropout_stack(1)
-    d = derive_for(g, ADAM)
-    known_reads = []
-    real = solve._noise_terms
-
-    def spy(op, xs, dxs, frozen, ctx, channel):
-        ctx.used_known = False
-        out = real(op, xs, dxs, frozen, ctx, channel)
-        if ctx.used_known:
-            known_reads.append(f"term of N{channel}[{op.output.name}]")
-        return out
-
-    solve._noise_terms = spy
-    try:
-        rows, *_ = solve._build(g, solve.resolve_assumptions(g, d.assumptions), dict(d.forward),
-                                {n for n, p in g.params.items() if p.zero_init}, {})
-    finally:
-        solve._noise_terms = real
-    built = [why for _, why in rows if why in known_reads]
-    assert known_reads and len(built) >= len(known_reads) and all(isinstance(why, solve.Frozen) for why in built)
-
-
 def test_a_stream_fixed_point_that_jumps_across_the_cone_is_reported_not_iterated():
-    """slow_stream's change climbs by width^1/8 depth^-1/2 per sweep until a norm caps it: above width = 4 depth it
-    reaches the cap, below it never moves. That fixed point is not continuous on the cone (no piecewise power law), so
-    the evaluation stops once only the cone's interior moves (every axis settled), says so, and does not derive
-    propagation shares from it."""
+    """An interior jump remains unsettled and suppresses propagation shares."""
     g, scales = slow_stream(-5)
     d = evaluate(g, scales)
     assert not d.settled
