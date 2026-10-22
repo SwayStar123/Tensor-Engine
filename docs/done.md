@@ -23,6 +23,11 @@
   and memory, with log-space dominance boundaries and explicit provenance for stated, transform-declared and
   underived fixed-memory responses; formal claims cover exponent readings and the AdamW change of variables only.
 
+- **P0.10.3 TP physical layouts (2026-10-22).** TP values carry verified physical axis order and rank through position
+  reductions, layout-preserving activations and linear uses; tape nodes reject rank/axis-count disagreement, position
+  means that remove axes train through downstream linear maps, and every primitive fixed map rejects mismatched input
+  axis order before executing.
+
 - **P0.11 Power Lines decay assumption (2026-10-15).** Stated the constant horizon as trajectory matching; external,
   unverified theory makes final-loss optimality conditional on spectral matching.
 

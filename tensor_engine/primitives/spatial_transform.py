@@ -98,7 +98,7 @@ class SpatialTransform(Primitive):
             physical = value.transpose(1, 2).reshape(batch, features, *spatial_sizes)
             return self.run(op, [physical], None, model.ctx).flatten(2).transpose(1, 2)
 
-        return model.smooth(transform, op, xs[0], model.act_axes(op.output.dims), name)
+        return model.smooth(transform, op, xs[0], model.act_axes(op.output), name)
 
     def limit_fluctuation(self, op, model, layer, exponent, coef):
         raise NotImplementedError(

@@ -68,27 +68,55 @@ def test_position_mean_downstream_growing_matrix_forward_backward(keepdim):
                        {"in": 4, "width": 4, "out": 3}, virtual=4, sample=16, seed=0)
     tokens = torch.zeros(2, 3, dtype=torch.long)
     inputs = {"x": torch.randn(2, 3, 4, generator=torch.Generator().manual_seed(0))}
-    if not keepdim:
-        with pytest.raises(NotImplementedError, match="mean.*keepdim=False"):
-            model.forward(tokens, inputs=inputs)
-        return
     values = model.forward(tokens, inputs=inputs)
     mean = values[("mean", 0)]
-    assert mean.axes == ("B", "P", width)
-    assert mean.shape == (2, 1, 16)
+    expected_axes = ("B", "P", width) if keepdim else ("B", width)
+    expected_shape = (2, 1, 16) if keepdim else (2, 16)
+    assert mean.axes == expected_axes
+    assert mean.shape == expected_shape
     source = values[("W_in", 0)]
     assert mean.value.terms.keys() == source.value.terms.keys()
     for exponent, term in source.value.terms.items():
-        torch.testing.assert_close(mean.value.coef(exponent), term.coef.mean(1, keepdim=True))
-    model.backward(tokens)
-    for name in ("mean", "W_hidden", "W_in"):
+        torch.testing.assert_close(mean.value.coef(exponent), term.coef.mean(1, keepdim=keepdim))
+    targets = torch.tensor([[0], [1]]) if keepdim else torch.tensor([0, 1])
+    model.backward(targets)
+    for name in ("mean", "W_hidden", "W_out", "W_in"):
         node = values[(name, 0)]
         assert node.grad is not None
         assert all(term.coef.shape == node.shape for term in node.grad.terms.values())
         assert any(term.coef.abs().sum() > 0 for term in node.grad.terms.values())
-    assert source.grad.terms.keys() == mean.grad.terms.keys()
-    for exponent, term in mean.grad.terms.items():
-        torch.testing.assert_close(source.grad.coef(exponent), term.coef.expand(source.shape) / source.shape[1])
+    updates = model.step(1)
+    assert updates["W_hidden__0"] is not None
+    assert updates["W_hidden__0"][1] > 0
+    assert updates["W_out__0"] is not None
+    assert updates["W_out__0"][1] > 0
+
+
+def test_position_mean_removed_axis_limit_matches_finite_width():
+    from tensor_engine import Graph
+    from tensor_engine.exponents import Mono
+
+    g = Graph()
+    input_dim = g.dim("in")
+    source = g.input("x", input_dim, encoding="dense")
+    source.layout = (Mono(), "batch", Mono(), input_dim)
+    width = g.dim("width", width=1)
+    h = g.linear(source, width, "W_in")
+    averaged = g.position_mean(h, "mean", axes=(0, 2), keepdim=False)
+    hidden = g.linear(averaged, width, "W_hidden")
+    activated = g.act(hidden, "relu", "relu")
+    g.loss(g.linear(activated, g.dim("out"), "W_out"))
+    tokens = torch.zeros(2, 1, dtype=torch.long)
+    targets = torch.tensor([0, 1])
+    inputs = {"x": torch.randn(5, 2, 7, 4, generator=torch.Generator().manual_seed(0))}
+    cmp = limit_vs_finite(g, SGD, {"in": 4, "width": 16, "out": 3}, tokens, targets, 1, inputs=inputs,
+                          gradients=True)
+    expected = {(0, "mean"), (0, "W_hidden"), (0, "grad mean"),
+                (0, "grad W_hidden"), (0, "grad W_out"), (1, "W_hidden")}
+    errors = cmp.errors(32)
+    for step, name in expected:
+        _, error, tolerance = next(row for row in errors if (row[0][0], row[0][1][0]) == (step, name))
+        assert abs(error) <= tolerance
 
 
 def test_zero_limit_has_exact_values_and_backward_runs():
@@ -154,8 +182,44 @@ def test_bias_shared_storage_slices_match_run_and_limit_with_gradients(width):
                                torch.cat([torch.full((width,), i + 1, dtype=torch.float64) for i in range(3)]))
 
 
-@pytest.mark.parametrize("operation", ["mean", "pool_layout"])
-def test_mean_pool_linear_map_rejects_incorrect_axis_count(operation):
+@pytest.mark.parametrize("kind", ["linear", "position_mean", "expand", "feature_reduce", "reshape",
+                                  "physical_reshape", "rope"])
+def test_fixed_linear_map_rejects_mismatched_axis_order(kind):
+    from tensor_engine import Graph, derive_for, parameterize
+    from tensor_engine.primitives import of
+    from tensor_engine.tp.program import LimitModel
+    from tensor_engine.tp.series import Series
+    from tensor_engine.tp.tape import Node
+
+    graph = Graph()
+    source_dim = graph.dim("in")
+    source = graph.input("x", source_dim, encoding="dense")
+    if kind == "linear":
+        output = graph.linear(source, graph.dim("out"), "mapped")
+    elif kind == "position_mean":
+        output = graph.position_mean(source, "mapped", keepdim=True)
+    elif kind == "expand":
+        output = graph.expand(source, (graph.dim("copies"), source_dim), "mapped")
+    elif kind == "feature_reduce":
+        output = graph.feature_reduce(source, source_dim, graph.dim("one"), "mapped", "mean", (2,), True)
+    elif kind in ("reshape", "physical_reshape"):
+        output = graph.reshape(source, source.dims, "mapped")
+        if kind == "physical_reshape":
+            output.producer.attrs.update(physical_shape=("batch", graph.seq, source_dim), source_batch_axis=0)
+    else:
+        output = graph.rope(source, "mapped", over=source_dim)
+    graph.loss(output)
+    op = output.producer
+    derivation = derive_for(graph, SGD)
+    model = LimitModel(graph, derivation, parameterize(derivation, SGD), SGD,
+                       {"in": 4, "out": 2, "copies": 2, "one": 1}, virtual=2, sample=8)
+    value = torch.randn(2, 4, 3, dtype=torch.float64)
+    node = Node(Series.of(value), ("B", source_dim, "P"), value.shape, "x")
+    with pytest.raises(ValueError, match=rf"{op.kind} mapped@0.*axis order.*input 'x'"):
+        of(op).limit(op, model, [node], 0, "mapped@0")
+
+
+def test_pool_linear_map_rejects_incorrect_axis_count():
     from tensor_engine import Graph
     from tensor_engine.tp.series import Series
     from tensor_engine.tp.tape import Layout, Node, Tape
@@ -163,9 +227,8 @@ def test_mean_pool_linear_map_rejects_incorrect_axis_count(operation):
     tape = Tape(Layout(Graph(), {}, 4), torch.float64)
     x = torch.randn(2, 4, 3, dtype=torch.float64)
     node = Node(Series.of(x), ("B", "P", "F"), tuple(x.shape), "x")
-    fn = (lambda x: x.mean(1)) if operation == "mean" else (lambda x: x.reshape(2, 3, 2, 2))
-    with pytest.raises(NotImplementedError, match=rf"{operation}.*physical rank"):
-        tape.linear_map(node, fn, node.axes, operation)
+    with pytest.raises(ValueError, match=r"pool_layout.*physical rank"):
+        tape.linear_map(node, lambda value: value.reshape(2, 3, 2, 2), node.axes, "pool_layout")
 
 
 def test_sink_softmax_limit():
@@ -607,7 +670,7 @@ def test_spatial_transform_tp_physical_layout_matches_torch(transform):
     node = Node(value, ("B", "P", feature), tuple(leading.shape), "x")
     tape = Tape(Layout(graph, {"feature": 2}, 1), torch.float64)
     model = SimpleNamespace(
-        act_axes=lambda dims: ("B", "P") + tuple(dims),
+        act_axes=lambda tensor: ("B", "P") + tuple(tensor.dims),
         ctx=None,
         smooth=lambda fn, op, source, axes, name: tape.smooth(fn, [source], [1], axes, name=name),
     )
@@ -662,7 +725,7 @@ def test_spatial_max_pool_tp_rejects_tied_leading_winner(kind):
     node = Node(value, ("B", "P", feature), tuple(leading.shape), "x")
     tape = Tape(Layout(graph, {"feature": 1}, 1), torch.float64)
     model = SimpleNamespace(
-        act_axes=lambda dims: ("B", "P") + tuple(dims),
+        act_axes=lambda tensor: ("B", "P") + tuple(tensor.dims),
         ctx=None,
         smooth=lambda fn, op, source, axes, name: tape.smooth(
             fn, [source], [1], axes, name=name),
@@ -756,7 +819,7 @@ def test_spatial_max_pool_tp_unique_winner_forward_and_backward_oracle(kind):
     node = Node(value, ("B", "P", feature), tuple(leading.shape), "x")
     tape = Tape(Layout(graph, {"feature": 1}, 1), torch.float64)
     model = SimpleNamespace(
-        act_axes=lambda dims: ("B", "P") + tuple(dims),
+        act_axes=lambda tensor: ("B", "P") + tuple(tensor.dims),
         ctx=None,
         smooth=lambda fn, op, source, axes, name: tape.smooth(
             fn, [source], [1], axes, name=name),

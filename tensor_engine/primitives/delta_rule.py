@@ -292,7 +292,7 @@ class DeltaRule(Primitive):
             if beta is not None:
                 scores = tape.bilinear(source_gate, beta, scores, scores.axes)
             read = tape.bilinear(read_sources, scores, v, ("B",) + lead_axes + (dv,))
-            part = tape.linear_map(read, lambda a, t=t: place_position(a, t, T), model.act_axes(op.output.dims))
+            part = tape.linear_map(read, lambda a, t=t: place_position(a, t, T), model.act_axes(op.output))
             out = part if out is None else tape.add(out, part)
         out.name = name
         return out

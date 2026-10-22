@@ -115,7 +115,7 @@ class Rope(Primitive):
         return StepRule(lambda g: (replace(g, abs_mean=None, kurt=3.0, share=0.0),))
 
     def limit(self, op, model, xs, layer, name):
-        return model.tape.linear_map(xs[0], model.fn(op), model.act_axes(op.output.dims), name)   # a fixed linear map
+        return model.linear_map(op, xs[0], model.fn(op), name)
 
     def limit_fluctuation(self, op, model, layer, exponent, coef):
         return exponent, coef

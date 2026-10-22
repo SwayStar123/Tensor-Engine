@@ -220,7 +220,7 @@ class DepthRead(Primitive):
         grows = tuple(d for d in dims if model.layout.grows(d))
         logits = tape.bilinear(lambda k, w: (k * w).sum(features), keys, model.param(op, layer), sources, moment=grows)
         weights = tape.smooth(lambda z: torch.softmax(z, dim=2), [logits], [None], sources)
-        return tape.bilinear(mix_sources, weights, values, model.act_axes(dims), name=name)
+        return tape.bilinear(mix_sources, weights, values, model.act_axes(op.output), name=name)
 
     # ----- the torch frontend ----------------------------------------------------------------------------------------
     def traced(self):
