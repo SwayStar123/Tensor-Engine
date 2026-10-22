@@ -144,7 +144,7 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
                            augmented_state=None if extra is None else extra.augmented_state,
                            memory_class=None if extra is None else memory.value,
                            response_source=None if extra is None else extra.response_source,
-                           capture=capture, exposure=extra.exposure if extra else exposures[name], plain_step=plain)
+                           capture=capture, exposure=exposures[name], plain_step=plain)
     return rules
 
 

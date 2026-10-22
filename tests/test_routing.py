@@ -757,3 +757,15 @@ def test_hash_routing_rejects_non_integer_token_ids(token_ids):
     config = HashRouting([[0], [1]])
     with pytest.raises(ValueError, match="token_ids must be integer"):
         config.selection(torch.zeros(1, 2, 2), 1, token_ids)
+
+
+def test_a_parameter_used_with_different_exposures_is_rejected():
+    g = Graph()
+    width = g.dim("width")
+    h = g.linear(g.input("x", width), width, "W")
+    g.loss(g.linear(h, width, "V", shared="W"))
+    op = g.ops[-2]
+    op.attrs.update(support_over=Mono.of(experts=1), exposure_scale=Mono.of(experts=-1),
+                    exposure_constant=Fraction(1, 2))
+    with pytest.raises(ValueError, match="W: parameter uses have different data exposures"):
+        parameterize(derive_for(g, ADAM), ADAM)

@@ -528,3 +528,12 @@ def test_multivalued_knobs_enumerate_every_other_value(field, vocabulary):
         alternatives = [getattr(assumptions, field) for label, assumptions in _ablations(baseline)
                         if label.startswith(f"assumption:{field}:")]
         assert alternatives == [member for member in vocabulary if member != value]
+
+
+@pytest.mark.parametrize("bad", [True, 1.0])
+def test_exposure_constant_must_be_integer_rational(bad):
+    derivation = derive(_hand_graph())
+    data = export_rules(derivation, parameterize(derivation, ADAM), optimizer=ADAM, base_sizes={"width": 32})
+    data["parameters"]["out"]["exposure"]["constant"]["numerator"] = bad
+    with pytest.raises(ValueError, match=r"out\.exposure\.constant: malformed rational"):
+        load_rules(data)

@@ -408,6 +408,8 @@ def load_rules(data: Mapping) -> LoadedRules:
         exposure_data = parameter["exposure"]
         constant_data = exposure_data["constant"]
         try:
+            if any(type(constant_data[part]) is not int for part in ("numerator", "denominator")):
+                raise TypeError("numerator and denominator must be integers")
             constant = Fraction(constant_data["numerator"], constant_data["denominator"])
         except (KeyError, TypeError, ValueError, ZeroDivisionError) as error:
             raise ValueError(f"{name}.exposure.constant: malformed rational ({error!r})") from None

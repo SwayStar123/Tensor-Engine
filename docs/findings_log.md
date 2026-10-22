@@ -5,9 +5,9 @@ The full dated entries, newest first; kept verbatim. The summary of current beli
 
 ## 2026-10-22 — Routed exposure changes each parameter's SDE moment clock
 
-The batch and duration schedule now evaluates moment averaging with each parameter's graph-derived effective batch
-and duration. Thus routed exposure $k/N$ contributes its scaling to expert schedule coefficients; its exact reference
-constant is retained as clock data and used by the numeric fixed-offset certificate.
+Moment averaging uses each parameter's effective batch and duration $B+e$, $D+e$; the horizons and step count cancel
+$e$, so only the moments and hence lr, eps and weight decay move. The exact constant enters only the numeric
+fixed-offset certificate.
 
 ## 2026-10-22 — Smooth-map VJPs explicitly reject windows requiring degree above eight
 

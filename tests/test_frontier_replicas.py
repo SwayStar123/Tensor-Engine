@@ -51,27 +51,24 @@ def test_dense_llama_rules_have_unit_data_exposure():
         assert rule.exposure == Exposure(), name
 
 
-def test_deepseek_v41_rules_export_the_clock_data_exposure():
+def test_deepseek_v41_rules_export_the_exposure_the_clocks_use():
     derivation = rules("deepseek_v41", "adam")[0]
     training = TrainingScale(axis_ranges=(("batch", 1, 1), ("tokens", 1, 1), ("experts", 1, 4)),
                              mean_noise_ratio=0.5)
     exposures = parameter_exposures(derivation.graph)
+    plain = parameterize(derivation, ADAM)
     rendered = parameterize(derivation, ADAM, training=training)
-    clock_exposure = {
-        name: schedule(ADAM.rule_data_for(result.param, result.geometry), training,
-                       exposure=exposures[name]).exposure
-        for name, result in derivation.params.items()
-    }
-    for name, rule in rendered.items():
-        assert rule.exposure == clock_exposure[name], name
     routed = Exposure(Mono.of(experts=-1), Fraction(1, 2))
-    for name in ("enc.0.moe.body.w_gate", "enc.0.moe.body.w_up", "enc.0.moe.body.w_down",
-                 "dec.0.moe.body.w_gate", "dec.0.moe.body.w_up", "dec.0.moe.body.w_down"):
-        assert rendered[name].exposure == routed, name
-    for name in ("enc.0.moe.body.shared_gate.weight", "enc.0.moe.body.shared_up.weight",
-                 "enc.0.moe.body.shared_down.weight", "dec.0.moe.body.shared_gate.weight",
-                 "dec.0.moe.body.shared_up.weight", "dec.0.moe.body.shared_down.weight"):
-        assert rendered[name].exposure == Exposure(), name
+    routed_names = {name for name in rendered if ".moe.body." in name
+                    and not any(part in name for part in ("shared_", "embed"))}
+    assert routed_names == {f"{block}.0.moe.body.{leaf}" for block in ("enc", "dec")
+                            for leaf in ("router.weight", "w_gate", "w_up", "w_down")}
+    for name, rule in rendered.items():
+        assert rule.exposure == exposures[name] == (routed if name in routed_names else Exposure()), name
+        unit = schedule(ADAM.rule_data_for(derivation.params[name].param, derivation.params[name].geometry),
+                        training, exposure=Exposure())
+        assert rule.eps - plain[name].eps == unit.eps + (Mono.of(experts="1/2") if name in routed_names else Mono()), name
+        assert rule.lr - plain[name].lr == unit.lr, name  # Adam lr ~ sqrt(B/D) is degree 0 under B,D -> B+e, D+e
 
 
 def test_deepseek_v41_topk_changes_the_exported_exposure_constant():

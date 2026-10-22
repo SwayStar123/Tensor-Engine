@@ -32,9 +32,6 @@ class Exposure:
         if self.constant <= 0:
             raise ValueError("exposure constant must be positive")
 
-    def value(self, ratios) -> float:
-        return float(self.constant) * self.scale.value(ratios)
-
 
 def parameter_exposures(graph: Graph) -> dict[str, Exposure]:
     """Per-parameter data factors read by batch/duration clocks from routed supports."""
