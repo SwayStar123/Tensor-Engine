@@ -180,11 +180,12 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        (TinyStories) instead of a bigram chain. Parked 2026-10-22; the missing piece is the self-consistent
        single-site sampling of the two-time covariances and responses over the engine graph.
 6. **Cross-architecture validation** (first pass done, `docs/done.md`; the project's end goal). Open:
+   the open items below are packaged for JUPITER (`experiments/p06_jupiter.py`); not yet run.
    - LoRA: anytime trails tuned SP by ~0.21; not the frozen base, and not A's init (2026-10-03, T5). Cause found at
      width 256 (2026-10-06): A's sphere radius, a gauge for B's lr (radius x8 recovers μP; lr-free B x8 + level x2:
      +0.031). Open: the width dependence (1024 untuned) and a derivation of the constant (P2.17a);
-   - HyperP's small systematic negative lr drift on every vision task (-0.18 to -0.28 octaves per doubling, width
-     and depth; findings 2026-10-03);
+   - explain HyperP's small systematic negative lr drift on every vision task (-0.18 to -0.28 octaves per doubling,
+     width and depth; findings 2026-10-03) using the sphere-step rank probe;
    - the frontier replicas (P2.17a) and larger / longer runs (P2.17b).
 
 7. **Next formalization rounds: general gaps** (from an external review, 2026-10-03, which started from a
@@ -389,8 +390,6 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      - D6: `torch_optim.null_spread` and the claim `confinement_null_spread` (the formalization lead restates it);
      - G6: split `frontend` / `solve` / `calculus`;
      - UD3: the Lean clone families (Programs/Adam vs AdamBatch, PreNormLimit vs ResidualLimit, ...);
-     - LC1 leftovers: lemmas whose removal rebuilds hundreds of modules (`OpsReal.ropeAngle_eq`, Gelu / Cdf,
-       `Programs/{Chol, GS, Master, Degenerate/Chol, Stability/Basic, Transpose/ResampleT}`) and the wave-1 / T13 / T14 areas;
      - LC2: the remaining duplicates are small, and sharing them adds imports to widely imported files.
      (UD5, `frontend.multiplier` along depth axes, stays under "Open, mHC" below.)
    - Generality (UD10): loss as a registry primitive. `validate` and `torch_model` assume cross-entropy over one class
@@ -431,8 +430,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
 - **Dropout: open** (the primitive, the frontend tracing of `nn.Dropout` / `F.dropout` / drop-path / attention-probability
   dropout, the TP limit and the nondegeneracy rows are done, `docs/done.md`; the attention-probability rule is composed from
   `DROPOUT_NOISE`, the attend's sum over keys and the stated `SPREAD_ATTENTION`, not a rule of its own):
-  - fading (rare-event) dropout is rejected in the TP training limit: represent it correctly before enabling it (PR #4
-    review, 2026-10-06);
+  - fading per-example dropout with `e < -1/2` exceeds the TP series window; represent its typical-path correction
+    without silent pruning. Fading coordinate dropout also remains rejected pending its Poisson / LLN aggregate across
+    growing coordinate axes (`-1/2 <= e < 0` is done, `docs/done.md`);
   - A1 vs A2 at alpha = 1: harden the transfer sweep (finer grid around p*, lr retuned per depth, a task where a
     moderate p is optimal, a transformer); if A2 holds, decide whether the engine's default desideratum should
     be the stream's ratio.
@@ -491,6 +491,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       configured eager routes reject until the graph represents them exactly;
     - hash routing (selection by a frozen token table) in the frontier replicas;
   - **Open, mHC:**
+    - run the finite-checked `experiments/mhc_grown_coherence.py` measurement over depth;
     - when the depth-audit routing of parameter changes (`decorrelates=True` for `HyperResidual`, branch of the
       depth-audit lead) lands: a mixing initialised near the identity (Sinkhorn of near-uniform logits plus a
       residual) does not decorrelate copies, so that read should come from the mixing's init law, not a constant;
@@ -541,9 +542,6 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     - per-source-group scales in a depth read (with a 1/L branch multiplier the embedding entry dominates);
     - a primitive-independent conformance case for tensors read by every block remains open; the existing numerical
       AttnRes coverage is owned by `depth_push`, so it does not provide that independent regression.
-  - **Open, calculus:**
-    - K3's per-head UnitRMS constant (block versus full-matrix maximum fan, a factor of 1.31 in K3) and a geometry
-      preset that applies it to per-head blocks via an assignment predicate on `Param.group_dims`;
   - **Open, all new primitives:**
     - Tensor Programs limits: done (T12, every registered primitive has one; `tests/test_tp_primitives.py`);
     - Lean rule-model constructors and the rulecheck differential for the new kinds;
@@ -753,10 +751,14 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       final-loss-optimal decay under horizon rescaling is unproved (findings 2026-10-10). Justify that bridge or keep
       it as an explicit extra assumption; run arm D and merge arm N with the P2.16 wd-transfer sweep. External,
       unverified (`adam_clock_rule.md`, 2026-10-16 section): in its power-law quadratic model a constant horizon is optimal only at spectral matching and −0.527 is not a joint optimum.
-    - **SDE limit for transforms that normalise after the momentum filter.** Complete-tap moments and conditional clock
-      algebra are proved. Open: derive the nonlinear response and integrated-covariance exponents; prove the functional
-      diffusion for kappa < 1 and integrated-OU endpoint for kappa = 1, including the nonlinear homogenisation corrector;
-      then consume stated response data in the engine (the implemented rules still assume fixed beta).
+    - **SDE limit for transforms that normalise after the momentum filter.** Gaussian scalar sign has the exact local
+      susceptibility and integrated-covariance scaling, yielding the weak-force response exponent only for
+      $0\leq\kappa<1$. Open first: for coordinatewise $m/\sqrt{v+\epsilon}$ under Gaussian innovations, prove a
+      denominator concentration bound uniform on the response/covariance time scale and state its required $\beta_2$
+      versus $\beta_1$ regime. Then derive its susceptibility and covariance-kernel limits; settle the executed Muon
+      polynomial under a spectral condition (or give a degenerating-spectrum counterexample); prove the diffusion for
+      $\kappa<1$, integrated-OU endpoint for $\kappa=1$, and homogenisation corrector; and consume validated response
+      declarations in the joint lr / beta engine rule with an executed-path regression.
 
 12. **Test runtime follow-up.** Reduce the uncached rulecheck corpus build and witness replay further, then re-measure
     Windows `pytest -n 4` (no caching of mutable objects). Lean incremental cost is structural (parked 2026-10-13, branch

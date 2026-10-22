@@ -32,10 +32,6 @@ from ..provenance import OWN
 
 CONDITION = 1e-6    # |sum_c w_c| / sum_c |w_c| below which 1 / S amplifies rounding: executed slices (`_weighted`)
 
-# Orders kept below a gradient's leading one: the updates read only the leading order of a gradient (the module docstring),
-# and each kept order is one more vector every Gaussian matrix on the way back is conditioned on
-BACKWARD_WINDOW = Fraction(1, 2)
-
 
 class Layout:
     """Base and virtual sizes of a graph's dims. ``virtual``: particles per unit of base size of a
@@ -120,9 +116,9 @@ class Node:
         total = Series()
         for series, reference in pull.terms:
             total = total + (series if reference is None else series.flush(reference))
-        if not total.prune(BACKWARD_WINDOW).is_zero:
+        if not total.prune().is_zero:
             self.grad = total if self.grad is None else self.grad + total
-        if pull.cov is None or pull.cov.prune(BACKWARD_WINDOW).is_zero:
+        if pull.cov is None or pull.cov.prune().is_zero:
             return
         if self.over not in (None, pull.over):         # a second normaliser over other axes: its moment is not over ours
             self.grad = pull.cov if self.grad is None else self.grad + pull.cov
@@ -486,7 +482,7 @@ class Tape:
                     derivative_roles[linear] = "independent" if i == linear else "linear"
                 batch = series_smooth(pull, [x.value for x in inputs] + [stacked],
                                       derivative_degrees + [1], shift=shift, roles=derivative_roles,
-                                      window=BACKWARD_WINDOW, all_orders=True,
+                                      window=WINDOW, all_orders=True,
                                       like=likes + [stacked.terms[0].coef])
                 for k, (eg, _, pg, source_origin) in enumerate(parts):
                     for e, term in batch.terms.items():

@@ -114,8 +114,6 @@ def jm (v : Fin (2 + 4 * D) → ℝ) (i : Fin 2) : ℝ := v (Fin.castAdd _ i)
 def jr (v : Fin (2 + 4 * D) → ℝ) (t c : ℕ) : ℝ :=
   rdc (fun (t' : Fin 4) (c' : Fin D) => v (Fin.natAdd 2 (finProdFinEquiv (t', c')))) t c
 
-lemma plx_jm (i : Fin 2) : PLx (fun v : Fin (2 + 4 * D) → ℝ => jm v i) := PLx.coord _
-
 lemma plx_jr (t c : ℕ) : PLx (fun v : Fin (2 + 4 * D) → ℝ => jr v t c) := by
   unfold jr rdc
   by_cases h : t < 4

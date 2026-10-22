@@ -79,10 +79,6 @@ lemma rd_castLE {N N' : ℕ} (h : N' ≤ N) (u : Fin N → ℝ) {e : ℕ} (he : 
   rw [dif_pos he, dif_pos (he.trans_le h)]
   rfl
 
-lemma rd_of_ge {N : ℕ} (u : Fin N → ℝ) {e : ℕ} (he : N ≤ e) : rd u e = 0 := by
-  unfold rd
-  rw [dif_neg (by omega)]
-
 lemma asmRow_restrict {N N' : ℕ} (h : N' ≤ N) (u : Fin N → ℝ) {t : ℕ} (ht : (t + 1) * (D * D) ≤ N') :
     asmRow D (fun c : Fin N' => u (Fin.castLE h c)) t = asmRow D u t := by
   funext a
@@ -96,7 +92,6 @@ lemma asmRow_restrict {N N' : ℕ} (h : N' ≤ N) (u : Fin N → ℝ) {t : ℕ} 
       _ = D * (a + 1) := by ring
       _ ≤ D * D := Nat.mul_le_mul_left D ha
   nlinarith
-
 
 lemma sub_block (k : ℕ) (a b : Fin D) : S.sub (k * (D * D) + ((b : ℕ) + D * (a : ℕ))) = (a, b) := by
   have hlt : (b : ℕ) + D * (a : ℕ) < D * D := by
@@ -124,7 +119,6 @@ lemma block_div (hD : 0 < D) (k : ℕ) (a b : Fin D) : (k * (D * D) + ((b : ℕ)
       _ = D * (a + 1) := by ring
       _ ≤ D * D := Nat.mul_le_mul_left D ha
   rw [Nat.add_comm, Nat.add_mul_div_right _ _ (Nat.mul_pos hD hD), Nat.div_eq_of_lt hlt, zero_add]
-
 
 /-- The embedded moment at stage k D² is the block moment Ψ_k. -/
 lemma eψ_block (k : ℕ) (m' u' : Fin (k * (D * D)) → ℝ) :
@@ -158,7 +152,6 @@ lemma eφ_block (k : ℕ) (a b : Fin D) (m' u' : Fin (k * (D * D) + ((b : ℕ) +
     exact key _ hd
   · rw [if_neg hv, if_neg hv]
 
-
 /-- The embedded moments at the stages t D² are the block moments of the assembled array. -/
 lemma momF_asm (m : ℕ) : ∀ (t k : ℕ), t ≤ k → ∀ (G : Fin m → Fin (k * (D * D)) → ℝ),
     momF (eψ S) G (t * (D * D)) = bmom S m (asmArr G k) t := by
@@ -181,7 +174,6 @@ lemma momF_asm (m : ℕ) : ∀ (t k : ℕ), t ≤ k → ∀ (G : Fin m → Fin (
     exact asmRow_restrict hle (G j) (by
       have := s.isLt
       nlinarith [Nat.mul_pos S.hD S.hD])
-
 
 /-! ### The dense contraction is the sum over channels of the square block contractions -/
 
@@ -232,7 +224,6 @@ lemma contract_channels (m dout din : ℕ) (hdin : din ≤ D) (a : Fin D) (c s :
     refine Finset.sum_congr rfl fun b _ => ?_
     simp only [Fin.val_castLE, b.isLt, dif_pos]
   · simp [ha]
-
 
 /-! ### The embedded executed program computes the dense one -/
 
@@ -297,7 +288,6 @@ lemma emb_input (m : ℕ) (Ws : Idx S.Mp m → ℝ) (k : ℕ)
   · rw [if_neg hv, if_neg hv]
     simp
 
-
 lemma flatIn_flat {m d : ℕ} (hd : d ≤ D) (f : Fin m → Fin D → ℝ) (j : Fin m) (b : Fin d) :
     flatIn m d f (finProdFinEquiv (j, b)) = f j (Fin.castLE hd b) := by
   unfold flatIn
@@ -356,7 +346,6 @@ lemma emb_col (m : ℕ) (Ws : Idx S.Mp m → ℝ) (k : ℕ)
   cases hk : S.tr k
   · simp only [Bool.false_eq_true, if_false, Ops.linear_apply, blk]
   · simp only [if_true, Ops.linearT_apply, blk]
-
 
 lemma scale_eq (m d : ℕ) :
     1 / Real.sqrt ((m * d : ℕ) : ℝ) = 1 / Real.sqrt (d : ℝ) * (1 / Real.sqrt (m : ℝ)) := by
@@ -424,7 +413,6 @@ lemma emb_newblock (m : ℕ) (Ws : Idx S.Mp m → ℝ) (k : ℕ)
       have h1 : Fin.castLE (S.hO w) (⟨(a : ℕ), ha⟩ : Fin (S.dO w)) = a := Fin.ext rfl
       have h2 : Fin.castLE (S.hI w) (⟨(b : ℕ), hb⟩ : Fin (S.dI w)) = b := Fin.ext rfl
       rw [h1, h2]
-
 
 /-- **The embedding is exact.** For every width m and every embedded weight family, the assembled embedded program
     is the dense block program on the restricted weights (every k, every row = block j, every channel). -/
