@@ -556,7 +556,7 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('add', 'backward', 'add_backward', 0, 'in1: g'): 'exact',
     # ----- attend -----
     ('attend', 'forward', 'attend_mean_plus_noise', 0, 'x0+x1'):
-        'upper_only: the mean term rests on value_independence beta (an assumption)',
+        'upper_only: value_independence specifies a scale but does not establish a nonzero common component',
     ('attend', 'forward', 'attend_mean_plus_noise', 1, 'x0+x1'): 'lower: attend_noise_lower',
     ('attend', 'delta', 'equicorrelated_sum', 0, 'dx0+dx1+gain'):
         'upper_only: assumed alignment (activation_alignment aligned)',
@@ -603,17 +603,13 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('concat', 'backward', 'concat_forward', 0, 'in1: g-x0+x1'):
         'upper_only: training term (a downstream grown weight adds a part proportional to the activation)',
     ('concat', 'backward', 'reshape_forward', 0, 'in0: g'):
-        ("upper_only: a slice of g has g's scale only if g's entries are alike over the parts (at init: g "
-         '= W^T delta)'),
+        'upper_only: equal slice moments or exchangeable gradient coordinates are not structurally established',
     ('concat', 'backward', 'reshape_forward', 0, 'in0: g+x0-x1'):
-        ("upper_only: a slice of g has g's scale only if g's entries are alike over the parts (at init: g "
-         '= W^T delta)'),
+        'upper_only: equal slice moments or exchangeable gradient coordinates are not structurally established',
     ('concat', 'backward', 'reshape_forward', 0, 'in1: g'):
-        ("upper_only: a slice of g has g's scale only if g's entries are alike over the parts (at init: g "
-         '= W^T delta)'),
+        'upper_only: equal slice moments or exchangeable gradient coordinates are not structurally established',
     ('concat', 'backward', 'reshape_forward', 0, 'in1: g-x0+x1'):
-        ("upper_only: a slice of g has g's scale only if g's entries are alike over the parts (at init: g "
-         '= W^T delta)'),
+        'upper_only: equal slice moments or exchangeable gradient coordinates are not structurally established',
     # ----- contract -----
     # The two-sided reading is conditional on per-input bounds for sa^2 and sb^2; the rule-model link still only
     # instantiates the unconditional claim and therefore does not cover the self score.
@@ -927,8 +923,8 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('feature_reduce', 'backward', 'passthrough', 0, 'in0: factor+g'): 'exact',
     # ----- residual -----
     ('residual', 'forward', 'normalized_residual_forward', 0, '1'):
-        ('upper_only: ms(out) = ms(h)/(ms(h) + eps) needs ms(h) >= eps: h = (1 - c) x + c b is orthogonal '
-         'at init (so ms(h) >= (1 - c)^2 ms(x)), but h cancels for c = 1/2, b = -x in training'),
+        ('upper_only: ms(out) = ms(h)/(ms(h) + eps) needs ms(h) >= eps and coordinatewise stream/branch '
+         'orthogonality is not stated or derived; h can cancel for c = 1/2, b = -x'),
     ('residual', 'forward', 'residual_forward', 0, 'x0'): 'exact',
     ('residual', 'delta', 'equicorrelated_sum', 0, 'dx1+factor+gain'):
         "upper_only: coherent depth sum of the blocks' changes (the stated depth-coherence policy)",
