@@ -1,6 +1,6 @@
 # Done
 - **P0.12 rulecheck replay reuse (2026-10-22).** Sweep queries reuse `_record`'s `_propagate` calls; attribute reads are
-  recorded once under one class patch; witness replay skips recorded corpus reads. Payload hashes matched the merge base
+  recorded once under one class patch; witness replay skips recorded corpus reads. Payload hashes (after a pickle round trip) matched the merge base
   (`tools/rulecheck_payload_hash.py`); corpus -4%, witness search 108 s to 76 s (one concurrent run).
 
 - **P0.5 mHC executed Sinkhorn bounds (2026-10-15, PR #22).** The engine carries simultaneous-axis Sinkhorn copy

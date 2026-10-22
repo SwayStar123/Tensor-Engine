@@ -9,7 +9,7 @@ from tests import rulecheck_differential_shared as shared
 
 
 def digest(payload) -> str:
-    """Hash of the pickle round trip, so that a cached payload and a fresh build of the same value agree."""
+    """Hash of the pickle round trip: equal hashes mean the same value and sharing, not equal raw bytes of a fresh build."""
     return hashlib.sha256(pickle.dumps(pickle.loads(pickle.dumps(payload)))).hexdigest()[:24]
 
 
