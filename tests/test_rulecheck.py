@@ -61,6 +61,7 @@ NOT_YET_MODELLED_ACTIVATIONS = set()
 # (rule kind, upstream owner kind, attribute): outside the exponent protocol, explicitly tracked as a gap.
 NOT_MODELLED_UPSTREAM_ATTRIBUTES = {
     ("delta_rule", "act", "fn"): "the upstream activation's contraction-gap diagnostic is not encoded",
+    ("attend", "contract", "over"): "the upstream contracted-axis regime diagnostic does not change exponents",
 }
 
 # Frontier optimizer-calculus features checked before their outputs enter the rule-model corpus. ScoreClip is an
@@ -205,11 +206,18 @@ _BAD_DECLARATION = ("a primitive declaring a regime input its op lacks is a prog
                     "(tests/test_regimes.py); no query is built from one")
 _MALFORMED_CALL = ("an op that owns a parameter its rule reads as a regime read, called without that parameter's scales, "
                    "is malformed: it raises (tests/test_regimes.py) and the harness builds no such query")
+_REGIME_DIAGNOSTIC = ("the structural attend regime diagnostic does not change an exponent; its growing and fixed-axis "
+                      "cases are tested directly in tests/test_regimes.py")
 
 _MIX_FIXED_SUM = ("todo, Open mHC: the rule model lacks `mix`'s fixed-sum change path (weights from an "
                   "exact-column-sum producer acting on copies), so a query there could not be compared")
 
 UNEXERCISED_BRANCHES = {
+    ("tensor_engine/primitives/attend.py", "Attend.regime_reads", "if",
+     "not any(power > 0 for _, power in contracted.powers)", "true"): _REGIME_DIAGNOSTIC,
+    ("tensor_engine/primitives/attend.py", "Attend.regime_reads", "if",
+     "any(power > 0 and retained.get(axis) > 0 for axis, power in contracted.powers)", "true"):
+        _REGIME_DIAGNOSTIC,
     ("tensor_engine/primitives/mix.py", "Mix.delta", "if", "seen is None", "false"): _MIX_FIXED_SUM,
     ("tensor_engine/primitives/mix.py", "_seen", "if", "ctx.channel == rules.Channel.DEVIATION", "false"):
         _MIX_FIXED_SUM,

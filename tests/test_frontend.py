@@ -2208,7 +2208,9 @@ def test_llama_with_fixed_kv_heads_treats_k_and_v_like_readouts():
     would give n^-1/2 for both; see KNOWN_DISAGREEMENTS."""
     from tensor_engine.model_zoo.torch_models import Llama
     _, d, r = rules_for(Llama, LLAMA_TOKENS, {"idx": "BT"})
-    assert d.issues == [] and d.lazy() == {}
+    assert d.issues == []
+    assert all(read.what != "head-specific score part" for read in d.regimes())
+    assert "aligned head change" not in {assumption.name for assumption in d.stated}
     for name in ("wk", "wv"):
         rule = r[f"blocks.0.{name}.weight"]
         assert (rule.init_std, rule.lr) == (n(-1), n(-1)), name
