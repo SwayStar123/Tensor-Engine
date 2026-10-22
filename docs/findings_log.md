@@ -3,6 +3,14 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-22 — Norm epsilon is exact; frontier fill remains diagnostic
+
+For fixed-output norms, every epsilon radial term is retained at the order given by its series exponents, independent
+of practical reach; the crossover of the leading radial and ordinary monomials is reported per slice as a diagnostic.
+No theory-derived bound connects `Trace.fill` to exponent or comparison error, so frontier reports emit one fill row
+with the complete run configuration but make no validity verdict from it. The P=64 K3/Adam attempt exceeded 40 CPU
+minutes; P=32 completed with fill 1.0, but neither run established a result and no frontier result was preserved.
+
 ## 2026-10-16 — mHC Sinkhorn reads are unknown under the copy-deviation rules
 
 With the mixing contracting the streams' deviation, the mixing-logit gate and bias carry no depth exponent, so the
