@@ -65,7 +65,7 @@ import numpy as np
 from . import copies, primitives, rules
 from .desiderata import (MAX_CASES, Desideratum, DesiderataReport, Read, complete as _complete, enforce as _enforce,
                          violates as _violates)
-from .claims.core import claims_used
+from .claims.core import claim_terms_used, claims_used
 from .assumptions import (STATED_DESIDERATA, Beta, Coherence, GradientScale, Propagation, Stated, Structure,
                           attained_divisors)
 from .errors import CaseSplitLimitError, CertificateValidationError, DerivationError, ScaleTooComplex
@@ -587,12 +587,17 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
         ctx.operands, ctx.reads, ctx.parameter = op.inputs, [], name
         claims = ExitStack()
         used = claims.enter_context(claims_used())          # the claims this op's rules read
+        term_reads = claims.enter_context(claim_terms_used())
         ctx.used_known = False
         before = len(used)
-        forward_terms = [ctx.sound(t) for t in rules.forward(op, xs, live.get(name), ctx)]
+        raw_forward_terms = rules.forward(op, xs, live.get(name), ctx)
+        forward_terms = [ctx.sound(t) for t in raw_forward_terms]
         ctx.operands = None
         forward_frozen = ctx.used_known
-        if _unattained_inputs(graph, op, used[before:]) or any(t.name in ctx.bounded for t in op.inputs):
+        from .nondegeneracy import forward_upper_only
+        upper_only = any(forward_upper_only(op, term, term_reads) for term in raw_forward_terms)
+        if (upper_only or _unattained_inputs(graph, op, used[before:])
+                or any(t.name in ctx.bounded for t in op.inputs)):
             ctx.bounded.add(out.name)
         forward_terms_of[out] = forward_terms
         if out in imposed_ancestors:

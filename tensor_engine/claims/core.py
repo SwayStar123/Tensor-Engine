@@ -19,6 +19,7 @@ _PLACEHOLDER = re.compile(r"\{((?:c\d+|k)_[A-Za-z0-9_]+)\}")
 
 
 _USED: ContextVar[list | None] = ContextVar("claims_used", default=None)
+_TERMS_USED: ContextVar[list | None] = ContextVar("claim_terms_used", default=None)
 
 
 @contextmanager
@@ -31,6 +32,17 @@ def claims_used():
         yield log
     finally:
         _USED.reset(token)
+
+
+@contextmanager
+def claim_terms_used():
+    """The claims' evaluated exponent terms, for matching rule outputs to positivity entries."""
+    log: list = []
+    token = _TERMS_USED.set(log)
+    try:
+        yield log
+    finally:
+        _TERMS_USED.reset(token)
 
 
 @dataclass(frozen=True)
@@ -73,6 +85,9 @@ class Claim:
                 if coef:
                     m = m + inputs[name] * coef
             out.append(m)
+        term_log = _TERMS_USED.get()
+        if term_log is not None:
+            term_log.append((self.name, tuple(out)))
         return out
 
     def coef(self, term: int, name: str) -> Fraction:

@@ -456,6 +456,26 @@ def test_dividing_by_an_exact_unattained_scale_is_stated(monkeypatch):
     assert "n1" in stated.statement
 
 
+def test_dividing_by_an_upper_only_forward_term_is_stated():
+    """Positivity classifications, not only ``Claim.unattained``, guard reciprocal scale reads."""
+    g = Graph()
+    fixed, width = g.dim("fixed"), g.dim("width", width=1)
+    h = g.stream(g.linear(g.input("x", fixed), width, "W_in"), "stream", depth=L)
+    h = g.residual(h, g.linear(h, width, "W_branch"), "res", normalized="step")
+    g.loss(g.norm(h, "read_divisor", gain=False))
+
+    (stated,) = [s for s in derive_for(g, ADAM).stated if s.name == "attained divisors"]
+    assert "res" in stated.statement
+
+
+def test_dividing_only_by_attained_forward_terms_is_not_stated():
+    g = _norm(gain=True)
+    derivation = derive_for(g, ADAM)
+    assert derivation.params["norm"].sigma == ONE
+    assert derivation.params["norm"].mu == ONE
+    assert all(s.name != "attained divisors" for s in derivation.stated)
+
+
 def test_identical_envelopes_compare_without_semantic_reduction(monkeypatch):
     """Canonical envelopes recur in propagation dictionaries; equality recognizes their exact immutable form directly."""
     x, y = Mono.of(width=1), Mono.of(depth=1)
