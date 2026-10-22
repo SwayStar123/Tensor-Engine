@@ -66,7 +66,7 @@ def test_dense_growing_input_and_image_stems():
     from experiments.models import ResNet, ViT
     from tensor_engine.frontend import trace
     geo = param_geometry(M.hdit_graph())
-    assert both_fans_grow(geo["time_in"]) and geo["time_in"].input_norm == "RMS"
+    assert both_fans_grow(None, geo["time_in"]) and geo["time_in"].input_norm == "RMS"
     cifar = lambda m: (torch.randn(2, 3, 32, 32),)        # noqa: E731
     torch.manual_seed(0)
     vit = trace(lambda w: ViT(w, n_layer=1), cifar, (64, 128), {"x": "BCHW"},
@@ -87,7 +87,22 @@ def test_assignment_without_a_matching_rule_raises():
     partial = Assignment([(both_fans_grow, MUON, Manifold())], "partial")
     with pytest.raises(ValueError, match="no rule"):
         partial.transform_for(graph.params["W_in"], geo["W_in"])
-    assert is_matrix(ParamGeometry(n, n)) and not is_matrix(ParamGeometry(ONE, n, vector=True))
+    assert is_matrix(None, ParamGeometry(n, n)) and not is_matrix(None, ParamGeometry(ONE, n, vector=True))
+
+
+def test_assignment_predicate_receives_parameter_and_geometry():
+    graph = M.mlp(2)
+    param = graph.params["W_h1"]
+    geometry = param_geometry(graph)[param.name]
+    received = []
+
+    def applies(candidate, candidate_geometry):
+        received.append((candidate, candidate_geometry))
+        return True
+
+    assignment = Assignment([(applies, MUON, None)], "custom")
+    assert assignment.transform_for(param, geometry) == MUON.transform
+    assert received == [(param, geometry)]
 
 
 @pytest.mark.parametrize("pretrained", [HYPERP, Sphere(MUON, edge=ADAM, exclude_input=True)], ids=["preset", "sphere"])
