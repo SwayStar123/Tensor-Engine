@@ -63,7 +63,7 @@ class Linear(Primitive):
     def linear(graph: Graph, x: Tensor, out: Dim | tuple[Dim, ...], name: str, shared: str | None = None,
                scale: Mono | None = ONE, free_axes: tuple[str, ...] | None = None, zero_init: bool = False,
                positions: Mono | None = None, uses: Mono | None = None,
-               over: tuple[Dim, ...] | None = None) -> Tensor:
+               over: tuple[Dim, ...] | None = None, parameter_transpose: bool | None = None) -> Tensor:
         """Contract trailing feature dims with a weight matrix of shape ``out + over`` (default: all feature dims).
 
         ``shared`` reuses an existing parameter (weight sharing / tying) instead of creating
@@ -85,10 +85,12 @@ class Linear(Primitive):
         uses = graph._parameter_uses(x, over, uses, name)
         if shared is None:
             p = graph._param(name, out, over, zero_init=zero_init)
-            return graph._op(Linear.kind, (x,), prefix + p.out_dims, name, param=p, transpose=False,
+            return graph._op(Linear.kind, (x,), prefix + out, name, param=p, transpose=False,
                              factor=scale, free_axes=free_axes, positions=positions, uses=uses)
         p = graph.params[shared]
-        if (p.out_dims, p.in_dims) == (out, over):
+        if parameter_transpose is not None:
+            transpose = parameter_transpose
+        elif (p.out_dims, p.in_dims) == (out, over):
             transpose = False
         elif (p.in_dims, p.out_dims) == (out, over):
             transpose = True
@@ -230,16 +232,17 @@ class Linear(Primitive):
     # ----- execution -----------------------------------------------------------------------------------------------
     def run(self, op, xs, w, ctx):
         from .. import torch_ops
+        transpose = op.attrs.get("execution_transpose", op.attrs.get("transpose"))
         if op.attrs.get("kernel") is not None:
             spatial = op.attrs.get("spatial")
             if spatial is None:
                 raise NotImplementedError(f"convolution {op.output.name}: spatial attributes were not recorded")
             return torch_ops.convolution(xs[0], w, ctx.factor(op), **spatial)
         if "embedding" in op.attrs:
-            return torch_ops.embedding(xs[0], w, ctx.factor(op), transpose=bool(op.attrs.get("transpose")),
+            return torch_ops.embedding(xs[0], w, ctx.factor(op), transpose=bool(transpose),
                                        **op.attrs.get("embedding", {}))
         return torch_ops.linear(xs[0], w, len(op.param.out_dims), len(op.param.in_dims), ctx.factor(op),
-                                transpose=bool(op.attrs.get("transpose")))
+                                transpose=bool(transpose))
 
     def predict(self, op, xs, ctx):
         x, rho = xs[0]

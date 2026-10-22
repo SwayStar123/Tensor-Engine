@@ -214,7 +214,7 @@ GPT_HEAD = 32
 TASKS = {
     "vit": Task("vit", lambda w, d: ViT(w, n_layer=d, head_dim=32), (64, 128), IMAGE, {"x": "BCHW"},
                 {"blocks": "depth"}, "cifar", width=128, depth=6,
-                centre={"sp": -10.0, "mup": -8.0, "hyperp": -5.0}, check=False),  # spatial patch convolution
+                centre={"sp": -10.0, "mup": -8.0, "hyperp": -5.0}),
     "resnet": Task("resnet", lambda w, d: ResNet(w, n_layer=d), (16, 32), IMAGE, {"x": "BCHW"},
                    {"blocks": "depth"}, "cifar", width=64, depth=8,
                    centre={"sp": -9.0, "mup": -7.0, "hyperp": -5.0}),
