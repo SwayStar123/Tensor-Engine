@@ -306,8 +306,8 @@ def test_noise_rows_built_from_the_previous_solve_are_frozen():
 
     solve._noise_terms = spy
     try:
-        rows, *_ = solve._build(g, solve.resolve_assumptions(g, d.assumptions), dict(d.forward),
-                                {n for n, p in g.params.items() if p.zero_init}, {})
+        rows = solve._build(g, solve.resolve_assumptions(g, d.assumptions), dict(d.forward),
+                            {n for n, p in g.params.items() if p.zero_init}, {}).rows
     finally:
         solve._noise_terms = real
     built = [why for _, why in rows if why in known_reads]
@@ -450,7 +450,7 @@ def test_dividing_by_an_exact_unattained_scale_is_stated(monkeypatch):
         exact_reads.extend(v.owner in self.divisors for v, c in expr.coeffs if c < 0 and v == Var("F", "n1"))
         return real(self, expr)
     monkeypatch.setattr(_LPContext, "_known_reads", spy)
-    divided = solve._build(graph(), Assumptions(), {}, set(), {})[5]
+    divided = solve._build(graph(), Assumptions(), {}, set(), {}).divided
     assert exact_reads and all(exact_reads) and "n1" in divided
     (stated,) = [s for s in derive_for(graph(), ADAM).stated if s.name == "attained divisors"]
     assert "n1" in stated.statement
