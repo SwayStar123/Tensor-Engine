@@ -503,6 +503,9 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 
 ## Verification and theory
 
+- **All-orders gauge-cone implication refuted in general** (P0.7.5, 2026-10-22).  An exact three-variable LP has a
+  finite lexicographic maximum outside the engine solution's certified one-sided gauge cone.  Shipped solves remain open.
+
 - **Cloud wave 2, theory and formalization results** (2026-10-04/05; findings entries "cloud task T8" ... "T12"):
   - **T8, uniqueness part 2** (P0.7.5; follow-ups remain in todo):
     - both anomalies explained and pinned by interventions (`tests/test_uniqueness_anomalies.py`): grouped K/V removes the
@@ -513,9 +516,9 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
     - the two implicit desiderata are constraints (`Assumptions.desiderata`, `tensor_engine/desiderata.py`; nondegenerate
       reads, non-lazy tensors; attainment read from `Claim.unattained`); `derive` reports undetermined objectives,
       gauge directions, degenerate, lazy and unmet tensors;
-    - Lean: x* is the lexicographic maximum over the rows plus desiderata for 11 certified derivations / 51 solves, every solve
-      order independent up to a certified gauge (58 directions), `pivots_first`, the orbit (`Uniqueness.Sound`,
-      `Solver.<Name>.unique`); the full quotient claim is NOT proved and its two-sided form is false;
+    - Lean: x* is the engine-order lexicographic maximum over the rows plus desiderata for 11 certified derivations / 51
+      solves; `pivots_first` and 58 one-sided gauge directions are certified (`Uniqueness.Sound`,
+      `Solver.<Name>.unique`); the all-orders claim remains open for shipped derivations;
     - alpha = 1 follows from non-laziness given the stated depth alignment (incoherent alignment gives 1/2);
     - the highspy port of `uniqueness.py`.
   - **T9, the propagation reading derived** (P0.7.1; remainders in todo):

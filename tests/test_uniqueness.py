@@ -1,9 +1,9 @@
-"""Order independence up to gauge of the lexicographic solves (`tensor_engine/uniqueness.py`, claim
+"""Uniqueness analysis of the lexicographic solves (`tensor_engine/uniqueness.py`, claim
 `uniqueness_certificate`).
 
 `solve._solve_axis` maximises the objectives (sigma, mu, alpha, ...) one after another over the stability rows and the
 desiderata (nondegenerate reads, non-lazy tensors: `Assumptions.desiderata`). Here: for every certified derivation
-(tools/solver_certificates.py) every solve is order independent up to a gauge (no choice), its uniqueness data verifies
+(tools/solver_certificates.py) each solve's choices and gauge directions are classified, its uniqueness data verifies
 in exact arithmetic (as Lean's `Solver.uniqueOk`), the negative controls are rejected, the pivots and the symmetry
 directions are what the analysis says they are, and the engine's solver agrees with the gauge-fixed corollary on random
 priority orders. Then the analysis on small synthetic LPs (a gauge, a choice, a rigid pivot, a case split, a forced
@@ -29,10 +29,37 @@ F = Fraction
 
 # Expected lexicographic choices after regime-read scales are pinned.
 CHOICES = {"DeepTiedAdam": {"width": ["sigma[embed]"]}, "PrenormTanhHalfSgd": {"width": ["sigma[U]"]}}
+EXPECTED_SAMPLED_ORDER_COUNTS = {
+    "MlpAdam": [(39, 1)],
+    "DeepTransformerAdam": [(37, 3)],
+    "NgptAdam": [(40, 0)],
+    "AttentionScaledAdam": [(24, 16), (36, 4)],
+}
+
+
+def _gauge_cone_problems(analysis, point):
+    """Explain why an objective point is not in the certified nonnegative gauge cone."""
+    call = analysis.call
+    coefficients = []
+    for gauge in analysis.gauge:
+        step = gauge.direction[gauge.pivot]
+        coefficient = (point[gauge.pivot] - call.solution[gauge.pivot]) / step
+        if coefficient < 0:
+            return [f"{gauge.pivot}: gauge coefficient {coefficient} is negative"]
+        coefficients.append(coefficient)
+    problems = []
+    for objective in call.order:
+        expected = call.solution[objective] + sum(
+            coefficient * gauge.direction.get(objective, F(0))
+            for coefficient, gauge in zip(coefficients, analysis.gauge)
+        )
+        if point[objective] != expected:
+            problems.append(f"{objective}: expected {expected} on the gauge cone, got {point[objective]}")
+    return problems
 
 
 @pytest.mark.parametrize("name", CERTIFIED)
-def test_every_certified_solve_is_order_independent_up_to_gauge_but_for_its_choices(name):
+def test_every_certified_solve_classifies_each_pivot(name):
     for a in analyses(name):
         axis = uq.axis_name(a.call.axis)
         assert [str(t.objective) for t in a.tradeoffs] == CHOICES.get(name, {}).get(axis, []), (name, axis)
@@ -161,10 +188,10 @@ def test_the_symmetry_check_rejects_what_is_not_one():
 
 
 @pytest.mark.parametrize("name", CERTIFIED)
-def test_the_gauge_orbit_stays_in_S_with_the_slack_of_every_exact_row(name):
+def test_the_gauge_cone_stays_in_S_with_the_slack_of_every_exact_row(name):
     """x* plus nonnegative multiples of all the gauge directions together (not one at a time) is in S, keeps the pins and the
     loss's tensors, and keeps the slack of every row of two or more variables that is not frozen exactly
-    (Lean: the orbit conjunct of `Uniqueness.Sound`)."""
+    (Lean: the one-sided cone conjunct of `Uniqueness.Sound`)."""
     rng = random.Random(3)
     for a in analyses(name):
         cert, x, gauge = a.lp, a.lp.point, a.certificate.gauge
@@ -217,19 +244,16 @@ def test_imposed_scale_remains_in_the_certified_solve_feasible_set():
 
 
 @pytest.mark.parametrize("name", ["MlpAdam", "DeepTransformerAdam", "NgptAdam", "AttentionScaledAdam"])
-def test_every_order_that_has_an_optimum_lands_on_the_gauge_orbit(name):
-    """Not proved (docs/findings.md): over random priority orders (the engine's, with swaps) every lexicographic maximum that
-    exists lies on the orbit x* + (nonnegative) span of the gauge directions, on every objective; the others are unbounded
-    (the order maximises a gauge partner before its pivot: a `DerivationError`, never another answer)."""
+def test_sampled_orders_that_have_an_optimum_land_on_the_gauge_cone(name):
+    """A measurement on shipped derivations, not the false general all-orders claim."""
     rng = random.Random(7)
-    inside = outside = 0
+    counts = []
     for call, a in zip(certificates(name)[2], analyses(name)):
         if not a.certificate.gauge:
             continue
         plain = [(d.alternatives[0], d.why) for d in call.desiderata if len(d.alternatives) == 1]
         choices = tuple(d for d in call.desiderata if len(d.alternatives) > 1)
-        gauge = [(call.variables[g.pivot], g.dir) for g in a.certificate.gauge]
-        index = {v: i for i, v in enumerate(call.variables)}
+        checked = unbounded = 0
         for _ in range(40):
             order = list(call.order)
             for _ in range(rng.randint(1, 12)):
@@ -237,22 +261,50 @@ def test_every_order_that_has_an_optimum_lands_on_the_gauge_orbit(name):
                 order[k], order[k + 1] = order[k + 1], order[k]
             try:
                 y = solve._solve_axis(call.rows + plain, call.variables, order, call.axis, call.pinned, choices)
-            except solve.DerivationError:
+            except solve.Unbounded:
+                unbounded += 1
                 continue
-            c = [(y[p] - call.solution[p]) / d[index[p]] for p, d in gauge]
-            on_orbit = c and min(c) >= 0 and all(
-                y[v] == call.solution[v] + sum(ck * d[index[v]] for ck, (_, d) in zip(c, gauge)) for v in call.order)
-            inside += bool(on_orbit)
-            outside += not on_orbit
-    assert inside >= 10 and outside == 0, (inside, outside)
+            assert _gauge_cone_problems(a, y) == []
+            checked += 1
+        counts.append((checked, unbounded))
+    assert counts == EXPECTED_SAMPLED_ORDER_COUNTS[name]
 
 
-def test_the_gauge_orbit_is_one_sided_not_a_product():
-    """Why the quotient claim (every point of S reaches the orbit) is not what the certificate says: with a pivot lowered, the
+def test_an_orders_lexicographic_maximum_can_be_off_the_certified_gauge_cone():
+    """A finite lexicographic maximum can lie outside the certified gauge cone."""
+    c = Var("mu", "c")
+    call = _lp([A, B, c], [({B: -1}, 0), ({A: 1, B: 1}, 0), ({A: -1, B: -1}, 1),
+                            ({c: 1, A: 1, B: 2}, 0), ({c: -1, A: -1, B: -2}, 0)])
+    analysis = uq.analyse(call)
+    alternative = solve._solve_axis(call.rows, call.variables, [c, A, B], "width", {})
+
+    assert analysis.has_no_tradeoffs
+    assert analysis.gauge == [uq.GaugeDirection(A, {A: F(-1), B: F(1), c: F(-1)})]
+    assert sc.verify_uniqueness(analysis.certificate) == []
+    assert alternative == {c: 1, A: -1, B: 0}
+    assert _gauge_cone_problems(analysis, alternative) == [
+        "mu[b]: expected 1 on the gauge cone, got 0",
+        "mu[c]: expected -1 on the gauge cone, got 1",
+    ]
+
+
+def test_gauge_cone_check_rejects_a_perturbed_solution():
+    analysis = analyses("MlpAdam")[0]
+    perturbed = dict(analysis.call.solution)
+    objective = analysis.call.order[-1]
+    perturbed[objective] += 1
+    assert _gauge_cone_problems(analysis, perturbed) == [
+        f"{objective}: expected {analysis.call.solution[objective]} on the gauge cone, got "
+        f"{analysis.call.solution[objective] + 1}"
+    ]
+
+
+def test_the_gauge_cone_is_not_a_product():
+    """Why the quotient claim (every point of S reaches the cone) is not what the certificate says: with a pivot lowered, the
     other objectives are not simultaneously maximal. MlpAdam: lower sigma[W_in] by 1/2 (the other pivot at x*): sigma[W_out]
-    can rise by 1/2, but only if mu[W_in] is lowered with it; with mu[W_in] held at x* it stays at x*. The orbit point lowers
-    both, a Pareto-optimal compromise among many, so a lexicographic maximum over S need not be the orbit point (the
-    obstruction to proving that every order's optimum lies on the orbit)."""
+    can rise by 1/2, but only if mu[W_in] is lowered with it; with mu[W_in] held at x* it stays at x*. The cone point lowers
+    both, a Pareto-optimal compromise among many, so a lexicographic maximum over S need not be the cone point (the
+    obstruction to proving that every order's optimum lies in the cone)."""
     a = analyses("MlpAdam")[0]
     space, x = uq.Space(a.lp), a.lp.point
     ix = {n: i for i, n in enumerate(a.lp.names)}
@@ -383,7 +435,7 @@ def test_a_single_layer_is_determined():
     for optimizer in (ADAM, SGD):
         report = derive_for(g, optimizer).uniqueness()
         (a,) = report.solves
-        assert report.determined and a.pivots == [] and a.gauge == [] and len(a.determined) == len(a.lp.order)
+        assert report.has_no_choices and a.pivots == [] and a.gauge == [] and len(a.determined) == len(a.lp.order)
         assert a.certificate.bounds and all(b.extra == [] for b in a.certificate.bounds)
 
 
@@ -439,7 +491,7 @@ def _alt(coefs, bound=0):
 def test_a_chain_is_a_gauge():
     """a <= 0, a + b <= 0: b is unbounded alone (lower a), but not once the pivot a is fixed; (-1, +1) is the symmetry."""
     a = uq.analyse(_lp([A, B], [({A: 1}, 0), ({A: 1, B: 1}, 0)]))
-    assert a.order_independent and [str(v) for v in a.pivots] == ["mu[a]"] and a.determined == [A]
+    assert a.has_no_tradeoffs and [str(v) for v in a.pivots] == ["mu[a]"] and a.determined == [A]
     (g,) = a.gauge
     assert g.pivot == A and g.direction == {A: -1, B: 1}
     assert sc.verify_uniqueness(a.certificate) == []
@@ -448,7 +500,7 @@ def test_a_chain_is_a_gauge():
 def test_a_bounded_tradeoff_is_a_choice():
     """a + b <= 1, a <= 1, b <= 1: b reaches 1 by lowering a, and nothing is a symmetry (a + b changes): a choice."""
     a = uq.analyse(_lp([A, B], [({A: 1, B: 1}, 1), ({A: 1}, 1), ({B: 1}, 1), ({A: -1}, 1), ({B: -1}, 1)]))
-    assert not a.order_independent and a.gauge == []
+    assert not a.has_no_tradeoffs and a.gauge == []
     (t,) = a.tradeoffs
     assert (t.objective, t.partner, t.engine, t.gain) == (A, B, 1, 1)
     assert t.alternative[B] == 1 and t.alternative[A] < t.engine        # any point of S where b rises costs a something
@@ -477,7 +529,7 @@ def test_a_pivot_determined_both_ways_is_rigid():
     """a <= 0 and -a <= 0 pin a; a + b <= 0 then determines b: a is rigid wherever it is a pivot (b alone is bounded
     too, so there may be no pivot at all)."""
     a = uq.analyse(_lp([A, B], [({A: 1}, 0), ({A: -1}, 0), ({A: 1, B: 1}, 0)]))
-    assert a.order_independent and a.gauge == [] and a.pivots == []
+    assert a.has_no_tradeoffs and a.gauge == [] and a.pivots == []
     assert sc.verify_uniqueness(a.certificate) == []
 
 
@@ -498,7 +550,7 @@ def test_a_forced_violation_is_held_to_its_level():
     call = _lp([B], [({B: 1}, -1)], [forced])
     cert = sc.certify(call, "lp")
     assert cert.levels == [-1] and sc.verify(cert) == []
-    assert uq.analyse(call, cert).order_independent
+    assert uq.analyse(call, cert).has_no_tradeoffs
 
 
 def test_a_violation_is_per_desideratum():
@@ -527,7 +579,7 @@ def test_report_reruns_the_derivations_solves(name):
     d = certificates(name)[1]
     calls = sc.capture(lambda: solve.derive(d.graph, d.assumptions, *d.derived_with))
     report = uq.report(d)
-    assert len(report.solves) == len(calls) and report.determined
+    assert len(report.solves) == len(calls) and report.has_no_choices
     for call, solved in zip(calls, report.solves):
         got = solved.call
         assert (got.variables, got.order, got.axis, got.pinned, got.solution) == \
