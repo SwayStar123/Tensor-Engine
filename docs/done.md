@@ -4,6 +4,32 @@
   coefficients without a regime switch. Gradient-coupled L2 follows the force-over-parameter scale; the external
   exact-log product identity has explicit positivity and log-mass hypotheses.
 
+- **P0.6 JUPITER bundle (2026-10-22).** `experiments/p06_jupiter.py` packages the LoRA radius, HyperP drift (with
+  the `sphere_step_rank` probe and a spectral-normalisation counterfactual), DeepSeek-V4 transfer and mHC grown-gate
+  coherence (`mhc_grown_coherence`) runs as sharded, resumable task lists for the release harness; collect validates
+  shards and evaluates the pre-registered criteria (commits 27da0da4, 47a65256). Not yet run.
+
+- **P0.5 bounded smooth-map backward series** (2026-10-22): smooth primitive VJPs expand through Taylor degree eight;
+  larger required degrees fail explicitly, and the normaliser radial path retains its closed-form identity.
+
+- **P0.9 MLA QK-Clip (2026-10-22).** A minimal decoupled-RoPE replica executes QK-Clip through `EngineOptimizer`: the
+  graph-derived plan applies sqrt(eta) to the per-head NoPE query/key, eta to the RoPE query, and leaves the shared
+  RoPE key unchanged. Malformed or conflicting decompositions reject; identical parameter actions coalesce.
+
+- **P0.10.8 capture laws and routed expert probes (2026-10-22).** Capture propagation now follows Sinkhorn and
+  key-mask execution and conditionally follows delta-rule reads, routing, learned pooling and products under one
+  explicit joint-independence law. Muon capture probes measure each expert only on its executed routed tokens.
+
+- **P0.10.3 attention extent safeguards (2026-10-22).** First-step propagation preserves and validates position extents
+  when backward paths merge, use-pair averaging follows each tensor's extent, and traced fixed masks reject empty query
+  rows; unsupported source-axis covariance laws still reject explicitly.
+
+- **P0.10.3 functional GQA (2026-10-22).** SDPA supports grouped-query broadcasting and node-named frontend errors.
+
+- **P0.10.5 target scales (2026-10-22).** Traced application methods take one absolute target-value mapping for every
+  scaling axis, including batch and tokens; they derive ratios from recorded trace bases and reject missing or unknown
+  axes.
+
 - **P0.10.10 concrete CompleteP comparison (2026-10-22).** Checked concrete-shape traces compare α = ½ and α = 1
   coefficients with fixed $d_\text{head}=64$, growing head count, FFN width $4N$, and executable $L^{-\alpha}$
   residual factors; lowering the width-varying per-head ALiBi table remains open.
@@ -18,6 +44,10 @@
 
 - **TP represented-prefix truncation (2026-10-22).** Relative n^-1/2 CLT truncations retain every larger represented
   correction, and optimizer transforms preserve the shift provenance they consume; unrepresented terms remain open.
+
+- **P0.9 centered backward rules (2026-10-22).** Fixed affine Jacobians pass the centered cotangent; parameter-affine
+  rules also include their parameter deviation, with lerp preserving the cancellation in `(1 - w)g`. Feature
+  reductions annihilate a reduced copy axis; RoPE tightens only axes distinct from its rotary dimension.
 
 - **P0.5 mHC executed Sinkhorn bounds (2026-10-15, PR #22).** The engine carries simultaneous-axis Sinkhorn copy
   symmetry, derives and exports its inverse-composed-depth epsilon, and uses either that exponent or the
@@ -228,6 +258,8 @@
 - **Frontier AttnRes later-step harness (2026-10-11).** Added selected-step conformance measurement and a paired,
   three-seed finite-depth null. The calibrated runs remain open because they exceed the available CPU budget; the
   earlier uncalibrated counts are not conclusions and the detector lacks a measured power control.
+
+- **P0.5 TP follow-ups (2026-10-12).** Added asymptotic eps-dominated Adam steps; the TP limit rejects every sphere mode explicitly.
 
 - **P0.5 TP follow-ups (2026-10-12).** Added asymptotic eps-dominated Adam steps and explicit sphere rejection.
 
@@ -514,12 +546,18 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
     test modules (beba616).
   - Deferred items and follow-ups: todo P0.9.
 
+- **P0.9 LC1 leftovers (2026-10-22).** Removed 87 unused Lean declarations from the deferred program,
+  GELU/CDF, wave-1, T13 and T14 modules (-489 source lines); all affected importers rebuild.
+
 - **P0.9 maintenance follow-ups (2026-10-11).** Shared the behaviour/rulecheck op grid and pre-norm test scaffolding;
   finished the T2/S7 test cleanup; moved the model zoo into `tensor_engine.model_zoo`; centralized claim exports and
   Gaussian quadrature; moved transform execution onto transforms while preserving torch-free imports; and made
   manifold names `StrEnum`s with plain-string, weights-only-safe optimizer state.
 
 ## Verification and theory
+
+- **All-orders gauge-cone implication refuted in general** (P0.7.5, 2026-10-22).  An exact three-variable LP has a
+  finite lexicographic maximum outside the engine solution's certified one-sided gauge cone.  Shipped solves remain open.
 
 - **Cloud wave 2, theory and formalization results** (2026-10-04/05; findings entries "cloud task T8" ... "T12"):
   - **T8, uniqueness part 2** (P0.7.5; follow-ups remain in todo):
@@ -531,9 +569,9 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
     - the two implicit desiderata are constraints (`Assumptions.desiderata`, `tensor_engine/desiderata.py`; nondegenerate
       reads, non-lazy tensors; attainment read from `Claim.unattained`); `derive` reports undetermined objectives,
       gauge directions, degenerate, lazy and unmet tensors;
-    - Lean: x* is the lexicographic maximum over the rows plus desiderata for 11 certified derivations / 51 solves, every solve
-      order independent up to a certified gauge (58 directions), `pivots_first`, the orbit (`Uniqueness.Sound`,
-      `Solver.<Name>.unique`); the full quotient claim is NOT proved and its two-sided form is false;
+    - Lean: x* is the engine-order lexicographic maximum over the rows plus desiderata for 11 certified derivations / 51
+      solves; `pivots_first` and 58 one-sided gauge directions are certified (`Uniqueness.Sound`,
+      `Solver.<Name>.unique`); the all-orders claim remains open for shipped derivations;
     - alpha = 1 follows from non-laziness given the stated depth alignment (incoherent alignment gives 1/2);
     - the highspy port of `uniqueness.py`.
   - **T9, the propagation reading derived** (P0.7.1; remainders in todo):
@@ -724,6 +762,9 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   - `Derivation.noise_ratio` / `noise_target`.
 
   Findings 2026-10-03 "Dropout scaling derived".
+- **P0.9 fading drop-path limit (2026-10-22).** For a fixed batch and `-1/2 <= e < 0`, the TP limit keeps the
+  typical-path rescale at twice the fading noise-ratio exponent through forward and reverse mode; more-negative
+  exponents exceed the series window, and growing-coordinate masks remain rejected.
 - **Frozen and pretrained parameters** (2026-10-02):
   - `Param.trainable` / `Graph.freeze(pretrained=True | optimizer)`;
   - the frontend reads requires_grad and `trace(pretrained=...)`.

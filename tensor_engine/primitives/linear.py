@@ -272,7 +272,7 @@ class Linear(Primitive):
             return (Stat(0.0) if selects else mixed_gaussian(g, factor ** 2 * sigma ** 2 * rows * g.rms ** 2, fan_in),)
 
         def gradient(g):
-            uses = sc.uses(op)
+            uses = sc.uses(op, x)
             columns = sc.lookup_columns(op.inputs[0], uses, g) if selects else dense_columns(fan_in, uses, x)
             return GradientLaw(rows, columns, factor * ctx.multiplier(op), g, uses, True, None if selects else x, stored,
                                not selects, 0.0 if selects else sc.pair_correlation(x),
