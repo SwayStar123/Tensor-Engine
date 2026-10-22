@@ -780,8 +780,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       versus $\beta_1$ regime. Then derive its susceptibility and covariance-kernel limits; settle the executed Muon
       polynomial under a spectral condition (or give a degenerating-spectrum counterexample); prove the diffusion for
       $\kappa<1$, integrated-OU endpoint for $\kappa=1$, and homogenisation corrector; and consume validated response
-      declarations in the joint lr / beta engine rule with an executed-path regression. Parked 2026-10-22 after two
-      gpt-6-astra rounds produced only unproved sketches (Adam denominator bound, Muon spectral-gap exponents).
+      declarations in the joint lr / beta engine rule with an executed-path regression. Parked: the Adam denominator bound
+      and Muon spectral-gap condition remain unproved.
 
 12. **Test runtime follow-up.** Reduce the uncached rulecheck corpus build and witness replay further, then re-measure
     Windows `pytest -n 4` (no caching of mutable objects). Lean incremental cost is structural (parked 2026-10-13, branch
