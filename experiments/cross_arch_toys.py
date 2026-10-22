@@ -1,4 +1,4 @@
-"""Deterministic numerical checks for cross_arch_constants.md."""
+"""Deterministic numerical checks for cross_arch_constants.md and cross_arch_conversion.md."""
 from __future__ import annotations
 
 from functools import lru_cache
@@ -136,6 +136,99 @@ def gate_toy(c_g, per_decade=12):
                 pergroup_loss=pergroup_loss, bracketed=(a_bracketed, s_bracketed, c1_bracketed))
 
 
+def duration_alpha(alpha):
+    """alpha estimated from the dense group's optimum at T and 2T: c*_T ~ T^(-alpha/(alpha+1)) (an A-side sweep)."""
+    c1, c2 = best(alpha)[0], CS[risk(CS, alpha, T=2 * T_QUAD).argmin()]
+    p = np.log(c1 / c2) / np.log(2)
+    return p / (1 - p)
+
+
+def exposure_conversion(alpha, frac):
+    """Regrets (exact risk) of the exposed group's zero-shot and converted base constants, the conversion using the
+    A-estimated alpha; the risk's argument is the effective rate c sqrt(B_g), so a base constant c maps to c sqrt(frac)."""
+    c_dense = best(alpha)[0]
+    rs = risk(CS, alpha, B=B_QUAD * frac)
+    opt = rs.min()
+    at = lambda rho: risk(np.array([rho]), alpha, B=B_QUAD * frac)[0]
+    converted = c_dense * np.sqrt(frac) * exposure_law(duration_alpha(alpha), frac)
+    return dict(zero_shot=at(c_dense * np.sqrt(frac)) - opt, converted=at(converted) - opt, optimum=opt)
+
+
+def gate_conversion(c_g):
+    """Gate toy: the additive sum rule c1 = cA - c_g (both groups move an output coordinate by E|.| = 0.8 per unit
+    constant: the matrix by E|x| through its aligned sign step, the gate by E|y1| at the fit) against the gated group's
+    own optimum at c2 = cA."""
+    cA = a_optimum()[0]
+    converted = max(cA - c_g, 1e-4)
+    c1, opt, bracketed = gated_optimum(c_g)
+    converted_loss = gate_loss(converted, cA, c_g, True)
+    return dict(cA=cA, converted=converted, c1=c1, bracketed=bracketed, optimum=opt, converted_loss=converted_loss,
+                zero_shot=gate_loss(cA, cA, c_g, True) - opt, converted_regret=converted_loss - opt)
+
+
+@lru_cache(maxsize=None)
+def adam_alpha():
+    """The Adam toy's alpha from the dense group's optimum at T = 400 and 800 (the A-side two-horizon sweep)."""
+    cA = a_optimum()[0]
+    c_long = log_search(lambda c: gate_losses(c, c, 0.0, False, T=800), cA / 8, cA, per_decade=8)[0]
+    p = np.log(cA / c_long) / np.log(2)
+    return float(p / (1 - p))
+
+
+def exposure_adam(f2, B=16):
+    """Adam toy with group 2 at exposure f2 (realised as round(f2 B) / B samples): zero-shot (cA), the conversion
+    cA f^(1/(alpha+1) - 1/2) with alpha from `adam_alpha`, and group 2's own optimum."""
+    cA = a_optimum()[0]
+    realised = round(f2 * B) / B
+    converted = cA * exposure_law(adam_alpha(), realised)
+    c2, opt, bracketed = log_search(lambda c: gate_losses(cA, c, 0.0, False, f2=realised), 0.005, 1.0, per_decade=8)
+    return dict(cA=cA, exposure=realised, converted=converted, c2=c2, bracketed=bracketed,
+                zero_shot=gate_loss(cA, cA, 0.0, False, f2=realised) - opt,
+                converted_regret=gate_loss(cA, converted, 0.0, False, f2=realised) - opt)
+
+
+def lanczos_quadrature(matvec, v, k, breakdown=1e-10):
+    """Return Lanczos-Gauss nodes and weights for the spectral measure of v."""
+    q = [v / np.linalg.norm(v)]
+    a, b = [], []
+    scale = np.finfo(float).tiny
+    for j in range(k):
+        w = matvec(q[j])
+        scale = max(scale, np.linalg.norm(w))                   # Krylov action scale
+        a.append(q[j] @ w)
+        w = w - a[j] * q[j] - (b[j - 1] * q[j - 1] if j else 0)
+        w = w - np.stack(q).T @ (np.stack(q) @ w)
+        beta = np.linalg.norm(w)
+        if j == k - 1 or beta <= max(breakdown * scale, np.finfo(float).eps * scale):
+            break                                               # invariant subspace: stop before normalising
+        b.append(beta)
+        q.append(w / beta)
+    theta, y = np.linalg.eigh(np.diag(a) + np.diag(b, 1) + np.diag(b, -1))
+    return theta, (v @ v) * y[0] ** 2
+
+
+def spectral_probe(alpha=0.5, d=300, k=40, T=2000, noise_share=0.1, draws=64, seed=0):
+    """Relative error of exact-gradient and noisy Lanczos risk estimates (cross_arch_conversion.md section 3)."""
+    rng = np.random.default_rng(seed)
+    lam = np.exp(np.linspace(np.log(1e-4), 0.0, d))
+    w = alpha * lam ** alpha * (np.log(lam[1]) - np.log(lam[0]))                      # mu weights
+    Q = np.linalg.qr(rng.standard_normal((d, d)))[0]
+    H = Q @ np.diag(lam) @ Q.T
+    g0 = Q @ (lam * np.sqrt(2 * w / lam))                                              # (v_i . g0)^2 = 2 lam_i w_i
+    c = best(alpha)[0] * T_QUAD / T                                                    # the same c T as the exact risk
+    f = lambda t: (1 - c * t) ** (2 * T) / (2 * t)
+    exact = w @ (1 - c * lam) ** (2 * T)
+    est = lambda v: (lambda th, wt: wt @ f(np.maximum(th, lam[0])))(*lanczos_quadrature(lambda x: H @ x, v, k))
+    s = np.sqrt(noise_share * (g0 @ g0) / d)
+    single, corrected = [], []
+    for _ in range(draws):
+        g1, g2 = g0 + s * rng.standard_normal(d), g0 + s * rng.standard_normal(d)
+        single.append(est(g1))
+        corrected.append(est(g1) - est((g1 - g2) / np.sqrt(2)))
+    return dict(noiseless=est(g0) / exact - 1, single=np.mean(single) / exact - 1, corrected=np.mean(corrected) / exact - 1,
+                corrected_sd=np.std(corrected) / exact)
+
+
 if __name__ == "__main__":
     for alpha in (0.5, 9 / 16, 1.0, 2.0):
         print(f"alpha={alpha:.4f}: " + "  ".join(
@@ -149,3 +242,17 @@ if __name__ == "__main__":
               f"(regret {r['zero_shot'] - r['pergroup_loss']:+.4f}); scalar s={r['scalar']:.2f} loss {r['scalar_loss']:.4f} "
               f"(regret {r['scalar_loss'] - r['pergroup_loss']:+.4f}); per-group ({r['pergroup'][0]:.4f}, {r['pergroup'][1]:.4f}) "
               f"loss {r['pergroup_loss']:.4f}; bracketed {r['bracketed']}")
+    print("alpha-hat from the dense two-horizon sweep:", {a: round(duration_alpha(a), 3) for a in (0.5, 1.0, 2.0)})
+    for alpha in (0.5, 2.0):
+        print(f"exposure conversion alpha={alpha}: " + "  ".join(
+            f"k/N={f:.4f}: converted/zero-shot regret {r['converted'] / r['zero_shot']:.5f}"
+            for f in (1 / 8, 1 / 32) for r in [exposure_conversion(alpha, f)]))
+    for c_g in (0.03, 0.1, 0.3):
+        r = gate_conversion(c_g)
+        print(f"gate conversion c_g={c_g}: converted c1 {r['converted']:.4f} loss {r['converted_loss']:.4f} vs optimum "
+              f"{r['c1']:.4f} loss {r['optimum']:.4f}; regret zero-shot {r['zero_shot']:.5f} converted {r['converted_regret']:.5f}")
+    for f2 in (0.25, 0.125):
+        r = exposure_adam(f2)
+        print(f"Adam toy alpha-hat {adam_alpha():.2f}; exposure {r['exposure']}: converted c2 {r['converted']:.4f} vs optimum "
+              f"{r['c2']:.4f} (bracketed {r['bracketed']}); regret zero-shot {r['zero_shot']:.5f} converted {r['converted_regret']:.5f}")
+    print("spectral probe:", {k: round(float(v), 4) for k, v in spectral_probe().items()})
