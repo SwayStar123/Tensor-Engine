@@ -28,4 +28,11 @@ def position_block_pairing_nnz_identity : Prop :=
     ((∑ i, ∑ r, |G i r|) - (∑ i, ∑ r, if G i r = 0 then (0 : ℝ) else 1) * ε) ^ 2 ≤
       (∑ k, ∑ i, δ k i ^ 2) * ∑ k, ∑ i, (∑ r, U i r * x k r) ^ 2
 
+/-- On the Paley--Zygmund large-sum event, damping no larger than the event threshold leaves at least one quarter of the squared Adam gain. This isolates the deterministic optimizer step from the still-open probabilistic fourth-moment estimate.
+    Used by: Adam coefficient of a gain whose gradient sums over a growing dimension such as heads; this is the pointwise step in the pending Paley--Zygmund expectation bound. -/
+def adam_gain_on_large_sum_identity : Prop :=
+  ∀ (S eps theta V : ℝ), 0 ≤ eps → 0 < theta → 0 < V →
+    eps ^ 2 ≤ theta * V → theta * V ≤ S ^ 2 →
+    (1 / 4 : ℝ) ≤ (S / (|S| + eps)) ^ 2
+
 end TensorEngine

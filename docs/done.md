@@ -1,4 +1,8 @@
 # Done
+- **P0.3 growing-sum Adam gain, pointwise step (2026-10-22).** Lean proves that on a positive
+  Paley–Zygmund threshold event, damping below the threshold leaves squared Adam gain at least `1/4`; the probability
+  and expectation bounds remain open.
+
 - **P0.3 position pairing, deterministic part (2026-10-22).** Lean proves the first-step damped-Adam block bound for
   a linear gradient summed over positions, with both dense and nonzero-entry epsilon charges; the Gaussian and
   Paley–Zygmund expectation bounds remain open. A CPU Monte Carlo check is numerical, not a proof.

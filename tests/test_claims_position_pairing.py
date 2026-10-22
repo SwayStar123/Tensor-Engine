@@ -4,7 +4,7 @@ from pathlib import Path
 
 import torch
 
-from tensor_engine.claims import POSITION_BLOCK_PAIRING, POSITION_BLOCK_PAIRING_NNZ
+from tensor_engine.claims import ADAM_GAIN_ON_LARGE_SUM, POSITION_BLOCK_PAIRING, POSITION_BLOCK_PAIRING_NNZ
 from tensor_engine.torch_precond import chain_direction
 
 
@@ -25,6 +25,15 @@ def test_position_pairing_claims_name_the_engine_reading_and_have_proofs():
     proof = (Path(__file__).parents[1] / "formal" / "TensorEngine" / "Proofs" / "PositionPairing.lean").read_text()
     assert "theorem position_block_pairing_identity_holds" in proof
     assert "theorem position_block_pairing_nnz_identity_holds" in proof
+    assert "growing dimension such as heads" in ADAM_GAIN_ON_LARGE_SUM.used_by
+    assert "theorem adam_gain_on_large_sum_identity_holds" in proof
+
+
+def test_large_sum_event_forces_adam_gain():
+    for total, eps, theta, variance in ((3.0, 1.0, 0.5, 4.0), (-2.0, 0.5, 0.25, 4.0)):
+        assert eps**2 <= theta * variance <= total**2
+        gain_sq = (total / (abs(total) + eps)) ** 2
+        assert gain_sq >= 0.25
 
 
 def test_deterministic_block_pairing_on_executed_elementwise_first_step():

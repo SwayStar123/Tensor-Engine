@@ -52,6 +52,21 @@ POSITION_BLOCK_PAIRING_NNZ = Claim(
 """,
 )
 
-CLAIMS = (POSITION_BLOCK_PAIRING, POSITION_BLOCK_PAIRING_NNZ)
+ADAM_GAIN_ON_LARGE_SUM = Claim(
+    name="adam_gain_on_large_sum",
+    used_by=("Adam coefficient of a gain whose gradient sums over a growing dimension such as heads; "
+             "this is the pointwise step in the pending Paley--Zygmund expectation bound"),
+    statement=("On the Paley--Zygmund large-sum event, damping no larger than the event threshold leaves at least "
+               "one quarter of the squared Adam gain. This isolates the deterministic optimizer step from the "
+               "still-open probabilistic fourth-moment estimate."),
+    terms=(),
+    lean_identity="""
+∀ (S eps theta V : ℝ), 0 ≤ eps → 0 < theta → 0 < V →
+  eps ^ 2 ≤ theta * V → theta * V ≤ S ^ 2 →
+  (1 / 4 : ℝ) ≤ (S / (|S| + eps)) ^ 2
+""",
+)
+
+CLAIMS = (POSITION_BLOCK_PAIRING, POSITION_BLOCK_PAIRING_NNZ, ADAM_GAIN_ON_LARGE_SUM)
 EXTRA_THEOREMS: tuple[str, ...] = ()
 __all__ = claim_exports(globals())

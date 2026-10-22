@@ -8,5 +8,6 @@ namespace TensorEngine
 
 #print axioms position_block_pairing_identity_holds
 #print axioms position_block_pairing_nnz_identity_holds
+#print axioms adam_gain_on_large_sum_identity_holds
 
 end TensorEngine

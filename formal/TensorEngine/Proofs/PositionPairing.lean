@@ -89,4 +89,22 @@ theorem position_block_pairing_nnz_identity_holds : position_block_pairing_nnz_i
       rw [hU]
       exact adam_pairing_nnz _ _ hε
 
+theorem adam_gain_on_large_sum_identity_holds : adam_gain_on_large_sum_identity := by
+  intro S eps theta V heps htheta hV heps2 hlarge
+  have hS2 : eps ^ 2 ≤ S ^ 2 := heps2.trans hlarge
+  have habs : eps ≤ |S| := by
+    nlinarith [sq_nonneg (eps - |S|), sq_abs S, abs_nonneg S]
+  have hden : |S| + eps ≤ 2 * |S| := by linarith
+  have hS : S ≠ 0 := by
+    intro h
+    subst S
+    have : 0 < theta * V := mul_pos htheta hV
+    nlinarith
+  have hdenpos : 0 < |S| + eps := add_pos_of_pos_of_nonneg (abs_pos.mpr hS) heps
+  rw [div_pow]
+  have hsquare : (|S| + eps) ^ 2 ≤ 4 * S ^ 2 := by
+    nlinarith [sq_abs S, sq_nonneg (2 * |S| - (|S| + eps))]
+  rw [le_div_iff₀ (by positivity : 0 < (|S| + eps) ^ 2)]
+  nlinarith
+
 end TensorEngine
