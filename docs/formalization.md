@@ -746,8 +746,9 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
 - [x] Yang form of the Ż coefficients for any number of correlated uses: dual directions, back substitution,
   Σ_t c*_tk dir_t = Σ_j a_j x̃^j(Z) pointwise, a_j = E[∂res_k/∂Ẑ_j] (`netsor_yang_zdot`)
 - [ ] Open: products of two unbounded G-vars in NETSOR⊤+ without rank stability; TailUI (below) for programs that are
-  not rank stable (degree ≥ 2 tests of h2_t, δh2_t in Adam; round 4, `stable_degree`); the initial-weight law in network form (U, v from the program's arrays have iid N(0, 1) entries) is
-  not restated for any MLP instance (SGD, Adam, Muon, relu); almost-sure convergence; non-Gaussian weights
+  not rank stable (degree ≥ 2 tests of h2_t, δh2_t in Adam; round 4, `stable_degree`); the initial-weight law in
+  network form is proved for finite-step SGD (`netsor_mlp_t_steps_network_law`), while Adam, Muon, ReLU SGD, and
+  Adam+ReLU momentum remain; almost-sure convergence; non-Gaussian weights
 - [x] Stage 4 (training), one-hidden-layer network, fixed input dimension d (`claims/programs.py` training_*): exact
   finite-n steps on the executed ops; one μP SGD step: output and feature change converge in probability to the TP4
   limit (Gaussian (Z^h, Z^h̄) with the input Gram, Z^v independent; also for any Gaussian law with that mean and
@@ -828,7 +829,7 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   (V = 0: strictly increasing); Fubini and a finite union. Numerically (limit row map, β1 = 0.9): 4-9% of inactive rows
   still move each step, the case the β1 = 0 proof could not cover. Not covered: ε → 0, β1 = 1, batches > 1, the link to
   autograd at the kink, the initial-weight law
-- Open: initial-weight law in network form
+- [x] The iid-Gaussian network initial-weight law and convergence transport for finite-step SGD
 
 ## L4 — Adam on n×n matrices (TP IVb; `claims/adam_limit.py`)
 - [x] The shipped Adam update of a gradient history is bounded and globally Lipschitz in it (0 < β2 < 1, ε > 0; no
@@ -858,7 +859,8 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   degree-one empirical averages converge to the distinct-batch expectation (`adam_batch_tanh_repeated_avg`). Unequal
   weights, dependent distinct inputs and B > d remain open.
 - [x] Round 4, relu with Adam: `claims/adam_relu.py` (L4 — non-smooth activations, above)
-- Open: initial-weight law in network form; ε → 0; that the limit moves (checked numerically)
+- Open: iid-network-law corollary; ε → 0; that the limit moves
+  (checked numerically)
 
 ## L4 — Muon (`claims/muon_limit.py`)
 - [x] Newton–Schulz on A C Bᵀ stays A R Bᵀ with R computed from the Gram moments only (`muon_orthogonalise_core`)
@@ -882,7 +884,7 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   for every shape / step count / eps ≥ 0; after ≥ 5 steps the band lower bound (17/25)² #{normalised singular values ≥ 7/2500}; exact trace
   identity Σ_j φ^k(d_j). Closes "rank-capped Muon" for the finite-size action / entry scale; the Tensor Programs regime is
   `muon_batch_limit`'s (w+1)B columns.
-- Open: initial-weight law in network form (U and v take SGD steps here)
+- Open: iid-network-law corollary (U and v take SGD steps here)
 
 ## L4 — rates (`claims/rates.py`)
 - [x] MLP at init, one fixed input, Lipschitz φ (relu, tanh, gelu, ...), Gaussian weights, no biases:
@@ -936,7 +938,7 @@ network form is not restated (as for the MLP instances).
   late. Not covered: S → ∞ (the −keys reading assumes spread attention), trained embedding, Adam, several heads
 
 ## L4 — round 5: pre-norm blocks, several heads, a trained embedding
-Width-only limits as in round 4 (Gaussian init, executed ops, initial-weight law in network form not restated).
+Width-only limits as in round 4 (Gaussian initialization and executed ops; iid-network-law corollaries remain open).
 - [x] Pre-norm residual stream (`claims/prenorm_limit.py`; x_(l+1) = x_l + c W_l act(`Ops.rmsnormGain` γ,ε (x_l))/√n,
   readout ⟨v, x_L⟩/n, fixed scalar γ, c = c0 L^−α; μP unit gauge with η_W = η0 L^(2α−1), which is the engine's table for this
   graph, `test_engine_rules`):
