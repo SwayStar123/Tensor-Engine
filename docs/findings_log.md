@@ -3,6 +3,15 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-22 — Gain-cotangent conformance survives two initializations and three steps
+
+On the square-linear/readout GraphModel at widths 64--512 and four seeds, both $R_{ij}=\Theta(n^{-1})$ and a rescaled
+$R_{ij}=\Theta(n^{-1/2})$ initialization had 0--6.25% sign flips under an independent perturbation with 0.1 times the
+cotangent RMS, before training and after three shipped Adam steps.  Weighted-$\ell_1$ alignment was 0.51--0.73,
+above its 99% random-sign null (0.095--0.33).  A control concentrating the cotangent on the smallest normalized-input
+coordinate had 98.4--99.8% flips and alignment below 0.0067, so the detector rejects a broken premise.  These CPU
+measurements are finite-width evidence, not a proof of either open premise or a GPU transfer result.
+
 ## 2026-10-16 — mHC Sinkhorn reads are unknown under the copy-deviation rules
 
 With the mixing contracting the streams' deviation, the mixing-logit gate and bias carry no depth exponent, so the

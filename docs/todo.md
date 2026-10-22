@@ -688,10 +688,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
 
 11. **Paper-reference follow-ups** (2026-10-06). `docs/papers/` (56 source-anchored paper files) was built by
     comparing each paper with the files that cite it. Its 9b sections list where our files disagree; open items:
-    3. **Gain learning rate.** Independent-cotangent first-step theory checked (findings 2026-10-07). Open:
-       trained-cotangent anti-concentration and nonvanishing weighted-$\ell_1$ alignment after finitely many steps,
-       the $R_{ij}=\Theta(n^{-1/2})$ initialization, and a gain-only GPU transfer sweep.  Operator-size and rank bounds
-       do not imply the trained conditions; the $R_{ij}=\Theta(n^{-1})$ initialization is derived (findings 2026-10-15).
+    3. **Gain learning rate.** Open: prove the trained-cotangent and $R_{ij}=\Theta(n^{-1/2})$ premises; the shipped-path
+       CPU measurements are finite-width evidence only. Run the gain-only GPU transfer sweep on the reference machine.
     - **Post-filter SDE transfer validation.** Width-16 shipped-path ratios are descriptive only (findings 2026-10-11).
       Calibrate `_paired_log_effect` through enough complete independent 12-pair `_noise_with_decay_run` null
       experiments, freeze a justified margin before new seeds, and check longer common horizons.

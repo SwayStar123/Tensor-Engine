@@ -150,6 +150,69 @@ def _first_gain_step(model, gain, gradient, base_lr, base_eps):
     torch.testing.assert_close(step, expected, rtol=1e-12, atol=1e-14)
 
 
+def _gain_premise_draw(seed, readout_power, train_steps, widths=(64, 128, 256, 512)):
+    """Measure the gain-cotangent premise through the executed training path."""
+    graph, _ = _graph()
+    derivation = derive_for(graph, ADAM)
+    rules = parameterize(derivation, ADAM)
+    generator = torch.Generator().manual_seed(seed)
+    measurements = []
+    for width in widths:
+        shape = Shape({"hidden": widths[0], "out": 4}, {"width": width / widths[0]}, {})
+        torch.manual_seed(seed * 1009 + width)
+        model = GraphModel(graph, derivation, rules, shape).double()
+        # The shipped rule is n^-1.  This multiplier also exercises the n^-1/2 case
+        # without replacing GraphModel's initializer or the optimizer path.
+        with torch.no_grad():
+            model.params["readout__0"].mul_((width / widths[0]) ** readout_power)
+        groups = param_groups(model, 0.03, 1e-12 / widths[0], optimizer=ADAM)
+        optimizer = EngineOptimizer(groups)
+        for step_index in range(train_steps):
+            optimizer.zero_grad()
+            x_train = torch.randn(4, 1, width, generator=generator, dtype=torch.double)
+            (logits,), _ = model(None, inputs={"x": x_train})
+            targets = torch.tensor([(seed + step_index + i) % 4 for i in range(4)])
+            F.cross_entropy(logits[:, 0], targets).backward()
+            optimizer.step()
+
+        optimizer.zero_grad()
+        x = torch.randn(1, 1, width, generator=generator, dtype=torch.double)
+        target = torch.tensor([(seed + train_steps + 1) % 4])
+        (logits,), recorded = model(None, record=True, retain_grad=True, inputs={"x": x})
+        F.cross_entropy(logits[:, 0], target).backward()
+        q = recorded["gain"][0].grad.detach().flatten()
+        xhat = recorded["gain"][0].detach().flatten()
+        gradient = q * xhat
+        noise = torch.randn(q.shape, generator=generator, dtype=q.dtype)
+        noise *= 0.1 * q.square().mean().sqrt() / noise.square().mean().sqrt()
+        flip_fraction = ((q + noise).sign() != q.sign()).double().mean().item()
+        alignment = gradient.abs().sum() / (q.norm() * xhat.norm())
+
+        null = []
+        for _ in range(128):
+            signs = torch.empty_like(gradient).bernoulli_(0.5, generator=generator).mul_(2).sub_(1)
+            null.append((gradient * signs).sum().abs() / (q.norm() * xhat.norm()))
+        null_cutoff = torch.stack(null).quantile(0.99).item()
+
+        # Concentrating q where the normalized activation is smallest breaks both
+        # coordinate anti-concentration and the weighted-l1 premise.
+        broken_q = torch.zeros_like(q)
+        broken_q[xhat.abs().argmin()] = q.norm()
+        broken_alignment = (broken_q * xhat).abs().sum() / (broken_q.norm() * xhat.norm())
+        broken_noise = noise * (broken_q.norm() / q.norm())
+        broken_flips = (
+            (broken_q + broken_noise).sign() != broken_q.sign()
+        ).double().mean().item()
+        measurements.append({
+            "flips": flip_fraction,
+            "alignment": alignment.item(),
+            "null_cutoff": null_cutoff,
+            "broken_flips": broken_flips,
+            "broken_alignment": broken_alignment.item(),
+        })
+    return measurements
+
+
 def _cross_entropy_draw(seed, *, train_steps=0, gain_lr=0.1, gain_lr_power=0.0,
                         widths=(64, 128, 256, 512)):
     graph, z_name = _graph()
@@ -365,3 +428,27 @@ def test_cross_entropy_gain_step_after_shipped_path_training():
     attenuated_slopes = np.array([draw[0]["linearization"] for draw in attenuated])
     with pytest.raises(AssertionError):
         _assert_exponent_ci(attenuated_slopes, 0.0, tolerance=0.4)
+
+
+@pytest.mark.slow
+def test_gain_cotangent_premise_for_both_readout_initializations_and_training():
+    configurations = [
+        _gain_premise_draw(seed, readout_power, train_steps)
+        for readout_power in (0.0, 0.5)
+        for train_steps in (0, 3)
+        for seed in range(4)
+    ]
+    for measurements in configurations:
+        flips = np.array([row["flips"] for row in measurements])
+        alignments = np.array([row["alignment"] for row in measurements])
+        cutoffs = np.array([row["null_cutoff"] for row in measurements])
+        gaussian_flip_null = np.arccos(1 / np.sqrt(1 + 0.1 ** 2)) / np.pi
+        assert np.max(np.abs(flips - gaussian_flip_null)) < 0.06
+        assert np.all(alignments > cutoffs)
+
+        # The same detector rejects a sparse cotangent constructed at each
+        # operating point, rather than merely accepting the measured samples.
+        broken_flips = np.array([row["broken_flips"] for row in measurements])
+        broken_alignments = np.array([row["broken_alignment"] for row in measurements])
+        assert broken_flips.min() > 0.95
+        assert np.all(broken_alignments < cutoffs)
