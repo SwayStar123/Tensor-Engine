@@ -15,6 +15,9 @@
 
 - **P0.3 init-positivity survey tool (2026-10-22).** The direction-aware survey shares the report classifier and the
   frontier suite's case matrix; it fails on unknown, excluded, or issue-bearing cases. The full audit remains open.
+
+- **P0.7.3 shared-weight diagnostic (2026-10-15).** Shared dense and lookup uses report joint and per-use P_eff with a
+  gradient-energy decomposition including κ_G, checked against autograd and a dense one-hot oracle.
 - **P0.6 JUPITER bundle (2026-10-22).** `experiments/p06_jupiter.py` packages the LoRA radius, HyperP drift (with
   the `sphere_step_rank` probe and a spectral-normalisation counterfactual), DeepSeek-V4 transfer and mHC grown-gate
   coherence (`mhc_grown_coherence`) runs as sharded, resumable task lists for the release harness; collect validates
