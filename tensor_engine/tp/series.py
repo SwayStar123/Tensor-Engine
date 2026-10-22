@@ -9,11 +9,11 @@ and use the same representation without particles.
 Orders: the leading term is the limit after dividing by r^lead; lower terms are kept down to
 ``WINDOW`` below the leading order (enough to see a change that is up to r^-1 smaller than the
 value). Smooth nonlinear maps normally expand to second order around their base point; callers that
-need every represented order request all contributing Taylor combinations. Fluctuation (CLT) corrections of moments, relative
-size r^-1/2, are *not* part of the Master Theorem limit and are not represented, with one exception: a
-moment whose LLN limit is exactly zero and whose output has fixed dimension (a LoRA's A x, a readout's
-logits) *is* its fluctuation, a Gaussian random variable of the limit, kept as a term (`bilinear`,
-``fluctuation``; `LimitModel(fluctuations=False)` drops it again).
+need every represented order request all contributing Taylor combinations. Fluctuation (CLT) corrections of nonzero
+moments, relative size r^-1/2, are not part of the Master Theorem limit and are dropped: they cannot change an exponent
+unless the LLN series cancels structurally, in which case the next exposed series order is used. A moment whose LLN
+limit is structurally zero instead *is* its fluctuation, one Gaussian variable per output coordinate whether that
+output dimension is fixed or growing (`bilinear`, ``fluctuation``; `LimitModel(fluctuations=False)` drops it again).
 
 Parity (Tensor Programs bookkeeping, used to find exact zeros): every init random object (a Gaussian
 matrix, a set of initial vectors) is a *source*; flipping its sign is a symmetry of the init
@@ -240,7 +240,8 @@ def bilinear(fn, a: Series, b: Series, shift=0, rescale: float = 1.0, moment: bo
     sign(u) sum_i |g_i| (the sign of u enters through a nonlinear function of the *product* g_i u, whose own parity the
     smooth rule makes mixed in g's sources). Only odd pairs get a fluctuation: for any other pair it is a relative
     r^-1/2 correction to a nonzero LLN term (not represented, see the module docstring). For an output of fixed
-    dimension (a LoRA's rank, a head's logits) it is the leading behaviour of the product."""
+    dimension it is the leading behaviour of that coordinate of the product. Growing output dimensions use the same
+    rule at every represented output coordinate."""
     out = Series()
     shift = Fraction(shift)
     along = along or (lambda parity: parity)

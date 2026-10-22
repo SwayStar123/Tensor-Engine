@@ -13,9 +13,10 @@ import pytest
 import torch
 
 from tensor_engine.provenance import source
+from tensor_engine.graph import Graph
 from tensor_engine.tp.series import Series, Term, bilinear
 from tensor_engine.tp.nulltest import Resolution, resolution_floor, threshold
-from tensor_engine.tp.tape import Layout, Tape
+from tensor_engine.tp.tape import Layout, Node, Tape
 
 
 def particles(n: int, seed: int) -> torch.Tensor:
@@ -61,6 +62,75 @@ def test_a_clt_fluctuation_is_a_global_constant_for_a_later_coordinatewise_momen
     later = bilinear(lambda g, x: g * x, fluct, Series.of(h, 0, source("T")))
     assert later.terms[Fraction(1, 2)].parity == source("T")
     assert bilinear(inner, later, Series.of(particles(n, 4), 0), moment=True).is_zero
+
+
+def test_a_growing_outputs_each_keep_their_zero_mean_moment_fluctuation():
+    """The moment rule is coordinatewise: growing the unsummed output does not turn off its CLT term."""
+    graph = Graph()
+    output = graph.dim("output", width=1)
+    summed = graph.dim("summed", width=1)
+    layout = Layout(graph, {"output": 2, "summed": 3}, virtual=8)
+    layout.add_source("S", (output, summed))
+    tape = Tape(layout, fluctuations=True)
+    shape = (layout.vsize(output), layout.vsize(summed))
+    a = torch.randn(shape, generator=torch.Generator().manual_seed(1), dtype=torch.float64)
+    b = torch.randn(shape, generator=torch.Generator().manual_seed(2), dtype=torch.float64)
+    left = Node(Series.of(a, 0, source("S")), (output, summed), shape)
+    right = Node(Series.of(b), (output, summed), shape)
+    result = tape.bilinear(lambda x, y: (x * y).sum(-1), left, right, (output,), moment=(summed,))
+    expected = (a * b).sum(-1) * math.sqrt(3 / layout.vsize(summed))
+    assert result.value.lead == Fraction(1, 2)
+    torch.testing.assert_close(result.value.coef(Fraction(1, 2)), expected)
+    without = Tape(layout, fluctuations=False).bilinear(
+        lambda x, y: (x * y).sum(-1), left, right, (output,), moment=(summed,))
+    assert without.value.is_zero
+
+
+def test_growing_output_finite_width_moments_have_the_coordinatewise_clt_slope():
+    """Explicit finite arrays at four widths follow the r^1/2 sum predicted above, not the r^1 LLN slope."""
+    widths = torch.tensor([32.0, 64.0, 128.0, 256.0], dtype=torch.float64)
+    observations = []
+    for seed in range(8):
+        rms_at_width = []
+        gen = torch.Generator().manual_seed(seed)
+        for width in widths.to(torch.int64):
+            n = int(width)
+            a = torch.randn(n, n, generator=gen, dtype=torch.float64)
+            b = torch.randn(n, n, generator=gen, dtype=torch.float64)
+            rms_at_width.append((a * b).sum(1).square().mean().sqrt())
+        y = torch.stack(rms_at_width).log()
+        x = widths.log()
+        observations.append(((x - x.mean()) @ (y - y.mean()) / (x - x.mean()).square().sum()).item())
+    slopes = torch.tensor(observations, dtype=torch.float64)
+    sem = slopes.std(unbiased=True).item() / math.sqrt(len(slopes))
+    assert abs(slopes.mean().item() - 0.5) < 4 * sem + 0.03
+    assert abs(slopes.mean().item() - 1.0) > 6 * sem
+    graph = Graph()
+    output = graph.dim("output", width=1)
+    summed = graph.dim("summed", width=1)
+    layout = Layout(graph, {"output": 1, "summed": 1}, virtual=32)
+    layout.add_source("S", (output, summed))
+    sample = torch.randn(32, 32, generator=torch.Generator().manual_seed(9), dtype=torch.float64)
+    left = Node(Series.of(sample, parity=source("S")), (output, summed), sample.shape)
+    right = Node(Series.of(torch.ones_like(sample)), (output, summed), sample.shape)
+    predicted = Tape(layout).bilinear(
+        lambda x, y: (x * y).sum(-1), left, right, (output,), moment=(summed,)).value.lead
+    assert predicted == Fraction(1, 2)
+
+
+def test_nonzero_moment_drops_its_own_correction_but_an_exposed_zero_mean_order_is_kept():
+    """A nonzero LLN coefficient fixes the exponent, while exact series cancellation exposes the next odd order."""
+    n = 64
+    even = Series.of(torch.ones(n, 1, dtype=torch.float64))
+    odd = Series.of(particles(n, 1), Fraction(-1, 2), source("S"))
+    value = bilinear(inner, even + odd, even, moment=True,
+                     fluctuation=(Fraction(-1, 2), 1 / math.sqrt(n)))
+    assert set(value.terms) == {Fraction(0), Fraction(-1)}
+    cancelled = (even + odd) - even
+    exposed = bilinear(inner, cancelled, even, moment=True,
+                       fluctuation=(Fraction(-1, 2), 1 / math.sqrt(n)))
+    assert exposed.lead == Fraction(-1)
+    torch.testing.assert_close(exposed.coef(-1), odd.coef(Fraction(-1, 2)).mean(0, keepdim=True) / math.sqrt(n))
 
 
 def test_a_map_even_in_one_input_keeps_the_parity_of_each_derivative():

@@ -3,6 +3,13 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-22 — Coordinatewise zero-LLN moment fluctuations
+
+A zero-LLN moment has an r^-1/2 CLT term at every output coordinate even when the number of outputs grows; suppressing
+that term for growing outputs loses its leading series order. A nonzero LLN moment's own relative correction cannot
+change the engine exponent. It remains deliberately dropped; exact cancellation is handled structurally by exposing
+the next input-series order rather than promoting Monte Carlo near-cancellation.
+
 ## 2026-10-16 — mHC Sinkhorn reads are unknown under the copy-deviation rules
 
 With the mixing contracting the streams' deviation, the mixing-logit gate and bias carry no depth exponent, so the
