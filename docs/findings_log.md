@@ -3,6 +3,14 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-22 — Frozen composite-scale rows can have several fixed points
+
+For $F(p)=\max(p,-1)$, freezing the row $p\le F$ maps a previous scale $k$ to
+$\max(\min(k,0),-1)$, with fixed points $0$ and $-1$. The solver now retains the bound variable and requires it to
+attain one of its terms, so its certified case search selects the lexicographic maximum without an iteration start.
+This changes results only where a negative forward or trained-scale read previously needed the multi-term fallback.
+
+
 ## 2026-10-16 — mHC Sinkhorn reads are unknown under the copy-deviation rules
 
 With the mixing contracting the streams' deviation, the mixing-logit gate and bias carry no depth exponent, so the

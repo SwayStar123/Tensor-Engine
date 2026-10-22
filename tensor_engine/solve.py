@@ -276,6 +276,8 @@ class _LPContext(_Channels):
         self.rows: list[tuple[Affine, str]] = []   # each row means: expr <= 0
         self.disjunctions: list[Desideratum] = []  # the stability case splits of the exact minimums (`minimum`)
         self.minimums: dict[tuple, Affine] = {}
+        self.maxima: dict[Var, tuple[Affine, ...]] = {}
+        self.attained_maxima: set[Var] = set()
         # for the op being built: its operands (None outside its forward rule's first call), and the inputs its rule
         # reads against an O(1) scale of its own (`rules._regime`)
         self.operands: tuple[Tensor, ...] | None = None
@@ -311,26 +313,40 @@ class _LPContext(_Channels):
 
     def sound(self, expr):
         """``expr`` as an upper bound. A forward scale read negatively takes its exact affine form where every rule on
-        its path is single-term (`divisors`), else, as a trained scale does, the previous solve's (`derive` iterates to
-        the fixed point; the rows are `Frozen`); a change read negatively is an error. A forward scale read positively
-        is its ``exact`` affine form where given (`_build`'s exact-scale terms)."""
+        its path is single-term (`divisors`), or keeps its bound variable with a disjunction requiring one of the
+        bound's terms to attain it; otherwise an unrepresented bound uses the previous solution. A change read
+        negatively is an error. A forward scale read positively is its ``exact`` affine form where given (`_build`'s
+        exact-scale terms)."""
         if not isinstance(expr, Affine):
             return expr
         expr = self._known_reads(expr)
         return _substitute(expr, {v: self.exact[v.owner] for v, _ in expr.coeffs if v.kind == "F" and v.owner in self.exact})
 
     def _known_reads(self, expr: Affine) -> Affine:
-        """``expr`` with every forward or trained scale it reads negatively at its exact affine form or, where it has
-        none, the previous solve's forward scale."""
+        """Resolve negative forward/trained reads to exact affine forms or attained registered maxima; substitute the
+        previous solution only for unrepresented bounds."""
         negative = [v for v, c in expr.coeffs if c < 0 and _bound(v)]
         wrong = [v for v in negative if v.kind not in ("F", "T")]
         if wrong:
             raise DerivationError(f"a rule reads the change {wrong[0]} negatively; the LP has no lower bound for it")
         exact = {v: self.divisors[v.owner] for v in negative if v.kind == "F" and v.owner in self.divisors}
-        known = {v: self.known.get(v.owner, ONE) for v in negative if v not in exact}
+        for variable in negative:
+            if variable not in exact and variable in self.maxima:
+                self._attain_maximum(variable)
+        known = {v: self.known.get(v.owner, ONE) for v in negative
+                 if v not in exact and v not in self.maxima}
         self.used_known = self.used_known or bool(known)
         self.divided |= {v.owner for v in negative if v.owner in self.bounded}
         return _substitute(expr, {**exact, **known})
+
+    def _attain_maximum(self, variable: Var) -> None:
+        """Require an upper-bound variable to equal one of the terms it bounds."""
+        if variable in self.attained_maxima:
+            return
+        bound = Affine.var(variable)
+        self.disjunctions.append(Desideratum(
+            "stability", tuple(bound - term for term in self.maxima[variable]), f"exact maximum {variable}"))
+        self.attained_maxima.add(variable)
 
     def saturate(self, op: Op, x, cap):
         """min(x, cap), which is not linear: x where every feasible point has x <= cap (their difference is a
@@ -435,6 +451,7 @@ def _bound_var(ctx: _LPContext, terms: list, var: Var, target_why: str):
     for term in terms:
         ctx.le(term - v, ONE, f"term of {var}")
     ctx.le(v, ONE, target_why)
+    ctx.maxima[var] = tuple(Affine(term) if isinstance(term, Mono) else term for term in terms)
     return v
 
 
@@ -521,6 +538,8 @@ def _attained_change(op, xs, change, live, frozen, partial, update_ok, claims_ok
         return []
     scratch = _LPContext(a, known)
     scratch.divisors, scratch.minimums = ctx.divisors, dict(ctx.minimums)
+    scratch.maxima, scratch.attained_maxima = ctx.maxima, ctx.attained_maxima
+    scratch.disjunctions = ctx.disjunctions
     if exact is not None:
         scratch.exact = {t.name: exact[t] for t in op.inputs}
     inputs = {t: NO_CHANGE if t in partial else change[t] for t in op.inputs}
@@ -614,20 +633,19 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
         exact[out] = exact_terms[0] if len(exact_terms) == 1 else None
         if exact[out] is not None:
             ctx.divisors[out.name] = exact[out]
-        if out in graph.unit_tensors:
-            # "Exactly unit" is also a lower bound, which upper-bound variables cannot express.
-            # Use the exact expression when there is one, else the previous solve's exact scales.
-            if exact[out] is None:
-                fallback = rules.forward(op, [known.get(t.name, x) for t, x in zip(op.inputs, xs)], live.get(name), ctx)
-                if len(fallback) != 1:
-                    raise DerivationError(f"unit scale of {out.name} needs a single-term forward rule")
-                ctx.frozen = True               # built from the previous solve's scales
-                ctx.le(-fallback[0], ONE, f"{out.name} is exactly unit scale at init")
-                ctx.frozen = False
-            else:
-                ctx.le(-exact[out], ONE, f"{out.name} is exactly unit scale at init")
         ctx.frozen = forward_frozen
         fwd[out] = _bound_var(ctx, forward_terms, Var("F", out.name), f"{out.name} is O(1) at init")
+        if out in graph.unit_tensors:
+            # "Exactly unit" is also a lower bound, which upper-bound variables cannot express.
+            # Use the exact expression when there is one, else require the forward maximum to be attained.
+            if exact[out] is None:
+                variable = Var("F", out.name)
+                if variable not in ctx.maxima:
+                    raise DerivationError(f"unit scale of {out.name} has no forward terms")
+                ctx._attain_maximum(variable)
+                ctx.le(-fwd[out], ONE, f"{out.name} is exactly unit scale at init")
+            else:
+                ctx.le(-exact[out], ONE, f"{out.name} is exactly unit scale at init")
         ctx.frozen = ctx.used_known = False
         delta_before = len(used)
         terms = _delta_terms(op, xs, change, live.get(name), frozen.get(name), ctx)
@@ -679,6 +697,8 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
                 scratch = _LPContext(a, known)
                 scratch.exact = {t.name: exact[t] for t in op.inputs}
                 scratch.divisors, scratch.minimums = ctx.divisors, ctx.minimums
+                scratch.maxima, scratch.attained_maxima = ctx.maxima, ctx.attained_maxima
+                scratch.disjunctions = ctx.disjunctions
                 scratch.deviations = ctx.deviations
                 count = len(ctx.minimums)
                 at_exact = _delta_terms(op, xs, change, live.get(name), frozen.get(name), scratch)

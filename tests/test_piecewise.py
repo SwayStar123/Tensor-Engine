@@ -14,6 +14,7 @@ from tensor_engine.exponents import (ONE, Affine, Envelope, Var, _groups, _posit
                                         mono_min, witness)
 from tensor_engine.errors import DerivationError, ScaleTooComplex
 from tensor_engine.graph import along_scale
+from tensor_engine.lp import SearchCertificate, verify as verify_certificate
 from tensor_engine.model_zoo.models import dropout_stack, slow_stream
 from tensor_engine.primitives.route import moe_block
 from tensor_engine.rules import ParamScales
@@ -208,6 +209,54 @@ def test_a_divisor_with_an_exact_scale_is_read_exactly():
     assert not any(isinstance(why, solve.Frozen) for _, why in ctx.rows)
 
 
+def test_a_composite_scale_read_negatively_is_an_exact_maximum():
+    """A negative composite read adds an exact-max attainment split."""
+    ctx = _LPContext(Assumptions(), {"x": -N})
+    parameter = Affine.var(Var("sigma", "W"))
+    bound = solve._bound_var(ctx, [parameter, Affine(-N)], Var("F", "x"), "x is O(1)")
+    change = Affine.var(Var("Dshared", "x"))
+    assert ctx.sound(change - bound) == change - bound
+    assert not ctx.used_known
+    (attainment,) = ctx.disjunctions
+    assert set(attainment.alternatives) == {bound - parameter, bound + N}
+    assert all(not isinstance(why, solve.Frozen) for _, why in ctx.rows)
+
+
+def test_a_composite_forward_fixed_point_is_the_certified_maximum_from_every_start():
+    """The graph-level F(p) = max(p, -1) counterexample selects p = 0 from either former frozen-row start."""
+    g = Graph()
+    n = g.dim("n", width=1)
+    x = g.input("x", n)
+    h = g.bias(g.scale(x, -N, "small"), "b", zero_init=False)
+    g.loss(g.norm(h, "norm", gain=False))
+
+    derived = derive_for(g, ADAM)
+    assert derived.params["b"].sigma == ONE
+    public = [certificate for certificate in derived.certificates
+              if isinstance(certificate, SearchCertificate)
+              and "exact maximum F[b]" in certificate.disjunction_whys]
+    assert len(public) == 1
+    assert verify_certificate(public[0]) == []
+
+    assumptions = solve.resolve_assumptions(g, solve._for(g, ADAM, Assumptions()))
+    for start in (ONE, -N):
+        certificates, requests = [], []
+        certificate_token = solve._solve_certificates.set(certificates)
+        request_token = solve._branch_requests.set(requests)
+        try:
+            result = solve._solve(g, assumptions, (), {"b": start}, set(), {}, {}, frozenset())
+            searches = [solve._certify_branches(*request) for request in requests]
+        finally:
+            solve._branch_requests.reset(request_token)
+            solve._solve_certificates.reset(certificate_token)
+        assert result.params["b"].sigma == ONE
+        assert result.forward["b"] == ONE
+        exact = [certificate for certificate in searches
+                 if "exact maximum F[b]" in certificate.disjunction_whys]
+        assert len(exact) == 1
+        assert verify_certificate(exact[0]) == []
+
+
 def _routed_block(score_scale: Mono) -> Graph:
     g = Graph()
     vocab, d, ff = g.dim("vocab"), g.dim("d_model", width=1), g.dim("ff", width=1)
@@ -290,35 +339,42 @@ def test_derive_recovers_the_joint_rule_when_coupled_axes_are_solved():
     assert d.params["W_h"].mu == mono_min([Mono.of(width="-1/2"), Mono.of(positions="1/2", width=-1)])
 
 
-def test_noise_rows_built_from_the_previous_solve_are_frozen():
-    """A norm's noise term divides by its input's scale, read from the previous solve: its rows are `Frozen`."""
+def test_noise_rows_use_the_exact_trained_scale_maximum():
+    """A trained-scale maximum is exact and start-independent."""
     g = dropout_stack(1)
-    d = derive_for(g, ADAM)
-    known_reads = []
-    real = solve._noise_terms
-
-    def spy(op, xs, dxs, frozen, ctx, channel):
-        ctx.used_known = False
-        out = real(op, xs, dxs, frozen, ctx, channel)
-        if ctx.used_known:
-            known_reads.append(f"term of N{channel}[{op.output.name}]")
-        return out
-
-    solve._noise_terms = spy
-    try:
-        rows, *_ = solve._build(g, solve.resolve_assumptions(g, d.assumptions), dict(d.forward),
-                                {n for n, p in g.params.items() if p.zero_init}, {})
-    finally:
-        solve._noise_terms = real
-    built = [why for _, why in rows if why in known_reads]
-    assert known_reads and len(built) >= len(known_reads) and all(isinstance(why, solve.Frozen) for why in built)
+    public = [certificate for certificate in derive_for(g, ADAM).certificates
+              if isinstance(certificate, SearchCertificate)
+              and "exact maximum T[stream]" in certificate.disjunction_whys]
+    assert public and all(verify_certificate(certificate) == [] for certificate in public)
+    assumptions = solve.resolve_assumptions(g, solve._for(g, ADAM, Assumptions()))
+    results = []
+    for start in (ONE, -L):
+        certificates, requests = [], []
+        certificate_token = solve._solve_certificates.set(certificates)
+        request_token = solve._branch_requests.set(requests)
+        try:
+            result = solve._solve(g, assumptions, (), {"stream": start}, set(), {}, {}, frozenset({"stream"}))
+            searches = [solve._certify_branches(*request) for request in requests]
+        finally:
+            solve._branch_requests.reset(request_token)
+            solve._solve_certificates.reset(certificate_token)
+        results.append(result)
+        assert result.trained("stream") == ONE
+        assert result.trained("res") == ONE
+        assert result.delta["stream"] == ONE
+        assert result.noise["stream"] == L * Fraction(-1, 2)
+        assert result.noise["drop"] == ONE
+        assert (result.params["W_down"].sigma, result.params["W_down"].mu) == (N * Fraction(-1, 2), -N)
+        for axis in ("depth", "width"):
+            certificate = next(c for c in searches
+                               if c.weights == {axis: Fraction(1)}
+                               and "exact maximum T[stream]" in c.disjunction_whys)
+            assert verify_certificate(certificate) == []
+    assert results[0].forward == results[1].forward
 
 
 def test_a_stream_fixed_point_that_jumps_across_the_cone_is_reported_not_iterated():
-    """slow_stream's change climbs by width^1/8 depth^-1/2 per sweep until a norm caps it: above width = 4 depth it
-    reaches the cap, below it never moves. That fixed point is not continuous on the cone (no piecewise power law), so
-    the evaluation stops once only the cone's interior moves (every axis settled), says so, and does not derive
-    propagation shares from it."""
+    """An interior jump remains unsettled and suppresses propagation shares."""
     g, scales = slow_stream(-5)
     d = evaluate(g, scales)
     assert not d.settled
