@@ -87,6 +87,21 @@ def gaussian_matrix_small_ball_identity : Prop :=
       (volume {ω | theta * (∑ i, ∑ j, M i j ^ 2) ≤
         ∑ i, (AdamPositions.lin (M i) g ω) ^ 2}).toReal
 
+/-- On the explicit product probability space Omega1 x Omega2, let M be a measurable matrix-valued function of Omega1, let g on Omega2 have independent standard Gaussian coordinates, and let E be a measurable Omega1-event on which ||M||_F^2>0. For 0<=theta<1, the product probability of {w1 in E and theta||M(w1)||_F^2<=||M(w1)g(w2)||^2} is at least ofReal((1-theta)^2/3) times the probability of E. This is A2 without an abstract independence hypothesis: Fubini and the fixed-matrix small-ball theorem apply to every w1 in E. The intended `attention_init_law` is: q, k_0, ..., k_(K-1) are independent N(0,s^2 I_d), s>0; a is N(0,sigma^2 I_K) and independent of (q,k); and, for W_v, u is N(0,sigma_u^2 I_d) and independent of (q,k). At network initialisation q=W_q x_K and k_j=W_k x_j is exact conditional on orthonormal token inputs when the projection matrices have independent Gaussian rows. Treating distinct finite-width learned token vectors as orthonormal is only the width-limit reading. The identification a_j=<dO_h,v_j> has the stated independent Gaussian law only as a width-limit reading using W_v and W_o independent of W_q and W_k; it is not an exact finite-width consequence.
+    Used by: P0.3 W_q/W_k conditional Gaussian small-ball step on the explicit product law. -/
+def conditional_gaussian_matrix_small_ball_identity : Prop :=
+  ∀ {Omega1 Omega2 : Type*} [MeasureSpace Omega1] [MeasureSpace Omega2]
+    [IsProbabilityMeasure (volume : Measure Omega1)] [IsProbabilityMeasure (volume : Measure Omega2)]
+    (m d : ℕ) (M : Omega1 → Fin m → Fin d → ℝ) (g : Fin d → Omega2 → ℝ)
+    (E : Set Omega1) (theta : ℝ),
+    (∀ i j, StronglyMeasurable (fun w => M w i j)) →
+    AdamPositions.StdNoise g → (∀ j, StronglyMeasurable (g j)) → MeasurableSet E →
+    (∀ w ∈ E, 0 < ∑ i, ∑ j, M w i j ^ 2) → 0 ≤ theta → theta < 1 →
+    ENNReal.ofReal ((1 - theta) ^ 2 / 3) * volume E ≤
+      ((volume : Measure Omega1).prod (volume : Measure Omega2))
+        {w | w.1 ∈ E ∧ theta * (∑ i, ∑ j, M w.1 i j ^ 2) ≤
+          ∑ i, (AdamPositions.lin (M w.1 i) g w.2) ^ 2}
+
 /-- For the executed RMS-normalisation and contraction, gains bounded in absolute value by g_hi and eps_norm>=0 give |z|<=f*d*g_hi^2 when 0<=f. Therefore every unmasked executed causal-softmax entry is at least exp(-2*f*d*g_hi^2)/K. This is the score and probability-mass part of A1; the centred score-gradient energy bound remains open. The intended `attention_init_law` is: q, k_0, ..., k_(K-1) are independent N(0,s^2 I_d), s>0; a is N(0,sigma^2 I_K) and independent of (q,k); and, for W_v, u is N(0,sigma_u^2 I_d) and independent of (q,k). At network initialisation q=W_q x_K and k_j=W_k x_j is exact conditional on orthonormal token inputs when the projection matrices have independent Gaussian rows. Treating distinct finite-width learned token vectors as orthonormal is only the width-limit reading. The identification a_j=<dO_h,v_j> has the stated independent Gaussian law only as a width-limit reading using W_v and W_o independent of W_q and W_k; it is not an exact finite-width consequence.
     Used by: P0.3 deterministic bounded-score and softmax-mass step. -/
 def attention_score_bound_identity : Prop :=

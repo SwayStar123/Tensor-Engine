@@ -298,6 +298,43 @@ theorem gaussian_matrix_small_ball_identity_holds : gaussian_matrix_small_ball_i
   simp only [Y, L, S] at hp ⊢
   nlinarith [sq_pos_of_pos hM]
 
+theorem conditional_gaussian_matrix_small_ball_identity_holds :
+    conditional_gaussian_matrix_small_ball_identity := by
+  intro Omega1 Omega2 _ _ _ _ m d M g E theta hMmeas hg hgmeas hE hpositive htheta htheta1
+  let S : Set (Omega1 × Omega2) := {w | w.1 ∈ E ∧
+    theta * (∑ i, ∑ j, M w.1 i j ^ 2) ≤ ∑ i, (lin (M w.1 i) g w.2) ^ 2}
+  have hMij : ∀ i j, Measurable (fun w : Omega1 × Omega2 => M w.1 i j) := fun i j =>
+    (hMmeas i j).measurable.comp measurable_fst
+  have hgj : ∀ j, Measurable (fun w : Omega1 × Omega2 => g j w.2) := fun j =>
+    (hgmeas j).measurable.comp measurable_snd
+  have hS : MeasurableSet S := by
+    apply (hE.preimage measurable_fst).inter
+    exact measurableSet_le
+      (measurable_const.mul (Finset.measurable_sum _ fun i _ =>
+        Finset.measurable_sum _ fun j _ => (hMij i j).pow_const 2))
+      (Finset.measurable_sum _ fun i _ =>
+        (Finset.measurable_sum _ fun j _ => (hMij i j).mul (hgj j)).pow_const 2)
+  rw [show ((volume : Measure Omega1).prod (volume : Measure Omega2)) S =
+      ∫⁻ w, (volume : Measure Omega2) (Prod.mk w ⁻¹' S) ∂(volume : Measure Omega1) by
+        exact Measure.prod_apply hS]
+  let c : ENNReal := ENNReal.ofReal ((1 - theta) ^ 2 / 3)
+  have hsection : ∀ w ∈ E, c ≤ (volume : Measure Omega2) (Prod.mk w ⁻¹' S) := by
+    intro w hw
+    have hp := gaussian_matrix_small_ball_identity_holds m d (M w) g theta hg hgmeas
+      (hpositive w hw) htheta htheta1
+    rw [ENNReal.ofReal_le_iff_le_toReal (by finiteness)]
+    simpa [c, S, hw] using hp
+  calc
+    c * volume E = ∫⁻ w, E.indicator (fun _ => c) w ∂(volume : Measure Omega1) := by
+      rw [lintegral_indicator hE]
+      simp [mul_comm]
+    _ ≤ ∫⁻ w, (volume : Measure Omega2) (Prod.mk w ⁻¹' S) ∂(volume : Measure Omega1) := by
+      apply lintegral_mono
+      intro w
+      by_cases hw : w ∈ E
+      · simpa [Set.indicator_of_mem hw] using hsection w hw
+      · simp [Set.indicator_of_notMem hw]
+
 theorem attention_score_bound_identity_holds : attention_score_bound_identity := by
   intro d q k gq gk eps f ghi hd heps hf hghi hgq hgk
   let qh := rmsnormGain eps gq q

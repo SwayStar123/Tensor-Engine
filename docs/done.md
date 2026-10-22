@@ -1,4 +1,6 @@
 # Done
+- **P0.3 conditional Gaussian small ball (2026-10-22).** Proved the fixed-matrix bound conditionally on an explicit product space and any measurable positive-matrix event; the W_q/W_k spread events remain open.
+
 - **P0.3 finite Paley--Zygmund (2026-10-22).** Proved the distribution-free inequality for finite probability
   masses by an event split and Cauchy--Schwarz; the general measure-space and conditional forms remain open.
 

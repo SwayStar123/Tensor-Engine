@@ -9,6 +9,7 @@ from tensor_engine.claims import (
     ATTENTION_SCORE_BOUND,
     ATTENTION_SINGLE_KEY_ZERO,
     ATTENTION_VALUE_BACKWARD_ENERGY,
+    CONDITIONAL_GAUSSIAN_MATRIX_SMALL_BALL,
     GAUSSIAN_MATRIX_FOURTH,
     GAUSSIAN_MATRIX_SMALL_BALL,
     GAUSSIAN_NORM_MOMENTS,
@@ -33,6 +34,7 @@ def test_attention_ball_claims_name_executed_ops_and_law() -> None:
             GAUSSIAN_NORM_SMALL_BALL,
             PALEY_ZYGMUND,
             PALEY_ZYGMUND_FINITE,
+            CONDITIONAL_GAUSSIAN_MATRIX_SMALL_BALL,
         )
     )
     for text in ("attention_init_law", "Ops.attendBackV", "causal softmax", "Ops.rmsnormGainVjp"):
@@ -46,6 +48,8 @@ def test_attention_ball_claims_name_executed_ops_and_law() -> None:
     assert "P(Y >= theta E[Y]) >= (1-theta)^2 E[Y]^2/E[Y^2]" in PALEY_ZYGMUND.statement
     assert "P(||Mg||^2 >= theta||M||_F^2) >= (1-theta)^2/3" in GAUSSIAN_MATRIX_SMALL_BALL.statement
     assert "P(||g||^2 >= theta*d) >= (1-theta)^2*d/(d+2)" in GAUSSIAN_NORM_SMALL_BALL.statement
+    assert "explicit product probability space Omega1 x Omega2" in CONDITIONAL_GAUSSIAN_MATRIX_SMALL_BALL.statement
+    assert "ofReal((1-theta)^2/3)" in CONDITIONAL_GAUSSIAN_MATRIX_SMALL_BALL.statement
     assert "|z|<=f*d*g_hi^2" in ATTENTION_SCORE_BOUND.statement
     assert "exp(-2*f*d*g_hi^2)/K" in ATTENTION_SCORE_BOUND.statement
 

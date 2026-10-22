@@ -184,6 +184,33 @@ GAUSSIAN_MATRIX_SMALL_BALL = Claim(
 """,
 )
 
+CONDITIONAL_GAUSSIAN_MATRIX_SMALL_BALL = Claim(
+    name="conditional_gaussian_matrix_small_ball",
+    used_by="P0.3 W_q/W_k conditional Gaussian small-ball step on the explicit product law",
+    statement=(
+        "On the explicit product probability space Omega1 x Omega2, let M be a measurable matrix-valued "
+        "function of Omega1, let g on Omega2 have independent standard Gaussian coordinates, and let E be a "
+        "measurable Omega1-event on which ||M||_F^2>0. For 0<=theta<1, the product probability of "
+        "{w1 in E and theta||M(w1)||_F^2<=||M(w1)g(w2)||^2} is at least "
+        "ofReal((1-theta)^2/3) times the probability of E. This is A2 without an abstract independence "
+        "hypothesis: Fubini and the fixed-matrix small-ball theorem apply to every w1 in E. " + _LAW
+    ),
+    terms=(),
+    lean_identity="""
+∀ {Omega1 Omega2 : Type*} [MeasureSpace Omega1] [MeasureSpace Omega2]
+  [IsProbabilityMeasure (volume : Measure Omega1)] [IsProbabilityMeasure (volume : Measure Omega2)]
+  (m d : ℕ) (M : Omega1 → Fin m → Fin d → ℝ) (g : Fin d → Omega2 → ℝ)
+  (E : Set Omega1) (theta : ℝ),
+  (∀ i j, StronglyMeasurable (fun w => M w i j)) →
+  AdamPositions.StdNoise g → (∀ j, StronglyMeasurable (g j)) → MeasurableSet E →
+  (∀ w ∈ E, 0 < ∑ i, ∑ j, M w i j ^ 2) → 0 ≤ theta → theta < 1 →
+  ENNReal.ofReal ((1 - theta) ^ 2 / 3) * volume E ≤
+    ((volume : Measure Omega1).prod (volume : Measure Omega2))
+      {w | w.1 ∈ E ∧ theta * (∑ i, ∑ j, M w.1 i j ^ 2) ≤
+        ∑ i, (AdamPositions.lin (M w.1 i) g w.2) ^ 2}
+""",
+)
+
 ATTENTION_SCORE_BOUND = Claim(
     name="attention_score_bound",
     used_by="P0.3 deterministic bounded-score and softmax-mass step",
@@ -204,6 +231,7 @@ ATTENTION_SCORE_BOUND = Claim(
 
 CLAIMS = (ATTENTION_VALUE_BACKWARD_ENERGY, ATTENTION_SINGLE_KEY_ZERO, ATTENTION_ONE_DIM_NORM_VJP_ZERO,
           GAUSSIAN_MATRIX_FOURTH, GAUSSIAN_NORM_MOMENTS, PALEY_ZYGMUND_FINITE, PALEY_ZYGMUND,
-          GAUSSIAN_NORM_SMALL_BALL, GAUSSIAN_MATRIX_SMALL_BALL, ATTENTION_SCORE_BOUND)
+          GAUSSIAN_NORM_SMALL_BALL, GAUSSIAN_MATRIX_SMALL_BALL,
+          CONDITIONAL_GAUSSIAN_MATRIX_SMALL_BALL, ATTENTION_SCORE_BOUND)
 EXTRA_THEOREMS: tuple[str, ...] = ()
 __all__ = claim_exports(globals())
