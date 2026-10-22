@@ -7,6 +7,8 @@
   when backward paths merge, use-pair averaging follows each tensor's extent, and traced fixed masks reject empty query
   rows; unsupported source-axis covariance laws still reject explicitly.
 
+- **P0.10.3 functional GQA (2026-10-22).** SDPA supports grouped-query broadcasting and node-named frontend errors.
+
 - **P0.10.10 concrete CompleteP comparison (2026-10-22).** Checked concrete-shape traces compare α = ½ and α = 1
   coefficients with fixed $d_\text{head}=64$, growing head count, FFN width $4N$, and executable $L^{-\alpha}$
   residual factors; lowering the width-varying per-head ALiBi table remains open.
@@ -233,6 +235,8 @@
   earlier uncalibrated counts are not conclusions and the detector lacks a measured power control.
 
 - **P0.5 TP follow-ups (2026-10-12).** Added asymptotic eps-dominated Adam steps; the TP limit rejects every sphere mode explicitly.
+
+- **P0.5 TP follow-ups (2026-10-12).** Added asymptotic eps-dominated Adam steps and explicit sphere rejection.
 
 - **P0.7.3 AdamPositions linear theorem** (2026-10-11): proved exact Gaussian first and second moments for the
   unbounded response G/ε. Its relative coherent term is 1/P_eff and its total scale is w/ε²; the latter has zero

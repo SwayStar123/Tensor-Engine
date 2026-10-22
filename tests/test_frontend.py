@@ -15,7 +15,7 @@ from tensor_engine.calculus import Orthogonal
 from experiments.models.vit import ViT
 from tensor_engine.frontend import (FrontendError, _Recorder, _build_check_graph, _check_graph,
                                     _is_interpolate_target, _is_pad_target, _parameter_operation, _symbolic_trace,
-                                    trace)
+                                    _validate_gqa_heads, trace)
 from tensor_engine.primitives.rope import rotary
 
 from tensor_engine.model_zoo.hdit import HDiT
@@ -2188,6 +2188,115 @@ def test_param_groups_and_init_apply_to_a_real_model():
 
 
 LLAMA_TOKENS = lambda m: (torch.randint(0, 64, (2, 32)),)  # noqa: E731
+
+
+@pytest.mark.parametrize(("query_heads", "kv_heads"), [(4, 1), (8, 2)])
+def test_sdpa_enable_gqa_executes_and_matches_explicit_repeat_interleave(query_heads, kv_heads):
+    class Block(nn.Module):
+        def __init__(self, width, explicit):
+            super().__init__()
+            self.query_heads = query_heads
+            self.kv_heads = kv_heads
+            self.head_dim = width // query_heads
+            self.explicit = explicit
+            self.q = nn.Linear(width, width, bias=False)
+            self.k = nn.Linear(width, kv_heads * self.head_dim, bias=False)
+            self.v = nn.Linear(width, kv_heads * self.head_dim, bias=False)
+            self.out = nn.Linear(width, width, bias=False)
+
+        def forward(self, x):
+            batch, positions, _ = x.shape
+            q = self.q(x).view(batch, positions, self.query_heads, self.head_dim).transpose(1, 2)
+            k = self.k(x).view(batch, positions, self.kv_heads, self.head_dim)
+            v = self.v(x).view(batch, positions, self.kv_heads, self.head_dim)
+            if self.explicit:
+                copies = self.query_heads // self.kv_heads
+                k = k.repeat_interleave(copies, dim=2)
+                v = v.repeat_interleave(copies, dim=2)
+            k = k.transpose(1, 2)
+            v = v.transpose(1, 2)
+            y = F.scaled_dot_product_attention(q, k, v, enable_gqa=not self.explicit)
+            return x + self.out(y.transpose(1, 2).reshape(batch, positions, -1))
+
+    class Model(nn.Module):
+        def __init__(self, width, depth, explicit):
+            super().__init__()
+            self.blocks = nn.ModuleList(Block(width, explicit) for _ in range(depth))
+
+        def forward(self, x):
+            for block in self.blocks:
+                x = block(x)
+            return x
+
+    example = lambda model: (torch.randn(2, 5, model.blocks[0].q.in_features),)  # noqa: E731
+    kwargs = {"widths": None, "layouts": {"x": "BTF"},
+              "axes": {"width": (256, 512), "depth": (1, 2)}}
+    fused = trace(lambda width, depth: Model(width, depth, False), example, **kwargs)
+    explicit = trace(lambda width, depth: Model(width, depth, True), example, **kwargs)
+    fused_rules = parameterize(derive(fused.graph), ADAM)
+    explicit_rules = parameterize(derive(explicit.graph), ADAM)
+    same_rules(fused_rules, explicit_rules)
+
+
+def test_sdpa_enable_gqa_broadcasts_unequal_key_value_ranks():
+    class Attention(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.width = width
+            self.gain = nn.Parameter(torch.ones(()))
+
+        def forward(self, q, k, v):
+            return F.scaled_dot_product_attention(q, k, v, enable_gqa=True) * self.gain
+
+    example = lambda model: (torch.randn(2, 4, 5, model.width),  # noqa: E731
+                             torch.randn(2, 1, 5, model.width),
+                             torch.randn(1, 5, model.width))
+    kwargs = {"widths": (8, 16), "layouts": {"q": "BFTF", "k": "BFTF", "v": "FTF"}}
+    trace(Attention, example, **kwargs)
+
+    q, k, v = example(Attention(8))
+    actual = F.scaled_dot_product_attention(q, k, v, enable_gqa=True)
+    expected = F.scaled_dot_product_attention(q, k.repeat_interleave(4, dim=-3),
+                                              v.repeat_interleave(4, dim=-3))
+    torch.testing.assert_close(actual, expected)
+
+
+def test_sdpa_enable_gqa_rejects_nondivisible_heads_with_named_error():
+    class Invalid(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+
+        def forward(self, q, k, v):
+            return F.scaled_dot_product_attention(q, k, v, enable_gqa=True)
+
+    example = lambda model: (torch.randn(2, 6, 5, 8), torch.randn(2, 4, 5, 8),  # noqa: E731
+                             torch.randn(2, 4, 5, 8))
+    with pytest.raises(FrontendError, match=(r"^scaled_dot_product_attention: scaled_dot_product_attention "
+                                             r"enable_gqa requires query heads divisible by key/value heads, "
+                                             r"got 6 and 4")):
+        trace(Invalid, example, (8, 16), {name: "BFTF" for name in ("q", "k", "v")})
+
+
+def test_gqa_head_validation_rejects_nondivisible_counts():
+    with pytest.raises(FrontendError) as error:
+        _validate_gqa_heads("fused_attention_1", 6, 4, 4)
+    assert str(error.value) == ("fused_attention_1: scaled_dot_product_attention enable_gqa requires query heads "
+                                "divisible by key/value heads, got 6 and 4")
+
+
+def test_graph_dimension_errors_name_the_traced_node():
+    class Mismatch(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.width = width
+
+        def forward(self, a, b, singleton):
+            return (a * b) * singleton
+
+    example = lambda model: (torch.randn(2, model.width), torch.randn(2, model.width),  # noqa: E731
+                             torch.randn(2, 1))
+    with pytest.raises(FrontendError, match=r"^mul_1: dims differ:"):
+        trace(Mismatch, example, (8, 16), {name: "BF" for name in ("a", "b", "singleton")})
 
 
 def test_llama_with_fixed_gqa_ratio_is_mup():

@@ -599,6 +599,13 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        attention need cross-position between-sequence covariance and source-axis loss/Jacobian transport, followed by
        executed numerical calibration and wrong-count detectors; appended key/value positions (position selection still
        raises), top-k selector covariance, and a static key axis of unknown size against a position-varying query;
+
+       reshapes, recorded reduction-layout guards, finite appended-attention position metadata, and SDPA
+       grouped-query key/value broadcasting are done
+       (P0.10.3; `docs/done.md`). Open: first-step constants of unequal-length cross-attention (the k/v projections'
+       gradients carry the source's use counts, but the statistics are tracked over the query positions; raises ValueError in `uses_of`), of appended key/value positions (position selection; raises), of
+       rectangular causal attention (keys beyond the queries; rejects) and of sliding-window (keymask) attention
+       (rejects), and a static key axis of unknown size against a position-varying query;
        position sums and maxima, feature maxima (winner-dependent backward and TP rules are missing),
        growing-count scaling rules outside feature reductions,
        exact tied-leading max-pool TP expansions, position-mean, spatial-pool and spatial-transform covariance-aware
