@@ -22,8 +22,6 @@ trained on that corpus, measured at init and after training.
 """
 from __future__ import annotations
 
-import glob
-import os
 import re
 from collections import Counter
 
@@ -34,9 +32,8 @@ from tensor_engine import ADAM, derive, parameterize
 from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
 from tensor_engine.model_zoo.models import deep_transformer
 from experiments.depth_alignment import BASE, BASE_DEPTH
+from experiments.tinystories import bytes_ as story_bytes, path as story_path, windows
 
-DATA = glob.glob(os.path.expanduser(
-    "~/.cache/huggingface/hub/datasets--roneneldan--TinyStories/snapshots/*/TinyStoriesV2-GPT4-valid.txt"))[0]
 TS = [16, 32, 64, 128, 256]
 CHECKPOINTS = (0, 300, 1500)
 
@@ -89,11 +86,6 @@ def data_statistics(name: str, data: np.ndarray) -> str:
 
 
 # ----- effective positions seen by gradients -------------------------------------------------
-
-def windows(data: np.ndarray, B: int, T: int, rng) -> torch.Tensor:
-    starts = rng.integers(0, len(data) - T - 1, B)
-    return torch.tensor(np.stack([data[s:s + T + 1] for s in starts]), dtype=torch.long, device="cuda")
-
 
 def p_eff(g: torch.Tensor, x: torch.Tensor):
     """g: (B, T, d_out), x: (B, T, d_in) -> (within-sequence P_eff/T, geometric mean over
@@ -149,8 +141,8 @@ def run_corpus(name: str, data: np.ndarray) -> list[str]:
 
 
 def main():
-    print(f"data: {DATA}\n")
-    sources = corpora(open(DATA, "rb").read())
+    print(f"data: {story_path()}\n")
+    sources = corpora(story_bytes())
     for name, data in sources.items():
         print(data_statistics(name, data))
     print(f"\nP_eff / P within sequences for T = {TS} (1 = independent positions); P_eff ~ T^beta")
