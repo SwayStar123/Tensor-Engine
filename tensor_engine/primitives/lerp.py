@@ -14,6 +14,7 @@ from .base import Primitive
 
 class Lerp(Primitive):
     kind = "lerp"
+    affine = True
     sums_operands = True
 
     claims = ("LERP_FORWARD", "LERP_DELTA", "LERP_BACKWARD", "GAIN_PARAM_GRADIENT")
@@ -44,6 +45,25 @@ class Lerp(Primitive):
         # to the end: claims.LERP_BACKWARD (g + sigma); to the start: dy (1 - w), at most max(g, g + sigma)
         (to_end,) = LERP_BACKWARD.exponent(g=g, sigma=p.sigma)
         return [g.max(to_end), to_end]
+
+    def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
+        """Centre ``(1 - w) g`` and ``w g`` without losing the cancellation in the first Jacobian."""
+        from .. import rules
+
+        grads = rules.backward(op, xs, g, p, factor, a)
+        centered = [{}, {}]
+        for i in range(2):
+            for axis in sym.axes[i]:
+                if axis not in sym.out_axes:
+                    centered[i][axis] = grads[i]
+                    continue
+                part = sym.centered.get(axis)
+                terms = [] if part is None else [rules.backward(op, xs, part, p, factor, a)[i]]
+                relative = sym.param_relative.get(axis)
+                if relative is not None:
+                    terms.append(grads[1] + relative)
+                centered[i][axis] = mono_max(terms) if terms else None
+        return grads, centered
 
     def param_activation(self, op, xs, a, factor=ONE):
         return rules._pick(GAIN_PARAM_GRADIENT.exponent(copies=rules._broadcast(op), x=xs[0].max(xs[1]), mean=ONE,

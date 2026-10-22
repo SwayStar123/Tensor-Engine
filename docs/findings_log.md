@@ -3,6 +3,15 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-22 — Copy-invariant Jacobians preserve centered-gradient scaling
+
+For a Jacobian shared by the slices of a copy axis, copy centering commutes with the input VJP; a per-copy parameter
+deviation supplies the additional first-order term. CPU probes over copy widths 16--256 measure this n^-1/2 centered
+VJP for RoPE on an axis distinct from its rotary dimension and for lerp with n^-1/2 copy-indexed weights, while the
+corresponding whole VJP stays constant. On the rotary axis the rotations vary between coordinates, so RoPE retains
+the whole-gradient bound. Random or input-dependent Jacobians remain conservative (`dropout`, `delta_rule`, `route`,
+`pool`, `depth_read`).
+
 ## 2026-10-16 — mHC Sinkhorn reads are unknown under the copy-deviation rules
 
 With the mixing contracting the streams' deviation, the mixing-logit gate and bias carry no depth exponent, so the
