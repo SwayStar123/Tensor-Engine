@@ -1,6 +1,8 @@
 # Done
 - **Release ladder automation (2026-10-22).** Stage 2/3 now advance idempotently through their dependent sweeps,
   stop on failed or missing runs, gate MEDIUM on explicit approval, and preprocess through the module environment.
+- **Stage 1b micro-batch calibration (2026-10-22).** Bench runs try three estimated micro-batches per release shape;
+  collection selects the largest run finishing below 88 GB for later sweep generation. Hardware results are unverified.
 
 - **Release-run harness (2026-10-22).** Added deterministic preprocessing and resume, exact model-sized scheduling,
   memory-planned micro-batches, validation-stage collection and sweep analysis; it remains unvalidated until Stage 1.

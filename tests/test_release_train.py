@@ -225,6 +225,37 @@ def test_finished_run_is_idempotent(tmp_path, monkeypatch):
     assert log.read_bytes() == before
 
 
+@pytest.mark.parametrize("stage,handled", [("bench", True), ("W", False)])
+def test_training_oom_is_only_handled_for_bench(
+    tmp_path, monkeypatch, stage, handled
+):
+    monkeypatch.setenv("RELEASE_ROOT", str(tmp_path))
+    _write_data(tmp_path)
+    cfg, path = _tiny_config(
+        tmp_path,
+        f"oom-{stage}",
+        arm="sp",
+        stage=stage,
+        bench=handled,
+        planned_stage="W" if handled else None,
+        eval_every=0,
+    )
+
+    def oom(_model, _inputs):
+        raise torch.OutOfMemoryError("synthetic training OOM")
+
+    monkeypatch.setattr(Llama, "forward", oom)
+    if not handled:
+        with pytest.raises(torch.OutOfMemoryError, match="synthetic training OOM"):
+            train_main(path)
+        assert not (tmp_path / "runs" / cfg.name / "final.json").exists()
+        return
+    assert train_main(path) == 0
+    final = json.loads((tmp_path / "runs" / cfg.name / "final.json").read_text())
+    assert final["finished"] is False
+    assert final["oom"] is True
+
+
 @pytest.mark.slow
 def test_mup_matches_sp_only_at_base_width(tmp_path, monkeypatch):
     monkeypatch.setenv("RELEASE_ROOT", str(tmp_path))

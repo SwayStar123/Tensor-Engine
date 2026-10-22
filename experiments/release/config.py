@@ -51,10 +51,11 @@ class RunConfig:
     gauge: str = "mup"
     role_lr: dict[str, float] | None = None
     bench: bool = False
+    planned_stage: str | None = None
 
     def __post_init__(self):
         choices = {
-            "stage": {"W", "L", "D", "P", "T", "smoke"},
+            "stage": {"W", "L", "D", "P", "T", "smoke", "bench"},
             "arch": {"llama", "deepseek"},
             "arm": {"sp", "mup", "engine"},
             "parallel": {"ddp", "fsdp"},
@@ -76,6 +77,12 @@ class RunConfig:
         )
         if self.arm != "engine" and (self.gauge != "mup" or self.role_lr):
             raise ValueError("gauge and role_lr are engine-arm controls")
+        if self.stage == "bench" and (
+            not self.bench or self.planned_stage not in {"W", "L", "P", "T"}
+        ):
+            raise ValueError("bench stage requires bench=true and a planned W/L/P/T stage")
+        if self.stage != "bench" and (self.bench or self.planned_stage is not None):
+            raise ValueError("bench controls require stage='bench'")
 
     @classmethod
     def load(cls, path) -> RunConfig:

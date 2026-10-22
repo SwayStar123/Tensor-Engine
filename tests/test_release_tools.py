@@ -157,7 +157,7 @@ def test_medium_target_resources_follow_time_and_parallel_rules():
     assert deepseek["parallel"] == "ddp"
 
 
-def test_bench_has_each_distinct_release_shape_once(tmp_path):
+def test_bench_has_three_micro_batches_per_release_shape(tmp_path):
     rows = sweep.generate("medium", "1b", "bench", tmp_path)
     identities = [
         tuple(row[key] for key in (
@@ -168,7 +168,14 @@ def test_bench_has_each_distinct_release_shape_once(tmp_path):
     ]
     assert len(identities) == len(set(identities))
     assert all(row["tokens"] == 60 * row["batch_seqs"] * row["seq"] for row in rows)
-    targets = {(row["arch"], row["width"], row["depth"]) for row in rows if row["stage"] == "T"}
+    shape = next(row for row in rows if row["planned_stage"] == "P" and row["arch"] == "llama")
+    estimate = sweep.base_config("medium", "P", "llama", "engine", shape["width"], shape["depth"], -8, 1)["micro_seqs"]
+    assert sorted(
+        row["micro_seqs"] for row in rows
+        if sweep.shape_key(row) == sweep.shape_key(shape)
+    ) == sorted(value for value in (estimate, estimate // 2, estimate // 4) if value >= 1)
+    assert all(row["stage"] == "bench" and f"micro{row['micro_seqs']}" in row["name"] for row in rows)
+    targets = {(row["arch"], row["width"], row["depth"]) for row in rows if row["planned_stage"] == "T"}
     assert targets == {("llama", 2048, 24), ("deepseek", 1536, 6)}
     assert (
         sweep.generate("small", "requeue", "requeue", tmp_path)[0]["name"]
@@ -372,10 +379,48 @@ def test_gate_1b2_pass_fail_and_missing(tmp_path):
         path for path in (tmp_path / "runs").glob("*/final.json")
         if json.loads(path.read_text()).get("bench")
     )
-    row = json.loads(path.read_text())
-    row["steps"] = 59
-    path.write_text(json.dumps(row))
+    victim = json.loads(path.read_text())
+    for candidate in (tmp_path / "runs").glob("*/final.json"):
+        row = json.loads(candidate.read_text())
+        if sweep.shape_key(row) == sweep.shape_key(victim):
+            row.update(finished=False, oom=True)
+            candidate.write_text(json.dumps(row))
     assert _gate_status("1b", tmp_path, "1b.2") == "FAIL"
+
+
+def test_collect_picks_largest_safe_micro_and_writes_calibration(tmp_path, monkeypatch):
+    _write_bench_matrix(tmp_path)
+    rows = list((tmp_path / "runs").glob("*/final.json"))
+    victim = json.loads(rows[0].read_text())
+    same_shape = []
+    for path in rows:
+        row = json.loads(path.read_text())
+        if sweep.shape_key(row) == sweep.shape_key(victim):
+            same_shape.append((path, row))
+    largest_path, largest = max(same_shape, key=lambda item: item[1]["micro_seqs"])
+    largest["max_mem_gb"] = 89.0
+    largest_path.write_text(json.dumps(largest))
+    monkeypatch.setattr(analyze, "plot_landscapes", lambda _rows, _output: None)
+    collect.collect("1b", tmp_path)
+    calibration = json.loads((tmp_path / "calibration" / "micro.json").read_text())
+    expected = max(row["micro_seqs"] for _, row in same_shape if row is not largest)
+    assert calibration[sweep.shape_key(victim)] == expected
+
+
+def test_sweep_consumes_calibration_and_rejects_missing_shape(tmp_path, monkeypatch):
+    monkeypatch.setenv("RELEASE_ROOT", str(tmp_path))
+    config = sweep.base_config("small", "W", "llama", "engine", 256, 8, -8, 1)
+    path = tmp_path / "calibration" / "micro.json"
+    path.parent.mkdir()
+    path.write_text(json.dumps({sweep.shape_key(config): 1}))
+    with pytest.raises(ValueError, match="lacks shape"):
+        sweep.generate("small", "W", "grid", tmp_path / "results")
+    path.write_text(json.dumps({
+        sweep.shape_key(row): 1
+        for row in sweep.generate("small", "1b", "bench", tmp_path / "results")
+    }))
+    rows = sweep.generate("small", "W", "grid", tmp_path / "results")
+    assert all(row["micro_seqs"] == 1 for row in rows)
 
 
 def test_gate_1b3_matching_and_mismatching_resume(tmp_path):

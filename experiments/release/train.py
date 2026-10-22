@@ -271,147 +271,163 @@ def main(path):
     latest_tokens_per_s = None
     max_mem = None
     last_ckpt = time.monotonic()
-    for step in range(start_step, steps):
-        scale = _schedule(step, steps, cfg.warmup_frac, cfg.final_lr_frac)
-        for group, initial in zip(optimizer.param_groups, initial_lrs):
-            group["lr"] = initial * scale
-        optimizer.zero_grad(set_to_none=True)
-        indices = order.global_batch(step, cfg.batch_seqs)
-        local_indices = Order.rank_slice(indices, rank, world)
-        digest = lambda values: hashlib.sha256(
-            np.asarray(values, dtype="<i8").tobytes()
-        ).hexdigest()  # noqa: E731
-        losses = []
-        indexer_losses = []
-        for micro in range(accumulation):
-            part = local_indices[micro * cfg.micro_seqs : (micro + 1) * cfg.micro_seqs]
-            inputs, targets = _batch(train, order, part, cfg.seq, device)
-            sync = (
-                model.no_sync()
-                if isinstance(model, torch.nn.parallel.DistributedDataParallel)
-                and micro + 1 < accumulation
-                else nullcontext()
-            )
-            with (
-                sync,
-                torch.autocast(
-                    "cuda", dtype=torch.bfloat16, enabled=device.type == "cuda"
-                ),
-            ):
-                logits = model(inputs)
-                loss = F.cross_entropy(logits.flatten(0, 1), targets.flatten())
-                indexer_loss = logits.new_zeros(())
-                for module in model.modules():
-                    if hasattr(module, "indexer_kl") and module.indexer_kl is not None:
-                        indexer_loss = indexer_loss + module.indexer_kl
-            ((loss + indexer_loss) / accumulation).backward()
-            losses.append(loss.detach())
-            indexer_losses.append(indexer_loss.detach())
-        mean_loss = torch.stack(losses).mean()
-        mean_indexer_loss = torch.stack(indexer_losses).mean()
-        if world > 1:
-            dist.all_reduce(mean_loss)
-            dist.all_reduce(mean_indexer_loss)
-            mean_loss /= world
-            mean_indexer_loss /= world
-        if not torch.isfinite(mean_loss):
-            diverged = step
-            break
-        grad_norm = torch.nn.utils.clip_grad_norm_(
-            model.parameters(), cfg.clip if cfg.clip is not None else float("inf")
-        )
-        optimizer.step()
-        now = time.monotonic()
-        if cfg.eval_every and (step + 1) % cfg.eval_every == 0:
-            val_loss, val_tokens = _evaluate(
-                model, val, cfg.seq, cfg.eval_tokens, cfg.micro_seqs, device, world
-            )
-            if rank == 0:
-                _log(
-                    log_path,
-                    {
-                        "kind": "eval",
-                        "step": step + 1,
-                        "split": "val",
-                        "loss": val_loss,
-                        "tokens": val_tokens,
-                    },
+    try:
+        for step in range(start_step, steps):
+            scale = _schedule(step, steps, cfg.warmup_frac, cfg.final_lr_frac)
+            for group, initial in zip(optimizer.param_groups, initial_lrs):
+                group["lr"] = initial * scale
+            optimizer.zero_grad(set_to_none=True)
+            indices = order.global_batch(step, cfg.batch_seqs)
+            local_indices = Order.rank_slice(indices, rank, world)
+            digest = lambda values: hashlib.sha256(
+                np.asarray(values, dtype="<i8").tobytes()
+            ).hexdigest()  # noqa: E731
+            losses = []
+            indexer_losses = []
+            for micro in range(accumulation):
+                part = local_indices[micro * cfg.micro_seqs : (micro + 1) * cfg.micro_seqs]
+                inputs, targets = _batch(train, order, part, cfg.seq, device)
+                sync = (
+                    model.no_sync()
+                    if isinstance(model, torch.nn.parallel.DistributedDataParallel)
+                    and micro + 1 < accumulation
+                    else nullcontext()
                 )
-        if step % 10 == 0 or step + 1 == steps:
-            max_mem = None
-            if device.type == "cuda":
-                peak = torch.tensor(torch.cuda.max_memory_allocated(device), device=device)
-                if world > 1:
-                    dist.all_reduce(peak, op=dist.ReduceOp.MAX)
-                max_mem = float(peak) / 2**30
-            latest_tokens_per_s = (step + 1 - start_step) * cfg.batch_seqs * cfg.seq / (now - started)
-        if rank == 0 and (step % 10 == 0 or step + 1 == steps):
-            seconds = now - started
-            _log(
-                log_path,
-                {
-                    "kind": "train",
-                    "step": step + 1,
-                    "tokens": (step + 1) * cfg.batch_seqs * cfg.seq,
-                    "loss": float(mean_loss),
-                    "indexer_loss": float(mean_indexer_loss),
-                    "lr_scale": scale,
-                    "grad_norm": float(grad_norm),
-                    "clipped": cfg.clip is not None and float(grad_norm) > cfg.clip,
-                    "seconds": seconds,
-                    "tokens_per_s": latest_tokens_per_s,
-                    "max_mem_gb": max_mem,
-                },
-            )
-        if rank == 0 and step < 3:
-            expected = [
-                digest(Order.rank_slice(indices, r, world)) for r in range(world)
-            ]
-            gathered = [None] * world
+                with (
+                    sync,
+                    torch.autocast(
+                        "cuda", dtype=torch.bfloat16, enabled=device.type == "cuda"
+                    ),
+                ):
+                    logits = model(inputs)
+                    loss = F.cross_entropy(logits.flatten(0, 1), targets.flatten())
+                    indexer_loss = logits.new_zeros(())
+                    for module in model.modules():
+                        if hasattr(module, "indexer_kl") and module.indexer_kl is not None:
+                            indexer_loss = indexer_loss + module.indexer_kl
+                ((loss + indexer_loss) / accumulation).backward()
+                losses.append(loss.detach())
+                indexer_losses.append(indexer_loss.detach())
+            mean_loss = torch.stack(losses).mean()
+            mean_indexer_loss = torch.stack(indexer_losses).mean()
             if world > 1:
-                dist.gather_object(digest(local_indices), gathered, dst=0)
-            else:
-                gathered = [digest(local_indices)]
-            if gathered != expected:
-                raise RuntimeError(
-                    f"data order mismatch at step {step}: {gathered} != {expected}"
-                )
-            _log(
-                log_path,
-                {"kind": "data", "step": step, "ranks": gathered, "expected": expected},
+                dist.all_reduce(mean_loss)
+                dist.all_reduce(mean_indexer_loss)
+                mean_loss /= world
+                mean_indexer_loss /= world
+            if not torch.isfinite(mean_loss):
+                diverged = step
+                break
+            grad_norm = torch.nn.utils.clip_grad_norm_(
+                model.parameters(), cfg.clip if cfg.clip is not None else float("inf")
             )
-        elif world > 1 and step < 3:
-            dist.gather_object(digest(local_indices), None, dst=0)
-        requested = (
-            (stop.exists() or signal_stop or cfg.stop_at_step == step + 1)
-            if rank == 0
-            else False
-        )
-        timed = (
-            cfg.ckpt_minutes > 0 and (now - last_ckpt) >= cfg.ckpt_minutes * 60
-            if rank == 0
-            else False
-        )
-        decision = 2 if requested else 1 if timed else 0
-        should_stop = torch.tensor(decision, device=device)
-        if world > 1:
-            dist.all_reduce(should_stop, op=dist.ReduceOp.MAX)
-        decision = int(should_stop)
-        if decision:
-            gpu_seconds = elapsed + (now - started) * world
-            _save(run / "ckpt", model, optimizer, step + 1, gpu_seconds, rank, world)
-            if rank == 0:
+            optimizer.step()
+            now = time.monotonic()
+            if cfg.eval_every and (step + 1) % cfg.eval_every == 0:
+                val_loss, val_tokens = _evaluate(
+                    model, val, cfg.seq, cfg.eval_tokens, cfg.micro_seqs, device, world
+                )
+                if rank == 0:
+                    _log(
+                        log_path,
+                        {
+                            "kind": "eval",
+                            "step": step + 1,
+                            "split": "val",
+                            "loss": val_loss,
+                            "tokens": val_tokens,
+                        },
+                    )
+            if step % 10 == 0 or step + 1 == steps:
+                max_mem = None
+                if device.type == "cuda":
+                    peak = torch.tensor(torch.cuda.max_memory_allocated(device), device=device)
+                    if world > 1:
+                        dist.all_reduce(peak, op=dist.ReduceOp.MAX)
+                    max_mem = float(peak) / 2**30
+                latest_tokens_per_s = (step + 1 - start_step) * cfg.batch_seqs * cfg.seq / (now - started)
+            if rank == 0 and (step % 10 == 0 or step + 1 == steps):
+                seconds = now - started
                 _log(
                     log_path,
                     {
-                        "kind": "ckpt",
+                        "kind": "train",
                         "step": step + 1,
-                        "reason": "stop" if decision == 2 else "timer",
+                        "tokens": (step + 1) * cfg.batch_seqs * cfg.seq,
+                        "loss": float(mean_loss),
+                        "indexer_loss": float(mean_indexer_loss),
+                        "lr_scale": scale,
+                        "grad_norm": float(grad_norm),
+                        "clipped": cfg.clip is not None and float(grad_norm) > cfg.clip,
+                        "seconds": seconds,
+                        "tokens_per_s": latest_tokens_per_s,
+                        "max_mem_gb": max_mem,
                     },
                 )
-            if decision == 2:
-                return 3
-            last_ckpt = now
+            if rank == 0 and step < 3:
+                expected = [
+                    digest(Order.rank_slice(indices, r, world)) for r in range(world)
+                ]
+                gathered = [None] * world
+                if world > 1:
+                    dist.gather_object(digest(local_indices), gathered, dst=0)
+                else:
+                    gathered = [digest(local_indices)]
+                if gathered != expected:
+                    raise RuntimeError(
+                        f"data order mismatch at step {step}: {gathered} != {expected}"
+                    )
+                _log(
+                    log_path,
+                    {"kind": "data", "step": step, "ranks": gathered, "expected": expected},
+                )
+            elif world > 1 and step < 3:
+                dist.gather_object(digest(local_indices), None, dst=0)
+            requested = (
+                (stop.exists() or signal_stop or cfg.stop_at_step == step + 1)
+                if rank == 0
+                else False
+            )
+            timed = (
+                cfg.ckpt_minutes > 0 and (now - last_ckpt) >= cfg.ckpt_minutes * 60
+                if rank == 0
+                else False
+            )
+            decision = 2 if requested else 1 if timed else 0
+            should_stop = torch.tensor(decision, device=device)
+            if world > 1:
+                dist.all_reduce(should_stop, op=dist.ReduceOp.MAX)
+            decision = int(should_stop)
+            if decision:
+                gpu_seconds = elapsed + (now - started) * world
+                _save(run / "ckpt", model, optimizer, step + 1, gpu_seconds, rank, world)
+                if rank == 0:
+                    _log(
+                        log_path,
+                        {
+                            "kind": "ckpt",
+                            "step": step + 1,
+                            "reason": "stop" if decision == 2 else "timer",
+                        },
+                    )
+                if decision == 2:
+                    return 3
+                last_ckpt = now
+    except torch.OutOfMemoryError:
+        if cfg.stage != "bench":
+            raise
+        if rank == 0:
+            final = {
+                key: getattr(cfg, key)
+                for key in (
+                    "name", "stage", "arch", "arm", "width", "depth",
+                    "experts", "batch_seqs", "micro_seqs", "nodes", "parallel",
+                    "act_ckpt", "log2_lr", "seed", "bench", "planned_stage",
+                )
+            }
+            final.update(finished=False, oom=True, steps=0)
+            (run / "final.json").write_text(json.dumps(final, indent=2) + "\n")
+        return 0
     gpu_seconds = elapsed + (time.monotonic() - started) * world
     if diverged is None:
         _save(run / "ckpt", model, optimizer, steps, gpu_seconds, rank, world)
@@ -465,6 +481,7 @@ def main(path):
                 "parallel",
                 "act_ckpt",
                 "bench",
+                "planned_stage",
             )
         }
         final.update(

@@ -208,6 +208,8 @@ shared by every variant. The optional target run costs one DeepSeek T run (33 GP
 
 ## Validation ladder (go / no-go before MEDIUM)
 
+On JUPITER, generate Stage 2 phases only after `collect --stage 1b` has written `calibration/micro.json`.
+
 Each gate has a numeric criterion, the reference it is checked against, and the action on failure. A failed gate
 stops the ladder until it is diagnosed. The fix and the re-run are logged below. No gate is loosened to pass.
 
@@ -233,7 +235,7 @@ stops the ladder until it is diagnosed. The fix and the re-run are logged below.
 | gate | criterion | on failure |
 |---|---|---|
 | 1b.1 environment | `check_env`: torch sees 4 GPUs, bf16, the flash SDPA backend, NCCL all-reduce across 2 nodes, torch.compile of one block of each model, and both engine traces at release sizes | switch to the Apptainer fallback |
-| 1b.2 throughput | exactly one distinct engine configuration across every Stage W / L / P / T shape runs 60 steps on its planned node count. Record measured tokens/s, MFU, and peak allocated memory; flag peaks above 90 GB, replace the assumed MFU with the measured one, and recompute the budget. For DeepSeek, also record sparse vs dense MoE throughput. | adjust micro-batch / act_ckpt / compile; report the revised budget |
+| 1b.2 throughput | each distinct engine configuration across every Stage W / L / P / T shape tries the estimated micro-batch and its two quarter-step reductions for 60 steps on its planned node count. Select the largest finishing at or below 88 GB; record its tokens/s, MFU, and peak allocated memory, replace the assumed MFU with the measured one, and recompute the budget. For DeepSeek, also record sparse vs dense MoE throughput. | adjust micro-batch / act_ckpt / compile; report the revised budget |
 | 1b.3 requeue | a 2-node run with `--time=00:20:00` and `--signal=B:USR1@300` checkpoints on the signal, requeues and resumes. The loss continues from the checkpointed step, and the step / token counters match. | fix the sbatch / trainer |
 | 1b.4 data order | across 2 nodes, every rank's batch indices equal the single-process global batch slice (the trainer's logged hashes) | fix data.py |
 

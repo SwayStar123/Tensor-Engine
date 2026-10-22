@@ -114,40 +114,42 @@ def _requeue(runs):
     return "PASS" if starts and trains and consistent else "FAIL"
 
 
-def _throughput(runs):
+def _bench_calibration(runs):
     bench = [row for row in runs if row.get("bench") is True]
     if not bench:
-        return "MISSING"
-    expected = {
-        tuple(config[key] for key in (
-            "arch", "width", "depth", "experts", "batch_seqs", "nodes",
-            "parallel", "micro_seqs", "act_ckpt",
-        ))
-        for config in sweep.generate("small", "1b", "bench", Path("/nonexistent"))
-    }
-    actual = {
-        tuple(r.get(key) for key in (
-            "arch", "width", "depth", "experts", "batch_seqs", "nodes",
-            "parallel", "micro_seqs", "act_ckpt",
-        )) for r in bench
-    }
-    valid = actual == expected and all(
-        r.get("finished") is True
-        and r.get("steps", 0) >= 60
-        and r.get("tokens_per_s", 0) > 0
-        and r.get("mfu", 0) > 0
-        and r.get("max_mem_gb") is not None
-        and r.get("max_mem_gb") <= 90
-        and (
-            r.get("arch") != "deepseek"
-            or (
-                r.get("sparse_tokens_per_s", 0) > 0
-                and r.get("dense_tokens_per_s", 0) > 0
+        return "MISSING", {}
+    expected_rows = sweep.generate("small", "1b", "bench", Path("/nonexistent"))
+    expected = {(sweep.shape_key(row), row["micro_seqs"]) for row in expected_rows}
+    actual = {(sweep.shape_key(row), row.get("micro_seqs")) for row in bench}
+    if actual != expected:
+        return "FAIL", {}
+    selected = {}
+    for key in {sweep.shape_key(row) for row in expected_rows}:
+        candidates = [
+            row for row in bench
+            if sweep.shape_key(row) == key
+            and row.get("finished") is True
+            and row.get("steps", 0) >= 60
+            and row.get("max_mem_gb") is not None
+            and row["max_mem_gb"] <= 88
+            and row.get("tokens_per_s", 0) > 0
+            and row.get("mfu", 0) > 0
+            and (
+                row.get("arch") != "deepseek"
+                or (
+                    row.get("sparse_tokens_per_s", 0) > 0
+                    and row.get("dense_tokens_per_s", 0) > 0
+                )
             )
-        )
-        for r in bench
-    )
-    return "PASS" if valid else "FAIL"
+        ]
+        if not candidates:
+            return "FAIL", {}
+        selected[key] = max(candidates, key=lambda row: row["micro_seqs"])
+    return "PASS", selected
+
+
+def _throughput(runs):
+    return _bench_calibration(runs)[0]
 
 
 def _data_order(runs):
@@ -399,23 +401,34 @@ def collect(stage, root):
     )
     if stage == "1b":
         benches = [row for row in analyze.load_runs(root) if row.get("bench") is True]
+        calibration_status, selected = _bench_calibration(benches)
+        if calibration_status == "PASS":
+            calibration = root / "calibration"
+            calibration.mkdir(parents=True, exist_ok=True)
+            (calibration / "micro.json").write_text(
+                json.dumps(
+                    {key: row["micro_seqs"] for key, row in sorted(selected.items())},
+                    indent=2,
+                    sort_keys=True,
+                ) + "\n"
+            )
         if benches:
             lines.extend((
                 "", "## Throughput shapes", "",
                 "| shape | tokens/s | MFU | max memory (GB) | estimated run GPU-hours |",
                 "|---|---:|---:|---:|---:|",
             ))
-            for row in sorted(benches, key=lambda item: (item["arch"], item["width"], item["depth"])):
+            for row in sorted(selected.values(), key=lambda item: (item["arch"], item["width"], item["depth"])):
                 memory = row.get("max_mem_gb")
                 flag = " ⚠ above 90 GB" if memory is not None and memory > 90 else ""
                 rate = row.get("tokens_per_s")
                 planned = sweep.base_config(
-                    "small", row["stage"], row["arch"], "engine",
+                    "small", row["planned_stage"], row["arch"], "engine",
                     row["width"], row["depth"], row["log2_lr"], row["seed"],
                 )
                 gpu_hours = planned["tokens"] * planned["nodes"] * 4 / rate / 3600 if rate else "missing"
                 lines.append(
-                    f"| {row['arch']} d{row['width']} L{row['depth']} | "
+                    f"| {row['arch']} d{row['width']} L{row['depth']} micro {row['micro_seqs']} | "
                     f"{rate or 'missing'} | {row.get('mfu', 'missing')} | "
                     f"{memory if memory is not None else 'null'}{flag} | {gpu_hours} |"
                 )

@@ -68,6 +68,22 @@ DEEPSEEK_DIMS = {
     "groups": 2,
 }
 
+SHAPE_FIELDS = (
+    "arch", "width", "depth", "experts", "batch_seqs", "nodes", "act_ckpt"
+)
+
+
+def shape_key(config):
+    return json.dumps([config[field] for field in SHAPE_FIELDS], separators=(",", ":"))
+
+
+def _calibration():
+    root = Path(
+        os.environ.get("RELEASE_ROOT", Path(__file__).parents[2] / "results/release")
+    )
+    path = root / "calibration" / "micro.json"
+    return path, json.loads(path.read_text()) if path.exists() else None
+
 
 def half_grid(center: float, points: int) -> list[float]:
     return [center + 0.5 * (i - points // 2) for i in range(points)]
@@ -223,6 +239,11 @@ def run_name(c):
         suffix += f"-{c['scan_role']}x{value:g}"
     if c.get("transfer_source"):
         suffix += f"-{c['transfer_source']}"
+    if c.get("bench"):
+        suffix += (
+            f"-e{c['experts']}-B{c['batch_seqs']}-n{c['nodes']}"
+            f"-ckpt{int(c['act_ckpt'])}-micro{c['micro_seqs']}"
+        )
     return f"{c['stage']}-{c['arch']}-{c['arm']}-d{c['width']}-L{c['depth']}-lr{c['log2_lr']:.1f}-s{c['seed']}{suffix}"
 
 
@@ -535,20 +556,27 @@ def generate(variant, stage, phase, results):
                                 "topk_decoder": 8,
                                 "groups": 2,
                             }
-                    identity = tuple(c[key] for key in (
-                        "arch", "width", "depth", "experts", "batch_seqs", "nodes",
-                        "parallel", "micro_seqs", "act_ckpt",
-                    ))
+                    identity = shape_key(c)
                     if identity not in seen:
                         seen.add(identity)
                         if phase == "bench":
-                            c.update(
-                                bench=True,
-                                tokens=60 * c["batch_seqs"] * c["seq"],
-                                eval_every=0,
-                                final_eval_tokens=c["batch_seqs"] * c["seq"],
-                            )
-                        configs.append(c)
+                            estimated = c["micro_seqs"]
+                            capacity = c["batch_seqs"] // (4 * c["nodes"])
+                            for micro in (estimated, estimated // 2, estimated // 4):
+                                if micro >= 1 and capacity % micro == 0:
+                                    candidate = dict(c)
+                                    candidate.update(
+                                        bench=True,
+                                        planned_stage=stage_name,
+                                        stage="bench",
+                                        micro_seqs=micro,
+                                        tokens=60 * c["batch_seqs"] * c["seq"],
+                                        eval_every=0,
+                                        final_eval_tokens=c["batch_seqs"] * c["seq"],
+                                    )
+                                    configs.append(candidate)
+                        else:
+                            configs.append(c)
     elif phase == "xglobal":
         for arch in ("llama", "deepseek"):
             w, d = PROTOCOL["proxy"][arch]
@@ -665,12 +693,24 @@ def generate(variant, stage, phase, results):
             configs.append(c)
     else:
         raise ValueError(f"unsupported phase {phase}")
+    calibration_path, calibration = _calibration()
     for index, c in enumerate(configs):
+        source = "estimate"
+        if phase not in ("smoke", "bench") and calibration is not None:
+            key = shape_key(c)
+            if key not in calibration:
+                raise ValueError(
+                    f"{calibration_path} lacks shape {key} required by {c['stage']} "
+                    f"{c['arch']} d{c['width']} L{c['depth']}"
+                )
+            c["micro_seqs"] = calibration[key]
+            source = str(calibration_path)
         c.setdefault("stop_at_step", None)
         c.setdefault("gauge", "mup")
         c.setdefault("role_lr", {})
         if not c["name"]:
             c["name"] = run_name(c)
+        print(f"{c['name'] or run_name(c)}: micro_seqs={c['micro_seqs']} ({source})")
         if phase == "gpuresume":
             mode = "det" if c["deterministic"] else "bf16"
             kind = "stop" if c["stop_at_step"] else "full"
