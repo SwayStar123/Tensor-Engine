@@ -596,9 +596,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        attained lower bound on the Sinkhorn logit-Jacobian to become nondegenerate (or a proof they vanish). Spectral
        route (`docs/research/spectral_view.md` §1, S4): at ε = 0 the forward Jacobian has the iteration-uniform
        pointwise lower bound (f/(4n))·Δ(dZ) (Δ the cross-ratio oscillation), an attained v − size only along families
-       with Δ(dZ) = Θ(‖dZ‖_∞); the K → ∞, ε = 0 limit map's gradient is R*(S ⊙ Π_S G), zero for cotangents in the
-       row + column constants; so the limit reads are decided by their downstream cotangents (a graph computation),
-       the finite-iteration reads additionally by the row-defect terms.
+       with Δ(dZ) = Θ(‖dZ‖_∞). Which downstream cotangents the finite or limit map's adjoint annihilates (the read's
+       nondegeneracy) is not treated there and stays open.
     2. **Conformance on the user's module: done.** See `docs/done.md`; fused attention intermediates remain
        unobservable, while depth is numerically covered by an observable residual stack.
     3. **Frontend reach.** The community-model corpus records trace outcomes.

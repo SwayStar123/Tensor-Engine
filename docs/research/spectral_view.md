@@ -18,7 +18,7 @@ log(softmax Z + ε): log M′ − log M − W_0 ∈ V, hence Δ(log M′ − log
 *Proof.* log R_ε(X′) − log R_ε(X) = (log X′ − log X) − log((r′_i + ε)/(r_i + ε))1ᵀ, a row constant; C_ε adds a column
 constant; the softmax subtracts a row constant. Induct over the steps. ∎ The exp(4^{r+1}v) log-ratio bound of
 `sinkhorn_executed` / `sinkhorn_column_defect_sensitivity` tracks the gauge part u1ᵀ + 1vᵀ, which carries no
-cross-ratio content. Checked: defect ≤ 2e-15 for K ∈ {1, 2, 5, 20, 200}, ε ∈ {0, 1e-6, 1e-2}.
+cross-ratio content. Checked: defect ≤ 3e-15 (pinned ceiling) for K ∈ {1, 2, 5, 20, 200}, ε ∈ {0, 1e-6, 1e-2}.
 The kernel of the finite map is *not* V: a row-constant logit shift gives zero response (softmax), a column-constant one
 does not (its potential response survives finitely many normalisations); only the K → ∞, ε = 0 limit DS(A) is invariant
 under both diagonal scalings.
@@ -63,15 +63,8 @@ lower bound, uniform in K. It yields the exponent v − size of `sinkhorn_step_d
 with Δ(dZ) = Θ(‖dZ‖_∞) (a family dZ_n = u_n1ᵀ + n^{−100}E has Δ > 0 at every n but no such exponent), and says nothing
 about directions in V (see the kernel remark under S1). Checked at K = 200 for the fixed checkerboard direction
 E = e_{00} + e_{11} − e_{01} − e_{10} (Δ(E) = 4): n·max|dM| / ((e^{−4H}/4)Δ(E)) = 83.48, 71.54, 68.86 for seeds 0, 1, 2;
-Δ(d log M)/Δ(E) = 1 to 1e-12.
-Adjoint, ε = 0: after the final column step W_K ⊥_{M_K} {1vᵀ}, so a column-constant cotangent G = 1νᵀ gives ∇_Z = 0 exactly
-at every K (`mhc_executed_sinkhorn.md`: exact column sums annihilate constant-input sensitivity); row-constant
-cotangents are annihilated only up to the row defect. In the limit K → ∞ the alternating projections converge to the
-S-orthogonal projection Π_S onto V^{⊥_S}, so ∇_Z ℒ = R_{P_0}^*(S ⊙ Π_S G): zero for G ∈ V, first order in dist_S(G, V)
-otherwise. For the mHC reads with G = 1νᵀ + E this is O(‖E‖) (the copies' deviation) in the limit; the ε‖μ‖ term of the
-external note is a finite-ε leak. Whether a limit read is nondegenerate is therefore decided by its downstream
-cotangent's S-projection out of V (a graph computation); a finite-iteration read additionally carries the row-defect
-terms.
+Δ(d log M)/Δ(E) = 1 to 1e-12. The adjoint (which downstream cotangents the finite or limit map annihilates, the question
+behind the mHC reads) is not treated here; it stays in todo P0.10.
 
 **Engine.** Exponents unchanged (v − size forward and backward). The composed constants C(κ, T) of
 `SINKHORN_STEP_DERIVATIVE` and the 4^{r+1} of `SINKHORN_EXECUTED` could be replaced for ε = 0 after formalizing S2 with
@@ -107,50 +100,55 @@ plus the HasDerivAt link of the executed ε row / column step to W ↦ W − s �
 
 ## 2. Normalised stream: a pathwise operator-norm reduction of the transport hypothesis
 
-Setting (`residual.py` normalized, `torch_ops.normalized_residual`): h_{l+1} = N(y_l), y_l = h_l + c a_l (u_l − h_l),
-u_l = N(F_l(h_l)), N(x) = x/rms(x), rms(h_l) = rms(u_l) = 1, scalar step a_l > 0 (per-channel steps: replace a_l by its
-maximum in the bounds); RMS→RMS operator norms. Hypotheses, both clauses of `NORMALIZED_STREAM_TRANSPORT`:
-(B) rms(F_l(h_l)) > 0, so u_l and Λ_l := ‖(I − û_lû_lᵀ/n) DF_l(h_l)‖ / rms(F_l(h_l)) are defined; (P) rms(y_l) ≥ ρ > 0 (the
-pre-normalisation sum is bounded away from zero; without it, e.g. c a_l = ½ and u_l = −h_l give y_l = 0 and N has no
-derivative). cos_l := ⟨h_l, u_l⟩/n.
+Setting: the shipped maps `torch_ops.normalized_residual` (= Lean `Ops.normResidual`) and `torch_ops.norm` (kind
+"rms", no gain; = `Ops.rmsnorm`), both with ε = 1e-12 inside the root: h_{l+1} = N_ε(y_l), y_l = h_l + c a_l ⊙ (u_l − h_l),
+u_l = N_ε(F_l(h_l)), N_ε(x) = x/√(ms(x) + ε), with a per-channel step a_l ∈ ℝ^n, a_l ≥ 0, a_max := max_l max_i a_{l,i}, and
+the residual factor c; RMS→RMS operator norms; ms(h_l) = 1 up to ε. Hypotheses, both clauses of
+`NORMALIZED_STREAM_TRANSPORT`: (B) ms(F_l(h_l)) > 0, so Λ_l := ‖DN_ε(F_l(h_l)) DF_l(h_l)‖ is the normalised branch's
+Jacobian norm; (P) ms(y_l) ≥ ρ² > 0 (the pre-normalisation sum is bounded away from zero; without it, e.g. c a_l = ½ and
+u_l = −h_l give y_l = 0 and the ε = 0 map has no derivative there). cos_l := ⟨h_l, u_l⟩/n.
+Facts: DN_ε(y) = (I − yyᵀ/(n(ms(y) + ε)))/√(ms(y) + ε), whose first factor has eigenvalues 1 and ε/(ms(y) + ε) ∈ [0, 1], so
+‖DN_ε(y)‖ ≤ 1/√(ms(y) + ε) ≤ 1/rms(y).
 
-**N1 (proved, deterministic, under (B), (P); s_l := c a_l).** (i) rms(y_l)² = 1 − 2 s_l (1 − s_l)(1 − cos_l) exactly.
-(ii) ‖D_h h_{l+1}‖ ≤ g_l := (|1 − s_l| + s_l Λ_l) / rms(y_l) ≤ (|1 − s_l| + s_l Λ_l)/ρ, since DN(y) = (I − ŷŷᵀ/n)/rms(y) has
-norm 1/rms(y) and D y = (1 − s_l) I + s_l DN(F_l) DF_l (triangle inequality; Λ_l ≥ 0 by definition). (iii) If moreover
-s_l ≤ ½ and a_l ≤ a_max for all l, then ‖T_{m←j}‖ ≤ Π_{l=j}^{m−1} g_l ≤ exp(c Σ_{l=j}^{m−1} a_l (Λ_l − cos_l) + 6 L c² a_max²/ρ²).
-*Proof.* (i) expand with rms(h) = rms(u) = 1. (ii) chain rule and the triangle inequality. (iii) For s ≤ ½,
-log g_l ≤ s(Λ − 1) − ½ log rms(y)² ≤ s(Λ − 1) + s(1 − s)(1 − cos)/rms(y)² = s(Λ − cos) + s(1 − cos)[(1 − s)/rms(y)² − 1],
-and (1 − s) − rms(y)² = s(2(1 − s)(1 − cos) − 1) with |2(1 − s)(1 − cos) − 1| ≤ 3, so the remainder is at most
-2s · 3s/ρ² = 6s²/ρ² per block. ∎
-**Consequence.** Transport is O(1) uniformly in depth if Σ_l a_l(Λ_l − cos_l)⁺ = O(L^α) along the path; a sufficient
-per-block condition is Λ_l ≤ cos_l. At α = 1 the bound closes with Σ ≤ L·a_max max_l Λ_l; at α = ½ it needs
-Σ_l a_l(Λ_l − cos_l) = O(√L), cancellation across blocks, which is the open content of the hypothesis: the spectral route
-turns the stated hypothesis into a measurable per-block sum but cannot certify it. Checked (relu MLP branch, entries
-1/√n, n = 64, a = 1, seeds 0–2, L ∈ {16, 64}): (i) to 1e-10; ‖D step‖ = 1.549–1.597 ≤ g_l = 1.823–1.843 at L = 16 and
-1.241–1.269 ≤ 1.372–1.388 at L = 64; Λ = 2.487, 2.886, 2.774 against cos = −0.158, +0.070, −0.030, so the per-block
-condition fails at init; the actual ‖T_{L←0}‖ is 2.855, 4.521, 2.286 (L = 16) and 3.002, 3.161, 3.394 (L = 64) while the
-product of per-block norms is 844, 1175, 822 and 9.68e5, 1.49e6, 1.04e6 (finite-depth observation only).
-Lean targets (elementary; `ms` the engine's mean square): the RMS geometry made concrete, the algebraic lemma, and its
-instantiation with the branch's executed derivative.
+**N1 (proved, deterministic, under (B), (P); s_l := c a_l ∈ ℝ^n).** (i) For an equal step s_l,i ≡ s: ms(y_l) =
+(1 − s)² ms(h_l) + s² ms(u_l) + 2 s (1 − s) cos_l exactly (= 1 − 2s(1 − s)(1 − cos_l) when ms(h_l) = ms(u_l) = 1).
+(ii) ‖D_h h_{l+1}‖ ≤ g_l := (max_i |1 − s_{l,i}| + max_i s_{l,i} · Λ_l) / √(ms(y_l) + ε) ≤ (max_i |1 − s_{l,i}| + c a_max Λ_l)/ρ,
+since D y_l = diag(1 − s_l) + diag(s_l) DN_ε(F_l) DF_l (triangle inequality; Λ_l ≥ 0 by definition).
+(iii) For equal steps s_{l,i} ≡ s_l = c a_l ≤ ½ with a_l ≤ a_max and ms(h_l) = ms(u_l) = 1 (ε = 0 in the stream's root):
+‖T_{m←j}‖ ≤ Π_{l=j}^{m−1} g_l ≤ exp(c Σ_{l=j}^{m−1} a_l (Λ_l − cos_l) + 6 L c² a_max²/ρ²). Per-channel steps have only
+(ii) with (P): log g_l ≤ log(1 − s_{l,min} + s̄_l Λ_l) − log ρ, no cancellation structure.
+*Proof.* (i) expand. (ii) chain rule, the triangle inequality and the facts above. (iii) By (i), for s ≤ ½,
+log g_l ≤ s(Λ − 1) − ½ log ms(y) ≤ s(Λ − 1) + s(1 − s)(1 − cos)/ms(y) = s(Λ − cos) + s(1 − cos)[(1 − s)/ms(y) − 1], and
+(1 − s) − ms(y) = s(2(1 − s)(1 − cos) − 1) with |2(1 − s)(1 − cos) − 1| ≤ 3, so the remainder is at most 2s · 3s/ρ² = 6s²/ρ². ∎
+**Consequence.** Transport is O(1) uniformly in depth if Σ_l (Λ_l − cos_l)⁺ = O(L^α) along the path (equal steps a_l = a);
+a sufficient per-block condition is Λ_l ≤ cos_l. At α = 1 the bound closes unconditionally with
+Σ_l (Λ_l − cos_l)⁺ ≤ L (max_l Λ_l + 1) (cos_l ≥ −1); at α = ½ it needs Σ_l (Λ_l − cos_l) = O(√L), cancellation across
+blocks, which is the open content of the hypothesis: the spectral route turns the stated hypothesis into a measurable
+per-block sum but cannot certify it. Checked on the shipped maps (relu MLP branch, entries 1/√n, n = 64, equal step a = 1
+as a per-channel tensor, seeds 0–2, L ∈ {16, 64}; the per-channel bound (ii) also checked with steps a_i ∈ [0.5, 1.5]):
+numbers pinned in `tests/test_spectral_view.py` (§PINNED); summary: Λ_l ≈ 2.5–2.9 against cos_l ∈ [−0.16, 0.07] at init,
+so the per-block condition fails; ‖D step‖ ≤ g_l holds in every case; at L = 16 and 64 the actual ‖T_{L←0}‖ is 2.3–4.5
+while the product of per-block norms is 8e2–1.2e3 and 1e6–1.5e6 (finite-depth observation only).
+Lean targets (`ms` the engine's mean square; `Ops.rmsnorm`, `Ops.normResidual` the shipped maps): the RMS geometry made
+concrete, the algebraic lemma, and its instantiation on the shipped map with the branch's derivative.
 ```
-def rms (n : ℕ) (x : Fin n → ℝ) : ℝ := Real.sqrt (ms n x)
-def opRMS {n : ℕ} (J : Matrix (Fin n) (Fin n) ℝ) : ℝ := sSup {t | ∃ x : Fin n → ℝ, ms n x = 1 ∧ t = rms n (J.mulVec x)}
-def dNorm {n : ℕ} (y : Fin n → ℝ) : Matrix (Fin n) (Fin n) ℝ :=       -- the derivative of x ↦ x / rms x at y
-  fun i j => ((if i = j then 1 else 0) - y i * y j / (n * ms n y)) / rms n y
-theorem normalized_residual_block_bound {n : ℕ} (hn : 0 < n) (h u : Fin n → ℝ) (s ρ Λ : ℝ) (hs0 : 0 ≤ s) (hs1 : s ≤ 1)
-  (hΛ : 0 ≤ Λ) (hρ : 0 < ρ) (hh : ms n h = 1) (hu : ms n u = 1) (hy : ρ ^ 2 ≤ ms n (fun i => h i + s * (u i - h i))) :
-  ms n (fun i => h i + s * (u i - h i)) = 1 - 2 * s * (1 - s) * (1 - (∑ i, h i * u i) / n) ∧
+def opRMS {n : ℕ} (J : Matrix (Fin n) (Fin n) ℝ) : ℝ := sSup {t | ∃ x : Fin n → ℝ, ms n x = 1 ∧ t = Real.sqrt (ms n (J.mulVec x))}
+def dRmsnorm {n : ℕ} (ε : ℝ) (y : Fin n → ℝ) : Matrix (Fin n) (Fin n) ℝ :=    -- the derivative of `Ops.rmsnorm ε` at y
+  fun i j => ((if i = j then 1 else 0) - y i * y j / (n * (ms n y + ε))) / Real.sqrt (ms n y + ε)
+theorem normalized_residual_block_bound {n : ℕ} (hn : 0 < n) (ε ρ Λ : ℝ) (hε : 0 ≤ ε) (hρ : 0 < ρ) (hΛ : 0 ≤ Λ)
+  (s : Fin n → ℝ) (hs0 : ∀ i, 0 ≤ s i) (hs1 : ∀ i, s i ≤ 1) (h u : Fin n → ℝ) (hy : ρ ^ 2 ≤ ms n (Ops.normResidualMix 1 s h u)) :
   ∀ (J : Matrix (Fin n) (Fin n) ℝ), opRMS J ≤ Λ →
-    opRMS (dNorm (fun i => h i + s * (u i - h i)) * ((1 - s) • (1 : Matrix (Fin n) (Fin n) ℝ) + s • J)) ≤ (1 - s + s * Λ) / ρ
-theorem normalized_residual_block_bound_executed {n : ℕ} (hn : 0 < n) (h : Fin n → ℝ) (s ρ : ℝ) (hs0 : 0 ≤ s) (hs1 : s ≤ 1)
-  (hρ : 0 < ρ) (F : (Fin n → ℝ) → Fin n → ℝ) (JF : Matrix (Fin n) (Fin n) ℝ) (hF : HasFDerivAt F (Matrix.toLin' JF) h)
-  (hh : ms n h = 1) (hFh : 0 < ms n (F h))
-  (hy : ρ ^ 2 ≤ ms n (fun i => h i + s * (F h i / rms n (F h) - h i))) :
-  let y := fun i => h i + s * (F h i / rms n (F h) - h i)
-  let J := dNorm (F h) * JF                                             -- the normalised branch's derivative
-  HasFDerivAt (fun x => fun i => (x i + s * (F x i / rms n (F x) - x i)) / rms n (fun i => x i + s * (F x i / rms n (F x) - x i)))
-    (Matrix.toLin' (dNorm y * ((1 - s) • (1 : Matrix (Fin n) (Fin n) ℝ) + s • J))) h ∧
-  opRMS (dNorm y * ((1 - s) • (1 : Matrix (Fin n) (Fin n) ℝ) + s • J)) ≤ (1 - s + s * opRMS J) / ρ
+    opRMS (dRmsnorm ε (Ops.normResidualMix 1 s h u) * (Matrix.diagonal (fun i => 1 - s i) + Matrix.diagonal s * J))
+      ≤ ((⨆ i, (1 - s i)) + (⨆ i, s i) * Λ) / ρ
+theorem normalized_residual_block_bound_executed {n : ℕ} (hn : 0 < n) (ε ρ c : ℝ) (hε : 0 < ε) (hρ : 0 < ρ) (hc : 0 ≤ c)
+  (a : Fin n → ℝ) (ha0 : ∀ i, 0 ≤ a i) (ha1 : ∀ i, c * a i ≤ 1) (h : Fin n → ℝ)
+  (F : (Fin n → ℝ) → Fin n → ℝ) (JF : Matrix (Fin n) (Fin n) ℝ) (hF : HasFDerivAt F (Matrix.toLin' JF) h)
+  (hy : ρ ^ 2 ≤ ms n (Ops.normResidualMix c a h (Ops.rmsnorm ε (F h)))) :
+  let J := dRmsnorm ε (F h) * JF                                        -- the normalised branch's derivative
+  let D := dRmsnorm ε (Ops.normResidualMix c a h (Ops.rmsnorm ε (F h)))
+             * (Matrix.diagonal (fun i => 1 - c * a i) + Matrix.diagonal (fun i => c * a i) * J)
+  HasFDerivAt (fun x => Ops.normResidual ε c a x (Ops.rmsnorm ε (F x))) (Matrix.toLin' D) h ∧
+  opRMS D ≤ ((⨆ i, (1 - c * a i)) + (⨆ i, c * a i) * opRMS J) / ρ
 ```
-(`torch_ops.normalized_residual` is this map with the per-channel step and ε = 1e-12 inside the root; the scalar-step,
-ε = 0 form is what the lemma bounds.)
+(`Ops.normResidual ε c a x b = Ops.rmsnorm ε (Ops.normResidualMix c a x b)`; the mix is linear in x and b, so the
+derivative statement is the chain rule once `Ops.rmsnorm`'s derivative is `dRmsnorm`.)

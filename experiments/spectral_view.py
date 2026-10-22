@@ -1,7 +1,4 @@
-"""Numerical checks for `docs/research/spectral_view.md`: the executed Sinkhorn's projective log-response invariance
-and iteration dependence of its logit Jacobian (S1, S2, S4), and the normalised stream's per-block transport factor and
-its submultiplicative product against the actual suffix transport at finite depth (N1). CPU, float64, deterministic per
-seed."""
+"""Numerical checks for `docs/research/spectral_view.md` (S1, S2, S4, N1) on the shipped `torch_ops` maps."""
 from __future__ import annotations
 
 import argparse
@@ -9,10 +6,11 @@ import math
 
 import torch
 
-from tensor_engine.torch_ops import sinkhorn
+from tensor_engine.torch_ops import norm, normalized_residual, sinkhorn
 
 CPU = torch.device("cpu")      # every tensor is created on the CPU explicitly, in float64; never the GPU
 F64 = torch.float64
+EPS = 1e-12                    # the shipped norm / normalised-residual epsilon inside the root
 
 
 def cross_osc(W: torch.Tensor) -> float:
@@ -29,9 +27,7 @@ def _jacobian(Z: torch.Tensor, iters: int, eps: float) -> torch.Tensor:
 
 def sinkhorn_checks(seed: int, n: int = 8, H: float = 1.0, iters: tuple[int, ...] = (1, 2, 5, 20, 200),
                     epsilons: tuple[float, ...] = (0.0, 1e-6, 1e-2)) -> dict:
-    """Per eps: the worst invariance defect |crossosc(log M' - log M) - crossosc(W0)| over ``iters`` (S1); the sup-norm
-    logit Jacobian of log M and ||dM/dZ||_2 * n per iteration count (S2); and, at eps = 0 and the last iteration count,
-    the lower-bound ratio n max|dM| / ((m / 4) crossosc(dZ)) for a cross-ratio direction with m = e^-4H (S4)."""
+    """Compute the spectral-view Sinkhorn checks."""
     g = torch.Generator().manual_seed(seed)
     Z = (torch.rand(n, n, generator=g, device=CPU, dtype=F64) * 2 - 1) * H
     dZ = (torch.rand(n, n, generator=g, device=CPU, dtype=F64) * 2 - 1) * 0.3
@@ -56,10 +52,10 @@ def sinkhorn_checks(seed: int, n: int = 8, H: float = 1.0, iters: tuple[int, ...
     return out
 
 
-# ----- normalised stream -------------------------------------------------------------------------------------------
+# ----- normalised stream (the shipped `torch_ops.norm` and `torch_ops.normalized_residual`) -----------------------
 
-def _norm(x):
-    return x / x.pow(2).mean().sqrt()
+def _unit(x):
+    return norm(x, 1, eps=EPS)
 
 
 def _branch(h, A, B):
@@ -67,47 +63,57 @@ def _branch(h, A, B):
 
 
 def _step(h, A, B, c, a):
-    return _norm(h + c * a * (_norm(_branch(h, A, B)) - h))
+    return normalized_residual(h, _unit(_branch(h, A, B)), a, factor=c, eps=EPS, n_over=1)
 
 
 def _opnorm(J):
     return torch.linalg.matrix_norm(J, 2).item()
 
 
-def block_factor(seed: int, n: int, L: int, a: float = 1.0) -> dict:
-    """One relu-MLP block (entries 1 / sqrt(n)) on a unit-RMS stream at c = L^-1/2: the exact rms(y) identity, the
-    per-block operator-norm bound g_l of N1 (ii) and the realised ||D step||, Lambda_l and cos_l."""
+def _steps(g, n, a, channelwise):
+    scale = 0.5 + torch.rand(n, generator=g, device=CPU, dtype=F64) if channelwise else torch.ones(n, device=CPU,
+                                                                                                  dtype=F64)
+    return a * scale
+
+
+def block_factor(seed: int, n: int, L: int, a: float = 1.0, channelwise: bool = False) -> dict:
+    """Compute one normalised-stream block's factors."""
     g = torch.Generator().manual_seed(seed)
     A = torch.randn(n, n, generator=g, device=CPU, dtype=F64) / math.sqrt(n)
     B = torch.randn(n, n, generator=g, device=CPU, dtype=F64) / math.sqrt(n)
-    h = _norm(torch.randn(n, generator=g, device=CPU, dtype=F64))
+    h = _unit(torch.randn(n, generator=g, device=CPU, dtype=F64))
+    steps = _steps(g, n, a, channelwise)
     Fh = _branch(h, A, B)
-    u = _norm(Fh)
+    u = _unit(Fh)
     cos = (h @ u / n).item()
+    JN = torch.autograd.functional.jacobian(_unit, Fh)
     JF = torch.autograd.functional.jacobian(lambda x: _branch(x, A, B), h)
-    lam = _opnorm((torch.eye(n, device=CPU, dtype=F64) - torch.outer(u, u) / n) @ JF) / Fh.pow(2).mean().sqrt().item()
+    lam = _opnorm(JN @ JF)
     c = L ** -0.5
-    rms_y = (h + c * a * (u - h)).pow(2).mean().sqrt().item()
-    rms_identity = math.sqrt(1 - 2 * c * a * (1 - c * a) * (1 - cos))
-    J = torch.autograd.functional.jacobian(lambda x: _step(x, A, B, c, a), h)
+    s = c * steps
+    y = h + s * (u - h)
+    rms_y = y.pow(2).mean().sqrt().item()
+    rms_identity = math.sqrt((1 - c * a) ** 2 + (c * a) ** 2 * u.pow(2).mean().item() + 2 * c * a * (1 - c * a) * cos)
+    J = torch.autograd.functional.jacobian(lambda x: _step(x, A, B, c, steps), h)
+    bound = ((1 - s).abs().max().item() + s.max().item() * lam) / math.sqrt(y.pow(2).mean().item() + EPS)
     return {"cos": cos, "lambda": lam, "rms_y": rms_y, "rms_identity": rms_identity,
-            "step_norm": _opnorm(J), "g": (1 - c * a * (1 - lam)) / rms_identity}
+            "step_norm": _opnorm(J), "g": bound}
 
 
 def suffix_transport(seed: int, n: int, L: int, a: float = 1.0) -> dict:
-    """An L-block stack of independent relu-MLP blocks at alpha = 1/2: the actual ||T_{L<-0}|| against the product of
-    the per-block operator norms (N1 (iii))."""
+    """Compare suffix transport with its submultiplicative bound."""
     g = torch.Generator().manual_seed(seed)
     c = L ** -0.5
-    h = _norm(torch.randn(n, generator=g, device=CPU, dtype=F64))
+    h = _unit(torch.randn(n, generator=g, device=CPU, dtype=F64))
+    steps = _steps(g, n, a, False)
     T, log_prod = torch.eye(n, device=CPU, dtype=F64), 0.0
     for _ in range(L):
         A = torch.randn(n, n, generator=g, device=CPU, dtype=F64) / math.sqrt(n)
         B = torch.randn(n, n, generator=g, device=CPU, dtype=F64) / math.sqrt(n)
-        J = torch.autograd.functional.jacobian(lambda x: _step(x, A, B, c, a), h)
+        J = torch.autograd.functional.jacobian(lambda x: _step(x, A, B, c, steps), h)
         log_prod += math.log(_opnorm(J))
         T = J @ T
-        h = _step(h, A, B, c, a)
+        h = _step(h, A, B, c, steps)
     return {"actual": _opnorm(T), "log_product": log_prod}
 
 
@@ -120,14 +126,17 @@ def main() -> None:
         for eps, r in s.items():
             if isinstance(eps, float):
                 print(f"seed {seed} eps {eps:g}: invariance defect {r['invariance_defect']:.1e}; sup log-Jacobian "
-                      + " ".join(f"K={K}:{v:.3f}" for K, v in r["sup_log_jacobian"].items()))
-        print(f"seed {seed}: lower-bound ratio {s['lower_bound_ratio']:.2f}, "
-              f"crossosc ratio {s['lower_bound_crossosc']:.4f}")
+                      + " ".join(f"K={K}:{v:.4f}" for K, v in r["sup_log_jacobian"].items()) + "; ||dM/dZ||_2 n "
+                      + " ".join(f"K={K}:{v:.4f}" for K, v in r["l2_jacobian_times_n"].items()))
+        print(f"seed {seed}: lower-bound ratio {s['lower_bound_ratio']:.3f}, "
+              f"crossosc ratio {s['lower_bound_crossosc']:.12f}")
         for L in (16, 64):
             b, t = block_factor(seed, 64, L), suffix_transport(seed, 64, L)
-            print(f"seed {seed} n=64 L={L}: cos {b['cos']:+.3f} Lambda {b['lambda']:.2f} "
-                  f"||D step|| {b['step_norm']:.3f} <= g {b['g']:.3f}; "
-                  f"actual ||T|| {t['actual']:.2f} vs product {math.exp(t['log_product']):.3g}")
+            bc = block_factor(seed, 64, L, channelwise=True)
+            print(f"seed {seed} n=64 L={L}: cos {b['cos']:+.4f} Lambda {b['lambda']:.4f} "
+                  f"||D step|| {b['step_norm']:.4f} <= g {b['g']:.4f} "
+                  f"(channelwise {bc['step_norm']:.4f} <= {bc['g']:.4f}); "
+                  f"actual ||T|| {t['actual']:.4f} vs product {math.exp(t['log_product']):.4g}")
 
 
 if __name__ == "__main__":
