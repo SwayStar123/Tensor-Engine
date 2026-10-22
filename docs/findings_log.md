@@ -3,6 +3,12 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-22 — Fixed-depth Newton–Schulz retains growing-rank scaling
+
+With fixed Newton–Schulz depth, every growing flat rank eventually enters the linear branch, so a square update has
+entries Θ(n^-1); after `t` steps its algebraic rank is at most `tBP`, where `B` is batch size and `P` is the number of
+positions. Fixed-sample TP therefore matches the finite-rank convention, while the default rank choice remains open.
+
 ## 2026-10-16 — mHC Sinkhorn reads are unknown under the copy-deviation rules
 
 With the mixing contracting the streams' deviation, the mixing-logit gate and bias carry no depth exponent, so the

@@ -110,14 +110,13 @@ def test_auto_with_fixed_uses_equals_rank_one():
 
 @pytest.mark.parametrize("rho", [F(0), F(1, 4), F(1, 2), F(1), F(2)])
 def test_stored_update_size_follows_min_of_uses_and_width(rho):
-    """mu of a hidden matrix = sqrt(r / (fan_in fan_out)), r = min(R, width) with R = width^rho: width^(min(rho,1)/2 - 1)."""
+    """At fixed Newton-Schulz depth, every growing rank has asymptotic hidden-entry order width^-1."""
     graph = lambda: _transformer_with_uses(Mono.of(width=rho), positions=Mono.of(width=2))
     explicit = Chain(Orthogonal(rank=Mono.of(width=rho)), "muon")
     d, mu = _mu(graph(), AUTO)
-    assert mu == Mono.of(width=min(rho, 1) / 2 - 1)
+    assert mu == Mono.of(width=-1)
     assert mu == _mu(graph(), explicit)[1]
-    flat = rho > 0
-    assert (d.params["W_o"].structure.value == "flat") == flat or rho == 0
+    assert d.params["W_o"].structure.value == ("flat" if rho == 0 else "aligned")
 
 
 @pytest.mark.parametrize("rho", [F(1, 2), F(2)])
@@ -169,8 +168,8 @@ def test_effective_rank_is_min_of_uses_and_width_with_a_switch_at_k_equals_n(n):
 
 
 @pytest.mark.parametrize("rho", [0.0, 0.5, 1.0, 1.5])
-def test_entry_slope_along_rays_matches_the_engines_entry_exponent(rho):
-    """RMS entry of the executed direction ~ width^(min(rho,1)/2 - 1) along K = width^rho."""
+def test_finite_width_entry_slope_is_in_the_saturated_regime(rho):
+    """These practical widths remain on the polar-like side of the fixed-depth crossover."""
     widths = [32, 64, 128, 256]
     slopes = []
     for seed in SEEDS:
@@ -179,7 +178,6 @@ def test_entry_slope_along_rays_matches_the_engines_entry_exponent(rho):
             r_eff, _, _ = _direction(n, max(1, round(n ** rho)), seed)
             vals.append(math.sqrt(r_eff / (n * n)))
         slopes.append(np.polyfit(np.log(widths), np.log(vals), 1)[0])
-    engine = Orthogonal(rank=Mono.of(width=F(rho).limit_denominator(4)) if rho > 0 else "one").entry(
-        Mono.of(gradient=1), Mono.of(width=1), Mono.of(width=1))
-    assert abs(np.mean(slopes) - float(engine.get("width"))) < 0.1, (np.mean(slopes), engine)
+    expected = min(rho, 1) / 2 - 1
+    assert abs(np.mean(slopes) - expected) < 0.1, (np.mean(slopes), expected)
     assert np.std(slopes) < 0.05

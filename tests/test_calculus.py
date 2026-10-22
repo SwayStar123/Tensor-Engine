@@ -16,9 +16,38 @@ n = lambda p: Mono.of(width=p)  # noqa: E731
 MATRICES = ("W_in", "W_h1", "W_out")
 
 
+@pytest.mark.parametrize("growth", [Fraction(1, 2), Fraction(1, 10), Fraction(1, 100)])
+def test_fixed_step_muon_crosses_to_linear_order_on_every_growing_flat_rank(growth):
+    """Every positive rational rank growth eventually crosses the fixed polynomial's finite threshold."""
+    import math
+
+    from tensor_engine.newton_schulz import (newton_schulz_crossover_rank, newton_schulz_polynomial)
+
+    first_rank = math.ceil(newton_schulz_crossover_rank()) * 100
+    ranks = [first_rank * 10 ** k for k in range(5)]
+    log_widths = [math.log(rank) / float(growth) for rank in ranks]
+    log_entries = [
+        math.log(newton_schulz_polynomial(1 / math.sqrt(rank))) + math.log(rank) / 2 - log_width
+        for rank, log_width in zip(ranks, log_widths)
+    ]
+    slopes = [(y - x) / (v - u)
+              for x, y, u, v in zip(log_entries, log_entries[1:], log_widths, log_widths[1:])]
+    assert slopes == pytest.approx([-1.0] * len(slopes), abs=2e-3)
+    assert Orthogonal(rank=n(growth)).entry(Mono(), n(1), n(1)) == n(-1)
+
+
+def test_fixed_step_muon_keeps_fixed_rank_saturated_and_handles_multiple_axes():
+    assert Orthogonal(rank=Mono()).entry(Mono(), n(1), n(1)) == n(-1)
+    assert Orthogonal(rank=Mono()).structure.name == "FLAT"
+    rank = Mono.of(batch=Fraction(1, 100), positions=Fraction(1, 10))
+    assert Orthogonal(rank=rank).entry(Mono(), n(1), n(1)) == n(-1)
+    assert Orthogonal(rank=rank).structure.name == "ALIGNED"
+
+
 def test_chains_give_the_classic_closed_forms():
     """The rules the hand-written SGD / Adam / Muon classes encoded, now derived by chains (muP gauge,
-    multiplier 1): Adam lr = mu, eps = grad; SGD lr = mu - grad; Muon (matrices) lr = mu + max(fi, fo)/2
+    multiplier 1): Adam lr = mu, eps = grad; SGD lr = mu - grad; fixed-step Muon (matrices) lr =
+    mu + (fi + fo)/2
     with Adam for vectors; Lion as Adam with no eps anywhere."""
     for graph in (mlp(), deep_transformer()):
         for opt in (SGD, ADAM, MUON, LION):
@@ -27,7 +56,7 @@ def test_chains_give_the_classic_closed_forms():
             for name, r in d.params.items():
                 fi, fo, matrix = r.param.fan_in, r.param.fan_out, r.param.is_matrix
                 lr = {"sgd": r.mu - r.grad, "adam": r.mu, "lion": r.mu,
-                      "muon": r.mu + fi.max(fo) / 2 if matrix else r.mu}[opt.name]
+                      "muon": r.mu + (fi + fo) / 2 if matrix else r.mu}[opt.name]
                 eps = {"sgd": None, "adam": r.grad, "lion": None,
                        "muon": r.grad + (fi + fo) / 2 if matrix else r.grad}[opt.name]
                 assert rules[name].lr == lr, (opt.name, name)
@@ -519,8 +548,10 @@ def test_executed_transforms_come_from_the_transform_classes():
                                                                                    "muon_rms", "balanced")
     assert all(t.executable for t in executed_transforms())
     assert Grafted(Elementwise(), Orthogonal(rank="one")).cap == Mono()
-    capped = Chain(Grafted(Elementwise(), Orthogonal(rank=n(1))))
-    assert capped.rank_for(mlp().params["W_h1"], None) == n(1)
+    linear = Chain(Grafted(Elementwise(), Orthogonal(rank=n(1))))
+    assert linear.rank_for(mlp().params["W_h1"], None) is None
+    growing = Chain(Grafted(Elementwise(), Orthogonal(rank=n(Fraction(1, 2)))))
+    assert growing.rank_for(mlp().params["W_h1"], None) is None
     assert Grafted(Elementwise(), Kronecker(0.5, 0.25)).transposed() == Grafted(Elementwise(), Kronecker(0.25, 0.5))
 
 

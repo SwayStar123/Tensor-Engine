@@ -36,8 +36,8 @@ from enum import StrEnum
 from fractions import Fraction
 from typing import TYPE_CHECKING, Callable
 
-from .assumptions import (ADAM_EPS_ABOVE_NOISE, CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, Choice, Stated,
-                          Structure)
+from .assumptions import (ADAM_EPS_ABOVE_NOISE, CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE,
+                          Choice, Stated, Structure)
 from .claims import (ADAM_DAMPING, ADAM_STEP_BOUND, FLAT_SINGULAR_VALUE, GRAFT_NORM, GRAM_EIGENVALUE,
                      KRONECKER_DAMPING, KRONECKER_RANK_ONE, KRONECKER_SINGULAR_MAP, ORTHOGONAL_DAMPING,
                      ORTHOGONAL_FULL_RANK_RMS, RANK_ONE_FROBENIUS, ROTATED_DAMPING, SGD_MOMENTUM, SIGN_STEP,
@@ -45,7 +45,7 @@ from .claims import (ADAM_DAMPING, ADAM_STEP_BOUND, FLAT_SINGULAR_VALUE, GRAFT_N
 from .errors import DerivationError
 from .exponents import ONE, Mono
 from .gradient_spectrum import GAUSSIAN_GRADIENT, spread_exponent
-from .newton_schulz import NEWTON_SCHULZ, NEWTON_SCHULZ_STEPS
+from .newton_schulz import newton_schulz_crossover_rank, newton_schulz_linear_at_growth
 from .param_geometry import ParamGeometry, both_fans_grow, fixed_fan_in, is_matrix, is_vector
 
 if TYPE_CHECKING:
@@ -626,15 +626,15 @@ DAMPING_ABOVE_ROUNDOFF = Stated(
     "in the rotated basis turns any roundoff above eps into O(1) entries (findings 2026-10-02: float32 needs "
     "eps / ||G||_F >~ 1e-5).")
 
-_NS_LINEAR_GAIN = NEWTON_SCHULZ[0] ** NEWTON_SCHULZ_STEPS
-_NS_LINEAR_CROSSOVER = _NS_LINEAR_GAIN ** -1
+_NS_CROSSOVER_RANK = newton_schulz_crossover_rank()
 ORTHOGONAL_SATURATED_BRANCH = Stated(
     "orthogonal saturated Newton-Schulz branch",
     "Fixed-K Muon uses the polar-like width rule only when every counted singular direction passes the criterion "
-    f"computed by newton_schulz.spectrum_status (linear crossover a^-K={_NS_LINEAR_CROSSOVER:.6g}); for a flat "
-    "rank-r spectrum "
-    f"this requires r << a^(2K)={_NS_LINEAR_GAIN ** 2:.6g}. An MP model describes the bulk crossover but does not "
-    "certify the minimum singular value.")
+    "computed by newton_schulz.spectrum_status; for a flat rank-r spectrum this requires "
+    f"r << {_NS_CROSSOVER_RANK:.6g}, derived from the executed iteration polynomial. Above that fixed crossover "
+    "the map is linear and retains the r^-1/2 singular-value order. Thus every positive rank-growth exponent is "
+    "asymptotically linear, although its finite-width crossover may be very large. An MP model describes the bulk "
+    "crossover but does not certify the minimum singular value.")
 ORTHOGONAL_INPUT_CAPTURE = Stated(
     "orthogonal input-covariance capture",
     "The learning-rate width exponent assumes the joint input/update capture kappa_in = H_U / tr(C_in) = Theta(1), "
@@ -645,8 +645,9 @@ ORTHOGONAL_INPUT_CAPTURE = Stated(
 @dataclass(frozen=True)
 class Orthogonal(Transform):
     """Muon: Q(G) = U V^T (unit singular values), flat over r = min(R, fan_in, fan_out) directions, where R is
-    the rank of the gradient it orthogonalises: at most the hard outer-product terms per step (batch x
-    sequence, times the momentum horizon). Entries are sqrt(r / (fan_in fan_out)).
+    the rank of the gradient it orthogonalises. After t steps its algebraic rank is at most t times the hard
+    outer-product terms per step (batch x sequence); no momentum-dependent effective rank is assumed. Entries are
+    sqrt(r / (fan_in fan_out)).
     ``rank``: R. "full" (default): R >= every fan (many positions per step: r = min(fan_in, fan_out), entries
     1/sqrt(max(fan_in, fan_out))); "one": R = 1 (a step on O(1) examples; also the Tensor Programs limit, a fixed
     batch as width grows: entries 1/sqrt(fan_in fan_out)); a Mono: R grows like it, and the regime follows from
@@ -707,12 +708,15 @@ class Orthogonal(Transform):
 
     @property
     def structure(self):
-        return Structure.ALIGNED if self.rank == "one" else Structure.FLAT
+        return Structure.FLAT if self.cap == ONE else Structure.ALIGNED
 
     def entry(self, g, fi, fo):
         # claims.SPECTRAL_ENTRY_SCALE with r = min(R, fan_in, fan_out)
         rank = fi.min(fo) if self.cap is None else fi.min(fo).min(self.cap)
-        return _spectral_entry(ONE, rank, fi, fo)
+        # Every growing rank eventually enters the fixed polynomial's linear branch.
+        growth = rank.at({axis: Fraction(1) for axis in rank.axes})
+        singular = -rank / 2 if newton_schulz_linear_at_growth(growth) else ONE
+        return _spectral_entry(singular, rank, fi, fo)
 
     def eps(self, g, fi, fo):
         (out,) = ORTHOGONAL_DAMPING.exponent(frob=_frobenius(g, fi, fo))

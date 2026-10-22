@@ -69,6 +69,26 @@ def newton_schulz_polynomial(s):
     return s
 
 
+def newton_schulz_linear_gain() -> float:
+    """Derivative at zero of the executed fixed-depth singular-value map."""
+    slope = 1.0
+    for _ in range(NEWTON_SCHULZ_STEPS):
+        slope *= NEWTON_SCHULZ[0]
+    return slope
+
+
+def newton_schulz_crossover_rank() -> float:
+    """Flat-spectrum rank where its Frobenius-normalised singular values leave the linear regime."""
+    return newton_schulz_linear_gain() ** 2
+
+
+def newton_schulz_linear_at_growth(growth) -> bool:
+    """Whether a flat rank eventually enters the linear branch at fixed iteration depth."""
+    if growth < 0:
+        raise ValueError(f"Newton-Schulz rank growth must be nonnegative, got {growth}")
+    return growth > 0
+
+
 def spectrum_status(normalised_singular_values, weights=None,
                     polar_band: tuple[float, float] = (17 / 25, 121 / 100)) -> SpectrumStatus:
     """Summarize the executed map over Frobenius-normalized singular values.
