@@ -24,15 +24,32 @@ import pytest
 import torch
 
 from tensor_engine import ADAM, derive_for, parameterize
-from tensor_engine.claims import (ADAM_NET_AVG_DEGREE, ADAM_NET_AVG_DEGREE_FREE, DEGREE_TRANSFER, DEGREE_UPGRADE, MLP_T_STEPS_DEGREE,
-                                  STABLE_MASTER_DEGREE)
+from tensor_engine.claims import (ADAM_LOSS_SCALAR_BOUND, ADAM_NET_AVG_DEGREE, ADAM_NET_AVG_DEGREE_FREE, DEGREE_TRANSFER, DEGREE_UPGRADE, MLP_T_STEPS_DEGREE,
+                                  STABLE_MASTER_DEGREE, TAILUI_ALGEBRA)
 
 from tensor_engine.model_zoo.models import mlp
 from .test_claims_adam_limit import _prog, _run_exec, _steps, T
 from .tp_helpers import _limit_m
 
 CLAIMS = (DEGREE_TRANSFER, DEGREE_UPGRADE, STABLE_MASTER_DEGREE, MLP_T_STEPS_DEGREE, ADAM_NET_AVG_DEGREE,
-          ADAM_NET_AVG_DEGREE_FREE)
+          ADAM_NET_AVG_DEGREE_FREE, ADAM_LOSS_SCALAR_BOUND, TAILUI_ALGEBRA)
+
+
+def test_tailui_algebra_deterministic_bounds():
+    """The pointwise domination used by `tailui_algebra` holds for bounded products and finite sums."""
+    rng = np.random.default_rng(41)
+    h = rng.standard_normal((97, 4))
+    a = -2.3
+    product = a * h
+    np.testing.assert_allclose(np.abs(product).max(axis=1), 2.3 * np.abs(h).max(axis=1))
+
+    ca, cb = 1.7, 0.8
+    direction_a = rng.uniform(-1, 1, h.shape)
+    direction_b = rng.uniform(-1, 1, h.shape)
+    scale = 1 + np.abs(h).max(axis=1, keepdims=True)
+    left = ca * scale * direction_a
+    right = cb * scale * direction_b
+    assert np.all(np.abs(left + right).max(axis=1) <= (ca + cb + 1) * scale[:, 0])
 
 
 def test_claims_have_no_exponent_reading():
@@ -186,3 +203,15 @@ def test_degree_p_averages_of_the_trained_network_converge():
     assert max(tails.values()) < lim_tail + 0.05, (tails, lim_tail)
     # the first-layer drift h1_t - h1_0 is bounded (Adam's update is), so its tails vanish at every order
     assert max(tails1.values()) == 0.0, tails1
+
+
+def test_loss_derivative_fixed_threshold_event_vanishes():
+    """A Lipschitz loss derivative of outputs approaching a fixed limit eventually stays below one threshold."""
+    limit = 0.7
+    widths = np.array([16, 64, 256, 1024], dtype=float)
+    output_errors = 2.0 / np.sqrt(widths)
+    dl = lambda value: value - 3.0
+    threshold = abs(dl(limit)) + 1.0
+    exceedances = np.abs(dl(limit + output_errors)) > threshold
+    assert exceedances.tolist() == [False, False, False, False]
+    assert abs(dl(limit + output_errors[-1])) < threshold

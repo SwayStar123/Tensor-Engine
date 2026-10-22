@@ -147,4 +147,39 @@ def adam_net_avg_degree_free_identity : Prop :=
             (Programs.AdamMlp.uStar (Programs.AdamMlp.tanhCfg η β₁ β₂ e0) T (Programs.AdamMlp.Fstar (Programs.AdamMlp.tanhCfg η β₁ β₂ e0) T) (Programs.AdamMlp.Gstar (Programs.AdamMlp.tanhCfg η β₁ β₂ e0) T) ξ)
             (Programs.AdamMlp.zStar (Programs.AdamMlp.tanhCfg η β₁ β₂ e0) T (Programs.AdamMlp.Fstar (Programs.AdamMlp.tanhCfg η β₁ β₂ e0) T) (Programs.AdamMlp.Gstar (Programs.AdamMlp.tanhCfg η β₁ β₂ e0) T) ξ)))
 
+/-- Notation. M square n x n matrices with iid N(0, 1) entries (`Programs.matsLaw`); a "width-indexed array" is a function of n and of the matrices to n rows of length k (rows G_i in R^k, sup norm |.|). "In probability" is stated with the (outer) measure of the bad set: P(bad) -> 0 as n -> infinity. `Programs.StableDeg.tailPow q R G` = (1/n) sum_i |G_i|^q 1{|G_i|^q > R}, the empirical tail of the q-th power of the row norm; `Programs.StableDeg.TailUI q G` (empirical uniform integrability of the q-th powers in probability): for every eta > 0 there is a level R with P(tailPow q R (G) >= eta) -> 0; `Programs.StableDeg.ConvDeg p G Z` (Z : R^j -> R^k the limit row map, xi ~ N(0, I_j)): for every f pseudo-Lipschitz of degree p (|f u - f u'| <= L (1 + |u| + |u'|)^p |u - u'|, growth |u|^(p+1)) and every eps > 0, P(|(1/n) sum_i f(G_i) - E f(Z(xi))| >= eps) -> 0. `Programs.StableDeg.WeakTailUI q G` (tightness of the tails, weaker than TailUI): for every eta > 0 and delta > 0 there is a level R with P(tailPow q R (G) >= eta) <= delta for all large n; a bounded 2q-th empirical moment in probability implies it. `Programs.StableDeg.clip R u` clips every coordinate of u to [-R, R]. Under Reg c and rank stability of the ideal Adam program, the executed output f_t at every fixed t <= T converges in probability to its deterministic tensor-program limit. Since the loss derivative dl is Lipschitz, there is a finite C > 0 such that P(|dl(f_t)| > C) tends to zero. This discharges the scalar premise of tailUI_mul_of_eventual_bound; it does not prove TailUI for the dependent executed W-actions. The hypotheses can fail if Adam epsilon or beta2 is outside Reg, or if a transposed-use pivot vanishes. The statement covers the executed network and is nondegenerate: it applies to every Gaussian width and arbitrary fixed training time, not a constant history.
+    Used by: TailUI products containing the executed Adam loss derivative. -/
+def adam_loss_scalar_bound_identity : Prop :=
+  ∀ (c : Programs.AdamMlp.Cfg) (T t : ℕ), Programs.AdamMlp.Reg c →
+    Programs.GenX.RankStableG (Programs.AdamMlp.aMat T) Programs.AdamMlp.aTr (fun _ => 1)
+      (Programs.AdamMlp.idealPhi c (Programs.AdamMlp.Fstar c T) (Programs.AdamMlp.Gstar c T))
+      (Programs.AdamMlp.idealPsi c (Programs.AdamMlp.Fstar c T) (Programs.AdamMlp.Gstar c T))
+      (Programs.AdamMlp.K T) → t ≤ T →
+    ∃ C : ℝ, 0 < C ∧ Filter.Tendsto
+      (fun n => Programs.matsLaw (Programs.AdamMlp.K T + 1) n
+        {Ws | C < |c.dl (Programs.GenX.netOut c.act (Programs.AdamMlp.run c (Programs.AdamMlp.init c T Ws) t).W
+          (Programs.AdamMlp.run c (Programs.AdamMlp.init c T Ws) t).U
+          (Programs.AdamMlp.run c (Programs.AdamMlp.init c T Ws) t).v Programs.AdamMlp.x0)|})
+      Filter.atTop (nhds 0)
+
+/-- Notation. M square n x n matrices with iid N(0, 1) entries (`Programs.matsLaw`); a "width-indexed array" is a function of n and of the matrices to n rows of length k (rows G_i in R^k, sup norm |.|). "In probability" is stated with the (outer) measure of the bad set: P(bad) -> 0 as n -> infinity. `Programs.StableDeg.tailPow q R G` = (1/n) sum_i |G_i|^q 1{|G_i|^q > R}, the empirical tail of the q-th power of the row norm; `Programs.StableDeg.TailUI q G` (empirical uniform integrability of the q-th powers in probability): for every eta > 0 there is a level R with P(tailPow q R (G) >= eta) -> 0; `Programs.StableDeg.ConvDeg p G Z` (Z : R^j -> R^k the limit row map, xi ~ N(0, I_j)): for every f pseudo-Lipschitz of degree p (|f u - f u'| <= L (1 + |u| + |u'|)^p |u - u'|, growth |u|^(p+1)) and every eps > 0, P(|(1/n) sum_i f(G_i) - E f(Z(xi))| >= eps) -> 0. `Programs.StableDeg.WeakTailUI q G` (tightness of the tails, weaker than TailUI): for every eta > 0 and delta > 0 there is a level R with P(tailPow q R (G) >= eta) <= delta for all large n; a bounded 2q-th empirical moment in probability implies it. `Programs.StableDeg.clip R u` clips every coordinate of u to [-R, R]. Let H be a width-indexed array with TailUI q. (1) If a scalar a_n(W) may depend on all Gaussian matrices but satisfies the deterministic uniform bound |a_n(W)| <= C for every n and W, where C > 0, then the row array a_n(W) H is TailUI q. (2) If A and B are each bounded rowwise by C_A(1+|H|) and C_B(1+|H|), with nonnegative constants, then A+B is TailUI q. Iteration gives any fixed finite sum. Both conclusions are deterministic domination consequences. Tightness (boundedness in probability) of a alone is deliberately not asserted: it only gives a fixed small exceptional probability, whereas TailUI requires the bad-event probability to converge to zero at one fixed truncation level. (3) The product conclusion does hold if there is one C > 0 for which P(|a_n(W)| > C) tends to zero.
+    Used by: finite executed-row expansions whose random scalar coefficients have a deterministic uniform bound or exceed one fixed threshold only with vanishing probability. -/
+def tailui_algebra_identity : Prop :=
+  (∀ {M k q : ℕ} (H : (n : ℕ) → (Programs.Idx M n → ℝ) → Fin n → Fin k → ℝ)
+      (a : (n : ℕ) → (Programs.Idx M n → ℝ) → ℝ) (C : ℝ), 0 < C →
+      (∀ n Ws, |a n Ws| ≤ C) → Programs.StableDeg.TailUI q H →
+        Programs.StableDeg.TailUI q (fun n Ws i s => a n Ws * H n Ws i s)) ∧
+  (∀ {M k k' q : ℕ}
+      (A B : (n : ℕ) → (Programs.Idx M n → ℝ) → Fin n → Fin k → ℝ)
+      (H : (n : ℕ) → (Programs.Idx M n → ℝ) → Fin n → Fin k' → ℝ) (CA CB : ℝ),
+      0 ≤ CA → 0 ≤ CB →
+      (∀ n Ws i, ‖A n Ws i‖ ≤ CA * (1 + ‖H n Ws i‖)) →
+      (∀ n Ws i, ‖B n Ws i‖ ≤ CB * (1 + ‖H n Ws i‖)) → Programs.StableDeg.TailUI q H →
+        Programs.StableDeg.TailUI q (fun n Ws i s => A n Ws i s + B n Ws i s)) ∧
+  (∀ {M k q : ℕ} (H : (n : ℕ) → (Programs.Idx M n → ℝ) → Fin n → Fin k → ℝ)
+      (a : (n : ℕ) → (Programs.Idx M n → ℝ) → ℝ) (C : ℝ), 0 < C →
+      Filter.Tendsto (fun n => Programs.matsLaw M n {Ws | C < |a n Ws|}) Filter.atTop (nhds 0) →
+      Programs.StableDeg.TailUI q H →
+        Programs.StableDeg.TailUI q (fun n Ws i s => a n Ws * H n Ws i s))
+
 end TensorEngine
