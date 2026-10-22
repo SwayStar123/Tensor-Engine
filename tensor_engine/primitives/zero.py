@@ -1,6 +1,8 @@
 """zero: an exact zero tensor with the shape and layout of an activation."""
 from __future__ import annotations
 
+from dataclasses import replace
+
 from ..graph import Graph, Tensor
 from .base import Primitive
 
@@ -52,8 +54,8 @@ class Zero(Primitive):
         return 0.0, 0.0
 
     def first_step(self, op, xs, y, sc):
-        from ..step_constants import Stat, StepRule
-        return StepRule(lambda g: (Stat(0.0),), abs_mean=0.0, kurt=0.0)
+        from ..step_constants import StepRule
+        return StepRule(lambda g: (replace(g, rms=0.0, abs_mean=0.0, kurt=0.0),), abs_mean=0.0, kurt=0.0)
 
     def limit(self, op, model, xs, layer, name):
         from ..tp.series import Scalar

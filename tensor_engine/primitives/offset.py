@@ -84,7 +84,8 @@ class Offset(Primitive):
         from ..step_constants import Stat, StepRule, mix_uses
         x, c = xs[0], _constant(op)
         ms = x.rms ** 2
-        const = Stat(abs(c), 1.0, abs(c), 1.0, uses=sc.constant_uses())      # a constant, the same at every position
+        positions = x.positions
+        const = Stat(abs(c), 1.0, abs(c), 1.0, uses=sc.constant_uses(positions), positions=positions)
         uses = mix_uses(sc, [(x, ms), (const, c * c)]) if ms + c * c > 0 else None
         # y = x + c for a Gaussian x (claim ADD_BACKWARD for the gradient: it passes unchanged): E|y| is the folded normal's,
         # E y^4 = kurt ms^2 + 6 ms c^2 + c^4 (x symmetric)
