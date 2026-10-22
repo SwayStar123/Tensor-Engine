@@ -285,7 +285,9 @@ Starts only after every Stage 2 gate passes and the user gives go.
    `RELEASE_VENV` path on `$SCRATCH`; then run `bash experiments/release/slurm/setup_env.sh`.
 2. Download there with `"$RELEASE_VENV/bin/python" -m experiments.release.preprocess download --out
    "$RELEASE_ROOT/source" --files N`, then run `sbatch --account="$ACCOUNT"
-   experiments/release/slurm/preprocess.sbatch` to tokenize and verify it.
+   experiments/release/slurm/preprocess.sbatch` to tokenize and verify it. Its log reports the train tokens. They
+   must be at least 11B for Stages 1–2 (the parity run needs 10B) and at least 26B for MEDIUM. If they fall short,
+   download more files, delete `$RELEASE_ROOT/data` and tokenize again.
 3. Run `bash experiments/release/slurm/stage1a.sh`, then `"$RELEASE_VENV/bin/python" -m
    experiments.release.collect --stage 1a --root "$RELEASE_ROOT"`. If it passes, run `bash
    experiments/release/slurm/stage1b.sh`, then the same collect command with `--stage 1b`.

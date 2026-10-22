@@ -499,8 +499,7 @@ def main(path):
                         },
                     )
                 if decision == 2:
-                    if rank == 0:
-                        (run / "REQUEUE").touch()    # torchrun turns this exit 3 into 1; run.sbatch reads the marker
+                    (run / "REQUEUE").touch()    # every rank (idempotent): torchrun turns exit 3 into 1, run.sbatch reads this
                     return 3
                 last_ckpt = now
     except torch.OutOfMemoryError:
