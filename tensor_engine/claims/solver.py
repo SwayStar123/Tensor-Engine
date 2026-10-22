@@ -64,7 +64,7 @@ ENVELOPE_CERTIFICATE = Claim(
 
 UNIQUENESS_CERTIFICATE = Claim(
     name="uniqueness_certificate",
-    used_by=("uniqueness.analyse (order independence up to gauge, trade-offs and face bounds of each lexicographic "
+    used_by=("uniqueness.analyse (determined objectives, gauges, trade-offs and face bounds of each lexicographic "
              "solve), certified per derivation by claims.solver_certificates"),
     statement=("What `Solver.uniqueOk` (exact `Rat` arithmetic) certifies about one lexicographic solve u.lp, whose "
                "pins are fixed throughout and whose engine point is x*, over the feasible set S: the rows, and the "
@@ -88,13 +88,12 @@ UNIQUENESS_CERTIFICATE = Claim(
                "partner objective and lowers its pivot; every priority order that maximises the partner first (only "
                "the pins fixed) ends above x* on it. (vii) Each `face` bound (multipliers, checked with the pins and "
                "every objective fixed) bounds a linear form over the lexicographic optimal face by its value at x*; "
-               "two per reported quantity pin it to one value. Corollaries (order independence given the gauge): "
+               "two per reported quantity pin it to one value. Conditional corollaries: "
                "with the pivots fixed at x*, every priority order over the other objectives has x* as its "
                "lexicographic maximum over S, and every lexicographic maximum agreeing with x* there has x*'s values; "
                "and any priority order that lists the pivots first, in the engine's relative order, and then every "
                "other objective in any order (the pivots maximised, not fixed) has x* as its lexicographic maximum "
-               "over S and no other values on the objectives. A solve with no trade-off is order independent up to "
-               "its gauge in this sense. Certified per derivation: every `_solve_axis` call of `derive`'s final "
+               "over S and no other values on the objectives. Certified per derivation: every `_solve_axis` call of `derive`'s final "
                "`_solve`, enforced ones included. Not covered: that every lexicographic maximum of every order "
                "lies on the orbit (the Pareto frontier of S need not be, see docs/findings.md: with a pivot lowered "
                "the other objectives are not simultaneously maximal), that a symmetry is a symmetry of the "
