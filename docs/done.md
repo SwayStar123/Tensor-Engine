@@ -1,5 +1,5 @@
 # Done
-- **P0.3 shift expectations (2026-10-22).** Proved the executed smooth activations’ derivative-Lipschitz bounds, Gaussian moments, SGD/Adam product-law shift bounds, monotone tanh/sigmoid Adam bounds, and positive witnesses; coefficient certificates cite these claims. The certificate-to-network step still assumes `init_independence`, `readout_mean_lower_bound`, and `readout_term_noncancellation`.
+- **P0.3 shift expectations (2026-10-22).** Proved the executed smooth activations’ derivative-Lipschitz bounds, Gaussian moments, SGD/Adam product-law shift bounds, monotone tanh/sigmoid Adam bounds, and positive witnesses; coefficient certificates cite these claims. The readout-composition step additionally assumes `init_independence`, `readout_mean_lower_bound`, and `readout_term_noncancellation`.
 - **P0.10.8 capture laws and routed expert probes (2026-10-22).** Capture propagation now follows Sinkhorn and
   key-mask execution and conditionally follows delta-rule reads, routing, learned pooling and products under one
   explicit joint-independence law. Muon capture probes measure each expert only on its executed routed tokens.

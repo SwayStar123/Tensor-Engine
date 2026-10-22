@@ -12,6 +12,49 @@ LEAN_IMPORTS = ("Mathlib.Probability.Distributions.Gaussian.Real", "Mathlib.Basi
 
 
 @dataclass(frozen=True)
+class BoundExpression:
+    """A small expression tree shared by a Lean bound and its certificate."""
+
+    op: str
+    args: tuple[BoundExpression | str | Fraction, ...]
+
+    def lean(self, variables: dict[str, str]) -> str:
+        if self.op == "var":
+            return variables[self.args[0]]
+        if self.op == "lit":
+            value = self.args[0]
+            return str(value.numerator) if value.denominator == 1 else f"({value.numerator} / {value.denominator} : ℝ)"
+        symbol = {"sub": "-", "mul": "*", "div": "/"}[self.op]
+        return f"({f' {symbol} '.join(arg.lean(variables) for arg in self.args)})"
+
+
+def _var(name: str) -> BoundExpression:
+    return BoundExpression("var", (name,))
+
+
+def _lit(value) -> BoundExpression:
+    return BoundExpression("lit", (Fraction(value),))
+
+
+def _mul(*args: BoundExpression) -> BoundExpression:
+    return BoundExpression("mul", args)
+
+
+def _sub(left: BoundExpression, right: BoundExpression) -> BoundExpression:
+    return BoundExpression("sub", (left, right))
+
+
+def _div(left: BoundExpression, right: BoundExpression) -> BoundExpression:
+    return BoundExpression("div", (left, right))
+
+
+SGD_CERTIFICATE_BOUND = _sub(_var("one"), _mul(_var("S2"), _var("gaussian_abs"), _var("shift")))
+ADAM_FACTOR_BOUND = _sub(
+    _div(_var("moment"), _var("B")), _div(_mul(_var("S2"), _var("shift")), _lit(2)))
+ADAM_CERTIFICATE_BOUND = _sub(_mul(_var("gradient_abs"), ADAM_FACTOR_BOUND), _var("eps"))
+
+
+@dataclass(frozen=True)
 class CertificateShiftBound:
     """Claim data used to instantiate a shift-expectation bound in a certificate."""
 
@@ -19,11 +62,13 @@ class CertificateShiftBound:
     derivative_moment: str
     derivative_sup: Fraction
     derivative_lipschitz: Fraction
+    expression: BoundExpression
 
 
 CERTIFICATE_SHIFT_BOUNDS = {
     fn: CertificateShiftBound(family, f"{fn}_d", ACTIVATION_DERIVATIVE_SUPS.value(f"{fn}_sup1"),
-                              ACTIVATION_DERIVATIVE_SUPS.value(f"{fn}_sup2"))
+                              ACTIVATION_DERIVATIVE_SUPS.value(f"{fn}_sup2"),
+                              SGD_CERTIFICATE_BOUND if family == "smooth_sgd" else ADAM_CERTIFICATE_BOUND)
     for fn, family in (("tanh", "monotone_adam"), ("sigmoid", "monotone_adam"),
                        ("silu", "smooth_sgd"), ("gelu", "smooth_adam"))
 }
@@ -63,14 +108,14 @@ SHIFT_SGD_EXPECTATION = Claim(
     used_by="smooth-shift SGD coefficient certificates",
     statement="Product-Gaussian SGD Taylor lower bound for a bounded Lipschitz derivative.",
     terms=(),
-    lean_identity="""
+    lean_identity=f"""
 ∀ (F F' : ℝ → ℝ) (S2 B c : ℝ),
   (∀ x, HasDerivAt F (F' x) x) →
   (∀ x y, |F' x - F' y| ≤ S2 * |x - y|) →
   Measurable F' → (∀ x, |F' x| ≤ B) → 0 ≤ c →
   ∀ (v τ : NNReal), τ ≠ 0 →
     c * (τ : ℝ) ^ 2 * (∫ s, F' s ^ 2 ∂(ProbabilityTheory.gaussianReal 0 v)) *
-        (1 - S2 * Real.sqrt (2 / Real.pi) * c * τ) ≤
+        {SGD_CERTIFICATE_BOUND.lean({"one": "1", "S2": "S2", "gaussian_abs": "Real.sqrt (2 / Real.pi)", "shift": "c * τ"})} ≤
       -(∫ z : ℝ × ℝ, z.2 * (F (z.1 - c * F' z.1 * z.2) - F z.1)
         ∂((ProbabilityTheory.gaussianReal 0 v).prod
           (ProbabilityTheory.gaussianReal 0 (τ ^ 2))))
@@ -82,15 +127,14 @@ SHIFT_ADAM_EXPECTATION = Claim(
     used_by="smooth-shift Adam coefficient certificates",
     statement="Product-Gaussian Adam Taylor lower bound for a bounded Lipschitz derivative.",
     terms=(),
-    lean_identity="""
+    lean_identity=f"""
 ∀ (F F' : ℝ → ℝ) (S2 B k η ε : ℝ),
   (∀ x, HasDerivAt F (F' x) x) →
   (∀ x y, |F' x - F' y| ≤ S2 * |x - y|) →
   Measurable F' → (∀ x, |F' x| ≤ B) → 0 < B →
   0 ≤ k → 0 ≤ η → 0 ≤ ε →
   ∀ (v τ : NNReal), τ ≠ 0 →
-    η * (k * (Real.sqrt (2 / Real.pi) * τ) *
-        ((∫ s, F' s ^ 2 ∂(ProbabilityTheory.gaussianReal 0 v)) / B - S2 * k * η / 2) - ε) ≤
+    η * {ADAM_CERTIFICATE_BOUND.lean({"gradient_abs": "k * (Real.sqrt (2 / Real.pi) * τ)", "moment": "(∫ s, F' s ^ 2 ∂(ProbabilityTheory.gaussianReal 0 v))", "B": "B", "S2": "S2", "shift": "k * η", "eps": "ε"})} ≤
       -(∫ z : ℝ × ℝ, z.2 *
         (F (z.1 - k * η * ((k * F' z.1 * z.2) / (|k * F' z.1 * z.2| + ε))) - F z.1)
         ∂((ProbabilityTheory.gaussianReal 0 v).prod
@@ -118,15 +162,14 @@ SHIFT_MONOTONE_EXPECTATION = Claim(
     used_by="monotone-shift Adam coefficient certificates: product-Gaussian expectation",
     statement="Product-Gaussian monotone Adam lower bound for a bounded Lipschitz derivative.",
     terms=(),
-    lean_identity="""
+    lean_identity=f"""
 ∀ (F F' : ℝ → ℝ) (S2 B k η ε L : ℝ),
   (∀ x, HasDerivAt F (F' x) x) →
   (∀ x y, |F' x - F' y| ≤ S2 * |x - y|) →
   Measurable F' → (∀ x, 0 ≤ F' x) → (∀ x, F' x ≤ B) → 0 < B →
   0 < k → 0 ≤ η → 0 ≤ ε → 0 < L → L ≤ k * η / 2 →
   ∀ (v τ : NNReal), τ ≠ 0 →
-    L * (k * (Real.sqrt (2 / Real.pi) * τ) *
-      ((∫ s, F' s ^ 2 ∂(ProbabilityTheory.gaussianReal 0 v)) / B - L * S2 / 2) - ε) / k ≤
+    L * {ADAM_CERTIFICATE_BOUND.lean({"gradient_abs": "k * (Real.sqrt (2 / Real.pi) * τ)", "moment": "(∫ s, F' s ^ 2 ∂(ProbabilityTheory.gaussianReal 0 v))", "B": "B", "S2": "L", "shift": "S2", "eps": "ε"})} / k ≤
       -(∫ z : ℝ × ℝ, z.2 *
         (F (z.1 - k * η * ((k * F' z.1 * z.2) / (|k * F' z.1 * z.2| + ε))) - F z.1)
         ∂((ProbabilityTheory.gaussianReal 0 v).prod

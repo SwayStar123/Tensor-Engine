@@ -86,8 +86,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        reflection / half-line / 5/4 facts and the zero-variance case are known, the conditional-average step is the
        gap), with error-controlled quadrature past c = 10⁴. See `adam_feature_learning.md` (unverified analytic bracket). The Adam target is a different integral (findings
        2026-10-10); state and prove it separately. Gpt-6.1 and gpt-6-astra rounds (2026-10-08/10) did not reach either;
-     - connect the proved shift claims to the network coefficients; the certificate-to-network step still assumes
-       `init_independence`, `readout_mean_lower_bound`, and `readout_term_noncancellation`;
+     - connect the proved shift claims to the network coefficients; beyond the now-cited shift claims, the
+       readout-composition step additionally assumes `init_independence`, `readout_mean_lower_bound`, and
+       `readout_term_noncancellation`;
      - lift the depth-limit statements of the certificates (the stream's upper bound, the dominance rule: limits in L)
        to a uniform bound, via the pre-norm results of P0.7.4 (`PreNormLimit`, `TrainedStack`).
 4. **Tensor Programs Master Theorem, staged** (workstream D):

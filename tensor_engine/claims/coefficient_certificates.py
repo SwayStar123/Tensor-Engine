@@ -116,7 +116,7 @@ from ..graph import Graph, Op
 from ..rules import init_coherent
 from . import act_lower
 from .coefficients import ACTIVATION_DERIVATIVE_SUPS
-from .shift_exp import CERTIFICATE_SHIFT_BOUNDS
+from .shift_exp import ADAM_FACTOR_BOUND, CERTIFICATE_SHIFT_BOUNDS, BoundExpression
 
 CERT_DIR = Path(__file__).resolve().parents[2] / "formal" / "TensorEngine" / "Proofs" / "Coefficients"
 SQRT_DIGITS = 8                     # significant digits of the sqrt atoms' rational enclosures (relative resolution)
@@ -1347,6 +1347,27 @@ ASSUMPTION_TEXT = {
 TAYLOR_OR_SUP = {**SUP_SECOND, **TAYLOR_SECOND}       # sup |phi''| of every activation the Taylor derivation covers
 
 
+def _shift_bound(expression: BoundExpression, values: dict[str, Q]) -> Q | None:
+    """Evaluate the shared shift-bound tree in certificate arithmetic."""
+    if expression.op == "var":
+        return values[expression.args[0]]
+    if expression.op == "lit":
+        return C(expression.args[0])
+    values_in = [_shift_bound(arg, values) for arg in expression.args]
+    if any(value is None for value in values_in):
+        return None
+    if expression.op == "mul":
+        result = C(1)
+        for value in values_in:
+            result = result * value
+        return result
+    if expression.op == "sub":
+        return q_sub(values_in[0], values_in[1])
+    if expression.op == "div":
+        return values_in[0] * values_in[1].inv()
+    raise ValueError(f"unknown shift-bound expression operation {expression.op!r}")
+
+
 def _derivative_moment(fn: str, pre: Reading) -> tuple[Q, tuple[str, ...]]:
     """A lower bound of E[F'(s)^2], s the pre-activation (a centred Gaussian): the Gaussian-moment atom at its variance if
     that is exact at the Theta(1) scale, else (silu, gelu) the bracket that holds at every variance."""
@@ -1439,8 +1460,12 @@ def _readout_coefficient(op: Op, rows, cfg: Config, fwd, bwd, optimizer, onset, 
             if tau.x != Mono():
                 t.reason = f"the shift c u is not Theta(1) against its Taylor remainder (c sqrt(E u^2) scale {tau.x})"
                 return
-            slope = mul(lit(TAYLOR_OR_SUP[fn]), sqrt(mul(lit(2), inv(PI))))     # S2 sqrt(2/pi)
-            factor = Q(sub(ONE_E, mul(slope, tau.e)))
+            bound = CERTIFICATE_SHIFT_BOUNDS[fn]
+            factor = _shift_bound(bound.expression, {
+                "one": C(1), "S2": C(bound.derivative_lipschitz),
+                "gaussian_abs": C(2).sqrt() * Q(inv(sqrt(PI))), "shift": tau,
+            })
+            assert factor is not None
             side.append(Entry(f"{t.target} side: 1 - S2 sqrt(2/pi) c sqrt(E u^2) > 0 (Taylor remainder below the "
                               "first-order term: small base lr)", factor.e, side=True))
             mean = c * ms_u * moment * factor
@@ -1484,7 +1509,17 @@ def _readout_coefficient(op: Op, rows, cfg: Config, fwd, bwd, optimizer, onset, 
             if shift.x != Mono():
                 t.reason = f"the update of {p} is not Theta(1) against the pre-activation (scale {shift.x})"
                 return
-            factor = Q(sub(mul(lit(1 / SUP_DERIVATIVE[fn]), moment.e), mul(lit(TAYLOR_OR_SUP[fn] / 2), shift.e)))
+            bound = CERTIFICATE_SHIFT_BOUNDS[fn]
+            bracket = _shift_bound(bound.expression, {
+                "gradient_abs": k * u.abs, "moment": moment, "B": C(bound.derivative_sup),
+                "S2": C(bound.derivative_lipschitz), "shift": shift, "eps": C(0) if eps is None else eps,
+            })
+            assert bracket is not None
+            factor = _shift_bound(ADAM_FACTOR_BOUND, {
+                "moment": moment, "B": C(bound.derivative_sup),
+                "S2": C(bound.derivative_lipschitz), "shift": shift,
+            })
+            assert factor is not None
             side.append(Entry(f"{t.target} side: E[F'(s)^2] / sup F' - S2 k eta / 2 > 0 (Taylor remainder below the "
                               "first-order term: small base lr)", factor.e, side=True))
             signal = k * u.abs * factor
@@ -1494,13 +1529,23 @@ def _readout_coefficient(op: Op, rows, cfg: Config, fwd, bwd, optimizer, onset, 
             # derivation above: -E[u G] >= L (k E|u| (E F'^2 / sup F' - L S2 / 2) - eps) / k
             sup1, s2nd = SUP_DERIVATIVE[chain[0]], SUP_SECOND[chain[0]]
             moment = Q(gauss(act_lower.MOMENTS[chain[0]][1], pre.ms.e))              # E F'(s)^2
-            factor = Q(sub(mul(lit(1 / sup1), moment.e), lit(s2nd * low / 2)))
+            bound = CERTIFICATE_SHIFT_BOUNDS[fn]
+            bracket = _shift_bound(bound.expression, {
+                "gradient_abs": k * u.abs, "moment": moment, "B": C(bound.derivative_sup),
+                "S2": C(low), "shift": C(bound.derivative_lipschitz), "eps": C(0) if eps is None else eps,
+            })
+            assert bracket is not None
+            factor = _shift_bound(ADAM_FACTOR_BOUND, {
+                "moment": moment, "B": C(sup1), "S2": C(low), "shift": C(s2nd),
+            })
+            assert factor is not None
             signal = k * u.abs * factor
             what_side = "k E|u| (E[F'(s)^2] / sup F' - L S2 / 2) - eps > 0 (Adam step 1 sign-like where the entries matter)"
         else:
             signal = k * u.abs * a_x
             what_side = "k E|u| E|x| - eps > 0 (Adam step 1 sign-like on the gradient entries)"
-        bracket = signal if eps is None else q_sub(signal, eps)
+        if not chain or not (taylor or smooth):
+            bracket = signal if eps is None else q_sub(signal, eps)
         if bracket is None:
             t.reason = f"{p}: Adam's eps ({eps.x}) dominates the gradient entries: the step is not sign-like"
             return

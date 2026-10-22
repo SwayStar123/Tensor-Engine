@@ -615,8 +615,8 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   - **Interval certificates (arithmetic) for:** the deep transformer's `sigma[q_norm]`, `sigma[k_norm]`, `mu[ln_mlp]`, `mu[W_up]`,
     `mu[W_down]`, `mu[W_o]`, `alpha[scores]`; the silu / SGD and gelu / Adam readouts (box: base lr ≤ 1/4).
   - **Readings of the new rows:** `ShiftExp` proves the smooth and monotone shift bounds and the executed activations’
-    derivative-Lipschitz constants; the remaining unproved readings are `qk_independence` and the listed width/depth
-    limit steps. `qk_independence` is cited as the hypotheses of `contract_init_forward`, which assumes unconditional
+    derivative-Lipschitz constants. Of the readings added for the round-6 rows, `qk_independence` and the listed
+    width/depth limit steps remain unproved. `qk_independence` is cited as the hypotheses of `contract_init_forward`, which assumes unconditional
     independence of the query and key rows and so fails for the self score (same token): to be reconciled (todo P0.3).
   - **Not certified (9):** the 7 behind attention backward (and sums over positions), `alpha[res_attn]`, `alpha[res_mlp]`
     (depth-alignment assumption).
