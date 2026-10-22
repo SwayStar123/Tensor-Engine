@@ -73,7 +73,27 @@ def group_mults():
     return out
 
 
+RADII = (1, 4, 8, 16, 32, 64)
+
+
+def radius_grid():
+    """Return half-octave grids centred at each radius-adjusted learning rate."""
+    out = []
+    for k in RADII:
+        centre = -3.5 - math.log2(k) / 2
+        for lr in frange(centre - 1.5, centre + 1.5):
+            name = f"hyperp_lr{lr:g}" + (f"_initA{k:g}" if k != 1 else "")
+            out.append(variant(name, "hyperp", lr=lr, **({"init_A": float(k)} if k != 1 else {})))
+    return out
+
+
 GROUPS = {
+    "radius": radius_grid(),
+    "baselines_wide": grid("sp", frange(-9.5, -5.5)) + grid("mup", frange(-6.5, -3.5))
+                      + grid("hyperp", frange(-6, -3.5), free_A=True),
+    "anytime_radius": ([variant("anytime", "anytime"), variant("anytime_multB16", "anytime", mult_B=16.0),
+                        variant("anytime_multB32", "anytime", mult_B=32.0)]
+                       + [variant(f"anytime_multB{k}_level2", "anytime", mult_B=float(k), level=2.0) for k in (4, 8, 16, 32)]),
     "followups": [
         variant("anytime_multB16", "anytime", mult_B=16.0),
         variant("anytime_multB32", "anytime", mult_B=32.0),

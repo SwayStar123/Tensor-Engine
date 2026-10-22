@@ -7,13 +7,14 @@ import numpy as np
 import torch
 
 
-PATTERN = "~/.cache/huggingface/hub/datasets--roneneldan--TinyStories/snapshots/*/TinyStoriesV2-GPT4-valid.txt"
+SHARD = "hub/datasets--roneneldan--TinyStories/snapshots/*/TinyStoriesV2-GPT4-valid.txt"
 
 
 def path() -> str:
-    matches = sorted(glob.glob(os.path.expanduser(PATTERN)))
+    pattern = os.path.join(os.path.expanduser(os.environ.get("HF_HOME", "~/.cache/huggingface")), SHARD)
+    matches = sorted(glob.glob(pattern))
     if not matches:
-        raise FileNotFoundError(f"TinyStories shard not found: {PATTERN}")
+        raise FileNotFoundError(f"TinyStories shard not found: {pattern}")
     if len(matches) != 1:
         raise RuntimeError(f"multiple TinyStories shards found; choose one explicitly: {matches}")
     return matches[0]
