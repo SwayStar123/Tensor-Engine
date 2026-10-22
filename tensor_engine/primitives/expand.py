@@ -6,6 +6,8 @@ to the input's (or at the same place counted from the right) repeats it (each fe
 torch.repeat_interleave), any other output dim is a new axis of copies."""
 from __future__ import annotations
 
+import numpy as np
+
 from .. import rules
 from ..claims import BROADCAST_BACKWARD_SUM, EXPAND_FORWARD
 from ..graph import Dim, Graph, Tensor
@@ -87,7 +89,26 @@ class Expand(Primitive):
         # copy): ms times the copies (claim BROADCAST_BACKWARD_SUM, the independent part)
         def backward(g):
             return (g if copies == 1 else replace(g, rms=g.rms * copies ** 0.5, abs_mean=None, kurt=3.0),)
-        return StepRule(backward, abs_mean=xs[0].abs, kurt=xs[0].kurt, inherit=True)      # claim EXPAND_FORWARD: the same entries
+
+        def expanded(value):
+            shape = (sc.seq_len, *(sc.ctx.size(d) for d in op.inputs[0].dims))
+            out = value.reshape(shape)
+            mapping = copy_map(op.inputs[0].dims, op.output.dims)
+            for axis, source in enumerate(mapping):
+                if source is None:
+                    out = np.expand_dims(out, axis + 1)
+            for axis, dim in enumerate(op.output.dims):
+                have, want = out.shape[axis + 1], sc.ctx.size(dim)
+                if have != want:
+                    out = np.repeat(out, want // have, axis=axis + 1)
+            return out.reshape(sc.seq_len, -1)
+
+        x = xs[0]
+        lineage = (None if x.lineage is None else
+                   (x.lineage[0], x.lineage[1], expanded(x.lineage[2]), expanded(x.lineage[3]), x.lineage[4]))
+        table = None if x.table is None else expanded(x.table)
+        return StepRule(backward, abs_mean=x.abs, kurt=x.kurt, inherit=True, lineage=lineage,
+                        table=table, table_base=x.table_base)      # claim EXPAND_FORWARD: the same entries
 
     def limit(self, op, model, xs, layer, name):
         # a fixed linear map (new axes of copies, repeated entries); a growing axis repeated by a fixed ratio repeats
