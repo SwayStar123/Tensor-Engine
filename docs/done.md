@@ -1,4 +1,8 @@
 # Done
+- **P0.10.1 / P0.10.3 selection gradient structure (2026-10-22).** Fixed feature slices, fixed entries of growing
+  feature axes, and position index tables retain structural scatter support and duplicate multiplicity. Overlapping
+  selection paths reject pending joint moments; shipped coefficient validation remains open in `todo.md`.
+
 - **P0.5 mHC executed Sinkhorn bounds (2026-10-15, PR #22).** The engine carries simultaneous-axis Sinkhorn copy
   symmetry, derives and exports its inverse-composed-depth epsilon, and uses either that exponent or the
   width-constant positive-epsilon exponent in fixed-size copy propagation while rejecting conflicting consumers. Lean

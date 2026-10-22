@@ -554,7 +554,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        Derive covariance constants for correlated permutations and table multipliers.
        Remove opt-outs after exact execution is supported.
        Batch-position L2 is explicitly rejected; support requires batch/position reduction-size rules in the IR.
-       Selection first-step coefficients explicitly reject; support requires sparse gradient moments.
+       Selections retain structural support and duplicate-index multiplicity. Shipped first-step validation with
+       calibrated fixed- and growing-axis checks remains open. Reconvergent overlapping selection paths reject pending
+       joint moments.
        Moment propagation (means / covariances) through primitives is open; see `docs/research/moment_calculus.md` (unverified; its 2026-10-16 section: sufficient conditions C0–C7 for the iid exponent calculus and counterexamples); consecutive LayerNorms and nonzero-mean inputs violate the stated iid-coordinate assumption.
        Joint rules use verified regional atlases for encoded fixed-support component families and compose exact and
        sampled components. Certificate dimensions and split-tree values are validated before solving. Open: support-stratified
@@ -604,7 +606,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        (need executable redistribution rules),
        runtime-derived position selectors (need executable selector expressions),
        runtime-derived functional pool configurations, scalar constants and parameter maps reject rather than freezing,
-       growing-axis selection (needs sparse backward rules), reordered feature axes,
+       growing position-axis selection and index tables (need selected-use covariance rules), reordered feature axes,
        reciprocal table division, nonsequential or unequal repeated blocks, varying spatial options or position selectors, non-feature trailing norms,
        embedding `max_norm` (needs a general row-wise weight-manifold projection rule with exact forward-time
        mutation), and MultiheadAttention averaged returned weights. Runtime key-padding and other runtime attention

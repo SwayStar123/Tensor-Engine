@@ -1,6 +1,7 @@
 """reshape: regroup feature dims (same entries, new dims); also a slice of the features (``slice=True``)."""
 from __future__ import annotations
 
+import itertools
 import math
 
 from .. import rules
@@ -43,6 +44,8 @@ class Reshape(Primitive):
         return rules._present(RESHAPE_FORWARD, x=dxs[0])
 
     def backward(self, op, xs, g, p, factor, a):
+        if op.attrs.get("select") or "physical_index" in op.attrs:
+            return [g + (op.output.size - op.inputs[0].size) / 2]
         return RESHAPE_FORWARD.exponent(x=g)
 
     def keeps_entries(self, op):
@@ -159,12 +162,40 @@ class Reshape(Primitive):
         return xs[0]
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
+    def selection_multiplicities(self, op, sc):
+        shape = tuple(sc.ctx.size(dim) for dim in op.inputs[0].dims)
+        multiplicities = [1] * math.prod(shape)
+        if "physical_index" in op.attrs:
+            axis, index = op.attrs["physical_index"]
+            feature_axis = axis - 2
+            multiplicities = [int(coordinate[feature_axis] == index)
+                              for coordinate in itertools.product(*(range(size) for size in shape))]
+        elif op.attrs.get("select"):
+            select = op.attrs["select"]
+            multiplicities = [int(all(axis not in select or
+                                      round(select[axis][0] * shape[axis]) <= coordinate[axis] <
+                                      round(select[axis][1] * shape[axis])
+                                      for axis in range(len(shape))))
+                              for coordinate in itertools.product(*(range(size) for size in shape))]
+        elif "position_index" in op.attrs:
+            _, index = op.attrs["position_index"]
+            positions = sc.seq_len
+            chosen = list(range(positions))[index] if isinstance(index, slice) else index
+            chosen = [chosen] if isinstance(chosen, int) else list(chosen)
+            chosen = [value % positions for value in chosen]
+            multiplicities = [chosen.count(value) for value in range(positions)]
+        return tuple(multiplicities)
+
     def first_step(self, op, xs, y, sc):
-        if op.attrs.get("slice") or "physical_index" in op.attrs or "position_index" in op.attrs:
+        if op.attrs.get("slice") and not (op.attrs.get("select") or "physical_index" in op.attrs
+                                          or "position_index" in op.attrs):
             raise NotImplementedError(
-                f"{op.output.name}: non-bijective selection requires first-step gradient statistics")
-        from ..step_constants import StepRule
-        return StepRule(lambda g: (g,), abs_mean=xs[0].abs, kurt=xs[0].kurt, inherit=True)     # a regrouping keeps every entry
+                f"{op.output.name}: selection has no recorded support for first-step gradients")
+        from ..step_constants import StepRule, selected
+        multiplicities = self.selection_multiplicities(op, sc)
+        selection = op.attrs.get("slice") or "physical_index" in op.attrs or "position_index" in op.attrs
+        return StepRule(lambda g: (selected(g, op.inputs[0].name, multiplicities),) if selection else (g,),
+                        abs_mean=xs[0].abs, kurt=xs[0].kurt, inherit=True)
 
     def limit(self, op, model, xs, layer, name):
         if "physical_shape" in op.attrs:

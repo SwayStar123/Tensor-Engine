@@ -99,6 +99,7 @@ class Stat:
     gram: Uses | None = field(default=None, compare=False, repr=False)   # the Jacobian's Gram matrix across uses, if not ``uses``
     # the eigenvalues of the second-moment matrix of its feature vectors, descending (`assumptions.SpectralProbe`); None: flat
     spectrum: object = field(default=None, compare=False, repr=False)
+    selection: "SelectionSupport | None" = field(default=None, compare=False, repr=False)
 
     @property
     def abs(self) -> float:
@@ -123,11 +124,31 @@ def scaled(stat: Stat, factor: float) -> Stat:
     return replace(stat, rms=abs(factor) * stat.rms, abs_mean=abs(factor) * stat.abs)
 
 
+@dataclass(frozen=True)
+class SelectionSupport:
+    """Structural scatter multiplicities for one selection from a source tensor."""
+    source: str
+    multiplicities: tuple[int, ...]
+
+
+def selected(stat: Stat, source: str, multiplicities: Sequence[int]) -> Stat:
+    """Scatter a statistic whose repeated selected outputs carry the same entry law."""
+    values = tuple(int(value) for value in multiplicities)
+    if not values or any(value < 0 for value in values) or not any(values):
+        raise ValueError(f"{source}: invalid selection multiplicities {values}")
+    m1 = sum(values) / len(values)
+    m2 = sum(value ** 2 for value in values) / len(values)
+    m4 = sum(value ** 4 for value in values) / len(values)
+    return replace(stat, rms=stat.rms * math.sqrt(m2), abs_mean=stat.abs * m1,
+                   kurt=stat.kurt * m4 / m2 ** 2, spectrum=None,
+                   selection=SelectionSupport(source, values))
+
+
 def mixed_gaussian(g: Stat, ms: float, fan_in: float | None = None) -> Stat:
     """The gradient after a random linear map (a sum over many independent terms): Gaussian of mean square ``ms``, the
     correlations of the uses kept (the same matrix acts on every use), and now a random Jacobian. ``fan_in``: the map's
     input size, which it adds to the Jacobian's anisotropy (`inv_width`, the recursion of claim `readout_coherence`)."""
-    out = replace(g, rms=math.sqrt(max(ms, 0.0)), abs_mean=None, kurt=3.0, mixed=True)
+    out = replace(g, rms=math.sqrt(max(ms, 0.0)), abs_mean=None, kurt=3.0, mixed=True, selection=None)
     return out if fan_in is None else replace(out, inv_width=wishart_inv_width(g.inv_width, fan_in))
 
 
@@ -794,6 +815,7 @@ class StepConstants:
     validation_probe: bool = False
     theory: StepConstants | None = field(default=None, repr=False)
     overridden_inputs: frozenset[str] = field(default_factory=frozenset)
+    assumptions: tuple[Stated, ...] = ()
 
     @property
     def stated(self) -> tuple[Stated, ...]:
@@ -819,7 +841,7 @@ class StepConstants:
                           f"{name}: {source}; RMS {law.rms:g}, mean absolute {law.abs:g}, kurtosis {law.kurt:g}; {correlations}")
         inputs = tuple(input_statement(name, law) for name, law in self.input_laws.items())
         probes = (Stated("validation-only spectra", "measured spectra affect diagnostic gains; group constants use unprobed theory"),) if self.validation_probe else ()
-        return self.data.statements() + inputs + probes
+        return self.data.statements() + inputs + probes + self.assumptions
 
     @property
     def uses(self) -> float:
@@ -1016,8 +1038,20 @@ def step_constants(model, optimizer, *, batch: int = 1, seq_len: int = 1, data: 
                        if not ENCODINGS[t.encoding].selects or t.name in input_stats}
     theory = None if probe is None else step_constants(model, optimizer, batch=batch, seq_len=seq_len, data=data,
                                                        base_lr=base_lr, input_stats=input_stats)
+    selections = []
+    for op, _, _ in instances:
+        if op.kind != "reshape" or not (op.attrs.get("select") or "physical_index" in op.attrs
+                                        or "position_index" in op.attrs):
+            continue
+        multiplicities = of(op).selection_multiplicities(op, sc)
+        support = sum(value > 0 for value in multiplicities)
+        selections.append(Stated(
+            "selection gradient structure",
+            f"{op.output.name}: structural scatter onto {len(multiplicities)} source coordinates has support "
+            f"{support}/{len(multiplicities)} and multiplicities {multiplicities}; output gradients sum at each "
+            "source coordinate and are zero where its multiplicity is zero"))
     return StepConstants(out, forward, backward, loss_ms, batch, seq_len, classes, data, reported_inputs,
-                         probe is not None, theory, overridden_inputs=frozenset(input_stats))
+                         probe is not None, theory, frozenset(input_stats), tuple(selections))
 
 
 def _loss_stat(classes: int, ms: float, batch: int, seq_len: int = 1, target_probs: Sequence[float] | None = None,
@@ -1071,6 +1105,16 @@ def _total(parts: list[Stat]) -> Stat:
         return Stat(0.0)
     if len(parts) == 1:
         return parts[0]
+    selections = [part.selection for part in parts if part.selection is not None]
+    for i, left in enumerate(selections):
+        for right in selections[i + 1:]:
+            if left.source != right.source:
+                continue
+            if len(left.multiplicities) != len(right.multiplicities):
+                raise ValueError(f"{left.source}: selection support shapes differ at reconvergence")
+            if any(a and b for a, b in zip(left.multiplicities, right.multiplicities)):
+                raise NotImplementedError(
+                    f"{left.source}: overlapping selection paths reconverge; joint gradient moments are required")
     energy = [p.rms ** 2 for p in parts]
     total = sum(energy)
     if total == 0:

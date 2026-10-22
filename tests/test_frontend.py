@@ -93,8 +93,8 @@ def test_unbind_last_feature_axis_executes_exactly(dim):
     trace(LastAxis, lambda _: (torch.randn(2, 4, 3),), (8, 16), {"x": "BTF"})
 
 
-@pytest.mark.parametrize("operation", ["unbind", "split", "chunk", "tensor_split", "feature", "position"])
-def test_selection_first_step_rejects_sparse_executor_gradients(operation):
+@pytest.mark.parametrize("operation", ["unbind", "split", "chunk", "tensor_split", "feature"])
+def test_feature_selection_first_step_has_sparse_executor_gradient_moments(operation):
     from types import SimpleNamespace
     from tensor_engine.primitives.reshape import Reshape
     from tensor_engine.step_constants import Stat
@@ -114,7 +114,7 @@ def test_selection_first_step_rejects_sparse_executor_gradients(operation):
                 return x.tensor_split(3, -1)[0]
             if operation == "feature":
                 return x[..., :1]
-            return x[:, :1, :]
+            raise AssertionError(operation)
 
     traced = trace(Selection, lambda _: (torch.ones(2, 3, 3),), (8, 16), {"x": "BTF"})
     op = next(op for op in traced.graph.ops if op.attrs.get("slice"))
@@ -122,8 +122,62 @@ def test_selection_first_step_rejects_sparse_executor_gradients(operation):
     output = Reshape().run(op, [x], None, SimpleNamespace(size=lambda d: traced.base_sizes[d.name]))
     gradient, = torch.autograd.grad(output.sum(), x)
     assert gradient.square().mean().sqrt().item() == pytest.approx(3 ** -0.5)
-    with pytest.raises(NotImplementedError, match=rf"{op.output.name}.*selection.*first-step"):
-        Reshape().first_step(op, [Stat(1.0)], (1.0, 0.0), None)
+    context = SimpleNamespace(size=lambda dim: traced.base_sizes[dim.name],
+                              numel=lambda dims: math.prod(traced.base_sizes[d.name] for d in dims))
+    source = Stat(2.0, abs_mean=1.5, kurt=5.0, share=0.4, mixed=True, inv_width=0.25)
+    sparse, = Reshape().first_step(
+        op, [Stat(1.0)], (1.0, 0.0), SimpleNamespace(ctx=context)).backward(source)
+    assert sparse.rms == pytest.approx(2 / math.sqrt(3))
+    assert sparse.abs == pytest.approx(0.5)
+    assert sparse.kurt == pytest.approx(15.0)
+    assert (sparse.share, sparse.mixed, sparse.inv_width) == (0.4, True, 0.25)
+
+
+def test_position_index_table_first_step_retains_duplicate_multiplicity():
+    from types import SimpleNamespace
+    from tensor_engine.primitives.reshape import Reshape
+    from tensor_engine.step_constants import Stat
+
+    class Selection(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+
+        def forward(self, x):
+            return x[:, [0, 0, 2], :]
+
+    traced = trace(Selection, lambda _: (torch.ones(2, 4, 3),), (8, 16), {"x": "BTF"})
+    op = next(op for op in traced.graph.ops if "position_index" in op.attrs)
+    sparse, = Reshape().first_step(
+        op, [Stat(1.0)], (1.0, 0.0),
+        SimpleNamespace(ctx=SimpleNamespace(size=lambda dim: traced.base_sizes[dim.name]), seq_len=4)
+    ).backward(Stat(2.0, abs_mean=1.5, kurt=5.0))
+    assert sparse.selection.multiplicities == (2, 0, 1, 0)
+    assert sparse.rms == pytest.approx(math.sqrt(5.0))
+    assert sparse.abs == pytest.approx(9 / 8)
+    assert sparse.kurt == pytest.approx(68 / 5)
+
+
+def test_selection_reconvergence_distinguishes_disjoint_and_overlapping_supports():
+    from tensor_engine.step_constants import Stat, _total, selected
+
+    disjoint = _total([selected(Stat(1.0), "source", (1, 0, 0)),
+                       selected(Stat(2.0), "source", (0, 0, 1))])
+    assert disjoint.rms == pytest.approx(math.sqrt(5 / 3))
+    with pytest.raises(NotImplementedError, match="source.*overlapping selection paths reconverge"):
+        _total([selected(Stat(1.0), "source", (1, 1, 0)),
+                selected(Stat(2.0), "source", (0, 1, 1))])
+    with pytest.raises(NotImplementedError, match="source.*overlapping selection paths reconverge"):
+        _total([selected(Stat(1.0), "source", (2, 0, 0)),
+                selected(Stat(2.0), "source", (1, 0, 0))])
+
+
+def test_wrong_index_multiplicity_changes_sparse_moments():
+    from tensor_engine.step_constants import Stat, selected
+
+    duplicate = selected(Stat(2.0, abs_mean=1.5, kurt=5.0), "source", (2, 0, 1, 0))
+    deduplicated = selected(Stat(2.0, abs_mean=1.5, kurt=5.0), "source", (1, 0, 1, 0))
+    assert duplicate.rms / deduplicated.rms == pytest.approx(math.sqrt(5 / 2))
+    assert duplicate.abs / deduplicated.abs == pytest.approx(3 / 2)
 
 
 @pytest.mark.parametrize("operation", ["unbind", "split", "chunk", "tensor_split"])
@@ -191,7 +245,7 @@ def test_tuple_slice_varying_arguments_are_rejected(operation, vary):
 
 @pytest.mark.parametrize("dim", [2, -1])
 @pytest.mark.parametrize("check", [False, True])
-def test_unbind_growing_axis_gradient_scaling_is_rejected(dim, check):
+def test_unbind_growing_axis_gradient_scaling_is_supported(dim, check):
     class Selection(nn.Module):
         def __init__(self, width):
             super().__init__()
@@ -208,8 +262,9 @@ def test_unbind_growing_axis_gradient_scaling_is_rejected(dim, check):
     torch.testing.assert_close(torch.stack(gradients), torch.tensor(
         [8 ** -0.5, 16 ** -0.5], dtype=torch.float64))
     example = lambda m: (torch.ones(2, 4, m.width, dtype=torch.float64),)
-    with pytest.raises(FrontendError, match="getitem.*unbind selection from a growing axis"):
-        trace(Selection, example, (8, 16), {"x": "BTF"}, check=check)
+    traced = trace(Selection, example, (8, 16), {"x": "BTF"}, check=check)
+    op = next(op for op in traced.graph.ops if "physical_index" in op.attrs)
+    assert of(op).backward(op, [n(0)], n(0), None, None, None) == [n(Fraction(-1, 2))]
 
 
 @pytest.mark.parametrize("selection", [0, [0], slice(0, 1)])
@@ -6336,7 +6391,7 @@ def test_traced_input_extents_reach_attention_predictions_and_first_step():
     value_rms, value_rho = predicted["attn_v_append"][0]
     assert predicted["attn_attended"][0][0] == pytest.approx(
         attend_out(3, predicted["attn_scores"][0][0], value_rms, value_rho, "none", 6)[0])
-    with pytest.raises(NotImplementedError, match="non-bijective selection"):
+    with pytest.raises(NotImplementedError, match="concat.*joint cross-part-use law"):
         step_constants(model, ADAM, batch=2, seq_len=3)
     traced.graph.position_extents.clear()
     with pytest.raises(ValueError, match="concrete extent for input 'source' axis"):
