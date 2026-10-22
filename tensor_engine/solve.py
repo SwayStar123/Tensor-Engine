@@ -65,7 +65,8 @@ import numpy as np
 from . import copies, primitives, rules
 from .desiderata import (MAX_CASES, Desideratum, DesiderataReport, Read, complete as _complete, enforce as _enforce,
                          violates as _violates)
-from .claims.core import claims_used
+from .claims.core import claim_terms_used, claims_used
+from .claims.attainment import attains_table, forward_upper_only
 from .assumptions import (STATED_DESIDERATA, Beta, Coherence, GradientScale, Propagation, Stated, Structure,
                           attained_divisors)
 from .errors import CaseSplitLimitError, CertificateValidationError, DerivationError, ScaleTooComplex
@@ -283,8 +284,8 @@ class _LPContext(_Channels):
         self.reads: list[tuple[Tensor | str, str, bool, Mono]] = []   # (a tensor, or the op's parameter's name, ...)
         self.used_known = False        # the rule being built read the previous solve's scales (`sound`)
         self.frozen = False            # rows being added come from such rules
-        self.bounded: set[str] = set()     # tensors whose forward scale rests on an unattained claim (an upper bound)
-        self.divided: set[str] = set()     # those of them a rule reads negatively (divides by)
+        self.bounded: set[str] = set()     # tensors whose forward scale may rest on an unattained claim
+        self.divided: set[str] = set()     # tensors a rule reads negatively (divides by)
 
     def le(self, expr, bound: Mono, why: str) -> None:
         if not isinstance(expr, Affine):
@@ -329,7 +330,7 @@ class _LPContext(_Channels):
         exact = {v: self.divisors[v.owner] for v in negative if v.kind == "F" and v.owner in self.divisors}
         known = {v: self.known.get(v.owner, ONE) for v in negative if v not in exact}
         self.used_known = self.used_known or bool(known)
-        self.divided |= {v.owner for v in negative if v.owner in self.bounded}
+        self.divided |= {v.owner for v in negative if v.kind == "F"}
         return _substitute(expr, {**exact, **known})
 
     def saturate(self, op: Op, x, cap):
@@ -381,6 +382,41 @@ def _substitute(expr: Affine, values: dict) -> Affine:
         if v in values:
             out = out + values[v] * c
     return out
+
+
+def _unattained_divisors(d: Derivation, divided: frozenset[str], alternatives: dict[Tensor, list]) -> frozenset[str]:
+    """Divisors whose maximal forward envelope has no attained alternative in some region."""
+    attained = {t.name: d.forward[t.name] for t in d.graph.tensors.values() if t.producer is None}
+
+    def value(variable: Var, use_attained: bool):
+        if variable.kind == "F":
+            return attained[variable.owner] if use_attained else d.forward[variable.owner]
+        if variable.kind == "alpha":
+            return d.evaluated_factors[variable.owner]
+        if variable.kind in ("sigma", "mu", "grown"):
+            source = d.scales[variable.owner] if variable.kind == "grown" else d.params[variable.owner]
+            scale = getattr(source, variable.kind)
+            if scale is None:
+                raise DerivationError(f"forward alternative reads absent {variable}")
+            return scale
+        raise DerivationError(f"forward alternative reads unsupported {variable}")
+
+    for op in d.graph.ops:
+        all_terms = []
+        attained_terms = []
+        for term, locally_attained in alternatives[op.output]:
+            all_terms.append(_substitute(term, {v: value(v, False) for v, _ in term.coeffs}).const)
+            dependencies = [v for v, coefficient in term.coeffs if v.kind == "F" and coefficient]
+            if (locally_attained and all(v.owner in attained for v in dependencies)
+                    and all(attained[v.owner] == d.forward[v.owner]
+                            for v, coefficient in term.coeffs if v.kind == "F" and coefficient < 0)):
+                attained_terms.append(_substitute(term, {v: value(v, True) for v, _ in term.coeffs}).const)
+        full = mono_max(all_terms)
+        if full != d.forward[op.output.name]:
+            raise DerivationError(f"forward alternatives for {op.output.name} do not reproduce its derived scale")
+        if attained_terms:
+            attained[op.output.name] = mono_max(attained_terms)
+    return frozenset(name for name in divided if attained.get(name) != d.forward[name])
 
 
 # upper-bound variables (each <= 1 by its own row): forward, trained, stream change, copy deviation, change and noise per
@@ -532,11 +568,8 @@ def _attained_change(op, xs, change, live, frozen, partial, update_ok, claims_ok
 
 def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str], grown: dict[str, Mono],
            with_desiderata: bool = False):
-    """The stability rows (each ``expr <= 0``), the desiderata the assumptions ask for (`Desideratum`; only if
-    ``with_desiderata``: they cost as much as the rows), the names of the tensors read through a saturating op and the
-    outputs of ops whose rules read an unattained claim (`Claim.unattained`: no desideratum applies to them), and the
-    tensors whose forward scale rests on such a claim that a rule divides by (`assumptions.attained_divisors`), for
-    the LP of `_solve`.
+    """Build the LP rows and metadata, including negatively read forward tensors and each output's classified
+    forward alternatives.
 
     Desiderata are lower bounds on scales, so they cannot read the upper-bound variables as if they were scales: a
     tensor's init scale is its *exact* affine expression where every rule on its path is a single term (the same
@@ -554,6 +587,7 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
     imposed_ancestors = _imposed_ancestors(graph)
     change_terms_of: dict[Tensor, list] = {}     # a tensor's change terms in every channel, for nondegeneracy
     attained_terms_of: dict[Tensor, list] = {}   # the part of those that rests on attained claims and updates only
+    forward_attainment: dict[Tensor, list[tuple[Affine, bool]]] = {}
     partial: set[Tensor] = set()                 # tensors with change terms resting on an unattained claim or update
     weak_params, _ = _unattained_gradients(graph, a, zero)
     weak_updates = {Var("mu", name) for name in weak_params}     # updates whose gradient is only an upper bound
@@ -580,19 +614,33 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
     for flow in flows:
         ctx.deviations.update({(t, flow.axis): trained[t] for t in copies.inputs(graph, flow)})
 
+    positivity = attains_table()
     for op in graph.ops:
         out = op.output
         name = op.param.name if op.param else None
         xs = [fwd[t] for t in op.inputs]
         ctx.operands, ctx.reads, ctx.parameter = op.inputs, [], name
+        role_ctx = _LPContext(a, known)
+        role_ctx.operands, role_ctx.parameter = op.inputs, name
+        role_inputs = [Affine.var(Var("F", tensor.name)) for tensor in op.inputs]
+        role_terms = rules.forward(op, role_inputs, live.get(name), role_ctx)
         claims = ExitStack()
-        used = claims.enter_context(claims_used())          # the claims this op's rules read
+        used = claims.enter_context(claims_used())
+        term_reads = claims.enter_context(claim_terms_used())
         ctx.used_known = False
-        before = len(used)
-        forward_terms = [ctx.sound(t) for t in rules.forward(op, xs, live.get(name), ctx)]
+        raw_forward_terms = rules.forward(op, xs, live.get(name), ctx)
+        forward_terms = [ctx.sound(t) for t in raw_forward_terms]
         ctx.operands = None
         forward_frozen = ctx.used_known
-        if _unattained_inputs(graph, op, used[before:]) or any(t.name in ctx.bounded for t in op.inputs):
+        if len(role_terms) != len(raw_forward_terms):
+            raise DerivationError(f"{out.name}: symbolic forward alternatives do not match the scale rule")
+        term_attained = [not forward_upper_only(op, term, role, term_reads, positivity)
+                         for term, role in zip(raw_forward_terms, role_terms)]
+        claims_attained = not any(claim.unattained for claim in used)
+        affine_terms = [term if isinstance(term, Affine) else Affine(term) for term in raw_forward_terms]
+        forward_attainment[out] = list(zip(affine_terms,
+                                           (value and claims_attained for value in term_attained)))
+        if (_unattained_inputs(graph, op, used) or any(t.name in ctx.bounded for t in op.inputs)):
             ctx.bounded.add(out.name)
         forward_terms_of[out] = forward_terms
         if out in imposed_ancestors:
@@ -732,7 +780,7 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
                     noise[out][c] = _bound_var(ctx, noise_terms, Var("N" + c, out.name), f"{out.name}'s {c} is O(1)")
                 ctx.frozen = ctx.used_known = False
     return (ctx.rows, tuple(ctx.disjunctions), _pruned(desiderata), tuple(reads), tuple(exempt),
-            frozenset(ctx.divided), tuple(imposed))
+            frozenset(ctx.divided), forward_attainment, tuple(imposed))
 
 
 def _deviation_var(graph: Graph, op: Op, trained: dict, p, ctx: _LPContext, flow):
@@ -1593,7 +1641,8 @@ def _along_assumptions(assumptions: Assumptions, rates: dict[str, Fraction],
 
 def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, zero, fixed, grown, streams,
            couplings: bool = False, pinned_factors: dict[str, Mono] | None = None) -> Derivation:
-    rows, stability, _, reads, exempt, divided, imposed = _build(graph, assumptions, known, zero, grown)
+    rows, stability, _, reads, exempt, divided, forward_attainment, imposed = _build(
+        graph, assumptions, known, zero, grown)
     variables = sorted({v for expr in [*(e for e, _ in rows), *(a for d in stability for a in d.alternatives)]
                         for v, _ in expr.coeffs}, key=lambda v: (v.kind, v.owner))
     order = _objective_order(graph, zero, streams)
@@ -1714,8 +1763,9 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
         state = {str(v): dict(values[v]) for v in order if v.kind == "S"}
         raise DerivationError(f"stream changes did not settle at their attained values; last state: {state}")
     derivation.reads, derivation.exempt = reads, exempt
-    if divided:
-        derivation.stated += (attained_divisors(divided),)
+    unattained_divided = _unattained_divisors(derivation, divided, forward_attainment)
+    if unattained_divided:
+        derivation.stated += (attained_divisors(unattained_divided),)
     derivation.enforced = tuple(axis for axis, how in mode.items() if how == "enforced")
     derivation.coupled_unmet.update({ray_label({axis: Fraction(1)}): why for axis, why in abandoned.items()})
     derivation.desiderata_builder = desiderata
