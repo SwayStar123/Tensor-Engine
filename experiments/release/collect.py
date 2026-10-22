@@ -466,7 +466,16 @@ def gate_rows(stage, root, runs, output):
             else "PASS" if present == planned and plots else "MISSING"
         )
         return [
-            ("1a.1 coordinates", "all slopes satisfy arm criteria", coord_status),
+            (
+                "1a.1 coordinates",
+                "all slopes satisfy arm criteria; unmeasurable conformance (reported): "
+                + "; ".join(
+                    f"{row['arch']}: {row['conformance_unmeasurable']}"
+                    for row in coords
+                    if row is not None and row.get("conformance_unmeasurable")
+                ),
+                coord_status,
+            ),
             (
                 "1a.2 tiny landscape",
                 "exact planned run matrix and both plots",
