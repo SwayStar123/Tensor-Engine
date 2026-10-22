@@ -156,8 +156,7 @@ def _noise_run(seed, steps=1200):
 
 
 def test_shipped_detector_is_calibrated_on_pure_noise():
-    """The shipped path (Muon and Adam sphere matrices, D = 5632): the statistic averages 1 and spreads as
-    derived; the old reference read ~1% low here."""
+    """The shipped path's statistic averages 1 under its stated independent-matrix spread."""
     stats, sds, fired = [], [], 0
     for seed in range(2):
         opt, f = _noise_run(seed)

@@ -18,6 +18,10 @@
 - **TP represented-prefix truncation (2026-10-22).** Relative n^-1/2 CLT truncations retain every larger represented
   correction, and optimizer transforms preserve the shift provenance they consume; unrepresented terms remain open.
 
+- **P0.9 D6 confinement spread execution (2026-10-22).** The detector reads the claim-owned per-matrix first-order
+  Wishart spread. Positive spreads use inverse-variance aggregation under stated zero cross-matrix covariance;
+  degenerate spreads are rejected pending a higher-order bound. The stale aggregate `null_spread` path is removed.
+
 - **P0.5 mHC executed Sinkhorn bounds (2026-10-15, PR #22).** The engine carries simultaneous-axis Sinkhorn copy
   symmetry, derives and exports its inverse-composed-depth epsilon, and uses either that exponent or the
   width-constant positive-epsilon exponent in fixed-size copy propagation while rejecting conflicting consumers. Lean
