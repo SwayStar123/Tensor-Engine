@@ -33,6 +33,35 @@ def test_survey_uses_the_init_rows_forward_direction():
         "norm", (("rms_norm_output", 0),), ("rms_norm_output#0: forward upper",))
 
 
+def test_survey_rejects_an_uncited_init_row(monkeypatch):
+    table = nd.attains_table()
+    del table[("linear", "forward", "linear_init_forward", 0, "factor+sigma+x0")]
+    monkeypatch.setattr(survey.nd, "attains_table", lambda: table)
+
+    with pytest.raises(
+        DerivationError,
+        match=r"mlp2_relu/sgd: W_in sigma\[W_in\] @ width row 0: init witness row has status uncited",
+    ):
+        survey.survey(include_frontier=False, selected={"mlp2_relu"})
+
+
+def test_targeted_normalized_residual_results_count_concrete_rows():
+    blocked = survey.survey(
+        include_frontier=False,
+        selected={"deep_normalized_alpha_half", "deep_normalized_logit"},
+    )
+    normalized = {
+        identity
+        for (_, claims, _), identities in blocked.items()
+        if ("normalized_residual_forward", 0) in claims
+        for identity in identities
+    }
+
+    assert sum(identity[0].startswith("deep_normalized_alpha_half/") for identity in normalized) == 50
+    assert sum(identity[0].startswith("deep_normalized_logit/") for identity in normalized) == 65
+    assert all(len(identity) == 4 for identity in normalized)
+
+
 def test_survey_rejects_unknown_selected_model():
     with pytest.raises(ValueError, match="unknown models: typo"):
         survey.survey(selected={"typo"})

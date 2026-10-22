@@ -38,8 +38,10 @@ def case_names(include_frontier: bool = True) -> set[str]:
 
 def blocker(row, table):
     status, basis = nd.row_status(row, table)
-    if status != "upper_only":
+    if status == "attained":
         return None
+    if status != "upper_only":
+        raise ValueError(f"init witness row has status {status}: {row}")
     claims = tuple((ref.claim, ref.term) for ref in row.cited)
     return row.op_kind, claims, tuple(basis)
 
@@ -66,13 +68,17 @@ def survey(include_frontier: bool = True, selected: set[str] | None = None):
             failures.append((label, "; ".join(derivation.issues)))
             continue
         for report in reports:
-            for rows in report.witness.values():
+            for target, rows in report.witness.items():
                 for witness in rows:
-                    if not witness.row.init:
+                    if witness.row.cls != "init":
                         continue
-                    key = blocker(witness.row, table)
+                    try:
+                        key = blocker(witness.row, table)
+                    except ValueError as error:
+                        failures.append((label, f"{report.name} {target} row {witness.row.index}: {error}"))
+                        continue
                     if key is not None:
-                        blocked[key].add((label, report.name))
+                        blocked[key].add((label, report.name, target, witness.row.index))
     if failures:
         details = "\n".join(f"{label}: {reason}" for label, reason in failures)
         raise DerivationError(f"survey cases failed:\n{details}")
@@ -88,7 +94,7 @@ def main():
         blocked = survey(not args.no_frontier, set(args.models.split(",")) if args.models else None)
     except (DerivationError, ValueError) as error:
         parser.error(str(error))
-    print("blocked\tkey\treason")
+    print("blocked_rows\tkey\treason")
     for (op, claims, basis), witnesses in sorted(blocked.items(), key=lambda item: (-len(item[1]), item[0][0])):
         print(f"{len(witnesses)}\t{(op, claims)!r}\t{'; '.join(basis)}")
 
