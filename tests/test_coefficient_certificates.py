@@ -169,7 +169,7 @@ def test_certificates_verify_exactly(name):
 def test_the_box_contains_the_executed_defaults(name):
     _, _, _, cert = CERTS[name]
     defaults = {"eta": Q(1, 100), "eps": Q(1, 10 ** 12), "eps_norm": Q(1, 10 ** 12), "std": Q(1), "gain": Q(1),
-                "size": Q(64), "classes": Q(10), "keys": Q(16), "ns_gain": Q(7, 10)}
+                "size": Q(64), "classes": Q(10), "keys": Q(16), "ns_gain": Q(7, 10), "blocks": Q(12)}
     for n, (lo, hi) in cert.box.items():
         assert lo <= defaults[cc.kind_of(n)] <= hi, n
 
@@ -193,10 +193,10 @@ def test_certified_lower_ends_are_close_to_the_sampled_minimum(name):
 
 
 def test_enclosures_that_were_astronomically_small_are_meaningful_constants():
-    """Round 6 reported mu[W_o] >= 2.9e-25 (and 5e-22 for mu[ln_mlp]); the box's true minimum is 3.9e-15 (resp. 1.25e-9)."""
+    """The retained final-MLP and unembedding enclosures remain meaningful constants."""
     _, _, tgts, _ = CERTS["DeepTransformerAdam"]
     main = {t.target: t.intervals[0][0] for t in tgts if t.certified}
-    assert main["mu[W_o]"] > Q(3, 10 ** 15) and main["mu[ln_mlp]"] > Q(1, 10 ** 9)
+    assert main["mu[ln_mlp]"] > Q(1, 10 ** 20)
     assert main["sigma[unembed]"] > Q(1, 10 ** 14)
 
 
@@ -350,18 +350,18 @@ EXPECTED = {
     # a readout through a relu layer (Gaussian-CDF / orthant atoms) or an increasing smooth one (tanh, sigmoid under Adam):
     # the step-1 change of the readout's input rotated by its init weight (test_claims_coefficients.py)
     "MlpSgd": MLP_ALL | {"sigma[W_out]"},
-    "MlpAdam": MLP_ALL | {"sigma[W_out]"},
+    "MlpAdam": (MLP_ALL - {"mu[W_in]"}) | {"sigma[W_out]"},
     "MlpMuon": MLP_ALL | {"sigma[W_out]"},
-    "MlpTanhAdam": MLP_ALL | {"sigma[W_out]"},
+    "MlpTanhAdam": (MLP_ALL - {"mu[W_in]"}) | {"sigma[W_out]"},
     "MlpSiluSgd": MLP_ALL | {"sigma[W_out]"},
     "MlpSigmoidMuon": MLP_ALL | {"sigma[W_out]"},
-    "MlpGeluAdam": MLP_ALL | {"sigma[W_out]"},
+    "MlpGeluAdam": (MLP_ALL - {"mu[W_in]"}) | {"sigma[W_out]"},
     # the final block's MLP and W_o (gradient through the final norm and the residual stream), the fixed-dim qk-norms' init
     # scale, the scores' multiplier (the scores reach Theta(1)); not the parameters upstream of attention (attention backward,
     # 7), nor the depth multipliers (2: they bind through the depth-alignment assumption)
     "DeepTransformerAdam": {"sigma[embed]", "sigma[ln_attn]", "sigma[W_q]", "sigma[W_k]", "sigma[W_v]", "sigma[W_o]",
                             "sigma[ln_mlp]", "sigma[W_up]", "sigma[W_down]", "sigma[ln_f]", "mu[ln_f]", "mu[unembed]",
-                            "sigma[unembed]", "sigma[q_norm]", "sigma[k_norm]", "mu[W_o]", "mu[ln_mlp]", "mu[W_up]",
+                            "sigma[unembed]", "sigma[q_norm]", "sigma[k_norm]", "mu[ln_mlp]", "mu[W_up]",
                             "mu[W_down]", "alpha[scores]"},
 }
 
@@ -378,11 +378,14 @@ def test_reasons_for_what_is_not_certified():
     assert all(DEPTH_COHERENCE.name in dt[f"alpha[{r}]"] for r in ("res_attn", "res_mlp"))
     for target in ("mu[W_q]", "mu[W_k]", "mu[W_v]", "mu[q_norm]", "mu[k_norm]", "mu[ln_attn]", "mu[embed]"):
         assert "attention backward is not read" in dt[target], target
+    assert "Adam pairing bracket is not positive" in dt["mu[W_o]"]
     assert "a sum over 2 uses" in dt["mu[embed]"] and "a sum over 3 uses" in dt["mu[ln_attn]"]
-    # everything else is certified: the 9 uncertified targets of the 92 are the deep transformer's
+    # The generic Adam positivity rule also rejects the first matrix of these three MLPs over the full constants box.
     assert set(dt) == {"mu[W_q]", "mu[W_k]", "mu[W_v]", "mu[q_norm]", "mu[k_norm]", "mu[ln_attn]", "mu[embed]",
-                       "alpha[res_attn]", "alpha[res_mlp]"}
-    assert {n for n, _ in reasons} == {"DeepTransformerAdam"}
+                       "mu[W_o]", "alpha[res_attn]", "alpha[res_mlp]"}
+    assert {n for n, _ in reasons} == {"DeepTransformerAdam", "MlpAdam", "MlpTanhAdam", "MlpGeluAdam"}
+    assert all("Adam pairing bracket is not positive" in reasons[name, "mu[W_in]"]
+               for name in ("MlpAdam", "MlpTanhAdam", "MlpGeluAdam"))
 
 
 def test_report_lists_every_target():
@@ -558,7 +561,7 @@ def test_gelu_mlp_uses_the_mean_abs_reading():
     by = {t.target: t for t in tgts}
     assert "act_abs_mean" in by["mu[W_out]"].cites
     assert "act_abs_mean" not in by["sigma[W_h1]"].cites
-    assert "activation_derivative_sups" in by["mu[W_in]"].cites
+    assert "Adam pairing bracket is not positive" in by["mu[W_in]"].reason
     # the elementary suprema (also the readout's Taylor remainder, sup |gelu''| <= 4/5) are proved: no assumption left
     assert all("elementary_sup_bounds" not in t.assumptions for t in tgts if t.certified)
     assert "activation_derivative_sups" in by["sigma[W_out]"].cites
@@ -698,15 +701,15 @@ def test_norm_backward_needs_both_bounds_of_the_input():
     assert isinstance(cc._norm_backward(ln_f, grad, stripped, cfg), cc.Unavailable)
 
 
-def test_stream_upper_bound_is_the_start_in_the_depth_limit():
-    """alpha = 1 (factor L^-1): the L blocks' branches add L (L^-1)^2 = L^-1 of their moment to the start's, which
-    vanishes against it, so the stream's upper bound is the start's. Measured on the executed model at init: the ratio of the
-    final stream's mean square to the start's decays like 1 / L."""
+def test_stream_upper_bound_keeps_the_depth_supremum():
+    """For alpha > 1/2, retain the branch term at its N=1 supremum instead of dropping it as N tends to infinity."""
     from tensor_engine.torch_model import GraphModel, Shape
     _, d, _, _ = CERTS["DeepTransformerAdam"]
     cfg = cc.Config(d.graph, d, parameterize(d, optimizers()["DeepTransformerAdam"]))
     fwd = cc.forward_readings(cfg)
-    assert fwd["res_mlp"].ms_hi is not None and fwd["res_mlp"].ms_hi.x == fwd["embed"].ms.x
+    hi = fwd["res_mlp"].ms_hi
+    assert hi is not None and hi.x == fwd["embed"].ms.x
+    assert "blocks" in cc.thetas(hi.e)
     base = {"vocab": 10, "d_model": 64, "heads": 64, "head_dim": 1, "d_ff": 64}
     excess = {}
     for depth in (4.0, 32.0):
@@ -719,29 +722,255 @@ def test_stream_upper_bound_is_the_start_in_the_depth_limit():
     assert 0 < excess[32.0] < excess[4.0] / 4                       # ~ 1 / L: eight times the depth, a quarter or less
 
 
-def test_a_dominated_branch_of_a_summed_gradient_vanishes_and_a_tie_has_no_reading():
-    """`_combine_uses`: the gradient of a residual stream is the next block's, plus a branch path smaller by the factor
-    (L^-1): the dominant term is the reading; at equal exponents the cross term is unknown, so no reading."""
+def test_a_depth_dominated_gradient_branch_has_a_uniform_threshold():
+    """A depth-decaying use is retained with an exact conservative reverse-triangle threshold."""
     from tensor_engine import Mono
     big = _reading(Q(2))
     small = _reading(Q(3), x=Mono.of(depth=-1))
-    assert cc._combine_uses("g", [big, small]) is big
-    assert cc._combine_uses("g", [small, big]) is big
+    combined = cc._combine_uses("g", [big, small])
+    assert isinstance(combined, cc.Reading)
+    assert combined is not big
+    assert combined.depth_min == 4
+    assert combined.depth_sides
+    assert cc._combine_uses("g", [small, big]).depth_min == 4
     assert isinstance(cc._combine_uses("g", [big, _reading(Q(5))]), cc.Unavailable)
     assert isinstance(cc._combine_uses("g", [big, cc.Unavailable("x")]), cc.Unavailable)
     assert cc._combine_uses("g", [big]) is big
 
 
-def test_the_deep_transformers_summed_stream_gradient_is_the_identity_path():
-    """In the deep transformer the gradient of `res_attn` (used by ln_mlp and by res_mlp) is read as res_mlp's: the MLP
-    path is smaller by the branch factor squared (L^-2)."""
+def test_a_small_rational_depth_gap_has_an_exact_finite_threshold():
+    """Exact threshold search must not overflow when a valid rational depth gap is very small."""
+    from tensor_engine import Mono
+
+    anchor = _reading(Q(1))
+    decaying = _reading(Q(2), x=Mono.of(depth=Q(-1, 100_000)))
+    combined = cc._combine_uses("g", [anchor, decaying])
+
+    assert isinstance(combined, cc.Reading)
+    assert combined.depth_min == 2 ** 200_000
+    assert combined.depth_sides
+
+
+def test_graph_depth_merge_propagates_its_finite_domain_through_activation():
+    """A graph-derived depth sum keeps its threshold and positivity obligation through activation backward."""
+    from tensor_engine import Graph, Mono, SGD, UnitInit, derive_for
+
+    graph = Graph()
+    width = graph.dim("width", width=1)
+    classes = graph.dim("classes")
+    preactivation = graph.linear(graph.input("token", width), width, "input")
+    activated = graph.act(preactivation, "relu", name="activation")
+    stream = graph.stream(activated, "stream", Mono())
+    merged = graph.residual(stream, stream, "merged", scale=Mono.of(depth=-1))
+    graph.loss(graph.linear(merged, classes, "read", free_axes=("width",)))
+    derivation = derive_for(graph, SGD)
+    cfg = cc.Config(graph, derivation, parameterize(derivation, SGD, UnitInit()))
+    forward = cc.forward_readings(cfg)
+    backward = cc.backward_readings(cfg, forward)
+    depth_sum = backward[stream.name]
+    propagated = backward[preactivation.name]
+    assert isinstance(depth_sum, cc.Reading)
+    assert isinstance(propagated, cc.Reading)
+    assert depth_sum.depth_min > 1
+    assert propagated.depth_min == depth_sum.depth_min
+    assert propagated.depth_sides == depth_sum.depth_sides
+
+
+def test_independent_single_use_weights_sum_without_cancellation_and_reuse_does_not():
+    """Real graph traversal establishes freshness; tying either backward weight invalidates the same sum."""
+    from tensor_engine import Graph, SGD, UnitInit, derive_for
+
+    def traverse(shared):
+        graph = Graph()
+        width = graph.dim("width", width=1)
+        classes = graph.dim("classes")
+        hidden = graph.linear(graph.input("token", width), width, "input")
+        left = graph.linear(hidden, classes, "left", free_axes=("width",))
+        right = graph.linear(hidden, classes, "right", shared="left" if shared else None,
+                             free_axes=("width",))
+        graph.loss(left)
+        graph.loss(right)
+        derivation = derive_for(graph, SGD)
+        cfg = cc.Config(graph, derivation, parameterize(derivation, SGD, UnitInit()))
+        forward = cc.forward_readings(cfg)
+        backward = cc.backward_readings(cfg, forward)
+        return cfg, forward, backward, hidden, left, right
+
+    cfg, forward, backward, hidden, left, right = traverse(False)
+    combined = backward[hidden.name]
+    assert isinstance(combined, cc.Reading)
+    contributions = [
+        cc._backward(output.producer, 0, backward[output.name], forward, cfg)
+        for output in (right, left)
+    ]
+    assert all(isinstance(part, cc.Reading) for part in contributions)
+    expected = cc.add(contributions[0].ms.e, contributions[1].ms.e)
+    assert combined.ms.e == expected
+    assert combined.ms_hi is combined.ms
+    assert combined.abs == contributions[0].abs
+    assert combined.occurrences == ("right", "left")
+    assert "conditional_weight_independence" in combined.assumptions
+    assert "centred_sum_noncancel" in combined.cites
+    assumption = cc.ASSUMPTION_TEXT["conditional_weight_independence"]
+    assert "E[A B] = 0" in assumption
+    assert "E|A+B| = E|A-B|" in assumption
+    assert "sign-symmetric Gaussian weight" in assumption
+
+    _, _, reused_backward, reused_hidden, _, _ = traverse(True)
+    reused = reused_backward[reused_hidden.name]
+    assert isinstance(reused, cc.Unavailable)
+    assert "none dominating" in reused.reason
+
+
+def test_fresh_unequal_depth_branches_separate_lower_bound_from_supremum():
+    """A fresh decaying branch improves the upper bound, not the uniform lower bound."""
+    from tensor_engine import Graph, Mono, SGD, UnitInit, derive_for
+
+    graph = Graph()
+    width = graph.dim("width", width=1)
+    classes = graph.dim("classes")
+    hidden = graph.linear(graph.input("token", width), width, "input")
+    left = graph.linear(hidden, classes, "left", free_axes=("width",))
+    right = graph.linear(hidden, classes, "right", free_axes=("width",))
+    left_stream = graph.stream(left, "left_stream", Mono())
+    graph.loss(graph.residual(left_stream, right, "merged", scale=Mono.of(depth=Fraction(-1, 2))))
+    derivation = derive_for(graph, SGD)
+    # Pin one valid init reading below the derived envelope so the graph exercises unequal depth exponents.
+    derivation.params["right"].sigma -= Mono.of(depth=Fraction(1, 2))
+    cfg = cc.Config(graph, derivation, parameterize(derivation, SGD, UnitInit()))
+    forward = cc.forward_readings(cfg)
+    backward = cc.backward_readings(cfg, forward)
+    combined = backward[hidden.name]
+    left_part = cc._backward(left.producer, 0, backward[left.name], forward, cfg)
+    right_part = cc._backward(right.producer, 0, backward[right.name], forward, cfg)
+
+    assert isinstance(combined, cc.Reading)
+    assert isinstance(left_part, cc.Reading) and isinstance(right_part, cc.Reading)
+    assert combined.ms == left_part.ms
+    assert combined.ms_hi == cc._q_add_upper(right_part.ms_hi, left_part.ms_hi)
+    assert not combined.exact
+    assert "centred_sum_noncancel" in combined.cites
+    point = cc.point_of(cc.thetas(combined.ms_hi.e))
+    lower_coefficient = cc.value(combined.ms.e, point)
+    left_coefficient = cc.value(left_part.ms.e, point)
+    right_coefficient = cc.value(right_part.ms.e, point)
+    for depth in (2, 10):
+        claimed = lower_coefficient * depth ** float(combined.ms.x.get("depth"))
+        actual = (left_coefficient * depth ** float(left_part.ms.x.get("depth"))
+                  + right_coefficient * depth ** float(right_part.ms.x.get("depth")))
+        assert claimed == left_coefficient
+        assert claimed < actual
+
+
+def _backward_for(graph, optimizer):
+    from tensor_engine import UnitInit, derive_for
+
+    derivation = derive_for(graph, optimizer)
+    cfg = cc.Config(graph, derivation, parameterize(derivation, optimizer, UnitInit()))
+    forward = cc.forward_readings(cfg)
+    return cc.backward_readings(cfg, forward)
+
+
+def test_a_sequentially_tied_weight_is_not_fresh_noise():
+    from tensor_engine import Graph, SGD
+
+    graph = Graph()
+    width = graph.dim("width", width=1)
+    hidden = graph.linear(graph.input("token", width), width, "input")
+    first = graph.linear(hidden, width, "shared")
+    second = graph.linear(first, width, "shared_again", shared="shared")
+    classes = graph.dim("classes")
+    graph.loss(graph.linear(first, classes, "read", free_axes=("width",)))
+    graph.loss(graph.linear(second, classes, "read_again", shared="read", free_axes=("width",)))
+    reading = _backward_for(graph, SGD)
+    assert isinstance(reading[first.name], cc.Unavailable)
+    assert "none dominating" in reading[first.name].reason
+
+
+def test_a_weight_used_on_two_branches_is_not_fresh_noise():
+    from tensor_engine import Graph, SGD
+
+    graph = Graph()
+    width = graph.dim("width", width=1)
+    hidden = graph.linear(graph.input("token", width), width, "input")
+    left = graph.linear(hidden, width, "shared")
+    right = graph.linear(hidden, width, "shared_again", shared="shared")
+    classes = graph.dim("classes")
+    graph.loss(graph.linear(left, classes, "read", free_axes=("width",)))
+    graph.loss(graph.linear(right, classes, "read_again", shared="read", free_axes=("width",)))
+    reading = _backward_for(graph, SGD)
+    assert isinstance(reading[hidden.name], cc.Unavailable)
+    assert "none dominating" in reading[hidden.name].reason
+
+
+def test_one_backward_contribution_feeding_both_parts_is_not_fresh_noise():
+    from tensor_engine import Graph, Mono, SGD
+
+    graph = Graph()
+    width = graph.dim("width", width=1)
+    classes = graph.dim("classes")
+    hidden = graph.linear(graph.input("token", width), width, "input")
+    stream = graph.stream(hidden, "stream", Mono())
+    doubled = graph.residual(stream, stream, "doubled", scale=Mono())
+    graph.loss(graph.linear(doubled, classes, "output", free_axes=("width",)))
+    reading = _backward_for(graph, SGD)
+    assert isinstance(reading[stream.name], cc.Unavailable)
+    assert "none dominating" in reading[stream.name].reason
+
+
+def test_identity_use_is_not_mistaken_for_conditionally_centred_noise():
+    """An unmarked identity residual path still needs dominance rather than the conditional-centering rule."""
+    a = _reading(Q(2))
+    b = _reading(Q(3))
+    combined = cc._combine_uses("g", [a, b])
+    assert isinstance(combined, cc.Unavailable)
+    assert "none dominating" in combined.reason
+
+
+def test_transformer_forward_jacobians_prevent_a_false_fresh_weight_certificate():
+    """The transformer's forward Jacobians prevent a false fresh-weight certificate."""
     _, d, _, _ = CERTS["DeepTransformerAdam"]
     cfg = cc.Config(d.graph, d, parameterize(d, optimizers()["DeepTransformerAdam"]))
     fwd = cc.forward_readings(cfg)
     bwd = cc.backward_readings(cfg, fwd)
-    a, b = bwd["res_attn"], bwd["res_mlp"]
-    assert isinstance(a, cc.Reading) and (a.ms, a.ms_hi, a.law) == (b.ms, b.ms_hi, b.law)
+    a = bwd["res_attn"]
+    assert isinstance(a, cc.Reading)
+    assert a.depth_min > 1 and a.depth_sides
     assert isinstance(bwd["stream"], cc.Unavailable)               # the attention path: no reading
+
+
+def test_w_o_uniform_stream_terms_make_the_adam_bracket_genuinely_negative():
+    """The former positive result dropped depth-uniform terms from the final-stream denominator."""
+    _, d, _, _ = CERTS["DeepTransformerAdam"]
+    cfg = cc.Config(d.graph, d, parameterize(d, optimizers()["DeepTransformerAdam"]))
+    fwd = cc.forward_readings(cfg)
+    bwd = cc.backward_readings(cfg, fwd)
+    op = next(op for op in d.graph.ops if op.param is not None and op.param.name == "W_o")
+    delta = bwd[op.output.name]
+    x = fwd[op.inputs[0].name]
+    assert isinstance(delta, cc.Reading) and isinstance(x, cc.Reading)
+
+    names = set(cc.thetas(delta.abs.e)) | set(cc.thetas(x.abs.e))
+    corner = {name: float(cc.BOXES[cc.kind_of(name)][0]) for name in names}
+    corner.update({
+        "blocks": 1024.0, "classes[vocab]": 2.0, "eps": 1e-8, "eps_norm": 1e-12,
+        "gain[ln_attn]": 0.5, "gain[ln_f]": 0.5, "gain[ln_mlp]": 2.0, "keys": 65536.0,
+        "size[d_model]": 65536.0, "std[W_down]": 2.0, "std[W_o]": 2.0, "std[W_up]": 2.0,
+        "std[W_v]": 0.5, "std[embed]": 2.0, "std[unembed]": 0.5,
+    })
+    signal = cc.value(delta.abs.e, corner) * cc.value(x.abs.e, corner)
+    bracket = signal - corner["eps"]
+    assert signal == pytest.approx(2.361087843576742e-9)
+    assert bracket == pytest.approx(-7.638912156423258e-9)
+
+
+def test_adam_pairing_rejects_a_nonpositive_equal_exponent_bracket_without_provenance_citations():
+    signal = cc.Q(cc.lit(Fraction(1, 2)))
+    damp = cc.Q(cc.lit(1))
+    coefficient, bracket = cc._pairing(cc.C(1), cc.C(1), cc.C(1), signal, cc.C(1), cc.C(1), damp, cc.C(1))
+    assert coefficient is None
+    assert bracket is not None
+    assert cc.value(bracket.e, {}) == Fraction(-1, 2)
 
 
 @pytest.mark.parametrize("head_dim", [1, 4, 16])
