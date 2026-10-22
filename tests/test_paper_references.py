@@ -122,8 +122,9 @@ def _excerpt(root, source):
             number = int(match.group(2))
             assert number not in rows, f"{source.file}: anchor {prefix}:{number} is not unique"
             rows[number] = match.group(1)
-    assert {first, last} <= rows.keys(), f"{source.file}: no excerpt lines {source.lines}"
-    return " ".join(rows[number] for number in range(first, last + 1) if number in rows)
+    numbers = range(first, last + 1)
+    assert set(numbers) <= rows.keys(), f"{source.file}: no excerpt lines {source.lines}"
+    return " ".join(rows[number] for number in numbers)
 
 
 def _cell(text, index):
@@ -223,6 +224,17 @@ def test_source_check_detects_a_changed_excerpt_and_a_missing_anchor(tmp_path):
         _check_source(tmp_path, "eps", source, claim)
     with pytest.raises(AssertionError, match="no excerpt lines"):
         _check_source(tmp_path, "eps", source._replace(lines="tab:99"), claim)
+
+    def span(source):
+        first, _, last = source.lines.partition(":")[2].partition("-")
+        return int(first), int(last or first)
+
+    multiline = next(s for fields in ref.PAPER_CLAIM_EVIDENCE.values() for s in fields.values()
+                     if span(s)[1] - span(s)[0] >= 2)
+    interior = f"% [{multiline.lines.partition(':')[0]}:{span(multiline)[0] + 1}]"
+    _with_changed_excerpt(tmp_path, multiline, interior, "")
+    with pytest.raises(AssertionError, match="no excerpt lines"):
+        _excerpt(tmp_path, multiline)
 
 
 def test_parser_rejects_undefined_symbols_and_unbound_alpha(tmp_path):
