@@ -1,20 +1,6 @@
-/- The Lean model of the engine's per-op exponent rules (`tensor_engine/rules.py`), on exponent vectors (`Exp`).
-
-   One function per rule, mirroring the Python case by case (same op kinds, same branches, same claims read
-   with the same input names), so that a wiring bug in either shows up as a disagreement in
-   `tests/test_rulecheck_differential*.py`, which compares this model with `rules.py` on every op of real
-   derivations. One module per rule, so a proof imports only the rules it is about: `Forward.lean`
-   (`primitive.forward` ↦ `forwardPrim`), `Delta.lean` (`delta`, `deltaChannels`), `Backward.lean` (`backward`) and
-   this file (`forward`, `param_activation` ↦ `paramActivation`); their shared helpers are in `Gains.lean` and
-   `Read.lean`, the records they read in `Op.lean`. The claims' coefficients are not restated: each rule imports the
-   claims it reads from `Rules/Claims/`, generated from `tensor_engine/claims`. Only `Mono` evaluation is modelled
-   (not the `Affine` linear-program pass, which runs the same Python code on symbolic exponents).
-
-   Python name ↦ Lean name: `sum_gains` ↦ `sumGains`, `_effective_count` ↦ `effectiveCount`, `_prune` ↦ `prune`,
-   `aligned_gain` ↦ `alignedGain`, `update_gains` ↦ `updateGains`, `propagation_gain` ↦ `propagationGain`,
-   `_l2_shift` ↦ `l2Shift`, `_norm_output` ↦ `normOutput`, `_concat` / `concat_total` ↦ `concat` / `concatTotal`,
-   `_product_delta` ↦ `productDelta`, `_residual_factor` ↦ `residualFactor`. Lean core only (linked into the
-   `rulecheck` executable). -/
+/- Executable Lean model of `tensor_engine/rules.py` (`Mono` evaluation only), checked against it by
+   `tests/test_rulecheck_differential*.py`. Split by rule so proofs import only what they use: `Forward`, `Delta`,
+   `Backward` and this file (`forward`, `paramActivation`); helpers in `Gains` / `Read`, records in `Op`. -/
 import TensorEngine.Rules.Claims.BroadcastBackwardSum
 import TensorEngine.Rules.Claims.GainParamGradient
 import TensorEngine.Rules.Delta
