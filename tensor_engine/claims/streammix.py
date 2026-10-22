@@ -379,6 +379,7 @@ EXTRA_THEOREMS: tuple[str, ...] = (
     "sinkhorn_composed_vjp_lower",
     "sinkhorn_composed_vjp_kernel",
     "sinkhorn_composed_vjp_closed",
+    "sinkhorn_intermediate_state_bounds",
 )
 
 # ----- attainment of the terms the primitives' rules return (`positivity.ATTAINS`, merged by `claims/__init__.py`) ----

@@ -243,6 +243,29 @@ def test_positive_eps_executed_sinkhorn_has_no_column_logit_gauge():
     assert torch.linalg.vector_norm(shifted - base).item() > 1e-6
 
 
+def test_copied_stream_mixing_gradient_is_column_constant_not_a_row_softmax_gauge():
+    """Copied sources make the mixing cotangent constant over sources, not targets. Exact column normalisation
+    kills it; positive epsilon retains a nonzero row-centred logit gradient."""
+    torch.manual_seed(41)
+    n, d = 3, 5
+    stream = torch.randn(d, dtype=torch.float64).expand(n, d).clone()
+    upstream = torch.randn(n, d, dtype=torch.float64)
+    logits = torch.randn(n, n, dtype=torch.float64, requires_grad=True)
+    mixing = sinkhorn(logits, iters=4, eps=1e-3)
+    loss = (mix_streams(mixing, stream) * upstream).sum()
+    mixing_grad, logit_grad = torch.autograd.grad(loss, (mixing, logits))
+
+    assert torch.allclose(mixing_grad, mixing_grad[:1].expand_as(mixing_grad), atol=1e-14, rtol=0)
+    assert not torch.allclose(mixing_grad, mixing_grad[:, :1].expand_as(mixing_grad), atol=1e-14, rtol=0)
+    assert torch.allclose(logit_grad.sum(dim=-1), torch.zeros(n, dtype=torch.float64), atol=1e-14, rtol=0)
+    assert logit_grad.square().sum().item() > 1e-16
+
+    exact_logits = logits.detach().clone().requires_grad_()
+    exact_loss = (mix_streams(sinkhorn(exact_logits, iters=4, eps=0), stream) * upstream).sum()
+    (exact_grad,) = torch.autograd.grad(exact_loss, exact_logits)
+    assert exact_grad.abs().max().item() < 1e-14
+
+
 def test_executed_sinkhorn_logit_gradient_is_row_centred():
     """Row-logit gauge invariance makes every differentiable scalar loss gradient orthogonal to that gauge."""
     torch.manual_seed(12)

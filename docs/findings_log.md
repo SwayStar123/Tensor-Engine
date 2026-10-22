@@ -3,6 +3,16 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-22 — Copied mHC streams produce a column-constant, not row-gauge, mixing cotangent
+
+For `out_k = sum_j B_jk x_j`, the four reads are changes of each first-block Sinkhorn output `B` through its
+zero-initialized `base_res` logit bias after an optimizer update. If all copied source streams satisfy `x_j = x`, then
+`dL/dB_jk = <g_k, x>` is constant in the source index `j`: it is column-constant, whereas the executed initial
+softmax annihilates matrices constant in the target index `k` within each row. Exact column normalization annihilates
+the former cotangent, but positive epsilon retains a nonzero row-centred logit gradient. Adam and Muon are
+scale-invariant, so a small retained gradient does not by itself imply a small parameter update. The four V4/V4.1
+reads therefore remain `unknown`; the proposed copy-symmetry argument does not prove them vanishing.
+
 ## 2026-10-22 — Executed Sinkhorn retains only the row-logit gauge exactly
 
 The proposed exact-Sinkhorn argument does not transfer unchanged to the executed finite, positive-epsilon map. Its

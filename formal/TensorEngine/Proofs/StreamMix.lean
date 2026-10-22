@@ -1728,6 +1728,20 @@ theorem sinkhorn_exec_defect {n : ℕ} (ε : ℝ) (hε : 0 ≤ ε) (iters : ℕ)
     simp only [Ops.sinkhorn, heq, sinkhornCols_apply, add_zero]
     rw [← Finset.sum_div, div_self hs.ne']
 
+/-- The entry floor and positive column defect hold at every completed executed
+    iterate, not only at a separately selected final iteration. -/
+theorem sinkhorn_intermediate_state_bounds {n : ℕ} (ε H : ℝ)
+    (Z : Fin n → Fin n → ℝ) (hn : 1 ≤ n) (hZ : ∀ i j, |Z i j| ≤ H)
+    (hε : 0 < ε) (hsmall : 4 * Real.exp (8 * H) * ε ≤ 1) :
+    ∀ r : ℕ,
+      (∀ i j, 1 / (4 * Real.exp (8 * H) * n) ≤ Ops.sinkhorn (r + 1) ε Z i j ∧
+        Ops.sinkhorn (r + 1) ε Z i j ≤ 2 * Real.exp (8 * H) / n) ∧
+      ∀ j, ∑ i, Ops.sinkhorn (r + 1) ε Z i j ≤
+        1 - ε / (n * (1 + n * ε) + ε) := by
+  intro r
+  refine ⟨sinkhorn_entries_uniform (r + 1) ε H Z hn (by omega) hZ hε.le hsmall, ?_⟩
+  exact (sinkhorn_exec_defect ε hε.le (r + 1) Z).2.1
+
 end Executed
 
 theorem sinkhorn_executed_identity_holds : sinkhorn_executed_identity := by

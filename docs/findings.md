@@ -15,6 +15,7 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [Copied mHC streams produce a column-constant, not row-gauge, mixing cotangent](findings_log.md#2026-10-22--copied-mhc-streams-produce-a-column-constant-not-row-gauge-mixing-cotangent)
 - [Executed Sinkhorn retains only the row-logit gauge exactly](findings_log.md#2026-10-22--executed-sinkhorn-retains-only-the-row-logit-gauge-exactly)
 - [mHC Sinkhorn reads remain unknown after the normalization lower bound](findings_log.md#2026-10-22--mhc-sinkhorn-reads-remain-unknown-after-the-normalization-lower-bound)
 - [mHC Sinkhorn reads are unknown under the copy-deviation rules](findings_log.md#2026-10-16--mhc-sinkhorn-reads-are-unknown-under-the-copy-deviation-rules)
@@ -176,7 +177,8 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 ## Current beliefs (summary; updated 2026-10-15)
 
 Direct operand reads are classified from attained forward and change alternatives; mHC's Sinkhorn read is unknown
-(neither vanishing nor attained) under the copy-deviation rules. The executed finite positive-epsilon map has exact
+(neither vanishing nor attained) under the copy-deviation rules. Identical source streams make the mixing cotangent
+constant over sources (columns), not over targets (rows), so it is not the initial row-softmax gauge. The executed finite positive-epsilon map has exact
 row-logit gauge invariance, not the exact projection's additional column gauge; a Theta(1) nonzero logit gradient is
 still unproved ([findings_log](findings_log.md#2026-10-22--executed-sinkhorn-retains-only-the-row-logit-gauge-exactly)).
 
