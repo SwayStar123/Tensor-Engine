@@ -3,6 +3,16 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-22 — Adam post-filter exponents require a slower RMS clock
+
+For scalar Gaussian innovations, Adam's second moment concentrates uniformly over one first-moment response horizon
+when $(1-\beta_2)\log(1/(1-\beta_1))\to0$. With damping comparable to the innovation scale, denominator replacement
+gives susceptibility proportional to $\sigma^{-1}$ and integrated covariance of order one, independently of the
+first-moment clock exponent. Exact shipped-path Monte Carlo checks these zero exponents at three clocks. A fast
+undamped second moment is a counterexample: its update has infinite second moment. The executed Newton--Schulz
+polynomial has the sign-clock exponents only conditionally on uniform spectral and derivative bounds; a degenerating
+singular direction can insert arbitrary extra powers.
+
 ## 2026-10-22 — Gaussian sign post-filter exponents follow its EMA clock
 
 For a stationary scalar EMA driven by Gaussian innovations, sign normalisation has susceptibility proportional to

@@ -5,7 +5,8 @@ import torch
 
 from tensor_engine import (ADAM, LION, MUON, EngineOptimizer, Mono, NO_JOINT_DRIFT_DIFFUSION_SCALING, Sphere,
                            TrainingScale, derive_for, parameterize)
-from tensor_engine.calculus import Chain, Elementwise, Identity, MemoryClass, Orthogonal, TransformRuleData
+from tensor_engine.calculus import (ADAM_DENOMINATOR_CONCENTRATION, Chain, Elementwise, Identity, MemoryClass,
+                                    Orthogonal, TransformRuleData)
 from tensor_engine.model_zoo.models import mlp
 from tensor_engine.sde import (FORGETTING_CONDITION, HYBRID_LIMIT, ISO_HORIZON, Undetermined,
                                momentum_filter_tau, schedule)
@@ -85,6 +86,13 @@ def test_memory_clocks_and_hybrid_all_regimes():
     assert (hybrid.one_minus_beta1, hybrid.one_minus_beta2) == (Mono(), h)
     assert HYBRID_LIMIT in hybrid.assumes
     assert (fixed.one_minus_beta1, fixed.one_minus_beta2) == (Mono(), Mono())
+
+
+def test_adam_denominator_concentration_is_surfaced_on_shipped_path():
+    derivation = derive_for(mlp(biases=False), ADAM)
+    assert ADAM_DENOMINATOR_CONCENTRATION in derivation.stated
+    rule = parameterize(derivation, ADAM, training=ranged())["W_h1"]
+    assert ADAM_DENOMINATOR_CONCENTRATION in rule.assumes
 
 
 def test_fixed_response_sources():

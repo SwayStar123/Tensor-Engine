@@ -1,4 +1,9 @@
 # Done
+- **P0.11 Gaussian Adam and polynomial post-filter bounds (2026-10-22).** A uniform Gaussian RMS-denominator bound
+  gives Adam's susceptibility and integrated-covariance exponents under separated clocks; the shipped transform
+  surfaces that premise and exact Monte Carlo checks it. The executed Newton--Schulz polynomial has a conditional
+  spectral result and an explicit degenerating-spectrum obstruction.
+
 - **P0.10.8 capture laws and routed expert probes (2026-10-22).** Capture propagation now follows Sinkhorn and
   key-mask execution and conditionally follows delta-rule reads, routing, learned pooling and products under one
   explicit joint-independence law. Muon capture probes measure each expert only on its executed routed tokens.
