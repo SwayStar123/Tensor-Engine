@@ -8,7 +8,7 @@
    Proofs/Solver/<Name>.lean by `python -m tensor_engine.claims.solver_certificates --write`, checked there
    by kernel evaluation), `Solver.<Name>.lex_max`: each of its lexicographic solves is a lexicographic
    maximum over the reals; `Solver.<Name>.unique`: per solve, which objectives are at their maximum alone
-   (order independent), which compete (a certified witness; some unbounded alone, a certified ray), and the
+   independently of other objectives, which compete (a certified witness; some unbounded alone, a certified ray), and the
    reported quantities' bounds on the lexicographic optimal face (`uniqueness_certificate_identity_holds`). -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Generated.Solver
@@ -25,6 +25,7 @@ import TensorEngine.Proofs.Solver.NgptAdam
 import TensorEngine.Proofs.Solver.DeepGqaAdam
 import TensorEngine.Proofs.Solver.PrenormTanhHalfSgd
 import TensorEngine.Proofs.Solver.AttentionUnitScoresAdam
+import TensorEngine.Proofs.Solver.AdapterPinnedAdam
 
 open MeasureTheory ProbabilityTheory
 
@@ -750,3 +751,12 @@ theorem Solver.AttentionUnitScoresAdam.lex_max : ∀ u ∈ Solver.AttentionUnitS
 
 theorem Solver.AttentionUnitScoresAdam.unique : ∀ u ∈ Solver.AttentionUnitScoresAdam.uniqueness, u.Sound :=
   fun u hu => uniqueness_certificate_identity_holds u (List.all_eq_true.mp Solver.AttentionUnitScoresAdam.unique_checks u hu)
+
+theorem Solver.AdapterPinnedAdam.lex_max : ∀ u ∈ Solver.AdapterPinnedAdam.uniqueness,
+    Solver.LexMaxS u u.lp.pins u.lp.order (fun i => ((u.lp.at i : ℚ) : ℝ)) :=
+  fun u hu => (uniqueness_certificate_identity_holds u
+    (List.all_eq_true.mp Solver.AdapterPinnedAdam.unique_checks u hu)).1
+
+theorem Solver.AdapterPinnedAdam.unique : ∀ u ∈ Solver.AdapterPinnedAdam.uniqueness, u.Sound :=
+  fun u hu => uniqueness_certificate_identity_holds u
+    (List.all_eq_true.mp Solver.AdapterPinnedAdam.unique_checks u hu)

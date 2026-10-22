@@ -327,3 +327,34 @@ Compared against `docs/research/u_mup.md` and `tests/references.py` (`U_MUP`, li
 8. `docs/research/u_mup.md:64-66` calls the intermediate scheme "Table 11"; the TeX uses the label `table:mup_to_umup_1` [sI:10] and printed numbers are not in the source. Contents match [sI:18-22].
 9. `docs/research/u_mup.md:253-254` (Fig. 2: TP-V setting shows transfer; Llama breaks it; non-parametric norms + independent WD restore it) matches [s3:28]; `:259` ("μnit Scaling uses c_emb = 1") and `tests/references.py:42-46` (`KNOWN_DISAGREEMENTS`: "muS also uses a constant") are claims about another paper, not checkable here.
 10. `docs/research/u_mup.md:7` (arXiv date "10 Jan 2025", "Venue not stated in the PDF") cannot be checked from the TeX; the TeX uses the NeurIPS 2024 style with the `preprint` option [main:8].
+
+## Literal TeX excerpts
+
+Verbatim lines of the TeX source (runs of spaces collapsed, blank and rule lines omitted); `% [prefix:N]` is the source line number, not TeX. Cells are `&`-separated. `tests/references.py` points every sourced value here.
+
+`u_mup/arXiv/sections/4_the_unit-scaled_maximal_update_parametrization.tex`:
+
+```tex
+& \multicolumn{2}{c}{\multirow{2}{*}[-0.2em]{ABC-multiplier}} & & Weight Type \vspace{0.2em} & & \multirow{2}{*}[-0.2em]{Residual} % [s4:40]
+\\\cline{4-6} % [s4:41]
+\rule{0pt}{1em} & & & Input & Hidden & Output & % [s4:42]
+\\ % [s4:43]
+& parameter\textsuperscript{†} & ($A_W$) & $1$ & $\frac 1 {\sqrt{\fanin}}$ & $\frac 1 {\fanin}$\textsuperscript{‡} & $\frac 1 {\sqrt{\depth}}$\textsuperscript{*} % [s4:52]
+\rule{0pt}{1.2em}\\[0.75em] % [s4:53]
+\textbf{\umup} & initialization & ($B_W$) & $1$ & $1$ & $1$ & --- % [s4:54]
+\\[0.65em] % [s4:55]
+& Adam LR & ($C_W$) & $\eta \, \frac 1 {\sqrt{\fanout}}$ & $\eta \, \frac 1 {\sqrt{\fanin}}$ & $\eta$ & $\frac 1 {\sqrt{\depth}}$\phantom{\textsuperscript{*}} % [s4:56]
+\\[0.25em] % [s4:57]
+```
+
+`u_mup/arXiv/sections/B_additional_unit_scaled_ops.tex`:
+
+```tex
+$\operatorname{attention}(q,k,v)=$ % [sB:21]
+& % [sB:22]
+$\alpha=\beta_q=\beta_k=\beta_v =$ % [sB:23]
+\\ % [sB:24]
+$\quad \mathrm{softmax}\left(\alpha_{\mathrm{attn}} \,d_{\mathrm{head}}^{-1}\, (q k^\top)\, \odot c_\textrm{mask}\right) v$ % [sB:25]
+& % [sB:26]
+$\quad 1/ \operatorname{log\_interpolate}\Bigl(\frac{1}{1 + \frac{4 d_{\mathrm{head}}}{\alpha_{\mathrm{attn}}^2}}, 1, \sqrt{\frac{\log(s)}{s}}\Bigr)$ % [sB:27]
+```

@@ -39,6 +39,8 @@ For Q, K, and V projections, Kimi K3 partitions momentum matrices by head and ap
 to each head block separately rather than to the full projection matrix [p10, Section 2.5]. The report motivates this as
 equalizing update scale across heads, but gives no asymptotic scaling derivation [p10]. Training uses Per-Head Muon,
 Kimi K2's “weight clipping strategy,” cosine decay with 1% linear warmup, and weight decay 0.1 [p11, Section 3.3].
+Table 1 lists hidden dimension 7,168 and 96 attention heads [p11, Table 1]. The report does not give KDA's head
+dimension; `text_config.linear_attn_config.head_dim` is 128 in the [pinned released configuration](https://huggingface.co/moonshotai/Kimi-K3/resolve/f831ab66814297da540d832a5235f8e904f29d06/config.json).
 
 ## 5. What the source does not say
 
