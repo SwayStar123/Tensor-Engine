@@ -3,6 +3,31 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-22 — Product onset determines a coefficient, not an absolute crossing
+
+The scalar Jacobian result determines the leading log-width coefficient `d / ln(λ)`, not the crossing time itself.
+For initial amplitude `C n^-d` and threshold `T`, the continuous crossing is
+`(d ln(n) + ln(T/C)) / ln(λ)` before integer rounding. The engine reports `ln(λ)` without rounding λ to one at small
+increments, and leaves the amplitude/threshold intercept undetermined. A deterministic recurrence validates the
+coefficient; the noisy exact-rank test calibrates only the detector. This corrects the onset wording below.
+
+## 2026-10-22 — Zero-init product growth gives a conditional logarithmic onset
+
+For factors `a,b`, let `h_ab = ∂(∂L/∂a)/∂b` and `h_ba = ∂(∂L/∂b)/∂a` at the zero saddle. Gradient
+descent has Jacobian `[[1, -lr_a h_ab], [-lr_b h_ba, 1]]`; when the cross-derivatives have equal signs, its growing
+eigenvalue is λ = `1 + sqrt(lr_a lr_b h_ab h_ba)`. Thus a width deficit `d` conditionally crosses in
+`d ln(n) / ln(λ)` steps while this linearisation is constant. In the symmetric specialization,
+`h_ab = h_ba = -(partner-map scale)(backpropagated-gradient scale)` and equal learning rates recover the simpler
+product of scales. Constant partner and backpropagated-gradient values alone instead give an additive update.
+`onset.orders` reports the Jacobian prediction from supplied O(1) derivatives; block-Jacobian and shipped-path
+calibrations remain open. A discrete-rank noisy-recurrence test has exact 5% null size and rejects a wrong exponent.
+
+Adam's transform is sign-like only when the gradient magnitude exceeds epsilon. Thus a deficient first gradient is
+damping-dominated when its deficit makes `|g_first| / epsilon` vanish. Epsilon should track the smallest gradient only
+when sign-like behaviour is required over that transient; the engine's steady-training-gradient placement remains the
+general rule because no such transient requirement is universal. Applying the null to shipped finite-width crossings
+remains conditional on independently supplied local O(1) scales.
+
 ## 2026-10-16 — mHC Sinkhorn reads are unknown under the copy-deviation rules
 
 With the mixing contracting the streams' deviation, the mixing-logit gate and bias carry no depth exponent, so the

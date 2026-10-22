@@ -4,6 +4,9 @@ Results the engine and its validation produced beyond reproducing published rule
 index of the dated entries. **The full entries are in [`findings_log.md`](findings_log.md)**, newest first and kept
 verbatim. When code, docs or todo items cite "findings <date> '<title>'", that title is listed in the index below.
 
+- [Product onset determines a coefficient, not an absolute crossing](findings_log.md#2026-10-22--product-onset-determines-a-coefficient-not-an-absolute-crossing)
+- [Zero-init product growth gives a conditional logarithmic onset (corrected above)](findings_log.md#2026-10-22--zero-init-product-growth-gives-a-conditional-logarithmic-onset)
+
 - [Moment-candidate boundaries and transform-declared laws remain undetermined](findings_log.md#2026-10-15--moment-candidate-boundaries-and-transform-declared-laws-remain-undetermined)
 - [Constant decay horizon is conditionally final-loss optimal only at spectral matching](findings_log.md#2026-10-15--constant-decay-horizon-is-conditionally-final-loss-optimal-only-at-spectral-matching)
 - [Fixed-filter response remains a stated law](findings_log.md#2026-10-15--fixed-filter-response-remains-a-stated-law)
@@ -414,7 +417,9 @@ before they are relied on.
     is the frozen layer-0 embedding and its pinned zero changes are not the predicted typical-layer stream. At finite
     width step 1 and the SGD deficit hold, while
     steps 2-4 carry an n^-1/2 transient (pre-registered slopes failed there; post hoc two-term fits place the onset at
-    step 2). The ~ln n onset for gradient-linear steps additionally uses a stated linearisation with undetermined λ.
+    step 2). For a scalar two-factor product, the linearised gradient-descent Jacobian has off-diagonal entries from
+    both learning rates and cross-gradient derivatives; its dominant eigenvalue λ gives the conditional crossing
+    `d ln(n) / ln(λ)`. The O(1) derivatives remain task-supplied rather than fitted (2026-10-22).
   - The lr-free gap (+0.21 on 2026-10-03; +0.24 against tuned SP in the 2026-10-06 runs) is caused neither by the
     frozen base nor by A's init.
   - On the sphere, A's radius is a gauge for B's lr (exact symmetry, verified), and the sphere executor is not the
