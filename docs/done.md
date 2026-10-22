@@ -877,3 +877,4 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   its S = 2 specialization, and the S = 2 witness embedded at every S ≥ 2; `attnMomStar` identification and executed convergence remain open.
 - **General-S attention ordering** (2026-10-22): proved symbolic same/opposite-before characterisations for every
   forward and transposed output-use family; the general-S Gram table remains open.
+- **P0.4 TailUI partial (2026-10-22):** proved closure under fixed sums dominated by one TailUI array and scalar products that are uniformly bounded or exceed one fixed threshold with vanishing probability, including the Lipschitz loss derivative of each fixed-time executed Adam output.
