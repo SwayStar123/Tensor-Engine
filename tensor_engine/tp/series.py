@@ -281,30 +281,17 @@ def base_points(xs: list[Series], degrees: list) -> list[tuple[Fraction, Term | 
     return out
 
 
-def smooth(fn, xs: list[Series], degrees: list, shift=0, odd: bool = False, like: list | None = None,
-           window: Fraction = WINDOW, linear: int | None = None, even: int | None = None,
-           all_orders: bool = False) -> Series:
-    """Second-order expansion of a smooth map ``fn(*arrays)`` of series.
-
-    ``degrees[i]``: fn is positively homogeneous of that degree in input i (e.g. relu: 1, a norm: 0),
-    so the expansion is around the input's leading order; None: a general map, expanded around order
-    0 (its input must stay O(1)). ``shift``: an extra fixed exponent of the output. ``odd``: fn is an
-    odd function of its single input (parity is kept). ``linear``: fn is linear in that input (odd, degree 1, the
-    others fixed), so a term keeps the parity of that input's part times a generic function of the others'.
-    ``even``: fn is even in that input (its odd-order derivatives are odd functions of it, the even-order ones even).
-    ``all_orders`` expands every Taylor combination contributing within ``window`` instead of stopping at degree two."""
+def smooth(fn, xs: list[Series], degrees: list, shift=0, like: list | None = None,
+           window: Fraction = WINDOW, roles: list[str | None] | None = None, all_orders: bool = False) -> Series:
+    """Expand a smooth map around its width-leading inputs; optionally retain the full requested window."""
     bases = base_points(xs, degrees)
     like = like or [None] * len(xs)
     arrays = [t.coef.contiguous() if t is not None else torch.zeros_like(_shape_of(x, z)) for (b, t), x, z in zip(bases, xs, like)]
     out_e = Fraction(shift) + sum((Fraction(d) * b for (b, _), d in zip(bases, degrees) if d is not None), Fraction(0))
     pars = [t.parity if t is not None else {} for _, t in bases]
-    roles = [None] * len(xs)
-    if odd and len(xs) == 1:
-        roles[0] = "odd"
-    if linear is not None:
-        roles[linear] = "linear"
-    if even is not None:
-        roles[even] = "even"
+    roles = list(roles or [None] * len(xs))
+    if len(roles) != len(xs) or any(role not in (None, "odd", "even", "linear", "independent") for role in roles):
+        raise ValueError("roles must give one valid role per smooth-map input")
 
     def parity(tangents: dict) -> dict:
         """Parity of fn's derivative at the base points along ``tangents`` (input -> its tangents' parities). A
@@ -314,6 +301,8 @@ def smooth(fn, xs: list[Series], degrees: list, shift=0, odd: bool = False, like
             ts = tangents.get(k, [])
             if role == "linear":
                 factor = p if not ts else ts[0]
+            elif role == "independent":
+                factor = {}
             elif role == "even":
                 factor = par_even(p) if len(ts) % 2 == 0 else p
                 for t in ts:
@@ -327,17 +316,22 @@ def smooth(fn, xs: list[Series], degrees: list, shift=0, odd: bool = False, like
 
     corrections = []          # (relative order, input index, tangent, parity)
     for i, (x, (b, _)) in enumerate(zip(xs, bases)):
+        if roles[i] == "independent":
+            continue
         for e, t in x.terms.items():
             if e < b and e - b >= -window:
                 corrections.append((e - b, i, t.coef, t.parity))
     max_degree = None
     if all_orders and corrections:
         min_gap = min(-d for d, *_ in corrections)
+        if min_gap <= 0:
+            exponents = [d for d, *_ in corrections]
+            raise ValueError(f"{getattr(fn, '__name__', 'smooth map')}: non-decreasing correction exponents {exponents}")
         max_degree = int(window / min_gap)
         if max_degree > MAX_TAYLOR_DEGREE:
             raise NotImplementedError(
-                f"full Taylor expansion requires degree {max_degree} for minimum relative order gap {min_gap}; "
-                f"maximum supported degree is {MAX_TAYLOR_DEGREE}"
+                f"{getattr(fn, '__name__', 'smooth map')}: full Taylor expansion requires degree {max_degree} "
+                f"for minimum relative order gap {min_gap}; maximum supported degree is {MAX_TAYLOR_DEGREE}"
             )
 
     out = Series()
@@ -349,7 +343,7 @@ def smooth(fn, xs: list[Series], degrees: list, shift=0, odd: bool = False, like
         out.add_term(out_e + delta, d1, parity({i: [par]}))
     for d_k, i, u, pu in corrections:
         for d_l, j, v, pv in corrections:
-            if d_k + d_l < -window or i == j == linear:      # (the second derivative in a linear input is zero)
+            if d_k + d_l < -window or (i == j and roles[i] == "linear"):
                 continue
             tu = [torch.zeros_like(a) for a in arrays]
             tv = [torch.zeros_like(a) for a in arrays]
@@ -363,7 +357,7 @@ def smooth(fn, xs: list[Series], degrees: list, shift=0, odd: bool = False, like
     if all_orders and corrections:
         def directional(function, directions):
             def derivative(*args):
-                return torch.func.jvp(function, args, directions)[1]
+                return torch.autograd.functional.jvp(function, args, directions, create_graph=True)[1]
             return derivative
 
         assert max_degree is not None
@@ -374,7 +368,7 @@ def smooth(fn, xs: list[Series], degrees: list, shift=0, odd: bool = False, like
                 if delta < -window:
                     continue
                 inputs = [i for _, i, _, _ in selected]
-                if linear is not None and inputs.count(linear) > 1:
+                if any(role == "linear" and inputs.count(i) > 1 for i, role in enumerate(roles)):
                     continue
                 derivative = fn
                 tangent_parities = {}

@@ -3,6 +3,11 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-22 — Smooth-map VJPs explicitly reject windows requiring degree above eight
+
+The general pullback still enumerates Taylor combinations and is therefore supported only through degree eight. It
+rejects finer exponent spacing before derivative work; polynomial-cost Taylor-mode propagation remains open.
+
 ## 2026-10-16 — mHC Sinkhorn reads are unknown under the copy-deviation rules
 
 With the mixing contracting the streams' deviation, the mixing-logit gate and bias carry no depth exponent, so the
