@@ -142,6 +142,14 @@ class Stated:
     statement: str
 
 
+def attained_divisors(names) -> Stated:
+    """The forward scales a rule divides by (reads negatively) that rest on an unattained claim (`solve._build`)."""
+    return Stated("attained divisors",
+                  f"Rules divide by the forward scales of {', '.join(sorted(names))}, which rest on a claim whose bound "
+                  "is not attained: they are read as attained; where one is below its bound, the quotient is larger "
+                  "than derived.")
+
+
 VANISHING_Z_DOT = Stated(
     "vanishing Z-dot",
     "The CLT reading of W x assumes every Z-dot coefficient vanishes: "
@@ -156,10 +164,20 @@ SIMPLE_GIA_CHECK = Stated(
 
 DEPTH_COHERENCE = Stated(
     "depth coherence policy",
-    "Own and local block changes are bounded coherently; propagated changes are read independently for untied blocks "
-    "and coherently for tied blocks. These whole-channel readings are assumed, not derived. At alpha = 1/2 the "
-    "independent reading requires a depth-uniform prefix bound on propagated changes; this is assumed, not derived "
-    "for gradient histories.",
+    "Growing untied init-map propagation (PROP) is read independently over depth; this assumes a depth-uniform "
+    "init-map prefix bound.",
+)
+
+GROWN_MAP_ATTAINMENT = Stated(
+    "grown-map attainment",
+    "Nondegeneracy reads the coherent grown-map (PROP_GROWN) depth sum as attained.",
+)
+
+GROWN_MAP_COHERENT_READING = Stated(
+    "grown-map coherent reading",
+    "Grown-map propagation (PROP_GROWN) is summed coherently over depth (Cauchy-Schwarz worst case, no assumption). "
+    "If it were incoherent across layers (stated, unproved), rules for writers acting on it could be looser "
+    "(e.g. L^-1/2 instead of L^-1).",
 )
 
 ADAM_EPS_ABOVE_NOISE = Stated(
@@ -319,11 +337,12 @@ DESIDERATA = ("non_lazy", "nondegenerate")
 
 NONDEGENERATE = Stated(
     "nondegenerate reads",
-    "a tensor an op reads through a saturating function (an op whose rule requires the input to be O(1): a softmax, "
-    "a bounded activation) has trained scale Theta(1) (its init scale or its change per step, whichever is larger), "
-    "so the nonlinearity is not linearised in training; its input may vanish at init (muP's 1/d attention logits). "
-    "Enforced as a disjunction over the exact init scale (or its terms) and the change terms (a relaxation where they "
-    "read bound variables; the exact status is checked on the derived point, `Derivation.degenerate`).")
+    "an input an op reads against an O(1) scale of its own (`rules._regime`: a bounded activation's knee, a softmax's "
+    "temperature, a norm's eps) has trained scale Theta(1) (its init scale or its change per step, whichever is "
+    "larger), so the op is not linearised in training; its input may vanish at init (muP's 1/d attention logits). "
+    "Enforced for saturating reads as a disjunction over the exact init scale (or its terms) and the change terms (a "
+    "relaxation where they read bound variables; the exact status is checked on the derived point, "
+    "`Derivation.regimes`); a scale-free read (a norm's) is reported, not enforced.")
 
 NON_LAZY = Stated(
     "non-lazy tensors",

@@ -54,9 +54,19 @@ def key_position_null_identity : Prop :=
     (∀ a, ∑ l, (∑ j, (∑ i, p i j * (g i j - ∑ j', p i j' * g i j') * q i a) * x j l) * v l = 0)
 
 /-- The weighted Kantorovich inequality gives the stated cone-coherence bound.
-    Used by: capture.DEPTH_CONE (a pure inequality, tied to the engine only through that stated assumption). -/
+    Used by: capture.DEPTH_CONE_GEOMETRY (a pure inequality, tied to the engine only through that stated assumption). -/
 def depth_cone_identity : Prop :=
   ∀ (r : ℕ) (w lam : Fin r → ℝ) (a b : ℝ), 0 < a → a ≤ b → (∀ i, 0 ≤ w i) → (∀ i, a ≤ lam i ∧ lam i ≤ b) →
     4 * a * b * (∑ i, w i) * (∑ i, w i * lam i ^ 2) ≤ (a + b) ^ 2 * (∑ i, w i * lam i) ^ 2
+
+/-- For every nonzero matrix and nonnegative damping, the executed five-step shared Muon direction descends on the sum of use-site gradients -G and 2G but ascends at the first use.
+    Used by: capture.certificates (why the depth-tied shared-update obligation remains undetermined).
+    Read by (generated): capture.certificates. -/
+def tied_coherence_identity : Prop :=
+  ∀ (m n : ℕ) (eps : ℝ) (G : Fin m → Fin n → ℝ), 0 ≤ eps → G ≠ 0 →
+    let u := Ops.orthogonalise 5 eps G
+    0 < ∑ i, ∑ j, G i j * u i j ∧
+    ∑ i, ∑ j, (-G i j) * u i j < 0 ∧
+    0 < ∑ i, ∑ j, (2 * G i j) * u i j
 
 end TensorEngine

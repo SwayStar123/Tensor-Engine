@@ -26,7 +26,7 @@ from ..assumptions import SPREAD_ATTENTION, Coherence, GradientScale
 from ..claims import BLOCK_SOFTMAX_DERIVATIVE, CONVEX_MEAN_PLUS_NOISE, SINK_SOFTMAX_NORMALISATION
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Tensor
-from .base import Primitive
+from .base import Primitive, RegimeRead
 from .softmax import MASKS, softmax_keys
 
 
@@ -56,9 +56,10 @@ class SinkSoftmax(Primitive):
                          mask=mask, uses=uses)
 
     # ----- theory ----------------------------------------------------------------------------------------------------
+    def regime_reads(self, op):
+        return (RegimeRead(0, "input"), RegimeRead(None, "sink logit"))
+
     def forward(self, op, xs, p, ctx):
-        rules._bounded(ctx, op, xs[0], "input")
-        rules._bounded(ctx, op, p.grown if p.sigma is None else p.sigma, "sink logit")
         return SINK_SOFTMAX_NORMALISATION.exponent(keys=op.attrs["keys"])
 
     def delta(self, op, xs, dxs, p, ctx):
@@ -77,6 +78,22 @@ class SinkSoftmax(Primitive):
     def backward(self, op, xs, g, p, factor, a):
         # ds_k = p_k (g_k - sum_j p_j g_j): the softmax derivative (the sink slot's weight gradient is 0)
         return [mono_max(BLOCK_SOFTMAX_DERIVATIVE.exponent(v=g, size=op.attrs["keys"]))]
+
+    def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
+        """First-order centering of the smooth block-softmax Jacobian applied to the cotangent."""
+        grads = rules.backward(op, xs, g, p, factor, a)
+        centered = [{}]
+        for axis in sym.axes[0]:
+            part = sym.centered.get(axis)
+            terms = [] if part is None else rules.backward(op, xs, part, p, factor, a)
+            dev = sym.devs[0].get(axis)
+            if dev is not None:
+                terms.append(grads[0] + dev - xs[0])
+            relative = sym.param_relative.get(axis)
+            if relative is not None:
+                terms.append(grads[0] + relative)
+            centered[0][axis] = mono_max(terms) if terms else None
+        return grads, centered
 
     def param_activation(self, op, xs, a, factor=ONE):
         # db = -p_sink sum_k p_k g_k: the sink weight times a weighted mean of the weights' gradient over the keys,

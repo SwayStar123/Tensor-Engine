@@ -244,7 +244,7 @@ structure PAAdamW (Ma : PNAttn Ω n H D) (A : Finset String) (r : String → ℝ
   so : Upper A r (fun N => (Ma.Wo 0).sd N ^ 2) (PreNorm.width (-1/2))
   hκ : Upper A r (fun N => (Ma.κ N * n N) ^ 2) one
   hqk : ∀ ε, Ma.qk = some ε → 0 < ε
-  adam : ∃ (b1 b2 : ℝ) (t : ℕ) (mW mG : ℝ → ℝ), 0 ≤ b1 ∧ b1 ^ 2 < b2 ∧ b2 < 1 ∧ 1 ≤ t ∧
+  adam : ∃ (b1 b2 : ℝ) (t : ℕ) (mW mG : ℝ → ℝ), 0 ≤ b1 ∧ b1 < 1 ∧ 0 < b2 ∧ b2 < 1 ∧ 1 ≤ t ∧
     (∀ l, AWLay (Ma.Wq l) b1 b2 t mW ∧ AWLay (Ma.Wk l) b1 b2 t mW ∧ AWLay (Ma.Wv l) b1 b2 t mW ∧
       AWLay (Ma.Wo l) b1 b2 t mW) ∧
     (∀ l, AWVec (Ma.gn l) b1 b2 t mG ∧ AWVec (Ma.gq l) b1 b2 t mG ∧ AWVec (Ma.gk l) b1 b2 t mG) ∧
@@ -258,9 +258,9 @@ theorem ags_of_adamw {Ma : PNAttn Ω n H D} {Lb : ℝ → ℕ} {E : ∀ N, Set (
     (Ha : PAAdamW Ma A r mu uG) (hop : PAHop Ma Lb E) :
     ∃ gW sW tW bG : ℝ → ℝ,
       AGs Ma Lb E (max 0 (2 * val A r mu + 2 * val A r (PreNorm.width 1))) (max 0 uG) gW sW tW bG := by
-  obtain ⟨b1, b2, t, mW, mG, hb1, hb, hb2, ht, aW, aG, uW, uG'⟩ := Ha.adam
-  set β := Actions.adamBound b1 b2
-  have hB : 0 ≤ β := Actions.adamBound_nonneg hb1 hb hb2
+  obtain ⟨b1, b2, t, mW, mG, hb1, hb1', hb2, hb2', ht, aW, aG, uW, uG'⟩ := Ha.adam
+  set β := Actions.adamCSMax b1 b2 t
+  have hB : 0 ≤ β := (Real.sqrt_nonneg _).trans (Actions.adamCS_le_adamCSMax le_rfl)
   set Ws : List (ℕ → LinLayer Ω n n) := [Ma.Wq, Ma.Wk, Ma.Wv, Ma.Wo]
   set gW : ℝ → ℝ := fun N => (Ws.map fun W => gOp (W 0) N).sum
   set sW : ℝ → ℝ := fun N => (Ws.map fun W => awS (W 0) β t mW N).sum
@@ -273,7 +273,7 @@ theorem ags_of_adamw {Ma : PNAttn Ω n H D} {Lb : ℝ → ℕ} {E : ∀ N, Set (
     have le : ∀ f : (ℕ → LinLayer Ω n n) → ℝ, (∀ W', 0 ≤ f W') → f W ≤ (Ws.map f).sum := fun f hf =>
       List.single_le_sum (fun x hx => by obtain ⟨W', -, rfl⟩ := List.mem_map.1 hx; exact hf W')
         _ (List.mem_map_of_mem hW)
-    exact (awLay_gains (ha l) hb1 hb hb2 ht (hblk l) ω (Ha.pos N) (Ha.pos N) hop1).mono
+    exact (awLay_gains (ha l) hb1 hb1' hb2 hb2' ht (hblk l) ω (Ha.pos N) (Ha.pos N) hop1).mono
       (le (fun W' => gOp (W' 0) N) fun W' => gOp_nonneg _ N) (le (fun W' => awS (W' 0) β t mW N) fun W' => awS_nonneg _ β t mW N)
       (le (fun W' => awT (W' 0) β t mW N) fun W' => awT_nonneg _ β t mW N)
   have ub : ∀ W ∈ Ws, Upper A r (fun N => (W 0).kf N ^ 2) one → Upper A r (fun N => (W 0).sd N ^ 2) (PreNorm.width (-1/2)) →
@@ -286,8 +286,8 @@ theorem ags_of_adamw {Ma : PNAttn Ω n H D} {Lb : ℝ → ℕ} {E : ∀ N, Set (
   have uo := ub Ma.Wo (by simp [Ws]) Ha.ko Ha.so
   have bnd : ∀ {k : ℝ → ℕ} (g : ℕ → GainVec Ω k), (∀ l, AWVec (g l) b1 b2 t mG) →
       ∀ N (ω : Ω N) l a, |(g l).G N ω a| + |(g l).Δ N ω a| ≤ 4 + 3 * t * mG N * β :=
-    fun g sel N ω l a => (awVec_bound (sel l) hb1 hb hb2 ht N).1 ω a
-  have hmG : ∀ N, 0 ≤ mG N := fun N => (awVec_bound (aG 0).1 hb1 hb hb2 ht N).2
+    fun g sel N ω l a => (awVec_bound (sel l) hb1 hb1' hb2 hb2' ht N).1 ω a
+  have hmG : ∀ N, 0 ≤ mG N := fun N => (awVec_bound (aG 0).1 hb1 hb1' hb2 hb2' ht N).2
   refine ⟨gW, sW, tW, fun N => 4 + 3 * t * mG N * β,
     { q := fun N ω hω l hl => kind Ma.Wq (by simp [Ws]) (fun l => (aW l).1) (fun l => (Ha.blk l).1) N ω l (hop N ω hω l hl).1
       k := fun N ω hω l hl => kind Ma.Wk (by simp [Ws]) (fun l => (aW l).2.1) (fun l => (Ha.blk l).2.1) N ω l

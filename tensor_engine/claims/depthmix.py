@@ -156,17 +156,28 @@ ATTAINS_ENTRIES = {
     ('depth_read', 'delta', 'passthrough', 0, 'dx0'): 'exact',
     ('depth_read', 'delta', 'depthmix_uniform_weights', 0, 'dx1'): 'exact',
     **{('depth_read', 'delta', claim, 0, role): _QUERY for claim in _UPDATE_CLAIMS + ("equicorrelated_sum",)
-       for role in ('gain+gain+mu+x0', 'gain+gain+grown+x0', 'gain+mu+x1', 'gain+grown+x1')},
-    ('depth_read', 'delta', 'equicorrelated_sum', 1, 'gain+gain+mu+x0'): _QUERY,
-    ('depth_read', 'delta', 'equicorrelated_sum', 1, 'gain+gain+grown+x0'): _QUERY,
+       for role in ('gain+gain+mu+x0', 'gain+mu+x1', 'dx0+gain+gain+grown+x0', 'dx0+gain+grown+x1',
+                    'dx1+gain+gain+grown+x0', 'dx1+gain+grown+x1',
+                    'emit prop_grown: dx0+gain+grown', 'emit prop_grown: dx1+gain+grown')},
+    **{('depth_read', 'delta', 'equicorrelated_sum', 1, role): _QUERY
+       for role in ('gain+gain+mu+x0', 'dx0+gain+gain+grown+x0', 'dx1+gain+gain+grown+x0')},
+    **{('depth_read', 'delta', claim, term, role):
+       ("upper_only: the random query's action is exact only when the input change is independent of it; " + _QUERY)
+       for claim, term in (('equicorrelated_sum', 0), ('equicorrelated_sum', 1),
+                           ('linear_init_forward', 0), ('propagation_split', 0))
+       for role in ('dx0+gain+gain+sigma+x0', 'dx1+gain+gain+sigma+x0')},
+    **{('depth_read', 'delta', claim, 0, role):
+       ("upper_only: the random query's action is exact only when the input change is independent of it; " + _QUERY)
+       for claim in ('linear_init_forward', 'propagation_split')
+       for role in ('dx0+gain+sigma+x1', 'dx1+gain+sigma+x1')},
     ('depth_read', 'backward', 'depthmix_uniform_weights', 0, 'in0: g'): 'exact',
     ('depth_read', 'backward', 'depthmix_uniform_weights', 0, 'in1: g'): 'exact',
     ('depth_read', 'param_activation', 'equicorrelated_sum', 0, 'gain+gain+x0'):
         "upper_only: coherent sums over the features and the sources need the query's gradient terms not to cancel",
-    ('depth_read', 'param_activation', 'equicorrelated_sum', 0, 'gain+gain+x0+x1'):
+    ('depth_read', 'param_activation', 'equicorrelated_sum', 0, 'gain+gain+x1'):
         "upper_only: coherent sums over the features and the sources need the query's gradient terms not to cancel",
     ('depth_read', 'param_activation', 'equicorrelated_sum', 1, 'gain+gain+x0'): 'exact',
-    ('depth_read', 'param_activation', 'equicorrelated_sum', 1, 'gain+gain+x0+x1'): 'exact',
+    ('depth_read', 'param_activation', 'equicorrelated_sum', 1, 'gain+gain+x1'): 'exact',
 }
 
 # the claims, exported by name from `tensor_engine.claims`

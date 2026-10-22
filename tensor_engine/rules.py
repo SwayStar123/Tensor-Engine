@@ -34,7 +34,8 @@ from . import claims
 from .claims import (ALIGNED_UPDATE_ACTION, EQUICORRELATED_SUM, FLAT_UPDATE_ACTION, INDEPENDENT_UPDATE_ACTION,
                      LINEAR_INIT_FORWARD, MUL_DELTA, SIGN_UPDATE_COHERENCE, SUM_OF_MEAN_PLUS_NOISE,
                      PROPAGATION_SPLIT)
-from .exponents import ONE, Affine, Mono, frac, mono_max
+from .exponents import ONE, Affine, Envelope, Mono, frac, mono_max
+from .errors import DerivationError
 from .graph import Op
 
 
@@ -42,15 +43,19 @@ class Channel(Choice):
     """Where a change per step comes from, which sets how it adds up over residual blocks (see `delta`)."""
     SHARED = "shared"   # set directly by a parameter update: blocks share its direction
     LOCAL = "local"     # update-driven, then rotated by a random init matrix: read coherently (`depth_coherence`)
-    PROP = "prop"       # inherited from the residual stream: a random sum over untied blocks
+    PROP = "prop"       # inherited stream change acted on by an independent init map
+    PROP_GROWN = "prop_grown"  # inherited stream change acted on by a grown map
     # Noise channels: not a change made by training but a random perturbation drawn fresh every step (a dropout
     # mask) at fixed parameters. Their rules are the change rules read under `noise_assumptions`; they never mix with
     # the change channels (`solve` sweeps them only for graphs with a noise source, `Primitive.noise_source`).
     NOISE = "noise"                     # a mask per coordinate: independent through every sum
     EXAMPLE_NOISE = "example_noise"     # a mask per example, shared over its positions and features (drop-path)
+    # Not a change either: a tensor's deviation from its copies' symmetric point (`copies`), the change rules read on
+    # the inputs' and the per-copy parameters' deviations.
+    DEVIATION = "deviation"
 
 
-CHANGE_CHANNELS = (Channel.SHARED, Channel.LOCAL, Channel.PROP)
+CHANGE_CHANNELS = (Channel.SHARED, Channel.LOCAL, Channel.PROP, Channel.PROP_GROWN)
 NOISE_CHANNELS = (Channel.NOISE, Channel.EXAMPLE_NOISE)
 
 
@@ -82,16 +87,21 @@ def noise_assumptions(a: Assumptions, channel: Channel) -> Assumptions:
 class Context(Protocol):
     assumptions: Assumptions
     channel: Channel   # see `delta`
+    deviation_axis: str | None    # in `Channel.DEVIATION`: the copy axis the deviation is along (`copies`)
 
     def emit(self, channel: Channel, term: Any) -> None: ...
 
     def require_le(self, expr: Any, bound: Mono, why: str) -> None: ...
 
+    def regime(self, input_index: int | None, what: str, saturates: bool, gain: Mono) -> None: ...   # see `_regime`
+
     def issue(self, message: str) -> None: ...
 
-    def exact(self, op: Op, x: Any) -> Any: ...   # exact scale of a norm's input
+    def saturate(self, op: Any, x: Any, cap: Any) -> Any: ...   # min(x, cap): a saturating rule
 
     def factor(self, op: Op) -> Any: ...
+
+    def deviation(self, t, axis: str) -> list | None: ...   # t's trained deviation along a copy axis (`copies`)
 
 
 @dataclass(frozen=True)
@@ -145,7 +155,7 @@ def _effective_count(size: Mono, how: Coherence | str) -> Mono:
         return size * EQUICORRELATED_SUM.value("independent_fraction")
     effective = size * frac(how)
     # claims.EQUICORRELATED_SUM's reading needs K_eff >= 1 (a correlation c = 1/K_eff <= 1)
-    if isinstance(effective, Mono) and not ONE.le(effective):
+    if isinstance(effective, (Mono, Envelope)) and not ONE.le(effective):
         raise ValueError(f"effective count K_eff = {effective} < 1 ({how})")
     return effective
 
@@ -153,10 +163,13 @@ def _effective_count(size: Mono, how: Coherence | str) -> Mono:
 def depth_coherence(channel: Channel, tied: bool = False) -> Coherence:
     """How a channel's per-block changes add over the L blocks of a stream (`assumptions.DEPTH_COHERENCE`): the
     blocks' own updates ("shared") share the stream gradient's direction (aligned); a rotated own change ("local") is
-    coherent in its part built through the matrix's transpose and is read aligned whole (an upper bound); a change
+    coherent in its part built through the matrix's transpose and is read aligned whole (the Cauchy--Schwarz upper
+    bound of claims.RESIDUAL_DEPTH_SUMS part (2)); a change
     propagated from the stream ("prop") passes each block's independent mean-zero init Jacobian (independent) unless the
-    blocks share their weights (``tied``); a noise drawn per block is independent."""
-    if channel in (Channel.SHARED, Channel.LOCAL) or (tied and channel == Channel.PROP):
+    blocks share their weights (``tied``); the copies' deviations the updates cause ("deviation") add as the updates
+    do; a noise drawn per block is independent."""
+    if channel in (Channel.SHARED, Channel.LOCAL, Channel.PROP_GROWN, Channel.DEVIATION) or (
+            tied and channel == Channel.PROP):
         return Coherence.ALIGNED
     return Coherence.INDEPENDENT
 
@@ -167,7 +180,7 @@ def stream_depth_tied(op, assumptions) -> bool:
 
 
 def _prune(terms: list) -> list:
-    """Drop terms another term dominates on every axis (of two equal ones, the first is kept).
+    """Drop terms another term dominates on every ray (of two equal ones, the first is kept).
 
     Terms are compared through their difference, so this also works on `Affine` terms that differ by a
     constant (the same unknowns in each)."""
@@ -250,6 +263,14 @@ def _bounded(ctx: Context, op: Op, x, what: str) -> None:
     ctx.require_le(x, ONE, f"{what} of {op.kind} {op.output.name} must be O(1)")
 
 
+def _regime(ctx: Context, op: Op, x, input_index: int | None, what: str, saturates: bool = True,
+            gain: Mono = ONE) -> None:
+    """Declare an O(1)-referenced operand read and impose its upper bound when saturating."""
+    ctx.regime(input_index, what, saturates, gain)
+    if saturates:
+        _bounded(ctx, op, x + gain, what)
+
+
 def _sum(*parts):
     """Sum of exponents, or None if any part is absent (a change that does not occur)."""
     if any(x is None for x in parts):
@@ -264,10 +285,31 @@ def _keep(*terms) -> list:
     return [t for t in terms if t is not None]
 
 
+def parameter_dx_terms(ctx: Context, init: list, grown: list, decorrelates: bool) -> list:
+    """Route a parameter map acting on an input change. Grown terms are read aligned (PROP_GROWN). An init map that
+    ``decorrelates`` its input (drawn independently per block with mean zero, dense or diagonal) is read independently
+    (PROP); a constant init map keeps the incoming channel."""
+    if ctx.channel == Channel.PROP:
+        for term in grown:
+            ctx.emit(Channel.PROP_GROWN, term)
+        return init
+    if ctx.channel == Channel.PROP_GROWN and decorrelates:
+        for term in init:
+            ctx.emit(Channel.PROP, term)
+        return grown
+    return init + grown
+
+
 def _present(claim, **inputs) -> list:
     """The claim's exponent terms whose inputs are all present (None: no change in this channel)."""
+    return _present_terms(claim, range(len(claim.terms)), **inputs)
+
+
+def _present_terms(claim, indices, **inputs) -> list:
+    """Selected claim terms whose inputs are all present."""
     present = {name: value for name, value in inputs.items() if value is not None}
-    kept = tuple(term for term in claim.terms if all(name in present for name, _ in term))
+    kept = tuple(claim.terms[index] for index in indices
+                 if all(name in present for name, _ in claim.terms[index]))
     return replace(claim, terms=kept).exponent(**present)
 
 
@@ -305,6 +347,18 @@ def forward(op: Op, xs: list, p: ParamScales | None, ctx: Context) -> list:
     by the previous op's delta calls (`solve._delta_terms` ends in "prop": a normalized residual's step sums over depth
     with the channel's coherence, so the term depended on the order the ops were evaluated in)."""
     primitive = primitives.of(op)
+    for read in primitive.regime_reads(op):
+        if read.input_index is None:
+            if p is None:
+                raise DerivationError(f"{op.kind} op {op.output.name!r} declares its parameter as a regime read, "
+                                      "but has none")
+            operand = p.grown if p.sigma is None else p.sigma
+        elif not 0 <= read.input_index < len(xs):
+            raise DerivationError(f"{op.kind} op {op.output.name!r} declares regime input {read.input_index}, "
+                                  f"but the op has {len(xs)} inputs")
+        else:
+            operand = xs[read.input_index]
+        _regime(ctx, op, operand, read.input_index, read.what, read.saturates, read.gain)
     terms = primitive.forward(op, xs, p, ctx)
     if p is not None and p.sigma is not None and p.mu is None and p.grown is not None:
         channel, ctx.channel = ctx.channel, Channel.SHARED
@@ -318,10 +372,9 @@ def forward(op: Op, xs: list, p: ParamScales | None, ctx: Context) -> list:
 def delta(op: Op, xs: list, dxs: list, p: ParamScales | None, ctx: Context) -> list:
     """Terms for the change of op's output, for one change channel (``ctx.channel``) (`Primitive.delta`).
 
-    Channels differ in how they add up over the L blocks of a residual stack (`depth_coherence`):
-    * "shared": set directly by a parameter update (dW @ x, a bias or gain update); coherent.
-    * "local": update-driven change that has since passed through a random init matrix (W @ dx); read coherently.
-    * "prop": change inherited from the residual stream itself; a random sum over untied blocks.
+    Channels differ in how they add up over the L blocks of a residual stack (`depth_coherence`): ``shared`` is the
+    direct parameter update, ``local`` has crossed a random init map, and inherited stream changes are split into
+    init-map ``prop`` and grown-map ``prop_grown`` channels.
     Parameters are live only in the "shared" call (``p.mu is None`` otherwise).
     ``dxs[i] is None`` means input i has no change in this channel. A rule sends a term to
     another channel with ``ctx.emit``.
@@ -333,6 +386,13 @@ def backward(op: Op, xs: list[Mono], g: Mono, p: ParamScales | None, factor: Mon
              a: Assumptions) -> list[Mono]:
     """Gradient scale w.r.t. each input, given gradient scale ``g`` of the output (`Primitive.backward`)."""
     return primitives.of(op).backward(op, xs, g, p, factor, a)
+
+
+def copy_backward(op: Op, xs: list[Mono], g: Mono, p: ParamScales | None, factor: Mono | None, a: Assumptions, numeric_scales,
+                  sym) -> tuple[list, list]:
+    """The gradients of the inputs and their centered parts along the copy axes, given the copies' state ``sym``
+    (`copies.OpSymmetry`; `Primitive.copy_backward`)."""
+    return primitives.of(op).copy_backward(op, xs, g, p, factor, a, numeric_scales, sym)
 
 
 def param_activation(op: Op, xs: list[Mono], a: Assumptions, factor: Mono = ONE) -> Mono:

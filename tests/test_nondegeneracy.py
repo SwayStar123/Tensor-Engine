@@ -6,12 +6,12 @@ import pytest
 
 from tensor_engine import ADAM, MUON, SGD, Graph, Mono, derive, derive_for, primitives, rules, solve
 from tensor_engine import nondegeneracy as nd
-from tensor_engine.assumptions import DEPTH_COHERENCE
+from tensor_engine.assumptions import GROWN_MAP_ATTAINMENT
 from tensor_engine.claims import solver_certificates as sc
 
 from tensor_engine.primitives.depth_read import attnres_graph
 from tensor_engine.model_zoo.models import (attention_block, deep_transformer, dropout_attention, dropout_mlp,
-                                           dropout_stack, mlp)
+                                           dropout_stack, mlp, prenorm_mlp_stack)
 
 
 # ----- onset -------------------------------------------------------------------------------------------------
@@ -209,8 +209,25 @@ def test_residual_multiplier_binds_through_depth_coherence(results):
     for name in ("res_attn", "res_mlp"):
         rows = _path(depth, f"alpha[{name}]")
         stream = [r for r in rows if r.cls == "stream"]
-        assert len(stream) == 1 and stream[0].assumption == DEPTH_COHERENCE.name
+        assert len(stream) == 1 and stream[0].assumption == GROWN_MAP_ATTAINMENT.name
         assert nd.row_status(stream[0], {})[0] == "assumption"
+
+
+def test_grown_propagation_rows_retain_delta_claim_and_input_role():
+    graph = prenorm_mlp_stack(Mono.of(depth="-1/2"))
+    _, sets = nd.witnesses(
+        lambda: derive_for(graph, SGD, init_independent_of=("depth",), init={"W_b": "zero"})
+    )
+    depth = next(ws for ws in sets if ws.axis == "depth")
+    row = next(
+        row for row in depth.rows
+        if row.why == "term of Dprop_grown[act]"
+    )
+
+    assert row.cls == "prop"
+    assert row.symbols == (("dx0", Fraction(1)),)
+    assert [(ref.claim, ref.term, ref.how) for ref in row.cited] == [("act_lipschitz", 0, "term")]
+    assert nd.role_matches(row, "relu: dx0")
 
 
 def test_capture_does_not_change_the_derivation(results):
@@ -297,7 +314,7 @@ def test_report_flags_assumption_rows(results):
     derivation, sets = results["DeepTransformerAdam"]
     reports = {r.name: r for r in nd.report(derivation, sets)}
     assert reports["res_attn"].kind == "factor"
-    assert any("change of stream stream: assumption" == f for f in reports["res_attn"].flags)
+    assert any("grown-map change of stream stream: assumption" == f for f in reports["res_attn"].flags)
 
 
 def test_derive_rejects_a_saddle_init():
@@ -462,11 +479,13 @@ def test_identical_stream_copies_make_the_read_gates_invisible_to_a_normaliser()
 
 
 @pytest.mark.parametrize("random_biases", [False, True])
-def test_the_mhc_first_block_gates_are_null_and_the_mixing_gates_with_them(random_biases):
-    """mHC: the read gate (A) and the mixing gate (Sinkhorn input) of the first block, whatever the static biases (they
-    differ between the streams, the copies do not): doubly-stochastic mixing of identical streams does not depend on the
-    mixing. The write gate, the head's collapse and the later blocks are live."""
+@pytest.mark.parametrize("eps", [0.0, 1e-6])
+def test_the_mhc_first_block_gates_are_null_and_the_mixing_gates_with_them(random_biases, eps):
+    """mHC: the read gate (A) of the first block is null whatever the static biases (they differ between the streams,
+    the copies do not); the mixing gate (Sinkhorn input) with it only for exact column sums (eps = 0): the mixing of
+    identical streams is (sum_j M_jk) x, which a positive eps makes depend on the mixing. The write gate, the head's
+    collapse and the later blocks are live."""
     from tensor_engine.primitives.hyper_residual import conformance_graph
-    on = nd.onset(conformance_graph(random_biases=random_biases))
-    assert on.first_block_null == {"W_pre", "S_pre", "W_res", "S_res"}
+    on = nd.onset(conformance_graph(random_biases=random_biases, eps=eps))
+    assert on.first_block_null == {"W_pre", "S_pre"} | ({"W_res", "S_res"} if eps == 0 else set())
     assert on.never == [] and all(on.update[p] == 1 for p in ("W_post", "S_post", "W_head_pre", "S_head_pre"))

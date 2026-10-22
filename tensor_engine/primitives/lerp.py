@@ -37,8 +37,14 @@ class Lerp(Primitive):
 
     def delta(self, op, xs, dxs, p, ctx):
         (a, b), (da, db) = xs, dxs
-        return rules._present(LERP_DELTA, da=da, db=db, sigma=p.sigma, mu=p.mu, a=a, b=b,
-                              grown=p.grown)
+        direct = rules._present_terms(LERP_DELTA, (0,), da=da)
+        init = rules._present_terms(LERP_DELTA, (1, 2), sigma=p.sigma, da=da, db=db)
+        update = rules._present_terms(LERP_DELTA, (3, 4), mu=p.mu, a=a, b=b)
+        grown = rules._present_terms(LERP_DELTA, (5, 6), grown=p.grown, da=da, db=db)
+        acted = rules.parameter_dx_terms(ctx, init, grown, decorrelates=True)    # mean-zero random weights
+        if ctx.channel not in (rules.Channel.PROP, rules.Channel.PROP_GROWN):
+            return direct + init + update + grown
+        return direct + update + acted
 
     def backward(self, op, xs, g, p, factor, a):
         # to the end: claims.LERP_BACKWARD (g + sigma); to the start: dy (1 - w), at most max(g, g + sigma)

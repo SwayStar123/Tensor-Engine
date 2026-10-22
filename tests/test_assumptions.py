@@ -6,7 +6,6 @@ import pytest
 
 from tensor_engine import Assumptions, Beta, Coherence, GradientScale, Mono, Propagation, Structure, TrainingScale
 from tensor_engine import rules
-from tensor_engine.sde import Dominance
 from tensor_engine.solve import CHANNELS
 
 STRING_FIELDS = ("update_alignment", "activation_alignment", "gradient_scale", "value_independence")
@@ -77,16 +76,14 @@ def test_helpers_accept_strings_and_members():
         rules.update_gains(K, K, "flatt")
 
 
-def test_channels_equal_the_old_strings():
-    assert CHANNELS == ("shared", "local", "prop")
-    assert [f"D{c}" for c in CHANNELS] == ["Dshared", "Dlocal", "Dprop"]
+def test_change_channels_have_stable_serialized_names():
+    assert CHANNELS == ("shared", "local", "prop", "prop_grown")
+    assert [f"D{c}" for c in CHANNELS] == ["Dshared", "Dlocal", "Dprop", "Dprop_grown"]
 
 
 def test_training_scale_dominance():
-    assert TrainingScale(first_moment="signal").first_moment is Dominance.SIGNAL
-    assert TrainingScale().second_moment is Dominance.NOISE
-    with pytest.raises(ValueError, match="unknown moment dominance"):
-        TrainingScale(first_moment="typo")
+    scale = TrainingScale(axis_ranges=(("batch", 1, 2),))
+    assert scale.axis_ranges == (("batch", 1, 2),)
 
 def test_stated_assumptions_are_named_and_empty_by_default():
     from dataclasses import fields

@@ -10,7 +10,7 @@
    Functions and the keys they read (besides the op, parameter, context and assumption keys below):
      forward            xs                     -> rules.forward(op, xs, p, ctx)
      delta              xs dxs (optList)       -> rules.delta(op, xs, dxs, p, ctx)
-     delta_terms        xs dxs_s dxs_l dxs_p   -> solve._delta_terms (the three channels' terms, `_`-separated;
+     delta_terms        xs dxs_s dxs_l dxs_p dxs_g -> solve._delta_terms (the four channels' terms, `_`-separated;
                                                   req and emit are not reported)
      backward           xs g                   -> rules.backward(op, xs, g, p, factor, assumptions)
      param_activation   xs                     -> rules.param_activation(op, xs, assumptions, factor or ONE)
@@ -27,7 +27,7 @@
                                                   `strict=1`: fail on a violated `require_le`; `cap`: the
                                                   number of sweeps (solve's `MAX_STREAM_ITERATIONS`, default
                                                   `Rules.MAX_STREAM_ITERATIONS` = 20).
-                                                  Answer: `ok iters=<sweeps> conv=<0|1> vals=<f~s~l~p;...>
+                                                  Answer: `ok iters=<sweeps> conv=<0|1> vals=<f~s~l~p~g;...>
                                                   streams=<name>opt|...|->` or `error <message>`.
      sweep_builtin      name strict (cap)      -> the same for a graph defined in Lean (`Rules/Examples.lean`):
                                                   name `mlp2_relu_adam` (`Mlp2.ops`, one input) or
@@ -42,11 +42,11 @@
                                                   (`PreNorm.opsHalf`), one input each
    Op keys (`OpInfo`): kind, fn, pname (`_`: no parameter), pin, pout (the parameter's fan_in / fan_out),
      transpose, positions, uses, action_positions, backward_action_positions (opt), norm_kind, over (opt), keys (opt),
-     depth (opt), normalized,
+     depth (opt), normalized, defect (opt), stream_axis,
      block (pool block size, opt), same (inputs[0] is inputs[1]), insizes (list), outsize, oname (op.output.name), per (dropout: `coordinate`
      or `example`), selects (a linear map of a one-hot graph input: a column lookup, `fans` reads its fan-in as 1).
    Parameter keys: p (bool: ParamScales present), sigma, mu, grown (opt).
-   Context keys: channel (`shared`, `local`, `prop`, or a noise channel `noise`, `example_noise`), factor (opt: ctx.factor(op), or the `factor` argument), exact (opt: ctx.exact(op, xs[0])).
+   Context keys: channel (`shared`, `local`, `prop`, `prop_grown`, `deviation`, or a noise channel `noise`, `example_noise`), factor (opt: ctx.factor(op), or the `factor` argument), exact (opt: ctx.exact(op, xs[0])), deviation_axis and deviation (the stream's trained deviation along that axis).
    Assumption keys: ua (update_alignment), st (structures: `name>how|name>how`, `-` empty), pr (propagation shares:
      `use>share|use>share`, a share a mono or `_` (no built part), `-` empty), prd (the default share, a mono or `_`,
      absent: the whole change built, `1`),
@@ -163,7 +163,7 @@ def opInfo (f : Fields) : Except String OpInfo := do
            normKind := str f "norm_kind", over := ← opt f "over",
            keys := ← opt f "keys", top := ← opt f "top", rows := ← opt f "rows",
            depth := ← opt f "depth",
-           block := ← opt f "block", summed := ← opt f "summed",
+           block := ← opt f "block", summed := ← opt f "summed", targets := ← opt f "targets",
            kernel := ← opt f "kernel", group := ← opt f "group", support := ← opt f "support",
            batched := bool f "batched", routedGroup, routedOutput := ← opt f "routed_output",
            normalized := bool f "normalized", normalize := bool f "normalize", sameInputs := bool f "same",
@@ -171,16 +171,20 @@ def opInfo (f : Fields) : Except String OpInfo := do
            outputSize := ← mono f "outsize", outputName := str f "oname", per := str f "per" "coordinate",
            selects := bool f "selects", slots := let s := str f "slots" "-"; if s == "-" then [] else s.splitOn "|",
            keySize := ← opt f "key_size", valueSize := ← opt f "value_size", memory := ← opt f "memory",
-           erase := bool f "erase", scalarDecay := bool f "scalar_decay", copies := bool f "copies",
-           streamSize := ← opt f "stream_size", featureSize := ← opt f "feature_size" }
+           erase := bool f "erase", scalarDecay := bool f "scalar_decay",
+           streamSize := ← opt f "stream_size", featureSize := ← opt f "feature_size",
+           streamAxis := str f "stream_axis" "",
+           defect := ← opt f "defect" }
 
 def params (f : Fields) : Except String (Option ParamScales) := do
   if !bool f "p" then return none
   return some { sigma := ← opt f "sigma", mu := ← opt f "mu", grown := ← opt f "grown" }
 
 def context (f : Fields) : Except String Ctx := do
+  let deviationAxis := str f "deviation_axis" "-"
   return { assumptions := ← assumptions f, channel := str f "channel" "shared", factor := ← opt f "factor",
-           exact := ← opt f "exact" }
+           exact := ← opt f "exact", deviationAxis := if deviationAxis == "-" then "" else deviationAxis,
+           deviation := ← opt f "deviation" }
 
 def showOpt : Option Exp → String
   | some e => e.toStr
@@ -238,10 +242,10 @@ def parseGOp (enc : String) : Except String GOp := do
            stream := if stream == "_" then none else some stream }
 
 def showVal (v : ChangeVal) : String :=
-  s!"{v.1.toStr}~{showOpt v.2.1}~{showOpt v.2.2.1}~{showOpt v.2.2.2}"
+  s!"{v.1.toStr}~{showOpt v.2.1}~{showOpt v.2.2.1}~{showOpt v.2.2.2.1}~{showOpt v.2.2.2.2}"
 
 def showStreams (S : Streams) : String :=
-  if S.isEmpty then "-" else "|".intercalate (S.map fun (k, v) => s!"{k}>{showOpt v}")
+  if S.isEmpty then "-" else "|".intercalate (S.map fun (k, v) => s!"{k}>{showOpt v.1}~{showOpt v.2}")
 
 def answerSweep (f : Fields) : Except String String := do
   let name := str f "name" "-"
@@ -281,12 +285,12 @@ def answer (fn : String) (f : Fields) : Except String String := do
   if fn == "delta" then
     return runRule (some' (delta (← opInfo f) (← list f "xs") (← optList f "dxs") (← params f) ctx))
   if fn == "delta_terms" then
-    -- the three channels' terms, separated by `_`
+    -- the four channels' terms, separated by `_`
     let m := deltaChannels (← opInfo f) (← list f "xs") (← optList f "dxs_s") (← optList f "dxs_l")
-      (← optList f "dxs_p") (← params f) ctx
+      (← optList f "dxs_p") (← optList f "dxs_g") (← params f) ctx
     return match m.run {} with
-      | .ok ((tS, tL, tP), _) =>
-        s!"ok terms={showOptList (tS.map some ++ [none] ++ tL.map some ++ [none] ++ tP.map some)} req=- emit=-"
+      | .ok ((tS, tL, tP, tG), _) =>
+        s!"ok terms={showOptList (tS.map some ++ [none] ++ tL.map some ++ [none] ++ tP.map some ++ [none] ++ tG.map some)} req=- emit=-"
       | .error e => s!"error {e}"
   if fn == "backward" then
     return runRule (backward (← opInfo f) (← list f "xs") (← mono f "g") (← params f) ctx.factor a)

@@ -68,6 +68,7 @@ structure OpInfo where
   depth : Option Exp := none         -- attrs["depth"]
   block : Option Exp := none         -- attrs["block"].size (pool)
   summed : Option Exp := none        -- mix: values' remaining coordinates, including broadcast keys
+  targets : Option Exp := none       -- mix: total_size(attrs["targets"]) (none: no target dims)
   kernel : Option Exp := none        -- shortconv: number of taps
   group : Option Exp := none         -- grouped: number of independent matrices
   support : Option Exp := none       -- grouped: active routed blocks
@@ -88,22 +89,26 @@ structure OpInfo where
   memory : Option Exp := none        -- delta_rule: effective remembered positions
   erase : Bool := false              -- delta_rule: enable the rank-one erasure
   scalarDecay : Bool := false        -- delta_rule: decay is per head, rather than per key channel
-  copies : Bool := false             -- hyper_residual: streams started as copies
   streamSize : Option Exp := none    -- hyper_residual: number of streams
+  streamAxis : String := ""         -- hyper_residual: the stream axis's name
   featureSize : Option Exp := none   -- hyper_residual: coordinates per stream
+  defect : Option Exp := none        -- hyper_residual: scale of the mixing's column-sum shortfall (none: exact)
 
 /-- What the rules read from the context: the channel, the assumptions, the resolved multiplier
-    (`ctx.factor(op)`, `none` if the op has no `factor` attr) and `ctx.exact(op, x)` (the evaluation context
-    returns `x` itself). `require_le` and `emit` are the effects of `RuleM`. -/
+    (`ctx.factor(op)`, `none` if the op has no `factor` attr) and the norm's input scale `exact` (which evaluation's
+    `ctx.saturate` reads). `require_le` and `emit` are the effects of `RuleM`. -/
 structure Ctx where
   assumptions : Assumptions := {}
   channel : String := "shared"
   factor : Option Exp := none
   exact : Option Exp := none
+  deviationAxis : String := ""
+  deviation : Option Exp := none
 
 /-- Executable stated coherence policy. Graph structure supplies only the tied/untied selector. -/
 def depthCoherencePolicy (channel : String) (tied : Bool) : String :=
-  if channel == "shared" || channel == "local" || (tied && channel == "prop") then "aligned" else "independent"
+  if channel == "shared" || channel == "local" || channel == "deviation" || (tied && channel == "prop") then "aligned"
+  else "independent"
 
 def opDepthCoherencePolicy (op : OpInfo) (a : Assumptions) (channel : String) : String :=
   depthCoherencePolicy channel (a.depthTied.contains op.outputName)
@@ -200,15 +205,16 @@ def rankOf (op : OpInfo) (a : Assumptions) : RuleM (Option Exp) := do
   if a.usesRank.contains name then return some (op.uses.getD Exp.one)
   return (a.updateRanks.reverse.find? (·.1 == name)).map (·.2)
 
-/-- `primitives.depth_read._logit_change`: changes of the learned query's logits. -/
-def depthReadLogitChanges (op : OpInfo) (dxs : List (Option Exp)) (p : Option ParamScales) (a : Assumptions) :
-    RuleM (List Exp) := do
-  let gains ← updateGains op.outputSize Exp.one (← structureOf op a) (positionsOf op)
-  let mut out := []
-  if let some mu := p.bind (·.mu) then out := out ++ gains.map (mu.add ·)
-  if let some grown := p.bind (·.grown) then
-    if dxs.any Option.isSome then out := out ++ gains.map (grown.add ·)
-  return out
+/-- `rules.parameter_dx_terms`: keep grown-map actions in their own propagation channel and route an
+    independently drawn init map back to the init-map channel. -/
+def parameterDxTerms (ctx : Ctx) (init grown : List Exp) (decorrelates : Bool) : RuleM (List Exp) := do
+  if ctx.channel == "prop" then
+    for term in grown do emit "prop_grown" term
+    return init
+  if ctx.channel == "prop_grown" && decorrelates then
+    for term in init do emit "prop" term
+    return grown
+  return init ++ grown
 
 /-- `op.output.name in (a.init_coherent or ())`. -/
 def initCoherent (op : OpInfo) (a : Assumptions) : Bool := (a.initCoherent.getD []).contains op.outputName
@@ -227,6 +233,22 @@ def propagationGain (fi fo : Exp) (share : Option Exp) : RuleM Exp := do
   | none => return fi.smul (LINEAR_INIT_FORWARD.coef 0 "fan_in")
   | some t => maxOf (← PROPAGATION_SPLIT.exponent [("sigma", Exp.one), ("fan_in", fi), ("fan_out", fo), ("dx", Exp.one),
                                                    ("factor", Exp.one), ("share", t)])
+
+/-- `primitives.depth_read._logit_change`: changes of the learned query's logits. -/
+def depthReadLogitChanges (op : OpInfo) (dxs : List (Option Exp)) (p : Option ParamScales) (ctx : Ctx) :
+    RuleM (List Exp) := do
+  let gains ← updateGains op.outputSize Exp.one (← structureOf op ctx.assumptions) (positionsOf op)
+  let mut out := []
+  if let some mu := p.bind (·.mu) then out := out ++ gains.map (mu.add ·)
+  let changed := dxs.filterMap id
+  let gain ← propagationGain op.outputSize Exp.one (shareOf op ctx.assumptions)
+  let init := match p.bind (·.sigma) with
+    | none => []
+    | some sigma => changed.map fun d => (sigma.add gain).add d
+  let grown := match p.bind (·.grown) with
+    | none => []
+    | some g => gains.flatMap fun u => changed.map fun d => (g.add u).add d
+  return out ++ (← parameterDxTerms ctx init grown true)
 
 /-- claims.LINEAR_LOOKUP's `fan_in` constant: the exponent of the number of nonzero terms of a lookup's sum. -/
 def lookupFanIn : Rat := ((LINEAR_LOOKUP.constants.find? (·.1 == "fan_in")).map (·.2)).getD 0
@@ -474,7 +496,7 @@ def forwardPrim (op : OpInfo) (xs : List Exp) (p : Option ParamScales) (ctx : Ct
       ("top", ← need op.top "attrs[top]"), ("value", ← nth xs 1 "xs[1]")]
   if kind == "sinkhorn" then
     bounded x
-    return ← SINKHORN_ENTRIES.exponent [("size", ← need op.rows "attrs[rows].size")]
+    return ← SINKHORN_EXECUTED.present [("size", some (← need op.rows "attrs[rows].size"))]
   if kind == "delta_rule" then
     let q ← need (slot op xs "q") "q"
     let k ← need (slot op xs "k") "k"
@@ -496,14 +518,27 @@ def forwardPrim (op : OpInfo) (xs : List Exp) (p : Option ParamScales) (ctx : Ct
     let branch ← nth xs 3 "branch"
     let factor ← ctxFactor ctx
     let depth ← need op.depth "attrs[depth]"
-    let terms ← HYPER_STREAM_FORWARD.exponent [("stream", stream), ("factor", factor), ("depth", depth),
-      ("write", write), ("branch", branch)]
-    let kept ← nth terms 0 "kept stream"
+    if let some defect := op.defect then
+      if !(defect.add depth).le Exp.one then
+        throw "ValueError column sums fall short; depth transfer is undetermined"
     let gap ← nth (← HYPER_DEPTH_BOUND.exponent [("factor", factor), ("depth", depth), ("write", write),
       ("branch", branch), ("stream", stream)]) 0 "depth bound"
     requireLe gap Exp.one
-    return [kept]
+    return [stream]
   throw s!"NotImplementedError {kind}"
+
+/-- `HyperResidual._mixed`: sum_j dM_jk X_j over the deviations (FIXED_SUM_ANNIHILATION) and, for a column-sum defect,
+    over the means (HYPER_STREAM_DEVIATION), each plus the sources' gain. -/
+def hyperMixed (op : OpInfo) (dMixing : Option Exp) (deviations means : List Exp) (sources : Exp) :
+    RuleM (List Exp) := do
+  let some dm := dMixing | return []
+  let mut out := []
+  for dev in deviations do
+    out := out ++ (← FIXED_SUM_ANNIHILATION.exponent [("change", dm), ("deviation", dev)])
+  if let some e := op.defect then
+    for mean in means do
+      out := out ++ (← HYPER_STREAM_DEVIATION.exponent [("eps", e), ("change", dm), ("mean", mean)])
+  return out.map (·.add sources)
 
 /-- `rules.delta`: terms for the change of the output in channel `ctx.channel` (`dxs[i] = none`: input i has no
     change in this channel). -/
@@ -524,8 +559,8 @@ def delta (op : OpInfo) (xs : List Exp) (dxs : List (Option Exp)) (p : Option Pa
       if let some r := random then
         emit "local" r
         random := none
-    return keep (updates.map (fun u => sumOpt [mu, some u, some x]) ++ [random]
-                 ++ updates.map (fun u => sumOpt [p.grown, some u, dx]))
+    let acted ← parameterDxTerms ctx (keep [random]) (keep (updates.map (fun u => sumOpt [p.grown, some u, dx]))) true
+    return keep (updates.map (fun u => sumOpt [mu, some u, some x])) ++ acted
   if kind == "bias" then return ← ADD_BOUND.present [("a", dx), ("b", mu)]
   if kind == "act" then
     if let some d := dx then
@@ -535,7 +570,8 @@ def delta (op : OpInfo) (xs : List Exp) (dxs : List (Option Exp)) (p : Option Pa
   if kind == "norm" then
     let xExact ← need ctx.exact "ctx.exact"
     let gain ← normOutput op p
-    -- the relative change if it is below the saturated bound on every axis, else the saturated bound
+    -- `ctx.saturate(gain + dx - x, gain)`: min(relative change, saturated bound), exact on one axis (on several, the
+    -- saturated bound where they are unordered: an upper bound)
     let change := dx.map fun d =>
       let relative := (gain.add d).sub xExact
       if relative.le gain then relative else gain
@@ -543,11 +579,25 @@ def delta (op : OpInfo) (xs : List Exp) (dxs : List (Option Exp)) (p : Option Pa
   if kind == "add" then return ← ADD_BOUND.present [("a", dx), ("b", ← nth dxs 1 "dxs[1]")]
   if kind == "gain" then
     let p ← need p "op.param"
-    return ← GAIN_DELTA.present [("sigma", p.sigma), ("dx", dx), ("mu", mu), ("x", some x), ("grown", p.grown)]
+    let init ← GAIN_DELTA.present [("sigma", p.sigma), ("dx", dx), ("mu", none), ("x", none), ("grown", none)]
+    let update ← GAIN_DELTA.present [("sigma", none), ("dx", none), ("mu", mu), ("x", some x), ("grown", none)]
+    let grown ← GAIN_DELTA.present [("sigma", none), ("dx", dx), ("mu", none), ("x", none), ("grown", p.grown)]
+    if ctx.channel != "prop" && ctx.channel != "prop_grown" then return init ++ update ++ grown
+    return update ++ (← parameterDxTerms ctx init grown true)
   if kind == "lerp" then
     let p ← need p "op.param"
-    return ← LERP_DELTA.present [("da", dx), ("db", ← nth dxs 1 "dxs[1]"), ("sigma", p.sigma), ("mu", mu),
-                                 ("a", some x), ("b", some (← nth xs 1 "xs[1]")), ("grown", p.grown)]
+    let db ← nth dxs 1 "dxs[1]"
+    let b ← nth xs 1 "xs[1]"
+    let direct ← LERP_DELTA.present [("da", dx), ("db", none), ("sigma", none), ("mu", none),
+      ("a", none), ("b", none), ("grown", none)]
+    let init ← LERP_DELTA.present [("da", dx), ("db", db), ("sigma", p.sigma), ("mu", none),
+      ("a", none), ("b", none), ("grown", none)]
+    let update ← LERP_DELTA.present [("da", none), ("db", none), ("sigma", none), ("mu", mu),
+      ("a", some x), ("b", some b), ("grown", none)]
+    let grown ← LERP_DELTA.present [("da", dx), ("db", db), ("sigma", none), ("mu", none),
+      ("a", none), ("b", none), ("grown", p.grown)]
+    if ctx.channel != "prop" && ctx.channel != "prop_grown" then return direct ++ init ++ update ++ grown
+    return direct ++ update ++ (← parameterDxTerms ctx init grown true)
   if kind == "offset" then return ← ADD_BOUND.present [("a", dx)]
   if kind == "mul" then return ← productDelta (some x) dx (some (← nth xs 1 "xs[1]")) (← nth dxs 1 "dxs[1]") Exp.one
   if kind == "scale" then return ← GAIN_FORWARD.present [("sigma", some (← ctxFactor ctx)), ("x", dx)]
@@ -628,7 +678,7 @@ def delta (op : OpInfo) (xs : List Exp) (dxs : List (Option Exp)) (p : Option Pa
     let weight ← nth (← DEPTHMIX_UNIFORM_WEIGHTS.exponent [("sources", n)]) 0 "weight"
     let partialChange := (dxs[1]?).join
     let mut terms := keep [dx, partialChange.map (·.add weight)]
-    for dl in ← depthReadLogitChanges op dxs p a do
+    for dl in ← depthReadLogitChanges op dxs p ctx do
       requireLe dl Exp.one
       let dw ← nth (← DEPTHMIX_SPREAD_WEIGHTS.exponent [("dl", dl), ("sources", n)]) 0 "weight"
       terms := terms ++ [((dw.add x).add (← alignedGain n a.activationAlignment))]
@@ -641,22 +691,24 @@ def delta (op : OpInfo) (xs : List Exp) (dxs : List (Option Exp)) (p : Option Pa
     let p ← need p "op.param"
     let taps ← need op.kernel "attrs[kernel].size"
     let aligned := if a.activationAlignment == "aligned" then 0 else 1
-    let mut terms := []
+    let mut init := []
     if let some d := dx then
       if let some sigma := p.sigma then
-        terms := terms ++ [← nth (← SHORTCONV_WINDOW.exponent
+        init := init ++ [← nth (← SHORTCONV_WINDOW.exponent
           [("sigma", sigma), ("taps", taps), ("x", d)]) 1 "random taps"]
         if let some share := shareOf op a then
-          terms := terms ++ [← nth (← SHORTCONV_WINDOW.exponent
+          init := init ++ [← nth (← SHORTCONV_WINDOW.exponent
             [("sigma", sigma), ("taps", taps), ("x", d.add share)]) 0 "built change"]
+    let mut update := []
     if let some m := p.mu then
-      terms := terms ++ [← nth (← SHORTCONV_WINDOW.exponent
+      update := update ++ [← nth (← SHORTCONV_WINDOW.exponent
         [("sigma", m), ("taps", taps), ("x", x)]) aligned "tap update"]
+    let mut grownTerms := []
     if let some d := dx then
       if let some grown := p.grown then
-        terms := terms ++ [← nth (← SHORTCONV_WINDOW.exponent
+        grownTerms := grownTerms ++ [← nth (← SHORTCONV_WINDOW.exponent
           [("sigma", grown), ("taps", taps), ("x", d)]) aligned "grown taps"]
-    return terms
+    return update ++ (← parameterDxTerms ctx init grownTerms true)
   if kind == "sink_softmax" then
     let keys ← need op.keys "attrs[keys]"
     let mut terms := []
@@ -716,22 +768,32 @@ def delta (op : OpInfo) (xs : List Exp) (dxs : List (Option Exp)) (p : Option Pa
     let dMixing ← nth dxs 1 "d_mixing"
     let dWrite ← nth dxs 2 "d_write"
     let dBranch ← nth dxs 3 "d_branch"
+    let factor ← ctxFactor ctx
+    let sources ← alignedGain (← need op.streamSize "attrs[stream_size]") a.activationAlignment
+    if ctx.channel == "deviation" && ctx.deviationAxis == op.streamAxis then
+      let terms ← match dStream with
+        | some d => COLUMN_SUBSTOCHASTIC_TRANSPORT.exponent [("x", d)]
+        | none => pure []
+      let writes ← productDelta (some write) dWrite (some branch) dBranch factor
+      return terms ++ writes ++ (← hyperMixed op dMixing dStream.toList [stream] sources)
     let how := opDepthCoherencePolicy op a ctx.channel
     let depth ← need op.depth "attrs[depth]"
     let overDepth ← sumGains depth how Exp.one
-    let factor ← ctxFactor ctx
-    let sources ← alignedGain (← need op.streamSize "attrs[stream_size]") a.activationAlignment
-    let mut terms ← match dStream with
-      | some d => DOUBLY_STOCHASTIC_CONTRACTION.exponent [("x", d)]
+    let through ← match dStream with
+      | some d => COLUMN_SUBSTOCHASTIC_TRANSPORT.exponent [("x", d)]
       | none => pure []
+    let mut writes := []
     for gain in overDepth do
-      terms := terms ++ (← productDelta (some write) dWrite (some branch) dBranch (factor.add gain))
-    let deviation ← HYPER_STREAM_DEVIATION.present [("start", if op.copies then none else some stream),
-      ("factor", some factor), ("depth", some depth), ("write", some write), ("branch", some branch)]
+      writes := writes ++ (← productDelta (some write) dWrite (some branch) dBranch (factor.add gain))
+    let trained := [some stream, dStream].filterMap id
+    let deviation := if dMixing.isSome && ctx.deviationAxis == op.streamAxis && ctx.deviation.isSome then
+        ctx.deviation.toList
+      else trained
+    let mixed ← hyperMixed op dMixing deviation trained sources
+    let mut grown := []
     for gain in overDepth do
-      for dev in deviation do
-        terms := terms ++ (← productDelta none dMixing (some dev) dStream (gain.add sources))
-    return terms
+      grown := grown ++ mixed.map (·.add gain)
+    return writes ++ (← parameterDxTerms ctx through grown false)
   throw s!"NotImplementedError {kind}"
 
 /-- A pretrained frozen weight (`Param.pretrained`) with a random part: `ParamScales(sigma, None, grown)`, a random part,
@@ -753,19 +815,20 @@ def forward (op : OpInfo) (xs : List Exp) (p : Option ParamScales) (ctx : Ctx) :
   | _ => pure terms
 
 /-- `solve._delta_terms`: the delta terms of op's output in every channel, in the order solve runs them (shared,
-    local, prop); the parameter is live only in "shared" (`frozen`: no step), and each channel's own terms are
+    local, prop, prop_grown); the parameter is live only in "shared" (`frozen`: no step), and each channel's own terms are
     followed by the terms the other channels' calls emitted to it (a random W rotates a shared change into a local
     one). -/
-def deltaChannels (op : OpInfo) (xs : List Exp) (dS dL dP : List (Option Exp)) (p : Option ParamScales) (ctx : Ctx) :
-    RuleM (List Exp × List Exp × List Exp) := do
+def deltaChannels (op : OpInfo) (xs : List Exp) (dS dL dP dG : List (Option Exp)) (p : Option ParamScales) (ctx : Ctx) :
+    RuleM (List Exp × List Exp × List Exp × List Exp) := do
   let before := (← get).emits.length
   let frozen := p.map fun q => ({ q with mu := none } : ParamScales)
   let tS ← delta op xs dS p { ctx with channel := "shared" }
   let tL ← delta op xs dL frozen { ctx with channel := "local" }
   let tP ← delta op xs dP frozen { ctx with channel := "prop" }
+  let tG ← delta op xs dG frozen { ctx with channel := "prop_grown" }
   let emitted := (← get).emits.drop before
   let into (c : String) : List Exp := (emitted.filter (·.1 == c)).map (·.2)
-  return (tS ++ into "shared", tL ++ into "local", tP ++ into "prop")
+  return (tS ++ into "shared", tL ++ into "local", tP ++ into "prop", tG ++ into "prop_grown")
 
 /-- `rules.backward`: the gradient's scale w.r.t. each input (`none`: Python's `mono_max([])`), given the output's
     gradient scale `g`; `factor` is the op's resolved multiplier (`none` if it has no `factor` attr). -/
@@ -905,9 +968,11 @@ def backward (op : OpInfo) (xs : List Exp) (g : Exp) (p : Option ParamScales) (f
     let dWeights ← COEFFICIENT_GRADIENT.exponent [("grad", g), ("count", count),
       ("mean", (← nth xs 1 "xs[1]").add common), ("noise", ← nth xs 1 "xs[1]"),
       ("factor", ← need factor "factor")]
+    -- summed over the target dims: aligned in training, independent terms at init
+    let targets ← alignedGain (op.targets.getD Exp.one) (if training then "aligned" else "independent")
     let dValues ← WEIGHTED_SUM_VJP.exponent [("grad", g), ("weight", ← nth xs 0 "xs[0]"),
       ("factor", ← need factor "factor")]
-    return [Exp.maxList dWeights, Exp.maxList dValues]
+    return [Exp.maxList dWeights, Exp.maxList (dValues.map (·.add targets))]
   if kind == "shortconv" then
     let p ← need p "op.param"
     let taps ← need op.kernel "attrs[kernel].size"
@@ -965,7 +1030,7 @@ def backward (op : OpInfo) (xs : List Exp) (g : Exp) (p : Option ParamScales) (f
     let stream ← nth xs 0 "stream"
     let write ← nth xs 2 "write"
     let branch ← nth xs 3 "branch"
-    let dStream ← maxOf (← DOUBLY_STOCHASTIC_CONTRACTION.exponent [("x", g)])
+    let dStream ← maxOf (← COLUMN_SUBSTOCHASTIC_TRANSPORT.exponent [("x", g)])
     let count ← need op.featureSize "attrs[feature_size]"
     let common := (← effectiveCount count (if training then "aligned" else "independent")).neg.smul (1 / 2)
     let dMixing := Exp.maxList (← COEFFICIENT_GRADIENT.exponent [("grad", g), ("count", count),

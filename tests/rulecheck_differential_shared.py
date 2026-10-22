@@ -3,7 +3,7 @@ the `rulecheck` executable) against `tensor_engine/rules.py`, on every rule call
 
 For each graph x optimizer x assumption set (the behaviour-dump set, plus a structural graph covering expand, concat,
 sigmoid, conv and a zero-initialised matrix), the parameterization is solved (the fixed point of `solve.derive`, without
-the multi-axis coupling pass), and its exact `Mono` evaluation (`solve.evaluate`) is re-run with `rules.forward`,
+the multi-axis coupling pass), and its exact evaluation (`solve._evaluated`) is re-run with `rules.forward`,
 `rules.delta` (every channel), `rules.backward` and `rules.param_activation` wrapped: each call's op, inputs, parameter
 scales, context (channel, resolved multiplier, exact input scale, assumptions) becomes a query, and its result, the
 `ctx.require_le` checks and the `ctx.emit` terms it made are the expected answer. The helpers `sum_gains`,
@@ -17,6 +17,10 @@ Lean model of `solve._propagate` iterated to the residual streams' fixed point (
 tensor's forward scale and change per channel, the streams' accumulated changes, the convergence and the number of
 sweeps that solve's own run gave (its last `_propagate` call).
 The perturbed copies shift every input scale along every axis the call involves (positions, seq, depth_outer, ...).
+The Lean model's scales are single power laws; the engine's are piecewise (`exponents.Envelope`). Calls and sweeps with
+piecewise inputs or results are regression-tested on the finite sample returned by `_rays`, after rebuilding them with
+`Graph.along(ray)`. This does not certify agreement on the whole nonnegative cone. A Lean-defined sweep whose scales are
+piecewise is checked as a bound: its componentwise values are at least the engine's on every ray.
 Every recorded call is also made with its parameter absent (``p=None``): the rules must still agree, by the same result
 or by both raising.
 
@@ -36,6 +40,7 @@ from __future__ import annotations
 import copy
 import functools
 import importlib
+import pickle
 import random
 from pathlib import Path
 from urllib.parse import quote
@@ -44,11 +49,12 @@ from fractions import Fraction
 
 import pytest
 
-from tensor_engine import Assumptions, Graph, Mono, Propagation, claims, provenance, rules, solve
+from tensor_engine import Assumptions, Graph, Mono, Propagation, claims, primitives, provenance, rules, solve
+from tensor_engine.exponents import Envelope
 from tensor_engine.assumptions import USES_RANK
 from tensor_engine.calculus import ADAM, MUON, SGD, Chain, Orthogonal, Sphere
 from tensor_engine.update_norms import Balanced, UnitRMS
-from tensor_engine.graph import total_size
+from tensor_engine.graph import along_scale, total_size
 from tensor_engine.param_geometry import is_lookup_input
 from tensor_engine.model_zoo import models as M
 from tests.branch_coverage import HAVE_MONITORING, BranchRecorder, window
@@ -117,19 +123,6 @@ def growing_mix_graph() -> Graph:
     weights = g.input("weights", n, encoding="dense")
     values = g.input("values", (n, d), encoding="dense")
     g.loss(g.mix(weights, values, n, "mix"))
-    return g
-
-
-def growing_hyper_residual_graph() -> Graph:
-    g = Graph()
-    n, d = g.dim("streams", heads=1), g.dim("features", width=1)
-    stream = g.stream(g.input("stream_input", (n, d), encoding="dense"), "stream",
-                      depth=Mono.of(depth=1))
-    logits = g.input("logits", (n, n), encoding="dense")
-    mixing = g.sinkhorn(logits, n, n, "mixing")
-    write = g.input("write", n, encoding="dense")
-    branch = g.input("branch", d, encoding="dense")
-    g.loss(g.hyper_residual(stream, mixing, write, branch, "residual", scale=Mono()))
     return g
 
 
@@ -285,11 +278,12 @@ GRAPHS = {
     "frontier_shortconv_growing_zero": lambda: growing_shortconv_graph(zero_init=True),
     "frontier_sink_softmax": sink_softmax_graph,
     "frontier_sink_softmax_growing_random": growing_sink_softmax_graph,
+    # copies (`copies`): the deviation channel, a residual and a stream on a copy axis
+    "frontier_gated_broadcast": lambda: M.gated_residual(broadcast=True),
     "frontier_route": route_graph,
     "frontier_route_unnormalized": lambda: route_graph(normalize=False),
     "frontier_sinkhorn": sinkhorn_graph,
     "frontier_delta_rule": delta_rule_graph,
-    "frontier_hyper_residual": hyper_residual_graph,
     **SHARED_GRAPHS,
 
     # depth-tied blocks (the `dt` assumption: coherent forward bound, delta and tied gradient) and the sum over expand copies
@@ -356,7 +350,13 @@ RANK_OPTS = ("muon_rank", "balanced", "muon_rms")
 
 # ----- serialisation (protocol: formal/TensorEngine/Rules/Protocol.lean) -------------------------------------------
 
+class _Piecewise(Exception):
+    """A piecewise scale in a query: the call is compared along rays instead (module doc)."""
+
+
 def _m(m: Mono) -> str:
+    if isinstance(m, Envelope):
+        raise _Piecewise(str(m))
     return "1" if not m.powers else ",".join(f"{a}:{p}" for a, p in m.powers)
 
 
@@ -425,6 +425,7 @@ def _op_fields(op) -> dict:
     elif op.kind == "depth_read":
         f["depth"] = _m(stack_depth(op.inputs[0]))
     f["summed"] = _m(mix_summed(op)) if op.kind == "mix" else "_"
+    f["targets"] = _m(total_size(at["targets"])) if op.kind == "mix" and at.get("targets") else "_"
     f["kernel"] = _m(at["kernel"].size) if op.kind == "shortconv" else "_"
     f["group"] = _m(p.group) if op.kind == "grouped" else "_"
     f["support"] = _o(at.get("support")) if op.kind in {"linear", "grouped"} else "_"
@@ -436,9 +437,10 @@ def _op_fields(op) -> dict:
     f["erase"] = "1" if at.get("erase") else "0"
     f["scalar_decay"] = "1" if op.kind == "delta_rule" and "decay" in at["slots"] and \
         op.inputs[at["slots"].index("decay")].dims != op.inputs[0].dims else "0"
-    f["copies"] = "1" if at.get("copies") else "0"
     f["stream_size"] = _m(op.inputs[0].dims[0].size) if op.kind == "hyper_residual" else "_"
     f["feature_size"] = _m(total_size(op.inputs[0].dims[1:])) if op.kind == "hyper_residual" else "_"
+    f["defect"] = _o(at.get("defect")) if op.kind == "hyper_residual" else "_"
+    f["stream_axis"] = op.inputs[0].dims[0].name if op.kind == "hyper_residual" else "-"
     if op.kind not in {"linear", "grouped"} or at.get("support_over") is None:
         f["routed_group"] = "0"
         f["routed_output"] = "_"
@@ -466,15 +468,21 @@ def _query(fn: str, fields: dict) -> str:
 
 
 class _Context:
-    """A standalone rule context: the channel, the resolved multiplier, the exact input scale and the assumptions
-    of one call; it records the rule's `require_le` and `emit` calls."""
+    """A standalone rule context: the channel, the resolved multiplier and the assumptions of one call; it records
+    the rule's `require_le` and `emit` calls."""
 
-    def __init__(self, assumptions, channel="shared", factor=None, exact=None):
+    def __init__(self, assumptions, channel="shared", factor=None, exact=None,
+                 deviation_axis="", deviation=None):
         self.assumptions, self.channel, self._factor, self._exact = assumptions, channel, factor, exact
         self.requires, self.emits = [], []
+        self.deviation_axis = deviation_axis
+        self._deviation = deviation
 
     def require_le(self, expr, bound, why):
         self.requires.append((expr, bound))
+
+    def regime(self, *args):
+        pass
 
     def issue(self, message):
         pass
@@ -482,13 +490,16 @@ class _Context:
     def emit(self, channel, term):
         self.emits.append((channel, term))
 
-    def exact(self, op, x):
-        return self._exact
+    def saturate(self, op, x, cap):
+        return x.min(cap)
 
     def factor(self, op):
         if self._factor is None:
             raise KeyError("factor")
         return self._factor
+
+    def deviation(self, tensor, axis):
+        return [self._deviation] if axis == self.deviation_axis and self._deviation is not None else None
 
 
 def _expected(terms, requires=(), emits=()):
@@ -514,77 +525,140 @@ def _axes(op, *monos) -> list[str]:
         sizes += [op.param.fan_in, op.param.fan_out]
     attrs = [v for v in op.attrs.values() if isinstance(v, Mono)]
     for m in [*monos, *sizes, *attrs]:
-        if isinstance(m, Mono):
+        if isinstance(m, (Mono, Envelope)):
             found |= m.axes
     return sorted(found)
 
 
-def _call(impl: dict, fn: str, op, xs, dxs, g, p, factor, exact, a, channel):
-    """One query line and its expected answer: the rule `fn` of rules.py (``impl[fn]``) called on these inputs."""
+def _call(impl: dict, fn: str, op, xs, dxs, g, p, factor, exact, a, channel,
+          deviation_axis="", deviation=None):
+    """One query line and its expected answer: the rule `fn` of rules.py (``impl[fn]``) called on these inputs. A
+    piecewise scale among the inputs or the outputs raises `_Piecewise`."""
     has_factor = "factor" in op.attrs
     fields = {**_op_fields(op), **_assumption_fields(a), "xs": _l(xs)}
+    if fn in ("forward", "delta"):
+        fields.update(_param_fields(p), channel=channel, factor=_o(factor if has_factor else None), exact=_o(exact),
+                      deviation_axis=deviation_axis or "-", deviation=_o(deviation))
+        if fn == "delta":
+            fields.update(dxs=_l(dxs))
+    elif fn == "backward":
+        fields.update(_param_fields(p), factor=_o(factor), g=_m(g))
+    else:
+        fields.update(factor=_m(factor))
     try:
         # the rule runs inside `window()`: the branches taken here are the ones the comparison exercises
         if fn in ("forward", "delta"):
-            ctx = _Context(a, channel, factor if has_factor else None, exact)
-            fields.update(_param_fields(p), channel=channel, factor=_o(factor if has_factor else None),
-                          exact=_o(exact))
-            if fn == "forward":
-                with window():
-                    out = impl["forward"](op, xs, p, ctx)
-            else:
-                fields.update(dxs=_l(dxs))
-                with window():
-                    out = impl["delta"](op, xs, dxs, p, ctx)
+            ctx = _Context(a, channel, factor if has_factor else None, exact, deviation_axis, deviation)
+            with window():
+                out = (impl["forward"](op, xs, p, ctx) if fn == "forward" else impl["delta"](op, xs, dxs, p, ctx))
             expected = _expected(out, ctx.requires, ctx.emits)
         elif fn == "backward":
-            fields.update(_param_fields(p), factor=_o(factor), g=_m(g))
             with window():
                 expected = _expected(impl["backward"](op, xs, g, p, factor, a))
         else:
-            fields.update(factor=_m(factor))
             with window():
                 expected = _expected([impl["param_activation"](op, xs, a, factor)])
     except Exception:            # noqa: BLE001  (the Lean model must fail too)
         expected = ERROR
+    if expected != ERROR:
+        terms, requires, emits = expected
+        _l([*terms, *(m for pair in requires for m in pair), *(m for _, m in emits)])
     return _query(fn, fields), expected
+
+
+def _rays(axes) -> list[dict[str, Fraction]]:
+    """The rays a piecewise query is compared on: each axis, each pair at rates 1:1, 1:2 and 2:1, all at once."""
+    one = Fraction(1)
+    pairs = [{a: x, b: y} for i, a in enumerate(axes) for b in axes[i + 1:]
+             for x, y in ((one, one), (one, 2 * one), (2 * one, one))]
+    return [{a: one} for a in axes] + pairs + ([{a: one for a in axes}] if len(axes) > 2 else [])
+
+
+def _along(m, rates):
+    return None if m is None else along_scale(m, rates)
+
+
+def _along_param(p, rates):
+    return None if p is None else rules.ParamScales(*(_along(m, rates) for m in (p.sigma, p.mu, p.grown)))
+
+
+def _along_args(args, rates):
+    """An evaluation's arguments on the graph grown along ``rates`` (`Graph.along`): every scale one power law."""
+    graph, scales, assumptions, factors = args
+    g = graph.along(rates)
+    return (g, {name: _along_param(s, rates) for name, s in scales.items()},
+            solve._along_assumptions(assumptions, rates, graph, g),
+            None if factors is None else {name: _along(m, rates) for name, m in factors.items()})
+
+
+def _declares_own_parameter_regime_read(op) -> bool:
+    return op.param is not None and any(read.input_index is None for read in primitives.of(op).regime_reads(op))
 
 
 def _record(args, queries: dict, variants: int = VARIANTS) -> None:
     """Re-run the evaluation `args` with the four rules wrapped; add each call (and `variants` copies with every input
-    scale shifted at random) to ``queries`` (query -> expected answer)."""
+    scale shifted at random) to ``queries`` (query -> expected answer). A call with a piecewise scale among its inputs
+    or results is added along rays (`_rays`): made again on the graph grown along each (`Graph.along`)."""
     real = {name: getattr(rules, name) for name in ("forward", "delta", "backward", "param_activation")}
+    owner = {id(op): args[0] for op in args[0].ops}      # the graph of each op (projected graphs included)
+    grown: dict = {}
+
+    def along(op, rates):
+        """Op's graph grown along ``rates``, op's copy in it, and op's graph."""
+        graph = owner[id(op)]
+        key = id(graph), tuple(sorted(rates.items()))
+        if key not in grown:
+            g = graph.along(rates)
+            grown[key] = g, dict(zip(map(id, graph.ops), g.ops))
+            owner.update({id(o): g for o in g.ops})
+        g, ops = grown[key]
+        return g, ops[id(op)], graph
+
+    def record(fn, op, xs, dxs, g, p, factor, exact, a, channel, checked):
+        try:
+            calls = [_call(real, fn, op, xs, dxs, g, p, factor, exact, a, channel)]
+        except _Piecewise:
+            calls = []
+            for rates in _rays(_axes(op, *xs, *dxs, g, factor, exact, *((p.sigma, p.mu, p.grown) if p else ()))):
+                h, hop, graph = along(op, rates)
+                calls.append(_call(real, fn, hop, [_along(x, rates) for x in xs],
+                                   [_along(d, rates) for d in dxs], _along(g, rates), _along_param(p, rates),
+                                   _along(factor, rates), _along(exact, rates),
+                                   solve._along_assumptions(a, rates, graph, h), channel))
+        for q, expected in calls:
+            if checked:
+                assert expected != ERROR, q
+                assert queries.setdefault(q, expected) == expected, q
+            else:
+                queries.setdefault(q, expected)
+        return calls
 
     def add(fn, op, xs, dxs=(), g=None, p=None, factor=None, exact=None, a=Assumptions(), channel="shared"):
-        q, expected = _call(real, fn, op, xs, dxs, g, p, factor, exact, a, channel)
-        assert expected != ERROR, q
-        assert queries.setdefault(q, expected) == expected, q
+        (q, _), *_ = record(fn, op, xs, dxs, g, p, factor, exact, a, channel, checked=True)
         rng = random.Random(q)
         axes = _axes(op, *xs, *dxs, g, factor, exact, *((p.sigma, p.mu, p.grown) if p is not None else ()))
         for _ in range(variants):
             sh = lambda m: _shift(m, rng, axes)       # noqa: E731
             ps = None if p is None else rules.ParamScales(sh(p.sigma), sh(p.mu), sh(p.grown))
             sxs = [sh(x) for x in xs]
-            q, expected = _call(real, fn, op, sxs, [sh(d) for d in dxs], sh(g), ps, sh(factor),
-                                sxs[0] if exact is not None else None, a, channel)
-            queries.setdefault(q, expected)
-        if p is not None:
-            # the op's weight absent: the rules must still agree, by the same result or by both raising
-            q, expected = _call(real, fn, op, xs, dxs, g, None, factor, exact, a, channel)
-            queries.setdefault(q, expected)
+            record(fn, op, sxs, [sh(d) for d in dxs], sh(g), ps, sh(factor), sxs[0] if exact is not None else None,
+                   a, channel, checked=False)
+        if p is not None and not (fn == "forward" and _declares_own_parameter_regime_read(op)):
+            # The Lean model cannot represent this malformed missing-scales call.
+            record(fn, op, xs, dxs, g, None, factor, exact, a, channel, checked=False)
 
     def factor_of(op, ctx):
         return ctx.factor(op) if "factor" in op.attrs else None
 
     def forward(op, xs, p, ctx):
         # a pretrained weight's grown part is read through the op's delta rule, which a norm gives its input's exact
-        # scale (solve's context: the input scale itself)
-        add("forward", op, xs, p=p, factor=factor_of(op, ctx), exact=ctx.exact(op, xs[0]), a=ctx.assumptions,
+        # scale (evaluation reads the input scale itself)
+        add("forward", op, xs, p=p, factor=factor_of(op, ctx), exact=xs[0] if xs else None, a=ctx.assumptions,
             channel=ctx.channel)
         return real["forward"](op, xs, p, ctx)
 
     def delta(op, xs, dxs, p, ctx):
-        add("delta", op, xs, dxs, p=p, factor=factor_of(op, ctx), exact=ctx.exact(op, xs[0]), a=ctx.assumptions,
+        add("delta", op, xs, dxs, p=p, factor=factor_of(op, ctx), exact=xs[0] if xs else None, a=ctx.assumptions,
             channel=ctx.channel)
         return real["delta"](op, xs, dxs, p, ctx)
 
@@ -598,19 +672,37 @@ def _record(args, queries: dict, variants: int = VARIANTS) -> None:
 
     real_terms = solve._delta_terms
 
-    def delta_terms(op, xs, change, live, frozen, ctx):
-        out = real_terms(op, xs, change, live, frozen, ctx)
+    def delta_terms_query(graph, op, xs, change, live, frozen, a, factors):
         # replay on a fresh evaluation context (the same multipliers and assumptions)
-        replay = solve._EvalContext(ctx.assumptions, ctx.factors)
+        replay = solve._EvalContext(graph, a, factors)
         expected = real_terms(op, xs, change, live, frozen, replay)
-        fields = {**_op_fields(op), **_param_fields(live), **_assumption_fields(ctx.assumptions),
-                  "factor": _o(ctx.factor(op)) if "factor" in op.attrs else "_", "exact": _o(ctx.exact(op, xs[0])),
+        fields = {**_op_fields(op), **_param_fields(live), **_assumption_fields(a),
+                  "factor": _o(replay.factor(op)) if "factor" in op.attrs else "_", "exact": _o(xs[0] if xs else None),
                   "xs": _l(xs)}
-        for c, key in (("shared", "dxs_s"), ("local", "dxs_l"), ("prop", "dxs_p")):
+        for c, key in (("shared", "dxs_s"), ("local", "dxs_l"), ("prop", "dxs_p"),
+                       ("prop_grown", "dxs_g")):
             fields[key] = _l([change[t][c] for t in op.inputs])
-        terms = (*expected["shared"], None, *expected["local"], None, *expected["prop"])
+        terms = (*expected["shared"], None, *expected["local"], None, *expected["prop"], None,
+                 *expected["prop_grown"])
+        _l([m for m in terms if m is not None])
         q = _query("delta_terms", fields)
         assert queries.setdefault(q, (terms, (), ())) == (terms, (), ()), q
+
+    def delta_terms(op, xs, change, live, frozen, ctx):
+        out = real_terms(op, xs, change, live, frozen, ctx)
+        try:
+            delta_terms_query(ctx.graph, op, xs, change, live, frozen, ctx.assumptions, ctx.factors)
+        except _Piecewise:
+            axes = _axes(op, *xs, *(v for t in op.inputs for v in change[t].values()),
+                         *((live.sigma, live.mu, live.grown) if live else ()))
+            for rates in _rays(axes):
+                h, hop, graph = along(op, rates)
+                delta_terms_query(h, hop, [_along(x, rates) for x in xs],
+                                  {h.tensors[t.name]: {c: _along(v, rates) for c, v in change[t].items()}
+                                   for t in op.inputs},
+                                  _along_param(live, rates), _along_param(frozen, rates),
+                                  solve._along_assumptions(ctx.assumptions, rates, graph, h),
+                                  {name: _along(m, rates) for name, m in ctx.factors.items()})
         return out
 
     wrapped = {"forward": forward, "delta": delta, "backward": backward, "param_activation": param_activation}
@@ -618,19 +710,20 @@ def _record(args, queries: dict, variants: int = VARIANTS) -> None:
         for name, fn in wrapped.items():
             setattr(rules, name, fn)
         solve._delta_terms = delta_terms
-        solve.evaluate(*args)
+        solve._evaluated(*args)
     finally:
         for name, fn in real.items():
             setattr(rules, name, fn)
         solve._delta_terms = real_terms
 
 
-def _sweep_query(args) -> tuple[str, tuple]:
+def _sweep_query(args, values_only: bool = False) -> tuple[str, tuple]:
     """The `sweep` query of the evaluation `args` and its expected answer: solve's own run of `_propagate` (every
-    call recorded; the last one is the result), its convergence and the streams it ends with."""
+    call recorded; the last one is the result), its convergence and the streams it ends with. ``values_only``: every
+    tensor's forward scale and change per channel instead."""
     graph = args[0]
     if args[2].propagation is None:      # the evaluation derives the shares; pin the ones it ends with, so that one
-        derived = solve.evaluate(*args)  # evaluation (not the fixed-point iteration around it) is what the query is of
+        derived = solve._evaluated(*args)  # evaluation (not the fixed-point iteration around it) is what the query is of
         args = (graph, args[1], replace(solve.resolve_assumptions(graph, args[2]),
                                         propagation=provenance.derive_propagation(derived)), *args[3:])
     calls = []
@@ -643,11 +736,15 @@ def _sweep_query(args) -> tuple[str, tuple]:
 
     solve._propagate = spy
     try:
-        solve.evaluate(*args)
+        solve._evaluated(*args)
     finally:
         solve._propagate = real
+    # the last round of `solve._sweep`: the changes' convergence at the copies' final deviations
+    calls = [c for c in calls if c[1].deviations is calls[-1][1].deviations]
     scales, ctx, streams_in, (fwd, change, updated) = calls[-1]
     inputs = [t for t in graph.tensors.values() if t.producer is None]
+    if values_only:
+        return [[fwd[t]] + [change[t][c] for c in solve.CHANNELS] for t in inputs + [op.output for op in graph.ops]]
     order = inputs + [op.output for op in graph.ops]
     assert len(order) == len(graph.tensors) == len(fwd), "every tensor is a graph input or one op's output"
     index = {t: i for i, t in enumerate(order)}
@@ -665,28 +762,38 @@ def _sweep_query(args) -> tuple[str, tuple]:
     converged = updated == streams_in
     final = streams_in if converged else updated
     vals = ";".join("~".join([_m(fwd[t])] + [_o(change[t][c]) for c in solve.CHANNELS]) for t in order) or "-"
-    streams = "|".join(f"{_name(k)}>{_o(v)}" for k, v in final.items()) or "-"
+    streams = "|".join(f"{_name(k)}>{_o(v['prop'])}~{_o(v['prop_grown'])}" for k, v in final.items()) or "-"
     return query, ("sweep", f"ok iters={len(calls)} conv={int(converged)} vals={vals} streams={streams}")
+
+
+def _sweep_queries(args) -> list[tuple[str, tuple]]:
+    """Query an evaluation directly or along the finite ray sample returned by `_rays`."""
+    try:
+        return [_sweep_query(args)]
+    except _Piecewise:
+        d = solve._evaluated(*args)
+        axes = sorted({a for kind in (d.forward, d.delta) for v in kind.values() if isinstance(v, Envelope)
+                       for a in v.axes})
+        return [_sweep_query(_along_args(args, rates)) for rates in _rays(axes)]
 
 
 def _final_evaluation(graph: Graph, optimizer, assumptions: Assumptions, init_independent_of: tuple = ()):
     """Arguments of the exact evaluation `derive_for` ends with: `derive_for` itself runs (so the assumptions it
-    fills in, structures, update ranks, init coherence, are the real ones), with the multi-axis coupling pass
-    skipped (it re-solves the same program after evaluating the same solution); the last evaluation of the graph
-    itself is the final one. ``init_independent_of`` is passed to `derive_for`."""
+    fills in, structures, update ranks, init coherence, and coupling diagnostics are the real ones); the last
+    evaluation of the graph itself is the final one. ``init_independent_of`` is passed to `derive_for`."""
     captured = []
-    real, couplings = solve.evaluate, solve._couplings
+    real = solve._evaluated
 
     def spy(g, scales, assumptions=Assumptions(), factors=None):
         if g is graph:
             captured.append((g, scales, assumptions, factors))
         return real(g, scales, assumptions, factors)
 
-    solve.evaluate, solve._couplings = spy, (lambda *args, **kwargs: ({}, []))
+    solve._evaluated = spy
     try:
         solve.derive_for(graph, optimizer, assumptions, init_independent_of)
     finally:
-        solve.evaluate, solve._couplings = real, couplings
+        solve._evaluated = real
     return captured[-1]
 
 
@@ -702,28 +809,43 @@ def _expect(fn, *args) -> tuple | str:
 
 def _helper_queries(queries: dict) -> None:
     n, L, P = Mono.of(width=1), Mono.of(depth=1), Mono.of(positions=1)
+
+    def add(name, fn, **fields):
+        """One helper call; a piecewise result is compared along rays (`_rays`), every argument projected."""
+        def encode(v):
+            return _l(v) if isinstance(v, list) else v if isinstance(v, str) else _o(v)
+
+        def at(v, rates):
+            return [at(x, rates) for x in v] if isinstance(v, list) else v if isinstance(v, str) else _along(v, rates)
+
+        expected = _expect(fn, *fields.values())
+        if expected == ERROR or not any(isinstance(m, Envelope) for m in expected[0]):
+            queries[_query(name, {k: encode(v) for k, v in fields.items()})] = expected
+            return
+        monos = [m for v in fields.values() for m in (v if isinstance(v, list) else [v]) if isinstance(v, (list, Mono))]
+        for rates in _rays(sorted({a for m in monos if m is not None for a in m.axes})):
+            projected = {k: at(v, rates) for k, v in fields.items()}
+            queries[_query(name, {k: encode(v) for k, v in projected.items()})] = _expect(fn, *projected.values())
+
     sizes = [Mono(), n, n * 2, n + L, n * Fraction(1, 2) + P, L - n]
     hows = ["aligned", "independent", "1/2", "1/3", "0", "2"]
     for size in sizes:
         for how in hows:
-            queries[_query("sum_gains", {"size": _m(size), "how": how})] = _expect(rules.sum_gains, size, how)
-            queries[_query("init_gain", {"size": _m(size)})] = _expect(rules.init_gain, size)
-            queries[_query("effective_count", {"size": _m(size), "how": how})] = \
-                _expect(rules._effective_count, size, how)
+            add("sum_gains", rules.sum_gains, size=size, how=how)
+            add("init_gain", rules.init_gain, size=size)
+            add("effective_count", rules._effective_count, size=size, how=how)
     for fi in sizes:
         for fo in sizes:
             for how in ["aligned", "independent", "sign", "flat", "1/2"]:
                 for pos in (Mono(), P):
                     for rank in (None, Mono(), P):
-                        fields = {"fi": _m(fi), "fo": _m(fo), "how": how, "positions": _m(pos), "rank": _o(rank)}
-                        queries[_query("update_gains", fields)] = _expect(rules.update_gains, fi, fo, how, pos, rank)
+                        add("update_gains", rules.update_gains, fi=fi, fo=fo, how=how, positions=pos, rank=rank)
             for share in (None, Mono(), n * Fraction(-1, 2), L * -1, n * -2 + L * Fraction(-1, 2), P * -1):
-                queries[_query("propagation_gain", {"fi": _m(fi), "fo": _m(fo), "share": _o(share)})] = \
-                    _expect(rules.propagation_gain, fi, fo, share)
+                add("propagation_gain", rules.propagation_gain, fi=fi, fo=fo, share=share)
     term_lists = [[n, n], [n, L], [n + L, n, L], [Mono(), n * -1, n], [n * Fraction(1, 2) + P, n * Fraction(1, 2), n],
                   [L, n, L, n + L, Mono()]]
     for terms in term_lists:
-        queries[_query("prune", {"terms": _l(terms)})] = _expect(rules._prune, list(terms))
+        add("prune", rules._prune, terms=list(terms))
 
 
 def _run_lean(queries: list[str]) -> list[str]:
@@ -757,12 +879,12 @@ def collect(graphs=None, builtin: bool = True) -> tuple[dict, list[str]]:
                     continue
                 try:
                     args = _final_evaluation(make(), opt, a)
-                except (solve.DerivationError, NotImplementedError) as e:
+                except solve.DerivationError as e:
                     failed.append(f"{gname}/{oname}/{aname}: {type(e).__name__}")
                     continue
                 _record(args, queries)
-                q, expected = _sweep_query(args)
-                assert queries.setdefault(q, expected) == expected, q
+                for q, expected in _sweep_queries(args):
+                    assert queries.setdefault(q, expected) == expected, q
     if graphs is None or "frontier_mix" in graphs:
         graph = mix_graph()
         mixed = next(op.output for op in graph.ops if op.kind == "mix")
@@ -813,35 +935,40 @@ def collect(graphs=None, builtin: bool = True) -> tuple[dict, list[str]]:
         return queries, failed
     # the graphs the end-to-end corollaries are about (formal/TensorEngine/Rules/Examples.lean): their evaluation in
     # Lean must be solve's on the derived mlp2_relu, attn_plain and deep / Adam networks
-    _, expected = _sweep_query(_final_evaluation(GRAPHS["mlp2_relu"](), ADAM, Assumptions()))
+    def builtin(name: str, args) -> None:
+        """A sweep the Lean model also defines. Where solve's scales are piecewise, the Lean model's componentwise ones
+        (on its own multi-axis graph) bound them globally; the separate `sweep` comparisons cover only `_rays`."""
+        try:
+            _, expected = _sweep_query(args)
+        except _Piecewise:
+            expected = ("sweep_bound", _sweep_query(args, values_only=True))
+        queries[_query("sweep_builtin", {"name": name, "strict": "0", "cap": cap})] = expected
+
     cap = str(solve.MAX_STREAM_ITERATIONS)    # the loop's cap, passed to the Lean model
-    queries[_query("sweep_builtin", {"name": "mlp2_relu_adam", "strict": "0", "cap": cap})] = expected
-    _, expected = _sweep_query(_final_evaluation(GRAPHS["attn_plain"](), ADAM, Assumptions()))
-    queries[_query("sweep_builtin", {"name": "attn_plain_adam", "strict": "0", "cap": cap})] = expected
-    _, expected = _sweep_query(_final_evaluation(GRAPHS["deep"](), ADAM, Assumptions()))
-    queries[_query("sweep_builtin", {"name": "deep_adam", "strict": "0", "cap": cap})] = expected
+    builtin("mlp2_relu_adam", _final_evaluation(GRAPHS["mlp2_relu"](), ADAM, Assumptions()))
+    builtin("attn_plain_adam", _final_evaluation(GRAPHS["attn_plain"](), ADAM, Assumptions()))
+    builtin("deep_adam", _final_evaluation(GRAPHS["deep"](), ADAM, Assumptions()))
     # (Rules/AttnHeadDim.lean) the attention block with a fixed number of heads, head_dim growing
-    _, expected = _sweep_query(_final_evaluation(M.attention_block(grow="head_dim"), ADAM, Assumptions()))
-    queries[_query("sweep_builtin", {"name": "attn_head_dim_adam", "strict": "0", "cap": cap})] = expected
+    builtin("attn_head_dim_adam", _final_evaluation(M.attention_block(grow="head_dim"), ADAM, Assumptions()))
     # (Rules/ExamplesMore.lean) mlp2_relu with Muon, plain and rank-capped, nGPT's normalized stream, a normalised
     # concatenation, and a hand-written stream needing 40 sweeps (solve stops at 20, not converged)
     for name, gname, opt in (("mlp2_relu_muon", "mlp2_relu", MUON), ("mlp2_relu_muon_rank", "mlp2_relu",
                                                                       OPTS["muon_rank"]),
                              ("ngpt_sphere", "deep_normalized_logit", OPTS["ngpt"])):
-        _, expected = _sweep_query(_final_evaluation(GRAPHS[gname](), opt, Assumptions()))
-        queries[_query("sweep_builtin", {"name": name, "strict": "0", "cap": cap})] = expected
-    _, expected = _sweep_query(_final_evaluation(M.cat_norm(), ADAM, Assumptions()))
-    queries[_query("sweep_builtin", {"name": "cat_norm_adam", "strict": "0", "cap": cap})] = expected
-    _, expected = _sweep_query((*M.slow_stream(-5), Assumptions(), None))
-    # 40 sweeps to converge: unconverged at a cap below 40
+        builtin(name, _final_evaluation(GRAPHS[gname](), opt, Assumptions()))
+    builtin("cat_norm_adam", _final_evaluation(M.cat_norm(), ADAM, Assumptions()))
+    # 40 sweeps to converge along width (unconverged at a cap below 40); where depth grows too, the fixed point jumps
+    # at width = 4 depth (below it the stream never moves, above it the norm caps it): not one piecewise power law, so
+    # solve stops at its cap there and the Lean model's componentwise values are checked as a bound
+    slow = (*M.slow_stream(-5), Assumptions(), None)
+    _, expected = _sweep_query(_along_args(slow, {"width": Fraction(1)}))
     assert (f" iters={cap} conv=0 " if solve.MAX_STREAM_ITERATIONS < 40 else " iters=40 conv=1 ") in expected[1]
-    queries[_query("sweep_builtin", {"name": "slow_stream", "strict": "0", "cap": cap})] = expected
+    builtin("slow_stream", slow)
     # (Rules/PreNormStack.lean, the TrainedDeep theorems) the pre-norm relu-MLP stack with Adam: alpha = 1 derived,
     # alpha = 1/2 imposed with init independent of depth (Depth-muP)
     for name, scale, iio in (("prenorm_stack_adam", None, ()),
                              ("prenorm_stack_half_adam", Mono.of(depth="-1/2"), ("depth",))):
-        _, expected = _sweep_query(_final_evaluation(M.prenorm_mlp_stack(scale), ADAM, Assumptions(), iio))
-        queries[_query("sweep_builtin", {"name": name, "strict": "0", "cap": cap})] = expected
+        builtin(name, _final_evaluation(M.prenorm_mlp_stack(scale), ADAM, Assumptions(), iio))
     _helper_queries(queries)
     return queries, failed
 
@@ -866,9 +993,8 @@ def recorder_scope() -> tuple[list, set]:
     return list(modules.values()), functions
 
 
-@functools.cache
 def collected():
-    """`collect()` once per process, with the branch recorder attached (None without `sys.monitoring`): the queries,
+    """The collected queries, failures and branches (None without `sys.monitoring`): the queries,
     the derivations skipped and the branches (`tests.branch_coverage.Arm`, taken or not) of the rules while the
     queries' expected answers were computed."""
     queries, failed, arms, _ = _attribute_corpus()
@@ -913,12 +1039,22 @@ def test_the_gate_catches_a_rule_branch_no_query_reaches():
     assert taken(("mlp2_relu", "pretrained_mlp"))[GROWN_PART] is True
 
 
+def _bounds(answer: str, values: list) -> bool:
+    """Whether a `sweep` answer's values bound ``values`` (solve's, piecewise) from above on every ray."""
+    fields = dict(tok.split("=", 1) for tok in answer[3:].split(" ")) if answer.startswith("ok ") else {}
+    lean = [[_parse_opt(v) for v in t.split("~")] for t in fields.get("vals", "-").split(";")]
+    return len(lean) == len(values) and all(
+        len(l) == len(v) and all((a is None) == (b is None) and (a is None or b.le(a)) for a, b in zip(l, v))
+        for l, v in zip(lean, values))
+
+
 def _mismatches(queries: dict) -> list[str]:
     lines = list(queries)
     return [f"{q[:300]}\n  python: {str(queries[q])[:2000]}\n  lean:   {ans[:2000]}"
             for q, ans in zip(lines, _run_lean(lines))
             if (not ans.startswith("error") if queries[q] == ERROR
                 else ans != queries[q][1] if queries[q][0] == "sweep"
+                else not _bounds(ans, queries[q][1]) if queries[q][0] == "sweep_bound"
                 else not ans.startswith("ok ") or _parse_answer(ans) != queries[q])]
 
 
@@ -1052,8 +1188,9 @@ def test_comparison_sees_each_depth_stack_direction_mutated(direction, monkeypat
     assert selected, direction
     if direction == "delta":
         # Check weighted and absent input changes.
-        op = next(op for op in depth_stack_graph().ops if op.kind == "depth_stack")
-        ctx = solve._EvalContext(Assumptions(), {})
+        graph = depth_stack_graph()
+        op = next(op for op in graph.ops if op.kind == "depth_stack")
+        ctx = solve._EvalContext(graph, Assumptions(), {})
         assert rules.delta(op, [Mono.of(width=2)], [Mono.of(width=1, depth=3)], None,
                            ctx) == [Mono.of(width=1, depth=2)]
         assert rules.delta(op, [Mono.of(width=2)], [None], None, ctx) == []
@@ -1232,13 +1369,14 @@ def test_pool_delta_sees_logits_or_bias_change_without_values_change(dxs, p, mon
     assert _mismatches(_direct_pool_queries(dxs, p, assumptions))
 
 
-def _direct_query(graph, kind, fn, xs, *, dxs=None, p=None, assumptions=None, channel="shared") -> dict:
+def _direct_query(graph, kind, fn, xs, *, dxs=None, p=None, assumptions=None, channel="shared",
+                  deviation_axis="", deviation=None, expected_error=False) -> dict:
     """One nondegenerate primitive query, without relying on the solver's selected scales."""
     op = next(op for op in graph.ops if op.kind == kind)
     a = assumptions or Assumptions()
     q, expected = _call({fn: getattr(rules, fn)}, fn, op, xs, dxs, Mono.of(batch=Fraction(-1, 7)), p,
-                        Mono.of(depth=Fraction(-1, 11)), None, a, channel)
-    assert expected != ERROR
+                        Mono.of(depth=Fraction(-1, 11)), None, a, channel, deviation_axis, deviation)
+    assert (expected == ERROR) == expected_error
     return {q: expected}
 
 
@@ -1263,47 +1401,67 @@ def _frontier_variant_queries() -> dict:
             queries.update(_direct_query(graph, "delta_rule", "delta", xs, dxs=dxs,
                                          assumptions=assumptions))
 
-    graph = growing_hyper_residual_graph()
-    op = next(op for op in graph.ops if op.kind == "hyper_residual")
-    op.attrs["copies"] = False
-    xs = [Mono.of(width=Fraction(i, 8)) for i in range(1, 5)]
-    init = Assumptions(gradient_scale="init")
-    queries.update(_hyper_branch_gradient_queries())
-    for index in range(len(xs)):
-        dxs = [None] * len(xs)
-        dxs[index] = Mono.of(batch=Fraction(index + 1, 10))
-        queries.update(_direct_query(graph, "hyper_residual", "delta", xs, dxs=dxs, assumptions=init))
+    queries.update(_hyper_residual_queries())
+
     return queries
 
 
-def _hyper_branch_gradient_queries():
-    graph = growing_hyper_residual_graph()
-    xs = [Mono.of(width=Fraction(i, 8)) for i in range(1, 5)]
+def _hyper_residual_queries() -> dict:
+    """Exact (eps = 0) and executed (eps > 0, a column defect) mixing with an explicit stream deviation, in the shared
+    and the geometric-memory deviation channel."""
     queries = {}
-    for mode, stream_gain in (("init", "1/2"), ("training", 1)):
-        result = _direct_query(graph, "hyper_residual", "backward", xs,
-                               assumptions=Assumptions(gradient_scale=mode))
-        query, answer = next(iter(result.items()))
-        assert " stream_size=heads:1 " in query
-        # Sum of n weighted gradients: sqrt(n) at init, n in training.
-        assert answer[0][3] == Mono.of(width="3/8", batch=Fraction(-1, 7),
-                                       depth=Fraction(-1, 11), heads=stream_gain)
-        queries.update(result)
+    xs = [Mono.of(width=Fraction(-1, 5)), Mono(), Mono.of(depth=Fraction(-1, 7)),
+          Mono.of(width=Fraction(1, 9))]
+    dxs = [Mono.of(batch=Fraction(-1, 3)), Mono.of(width=Fraction(-2, 7)), None, None]
+    for eps in (0.0, 1e-6):
+        graph = hyper_residual_graph(eps=eps)
+        axis = next(op for op in graph.ops if op.kind == "hyper_residual").inputs[0].dims[0].name
+        # both changes, the stream's only and the mixing's only
+        for changes in (dxs, [dxs[0], None, None, None], [None, dxs[1], None, None]):
+            for channel in ("shared", "deviation"):
+                queries.update(_direct_query(graph, "hyper_residual", "delta", xs, dxs=changes, channel=channel,
+                                             deviation_axis=axis, deviation=Mono.of(depth=Fraction(-3, 8))))
+            queries.update(_direct_query(graph, "hyper_residual", "delta", xs, dxs=changes))
+        for scale in ("init", "training"):
+            queries.update(_direct_query(graph, "hyper_residual", "backward", xs,
+                                         assumptions=Assumptions(gradient_scale=scale)))
+        # a deviation along another copy axis takes the depth-summed path
+        queries.update(_direct_query(graph, "hyper_residual", "delta", xs, dxs=dxs, channel="deviation",
+                                     deviation_axis="d", deviation=Mono.of(depth=Fraction(-3, 8))))
+    queries.update(_hyper_residual_defect_queries(xs))
     return queries
 
 
-def test_hyper_residual_branch_gradient_rejects_always_coherent(monkeypatch):
-    from tensor_engine.primitives import hyper_residual
+def _hyper_residual_defect_queries(xs) -> dict:
+    """The mixing's defect as the op carries it: its forward step and a defect that leaks the stream over the blocks
+    (undetermined)."""
+    queries = {}
 
-    _hyper_branch_gradient_queries()
-    monkeypatch.setattr(hyper_residual, "WEIGHTED_SUM_ORTHOGONAL", hyper_residual.WEIGHTED_SUM_COHERENT)
-    with pytest.raises(AssertionError):
-        _hyper_branch_gradient_queries()
+    def op_of(**attrs):
+        graph = hyper_residual_graph(eps=1e-6)
+        next(op for op in graph.ops if op.kind == "hyper_residual").attrs.update(attrs)
+        return graph
+
+    queries.update(_direct_query(op_of(), "hyper_residual", "forward", xs))
+    queries.update(_direct_query(op_of(defect=Mono.of(depth=Fraction(1, 2))), "hyper_residual", "forward", xs,
+                                 expected_error=True))
+    return queries
 
 
 @requires_lean
-def test_hyper_residual_growing_branch_gradients_match_model():
-    assert not _mismatches(_hyper_branch_gradient_queries())
+def test_hyper_residual_delta_reads_the_deviation_and_the_defect(monkeypatch):
+    """Lean's model matches the mixing change's action on the stream's deviation and, with a column defect, on its mean;
+    the contract rejects reading the change on the whole stream."""
+    assert not _mismatches(_hyper_residual_queries())
+    real = rules.delta
+
+    def without_deviation(op, xs, dxs, p, ctx):
+        if op.kind == "hyper_residual":
+            ctx._deviation = None
+        return real(op, xs, dxs, p, ctx)
+
+    monkeypatch.setattr(rules, "delta", without_deviation)
+    assert _mismatches(_hyper_residual_queries())
 
 
 @requires_lean
@@ -1511,7 +1669,7 @@ def test_grouped_routing_encodes_absent_valid_and_invalid_distinctly():
     graph = grouped_routed_graph()
     op = next(op for op in graph.ops if op.kind == "grouped")
     xs = [Mono.of(width=Fraction(-2, 7))]
-    scales = rules.ParamScales(Mono.of(depth=Fraction(-1, 3)), None, Mono.of(batch=Fraction(-1, 5)))
+    scales = rules.ParamScales(Mono.of(depth=Fraction(-1, 3)), None, None)     # one term: not piecewise
     queries = {}
     valid, expected = _call({"backward": rules.backward}, "backward", op, xs, (), Mono(), scales, Mono(), None,
                             Assumptions(), "shared")
@@ -1615,9 +1773,7 @@ def _instrument_attribute_call(args, reads):
     return _call({**impl, fn: instrument}, *args[1:])
 
 
-@functools.cache
-def _attribute_corpus():
-    """Collect once, recording attribute reads and the actual serialized rule contexts."""
+def _build_attribute_corpus():
     calls = {}
     snapshots = {}
     real = _call
@@ -1664,16 +1820,24 @@ def _attribute_corpus():
     return queries, failed, arms, tuple(calls.values())
 
 
+@functools.cache
+def _attribute_corpus_payload():
+    return pickle.dumps(_build_attribute_corpus())
+
+
+def _attribute_corpus():
+    return pickle.loads(_attribute_corpus_payload())
+
+
 @pytest.mark.slow
 def test_attribute_discovery_query_paths_cover_corpus_assumptions():
     queries, _, _, calls = _attribute_corpus()
-    assert _attribute_corpus() is _attribute_corpus()
-    assert collected()[0] is queries
-    assumptions = [args[-2] for args, _ in calls]
+    assert collected()[0] == queries
+    assumptions = [args[9] for args, _ in calls]            # `_call`'s positional assumptions and channel
     assert {a.gradient_scale for a in assumptions} >= {"init", "training"}
     assert any(rank != USES_RANK for a in assumptions for _, rank in a.update_ranks)
     assert any(rank == USES_RANK for a in assumptions for _, rank in a.update_ranks)
-    assert {args[-1] for args, _ in calls if args[1] == "delta"} == set(rules.Channel)
+    assert {args[10] for args, _ in calls if args[1] == "delta"} == set(rules.Channel)
 
 
 @pytest.mark.slow
@@ -1705,7 +1869,6 @@ def _attribute_encoding_witnesses():
         "per": ("coordinate", "example"), "normalized": (False, True), "normalize": (False, True),
         "fn": ("identity", "sigmoid"), "norm_kind": ("rms", "l2"),
         "batched": (False, True), "transpose": (False, True), "erase": (False, True),
-        "copies": (False, True),
         "slots": (("q", "k", "v", "beta", "decay"), ("q", "k", "v", "decay", "beta")),
     }
     fields = {"support_over": "routed_output", "over": "over"}
@@ -1717,8 +1880,12 @@ def _attribute_encoding_witnesses():
         if op.kind not in reads:
             continue
         actual_reads = {owner: set(attrs) for owner, attrs in recorded_reads.items()}
-        # Replay cached contexts so injected helper reads are discovered too.
-        _instrument_attribute_call(args, actual_reads)
+        # Replay cached contexts so injected helper reads are discovered too (a piecewise answer raises only when it
+        # is encoded, after the rule made its reads).
+        try:
+            _instrument_attribute_call(args, actual_reads)
+        except _Piecewise:
+            pass
         for owner, attrs in actual_reads.items():
             for attr in attrs:
                 upstream = (op.kind, getattr(owner, "kind", None), attr)
@@ -1740,17 +1907,20 @@ def _attribute_encoding_witnesses():
                         continue
                     pair = (None, op.param.out_dims[0])
                     owner.attrs["support"] = Mono()
-                elif attr in {"over", "kernel", "block", "rows"}:
+                elif attr in {"over", "kernel", "block", "rows", "targets"}:
                     pair = (graph.dim(f"encoding_a_{len(graph.dims)}", width=1),
                             graph.dim(f"encoding_b_{len(graph.dims)}", width=3))
                 else:
                     pair = values.get(attr, (Mono(), Mono.of(width=1)))
-                if attr == "over":
+                if attr in {"over", "targets"}:
                     pair = tuple((value,) for value in pair)
                 calls = []
-                for value in pair:
-                    owner.attrs[attr] = value
-                    calls.append(_call(*args))
+                try:
+                    for value in pair:
+                        owner.attrs[attr] = value
+                        calls.append(_call(*args))
+                except _Piecewise:
+                    continue                  # no witness here: this context's mutated answer is piecewise
                 if calls[0][1] == calls[1][1] or ERROR in (calls[0][1], calls[1][1]):
                     continue
                 field = fields.get(attr, attr)
@@ -1758,7 +1928,7 @@ def _attribute_encoding_witnesses():
                     field = "summed"
                 encoded = []
                 for value in pair:
-                    if attr in {"over", "kernel", "block", "rows", "support_over"}:
+                    if attr in {"over", "kernel", "block", "rows", "support_over", "targets"}:
                         if isinstance(value, tuple):
                             size = total_size(value)
                         else:
@@ -1897,20 +2067,22 @@ def isolated_attribute_corpora(monkeypatch):
 
 @pytest.mark.slow
 def test_attribute_mutation_corpora_leave_shared_cache_untouched():
-    shared = _attribute_corpus()
+    first = _attribute_corpus()
+    args, reads = first[3][0]
+    reads.setdefault(args[2], set()).add("cache_probe")
+    second = _attribute_corpus()
+    assert all("cache_probe" not in attrs for _, owner_reads in second[3]
+               for attrs in owner_reads.values())
     with pytest.MonkeyPatch.context() as patch:
         isolated_attribute_corpora.__wrapped__(patch)
-        first = _attribute_corpus()
-        assert first is not shared
-        args, reads = first[3][0]
+        isolated = _attribute_corpus()
+        args, reads = isolated[3][0]
         reads.setdefault(args[2], set()).add("cache_probe")
     with pytest.MonkeyPatch.context() as patch:
         isolated_attribute_corpora.__wrapped__(patch)
-        second = _attribute_corpus()
-        assert second is not first
-        assert all("cache_probe" not in attrs for _, reads in second[3] for attrs in reads.values())
-    assert _attribute_corpus() is shared
-    assert all("cache_probe" not in attrs for _, reads in shared[3] for attrs in reads.values())
+        fresh = _attribute_corpus()
+        assert all("cache_probe" not in attrs for _, owner_reads in fresh[3]
+                   for attrs in owner_reads.values())
 
 
 @pytest.mark.slow
@@ -1962,7 +2134,7 @@ def test_attribute_discovery_tracks_graph_and_other_owner_snapshots(monkeypatch)
         return queries, []
 
     monkeypatch.setattr(module, "collect", collect_probe)
-    monkeypatch.setattr(module, "_attribute_corpus", functools.cache(_attribute_corpus.__wrapped__))
+    monkeypatch.setattr(module, "_attribute_corpus", _build_attribute_corpus)
     calls = _attribute_corpus()[3]
     assert len(calls) == 2
     states = []
@@ -1999,7 +2171,7 @@ def test_attribute_snapshots_reuse_owners_across_read_sets(monkeypatch):
         return {}, []
 
     monkeypatch.setattr(module, "collect", collect_probe)
-    monkeypatch.setattr(module, "_attribute_corpus", functools.cache(_attribute_corpus.__wrapped__))
+    monkeypatch.setattr(module, "_attribute_corpus", _build_attribute_corpus)
     calls = _attribute_corpus()[3]
     assert len(calls) == 1
     recorded_args, reads = calls[0]
@@ -2032,7 +2204,7 @@ def test_finite_rank_helper_attribute_read_fails_encoding_coverage(monkeypatch, 
     key = ("linear", "helper_finite_rank")
     assert key in witnesses
     args = witnesses[key][0]
-    assert dict(args[-2].update_ranks)[args[2].param.name] != USES_RANK
+    assert dict(args[9].update_ranks)[args[2].param.name] != USES_RANK
     with pytest.raises(AssertionError, match="helper_finite_rank"):
         _assert_attribute_encoding({key: witnesses[key]})
 
@@ -2094,7 +2266,7 @@ def test_every_attribute_witness_pair_is_consumed_by_protocol():
     """The executable must preserve every attribute-only difference in Python's answers."""
     pairs = list(_attribute_witness_calls(_attribute_encoding_witnesses()))
     queries = [query for _, calls in pairs for query, _ in calls]
-    answers = [_parse_answer(line) for line in _run_lean(queries)]
+    answers = [ERROR if line.startswith("error ") else _parse_answer(line) for line in _run_lean(queries)]
     for i, (key, calls) in enumerate(pairs):
         actual = answers[2 * i:2 * i + 2]
         expected = [answer for _, answer in calls]

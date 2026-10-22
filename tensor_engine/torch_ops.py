@@ -291,15 +291,20 @@ class Context:
     base_std: Mapping[str, float]                 # per-parameter base init std overrides
     unit: bool = False                            # unit scaling: stored weights start at unit entries
     seq_len: int | None = None                    # positions (init-RMS prediction)
+    position_extents: Mapping[tuple[str, int], int] | None = None  # concrete graph-input position sizes for predictions
     notes: dict = field(default_factory=dict)     # what an op hands its consumers in one prediction pass
     init_op: Callable[[Op], Op] | None = None     # the use a parameter is initialised at (None: the op itself)
     training: bool = True                         # training mode (random ops such as dropout draw their masks)
     dtype: torch.dtype = torch.float32            # execution and init-moment prediction dtype
     runtime_size: Callable[[str, int], int] | None = None  # source input axis extent during execution
+    constant: Callable[[Op, str], float] | None = None     # transferred numeric op attribute
     buffer: Callable[[str], torch.Tensor] | None = None     # fixed graph buffer at the current build
 
     def numel(self, dims) -> int:
         return math.prod(self.size(d) for d in dims)
+
+    def numeric(self, op: Op, attribute: str) -> float:
+        return op.attrs[attribute] if self.constant is None else self.constant(op, attribute)
 
 
 # ----- graph inputs ---------------------------------------------------------------------------------------------
