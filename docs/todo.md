@@ -432,8 +432,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     remove the term where parity / independence says it is exactly zero (an unfrozen base's W x at a repeated input);
   - pretrained structure: the grown part now acts with its pretraining structure; add a coordinate check of a Muon /
     HyperP-pretrained base fine-tuned with Adam;
-  - the `lora_stack` limit under HyperP (sphere) is unsupported; the limit now rejects it explicitly with the
-    parameter and sphere mode, pending sphere dynamics.
+  - sphere TP dynamics remain unsupported: construction rejects every sphere parameter with its name and mode.
+    Enabling them requires independent TP-limit / shipped `EngineOptimizer` replicas at several widths and at least
+    three seeds, a predeclared statistic and replicate-spread acceptance region, plus power controls for an incorrect
+    retraction and width exponent.
 
 - **Dropout: open** (the primitive, the frontend tracing of `nn.Dropout` / `F.dropout` / drop-path / attention-probability
   dropout, the TP limit and the nondegeneracy rows are done, `docs/done.md`; the attention-probability rule is composed from
@@ -468,6 +470,12 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     LP finds mu[W_h1] unbounded and one exact, non-gauge witness: lowering sigma[W_in] by one also lowers its dropout
     noise and moves a loss read.
     Open: characterise the exact feasible set and justify a general desideratum that orders the choice;
+
+  - per-term claim attainment: needs structured provenance from each emitted rule term through desideratum construction,
+    then eligibility from the matching `(op, direction, claim, term, role, configuration)` `ATTAINS` entry. Terms without
+    a matching configuration-specific lower bound must be upper-only. Claim-wide `Claim.unattained` exclusions remain,
+    but are not per-term evidence; a 2026-10-22 reporting-only attempt was removed because it changed no eligibility;
+  - the dropout MLP with a pinned SP init still has a choice (sigma[W_in] against mu[W_h1]): find what orders it;
   - desiderata priority / minimum-violation optimization is unimplemented: enforcement is all-or-nothing and reports the
     fallback (PR #4 review, 2026-10-06).
   - derive the depth alignments from structure (they decide α = 1 against ½ given non-laziness): P0.7.4;
@@ -498,12 +506,14 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
         consumes it; optimizer state beyond the first sign / Adam step stays undetermined (both replicas refute the
         init-scale closure); unify `onset._copies` with `copies.flows`;
       - the measured copy-aware gradients (read gates n^-1, Sinkhorn gate n^-3/2, step-1 deficits) rest on near-unit
-        row sums and a small eps: declare the row residual's scale (iters ~ log of the axes) as eps's is, to derive them;
+        row sums and a small eps: execute an iteration schedule growing logarithmically in the axes, state or derive its
+        `C rho^K` contraction law, and retain both constants before using the residual scale in copy backpropagation;
       - `mix`'s fixed-sum change path and the combination logic of `copy_backward` (which overwrites gradients:
         `sinkhorn`'s fixed-size eps-scaled bound, `mix`'s rescaling shortcut, the centered overrides) are not in the Lean
         rule model;
       - report where the width-constant eps term that moves init gradient exponents (gates n^-1 -> n^-1/2: an SGD
-        lr shift) sets an exponent despite its 1e-6 coefficient crossing over only near n ~ 1e12;
+        lr shift) sets an exponent: the crossover is symbolic until both competing coefficients are derived, and a
+        report must arise only from an envelope actually selected during copy backpropagation;
     - single-pass mHC (a read with the previous sublayer's coefficients, across a block boundary);
     - `frontend.multiplier` along depth axes;
   - **Open, delta rule:**
@@ -511,7 +521,6 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       dim is measured n^-0.6 against Θ(1);
     - derive the effective memory from the decay's and erasure's scales;
     - the KV correlation for long memories (scores' coherent part, slope 0.76 for memory = T);
-    - Lean executable ops and a differential test for the scan;
     - the delta rule's output gradient has a heavy tail (max / median 40-2500 over (position, head) vectors, largest at the
       first position): not an engine quantity (P0.5, wave 2).
   - **Open, compression:**
@@ -536,7 +545,6 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     - isolated numerical cases for the kinds in `tests/test_conformance.py::WITHOUT_OWN_CASE`; each must vary the
       dimensions and attributes read by its rule rather than reuse a shared full-model graph;
   - **Validation:**
-    - regenerate the execution golden on the reference Windows machine after the activation-correlation map correction;
     - coordinate checks along width / depth / experts are done (findings);
     - lr transfer along width on the DeepSeek-V4 replica is done (3 seeds): the engine's optimum stays put, one
       global lr drifts as ~n^-1 (findings). Open: depth and experts transfer, the K3 and V4.1 replicas, and longer runs;
