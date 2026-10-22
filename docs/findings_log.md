@@ -3,6 +3,50 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-22 — Nonuniform one-hot tables require categorical quadrature
+
+Fixed-table and matching-product moments on a one-hot source use its declared token probabilities, including the
+probability-squared law conditional on two independent uses selecting the same coordinate. This changes forward and
+first-step constants from uniform feature averages when `DataLaw.tokens` is nonuniform.
+
+## 2026-10-22 — Indicator products require their categorical source law
+
+One-hot and position-index entries are idempotent, not Gaussian: matching common-source branches use exact categorical
+moments, including after distinct fixed tables. Nonmatching indicator coordinate maps remain explicitly unsupported.
+
+## 2026-10-22 — Fixed tables and common-source products compose jointly
+
+For a standard Gaussian coordinate source $x$, a fixed diagonal map must remain in the common-source Wick calculation:
+$\operatorname{RMS}((t x)^2)=\sqrt{3E[t^4]}$, not $E[t^2]$. The shipped rule now retains signed coordinate weights
+through fixed tables and uses their exact joint moments when differently scaled branches meet in a product.
+
+## 2026-10-22 — Zero fixed tables have exact zero statistics
+
+An all-zero recorded multiplier now has zero forward moments, use kernels, downstream gradients, and first-step gain;
+the table remains recorded so later fixed multipliers compose exactly.
+
+## 2026-10-22 — Correlated-permutation products require homogeneous Gaussian variance
+
+The shipped Wick rule covers deterministic coordinate maps of one zero-mean Gaussian source only when every position
+has the same product variance. It explicitly rejects position-dependent variance; non-Gaussian source laws remain
+underived.
+
+## 2026-10-22 — Fixed tables require feature-wise fourth moments at finite width
+
+For Gaussian coordinates with use covariance $C$, the finite-width Gram variance is
+$(C_{aa}C_{bb}+C_{ab}^2)/n$, not $(1+C_{ab}^2)/n$ when a fixed table makes the diagonal non-unit. A table $t$ also
+multiplies this by the exact feature average of $t_{aj}^2t_{bj}^2$ after normalization; row-average powers are
+insufficient. The shipped rules retain this fourth cross-moment.
+
+## 2026-10-22 — Fixed tables preserve use covariance
+
+For a recorded table $t$ and an exchangeable-coordinate input $x$, the shipped rules now use the exact finite sums
+$E[(tx)^2]=E[t^2]E[x^2]$, $E|tx|=E|t|E|x|$, and the covariance action
+$C_{tx}=\operatorname{diag}(t)C_x\operatorname{diag}(t)$. The same diagonal action is used backward, so first-step
+coefficients retain the table's position correlation instead of rejecting the graph. Division uses the reciprocal
+table. Products of branches carrying coordinate permutations of one Gaussian source use Wick's identity and the exact
+coordinate coincidences; correlations outside that stated law remain unverified.
+
 ## 2026-10-16 — mHC Sinkhorn reads are unknown under the copy-deviation rules
 
 With the mixing contracting the streams' deviation, the mixing-logit gate and bias carry no depth exponent, so the
