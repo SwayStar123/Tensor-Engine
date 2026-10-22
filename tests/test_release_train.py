@@ -1,14 +1,291 @@
 import json
+import math
+import os
+from dataclasses import replace
+import signal
+import socket
 import numpy as np
 import pytest
 import torch
 import torch.nn.functional as F
 
 from experiments.models.deepseek import DeepSeekV41, Dims
-from experiments.release.arms import _width_scaled_shapes, assert_sparse_matches_dense
+from experiments.release.arms import (
+    _ratios,
+    _width_scaled_shapes,
+    assert_sparse_matches_dense,
+    build,
+    construct,
+    initialize,
+)
 from experiments.release.config import RunConfig
 from experiments.release.data import Order, Shards
 from experiments.release.train import _load, _save
+from experiments.release.train import main as train_main
+from tensor_engine import ADAM, derive_for, trace
+
+
+TINY_DIMS = {
+    "head_dim": 16,
+    "rotary_dim": 4,
+    "index_dim": 8,
+    "index_heads": 2,
+    "window": 16,
+    "groups": 2,
+    "topk_encoder": 8,
+    "topk_decoder": 8,
+}
+
+
+def _write_data(root, *, seq=128, windows=40):
+    data = root / "data"
+    data.mkdir(parents=True, exist_ok=True)
+    splits = {}
+    for offset, split in enumerate(("train", "val", "test")):
+        values = ((np.arange(windows * seq + 1) + offset * 17) % 320).astype("<u2")
+        filename = f"{split}.bin"
+        values.tofile(data / filename)
+        splits[split] = [{"file": filename, "tokens": len(values), "sha256": ""}]
+    (data / "manifest.json").write_text(json.dumps({"dtype": "uint16", "splits": splits}))
+
+
+def _tiny_config(root, name, arch="llama", arm="engine", **changes):
+    values = dict(
+        name=name, stage="smoke", arch=arch, arm=arm, width=64, depth=1,
+        experts=4 if arch == "deepseek" else 0,
+        dims=TINY_DIMS if arch == "deepseek" else {}, vocab=320, seq=128,
+        head_dim=16, qk_norm=True, log2_lr=-8, seed=7, batch_seqs=8,
+        tokens=2 * 8 * 128, micro_seqs=4, warmup_frac=0.1,
+        final_lr_frac=0.1, betas=[0.9, 0.95], eps=1e-8,
+        weight_decay=0.1, clip=None if arm == "engine" else 1.0,
+        sp_init_std=0.02, mup_base_width=64,
+        trace_axes={"width": [64, 128], "depth": [1, 2], **({"experts": [4, 8]} if arch == "deepseek" else {})},
+        reference={"batch_seqs": 4, "tokens": 256}, eval_every=1,
+        eval_tokens=128, final_eval_tokens=128, data_dir="data",
+        compile=False, act_ckpt=False, parallel="ddp", ckpt_minutes=0,
+        deterministic=True, engine_hold_betas=False, nodes=1,
+    )
+    values.update(changes)
+    cfg = RunConfig(**values)
+    path = root / f"{name}.json"
+    cfg.dump(path)
+    return cfg, path
+
+
+def _records(root, name, kind=None):
+    rows = [json.loads(line) for line in (root / "runs" / name / "log.jsonl").read_text().splitlines()]
+    return rows if kind is None else [row for row in rows if row["kind"] == kind]
+
+
+def _distributed_train(rank, world, port, root, config):
+    os.environ.update(
+        RELEASE_ROOT=root,
+        MASTER_ADDR="127.0.0.1",
+        MASTER_PORT=str(port),
+        RANK=str(rank),
+        LOCAL_RANK=str(rank),
+        WORLD_SIZE=str(world),
+    )
+    train_main(config)
+    torch.distributed.destroy_process_group()
+
+
+def _free_port():
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        return sock.getsockname()[1]
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("arch", ["llama", "deepseek"])
+@pytest.mark.parametrize("arm", ["sp", "mup", "engine"])
+def test_real_trainer_steps_every_arm_and_parameter(tmp_path, monkeypatch, arch, arm):
+    monkeypatch.setenv("RELEASE_ROOT", str(tmp_path))
+    _write_data(tmp_path)
+    cfg, path = _tiny_config(
+        tmp_path, f"step-{arch}-{arm}", arch, arm,
+        log2_lr=-4, tokens=4 * 8 * 128,
+    )
+    initial = construct(cfg, indexer_loss=arch == "deepseek")
+    initialize(cfg, initial)
+
+    assert train_main(path) == 0
+    train = _records(tmp_path, cfg.name, "train")
+    assert train and all(math.isfinite(row["loss"]) for row in train)
+    final = json.loads((tmp_path / "runs" / cfg.name / "final.json").read_text())
+    assert final["finished"] is True
+    assert final["steps"] == 4
+    assert final["params"] == sum(parameter.numel() for parameter in initial.parameters())
+    assert final["gpu_seconds"] > 0
+
+    restored, groups, _ = build(cfg)
+    optimizer = torch.optim.AdamW(groups)
+    _load(tmp_path / "runs" / cfg.name / "ckpt", restored, optimizer, 0)
+    for (name, before), (_, after) in zip(initial.named_parameters(), restored.named_parameters()):
+        if not before.requires_grad:
+            continue
+        assert not torch.equal(before, after), name
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("arch", ["llama", "deepseek"])
+def test_resume_is_bit_exact(tmp_path, monkeypatch, arch):
+    monkeypatch.setenv("RELEASE_ROOT", str(tmp_path))
+    _write_data(tmp_path, windows=64)
+    common = {"tokens": 4 * 8 * 128}
+    _, full_path = _tiny_config(tmp_path, f"full-{arch}", arch, **common)
+    stopped, stopped_path = _tiny_config(
+        tmp_path, f"resumed-{arch}", arch, stop_at_step=2, **common
+    )
+    assert train_main(full_path) == 0
+    assert train_main(stopped_path) == 3
+    assert _records(tmp_path, stopped.name, "ckpt")[-1]["reason"] == "stop"
+    replace(stopped, stop_at_step=None).dump(stopped_path)
+    assert train_main(stopped_path) == 0
+
+    fields = ("step", "loss", "grad_norm", "indexer_loss")
+    full_train = [{key: row[key] for key in fields} for row in _records(tmp_path, f"full-{arch}", "train")]
+    resumed_train = [{key: row[key] for key in fields} for row in _records(tmp_path, f"resumed-{arch}", "train")]
+    assert resumed_train == full_train
+    eval_fields = ("step", "split", "loss")
+    full_eval = [{key: row[key] for key in eval_fields} for row in _records(tmp_path, f"full-{arch}", "eval")]
+    resumed_eval = [{key: row[key] for key in eval_fields} for row in _records(tmp_path, f"resumed-{arch}", "eval")]
+    assert resumed_eval == full_eval
+    for split in ("val_loss", "test_loss"):
+        full = json.loads((tmp_path / "runs" / f"full-{arch}" / "final.json").read_text())
+        resumed = json.loads((tmp_path / "runs" / f"resumed-{arch}" / "final.json").read_text())
+        assert resumed[split] == full[split]
+
+
+@pytest.mark.skipif(os.name == "nt", reason="SIGUSR1 is unavailable on Windows")
+def test_sigusr1_handler_stops_at_step_boundary(tmp_path, monkeypatch):
+    monkeypatch.setenv("RELEASE_ROOT", str(tmp_path))
+    _write_data(tmp_path)
+    cfg, path = _tiny_config(tmp_path, "signal-stop")
+    def install(signum, handler):
+        assert signum == signal.SIGUSR1
+        handler(signum, None)
+
+    monkeypatch.setattr(signal, "signal", install)
+    assert train_main(path) == 3
+    assert _records(tmp_path, cfg.name, "ckpt")[-1] == {
+        "kind": "ckpt", "reason": "stop", "step": 1
+    }
+
+
+def test_finished_run_is_idempotent(tmp_path, monkeypatch):
+    monkeypatch.setenv("RELEASE_ROOT", str(tmp_path))
+    _write_data(tmp_path)
+    cfg, path = _tiny_config(tmp_path, "idempotent", arm="sp")
+    assert train_main(path) == 0
+    log = tmp_path / "runs" / cfg.name / "log.jsonl"
+    before = log.read_bytes()
+    assert train_main(path) == 0
+    assert log.read_bytes() == before
+
+
+@pytest.mark.slow
+def test_mup_matches_sp_only_at_base_width(tmp_path, monkeypatch):
+    monkeypatch.setenv("RELEASE_ROOT", str(tmp_path))
+    _write_data(tmp_path)
+    losses = {}
+    for width in (64, 128):
+        for arm in ("sp", "mup"):
+            name = f"equivalence-{width}-{arm}"
+            _, path = _tiny_config(tmp_path, name, arm=arm, width=width)
+            assert train_main(path) == 0
+            final = json.loads((tmp_path / "runs" / name / "final.json").read_text())
+            losses[width, arm] = (final["val_loss"], final["test_loss"])
+    assert losses[64, "mup"] == losses[64, "sp"]
+    assert losses[128, "mup"] != losses[128, "sp"]
+
+
+def test_engine_group_coefficients_controls_and_roles(tmp_path, monkeypatch):
+    monkeypatch.setenv("RELEASE_ROOT", str(tmp_path))
+    _write_data(tmp_path)
+    cfg, path = _tiny_config(
+        tmp_path, "engine-groups", width=128, batch_seqs=8,
+        tokens=2048, reference={"batch_seqs": 4, "tokens": 256},
+        engine_hold_betas=True, role_lr={"hidden": 3.0},
+    )
+    assert train_main(path) == 0
+    start = _records(tmp_path, cfg.name, "start")[0]
+    logged = {group["name"]: group for group in start["engine"]["groups"]}
+    model, _, info = build(replace(cfg, role_lr={"hidden": 1.0}, engine_hold_betas=False))
+    widths, depths = _ratios(cfg)
+    ratios = info["traced"].ratios(widths, depths)
+    for name in ("blocks.0.wq.weight", "out.weight"):
+        engine_name = info["traced"].engine_name(name)
+        expected = info["rules"][engine_name].lr.value(ratios) * 2**cfg.log2_lr
+        multiplier = 3.0 if logged[name]["role"] == "hidden" else 1.0
+        assert logged[name]["lr"] == expected * multiplier
+    assert all(group["betas"] == cfg.betas for group in logged.values())
+
+
+@pytest.mark.slow
+def test_large_lr_divergence_is_recorded(tmp_path, monkeypatch):
+    monkeypatch.setenv("RELEASE_ROOT", str(tmp_path))
+    _write_data(tmp_path, windows=128)
+    cfg, path = _tiny_config(
+        tmp_path, "diverged", arm="sp", log2_lr=10,
+        tokens=16 * 8 * 128, eval_every=0,
+    )
+    assert train_main(path) == 0
+    final = json.loads((tmp_path / "runs" / cfg.name / "final.json").read_text())
+    assert final["finished"] is False
+    assert isinstance(final["diverged"], int)
+    assert final["val_loss"] is None
+    assert final["test_loss"] is None
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("parallel", ["ddp", "fsdp"])
+def test_two_process_cpu_matches_single_process(tmp_path, monkeypatch, parallel):
+    monkeypatch.setenv("RELEASE_ROOT", str(tmp_path))
+    _write_data(tmp_path)
+    _, single_path = _tiny_config(tmp_path, f"single-{parallel}", arm="sp")
+    _, distributed_path = _tiny_config(
+        tmp_path, f"world2-{parallel}", arm="sp", parallel=parallel
+    )
+    assert train_main(single_path) == 0
+    context = torch.multiprocessing.spawn(
+        _distributed_train,
+        args=(2, _free_port(), str(tmp_path), str(distributed_path)),
+        nprocs=2,
+        join=False,
+    )
+    if not context.join(timeout=30):
+        for process in context.processes:
+            process.terminate()
+        pytest.fail(f"{parallel} on CPU/gloo did not complete within 30 seconds")
+    single = _records(tmp_path, f"single-{parallel}", "train")
+    distributed = _records(tmp_path, f"world2-{parallel}", "train")
+    assert [row["step"] for row in distributed] == [row["step"] for row in single]
+    assert [row["loss"] for row in distributed] == pytest.approx(
+        [row["loss"] for row in single], abs=1e-5, rel=0
+    )
+    for row in _records(tmp_path, f"world2-{parallel}", "data"):
+        assert row["ranks"] == row["expected"]
+
+
+@pytest.mark.slow
+def test_release_dims_trace_derives_and_sparse_execution_matches():
+    dims = Dims(
+        head_dim=64, rotary_dim=16, index_dim=32, index_heads=4,
+        window=128, topk_encoder=64, topk_decoder=128,
+    )
+    builder = lambda width, depth, experts: DeepSeekV41(
+        width, depth, experts, vocab=50304, dims=dims, sparse_moe=False
+    )
+    example = lambda model: (torch.randint(0, 50304, (2, 1024)),)
+    traced = trace(
+        builder, example, None, {"idx": "BT"},
+        axes={"width": [256, 512], "depth": [1, 2], "experts": [4, 8]},
+    )
+    derivation = derive_for(traced.graph, ADAM)
+    assert derivation.issues == []
+    model = DeepSeekV41(256, 1, 4, vocab=50304, dims=dims, sparse_moe=True)
+    assert_sparse_matches_dense(model)
 
 
 def test_data_order_is_bijective_and_rank_slices_reassemble():
