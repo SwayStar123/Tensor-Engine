@@ -215,7 +215,21 @@ Starts only after every Stage 2 gate passes and the user gives go.
 
 ## Running on JUPITER
 
-(setup checklist and per-stage submit commands: written with the Slurm scripts)
+1. On the login node, clone the repository and export `ACCOUNT`, `RELEASE_ROOT` and a `RELEASE_VENV` path on
+   `$SCRATCH`; run `bash experiments/release/slurm/setup_env.sh`.
+2. Download with `python -m experiments.release.preprocess download --out "$RELEASE_ROOT/source" --files N`, then
+   tokenize in a one-node CPU booster job with `python -m experiments.release.preprocess tokenize --src
+   "$RELEASE_ROOT/source" --out "$RELEASE_ROOT/data" --tokenizer gpt2 --workers 72`; run `python -m
+   experiments.release.preprocess verify --data "$RELEASE_ROOT/data"`.
+3. Stage 1 must pass before a sweep: `sbatch --account="$ACCOUNT" experiments/release/slurm/check_env.sbatch`.
+   Generate the benchmark with `python -m experiments.release.sweep --variant small --stage W --phase bench` and
+   submit each list using `sbatch --account="$ACCOUNT" --nodes=N --array=0-(K-1)%M
+   experiments/release/slurm/run.sbatch LIST`. Repeat one two-node submission with `--time=00:20:00
+   --signal=B:USR1@300` to test requeue.
+4. Stage 2 runs `grid`, `extend`, then `seeds` for `W`, `L`, `D`, and `P`, followed by `target` twice (the second call
+   adds target SP seeds) and `parity`; submit every generated list with the command above, then run `python -m
+   experiments.release.analyze --root "$RELEASE_ROOT" --variant small --bench`. Stop unless every Stage 2 gate passes.
+5. After explicit approval, repeat step 4 with `--variant medium` and analyze with `--variant medium`.
 
 ## Change log
 

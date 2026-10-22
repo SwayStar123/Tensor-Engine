@@ -1,0 +1,52 @@
+import json
+import math
+from pathlib import Path
+
+import pytest
+import torch
+
+from experiments.release import analyze, gpt2_reference, preprocess, sweep
+
+
+def test_preprocess_shards_and_verify(tmp_path):
+    docs = [("0", "abc"), ("1", "defgh")]
+    manifest = preprocess.encode_documents(docs, lambda text: list(text.encode()), tmp_path,
+        tokenizer="bytes", vocab=256, eos=256, shard_tokens=4)
+    manifest["source"] = {"dataset": "text", "config": None, "files": []}
+    (tmp_path / "manifest.json").write_text(json.dumps(manifest))
+    assert preprocess.verify(tmp_path)
+    shard = next(tmp_path.glob("*.bin"))
+    content = bytearray(shard.read_bytes()); content[0] ^= 1; shard.write_bytes(content)
+    assert not preprocess.verify(tmp_path)
+
+
+def test_sweep_grid_and_reference():
+    rows = sweep.generate("medium", "W", "grid", "/does/not/exist")
+    curve = [r for r in rows if r["arch"] == "llama" and r["arm"] == "engine" and r["width"] == 256]
+    assert [r["log2_lr"] for r in curve] == [-9.5, -9, -8.5, -8, -7.5, -7, -6.5]
+    assert all(r["reference"] == {"batch_seqs": 256, "tokens": 2_100_000_000} for r in curve)
+
+
+def test_extend_edge_and_seed_neighbours(tmp_path):
+    for i, lr in enumerate((-10, -9.5, -9)):
+        d = tmp_path / str(i); d.mkdir()
+        (d / "final.json").write_text(json.dumps({"stage":"W","arch":"llama","arm":"sp","width":256,"depth":8,"seed":1,"log2_lr":lr,"val_loss":lr+11}))
+    extended = sweep.generate("small", "W", "extend", tmp_path)
+    assert [x["log2_lr"] for x in extended] == [-11, -10.5]
+    seeds = sweep.generate("small", "W", "seeds", tmp_path)
+    assert {(x["seed"], x["log2_lr"]) for x in seeds} == {(2,-10.5),(2,-10),(2,-9.5),(3,-10.5),(3,-10),(3,-9.5)}
+
+
+def test_analysis_math_and_claim():
+    assert analyze.parabola_optimum([-1, 0, 1], [4, 1, 2]) == pytest.approx(.25)
+    assert analyze.drift_slope([2, 4, 8], [1, 1.5, 2]) == pytest.approx(.5)
+    assert analyze.claim_verdict([1, 1.2, 1.1], [1.1, 1.2, 1.15])["matches"]
+    assert not analyze.claim_verdict([2, 2.1, 2.05], [1, 1.1, 1.05])["matches"]
+
+
+def test_gpt2_zero_checkpoint_loss():
+    vocab, dim, seq = 7, 4, 3
+    state = {"wte.weight":torch.zeros(vocab,dim),"wpe.weight":torch.zeros(seq,dim),
+             "ln_f.weight":torch.ones(dim),"ln_f.bias":torch.zeros(dim)}
+    inputs=torch.zeros((2,seq),dtype=torch.long); targets=torch.arange(6).reshape(2,seq)%vocab
+    assert gpt2_reference.loss(state,inputs,targets,n_head=2) == pytest.approx(math.log(vocab))
