@@ -20,6 +20,9 @@ class Bias(Primitive):
 
     builders = ("bias",)
 
+    def output_layout(self, op):
+        return op.inputs[0].physical_layout
+
     @staticmethod
     def bias(graph: Graph, x: Tensor, name: str, dims: tuple[Dim, ...] | None = None, zero_init: bool = True,
              param_name: str | None = None, param_slice: tuple[Fraction, Fraction] | None = None,

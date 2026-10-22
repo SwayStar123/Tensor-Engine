@@ -480,7 +480,7 @@ def test_primitive_capture_laws_by_branch():
     assert [law("sinkhorn", [x]) for x in (F, M, D, U)] == [M, M, M, M]
     assert [law("delta_rule", [F, F, x]) for x in (F, M, D, U)] == [U, U, U, U]
 
-    for kind in ("dropout", "position_mean", "shortconv"):
+    for kind in ("dropout", "position_reduce", "shortconv"):
         assert [law(kind, [x]) for x in (F, M, D, U)] == [M, M, D, U]
     assert [law("pool", [x, F]) for x in (F, M, D, U)] == [U, U, U, U]
     assert law("attend", [U, F]) is M

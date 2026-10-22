@@ -3,10 +3,26 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-22 — Growing position reductions require parameter-gradient count lineage
+
+A trainable parameter before a growing reduction accumulates the reduction's backward count, which the current
+parameter-use representation does not carry. Such reductions now reject trainable parameters reachable on either
+side; only their parameter-free CLT forward scaling is numerically established.
+
+## 2026-10-22 — Growing position sums and means have distinct CLT and LLN scales
+
+For a pooled count n and positions pairwise orthogonal in uncentered second moment at initialisation, a sum's RMS
+scale gains n^(1/2), while a mean gains n^(-1/2). Assuming the relevant trained changes are coherently aligned across
+the growing reduced positions, the sum's change gains n and the mean's change is Theta(1); their per-input gradients
+gain 1 and n^(-1), respectively. This is conditional on
+the stated orthogonality and alignment assumptions. A Gaussian maximum grows as sqrt(2 log n), so the power-law
+exponent IR cannot represent it exactly and growing maxima remain rejected rather than being assigned exponent zero.
+
 ## 2026-10-22 — A depth supremum is not a uniform lower coefficient
 
 For conditionally orthogonal gradient branches of unequal depth order, the uniform lower mean-square coefficient keeps
 only the dominant branch. The depth-one lift of a decaying branch is an upper bound, not an exact lower coefficient.
+
 ## 2026-10-22 — Norm epsilon is exact; frontier fill remains diagnostic
 
 For fixed-output norms, every epsilon radial term is retained at the order given by its series exponents, independent
@@ -63,6 +79,7 @@ $\sigma^{-1}(1-\beta)^{-1/2}$ and integrated covariance proportional to $(1-\bet
 this proves the conjectured mean-response exponent for $0\leq\kappa<1$. The $\kappa=1$ response is instead an order-one
 nonlinear Gaussian CDF expression. RMS and matrix maps still need uniform denominator or spectral control, so this
 instance does not justify inferring a response law from homogeneity.
+
 ## 2026-10-22 — Same-estimator calibration leaves the Muon router contrast unresolved
 
 The calibration uses 512 independent ensembles per measurement: one shuffled numerator divided by an
@@ -106,6 +123,7 @@ VJP for RoPE on an axis distinct from its rotary dimension and for lerp with n^-
 corresponding whole VJP stays constant. On the rotary axis the rotations vary between coordinates, so RoPE retains
 the whole-gradient bound. Random or input-dependent Jacobians remain conservative (`dropout`, `delta_rule`, `route`,
 `pool`, `depth_read`).
+
 
 ## 2026-10-16 — mHC Sinkhorn reads are unknown under the copy-deviation rules
 
