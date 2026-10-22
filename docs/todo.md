@@ -432,8 +432,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     remove the term where parity / independence says it is exactly zero (an unfrozen base's W x at a repeated input);
   - pretrained structure: the grown part now acts with its pretraining structure; add a coordinate check of a Muon /
     HyperP-pretrained base fine-tuned with Adam;
-  - the `lora_stack` limit under HyperP (sphere) is unsupported; the limit now rejects it explicitly with the
-    parameter and sphere mode, pending sphere dynamics.
+  - sphere TP dynamics remain unsupported: construction rejects every sphere parameter with its name and mode.
+    Enabling them requires independent TP-limit / shipped `EngineOptimizer` replicas at several widths and at least
+    three seeds, a predeclared statistic and replicate-spread acceptance region, plus power controls for an incorrect
+    retraction and width exponent.
 
 - **Dropout: open** (the primitive, the frontend tracing of `nn.Dropout` / `F.dropout` / drop-path / attention-probability
   dropout, the TP limit and the nondegeneracy rows are done, `docs/done.md`; the attention-probability rule is composed from
