@@ -575,7 +575,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        they could order parts by it.
        **Regime reads:** enforce norm init reads; represent composite residual and `depth_read` gains; improve
        attained-change provenance; certify non-vanishing verdicts against C0-C7 (unverified external note
-       external/2026-10-16b).
+       external/2026-10-16b). Resolve the reads left `unknown`: the four mHC Sinkhorn reads per
+       DeepSeek V4 / V4.1 replica (PR #22: the copy-deviation envelope is Θ(1), no attained contribution) need an
+       attained lower bound on the Sinkhorn logit-Jacobian to become nondegenerate (or a proof they vanish).
     2. **Conformance on the user's module: done.** See `docs/done.md`; fused attention intermediates remain
        unobservable, while depth is numerically covered by an observable residual stack.
     3. **Frontend reach.** The community-model corpus records trace outcomes.
@@ -728,12 +730,6 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       algebra are proved. Open: derive the nonlinear response and integrated-covariance exponents; prove the functional
       diffusion for kappa < 1 and integrated-OU endpoint for kappa = 1, including the nonlinear homogenisation corrector;
       then consume stated response data in the engine (the implemented rules still assume fixed beta).
-
-    - **Power Lines decay conflict.** Conditionally answered by an external, unverified result: the constant horizon
-      is final-loss optimal only at spectral matching. Open: verify that result, run arm D, and merge arm N with the
-      P2.16 wd-transfer sweep.
-    - **SDE limit for transforms that normalise after the momentum filter.** Derive a joint lr / β diffusion
-      limit; the implemented rules explicitly assume fixed β on the batch / duration axes.
 
 12. **Test runtime follow-up.** Reduce the uncached rulecheck corpus build and witness replay further, then re-measure
     Windows `pytest -n 4` (no caching of mutable objects). Lean incremental cost is structural (parked 2026-10-13, branch
