@@ -29,6 +29,12 @@ from experiments.xarch_common import TASKS, cached_run, load
 OFFSETS = (-3, -2, -1, 0, 1, 2)       # initial grid: octaves around the task's centre for the arm
 
 
+def _validate_grid_coordinate(name, value, *, positive=False):
+    if not math.isfinite(value) or (positive and value <= 0):
+        qualifier = "positive " if positive else "finite "
+        raise ValueError(f"{name} must be {qualifier}and finite, got {value}")
+
+
 def fit_optimum(log2_lrs, losses):
     """Vertex of a parabola in (log2 lr, log loss) through the minimum and up to two neighbours each
     side; None at a grid edge or if not convex (as experiments/lr_transfer.py)."""
@@ -45,13 +51,36 @@ def fit_optimum(log2_lrs, losses):
 
 
 def mean_val(records, log2_lr):
-    vals = [r["val_loss"] for r in records if round(math.log2(r["lr"]), 3) == round(log2_lr, 3)]
+    lr = 2.0 ** log2_lr
+    vals = [r["val_loss"] for r in records if r["lr"] == lr]
     return float(np.mean(vals)) if vals and all(np.isfinite(vals)) else float("inf")
 
 
-def sweep(path, task, method, width, depth, steps, seeds, centre, max_extend=3):
-    """Octave grid around ``centre``, extended at an edge while the best mean val loss is there."""
-    grid = [centre + o for o in OFFSETS]
+def per_seed_drifts(records, axis):
+    """Fitted optimum drift for seeds having a bracketed fit at every size."""
+    sizes = sorted({r[axis] for r in records})
+    seeds = sorted({r["seed"] for r in records})
+    out = {}
+    for seed in seeds:
+        fits = []
+        for size in sizes:
+            selected = [r for r in records if r[axis] == size and r["seed"] == seed]
+            per = {math.log2(r["lr"]): r["val_loss"] for r in selected}
+            xs = sorted(per)
+            fit = fit_optimum(xs, [per[x] for x in xs])
+            if fit is None:
+                break
+            fits.append(fit)
+        if len(fits) == len(sizes) and len(sizes) >= 2:
+            out[seed] = float(np.polyfit(np.log2(sizes), fits, 1)[0])
+    return out
+
+
+def sweep(path, task, method, width, depth, steps, seeds, centre, spacing=1.0, max_extend=3):
+    """Grid of ``spacing`` octaves around ``centre``, extended at an edge while the best mean val loss is there."""
+    _validate_grid_coordinate("spacing", spacing, positive=True)
+    _validate_grid_coordinate("centre", centre)
+    grid = [centre + o * spacing for o in OFFSETS]
     records = []
 
     def run_point(e):
@@ -64,11 +93,11 @@ def sweep(path, task, method, width, depth, steps, seeds, centre, max_extend=3):
     for _ in range(max_extend):
         best = min(grid, key=lambda e: mean_val(records, e))
         if best == min(grid) and math.isfinite(mean_val(records, best)):
-            grid.insert(0, best - 1)
-            run_point(best - 1)
+            grid.insert(0, best - spacing)
+            run_point(best - spacing)
         elif best == max(grid):
-            grid.append(best + 1)
-            run_point(best + 1)
+            grid.append(best + spacing)
+            run_point(best + spacing)
         else:
             break
     return records
@@ -81,7 +110,7 @@ def report(path, axis):
     methods = sorted({m for m, _ in rows}, key=lambda m: ("sp", "mup", "hyperp").index(m) if m in ("sp", "mup", "hyperp") else 9)
     for method in methods:
         sizes = sorted(v for m, v in rows if m == method)
-        lrs = sorted({round(math.log2(r["lr"]), 3) for v in sizes for r in rows[(method, v)]})
+        lrs = sorted({math.log2(r["lr"]) for v in sizes for r in rows[(method, v)]})
         print(f"\n{method}: mean val loss over seeds (log2 lr columns); best on val; test at best (mean +- sd);"
               f" fitted optimum per seed (median [min, max])")
         print(f"{axis:>6} " + " ".join(f"{e:>7g}" for e in lrs) + "   best   test at best        fit")
@@ -91,12 +120,12 @@ def report(path, axis):
             means = [mean_val(recs, e) for e in lrs]
             b = lrs[int(np.argmin(means))]
             best_lr[v] = b
-            tests = [r["test_loss"] for r in recs if round(math.log2(r["lr"]), 3) == b]
-            test_at[v] = {e: [r["test_loss"] for r in recs if round(math.log2(r["lr"]), 3) == e] for e in lrs}
+            tests = [r["test_loss"] for r in recs if math.log2(r["lr"]) == b]
+            test_at[v] = {e: [r["test_loss"] for r in recs if math.log2(r["lr"]) == e] for e in lrs}
             seeds = sorted({r["seed"] for r in recs})
             fits = []
             for s in seeds:
-                per = {round(math.log2(r["lr"]), 3): r["val_loss"] for r in recs if r["seed"] == s}
+                per = {math.log2(r["lr"]): r["val_loss"] for r in recs if r["seed"] == s}
                 xs = [e for e in lrs if e in per]
                 f = fit_optimum(xs, [per[e] for e in xs])
                 if f is not None:
@@ -104,7 +133,7 @@ def report(path, axis):
             optima[v] = float(np.median(fits)) if len(fits) == len(seeds) else None
             fit = (f"{np.median(fits):+.2f} [{min(fits):+.2f}, {max(fits):+.2f}]" if len(fits) == len(seeds)
                    else f"edge for {len(seeds) - len(fits)} seed(s)")
-            acc = [r.get("test_acc") for r in recs if round(math.log2(r["lr"]), 3) == b]
+            acc = [r.get("test_acc") for r in recs if math.log2(r["lr"]) == b]
             acc_s = f" acc {np.mean(acc):.3f}" if acc and acc[0] is not None else ""
             print(f"{v:>6} " + " ".join(f"{m:7.4f}" if math.isfinite(m) else "    inf" for m in means)
                   + f"  {b:+5g}   {np.mean(tests):.4f} +- {np.std(tests):.4f}{acc_s}   {fit}")
@@ -113,6 +142,11 @@ def report(path, axis):
             slope = np.polyfit(np.log2([v for v, _ in fitted]), [o for _, o in fitted], 1)[0]
             print(f"  drift of the fitted optimum: {slope:+.2f} octaves per doubling of {axis}"
                   f" (0 = perfect transfer; sp under muP theory: about -1 for hidden-dominated width)")
+            method_records = [r for v in sizes for r in rows[(method, v)]]
+            per_seed = per_seed_drifts(method_records, axis)
+            if per_seed:
+                print(f"  per-seed drift (seeds fitted at every {axis}): "
+                      + ", ".join(f"seed {s} {d:+.2f}" for s, d in per_seed.items()))
         base = sizes[0]
         regrets = []
         for v in sizes[1:]:
@@ -135,6 +169,8 @@ def main():
     ap.add_argument("--methods", default="sp,mup,hyperp")
     ap.add_argument("--steps", type=int, default=2000)
     ap.add_argument("--seeds", default="0,1,2")
+    ap.add_argument("--spacing", type=float, default=1.0, help="grid spacing in octaves")
+    ap.add_argument("--centre", type=float, default=None, help="log2 lr at the grid's centre (default: the task's)")
     ap.add_argument("--out", default=None)
     ap.add_argument("--report", default=None, help="only print the report of this results file")
     args = ap.parse_args()
@@ -147,8 +183,9 @@ def main():
     for method in args.methods.split(","):
         for v in (int(x) for x in args.values.split(",")):
             width, depth = (v, args.depth) if args.axis == "width" else (args.width, v)
-            recs = sweep(out, args.task, method, width, depth, args.steps, seeds, task.centre[method])
-            best = min({round(math.log2(r["lr"]), 3) for r in recs}, key=lambda e: mean_val(recs, e))
+            centre = task.centre["hyperp" if method == "hyperp_spectral" else method] if args.centre is None else args.centre
+            recs = sweep(out, args.task, method, width, depth, args.steps, seeds, centre, args.spacing)
+            best = min({math.log2(r["lr"]) for r in recs}, key=lambda e: mean_val(recs, e))
             print(f"{method} {args.axis} {v}: best log2 lr {best:g}, val {mean_val(recs, best):.4f}"
                   f" ({sum(r['seconds'] for r in recs):.0f}s)", flush=True)
     report(out, args.axis)
