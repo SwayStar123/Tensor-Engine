@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import functools
+import math
 from dataclasses import replace
 from collections import Counter
 
@@ -27,6 +28,7 @@ from experiments.models.frontier import REPLICAS
 
 OPTIMIZERS = {"sgd": SGD, "adam": ADAM, "muon": MUON,
               **{name: preset.optimizer for name, preset in PRESETS.items() if name not in ("mup", "unit")}}
+MAX_FILL = 0.5
 
 
 @functools.cache
@@ -35,6 +37,15 @@ def traced(model: str):
     torch.manual_seed(0)
     return trace(lambda **kw: rep.build(**kw), lambda m: (torch.randint(0, 256, (2, rep.seq)),), None, {"idx": "BT"},
                  axes=rep.trace_axes)
+
+
+def require_unsaturated(rows, model: str, optimizer: str, virtual: int) -> None:
+    """Refuse a comparison whose Gaussian bases consume more than half of either sampled side."""
+    fill = next(row.coef for row in rows if row.quantity == "limit" and row.name == "fill")
+    if fill > MAX_FILL:
+        required = max(virtual + 1, math.ceil(virtual * fill / MAX_FILL))
+        raise RuntimeError(f"{model} / {optimizer}: Trace.fill={fill:.3f} exceeds {MAX_FILL:.3f} at V={virtual}; "
+                           f"rerun with --virtual at least {required}")
 
 
 def limit_rows(model: str, optimizer: str, steps: int = 2, *, batch: int = 1, positions: int = 32, virtual: int = 8,
@@ -59,6 +70,7 @@ def limit_rows(model: str, optimizer: str, steps: int = 2, *, batch: int = 1, po
     ratios = {axis: depth for axis in set(t.stacks.values())}
     rows = compare(graph, d, rules, opt, base, tokens, targets, steps, base_depth={s: 1 for s in streams},
                    ratios=ratios, init_derivation=at_init, base_lr=base_lr, virtual=virtual, sample=sample, seed=seed, robust=robust, **kwargs)
+    require_unsaturated(rows, model, optimizer, virtual)
     return rows, d
 
 

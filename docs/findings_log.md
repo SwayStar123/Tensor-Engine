@@ -3,6 +3,14 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-22 — Frontier fill refusal exposes the P = 64 CPU limit
+
+The Kimi-K3 residual / Adam replica at P = 64, V = 8 and two steps did not finish in 40 minutes of CPU (peak RSS
+about 16.5 GB), so it yields no exponent verdict. The largest completed attempt was P = 32, V = 8, two steps: it
+reported `Trace.fill = 1.000` after about 19 minutes and is now refused, with V >= 16 requested to reach the runner's
+fill ceiling 0.5. Thus no updated frontier table is claimed. The 14 K3 first-step Adam-epsilon rows remain reported by
+the comparison and belong to the open retained-lower-order damping item, not this norm-epsilon change.
+
 ## 2026-10-16 — mHC Sinkhorn reads are unknown under the copy-deviation rules
 
 With the mixing contracting the streams' deviation, the mixing-logit gate and bias carry no depth exponent, so the

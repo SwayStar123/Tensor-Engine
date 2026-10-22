@@ -397,8 +397,8 @@ class Tape:
             moment = series_smooth(_ratio, [rad.map(lambda c: c * first(good)), s_out.map(first)], [1, -1], linear=0)
             dropped = [d for d in out.axes if d not in w.axes and d not in covered]
             radial = self._summed_map(moment, lambda c: _into(c, out.axes, w.axes, w.shape), dropped, w.name)
-            _report_unreached(radial, sum((series for series, _ in terms), Series()))
-            terms.append((radial, None))
+            if _retain_radial(radial, sum((series for series, _ in terms), Series())):
+                terms.append((radial, None))
         return Pull(terms)
 
     def _add_gradient(self, out: Series, node: Node, inp: Node, exponent, array: torch.Tensor, par_g: dict,
@@ -457,7 +457,7 @@ class Tape:
         node = Node(value, axes, shape, name)
         if radial is not None and shift != 0:
             raise ValueError(f"{name}: a normaliser's radial identity is for an unshifted map")
-        if radial is not None and self._radial_holds(inputs[0], radial[0]):
+        if radial is not None and inputs[0].value.lead == 0:
             return self.record(node, list(inputs), lambda out: self._radial(fn, inputs[0], out, *radial), exact=True)
         bases = base_points([x.value for x in inputs], degrees)
         arrays = [t.coef.contiguous() if t is not None else z for (_, t), z in zip(bases, likes)]
@@ -479,12 +479,6 @@ class Tape:
                         outs[i].add_term(eg + out_e - bases[i][0], gi, par_mul(pg, jac_pars[i]))
             return [self._rescale_broadcast(o.prune(), node, x) for o, x in zip(outs, inputs)]
         return self.record(node, list(inputs), vjp)
-
-    @staticmethod
-    def _radial_holds(x: Node, share) -> bool:
-        """Whether the normaliser's series is the exact one: its input of order 0 (its eps compared with the true scale, not
-        a coefficient's) with no slice whose leading order vanishes (zero slices, where eps is the scale)."""
-        return x.value.lead == 0 and bool((share(x.value.terms[x.value.lead].coef) < 1).all())
 
     def _radial(self, fn, x: Node, out: Node, share, over: tuple) -> list:
         """The input gradient of a normaliser: J(x)^T g expanded at x's full series (every order, not only the leading
@@ -519,16 +513,22 @@ class Tape:
         return [Pull([], cov.flush(_scale(g)).prune(), [radial], over)]
 
 
-def _report_unreached(radial: Series, rest: Series) -> None:
-    """Report when a radial term overtakes the other terms only beyond the diagnostic reach."""
+def _retain_radial(radial: Series, rest: Series) -> bool:
+    """Whether a norm-eps radial term reaches the represented gradient by ``REACH``.
+
+    The crossover follows directly from the two leading monomials. This is the same finite-reach rule as optimizer
+    damping, rather than a numerical homogeneity probe of the normaliser.
+    """
     if radial.is_zero:
-        return
+        return False
     if rest.is_zero or radial.lead <= rest.lead:
-        return
+        return True
     ratio = rest.terms[rest.lead].coef.pow(2).mean().sqrt() / radial.terms[radial.lead].coef.pow(2).mean().sqrt()
     crossover = float(ratio) ** (1 / float(radial.lead - rest.lead))
     if crossover > REACH:
         UNREACHED.append(crossover)
+        return False
+    return True
 
 
 def _ratio(r: torch.Tensor, s: torch.Tensor) -> torch.Tensor:

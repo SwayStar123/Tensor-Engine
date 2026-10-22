@@ -6,8 +6,16 @@ from tensor_engine.geometry import PRESETS
 from tensor_engine.tp.program import LimitModel
 
 from tensor_engine.model_zoo.models import mlp
+from tensor_engine.tp.compare import Row
+from experiments.tp_frontier_check import require_unsaturated
 
 MLP_BASE = {"in": 8, "hidden": 16, "out": 8}
+
+
+def test_frontier_runner_refuses_saturated_fill_with_required_virtual_size():
+    rows = [Row("limit", "fill", 0, None, None, 0.75)]
+    with pytest.raises(RuntimeError, match=r"Trace.fill=0.750.*V=8.*at least 12"):
+        require_unsaturated(rows, "replica", "adam", 8)
 
 
 def test_hyperp_limit_names_the_unsupported_sphere_parameter():
