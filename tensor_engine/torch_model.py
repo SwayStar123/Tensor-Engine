@@ -80,7 +80,8 @@ class _Params(torch.nn.ParameterDict):
 
 class GraphModel(torch.nn.Module):
     def __init__(self, graph: Graph, derivation: Derivation | None, rules: Mapping[str, Rule], shape: Shape,
-                 base_std: Mapping[str, float] | None = None, unit: bool = False, seq_len: int | None = None):
+                 base_std: Mapping[str, float] | None = None, unit: bool = False, seq_len: int | None = None,
+                 fixed_buffers: Mapping[tuple[str, int], torch.Tensor] | None = None):
         """``unit``: unit scaling. Stored matrices start with unit entries and a forward multiplier
         carries their base gain, 1/sqrt(base fan-in) (use with the `UnitInit` gauge, whose rules move the
         width dependence into the multiplier too); with ``seq_len``, the ops with a unit-scaling constant
@@ -121,6 +122,15 @@ class GraphModel(torch.nn.Module):
                     storage = f"_fixed_buffer_{len(self._fixed_buffer_names)}"
                     self.register_buffer(storage, torch.empty(0))
                     self._fixed_buffer_names[key] = storage
+        if fixed_buffers is not None:
+            expected = set(self._fixed_buffer_names)
+            supplied = set(fixed_buffers)
+            if supplied != expected:
+                missing = sorted(expected - supplied)
+                unknown = sorted(supplied - expected)
+                raise ValueError(f"fixed graph buffers differ: missing={missing}, unknown={unknown}")
+            for key, value in fixed_buffers.items():
+                setattr(self, self._fixed_buffer_names[key], value.detach().clone())
         self.factors = {} if derivation is None else {
             name: m.value(shape.ratios) for name, m in derivation.factors.items()
         }

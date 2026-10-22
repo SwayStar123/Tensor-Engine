@@ -17,7 +17,7 @@ from tensor_engine.geometry import PRESETS
 from tensor_engine.parameterize import parameterize
 
 from experiments.frontier_rules import OPTIMIZERS
-from experiments.models.frontier import REPLICAS
+from experiments.models.frontier import REPLICAS, synthetic_v4_hash_table
 from experiments.models import deepseek, kimi
 
 F = Mono.of
@@ -48,6 +48,31 @@ def test_moe_replica_runs_and_traces_along_each_axis(model):
     t = traced(model)
     assert set(t.bases) == {"width", "experts", "granularity"} and set(t.stacks.values()) == {"depth"}
     assert {op.kind for op in t.graph.ops} >= {"route", "grouped"}
+
+
+def test_deepseek_v4_hash_boundary_and_score_routing_state():
+    model = REPLICAS["deepseek_v4"].build(width=64, depth=4, experts=4, granularity=1)
+    selections = [model.hash_block_a.moe1.body.configuration, model.hash_block_a.moe2.body.configuration,
+                  model.hash_block_b.moe1.body.configuration, model.hash_block_b.moe2.body.configuration,
+                  *(moe.body.configuration for block in model.blocks for moe in (block.moe1, block.moe2))]
+    assert all(type(configuration) is deepseek.HashRouting for configuration in selections[:3])
+    assert all(type(configuration) is deepseek.AuxFreeBias for configuration in selections[3:])
+    table = selections[0].table
+    assert all(torch.equal(configuration.table, table) for configuration in selections[:3])
+    routes = [op for op in traced("deepseek_v4").graph.ops if op.kind == "route"]
+    assert [op.attrs["selection"] for op in routes] == ["hash", "hash", "hash", "aux_free", "aux_free", "aux_free"]
+    assert all(op.attrs["buffer"].endswith("configuration.table") for op in routes[:3])
+
+
+@pytest.mark.parametrize("experts, granularity", [(4, 1), (8, 2)])
+def test_synthetic_v4_hash_table_is_balanced(experts, granularity):
+    table = synthetic_v4_hash_table(experts, granularity)
+    count, top = experts * granularity, 2 * granularity
+    assert table.shape == (256, top)
+    assert torch.all((0 <= table) & (table < count))
+    assert all(row.unique().numel() == top for row in table)
+    expected = torch.full((count,), table.numel() // count)
+    assert torch.equal(torch.bincount(table.flatten(), minlength=count), expected)
 
 
 def test_the_delta_rule_only_replica_runs_and_traces():

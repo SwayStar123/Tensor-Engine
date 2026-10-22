@@ -1,4 +1,8 @@
 # Done
+- **P0.9 configured MoE routing (2026-10-22).** Frozen-table hash, quantile-balancing bias, and aux-free load-bias
+  selection and state survive tracing into normally executable graph models and pass graph/model checks. The V4 replica has three
+  fixed hash layers followed by aux-free score routing; balanced hash exposure still assumes matching token frequencies.
+
 - **P0.5 mHC executed Sinkhorn bounds (2026-10-15, PR #22).** The engine carries simultaneous-axis Sinkhorn copy
   symmetry, derives and exports its inverse-composed-depth epsilon, and uses either that exponent or the
   width-constant positive-epsilon exponent in fixed-size copy propagation while rejecting conflicting consumers. Lean
