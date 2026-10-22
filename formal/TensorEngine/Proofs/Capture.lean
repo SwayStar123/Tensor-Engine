@@ -15,6 +15,69 @@ namespace Capture
 
 open Rules.Actions
 
+/-- The position mean, with the `1 / N` convention used for a finite position axis. -/
+noncomputable def positionMean {N n : ℕ} (x : Fin N → Fin n → ℝ) : Fin n → ℝ :=
+  fun l => (N : ℝ)⁻¹ * ∑ j, x j l
+
+/-- Weight VJP of `Ops.linear k`: its factor is `k` and positions are accumulated, not averaged. -/
+noncomputable def linearWeightGrad {m n N : ℕ} (k : ℝ) (y : Fin N → Fin m → ℝ)
+    (x : Fin N → Fin n → ℝ) : Matrix (Fin m) (Fin n) ℝ :=
+  fun i l => k * ∑ j, y j i * x j l
+
+/-- The cotangent mean, using the same explicit `1 / N` position normalization. -/
+noncomputable def cotangentMean {m N : ℕ} (y : Fin N → Fin m → ℝ) : Fin m → ℝ :=
+  fun i => (N : ℝ)⁻¹ * ∑ j, y j i
+
+/-- The part of the linear weight VJP contributed by inputs centred over positions. -/
+noncomputable def centeredRemainder {m n N : ℕ} (k : ℝ) (y : Fin N → Fin m → ℝ)
+    (x : Fin N → Fin n → ℝ) : Matrix (Fin m) (Fin n) ℝ :=
+  fun i l => k * ∑ j, y j i * (x j l - positionMean x l)
+
+/-- `linearWeightGrad` is the VJP of the shipped `Ops.linear`: it pairs with every
+weight perturbation exactly as the output cotangent pairs with the linear output. -/
+theorem linearWeightGrad_pairing {m n N : ℕ} (k : ℝ) (y : Fin N → Fin m → ℝ)
+    (x : Fin N → Fin n → ℝ) (D : Matrix (Fin m) (Fin n) ℝ) :
+    ∑ j, ∑ i, y j i * Ops.linear k (fun i l => D i l) (x j) i =
+      ∑ i, ∑ l, linearWeightGrad k y x i l * D i l := by
+  simp only [Ops.linear_apply, linearWeightGrad]
+  calc ∑ j, ∑ i, y j i * ((∑ l, D i l * x j l) * k)
+      = ∑ j, ∑ i, ∑ l, y j i * x j l * k * D i l := by
+        refine Finset.sum_congr rfl fun j _ => Finset.sum_congr rfl fun i _ => ?_
+        rw [Finset.sum_mul, Finset.mul_sum]
+        exact Finset.sum_congr rfl fun l _ => by ring
+    _ = ∑ i, ∑ l, ∑ j, y j i * x j l * k * D i l := by
+        rw [Finset.sum_comm]
+        exact Finset.sum_congr rfl fun i _ => Finset.sum_comm
+    _ = ∑ i, ∑ l, (k * ∑ j, y j i * x j l) * D i l := by
+        refine Finset.sum_congr rfl fun i _ => Finset.sum_congr rfl fun l _ => ?_
+        rw [Finset.mul_sum, Finset.sum_mul]
+        exact Finset.sum_congr rfl fun j _ => by ring
+
+/-- The weight VJP of the shipped `Ops.linear` convention splits into its explicit
+position-mean rank-one matrix and the centred remainder. -/
+theorem linearWeightGrad_eq_mean_add_centered {m n N : ℕ} (hN : 0 < N) (k : ℝ)
+    (y : Fin N → Fin m → ℝ) (x : Fin N → Fin n → ℝ) :
+    linearWeightGrad k y x =
+      Matrix.of (fun i l => (N : ℝ) * k * cotangentMean y i * positionMean x l) +
+        centeredRemainder k y x := by
+  ext i l
+  have hn : (N : ℝ) ≠ 0 := Nat.cast_ne_zero.mpr (Nat.ne_of_gt hN)
+  have hb : (N : ℝ) * cotangentMean y i = ∑ j, y j i := by
+    simp [cotangentMean, hn]
+  change k * ∑ j, y j i * x j l =
+    (N : ℝ) * k * cotangentMean y i * positionMean x l +
+      k * ∑ j, y j i * (x j l - positionMean x l)
+  have h : ∑ j, y j i * x j l =
+      (∑ j, y j i) * positionMean x l + ∑ j, y j i * (x j l - positionMean x l) := by
+    rw [Finset.sum_mul]
+    rw [← Finset.sum_add_distrib]
+    apply Finset.sum_congr rfl
+    intro j _
+    ring
+  rw [h]
+  rw [← hb]
+  ring
+
 /-- The eigenvalue map of k Newton-Schulz steps keeps at least (17/25)² of every Gram eigenvalue in [0, 1]. -/
 theorem phi_iterate_ge {d : ℝ} (h0 : 0 ≤ d) (h1 : d ≤ 1) (k : ℕ) : (17 / 25) ^ 2 * d ≤ phi^[k] d := by
   have hs0 : 0 ≤ Real.sqrt d := Real.sqrt_nonneg _

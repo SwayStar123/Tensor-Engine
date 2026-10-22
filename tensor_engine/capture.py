@@ -114,10 +114,13 @@ OWN_FRAME_GAP = Stated(
 DICTIONARY_GAP = Stated(
     "dictionary frame gap",
     "Every positive-probability item in the fixed dictionary has a width-uniform Gram gap at the parameter input.")
-GRADIENT_MEAN_SHARE = Stated(
-    "gradient mean share",
-    "The input mean satisfies ||mu||^2 >= q0 tr C, the backward cotangent's position mean b has a width-uniform "
-    "Theta(1) RMS share, and the centred cross term satisfies ||R||_F <= e ||b|| ||mu|| for e < 1.")
+COTANGENT_MEAN_SHARE = Stated(
+    "cotangent mean share",
+    "The backward cotangent's position mean b has a width-uniform Theta(1) RMS share.")
+CENTERED_REMAINDER = Stated(
+    "centred-gradient remainder dominance",
+    "For the shipped linear factor k and N positions, G = (N k) b mu^T + R and the centred term satisfies "
+    "||R||_F <= e |N k| ||b|| ||mu|| for a width-uniform e < 1.")
 KEY_CONTRAST = Stated(
     "key-contrast witness",
     "The shared mean's projection varies across positions by a Theta(1) relative amount.")
@@ -210,9 +213,12 @@ def _capture(frame: Mono, r: Mono, law: Law, null: bool, flat: bool, frame_state
                                                 "and rule C suggests the listed lr correction",
                           (DIFFUSE_LAW,), correction)
     if law is Law.MEAN and not null:
-        return Obligation(Outcome.CONDITIONAL, "rule B needs a mean-energy bound, cotangent mean share, and "
-                          "centred-cross-term remainder bound",
-                          (GRADIENT_MEAN_SHARE,))
+        return Obligation(
+            Outcome.CONDITIONAL,
+            "rule B: the mean law derives the input mean-energy bound and G = (N k) b mu^T + R is the linear-VJP "
+            "identity; "
+            "the cotangent mean share and centred remainder dominance remain stated",
+            (COTANGENT_MEAN_SHARE, CENTERED_REMAINDER))
     if law is Law.MEAN:
         return Obligation(Outcome.UNDETERMINED, f"blind to position-constant inputs: rule B needs a key contrast, "
                                                 f"else rule C (lr exponent +{correction})", (KEY_CONTRAST, DIFFUSE_LAW),
