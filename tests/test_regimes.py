@@ -16,8 +16,6 @@ from tensor_engine import ADAM, LION, MUON, SGD, Graph, Mono, derive_for
 from tests.tp_models import attention_graph
 from tensor_engine.exponents import ONE
 from tensor_engine.primitives import PRIMITIVES
-from tensor_engine.primitives.base import RelativeRegimeRead
-from tensor_engine.regime import ScaleComparison, ScaleComponent
 from tensor_engine import rules
 from tensor_engine.rules import ParamScales
 from tensor_engine.solve import evaluate
@@ -51,17 +49,39 @@ def _rays(d) -> dict[tuple[str, str], dict | None]:
     return {(r.op, r.tensor): ray for r, ray in d.regimes().items()}
 
 
+HEAD_PART = "head-specific score part"
+
+
+def _collapses(d) -> list[tuple[object, object]]:
+    return [(read, ray) for read, ray in d.regimes().items() if read.what == HEAD_PART]
+
+
+def _states_alignment(d) -> bool:
+    return "aligned head change" in {assumption.name for assumption in d.stated}
+
+
+def _attention(heads: tuple[tuple[str, dict], ...], head_dim: dict, optimizer=ADAM):
+    """Self-attention over ``heads`` (extra (name, axes) dims in front of a ``head_dim`` of the given axes)."""
+    g = Graph()
+    fixed = g.dim("fixed")
+    shape = (*(g.dim(name, **axes) for name, axes in heads), g.dim("head_dim", **head_dim))
+    x = g.input("x", fixed)
+    q, k, v = (g.linear(x, shape, name) for name in ("W_q", "W_k", "W_v"))
+    scores = g.contract(q, k, over=shape[-1], name="scores")
+    attended = g.attend(g.softmax(scores, "probs"), v, "attn")
+    g.loss(g.linear(attended, fixed, "W_out"))
+    return derive_for(g, optimizer)
+
+
 @pytest.mark.parametrize("optimizer", [SGD, ADAM, LION, MUON], ids=lambda o: o.name)
 def test_growing_head_dimension_reports_head_collapse(optimizer):
     """The distinction is diagnostic, not an enforced desideratum."""
     d = derive_for(attention_graph(scale_heads=False), optimizer)
-    reads = [(read, ray) for read, ray in d.regimes().items() if read.what == "head-specific score part"]
-    [(read, ray)] = reads
-    assert (read.op, read.kind, read.tensor, type(read.comparison).__name__, read.enforced) == (
-        "attn", "attend", "scores", "ScaleComparison", False)
+    [(read, ray)] = _collapses(d)
+    assert (read.op, read.kind, read.tensor, read.ratio, read.enforced) == ("attn", "attend", "scores", True, False)
     assert read.scale(d) == -N / 2
     assert ray == {"width": 1}
-    assert "aligned head change" in {assumption.name for assumption in d.stated}
+    assert _states_alignment(d)
     assert d.diagnostic_issues() == [(
         "degenerate: attend attn reads its head-specific score part scores below its trained scale on the ray "
         "width=1: the read (init / trained) n^(-1/2) vanishes there")]
@@ -70,49 +90,27 @@ def test_growing_head_dimension_reports_head_collapse(optimizer):
 
 def test_growing_heads_do_not_state_fixed_head_alignment():
     d = derive_for(attention_graph(scale_heads=True), ADAM)
-    assert all(read.what != "head-specific score part" for read in d.regimes())
-    assert "aligned head change" not in {assumption.name for assumption in d.stated}
+    assert _collapses(d) == [] and not _states_alignment(d)
 
 
 def test_heads_and_head_dimension_growing_together_do_not_state_fixed_head_alignment():
-    g = Graph()
-    fixed = g.dim("fixed")
-    heads = g.dim("heads", width=1)
-    head_dim = g.dim("head_dim", width=1)
-    x = g.input("x", fixed)
-    q = g.linear(x, (heads, head_dim), "W_q")
-    k = g.linear(x, (heads, head_dim), "W_k")
-    v = g.linear(x, (heads, head_dim), "W_v")
-    scores = g.contract(q, k, over=head_dim, name="scores")
-    attended = g.attend(g.softmax(scores, "probs"), v, "attn")
-    g.loss(g.linear(attended, fixed, "W_out"))
-
-    d = derive_for(g, ADAM)
-    assert all(read.what != "head-specific score part" for read in d.regimes())
-    assert "aligned head change" not in {assumption.name for assumption in d.stated}
+    d = _attention((("heads", {"width": 1}),), {"width": 1})
+    assert _collapses(d) == [] and not _states_alignment(d)
 
 
 def test_fixed_heads_report_collapse_with_an_unrelated_growing_group():
-    g = Graph()
-    fixed = g.dim("fixed")
-    groups = g.dim("groups", experts=1)
-    heads = g.dim("heads")
-    head_dim = g.dim("head_dim", width=1)
-    x = g.input("x", fixed)
-    q = g.linear(x, (groups, heads, head_dim), "W_q")
-    k = g.linear(x, (groups, heads, head_dim), "W_k")
-    v = g.linear(x, (groups, heads, head_dim), "W_v")
-    scores = g.contract(q, k, over=head_dim, name="scores")
-    attended = g.attend(g.softmax(scores, "probs"), v, "attn")
-    g.loss(g.linear(attended, fixed, "W_out"))
-
-    d = derive_for(g, ADAM)
-    reads = [(read, ray) for read, ray in d.regimes().items() if read.what == "head-specific score part"]
-    [(read, ray)] = reads
+    d = _attention((("groups", {"experts": 1}), ("heads", {})), {"width": 1})
+    [(read, ray)] = _collapses(d)
     assert read.scale(d) == -N / 2
     assert ray == {"width": 1}
-    assert "experts" not in ray
-    assert "aligned head change" in {assumption.name for assumption in d.stated}
+    assert "experts" not in ray and _states_alignment(d)
+
+
+def test_heads_growing_on_one_axis_while_head_dimension_grows_on_another_report_the_other_ray():
+    """Heads grow with width, the head dimension with width and depth: only the pure depth ray keeps the heads fixed."""
+    d = _attention((("heads", {"width": 1}),), {"width": 1, "depth": 1})
+    [(_, ray)] = _collapses(d)
+    assert ray == {"depth": 1} and _states_alignment(d)
 
 
 def test_fixed_heads_and_head_dimension_do_not_report_collapse():
@@ -121,15 +119,12 @@ def test_fixed_heads_and_head_dimension_do_not_report_collapse():
     heads, head_dim = g.dim("heads"), g.dim("head_dim")
     x = g.input("x", fixed)
     wide_path = g.linear(g.linear(x, width, "W_wide"), fixed, "W_narrow")
-    q = g.linear(x, (heads, head_dim), "W_q")
-    k = g.linear(x, (heads, head_dim), "W_k")
-    v = g.linear(x, (heads, head_dim), "W_v")
+    q, k, v = (g.linear(x, (heads, head_dim), name) for name in ("W_q", "W_k", "W_v"))
     scores = g.contract(q, k, over=head_dim, name="scores")
     attended = g.attend(g.softmax(scores, "probs"), v, "attn")
     g.loss(g.add(wide_path, g.linear(attended, fixed, "W_out"), "combined"))
     d = derive_for(g, ADAM)
-    assert all(read.what != "head-specific score part" for read in d.regimes())
-    assert "aligned head change" not in {assumption.name for assumption in d.stated}
+    assert _collapses(d) == [] and not _states_alignment(d)
 
 
 def test_attend_without_a_softmax_score_read_does_not_state_alignment():
@@ -137,8 +132,7 @@ def test_attend_without_a_softmax_score_read_does_not_state_alignment():
     attend = next(op for op in g.ops if op.kind == "attend")
     attend.inputs = (attend.inputs[0].producer.inputs[0], attend.inputs[1])
     d = derive_for(g, ADAM)
-    assert all(read.what != "head-specific score part" for read in d.regimes())
-    assert "aligned head change" not in {assumption.name for assumption in d.stated}
+    assert _collapses(d) == [] and not _states_alignment(d)
 
 
 def test_a_linearised_gelu_is_reported():
@@ -291,19 +285,10 @@ def test_regime_declarations_drive_the_runtime_reads():
             declared = PRIMITIVES[op.kind].regime_reads(op)
             actual = [(read.tensor, read.what, read.saturates, read.gain) for read in derivation.reads
                       if read.op == op.output.name]
-            expected = [((read.comparison.tensor.name if isinstance(read, RelativeRegimeRead) else
+            expected = [((read.ratio_of.name if read.ratio_of else
                           op.param.name if read.input_index is None else op.inputs[read.input_index].name),
                          read.what, read.saturates, read.gain) for read in declared]
             assert actual == expected, op.kind
-
-
-def test_scale_comparison_rejects_an_unsupported_component():
-    graph = attention_graph(scale_heads=False)
-    derivation = derive_for(graph, ADAM)
-    scores = graph.tensors["scores"]
-    comparison = ScaleComparison(scores, ScaleComponent.INITIAL, "future")
-    with pytest.raises(ValueError, match="unsupported scale component 'future'"):
-        comparison.scale(derivation)
 
 
 @pytest.mark.parametrize("kind, what", [("pool", "positional bias"), ("sink_softmax", "sink logit")])

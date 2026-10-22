@@ -6,7 +6,6 @@ from fractions import Fraction
 
 from .exponents import ONE, Affine, Mono, Var, mono_max, ray_label, witness
 from .errors import CaseSplitLimitError
-from .regime import ScaleComparison
 
 
 @dataclass(frozen=True)
@@ -21,7 +20,7 @@ class Read:
     forward_attained: bool      # the input's forward scale rests on attained claims
     change_attained: bool       # the input's change scale rests on attained claims
     parameter: bool = False     # the read is the op's own parameter (``tensor`` its name): its init scale and update
-    comparison: ScaleComparison | None = None
+    ratio: bool = False         # the read is the tensor's init scale over its trained scale (``gain`` applied)
     diagnostic: bool = False    # report separately from derivation failures
 
     @property
@@ -43,15 +42,14 @@ class Read:
 
     def scale(self, derivation):
         """The read's upper-bound envelope of forward/change alternatives, including its gain."""
-        if self.comparison is not None:
-            return self.comparison.scale(derivation) + self.gain
+        if self.ratio:
+            return derivation.forward[self.tensor] - derivation.trained(self.tensor) + self.gain
         return mono_max([v for v in self._scales(derivation) if v is not None]) + self.gain
 
     def attained_scale(self, derivation):
         """The read's envelope of alternatives known to be attained, including its gain."""
-        if self.comparison is not None:
-            scale = self.comparison.attained_scale(derivation, self.forward_attained)
-            return None if scale is None else scale + self.gain
+        if self.ratio:
+            return self.scale(derivation) if self.forward_attained else None
         alternatives = []
         if self.parameter:
             s = derivation.scales[self.tensor]
@@ -142,12 +140,9 @@ class DesiderataReport:
 
     def _regime_messages(self, *, diagnostic: bool) -> list[str]:
         return [f"degenerate: {r.kind} {r.op} reads its {r.what} {r.tensor} below "
-                f"{r.comparison.reference_label if r.comparison else 'its own O(1) scale'} on the ray "
-                f"{ray_label(ray)}: the read ({r.comparison.alternatives_label if r.comparison else 'trained: init scale or change'}) "
-                f"{self._read(r)} vanishes there"
-                for r, ray in self.regimes().items()
-                if r.diagnostic is diagnostic
-                and ray not in (None, "unknown")]
+                f"{'its trained scale' if r.ratio else 'its own O(1) scale'} on the ray {ray_label(ray)}: the read "
+                f"({'init / trained' if r.ratio else 'trained: init scale or change'}) {self._read(r)} vanishes there"
+                for r, ray in self.regimes().items() if r.diagnostic is diagnostic and ray not in (None, "unknown")]
 
     def _structure(self) -> None:
         """Fill `reads` and `exempt` where the derivation was built by `evaluate` (not solved): read them off the

@@ -55,32 +55,23 @@ from typing import TYPE_CHECKING, Any
 from ..assumptions import Stated
 from ..capture import Law
 from ..exponents import ONE, Mono
-from ..regime import ScaleComparison
 
 if TYPE_CHECKING:
-    from ..graph import Op
+    from ..graph import Op, Tensor
 
 Moments = tuple[float, float]       # (RMS, cross-position correlation rho) of a tensor at init (`constants.py`)
 
 
 @dataclass(frozen=True)
 class RegimeRead:
-    """A structural read of an input, or (``input_index`` None) the op's own parameter."""
+    """A structural read of an input, or (``input_index`` None) the op's own parameter. With ``ratio_of`` set, the read
+    is that tensor's init scale relative to its trained scale, reported apart from derivation failures if ``diagnostic``."""
     input_index: int | None
     what: str
     saturates: bool = True
     gain: Mono = ONE
     assumes: tuple[Stated, ...] = ()
-
-
-@dataclass(frozen=True)
-class RelativeRegimeRead:
-    """A structural read expressed relative to another scale."""
-    comparison: ScaleComparison
-    what: str
-    saturates: bool = True
-    gain: Mono = ONE
-    assumes: tuple[Stated, ...] = ()
+    ratio_of: Tensor | None = None
     diagnostic: bool = False
 
 
@@ -125,7 +116,7 @@ class Primitive:
         """Verified physical output axes, or None when this primitive has not established them."""
         return None
 
-    def regime_reads(self, op) -> tuple[RegimeRead | RelativeRegimeRead, ...]:
+    def regime_reads(self, op) -> tuple[RegimeRead, ...]:
         """Operand reads declared by this primitive variant."""
         return ()
 

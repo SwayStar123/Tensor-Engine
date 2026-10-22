@@ -324,7 +324,7 @@ def forward(op: Op, xs: list, p: ParamScales | None, ctx: Context) -> list:
     with the channel's coherence, so the term depended on the order the ops were evaluated in)."""
     primitive = primitives.of(op)
     for read in primitive.regime_reads(op):
-        if not isinstance(read, RegimeRead):
+        if read.ratio_of is not None:
             continue
         if read.input_index is None:
             if p is None:
@@ -402,5 +402,4 @@ def bind_claims(names) -> None:
     globals().update({name: getattr(claims, name) for name in names})
 
 
-from . import primitives
-from .primitives.base import RegimeRead  # noqa: E402  (last: the primitives import this module's helpers)
+from . import primitives  # noqa: E402  (last: the primitives import this module's helpers)

@@ -12,13 +12,12 @@ from ..capture import averaged
 from ..claims import ATTEND_BACKWARD_PROBS, ATTEND_BACKWARD_VALUES, ATTEND_MEAN_PLUS_NOISE
 from ..exponents import Mono, mono_max
 from ..graph import Graph, Tensor, total_size
-from ..regime import ScaleComparison, ScaleComponent
-from .base import Primitive, RelativeRegimeRead, count_attrs, finite_keys, visible_keys
+from .base import Primitive, RegimeRead, count_attrs, finite_keys, visible_keys
 
 
 class Attend(Primitive):
     kind = "attend"
-    assumes = (SPREAD_ATTENTION,)
+    assumes = (SPREAD_ATTENTION,)           # the average over keys at init
     unit_constant = True
 
     claims = ("ATTEND_MEAN_PLUS_NOISE", "ATTEND_BACKWARD_PROBS", "ATTEND_BACKWARD_VALUES")   # change: claims.MUL_DELTA
@@ -26,6 +25,7 @@ class Attend(Primitive):
     builders = ("attend",)
 
     def regime_reads(self, op):
+        # covers only scores that are a contraction behind a softmax; other score producers are not read
         softmax = op.inputs[0].producer
         if softmax is None or softmax.kind != "softmax":
             return ()
@@ -33,15 +33,11 @@ class Attend(Primitive):
         contract = scores.producer
         if contract is None or contract.kind != "contract":
             return ()
-        contracted = total_size(contract.attrs["over"])
-        if not any(power > 0 for _, power in contracted.powers):
-            return ()
-        retained = total_size(scores.dims)
-        if any(power > 0 and retained.get(axis) > 0 for axis, power in contracted.powers):
-            return ()
-        comparison = ScaleComparison(scores, ScaleComponent.INITIAL, ScaleComponent.TRAINED)
-        return (RelativeRegimeRead(comparison, "head-specific score part", False,
-                                   assumes=(ALIGNED_HEAD_CHANGE,), diagnostic=True),)
+        contracted, retained = total_size(contract.attrs["over"]), total_size(scores.dims)
+        if not any(power > 0 and retained.get(axis) == 0 for axis, power in contracted.powers):
+            return ()       # no ray grows the contracted size while the retained (head) axes stay fixed
+        return (RegimeRead(None, "head-specific score part", False, assumes=(ALIGNED_HEAD_CHANGE,),
+                           ratio_of=scores, diagnostic=True),)
 
     def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
         from ..copies import bilinear_centered

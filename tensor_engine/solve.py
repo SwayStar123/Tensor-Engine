@@ -670,13 +670,11 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
             if with_desiderata and "nondegenerate" in a.desiderata and scale and read.enforced:
                 desiderata.append(Desideratum("nondegenerate", tuple(Affine(-gain) - term for term in scale),
                                               f"{t.name} is Theta(1) in training (read by {out.name})"))
-        for comparison in (read for read in primitives.of(op).regime_reads(op)
-                           if isinstance(read, RelativeRegimeRead)):
-            t = comparison.comparison.tensor
-            forward_attained = t.name not in ctx.bounded
-            reads.append(Read(out.name, op.kind, t.name, comparison.what, comparison.saturates, comparison.gain,
-                              forward_attained, False, comparison=comparison.comparison,
-                              diagnostic=comparison.diagnostic))
+        for read in primitives.of(op).regime_reads(op):
+            if read.ratio_of is not None:
+                t = read.ratio_of
+                reads.append(Read(out.name, op.kind, t.name, read.what, read.saturates, read.gain,
+                                  t.name not in ctx.bounded, False, ratio=True, diagnostic=read.diagnostic))
         at_exact = None                      # the change terms at the inputs' exact scales, for the desiderata
         if with_desiderata and not _in_stream(op):
             at_exact = terms
@@ -2709,4 +2707,3 @@ def _repeated_reads(graph: Graph, a: Assumptions) -> dict[tuple[int, int], list]
                     continue
                 out[(id(op), i)] = gains
     return out
-from .primitives.base import RelativeRegimeRead

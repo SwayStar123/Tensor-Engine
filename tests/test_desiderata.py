@@ -69,8 +69,7 @@ def test_reads_are_found_from_the_rules_not_from_names():
     assert _reads(derive_for(mlp(act="tanh"), ADAM)) == [("act", "b_in"), ("act", "b_h1")]
     d = derive_for(attention_block("scaled"), ADAM)
     assert [(r.kind, r.op, r.tensor, r.saturates) for r in d.reads] == [
-        ("norm", "ln", "embed", False), ("softmax", "probs", "scores", True),
-        ("norm", "ln_f", "res", False)]
+        ("norm", "ln", "embed", False), ("softmax", "probs", "scores", True), ("norm", "ln_f", "res", False)]
 
 
 def test_nondegeneracy_removes_the_gauge_a_bounded_activation_breaks():
