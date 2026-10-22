@@ -370,6 +370,31 @@ theorem sinkhorn_composed_vjp_kernel {n : ℕ} (T : ℕ)
   exact sq_eq_zero_iff.mp (Finset.sum_eq_zero_iff_of_nonneg (fun j _ => sq_nonneg (v 0 j)) |>.mp hnorm i
     (Finset.mem_univ i))
 
+/-- The composed bound with the constants supplied by the executed bounded-logit
+    and final-defect estimates. `v 0` is the row-centred cotangent left by the
+    initial row softmax (the projection orthogonal, row by row, to constants).
+    The hypotheses record the floor and defect at every later normalization. -/
+theorem sinkhorn_composed_vjp_closed {n : ℕ} (T : ℕ) (H ε : ℝ)
+    (y : ℕ → Fin n → ℝ) (v : ℕ → Fin n → ℝ)
+    (hn : 1 ≤ n) (hε : 0 < ε)
+    (hy0 : ∀ t i, 0 ≤ y t i)
+    (hy : ∀ t i, 1 / (4 * Real.exp (8 * H) * n) ≤ y t i)
+    (hsum : ∀ t, ∑ i, y t i ≤ 1 - ε / (n * (1 + n * ε) + ε))
+    (hv : ∀ t i, v (t + 1) i = y t i * (v t i - ∑ k, y t k * v t k)) :
+    let c := (1 / (4 * Real.exp (8 * H) * n)) *
+      (ε / (n * (1 + n * ε) + ε))
+    0 < c ∧ c ^ (2 * T) * ∑ i, v 0 i ^ 2 ≤ ∑ i, v T i ^ 2 := by
+  dsimp only
+  have hnreal : (0 : ℝ) < n := by exact_mod_cast hn
+  have hden : 0 < (n : ℝ) * (1 + n * ε) + ε := by positivity
+  have hc : 0 < (1 / (4 * Real.exp (8 * H) * n)) *
+      (ε / (n * (1 + n * ε) + ε)) := by positivity
+  refine ⟨hc, ?_⟩
+  exact sinkhorn_composed_vjp_lower T y v
+    (1 / (4 * Real.exp (8 * H) * n))
+    (ε / (n * (1 + n * ε) + ε))
+    (by positivity) (div_nonneg hε.le hden.le) hy0 hy hsum hv
+
 /-! ### sinkhorn_executed -/
 
 section Executed
@@ -1964,4 +1989,5 @@ end TensorEngine
 #print axioms TensorEngine.sinkhorn_normalization_derivative_lower_witness
 #print axioms TensorEngine.sinkhorn_normalization_vjp_lower
 #print axioms TensorEngine.sinkhorn_normalization_vjp_lower_witness
+#print axioms TensorEngine.sinkhorn_composed_vjp_closed
 #print axioms TensorEngine.sinkhorn_executed_identity_holds

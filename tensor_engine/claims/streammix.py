@@ -378,6 +378,7 @@ EXTRA_THEOREMS: tuple[str, ...] = (
     "iterate_lower_bound",
     "sinkhorn_composed_vjp_lower",
     "sinkhorn_composed_vjp_kernel",
+    "sinkhorn_composed_vjp_closed",
 )
 
 # ----- attainment of the terms the primitives' rules return (`positivity.ATTAINS`, merged by `claims/__init__.py`) ----
@@ -387,8 +388,10 @@ _ALIGNED = "upper_only: assumed alignment (activation_alignment aligned)"
 _DEPTH_COHERENT = "upper_only: coherent depth sum of the blocks' changes (the stated depth-coherence policy)"
 _DEPTH_CLT = ("upper_only: the CLT part of the depth sum is attained for orthogonal block changes (noncancel_sum), "
               "which holds for the 'prop' / 'local' channels at the first step but is not proved for later steps")
-_SINKHORN = ("upper_only: the composition of the per-step bounds of sinkhorn_step_derivative (constant C(kappa, iters)); "
-             "no lower bound is proved")
+_SINKHORN = ("upper_only: sinkhorn_composed_vjp_closed lower-bounds only the row-centred cotangent left by the "
+             "initial softmax, whereas this rule term measures the full cotangent; a row-constant cotangent has a "
+             "zero projection. Its intermediate entry-floor/defect hypotheses are also not yet derived from the "
+             "executed bounds, which currently bound the final state")
 _HYPER_DELTA = {
     "dx0+dx1+gain+gain": ("the mixing's change on the stream's change, its deviation (fixed_sum_annihilation) and, "
                           "with a column defect, its mean (hyper_stream_deviation): bounded by the change; "),

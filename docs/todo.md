@@ -577,10 +577,12 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        **Regime reads:** enforce norm init reads; represent composite residual and `depth_read` gains; improve
        attained-change provenance; certify non-vanishing verdicts against C0-C7 (unverified external note
        external/2026-10-16b). The four mHC Sinkhorn reads per DeepSeek V4 / V4.1 replica remain `unknown`: compose
-       the composed lower bound `sinkhorn_composed_vjp_lower` with the executed bounded-entry and defect bounds to obtain
-       a closed constant in `(n, H, eps, iters)`, then prove the executed `base_res` logit gradient is nonzero at
-       Theta(1) scale. The composition has no additional kernel after the initial row softmax, but the current
-       assumptions do not provide the gradient lower bound needed for first-step attainment.
+       `sinkhorn_composed_vjp_closed` gives the conditional constant
+       `c = eps / ((4 exp(8H) n) (n (1+n eps)+eps))` per normalization on the row-centred cotangent. Open: derive its
+       floor and defect hypotheses at every intermediate executed state (existing lemmas bound the final state), and
+       prove the `base_res` cotangent has a Theta(1) row-centred component. Its upstream HyperResidual
+       coefficient-gradient edge is `upper_only` because training alignment is assumed, not proved, so all four reads
+       remain `unknown` at init and step 1.
     2. **Conformance on the user's module: done.** See `docs/done.md`; fused attention intermediates remain
        unobservable, while depth is numerically covered by an observable residual stack.
     3. **Frontend reach.** The community-model corpus records trace outcomes.

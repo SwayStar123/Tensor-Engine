@@ -33,5 +33,6 @@ namespace TensorEngine
 #print axioms iterate_lower_bound
 #print axioms sinkhorn_composed_vjp_lower
 #print axioms sinkhorn_composed_vjp_kernel
+#print axioms sinkhorn_composed_vjp_closed
 
 end TensorEngine

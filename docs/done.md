@@ -1,5 +1,6 @@
 # Done
 - **P0.10.1 executed Sinkhorn gauge check** (2026-10-22): verified exact row-logit invariance and row-centred gradients; finite positive-epsilon execution has no exact column-logit gauge.
+- **P0.10.1 Sinkhorn closed composition constant** (2026-10-22): instantiated the conditional VJP bound with the executed final-state floor and defect constants; intermediate-state hypotheses and upstream attainment remain unverified.
 - **P0.5 mHC executed Sinkhorn bounds (2026-10-15, PR #22).** The engine carries simultaneous-axis Sinkhorn copy
   symmetry, derives and exports its inverse-composed-depth epsilon, and uses either that exponent or the
   width-constant positive-epsilon exponent in fixed-size copy propagation while rejecting conflicting consumers. Lean
