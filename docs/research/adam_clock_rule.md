@@ -387,6 +387,31 @@ fast-mixing diffusion for $\kappa<1$, integrated-OU endpoint for $\kappa=1$, suf
 conditions, and nonlinear homogenisation corrector are also conjectural. The formal results do not prove nonlinear
 response scaling, homogenisation, the endpoint limit, or the corrector.
 
+### Scalar Gaussian sign case (proved, 2026-10-22)
+
+Let $\xi_j$ be independent $N(0,\sigma^2)$ variables, $\delta=1-\beta$, and let the stationary EMA be
+$X_t=\delta\sum_{j\geq0}\beta^j(f+\xi_{t-j})$. Thus $X_t\sim N(f,s_\delta^2)$ with
+$s_\delta^2=\sigma^2\delta/(2-\delta)$. For $Q(x)=\operatorname{sign}(x)$,
+$E Q(X_t)=2\Phi(f/s_\delta)-1$. Its derivative at zero is
+$\sqrt{2/\pi}/s_\delta=\Theta(\sigma^{-1}\delta^{-1/2})$. Under the weak-force law
+$f/\sigma=\Theta(h^{1/2})$ and $\delta=\Theta(h^\kappa)$, Taylor's theorem (uniform when
+$|f|/s_\delta\to0$) gives the mean-response exponent $m=(1-\kappa)/2$.
+
+At $f=0$, the Gaussian sign identity gives
+$\operatorname{Cov}(Q(X_0),Q(X_k))=(2/\pi)\arcsin(\beta^k)$. Hence the discrete integrated covariance is
+$\Gamma_\delta=1+(4/\pi)\sum_{k\geq1}\arcsin((1-\delta)^k)$. With
+$u=\delta k$, monotonicity and integrability of $a(u)=\arcsin(e^{-u})$ give the Riemann-sum limit
+$\delta\Gamma_\delta\to(4/\pi)\int_0^\infty a(u)\,du$; the integral is finite because
+$a(u)\leq(\pi/2)e^{-u}$ after splitting off a bounded neighbourhood of zero. Therefore the integrated-covariance
+exponent is $g=-\kappa$. These are exact consequences of the stated Gaussian innovation law, apart from the explicit
+weak-force and clock asymptotics; no fitted constant is used.
+
+This proof does not establish a transform-independent rule. Discrete noise can have zero local susceptibility, and
+RMS division and matrix orthogonalisation require uniform control near a zero denominator or a degenerating singular
+spectrum. The next missing lemma is a nonzero, finite Gaussian susceptibility together with a summable rescaled
+covariance-kernel limit for each executed map, uniform in its scaling dimensions. Without it, treating Adam-style RMS
+or Muon as instances would merely assume the desired exponents, so the functional-limit and engine steps are deferred.
+
 Future engine support must require explicit response/covariance and validity certificates; missing or inconsistent
 data is an error.
 

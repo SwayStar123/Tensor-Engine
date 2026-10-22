@@ -3,6 +3,14 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-22 — Post-filter exponents are noise-law and transform dependent
+
+For a stationary scalar EMA driven by Gaussian innovations, sign normalisation has susceptibility proportional to
+$\sigma^{-1}(1-\beta)^{-1/2}$ and integrated covariance proportional to $(1-\beta)^{-1}$. This proves the conjectured
+exponents in that instance. It is not a universal consequence of degree-zero homogeneity: two-point noise has zero
+local sign susceptibility, while RMS and matrix maps still need uniform denominator or spectral control. The engine
+must therefore continue to require declared response data rather than infer this law from homogeneity.
+
 ## 2026-10-16 — mHC Sinkhorn reads are unknown under the copy-deviation rules
 
 With the mixing contracting the streams' deviation, the mixing-logit gate and bias carry no depth exponent, so the

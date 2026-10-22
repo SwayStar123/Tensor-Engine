@@ -1,4 +1,8 @@
 # Done
+- **P0.11 Gaussian sign post-filter exponents (2026-10-22).** For a stationary scalar EMA with Gaussian innovations,
+  derived the exact sign susceptibility and arcsine covariance series, proving response exponent
+  $(1-\kappa)/2$ and integrated-covariance exponent $-\kappa$; executable numerical checks cover both asymptotics.
+
 - **P0.5 mHC executed Sinkhorn bounds (2026-10-15, PR #22).** The engine carries simultaneous-axis Sinkhorn copy
   symmetry, derives and exports its inverse-composed-depth epsilon, and uses either that exponent or the
   width-constant positive-epsilon exponent in fixed-size copy propagation while rejecting conflicting consumers. Lean

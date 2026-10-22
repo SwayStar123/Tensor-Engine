@@ -725,16 +725,15 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       final-loss-optimal decay under horizon rescaling is unproved (findings 2026-10-10). Justify that bridge or keep
       it as an explicit extra assumption; run arm D and merge arm N with the P2.16 wd-transfer sweep. External,
       unverified (`adam_clock_rule.md`, 2026-10-16 section): in its power-law quadratic model a constant horizon is optimal only at spectral matching and −0.527 is not a joint optimum.
-    - **SDE limit for transforms that normalise after the momentum filter.** Complete-tap moments and conditional clock
-      algebra are proved. Open: derive the nonlinear response and integrated-covariance exponents; prove the functional
-      diffusion for kappa < 1 and integrated-OU endpoint for kappa = 1, including the nonlinear homogenisation corrector;
-      then consume stated response data in the engine (the implemented rules still assume fixed beta).
+    - **SDE limit for transforms that normalise after the momentum filter.** Gaussian scalar sign has the exact
+      response exponent and integrated-covariance exponent. Open first: prove a uniform Gaussian susceptibility and
+      covariance-kernel limit for the executed RMS and matrix orthogonalisation maps (including degenerating spectra),
+      or state hypotheses that are independently checkable on those maps. Until that lemma, the common nonlinear rule,
+      functional limits, homogenisation corrector, and joint lr / beta engine consumption remain unjustified.
 
     - **Power Lines decay conflict.** Conditionally answered by an external, unverified result: the constant horizon
       is final-loss optimal only at spectral matching. Open: verify that result, run arm D, and merge arm N with the
       P2.16 wd-transfer sweep.
-    - **SDE limit for transforms that normalise after the momentum filter.** Derive a joint lr / β diffusion
-      limit; the implemented rules explicitly assume fixed β on the batch / duration axes.
 
 12. **Test runtime follow-up.** Reduce the uncached rulecheck corpus build and witness replay further, then re-measure
     Windows `pytest -n 4` (no caching of mutable objects). Lean incremental cost is structural (parked 2026-10-13, branch
