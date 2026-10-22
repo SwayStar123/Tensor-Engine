@@ -1061,8 +1061,12 @@ T2 (attention):
   (3η²/2) y_0 [...], antisymmetry, vanishing first row, leading order, nonvanishing). Tie to `attnMomStar`: open (numerical validation only: the limit's Monte
   Carlo within 0.4-4.4%, finite width off by 9-15% at η = 1.0). The checklist line "nonzero scores at step 2 remain numerical" stays true for `attnMomStar`.
 - [x] Adam's first update on a zero-limit gradient (`attention_adam_first_step`, `Proofs/AttentionLimit/AdamFirst.lean`): `adamDir b1 b2 eps g 1 = g_0/(|g_0| + eps)`,
-  the sign regime (scale invariance, coherent gain sum |b_j| of a rank-one gradient) and the eps regime (≤ |g_0|/eps). Not covered: Adam inside the NETSOR-plus
-  attention program (still SGD only).
+  the sign regime (scale invariance, coherent gain sum |b_j| of a rank-one gradient) and the eps regime (≤ |g_0|/eps).
+  `attention_adam_rank_s_outer` additionally proves the exact forward and transposed matrix events for arbitrary
+  finite rank-S Adam histories, and `attention_adam_rank_s_outer_regular` proves that the associated S-tuple Adam map
+  is bounded and Lipschitz for positive epsilon. Not covered: the AttnNet GenX execution induction, outer consistency,
+  limit, or pivots. `attention_adam_matrix_invariant` proves the reusable shipped-Adam recurrence and both EMA states for one
+  arbitrary rank-S matrix. The next missing lemma is the tagged GenX layout and AttnNet-wide induction instantiating it four times and handling the readout.
 
 T5 (LoRA and pretrained graphs; the two rule-level items are under Rule-level verification, above):
 - [ ] Limit with fixed-dimension fluctuations: nothing in Lean covers a rank-r CLT bottleneck (A x with r fixed) feeding a zero-init B. Candidate claim (`claims/programs.py`
