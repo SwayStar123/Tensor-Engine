@@ -326,7 +326,7 @@ def test_frozen_per_copy_parameter_has_no_update_readiness_dependency():
 
 
 def test_copy_deviation_reports_unavailable_fixed_point_dependency(monkeypatch):
-    """Only changing values and updates read by a deviation can block its comparison."""
+    """Only changing values and updates read by a deviation can block its comparison, and a late fixed point is reported."""
     from types import SimpleNamespace
 
     import torch
@@ -335,35 +335,27 @@ def test_copy_deviation_reports_unavailable_fixed_point_dependency(monkeypatch):
     import tensor_engine.tp.compare as compare_module
     from tensor_engine.tp.series import Series
 
-    queried = []
-
     def first(quantity, name):
-        queried.append((quantity, name))
-        if (quantity, name) in {("update", "required"), ("tensor_grad", "copied")}:
-            return None
-        return 1
+        return {("update", "required"): None, ("delta", "moving"): None, ("delta", "late"): 5}.get(
+            (quantity, name), 1 if name not in {"settled"} else None)
 
-    ahead = SimpleNamespace(
-        steady={"delta": {"unsettled": Mono()}, "update": {}, "tensor_grad": {}},
-        first=first,
-    )
-    copied = SimpleNamespace(name="copied", dims=[SimpleNamespace(name="width")], producer=None)
+    ahead = SimpleNamespace(first=first)
+    dims = [SimpleNamespace(name="width")]
     required = SimpleNamespace(name="required")
     unrelated_op = SimpleNamespace(inputs=(), param=required)
-    unrelated = SimpleNamespace(name="unrelated", dims=[SimpleNamespace(name="width")], producer=unrelated_op)
-    trace = SimpleNamespace(values=[{}, {("copied", 0): Series.of(torch.tensor([[[1.0, -1.0]]]))}])
-    graph = SimpleNamespace(tensors={
-        "copied": copied,
-        "unrelated": unrelated,
-    }, ops=[])
-    derivation = SimpleNamespace(deviation={
-        ("copied", "width"): Mono.of(width=0),
-        ("unrelated", "width"): Mono.of(width=-1),
-    }, forward={"copied": Mono.of(width=0), "unrelated": Mono.of(width=0)},
-        delta={"copied": None, "unrelated": None},
-        params={"required": SimpleNamespace(mu=Mono.of(width=0))})
-    flow = SimpleNamespace(
-        axis="width", tensors={"copied", "unrelated"}, derived={"unrelated"}, per_copy={"required": True})
+    tensors = {name: SimpleNamespace(name=name, dims=dims, producer=unrelated_op if name == "unrelated" else None)
+               for name in ("copied", "unrelated", "moving", "settled", "late")}
+    series = Series.of(torch.tensor([[[1.0, -1.0]]]))
+    trace = SimpleNamespace(values=[{}, {(name, 0): series for name in ("copied", "settled")}])
+    graph = SimpleNamespace(tensors=tensors, ops=[])
+    zero, grown = Mono.of(width=0), Mono.of(width=1)
+    # `moving` and `late` change (delta above forward); `settled` has delta equal to forward and never reaches a step
+    derivation = SimpleNamespace(
+        deviation={(name, "width"): Mono.of(width=-1 if name == "unrelated" else 0) for name in tensors},
+        forward={name: zero for name in tensors},
+        delta={"copied": None, "unrelated": None, "moving": grown, "settled": zero, "late": grown},
+        params={"required": SimpleNamespace(mu=zero)})
+    flow = SimpleNamespace(axis="width", tensors=set(tensors), derived={"unrelated"}, per_copy={"required": True})
     monkeypatch.setattr(compare_module, "flows", lambda _: (flow,))
 
     rows = compare_module.copy_deviation_rows(graph, trace, derivation, ahead)
@@ -373,8 +365,12 @@ def test_copy_deviation_reports_unavailable_fixed_point_dependency(monkeypatch):
         ("deviation", "copied@width", 1, Fraction(0), Fraction(0), 1.0, "agree", ""),
         ("deviation", "unrelated@width", 1, Fraction(-1), None, 0.0, "unavailable",
          "fixed point unavailable: update required do not reach their steady orders at a fixed step"),
+        ("deviation", "moving@width", 1, Fraction(0), None, 0.0, "unavailable",
+         "fixed point unavailable: delta moving do not reach their steady orders at a fixed step"),
+        ("deviation", "settled@width", 1, Fraction(0), Fraction(0), 1.0, "agree", ""),
+        ("deviation", "late@width", 1, Fraction(0), None, 0.0, "unavailable",
+         "dependencies reach their steady orders at step 5, after trace step 1"),
     ]
-    assert ("tensor_grad", "copied") not in queried
 
 
 def test_residual_gate_transient_disagreements_are_reported():

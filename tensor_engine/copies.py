@@ -75,12 +75,19 @@ def inputs(graph: Graph, flow: Flow) -> list[Tensor]:
     return [t for t in graph.tensors.values() if t.producer is None and t.name in flow.tensors]
 
 
-def deviation_dependencies(graph: Graph, flow: Flow, name: str) -> tuple[frozenset[str], frozenset[str]]:
-    """Trained tensor values and parameter updates read to establish one deviation in ``flow``."""
+def stream_updates(graph: Graph) -> dict[str, list[Tensor]]:
+    """The residual-update outputs added to each stream."""
     residuals: dict[str, list[Tensor]] = {}
     for op in graph.ops:
         if of(op).stream_role == "update":
             residuals.setdefault(Graph.stream_of(op.output).name, []).append(op.output)
+    return residuals
+
+
+def deviation_dependencies(graph: Graph, flow: Flow, name: str,
+                           residuals: dict[str, list[Tensor]]) -> tuple[frozenset[str], frozenset[str]]:
+    """Trained tensor values and parameter updates read to establish one deviation in ``flow`` (``residuals``:
+    `stream_updates`)."""
     values, params = set(), set()
     seen = set()
     pending = [graph.tensors[name]]

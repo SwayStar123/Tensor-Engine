@@ -26,7 +26,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from fractions import Fraction
 
-from ..copies import deviation_dependencies, flows
+from ..copies import deviation_dependencies, flows, stream_updates
 from ..exponents import mono_max
 from ..onset import orders
 from ..primitives import of
@@ -134,14 +134,18 @@ def copy_deviation_rows(graph, trace: Trace, derivation, ahead, ratios: dict | N
     """Compare each centered TP series once its producing dependencies reach their fixed points."""
     rows = []
     last = len(trace.values) - 1
-    copy_flows = flows(graph)
+    copy_flows, residuals = flows(graph), stream_updates(graph)
     for (name, axis), order in derivation.deviation.items():
         claim = scalar_exp(order, ratios)
         matching = [flow for flow in copy_flows if flow.axis == axis and name in flow.tensors]
         if len(matching) != 1:
             raise ValueError(f"copy deviation {name}@{axis}: expected one copy flow, found {len(matching)}")
         flow = matching[0]
-        values, params = deviation_dependencies(graph, flow, name)
+        dim = next((i for i, d in enumerate(graph.tensors[name].dims) if d.name == axis), None)
+        if dim is None:
+            raise ValueError(f"copy deviation {name}@{axis}: tensor has no such axis")
+        coordinate = dim + 2        # series carry the batch and position coordinates before the tensor's own dims
+        values, params = deviation_dependencies(graph, flow, name, residuals)
         changing_values = [tensor for tensor in values
                            if derivation.delta[tensor] is not None
                            and mono_max((derivation.forward[tensor], derivation.delta[tensor]))
@@ -163,16 +167,11 @@ def copy_deviation_rows(graph, trace: Trace, derivation, ahead, ratios: dict | N
             rows.append(Row("deviation", f"{name}@{axis}", last, claim, None, 0.0, "unavailable",
                             f"dependencies reach their steady orders at step {first}, after trace step {last}"))
             continue
-        for step, values in enumerate(trace.values[first:], start=first):
-            tensor = graph.tensors[name]
-            dim = next((i for i, d in enumerate(tensor.dims) if d.name == axis), None)
-            if dim is None:
-                raise ValueError(f"copy deviation {name}@{axis}: tensor has no such axis")
+        for step, step_values in enumerate(trace.values[first:], start=first):
             series = []
-            for (value_name, _), value in values.items():
+            for (value_name, _), value in step_values.items():
                 if value_name == name:
-                    coordinate = dim + 2
-                    series.append(value - value.map(lambda x, coordinate=coordinate: x.mean(coordinate, keepdim=True)))
+                    series.append(value - value.map(lambda x: x.mean(coordinate, keepdim=True)))
             if not series:
                 raise ValueError(f"copy deviation {name}@{axis}: tensor is absent from TP trace step {step}")
             actual, coefficient = lead_over_layers(series)
@@ -281,8 +280,7 @@ def _first_steps(rows: list[Row], ahead, ratios: dict | None = None) -> list[Row
 
 def compare(graph, derivation, rules, optimizer, base: dict, tokens, targets, steps: int = 3, *,
             base_depth: dict | None = None, ratios: dict | None = None, robust: bool = False, noise: bool = False,
-            inputs: dict | None = None, init_derivation=None,
-            **limit_kwargs) -> list[Row]:
+            inputs: dict | None = None, init_derivation=None, **limit_kwargs) -> list[Row]:
     """Train ``graph`` in the limit under the engine's ``rules`` and compare every order with the engine. The rows
     of values, changes, gradients and updates are those of the mean-field network (random ops such as dropout replaced
     by their mean: their fresh noise is not a change made by training); ``noise``: also train a second limit with

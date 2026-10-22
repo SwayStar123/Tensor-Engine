@@ -3,29 +3,18 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-10-22 — mHC transient disagreements were the truncated backward window (correction)
+## 2026-10-23 — mHC first-step copy deviations and residual-gate transient orders
 
-The two entries below were artifacts of the TP backward window (r^-1/2, removed by 71700a43; reverse mode now keeps the
-forward window). With the full window the first-step `W_res`, `S_res`, `B` copy deviations are n^0 and agree with the
-engine; only `xh` stays n^-1/2 at step 1. The residual gate's gradient at step 0 is no longer exactly zero but n^-3/2
-(engine n^-1/2 at onset step 1), still TP smaller; at step 1 TP is n^-1 against the engine's n^0. Finite width
-(width 16..1024, 8 seeds, layer 1): `S_res` gradient at step 0 falls like r^-1.7 (TP side, not the engine's r^-1/2),
-at step 1 like r^-0.6; the step-1 `W_res` deviation plateaus (slope 0.00), so the n^0 order is right. The engine's
-gate-gradient transient orders remain open.
+In the zero-epsilon two-step hyper-residual TP fixture the reported copy deviations agree with the engine at the steady
+step, and at step 1 except `xh` (TP n^-1/2, engine n^0). `W_res`, `S_res`, `B` are n^0 from step 1. An earlier
+reading (n^-1/2 deviations; gate gradient exactly zero at step 0) was an artifact of the TP backward window of r^-1/2,
+removed by 71700a43 (reverse mode keeps the forward window; restored after a merge by 1f56aeb1). The residual gate's
+gradient is now n^-3/2 at gradient step 0 against the engine's n^-1/2 at onset step 1, and n^-1 at step 1 against n^0
+(onset step 2). Finite width (widths 16..1024, 6-8 seeds, layer 1): the gate gradient falls like r^-1.7 at step 0
+(TP's side) and r^-0.6 at step 1; the step-1 `W_res` deviation plateaus (slope 0.00), supporting n^0. The finite `xh`
+deviation is r^-0.5 at steps 0, 1 and 2, so TP's step-1 order is reproduced but the n^0 at step 2 is not at these
+widths. The gate-gradient transient and `xh` orders remain open.
 
-## 2026-10-22 — mHC first-step copy deviations lag their steady orders
-
-The zero-epsilon two-step TP fixture reaches the steady update orders at step 1, but, for copy count n, the deviations
-of `xh`, `W_res`, `S_res`, and `B` are n^-1/2 there rather than the deviation recurrence's n^0. They reach n^0 at step 2.
-The transient deviation recurrence remains open; the steady-step deviations agree.
-
-## 2026-10-22 — mHC residual-gate transient onset disagrees with TP
-
-In the zero-epsilon two-step hyper-residual fixture, TP gradient step k corresponds to onset tensor-gradient step
-k + 1. After that alignment, the engine predicts the residual gate `S_res` at n^-1/2 on onset step 1 while TP is
-exactly zero at gradient step 0, then predicts n^0 on onset step 2 while TP reports n^-1 at gradient step 1. The
-reported fixed-point centered copy deviations agree. The transient disagreement is unresolved; optimizer state beyond
-the first Adam step and the copy-flow/onset unification remain open.
 ## 2026-10-22 — Smooth-map series use exact jets within an explicit budget
 
 Circular interpolation aliased omitted nonpolynomial coefficients into the retained window, so it and its

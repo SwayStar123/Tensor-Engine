@@ -1,9 +1,9 @@
 # Done
-- **P0.5 fixed-point copy-deviation TP check (2026-10-22).** The default TP report compares each reported
+- **P0.5 fixed-point copy-deviation TP check (2026-10-23).** The default TP report compares each reported
   non-conventional hyper-residual copy deviation once its changing tensors and trained parameter updates reach their
   fixed points, or reports it unavailable with the missing dependency; frozen parameters contribute only their init
-  deviation. The fixture reports first-step deviation deficits, steady-step agreement, and the residual-gate gradient
-  disagreement.
+  deviation. The hyper-residual fixture agrees on all reported copy deviations except `xh` at step 1, and reports the
+  residual-gate gradient disagreement.
 - **P0.3 depth-uniform certificates (2026-10-22).** Retained depth-decaying terms uniformly, recorded finite-depth
   dominance thresholds, and added conditional-centering provenance under its stated moment and symmetry assumption.
   DeepTransformerAdam now certifies 19/29 targets; `mu[W_o]` fails its Adam-epsilon bracket at an allowed box corner.
