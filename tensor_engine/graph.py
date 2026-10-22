@@ -21,7 +21,7 @@ from fractions import Fraction
 
 from .assumptions import Stated
 from .activations import of_scale
-from .exponents import ONE, Mono, Number
+from .exponents import ONE, Mono, Number, reduction_axis_size
 
 
 @dataclass(frozen=True)
@@ -38,6 +38,31 @@ def total_size(dims: tuple[Dim, ...]) -> Mono:
     for d in dims:
         result = result + d.size
     return result
+
+
+def reduction_size(layout: tuple, axes: tuple[int, ...], name: str) -> Mono:
+    """Scaling of a physical reduction count, derived from each reduced axis's kind."""
+    size = ONE
+    normalized = tuple(axis % len(layout) if -len(layout) <= axis < len(layout) else axis for axis in axes)
+    if len(set(normalized)) != len(normalized):
+        raise ValueError(f"{name}: duplicate reduction axes {axes}")
+    for raw_axis in axes:
+        if not -len(layout) <= raw_axis < len(layout):
+            raise ValueError(f"{name}: reduction axis {raw_axis} outside input rank {len(layout)}")
+        axis = raw_axis % len(layout)
+        extent = layout[axis]
+        if extent == "batch":
+            axis_size = reduction_axis_size("batch")
+        elif isinstance(extent, Dim):
+            axis_size = reduction_axis_size("feature", extent.size)
+        elif isinstance(extent, Mono):
+            axis_size = reduction_axis_size("position", extent)
+        elif isinstance(extent, int):
+            axis_size = reduction_axis_size("fixed")
+        else:
+            raise ValueError(f"{name}: unverified reduction dimension {extent!r} on axis {raw_axis}")
+        size += axis_size
+    return size
 
 
 def parameter_axes(x_dims: tuple[Dim, ...], dims: tuple[Dim, ...], name: str) -> tuple[int, ...]:

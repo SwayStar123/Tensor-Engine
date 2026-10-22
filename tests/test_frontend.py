@@ -24,6 +24,7 @@ from tensor_engine.param_geometry import param_geometry
 from tensor_engine.primitives import of
 from tensor_engine.primitives.base import evaluate_position_count
 from tensor_engine.primitives.grouped import grouped_linear
+from tensor_engine.primitives.norm import norm_reduction_size
 
 n = lambda p: Mono.of(width=p)  # noqa: E731
 TOKENS = lambda m: (torch.randint(0, 64, (2, 16)),)  # noqa: E731
@@ -1781,6 +1782,51 @@ def test_functional_norm_arguments_are_not_silently_changed():
     traced = trace(lambda width: FunctionalNorms(width, weighted=True), example, (16, 32), {"x": "BF"})
     norm = next(op for op in traced.graph.ops if op.kind == "norm" and op.param is not None)
     assert norm.param.name == "weight"
+
+
+@pytest.mark.parametrize("layout", ["BF", "BTF"])
+@pytest.mark.parametrize("kind", ["layer", "rms", "l2"])
+def test_trailing_norm_executes_over_features_with_implicit_ir_positions(layout, kind):
+    class Norm(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.width = width
+
+        def forward(self, x):
+            if kind == "layer":
+                return F.layer_norm(x, (self.width,))
+            if kind == "rms":
+                return F.rms_norm(x, (self.width,))
+            return F.normalize(x, dim=-1)
+
+    def example(model):
+        shape = (3, model.width) if layout == "BF" else (3, 4, model.width)
+        return (torch.randn(*shape),)
+
+    trace(Norm, example, (5, 9), {"x": layout}, check=True)
+
+
+@pytest.mark.parametrize("dim", [1, 2])
+def test_l2_selects_each_of_multiple_position_axes(dim):
+    class SpatialL2(nn.Module):
+        def __init__(self, height, width):
+            super().__init__()
+            self.height = height
+            self.width = width
+
+        def forward(self, x):
+            return F.normalize(x, dim=dim)
+
+    def example(model):
+        values = torch.linspace(-1, 1, 2 * model.height * model.width * 3)
+        return (values.reshape(2, model.height, model.width, 3),)
+
+    traced = trace(SpatialL2, example, None, {"x": "BHHF"},
+                   axes={"height": (3, 5), "width": (4, 7)}, check=True)
+    norm = next(op for op in traced.graph.ops if op.kind == "norm")
+    assert norm.attrs["execute_axes"] == (dim,)
+    expected = Mono.of(height=1) if dim == 1 else Mono.of(width=1)
+    assert norm_reduction_size(norm) == expected
 
 
 def test_functional_rms_norm_accepts_a_constant_gain():
