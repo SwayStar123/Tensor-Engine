@@ -806,3 +806,5 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **P0.8.1 partial (2026-10-09): rule-model coverage batch.** Modelled depth_push, depth_read and mix, with differential and mutation tests; fixed depth-read's per-use rank resolution.
 
 - **Finite-horizon trained Adam bounds** (2026-10-15): trained-stack matrix and gain paths and trained-attention entry bounds use the finite-horizon Cauchy–Schwarz maximum for `0 ≤ β₁ < 1` and `0 < β₂ < 1`.
+- **General-S attention step-2 calculus** (2026-10-22): proved the explicit polynomial, its nonzero factor condition,
+  and exact S = 2 specialization; the limit-object identification is still open.

@@ -20,7 +20,8 @@ from .core import Claim
 AREA = "AttentionLimit"
 LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.AttentionLimit.Limit", "TensorEngine.Proofs.AttentionLimit.Grad",
                                  "TensorEngine.Proofs.AttentionLimit.Step2", "TensorEngine.Proofs.AttentionLimit.AdamFirst",
-                                 "TensorEngine.Proofs.AttentionLimit.Step2Limit")
+                                 "TensorEngine.Proofs.AttentionLimit.Step2Limit",
+                                 "TensorEngine.Proofs.AttentionLimit.Step2G")
 EXTRA_THEOREMS: tuple[str, ...] = (
     "Programs.AttnNet.Step2.score2_closed", "Programs.AttnNet.Step2.score2_ne_zero", "Programs.AttnNet.Step2.score2_leading",
     "Programs.AttnNet.Step2.score2_example", "Rules.Actions.adamDir_one_step", "Rules.Actions.row_sign",
@@ -332,6 +333,33 @@ ATTENTION_STEP2_LIMIT = Claim(
 """,
 )
 
+ATTENTION_STEP2_GENERAL_CLOSED_FORM = Claim(
+    name="attention_step2_general_closed_form",
+    used_by=("the general-S numerical check in tests/test_claims_attention_limit.py::"
+             "test_step2_general_s_closed_form and the remaining attention_step2_limit_general proof"),
+    statement=("For every fixed sequence length S, the hand-derived row-map calculus for orthonormal frozen tokens, "
+               "squared loss and two SGD steps has causal weights P_pq = 1/(p+1) for q <= p, row Gram M = P P^T, "
+               "f_1 = -3 eta M c_0, dP_1(p,q) = -3 eta c_1p g_q and explicit score "
+               "score_2(p,q) = 6 eta^2 c_1p P_pq (g_q - sum_r g_r P_pr). Thus it is nonzero whenever the four "
+               "displayed factors are nonzero, and at S = 2 it equals the previously proved `Step2.score2`. This is "
+               "only the polynomial calculus: the identification with `attnMomStar`, executed convergence, a "
+               "general-S witness, multiple heads and a trained embedding remain unproved. The hypotheses can fail "
+               "for non-orthonormal tokens, non-squared losses, or if the first-step attention is not uniform."),
+    terms=(),
+    lean_identity="""
+(∀ {S : ℕ} (η : ℝ) (y : Fin S → ℝ) (p q : Fin S),
+  Programs.AttnNet.Step2G.score2 η y p q =
+    6 * η ^ 2 * Programs.AttnNet.Step2G.c1 η y p * Programs.AttnNet.Step2G.P p q *
+      (Programs.AttnNet.Step2G.g y q - ∑ q', Programs.AttnNet.Step2G.g y q' * Programs.AttnNet.Step2G.P p q')) ∧
+(∀ (η : ℝ) (y : Fin 2 → ℝ) (p q : Fin 2),
+  Programs.AttnNet.Step2G.score2 η y p q = Programs.AttnNet.Step2.score2 η y p q) ∧
+(∀ {S : ℕ} (η : ℝ) (y : Fin S → ℝ) (p q : Fin S), η ≠ 0 →
+  Programs.AttnNet.Step2G.c1 η y p ≠ 0 → Programs.AttnNet.Step2G.P p q ≠ 0 →
+  Programs.AttnNet.Step2G.g y q ≠ ∑ q', Programs.AttnNet.Step2G.g y q' * Programs.AttnNet.Step2G.P p q' →
+  Programs.AttnNet.Step2G.score2 η y p q ≠ 0)
+""",
+)
+
 
 ATTENTION_ADAM_FIRST_STEP = Claim(
     name="attention_adam_first_step",
@@ -372,4 +400,4 @@ ATTENTION_ADAM_FIRST_STEP = Claim(
 
 CLAIMS: tuple[Claim, ...] = (ATTENTION_T_STEPS_EXECUTED, ATTENTION_BACKWARD_IS_GRADIENT, ATTENTION_LIMIT,
                              ATTENTION_T_STEPS_LIMIT, ATTENTION_INIT_UNIFORM, ATTENTION_STEP2_CLOSED_FORM,
-                             ATTENTION_STEP2_LIMIT, ATTENTION_ADAM_FIRST_STEP)
+                             ATTENTION_STEP2_LIMIT, ATTENTION_STEP2_GENERAL_CLOSED_FORM, ATTENTION_ADAM_FIRST_STEP)
