@@ -45,15 +45,16 @@ and fixes its complement (Σ_j X_ij(W_ij − P-mean_i) = 0), so ‖·‖_X does 
 (b) *Weight change (assumed as stated; (H_osc)).* The next weight is X/(r + ε); with t the mean row sum and
 osc_k := osc(log r), 1/(r_i + ε) ≤ e^{osc_k} t_{k+1}/t_k (t_{k+1} = mean of r/(r + ε)); the mass ratios telescope to
 t_K/t_0 ≤ 1. Assume (H_osc): Σ_k osc_k ≤ D_∞ over all normalised marginals. For ε = 0 this is the Franklin–Lorenz
-Hilbert-metric contraction (per round ≤ tanh²(H)); for ε > 0 the fixed point of a full round is exactly (1 − ε)·DS(A)
-(constant marginals: (r_i + ε)(c′_j + ε) = 1 forces both constant), so summability is plausible but not proved here.
+Hilbert-metric contraction (per round ≤ tanh²(H)); for 0 < ε < 1 the fixed point of a full round is exactly (1 − ε)·DS(A)
+(constant marginals: (r_i + ε)(c′_j + ε) = 1 forces both constant; for ε ≥ 1 the mass instead decays to 0), so summability
+is plausible for 0 < ε < 1 but not proved here.
 (c) *Conditional corollary.* Under (a), (b): Σ_ij M_K,ij W_K,ij² ≤ e^{D_∞} Σ_ij A_ij W_0,ij² ≤ 4e^{D_∞} n(1 + nε)‖dZ‖²_∞;
 with the output ceiling 2e^{8H}/n, ‖dM_K‖_F ≤ √(8e^{8H+D_∞}(1 + nε)) ‖dZ‖_∞: a root-mean-square entry of order
 ‖dZ‖_∞/n with a constant uniform in K and n when nε = O(1). This is a Frobenius statement; it permits O(1) entries of
 size ‖dZ‖_∞ and gives no coordinatewise exponent without the sup-norm argument of S2. Checked: ‖dM/dZ‖_{2→2}·n is
 1.652–1.826 at K = 1 (ε ∈ {0, 1e-6}), 1.516–1.670 at ε = 1e-2, and stable after K = 5 (within 1e-4 relative).
 
-**S3 (conjectured).** ε > 0 sup-norm bound uniform in K (the levels of u, v are not gauge for ε > 0; the mass t_k → 1 − ε is
+**S3 (conjectured).** ε > 0 sup-norm bound uniform in K (the levels of u, v are not gauge for ε > 0; for 0 < ε < 1 the mass t_k → 1 − ε is
 attracting with multiplier ≈ ε and the level drift is driven by ā_k − b̄_k = O(osc_k)). Checked only: at ε = 1e-2 the
 sup-norm Jacobian is 2.961–2.975 at K = 1, 3.153–3.254 at K = 5 and stable after K = 5.
 

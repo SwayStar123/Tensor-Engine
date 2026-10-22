@@ -27,7 +27,6 @@ def _jacobian(Z: torch.Tensor, iters: int, eps: float) -> torch.Tensor:
 
 def sinkhorn_checks(seed: int, n: int = 8, H: float = 1.0, iters: tuple[int, ...] = (1, 2, 5, 20, 200),
                     epsilons: tuple[float, ...] = (0.0, 1e-6, 1e-2)) -> dict:
-    """Compute the spectral-view Sinkhorn checks."""
     g = torch.Generator().manual_seed(seed)
     Z = (torch.rand(n, n, generator=g, device=CPU, dtype=F64) * 2 - 1) * H
     dZ = (torch.rand(n, n, generator=g, device=CPU, dtype=F64) * 2 - 1) * 0.3
@@ -77,7 +76,6 @@ def _steps(g, n, a, channelwise):
 
 
 def block_factor(seed: int, n: int, L: int, a: float = 1.0, channelwise: bool = False) -> dict:
-    """Compute one normalised-stream block's factors."""
     g = torch.Generator().manual_seed(seed)
     A = torch.randn(n, n, generator=g, device=CPU, dtype=F64) / math.sqrt(n)
     B = torch.randn(n, n, generator=g, device=CPU, dtype=F64) / math.sqrt(n)
@@ -103,7 +101,6 @@ def block_factor(seed: int, n: int, L: int, a: float = 1.0, channelwise: bool = 
 
 
 def suffix_transport(seed: int, n: int, L: int, a: float = 1.0) -> dict:
-    """Compare suffix transport with its submultiplicative bound."""
     g = torch.Generator().manual_seed(seed)
     c = L ** -0.5
     h = _unit(torch.randn(n, generator=g, device=CPU, dtype=F64))
