@@ -178,6 +178,7 @@ RESEARCH_AREA_REASONS = {
     "AdamLimit": "optimizer limit research, not a shipped rule",
     "NetLaw": "initial-weight-law transport research, not a shipped rule",
     "NormAdam": "optimizer limit research, not a shipped rule",
+    "LoraOnset": "fixed-rank onset research, not a shipped rule",
     "MuonLimit": "optimizer limit research, not a shipped rule",
     "NonSmooth": "nonsmooth limit research, not a shipped rule",
     "Rates": "finite-width rate research, not a shipped rule",

@@ -109,11 +109,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      quantities and mixed-time degree-one empirical averages now transfer (`adam_batch_dedup_quantities`,
      `adam_batch_tanh_repeated_avg`). Still open: unequal-multiplicity weighted Adam/Muon and weighted SGD;
      dependent distinct inputs and B > d (later forward pivots). ReLU remains excluded (`KinksOK` fails);
-   - a Lean statement of the rank-r onset (zero-init B behind A x, r fixed; NETSOR⊤ assumes growing dims). The exact
-     structural analysis and stated-approximation predictions are implemented (`onset.orders`, findings 2026-10-12,
-     checked against every parameter and non-stream tensor row);
-     the representative-stream mismatch remains under P0.5.24. A Lean claim would
-     need the step dataflow over the engine's rules, or the two-step LoRA limit tied to it;
+   - fixed-rank LoRA onset: derive the displayed fixed-gradient recurrence from a scalar loss; identify the squared-norm pushforward with a named scaled chi-square law; connect its moments and a nondegenerate Gaussian witness to the recurrence; prove executed two-step Adam adapter updates and noncancellation; expose the engine's generic output-change decomposition and check its cross-term for nonzero update exponents; extend fixed upstream gradients to changing-loss histories and the adapter stack; formalize engine step-dataflow and transient propagation; the representative-stream mismatch remains under P0.5.24;
    - **Parked 2026-10-22:** TailUI for non-rank-stable Adam. Partial results: fixed-threshold scalar products and
      finite sums are done, and the loss coefficient's fixed-threshold premise is proved (`adam_loss_scalar_bound`).
      h2_t and δh2_t still
