@@ -113,10 +113,31 @@ def test_a_shifted_multi_input_linear_vjp_keeps_every_retained_polynomial_order(
     expected_z = {e: 6 * c for e, c in _product(x.value, *([z.value] * 5), g).items()}
     for actual, expected in ((gx, expected_x), (gz, expected_z)):
         top = max(expected) - Fraction(1, 3)
-        expected = {e - Fraction(1, 3): c for e, c in expected.items() if e - Fraction(1, 3) >= top - Fraction(1, 2)}
+        expected = {e - Fraction(1, 3): c for e, c in expected.items() if e - Fraction(1, 3) >= top - WINDOW}
         assert actual.terms.keys() == expected.keys()
         for e, coefficient in expected.items():
             torch.testing.assert_close(actual.terms[e].coef, coefficient, rtol=1e-10, atol=1e-12)
+
+
+def test_a_fine_gap_sigmoid_names_the_exact_degree_limit():
+    """A fine grid rejects explicitly rather than using aliased interpolation or a hidden fallback."""
+    from tensor_engine.tp.series import smooth
+
+    base = torch.tensor(0.3, dtype=torch.float64)
+    tangent = torch.tensor(0.2, dtype=torch.float64)
+    x = Series({Fraction(0): Term(base, {}), Fraction(-1, 50): Term(tangent, {})})
+    with pytest.raises(NotImplementedError, match="exact Taylor degree 50 exceeds the directional-JVP budget 12"):
+        smooth(torch.sigmoid, [x], [None], all_orders=True)
+
+
+def test_a_rational_map_rejects_before_circular_interpolation():
+    from tensor_engine.tp.series import smooth
+
+    base = torch.tensor(0.0, dtype=torch.float64)
+    tangent = torch.tensor(1.0, dtype=torch.float64)
+    x = Series({Fraction(0): Term(base, {}), Fraction(-1, 20): Term(tangent, {})})
+    with pytest.raises(NotImplementedError, match="exact Taylor degree 20 exceeds the directional-JVP budget 12"):
+        smooth(lambda value: 1 / (1 - 0.9 * value), [x], [None], all_orders=True)
 
 
 def _mhc(eps: float):
