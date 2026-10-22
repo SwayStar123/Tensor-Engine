@@ -792,16 +792,8 @@ def _sweep_queries(args, calls=None) -> list[tuple[str, tuple]]:
 def test_sweep_query_reuses_recorded_propagation(monkeypatch):
     graph = M.mlp(1, "relu")
     args = _final_evaluation(graph, ADAM, Assumptions())
-    calls = []
-    real = solve._propagate
-
-    def spy(g, scales, ctx, streams, *rest):
-        out = real(g, scales, ctx, streams, *rest)
-        calls.append((scales, ctx, dict(streams), out))
-        return out
-
-    monkeypatch.setattr(solve, "_propagate", spy)
     expected = _sweep_query(args)
+    calls = _record(args, {})
     monkeypatch.setattr(solve, "_evaluated", lambda *unused: pytest.fail("recomputed the recorded sweep"))
     assert _sweep_query(args, calls=calls) == expected
 
@@ -1917,10 +1909,10 @@ def _attribute_supplemental_calls():
     return candidates, tuple(args for _, op in candidates for args in _attribute_rule_args(impl, op))
 
 
-def _build_attribute_encoding_witnesses(kinds=None):
+def _build_attribute_encoding_witnesses():
     from tests.test_rulecheck import MODELLED_KINDS, NOT_MODELLED_UPSTREAM_ATTRIBUTES
 
-    reads = {kind: set() for kind in MODELLED_KINDS if kinds is None or kind in kinds}
+    reads = {kind: set() for kind in MODELLED_KINDS}
     values = {
         "per": ("coordinate", "example"), "normalized": (False, True), "normalize": (False, True),
         "fn": ("identity", "sigmoid"), "norm_kind": ("rms", "l2"),
@@ -2016,9 +2008,7 @@ def _attribute_witness_payload():
     return pickle.dumps(_build_attribute_encoding_witnesses())
 
 
-def _attribute_encoding_witnesses(*, kinds=None):
-    if kinds is not None:
-        return _build_attribute_encoding_witnesses(frozenset(kinds))
+def _attribute_encoding_witnesses():
     return pickle.loads(_attribute_witness_payload())
 
 
@@ -2066,7 +2056,7 @@ def test_slots_attribute_witness_encoding(monkeypatch):
     args = next(_attribute_rule_args(impl, op))
     monkeypatch.setattr(module, "_attribute_corpus", lambda: ({}, [], None, ((args, {}),)))
     monkeypatch.setattr(module, "_attribute_supplemental_calls", lambda: ([], ()))
-    witnesses = _attribute_encoding_witnesses(kinds={"delta_rule"})
+    witnesses = _build_attribute_encoding_witnesses()
     key = ("delta_rule", "slots")
     witness = witnesses[key]
     assert witness[-1] == ["q|k|v|beta|decay", "q|k|v|decay|beta"]
@@ -2116,9 +2106,9 @@ def test_attribute_witness_diagnostic_gap_is_scoped(monkeypatch, dependency):
     monkeypatch.setattr(module, "_attribute_supplemental_calls", lambda: ([], ()))
     if dependency == "upstream":
         with pytest.raises(AssertionError, match="unencoded_diagnostic"):
-            _attribute_encoding_witnesses(kinds={"delta_rule"})
+            _build_attribute_encoding_witnesses()
     else:
-        witnesses = _attribute_encoding_witnesses(kinds={"delta_rule"})
+        witnesses = _build_attribute_encoding_witnesses()
         if dependency == "current":
             assert witnesses[("delta_rule", "fn")][1] is op
         else:
@@ -2164,7 +2154,7 @@ def test_other_owner_helper_attribute_read_fails_encoding_coverage(monkeypatch, 
         return real(op) + stack_start(op.inputs[0]).attrs.get("helper_stack_depth", Mono())
 
     monkeypatch.setattr(depth_read, "sources", sources)
-    witnesses = _attribute_encoding_witnesses(kinds={"depth_read"})
+    witnesses = _build_attribute_encoding_witnesses()
     key = ("depth_read", "helper_stack_depth")
     assert key in witnesses
     args, owner, *_ = witnesses[key]
@@ -2269,7 +2259,7 @@ def test_finite_rank_helper_attribute_read_fails_encoding_coverage(monkeypatch, 
         return cap
 
     monkeypatch.setattr(linear, "_rank", rank)
-    witnesses = _attribute_encoding_witnesses(kinds={"linear"})
+    witnesses = _build_attribute_encoding_witnesses()
     key = ("linear", "helper_finite_rank")
     assert key in witnesses
     args = witnesses[key][0]
@@ -2291,7 +2281,7 @@ def test_init_only_helper_attribute_read_fails_encoding_coverage(monkeypatch, is
         return real(op, assumptions)
 
     monkeypatch.setattr(linear, "_structure", structure)
-    witnesses = _attribute_encoding_witnesses(kinds={"linear"})
+    witnesses = _build_attribute_encoding_witnesses()
     key = ("linear", "helper_init_structure")
     assert key in witnesses
     assert witnesses[key][0][-2].gradient_scale == "init"
@@ -2321,9 +2311,9 @@ def test_helper_only_attribute_read_fails_encoding_coverage(monkeypatch, access,
     monkeypatch.setattr(linear, "_positions", positions)
     if access == "contains":
         with pytest.raises(AssertionError, match="helper_only"):
-            _attribute_encoding_witnesses(kinds={"linear"})
+            _build_attribute_encoding_witnesses()
     else:
-        witnesses = _attribute_encoding_witnesses(kinds={"linear"})
+        witnesses = _build_attribute_encoding_witnesses()
         assert ("linear", "helper_only") in witnesses
         with pytest.raises(AssertionError, match="helper_only"):
             _assert_attribute_encoding(witnesses)
