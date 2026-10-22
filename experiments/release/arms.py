@@ -5,6 +5,7 @@ deviation initialization: fixed std is the common SP baseline, so only the
 table's relative output variance is applied.  Since head dimension is fixed,
 the 1/d versus 1/sqrt(d) attention convention differs only by a constant.
 """
+
 from __future__ import annotations
 
 import copy
@@ -16,7 +17,19 @@ import torch.nn as nn
 
 from experiments.models.deepseek import DeepSeekV41, Dims, MoE
 from experiments.models.llama import Llama
-from tensor_engine import ADAM, MultiplierFree, TrainingScale, Undetermined, derive_for, parameterize, trace
+from tensor_engine import (
+    ADAM,
+    Envelope,
+    MultiplierFree,
+    TrainingScale,
+    Undetermined,
+    UnitInit,
+    derive_for,
+    parameterize,
+    trace,
+)
+
+ROLES = ("in", "hidden", "write", "out", "vector", "other")
 
 
 def _dims(cfg):
@@ -26,9 +39,18 @@ def _dims(cfg):
 def construct(cfg, *, sparse_moe=None):
     torch.manual_seed(cfg.seed)
     if cfg.arch == "llama":
-        return Llama(cfg.width, cfg.depth, cfg.vocab, cfg.seq, cfg.head_dim, cfg.qk_norm)
+        return Llama(
+            cfg.width, cfg.depth, cfg.vocab, cfg.seq, cfg.head_dim, cfg.qk_norm
+        )
     sparse = True if sparse_moe is None else sparse_moe
-    return DeepSeekV41(cfg.width, cfg.depth, cfg.experts, vocab=cfg.vocab, dims=_dims(cfg), sparse_moe=sparse)
+    return DeepSeekV41(
+        cfg.width,
+        cfg.depth,
+        cfg.experts,
+        vocab=cfg.vocab,
+        dims=_dims(cfg),
+        sparse_moe=sparse,
+    )
 
 
 def initialize(cfg, model):
@@ -51,28 +73,54 @@ def initialize(cfg, model):
     widths, depths = _ratios(cfg)
     traced.init_(model, rules, widths, depths)
     traced.apply_multipliers(model, rules, widths, depths, factors=derivation.factors)
-    return {"traced": traced, "derivation": derivation, "rules": rules,
-            "stated": [str(item) for item in derivation.stated]}
+    return {
+        "traced": traced,
+        "derivation": derivation,
+        "rules": rules,
+        "stated": [str(item) for item in derivation.stated],
+    }
 
 
 def make_groups(cfg, model, info):
-    base_lr = 2 ** cfg.log2_lr
+    base_lr = 2**cfg.log2_lr
     if cfg.arm == "sp":
         return _ordinary_groups(cfg, model, base_lr, {})
     if cfg.arm == "mup":
         ntilde = cfg.width / cfg.mup_base_width
-        scales = {name: 1 / ntilde for name, kind in info["mup_shapes"].items()
-                  if kind in {"hidden", "output"}}
+        scales = {
+            name: 1 / ntilde
+            for name, kind in info["mup_shapes"].items()
+            if kind in {"hidden", "output"}
+        }
         return _ordinary_groups(cfg, model, base_lr, scales)
     traced, rules = info["traced"], info["rules"]
     widths, depths = _ratios(cfg)
     # Batch and token ratios use depths until Traced.param_groups accepts general scale axes.
-    groups = traced.param_groups(model, rules, widths, base_lr, cfg.eps, depths,
-                                 base_weight_decay=cfg.weight_decay, base_betas=tuple(cfg.betas))
+    groups = traced.param_groups(
+        model,
+        rules,
+        widths,
+        base_lr,
+        cfg.eps,
+        depths,
+        base_weight_decay=cfg.weight_decay,
+        base_betas=tuple(cfg.betas),
+    )
+    roles = engine_roles(traced, rules)
+    unknown = set(cfg.role_lr) - set(ROLES)
+    if unknown:
+        raise ValueError(f"unknown engine role names: {sorted(unknown)}")
+    for group in groups:
+        role = roles[group["name"]]
+        group["lr"] *= cfg.role_lr.get(role, 1.0)
+        group["role"] = role
     if cfg.engine_hold_betas:
         for group in groups:
             group["betas"] = tuple(cfg.betas)
-    info["groups"] = [{key: value for key, value in group.items() if key != "params"} for group in groups]
+    info["groups"] = [
+        {key: value for key, value in group.items() if key != "params"}
+        for group in groups
+    ]
     return groups
 
 
@@ -85,9 +133,16 @@ def build(cfg):
 def _ordinary_groups(cfg, model, base_lr, lr_scales):
     groups = []
     for name, parameter in model.named_parameters():
-        groups.append({"params": [parameter], "name": name, "lr": base_lr * lr_scales.get(name, 1),
-                       "betas": tuple(cfg.betas), "eps": cfg.eps,
-                       "weight_decay": cfg.weight_decay if parameter.ndim >= 2 else 0.0})
+        groups.append(
+            {
+                "params": [parameter],
+                "name": name,
+                "lr": base_lr * lr_scales.get(name, 1),
+                "betas": tuple(cfg.betas),
+                "eps": cfg.eps,
+                "weight_decay": cfg.weight_decay if parameter.ndim >= 2 else 0.0,
+            }
+        )
     return groups
 
 
@@ -100,12 +155,20 @@ def _width_scaled_shapes(cfg):
     two = dict(two_model.named_parameters())
     result = {}
     for name, parameter in one.items():
-        ratios = [b / a for a, b in zip(parameter.shape[-2:], two[name].shape[-2:])] if parameter.ndim >= 2 else []
+        ratios = (
+            [b / a for a, b in zip(parameter.shape[-2:], two[name].shape[-2:])]
+            if parameter.ndim >= 2
+            else []
+        )
         if ratios == [2, 2]:
             result[name] = "hidden"
         elif ratios == [1, 2]:
             path = name.rsplit(".", 1)[0]
-            result[name] = "input" if isinstance(one_model.get_submodule(path), nn.Embedding) else "output"
+            result[name] = (
+                "input"
+                if isinstance(one_model.get_submodule(path), nn.Embedding)
+                else "output"
+            )
         elif ratios == [2, 1]:
             result[name] = "input"
         else:
@@ -115,6 +178,7 @@ def _width_scaled_shapes(cfg):
 
 def _replace_width(cfg, width):
     from dataclasses import replace
+
     return replace(cfg, width=width)
 
 
@@ -122,42 +186,94 @@ def _ratios(cfg):
     widths = {"width": cfg.width}
     if cfg.arch == "deepseek" and "experts" in cfg.trace_axes:
         widths["experts"] = cfg.experts
-    depths = {"depth": cfg.depth, "batch": cfg.batch_seqs / cfg.reference["batch_seqs"],
-              "tokens": cfg.tokens / cfg.reference["tokens"]}
+    depths = {
+        "depth": cfg.depth,
+        "batch": cfg.batch_seqs / cfg.reference["batch_seqs"],
+        "tokens": cfg.tokens / cfg.reference["tokens"],
+    }
     return widths, depths
 
 
 def _engine(cfg):
-    key = (cfg.arch, tuple(sorted(cfg.dims.items())), cfg.vocab, cfg.seq, cfg.head_dim, cfg.qk_norm,
-           cfg.experts, tuple((name, tuple(values)) for name, values in sorted(cfg.trace_axes.items())))
-    return _cached_engine(key)
+    key = (
+        cfg.arch,
+        tuple(sorted(cfg.dims.items())),
+        cfg.vocab,
+        cfg.seq,
+        cfg.head_dim,
+        cfg.qk_norm,
+        cfg.experts,
+        tuple((name, tuple(values)) for name, values in sorted(cfg.trace_axes.items())),
+    )
+    return _cached_engine(key, cfg.gauge)
 
 
 @lru_cache(maxsize=None)
-def _cached_engine(key):
+def _cached_engine(key, gauge):
     arch, dims_items, vocab, seq, head_dim, qk_norm, experts, axes_items = key
     axes = dict(axes_items)
     example = lambda model: (torch.randint(0, vocab, (2, seq)),)
     if arch == "llama":
-        builder = lambda width, depth: Llama(width, depth, vocab, seq, head_dim, qk_norm)
+        builder = lambda width, depth: Llama(
+            width, depth, vocab, seq, head_dim, qk_norm
+        )
     else:
         dims = Dims(**dict(dims_items))
         if "experts" in axes:
             builder = lambda width, depth, experts: DeepSeekV41(
-                width, depth, experts, vocab=vocab, dims=dims, sparse_moe=False)
+                width, depth, experts, vocab=vocab, dims=dims, sparse_moe=False
+            )
         else:
             builder = lambda width, depth: DeepSeekV41(
-                width, depth, experts, vocab=vocab, dims=dims, sparse_moe=False)
+                width, depth, experts, vocab=vocab, dims=dims, sparse_moe=False
+            )
     traced = trace(builder, example, None, {"idx": "BT"}, axes=axes)
     derivation = derive_for(traced.graph, ADAM)
     if derivation.issues:
         raise RuntimeError(f"engine derivation issues: {derivation.issues}")
-    rules = parameterize(derivation, ADAM, MultiplierFree(), training=TrainingScale.weak_force())
+    gauge_object = MultiplierFree() if gauge == "mup" else UnitInit()
+    rules = parameterize(
+        derivation, ADAM, gauge_object, training=TrainingScale.weak_force()
+    )
     for name, rule in rules.items():
-        for coefficient in ("lr", "eps", "weight_decay", "one_minus_beta1", "one_minus_beta2"):
+        for coefficient in (
+            "lr",
+            "eps",
+            "weight_decay",
+            "one_minus_beta1",
+            "one_minus_beta2",
+        ):
             if isinstance(getattr(rule, coefficient), Undetermined):
                 raise RuntimeError(f"{name}: {coefficient} is undetermined")
     return traced, derivation, rules
+
+
+def engine_roles(traced, rules):
+    """Classify parameters using only graph dimensions and derived rules."""
+    roles = {}
+    for name, rule in rules.items():
+        parameter = traced.graph.params[name]
+        fan_in = parameter.fan_in.get("width") > 0
+        fan_out = parameter.fan_out.get("width") > 0
+        width_dim = any(dim.size.get("width") > 0 for dim in parameter.shape)
+        if not width_dim:
+            role = "other"
+        elif not parameter.is_matrix:
+            role = "vector"
+        elif not fan_in and fan_out:
+            role = "in"
+        elif fan_in and not fan_out:
+            role = "out"
+        elif fan_in and fan_out:
+            if isinstance(rule.lr, Envelope):
+                raise ValueError(
+                    f"{name}: ambiguous role because lr depth exponent is an envelope"
+                )
+            role = "write" if rule.lr.get("depth") < 0 else "hidden"
+        else:
+            raise ValueError(f"{name}: ambiguous role from graph dimensions")
+        roles[name] = role
+    return roles
 
 
 def assert_sparse_matches_dense(model, *_):
@@ -178,17 +294,31 @@ def assert_sparse_matches_dense(model, *_):
         scale = float(dense_out.detach().abs().max())
         if not torch.allclose(dense_out, sparse_out, rtol=0, atol=1e-10 * scale):
             raise RuntimeError(f"{name}: sparse MoE output differs from dense output")
-        for (param_name, left), (_, right) in zip(dense.named_parameters(), sparse.named_parameters()):
+        for (param_name, left), (_, right) in zip(
+            dense.named_parameters(), sparse.named_parameters()
+        ):
             grad_scale = float(left.grad.detach().abs().max())
-            if not torch.allclose(left.grad, right.grad, rtol=0, atol=1e-10 * grad_scale):
-                raise RuntimeError(f"{name}.{param_name}: sparse MoE gradient differs from dense gradient")
+            if not torch.allclose(
+                left.grad, right.grad, rtol=0, atol=1e-10 * grad_scale
+            ):
+                raise RuntimeError(
+                    f"{name}.{param_name}: sparse MoE gradient differs from dense gradient"
+                )
 
 
 def parameter_counts(model):
     total = sum(parameter.numel() for parameter in model.parameters())
-    embedding_parameters = {id(parameter) for module in model.modules() if isinstance(module, nn.Embedding)
-                            for parameter in module.parameters(recurse=False)}
-    embedding = sum(parameter.numel() for parameter in model.parameters() if id(parameter) in embedding_parameters)
+    embedding_parameters = {
+        id(parameter)
+        for module in model.modules()
+        if isinstance(module, nn.Embedding)
+        for parameter in module.parameters(recurse=False)
+    }
+    embedding = sum(
+        parameter.numel()
+        for parameter in model.parameters()
+        if id(parameter) in embedding_parameters
+    )
     return total, total - embedding
 
 
@@ -196,8 +326,11 @@ def flops_per_token(cfg, model):
     _, nonembedding = parameter_counts(model)
     active = nonembedding
     if cfg.arch == "deepseek":
-        routed_total = sum(module.w_gate.numel() + module.w_up.numel() + module.w_down.numel()
-                           for module in model.modules() if isinstance(module, MoE))
+        routed_total = sum(
+            module.w_gate.numel() + module.w_up.numel() + module.w_down.numel()
+            for module in model.modules()
+            if isinstance(module, MoE)
+        )
         active -= routed_total * (1 - 2 / cfg.experts)
     attention = (6 if cfg.arch == "llama" else 42) * cfg.depth * cfg.seq * cfg.width
     return 6 * active + 6 * cfg.vocab * cfg.width + attention

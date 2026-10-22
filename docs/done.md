@@ -1,6 +1,6 @@
 # Done
-- **Release-run harness (2026-10-22).** Added deterministic preprocessing, sweep generation, analysis, and JUPITER
-  launch tooling; it is unvalidated until the ladder's Stage 1.
+- **Release-run harness (2026-10-22).** Added deterministic preprocessing, DCP resume, validation-stage packing and
+  collection, sweep analysis, and JUPITER launch tooling; it is unvalidated until the ladder's Stage 1.
 
 - **P0.5 mHC executed Sinkhorn bounds (2026-10-15, PR #22).** The engine carries simultaneous-axis Sinkhorn copy
   symmetry, derives and exports its inverse-composed-depth epsilon, and uses either that exponent or the

@@ -221,15 +221,16 @@ Starts only after every Stage 2 gate passes and the user gives go.
    tokenize in a one-node CPU booster job with `python -m experiments.release.preprocess tokenize --src
    "$RELEASE_ROOT/source" --out "$RELEASE_ROOT/data" --tokenizer gpt2 --workers 72`; run `python -m
    experiments.release.preprocess verify --data "$RELEASE_ROOT/data"`.
-3. Stage 1 must pass before a sweep: `sbatch --account="$ACCOUNT" experiments/release/slurm/check_env.sbatch`.
-   Generate the benchmark with `python -m experiments.release.sweep --variant small --stage W --phase bench` and
-   submit each list using `sbatch --account="$ACCOUNT" --nodes=N --array=0-(K-1)%M
-   experiments/release/slurm/run.sbatch LIST`. Repeat one two-node submission with `--time=00:20:00
-   --signal=B:USR1@300` to test requeue.
-4. Stage 2 runs `grid`, `extend`, then `seeds` for `W`, `L`, `D`, and `P`, followed by `target` twice (the second call
-   adds target SP seeds) and `parity`; submit every generated list with the command above, then run `python -m
-   experiments.release.analyze --root "$RELEASE_ROOT" --variant small --bench`. Stop unless every Stage 2 gate passes.
-5. After explicit approval, repeat step 4 with `--variant medium` and analyze with `--variant medium`.
+3. Run Stage 1a with `bash experiments/release/slurm/stage1a.sh`, then collect it with `python -m
+   experiments.release.collect --stage 1a --root "$RELEASE_ROOT"`. Run Stage 1b the same way with `stage1b.sh` and
+   `--stage 1b`. The generic packer is `sbatch experiments/release/slurm/pack.sbatch TASKS [TASKS_PER_NODE]`;
+   collectable stages deliberately need one submit command and one collect command.
+4. Stage 2 runs one driver per dependent phase: `grid`, `extend`, and `seeds` for W/L/D/P; `target` twice; `parity`;
+   then exploratory `xglobal`, each ordered `xroles` scan, `xfinal`, both `xtransfer` calls, and conditional `xtarget`.
+   After the final job, run `python -m experiments.release.collect --stage 2 --root "$RELEASE_ROOT"` and stop unless
+   every gate passes.
+5. After explicit approval, run the same phase-driver sequence for MEDIUM, including conditional `xtarget`, and
+   collect with `python -m experiments.release.collect --stage 3 --root "$RELEASE_ROOT"`.
 
 ## Change log
 

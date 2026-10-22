@@ -1,4 +1,5 @@
 """Release trainer.  Invoke as ``python -m experiments.release.train CONFIG``."""
+
 from __future__ import annotations
 
 from contextlib import nullcontext
@@ -15,6 +16,8 @@ import time
 import numpy as np
 import torch
 import torch.distributed as dist
+import torch.distributed.checkpoint as dcp
+from torch.distributed.checkpoint.state_dict import get_state_dict, set_state_dict
 import torch.nn.functional as F
 
 from . import arms
@@ -23,7 +26,11 @@ from .data import Order, Shards
 
 
 def _root():
-    return Path(os.environ.get("RELEASE_ROOT", Path(__file__).parents[2] / "results" / "release"))
+    return Path(
+        os.environ.get(
+            "RELEASE_ROOT", Path(__file__).parents[2] / "results" / "release"
+        )
+    )
 
 
 def _log(path, record):
@@ -47,15 +54,26 @@ def _batch(shards, order, indices, seq, device):
 
 
 @torch.no_grad()
-def _evaluate(model, shards, seq, requested_tokens, device, world):
+def _evaluate(model, shards, seq, requested_tokens, micro_seqs, device, world):
     model.eval()
     count = min(shards.windows(seq), math.ceil(requested_tokens / seq))
     total = torch.zeros(2, dtype=torch.float64, device=device)
-    for index in range(dist.get_rank() if world > 1 else 0, count, world):
-        values = torch.from_numpy(shards.window(index, seq)).to(device)[None]
-        logits = model(values[:, :-1])
-        loss = F.cross_entropy(logits.flatten(0, 1), values[:, 1:].flatten(), reduction="sum")
-        total += torch.tensor((float(loss), seq), dtype=torch.float64, device=device)
+    indices = list(range(dist.get_rank() if world > 1 else 0, count, world))
+    for start in range(0, len(indices), micro_seqs):
+        values = np.stack(
+            [shards.window(index, seq) for index in indices[start : start + micro_seqs]]
+        )
+        values = torch.from_numpy(values).to(device)
+        with torch.autocast(
+            "cuda", dtype=torch.bfloat16, enabled=device.type == "cuda"
+        ):
+            logits = model(values[:, :-1])
+            loss = F.cross_entropy(
+                logits.flatten(0, 1), values[:, 1:].flatten(), reduction="sum"
+            )
+        total += torch.tensor(
+            (float(loss), values.shape[0] * seq), dtype=torch.float64, device=device
+        )
     if world > 1:
         dist.all_reduce(total)
     model.train()
@@ -70,35 +88,59 @@ def _schedule(step, steps, warmup, final):
     return final + (1 - final) * (1 + math.cos(math.pi * progress)) / 2
 
 
-def _save(path, model, optimizer, step, gpu_seconds):
+def _save(path, model, optimizer, step, gpu_seconds, rank, world):
     path.mkdir(parents=True, exist_ok=True)
     target = path / f"step_{step}"
     target.mkdir(exist_ok=True)
-    state = {"model": model.state_dict(), "optimizer": optimizer.state_dict(), "step": step,
-             "gpu_seconds": gpu_seconds, "torch_rng": torch.get_rng_state(), "numpy_rng": np.random.get_state(),
-             "python_rng": random.getstate()}
-    torch.save(state, target / "state.pt")
-    temporary = path / "latest.tmp"
-    temporary.write_text(target.name)
-    os.replace(temporary, path / "latest")
-    for old in path.glob("step_*"):
-        if old != target:
-            for child in old.iterdir():
-                child.unlink()
-            old.rmdir()
+    model_state, optim_state = get_state_dict(model, optimizer)
+    dcp.save({"model": model_state, "optimizer": optim_state}, checkpoint_id=target)
+    rng = {
+        "torch": torch.get_rng_state(),
+        "cuda": torch.cuda.get_rng_state() if torch.cuda.is_available() else None,
+        "numpy": np.random.get_state(),
+        "python": random.getstate(),
+    }
+    torch.save(rng, target / f"rng_{rank}.pt")
+    if world > 1:
+        dist.barrier()
+    if rank == 0:
+        (target / "meta.json").write_text(
+            json.dumps({"step": step, "gpu_seconds": gpu_seconds})
+        )
+        temporary = path / "latest.tmp"
+        temporary.write_text(target.name)
+        os.replace(temporary, path / "latest")
+        import shutil
+
+        for old in path.glob("step_*"):
+            if old != target:
+                shutil.rmtree(old)
+    if world > 1:
+        dist.barrier()
 
 
-def _load(path, model, optimizer):
+def _load(path, model, optimizer, rank):
     latest = path / "latest"
     if not latest.exists():
         return 0, 0.0
-    state = torch.load(path / latest.read_text().strip() / "state.pt", map_location="cpu", weights_only=False)
-    model.load_state_dict(state["model"])
-    optimizer.load_state_dict(state["optimizer"])
-    torch.set_rng_state(state["torch_rng"])
-    np.random.set_state(state["numpy_rng"])
-    random.setstate(state["python_rng"])
-    return state["step"], state["gpu_seconds"]
+    target = path / latest.read_text().strip()
+    model_state, optim_state = get_state_dict(model, optimizer)
+    state = {"model": model_state, "optimizer": optim_state}
+    dcp.load(state, checkpoint_id=target)
+    set_state_dict(
+        model,
+        optimizer,
+        model_state_dict=state["model"],
+        optim_state_dict=state["optimizer"],
+    )
+    rng = torch.load(target / f"rng_{rank}.pt", map_location="cpu", weights_only=False)
+    torch.set_rng_state(rng["torch"])
+    if rng["cuda"] is not None:
+        torch.cuda.set_rng_state(rng["cuda"])
+    np.random.set_state(rng["numpy"])
+    random.setstate(rng["python"])
+    meta = json.loads((target / "meta.json").read_text())
+    return meta["step"], meta["gpu_seconds"]
 
 
 def main(path):
@@ -111,11 +153,24 @@ def main(path):
     if device.type == "cuda":
         torch.cuda.set_device(device)
     if cfg.batch_seqs % (world * cfg.micro_seqs):
-        raise ValueError(f"batch_seqs {cfg.batch_seqs} must divide exactly by world*micro_seqs {world * cfg.micro_seqs}")
+        raise ValueError(
+            f"batch_seqs {cfg.batch_seqs} must divide exactly by world*micro_seqs {world * cfg.micro_seqs}"
+        )
     root = _root()
     run = root / "runs" / cfg.name
     run.mkdir(parents=True, exist_ok=True)
+    if (run / "final.json").exists():
+        return 0
     stop = run / "STOP"
+    signal_stop = False
+
+    def request_stop(_signum, _frame):
+        nonlocal signal_stop
+        signal_stop = True
+
+    import signal
+
+    signal.signal(signal.SIGUSR1, request_stop)
     if rank == 0:
         stop.unlink(missing_ok=True)
         cfg.dump(run / "config.json")
@@ -125,44 +180,94 @@ def main(path):
     train, val, test = (Shards(data_dir, split) for split in ("train", "val", "test"))
     steps = cfg.tokens // (cfg.batch_seqs * cfg.seq)
     if steps * cfg.batch_seqs > train.windows(cfg.seq):
-        raise ValueError(f"run needs {steps * cfg.batch_seqs} windows but only {train.windows(cfg.seq)} exist")
+        raise ValueError(
+            f"run needs {steps * cfg.batch_seqs} windows but only {train.windows(cfg.seq)} exist"
+        )
     order = Order(train.windows(cfg.seq), cfg.seed)
     model = arms.construct(cfg)
     info = arms.initialize(cfg, model)
     if cfg.arch == "deepseek":
         arms.assert_sparse_matches_dense(model)
     model.to(device)
-    if cfg.compile:
-        stacks = model.blocks if cfg.arch == "llama" else list(model.enc) + list(model.dec)
+    stacks = model.blocks if cfg.arch == "llama" else list(model.enc) + list(model.dec)
+    if cfg.act_ckpt:
+        from torch.distributed.algorithms._checkpoint.checkpoint_wrapper import (
+            checkpoint_wrapper,
+        )
+
         for index, block in enumerate(stacks):
-            stacks[index] = torch.compile(block)
+            wrapped = checkpoint_wrapper(block, preserve_rng_state=True)
+            if cfg.arch == "llama":
+                model.blocks[index] = wrapped
+            elif index < len(model.enc):
+                model.enc[index] = wrapped
+            else:
+                model.dec[index - len(model.enc)] = wrapped
+        stacks = (
+            model.blocks if cfg.arch == "llama" else list(model.enc) + list(model.dec)
+        )
+    if cfg.compile:
+        for block in stacks:
+            block.compile()
     if world > 1:
         if cfg.parallel == "fsdp":
-            from torch.distributed._composable.fsdp import MixedPrecisionPolicy, fully_shard
-            stacks = model.blocks if cfg.arch == "llama" else list(model.enc) + list(model.dec)
-            policy = MixedPrecisionPolicy(param_dtype=torch.bfloat16, reduce_dtype=torch.float32)
+            from torch.distributed._composable.fsdp import (
+                MixedPrecisionPolicy,
+                fully_shard,
+            )
+
+            stacks = (
+                model.blocks
+                if cfg.arch == "llama"
+                else list(model.enc) + list(model.dec)
+            )
+            policy = MixedPrecisionPolicy(
+                param_dtype=torch.bfloat16, reduce_dtype=torch.float32
+            )
             for block in stacks:
                 fully_shard(block, mp_policy=policy)
             fully_shard(model, mp_policy=policy)
         else:
-            model = torch.nn.parallel.DistributedDataParallel(model, device_ids=[local] if device.type == "cuda" else None)
-    groups = arms.make_groups(cfg, model, info)
+            model = torch.nn.parallel.DistributedDataParallel(
+                model, device_ids=[local] if device.type == "cuda" else None
+            )
+    group_model = (
+        model.module
+        if isinstance(model, torch.nn.parallel.DistributedDataParallel)
+        else model
+    )
+    groups = arms.make_groups(cfg, group_model, info)
     optimizer = torch.optim.AdamW(groups, fused=device.type == "cuda")
     initial_lrs = [group["lr"] for group in optimizer.param_groups]
-    start_step, elapsed = _load(run / "ckpt", model, optimizer)
+    start_step, elapsed = _load(run / "ckpt", model, optimizer, rank)
     started = time.monotonic()
     log_path = run / "log.jsonl"
     total_params, nonembedding = arms.parameter_counts(model)
     if rank == 0:
         try:
-            commit = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
+            commit = subprocess.check_output(
+                ["git", "rev-parse", "HEAD"], text=True
+            ).strip()
         except (OSError, subprocess.CalledProcessError):
             commit = None
-        _log(log_path, {"kind": "start", "config": cfg.__dict__, "flops_per_token": arms.flops_per_token(cfg, model),
-                        "params": total_params, "nonembedding_params": nonembedding, "git_commit": commit,
-                        "torch": torch.__version__, "cuda": torch.version.cuda, "world": world,
-                        "engine": {key: info[key] for key in ("stated", "groups") if key in info},
-                        "resumed_from": start_step or None})
+        _log(
+            log_path,
+            {
+                "kind": "start",
+                "config": cfg.__dict__,
+                "flops_per_token": arms.flops_per_token(cfg, model),
+                "params": total_params,
+                "nonembedding_params": nonembedding,
+                "git_commit": commit,
+                "torch": torch.__version__,
+                "cuda": torch.version.cuda,
+                "world": world,
+                "engine": {
+                    key: info[key] for key in ("stated", "groups") if key in info
+                },
+                "resumed_from": start_step or None,
+            },
+        )
     accumulation = cfg.batch_seqs // (world * cfg.micro_seqs)
     diverged = None
     last_ckpt = time.monotonic()
@@ -173,13 +278,24 @@ def main(path):
         optimizer.zero_grad(set_to_none=True)
         indices = order.global_batch(step, cfg.batch_seqs)
         local_indices = Order.rank_slice(indices, rank, world)
-        digest = lambda values: hashlib.sha256(np.asarray(values, dtype="<i8").tobytes()).hexdigest()  # noqa: E731
+        digest = lambda values: hashlib.sha256(
+            np.asarray(values, dtype="<i8").tobytes()
+        ).hexdigest()  # noqa: E731
         losses = []
         for micro in range(accumulation):
-            part = local_indices[micro * cfg.micro_seqs:(micro + 1) * cfg.micro_seqs]
+            part = local_indices[micro * cfg.micro_seqs : (micro + 1) * cfg.micro_seqs]
             inputs, targets = _batch(train, order, part, cfg.seq, device)
-            sync = model.no_sync() if world > 1 and cfg.parallel == "ddp" and micro + 1 < accumulation else nullcontext()
-            with sync, torch.autocast("cuda", dtype=torch.bfloat16, enabled=device.type == "cuda"):
+            sync = (
+                model.no_sync()
+                if world > 1 and cfg.parallel == "ddp" and micro + 1 < accumulation
+                else nullcontext()
+            )
+            with (
+                sync,
+                torch.autocast(
+                    "cuda", dtype=torch.bfloat16, enabled=device.type == "cuda"
+                ),
+            ):
                 logits = model(inputs)
                 loss = F.cross_entropy(logits.flatten(0, 1), targets.flatten())
             (loss / accumulation).backward()
@@ -191,61 +307,157 @@ def main(path):
         if not torch.isfinite(mean_loss):
             diverged = step
             break
-        grad_norm = torch.nn.utils.clip_grad_norm_(model.parameters(), cfg.clip if cfg.clip is not None else float("inf"))
+        grad_norm = torch.nn.utils.clip_grad_norm_(
+            model.parameters(), cfg.clip if cfg.clip is not None else float("inf")
+        )
         optimizer.step()
         now = time.monotonic()
         if cfg.eval_every and (step + 1) % cfg.eval_every == 0:
-            val_loss, val_tokens = _evaluate(model, val, cfg.seq, cfg.eval_tokens, device, world)
+            val_loss, val_tokens = _evaluate(
+                model, val, cfg.seq, cfg.eval_tokens, cfg.micro_seqs, device, world
+            )
             if rank == 0:
-                _log(log_path, {"kind": "eval", "step": step + 1, "split": "val",
-                                "loss": val_loss, "tokens": val_tokens})
+                _log(
+                    log_path,
+                    {
+                        "kind": "eval",
+                        "step": step + 1,
+                        "split": "val",
+                        "loss": val_loss,
+                        "tokens": val_tokens,
+                    },
+                )
         if rank == 0 and (step % 10 == 0 or step + 1 == steps):
             seconds = now - started
-            _log(log_path, {"kind": "train", "step": step + 1, "tokens": (step + 1) * cfg.batch_seqs * cfg.seq,
-                            "loss": float(mean_loss), "lr_scale": scale, "grad_norm": float(grad_norm),
-                            "clipped": cfg.clip is not None and float(grad_norm) > cfg.clip, "seconds": seconds,
-                            "tokens_per_s": (step + 1 - start_step) * cfg.batch_seqs * cfg.seq / seconds})
+            _log(
+                log_path,
+                {
+                    "kind": "train",
+                    "step": step + 1,
+                    "tokens": (step + 1) * cfg.batch_seqs * cfg.seq,
+                    "loss": float(mean_loss),
+                    "lr_scale": scale,
+                    "grad_norm": float(grad_norm),
+                    "clipped": cfg.clip is not None and float(grad_norm) > cfg.clip,
+                    "seconds": seconds,
+                    "tokens_per_s": (step + 1 - start_step)
+                    * cfg.batch_seqs
+                    * cfg.seq
+                    / seconds,
+                },
+            )
         if rank == 0 and step < 3:
-            expected = [digest(Order.rank_slice(indices, r, world)) for r in range(world)]
+            expected = [
+                digest(Order.rank_slice(indices, r, world)) for r in range(world)
+            ]
             gathered = [None] * world
             if world > 1:
                 dist.gather_object(digest(local_indices), gathered, dst=0)
             else:
                 gathered = [digest(local_indices)]
             if gathered != expected:
-                raise RuntimeError(f"data order mismatch at step {step}: {gathered} != {expected}")
-            _log(log_path, {"kind": "data", "step": step, "ranks": gathered, "expected": expected})
+                raise RuntimeError(
+                    f"data order mismatch at step {step}: {gathered} != {expected}"
+                )
+            _log(
+                log_path,
+                {"kind": "data", "step": step, "ranks": gathered, "expected": expected},
+            )
         elif world > 1 and step < 3:
             dist.gather_object(digest(local_indices), None, dst=0)
-        should_stop = torch.tensor(stop.exists() if rank == 0 else False, device=device)
+        requested = (
+            (stop.exists() or signal_stop or cfg.stop_at_step == step + 1)
+            if rank == 0
+            else False
+        )
+        timed = (
+            cfg.ckpt_minutes > 0 and (now - last_ckpt) >= cfg.ckpt_minutes * 60
+            if rank == 0
+            else False
+        )
+        decision = 2 if requested else 1 if timed else 0
+        should_stop = torch.tensor(decision, device=device)
         if world > 1:
             dist.all_reduce(should_stop, op=dist.ReduceOp.MAX)
-        timed = cfg.ckpt_minutes > 0 and (now - last_ckpt) >= cfg.ckpt_minutes * 60
-        if should_stop or timed:
+        decision = int(should_stop)
+        if decision:
             gpu_seconds = elapsed + (now - started) * world
-            _save(run / "ckpt", model, optimizer, step + 1, gpu_seconds)
+            _save(run / "ckpt", model, optimizer, step + 1, gpu_seconds, rank, world)
             if rank == 0:
-                _log(log_path, {"kind": "ckpt", "step": step + 1, "reason": "stop" if should_stop else "timer"})
-            if should_stop:
+                _log(
+                    log_path,
+                    {
+                        "kind": "ckpt",
+                        "step": step + 1,
+                        "reason": "stop" if decision == 2 else "timer",
+                    },
+                )
+            if decision == 2:
                 return 3
             last_ckpt = now
     gpu_seconds = elapsed + (time.monotonic() - started) * world
     if diverged is None:
-        _save(run / "ckpt", model, optimizer, steps, gpu_seconds)
-        val_loss, val_tokens = _evaluate(model, val, cfg.seq, cfg.final_eval_tokens, device, world)
-        test_loss, test_tokens = _evaluate(model, test, cfg.seq, cfg.final_eval_tokens, device, world)
+        _save(run / "ckpt", model, optimizer, steps, gpu_seconds, rank, world)
+        val_loss, val_tokens = _evaluate(
+            model, val, cfg.seq, cfg.final_eval_tokens, cfg.micro_seqs, device, world
+        )
+        test_loss, test_tokens = _evaluate(
+            model, test, cfg.seq, cfg.final_eval_tokens, cfg.micro_seqs, device, world
+        )
         if rank == 0:
             _log(log_path, {"kind": "ckpt", "step": steps, "reason": "final"})
-            _log(log_path, {"kind": "eval", "step": steps, "split": "val", "loss": val_loss, "tokens": val_tokens})
-            _log(log_path, {"kind": "eval", "step": steps, "split": "test", "loss": test_loss, "tokens": test_tokens})
+            _log(
+                log_path,
+                {
+                    "kind": "eval",
+                    "step": steps,
+                    "split": "val",
+                    "loss": val_loss,
+                    "tokens": val_tokens,
+                },
+            )
+            _log(
+                log_path,
+                {
+                    "kind": "eval",
+                    "step": steps,
+                    "split": "test",
+                    "loss": test_loss,
+                    "tokens": test_tokens,
+                },
+            )
     else:
         val_loss = test_loss = None
     if rank == 0:
-        final = {key: getattr(cfg, key) for key in
-                 ("name", "stage", "arch", "arm", "width", "depth", "experts", "log2_lr", "seed", "batch_seqs", "tokens")}
-        final.update(steps=steps, params=total_params, nonembedding_params=nonembedding, val_loss=val_loss,
-                     test_loss=test_loss, diverged=diverged, gpu_seconds=gpu_seconds, finished=True)
-        (run / "final.json").write_text(json.dumps(final, indent=2, sort_keys=True) + "\n")
+        final = {
+            key: getattr(cfg, key)
+            for key in (
+                "name",
+                "stage",
+                "arch",
+                "arm",
+                "width",
+                "depth",
+                "experts",
+                "log2_lr",
+                "seed",
+                "batch_seqs",
+                "tokens",
+            )
+        }
+        final.update(
+            steps=steps,
+            params=total_params,
+            nonembedding_params=nonembedding,
+            val_loss=val_loss,
+            test_loss=test_loss,
+            diverged=diverged,
+            gpu_seconds=gpu_seconds,
+            finished=True,
+        )
+        (run / "final.json").write_text(
+            json.dumps(final, indent=2, sort_keys=True) + "\n"
+        )
     return 0
 
 

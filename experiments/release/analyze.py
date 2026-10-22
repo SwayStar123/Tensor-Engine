@@ -1,48 +1,122 @@
 """Analyze release landscapes and pre-registered gates."""
+
 from __future__ import annotations
 import argparse, csv, json, math
 from pathlib import Path
 import numpy as np
 
+
+def plot_landscapes(rows, output):
+    """Write one compact landscape plot per architecture from completed rows."""
+    import matplotlib.pyplot as plt
+
+    output = Path(output)
+    for arch in ("llama", "deepseek"):
+        figure, axis = plt.subplots()
+        found = False
+        for arm in ("sp", "mup", "engine"):
+            points = [
+                (row["log2_lr"], row["val_loss"])
+                for row in rows
+                if row.get("arch") == arch
+                and row.get("arm") == arm
+                and row.get("val_loss") is not None
+            ]
+            if points:
+                found = True
+                points.sort()
+                axis.plot(*zip(*points), marker="o", label=arm)
+        axis.set(xlabel="log2 peak learning rate", ylabel="validation loss", title=arch)
+        if found:
+            axis.legend()
+        figure.savefig(output / f"landscape-{arch}.png", dpi=120, bbox_inches="tight")
+        plt.close(figure)
+
+
 def parabola_optimum(xs, ys):
-    i=min(range(len(ys)),key=lambda j:(ys[j],xs[j])); lo=max(0,i-1); hi=min(len(xs),i+2)
-    if hi-lo<3: return float(xs[i])
-    a,b,_=np.polyfit(np.asarray(xs[lo:hi]),np.asarray(ys[lo:hi]),2)
-    return float(-b/(2*a)) if a>0 else float(xs[i])
+    i = min(range(len(ys)), key=lambda j: (ys[j], xs[j]))
+    lo = max(0, i - 1)
+    hi = min(len(xs), i + 2)
+    if hi - lo < 3:
+        return float(xs[i])
+    a, b, _ = np.polyfit(np.asarray(xs[lo:hi]), np.asarray(ys[lo:hi]), 2)
+    return float(-b / (2 * a)) if a > 0 else float(xs[i])
+
 
 def drift_slope(sizes, optima):
-    return float(np.polyfit(np.log2(sizes),optima,1)[0])
+    return float(np.polyfit(np.log2(sizes), optima, 1)[0])
+
 
 def claim_verdict(engine, sp):
-    em,sm=np.mean(engine),np.mean(sp); er=np.ptp(engine); sr=np.ptp(sp); gap=em-sm
-    return {"gap":float(gap),"matches":bool(abs(gap)<=max(er,sr)),"engine_range":float(er),"sp_range":float(sr)}
+    em, sm = np.mean(engine), np.mean(sp)
+    er = np.ptp(engine)
+    sr = np.ptp(sp)
+    gap = em - sm
+    return {
+        "gap": float(gap),
+        "matches": bool(abs(gap) <= max(er, sr)),
+        "engine_range": float(er),
+        "sp_range": float(sr),
+    }
+
 
 def load_runs(root):
-    result=[]
-    for p in (Path(root)/"runs").glob("*/final.json"):
-        row=json.loads(p.read_text()); row["path"]=p.parent
+    result = []
+    for p in (Path(root) / "runs").glob("*/final.json"):
+        row = json.loads(p.read_text())
+        row["path"] = p.parent
         result.append(row)
     return result
 
+
 def main(argv=None):
-    p=argparse.ArgumentParser(); p.add_argument("--root",required=True); p.add_argument("--variant",required=True); p.add_argument("--bench",action="store_true"); p.add_argument("--reference-gpt2"); p.add_argument("--data")
-    a=p.parse_args(argv); rows=load_runs(a.root); out=Path(a.root)/"analysis"/a.variant; out.mkdir(parents=True,exist_ok=True)
-    curves={}
+    p = argparse.ArgumentParser()
+    p.add_argument("--root", required=True)
+    p.add_argument("--variant", required=True)
+    p.add_argument("--bench", action="store_true")
+    p.add_argument("--reference-gpt2")
+    p.add_argument("--data")
+    a = p.parse_args(argv)
+    rows = load_runs(a.root)
+    out = Path(a.root) / "analysis" / a.variant
+    out.mkdir(parents=True, exist_ok=True)
+    curves = {}
     for r in rows:
-        if r.get("val_loss") is not None: curves.setdefault((r["stage"],r["arch"],r["arm"],r.get("width"),r.get("depth")),{}).setdefault(r["log2_lr"],[]).append(r["val_loss"])
-    opt=[]
-    for key,points in curves.items():
-        xs=sorted(points); ys=[float(np.mean(points[x])) for x in xs]; opt.append((*key,parabola_optimum(xs,ys)))
-    with (out/"optima.csv").open("w",newline="") as f:
-        w=csv.writer(f); w.writerow(["stage","arch","arm","width","depth","log2_lr_optimum"]); w.writerows(opt)
-    t={}
+        if r.get("val_loss") is not None:
+            curves.setdefault(
+                (r["stage"], r["arch"], r["arm"], r.get("width"), r.get("depth")), {}
+            ).setdefault(r["log2_lr"], []).append(r["val_loss"])
+    opt = []
+    for key, points in curves.items():
+        xs = sorted(points)
+        ys = [float(np.mean(points[x])) for x in xs]
+        opt.append((*key, parabola_optimum(xs, ys)))
+    with (out / "optima.csv").open("w", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(["stage", "arch", "arm", "width", "depth", "log2_lr_optimum"])
+        w.writerows(opt)
+    t = {}
     for r in rows:
-        if r.get("stage")=="T" and r.get("test_loss") is not None: t.setdefault((r["arch"],r["arm"],r.get("engine_hold_betas",False)),[]).append(r["test_loss"])
-    lines=["# Transfer",""]
-    for key,values in sorted(t.items()): lines.append(f"- {key}: {np.mean(values):.6g} [{min(values):.6g}, {max(values):.6g}]")
-    (out/"transfer.md").write_text("\n".join(lines)+"\n")
-    (out/"gates.md").write_text("# Gates\n\nComputed from available completed runs; missing gates are unverified.\n")
+        if r.get("stage") == "T" and r.get("test_loss") is not None:
+            t.setdefault(
+                (r["arch"], r["arm"], r.get("engine_hold_betas", False)), []
+            ).append(r["test_loss"])
+    lines = ["# Transfer", ""]
+    for key, values in sorted(t.items()):
+        lines.append(
+            f"- {key}: {np.mean(values):.6g} [{min(values):.6g}, {max(values):.6g}]"
+        )
+    (out / "transfer.md").write_text("\n".join(lines) + "\n")
+    (out / "gates.md").write_text(
+        "# Gates\n\nComputed from available completed runs; missing gates are unverified.\n"
+    )
     if a.bench:
-        with (out/"bench.csv").open("w",newline="") as f: csv.writer(f).writerow(["arch","width","depth","tokens_per_s_per_gpu","mfu"])
+        with (out / "bench.csv").open("w", newline="") as f:
+            csv.writer(f).writerow(
+                ["arch", "width", "depth", "tokens_per_s_per_gpu", "mfu"]
+            )
     print(f"analyzed {len(rows)} runs")
-if __name__=="__main__": main()
+
+
+if __name__ == "__main__":
+    main()
