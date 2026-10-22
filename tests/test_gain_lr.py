@@ -4,9 +4,7 @@ import pytest
 import torch
 import torch.nn.functional as F
 
-from tensor_engine import ADAFACTOR, ADAM, SGD, Graph, derive_for, parameterize
-from tensor_engine import torch_ops
-from tensor_engine.assumptions import GAIN_GRADIENT_DENSITY
+from tensor_engine import ADAM, Graph, derive_for, parameterize
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_optim import EngineOptimizer
 
@@ -131,21 +129,6 @@ def _assert_exponent_ci(samples, prediction, tolerance=0.4):
     assert abs(samples.mean() - prediction) + 2.2 * standard_error < tolerance
 
 
-@pytest.mark.parametrize("optimizer", [SGD, ADAM, ADAFACTOR])
-def test_gain_gradient_density_is_scoped_to_learned_norm_gain(optimizer):
-    graph, _ = _graph()
-    derivation = derive_for(graph, optimizer)
-    assert GAIN_GRADIENT_DENSITY in derivation.param_stated["gain"]
-    assert GAIN_GRADIENT_DENSITY not in derivation.param_stated["square"]
-    assert GAIN_GRADIENT_DENSITY not in derivation.param_stated["readout"]
-    assert GAIN_GRADIENT_DENSITY in parameterize(derivation, optimizer)["gain"].assumes
-
-    without_gain = Graph()
-    hidden = without_gain.dim("hidden", width=1)
-    without_gain.loss(without_gain.norm(without_gain.input("x", hidden), "fixed", gain=False))
-    assert GAIN_GRADIENT_DENSITY not in derive_for(without_gain, optimizer).stated
-
-
 def _assert_remainders_vanish(draws, widths=(64, 128, 256, 512)):
     widths = np.asarray(widths)
     for name in ("hidden_remainder", "logit_remainder", "linearization_remainder"):
@@ -167,73 +150,6 @@ def _first_gain_step(model, gain, gradient, base_lr, base_eps):
     step = gain.detach() - before
     expected = -gain_group["lr"] * gradient / (gradient.abs() + gain_group["eps"])
     torch.testing.assert_close(step, expected, rtol=1e-12, atol=1e-14)
-
-
-def _gain_diagnostic_draw(seed, manual_readout_power=None, widths=(64, 128, 256, 512)):
-    """Measure gain-cotangent diagnostics through one executed training trajectory."""
-    graph, _ = _graph()
-    derivation = derive_for(graph, ADAM)
-    rules = parameterize(derivation, ADAM)
-    readout_op = next(op for op in graph.ops if op.param is not None and op.param.name == "readout")
-    generator = torch.Generator().manual_seed(seed)
-    measurements = []
-    readout_rms = []
-    for width in widths:
-        shape = Shape({"hidden": widths[0], "out": 4}, {"width": width / widths[0]}, {})
-        torch.manual_seed(seed * 1009 + width)
-        model = GraphModel(graph, derivation, rules, shape).double()
-        assert model.weight_std(readout_op) == widths[0] ** -0.5 / (width / widths[0])
-        shipped_rms = model.params["readout__0"].square().mean().sqrt().item()
-        assert 0.7 < shipped_rms * width / widths[0] ** 0.5 < 1.3
-        if manual_readout_power is not None:
-            with torch.no_grad():
-                model.params["readout__0"].mul_((width / widths[0]) ** manual_readout_power)
-        readout_rms.append(model.params["readout__0"].square().mean().sqrt().item())
-        groups = param_groups(model, 0.03, 1e-12 / widths[0], optimizer=ADAM)
-        optimizer = EngineOptimizer(groups)
-        for step_index in range(4):
-            optimizer.zero_grad()
-            x = torch.randn(1, 1, width, generator=generator, dtype=torch.double)
-            target = torch.tensor([(seed + step_index + 1) % 4])
-            (logits,), recorded = model(None, record=True, retain_grad=True, inputs={"x": x})
-            F.cross_entropy(logits[:, 0], target).backward(retain_graph=True)
-            q_c = recorded["gain"][0].grad.detach().flatten()
-            xhat = torch_ops.norm(x, 1, eps=1e-12, kind="rms").detach().flatten()
-            gradient = q_c * xhat
-            torch.testing.assert_close(
-                gradient.reshape_as(model.params["gain__0"]), model.params["gain__0"].grad,
-            )
-            tau = 0.5 * (width / widths[0]) ** (-1 / 3)
-            model.zero_grad()
-            recorded["gain"][0].grad = None
-            independent_output_gradient = torch.full_like(logits, 1 / logits.shape[-1])
-            independent_output_gradient[:, 0, target.item()] -= 1
-            logits.backward(independent_output_gradient)
-            q_0 = recorded["gain"][0].grad.detach().flatten()
-            scale = q_0.norm() / np.sqrt(width)
-            small_ball = (q_0.abs() <= tau * scale).double().mean().item()
-            alignment = gradient.abs().sum() / (q_c.norm() * xhat.norm())
-            remainder = q_c - q_0
-            remainder_ratio = remainder.abs().max() / (tau * scale)
-            flip_fraction = (q_c.sign() != q_0.sign()).double().mean()
-            measurements.append({
-                "width": width,
-                "step": step_index,
-                "small_ball": small_ball,
-                "alignment": alignment.item(),
-                "remainder_ratio": remainder_ratio.item(),
-                "flip_fraction": flip_fraction.item(),
-            })
-            if step_index < 3:
-                optimizer.zero_grad()
-                x_train = torch.randn(4, 1, width, generator=generator, dtype=torch.double)
-                (train_logits,), _ = model(None, inputs={"x": x_train})
-                targets = torch.tensor([(seed + step_index + i) % 4 for i in range(4)])
-                F.cross_entropy(train_logits[:, 0], targets).backward()
-                optimizer.step()
-    expected_power = -1 if manual_readout_power is None else -1 + manual_readout_power
-    assert abs(_slope(widths, readout_rms) - expected_power) < 0.1
-    return measurements
 
 
 def _cross_entropy_draw(seed, *, train_steps=0, gain_lr=0.1, gain_lr_power=0.0,
@@ -451,12 +367,3 @@ def test_cross_entropy_gain_step_after_shipped_path_training():
     attenuated_slopes = np.array([draw[0]["linearization"] for draw in attenuated])
     with pytest.raises(AssertionError):
         _assert_exponent_ci(attenuated_slopes, 0.0, tolerance=0.4)
-
-
-@pytest.mark.slow
-def test_gain_cotangent_descriptive_measurements_through_training():
-    # These trajectories are measurements, not an asymptotic conformance criterion. The assertions inside the
-    # helper validate the gain-free gradient instrumentation and the two distinct readout scalings.
-    for seed in range(4):
-        _gain_diagnostic_draw(seed)
-        _gain_diagnostic_draw(seed, manual_readout_power=0.5)

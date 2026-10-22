@@ -4,8 +4,6 @@ Results the engine and its validation produced beyond reproducing published rule
 index of the dated entries. **The full entries are in [`findings_log.md`](findings_log.md)**, newest first and kept
 verbatim. When code, docs or todo items cite "findings <date> '<title>'", that title is listed in the index below.
 
-- [Gain probe is descriptive and its second scaling is manual](findings_log.md#2026-10-22--gain-probe-is-descriptive-and-its-second-scaling-is-manual)
-
 - [Moment-candidate boundaries and transform-declared laws remain undetermined](findings_log.md#2026-10-15--moment-candidate-boundaries-and-transform-declared-laws-remain-undetermined)
 - [Constant decay horizon is conditionally final-loss optimal only at spectral matching](findings_log.md#2026-10-15--constant-decay-horizon-is-conditionally-final-loss-optimal-only-at-spectral-matching)
 - [Fixed-filter response remains a stated law](findings_log.md#2026-10-15--fixed-filter-response-remains-a-stated-law)
@@ -173,7 +171,7 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 - [Open conflict: Power Lines' AdamW timescale shrinks with tokens per parameter; the engine holds it fixed](findings_log.md#2026-10-06--open-conflict-power-lines-adamw-timescale-shrinks-with-tokens-per-parameter-the-engine-holds-it-fixed)
 - [PR #4 review corrections: shared parameters, explicit laws and theory-only constants](findings_log.md#2026-10-06--pr-4-review-corrections-shared-parameters-explicit-laws-and-theory-only-constants)
 
-## Current beliefs (summary; updated 2026-10-22)
+## Current beliefs (summary; updated 2026-10-15)
 
 Direct operand reads are classified from attained forward and change alternatives; mHC's Sinkhorn read is unknown
 (neither vanishing nor attained) under the copy-deviation rules ([findings_log](findings_log.md#2026-10-16--mhc-sinkhorn-reads-are-unknown-under-the-copy-deviation-rules)).
@@ -268,9 +266,7 @@ A generic sufficient batch criterion and every-finite-step `B = 1` positivity ar
 The constant Adam gain lr survives initialized cross-entropy: the proved sign-flip bound is $O_p(n^{-1/3})$ and the
 induced hidden/logit/linearization error is $O_p(\eta n^{-1/6}\sqrt{\log n})$.  The trained-weight case remains open;
 finite-step operator and rank bounds do not control the adaptive cotangent alignment needed for its sign pattern.
-At widths 64--512, a CPU probe records the shipped readout trajectory and a manually rescaled trajectory at Adam steps
-zero through three. These measurements are descriptive: they do not establish the trained-cotangent premise, an
-asymptotic trend, or optimizer conformance.
+Three reset-moment Adam steps are finite-width evidence only.
 
 
 First-step coefficients reject reshape selections until sparse gradient moments are supported.

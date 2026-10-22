@@ -12,9 +12,8 @@ $$n^{-1}\#\{i:|(q_0)_i|\leq \tau_n s_n\}\to0,\qquad
 and the actual remainder satisfies
 $\|e\|_\infty\leq\tau_n s_n$. These statements may be conditional on the training data. They must
 hold at each of the finitely many steps in question; they are not consequences of bounded operator size or rank.
-The engine states only the intrinsic consequence
-$\|g\|_1\geq c\sqrt n\|g\|_2$ as `gain gradient density`; this reference-cotangent decomposition remains a proof
-strategy rather than an exported premise.
+The engine does not state this premise: an engine-checkable form needs the graph IR to identify the
+reference cotangent and its remainder.
 
 ## Conditional implication
 
