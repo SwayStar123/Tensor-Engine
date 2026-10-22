@@ -42,7 +42,11 @@ def test_claims_registered():
 def _derive(alpha: str, gain: bool):
     scale, iio = ALPHAS[alpha]
     d = derive_for(M.prenorm_mlp_stack(scale, gain=gain, final_gain=gain), ADAM, Assumptions(), init_independent_of=iio)
-    assert d.issues == []
+    if alpha == "1/2":
+        assert d.issues == ["unmet stated desiderata on depth=1: the stated desiderata conflict with stability "
+                            "(no stable parameterization exists: HiGHS Infeasible; stability and desiderata constraints are infeasible)"]
+    else:
+        assert d.issues == []
     return d
 
 

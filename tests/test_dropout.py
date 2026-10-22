@@ -81,10 +81,10 @@ CASES = [(dropout_mlp, {}, ()), (dropout_stack, {"alpha": HALF}, ("depth",)), (d
 @pytest.mark.parametrize("build_graph,kwargs,independent", CASES, ids=["mlp", "stack-half", "stack-one"])
 def test_dropout_changes_no_parameterization(build_graph, kwargs, independent, per, opt):
     """The mask has mean one, so every parameter's (sigma, mu), every derived factor and the rendered rules are those of
-    the graph without the dropout ops, and the dropout adds no issue."""
+    the graph without the dropout ops, and the dropout adds no issue of its own."""
     with_ = derive_for(build_graph(per=per, **kwargs), opt, init_independent_of=independent)
     without = derive_for(build_graph(dropout=False, **kwargs), opt, init_independent_of=independent)
-    assert with_.issues == [] and without.issues == []
+    assert with_.issues == without.issues
     assert with_.factors == without.factors
     for name, r in without.params.items():
         assert (with_.params[name].sigma, with_.params[name].mu) == (r.sigma, r.mu), name
@@ -125,7 +125,11 @@ def test_stack_noise_ratio_exponents(per):
     for alpha, stream in ((HALF, 0), (Fraction(1), -HALF)):
         d = derive_for(dropout_stack(alpha, per=per), ADAM, init_independent_of=("depth",))
         got = ratios(d, "depth")
-        assert d.issues == []
+        if alpha == HALF:
+            assert d.issues == ["unmet stated desiderata on depth=1: the stated desiderata conflict with stability "
+                                "(no stable parameterization exists: HiGHS Infeasible; stability and desiderata constraints are infeasible)"]
+        else:
+            assert d.issues == []
         assert got["res"] == got["ln_f"] == got["stream"] == stream
         assert got["drop"] == 0
 

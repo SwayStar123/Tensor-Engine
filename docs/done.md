@@ -1,4 +1,8 @@
 # Done
+- **P0.1 normalised-stream half-depth scores (2026-10-22).** At branch scale L^-1/2, unit Q/K gains are stable but
+  leave the attention path lazy, so the linearised score is not a gain gauge; failed desideratum solves now report their
+  stability conflict.
+
 - **P0.5 mHC executed Sinkhorn bounds (2026-10-15, PR #22).** The engine carries simultaneous-axis Sinkhorn copy
   symmetry, derives and exports its inverse-composed-depth epsilon, and uses either that exponent or the
   width-constant positive-epsilon exponent in fixed-size copy propagation while rejecting conflicting consumers. Lean

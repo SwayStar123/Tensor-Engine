@@ -36,7 +36,9 @@ def test_a_pretrained_multiplier_is_pinned_to_the_pretraining_derivation():
     loose = derive_for(stack(pin=False), ADAM, init=init)
     assert loose.factors["res"] == n(depth=-1, width="-1/2")                       # the base's function moved
     pinned = derive_for(stack(pin=True), ADAM, init=init)
-    assert pinned.factors["res"] == n(depth=-1) and pinned.issues == []
+    assert pinned.factors["res"] == n(depth=-1)
+    assert pinned.issues == ["unmet stated desiderata on width=1: the stated desiderata conflict with stability "
+                             "(no stable parameterization exists: HiGHS Infeasible; stability and desiderata constraints are infeasible)"]
     assert pinned.params["W_up_B"].mu == n(width="-1/2")                           # laziness instead
 
 
