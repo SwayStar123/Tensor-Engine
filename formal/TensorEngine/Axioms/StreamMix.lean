@@ -28,5 +28,7 @@ namespace TensorEngine
 #print axioms hyper_depth_bound_scaling_holds
 #print axioms sinkhorn_normalization_derivative_lower
 #print axioms sinkhorn_normalization_derivative_lower_witness
+#print axioms sinkhorn_normalization_vjp_lower
+#print axioms sinkhorn_normalization_vjp_lower_witness
 
 end TensorEngine

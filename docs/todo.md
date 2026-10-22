@@ -577,8 +577,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        **Regime reads:** enforce norm init reads; represent composite residual and `depth_read` gains; improve
        attained-change provenance; certify non-vanishing verdicts against C0-C7 (unverified external note
        external/2026-10-16b). The four mHC Sinkhorn reads per DeepSeek V4 / V4.1 replica remain `unknown`: compose
-       `sinkhorn_normalization_derivative_lower` through the executed alternating row/column normalizations while
-       tracking the exact row-logit gauge and positive-epsilon column-gauge defect, then prove the executed `base_res`
+       `sinkhorn_normalization_vjp_lower` through the executed alternating row/column normalizations (each positive-epsilon
+       step now has the explicit lower factor `ymin * defect`) while tracking the exact row-logit gauge, then prove the executed `base_res`
        logit gradient is nonzero at Theta(1) scale. First-step pairing then puts its update outside the row-gauge
        kernel. The current assumptions do not provide that gradient lower bound.
     2. **Conformance on the user's module: done.** See `docs/done.md`; fused attention intermediates remain

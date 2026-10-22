@@ -152,6 +152,20 @@ def test_sinkhorn_step_derivative():
     assert (y * (w - m)).pow(2).sum() <= ymax ** 2 * 2 * (1 + n * ymax) * w.pow(2).sum()
 
 
+def test_positive_eps_normalization_vjp_lower_bound():
+    """The proved factor is positive on every cotangent, including the constant direction eps restores."""
+    torch.manual_seed(404)
+    for n in (2, 5, 9):
+        x = torch.rand(n, dtype=DT) + 0.1
+        eps = 0.03
+        y = x / (x.sum() + eps)
+        delta = 1 - y.sum()
+        for g in (torch.ones(n, dtype=DT), torch.randn(n, dtype=DT)):
+            vjp = y * (g - (y * g).sum())
+            lower = y.min() * delta * torch.linalg.vector_norm(g)
+            assert torch.linalg.vector_norm(vjp) >= lower
+
+
 @pytest.mark.parametrize("iters", (1, 3, 20))
 def test_executed_sinkhorn_jacobian_is_nondegenerate_on_doubly_centered_logits(iters):
     """Numerically probe the unresolved composed lower bound on the executed operation."""

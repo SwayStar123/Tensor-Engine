@@ -137,7 +137,10 @@ SINKHORN_STEP_DERIVATIVE = Claim(
                "independent of n; composing the 2 T steps of T iterations (a fixed count) and dP = P (x) w with "
                "P <= kappa^2 / n gives |dP| <= C(kappa, T) |dlogits| / n, and the backward map (its adjoint) the "
                "same: exponent v - size, an upper bound (the composition's constant is not optimised, and the "
-               "lower bound is not proved). The first step's softmax is the same map with x = exp(logits)."),
+               "composite lower bound is not proved). For one positive-epsilon normalization, if every normalized "
+               "entry is at least ymin and its sum is at most 1 - delta, the symmetric relative-coordinate VJP has "
+               "norm at least ymin * delta times the cotangent norm (`sinkhorn_normalization_vjp_lower`); here "
+               "delta = eps / (sum(x) + eps). The first step's softmax is the same map with x = exp(logits)."),
     terms=((("v", F(1)), ("size", F(-1))),),
     unattained=("the lower bound is not proved in general, so the bound is not known to be attained; one known failure is "
                 "streams that are copies: the executed map factors through the column sums s_k / (s_k + eps), so its "
@@ -370,6 +373,8 @@ CLAIMS = (WEIGHTED_SUM_COHERENT, WEIGHTED_SUM_ORTHOGONAL, COEFFICIENT_GRADIENT, 
 EXTRA_THEOREMS: tuple[str, ...] = (
     "sinkhorn_normalization_derivative_lower",
     "sinkhorn_normalization_derivative_lower_witness",
+    "sinkhorn_normalization_vjp_lower",
+    "sinkhorn_normalization_vjp_lower_witness",
 )
 
 # ----- attainment of the terms the primitives' rules return (`positivity.ATTAINS`, merged by `claims/__init__.py`) ----

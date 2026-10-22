@@ -254,6 +254,67 @@ theorem sinkhorn_normalization_derivative_lower_witness :
   dsimp
   norm_num [Fin.sum_univ_two]
 
+/-- With a positive normalization defect, the relative-coordinate Jacobian is
+    injective and its adjoint (the same symmetric map) has an explicit lower
+    bound on every cotangent. -/
+theorem sinkhorn_normalization_vjp_lower {n : ℕ} (y g : Fin n → ℝ) (ymin δ : ℝ)
+    (hymin : 0 ≤ ymin) (hδ : 0 ≤ δ) (hy0 : ∀ i, 0 ≤ y i)
+    (hy : ∀ i, ymin ≤ y i) (hsum : ∑ i, y i ≤ 1 - δ) :
+    (ymin * δ) ^ 2 * ∑ i, g i ^ 2 ≤
+      ∑ i, (y i * (g i - ∑ k, y k * g k)) ^ 2 := by
+  let m := ∑ k, y k * g k
+  let q := ∑ k, y k
+  let a := ∑ k, y k * g k ^ 2
+  let v : Fin n → ℝ := fun i => y i * (g i - m)
+  have hq0 : 0 ≤ q := Finset.sum_nonneg fun i _ => hy0 i
+  have ha0 : 0 ≤ a := Finset.sum_nonneg fun i _ => mul_nonneg (hy0 i) (sq_nonneg _)
+  have hm : m ^ 2 ≤ q * a := weighted_mean_sq_le y g hy0
+  have hqa : q * a ≤ (1 - δ) * a := mul_le_mul_of_nonneg_right hsum ha0
+  have hinner : ymin * δ * ∑ i, g i ^ 2 ≤ ∑ i, g i * v i := by
+    have hfloor : ymin * ∑ i, g i ^ 2 ≤ a := by
+      rw [Finset.mul_sum]
+      exact Finset.sum_le_sum fun i _ =>
+        mul_le_mul_of_nonneg_right (hy i) (sq_nonneg _)
+    have hdot : ∑ i, g i * v i = a - m ^ 2 := by
+      dsimp [v, a, m]
+      calc
+        ∑ i, g i * (y i * (g i - ∑ k, y k * g k)) =
+            ∑ i, (y i * g i ^ 2 - (∑ k, y k * g k) * (y i * g i)) := by
+              apply Finset.sum_congr rfl
+              intro i _
+              ring
+        _ = ∑ k, y k * g k ^ 2 - (∑ k, y k * g k) ^ 2 := by
+              rw [Finset.sum_sub_distrib, ← Finset.mul_sum]
+              rw [pow_two]
+    rw [hdot]
+    nlinarith [mul_le_mul_of_nonneg_left hfloor hδ]
+  have hcs := Finset.sum_mul_sq_le_sq_mul_sq Finset.univ g v
+  have hnorm : 0 ≤ ∑ i, g i ^ 2 := Finset.sum_nonneg fun i _ => sq_nonneg _
+  have hc : 0 ≤ ymin * δ := mul_nonneg hymin hδ
+  have hsquare : (ymin * δ * ∑ i, g i ^ 2) ^ 2 ≤ (∑ i, g i * v i) ^ 2 :=
+    pow_le_pow_left₀ (mul_nonneg hc hnorm) hinner 2
+  have hbound : (ymin * δ) ^ 2 * (∑ i, g i ^ 2) ^ 2 ≤
+      (∑ i, g i ^ 2) * ∑ i, v i ^ 2 := by
+    nlinarith [hsquare, hcs]
+  by_cases hz : ∑ i, g i ^ 2 = 0
+  · rw [hz]
+    simp only [mul_zero]
+    exact Finset.sum_nonneg fun i _ => sq_nonneg _
+  · have hpos : 0 < ∑ i, g i ^ 2 := lt_of_le_of_ne hnorm (Ne.symm hz)
+    have hcancel : (ymin * δ) ^ 2 * ∑ i, g i ^ 2 ≤ ∑ i, v i ^ 2 := by
+      nlinarith
+    simpa [v] using hcancel
+
+/-- A two-entry positive-defect instance has a nonzero cotangent and lower factor. -/
+theorem sinkhorn_normalization_vjp_lower_witness :
+    let y : Fin 2 → ℝ := fun _ => 1 / 4
+    let g : Fin 2 → ℝ := fun _ => 1
+    (0 : ℝ) < (1 / 4) * (1 / 2) ∧
+      ((1 / 4) * (1 / 2)) ^ 2 * ∑ i, g i ^ 2 ≤
+        ∑ i, (y i * (g i - ∑ k, y k * g k)) ^ 2 := by
+  dsimp
+  norm_num [Fin.sum_univ_two]
+
 /-! ### sinkhorn_executed -/
 
 section Executed
@@ -1846,4 +1907,6 @@ end TensorEngine
 #print axioms TensorEngine.sinkhorn_column_defect_sensitivity
 #print axioms TensorEngine.sinkhorn_normalization_derivative_lower
 #print axioms TensorEngine.sinkhorn_normalization_derivative_lower_witness
+#print axioms TensorEngine.sinkhorn_normalization_vjp_lower
+#print axioms TensorEngine.sinkhorn_normalization_vjp_lower_witness
 #print axioms TensorEngine.sinkhorn_executed_identity_holds
