@@ -977,6 +977,10 @@ Width-only limits as in round 4 (Gaussian init, executed ops, initial-weight law
   plus the general `Proofs/Programs/General/X/MCalc.lean` (`zG_decomp`, no pivot hypothesis). Instance S = d = T = 2,
   y0 ≠ 0. The executed score converges in probability. `attention_step2_closed_form` is now only the polynomial
   algebra.
+- [x] General-S step-2 polynomial calculus (`attention_step2_general_closed_form`, `Step2G.lean`): explicit score,
+  nonzero factor condition, specialization to S = 2, and a nonzero polynomial witness for every S ≥ 2. The
+  numbering's general `fo`/`bo` same/opposite-before families are symbolic (`Pos.lean`); the general-S Gram table,
+  `attnMomStar` identification and executed limit, multiple heads and trained embedding remain unproved.
 - [x] Gaussian attention witness for all T, H ≥ 2 (`Proofs/TrainedAttention/{GaussZ,GaussRes,GaussHalf}.lean`, with
   the Gauss* files generalised); `probBound_le_half` / `ev_prob_half`.
 - [x] `contract_init_forward` conditional on the input (`Proofs/AttnCond/{Contract,Rope,Gaussian,Norm}.lean`). The
