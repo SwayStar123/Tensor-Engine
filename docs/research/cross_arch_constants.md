@@ -88,10 +88,10 @@ statement is established here; that the regret becomes small in $T$ is the lr-fr
   $c^*=(1,1)$. B adds $\gamma$ to mode 1 only. The optimum set $\{c_{\theta_1}+c_\gamma=1,\ c_{\theta_2}=1\}$ has
   zero regret; zero-shot $(1,1,1)$ oscillates on mode 1; the scalar family $s(1,1,1)$ leaves
   $\min_s\tfrac12[y_1^2(1-2s)^{2T}+y_2^2(1-s)^{2T}]>0$ for every finite $T$, at $T=1$ exactly
-  $\tfrac12y_1^2y_2^2/(4y_1^2+y_2^2)$. The feature responsible is a trainable multiplicative factor on one role's
-  branch output that the other architecture lacks. Hypothesis (not a consequence of C2, whose gate is additive):
-  the mHC write gate $2\sigma(\cdot)$ (every sublayer), the normalised router weight $\times1.5$ (routed experts
-  only) and the Sinkhorn mix act this way, with factors that differ by role, so no common $s$ exists.
+  $\tfrac12y_1^2y_2^2/(4y_1^2+y_2^2)$. The mechanism is an extra parameter sharing one role's output mode
+  additively, with shares that differ by role, so no common $s$ exists. Hypothesis only (not a consequence of C2):
+  DeepSeek's multiplicative factors on a branch output, the mHC write gate $2\sigma(\cdot)$ (every sublayer), the
+  normalised router weight $\times1.5$ (routed experts only) and the Sinkhorn mix, act like such extra groups.
 - **C2', Adam, bilinear (numerical, `gate_toy`).** $y_1=\mathrm{diag}(g)W_1x$, $y_2=W_2x$, $d=32$, $B=16$, $T=400$,
   label noise 0.5, Adam $(0.9,0.99)$, matrix lr $c/d$, gate lr $c_g$, seeds 0–2; every optimum from a two-stage
   log search (12 points per decade, then 9 points over one step) and bracketed at both stages (refining from 6
@@ -132,9 +132,9 @@ multiplicative nonlinearity (conjecture: nearly flat, as in C2'). Groups with no
    only): matched groups whose branch output carries a new trainable factor (expert `w_down`, `shared_down`, `wo_b`,
    and the branch's upstream matrices) have B-optima below A's constants. Derived in (Q): routed experts shift by
    $(k/N)^{1/(\alpha+1)-1/2}$ (below for $\alpha<1$). Embedding and head are expected to shift least.
-3. (c) repairs at most a common rescale (Theorem 2): $\mathrm{Reg}_0\ge\mathrm{Reg}_1>0$. If $\mathrm{Reg}_1$ is
-   within noise, the gate directions are flat at the sweep's resolution and the common-rescale premise holds for
-   this pair; informative either way.
+3. (c) repairs at most a common rescale (Theorem 2); always $\mathrm{Reg}_0\ge\mathrm{Reg}_1\ge0$, and
+   $\mathrm{Reg}_1>0$ beyond noise is the hypothesis for this pair. A null result is consistent with a common
+   rescale or with flat optima at the sweep's resolution; it establishes neither.
 4. Pre-registrable number: in (a), shared-expert over routed-expert optimum $(k/N)^{1/(\alpha+1)-1/2}$ with $\alpha$
    from the Llama proxy; at the replica's $k/N=\tfrac12$ this is inside a $2^{1/2}$ grid step, so the test needs a
    finer-routed proxy ($k/N\le1/8$).

@@ -1,7 +1,4 @@
-"""Deterministic numerical checks for cross_arch_constants.md and cross_arch_conversion.md (CPU, numpy, under a minute).
-
-    python -m experiments.cross_arch_toys
-"""
+"""Deterministic numerical checks for cross_arch_constants.md and cross_arch_conversion.md."""
 from __future__ import annotations
 
 from functools import lru_cache
@@ -56,67 +53,87 @@ def _adam(p, grad, state, lr, t, b1=0.9, b2=0.99, eps=1e-8):
     p -= lr * (state[0] / (1 - b1 ** t)) / (np.sqrt(state[1] / (1 - b2 ** t)) + eps)
 
 
-def gate_run(c1, c2, c_g, gated, seed, d=32, T=400, B=16, noise=0.5, f2=1.0):
-    """Terminal test loss of the two-group bilinear model; matrix lr c / d (fan-in rule), gate lr c_g; group 2 sees the
-    first ``f2 * B`` samples of every batch (an expert's exposure)."""
-    rng = np.random.default_rng(seed)
-    W1s, W2s = rng.standard_normal((d, d)) / np.sqrt(d), rng.standard_normal((d, d)) / np.sqrt(d)
-    W1, W2, g = np.zeros((d, d)), np.zeros((d, d)), np.ones(d)
+def gate_runs(c1, c2, c_g, gated, seeds=SEEDS, d=32, T=400, B=16, noise=0.5, f2=1.0):
+    """Terminal test losses of the two-group bilinear model y1 = diag(g) W1 x, y2 = W2 x, shape (grid, seeds): ``c1``,
+    ``c2``, ``c_g`` broadcast to one leading grid axis (a seed's data stream does not depend on the constants, so the
+    grid shares it exactly). Matrix lr c / d (fan-in rule), gate lr c_g; group 2 sees the first ``f2 * B`` samples."""
+    c1, c2, c_g = np.broadcast_arrays(np.atleast_1d(np.asarray(c1, float)), np.asarray(c2, float),
+                                      np.asarray(c_g, float))
+    G, S = c1.shape[0], len(seeds)
+    n2 = int(round(f2 * B))
+    if not 1 <= n2 <= B:
+        raise ValueError(f"exposure {f2} gives {n2} of {B} samples")
+    rngs = [np.random.default_rng(seed) for seed in seeds]
+    W1s = np.stack([rng.standard_normal((d, d)) / np.sqrt(d) for rng in rngs])
+    W2s = np.stack([rng.standard_normal((d, d)) / np.sqrt(d) for rng in rngs])
+    W1, W2, g = np.zeros((G, S, d, d)), np.zeros((G, S, d, d)), np.ones((G, S, d))
     s1, s2, sg = [0.0, 0.0], [0.0, 0.0], [0.0, 0.0]
+    lr1, lr2, lrg = (c1 / d)[:, None, None, None], (c2 / d)[:, None, None, None], c_g[:, None, None]
     for t in range(1, T + 1):
-        x = rng.standard_normal((B, d))
-        y1 = x @ W1s.T + noise * rng.standard_normal((B, d))
-        y2 = x @ W2s.T + noise * rng.standard_normal((B, d))
-        h1 = x @ W1.T
-        n2 = int(round(f2 * B))
-        e1, e2 = h1 * g - y1, x[:n2] @ W2.T - y2[:n2]
-        _adam(W1, (e1 * g).T @ x / B, s1, c1 / d, t)
-        _adam(W2, e2.T @ x[:n2] / n2, s2, c2 / d, t)
+        x = np.stack([rng.standard_normal((B, d)) for rng in rngs])                      # (S, B, d)
+        y1 = x @ W1s.transpose(0, 2, 1) + noise * np.stack([rng.standard_normal((B, d)) for rng in rngs])
+        y2 = x @ W2s.transpose(0, 2, 1) + noise * np.stack([rng.standard_normal((B, d)) for rng in rngs])
+        xT, x2 = x.transpose(0, 2, 1)[None], x[:, :n2]                                 # (1, S, d, B), (S, n2, d)
+        h1 = (W1 @ xT).transpose(0, 1, 3, 2)                                          # (G, S, B, d)
+        e1 = h1 * g[:, :, None, :] - y1
+        e2 = (W2 @ x2.transpose(0, 2, 1)[None]).transpose(0, 1, 3, 2) - y2[:, :n2]
+        _adam(W1, (e1 * g[:, :, None, :]).transpose(0, 1, 3, 2) @ x[None] / B, s1, lr1, t)
+        _adam(W2, e2.transpose(0, 1, 3, 2) @ x2[None] / n2, s2, lr2, t)
         if gated:
-            _adam(g, (e1 * h1).mean(0), sg, c_g, t)
-    xt = rng.standard_normal((4096, d))
-    return np.mean(((xt @ W1.T) * g - xt @ W1s.T) ** 2) + np.mean((xt @ W2.T - xt @ W2s.T) ** 2)
+            _adam(g, (e1 * h1).mean(2), sg, lrg, t)
+    xt = np.stack([rng.standard_normal((4096, d)) for rng in rngs])
+    xtT = xt.transpose(0, 2, 1)[None]
+    r1 = (W1 @ xtT).transpose(0, 1, 3, 2) * g[:, :, None, :] - xt @ W1s.transpose(0, 2, 1)
+    r2 = (W2 @ xtT).transpose(0, 1, 3, 2) - xt @ W2s.transpose(0, 2, 1)
+    return (r1 ** 2).mean((2, 3)) + (r2 ** 2).mean((2, 3))
+
+
+def gate_losses(c1, c2, c_g, gated, f2=1.0, T=400):
+    """Seed-averaged `gate_runs`."""
+    return gate_runs(c1, c2, c_g, gated, f2=f2, T=T).mean(1)
 
 
 def gate_loss(c1, c2, c_g, gated, f2=1.0, T=400):
-    return float(np.mean([gate_run(c1, c2, c_g, gated, s, f2=f2, T=T) for s in SEEDS]))
+    return float(gate_losses(c1, c2, c_g, gated, f2=f2, T=T)[0])
 
 
 def log_search(f, lo, hi, per_decade=12, refine=9):
-    """Minimise ``f`` on a log grid of ``per_decade`` points per decade over [lo, hi], then on ``refine`` points over
-    one coarse step either side of the coarse argmin. Returns (x, f(x), interior): interior is False when either
-    argmin sits on its grid's edge."""
+    """Two-stage logarithmic search of a grid-vectorised ``f``; the flag reports whether both argmins are interior."""
     coarse = np.exp(np.linspace(np.log(lo), np.log(hi), int(round(per_decade * np.log10(hi / lo))) + 1))
-    fc = np.array([f(x) for x in coarse])
+    fc = np.asarray(f(coarse))
     i = int(fc.argmin())
     step = np.log(coarse[1] / coarse[0])
     fine = np.exp(np.linspace(np.log(coarse[i]) - step, np.log(coarse[i]) + step, refine))
-    ff = np.array([f(x) for x in fine])
+    ff = np.asarray(f(fine))
     j = int(ff.argmin())
-    return float(fine[j]), float(ff[j]), 0 < i < len(coarse) - 1 and 0 < j < refine - 1
+    bracketed = 0 < i < len(coarse) - 1 and 0 < j < refine - 1
+    return float(fine[j]), float(ff[j]), bracketed
 
 
 @lru_cache(maxsize=None)
-def a_optimum():
-    return log_search(lambda c: gate_loss(c, c, 0.0, False), 0.005, 1.0)
+def a_optimum(per_decade=12):
+    """A's shared optimum (both groups at one constant, no gate)."""
+    return log_search(lambda c: gate_losses(c, c, 0.0, False), 0.005, 1.0, per_decade)
 
 
 @lru_cache(maxsize=None)
-def gated_optimum(c_g):
-    """The gated group's own optimum (c1, loss, interior) at c2 = cA."""
-    return log_search(lambda c: gate_loss(c, a_optimum()[0], c_g, True), 1e-4, 1.0)
+def gated_optimum(c_g, per_decade=12):
+    """The gated group's own optimum (c1, loss, bracketed) at c2 = cA."""
+    return log_search(lambda c: gate_losses(c, a_optimum(per_decade)[0], c_g, True), 1e-4, 0.1, per_decade)
 
 
-def gate_toy(c_g):
+@lru_cache(maxsize=None)
+def gate_toy(c_g, per_decade=12):
     """A's shared optimum, then B with the gate at ``c_g``: zero-shot loss, the best global scalar (on both matched
     groups and the gate) and the per-group optimum. The two groups are independent (disjoint parameters, additive
     loss), so B's per-group optimum is the gated group's own search at c2 = cA."""
-    cA, lossA, okA = a_optimum()
+    cA, lossA, a_bracketed = a_optimum(per_decade)
     zero = gate_loss(cA, cA, c_g, True)
-    scalar, scalar_loss, okS = log_search(lambda s: gate_loss(s * cA, s * cA, s * c_g, True), 0.05, 2.0)
-    c1, pergroup_loss, ok1 = gated_optimum(c_g)
+    scalar, scalar_loss, s_bracketed = log_search(lambda s: gate_losses(s * cA, s * cA, s * c_g, True), 0.05, 2.0,
+                                                  per_decade)
+    c1, pergroup_loss, c1_bracketed = gated_optimum(c_g, per_decade)
     return dict(cA=cA, lossA=lossA, zero_shot=zero, scalar=scalar, scalar_loss=scalar_loss, pergroup=(c1, cA),
-                pergroup_loss=pergroup_loss, interior=(okA, okS, ok1))
+                pergroup_loss=pergroup_loss, bracketed=(a_bracketed, s_bracketed, c1_bracketed))
 
 
 def duration_alpha(alpha):
@@ -138,34 +155,78 @@ def exposure_conversion(alpha, frac):
 
 
 def gate_conversion(c_g):
-    """Gate toy: the shared-mode sum rule c1 = cA - c_g (both groups move an output coordinate by E|.| = 0.8 per unit
+    """Gate toy: the additive sum rule c1 = cA - c_g (both groups move an output coordinate by E|.| = 0.8 per unit
     constant: the matrix by E|x| through its aligned sign step, the gate by E|y1| at the fit) against the gated group's
     own optimum at c2 = cA."""
-    cA, lossA, _ = a_optimum()
+    cA = a_optimum()[0]
     converted = max(cA - c_g, 1e-4)
-    c1, opt, ok = gated_optimum(c_g)
-    return dict(cA=cA, converted=converted, c1=c1, interior=ok,
-                zero_shot=gate_loss(cA, cA, c_g, True) - opt, converted_regret=gate_loss(converted, cA, c_g, True) - opt)
+    c1, opt, bracketed = gated_optimum(c_g)
+    converted_loss = gate_loss(converted, cA, c_g, True)
+    return dict(cA=cA, converted=converted, c1=c1, bracketed=bracketed, optimum=opt, converted_loss=converted_loss,
+                zero_shot=gate_loss(cA, cA, c_g, True) - opt, converted_regret=converted_loss - opt)
 
 
 @lru_cache(maxsize=None)
 def adam_alpha():
     """The Adam toy's alpha from the dense group's optimum at T = 400 and 800 (the A-side two-horizon sweep)."""
     cA = a_optimum()[0]
-    c_long = log_search(lambda c: gate_loss(c, c, 0.0, False, T=800), cA / 8, cA, per_decade=8)[0]
+    c_long = log_search(lambda c: gate_losses(c, c, 0.0, False, T=800), cA / 8, cA, per_decade=8)[0]
     p = np.log(cA / c_long) / np.log(2)
     return float(p / (1 - p))
 
 
-def exposure_adam(f2):
-    """Adam toy with group 2 at exposure f2: zero-shot (cA), the conversion cA f2^(1/(alpha+1) - 1/2) with alpha from
-    `adam_alpha`, and group 2's own optimum."""
-    cA, lossA, _ = a_optimum()
-    converted = cA * exposure_law(adam_alpha(), f2)
-    c2, opt, ok = log_search(lambda c: gate_loss(cA, c, 0.0, False, f2=f2), 0.005, 1.0, per_decade=8)
-    return dict(cA=cA, converted=converted, c2=c2, interior=ok,
-                zero_shot=gate_loss(cA, cA, 0.0, False, f2=f2) - opt,
-                converted_regret=gate_loss(cA, converted, 0.0, False, f2=f2) - opt)
+def exposure_adam(f2, B=16):
+    """Adam toy with group 2 at exposure f2 (realised as round(f2 B) / B samples): zero-shot (cA), the conversion
+    cA f^(1/(alpha+1) - 1/2) with alpha from `adam_alpha`, and group 2's own optimum."""
+    cA = a_optimum()[0]
+    realised = round(f2 * B) / B
+    converted = cA * exposure_law(adam_alpha(), realised)
+    c2, opt, bracketed = log_search(lambda c: gate_losses(cA, c, 0.0, False, f2=realised), 0.005, 1.0, per_decade=8)
+    return dict(cA=cA, exposure=realised, converted=converted, c2=c2, bracketed=bracketed,
+                zero_shot=gate_loss(cA, cA, 0.0, False, f2=realised) - opt,
+                converted_regret=gate_loss(cA, converted, 0.0, False, f2=realised) - opt)
+
+
+def lanczos_quadrature(matvec, v, k):
+    """k-node Gauss quadrature (nodes, weights) of the spectral measure of ``v`` under the symmetric operator
+    ``matvec`` (Lanczos with full reorthogonalisation; weights sum to |v|^2)."""
+    q = [v / np.linalg.norm(v)]
+    a, b = [], []
+    for j in range(k):
+        w = matvec(q[j])
+        a.append(q[j] @ w)
+        w = w - a[j] * q[j] - (b[j - 1] * q[j - 1] if j else 0)
+        w = w - np.stack(q).T @ (np.stack(q) @ w)
+        if j == k - 1:
+            break
+        b.append(np.linalg.norm(w))
+        q.append(w / b[j])
+    theta, y = np.linalg.eigh(np.diag(a) + np.diag(b, 1) + np.diag(b, -1))
+    return theta, (v @ v) * y[0] ** 2
+
+
+def spectral_probe(alpha=0.5, d=300, k=40, T=2000, noise_share=0.5, draws=64, seed=0):
+    """Lanczos estimate of the risk's noiseless term F(c) = int (1 - c lambda)^(2T) d mu from the initial gradient
+    g0 = H e (whose spectral measure is 2 lambda mu), exact and with minibatch noise xi ~ N(0, s^2 I) whose spectral
+    mass is ``noise_share`` of g0's; the noisy estimator subtracts the quadrature of (g1 - g2)/sqrt(2). Relative errors."""
+    rng = np.random.default_rng(seed)
+    lam = np.exp(np.linspace(np.log(1e-4), 0.0, d))
+    w = alpha * lam ** alpha * (np.log(lam[1]) - np.log(lam[0]))                      # mu weights
+    Q = np.linalg.qr(rng.standard_normal((d, d)))[0]
+    H = Q @ np.diag(lam) @ Q.T
+    g0 = Q @ (lam * np.sqrt(2 * w / lam))                                              # (v_i . g0)^2 = 2 lam_i w_i
+    c = best(alpha)[0] * T_QUAD / T                                                    # the same c T as the exact risk
+    f = lambda t: (1 - c * t) ** (2 * T) / (2 * t)
+    exact = w @ (1 - c * lam) ** (2 * T)
+    est = lambda v: (lambda th, wt: wt @ f(np.maximum(th, lam[0])))(*lanczos_quadrature(lambda x: H @ x, v, k))
+    s = np.sqrt(noise_share * (g0 @ g0) / d)
+    single, corrected = [], []
+    for _ in range(draws):
+        g1, g2 = g0 + s * rng.standard_normal(d), g0 + s * rng.standard_normal(d)
+        single.append(est(g1))
+        corrected.append(est(g1) - est((g1 - g2) / np.sqrt(2)))
+    return dict(noiseless=est(g0) / exact - 1, single=np.mean(single) / exact - 1, corrected=np.mean(corrected) / exact - 1,
+                corrected_sd=np.std(corrected) / exact)
 
 
 if __name__ == "__main__":
@@ -180,16 +241,18 @@ if __name__ == "__main__":
         print(f"gate c_g={c_g}: A c*={r['cA']:.3f} loss {r['lossA']:.4f}; zero-shot {r['zero_shot']:.4f} "
               f"(regret {r['zero_shot'] - r['pergroup_loss']:+.4f}); scalar s={r['scalar']:.2f} loss {r['scalar_loss']:.4f} "
               f"(regret {r['scalar_loss'] - r['pergroup_loss']:+.4f}); per-group ({r['pergroup'][0]:.4f}, {r['pergroup'][1]:.4f}) "
-              f"loss {r['pergroup_loss']:.4f}; interior {r['interior']}")
+              f"loss {r['pergroup_loss']:.4f}; bracketed {r['bracketed']}")
     print("alpha-hat from the dense two-horizon sweep:", {a: round(duration_alpha(a), 3) for a in (0.5, 1.0, 2.0)})
     for alpha in (0.5, 2.0):
         print(f"exposure conversion alpha={alpha}: " + "  ".join(
-            f"k/N={f:.4f}: zero-shot {r['zero_shot'] / r['optimum']:.4f} converted {r['converted'] / r['optimum']:.5f} (x optimum)"
+            f"k/N={f:.4f}: converted/zero-shot regret {r['converted'] / r['zero_shot']:.5f}"
             for f in (1 / 8, 1 / 32) for r in [exposure_conversion(alpha, f)]))
-    for c_g in (0.03, 0.1):
+    for c_g in (0.03, 0.1, 0.3):
         r = gate_conversion(c_g)
-        print(f"gate conversion c_g={c_g}: converted c1 {r['converted']:.4f} vs optimum {r['c1']:.4f} (interior {r['interior']}); "
-              f"regret zero-shot {r['zero_shot']:.5f} converted {r['converted_regret']:.5f}")
-    r = exposure_adam(0.25)
-    print(f"Adam toy alpha-hat {adam_alpha():.2f}; exposure f=1/4: converted c2 {r['converted']:.4f} vs optimum {r['c2']:.4f} (interior {r['interior']}); "
-          f"regret zero-shot {r['zero_shot']:.5f} converted {r['converted_regret']:.5f}")
+        print(f"gate conversion c_g={c_g}: converted c1 {r['converted']:.4f} loss {r['converted_loss']:.4f} vs optimum "
+              f"{r['c1']:.4f} loss {r['optimum']:.4f}; regret zero-shot {r['zero_shot']:.5f} converted {r['converted_regret']:.5f}")
+    for f2 in (0.25, 0.125):
+        r = exposure_adam(f2)
+        print(f"Adam toy alpha-hat {adam_alpha():.2f}; exposure {r['exposure']}: converted c2 {r['converted']:.4f} vs optimum "
+              f"{r['c2']:.4f} (bracketed {r['bracketed']}); regret zero-shot {r['zero_shot']:.5f} converted {r['converted_regret']:.5f}")
+    print("spectral probe:", {k: round(float(v), 4) for k, v in spectral_probe().items()})
