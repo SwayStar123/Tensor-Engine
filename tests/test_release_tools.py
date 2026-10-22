@@ -473,8 +473,9 @@ def test_gate_1b1_pass_fail_and_missing(tmp_path):
     assert _gate_status("1b", tmp_path, "1b.1") == "FAIL"
 
 
-def _write_bench_matrix(root):
-    for config in sweep.generate("small", "1b", "bench", root / "absent"):
+def _write_bench_matrix(root, variants=collect.BENCH_VARIANTS):
+    configs = {c["name"]: c for variant in variants for c in sweep.generate(variant, "1b", "bench", root / "absent")}
+    for config in configs.values():
         row = {
             **config,
             "finished": True,
@@ -490,6 +491,8 @@ def _write_bench_matrix(root):
 
 def test_gate_1b2_pass_fail_and_missing(tmp_path):
     assert _gate_status("1b", tmp_path, "1b.2") == "MISSING"
+    _write_bench_matrix(tmp_path, variants=("small",))
+    assert _gate_status("1b", tmp_path, "1b.2") == "FAIL"    # MEDIUM's shapes are calibrated in the same stage
     _write_bench_matrix(tmp_path)
     assert _gate_status("1b", tmp_path, "1b.2") == "PASS"
     path = next(

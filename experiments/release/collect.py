@@ -136,11 +136,18 @@ def _requeue(runs):
     return "PASS" if stops and consistent and advancing and resumed else "FAIL"
 
 
+BENCH_VARIANTS = ("small", "medium")    # Stage 1b calibrates the pilot's and MEDIUM's shapes in one submission
+
+
 def _bench_calibration(runs):
     bench = [row for row in runs if row.get("bench") is True]
     if not bench:
         return "MISSING", {}
-    expected_rows = sweep.generate("small", "1b", "bench", Path("/nonexistent"))
+    expected_rows = list({
+        row["name"]: row
+        for variant in BENCH_VARIANTS
+        for row in sweep.generate(variant, "1b", "bench", Path("/nonexistent"))
+    }.values())
     expected = {(sweep.shape_key(row), row["micro_seqs"]) for row in expected_rows}
     actual = {(sweep.shape_key(row), row.get("micro_seqs")) for row in bench}
     if actual != expected:

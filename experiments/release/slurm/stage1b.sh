@@ -5,9 +5,11 @@ dry=false
 repo=$(git rev-parse --show-toplevel) || { echo "run stage1b.sh from the repository root" >&2; exit 1; }
 cd "$repo"    # the sbatch paths below are relative to the repository root
 source "$repo/experiments/release/slurm/env.sh"
-"${release_python[@]}" -m experiments.release.sweep --variant small --stage W --phase bench
+for variant in small medium; do    # one submission calibrates the pilot's and MEDIUM's shapes
+    "${release_python[@]}" -m experiments.release.sweep --variant "$variant" --stage W --phase bench
+done
 "${release_python[@]}" -m experiments.release.sweep --variant small --stage smoke --phase requeue
-mapfile -t lists < <(find "$RELEASE_ROOT/configs/small" -maxdepth 1 -name 'W-bench-n*.list' -print | sort)
+mapfile -t lists < <(find "$RELEASE_ROOT/configs/small" "$RELEASE_ROOT/configs/medium" -maxdepth 1     -name 'W-bench-n*.list' -print | sort)
 [[ ${#lists[@]} -gt 0 ]] || { echo "bench sweep wrote no node-count lists" >&2; exit 1; }
 requeue_list=$RELEASE_ROOT/configs/small/smoke-requeue-n2.list
 [[ -f $requeue_list ]] || { echo "requeue sweep did not write $requeue_list" >&2; exit 1; }
