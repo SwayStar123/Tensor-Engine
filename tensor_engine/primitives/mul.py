@@ -88,15 +88,30 @@ class Mul(Primitive):
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
-        from ..step_constants import StepRule, product_stat
-        from ..use_kernels import Uses
+        from ..step_constants import StepRule, common_source_product, product_stat
+        from ..use_kernels import Uses, across_mean
         a, b = xs
         ua, ub = sc.uses_of(a), sc.uses_of(b)
-        # independent factors: the correlation of the product across uses is the product of the factors' (claims.MUL_FORWARD)
-        out = Uses(ua.within * ub.within, ua.across * ub.across)
+        a_sources = (*a.product_sources, *((a.lineage[0],) if a.lineage is not None else ()))
+        b_sources = (*b.product_sources, *((b.lineage[0],) if b.lineage is not None else ()))
+        shared_sources = [left for left in a_sources for right in b_sources if left is right]
+        same_source = a.lineage is not None and b.lineage is not None and a.lineage[0] is b.lineage[0]
+        if shared_sources and not same_source:
+            raise NotImplementedError(f"{op.output.name}: product operands share a source whose joint law is unsupported")
+        if same_source:
+            product = common_source_product(sc, a, b, op.output.name)
+            out = product.uses
+            rms, absolute, kurt = product.rms, product.abs, product.kurt
+        else:
+            out = Uses(ua.within * ub.within, ua.across * ub.across)
+            rms, absolute, kurt = None, a.abs * b.abs, a.kurt * b.kurt
         # claims.MUL_FORWARD / MUL_BACKWARD: independent factors; E|ab| = E|a| E|b|; the gradient of one factor is g times the other
-        return StepRule(lambda g: (product_stat(sc, g, b), product_stat(sc, g, a)), abs_mean=a.abs * b.abs,
-                        kurt=a.kurt * b.kurt, uses=out)
+        return StepRule(lambda g: (product_stat(sc, g, b), product_stat(sc, g, a)), abs_mean=absolute,
+                        kurt=kurt, uses=out, rms=rms, rho=out.mean, rho_across=across_mean(out),
+                        lineage=product.lineage if same_source else None,
+                        source_power=product.source_power if same_source else None,
+                        source_uses=product.source_uses if same_source else None,
+                        product_sources=tuple({id(source): source for source in (*a_sources, *b_sources)}.values()))
 
     def limit(self, op, model, xs, layer, name):
         return model.tape.bilinear(model.fn(op), xs[0], xs[1], model.act_axes(op.output.dims), name=name)
