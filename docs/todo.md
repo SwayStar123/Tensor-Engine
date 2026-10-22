@@ -303,7 +303,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
           witness for both plain and QK-normalised attention (the present witness proves only a conditional bound and
           nonzero parameter steps); a finite-size shipped-path uniformity regression (the former regression used a
           separate network implementation); Muon for the transformer's matrices; RoPE;
-        - a nonzero Muon-history witness (the Muon theorems' only witness is the zero history): use the proved shipped
+        - a nonzero Muon-history witness (the Muon theorems' only witness is the zero history; one astra attempt
+          2026-10-22 produced nothing): use the proved shipped
           rank-one formula/nonvanishing result to construct a deterministic non-gradient history satisfying `BSym` and
           `PNBase0`; a gradient history remains the separate HDEPTH question;
           mixed optimizers beyond Muon matrices + Adam
@@ -314,7 +315,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
           hypothesis, discharged only at t = 0, so there is no nonzero-lr Lean instance;
         - the double limit n, L → ∞ at α = ½ (Euler-scheme ODE q' = c0² F(q)): the forward statement is for the n → ∞
           recursion at each L only;
-        - external Theorem 4's new parts (general φ, learned gain Γ, explicit F_T / U_T; unverified source);
+        - external Theorem 4's new parts (general φ, learned gain Γ, explicit F_T / U_T; unverified source). Parked
+          2026-10-22 after two astra rounds: missing lemma = executed Adam history (`adamDir`, `adamCSMax`, rates,
+          horizon) -> induced operator-norm movement bounds of rectangular A, B and the diagonal gain, with explicit
+          dimension factors; then compose with the block bound and give a nonzero growing-depth witness;
         - engine (P0.7.4 partial): initialization-map and grown-map routing, its differential protocol, and its
           positivity inventory are implemented and regression-tested. Open: derive the stated full operator-norm
           premise from the residual transform; an aligned action scale alone does not imply it. Separately, establish
