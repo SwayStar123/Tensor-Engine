@@ -6,6 +6,10 @@
   key-mask execution and conditionally follows delta-rule reads, routing, learned pooling and products under one
   explicit joint-independence law. Muon capture probes measure each expert only on its executed routed tokens.
 
+- **P0.10.3 attention extent safeguards (2026-10-22).** First-step propagation preserves and validates position extents
+  when backward paths merge, use-pair averaging follows each tensor's extent, and traced fixed masks reject empty query
+  rows; unsupported source-axis covariance laws still reject explicitly.
+
 - **P0.10.10 concrete CompleteP comparison (2026-10-22).** Checked concrete-shape traces compare α = ½ and α = 1
   coefficients with fixed $d_\text{head}=64$, growing head count, FFN width $4N$, and executable $L^{-\alpha}$
   residual factors; lowering the width-varying per-head ALiBi table remains open.
@@ -214,7 +218,6 @@
 - **Damped first steps, partial (2026-10-12).** `damping` reports retained and built terms conditional on
   `BUILT_DERIVATIVE_ORDER`; structurally vanishing paths and the failed V4 criteria remain open (findings 2026-10-12).
 
-
 - **Learned-gain depth experiment (2026-10-13).** Shipped-path pre/post-κ regression and measurements; interpretation in findings 2026-10-12/13.
 
 - **Rank-r onset (2026-10-12).** Exact structural-zero onset and stated-approximation transient orders
@@ -233,7 +236,6 @@
   earlier uncalibrated counts are not conclusions and the detector lacks a measured power control.
 
 - **P0.5 TP follow-ups (2026-10-12).** Added asymptotic eps-dominated Adam steps; the TP limit rejects every sphere mode explicitly.
-
 
 - **P0.7.3 AdamPositions linear theorem** (2026-10-11): proved exact Gaussian first and second moments for the
   unbounded response G/ε. Its relative coherent term is 1/P_eff and its total scale is w/ε²; the latter has zero
