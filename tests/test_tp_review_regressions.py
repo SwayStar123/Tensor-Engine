@@ -6,8 +6,7 @@ import torch
 
 from tensor_engine import ADAM, SGD, Graph, Mono, derive_for, parameterize
 from tensor_engine.tp.program import LimitModel
-from tensor_engine.tp.series import Series, Term
-from tensor_engine.tp.tape import Layout, Node, Tape
+from tensor_engine.tp.series import Series
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.frontend import ParameterMap
 from tensor_engine.model_zoo.models import dropout_mlp, prenorm_mlp_stack
@@ -109,21 +108,6 @@ def test_unsupported_width_varying_dropout_names_the_case(per, exponent):
     with pytest.raises(NotImplementedError, match=case):
         model.forward(torch.zeros(2, 1, dtype=torch.long),
                       inputs={"x": torch.ones(2, 1, 4, dtype=torch.float64)})
-
-
-def test_sigmoid_vjp_rejects_fine_gap_before_derivative_work():
-    graph = Graph()
-    tape = Tape(Layout(graph, {}, 1))
-    base = torch.tensor([0.7], dtype=torch.float64)
-    correction = torch.tensor([1.0], dtype=torch.float64)
-    x = Node(Series({Fraction(0): Term(base, {}), Fraction(-1, 50): Term(correction, {})}),
-             ("B",), (1,), "x")
-    out = tape.smooth(torch.sigmoid, [x], [None], ("B",), name="sigmoid")
-    with pytest.raises(
-        NotImplementedError,
-        match=r"pull: full Taylor expansion requires degree 25 .* maximum supported degree is 8",
-    ):
-        tape.backward([(out, Series.of(torch.ones_like(base)))])
 
 
 def test_fading_dropout_in_eval_mode_is_identity():

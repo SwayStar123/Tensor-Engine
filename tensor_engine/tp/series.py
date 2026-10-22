@@ -33,7 +33,6 @@ import torch
 
 WINDOW = Fraction(1)
 MAX_PARTS = 6         # parts of different parity kept apart in one order (`Term.of`)
-MAX_TAYLOR_DEGREE = 8
 
 
 # ----- parity (shared with the symbolic bookkeeping) ---------------------------------------------
@@ -353,21 +352,88 @@ def smooth(fn, xs: list[Series], degrees: list, shift=0, like: list | None = Non
             if e < b and e - b >= -window:
                 corrections.append((e - b, i, t.coef, t.parity, t.origin))
     max_degree = None
+    gap = None
     if all_orders and corrections:
         min_gap = min(-d for d, *_ in corrections)
         if min_gap <= 0:
             exponents = [d for d, *_ in corrections]
             raise ValueError(f"{getattr(fn, '__name__', 'smooth map')}: non-decreasing correction exponents {exponents}")
         max_degree = int(window / min_gap)
-        if max_degree > MAX_TAYLOR_DEGREE:
-            raise NotImplementedError(
-                f"{getattr(fn, '__name__', 'smooth map')}: full Taylor expansion requires degree {max_degree} "
-                f"for minimum relative order gap {min_gap}; maximum supported degree is {MAX_TAYLOR_DEGREE}"
-            )
+        numerators = [int((-delta / min_gap).numerator) for delta, *_ in corrections]
+        denominators = [int((-delta / min_gap).denominator) for delta, *_ in corrections]
+        scale = math.lcm(*denominators)
+        steps = [numerator * scale // denominator for numerator, denominator in zip(numerators, denominators)]
+        divisor = math.gcd(*steps)
+        gap = min_gap * Fraction(divisor, scale)
+        max_degree = int(window / gap)
+        varying = {i for _, i, *_ in corrections}
+        if all(degrees[i] is not None and degrees[i] > 0 for i in varying):
+            input_powers = {i: max(int(-delta / gap) for delta, j, *_ in corrections if j == i)
+                            for i in varying}
+            max_degree = min(max_degree, sum(max(0, int(degrees[i])) * input_powers[i] for i in varying))
 
     out = Series()
     base_origin = product_origin(*(t.origin for _, t in bases if t is not None))
     out.add_term(out_e, fn(*arrays), parity({}), base_origin)
+    if all_orders and corrections and max_degree > 8:
+        assert gap is not None and max_degree is not None
+        powers = [int(-delta / gap) for delta, *_ in corrections]
+
+        def curve(t):
+            arguments = list(arrays)
+            for power, (_, i, tangent, _, _) in zip(powers, corrections):
+                arguments[i] = arguments[i] + tangent * t.pow(power)
+            return fn(*arguments)
+
+        derivative = curve
+        zero = arrays[0].new_zeros(())
+        one = arrays[0].new_ones(())
+        coefficients = None
+        if max_degree > 12:
+            samples = max_degree + 1
+            angles = 2 * math.pi * torch.arange(samples, device=zero.device, dtype=torch.float64) / samples
+            complex_dtype = torch.complex128 if arrays[0].dtype == torch.float64 else torch.complex64
+            points = torch.polar(torch.ones_like(angles), angles).to(complex_dtype)
+            try:
+                values = torch.stack([curve(point) for point in points])
+            except RuntimeError:
+                pass
+            else:
+                coefficients = torch.fft.fft(values, dim=0)[:max_degree + 1] / samples
+                if not arrays[0].is_complex():
+                    coefficients = coefficients.real.to(arrays[0].dtype)
+        metadata = [{(tuple(() for _ in xs), Origin.ALGEBRAIC)}] + [set() for _ in range(max_degree)]
+        for degree in range(1, max_degree + 1):
+            if coefficients is None:
+                previous = derivative
+
+                def derivative(t, _previous=previous):
+                    return torch.autograd.functional.jvp(_previous, (t,), (one,), create_graph=True)[1]
+
+                coefficient = derivative(zero) / math.factorial(degree)
+            else:
+                coefficient = coefficients[degree]
+            for power, (_, i, _, part, tangent_origin) in zip(powers, corrections):
+                if power > degree:
+                    continue
+                for tangent_groups, origin in metadata[degree - power]:
+                    if roles[i] == "linear" and tangent_groups[i]:
+                        continue
+                    groups = [list(group) for group in tangent_groups]
+                    groups[i].append(frozenset(part.items()))
+                    metadata[degree].add((tuple(tuple(group) for group in groups),
+                                          product_origin(origin, tangent_origin)))
+            if not metadata[degree]:
+                continue
+            parities = [parity({i: [dict(item) for item in group] for i, group in enumerate(groups) if group})
+                        for groups, _ in metadata[degree]]
+            combined_parity = parities[0]
+            for item in parities[1:]:
+                combined_parity = par_merge(combined_parity, item)
+            origins = [origin for _, origin in metadata[degree]]
+            out.add_term(out_e - degree * gap, coefficient, combined_parity, sum_origin(*origins))
+        return out.prune(window)
+
     for delta, i, tan, par, origin in corrections:
         tangents = [torch.zeros_like(a) for a in arrays]
         tangents[i] = tan.contiguous()

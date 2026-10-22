@@ -156,7 +156,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        are retained regardless of their diagnostic crossover. Open: growing L2's width-dependent true-sum epsilon;
        graph-input and Stein zeros need a symbolic dependency DAG (and Gaussian integration by parts for Stein);
        deviation and broadcast moments need copy covariance; Sinkhorn projection cancellation needs symbolic projected
-       cotangents; smooth-map VJPs need polynomial-cost Taylor-mode propagation beyond degree eight;
+       cotangents;
      - value symmetry of copies, the rest of class A: the exact first-block zeros are derived (`onset.first_block_null`);
        derive the streams' deviation from copies (init: the per-stream gates' fluctuation, r^-1/2; after an update O(1)) by
        propagating it through the delta rules from the stream-indexed parameters, and that a coefficient gradient is first
@@ -164,6 +164,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        gates' onset from update 2, and retires `DISTINCT_STREAMS`;
      - certified null test remains open: tape conditioning can couple particle rows and the carried global parity proves
        neither row independence nor conditional sign symmetry, while a first-order Edgeworth bound is invalid at V = 8;
+     - the robust rerun's "noise (shrinks like N^-1/2)" verdict in `tp/compare.py` uses an uncalibrated 1.4x
+       coefficient cutoff; it needs a null-calibrated test at the operating point;
      - run the frontier replicas at P >= 64, V >= 8 and two or more training steps; Muon damping that wins only beyond
        `updates.REACH` (r = 1e6) is still dropped with a note: treat it exactly, as Adam's and norm eps now are; a TP check of Muon's rank
        structure against `Structure.FLAT` (class D is a documented convention); `offset` with a table has no limit;

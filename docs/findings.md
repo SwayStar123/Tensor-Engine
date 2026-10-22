@@ -180,8 +180,8 @@ Padding and nearest interpolation change coordinate provenance: they are spatial
 reshapes. Their fixed coordinate maps have exact Tensor Programs semantics; moment, first-step and TP fluctuation
 rules remain open and reject explicitly.
 
-The TP limit expands smooth-map VJPs through Taylor degree eight and explicitly rejects a requested window requiring
-more. For fixed-output norms, its radial path always carries the epsilon term; crossovers beyond `updates.REACH` are
+The TP limit expands smooth-map VJPs across the full retained exponent window. For fixed-output norms, its radial path
+always carries the epsilon term; crossovers beyond `updates.REACH` are
 diagnostic only. Growing-dimension L2 and other zero means parity cannot prove remain on the executed or null-tested
 paths.
 

@@ -112,10 +112,27 @@ def test_a_shifted_multi_input_linear_vjp_keeps_every_retained_polynomial_order(
     expected_z = {e: 6 * c for e, c in _product(x.value, *([z.value] * 5), g).items()}
     for actual, expected in ((gx, expected_x), (gz, expected_z)):
         top = max(expected) - Fraction(1, 3)
-        expected = {e - Fraction(1, 3): c for e, c in expected.items() if e - Fraction(1, 3) >= top - Fraction(1, 2)}
+        expected = {e - Fraction(1, 3): c for e, c in expected.items() if e - Fraction(1, 3) >= top - WINDOW}
         assert actual.terms.keys() == expected.keys()
         for e, coefficient in expected.items():
             torch.testing.assert_close(actual.terms[e].coef, coefficient, rtol=1e-10, atol=1e-12)
+
+
+def test_a_fine_gap_sigmoid_uses_every_taylor_degree():
+    """A 1/50 grid retains the complete univariate sigmoid jet through the forward window."""
+    from tensor_engine.tp.series import smooth
+
+    base = torch.tensor(0.3, dtype=torch.float64)
+    tangent = torch.tensor(0.2, dtype=torch.float64)
+    x = Series({Fraction(0): Term(base, {}), Fraction(-1, 50): Term(tangent, {})})
+    actual = smooth(torch.sigmoid, [x], [None], all_orders=True)
+    expected = [torch.sigmoid(base)]
+    for degree in range(1, 51):
+        convolution = sum(expected[k] * expected[degree - 1 - k] for k in range(degree))
+        expected.append(tangent * (expected[degree - 1] - convolution) / degree)
+    assert actual.terms.keys() == {Fraction(-degree, 50) for degree in range(51)}
+    for degree, coefficient in enumerate(expected):
+        torch.testing.assert_close(actual.terms[Fraction(-degree, 50)].coef, coefficient, rtol=1e-9, atol=1e-15)
 
 
 def _mhc(eps: float):
