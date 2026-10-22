@@ -51,7 +51,8 @@ def construct(cfg, *, sparse_moe=None, indexer_loss=False):
 def initialize(cfg, model):
     info = {}
     if cfg.arm in {"sp", "mup"}:
-        shapes = _width_scaled_shapes(cfg) if cfg.arm == "mup" else {}
+        with torch.random.fork_rng():   # building the probe models must not shift the init draws: muP = SP at base width
+            shapes = _width_scaled_shapes(cfg) if cfg.arm == "mup" else {}
         ntilde = cfg.width / cfg.mup_base_width
         with torch.no_grad():
             for name, parameter in model.named_parameters():

@@ -46,7 +46,7 @@ trap forward USR1
 for slot in "${!selected[@]}"; do
     number=${selected[$slot]%%$'\t'*}
     command=${selected[$slot]#*$'\t'}
-    (cd "$REPO" && exec setsid bash -c "exec $command") >"$logdir/$number.log" 2>&1 &
+    (cd "$REPO" && export CUDA_VISIBLE_DEVICES=$slot && exec setsid bash -c "exec $command") >"$logdir/$number.log" 2>&1 &
     pids+=("$!")
     numbers+=("$number")
 done
