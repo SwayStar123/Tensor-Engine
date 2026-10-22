@@ -1,4 +1,8 @@
 # Done
+- **P0.11 Power Lines quadratic verification (2026-10-22).** Derived and exact-recursion checked the three optimal
+  exposure regimes; constant horizon is conditionally optimal at spectral matching, while the fitted Power Lines
+  exponent is reachable at fixed learning rate but not by the model's joint optimum. GPU arms D and N remain open.
+
 - **P0.5 mHC executed Sinkhorn bounds (2026-10-15, PR #22).** The engine carries simultaneous-axis Sinkhorn copy
   symmetry, derives and exports its inverse-composed-depth epsilon, and uses either that exponent or the
   width-constant positive-epsilon exponent in fixed-size copy propagation while rejecting conflicting consumers. Lean

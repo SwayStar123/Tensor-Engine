@@ -3,6 +3,15 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-22 — Power-law quadratic decay exposes the spectral-matching condition
+
+In the stated power-law quadratic approximation, joint learning-rate/decay optimization gives optimal exposure
+$u^*\asymp\log D$, $\Theta(1)$, or $D^{-(\alpha-\beta)/(\alpha+v)}$ according as $\alpha<\beta$, $\alpha=\beta$,
+or $\alpha>\beta$. Exact mean/variance recursions reproduce those slopes over increasing durations. Consequently the
+engine's constant horizon is final-loss optimal in this model only under spectral matching, now exposed as an engine
+assumption. A $-0.527$ horizon exponent is reachable when the learning rate is held fixed, but cannot be the model's
+joint optimum. This is conditional theory, not an LLM validation; GPU arms D and N remain open.
+
 ## 2026-10-16 — mHC Sinkhorn reads are unknown under the copy-deviation rules
 
 With the mixing contracting the streams' deviation, the mixing-logit gate and bias carry no depth exponent, so the

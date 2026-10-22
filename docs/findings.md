@@ -5,6 +5,7 @@ index of the dated entries. **The full entries are in [`findings_log.md`](findin
 verbatim. When code, docs or todo items cite "findings <date> '<title>'", that title is listed in the index below.
 
 - [Moment-candidate boundaries and transform-declared laws remain undetermined](findings_log.md#2026-10-15--moment-candidate-boundaries-and-transform-declared-laws-remain-undetermined)
+- [Power-law quadratic decay exposes the spectral-matching condition](findings_log.md#2026-10-22--power-law-quadratic-decay-exposes-the-spectral-matching-condition)
 - [Constant decay horizon is conditionally final-loss optimal only at spectral matching](findings_log.md#2026-10-15--constant-decay-horizon-is-conditionally-final-loss-optimal-only-at-spectral-matching)
 - [Fixed-filter response remains a stated law](findings_log.md#2026-10-15--fixed-filter-response-remains-a-stated-law)
 - [Moment dominance requires a relative base scale](findings_log.md#2026-10-15--moment-dominance-requires-a-relative-base-scale)
@@ -319,10 +320,10 @@ before they are relied on.
   - **CompleteP attention:** imposing the paper's literal $1/N$ score factor with fixed head dimension makes the
     engine's query/key rows differ from its shared hidden-weight row. Adding ALiBi as a fixed-table offset does not
     change those exponents; its numerical slopes and the paper's constant dimensions remain unverified.
-  - **Duration-dependent decay:** the SDE coefficients fix a trajectory-matching decay horizon; an external,
-    unverified noisy power-law result makes it final-loss optimal only at $\alpha=\min(\beta_0,2)$, and says joint
-    optimisation cannot yield Power Lines' polynomial horizon (fixed-$\eta$ fits can). Verify this result and run
-    arm-D / arm-N GPU validation.
+  - **Duration-dependent decay:** the SDE coefficients fix a trajectory-matching decay horizon. In the verified
+    power-law quadratic approximation it is final-loss optimal only at spectral matching
+    $\alpha=\beta=\min(\beta_0,2)$; joint optimisation cannot yield Power Lines' polynomial horizon, although a
+    fixed-$\eta$ fit can. This is not an LLM result; arm-D / arm-N GPU validation remains open.
   - **The rule model:** a Lean model of the rules is tied to `rules.py` by a differential test. That test covers 30 op
     kinds in about 159k queries. A coverage gate lists the 4 frontier kinds and 6 activations that are not modelled
     yet. The pretrained-weight drift from cloud

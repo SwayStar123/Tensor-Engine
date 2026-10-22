@@ -16,7 +16,8 @@ from .assumptions import Stated
 from .capture import Capture
 from .calculus import DecayRadius, Optimizer
 from .exponents import ONE, Envelope, Mono
-from .sde import CertificateStatus, CorrectorStatus, TrainingScale, Undetermined, schedule
+from .sde import (DECAY_SPECTRAL_MATCHING, CertificateStatus, CorrectorStatus, TrainingScale, Undetermined,
+                  schedule)
 from .solve import Derivation, ParamResult
 
 
@@ -131,7 +132,10 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
         plain = (optimizer.manifold_for(r.param, r.geometry) is None
                  and transform.executable and transform.entrywise)
         stated = d.param_stated.get(name, ())
-        scheduled = () if extra is None else extra.assumes
+        scheduled = () if extra is None else tuple(
+            assumption for assumption in extra.assumes
+            if wd is not None or assumption != DECAY_SPECTRAL_MATCHING
+        )
         rules[name] = Rule(name, shape, alpha, init, lr, eps, wd, beta1, beta2,
                            assumes=tuple(dict.fromkeys(scheduled + stated)),
                            corrector_status=None if extra is None else extra.corrector_status,

@@ -26,7 +26,13 @@ ISO_HORIZON = Stated(
     "iso-horizon training dynamics",
     "The normalised force, joint noise covariance and second-moment forcing converge on the visited states; "
     "relaxation clocks and decay are fixed in normalised time. The constant decay horizon is a trajectory-matching "
-    "choice, final-loss optimal only when alpha=min(beta0, 2) (external, unverified).",
+    "choice; it is not by itself a claim of final-loss optimality.",
+)
+DECAY_SPECTRAL_MATCHING = Stated(
+    "spectral matching for final-loss-optimal decay",
+    "Interpreting the constant decay horizon as final-loss optimal assumes alpha=beta, where alpha is the "
+    "initial-error spectral exponent and beta=min(beta0, 2) is the target/bias exponent. This condition is "
+    "verified only in the stated power-law quadratic model; trajectory matching does not require it.",
 )
 FIXED_MEMORY_RESPONSE = Stated(
     "fixed-memory stationary response",
@@ -251,7 +257,7 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale = Tr
         raise ValueError(f"second_moment_normalised: transform {transform} has no running second moment")
     steps = SDE_STEPS.exponent(tokens=D, batch=B)[0]
     a, b, dominance, moment_error = scale.moments(require_first=memory is not MemoryClass.FIXED)
-    assumptions = [ISO_HORIZON, dominance,
+    assumptions = [ISO_HORIZON, DECAY_SPECTRAL_MATCHING, dominance,
                    Stated("optimizer memory class", f"The transform declares {memory.value} memory.")]
     if scale.regime_change:
         assumptions.append(FORGETTING_CONDITION)

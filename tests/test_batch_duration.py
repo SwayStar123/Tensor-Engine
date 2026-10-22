@@ -7,8 +7,9 @@ from tensor_engine import (ADAM, LION, MUON, EngineOptimizer, Mono, NO_JOINT_DRI
                            TrainingScale, derive_for, parameterize)
 from tensor_engine.calculus import Chain, Elementwise, Identity, MemoryClass, Orthogonal, TransformRuleData
 from tensor_engine.model_zoo.models import mlp
-from tensor_engine.sde import (FORGETTING_CONDITION, HYBRID_LIMIT, ISO_HORIZON, Undetermined,
+from tensor_engine.sde import (DECAY_SPECTRAL_MATCHING, FORGETTING_CONDITION, HYBRID_LIMIT, ISO_HORIZON, Undetermined,
                                momentum_filter_tau, schedule)
+from .references import POWER_LINES_ADAMW, engine_iso_horizon_adamw
 
 
 def ranged(A=Mono(), sigma=Mono(), **kwargs):
@@ -35,7 +36,14 @@ def test_every_decay_schedule_states_the_iso_horizon_choice(transform):
     assert result.weight_decay is not None
     assert ISO_HORIZON in result.assumes
     assert "trajectory-matching choice" in ISO_HORIZON.statement
-    assert "alpha=min(beta0, 2)" in ISO_HORIZON.statement
+    assert DECAY_SPECTRAL_MATCHING in result.assumes
+    assert "alpha=beta" in DECAY_SPECTRAL_MATCHING.statement
+
+
+def test_power_lines_claim_is_separate_from_computed_engine_exponents():
+    engine = engine_iso_horizon_adamw(schedule(Elementwise(), ranged()))
+    assert POWER_LINES_ADAMW["timescale_tpp"] != engine["timescale_tpp"]
+    assert POWER_LINES_ADAMW["weight_decay_at_fixed_n_b_eta"] != engine["weight_decay_at_fixed_n_b_eta"]
 
 
 def test_crossing_and_missing_ranges_are_undetermined():

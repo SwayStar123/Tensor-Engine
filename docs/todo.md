@@ -721,18 +721,14 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       noise or a real failure of the rule; settle which).
     Done in a separate session (2026-10-06; findings): the weight-decay equilibrium under momentum (claim part (d), the
     correlation factor K), the Malladi / Complete(d)P attributions, and CLAUDE.md's ε ∝ B^-1/2. Still open from it:
-    - **Power Lines decay conflict.** The engine's constant decay horizon is derived, but its equivalence to
-      final-loss-optimal decay under horizon rescaling is unproved (findings 2026-10-10). Justify that bridge or keep
-      it as an explicit extra assumption; run arm D and merge arm N with the P2.16 wd-transfer sweep. External,
-      unverified (`adam_clock_rule.md`, 2026-10-16 section): in its power-law quadratic model a constant horizon is optimal only at spectral matching and −0.527 is not a joint optimum.
+    - **Power Lines decay conflict.** The power-law quadratic result and exact-recursion check are complete; they make
+      final-loss optimality conditional on spectral matching. Run GPU arm D and merge GPU arm N with the P2.16
+      wd-transfer sweep on the reference machine.
     - **SDE limit for transforms that normalise after the momentum filter.** Complete-tap moments and conditional clock
       algebra are proved. Open: derive the nonlinear response and integrated-covariance exponents; prove the functional
       diffusion for kappa < 1 and integrated-OU endpoint for kappa = 1, including the nonlinear homogenisation corrector;
       then consume stated response data in the engine (the implemented rules still assume fixed beta).
 
-    - **Power Lines decay conflict.** Conditionally answered by an external, unverified result: the constant horizon
-      is final-loss optimal only at spectral matching. Open: verify that result, run arm D, and merge arm N with the
-      P2.16 wd-transfer sweep.
     - **SDE limit for transforms that normalise after the momentum filter.** Derive a joint lr / β diffusion
       limit; the implemented rules explicitly assume fixed β on the batch / duration axes.
 

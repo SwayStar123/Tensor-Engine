@@ -5,7 +5,7 @@ from dataclasses import replace
 import pytest
 import torch
 
-from tensor_engine import (ADAM, LION, MUON, Assignment, Assumptions, Graph, Mono, Propagation, Structure, UnitInit,
+from tensor_engine import (ADAM, LION, MUON, Assignment, Assumptions, Graph, Mono, Propagation, Sphere, Structure, UnitInit,
                            Undetermined, derive, derive_for, export_rules, load_rules, parameterize)
 from tensor_engine.frontend import trace
 from tensor_engine.errors import CertificateValidationError, DerivationError
@@ -13,7 +13,7 @@ from tensor_engine.assumptions import DEPTH_COHERENCE, Beta, Coherence, Gradient
 from tensor_engine.calculus import Chain, Elementwise, POST_FILTER_NORMALISATION_MEMORY
 from tensor_engine.param_geometry import is_matrix, is_vector
 from tensor_engine.rules_data import _ablations
-from tensor_engine.sde import ISO_HORIZON, TrainingScale
+from tensor_engine.sde import DECAY_SPECTRAL_MATCHING, ISO_HORIZON, TrainingScale
 from tensor_engine.solve import resolve_assumptions
 from tensor_engine.torch_bridge import param_groups
 
@@ -54,11 +54,27 @@ def test_training_assumptions_reach_rules_export():
     rules = parameterize(derivation, ADAM, training=training)
     assumptions = next(iter(rules.values())).assumes
     assert assumptions[0] == ISO_HORIZON
-    assert assumptions[1].name == "two-moment dominance"
+    assert "two-moment dominance" in {assumption.name for assumption in assumptions}
     data = export_rules(derivation, rules, optimizer=ADAM, training=training,
                         base_sizes={"width": 32, "batch": 8, "tokens": 1024})
     loaded = load_rules(json.loads(json.dumps(data)))
     assert loaded.rules == rules
+
+
+def test_decay_spectral_matching_assumption_applies_only_to_decay_rules():
+    derivation = derive_for(mlp(biases=False), ADAM)
+    training = TrainingScale()
+    rules = parameterize(derivation, ADAM, training=training)
+    assert DECAY_SPECTRAL_MATCHING in rules["W_h1"].assumes
+    data = export_rules(derivation, rules, optimizer=ADAM, training=training,
+                        base_sizes={"width": 32, "batch": 8, "tokens": 1024})
+    exported = data["parameters"]["W_h1"]["rests_on"]
+    assert {item["name"] for item in exported} >= {DECAY_SPECTRAL_MATCHING.name}
+
+    sphere_derivation = derive_for(mlp(biases=False), Sphere(ADAM))
+    sphere_rules = parameterize(sphere_derivation, Sphere(ADAM), training=training)
+    assert sphere_rules["W_h1"].weight_decay is None
+    assert DECAY_SPECTRAL_MATCHING not in sphere_rules["W_h1"].assumes
 
 
 @pytest.mark.parametrize("optimizer,training,field,expected", [
