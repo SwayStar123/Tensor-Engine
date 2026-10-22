@@ -7,7 +7,7 @@ import TensorEngine.Proofs.Coefficients
 
 namespace TensorEngine
 
-/-- For tanh, sigmoid, SiLU, and exact GELU as executed by Ops, the VJP at one is the derivative and is respectively 4/5-, 1/10-, 1/2-, and 4/5-Lipschitz. Thus the pointwise SGD and Adam Taylor shift lemmas apply to the executed functions. Exact, deterministic, and non-vacuous (all four functions are defined on every real input).
+/-- Derivative identities and Lipschitz bounds for the four executed smooth activations.
     Used by: coefficient certificates: the executed activation satisfies the hypotheses of smooth_shift_lower. -/
 def shift_activation_lipschitz_identity : Prop :=
   ((∀ x : ℝ, HasDerivAt (fun y : ℝ => Ops.tanhAct y) (Ops.tanhVjp 1 x) x) ∧
@@ -19,7 +19,7 @@ def shift_activation_lipschitz_identity : Prop :=
   ((∀ x : ℝ, HasDerivAt (fun y : ℝ => Ops.gelu y) (Ops.geluVjp 1 x) x) ∧
     (∀ x y : ℝ, |Ops.geluVjp 1 x - Ops.geluVjp 1 y| ≤ (4 / 5 : ℝ) * |x - y|))
 
-/-- For tau > 0 and u distributed as N(0, tau^2), E[u^2] = tau^2 and E[|u|^3] = 2 sqrt(2/pi) tau^3. Exact and non-vacuous for every positive tau.
+/-- Exact second and absolute-third moments of a nondegenerate centred Gaussian.
     Used by: smooth-shift expectation bounds: the quadratic and absolute cubic gradient moments. -/
 def shift_gaussian_moments_identity : Prop :=
   ∀ τ : NNReal, τ ≠ 0 →
@@ -27,7 +27,7 @@ def shift_gaussian_moments_identity : Prop :=
     (∫ u, |u| ^ 3 ∂(ProbabilityTheory.gaussianReal 0 (τ ^ 2))) =
       2 * Real.sqrt (2 / Real.pi) * (τ : ℝ) ^ 3
 
-/-- For independent s ~ N(0,v) and u ~ N(0,tau^2), a differentiable F with measurable, bounded, S2-Lipschitz derivative satisfies c tau^2 E[F'(s)^2](1-S2 sqrt(2/pi)c tau) <= -E[uG], where G=F(s-cF'(s)u)-F(s), c>=0, and tau>0. Every integrated term is proved integrable.
+/-- Product-Gaussian SGD Taylor lower bound for a bounded Lipschitz derivative.
     Used by: smooth-shift SGD coefficient certificates. -/
 def shift_sgd_expectation_identity : Prop :=
   ∀ (F F' : ℝ → ℝ) (S2 B c : ℝ),
@@ -41,7 +41,7 @@ def shift_sgd_expectation_identity : Prop :=
           ∂((ProbabilityTheory.gaussianReal 0 v).prod
             (ProbabilityTheory.gaussianReal 0 (τ ^ 2))))
 
-/-- For independent s ~ N(0,v) and u ~ N(0,tau^2), a differentiable F with measurable, bounded, S2-Lipschitz derivative satisfies the Adam Taylor expectation bound with the exact Gaussian absolute moment and E|F'| bounded below by E[F'^2]/B. Every integrated term is integrable.
+/-- Product-Gaussian Adam Taylor lower bound for a bounded Lipschitz derivative.
     Used by: smooth-shift Adam coefficient certificates. -/
 def shift_adam_expectation_identity : Prop :=
   ∀ (F F' : ℝ → ℝ) (S2 B k η ε : ℝ),
@@ -57,7 +57,7 @@ def shift_adam_expectation_identity : Prop :=
           ∂((ProbabilityTheory.gaussianReal 0 v).prod
             (ProbabilityTheory.gaussianReal 0 (τ ^ 2))))
 
-/-- For an increasing differentiable F with nonnegative S2-Lipschitz derivative, a shift of size m opposite sign(u) changes F by at least min(m,L) times the positive part of F'(s)-L*S2/2, for m,L nonnegative. This applies to executed tanh and sigmoid by shift_activation_lipschitz.
+/-- Pointwise lower bound for a sign-directed shift of a monotone smooth function.
     Used by: monotone-shift Adam coefficient certificates: pointwise shift bound. -/
 def shift_monotone_pointwise_identity : Prop :=
   ∀ (F F' : ℝ → ℝ) (S2 s u m L : ℝ),
@@ -67,7 +67,7 @@ def shift_monotone_pointwise_identity : Prop :=
     min m L * max (F' s - L * S2 / 2) 0 ≤
       |F (s - Real.sign u * m) - F s|
 
-/-- For independent s ~ N(0,v) and u ~ N(0,tau^2), an increasing F with derivative in [0,B] satisfies the exact monotone Adam bound evaluated by the certificate whenever k>0, eps>=0, eta>=0, and 0<L<=k*eta/2. Every integrated term is integrable.
+/-- Product-Gaussian monotone Adam lower bound for a bounded Lipschitz derivative.
     Used by: monotone-shift Adam coefficient certificates: product-Gaussian expectation. -/
 def shift_monotone_expectation_identity : Prop :=
   ∀ (F F' : ℝ → ℝ) (S2 B k η ε L : ℝ),
@@ -83,7 +83,7 @@ def shift_monotone_expectation_identity : Prop :=
           ∂((ProbabilityTheory.gaussianReal 0 v).prod
             (ProbabilityTheory.gaussianReal 0 (τ ^ 2))))
 
-/-- The identity activation with v=tau=k=eta=1, c=1/4, eps=S2=0, B=1, and L=1/2 satisfies the hypotheses of E2--E4, and all three displayed left sides are strictly positive.
+/-- A positive identity-activation witness for all three expectation bounds.
     Used by: E2--E4 statement-quality witnesses. -/
 def shift_expectation_nonvacuity_identity : Prop :=
   ∃ (F F' : ℝ → ℝ) (v τ : NNReal) (S2 B c k η ε L : ℝ),

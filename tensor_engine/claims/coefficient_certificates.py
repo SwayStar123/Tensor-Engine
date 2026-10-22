@@ -116,6 +116,7 @@ from ..graph import Graph, Op
 from ..rules import init_coherent
 from . import act_lower
 from .coefficients import ACTIVATION_DERIVATIVE_SUPS
+from .shift_exp import CERTIFICATE_SHIFT_BOUNDS
 
 CERT_DIR = Path(__file__).resolve().parents[2] / "formal" / "TensorEngine" / "Proofs" / "Coefficients"
 SQRT_DIGITS = 8                     # significant digits of the sqrt atoms' rational enclosures (relative resolution)
@@ -130,7 +131,7 @@ NS_BAND = (Fraction(17, 25), Fraction(121, 100))
 ONE_HOT = ("one_hot", "position_index")   # input encodings that select one weight column
 # sup |phi'| of the activations with Gaussian derivative brackets, from the proved claim `activation_derivative_sups`
 # (upper bounds: tanh 1 and sigmoid 1/4 are attained, silu' peaks at 1.0998 and gelu' at 1.129)
-SUP_DERIVATIVE = {fn: ACTIVATION_DERIVATIVE_SUPS.value(f"{fn}_sup1") for fn in ("tanh", "sigmoid", "silu", "gelu")}
+SUP_DERIVATIVE = {fn: bound.derivative_sup for fn, bound in CERTIFICATE_SHIFT_BOUNDS.items()}
 SUP_PROVED = {fn: ACTIVATION_DERIVATIVE_SUPS.name for fn in SUP_DERIVATIVE}   # the claim proving each sup
 # activations whose Gaussian moments are bracketed at EVERY variance v (z ~ N(0, v), symmetric): E phi(z)^2 in
 # [lo v, hi v] (act_silu_lower, act_gelu_lower), so a lower / upper bound on the pre-activation's variance gives one
@@ -143,8 +144,10 @@ LINEAR_FORWARD = {"silu": ("act_silu_lower", act_lower.ACT_SILU_LOWER.value("low
 # sup |phi''| (the Lipschitz constant S2 of phi', `activation_derivative_sups`): the monotone smooth activations
 # (tanh'' peaks at 0.770, sigma'' at 0.096) and, for which only the Taylor derivation below applies, the non-monotone
 # ones (silu'' peaks at 1/2, gelu'' at 0.798)
-SUP_SECOND = {fn: ACTIVATION_DERIVATIVE_SUPS.value(f"{fn}_sup2") for fn in ("tanh", "sigmoid")}
-TAYLOR_SECOND = {fn: ACTIVATION_DERIVATIVE_SUPS.value(f"{fn}_sup2") for fn in ("silu", "gelu")}
+SUP_SECOND = {fn: bound.derivative_lipschitz for fn, bound in CERTIFICATE_SHIFT_BOUNDS.items()
+              if bound.family == "monotone_adam"}
+TAYLOR_SECOND = {fn: bound.derivative_lipschitz for fn, bound in CERTIFICATE_SHIFT_BOUNDS.items()
+                 if bound.family.startswith("smooth_")}
 FLAT_DERIVATIVE = {"silu": ("act_backward_lower", *act_lower.gaussian_bracket("silu_d", 0)),
                    "gelu": ("act_gelu_backward_lower", *act_lower.gaussian_bracket("gelu_d", 0))}
 

@@ -1,4 +1,18 @@
-from tensor_engine.claims import AREAS, CLAIMS, shift_exp
+from fractions import Fraction
+
+import pytest
+
+from tensor_engine.claims import AREAS, CLAIMS, coefficient_certificates as cc, shift_exp
+from tools.coefficient_certificates import CERTIFIED, SHIPPED, certify
+
+
+def _theta(name):
+    return cc.Q(cc.theta(name))
+
+
+def _certificate_target(name):
+    assert name in CERTIFIED
+    return next(t for t in certify(SHIPPED[name])[2] if t.target == "sigma[W_out]")
 
 
 def test_shift_exp_claim_is_registered_with_executed_ops():
@@ -44,17 +58,42 @@ def test_shift_adam_expectation_uses_the_product_gaussian_law():
     assert "/ B - S2 * k * η / 2" in claim.lean_identity
 
 
-def test_monotone_shift_claims_match_the_certificate_formula():
-    pointwise = CLAIMS["shift_monotone_pointwise"].lean_identity
-    expectation = CLAIMS["shift_monotone_expectation"].lean_identity
-    assert "min m L * max (F' s - L * S2 / 2) 0" in pointwise
-    assert "0 < L → L ≤ k * η / 2" in expectation
-    assert "L * (k * (Real.sqrt (2 / Real.pi) * τ)" in expectation
-    assert "/ B - L * S2 / 2" in expectation
+@pytest.mark.parametrize("name, activation", [
+    ("MlpTanhAdam", "tanh"),
+    ("MlpSigmoidMuon", "sigmoid"),
+])
+def test_monotone_shift_claim_data_matches_certificate_expression(name, activation):
+    bound = shift_exp.CERTIFICATE_SHIFT_BOUNDS[activation]
+    assert bound.family == "monotone_adam"
+
+    one = cc.C(1)
+    classes = _theta("classes[out]")
+    variance = cc.Q(cc.gauss(f"{activation}_sq", (_theta("std[W_in]").sq()).e)) * _theta("std[W_h1]").sq()
+    moment = cc.Q(cc.gauss(bound.derivative_moment, variance.e))
+    selected_l = Fraction(1, 20_000)
+    factor = cc.Q(cc.sub(
+        (cc.C(1 / bound.derivative_sup) * moment).e,
+        cc.C(bound.derivative_lipschitz * selected_l / 2).e,
+    ))
+    gaussian_abs = cc.C(2).sqrt() * cc.Q(cc.inv(cc.sqrt(cc.PI)))
+    gradient_abs = cc.Q(cc.sub(one.e, classes.inv().e)).sqrt() * gaussian_abs
+    gradient_abs = gradient_abs * _theta("size[hidden]").sqrt().inv() * _theta("std[W_out]")
+    expected = cc.q_sub(gradient_abs * factor, _theta("eps"))
+
+    target = _certificate_target(name)
+    assert expected is not None
+    assert target.entries[1].expr == expected.e
 
 
-def test_shift_nonvacuity_has_strict_witnesses_for_all_expectations():
-    claim = CLAIMS["shift_expectation_nonvacuity"]
-    assert claim.lean_identity.count("0 <") >= 5
-    assert "0 ≤ c" in claim.lean_identity
-    assert "L ≤ k * η / 2" in claim.lean_identity
+def test_smooth_sgd_shift_claim_data_matches_certificate_expression():
+    bound = shift_exp.CERTIFICATE_SHIFT_BOUNDS["silu"]
+    assert bound.family == "smooth_sgd"
+
+    one = cc.C(1)
+    gaussian_abs = cc.C(2).sqrt() * cc.Q(cc.inv(cc.sqrt(cc.PI)))
+    tau = (_theta("eta") * cc.Q(cc.sub(one.e, _theta("classes[out]").inv().e)).sqrt()
+           * _theta("size[hidden]").sqrt().inv() * _theta("std[W_out]"))
+    expected = cc.Q(cc.sub(one.e, (cc.C(bound.derivative_lipschitz) * gaussian_abs * tau).e))
+
+    target = _certificate_target("MlpSiluSgd")
+    assert target.entries[1].expr == expected.e
