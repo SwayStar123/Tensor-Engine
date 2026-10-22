@@ -427,13 +427,13 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                 torch.manual_seed(seed)
                 model = build_at(values).to(device)
                 widths = {name: value for name, value in values.items() if name in traced.bases}
-                width = widths["width"] if set(widths) == {"width"} else widths
                 depths = {name: value for name, value in values.items() if name not in traced.bases}
-                marker_ratios = traced.ratios(width, depths)
+                scale = {**widths, **depths}
+                marker_ratios = traced.ratios(scale)
                 set_multiplier_values({name: d.factors[name].value(marker_ratios)
                                        for name in traced.multiplier_names})
-                traced.init_(model, rules, width, depths)
-                traced.apply_multipliers(model, rules, width, depths, d.factors)
+                traced.init_(model, rules, scale)
+                traced.apply_multipliers(model, rules, scale, d.factors)
                 inputs = tuple(x.to(device) if isinstance(x, torch.Tensor) else x for x in example(model))
                 model.eval()
                 recorder = _ModuleRecorder(model, traced.stacks)
@@ -450,7 +450,7 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                     if all(x.grad is not None for x in xs):
                         acc.setdefault(("grad", name), []).append(_rms([x.grad for x in xs], xs))
                 before = {name: [x.detach().clone() for x in xs] for name, xs in recorded.items()}
-                groups = traced.param_groups(model, rules, width, base_lr, base_eps, depths, optimizer=optimizer)
+                groups = traced.param_groups(model, rules, scale, base_lr, base_eps, optimizer=optimizer)
                 opt = EngineOptimizer(groups)
                 for step in range(steps):
                     opt.zero_grad()

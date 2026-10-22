@@ -259,14 +259,14 @@ def test_engine_optimizer_matches_torch_adam_on_frontend_groups():
     traced, derivation, rules = _case()
     models = [BiaslessMLP(32), BiaslessMLP(32)]
     torch.manual_seed(0)
-    traced.init_(models[0], rules, 32)
+    traced.init_(models[0], rules, {"width": 32})
     models[1].load_state_dict(models[0].state_dict())
     for model in models:
-        traced.apply_multipliers(model, rules, 32, factors=derivation.factors)
+        traced.apply_multipliers(model, rules, {"width": 32}, factors=derivation.factors)
     x = torch.randn(8, 16)
     for model in models:
         model(x).sum().backward()
-    groups = [traced.param_groups(model, rules, 32, 1e-3, 1e-4, optimizer=ADAM) for model in models]
+    groups = [traced.param_groups(model, rules, {"width": 32}, 1e-3, 1e-4, optimizer=ADAM) for model in models]
     EngineOptimizer(groups[0]).step()
     torch.optim.Adam(groups[1]).step()
     for left, right in zip(models[0].parameters(), models[1].parameters()):
