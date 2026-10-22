@@ -9,6 +9,9 @@ from tensor_engine.claims import (
     ATTENTION_KEY_CONSTANTS_POSITIVE,
     ATTENTION_NONUNIFORM_GAIN_PROJECTION_COUNTEREXAMPLE,
     ATTENTION_QUERY_CONSTANTS_POSITIVE,
+    ATTENTION_QUERY_CONDITIONAL_TRACE,
+    ATTENTION_QUERY_PROBABILITY_ASSEMBLY,
+    ATTENTION_QUERY_SPREAD,
     ATTENTION_REVERSE_MARKOV,
     ATTENTION_SCALAR_GAIN_NORM_VJP,
     ATTENTION_SCORE_BOUND,
@@ -44,6 +47,9 @@ def test_attention_ball_claims_name_executed_ops_and_law() -> None:
             ATTENTION_REVERSE_MARKOV,
             ATTENTION_SCALAR_GAIN_NORM_VJP,
             ATTENTION_QUERY_CONSTANTS_POSITIVE,
+            ATTENTION_QUERY_CONDITIONAL_TRACE,
+            ATTENTION_QUERY_SPREAD,
+            ATTENTION_QUERY_PROBABILITY_ASSEMBLY,
             ATTENTION_KEY_CONSTANTS_POSITIVE,
         )
     )
@@ -69,6 +75,10 @@ def test_attention_ball_claims_name_executed_ops_and_law() -> None:
     assert "squared norm 1/8" in ATTENTION_NONUNIFORM_GAIN_PROJECTION_COUNTEREXAMPLE.statement
     assert "cannot be claimed under Setting S as written" in ATTENTION_NONUNIFORM_GAIN_PROJECTION_COUNTEREXAMPLE.statement
     assert "delta_i=(gamma/rho_q)" in ATTENTION_SCALAR_GAIN_NORM_VJP.statement
+    assert "conditional covariance trace" in ATTENTION_QUERY_CONDITIONAL_TRACE.statement
+    assert "m=exp(-2B)/K" in ATTENTION_QUERY_CONDITIONAL_TRACE.statement
+    assert "E[S_q]=(K-1)(d-1)gamma^2" in ATTENTION_QUERY_SPREAD.statement
+    assert "c*(beta-eta)" in ATTENTION_QUERY_PROBABILITY_ASSEMBLY.statement
 
 
 def test_scalar_gain_norm_vjp_is_tangent_projection() -> None:

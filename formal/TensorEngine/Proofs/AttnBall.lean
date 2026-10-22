@@ -401,6 +401,78 @@ theorem attention_score_bound_identity_holds : attention_score_bound_identity :=
   apply abs_le_of_sq_le_sq hsquare
   positivity
 
+theorem attention_query_conditional_trace_identity_holds :
+    attention_query_conditional_trace_identity := by
+  intro T d q z v B f sigma gamma rho hrho hB
+  let m : ℝ := Real.exp (-2 * B) / (((q : ℕ) : ℝ) + 1)
+  have hm : 0 ≤ m := by positivity
+  have hmin : ∀ j : Fin T, j ≤ q → m ≤ causalSoftmaxRow q z j := by
+    intro j hj
+    simpa [m] using Positivity.softmax_entry_lower q z B hB j hj
+  have hc : ∀ c : Fin d,
+      m ^ 2 * ∑ j, (if j ≤ q then
+        (v j c - (∑ i, if i ≤ q then v i c else 0) / (((q : ℕ) : ℝ) + 1)) ^ 2 else 0) ≤
+        ∑ l, causalSoftmaxBackRow q z (fun j ↦ v j c) l ^ 2 := by
+    intro c
+    exact causalSoftmaxBackRow_sq_ge q z (fun j ↦ v j c) m hm hmin
+  have hsum : m ^ 2 * (∑ c, ∑ j, if j ≤ q then
+        (v j c - (∑ i, if i ≤ q then v i c else 0) / (((q : ℕ) : ℝ) + 1)) ^ 2 else 0) ≤
+      ∑ c, ∑ l, causalSoftmaxBackRow q z (fun j ↦ v j c) l ^ 2 := by
+    rw [Finset.mul_sum]
+    exact Finset.sum_le_sum fun c _ ↦ hc c
+  have hscale : 0 ≤ (gamma / rho * f) ^ 2 * sigma ^ 2 := mul_nonneg (sq_nonneg _) (sq_nonneg _)
+  calc
+    (gamma / rho) ^ 2 * f ^ 2 * sigma ^ 2 *
+          (Real.exp (-2 * B) / (((q : ℕ) : ℝ) + 1)) ^ 2 *
+          (∑ c, ∑ j, if j ≤ q then
+            (v j c - (∑ i, if i ≤ q then v i c else 0) / (((q : ℕ) : ℝ) + 1)) ^ 2 else 0)
+        = ((gamma / rho * f) ^ 2 * sigma ^ 2) *
+          (m ^ 2 * ∑ c, ∑ j, if j ≤ q then
+            (v j c - (∑ i, if i ≤ q then v i c else 0) / (((q : ℕ) : ℝ) + 1)) ^ 2 else 0) := by
+            simp only [m]
+            ring
+    _ ≤ ((gamma / rho * f) ^ 2 * sigma ^ 2) *
+          (∑ c, ∑ l, causalSoftmaxBackRow q z (fun j ↦ v j c) l ^ 2) :=
+      mul_le_mul_of_nonneg_left hsum hscale
+    _ = _ := by ring
+
+
+theorem attention_query_spread_identity_holds : attention_query_spread_identity := by
+  intro K d v hK
+  have hKr : (K : ℝ) ≠ 0 := by exact_mod_cast (ne_of_gt hK)
+  have hc : ∀ c : Fin d,
+      (∑ j, (v j c - (∑ i, v i c) / K) ^ 2) =
+        (∑ j, v j c ^ 2) - (∑ j, v j c) ^ 2 / K := by
+    intro c
+    generalize hS : (∑ j, v j c) = S
+    simp_rw [sub_sq]
+    simp only [Finset.sum_add_distrib, Finset.sum_sub_distrib, ← Finset.mul_sum,
+      Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul]
+    rw [show (∑ x, 2 * v x c * (S / K)) = 2 * S * (S / K) by
+      rw [← Finset.sum_mul]
+      rw [show (∑ i, 2 * v i c) = 2 * S by rw [← Finset.mul_sum, hS]]]
+    field_simp
+    ring
+  constructor
+  · simp_rw [hc]
+    rw [Finset.sum_sub_distrib, Finset.sum_comm]
+    simp only [Finset.sum_div]
+  · calc
+      _ = (∑ j, ∑ c, v j c ^ 2) - (∑ c, (∑ j, v j c) ^ 2) / K := by
+        simp_rw [hc]
+        rw [Finset.sum_sub_distrib, Finset.sum_comm]
+        simp only [Finset.sum_div]
+      _ ≤ ∑ j, ∑ c, v j c ^ 2 := sub_le_self _ (div_nonneg
+        (Finset.sum_nonneg fun _ _ ↦ sq_nonneg _) (by positivity))
+
+theorem attention_query_probability_assembly_identity_holds :
+    attention_query_probability_assembly_identity := by
+  intro spread bad good joint beta eta c hspread hbad hgood hjoint hc
+  calc
+    c * (beta - eta) ≤ c * (spread - bad) := by gcongr
+    _ ≤ c * good := mul_le_mul_of_nonneg_left hgood hc
+    _ ≤ joint := hjoint
+
 theorem attention_reverse_markov_identity_holds : attention_reverse_markov_identity := by
   intro n h X M mu alpha hmass hX0 hXM hmean hmu halpha halpha1 hden
   let A : Finset (Fin n) := Finset.univ.filter fun i => alpha * mu ≤ X i

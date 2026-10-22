@@ -272,6 +272,74 @@ ATTENTION_SCORE_BOUND = Claim(
 """,
 )
 
+ATTENTION_QUERY_CONDITIONAL_TRACE = Claim(
+    name="attention_query_conditional_trace",
+    used_by="P0.3 A4 conditional covariance of the scalar-gain query backward signal",
+    statement=(
+        "Fix K keys and let v_j be their projections onto q-perp. If every executed score satisfies "
+        "|z_j|<=B, a has conditional law N(0,sigma^2 I_K), eps_norm=0, and the query RMS gain is the "
+        "scalar gamma, then the conditional covariance trace of delta^q is at least "
+        "(gamma/rho_q)^2*f^2*sigma^2*m^2*S_q, where m=exp(-2B)/K and "
+        "S_q=sum_j ||v_j-mean(v)||^2. The Lean identity proves the finite-matrix trace inequality for the "
+        "executed `Ops.causalSoftmaxBackRow`; Gaussian covariance and the scalar RMS-VJP identity identify its "
+        "left side with the stated conditional trace. No independence of the keys is used in this conditional step. "
+        + _LAW
+    ),
+    terms=(),
+    lean_identity="""
+∀ (T d : ℕ) (q : Fin T) (z : Fin T → ℝ) (v : Fin T → Fin d → ℝ)
+    (B f sigma gamma rho : ℝ),
+  0 < rho → (∀ j, j ≤ q → |z j| ≤ B) →
+  (gamma / rho * f) ^ 2 * sigma ^ 2 *
+      (∑ c, ∑ l, Ops.causalSoftmaxBackRow q z (fun j ↦ v j c) l ^ 2) ≥
+    (gamma / rho) ^ 2 * f ^ 2 * sigma ^ 2 *
+      (Real.exp (-2 * B) / (((q : ℕ) : ℝ) + 1)) ^ 2 *
+      (∑ c, ∑ j, if j ≤ q then
+        (v j c - (∑ i, if i ≤ q then v i c else 0) / (((q : ℕ) : ℝ) + 1)) ^ 2 else 0)
+""",
+)
+
+ATTENTION_QUERY_SPREAD = Claim(
+    name="attention_query_spread",
+    used_by="P0.3 A4 Gaussian projected-key spread",
+    statement=(
+        "For K>0, the centred projected-key spread has the exact deterministic decomposition "
+        "S_q=sum_j||v_j||^2-||sum_j v_j||^2/K and hence 0<=S_q<=sum_j||v_j||^2. For L1 with "
+        "scalar key gain gamma and eps_norm=0, rotational invariance gives E[v_j v_j^T]=gamma^2(I-P_q), "
+        "so independence of the K keys evaluates the decomposition to "
+        "E[S_q]=(K-1)(d-1)gamma^2; also ||v_j||^2<=d gamma^2 pointwise, hence S_q<=K d gamma^2. "
+        "Lean proves the exact decomposition and bound; the rotational-invariance Gaussian moment is the remaining "
+        "measure-theoretic bridge, not silently asserted as kernel-checked. " + _LAW
+    ),
+    terms=(),
+    lean_identity="""
+∀ (K d : ℕ) (v : Fin K → Fin d → ℝ), 0 < K →
+  (∑ c, ∑ j, (v j c - (∑ i, v i c) / K) ^ 2) =
+    (∑ j, ∑ c, v j c ^ 2) - (∑ c, (∑ j, v j c) ^ 2) / K ∧
+  (∑ c, ∑ j, (v j c - (∑ i, v i c) / K) ^ 2) ≤ ∑ j, ∑ c, v j c ^ 2
+""",
+)
+
+ATTENTION_QUERY_PROBABILITY_ASSEMBLY = Claim(
+    name="attention_query_probability_assembly",
+    used_by="P0.3 A4 reverse-Markov, radius-Markov, and conditional-small-ball assembly",
+    statement=(
+        "If a spread event has probability at least beta, the bad-radius event has probability at most eta, "
+        "and the conditional Gaussian small-ball contributes the factor c=(1-theta)^2/3 on their difference, "
+        "then the resulting product-space event has probability at least c*(beta-eta). This is the union-bound "
+        "arithmetic in A4. Substituting beta=(K-1)(d-1)/(2Kd-(K-1)(d-1)) and eta=s^2/R^2 gives pi_q from "
+        "`attention_query_constants_positive`; positivity still requires eta<beta. Lean proves the assembly for "
+        "arbitrary nonnegative masses, while `conditional_gaussian_matrix_small_ball` supplies c on the explicit "
+        "product space. " + _LAW
+    ),
+    terms=(),
+    lean_identity="""
+∀ (spread bad good joint beta eta c : ℝ),
+  beta ≤ spread → bad ≤ eta → good ≥ spread - bad → joint ≥ c * good →
+  0 ≤ c → joint ≥ c * (beta - eta)
+""",
+)
+
 ATTENTION_REVERSE_MARKOV = Claim(
     name="attention_reverse_markov",
     used_by="P0.3 key-spread events in the W_q/W_k attention backward bounds",
@@ -346,7 +414,9 @@ CLAIMS = (ATTENTION_VALUE_BACKWARD_ENERGY, ATTENTION_SINGLE_KEY_ZERO, ATTENTION_
           ATTENTION_SCALAR_GAIN_NORM_VJP,
           GAUSSIAN_MATRIX_FOURTH, GAUSSIAN_NORM_MOMENTS, PALEY_ZYGMUND_FINITE, PALEY_ZYGMUND,
           GAUSSIAN_NORM_SMALL_BALL, GAUSSIAN_MATRIX_SMALL_BALL,
-          CONDITIONAL_GAUSSIAN_MATRIX_SMALL_BALL, ATTENTION_SCORE_BOUND, ATTENTION_REVERSE_MARKOV,
+          CONDITIONAL_GAUSSIAN_MATRIX_SMALL_BALL, ATTENTION_SCORE_BOUND,
+          ATTENTION_QUERY_CONDITIONAL_TRACE, ATTENTION_QUERY_SPREAD,
+          ATTENTION_QUERY_PROBABILITY_ASSEMBLY, ATTENTION_REVERSE_MARKOV,
           ATTENTION_QUERY_CONSTANTS_POSITIVE, ATTENTION_KEY_CONSTANTS_POSITIVE)
 EXTRA_THEOREMS: tuple[str, ...] = ()
 __all__ = claim_exports(globals())

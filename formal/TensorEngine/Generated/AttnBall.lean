@@ -127,6 +127,34 @@ def attention_score_bound_identity : Prop :=
     |Ops.contract f (fun _ : Fin 1 ↦ Ops.rmsnormGain eps gq q)
         (fun _ : Fin 1 ↦ Ops.rmsnormGain eps gk k) 0 0| ≤ f * d * ghi ^ 2
 
+/-- Fix K keys and let v_j be their projections onto q-perp. If every executed score satisfies |z_j|<=B, a has conditional law N(0,sigma^2 I_K), eps_norm=0, and the query RMS gain is the scalar gamma, then the conditional covariance trace of delta^q is at least (gamma/rho_q)^2*f^2*sigma^2*m^2*S_q, where m=exp(-2B)/K and S_q=sum_j ||v_j-mean(v)||^2. The Lean identity proves the finite-matrix trace inequality for the executed `Ops.causalSoftmaxBackRow`; Gaussian covariance and the scalar RMS-VJP identity identify its left side with the stated conditional trace. No independence of the keys is used in this conditional step. The intended `attention_init_law` is: q, k_0, ..., k_(K-1) are independent N(0,s^2 I_d), s>0; a is N(0,sigma^2 I_K) and independent of (q,k); and, for W_v, u is N(0,sigma_u^2 I_d) and independent of (q,k). At network initialisation q=W_q x_K and k_j=W_k x_j is exact conditional on orthonormal token inputs when the projection matrices have independent Gaussian rows. Treating distinct finite-width learned token vectors as orthonormal is only the width-limit reading. The identification a_j=<dO_h,v_j> has the stated independent Gaussian law only as a width-limit reading using W_v and W_o independent of W_q and W_k; it is not an exact finite-width consequence.
+    Used by: P0.3 A4 conditional covariance of the scalar-gain query backward signal. -/
+def attention_query_conditional_trace_identity : Prop :=
+  ∀ (T d : ℕ) (q : Fin T) (z : Fin T → ℝ) (v : Fin T → Fin d → ℝ)
+      (B f sigma gamma rho : ℝ),
+    0 < rho → (∀ j, j ≤ q → |z j| ≤ B) →
+    (gamma / rho * f) ^ 2 * sigma ^ 2 *
+        (∑ c, ∑ l, Ops.causalSoftmaxBackRow q z (fun j ↦ v j c) l ^ 2) ≥
+      (gamma / rho) ^ 2 * f ^ 2 * sigma ^ 2 *
+        (Real.exp (-2 * B) / (((q : ℕ) : ℝ) + 1)) ^ 2 *
+        (∑ c, ∑ j, if j ≤ q then
+          (v j c - (∑ i, if i ≤ q then v i c else 0) / (((q : ℕ) : ℝ) + 1)) ^ 2 else 0)
+
+/-- For K>0, the centred projected-key spread has the exact deterministic decomposition S_q=sum_j||v_j||^2-||sum_j v_j||^2/K and hence 0<=S_q<=sum_j||v_j||^2. For L1 with scalar key gain gamma and eps_norm=0, rotational invariance gives E[v_j v_j^T]=gamma^2(I-P_q), so independence of the K keys evaluates the decomposition to E[S_q]=(K-1)(d-1)gamma^2; also ||v_j||^2<=d gamma^2 pointwise, hence S_q<=K d gamma^2. Lean proves the exact decomposition and bound; the rotational-invariance Gaussian moment is the remaining measure-theoretic bridge, not silently asserted as kernel-checked. The intended `attention_init_law` is: q, k_0, ..., k_(K-1) are independent N(0,s^2 I_d), s>0; a is N(0,sigma^2 I_K) and independent of (q,k); and, for W_v, u is N(0,sigma_u^2 I_d) and independent of (q,k). At network initialisation q=W_q x_K and k_j=W_k x_j is exact conditional on orthonormal token inputs when the projection matrices have independent Gaussian rows. Treating distinct finite-width learned token vectors as orthonormal is only the width-limit reading. The identification a_j=<dO_h,v_j> has the stated independent Gaussian law only as a width-limit reading using W_v and W_o independent of W_q and W_k; it is not an exact finite-width consequence.
+    Used by: P0.3 A4 Gaussian projected-key spread. -/
+def attention_query_spread_identity : Prop :=
+  ∀ (K d : ℕ) (v : Fin K → Fin d → ℝ), 0 < K →
+    (∑ c, ∑ j, (v j c - (∑ i, v i c) / K) ^ 2) =
+      (∑ j, ∑ c, v j c ^ 2) - (∑ c, (∑ j, v j c) ^ 2) / K ∧
+    (∑ c, ∑ j, (v j c - (∑ i, v i c) / K) ^ 2) ≤ ∑ j, ∑ c, v j c ^ 2
+
+/-- If a spread event has probability at least beta, the bad-radius event has probability at most eta, and the conditional Gaussian small-ball contributes the factor c=(1-theta)^2/3 on their difference, then the resulting product-space event has probability at least c*(beta-eta). This is the union-bound arithmetic in A4. Substituting beta=(K-1)(d-1)/(2Kd-(K-1)(d-1)) and eta=s^2/R^2 gives pi_q from `attention_query_constants_positive`; positivity still requires eta<beta. Lean proves the assembly for arbitrary nonnegative masses, while `conditional_gaussian_matrix_small_ball` supplies c on the explicit product space. The intended `attention_init_law` is: q, k_0, ..., k_(K-1) are independent N(0,s^2 I_d), s>0; a is N(0,sigma^2 I_K) and independent of (q,k); and, for W_v, u is N(0,sigma_u^2 I_d) and independent of (q,k). At network initialisation q=W_q x_K and k_j=W_k x_j is exact conditional on orthonormal token inputs when the projection matrices have independent Gaussian rows. Treating distinct finite-width learned token vectors as orthonormal is only the width-limit reading. The identification a_j=<dO_h,v_j> has the stated independent Gaussian law only as a width-limit reading using W_v and W_o independent of W_q and W_k; it is not an exact finite-width consequence.
+    Used by: P0.3 A4 reverse-Markov, radius-Markov, and conditional-small-ball assembly. -/
+def attention_query_probability_assembly_identity : Prop :=
+  ∀ (spread bad good joint beta eta c : ℝ),
+    beta ≤ spread → bad ≤ eta → good ≥ spread - bad → joint ≥ c * good →
+    0 ≤ c → joint ≥ c * (beta - eta)
+
 /-- For a finite probability mass, if 0<=X<=M, E[X]>=mu>0, and 0<=alpha<1, then P(X>=alpha*mu)>=(1-alpha)*mu/(M-alpha*mu), provided M>alpha*mu. This is the bounded-variable reverse-Markov step needed for A4/A5; it does not by itself establish the Gaussian key-spread moment. The intended `attention_init_law` is: q, k_0, ..., k_(K-1) are independent N(0,s^2 I_d), s>0; a is N(0,sigma^2 I_K) and independent of (q,k); and, for W_v, u is N(0,sigma_u^2 I_d) and independent of (q,k). At network initialisation q=W_q x_K and k_j=W_k x_j is exact conditional on orthonormal token inputs when the projection matrices have independent Gaussian rows. Treating distinct finite-width learned token vectors as orthonormal is only the width-limit reading. The identification a_j=<dO_h,v_j> has the stated independent Gaussian law only as a width-limit reading using W_v and W_o independent of W_q and W_k; it is not an exact finite-width consequence.
     Used by: P0.3 key-spread events in the W_q/W_k attention backward bounds. -/
 def attention_reverse_markov_identity : Prop :=
