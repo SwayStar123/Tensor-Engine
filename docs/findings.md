@@ -4,6 +4,7 @@ Results the engine and its validation produced beyond reproducing published rule
 index of the dated entries. **The full entries are in [`findings_log.md`](findings_log.md)**, newest first and kept
 verbatim. When code, docs or todo items cite "findings <date> '<title>'", that title is listed in the index below.
 
+- [Smooth-map series use exact jets within an explicit budget](findings_log.md#2026-10-22--smooth-map-series-use-exact-jets-within-an-explicit-budget)
 - [A depth supremum is not a uniform lower coefficient](findings_log.md#2026-10-22--a-depth-supremum-is-not-a-uniform-lower-coefficient)
 - [Norm epsilon is exact; frontier fill remains diagnostic](findings_log.md#2026-10-22--norm-epsilon-is-exact-frontier-fill-remains-diagnostic)
 - [Per-block UnitRMS reads the transform domain's fans](findings_log.md#2026-10-22--per-block-unitrms-reads-the-transform-domains-fans)
@@ -177,9 +178,9 @@ Padding and nearest interpolation change coordinate provenance: they are spatial
 reshapes. Their fixed coordinate maps have exact Tensor Programs semantics; moment, first-step and TP fluctuation
 rules remain open and reject explicitly.
 
-The TP limit expands smooth-map VJPs through Taylor degree eight and explicitly rejects a requested window requiring
-more. For fixed-output norms, it expands every radial-VJP combination retained in `WINDOW` and retains every epsilon
-radial term exactly at the order given by its series exponents. The crossover of the leading radial and ordinary
+The TP limit computes smooth-map coefficients with exact Taylor jets through degree 12, at a cost exponential
+in the degree; denser general maps reject explicitly. For fixed-output norms, it expands every radial-VJP combination retained in `WINDOW` and retains every
+epsilon radial term exactly at the order given by its series exponents. The crossover of the leading radial and ordinary
 monomials is a diagnostic (the minimum over slices), not a deletion rule. Growing-dimension L2 and other zero means
 parity cannot prove remain on the executed or null-tested paths.
 

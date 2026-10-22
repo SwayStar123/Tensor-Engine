@@ -3,6 +3,12 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-22 — Smooth-map series use exact jets within an explicit budget
+
+Circular interpolation aliased omitted nonpolynomial coefficients into the retained window, so it and its
+fallback were removed. Smooth maps now use exact Taylor jets through degree 12 at a cost exponential in the degree;
+denser maps reject with the operation, degree, gap, window, budget degree and number of corrections.
+
 ## 2026-10-22 — A depth supremum is not a uniform lower coefficient
 
 For conditionally orthogonal gradient branches of unequal depth order, the uniform lower mean-square coefficient keeps

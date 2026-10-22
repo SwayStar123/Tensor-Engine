@@ -455,7 +455,7 @@ class Tape:
         if linear is not None:
             roles[linear] = "linear"
         value = series_smooth(fn, [x.value for x in inputs], degrees, shift=shift, like=likes, roles=roles,
-                              all_orders=radial is not None)
+                              all_orders=radial is not None, name=name)
         shape = tuple(fn(*likes).shape)
         node = Node(value, axes, shape, name)
         if radial is not None and shift != 0:
@@ -483,7 +483,7 @@ class Tape:
                 batch = series_smooth(pull, [x.value for x in inputs] + [stacked],
                                       derivative_degrees + [1], shift=shift, roles=derivative_roles,
                                       window=WINDOW, all_orders=True,
-                                      like=likes + [stacked.terms[0].coef])
+                                      like=likes + [stacked.terms[0].coef], name=f"{name} VJP input {i}")
                 for k, (eg, _, pg, source_origin) in enumerate(parts):
                     for e, term in batch.terms.items():
                         origin = source_origin if e == batch.lead else product_origin(source_origin, term.origin)
