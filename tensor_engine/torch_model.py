@@ -374,4 +374,6 @@ def param_groups(model: GraphModel, base_lr: float, base_eps: float | None = Non
 
 def loss_fn(logits: list[torch.Tensor], targets: torch.Tensor) -> torch.Tensor:
     (y,) = logits
-    return F.cross_entropy(y.flatten(0, 1), targets.flatten())
+    if targets.shape != y.shape[:-1]:
+        raise ValueError(f"targets shape {tuple(targets.shape)} does not match logits prefix {tuple(y.shape[:-1])}")
+    return F.cross_entropy(y.reshape(-1, y.shape[-1]), targets.reshape(-1))

@@ -147,7 +147,7 @@ class Attend(Primitive):
         return StepRule(backward, rho_across=across, uses=out)
 
     def limit(self, op, model, xs, layer, name):
-        return model.tape.bilinear(model.fn(op), xs[0], xs[1], model.act_axes(op.output.dims), name=name)
+        return model.tape.bilinear(model.fn(op), xs[0], xs[1], model.act_axes(op.output), name=name)
 
 
 def attend(p, v):
