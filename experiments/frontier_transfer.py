@@ -12,13 +12,13 @@ per value is chosen on the validation split, the reported loss is on the held-ou
 selected on). Transfer = how much the best lr moves with the swept size, and the test loss at each value's best lr
 (`frontier_transfer_report`).
 
-Any scaling axis of the replica can be swept (``--axis width|depth|experts``); the other sizes stay at the replica's
-defaults unless ``--width`` / ``--depth`` / ``--experts`` override them. Width-like axes (width, experts) enter the rules
-as ratios to the trace's base value (`Traced.bases`), depth as the number of blocks (base 1). Runs already in ``--out``
+Any scaling axis of the replica can be swept; the other sizes stay at the replica's defaults unless their command-line
+override is supplied. Width-like axes enter the rules as ratios to the trace's base value (`Traced.bases`), stack axes
+as the number of blocks (base 1). Runs already in ``--out``
 (same model, arm, sizes, lr, seed, steps, batch) are skipped, so an interrupted sweep resumes.
 
     python -m experiments.frontier_transfer --model deepseek_v4 --arm engine --widths 64,128,256 --out results/...
-    python -m experiments.frontier_transfer --model deepseek_v4 --arm engine --axis depth --values 1,2,4,8 --out ...
+    python -m experiments.frontier_transfer --model deepseek_v4 --arm engine --axis suffix_depth --values 1,2,4,8 --out ...
 """
 from __future__ import annotations
 
@@ -39,7 +39,7 @@ from tensor_engine.torch_optim import EngineOptimizer
 
 EPS = 1e-8
 WARMUP = 0.05
-SIZE_AXES = ("width", "depth", "experts")
+SIZE_AXES = ("width", "depth", "suffix_depth", "experts")
 
 
 def engine(model: str):
@@ -117,7 +117,8 @@ def run_one(model, arm, sizes, lr, seed, steps, batch, data, traced, rules) -> d
 def cell_key(rec: dict) -> tuple:
     """What identifies a run. Records from before the axis option have no ``axis`` / ``value``: they swept width."""
     return (rec["model"], rec["arm"], rec.get("axis", "width"), rec.get("value", rec.get("width")), rec.get("width"),
-            rec.get("depth"), rec.get("experts"), rec["log2_lr"], rec["seed"], rec["steps"], rec.get("batch"))
+            rec.get("depth"), rec.get("suffix_depth"), rec.get("experts"), rec["log2_lr"], rec["seed"], rec["steps"],
+            rec.get("batch"))
 
 
 def done_cells(path: str) -> set:
@@ -152,6 +153,8 @@ def main():
     ap.add_argument("--widths", default=None, help="alias for --values with --axis width")
     ap.add_argument("--width", type=int, default=None, help="width when not the swept axis (default: the replica's)")
     ap.add_argument("--depth", type=int, default=None, help="depth when not the swept axis (default: the replica's)")
+    ap.add_argument("--suffix-depth", type=int, default=None,
+                    help="suffix depth when not the swept axis (default: the replica's)")
     ap.add_argument("--experts", type=int, default=None,
                     help="experts when not the swept axis (default: the replica's)")
     ap.add_argument("--lrs", default="-10,-9,-8,-7,-6,-5,-4")
@@ -171,12 +174,15 @@ def main():
     values = [int(v) for v in args.values.split(",")]
     from experiments.models.frontier import REPLICAS
     rep = REPLICAS[args.model]
-    base_sizes = {**rep.defaults, **{a: getattr(args, a) for a in SIZE_AXES if getattr(args, a) is not None}}
+    if args.axis not in rep.defaults:
+        ap.error(f"replica {args.model!r} has no {args.axis!r} axis")
+    overrides = {a: getattr(args, a) for a in SIZE_AXES if getattr(args, a) is not None and a in rep.defaults}
+    base_sizes = {**rep.defaults, **overrides}
     data = text(rep.seq)
     traced, rules = engine(args.model)
     done = done_cells(args.out)
     for value in values:
-        sizes = {a: base_sizes[a] for a in SIZE_AXES}
+        sizes = dict(base_sizes)
         sizes[args.axis] = value
         if args.arm == "engine":
             print(f"{args.model} engine, sizes {sizes}, swept {args.axis}", flush=True)

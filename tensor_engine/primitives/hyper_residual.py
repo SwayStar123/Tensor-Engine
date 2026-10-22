@@ -278,6 +278,8 @@ class HyperResidual(Primitive):
     def trace(self, builder, node, args):
         from ..frontend import Value
         stream, mixing, write, branch = args[:4]
+        if builder.g.maybe_stream_of(stream.tensor) is None:
+            stream = Value(builder.g.stream(stream.tensor, f"{node.name}.stream", depth=ONE), stream.axes)
         y = builder.g.hyper_residual(stream.tensor, mixing.tensor, write.tensor, branch.tensor, node.name, scale=ONE)
         return Value(y, list(stream.axes))
 

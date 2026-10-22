@@ -1,4 +1,9 @@
 # Done
+- **P0.9 configured MoE routing (2026-10-22).** Frozen-table hash, quantile-balancing bias, and aux-free load-bias
+  selection and state survive tracing and dtype conversion in executable graph models. The V4 replica has three fixed hash
+  layers and an explicitly named aux-routed suffix-depth axis; balanced hash exposure assumes matching token frequencies.
+  The rule-model differential covers the configured selector/state input.
+
 - **P0.5 bounded smooth-map backward series** (2026-10-22): smooth primitive VJPs expand through Taylor degree eight;
   larger required degrees fail explicitly, and the normaliser radial path retains its closed-form identity.
 

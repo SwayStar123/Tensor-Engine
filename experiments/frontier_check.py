@@ -1,7 +1,7 @@
 """Coordinate checks of the frontier replicas (validation; small, one job at a time on the shared GPU).
 
 Each replica (`experiments/models/`: DeepSeek-V4, DeepSeek-V4.1-Flash, Kimi K3) is traced by `frontend.trace` along
-width, depth and experts, its rules are derived for an arm (``adam``: Adam / AdamW with the muP gauge; ``muon``: the
+its declared width, stack and expert axes; its rules are derived for an arm (``adam``: Adam / AdamW with the muP gauge; ``muon``: the
 engine's Muon chain; ``hyperp``: the HyperP sphere preset), and the shipped path applies them to the real nn.Module
 (`Traced.init_`, `Traced.param_groups`, `EngineOptimizer` / AdamW). A few optimizer steps on byte-level TinyStories,
 then, per leaf module, the RMS of its output at init and the RMS change of its output on a fixed probe batch, with
@@ -144,21 +144,23 @@ def _predicted(traced, derivation, module: str, axis: str) -> dict:
     return out
 
 
-def canonical(name: str, depth: int, axis: str) -> str | None:
-    """Along depth, a block index becomes first / last (others dropped)."""
-    if axis != "depth":
+def canonical(name: str, extent: int, stack_axis: bool) -> str | None:
+    """Along a stack axis, a block index becomes first / last (others dropped)."""
+    if not stack_axis:
         return name
     m = re.match(r"^(\w+)\.(\d+)\.(.*)$", name)
     if not m:
         return name
     i = int(m.group(2))
-    if i not in (0, depth - 1):
+    if i not in (0, extent - 1):
         return None
     return f"{m.group(1)}.{'first' if i == 0 else 'last'}.{m.group(3)}"
 
 
 def run(model: str, axis: str, values: list[int], arm: str, steps: int, seeds: int, batch: int, out=None):
     rep = _replicas()[model]
+    traced, _, derivation = engine(model, arm)
+    stack_axis = axis in traced.stacks.values()
     data = text(rep.seq)
     table: dict[str, dict[int, list[tuple[float, float]]]] = {}
     for v in values:
@@ -167,12 +169,11 @@ def run(model: str, axis: str, values: list[int], arm: str, steps: int, seeds: i
             t0 = time.time()
             res = measure(model, arm, sizes, steps, seed, data, batch, LR[arm])
             for name, (r0, dr, loss) in res.items():
-                key = canonical(name, sizes.get("depth", 1), axis)
+                key = canonical(name, sizes[axis], stack_axis)
                 if key is not None:
                     table.setdefault(key, {}).setdefault(v, []).append((r0, dr))
             print(f"{model} {arm} {axis}={v} seed {seed}: loss {loss:.3f} ({time.time() - t0:.1f}s)", flush=True)
     x = np.log(np.array(values, dtype=float))
-    traced, _, derivation = engine(model, arm)
     rows = []
     for name, per in table.items():
         if len(per) != len(values):

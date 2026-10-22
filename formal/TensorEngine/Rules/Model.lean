@@ -966,7 +966,8 @@ def backward (op : OpInfo) (xs : List Exp) (g : Exp) (p : Option ParamScales) (f
       let changed ← perMember.mapM fun m => ROUTE_WEIGHT_CHANGE.exponent [("dscore", m), ("normalizer", n)]
       perMember := changed.flatten
     let sparse ← perMember.mapM fun m => SPARSE_RMS.exponent [("x", m), ("active", top), ("total", over)]
-    return [Exp.maxList sparse.flatten, Exp.maxList dValues]
+    let gradients := [Exp.maxList sparse.flatten, Exp.maxList dValues]
+    return if op.inputSizes.length == 3 then gradients ++ [none] else gradients
   if kind == "sinkhorn" then
     return somes (← SINKHORN_STEP_DERIVATIVE.exponent
       [("v", g), ("size", ← need op.rows "attrs[rows].size")])
