@@ -25,7 +25,7 @@ from fractions import Fraction
 
 import torch
 
-from ..calculus import Transform
+from ..calculus import Manifold, Transform
 from ..newton_schulz import NEWTON_SCHULZ, NEWTON_SCHULZ_STEPS     # Muon's quintic, as executed
 from .nulltest import Resolution
 from .claim_bridge import sum_power
@@ -41,6 +41,7 @@ class Hyper:
     eps: Scalar | None
     mult: Scalar
     betas: tuple = (0.9, 0.99)       # momentum and other execution settings are the transform's own
+    manifold: Manifold | None = None
 
 
 def leading_common(pairs: list[tuple[Series, Series]]):
