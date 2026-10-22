@@ -136,15 +136,15 @@ class Attend(Primitive):
                 share=g.share * overlap, rows_sum_zero=False)
             if not graded:
                 return (dprobs, mixed_gaussian(g, energy * g.rms ** 2))
-            gu = sc.uses_of(g)
+            gu = sc.uses_of(g, t)
             cov = attend_value_covariance(t, score_rms, gu.within, mask, keys)
-            diag = np.sqrt(np.diag(cov))
-            within = cov / diag[:, None] / diag[None, :]
-            across_v = min(1.0, gu.across / max(float(np.diag(cov).mean()), 1e-12))
-            return (dprobs, replace(mixed_gaussian(g, float(np.diag(cov).mean()) * g.rms ** 2), rho=float(
+            mean_diag = float(np.diag(cov).mean())
+            within = cov / max(mean_diag, 1e-12)
+            across_v = gu.across / max(mean_diag, 1e-12)
+            return (dprobs, replace(mixed_gaussian(g, mean_diag * g.rms ** 2), rho=float(
                 (within.sum() - np.trace(within)) / (keys * (keys - 1)) if keys > 1 else 0.0), rho_across=across_v,
-                uses=Uses(within, across_v), rows_sum_zero=False))
-        return StepRule(backward, rho_across=across, uses=out)
+                uses=Uses(within, across_v), rows_sum_zero=False, positions=keys))
+        return StepRule(backward, rho_across=across, uses=out, positions=t)
 
     def limit(self, op, model, xs, layer, name):
         return model.tape.bilinear(model.fn(op), xs[0], xs[1], model.act_axes(op.output.dims), name=name)
@@ -162,7 +162,7 @@ def attend_moments(seq_len: int, score_rms: float, mask="causal",
                    key_count: int | None = None) -> tuple[np.ndarray, np.ndarray]:
     """Weight energy per query and mean overlap between query rows."""
     if not isinstance(mask, str):
-        return mask.moments(seq_len, score_rms)
+        return mask.moments(seq_len, score_rms, key_count)
     from .softmax import mean_sum_p2
     key_count = seq_len if key_count is None else key_count
     t = np.arange(seq_len)
@@ -171,18 +171,19 @@ def attend_moments(seq_len: int, score_rms: float, mask="causal",
                 np.full((seq_len, seq_len), 1.0 / key_count))
     if mask != "causal":
         raise ValueError(f"unknown softmax mask {mask!r}")
-    return (np.array([mean_sum_p2(k + 1, score_rms) for k in range(seq_len)]),
-            1.0 / (np.maximum(t[:, None], t[None, :]) + 1))
+    visible = np.minimum(t + 1, key_count)
+    return (np.array([mean_sum_p2(int(k), score_rms) for k in visible]),
+            1.0 / np.minimum(np.maximum(t[:, None], t[None, :]) + 1, key_count))
 
 
 def _rows(seq_len: int, score_rms: float, mask, key_count: int | None = None):
-    if not isinstance(mask, str):
-        raise NotImplementedError("attention correlations for a key restriction other than causal / none")
     key_count = seq_len if key_count is None else key_count
     energy, _ = attend_moments(seq_len, round(score_rms, 3), mask, key_count)
+    visibility = None if isinstance(mask, str) else mask.mask(seq_len, key_count)
     rows = []
     for t in range(seq_len):
-        allowed = np.arange(key_count) <= t if mask == "causal" else np.ones(key_count, dtype=bool)
+        allowed = (visibility[t] if visibility is not None else
+                   np.arange(key_count) <= t if mask == "causal" else np.ones(key_count, dtype=bool))
         keys = int(allowed.sum())
         rows.append((allowed, energy[t] / keys,
                      (1.0 - energy[t]) / (keys * (keys - 1)) if keys > 1 else 0.0, keys))

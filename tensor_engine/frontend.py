@@ -1919,9 +1919,7 @@ class _Builder:
             if keys == ONE:
                 raise FrontendError(f"{n.name}: a sliding-window mask over a fixed key extent different from the "
                                     "query extent has no visible-count rule")
-            # The scores keep the stored key count (all K columns are computed); window rows are the keymask's count,
-            # so softmax and attend need no finite count. Causal rows (t + 1 visible keys, queries <= keys) keep it.
-            count = None
+            # The physical key count remains distinct from the number visible in each row.
         scores.producer.attrs["base_factor"] = float(scales[0])
         if mask == "window":
             scores = self.g.keymask(scores, prefix + "_mask", "window", count=mask_count)
@@ -1991,16 +1989,12 @@ class _Builder:
             self.require_supported_causal_rows(n, query_sizes, key_sizes)
         if modes[0] != "window":
             return modes[0], None
-        if any(q > k for q, k in zip(query_sizes, key_sizes)):
-            raise FrontendError(f"{n.name}: sliding-window attention needs queries <= keys (row t sees min(t + 1, w) "
-                                "keys only then)")
         return "window", counts[0] if len(set(counts)) == 1 else self.dim(*counts)
 
     def require_supported_causal_rows(self, n, query_sizes, key_sizes):
-        """Causal rows t see t + 1 keys only when no query passes the last key and both lengths share one law."""
-        if self.factor(*query_sizes) != self.factor(*key_sizes) or any(q > k for q, k in zip(query_sizes, key_sizes)):
-            raise FrontendError(f"{n.name}: causal attention needs queries <= keys under one shared scaling law "
-                                "(queries past the last key and independently scaled query/key lengths are not represented)")
+        """Validate that every causal query row has at least one key."""
+        if any(k < 1 for k in key_sizes):
+            raise FrontendError(f"{n.name}: causal attention needs at least one key in every build")
 
     def multihead_attention(self, n, mod):
         """Packed attention as projections, shared attention primitives, and an output projection."""

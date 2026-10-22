@@ -36,7 +36,8 @@ def mean_offdiagonal(m: np.ndarray) -> float:
 
 @dataclass(frozen=True)
 class Uses:
-    """The correlation of the K = batch x seq uses of one tensor: ``within`` (seq x seq, unit diagonal) for two uses of one
+    """The covariance of the K = batch x seq uses of one tensor, normalised by its position-averaged variance:
+    ``within`` (seq x seq, diagonal averaging to one) for two uses of one
     sequence, ``across`` for two uses of different sequences. ``spread_within`` / ``spread_across``: the variance of a pair's
     correlation over the random inputs, not only its mean (0: the correlation is deterministic): two uses that hold the same
     one-hot index have correlation 1, two that do not, 0, so the mean P (the chance of the same index) has variance P - P^2.

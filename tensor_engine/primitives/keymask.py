@@ -48,10 +48,7 @@ SELECTION_FIXED = Stated(
 class Keymask(Primitive):
     kind = "keymask"
     affine = True
-    first_step_excluded = (
-        "restricted visibility needs the joint per-key attention-mass moments "
-        "E[(sum_q p_qk)(sum_q' p_q'l)] in every shared-value and values-gradient term; top-k also needs "
-        "the selector-covariance law, including cross-query correlation")
+    first_step_excluded = None
 
     claims = ("KEYMASK_RESTRICTION", "KEYMASK_VISIBLE_COUNTS")
     assumes = (SELECTION_FIXED,)
@@ -145,6 +142,13 @@ class Keymask(Primitive):
                                           block=ctx.size(block) if block is not None else 1,
                                           within=within if isinstance(within, Visibility) else None)
         return xs[0]
+
+    def first_step(self, op, xs, y, sc):
+        from ..step_constants import StepRule
+        if op.attrs["mode"] == "topk":
+            raise NotImplementedError(
+                f"first-step coefficients of {op.output.name}: top-k needs the selector-covariance law")
+        return StepRule(lambda g: (g,), inherit=True)
 
     limit_masked = True
 
@@ -319,20 +323,21 @@ class Visibility:
             return sum(p.keys(T) for p in self.parts)
         return T
 
-    def mask(self, T: int):
+    def mask(self, T: int, keys: int | None = None):
         import numpy as np
         q = np.arange(T)[:, None]
-        k = np.arange(self.keys(T))[None, :]
+        keys = self.keys(T) if keys is None else keys
+        k = np.arange(keys)[None, :]
         if self.mode == "none":
-            return np.ones((T, self.keys(T)), dtype=bool)
+            return np.ones((T, keys), dtype=bool)
         if self.mode == "causal":
             return k <= q
         if self.mode == "window":
             return (k <= q) & (q - k < self.count)
         if self.mode == "blocks":
-            return np.broadcast_to(k < q // self.block, (T, self.keys(T))).copy()
+            return np.broadcast_to(k < q // self.block, (T, keys)).copy()
         if self.mode == "topk":
-            allowed = self.within.mask(T) if self.within is not None else np.ones((T, self.keys(T)), dtype=bool)
+            allowed = self.within.mask(T, keys) if self.within is not None else np.ones((T, keys), dtype=bool)
             rng = np.random.default_rng(0)
             out = np.zeros_like(allowed)
             for t in range(T):
@@ -343,11 +348,11 @@ class Visibility:
             return np.concatenate([p.mask(T) for p in self.parts], axis=1)
         raise ValueError(f"unknown visibility {self.mode!r}")
 
-    def moments(self, seq_len: int, score_rms: float):
+    def moments(self, seq_len: int, score_rms: float, key_count: int | None = None):
         """(S_t, M_tt') for i.i.d. scores over each query's visible keys (and the sink
         slot): S_t = E[sum_k p_tk^2], M_tt' = sum over shared keys of the mean weights (independent queries)."""
         import numpy as np
-        V = self.mask(seq_len).astype(float)
+        V = self.mask(seq_len, key_count).astype(float)
         n = V.sum(axis=1)
         from .sink_softmax import mean_visible_weight_energy
         S = np.array([mean_visible_weight_energy(int(c), score_rms, self.sink) for c in n])

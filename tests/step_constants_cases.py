@@ -75,7 +75,7 @@ def test_pairwise_key_concat_fails_before_using_query_positions_as_key_positions
         predict(g, ADAM, {"source": 4, "head": 4, "classes": 3}, {}, 2, 3)
 
 
-@pytest.mark.parametrize("mode", ["window", "topk"])
+@pytest.mark.parametrize("mode", ["topk"])
 def test_restricted_visibility_rejects_missing_joint_attention_mass_law(mode):
     g = Graph()
     positions = g.dim("positions")
@@ -92,10 +92,21 @@ def test_restricted_visibility_rejects_missing_joint_attention_mass_law(mode):
     attended = g.attend(probs, g.linear(h, head_dim, "W_v"), "attended")
     g.loss(g.linear(attended, classes, "W_out"))
 
-    with pytest.raises(NotImplementedError, match=r"keymask.*joint per-key attention-mass moments"):
+    with pytest.raises(NotImplementedError, match=r"top-k needs the selector-covariance law"):
         predict(g, ADAM,
                 {"positions": 4, "width": 8, "head_dim": 4, "classes": 3},
                 {"width": 1}, 2, 4)
+
+
+def test_window_visibility_first_step_uses_its_row_counts():
+    from tensor_engine.primitives.softmax import softmax_forward_energy
+    from tensor_engine.primitives.keymask import Visibility
+
+    window = Visibility("window", count=2)
+    expected = np.mean([1.0, 0.5, 0.5, 0.5])
+    assert softmax_forward_energy(4, 0.0, window, 4) == pytest.approx(expected)
+    wrong_full_causal = np.mean([1.0, 0.5, 1 / 3, 0.25])
+    assert softmax_forward_energy(4, 0.0, window, 4) != pytest.approx(wrong_full_causal)
 
 
 def test_sink_attention_rejects_missing_joint_attention_mass_law():
@@ -416,7 +427,7 @@ def test_constant_norm_gain_scales_learned_gain_gradient_law():
     op = output.producer
     ctx = SimpleNamespace(numel=lambda dims: 8, multiplier=lambda operation: 1.0,
                           init_scale=lambda operation: 1.0)
-    sc = SimpleNamespace(ctx=ctx, uses=lambda operation: 1.0, pair_correlation=lambda x: 0.0,
+    sc = SimpleNamespace(ctx=ctx, uses=lambda operation, x=None: 1.0, pair_correlation=lambda x: 0.0,
                          coherence=lambda x, g: None)
     x = torch.randn(8, dtype=torch.float64, generator=torch.Generator().manual_seed(7))
     x = x / x.square().mean().sqrt()

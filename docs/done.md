@@ -1,4 +1,8 @@
 # Done
+- **P0.10.3 attention source uses (2026-10-22).** First-step statistics carry their own position extent, so unequal
+  cross-attention K/V projections use the source count. Rectangular causal rows use `min(t + 1, K)`, and fixed
+  sliding-window masks derive their row counts from their visibility rule; executed statistical calibration remains open.
+
 - **P0.5 mHC executed Sinkhorn bounds (2026-10-15, PR #22).** The engine carries simultaneous-axis Sinkhorn copy
   symmetry, derives and exports its inverse-composed-depth epsilon, and uses either that exponent or the
   width-constant positive-epsilon exponent in fixed-size copy propagation while rejecting conflicting consumers. Lean

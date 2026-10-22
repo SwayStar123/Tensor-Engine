@@ -99,6 +99,9 @@ class Stat:
     gram: Uses | None = field(default=None, compare=False, repr=False)   # the Jacobian's Gram matrix across uses, if not ``uses``
     # the eigenvalues of the second-moment matrix of its feature vectors, descending (`assumptions.SpectralProbe`); None: flat
     spectrum: object = field(default=None, compare=False, repr=False)
+    # Number of positions represented by ``uses``. This is distinct from the loss/query length for tensors on a
+    # cross-attention source axis.
+    positions: int | None = None
 
     @property
     def abs(self) -> float:
@@ -438,6 +441,7 @@ class StepRule:
     rho_across: float | None = None     # correlation of its output between two sequences where the primitive knows it
     uses: Uses | None = None            # the correlation structure of its output across uses, where it is not its input's
     inherit: bool = False               # its output's uses are its first input's (a position-wise map keeping the correlation)
+    positions: int | None = None        # output position extent when it is not the first input's
 
 
 @dataclass
@@ -451,13 +455,13 @@ class StepContext:
     loss: Uses | None = None                            # the loss gradient's correlation across uses (`_loss_stat`)
     loss_energy: float = 0.0                            # E |p - onehot|^2 of one use (`_loss_stat`'s energy)
 
-    def uses(self, op) -> float:
+    def uses(self, op, x: Stat | None = None) -> float:
         """K: the independent uses of an op's parameter per step, batch x positions (every activation has a position axis)."""
-        return float(self.batch * self.seq_len)
+        return float(self.batch * (self.seq_len if x is None or x.positions is None else x.positions))
 
     def uses_of(self, x: Stat, positions: int | None = None) -> Uses:
         """The correlation structure of a tensor's uses: its own, or equicorrelated from its ``rho`` / ``rho_across``."""
-        positions = self.seq_len if positions is None else positions
+        positions = (self.seq_len if x.positions is None else x.positions) if positions is None else positions
         if x.uses is not None:
             if x.uses.within.shape != (positions, positions):
                 raise ValueError(f"use correlation has shape {x.uses.within.shape}; expected "
@@ -479,11 +483,16 @@ class StepContext:
     def coherence(self, x: Stat, g: Stat, inputs: float | None = None) -> Coherence:
         """The coherence of the uses of a weight with input ``x`` (``inputs`` dense coordinates; None: a one-hot lookup or a
         constant) and backward signals ``g`` (`use_kernels.coherence`)."""
-        return coherence(self.uses_of(x), self.uses_of(g), self.batch, g.gram, inputs, self.loss)
+        ux, ug = self.uses_of(x), self.uses_of(g)
+        if ux.seq != ug.seq:
+            raise ValueError(f"parameter input has {ux.seq} positions but its gradient has {ug.seq}")
+        loss = self.loss if self.loss is not None and self.loss.seq == ux.seq else None
+        return coherence(ux, ug, self.batch, g.gram, inputs, loss)
 
-    def constant_uses(self) -> Uses:
+    def constant_uses(self, positions: int | None = None) -> Uses:
         """The uses of the constant 1 (a bias's input): fully correlated."""
-        return Uses(np.ones((self.seq_len, self.seq_len)), 1.0)
+        positions = self.seq_len if positions is None else positions
+        return Uses(np.ones((positions, positions)), 1.0)
 
     def lookup_columns(self, tensor, uses: float, delta: Stat) -> tuple[Column, ...]:
         """The columns of a one-hot input tensor read by a lookup (`GradientLaw`): its encoding gives which index each position
@@ -928,7 +937,9 @@ def step_constants(model, optimizer, *, batch: int = 1, seq_len: int = 1, data: 
     unknown = input_stats.keys() - input_names
     if unknown:
         raise ValueError(f"unknown graph input names in input_stats: {sorted(unknown)}")
-    inputs = {t: input_stats.get(t.name, _input_stat(t, sc)) for t in graph.tensors.values() if t.producer is None}
+    inputs = {t: (replace(input_stats[t.name], positions=_input_positions(t, sc))
+                  if t.name in input_stats else _input_stat(t, sc))
+              for t in graph.tensors.values() if t.producer is None}
     forward: dict[str, list[Stat]] = {}
     ctx1 = replace(ctx, seq_len=1, notes={})          # one position per sequence: the correlation between two sequences
     for op, layer, ins in instances:
@@ -949,8 +960,9 @@ def step_constants(model, optimizer, *, batch: int = 1, seq_len: int = 1, data: 
                            abs_mean=None if rule.abs_mean is None else abs(factor) * rule.abs_mean)
             y = (abs(factor) * y[0], y[1])
         uses = rule.uses if rule.uses is not None else xs[0].uses if rule.inherit else None
+        positions = rule.positions if rule.positions is not None else (xs[0].positions if xs else sc.seq_len)
         stat = Stat(y[0], y[1], rule.abs_mean, rule.kurt, y1[1] if rule.rho_across is None else rule.rho_across, uses,
-                    spectrum=None if probe is None else probe.forward.get((op.output.name, layer)))
+                    spectrum=None if probe is None else probe.forward.get((op.output.name, layer)), positions=positions)
         stats.append(stat)
         rules_.append(rule)
         forward.setdefault(op.output.name, []).append(stat)
@@ -1095,9 +1107,18 @@ def _input_stat(t, sc) -> Stat:
     n = sc.ctx.numel(t.dims)
     rms, rho = enc.moments(n, None)
     if not enc.selects:
-        return Stat(rms, rho)
+        return Stat(rms, rho, positions=_input_positions(t, sc))
     if enc.from_ids and sc.token_probs is not None:
         rho = across = sum(float(p) ** 2 for p in sc.token_probs)
     else:
         across = enc.identical_across(n, sc.seq_len)
-    return Stat(rms, rho, rms, 1.0, across, indicator_uses(sc.seq_len, rho, across))
+    positions = _input_positions(t, sc)
+    return Stat(rms, rho, rms, 1.0, across, indicator_uses(positions, rho, across), positions=positions)
+
+
+def _input_positions(t, sc) -> int:
+    """Concrete position extent of a graph input, or the loss/query extent when it has no traced position lineage."""
+    extents = [extent for (name, _), extent in sc.ctx.position_extents.items() if name == t.name]
+    if len(extents) > 1 and len(set(extents)) != 1:
+        raise ValueError(f"{t.name}: several position axes have different extents {extents}")
+    return extents[0] if extents else sc.seq_len
