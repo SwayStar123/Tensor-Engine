@@ -425,4 +425,37 @@ theorem rsA_scalar_second_moment_coeff_nonneg {β₂ : ℝ} (hβ₂0 : 0 < β₂
     0 ≤ (1 - β₂) * β₂ ^ (t - 1 - s) := by
   positivity
 
+/-- For the scalar (`B = d = 1`) recursion, the pre-activation displacement
+telescopes into the executed bias-corrected Adam directions.  Together with
+`rsA_scalar_first_moment` and `rsA_scalar_second_moment`, this expresses every
+direction through the finite EMA histories of the realised hidden gradients. -/
+theorem rsA_scalar_preactivation (φ φ' : ℝ → ℝ) (η ε β₁ β₂ x : ℝ)
+    (t : ℕ) (θ : ℕ → ℝ) (r : Fin 2 → ℝ) :
+    let ξ : ℕ → Fin 1 → ℝ := fun _ _ => x
+    hu (rsA φ φ' η ε β₁ β₂ 1 ξ t θ r).u (ξ 0) -
+        hu (rsA φ φ' η ε β₁ β₂ 1 ξ 0 θ r).u (ξ 0) =
+      ∑ s ∈ Finset.range t,
+        (-η * (((rsA φ φ' η ε β₁ β₂ 1 ξ (s + 1) θ r).m 0 /
+            (1 - β₁ ^ (s + 1))) /
+          ((rsA φ φ' η ε β₁ β₂ 1 ξ (s + 1) θ r).N 0 /
+            Real.sqrt (1 - β₂ ^ (s + 1)) + ε))) * x := by
+  dsimp only
+  induction t with
+  | zero => simp
+  | succ t ih =>
+      let ξ : ℕ → Fin 1 → ℝ := fun _ _ => x
+      let S := rsA φ φ' η ε β₁ β₂ 1 ξ t θ r
+      let S' := rsA φ φ' η ε β₁ β₂ 1 ξ (t + 1) θ r
+      obtain ⟨hm, hN, hZ⟩ := rsA_scalar_step φ φ' η ε β₁ β₂ x t θ r
+      have hinc : hu S'.u (ξ 0) - hu S.u (ξ 0) =
+          (-η * ((S'.m 0 / (1 - β₁ ^ (t + 1))) /
+            (S'.N 0 / Real.sqrt (1 - β₂ ^ (t + 1)) + ε))) * x := by
+        rw [hm, hN]
+        exact hZ
+      rw [sum_range_succ]
+      change hu S'.u (ξ 0) - hu (rsA φ φ' η ε β₁ β₂ 1 ξ 0 θ r).u (ξ 0) = _
+      rw [show hu S'.u (ξ 0) - hu (rsA φ φ' η ε β₁ β₂ 1 ξ 0 θ r).u (ξ 0) =
+        (hu S.u (ξ 0) - hu (rsA φ φ' η ε β₁ β₂ 1 ξ 0 θ r).u (ξ 0)) +
+          (hu S'.u (ξ 0) - hu S.u (ξ 0)) by ring, ih, hinc]
+
 end TensorEngine.Programs.Training

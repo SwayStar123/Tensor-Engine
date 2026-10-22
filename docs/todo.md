@@ -697,8 +697,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       experiments, freeze a justified margin before new seeds, and check longer common horizons.
 
     6. **Adam feature learning (formalization).** The exact `B = d = 1` first- and second-moment histories of `rsA`
-       are now unrolled as finite sums with nonnegative coefficients on the executable Adam domain. Open: finish L1 by
-       telescoping the pre-activation increments, then prove the finite-horizon drift bound (L2), large-tail momentum
+       are unrolled as finite sums with nonnegative coefficients, and their bias-corrected directions telescope exactly
+       to the pre-activation displacement. Open: prove the finite-horizon drift bound (L2), large-tail momentum
        bound (L3), positive-Gaussian-measure box event (L4), and moving-event theorem with ReLU/GELU/SiLU corollaries for
        every fixed `t >= 1`. The `b1 = 0` zero-gradient case needs a separate statement. The external route remains
        unverified (`docs/research/adam_feature_learning.md`); no uniform-in-time floor is claimed.

@@ -1727,6 +1727,7 @@ EXTRA_THEOREMS: tuple[str, ...] = (
     "Programs.Training.LPS.ratio", "Programs.Training.noAtom_zero", "Programs.Training.rsA_moment_bound",
     "Programs.Training.rsA_scalar_first_moment", "Programs.Training.rsA_scalar_first_moment_coeff_nonneg",
     "Programs.Training.rsA_scalar_second_moment", "Programs.Training.rsA_scalar_second_moment_coeff_nonneg",
+    "Programs.Training.rsA_scalar_preactivation",
     "Programs.Training.relu_adam_feature_integral_pos", "Programs.Training.silu_adam_feature_integral_pos",
     "Programs.Training.gelu_adam_feature_integral_pos", "Programs.Training.relu_adam_feature_limit_pos",
     "Programs.Training.silu_adam_feature_limit_pos", "Programs.Training.gelu_adam_feature_limit_pos",

@@ -809,4 +809,5 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 
 - **P0.11.6 partial (2026-10-22): Adam scalar moment histories.** For one training example and one input coordinate,
   the `rsA` first moment and squared square-root second-moment accumulator are finite EMA sums with nonnegative
-  coefficients for executable Adam hyperparameters. Telescoping the scalar steps remains open.
+  coefficients for executable Adam hyperparameters; the executed bias-corrected directions telescope exactly to the
+  finite-step pre-activation displacement. The drift bound remains open.
