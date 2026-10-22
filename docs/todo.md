@@ -425,11 +425,12 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     small and noisy to reproduce it. It needs the GPU bases: decompose its output change per coordinate and check
     outlier coordinates / the last MLP's activation scale (if it is a coordinate effect it is an RMS-over-coordinates
     artefact, not a rate), and the last hidden layer's scale (u) at the end of pretraining;
-  - SGD / damped onset: a math helper gives the conditional leading log-width coefficient for an explicit scalar
-    deficit and supplied zero-diagonal two-factor Jacobian (findings 2026-10-22). Open: derive product-pair structure
-    and its Jacobian from graph rules before attaching this prediction to `onset.orders`; extend to block Jacobians;
-    calibrate shipped-path SGD crossings, including the undetermined amplitude/threshold intercept. The required O(1)
-    derivatives remain task statistics;
+  - SGD / damped onset: `onset.orders` predicts no fixed-step onset; a linearised recurrence predicts
+    ~½ ln n / ln λ steps (findings 2026-10-12). Open: λ (the near-saddle growth per step) from theory; Adam's eps
+    rule tracks the training gradient, so a
+    zero-init parameter's deficient first gradients are damping-dominated once the deficit exceeds eps's constant:
+    decide whether eps should track the smallest gradient the step must stay sign-like for; the observed SGD
+    finite-width onsets are descriptive only: a calibrated test needs a null for the censored crossing-time distribution;
   - Adam / Muon finite-width validation remains open: calibrate an Adam curve detector on separate seeds, test
     removed/sign-flipped/step-shuffled/time-shifted nulls, validate the proposed 1/k transient on held-out seeds,
     derive the absent relative correction of a nonzero LLN moment, and validate Muon. TP RMS truncation handles only
