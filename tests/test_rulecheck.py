@@ -104,9 +104,9 @@ def test_frontier_calculus_transform_outputs_are_checked_or_listed():
 
     width = Mono.of(width=1)
     grad = Mono.of(width=-2)
-    # From Q'(G) = Q(G) / rho: full-rank shape normalisation cancels the orthogonal entry exponent; a rank-one
-    # square update retains n^-1/2 relative to it, while actual-RMS normalisation pins entries in both cases.
-    assert UnitRMS().entry(grad, width, width) == Mono()
+    # Fixed-depth Q is linear on every growing-rank ray, so shape normalisation leaves the inverse square root of
+    # the smaller fan. Actual-RMS normalisation pins entries in every rank regime.
+    assert UnitRMS().entry(grad, width, width) == Mono.of(width="-1/2")
     assert UnitRMS(Orthogonal(rank="one")).entry(grad, width, width) == Mono.of(width="-1/2")
     assert UnitRMS(by="actual").entry(grad, width, width) == Mono()
     assert UnitRMS(Orthogonal(rank="one"), by="actual").entry(grad, width, width) == Mono()
@@ -130,14 +130,14 @@ def _check_unitrms_symbolic_entries():
     from tensor_engine.calculus import Orthogonal
     from tensor_engine.update_norms import UnitRMS
 
-    # RMS squared is r/(fan_in * fan_out); shape rescaling multiplies it by max(fans).
-    # Thus the entry exponent is (min(rank, fan_in, fan_out) - min(fans))/2.
+    # Fixed-depth linear-branch RMS squared is 1/(fan_in * fan_out); shape rescaling multiplies it by max(fans).
+    # Thus the entry exponent is -min(fan_in, fan_out)/2, independently of the rank-growth cap.
     for fi, fo, rank, expected in (
-        (2, 2, 1, "-1/2"),
-        (2, 3, 1, "-1/2"),
-        (3, 2, 1, "-1/2"),
-        (2, 3, 2, 0),
-        (2, 3, 4, 0),
+        (2, 2, 1, -1),
+        (2, 3, 1, -1),
+        (3, 2, 1, -1),
+        (2, 3, 2, -1),
+        (2, 3, 4, -1),
     ):
         inner = Orthogonal(rank=Mono.of(width=rank))
         fans = (Mono.of(width=fi), Mono.of(width=fo))

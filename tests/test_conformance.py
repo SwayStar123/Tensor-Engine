@@ -13,7 +13,8 @@ from torch import nn
 
 from tensor_engine import Graph, Mono, derive, parameterize
 from tensor_engine import validate
-from tensor_engine.calculus import ADAM, MUON, Chain, executed_transforms
+from tensor_engine.calculus import ADAM, MUON, Chain, Orthogonal, executed_transforms
+from tensor_engine.update_norms import UnitRMS
 from tensor_engine.validate import Check, conformance, expected_quantities, measured
 from tensor_engine.frontend import trace
 
@@ -31,6 +32,10 @@ def test_mlp_width(opt):
     """Every executed transform (`calculus.executed_transforms`) as a chain: a new optimizer is checked automatically.
     The gradient is rank one (batch 1 x 1 position); SOAP's rank-one rule holds only with a damping above float32's
     noise in the rotated gradient (`validate.BASE_EPS`, findings 2026-10-02)."""
+    if opt.name == "muon":
+        opt = Chain(Orthogonal(rank="one"), "muon")
+    elif opt.name == "muon_rms":
+        opt = Chain(UnitRMS(Orthogonal(rank="one")), "muon_rms")
     checks = conformance(mlp(), opt, "width", ratios=(2, 8, 32), base={"in": 32, "hidden": 32, "out": 32},
                          batch=1, seq=1, seeds=4)
     assert measured(checks) == expected_quantities(mlp())
@@ -49,6 +54,8 @@ def test_mlp_width_bounded_activation(activation):
 
 @pytest.mark.parametrize("opt", [ADAM, MUON], ids=lambda o: o.name)
 def test_transformer_width(opt):
+    if opt is MUON:
+        opt = Chain(Orthogonal(rank="one"), "muon")
     checks = conformance(deep_transformer(modern=True), opt, "width", ratios=(1, 2, 4, 8), base=TRANSFORMER,
                          base_depth={"stream": 2}, batch=1, seq=4, seeds=3, gradient_scale="init")
     # the head's per-step change approaches its width-independent limit only from below at these
@@ -206,7 +213,7 @@ def test_measure_runs_updates_through_the_selected_step(monkeypatch):
 def _optimizer(name):
     from tensor_engine.calculus import SGD
     from tensor_engine.geometry import HYPERP
-    return {"adam": ADAM, "muon": MUON, "sgd": SGD, "hyperp": HYPERP}[name]
+    return {"adam": ADAM, "muon": Chain(Orthogonal(rank="one"), "muon"), "sgd": SGD, "hyperp": HYPERP}[name]
 
 
 def _case_ids():
@@ -220,6 +227,11 @@ def test_primitive_case(kind, axis, opt):
     from tensor_engine.primitives import conformance_cases
     case = conformance_cases()[kind]
     assert kind in {op.kind for op in case.graph().ops}, f"{kind}'s conformance graph does not use it"
+    if kind == "route" and opt == "muon":
+        from tensor_engine.errors import CertificateValidationError
+        with pytest.raises(CertificateValidationError, match=r"\[granularity\] returned gradient grad\[W_gate\]"):
+            case.run(axis, _optimizer(opt))
+        return
     assert case.run(axis, _optimizer(opt)) == []
 
 
