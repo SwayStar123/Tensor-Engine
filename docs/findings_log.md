@@ -8,7 +8,7 @@ The full dated entries, newest first; kept verbatim. The summary of current beli
 Master's L^-1/2 for the pretrained_deep residual factors rested on reading grown-map propagation independently over
 depth. External Theorem 1 (unverified) refutes that reading for grown maps in general. The engine now reads grown-map
 propagation coherently (the Cauchy-Schwarz worst case, no assumption) and gives L^-1; the independent reading survives
-only as the stated `grown-map coherent reading` note. The hyper-residual mixing (identity-like Sinkhorn init) does not
+only as the stated `grown-map near identity` note. The hyper-residual mixing (identity-like Sinkhorn init) does not
 decorrelate a change; under PR #22's copy-aware rules the mHC gates keep master's exponents.
 
 ## 2026-10-15 — Zero-init propagation exposed two engine errors
