@@ -146,12 +146,6 @@ lemma iA_lt_step {l : ℕ} (hl : l < L) (t : ℕ) : iA L T l t < 2 + bz L T * (t
 
 lemma iB_lt_iA {l : ℕ} (t : ℕ) : iB L T l t < iA L T l t := by unfold iB iA posB posA; omega
 
-lemma iQ_le_iA {l r : ℕ} (hr : r ≤ T + 1) (t : ℕ) : iQ L T l r t ≤ iA L T l t := by
-  unfold iQ iA posQ posA; omega
-
-lemma iA_lt_jS {l : ℕ} (hl : l < L) (t : ℕ) : iA L T l t < jS L T l t := by
-  have := iA_succ (L := L) (T := T) hl t; omega
-
 end Order
 
 end TensorEngine.Programs.PreNorm
