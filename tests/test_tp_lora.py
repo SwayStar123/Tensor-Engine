@@ -301,7 +301,11 @@ def test_engine_agrees_with_the_limit_on_a_lora_stack():
     ahead, rows, excluded = _stack_rows(ADAM, 4, 0.02)
     _assert_representative_stream_exclusions(excluded)
     assert [str(r) for r, predicted in rows if r.tp != predicted] == []
-    assert {r.step for r, _ in rows if r.verdict != "agree"} == {1}
+    assert {(r.quantity, r.name, r.step) for r, _ in rows if r.verdict != "agree"} == {
+        *(("delta", name, 1) for name in ("W_down", "W_down_A", "W_down_B", "W_down_sum", "W_up", "W_up_A", "W_up_B",
+                                          "W_up_sum", "ln", "ln_f", "res", "u", "unembed")),
+        ("grad", "W_down_A", 0), ("grad", "W_up_A", 0), ("update", "W_down_A", 1), ("update", "W_up_A", 1),
+    }
     assert {ahead.first("delta", t) for t in ("W_up_B", "W_down_B", "W_up_A", "W_down_A", "unembed")} == {2}
     assert width_exp(ahead.at("delta", "unembed", 1)) == Fraction(-1, 2)
     assert width_exp(ahead.at("delta", "W_up_A", 1)) == -1

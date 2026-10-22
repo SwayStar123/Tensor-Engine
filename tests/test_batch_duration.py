@@ -11,6 +11,7 @@ from tensor_engine.calculus import Chain, Elementwise, Identity, MemoryClass, Or
 from tensor_engine.model_zoo.models import mlp
 from tensor_engine.sde import (FORGETTING_CONDITION, HYBRID_LIMIT, ISO_HORIZON, Undetermined,
                                momentum_filter_tau, schedule)
+from tests import references as ref
 
 
 def ranged(A=Mono(), sigma=Mono(), **kwargs):
@@ -78,6 +79,24 @@ def test_fixed_offset_certificate_uses_exposure_scale_and_constant():
 def test_adam_regime_rows_are_derived(scale, expected):
     result = schedule(Elementwise(), scale)
     assert (result.lr, result.eps, result.weight_decay) == expected
+
+
+def test_complete_d_p_schedule_keeps_paper_claim_separate_from_engine_result():
+    result = schedule(Elementwise(), ranged(Mono.of(tokens=-1)))
+    engine = {
+        "lr": result.lr,
+        "weight_decay": result.weight_decay,
+        "one_minus_beta1": result.one_minus_beta1,
+        "one_minus_beta2": result.one_minus_beta2,
+        "eps": result.eps,
+        "steps": result.steps,
+    }
+    for quantity, paper_claim in ref.COMPLETE_D_P_SCHEDULE.items():
+        key = ("COMPLETE_D_P_SCHEDULE", quantity)
+        if key in ref.KNOWN_DISAGREEMENTS:
+            assert engine[quantity] != paper_claim
+        else:
+            assert engine[quantity] == paper_claim
 
 
 @pytest.mark.parametrize("transform", [Elementwise(), Elementwise(memory_class="hybrid"),
