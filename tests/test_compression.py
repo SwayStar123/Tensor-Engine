@@ -16,11 +16,11 @@ from torch import nn
 
 from tensor_engine import ADAM, MUON, Assumptions, Graph, Mono, derive_for, parameterize, rules
 from tensor_engine.primitives import of
-from tensor_engine.solve import resolve_assumptions
 from tensor_engine.primitives.keymask import SELECTION_FIXED, Visibility, keymask, objective, visible
 from tensor_engine.primitives.pool import SPREAD_POOLING, pool
 from tensor_engine.primitives.sink_softmax import sink_softmax
 from tensor_engine.primitives.stop_gradient import stop_gradient
+from tensor_engine.solve import resolve_assumptions
 
 R = Mono.of(compression=1)
 N = Mono.of(width=1)

@@ -110,7 +110,8 @@ def invariances(graph: Graph, copies: dict[str, frozenset[str]] | None = None
                 ) -> tuple[dict[str, frozenset], dict[str, bool], frozenset[str]]:
     """The reverse sweep of `invariant_params`: each tensor's invariance kinds (`Primitive.invariance`), per parameter
     whether the loss ignores its complete gradient, and the outputs of the parameter uses whose own contribution is
-    structurally zero."""
+    structurally zero. ``copies`` maps tensor names to the axes they are copied along (default none); the result is
+    (kinds per tensor, null flag per parameter, names of the null use outputs)."""
     copies = copies or {}
     uses: dict[str, list[frozenset]] = {t.name: [] for t in graph.tensors.values()}
     for t in graph.loss_inputs:

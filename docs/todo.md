@@ -220,8 +220,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
         (measured L^0.38-0.71 against the coherent L);
       - broadcast parameter sums combine per-use axis-sensitive structural zeros or stated, user-overridable mean
         exponents with noise before shared uses are aggregated; open: derive nonzero means from explicit loss-gradient
-        contracts (including cross-entropy) instead of stating them; the KEYS shift does not carry its axis, so a bias
-        constant along a non-last explicit keys axis is not recognised as invariant (conservative);
+        contracts (including cross-entropy) instead of stating them (a bias constant along a non-last keys axis is
+        conservatively not seen as invariant);
       - the share's constants (coherent coefficient b ~ 1e-3 .. 1e-2 in GQA's K / V and tied heads) are not predicted: only
         the exponent is derived (item 6);
       - the Z-dot theorem for rectangular classes: T10's `block_class_zdot` proves only the exact adjoint identity and

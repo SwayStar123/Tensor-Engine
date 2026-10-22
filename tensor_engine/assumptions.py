@@ -153,7 +153,8 @@ class BroadcastMean:
 
     ``exponent`` is relative to the contribution's O(1) scale. ``None`` is an exact zero; ``statistic`` names a
     loss/data assumption that is reported with the affected parameter. ``training_only`` marks a graph-derived
-    mean that training builds: the initial-gradient reading (`GradientScale.INIT`) sees noise alone.
+    mean that training builds: the initial-gradient reading (`GradientScale.INIT`) sees noise alone. A user-supplied
+    mean applies at every gradient scale.
     """
     exponent: Mono | None
     statistic: str | None = None

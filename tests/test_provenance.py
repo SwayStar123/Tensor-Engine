@@ -1,6 +1,7 @@
 """Alignment derived from the graph (Tensor Programs bookkeeping) vs the engine's configured defaults."""
 import subprocess
 from dataclasses import replace
+from fractions import Fraction
 import sys
 
 import pytest
@@ -166,8 +167,9 @@ def test_key_indexed_softmax_bias_retains_broadcast_gradient():
 
 
 def _stated_mean(derivation, param, output):
-    return next(item.statement for item in derivation.param_stated[param]
-                if item.name == f"{BROADCAST_MEAN_PREFIX}{output}")
+    """The resolved mean at ``output``, which must also be reported as a Stated entry on ``param``."""
+    assert any(item.name == f"{BROADCAST_MEAN_PREFIX}{output}" for item in derivation.param_stated[param])
+    return dict(derivation.assumptions.broadcast_means)[output]
 
 
 def test_nonzero_mean_on_a_structurally_zero_use_is_stated():
@@ -180,9 +182,9 @@ def test_nonzero_mean_on_a_structurally_zero_use_is_stated():
     assert shifted.name in invariances(graph)[2]
     supplied = Assumptions(broadcast_means=((shifted.name, BroadcastMean(Mono())),))
     derivation = derive_for(graph, ADAM, supplied)
-    assert _stated_mean(derivation, "shift", shifted.name) == (
-        f"user-supplied broadcast mean at {shifted.name} is Theta(1); this loss/data statistic is not forced by "
-        "graph structure")
+    mean = _stated_mean(derivation, "shift", shifted.name)
+    assert mean.exponent == Mono()
+    assert mean.statistic == f"user-supplied broadcast mean at {shifted.name}"
 
 
 def test_exact_zero_override_of_a_default_mean_is_stated():
@@ -193,9 +195,55 @@ def test_exact_zero_override_of_a_default_mean_is_stated():
     graph.loss(graph.softmax(shifted, "probabilities", mask="none"))
     supplied = Assumptions(broadcast_means=((shifted.name, BroadcastMean(None)),))
     derivation = derive_for(graph, ADAM, supplied)
-    assert _stated_mean(derivation, "key_bias", shifted.name) == (
-        f"user-supplied broadcast mean at {shifted.name} is exactly zero; this loss/data statistic is not forced by "
-        "graph structure")
+    mean = _stated_mean(derivation, "key_bias", shifted.name)
+    assert mean.exponent is None
+    assert mean.statistic == f"user-supplied broadcast mean at {shifted.name}"
+
+
+def _copy_bias_graph():
+    graph = Graph()
+    copies, features = graph.dim("copies", width=1), graph.dim("features")
+    output = graph.bias(graph.input("x", (copies, features), encoding="dense"), "shifted", dims=(features,))
+    graph.loss(output)
+    return graph, output
+
+
+def test_override_of_a_training_only_default_applies_at_init_and_is_stated():
+    graph, output = _copy_bias_graph()
+    name = output.producer.param.name
+    init = Assumptions(gradient_scale=GradientScale.INIT)
+    default = derive_for(graph, ADAM, init)
+    assert default.params[name].grad == Mono.of(width="1/2")
+    equal = replace(init, broadcast_means=((output.name, BroadcastMean(Mono(), training_only=True)),))
+    derivation = derive_for(graph, ADAM, equal)
+    assert derivation.params[name].grad == Mono.of(width=1)
+    mean = _stated_mean(derivation, name, output.name)
+    assert mean.exponent == Mono() and mean.statistic.startswith("training-time mean loss-gradient")
+    assert not mean.training_only
+
+
+def test_mean_on_a_use_without_copies_is_an_error():
+    graph = Graph()
+    features = graph.dim("features")
+    output = graph.bias(graph.input("x", (features,), encoding="dense"), "shifted", dims=(features,))
+    graph.loss(output)
+    with pytest.raises(ValueError, match=f"broadcast_means at {output.name}: the use has no broadcast copies"):
+        derive_for(graph, ADAM, Assumptions(broadcast_means=((output.name, BroadcastMean(Mono(), "prior")),)))
+    derive_for(graph, ADAM)
+
+
+def test_sliced_bias_copies_are_read_against_the_slice():
+    graph = Graph()
+    copies, features, fused = graph.dim("copies", width=1), graph.dim("features", width=1), graph.dim("fused", width=1)
+    x = graph.input("x", (copies, features), encoding="dense")
+    sliced = graph.bias(x, "sliced", dims=(features,), param_name="shared", param_dims=(fused,),
+                        param_slice=(Fraction(0), Fraction(1, 2)))
+    bare = graph.bias(graph.input("y", (features,), encoding="dense"), "bare", dims=(features,), param_name="own",
+                      param_dims=(fused,), param_slice=(Fraction(1, 2), Fraction(1)))
+    graph.loss(sliced)
+    graph.loss(bare)
+    assert sliced.producer.has_copies
+    assert not bare.producer.has_copies
 
 
 def test_mup_head_is_independent_of_its_input_at_init():

@@ -603,7 +603,7 @@ def copy_common(graph: Graph) -> list[str]:
 
 def broadcast_parameter_means(graph: Graph):
     """Return each broadcast-parameter use's structural zero or stated Theta(1) loss/data mean."""
-    from .onset import invariances            # (onset imports solve, which imports this module)
+    from .onset import invariances            # cycle: onset imports solve, which imports provenance
 
     null = invariances(graph)[2]
     out = []

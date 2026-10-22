@@ -86,7 +86,7 @@ class Bias(Primitive):
     # ----- structural zeros: x + b ---------------------------------------------------------------------------------
     def invariance(self, op, out, copies):
         # a shift of x is a shift of x + b of the same kind; a change of b is a shift the same at every position
-        from . import of                  # (the primitives package imports this module)
+        from . import of                  # cycle: primitives imports bias
         producer = op.inputs[0].producer
         implicit_keys = producer is not None and of(producer).bilinear_score
         # an implicit-keys producer has no key axis to index; an explicit one is the output's last axis, which a
