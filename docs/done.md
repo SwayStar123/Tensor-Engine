@@ -1,4 +1,7 @@
 # Done
+- **P0.10.3 embedding row projection (2026-10-22).** `max_norm` executes per use with its concrete radius (including
+  zero, infinity and NaN), norm type, selected rows and ordinary post-projection gradient, including tied constraints.
+
 - **P0.10.8 capture laws and routed expert probes (2026-10-22).** Capture propagation now follows Sinkhorn and
   key-mask execution and conditionally follows delta-rule reads, routing, learned pooling and products under one
   explicit joint-independence law. Muon capture probes measure each expert only on its executed routed tokens.
