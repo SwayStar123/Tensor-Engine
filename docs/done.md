@@ -1,8 +1,6 @@
 # Done
-- **P0.11 post-filter transfer validation (partial, 2026-10-22).** Added a configured filter/map/decay recursion,
-  same-condition repeatability calibration, and executable three-block measurements for batch transfer and duration
-  through 16x tokens. The cross-condition residual detector and transfer verdict remain open.
-
+- **P0.11 post-filter transfer validation (partial, 2026-10-22).** Filter/map/decay tail-energy prediction with its
+  map-error band and three-block batch / duration (to 16x) measurements; a valid cross-condition null and verdict remain open.
 - **P0.5 mHC executed Sinkhorn bounds (2026-10-15, PR #22).** The engine carries simultaneous-axis Sinkhorn copy
   symmetry, derives and exports its inverse-composed-depth epsilon, and uses either that exponent or the
   width-constant positive-epsilon exponent in fixed-size copy propagation while rejecting conflicting consumers. Lean

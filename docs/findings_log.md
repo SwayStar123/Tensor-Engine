@@ -5,42 +5,16 @@ The full dated entries, newest first; kept verbatim. The summary of current beli
 
 ## 2026-10-22 — Post-filter transfer residuals remain descriptive
 
-This entry supersedes the two post-filter entries immediately below.
-
-The 299-block tolerance bound calibrates independent base-condition/base-condition log effects only. Batch-transfer
-residuals change draw shape and duration-transfer residuals share a random prefix, so those residuals are not
-exchangeable with that null and the bound does not support cross-condition acceptance or old-rule power claims.
-
-The executable three-block measurements at batch 4→16 and duration 4x/16x remain descriptive. Fixed-β batch
-measurements are close to the configured approximate filter/map/decay recursion, while the systematic duration
-shortfall remains unexplained;
-transfer validation is unsettled pending a condition-matched calibration with a justified null.
-
-## 2026-10-22 — Post-filter transfer passes a finite-sample residual detector
-
-The earlier 80-block maximum did not justify its claimed percentile. The frozen replacement is 0.093, rounded above
-the maximum absolute log effect from 299 independent 12-pair null blocks. By the nonparametric tolerance-bound
-formula, this maximum covers 99% of the null distribution with 95.05% confidence. Thirty disjoint held-out null blocks
-stay below it, while the old batch and duration clock controls exceed it.
-
-The executable validation compares measurements directly with predictions from the configured group coefficients,
-resolved filter, and a Monte Carlo map of the executed 16x16 normaliser. All three seed blocks pass at batch 4 to 16
-and at 4x and 16x duration. The conservative detector therefore does not resolve the systematic duration shortfall;
-the finite-width map correction does not remove it, and sampling uncertainty remains open.
-
-## 2026-10-22 — Post-filter batch discrepancy is the predicted finite-horizon transient
-
-For the width-16 pure-noise fixture, exact unrolling of the zero-state Nesterov filter and coupled-decay recurrence,
-with Muon's documented Gaussian Newton--Schulz response-map approximation, predicts tail-energy ratios 0.684 for
-batch 4 to 16 and 1.091 for 512 to 2,048 tokens. The former explains the old 0.680 observation: equality to one is
-not the finite-horizon prediction. Three independent 12-pair seed sets measured batch ratios 0.680, 0.683 and 0.683;
-duration ratios were 1.054, 1.055 and 1.086 at 4x tokens and 1.033, 1.055 and 1.080 at 16x tokens.
-
-Before those new seed blocks, 80 complete independent 12-pair same-condition experiments fixed an absolute-log-effect
-margin of 0.065, rounded above the empirical 99th-percentile order statistic 0.064445. Three held-out null blocks do
-not fire, while both old-beta controls and the fixed-beta batch transient fire. Thus the batch discrepancy is not
-sampling noise and agrees with the finite-horizon rule; the duration shortfall and lack of monotone convergence remain
-unexplained because the response map is an approximation and the long-horizon estimates still have finite precision.
+Width-16 pure-noise fixture. The exact filter and coupled-decay recursion with Muon's sampled Newton-Schulz map
+predicts tail-energy ratios 0.686 (batch 4 to 16), 1.091 (4x tokens) and 1.113 (16x tokens). Shifting the step
+correlations by the map's own error (standard error plus interpolation estimate) gives bands [0.668, 0.705],
+[0.991, 1.194] and [0.779, 1.460], a first-order band, not a bound. Three 12-pair blocks measured 0.680-0.683,
+1.054-1.086 and 1.033-1.080: batch agrees within 1% (signed log residual -0.004 to -0.008, inside the map-error
+band, so not distinguishable from it), duration falls 0.4-7.5% short (-0.004 to -0.075, also inside its band) and is
+unexplained. The earlier scaling of 1 - beta1 with SDE time measured 0.193 and 5.02 at batch and 4x tokens, over 10x
+further from the prediction in log. A 299-block base/base log-effect maximum (0.093) was not used: those independent
+pairs are not an exchangeable null for the paired, prefix-sharing cross-condition residuals, so no acceptance verdict
+is drawn.
 
 ## 2026-10-16 — mHC Sinkhorn reads are unknown under the copy-deviation rules
 

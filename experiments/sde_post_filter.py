@@ -1,11 +1,11 @@
-"""Calibrate same-condition repeatability and measure post-filter SDE transfer."""
+"""Predict and measure post-filter SDE transfer of the tail energy on pure noise (descriptive)."""
 from __future__ import annotations
 
 import argparse
 import json
 import math
 import statistics
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
@@ -13,7 +13,7 @@ import torch
 
 from tensor_engine import MUON, Mono, TrainingScale, derive_for, parameterize
 from tensor_engine.model_zoo.models import mlp
-from tensor_engine.sampled_map import null_correlation_map
+from tensor_engine.sampled_map import map_error, null_correlation_map
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine.walk import step_gram
@@ -33,16 +33,14 @@ FIXED_SCALE = TrainingScale(
     axis_ranges=(("batch", 1, 1), ("tokens", 1, 1)),
     mean_noise_ratio=0.5,
 )
-
-# The maximum of 299 exchangeable statistics is a 95%-confidence upper tolerance
-# bound for 99% of the null distribution: 1 - 0.99**299 = 0.9505.
-CALIBRATION_BLOCKS = 299
-CALIBRATION_SEED = 10_000
-CALIBRATION_STRIDE = 24
-SAME_CONDITION_MARGIN = 0.093
 VALIDATION_STARTS = (0, 1_000, 2_000)
-HELD_OUT_NULL_STARTS = tuple(range(30_000, 30_720, 24))
+CONTROL_START = 40_000
+MAP_ERROR = 1e-3
 TRANSFER_CONDITIONS = ((16, BASE_TOKENS), (BASE_BATCH, 4 * BASE_TOKENS), (BASE_BATCH, 16 * BASE_TOKENS))
+
+
+def label(condition: tuple[int, int]) -> str:
+    return f"{condition[0]}x{condition[1]}"
 
 
 @dataclass(frozen=True)
@@ -57,39 +55,25 @@ def _condition(batch: int, tokens: int, old_beta_rule: bool = False) -> Executed
         raise ValueError(f"tokens {tokens} must be divisible by batch {batch}")
     rules = parameterize(DERIVATION, MUON, training=FIXED_SCALE)
     shape = Shape(BASE, {"width": 1, "batch": batch / BASE_BATCH, "tokens": tokens / BASE_TOKENS}, {})
-
-    def build(configured_rules):
-        model = GraphModel(GRAPH, DERIVATION, configured_rules, shape).double()
-        groups = param_groups(model, BASE_LR, BASE_EPS, optimizer=MUON, base_weight_decay=BASE_WEIGHT_DECAY)
-        source_names = {id(parameter): key.rsplit("__", 1)[0] for key, parameter in model.params.items()}
-        selected = []
-        for group in groups:
-            parameter = group["params"][0]
-            source = GRAPH.params[source_names[id(parameter)]]
-            if (parameter.ndim == 2 and group["transform"].normalises_after_filter
-                    and all(dimension.size != Mono() for dimension in source.shape)):
-                selected.append((group, source.name))
-        return model, selected
-
-    initial_rng = torch.get_rng_state()
-    model, selected = build(rules)
+    model = GraphModel(GRAPH, DERIVATION, rules, shape).double()
+    groups = param_groups(model, BASE_LR, BASE_EPS, optimizer=MUON, base_weight_decay=BASE_WEIGHT_DECAY)
+    source_names = {id(parameter): key.rsplit("__", 1)[0] for key, parameter in model.params.items()}
+    selected = []
+    for group in groups:
+        parameter = group["params"][0]
+        source = GRAPH.params[source_names[id(parameter)]]
+        if (parameter.ndim == 2 and group["transform"].normalises_after_filter
+                and all(dimension.size != Mono() for dimension in source.shape)):
+            selected.append(group)
     if len(selected) != 1:
-        names = [group["name"] for group, _ in selected]
-        raise ValueError(f"expected one post-filter matrix group, found {names}")
-    group, rule_name = selected[0]
-    weight = group["params"][0]
+        raise ValueError(f"expected one post-filter matrix group, found {[group['name'] for group in selected]}")
+    group = selected[0]
     if old_beta_rule:
-        rules[rule_name] = replace(rules[rule_name], one_minus_beta1=Mono.of(batch=1, tokens=-1))
-        torch.set_rng_state(initial_rng)
-        model, selected = build(rules)
-        if len(selected) != 1:
-            names = [candidate["name"] for candidate, _ in selected]
-            raise ValueError(f"expected one post-filter matrix group after rule change, found {names}")
-        group, _ = selected[0]
-        weight = group["params"][0]
+        # The earlier rule: 1 - beta1 scales with SDE time, (batch / base batch) / (tokens / base tokens).
+        one_minus_beta1 = (1 - group["betas"][0]) * (batch / BASE_BATCH) * (BASE_TOKENS / tokens)
+        group["betas"] = (1 - one_minus_beta1, group["betas"][1])
     optimizer = EngineOptimizer([group], momentum=group["betas"][0])
-    group = optimizer.param_groups[0]
-    return ExecutedCondition(weight, group, optimizer)
+    return ExecutedCondition(group["params"][0], optimizer.param_groups[0], optimizer)
 
 
 def noise_with_decay_run(seed: int, batch: int, tokens: int, old_beta_rule: bool = False) -> float:
@@ -116,89 +100,71 @@ def paired_log_effect(reference, transfer) -> float:
     return math.exp(statistics.fmean(math.log(right / left) for left, right in zip(reference, transfer)))
 
 
-def predicted_tail_energy(batch: int, tokens: int) -> float:
-    """Approximate tail energy from the filter/map/decay covariance recursion."""
+def predicted_tail_energy(batch: int, tokens: int) -> tuple[float, float, float]:
+    """(low, central, high) tail energy from the filter/map/decay covariance recursion.
+
+    low / high shift every off-diagonal step correlation by minus / plus the sampled map's standard error plus its
+    interpolation estimate (`sampled_map.map_error`): a first-order band on the map's own error, not a bound.
+    """
     condition = _condition(batch, tokens)
     group = condition.group
     transform = group["transform"]
     steps = tokens // batch
-    response_map = null_correlation_map(transform, *condition.weight.shape).refine(1e-3)
+    response_map = null_correlation_map(transform, *condition.weight.shape).refine(MAP_ERROR)
+    band = response_map.standard_error + map_error(response_map)
     direction_correlation = step_gram(transform.momentum_filter(group["betas"]), response_map, 0, steps)
     retain = 1 - group["lr"] * group["weight_decay"]
-    energies = []
-    energy = 0.0
-    for t in range(steps):
-        cross = direction_correlation[t, :t] @ retain ** np.arange(t - 1, -1, -1)
-        energy = retain * retain * energy + group["lr"] ** 2 * (1 + 2 * retain * cross)
-        energies.append(float(energy))
-    return statistics.fmean(energies[steps // 2:])
+    powers = retain ** np.arange(steps)[::-1]
 
+    def tail_energy(shift: float) -> float:
+        energies = []
+        energy = 0.0
+        for t in range(steps):
+            cross = (direction_correlation[t, :t] + shift) @ powers[steps - t:]
+            energy = retain * retain * energy + group["lr"] ** 2 * (1 + 2 * retain * cross)
+            energies.append(float(energy))
+        return statistics.fmean(energies[steps // 2:])
 
-def _sample(condition, seeds, old=False):
-    batch, tokens = condition
-    return [noise_with_decay_run(seed, batch, tokens, old) for seed in seeds]
-
-
-def calibrate(blocks: int = CALIBRATION_BLOCKS) -> dict:
-    effects = []
-    for experiment in range(blocks):
-        start = CALIBRATION_SEED + CALIBRATION_STRIDE * experiment
-        left = _sample((BASE_BATCH, BASE_TOKENS), range(start, start + 12))
-        right = _sample((BASE_BATCH, BASE_TOKENS), range(start + 12, start + 24))
-        effects.append(abs(math.log(paired_log_effect(left, right))))
-    return {
-        "independent_12_pair_null_experiments": blocks,
-        "seed_start": CALIBRATION_SEED,
-        "seed_stride": CALIBRATION_STRIDE,
-        "null_content": 0.99,
-        "confidence": 1 - 0.99 ** blocks,
-        "order_statistic_rank": blocks,
-        "margin": max(effects),
-        "effects": effects,
-    }
+    return tail_energy(-band), tail_energy(0.0), tail_energy(band)
 
 
 def validate() -> dict:
     reference_condition = (BASE_BATCH, BASE_TOKENS)
-    reference_prediction = predicted_tail_energy(*reference_condition)
-    predictions = {
-        str(condition): predicted_tail_energy(*condition) / reference_prediction
-        for condition in TRANSFER_CONDITIONS
-    }
+    reference = predicted_tail_energy(*reference_condition)
+    predictions = {}
+    for condition in TRANSFER_CONDITIONS:
+        low, central, high = predicted_tail_energy(*condition)
+        predictions[label(condition)] = {
+            "ratio": central / reference[1],
+            "band": (low / reference[2], high / reference[0]),
+        }
     blocks = []
     for start in VALIDATION_STARTS:
         seeds = range(start, start + 12)
-        reference = _sample(reference_condition, seeds)
-        measured = {
-            str(condition): paired_log_effect(reference, _sample(condition, seeds))
-            for condition in TRANSFER_CONDITIONS
-        }
+        base = _sample(reference_condition, seeds)
+        measured = {label(condition): paired_log_effect(base, _sample(condition, seeds))
+                    for condition in TRANSFER_CONDITIONS}
         blocks.append({"start": start, "measured": measured})
-    nulls = []
-    for start in HELD_OUT_NULL_STARTS:
-        left = _sample(reference_condition, range(start, start + 12))
-        right = _sample(reference_condition, range(start + 12, start + 24))
-        nulls.append(paired_log_effect(left, right))
-    control_seeds = range(40_000, 40_012)
-    control_reference = _sample(reference_condition, control_seeds)
-    controls = {
-        str(condition): paired_log_effect(control_reference, _sample(condition, control_seeds, old=True))
-        for condition in TRANSFER_CONDITIONS[:2]
-    }
-    return {"predictions": predictions, "blocks": blocks, "held_out_nulls": nulls, "old_rule": controls}
+    seeds = range(CONTROL_START, CONTROL_START + 12)
+    base = _sample(reference_condition, seeds)
+    old_beta_rule = {label(condition): paired_log_effect(base, _sample(condition, seeds, old_beta_rule=True))
+                     for condition in TRANSFER_CONDITIONS[:2]}
+    return {"predictions": predictions, "blocks": blocks, "old_beta_rule": old_beta_rule}
+
+
+def _sample(condition, seeds, old_beta_rule=False):
+    batch, tokens = condition
+    return [noise_with_decay_run(seed, batch, tokens, old_beta_rule) for seed in seeds]
 
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--mode", choices=("calibrate", "validate"), default="calibrate")
-    parser.add_argument("--blocks", type=int, default=CALIBRATION_BLOCKS)
     parser.add_argument("--output", type=Path, default=Path("results/sde_post_filter.json"))
     args = parser.parse_args()
-    report = calibrate(args.blocks) if args.mode == "calibrate" else validate()
+    report = validate()
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(report, indent=2) + "\n")
-    summary = report if args.mode == "validate" else {key: value for key, value in report.items() if key != "effects"}
-    print(json.dumps(summary, indent=2))
+    print(json.dumps(report, indent=2))
 
 
 if __name__ == "__main__":

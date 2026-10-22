@@ -1,17 +1,12 @@
-"""Batch/duration transfer for transforms that normalise after momentum."""
+"""Batch/duration transfer for transforms that normalise after momentum (descriptive, no acceptance verdict)."""
 import math
 
 import pytest
 
 from experiments.sde_post_filter import (
-    CALIBRATION_BLOCKS,
-    CALIBRATION_SEED,
-    CALIBRATION_STRIDE,
-    HELD_OUT_NULL_STARTS,
-    SAME_CONDITION_MARGIN,
     TRANSFER_CONDITIONS,
     VALIDATION_STARTS,
-    calibrate,
+    label,
     paired_log_effect,
     validate,
 )
@@ -22,32 +17,22 @@ def test_paired_log_effect_uses_within_seed_ratios():
 
 
 @pytest.mark.slow
-def test_frozen_null_calibration_is_reproducible():
-    report = calibrate()
-    assert report["confidence"] >= 0.95
-    assert report["null_content"] == 0.99
-    assert report["independent_12_pair_null_experiments"] == CALIBRATION_BLOCKS
-    assert report["seed_start"] == CALIBRATION_SEED
-    assert report["seed_stride"] == CALIBRATION_STRIDE
-    assert report["order_statistic_rank"] == CALIBRATION_BLOCKS
-    assert report["margin"] <= SAME_CONDITION_MARGIN
-    assert report["margin"] > SAME_CONDITION_MARGIN - 0.001
-
-
-@pytest.mark.slow
-def test_fixed_beta_transfer_residuals_and_old_rule_controls_are_reproducible():
+def test_fixed_beta_transfer_prediction_and_measurements():
+    """Pinned CPU float64 measurements (abs 1e-4): platform-level draw differences stay far below the effects."""
     report = validate()
+    keys = [label(condition) for condition in TRANSFER_CONDITIONS]
     predictions = report["predictions"]
-    condition_keys = {str(condition) for condition in TRANSFER_CONDITIONS}
-    control_keys = {str(condition) for condition in TRANSFER_CONDITIONS[:2]}
-    assert set(predictions) == condition_keys
-    assert len(report["blocks"]) == len(VALIDATION_STARTS)
+    assert list(predictions) == keys
     assert [block["start"] for block in report["blocks"]] == list(VALIDATION_STARTS)
-    assert all(set(block["measured"]) == condition_keys for block in report["blocks"])
-    assert set(report["old_rule"]) == control_keys
+    assert list(report["old_beta_rule"]) == keys[:2]
 
-    ordered_keys = [str(condition) for condition in TRANSFER_CONDITIONS]
-    expected_predictions = (0.685800511, 1.090563941, 1.113142031)
+    ratios = [predictions[key]["ratio"] for key in keys]
+    assert ratios == pytest.approx([0.685800511, 1.090563941, 1.113142031], abs=1e-4)
+    bands = [predictions[key]["band"] for key in keys]
+    flat_bands = [value for band in bands for value in band]
+    assert flat_bands == pytest.approx([0.667539, 0.704803, 0.991272, 1.193888, 0.779388, 1.460448], abs=1e-4)
+    assert all(low < ratio < high for ratio, (low, high) in zip(ratios, bands))
+
     expected_measurements = (
         (0.680160706, 1.054249283, 1.032879904),
         (0.682796930, 1.055240146, 1.055264886),
@@ -58,21 +43,20 @@ def test_fixed_beta_transfer_residuals_and_old_rule_controls_are_reproducible():
         (-0.004389, -0.032927, -0.053395),
         (-0.004771, -0.004464, -0.029787),
     )
-    for key, expected_prediction in zip(ordered_keys, expected_predictions):
-        assert predictions[key] == pytest.approx(expected_prediction, abs=1e-6)
-    for block, measurements, residuals in zip(
-        report["blocks"], expected_measurements, expected_signed_residuals
-    ):
-        for key, expected_measurement, expected_residual in zip(
-            ordered_keys, measurements, residuals
-        ):
+    for block, measurements, residuals in zip(report["blocks"], expected_measurements, expected_signed_residuals):
+        for key, expected_measurement, expected_residual, ratio in zip(keys, measurements, residuals, ratios):
             measured = block["measured"][key]
-            assert measured == pytest.approx(expected_measurement, abs=1e-6)
-            signed_residual = math.log(measured / predictions[key])
-            assert signed_residual == pytest.approx(expected_residual, abs=1e-6)
-    controls = [report["old_rule"][key] for key in ordered_keys[:2]]
-    assert controls == pytest.approx([0.192892, 5.021511], abs=1e-6)
+            assert measured == pytest.approx(expected_measurement, abs=1e-4)
+            assert math.log(measured / ratio) == pytest.approx(expected_residual, abs=1e-4)
 
-    null_residuals = [abs(math.log(effect)) for effect in report["held_out_nulls"]]
-    assert len(null_residuals) == len(HELD_OUT_NULL_STARTS)
-    assert max(null_residuals) < SAME_CONDITION_MARGIN
+    # Batch agreement (<1%) is below the map-error band half-width (~2.7%); the duration shortfall is inside its band.
+    batch_low, batch_high = bands[0]
+    assert all(batch_low < block["measured"][keys[0]] < batch_high for block in report["blocks"])
+
+    # The earlier scaling of 1 - beta1 with SDE time moves the ratios by far more than the fixed-beta rule.
+    controls = [report["old_beta_rule"][key] for key in keys[:2]]
+    assert controls == pytest.approx([0.192892, 5.021511], abs=1e-4)
+    fixed_worst = [max(abs(math.log(block["measured"][key] / ratio)) for block in report["blocks"])
+                   for key, ratio in zip(keys[:2], ratios)]
+    old_deviation = [abs(math.log(control / ratio)) for control, ratio in zip(controls, ratios)]
+    assert all(old > 10 * fixed for old, fixed in zip(old_deviation, fixed_worst))

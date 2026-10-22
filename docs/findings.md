@@ -5,8 +5,6 @@ index of the dated entries. **The full entries are in [`findings_log.md`](findin
 verbatim. When code, docs or todo items cite "findings <date> '<title>'", that title is listed in the index below.
 
 - [Post-filter transfer residuals remain descriptive](findings_log.md#2026-10-22--post-filter-transfer-residuals-remain-descriptive)
-- [Post-filter transfer passes a finite-sample residual detector](findings_log.md#2026-10-22--post-filter-transfer-passes-a-finite-sample-residual-detector)
-- [Post-filter batch discrepancy is the predicted finite-horizon transient](findings_log.md#2026-10-22--post-filter-batch-discrepancy-is-the-predicted-finite-horizon-transient)
 - [Moment-candidate boundaries and transform-declared laws remain undetermined](findings_log.md#2026-10-15--moment-candidate-boundaries-and-transform-declared-laws-remain-undetermined)
 - [Constant decay horizon is conditionally final-loss optimal only at spectral matching](findings_log.md#2026-10-15--constant-decay-horizon-is-conditionally-final-loss-optimal-only-at-spectral-matching)
 - [Fixed-filter response remains a stated law](findings_log.md#2026-10-15--fixed-filter-response-remains-a-stated-law)
@@ -444,10 +442,8 @@ before they are relied on.
 
 **Likely, not established** (single seed and/or pre-fix):
 - **Post-filter-normalised fixed-β transfer remains unsettled in the tested width-16 pure-noise fixture.** Three
-  12-pair blocks put batch 4→16 measurements close to the configured approximate finite-horizon
-  recursion, while duration
-  measurements through 16x tokens show a systematic shortfall. These are descriptive: the available base/base
-  calibration is not exchangeable with cross-condition residuals (findings 2026-10-22).
+  12-pair blocks: batch 4→16 within 1% of the approximate finite-horizon recursion; duration through 16x tokens falls
+  0.4-7.5% short, unexplained. No valid null for cross-condition residuals yet (findings 2026-10-22).
 - (α ⅔, level 2), chosen at d_model 128, also beats tuned cosine at d_model 512 / 8 blocks (2k-4k, 3 seeds; 8k, one
   seed): one configuration, not a default yet;
 - the LoRA lr-free fix B lr x8 with level x2 (gap +0.242 → +0.031 at width 256); its width dependence;
