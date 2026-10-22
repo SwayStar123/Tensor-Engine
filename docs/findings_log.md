@@ -3,6 +3,13 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-22 — Executed bounded decay has a float32 contraction gap
+
+The bounded-decay executor now caps retention at the preceding representable value below one. In float32 this gives
+the explicit gap delta = 2^-24; exhaustive bit-pattern coverage over the former saturation interval [-20, -16]
+certifies the executed bound. A growing-memory declaration beside this shipped gate is therefore inconsistent, while
+an uncertified gate remains an explicit unresolved assumption.
+
 ## 2026-10-16 — mHC Sinkhorn reads are unknown under the copy-deviation rules
 
 With the mixing contracting the streams' deviation, the mixing-logit gate and bias carry no depth exponent, so the

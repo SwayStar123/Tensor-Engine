@@ -1,4 +1,8 @@
 # Done
+- **P0.7.5 executed decay gap (2026-10-22).** The shipped bounded-decay gate caps each floating dtype one value below
+  one; exhaustive float32 coverage of its former saturation interval certifies delta = 2^-24, so growing delta-rule
+  memory is rejected while gates without a certificate remain explicit unresolved assumptions.
+
 - **P0.5 mHC executed Sinkhorn bounds (2026-10-15, PR #22).** The engine carries simultaneous-axis Sinkhorn copy
   symmetry, derives and exports its inverse-composed-depth epsilon, and uses either that exponent or the
   width-constant positive-epsilon exponent in fixed-size copy propagation while rejecting conflicting consumers. Lean

@@ -12,13 +12,14 @@ import math
 from dataclasses import replace
 from fractions import Fraction
 
+import numpy as np
 import pytest
 import torch
 import torch.nn.functional as F
 from torch import nn
 
 from tensor_engine import ADAM, MUON, Assumptions, Graph, Mono, derive_for, parameterize
-from tensor_engine.activations import ACTIVATIONS, DECAY_LOG_FLOOR, bounded_decay
+from tensor_engine.activations import ACTIVATIONS, DECAY_FLOAT32_GAP, DECAY_LOG_FLOOR, bounded_decay
 from tensor_engine.frontend import FrontendError, trace
 from tensor_engine.geometry import HYPERP
 from tensor_engine.torch_ops import delta_rule
@@ -233,21 +234,19 @@ def test_memory_is_an_axis():
     assert (pure.params["W_v"].sigma, pure.factors) == (d.params["W_v"].sigma, d.factors) and d.enforced == ()
 
 
-def test_float32_bounded_decay_saturation_leaves_growing_memory_unresolved():
+def test_float32_bounded_decay_gap_discharge_rejects_growing_memory():
     bad = derive_for(_kda_graph(memory=Mono.of(seq=1), erase=False), ADAM)
-    unresolved = "o: delta_rule growing memory seq is unresolved: the decay gate's primitive rule does not " \
-                 "establish a contraction gap"
-    assert bad.issues == [unresolved]
+    assert bad.issues == ["o: delta_rule declares growing memory seq next to a decay gate whose primitive rule "
+                          f"establishes the float32 contraction gap {DECAY_FLOAT32_GAP:g}"]
     assert derive_for(_kda_graph(erase=False), ADAM).issues == []
     assert derive_for(_kda_graph(memory=Mono.of(seq=1), erase=False, decay=False), ADAM).issues == []
 
-    totals = []
-    for length in (16, 64):
-        x = torch.ones(1, length, 1, 1)
-        decay = bounded_decay(torch.full_like(x, -20.0))
-        assert torch.equal(decay, torch.ones_like(decay))
-        totals.append(delta_rule(x, x, x, decay, erase=False)[0, -1, 0, 0].item())
-    assert totals == [16.0, 64.0]
+    # Every float32 bit pattern in the old saturation interval is checked, not a sampled grid.
+    lo = np.float32(-20.0).view(np.uint32)
+    hi = np.float32(-16.0).view(np.uint32)
+    inputs = np.arange(hi, lo + 1, dtype=np.uint32).view(np.float32)
+    outputs = bounded_decay(torch.from_numpy(inputs))
+    assert torch.all(outputs <= 1.0 - DECAY_FLOAT32_GAP)
 
 
 @pytest.mark.parametrize("transforms", [(), ("identity",), ("reshape",), ("identity", "reshape")])
@@ -255,20 +254,21 @@ def test_certified_decay_gap_rejects_growing_memory(monkeypatch, transforms):
     base = ACTIVATIONS["bounded_decay"]
     monkeypatch.setitem(ACTIVATIONS, "certified_decay", replace(
         base, torch=lambda x: 0.5 * bounded_decay(x), numpy=lambda x: 0.5 * base.numpy(x),
-        derivative_at_zero=0.5 * base.derivative_at_zero, contraction_gap=True))
+        derivative_at_zero=0.5 * base.derivative_at_zero, contraction_gap=0.5))
     gate = ACTIVATIONS["certified_decay"].torch(torch.tensor([-100.0, 0.0, 100.0]))
     assert torch.all(gate <= 0.5)
     direct = derive_for(_kda_graph(memory=Mono.of(seq=1), erase=False, decay_fn="certified_decay"), ADAM).issues
     wrapped = derive_for(_kda_graph(memory=Mono.of(seq=1), erase=False, decay_fn="certified_decay",
                                   decay_transforms=transforms), ADAM).issues
     assert direct == wrapped == ["o: delta_rule declares growing memory seq next to a decay gate whose primitive rule "
-                                 "establishes a contraction gap"]
+                                 "establishes the float32 contraction gap 0.5"]
 
 
-def test_identity_decay_leaves_growing_memory_an_unresolved_assumption():
-    d = derive_for(_kda_graph(memory=Mono.of(seq=1), erase=False, decay_fn="identity"), ADAM)
+def test_uncertified_sigmoid_decay_leaves_growing_memory_an_unresolved_assumption():
+    d = derive_for(_kda_graph(memory=Mono.of(seq=1), erase=False, decay_fn="sigmoid"), ADAM)
     assert d.issues == ["o: delta_rule growing memory seq is unresolved: the decay gate's primitive rule does not "
                         "establish a contraction gap"]
+    assert torch.sigmoid(torch.tensor(20.0, dtype=torch.float32)) == 1.0
 
 
 def test_decay_approaching_one_has_growing_effective_memory():
