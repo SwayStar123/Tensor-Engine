@@ -48,7 +48,7 @@ def test_moe_replica_runs_and_traces_along_each_axis(model):
     y = net(torch.randint(0, 256, (2, rep.seq)))
     assert y.shape == (2, rep.seq, 256) and torch.isfinite(y).all()
     t = traced(model)
-    assert set(t.bases) == {"width", "experts", "granularity"} and set(t.stacks.values()) == {"depth"}
+    assert set(t.bases) == {"width", "experts", "granularity", "depth"} and set(t.stacks.values()) == {"depth"}
     assert {op.kind for op in t.graph.ops} >= {"route", "grouped"}
 
 
@@ -59,7 +59,7 @@ def test_the_delta_rule_only_replica_runs_and_traces():
     assert y.shape == (2, rep.seq, 256) and torch.isfinite(y).all()
     t = traced("kimi_kda")
     assert set(rep.trace_axes) == {"width", "depth"}
-    assert set(t.bases) == {"width"} and set(t.stacks.values()) == {"depth"}
+    assert set(t.bases) == {"width", "depth"} and set(t.stacks.values()) == {"depth"}
     assert {op.kind for op in t.graph.ops} >= {"grouped", "delta_rule"} and "route" not in {op.kind for op in t.graph.ops}
 
 

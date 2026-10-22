@@ -346,7 +346,7 @@
   op linear (ln_f.bias) -> lm_head.weight[f64] param=lm_head.weight factor=1 free_axes=None positions=1 transpose=False uses=1
   loss ['lm_head.weight'] unit []
   sides [('h.0.c_attn.weight', 'in'), ('h.0.c_fc.weight', 'in'), ('h.0.c_out.weight', 'out'), ('h.0.c_proj.weight', 'out'), ('lm_head.weight', 'in'), ('wpe.weight', 'out'), ('wte.weight', 'out')]
-  bases {'width': 32} stacks {'h': 'depth'} transposed ['wpe.weight', 'wte.weight']
+  bases {'width': 32, 'depth': 1} stacks {'h': 'depth'} transposed ['wpe.weight', 'wte.weight']
   multipliers [] aliases []
   init h.0.c_attn.bias: normal 0.10041027516126633
   init h.0.c_attn.weight: normal 0.10152910649776459
@@ -1222,7 +1222,7 @@
   op reshape (reshape_19) -> movedim_1[f3] param=None order=(0, 3, 1, 2)
   loss ['movedim_1'] unit []
   sides [('down.0.attn.norm.linear.weight', 'in'), ('down.0.attn.out_proj.weight', 'out'), ('down.0.attn.qkv_proj.weight', 'in'), ('down.0.ff.down_proj.weight', 'out'), ('down.0.ff.norm.linear.weight', 'in'), ('down.0.ff.up_proj.weight', 'in'), ('mapping.down_proj.weight', 'out'), ('mapping.up_proj.weight', 'in'), ('merge.proj.weight', 'out'), ('mid.0.attn.norm.linear.weight', 'in'), ('mid.0.attn.out_proj.weight', 'out'), ('mid.0.attn.qkv_proj.weight', 'in'), ('mid.0.ff.down_proj.weight', 'out'), ('mid.0.ff.norm.linear.weight', 'in'), ('mid.0.ff.up_proj.weight', 'in'), ('patch_in.proj.weight', 'out'), ('patch_out.proj.weight', 'in'), ('split.proj.weight', 'in'), ('time_in.weight', 'out'), ('up.0.attn.norm.linear.weight', 'in'), ('up.0.attn.out_proj.weight', 'out'), ('up.0.attn.qkv_proj.weight', 'in'), ('up.0.ff.down_proj.weight', 'out'), ('up.0.ff.norm.linear.weight', 'in'), ('up.0.ff.up_proj.weight', 'in')]
-  bases {'width': 32} stacks {'down': 'depth_outer', 'up': 'depth_outer', 'mid': 'depth_mid'} transposed []
+  bases {'width': 32, 'depth_outer': 1, 'depth_mid': 1} stacks {'down': 'depth_outer', 'up': 'depth_outer', 'mid': 'depth_mid'} transposed []
   multipliers [] aliases []
   init down.0.attn.norm.linear.weight: const 0.0
   init down.0.attn.out_proj.weight: const 0.0
@@ -1619,7 +1619,7 @@
   op bias (head.weight) -> head.bias[f10] param=head.bias param_slice=None uses=1
   loss ['head.bias'] unit []
   sides [('blocks.0.fc1.weight', 'in'), ('blocks.0.fc2.weight', 'out'), ('blocks.0.proj.weight', 'out'), ('blocks.0.qkv.weight', 'in'), ('head.weight', 'in'), ('patch_embed.weight', 'out'), ('pos_embed.weight', 'out')]
-  bases {'width': 64} stacks {'blocks': 'depth'} transposed ['pos_embed.weight']
+  bases {'width': 64, 'depth': 1} stacks {'blocks': 'depth'} transposed ['pos_embed.weight']
   multipliers [] aliases []
   init blocks.0.fc1.bias: normal 0.07423405349254608
   init blocks.0.fc1.weight: normal 0.07181914895772934
@@ -1681,7 +1681,7 @@
   op bias (head.weight) -> head.bias[f10] param=head.bias param_slice=None uses=1
   loss ['head.bias'] unit []
   sides [('blocks.0.conv1.weight', 'in'), ('blocks.0.conv2.weight', 'out'), ('head.weight', 'in'), ('stem.weight', 'out')]
-  bases {'width': 16} stacks {'blocks': 'depth'} transposed []
+  bases {'width': 16, 'depth': 1} stacks {'blocks': 'depth'} transposed []
   multipliers [] aliases []
   init blocks.0.bn1.bias: const 0.0
   init blocks.0.bn1.weight: const 1.0
@@ -1770,7 +1770,7 @@
   op linear (ln_f.weight) -> lm_head.weight[f256] param=lm_head.weight factor=1 free_axes=None positions=1 transpose=False uses=1
   loss ['lm_head.weight'] unit []
   sides [('h.0.c_attn.A.weight', 'in'), ('h.0.c_attn.B.weight', 'in'), ('h.0.c_attn.base.weight', 'in'), ('h.0.c_fc.A.weight', 'in'), ('h.0.c_fc.B.weight', 'in'), ('h.0.c_fc.base.weight', 'in'), ('h.0.c_out.A.weight', 'in'), ('h.0.c_out.B.weight', 'out'), ('h.0.c_out.base.weight', 'out'), ('h.0.c_proj.A.weight', 'in'), ('h.0.c_proj.B.weight', 'out'), ('h.0.c_proj.base.weight', 'out'), ('lm_head.weight', 'in'), ('wpe.weight', 'out'), ('wte.weight', 'out')]
-  bases {'width': 64} stacks {'h': 'depth'} transposed ['wpe.weight', 'wte.weight']
+  bases {'width': 64, 'depth': 1} stacks {'h': 'depth'} transposed ['wpe.weight', 'wte.weight']
   multipliers [] aliases []
   init h.0.c_attn.A.weight: normal 0.07312752306461334
   init h.0.c_attn.B.weight: const 0.0
