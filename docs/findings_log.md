@@ -3,6 +3,33 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-22 — Same-estimator calibration leaves the Muon router contrast unresolved
+
+The corrected calibration uses 512 independent ensembles per measurement: one shuffled numerator divided by an
+independent arithmetic mean of 16 shuffles, followed by the same seed-geometric mean and width-slope estimator as the
+observed contrast. At widths 8, 12, 16 and 24 with three seeds, seven updates and an eighth backward, Adam's score,
+shuffle and contrast slopes were -0.212, -0.182 and -0.030. Its empirical null interval was [-0.167, +0.188], with
+95% Monte Carlo confidence brackets [-0.186, -0.151] and [+0.173, +0.212] for the two endpoints. Muon's corresponding
+slopes were -0.221, -0.388 and +0.167: just above its empirical interval [-0.154, +0.164], but inside the upper
+endpoint's Monte Carlo bracket [+0.155, +0.203], so this run cannot resolve whether Muon departs from the null. The
+tail-probability Monte Carlo standard error is 0.7 percentage points. Independently calibrated fully aligned controls
+had contrasts +0.537 and +0.553 against control-null intervals [-0.311, +0.266] and [-0.233, +0.259]; the upper
+endpoints' 95% Monte Carlo brackets were [+0.254, +0.342] and [+0.251, +0.283], so the detector fires. This supersedes
+the under-sampled, mismatched intervals in the entry below; Adam is consistent with the null, while Muon and therefore
+the general aligned-premise question remain open at this calibration resolution.
+
+## 2026-10-22 — Trained router score sums remain at their shuffled-alignment null
+
+On the shipped traced-module and `EngineOptimizer` path, a top-2 MoE with expert count equal to width took seven
+optimizer updates before an eighth backward at widths 8, 12, 16 and 24 (three seeds, 32 positions per step). The RMS
+routed score-VJP inner sum `sum_j g_j (v_ej - u_j)` had log-log slope -0.212 under Adam and -0.221 under Muon. Sixteen independent
+coordinate permutations inside every selected token-expert pair gave slopes -0.150 and -0.331, so the paired
+actual/null contrasts were -0.062 and +0.109, inside their calibrated 95% null intervals [-0.109, +0.116] and
+[-0.175, +0.170]. Their per-width ratios stayed near one (Adam 1.13, 1.11, 1.01, 1.10; Muon 1.00, 0.95, 0.94, 1.13).
+A deliberately fully aligned positive control divided by its shuffled null had slopes +0.461 and +0.507, outside
+those intervals, so the detector resolves the predicted +1/2 separation at these sizes. These finite trained runs are
+consistent with the shuffled-alignment null and do not support the asymptotic router degeneracy's aligned premise.
+
 ## 2026-10-16 — mHC Sinkhorn reads are unknown under the copy-deviation rules
 
 With the mixing contracting the streams' deviation, the mixing-logit gate and bias carry no depth exponent, so the

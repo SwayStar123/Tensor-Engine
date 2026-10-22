@@ -4,6 +4,9 @@ Results the engine and its validation produced beyond reproducing published rule
 index of the dated entries. **The full entries are in [`findings_log.md`](findings_log.md)**, newest first and kept
 verbatim. When code, docs or todo items cite "findings <date> '<title>'", that title is listed in the index below.
 
+- [Same-estimator calibration leaves the Muon router contrast unresolved](findings_log.md#2026-10-22--same-estimator-calibration-leaves-the-muon-router-contrast-unresolved)
+- [Trained router score sums remain at their shuffled-alignment null](findings_log.md#2026-10-22--trained-router-score-sums-remain-at-their-shuffled-alignment-null)
+
 - [Moment-candidate boundaries and transform-declared laws remain undetermined](findings_log.md#2026-10-15--moment-candidate-boundaries-and-transform-declared-laws-remain-undetermined)
 - [Constant decay horizon is conditionally final-loss optimal only at spectral matching](findings_log.md#2026-10-15--constant-decay-horizon-is-conditionally-final-loss-optimal-only-at-spectral-matching)
 - [Fixed-filter response remains a stated law](findings_log.md#2026-10-15--fixed-filter-response-remains-a-stated-law)
@@ -171,7 +174,7 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 - [Open conflict: Power Lines' AdamW timescale shrinks with tokens per parameter; the engine holds it fixed](findings_log.md#2026-10-06--open-conflict-power-lines-adamw-timescale-shrinks-with-tokens-per-parameter-the-engine-holds-it-fixed)
 - [PR #4 review corrections: shared parameters, explicit laws and theory-only constants](findings_log.md#2026-10-06--pr-4-review-corrections-shared-parameters-explicit-laws-and-theory-only-constants)
 
-## Current beliefs (summary; updated 2026-10-15)
+## Current beliefs (summary; updated 2026-10-22)
 
 Direct operand reads are classified from attained forward and change alternatives; mHC's Sinkhorn read is unknown
 (neither vanishing nor attained) under the copy-deviation rules ([findings_log](findings_log.md#2026-10-16--mhc-sinkhorn-reads-are-unknown-under-the-copy-deviation-rules)).
@@ -189,7 +192,8 @@ sum's are fan-in^1/2 and one. `keepdim` changes only the physical size-one axes.
 Under Muon or HyperP, a router at its per-axis rule has a vanishing trained score scale where its expert count and
 input width grow together, although either coordinate axis alone is nondegenerate. The sampled joint rule avoids it and
 is returned where its evaluation settles (the MoE block), not in the frontier replicas (their residual streams do not
-settle at it). Whether real MoE gradients realize the assumed alignment is unverified.
+settle at it). A finite-width shipped-path measurement leaves Adam consistent with its shuffled-alignment null; Muon's
+contrast lies at the empirical interval boundary and remains unresolved at the calibration's Monte Carlo resolution.
 
 Padding and nearest interpolation change coordinate provenance: they are spatial transforms, not value-preserving
 reshapes. Their fixed coordinate maps have exact Tensor Programs semantics; moment, first-step and TP fluctuation
