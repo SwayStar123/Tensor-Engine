@@ -352,8 +352,8 @@ before they are relied on.
     Theta(L)-coherent but is O(c²), so it changes only the constant. Multistep and joint width-depth limits remain open;
     coherence is explicitly assumed for momentum, decoupled decay, and stale state.
 
-- **The derived parameterization:** the two implicit desiderata are now constraints (T8); the 11 certified
-  derivations are order independent up to a certified gauge. The full quotient claim remains open.
+- **The derived parameterization:** the two implicit desiderata are now constraints (T8); 12 derivations have certified
+  engine-order maxima and one-sided gauge cones. Their all-orders claim remains open.
   - α = 1 holds for any training history.
   - α = ½ (depth-independent init; otherwise the derivation is α = 1, 2026-10-13) needs different blocks'
     propagated changes to add incoherently: a prefix bound on the executed prop channel (weaker than κ = O(1), λ_max(B)
@@ -364,12 +364,11 @@ before they are relied on.
     order-one gain lr instead reproduces an external one-step Θ(L) instance (findings 2026-10-12, 2026-10-13).
   - With the stated non-laziness desideratum, coherent own updates imply α = 1 and incoherent own updates imply
     α = ½ (T8). CompleteP vs Complete(d)P comes down to the stated coherence and the desideratum.
-- **The derived parameterization:** the two implicit desiderata are now constraints (T8); the 12 certified
-  derivations are order independent up to a certified gauge. The full quotient claim remains open. Nondegeneracy is
-  asked of the trained scale: at init it conflicts with non-laziness for growing head_dim (unit init logits make the
-  stream into attention lazy). Under the aligned-change assumption, muP's 1/d attention has a zero trained-change
-  exponent. Measured slopes are near 0 for SGD and Muon and below 0 for Adam, without a calibrated acceptance test
-  (unresolved for every optimizer). Growing-head collapse is outside the desideratum (2026-10-12).
+  - **Attention:** nondegeneracy is asked of the trained scale: at init it conflicts with non-laziness for growing
+    head_dim (unit init logits make the stream into attention lazy). Under the aligned-change assumption, muP's 1/d
+    attention has a zero trained-change exponent. Measured slopes are near 0 for SGD and Muon and below 0 for Adam,
+    without a calibrated acceptance test (unresolved for every optimizer). Growing-head collapse is outside the
+    desideratum (2026-10-12).
 
 - **The optimizer calculus.**
   - Batch and duration exponents follow from each transform.
@@ -437,7 +436,7 @@ before they are relied on.
     while the engine's n^-1 is stable. The shares' constants are not predicted (b ~ 1e-3 .. 1e-2).
   - "Hidden tensors are Theta(1) in training where a saturating op reads them" (at init until 2026-10-12) and
     "blocks are not lazy" are constraints (`Assumptions.desiderata`), not an order. For the 12 certified derivations
-    every solve is order independent up to a certified gauge. alpha = 1 follows from non-laziness given that blocks' own updates add coherently (the default,
+    every solve has a certified engine-order maximum and one-sided gauge cone. alpha = 1 follows from non-laziness given that blocks' own updates add coherently (the default,
     measured); stated incoherent it gives alpha = 1/2. The desideratum alone does not decide between them.
   - The master theorem covers rectangular weights, per-head blocks (fixed head_dim, H ~ n), GQA / MQA, MoE experts and
     top-k at init, and trained limits for one attention layer (T steps, frozen stream) and one all-parameter step (T10).

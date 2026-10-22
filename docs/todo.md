@@ -444,8 +444,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     moderate p is optimal, a transformer); if A2 holds, decide whether the engine's default desideratum should
     be the stream's ratio.
 - **P0.7.5 follow-ups** (uniqueness part 2 and conditional delta-rule diagnostics are done, `docs/done.md`; T8: both anomalies
-  explained, the two desiderata are constraints, `derive` reports undetermined objectives, order independence up to a
-  certified gauge for the 12 certified derivations):
+  explained, the two desiderata are constraints, `derive` reports undetermined objectives, and the engine-order maxima
+  and one-sided gauge cones are certified for the 12 certified derivations):
   - desiderata priority / minimum-violation enforcement: the attention conflict that motivated it was a mis-stated
     nondegeneracy (now on the trained scale, findings 2026-10-12); no shipped derivation is known to need a priority.
     If one does: (a) decide which desideratum wins, (b) exact post-checked violation levels with per-stage certificates
@@ -455,8 +455,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     threshold shown to reject a wrong exponent; Adam's slope is clearly negative at 4-10 steps, the damped regime).
   - certify a contraction gap for a shipped decay gate in the executed dtype (e.g. a provable range <= 1 - delta);
     every shipped gate currently leaves growing memory an explicit unresolved assumption under float32;
-  - prove or refute "every order's lexicographic maximum lies on the gauge orbit" (needs the Pareto frontier of S; measured true
-    on random orders in 4 derivations; the two-sided "every orbit point is equally optimal" is false for the lexicographic order);
+  - determine whether every finite lexicographic maximum lies in the certified gauge cone for each shipped derivation;
+    this needs a certified Pareto frontier (the general implication is false, `docs/done.md`);
   - certify the symmetry of the derivation's tensors in Lean (`uniqueness.symmetry_problems` is Python): a rule-level
     homogeneity theorem per primitive;
   - find a real derivation whose enforcement needs a case split and certify it (none in a 16-model scan; the branched proof is
