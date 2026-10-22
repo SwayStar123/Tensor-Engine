@@ -29,7 +29,8 @@ from tensor_engine.activations import ACTIVATIONS, sqrt_softplus
 from tensor_engine.geometry import HYPERP
 from tensor_engine.parameterize import UnitInit, parameterize
 from tensor_engine.primitives.grouped import grouped_linear
-from tensor_engine.primitives.route import BALANCED_EXPOSURE, MOE_BASE, Route, moe_block, route
+from tensor_engine.primitives.route import (BALANCED_EXPOSURE, MOE_BASE, TRAINING_STATE_UPDATE, Route, moe_block,
+                                                route)
 from tensor_engine.torch_routing import AuxFreeBias, HashRouting, QuantileBalancing
 from tensor_engine import torch_ops
 from tensor_engine.solve import evaluate
@@ -479,19 +480,49 @@ def test_routing_module_registers_and_round_trips_hash_table():
 
 def test_balanced_hash_table_does_not_discharge_balanced_runtime_exposure():
     table = torch.tensor([[0], [1], [2]])
-    configuration = HashRouting(table)
-    scores = torch.ones(6, 3)
-    selected = configuration.selection(scores, 1, torch.zeros(6, dtype=torch.long))
+    selected = HashRouting(table).selection(torch.ones(6, 3), 1, torch.zeros(6, dtype=torch.long))
     assert torch.equal(selected, torch.zeros(6, 1, dtype=torch.long))
 
+    from tensor_engine.frontend import trace
+    traced = trace(lambda experts: RoutingModule(HashRouting(torch.arange(experts)[:, None]), 1,
+                                                 torch.tensor([0, 1])).eval(),
+                   lambda module: (torch.ones(2, module.configuration.experts),
+                                   torch.ones(2, module.configuration.experts, 2)), None,
+                   {"scores": "BF", "values": "BFF"}, axes={"experts": (3, 6)})
+    op = next(op for op in traced.graph.ops if op.kind == "route")
+    assert op.attrs["selection"] == "hash"
+    assert BALANCED_EXPOSURE in Route().stated(op)
+
+
+def test_configured_route_limit_rejects_instead_of_taking_the_unbiased_top_k():
     graph = Graph()
-    experts = graph.dim("experts")
-    width = graph.dim("width", width=1)
-    top = graph.dim("top")
-    routed = graph.route(graph.input("scores", experts), graph.input("values", (experts, width)),
-                         experts, top, "routed")
-    routed.producer.attrs["selection"] = "hash"
-    assert BALANCED_EXPOSURE in Route().stated(routed.producer)
+    experts, width, top = graph.dim("experts"), graph.dim("width", width=1), graph.dim("top")
+    routed = graph.route(graph.input("scores", experts), graph.input("values", (experts, width)), experts, top,
+                         "routed", selection="aux_free", buffer="bias", state_step=0.1)
+    with pytest.raises(NotImplementedError, match="aux_free"):
+        Route().limit(routed.producer, None, [None, None], 0, "routed@0")
+
+
+@pytest.mark.parametrize("update_state, training, policy", [
+    (False, True, "never"), (True, True, "training"), (True, False, "always")])
+def test_traced_state_update_policy_and_its_stated_assumption(update_state, training, policy):
+    from tensor_engine.frontend import trace
+
+    class Constant(nn.Module):
+        def __init__(self, experts):
+            super().__init__()
+            self.experts = experts
+            self.configuration = AuxFreeBias(experts, step=0.25)
+
+        def forward(self, scores, values):
+            return route(scores, values, 1, configuration=self.configuration, update_state=update_state)
+
+    traced = trace(lambda experts: Constant(experts).train(training),
+                   lambda module: (torch.ones(2, module.experts), torch.ones(2, module.experts, 2)), None,
+                   {"scores": "BF", "values": "BFF"}, axes={"experts": (3, 6)})
+    op = next(op for op in traced.graph.ops if op.kind == "route")
+    assert op.attrs["update_state"] == policy
+    assert (TRAINING_STATE_UPDATE in Route().stated(op)) == (policy == "training")
 
 
 def test_routing_module_updates_balance_only_in_training_mode():

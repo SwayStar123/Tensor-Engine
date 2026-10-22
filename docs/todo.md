@@ -494,6 +494,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
   - **Open, MoE:**
     - per-expert P_eff (k/N of the positions) for Adam's sign coherence; it must stay ≥ 1, so it is kept at the
       graph's positions for now;
+    - TP limit of configured routing (hash table, bias-shifted selection and its state update): `Route.limit` raises
+      for a route with a configured selection instead of taking the unbiased top-k;
   - **Open, mHC:**
     - when the depth-audit routing of parameter changes (`decorrelates=True` for `HyperResidual`, branch of the
       depth-audit lead) lands: a mixing initialised near the identity (Sinkhorn of near-uniform logits plus a

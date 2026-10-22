@@ -422,7 +422,7 @@ def test_deepseek_attention_traces_partial_rope_on_every_kv_path_and_output():
     assert v41.ops.index(global_rope) < v41.ops.index(decoder_projection)
 
 
-@pytest.mark.parametrize("model, prefix", [("deepseek_v4", "blocks.0.csa.hc"), ("deepseek_v41", "enc.0.attn.hc")])
+@pytest.mark.parametrize("model, prefix", [("deepseek_v4", "hash_block_a.csa.hc"), ("deepseek_v41", "enc.0.attn.hc")])
 def test_mhc_replicas_first_block_read_and_mixing_gates_are_null_by_copy_symmetry(model, prefix):
     """The replicas' first mHC reads identical embedding copies, so its read gate is invisible to the loss. Its
     positive-epsilon mixing lacks the exact fixed sum that would make the mixing gate invisible."""

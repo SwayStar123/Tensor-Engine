@@ -70,6 +70,12 @@ BALANCED_EXPOSURE = Stated(
     "while its update structure reads the graph's P_eff")
 
 
+TRAINING_STATE_UPDATE = Stated(
+    "routing state updates in training mode",
+    "the selection state (a balancing bias) is updated in training mode only: a traced constant update flag cannot be "
+    "told from `module.training`, so a constant True in a train-mode trace is read as the module's training flag")
+
+
 class Route(Primitive):
     kind = "route"
     first_step_excluded = (
@@ -84,17 +90,25 @@ class Route(Primitive):
 
     builders = ("route",)
 
+    def stated(self, op, assumptions=None):
+        return (*self.assumes, *((TRAINING_STATE_UPDATE,) if op.attrs.get("update_state") == "training" else ()))
+
     @staticmethod
     def route(graph: Graph, scores: Tensor, values: Tensor, over: Dim, top: Dim | Mono, name: str,
               normalize: bool = True, scale: Mono | None = ONE, base_scale: float = 1.0,
-              free_axes: tuple[str, ...] | None = None, selector: Tensor | None = None) -> Tensor:
+              free_axes: tuple[str, ...] | None = None, selector: Tensor | None = None,
+              selection: str | None = None, buffer: str | None = None, state_step: float | None = None,
+              update_state: str = "never", token_ids: list | None = None) -> Tensor:
         """Top-k routing: c sum over the ``top`` members of ``over`` with the largest scores of w_e values_e.
 
         ``top``: the number k of selected members, a `Dim` (its size at the shape is the executed k; e.g.
         ``graph.dim("topk", granularity=1)``) or a `Mono` (how k grows; derivation only). ``normalize``: weights
         s_e / sum of the selected scores (else s_e). ``scale``: how the route scale c grows (fixed; None: derived by
         the engine, varying only along ``free_axes``); ``base_scale``: its base value (e.g. 1.5 or 2.5);
-        ``selector``: the token ids a hash selection reads."""
+        ``selector``: the token ids a hash selection reads. ``selection`` ("hash", "aux_free" or "quantile"), with the
+        selection state ``buffer`` (the table / bias), the aux-free ``state_step``, the ``update_state`` policy
+        ("never", "training" or "always") and constant hash ``token_ids`` (without a ``selector``), configures the
+        executed selection and its state; the limit calculator does not model them."""
         if scores.dims != (over,):
             raise ValueError(f"route {name}: scores must have dims ({over},), not {scores.dims}")
         if len(values.dims) < 2 or values.dims[0] != over:
@@ -106,8 +120,13 @@ class Route(Primitive):
         mark_active(values, over, k)
         mark_active(scores, over, k)
         inputs = (scores, values) if selector is None else (scores, values, selector)
+        configured = {key: value for key, value in (("selection", selection), ("buffer", buffer),
+                                                    ("state_step", state_step), ("token_ids", token_ids))
+                      if value is not None}
+        if selection is not None:
+            configured["update_state"] = update_state
         return graph._op(Route.kind, inputs, values.dims[1:], name, top=k, top_dim=top_dim,
-                         normalize=normalize, factor=scale, base_scale=base_scale, free_axes=free_axes)
+                         normalize=normalize, factor=scale, base_scale=base_scale, free_axes=free_axes, **configured)
 
     def capture_law(self, op, laws, scales):
         if scales.assumptions.capture_joint_law is JointLaw.UNKNOWN:
@@ -185,7 +204,7 @@ class Route(Primitive):
             table = ctx.buffer(op.attrs["buffer"])
             token_ids = xs[2] if len(xs) == 3 else torch.as_tensor(
                 op.attrs["token_ids"], device=xs[0].device)
-            if token_ids.is_floating_point():
+            if token_ids.is_floating_point():            # an integer input's one-hot encoding in the graph
                 token_ids = token_ids.argmax(dim=-1)
             index = hash_selection(table, xs[0], k, token_ids)
         elif selection == "aux_free":
@@ -222,6 +241,9 @@ class Route(Primitive):
         route scale."""
         from ..tp.select import topk_mask
         from ..tp.series import Scalar
+        if "selection" in op.attrs:
+            raise NotImplementedError(f"{op.output.name}: the limit does not model the configured "
+                                      f"{op.attrs['selection']} selection (it would take the unbiased top-k)")
         scores, values = xs[:2]
         tape = model.tape
         keep, ties = topk_mask(scores.value, executed_k(op, model.ctx), -1, scores.shape)
@@ -266,9 +288,7 @@ class Route(Primitive):
                        if source == token_node.name]
             if encoded:
                 selector = builder.g.tensors[encoded[0]]
-        y = builder.g.route(scores.tensor, values.tensor, over, top, node.name, normalize=bool(normalize[0]),
-                            scale=builder.factor(*(float(c) for c in scales)), base_scale=float(scales[0]),
-                            selector=selector)
+        kwargs = {}
         configured = [configuration for configuration in configurations if configuration is not None]
         if configured:
             if len(configured) != len(configurations) or len({type(c) for c in configured}) != 1:
@@ -277,33 +297,36 @@ class Route(Primitive):
             update = builder.literal(node, 8, "update_state", False)
             if len(set(update)) != 1:
                 raise FrontendError(f"{node.name}: route state update differs between builds")
-            attrs = y.producer.attrs
-            # a constant flag cannot be told from `module.training` at trace time; True in eval mode is not it
-            attrs["update_state"] = ("training" if all(c.training for c in configured) else "always")                 if update[0] else "never"
+            if not update[0]:
+                policy = "never"
+            elif all(c.training for c in configured):
+                policy = "training"             # stated (TRAINING_STATE_UPDATE): a constant True is read as `training`
+            else:
+                policy = "always"
+            kwargs["update_state"] = policy
             if type(configuration) is HashRouting:
-                tables = [c.table for c in configured]
-                buffer = builder.buffer_name(tables, node.name)
-                attrs.update(selection="hash", buffer=buffer)
+                kwargs.update(selection="hash", buffer=builder.buffer_name([c.table for c in configured], node.name))
                 if selector is None:
                     token_ids = builder.literal(node, 7, "token_ids")
                     if any(not isinstance(ids, torch.Tensor) for ids in token_ids):
                         raise FrontendError(f"{node.name}: HashRouting token_ids cannot be lowered exactly")
                     if any(not torch.equal(ids, token_ids[0]) for ids in token_ids[1:]):
                         raise FrontendError(f"{node.name}: HashRouting token_ids differ between builds")
-                    attrs["token_ids"] = token_ids[0].tolist()
+                    kwargs["token_ids"] = token_ids[0].tolist()
             elif type(configuration) in (AuxFreeBias, QuantileBalancing):
-                biases = [c.bias for c in configured]
-                buffer = builder.buffer_name(biases, node.name)
-                attrs.update(selection="aux_free" if type(configuration) is AuxFreeBias else "quantile",
-                             buffer=buffer)
+                kwargs.update(selection="aux_free" if type(configuration) is AuxFreeBias else "quantile",
+                              buffer=builder.buffer_name([c.bias for c in configured], node.name))
                 if type(configuration) is AuxFreeBias:
                     steps = [c.step for c in configured]
                     if len(set(steps)) != 1:
                         raise FrontendError(f"{node.name}: aux-free update step differs between builds")
-                    attrs["state_step"] = steps[0]
+                    kwargs["state_step"] = steps[0]
             else:
                 raise FrontendError(
                     f"{node.name}: route configuration {type(configuration).__name__} cannot be lowered exactly")
+        y = builder.g.route(scores.tensor, values.tensor, over, top, node.name, normalize=bool(normalize[0]),
+                            scale=builder.factor(*(float(c) for c in scales)), base_scale=float(scales[0]),
+                            selector=selector, **kwargs)
         return Value(y, values.axes[:-2] + values.axes[-1:])
 
     # ----- validation ----------------------------------------------------------------------------------------------
