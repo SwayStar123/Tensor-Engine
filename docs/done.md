@@ -1,4 +1,7 @@
 # Done
+- **P0.8.4(c) certificate bridge (2026-10-22).** The map generator structurally recognises generated certificates
+  exercised by engine-facing tests; map regeneration awaits a complete Lean build.
+
 - **P0.5 mHC executed Sinkhorn bounds (2026-10-15, PR #22).** The engine carries simultaneous-axis Sinkhorn copy
   symmetry, derives and exports its inverse-composed-depth epsilon, and uses either that exponent or the
   width-constant positive-epsilon exponent in fixed-size copy propagation while rejecting conflicting consumers. Lean

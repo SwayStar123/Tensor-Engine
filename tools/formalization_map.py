@@ -21,14 +21,16 @@ A declaration's lines count for the best bridge among the roots that reach it, i
    (the project modules in `Rules.Protocol`'s import closure, `MODEL_ENTRY`): the soundness theorems about the model
    are filed under any area, and the statement, not the area's name, says what a theorem is about.
 4. ``ops``: the executable ops, tied to `torch_ops.py` by the differential tests (`tests/test_lean_differential*.py`).
-5. ``TP``: a claim read only by the Tensor Programs limit calculator (`tensor_engine/tp/`), whose limits the TP
+5. ``certificate``: generated certificate modules whose generator is exercised by a test that also compares the
+   certificate to an engine result. This is discovered from imports and calls in the test, not directory names.
+6. ``TP``: a claim read only by the Tensor Programs limit calculator (`tensor_engine/tp/`), whose limits the TP
    comparison (`tp/compare.py`) checks against the engine's exponents: validation, not the engine.
-6. ``cited``: a claim no code reads, but whose ``used_by`` names live engine code (the link is prose plus, at best, a
+7. ``cited``: a claim no code reads, but whose ``used_by`` names live engine code (the link is prose plus, at best, a
    numeric test).
-7. ``extra``: an area's extra theorems (checked for axioms) that no claim uses and whose statements are not about the
+8. ``extra``: an area's extra theorems (checked for axioms) that no claim uses and whose statements are not about the
    rule model.
-8. ``research``: a claim nothing reads or cites.
-9. ``unreached``: declarations no root uses.
+9. ``research``: a claim nothing reads or cites.
+10. ``unreached``: declarations no root uses.
 
 Run: ``python -m tools.formalization_map --write`` (runs Lean, ~20 min; ``--deps FILE`` reuses a dump). Needs the
 built formal/ tree. Generated Lean (the claims' statements and axiom checks, `Rules/Claims.lean`, and the generated
@@ -37,6 +39,7 @@ certificate proofs) is reported in its own column, never in the headline's hand-
 from __future__ import annotations
 
 import argparse
+import ast
 import importlib
 import os
 import pkgutil
@@ -52,10 +55,10 @@ FORMAL = ROOT / "formal"
 DOC = ROOT / "docs" / "formalization_map.md"
 BEGIN, END = "<!-- BEGIN GENERATED (tools/formalization_map.py) -->", "<!-- END GENERATED -->"
 
-ORDER = ("rule", "executor", "rule model", "ops", "TP", "cited", "extra", "research", "unreached")
+ORDER = ("rule", "executor", "rule model", "ops", "certificate", "TP", "cited", "extra", "research", "unreached")
 MODEL_ENTRY = "TensorEngine.Rules.Protocol"      # the rule model's module; its import closure is the model
 MODEL_BRIDGE = "rule model"
-ENGINE = ("rule", "executor", "rule model", "ops")          # verifies something the engine computes
+ENGINE = ("rule", "executor", "rule model", "ops", "certificate")  # verifies something the engine computes
 EXECUTOR_MODULES = ("torch_optim", "torch_precond", "torch_model", "torch_ops", "torch_bridge", "walk", "adam_noise",
                     "newton_schulz", "gradient_spectrum")
 VALIDATION_MODULES = ("tp", "validate")
@@ -69,6 +72,7 @@ BRIDGE_TEXT = {
     "executor": "claims -> executor (the training code reads the claim)",
     "rule model": "Lean rule model (and theorems whose statements are about it) + differential test against `rules.py`",
     "ops": "executable ops + differential test against `torch_ops.py`",
+    "certificate": "generated certificate + test comparing it with the engine result",
     "TP": "TP comparison (`tp/compare.py`): validation tooling, not the engine",
     "cited": "cited in `used_by` only (no code reads it; at best a numeric test)",
     "extra": "axiom-checked lemmas no claim uses, whose statements are not about the rule model",
@@ -275,6 +279,56 @@ def _cites_live_code(used_by: str) -> bool:
 
 # ------------------------------------------------------------------------------------------------ Lean side
 
+def certificate_modules() -> set[str]:
+    """Generated Lean modules with a structural generator-to-engine-test bridge.
+
+    A claims module supplies ``CERT_DIR`` and an emitter.  A test must import that module, call one of its public
+    functions, inspect ``CERT_DIR``, and import a non-claims engine module.  Thus adding another certificate family
+    needs no map-specific name or path rule, while a generator without an engine-facing test is not credited.
+    """
+    import tensor_engine.claims as claims_package
+
+    tests = list((ROOT / "tests").glob("test_*.py"))
+    bridged: set[str] = set()
+    for info in pkgutil.walk_packages(claims_package.__path__, "tensor_engine.claims."):
+        module = importlib.import_module(info.name)
+        directory = getattr(module, "CERT_DIR", None)
+        emitters = {name for name, value in vars(module).items()
+                    if callable(value) and not name.startswith("_") and getattr(value, "__module__", None) == info.name}
+        if not isinstance(directory, Path) or not emitters:
+            continue
+        tied = False
+        for path in tests:
+            tree = ast.parse(path.read_text(encoding="utf-8"))
+            aliases = set()
+            engine_import = False
+            for node in ast.walk(tree):
+                if isinstance(node, ast.ImportFrom):
+                    names = {item.name: item.asname or item.name for item in node.names}
+                    if node.module == "tensor_engine.claims" and info.name.rsplit(".", 1)[1] in names:
+                        aliases.add(names[info.name.rsplit(".", 1)[1]])
+                    if node.module and node.module.startswith("tensor_engine") \
+                            and not node.module.startswith("tensor_engine.claims"):
+                        engine_import = True
+                elif isinstance(node, ast.Import):
+                    for item in node.names:
+                        if item.name == info.name:
+                            aliases.add(item.asname or item.name)
+            attributes = {(node.value.id, node.attr) for node in ast.walk(tree) if isinstance(node, ast.Attribute)
+                          and isinstance(node.value, ast.Name)}
+            called = {(node.func.value.id, node.func.attr) for node in ast.walk(tree) if isinstance(node, ast.Call)
+                      and isinstance(node.func, ast.Attribute) and isinstance(node.func.value, ast.Name)}
+            if engine_import and any((alias, "CERT_DIR") in attributes for alias in aliases) \
+                    and any(alias in aliases and name in emitters for alias, name in called):
+                tied = True
+                break
+        if not tied:
+            continue
+        for path in directory.glob("*.lean"):
+            if "GENERATED" in "".join(path.read_text(encoding="utf-8").splitlines()[:3]):
+                bridged.add(path.relative_to(FORMAL).with_suffix("").as_posix().replace("/", "."))
+    return bridged
+
 def roots() -> list[tuple[str, str, str]]:
     """(Lean root, category, area) for every root: claim theorems, extra theorems, differential-test modules."""
     from tensor_engine.claims import AREAS
@@ -288,6 +342,7 @@ def roots() -> list[tuple[str, str, str]]:
             out += [(f"TensorEngine.{t}", category, area) for t in claim.theorems()]
         out += [(f"TensorEngine.{t}", "extra", area) for t in module.EXTRA_THEOREMS]
     out += [(f"module:{m}", category, "-") for m, category in DIFFERENTIAL_MODULES.items()]
+    out += [(f"module:{m}", "certificate", "-") for m in sorted(certificate_modules())]
     return out
 
 
@@ -409,11 +464,12 @@ def report(deps_file: Path | None = None) -> str:
     readers = claim_readers()
 
     table: dict[str, dict[str, int]] = defaultdict(lambda: defaultdict(int))
-    generated: dict[str, int] = defaultdict(int)
+    generated: dict[str, dict[str, int]] = defaultdict(lambda: defaultdict(int))
     for module, by_line in lines.items():
         area = areas.get(module, "-")
         if is_generated(module):
-            generated[area] += len(by_line)
+            for category in by_line.values():
+                generated[area][category] += 1
             continue
         for category in by_line.values():
             table[area][category] += 1
@@ -423,6 +479,8 @@ def report(deps_file: Path | None = None) -> str:
     rule_model = sum(v["rule model"] for v in table.values())
     engine = sum(v[c] for v in table.values() for c in ENGINE)
     with_tp = engine + sum(v["TP"] for v in table.values())
+    generated_total = sum(sum(v.values()) for v in generated.values())
+    generated_certificates = sum(v["certificate"] for v in generated.values())
     claims = [c for module in AREAS.values() for c in module.CLAIMS]
     def bridge(area, c):
         return claim_bridge(c, area, readers.get(c.name, set()), model_roots)
@@ -437,9 +495,10 @@ def report(deps_file: Path | None = None) -> str:
            f"differential test (sampled, not proved): "
            f"{100 * rule_model / total:.0f}%** ({rule_model} of {total} lines).",
            f"The line volume is dominated by a few large files. All bridge figures describe code reachable from "
-           f"roots, not a fraction of engine behavior proved. The four engine-related bridges total "
-           f"{100 * engine / total:.0f}%; {100 * with_tp / total:.0f}% including TP. Generated Lean is not counted: "
-           f"{sum(generated.values())} lines.", ""]
+           f"roots, not a fraction of engine behavior proved. The five engine-related bridges total "
+           f"{100 * engine / total:.0f}%; {100 * with_tp / total:.0f}% including TP. Generated Lean is not counted "
+           f"in those hand-written shares: {generated_total} lines, of which {generated_certificates} are "
+           f"verified by a certificate bridge.", ""]
 
     out += ["### Volume by bridge", "", "| bridge | lines | share | what ties it to the engine |", "|---|---:|---:|---|"]
     for c in ORDER:
@@ -451,7 +510,7 @@ def report(deps_file: Path | None = None) -> str:
             "Lines are the lines hand-written declarations span (their doc comments included; file headers, section comments and imports excluded); a line counts for the best "
             "bridge of the roots that use it. Claims: read by the engine (rule or executor) / total. Readers: the "
             "engine modules whose code names one of the area's claims.", "",
-            "| area | lines | verifies engine | main bridge | claims read | readers | generated lines |",
+            "| area | lines | verifies engine | main bridge | claims read | readers | generated lines (bridged) |",
             "|---|---:|---:|---|---:|---|---:|"]
     for area in sorted(table, key=lambda a: -sum(table[a].values())):
         counts = table[area]
@@ -467,7 +526,7 @@ def report(deps_file: Path | None = None) -> str:
         else:
             claims_read, reader_text = "-", "-"
         out.append(f"| {area} | {n} | {100 * eng / n:.0f}% | {main} | {claims_read} | {reader_text} | "
-                   f"{generated.get(area, 0)} |")
+                   f"{sum(generated[area].values())} ({generated[area]['certificate']}) |")
     out.append("")
 
     out += ["### Claims by bridge", "",

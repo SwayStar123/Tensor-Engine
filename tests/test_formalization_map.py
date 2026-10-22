@@ -39,6 +39,16 @@ def test_roots_cover_every_claim_theorem_and_the_differential_modules():
     assert {c for _, c, _ in roots} <= set(fm.ORDER)
 
 
+def test_generated_certificates_have_engine_test_bridges():
+    modules = fm.certificate_modules()
+    assert "TensorEngine.Proofs.Solver.MlpSgd" in modules
+    assert "TensorEngine.Proofs.Coefficients.MlpAdam" in modules
+    assert "TensorEngine.Proofs.Solver.Check" not in modules
+    roots = fm.roots()
+    assert ("module:TensorEngine.Proofs.Solver.MlpSgd", "certificate", "-") in roots
+    assert ("module:TensorEngine.Proofs.Coefficients.MlpAdam", "certificate", "-") in roots
+
+
 def test_claims_read_by_rules_are_rule_bridged():
     readers = fm.claim_readers()
     from tensor_engine.claims import GRADIENT_NOISE_SCALE, LINEAR_INIT_FORWARD, MOMENTUM_WALK_VARIANCE
@@ -50,9 +60,11 @@ def test_claims_read_by_rules_are_rule_bridged():
 
 
 def test_a_line_counts_for_the_best_bridge_that_uses_it():
-    deps = [("M", 1, 3, ["research", "rule"]), ("M", 3, 4, ["TP"]), ("M", 10, 10, [])]
+    deps = [("M", 1, 3, ["research", "rule"]), ("M", 3, 4, ["TP"]),
+            ("M", 5, 6, ["research", "certificate"]), ("M", 10, 10, [])]
     lines = fm.line_categories(deps)["M"]
-    assert [lines[i] for i in (1, 2, 3, 4, 10)] == ["rule", "rule", "rule", "TP", "unreached"]
+    assert [lines[i] for i in (1, 2, 3, 4, 5, 6, 10)] == [
+        "rule", "rule", "rule", "TP", "certificate", "certificate", "unreached"]
 
 
 def test_every_lean_file_has_an_area():
