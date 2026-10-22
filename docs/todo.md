@@ -98,9 +98,14 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
    3. NETSOR⊤;
    4. training (TP4).
    Plus the remaining L2/L3 items in `docs/formalization.md`. Rounds 4-6 done (`docs/done.md`). Open:
-   - Adam in the attention program (the update calculus and the first step are done, `attention_adam_first_step`; the
-     program needs Tensor Programs IVb outer nonlinearities for a rank-S gradient, with `adam_limit` as the template,
-     ~3k lines) and in the norm programs;
+   - Adam in the attention program: the update calculus, first step (`attention_adam_first_step`), and exact finite-width
+     forward/transposed matrix events for arbitrary rank-S histories (`attention_adam_rank_s_outer`) and bounded /
+     Lipschitz regularity of the rank-S Adam map (`attention_adam_rank_s_outer_regular`) and the reusable per-matrix
+     Adam execution invariant (including both EMA states), causal tagged GenX/event numbering, and the finite-width
+     AttnNet state/run (four matrices plus Adam readout) with causal event-input recursion and the five simultaneous
+     matrix-run invariants are done. The exact rank-S gradient-factor bridge for all five parameters is done. Still open: identify every
+     forward/backward action with tagged GenX events and complete the GenX execution induction; then outer consistency,
+     convergence, and a nonzero-pivot witness. Adam in the norm programs is separately owned;
    - attention step 2 beyond the proved frozen, single-head S = 2 case: general S, multiple heads and a trained
      embedding;
    - singular-Gram batches: repeated-input outputs are done for Adam and Muon (T3); Adam has only a conditional transfer
