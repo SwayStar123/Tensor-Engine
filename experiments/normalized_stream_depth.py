@@ -10,6 +10,7 @@ import torch
 
 from experiments.prenorm_depth_alpha import BASE_EPS, BASE_LR, _ms, _slope_with_se
 from tensor_engine import ADAM, Assumptions, Mono, derive_for, parameterize
+from tensor_engine.claims import NORMALIZED_ADAM_RATES
 from tensor_engine.model_zoo.models import prenorm_mlp_stack
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_optim import EngineOptimizer
@@ -25,16 +26,17 @@ def _derive(arm: str):
     if derivation.issues:
         raise RuntimeError("normalised-stream derivation failed: " + "; ".join(derivation.issues))
     rules = parameterize(derivation, ADAM)
+    rate = NORMALIZED_ADAM_RATES.value
     expected = {
-        "step": (Mono() if arm != "alpha_one" else Mono.of(depth=-1),
-                 Mono.of(depth=Fraction(-1, 2)) if arm != "alpha_one" else Mono.of(depth=-1),
-                 Mono.of(depth=Fraction(-1, 2), width=-1) if arm != "alpha_one" else Mono.of(width=-1)),
+        "step": (Mono.of(depth=rate("half_step_init" if arm != "alpha_one" else "one_step_init")),
+                 Mono.of(depth=rate("half_step_lr" if arm != "alpha_one" else "one_step_lr")),
+                 Mono.of(depth=rate("half_step_eps" if arm != "alpha_one" else "one_step_eps"), width=-1)),
         "W_a": (Mono.of(width=Fraction(-1, 2)),
-                Mono.of(depth=Fraction(-1, 2), width=-1) if arm != "alpha_one" else Mono.of(width=-1),
-                Mono.of(depth=Fraction(-1, 2), width=-1) if arm != "alpha_one" else Mono.of(depth=-1, width=-1)),
+                Mono.of(depth=rate("half_matrix_lr" if arm != "alpha_one" else "one_matrix_lr"), width=-1),
+                Mono.of(depth=rate("half_matrix_eps" if arm != "alpha_one" else "one_matrix_eps"), width=-1)),
         "W_b": (Mono.of(width=Fraction(-1, 2)),
-                Mono.of(depth=Fraction(-1, 2), width=-1) if arm != "alpha_one" else Mono.of(width=-1),
-                Mono.of(depth=Fraction(-1, 2), width=-1) if arm != "alpha_one" else Mono.of(depth=-1, width=-1)),
+                Mono.of(depth=rate("half_matrix_lr" if arm != "alpha_one" else "one_matrix_lr"), width=-1),
+                Mono.of(depth=rate("half_matrix_eps" if arm != "alpha_one" else "one_matrix_eps"), width=-1)),
     }
     for name, (init, lr, eps) in expected.items():
         actual = rules[name]

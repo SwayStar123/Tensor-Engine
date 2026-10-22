@@ -1,4 +1,8 @@
 # Done
+- **P0.1 structured normalised-stream core (2026-10-22).** Lean proves the skew-orthogonal isometry (10), actual
+  Adam's first-step coordinate bound, and telescoping from the per-block value estimate (16) to (11). Generated rate
+  constants are checked against the shipped α=1/2 and α=1 derivations; the rest of (16) and (12)–(19) remain open.
+
 - **P0.5 mHC executed Sinkhorn bounds (2026-10-15, PR #22).** The engine carries simultaneous-axis Sinkhorn copy
   symmetry, derives and exports its inverse-composed-depth epsilon, and uses either that exponent or the
   width-constant positive-epsilon exponent in fixed-size copy propagation while rejecting conflicting consumers. Lean

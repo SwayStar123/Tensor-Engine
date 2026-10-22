@@ -110,6 +110,9 @@ Levels, after a sidechat's estimate; the first three level-2 claims took an agen
 - [x] attend: E[(Σp v)²] = (Σp)²m² + (Σp²)s² for independent values (`attend_mean_plus_noise`)
 - [x] residual: stack E[out²] = x0² + L a² s² for independent branches at init (`residual_forward`)
 - [x] normalized residual (nGPT): output RMS 1 (deterministic, eps stated)
+- [ ] Structured normalised-stream Adam witness: skew-orthogonal initialization is exactly isometric, the first
+  bias-corrected Adam direction is coordinatewise bounded, and the per-block bound telescopes to (11). The per-block
+  derivative/remainder estimates, first-order probabilistic limit, and two-step theorem are not formalized.
 - [x] lerp, offset, concat, expand (HDiT ops)
 - [x] concat as the exact size-weighted mean square, ms(cat) = Σ size_i ms_i / Σ size_i: per part scale_i +
   (size_i − total)/2, two-sided up to the number of parts (`concat_forward`, routes `rules._concat` for forward and

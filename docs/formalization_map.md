@@ -3,6 +3,10 @@
 Todo P0.8.4. For every Lean area: which engine computation or stated assumption it verifies, and through which
 bridge. The checklist of what is proved is `formalization.md`; this file says what the proofs are *for*.
 
+`NormalizedAdam` is tied through `experiments.normalized_stream_depth._derive`: generated rate constants are compared
+against the engine's α=1/2 and α=1 rules. Its finite theorem covers only structured skew-orthogonal linear blocks,
+not the nonlinear MLP used by that experiment; (10), Adam's first-step coordinate bound, and (16)→(11) are proved.
+
 ## Unconnected-item review
 
 Intentional gaps and their reasons are listed below. Solver and coefficient attribution remains under P0.8.4(c).

@@ -18,7 +18,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
 
 1. **Normalised-stream leftovers** (findings 2026-10-14). The exact norm min derives the external α = ½ rules; open:
    prove or refute the stated normalised-stream transport hypothesis for trained MLP / attention blocks (pathwise
-   suffix transport O(1), branch outputs bounded away from zero); verify the external skew-orthogonal Adam theorem;
+   suffix transport O(1), branch outputs bounded away from zero); complete the external skew-orthogonal Adam theorem
+   (the exact isometry, actual-Adam coordinate bound, and (16)→(11) telescoping are proved; (12)–(19), and deriving
+   (16) from parameter bounds, remain open);
    explain the α = ½ movement drift (L = 256 / 16: 0.70–0.74 at base lr 0.05) with more depths and seeds; at α = ½
    the k-norm gain's init L^-1/2 leaves `scores` at L^-1/2 (nondegeneracy unmet, reported as a linearised softmax
    read): decide whether that read is real or a gauge artifact of the gain.
