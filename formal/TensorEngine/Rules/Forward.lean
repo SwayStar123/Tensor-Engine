@@ -19,7 +19,6 @@ import TensorEngine.Rules.Claims.DropoutForward
 import TensorEngine.Rules.Claims.ExpandForward
 import TensorEngine.Rules.Claims.GainForward
 import TensorEngine.Rules.Claims.HyperDepthBound
-import TensorEngine.Rules.Claims.HyperStreamForward
 import TensorEngine.Rules.Claims.KeymaskRestriction
 import TensorEngine.Rules.Claims.LerpForward
 import TensorEngine.Rules.Claims.LinearInitCoherent
@@ -33,7 +32,7 @@ import TensorEngine.Rules.Claims.RopeRotation
 import TensorEngine.Rules.Claims.RouteForward
 import TensorEngine.Rules.Claims.ShortconvWindow
 import TensorEngine.Rules.Claims.SinkSoftmaxNormalisation
-import TensorEngine.Rules.Claims.SinkhornEntries
+import TensorEngine.Rules.Claims.SinkhornExecuted
 import TensorEngine.Rules.Claims.SoftmaxUniformInit
 import TensorEngine.Rules.Claims.WeightedSumCoherent
 import TensorEngine.Rules.Claims.WeightedSumOrthogonal
@@ -179,7 +178,7 @@ def forwardPrim (op : OpInfo) (xs : List Exp) (p : Option ParamScales) (ctx : Ct
       ("top", ← need op.top "attrs[top]"), ("value", ← nth xs 1 "xs[1]")]
   if kind == "sinkhorn" then
     bounded x
-    return ← SINKHORN_ENTRIES.exponent [("size", ← need op.rows "attrs[rows].size")]
+    return ← SINKHORN_EXECUTED.present [("size", some (← need op.rows "attrs[rows].size"))]
   if kind == "delta_rule" then
     let q ← need (slot op xs "q") "q"
     let k ← need (slot op xs "k") "k"
@@ -201,13 +200,13 @@ def forwardPrim (op : OpInfo) (xs : List Exp) (p : Option ParamScales) (ctx : Ct
     let branch ← nth xs 3 "branch"
     let factor ← ctxFactor ctx
     let depth ← need op.depth "attrs[depth]"
-    let terms ← HYPER_STREAM_FORWARD.exponent [("stream", stream), ("factor", factor), ("depth", depth),
-      ("write", write), ("branch", branch)]
-    let kept ← nth terms 0 "kept stream"
+    if let some defect := op.defect then
+      if !(defect.add depth).le Exp.one then
+        throw "ValueError column sums fall short; depth transfer is undetermined"
     let gap ← nth (← HYPER_DEPTH_BOUND.exponent [("factor", factor), ("depth", depth), ("write", write),
       ("branch", branch), ("stream", stream)]) 0 "depth bound"
     requireLe gap Exp.one
-    return [kept]
+    return [stream]
   throw s!"NotImplementedError {kind}"
 
 end TensorEngine.Rules

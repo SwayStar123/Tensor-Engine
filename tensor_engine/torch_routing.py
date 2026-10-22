@@ -56,7 +56,13 @@ class AuxFreeBias(torch.nn.Module):
         super().__init__()
         if step is None:
             raise ValueError("aux-free routing: update step is not derivable from scores; provide it in score units")
-        if isinstance(experts, bool) or not isinstance(experts, int) or experts < 1 or step <= 0                 or not math.isfinite(step):
+        if (
+            isinstance(experts, bool)
+            or not isinstance(experts, int)
+            or experts < 1
+            or step <= 0
+            or not math.isfinite(step)
+        ):
             raise ValueError("aux-free routing: experts and update step must be positive and finite")
         self.register_buffer("bias", torch.zeros(experts))
         self.step = float(step)

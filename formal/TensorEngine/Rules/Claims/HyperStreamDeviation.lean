@@ -8,6 +8,6 @@ open TensorEngine.Rules
 
 /-- `hyper_stream_deviation` -/
 def HYPER_STREAM_DEVIATION : Claim :=
-  { name := "hyper_stream_deviation", terms := [[("start", (1 : Rat))], [("factor", (1 : Rat)), ("depth", (1 / 2 : Rat)), ("write", (1 : Rat)), ("branch", (1 : Rat))]], constants := [] }
+  { name := "hyper_stream_deviation", terms := [[("eps", (1 : Rat)), ("change", (1 : Rat)), ("mean", (1 : Rat))]], constants := [] }
 
 end TensorEngine.Rules.Claims

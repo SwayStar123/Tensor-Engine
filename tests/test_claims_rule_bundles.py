@@ -482,7 +482,7 @@ def test_engine_depth_readings_match_lean_ods():
     # stated depth-coherence policy: own updates aligned, propagated changes independent; the graph-derived tied/untied
     # selector changes tied propagation to aligned, while per-block noise remains independent
     C = rules.Channel
-    assert [rules.depth_coherence(c) for c in (C.SHARED, C.LOCAL, C.PROP, C.NOISE)] == [
-        Coherence.ALIGNED, Coherence.ALIGNED, Coherence.INDEPENDENT, Coherence.INDEPENDENT]
+    assert [rules.depth_coherence(c) for c in (C.SHARED, C.LOCAL, C.DEVIATION, C.PROP, C.NOISE)] == [
+        Coherence.ALIGNED, Coherence.ALIGNED, Coherence.ALIGNED, Coherence.INDEPENDENT, Coherence.INDEPENDENT]
     assert rules.depth_coherence(C.PROP, tied=True) == Coherence.ALIGNED
     assert rules.depth_coherence(C.EXAMPLE_NOISE, tied=True) == Coherence.INDEPENDENT

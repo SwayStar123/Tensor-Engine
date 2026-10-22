@@ -10,7 +10,8 @@ to it at run time:
 import:
 
     from tensor_engine.codegen import generate
-    code = generate(traced, model, rules, width=1024, base_lr=3e-3, base_eps=1e-8, factors=derivation.factors)
+    code = generate(traced, model, rules, width=1024, base_lr=3e-3, base_eps=1e-8,
+                    factors=derivation.factors, numeric_scales=derivation.numeric_scales)
     code.write("mup_rules.py")
 
     # in the training script
@@ -140,6 +141,7 @@ class Generated:
     multipliers: dict[str, float] = field(default_factory=dict)
     factors: dict[str, float] = field(default_factory=dict)
     parameter_multipliers: dict[str, float] = field(default_factory=dict)
+    numeric_constants: dict[str, dict] = field(default_factory=dict)
     groups: tuple[dict, ...] = ()
     note: str = ""
 
@@ -157,6 +159,8 @@ class Generated:
                 f"FACTORS = {dict(sorted(self.factors.items()))!r}\n\n"
                 "# torch parameter use -> gauge multiplier\n"
                 f"PARAMETER_MULTIPLIERS = {dict(sorted(self.parameter_multipliers.items()))!r}\n\n"
+                "# numeric op constants for the user module to apply\n"
+                f"NUMERIC_CONSTANTS = {dict(sorted(self.numeric_constants.items()))!r}\n\n"
                 f"GROUPS = [\n{block(self.groups)}]\n")
         return _HEADER.format(title=title) + data + _RUNTIME
 
@@ -174,31 +178,11 @@ class Generated:
 
 def generate(traced, model: nn.Module, rules: Mapping[str, Rule], width: float | Mapping[str, float], base_lr: float,
              base_eps: float | None = None, depths: Mapping[str, float] | None = None,
-             factors: Mapping[str, Mono] | None = None, base_weight_decay: float | None = None) -> Generated:
-    """Evaluate the engine's setup of ``model`` (built at ``width`` / ``depths``) for a traced module ``traced``
-    (`frontend.trace`), as `Traced.init_`, `Traced.set_multipliers` and `Traced.param_groups` would apply it.
-    ``factors``: the derivation's factors (`Derivation.factors`), needed when the model has multiplier markers or free
-    modules. ``base_weight_decay``: also give each group a weight decay, the base value times the rule's
-    (`Rule.weight_decay`; PyTorch-coupled, as torch.optim.AdamW uses it).
+             factors: Mapping[str, Mono] | None = None, base_weight_decay: float | None = None,
+             *, numeric_scales: Mapping[tuple[str, str], tuple[Mono, str]]) -> Generated:
+    """Render a traced model's initialization, multipliers, numeric constants, and optimizer groups at one shape.
 
-    Args:
-        traced: :class:`frontend.Traced` bridge for ``model``.
-        model: Module built at the requested width and depths.
-        rules: Rendered rules corresponding to ``traced.graph``.
-        width: Target width, or values for all width-like axes.
-        base_lr: User-chosen O(1) learning-rate constant.
-        base_eps: Optional O(1) optimizer damping constant.
-        depths: Optional target block counts keyed by depth axis.
-        factors: Derived free and marker multipliers.
-        base_weight_decay: Optional O(1) coupled-decay constant.
-
-    Returns:
-        A :class:`Generated` standalone source artifact.
-
-    Assumptions:
-        The model matches the trace and the rules; generated optimizer groups express
-        only plain entrywise steps. A sphere or matrix transform raises ``ValueError``
-        rather than being approximated or skipped.
+    ``numeric_scales`` must be the corresponding derivation's complete mapping; unsupported transforms are rejected.
     """
     undetermined = [(name, coefficient, value.reason) for name, rule in rules.items()
                     for coefficient in ("lr", "eps", "weight_decay")
@@ -248,4 +232,19 @@ def generate(traced, model: nn.Module, rules: Mapping[str, Rule], width: float |
         if engine_name in traced.constant_parameter_maps:
             raise ValueError(f"{name}: a value-changing map of a parameter requires a unit multiplier, got {value}")
         parameter_multipliers[name] = value
-    return Generated(tuple(init), multipliers, free, parameter_multipliers, tuple(groups), note)
+    from .primitives import of
+    expected_scales = {(op.output.name, attribute): value for op in traced.graph.ops
+                       for attribute, value in of(op).numeric_scales(op, traced.graph).items()}
+    if dict(numeric_scales) != expected_scales:
+        raise ValueError("numeric_scales must equal the traced graph's complete derived numeric constants")
+    ops = {op.output.name: op for op in traced.graph.ops}
+    numeric_constants = {}
+    for (output, attribute), (scale, reason) in numeric_scales.items():
+        numeric_constants[f"{output}.{attribute}"] = {
+            "value": ops[output].attrs[attribute] * scale.value(ratios),
+            "scale": str(scale),
+            "reason": reason,
+        }
+    return Generated(init=tuple(init), multipliers=multipliers, factors=free,
+                     parameter_multipliers=parameter_multipliers, numeric_constants=numeric_constants,
+                     groups=tuple(groups), note=note)

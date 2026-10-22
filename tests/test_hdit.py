@@ -3,6 +3,7 @@ import pytest
 import torch
 
 from tensor_engine import ADAM, Envelope, Mono, derive, parameterize
+from tensor_engine.exponents import mono_max
 from tensor_engine.frontend import FrontendError, trace
 
 from tensor_engine.model_zoo.hdit import HDiT
@@ -29,7 +30,7 @@ def test_hdit_traces_and_gets_consistent_width_rules():
     """Token merge/split, AdaRMSNorm from a mapping network, cosine attention with per-head
     scales, lerp skips, GEGLU, zero-init projections: traced from ordinary PyTorch code.
 
-    Full execution still rejects the scalar skip parameter and physical QKV slices; their diagnostics are tested below.
+    Full execution still rejects physical feature slices; its diagnostic is tested below.
     """
     t = trace(HDiT, lambda m: (torch.randn(2, 3, 32, 32), torch.randn(2, 1)), (32, 64), {"x": "BCHW", "c_noise": "BF"}, check=False)
     d = derive(t.graph)
@@ -63,9 +64,11 @@ def test_shared_conditioning_couples_stack_depths(hdit_half_derivation):
     d = hdit_half_derivation
     r = parameterize(d, ADAM)
     assert d.issues == []
-    # min over the two stacks, not the (conservative) product of both depths
+    # min over the two stacks, not the conservative product of both depths
     lr = r["time_in"].lr
-    assert isinstance(lr, Envelope)
+    assert isinstance(lr, Envelope) and "mu[time_in]" in d.coupled
+    assert (d.coupled["mu[time_in]"].startswith("certified for fixed-support component")
+            or "sampled-on-budget" in d.coupled["mu[time_in]"])
     for outer, mid in ((16, 4), (4, 16), (9, 9)):
         expected = max(outer, mid) ** -0.5          # the deeper stack binds
         assert abs(lr.value({"width": 1, "depth_outer": outer, "depth_mid": mid}) - expected) < 1e-12
@@ -112,15 +115,17 @@ def test_hdit_stacks_found_by_building_two_depths():
 
 def test_couplings_only_where_a_quantity_feeds_several_stacks(hdit_derivation, hdit_half_derivation):
     from tensor_engine.model_zoo.models import deep_transformer
-    assert derive(deep_transformer(branch_scale=Mono.of(depth="-1/2")), init_independent_of=("depth",)).coupled == []
-    assert hdit_derivation.coupled == []
-    coupled = hdit_half_derivation.coupled
-    assert coupled and all(c.startswith(("mu[time_in]", "mu[map", "grad[time_in]", "grad[map")) for c in coupled)
+    ordinary = derive(deep_transformer(branch_scale=Mono.of(depth="-1/2")), init_independent_of=("depth",))
+    assert ordinary.coupled == {} and hdit_derivation.coupled == {}
+    sampled = hdit_half_derivation.coupled
+    assert sampled and all(label.startswith(("mu[time_in]", "mu[map")) for label in sampled)
+    assert hdit_half_derivation.joint_optimality_unchecked == []
     # its gradient sums over every block of both stacks (read once per block, `solve._repeated_reads`): L blocks of
     # L^-1/2 each add coherently in training, so the deeper stack dominates (one block's contribution, L^-1/2, made
     # the shallower one dominate before the sum over blocks was counted)
-    grads = [c for c in coupled if c.startswith("grad[")]
-    assert grads and all("max(depth_outer^(1/2) n^-1, depth_mid^(1/2) n^-1)" in c for c in grads)
+    shared = [r for name, r in hdit_half_derivation.params.items() if name.startswith(("time_in", "map"))]
+    expected = mono_max([Mono.of(depth_outer="1/2", width=-1), Mono.of(depth_mid="1/2", width=-1)])
+    assert shared and all(r.grad == expected for r in shared)
 
 
 @pytest.mark.slow
@@ -132,7 +137,7 @@ def test_independent_level_widths_derive_cross_level_rules():
               axes={"width_outer": (32, 64), "width_mid": (64, 128)}, check=False)
     d = derive(t.graph)
     r = parameterize(d, ADAM)
-    assert d.issues == [] and d.lazy() == {} and d.coupled == []
+    assert d.issues == [] and d.lazy() == {} and d.coupled == {}
     o = lambda p: Mono.of(width_outer=p)  # noqa: E731
     m = lambda p: Mono.of(width_mid=p)    # noqa: E731
     assert (r["merge.proj.weight"].init_std, r["merge.proj.weight"].lr) == (o(-1), o(-1))
@@ -142,8 +147,8 @@ def test_independent_level_widths_derive_cross_level_rules():
 
 
 @pytest.mark.slow
-def test_hdit_remaining_execution_diagnostic_names_parameter():
-    with pytest.raises(FrontendError, match=r"parameter 'split\.fac' has shapes \[\(1,\)\], but the graph stores \(\)"):
+def test_hdit_remaining_execution_diagnostic_names_unsupported_reshape():
+    with pytest.raises(FrontendError, match=r"graph check could not run an engine op: getitem: sliced feature reshape"):
         trace(HDiT, lambda _: (torch.randn(2, 3, 32, 32), torch.randn(2, 1)),
               (32, 64), {"x": "BCHW", "c_noise": "BF"})
 

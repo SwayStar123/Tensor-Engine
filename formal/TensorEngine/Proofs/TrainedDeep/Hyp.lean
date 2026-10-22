@@ -11,6 +11,7 @@ import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.TrainedDeep.Ray
 import TensorEngine.Proofs.TrainedRules.OpNorm
 import TensorEngine.Proofs.UpdateActions.AdamClaims
+import TensorEngine.Proofs.UpdateActions.AdamSharp
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false
@@ -32,25 +33,31 @@ def AdamStep {m nn : ℝ → ℕ} (L : LinLayer Ω m nn) (b1 b2 ε : ℝ) (t : �
     (∀ N ω i j, L.G N ω i j = -∑ s ∈ Finset.Ico 1 t, η s N * Actions.adamDir b1 b2 ε (g N ω i j) s)
 
 theorem adamStep_entries {m nn : ℝ → ℕ} {L : LinLayer Ω m nn} {b1 b2 ε : ℝ} {t : ℕ} {η : ℕ → ℝ → ℝ}
-    (h : AdamStep L b1 b2 ε t η) (hb1 : 0 ≤ b1) (hb : b1 ^ 2 < b2) (hb2 : b2 < 1) (hε : 0 ≤ ε) (ht : 1 ≤ t)
+    (h : AdamStep L b1 b2 ε t η) (hb1 : 0 ≤ b1) (hb1' : b1 < 1) (hb2 : 0 < b2) (hb2' : b2 < 1)
+    (hε : 0 ≤ ε) (ht : 1 ≤ t)
     (ηm : ℝ → ℝ) (hη : ∀ s, 1 ≤ s → s ≤ t → ∀ N, |η s N| ≤ ηm N) (N : ℝ) (ω : Ω N) :
-    (∀ i j, |L.ΔW N ω i j| ≤ ηm N * Actions.adamBound b1 b2) ∧
-    (∀ i j, |L.G N ω i j| ≤ t * ηm N * Actions.adamBound b1 b2) := by
+    (∀ i j, |L.ΔW N ω i j| ≤ ηm N * Actions.adamCSMax b1 b2 t) ∧
+    (∀ i j, |L.G N ω i j| ≤ t * ηm N * Actions.adamCSMax b1 b2 t) := by
   obtain ⟨g, hΔ, hG⟩ := h
-  have hB := Actions.adamBound_nonneg hb1 hb hb2
+  have hB : 0 ≤ Actions.adamCSMax b1 b2 t :=
+    (Real.sqrt_nonneg _).trans (Actions.adamCS_le_adamCSMax le_rfl)
   have hm0 : 0 ≤ ηm N := le_trans (abs_nonneg _) (hη t ht le_rfl N)
   refine ⟨fun i j => ?_, fun i j => ?_⟩
   · rw [hΔ, abs_mul, abs_neg]
-    exact mul_le_mul (hη t ht le_rfl N) (Actions.abs_adamDir_le hb1 hb hb2 hε _ _) (abs_nonneg _) hm0
+    exact mul_le_mul (hη t ht le_rfl N)
+      ((Actions.abs_adamDir_le_cs hb1 hb1' hb2 hb2' hε _ ht).trans (Actions.adamCS_le_adamCSMax le_rfl))
+      (abs_nonneg _) hm0
   · rw [hG, abs_neg]
     calc |∑ s ∈ Finset.Ico 1 t, η s N * Actions.adamDir b1 b2 ε (g N ω i j) s|
         ≤ ∑ s ∈ Finset.Ico 1 t, |η s N * Actions.adamDir b1 b2 ε (g N ω i j) s| := Finset.abs_sum_le_sum_abs _ _
-      _ ≤ ∑ _s ∈ Finset.Ico 1 t, ηm N * Actions.adamBound b1 b2 := Finset.sum_le_sum fun s hs => by
+      _ ≤ ∑ _s ∈ Finset.Ico 1 t, ηm N * Actions.adamCSMax b1 b2 t := Finset.sum_le_sum fun s hs => by
           rw [abs_mul]
           have hs' := Finset.mem_Ico.1 hs
-          exact mul_le_mul (hη s hs'.1 hs'.2.le N) (Actions.abs_adamDir_le hb1 hb hb2 hε _ _) (abs_nonneg _) hm0
-      _ = (t - 1 : ℕ) * (ηm N * Actions.adamBound b1 b2) := by simp
-      _ ≤ t * ηm N * Actions.adamBound b1 b2 := by
+          exact mul_le_mul (hη s hs'.1 hs'.2.le N)
+            ((Actions.abs_adamDir_le_cs hb1 hb1' hb2 hb2' hε _ hs'.1).trans
+              (Actions.adamCS_le_adamCSMax hs'.2.le)) (abs_nonneg _) hm0
+      _ = (t - 1 : ℕ) * (ηm N * Actions.adamCSMax b1 b2 t) := by simp
+      _ ≤ t * ηm N * Actions.adamCSMax b1 b2 t := by
           have : ((t - 1 : ℕ) : ℝ) ≤ t := by exact_mod_cast Nat.sub_le t 1
           have := mul_nonneg hm0 hB
           nlinarith
@@ -62,7 +69,7 @@ variable {d0 n m d3 : ℝ → ℕ}
     blocks `mu`, readout width^-1. -/
 def PNAdam (M : PNNet Ω d0 n m d3) (A : Finset String) (r : String → ℝ) (mu : Exp) : Prop :=
   ∃ (b1 b2 ε : ℝ) (t : ℕ) (ηE ηA ηB ηO : ℕ → ℝ → ℝ) (mE mA mB mO : ℝ → ℝ),
-    0 ≤ b1 ∧ b1 ^ 2 < b2 ∧ b2 < 1 ∧ 0 ≤ ε ∧ 1 ≤ t ∧
+    0 ≤ b1 ∧ b1 < 1 ∧ 0 < b2 ∧ b2 < 1 ∧ 0 ≤ ε ∧ 1 ≤ t ∧
     (∀ s, 1 ≤ s → s ≤ t → ∀ N, |ηE s N| ≤ mE N ∧ |ηA s N| ≤ mA N ∧ |ηB s N| ≤ mB N ∧ |ηO s N| ≤ mO N) ∧
     AdamStep M.We b1 b2 ε t ηE ∧ (∀ l, AdamStep (M.Wa l) b1 b2 ε t ηA) ∧ (∀ l, AdamStep (M.Wb l) b1 b2 ε t ηB) ∧
     AdamStep M.Wo b1 b2 ε t ηO ∧

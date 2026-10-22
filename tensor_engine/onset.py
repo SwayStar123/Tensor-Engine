@@ -21,7 +21,7 @@ from dataclasses import dataclass, field, replace
 from typing import Callable, Iterable
 
 from .assumptions import GradientScale, Propagation, Stated
-from .exponents import Mono, mono_max
+from .exponents import Mono, mono_max, ray_label, witness
 from .graph import Graph, Op
 from .param_geometry import param_geometry
 from .primitives import of
@@ -67,7 +67,7 @@ def forward_sweep(graph: Graph, rule, start: Callable[[str], bool], combine) -> 
             value = rule(op, flags)
             if of(op).stream_role == "start" and previous:
                 stream_ops = residuals.get(op.output.name, ())
-                value = combine(value, [previous[r.output.name] for r in stream_ops], op, stream_ops)
+                value = combine(value, previous, op, stream_ops)
             flags[op.output.name] = value
         if flags == previous:
             return flags
@@ -79,19 +79,19 @@ def _zeros(graph: Graph, pzero: dict[str, bool]) -> dict[str, bool]:
     """Tensor zero flags with these parameter zero flags."""
     def rule(op, z):
         return of(op).forward_zero(op, [z[t.name] for t in op.inputs], pzero[op.param.name] if op.param else None)
-    return forward_sweep(graph, rule, lambda name: False, lambda x, rs, start, ops: x and all(rs))
+    return forward_sweep(
+        graph, rule, lambda name: False,
+        lambda x, previous, start, ops: x and all(previous[r.output.name] for r in ops))
 
 
 def _copies(graph: Graph) -> dict[str, frozenset[str]]:
     """The dim names along which each tensor's slices are identical in the *first* block of a stream (one forward pass: a
     stream start sees only its input, not yet the residual outputs of earlier blocks, which `_sweep` feeds back for the
     typical layer): copies come from `expand` (`Primitive.copy_axes`) and flow through equivariant ops and
-    doubly-stochastic mixings (`Primitive.copy_flow`); a parameter indexed by the axis, or a write that differs between
+    exact-column-sum mixings (`Primitive.copy_flow`); a parameter indexed by the axis, or a write that differs between
     the copies, ends them."""
-    copies: dict[str, frozenset[str]] = {t.name: frozenset() for t in graph.tensors.values()}
-    for op in graph.ops:
-        copies[op.output.name] = of(op).copy_flow(op, [copies[t.name] for t in op.inputs])
-    return copies
+    from .copies import exact_axes
+    return exact_axes(graph)
 
 
 def invariant_params(graph: Graph, copies: dict[str, frozenset[str]] | None = None) -> frozenset[str]:
@@ -133,7 +133,7 @@ def first_block_null(graph: Graph) -> frozenset[str]:
     """Parameters whose gradient is identically zero in the first block of their stream (and not in every block), by copy
     symmetry: the stream starts as identical copies, a weighted read of them is (the weights' sum) x, and a normalising
     consumer ignores that scalar, so the weights, and everything that only makes them (the read gates, and the mixing
-    gates through a doubly-stochastic mixing of identical streams), are not seen by the loss (`invariant_params` at the
+    gates through an exact-column-sum mixing of identical streams), are not seen by the loss (`invariant_params` at the
     first block's copies). Exact up to the norm's eps while the copies persist, which the first block's do (its input is the
     embedding's copies, whatever the parameters); later blocks read streams the first write made distinct, so they are
     not in this set."""
@@ -241,7 +241,9 @@ def onset(graph: Graph, zero: Iterable[str] = (), strict: bool = True) -> Onset:
             p = op.param.name if op.param else None
             return of(op).changes(op, [d[t.name] for t in op.inputs], [z0[t.name] for t in op.inputs],
                                   [z1[t.name] for t in op.inputs], p in moved, pz0[p] if p else None)
-        flags = forward_sweep(graph, rule, lambda name: False, lambda x, rs, start, ops: x or any(rs))
+        flags = forward_sweep(
+            graph, rule, lambda name: False,
+            lambda x, previous, start, ops: x or any(previous[r.output.name] for r in ops))
         for t, flag in flags.items():
             if flag and change[t] is None:
                 change[t] = k
@@ -338,10 +340,9 @@ def orders(derivation, optimizer, damping: bool = True) -> Orders:
         for p, value in after.items():
             bound = steady["update"][p]
             if value is not None and bound is not None and not value.le(bound):
-                excess = sorted(axis for axis in value.axes | bound.axes if value.get(axis) > bound.get(axis))
                 raise RuntimeError(
                     f"orders: transient update order for parameter {p} exceeds its steady bound "
-                    f"on {', '.join(excess)}: {value} > {bound}"
+                    f"on the ray {ray_label(witness(value, bound))}: {value} > {bound}"
                 )
         if k > fixed_start:
             if after == grown:                        # step k + 1 reads the state step k read

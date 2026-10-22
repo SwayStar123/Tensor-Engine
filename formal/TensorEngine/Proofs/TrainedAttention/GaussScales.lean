@@ -200,9 +200,9 @@ theorem gaussInit : GaussInit net p Ze Zq Zk Zv Zo Zu where
   u := fun _ _ _ _ => rfl
 
 open Witness in
-/-- Two Adam steps (β₁ = 0, β₂ = 3/4, ε = 1) of the constant gradient 1 with learning rate c: step and grown part -c/2. -/
+/-- Two Adam steps (β₁ = β₂ = 3/4, ε = 1) of the constant gradient 1 with learning rate c: step and grown part -c/2. -/
 theorem adamMat_const {m nn : ℕ} (c : ℝ) (dW G : Fin m → Fin nn → ℝ) (hΔ : ∀ i j, dW i j = -c / 2)
-    (hG : ∀ i j, G i j = -c / 2) : AdamMat dW G 0 (3 / 4) 1 2 (fun _ => c) := by
+    (hG : ∀ i j, G i j = -c / 2) : AdamMat dW G (3 / 4) (3 / 4) 1 2 (fun _ => c) := by
   refine ⟨fun _ _ _ => 1, fun i j => ?_, fun i j => ?_⟩
   · rw [hΔ, adamDir_one 2 (Or.inr rfl)]; ring
   · rw [hG]
@@ -211,23 +211,27 @@ theorem adamMat_const {m nn : ℕ} (c : ℝ) (dW G : Fin m → Fin nn → ℝ) (
 
 open Witness in
 theorem adamVec_const {n : ℕ} (c : ℝ) (dΓ : Fin n → ℝ) (h : ∀ i, dΓ i = -c / 2) :
-    AdamVec dΓ 0 (3 / 4) 1 2 (fun _ => c) :=
+    AdamVec dΓ (3 / 4) (3 / 4) 1 2 (fun _ => c) :=
   ⟨fun _ _ => 1, fun i => by rw [h, adamDir_one 2 (Or.inr rfl)]; ring⟩
 
 open Witness in
 /-- The schedule η ≡ e (e ≥ 0): entry bounds a = 2 e, g = 4 e. -/
 def schedConst (e : ℝ → ℝ) (he : ∀ N, 0 ≤ e N) (a g : ℝ → ℝ) (ha : ∀ N, a N = 2 * e N)
-    (hg : ∀ N, g N = 4 * e N) : Sched 0 (3 / 4) 2 a g :=
-  ⟨fun _ N => e N, e, fun s _ _ N => by simp [abs_of_nonneg (he N)], fun N => by simp [ha N, adamBound_val, mul_comm],
-    fun N => by simp [hg N, adamBound_val]; ring⟩
+    (hg : ∀ N, g N = 4 * e N) : Sched (3 / 4) (3 / 4) 2 a g :=
+  ⟨fun _ N => e N, fun N => 2 * e N, fun s _ _ N => by
+      rw [abs_of_nonneg (he N)]
+      linarith [he N],
+    fun N => by simp [ha N, Witness.adamCSMax_val], fun N => by
+      rw [hg N, Witness.adamCSMax_val]
+      ring⟩
 
 theorem ee_nonneg (N : ℝ) : 0 ≤ ee N := abs_nonneg _
 
-/-- **Every matrix and gain has a nontrivial training history**: two Adam steps (β₁ = 0, β₂ = 3/4, ε = 1) of the
+/-- **Every matrix and gain has a nontrivial training history**: two Adam steps (β₁ = β₂ = 3/4, ε = 1) of the
     constant gradient 1; learning rate 1 for the embedding and the gains, 1/N for the hidden and readout matrices. -/
 theorem adamNet : AdamNet net p := by
   have hones : ∀ N : ℝ, (0 : ℝ) ≤ 1 := fun _ => zero_le_one
-  exact ⟨0, 3 / 4, 1, 2, le_rfl, by norm_num, by norm_num, zero_le_one, by norm_num,
+  exact ⟨3 / 4, 3 / 4, 1, 2, by norm_num, by norm_num, by norm_num, by norm_num, zero_le_one, by norm_num,
     ⟨schedConst (fun _ => 1) (fun _ => zero_le_one) _ _ (fun N => by simp [p]) (fun N => by simp [p]),
       fun N ω => adamMat_const (1 : ℝ) _ _ (fun _ _ => by simp [net, inst]) (fun _ _ => by simp [net, inst])⟩,
     ⟨schedConst ee ee_nonneg _ _ (fun N => rfl) (fun N => rfl),

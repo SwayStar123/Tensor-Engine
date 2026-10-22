@@ -142,25 +142,31 @@ def AdamVec {nn : ℝ → ℕ} (g : GainVec Ω nn) (b1 b2 ε : ℝ) (t : ℕ) (�
     (∀ N ω j, g.G N ω j = -∑ s ∈ Finset.Ico 1 t, η s N * Actions.adamDir b1 b2 ε (gr N ω j) s)
 
 theorem adamVec_entries {nn : ℝ → ℕ} {g : GainVec Ω nn} {b1 b2 ε : ℝ} {t : ℕ} {η : ℕ → ℝ → ℝ}
-    (h : AdamVec g b1 b2 ε t η) (hb1 : 0 ≤ b1) (hb : b1 ^ 2 < b2) (hb2 : b2 < 1) (hε : 0 ≤ ε) (ht : 1 ≤ t)
+    (h : AdamVec g b1 b2 ε t η) (hb1 : 0 ≤ b1) (hb1' : b1 < 1) (hb2 : 0 < b2) (hb2' : b2 < 1)
+    (hε : 0 ≤ ε) (ht : 1 ≤ t)
     (ηm : ℝ → ℝ) (hη : ∀ s, 1 ≤ s → s ≤ t → ∀ N, |η s N| ≤ ηm N) (N : ℝ) (ω : Ω N) :
-    (∀ j, |g.Δ N ω j| ≤ ηm N * Actions.adamBound b1 b2) ∧
-    (∀ j, |g.G N ω j| ≤ t * ηm N * Actions.adamBound b1 b2) := by
+    (∀ j, |g.Δ N ω j| ≤ ηm N * Actions.adamCSMax b1 b2 t) ∧
+    (∀ j, |g.G N ω j| ≤ t * ηm N * Actions.adamCSMax b1 b2 t) := by
   obtain ⟨gr, hΔ, hG⟩ := h
-  have hB := Actions.adamBound_nonneg hb1 hb hb2
+  have hB : 0 ≤ Actions.adamCSMax b1 b2 t :=
+    (Real.sqrt_nonneg _).trans (Actions.adamCS_le_adamCSMax le_rfl)
   have hm0 : 0 ≤ ηm N := le_trans (abs_nonneg _) (hη t ht le_rfl N)
   refine ⟨fun j => ?_, fun j => ?_⟩
   · rw [hΔ, abs_mul, abs_neg]
-    exact mul_le_mul (hη t ht le_rfl N) (Actions.abs_adamDir_le hb1 hb hb2 hε _ _) (abs_nonneg _) hm0
+    exact mul_le_mul (hη t ht le_rfl N)
+      ((Actions.abs_adamDir_le_cs hb1 hb1' hb2 hb2' hε _ ht).trans (Actions.adamCS_le_adamCSMax le_rfl))
+      (abs_nonneg _) hm0
   · rw [hG, abs_neg]
     calc |∑ s ∈ Finset.Ico 1 t, η s N * Actions.adamDir b1 b2 ε (gr N ω j) s|
         ≤ ∑ s ∈ Finset.Ico 1 t, |η s N * Actions.adamDir b1 b2 ε (gr N ω j) s| := Finset.abs_sum_le_sum_abs _ _
-      _ ≤ ∑ _s ∈ Finset.Ico 1 t, ηm N * Actions.adamBound b1 b2 := Finset.sum_le_sum fun s hs => by
+      _ ≤ ∑ _s ∈ Finset.Ico 1 t, ηm N * Actions.adamCSMax b1 b2 t := Finset.sum_le_sum fun s hs => by
           rw [abs_mul]
           have hs' := Finset.mem_Ico.1 hs
-          exact mul_le_mul (hη s hs'.1 hs'.2.le N) (Actions.abs_adamDir_le hb1 hb hb2 hε _ _) (abs_nonneg _) hm0
-      _ = (t - 1 : ℕ) * (ηm N * Actions.adamBound b1 b2) := by simp
-      _ ≤ t * ηm N * Actions.adamBound b1 b2 := by
+          exact mul_le_mul (hη s hs'.1 hs'.2.le N)
+            ((Actions.abs_adamDir_le_cs hb1 hb1' hb2 hb2' hε _ hs'.1).trans
+              (Actions.adamCS_le_adamCSMax hs'.2.le)) (abs_nonneg _) hm0
+      _ = (t - 1 : ℕ) * (ηm N * Actions.adamCSMax b1 b2 t) := by simp
+      _ ≤ t * ηm N * Actions.adamCSMax b1 b2 t := by
           have : ((t - 1 : ℕ) : ℝ) ≤ t := by exact_mod_cast Nat.sub_le t 1
           have := mul_nonneg hm0 hB
           nlinarith
@@ -170,7 +176,7 @@ theorem adamVec_entries {nn : ℝ → ℕ} {g : GainVec Ω nn} {b1 b2 ε : ℝ} 
     alpha = 1/2), the final gain 1. -/
 def PNGainAdam (gb : ℕ → GainVec Ω n) (gf : GainVec Ω n) (uS : ℝ) : Prop :=
   ∃ (b1 b2 ε : ℝ) (t : ℕ) (ηB ηF : ℕ → ℝ → ℝ) (mB mF : ℝ → ℝ),
-    0 ≤ b1 ∧ b1 ^ 2 < b2 ∧ b2 < 1 ∧ 0 ≤ ε ∧ 1 ≤ t ∧
+    0 ≤ b1 ∧ b1 < 1 ∧ 0 < b2 ∧ b2 < 1 ∧ 0 ≤ ε ∧ 1 ≤ t ∧
     (∀ s, 1 ≤ s → s ≤ t → ∀ N, |ηB s N| ≤ mB N ∧ |ηF s N| ≤ mF N) ∧
     (∀ l, AdamVec (gb l) b1 b2 ε t ηB) ∧ AdamVec gf b1 b2 ε t ηF ∧
     UB (fun N => mB N ^ 2) uS ∧ UB (fun N => mF N ^ 2) 0
@@ -180,11 +186,12 @@ theorem gs_absorb {M : PNNet Ω d0 n m d3} {Lb : ℝ → ℕ} [∀ N, MeasureSpa
     {gE sE tE gA sA tA gB sB tB gO sO tO : ℝ → ℝ} (G : Gs M Lb E uS gE sE tE gA sA tA gB sB tB gO sO tO)
     {gb : ℕ → GainVec Ω n} {gf : GainVec Ω n} (hg : PNGainAdam gb gf uS) :
     ∃ sA' tA' sO' tO' : ℝ → ℝ, Gs (M.absorb gb gf) Lb E uS gE sE tE gA sA' tA' gB sB tB gO sO' tO' := by
-  obtain ⟨b1, b2, ε, t, ηB, ηF, mB, mF, hb1, hb, hb2, hε, ht, hη, aB, aF, uB', uF'⟩ := hg
-  set β := Actions.adamBound b1 b2 with hβdef
-  have hB := Actions.adamBound_nonneg hb1 hb hb2
-  have eB := fun l N ω => adamVec_entries (aB l) hb1 hb hb2 hε ht mB (fun s h1 h2 N => (hη s h1 h2 N).1) N ω
-  have eF := fun N ω => adamVec_entries aF hb1 hb hb2 hε ht mF (fun s h1 h2 N => (hη s h1 h2 N).2) N ω
+  obtain ⟨b1, b2, ε, t, ηB, ηF, mB, mF, hb1, hb1', hb2, hb2', hε, ht, hη, aB, aF, uB', uF'⟩ := hg
+  set β := Actions.adamCSMax b1 b2 t
+  have eB := fun l N ω => adamVec_entries (aB l) hb1 hb1' hb2 hb2' hε ht mB
+    (fun s h1 h2 N => (hη s h1 h2 N).1) N ω
+  have eF := fun N ω => adamVec_entries aF hb1 hb1' hb2 hb2' hε ht mF
+    (fun s h1 h2 N => (hη s h1 h2 N).2) N ω
   have htR : (0 : ℝ) ≤ t := Nat.cast_nonneg _
   refine ⟨fun N => 2 * sA N + 2 * gA N * (mB N * β) ^ 2, fun N => 2 * tA N + 2 * gA N * (t * mB N * β) ^ 2,
     fun N => 2 * sO N + 2 * gO N * (mF N * β) ^ 2, fun N => 2 * tO N + 2 * gO N * (t * mF N * β) ^ 2, ?_⟩

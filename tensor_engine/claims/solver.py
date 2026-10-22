@@ -32,7 +32,7 @@ LP_CERTIFICATE = Claim(
                "per derivation: every `_solve_axis` call of `derive`'s final `_solve` (the single-axis solves "
                "and the multi-axis ray solves of `_couplings`), with the LP rows that solve built. Not covered: "
                "the fixed-point iteration over `known` forward scales (derive's own equality check), the "
-               "coupling detection and envelope fitting of `_couplings`, and `evaluate`."),
+               "coupling detection and envelope fitting of `_couplings` (sampled rays only), and `evaluate`."),
     terms=(),
     lean_identity="""
 ∀ c : Solver.Certificate, Solver.check c = true →
@@ -42,7 +42,7 @@ LP_CERTIFICATE = Claim(
 
 ENVELOPE_CERTIFICATE = Claim(
     name="envelope_certificate",
-    used_by="solve._couplings / solve._envelope (rules that are a min or max of power laws where axes couple)",
+    used_by="solve._couplings / solve._envelope (sampled rules that are a min or max of power laws where axes couple)",
     statement=("An envelope rule (`Solver.EnvelopeRule`: min or max of `pieces`, exponents per axis) reproduces "
                "certified solves: if every uniqueness certificate passes `Solver.uniqueOk` (so each solve's point is "
                "lexicographically maximal over its feasible set S, the rows and the desiderata, `uniqueness_certificate`) "
@@ -51,8 +51,8 @@ ENVELOPE_CERTIFICATE = Claim(
                "the variable is one it maximises, and its optimum equals min (or max) over pieces of piece . w. "
                "Certified per derivation for every mu / alpha envelope `derive` reports, sampled at every solve of its "
                "final `_solve` that maximises the variable: each single axis, `_couplings`' pair checks, rays and "
-               "finite-difference points. Says nothing between solved rays, and not about gradient envelopes "
-               "(read off `evaluate`, not an LP)."),
+               "finite-difference points. A finite sample: says nothing between solved rays (the rule is sampled, "
+               "not exact on the cone), and not about gradients (evaluated at the returned rules, not an LP)."),
     terms=(),
     lean_identity="""
 ∀ (us : List Solver.Uniqueness) (e : Solver.EnvelopeRule),
@@ -114,7 +114,7 @@ CLAIMS: tuple[Claim, ...] = (LP_CERTIFICATE, ENVELOPE_CERTIFICATE, UNIQUENESS_CE
 
 # further Lean theorems whose axioms the tests check: the certified derivations
 # (claims.solver_certificates.CERTIFIED; `Solver.<Name>.lex_max` applies `lp_certificate` to its certificates,
-# `Solver.<Name>.envelopes_exact` applies `envelope_certificate` to its envelope rules, `Solver.<Name>.unique`
+# `Solver.<Name>.sampled_envelopes_match` applies `envelope_certificate` to its sampled envelope rules, `Solver.<Name>.unique`
 # applies `uniqueness_certificate` to its uniqueness data)
 _CERTIFIED = ("MlpSgd", "MlpAdam", "MlpMuon", "MlpPositionsAdam", "DeepTransformerAdam", "TransformerAdam",
               "AttentionScaledAdam", "DeepTiedAdam", "NgptAdam", "DeepGqaAdam", "PrenormTanhHalfSgd",
@@ -124,7 +124,7 @@ EXTRA_THEOREMS: tuple[str, ...] = tuple(
     f"Solver.{name}.{theorem}"
     for name in _CERTIFIED
     for theorem in ("lex_max", "unique")) + tuple(
-        f"Solver.{name}.envelopes_exact" for name in _WITH_ENVELOPES) + (
+        f"Solver.{name}.sampled_envelopes_match" for name in _WITH_ENVELOPES) + (
         "Solver.PrenormTanhHalfSgd.search_checks",
         "Solver.AttentionUnitScoresAdam.search_checks",
     )

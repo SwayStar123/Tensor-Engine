@@ -55,114 +55,67 @@ theorem sde_gradient_noise_scaling_holds : sde_gradient_noise_scaling := by
   congr 2
   ring
 
-theorem sde_normaliser_identity_holds : sde_normaliser_identity := by
-  intro g e hg
-  have hge : 0 < g ^ e := Real.rpow_pos_of_pos hg e
-  rw [Real.rpow_one, Real.rpow_neg_one]
+theorem sde_moment_candidate_identity_holds : sde_moment_candidate_identity := by
+  intro s n hs hn
+  rw [Real.sqrt_div (sq_nonneg s), Real.sqrt_sq hs]
+
+theorem sde_moment_candidate_scaling_holds : sde_moment_candidate_scaling := by
+  intro N s n hN
+  rw [Real.sqrt_eq_rpow, ← Real.rpow_mul hN.le, ← Real.rpow_sub hN]
+  congr 1
+  ring
+
+theorem sde_transform_response_identity_holds : sde_transform_response_identity := by
+  intro x y
+  rw [Real.exp_add]
+
+theorem sde_transform_response_scaling_holds : sde_transform_response_scaling := by
+  intro N x y hN
+  rw [← Real.rpow_add hN]
+  congr 1
+  ring
+
+theorem sde_fixed_mean_response_identity_holds : sde_fixed_mean_response_identity := by
+  intro A b q
+  ring
+
+theorem sde_fixed_mean_response_scaling_holds : sde_fixed_mean_response_scaling := by
+  intro N A r hN
+  rw [← Real.rpow_add hN]
+  congr 1
+  ring
+
+theorem sde_fixed_integrated_covariance_identity_holds : sde_fixed_integrated_covariance_identity := by
+  intro q b
+  ring
+
+theorem sde_fixed_integrated_covariance_scaling_holds : sde_fixed_integrated_covariance_scaling := by
+  intro N x hN
+  rw [rpow_sq_eq hN]
+
+theorem sde_fixed_matching_identity_holds : sde_fixed_matching_identity := by
+  unfold sde_fixed_matching_identity
+  intro m Gamma h
+  constructor <;> intro h <;> linarith
+
+theorem sde_fixed_matching_scaling_holds : sde_fixed_matching_scaling := by
+  intro N m g hN
+  simp only [rpow_sq_eq hN, ← Real.rpow_sub hN]
+  congr 1
+  ring
+
+theorem sde_horizon_response_identity_holds : sde_horizon_response_identity := by
+  intro a b c h e l rho M V gamma1 gamma2 theta ha hb hg1 hg2 hV
+  have hsqrt : Real.sqrt (b ^ 2 * V / gamma2) = b * Real.sqrt (V / gamma2) := by
+    rw [mul_div_assoc, Real.sqrt_mul (sq_nonneg b), Real.sqrt_sq hb.le]
+  rw [hsqrt]
   field_simp
 
-theorem sde_normaliser_scaling_holds : sde_normaliser_scaling := by
-  intro N γ u hN
+theorem sde_horizon_response_scaling_holds : sde_horizon_response_scaling := by
+  intro N h r hN
   rw [← Real.rpow_sub hN]
   congr 1
   ring
-
-theorem sde_learning_rate_identity_holds : sde_learning_rate_identity := by
-  intro K σ s η hK hσ hs hη
-  have hrt : K ^ ((-1 : ℝ) / 2) = (Real.sqrt K)⁻¹ := by
-    rw [Real.sqrt_eq_rpow, ← Real.rpow_neg hK.le]
-    congr 1
-    ring
-  have hsq : 0 < Real.sqrt K := Real.sqrt_pos.mpr hK
-  have hK2 : Real.sqrt K ^ 2 = K := Real.sq_sqrt hK.le
-  rw [hrt, Real.rpow_neg_one, Real.rpow_one]
-  constructor
-  · intro h
-    have h2 : η ^ 2 = (s * (Real.sqrt K)⁻¹ * σ⁻¹) ^ 2 := by
-      rw [mul_pow, mul_pow, inv_pow, inv_pow, hK2]
-      field_simp
-      field_simp at h
-      linarith
-    have h3 := (pow_left_inj₀ hη.le (by positivity) (by norm_num : (2 : ℕ) ≠ 0)).mp h2
-    rw [h3]
-    ring
-  · intro h
-    rw [h]
-    field_simp
-    rw [hK2]
-
-theorem sde_learning_rate_scaling_holds : sde_learning_rate_scaling := by
-  intro N k σe se hN
-  simp only [← Real.rpow_add hN, ← Real.rpow_sub hN, rpow_sq_eq hN]
-  convert Real.rpow_zero N using 2
-  ring
-
-theorem sde_injected_variance_identity_holds : sde_injected_variance_identity := by
-  intro Ω _ _ n η σ s ξ hL2 hind hmean hvar
-  have h := second_moment_weighted n 1 ξ (fun _ => η * σ / s) hL2 hind hmean
-    (fun j => by simpa using hvar j)
-  have hint : ∀ ω, (∑ k, (η * σ / s) * ξ k ω) ^ 2 = (∑ k, ξ k ω * (η * σ / s)) ^ 2 := by
-    intro ω
-    simp_rw [mul_comm (η * σ / s)]
-  simp_rw [hint]
-  rw [h]
-  simp
-
-theorem sde_injected_variance_scaling_holds : sde_injected_variance_scaling := by
-  intro N a b c hN
-  simp only [← Real.rpow_add hN, ← Real.rpow_sub hN, rpow_sq_eq hN]
-  congr 1
-  ring
-
-theorem sde_eps_identity_holds : sde_eps_identity := by
-  intro r σ p hσ
-  have := Real.rpow_pos_of_pos hσ p
-  field_simp
-
-theorem sde_eps_scaling_holds : sde_eps_scaling := by
-  intro N σe p hN
-  rw [← Real.rpow_mul hN.le]
-  congr 1
-  ring
-
-theorem sde_weight_decay_identity_holds : sde_weight_decay_identity := by
-  intro τ η hτ hη
-  rw [Real.rpow_one, Real.rpow_neg_one]
-  field_simp
-
-theorem sde_weight_decay_scaling_holds : sde_weight_decay_scaling := by
-  intro N t l hN
-  simp only [← Real.rpow_add hN, ← Real.rpow_sub hN]
-  convert Real.rpow_zero N using 2
-  ring
-
-theorem sde_weight_decay_decoupled_identity_holds : sde_weight_decay_decoupled_identity := by
-  intro τ hτ
-  rw [Real.rpow_one]
-  exact div_self hτ.ne'
-
-theorem sde_weight_decay_decoupled_scaling_holds : sde_weight_decay_decoupled_scaling := by
-  intro N t hN
-  rw [one_mul]
-  exact div_self (Real.rpow_pos_of_pos hN t).ne'
-
-theorem sde_ema_complement_identity_holds : sde_ema_complement_identity := by
-  intro β h0 h1
-  have hb : 1 - β ≠ 0 := by linarith
-  constructor
-  · have := (hasSum_geometric_of_lt_one h0 h1).mul_left (1 - β)
-    rwa [mul_inv_cancel₀ hb] at this
-  · have := (hasSum_coe_mul_geometric_of_norm_lt_one (𝕜 := ℝ) (r := β)
-      (by rw [Real.norm_eq_abs, abs_of_nonneg h0]; exact h1)).mul_left (1 - β)
-    convert this using 1
-    · funext k
-      ring
-    · field_simp
-
-theorem sde_ema_complement_scaling_holds : sde_ema_complement_scaling := by
-  intro N t hN
-  rw [one_mul]
-  exact inv_mul_cancel₀ (Real.rpow_pos_of_pos hN t).ne'
 
 theorem anytime_rule_identity_holds : anytime_rule_identity := by
   intro h0 t0 t p ht0 ht

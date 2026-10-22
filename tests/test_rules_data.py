@@ -63,16 +63,22 @@ def test_training_assumptions_reach_rules_export():
 
 @pytest.mark.parametrize("optimizer,training,field,expected", [
     (ADAM, TrainingScale(corrector_status="computed"), "corrector_status", "computed"),
+    (ADAM, TrainingScale(), "offset_certificate_status", "unchecked"),
     (ADAM, TrainingScale(), "augmented_state", "integrated Ornstein-Uhlenbeck first moment"),
     (LION, TrainingScale(stationary_response="skewed", skew_batch_regime="sqrt_duration"),
      "biased_drift", "finite skew-induced stationary drift"),
+    (Chain(Elementwise(memory_class="fixed")),
+     TrainingScale(axis_ranges=(("batch", 8, 8), ("tokens", 1024, 1024)), mean_noise_ratio=1),
+     "response_source", "transform_declared"),
+    (LION, TrainingScale(axis_ranges=(("batch", 8, 8), ("tokens", 1024, 1024)), mean_noise_ratio=1),
+     "response_source", "underived"),
 ])
 def test_training_diagnostics_reach_public_rule_and_export(optimizer, training, field, expected):
     derivation = derive_for(mlp(biases=False), optimizer)
     rules = parameterize(derivation, optimizer, training=training)
     rule = rules["W_h1"]
     value = getattr(rule, field)
-    assert (value.value if field == "corrector_status" else value) == expected
+    assert (value.value if field.endswith("status") else value) == expected
     data = export_rules(derivation, rules, optimizer=optimizer, training=training,
                         base_sizes={"width": 32, "batch": 8, "tokens": 1024})
     assert data["parameters"]["W_h1"]["diagnostics"][field] == expected
@@ -110,7 +116,7 @@ def test_undetermined_skew_coefficients_survive_public_export():
     (ADAM, TrainingScale(epsilon_response="undetermined"),
      "J/sqrt(Gamma) response ratio is not fixed"),
     (Chain(Elementwise(memory_class="fixed")), TrainingScale(stationary_response="undetermined"),
-     "fixed-beta stationary response centring is undetermined"),
+     "transform Elementwise(power=1, damped=True, memory_class='fixed') fixed-beta stationary response is explicitly undetermined"),
 ])
 def test_other_undetermined_regimes_survive_public_export(optimizer, training, reason):
     derivation = derive_for(mlp(biases=False), optimizer)
@@ -151,7 +157,7 @@ def test_rules_json_round_trip_frontend_models(build, example, layouts):
     derivation = derive(traced.graph)
     rules = parameterize(derivation, ADAM)
     data = export_rules(derivation, rules, optimizer=ADAM, base_sizes=traced.bases)
-    assert data["schema_version"] == 7
+    assert data["schema_version"] == 10
     assert data["provenance"]["computed"] is False
     assert "derivation_rests_on" in data
     loaded = load_rules(json.loads(json.dumps(data)))
@@ -231,7 +237,7 @@ def test_base_sizes_must_be_finite_positive_numbers(value, operation, axis):
             load_rules(data)
 
 
-def test_load_requires_referenced_base_and_nonempty_monomial_envelope():
+def test_load_requires_referenced_base_and_nonempty_envelopes():
     derivation = derive(_hand_graph())
     data = export_rules(derivation, parameterize(derivation, ADAM), optimizer=ADAM, base_sizes={"width": 32})
     data["base_sizes"] = {}
@@ -243,8 +249,17 @@ def test_load_requires_referenced_base_and_nonempty_monomial_envelope():
         load_rules(data)
     data["parameters"]["out"]["entries"]["lr"]["expression"] = {
         "kind": "min", "terms": [{"kind": "max", "terms": []}]}
-    with pytest.raises(ValueError, match="expected monomial"):
+    with pytest.raises(ValueError, match=r"terms\[0\]: envelope must contain at least one term"):
         load_rules(data)
+
+
+def test_a_max_of_mins_round_trips():
+    """An envelope that is neither a min nor a max of monomials is a max of mins (`exponents.Envelope`)."""
+    from tensor_engine.exponents import mono_max, mono_min
+    from tensor_engine.rules_data import _decode_expression, _expression
+    n, L = Mono.of(width=1), Mono.of(depth=1)
+    rule = mono_max([mono_min([n, L]), n * 2 - L])
+    assert len(rule.groups) == 2 and _decode_expression(_expression(rule), "rule") == rule
 
 
 def test_mlp_entry_provenance():

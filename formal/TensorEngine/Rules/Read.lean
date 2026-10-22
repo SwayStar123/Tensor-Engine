@@ -15,7 +15,8 @@ open Claims
 
 /-- Executable stated coherence policy. Graph structure supplies only the tied/untied selector. -/
 def depthCoherencePolicy (channel : String) (tied : Bool) : String :=
-  if channel == "shared" || channel == "local" || (tied && channel == "prop") then "aligned" else "independent"
+  if channel == "shared" || channel == "local" || channel == "deviation" || (tied && channel == "prop") then "aligned"
+  else "independent"
 
 def opDepthCoherencePolicy (op : OpInfo) (a : Assumptions) (channel : String) : String :=
   depthCoherencePolicy channel (a.depthTied.contains op.outputName)

@@ -10,6 +10,7 @@ from .base import Primitive
 class Stream(Primitive):
     kind = "stream"
     equivariant = True
+    affine = True
     stream_role = "start"
 
     claims = ()

@@ -40,7 +40,7 @@ def test_frozen_rules_round_trip_plain_step(monkeypatch, tmp_path, plain):
     monkeypatch.setattr(behaviour_dump, "FROZEN_RULES", tmp_path / "rules.json")
     monkeypatch.setattr(behaviour_dump, "_model_cases", lambda: {"model": (lambda: None, None, None)})
     monkeypatch.setattr(behaviour_dump, "_optimizers", lambda: {"opt": None})
-    monkeypatch.setattr(tensor_engine, "derive_for", lambda *args, **kw: SimpleNamespace(factors={}))
+    monkeypatch.setattr(tensor_engine, "derive_for", lambda *args, **kw: SimpleNamespace(factors={}, numeric_scales={}))
     monkeypatch.setattr(tensor_engine, "parameterize", lambda *args, **kw: {"w": rule})
     behaviour_dump.freeze_rules()
     loaded = behaviour_dump._load_frozen()
