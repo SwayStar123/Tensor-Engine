@@ -1,4 +1,8 @@
 # Done
+- **P0.3 position pairing, partial (2026-10-22).** Proved the deterministic dense/nnz block bounds, fixed-row Gaussian
+  l1 mean, positive-part-square Jensen step, fixed-delta damped and zero-damping bounds with a product-Gaussian witness,
+  and the pointwise 1/4 gain lemma. Random-delta/product-law and Paley–Zygmund bounds remain open; none is wired into
+  certificates.
 - **P0.5 bounded smooth-map backward series** (2026-10-22): smooth primitive VJPs expand through Taylor degree eight;
   larger required degrees fail explicitly, and the normaliser radial path retains its closed-form identity.
 
