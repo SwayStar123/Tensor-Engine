@@ -116,7 +116,7 @@ def test_lanczos_breakdown():
 
 @pytest.mark.parametrize("n", [2, 10])
 def test_lanczos_bipartite(n):
-    """[[0, A], [A^T, 0]] started in one partition has every Lanczos diagonal zero; the nodes stay within +-|A|."""
+    """Regression for bipartite Lanczos breakdown."""
     rng = np.random.default_rng(n)
     A = rng.standard_normal((n, n))
     H = np.block([[np.zeros((n, n)), A], [A.T, np.zeros((n, n))]])
