@@ -55,10 +55,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
    - remaining positivity lemmas that compose at init (witness rows now resolve their producing op structurally);
    - analyticity plus engine-generated interval certificates checked in Lean for training
      ("Θ(1) from step k");
-   - coefficient certificates: 83 of 92 limiting coefficients have kernel-checked interval certificates under stated
+   - coefficient certificates: 82 of 92 limiting coefficients have kernel-checked interval certificates under stated
      readings (2026-10-03, T4; `docs/done.md`): the kernel checks interval arithmetic of Python-built expression trees,
      not that the number is the network's coefficient, and some lower enclosures are tiny (e.g. `mu[W_o]` ≥ 2.9e-25).
-     The 9 open, each with a stated reason: `mu[embed]`, `mu[ln_attn]`, `mu[W_q]`, `mu[W_k]`, `mu[W_v]`, `mu[q_norm]`,
+     The 10 open, each with a stated reason: `mu[embed]`, `mu[ln_attn]`, `mu[W_q]`, `mu[W_k]`, `mu[W_v]`, `mu[q_norm]`,
      `mu[k_norm]` (the gradient through attention, and the sum over K attended positions, not rank one) and
      `alpha[res_attn]`, `alpha[res_mlp]` (they bind through the stream-change row, which carries the stated
      depth coherence, P0.7.4, not a per-op constant). Next:
@@ -86,11 +86,16 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        reflection / half-line / 5/4 facts and the zero-variance case are known, the conditional-average step is the
        gap), with error-controlled quadrature past c = 10⁴. See `adam_feature_learning.md` (unverified analytic bracket). The Adam target is a different integral (findings
        2026-10-10); state and prove it separately. Gpt-6.1 and gpt-6-astra rounds (2026-10-08/10) did not reach either;
-     - the 9 open coefficients (7 need the attention joint-law lower bound above, 2 bind through depth coherence), and
+     - the 10 open coefficients (8 need the attention joint-law lower bound above, 2 bind through depth coherence), and
        `monotone_shift_taylor` / `smooth_shift_taylor` (only their sup constants are proved; the elementary
        suprema and the `contract_init_forward` reconciliation are done, T14 C / D, `docs/done.md`);
-     - lift the depth-limit statements of the certificates (the stream's upper bound, the dominance rule: limits in L)
-       to a uniform bound, via the pre-norm results of P0.7.4 (`PreNormLimit`, `TrainedStack`).
+     - close the Adam-epsilon lower bound for `mu[W_o]`: conditional non-cancellation removes the depth threshold, but
+       the proved pairing bracket is -7.638912156e-9 at the allowed corner `eps=1e-8`, `blocks=1024`, vocab=2,
+       width=keys=65536, `eps_norm=1e-12`, gains `(ln_attn,ln_f,ln_mlp)=(1/2,1/2,2)`, stds
+       `(embed,unembed,W_v,W_o,W_up,W_down)=(2,1/2,1/2,2,2,2)`. Its signal is 2.361087844e-9. The fresh symmetric
+       MLP path has E|delta| lower bound 6.669438160e-8 versus the residual path's 3.030205208e-6, so the proved
+       max-of-paths sharpening does not help. Certification needs a damping-aware update lemma; the attention backward
+       joint law remains the separate obstruction for the other affected updates and `ln_attn`.
 4. **Tensor Programs Master Theorem, staged** (workstream D):
    1. **Single-matrix Gaussian conditioning completed; see `done.md`.** The original Monte Carlo failure
       remains unreproduced; its root cause is unverified.

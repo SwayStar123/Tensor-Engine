@@ -336,11 +336,12 @@ def test_default_eta_range_certifies():
     assert cc.verify(certificate) == []
 
 
-def test_certified_target_count():
-    certified = sum(1 for n in CERTIFIED for t in _cert(n)[2] if t.certified)
-    assert certified == 83           # 68 before the readout rows (round 3), 74 after them, 80 with the fixed-dim norms and the
-    #                                  final block's MLP and W_o (fixed_norm_output_lower, norm / residual backward), 82 with the
-    #                                  silu / gelu readouts (first order and a Taylor remainder), 83 with alpha[scores]
+def test_depth_limit_only_transformer_update_is_not_certified():
+    targets = {t.target: t for t in _cert("DeepTransformerAdam")[2]}
+    target = targets["mu[W_o]"]
+    assert not target.certified
+    assert "conditional non-cancellation preserves E|delta|" in target.reason
+    assert "Adam's eps side condition is not positive" in target.reason
 
 
 # --- the formulas the readout certificates compose (Gaussian regression, the orthant probability, the Adam bound) ---

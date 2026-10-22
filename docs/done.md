@@ -1,4 +1,18 @@
 # Done
+- **P0.3 conditional non-cancellation (2026-10-22).** Proved the scalar second-moment and absolute-mean lemma with a
+  nonzero Rademacher witness; fresh-weight provenance now sums structurally centred backward uses exactly, without L0.
+  The residual-gradient obstruction is removed, but `mu[W_o]` remains uncertified because its Adam-epsilon bracket is
+  genuinely negative at one permitted constants-box corner; attention backward still leaves `ln_attn` unread.
+
+- **P0.3 W_o depth-uniform audit (2026-10-22).** The old positive Adam bracket omitted the depth-uniform stream terms.
+  At the recorded permitted corner the complete bracket is negative; retaining the larger of the residual and fresh
+  symmetric-path absolute-mean bounds does not repair it.
+
+- **P0.3 depth-uniform certificates (2026-10-22).** Depth-decaying stream terms are retained at their N >= 1 supremum;
+  depth-only gradient dominance uses finite-depth triangle bounds and records L0. All seven MLP certificates retain their
+  9 coefficients; DeepTransformerAdam retains 19, has no finite L0 in its box, and loses the eight attention/embed Adam
+  updates to an uncertified positive-difference condition (the two depth-coherence multipliers remain open).
+
 - **P0.5 mHC executed Sinkhorn bounds (2026-10-15, PR #22).** The engine carries simultaneous-axis Sinkhorn copy
   symmetry, derives and exports its inverse-composed-depth epsilon, and uses either that exponent or the
   width-constant positive-epsilon exponent in fixed-size copy propagation while rejecting conflicting consumers. Lean
