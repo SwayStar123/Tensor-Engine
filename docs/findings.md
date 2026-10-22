@@ -4,6 +4,7 @@ Results the engine and its validation produced beyond reproducing published rule
 index of the dated entries. **The full entries are in [`findings_log.md`](findings_log.md)**, newest first and kept
 verbatim. When code, docs or todo items cite "findings <date> '<title>'", that title is listed in the index below.
 
+- [Injective feature selection dilutes backward moments by its support fraction](findings_log.md#2026-10-22--injective-feature-selection-dilutes-backward-moments-by-its-support-fraction)
 - [Same-estimator calibration leaves the Muon router contrast unresolved](findings_log.md#2026-10-22--same-estimator-calibration-leaves-the-muon-router-contrast-unresolved)
 
 - [Delta-rule capture law requires joint score/value independence](findings_log.md#2026-10-22--delta-rule-capture-law-requires-joint-scorevalue-independence)
@@ -278,6 +279,8 @@ Three reset-moment Adam steps are finite-width evidence only.
 
 
 First-step coefficients reject reshape selections until sparse gradient moments are supported.
+Injective fixed-entry feature selection has backward moment exponent equal to its output/input logical-size ratio;
+duplicates, reconvergence and growing-position selection remain unsupported.
 
 Frontend constant folding checks all positional and keyword dependencies; runtime-ID comparisons remain explicitly rejected.
 

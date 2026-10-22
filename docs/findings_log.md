@@ -3,6 +3,13 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-22 — Injective feature selection dilutes backward moments by its support fraction
+
+For an injective selection of $m$ entries from an $n$-entry tensor, scatter backward is zero off the selected support
+and has mean square exactly $m/n$ times the selected gradient's mean square. Logical size exponents therefore supply
+the sparse backward exponent for fixed-entry growing-feature selections. Duplicate indices, reconvergence and
+growing-position selection need additional covariance rules and remain unsupported.
+
 ## 2026-10-22 — Same-estimator calibration leaves the Muon router contrast unresolved
 
 The calibration uses 512 independent ensembles per measurement: one shuffled numerator divided by an

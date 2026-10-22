@@ -1,4 +1,7 @@
 # Done
+- **Selection backward protocol (2026-10-22).** A proved injective-scatter claim now drives Python and Lean reshape
+  backward from logical input/output sizes, including the bijective and growing-support cases.
+
 - **P0.10.8 capture laws and routed expert probes (2026-10-22).** Capture propagation now follows Sinkhorn and
   key-mask execution and conditionally follows delta-rule reads, routing, learned pooling and products under one
   explicit joint-independence law. Muon capture probes measure each expert only on its executed routed tokens.
@@ -269,10 +272,10 @@
 - **P0.11 SDE post-filter normalisation (partial, 2026-10-10).** Fixed-β coefficients implemented; calibrated transfer validation remains open.
 
 - **P0.10.1 selection constants review (2026-10-10):** First-step coefficients reject reshape selections
-  by op name; executor-gradient regressions cover unbind, tuple slices, feature and position indexing.
+  through the shipped constants path; sparse executor-gradient regressions cover feature selections.
 
-- **P0.10.1 / P0.10.3 selection review (2026-10-10):** Reject growing-axis unbind and position
-  indexing; gradient dilution and rejection regressions added. Fixed-axis corpus selectors remain supported.
+- **P0.10.1 / P0.10.3 selection review (2026-10-10):** Growing position indexing rejects; fixed-entry
+  growing-feature unbind has sparse-backward exponent coverage, while first-step coefficients reject.
 
 - **P0.10.3 keyword tuple inputs (2026-10-10):** Fixed keyword-only unbind, chunk, and tensor_split
   source resolution; all four tuple operations have keyword-input execution coverage.
