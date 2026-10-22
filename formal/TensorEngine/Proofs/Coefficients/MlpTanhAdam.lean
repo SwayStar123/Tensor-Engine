@@ -16,9 +16,10 @@ open TensorEngine.Coefficients
     readout_term_noncancellation: the certified term is the source-only change (the bias / gain update alone) rotated through W(0), not the total change of the readout's input; its non-cancellation against the other changes (Dshared[h1], weight updates) is NOT certified
 -/
 /-- Not certified (reason), recorded for the report:
+    mu[W_in]: W_in: Adam pairing bracket is not positive over the constants box ((Fraction(-69621220533330209124899843363, 7825484939264000000000000000000000000), Fraction(11924625980815822765705776659559, 4431134150000000000000000000000)))
 -/
 def certificate : Certificate where
-  names := ["std[W_in]", "classes[out]", "std[W_h1]", "eps", "size[hidden]", "std[W_out]", "eta", "size[in]"]
+  names := ["std[W_in]", "classes[out]", "std[W_h1]", "eps", "size[hidden]", "std[W_out]", "eta"]
   box := [
     ⟨(1/2), 2⟩,  -- 0: std[W_in]
     ⟨2, 65536⟩,  -- 1: classes[out]
@@ -26,8 +27,7 @@ def certificate : Certificate where
     ⟨0, (1/100000000)⟩,  -- 3: eps
     ⟨1, 65536⟩,  -- 4: size[hidden]
     ⟨(1/2), 2⟩,  -- 5: std[W_out]
-    ⟨(1/10000), 10⟩,  -- 6: eta
-    ⟨1, 65536⟩  -- 7: size[in]
+    ⟨(1/10000), 10⟩  -- 6: eta
   ]
   coefs := [
     -- sigma[W_in]: Theta(1) from step 0; witness rows 0: term of F[W_in], 1: W_in is O(1) at init
@@ -35,14 +35,6 @@ def certificate : Certificate where
     ⟨"sigma[W_in]: ms(W_in) at init, exact",
       (.mul (.theta 0) (.theta 0)),
       ⟨(1/4), 4⟩⟩,
-    -- mu[W_in]: Theta(1) from step 1; witness rows 2: term of Dshared[W_in], 3: W_in changes by O(1) per step
-    --   claims: cross_entropy_uniform_gradient, linear_backward_random, act_backward_lower, act_gaussian_brackets, activation_derivative_sups, first_step_descent, adam_first_step_pairing; assumptions: vanishing_logits, gradient_independence, one_sample_one_position
-    ⟨"mu[W_in]: ms(change of W_in = k dW x) at step 1, lower bound",
-      (.mul (.mul (.mul (.mul (.lit 2) (.mul (.add (.lit 1) (.mul (.mul (.mul (.mul (.mul (.mul (.mul (.mul (.mul (.lit (-1)) (.inv (.atom .sqrt (.add (.lit 1) (.neg (.inv (.theta 1)))) ⟨(707106781/1000000000), (999992371/1000000000)⟩))) (.inv (.atom .sqrt (.atom (.gauss .tanhD) (.mul (.atom (.gauss .tanhSq) (.mul (.theta 0) (.theta 0)) ⟨(142857/1000000), (666667/1000000)⟩) (.mul (.theta 2) (.theta 2))) ⟨(292769/1000000), (483871/500000)⟩) ⟨(135270331/250000000), (98373879/100000000)⟩))) (.inv (.atom (.gauss .tanhD) (.mul (.theta 0) (.theta 0)) ⟨(48507/200000), (857143/1000000)⟩))) (.inv (.atom .sqrt (.lit 2) ⟨(35355339/25000000), (141421357/100000000)⟩))) (.atom .sqrt .pi ⟨(88622683/50000000), (35449079/20000000)⟩)) (.theta 3)) (.atom .sqrt (.theta 4) ⟨1, 256⟩)) (.inv (.theta 2))) (.inv (.theta 5)))) (.add (.lit 1) (.mul (.mul (.mul (.mul (.mul (.mul (.mul (.mul (.mul (.lit (-1)) (.inv (.atom .sqrt (.add (.lit 1) (.neg (.inv (.theta 1)))) ⟨(707106781/1000000000), (999992371/1000000000)⟩))) (.inv (.atom .sqrt (.atom (.gauss .tanhD) (.mul (.atom (.gauss .tanhSq) (.mul (.theta 0) (.theta 0)) ⟨(142857/1000000), (666667/1000000)⟩) (.mul (.theta 2) (.theta 2))) ⟨(292769/1000000), (483871/500000)⟩) ⟨(135270331/250000000), (98373879/100000000)⟩))) (.inv (.atom (.gauss .tanhD) (.mul (.theta 0) (.theta 0)) ⟨(48507/200000), (857143/1000000)⟩))) (.inv (.atom .sqrt (.lit 2) ⟨(35355339/25000000), (141421357/100000000)⟩))) (.atom .sqrt .pi ⟨(88622683/50000000), (35449079/20000000)⟩)) (.theta 3)) (.atom .sqrt (.theta 4) ⟨1, 256⟩)) (.inv (.theta 2))) (.inv (.theta 5)))))) (.atom (.gauss .tanhD) (.mul (.theta 0) (.theta 0)) ⟨(48507/200000), (857143/1000000)⟩)) (.inv .pi)) (.mul (.theta 6) (.theta 6))),
-      ⟨(154359/100000000000000), (21827/400)⟩⟩,
-    ⟨"mu[W_in] side: k E|delta| E|x| - nz eps > 0 (Adam step 1 pairing bound valid)",
-      (.mul (.mul (.mul (.mul (.mul (.mul (.mul (.mul (.mul (.add (.lit 1) (.mul (.mul (.mul (.mul (.mul (.mul (.mul (.mul (.mul (.lit (-1)) (.inv (.atom .sqrt (.add (.lit 1) (.neg (.inv (.theta 1)))) ⟨(707106781/1000000000), (999992371/1000000000)⟩))) (.inv (.atom .sqrt (.atom (.gauss .tanhD) (.mul (.atom (.gauss .tanhSq) (.mul (.theta 0) (.theta 0)) ⟨(142857/1000000), (666667/1000000)⟩) (.mul (.theta 2) (.theta 2))) ⟨(292769/1000000), (483871/500000)⟩) ⟨(135270331/250000000), (98373879/100000000)⟩))) (.inv (.atom (.gauss .tanhD) (.mul (.theta 0) (.theta 0)) ⟨(48507/200000), (857143/1000000)⟩))) (.inv (.atom .sqrt (.lit 2) ⟨(35355339/25000000), (141421357/100000000)⟩))) (.atom .sqrt .pi ⟨(88622683/50000000), (35449079/20000000)⟩)) (.theta 3)) (.atom .sqrt (.theta 4) ⟨1, 256⟩)) (.inv (.theta 2))) (.inv (.theta 5)))) (.atom .sqrt (.add (.lit 1) (.neg (.inv (.theta 1)))) ⟨(707106781/1000000000), (999992371/1000000000)⟩)) (.atom .sqrt (.atom (.gauss .tanhD) (.mul (.atom (.gauss .tanhSq) (.mul (.theta 0) (.theta 0)) ⟨(142857/1000000), (666667/1000000)⟩) (.mul (.theta 2) (.theta 2))) ⟨(292769/1000000), (483871/500000)⟩) ⟨(135270331/250000000), (98373879/100000000)⟩)) (.atom (.gauss .tanhD) (.mul (.theta 0) (.theta 0)) ⟨(48507/200000), (857143/1000000)⟩)) (.atom .sqrt (.lit 2) ⟨(35355339/25000000), (141421357/100000000)⟩)) (.inv (.atom .sqrt .pi ⟨(88622683/50000000), (35449079/20000000)⟩))) (.inv (.atom .sqrt (.theta 4) ⟨1, 256⟩))) (.inv (.theta 7))) (.theta 2)) (.theta 5)),
-      ⟨(110311/100000000000000), (269111/100000)⟩⟩,
     -- mu[b_in]: Theta(1) from step 1; witness rows 8: term of Dshared[b_in], 9: b_in changes by O(1) per step
     --   claims: cross_entropy_uniform_gradient, linear_backward_random, act_backward_lower, act_gaussian_brackets, activation_derivative_sups, first_step_descent, adam_first_step_pairing; assumptions: vanishing_logits, gradient_independence, one_sample_one_position
     ⟨"mu[b_in]: ms(change of b_in = k db) at step 1, lower bound",
