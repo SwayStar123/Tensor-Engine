@@ -75,7 +75,7 @@ class Bias(Primitive):
         return ADD_BACKWARD.exponent(g=g)
 
     def param_activation(self, op, xs, a, factor=ONE):      # claims.BROADCAST_BACKWARD_SUM over its copies
-        return rules._pick(BROADCAST_BACKWARD_SUM.exponent(copies=rules._broadcast(op), mean=ONE, noise=ONE), a)
+        return rules._pick(BROADCAST_BACKWARD_SUM.exponent(copies=rules._broadcast(op), mean=ONE, noise=ONE), a, op)
 
     def carried(self, op):
         return op.inputs
@@ -86,7 +86,7 @@ class Bias(Primitive):
     # ----- structural zeros: x + b ---------------------------------------------------------------------------------
     def invariance(self, op, out, copies):
         # a shift of x is a shift of x + b of the same kind; a change of b is a shift the same at every position
-        return [passes(out, SHIFTS), ALL if POSITION in out else passes(out)]
+        return [passes(out, SHIFTS), ALL if out & SHIFTS else passes(out)]
 
     def forward_zero(self, op, z, pz):
         return z[0] and pz

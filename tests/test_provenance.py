@@ -4,14 +4,16 @@ import sys
 
 import pytest
 
-from tensor_engine import ADAM, MUON, SGD, Graph, Mono, derive_for
+from tensor_engine import ADAM, MUON, SGD, Assumptions, Graph, Mono, derive_for
+from tensor_engine.assumptions import BroadcastMean
 from tensor_engine.geometry import HYPERP
 from tensor_engine.onset import onset, orders
 from tensor_engine.provenance import (change_coherence, coherence_disagreements, first_steps, init_coherence,
-                                      init_provenance,
+                                      init_provenance, broadcast_parameter_means,
                                       odd_product, par_merge, par_mul, update_structures)
 
 from tensor_engine.model_zoo.models import deep_transformer, mlp, transformer
+from .broadcast_means import square_root_broadcast_means
 from .tp_models import attention_graph, lora_stack, mlp_autoencoder_tied, mlp_zero_readout, tied_through_projection
 
 n = Mono.of
@@ -31,6 +33,51 @@ def test_standard_graphs_match_the_engine():
         assert all(c.derived == c.configured for c in change_coherence(g))
         for opt in (SGD, ADAM):
             assert all(u.agrees for u in update_structures(g, opt))
+
+
+def test_broadcast_parameter_means_are_per_use_data_statistics():
+    graph = mlp(depth=2)
+    means = dict(broadcast_parameter_means(graph))
+    bias = next(op for op in graph.ops if op.kind == "bias")
+    mean = means[bias.output.name]
+    assert mean.exponent is None
+    assert mean.statistic == f"mean loss-gradient contribution over broadcast copies at {bias.output.name}"
+
+
+def test_shared_parameter_means_are_per_use_before_aggregation():
+    graph = Graph()
+    features = graph.dim("features")
+    heads = graph.dim("heads", width=1)
+    head_dim = graph.dim("head_dim")
+    hidden = graph.linear(graph.input("x", features, encoding="dense"), (heads, head_dim), "hidden")
+    scores = graph.contract(hidden, hidden, over=head_dim, name="scores")
+    centred = graph.bias(scores, "centred", dims=(heads,), param_name="shared")
+    direct = graph.bias(scores, "direct", dims=(heads,), param_name="shared")
+    graph.loss(graph.softmax(centred, "probabilities"))
+    graph.loss(direct)
+
+    means = dict(broadcast_parameter_means(graph))
+    assert means[centred.name] == BroadcastMean(None)
+    assert means[direct.name].exponent is None and means[direct.name].statistic is not None
+
+    supplied = tuple((name, mean if name != direct.name else BroadcastMean(Mono.of(width=-1), "class prior"))
+                     for name, mean in means.items())
+    derivation = derive_for(graph, ADAM, Assumptions(broadcast_means=supplied))
+    assert derivation.params["shared"].grad == Mono()
+
+
+def test_softmax_shift_forces_zero_broadcast_mean():
+    graph = Graph()
+    features = graph.dim("features")
+    heads = graph.dim("heads", width=1)
+    head_dim = graph.dim("head_dim")
+    hidden = graph.linear(graph.input("x", features, encoding="dense"), (heads, head_dim), "hidden")
+    scores = graph.contract(hidden, hidden, over=head_dim, name="scores")
+    shifted = graph.bias(scores, "score_shift", dims=(heads,))
+    graph.loss(graph.softmax(shifted, "probabilities"))
+    means = dict(broadcast_parameter_means(graph))
+    assert means[shifted.name].exponent is None
+    assert means[shifted.name].statistic is None
 
 
 def test_mup_head_is_independent_of_its_input_at_init():
@@ -108,7 +155,8 @@ def test_rank_bottleneck_onset_from_the_graph():
 def test_orders_reach_the_derivation_without_a_deficit(build, opt, damping):
     """At the derivation's own scales a state is the derivation (`solve.state`), and without a zero-init bottleneck
     every order reaches it at a fixed step."""
-    d = derive_for(build(), opt)
+    graph = build()
+    d = derive_for(graph, opt, square_root_broadcast_means(graph))
     o = orders(d, opt, damping=damping)
     assert o.steady["delta"] == d.delta and o.steady["tensor_grad"] == d.grad
     assert o.steady["grad"] == {p: r.grad for p, r in d.params.items() if r.param.trainable}
@@ -254,7 +302,7 @@ def test_coherence_diagnostic_accepts_resolved_and_explicit_tensors():
     from tensor_engine import derive_for
 
     graph = deep_transformer(tied=True)
-    resolved = derive_for(graph, ADAM).assumptions.init_coherent
+    resolved = derive_for(graph, ADAM, square_root_broadcast_means(graph)).assumptions.init_coherent
     assert coherence_disagreements(graph, resolved) == []
     assert coherence_disagreements(graph, (graph.tensors["unembed"],)) == []
     assert coherence_disagreements(deepcopy(graph), resolved) == []

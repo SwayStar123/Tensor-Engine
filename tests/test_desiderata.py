@@ -8,7 +8,8 @@ from unittest import mock
 
 import pytest
 
-from tensor_engine import ADAM, MUON, SGD, Assumptions, Graph, Mono, derive_for, solve
+from tensor_engine import ADAM, MUON, SGD, Assumptions, Graph, Mono, solve
+from .broadcast_means import derive_for, square_root_broadcast_means
 from tensor_engine.solve import evaluate
 from tensor_engine.assumptions import DESIDERATA, STATED_DESIDERATA, Coherence
 from tensor_engine.exponents import Affine, Var
@@ -559,7 +560,8 @@ def test_exact_input_minimum_reuses_identical_pieces_and_constraints():
 def test_build_shares_each_norm_minimum_between_the_lp_and_exact_input_passes():
     from tensor_engine.model_zoo.models import deep_transformer
     graph = deep_transformer(stream="normalized", branch_scale=Mono.of(depth="-1/2"))
-    rows, stability, *_ = solve._build(graph, Assumptions(), {}, set(), {}, True)
+    assumptions = square_root_broadcast_means(graph)
+    rows, stability, *_ = solve._build(graph, solve.resolve_assumptions(graph, assumptions), {}, set(), {}, True)
     owners = [{v.owner for a in d.alternatives for v, _ in a.coeffs if v.kind == "M"} for d in stability]
     assert all(len(o) == 1 for o in owners)
     minimums = [next(iter(o)) for o in owners]

@@ -3,6 +3,16 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-22 — Broadcast parameter sums require per-use mean assumptions
+
+In HEAD~1's derivation golden, every broadcast parameter sum used the global gradient-scale switch: training selected
+the coherent copy sum and init selected its square-root noise scale, without inspecting loss lineage. The new rule
+treats each use separately: a primitive loss invariance gives an exact-zero mean; otherwise the mean exponent is
+undetermined until supplied through `broadcast_means`. A supplied exponent competes with the noise term, and uses of a
+shared parameter are aggregated only afterward. Against HEAD~1, a whitespace-normalized line diff of the regenerated
+golden counted 30,335 removed and 125 added semantic lines, and no formatting-only line pairs: unresolved cases now
+stop with an explicit error instead of printing coefficients based on an invented exponent.
+
 ## 2026-10-16 — mHC Sinkhorn reads are unknown under the copy-deviation rules
 
 With the mixing contracting the streams' deviation, the mixing-logit gate and bias carry no depth exponent, so the

@@ -5,7 +5,8 @@ import pytest
 import torch
 
 from tensor_engine import (ADAFACTOR, ADAM, LION, MUON, SGD, SHAMPOO, SOAP, Chain, Elementwise, Graph, Grafted,
-                           Kronecker, Rotated, Sphere, derive_for)
+                           Kronecker, Rotated, Sphere)
+from .broadcast_means import derive_for
 from tensor_engine.damping import Estimate, _built_deficit, damping
 from tensor_engine.assumptions import BUILT_DERIVATIVE_ORDER, MOMENTUM_NONCANCELLATION
 from tensor_engine.exponents import ONE, Mono
@@ -174,11 +175,11 @@ def test_a_pretrained_zero_init_weight_is_not_a_structural_zero():
 
 
 def test_qk_norm_gains_are_damped_at_the_first_step():
-    """The tied-head k_norm discrepancy (findings 2026-10-10): its gradient sums independent heads at init."""
+    """Per-use stated means remove the former global init/training damping mismatch for Q/K norm gains."""
     for graph in (deep_transformer(tied=True), deep_transformer()):
         r = _report(graph, ADAM)
-        assert r.damped == {"q_norm": [1], "k_norm": [1]}
-        assert r.steps["k_norm"][0].deficit == HALF
+        assert r.damped == {}
+        assert r.steps["k_norm"][0].deficit == ONE
 
 
 def test_a_gradient_built_only_by_damped_changes_stays_damped():

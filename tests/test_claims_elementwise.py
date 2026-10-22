@@ -14,6 +14,7 @@ import pytest
 import torch
 
 from tensor_engine import Graph, Mono, rules
+from tensor_engine.assumptions import BroadcastMean
 from tensor_engine.exponents import mono_max
 from tensor_engine.claims import (ACT_BACKWARD, ACT_BACKWARD_ADJOINT, ACT_BOUNDED_FORWARD, ACT_HARDSIGMOID_FORWARD, ACT_LIPSCHITZ,
                                   ACT_RELU_FORWARD, ACT_SIGMOID_FORWARD, ADD_BACKWARD, ADD_BOUND, ADD_FORWARD,
@@ -26,6 +27,7 @@ from tensor_engine.claims import (ACT_BACKWARD, ACT_BACKWARD_ADJOINT, ACT_BOUNDE
 from tensor_engine.primitives.norm import l2_shift as _l2_shift
 from tests.patching import patch_claim
 from tensor_engine.model_zoo.models import attention_block, deep_transformer, hdit_graph, mlp, transformer
+from .broadcast_means import square_root_broadcast_means
 
 F = Fraction
 ONE = Mono()
@@ -34,6 +36,10 @@ DX, DY = Mono.of(width=F(-1, 2), depth=F(1, 7)), Mono.of(width=F(1, 5))
 G = Mono.of(width=F(-1, 2), depth=F(1, 5))
 SIGMA, MU = Mono.of(width=F(-1, 4)), Mono.of(width=F(-1, 3), depth=F(-1, 6))
 TRAINING, INIT = rules.Assumptions(), rules.Assumptions(gradient_scale="init")
+
+
+def broadcast_mean(a, op, exponent=ONE):
+    return replace(a, broadcast_means=((op.output.name, BroadcastMean(exponent, "test statistic")),))
 
 
 def _with_terms(claim, terms):
@@ -267,22 +273,26 @@ def test_claim_exponent_equals_rule_backward():
 
 
 def test_claim_exponent_equals_rule_param_activation():
-    for assumptions, index in ((TRAINING, 0), (INIT, 1)):
+    for assumptions in (TRAINING, INIT):
         copies = rules._broadcast(BIAS_OP)
         assert copies != ONE and copies == Mono.of(width=1)
-        assert rules.param_activation(BIAS_OP, [X], assumptions) == \
-            BROADCAST_BACKWARD_SUM.exponent(copies=copies, mean=ONE, noise=ONE)[index]
+        assert rules.param_activation(BIAS_OP, [X], broadcast_mean(assumptions, BIAS_OP, ONE)) == copies
+        assert rules.param_activation(BIAS_OP, [X], broadcast_mean(
+            assumptions, BIAS_OP, Mono.of(width=-1))) == copies / 2
+        zero = replace(assumptions, broadcast_means=((BIAS_OP.output.name, BroadcastMean(None)),))
+        assert rules.param_activation(BIAS_OP, [X], zero) == copies / 2
         copies = rules._broadcast(GAIN_OP)
-        assert rules.param_activation(GAIN_OP, [X], assumptions) == \
-            GAIN_PARAM_GRADIENT.exponent(copies=copies, x=X, mean=ONE, noise=ONE)[index]
-        assert rules.param_activation(LERP_OP, [X, Y], assumptions) == GAIN_PARAM_GRADIENT.exponent(
-            copies=rules._broadcast(LERP_OP), x=X.max(Y), mean=ONE, noise=ONE)[index]
-        assert rules.param_activation(NORMALIZED_OP, [X, Y], assumptions) == GAIN_PARAM_GRADIENT.exponent(
-            copies=rules._broadcast(NORMALIZED_OP), x=X.max(Y), mean=ONE, noise=ONE)[index]
+        assert rules.param_activation(GAIN_OP, [X], broadcast_mean(assumptions, GAIN_OP)) == \
+            (GAIN_PARAM_GRADIENT.exponent(copies=copies, x=X, mean=ONE, noise=ONE)[0]).max(
+                GAIN_PARAM_GRADIENT.exponent(copies=copies, x=X, mean=ONE, noise=ONE)[1])
+        assert rules.param_activation(LERP_OP, [X, Y], broadcast_mean(assumptions, LERP_OP)) == GAIN_PARAM_GRADIENT.exponent(
+            copies=rules._broadcast(LERP_OP), x=X.max(Y), mean=ONE, noise=ONE)[0]
+        assert rules.param_activation(NORMALIZED_OP, [X, Y], broadcast_mean(assumptions, NORMALIZED_OP)) == GAIN_PARAM_GRADIENT.exponent(
+            copies=rules._broadcast(NORMALIZED_OP), x=X.max(Y), mean=ONE, noise=ONE)[0]
     # a norm's gain: the normalised input's entry scale (1 for an RMSNorm)
     norm = next(op for op in deep_transformer().ops if op.kind == "norm" and op.param is not None
                 and rules._broadcast(op) != ONE)
-    assert rules.param_activation(norm, [X], TRAINING) == GAIN_PARAM_GRADIENT.exponent(
+    assert rules.param_activation(norm, [X], broadcast_mean(TRAINING, norm)) == GAIN_PARAM_GRADIENT.exponent(
         copies=rules._broadcast(norm), x=_l2_shift(norm), mean=ONE, noise=ONE)[0]
 
 
@@ -378,17 +388,21 @@ def test_gain_delta_claim_drives_the_rule(monkeypatch):
 
 # needs rule integration
 def test_broadcast_backward_sum_claim_drives_the_rule(monkeypatch):
-    patch_claim(monkeypatch, rules, "BROADCAST_BACKWARD_SUM", _scaled(BROADCAST_BACKWARD_SUM, 0, "copies", 2))
+    changed = _scaled(BROADCAST_BACKWARD_SUM, 1, "copies", 2)
+    patch_claim(monkeypatch, rules, "BROADCAST_BACKWARD_SUM", changed)
     copies = rules._broadcast(BIAS_OP)
-    assert rules.param_activation(BIAS_OP, [X], TRAINING) == copies * 2
+    assert rules.param_activation(BIAS_OP, [X], broadcast_mean(TRAINING, BIAS_OP)) == \
+        changed.exponent(copies=copies, mean=ONE, noise=ONE)[1]
     big = EXPAND_OP.output.size - EXPAND_OP.inputs[0].size
-    assert rules.backward(EXPAND_OP, [X], G, None, None, TRAINING) == [G + big * 2]
+    assert rules.backward(EXPAND_OP, [X], G, None, None, TRAINING) == [G + big]
 
 
 # needs rule integration
 def test_gain_param_gradient_claim_drives_the_rule(monkeypatch):
-    patch_claim(monkeypatch, rules, "GAIN_PARAM_GRADIENT", _scaled(GAIN_PARAM_GRADIENT, 0, "copies", 2))
-    assert rules.param_activation(GAIN_OP, [X], TRAINING) == X + rules._broadcast(GAIN_OP) * 2
+    changed = _scaled(GAIN_PARAM_GRADIENT, 1, "copies", 2)
+    patch_claim(monkeypatch, rules, "GAIN_PARAM_GRADIENT", changed)
+    assert rules.param_activation(GAIN_OP, [X], broadcast_mean(TRAINING, GAIN_OP)) == changed.exponent(
+        copies=rules._broadcast(GAIN_OP), x=X, mean=ONE, noise=ONE)[1]
 
 
 # needs rule integration
@@ -545,7 +559,8 @@ def test_logit_scale_step_is_order_one():
     for stream in ("prenorm", "normalized"):
         kwargs = {"stream": stream} if stream == "normalized" else {}
         for opt in (ADAM, SGD, MUON):
-            d = derive_for(deep_transformer(logit_scale=True, **kwargs), opt)
+            graph = deep_transformer(logit_scale=True, **kwargs)
+            d = derive_for(graph, opt, square_root_broadcast_means(graph))
             assert d.params["logit_scale"].mu == Mono(), (stream, opt.name)
 
 
