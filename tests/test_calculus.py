@@ -376,17 +376,15 @@ def test_transforms_state_their_assumptions_and_derive_for_reports_them():
     """Orthogonal assumes a flat singular spectrum over its rank; derive_for reports the assumptions of the
     transforms its trained parameters run, once each."""
     from tensor_engine import Sphere
-    from tensor_engine.calculus import (ADAM_DENOMINATOR_CONCENTRATION, FLAT_SPECTRUM, ORTHOGONAL_INPUT_CAPTURE,
-                                        ORTHOGONAL_SATURATED_BRANCH,
+    from tensor_engine.calculus import (FLAT_SPECTRUM, ORTHOGONAL_INPUT_CAPTURE, ORTHOGONAL_SATURATED_BRANCH,
                                         POST_FILTER_NORMALISATION_MEMORY, Elementwise, Grafted, Kronecker)
     orthogonal = (FLAT_SPECTRUM, ORTHOGONAL_SATURATED_BRANCH, ORTHOGONAL_INPUT_CAPTURE)
     assert Orthogonal().assumes == orthogonal
-    assert Elementwise().assumes == (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, ADAM_EPS_ABOVE_NOISE,
-                                     ADAM_DENOMINATOR_CONCENTRATION)
+    assert Elementwise().assumes == (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, ADAM_EPS_ABOVE_NOISE)
     assert Elementwise(power=2).assumes == (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE,)
     assert Elementwise(damped=False).assumes == (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE,)
     assert Grafted(Elementwise(), Orthogonal()).assumes == (
-        CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, ADAM_EPS_ABOVE_NOISE, ADAM_DENOMINATOR_CONCENTRATION, *orthogonal)
+        CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, ADAM_EPS_ABOVE_NOISE, *orthogonal)
     def transforms(optimizer):          # keep only transform-owned assumptions (capture premises: tests/test_capture.py)
         primitive = {VANISHING_Z_DOT, SIMPLE_GIA_CHECK, TESTED_USE_NONCANCELLATION, *STATED_DESIDERATA.values()}
         d = derive_for(mlp(), optimizer)
@@ -395,15 +393,12 @@ def test_transforms_state_their_assumptions_and_derive_for_reports_them():
         return tuple(s for s in d.stated if s not in primitive | capture)
 
     assert transforms(MUON) == (
-        *orthogonal, POST_FILTER_NORMALISATION_MEMORY, CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE,
-        ADAM_DENOMINATOR_CONCENTRATION)
+        *orthogonal, POST_FILTER_NORMALISATION_MEMORY, CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE)
     assert transforms(Sphere(MUON, edge=ADAM)) == (
-        CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, ADAM_DENOMINATOR_CONCENTRATION,
-        POST_FILTER_NORMALISATION_MEMORY, *orthogonal)
-    assert transforms(ADAM) == (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, ADAM_DENOMINATOR_CONCENTRATION)
+        CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, POST_FILTER_NORMALISATION_MEMORY, *orthogonal)
+    assert transforms(ADAM) == (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE,)
     assert transforms(LION) == (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, POST_FILTER_NORMALISATION_MEMORY)
-    assert transforms(Chain(Kronecker())) == (
-        CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, ADAM_DENOMINATOR_CONCENTRATION)
+    assert transforms(Chain(Kronecker())) == (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE,)
 
 
 def test_adam_noise_assumption_follows_structural_gradient_onset_not_names():

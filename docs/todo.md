@@ -745,11 +745,14 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       it as an explicit extra assumption; run arm D and merge arm N with the P2.16 wd-transfer sweep. External,
       unverified (`adam_clock_rule.md`, 2026-10-16 section): in its power-law quadratic model a constant horizon is optimal only at spectral matching and −0.527 is not a joint optimum.
     - **SDE limit for transforms that normalise after the momentum filter.** Gaussian scalar sign has the exact local
-      susceptibility and covariance law. Gaussian Adam now has a uniform denominator bound and response exponents
-      when $(1-\beta_2)\log(1/(1-\beta_1))\to0$; the executed polynomial has conditional exponents under a uniform
-      spectral gap and a degenerating-spectrum counterexample otherwise. Open: prove the path-level diffusion for
-      $\kappa<1$, the integrated-OU endpoint at $\kappa=1$, and the homogenisation corrector; the exact next lemma is
-      tightness of the rescaled additive functional uniformly over the stated denominator event.
+      susceptibility and integrated-covariance scaling, yielding the weak-force response exponent only for
+      $0\leq\kappa<1$. Open first: prove a uniform weighted-square concentration bound for Gaussian Adam, including
+      its weak-force extension, then derive susceptibility and covariance-kernel limits for the executed
+      $m/(\sqrt v+\epsilon)$ recursion. For the executed Newton--Schulz map, state and prove bounds for every matrix
+      divided-difference derivative mode, plus the required non-cancellation and mixing hypotheses. Then prove the
+      path-level diffusion for $\kappa<1$, integrated-OU endpoint at $\kappa=1$, and homogenisation corrector. Engine
+      consumption remains open: validate the beta-clock and damping premises in the duration/response rule, return
+      undetermined when they cannot be established, and test accepted and rejected regimes on the executed path.
 
 12. **Test runtime follow-up.** Reduce the uncached rulecheck corpus build and witness replay further, then re-measure
     Windows `pytest -n 4` (no caching of mutable objects). Lean incremental cost is structural (parked 2026-10-13, branch

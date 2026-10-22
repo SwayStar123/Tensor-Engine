@@ -207,14 +207,6 @@ def _linear_map(rows: int, cols: int) -> Callable:
 _TRANSFORMS: list[type] = []      # every Transform subclass, in definition order (`executed_transforms`)
 
 
-ADAM_DENOMINATOR_CONCENTRATION = Stated(
-    "Gaussian RMS denominator concentration",
-    "For Gaussian innovations, the Adam RMS denominator is replaced by its stationary scale only when "
-    "(1-beta2) log(1/(1-beta1)) -> 0, epsilon/sigma has a finite nonnegative limit, and that limit "
-    "keeps the limiting denominator positive. This is a uniform-on-one-beta1-horizon approximation.",
-)
-
-
 @dataclasses.dataclass(frozen=True)
 class TransformRuleData:
     """The fully resolved transform and manifold data used by the duration rule."""
@@ -499,16 +491,11 @@ class Elementwise(Transform):
     @property
     def assumes(self):
         assumptions = (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE,)
-        if self.damped and self.power == 1:
-            return assumptions + (ADAM_EPS_ABOVE_NOISE, ADAM_DENOMINATOR_CONCENTRATION)
-        return assumptions
+        return assumptions + ((ADAM_EPS_ABOVE_NOISE,) if self.damped and self.power == 1 else ())
 
     def assumptions_for(self, first_update: int | None) -> tuple:
         if first_update == 1:
-            assumptions = (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE,)
-            if self.damped and self.power == 1:
-                assumptions += (ADAM_DENOMINATOR_CONCENTRATION,)
-            return assumptions
+            return (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE,)
         return self.assumes
 
     @property

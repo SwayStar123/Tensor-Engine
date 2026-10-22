@@ -3,6 +3,13 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-22 — Adam and Muon post-filter exponents remain unproved
+
+This supersedes the entry immediately below. The weighted-square tail constant and uniform weak-force argument for
+Adam were not proved, and the numerical probe did not observe denominator concentration or establish susceptibility
+and integrated covariance. The Muon argument did not control the matrix spectral derivative's divided-difference
+modes. Consequently neither transform has a proved post-filter response law; P0.11 remains open.
+
 ## 2026-10-22 — Adam post-filter exponents require a slower RMS clock
 
 For scalar Gaussian innovations, Adam's second moment concentrates uniformly over one first-moment response horizon

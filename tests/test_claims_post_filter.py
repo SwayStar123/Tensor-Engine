@@ -8,8 +8,8 @@ from numpy.polynomial.legendre import leggauss
 from scipy.integrate import quad
 from scipy.special import ndtr
 
-from tensor_engine import EngineOptimizer, newton_schulz, walk
-from tensor_engine.calculus import Elementwise, Orthogonal
+from tensor_engine import newton_schulz, walk
+from tensor_engine.calculus import Orthogonal
 
 
 def _closed_moments(mu: float) -> tuple[float, float, float]:
@@ -58,54 +58,6 @@ def test_gaussian_sign_response_and_covariance_exponents():
     covariance_exponent = np.polyfit(np.log(deltas), np.log(covariances), 1)[0]
     assert susceptibility_exponent == pytest.approx(-0.5, abs=2e-3)
     assert covariance_exponent == pytest.approx(-1, abs=1e-2)
-
-
-def _executed_adam_samples(delta1: float, *, force: float, seed: int) -> torch.Tensor:
-    torch.manual_seed(seed)
-    width = 2048
-    parameter = torch.nn.Parameter(torch.zeros(width, dtype=torch.double))
-    delta2 = delta1**2
-    optimizer = EngineOptimizer([{"params": [parameter], "lr": 1.0, "transform": Elementwise()}],
-                                betas=(1 - delta1, 1 - delta2), eps=1e-3)
-    burn = math.ceil(7 / delta2)
-    samples = []
-    for step in range(burn + math.ceil(8 / delta1)):
-        parameter.grad = torch.randn_like(parameter).add_(force)
-        before = parameter.detach().clone()
-        optimizer.step()
-        if step >= burn:
-            samples.append(before - parameter.detach())
-    return torch.stack(samples)
-
-
-def _integrated_covariance(samples: torch.Tensor) -> float:
-    centred = samples - samples.mean()
-    variance = float(centred.square().mean())
-    total = variance
-    for lag in range(1, samples.shape[0] // 2):
-        covariance = float((centred[:-lag] * centred[lag:]).mean())
-        total += 2 * covariance
-    return total
-
-
-@pytest.mark.slow
-def test_executed_adam_concentrated_denominator_exponents():
-    """Exact EngineOptimizer steps approach delta1^0 response and covariance laws."""
-    deltas = (0.2, 0.1, 0.05)
-    force = 2e-3
-    susceptibilities = []
-    covariances = []
-    for index, delta in enumerate(deltas):
-        positive = _executed_adam_samples(delta, force=force, seed=100 + index)
-        negative = _executed_adam_samples(delta, force=-force, seed=100 + index)
-        zero = _executed_adam_samples(delta, force=0.0, seed=300 + index)
-        susceptibilities.append(float((positive.mean() - negative.mean()) / (2 * force)))
-        covariances.append(_integrated_covariance(zero))
-
-    response_slope = np.polyfit(np.log(deltas), np.log(susceptibilities), 1)[0]
-    covariance_slope = np.polyfit(np.log(deltas), np.log(covariances), 1)[0]
-    assert response_slope == pytest.approx(0, abs=0.12)
-    assert covariance_slope == pytest.approx(0, abs=0.2)
 
 
 @pytest.mark.parametrize("mu", [0.0, 0.5, 0.9, 0.99, 0.999])

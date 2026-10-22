@@ -4,7 +4,8 @@ Results the engine and its validation produced beyond reproducing published rule
 index of the dated entries. **The full entries are in [`findings_log.md`](findings_log.md)**, newest first and kept
 verbatim. When code, docs or todo items cite "findings <date> '<title>'", that title is listed in the index below.
 
-- [Adam post-filter exponents require a slower RMS clock](findings_log.md#2026-10-22--adam-post-filter-exponents-require-a-slower-rms-clock)
+- [Adam and Muon post-filter exponents remain unproved](findings_log.md#2026-10-22--adam-and-muon-post-filter-exponents-remain-unproved)
+- [Adam post-filter exponents require a slower RMS clock (superseded)](findings_log.md#2026-10-22--adam-post-filter-exponents-require-a-slower-rms-clock)
 - [Gaussian sign post-filter exponents follow its EMA clock](findings_log.md#2026-10-22--gaussian-sign-post-filter-exponents-follow-its-ema-clock)
 - [Same-estimator calibration leaves the Muon router contrast unresolved](findings_log.md#2026-10-22--same-estimator-calibration-leaves-the-muon-router-contrast-unresolved)
 

@@ -415,47 +415,20 @@ limit, so it is a written result rather than a finite claim about the shipped tr
 Extending the result to RMS or Muon requires uniform susceptibility and covariance-kernel limits; until then, the
 engine must require validated response declarations.
 
-### Gaussian Adam denominator and the executed polynomial (2026-10-22)
+### Adam and matrix post-filter candidates (unproved, 2026-10-22)
 
-Put $\delta_i=1-\beta_i$ and let $g_t=f+\xi_t$, where the $\xi_t$ are independent
-$N(0,\sigma^2)$.  In stationarity,
-$v_t=\delta_2\sum_{j\geq0}(1-\delta_2)^j g_{t-j}^2$.  At $f=0$,
-$E v_t=\sigma^2$ and
-$\operatorname{var}(v_t)=2\sigma^4\delta_2/(2-\delta_2)$.  The weighted Gaussian-square mgf and a union bound give,
-for $0<x<1$ and $T\geq2$,
-$$P\{\max_{0\leq t<T}|v_t/\sigma^2-1|>x\}
- \leq 2T\exp[-c x^2/\delta_2]$$
-for an absolute $c>0$ (changing $c$ also covers the largest filter weight).  Consequently the denominator
-concentrates uniformly over the response horizon $T=O(\delta_1^{-1})$ when
-$\delta_2\log(1/\delta_1)\to0$.  A weak force with $f/\sigma\to0$ adds the uniform deterministic term $f^2$ and a
-Gaussian cross term of order $(|f|/\sigma)\sqrt{\delta_2\log(1/\delta_1)}$, so the same conclusion holds.
+For stationary Gaussian innovations, the identities $E v_t=\sigma^2$ and
+$\operatorname{var}(v_t)=2\sigma^4\delta_2/(2-\delta_2)$ suggest uniform denominator concentration over a
+$\delta_1^{-1}$ horizon when $\delta_2\log(1/\delta_1)\to0$. This does not yet prove the required weighted-square
+tail bound, its uniform weak-force extension, or the susceptibility and covariance-kernel limits of the executed
+$m/(\sqrt v+\epsilon)$ recursion with $\epsilon/\sigma$ controlled. The fast, undamped case $\delta_2=1$ is an
+obstruction because division by $|g_t|$ can have infinite second moment.
 
-For the mathematical convention $m_t/\sqrt{v_t+\epsilon}$, assume
-$\epsilon/\sigma^2\to e\in[0,\infty)$ and $1+e$ is bounded away from zero.  Uniform denominator replacement, followed
-by the exact linear Gaussian EMA calculation, gives susceptibility
-$[\sigma\sqrt{1+e}]^{-1}(1+o(1))=\Theta(\sigma^{-1}\delta_1^0)$ and integrated covariance
-$\Gamma=\Theta(\delta_1^0)$: the numerator variance is $\Theta(\sigma^2\delta_1)$ and its correlation sum is
-$\Theta(\delta_1^{-1})$.  The named approximations are stationary initialization, weak-force linear response,
-uniform denominator replacement, and then the Gaussian EMA covariance sum.  The shipped transform uses
-$m_t/(\sqrt{v_t}+\epsilon)$ instead; its corresponding condition is $\epsilon/\sigma\to e$, with the same exponents.
-No fitted constant enters either statement.
-
-The separation is necessary.  If $\delta_2=1$ and $\epsilon=0$, then the denominator is $|g_t|$.  The component of
-$m_t$ independent of $g_t$ divided by $|g_t|$ has infinite second moment, so no finite integrated-covariance exponent
-exists.  Thus a second-moment clock much faster than the first, without damping at the innovation scale, is an explicit
-counterexample to extending the concentrated-denominator exponents.
-
-For the executed fixed-step Newton--Schulz map, write the Frobenius-normalised filtered matrix as $X$ and its odd
-quintic singular-value polynomial as $p$.  On any fixed matrix shape and compact spectral set
-$s_{\min}(X)\geq c>0$, $s_{\max}(X)\leq C$, provided $p'$ is bounded away from zero on $[c,C]$, the spectral-map
-derivative and its inverse are uniformly bounded.  Gaussian integration by parts then gives nonzero susceptibility
-of order $(\sigma\sqrt{\delta_1})^{-1}$, while geometric mixing gives integrated covariance of order
-$\delta_1^{-1}$, conditional on the stated non-cancellation of the force direction.  These are the sign-clock
-exponents.  No uniform claim is possible without spectral nondegeneracy: for
-$X_\delta=\operatorname{diag}(Z,\delta^q Z')$, the second output singular value is
-$p(\delta^q Z')=p'(0)\delta^q Z'+O(\delta^{3q})$; its variance acquires $\delta^{2q}$ and a force confined to that
-direction acquires $\delta^q$.  Hence arbitrary exponents can be introduced by a degenerating spectrum even though
-the same executed polynomial is used.
+No Muon response exponent is established. A proof for its executed Newton--Schulz spectral map must control the
+diagonal derivative coefficients $p'(s_i)$ and every divided difference associated with distinct or colliding
+singular values, and must separately state uniform spectral bounds, force-direction non-cancellation, and mixing.
+Scalar bounds on $p'$ alone do not imply those matrix-derivative hypotheses. Degenerating singular values remain a
+candidate obstruction. These Adam and Muon steps, followed by the functional limit, remain P0.11 work.
 
 ## Joint-transition compiler (external, gpt-pro 2026-10-15, unverified)
 External, unverified (gpt-pro 2026-10-15; raw text `external/2026-10-15e:staged/results/qC_batch_duration_theory.txt`). Details
