@@ -321,12 +321,7 @@ lemma deriv_support_pos_of_integral {φ' : ℝ → ℝ} {M : ℝ} (hφ'm : Measu
     simp [Function.mem_support]
   rwa [heq] at hs
 
-end TensorEngine.Programs.Training
-
-
 /-! ### Finite-step scalar reduction -/
-
-namespace TensorEngine.Programs.Training
 
 /-- For `B = d = 1`, unfold one `rsA` hidden-coordinate Adam step. -/
 private theorem rsA_scalar_step (φ φ' : ℝ → ℝ) (η ε β₁ β₂ x : ℝ) (t : ℕ)
@@ -344,17 +339,13 @@ private theorem rsA_scalar_step (φ φ' : ℝ → ℝ) (η ε β₁ β₂ x : �
             Real.sqrt (1 - β₂ ^ (t + 1)) + ε)) * x := by
   dsimp only
   simp only [rsA, hu, Fin.sum_univ_one, Fin.isValue, Nat.cast_one, Real.sqrt_one,
-    mul_one, div_one, sum_range_one]
+    mul_one, div_one, sum_range_one, Nat.add_zero, add_zero]
   constructor
   · ring
   constructor
   · congr 1
     ring
   · ring
-
-end TensorEngine.Programs.Training
-
-namespace TensorEngine.Programs.Training
 
 /-- For the scalar (`B = d = 1`) recursion, the first moment is the finite
 nonnegative-coefficient EMA of all realised scalar hidden gradients. -/
@@ -385,9 +376,8 @@ theorem rsA_scalar_first_moment (φ φ' : ℝ → ℝ) (η ε β₁ β₂ x : �
 executable Adam domain. -/
 theorem rsA_scalar_first_moment_coeff_nonneg {β₁ : ℝ} (hβ₁0 : 0 ≤ β₁)
     (hβ₁1 : β₁ < 1) (t s : ℕ) :
-    0 ≤ (1 - β₁) * β₁ ^ (t - 1 - s) := by
-  positivity
-
+    0 ≤ (1 - β₁) * β₁ ^ (t - 1 - s) :=
+  mul_nonneg (sub_nonneg.2 hβ₁1.le) (pow_nonneg hβ₁0 _)
 
 /-- For the scalar (`B = d = 1`) recursion, the squared square-root
 second-moment accumulator is the finite nonnegative-coefficient EMA of the
@@ -444,8 +434,8 @@ theorem rsA_scalar_second_moment_sqrt (φ φ' : ℝ → ℝ) (η ε β₁ β₂ 
 executable Adam domain. -/
 theorem rsA_scalar_second_moment_coeff_nonneg {β₂ : ℝ} (hβ₂0 : 0 < β₂)
     (hβ₂1 : β₂ < 1) (t s : ℕ) :
-    0 ≤ (1 - β₂) * β₂ ^ (t - 1 - s) := by
-  positivity
+    0 ≤ (1 - β₂) * β₂ ^ (t - 1 - s) :=
+  mul_nonneg (sub_nonneg.2 hβ₂1.le) (pow_nonneg hβ₂0.le _)
 
 /-- For `B = d = 1`, telescope the pre-activation increments through step `t`. -/
 private theorem rsA_scalar_preactivation_telescope (φ φ' : ℝ → ℝ) (η ε β₁ β₂ x : ℝ)
@@ -479,7 +469,7 @@ private theorem rsA_scalar_preactivation_telescope (φ φ' : ℝ → ℝ) (η ε
 
 /-- L1: on the executable Adam domain, the scalar pre-activation displacement
 is the sum of bias-corrected directions written entirely in finite gradient
-histories; both EMA coefficient families are nonnegative. -/
+histories; the bias corrections and the full denominators are positive. -/
 theorem rsA_scalar_preactivation (φ φ' : ℝ → ℝ) (η ε β₁ β₂ x : ℝ)
     (hβ₁0 : 0 ≤ β₁) (hβ₁1 : β₁ < 1) (hβ₂0 : 0 < β₂) (hβ₂1 : β₂ < 1)
     (hε : 0 < ε) (t : ℕ) (θ : ℕ → ℝ) (r : Fin 2 → ℝ) :
@@ -496,9 +486,8 @@ theorem rsA_scalar_preactivation (φ φ' : ℝ → ℝ) (η ε β₁ β₂ x : �
               (θ s * (rsA φ φ' η ε β₁ β₂ 1 ξ s θ r).v *
                 φ' (hu (rsA φ φ' η ε β₁ β₂ 1 ξ s θ r).u (ξ 0)) * x) ^ 2) /
           Real.sqrt (1 - β₂ ^ (q + 1)) + ε)) * x ∧
-      (∀ q s, 0 ≤ (1 - β₁) * β₁ ^ (q - s)) ∧
-      (∀ q s, 0 ≤ (1 - β₂) * β₂ ^ (q - s)) ∧
-      ∀ q < t,
+      -- the denominators here are those of the first conjunct, i.e. the executed ones
+      ∀ q,
         0 < 1 - β₁ ^ (q + 1) ∧
         0 < Real.sqrt (1 - β₂ ^ (q + 1)) ∧
         0 < Real.sqrt (∑ s ∈ Finset.range (q + 1),
@@ -514,9 +503,7 @@ theorem rsA_scalar_preactivation (φ φ' : ℝ → ℝ) (η ε β₁ β₂ x : �
     rw [rsA_scalar_first_moment φ φ' η ε β₁ β₂ x (q + 1) θ r,
       rsA_scalar_second_moment_sqrt φ φ' η ε β₁ β₂ x hβ₂0 hβ₂1 (q + 1) θ r]
     simp only [Nat.add_sub_cancel]
-  · refine ⟨fun q s => rsA_scalar_first_moment_coeff_nonneg hβ₁0 hβ₁1 (q + 1) s,
-      fun q s => rsA_scalar_second_moment_coeff_nonneg hβ₂0 hβ₂1 (q + 1) s, ?_⟩
-    intro q _hq
+  · intro q
     have hβ₁pow : β₁ ^ (q + 1) < 1 :=
       pow_lt_one₀ hβ₁0 hβ₁1 (Nat.succ_ne_zero q)
     have hβ₂pow : β₂ ^ (q + 1) < 1 :=
@@ -524,11 +511,6 @@ theorem rsA_scalar_preactivation (φ φ' : ℝ → ℝ) (η ε β₁ β₂ x : �
     have hsqrt : 0 < Real.sqrt (1 - β₂ ^ (q + 1)) :=
       Real.sqrt_pos.2 (sub_pos.2 hβ₂pow)
     refine ⟨sub_pos.2 hβ₁pow, hsqrt, ?_⟩
-    have hhistory : 0 ≤ Real.sqrt (∑ s ∈ Finset.range (q + 1),
-        (1 - β₂) * β₂ ^ (q - s) *
-          (θ s * (rsA φ φ' η ε β₁ β₂ 1 (fun _ _ => x) s θ r).v *
-            φ' (hu (rsA φ φ' η ε β₁ β₂ 1 (fun _ _ => x) s θ r).u
-              ((fun _ _ => x) 0)) * x) ^ 2) := Real.sqrt_nonneg _
-    exact add_pos_of_nonneg_of_pos (div_nonneg hhistory hsqrt.le) hε
+    exact add_pos_of_nonneg_of_pos (div_nonneg (Real.sqrt_nonneg _) hsqrt.le) hε
 
 end TensorEngine.Programs.Training

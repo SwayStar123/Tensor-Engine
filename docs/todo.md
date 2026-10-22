@@ -699,11 +699,15 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     6. **Adam feature learning (formalization).** The exact `B = d = 1` first- and second-moment histories of `rsA`
        are unrolled as finite sums with nonnegative coefficients. L1 substitutes those histories into every
        telescoped direction and proves the executed bias-correction and update denominators positive. Parked 2026-10-22
-       after four gpt-6-astra rounds. Exact next step: prove the finite-step drift bound (L2). Then prove the large-tail
-       momentum bound (L3), positive-Gaussian-measure box event (L4), and moving-event theorem with
-       ReLU/GELU/SiLU corollaries for every fixed `t >= 1`. The `b1 = 0` zero-gradient case needs a separate statement.
-       The external route remains unverified (`docs/research/adam_feature_learning.md`); no uniform-in-time floor is
-       claimed.
+       after gpt-6-astra rounds. Exact next step: prove the finite-step drift bound (L2). Then prove the large-tail
+       momentum bound (L3: η Σ_(r<t) β₁^(t−r) λ_r p_r²/d_r ≥ η β₁^(t−1)|θ_0|), positive-Gaussian-measure box event
+       (L4), and moving-event theorem with ReLU/GELU/SiLU corollaries for every fixed `t >= 1`. The `b1 = 0`
+       zero-gradient case needs a separate statement. The external route remains unverified
+       (`docs/research/adam_feature_learning.md`); an external flat-loss Gaussian two-layer example has E_t > 0 but
+       E_t/E_1 → 0, so no uniform-in-time floor holds without a coercivity or persistent-innovation condition, and TP
+       IVb's false Lemma 3.1.5 / GELU-incompatible Assumption 2.8.2 cannot supply it (`docs/papers/tp4b.md` 9a).
+       Six-input batch counterexample: prove the conjectured population cancellation as an exact every-step
+       width-limit invariant; the finite-width regression reports only fitted slopes.
     - **Post-filter SDE transfer validation.** Validate a justified transfer null for fixed β at the operating point, with held-out power controls (a held-out fixed-β batch check exceeded the current regression tolerance:
       noise or a real failure of the rule; settle which).
     Done in a separate session (2026-10-06; findings): the weight-decay equilibrium under momentum (claim part (d), the
