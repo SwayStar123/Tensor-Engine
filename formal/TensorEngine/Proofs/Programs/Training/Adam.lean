@@ -322,3 +322,37 @@ lemma deriv_support_pos_of_integral {φ' : ℝ → ℝ} {M : ℝ} (hφ'm : Measu
   rwa [heq] at hs
 
 end TensorEngine.Programs.Training
+
+
+/-! ### Finite-step scalar reduction -/
+
+namespace TensorEngine.Programs.Training
+
+/-- The `B = d = 1` row recursion is scalar Adam on
+`H_t = θ_t v_t φ'(Z_t)`, multiplied by the sole input coordinate.  The three
+conjuncts expose the first moment, squared second moment, and pre-activation
+increment respectively. -/
+theorem rsA_scalar_step (φ φ' : ℝ → ℝ) (η ε β₁ β₂ x : ℝ) (t : ℕ)
+    (θ : ℕ → ℝ) (r : Fin 2 → ℝ) :
+    let ξ : ℕ → Fin 1 → ℝ := fun _ _ => x
+    let S := rsA φ φ' η ε β₁ β₂ 1 ξ t θ r
+    let S' := rsA φ φ' η ε β₁ β₂ 1 ξ (t + 1) θ r
+    let Z := hu S.u (ξ 0)
+    let H := θ t * S.v * φ' Z
+    S'.m 0 = β₁ * S.m 0 + (1 - β₁) * (H * x) ∧
+      S'.N 0 = Real.sqrt (β₂ * S.N 0 ^ 2 + (1 - β₂) * (H * x) ^ 2) ∧
+      hu S'.u (ξ 0) - Z =
+        -η * (((β₁ * S.m 0 + (1 - β₁) * (H * x)) / (1 - β₁ ^ (t + 1))) /
+          (Real.sqrt (β₂ * S.N 0 ^ 2 + (1 - β₂) * (H * x) ^ 2) /
+            Real.sqrt (1 - β₂ ^ (t + 1)) + ε)) * x := by
+  dsimp only
+  simp only [rsA, hu, Fin.sum_univ_one, Fin.isValue, Nat.cast_one, Real.sqrt_one,
+    mul_one, div_one, sum_range_one]
+  constructor
+  · ring
+  constructor
+  · congr 1
+    ring
+  · ring
+
+end TensorEngine.Programs.Training
