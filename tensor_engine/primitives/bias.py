@@ -14,6 +14,7 @@ from .base import ALL, POSITION, SHIFTS, Primitive, passes
 class Bias(Primitive):
     kind = "bias"
     equivariant = True
+    affine = True
 
     claims = ("ADD_FORWARD", "ADD_BOUND", "ADD_BACKWARD", "BROADCAST_BACKWARD_SUM")
 
@@ -120,9 +121,10 @@ class Bias(Primitive):
     def first_step(self, op, xs, y, sc):
         from ..step_constants import Column, GradientLaw, Stat, StepRule
         ctx, p = sc.ctx, op.param
-        ones = Stat(1.0, 1.0, 1.0, 1.0, 1.0, sc.constant_uses())
+        positions = xs[0].positions
+        ones = Stat(1.0, 1.0, 1.0, 1.0, 1.0, sc.constant_uses(positions), positions=positions)
         rows = ctx.numel(p.shape)
-        uses = sc.uses(op) * ctx.numel(op.output.dims) / rows       # the bias sums its gradient over its copies too
+        uses = sc.uses(op, xs[0]) * ctx.numel(op.output.dims) / rows
 
         def gradient(g):                                            # claims.BROADCAST_BACKWARD_SUM, x = 1
             return GradientLaw(rows, (Column(1, uses, uses ** 0.5),), ctx.multiplier(op), g, uses, False, ones,

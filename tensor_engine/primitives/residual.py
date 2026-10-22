@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from .. import provenance, rules
 from ..assumptions import DEPTH_COHERENCE, NORMALIZED_STREAM_TRANSPORT, NORM_EPS_DOMINANCE, Coherence, Stated
-from ..capture import Law, factor_scale, join_scaled
+from ..capture import Law, factor_scale, join, join_scaled, leading_indices, renormalized
 from ..claims import (ADD_BACKWARD, GAIN_PARAM_GRADIENT, NORMALIZED_RESIDUAL_BACKWARD, NORMALIZED_RESIDUAL_FORWARD,
                       RESIDUAL_BACKWARD, RESIDUAL_DEPTH_BOUND, RESIDUAL_FORWARD)
 from ..exponents import ONE, Mono, mono_max
@@ -24,12 +24,31 @@ def _normalized(op) -> bool:
 class Residual(Primitive):
     kind = "residual"
     equivariant = True
+    constant_param = True                   # starts at ones
     stream_role = "update"
 
     claims = ("RESIDUAL_FORWARD", "RESIDUAL_DEPTH_BOUND", "RESIDUAL_BACKWARD", "NORMALIZED_RESIDUAL_FORWARD",
               "NORMALIZED_RESIDUAL_BACKWARD", "ADD_BACKWARD", "GAIN_PARAM_GRADIENT")
 
     builders = ("residual",)
+
+    def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
+        """An ordinary residual has a constant linear VJP; normalized residuals need their own Jacobian rule."""
+        if _normalized(op):
+            return super().copy_backward(op, xs, g, p, factor, a, numeric_scales, sym)
+        grads = rules.backward(op, xs, g, p, factor, a)
+        centered = [{} for _ in op.inputs]
+        for axis in sym.out_axes:
+            part = sym.centered.get(axis)
+            passed = None if part is None else rules.backward(op, xs, part, p, factor, a)
+            for i in range(len(op.inputs)):
+                if axis in sym.axes[i]:
+                    centered[i][axis] = None if passed is None else passed[i]
+        for i in range(len(op.inputs)):
+            for axis in sym.axes[i] - sym.out_axes:
+                centered[i][axis] = grads[i]
+        return grads, centered
+
     @staticmethod
     def residual(graph: Graph, stream: Tensor, branch: Tensor, name: str, scale: Mono | None = None,
                  free_axes: tuple[str, ...] | None = None, normalized: str | None = None) -> Tensor:
@@ -62,14 +81,33 @@ class Residual(Primitive):
 
     def capture_law(self, op, laws, scales):
         if _normalized(op):
-            return Law.UNKNOWN
+            difference = join(laws[1], laws[0])
+            write = self.capture_write_scale(op, scales)
+            before_norm = join_scaled([laws[0], difference], [scales[op.inputs[0].name], write])
+            return renormalized(before_norm)
         exponents = [scales[op.inputs[0].name], scales[op.inputs[1].name] + factor_scale(scales, op)]
         return join_scaled(laws, exponents)
 
     def capture_write_scale(self, op, scales):
         if _normalized(op):
-            return scales[op.output.name]
+            params = getattr(scales, "params", None)
+            if params is None or op.param.name not in params:
+                raise ValueError(f"{op.output.name}: capture-law propagation needs the derived scale of {op.param.name}")
+            difference = scales[op.inputs[0].name].max(scales[op.inputs[1].name])
+            return difference + factor_scale(scales, op) + params[op.param.name]
         return scales[op.inputs[1].name] + factor_scale(scales, op)
+
+    def capture_inputs(self, op, laws, scales):
+        if _normalized(op):
+            return (0, 1)
+        exponents = [scales[op.inputs[0].name], scales[op.inputs[1].name] + factor_scale(scales, op)]
+        return leading_indices(exponents)
+
+    def capture_write_law(self, op, laws, scales):
+        return join(laws[1], laws[0]) if _normalized(op) else laws[1]
+
+    def capture_write_inputs(self, op, laws, scales):
+        return (0, 1) if _normalized(op) else (1,)
 
     def eps_moment(self, op, ins):
         return ins[0] * 2 if _normalized(op) else None      # the renormalisation divides by sqrt(ms + eps)

@@ -78,18 +78,24 @@ BRIDGE_TEXT = {
 
 # These are review decisions, not suppressions: flags remain visible with why no engine bridge should be invented.
 INTENTIONAL_RULE_GAPS = {
+    "feature_reduce": "a fixed-count linear reduction; CLT/LLN count factor, coordinate independence stated",
     "position_mean": "a fixed-count linear reduction; its exponent rule is the identity",
     "spatial_pool": "a fixed-count reduction; its exponent rule is the identity",
     "spatial_transform": ("fixed padding, cropping, and nearest-neighbour replication; its exponent rule follows "
                           "directly from fixed-count coordinate selection and constants"),
+    "unfold": "a fixed sliding-window gather; its exponent rule is the identity",
     "stop_gradient": "a structural gradient cut; its zero backward is definitional and needs no asymptotic claim",
     "stream": "a structural source annotation; it performs no exponent computation to justify",
+    "zero": "an exact-zero tensor; every value, change and gradient is zero by definition, so there is no asymptotic claim",
 }
 
 # Audited dispositions keyed by assumption name; tests require complete coverage.
 ASSUMPTION_DISPOSITIONS = {
+    "centred fixed-memory response law": "conditional transfer regime — the degree-q fixed-memory response and matching laws are stated, not proved",
     "centred response with nonzero susceptibility": "conditional transfer regime — the transform's stationary response must react linearly to a weak force",
+    "hybrid two-moment limit": "conditional transfer regime — hybrid memory requires a joint limit of the fixed first-moment filter and the B/D second-moment clock",
     "fixed-memory stationary response": "conditional transfer regime — fixed-memory factors require a stationary averaged response and integrated covariance",
+    "feature-reduction coordinate independence": "conditional modelling assumption, not proved: init forward assumes independent coordinates (sqrt count), the update rule assumes trained changes add fully coherently (count); exercised by the width-scaling conformance case (tol 0.3, two documented slow-slope exceptions)",
     "first-moment forgetting condition": "conditional regime-change assumption — enough post-transition relaxation is required to erase the old first moment",
     "LayerNorm iid coordinates": "conditional modelling assumption: LayerNorm's centring correction assumes iid zero-mean coordinates; moment propagation remains open (P0.10.1)",
     "Simple GIA Check": "conditional modelling assumption — gradient independence depends on the program's weight-reuse pattern",
@@ -102,39 +108,42 @@ ASSUMPTION_DISPOSITIONS = {
     "bounded radial share": "conditional modelling assumption — the radial component depends on the current input and update",
     "bounded sinkhorn logits": "conditional modelling assumption — bounded logits are a numerical regime, not a consequence of the graph",
     "clip_as_multiplier": "conditional modelling assumption — clipping is linear only while its data-dependent factor is treated as fixed",
+    "copy deviation": "conditional modelling assumption — the deviation from copies is read to first order, with copy axes matched by name",
     "coefficient-gradient independence": "conditional modelling assumption — learned mixing coefficients can correlate with their gradients",
     "conditionally Gaussian update coherence": "conditional modelling assumption — covariance predicts a normalised update response only under the stated conditional input law",
     "damping_above_roundoff": "conditional modelling assumption — floating-point roundoff and damping are executor choices",
     "depth coherence policy": "conditional modelling assumption — the descent pairing after step one and a Theta(1) stream gradient along training are not derived; whole-channel readings await a provenance split",
-    "distinct streams": "conditional modelling assumption — stream correlations depend on the data and trained weights",
     "effective memory": "conditional modelling assumption — the scan's memory length depends on its gates and input sequence",
+    "fixed-size Sinkhorn defect sensitivity": "conditional modelling assumption — the matrix size must be constant along every declared scaling axis for the finite-difference bound to absorb size factors",
     "first-order change": "conditional modelling assumption — neglecting higher-order update products requires a small-step regime",
     "flat_gradient_spectrum": "conditional modelling assumption — gradient singular values depend on data and training state",
     "fresh masks": "conditional modelling assumption — mask resampling is an executor/data-stream choice",
     "gaussian_rotated_gradient": "conditional modelling assumption — Gaussianity after rotation is a distributional approximation",
     "gradient independence": "conditional modelling assumption — activation and backward-gradient independence is data- and state-dependent",
+    "joint capture independence": "conditional modelling assumption — data-dependent weights, selections and product factors can correlate with the values they act on",
     "integrable normalised read": "conditional modelling assumption — inverse normalisers can have non-integrable tails under some input laws",
     "iso-horizon training dynamics": "conditional modelling assumption — changing TPP can change the finite-horizon loss trajectory rather than preserve SDE-time dynamics",
     "linearised logarithmic onset": "conditional modelling approximation — the near-saddle growth factor and linear regime are not derived",
     "mask-independent gradient": "conditional modelling assumption — the output gradient depends on the current mask through downstream computation",
     "mixing independent of the writes": "conditional modelling assumption — learned mixing can correlate with the values it combines",
-    "negligible sinkhorn eps": "conditional modelling assumption — whether epsilon dominates is set by numerical scale",
     "non-lazy tensors": "solver obligation checked post-solve at tensor_engine/solve.py:189 via Derivation.lazy",
-    "nondegenerate reads": "solver obligation checked post-solve at tensor_engine/desiderata.py:60 via Derivation.degenerate",
+    "nondegenerate reads": "solver obligation checked post-solve at tensor_engine/desiderata.py:80 via Derivation.regimes",
     "normalised-stream transport": "unproved transport hypothesis — intentionally unconnected: depth accumulation through repeated normalised retractions is not derived",
     "norm eps dominance": "conditional modelling assumption — the input mean square need not dominate the executor epsilon",
     "orthogonal input-covariance capture": "conditional modelling assumption — the update need not capture a Θ(1) share of the evaluated input covariance",
     "own-frame gap": "conditional modelling assumption — the conditioning of the update's own inputs depends on the batch and the weights",
     "dictionary frame gap": "conditional modelling assumption — the dictionary's Gram gap at the parameter's input depends on the data and the weights",
-    "joint mean-gradient witness": "conditional modelling assumption — the backward signal can cancel along the input's shared mean",
+    "gradient mean share": "conditional modelling assumption — the input mean-energy bound, cotangent share and centred-cross-term remainder bound are data-dependent",
     "key-contrast witness": "conditional modelling assumption — per-position factors need not vary the shared mean's projection",
     "diffuse input law": "conditional modelling assumption — the population input covariance off its structural frames need not be spread",
     "row-space share": "conditional modelling assumption — a fixed-fraction row space can miss a concentrated input law",
     "momentum frame ledger": "conditional modelling assumption — the input drift per step against the gradient is a constant-level condition",
-    "depth cone": "conditional modelling assumption — depth-uniform residual support, conditioning and transport of the first-update tangents are not derived; momentum can cancel the cone",
+    "depth residual-support share": "conditional modelling assumption — the residual-tangent projection and its depth-uniform positive share are not derived",
+    "depth cone geometry": "conditional modelling assumption — conditioning, comparable size, transport and momentum preservation are not derived",
     "orthogonal saturated Newton-Schulz branch": "conditional modelling assumption — a fixed-step quintic is linear on singular directions below its crossover",
     "orthogonal mixed terms": "conditional modelling assumption — cross-term cancellation depends on the joint input law",
     "orthogonal_flat_spectrum": "conditional modelling assumption — an orthogonalised update need not have a flat nonzero spectrum",
+    "positive sinkhorn epsilon transfer": "conditional modelling assumption — the epsilon * (composed depth) transfer is the numeric-scale record's choice, not derived beyond the mean-retention reading",
     "post-filter normalisation memory class": "conditional transfer regime — a post-filter normaliser's centred stationary response and integrated covariance are not derived",
     "query update as a readout": "conditional modelling assumption — query updates behave as readouts only under the stated dependence structure",
     "scan gradient independence": "conditional modelling assumption — scan states and their backward signals can correlate after training",
@@ -152,7 +161,6 @@ ASSUMPTION_DISPOSITIONS = {
     "uncorrelated scores": "conditional modelling assumption — recurrent scan scores can correlate across time",
     "uncorrelated selected members": "conditional modelling assumption — router selection can choose correlated experts",
     "vanishing Z-dot": "conditional modelling assumption — the relevant Tensor Programs derivative coefficient need not vanish",
-    "weak-force hybrid limit": "conditional transfer regime — hybrid memory requires weak force and a scaled second-moment relaxation limit",
 }
 
 RESEARCH_AREA_REASONS = {
@@ -190,6 +198,7 @@ RESEARCH_AREA_REASONS = {
     "TrainedStack": "trained-stack theory, not a shipped rule",
     "AdamPositions": "effective-position research, not a shipped rule",
     "Blocks": "block Tensor Programs research, not a shipped rule",
+    "PostFilter": "post-filter clock research, not yet consumed by the engine (todo P0.11)",
 }
 
 

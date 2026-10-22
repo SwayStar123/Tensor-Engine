@@ -32,8 +32,10 @@ engine's SDE factors fix noise and memory clocks but not the rescaled force (fin
   post-transition relaxation times κ1 Δs ≳ ½ log D + log(|m0|/σ); with κ1 Δs fixed, a drift-then-noise run cannot be
   treated as two independent regimes (nor without a state reset).
 - **Weight decay:** a fixed retention clock T η_peak λ ∫ρ gives λ ∝ 1/(T η_peak) (algebraic matching, not
-  optimality). Compare [Power Lines](../papers/power_lines.md): its one-epoch LLM fit τ_opt ∝ TPP^−0.527 implies
-  λ_opt ∝ η^−1 D^−0.473 at fixed N, B (derived here, not printed).
+  optimality). The external, unverified `external/2026-10-16b:staged/results/qJ_decay_horizon.txt` says this is
+  final-loss optimal only at α = min(β0, 2), where α = (q − 1)/p and β0 = (s − 1)/p (q = 2p + 1 for a smooth target);
+  otherwise exposure grows as log D or decays as D^−c. It also says joint η/λ optimisation cannot yield Power Lines'
+  polynomial horizon, while fixed-η fits can; Power Lines fits λ at a per-model lr.
 - **Duration exponent (P1.7):** for a frozen-denominator short-memory quadratic with residual-weighted spectrum
   μ([0, x]) ~ M x^q and schedule endpoint ρ(1 − u) ~ k u^r, η*_T ∝ T^−p with p = (q(r + 1) − r)/(q(r + 1) + 1):
   constant lr p = q/(q + 1), cosine-to-zero p = (3q − 2)/(3q + 1). The measured 0.36 corresponds to q = 9/16
@@ -58,8 +60,9 @@ Theorem 4's bounds, the spectral exponents and the C1 exponents checked here; pr
   κ1 ~ log D flushes inherited momentum over a fixed interval but changes the limit (κ → ∞ turns momentum into SGD
   diffusion) and is not a reset; a drifting mean G ∝ D^−γs leaves m/G → c/(c − γ). Switching an exponent at a
   threshold does not give whole-trajectory matching.
-- **Memory class decides the rule.** Fixed β: the drift is the stationary update law E[m/(√v + ε)], not set by G, Σ;
-  at (β1, β2, ε) = (0.9, 0.95, 0.1) a zero-mean, variance-2 asymmetric token law gives a strictly negative mean update
+- **Memory class decides the rule.** Fixed β: the drift is the stationary update law E[m/(√v + ε)], not set by G, Σ
+  (the engine's m = A + (q − 1)b, Γ = 2qb and 2m − Γ = h are stated, unproved laws; it checks only their exponent
+  algebra); at (β1, β2, ε) = (0.9, 0.95, 0.1) a zero-mean, variance-2 asymmetric token law gives a strictly negative mean update
   (proved bounds [−0.0285, −0.0039]) while a symmetric law with equal moments gives 0. So fixed-β weak-force scaling
   needs a centred stationary response with nonzero susceptibility J as a stated assumption (for fixed-β Adam;
   the sign of a Rademacher gradient has J = 0, so sign-like updates need a different limit). **Hybrid (β1 fixed, β2 = e^{−κ2 B/D}, η ∝ √(B/D), ε ∝ B^−½, λ ∝ √(B/D)):** a G, Σ-determined diffusion
@@ -306,32 +309,35 @@ convention, b_{0,B} the stationary mean update at zero force, J its force respon
   (1 − ηλ)θ). A changing e needs J/√Γ fixed, which need not hold; ε-dominated (fixed raw ε) gives η ∝ B/√D.
 - **Diagnostic:** split a batch into two independent halves with gradients g1, g2, set m = (g1+g2)/2, d = (g1−g2)/2,
   s_B = σ/√B, and take m′ from an independent second batch at the same parameters; then E[d²(m − m′)]/s_B³ = κ3/√B
-  estimates the skew (d alone is symmetric). Certifying the weak force at scale s_B √h needs ~D/B independent batches,
-  which the source shows is unavoidable (Gaussian mean testing).
+  estimates the skew (d alone is symmetric). For iid token gradients, the raw third cumulant is proportional to B^−2,
+  and normalising by s_B³ gives the B^−1/2 standardised-skew decay. Certifying the weak force at scale s_B √h needs
+  ~D/B independent batches, which the source shows is unavoidable (Gaussian mean testing).
 
 ## Open
 
-- The engine's current memory classes: Adam (damped) is slow (1 − β ∝ B/D, with the moment-history obligations
-  above); transforms normalised after their momentum filter (Muon, Lion, sign) declare fixed or horizon memory
-  (`POST_FILTER_NORMALISATION_MEMORY`), so their batch / duration factors need each transform's own stationary
-  averaged response and integrated covariance. Hybrid (β1 fixed, 1 − β2 ∝ B/D) is an Adam
-  alternative needing only the weak force.
+- The engine derives one rule from each parameter update's resolved transform and manifold data. Adam is slow by
+  default; hybrid memory (β1 fixed, 1 − β2 ∝ B/D) is conditional on its stated joint limit in every regime.
+  Fixed-memory Muon, Lion and sign remain underived unless the transform declares a centred response or the user
+  states stationary mean-response and integrated-covariance scalings.
 - Whether the drift-regime rule improves transfer on the shipped path; what explains γ ≈ 0.36 (measure the
   residual-weighted spectrum exponent q; check whether β was held fixed).
 
 ## Follow-up: memory class and output scale
 
 The clock rule is per parameter group and includes a declared transform memory class. **Slow** memory scales both
-`1 - beta1` and `1 - beta2` as `B/D`. **Hybrid** memory fixes beta1 and scales only `1 - beta2`; in the weak-force
-regime Theorem 5 gives lr and coupled decay proportional to `sqrt(B/D)` and epsilon proportional to `B^-1/2` from
-the force and covariance alone. **Fixed** memory fixes both betas. Its same weak-force factors additionally assume a
-stationary update offset of `O(sqrt(B/D))`, or `o(sqrt(B/D))` for the centred limit, together with nonzero
+`1 - beta1` and `1 - beta2` as `B/D`. **Hybrid** memory fixes beta1 and scales only `1 - beta2`; its two-moment rule
+applies in every derived regime conditional on the stated joint limit. **Fixed** memory fixes both betas. Its factors
+assume a stationary update offset of `O(sqrt(B/D))`, or `o(sqrt(B/D))` for the centred limit, together with nonzero
 susceptibility and an integrated covariance; non-weak-force factors are undetermined unless that response is supplied.
+The centred response must also hold locally at force scale `D^-1/2`: despite the CLT, lattice noise (for example,
+`+/-1` tokens with odd `B`) has zero susceptibility when `B/sqrt(D) -> 0`.
 For a scalar sign or Lion response, a distribution-free sufficient condition for bias at most `eps_bias` is
 `2 rho3 tau_w sqrt(D) / B <= eps_bias`, where `rho3` is the standardised third absolute moment and
 `tau_w = S3 / S2^(3/2)` is computed from the transform's actual momentum-filter weights. Muon's filter is its
 Nesterov input, and Lion's two coefficients do not reduce to a plain EMA. Matrix-valued Muon additionally requires
-control of joint third cumulants. These are stated conditions, not quantities inferred from training data.
+control of joint third cumulants. These are stated conditions, not quantities inferred from training data. The scalar
+inequality is checked only where executed betas and both `rho3` and `eps_bias` are available; otherwise it is reported
+as unchecked.
 
 For slow memory, each transform declares its output homogeneity `u_D` in the moment scales and the rule is
 `lr = c h / u_D`, `weight_decay = l u_D`: an EMA has `u_D = a`, Adam has `u_D = a/b`, and a slow polar/sign transform
@@ -340,6 +346,14 @@ stationary averaged response and integrated covariance; Adam's centred response 
 have zero susceptibility in the Rademacher example. Lion's direct-gradient weight, rotating frames and sphere
 retraction terms remain undetermined where that response is not stated.
 
+## External two-moment comparison (2026-10-15, unverified)
+
+Raw source `external/2026-10-15e:staged/results/qC_batch_duration_theory.txt`, section 3. The engine matches Adam's
+`lr = c h b/a`, `eps = e b`, fixed-memory normaliser `sqrt(h)`, horizon-memory normaliser `h`, and decoupled decay
+`lambda ~ h/lr`; Lion needs joint, not marginal, covariance data and therefore remains underived.
+Not implemented: sub-horizon memory (`delta -> 0`, `h/delta -> 0`, `lr ~ sqrt(h delta)`), longer-than-horizon memory,
+and gradient-coupled L2 decay.
+
 ## The 0.36 duration exponent: third follow-up (external, gpt-pro 2026-10-15, unverified)
 Raw text `external/2026-10-15c:staged/results/q6_duration_exponent.txt` (hypotheses and discriminating measurements
 there). It re-derives the cooldown formula above and adds two candidates: fast-mixing executed-update mean and
@@ -347,6 +361,59 @@ integrated-covariance scaling ($D^{-0.64}$ and $D^{-0.28}$), or a second moment 
 gradient energy under a horizon-long $\beta_2$ with a fast $\beta_1$ ($\gamma=1-\nu/2$ for $\mathbb Eg^2\propto s^{-\nu}$,
 $1<\nu<2$). Mixing the $D^{-1}$ and $D^{-1/2}$ rules, or a growing raw noise scale under well-tracked Adam, cannot give
 an exponent below ½.
+
+## Joint post-filter lr / memory clock (conditional algebra, 2026-10-15)
+
+Write $h=B/D$, where $B$ is batch size and $D$ is duration, and let $1-\mu\asymp h^\kappa$ with
+$0\leq\kappa\leq1$, where $\mu$ is filter momentum.  Let $m$ and $g$ be the assumed exponents of the
+mean response and integrated covariance, and let $\eta$ be the learning-rate exponent.
+
+**Proved.** `post_filter_moments_identity_holds` gives the complete filter-tap power sums $S_2,S_3,S_4$ and,
+for positive $B$, positivity and denominator-cleared relations for $\tau_w=S_3/S_2^{3/2}$ and
+$N_{\rm cov}=B S_2^2/S_4$. `post_filter_sign_response_identity_holds` proves the derivative of the analytic
+Gaussian-CDF response and proves that the explicit two-point sign average is zero on $|f|<s$ and has derivative
+zero at the origin. It does not identify the Gaussian expression with a probability-law expectation.
+
+**Algebraic consequence.** Conditional on $m=(1-\kappa)/2$ and $g=-\kappa$,
+`post_filter_joint_clock_algebra_identity_holds` substitutes these values into
+$\eta+m-1=0$ and $2\eta+g-1=0$. It gives $\eta=(1+\kappa)/2$, coupled-decay exponent
+$(1-\kappa)/2$. It makes no claim about decoupled decay. A result there would need to analyse the product of
+$\theta^+=(1-c h^{d_d}\rho)\theta$ over $D=B/h$ updates under explicit assumptions on $c$ and the schedule mass;
+that limit theorem remains open. More generally,
+`post_filter_response_exponent_algebra_identity_holds` proves the same matching arithmetic from $2m-g=1$.
+
+**Conjecture.** An executed nonlinear degree-zero post-filter normaliser has the response exponents above. The
+fast-mixing diffusion for $\kappa<1$, integrated-OU endpoint for $\kappa=1$, sufficient offset and skew
+conditions, and nonlinear homogenisation corrector are also conjectural. The formal results do not prove nonlinear
+response scaling, homogenisation, the endpoint limit, or the corrector.
+
+### Scalar Gaussian sign case (proved, 2026-10-22)
+
+Let $\xi_j$ be independent $N(0,\sigma^2)$ variables, $\delta=1-\beta$, and let the stationary EMA be
+$X_t=\delta\sum_{j\geq0}\beta^j(f+\xi_{t-j})$. Thus $X_t\sim N(f,s_\delta^2)$ with
+$s_\delta^2=\sigma^2\delta/(2-\delta)$. For $Q(x)=\operatorname{sign}(x)$,
+$E Q(X_t)=2\Phi(f/s_\delta)-1$. Its derivative at zero is
+$\sqrt{2/\pi}/s_\delta=\Theta(\sigma^{-1}\delta^{-1/2})$. Under the weak-force law
+$f/\sigma=\Theta(h^{1/2})$ and $\delta=\Theta(h^\kappa)$, Taylor's theorem gives the mean-response exponent
+$m=(1-\kappa)/2$ when $0\leq\kappa<1$, precisely the regime where $|f|/s_\delta\to0$. At $\kappa=1$ the exact CDF
+expression is order one and generally nonlinear in the limiting ratio $f/s_\delta$; the Taylor asymptotic does not
+apply. For $\kappa>1$ the sign response saturates rather than following the displayed power law.
+
+At $f=0$, the Gaussian sign identity gives
+$\operatorname{Cov}(Q(X_0),Q(X_k))=(2/\pi)\arcsin(\beta^k)$. Hence the discrete integrated covariance is
+$\Gamma_\delta=1+(4/\pi)\sum_{k\geq1}\arcsin((1-\delta)^k)$. With
+$u=\delta k$, monotonicity and integrability of $a(u)=\arcsin(e^{-u})$ give the Riemann-sum limit
+$\delta\Gamma_\delta\to(4/\pi)\int_0^\infty a(u)\,du$; the integral is finite because
+$a(u)\leq(\pi/2)e^{-u}$ after splitting off a bounded neighbourhood of zero. Therefore the integrated-covariance
+exponent is $g=-\kappa$. These are exact consequences of the stated Gaussian innovation law, apart from the explicit
+weak-force and clock asymptotics; no fitted constant is used.
+
+Lean already checks the finite analytic CDF derivative in `post_filter_sign_response_identity_holds`. The covariance
+exponent additionally needs an infinite stationary Gaussian process, the Gaussian sign identity, and a Riemann-sum
+limit, so it is a written result rather than a finite claim about the shipped transform.
+
+Extending the result to RMS or Muon requires uniform susceptibility and covariance-kernel limits; until then, the
+engine must require validated response declarations.
 
 ## Joint-transition compiler (external, gpt-pro 2026-10-15, unverified)
 External, unverified (gpt-pro 2026-10-15; raw text `external/2026-10-15e:staged/results/qC_batch_duration_theory.txt`). Details

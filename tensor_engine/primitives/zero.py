@@ -1,0 +1,75 @@
+"""zero: an exact zero tensor with the shape and layout of an activation."""
+from __future__ import annotations
+
+from ..graph import Graph, Tensor
+from .base import Primitive
+
+
+class Zero(Primitive):
+    kind = "zero"
+    affine = True
+    builders = ("zero",)
+
+    @staticmethod
+    def zero(graph: Graph, x: Tensor, name: str | None = None) -> Tensor:
+        return graph._op(Zero.kind, (x,), x.dims, name or f"zero({x.name})")
+
+    def capture_law(self, op, laws, scales):
+        return laws[0]
+
+    def forward(self, op, xs, p, ctx):
+        # Exponents do not contain an additive zero; retain the source's finite upper bound while the exact-zero
+        # hooks below remove every value, change, and backward path.
+        return [xs[0]]
+
+    def delta(self, op, xs, dxs, p, ctx):
+        return []
+
+    def backward(self, op, xs, g, p, factor, a):
+        return []
+
+    def carried(self, op):
+        return ()
+
+    def own_through(self, op, ins, fwd, scales, ctx):
+        return None
+
+    def forward_zero(self, op, z, pz):
+        return True
+
+    def backward_zero(self, op, z, pz):
+        return [True], None
+
+    def changes(self, op, d, z0, z1, dp, pz0):
+        return False
+
+    def init_parity(self, op, xs, sweep):
+        return xs[0]
+
+    def run(self, op, xs, w, ctx):
+        return xs[0].new_zeros(xs[0].shape)
+
+    def predict(self, op, xs, ctx):
+        return 0.0, 0.0
+
+    def first_step(self, op, xs, y, sc):
+        from ..step_constants import Stat, StepRule
+        return StepRule(lambda g: (Stat(0.0),), abs_mean=0.0, kurt=0.0)
+
+    def limit(self, op, model, xs, layer, name):
+        from ..tp.series import Scalar
+        return model.tape.scale(xs[0], Scalar(0.0), name)
+
+    def conformance_case(self):
+        from ..validate import ConformanceCase
+        return ConformanceCase(conformance_graph, optimizers=("adam",),
+                               kwargs=(("base", {"in": 16, "width": 32, "out": 8}),
+                                       ("seq", 3), ("batch", 2)))
+
+
+def conformance_graph():
+    g = Graph()
+    width = g.dim("width", width=1)
+    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), width, "W_in")
+    g.loss(g.linear(g.add(h, g.zero(h, "zero"), "with_zero"), g.dim("out"), "W_out"))
+    return g

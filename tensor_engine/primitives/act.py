@@ -1,14 +1,16 @@
 """act: an elementwise nonlinearity phi(x), named by ``fn`` in the activation registry (`activations.py`)."""
 from __future__ import annotations
 
+from fractions import Fraction
+
 from .. import claims as all_claims
 from .. import provenance, rules
 from ..activations import ACTIVATIONS
 from ..capture import Law
 from ..claims import ACT_BACKWARD, ACT_LIPSCHITZ
-from ..exponents import ONE
+from ..exponents import ONE, mono_max
 from ..graph import Graph, Tensor
-from .base import Primitive
+from .base import Primitive, RegimeRead
 
 
 class Act(Primitive):
@@ -48,10 +50,11 @@ class Act(Primitive):
         return Law.MEAN if a.gaussian_mean_nonzero else Law.UNKNOWN
 
     # ----- theory --------------------------------------------------------------------------------------------------
+    def regime_reads(self, op):
+        return (RegimeRead(0, "input"),) if ACTIVATIONS[op.attrs["fn"]].scale == "bounded_input" else ()
+
     def forward(self, op, xs, p, ctx):
         activation = ACTIVATIONS[op.attrs["fn"]]
-        if activation.scale == "bounded_input":
-            rules._bounded(ctx, op, xs[0], "input")
         if activation.forward_claim is None:        # output ~ input (identity; sin at an O(1) input)
             return [xs[0]]
         # read at call time from the claims package, so a patched claim is seen
@@ -68,6 +71,27 @@ class Act(Primitive):
         own = ACTIVATIONS[op.attrs["fn"]].backward_claim
         return (ACT_BACKWARD if own is None else getattr(all_claims, own)).exponent(g=g)
 
+    def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
+        """First-order centering of ``phi'(x) g``: ``phi'(x) dg + phi''(x) dx g``."""
+
+        grads = rules.backward(op, xs, g, p, factor, a)
+        centered = [{}]
+        for axis in sym.axes[0]:
+            terms = []
+            part = sym.centered.get(axis)
+            if part is not None:
+                terms.extend(rules.backward(op, xs, part, p, factor, a))
+            dev = sym.devs[0].get(axis)
+            activation = ACTIVATIONS[op.attrs["fn"]]
+            if dev is not None and not activation.preserves_values:
+                # Smooth phi' varies linearly in dx/x.  At a kink, a fraction dx/x of entries cross it, so the
+                # RMS derivative difference is its square root (the input law has bounded density there).
+                relative = dev - xs[0]
+                power = Fraction(1, 2) if activation.breakpoints else Fraction(1)
+                terms.append(g + relative * power)
+            centered[0][axis] = mono_max(terms) if terms else None
+        return grads, centered
+
     def variant(self, op):
         return op.attrs["fn"]
 
@@ -76,6 +100,9 @@ class Act(Primitive):
 
     def value_preserving_inputs(self, op):
         return (0,) if ACTIVATIONS[op.attrs["fn"]].preserves_values else ()
+
+    def noncancelling(self, op):
+        return ACTIVATIONS[op.attrs["fn"]].strictly_positive
 
     def carried(self, op):
         return op.inputs

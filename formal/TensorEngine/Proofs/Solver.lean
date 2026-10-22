@@ -8,7 +8,7 @@
    Proofs/Solver/<Name>.lean by `python -m tensor_engine.claims.solver_certificates --write`, checked there
    by kernel evaluation), `Solver.<Name>.lex_max`: each of its lexicographic solves is a lexicographic
    maximum over the reals; `Solver.<Name>.unique`: per solve, which objectives are at their maximum alone
-   (order independent), which compete (a certified witness; some unbounded alone, a certified ray), and the
+   independently of other objectives, which compete (a certified witness; some unbounded alone, a certified ray), and the
    reported quantities' bounds on the lexicographic optimal face (`uniqueness_certificate_identity_holds`). -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Generated.Solver
@@ -677,7 +677,7 @@ theorem Solver.MlpPositionsAdam.lex_max : ∀ u ∈ Solver.MlpPositionsAdam.uniq
     Solver.LexMaxS u u.lp.pins u.lp.order (fun i => ((u.lp.at i : ℚ) : ℝ)) :=
   fun u hu => (uniqueness_certificate_identity_holds u (List.all_eq_true.mp Solver.MlpPositionsAdam.unique_checks u hu)).1
 
-theorem Solver.MlpPositionsAdam.envelopes_exact : ∀ e ∈ Solver.MlpPositionsAdam.envelopes, ∀ s ∈ e.samples,
+theorem Solver.MlpPositionsAdam.sampled_envelopes_match : ∀ e ∈ Solver.MlpPositionsAdam.envelopes, ∀ s ∈ e.samples,
     ∃ u ∈ Solver.MlpPositionsAdam.uniqueness, Solver.LexMaxS u u.lp.pins u.lp.order (fun i => ((u.lp.at i : ℚ) : ℝ)) ∧
       s.2.1 ∈ u.lp.order ∧ Solver.envValue e s.2.2 = u.lp.at s.2.1 :=
   fun e he => envelope_certificate_identity_holds _ e Solver.MlpPositionsAdam.unique_checks

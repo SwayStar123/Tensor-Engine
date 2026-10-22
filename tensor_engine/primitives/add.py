@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from .. import provenance, rules
-from ..capture import join_scaled
+from ..capture import join_scaled, leading_indices
 from ..claims import ADD_BACKWARD, ADD_BOUND, ADD_FORWARD
 from ..exponents import mono_max
 from ..graph import Graph, Tensor
@@ -12,6 +12,7 @@ from .base import SHIFTS, Primitive, mix, passes
 class Add(Primitive):
     kind = "add"
     equivariant = True
+    affine = True
     sums_operands = True
 
     claims = ("ADD_FORWARD", "ADD_BOUND", "ADD_BACKWARD")
@@ -25,6 +26,9 @@ class Add(Primitive):
 
     def capture_law(self, op, laws, scales):
         return join_scaled(laws, [scales[t.name] for t in op.inputs])
+
+    def capture_inputs(self, op, laws, scales):
+        return leading_indices([scales[t.name] for t in op.inputs])
 
     # ----- theory --------------------------------------------------------------------------------------------------
     def forward(self, op, xs, p, ctx):

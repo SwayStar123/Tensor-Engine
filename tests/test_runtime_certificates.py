@@ -4,7 +4,7 @@ from fractions import Fraction
 import pytest
 
 from tensor_engine import ADAM, Graph, Mono, derive, derive_for
-from tensor_engine.errors import DerivationError
+from tensor_engine.errors import DerivationError, ScaleTooComplex
 from tensor_engine.lp import Certificate, rational_point, verify
 import tensor_engine.solve as solver
 
@@ -92,45 +92,56 @@ def test_corrupted_returned_envelope_is_rejected(monkeypatch):
     original = solver._couplings
 
     def corrupt(*args, **kwargs):
-        envelopes, notes = original(*args, **kwargs)
+        envelopes, sampled, unchecked = original(*args, **kwargs)
         key = next(iter(envelopes))
-        envelope = envelopes[key]
-        envelopes[key] = type(envelope)(envelope.kind, tuple(term + solver.Mono.of(width=1)
-                                                              for term in envelope.terms))
-        return envelopes, notes
+        envelopes[key] = envelopes[key] + Mono.of(width=1)
+        return envelopes, sampled, unchecked
 
     monkeypatch.setattr(solver, "_couplings", corrupt)
-    with pytest.raises(DerivationError, match="envelope"):
+    with pytest.raises(DerivationError, match=r"sampled rule mu\[W_\w+\]: rendered"):
         derive_for(mlp_with_positions(), ADAM)
 
 
-def test_corrupted_gradient_envelope_is_rejected(monkeypatch):
-    original = solver._couplings
+def test_corrupted_returned_gradient_is_rejected(monkeypatch):
+    """The gradients are evaluated at the returned rules; one moved by a width factor no longer matches the gradient
+    the certified ray solves record."""
+    original = solver._at_returned_rules
 
-    def corrupt(*args, **kwargs):
-        envelopes, notes = original(*args, **kwargs)
-        key = next(key for key in envelopes if key[0] == "grad")
-        envelope = envelopes[key]
-        envelopes[key] = type(envelope)(envelope.kind, tuple(term + solver.Mono.of(width=1)
-                                                              for term in envelope.terms))
-        return envelopes, notes
+    def corrupt(graph, d):
+        d = original(graph, d)
+        d.params["W_in"].grad_out = d.params["W_in"].grad_out + Mono.of(width=1)
+        return d
 
-    monkeypatch.setattr(solver, "_couplings", corrupt)
-    with pytest.raises(DerivationError, match="envelope grad"):
+    monkeypatch.setattr(solver, "_at_returned_rules", corrupt)
+    with pytest.raises(DerivationError, match=r"returned gradient grad\[W_in\]"):
+        derive_for(mlp_with_positions(), ADAM)
+
+
+def test_returned_rule_evaluation_propagates_scale_complexity(monkeypatch):
+    original = solver._evaluated
+
+    def too_complex(graph, scales, assumptions, factors):
+        if any(getattr(scale.mu, "kind", None) for scale in scales.values() if scale.mu is not None):
+            raise ScaleTooComplex("probe limit")
+        return original(graph, scales, assumptions, factors)
+
+    monkeypatch.setattr(solver, "_evaluated", too_complex)
+    with pytest.raises(ScaleTooComplex, match=r"coupled rules mu\[W_h\].*probe limit"):
         derive_for(mlp_with_positions(), ADAM)
 
 
 def test_corrupted_gradient_evaluation_and_sample_are_rejected(monkeypatch):
-    original = solver._verify_returned_envelopes
+    original = solver._verify_gradients
 
     def corrupt(derivation, certificates):
-        certificate = next(c for c in certificates if c.samples)
-        name = next(iter(certificate.samples))
-        certificate.samples[name] += 1
-        certificate.sample_inputs[name][0] += 1
+        sampled = [c for c in certificates if c.samples and solver._reproduces(derivation, c)]
+        for certificate in sampled[:1]:          # the coupled pass's solves (the passes before it record none)
+            label = next(iter(certificate.samples))
+            certificate.samples[label] += 1
+            certificate.sample_inputs[label][0] += 1
         return original(derivation, certificates)
 
-    monkeypatch.setattr(solver, "_verify_returned_envelopes", corrupt)
+    monkeypatch.setattr(solver, "_verify_gradients", corrupt)
     with pytest.raises(DerivationError, match="gradient evaluation"):
         derive_for(mlp_with_positions(), ADAM)
 
@@ -157,34 +168,62 @@ def test_rational_point_reconstructs_fixed_and_free_coordinates():
 
 
 @pytest.mark.parametrize("corruption", [None, "sample", "inputs", "evaluation"])
-def test_search_gradient_envelopes_use_the_certified_result(corruption):
+def test_search_gradient_samples_use_the_certified_result(corruption):
+    """A search over stability case splits certifies a returned sampled rule and the gradient at it as a solve does."""
     from types import SimpleNamespace
-    from tensor_engine.exponents import Affine, Envelope, Var
+    from tensor_engine.exponents import Affine, Var
     from tensor_engine.desiderata import Desideratum
 
     variable = Var("mu", "weight")
     rows = [(Affine(Mono.of(width=-1), ((variable, Fraction(1)),)), "upper")]
     either = Desideratum("stability", (Affine.var(variable) - Mono.of(width=1),
                                        Affine.var(variable) - Mono.of(width=2)), "bounded")
-    evaluator = lambda name, point: point[0]
+    evaluator = lambda label, point: point[0]
     token = solver._gradient_evaluators.set({})
     try:
         certificate = solver._certify_branches(rows, [variable], [variable], "width", {},
-                                               (either,), {variable: Fraction(1)}, (("weight",), evaluator))
-        rule = SimpleNamespace(mu=Mono(), grad_out=Envelope("min", (Mono.of(width=1), Mono.of(width=1, depth=1))),
-                               activation=Mono())
-        derivation = SimpleNamespace(params={"weight": rule}, factors={})
+                                               (either,), {variable: Fraction(1)}, (("grad[weight]",), evaluator))
+        rule = SimpleNamespace(mu=Mono.of(width=1), grad=Mono.of(width=1))
+        derivation = SimpleNamespace(params={"weight": rule}, factors={}, coupled={"mu[weight]": "sampled"})
         assert verify(certificate) == [] and certificate.samples == {"grad[weight]": Fraction(1)}
         if corruption == "sample":
             certificate.samples["grad[weight]"] += 1
         elif corruption == "inputs":
             certificate.sample_inputs["grad[weight]"][0] += 1
         elif corruption == "evaluation":
-            solver._gradient_evaluators.get()[id(certificate)] = lambda name, point: point[0] + 1
+            solver._gradient_evaluators.get()[id(certificate)] = lambda label, point: point[0] + 1
+        solver._verify_sampled_rules(derivation, (certificate,))
         if corruption is None:
-            solver._verify_returned_envelopes(derivation, (certificate,))
+            solver._verify_gradients(derivation, (certificate,))
         else:
             with pytest.raises(DerivationError, match="gradient evaluation"):
-                solver._verify_returned_envelopes(derivation, (certificate,))
+                solver._verify_gradients(derivation, (certificate,))
+    finally:
+        solver._gradient_evaluators.reset(token)
+
+
+def test_each_sampled_rule_certificate_must_reproduce_all_returned_rules():
+    """Separate rays supporting two sampled variables cannot be combined into nonexistent joint coverage."""
+    from types import SimpleNamespace
+
+    rule_a = SimpleNamespace(mu=Mono.of(width=1), grad=Mono())
+    rule_b = SimpleNamespace(mu=Mono.of(depth=1), grad=Mono())
+    derivation = SimpleNamespace(params={"a": rule_a, "b": rule_b}, factors={},
+                                 coupled={"mu[a]": "sampled", "mu[b]": "sampled"})
+
+    def certificate(label, weights, point, order):
+        return SimpleNamespace(label=label, names=["mu[a]", "mu[b]"], weights=weights, point=point,
+                               order=order, samples={"grad[a]": Fraction(0)},
+                               sample_inputs={"grad[a]": {0: point[0], 1: point[1]}})
+
+    first = certificate("first", {"width": Fraction(1)}, [Fraction(1), Fraction(1)], [0])
+    second = certificate("second", {"depth": Fraction(1)}, [Fraction(1), Fraction(1)], [1])
+    unrelated = certificate("unrelated", {"width": Fraction(0)}, [Fraction(0), Fraction(0)], [])
+    token = solver._gradient_evaluators.set({id(c): lambda label, point: Fraction(0)
+                                             for c in (first, second, unrelated)})
+    try:
+        solver._verify_sampled_rules(derivation, (first, second, unrelated))
+        with pytest.raises(DerivationError, match="does not reproduce the full returned rule vector"):
+            solver._verify_gradients(derivation, (first, second, unrelated))
     finally:
         solver._gradient_evaluators.reset(token)

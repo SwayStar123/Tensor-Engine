@@ -26,7 +26,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 from fractions import Fraction
 
-from ..exponents import Envelope, Mono
 from ..onset import orders
 from ..primitives import of
 from . import BASE_EPS
@@ -59,14 +58,7 @@ class Row:
 
 
 def width_exp(m) -> Fraction | None:
-    if m is None:
-        return None
-    if isinstance(m, Mono):
-        return m.get("width")
-    if isinstance(m, Envelope):
-        exps = [t.get("width") for t in m.terms]
-        return min(exps) if m.kind == "min" else max(exps)
-    raise TypeError(m)
+    return None if m is None else m.get("width")
 
 
 UNPHYSICAL = 1e3        # an update coefficient beyond this is no step an Adam-like rule can take (`verdicts`)
@@ -282,10 +274,9 @@ def compare(graph, derivation, rules, optimizer, base: dict, tokens, targets, st
         out.append(Row("limit", "crossover", 0, None, None, 0.0, "agree",
                        f"the smallest reported regime crossover is beyond r ~ {trace.crossover:.0e}; norm radial terms "
                        "remain retained (`updates.take_unreached`)"))
-    if trace.fill:
-        out.append(Row("limit", "fill", 0, None, None, trace.fill, "agree",
-                       f"Gaussian bases span up to {trace.fill:.2f} of a side's particles: products carry an "
-                       "in-sample error that grows with it (`GaussianMatrix.fill`)"))
+    out.append(Row("limit", "fill", 0, None, None, trace.fill, "agree",
+                   f"Gaussian bases span up to {trace.fill:.2f} of a side's particles "
+                   "(`GaussianMatrix.fill`)"))
     if trace.saturated is not None:      # the engine's rules take the run out of the limit's domain: a finding
         out.append(Row("limit", "saturation", trace.saturated, None, None, 0.0, "LIMIT SATURATES: " + trace.issues[-1]))
     return out

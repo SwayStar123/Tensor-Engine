@@ -1,9 +1,9 @@
 /- The quantities of the trained attention block along a ray, and the prefix of its realisation bounded by them.
 
    `Par`: the deterministic parameters at each width N: the multipliers, the init scales s (the operator-norm constant of
-   an init matrix is 64 s²), the entry bounds of each matrix's step (a) and grown part (g) (for Adam: a = η_max·adamBound,
-   g = (t − 1)·η_max·adamBound, `abs_adamDir_le`), the gains' base bound γ and step bound, and the lower bounds xl, xlf of
-   the two norms' inputs at the base point.
+   an init matrix is 64 s²), the entry bounds of each matrix's step (a) and grown part (g) (for Adam:
+   a = ηm·adamCSMax and g = t·ηm·adamCSMax, by `abs_adamDir_le_cs`), the gains' base bound γ and step bound,
+   and the lower bounds xl, xlf of the two norms' inputs at the base point.
 
    `Cond p N I`: the deterministic conditions a realisation I satisfies on the trained theorems' event (operator norms of
    the init matrices, entry bounds of the steps and grown parts, gain bounds, the norms' inputs bounded below, the query

@@ -10,7 +10,7 @@ not.
 (0) Maximality. x* is the lexicographic maximum over S in the engine's order: one bound per objective, a proof tree
     (multipliers at the leaves, Farkas certificates at empty cases, a case split over a disjunction's alternatives).
 
-(a) Order independence. An objective is *determined* if it is at its maximum over S with only the pins fixed and every
+(a) Priority choices. An objective is *determined* if it is at its maximum over S with only the pins fixed and every
     other objective free: no priority order can give it a different value. Where an objective is not, the freedom is
     one of two things.
 
@@ -21,17 +21,16 @@ not.
     Theta(1). It is reported as a set of *pivots* (one objective per gauge direction, the earliest in the order) and the
     certified directions that move them: with the pivots fixed at x*, every other objective is determined
     (`Space.prove`); and any order that maximises the pivots first, in the engine's relative order, and then the rest in
-    any order, returns x*. x* plus nonnegative multiples of all the directions stays in S (the gauge orbit, with the exact
-    rows' slack kept). That every lexicographic maximum of every order lies on the orbit is not proved: with a pivot
-    lowered the other objectives are not simultaneously maximal (a Pareto trade-off the orbit point resolves one way), so
-    the bounds given the pivots at x* do not extend to other pivot values; it is measured on random orders.
+    any order, returns x*. x* plus nonnegative multiples of all the directions stays in S (the certified one-sided
+    gauge cone, with the exact rows' slack kept). No all-orders claim follows; see the counterexample in
+    `tests/test_uniqueness.py`.
 
     A **choice**: a pivot that no symmetry moves and that is not itself determined by the others. Lowering it raises a
     later objective: a trade-off the constraints do not decide, which the order does (alpha = 1 against alpha = 1/2
     without the non-laziness desideratum). A `Tradeoff` reports the choice with the objective it competes with and a
     witness point, checked exact (`exact_at`: stable and meeting the desiderata, not only a point of S).
 
-    The solve is *order independent up to gauge* iff it has no choice. Its pivots are then the gauge: every pivot is
+    If the analysis finds no tradeoff, its pivots are the gauge: every pivot is
     either moved by a certified symmetry direction (`GaugeDirection`) or determined both ways by the earlier pivots
     (rigid).
 
@@ -94,6 +93,7 @@ class Tradeoff:
     comoving: dict[Var, Fraction]          # objectives that rise, with their change
     effects: dict[str, Fraction] | None = None        # change on this axis of forward / delta / grad exponents
     exact: bool | None = None              # the witness is stable and meets the desiderata exactly (`exact_at`), not only in S
+    symmetry_obstructions: list[str] | None = None    # tensors / non-homogeneous ops preventing this move being a gauge
 
     def __str__(self) -> str:
         how = "unbounded" if self.gain is None else f"up to {self.gain}"
@@ -108,7 +108,7 @@ class Tradeoff:
 @dataclass
 class GaugeDirection:
     """A certified symmetry that moves one pivot: ``direction`` (over the objectives; the bound variables follow) is
-    zero on the pins and the other pivots, lowers its pivot, keeps every row (every row of two or more variables
+    zero on the pins, the other pivots and the tensors the loss or an O(1)-scale read sees, lowers its pivot, keeps every row (every row of two or more variables
     exactly: only the bounds on a single tensor's scale change), and keeps the desiderata."""
     pivot: Var
     direction: dict[Var, Fraction]
@@ -128,8 +128,8 @@ class SolveUniqueness:
     certificate: sc.UniquenessCertificate | None = None    # the exact data Lean checks
 
     @property
-    def order_independent(self) -> bool:
-        """Order independent up to the gauge: no choice."""
+    def has_no_tradeoffs(self) -> bool:
+        """Whether this analysis found no priority choice."""
         return not self.tradeoffs
 
     @property
@@ -142,12 +142,12 @@ class UniquenessReport:
     solves: list[SolveUniqueness]
 
     def undetermined(self) -> list[Tradeoff]:
-        """The choices the priority order makes (empty: order independent up to gauge on every axis)."""
+        """The priority choices found on every axis."""
         return [t for s in self.solves for t in s.tradeoffs]
 
     @property
-    def determined(self) -> bool:
-        return all(s.order_independent for s in self.solves)
+    def has_no_choices(self) -> bool:
+        return all(s.has_no_tradeoffs for s in self.solves)
 
     def gauge(self) -> list[tuple[str | dict, GaugeDirection]]:
         return [(s.call.axis, g) for s in self.solves for g in s.gauge]
@@ -283,9 +283,10 @@ class Space:
 
 # ----- gauge directions ---------------------------------------------------------------------------------
 
-def _direction(space: Space, pivots: list[int], p: int) -> list[Fraction] | None:
+def _direction(space: Space, pivots: list[int], p: int, reads: list[int]) -> list[Fraction] | None:
     """A symmetry that moves pivot ``p``: zero on the pins, the other pivots and the bound variables of the tensors the
-    loss reads (the loss would see them), negative on ``p``, positive on some
+    loss reads (the loss would see them) and the tensors read against an O(1) scale (``reads``: a norm's eps, a
+    saturating op's knee: a rescaling moves what they see), negative on ``p``, positive on some
     other objective (it is compensated: a direction that only lowers ``p`` is no symmetry), every row with two or more
     variables kept exactly (a row of one variable, a bound on one tensor's scale, may gain slack; so may the rows built
     from the previous solve's scales, `Certificate.frozen`), one alternative of every disjunction that holds at x* kept,
@@ -304,7 +305,7 @@ def _direction(space: Space, pivots: list[int], p: int) -> list[Fraction] | None
     for alternatives in held:       # every alternative that holds at x* is kept: sufficient, and mostly necessary
         for form, _ in alternatives:
             rows.append((split(form), Fraction(0)))
-    fixed_zero = list(cert.pins) + list(cert.loss) + [k for k in pivots if k != p]
+    fixed_zero = list(cert.pins) + list(cert.loss) + reads + [k for k in pivots if k != p]
     for i in fixed_zero:
         rows += [(split({i: Fraction(1)}), Fraction(0)), (split({i: Fraction(-1)}), Fraction(0))]
     rows += [(split({p: Fraction(1)}), Fraction(-1)), (split({p: Fraction(-1)}), Fraction(1))]
@@ -354,6 +355,8 @@ def analyse(call: sc.LexSolve, cert: sc.Certificate | None = None) -> SolveUniqu
         return {t: Fraction(sign)}
 
     determined = [t for t in order if space.provable(unit(t), ())]
+    reads = [i for i, v in enumerate(names) if (v.owner in call.reads and v.kind not in REPORTED)
+             or (v.owner in call.parameter_reads and v.kind in ("sigma", "mu"))]
 
     def resolved(pivots: list[int]) -> bool:
         """Every objective is determined with only the pins fixed, determined given the pivots, or (a pivot) at its
@@ -375,7 +378,7 @@ def analyse(call: sc.LexSolve, cert: sc.Certificate | None = None) -> SolveUniqu
     rigid: list[int] = []
     choices: list[int] = []
     for k, p in enumerate(pivots):
-        direction = _direction(space, pivots, p)
+        direction = _direction(space, pivots, p, reads)
         if direction is not None:
             gauge[p] = direction
         elif space.provable(unit(p, -1), tuple(pivots[:k])):
@@ -478,13 +481,13 @@ def _along(derivation, call: sc.LexSolve):
             sigma = None if d.params[name].sigma is None else mono(Var("sigma", name))
             solved[name] = solve._scales(p, sigma, mono(Var("mu", name)) if p.trainable else None, None)
         factors = {op.output.name: mono(Var("alpha", op.output.name)) for op in graph.free_scales}
-        return solve.evaluate(graph, solved, assumptions, factors), solved, factors
+        return solve._evaluated(graph, solved, assumptions, factors), solved, factors
 
     return graph, assumptions, evaluate
 
 
 def effects_at(derivation, call: sc.LexSolve, point: dict[Var, Fraction]) -> dict[str, Fraction] | None:
-    """Change of every forward / delta / gradient exponent along the solve's axis (or ray) when the engine's solution
+    """Change of every forward / delta / noise / gradient exponent along the solve's axis (or ray) when the engine's solution
     is replaced by ``point`` (values of some of its variables; the rest keep the engine's); only the nonzero changes
     (`solve.evaluate` on both, exact scales, not the LP). None if ``point`` does not evaluate."""
     _, _, evaluate = _along(derivation, call)
@@ -494,7 +497,8 @@ def effects_at(derivation, call: sc.LexSolve, point: dict[Var, Fraction]) -> dic
     except (solve.DerivationError, KeyError):
         return None
     effects = {}
-    for kind, before, after in (("forward", base.forward, alt.forward), ("delta", base.delta, alt.delta)):
+    for kind, before, after in (("forward", base.forward, alt.forward), ("delta", base.delta, alt.delta),
+                                ("noise", base.noise, alt.noise)):
         for name in before:
             if before[name] is not None and after[name] is not None:
                 effects[f"{kind}[{name}]"] = after[name].get("t") - before[name].get("t")
@@ -526,10 +530,10 @@ def symmetry_problems(derivation, call: sc.LexSolve, direction: dict[Var, Fracti
     """Why ``direction`` (the solve's variables' change, e.g. a certified gauge direction) is not a symmetry of the
     derivation's tensors, by `solve.evaluate` at x* and at x* + direction (exact scales, not the LP); empty if it is.
 
-    A symmetry rescales what only covariant ops read. So: (a) a tensor read through a saturating op (an op whose rule
-    requires its input O(1): `Derivation.reads`) and every tensor the loss reads keep their forward scale, their
-    change and their gradient; (b) at every op whose forward rule has several terms (a sum, a max: not a power law of
-    its inputs), all terms move by the same amount, the output by that amount: the op sees one common rescaling.
+    A symmetry rescales what only covariant ops read. So: (a) every tensor with a regime-sensitive read and
+    every tensor the loss reads keep their forward scale, their change and their gradient; (b) at every op whose
+    forward rule has several terms (a sum, a max: not a power law of its inputs), all terms move by the same amount,
+    the output by that amount: the op sees one common rescaling.
     Every other tensor may move (it is read by power-law ops only: linear, gain, norm, ...)."""
     graph, assumptions, evaluate = _along(derivation, call)
     try:
@@ -539,7 +543,7 @@ def symmetry_problems(derivation, call: sc.LexSolve, direction: dict[Var, Fracti
         return [f"does not evaluate: {error}"]
     problems = []
     derivation.degenerate()                     # fills `reads` for a derivation built by `evaluate`
-    pinned = list(derivation.reads) + [t.name for t in graph.loss_inputs]
+    pinned = [r.tensor for r in derivation.reads] + [t.name for t in graph.loss_inputs]
     for name in dict.fromkeys(pinned):
         for kind, before, after in (("forward", base.forward, alt.forward), ("delta", base.delta, alt.delta),
                                     ("grad", base.grad, alt.grad)):
@@ -549,7 +553,7 @@ def symmetry_problems(derivation, call: sc.LexSolve, direction: dict[Var, Fracti
     for op in graph.ops:
         runs = []
         for run, solved, factors in ((base, solved_b, factors_b), (alt, solved_a, factors_a)):
-            ctx = solve._EvalContext(assumptions, factors)
+            ctx = solve._EvalContext(graph, assumptions, factors)
             runs.append(rules.forward(op, [run.forward[t.name] for t in op.inputs],
                                       solved.get(op.param.name) if op.param else None, ctx))
         (before, after), moves = runs, set()
@@ -570,9 +574,11 @@ def report(derivation) -> UniquenessReport:
         for t in s.tradeoffs:
             t.effects = effects_at(derivation, s.call, t.alternative)
             t.exact = exact_at(derivation, s.call, t.alternative)
+            direction = {v: value - s.call.solution[v] for v, value in t.alternative.items()}
+            t.symmetry_obstructions = symmetry_problems(derivation, s.call, direction)
     return UniquenessReport(solves)
 
 
 def undetermined(derivation) -> list[Tradeoff]:
-    """The choices the priority order makes in ``derivation`` (empty: order independent up to gauge on every axis)."""
+    """The priority choices found in ``derivation``."""
     return report(derivation).undetermined()

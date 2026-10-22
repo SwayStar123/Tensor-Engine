@@ -46,6 +46,7 @@ from __future__ import annotations
 import copy
 import inspect
 import math
+import numbers
 import operator
 import re
 from dataclasses import dataclass, field, replace
@@ -56,6 +57,7 @@ import torch
 import torch.fx as fx
 import torch.nn as nn
 import torch.nn.functional as F
+from torch.nn.attention import SDPBackend, sdpa_kernel
 from torch.nn.modules.batchnorm import _BatchNorm
 from torch.nn.utils import parametrize
 
@@ -63,13 +65,24 @@ from . import torch_ops as ops
 from .activations import traced_functions, traced_methods, traced_modules, traced_shifted
 from .assumptions import Stated
 from .exponents import ONE, Mono
-from .graph import Dim, Graph, Tensor
+from .graph import Dim, Graph, Op, Tensor
 from .parameterize import Rule
 from .primitives import PRIMITIVES, of
 from .torch_bridge import param_groups
 
 _MULTIPLIERS: dict[str, float] = {}
 _PARAMETRIZATION_NAME = re.compile(r"^(?:(.*)\.)?parametrizations\.([^.]+)\.original$")
+
+
+TRANSPOSED_CONVOLUTION_UNSUPPORTED = (
+    "transposed convolution is not supported: its effective input/output tap-count fans need rule-model encoding "
+    "and rulecheck differential witnesses")
+
+TRANSPOSED_CONVOLUTION_FUNCTIONS = (F.conv_transpose1d, F.conv_transpose2d, F.conv_transpose3d)
+
+
+def _spatial_tuple(value, dimensions: int) -> tuple:
+    return (value,) * dimensions if isinstance(value, int) else tuple(value)
 
 
 def original_parameter_name(name: str) -> str:
@@ -111,6 +124,54 @@ class Axis:
     # Execution lineage is not part of structural axis equality (e.g. token and position embeddings align).
     runtime_position: tuple | None = field(default=None, compare=False)
     source_extent: tuple | None = field(default=None, compare=False)
+
+
+def position_axis(n, value: "Value") -> Axis:
+    """The innermost position axis of a value."""
+    axis = next((axis for axis in reversed(value.axes) if axis.role == "pos"), None)
+    if axis is None:
+        raise FrontendError(f"{n.name}: attention operand has no position axis")
+    return axis
+
+
+def canonical_extent(extent):
+    """An extent expression with sums and products flattened, integer literals folded and operands in a fixed
+    order."""
+    if not isinstance(extent, tuple) or extent[0] == "input":
+        return extent
+    kind, *operands = extent
+    operands = [canonical_extent(operand) for operand in operands]
+    if kind not in ("add", "mul"):
+        return (kind, *operands)
+    operands = [part for operand in operands
+                for part in (operand[1:] if isinstance(operand, tuple) and operand[0] == kind else [operand])]
+    literals = [operand for operand in operands if isinstance(operand, int)]
+    rest = [operand for operand in operands if not isinstance(operand, int)]
+    folded = sum(literals) if kind == "add" else math.prod(literals)
+    if folded != (0 if kind == "add" else 1) or not rest:
+        rest.append(folded)
+    return rest[0] if len(rest) == 1 else (kind, *sorted(rest, key=repr))
+
+
+def finite_key_count(query_axis: Axis, key_axis: Axis):
+    """The key positions' count expression when it differs from the queries' (cross-attention, appended positions),
+    else None."""
+    if key_axis.runtime_position is None and query_axis.runtime_position is not None:
+        raise FrontendError("attention over a fixed-size key axis with a runtime-varying query axis: its key count "
+                            "is not represented")
+    key = canonical_extent(key_axis.runtime_position)
+    if key == canonical_extent(query_axis.runtime_position):
+        return None
+    return key
+
+
+def checked_key_count(n, query_axis: Axis, key_axis: Axis, query_sizes, key_sizes):
+    """`finite_key_count`, checked against the traced extents: axes without an input lineage carry no count, so
+    extents that differ between them would silently read as the queries'."""
+    if query_axis.runtime_position is None and key_axis.runtime_position is None and query_sizes != key_sizes:
+        raise FrontendError(f"{n.name}: attention query extents {query_sizes} and key extents {key_sizes} differ "
+                            "but their position axes have no input lineage to count the keys from")
+    return finite_key_count(query_axis, key_axis)
 
 
 @dataclass
@@ -164,6 +225,15 @@ def _is_interpolate_target(target) -> bool:
     return target is F.interpolate
 
 
+def _validate_gqa_heads(name: str, query: int, key: int, value: int) -> None:
+    if key != value:
+        raise FrontendError(f"{name}: scaled_dot_product_attention enable_gqa requires equal key and value head "
+                            f"counts, got {key} and {value}")
+    if key <= 0 or query % key:
+        raise FrontendError(f"{name}: scaled_dot_product_attention enable_gqa requires query heads divisible by "
+                            f"key/value heads, got {query} and {key}")
+
+
 class _Recorder(fx.Interpreter):
     """Runs a traced module and keeps every node's output."""
 
@@ -172,7 +242,16 @@ class _Recorder(fx.Interpreter):
         self.values: dict[str, Any] = {}
 
     def run_node(self, n):
-        out = super().run_node(n)
+        if n.target is F.scaled_dot_product_attention:
+            args, kwargs = self.fetch_args_kwargs_from_env(n)
+            enable_gqa = kwargs.get("enable_gqa", args[7] if len(args) > 7 else False)
+            if enable_gqa:
+                _validate_gqa_heads(n.name, *(value.shape[-3] for value in args[:3]))
+        try:
+            out = super().run_node(n)
+        except RuntimeError as exc:
+            target = getattr(n.target, "__name__", str(n.target))
+            raise FrontendError(f"{n.name}: operation {target} failed: {exc}") from exc
         self.values[n.name] = out
         return out
 
@@ -194,6 +273,7 @@ class Traced:
     linear_nodes: dict[str, tuple[str, str]] = field(default_factory=dict)  # output -> executed (input, output) nodes
     storage_member_dims: dict[str, tuple[Dim, Dim]] = field(default_factory=dict)
     build_with_keywords: bool = False
+    build_axes: tuple[str, ...] = ()             # axes passed to the model builder
     integer_inputs: dict[str, str] = field(default_factory=dict)  # graph input -> FX ids node
     parameter_layouts: dict[str, str] = field(default_factory=dict)
     generated_inputs: dict[str, tuple[str, tuple[int, ...]]] = field(default_factory=dict)
@@ -208,20 +288,40 @@ class Traced:
                     torch_name = f"{prefix}.{self.stack_members[prefix][0]}.{m.group(2)}"
         return self.aliases.get(torch_name, torch_name)
 
-    def ratios(self, width: float | Mapping[str, float], depths: Mapping[str, float] | None = None) -> dict[str, float]:
-        """Axis ratios for a model of this width (or these values of several width axes) and these
-        depths (blocks per stack axis; base 1)."""
-        values = width if isinstance(width, Mapping) else {"width": width}
-        return {**{a: values[a] / self.bases[a] for a in self.bases}, **dict(depths or {})}
+    def ratios(self, scale: Mapping[str, float], required: set[str] | None = None) -> dict[str, float]:
+        """Ratios for absolute target ``scale`` values against the trace's recorded axis bases."""
+        invalid = next((axis for axis, value in scale.items()
+                        if isinstance(value, bool) or not isinstance(value, numbers.Real)
+                        or not math.isfinite(value) or value <= 0), None)
+        if invalid is not None:
+            raise ValueError(f"scaling axis {invalid!r} must have a finite positive target value")
+        unknown = sorted(set(scale) - set(self.bases))
+        if unknown:
+            raise ValueError(f"unknown scaling axis {unknown[0]!r}: no base value was recorded by the trace")
+        required = set(self.bases) if required is None else required
+        missing = sorted(required - set(scale))
+        if missing:
+            raise ValueError(f"missing scaling axis {missing[0]!r}")
+        unavailable = sorted(required - set(self.bases))
+        if unavailable:
+            raise ValueError(f"scaling axis {unavailable[0]!r} has no base value recorded by the trace")
+        return {axis: value / self.bases[axis] for axis, value in scale.items()}
 
-    def param_groups(self, model: nn.Module, rules: Mapping[str, Rule], width: float | Mapping[str, float], base_lr: float,
-                     base_eps: float | None = None, depths: Mapping[str, float] | None = None,
+    @staticmethod
+    def _axes(rules: Mapping[str, Rule], attributes: tuple[str, ...]) -> set[str]:
+        return {axis for rule in rules.values() for attribute in attributes
+                if hasattr((value := getattr(rule, attribute)), "axes") for axis in value.axes}
+
+    def param_groups(self, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping[str, float], base_lr: float,
+                     base_eps: float | None = None,
                      optimizer=None, base_weight_decay: float | None = None,
                      base_betas: tuple[float, float] = (0.9, 0.99)) -> list[dict]:
         """`torch_bridge.param_groups` for the traced module: one group per torch parameter, with its
         engine-scaled lr, betas (and eps, and weight decay if ``base_weight_decay``); with an engine ``optimizer``
         descriptor (e.g. a `Sphere`), also how it is updated, for `torch_optim.EngineOptimizer`."""
-        ratios = self.ratios(width, depths)
+        required = self._axes(rules, ("lr", "eps", "weight_decay", "one_minus_beta1", "one_minus_beta2"))
+        required.update(axis for dims in self.storage_member_dims.values() for dim in dims for axis in dim.size.axes)
+        ratios = self.ratios(scale, required)
         member_shapes = {}
         params = dict(model.named_parameters())
         for name, (members_dim, rows_dim) in self.storage_member_dims.items():
@@ -238,15 +338,14 @@ class Traced:
         return groups
 
     @torch.no_grad()
-    def init_(self, model: nn.Module, rules: Mapping[str, Rule], width: float | Mapping[str, float],
-              depths: Mapping[str, float] | None = None) -> None:
+    def init_(self, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping[str, float]) -> None:
         """Re-initialise fresh parameters with the scaled base-model init.
 
         Parameters declared ``pretrained=True`` are checkpoint state and are deliberately left untouched. Fresh
         frozen parameters are still initialised.
         """
         params = {original_parameter_name(name): p for name, p in model.named_parameters()}
-        for name, kind, value in self.init_plan(model, rules, width, depths):
+        for name, kind, value in self.init_plan(model, rules, scale):
             p = params[name]
             if kind == "zero":
                 p.zero_()
@@ -255,10 +354,10 @@ class Traced:
             else:
                 p.normal_(0.0, value)
 
-    def init_plan(self, model: nn.Module, rules: Mapping[str, Rule], width: float | Mapping[str, float],
-                  depths: Mapping[str, float] | None = None) -> list[tuple[str, str, float]]:
+    def init_plan(self, model: nn.Module, rules: Mapping[str, Rule],
+                  scale: Mapping[str, float]) -> list[tuple[str, str, float]]:
         """Concrete ``(name, kind, value)`` initialization operations, shared with code generation."""
-        ratios = self.ratios(width, depths)
+        ratios = self.ratios(scale, self._axes(rules, ("init_std",)))
         plan = []
         for stored_name, _ in model.named_parameters():
             name = original_parameter_name(stored_name)
@@ -278,7 +377,7 @@ class Traced:
         return plan
 
     def apply_multipliers(self, model: nn.Module, rules: Mapping[str, Rule],
-                          width: float | Mapping[str, float], depths: Mapping[str, float] | None = None,
+                          scale: Mapping[str, float],
                           factors: Mapping[str, Mono] | None = None) -> list:
         """Apply gauge multipliers to every parameter use and derived ``free`` module factors.
 
@@ -289,7 +388,10 @@ class Traced:
         checkpoints in the same parametrization state. The returned handles are the forward-hook handles for free
         module factors (parameterizations live with ``model``).
         """
-        ratios = self.ratios(width, depths)
+        factors = dict(factors or {})
+        required = self._axes(rules, ("multiplier",))
+        required.update(axis for factor in factors.values() for axis in factor.axes)
+        ratios = self.ratios(scale, required)
 
         registrations = []
         for name, _ in list(model.named_parameters(remove_duplicate=False)):
@@ -309,7 +411,6 @@ class Traced:
                 raise ValueError(f"{original}: a parameterization is already registered; apply multipliers only once")
             registrations.append((module, attribute, value))
 
-        factors = dict(factors or {})
         missing = [name for name in self.free_modules if name not in factors]
         if missing:
             raise ValueError(f"the model has free modules {missing}: pass the derivation's factors")
@@ -326,15 +427,20 @@ class Traced:
             lambda module, args, output, value=factors[name].value(ratios): output * value)
                 for name in free_names]
 
-    def set_multipliers(self, factors: Mapping[str, Mono], width: float | Mapping[str, float]) -> None:
-        """Set derived multipliers (from `multiplier(x, name)` markers) for a model of this width."""
-        ratios = self.ratios(width)
+    def set_multipliers(self, factors: Mapping[str, Mono], scale: Mapping[str, float]) -> None:
+        """Set derived multipliers (from `multiplier(x, name)` markers) at an absolute target scale."""
+        missing = [name for name in self.multiplier_names if name not in factors]
+        if missing:
+            raise ValueError(f"derived factors are missing marker multipliers: {missing}")
+        required = {axis for name in self.multiplier_names for axis in factors[name].axes}
+        ratios = self.ratios(scale, required)
         set_multiplier_values({name: factors[name].value(ratios) for name in self.multiplier_names})
 
 
 def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple], widths: tuple[float, float] | None,
           layouts: Mapping[str, str], free: Mapping[str, tuple[str, ...]] | None = None,
           stacks: Mapping[str, str] | None = None, *, axes: Mapping[str, tuple[float, float]] | None = None,
+          scale_bases: Mapping[str, float] | None = None,
           pretrained: object = None, check: bool = True, use_export: bool = False,
           probe_loss: Callable[[Any], torch.Tensor] | None = None) -> Traced:
     """Trace ``build(width)`` at two widths into an engine graph.
@@ -343,6 +449,9 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
     (and ``widths=None``); ``build`` is then called with keyword arguments. The model is built at the
     base values and once more per axis with only that axis changed, so each tensor dimension gets an
     exponent along every axis.
+
+    ``scale_bases`` records absolute base values for training axes that tracing cannot infer, such as effective
+    ``batch`` and total ``tokens``. Stack-axis bases are recorded as one.
 
     ``example(model)`` returns example inputs; ``layouts`` gives each input's axis roles as a
     string: B = batch, T/H/W/S = position, F/C = feature, e.g. {"idx": "BT"} for token ids or
@@ -413,6 +522,7 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
             rec.run(*inputs)
         records.append(rec.values)
     builder = _Builder(dict(axes), models, gms, records, layouts, free or {}, dict(stacks or {}), pretrained)
+    builder.result.build_axes = tuple(base)
     builder.run()
     if probe_loss is not None:
         _probe_effective_positions(builder, examples, probe_loss)
@@ -425,6 +535,18 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
         if not stack_members[prefix]:
             raise FrontendError(f"stack {prefix!r}: no parameterized sibling blocks found")
     builder.result.stack_members = stack_members
+    stack_bases = {axis: 1 for axis in stacks.values()}
+    extra_bases = dict(scale_bases or {})
+    overlap = set(extra_bases) & (set(builder.result.bases) | set(stack_bases))
+    if overlap:
+        raise ValueError(f"scaling axis {sorted(overlap)[0]!r} already has a base value from the trace")
+    recorded_bases = {**stack_bases, **extra_bases}
+    invalid = next((axis for axis, value in recorded_bases.items()
+                    if isinstance(value, bool) or not isinstance(value, numbers.Real)
+                    or not math.isfinite(value) or value <= 0), None)
+    if invalid is not None:
+        raise ValueError(f"scaling axis {invalid!r} must have a finite positive base value")
+    builder.result.bases.update(recorded_bases)
     builder.result.build_with_keywords = build_with_keywords
     if check:
         _check_graph(builder.result, models[0], examples[0], gms[0], records[0])
@@ -634,7 +756,10 @@ def _run_check_graph(traced: Traced, model: nn.Module, engine, inputs: tuple, gm
     for device, state in zip(sorted({value.device.index for value in inputs
                                      if isinstance(value, torch.Tensor) and value.is_cuda}), cuda_rng):
         torch.cuda.set_rng_state(state, device)
-    output = model(*inputs)
+    # the gradient check differentiates this output twice; the fused SDPA kernels have no double backward on some
+    # torch versions, and the math kernel computes the same function
+    with sdpa_kernel(SDPBackend.MATH):
+        output = model(*inputs)
     module_outputs = list(output) if isinstance(output, (tuple, list)) else [output]
     return module_outputs, engine_outputs
 
@@ -689,6 +814,8 @@ def _compare_one_projection_gradients(traced: Traced, parameters, engine,
                                       members: Mapping[str, tuple[str, ...]] | None, projection,
                                       gradients) -> None:
     """Compare gradients with relative, global and cancellation roundoff bounds."""
+    gradients = {key: value.to_dense() if value is not None and value.layout != torch.strided else value
+                 for key, value in gradients.items()}
     global_scale = max((float(gradient.detach().abs().max()) for gradient in gradients.values()
                         if gradient is not None), default=0.0)
     compared: set[tuple[str, int]] = set()
@@ -713,7 +840,7 @@ def _compare_one_projection_gradients(traced: Traced, parameters, engine,
             graph_gradient = graph_gradient.reshape_as(parameter)
         elif graph_gradient is not None and name in traced.transposed:
             graph_gradient = graph_gradient.t()
-        elif graph_gradient is not None and layout == "broadcast":
+        elif graph_gradient is not None and layout == "broadcast" and parameter.numel() != 1:
             graph_gradient = graph_gradient.reshape_as(parameter)
         if graph_gradient is not None and graph_gradient.shape != parameter.shape:
             raise FrontendError(f"graph check: parameter gradient {name!r} has shape {tuple(parameter.shape)}, "
@@ -1240,10 +1367,14 @@ class _Builder:
             return shaped.axes[axis % len(shaped.axes)].runtime_position
         return None
 
-    def rebase_position_lineage(self, axes: list[Axis], graph_input: Tensor) -> list[Axis]:
-        """Make extents represented by an encoded input read that Graph input's physical axes."""
+    def rebase_position_lineage(self, axes: list[Axis], graph_input: Tensor, source) -> list[Axis]:
+        """Make extents represented by an encoded input (the FX node ``source``) read that Graph input's physical
+        axes."""
         replacements = {axis.runtime_position: ("input", graph_input.name, k)
                         for k, axis in enumerate(axes) if axis.runtime_position is not None}
+        for k, axis in enumerate(axes):
+            if axis.runtime_position is not None:
+                self.g.position_extents[(graph_input.name, k)] = self.sizes(source, k)[0]
 
         def rewrite(value):
             if value in replacements:
@@ -1409,6 +1540,16 @@ class _Builder:
             op.attrs["parameter_map"] = value.parameter_map
         return tensor
 
+    def preserve_scalar_storage(self, op: Op, name: str) -> None:
+        """Keep the concrete rank of a semantically scalar parameter in executable graphs."""
+        shapes = {tuple(parameters[name].shape) for parameters in self.params}
+        if len(shapes) != 1:
+            raise FrontendError(f"{op.output.name}: scalar parameter {name!r} storage shape varies between builds")
+        shape = shapes.pop()
+        if math.prod(shape) != 1:
+            raise FrontendError(f"{op.output.name}: scalar parameter {name!r} has storage shape {shape}")
+        op.attrs["parameter_shape"] = shape
+
     # ----- main loop ----------------------------------------------------------------------------
     def run(self) -> None:
         nodes = [list(gm.graph.nodes) for gm in self.gms]
@@ -1443,15 +1584,21 @@ class _Builder:
         return self.is_zero(name) and self.frozen(name) and not self.pretrained
 
     def visit(self, n1):
-        return self.visit_materialized(n1)
+        try:
+            return self.visit_materialized(n1)
+        except ValueError as exc:
+            raise FrontendError(f"{n1.name}: {exc}") from exc
 
     def visit_materialized(self, n1):
+        if n1.target in TRANSPOSED_CONVOLUTION_FUNCTIONS or n1.op == "call_module" and isinstance(
+                self.modules[0][n1.target], nn.modules.conv._ConvTransposeNd):
+            raise FrontendError(f"{n1.name}: {TRANSPOSED_CONVOLUTION_UNSUPPORTED}")
         physical = []
         fx.map_arg((n1.args, n1.kwargs), lambda node: physical.append(self.values.get(node.name)))
         tensors = [value for value in physical if isinstance(value, Value) and value.kind == "float"]
         physical = [value for value in tensors if value.physical_axes is not None]
         target = getattr(n1.target, "__name__", str(n1.target))
-        allowed = {"reshape", "view", "flatten", "unsqueeze", "mean", "getitem", "softmax", "permute", "transpose", "movedim", "size",
+        allowed = {"reshape", "view", "flatten", "unsqueeze", "mean", "sum", "amax", "getitem", "softmax", "permute", "transpose", "movedim", "size",
                    "sym_size.int", "getattr", "get_attribute"}
         entrywise = (n1.target in ACTIVATION_FUNCTIONS or n1.target in ACTIVATION_METHODS
                      or n1.target in (operator.neg, torch.neg)
@@ -1459,7 +1606,8 @@ class _Builder:
         if n1.op == "call_module":
             entrywise = type(self.modules[0][n1.target]) in ACTIVATION_MODULES
         handles_layout = n1.op == "output" or n1.op in ("call_function", "call_method") and target in allowed
-        handles_layout = handles_layout or n1.target in POOL_FUNCTIONS or _is_pad_target(n1.target) \
+        handles_layout = handles_layout or n1.target in POOL_FUNCTIONS or n1.target is F.unfold \
+            or n1.op == "call_method" and target == "unfold" or _is_pad_target(n1.target) \
             or _is_interpolate_target(n1.target) or target in {
             "expand", "repeat", "repeat_interleave"}
         handles_layout = handles_layout or n1.target in (operator.matmul, torch.matmul, F.scaled_dot_product_attention)
@@ -1498,7 +1646,8 @@ class _Builder:
             linear = isinstance(module, nn.Linear) and all(
                 value.axes[-1].role == "feat" and all(axis.role != "feat" for axis in value.axes[:-1])
                 for value in physical)
-            if not linear and not isinstance(module, (nn.Conv2d, nn.Flatten, nn.MultiheadAttention, _BatchNorm,
+            if not linear and not isinstance(module, (nn.Conv2d, nn.Unfold,
+                                                       nn.Flatten, nn.MultiheadAttention, _BatchNorm,
                                                        nn.LayerNorm, nn.RMSNorm, *POOL_MODULES)):
                 raise FrontendError(f"{n1.name}: operation {target} does not handle non-token physical layout")
         op = n1.op
@@ -1621,6 +1770,8 @@ class _Builder:
         for k, letter in enumerate(layout):
             role = {"B": "batch", "F": "feat", "C": "feat"}.get(letter, "pos")
             dynamic = ("input", n.name, k) if role == "pos" else None
+            if dynamic is not None:
+                self.g.position_extents[(n.name, k)] = self.sizes(n, k)[0]
             axes.append(Axis(role, self.dim(*self.sizes(n, k)) if role == "feat" else None,
                              runtime_position=dynamic,
                              source_extent=("input", n.name, k) if role != "feat" else None))
@@ -1643,11 +1794,12 @@ class _Builder:
         if isinstance(mod, nn.Embedding):
             builds = [m[n.target] for m in self.modules]
             if any(b.max_norm is not None for b in builds):
-                raise FrontendError(f"{path}: nn.Embedding max_norm is not supported")
-            if any(b.sparse for b in builds):
-                raise FrontendError(f"{path}: nn.Embedding sparse gradients are not supported")
-            if len({(b.padding_idx, b.scale_grad_by_freq) for b in builds}) != 1:
+                raise FrontendError(f"{path}: nn.Embedding max_norm requires a general row-wise weight-manifold "
+                                    "projection rule with forward-time parameter mutation")
+            if len({(b.padding_idx, b.scale_grad_by_freq, b.sparse) for b in builds}) != 1:
                 raise FrontendError(f"{path}: nn.Embedding options must not vary with a scaling axis")
+            if mod.sparse and mod.scale_grad_by_freq:
+                raise FrontendError(f"{path}: nn.Embedding scale_grad_by_freq is not supported with sparse gradients")
             vocab = self.dim(*(m[n.target].num_embeddings for m in self.modules))
             ids = self.g.input(n.name + "_ids", vocab, encoding=x.encoding)
             self.traced.integer_inputs[ids.name] = n.args[0].name
@@ -1660,7 +1812,7 @@ class _Builder:
                 embedding["scale_grad_by_freq"] = True
             if embedding:
                 y.producer.attrs["embedding"] = embedding
-            axes = self.rebase_position_lineage(x.axes, ids)
+            axes = self.rebase_position_lineage(x.axes, ids, n.args[0])
             return Value(y, axes + [Axis("feat", out)])
         if isinstance(mod, nn.Linear):
             if x.axes[-1].role == "pos":
@@ -1672,6 +1824,15 @@ class _Builder:
             if mod.bias is not None:
                 y = self.param_bias(y, f"{path}.bias", mod.bias)
             return replace(x, tensor=y, axes=x.axes[:-1] + [Axis("feat", out)])
+        if isinstance(mod, nn.Unfold):
+            builds = [modules[path] for modules in self.modules]
+            configs = [{"kernel_size": _spatial_tuple(module.kernel_size, 2),
+                        "dilation": _spatial_tuple(module.dilation, 2),
+                        "padding": _spatial_tuple(module.padding, 2),
+                        "stride": _spatial_tuple(module.stride, 2)} for module in builds]
+            if any(config != configs[0] for config in configs[1:]):
+                raise FrontendError(f"{path}: nn.Unfold configuration differs between builds")
+            return self.spatial_unfold(n, x, configs[0], path)
         if isinstance(mod, nn.Conv2d):
             if [axis.role for axis in x.axes] != ["batch", "feat", "pos", "pos"]:
                 raise FrontendError(f"{n.name}: Conv2d requires batch, channel, and two spatial axes")
@@ -1812,17 +1973,97 @@ class _Builder:
             return self.flatten(n, x, mod.start_dim, mod.end_dim)
         raise FrontendError(f"unsupported module {type(mod).__name__} at {path}")
 
-    def attention(self, n, q, k, v, over, axes, scales, *, causal, dropout, training, prefix,
-                  output_name, attention_layout):
-        """Compose attention once for module and functional frontends."""
-        scores = self.g.contract(q, k, over=over, name=prefix + "_scores", scale=self.factor(*scales))
+    def attention(self, n, q, k, v, over, axes, scales, *, mask, mask_count, keys, dropout, training, prefix,
+                  output_name, attention_layout, query_axis, key_axis, query_sizes, key_sizes):
+        """Compose attention once for module and functional frontends. A key position extent that differs from
+        the query's (cross-attention, appended positions) is the finite key count."""
+        count = checked_key_count(n, query_axis, key_axis, query_sizes, key_sizes)
+        scores = self.g.contract(q, k, over=over, name=prefix + "_scores", scale=self.factor(*scales), keys=keys,
+                                 key_count=count)
+        if count is not None and mask == "window":
+            if keys == ONE:
+                raise FrontendError(f"{n.name}: a sliding-window mask over a fixed key extent different from the "
+                                    "query extent has no visible-count rule")
+            # The physical key count remains distinct from the number visible in each row.
         scores.producer.attrs["base_factor"] = float(scales[0])
-        probs = self.g.softmax(scores, prefix + "_probs", mask="causal" if causal else "none")
+        if mask == "window":
+            scores = self.g.keymask(scores, prefix + "_mask", "window", count=mask_count)
+            mask = "none"
+            keys = None
+        probs = self.g.softmax(scores, prefix + "_probs", mask=mask, keys=keys, key_count=count)
         probs = PRIMITIVES["dropout"].dropped(
             self, n, Value(probs, []), dropout, training, "coordinate", prefix + "_probs_drop").tensor
         if attention_layout and any(rate != 0 for rate in dropout):
             probs.producer.attrs["attention_layout"] = True
-        return Value(self.g.attend(probs, v, output_name), axes), probs
+        return Value(self.g.attend(probs, v, output_name, key_count=count), axes), probs
+
+    def attention_mask(self, n, value, query_sizes, key_sizes, *, true_means_visible, is_causal):
+        """Classify a fixed attention mask by its executed values in every build; causal needs queries <= keys."""
+        if is_causal:
+            self.require_supported_causal_rows(n, query_sizes, key_sizes)
+        if value is None:
+            return "none", None
+        if isinstance(value, fx.Node) and self.val(value).kind != "const":
+            raise FrontendError(f"{n.name}: runtime attention mask needs a visible-count law and exact "
+                                "broadcast-gradient rule")
+        masks = [record[value.name] if isinstance(value, fx.Node) else value for record in self.records]
+        modes, counts = [], []
+        for mask, queries, keys in zip(masks, query_sizes, key_sizes):
+            if not isinstance(mask, torch.Tensor) or mask.ndim not in (2, 3, 4):
+                raise FrontendError(f"{n.name}: attention mask must be a fixed 2-D, 3-D, or 4-D tensor")
+            if not (mask.shape[-2] in (1, queries) and mask.shape[-1] in (1, keys)):
+                raise FrontendError(f"{n.name}: attention mask shape {tuple(mask.shape)} is not broadcastable to "
+                                    f"({queries}, {keys})")
+            if mask.dtype == torch.bool:
+                visible = mask if true_means_visible else ~mask
+            elif mask.is_floating_point():
+                if torch.all((mask == 0) | (mask == float("-inf"))):
+                    visible = mask == 0
+                elif torch.isfinite(mask).all():
+                    raise FrontendError(f"{n.name}: finite additive attention bias needs a fixed-table score rule")
+                else:
+                    raise FrontendError(f"{n.name}: additive attention mask must contain only 0 and -inf")
+            else:
+                raise FrontendError(f"{n.name}: attention mask must be boolean or floating point")
+            visible = visible.expand(*visible.shape[:-2], queries, keys)
+            flat = visible.reshape(-1, queries, keys)
+            if not torch.all(flat == flat[0]):
+                raise FrontendError(f"{n.name}: attention mask visibility varies across broadcast batches or heads; "
+                                    "its visible-key scaling law is not derivable")
+            visible = flat[0]
+            empty = (~visible.any(dim=1)).nonzero(as_tuple=False)
+            if empty.numel():
+                row = int(empty[0, 0])
+                raise FrontendError(f"{n.name}: attention mask leaves query row {row} with no visible source key")
+            if visible.all():
+                modes.append("none")
+                counts.append(None)
+                continue
+            causal = torch.ones(queries, keys, dtype=torch.bool, device=visible.device).tril()
+            if torch.equal(visible, causal):
+                modes.append("causal")
+                counts.append(None)
+                continue
+            window = next((width for width in range(1, keys + 1)
+                           if torch.equal(visible, causal & (torch.arange(queries, device=visible.device)[:, None]
+                                                            - torch.arange(keys, device=visible.device)[None, :]
+                                                            < width))), None)
+            if window is None:
+                raise FrontendError(f"{n.name}: fixed attention mask has no derivable visible-key scaling law")
+            modes.append("window")
+            counts.append(window)
+        if len(set(modes)) != 1:
+            raise FrontendError(f"{n.name}: attention mask kind differs between builds: {modes}")
+        if modes[0] == "causal":
+            self.require_supported_causal_rows(n, query_sizes, key_sizes)
+        if modes[0] != "window":
+            return modes[0], None
+        return "window", counts[0] if len(set(counts)) == 1 else self.dim(*counts)
+
+    def require_supported_causal_rows(self, n, query_sizes, key_sizes):
+        """Validate that every causal query row has at least one key."""
+        if any(k < 1 for k in key_sizes):
+            raise FrontendError(f"{n.name}: causal attention needs at least one key in every build")
 
     def multihead_attention(self, n, mod):
         """Packed attention as projections, shared attention primitives, and an output projection."""
@@ -1835,25 +2076,19 @@ class _Builder:
         need_weights = bool(option("need_weights", 4, True))
         average_weights = bool(option("average_attn_weights", 6, True))
         if need_weights and average_weights:
-            raise FrontendError(f"{n.target}: averaged nn.MultiheadAttention weights require feature-axis reduction")
+            raise FrontendError(f"{n.target}: averaged nn.MultiheadAttention weights require a "
+                                "feature-reduction output rule")
         if option("key_padding_mask", 3, None) is not None:
             raise FrontendError(f"{n.target}: nn.MultiheadAttention key_padding_mask is data-dependent; "
                                 "its visible-key scaling law is not represented")
         attn_mask = option("attn_mask", 5, None)
         causal = bool(option("is_causal", 7, False))
-        if attn_mask is not None:
-            masks = [r[attn_mask.name] if isinstance(attn_mask, fx.Node) else attn_mask for r in self.records]
-            def causal_mask(mask):
-                if not isinstance(mask, torch.Tensor) or mask.ndim != 2 or mask.shape[0] != mask.shape[1]:
-                    return False
-                forbidden = torch.ones_like(mask, dtype=torch.bool).triu(1)
-                if mask.dtype == torch.bool:
-                    return torch.equal(mask, forbidden)
-                return torch.all(mask[forbidden] == float("-inf")) and torch.all(mask[~forbidden] == 0)
-            if not causal or not all(causal_mask(mask) for mask in masks):
-                raise FrontendError(f"{n.target}: only a standard causal attn_mask with is_causal=True is supported")
-        if mod.bias_k is not None or mod.bias_v is not None or mod.add_zero_attn:
-            raise FrontendError(f"{n.target}: unsupported nn.MultiheadAttention projection configuration")
+        appended = mod.bias_k is not None or mod.bias_v is not None or mod.add_zero_attn
+        if (mod.bias_k is None) != (mod.bias_v is None):
+            raise FrontendError(f"{n.target}: nn.MultiheadAttention requires bias_k and bias_v together")
+        if appended and (attn_mask is not None or causal):
+            raise FrontendError(f"{n.target}: nn.MultiheadAttention attn_mask or is_causal with appended key/value "
+                                "positions requires rectangular mask semantics")
         inputs = [self.val(node) for node in n.args[:3]]
         trace_nodes = [self.traced.tensor_nodes[value.tensor.name] for value in inputs]
         expected = ["batch", "pos", "feat"] if mod.batch_first else ["pos", "batch", "feat"]
@@ -1865,6 +2100,15 @@ class _Builder:
                             [value.axes[1], value.axes[0], *value.axes[2:]])
                       for value, label in zip(inputs, "qkv")]
         x, key, value = inputs
+        query_sizes = self.sizes(n.args[0], 1 if mod.batch_first else 0)
+        key_sizes = self.sizes(n.args[1], 1 if mod.batch_first else 0)
+        mask, mask_count = self.attention_mask(n, attn_mask, query_sizes, key_sizes,
+                                               true_means_visible=False, is_causal=causal)
+        if causal:
+            if mask not in ("none", "causal"):
+                raise FrontendError(f"{n.target}: is_causal cannot be combined with this explicit attention mask")
+            mask = "causal"
+        keys = self.factor(*key_sizes)
         model_dim = x.axes[-1].dim
         separate = mod.in_proj_weight is None
         if not separate and (key.axes[-1].dim != model_dim or value.axes[-1].dim != model_dim):
@@ -1872,7 +2116,7 @@ class _Builder:
         packed = self.dim(*(3 * m[n.target].embed_dim for m in self.modules))
         heads = self.dim(*(m[n.target].num_heads for m in self.modules))
         head_dim = self.dim(*(m[n.target].head_dim for m in self.modules))
-        pieces = []
+        projected = []
         projection_weights = ((mod.in_proj_weight,) * 3 if not separate else
                               (mod.q_proj_weight, mod.k_proj_weight, mod.v_proj_weight))
         for i, (source, label, weight) in enumerate(zip(inputs, "qkv", projection_weights)):
@@ -1892,14 +2136,44 @@ class _Builder:
             part = (self.g.slice(y, (model_dim,), f"{n.name}_{label}_slice",
                                  {0: (Fraction(i, 3), Fraction(i + 1, 3))})
                     if not separate else y)
-            pieces.append(self.g.reshape(part, (heads, head_dim), f"{n.name}_{label}_heads"))
-        q, k, v = pieces
+            projected.append(part)
+        q, k, v = [self.g.reshape(part, (heads, head_dim), f"{n.name}_{label}_heads")
+                   for part, label in zip(projected, "qkv")]
+
+        key_axis = key.axes[1]
+
+        def append_position(source, flat, axis, label, parameter=None):
+            token = self.g.slice(flat, (model_dim,), f"{n.name}_{label}_token_source",
+                                 position_index=(1, slice(0, 1)))
+            token = self.g.zero(token, f"{n.name}_{label}_zero")
+            if parameter is not None:
+                parameter_name = f"{n.target}.bias_{label}"
+                self.record_param(parameter_name, parameter)
+                self.traced.parameter_layouts[parameter_name] = "broadcast"
+                token = self.g.bias(token, parameter_name, dims=(model_dim,), zero_init=self.is_zero(parameter_name))
+                batch_counts = tuple(self.shapes(node)[0][0 if mod.batch_first else 1] for node in n.args[:1])
+                token.producer.attrs["uses"] = self.factor(*batch_counts)
+            token = self.g.reshape(token, (heads, head_dim), f"{n.name}_{label}_token_heads")
+            extent = axis.runtime_position or self.sizes(n.args[1], 1 if mod.batch_first else 0)[0]
+            extent = ("add", extent, 1)
+            output = self.g.concat([source, token], (heads, head_dim), f"{n.name}_{label}_append",
+                                   along="positions", source_extent=extent)
+            return output, replace(axis, runtime_position=extent, source_extent=extent)
+
+        if mod.bias_k is not None:
+            k, key_axis = append_position(k, projected[1], key_axis, "k", mod.bias_k)
+            v, _ = append_position(v, projected[2], key.axes[1], "v", mod.bias_v)
+        if mod.add_zero_attn:
+            previous = key_axis
+            k, key_axis = append_position(k, projected[1], previous, "k_zero")
+            v, _ = append_position(v, projected[2], previous, "v_zero")
         scales = tuple(1 / math.sqrt(m[n.target].head_dim) for m in self.modules)
         attended, probs = self.attention(
             n, q, k, v, head_dim, x.axes[:-1] + [Axis("feat", heads), Axis("feat", head_dim)], scales,
-            causal=causal, dropout=[m[n.target].dropout for m in self.modules],
+            mask=mask, mask_count=mask_count, keys=keys, dropout=[m[n.target].dropout for m in self.modules],
             training=[m[n.target].training for m in self.modules], prefix=n.name,
-            output_name=n.name + "_attended", attention_layout=True)
+            output_name=n.name + "_attended", attention_layout=True, query_axis=x.axes[1], key_axis=key_axis,
+            query_sizes=query_sizes, key_sizes=key_sizes)
         merged = self.g.reshape(attended.tensor, (model_dim,), n.name + "_merge")
         out = self.param_linear(merged, model_dim, f"{n.target}.out_proj.weight", mod.out_proj.weight,
                                 n.name + "_out_proj", trace_node=trace_nodes[0])
@@ -1914,7 +2188,7 @@ class _Builder:
         if need_weights:
             weights_tensor = self.g.reshape(probs, (heads,), n.name + "_weights", order=(0, 3, 1, 2))
             weights = Value(weights_tensor,
-                            [x.axes[0], Axis("feat", heads), x.axes[1], key.axes[1]],
+                            [x.axes[0], Axis("feat", heads), x.axes[1], key_axis],
                             physical_axes=["batch", "feat", "pos", "pos"])
         return (result, weights)
 
@@ -1996,6 +2270,22 @@ class _Builder:
             return args[0]
         if t in POOL_FUNCTIONS:
             return self.pooling(n1, args[0], n1.name)
+        if t is F.unfold:
+            names = ("kernel_size", "dilation", "padding", "stride")
+            defaults = (None, 1, 0, 1)
+            values = [self.literal(n1, k + 1, name, default) for k, (name, default)
+                      in enumerate(zip(names, defaults))]
+            configs = []
+            for build in range(len(self.records)):
+                config = {}
+                for name, entries in zip(names, values):
+                    value = entries[build]
+                    pair = tuple(value) if isinstance(value, (tuple, list)) else (value, value)
+                    config[name] = pair
+                configs.append(config)
+            if any(config != configs[0] for config in configs[1:]):
+                raise FrontendError(f"{n1.name}: F.unfold configuration differs between builds")
+            return self.spatial_unfold(n1, args[0], configs[0], n1.name)
         if (n1.op == "call_method" and t == "detach") or t is torch.detach:
             return replace(args[0], tensor=self.g.stop_gradient(args[0].tensor, n1.name))   # no gradient through it
         shifted = SHIFTED_FUNCTIONS.get(t) if n1.op == "call_function" else SHIFTED_METHODS.get(t)
@@ -2070,13 +2360,14 @@ class _Builder:
                 self.literal(n1, 4, "norm_type", 2.0), self.literal(n1, 5, "scale_grad_by_freq", False),
                 self.literal(n1, 6, "sparse", False))
             if any(value is not None for value in max_norm):
-                raise FrontendError(f"{n1.name}: F.embedding max_norm is not supported")
+                raise FrontendError(f"{n1.name}: F.embedding max_norm requires a general row-wise weight-manifold "
+                                    "projection rule with forward-time parameter mutation")
             if len(set(norm_type)) != 1 or norm_type[0] != 2.0:
                 raise FrontendError(f"{n1.name}: F.embedding norm_type is only meaningful with unsupported max_norm")
-            if any(sparse):
-                raise FrontendError(f"{n1.name}: F.embedding sparse gradients are not supported")
-            if len(set(padding_idx)) != 1 or len(set(scale_by_freq)) != 1:
+            if len(set(padding_idx)) != 1 or len(set(scale_by_freq)) != 1 or len(set(sparse)) != 1:
                 raise FrontendError(f"{n1.name}: F.embedding options must not vary with a scaling axis")
+            if sparse[0] and scale_by_freq[0]:
+                raise FrontendError(f"{n1.name}: F.embedding scale_grad_by_freq is not supported with sparse gradients")
             vocab = self.dim(*(self.params[i][weight.param].shape[0] for i in range(len(self.params))))
             encoded = self.g.input(n1.name + "_ids", vocab, encoding=ids.encoding)
             self.traced.integer_inputs[encoded.name] = n1.args[0].name
@@ -2091,7 +2382,7 @@ class _Builder:
                 embedding["scale_grad_by_freq"] = True
             if embedding:
                 y.producer.attrs["embedding"] = embedding
-            axes = self.rebase_position_lineage(ids.axes, encoded)
+            axes = self.rebase_position_lineage(ids.axes, encoded, n1.args[0])
             return Value(y, axes + [Axis("feat", out)])
         if t is F.linear:
             x, weight = args[:2]
@@ -2155,7 +2446,10 @@ class _Builder:
             # every key the code computes scores for is attended: masking is only expressible by adding a fixed
             # table (refused above) or masked_fill (unsupported)
             x = self.canonical_operand(n1, x, "_softmax_canonical", positions=2)
-            return Value(self.g.softmax(x.tensor, n1.name, mask="none"), x.axes)
+            query_axis, key_axis = [axis for axis in x.axes if axis.role == "pos"][-2:]
+            count = checked_key_count(n1, query_axis, key_axis, self.sizes(n1.args[0], positions[0]),
+                                      self.sizes(n1.args[0], positions[-1]))
+            return Value(self.g.softmax(x.tensor, n1.name, mask="none", key_count=count), x.axes)
         if n1.op == "call_method" and t in ("view", "reshape") or t in (torch.reshape,):
             return self.reshape(n1, args[0])
         if n1.op == "call_method" and t in ("transpose", "permute") or t in (torch.transpose, torch.permute):
@@ -2163,8 +2457,10 @@ class _Builder:
         if n1.op == "call_method" and t == "flatten" or t is torch.flatten:
             start, end = self.literal(n1, 1, "start_dim", 0)[0], self.literal(n1, 2, "end_dim", -1)[0]
             return self.flatten(n1, args[0], start, end)
-        if n1.op == "call_method" and t == "mean" or t is torch.mean:
-            return self.mean(n1, args)
+        if n1.op == "call_method" and t == "unfold":
+            return self.tensor_unfold(n1, args[0])
+        if n1.op == "call_method" and t in ("mean", "sum", "amax") or t in (torch.mean, torch.sum, torch.amax):
+            return self.reduction(n1, args, getattr(t, "__name__", t))
         if t is operator.getitem:
             return self.getitem(n1, args)
         if n1.op == "call_method" and t == "unsqueeze" or t is torch.unsqueeze:
@@ -2570,6 +2866,8 @@ class _Builder:
                     order = self.physical_token_order(n, x)
                     tensor = self.g.reshape(tensor, self.feat_dims(x.axes), n.name + "_gain_canonical", order=order)
                 output = self.parameter_use(self.g.gain(tensor, n.name, dims, param_name=c.param), c)
+                if not dims:
+                    self.preserve_scalar_storage(output.producer, c.param)
                 feature_axes = tuple(i for i, axis in enumerate(x.axes) if axis.role == "feat")
                 output.producer.attrs["uses"] = (output.producer.attrs.get("uses", ONE)
                                                  + self.parameter_uses(n.name, feature_axis=feature_axes))
@@ -2634,7 +2932,9 @@ class _Builder:
         if not (isinstance(w, Value) and w.kind == "param"):
             raise FrontendError(f"{n.name}: lerp weight must be a parameter")
         a, b = self.materialize_virtual_broadcast(n, a, b)
+        self.traced.parameter_layouts[w.param] = "broadcast"
         output = self.g.lerp(a.tensor, b.tensor, n.name, w.param)
+        self.preserve_scalar_storage(output.producer, w.param)
         feature_axes = tuple(i for i, axis in enumerate(a.axes) if axis.role == "feat")
         output.producer.attrs["uses"] = (output.producer.attrs.get("uses", ONE)
                                          + self.parameter_uses(n.name, feature_axis=feature_axes))
@@ -2671,6 +2971,49 @@ class _Builder:
         return replace(x, tensor=tensor, physical_axes=None,
                        storage_axes=tuple(x.axes[k].role for k in order))
 
+    def attention_operand(self, n, x: Value, source, suffix: str, *, positions: int,
+                          singleton_indices=(), target_features: list[Axis] | None = None,
+                          grouped: bool = False) -> Value:
+        """Canonicalize an attention key/value, removing physical singleton axes and sharing grouped features."""
+        singletons = [k for k in singleton_indices if x.axes[k].role == "pos"]
+        if singletons:
+            if any(size != 1 for k in singletons for size in self.sizes(source, k)):
+                raise FrontendError(f"{n.name}: attention shared feature axes must be physical singletons")
+            kept = [k for k in range(len(x.axes)) if k not in singletons]
+            tensor = self.g.reshape(x.tensor, self.feat_dims([x.axes[k] for k in kept]),
+                                    n.name + suffix + "_singletons")
+            tensor.producer.attrs["physical_shape"] = tuple(self.physical_shape(source, x.axes, kept))
+            if "batch" in x.storage_axes:
+                tensor.producer.attrs["source_batch_axis"] = x.storage_axes.index("batch")
+            x = Value(tensor, [x.axes[k] for k in kept], physical_axes=[x.axes[k].role for k in kept])
+        if grouped and not any(axis.role == "batch" for axis in x.axes):
+            tensor = self.g.reshape(x.tensor, self.feat_dims(x.axes), n.name + suffix + "_batch")
+            tensor.producer.attrs["physical_shape"] = (1,) + tuple(self.physical_shape(source, x.axes))
+            x = Value(tensor, [Axis("batch")] + x.axes,
+                      physical_axes=["batch"] + [axis.role for axis in x.axes])
+        x = self.canonical_operand(n, x, suffix + "_canonical", positions=positions)
+        if target_features is not None and self.feat_dims(x.axes) != self.feat_dims(target_features):
+            source_dims = self.feat_dims(x.axes)
+            target_dims = self.feat_dims(target_features)
+            suffix_matches = bool(source_dims) and target_dims[-len(source_dims):] == source_dims
+            grouped_matches = grouped and len(source_dims) == len(target_dims) and source_dims[-1] == target_dims[-1]
+            if not (suffix_matches or grouped_matches):
+                raise FrontendError(f"{n.name}: attention operands have different features")
+            if len(source_dims) == len(target_features):
+                replacements = iter(target_features)
+                axes = [next(replacements) if axis.role == "feat" else axis for axis in x.axes]
+            else:
+                axes, inserted = [], False
+                for axis in x.axes:
+                    if axis.role != "feat":
+                        axes.append(axis)
+                    elif not inserted:
+                        axes.extend(target_features)
+                        inserted = True
+            x = replace(x, tensor=self.g.expand(x.tensor, self.feat_dims(axes), n.name + suffix + "_shared"),
+                        axes=axes)
+        return x
+
     def matmul(self, n, args) -> Value:
         a, b = args
         if any(isinstance(v, Value) and v.kind == "param" for v in (a, b)):
@@ -2683,74 +3026,79 @@ class _Builder:
         # q @ k^T: contracts a's last (feature) axis with b's second-to-last (feature) axis,
         # producing scores over (query position, key position).
         if a.axes[-1].role == "feat" and b.axes[-2].role == "feat" and b.axes[-1].role == "pos":
-            singleton_positions = [k for k, axis in enumerate(b.axes[:-1])
-                                   if axis.role == "pos" and all(size == 1 for size in self.sizes(n.args[1], k))]
-            if singleton_positions:
-                kept = [k for k in range(len(b.axes)) if k not in singleton_positions]
-                tensor = self.g.reshape(b.tensor, self.feat_dims([b.axes[k] for k in kept]),
-                                        n.name + "_key_singletons")
-                tensor.producer.attrs["source_batch_axis"] = b.storage_axes.index("batch")
-                shape = self.physical_shape(n.args[1], b.axes, kept)
-                tensor.producer.attrs["physical_shape"] = tuple(shape)
-                b = Value(tensor, [b.axes[k] for k in kept],
-                          physical_axes=[b.axes[k].role for k in kept])
+            query_sizes = self.sizes(n.args[0], max(k for k, axis in enumerate(a.axes) if axis.role == "pos"))
+            key_sizes = self.sizes(n.args[1], -1)
             a = self.canonical_operand(n, a, "_query_canonical")
-            b = self.canonical_operand(
-                n, b, "_key_canonical", positions=sum(axis.role == "pos" for axis in b.axes))
-            q_dims, k_dims = self.feat_dims(a.axes), self.feat_dims(b.axes)
-            k = b.tensor
-            if q_dims != k_dims:
-                if not k_dims or q_dims[len(q_dims) - len(k_dims):] != k_dims:
-                    raise FrontendError(f"{n.name}: q and k have different features")
-                # keys broadcast over q's leading features (multi-query attention: one key head shared by every
-                # query head): copies of the keys, whose gradient sums over them
-                k = self.g.expand(k, q_dims, n.name + "_shared_keys")
-            y = self.g.contract(a.tensor, k, over=a.axes[-1].dim, name=n.name)
+            b = self.attention_operand(n, b, n.args[1], "_key", positions=1,
+                                       singleton_indices=range(len(b.axes) - 1),
+                                       target_features=[axis for axis in a.axes if axis.role == "feat"])
+            y = self.g.contract(a.tensor, b.tensor, over=a.axes[-1].dim, name=n.name,
+                                key_count=checked_key_count(n, position_axis(n, a), b.axes[-1],
+                                                            query_sizes, key_sizes))
             return Value(y, a.axes[:-1] + [Axis("pos", runtime_position=b.axes[-1].runtime_position)])
         # probs @ v: sums over key positions
         if a.axes[-1].role == "pos" and b.axes[-2].role == "pos" and b.axes[-1].role == "feat":
             probs = self.canonical_operand(n, a, "_scores_canonical", positions=2)
-            singleton_positions = [k for k, axis in enumerate(b.axes[:-2])
-                                   if axis.role == "pos" and all(size == 1 for size in self.sizes(n.args[1], k))]
-            if singleton_positions:
-                kept = [k for k in range(len(b.axes)) if k not in singleton_positions]
-                tensor = self.g.reshape(b.tensor, self.feat_dims([b.axes[k] for k in kept]),
-                                        n.name + "_value_singletons")
-                tensor.producer.attrs["source_batch_axis"] = b.storage_axes.index("batch")
-                shape = self.physical_shape(n.args[1], b.axes, kept)
-                tensor.producer.attrs["physical_shape"] = tuple(shape)
-                b = Value(tensor, [b.axes[k] for k in kept],
-                          physical_axes=[b.axes[k].role for k in kept])
-            v = self.canonical_operand(
-                n, b, "_value_canonical", positions=sum(axis.role == "pos" for axis in b.axes))
-            p_dims, v_dims = self.feat_dims(probs.axes), self.feat_dims(v.axes)
-            if v_dims[:len(p_dims)] != p_dims:
-                # values broadcast over the weights' features (multi-query attention: one value head shared)
-                values = self.g.expand(v.tensor, p_dims + v_dims, n.name + "_shared_values")
-                return Value(self.g.attend(probs.tensor, values, n.name), probs.axes[:-1] + [v.axes[-1]])
-            return Value(self.g.attend(probs.tensor, v.tensor, n.name), v.axes)
+            value_features = [axis for axis in b.axes if axis.role == "feat"]
+            v = self.attention_operand(n, b, n.args[1], "_value", positions=1,
+                                       singleton_indices=range(len(b.axes) - 2),
+                                       target_features=[axis for axis in probs.axes if axis.role == "feat"]
+                                       + value_features[-1:])
+            query_axis, key_axis = [axis for axis in probs.axes if axis.role == "pos"][-2:]
+            count = checked_key_count(n, query_axis, key_axis, self.sizes(n.args[0], -2), self.sizes(n.args[0], -1))
+            # the output has the queries' positions, not the values'
+            return Value(self.g.attend(probs.tensor, v.tensor, n.name, key_count=count),
+                         probs.axes[:-1] + [v.axes[-1]])
         raise FrontendError(f"{n.name}: unsupported matmul pattern for a non-token physical layout")
 
     def sdpa(self, n, args) -> Value:
-        """F.scaled_dot_product_attention(q, k, v, attn_mask, dropout_p, is_causal, scale): a scaled
-        contraction, a softmax (causal iff is_causal) and an attend. An explicit attn_mask is not modelled."""
-        q, k, v = [self.canonical_operand(n, value, f"_operand{i}_canonical")
-                   for i, value in enumerate(args[:3])]
-
+        """Lower scaled dot-product attention to a contraction, masked softmax, and attend."""
         def arg(name, index, default=None):
             return n.kwargs.get(name, n.args[index] if len(n.args) > index else default)
 
-        if arg("attn_mask", 3) is not None:
-            raise FrontendError(f"{n.name}: scaled_dot_product_attention with an attn_mask is not supported")
+        enable_gqa = self.literal(n, 7, "enable_gqa", False)
+        if len(set(enable_gqa)) != 1 or not all(type(value) is bool for value in enable_gqa):
+            raise FrontendError(f"{n.name}: scaled_dot_product_attention enable_gqa must be one fixed boolean")
+
+        q = self.canonical_operand(n, args[0], "_operand0_canonical")
+        if enable_gqa[0]:
+            q_heads = self.sizes(n.args[0], -3)
+            k_heads = self.sizes(n.args[1], -3)
+            v_heads = self.sizes(n.args[2], -3)
+            for heads in zip(q_heads, k_heads, v_heads):
+                _validate_gqa_heads(n.name, *heads)
+        key_singleton_heads = ((len(args[1].axes) - 3,) if enable_gqa[0] else ())
+        value_singleton_heads = ((len(args[2].axes) - 3,) if enable_gqa[0] else ())
+        query_features = [axis for axis in q.axes if axis.role == "feat"]
+        k_features = [axis for axis in args[1].axes if axis.role == "feat"]
+        v_features = [axis for axis in args[2].axes if axis.role == "feat"]
+        k = self.attention_operand(n, args[1], n.args[1], "_key", positions=1,
+                                   singleton_indices=key_singleton_heads,
+                                   target_features=query_features[:-1] + k_features[-1:] if enable_gqa[0] else None,
+                                   grouped=enable_gqa[0])
+        v = self.attention_operand(n, args[2], n.args[2], "_value", positions=1,
+                                   singleton_indices=value_singleton_heads,
+                                   target_features=query_features[:-1] + v_features[-1:] if enable_gqa[0] else None,
+                                   grouped=enable_gqa[0])
+        query_sizes = self.sizes(n.args[0], -2)
+        key_sizes = self.sizes(n.args[1], -2)
+        causal = bool(arg("is_causal", 5, False))
+        mask, mask_count = self.attention_mask(n, arg("attn_mask", 3), query_sizes, key_sizes,
+                                               true_means_visible=True, is_causal=causal)
+        if causal:
+            if mask != "none":
+                raise FrontendError(f"{n.name}: is_causal cannot be combined with an explicit attention mask")
+            mask = "causal"
         heads = self.sizes(n.args[0], -1)
         scales = self.literal(n, 6, "scale")              # as each build traced it
         cs = tuple(1 / math.sqrt(h) if s is None else s for s, h in zip(scales, heads))
         rates = self.literal(n, 4, "dropout_p", 0.0)         # SDPA always applies dropout when nonzero
         attended, _ = self.attention(n, q.tensor, k.tensor, v.tensor, q.axes[-1].dim,
                                      q.axes[:-1] + [v.axes[-1]], tuple(float(value) for value in cs),
-                                     causal=bool(arg("is_causal", 5, False)), dropout=rates,
+                                     mask=mask, mask_count=mask_count, keys=self.factor(*key_sizes), dropout=rates,
                                      training=[True] * len(rates), prefix=n.name, output_name=n.name,
-                                     attention_layout=False)
+                                     attention_layout=False, query_axis=position_axis(n, q),
+                                     key_axis=position_axis(n, k), query_sizes=query_sizes, key_sizes=key_sizes)
         return attended
 
     def reshape(self, n, x: Value) -> Value:
@@ -2943,39 +3291,57 @@ class _Builder:
         axes = x.axes[:start] + [Axis("feat", self.dim(*self.sizes(n, start)))] + after
         return self.regroup(n, x, axes)
 
-    def mean(self, n, args) -> Value:
+    def reduction(self, n, args, operation: str) -> Value:
         x = args[0]
         dimensions = self.literal(n, 1, "dim")
         keeps = self.literal(n, 2, "keepdim", False)
         dtypes = self.literal(n, None, "dtype")
-        if any(dtype is not None for dtype in dtypes):
-            raise FrontendError(f"{n.name}: mean dtype requests are not supported")
+        input_dtypes = [record[n.args[0].name].dtype for record in self.records]
+        if any(dtype != dtypes[0] for dtype in dtypes[1:]):
+            raise FrontendError(f"{n.name}: {operation} dtype differs between builds")
+        if any(dtype is not None and dtype != input_dtype for dtype, input_dtype in zip(dtypes, input_dtypes)):
+            raise FrontendError(f"{n.name}: {operation} dtype must equal the input dtype")
         normalized = [tuple(range(len(x.axes))) if dim is None or dim == () or dim == []
                       else (dim,) if isinstance(dim, int) else tuple(dim) for dim in dimensions]
         normalized = [tuple(d % len(x.axes) for d in dims) for dims in normalized]
         if any(dims != normalized[0] for dims in normalized[1:]) or any(keep != keeps[0] for keep in keeps[1:]):
-            raise FrontendError(f"{n.name}: mean configuration differs between builds")
+            raise FrontendError(f"{n.name}: {operation} configuration differs between builds")
         dims = normalized[0]
-        if any(x.axes[d].role == "feat" for d in dims):
-            raise FrontendError(f"{n.name}: mean over features is not supported")
+        if len(set(dims)) != len(dims):
+            raise FrontendError(f"{n.name}: {operation} has duplicate reduction axes {dims}")
         if any(x.axes[d].role == "batch" for d in dims):
-            raise FrontendError(f"{n.name}: mean over the batch axis is not supported")
-        roles = [axis.role for axis in x.axes]
-        if (roles != ["batch", "pos"] + ["feat"] * len(x.tensor.dims)
-                or dims != (1,) or x.physical_axes is not None and x.physical_axes != roles):
-            raise FrontendError(f"{n.name}: mean requires a canonical token layout and exactly its position axis")
-        self.fixed_count(n.args[0], dims, n.name)
+            raise FrontendError(f"{n.name}: {operation} over the batch axis is not supported")
+        roles = {x.axes[d].role for d in dims}
+        if len(roles) != 1:
+            raise FrontendError(f"{n.name}: mixed position and feature {operation} needs a joint reduction rule")
+        if operation == "amax":
+            raise FrontendError(f"{n.name}: amax needs a winner-dependent reduction and backward rule")
         keep = keeps[0]
-        axes = [Axis("pos") if keep and k in dims else a
+        axes = [Axis(x.axes[k].role, self.dim(*(1 for _ in self.records)) if x.axes[k].role == "feat" else None)
+                if keep and k in dims else a
                 for k, a in enumerate(x.axes) if keep or k not in dims]
         input_shape = tuple("batch" if axis.role == "batch" else
                             self.dim(*self.sizes(n.args[0], k)).size if axis.role == "pos" else
                             self.dim(*self.sizes(n.args[0], k)) for k, axis in enumerate(x.axes))
         x.tensor.layout = input_shape
-        try:
-            output = self.g.position_mean(x.tensor, n.name, dims, keepdim=keep, input_shape=input_shape)
-        except ValueError as exc:
-            raise FrontendError(str(exc)) from exc
+        if roles == {"pos"}:
+            if operation != "mean":
+                raise FrontendError(f"{n.name}: {operation} over positions needs a position-scaling rule")
+            position_axes = {k for k, axis in enumerate(x.axes) if axis.role == "pos"}
+            if set(dims) != position_axes:
+                raise FrontendError(f"{n.name}: mean requires all position axes")
+            self.fixed_count(n.args[0], dims, n.name)
+            try:
+                output = self.g.position_mean(x.tensor, n.name, dims, keepdim=keep, input_shape=input_shape)
+            except ValueError as exc:
+                raise FrontendError(str(exc)) from exc
+        else:
+            reduced = tuple(x.axes[d].dim for d in dims)
+            output = self.g.feature_reduce(x.tensor, reduced, self.feat_dims(axes), n.name,
+                                           operation, dims, keep)
+        output.layout = tuple("batch" if axis.role == "batch" else
+                              self.dim(*self.sizes(n, k)).size if axis.role == "pos" else axis.dim
+                              for k, axis in enumerate(axes))
         return Value(output, axes, physical_axes=[axis.role for axis in axes])
 
     def fixed_count(self, node, axes, what: str) -> None:
@@ -2984,6 +3350,78 @@ class _Builder:
         if len(sizes) > 1:
             raise FrontendError(f"{what}: pools over positions whose number differs between builds {sorted(sizes)}; "
                                 "a pooled count that grows with a scaling axis is not modelled")
+
+    def spatial_unfold(self, node, x: Value, config: dict, what: str) -> Value:
+        """Represent PyTorch's two-dimensional im2col gather without freezing spatial extents."""
+        if [axis.role for axis in x.axes] != ["batch", "feat", "pos", "pos"]:
+            raise FrontendError(f"{what}: unfold requires (batch, channel, height, width) axis roles")
+        if any(value <= 0 for name in ("kernel_size", "dilation", "stride") for value in config[name]):
+            raise FrontendError(f"{what}: unfold kernel size, dilation, and stride must be positive")
+        if any(value < 0 for value in config["padding"]):
+            raise FrontendError(f"{what}: unfold padding must be nonnegative")
+        for shape in self.shapes(node.args[0]):
+            for axis in range(2):
+                output = ((shape[axis + 2] + 2 * config["padding"][axis]
+                           - config["dilation"][axis] * (config["kernel_size"][axis] - 1) - 1)
+                          // config["stride"][axis] + 1)
+                if output <= 0:
+                    raise FrontendError(f"{what}: unfold produces a nonpositive spatial extent")
+        if x.physical_axes is None:
+            x = self.materialize_layout(node, x, node.args[0], force=True)
+        kernel = config["kernel_size"]
+        taps = self.dim(*([math.prod(kernel)] * len(self.records)))
+        output_feature = self.dim(*self.sizes(node, 1))
+        sources = [x.axes[k].runtime_position for k in (2, 3)]
+        extents = []
+        for axis, source in enumerate(sources):
+            extent = None if source is None else (
+                "conv", source, kernel[axis], config["stride"][axis],
+                config["padding"][axis], config["dilation"][axis])
+            extents.append(extent)
+
+        def fixed_output(axis):
+            source = self.sizes(node.args[0], axis + 2)[0]
+            return ((source + 2 * config["padding"][axis]
+                     - config["dilation"][axis] * (kernel[axis] - 1) - 1)
+                    // config["stride"][axis] + 1)
+
+        position = None if not any(extents) else ("mul", *[
+            extent if extent is not None else fixed_output(axis) for axis, extent in enumerate(extents)])
+        gathered = self.g.unfold(x.tensor, x.tensor.dims + (taps,), node.name + "_gather",
+                                 {"kind": "spatial", **config})
+        output = self.g.reshape(gathered, (output_feature,), node.name)
+        output.producer.attrs["physical_identity"] = True
+        self.traced.tensor_nodes[gathered.name] = node.name
+        return Value(output, [Axis("batch"), Axis("feat", output_feature),
+                              Axis("pos", runtime_position=position)],
+                     physical_axes=["batch", "feat", "pos"])
+
+    def tensor_unfold(self, node, x: Value) -> Value:
+        """Represent a sliding-window view along one physical position dimension."""
+        dimensions = self.literal(node, 1, "dimension")
+        sizes = self.literal(node, 2, "size")
+        steps = self.literal(node, 3, "step")
+        ranks = [len(record[node.args[0].name].shape) for record in self.records]
+        normalized = tuple(dimension % rank for dimension, rank in zip(dimensions, ranks))
+        if len(set(zip(normalized, sizes, steps))) != 1:
+            raise FrontendError(f"{node.name}: Tensor.unfold configuration differs between builds")
+        dimension, size, step = normalized[0], sizes[0], steps[0]
+        if x.axes[dimension].role != "pos":
+            raise FrontendError(
+                f"{node.name}: Tensor.unfold has no scaling rule for a {x.axes[dimension].role} axis")
+        if size <= 0 or step <= 0:
+            raise FrontendError(f"{node.name}: Tensor.unfold size and step must be positive")
+        if x.physical_axes is None:
+            x = self.materialize_layout(node, x, node.args[0], force=True)
+        axes = list(x.axes)
+        source = axes[dimension].runtime_position
+        extent = None if source is None else ("add", ("floordiv", ("add", source, -size), step), 1)
+        axes[dimension] = Axis("pos", runtime_position=extent)
+        taps = self.dim(*([size] * len(self.records)))
+        axes.append(Axis("feat", taps))
+        output = self.g.unfold(x.tensor, x.tensor.dims + (taps,), node.name,
+                               {"kind": "tensor", "dimension": dimension, "size": size, "step": step})
+        return Value(output, axes, physical_axes=[axis.role for axis in axes])
 
     def pooling(self, node, x: Value, what: str) -> Value:
         """Validate and represent a module or functional spatial pool."""

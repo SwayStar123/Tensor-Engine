@@ -8,9 +8,9 @@ from .. import rules
 from ..assumptions import LAYER_NORM_IID, NORM_EPS_DOMINANCE, Stated
 from ..capture import Law
 from ..claims import GAIN_PARAM_GRADIENT, L2_NORM_BACKWARD, L2_NORM_OUTPUT, RMS_NORM_BACKWARD, RMS_NORM_OUTPUT
-from ..exponents import ONE, Mono
+from ..exponents import ONE, Mono, mono_max
 from ..graph import Dim, Graph, Tensor, total_size
-from .base import SCALE, Primitive, mapped_parameter, passes
+from .base import SCALE, Primitive, RegimeRead, mapped_parameter, passes
 
 STATS = ("features", "batch_positions")     # what a statistic is computed over (`Graph.norm`)
 
@@ -25,6 +25,7 @@ def _eps(op, ctx):
 class Norm(Primitive):
     kind = "norm"
     equivariant = True
+    constant_param = True                   # starts at ones
     assumes = (NORM_EPS_DOMINANCE,       # every norm variant (rms, l2, with or without a gain)
                Stated("bounded radial share",
                       "a norm's input gradient is the output gradient times the gain over the input's RMS: exact in "
@@ -61,27 +62,20 @@ class Norm(Primitive):
         return graph._op(Norm.kind, (x,), x.dims, name, param=p, over=over, norm_kind=kind, eps=eps, **attrs)
 
     # ----- theory --------------------------------------------------------------------------------------------------
+    def regime_reads(self, op):
+        length = total_size(op.attrs["over"]) / 2 if op.attrs.get("norm_kind") == "l2" else ONE
+        return (RegimeRead(0, "input", False, length),)
+
     def forward(self, op, xs, p, ctx):
+        # x / sqrt(ms + eps) (l2: n ms + eps): linear once eps dominates
         return [_output(op, p)]
 
     def delta(self, op, xs, dxs, p, ctx):
-        # A norm divides by its input's scale, so it passes on the *relative* change.
-        # Using that needs the input scale exactly, not just an upper bound.
-        # Its output lies on a sphere, so the change saturates at a full rotation.
-        dx = dxs[0]
-        x_exact = ctx.exact(op, xs[0])
-        gain = _output(op, p)            # also bounds any change of the output (claims.RMS_NORM_OUTPUT)
-        if dx is None:
-            change = None
-        elif isinstance(dx, Mono):
-            relative = gain + dx - x_exact
-            # the min of two power laws is a power law only when they are ordered on every axis; otherwise read
-            # the saturated bound (a componentwise min would under-estimate on rays where both axes grow)
-            change = relative if relative.le(gain) else gain
-        elif x_exact == ONE:
-            change = gain + dx
-        else:
-            change = ctx.minimum(op, gain + dx - x_exact, gain)
+        # A norm divides by its input's scale, so it passes on the *relative* change; its output lies on a sphere, so
+        # the change saturates at a full rotation (the gain also bounds any change, claims.RMS_NORM_OUTPUT). The input
+        # is read negatively: the LP takes its exact scale where it has one (`_LPContext.saturate`).
+        gain = _output(op, p)
+        change = None if dxs[0] is None else ctx.saturate(op, gain + dxs[0] - xs[0], gain)
         return rules._keep(change, p.mu if p else None)
 
     def backward(self, op, xs, g, p, factor, a):
@@ -91,6 +85,26 @@ class Norm(Primitive):
         if op.attrs.get("norm_kind") == "l2":
             return L2_NORM_BACKWARD.exponent(g=g, gain=gain, size=total_size(op.attrs["over"]), x=xs[0])
         return RMS_NORM_BACKWARD.exponent(g=g, gain=gain, x=xs[0])
+
+    def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
+        """Centre ``J(x)g`` to first order: ``J(x) dg + dJ(x)[dx] g`` (and ``dgain * J(x)g``)."""
+
+        grads = rules.backward(op, xs, g, p, factor, a)
+        centered = [{}]
+        for axis in sym.axes[0]:
+            terms = []
+            part = sym.centered.get(axis)
+            if part is not None:
+                terms.extend(rules.backward(op, xs, part, p, factor, a))
+            dev = sym.devs[0].get(axis)
+            if dev is not None:
+                # RMS normalization is degree zero, hence its Jacobian is degree -1 and dJ/J = dx/x.
+                terms.append(grads[0] + dev - xs[0])
+            gain_dev = sym.param_relative.get(axis)
+            if gain_dev is not None:
+                terms.append(grads[0] + gain_dev)
+            centered[0][axis] = mono_max(terms) if terms else None
+        return grads, centered
 
     def param_activation(self, op, xs, a, factor=ONE):      # claims.GAIN_PARAM_GRADIENT, x = the normalised entries
         return rules._pick(GAIN_PARAM_GRADIENT.exponent(copies=rules._broadcast(op), x=l2_shift(op), mean=ONE,
@@ -203,7 +217,7 @@ class Norm(Primitive):
 
         def gradient(g):
             rows = ctx.numel(op.param.shape)
-            uses = sc.uses(op) * ctx.numel(op.output.dims) / rows     # claims.GAIN_PARAM_GRADIENT: sum over the copies too
+            uses = sc.uses(op, x) * ctx.numel(op.output.dims) / rows
             xhat = Stat(math.sqrt(r), kurt=x.kurt)
             multiplier = ctx.multiplier(op) * fixed_gain * map_derivative
             return GradientLaw(rows, dense_columns(1, uses, xhat), multiplier, g, uses, False, xhat,

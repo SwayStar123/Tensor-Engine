@@ -232,10 +232,10 @@ Statement review (what each says; what it does not):
 - Statement review (what each says; what it does not): `capture_frame` and `capture_descent` are about the executed op.
   The key null's parts (2)-(3) take the textbook VJP as given (it is not derived from the executed op's derivative).
   `momentum_ledger` is about an abstract normed space and projection; its part (1) is an algebraic identity, and with
-  eps > 0 the two normalisations differ. `depth_cone` is a pure inequality; that the first-update tangents J U (a
-  nonlinear map of the residual, with ⟨r, J U⟩ ≥ 0 by descent) behave like a PSD kernel with bounded condition number
-  is the stated `capture.DEPTH_CONE`. The engine prints the frame and descent constants in its certificates; no
-  coefficient depends on them. Open: rule B's mean-gradient witness, a population frame gap from the graph.
+  eps > 0 the two normalisations differ. `depth_cone` is a pure inequality; connecting the executed update to the
+  residual tangent, its sign and support, and its PSD-kernel conditioning remain stated. Rule B's centred-gradient
+  identity and bound are also stated, not derived. The engine prints the frame and descent constants in its
+  certificates; no coefficient depends on them. Open: these witnesses and a population frame gap from the graph.
 
 ## L2 — schedules and lr-free (`sde.py`, `torch_optim.py`)
 - [x] momentum_walk closed form: Σ_ij β^|i-j| = tτ − 2β(1−β^t)/(1−β)² (exact; checked against the executed formula, a closed form with no coefficient to route)
@@ -292,9 +292,15 @@ Every claim the new primitives and transforms read is proved, with no sorry; the
 three. By area:
 - **Routing:** normalised top-k weights; the second moment of a weighted sum of uncorrelated selected members; the
   sparse-RMS and sparse aligned sums (Cauchy-Schwarz over the support); the softplus / sqrt(softplus) router scores.
-- **StreamMix:** coherent / orthogonal weighted sums and their VJPs. Sinkhorn: unit column sums, entries in [0, 1],
-  cross-ratio bounds, one step's derivative. Doubly-stochastic matrices: l2 contraction (Schur test), closure under
-  products, mean preservation. The hyper-stream forward bound and the deviation identity; the depth bound.
+- **StreamMix:** coherent / orthogonal weighted sums and their VJPs. Sinkhorn: unit column sums (eps = 0), entries in
+  [0, 1], cross-ratio bounds, one step's derivative; the executed eps-final map (`sinkhorn_executed`, 2026-10-14):
+  `Ops.sinkhorn` itself is positive with column sums at most 1 - eps / (n (1 + n eps) + eps), the last step's entry
+  floor from the iteration-uniform invariant, the resulting defect band, and the final column-sum map's eps-scaled
+  derivative and Lipschitz bound. Column-substochastic transport (max over streams forward, sum over streams
+  backward, products); the streams' deviation from copies contracts by
+  1 - n delta - eta_lo with forcing (eta_hi - eta_lo) |mean| (`hyper_stream_deviation`); a change splits into its
+  action on the deviation and its column sums times the mean (`fixed_sum_annihilation`). The full logit-Jacobian
+  remains open; its fixed-iteration bound is the rule's stated hypothesis.
 - **Recurrence:** the scan's exact unrolling; the erasure's contraction (0 <= e beta, e beta |k|^2 <= 2); the state
   bound; the readout's moment; the VJPs in q, v, k, beta, decay; short-conv window moments; the bounded decay gate.
 - **Compression:** block softmax weights and derivative; the convex mean plus noise; the sink normalisation; key
@@ -314,18 +320,19 @@ Not done:
   Lean with rational arithmetic: every constraint satisfied, objective optimal (maximality)
 - [x] Envelope extraction: a piece set reproduces every sampled ray (certificate per derivation; `lp_certificate`, `envelope_certificate`, kernel-checked for 10 derivations since 2026-10-03, 400+ LPs verified exactly in Python)
 - [x] Uniqueness (2026-10-03, `uniqueness_certificate`, `Solver.uniqueOk`, `Solver.<Name>.unique` for the 10 derivations):
-  per solve, each objective either at its maximum with only the pins fixed (a dual step: order independent) or
+  per solve, each objective either at its maximum with only the pins fixed (a dual step) or
   competing (a witness point: any order maximising it first ends above x*; unbounded ones with a recession ray); the
   reported sigma / mu / alpha bounded on the lexicographic optimal face; if no objective competes, every priority
-  order has x* as its lexicographic maximum with the same values. Not covered: the alternatives' optimality for their
-  orders (verified in Python only) and their effects (`evaluate`). Findings: docs/findings.md (2026-10-03, uniqueness)
+  order with the certified pivots fixed has x* as its lexicographic maximum with the same values. Not covered: the
+  alternatives' optimality for their orders (verified in Python only) and their effects (`evaluate`). Findings:
+  docs/findings.md (2026-10-03, uniqueness)
 - [x] Certificate files, as emitted since the maintenance pass (L1): each witness and ray is its own `def`
   (`u<k>_w<j>`, `u<k>_r<j>`) with a sparse point `dense n [(i, v), ...]`; `checks` is derived from `unique_checks`
   (`all_check_of_unique rfl unique_checks`: `uniqueOk` includes `check u.lp`, so each certificate is checked once);
   the per-file `rejects_*` re-checks are gone and the negative controls live once, on a two-variable toy, in
   `Proofs/Solver/Check.lean` (`Controls`: `rejects_raised`, `rejects_lowered`, `rejects_self_witness`,
   `rejects_lex_dual`). Python still rejects the same controls for every derivation when it renders a file. The
-  `maxHeartbeats 0` pragmas are no longer needed. Statements (`lex_max`, `envelopes_exact`, `unique`,
+  `maxHeartbeats 0` pragmas are no longer needed. Statements (`lex_max`, `sampled_envelopes_match`, `unique`,
   `*_identity_holds`) are unchanged. Generator: `python -m tensor_engine.claims.solver_certificates --write`.
 
 - [x] Wave 2 (T8, 2026-10-04): uniqueness over the rows PLUS the stated desiderata (`Uniqueness` with `lex`, `Solver.uniqueOk`,
@@ -336,21 +343,22 @@ Not done:
   every objective in any order has x* as its lexicographic maximum over S and no other values), `lexMaxS_order_free` (pivots fixed),
   the orbit lemmas (`orbitFrom_eval`, `orbit_sum_le`, ...: x* plus nonnegative multiples of all the gauge directions together stays
   in S, keeps the pins and the loss's tensors and the slack of every exact row), `bndOk_sound`, `uniqueOk_sound`, and per derivation
-  `Solver.<Name>.lex_max` / `.envelopes_exact` (both over S) / `.unique` (12 derivations, 52 solves, `decide +kernel`;
+  `Solver.<Name>.lex_max` / `.sampled_envelopes_match` (both over S) / `.unique` (12 derivations, 52 solves, `decide +kernel`;
   `PrenormTanhHalfSgd` is an enforced solve with imposed alpha = 1/2 under SGD, `AttentionUnitScoresAdam` a failed
   enforcement whose search tree has infeasible leaves); `envelope_certificate_identity_holds` restated over
   `Uniqueness`. Controls (`Proofs/Solver/Check.lean`): `branched` (accepted; `check` rejects it) with `rejects_branched_missing_case`,
   `rejects_branched_without_the_split`, `rejects_wrong_lex_fixing`, `rejects_missing_lex`, `rejects_non_maximum`.
   What this says: x* is the lexicographic maximum over S (S relaxes the exact desiderata through auxiliary variables but contains the
-  exact set; a witness is a point of S and `Tradeoff.exact` says whether it is exact); every certified solve is order independent
-  up to a gauge (0 choices, 58 gauge directions). Statement review: the headline theorems bound the engine's LP (captured rows), not
+  exact set; a witness is a point of S and `Tradeoff.exact` says whether it is exact); the certificates contain 0 choices
+  and 58 one-sided gauge directions. Statement review: the headline theorems bound the engine's LP (captured rows), not
   the executed network; the symmetry of a gauge direction is an LP symmetry up to `Frozen` rows, and that it is a symmetry of the
-  derivation's tensors is checked by `solve.evaluate` in Python (`uniqueness.symmetry_problems`), not Lean; the orbit conjunct is
-  one-sided (moving the pivots down only) and is NOT a quotient claim; the all-orders claim "every order's lexicographic maximum lies on
-  the orbit" is not proved and its two-sided form is false for the lexicographic order (`test_the_gauge_orbit_is_one_sided_not_a_product`);
+  derivation's tensors is checked by `solve.evaluate` in Python (`uniqueness.symmetry_problems`), not Lean; the corresponding
+  conjunct is a one-sided cone (moving the pivots down only), not a quotient claim; the all-orders implication is false for a
+  three-objective polyhedron (`test_an_orders_lexicographic_maximum_can_be_off_the_certified_gauge_cone`), while each
+  shipped derivation still needs a certified Pareto frontier;
   the case-split proof is exercised by a synthetic union and Lean's control, since no real enforced solve branched; the fixed-point
   iteration over `known` scales is not covered.
-- Still open: the quotient claim (needs the Pareto frontier of S); symmetry of the derivation's tensors in Lean (a rule-level homogeneity
+- Still open: the per-shipped-derivation all-orders claim; symmetry of the derivation's tensors in Lean (a rule-level homogeneity
   theorem per primitive); a real branched enforcement. Todo P0.7.5 follow-ups.
 
 ## Rule fixes from the Tensor Programs limit (round 2)

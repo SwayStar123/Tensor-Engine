@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from .. import provenance, rules
 from ..assumptions import GradientScale
-from ..capture import join_scaled
+from ..capture import join_scaled, leading_indices
 from ..claims import CONCAT_FORWARD, RESHAPE_FORWARD
 from ..exponents import Mono, mono_max
 from ..graph import Dim, Graph, Tensor
@@ -12,6 +12,7 @@ from .base import SHIFTS, Primitive, passes, visible_keys
 
 class Concat(Primitive):
     kind = "concat"
+    affine = True
     first_step_excluded = (
         "feature axis: needs size-weighted forward marginal statistics and sliced backward statistics; "
         "position axis: needs the joint cross-part-use law and the changed position count"
@@ -36,7 +37,13 @@ class Concat(Primitive):
             if source_extent is not None:
                 attrs["source_extent"] = source_extent
             return graph._op(Concat.kind, tuple(xs), dims, name, **attrs)
-        return graph._op(Concat.kind, tuple(xs), dims, name)
+        axes = [axis for axis in range(len(dims))
+                if all(len(x.dims) == len(dims)
+                       and all(i == axis or x.dims[i] == dims[i] for i in range(len(dims)))
+                       and x.dims[axis] != dims[axis] for x in xs)]
+        if len(axes) != 1:
+            raise ValueError(f"concat {name}: cannot identify one feature axis from the symbolic dimensions")
+        return graph._op(Concat.kind, tuple(xs), dims, name, along="features", axis=dims[axes[0]])
 
     def invariance(self, op, out, copies):
         # along features a shift of one part, the same at every position, is one of the output; along positions not
@@ -46,6 +53,11 @@ class Concat(Primitive):
         # a part's share of the energy: its size times its squared scale (an envelope scale stays unordered)
         return join_scaled(laws, [t.size + scales[t.name] * 2 if isinstance(scales[t.name], Mono) else scales[t.name]
                                   for t in op.inputs])
+
+    def capture_inputs(self, op, laws, scales):
+        exponents = [t.size + scales[t.name] * 2 if isinstance(scales[t.name], Mono) else scales[t.name]
+                     for t in op.inputs]
+        return leading_indices(exponents)
 
     # ----- theory --------------------------------------------------------------------------------------------------
     def forward(self, op, xs, p, ctx):
@@ -77,6 +89,18 @@ class Concat(Primitive):
     def carried(self, op):
         return op.inputs
 
+    def validate_shape(self, op, ctx) -> None:
+        if op.attrs.get("along") == "positions":
+            return
+        axis = op.output.dims.index(op.attrs["axis"])
+        output_extent = ctx.size(op.output.dims[axis])
+        input_extent = sum(ctx.size(x.dims[axis]) for x in op.inputs)
+        if output_extent != input_extent:
+            raise ValueError(
+                f"concat {op.output.name}: output feature extent {output_extent} does not equal "
+                f"the sum of input extents {input_extent}"
+            )
+
     def own_through(self, op, ins, fwd, scales, ctx):
         return mono_max([v for v in ins if v is not None])
 
@@ -104,11 +128,7 @@ class Concat(Primitive):
             # an activation is (batch, positions, *dims), a pairwise tensor (batch, queries, keys, *dims): its keys
             return torch.cat(xs, dim=2 if _pairwise(op, xs[0]) else 1)
         lead = xs[0].dim() - len(op.inputs[0].dims)
-        candidates = [i for i, out_dim in enumerate(op.output.dims)
-                      if ctx.size(out_dim) == sum(ctx.size(inp.dims[i]) for inp in op.inputs)]
-        if len(candidates) != 1:
-            raise ValueError(f"concat {op.output.name} cannot identify its feature axis")
-        return torch.cat(xs, dim=lead + candidates[0])
+        return torch.cat(xs, dim=lead + op.output.dims.index(op.attrs["axis"]))
 
     def predict(self, op, xs, ctx):
         # key restrictions of pairwise parts join (`keymask.Visibility.join`), for the softmax over the whole
@@ -152,9 +172,8 @@ def _pairwise(op, x) -> bool:
 
 
 def total(op) -> Mono:
-    """Leading order of a concatenation's size, sum_i N^size_i: the largest part's size. Every axis grows, so that
-    is the componentwise max; it must be one of the parts' sizes (parts growing along different axes have no
-    single leading part, and their sum is not a power law)."""
+    """Leading order of a concatenation's size, sum_i N^size_i: the largest part's size on every ray. It must be one of
+    the parts' sizes (parts growing along different axes have no single leading part: their sum is an envelope)."""
     sizes = [x.size for x in op.inputs]
     largest = mono_max(sizes)
     if largest not in sizes:

@@ -32,7 +32,7 @@ LP_CERTIFICATE = Claim(
                "per derivation: every `_solve_axis` call of `derive`'s final `_solve` (the single-axis solves "
                "and the multi-axis ray solves of `_couplings`), with the LP rows that solve built. Not covered: "
                "the fixed-point iteration over `known` forward scales (derive's own equality check), the "
-               "coupling detection and envelope fitting of `_couplings`, and `evaluate`."),
+               "coupling detection and envelope fitting of `_couplings` (sampled rays only), and `evaluate`."),
     terms=(),
     lean_identity="""
 ∀ c : Solver.Certificate, Solver.check c = true →
@@ -42,7 +42,7 @@ LP_CERTIFICATE = Claim(
 
 ENVELOPE_CERTIFICATE = Claim(
     name="envelope_certificate",
-    used_by="solve._couplings / solve._envelope (rules that are a min or max of power laws where axes couple)",
+    used_by="solve._couplings / solve._envelope (sampled rules that are a min or max of power laws where axes couple)",
     statement=("An envelope rule (`Solver.EnvelopeRule`: min or max of `pieces`, exponents per axis) reproduces "
                "certified solves: if every uniqueness certificate passes `Solver.uniqueOk` (so each solve's point is "
                "lexicographically maximal over its feasible set S, the rows and the desiderata, `uniqueness_certificate`) "
@@ -51,8 +51,8 @@ ENVELOPE_CERTIFICATE = Claim(
                "the variable is one it maximises, and its optimum equals min (or max) over pieces of piece . w. "
                "Certified per derivation for every mu / alpha envelope `derive` reports, sampled at every solve of its "
                "final `_solve` that maximises the variable: each single axis, `_couplings`' pair checks, rays and "
-               "finite-difference points. Says nothing between solved rays, and not about gradient envelopes "
-               "(read off `evaluate`, not an LP)."),
+               "finite-difference points. A finite sample: says nothing between solved rays (the rule is sampled, "
+               "not exact on the cone), and not about gradients (evaluated at the returned rules, not an LP)."),
     terms=(),
     lean_identity="""
 ∀ (us : List Solver.Uniqueness) (e : Solver.EnvelopeRule),
@@ -64,7 +64,7 @@ ENVELOPE_CERTIFICATE = Claim(
 
 UNIQUENESS_CERTIFICATE = Claim(
     name="uniqueness_certificate",
-    used_by=("uniqueness.analyse (order independence up to gauge, trade-offs and face bounds of each lexicographic "
+    used_by=("uniqueness.analyse (determined objectives, gauges, trade-offs and face bounds of each lexicographic "
              "solve), certified per derivation by claims.solver_certificates"),
     statement=("What `Solver.uniqueOk` (exact `Rat` arithmetic) certifies about one lexicographic solve u.lp, whose "
                "pins are fixed throughout and whose engine point is x*, over the feasible set S: the rows, and the "
@@ -83,20 +83,19 @@ UNIQUENESS_CERTIFICATE = Claim(
                "every alternative that holds at x* is kept, and every row of two or more variables not built from "
                "the previous solve's exact scales (`frozen`) keeps its slack exactly: only the bounds on single "
                "tensors' scales move. So x* plus nonnegative multiples of all the directions together stays in S "
-               "(the gauge orbit), with the pins and the loss's tensors fixed and those rows' slacks unchanged. "
+               "(the certified one-sided gauge cone), with the pins and the loss's tensors fixed and those rows' slacks unchanged. "
                "(vi) A trade-off: a point of S agreeing with x* on the pins and the other pivots that raises its "
                "partner objective and lowers its pivot; every priority order that maximises the partner first (only "
                "the pins fixed) ends above x* on it. (vii) Each `face` bound (multipliers, checked with the pins and "
                "every objective fixed) bounds a linear form over the lexicographic optimal face by its value at x*; "
-               "two per reported quantity pin it to one value. Corollaries (order independence given the gauge): "
+               "two per reported quantity pin it to one value. Conditional corollaries: "
                "with the pivots fixed at x*, every priority order over the other objectives has x* as its "
                "lexicographic maximum over S, and every lexicographic maximum agreeing with x* there has x*'s values; "
                "and any priority order that lists the pivots first, in the engine's relative order, and then every "
                "other objective in any order (the pivots maximised, not fixed) has x* as its lexicographic maximum "
-               "over S and no other values on the objectives. A solve with no trade-off is order independent up to "
-               "its gauge in this sense. Certified per derivation: every `_solve_axis` call of `derive`'s final "
+               "over S and no other values on the objectives. Certified per derivation: every `_solve_axis` call of `derive`'s final "
                "`_solve`, enforced ones included. Not covered: that every lexicographic maximum of every order "
-               "lies on the orbit (the Pareto frontier of S need not be, see docs/findings.md: with a pivot lowered "
+               "lies in the cone (the Pareto frontier of S need not be, see docs/findings.md: with a pivot lowered "
                "the other objectives are not simultaneously maximal), that a symmetry is a symmetry of the "
                "derivation's tensors (it is of the LP; `uniqueness.symmetry_problems`, by `solve.evaluate`, checks it "
                "for the certified ones, not in Lean), the fixed-point iteration over `known` forward scales, the "
@@ -114,7 +113,7 @@ CLAIMS: tuple[Claim, ...] = (LP_CERTIFICATE, ENVELOPE_CERTIFICATE, UNIQUENESS_CE
 
 # further Lean theorems whose axioms the tests check: the certified derivations
 # (claims.solver_certificates.CERTIFIED; `Solver.<Name>.lex_max` applies `lp_certificate` to its certificates,
-# `Solver.<Name>.envelopes_exact` applies `envelope_certificate` to its envelope rules, `Solver.<Name>.unique`
+# `Solver.<Name>.sampled_envelopes_match` applies `envelope_certificate` to its sampled envelope rules, `Solver.<Name>.unique`
 # applies `uniqueness_certificate` to its uniqueness data)
 _CERTIFIED = ("MlpSgd", "MlpAdam", "MlpMuon", "MlpPositionsAdam", "DeepTransformerAdam", "TransformerAdam",
               "AttentionScaledAdam", "DeepTiedAdam", "NgptAdam", "DeepGqaAdam", "PrenormTanhHalfSgd",
@@ -124,7 +123,7 @@ EXTRA_THEOREMS: tuple[str, ...] = tuple(
     f"Solver.{name}.{theorem}"
     for name in _CERTIFIED
     for theorem in ("lex_max", "unique")) + tuple(
-        f"Solver.{name}.envelopes_exact" for name in _WITH_ENVELOPES) + (
+        f"Solver.{name}.sampled_envelopes_match" for name in _WITH_ENVELOPES) + (
         "Solver.PrenormTanhHalfSgd.search_checks",
         "Solver.AttentionUnitScoresAdam.search_checks",
     )

@@ -9,15 +9,15 @@ import typing
 
 from .assumptions import DESIDERATA, USES_RANK, Assumptions, Beta, Propagation, Stated
 from .capture import Capture, Law, Obligation, Outcome
-from .exponents import Envelope, Mono
+from .exponents import Envelope, Mono, mono_max, mono_min
 from .graph import Tensor
 from .calculus import DecayRadius
 from .parameterize import Gauge, MultiplierFree, Rule, parameterize
-from .sde import CorrectorStatus, TrainingScale, Undetermined
+from .sde import CertificateStatus, CorrectorStatus, TrainingScale, Undetermined
 from .errors import CertificateValidationError, DerivationError
 from .solve import Derivation, derive, resolve_assumptions
 
-SCHEMA_VERSION = 7
+SCHEMA_VERSION = 11
 COEFFICIENTS = ("init_std", "multiplier", "lr", "eps", "weight_decay",
                 "one_minus_beta1", "one_minus_beta2")
 
@@ -29,9 +29,11 @@ class LoadedRules:
     rules: dict[str, Rule]
     base_sizes: dict[str, int | float]
     derivation_rests_on: tuple[Stated, ...]
+    derivation_assumed: tuple[str, ...]
     provenance: dict[str, dict[str, tuple[str, ...]]]
     provenance_computed: bool
     provenance_requires: dict[str, tuple[str, ...]]
+    numeric_scales: dict[tuple[str, str], tuple[Mono, str]]
 
 
 def _mono_data(value: Mono) -> dict:
@@ -41,9 +43,13 @@ def _mono_data(value: Mono) -> dict:
 
 
 def _expression(value: Mono | Envelope) -> dict:
+    """A monomial, or a min / max of expressions (an envelope: a max of mins of monomials)."""
     if isinstance(value, Mono):
         return _mono_data(value)
-    return {"kind": value.kind, "terms": [_mono_data(term) for term in value.terms]}
+    if len(value.groups) == 1:
+        return {"kind": "min", "terms": [_mono_data(term) for term in value.groups[0]]}
+    return {"kind": "max", "terms": [_mono_data(g[0]) if len(g) == 1 else
+                                     {"kind": "min", "terms": [_mono_data(term) for term in g]} for g in value.groups]}
 
 
 def _rational(value, field: str) -> Fraction:
@@ -72,19 +78,13 @@ def _decode_expression(value, field: str) -> Mono | Envelope:
         terms = value["terms"]
         if not terms:
             raise ValueError(f"{field}: envelope must contain at least one term")
-        for i, term in enumerate(terms):
-            if term.get("kind") != "mono":
-                raise ValueError(f"{field}.terms[{i}]: expected monomial")
-        return Envelope(kind, tuple(_decode_mono(term, f"{field}.terms[{i}]")
-                                    for i, term in enumerate(terms)))
+        decoded = [_decode_expression(term, f"{field}.terms[{i}]") for i, term in enumerate(terms)]
+        return (mono_min if kind == "min" else mono_max)(decoded)
     raise ValueError(f"{field}: unknown expression kind {kind!r}")
 
 
 def _axes(value: Mono | Envelope | None) -> set[str]:
-    if value is None or isinstance(value, Undetermined):
-        return set()
-    terms = value.terms if isinstance(value, Envelope) else (value,)
-    return {axis for term in terms for axis, _ in term.powers}
+    return set() if value is None or isinstance(value, Undetermined) else value.axes
 
 
 def _validate_base_sizes(sizes: Mapping, used: set[str]) -> dict[str, int | float]:
@@ -253,6 +253,7 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
     """Rules must match the rendering options. Provenance re-derives each alternative; O(1) constants are omitted."""
     used = {axis for rule in rules.values() for coefficient in COEFFICIENTS
             for axis in _axes(getattr(rule, coefficient))}
+    used |= {axis for scale, _ in derivation.numeric_scales.values() for axis in scale.axes}
     sizes = _validate_base_sizes(base_sizes, used)
 
     rendered = parameterize(derivation, optimizer, gauge, training, decay_radius)
@@ -286,8 +287,12 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
             "rests_on": [{"name": item.name, "statement": item.statement} for item in rule.assumes],
             "diagnostics": {
                 "corrector_status": None if rule.corrector_status is None else rule.corrector_status.value,
+                "offset_certificate_status": (None if rule.offset_certificate_status is None else
+                                              rule.offset_certificate_status.value),
                 "biased_drift": rule.biased_drift,
                 "augmented_state": rule.augmented_state,
+                "memory_class": rule.memory_class,
+                "response_source": rule.response_source,
             },
             "capture": None if rule.capture is None else _capture(rule.capture),
             "entries": entries,
@@ -295,11 +300,14 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
     stated = tuple(dict.fromkeys((*derivation.stated,
                                  *(item for rule in rules.values() for item in rule.assumes))))
     rests_on = [{"name": item.name, "statement": item.statement} for item in stated]
+    numeric_scales = [{"op": op, "attribute": attribute, "expression": _mono_data(scale), "reason": reason}
+                      for (op, attribute), (scale, reason) in sorted(derivation.numeric_scales.items())]
     return {"schema_version": SCHEMA_VERSION, "base_sizes": sizes,
             "provenance": {"computed": include_provenance, "method": "single-toggle ablation",
                            "stated_items": "global (not toggleable)",
                            "requires": requires},
-            "derivation_rests_on": rests_on, "parameters": parameters}
+            "derivation_rests_on": rests_on, "derivation_assumed": list(derivation.assumed),
+            "numeric_scales": numeric_scales, "parameters": parameters}
 
 
 def _capture(c: Capture) -> dict:
@@ -308,7 +316,9 @@ def _capture(c: Capture) -> dict:
             "outcome": o.outcome.value, "reason": o.reason,
             "rests_on": [{"name": item.name, "statement": item.statement} for item in o.stated],
             "correction": None if o.correction is None else _expression(o.correction)}
-    return {"law": c.law.value, "position_null": c.position_null, "first_update": c.first_update,
+    return {"law": c.law.value,
+            "law_rests_on": [{"name": item.name, "statement": item.statement} for item in c.law_stated],
+            "position_null": c.position_null, "first_update": c.first_update,
             **{part: obligation(getattr(c, part)) for part in ("own", "population", "persistence", "depth")}}
 
 
@@ -346,9 +356,17 @@ def _load_capture(data, name: str) -> Capture | None:
             raise ValueError(f"{where}: first_update must be a non-boolean int")
         if data["first_update"] < 1:
             raise ValueError(f"{where}: first_update must be positive")
+        if not isinstance(data["law_rests_on"], list):
+            raise ValueError(f"{where}: law_rests_on must be a list")
+        law_stated = []
+        for item in data["law_rests_on"]:
+            if (not isinstance(item, Mapping) or not isinstance(item.get("name"), str)
+                    or not isinstance(item.get("statement"), str)):
+                raise ValueError(f"{where}: each law premise must contain string name and statement")
+            law_stated.append(Stated(item["name"], item["statement"]))
         return Capture(Law(data["law"]), data["position_null"], data["first_update"],
                        *(obligation(data[part], part) for part in ("own", "population", "persistence")),
-                       obligation(data["depth"], "depth", optional=True))
+                       obligation(data["depth"], "depth", optional=True), tuple(law_stated))
     except (KeyError, TypeError) as error:
         raise ValueError(f"{where}: malformed certificate ({error!r})") from None
 
@@ -387,7 +405,8 @@ def load_rules(data: Mapping) -> LoadedRules:
         assumes = tuple(Stated(item["name"], item["statement"]) for item in parameter["rests_on"])
         diagnostics = parameter["diagnostics"]
         corrector = diagnostics["corrector_status"]
-        for field in ("biased_drift", "augmented_state"):
+        offset_certificate = diagnostics["offset_certificate_status"]
+        for field in ("biased_drift", "augmented_state", "memory_class", "response_source"):
             if diagnostics[field] is not None and not isinstance(diagnostics[field], str):
                 raise ValueError(f"{name}.{field}: expected a string or null")
         if corrector is not None:
@@ -395,18 +414,42 @@ def load_rules(data: Mapping) -> LoadedRules:
                 corrector = CorrectorStatus(corrector)
             except ValueError:
                 raise ValueError(f"{name}.corrector_status: unknown value {corrector!r}") from None
+        if offset_certificate is not None:
+            try:
+                offset_certificate = CertificateStatus(offset_certificate)
+            except ValueError:
+                raise ValueError(f"{name}.offset_certificate_status: unknown value {offset_certificate!r}") from None
         result[name] = Rule(name, parameter["shape"], values["multiplier"], values["init_std"], values["lr"],
                             values["eps"], values["weight_decay"], values["one_minus_beta1"],
                             values["one_minus_beta2"], assumes=assumes,
                             corrector_status=corrector,
+                            offset_certificate_status=offset_certificate,
                             biased_drift=diagnostics["biased_drift"],
                             augmented_state=diagnostics["augmented_state"],
+                            memory_class=diagnostics["memory_class"],
+                            response_source=diagnostics["response_source"],
                             capture=_load_capture(parameter["capture"], name),
                             plain_step=parameter["plain_step"])
+    numeric_scales = {}
+    for i, entry in enumerate(data["numeric_scales"]):
+        field = f"numeric_scales[{i}]"
+        key = (entry["op"], entry["attribute"])
+        if key in numeric_scales:
+            raise ValueError(f"{field}: duplicate op attribute {key}")
+        reason = entry["reason"]
+        if not isinstance(reason, str) or not reason:
+            raise ValueError(f"{field}.reason: expected a nonempty string")
+        numeric_scales[key] = (_decode_monomial_expression(entry["expression"], field + ".expression"), reason)
     used = {axis for rule in result.values() for coefficient in COEFFICIENTS
             for axis in _axes(getattr(rule, coefficient))}
+    used |= {axis for scale, _ in numeric_scales.values() for axis in scale.axes}
     sizes = _validate_base_sizes(data["base_sizes"], used)
     assumptions = tuple(Stated(item["name"], item["statement"]) for item in data["derivation_rests_on"])
+    raw_assumed = data["derivation_assumed"]
+    if (not isinstance(raw_assumed, list)
+            or any(not isinstance(item, str) or not item for item in raw_assumed)):
+        raise ValueError("derivation_assumed: expected a list of nonempty strings")
+    assumed = tuple(raw_assumed)
     metadata = data["provenance"]
     requires = {label: tuple(items) for label, items in metadata["requires"].items()}
-    return LoadedRules(result, sizes, assumptions, provenance, metadata["computed"], requires)
+    return LoadedRules(result, sizes, assumptions, assumed, provenance, metadata["computed"], requires, numeric_scales)

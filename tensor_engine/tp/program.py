@@ -18,8 +18,8 @@ function.
 
 Scope and approximations (each one says where a mismatch with finite width could come from):
 * width -> infinity at fixed batch, positions, depth and number of steps (TP's limit);
-* backward passes and updates use leading orders (the limit of the gradient and of the update), except a normaliser's
-  input gradient, its exact derivative at the full series (`Tape.smooth`'s ``radial``);
+* backward passes retain the represented series window; a normaliser uses its exact derivative at the full series
+  (`Tape.smooth`'s ``radial``);
 * moments are their LLN limits; their r^-1/2 fluctuations are dropped, except that a moment whose LLN limit is
   exactly zero and whose output has fixed dimension (the logits of a muP head, a LoRA's A x with the rank fixed) is
   kept as its fluctuation: a sampled Gaussian term of the series (`series.bilinear`), shared by every later use.
@@ -46,7 +46,7 @@ from .. import roles
 from ..param_geometry import param_geometry
 from .. import torch_ops as ops
 from ..calculus import Transform, with_settings
-from ..exponents import Envelope, Mono
+from ..exponents import Envelope
 from ..graph import Graph, Op, Tensor
 from ..primitives import of
 from ..primitives.base import weight_std
@@ -69,15 +69,9 @@ def to_scalar(m, ratios: dict) -> Scalar:
     """A rule (Mono or Envelope) at width ratio r as c * r^e, other axes at their ratios. An envelope
     keeps the term that dominates as r -> infinity."""
     at = _Ones({**ratios, "width": 1.0})
-    if isinstance(m, Mono):
-        return Scalar(m.value(at), m.get("width"))
-    if isinstance(m, Envelope):
-        terms = [(t.get("width"), t.value(at)) for t in m.terms]
-        pick = min if m.kind == "min" else max
-        e = pick(t[0] for t in terms)
-        c = pick(t[1] for t in terms if t[0] == e)
-        return Scalar(c, e)
-    raise TypeError(m)
+    groups = m.groups if isinstance(m, Envelope) else ((m,),)
+    e, c = max(min((t.get("width"), t.value(at)) for t in g) for g in groups)
+    return Scalar(c, e)
 
 
 def transform_of(optimizer, param, geometry, momentum: float | None = None) -> Transform:
@@ -132,7 +126,7 @@ class Trace:
     masks: list = field(default_factory=list)      # masks[t][(tensor, layer)]: entries that are exactly -inf, if any
     saturated: int | None = None                   # the step whose forward pass met a bounded map's input growing with r
     resolution: Resolution | None = None           # the run's null tests of law-of-large-numbers sums (`nulltest`)
-    crossover: float | None = None                 # smallest reported impractical crossover; norm radial terms remain retained
+    crossover: float | None = None                 # smallest reported impractical optimizer or norm-eps crossover
     fill: float = 0.0                              # the largest `GaussianMatrix.fill` of the run
 
 
@@ -169,7 +163,8 @@ class GrownMatrix:
         if self.gauss is not None:
             for e, t in x.terms.items():
                 out.add_parts(e + self.scale.exp, [(z * self.scale.coef, par)
-                                                   for z, par in self.gauss.parts(t.coef, t.parity, transpose)])
+                                                   for z, par in self.gauss.parts(t.coef, t.parity, transpose)],
+                              t.origin)
         for u in self.updates:
             out = out + u.apply(x, transpose)
         return out.prune()

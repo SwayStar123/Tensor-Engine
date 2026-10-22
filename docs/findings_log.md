@@ -16,6 +16,310 @@ unweighted bracket `E[f(S) f(S + Y)] >= 1/16` cannot be paired at `s` and `-s`. 
 For executed SiLU and exact GELU, `E[F'(s) F'(s - c F'(s)u)] >= 1/16` for every real `c` and all centred Gaussian
 variances (Dirac cases included). By Gaussian integration by parts the SGD hidden-update readout coefficient is positive
 at every base lr; the shipped SiLU/SGD certificate covers its box eta in [1e-4, 10] (was <= 1/4). Adam remains open.
+## 2026-10-22 — Norm epsilon is exact; frontier fill remains diagnostic
+
+For fixed-output norms, every epsilon radial term is retained at the order given by its series exponents, independent
+of practical reach; the crossover of the leading radial and ordinary monomials is computed per slice and its minimum reported as a diagnostic.
+No theory-derived bound connects `Trace.fill` to exponent or comparison error, so frontier reports emit one fill row
+with the complete run configuration but make no validity verdict from it. The P=64 K3/Adam attempt exceeded 40 CPU
+minutes; P=32 completed with fill 1.0, but neither run established a result and no frontier result was preserved.
+
+## 2026-10-22 — Smooth-map VJPs explicitly reject windows requiring degree above eight
+
+The general pullback still enumerates Taylor combinations and is therefore supported only through degree eight. It
+rejects finer exponent spacing before derivative work; polynomial-cost Taylor-mode propagation remains open.
+
+## 2026-10-22 — QK-Clip decomposes paired contracted concatenations
+
+QK-Clip decomposes only paired concatenations on the contracted feature axis; malformed or conflicting decompositions
+reject, and identical parameter actions coalesce.
+
+## 2026-10-22 — Base constants do not transfer across architectures by gauge; gates and exposure break even the one-scalar form
+
+In the fixed-preconditioner additive-noise quadratic the terminal risk is a sum of per-group functionals of each group's
+residual-weighted spectrum, noise and exposure, so Llama constants moved to a role-matched DeepSeek group are optimal
+only when each transferred value minimises the target group's functional, and one global scalar repairs the matched
+groups exactly only when every role's whole risk functional is rescaled by the same factor
+(`docs/research/cross_arch_constants.md`). On the shipped unconstrained entrywise path with a degree-0 transform (Adam,
+sign, Lion) and shared base constants, the engine's lr / eps / decay exponents make the effective trajectory the same in
+the muP and unit gauges, so the gauge cannot change those groups' optimal constants (manifold and positive-degree paths
+are not covered). Exact counterexamples: an extra group adding its rate to a matched group's output mode makes zero-shot
+transfer oscillate, and no scalar repairs two matched groups with different extra shares; a routed expert's optimal constant is (k/N)^(1/(alpha+1) - 1/2) times the dense group's, the engine's sqrt(B)
+rule being exact only at spectral exponent alpha = 1; a log-constant error delta costs the group's excess loss times
+(e^(-alpha delta) + alpha e^delta)/(1 + alpha) - 1. The exact-risk agreement (within 1.5% and 1%) regenerates from
+`experiments/cross_arch_toys.py` (`tests/test_cross_arch_toys.py`); whether DeepSeek's multiplicative gates and
+router act as such extra groups is a hypothesis, not a finding.
+
+## 2026-10-22 — Executed Sinkhorn's logit response is projectively iteration-invariant
+
+For the executed map (`torch_ops.sinkhorn`: softmax + ε, a column step, iters − 1 row / column pairs, each dividing by
+sum + ε) and any two logit matrices, log M′ − log M differs from log(softmax Z′ + ε) − log(softmax Z + ε) by a row
+constant plus a column constant, for every iteration count and every ε ≥ 0: each normalisation adds one such constant.
+At ε = 0 the cross-ratio oscillation of the response is therefore invariant, and with the executed output floor f/n of
+`sinkhorn_executed` this gives the iteration-uniform pointwise lower bound ‖dM_K‖_∞ ≥ (f/(4n))·Δ(dZ) on the forward
+Jacobian (`docs/research/spectral_view.md` §1, S1 and S4; `tests/test_spectral_view.py`).
+
+## 2026-10-22 — Fading fixed-batch dropout has a typical correction at twice the noise exponent
+
+For fixed-batch per-example dropout with noise ratio `rho = c r^e`, `e < 0`, the typical mask is `1 + rho^2`; the TP
+limit retains that `r^(2e)` term, through reverse mode, for `-1/2 <= e < 0` (reverse mode now keeps the forward series
+window). More negative exponents exceed the series window and reject; fading coordinate masks need an aggregate limit.
+
+## 2026-10-22 — Gaussian sign post-filter exponents follow its EMA clock
+
+For a stationary scalar EMA driven by Gaussian innovations, sign normalisation has susceptibility proportional to
+$\sigma^{-1}(1-\beta)^{-1/2}$ and integrated covariance proportional to $(1-\beta)^{-1}$. Under the weak-force scaling,
+this proves the conjectured mean-response exponent for $0\leq\kappa<1$. The $\kappa=1$ response is instead an order-one
+nonlinear Gaussian CDF expression. RMS and matrix maps still need uniform denominator or spectral control, so this
+instance does not justify inferring a response law from homogeneity.
+## 2026-10-22 — Same-estimator calibration leaves the Muon router contrast unresolved
+
+The calibration uses 512 independent ensembles per measurement: one shuffled numerator divided by an
+independent arithmetic mean of 16 shuffles, followed by the same seed-geometric mean and width-slope estimator as the
+observed contrast. On the shipped traced-module `EngineOptimizer` path, a top-2 MoE with expert count equal to width, at widths 8, 12, 16 and 24 with three seeds, seven updates and an eighth backward, Adam's score,
+shuffle and contrast slopes were -0.154, -0.182 and +0.028. Its empirical null interval was [-0.151, +0.185], with
+95% Monte Carlo confidence brackets [-0.179, -0.142] and [+0.162, +0.236] for the two endpoints. Muon's corresponding
+slopes were -0.209, -0.386 and +0.177: just above its empirical interval [-0.153, +0.166], but inside the upper
+endpoint's Monte Carlo bracket [+0.153, +0.197], so this run cannot resolve whether Muon departs from the null. The
+tail-probability Monte Carlo standard error is 0.7 percentage points. Independently calibrated fully aligned controls
+had contrasts +0.508 and +0.555 against control-null intervals [-0.279, +0.279] and [-0.236, +0.268]; the upper
+endpoints' 95% Monte Carlo brackets were [+0.257, +0.330] and [+0.251, +0.299], so the detector fires. This
+run: Adam is consistent with the null, while Muon and therefore
+the general aligned-premise question remain open at this calibration resolution.
+
+## 2026-10-22 — Per-block UnitRMS reads the transform domain's fans
+
+For a full-rank orthogonal block with `r` rows and `c` columns, RMS is `1 / sqrt(max(r, c))`, so UnitRMS multiplies
+each block by `gamma sqrt(max(r, c))`. K3 states per-head orthogonalisation but not which fans its RMS multiplier uses;
+the engine's transform-domain rule uses each head block. Its released 96 by 128 by 7168 projection shape makes
+the alternative full-matrix coefficient larger by `sqrt(12288 / 7168) = sqrt(12 / 7)`, about 1.31.
+
+## 2026-10-22 — Delta-rule capture law requires joint score/value independence
+
+Correction to the entry below: a delta-rule read inherits the averaged value law only under the explicit joint
+score/value-independence premise. Without it the capture law is unknown; the measured rank-capped slope is descriptive,
+not a derivation of that premise.
+
+## 2026-10-22 — Capture laws distinguish executed identities from joint data dependence
+
+Key masking preserves the visible scores' law, bounded-logit Sinkhorn has a leading mean, and a delta-rule read
+inherits the averaged value law under its stated score law. Thus a diffuse value stream remains diffuse, consistent
+with KDA's measured rank-capped fresh-capture slope -0.89 (descriptive, not a proof). Routing, learned pooling and
+products preserve a law only under the explicit joint-independence premise; without it they remain unknown.
+
+## 2026-10-22 — Copy-invariant Jacobians preserve centered-gradient scaling
+
+For a Jacobian shared by the slices of a copy axis, copy centering commutes with the input VJP; a per-copy parameter
+deviation supplies the additional first-order term. CPU probes over copy widths 16--256 measure this n^-1/2 centered
+VJP for RoPE on an axis distinct from its rotary dimension and for lerp with n^-1/2 copy-indexed weights, while the
+corresponding whole VJP stays constant. On the rotary axis the rotations vary between coordinates, so RoPE retains
+the whole-gradient bound. Random or input-dependent Jacobians remain conservative (`dropout`, `delta_rule`, `route`,
+`pool`, `depth_read`).
+
+## 2026-10-16 — mHC Sinkhorn reads are unknown under the copy-deviation rules
+
+With the mixing contracting the streams' deviation, the mixing-logit gate and bias carry no depth exponent, so the
+conformance and traced mHC Sinkhorn reads are no longer the vanishing reads of 2026-10-15 (L^-1/2): their forward bound
+is Theta(1) but rests on the bias's unattained update, so the read is `unknown`, never enforced. The shipped test measures
+the trained logits at the engine's depth exponent (`tests/test_regimes.py`).
+
+## 2026-10-16 — DeepSeek V4 / V4.1 predictions under the executed-Sinkhorn copy rules
+
+The derived DeepSeek predictions (`tests/test_propagation_prereg.py`'s ledger) changed in four ways. `alpha_res` and
+`base_res` lose their depth factor (L^-1/2, or L^-1 in the V4.1 decoder, to 1): the mixing contracts each block's write
+instead of summing over blocks. The mixing-logit gate's gradient goes from L^-1/2 (L^-1 in the V4.1 decoder) to 1:
+`Sinkhorn.copy_backward` passes the source-centered output cotangent (not its epsilon defect) and `HyperResidual`
+contracts it with the stream deviation. The collapse gate's gradient goes from 1 to L^-1: it reads the source-centered
+stream deviation, which is L^-1, not the unchanged copy component. The Sinkhorn epsilon is derived at the inverse
+composed depth (eps * L fixed), so the mean retention exp(-Theta(eps L)) stays Theta(1).
+
+## 2026-10-15 — Width-constant positive epsilon retains Sinkhorn's source-constant cotangent
+
+A positive Sinkhorn epsilon with no growing composed depth has exponent one, not the exact-column-sum semantics
+reserved for literal zero epsilon. At fixed matrix size its source-constant cotangent therefore remains at exponent
+one when no transferred numeric-scale record is needed. No derivation golden or snapshot changes from this sub-fix:
+the corrected regime has no numeric-scale record, and the affected copy-backward result is covered directly.
+
+## 2026-10-15 — Executed positive-epsilon Sinkhorn has bounded entries and fixed-size defect sensitivity
+
+For `|Z_ij| <= H` and `4 exp(8 H) eps <= 1`, Lean bounds every executed entry between constant multiples of
+`1/n`, uniformly in the iteration count, and bounds each column defect as Theta(`eps`) when `n eps = O(1)`. The
+defect variation is epsilon-scaled, with an iteration-dependent `4^iters` constant; an iteration-uniform
+marginal-Jacobian bound remains open.
+
+## 2026-10-14 — Executed Sinkhorn copy semantics distinguish exact and regularised columns
+
+The final column normalization has exactly unit column sums at zero epsilon, so its source-constant cotangent vanishes.
+At positive epsilon, fixed matrix size permits the proved epsilon-scaled defect reading; growing matrix size retains the
+sound whole-gradient or whole-change bound because the theorem does not establish its dimension factors. The Lean rule
+model still omits `mix` and `copy_backward` combination semantics.
+
+## 2026-10-15 — Read bounds distinguish vanishing, nondegenerate and unknown
+
+The Sinkhorn claim's lower bound is unproved in general (copied streams, where the backward annihilates the leading
+mixing gradient, are one known failure; the projection is also gauge-invariant), so every Sinkhorn leaves its
+upstream updates unattained and its read is never enforced; the shipped test measures mHC's logits as L^-1/2, as
+derived. Direct operand reads are classified from separately tracked attained forward and change alternatives: a
+gradient is attained if some path from the loss is, and a change term only if it rests on attained claims and updates
+(an input with any unattained change term contributes none: sound, incomplete). Attained changes make muP's attention
+logits nondegenerate again. A pool's positional bias and a sink logit are reads of the op's own parameter. Open: the composite residual lerp and depth_read's query logits (their init and update gains differ, which one read gain cannot express), norm reads at init scale (the prototype left the 85 grid rules unchanged; it needs the solver certificates rebuilt in Lean), and attained-change provenance beyond per-op (sound, incomplete).
+
+## 2026-10-15 — Post-filter joint clock is conditional algebra
+
+If a degree-zero normaliser after one linear filter with $1-\mu\asymp h^\kappa$ has weak-force response and
+integrated-covariance exponents $(1-\kappa)/2$ and $-\kappa$, matching gives lr $h^{(1+\kappa)/2}$ and coupled decay
+$h^{(1-\kappa)/2}$. This conditional algebra does not determine decoupled decay; the response laws, required limit
+certificates, and decoupled-decay product limit remain open.
+
+## 2026-10-15 — Moment-candidate boundaries and transform-declared laws remain undetermined
+
+Moment dominance is now compared in log space with an explicit `1e-12` boundary tolerance, so a candidate meeting
+at a range corner remains undetermined. A centred response law declared by a transform is reported as
+`transform_declared`, not as a derived transform result; user-stated laws are `stated` and absent laws are `underived`.
+
+## 2026-10-15 — Constant decay horizon is conditionally final-loss optimal only at spectral matching
+
+An external, unverified noisy power-law quadratic result states that constant $\eta\lambda D/B$ is final-loss
+optimal only when $\alpha=\min(\beta_0,2)$, with $\alpha=(q-1)/p$ and $\beta_0=(s-1)/p$. Away from that condition,
+its optimal exposure grows logarithmically or decays polynomially; it says joint $\eta,\lambda$ optimisation cannot
+produce a polynomial horizon, although fixed-$\eta$ fits can. This narrows, but does not settle, the Power Lines
+conflict: the result itself and arm-D / arm-N validation remain open.
+
+## 2026-10-15 — Fixed-filter response remains a stated law
+
+The engine computes exponent algebra conditional on the stated laws m = A + (q - 1)b, Gamma = 2qb and
+2m - Gamma = h. The formal identities check only that algebra; they do not prove the stationary response law.
+
+## 2026-10-15 — Moment dominance requires a relative base scale
+
+Exponents and axis ranges alone do not order the mean-gradient and noise monomials: their unknown prefactors can
+reverse the ordering or move a crossover. The two-moment rule now requires the positive ratio `A/sigma` at the base
+point whenever the candidate exponents differ, and otherwise reports the schedule as undetermined. This corrects the
+implicit unit-prefactor reading of the entry immediately below.
+
+## 2026-10-15 — Two-moment schedules derive their regimes
+
+Batch/duration predictions now derive first- and second-moment dominance from A, sigma and stated axis ranges.
+Slow post-filter normalisers therefore use lr proportional to B/D, hybrid memory applies in every derived regime,
+and fixed-memory transforms without a declared or stated response remain explicitly underived.
+
+## 2026-10-15 — Fixed-window attention scales with visible keys, not stored keys
+
+A fixed sliding-window mask contracts over the number of unmasked keys per query, so that count—not the stored key
+extent—sets the score, softmax and attend coefficients. Fixed masks without a derivable visibility law reject rather
+than inheriting the full key count.
+
+## 2026-10-15 — Mixed coupling certificates compose
+
+Per-variable rules retain every disconnected exact or sampled component, with each fallback reason attached to its
+component. This changes the synthetic mixed-component fixture that dropped its sampled coupling; support-changing and
+unrepresentable components remain sampled.
+
+## 2026-10-15 — Regional coupling certificates are conditional on the encoded family
+
+A completed fixed-support component atlas replaces ray fitting when its map is representable. Budget exhaustion, support changes, and unrepresentable maps fall back to sampling with distinct labels; cross-component composition is checked only on sampled rays.
+
+## 2026-10-15 — The exact norm minimum works with piecewise scales
+
+The exact norm minimum encodes a norm's change as min(relative, saturated) with an auxiliary M (M <= each side) and a stability
+disjunction (one side - M <= 0). Envelope constants enter these rows unchanged: every LP solve is along one ray
+(an axis or a sampled joint ray), where `const.at` is exact, so M is the exact minimum on that ray. Two pieces were
+needed: `desiderata.complete` and `_value` evaluate constants on the solved ray (master summed per-axis parts), and a
+negative read of a forward scale takes its exact affine form wherever the op has one (one forward term), falling back
+to the previous solve's value (rows marked frozen) only downstream of a rule that returns several terms (a max, such as
+an unrolled residual stream's sum of branches; a scanned stack's stream is one term).
+Where they do not combine exactly: a minimum whose operand needs that fallback is exact only at the fixed point
+(todo P0.10.1 (b)); a joint coupled rule is still sampled, not certified on the cone (P0.10.1). The merge changes no
+rule against PR #10; master's new `deep_normalized_alpha_half` gains PR #10's degenerate-read issue for scores.
+
+## 2026-10-14 — Router nondegeneracy is not coordinatewise
+
+For Muon and HyperP, router logits have initialization n^-1/2 and trained scale
+max(N^-1/2 k^-1/2, n^-1/2), where n is input width, N is expert count and k is expert granularity. On the joint ray
+N = n with fixed k, both terms vanish as n^-1/2; either coordinate axis alone leaves the other term constant. Thus
+the engine diagnoses a linearized router activation. Real-gradient validation of the assumed aligned sum remains open.
+
+## 2026-10-14 — Built shares can jump inside the cone
+
+On DeepSeek-V4 / V4.1 (mHC) the built part of a router's or expert's input change grows by (n/L)^(1/2) per block
+sweep until a cap where n > L and never moves where n <= L: its fixed point jumps at n = L, so no envelope is it.
+`provenance.built_parts` ran 200 sweeps per use there and read shares off the unsettled iterate (exponents like
+n^(201/2) L^-101, 33-47 monomials, refused). `solve._sweep` now stops after 4 sweeps that move only the cone's
+interior (every axis settled; no convergent stream in the test corpus needed one) and reports it unsettled;
+`derive_propagation` reads such a share on each axis alone (exact there) and names it in `joint_optimality_unchecked`.
+On granularity that share is finer than master's componentwise reading (which decides a norm's saturation once for all
+axes): DeepSeek's expert gate / up get share g^-1/2 (Adam) or g^-1/4 (Muon), not 1, so their init loses some or all of its
+granularity factor (n^-1/2 under Adam, g^-1/4 n^-1/2 under Muon, against master's g^-1/2 n^-1/2), as `moe_granularity`
+already did.
+Open: the share between the axes (the jump itself).
+
+## 2026-10-14 — Normal form without a Cartesian search
+
+Envelope comparison now uses exact arrangement cells and certified fixed-dimensional LPs; the captured DeepSeek-V4 /
+Muon case keeps 7 groups after 351 LPs (0.06 s).
+
+## 2026-10-14 — Coupled rules are sampled, not exact
+
+`_couplings` (master's) reads coupled pieces off finite differences on fixed rays; a narrow cone between the samples
+where another piece binds would be missed. Its rules are returned as sampled: certificate-checked on the samples
+(`solve._verify_sampled_rules`), the gradients evaluated exactly at the returned rules and checked against each ray
+solve's recorded evaluation (`_verify_gradients`). A sampled rule whose exact evaluation adds an issue is not returned:
+the per-axis product is kept and `Derivation.joint_optimality_unchecked` names it. This supersedes the 2026-10-12
+reading that finite-ray reconstruction established coupled rules on every ray.
+
+## 2026-10-15 — Joint symmetry preserves diffuse capture under RMS renormalisation
+
+Correction to the entry below: its example was low-rank and did not satisfy the diffuse premise. Joint sign symmetry
+makes the mean after even RMS rescaling exactly zero, and a width-uniform lower sample-energy bound transfers the
+covariance operator bound. Thus RMS renormalisation preserves `DIFFUSE` under the clarified premise; `MEAN` remains
+`UNKNOWN`. A full-rank diffuse family with only marginal coordinate symmetry gains a constant mean-energy share, so
+the joint premise is necessary.
+
+## 2026-10-15 — Sample-wise RMS renormalisation does not preserve diffuse capture
+
+A sample-wise positive RMS factor can correlate with direction, so an exactly centred diffuse population can acquire
+a leading mean after renormalisation. Normalised-residual capture therefore maps both `DIFFUSE` and `MEAN` to `UNKNOWN`
+unless a quantitative premise controls the resulting population mean.
+
+## 2026-10-15 — Normalised residual capture depends on alpha and subtraction
+
+Normalised residual capture propagates `alpha * (branch - stream)` before renormalisation; dominance and cancellation
+determine the joined law.
+
+## 2026-10-15 — Feature reductions inherit fixed-linear-map scaling
+
+Let N be the product of the reduced feature extents. Under the fixed-linear-map coordinate-independence reading, a
+mean has coefficients 1/N, so its forward scale contracts by N^-1/2 and its per-coordinate VJP by N^-1. A sum has
+unit coefficients, so its forward scale grows by N^1/2 and its VJP is unchanged. Keeping size-one output axes does
+not change these rules.
+
+## 2026-10-15 — Cross-entropy gain-lr correction leaves trained weights open
+
+For fixed-output cross-entropy with $R_{ij}=\Theta(n^{-1})$, initialized logits and the softmax-cotangent correction
+are $O_p(n^{-1/2})$.  Conditional on $R$, $\|R^Ta_0\|_2=\Theta_p(n^{-1/2})$ gives the required Gaussian small-ball
+bound for the weight-independent cotangent $a_0$.  Writing the coupled gain cotangent as $q=q_0+e$, the operator
+bounds give $\|e\|_2=O_p(n^{-1})$; thresholding at $n^{-4/3}$ proves an $O_p(n^{-1/3})$ sign-flip fraction, not the
+previously claimed $O_p(n^{-1/2})$.  For Gaussian normalized inputs,
+$\|\hat x\|_\infty=O_p(\sqrt{\log n})$, so bounded $W$ and scaled $R$ operators make the resulting hidden-RMS, logit,
+and loss-linearization errors $O_p(\eta n^{-1/6}\sqrt{\log n})$.  Constant gain lr therefore retains the initialized
+$\Theta(\eta)$ scales under the prior nondegeneracy premise, with actual loss descent only for sufficiently small
+$\eta$.
+
+For $W_T=W_0+\Delta W$, $R_T=R_0+\Delta R$, and $a_T=\operatorname{softmax}(R_TW_Th)-e_y$, the exact difference from
+$q_0=W_0^TR_0^Ta_0$ contains $\Delta W^TR_T^Ta_T$ and the corresponding readout and cotangent terms.  The engine's
+finite-step operator sizes bound each only at $O_p(n^{-1/2})$, the order of $q_0$ itself.  Low rank does not control
+this adaptive projection: a rank-one, bounded-operator $\Delta W$ can cancel $q_0$.  Moreover, entrywise Adam does not
+preserve the rank of a batch gradient.  A trained-weight result therefore needs anti-concentration and nonvanishing
+weighted-$\ell_1$ alignment for the trained cotangent, not operator-size or rank bounds alone.  The trained-weight and
+$R_{ij}=\Theta(n^{-1/2})$ cases remain open.
+
+## 2026-10-15 — Depth-tied capture needs a shared-update cone
+
+Depth tying supplies corresponding syntactic use sites, one shared tensor, and one accumulated update; it does not
+make activation values or downstream Jacobian transport identical across depth. A formal nonzero-sum example for the
+executed Muon direction shows that summed-gradient descent can coexist with ascent at one use. Per-use capture remains
+undetermined pending a repeated-block value/Jacobian transport lemma implying a cone, bounded variation, or a Holder
+depth field at the engine-derived residual exponent.
 
 ## 2026-10-14 — Conditional capture alternatives do not change coefficients
 
@@ -414,6 +718,11 @@ prospectively specified replacement null and a coherent/private provenance split
 the tied/untied selector; its whole-channel readings are a stated coherence policy. Current-gradient pairing does not
 derive coherence for momentum, decoupled decay, or stale optimizer histories. See `experiments/depth_coherence.py`,
 `tensor_engine/assumptions.py`, and todo P0.7.4.
+
+## 2026-10-12 — Scales are piecewise monomials
+
+Exponent algebra is exact over nonnegative scaling rays, but per-axis solves do not identify coupled optima: coupled rules are sampled (2026-10-14 'Coupled rules are sampled, not exact'). Evaluation reports non-settling fixed points and excessive envelope complexity instead of deriving propagation from them.
+
 ## 2026-10-12 — Batch / duration rules depend on the optimizer's memory class; fixed-β transforms need a response law
 
 External, unverified (`docs/research/adam_clock_rule.md`, follow-up). With fixed betas the limit drift is the
@@ -3800,6 +4109,7 @@ each with a test:
 - `validate.measure` draws every graph input from its encoding and the targets from the loss input
   (`positions=` for a growing sequence), so dense-input graphs can be measured; the existing callers draw
   the same random numbers as before.
+
 ## 2026-10-02 — SOAP's rank-one conformance failure is floating-point noise above a too-small damping
 
 The SOAP conformance failure (refactor entry below: every per-step change ~ width^1.5-2.1 at batch 1 x 1 position)

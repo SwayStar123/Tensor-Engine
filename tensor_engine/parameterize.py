@@ -14,10 +14,9 @@ from dataclasses import dataclass, field
 
 from .assumptions import Stated
 from .capture import Capture
-from .calculus import DecayRadius, MemoryClass, Optimizer
-from .errors import DerivationError
+from .calculus import DecayRadius, Optimizer
 from .exponents import ONE, Envelope, Mono
-from .sde import CorrectorStatus, TrainingScale, Undetermined, schedule
+from .sde import CertificateStatus, CorrectorStatus, TrainingScale, Undetermined, schedule
 from .solve import Derivation, ParamResult
 
 
@@ -62,8 +61,11 @@ class Rule:
     one_minus_beta2: Mono | Envelope | None = ONE
     assumes: tuple[Stated, ...] = field(default=(), kw_only=True)
     corrector_status: CorrectorStatus | None = field(default=None, kw_only=True)
+    offset_certificate_status: CertificateStatus | None = field(default=None, kw_only=True)
     biased_drift: str | None = field(default=None, kw_only=True)
     augmented_state: str | None = field(default=None, kw_only=True)
+    memory_class: str | None = field(default=None, kw_only=True)
+    response_source: str | None = field(default=None, kw_only=True)
     capture: Capture | None = field(default=None, kw_only=True)    # its input-capture certificate (`capture`)
     # A plain per-parameter step (entrywise transform, no manifold): what a torch optimizer
     # given these lr / eps / wd groups executes (codegen). Frozen parameters have no step.
@@ -108,21 +110,11 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
                 raise ValueError(f"{name}: missing batch/duration assumptions")
             group_training = training[name]
         if group_training:
-            e, _ = optimizer.noise_powers(r.param, r.geometry)
-            memory = optimizer.memory_class_for(r.param, r.geometry)
             transform = optimizer.transform_for(r.param, r.geometry)
-            after_filter = optimizer.normalises_after_filter(r.param, r.geometry)
-            second_moment = optimizer.second_moment_normalised(r.param, r.geometry)
-            if memory == MemoryClass.HYBRID and not second_moment:
-                raise DerivationError(
-                    f"{name}: transform {transform} has no running second moment required by hybrid memory")
+            rule_data = optimizer.rule_data_for(r.param, r.geometry)
+            memory = rule_data.memory_class
             try:
-                extra = schedule(scale=group_training, update_power=e,
-                                 damping_homogeneity=optimizer.damping_homogeneity_for(r.param, r.geometry),
-                                 normalises_after_filter=after_filter,
-                                 second_moment_normalised=second_moment,
-                                 memory_class=memory,
-                                 output_homogeneity=optimizer.output_homogeneity_for(r.param, r.geometry))
+                extra = schedule(rule_data, group_training)
             except ValueError as error:
                 raise ValueError(f"{name}: transform {transform}: {error}") from error
         lr, eps = optimizer.lr(r, alpha), optimizer.eps(r, alpha)
@@ -143,8 +135,11 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
         rules[name] = Rule(name, shape, alpha, init, lr, eps, wd, beta1, beta2,
                            assumes=tuple(dict.fromkeys(scheduled + stated)),
                            corrector_status=None if extra is None else extra.corrector_status,
+                           offset_certificate_status=None if extra is None else extra.offset_certificate_status,
                            biased_drift=None if extra is None else extra.biased_drift,
                            augmented_state=None if extra is None else extra.augmented_state,
+                           memory_class=None if extra is None else memory.value,
+                           response_source=None if extra is None else extra.response_source,
                            capture=capture, plain_step=plain)
     return rules
 
@@ -159,6 +154,6 @@ def format_table(rules: dict[str, Rule]) -> str:
                         cell(r.eps), cell(r.weight_decay), cell(r.one_minus_beta1), cell(r.one_minus_beta2))
                        for r in rules.values()]
     widths = [max(len(row[i]) for row in rows) for i in range(len(header))]
-    lines = ["  ".join(cell.ljust(w) for cell, w in zip(row, widths)) for row in rows]
+    lines = ["  ".join(cell.ljust(w) for cell, w in zip(row, widths)).rstrip() for row in rows]
     lines.insert(1, "  ".join("-" * w for w in widths))
     return "\n".join(lines)

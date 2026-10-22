@@ -64,7 +64,7 @@ def test_every_calculus_transform_and_combinator_derives_post_filter_normalisati
         assert chain.normalises_after_filter(param, geometry) is _probe_normalises(transform), transform
 
     def assigned(transform, manifold):
-        return Assignment([(lambda _: True, Chain(transform), manifold)], "probe")
+        return Assignment([(lambda _param, _geometry: True, Chain(transform), manifold)], "probe")
 
     descriptor_cases = [
         (assigned(Identity(), None), Identity(), False),
@@ -113,3 +113,15 @@ def test_graft_execute_rejects_zero_direction_with_nonzero_requested_norm():
     graft.norm.execute(torch.ones(1, 2), state["norm"], 1, (0.9, 0.99), 1e-8)
     with pytest.raises(ValueError, match=r"graft sgd#sgd: zero direction with nonzero requested norm"):
         graft.execute(torch.zeros(1, 2), state, 2, (0.9, 0.99), 1e-8)
+
+@pytest.mark.parametrize("transform", calculus.executed_transforms(), ids=str)
+def test_declared_output_homogeneity_matches_executed_gradient_scaling(transform):
+    """Every executed variant scales with its declared simultaneous moment homogeneity."""
+    torch.manual_seed(9)
+    gradient = torch.randn(4, 4, dtype=torch.double)
+    factor = 7.0
+    degree = sum(transform.output_homogeneity)
+    damping_degree = 0 if transform.damping_homogeneity is None else sum(transform.damping_homogeneity)
+    base = transform.execute(gradient, {}, 1, (0.8, 0.95), 1e-6)
+    scaled = transform.execute(factor * gradient, {}, 1, (0.8, 0.95), 1e-6 * factor ** damping_degree)
+    torch.testing.assert_close(scaled, base * factor ** degree, rtol=2e-5, atol=2e-7)

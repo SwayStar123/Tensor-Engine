@@ -346,7 +346,7 @@
   op linear (ln_f.bias) -> lm_head.weight[f64] param=lm_head.weight factor=1 free_axes=None positions=1 transpose=False uses=1
   loss ['lm_head.weight'] unit []
   sides [('h.0.c_attn.weight', 'in'), ('h.0.c_fc.weight', 'in'), ('h.0.c_out.weight', 'out'), ('h.0.c_proj.weight', 'out'), ('lm_head.weight', 'in'), ('wpe.weight', 'out'), ('wte.weight', 'out')]
-  bases {'width': 32} stacks {'h': 'depth'} transposed ['wpe.weight', 'wte.weight']
+  bases {'width': 32, 'depth': 1} stacks {'h': 'depth'} transposed ['wpe.weight', 'wte.weight']
   multipliers [] aliases []
   init h.0.c_attn.bias: normal 0.10041027516126633
   init h.0.c_attn.weight: normal 0.10152910649776459
@@ -456,14 +456,14 @@
   op reshape (view) -> getitem_4[n2,f8] param=None select={1: (Fraction(0, 1), Fraction(1, 2))} slice=True
   op reshape (view) -> getitem_6[n2,f8] param=None select={1: (Fraction(1, 2), Fraction(1, 1))} slice=True
   op scale (getitem_6) -> neg[n2,f8] param=None base_factor=-1.0 factor=1 free_axes=None
-  op concat (neg, getitem_4) -> cat[n2,f16] param=None 
+  op concat (neg, getitem_4) -> cat[n2,f16] param=None along=features axis=f16
   op scale (cat) -> mul_1[n2,f16] param=None factor=1 free_axes=None table_contents=(1, 32, 1, 16):torch.float32:de11d2592c36f3d4
   op add (mul, mul_1) -> add[n2,f16] param=None 
   op scale (view_1) -> mul_2[n1,f16] param=None factor=1 free_axes=None table_contents=(1, 32, 1, 16):torch.float32:5c4a1cc1e80cd29c
   op reshape (view_1) -> getitem_8[n1,f8] param=None select={1: (Fraction(0, 1), Fraction(1, 2))} slice=True
   op reshape (view_1) -> getitem_10[n1,f8] param=None select={1: (Fraction(1, 2), Fraction(1, 1))} slice=True
   op scale (getitem_10) -> neg_1[n1,f8] param=None base_factor=-1.0 factor=1 free_axes=None
-  op concat (neg_1, getitem_8) -> cat_1[n1,f16] param=None 
+  op concat (neg_1, getitem_8) -> cat_1[n1,f16] param=None along=features axis=f16
   op scale (cat_1) -> mul_3[n1,f16] param=None factor=1 free_axes=None table_contents=(1, 32, 1, 16):torch.float32:de11d2592c36f3d4
   op add (mul_2, mul_3) -> add_1[n1,f16] param=None 
   op expand (add_1) -> repeat_interleave[n2,f16] param=None 
@@ -492,14 +492,14 @@
   op reshape (view_4) -> getitem_15[n2,f8] param=None select={1: (Fraction(0, 1), Fraction(1, 2))} slice=True
   op reshape (view_4) -> getitem_17[n2,f8] param=None select={1: (Fraction(1, 2), Fraction(1, 1))} slice=True
   op scale (getitem_17) -> neg_2[n2,f8] param=None base_factor=-1.0 factor=1 free_axes=None
-  op concat (neg_2, getitem_15) -> cat_2[n2,f16] param=None 
+  op concat (neg_2, getitem_15) -> cat_2[n2,f16] param=None along=features axis=f16
   op scale (cat_2) -> mul_6[n2,f16] param=None factor=1 free_axes=None table_contents=(1, 32, 1, 16):torch.float32:de11d2592c36f3d4
   op add (mul_5, mul_6) -> add_4[n2,f16] param=None 
   op scale (view_5) -> mul_7[n1,f16] param=None factor=1 free_axes=None table_contents=(1, 32, 1, 16):torch.float32:5c4a1cc1e80cd29c
   op reshape (view_5) -> getitem_19[n1,f8] param=None select={1: (Fraction(0, 1), Fraction(1, 2))} slice=True
   op reshape (view_5) -> getitem_21[n1,f8] param=None select={1: (Fraction(1, 2), Fraction(1, 1))} slice=True
   op scale (getitem_21) -> neg_3[n1,f8] param=None base_factor=-1.0 factor=1 free_axes=None
-  op concat (neg_3, getitem_19) -> cat_3[n1,f16] param=None 
+  op concat (neg_3, getitem_19) -> cat_3[n1,f16] param=None along=features axis=f16
   op scale (cat_3) -> mul_8[n1,f16] param=None factor=1 free_axes=None table_contents=(1, 32, 1, 16):torch.float32:de11d2592c36f3d4
   op add (mul_7, mul_8) -> add_5[n1,f16] param=None 
   op expand (add_5) -> repeat_interleave_2[n2,f16] param=None 
@@ -588,14 +588,14 @@
   op reshape (view) -> getitem_4[n2,f8] param=None select={1: (Fraction(0, 1), Fraction(1, 2))} slice=True
   op reshape (view) -> getitem_6[n2,f8] param=None select={1: (Fraction(1, 2), Fraction(1, 1))} slice=True
   op scale (getitem_6) -> neg[n2,f8] param=None base_factor=-1.0 factor=1 free_axes=None
-  op concat (neg, getitem_4) -> cat[n2,f16] param=None 
+  op concat (neg, getitem_4) -> cat[n2,f16] param=None along=features axis=f16
   op scale (cat) -> mul_1[n2,f16] param=None factor=1 free_axes=None table_contents=(1, 32, 1, 16):torch.float32:de11d2592c36f3d4
   op add (mul, mul_1) -> add[n2,f16] param=None 
   op scale (view_1) -> mul_2[f2,f16] param=None factor=1 free_axes=None table_contents=(1, 32, 1, 16):torch.float32:5c4a1cc1e80cd29c
   op reshape (view_1) -> getitem_8[f2,f8] param=None select={1: (Fraction(0, 1), Fraction(1, 2))} slice=True
   op reshape (view_1) -> getitem_10[f2,f8] param=None select={1: (Fraction(1, 2), Fraction(1, 1))} slice=True
   op scale (getitem_10) -> neg_1[f2,f8] param=None base_factor=-1.0 factor=1 free_axes=None
-  op concat (neg_1, getitem_8) -> cat_1[f2,f16] param=None 
+  op concat (neg_1, getitem_8) -> cat_1[f2,f16] param=None along=features axis=f16
   op scale (cat_1) -> mul_3[f2,f16] param=None factor=1 free_axes=None table_contents=(1, 32, 1, 16):torch.float32:de11d2592c36f3d4
   op add (mul_2, mul_3) -> add_1[f2,f16] param=None 
   op expand (add_1) -> repeat_interleave[n2,f16] param=None 
@@ -624,14 +624,14 @@
   op reshape (view_4) -> getitem_15[n2,f8] param=None select={1: (Fraction(0, 1), Fraction(1, 2))} slice=True
   op reshape (view_4) -> getitem_17[n2,f8] param=None select={1: (Fraction(1, 2), Fraction(1, 1))} slice=True
   op scale (getitem_17) -> neg_2[n2,f8] param=None base_factor=-1.0 factor=1 free_axes=None
-  op concat (neg_2, getitem_15) -> cat_2[n2,f16] param=None 
+  op concat (neg_2, getitem_15) -> cat_2[n2,f16] param=None along=features axis=f16
   op scale (cat_2) -> mul_6[n2,f16] param=None factor=1 free_axes=None table_contents=(1, 32, 1, 16):torch.float32:de11d2592c36f3d4
   op add (mul_5, mul_6) -> add_4[n2,f16] param=None 
   op scale (view_5) -> mul_7[f2,f16] param=None factor=1 free_axes=None table_contents=(1, 32, 1, 16):torch.float32:5c4a1cc1e80cd29c
   op reshape (view_5) -> getitem_19[f2,f8] param=None select={1: (Fraction(0, 1), Fraction(1, 2))} slice=True
   op reshape (view_5) -> getitem_21[f2,f8] param=None select={1: (Fraction(1, 2), Fraction(1, 1))} slice=True
   op scale (getitem_21) -> neg_3[f2,f8] param=None base_factor=-1.0 factor=1 free_axes=None
-  op concat (neg_3, getitem_19) -> cat_3[f2,f16] param=None 
+  op concat (neg_3, getitem_19) -> cat_3[f2,f16] param=None along=features axis=f16
   op scale (cat_3) -> mul_8[f2,f16] param=None factor=1 free_axes=None table_contents=(1, 32, 1, 16):torch.float32:de11d2592c36f3d4
   op add (mul_7, mul_8) -> add_5[f2,f16] param=None 
   op expand (add_5) -> repeat_interleave_2[n2,f16] param=None 
@@ -734,7 +734,7 @@
   op offset (matmul) -> cos_shift[n16] param=None value=1.5707963267948966
   op act (cos_shift) -> cos[n16] param=None fn=sin
   op act (matmul) -> sin[n16] param=None fn=sin
-  op concat (cos, sin) -> cat[n32] param=None 
+  op concat (cos, sin) -> cat[n32] param=None along=features axis=n32
   op linear (cat) -> time_in.weight[n32] param=time_in.weight factor=1 free_axes=None positions=1 transpose=False uses=1
   op norm (time_in.weight) -> mapping_in.weight[n32] param=mapping_in.weight default_eps=True eps=1.1920928955078125e-07 norm_kind=rms over=(n32) uses=1
   op norm (mapping_in.weight) -> mapping.norm.weight[n32] param=mapping.norm.weight default_eps=True eps=1.1920928955078125e-07 norm_kind=rms over=(n32) uses=1
@@ -771,10 +771,10 @@
   op reshape (getitem_15) -> getitem_18[n2,f4] param=None select={1: (Fraction(0, 1), Fraction(1, 2))} slice=True
   op reshape (getitem_15) -> getitem_20[n2,f4] param=None select={1: (Fraction(1, 2), Fraction(1, 1))} slice=True
   op scale (getitem_20) -> neg[n2,f4] param=None base_factor=-1.0 factor=1 free_axes=None
-  op concat (neg, getitem_18) -> cat_1[n2,f8] param=None 
+  op concat (neg, getitem_18) -> cat_1[n2,f8] param=None along=features axis=f8
   op scale (cat_1) -> mul_9[n2,f8] param=None factor=1 free_axes=None table_contents=(1, 256, 1, 8):torch.float32:19c4e92b549e291e
   op add (mul_8, mul_9) -> add_2[n2,f8] param=None 
-  op concat (add_2, getitem_16) -> cat_2[n2,f16] param=None 
+  op concat (add_2, getitem_16) -> cat_2[n2,f16] param=None along=features axis=f16
   op norm (reshape_3) -> normalize_1[n2,f16] param=None eps=1e-12 norm_kind=l2 over=(f16)
   op gain (normalize_1) -> mul_10[n2,f16] param=down.0.attn.scale parameter_map=ParameterMap(value=3.1622776985168457, derivative=0.15811388194561005, source_shape=(2,)) uses=1
   op reshape (mul_10) -> getitem_21[n2,f8] param=None select={1: (Fraction(0, 1), Fraction(1, 2))} slice=True
@@ -783,10 +783,10 @@
   op reshape (getitem_21) -> getitem_24[n2,f4] param=None select={1: (Fraction(0, 1), Fraction(1, 2))} slice=True
   op reshape (getitem_21) -> getitem_26[n2,f4] param=None select={1: (Fraction(1, 2), Fraction(1, 1))} slice=True
   op scale (getitem_26) -> neg_1[n2,f4] param=None base_factor=-1.0 factor=1 free_axes=None
-  op concat (neg_1, getitem_24) -> cat_3[n2,f8] param=None 
+  op concat (neg_1, getitem_24) -> cat_3[n2,f8] param=None along=features axis=f8
   op scale (cat_3) -> mul_12[n2,f8] param=None factor=1 free_axes=None table_contents=(1, 256, 1, 8):torch.float32:19c4e92b549e291e
   op add (mul_11, mul_12) -> add_3[n2,f8] param=None 
-  op concat (add_3, getitem_22) -> cat_4[n2,f16] param=None 
+  op concat (add_3, getitem_22) -> cat_4[n2,f16] param=None along=features axis=f16
   op contract (cat_2, cat_4) -> scaled_dot_product_attention_scores[n2] param=None base_factor=1.0 factor=1 free_axes=None keys=1 over=(f16)
   op softmax (scaled_dot_product_attention_scores) -> scaled_dot_product_attention_probs[n2] param=None keys=1 mask=none
   op attend (scaled_dot_product_attention_probs, reshape_4) -> scaled_dot_product_attention[n2,f16] param=None keys=1
@@ -829,10 +829,10 @@
   op reshape (getitem_43) -> getitem_46[n4,f4] param=None select={1: (Fraction(0, 1), Fraction(1, 2))} slice=True
   op reshape (getitem_43) -> getitem_48[n4,f4] param=None select={1: (Fraction(1, 2), Fraction(1, 1))} slice=True
   op scale (getitem_48) -> neg_2[n4,f4] param=None base_factor=-1.0 factor=1 free_axes=None
-  op concat (neg_2, getitem_46) -> cat_5[n4,f8] param=None 
+  op concat (neg_2, getitem_46) -> cat_5[n4,f8] param=None along=features axis=f8
   op scale (cat_5) -> mul_22[n4,f8] param=None factor=1 free_axes=None table_contents=(1, 64, 1, 8):torch.float32:459aa0c6ab80c45e
   op add (mul_21, mul_22) -> add_8[n4,f8] param=None 
-  op concat (add_8, getitem_44) -> cat_6[n4,f16] param=None 
+  op concat (add_8, getitem_44) -> cat_6[n4,f16] param=None along=features axis=f16
   op norm (reshape_9) -> normalize_3[n4,f16] param=None eps=1e-12 norm_kind=l2 over=(f16)
   op gain (normalize_3) -> mul_23[n4,f16] param=mid.0.attn.scale parameter_map=ParameterMap(value=3.1622776985168457, derivative=0.15811388194561005, source_shape=(4,)) uses=1
   op reshape (mul_23) -> getitem_49[n4,f8] param=None select={1: (Fraction(0, 1), Fraction(1, 2))} slice=True
@@ -841,10 +841,10 @@
   op reshape (getitem_49) -> getitem_52[n4,f4] param=None select={1: (Fraction(0, 1), Fraction(1, 2))} slice=True
   op reshape (getitem_49) -> getitem_54[n4,f4] param=None select={1: (Fraction(1, 2), Fraction(1, 1))} slice=True
   op scale (getitem_54) -> neg_3[n4,f4] param=None base_factor=-1.0 factor=1 free_axes=None
-  op concat (neg_3, getitem_52) -> cat_7[n4,f8] param=None 
+  op concat (neg_3, getitem_52) -> cat_7[n4,f8] param=None along=features axis=f8
   op scale (cat_7) -> mul_25[n4,f8] param=None factor=1 free_axes=None table_contents=(1, 64, 1, 8):torch.float32:459aa0c6ab80c45e
   op add (mul_24, mul_25) -> add_9[n4,f8] param=None 
-  op concat (add_9, getitem_50) -> cat_8[n4,f16] param=None 
+  op concat (add_9, getitem_50) -> cat_8[n4,f16] param=None along=features axis=f16
   op contract (cat_6, cat_8) -> scaled_dot_product_attention_1_scores[n4] param=None base_factor=1.0 factor=1 free_axes=None keys=1 over=(f16)
   op softmax (scaled_dot_product_attention_1_scores) -> scaled_dot_product_attention_1_probs[n4] param=None keys=1 mask=none
   op attend (scaled_dot_product_attention_1_probs, reshape_10) -> scaled_dot_product_attention_1[n4,f16] param=None keys=1
@@ -867,7 +867,7 @@
   op reshape (split.proj.weight) -> reshape_12[f2,f2,n32] param=None physical_shape=('batch', ('floordiv', ('floordiv', ('input', 'x', 2), 2), 2), ('floordiv', ('floordiv', ('input', 'x', 3), 2), 2), Dim(name='f2', size=1), Dim(name='f2', size=1), Dim(name='n32', size=n)) source_batch_axis=0
   op reshape (reshape_12) -> permute_2[f2,f2,n32] param=None order=(0, 1, 3, 2, 4, 5)
   op reshape (permute_2) -> reshape_13[n32] param=None physical_shape=('batch', ('mul', 2, ('floordiv', ('floordiv', ('input', 'x', 2), 2), 2)), ('mul', 2, ('floordiv', ('floordiv', ('input', 'x', 3), 2), 2)), Dim(name='n32', size=n)) source_batch_axis=0
-  op lerp (add_6, reshape_13) -> lerp[n32] param=split.fac uses=n
+  op lerp (add_6, reshape_13) -> lerp[n32] param=split.fac parameter_shape=(1,) uses=n
   op norm (lerp) -> rms_norm_4[n32] param=None default_eps=True eps=1.1920928955078125e-07 norm_kind=rms over=(n32)
   op linear (mapping_out.weight) -> up.0.attn.norm.linear.weight[n32] param=up.0.attn.norm.linear.weight factor=1 free_axes=None positions=1 transpose=False uses=1
   op reshape (up.0.attn.norm.linear.weight) -> getitem_66[n32] param=None physical_shape=('batch', 1, 1, Dim(name='n32', size=n)) source_batch_axis=0
@@ -888,10 +888,10 @@
   op reshape (getitem_71) -> getitem_74[n2,f4] param=None select={1: (Fraction(0, 1), Fraction(1, 2))} slice=True
   op reshape (getitem_71) -> getitem_76[n2,f4] param=None select={1: (Fraction(1, 2), Fraction(1, 1))} slice=True
   op scale (getitem_76) -> neg_4[n2,f4] param=None base_factor=-1.0 factor=1 free_axes=None
-  op concat (neg_4, getitem_74) -> cat_9[n2,f8] param=None 
+  op concat (neg_4, getitem_74) -> cat_9[n2,f8] param=None along=features axis=f8
   op scale (cat_9) -> mul_36[n2,f8] param=None factor=1 free_axes=None table_contents=(1, 256, 1, 8):torch.float32:19c4e92b549e291e
   op add (mul_35, mul_36) -> add_14[n2,f8] param=None 
-  op concat (add_14, getitem_72) -> cat_10[n2,f16] param=None 
+  op concat (add_14, getitem_72) -> cat_10[n2,f16] param=None along=features axis=f16
   op norm (reshape_15) -> normalize_5[n2,f16] param=None eps=1e-12 norm_kind=l2 over=(f16)
   op gain (normalize_5) -> mul_37[n2,f16] param=up.0.attn.scale parameter_map=ParameterMap(value=3.1622776985168457, derivative=0.15811388194561005, source_shape=(2,)) uses=1
   op reshape (mul_37) -> getitem_77[n2,f8] param=None select={1: (Fraction(0, 1), Fraction(1, 2))} slice=True
@@ -900,10 +900,10 @@
   op reshape (getitem_77) -> getitem_80[n2,f4] param=None select={1: (Fraction(0, 1), Fraction(1, 2))} slice=True
   op reshape (getitem_77) -> getitem_82[n2,f4] param=None select={1: (Fraction(1, 2), Fraction(1, 1))} slice=True
   op scale (getitem_82) -> neg_5[n2,f4] param=None base_factor=-1.0 factor=1 free_axes=None
-  op concat (neg_5, getitem_80) -> cat_11[n2,f8] param=None 
+  op concat (neg_5, getitem_80) -> cat_11[n2,f8] param=None along=features axis=f8
   op scale (cat_11) -> mul_39[n2,f8] param=None factor=1 free_axes=None table_contents=(1, 256, 1, 8):torch.float32:19c4e92b549e291e
   op add (mul_38, mul_39) -> add_15[n2,f8] param=None 
-  op concat (add_15, getitem_78) -> cat_12[n2,f16] param=None 
+  op concat (add_15, getitem_78) -> cat_12[n2,f16] param=None along=features axis=f16
   op contract (cat_10, cat_12) -> scaled_dot_product_attention_2_scores[n2] param=None base_factor=1.0 factor=1 free_axes=None keys=1 over=(f16)
   op softmax (scaled_dot_product_attention_2_scores) -> scaled_dot_product_attention_2_probs[n2] param=None keys=1 mask=none
   op attend (scaled_dot_product_attention_2_probs, reshape_16) -> scaled_dot_product_attention_2[n2,f16] param=None keys=1
@@ -1023,7 +1023,7 @@
   op offset (matmul) -> cos_shift[n16] param=None value=1.5707963267948966
   op act (cos_shift) -> cos[n16] param=None fn=sin
   op act (matmul) -> sin[n16] param=None fn=sin
-  op concat (cos, sin) -> cat[n32] param=None 
+  op concat (cos, sin) -> cat[n32] param=None along=features axis=n32
   op linear (cat) -> time_in.weight[n32] param=time_in.weight factor=1 free_axes=None positions=1 transpose=False uses=1
   op norm (time_in.weight) -> mapping_in.weight[n32] param=mapping_in.weight default_eps=True eps=1.1920928955078125e-07 norm_kind=rms over=(n32) uses=1
   op norm (mapping_in.weight) -> mapping.norm.weight[n32] param=mapping.norm.weight default_eps=True eps=1.1920928955078125e-07 norm_kind=rms over=(n32) uses=1
@@ -1061,10 +1061,10 @@
   op reshape (getitem_15) -> getitem_18[n2,f4] param=None select={1: (Fraction(0, 1), Fraction(1, 2))} slice=True
   op reshape (getitem_15) -> getitem_20[n2,f4] param=None select={1: (Fraction(1, 2), Fraction(1, 1))} slice=True
   op scale (getitem_20) -> neg[n2,f4] param=None base_factor=-1.0 factor=1 free_axes=None
-  op concat (neg, getitem_18) -> cat_1[n2,f8] param=None 
+  op concat (neg, getitem_18) -> cat_1[n2,f8] param=None along=features axis=f8
   op scale (cat_1) -> mul_9[n2,f8] param=None factor=1 free_axes=None table_contents=(1, 256, 1, 8):torch.float32:19c4e92b549e291e
   op add (mul_8, mul_9) -> add_2[n2,f8] param=None 
-  op concat (add_2, getitem_16) -> cat_2[n2,f16] param=None 
+  op concat (add_2, getitem_16) -> cat_2[n2,f16] param=None along=features axis=f16
   op norm (reshape_3) -> normalize_1[n2,f16] param=None eps=1e-12 norm_kind=l2 over=(f16)
   op gain (normalize_1) -> mul_10[n2,f16] param=down.0.attn.scale parameter_map=ParameterMap(value=3.1622776985168457, derivative=0.15811388194561005, source_shape=(2,)) uses=1
   op reshape (mul_10) -> getitem_21[n2,f8] param=None select={1: (Fraction(0, 1), Fraction(1, 2))} slice=True
@@ -1073,10 +1073,10 @@
   op reshape (getitem_21) -> getitem_24[n2,f4] param=None select={1: (Fraction(0, 1), Fraction(1, 2))} slice=True
   op reshape (getitem_21) -> getitem_26[n2,f4] param=None select={1: (Fraction(1, 2), Fraction(1, 1))} slice=True
   op scale (getitem_26) -> neg_1[n2,f4] param=None base_factor=-1.0 factor=1 free_axes=None
-  op concat (neg_1, getitem_24) -> cat_3[n2,f8] param=None 
+  op concat (neg_1, getitem_24) -> cat_3[n2,f8] param=None along=features axis=f8
   op scale (cat_3) -> mul_12[n2,f8] param=None factor=1 free_axes=None table_contents=(1, 256, 1, 8):torch.float32:19c4e92b549e291e
   op add (mul_11, mul_12) -> add_3[n2,f8] param=None 
-  op concat (add_3, getitem_22) -> cat_4[n2,f16] param=None 
+  op concat (add_3, getitem_22) -> cat_4[n2,f16] param=None along=features axis=f16
   op contract (cat_2, cat_4) -> scaled_dot_product_attention_scores[n2] param=None base_factor=1.0 factor=1 free_axes=None keys=1 over=(f16)
   op softmax (scaled_dot_product_attention_scores) -> scaled_dot_product_attention_probs[n2] param=None keys=1 mask=none
   op attend (scaled_dot_product_attention_probs, reshape_4) -> scaled_dot_product_attention[n2,f16] param=None keys=1
@@ -1120,10 +1120,10 @@
   op reshape (getitem_43) -> getitem_46[n4,f4] param=None select={1: (Fraction(0, 1), Fraction(1, 2))} slice=True
   op reshape (getitem_43) -> getitem_48[n4,f4] param=None select={1: (Fraction(1, 2), Fraction(1, 1))} slice=True
   op scale (getitem_48) -> neg_2[n4,f4] param=None base_factor=-1.0 factor=1 free_axes=None
-  op concat (neg_2, getitem_46) -> cat_5[n4,f8] param=None 
+  op concat (neg_2, getitem_46) -> cat_5[n4,f8] param=None along=features axis=f8
   op scale (cat_5) -> mul_22[n4,f8] param=None factor=1 free_axes=None table_contents=(1, 64, 1, 8):torch.float32:459aa0c6ab80c45e
   op add (mul_21, mul_22) -> add_8[n4,f8] param=None 
-  op concat (add_8, getitem_44) -> cat_6[n4,f16] param=None 
+  op concat (add_8, getitem_44) -> cat_6[n4,f16] param=None along=features axis=f16
   op norm (reshape_9) -> normalize_3[n4,f16] param=None eps=1e-12 norm_kind=l2 over=(f16)
   op gain (normalize_3) -> mul_23[n4,f16] param=mid.0.attn.scale parameter_map=ParameterMap(value=3.1622776985168457, derivative=0.15811388194561005, source_shape=(4,)) uses=1
   op reshape (mul_23) -> getitem_49[n4,f8] param=None select={1: (Fraction(0, 1), Fraction(1, 2))} slice=True
@@ -1132,10 +1132,10 @@
   op reshape (getitem_49) -> getitem_52[n4,f4] param=None select={1: (Fraction(0, 1), Fraction(1, 2))} slice=True
   op reshape (getitem_49) -> getitem_54[n4,f4] param=None select={1: (Fraction(1, 2), Fraction(1, 1))} slice=True
   op scale (getitem_54) -> neg_3[n4,f4] param=None base_factor=-1.0 factor=1 free_axes=None
-  op concat (neg_3, getitem_52) -> cat_7[n4,f8] param=None 
+  op concat (neg_3, getitem_52) -> cat_7[n4,f8] param=None along=features axis=f8
   op scale (cat_7) -> mul_25[n4,f8] param=None factor=1 free_axes=None table_contents=(1, 64, 1, 8):torch.float32:459aa0c6ab80c45e
   op add (mul_24, mul_25) -> add_9[n4,f8] param=None 
-  op concat (add_9, getitem_50) -> cat_8[n4,f16] param=None 
+  op concat (add_9, getitem_50) -> cat_8[n4,f16] param=None along=features axis=f16
   op contract (cat_6, cat_8) -> scaled_dot_product_attention_1_scores[n4] param=None base_factor=1.0 factor=1 free_axes=None keys=1 over=(f16)
   op softmax (scaled_dot_product_attention_1_scores) -> scaled_dot_product_attention_1_probs[n4] param=None keys=1 mask=none
   op attend (scaled_dot_product_attention_1_probs, reshape_10) -> scaled_dot_product_attention_1[n4,f16] param=None keys=1
@@ -1158,7 +1158,7 @@
   op reshape (split.proj.weight) -> reshape_12[f2,f2,n32] param=None physical_shape=('batch', ('floordiv', ('floordiv', ('input', 'x', 2), 2), 2), ('floordiv', ('floordiv', ('input', 'x', 3), 2), 2), Dim(name='f2', size=1), Dim(name='f2', size=1), Dim(name='n32', size=n)) source_batch_axis=0
   op reshape (reshape_12) -> permute_2[f2,f2,n32] param=None order=(0, 1, 3, 2, 4, 5)
   op reshape (permute_2) -> reshape_13[n32] param=None physical_shape=('batch', ('mul', 2, ('floordiv', ('floordiv', ('input', 'x', 2), 2), 2)), ('mul', 2, ('floordiv', ('floordiv', ('input', 'x', 3), 2), 2)), Dim(name='n32', size=n)) source_batch_axis=0
-  op lerp (add_6, reshape_13) -> lerp[n32] param=split.fac uses=n
+  op lerp (add_6, reshape_13) -> lerp[n32] param=split.fac parameter_shape=(1,) uses=n
   op stream (lerp) -> up.stream[n32] param=None depth=depth_outer
   op norm (up.stream) -> rms_norm_4[n32] param=None default_eps=True eps=1.1920928955078125e-07 norm_kind=rms over=(n32)
   op linear (mapping_out.weight) -> up.0.attn.norm.linear.weight[n32] param=up.0.attn.norm.linear.weight factor=1 free_axes=None positions=1 transpose=False uses=1
@@ -1180,10 +1180,10 @@
   op reshape (getitem_71) -> getitem_74[n2,f4] param=None select={1: (Fraction(0, 1), Fraction(1, 2))} slice=True
   op reshape (getitem_71) -> getitem_76[n2,f4] param=None select={1: (Fraction(1, 2), Fraction(1, 1))} slice=True
   op scale (getitem_76) -> neg_4[n2,f4] param=None base_factor=-1.0 factor=1 free_axes=None
-  op concat (neg_4, getitem_74) -> cat_9[n2,f8] param=None 
+  op concat (neg_4, getitem_74) -> cat_9[n2,f8] param=None along=features axis=f8
   op scale (cat_9) -> mul_36[n2,f8] param=None factor=1 free_axes=None table_contents=(1, 256, 1, 8):torch.float32:19c4e92b549e291e
   op add (mul_35, mul_36) -> add_14[n2,f8] param=None 
-  op concat (add_14, getitem_72) -> cat_10[n2,f16] param=None 
+  op concat (add_14, getitem_72) -> cat_10[n2,f16] param=None along=features axis=f16
   op norm (reshape_15) -> normalize_5[n2,f16] param=None eps=1e-12 norm_kind=l2 over=(f16)
   op gain (normalize_5) -> mul_37[n2,f16] param=up.0.attn.scale parameter_map=ParameterMap(value=3.1622776985168457, derivative=0.15811388194561005, source_shape=(2,)) uses=1
   op reshape (mul_37) -> getitem_77[n2,f8] param=None select={1: (Fraction(0, 1), Fraction(1, 2))} slice=True
@@ -1192,10 +1192,10 @@
   op reshape (getitem_77) -> getitem_80[n2,f4] param=None select={1: (Fraction(0, 1), Fraction(1, 2))} slice=True
   op reshape (getitem_77) -> getitem_82[n2,f4] param=None select={1: (Fraction(1, 2), Fraction(1, 1))} slice=True
   op scale (getitem_82) -> neg_5[n2,f4] param=None base_factor=-1.0 factor=1 free_axes=None
-  op concat (neg_5, getitem_80) -> cat_11[n2,f8] param=None 
+  op concat (neg_5, getitem_80) -> cat_11[n2,f8] param=None along=features axis=f8
   op scale (cat_11) -> mul_39[n2,f8] param=None factor=1 free_axes=None table_contents=(1, 256, 1, 8):torch.float32:19c4e92b549e291e
   op add (mul_38, mul_39) -> add_15[n2,f8] param=None 
-  op concat (add_15, getitem_78) -> cat_12[n2,f16] param=None 
+  op concat (add_15, getitem_78) -> cat_12[n2,f16] param=None along=features axis=f16
   op contract (cat_10, cat_12) -> scaled_dot_product_attention_2_scores[n2] param=None base_factor=1.0 factor=1 free_axes=None keys=1 over=(f16)
   op softmax (scaled_dot_product_attention_2_scores) -> scaled_dot_product_attention_2_probs[n2] param=None keys=1 mask=none
   op attend (scaled_dot_product_attention_2_probs, reshape_16) -> scaled_dot_product_attention_2[n2,f16] param=None keys=1
@@ -1222,7 +1222,7 @@
   op reshape (reshape_19) -> movedim_1[f3] param=None order=(0, 3, 1, 2)
   loss ['movedim_1'] unit []
   sides [('down.0.attn.norm.linear.weight', 'in'), ('down.0.attn.out_proj.weight', 'out'), ('down.0.attn.qkv_proj.weight', 'in'), ('down.0.ff.down_proj.weight', 'out'), ('down.0.ff.norm.linear.weight', 'in'), ('down.0.ff.up_proj.weight', 'in'), ('mapping.down_proj.weight', 'out'), ('mapping.up_proj.weight', 'in'), ('merge.proj.weight', 'out'), ('mid.0.attn.norm.linear.weight', 'in'), ('mid.0.attn.out_proj.weight', 'out'), ('mid.0.attn.qkv_proj.weight', 'in'), ('mid.0.ff.down_proj.weight', 'out'), ('mid.0.ff.norm.linear.weight', 'in'), ('mid.0.ff.up_proj.weight', 'in'), ('patch_in.proj.weight', 'out'), ('patch_out.proj.weight', 'in'), ('split.proj.weight', 'in'), ('time_in.weight', 'out'), ('up.0.attn.norm.linear.weight', 'in'), ('up.0.attn.out_proj.weight', 'out'), ('up.0.attn.qkv_proj.weight', 'in'), ('up.0.ff.down_proj.weight', 'out'), ('up.0.ff.norm.linear.weight', 'in'), ('up.0.ff.up_proj.weight', 'in')]
-  bases {'width': 32} stacks {'down': 'depth_outer', 'up': 'depth_outer', 'mid': 'depth_mid'} transposed []
+  bases {'width': 32, 'depth_outer': 1, 'depth_mid': 1} stacks {'down': 'depth_outer', 'up': 'depth_outer', 'mid': 'depth_mid'} transposed []
   multipliers [] aliases []
   init down.0.attn.norm.linear.weight: const 0.0
   init down.0.attn.out_proj.weight: const 0.0
@@ -1317,7 +1317,7 @@
   op offset (matmul) -> cos_shift[n16] param=None value=1.5707963267948966
   op act (cos_shift) -> cos[n16] param=None fn=sin
   op act (matmul) -> sin[n16] param=None fn=sin
-  op concat (cos, sin) -> cat[n32] param=None 
+  op concat (cos, sin) -> cat[n32] param=None along=features axis=n32
   op linear (cat) -> time_in.weight[n32] param=time_in.weight factor=1 free_axes=None positions=1 transpose=False uses=1
   op norm (time_in.weight) -> mapping_in.weight[n32] param=mapping_in.weight default_eps=True eps=1.1920928955078125e-07 norm_kind=rms over=(n32) uses=1
   op norm (mapping_in.weight) -> mapping.norm.weight[n32] param=mapping.norm.weight default_eps=True eps=1.1920928955078125e-07 norm_kind=rms over=(n32) uses=1
@@ -1354,10 +1354,10 @@
   op reshape (getitem_15) -> getitem_18[n2,f4] param=None select={1: (Fraction(0, 1), Fraction(1, 2))} slice=True
   op reshape (getitem_15) -> getitem_20[n2,f4] param=None select={1: (Fraction(1, 2), Fraction(1, 1))} slice=True
   op scale (getitem_20) -> neg[n2,f4] param=None base_factor=-1.0 factor=1 free_axes=None
-  op concat (neg, getitem_18) -> cat_1[n2,f8] param=None 
+  op concat (neg, getitem_18) -> cat_1[n2,f8] param=None along=features axis=f8
   op scale (cat_1) -> mul_9[n2,f8] param=None factor=1 free_axes=None table_contents=(1, 256, 1, 8):torch.float32:19c4e92b549e291e
   op add (mul_8, mul_9) -> add_2[n2,f8] param=None 
-  op concat (add_2, getitem_16) -> cat_2[n2,f16] param=None 
+  op concat (add_2, getitem_16) -> cat_2[n2,f16] param=None along=features axis=f16
   op norm (reshape_3) -> normalize_1[n2,f16] param=None eps=1e-12 norm_kind=l2 over=(f16)
   op gain (normalize_1) -> mul_10[n2,f16] param=down.0.attn.scale parameter_map=ParameterMap(value=3.1622776985168457, derivative=0.15811388194561005, source_shape=(2,)) uses=1
   op reshape (mul_10) -> getitem_21[n2,f8] param=None select={1: (Fraction(0, 1), Fraction(1, 2))} slice=True
@@ -1366,10 +1366,10 @@
   op reshape (getitem_21) -> getitem_24[n2,f4] param=None select={1: (Fraction(0, 1), Fraction(1, 2))} slice=True
   op reshape (getitem_21) -> getitem_26[n2,f4] param=None select={1: (Fraction(1, 2), Fraction(1, 1))} slice=True
   op scale (getitem_26) -> neg_1[n2,f4] param=None base_factor=-1.0 factor=1 free_axes=None
-  op concat (neg_1, getitem_24) -> cat_3[n2,f8] param=None 
+  op concat (neg_1, getitem_24) -> cat_3[n2,f8] param=None along=features axis=f8
   op scale (cat_3) -> mul_12[n2,f8] param=None factor=1 free_axes=None table_contents=(1, 256, 1, 8):torch.float32:19c4e92b549e291e
   op add (mul_11, mul_12) -> add_3[n2,f8] param=None 
-  op concat (add_3, getitem_22) -> cat_4[n2,f16] param=None 
+  op concat (add_3, getitem_22) -> cat_4[n2,f16] param=None along=features axis=f16
   op contract (cat_2, cat_4) -> scaled_dot_product_attention_scores[n2] param=None base_factor=1.0 factor=1 free_axes=None keys=1 over=(f16)
   op softmax (scaled_dot_product_attention_scores) -> scaled_dot_product_attention_probs[n2] param=None keys=1 mask=none
   op attend (scaled_dot_product_attention_probs, reshape_4) -> scaled_dot_product_attention[n2,f16] param=None keys=1
@@ -1412,10 +1412,10 @@
   op reshape (getitem_43) -> getitem_46[n4,f4] param=None select={1: (Fraction(0, 1), Fraction(1, 2))} slice=True
   op reshape (getitem_43) -> getitem_48[n4,f4] param=None select={1: (Fraction(1, 2), Fraction(1, 1))} slice=True
   op scale (getitem_48) -> neg_2[n4,f4] param=None base_factor=-1.0 factor=1 free_axes=None
-  op concat (neg_2, getitem_46) -> cat_5[n4,f8] param=None 
+  op concat (neg_2, getitem_46) -> cat_5[n4,f8] param=None along=features axis=f8
   op scale (cat_5) -> mul_22[n4,f8] param=None factor=1 free_axes=None table_contents=(1, 64, 1, 8):torch.float32:459aa0c6ab80c45e
   op add (mul_21, mul_22) -> add_8[n4,f8] param=None 
-  op concat (add_8, getitem_44) -> cat_6[n4,f16] param=None 
+  op concat (add_8, getitem_44) -> cat_6[n4,f16] param=None along=features axis=f16
   op norm (reshape_9) -> normalize_3[n4,f16] param=None eps=1e-12 norm_kind=l2 over=(f16)
   op gain (normalize_3) -> mul_23[n4,f16] param=mid.0.attn.scale parameter_map=ParameterMap(value=3.1622776985168457, derivative=0.15811388194561005, source_shape=(4,)) uses=1
   op reshape (mul_23) -> getitem_49[n4,f8] param=None select={1: (Fraction(0, 1), Fraction(1, 2))} slice=True
@@ -1424,10 +1424,10 @@
   op reshape (getitem_49) -> getitem_52[n4,f4] param=None select={1: (Fraction(0, 1), Fraction(1, 2))} slice=True
   op reshape (getitem_49) -> getitem_54[n4,f4] param=None select={1: (Fraction(1, 2), Fraction(1, 1))} slice=True
   op scale (getitem_54) -> neg_3[n4,f4] param=None base_factor=-1.0 factor=1 free_axes=None
-  op concat (neg_3, getitem_52) -> cat_7[n4,f8] param=None 
+  op concat (neg_3, getitem_52) -> cat_7[n4,f8] param=None along=features axis=f8
   op scale (cat_7) -> mul_25[n4,f8] param=None factor=1 free_axes=None table_contents=(1, 64, 1, 8):torch.float32:459aa0c6ab80c45e
   op add (mul_24, mul_25) -> add_9[n4,f8] param=None 
-  op concat (add_9, getitem_50) -> cat_8[n4,f16] param=None 
+  op concat (add_9, getitem_50) -> cat_8[n4,f16] param=None along=features axis=f16
   op contract (cat_6, cat_8) -> scaled_dot_product_attention_1_scores[n4] param=None base_factor=1.0 factor=1 free_axes=None keys=1 over=(f16)
   op softmax (scaled_dot_product_attention_1_scores) -> scaled_dot_product_attention_1_probs[n4] param=None keys=1 mask=none
   op attend (scaled_dot_product_attention_1_probs, reshape_10) -> scaled_dot_product_attention_1[n4,f16] param=None keys=1
@@ -1450,7 +1450,7 @@
   op reshape (split.proj.weight) -> reshape_12[f2,f2,n32] param=None physical_shape=('batch', ('floordiv', ('floordiv', ('input', 'x', 2), 2), 2), ('floordiv', ('floordiv', ('input', 'x', 3), 2), 2), Dim(name='f2', size=1), Dim(name='f2', size=1), Dim(name='n32', size=width_outer)) source_batch_axis=0
   op reshape (reshape_12) -> permute_2[f2,f2,n32] param=None order=(0, 1, 3, 2, 4, 5)
   op reshape (permute_2) -> reshape_13[n32] param=None physical_shape=('batch', ('mul', 2, ('floordiv', ('floordiv', ('input', 'x', 2), 2), 2)), ('mul', 2, ('floordiv', ('floordiv', ('input', 'x', 3), 2), 2)), Dim(name='n32', size=width_outer)) source_batch_axis=0
-  op lerp (add_6, reshape_13) -> lerp[n32] param=split.fac uses=width_outer
+  op lerp (add_6, reshape_13) -> lerp[n32] param=split.fac parameter_shape=(1,) uses=width_outer
   op norm (lerp) -> rms_norm_4[n32] param=None default_eps=True eps=1.1920928955078125e-07 norm_kind=rms over=(n32)
   op linear (mapping_out.weight) -> up.0.attn.norm.linear.weight[n32] param=up.0.attn.norm.linear.weight factor=1 free_axes=None positions=1 transpose=False uses=1
   op reshape (up.0.attn.norm.linear.weight) -> getitem_66[n32] param=None physical_shape=('batch', 1, 1, Dim(name='n32', size=width_outer)) source_batch_axis=0
@@ -1471,10 +1471,10 @@
   op reshape (getitem_71) -> getitem_74[n2,f4] param=None select={1: (Fraction(0, 1), Fraction(1, 2))} slice=True
   op reshape (getitem_71) -> getitem_76[n2,f4] param=None select={1: (Fraction(1, 2), Fraction(1, 1))} slice=True
   op scale (getitem_76) -> neg_4[n2,f4] param=None base_factor=-1.0 factor=1 free_axes=None
-  op concat (neg_4, getitem_74) -> cat_9[n2,f8] param=None 
+  op concat (neg_4, getitem_74) -> cat_9[n2,f8] param=None along=features axis=f8
   op scale (cat_9) -> mul_36[n2,f8] param=None factor=1 free_axes=None table_contents=(1, 256, 1, 8):torch.float32:19c4e92b549e291e
   op add (mul_35, mul_36) -> add_14[n2,f8] param=None 
-  op concat (add_14, getitem_72) -> cat_10[n2,f16] param=None 
+  op concat (add_14, getitem_72) -> cat_10[n2,f16] param=None along=features axis=f16
   op norm (reshape_15) -> normalize_5[n2,f16] param=None eps=1e-12 norm_kind=l2 over=(f16)
   op gain (normalize_5) -> mul_37[n2,f16] param=up.0.attn.scale parameter_map=ParameterMap(value=3.1622776985168457, derivative=0.15811388194561005, source_shape=(2,)) uses=1
   op reshape (mul_37) -> getitem_77[n2,f8] param=None select={1: (Fraction(0, 1), Fraction(1, 2))} slice=True
@@ -1483,10 +1483,10 @@
   op reshape (getitem_77) -> getitem_80[n2,f4] param=None select={1: (Fraction(0, 1), Fraction(1, 2))} slice=True
   op reshape (getitem_77) -> getitem_82[n2,f4] param=None select={1: (Fraction(1, 2), Fraction(1, 1))} slice=True
   op scale (getitem_82) -> neg_5[n2,f4] param=None base_factor=-1.0 factor=1 free_axes=None
-  op concat (neg_5, getitem_80) -> cat_11[n2,f8] param=None 
+  op concat (neg_5, getitem_80) -> cat_11[n2,f8] param=None along=features axis=f8
   op scale (cat_11) -> mul_39[n2,f8] param=None factor=1 free_axes=None table_contents=(1, 256, 1, 8):torch.float32:19c4e92b549e291e
   op add (mul_38, mul_39) -> add_15[n2,f8] param=None 
-  op concat (add_15, getitem_78) -> cat_12[n2,f16] param=None 
+  op concat (add_15, getitem_78) -> cat_12[n2,f16] param=None along=features axis=f16
   op contract (cat_10, cat_12) -> scaled_dot_product_attention_2_scores[n2] param=None base_factor=1.0 factor=1 free_axes=None keys=1 over=(f16)
   op softmax (scaled_dot_product_attention_2_scores) -> scaled_dot_product_attention_2_probs[n2] param=None keys=1 mask=none
   op attend (scaled_dot_product_attention_2_probs, reshape_16) -> scaled_dot_product_attention_2[n2,f16] param=None keys=1
@@ -1619,7 +1619,7 @@
   op bias (head.weight) -> head.bias[f10] param=head.bias param_slice=None uses=1
   loss ['head.bias'] unit []
   sides [('blocks.0.fc1.weight', 'in'), ('blocks.0.fc2.weight', 'out'), ('blocks.0.proj.weight', 'out'), ('blocks.0.qkv.weight', 'in'), ('head.weight', 'in'), ('patch_embed.weight', 'out'), ('pos_embed.weight', 'out')]
-  bases {'width': 64} stacks {'blocks': 'depth'} transposed ['pos_embed.weight']
+  bases {'width': 64, 'depth': 1} stacks {'blocks': 'depth'} transposed ['pos_embed.weight']
   multipliers [] aliases []
   init blocks.0.fc1.bias: normal 0.07423405349254608
   init blocks.0.fc1.weight: normal 0.07181914895772934
@@ -1681,7 +1681,7 @@
   op bias (head.weight) -> head.bias[f10] param=head.bias param_slice=None uses=1
   loss ['head.bias'] unit []
   sides [('blocks.0.conv1.weight', 'in'), ('blocks.0.conv2.weight', 'out'), ('head.weight', 'in'), ('stem.weight', 'out')]
-  bases {'width': 16} stacks {'blocks': 'depth'} transposed []
+  bases {'width': 16, 'depth': 1} stacks {'blocks': 'depth'} transposed []
   multipliers [] aliases []
   init blocks.0.bn1.bias: const 0.0
   init blocks.0.bn1.weight: const 1.0
@@ -1770,7 +1770,7 @@
   op linear (ln_f.weight) -> lm_head.weight[f256] param=lm_head.weight factor=1 free_axes=None positions=1 transpose=False uses=1
   loss ['lm_head.weight'] unit []
   sides [('h.0.c_attn.A.weight', 'in'), ('h.0.c_attn.B.weight', 'in'), ('h.0.c_attn.base.weight', 'in'), ('h.0.c_fc.A.weight', 'in'), ('h.0.c_fc.B.weight', 'in'), ('h.0.c_fc.base.weight', 'in'), ('h.0.c_out.A.weight', 'in'), ('h.0.c_out.B.weight', 'out'), ('h.0.c_out.base.weight', 'out'), ('h.0.c_proj.A.weight', 'in'), ('h.0.c_proj.B.weight', 'out'), ('h.0.c_proj.base.weight', 'out'), ('lm_head.weight', 'in'), ('wpe.weight', 'out'), ('wte.weight', 'out')]
-  bases {'width': 64} stacks {'h': 'depth'} transposed ['wpe.weight', 'wte.weight']
+  bases {'width': 64, 'depth': 1} stacks {'h': 'depth'} transposed ['wpe.weight', 'wte.weight']
   multipliers [] aliases []
   init h.0.c_attn.A.weight: normal 0.07312752306461334
   init h.0.c_attn.B.weight: const 0.0
