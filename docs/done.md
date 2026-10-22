@@ -1,4 +1,8 @@
 # Done
+- **P0.10.3 row-norm weight balls (2026-10-22).** Embedding `max_norm` lowers to a general selected-row weight
+  constraint, executes PyTorch's forward-time mutation and ordinary post-projection gradient, and reports conditional,
+  active or inactive init/update exponents under the dense-row assumption.
+
 - **P0.10.8 capture laws and routed expert probes (2026-10-22).** Capture propagation now follows Sinkhorn and
   key-mask execution and conditionally follows delta-rule reads, routing, learned pooling and products under one
   explicit joint-independence law. Muon capture probes measure each expert only on its executed routed tokens.

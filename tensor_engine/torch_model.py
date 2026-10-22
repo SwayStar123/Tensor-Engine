@@ -342,7 +342,20 @@ class GraphModel(torch.nn.Module):
         xs = [values[t] for t in op.inputs]
         w = None
         if op.param is not None:
-            w = self.params[self._key(op, layer)] * self.use_multiplier(op)
+            leaf = self.params[self._key(op, layer)]
+            constraint = op.param.weight_manifold if op.attrs.get("project_weight") else None
+            if constraint is not None:
+                from .param_geometry import RowNormBall
+                if not isinstance(constraint, RowNormBall) or constraint.over != "out":
+                    raise ValueError(f"{op.output.name}: unsupported weight manifold {constraint!r}")
+                multiplier = self.use_multiplier(op)
+                if multiplier == 0:
+                    raise ValueError(f"{op.output.name}: cannot project through a zero weight multiplier")
+                indices = xs[0].argmax(dim=-1).reshape(-1)
+                radius = constraint.radius.value(self.shape.ratios) / abs(multiplier)
+                with torch.no_grad():
+                    torch.embedding_renorm_(leaf.t(), indices, radius, constraint.norm_type)
+            w = leaf * self.use_multiplier(op)
             if op.attrs.get("parameter_detached"):
                 w = w.detach()
             if "parameter_map" in op.attrs:

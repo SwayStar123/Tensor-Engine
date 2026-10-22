@@ -64,6 +64,7 @@ class Param:
     # a stack of independent matrices (`Graph.grouped`): each member of the group is its own (out x in) matrix, so the
     # fans (and every per-matrix rule: init, update geometry, Muon's orthogonalisation, a sphere) are a member's
     group_dims: tuple[Dim, ...] = ()
+    weight_manifold: object = None  # forward-time weight constraint, e.g. param_geometry.RowNormBall
 
     @property
     def is_matrix(self) -> bool:

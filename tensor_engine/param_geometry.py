@@ -18,11 +18,58 @@ predicates read that; the stored shape is still `fan_in`. torch-free.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from fractions import Fraction
+import math
 
 from .exponents import ONE, Mono
 from .graph import Graph
 
 LOOKUP_ENCODINGS = ("one_hot", "position_index")     # inputs a matrix reads by column lookup (`Graph.input`)
+
+
+@dataclass(frozen=True)
+class RowNormBall:
+    """Forward-time projection of selected parameter rows onto ``||row||_p <= radius``.
+
+    ``radius`` is the scaling exponent of the numerical radius. ``over`` names the
+    parameter side making up a row; the other side is selected by the consuming op.
+    This is a weight constraint, not an optimizer retraction.
+    """
+    radius: Mono = ONE
+    norm_type: float = 2.0
+    over: str = "out"
+
+    def __post_init__(self):
+        if (math.isnan(self.norm_type) or self.norm_type < 1
+                or self.over not in ("out", "in")):
+            raise ValueError(f"row norm ball requires norm_type >= 1 and over 'out' or 'in', got "
+                             f"p={self.norm_type!r}, over={self.over!r}")
+
+    def coefficients(self, init: Mono, update: Mono, row_size: Mono) -> "BallCoefficients":
+        """Projected entry and useful-update exponents under dense exchangeable rows."""
+        fan = ONE if self.norm_type == float("inf") else row_size / Fraction(str(self.norm_type))
+        boundary = self.radius - fan
+        differences = {axis: init.get(axis) - boundary.get(axis)
+                       for axis in set(init.axes) | set(boundary.axes)}
+        signs = {0 if value == 0 else (1 if value > 0 else -1) for value in differences.values()}
+        if not signs or signs == {-1}:
+            status, projected = "inactive", init
+        elif signs == {1}:
+            status, projected = "active", boundary
+        elif signs <= {0}:
+            status, projected = "conditional", init
+        else:
+            raise ValueError("row norm ball has different active regimes across scaling axes; "
+                             "project onto a scaling ray with Graph.along")
+        useful = update if update.le(boundary) else boundary
+        return BallCoefficients(projected, useful, status)
+
+
+@dataclass(frozen=True)
+class BallCoefficients:
+    init: Mono
+    update: Mono
+    status: str
 
 
 def is_lookup_input(t) -> bool:

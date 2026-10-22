@@ -3372,23 +3372,46 @@ def test_semantically_unequal_repeated_blocks_are_rejected_without_check():
               axes={"width": (4, 8), "depth": (1, 2)}, check=False)
 
 
-def test_functional_embedding_rejects_max_norm_without_projection_rule():
+@pytest.mark.parametrize("norm_type", [1.5, 2.0, float("inf")])
+def test_functional_embedding_max_norm_traces_and_checks(norm_type):
     class Lookup(nn.Module):
         def __init__(self, width):
             super().__init__()
             self.weight = nn.Parameter(torch.randn(7, width))
 
         def forward(self, tokens):
-            return F.embedding(tokens, self.weight, max_norm=1.0)
+            return F.embedding(tokens, self.weight, max_norm=1.0, norm_type=norm_type)
 
-    with pytest.raises(FrontendError, match="max_norm requires a general row-wise weight-manifold projection rule"):
-        trace(Lookup, lambda _m: (torch.tensor([[1, 2]]),), (4, 8), {"tokens": "BT"})
+    traced = trace(Lookup, lambda _m: (torch.tensor([[1, 2, 2]]),), (4, 8), {"tokens": "BT"})
+    constraint = traced.graph.params["weight"].weight_manifold
+    assert constraint.norm_type == norm_type
+    assert constraint.radius == Mono()
 
 
-def test_module_embedding_rejects_max_norm_without_projection_rule():
-    with pytest.raises(FrontendError, match="max_norm requires a general row-wise weight-manifold projection rule"):
-        trace(lambda width: nn.Embedding(7, width, max_norm=1.0),
-              lambda _m: (torch.tensor([[1, 2]]),), (4, 8), {"input_1": "BT"}, check=False)
+def test_module_embedding_max_norm_traces_and_checks_when_projection_does_not_bind():
+    def build(width):
+        module = nn.Embedding(7, width, max_norm=10.0)
+        with torch.no_grad():
+            module.weight.fill_(0.01)
+        return module
+
+    traced = trace(build, lambda _m: (torch.tensor([[1, 2]]),), (4, 8), {"input_1": "BT"})
+    assert traced.graph.params["weight"].weight_manifold.radius == Mono()
+
+
+def test_embedding_max_norm_mutates_only_selected_rows_before_later_tied_use():
+    class Lookup(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.weight = nn.Parameter(torch.full((7, width), 4.0))
+
+        def forward(self, tokens, other):
+            selected = F.embedding(tokens, self.weight, max_norm=1.0)
+            untouched = F.embedding(other, self.weight)
+            return selected + untouched
+
+    trace(Lookup, lambda _m: (torch.tensor([[1, 2, 2]]), torch.tensor([[6, 6, 6]])),
+          (4, 8), {"tokens": "BT", "other": "BT"})
 
 
 @pytest.mark.parametrize("functional", [False, True])

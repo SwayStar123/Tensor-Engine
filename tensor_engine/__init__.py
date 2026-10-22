@@ -18,6 +18,7 @@ from .calculus import (ADAFACTOR, ADAM, LION, MUON, SGD, SHAMPOO, SHAMPOO2, SOAP
                        Sphere, Transform)
 from .geometry import DEEPSEEK_V41, HYPERP, MOONLIGHT, NGPT, PRESETS, SYNTHESIS, Geometry
 from .parameterize import Gauge, MultiplierFree, Rule, UnitInit, format_table, parameterize
+from .param_geometry import BallCoefficients, RowNormBall
 from .rules_data import LoadedRules, export_rules, load_rules
 from .exponents import Envelope, Mono
 from .sde import (NO_JOINT_DRIFT_DIFFUSION_SCALING, CorrectorStatus, EpsilonResponse, SkewBatchRegime,
@@ -36,7 +37,7 @@ __all__ = [
     "Geometry", "PRESETS", "HYPERP", "NGPT", "SYNTHESIS", "MOONLIGHT", "DEEPSEEK_V41",
     "Assumptions", "Beta", "Coherence", "GradientScale", "JointLaw", "Propagation", "Structure",
     "Derivation", "DerivationError", "ParamResult", "Capture", "Obligation", "Outcome", "Law",
-    "Rule", "LoadedRules", "Envelope", "Mono",
+    "Rule", "LoadedRules", "Envelope", "Mono", "RowNormBall", "BallCoefficients",
     "Graph", "export_rules", "load_rules", "linear_effective_positions", "optimizer_response_fraction",
     "trace", "Traced", "FrontendError", "EngineOptimizer", "codegen", "validate",
 ]
