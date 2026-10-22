@@ -6,6 +6,9 @@ import torch
 from tensor_engine import torch_ops
 from tensor_engine.claims import (
     ATTENTION_ONE_DIM_NORM_VJP_ZERO,
+    ATTENTION_KEY_CONSTANTS_POSITIVE,
+    ATTENTION_QUERY_CONSTANTS_POSITIVE,
+    ATTENTION_REVERSE_MARKOV,
     ATTENTION_SCORE_BOUND,
     ATTENTION_SINGLE_KEY_ZERO,
     ATTENTION_VALUE_BACKWARD_ENERGY,
@@ -35,6 +38,9 @@ def test_attention_ball_claims_name_executed_ops_and_law() -> None:
             PALEY_ZYGMUND,
             PALEY_ZYGMUND_FINITE,
             CONDITIONAL_GAUSSIAN_MATRIX_SMALL_BALL,
+            ATTENTION_REVERSE_MARKOV,
+            ATTENTION_QUERY_CONSTANTS_POSITIVE,
+            ATTENTION_KEY_CONSTANTS_POSITIVE,
         )
     )
     for text in ("attention_init_law", "Ops.attendBackV", "causal softmax", "Ops.rmsnormGainVjp"):
@@ -52,6 +58,10 @@ def test_attention_ball_claims_name_executed_ops_and_law() -> None:
     assert "ofReal((1-theta)^2/3)" in CONDITIONAL_GAUSSIAN_MATRIX_SMALL_BALL.statement
     assert "|z|<=f*d*g_hi^2" in ATTENTION_SCORE_BOUND.statement
     assert "exp(-2*f*d*g_hi^2)/K" in ATTENTION_SCORE_BOUND.statement
+    assert "s^2/R^2<beta_q" in ATTENTION_QUERY_CONSTANTS_POSITIVE.statement
+    assert "remaining law-to-event W_q inequality is not claimed" in ATTENTION_QUERY_CONSTANTS_POSITIVE.statement
+    assert "K*s^2/R^2<beta_k" in ATTENTION_KEY_CONSTANTS_POSITIVE.statement
+    assert "executed W_k inequality remain open" in ATTENTION_KEY_CONSTANTS_POSITIVE.statement
 
 
 def test_attention_init_backward_monte_carlo_a3_to_a6() -> None:

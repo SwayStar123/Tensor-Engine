@@ -358,4 +358,57 @@ theorem attention_score_bound_identity_holds : attention_score_bound_identity :=
   apply abs_le_of_sq_le_sq hsquare
   positivity
 
+theorem attention_reverse_markov_identity_holds : attention_reverse_markov_identity := by
+  intro n h X M mu alpha hmass hX0 hXM hmean hmu halpha halpha1 hden
+  let A : Finset (Fin n) := Finset.univ.filter fun i => alpha * mu ≤ X i
+  have hbound : ∑ i, h i ^ 2 * X i ≤
+      alpha * mu + (M - alpha * mu) * ∑ i ∈ A, h i ^ 2 := by
+    calc
+      _ ≤ ∑ i, h i ^ 2 * (alpha * mu + if i ∈ A then M - alpha * mu else 0) := by
+        gcongr with i
+        have hh : 0 ≤ h i ^ 2 := sq_nonneg _
+        by_cases hi : i ∈ A
+        · simp only [hi, if_true]
+          linarith [hXM i]
+        · simp only [hi, if_false, add_zero]
+          have hi' : ¬ alpha * mu ≤ X i := by simpa [A] using hi
+          exact le_of_lt (lt_of_not_ge hi')
+      _ = _ := by
+        simp_rw [mul_add]
+        rw [Finset.sum_add_distrib, ← Finset.sum_mul, hmass, one_mul]
+        congr 1
+        rw [Finset.sum_filter]
+        simp [A, Finset.mul_sum, mul_comm]
+  have hprod : (1 - alpha) * mu ≤ (M - alpha * mu) * ∑ i ∈ A, h i ^ 2 := by
+    linarith
+  rw [div_le_iff₀ (by linarith)]
+  simpa [A, mul_comm] using hprod
+
+theorem attention_query_constants_positive_identity_holds :
+    attention_query_constants_positive_identity := by
+  intro d K B f sigma glo s theta R hd hK hf hsigma hglo hR htheta htheta1 hpi
+  have hd1n : 0 < d - 1 := by omega
+  have hK1n : 0 < K - 1 := by omega
+  have hd1 : 0 < ((d - 1 : ℕ) : ℝ) := by exact_mod_cast hd1n
+  have hK1 : 0 < ((K - 1 : ℕ) : ℝ) := by exact_mod_cast hK1n
+  have hKr : (0 : ℝ) < K := by exact_mod_cast (show 0 < K by omega)
+  constructor
+  · positivity
+  · have hsq : 0 < (1 - theta) ^ 2 := sq_pos_of_pos (by linarith)
+    positivity
+
+theorem attention_key_constants_positive_identity_holds :
+    attention_key_constants_positive_identity := by
+  intro d K B f sigma glo s theta R hd hK hf hsigma hglo hR htheta htheta1 hpi
+  have hd1n : 0 < d - 1 := by omega
+  have hd1 : 0 < ((d - 1 : ℕ) : ℝ) := by exact_mod_cast hd1n
+  have hKr : (1 : ℝ) < K := by exact_mod_cast (show 1 < K by omega)
+  have hfactor : 0 < 1 - 1 / (K : ℝ) := by
+    rw [sub_pos, div_lt_one (by positivity)]
+    exact hKr
+  constructor
+  · positivity
+  · have hsq : 0 < (1 - theta) ^ 2 := sq_pos_of_pos (by linarith)
+    positivity
+
 end TensorEngine

@@ -72,7 +72,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        three-branch sum (cancellation witness); embed uncovered. Aggregate damped-Adam pairing is now proved insufficient by an
        exact cancellation witness. Missing per row: the value
        gradient's connection to the generic tested-use pairing; A1's executed score bound is proved, while its centred score-gradient bound (W_q/W_k) remains; those bounds plus fixed-dimensional
-       norm backward (q_norm/k_norm); and a quantitative q/k/v branch-cancellation bound (ln_attn/embed).  One-key
+       norm backward (q_norm/k_norm); A4/A5 now have proved reverse-Markov/constant positivity but still lack the Gaussian spread-to-executed-W_q/W_k lemmas (and positivity requires the recorded large-R conditions); and a quantitative q/k/v branch-cancellation bound (ln_attn/embed).  One-key
        centred-softmax rows are exactly zero and must remain excluded.  Prove these for attention's actual
        softmax-dependent joint law before certifying a row. See `adam_feature_learning.md` (unverified). Parked 2026-10-10 after four gpt-6-astra rounds
        (groundwork merged). Prove a conditional second-moment claim for the optimizer-response probe under an

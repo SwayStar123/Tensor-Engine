@@ -229,9 +229,79 @@ ATTENTION_SCORE_BOUND = Claim(
 """,
 )
 
+ATTENTION_REVERSE_MARKOV = Claim(
+    name="attention_reverse_markov",
+    used_by="P0.3 key-spread events in the W_q/W_k attention backward bounds",
+    statement=(
+        "For a finite probability mass, if 0<=X<=M, E[X]>=mu>0, and 0<=alpha<1, then "
+        "P(X>=alpha*mu)>=(1-alpha)*mu/(M-alpha*mu), provided M>alpha*mu. "
+        "This is the bounded-variable reverse-Markov step needed for A4/A5; it does not by itself establish "
+        "the Gaussian key-spread moment. " + _LAW
+    ),
+    terms=(),
+    lean_identity="""
+∀ (n : ℕ) (h X : Fin n → ℝ) (M mu alpha : ℝ),
+  (∑ i, h i ^ 2) = 1 → (∀ i, 0 ≤ X i) → (∀ i, X i ≤ M) →
+  mu ≤ ∑ i, h i ^ 2 * X i → 0 < mu → 0 ≤ alpha → alpha < 1 →
+  alpha * mu < M →
+  (1 - alpha) * mu / (M - alpha * mu) ≤ ∑ i with alpha * mu ≤ X i, h i ^ 2
+""",
+)
+
+ATTENTION_QUERY_CONSTANTS_POSITIVE = Claim(
+    name="attention_query_constants_positive",
+    used_by="P0.3 A4 explicit W_q threshold and probability constants",
+    statement=(
+        "Put beta_q=(K-1)(d-1)/(2Kd-(K-1)(d-1)), m=exp(-2B)/K, "
+        "T_q=theta*f^2*sigma^2*m^2*g_lo^4*(K-1)(d-1)/(2R^2), and "
+        "pi_q=(1-theta)^2/3*(beta_q-s^2/R^2). For d>=2, K>=2, positive f, sigma, g_lo, "
+        "R, and 0<theta<1, T_q>0; pi_q>0 requires the explicit and necessary Markov-route condition "
+        "s^2/R^2<beta_q. Thus the requested positivity for every free R>0 is false for the suggested "
+        "union-bound formula. The remaining law-to-event W_q inequality is not claimed by this algebraic lemma. "
+        + _LAW
+    ),
+    terms=(),
+    lean_identity="""
+∀ (d K : ℕ) (B f sigma glo s theta R : ℝ), 2 ≤ d → 2 ≤ K →
+  0 < f → 0 < sigma → 0 < glo → 0 < R → 0 < theta → theta < 1 →
+  s ^ 2 / R ^ 2 < ((K - 1 : ℕ) : ℝ) * ((d - 1 : ℕ) : ℝ) /
+    (2 * K * d - ((K - 1 : ℕ) : ℝ) * ((d - 1 : ℕ) : ℝ)) →
+  0 < theta * f ^ 2 * sigma ^ 2 * (Real.exp (-2 * B) / K) ^ 2 * glo ^ 4 *
+      ((K - 1 : ℕ) : ℝ) * ((d - 1 : ℕ) : ℝ) / (2 * R ^ 2) ∧
+  0 < (1 - theta) ^ 2 / 3 *
+      (((K - 1 : ℕ) : ℝ) * ((d - 1 : ℕ) : ℝ) /
+        (2 * K * d - ((K - 1 : ℕ) : ℝ) * ((d - 1 : ℕ) : ℝ)) - s ^ 2 / R ^ 2)
+""",
+)
+
+ATTENTION_KEY_CONSTANTS_POSITIVE = Claim(
+    name="attention_key_constants_positive",
+    used_by="P0.3 A5 explicit W_k threshold and probability constants",
+    statement=(
+        "Put beta_k=(d-1)/(d+1), m=exp(-2B)/K, "
+        "T_k=theta*f^2*sigma^2*m^2*(1-1/K)*g_lo^4*K*(d-1)/(2R^2), and "
+        "pi_k=(1-theta)^2/3*(beta_k-K*s^2/R^2). For d>=2, K>=2 and positive f, sigma, "
+        "g_lo, R with 0<theta<1, T_k>0; pi_k>0 requires K*s^2/R^2<beta_k because the "
+        "suggested union bound uses Markov on the maximum of K key radii. The Gaussian angle-spread, "
+        "`(C^2)_jj` and executed W_k inequality remain open and are not claimed by this algebraic lemma. "
+        + _LAW
+    ),
+    terms=(),
+    lean_identity="""
+∀ (d K : ℕ) (B f sigma glo s theta R : ℝ), 2 ≤ d → 2 ≤ K →
+  0 < f → 0 < sigma → 0 < glo → 0 < R → 0 < theta → theta < 1 →
+  K * s ^ 2 / R ^ 2 < ((d - 1 : ℕ) : ℝ) / (d + 1) →
+  0 < theta * f ^ 2 * sigma ^ 2 * (Real.exp (-2 * B) / K) ^ 2 *
+      (1 - 1 / (K : ℝ)) * glo ^ 4 * K * ((d - 1 : ℕ) : ℝ) / (2 * R ^ 2) ∧
+  0 < (1 - theta) ^ 2 / 3 *
+      (((d - 1 : ℕ) : ℝ) / (d + 1) - K * s ^ 2 / R ^ 2)
+""",
+)
+
 CLAIMS = (ATTENTION_VALUE_BACKWARD_ENERGY, ATTENTION_SINGLE_KEY_ZERO, ATTENTION_ONE_DIM_NORM_VJP_ZERO,
           GAUSSIAN_MATRIX_FOURTH, GAUSSIAN_NORM_MOMENTS, PALEY_ZYGMUND_FINITE, PALEY_ZYGMUND,
           GAUSSIAN_NORM_SMALL_BALL, GAUSSIAN_MATRIX_SMALL_BALL,
-          CONDITIONAL_GAUSSIAN_MATRIX_SMALL_BALL, ATTENTION_SCORE_BOUND)
+          CONDITIONAL_GAUSSIAN_MATRIX_SMALL_BALL, ATTENTION_SCORE_BOUND, ATTENTION_REVERSE_MARKOV,
+          ATTENTION_QUERY_CONSTANTS_POSITIVE, ATTENTION_KEY_CONSTANTS_POSITIVE)
 EXTRA_THEOREMS: tuple[str, ...] = ()
 __all__ = claim_exports(globals())

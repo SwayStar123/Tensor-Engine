@@ -1,4 +1,8 @@
 # Done
+- **P0.3 W_k constants, partial (2026-10-22).** Proved positivity of the proposed explicit A5 constants under the required large-R condition; the Gaussian angle-spread and executed-W_k inequalities remain open.
+
+- **P0.3 W_q constants, partial (2026-10-22).** Proved finite reverse Markov and positivity of the proposed explicit A4 constants under the required large-R condition; the Gaussian spread-to-executed-W_q inequality remains open.
+
 - **P0.3 conditional Gaussian small ball (2026-10-22).** Proved the fixed-matrix bound conditionally on an explicit product space and any measurable positive-matrix event; the W_q/W_k spread events remain open.
 
 - **P0.3 finite Paley--Zygmund (2026-10-22).** Proved the distribution-free inequality for finite probability

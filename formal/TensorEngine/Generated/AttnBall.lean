@@ -110,4 +110,37 @@ def attention_score_bound_identity : Prop :=
     |Ops.contract f (fun _ : Fin 1 ↦ Ops.rmsnormGain eps gq q)
         (fun _ : Fin 1 ↦ Ops.rmsnormGain eps gk k) 0 0| ≤ f * d * ghi ^ 2
 
+/-- For a finite probability mass, if 0<=X<=M, E[X]>=mu>0, and 0<=alpha<1, then P(X>=alpha*mu)>=(1-alpha)*mu/(M-alpha*mu), provided M>alpha*mu. This is the bounded-variable reverse-Markov step needed for A4/A5; it does not by itself establish the Gaussian key-spread moment. The intended `attention_init_law` is: q, k_0, ..., k_(K-1) are independent N(0,s^2 I_d), s>0; a is N(0,sigma^2 I_K) and independent of (q,k); and, for W_v, u is N(0,sigma_u^2 I_d) and independent of (q,k). At network initialisation q=W_q x_K and k_j=W_k x_j is exact conditional on orthonormal token inputs when the projection matrices have independent Gaussian rows. Treating distinct finite-width learned token vectors as orthonormal is only the width-limit reading. The identification a_j=<dO_h,v_j> has the stated independent Gaussian law only as a width-limit reading using W_v and W_o independent of W_q and W_k; it is not an exact finite-width consequence.
+    Used by: P0.3 key-spread events in the W_q/W_k attention backward bounds. -/
+def attention_reverse_markov_identity : Prop :=
+  ∀ (n : ℕ) (h X : Fin n → ℝ) (M mu alpha : ℝ),
+    (∑ i, h i ^ 2) = 1 → (∀ i, 0 ≤ X i) → (∀ i, X i ≤ M) →
+    mu ≤ ∑ i, h i ^ 2 * X i → 0 < mu → 0 ≤ alpha → alpha < 1 →
+    alpha * mu < M →
+    (1 - alpha) * mu / (M - alpha * mu) ≤ ∑ i with alpha * mu ≤ X i, h i ^ 2
+
+/-- Put beta_q=(K-1)(d-1)/(2Kd-(K-1)(d-1)), m=exp(-2B)/K, T_q=theta*f^2*sigma^2*m^2*g_lo^4*(K-1)(d-1)/(2R^2), and pi_q=(1-theta)^2/3*(beta_q-s^2/R^2). For d>=2, K>=2, positive f, sigma, g_lo, R, and 0<theta<1, T_q>0; pi_q>0 requires the explicit and necessary Markov-route condition s^2/R^2<beta_q. Thus the requested positivity for every free R>0 is false for the suggested union-bound formula. The remaining law-to-event W_q inequality is not claimed by this algebraic lemma. The intended `attention_init_law` is: q, k_0, ..., k_(K-1) are independent N(0,s^2 I_d), s>0; a is N(0,sigma^2 I_K) and independent of (q,k); and, for W_v, u is N(0,sigma_u^2 I_d) and independent of (q,k). At network initialisation q=W_q x_K and k_j=W_k x_j is exact conditional on orthonormal token inputs when the projection matrices have independent Gaussian rows. Treating distinct finite-width learned token vectors as orthonormal is only the width-limit reading. The identification a_j=<dO_h,v_j> has the stated independent Gaussian law only as a width-limit reading using W_v and W_o independent of W_q and W_k; it is not an exact finite-width consequence.
+    Used by: P0.3 A4 explicit W_q threshold and probability constants. -/
+def attention_query_constants_positive_identity : Prop :=
+  ∀ (d K : ℕ) (B f sigma glo s theta R : ℝ), 2 ≤ d → 2 ≤ K →
+    0 < f → 0 < sigma → 0 < glo → 0 < R → 0 < theta → theta < 1 →
+    s ^ 2 / R ^ 2 < ((K - 1 : ℕ) : ℝ) * ((d - 1 : ℕ) : ℝ) /
+      (2 * K * d - ((K - 1 : ℕ) : ℝ) * ((d - 1 : ℕ) : ℝ)) →
+    0 < theta * f ^ 2 * sigma ^ 2 * (Real.exp (-2 * B) / K) ^ 2 * glo ^ 4 *
+        ((K - 1 : ℕ) : ℝ) * ((d - 1 : ℕ) : ℝ) / (2 * R ^ 2) ∧
+    0 < (1 - theta) ^ 2 / 3 *
+        (((K - 1 : ℕ) : ℝ) * ((d - 1 : ℕ) : ℝ) /
+          (2 * K * d - ((K - 1 : ℕ) : ℝ) * ((d - 1 : ℕ) : ℝ)) - s ^ 2 / R ^ 2)
+
+/-- Put beta_k=(d-1)/(d+1), m=exp(-2B)/K, T_k=theta*f^2*sigma^2*m^2*(1-1/K)*g_lo^4*K*(d-1)/(2R^2), and pi_k=(1-theta)^2/3*(beta_k-K*s^2/R^2). For d>=2, K>=2 and positive f, sigma, g_lo, R with 0<theta<1, T_k>0; pi_k>0 requires K*s^2/R^2<beta_k because the suggested union bound uses Markov on the maximum of K key radii. The Gaussian angle-spread, `(C^2)_jj` and executed W_k inequality remain open and are not claimed by this algebraic lemma. The intended `attention_init_law` is: q, k_0, ..., k_(K-1) are independent N(0,s^2 I_d), s>0; a is N(0,sigma^2 I_K) and independent of (q,k); and, for W_v, u is N(0,sigma_u^2 I_d) and independent of (q,k). At network initialisation q=W_q x_K and k_j=W_k x_j is exact conditional on orthonormal token inputs when the projection matrices have independent Gaussian rows. Treating distinct finite-width learned token vectors as orthonormal is only the width-limit reading. The identification a_j=<dO_h,v_j> has the stated independent Gaussian law only as a width-limit reading using W_v and W_o independent of W_q and W_k; it is not an exact finite-width consequence.
+    Used by: P0.3 A5 explicit W_k threshold and probability constants. -/
+def attention_key_constants_positive_identity : Prop :=
+  ∀ (d K : ℕ) (B f sigma glo s theta R : ℝ), 2 ≤ d → 2 ≤ K →
+    0 < f → 0 < sigma → 0 < glo → 0 < R → 0 < theta → theta < 1 →
+    K * s ^ 2 / R ^ 2 < ((d - 1 : ℕ) : ℝ) / (d + 1) →
+    0 < theta * f ^ 2 * sigma ^ 2 * (Real.exp (-2 * B) / K) ^ 2 *
+        (1 - 1 / (K : ℝ)) * glo ^ 4 * K * ((d - 1 : ℕ) : ℝ) / (2 * R ^ 2) ∧
+    0 < (1 - theta) ^ 2 / 3 *
+        (((d - 1 : ℕ) : ℝ) / (d + 1) - K * s ^ 2 / R ^ 2)
+
 end TensorEngine
