@@ -697,9 +697,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       experiments, freeze a justified margin before new seeds, and check longer common horizons.
 
     6. **Adam feature learning (formalization).** The exact `B = d = 1` first- and second-moment histories of `rsA`
-       are unrolled as finite sums with nonnegative coefficients. L1 now substitutes those histories into every
-       telescoped direction and rewrites each denominator through the nonnegative square root. Open: prove the drift
-       bound (L2), large-tail momentum bound (L3), positive-Gaussian-measure box event (L4), and moving-event theorem with
+       are unrolled as finite sums with nonnegative coefficients. L1 substitutes those histories into every
+       telescoped direction and proves the executed bias-correction and update denominators positive. Parked 2026-10-22
+       after four gpt-6-astra rounds. Exact next step: prove the finite-step drift bound (L2). Then prove the large-tail
+       momentum bound (L3), positive-Gaussian-measure box event (L4), and moving-event theorem with
        ReLU/GELU/SiLU corollaries for every fixed `t >= 1`. The `b1 = 0` zero-gradient case needs a separate statement.
        The external route remains unverified (`docs/research/adam_feature_learning.md`); no uniform-in-time floor is
        claimed.

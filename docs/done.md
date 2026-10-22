@@ -810,4 +810,5 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **P0.11.6 partial (2026-10-22): Adam scalar moment histories.** For one training example and one input coordinate,
   the `rsA` first moment and squared square-root second-moment accumulator are finite EMA sums with nonnegative
   coefficients. L1 telescopes the pre-activation displacement with both histories substituted and the denominator
-  rewritten as the nonnegative square root of the second-moment history. The drift bound remains open.
+  rewritten as the nonnegative square root of the second-moment history; all executed denominators are positive.
+  The item was parked after four gpt-6-astra rounds; the drift bound remains open.
