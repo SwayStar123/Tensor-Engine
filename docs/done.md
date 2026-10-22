@@ -1,4 +1,9 @@
 # Done
+- **P0.5 null/depth diagnosis (2026-10-22).** A rare-Bernoulli construction rules out an unrestricted finite-sample
+  null test from sampled moments. Existing depth-limit measurements are consistent with particle-fill error plus a
+  finite-layer averaging transient: the coherent layer-average factor falls from 0.791 at `L = 2` to 0.591 at `L = 32`
+  and tends to `1/sqrt(3)`, rather than supplying evidence for an additional depth power.
+
 - **P0.5 mHC executed Sinkhorn bounds (2026-10-15, PR #22).** The engine carries simultaneous-axis Sinkhorn copy
   symmetry, derives and exports its inverse-composed-depth epsilon, and uses either that exponent or the
   width-constant positive-epsilon exponent in fixed-size copy propagation while rejecting conflicting consumers. Lean

@@ -3,6 +3,24 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-22 — Unproved TP null laws are unresolved
+
+TP null resolution now fails closed unless the caller supplies a structurally derived law. This prevents unsupported
+asymmetric sums from being classified by the sign-symmetric threshold, but no polynomial-law finite-sample bound or
+operating-point calibration has been completed; those remain open in P0.5. Of the 316520 entries recorded by the prior
+TP test run, 0 had a symmetry proof at the `Resolution` call, 0 had a polynomial bound, and all 316520 used the
+unsupported fallback; the fail-closed run now stops at the first such entry, so no post-change completed-suite count is
+available.
+
+## 2026-10-22 — An unrestricted skew-null detector is impossible at finite particle count
+
+For `m` particles, a centred Bernoulli with success probability `p` has self-normalised statistic `-sqrt(m)` when all
+draws fail, an event of probability `(1-p)^m`, which approaches one as `p` approaches zero. Thus zero mean and sampled
+moments cannot give a finite-sample family-wise threshold with nontrivial power against a planted mean. The TP null test
+retains its exact independent sign-symmetric bound and now rejects an explicitly asymmetric law unless a caller can
+state an additional tail or population-moment bound. The Gaussian/product-Gaussian calibration and planted-shift power
+check remain the operating-point validation; no engine exponent changes.
+
 ## 2026-10-16 — mHC Sinkhorn reads are unknown under the copy-deviation rules
 
 With the mixing contracting the streams' deviation, the mixing-logit gate and bias carry no depth exponent, so the

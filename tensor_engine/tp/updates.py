@@ -27,9 +27,9 @@ import torch
 
 from ..calculus import Transform
 from ..newton_schulz import NEWTON_SCHULZ, NEWTON_SCHULZ_STEPS     # Muon's quintic, as executed
-from .nulltest import Resolution
+from .nulltest import Resolution, symmetric_null
 from .claim_bridge import sum_power
-from .series import Scalar, Series, WINDOW, odd_product, par_merge
+from .series import Scalar, Series, WINDOW, odd_product, par_merge, par_mul
 
 
 @dataclass
@@ -72,7 +72,7 @@ PARALLEL = 1e-6        # 1 - cos^2 below which two columns are proportional (the
 
 
 def moment(left: torch.Tensor, right: torch.Tensor, base: float, resolution: Resolution | None, name: str,
-           squares: bool = False):
+           parity: dict, squares: bool = False):
     """base * mean over the rows of the products ``left`` (n, a)^T ``right`` (n, b), a sum over the particles of a growing
     side (one power of r), split by the null test (`nulltest`): the entries told from zero are the law of large numbers
     (scaled by base / n), the others a zero-mean sum read as its CLT fluctuation (sqrt(base / n) x the particles' sum,
@@ -83,10 +83,14 @@ def moment(left: torch.Tensor, right: torch.Tensor, base: float, resolution: Res
     raw = left.T @ right
     if resolution is None:
         return raw * (base / n), None
-    resolved = resolution.resolved(name, raw, (left * left).T @ (right * right), n)
+    second = (left * left).T @ (right * right)
+    parallel = torch.zeros_like(raw, dtype=torch.bool)
     if squares:
         parallel = raw * raw >= (1 - PARALLEL) * (left * left).sum(0)[:, None] * (right * right).sum(0)[None, :]
-        resolved = resolved | parallel
+    resolved = parallel.clone()
+    if not bool(parallel.all()):
+        tested = resolution.resolved(name, raw[~parallel], second[~parallel], n, symmetric_null(parity))
+        resolved[~parallel] = tested
     return raw * resolved * (base / n), (raw * ~resolved * math.sqrt(base / n) if not bool(resolved.all()) else None)
 
 
@@ -122,7 +126,9 @@ class FiniteRank:
             for ey, ty in y.terms.items():
                 if odd_product(along(tr.parity), along(ty.parity)):
                     continue
-                inner, fluctuation = moment(tr.coef, ty.coef, base, self.resolution, self.name, squares=True)
+                product_parity = par_mul(along(tr.parity), along(ty.parity))
+                inner, fluctuation = moment(tr.coef, ty.coef, base, self.resolution, self.name,
+                                            product_parity, squares=True)
                 for el, tl in left.terms.items():
                     out.add_term(el + self.exp + er + ey + sum_power(1, zero_mean=False),
                                  tl.coef @ (k @ inner), tl.parity)
@@ -313,16 +319,19 @@ class AdamPairs:
             return out
         for ey, ty in y.terms.items():
             along = _along(self.along, transpose)
-            if odd_product(along(self.par_d if transpose else self.par_x), along(ty.parity)):
+            update_parity = along(self.par_d if transpose else self.par_x)
+            input_parity = along(ty.parity)
+            if odd_product(update_parity, input_parity):
                 continue
+            product_parity = par_mul(update_parity, input_parity)
             # the products are sums over the sampled coordinates of the incremental totals (one family per order shift):
             # (Delta W^T y)_j = n_out E_i[Delta W_ij y_i], (Delta W y)_i = n_in E_j[Delta W_ij y_j]
             if transpose:
-                sums = {s: moment(blk, ty.coef[self.rows], self.base_out, self.resolution, self.name)
+                sums = {s: moment(blk, ty.coef[self.rows], self.base_out, self.resolution, self.name, product_parity)
                         for s, blk in self.total_rows.items()}
                 par = self.par_x
             else:
-                sums = {s: moment(blk.T, ty.coef[self.cols], self.base_in, self.resolution, self.name)
+                sums = {s: moment(blk.T, ty.coef[self.cols], self.base_in, self.resolution, self.name, product_parity)
                         for s, blk in self.total_cols.items()}
                 par = self.par_d
             for shift, (mean, fluctuation) in sums.items():

@@ -4,6 +4,8 @@ Results the engine and its validation produced beyond reproducing published rule
 index of the dated entries. **The full entries are in [`findings_log.md`](findings_log.md)**, newest first and kept
 verbatim. When code, docs or todo items cite "findings <date> '<title>'", that title is listed in the index below.
 
+- [Unproved TP null laws are unresolved](findings_log.md#2026-10-22--unproved-tp-null-laws-are-unresolved)
+- [An unrestricted skew-null detector is impossible at finite particle count](findings_log.md#2026-10-22--an-unrestricted-skew-null-detector-is-impossible-at-finite-particle-count)
 - [Moment-candidate boundaries and transform-declared laws remain undetermined](findings_log.md#2026-10-15--moment-candidate-boundaries-and-transform-declared-laws-remain-undetermined)
 - [Constant decay horizon is conditionally final-loss optimal only at spectral matching](findings_log.md#2026-10-15--constant-decay-horizon-is-conditionally-final-loss-optimal-only-at-spectral-matching)
 - [Fixed-filter response remains a stated law](findings_log.md#2026-10-15--fixed-filter-response-remains-a-stated-law)
@@ -244,9 +246,10 @@ when those coordinates retain independent parameter slices through reshapes, but
 Scale-aware damping makes zero-init adapter steps eps-dominated rather than sign-like. Sphere dynamics remain
 explicitly unsupported by the TP limit.
 
-Four-step attention and MLP residual changes of the pre-norm transformer (Adam) have depth order zero, as the engine
-predicts. The earlier negative slopes were a TP particle artifact (`Trace.fill`) plus the layer average's position
-factor ([log](findings_log.md#2026-10-13--four-step-tp-depth-slopes-were-a-particle-artifact-and-a-layer-average-transient)).
+Four-step attention and MLP residual measurements of the pre-norm transformer (Adam) are consistent with the engine's
+depth order zero after accounting descriptively for the TP particle artifact (`Trace.fill`) and the layer average's
+position factor; this is not a proved causal decomposition
+([log](findings_log.md#2026-10-13--four-step-tp-depth-slopes-were-a-particle-artifact-and-a-layer-average-transient)).
 The 2026-10-05 frontier-replica table is stale. The trace fix of 2026-10-08 and engine-scale Adam ε add K3 TP-smaller
 rows: a fixed norm ε the limit resolves and the engine assumed away (now reported per op), plus 14 first-step Adam-ε
 rows ([log](findings_log.md#2026-10-14--k3s-step-0-tp-rows-are-a-fixed-norm-eps-the-limits-eps-handling-hinges-on-a-tolerance)). The replica runs saturate the fill, which moves only a few later-step verdicts
@@ -255,9 +258,6 @@ Axis-dependent op multipliers marked as imposed constrain the maximum over the m
 Subdominant initialization exponents remain free, while an alternative that raises the maximum rejects. A norm's
 change is min(relative, saturated), solved exactly; a normalised residual with imposed α = ½ derives a
 depth-independent step (lr L^−½), resting on the stated, unproved normalised-stream transport hypothesis.
-
-The checked four-step attention and MLP residuals scale down with depth although the engine predicts depth order zero;
-the discrepancy is unexplained.
 
 The six-input batch construction has exact population first-step orthogonality; every-step cancellation remains a
 conjecture, and the nonzero finite-width residual has no established rate ([log](findings_log.md#2026-10-12--batch-adam-cancellation-is-a-width-limit-prediction-not-a-finite-width-property)).

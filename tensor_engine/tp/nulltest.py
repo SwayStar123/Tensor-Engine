@@ -1,40 +1,29 @@
-"""Which sums of the limit are told from zero, and how many are tested: the null test of the law-of-large-numbers sums.
+"""Classify particle sums with a family-wise self-normalized test.
 
-A sum over the particles of a growing dim is base * mean: one power of r per dim. When its mean is exactly zero (an
-integrand odd under an init source, or zero by a rule parity cannot see, e.g. Stein's E[g x] = sigma^2 E[g'] for a
-gradient against the activation it is a function of) the sampled mean is Monte Carlo noise that the
-power of r would turn into a spurious larger order of the limit. Parity removes the zeros it can prove, and a normaliser's
-radial identity those of a weighted sum against the vector it normalises (`tape.Tape._weighted`, never sampled); the rest
-is tested. For an entry S = sum_v x_v of m terms the statistic is self-normalised,
-
-    T = S / sqrt(sum_v x_v^2),
-
-whose null law does not depend on the terms' scale or tails: for independent terms symmetric about zero (Gaussian ones in
-particular) P(|T| >= z) <= 2 exp(-z^2 / 2) for every m (Efron 1969). An entry with |T| < z is not told from a zero-mean sum
-at this particle count: it is taken as one, its CLT fluctuation (r^(power / 2)) kept, and what it hides is bounded by
-the *resolution floor*, the smallest ratio of the terms' mean to their standard deviation that is told from zero, about z / sqrt(m).
-
-The threshold z is derived, not chosen. A run tests many entries (a family: the entries of one sum), and its
-family-wise false-alarm rate, the probability that any zero-mean entry is read as a growing term, is held at ALPHA. The
-number of entries a run will test is not known when the first is, so the tests are spent in epochs of growing budget: epoch
-k holds up to B_k = FIRST_BUDGET GROWTH^k entries and is run at level ALPHA / 2^(k+1), so each of its entries is tested
-at z_k with 2 exp(-z_k^2 / 2) = ALPHA / (2^(k+1) B_k); by the union bound the false alarms of epoch k have probability at
-most ALPHA / 2^(k+1) and those of the run at most ALPHA, whatever the number of epochs it reaches (`Resolution`).
-This probability guarantee is conditional on every null integrand satisfying independence and sign symmetry. The
-calculator also tests general nonlinear/training-dependent integrands whose zero mean does not establish those
-conditions; there the threshold is a resolution heuristic, not a certified false-alarm bound. In particular, a
-centered Bernoulli variable with unequal probabilities is zero mean but not sign symmetric.
-
-For a run of N tests the threshold is that of the epoch holding them, between sqrt(2 ln(2 N / ALPHA)) and the same at
-GROWTH times N, 5.9 to 6.6 at N = 1e6.
+The bound requires independent sign-symmetric null terms. Callers must provide a
+structural proof of that premise; unsupported laws reject.
 """
 from __future__ import annotations
 
 import math
+from dataclasses import dataclass
 
 ALPHA = 0.05            # family-wise false-alarm rate of a run: the chance that any zero-mean sum is read as a growing term
 FIRST_BUDGET = 4096     # entries the first epoch of a run may test
 GROWTH = 16             # each epoch's budget over the last's (the overshoot, at most GROWTH, costs sqrt(ln GROWTH) in z)
+
+
+@dataclass(frozen=True)
+class SymmetricNull:
+    """A sign symmetry derived from an odd Gaussian source in the integrand."""
+
+    source: str
+
+
+def symmetric_null(parity: dict) -> SymmetricNull | None:
+    """Return the sign-symmetry proof carried by an odd parity, if any."""
+    source = next((name for name, value in parity.items() if value == -1), None)
+    return None if source is None else SymmetricNull(source)
 
 
 def threshold(tests: int, alpha: float) -> float:
@@ -70,10 +59,10 @@ class Resolution:
         self.used += entries
         return threshold(self.budget, self.alpha / 2 ** (self.epoch + 1))
 
-    def resolved(self, name: str, total, second, terms: int):
-        """The mask of entries of ``total`` (sums of ``terms`` terms, ``second`` the sums of their squares) told from
-        zero, as one family of the run (tensors of ``name``). The advertised false-alarm bound requires independent
-        symmetric null terms; this method does not verify those assumptions for the caller's integrand."""
+    def resolved(self, name: str, total, second, terms: int, proof: SymmetricNull | None):
+        """Return entries separated from zero under a proved symmetric-null law."""
+        if proof is None:
+            raise ValueError(f"cannot resolve null sum {name!r}: no supported law was proved structurally")
         z = self.level(total.numel())
         mask = total.abs() >= z * second.clamp_min(0).sqrt()
         self.families += 1
@@ -88,4 +77,4 @@ class Resolution:
             return "no sum tested"
         return (f"{self.unresolved} of {self.tested} entries of {self.families} sums not told from zero-mean sums "
                 f"(z between {self.z_min:.1f} and {self.z_max:.1f}; family-wise false-alarm bound {self.alpha:g} "
-                "only for independent symmetric null terms; heuristic otherwise)")
+                "for independent symmetric null terms)")

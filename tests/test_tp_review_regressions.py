@@ -139,8 +139,8 @@ def test_fading_dropout_in_eval_mode_is_identity():
                                    rtol=0, atol=0)
 
 
-def test_nulltest_guarantee_is_scoped_to_symmetric_null_terms():
-    """A rare centered Bernoulli is mean zero but the symmetric bound can fail badly."""
+def test_asymmetric_null_is_rejected_instead_of_using_the_symmetric_threshold():
+    """A rare centered Bernoulli proves that empirical moments cannot calibrate the asymmetric null."""
     from tensor_engine.tp.nulltest import Resolution
 
     terms, probability = 64, 0.001
@@ -148,10 +148,34 @@ def test_nulltest_guarantee_is_scoped_to_symmetric_null_terms():
     # On the event all Bernoulli draws are zero, every centered term equals -p.
     total = torch.tensor([-terms * probability], dtype=torch.float64)
     second = torch.tensor([terms * probability ** 2], dtype=torch.float64)
-    assert resolution.resolved("asymmetric", total, second, terms).item()
     assert (1 - probability) ** terms > resolution.alpha
-    assert "independent symmetric null terms" in str(resolution)
-    assert "heuristic otherwise" in str(resolution)
+    with pytest.raises(ValueError, match="null sum 'asymmetric'.*no supported law was proved structurally"):
+        resolution.resolved("asymmetric", total, second, terms, None)
+
+
+def test_shipped_null_split_rejects_an_unproved_law():
+    """Tape must not silently apply the symmetric threshold to an even, potentially skewed integrand."""
+    from tensor_engine.graph import Graph
+    from tensor_engine.tp.series import Series
+    from tensor_engine.tp.tape import Layout, Tape
+
+    graph = Graph()
+    graph.dim("d", width=1)
+    tape = Tape(Layout(graph, {"d": 4}, 16))
+    with pytest.raises(ValueError, match="null sum 'activation'.*no supported law was proved structurally"):
+        tape._split_null(Series(), Fraction(0), torch.tensor([0.1]), torch.tensor([1.0]),
+                         0.25, 1, {}, {}, "activation", 64)
+
+
+def test_shipped_update_moment_rejects_an_unproved_law():
+    """Optimizer moments must carry the same structural proof obligation as Tape sums."""
+    from tensor_engine.tp.nulltest import Resolution
+    from tensor_engine.tp.updates import moment
+
+    values = torch.linspace(-1, 1, 64, dtype=torch.float64)[:, None]
+    nonlinear = values.exp()
+    with pytest.raises(ValueError, match="null sum 'weight'.*no supported law was proved structurally"):
+        moment(values, nonlinear, 1.0, Resolution(), "weight", {})
 
 
 def test_depth_tied_stack_finite_width_converges_to_limit():

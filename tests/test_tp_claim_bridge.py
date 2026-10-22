@@ -62,13 +62,13 @@ def test_tape_mean_and_odd_sums_read_the_sum_claim(monkeypatch):
 def test_null_split_reads_both_sum_channels(monkeypatch):
     tape = Tape(_Layout(), resolution=_Resolution([True, False]))
     before = Series()
-    tape._split_null(before, 0, torch.tensor([2.0, 3.0]), torch.ones(2), 4.0, 1, {}, terms=8)
+    tape._split_null(before, 0, torch.tensor([2.0, 3.0]), torch.ones(2), 4.0, 1, {}, {}, terms=8)
     assert torch.equal(before.coef(1), torch.tensor([8.0, 0.0]))
     assert torch.equal(before.coef(Fraction(1, 2)), torch.tensor([0.0, 6.0]))
 
     monkeypatch.setattr(claim_bridge, "SUM_OF_MEAN_PLUS_NOISE", _sum_claim())
     after = Series()
-    tape._split_null(after, 0, torch.tensor([2.0, 3.0]), torch.ones(2), 4.0, 1, {}, terms=8)
+    tape._split_null(after, 0, torch.tensor([2.0, 3.0]), torch.ones(2), 4.0, 1, {}, {}, terms=8)
     assert torch.equal(after.coef(2), torch.tensor([8.0, 0.0]))
     assert torch.equal(after.coef(Fraction(1, 3)), torch.tensor([0.0, 6.0]))
 
@@ -110,7 +110,7 @@ def test_untested_lln_sum_reads_the_sum_claim(monkeypatch):
     tape = Tape(_Layout())
     monkeypatch.setattr(claim_bridge, "SUM_OF_MEAN_PLUS_NOISE", _sum_claim())
     out = Series()
-    tape._split_null(out, 0, torch.tensor([3.0]), None, 4.0, 1, {})
+    tape._split_null(out, 0, torch.tensor([3.0]), None, 4.0, 1, {}, {})
     assert (out.lead, out.coef(2).item()) == (2, 12.0)
 
 

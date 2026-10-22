@@ -164,10 +164,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        propagating it through the delta rules from the stream-indexed parameters, and that a coefficient gradient is first
        order in it (read gates, collapse) or second order (Sinkhorn gate): that gives the later blocks' r^-1 and the mixing
        gates' onset from update 2, and retires `DISTINCT_STREAMS`;
-     - skew-corrected null test: a first-order Edgeworth threshold needs > 2.6e5 particles to be valid at the family-wise
-       z = 5.04, so it cannot run at V = 8; needs a finite-sample bound for skewed terms (2026-10-12 attempt reverted);
-     - explain the measured four-step depth slopes through L = 16: `res_attn` -0.14 and `res_mlp` -0.30 against the
-       engine's 0 (three-seed measurements in findings 2026-10-12);
+     - finish the null-law proof pipeline: derive sign symmetry structurally, use population-moment finite-sample bounds
+       for supported asymmetric primitive laws, reject unsupported laws, and calibrate the shipped callers at their
+       operating particle count (an unrestricted skew-null test is impossible, findings 2026-10-22);
      - run the frontier replicas at P >= 64, V >= 8 and two or more training steps; Muon damping that wins only beyond
        `updates.REACH` (r = 1e6) is still dropped with a note: treat it exactly, as Adam's and norm eps now are; a TP check of Muon's rank
        structure against `Structure.FLAT` (class D is a documented convention); `offset` with a table has no limit;

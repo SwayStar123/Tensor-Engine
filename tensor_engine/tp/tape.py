@@ -24,7 +24,7 @@ import torch
 
 from .series import (Saturated, Scalar, Series, Term, WINDOW, base_points, bilinear as series_bilinear, odd_product,
                      par_even, par_generic, par_mul, smooth as series_smooth)
-from .nulltest import Resolution
+from .nulltest import Resolution, symmetric_null
 from .updates import REACH, UNREACHED
 from .claim_bridge import sum_power
 from ..graph import Dim, Graph
@@ -245,7 +245,8 @@ class Tape:
                 out.add_term(e + sum_power(power, zero_mean=True), total * math.sqrt(coef), {})
             for c, p in t.parts():
                 if not odd_product(self.layout.along(p, dims), {}):
-                    self._split_null(out, e, mapfn(c), mapfn(c * c), coef, power, p, name, self.layout.particles(dims))
+                    self._split_null(out, e, mapfn(c), mapfn(c * c), coef, power, p,
+                                     self.layout.along(p, dims), name, self.layout.particles(dims))
         return out.prune()
 
     # ----- primitives -----------------------------------------------------------------------
@@ -421,10 +422,11 @@ class Tape:
         elif odd_product(self.layout.along(parity, summed), {}):
             out.add_term(exponent + sum_power(power, zero_mean=True), array * math.sqrt(coef), {})
         else:
-            self._split_null(out, exponent, array, second, coef, power, parity, name, self.layout.particles(summed))
+            self._split_null(out, exponent, array, second, coef, power, parity,
+                             self.layout.along(parity, summed), name, self.layout.particles(summed))
 
     def _split_null(self, out: Series, exponent, array: torch.Tensor, second: torch.Tensor | None, coef: float,
-                    power: int, parity: dict, name: str = "", terms: int = 0) -> None:
+                    power: int, parity: dict, null_parity: dict, name: str = "", terms: int = 0) -> None:
         """A law-of-large-numbers sum (base * mean, r^power) whose mean parity cannot prove zero, nor an exact fact
         remove (`_weighted`). Its sample mean over the V particles has standard error sqrt(second) (the sum of squares: the
         sum of V terms of zero mean has exactly that spread), so an entry within the threshold z (`nulltest.threshold`)
@@ -438,7 +440,7 @@ class Tape:
         if second is None:
             out.add_term(exponent + sum_power(power, zero_mean=False), array * coef, parity)
             return
-        resolved = self.resolution.resolved(name, array, second, terms)
+        resolved = self.resolution.resolved(name, array, second, terms, symmetric_null(null_parity))
         if bool(resolved.any()):
             out.add_term(exponent + sum_power(power, zero_mean=False), array * resolved * coef, parity)
         if not bool(resolved.all()):

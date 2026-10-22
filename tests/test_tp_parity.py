@@ -14,7 +14,7 @@ import torch
 
 from tensor_engine.provenance import source
 from tensor_engine.tp.series import Series, Term, bilinear
-from tensor_engine.tp.nulltest import Resolution, resolution_floor, threshold
+from tensor_engine.tp.nulltest import Resolution, resolution_floor, symmetric_null, threshold
 from tensor_engine.tp.tape import Layout, Tape
 
 
@@ -92,22 +92,25 @@ def test_the_resolution_threshold_follows_from_the_number_of_tests_and_the_false
 
 
 def test_null_calibration_of_the_resolution():
-    """No zero-mean entry is told from zero at the derived threshold, at the family-wise false-alarm rate (alpha = 0.05: a run of
-    these 20000 tests would see a false alarm one time in twenty; a fixed seed has none), for Gaussian terms and for a
-    heavy-tailed product of two Gaussians (the product g x of a gradient and an activation), both symmetric as the bound
-    needs. Skewed terms (a centred exponential) are outside the bound, and their largest statistic is within 5% of the
-    threshold (a few percent of runs would fire); a real mean of one standard deviation per term over 100 terms (ten
-    standard errors) is resolved."""
+    """Repeated runs obey the shipped family threshold, while a skewed planted mean is detected."""
+    replicates, particles, entries = 128, 1024, 16
     gen = torch.Generator().manual_seed(0)
-    z = threshold(20000, 0.05)
-    gaussian = torch.randn(200, 20000, generator=gen, dtype=torch.float64)
-    product = torch.randn(200, 20000, generator=gen, dtype=torch.float64) * torch.randn(200, 20000, generator=gen, dtype=torch.float64)
-    skewed = -torch.log(torch.rand(200, 20000, generator=gen, dtype=torch.float64)) - 1.0
-    statistic = lambda terms: (terms.sum(0).abs() / terms.pow(2).sum(0).sqrt())      # noqa: E731
-    assert statistic(gaussian).max() < z and statistic(product).max() < z
-    assert statistic(skewed).max() < z
-    shifted = gaussian[:100] + 1.0
-    assert (statistic(shifted) >= z).double().mean().item() > 0.99
+    null = torch.randn(replicates, particles, entries, generator=gen)
+    resolved = []
+    proof = symmetric_null({"G": -1})
+    for sample in null:
+        run = Resolution()
+        resolved.append(run.resolved("null", sample.sum(0), sample.square().sum(0), particles, proof).any())
+    family_rate = torch.stack(resolved).float().mean().item()
+    assert 0.0 <= family_rate <= 0.03
+
+    planted = torch.empty_like(null).exponential_(1, generator=gen).sub_(1).add_(0.25)
+    resolved = []
+    for sample in planted:
+        run = Resolution()
+        resolved.append(run.resolved("planted", sample.sum(0), sample.square().sum(0), particles, proof).any())
+    detection_rate = torch.stack(resolved).float().mean().item()
+    assert 0.98 <= detection_rate <= 1.0
 
 def test_epochs_hold_the_false_alarm_rate_for_any_number_of_tests():
     """Epoch k tests at level alpha / 2^(k+1) over its budget FIRST_BUDGET GROWTH^k: the levels sum to alpha over any number of
@@ -115,10 +118,11 @@ def test_epochs_hold_the_false_alarm_rate_for_any_number_of_tests():
     (5.9 to 6.6 around 1e6 tests), and a tensor's floor is that of its weakest family (fewest terms)."""
     resolution = Resolution()
     total, second = torch.zeros(1000, dtype=torch.float64), torch.ones(1000, dtype=torch.float64)
-    resolution.resolved("a", total, second, 400)
+    proof = symmetric_null({"G": -1})
+    resolution.resolved("a", total, second, 400, proof)
     first = resolution.z_max
     for _ in range(99):
-        resolution.resolved("b", total, second, 100)
+        resolution.resolved("b", total, second, 100, proof)
     assert resolution.families == 100 and resolution.z_max > first and resolution.z_min == first
     assert resolution.epoch >= 1 and resolution.floors["a"] < resolution.floors["b"]
     assert resolution.unresolved == resolution.tested == 100 * 1000
@@ -137,7 +141,7 @@ def test_split_null_keeps_the_resolved_entries_as_the_law_of_large_numbers_and_t
     array = torch.tensor([[14.0, 0.1]], dtype=torch.float64)    # a big sum and one within its noise
     second = torch.tensor([[4.0, 4.0]], dtype=torch.float64)    # standard error 2: the first entry is 7 se, the second 0.05
     out = Series()
-    tape._split_null(out, Fraction(0), array, second, coef, power, {})
+    tape._split_null(out, Fraction(0), array, second, coef, power, {}, source("G"))
     assert out.terms[Fraction(1)].coef.tolist() == [[14.0 * coef, 0.0]]
     assert out.terms[Fraction(1, 2)].coef.tolist() == [[0.0, pytest.approx(0.1 * coef ** 0.5)]]
     assert (tape.resolution.unresolved, tape.resolution.tested) == (1, 2)
@@ -168,6 +172,6 @@ def test_an_input_against_itself_is_never_a_null_sum():
     from tensor_engine.tp.updates import moment
     x = particles(30, 1).repeat(1, 3) * torch.tensor([1.0, 2.0, 3.0], dtype=torch.float64)
     x[:, 1:] = x[:, 1:] * torch.randn(30, 2, generator=torch.Generator().manual_seed(2), dtype=torch.float64)
-    law, fluctuation = moment(x, x, 1.0, Resolution(), "x", squares=True)
+    law, fluctuation = moment(x, x, 1.0, Resolution(), "x", source("G"), squares=True)
     assert law.diagonal().min() > 0 and fluctuation is not None
     assert fluctuation.diagonal().abs().max() == 0 and law.diagonal().tolist() == pytest.approx(((x * x).sum(0) / 30).tolist())
