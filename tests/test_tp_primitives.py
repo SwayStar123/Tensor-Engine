@@ -12,8 +12,11 @@ import re
 
 import pytest
 import torch
+from torch import nn
 
-from tensor_engine import ADAM, MUON, SGD, derive_for, parameterize
+from tensor_engine import ADAM, MUON, SGD, Graph, derive_for, parameterize
+from tensor_engine.frontend import trace
+from tensor_engine.tp.program import LimitModel
 
 from .tp_checks import limit_vs_finite
 from tensor_engine.model_zoo.models import dropout_mlp
@@ -345,6 +348,40 @@ def test_lerp_and_offset_limits():
     tokens, targets, _ = data(positions=6)
     cmp = limit_vs_finite(lerp_offset(), ADAM, {"vocab": 16, "d": 16}, tokens, targets, 2)
     assert_matches(cmp, 32, names={"skip", "shifted", "ln_f", "u"}, at_least=4, slack=0.05)
+
+
+def test_table_offset_without_values_names_the_op():
+    g = Graph()
+    d = g.dim("d")
+    shifted = g.offset(g.input("x", d, encoding="dense"), "position_bias", table="bias_table")
+    g.loss(shifted)
+    derivation = derive_for(g, SGD)
+    model = LimitModel(g, derivation, parameterize(derivation, SGD), SGD, {"d": 4})
+    with pytest.raises(
+            NotImplementedError,
+            match="offset position_bias: fixed table 'bias_table' is not supported in the TP limit"):
+        model.forward(torch.zeros(1, 1, dtype=torch.long), inputs={"x": torch.ones(1, 1, 4)})
+
+
+def test_frontend_table_offset_is_rejected_by_tp_limit():
+    class TableOffset(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.proj = nn.Linear(3, width)
+            self.head = nn.Linear(width, 2)
+            self.register_buffer("position_bias", torch.tensor([0.25]))
+
+        def forward(self, x):
+            return self.head(self.proj(x) + self.position_bias)
+
+    traced = trace(TableOffset, lambda model: (torch.ones(2, 3),), (4, 8), {"x": "BF"})
+    derivation = derive_for(traced.graph, SGD)
+    model = LimitModel(
+        traced.graph, derivation, parameterize(derivation, SGD), SGD, traced.base_sizes)
+    with pytest.raises(
+            NotImplementedError,
+            match="offset add: fixed table 'position_bias' is not supported in the TP limit"):
+        model.forward(torch.zeros(2, 1, dtype=torch.long), inputs={"x": torch.ones(2, 1, 3)})
 
 
 @pytest.mark.parametrize("per", ["coordinate", "example"])
