@@ -3,6 +3,26 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-22 — Correction: fluctuation scaling follows term provenance
+
+A zero-LLN series term carries conditional-independence provenance transformed by each operation. A later growing-axis
+reduction gains a CLT factor only when the term remains independent along that axis; expansion can instead produce
+repeated coordinates. This corrects the following entries' unconditional later-CLT claim. The own relative r^-1/2
+correction of a nonzero moment remains unimplemented.
+
+## 2026-10-22 — Correction: nonzero-moment fluctuations remain open
+
+Growing-output zero-LLN fluctuations retain their coordinate provenance, so a later reduction applies a second CLT
+factor. The earlier entry's claim about cancellation was too broad: the relative r^-1/2 correction of a nonzero moment
+is still dropped, and cancellation between distinct nonzero moment outputs remains unimplemented.
+
+## 2026-10-22 — Coordinatewise zero-LLN moment fluctuations
+
+A zero-LLN moment has an r^-1/2 CLT term at every output coordinate even when the number of outputs grows; suppressing
+that term for growing outputs loses its leading series order. A nonzero LLN moment's own relative correction cannot
+change the engine exponent. It remains deliberately dropped; exact cancellation is handled structurally by exposing
+the next input-series order rather than promoting Monte Carlo near-cancellation.
+
 ## 2026-10-16 — mHC Sinkhorn reads are unknown under the copy-deviation rules
 
 With the mixing contracting the streams' deviation, the mixing-logit gate and bias carry no depth exponent, so the

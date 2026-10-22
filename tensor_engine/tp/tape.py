@@ -58,15 +58,16 @@ class Layout:
         """Register a random init (a parity source, `provenance.source`) with the dims of its entries."""
         self.sources[key] = frozenset(d.name for d in dims if isinstance(d, Dim) and self.grows(d))
 
-    def along(self, parity: dict, dims) -> dict:
-        """The part of ``parity`` that can zero a sum over the particles of ``dims``: the sources whose entries vary
-        along one of them. A source not indexed by the summed dims is one draw shared by every particle of the sum (a
-        weight of fixed size, or one indexed by other dims, e.g. a value copied along the summed dim by `expand`): a part
-        odd under it has a nonzero mean over those particles for the draw, since its flip zeroes only the mean over
-        draws. (Unregistered keys are kept.)"""
+    def along(self, parity: dict, coords: dict, dims) -> dict:
+        """Odd sources whose current coordinates vary along one of ``dims``."""
         names = {d.name for d in dims if isinstance(d, Dim) and self.grows(d)}
-        return {k: v for k, v in parity.items()
-                if not (self.sources.get(k.removesuffix(OWN)) is not None and not self.sources[k.removesuffix(OWN)] & names)}
+        return {key: sign for key, sign in parity.items() if coords.get(key.removesuffix(OWN), frozenset()) & names}
+
+    def source_along(self, parity: dict, dims) -> dict:
+        """Init-source restriction used inside the implicit Gaussian-matrix representation."""
+        names = {d.name for d in dims if isinstance(d, Dim) and self.grows(d)}
+        return {key: sign for key, sign in parity.items()
+                if self.sources.get(key.removesuffix(OWN), names) & names}
 
     def vsize(self, d: Dim) -> int:
         return self.base[d.name] * self.virtual if self.grows(d) else self.base[d.name]
@@ -208,6 +209,11 @@ class Tape:
                 g = g.sum(i, keepdim=True)
         return g
 
+    def _along(self, parity: dict, coords: dict, dims) -> dict:
+        if isinstance(self.layout, Layout):
+            return self.layout.along(parity, coords, dims)
+        return self.layout.along(parity, dims)
+
     def _rescale_broadcast(self, gs: Series, out: Node, inp: Node) -> Series:
         return self._summed(gs, _broadcast_dims(out.axes, inp.axes))
 
@@ -221,11 +227,13 @@ class Tape:
             return gs
         out = Series()
         for e, t in gs.terms.items():
-            odd = [(c, p) for c, p in t.parts() if odd_product(self.layout.along(p, dims), {})]
-            even = [(c * coef, p) for c, p in t.parts() if not odd_product(self.layout.along(p, dims), {})]
+            odd = [(c, p, d) for c, p, d in t.full_parts()
+                   if odd_product(self._along(p, d, dims), {})]
+            even = [(c * coef, p, d) for c, p, d in t.full_parts()
+                    if not odd_product(self._along(p, d, dims), {})]
             if odd:       # one Gaussian: the particles' sum of every odd part (their joint sample)
-                total = sum((c for c, _ in odd[1:]), odd[0][0])
-                out.add_term(e + sum_power(power, zero_mean=True), total * math.sqrt(coef), {})
+                total = sum((c for c, _, _ in odd[1:]), odd[0][0])
+                out.add_term(e + sum_power(power, zero_mean=True), total * math.sqrt(coef), {}, {})
             if even:
                 out.add_parts(e + sum_power(power, zero_mean=False), even)
         return out.prune()
@@ -239,12 +247,13 @@ class Tape:
             return g.map(mapfn)
         out = Series()
         for e, t in g.terms.items():
-            odd = [(mapfn(c), p) for c, p in t.parts() if odd_product(self.layout.along(p, dims), {})]
+            odd = [(mapfn(c), p, d) for c, p, d in t.full_parts()
+                   if odd_product(self._along(p, d, dims), {})]
             if odd:
-                total = sum((c for c, _ in odd[1:]), odd[0][0])
+                total = sum((c for c, _, _ in odd[1:]), odd[0][0])
                 out.add_term(e + sum_power(power, zero_mean=True), total * math.sqrt(coef), {})
-            for c, p in t.parts():
-                if not odd_product(self.layout.along(p, dims), {}):
+            for c, p, d in t.full_parts():
+                if not odd_product(self._along(p, d, dims), {}):
                     self._split_null(out, e, mapfn(c), mapfn(c * c), coef, power, p, name, self.layout.particles(dims))
         return out.prune()
 
@@ -255,8 +264,9 @@ class Tape:
         out = Series()
         for x in (a.value, b.value):
             for e, t in x.terms.items():
-                out.add_parts(e, [(c.expand(shape), p) for c, p in t.parts()])
-        node = Node(out.prune(), axes, shape, name)
+                out.add_parts(e, [(c.expand(shape), p, d) for c, p, d in t.full_parts()])
+        out_axes = {d.name for d in axes if isinstance(d, Dim)}
+        node = Node(out.prune().restrict_coords(out_axes), axes, shape, name)
 
         def vjp(g: Series):
             return [self._summed_map(g, lambda c: self._unbroadcast(c, a.shape), _broadcast_dims(node.axes, a.axes), a.name),
@@ -279,7 +289,8 @@ class Tape:
         shape = tuple(fn(x.zeros(self.dtype)).shape)
         if len(shape) != len(axes):
             raise NotImplementedError(f"{name}: TP physical rank {len(shape)} does not match axes {axes}")
-        out = x.value.map(fn)
+        out_axes = {d.name for d in axes if isinstance(d, Dim)}
+        out = x.value.map(fn).restrict_coords(out_axes)
         node = Node(out, axes, shape, name)
 
         def vjp(g: Series):
@@ -310,18 +321,18 @@ class Tape:
     def bilinear(self, fn, a: Node, b: Node, axes: tuple, moment: tuple = (), shift=0, name: str = "",
                  weighted: int | None = None) -> Node:
         """``fn(A, B)`` bilinear. ``moment``: the growing dims fn sums over (an inner product): the true
-        sum is base * mean (one power of r each); odd integrands vanish exactly in the LLN limit, and with a fixed-size
-        output their CLT fluctuation (a random variable of the limit, `series.bilinear`) is kept instead. ``weighted``: fn
+        sum is base * mean (one power of r each); odd integrands vanish exactly in the LLN limit, and each output
+        coordinate's CLT fluctuation (a random variable of the limit, `series.bilinear`) is kept instead. ``weighted``: fn
         is the weighted sum sum_c w_c v_c with that operand the weights, over its dims the output lacks (none: one
         weight per output entry), broadcast along the rest (`_weighted`)."""
         coef, power = self.layout.sum_factor(moment)
-        fixed_output = not any(self.layout.grows(d) for d in axes if isinstance(d, Dim))
         fluctuation = (Fraction(shift) + sum_power(power, zero_mean=True), math.sqrt(coef)) \
-            if moment and fixed_output and self.fluctuations else None
+            if moment and self.fluctuations else None
         value = series_bilinear(fn, a.value, b.value,
                                 shift=Fraction(shift) + sum_power(power, zero_mean=False), rescale=coef,
-                                moment=bool(moment),
-                                fluctuation=fluctuation, along=lambda p: self.layout.along(p, moment))
+                                moment=bool(moment), output_axes={d.name for d in axes if isinstance(d, Dim)},
+                                fluctuation=fluctuation, along=lambda p, d: self._along(p, d, moment),
+                                )
         shape = tuple(fn(a.zeros(self.dtype), b.zeros(self.dtype)).shape)
         node = Node(value, axes, shape, name)
         operands = (a, b)
@@ -418,7 +429,9 @@ class Tape:
         coef, power = self.layout.sum_factor(summed)
         if power == 0:
             out.add_term(exponent, array, parity)
-        elif odd_product(self.layout.along(parity, summed), {}):
+        elif odd_product(self._along(parity,
+                                     {key.removesuffix(OWN): self.layout.sources.get(key.removesuffix(OWN), ())
+                                      for key in parity} if isinstance(self.layout, Layout) else {}, summed), {}):
             out.add_term(exponent + sum_power(power, zero_mean=True), array * math.sqrt(coef), {})
         else:
             self._split_null(out, exponent, array, second, coef, power, parity, name, self.layout.particles(summed))
@@ -453,6 +466,13 @@ class Tape:
         likes = [x.zeros(self.dtype) for x in inputs]
         value = series_smooth(fn, [x.value for x in inputs], degrees, shift=shift, odd=odd, like=likes, linear=linear,
                               all_orders=radial is not None)
+        coords = {}
+        for inp in inputs:
+            for term in inp.value.terms.values():
+                for _, _, deps in term.full_parts():
+                    for key, present in deps.items():
+                        coords[key] = coords.get(key, frozenset()) | present
+        value = value.add_coords(coords, {d.name for d in axes if isinstance(d, Dim)})
         shape = tuple(fn(*likes).shape)
         node = Node(value, axes, shape, name)
         if radial is not None and shift != 0:
