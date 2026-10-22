@@ -1,6 +1,11 @@
 # Done
+- **P0.10.9 estimator wiring (2026-10-22).** Split-skew is checked through the actual traced backward path; duration
+  enters rendered token ratios and non-divisible grids reject. Synthetic stateful processes cover response and HAC
+  cutoff sensitivity.
+
 - **P0.5 bounded smooth-map backward series** (2026-10-22): smooth primitive VJPs expand through Taylor degree eight;
   larger required degrees fail explicitly, and the normaliser radial path retains its closed-form identity.
+
 - **P0.10.8 capture laws and routed expert probes (2026-10-22).** Capture propagation now follows Sinkhorn and
   key-mask execution and conditionally follows delta-rule reads, routing, learned pooling and products under one
   explicit joint-independence law. Muon capture probes measure each expert only on its executed routed tokens.
