@@ -282,19 +282,14 @@ Starts only after every Stage 2 gate passes and the user gives go.
 1. On the login node: clone the repository; enter its root; export `ACCOUNT`, `RELEASE_ROOT`, and a
    `RELEASE_VENV` path on `$SCRATCH`; then run `bash experiments/release/slurm/setup_env.sh`.
 2. Download there with `"$RELEASE_VENV/bin/python" -m experiments.release.preprocess download --out
-   "$RELEASE_ROOT/source" --files N`. Tokenize on one CPU-only booster node with `sbatch --partition=booster
-   --nodes=1 --time=02:00:00 --wrap='"$RELEASE_VENV/bin/python" -m experiments.release.preprocess tokenize --src
-   "$RELEASE_ROOT/source" --out "$RELEASE_ROOT/data" --tokenizer gpt2 --workers 72'`, then verify with
-   `"$RELEASE_VENV/bin/python" -m experiments.release.preprocess verify --data "$RELEASE_ROOT/data"`.
+   "$RELEASE_ROOT/source" --files N`, then run `sbatch --account="$ACCOUNT"
+   experiments/release/slurm/preprocess.sbatch` to tokenize and verify it.
 3. Run `bash experiments/release/slurm/stage1a.sh`, then `"$RELEASE_VENV/bin/python" -m
    experiments.release.collect --stage 1a --root "$RELEASE_ROOT"`. If it passes, run `bash
    experiments/release/slurm/stage1b.sh`, then the same collect command with `--stage 1b`.
-4. For Stage 2 SMALL, submit W/L/D/P phases in order (`grid`, `extend`, `seeds`), followed by `target`, `parity`,
-   `xglobal`, each ordered `xroles` scan, `xfinal`, both `xtransfer` scans, and conditional `xtarget`; generate each
-   with `"$RELEASE_VENV/bin/python" -m experiments.release.sweep --variant small --stage STAGE --phase PHASE` and
-   submit its emitted node-count list through `run.sbatch`. Collect Stage 2 and stop unless every gate passes.
-5. After explicit approval, repeat that phase order with `--variant medium`, including conditional `xtarget`, and
-   collect Stage 3.
+4. Run `bash experiments/release/slurm/stage2.sh`; when it finishes, collect Stage 2 with the command from step 3.
+5. If every Stage 2 gate passes and the user approves, run `touch "$RELEASE_ROOT/GO_MEDIUM" && bash
+   experiments/release/slurm/stage3.sh`; when it finishes, collect Stage 3.
 
 Apptainer fallback:
 1. Build once: `apptainer build "$RELEASE_ROOT/release.sif" experiments/release/slurm/release.def`.

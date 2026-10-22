@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+from functools import cache
 import json
 import math
 import os
@@ -83,6 +84,7 @@ def _shape(stage, arch, variant):
     return [v["targets"][arch]]
 
 
+@cache
 def _estimate_params(arch, width, depth, vocab=50304, experts=8):
     with torch.device("meta"):
         if arch == "llama":
@@ -96,6 +98,7 @@ def _estimate_params(arch, width, depth, vocab=50304, experts=8):
     return sum(parameter.numel() for parameter in model.parameters())
 
 
+@cache
 def _resources(arch, width, depth, params, tokens, batch_seqs, seq, vocab, experts):
     """Memory = 16P/shards + micro*(activation bytes/sequence + 6*seq*vocab), capped at 80 GiB."""
     mfu = (0.25 if width <= 512 else 0.35 if width == 1024 else 0.40)
@@ -448,6 +451,22 @@ def generate(variant, stage, phase, results):
                 )
                 transfer["transfer_source"] = "proxy"
                 configs.append(transfer)
+    elif phase == "target-seeds":
+        for arch in ("llama", "deepseek"):
+            curve = [
+                row for row in rows
+                if row.get("stage") == "T"
+                and row.get("arch") == arch
+                and row.get("arm") == "sp"
+                and row.get("seed") == 1
+                and not row.get("transfer_source")
+            ]
+            optimum = best_lr(curve)
+            if optimum is None:
+                raise ValueError(f"missing {arch} target SP grid")
+            w, d = _shape("T", arch, variant)[0]
+            for seed in (2, 3):
+                configs.append(base_config(variant, "T", arch, "sp", w, d, optimum, seed))
     elif phase == "parity":
         c = base_config(variant, "parity", "llama", "sp", 768, 12, math.log2(6e-4), 1)
         c.update(
@@ -586,8 +605,37 @@ def generate(variant, stage, phase, results):
                         c = base_config(
                             variant, "X", "deepseek", "engine", w, d, lr, seed
                         )
-                        c.update(gauge=gauge, transfer_source=source)
+                        c.update(
+                            gauge=gauge,
+                            role_lr=fitted_role_lrs(rows, "llama", gauge),
+                            transfer_source=source,
+                        )
                         configs.append(c)
+    elif phase == "xtransfer-seeds":
+        w, d = PROTOCOL["proxy"]["deepseek"]
+        for gauge in ("mup", "unit"):
+            candidates = [
+                row
+                for row in rows
+                if row.get("stage") == "X"
+                and row.get("arch") == "deepseek"
+                and row.get("gauge") == gauge
+                and row.get("transfer_source") == "llama-retuned"
+                and row.get("seed") == 1
+            ]
+            lr = best_lr(candidates)
+            if lr is None:
+                raise ValueError(f"missing {gauge} retuned transfer grid")
+            for seed in (2, 3):
+                c = base_config(
+                    variant, "X", "deepseek", "engine", w, d, lr, seed
+                )
+                c.update(
+                    gauge=gauge,
+                    role_lr=fitted_role_lrs(rows, "llama", gauge),
+                    transfer_source="llama-retuned",
+                )
+                configs.append(c)
     elif phase == "xtarget":
         w, d = _shape("T", "deepseek", variant)[0]
         for gauge in ("mup", "unit"):
@@ -644,6 +692,7 @@ def main(argv=None):
             "seeds",
             "extend",
             "target",
+            "target-seeds",
             "smoke",
             "bench",
             "parity",
@@ -654,6 +703,7 @@ def main(argv=None):
             "xroles",
             "xfinal",
             "xtransfer",
+            "xtransfer-seeds",
             "xtarget",
         ),
         required=True,

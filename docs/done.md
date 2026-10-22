@@ -1,4 +1,7 @@
 # Done
+- **Release ladder automation (2026-10-22).** Stage 2/3 now advance idempotently through their dependent sweeps,
+  stop on failed or missing runs, gate MEDIUM on explicit approval, and preprocess through the module environment.
+
 - **Release-run harness (2026-10-22).** Added deterministic preprocessing and resume, exact model-sized scheduling,
   memory-planned micro-batches, validation-stage collection and sweep analysis; it remains unvalidated until Stage 1.
 
