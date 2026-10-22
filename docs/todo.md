@@ -582,10 +582,12 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        row states have floor `1 / ((4 exp(8H) n)(n+eps))` and defect `eps/(n+eps)`, so the executed composition has a
        positive lower factor under `|Z| <= H` and `4 exp(8H) eps <= 1`. The copied-stream mixing cotangent is
        source-constant (a column-constant matrix), not a row-softmax gauge; positive epsilon retains it, and a
-       scale-invariant update can restore an O(1) logit step. Open: the stated init law does not require the target
-       coefficients `<g_k,x>` to have nonzero variance across `k`; they may all agree, making the column-constant
-       cotangent row-constant and killing its softmax projection. Prove such target variation (with an explicit
-       lower constant) or state it as an assumption before changing the four reads from `unknown`.
+       scale-invariant update can restore an O(1) logit step. The init law does not decide whether the target
+       coefficients `<g_k,x>` vary: downstream stream-dependent consumers can distinguish them, but neither a
+       uniform variance lower bound nor equality follows. Positive-epsilon Sinkhorn now states the exact missing
+       assumption `||G-row_mean(G)||_F >= rho ||G||_F` for an axis-independent `rho > 0`. Open: make attainment
+       conditional on `eps > 0` and this projected-cotangent assumption, then classify the four reads; the global
+       ATTAINS entry also covers `eps = 0`, where exact column normalization kills the copied-stream cotangent.
     2. **Conformance on the user's module: done.** See `docs/done.md`; fused attention intermediates remain
        unobservable, while depth is numerically covered by an observable residual stack.
     3. **Frontend reach.** The community-model corpus records trace outcomes.

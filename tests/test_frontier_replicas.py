@@ -360,3 +360,7 @@ def test_sinkhorn_reads_are_unknown_not_vanishing_or_nondegenerate(model, optimi
     d, _ = rules(model, optimizer)
     sinkhorn = sorted((read.op, read.tensor, verdict) for read, verdict in d.regimes().items() if read.kind == "sinkhorn")
     assert sinkhorn == sorted((op, tensor, "unknown") for op, tensor in SINKHORN_READS.get(model, []))
+    if model in SINKHORN_READS:
+        assumptions = {stated.name: stated.statement for stated in d.stated}
+        assert "target-varying Sinkhorn cotangent" in assumptions
+        assert "||G - row_mean(G)||_F >= rho ||G||_F" in assumptions["target-varying Sinkhorn cotangent"]

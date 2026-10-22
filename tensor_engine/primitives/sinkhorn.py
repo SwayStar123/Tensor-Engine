@@ -30,6 +30,13 @@ POSITIVE_EPS_TRANSFER = Stated(
     "positive epsilon is transferred by the numeric-scale record as eps * (composed depth) fixed, so the mean "
     "retention exp(-Theta(eps L)) stays Theta(1); without a growing composed depth epsilon is width-constant")
 
+TARGET_COTANGENT_VARIATION = Stated(
+    "target-varying Sinkhorn cotangent",
+    "for each positive-epsilon Sinkhorn read with output cotangent G, there is a constant rho > 0 independent of "
+    "every scaling axis such that ||G - row_mean(G)||_F >= rho ||G||_F. For copied source streams x_j = x, this "
+    "is exactly a lower bound on the variance across target coefficients <g_k, x>; it excludes the copy-symmetric "
+    "case where all targets have the same coefficient")
+
 
 class Sinkhorn(Primitive):
     kind = "sinkhorn"
@@ -64,7 +71,8 @@ class Sinkhorn(Primitive):
         return graph._op(Sinkhorn.kind, (logits,), logits.dims, name, rows=rows, cols=cols, iters=iters, eps=eps)
 
     def stated(self, op, assumptions=None):
-        positive = (FIXED_SIZE_DEFECT_SENSITIVITY, POSITIVE_EPS_TRANSFER) if op.attrs["eps"] > 0 else ()
+        positive = ((FIXED_SIZE_DEFECT_SENSITIVITY, POSITIVE_EPS_TRANSFER, TARGET_COTANGENT_VARIATION)
+                    if op.attrs["eps"] > 0 else ())
         return self.assumes + positive
 
     def numeric_scales(self, op, graph):

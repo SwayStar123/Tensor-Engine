@@ -15,6 +15,7 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [mHC target variation is an assumption, not an init-law consequence](findings_log.md#2026-10-22--mhc-target-variation-is-an-assumption-not-an-init-law-consequence)
 - [Sinkhorn is nondegenerate after row projection, but mHC attainment needs target variation](findings_log.md#2026-10-22--sinkhorn-is-nondegenerate-after-row-projection-but-mhc-attainment-needs-target-variation)
 - [Copied mHC streams produce a column-constant, not row-gauge, mixing cotangent](findings_log.md#2026-10-22--copied-mhc-streams-produce-a-column-constant-not-row-gauge-mixing-cotangent)
 - [Executed Sinkhorn retains only the row-logit gauge exactly](findings_log.md#2026-10-22--executed-sinkhorn-retains-only-the-row-logit-gauge-exactly)
@@ -179,7 +180,9 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 
 Direct operand reads are classified from attained forward and change alternatives; mHC's Sinkhorn read is unknown
 because the stated init law has no lower bound on variation of `<g_k,x>` across target streams, even though the
-executed Sinkhorn VJP is now lower-bounded after the initial row projection.
+executed Sinkhorn VJP is now lower-bounded after the initial row projection. Positive-epsilon Sinkhorn explicitly
+states the missing axis-independent target-variation assumption; the attainment table cannot consume it until
+attainment is conditional on the executed epsilon and projected cotangent.
 Identical source streams make the mixing cotangent
 constant over sources (columns), not over targets (rows), so it is not the initial row-softmax gauge. The executed finite positive-epsilon map has exact
 row-logit gauge invariance, not the exact projection's additional column gauge; a Theta(1) nonzero logit gradient is

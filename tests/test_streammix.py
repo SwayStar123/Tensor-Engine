@@ -24,7 +24,7 @@ from tensor_engine.primitives import of
 from tensor_engine.primitives.expand import copy_map, expand_copies
 from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.primitives.mix import mix, mix_values
-from tensor_engine.primitives.sinkhorn import Sinkhorn
+from tensor_engine.primitives.sinkhorn import Sinkhorn, TARGET_COTANGENT_VARIATION
 from tensor_engine.torch_ops import hyper_residual, hyper_update, mix_streams, sinkhorn
 from tensor_engine.solve import derive, derive_for
 from tensor_engine.torch_model import GraphModel, Shape
@@ -110,6 +110,17 @@ def test_sinkhorn_requires_bounded_logits():
     g.loss(g.linear(g.mix(b, g.linear(x, (n, n, d), "V"), (n, n), "y"), vocab, "head"))
     d_ = derive(g)
     assert d_.params["W"].sigma.get("width") <= -1                         # the engine shrinks W to keep logits O(1)
+
+
+def test_positive_eps_sinkhorn_states_target_cotangent_variation_only_when_needed():
+    g = Graph()
+    n = g.dim("n")
+    logits = g.input("logits", (n, n), encoding="dense")
+    exact = g.sinkhorn(logits, n, n, "exact", eps=0).producer
+    regularised = g.sinkhorn(logits, n, n, "regularised", eps=1e-6).producer
+    primitive = Sinkhorn()
+    assert TARGET_COTANGENT_VARIATION not in primitive.stated(exact)
+    assert TARGET_COTANGENT_VARIATION in primitive.stated(regularised)
 
 
 def test_hyper_residual_needs_a_substochastic_product_bound():

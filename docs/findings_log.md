@@ -3,6 +3,19 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-22 — mHC target variation is an assumption, not an init-law consequence
+
+The four first-block V4/V4.1 reads change the positive-epsilon Sinkhorn output through `base_res` (and the
+`alpha_res`-gated logits once that gate switches on). For copied inputs their output cotangent is
+`G_jk = <g_k,x>`. Later stream-dependent mixing can make the `g_k` differ, but the engine's init law specifies scales
+and selected independence, not a deterministic lower bound on their across-target variance; even independent
+continuous weights can approach the copy-symmetric subspace arbitrarily closely. The opposite, exact equality, is
+also not forced after stream-dependent consumers. Positive-epsilon Sinkhorn therefore now states the exact missing
+assumption `||G-row_mean(G)||_F >= rho ||G||_F` for an axis-independent `rho > 0`, while the reads remain `unknown`
+until the attainment machinery can condition on that projection and on `eps > 0`. The global Sinkhorn ATTAINS entry
+cannot yet be a lower claim because it also covers `eps = 0`, whose source-constant copied-stream cotangent is killed
+by exact column normalization.
+
 ## 2026-10-22 — Sinkhorn is nondegenerate after row projection, but mHC attainment needs target variation
 
 For `|Z| <= H`, positive `eps`, and `4 exp(8H) eps <= 1`, every internal row-normalized state has entry floor
