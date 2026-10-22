@@ -428,8 +428,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     finite-width onsets are descriptive only: a calibrated test needs a null for the censored crossing-time distribution;
   - Adam / Muon at finite width: the step-2 onset carries an n^-1/2 transient whose weight falls like 1/k (pre-registered
     slopes failed at steps 2-4, findings 2026-10-12); predict the finite-width curve from the limit's subleading terms;
-  - the limit's Z-dot noise floor hides r^-1/2 effects (order-0 Monte Carlo terms ~ N^-1/2): increase V adaptively, or
-    remove the term where parity / independence says it is exactly zero (an unfrozen base's W x at a repeated input);
+  - the pretrained lazy LoRA arm's unembed r^-1/2 change remains under a retained, structurally dependent order-0 Z-dot
+    estimate: identify independent particle groups for its uncertainty or adapt V before claiming that effect resolved;
   - pretrained structure: the grown part now acts with its pretraining structure; add a coordinate check of a Muon /
     HyperP-pretrained base fine-tuned with Adam;
   - the `lora_stack` limit under HyperP (sphere) is unsupported; the limit now rejects it explicitly with the

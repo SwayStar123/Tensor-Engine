@@ -221,11 +221,12 @@ class Tape:
             return gs
         out = Series()
         for e, t in gs.terms.items():
-            odd = [(c, p) for c, p in t.parts() if odd_product(self.layout.along(p, dims), {})]
-            even = [(c * coef, p) for c, p in t.parts() if not odd_product(self.layout.along(p, dims), {})]
+            odd = [(c, p, d) for c, p, d in t.parts() if odd_product(self.layout.along(p, dims), {})]
+            even = [(c * coef, p, d) for c, p, d in t.parts() if not odd_product(self.layout.along(p, dims), {})]
             if odd:       # one Gaussian: the particles' sum of every odd part (their joint sample)
-                total = sum((c for c, _ in odd[1:]), odd[0][0])
-                out.add_term(e + sum_power(power, zero_mean=True), total * math.sqrt(coef), {})
+                total = sum((c for c, _, _ in odd[1:]), odd[0][0])
+                dependencies = frozenset().union(*(d for _, _, d in odd))
+                out.add_term(e + sum_power(power, zero_mean=True), total * math.sqrt(coef), {}, dependencies)
             if even:
                 out.add_parts(e + sum_power(power, zero_mean=False), even)
         return out.prune()
@@ -239,13 +240,15 @@ class Tape:
             return g.map(mapfn)
         out = Series()
         for e, t in g.terms.items():
-            odd = [(mapfn(c), p) for c, p in t.parts() if odd_product(self.layout.along(p, dims), {})]
+            odd = [(mapfn(c), p, d) for c, p, d in t.parts() if odd_product(self.layout.along(p, dims), {})]
             if odd:
-                total = sum((c for c, _ in odd[1:]), odd[0][0])
-                out.add_term(e + sum_power(power, zero_mean=True), total * math.sqrt(coef), {})
-            for c, p in t.parts():
+                total = sum((c for c, _, _ in odd[1:]), odd[0][0])
+                dependencies = frozenset().union(*(d for _, _, d in odd))
+                out.add_term(e + sum_power(power, zero_mean=True), total * math.sqrt(coef), {}, dependencies)
+            for c, p, d in t.parts():
                 if not odd_product(self.layout.along(p, dims), {}):
-                    self._split_null(out, e, mapfn(c), mapfn(c * c), coef, power, p, name, self.layout.particles(dims))
+                    self._split_null(out, e, mapfn(c), mapfn(c * c), coef, power, p, name,
+                                     self.layout.particles(dims), d)
         return out.prune()
 
     # ----- primitives -----------------------------------------------------------------------
@@ -255,7 +258,7 @@ class Tape:
         out = Series()
         for x in (a.value, b.value):
             for e, t in x.terms.items():
-                out.add_parts(e, [(c.expand(shape), p) for c, p in t.parts()])
+                out.add_parts(e, [(c.expand(shape), p, d) for c, p, d in t.parts()])
         node = Node(out.prune(), axes, shape, name)
 
         def vjp(g: Series):
@@ -331,14 +334,15 @@ class Tape:
             inp, other = operands[i], operands[1 - i].value if other is None else other
             out = Series()
             for eo, to in other.terms.items():
-                for co, po in to.parts():
+                for co, po, do in to.parts():
                     def at(u, c):
                         return fn(u, c) if i == 0 else fn(c, u)
                     _, back = torch.func.vjp(lambda u: at(u, co), inp.zeros(self.dtype))
                     _, back2 = torch.func.vjp(lambda u: at(u, co * co), inp.zeros(self.dtype))
                     for eg, tg in g.terms.items():
-                        for cg, pg in tg.parts():
-                            self._add_gradient(out, node, inp, eg + eo + shift, back(cg)[0], pg, po, back2(cg * cg)[0])
+                        for cg, pg, dg in tg.parts():
+                            self._add_gradient(out, node, inp, eg + eo + shift, back(cg)[0], pg, po,
+                                               back2(cg * cg)[0], dg | do)
             return out.prune()
 
         if weighted is None:
@@ -402,14 +406,14 @@ class Tape:
         return Pull(terms)
 
     def _add_gradient(self, out: Series, node: Node, inp: Node, exponent, array: torch.Tensor, par_g: dict,
-                      par_other: dict, second: torch.Tensor | None = None) -> None:
+                      par_other: dict, second: torch.Tensor | None = None, dependencies=frozenset()) -> None:
         """One term of the gradient of ``inp`` (``array``: the vjp summed over every dim the input was broadcast along;
         ``second``: the same sum of the squared terms, for `_split_null`), a sum over those dims (`_add_sum`)."""
         self._add_sum(out, exponent, array, par_mul(par_g, par_other), _broadcast_dims(node.axes, inp.axes), second,
-                      inp.name)
+                      inp.name, dependencies)
 
     def _add_sum(self, out: Series, exponent, array: torch.Tensor, parity: dict, summed, second: torch.Tensor | None,
-                 name: str) -> None:
+                 name: str, dependencies=frozenset()) -> None:
         """A sum over the particles of ``summed`` (``array``; ``second`` the sum of the squared terms) as the true sum. A
         growing dim is a sum over n = base r coordinates of products: with an even integrand a law of large numbers,
         base * mean (one power of r per dim); with an odd one (exactly zero mean in the limit: independent mean-zero
@@ -417,14 +421,15 @@ class Tape:
         sqrt(base / V) is the same Gaussian in law)."""
         coef, power = self.layout.sum_factor(summed)
         if power == 0:
-            out.add_term(exponent, array, parity)
+            out.add_term(exponent, array, parity, dependencies)
         elif odd_product(self.layout.along(parity, summed), {}):
-            out.add_term(exponent + sum_power(power, zero_mean=True), array * math.sqrt(coef), {})
+            out.add_term(exponent + sum_power(power, zero_mean=True), array * math.sqrt(coef), {}, dependencies)
         else:
-            self._split_null(out, exponent, array, second, coef, power, parity, name, self.layout.particles(summed))
+            self._split_null(out, exponent, array, second, coef, power, parity, name,
+                             self.layout.particles(summed), dependencies)
 
     def _split_null(self, out: Series, exponent, array: torch.Tensor, second: torch.Tensor | None, coef: float,
-                    power: int, parity: dict, name: str = "", terms: int = 0) -> None:
+                    power: int, parity: dict, name: str = "", terms: int = 0, dependencies=frozenset()) -> None:
         """A law-of-large-numbers sum (base * mean, r^power) whose mean parity cannot prove zero, nor an exact fact
         remove (`_weighted`). Its sample mean over the V particles has standard error sqrt(second) (the sum of squares: the
         sum of V terms of zero mean has exactly that spread), so an entry within the threshold z (`nulltest.threshold`)
@@ -436,23 +441,24 @@ class Tape:
         ``terms`` particles). Entries beyond it are the law of large numbers. ``second`` None: no test (every entry is the
         LLN)."""
         if second is None:
-            out.add_term(exponent + sum_power(power, zero_mean=False), array * coef, parity)
+            out.add_term(exponent + sum_power(power, zero_mean=False), array * coef, parity, dependencies)
             return
         resolved = self.resolution.resolved(name, array, second, terms)
         if bool(resolved.any()):
-            out.add_term(exponent + sum_power(power, zero_mean=False), array * resolved * coef, parity)
+            out.add_term(exponent + sum_power(power, zero_mean=False), array * resolved * coef, parity, dependencies)
         if not bool(resolved.all()):
-            out.add_term(exponent + sum_power(power, zero_mean=True), array * ~resolved * math.sqrt(coef), {})
+            out.add_term(exponent + sum_power(power, zero_mean=True), array * ~resolved * math.sqrt(coef), {}, dependencies)
 
     def smooth(self, fn, inputs: list[Node], degrees: list, axes: tuple, shift=0, odd: bool = False,
-               name: str = "", linear: int | None = None, radial: tuple | None = None) -> Node:
+               name: str = "", linear: int | None = None, radial: tuple | None = None,
+               active: list[bool] | None = None) -> Node:
         """A smooth (or positively homogeneous) nonlinear map, expanded in the width (`series.smooth`); ``linear``:
         the input fn is linear in (parities). ``radial`` = (share, over): fn normalises its single input x over the
         array axes ``over``, f(x) = x / sqrt(ms(x) + eps) (a fixed gain or centring aside), and share(x) = eps / (ms + eps)
         (kept along ``over``) is its closed form of x . J^T g = share(x) f(x) . g (`_radial`)."""
         likes = [x.zeros(self.dtype) for x in inputs]
         value = series_smooth(fn, [x.value for x in inputs], degrees, shift=shift, odd=odd, like=likes, linear=linear,
-                              all_orders=radial is not None)
+                              all_orders=radial is not None, active=active)
         shape = tuple(fn(*likes).shape)
         node = Node(value, axes, shape, name)
         if radial is not None and shift != 0:
@@ -462,6 +468,9 @@ class Tape:
         bases = base_points([x.value for x in inputs], degrees)
         arrays = [t.coef.contiguous() if t is not None else z for (_, t), z in zip(bases, likes)]
         pars = [t.parity if t is not None else {} for _, t in bases]
+        active = [True] * len(inputs) if active is None else active
+        base_dependencies = frozenset().union(
+            *(t.dependencies for x, is_active in zip(inputs, active) if is_active for t in x.value.terms.values()))
         out_e = Fraction(shift) + sum((Fraction(d) * b for (b, _), d in zip(bases, degrees) if d is not None),
                                       Fraction(0))
         if linear is None:
@@ -474,9 +483,10 @@ class Tape:
             _, back = torch.func.vjp(fn, *arrays)
             outs = [Series() for _ in inputs]
             for eg, tg in g.terms.items():
-                for cg, pg in tg.parts():
+                for cg, pg, dg in tg.parts():
                     for i, gi in enumerate(back(cg)):
-                        outs[i].add_term(eg + out_e - bases[i][0], gi, par_mul(pg, jac_pars[i]))
+                        dependencies = dg | base_dependencies
+                        outs[i].add_term(eg + out_e - bases[i][0], gi, par_mul(pg, jac_pars[i]), dependencies)
             return [self._rescale_broadcast(o.prune(), node, x) for o, x in zip(outs, inputs)]
         return self.record(node, list(inputs), vjp)
 
@@ -491,18 +501,19 @@ class Tape:
         one; even in x, linear in g), passed back as covered with its radial moment R = share(x) sum_over f(x) . g, both
         closed forms of the executed map (eps included); R, a moment of its own, is computed only if read."""
         g = out.cotangent()
-        parts = [(e, c, p) for e, t in g.terms.items() for c, p in t.parts()]
+        parts = [(e, c, p, d) for e, t in g.terms.items() for c, p, d in t.parts()]
 
         def back(xs, gs):
             return torch.func.vjp(fn, xs)[1](gs)[0]
         # every (order, part) of g at once: the expansion in x is shared, g enters linearly (its parity a factor)
-        stacked = Series.of(torch.stack([c for _, c, _ in parts]))
+        stacked_dependencies = frozenset().union(*(dependencies for _, _, _, dependencies in parts))
+        stacked = Series.of(torch.stack([c for _, c, _, _ in parts]), dependencies=stacked_dependencies)
         batch = series_smooth(torch.func.vmap(back, in_dims=(None, 0)), [x.value, stacked], [None, 1], linear=1, even=0,
                               all_orders=True)
         cov = Series()
-        for i, (e, _, p) in enumerate(parts):
+        for i, (e, _, p, dependencies) in enumerate(parts):
             for d, t in batch.terms.items():
-                cov.add_parts(e + d, [(c[i], par_mul(q, p)) for c, q in t.parts()])
+                cov.add_parts(e + d, [(c[i], par_mul(q, p), dependencies | td) for c, q, td in t.parts()])
 
         def radial() -> Series:
             rho = series_smooth(share, [x.value], [None], even=0, all_orders=True)
@@ -510,11 +521,12 @@ class Tape:
                 return rho
             moment, dims = Series(), [out.axes[i] for i in over]
             for ef, tf in out.value.terms.items():
-                for cf, pf in tf.parts():
+                for cf, pf, df in tf.parts():
                     for eg, tg in g.terms.items():
-                        for cg, pg in tg.parts():
+                        for cg, pg, dg in tg.parts():
                             self._add_sum(moment, ef + eg, (cf * cg).sum(over, keepdim=True), par_mul(pf, pg), dims,
-                                          (cf * cf * cg * cg).sum(over, keepdim=True), x.name)
+                                          (cf * cf * cg * cg).sum(over, keepdim=True), x.name,
+                                          df | dg)
             return series_bilinear(lambda r, m: r * m, rho, moment.prune())
         return [Pull([], cov.flush(_scale(g)).prune(), [radial], over)]
 

@@ -3,6 +3,34 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-22 — All opposite-family-independent inputs have zero Z-dot
+
+The structural zero is not restricted to repeated inputs: any input with explicit provenance independent of the
+opposite Gaussian family has zero Z-dot. Unknown provenance remains conservative.
+
+## 2026-10-22 — Structured Z-dot uncertainty needs particle groups
+
+Raw Z-dot regression moments remain available, but their standard errors require identified independent particle
+groups. Structured limit traces do not yet carry those groups, so they report the uncertainty as unavailable.
+
+## 2026-10-22 — Z-dot dependencies propagate through fed combinations
+
+A Z-dot inherits every Gaussian-family dependency of the live opposite-family fed combinations. Carrying that
+provenance per returned part prevents a later equal-input application from suppressing a dependent Z-dot; only repeated
+inputs independent of the opposite family are structural zeros.
+
+## 2026-10-22 — Structural zeros do not resolve the pretrained lazy LoRA arm
+
+The earlier completion claim was incorrect: the focused pretrained upstream-first probe still reports the unembed
+delta at order 0 rather than r^-1/2. Its input is structurally dependent, so the Z-dot remains; propagated uncertainty
+or adaptive particles are still needed. Changed inputs likewise retain Z-dot, with per-term standard errors exposed on
+the limit trace.
+
+## 2026-10-22 — Repeated pre-transpose inputs have exactly zero Z-dot
+
+If a matrix input was first used before the transpose family existed, it is independent of that family's Gaussian
+leaves. Repeating the input therefore has zero derivative and no Z-dot, rather than an order-zero Monte Carlo residue.
+
 ## 2026-10-16 — mHC Sinkhorn reads are unknown under the copy-deviation rules
 
 With the mixing contracting the streams' deviation, the mixing-logit gate and bias carry no depth exponent, so the

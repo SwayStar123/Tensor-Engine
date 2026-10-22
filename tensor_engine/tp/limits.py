@@ -106,15 +106,15 @@ class Orthogonal(LimitRule):
         xs = torch.cat([f[1] for _, f in live], 1)
         coefs = torch.cat([torch.full((f[0].shape[1],), filter_weight(filt, t - s), dtype=ds.dtype) for s, f in live])
         e_d, e_x = live[0][1][2], live[0][1][3]
-        pd, px = live[0][1][4], live[0][1][5]
+        pd, px, dd, dx = live[0][1][4:]
         if m.members > 1:        # a stack whose members grow in number: each member's matrix is orthogonalised on its own
-            return [self.per_member(m, h, ds, xs, coefs, e_d, e_x, pd, px)]
+            return [self.per_member(m, h, ds, xs, coefs, e_d, e_x, pd, px, dd, dx)]
         k, k_exp = muon_core(ds, xs, e_d, e_x, coefs, m.base_in, m.base_out, 1, 1, _stored_eps(h))
-        return [FiniteRank(Series.of(ds, e_d, pd), Series.of(xs, e_x, px), -h.lr.coef * h.mult.coef * k,
+        return [FiniteRank(Series.of(ds, e_d, pd, dd), Series.of(xs, e_x, px, dx), -h.lr.coef * h.mult.coef * k,
                            h.lr.exp + h.mult.exp + k_exp, m.base_in, m.base_out, m.resolution, m.key, m.along)]
 
     @staticmethod
-    def per_member(m, h, ds, xs, coefs, e_d, e_x, pd, px):
+    def per_member(m, h, ds, xs, coefs, e_d, e_x, pd, px, dd, dx):
         """Per-member Muon on a stack of ``m.members`` matrices (a growing group, every member reading the same input) with
         a fixed number of rows each and a growing input: member i's gradient is D_i diag(coefs) X^T, so its quintic acts on
         the core through the Gram matrices A_i = D_i^T D_i (a plain sum over its fixed rows) and B = X^T X (a moment over
@@ -127,7 +127,8 @@ class Orthogonal(LimitRule):
             blocks.append(block @ k)
         d_new = torch.cat(blocks, 0)
         eye = torch.eye(d_new.shape[1], dtype=d_new.dtype) * (-h.lr.coef * h.mult.coef)
-        return FiniteRank(Series.of(d_new, e_d, pd), Series.of(xs, e_x, px), eye, h.lr.exp + h.mult.exp + k_exp,
+        return FiniteRank(Series.of(d_new, e_d, pd, dd), Series.of(xs, e_x, px, dx), eye,
+                          h.lr.exp + h.mult.exp + k_exp,
                           m.base_in, m.base_out, m.resolution, m.key, m.along)
 
     def explicit_step(self, model, key, node, g, t, h, state):
@@ -164,7 +165,7 @@ class Orthogonal(LimitRule):
         k_exp = done[0][1]
         orth = torch.stack([o for o, _ in done])
         return Series.of(orth.reshape(term.coef.shape) * (-h.lr.coef * h.mult.coef),
-                         h.lr.exp + h.mult.exp + e + k_exp, term.parity)
+                         h.lr.exp + h.mult.exp + e + k_exp, term.parity, term.dependencies)
 
 
 class AdamEntrywise(LimitRule):
@@ -183,19 +184,22 @@ class AdamEntrywise(LimitRule):
         return m.own.step_rms()
 
     def new_state(self):
-        return {"adam": None, "par": None}
+        return {"adam": None, "par": None, "dependencies": frozenset()}
 
     def explicit_step(self, model, key, node, g, t, h, state):
         lead = g.lead
         if state["adam"] is None:
             state["adam"] = AdamRunning(h.betas, _stored_eps(h))
         if lead is not None:
-            par = g.terms[lead].parity
+            term = g.terms[lead]
+            par = term.parity
             state["par"] = par if state["par"] is None else par_merge(state["par"], par)
+            state["dependencies"] |= term.dependencies
         steps = state["adam"].push(None if lead is None else g.terms[lead].coef, lead)
         out = Series()
         for shift, psi in (steps or {}).items():
-            out.add_term(h.lr.exp + h.mult.exp + shift, psi * (-h.lr.coef * h.mult.coef), state["par"] or {})
+            out.add_term(h.lr.exp + h.mult.exp + shift, psi * (-h.lr.coef * h.mult.coef), state["par"] or {},
+                         state["dependencies"])
         return out.prune()
 
 
