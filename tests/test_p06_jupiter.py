@@ -1,5 +1,6 @@
 import json
 import math
+from pathlib import Path
 import pytest
 
 from experiments import p06_jupiter as p06
@@ -420,4 +421,8 @@ def test_environment_data_roots(monkeypatch, tmp_path):
     monkeypatch.setenv("HF_HOME", str(tmp_path / "hf"))
     assert xarch_common.data_root() == tmp_path / "data"
     assert xarch_common.bases_root() == tmp_path / "bases"
-    assert xarch_common.hf_hub_root() == tmp_path / "hf/hub"
+    from experiments import tinystories
+    shard = tmp_path / "hf/hub/datasets--roneneldan--TinyStories/snapshots/x/TinyStoriesV2-GPT4-valid.txt"
+    shard.parent.mkdir(parents=True)
+    shard.write_bytes(b"x")
+    assert Path(tinystories.path()) == shard

@@ -67,10 +67,6 @@ ROOT = Path(__file__).resolve().parents[1]
 def data_root() -> Path:
     return Path(os.environ.get("TE_DATA", ROOT / "data")).expanduser()
 
-def hf_hub_root() -> Path:
-    home = Path(os.environ.get("HF_HOME", Path.home() / ".cache" / "huggingface")).expanduser()
-    return home / "hub"
-
 def bases_root() -> Path:
     return Path(os.environ.get("TE_BASES", ROOT / "results" / "xarch_bases")).expanduser()
 
@@ -164,10 +160,8 @@ class Text:
 
 def stories() -> Text:
     """TinyStories (the GPT4 valid file, as every GPT experiment here): 90 / 5 / 5 contiguous split."""
-    path = glob.glob(str(hf_hub_root() / "datasets--roneneldan--TinyStories/snapshots/*/TinyStoriesV2-GPT4-valid.txt"))[0]
-    raw = np.frombuffer(open(path, "rb").read(), dtype=np.uint8)
-    a, b = int(len(raw) * 0.9), int(len(raw) * 0.95)
-    return Text({"train": raw[:a], "val": raw[a:b], "test": raw[b:]})
+    from experiments.tinystories import splits
+    return Text(splits((("train", 0.9), ("val", 0.95), ("test", 1.0))))
 
 
 def python_source() -> Text:
