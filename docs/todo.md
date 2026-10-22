@@ -133,10 +133,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
    - Damped first steps (`damping`, findings 2026-10-12; reporting the generic first-order assumption and structural
      unknowns is done).
      Open:
-     - preregister prospective damping criteria in reachable history before treating later measurements as
-       confirmatory; the current criteria are post-hoc and the measurements are descriptive;
-     - systematically record `sqrt(v_hat) / eps` for every Adam parameter group before treating any earlier
-       base-eps-1 validation as normalized-Adam evidence;
+     - wire the opt-in observer into both preregistered experiment runners, validate complete per-group histories,
+       then execute and report the committed damping-history protocol; no result is claimed;
      - the tied head's `k_norm` step-1 update falls as r^-0.35 +- 0.06 (10 seeds; untied -0.49 as derived): find the
        init-gradient part the INIT reading misses;
      - explain PR #5's damped mHC recovery; the Sinkhorn gate's structurally vanishing first derivative leaves its
