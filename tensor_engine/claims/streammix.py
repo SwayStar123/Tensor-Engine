@@ -367,7 +367,10 @@ CLAIMS = (WEIGHTED_SUM_COHERENT, WEIGHTED_SUM_ORTHOGONAL, COEFFICIENT_GRADIENT, 
           FIXED_SUM_ANNIHILATION, HYPER_STREAM_DEVIATION, COLUMN_SUBSTOCHASTIC_TRANSPORT, HYPER_DEPTH_BOUND)
 
 # further Lean theorems whose axioms the tests check
-EXTRA_THEOREMS: tuple[str, ...] = ()
+EXTRA_THEOREMS: tuple[str, ...] = (
+    "sinkhorn_normalization_derivative_lower",
+    "sinkhorn_normalization_derivative_lower_witness",
+)
 
 # ----- attainment of the terms the primitives' rules return (`positivity.ATTAINS`, merged by `claims/__init__.py`) ----
 _TIES = ("ties with possibly negative correlation can cancel (changes are correlated by construction); a strictly "

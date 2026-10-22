@@ -3,6 +3,18 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-22 — mHC Sinkhorn reads remain unknown after the normalization lower bound
+
+Each of the four reads in either DeepSeek replica is the change of a Sinkhorn output `B` through its logits edge,
+caused jointly by the first updates of that block's `base_res` mixing-logit bias and its `alpha_res`-gated
+data-dependent logits. Its Theta(1) forward alternative is the grown bias, but that update is unattained
+because the existing Sinkhorn backward claim is upper-only. Neither requested verdict follows from the engine's
+assumptions: they allow a row-constant cotangent/update (vanishing) and a doubly-centred one (nonzero). Lean now proves
+a positive lower bound for one normalization Jacobian on mean-zero relative perturbations, with a nonzero two-entry
+witness. Composing it through the executed alternating normalizations while tracking the changing row/column gauges,
+and proving the executed bias update has a nonzero doubly-centred component, remain open. Numerically, bounded random
+logits have a nonzero executed Jacobian on the doubly-centred subspace for 1, 3, and 20 iterations; this is not a proof.
+
 ## 2026-10-16 — mHC Sinkhorn reads are unknown under the copy-deviation rules
 
 With the mixing contracting the streams' deviation, the mixing-logit gate and bias carry no depth exponent, so the

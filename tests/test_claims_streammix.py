@@ -152,6 +152,21 @@ def test_sinkhorn_step_derivative():
     assert (y * (w - m)).pow(2).sum() <= ymax ** 2 * 2 * (1 + n * ymax) * w.pow(2).sum()
 
 
+@pytest.mark.parametrize("iters", (1, 3, 20))
+def test_executed_sinkhorn_jacobian_is_nondegenerate_on_doubly_centered_logits(iters):
+    """Numerically probe the unresolved composed lower bound on the executed operation."""
+    torch.manual_seed(410 + iters)
+    n, eps, h = 3, 1e-3, 1.0
+    logits = (2 * h * torch.rand(n, n, dtype=DT) - h).requires_grad_()
+    jacobian = torch.autograd.functional.jacobian(
+        lambda z: sinkhorn(z, iters=iters, eps=eps), logits).reshape(n * n, n * n)
+    center = torch.eye(n, dtype=DT) - torch.ones((n, n), dtype=DT) / n
+    _, singular, vectors = torch.linalg.svd(torch.kron(center, center))
+    basis = vectors[singular > 0.5].T
+    smallest = torch.linalg.svdvals(jacobian @ basis)[-1]
+    assert smallest.item() > 1e-5
+
+
 EPS = (0.0, 1e-6, 0.05)
 
 

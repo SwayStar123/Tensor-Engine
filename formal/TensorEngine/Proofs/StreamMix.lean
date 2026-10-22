@@ -213,6 +213,47 @@ theorem sinkhorn_step_derivative_scaling_holds : sinkhorn_step_derivative_scalin
   simp only [rpow_sq_eq hN, ← Real.rpow_sub hN]
   congr 1; ring
 
+/-- A normalization Jacobian is bounded below on unweighted-mean-zero relative
+    perturbations when its normalized entries have a positive floor. -/
+theorem sinkhorn_normalization_derivative_lower {n : ℕ} (y w : Fin n → ℝ) (ymin : ℝ)
+    (hymin : 0 ≤ ymin) (hy : ∀ i, ymin ≤ y i) (hw : ∑ i, w i = 0) :
+    ymin ^ 2 * ∑ i, w i ^ 2 ≤
+      ∑ i, (y i * (w i - ∑ k, y k * w k)) ^ 2 := by
+  let m := ∑ k, y k * w k
+  have hpoint : ∀ i, ymin ^ 2 * (w i - m) ^ 2 ≤ (y i * (w i - m)) ^ 2 := by
+    intro i
+    rw [mul_pow]
+    exact mul_le_mul_of_nonneg_right (pow_le_pow_left₀ hymin (hy i) 2) (sq_nonneg _)
+  have hshift : ∑ i, w i ^ 2 ≤ ∑ i, (w i - m) ^ 2 := by
+    have hcross : ∑ i, 2 * w i * m = 0 := by
+      calc
+        ∑ i, 2 * w i * m = 2 * m * ∑ i, w i := by
+          rw [Finset.mul_sum]
+          exact Finset.sum_congr rfl fun i _ => by ring
+        _ = 0 := by rw [hw]; ring
+    have hconst : ∑ _i : Fin n, m ^ 2 = (n : ℝ) * m ^ 2 := by simp
+    have heq : ∑ i, (w i - m) ^ 2 = ∑ i, w i ^ 2 + (n : ℝ) * m ^ 2 := by
+      simp_rw [sub_sq]
+      rw [Finset.sum_add_distrib, Finset.sum_sub_distrib, hcross, hconst]
+      ring
+    rw [heq]
+    exact le_add_of_nonneg_right (mul_nonneg (Nat.cast_nonneg n) (sq_nonneg m))
+  calc
+    ymin ^ 2 * ∑ i, w i ^ 2 ≤ ymin ^ 2 * ∑ i, (w i - m) ^ 2 :=
+      mul_le_mul_of_nonneg_left hshift (sq_nonneg _)
+    _ = ∑ i, ymin ^ 2 * (w i - m) ^ 2 := by rw [Finset.mul_sum]
+    _ ≤ ∑ i, (y i * (w i - m)) ^ 2 := Finset.sum_le_sum fun i _ => hpoint i
+
+/-- The lower-bound hypotheses admit a nonzero perturbation. -/
+theorem sinkhorn_normalization_derivative_lower_witness :
+    let y : Fin 2 → ℝ := fun _ => 1 / 2
+    let w : Fin 2 → ℝ := ![1, -1]
+    (0 : ℝ) < ∑ i, w i ^ 2 ∧
+      (1 / 2 : ℝ) ^ 2 * ∑ i, w i ^ 2 ≤
+        ∑ i, (y i * (w i - ∑ k, y k * w k)) ^ 2 := by
+  dsimp
+  norm_num [Fin.sum_univ_two]
+
 /-! ### sinkhorn_executed -/
 
 section Executed
@@ -1803,4 +1844,6 @@ end TensorEngine
 #print axioms TensorEngine.sinkhornRounds_succ_last
 #print axioms TensorEngine.sinkhorn_prefinal_floor
 #print axioms TensorEngine.sinkhorn_column_defect_sensitivity
+#print axioms TensorEngine.sinkhorn_normalization_derivative_lower
+#print axioms TensorEngine.sinkhorn_normalization_derivative_lower_witness
 #print axioms TensorEngine.sinkhorn_executed_identity_holds
