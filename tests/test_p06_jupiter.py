@@ -95,6 +95,49 @@ def test_hyperp_criteria_use_per_seed_fits():
     assert any(line.startswith("H1 INCONCLUSIVE") and "mean=0.193" in line for line in failed)
 
 
+def test_collect_annotates_and_separates_real_xarch_records(tmp_path, monkeypatch):
+    monkeypatch.setenv("RELEASE_ROOT", str(tmp_path))
+    folder = tmp_path / "p06/hyperp"
+    folder.mkdir(parents=True)
+    tasks = []
+    cases = (("vit", "width", (64, 128), 4, -.2),
+             ("resnet", "depth", (2, 4), 64, .2))
+    index = 0
+    for task_name, axis, values, fixed, slope in cases:
+        for source_value, value in zip((64, 128), values):
+            fixed_arg = "--depth" if axis == "width" else "--width"
+            tasks.append(p06._task("xarch_transfer", "--task", task_name, "--axis", axis,
+                                   "--values", value, fixed_arg, fixed, "--steps", 2000,
+                                   "--seeds", 0, "--methods", "hyperp"))
+            raw = [row for row in _transfer_rows("hyperp", slope) if row["width"] == source_value]
+            for row in raw:
+                row.pop("task")
+                row.pop("axis")
+                if axis == "depth":
+                    row["depth"] = value
+            shard = folder / f"{p06.task_id(index)}.jsonl"
+            shard.write_text("".join(json.dumps(row) + "\n" for row in raw))
+            shard.with_suffix(".done").touch()
+            index += 1
+    monkeypatch.setattr(p06, "MATRIX", {**p06.MATRIX, "hyperp": tuple(tasks)})
+    monkeypatch.setattr(p06.subprocess, "run",
+                        lambda *args, **kwargs: type("R", (), {"returncode": 0})())
+
+    p06.collect(("hyperp",))
+
+    summary = tmp_path / "p06/summary"
+    vit = [json.loads(line) for line in (summary / "hyperp_vit_width_2000.jsonl").read_text().splitlines()]
+    resnet = [json.loads(line) for line in (summary / "hyperp_resnet_depth_2000.jsonl").read_text().splitlines()]
+    assert {(row["task"], row["axis"], row["steps"], row["depth"]) for row in vit} == {
+        ("vit", "width", 2000, 4)}
+    assert {(row["task"], row["axis"], row["steps"], row["width"]) for row in resnet} == {
+        ("resnet", "depth", 2000, 64)}
+    criteria = (summary / "criteria.txt").read_text()
+    assert "H1 PASS vit/width" in criteria
+    assert "H1 INCONCLUSIVE resnet/depth" in criteria
+    assert not (summary / "hyperp.jsonl").exists()
+
+
 def _frontier_rows(engine_slope):
     rows = []
     for axis in ("width", "depth"):
@@ -111,7 +154,7 @@ def _frontier_rows(engine_slope):
 
 
 def test_frontier_criteria_use_fits_and_regret():
-    assert any(line.startswith("F1 PASS") and "engine_drift=0.000" in line
+    assert any(line.startswith("F1 PASS") and abs(float(line.split("engine_drift=")[1].split()[0])) < 1e-9
                for line in p06._frontier(_frontier_rows(0)))
     assert any(line.startswith("F1 FAIL") and "engine_drift=1.000" in line
                for line in p06._frontier(_frontier_rows(1)))

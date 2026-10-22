@@ -353,16 +353,49 @@ def _missing_for(experiment, claim, identifiers):
     return selected_ids
 
 
-def _report_command(name: str, merged: Path) -> list[str]:
+def _report_command(name: str, merged: Path, group=None) -> list[str]:
     if name == "lora":
         return [sys.executable, "-m", "experiments.lora_gap", "--report", "--out", str(merged)]
     if name == "hyperp":
-        return [sys.executable, "-m", "experiments.xarch_transfer", "--report", str(merged)]
+        return [sys.executable, "-m", "experiments.xarch_transfer", "--axis", group[1],
+                "--report", str(merged)]
     if name == "rank":
         return [sys.executable, "-m", "experiments.sphere_step_rank", "--report", "--out", str(merged)]
     if name == "frontier":
         return [sys.executable, "-m", "experiments.frontier_transfer_report", str(merged)]
     return [sys.executable, "-m", "experiments.mhc_grown_coherence", "--report", "--out", str(merged)]
+
+
+def _annotate_shard(name: str, task: Task, rows: list[dict]) -> list[dict]:
+    """Attach the matrix coordinates which single-run record formats omit."""
+    if name not in ("hyperp", "rank"):
+        return rows
+    task_name = _arg(task, "--task")
+    axis = _arg(task, "--axis")
+    steps = int(_arg(task, "--steps"))
+    fixed_axis = "depth" if axis == "width" else "width"
+    fixed = int(_arg(task, f"--{fixed_axis}"))
+    return [{**row, "task": task_name, "axis": axis, "steps": steps, fixed_axis: fixed}
+            for row in rows]
+
+
+def _write_summary(name: str, rows: list[dict], summary: Path) -> None:
+    if name in ("hyperp", "rank"):
+        groups = sorted({(_arg(task, "--task"), _arg(task, "--axis"),
+                          int(_arg(task, "--steps"))) for task in MATRIX[name]})
+    else:
+        groups = [None]
+    for group in groups:
+        selected_rows = (rows if group is None else
+                         [row for row in rows if (row["task"], row["axis"], row["steps"]) == group])
+        suffix = "" if group is None else "_" + "_".join(map(str, group))
+        merged = summary / f"{name}{suffix}.jsonl"
+        with merged.open("w", encoding="utf-8") as destination:
+            for row in selected_rows:
+                destination.write(json.dumps(row, sort_keys=True) + "\n")
+        with (summary / f"{name}{suffix}.txt").open("w", encoding="utf-8") as output:
+            subprocess.run(_report_command(name, merged, group), stdout=output,
+                           stderr=subprocess.STDOUT, check=True)
 
 
 def collect(names: tuple[str, ...]) -> None:
@@ -373,29 +406,22 @@ def collect(names: tuple[str, ...]) -> None:
     for name in names:
         folder = base / name
         absent, failed, rows = [], [], []
-        merged = summary / f"{name}.jsonl"
-        with merged.open("w", encoding="utf-8") as destination:
-            for i in range(len(MATRIX[name])):
-                identifier = task_id(i)
-                shard, done = folder / f"{identifier}.jsonl", folder / f"{identifier}.done"
-                if not shard.exists():
-                    absent.append(identifier)
-                elif not done.exists():
-                    failed.append(identifier)
-                else:
-                    text = shard.read_text(encoding="utf-8")
-                    destination.write(text)
-                    if text and not text.endswith("\n"):
-                        destination.write("\n")
-                    rows.extend(_load(shard))
+        for i, task in enumerate(MATRIX[name]):
+            identifier = task_id(i)
+            shard, done = folder / f"{identifier}.jsonl", folder / f"{identifier}.done"
+            if not shard.exists():
+                absent.append(identifier)
+            elif not done.exists():
+                failed.append(identifier)
+            else:
+                rows.extend(_annotate_shard(name, task, _load(shard)))
         missing[name] = absent + failed
         records[name] = rows
         print(f"{name}: missing={','.join(absent) or '-'} failed={','.join(failed) or '-'}")
         timings = [r["seconds"] for r in rows if isinstance(r.get("seconds"), (int, float))]
         if timings:
             print(f"{name}: measured mean seconds per run={np.mean(timings):.1f}")
-        with (summary / f"{name}.txt").open("w", encoding="utf-8") as output:
-            subprocess.run(_report_command(name, merged), stdout=output, stderr=subprocess.STDOUT, check=False)
+        _write_summary(name, rows, summary)
     (summary / "criteria.txt").write_text("\n".join(evaluate_criteria(records, missing)) + "\n", encoding="utf-8")
 
 
