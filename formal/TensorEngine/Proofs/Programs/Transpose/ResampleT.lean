@@ -174,16 +174,6 @@ lemma finished_succ_of_false {t : ℕ} (ht : tr t = false) (w : Fin M) :
   · rintro ⟨s, hs, hm, htr⟩
     exact ⟨s, hs.trans (Nat.lt_succ_self t), hm, htr⟩
 
-lemma finished_succ_of_ne {t : ℕ} (w : Fin M) (hw : w ≠ mat t) :
-    finished mat tr (t + 1) w ↔ finished mat tr t w := by
-  constructor
-  · rintro ⟨s, hs, hm, htr⟩
-    rcases Nat.lt_succ_iff_lt_or_eq.1 hs with hs' | rfl
-    · exact ⟨s, hs', hm, htr⟩
-    · exact absurd hm.symm hw
-  · rintro ⟨s, hs, hm, htr⟩
-    exact ⟨s, hs.trans (Nat.lt_succ_self t), hm, htr⟩
-
 lemma finished_mono {t : ℕ} {w : Fin M} (h : finished mat tr t w) : finished mat tr (t + 1) w := by
   obtain ⟨s, hs, hm, htr⟩ := h
   exact ⟨s, hs.trans (Nat.lt_succ_self t), hm, htr⟩
@@ -193,10 +183,6 @@ lemma not_finished_self {t : ℕ} (hFB : FwdThenBwd mat tr (t + 1)) : ¬ finishe
   have := (hFB s t hs (by omega) hm).1
   rw [this] at htr
   exact absurd htr (by simp)
-
-lemma mask_zero {n : ℕ} (W : Idx M n → ℝ) : mask mat tr 0 W = W := by
-  funext c
-  simp [mask, finished]
 
 lemma mask_mask {n : ℕ} (t : ℕ) (W : Idx M n → ℝ) : mask mat tr (t + 1) (mask mat tr t W) = mask mat tr (t + 1) W := by
   funext c
@@ -219,15 +205,6 @@ lemma mask_succ_false {n : ℕ} {t : ℕ} (ht : tr t = false) (W : Idx M n → �
   · simp [mask, h, hiff.2 h]
   · have h2 : ¬ finished mat tr (t + 1) c.1 := fun h' => h (hiff.1 h')
     simp only [mask, if_neg h, if_neg h2]
-
-lemma mask_succ_true_kill {n : ℕ} {t : ℕ} (ht : tr t = true) (W : Idx M n → ℝ) :
-    mask mat tr (t + 1) (killMap (mat t) W) = mask mat tr (t + 1) W := by
-  funext c
-  simp only [mask, killMap, LinearMap.coe_mk, AddHom.coe_mk]
-  by_cases hc : c.1 = mat t
-  · have : finished mat tr (t + 1) c.1 := ⟨t, Nat.lt_succ_self t, hc.symm, ht⟩
-    simp [this]
-  · simp [hc]
 
 lemma measurable_mask {n : ℕ} (t : ℕ) : Measurable (mask mat tr (n := n) t) := by
   rw [measurable_pi_iff]
