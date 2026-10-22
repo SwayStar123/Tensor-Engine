@@ -3,6 +3,18 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-22 — Half-depth normalised attention is genuinely linearised
+
+For a normalised stream with branch scale L^-1/2, the upstream-first LP chooses q gain 1 and k gain L^-1/2, hence
+scores L^-1/2. This is not the q/k product gauge: pinning both gains to 1 gives scores 1 and remains stable, but the
+attention path's own changes, including scores, are only L^-1/2, violating the stated non-lazy desideratum. Enforcing
+all desiderata is infeasible at the exact norm minimum (`saturated change of res_attn_norm`); the engine now states
+that conflict. A shipped `GraphModel` float64 check at width 64 and three seeds measured initial/final (three Adam
+steps) score RMS of 0.492/0.611, 0.241/0.278 and 0.123/0.140 at L = 4, 16 and 64; the unit-gain alternative measured
+0.982/1.103, 0.968/1.058 and 0.971/0.977. These finite runs are descriptive; the LP certificate decides the rule.
+The pre-norm half-depth graph and the normalised graph without q/k norms also derive L^-1/2 scores and the same
+stability conflict, so the decision is not specific to norm gains.
+
 ## 2026-10-16 — mHC Sinkhorn reads are unknown under the copy-deviation rules
 
 With the mixing contracting the streams' deviation, the mixing-logit gate and bias carry no depth exponent, so the

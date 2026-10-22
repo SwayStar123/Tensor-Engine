@@ -211,6 +211,24 @@ def test_a_case_split_abandoned_at_its_limit_keeps_the_order_and_says_so(monkeyp
     assert d.unmet()["coupled"]["width=1"].startswith("order solution kept: the case split over the desiderata")
 
 
+def test_normalized_half_depth_attention_reports_the_forced_tradeoff():
+    """The upstream-first optimum linearises attention; unit Q/K gains are stable but make its block changes lazy."""
+    from tensor_engine.model_zoo.models import deep_transformer
+
+    graph = deep_transformer(stream="normalized", branch_scale=Mono.of(depth=F(-1, 2)))
+    derived = derive_for(graph, ADAM)
+    assert derived.params["q_norm"].sigma == Mono.of()
+    assert derived.params["k_norm"].sigma == Mono.of(depth=F(-1, 2))
+    assert derived.forward["scores"] == Mono.of(depth=F(-1, 2))
+    assert any(issue.startswith("degenerate: softmax probs reads its input scores") for issue in derived.issues)
+    assert any("stated desiderata conflict with stability" in issue for issue in derived.issues)
+
+    unit_gains = derive_for(graph, ADAM, init={"q_norm": Mono.of(), "k_norm": Mono.of()})
+    assert unit_gains.forward["scores"] == Mono.of()
+    assert unit_gains.issues == []
+    assert unit_gains.lazy()["scores"] == Mono.of(depth=F(-1, 2))
+
+
 # ----- the case split ------------------------------------------------------------------------------------
 
 A, B = Var("mu", "a"), Var("mu", "b")

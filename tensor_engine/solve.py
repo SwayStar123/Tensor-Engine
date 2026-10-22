@@ -182,6 +182,7 @@ class Derivation(DesiderataReport):
     exempt: tuple[str, ...] | None = None    # outputs of ops whose bounds are not attained: no desideratum applies
     enforced: tuple[str, ...] = ()       # axes whose solution came from a case split over the desiderata (`_solve`)
     coupled_unmet: dict[str, str] = field(default_factory=dict)  # ray (an axis or sampled) -> why enforcement failed
+    desiderata_conflicts: dict[str, str] = field(default_factory=dict)  # rays where stability proves them infeasible
     desiderata_builder: Callable[[], tuple] | None = field(default=None, repr=False, compare=False)
     desiderata_built: tuple[Desideratum, ...] | None = field(default=None, repr=False, compare=False)
     uniqueness_report: object = field(default=None, repr=False, compare=False)
@@ -1429,7 +1430,13 @@ def _derive_with(graph: Graph, assumptions: Assumptions, init_independent_of: tu
                        "non_lazy": any(derivation.delta[t.name] is not None for t in graph.tensors.values()
                                        if t.producer is not None and not _in_stream(t.producer))}
             derivation.stated += tuple(STATED_DESIDERATA[f] for f in assumptions.desiderata if applies[f])
-            derivation.issues.extend(derivation.degenerate_issues())
+            degeneracy = derivation.degenerate_issues()
+            derivation.issues.extend(degeneracy)
+            if degeneracy:
+                derivation.issues.extend(
+                    f"unmet stated desiderata on {ray}: {reason}"
+                    for ray, reason in derivation.desiderata_conflicts.items()
+                )
             return derivation
         known = dict(derivation.forward)
     raise DerivationError(f"forward scales did not settle between solves; last state: {derivation.forward}; "
@@ -1664,6 +1671,7 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
         return wanted[0]
 
     abandoned: dict[str, str] = {}
+    conflicts: dict[str, str] = {}
 
     def attempt(axis) -> dict[Var, Fraction]:
         try:
@@ -1684,6 +1692,9 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
             mode[axis] = "rejected"
             if isinstance(error, CaseSplitLimitError):
                 abandoned[axis] = f"order solution kept: {error} (the desiderata are not shown unattainable)"
+            else:
+                reason = getattr(error, "reason", str(error))
+                conflicts[axis] = f"the stated desiderata conflict with stability ({reason})"
             return _solve_axis(rows, variables, order, axis, pins(axis), stability + mandatory(axis))
 
     # a stream's maximised change (`_objective_order`) is an upper bound its own update terms need not attain (e.g.
@@ -1718,6 +1729,7 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
         derivation.stated += (attained_divisors(divided),)
     derivation.enforced = tuple(axis for axis, how in mode.items() if how == "enforced")
     derivation.coupled_unmet.update({ray_label({axis: Fraction(1)}): why for axis, why in abandoned.items()})
+    derivation.desiderata_conflicts.update({ray_label({axis: Fraction(1)}): why for axis, why in conflicts.items()})
     derivation.desiderata_builder = desiderata
     if not couplings:
         return derivation
