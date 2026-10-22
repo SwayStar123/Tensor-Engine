@@ -130,7 +130,8 @@ def test_transfer_sweep_rejects_nonfinite_centre(centre, tmp_path):
 def test_transfer_fine_grid_remains_distinct_and_extends_by_spacing(monkeypatch, tmp_path):
     def fake_cached_run(path, **kwargs):
         exponent = math.log2(kwargs["lr"])
-        loss = math.exp(((exponent + 3.99981) / 0.0001) ** 2)
+        optimum = -3.99981 + 0.00002 * math.log2(kwargs["width"] / 2)
+        loss = math.exp(((exponent - optimum) / 0.0001) ** 2)
         return {**kwargs, "val_loss": loss, "test_loss": 1.0}
 
     monkeypatch.setattr(xarch_transfer, "cached_run", fake_cached_run)
@@ -148,3 +149,8 @@ def test_transfer_fine_grid_remains_distinct_and_extends_by_spacing(monkeypatch,
         losses = [next(record["val_loss"] for record in seed_records if math.log2(record["lr"]) == point)
                   for point in points]
         assert xarch_transfer.fit_optimum(points, losses) == pytest.approx(-3.99981, abs=0.00001)
+
+    wider = xarch_transfer.sweep(
+        tmp_path / "unused.jsonl", "vit", "sp", 4, 1, 1, [0, 1], -4.0, spacing=0.0001, max_extend=1
+    )
+    assert xarch_transfer.per_seed_drifts(records + wider, "width") == pytest.approx({0: 0.00002, 1: 0.00002})

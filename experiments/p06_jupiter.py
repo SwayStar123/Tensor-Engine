@@ -40,7 +40,7 @@ def _matrix() -> dict[str, tuple[Task, ...]]:
     for width in (256, 512, 1024):
         for group in ("baselines_wide", "radius", "anytime_radius"):
             for seed in SEEDS:
-                out["lora"].append(_task("lora_gap", "--width", width, "--steps", 1000,
+                out["lora"].append(_task("lora_gap", "--width", width, "--depth", 4, "--steps", 1000,
                                          "--variants", group, "--seeds", seed))
     axes = (("vit", "width", (64, 128, 256, 512, 1024), 128, 4),
             ("resnet", "width", (16, 32, 64, 128, 256), 64, 2),
@@ -165,12 +165,23 @@ def _validate_shard(name: str, task: Task, rows: list[dict]) -> bool:
     steps = int(_arg(task, "--steps"))
     if name == "lora":
         from experiments.lora_gap import resolve
-        expected = {spec["name"] for spec in resolve(_arg(task, "--variants"))}
+        from experiments.xarch_common import DEVICE, TASKS
+        specs = resolve(_arg(task, "--variants"))
+        expected = {spec["name"] for spec in specs}
+        expected_specs = {spec["name"]: {k: v for k, v in spec.items() if k != "name"} for spec in specs}
         actual = {row.get("variant") for row in rows}
         identities = [(row.get("variant"), row.get("width"), row.get("depth"), row.get("seed"), row.get("steps"))
                       for row in rows]
-        valid = actual == expected and all(identity[1:] == (int(_arg(task, "--width")), 4, seed, steps)
+        valid = actual == expected and all(identity[1:] == (int(_arg(task, "--width")),
+                                                             int(_arg(task, "--depth")), seed, steps)
                                            for identity in identities)
+        valid = valid and all(
+            row.get("task") == "lora" and row.get("spec") == expected_specs.get(row.get("variant"))
+            and row.get("method") == expected_specs.get(row.get("variant"), {}).get("method")
+            and row.get("lr") == expected_specs.get(row.get("variant"), {}).get("lr")
+            and row.get("batch_size") == TASKS["lora"].batch_size and row.get("device") == DEVICE
+            for row in rows
+        )
     elif name in ("hyperp", "rank"):
         axis = _arg(task, "--axis")
         value = int(_arg(task, "--values"))
@@ -195,6 +206,9 @@ def _validate_shard(name: str, task: Task, rows: list[dict]) -> bool:
             extra = actual - expected
             valid_extra = any(extra == set(side[:n]) for side in (low, high) for n in range(4))
             valid = valid and valid_extra and len(actual) == len(rows)
+            expected_batch = TASKS[task_name].batch_size
+            valid = valid and all(row.get("batch_size") == expected_batch and row.get("wd") == 0.0
+                                  for row in rows)
         else:
             from experiments.sphere_step_rank import DEFAULT_LR, default_log_steps
             from experiments.xarch_common import TASKS
@@ -205,6 +219,8 @@ def _validate_shard(name: str, task: Task, rows: list[dict]) -> bool:
                                   and row.get("batch_size") == expected_batch
                                   and row.get("log_steps") == expected_logs for row in rows)
     elif name == "frontier":
+        from experiments.frontier_transfer import DEFAULT_BATCH
+        from experiments.models.frontier import REPLICAS
         expected = {float(value) for value in _arg(task, "--lrs").split(",")}
         identities = [(row.get("model"), row.get("arm"), row.get("axis"), row.get("value"), row.get("seed"),
                        row.get("steps"), row.get("log2_lr")) for row in rows]
@@ -212,16 +228,24 @@ def _validate_shard(name: str, task: Task, rows: list[dict]) -> bool:
                   int(_arg(task, "--values")), seed, steps)
         valid = ({identity[-1] for identity in identities} == expected
                  and all(identity[:-1] == prefix for identity in identities))
+        rep = REPLICAS[prefix[0]]
+        base = dict(rep.defaults)
+        base[prefix[2]] = prefix[3]
+        valid = valid and all(all(row.get(field) == value for field, value in base.items())
+                              and row.get("batch") == DEFAULT_BATCH for row in rows)
     else:
         from experiments.models.frontier import REPLICAS
+        from experiments.mhc_grown_coherence import (DEFAULT_BATCH, DEFAULT_EXPERTS, DEFAULT_LOG2_LR,
+                                                      DEFAULT_NULL_DRAWS, DEFAULT_WIDTH)
         identities = [(row.get("model"), row.get("arm"), row.get("depth"), row.get("seed"), row.get("steps"))
                       for row in rows]
         expected = (_arg(task, "--models"), _arg(task, "--arms"), int(_arg(task, "--depths")), seed, steps)
         valid = identities == [expected]
         valid = valid and all(
-            row.get("width") == 64 and row.get("experts") == 4 and row.get("batch") == 8
+            row.get("width") == DEFAULT_WIDTH and row.get("experts") == DEFAULT_EXPERTS
+            and row.get("batch") == DEFAULT_BATCH
             and row.get("sequence_length") == REPLICAS[expected[0]].seq
-            and row.get("log2_lr") == -6 and row.get("null_draws") == 1000
+            and row.get("log2_lr") == DEFAULT_LOG2_LR and row.get("null_draws") == DEFAULT_NULL_DRAWS
             for row in rows
         )
     if len(identities) != len(set(identities)):
@@ -295,8 +319,11 @@ def _lora(rows):
     if len(by_width) < 2:
         lines.append(f"L2 INCOMPLETE fewer than 2 widths widths={list(by_width)}")
         return lines
+    radius_flags = {width: values[5].flag for width, values in by_width.items() if values[5].flag}
     slope = float(np.polyfit(np.log2(list(by_width)), [x[0] for x in by_width.values()], 1)[0])
-    lines.append(f"L2 {_status(abs(slope) <= .25)} slope={slope:.3f} limit=0.25 widths={list(by_width)}")
+    status = "INCOMPLETE" if radius_flags else _status(abs(slope) <= .25)
+    lines.append(f"L2 {status} slope={slope:.3f} limit=0.25 widths={list(by_width)} "
+                 f"flags={radius_flags or '-'}")
     for width, (_, _, radius, mup, sp, fit, mup_fit, sp_fit) in by_width.items():
         k = min({float(r.get("spec", {}).get("init_A", 1)) for r in radius},
                 key=lambda x: np.mean([r["val_loss"] for r in radius
@@ -378,13 +405,29 @@ def _frontier(rows):
                 opts = {v: optimum(grids[v]) for v in values}
                 seed_grids = {v: {s: {r["log2_lr"]: r["val"] for r in chosen if r["value"] == v and r["seed"] == s}
                                   for s in {r["seed"] for r in chosen}} for v in values}
+                seed_errors = []
+                for value, by_seed in seed_grids.items():
+                    error = _require_registered_seeds(by_seed)
+                    if error:
+                        seed_errors.append(f"value={value} {error}")
+                    grids_at_value = list(by_seed.values())
+                    if grids_at_value and any(set(grid) != set(grids_at_value[0]) for grid in grids_at_value[1:]):
+                        seed_errors.append(f"value={value} incomplete LR cells")
+                if seed_errors:
+                    stats[arm] = (None, None, [], len(chosen), {}, seed_errors)
+                    continue
                 _, ci = bootstrap_optimum(seed_grids)
                 d = drift(values, [quadratic_optimum(list(grids[v]), [grids[v][e]["val"] for e in grids[v]]) for v in values])
                 base_lr = opts[values[0]]["best"]
                 regrets = [grids[v][base_lr]["val"] - opts[v]["val"] for v in values]
                 flags = {v: opts[v]["flag"] for v in values if opts[v]["flag"]}
-                stats[arm] = (d, ci, regrets, len(chosen), flags)
-            d, ci, regrets, count, flags = stats["engine"]
+                stats[arm] = (d, ci, regrets, len(chosen), flags, [])
+            errors = stats["engine"][5] + stats["published"][5]
+            if errors:
+                claim = "F1" if axis == "width" else "F2"
+                lines.append(f"{claim} INCOMPLETE steps={steps} {'; '.join(errors)}")
+                continue
+            d, ci, regrets, count, flags, _ = stats["engine"]
             pub = stats["published"][0]
             ok = d is not None and abs(d) <= .25 and (axis == "depth" or max(regrets) <= .01)
             claim = "F1" if axis == "width" else "F2"
@@ -414,6 +457,9 @@ def _rank(rows, hyper_rows):
             continue
         hidden = hidden_families(selected)
         gap, rho, shapes = {}, {}, {}
+        expected_cells = {(record["value"], record["seed"]) for record in selected}
+        if len(expected_cells) != len(selected):
+            raise ValueError(f"duplicate rank cells in {key}")
         for record in selected:
             measured = [m for m in record["measurements"] if m["parameter"] in hidden and m["step"] >= 100]
             if measured:
@@ -423,7 +469,22 @@ def _rank(rows, hyper_rows):
                 gap[cell] = float(np.median([math.log2(min(m["fan_in"], m["fan_out"]) / m["r_eff"]) for m in measured]))
                 rho[cell] = float(np.median([math.log2(m["rho"]) for m in measured]))
                 shapes[cell] = [(m["fan_in"], m["fan_out"]) for m in measured]
-        values = sorted({v for v, _ in gap})
+        values = sorted({v for v, _ in expected_cells})
+        structural = {m["parameter"] for record in selected for m in record["measurements"]
+                      if m["fan_in_grows"] and m["fan_out_grows"]}
+        missing_measurements = sorted(expected_cells - set(gap))
+        if not hidden or missing_measurements:
+            if not structural:
+                detail = "empty hidden family set"
+            elif not hidden:
+                missing = sorted((record["value"], record["seed"]) for record in selected
+                                 if not any(m["parameter"] in structural and m["step"] >= 100
+                                            for m in record["measurements"]))
+                detail = f"missing measurements {missing}"
+            else:
+                detail = f"missing measurements {missing_measurements}"
+            lines.append(f"H2 INCOMPLETE {key} {detail}")
+            continue
         gap_slopes = {s: float(np.polyfit(np.log2(values), [gap[(v, s)] for v in values], 1)[0])
                       for s in SEEDS if all((v, s) in gap for v in values)}
         rho_slopes = {s: float(np.polyfit(np.log2(values), [rho[(v, s)] for v in values], 1)[0])

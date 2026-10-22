@@ -15,6 +15,12 @@ from experiments.frontier_mhc_depth import rendered_predictions
 from experiments.frontier_transfer import engine, require_finite_parameters, train
 from experiments.models.deepseek import HyperConnection, Sublayer
 
+DEFAULT_WIDTH = 64
+DEFAULT_EXPERTS = 4
+DEFAULT_BATCH = 8
+DEFAULT_LOG2_LR = -6
+DEFAULT_NULL_DRAWS = 1000
+
 
 def gate_parameters(hc: HyperConnection) -> dict[str, torch.Tensor]:
     return {name: parameter.detach().clone() for name, parameter in hc.named_parameters()}
@@ -246,13 +252,13 @@ def main():
     parser.add_argument("--depths", default="1,2,4,8")
     parser.add_argument("--seeds", default="0,1,2")
     parser.add_argument("--steps", type=int, default=600)
-    parser.add_argument("--lr", type=float, default=-6, help="base-2 logarithm of learning rate")
-    parser.add_argument("--width", type=int, default=64)
-    parser.add_argument("--experts", type=int, default=4)
-    parser.add_argument("--batch", type=int, default=8)
+    parser.add_argument("--lr", type=float, default=DEFAULT_LOG2_LR, help="base-2 logarithm of learning rate")
+    parser.add_argument("--width", type=int, default=DEFAULT_WIDTH)
+    parser.add_argument("--experts", type=int, default=DEFAULT_EXPERTS)
+    parser.add_argument("--batch", type=int, default=DEFAULT_BATCH)
     parser.add_argument("--sequence-length", type=int, default=None,
                         help="override the replica sequence length (primarily for smoke runs)")
-    parser.add_argument("--null-draws", type=int, default=1000)
+    parser.add_argument("--null-draws", type=int, default=DEFAULT_NULL_DRAWS)
     parser.add_argument("--out", required=True)
     parser.add_argument("--report", action="store_true")
     args = parser.parse_args()

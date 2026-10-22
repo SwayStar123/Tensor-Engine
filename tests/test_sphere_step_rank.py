@@ -105,6 +105,20 @@ def test_callback_rejects_unknown_phase_and_out_of_range_steps():
         S.measure("vit", "sp", "width", 2, 2, 1, 0, 2, 0.1, [1], data_obj=TinyData(), batch_size=0)
 
 
+def test_measurement_rejects_device_mismatch_and_unpaired_after_step():
+    model = nn.Sequential(nn.Linear(3, 3, bias=False))
+    optimizer = torch.optim.SGD(model.parameters(), lr=0.1)
+    scaling = {id(model[0].weight): (True, True)}
+    mismatch = torch.device("meta") if next(model.parameters()).device.type == "cpu" else torch.device("cpu")
+    with pytest.raises(ValueError, match="model/data devices disagree"):
+        S.StepMeasurement(model, optimizer, (torch.ones(1, 3, device=mismatch),), [1], scaling)
+    model_device = next(model.parameters()).device
+    measurement = S.StepMeasurement(model, optimizer, (torch.ones(1, 3, device=model_device),), [1], scaling)
+    with pytest.raises(RuntimeError, match="after_step 1 has no matching before_step"):
+        measurement("after_step", 1, None, None)
+    measurement.close()
+
+
 def test_measurement_names_missing_scaling_metadata():
     model = nn.Sequential(nn.Linear(3, 3, bias=False))
     with pytest.raises(ValueError, match="0.weight: missing fan-scaling metadata"):
@@ -199,6 +213,9 @@ def test_cache_and_report_identity_include_every_fixed_condition(tmp_path, capsy
     path = tmp_path / "rank.jsonl"
     path.write_text("".join(json.dumps(record) + "\n" for record in records))
     assert len({S.cell_key(_report_record(2, **variant)) for variant in variants}) == len(variants)
+    assert S.cell_key(_report_record(2, log_steps=[2, 1, 2])) == S.cell_key(
+        _report_record(2, log_steps=[1, 2])
+    )
     S.report(path)
     output = capsys.readouterr().out
     assert output.count("hidden families: hidden") == len(variants)

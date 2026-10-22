@@ -28,9 +28,13 @@ def test_run_uses_own_shard_and_done_is_an_idempotence_marker(tmp_path, monkeypa
     calls = []
     def run(command, check):
         calls.append(command)
-        task = p06.MATRIX["lora"][0]
-        rows = [{"variant": spec["name"], "width": 256, "depth": 4, "seed": 0, "steps": 1000}
-                for spec in __import__("experiments.lora_gap", fromlist=["resolve"]).resolve("baselines_wide")]
+        from experiments.lora_gap import resolve
+        from experiments.xarch_common import DEVICE, TASKS
+        rows = [{"variant": spec["name"], "spec": {k: v for k, v in spec.items() if k != "name"},
+                 "task": "lora", "method": spec["method"], "lr": spec.get("lr"), "width": 256,
+                 "depth": 4, "seed": 0, "steps": 1000, "batch_size": TASKS["lora"].batch_size,
+                 "device": DEVICE}
+                for spec in resolve("baselines_wide")]
         (tmp_path / "p06/lora/0000.jsonl").write_text("".join(json.dumps(row) + "\n" for row in rows))
         return type("R", (), {"returncode": 0})()
     monkeypatch.setattr(p06.subprocess, "run", run)
@@ -89,6 +93,38 @@ def test_shard_validation_rejects_wrong_rank_and_mhc_configuration():
         p06._validate_shard("mhc", mhc, [row])
 
 
+def test_shard_validation_rejects_wrong_lora_default():
+    from experiments.lora_gap import resolve
+    from experiments.xarch_common import DEVICE, TASKS
+    task = p06.MATRIX["lora"][0]
+    rows = []
+    for spec in resolve(p06._arg(task, "--variants")):
+        rows.append({"variant": spec["name"], "spec": {k: v for k, v in spec.items() if k != "name"},
+                     "task": "lora", "method": spec["method"], "lr": spec.get("lr"), "width": 256,
+                     "depth": 4, "seed": 0, "steps": 1000, "batch_size": TASKS["lora"].batch_size,
+                     "device": DEVICE})
+    rows[0]["batch_size"] = 999
+    with pytest.raises(ValueError, match="does not match task"):
+        p06._validate_shard("lora", task, rows)
+
+
+def test_shard_validation_rejects_wrong_frontier_default():
+    from experiments.frontier_transfer import DEFAULT_BATCH
+    from experiments.models.frontier import REPLICAS
+    task = p06.MATRIX["frontier"][0]
+    rep = REPLICAS[p06._arg(task, "--model")]
+    sizes = dict(rep.defaults)
+    sizes[p06._arg(task, "--axis")] = int(p06._arg(task, "--values"))
+    rows = [{"model": p06._arg(task, "--model"), "arm": p06._arg(task, "--arm"),
+             "axis": p06._arg(task, "--axis"), "value": int(p06._arg(task, "--values")), **sizes,
+             "seed": 0, "steps": int(p06._arg(task, "--steps")), "log2_lr": float(lr),
+             "batch": DEFAULT_BATCH}
+            for lr in p06._arg(task, "--lrs").split(",")]
+    rows[0]["batch"] = 999
+    with pytest.raises(ValueError, match="does not match task"):
+        p06._validate_shard("frontier", task, rows)
+
+
 def test_shard_validation_rejects_off_grid_hyperp_extension():
     from experiments.xarch_common import TASKS
     from experiments.xarch_transfer import OFFSETS
@@ -103,6 +139,24 @@ def test_shard_validation_rejects_off_grid_hyperp_extension():
     rows = [{"task": task_name, "method": method, axis: int(p06._arg(task, "--values")),
              fixed_axis: int(p06._arg(task, f"--{fixed_axis}")), "seed": 0, "steps": 2000,
              "lr": 2.0 ** exponent} for exponent in exponents]
+    with pytest.raises(ValueError, match="does not match task"):
+        p06._validate_shard("hyperp", task, rows)
+
+
+@pytest.mark.parametrize("field,bad", (("batch_size", 999), ("wd", 123)))
+def test_shard_validation_rejects_wrong_hyperp_defaults(field, bad):
+    from experiments.xarch_common import TASKS
+    from experiments.xarch_transfer import OFFSETS
+    task = p06.MATRIX["hyperp"][0]
+    task_name, method, axis = (p06._arg(task, flag) for flag in ("--task", "--methods", "--axis"))
+    fixed_axis = "depth" if axis == "width" else "width"
+    spacing = float(p06._arg(task, "--spacing"))
+    centre = TASKS[task_name].centre[method]
+    rows = [{"task": task_name, "method": method, axis: int(p06._arg(task, "--values")),
+             fixed_axis: int(p06._arg(task, f"--{fixed_axis}")), "seed": 0, "steps": 2000,
+             "lr": 2 ** (centre + offset * spacing), "batch_size": TASKS[task_name].batch_size, "wd": 0.0}
+            for offset in OFFSETS]
+    rows[0][field] = bad
     with pytest.raises(ValueError, match="does not match task"):
         p06._validate_shard("hyperp", task, rows)
 
@@ -132,11 +186,15 @@ def test_collect_merges_completed_shards_and_records_missing(tmp_path, monkeypat
     folder.mkdir(parents=True)
     record = _lora_rows()[0]
     record["variant"] = "hyperp_lr-3.5"
+    record.update(task="lora", method="hyperp", spec={"method": "hyperp", "lr": -3.5}, lr=-3.5)
+    from experiments.xarch_common import TASKS
+    record["batch_size"] = TASKS["lora"].batch_size
+    record["device"] = __import__("experiments.xarch_common", fromlist=["DEVICE"]).DEVICE
     record["depth"] = 4
     record["steps"] = 1000
     (folder / "0000.jsonl").write_text(json.dumps(record) + "\n")
     (folder / "0000.done").touch()
-    task = p06._task("lora_gap", "--width", 256, "--steps", 1000,
+    task = p06._task("lora_gap", "--width", 256, "--depth", 4, "--steps", 1000,
                      "--variants", "hyperp_lr-3.5", "--seeds", 0)
     monkeypatch.setattr(p06, "MATRIX", {**p06.MATRIX, "lora": (task, p06.MATRIX["lora"][1])})
     monkeypatch.setattr(p06.subprocess, "run", lambda *args, **kwargs: type("R", (), {"returncode": 0})())
@@ -165,6 +223,15 @@ def test_lora_criteria_use_real_losses_and_growth():
     assert any(line.startswith("L1 PASS") and "log2_k=1.000" in line for line in passed)
     failed = p06._lora(_lora_rows(16))
     assert any(line.startswith("L1 FAIL") and "log2_g=4.000" in line for line in failed)
+
+
+@pytest.mark.parametrize("losses", ((1, 2, 3), (1, 1, 1), (1, 4, 9)))
+def test_lora_radius_flags_make_l2_incomplete(losses):
+    rows = _lora_rows()
+    for row in rows:
+        if row["method"] == "hyperp":
+            row["val_loss"] = losses[(1, 2, 4).index(row["spec"]["init_A"])]
+    assert any(line.startswith("L2 INCOMPLETE") and "flags=" in line for line in p06._lora(rows))
 
 
 def _transfer_rows(method, slope):
@@ -268,6 +335,12 @@ def test_frontier_criteria_use_fits_and_regret():
                for line in p06._frontier(_frontier_rows(1)))
 
 
+def test_frontier_criteria_require_all_registered_seeds():
+    result = p06._frontier([row for row in _frontier_rows(0) if row["seed"] != 4])
+    assert all(line.startswith(("F1 INCOMPLETE", "F2 INCOMPLETE")) and "missing seeds [4]" in line
+               for line in result)
+
+
 def _rank_rows(gap_slope):
     rows = []
     for value in (64, 128):
@@ -304,6 +377,19 @@ def test_rank_criterion_separates_horizons_and_requires_paired_registered_seeds(
     assert result[0].startswith("H2 INCOMPLETE vit/width steps=2000")
     assert "missing seeds [0]" in result[0]
     assert "missing seeds [1]" in result[0]
+
+
+def test_rank_criterion_reports_empty_and_missing_measurement_cells():
+    hyper = [{**row, "depth": 4} for row in _transfer_rows("hyperp", -.2)]
+    empty = _rank_rows(.4)
+    for row in empty:
+        row["measurements"] = []
+    assert "empty hidden family set" in p06._rank(empty, hyper)[0]
+
+    missing = _rank_rows(.4)
+    missing[0]["measurements"] = []
+    line = p06._rank(missing, hyper)[0]
+    assert line.startswith("H2 INCOMPLETE") and "missing measurements [(64, 0)]" in line
 
 
 def _mhc_rows(power, random_power=0):

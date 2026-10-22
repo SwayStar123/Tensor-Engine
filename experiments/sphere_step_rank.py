@@ -59,6 +59,13 @@ class StepMeasurement:
         self.model = model
         self.optimizer = optimizer
         self.probe = tuple(x.detach().clone() for x in probe)
+        model_devices = {parameter.device for parameter in model.parameters()}
+        probe_devices = {value.device for value in self.probe if isinstance(value, torch.Tensor)}
+        if len(model_devices) != 1 or probe_devices != model_devices:
+            raise ValueError(
+                f"measurement model/data devices disagree: model={sorted(map(str, model_devices))}, "
+                f"data={sorted(map(str, probe_devices))}"
+            )
         self.log_steps = set(log_steps)
         self.records = []
         self.inputs = {}
@@ -115,6 +122,9 @@ class StepMeasurement:
             self.old_logits = _tensor_output(self.model(*self.probe), "model").detach().clone()
             self.model.train(training)
             return
+
+        if not self.snapshots or self.old_logits is None:
+            raise RuntimeError(f"after_step {step} has no matching before_step measurement")
 
         training = self.model.training
         self.model.eval()
@@ -186,7 +196,7 @@ def cell_key(record):
     return (
         record["task"], record["method"], record["axis"], record["value"], record["seed"],
         record["width"], record["depth"], record["steps"], record["lr"],
-        record["batch_size"], tuple(record["log_steps"]),
+        record["batch_size"], tuple(sorted(set(record["log_steps"]))),
     )
 
 

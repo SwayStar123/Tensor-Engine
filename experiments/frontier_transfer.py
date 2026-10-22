@@ -40,6 +40,7 @@ from tensor_engine.torch_optim import EngineOptimizer
 EPS = 1e-8
 WARMUP = 0.05
 SIZE_AXES = ("width", "depth", "experts")
+DEFAULT_BATCH = 16
 
 
 def engine(model: str):
@@ -172,7 +173,7 @@ def main():
     ap.add_argument("--lrs", default="-10,-9,-8,-7,-6,-5,-4")
     ap.add_argument("--seeds", default="0,1,2", help="comma list of seed values")
     ap.add_argument("--steps", type=int, default=400)
-    ap.add_argument("--batch", type=int, default=16)
+    ap.add_argument("--batch", type=int, default=DEFAULT_BATCH)
     ap.add_argument("--out", required=True)
     args = ap.parse_args()
     if args.widths is not None:
