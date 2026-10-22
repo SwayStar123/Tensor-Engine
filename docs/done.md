@@ -1,4 +1,14 @@
 # Done
+- **P0.4 attention Adam executed state (2026-10-22).** Defined the finite-width AttnNet Adam state and run for four
+  matrices plus an Adam readout, causal event-input recursion, and proved the simultaneous complete-history optimizer
+  invariants; conversion of those gradients/actions to the tagged GenX outer events remains open.
+
+- **P0.4 attention Adam outer event (2026-10-22).** Proved the exact finite-width forward and transposed actions of a
+  matrix updated by shipped Adam from arbitrary rank-S gradient histories, and proved that rank-S Adam map bounded and
+  Lipschitz for positive epsilon, plus the generic carried-EMA execution invariant for one such matrix, and the
+  injective causal numbering of its five matrix-action event families and readout; instruction inputs, execution, and
+  limit remain open.
+
 - **P0.5 mHC executed Sinkhorn bounds (2026-10-15, PR #22).** The engine carries simultaneous-axis Sinkhorn copy
   symmetry, derives and exports its inverse-composed-depth epsilon, and uses either that exponent or the
   width-constant positive-epsilon exponent in fixed-size copy propagation while rejecting conflicting consumers. Lean
