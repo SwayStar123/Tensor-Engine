@@ -677,11 +677,13 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        per-use capture is undetermined; (h) derive
        joint sign symmetry and the width-uniform lower sample-energy bound used to preserve diffuse capture through
        normalised-residual RMS rescaling from supported input and primitive laws.
-    9. **Fixed-filter and asymmetric-noise validation.** Conditional outputs are in `docs/done.md`. Open: prove the
-       stated centred response law, or derive or
-       measure stationary mean-response and integrated-covariance scalings; measure the skew statistic
-       E[d²(m − m′)]/s_B³; on GPU test the B^0.64 / B^0.28
-       signatures required by a true 0.36 batch exponent.
+    9. **Fixed-filter and asymmetric-noise validation.** The estimators have null/alternative calibration, including
+       traced-model backward for skew and stateful known-power processes for response/HAC. Open: run the four-batch,
+       three-seed skew protocol on Adam and a conditionally rendered fixed-filter normaliser; measure local response at
+       force scale D^-1/2 and integrated covariance with filter-tail sensitivity while retaining every rendered setting;
+       prove the centred response law (P0.11); on GPU test the B^0.64 / B^0.28 signatures required by a true 0.36
+       exponent. Muon and Lion remain unparameterized until a response law is stated, so no shipped fixed-filter result
+       is currently claimed.
     10. **CompleteP α = ½ comparison (partial).** Checked concrete-shape traces compare the paper's α = ½ and α = 1
         coefficients with fixed $d_\text{head}=64$, growing head count, FFN width $4N$, and executable
         $L^{-\alpha}$ residual factors. Open: lower and execute the paper's width-varying per-head ALiBi table through

@@ -4,6 +4,8 @@ Results the engine and its validation produced beyond reproducing published rule
 index of the dated entries. **The full entries are in [`findings_log.md`](findings_log.md)**, newest first and kept
 verbatim. When code, docs or todo items cite "findings <date> '<title>'", that title is listed in the index below.
 
+- [Prior CPU fixed-filter claim was not a shipped-path measurement](findings_log.md#2026-10-22--prior-cpu-fixed-filter-claim-was-not-a-shipped-path-measurement)
+- [CPU fixed filters follow the centred response signatures](findings_log.md#2026-10-22--cpu-fixed-filters-follow-the-centred-response-signatures)
 - [Same-estimator calibration leaves the Muon router contrast unresolved](findings_log.md#2026-10-22--same-estimator-calibration-leaves-the-muon-router-contrast-unresolved)
 
 - [Delta-rule capture law requires joint score/value independence](findings_log.md#2026-10-22--delta-rule-capture-law-requires-joint-scorevalue-independence)
@@ -223,7 +225,8 @@ centring alone supplies neither, and missing or incompatible matching data are u
 normaliser after a filter with $1-\mu\asymp h^\kappa$, conditional algebra gives lr
 $h^{(1+\kappa)/2}$ and coupled decay $h^{(1-\kappa)/2}$ if the conjectured response exponents hold. The product limit
 needed to select a decoupled-decay exponent over $D=B/h$ updates is open. The nonlinear
-response scaling, functional limit, and corrector remain unproved. When fixed damping dominates, its response and
+response scaling, functional limit, and corrector remain unproved; the previous CPU finite-grid claim was retracted because its construction imposed
+the reported exponents; shipped fixed-filter response and covariance remain unmeasured. When fixed damping dominates, its response and
 covariance scalings are distinct inputs to the same
 matching equations; co-scaled response data do not determine them.
 
