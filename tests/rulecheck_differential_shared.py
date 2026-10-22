@@ -635,7 +635,10 @@ def _record(args, queries: dict, variants: int = VARIANTS) -> list:
         return calls
 
     def add(fn, op, xs, dxs=(), g=None, p=None, factor=None, exact=None, a=Assumptions(), channel="shared"):
+        before = len(queries)
         (q, _), *_ = record(fn, op, xs, dxs, g, p, factor, exact, a, channel, checked=True)
+        if len(queries) == before:
+            return
         rng = random.Random(q)
         axes = _axes(op, *xs, *dxs, g, factor, exact, *((p.sigma, p.mu, p.grown) if p is not None else ()))
         for _ in range(variants):
@@ -1909,7 +1912,7 @@ def _attribute_supplemental_calls():
     return candidates, tuple(args for _, op in candidates for args in _attribute_rule_args(impl, op))
 
 
-def _build_attribute_encoding_witnesses():
+def _build_attribute_encoding_witnesses(*, refresh_reads=False):
     from tests.test_rulecheck import MODELLED_KINDS, NOT_MODELLED_UPSTREAM_ATTRIBUTES
 
     reads = {kind: set() for kind in MODELLED_KINDS}
@@ -1925,17 +1928,20 @@ def _build_attribute_encoding_witnesses():
     contexts = {}
     active_reads = [None]
     with _attribute_accesses(active_reads):
-        for args, recorded_reads in (*_attribute_corpus()[3], *((args, {}) for args in supplemental)):
+        corpus = ((args, recorded_reads, refresh_reads) for args, recorded_reads in _attribute_corpus()[3])
+        extra = ((args, {}, True) for args in supplemental)
+        for args, recorded_reads, replay in (*corpus, *extra):
             op = args[2]
             if op.kind not in reads:
                 continue
             actual_reads = {owner: set(attrs) for owner, attrs in recorded_reads.items()}
-            # Replay cached contexts so injected helper reads are discovered too (a piecewise answer raises only when
-            # it is encoded, after the rule made its reads).
-            try:
-                _call_with_attribute_reads(args, actual_reads, active_reads)
-            except _Piecewise:
-                pass
+            # Recorded corpus reads are complete. Refresh only synthetic or monkeypatched contexts; a piecewise answer
+            # raises only when encoded, after the rule made its reads.
+            if replay:
+                try:
+                    _call_with_attribute_reads(args, actual_reads, active_reads)
+                except _Piecewise:
+                    pass
             for owner, attrs in actual_reads.items():
                 for attr in attrs:
                     upstream = (op.kind, getattr(owner, "kind", None), attr)
@@ -2056,7 +2062,7 @@ def test_slots_attribute_witness_encoding(monkeypatch):
     args = next(_attribute_rule_args(impl, op))
     monkeypatch.setattr(module, "_attribute_corpus", lambda: ({}, [], None, ((args, {}),)))
     monkeypatch.setattr(module, "_attribute_supplemental_calls", lambda: ([], ()))
-    witnesses = _build_attribute_encoding_witnesses()
+    witnesses = _build_attribute_encoding_witnesses(refresh_reads=True)
     key = ("delta_rule", "slots")
     witness = witnesses[key]
     assert witness[-1] == ["q|k|v|beta|decay", "q|k|v|decay|beta"]
@@ -2106,9 +2112,9 @@ def test_attribute_witness_diagnostic_gap_is_scoped(monkeypatch, dependency):
     monkeypatch.setattr(module, "_attribute_supplemental_calls", lambda: ([], ()))
     if dependency == "upstream":
         with pytest.raises(AssertionError, match="unencoded_diagnostic"):
-            _build_attribute_encoding_witnesses()
+            _build_attribute_encoding_witnesses(refresh_reads=True)
     else:
-        witnesses = _build_attribute_encoding_witnesses()
+        witnesses = _build_attribute_encoding_witnesses(refresh_reads=True)
         if dependency == "current":
             assert witnesses[("delta_rule", "fn")][1] is op
         else:
@@ -2154,7 +2160,7 @@ def test_other_owner_helper_attribute_read_fails_encoding_coverage(monkeypatch, 
         return real(op) + stack_start(op.inputs[0]).attrs.get("helper_stack_depth", Mono())
 
     monkeypatch.setattr(depth_read, "sources", sources)
-    witnesses = _build_attribute_encoding_witnesses()
+    witnesses = _build_attribute_encoding_witnesses(refresh_reads=True)
     key = ("depth_read", "helper_stack_depth")
     assert key in witnesses
     args, owner, *_ = witnesses[key]
@@ -2259,7 +2265,7 @@ def test_finite_rank_helper_attribute_read_fails_encoding_coverage(monkeypatch, 
         return cap
 
     monkeypatch.setattr(linear, "_rank", rank)
-    witnesses = _build_attribute_encoding_witnesses()
+    witnesses = _build_attribute_encoding_witnesses(refresh_reads=True)
     key = ("linear", "helper_finite_rank")
     assert key in witnesses
     args = witnesses[key][0]
@@ -2281,7 +2287,7 @@ def test_init_only_helper_attribute_read_fails_encoding_coverage(monkeypatch, is
         return real(op, assumptions)
 
     monkeypatch.setattr(linear, "_structure", structure)
-    witnesses = _build_attribute_encoding_witnesses()
+    witnesses = _build_attribute_encoding_witnesses(refresh_reads=True)
     key = ("linear", "helper_init_structure")
     assert key in witnesses
     assert witnesses[key][0][-2].gradient_scale == "init"
@@ -2311,9 +2317,9 @@ def test_helper_only_attribute_read_fails_encoding_coverage(monkeypatch, access,
     monkeypatch.setattr(linear, "_positions", positions)
     if access == "contains":
         with pytest.raises(AssertionError, match="helper_only"):
-            _build_attribute_encoding_witnesses()
+            _build_attribute_encoding_witnesses(refresh_reads=True)
     else:
-        witnesses = _build_attribute_encoding_witnesses()
+        witnesses = _build_attribute_encoding_witnesses(refresh_reads=True)
         assert ("linear", "helper_only") in witnesses
         with pytest.raises(AssertionError, match="helper_only"):
             _assert_attribute_encoding(witnesses)
