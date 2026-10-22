@@ -9,16 +9,12 @@ For the executed map (`torch_ops.sinkhorn`: softmax + ε, a column step, iters �
 sum + ε) and any two logit matrices, log M′ − log M differs from log(softmax Z′ + ε) − log(softmax Z + ε) by a row
 constant plus a column constant, for every iteration count and every ε ≥ 0: each normalisation adds one such constant.
 So the cross-ratio oscillation of the response equals that of the logits (exactly, for ε = 0), and the 4^iters constant
-of `sinkhorn_column_defect_sensitivity` tracks only the gauge part. Consequences (`docs/research/spectral_view.md`
-§2.1): at ε = 0 the sup-norm logit Jacobian is bounded by (4 + 8/m)‖dZ‖_∞ with m the uniform entry floor, for every
-iteration count and size (Dobrushin recursion on the potentials); the forward Jacobian attains the exponent v − size on
-every direction outside row + column constants (lower bound (m/4n)·Δ(dZ)); a column-constant cotangent has exactly zero
-gradient at ε = 0 for every iteration count, and the limit map's gradient is R*(S ⊙ Π_S G). Checked at n = 8, |Z| ≤ 1:
-invariance to 1.2e-15 for iters ∈ {1, …, 200}, ε ∈ {0, 1e-6, 1e-2, 0.3}; sup Jacobian 3.49 → 3.675 and ‖dM/dZ‖₂·n
-1.82 → 1.79 flat from iters = 1 to 200. Engine exponents unchanged; the composed per-step constants of
-`sinkhorn_step_derivative` / `sinkhorn_executed` are not iteration-uniform and can be replaced. Submultiplicative
-operator-norm products do not reach the α = ½ transport or prefix bounds (the normalised-stream product is loose by
-1.5e12 at L = 256 where the actual transport is 2.8).
+of `sinkhorn_column_defect_sensitivity` tracks only the gauge part (`docs/research/spectral_view.md` §1, S1; tested in
+`tests/test_spectral_view.py`). With the executed output floor this gives an iteration-uniform lower bound on the
+forward Jacobian for every logit direction with nonzero cross-ratio oscillation at ε = 0 (S4). The iteration-uniform
+sup-norm upper bound (S2) is conditional on kernel floors for the row-normalised states; engine exponents are unchanged,
+and the composed per-step constants of `sinkhorn_step_derivative` / `sinkhorn_executed` could be replaced for ε = 0
+only after S2 and its floor bridge are formalized.
 
 ## 2026-10-22 — Same-estimator calibration leaves the Muon router contrast unresolved
 

@@ -498,9 +498,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       `docs/research/mhc_executed_sinkhorn.md`. Open:
       - an iteration-uniform logit-Jacobian: the proved column-defect sensitivity
         (`sinkhorn_column_defect_sensitivity`) carries an iters-dependent constant 4^iters. Recommended route
-        (`docs/research/spectral_view.md` §2.1): the log-response is projectively iteration-invariant (proved, every
-        ε), the ε = 0 sup bound is iteration-uniform by a Dobrushin recursion (proved), the weighted-L2 bound needs the
-        marginal-oscillation summability (H_osc); Lean targets listed there, ε > 0 sup bound conjectured;
+        (`docs/research/spectral_view.md` §1): the log-response is projectively iteration-invariant (proved, every
+        ε), the ε = 0 sup bound is iteration-uniform by a Dobrushin recursion conditional on kernel floors (F) for the
+        row-normalised states, the weighted-L2 bound needs the marginal-oscillation summability (H_osc); Lean targets
+        listed there, ε > 0 sup bound conjectured;
       - the DeepSeek P3.2 damping case now derives, but its damping step hits `ScaleTooComplex` (33 > 32 monomials in
         `route.delta` via `_product_delta`); `tests/test_damping_regime.py` pins it;
       - ops without a centered-backward rule bound centered gradients by the whole gradient (`rope`, attention, ...):
@@ -593,10 +594,11 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        external/2026-10-16b). Resolve the reads left `unknown`: the four mHC Sinkhorn reads per
        DeepSeek V4 / V4.1 replica (PR #22: the copy-deviation envelope is Θ(1), no attained contribution) need an
        attained lower bound on the Sinkhorn logit-Jacobian to become nondegenerate (or a proof they vanish). Spectral
-       route (`docs/research/spectral_view.md` §2.1, Corollary S4): the forward Jacobian attains v − size on every
-       logit direction outside row + column constants, iteration-uniformly, and the ε = 0 limit map's gradient is
-       R*(S ⊙ Π_S G), zero iff the cotangent's S-projection out of those constants vanishes; so the four reads are
-       decided by their downstream cotangents (a graph computation), not by the Sinkhorn map.
+       route (`docs/research/spectral_view.md` §1, S4): at ε = 0 the forward Jacobian attains v − size on every
+       logit direction with nonzero cross-ratio oscillation, iteration-uniformly (the finite map's kernel is not the
+       row + column constants); the K → ∞, ε = 0 limit map's gradient is R*(S ⊙ Π_S G), zero for cotangents in the
+       row + column constants; so the limit reads are decided by their downstream cotangents (a graph computation),
+       the finite-iteration reads additionally by the row-defect terms.
     2. **Conformance on the user's module: done.** See `docs/done.md`; fused attention intermediates remain
        unobservable, while depth is numerically covered by an observable residual stack.
     3. **Frontend reach.** The community-model corpus records trace outcomes.
