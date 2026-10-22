@@ -287,6 +287,20 @@ def test_the_block_algebra_of_the_uses_equals_the_explicit_matrices():
     assert coh.shared == pytest.approx(max(k * float(np.trace(sm @ sm)) / float(np.trace(sm)) ** 2, 1.0), rel=1e-10)
 
 
+def test_composed_loss_jacobian_kernel_uses_the_source_axis():
+    """A transported signal kernel G is composed with the source-input kernel S and iid Jacobian kernel M directly."""
+    from tensor_engine.use_kernels import Uses, coherence, equicorrelated
+    batch, t = 2, 3
+    s = Uses(equicorrelated(t, 0.2), 0.1)
+    g = Uses(equicorrelated(t, 0.45), 0.15)
+    m = Uses(equicorrelated(t, 0.1), 0.05)
+    S, G, M = _full(s, batch), _full(g, batch), _full(m, batch)
+    result = coherence(s, g, batch, mixing=m, composed=True)
+    k = batch * t
+    expected = k * np.trace(S @ G @ S @ M) / np.trace(S @ G) ** 2
+    assert result.shared == pytest.approx(max(float(expected), 1.0), rel=1e-10)
+
+
 def test_uncorrelated_uses_have_no_coherence():
     from tensor_engine.use_kernels import Uses, coherence, equicorrelated
     u = Uses(equicorrelated(4, 0.0), 0.0)
