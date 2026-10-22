@@ -97,6 +97,16 @@ def rms(x) -> float:
     return x.double().pow(2).mean().sqrt().item()
 
 
+def innovation_ratio(gradient, retained) -> float:
+    """RMS fraction orthogonal to the retained gradient; zero under the proportional-history null."""
+    gradient, retained = gradient.double().flatten(), retained.double().flatten()
+    energy = retained.square().sum()
+    if energy == 0:
+        raise ValueError("innovation ratio needs a nonzero retained gradient")
+    innovation = gradient - gradient.dot(retained) / energy * retained
+    return (innovation.norm() / gradient.norm()).item() if gradient.norm() else 0.0
+
+
 def run(case, d, rules, opt, r, seed, steps, lr, eps):
     """Per step k = 1 .. steps: per followed parameter (summed over layers by RMS) its stored gradient g_k, g_k - g_1,
     sqrt(v_hat) / eps (Adam state) and update; per followed tensor its change since init after k updates."""
@@ -123,12 +133,12 @@ def run(case, d, rules, opt, r, seed, steps, lr, eps):
         for p, ks in keys.items():
             g = torch.cat([model.params[key].grad.flatten() for key in ks])
             first.setdefault(p, g)
-            state = [opt_t.state[model.params[key]] for key in ks]
-            ratio = (torch.cat([(s["v"] / (1 - 0.99 ** k)).sqrt().flatten() / group[id(model.params[key])]["eps"]
-                                for s, key in zip(state, ks)]) if all("v" in s for s in state) else None)
+            histories = {tuple(group[id(model.params[key])]["damping_history"]) for key in ks
+                         if "damping_history" in group[id(model.params[key])]}
+            ratio = histories.pop()[-1] if len(histories) == 1 else None
             out[f"g:{p}"].append(rms(g))
             out[f"dg:{p}"].append(rms(g - first[p]))
-            out[f"ratio:{p}"].append(float("nan") if ratio is None else rms(ratio))
+            out[f"ratio:{p}"].append(float("nan") if ratio is None else ratio)
             out[f"u:{p}"].append(rms(torch.cat([(model.params[key] - before[key]).flatten() for key in ks])))
         if tensors:
             _, rec = model(tokens, record=True)

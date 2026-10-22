@@ -1,0 +1,27 @@
+# Damping-history preregistration — 2026-10-22
+
+No run using the shipped damping-history statistic had been made when this file was written. All outcomes below will be
+reported, including failures.
+
+**Statistic and boundary.** For every executed Adam parameter group and step, use the shipped
+`EngineOptimizer` statistic
+
+\[R_t = \sqrt{|G|^{-1}\sum_{i\in G}\hat v_{t,i}}/\epsilon_G.\]
+
+Here `G` is the set of entries in the group, `v_hat` is Adam's bias-corrected second moment, and `epsilon_G` is that
+group's executed damping. The algebraic crossover is `R_t = 1`: call a group epsilon-dominant only when `R_t < 1`,
+and gradient-dominant only when `R_t > 1`; equality is the boundary, not evidence for either regime. This threshold is
+fixed by the two terms in Adam's denominator, not fitted from a run.
+
+**Prospective runs.** Run `experiments.damping_regime` for `attention`, tied `qk_norm`, and `qk_norm_untied` at width
+ratios 1, 2, 4, 8, 16, 32, 64, steps 1--10, seeds 0--9, Adam base learning rate 0.02 and base epsilon 1. Run
+`experiments.unit_scores_widths --opt adam` with the same ratios, steps 1--4, seeds 0--9 and base epsilon 1. These are
+confirmatory only for the regime classification above; width slopes remain descriptive because no power or
+finite-width tolerance is preregistered.
+
+**Built-gradient diagnostic.** At each later gradient `g_t`, report
+`||g_t - <g_t,g_1> g_1 / ||g_1||^2|| / ||g_t||`. Its proportional-history null is exactly zero. Calibrate the numerical
+threshold before inspecting trained runs by repeating the computation on scalar multiples of stored `g_1` in the same
+dtype and shapes; use the maximum null value plus eight floating-point ulps. This statistic detects a direction outside
+the retained-gradient span; it does not identify all built terms, since a built term parallel to `g_1` remains in the
+null.

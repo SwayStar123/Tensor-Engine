@@ -16,6 +16,17 @@ from tensor_engine.exponents import Mono
 RS = np.array([1.0, 2.0, 4.0])
 
 
+def test_innovation_ratio_has_a_proportional_null_and_detects_a_built_direction():
+    retained = torch.tensor([1.0, -2.0, 3.0])
+    assert damping_regime.innovation_ratio(4 * retained, retained) == pytest.approx(0.0, abs=1e-14)
+    assert damping_regime.innovation_ratio(4 * retained + torch.tensor([2.0, 1.0, 0.0]), retained) > 0.1
+
+
+def test_innovation_ratio_rejects_a_zero_retained_gradient():
+    with pytest.raises(ValueError, match="nonzero retained gradient"):
+        damping_regime.innovation_ratio(torch.ones(3), torch.zeros(3))
+
+
 def _runs(**series):
     return {r: [{key: [coefficient * r ** exponent for coefficient, exponent in values]
                  for key, values in series.items()}]

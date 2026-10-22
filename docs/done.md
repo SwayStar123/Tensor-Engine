@@ -1,4 +1,9 @@
 # Done
+- **P0.5 damping observability (2026-10-22).** The shipped optimizer records each Adam group's per-step
+  `sqrt(mean(v_hat)) / eps`; retained lower-order gradients use the transform's damped homogeneity, including
+  `unit_scores`. Prospective regime criteria and an orthogonal-innovation statistic with its proportional null are
+  preregistered; no confirmatory run was made.
+
 - **P0.5 mHC executed Sinkhorn bounds (2026-10-15, PR #22).** The engine carries simultaneous-axis Sinkhorn copy
   symmetry, derives and exports its inverse-composed-depth epsilon, and uses either that exponent or the
   width-constant positive-epsilon exponent in fixed-size copy propagation while rejecting conflicting consumers. Lean

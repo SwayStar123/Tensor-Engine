@@ -544,6 +544,7 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
                     name = group.get("name", "<unnamed>")
                     raise RuntimeError(f"parameter group {name!r}: sparse gradients have no EngineOptimizer update rule")
         for group in self.param_groups:
+            stepped = []
             for p in group["params"]:
                 if p.grad is None:
                     continue
@@ -552,13 +553,36 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
                 members, rows = self._members(group, p)
                 if group.get("group_ndim", 0) == 0 and "member_shape" not in group:
                     self._step_matrix(group, p.view(rows, -1), p.grad, self.state[p])
+                    stepped.append(self.state[p])
                     continue
                 views, grads = p.view(members, rows, -1), p.grad.reshape(members, rows, -1)
                 states = self.state[p].setdefault("members", [{} for _ in range(members)])
                 for matrix, grad, state in zip(views, grads, states):
                     self._step_matrix(group, matrix, grad, state)
+                    stepped.append(state)
+            self._record_damping(group, stepped)
         if self.score_clip is not None:
             self.score_clip.apply(self)
+
+    @staticmethod
+    def _record_damping(group, states) -> None:
+        """Record RMS ``sqrt(v_hat) / eps`` after each executed Adam group step."""
+        transform = group["transform"]
+        if not isinstance(transform, Elementwise) or not transform.damped or transform.power != 1:
+            return
+        active = [state for state in states if "v" in state]
+        if not active:
+            group.setdefault("damping_history", []).append(None)
+            return
+        step = active[0]["t"]
+        if any(state["t"] != step for state in active):
+            raise RuntimeError(f"Adam parameter group {group.get('name', '<unnamed>')!r} has inconsistent steps")
+        beta2 = group["betas"][1]
+        mean_v_hat = sum(state["v"].double().sum().item() for state in active)
+        entries = sum(state["v"].numel() for state in active)
+        root_rms = math.sqrt(mean_v_hat / entries / (1 - beta2 ** step))
+        ratio = root_rms / group["eps"] if group["eps"] else math.inf
+        group.setdefault("damping_history", []).append(ratio)
 
     def _step_matrix(self, group, matrix: torch.Tensor, grad: torch.Tensor, state: dict) -> None:
         """One step of one matrix (a (rows, cols) view of the parameter or of one member of a stack)."""

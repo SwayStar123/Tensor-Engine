@@ -3,6 +3,16 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-22 — Damping history separates the executed regime from gradient motion
+
+`EngineOptimizer` now records the group RMS of Adam's bias-corrected second-moment root divided by the executed epsilon.
+The prospective crossover is exactly one; no new confirmatory measurement was run. The orthogonal innovation of a later
+gradient relative to its initial gradient has an exact proportional-history null and isolates a new direction after the
+retained term moves, but cannot see a parallel built term. Structural inspection of the tied `k_norm` case shows that
+its shared gain aggregates head contributions before Adam; the existing INIT exponent records their scale but does not
+identify their finite-width covariance. Thus the ten-seed r^-0.35 +- 0.06 result remains descriptive and unexplained,
+not an engine correction.
+
 ## 2026-10-16 — mHC Sinkhorn reads are unknown under the copy-deviation rules
 
 With the mixing contracting the streams' deviation, the mixing-logit gate and bias carry no depth exponent, so the

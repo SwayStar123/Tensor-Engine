@@ -412,3 +412,23 @@ def test_manifold_enums_are_serialized_as_plain_strings_for_weights_only_load():
     saved_group = restored["param_groups"][0]
     assert type(saved_group["per"]) is str and type(saved_group["step"]) is str
     assert (saved_group["per"], saved_group["step"]) == ("row", "normalized")
+
+
+def test_adam_groups_record_bias_corrected_second_moment_over_epsilon():
+    first = torch.nn.Parameter(torch.zeros(2))
+    second = torch.nn.Parameter(torch.zeros(2))
+    optimizer = EngineOptimizer([{"params": [first, second], "lr": 0.1, "eps": 2.0,
+                                  "direction": "adam", "name": "pair"}], betas=(0.5, 0.75))
+    gradients = ((torch.tensor([3.0, 4.0]), torch.tensor([0.0, 12.0])),
+                 (torch.tensor([1.0, 2.0]), torch.tensor([8.0, 4.0])))
+    expected = []
+    moment = [torch.zeros(2), torch.zeros(2)]
+    for step, pair in enumerate(gradients, 1):
+        for parameter, gradient in zip((first, second), pair):
+            parameter.grad = gradient
+        optimizer.step()
+        moment = [0.75 * old + 0.25 * gradient.square() for old, gradient in zip(moment, pair)]
+        v_hat = torch.cat(moment) / (1 - 0.75 ** step)
+        expected.append(v_hat.mean().sqrt().item() / 2.0)
+
+    assert optimizer.param_groups[0]["damping_history"] == pytest.approx(expected)
