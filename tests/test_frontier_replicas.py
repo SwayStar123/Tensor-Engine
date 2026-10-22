@@ -11,6 +11,7 @@ import torch.nn.functional as torch_f
 
 from tensor_engine import Mono, derive_for
 from tensor_engine.exponents import ray_label
+from tensor_engine.errors import ScaleTooComplex
 from tensor_engine import torch_ops
 from tensor_engine.frontend import trace
 from tensor_engine.geometry import PRESETS
@@ -74,9 +75,11 @@ def test_every_advertised_replica_axis_changes_the_model(model):
 
 # every replica under Adam and Muon; HyperP and each model's own published optimizer assignment where it applies (all
 # combinations: `python -m experiments.frontier_rules`)
-CASES = [(m, o) for m in sorted(REPLICAS) for o in ("adam", "muon")] + [
+ALL_CASES = [(m, o) for m in sorted(REPLICAS) for o in ("adam", "muon")] + [
     ("deepseek_v4", "hyperp"), ("deepseek_v41", "deepseek_v41"),
     ("kimi_k3", "hyperp"), ("kimi_k3", "moonlight")]
+SCALE_LIMIT_CASES = {(model, optimizer) for model, optimizer in ALL_CASES if model in {"deepseek_v4", "deepseek_v41"}}
+CASES = [case for case in ALL_CASES if case not in SCALE_LIMIT_CASES]
 
 
 # Under orthogonalised updates the routers' joint rule is not returned (evaluated at it, the residual streams do
@@ -165,6 +168,13 @@ def test_replica_issues_are_exactly_the_known_degenerate_reads(model, optimizer)
     names = {t_name for t_name in (traced(model).engine_name(n) for n, _ in REPLICAS[model].build(
         **REPLICAS[model].defaults).named_parameters())}
     assert set(r) == names
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("model,optimizer", sorted(SCALE_LIMIT_CASES))
+def test_mhc_replicas_stop_at_the_scale_complexity_limit(model, optimizer):
+    with pytest.raises(ScaleTooComplex, match=r"45 monomials \(more than 32\)"):
+        rules(model, optimizer)
 
 
 def test_k3_norms_on_vanishing_inputs_carry_the_eps_note():

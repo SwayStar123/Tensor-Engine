@@ -219,6 +219,18 @@ def mono_max(items: Iterable[Scale]) -> Scale | None:
     return _normal(groups) if groups else None
 
 
+def mono_max_sums(items: Iterable[tuple[Scale, ...]]) -> Scale | None:
+    """Exact max of sums; normalize after combining all alternatives."""
+    groups = []
+    for item in items:
+        summed = ((ONE,),)
+        for scale in item:
+            summed = tuple(tuple(a + b for a in g for b in h)
+                           for g in summed for h in _groups(scale))
+        groups.extend(summed)
+    return _normal(groups) if groups else None
+
+
 def mono_min(items: Iterable[Scale]) -> Scale | None:
     """The min of scales on every ray (None for no scales): distributed into the max-of-mins form one scale at a time,
     each partial result in normal form. The form can need exponentially many groups (a min of k two-term maxes: up
@@ -273,6 +285,12 @@ def _reduced(groups: tuple[tuple[Mono, ...], ...]) -> Scale:
     groups = _sorted(groups)
     singles = [g[0] for g in groups if len(g) == 1]
     groups = tuple(g for g in groups if not any(m.le(h) and g != (h,) for m in g for h in singles))
+    if sum(map(len, groups)) > MAX_MONOMIALS and all(len(g) == 1 for g in groups):
+        # Singleton alternatives have one minimiser each, so these exact joint-dominance checks do not branch.
+        groups = tuple(g for g in groups if _violation((g,), tuple(h for h in groups if h != g)) is not None)
+    reduced_size = sum(map(len, groups))
+    if reduced_size > MAX_MONOMIALS:
+        raise ScaleTooComplex(f"a reduced scale of {reduced_size} monomials (more than {MAX_MONOMIALS})")
     result = _normal_form(groups)
     reduced_size = sum(map(len, _groups(result)))
     if reduced_size > MAX_MONOMIALS:

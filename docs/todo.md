@@ -487,8 +487,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       `docs/research/mhc_executed_sinkhorn.md`. Open:
       - an iteration-uniform logit-Jacobian: the proved column-defect sensitivity
         (`sinkhorn_column_defect_sensitivity`) carries an iters-dependent constant 4^iters;
-      - the DeepSeek P3.2 damping case now derives, but its damping step hits `ScaleTooComplex` (33 > 32 monomials in
-        `route.delta` via `_product_delta`); `tests/test_damping_regime.py` pins it;
+      - the DeepSeek P3.2 damping derivation hits `ScaleTooComplex`: cheap exact reductions leave 45 monomials in the
+        built-change product (unrestricted normalization previously found 33, still above the 32 cap, but was too
+        slow); the registered regression pins the bounded failure;
       - ops without a centered-backward rule bound centered gradients by the whole gradient (`rope`, attention, ...):
         derive their own rules where the copies' symmetry tightens them;
       - copy onset: the onset analysis (`copies.onset`, `Transform.copy_power`) was removed until a derived result

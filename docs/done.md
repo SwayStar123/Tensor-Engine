@@ -1,4 +1,7 @@
 # Done
+- **P0.9 bounded product-envelope pruning (2026-10-22).** Bilinear changes combine alternatives before exact cheap
+  reductions; oversized singleton frontiers get nonbranching whole-cone dominance checks, then enforce the guard.
+
 - **P0.10.10 concrete CompleteP comparison (2026-10-22).** Checked concrete-shape traces compare α = ½ and α = 1
   coefficients with fixed $d_\text{head}=64$, growing head count, FFN width $4N$, and executable $L^{-\alpha}$
   residual factors; lowering the width-varying per-head ALiBi table remains open.

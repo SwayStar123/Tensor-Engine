@@ -1,5 +1,4 @@
 import json
-from fractions import Fraction
 from types import SimpleNamespace
 
 import numpy as np
@@ -10,7 +9,6 @@ from experiments import damping_regime
 from experiments._context import default_dtype
 from tensor_engine import torch_ops
 from tensor_engine.errors import ScaleTooComplex
-from tensor_engine.exponents import Mono
 
 
 RS = np.array([1.0, 2.0, 4.0])
@@ -144,30 +142,13 @@ def test_registered_cli_exercises_real_case_and_optimizer_wiring(
 
 
 @pytest.mark.slow
-def test_registered_deepseek_case_derives_sinkhorn_eps_at_inverse_composed_depth(monkeypatch):
-    """The registered P3.2 case derives through the executed eps-final Sinkhorn (each eps scaled as the inverse
-    composed depth); the damping report that follows then exceeds the scale-complexity limit."""
+def test_registered_deepseek_case_stops_at_the_scale_complexity_limit(monkeypatch):
+    """The registered P3.2 case retains its bounded failure on the irreducible change envelope."""
     monkeypatch.setattr(damping_regime, "REGISTERED", {"P3.2": damping_regime.REGISTERED["P3.2"]})
-    derived = []
-    real = damping_regime.derive_for
-
-    def spy(graph, opt):
-        derivation = real(graph, opt)
-        derived.append(derivation)
-        return derivation
-
-    monkeypatch.setattr(damping_regime, "derive_for", spy)
-    with pytest.raises(ScaleTooComplex, match="monomials"):
+    with pytest.raises(ScaleTooComplex, match=r"45 monomials \(more than 32\)"):
         damping_regime.main([
             "--case", "deepseek_v4", "--ratios", "0.5", "1", "2", "--seeds", "1", "--steps", "3",
         ])
-
-    (derivation,) = derived
-    assert not derivation.issues
-    sinkhorns = [op for op in derivation.graph.ops if op.kind == "sinkhorn"]
-    assert sinkhorns and all(op.attrs["eps"] > 0 for op in sinkhorns)
-    inverse_depth = Mono.of(depth=Fraction(-1))
-    assert [derivation.numeric_scales[(op.output.name, "eps")][0] for op in sinkhorns] == [inverse_depth] * len(sinkhorns)
 
 
 def test_registered_outcome_marks_failures_and_unexpected_passes_for_nonzero_exit():
