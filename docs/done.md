@@ -1,4 +1,7 @@
 # Done
+- **P0.3 smooth-shift Adam expectation (2026-10-22).** `shift_adam_expectation` integrates the pointwise Adam Taylor
+  bound on the independent Gaussian product law and uses `E|F'| >= E[F'^2] / B`; monotone shift and non-vacuity remain open.
+
 - **P0.3 smooth-shift SGD expectation (2026-10-22).** `shift_sgd_expectation` integrates the pointwise SGD Taylor
   bound on the independent Gaussian product law, proves every term integrable, factorises both moments, and substitutes
   the exact second and absolute-third Gaussian moments; Adam, monotone shift, and non-vacuity remain open.

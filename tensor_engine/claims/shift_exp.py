@@ -61,6 +61,30 @@ SHIFT_SGD_EXPECTATION = Claim(
 """,
 )
 
-CLAIMS = (SHIFT_ACTIVATION_LIPSCHITZ, SHIFT_GAUSSIAN_MOMENTS, SHIFT_SGD_EXPECTATION)
+SHIFT_ADAM_EXPECTATION = Claim(
+    name="shift_adam_expectation",
+    used_by="smooth-shift Adam coefficient certificates",
+    statement=("For independent s ~ N(0,v) and u ~ N(0,tau^2), a differentiable F with measurable, bounded, "
+               "S2-Lipschitz derivative satisfies the Adam Taylor expectation bound with the exact Gaussian "
+               "absolute moment and E|F'| bounded below by E[F'^2]/B. Every integrated term is integrable."),
+    terms=(),
+    lean_identity="""
+∀ (F F' : ℝ → ℝ) (S2 B k η ε : ℝ),
+  (∀ x, HasDerivAt F (F' x) x) →
+  (∀ x y, |F' x - F' y| ≤ S2 * |x - y|) →
+  Measurable F' → (∀ x, |F' x| ≤ B) → 0 < B →
+  0 ≤ k → 0 ≤ η → 0 ≤ ε →
+  ∀ (v τ : NNReal), τ ≠ 0 →
+    η * (k * (Real.sqrt (2 / Real.pi) * τ) *
+        ((∫ s, F' s ^ 2 ∂(ProbabilityTheory.gaussianReal 0 v)) / B - S2 * k * η / 2) - ε) ≤
+      -(∫ z : ℝ × ℝ, z.2 *
+        (F (z.1 - k * η * ((k * F' z.1 * z.2) / (|k * F' z.1 * z.2| + ε))) - F z.1)
+        ∂((ProbabilityTheory.gaussianReal 0 v).prod
+          (ProbabilityTheory.gaussianReal 0 (τ ^ 2))))
+""",
+)
+
+CLAIMS = (SHIFT_ACTIVATION_LIPSCHITZ, SHIFT_GAUSSIAN_MOMENTS, SHIFT_SGD_EXPECTATION,
+          SHIFT_ADAM_EXPECTATION)
 EXTRA_THEOREMS: tuple[str, ...] = ()
 __all__ = claim_exports(globals())

@@ -17,4 +17,8 @@ theorem shift_sgd_expectation_identity_holds : shift_sgd_expectation_identity :=
   intro F F' S2 B c hF hL hm hB hc v τ hτ
   exact ShiftExp.sgd_shift_expectation hF hL hm hB hc v τ hτ
 
+theorem shift_adam_expectation_identity_holds : shift_adam_expectation_identity := by
+  intro F F' S2 B k η ε hF hL hm hB hBpos hk hη hε v τ hτ
+  exact ShiftExp.adam_shift_expectation hF hL hm hB hBpos k η ε hk hη hε v τ hτ
+
 end TensorEngine
