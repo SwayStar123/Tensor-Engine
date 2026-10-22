@@ -31,8 +31,8 @@ from __future__ import annotations
 import math
 
 from .. import provenance, rules
-from ..assumptions import Coherence, GradientScale, Stated
-from ..capture import Law
+from ..assumptions import Coherence, GradientScale, JOINT_CAPTURE_INDEPENDENCE, JointLaw, Stated
+from ..capture import Law, averaged
 from ..claims import (ROUTE_BACKWARD_VALUES, ROUTE_FORWARD, ROUTE_NORMALIZER, ROUTE_WEIGHT_CHANGE, SPARSE_RMS)
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Dim, Graph, Tensor
@@ -105,8 +105,15 @@ class Route(Primitive):
                          normalize=normalize, factor=scale, base_scale=base_scale, free_axes=free_axes)
 
     def capture_law(self, op, laws, scales):
-        # The scores may depend on the values, so selection can turn even a symmetric value law into a mean.
-        return Law.UNKNOWN
+        if scales.assumptions.capture_joint_law is JointLaw.UNKNOWN:
+            return Law.UNKNOWN
+        return averaged(laws[1])
+
+    def capture_inputs(self, op, laws, scales):
+        return (1,)
+
+    def capture_stated(self, op, laws, scales):
+        return (JOINT_CAPTURE_INDEPENDENCE,) if self.capture_law(op, laws, scales) is not Law.UNKNOWN else ()
 
     # ----- theory --------------------------------------------------------------------------------------------------
     def weights(self, op, score):

@@ -1,6 +1,25 @@
 # Done
 - **P0.7.3 shared-weight diagnostic (2026-10-15).** Shared dense and lookup uses report joint and per-use P_eff with a
   gradient-energy decomposition including κ_G, checked against autograd and a dense one-hot oracle.
+- **P0.10.8 capture laws and routed expert probes (2026-10-22).** Capture propagation now follows Sinkhorn and
+  key-mask execution and conditionally follows delta-rule reads, routing, learned pooling and products under one
+  explicit joint-independence law. Muon capture probes measure each expert only on its executed routed tokens.
+
+- **P0.10.10 concrete CompleteP comparison (2026-10-22).** Checked concrete-shape traces compare α = ½ and α = 1
+  coefficients with fixed $d_\text{head}=64$, growing head count, FFN width $4N$, and executable $L^{-\alpha}$
+  residual factors; lowering the width-varying per-head ALiBi table remains open.
+
+- **P0.10.1(e) router-gradient measurement (2026-10-22).** The traced `EngineOptimizer` joint ray has a
+  same-estimator shuffled-coordinate calibration and an aligned control that fires; Adam is consistent with the null,
+  while Muon is unresolved at the empirical interval boundary.
+
+- **P0.9 UD9 shared TinyStories loader (2026-10-22).** TinyStories experiments share shard discovery, byte loading and
+  contiguous splits; NumPy consumers share seeded window sampling, while the distinct torch protocol is preserved.
+  CPU equivalence tests cover both sampling protocols.
+
+- **TP represented-prefix truncation (2026-10-22).** Relative n^-1/2 CLT truncations retain every larger represented
+  correction, and optimizer transforms preserve the shift provenance they consume; unrepresented terms remain open.
+
 - **P0.5 mHC executed Sinkhorn bounds (2026-10-15, PR #22).** The engine carries simultaneous-axis Sinkhorn copy
   symmetry, derives and exports its inverse-composed-depth epsilon, and uses either that exponent or the
   width-constant positive-epsilon exponent in fixed-size copy propagation while rejecting conflicting consumers. Lean
