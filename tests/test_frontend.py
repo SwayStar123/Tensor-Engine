@@ -1448,7 +1448,7 @@ def test_parameter_map_changes_predicted_gain_value_and_gradient_law(caller_mode
     reference = effective.square()
     with caller_mode():
         assert Gain().predict(op, [(1.0, 0.0)], ctx)[0] == reference.item()
-    sc = SimpleNamespace(ctx=ctx, uses=lambda operation: 1.0, pair_correlation=lambda x: 0.0,
+    sc = SimpleNamespace(ctx=ctx, uses=lambda operation, x=None: 1.0, pair_correlation=lambda x: 0.0,
                          coherence=lambda x, g: None)
     with caller_mode():
         law = Gain().first_step(op, [Stat(1.0)], (reference.item(), 0.0), sc).gradient(Stat(1.0))
@@ -1480,7 +1480,7 @@ def test_tensor_parameter_map_prediction_and_gradient_match_model():
     output = model(x)
     predicted = Gain().predict(op, [(1.0, 0.0)], ctx)
     assert predicted[0] == pytest.approx(output.square().mean().sqrt().item())
-    sc = SimpleNamespace(ctx=ctx, uses=lambda operation: 1.0, pair_correlation=lambda x: 0.0,
+    sc = SimpleNamespace(ctx=ctx, uses=lambda operation, x=None: 1.0, pair_correlation=lambda x: 0.0,
                          coherence=lambda x, g: None)
     rule = Gain().first_step(op, [Stat(1.0)], predicted, sc)
     law = rule.gradient(Stat(1.0))
@@ -1512,7 +1512,7 @@ def test_mapped_norm_and_default_epsilon_use_execution_initialization_and_dtype(
     expected = 1e-5 / (1e-10 + torch.finfo(torch.float64).eps) ** 0.5
     with caller_mode():
         assert Norm().predict(op, [(1e-5, 0.0)], ctx)[0] == pytest.approx(9 * expected)
-    sc = SimpleNamespace(ctx=ctx, uses=lambda operation: 1.0, pair_correlation=lambda x: 0.0,
+    sc = SimpleNamespace(ctx=ctx, uses=lambda operation, x=None: 1.0, pair_correlation=lambda x: 0.0,
                          coherence=lambda x, g: None)
     with caller_mode():
         law = Norm().first_step(op, [Stat(1e-5)], (9 * expected, 0.0), sc).gradient(Stat(1.0))
@@ -2500,14 +2500,15 @@ def test_rectangular_causal_attention_executes_with_shared_scaling_law(route):
 
 @pytest.mark.parametrize("route", CAUSAL_ROUTES)
 @pytest.mark.parametrize("case", ["more_queries_shared_law", "queries_le_keys_independent_laws"])
-def test_causal_attention_rejects_saturated_or_independently_scaled_rows(route, case):
+def test_causal_attention_traces_saturated_and_independently_scaled_rows(route, case):
     if case == "more_queries_shared_law":
         build, axes = lambda width, length: CausalRoute(route, width, 5 * length, 3 * length), {"length": (1, 2)}  # noqa: E731
     else:
         build, axes = lambda width, query, key: CausalRoute(route, width, query, key), {"query": (3, 6), "key": (10, 20)}  # noqa: E731
-    with pytest.raises(FrontendError, match=re.escape(CAUSAL_ROWS)):
-        trace(build, _causal_example, widths=None, axes={"width": (8, 16), **axes},
-              layouts={"query": "BTF", "memory": "BTF"})
+    traced = trace(build, _causal_example, widths=None, axes={"width": (8, 16), **axes},
+                   layouts={"query": "BTF", "memory": "BTF"})
+    softmax = next(op for op in traced.graph.ops if op.kind == "softmax")
+    assert softmax.attrs["mask"] == "causal"
 
 
 class ProjectedCausal(nn.Module):
@@ -2536,15 +2537,12 @@ def _projected_causal_model(query, key):
     return GraphModel(traced.graph, derivation, parameterize(derivation, ADAM), shape)
 
 
-def test_rectangular_causal_attention_first_step_is_rejected_precisely():
+@pytest.mark.parametrize("queries,keys", [(3, 5), (5, 3)])
+def test_rectangular_causal_attention_first_step_rejects_missing_source_covariance(queries, keys):
     from tensor_engine.step_constants import step_constants
 
-    model_of = _projected_causal_model
-
-    assert step_constants(model_of(3, 3), ADAM, batch=2, seq_len=3).params
-    with pytest.raises(NotImplementedError, match=r"first-step constants of rectangular causal attention "
-                                                  r"\(keys beyond the queries\) are not derived"):
-        step_constants(model_of(3, 5), ADAM, batch=2, seq_len=3)
+    with pytest.raises(NotImplementedError, match="cross-position between-sequence covariance"):
+        step_constants(_projected_causal_model(queries, keys), ADAM, batch=2, seq_len=queries)
 
 
 def test_causal_cross_attention_prediction_ignores_keys_beyond_the_queries():
@@ -2578,10 +2576,14 @@ def _window_trace(build, axes):
                  layouts={"query": "BTF", "memory": "BTF"})
 
 
-def test_window_attention_rejects_more_queries_than_keys():
-    # 5 queries vs 4 keys: a milder overshoot than the NaN-producing one, whose visible counts would be wrong
-    with pytest.raises(FrontendError, match=re.escape("sliding-window attention needs queries <= keys")):
+def test_window_attention_rejects_an_empty_row_in_a_later_build():
+    with pytest.raises(FrontendError, match="query row 9 with no visible source key"):
         _window_trace(lambda width, length: WindowRoute(width, 5 * length, 4 * length), {"length": (1, 2)})
+
+
+def test_window_attention_rejects_an_empty_late_query_row():
+    with pytest.raises(FrontendError, match="query row 5 with no visible source key"):
+        _window_trace(lambda width, length: WindowRoute(width, 6 * length, 4 * length), {"length": (1, 2)})
 
 
 def test_window_attention_rejects_a_fixed_key_extent_under_growing_queries():
@@ -6344,7 +6346,7 @@ def test_traced_input_extents_reach_attention_predictions_and_first_step():
     traced, model = model_of(False, 3, 3)
     assert step_constants(model, ADAM, batch=2, seq_len=3).params
     traced, model = model_of(False, 3, 5)
-    with pytest.raises(ValueError, match="use correlation has shape"):
+    with pytest.raises(NotImplementedError, match="source-key query mass|loss/Jacobian covariance"):
         step_constants(model, ADAM, batch=2, seq_len=3)
 
 
@@ -6367,8 +6369,8 @@ def test_window_attention_scores_keep_the_stored_key_count():
                    layouts={name: "BTF" for name in ("q", "k", "v")})
     ops = {op.kind: op for op in traced.graph.ops}
     assert evaluate_position_count(ops["contract"].attrs["position_count"], 3, traced.graph.position_extents) == 5
-    assert "position_count" not in ops["softmax"].attrs
-    assert "position_count" not in ops["attend"].attrs
+    assert evaluate_position_count(ops["softmax"].attrs["position_count"], 3, traced.graph.position_extents) == 5
+    assert evaluate_position_count(ops["attend"].attrs["position_count"], 3, traced.graph.position_extents) == 5
     assert ops["keymask"].attrs["count"] == 2
 
 
@@ -6404,6 +6406,33 @@ def test_chained_matmul_cross_attention_keeps_query_lineage_and_source_key_count
     assert len(attention_ops) == 6
     assert [evaluate_position_count(op.attrs["position_count"], 5, traced.graph.position_extents)
             for op in attention_ops] == [3] * 6
+
+
+def test_shared_key_projection_merge_keeps_unequal_source_extent():
+    from tensor_engine.step_constants import step_constants
+    from tensor_engine.torch_model import GraphModel, Shape
+
+    class Attention(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.q = nn.Linear(width, width, bias=False)
+            self.k = nn.Linear(width, width, bias=False)
+            self.head = nn.Linear(width, 5, bias=False)
+
+        def forward(self, x, source):
+            key = self.k(source).transpose(-2, -1)
+            first = torch.softmax(self.q(x) @ key, dim=-1) @ source
+            return self.head(torch.softmax(first @ key, dim=-1) @ source)
+
+    traced = trace(Attention, lambda model: (torch.randn(2, 5, model.q.in_features),
+                                             torch.randn(2, 3, model.q.in_features)),
+                   (8, 16), {"x": "BTF", "source": "BTF"})
+    derivation = derive_for(traced.graph, ADAM)
+    model = GraphModel(traced.graph, derivation, parameterize(derivation, ADAM),
+                       Shape(traced.base_sizes, traced.ratios(8), {}))
+    with pytest.raises(NotImplementedError,
+                       match="3-position source axis needs .* transported from 5 query positions"):
+        step_constants(model, ADAM, batch=2, seq_len=5)
 
 
 def test_attend_first_step_value_gradient_correlation_is_over_the_keys():
