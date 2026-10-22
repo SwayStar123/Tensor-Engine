@@ -3,6 +3,11 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-22 — Smooth-map VJPs explicitly reject windows requiring degree above eight
+
+The general pullback still enumerates Taylor combinations and is therefore supported only through degree eight. It
+rejects finer exponent spacing before derivative work; polynomial-cost Taylor-mode propagation remains open.
+
 ## 2026-10-22 — Same-estimator calibration leaves the Muon router contrast unresolved
 
 The calibration uses 512 independent ensembles per measurement: one shuffled numerator divided by an
