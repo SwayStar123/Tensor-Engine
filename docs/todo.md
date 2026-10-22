@@ -723,7 +723,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     correlation factor K), the Malladi / Complete(d)P attributions, and CLAUDE.md's ε ∝ B^-1/2. Still open from it:
     - **Power Lines decay conflict.** The external power-law quadratic argument remains unverified: its asserted
       reduced risk and global-optimum exclusions still need a complete derivation, while exact recursions provide only
-      finite-range numerical evidence. Only a complete result can justify a model-scoped final-loss qualification;
+      exploratory finite-range measurements, with no convergence to the predicted shrinking-exposure exponent over the
+      computable range. Only a complete result can justify a model-scoped final-loss qualification;
       generic schedules currently report trajectory matching only. Then run GPU arm D and merge GPU arm N with the
       P2.16 wd-transfer sweep; both require a JUPITER Slurm bundle.
     - **SDE limit for transforms that normalise after the momentum filter.** Complete-tap moments and conditional clock

@@ -5,12 +5,13 @@ The full dated entries, newest first; kept verbatim. The summary of current beli
 
 ## 2026-10-22 — Power-law decay asymptotics remain unverified
 
-Bounded multi-start exact-recursion optimization supplies finite-range checks of the external power-law quadratic
-claims, including independent optimization at larger mode truncations. It does not derive the asserted reduced risk,
-establish a global optimum, or exclude stable-rate boundaries. The three exposure regimes and the exclusion of a
-joint-optimal Power Lines exponent therefore remain external, conditional, and unverified. The engine reports its
-trajectory-matching decay rule without a generic final-loss-optimality qualification; GPU arms D and N require a
-JUPITER Slurm bundle.
+Bounded multi-start exact-recursion optimization supplies exploratory finite-range measurements for the external
+power-law quadratic claims, including independent optimization at larger mode truncations. The measured
+shrinking-exposure slopes do not converge to the predicted value over the computable range. The probe does not derive
+the asserted reduced risk, establish a global optimum, or exclude stable-rate boundaries. The three exposure regimes
+and the exclusion of a joint-optimal Power Lines exponent therefore remain external, conditional, and unverified. The
+engine reports its trajectory-matching decay rule without a generic final-loss-optimality qualification. GPU arms D
+and N require a JUPITER Slurm bundle.
 
 ## 2026-10-16 — mHC Sinkhorn reads are unknown under the copy-deviation rules
 

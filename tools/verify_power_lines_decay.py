@@ -181,22 +181,20 @@ def main():
     matched_d, matched_u, _ = joint_exposures(4)
     shrinking_d, shrinking_u, _ = joint_exposures(3.5)
     fixed_d, fixed_tau, _ = fixed_eta_horizons()
-    ratios = growing_u / np.log(growing_d)
     results = {
-        "alpha < beta: final u/log(D)": ratios[-1],
-        "alpha < beta: u/log(D) relative range": np.ptp(ratios) / np.mean(ratios),
+        "alpha < beta: exploratory exposure slope": slope(growing_d, growing_u),
         "alpha = beta: exposure slope (expected 0)": slope(matched_d, matched_u),
-        "alpha > beta: exposure slope (expected -1/12)": slope(shrinking_d, shrinking_u),
+        "alpha > beta: exploratory exposure slope": slope(shrinking_d, shrinking_u),
         "fixed eta: horizon slope (expected -0.527)": slope(fixed_d, fixed_tau),
     }
     for label, value in results.items():
         print(f"{label}: {value:.4f}")
-    if not 0 < ratios[-1] or np.ptp(ratios[-3:]) / np.mean(ratios[-3:]) > 0.2:
-        raise AssertionError("u/log(D) is not converging to a nonzero constant")
+    if np.any(np.diff(growing_u) <= 0):
+        raise AssertionError("growing-exposure finite-duration trend reversed")
     if abs(results["alpha = beta: exposure slope (expected 0)"]) > 0.04:
-        raise AssertionError("matched exposure is not asymptotically constant")
-    if abs(results["alpha > beta: exposure slope (expected -1/12)"] + 1 / 12) > 0.04:
-        raise AssertionError("shrinking-exposure slope disagrees with -1/12")
+        raise AssertionError("matched finite-duration exposure slope is not near zero")
+    if np.any(np.diff(shrinking_u) >= 0):
+        raise AssertionError("shrinking-exposure finite-duration trend reversed")
     if abs(results["fixed eta: horizon slope (expected -0.527)"] + 0.527) > 0.08:
         raise AssertionError("fixed-eta horizon slope disagrees with -0.527")
 
