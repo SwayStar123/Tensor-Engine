@@ -247,8 +247,11 @@ Statement review (what each says; what it does not):
   is right to second order; at the executed operating point the proved relative error (~2%) exceeds the confinement
   margin (~1.25%), so it justifies the form of the reference, not its use at that threshold. Concentration (typical
   angle = angle of the mean cosine) not covered; β^|i−j| for Muon's normalised directions is assumed
-- [x] confinement null spread: Var/E² = 2Σv²/(Σv)² ≥ 2/D, = 2/D for equal variances (`confinement_null_spread`; torch_optim
-  reads the constant). Round 3, tails: Laurent–Massart lower tail; the threshold is crossed under the null with
+- [ ] confinement null spread: the detector reads each matrix's first-order Wishart variance
+  2 tr(M A M A)/(n h²) from `confinement_null_spread`, with shape and step kind entering through A, M, and h. Lean
+  proves the diagonal Gaussian case; the componentwise-to-trace contraction remains open. Combining matrices further
+  assumes zero cross-matrix covariance, which is not implied by their shared minibatch and also remains open (todo D6). The
+  diagonal result Var/E² = 2Σv²/(Σv)² has tails: the threshold is crossed with
   probability ≤ exp(−4.5 D_eff/D) per check (e^−4.5 ≈ 0.011 for equal variances), D_eff the executed statistic's
   participation ratio (HyperP D_eff/D ≈ 0.82–0.86); Chebyshev upper tail for misses. These assume an unbiased reference;
   the measured −0.44% calibration bias dominates (engine finding 4)
@@ -282,8 +285,6 @@ Statement review (what each says; what it does not):
   - [ ] Adam's early second moment: N_00 = 1 (a sign), the Laplace identity E[m_i m_k e^{-s v_i - s' v_k}] = Π (1 + 2 l_j)^(-1/2) Σ a_ij a_kj /
     (1 + 2 l_j) (a Gaussian-integral lemma), and the second-order closed form (Wick identities E g_a g_b (g_j² − 1) = 2 δ_ab δ_aj,
     E g_a² (g_j² − 1)(g_l² − 1) = 2 δ_jl + 8 δ_aj δ_al);
-  - [ ] claim `confinement_null_spread` (above) is still stated as sqrt(2 / D); the detector's actual spread is the per-matrix first-order
-    Wishart one (todo P1.11a), now also checked for sign steps. State that instead;
   - not formalizable as exact statements: the deterministic equivalent (a limit in n, N → ∞ at fixed ratio) and the Gaussian assumption on gradients.
 
 ## L2 — frontier primitives (2026-10-03, branch `frontier-arch`; areas Routing, StreamMix, Recurrence, Compression, DepthMix, UpdateNorms)

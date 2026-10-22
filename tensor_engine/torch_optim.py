@@ -26,7 +26,6 @@ from collections import deque
 
 import torch
 
-from .claims import CONFINEMENT_NULL_SPREAD
 from .calculus import (Elementwise, MemoryClass, ManifoldPer, ManifoldStep, Optimizer, group_transform,
                        transform_rule_data, with_settings)
 from .newton_schulz import orthogonalise  # noqa: F401  (re-exported)
@@ -103,9 +102,11 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
       Each matrix's angle^2 is divided by its own exact pure-noise expectation at the executed step angles
       (`walk.window_null`: the walk on its sphere followed exactly; the flat walk bent by
       arccos(exp(-Theta^2 / 2)) has a fourth-order error of -0.4%), and the ratios
-      are combined with inverse-variance weights (`confinement_statistic`; 1 on pure noise). It fires 3
-      null standard deviations below 1, the sd derived from each matrix's own spread (normalised,
-      momentum-coherent steps fluctuate less than sqrt(2 / D)); sqrt(sd^2 + floor^2) with the null's own accuracy
+      are combined with inverse-variance weights (`confinement_statistic`; 1 on pure noise). Its reported null sd
+      additionally assumes the matrix ratios are uncorrelated; the per-matrix model does not establish this for
+      gradients from a shared minibatch. It fires 3 null standard deviations below 1, the sd derived from each
+      matrix's own spread (normalised, momentum-coherent steps fluctuate less than sqrt(2 / D));
+      sqrt(sd^2 + floor^2) with the null's own accuracy
       floor (`confinement_floor`: it does not tighten below what the null resolves as the model grows). Without the sphere's curvature a pure
       random walk reads as confined at real angles (audit). Measured onset: steps ~100-250, varying
       with width, batch and task (findings).
@@ -210,10 +211,6 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
             self.null_device = self.anchors[0][0].device
             # the first window starts at 0 when every transform's null is exact from the init, else after one memory
             self.first_start = first_window_start(check_every, [g["transform"] for g in self.param_groups if g["sphere"]])
-            # claims.CONFINEMENT_NULL_SPREAD (proved): Var|X|^2 / E^2 = 2 / D for D i.i.d. Gaussian coordinates
-            # (a lower bound when the matrices' step sizes differ). The detector uses each matrix's own spread
-            # (`confinement_null`) instead: exactly normalised, momentum-coherent steps fluctuate less
-            self.null_spread = math.sqrt(CONFINEMENT_NULL_SPREAD.value("numerator") / sum(p.numel() for p, _ in self.anchors))
         self.anytime = anytime
         if anytime:
             if not lr_free:
@@ -496,8 +493,9 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
     def confinement_statistic(self, moved) -> tuple[float, float]:
         """(statistic, its null sd) for the angles^2 the sphere matrices moved over the window: the
         inverse-variance-weighted mean of each matrix's ratio to its own exact null (`confinement_null`),
-        1 on pure noise, with sd sqrt(1 / sum_m 1 / s_m^2) from the matrices' own relative spreads s_m
-        (independent under pure noise)."""
+        1 on pure noise, with sd sqrt(1 / sum_m 1 / s_m^2) from the matrices' own relative spreads s_m,
+        conditional on zero cross-matrix covariance. That condition is an engine assumption, not a consequence of
+        the per-matrix Wishart claim; shared-minibatch gradients can violate it."""
         null = self.confinement_null()
         weights = [1 / rel_var for _, rel_var in null]
         total = sum(weights)
