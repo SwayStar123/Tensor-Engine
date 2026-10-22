@@ -3,13 +3,13 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-10-22 — Post-filter exponents are noise-law and transform dependent
+## 2026-10-22 — Gaussian sign post-filter exponents follow its EMA clock
 
 For a stationary scalar EMA driven by Gaussian innovations, sign normalisation has susceptibility proportional to
-$\sigma^{-1}(1-\beta)^{-1/2}$ and integrated covariance proportional to $(1-\beta)^{-1}$. This proves the conjectured
-exponents in that instance. It is not a universal consequence of degree-zero homogeneity: two-point noise has zero
-local sign susceptibility, while RMS and matrix maps still need uniform denominator or spectral control. The engine
-must therefore continue to require declared response data rather than infer this law from homogeneity.
+$\sigma^{-1}(1-\beta)^{-1/2}$ and integrated covariance proportional to $(1-\beta)^{-1}$. Under the weak-force scaling,
+this proves the conjectured mean-response exponent for $0\leq\kappa<1$. The $\kappa=1$ response is instead an order-one
+nonlinear Gaussian CDF expression. RMS and matrix maps still need uniform denominator or spectral control, so this
+instance does not justify inferring a response law from homogeneity.
 
 ## 2026-10-16 — mHC Sinkhorn reads are unknown under the copy-deviation rules
 

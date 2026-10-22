@@ -4,7 +4,7 @@ Results the engine and its validation produced beyond reproducing published rule
 index of the dated entries. **The full entries are in [`findings_log.md`](findings_log.md)**, newest first and kept
 verbatim. When code, docs or todo items cite "findings <date> '<title>'", that title is listed in the index below.
 
-- [Post-filter exponents are noise-law and transform dependent](findings_log.md#2026-10-22--post-filter-exponents-are-noise-law-and-transform-dependent)
+- [Gaussian sign post-filter exponents follow its EMA clock](findings_log.md#2026-10-22--gaussian-sign-post-filter-exponents-follow-its-ema-clock)
 - [Moment-candidate boundaries and transform-declared laws remain undetermined](findings_log.md#2026-10-15--moment-candidate-boundaries-and-transform-declared-laws-remain-undetermined)
 - [Constant decay horizon is conditionally final-loss optimal only at spectral matching](findings_log.md#2026-10-15--constant-decay-horizon-is-conditionally-final-loss-optimal-only-at-spectral-matching)
 - [Fixed-filter response remains a stated law](findings_log.md#2026-10-15--fixed-filter-response-remains-a-stated-law)
@@ -210,11 +210,11 @@ witness establishes only a conditional bound and nonzero parameter steps, not po
 
 Post-filter transfer is conditional on user-stated stationary mean-response and integrated-covariance scalings;
 centring alone supplies neither, and missing or incompatible matching data are undetermined. Scalar sign with Gaussian
-innovations proves the response exponents, but discrete sign noise and the unresolved RMS and matrix singularities show
-that degree-zero homogeneity alone does not. For a normaliser after a filter with
+innovations proves the response exponents for $0\leq\kappa<1$; RMS and matrix maps remain unresolved, so this instance
+does not establish a rule from degree-zero homogeneity. For a normaliser after a filter with
 $1-\mu\asymp h^\kappa$, conditional algebra gives lr $h^{(1+\kappa)/2}$ and coupled decay
 $h^{(1-\kappa)/2}$ when those response exponents hold. The product limit
-needed to select a decoupled-decay exponent over $D=B/h$ updates is open. The nonlinear
+needed to select a decoupled-decay exponent over $D=B/h$ updates is open. The general nonlinear
 response scaling, functional limit, and corrector remain unproved. When fixed damping dominates, its response and
 covariance scalings are distinct inputs to the same
 matching equations; co-scaled response data do not determine them.

@@ -394,8 +394,10 @@ $X_t=\delta\sum_{j\geq0}\beta^j(f+\xi_{t-j})$. Thus $X_t\sim N(f,s_\delta^2)$ wi
 $s_\delta^2=\sigma^2\delta/(2-\delta)$. For $Q(x)=\operatorname{sign}(x)$,
 $E Q(X_t)=2\Phi(f/s_\delta)-1$. Its derivative at zero is
 $\sqrt{2/\pi}/s_\delta=\Theta(\sigma^{-1}\delta^{-1/2})$. Under the weak-force law
-$f/\sigma=\Theta(h^{1/2})$ and $\delta=\Theta(h^\kappa)$, Taylor's theorem (uniform when
-$|f|/s_\delta\to0$) gives the mean-response exponent $m=(1-\kappa)/2$.
+$f/\sigma=\Theta(h^{1/2})$ and $\delta=\Theta(h^\kappa)$, Taylor's theorem gives the mean-response exponent
+$m=(1-\kappa)/2$ when $0\leq\kappa<1$, precisely the regime where $|f|/s_\delta\to0$. At $\kappa=1$ the exact CDF
+expression is order one and generally nonlinear in the limiting ratio $f/s_\delta$; the Taylor asymptotic does not
+apply. For $\kappa>1$ the sign response saturates rather than following the displayed power law.
 
 At $f=0$, the Gaussian sign identity gives
 $\operatorname{Cov}(Q(X_0),Q(X_k))=(2/\pi)\arcsin(\beta^k)$. Hence the discrete integrated covariance is
@@ -406,14 +408,12 @@ $a(u)\leq(\pi/2)e^{-u}$ after splitting off a bounded neighbourhood of zero. The
 exponent is $g=-\kappa$. These are exact consequences of the stated Gaussian innovation law, apart from the explicit
 weak-force and clock asymptotics; no fitted constant is used.
 
-This proof does not establish a transform-independent rule. Discrete noise can have zero local susceptibility, and
-RMS division and matrix orthogonalisation require uniform control near a zero denominator or a degenerating singular
-spectrum. The next missing lemma is a nonzero, finite Gaussian susceptibility together with a summable rescaled
-covariance-kernel limit for each executed map, uniform in its scaling dimensions. Without it, treating Adam-style RMS
-or Muon as instances would merely assume the desired exponents, so the functional-limit and engine steps are deferred.
+Lean already checks the finite analytic CDF derivative in `post_filter_sign_response_identity_holds`. The covariance
+exponent additionally needs an infinite stationary Gaussian process, the Gaussian sign identity, and a Riemann-sum
+limit, so it is a written result rather than a finite claim about the shipped transform.
 
-Future engine support must require explicit response/covariance and validity certificates; missing or inconsistent
-data is an error.
+Extending the result to RMS or Muon requires uniform susceptibility and covariance-kernel limits; until then, the
+engine must require validated response declarations.
 
 ## Joint-transition compiler (external, gpt-pro 2026-10-15, unverified)
 External, unverified (gpt-pro 2026-10-15; raw text `external/2026-10-15e:staged/results/qC_batch_duration_theory.txt`). Details

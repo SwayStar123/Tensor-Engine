@@ -4,6 +4,9 @@ import math
 import numpy as np
 import pytest
 import torch
+from numpy.polynomial.legendre import leggauss
+from scipy.integrate import quad
+from scipy.special import ndtr
 
 from tensor_engine import newton_schulz, walk
 from tensor_engine.calculus import Orthogonal
@@ -16,24 +19,47 @@ def _closed_moments(mu: float) -> tuple[float, float, float]:
     )
 
 
+def _gaussian_sign_mean(shift: float, scale: float) -> float:
+    def density(x: float) -> float:
+        return math.exp(-0.5 * (x / scale) ** 2) / (math.sqrt(2 * math.pi) * scale)
+
+    split = -shift
+    negative = quad(density, -math.inf, split, epsabs=1e-12)[0]
+    positive = quad(density, split, math.inf, epsabs=1e-12)[0]
+    return positive - negative
+
+
 def _sign_integrated_covariance(delta: float) -> float:
+    """Numerically integrate conditional bivariate-normal sign moments."""
     beta = 1 - delta
-    cutoff = math.ceil(math.log(1e-14) / math.log(beta))
-    return 1 + 4 / math.pi * math.fsum(math.asin(beta**k) for k in range(1, cutoff))
+    cutoff = math.ceil(math.log(1e-10) / math.log(beta))
+    nodes, weights = leggauss(256)
+    nodes = 8 * nodes
+    weights = 8 * weights
+    density = np.exp(-nodes**2 / 2) / math.sqrt(2 * math.pi)
+    correlations = beta ** np.arange(1, cutoff)
+    conditional_means = 2 * ndtr(
+        np.outer(nodes, correlations / np.sqrt(1 - correlations**2))
+    ) - 1
+    lag_covariances = (weights * density * np.sign(nodes)) @ conditional_means
+    return 1 + 2 * math.fsum(lag_covariances)
 
 
 def test_gaussian_sign_response_and_covariance_exponents():
-    """Exact Gaussian formulas have delta^-1/2 susceptibility and delta^-1 covariance."""
-    deltas = [2.0**-k for k in range(5, 12)]
-    susceptibilities = [math.sqrt(2 / math.pi) / math.sqrt(delta / (2 - delta)) for delta in deltas]
+    """Gaussian quadrature gives delta^-1/2 response and delta^-1 covariance."""
+    deltas = np.array([2.0**-k for k in range(6, 11)])
+    scales = np.sqrt(deltas / (2 - deltas))
+    shifts = scales * 1e-3
+    susceptibilities = [
+        (_gaussian_sign_mean(shift, scale) - _gaussian_sign_mean(-shift, scale)) / (2 * shift)
+        for shift, scale in zip(shifts, scales)
+    ]
     covariances = [_sign_integrated_covariance(delta) for delta in deltas]
 
-    susceptibility_constants = [value * math.sqrt(delta)
-                                for value, delta in zip(susceptibilities, deltas)]
-    covariance_constants = [value * delta for value, delta in zip(covariances, deltas)]
-    assert susceptibility_constants[-1] == pytest.approx(2 / math.sqrt(math.pi), rel=5e-4)
-    assert covariance_constants[-1] == pytest.approx(covariance_constants[-2], rel=2e-3)
-    assert covariance_constants[-1] > 0
+    susceptibility_exponent = np.polyfit(np.log(deltas), np.log(susceptibilities), 1)[0]
+    covariance_exponent = np.polyfit(np.log(deltas), np.log(covariances), 1)[0]
+    assert susceptibility_exponent == pytest.approx(-0.5, abs=2e-3)
+    assert covariance_exponent == pytest.approx(-1, abs=1e-2)
 
 
 @pytest.mark.parametrize("mu", [0.0, 0.5, 0.9, 0.99, 0.999])

@@ -725,11 +725,14 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       final-loss-optimal decay under horizon rescaling is unproved (findings 2026-10-10). Justify that bridge or keep
       it as an explicit extra assumption; run arm D and merge arm N with the P2.16 wd-transfer sweep. External,
       unverified (`adam_clock_rule.md`, 2026-10-16 section): in its power-law quadratic model a constant horizon is optimal only at spectral matching and −0.527 is not a joint optimum.
-    - **SDE limit for transforms that normalise after the momentum filter.** Gaussian scalar sign has the exact
-      response exponent and integrated-covariance exponent. Open first: prove a uniform Gaussian susceptibility and
-      covariance-kernel limit for the executed RMS and matrix orthogonalisation maps (including degenerating spectra),
-      or state hypotheses that are independently checkable on those maps. Until that lemma, the common nonlinear rule,
-      functional limits, homogenisation corrector, and joint lr / beta engine consumption remain unjustified.
+    - **SDE limit for transforms that normalise after the momentum filter.** Gaussian scalar sign has the exact local
+      susceptibility and integrated-covariance scaling, yielding the weak-force response exponent only for
+      $0\leq\kappa<1$. Open first: for coordinatewise $m/\sqrt{v+\epsilon}$ under Gaussian innovations, prove a
+      denominator concentration bound uniform on the response/covariance time scale and state its required $\beta_2$
+      versus $\beta_1$ regime. Then derive its susceptibility and covariance-kernel limits; settle the executed Muon
+      polynomial under a spectral condition (or give a degenerating-spectrum counterexample); prove the diffusion for
+      $\kappa<1$, integrated-OU endpoint for $\kappa=1$, and homogenisation corrector; and consume validated response
+      declarations in the joint lr / beta engine rule with an executed-path regression.
 
     - **Power Lines decay conflict.** Conditionally answered by an external, unverified result: the constant horizon
       is final-loss optimal only at spectral matching. Open: verify that result, run arm D, and merge arm N with the
