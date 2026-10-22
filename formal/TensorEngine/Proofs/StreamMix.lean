@@ -1742,6 +1742,58 @@ theorem sinkhorn_intermediate_state_bounds {n : ℕ} (ε H : ℝ)
   refine ⟨sinkhorn_entries_uniform (r + 1) ε H Z hn (by omega) hZ hε.le hsmall, ?_⟩
   exact (sinkhorn_exec_defect ε hε.le (r + 1) Z).2.1
 
+/-- Every internal row-normalized state has an explicit entry floor and row
+    defect.  Together with `sinkhorn_intermediate_state_bounds`, this covers
+    both states in every executed row/column round. -/
+theorem sinkhorn_internal_row_state_bounds {n : ℕ} (ε H : ℝ)
+    (Z : Fin n → Fin n → ℝ) (hn : 1 ≤ n) (hZ : ∀ i j, |Z i j| ≤ H)
+    (hε : 0 < ε) (hsmall : 4 * Real.exp (8 * H) * ε ≤ 1) :
+    ∀ r i j,
+      1 / ((4 * Real.exp (8 * H) * n) * (n + ε)) ≤
+        sinkhornRows ε (Ops.sinkhorn (r + 1) ε Z) i j ∧
+      ∑ k, sinkhornRows ε (Ops.sinkhorn (r + 1) ε Z) i k ≤
+        1 - ε / (n + ε) := by
+  intro r i j
+  let B := Ops.sinkhorn (r + 1) ε Z
+  have hb := sinkhorn_intermediate_state_bounds ε H Z hn hZ hε hsmall r
+  have hB0 : ∀ l k, 0 ≤ B l k := fun l k =>
+    (by positivity : 0 ≤ 1 / (4 * Real.exp (8 * H) * n)).trans (hb.1 l k).1
+  have hcols : ∀ k, ∑ l, B l k ≤ 1 := fun k =>
+    (hb.2 k).trans (sub_le_self 1 (div_nonneg hε.le (by positivity)))
+  have hrow : ∑ k, B i k ≤ n := by
+    calc
+      ∑ k, B i k ≤ ∑ k, ∑ l, B l k := Finset.sum_le_sum fun k _ =>
+        Finset.single_le_sum (fun l _ => hB0 l k) (Finset.mem_univ i)
+      _ ≤ ∑ _k : Fin n, (1 : ℝ) := Finset.sum_le_sum fun k _ => hcols k
+      _ = n := by simp
+  have hden : 0 < ∑ k, B i k + ε := by
+    have hpos : 0 < B i j := (by positivity : 0 < 1 / (4 * Real.exp (8 * H) * n)).trans_le (hb.1 i j).1
+    exact add_pos_of_pos_of_nonneg
+      (Finset.sum_pos (fun k _ => (by positivity : 0 < 1 / (4 * Real.exp (8 * H) * n)).trans_le (hb.1 i k).1)
+        ⟨j, Finset.mem_univ j⟩) hε.le
+  constructor
+  · simp only [sinkhornRows_apply]
+    have hentry := (hb.1 i j).1
+    have hdenmax : 0 < (n : ℝ) + ε := by positivity
+    have hrewrite :
+        1 / ((4 * Real.exp (8 * H) * n) * (n + ε)) =
+          (1 / (4 * Real.exp (8 * H) * n)) / (n + ε) := by field_simp
+    rw [hrewrite]
+    calc
+      (1 / (4 * Real.exp (8 * H) * n)) / (n + ε) ≤
+          (1 / (4 * Real.exp (8 * H) * n)) / (∑ k, B i k + ε) :=
+        div_le_div_of_nonneg_left (by positivity) hden (by
+          simpa only [add_comm] using add_le_add_right hrow ε)
+      _ ≤ B i j / (∑ k, B i k + ε) :=
+        div_le_div_of_nonneg_right hentry hden.le
+  · simp only [sinkhornRows_apply, ← Finset.sum_div]
+    rw [div_le_iff₀ hden]
+    have hneps : 0 < (n : ℝ) + ε := by positivity
+    have hfrac : ε / (n + ε) * (∑ k, B i k + ε) ≤ ε := by
+      rw [div_mul_eq_mul_div, div_le_iff₀ hneps]
+      nlinarith
+    nlinarith
+
 end Executed
 
 theorem sinkhorn_executed_identity_holds : sinkhorn_executed_identity := by
@@ -2004,4 +2056,5 @@ end TensorEngine
 #print axioms TensorEngine.sinkhorn_normalization_vjp_lower
 #print axioms TensorEngine.sinkhorn_normalization_vjp_lower_witness
 #print axioms TensorEngine.sinkhorn_composed_vjp_closed
+#print axioms TensorEngine.sinkhorn_internal_row_state_bounds
 #print axioms TensorEngine.sinkhorn_executed_identity_holds

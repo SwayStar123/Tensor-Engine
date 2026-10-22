@@ -578,12 +578,14 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        attained-change provenance; certify non-vanishing verdicts against C0-C7 (unverified external note
        external/2026-10-16b). The four mHC Sinkhorn reads per DeepSeek V4 / V4.1 replica remain `unknown`: compose
        `sinkhorn_composed_vjp_closed` gives the conditional constant
-       `c = eps / ((4 exp(8H) n) (n (1+n eps)+eps))` per normalization on the row-centred cotangent. Completed iterates
-       now have the required uniform entry floor and column defect. Open: expose the same bounds at each internal row
-       state and connect that executed state sequence to the composed VJP. The copied-stream mixing cotangent is
+       `c = eps / ((4 exp(8H) n) (n (1+n eps)+eps))` per column normalization on the row-centred cotangent; internal
+       row states have floor `1 / ((4 exp(8H) n)(n+eps))` and defect `eps/(n+eps)`, so the executed composition has a
+       positive lower factor under `|Z| <= H` and `4 exp(8H) eps <= 1`. The copied-stream mixing cotangent is
        source-constant (a column-constant matrix), not a row-softmax gauge; positive epsilon retains it, and a
-       scale-invariant update can restore an O(1) logit step. The upstream coefficient-gradient edge remains
-       `upper_only`, so all four reads remain `unknown` at init and step 1.
+       scale-invariant update can restore an O(1) logit step. Open: the stated init law does not require the target
+       coefficients `<g_k,x>` to have nonzero variance across `k`; they may all agree, making the column-constant
+       cotangent row-constant and killing its softmax projection. Prove such target variation (with an explicit
+       lower constant) or state it as an assumption before changing the four reads from `unknown`.
     2. **Conformance on the user's module: done.** See `docs/done.md`; fused attention intermediates remain
        unobservable, while depth is numerically covered by an observable residual stack.
     3. **Frontend reach.** The community-model corpus records trace outcomes.

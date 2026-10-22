@@ -140,7 +140,10 @@ SINKHORN_STEP_DERIVATIVE = Claim(
                "composite lower bound is not proved). For one positive-epsilon normalization, if every normalized "
                "entry is at least ymin and its sum is at most 1 - delta, the symmetric relative-coordinate VJP has "
                "norm at least ymin * delta times the cotangent norm (`sinkhorn_normalization_vjp_lower`); here "
-               "delta = eps / (sum(x) + eps). The first step's softmax is the same map with x = exp(logits)."),
+               "delta = eps / (sum(x) + eps). The first step's softmax is the same map with x = exp(logits). "
+               "For |Z| <= H and 4 exp(8H) eps <= 1, `sinkhorn_internal_row_state_bounds` and "
+               "`sinkhorn_intermediate_state_bounds` supply these hypotheses at every executed row and column "
+               "state; the remaining projection is exactly the row-centred cotangent left by softmax."),
     terms=((("v", F(1)), ("size", F(-1))),),
     unattained=("the lower bound is not proved in general, so the bound is not known to be attained; one known failure is "
                 "streams that are copies: the executed map factors through the column sums s_k / (s_k + eps), so its "
@@ -380,6 +383,7 @@ EXTRA_THEOREMS: tuple[str, ...] = (
     "sinkhorn_composed_vjp_kernel",
     "sinkhorn_composed_vjp_closed",
     "sinkhorn_intermediate_state_bounds",
+    "sinkhorn_internal_row_state_bounds",
 )
 
 # ----- attainment of the terms the primitives' rules return (`positivity.ATTAINS`, merged by `claims/__init__.py`) ----
@@ -389,10 +393,9 @@ _ALIGNED = "upper_only: assumed alignment (activation_alignment aligned)"
 _DEPTH_COHERENT = "upper_only: coherent depth sum of the blocks' changes (the stated depth-coherence policy)"
 _DEPTH_CLT = ("upper_only: the CLT part of the depth sum is attained for orthogonal block changes (noncancel_sum), "
               "which holds for the 'prop' / 'local' channels at the first step but is not proved for later steps")
-_SINKHORN = ("upper_only: sinkhorn_composed_vjp_closed lower-bounds only the row-centred cotangent left by the "
-             "initial softmax, whereas this rule term measures the full cotangent; a row-constant cotangent has a "
-             "zero projection. Its intermediate entry-floor/defect hypotheses are also not yet derived from the "
-             "executed bounds, which currently bound the final state")
+_SINKHORN = ("upper_only: the executed state bounds make sinkhorn_composed_vjp_closed unconditional on the "
+             "row-centred cotangent for bounded logits and positive epsilon, but this rule term measures the full "
+             "cotangent; a row-constant cotangent has a zero projection")
 _HYPER_DELTA = {
     "dx0+dx1+gain+gain": ("the mixing's change on the stream's change, its deviation (fixed_sum_annihilation) and, "
                           "with a column defect, its mean (hyper_stream_deviation): bounded by the change; "),

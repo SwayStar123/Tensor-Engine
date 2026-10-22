@@ -196,6 +196,20 @@ def test_executed_sinkhorn_jacobian_is_nondegenerate_on_doubly_centered_logits(i
     assert smallest.item() > 1e-5
 
 
+@pytest.mark.parametrize("iters", (1, 3, 20))
+def test_executed_sinkhorn_internal_row_states_meet_closed_bounds(iters):
+    """Check the proved floor and defect on each shipped internal row state."""
+    torch.manual_seed(510 + iters)
+    n, eps, h = 4, 1e-3, 1.0
+    logits = 2 * h * torch.rand(n, n, dtype=DT) - h
+    completed = sinkhorn(logits, iters=iters, eps=eps)
+    row_state = completed / (completed.sum(-1, keepdim=True) + eps)
+    floor = 1 / ((4 * math.exp(8 * h) * n) * (n + eps))
+    defect = eps / (n + eps)
+    assert torch.all(row_state >= floor)
+    assert torch.all(1 - row_state.sum(-1) >= defect)
+
+
 EPS = (0.0, 1e-6, 0.05)
 
 

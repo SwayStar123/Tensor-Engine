@@ -3,6 +3,15 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-22 — Sinkhorn is nondegenerate after row projection, but mHC attainment needs target variation
+
+For `|Z| <= H`, positive `eps`, and `4 exp(8H) eps <= 1`, every internal row-normalized state has entry floor
+`1 / ((4 exp(8H) n)(n+eps))` and row defect at least `eps/(n+eps)`; completed column states already have the stronger
+recorded bounds. Thus the finite executed normalization composition has a positive lower factor on the row-centred
+cotangent left by softmax. This does not yet attain the four mHC reads: their copied-stream cotangent has entries
+`<g_k,x>`, and the stated init law permits these coefficients to agree across every target `k`, in which case it is
+also row-constant and softmax removes it. A nonzero across-target variance lower bound is the exact missing assumption.
+
 ## 2026-10-22 — Copied mHC streams produce a column-constant, not row-gauge, mixing cotangent
 
 For `out_k = sum_j B_jk x_j`, the four reads are changes of each first-block Sinkhorn output `B` through its
