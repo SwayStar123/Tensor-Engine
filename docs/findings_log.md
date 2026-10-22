@@ -3,6 +3,10 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-22 — Forward-time row balls are not optimizer spheres
+
+Embedding `max_norm` performs forward-time selected-row mutation; its coefficient consequences remain open.
+
 ## 2026-10-22 — Same-estimator calibration leaves the Muon router contrast unresolved
 
 The calibration uses 512 independent ensembles per measurement: one shuffled numerator divided by an

@@ -457,6 +457,9 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
     axes = {a: v for a, v in axes.items() if a not in found.values()}
     stacks = {**found, **(stacks or {})}
     models = [built[None]] + [built[a] for a in axes]
+    initial_params = [{name: parameter.detach().clone()
+                       for name, parameter in model.named_parameters(remove_duplicate=False)}
+                      for model in models]
     examples = [example(m) for m in models]
     gms = [_symbolic_trace(m, inputs, use_export=use_export) for m, inputs in zip(models, examples)]
     for gm in gms:
@@ -472,7 +475,8 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
         with torch.no_grad():
             rec.run(*inputs)
         records.append(rec.values)
-    builder = _Builder(dict(axes), models, gms, records, layouts, free or {}, dict(stacks or {}), pretrained)
+    builder = _Builder(dict(axes), models, gms, records, initial_params, layouts, free or {}, dict(stacks or {}),
+                       pretrained)
     builder.run()
     if probe_loss is not None:
         _probe_effective_positions(builder, examples, probe_loss)
@@ -487,6 +491,9 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
     builder.result.stack_members = stack_members
     builder.result.build_with_keywords = build_with_keywords
     if check:
+        with torch.no_grad():
+            for name, parameter in models[0].named_parameters(remove_duplicate=False):
+                parameter.copy_(initial_params[0][name])
         _check_graph(builder.result, models[0], examples[0], gms[0], records[0])
     return builder.result
 
@@ -1225,7 +1232,7 @@ def _block_graph(module: nn.Module) -> tuple:
 
 
 class _Builder:
-    def __init__(self, axes, models, gms, records, layouts, free, stacks, pretrained=None):
+    def __init__(self, axes, models, gms, records, initial_params, layouts, free, stacks, pretrained=None):
         self.axes, self.models, self.gms, self.records = axes, models, gms, records
         self.pretrained = pretrained
         self.axis_ratios = [v[1] / v[0] for v in axes.values()]
@@ -1241,6 +1248,7 @@ class _Builder:
         self.traced = Traced(self.g, {a: v[0] for a, v in axes.items()}, stacks=dict(stacks))
         self.modules = [dict(m.named_modules()) for m in models]
         self.params = [dict(m.named_parameters(remove_duplicate=False)) for m in models]
+        self.initial_params = initial_params
 
     @property
     def result(self) -> Traced:
@@ -1458,10 +1466,10 @@ class _Builder:
     def is_zero(self, name: str) -> bool:
         return self.traced.base_init.get(name) == ("const", 0.0)
 
-    def record_param(self, name: str, p: torch.Tensor) -> None:
+    def record_param(self, name: str) -> None:
         if name in self.traced.base_init:
             return
-        flat = p.detach().flatten()
+        flat = self.initial_params[0][name].flatten()
         if flat.numel() == 0 or torch.all(flat == flat[0]):
             self.traced.base_init[name] = ("const", float(flat[0]) if flat.numel() else 0.0)
         else:
@@ -1477,6 +1485,23 @@ class _Builder:
                 raise FrontendError(f"{op.output.name}: parameter map on {op.param.name!r} is unsupported for {op.kind}")
             op.attrs["parameter_map"] = value.parameter_map
         return tensor
+
+    def row_norm_ball(self, tensor: Tensor, radii: tuple[float, ...], norm_type: float) -> None:
+        from .param_geometry import RowNormBall, RowProjection
+        op = tensor.producer
+        first = radii[0]
+        if all(radius == first or math.isnan(radius) and math.isnan(first) for radius in radii):
+            scale = ONE
+        elif any(not math.isfinite(radius) or radius == 0 for radius in radii):
+            raise FrontendError(f"{op.output.name}: non-finite or zero max_norm cannot vary with a scaling axis")
+        else:
+            scale = self.factor(*radii)
+        constraint = RowNormBall(radii[0], scale, norm_type)
+        if not op.inputs or op.inputs[0].encoding not in ("one_hot", "position_index"):
+            raise FrontendError(f"{op.output.name}: row projection selector must be an encoded index input")
+        op.attrs["row_projection"] = RowProjection(
+            constraint, input_index=0, parameter_axis=len(op.param.shape) - 1,
+            encoding=op.inputs[0].encoding)
 
     def preserve_scalar_storage(self, op: Op, name: str) -> None:
         """Keep the concrete rank of a semantically scalar parameter in executable graphs."""
@@ -1614,7 +1639,7 @@ class _Builder:
             return None
         if op == "get_attr":
             if n1.target in self.params[0]:
-                self.record_param(n1.target, self.params[0][n1.target])
+                self.record_param(n1.target)
                 return Value(None, [], "param", param=n1.target)
             return Value(None, [], "const")   # a buffer: a fixed table with O(1) entries
         if op == "call_module":
@@ -1728,10 +1753,11 @@ class _Builder:
         s1 = self.shapes(n)[0]
         if isinstance(mod, nn.Embedding):
             builds = [m[n.target] for m in self.modules]
-            if any(b.max_norm is not None for b in builds):
-                raise FrontendError(f"{path}: nn.Embedding max_norm requires a general row-wise weight-manifold "
-                                    "projection rule with forward-time parameter mutation")
+            if any(b.max_norm is None for b in builds) != all(b.max_norm is None for b in builds):
+                raise FrontendError(f"{path}: nn.Embedding max_norm presence varies with a scaling axis")
             if len({(b.padding_idx, b.scale_grad_by_freq, b.sparse) for b in builds}) != 1:
+                raise FrontendError(f"{path}: nn.Embedding options must not vary with a scaling axis")
+            if mod.max_norm is not None and len({b.norm_type for b in builds}) != 1:
                 raise FrontendError(f"{path}: nn.Embedding options must not vary with a scaling axis")
             if mod.sparse and mod.scale_grad_by_freq:
                 raise FrontendError(f"{path}: nn.Embedding scale_grad_by_freq is not supported with sparse gradients")
@@ -1740,6 +1766,8 @@ class _Builder:
             self.traced.integer_inputs[ids.name] = n.args[0].name
             out = self.dim(*self.sizes(n, -1))
             y = self.param_linear(ids, out, f"{path}.weight", mod.weight, n.name, transpose_storage=True)
+            if mod.max_norm is not None:
+                self.row_norm_ball(y, tuple(float(b.max_norm) for b in builds), float(mod.norm_type))
             embedding = {}
             if mod.padding_idx is not None:
                 embedding["padding_idx"] = mod.padding_idx
@@ -1781,7 +1809,7 @@ class _Builder:
             k = int(math.prod(mod.kernel_size))
             kernel = self.dim(*([k] * len(self.records)))
             name = f"{path}.weight"
-            self.record_param(name, mod.weight)
+            self.record_param(name)
             if mod.groups == 1:
                 self.traced.parameter_layouts[name] = "conv"
                 y = self.g.conv(x.tensor, out, kernel, name, zero_init=self.is_zero(name),
@@ -1873,7 +1901,7 @@ class _Builder:
 
             name = f"{path}.weight"
             if affine:
-                self.record_param(name, mod.weight)
+                self.record_param(name)
             kind = "layer" if isinstance(mod, nn.LayerNorm) or batch_norm else "rms"     # BatchNorm centres
             eps = mod.eps
             default_eps = eps is None
@@ -2064,7 +2092,7 @@ class _Builder:
                                   f"{n.name}_{label}_in_proj", trace_node=trace_nodes[i])
             if mod.in_proj_bias is not None:
                 bias_name = f"{n.target}.in_proj_bias"
-                self.record_param(bias_name, mod.in_proj_bias)
+                self.record_param(bias_name)
                 if not self.dropped(bias_name):
                     y = self.g.bias(y, f"{n.name}_{label}_in_proj_bias", zero_init=self.is_zero(bias_name),
                                     param_name=bias_name,
@@ -2085,7 +2113,7 @@ class _Builder:
             token = self.g.zero(token, f"{n.name}_{label}_zero")
             if parameter is not None:
                 parameter_name = f"{n.target}.bias_{label}"
-                self.record_param(parameter_name, parameter)
+                self.record_param(parameter_name)
                 self.traced.parameter_layouts[parameter_name] = "broadcast"
                 token = self.g.bias(token, parameter_name, dims=(model_dim,), zero_init=self.is_zero(parameter_name))
                 batch_counts = tuple(self.shapes(node)[0][0 if mod.batch_first else 1] for node in n.args[:1])
@@ -2145,7 +2173,7 @@ class _Builder:
                 raise FrontendError(f"{module}: a derived multiplier only makes sense on a tied (shared) weight; "
                                     "otherwise it duplicates the weight's own scale")
             self.param_owner[weight.data_ptr()] = name
-            self.record_param(name, weight)
+            self.record_param(name)
             if transpose_storage:
                 self.traced.transposed.add(name)
             y = self.g.linear(x, out, name, zero_init=self.is_zero(name), uses=uses, over=over)
@@ -2174,7 +2202,7 @@ class _Builder:
         return self.factor(*counts)
 
     def param_bias(self, y: Tensor, name: str, bias: torch.Tensor, dims: tuple[Dim, ...] | None = None) -> Tensor:
-        self.record_param(name, bias)
+        self.record_param(name)
         if self.dropped(name):
             return y                                    # identically zero: adds nothing
         output = self.g.bias(y, name, dims=dims, zero_init=self.is_zero(name))
@@ -2252,7 +2280,7 @@ class _Builder:
             gain = isinstance(weight, Value) and weight.kind == "param"
             name = weight.param if gain else n1.name
             if gain:
-                self.record_param(name, self.params[0][name])
+                self.record_param(name)
             eps_index = 4 if t is F.layer_norm else 3
             eps_values = [node.kwargs.get("eps", node.args[eps_index] if len(node.args) > eps_index else None)
                           for node in self.groups[n1.name]]
@@ -2296,12 +2324,10 @@ class _Builder:
                 self.literal(n1, 2, "padding_idx"), self.literal(n1, 3, "max_norm"),
                 self.literal(n1, 4, "norm_type", 2.0), self.literal(n1, 5, "scale_grad_by_freq", False),
                 self.literal(n1, 6, "sparse", False))
-            if any(value is not None for value in max_norm):
-                raise FrontendError(f"{n1.name}: F.embedding max_norm requires a general row-wise weight-manifold "
-                                    "projection rule with forward-time parameter mutation")
-            if len(set(norm_type)) != 1 or norm_type[0] != 2.0:
-                raise FrontendError(f"{n1.name}: F.embedding norm_type is only meaningful with unsupported max_norm")
-            if len(set(padding_idx)) != 1 or len(set(scale_by_freq)) != 1 or len(set(sparse)) != 1:
+            if any(value is None for value in max_norm) != all(value is None for value in max_norm):
+                raise FrontendError(f"{n1.name}: F.embedding max_norm presence varies with a scaling axis")
+            if (len(set(padding_idx)) != 1 or len(set(scale_by_freq)) != 1 or len(set(sparse)) != 1
+                    or max_norm[0] is not None and len(set(norm_type)) != 1):
                 raise FrontendError(f"{n1.name}: F.embedding options must not vary with a scaling axis")
             if sparse[0] and scale_by_freq[0]:
                 raise FrontendError(f"{n1.name}: F.embedding scale_grad_by_freq is not supported with sparse gradients")
@@ -2312,6 +2338,8 @@ class _Builder:
             y = self.param_linear(encoded, out, weight.param, self.params[0][weight.param], n1.name,
                                   transpose_storage=True)
             self.parameter_use(y, weight)
+            if max_norm[0] is not None:
+                self.row_norm_ball(y, tuple(float(value) for value in max_norm), float(norm_type[0]))
             embedding = {}
             if padding_idx[0] is not None:
                 embedding["padding_idx"] = padding_idx[0]
@@ -2606,7 +2634,7 @@ class _Builder:
         if p.param in self.g.params:
             output = self.g.linear(ids, feats, f"{n.name}_{p.param}", shared=p.param, uses=uses)
             return Value(self.parameter_use(output, p), list(like.axes))
-        self.record_param(p.param, self.params[0][p.param])
+        self.record_param(p.param)
         self.traced.transposed.add(p.param)
         self.traced.parameter_layouts[p.param] = "table"
         output = self.g.linear(ids, feats, p.param, zero_init=self.is_zero(p.param), uses=uses)
@@ -2625,7 +2653,7 @@ class _Builder:
         dims = tuple(a.dim for a, v in variation if v and a.role == "feat")
         if not dims or self.feat_dims(x.axes)[len(self.feat_dims(x.axes)) - len(dims):] != dims:
             raise FrontendError(f"{n.name}: parameter {p.param} added as a bias must vary along trailing features")
-        self.record_param(p.param, self.params[0][p.param])
+        self.record_param(p.param)
         if self.dropped(p.param):
             return x                                    # identically zero: adds nothing
         output = self.g.bias(x.tensor, p.param, dims, zero_init=self.is_zero(p.param))
