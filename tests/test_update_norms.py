@@ -12,8 +12,9 @@ import torch
 from tensor_engine import Mono, derive_for, parameterize
 from tensor_engine.assumptions import USES_RANK, Assumptions
 from tensor_engine.calculus import ADAM, MUON, Chain, Elementwise, Orthogonal, executed_transforms, transform_named
-from tensor_engine.geometry import DEEPSEEK_V41, MOONLIGHT
+from tensor_engine.geometry import DEEPSEEK_V41, MOONLIGHT, PRESETS
 from tensor_engine.graph import Graph
+from tensor_engine.param_geometry import param_geometry
 from tensor_engine.update_norms import (BALANCED_FLAT_SPECTRUM, CLIP_AS_MULTIPLIER, Balanced, UnitRMS, clip_factor,
                                         score_clip_factors)
 
@@ -99,6 +100,45 @@ def test_executed_rms_matching_is_the_published_formula():
         assert 0.6 * gamma < u.pow(2).mean().sqrt().item() < 1.25 * gamma
 
 
+def test_unit_rms_block_constant_matches_exact_random_orthogonal_updates():
+    """The closed form gamma sqrt(max(rows, cols)) gives RMS gamma on every full-rank orthogonal block."""
+    gen = torch.Generator().manual_seed(17)
+    blocks, rows, cols, gamma = 5, 7, 11, 0.2
+    updates = []
+    for _ in range(blocks):
+        q, _ = torch.linalg.qr(torch.randn(cols, rows, generator=gen))
+        updates.append(q.T)
+    coefficient = gamma / Orthogonal().full_rank_rms(rows, cols)
+    normalised = torch.stack(updates) * coefficient
+    assert normalised.square().mean(dim=(-2, -1)).sqrt().tolist() == pytest.approx([gamma] * blocks, rel=1e-6)
+
+
+def test_block_unit_rms_assignment_refines_moonlight_structurally():
+    g = Graph()
+    d = g.dim("d", width=1)
+    heads = g.dim("heads", width=1)
+    head_dim = g.dim("head_dim")
+    x = g.input("x", d)
+    g.grouped(x, heads, head_dim, "blocks")
+    hidden = g.act(g.linear(x, d, "input_matrix"), "relu")
+    g.linear(hidden, d, "matrix")
+    geometry = param_geometry(g)
+    optimizer = PRESETS["block_unit_rms"].optimizer
+    assert isinstance(optimizer.transform_for(g.params["blocks"], geometry["blocks"]), UnitRMS)
+    assert isinstance(optimizer.transform_for(g.params["matrix"], geometry["matrix"]), UnitRMS)
+
+
+def test_kimi_k3_block_vs_full_unit_rms_factor():
+    """K3's released dimensions make a full-projection maximum fan sqrt(12/7) larger than a head block's."""
+    from tests.references import KIMI_K3_PER_HEAD_MUON
+    shape = KIMI_K3_PER_HEAD_MUON
+    orthogonal = Orthogonal()
+    block_rms = orthogonal.full_rank_rms(shape["head_dim"], shape["model_dim"])
+    full_rms = orthogonal.full_rank_rms(shape["heads"] * shape["head_dim"], shape["model_dim"])
+    factor = block_rms / full_rms
+    assert factor == pytest.approx(math.sqrt(12 / 7))
+
+
 def test_rms_matching_uses_each_stacked_members_shape():
     """A stack is a collection of independent transform domains: each block is orthogonalised and multiplied by
     gamma sqrt(max(rows, cols)), rather than treating the members times rows as one full-matrix fan-out."""
@@ -122,6 +162,41 @@ def test_rms_matching_uses_each_stacked_members_shape():
     assert torch.allclose(-weight, expected, atol=1e-6)
     flattened_scale = gamma * math.sqrt(max(members * rows, cols))
     assert not torch.allclose(-weight, expected * flattened_scale / (gamma * math.sqrt(max(rows, cols))))
+
+
+def test_block_unit_rms_graph_groups_execute_each_member_separately():
+    """The graph bridge preserves `Param.group_dims`, so the optimizer transforms each member as its own matrix."""
+    from tensor_engine.torch_model import GraphModel, Shape, param_groups
+    from tensor_engine.torch_optim import EngineOptimizer
+
+    graph = Graph()
+    members = graph.dim("members", groups=1)
+    rows = graph.dim("rows")
+    cols = graph.dim("cols")
+    graph.loss(graph.grouped(graph.input("x", cols, encoding="dense"), members, rows, "W"))
+    optimizer = PRESETS["block_unit_rms"].optimizer
+    derivation = derive_for(graph, optimizer)
+    rules = parameterize(derivation, optimizer)
+    sizes = {"members": 3, "rows": 4, "cols": 5}
+    model = GraphModel(graph, derivation, rules, Shape(sizes, {"groups": 1.0}, {}))
+    weight = model.params["W__0"]
+    gradient = torch.randn(weight.shape, generator=torch.Generator().manual_seed(23))
+    weight.grad = gradient.clone()
+    groups = param_groups(model, 1.0, 1e-7, optimizer=optimizer)
+    group = next(group for group in groups if group["name"] == "W__0")
+    before = weight.detach().clone()
+    EngineOptimizer(groups).step()
+
+    expected = torch.stack([
+        0.2 / Orthogonal().full_rank_rms(sizes["rows"], sizes["cols"])
+        * Orthogonal().execute(member, {}, 1, (0.9, 0.99), 1e-7)
+        for member in gradient
+    ])
+    assert group["group_ndim"] == 1
+    assert torch.allclose(before - weight, expected, atol=1e-6)
+    flattened = 0.2 / Orthogonal().full_rank_rms(sizes["members"] * sizes["rows"], sizes["cols"])
+    assert not torch.allclose(before - weight, expected * flattened
+                              * Orthogonal().full_rank_rms(sizes["rows"], sizes["cols"]) / 0.2)
 
 
 def test_rank_one_gradient_rms_by_shape_and_by_actual():
