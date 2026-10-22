@@ -29,7 +29,7 @@ from fractions import Fraction
 from ..onset import orders
 from ..primitives import of
 from . import BASE_EPS
-from .program import LimitModel, Trace
+from .program import LimitModel, Trace, to_scalar
 from .series import Series
 
 
@@ -108,7 +108,9 @@ def tp_orders(trace: Trace, steps: int) -> list[tuple[str, str, int, Fraction | 
                 e, c = None, 0.0
             rows.append(("delta", name, t, e, c))
     for t, grads in enumerate(trace.grads):
-        for name, layers in by_tensor(grads).items():
+        recorded = by_tensor(grads)
+        for name in by_tensor(trace.values[t]):
+            layers = recorded.get(name, [])
             e, c = lead_over_layers(layers)
             rows.append(("grad", name, t, e, c))
     for t, sizes in enumerate(trace.updates, start=1):
@@ -126,25 +128,60 @@ def tp_orders(trace: Trace, steps: int) -> list[tuple[str, str, int, Fraction | 
     return rows
 
 
+def copy_deviation_rows(graph, trace: Trace, derivation, ahead, ratios: dict | None = None) -> list[Row]:
+    """Compare centered TP series once the engine's per-step orders reach their fixed point."""
+    first_steps = [ahead.first(quantity, name)
+                   for quantity, _ in STEP_QUANTITIES.values() for name in ahead.steady[quantity]]
+    if any(step is None for step in first_steps):
+        return []
+    first = max(first_steps)
+    rows = []
+    for step, values in enumerate(trace.values[first:], start=first):
+        for (name, axis), order in derivation.deviation.items():
+            tensor = graph.tensors[name]
+            dim = next((i for i, d in enumerate(tensor.dims) if d.name == axis), None)
+            if dim is None:
+                raise ValueError(f"copy deviation {name}@{axis}: tensor has no such axis")
+            series = []
+            for (value_name, _), value in values.items():
+                if value_name == name:
+                    coordinate = dim + 2
+                    series.append(value - value.map(lambda x, coordinate=coordinate: x.mean(coordinate, keepdim=True)))
+            if not series:
+                raise ValueError(f"copy deviation {name}@{axis}: tensor is absent from TP trace step {step}")
+            actual, coefficient = lead_over_layers(series)
+            if coefficient <= ZERO_TOL:
+                actual, coefficient = None, 0.0
+            claim = None if order is None else to_scalar(order, ratios or {}).exp
+            verdict = "agree" if actual == claim else "TP LARGER" if claim is None or (
+                actual is not None and actual > claim) else "TP smaller"
+            rows.append(Row("deviation", f"{name}@{axis}", step, claim, actual, coefficient, verdict))
+    return rows
+
+
 def noise_rows(noise: dict, steps: int) -> list:
     """(quantity, name, step, leading exponent, coefficient) of the fresh-mask noise series per tensor
     (`LimitModel.noise`), in the layout of `tp_orders`."""
     return [("noise", name, steps, *lead_over_layers(layers)) for name, layers in by_tensor(noise).items()]
 
 
-def engine_orders(d) -> dict[tuple[str, str], Fraction | None]:
+def scalar_exp(value, ratios: dict | None = None) -> Fraction | None:
+    return None if value is None else to_scalar(value, ratios or {}).exp
+
+
+def engine_orders(d, ratios: dict | None = None) -> dict[tuple[str, str], Fraction | None]:
     out = {}
     for name, m in d.noise.items():
         if m is not None:
-            out[("noise", name)] = width_exp(m)
+            out[("noise", name)] = scalar_exp(m, ratios)
     for name, m in d.forward.items():
-        out[("forward", name)] = width_exp(m)
+        out[("forward", name)] = scalar_exp(m, ratios)
     for name, m in d.delta.items():
-        out[("delta", name)] = width_exp(m)
+        out[("delta", name)] = scalar_exp(m, ratios)
     for name, m in d.grad.items():
-        out[("grad", name)] = width_exp(m)
+        out[("grad", name)] = scalar_exp(m, ratios)
     for name, r in d.params.items():
-        out[("update", name)] = width_exp(r.mu)
+        out[("update", name)] = scalar_exp(r.mu, ratios)
     return out
 
 
@@ -196,7 +233,7 @@ def verdicts(rows, engine: dict, noise: dict | None = None, shifts: dict | None 
 STEP_QUANTITIES = {"delta": ("delta", 0), "update": ("update", 0), "grad": ("tensor_grad", -1)}
 
 
-def _first_steps(rows: list[Row], ahead) -> list[Row]:
+def _first_steps(rows: list[Row], ahead, ratios: dict | None = None) -> list[Row]:
     """Annotate the rows smaller than the engine's order with the engine's own prediction for that step
     (`onset.orders`): "engine's order from step k" where the limit has the predicted order and the engine predicts
     its order from step k, else what the engine predicts at this step."""
@@ -204,7 +241,7 @@ def _first_steps(rows: list[Row], ahead) -> list[Row]:
         if r.quantity not in STEP_QUANTITIES or not r.verdict.startswith("TP smaller"):
             continue
         quantity, shift = STEP_QUANTITIES[r.quantity]
-        predicted = width_exp(ahead.at(quantity, r.name, r.step - shift))
+        predicted = scalar_exp(ahead.at(quantity, r.name, r.step - shift), ratios)
         first = ahead.first(quantity, r.name)
         if predicted != r.tp:
             order = "exactly zero" if predicted is None else f"r^{predicted}"
@@ -219,12 +256,14 @@ def _first_steps(rows: list[Row], ahead) -> list[Row]:
 
 def compare(graph, derivation, rules, optimizer, base: dict, tokens, targets, steps: int = 3, *,
             base_depth: dict | None = None, ratios: dict | None = None, robust: bool = False, noise: bool = False,
-            inputs: dict | None = None, init_derivation=None, **limit_kwargs) -> list[Row]:
+            inputs: dict | None = None, init_derivation=None,
+            **limit_kwargs) -> list[Row]:
     """Train ``graph`` in the limit under the engine's ``rules`` and compare every order with the engine. The rows
     of values, changes, gradients and updates are those of the mean-field network (random ops such as dropout replaced
     by their mean: their fresh noise is not a change made by training); ``noise``: also train a second limit with
     the masks drawn (as real training) and compare the order of each tensor's fresh-mask noise after the last step
-    with `Derivation.noise` (rows "noise"). ``init_derivation``: the derivation under ``gradient_scale="init"``
+    with `Derivation.noise` (rows "noise"). Centered copy-deviation rows are included once the per-step engine orders
+    reach their fixed point. ``init_derivation``: the derivation under ``gradient_scale="init"``
     (`rules.Assumptions`): the step-0 gradients are those at init, which the engine reports separately from the training
     scale its rules use (a normalisation after a mixer whose output is small at init amplifies the init gradient); the
     step-0 gradient rows are judged against it, every other row against ``derivation``."""
@@ -251,19 +290,21 @@ def compare(graph, derivation, rules, optimizer, base: dict, tokens, targets, st
             fewer.update({(q, n, s): (e, c) for q, n, s, e, c in
                           noise_rows(noisy_small.noise(tokens, inputs, step=steps), steps)})
     at_init = [row for row in rows if init_derivation is not None and row[0] == "grad" and row[2] == 0]
-    engine = engine_orders(derivation)
+    ahead = orders(derivation, optimizer, damping=limit_kwargs.get("base_eps", BASE_EPS) is not None)
+    engine = engine_orders(derivation, ratios)
     shifts = init_gradient_shifts(graph, derivation, init_derivation, optimizer)
     out = [r for r in verdicts([row for row in rows if row not in at_init], engine, fewer, shifts)
            if not convention(r, graph)]
+    out += [r for r in copy_deviation_rows(graph, trace, derivation, ahead, ratios) if not convention(r, graph)]
     if at_init:
-        init_engine = {("grad", name): width_exp(m) for name, m in init_derivation.grad.items()}
+        init_engine = {("grad", name): scalar_exp(m, ratios) for name, m in init_derivation.grad.items()}
         out += [r for r in verdicts(at_init, init_engine, fewer) if not convention(r, graph)]
         for r in out:     # a later step's gradient still at the init scale: the training scale needs alignment
             if (r.quantity == "grad" and r.step > 0 and r.verdict.startswith("TP smaller")
                     and init_engine.get(("grad", r.name)) == r.tp):
                 r.verdict = "agree"
                 r.note = "at the init-scale gradient: the training scale (`Assumptions.gradient_scale`) needs alignment"
-    out = _first_steps(out, orders(derivation, optimizer, damping=limit_kwargs.get("base_eps", BASE_EPS) is not None))
+    out = _first_steps(out, ahead, ratios)
     if trace.resolution is not None and trace.resolution.tested:
         out.append(Row("limit", "resolution", 0, None, None, 0.0, "agree", f"{trace.resolution} (`nulltest`)"))
         floors = trace.resolution.floors
@@ -313,12 +354,13 @@ def convention(row: Row, graph) -> bool:
     used), the noise of a stream's start (the engine's stands for the stream at a typical layer, the limit's is the
     first layer's), and the init value of an op with a zero-init parameter, for which the engine reports the size
     the parameter grows to (`rules.forward`)."""
-    t = graph.tensors.get(row.name)
+    name = row.name.rsplit("@", 1)[0] if row.quantity == "deviation" else row.name
+    t = graph.tensors.get(name)
     if t is None:
         return False
     if t.producer is None:
         return True
-    if row.quantity == "noise" and of(t.producer).stream_role == "start":
+    if row.quantity in ("noise", "deviation") and of(t.producer).stream_role == "start":
         return True          # the engine's stream start stands for the stream at a typical layer; the limit's is layer 0
     p = t.producer.param
     return row.quantity.startswith("forward") and p is not None and p.zero_init

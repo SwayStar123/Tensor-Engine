@@ -159,11 +159,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        the activation it is a function of, E[g x] = sigma^2 E[g']); deviation moments of non-copies and the
        other broadcast sums (B / C gates, `q_norm` / `k_norm` gains over growing heads, expand sums); full-series VJPs
        of the other smooth maps; the first-block Sinkhorn gates' zero still rests on `Series.flush`;
-     - value symmetry of copies, the rest of class A: the exact first-block zeros are derived (`onset.first_block_null`);
-       derive the streams' deviation from copies (init: the per-stream gates' fluctuation, r^-1/2; after an update O(1)) by
-       propagating it through the delta rules from the stream-indexed parameters, and that a coefficient gradient is first
-       order in it (read gates, collapse) or second order (Sinkhorn gate): that gives the later blocks' r^-1 and the mixing
-       gates' onset from update 2, and retires `DISTINCT_STREAMS`;
+     - value symmetry of copies, remaining class A: optimizer state beyond the first sign / Adam step is undetermined,
+       and the executed positive-epsilon row residual still needs a growing-axis scale;
      - skew-corrected null test: a first-order Edgeworth threshold needs > 2.6e5 particles to be valid at the family-wise
        z = 5.04, so it cannot run at V = 8; needs a finite-sample bound for skewed terms (2026-10-12 attempt reverted);
      - explain the measured four-step depth slopes through L = 16: `res_attn` -0.14 and `res_mlp` -0.30 against the
@@ -491,11 +488,14 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
         `route.delta` via `_product_delta`); `tests/test_damping_regime.py` pins it;
       - ops without a centered-backward rule bound centered gradients by the whole gradient (`rope`, attention, ...):
         derive their own rules where the copies' symmetry tightens them;
-      - copy onset: the onset analysis (`copies.onset`, `Transform.copy_power`) was removed until a derived result
-        consumes it; optimizer state beyond the first sign / Adam step stays undetermined (both replicas refute the
-        init-scale closure); unify `onset._copies` with `copies.flows`;
-      - the measured copy-aware gradients (read gates n^-1, Sinkhorn gate n^-3/2, step-1 deficits) rest on near-unit
-        row sums and a small eps: declare the row residual's scale (iters ~ log of the axes) as eps's is, to derive them;
+      - optimizer state beyond the first sign / Adam step stays undetermined (both replicas refute the init-scale
+        closure); unify `onset._copies` with `copies.flows`;
+      - the eps=0 two-step TP fixture checks every reported fixed-point copy deviation, but the residual gate's
+        transient gradient disagrees with `onset.orders`: TP is exactly zero at gradient step 0 against n^-1/2 at onset
+        step 1, then TP is n^-1 at gradient step 1 against engine n^0 at onset step 2 (findings 2026-10-22 "mHC
+        residual-gate transient onset disagrees with TP"). Resolve the transient copy-flow / optimizer-state derivation.
+        The measured copy-aware gradients rest on near-unit row sums and a small eps: declare the row residual's scale
+        (iters ~ log of the axes) as eps's is, to derive them;
       - `mix`'s fixed-sum change path and the combination logic of `copy_backward` (which overwrites gradients:
         `sinkhorn`'s fixed-size eps-scaled bound, `mix`'s rescaling shortcut, the centered overrides) are not in the Lean
         rule model;

@@ -9,6 +9,7 @@ backward pass through it and the update rules acting on its parameters at once. 
 16-32 (the finite side), the particle count of the limit 32 per base unit.
 """
 import re
+from fractions import Fraction
 
 import pytest
 import torch
@@ -245,6 +246,75 @@ def test_identical_stream_copies_give_the_first_read_gate_only_the_eps_term():
         assert 0 < first < 1e-9 * second
     first, second = (float(fin["grads"][0][("S_pre", layer)].double().pow(2).mean().sqrt()) for layer in (0, 1))
     assert first < 1e-3 * second
+
+
+def test_fixed_point_copy_deviation_orders_match_the_engine():
+    """Reported fixed-point copy deviations agree with the primitive-derived rules."""
+    from tensor_engine.primitives.hyper_residual import conformance_graph
+    from tensor_engine.tp.compare import compare
+
+    tokens, targets, _ = data(positions=4)
+    def run():
+        graph = conformance_graph(eps=0.0)
+        derivation = derive_for(graph, ADAM, init_independent_of=("depth",))
+        rows = compare(
+            graph, derivation, parameterize(derivation, ADAM), ADAM,
+            {"vocab": 16, "d": 8, "n": 4, "d_ff": 16}, tokens, targets, 2,
+            base_depth={"stream": 2}, ratios={"depth": 1.0}, base_lr=0.02,
+            virtual=4, sample=64, seed=0, base_eps=None,
+        )
+        return derivation, rows
+
+    _, rows = run()
+    deviations = [(row.name, row.step, row.engine, row.tp, row.verdict)
+                  for row in rows if row.quantity == "deviation"]
+    assert deviations == [
+        ("copies@n", 2, None, None, "agree"),
+        ("xh@n", 2, Fraction(0), Fraction(0), "agree"),
+        ("W_pre@n", 2, Fraction(0), Fraction(0), "agree"),
+        ("S_pre@n", 2, Fraction(0), Fraction(0), "agree"),
+        ("A@n", 2, Fraction(0), Fraction(0), "agree"),
+        ("W_post@n", 2, Fraction(0), Fraction(0), "agree"),
+        ("S_post@n", 2, Fraction(0), Fraction(0), "agree"),
+        ("C@n", 2, Fraction(0), Fraction(0), "agree"),
+        ("W_res@n", 2, Fraction(0), Fraction(0), "agree"),
+        ("S_res@n", 2, Fraction(0), Fraction(0), "agree"),
+        ("B@n", 2, Fraction(0), Fraction(0), "agree"),
+        ("res@n", 2, Fraction(0), Fraction(0), "agree"),
+        ("xf@n", 2, Fraction(0), Fraction(0), "agree"),
+        ("W_head_pre@n", 2, Fraction(0), Fraction(0), "agree"),
+        ("S_head_pre@n", 2, Fraction(0), Fraction(0), "agree"),
+        ("head_pre@n", 2, Fraction(0), Fraction(0), "agree"),
+    ]
+
+
+def test_residual_gate_transient_disagreements_are_reported():
+    """The TP gradient steps align with onset steps plus one but disagree for the residual gate."""
+    from tensor_engine.onset import orders
+    from tensor_engine.primitives.hyper_residual import conformance_graph
+    from tensor_engine.tp.compare import compare, scalar_exp
+
+    graph = conformance_graph(eps=0.0)
+    derivation = derive_for(graph, ADAM, init_independent_of=("depth",))
+    tokens, targets, _ = data(positions=4)
+    rows = compare(
+        graph, derivation, parameterize(derivation, ADAM), ADAM,
+        {"vocab": 16, "d": 8, "n": 4, "d_ff": 16}, tokens, targets, 2,
+        base_depth={"stream": 2}, ratios={"depth": 1.0}, base_lr=0.02,
+        virtual=4, sample=64, seed=0, base_eps=None,
+    )
+    ahead = orders(derivation, ADAM, damping=False)
+    gate_rows = {(row.name, row.step): row for row in rows
+                 if row.quantity == "grad" and row.name == "S_res"}
+
+    assert scalar_exp(ahead.at("tensor_grad", "S_res", 1)) == Fraction(-1, 2)
+    assert (gate_rows[("S_res", 0)].engine, gate_rows[("S_res", 0)].tp,
+            gate_rows[("S_res", 0)].verdict) == (
+                Fraction(0), None, "TP smaller (exactly zero); the engine predicts r^-1/2 at this step")
+    assert scalar_exp(ahead.at("tensor_grad", "S_res", 2)) == Fraction(0)
+    assert (gate_rows[("S_res", 1)].engine, gate_rows[("S_res", 1)].tp,
+            gate_rows[("S_res", 1)].verdict) == (
+                Fraction(0), Fraction(-1), "TP smaller; the engine predicts r^0 at this step")
 
 
 def test_expand_over_growing_heads_limit():
