@@ -1,4 +1,8 @@
 # Done
+- **P0.5 damping observation and preregistration (2026-10-22).** The opt-in observer distinguishes inactive from
+  unobservable groups and bias-corrects moments from executed state; `onset.orders` applies damped homogeneity to
+  retained lower-order gradients. The protocol is committed; runner wiring and execution remain open.
+
 - **P0.5 mHC executed Sinkhorn bounds (2026-10-15, PR #22).** The engine carries simultaneous-axis Sinkhorn copy
   symmetry, derives and exports its inverse-composed-depth epsilon, and uses either that exponent or the
   width-constant positive-epsilon exponent in fixed-size copy propagation while rejecting conflicting consumers. Lean
@@ -339,7 +343,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 
 - **P0.5 TP epsilon consistency (2026-10-10).** Finite and limit paths share engine-scale `BASE_EPS`; convergence
   passes it explicitly to both. Paired small-epsilon checks select the same regime; `unit_scores` checks every changed
-  row's orders, verdict and step-two recovery. Retained lower-order damping applicability remains open.
+  row's orders, verdict and step-two recovery.
 
 - **P0.9 G1 (2026-10-10).** Coefficient certificates consume a derivation callable, optimizer descriptor and gauge
   directly; each case declares its base-lr range (default [1e-4, 1/4]), checked against every positivity side
