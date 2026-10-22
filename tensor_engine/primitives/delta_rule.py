@@ -26,7 +26,8 @@ from __future__ import annotations
 import math
 
 from .. import provenance, rules
-from ..assumptions import Coherence, GradientScale, Stated
+from ..assumptions import Coherence, GradientScale, JOINT_CAPTURE_INDEPENDENCE, JointLaw, Stated
+from ..capture import Law, averaged
 from ..claims import (DELTA_RULE_BACKWARD_BETA, DELTA_RULE_BACKWARD_DECAY, DELTA_RULE_BACKWARD_KEY,
                       DELTA_RULE_BACKWARD_QUERY, DELTA_RULE_BACKWARD_VALUE, DELTA_RULE_CONTRACTION,
                       DELTA_RULE_READOUT_MOMENT, DELTA_RULE_STATE_BOUND, DELTA_RULE_UNROLL)
@@ -104,6 +105,17 @@ class DeltaRule(Primitive):
               "DELTA_RULE_BACKWARD_BETA", "DELTA_RULE_BACKWARD_DECAY")
 
     builders = ("delta_rule",)
+
+    def capture_law(self, op, laws, scales):
+        if scales.assumptions.capture_joint_law is JointLaw.UNKNOWN:
+            return Law.UNKNOWN
+        return averaged(laws[2])
+
+    def capture_inputs(self, op, laws, scales):
+        return (2,)
+
+    def capture_stated(self, op, laws, scales):
+        return (JOINT_CAPTURE_INDEPENDENCE,) if self.capture_law(op, laws, scales) is not Law.UNKNOWN else ()
 
     @staticmethod
     def delta_rule(graph: Graph, q: Tensor, k: Tensor, v: Tensor, decay: Tensor | None, beta: Tensor | None,

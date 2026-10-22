@@ -398,7 +398,6 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      - D6: `torch_optim.null_spread` and the claim `confinement_null_spread` (the formalization lead restates it);
      - G6: split `frontend` / `solve` / `calculus`;
      - UD3: the Lean clone families (Programs/Adam vs AdamBatch, PreNormLimit vs ResidualLimit, ...);
-     - UD9: one shared TinyStories loader for the experiments (every touched experiment would need a GPU re-run);
      - LC1 leftovers: lemmas whose removal rebuilds hundreds of modules (`OpsReal.ropeAngle_eq`, Gelu / Cdf,
        `Programs/{Chol, GS, Master, Degenerate/Chol, Stability/Basic, Transpose/ResampleT}`) and the wave-1 / T13 / T14 areas;
      - LC2: the remaining duplicates are small, and sharing them adds imports to widely imported files.
@@ -425,8 +424,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     zero-init parameter's deficient first gradients are damping-dominated once the deficit exceeds eps's constant:
     decide whether eps should track the smallest gradient the step must stay sign-like for; the observed SGD
     finite-width onsets are descriptive only: a calibrated test needs a null for the censored crossing-time distribution;
-  - Adam / Muon at finite width: the step-2 onset carries an n^-1/2 transient whose weight falls like 1/k (pre-registered
-    slopes failed at steps 2-4, findings 2026-10-12); predict the finite-width curve from the limit's subleading terms;
+  - Adam / Muon finite-width validation remains open: calibrate an Adam curve detector on separate seeds, test
+    removed/sign-flipped/step-shuffled/time-shifted nulls, validate the proposed 1/k transient on held-out seeds,
+    derive the absent relative correction of a nonzero LLN moment, and validate Muon. TP RMS truncation handles only
+    represented relative n^-1/2 CLT fluctuations; unrepresented corrections remain undetermined;
   - the limit's Z-dot noise floor hides r^-1/2 effects (order-0 Monte Carlo terms ~ N^-1/2): increase V adaptively, or
     remove the term where parity / independence says it is exactly zero (an unfrozen base's W x at a repeated input);
   - pretrained structure: the grown part now acts with its pretraining structure; add a coordinate check of a Muon /
@@ -564,9 +565,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        shown to be the lexicographic maximum or start-independent (narrowed: a negative read of a forward scale with an
        exact affine form takes it, so only reads without one freeze); (c) closed by the exact norm minimum, which works
        with envelope constants because each LP solve is along one ray, where `const.at` is exact; (d) desiderata pruning is argued in
-       Python, not in the solver certificates; (e) the router's joint-ray degeneracy under scale-invariant updates is
-       derived (findings 2026-10-14), but its aligned score-gradient sum remains unverified: measure it on the shipped
-       path with width equal to expert count. (f) A built share whose fixed point jumps inside the cone is read per axis
+       Python, not in the solver certificates; (e) the shipped-path finite-width score-gradient sum is consistent with
+       its shuffled-alignment null for Adam, but Muon's boundary contrast needs a larger calibration or widths
+       (findings 2026-10-22). (f) A built share whose fixed point jumps inside the cone is read per axis
        (findings 2026-10-14 'Built shares can jump inside the cone'): represent the jump (a share on each side of
        n = L) instead. (g) Runtime, open: DeepSeek-V4 `derive_for` took 128 s (Adam) / 56 s (Muon) on master 4ec11256 and 395 s for both
        on this branch before the share-state reuse; an Adam profile put 61 s in propagation sweeps (delta-term
@@ -662,9 +663,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        findings 2026-10-14) but holds for their kv / gate projections and the final `collapse.fn`: derive what
        separates them; Kimi K3's fixed fan-out weights drift (median slope -0.18 over n <= 256): Θ(1) or slow decay is
        unresolved; (c) the KDA output projection's input (a gated delta-rule read) measures near-diffuse when
-       rank-capped (fresh slope -0.89); `delta_rule`, `sinkhorn` and `keymask` have no law rule, while routing,
-       learned pooling and products remain unknown without an explicit joint-independence premise;
-       (d) experts are measured on every token, not their routed ones; (e) the step constants' `action_ratio`
+       rank-capped (fresh slope -0.89); deriving the stated joint score/value-independence premise for trained reads
+       remains open; (c) is otherwise complete;
+       (d) is complete; (e) the step constants' `action_ratio`
        credits a shared component a position-null use cannot capture: no measurable effect on one ReLU-mean block
        (8 seeds), unchanged; (f) the key null's VJP form and the depth cone's PSD-kernel model are not derived from
        the executed ops; (g) depth tying gives shared storage and an accumulated update, but not value/Jacobian
@@ -678,11 +679,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        measure stationary mean-response and integrated-covariance scalings; measure the skew statistic
        E[d²(m − m′)]/s_B³; on GPU test the B^0.64 / B^0.28
        signatures required by a true 0.36 batch exponent.
-    10. **CompleteP α = ½ comparison (partial).** Table 1 is compared on the paper's centered-LayerNorm, random-bias,
-        logits-/N graph, with ALiBi recorded as a fixed table. Open: an executable concrete-shape fixture checking
-        $d_\text{head}=64$ and FFN width $4N$; the exponent IR records only fixed vs width-growing dimensions. See
-        findings 2026-10-14, “CompleteP literal score scaling changes the query/key rules” and “CompleteP and engine
-        differ on α = ½ hidden decay”.
+    10. **CompleteP α = ½ comparison (partial).** Checked concrete-shape traces compare the paper's α = ½ and α = 1
+        coefficients with fixed $d_\text{head}=64$, growing head count, FFN width $4N$, and executable
+        $L^{-\alpha}$ residual factors. Open: lower and execute the paper's width-varying per-head ALiBi table through
+        `frontend.trace(check=True)`; that lowering is not implemented.
 
 11. **Paper-reference follow-ups** (2026-10-06). `docs/papers/` (56 source-anchored paper files) was built by
     comparing each paper with the files that cite it. Its 9b sections list where our files disagree; open items:
