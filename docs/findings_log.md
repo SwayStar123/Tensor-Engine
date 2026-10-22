@@ -3,6 +3,22 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-22 — Row-ball coefficient consequences remain open
+
+The embedding row projection validates forward-time mutation only. The dense-row norm exponent calculation is a
+conditional theoretical observation, not an engine-derived coefficient rule. The earlier claim that a binding ball
+caps useful local updates was premature: no production coefficient path consumes this constraint, and its conditional
+initialization, update and learning-rate consequences remain unrepresented and untested.
+
+## 2026-10-22 — Forward-time row balls are not optimizer spheres
+
+For dense exchangeable coordinates, a row of length exponent $f$ and entry exponent $s$ has finite-$p$ norm exponent
+$s+f/p$ (for $p=\infty$, polynomial exponent $s$, ignoring logarithmic corrections). A radius exponent $k$ is
+inactive below that scale, binding above it, and constant-dependent at equality; when binding it caps entries and
+useful local updates at $k-f/p$. This assumes a nonvanishing tangent or inward update. The constraint mutates only
+looked-up rows before their forward read and does not differentiate through the mutation, normalize optimizer steps,
+or replace weight decay.
+
 ## 2026-10-22 — Same-estimator calibration leaves the Muon router contrast unresolved
 
 The calibration uses 512 independent ensembles per measurement: one shuffled numerator divided by an
