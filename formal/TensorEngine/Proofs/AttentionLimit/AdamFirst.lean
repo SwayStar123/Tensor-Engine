@@ -41,15 +41,6 @@ theorem adamDir_one_sign {b1 b2 : ℝ} (hb1 : b1 < 1) (hb2 : b2 < 1) (g : ℕ �
   · have hn : g 0 < 0 := lt_of_le_of_ne (not_lt.1 hp) h
     rw [abs_of_neg hn, div_neg, div_self hn.ne]
 
-theorem adamDir_one_scale {b1 b2 : ℝ} (hb1 : b1 < 1) (hb2 : b2 < 1) (g : ℕ → ℝ) {c : ℝ} (hc : 0 < c) :
-    adamDir b1 b2 0 (fun s => c * g s) 1 = adamDir b1 b2 0 g 1 := by
-  rw [adamDir_one_step 0 hb1 hb2, adamDir_one_step 0 hb1 hb2]
-  by_cases h : g 0 = 0
-  · simp [h]
-  · simp only [add_zero, abs_mul, abs_of_pos hc]
-    field_simp
-
-/-- ε > 0: the update is at most |g₀| / ε (and at most 1): linear in g below ε, SGD-like. -/
 theorem abs_adamDir_one_le {b1 b2 : ℝ} {ε : ℝ} (hε : 0 < ε) (hb1 : b1 < 1) (hb2 : b2 < 1) (g : ℕ → ℝ) :
     |adamDir b1 b2 ε g 1| ≤ |g 0| / ε ∧ |adamDir b1 b2 ε g 1| ≤ 1 := by
   rw [adamDir_one_step ε hb1 hb2, abs_div, abs_of_pos (by positivity : 0 < |g 0| + ε)]
