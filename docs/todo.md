@@ -145,7 +145,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      0.89 of n at n = 64, 128, 256): a constant-factor correction that grows with width;
    - r^-1/2 fluctuation corrections after init: partly done (2026-10-03, T5) for fixed-dimension outputs whose LLN
      limit is exactly zero (`LimitModel(fluctuations=True)`, kept as a sampled CLT term). Open: growing-output moments,
-     and the own relative r^-1/2 correction of a nonzero LLN moment (dropped);
+     and the own relative r^-1/2 correction of a nonzero LLN moment (dropped). Parked 2026-10-22 (attempt on branch
+     `w-tpfluct-attempt`): growing outputs need per-term coordinate provenance that survives reductions, renames and
+     mixed shared/independent sources (e.g. U[j] B[i]); the attempt did not reach it without regressing delta-rule limits;
    - Damped first steps (`damping`, findings 2026-10-12; reporting the generic first-order assumption and structural
      unknowns is done).
      Open:
