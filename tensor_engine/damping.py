@@ -194,8 +194,10 @@ def damping(derivation: Derivation, optimizer, steps: int = 3) -> Damping:
             scales[p] = replace(s, mu=None if deficit is None else s.mu - deficit,
                                 grown=s.grown - least[p] if p in least else s.grown)
         reading = d.assumptions.gradient_scale if accumulated else GradientScale.INIT
+        # Every deficit is nonnegative, so these parameter changes are no larger than the derived training changes.
         evaluated = _derived_propagation(replace(d.assumptions, gradient_scale=reading, propagation=None),
-                                         lambda a, scales=scales: _evaluate(graph, scales, a, d.evaluated_factors))
+                                         lambda a, scales=scales: _evaluate(
+                                             graph, scales, a, d.evaluated_factors, change_caps=full))
         uncertain_updates.update(p for p, history_p in history.items()
                                  if history_p[-1].deficit is not None and history_p[-1].status == "upper_bound")
         step = {t: Estimate(v, "upper_bound" if update_dependencies[t] & uncertain_updates else "exact")

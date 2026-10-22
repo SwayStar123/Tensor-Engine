@@ -4,6 +4,7 @@ Results the engine and its validation produced beyond reproducing published rule
 index of the dated entries. **The full entries are in [`findings_log.md`](findings_log.md)**, newest first and kept
 verbatim. When code, docs or todo items cite "findings <date> '<title>'", that title is listed in the index below.
 
+- [DeepSeek P3.2 collapse damping recovers after one step](findings_log.md#2026-10-22--deepseek-p32-collapse-damping-recovers-after-one-step)
 - [Same-estimator calibration leaves the Muon router contrast unresolved](findings_log.md#2026-10-22--same-estimator-calibration-leaves-the-muon-router-contrast-unresolved)
 
 - [Moment-candidate boundaries and transform-declared laws remain undetermined](findings_log.md#2026-10-15--moment-candidate-boundaries-and-transform-declared-laws-remain-undetermined)
@@ -291,7 +292,8 @@ before they are relied on.
   2026-10-10 are eps-dominated linear-regime evidence for those checked rows, not validations of normalized Adam or a
   claim about every Adam parameter. Momentum non-cancellation is explicit. Built-gradient exponents are conditional on
   the reported `BUILT_DERIVATIVE_ORDER` generic-operating-point assumption; a structurally vanishing primitive makes the
-  result undetermined. Not explained: tied-head `k_norm` and PR #5's damped mHC recovery.
+  result undetermined. DeepSeek P3.2's collapse deficit is n at step 1 and 1 at steps 2--3; tied-head `k_norm` remains
+  unexplained.
 - **Engine exponents match the real computation.**
   - Contraction premises describe the shipped numeric path: an ideal strict bound is unresolved when float execution
     can attain one, and value-preserving primitive rules carry established bounds without changing them.

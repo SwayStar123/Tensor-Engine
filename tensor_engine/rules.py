@@ -34,8 +34,8 @@ from . import claims
 from .claims import (ALIGNED_UPDATE_ACTION, EQUICORRELATED_SUM, FLAT_UPDATE_ACTION, INDEPENDENT_UPDATE_ACTION,
                      LINEAR_INIT_FORWARD, MUL_DELTA, SIGN_UPDATE_COHERENCE, SUM_OF_MEAN_PLUS_NOISE,
                      PROPAGATION_SPLIT)
-from .exponents import ONE, Affine, Envelope, Mono, frac, mono_max
-from .errors import DerivationError
+from .exponents import ONE, Affine, Envelope, Mono, frac, mono_max, mono_max_sums
+from .errors import DerivationError, ScaleTooComplex
 from .graph import Op
 
 
@@ -304,7 +304,17 @@ def pick_copy_sum(terms: list, a: "Assumptions", name: str):
 
 def _product_delta(a, da, b, db, gain: Mono) -> list:
     """Change of a bilinear product a*b (summed over `gain`): da*b + a*db + da*db (claims.MUL_DELTA)."""
-    return [term + gain for term in _present(MUL_DELTA, a=a, da=da, b=b, db=db)]
+    inputs = {"a": a, "da": da, "b": b, "db": db}
+    try:
+        return [term + gain for term in _present(MUL_DELTA, **inputs)]
+    except ScaleTooComplex:
+        if not all(value is None or isinstance(value, (Mono, Envelope)) for value in inputs.values()):
+            raise
+        present = {name for name, value in inputs.items() if value is not None}
+        terms = [tuple(inputs[name] * coefficient for name, coefficient in term)
+                 for term in MUL_DELTA.terms if all(name in present for name, _ in term)]
+        terms = [term + (gain,) for term in terms]
+        return [mono_max_sums(terms)] if terms else []
 
 
 # ----- rules: dispatched to the op's primitive ------------------------------------------------------------------

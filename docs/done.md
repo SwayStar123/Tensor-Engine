@@ -1,4 +1,7 @@
 # Done
+- **P0.9 DeepSeek P3.2 damping (2026-10-22).** Exact bilinear dominance and training-change bounds keep damped
+  propagation below the monomial guard; the collapse gate derives deficits n then 1 through step 3.
+
 - **P0.10.10 concrete CompleteP comparison (2026-10-22).** Checked concrete-shape traces compare α = ½ and α = 1
   coefficients with fixed $d_\text{head}=64$, growing head count, FFN width $4N$, and executable $L^{-\alpha}$
   residual factors; lowering the width-varying per-head ALiBi table remains open.

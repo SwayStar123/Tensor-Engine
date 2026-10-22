@@ -3,6 +3,12 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-22 — DeepSeek P3.2 collapse damping recovers after one step
+
+The derived collapse-gate gradient is L^-1 n^-1 at step 1, with deficit n relative to training scale. Its resulting
+built change gives gradients L^-1 and unit deficit at steps 2 and 3. This is conditional on the existing declared
+built-derivative order; Sinkhorn-dependent parameters remain undetermined after step 1.
+
 ## 2026-10-22 — Same-estimator calibration leaves the Muon router contrast unresolved
 
 The calibration uses 512 independent ensembles per measurement: one shuffled numerator divided by an

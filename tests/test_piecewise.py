@@ -9,9 +9,9 @@ from types import SimpleNamespace
 import pytest
 from scipy.optimize import linprog
 
-from tensor_engine import ADAM, MUON, Graph, Mono, derive_for, solve
+from tensor_engine import ADAM, MUON, Graph, Mono, derive_for, rules, solve
 from tensor_engine.exponents import (ONE, Affine, Envelope, Var, _groups, _positive_ray, _violation, mono_max,
-                                        mono_min, witness)
+                                     mono_max_sums, mono_min, witness)
 from tensor_engine.errors import DerivationError, ScaleTooComplex
 from tensor_engine.graph import along_scale
 from tensor_engine.model_zoo.models import dropout_stack, slow_stream
@@ -333,6 +333,20 @@ def test_a_scale_beyond_the_size_bound_is_reported_not_normalised():
     axes = [Mono.of(**{f"a{i}": 1}) for i in range(7)]
     with pytest.raises(ScaleTooComplex, match="42 monomials"):
         mono_max([mono_min([a, b]) for i, a in enumerate(axes) for b in axes[i + 1:]])
+
+
+def test_max_of_sums_prunes_dominated_alternative_before_size_limit():
+    crowded = Envelope(tuple((Mono.of(**{f"a{i}": -1}),) for i in range(33)))
+
+    assert mono_max_sums(((crowded, ONE), (ONE, ONE))) == ONE
+
+
+def test_product_change_prunes_factorwise_dominated_terms_before_expansion(monkeypatch):
+    monkeypatch.setattr("tensor_engine.exponents.MAX_MONOMIALS", 2)
+    crowded = Envelope(tuple((Mono.of(**{f"a{i}": -1}),) for i in range(3)))
+    unit_envelope = Envelope(((ONE,),))
+
+    assert rules._product_delta(ONE, crowded, unit_envelope, ONE, ONE) == [ONE]
 
 
 def _has_positive_ray(rows) -> bool:

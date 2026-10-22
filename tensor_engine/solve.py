@@ -176,6 +176,7 @@ class Derivation(DesiderataReport):
     # `provenance.derive_propagation` re-evaluates
     scales: dict[str, ParamScales] = field(default_factory=dict)
     evaluated_factors: dict[str, Mono] = field(default_factory=dict)
+    change_caps: dict[str, Mono] | None = None  # exact upper bounds supplied to this evaluation
     # the inputs ops read against an O(1) scale of their own (`rules._regime`), which `regimes` checks, and (built on
     # first use, `desiderata`) the requirements beyond stability the final solve enforced where the order violated one
     reads: tuple[Read, ...] | None = None
@@ -2030,7 +2031,8 @@ def _envelope(found: set, samples: dict) -> tuple[str, set] | None:
 # ----- exact evaluation of a solved (or hand-specified) parameterization ----------------------
 
 class _EvalContext(_Channels):
-    def __init__(self, graph: Graph, assumptions: Assumptions, factors: dict[str, Mono]):
+    def __init__(self, graph: Graph, assumptions: Assumptions, factors: dict[str, Mono],
+                 change_caps: dict[str, Mono] | None = None):
         self.graph = graph
         self.assumptions = assumptions
         self.deviations = {}
@@ -2043,6 +2045,7 @@ class _EvalContext(_Channels):
         self.settled = True     # every residual stream's fixed point (changes, noise, gradients) was reached
         self.attained_change: dict[str, Mono | None] = {}     # `_propagate`: change resting on attained terms only
         self.weak_params: set[str] = set()                    # parameters with no attained update (`_sweep` fills it)
+        self.change_caps = change_caps
 
     def require_le(self, expr: Mono, bound: Mono, why: str) -> None:
         if not expr.le(bound):
@@ -2179,7 +2182,8 @@ def _derived_propagation(assumptions: Assumptions, step, start: Propagation | No
 
 
 def _sweep(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumptions, factors: dict[str, Mono],
-           injected: dict[Tensor, Mono] | None = None, forward: dict[str, Mono] | None = None):
+           injected: dict[Tensor, Mono] | None = None, forward: dict[str, Mono] | None = None,
+           change_caps: dict[str, Mono] | None = None):
     """Forward scales and changes of a parameterization, the residual streams' accumulated changes iterated to their fixed
     point (a stream feeds its own blocks), at the copies' trained deviations (`_trained_deviations`, which the changes
     read where a fixed-sum mixing acts on them), iterated from exact copies up. ``injected``: changes entering at given
@@ -2190,7 +2194,8 @@ def _sweep(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumption
     deviations = {(t, f.axis): ONE if t.producer is None else None
                   for f in flows for t in graph.tensors.values() if t.name in f.tensors}
     for _ in range(MAX_STREAM_ITERATIONS):
-        ctx, fwd, change, streams = _sweep_changes(graph, scales, assumptions, factors, injected, deviations, forward)
+        ctx, fwd, change, streams = _sweep_changes(
+            graph, scales, assumptions, factors, injected, deviations, forward, change_caps)
         found = _trained_deviations(graph, flows, fwd, change, scales, ctx)
         if found == deviations:
             return ctx, fwd, change, streams
@@ -2202,13 +2207,14 @@ def _sweep(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumption
 
 
 def _sweep_changes(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumptions, factors: dict[str, Mono],
-                   injected: dict[Tensor, Mono] | None, deviations: dict, forward: dict[str, Mono] | None = None):
+                   injected: dict[Tensor, Mono] | None, deviations: dict, forward: dict[str, Mono] | None = None,
+                   change_caps: dict[str, Mono] | None = None):
     """`_sweep` at fixed copy deviations: the streams' changes from none up to their fixed point."""
     streams: dict = {}
     interior = 0                # sweeps that moved the streams only inside the cone (every axis already settled)
     weak = _unattained_gradients(graph, assumptions, {n for n, p in graph.params.items() if p.zero_init})[0]
     for _ in range(MAX_STREAM_ITERATIONS):
-        ctx = _EvalContext(graph, assumptions, factors)
+        ctx = _EvalContext(graph, assumptions, factors, change_caps)
         ctx.deviations = deviations
         ctx.weak_params = weak
         fwd, change, updated = _propagate(graph, scales, ctx, streams, injected, forward)
@@ -2260,9 +2266,9 @@ def _activations(assumptions: Assumptions, fwd: dict, change: dict) -> dict:
 
 
 def _evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumptions,
-              factors: dict[str, Mono]) -> Derivation:
+              factors: dict[str, Mono], change_caps: dict[str, Mono] | None = None) -> Derivation:
     """`evaluate` with every assumption resolved."""
-    ctx, fwd, change, streams = _sweep(graph, scales, assumptions, factors)
+    ctx, fwd, change, streams = _sweep(graph, scales, assumptions, factors, change_caps=change_caps)
     for t in graph.tensors.values():
         if t.producer is None or _in_stream(t.producer):
             continue
@@ -2311,7 +2317,7 @@ def _evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
                       noise={t.name: mono_max(v for by in noise.values() if (v := by[t]) is not None)
                              for t in graph.tensors.values()} if noise else {},
                       deviation={} if symmetry is None else {(t.name, a): v for (t, a), v in symmetry.deviations.items()},
-                      scales=scales, evaluated_factors=dict(factors), settled=ctx.settled)
+                      scales=scales, evaluated_factors=dict(factors), change_caps=change_caps, settled=ctx.settled)
 
 
 def _copy_symmetry(graph: Graph, ctx: _EvalContext, fwd: dict, scales: dict[str, ParamScales],
@@ -2507,6 +2513,9 @@ def _propagate(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalContext, 
             ctx.issues.append(f"violated: {out.name} is exactly unit scale at init (scale {fwd[out]})")
         with claims_used() as used:
             terms = _delta_terms(op, xs, change, scales.get(name), frozen.get(name), ctx)
+        if ctx.change_caps is not None and out.name in ctx.change_caps:
+            cap = ctx.change_caps[out.name]
+            terms = {channel: [term.min(cap) for term in values] for channel, values in terms.items()}
         claims_ok = not _unattained_inputs(graph, op, used)
         update_ok = name not in ctx.weak_params
         whole = claims_ok and update_ok and not any(t in partial for t in op.inputs)

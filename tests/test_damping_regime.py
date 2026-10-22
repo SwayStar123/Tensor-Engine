@@ -9,7 +9,6 @@ import torch
 from experiments import damping_regime
 from experiments._context import default_dtype
 from tensor_engine import torch_ops
-from tensor_engine.errors import ScaleTooComplex
 from tensor_engine.exponents import Mono
 
 
@@ -144,30 +143,23 @@ def test_registered_cli_exercises_real_case_and_optimizer_wiring(
 
 
 @pytest.mark.slow
-def test_registered_deepseek_case_derives_sinkhorn_eps_at_inverse_composed_depth(monkeypatch):
-    """The registered P3.2 case derives through the executed eps-final Sinkhorn (each eps scaled as the inverse
-    composed depth); the damping report that follows then exceeds the scale-complexity limit."""
-    monkeypatch.setattr(damping_regime, "REGISTERED", {"P3.2": damping_regime.REGISTERED["P3.2"]})
-    derived = []
-    real = damping_regime.derive_for
+def test_deepseek_case_derives_damped_collapse_after_inverse_depth_sinkhorn():
+    """For collapse, g1=L^-1 n^-1 and its n deficit lifts the built gradients to g2=g3=L^-1, deficit 1."""
+    case = damping_regime.CASES["deepseek_v4"]()
+    optimizer = damping_regime.OPTS["adam"]
+    derivation = damping_regime.derive_for(case.graph, optimizer)
+    report = damping_regime.damping(derivation, optimizer, 3)
 
-    def spy(graph, opt):
-        derivation = real(graph, opt)
-        derived.append(derivation)
-        return derivation
-
-    monkeypatch.setattr(damping_regime, "derive_for", spy)
-    with pytest.raises(ScaleTooComplex, match="monomials"):
-        damping_regime.main([
-            "--case", "deepseek_v4", "--ratios", "0.5", "1", "2", "--seeds", "1", "--steps", "3",
-        ])
-
-    (derivation,) = derived
     assert not derivation.issues
     sinkhorns = [op for op in derivation.graph.ops if op.kind == "sinkhorn"]
     assert sinkhorns and all(op.attrs["eps"] > 0 for op in sinkhorns)
     inverse_depth = Mono.of(depth=Fraction(-1))
     assert [derivation.numeric_scales[(op.output.name, "eps")][0] for op in sinkhorns] == [inverse_depth] * len(sinkhorns)
+    assert [(step.grad, step.deficit, step.built) for step in report.steps["collapse.base"]] == [
+        (Mono.of(depth=-1, width=-1), Mono.of(width=1), False),
+        (Mono.of(depth=-1), Mono(), True),
+        (Mono.of(depth=-1), Mono(), True),
+    ]
 
 
 def test_registered_outcome_marks_failures_and_unexpected_passes_for_nonzero_exit():
