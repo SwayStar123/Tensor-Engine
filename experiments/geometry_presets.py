@@ -24,7 +24,7 @@ from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
 from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine.model_zoo.models import deep_transformer
 from experiments.lr_transfer import fit_optimum
-from experiments.position_correlation import DATA, windows
+from experiments.tinystories import splits, windows
 
 BASE = {"vocab": 256, "d_model": 64, "heads": 2, "head_dim": 32, "d_ff": 172}   # SwiGLU: d_ff ~ 8/3 d
 BASE_DEPTH = {"stream": 2}
@@ -32,9 +32,7 @@ SEQ, BATCH = 128, 16
 
 
 def data():
-    raw = np.frombuffer(open(DATA, "rb").read(), dtype=np.uint8)
-    split = int(len(raw) * 0.9)
-    return {False: raw[:split], True: raw[split:]}
+    return splits(((False, 0.9), (True, 1.0)))
 
 
 def batch(split, rng, evaluating):
