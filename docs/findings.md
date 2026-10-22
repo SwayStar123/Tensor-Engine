@@ -4,6 +4,8 @@ Results the engine and its validation produced beyond reproducing published rule
 index of the dated entries. **The full entries are in [`findings_log.md`](findings_log.md)**, newest first and kept
 verbatim. When code, docs or todo items cite "findings <date> '<title>'", that title is listed in the index below.
 
+- [Confinement aggregation requires an independence assumption](findings_log.md#2026-10-22--confinement-aggregation-requires-an-independence-assumption)
+- [Confinement aggregation must allow correlated matrices](findings_log.md#2026-10-22--confinement-aggregation-must-allow-correlated-matrices)
 - [Same-estimator calibration leaves the Muon router contrast unresolved](findings_log.md#2026-10-22--same-estimator-calibration-leaves-the-muon-router-contrast-unresolved)
 
 - [Delta-rule capture law requires joint score/value independence](findings_log.md#2026-10-22--delta-rule-capture-law-requires-joint-scorevalue-independence)
@@ -178,6 +180,8 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 
 ## Current beliefs (summary; updated 2026-10-22)
 
+The anytime detector's inverse-variance aggregation assumes zero covariance between matrices' null ratios; correlated
+shared-minibatch gradients can make its reported aggregate spread too small.
 
 
 Capture follows executed key masking and bounded-logit Sinkhorn. Delta-rule reads, routing, learned pooling and
