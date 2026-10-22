@@ -3,6 +3,11 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-22 — QK-Clip decomposes paired contracted concatenations
+
+QK-Clip decomposes only paired concatenations on the contracted feature axis; malformed or conflicting decompositions
+reject, and identical parameter actions coalesce.
+
 ## 2026-10-16 — mHC Sinkhorn reads are unknown under the copy-deviation rules
 
 With the mixing contracting the streams' deviation, the mixing-logit gate and bias carry no depth exponent, so the
