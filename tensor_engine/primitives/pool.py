@@ -162,7 +162,7 @@ class Pool(Primitive):
         if op.param is not None:
             inputs.append(model.param(op, layer))
         return model.tape.smooth(lambda v, z, *b: pool(v, z, block, *b, overlap=overlap), inputs,
-                                 [1, None, None][:len(inputs)], model.act_axes(op.output.dims), name=name, linear=0)
+                                 [1, None, None][:len(inputs)], model.act_axes(op.output), name=name, linear=0)
 
     def conformance_case(self):
         from ..validate import ConformanceCase

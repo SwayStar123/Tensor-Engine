@@ -3,6 +3,12 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-22 — Fixed TP maps preserve traced physical order
+
+Fixed linear maps preserve, insert, remove or regroup the traced physical axes rather than relabelling their arrays in
+canonical batch-position-feature order. Their TP values and VJPs therefore remain exact for verified noncanonical
+layouts; an input-order mismatch or an unverified output transform raises with the operation and tensor named.
+
 ## 2026-10-16 — mHC Sinkhorn reads are unknown under the copy-deviation rules
 
 With the mixing contracting the streams' deviation, the mixing-logit gate and bias carry no depth exponent, so the
