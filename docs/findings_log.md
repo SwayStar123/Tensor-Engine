@@ -39,6 +39,11 @@ Circular interpolation aliased omitted nonpolynomial coefficients into the retai
 fallback were removed. Smooth maps now use exact Taylor jets through degree 12 at a cost exponential in the degree;
 denser maps reject with the operation, degree, gap, window, budget degree and number of corrections.
 
+## 2026-10-22 — Executed bounded decay has a float32 contraction gap
+
+`bounded_decay` caps supported floating outputs so their float32 conversion is at most `1 - 2^-24`; execution tests
+cover saturation, infinities, and gradients.
+
 ## 2026-10-22 — A depth supremum is not a uniform lower coefficient
 
 For conditionally orthogonal gradient branches of unequal depth order, the uniform lower mean-square coefficient keeps
