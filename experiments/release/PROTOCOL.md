@@ -84,6 +84,64 @@ minimum is at an edge. Seeds: seed 1 runs the full grid; seeds 2 and 3 run the b
   3-seed ranges. Otherwise the sign and size of the gap are reported.
 - A diverged run counts as loss = ∞.
 
+## Exploratory arm: cross-architecture constants (not part of the headline claim)
+
+**Question.** Can base constants tuned on the Llama proxy be used directly on the DeepSeek proxy? Both use the same
+data, tokenizer and tokens per parameter.
+
+**Theory status.** The engine does not imply this. It fixes exponents only.
+- Per `docs/research/per_group_constants.md`, each group's O(1) constant is a task statistic of the model on the
+  data: its residual-weighted curvature spectrum.
+- Those statistics generally differ between architectures, and some DeepSeek groups have no Llama counterpart.
+- Pre-registered expectation (H0): the transferred constants lose to DeepSeek's own by more than seed noise, and at
+  least one role's optimum shifts by ≥ 1 octave.
+- Stated hypothesis (H1, the u-μP intuition): under the unit-scaling gauge (`UnitInit`), the per-role optima are
+  closer across the two architectures than under the μP gauge.
+
+Each outcome is informative:
+- (b) or (c) within seed noise of (a) is evidence that this pair of tasks shares its constants.
+- A gap measures how far constants are architecture-specific, and how much of that one scalar absorbs.
+
+**Roles** come from the traced engine graph, never from names. A parameter's role is read from its engine dims and
+rule:
+- **in**: fan-in fixed, some other dim width-scaled (an embedding);
+- **hidden**: fan-in and fan-out width-scaled, and its lr has no depth factor;
+- **write**: as hidden, but its lr carries a negative depth exponent (the parameter writes into the residual stream);
+- **out**: fan-in width-scaled, fan-out fixed;
+- **vector**: 1-D and width-scaled;
+- **other**: no width-scaled dim.
+
+An expert axis counts as fixed. Llama has no "other" parameters, so DeepSeek's "other" groups (mHC α / bias
+scalars, fixed indexer tables) have no counterpart and keep multiplier 1, the gauge's base default. DeepSeek's mHC
+projections `hc.fn` and `collapse.fn` fall in "out" by their scaling class; this is stated, not adjusted.
+
+**Constants.** Each role r gets an lr multiplier m_r on top of the engine's per-group lr; its default is 1. Every
+other base constant (init, ε, wd, betas) stays as in the Engine arm.
+
+**Procedure.** All runs are at the P shapes, P token counts and P batch, in the μP gauge (MultiplierFree), and again
+in the unit gauge.
+1. Global base lr per architecture: P's grid (μP gauge, already in the plan). For the unit gauge, a 9-point grid
+   plus seeds 2 and 3 at its best point.
+2. Per-role scans per architecture, at its own global optimum: one coordinate pass over roles in the fixed order in,
+   hidden, write, out, vector. Each pass is m_r ∈ {¼, ½, 1, 2, 4}, seed 1, with the roles already scanned held at
+   their fitted optima (parabola over the best point ± 1, rounded to half-octaves). The resulting vector m*, plus
+   the global optimum, is that architecture's constants. Runs at m* use 3 seeds.
+3. Arms on DeepSeek P:
+   - (a) DeepSeek's own constants.
+   - (b) Llama's global base lr and Llama's m*, applied zero-shot to the matched roles.
+   - (c) Llama's m* with the global base lr re-tuned on DeepSeek: a 7-point grid, then seeds 2 and 3 at its best.
+   - (a), (b) and the best of (c) use 3 seeds.
+4. Report:
+   - the gaps (b − a) and (c − a), with the 3-seed ranges;
+   - per role, the optimum shift log₂(m*_DeepSeek / m*_Llama) in octaves;
+   - the H1 comparison: the sum over roles of |shift| in each gauge.
+5. If (b) or (c) is within the larger 3-seed range of (a), in either gauge, run one DeepSeek target-scale run (T
+   shape, seed 1) with the transferred constants, next to the Engine DeepSeek target run. This runs in Stage 3 for
+   MEDIUM.
+
+**Cost.** About 100 GPU-h at the proxy (both gauges, both architectures). It runs inside Stage 2, because P is
+shared by every variant. The optional target run costs one DeepSeek T run (33 GPU-h for medium, 6 for small).
+
 ## Validation ladder (go / no-go before MEDIUM)
 
 Each gate has a numeric criterion, the reference it is checked against, and the action on failure. A failed gate
@@ -127,6 +185,8 @@ stops the ladder until it is diagnosed. The fix and the re-run are logged below.
 
 Analysis and plots must run end to end on the pilot data.
 
+Stage 2 also runs the exploratory arm's proxy part. It has no gate: it is reported, not used for go / no-go.
+
 ### Stage 3: MEDIUM
 
 Starts only after every Stage 2 gate passes and the user gives go.
@@ -140,6 +200,7 @@ Starts only after every Stage 2 gate passes and the user gives go.
 - **Assumed MFU:** Llama 25% (d ≤ 512), 35% (1024), 40% (≥ 2048); DeepSeek half of that.
 - **Tokens** = 20 × total params, embeddings and all experts included.
 - **Contingency:** +15% for grid extensions and failed or requeued jobs.
+- **Exploratory arm:** about 100 GPU-h in Stage 2 (pilot) for every variant, plus at most one DeepSeek T run in Stage 3. It is not in the totals below.
 
 | variant | D_W | d_L (Llama / DeepSeek) | T Llama | T DeepSeek | W | L | D | P | T (incl. β control) | total (+15%) | days on 32 GPUs |
 |---|---|---|---|---|---|---|---|---|---|---|---|
