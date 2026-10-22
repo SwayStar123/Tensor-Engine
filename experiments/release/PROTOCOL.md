@@ -138,6 +138,8 @@ in the unit gauge.
    - (b) Llama's global base lr and Llama's m*, applied zero-shot to the matched roles.
    - (c) Llama's m* with the global base lr re-tuned on DeepSeek: a 7-point grid, then seeds 2 and 3 at its best.
    - (a), (b) and the best of (c) use 3 seeds.
+   - (d) Reserved: Llama constants converted to DeepSeek by theory. It will be specified here after the theory
+     note is reviewed, and before any exploratory run starts.
 4. Report:
    - the gaps (b − a) and (c − a), with the 3-seed ranges;
    - per role, the optimum shift log₂(m*_DeepSeek / m*_Llama) in octaves;
