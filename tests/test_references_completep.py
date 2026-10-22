@@ -1,9 +1,14 @@
+import copy
 from fractions import Fraction
 
 import pytest
+import torch
+import torch.nn.functional as F
+from torch import nn
 
 from tensor_engine import ADAM, Mono, derive, parameterize
 from tensor_engine.exponents import mono_max, mono_min
+from tensor_engine.frontend import trace
 from tensor_engine.model_zoo import models
 from tests import references as ref
 
@@ -27,6 +32,91 @@ COMPLETEP_TABLE_KEYS = {
     ("unembed", "init_std"), ("unembed", "multiplier"),
     ("unembed", "lr"), ("unembed", "eps"),
 }
+
+
+class ConcreteCompletePBlock(nn.Module):
+    def __init__(self, width):
+        super().__init__()
+        self.width = width
+        self.heads = width // 64
+        self.ln_attn = nn.LayerNorm(width)
+        self.W_q = nn.Linear(width, width)
+        self.W_k = nn.Linear(width, width)
+        self.W_v = nn.Linear(width, width)
+        self.W_o = nn.Linear(width, width)
+        self.ln_mlp = nn.LayerNorm(width)
+        self.W_up = nn.Linear(width, 4 * width)
+        self.W_down = nn.Linear(4 * width, width)
+        nn.init.normal_(self.ln_attn.bias)
+        nn.init.normal_(self.ln_mlp.bias)
+
+    def forward(self, h):
+        batch, length, _ = h.shape
+        a = self.ln_attn(h)
+
+        def heads(projection):
+            return projection(a).reshape(batch, length, self.heads, 64).transpose(1, 2)
+
+        q, k, v = (heads(projection) for projection in (self.W_q, self.W_k, self.W_v))
+        attention = F.scaled_dot_product_attention(q, k, v, is_causal=True, scale=1 / self.width)
+        attention = attention.transpose(1, 2).reshape(batch, length, self.width)
+        h = h + self.W_o(attention) * 1.0
+        m = self.ln_mlp(h)
+        activation = F.relu(self.W_up(m))
+        return h + self.W_down(activation * activation) * 1.0
+
+
+class ConcreteCompleteP(nn.Module):
+    """Executable fixture in the engine's multiplier-free unembedding gauge; ALiBi remains abstract."""
+
+    def __init__(self, width):
+        super().__init__()
+        if width % 64:
+            raise ValueError(f"model width {width} is not divisible by d_head=64")
+        self.embed = nn.Embedding(32, width)
+        self.blocks = nn.ModuleList([ConcreteCompletePBlock(width)])
+        self.ln_f = nn.LayerNorm(width)
+        self.unembed = nn.Linear(width, 32, bias=False)
+        nn.init.normal_(self.ln_f.bias)
+
+    def forward(self, tokens):
+        h = self.embed(tokens)
+        for block in self.blocks:
+            h = block(h)
+        return self.unembed(self.ln_f(h))
+
+
+def concrete_completep_trace():
+    example = lambda _: (torch.randint(0, 32, (2, 4)),)  # noqa: E731
+    return trace(ConcreteCompleteP, example, (64, 128), {"tokens": "BT"},
+                 stacks={"blocks": "depth"}, check=True)
+
+
+CONCRETE_TRACE = concrete_completep_trace()
+
+
+CONCRETE_NAMES = {
+    "embed": "embed.weight",
+    "ln_attn": "blocks.0.ln_attn.weight", "b_ln_attn": "blocks.0.ln_attn.bias",
+    "ln_mlp": "blocks.0.ln_mlp.weight", "b_ln_mlp": "blocks.0.ln_mlp.bias",
+    "ln_f": "ln_f.weight", "b_ln_f": "ln_f.bias", "unembed": "unembed.weight",
+}
+for _name in ("q", "k", "v", "o", "up", "down"):
+    CONCRETE_NAMES[f"W_{_name}"] = f"blocks.0.W_{_name}.weight"
+    CONCRETE_NAMES[f"b_{_name}"] = f"blocks.0.W_{_name}.bias"
+
+
+def concrete_completep_rules(branch_scale):
+    traced = copy.deepcopy(CONCRETE_TRACE)
+    residuals = [op for op in traced.graph.ops if op.kind == "residual"]
+    scales = [op.inputs[1].producer for op in residuals]
+    assert all(op is not None and op.kind == "scale" for op in scales)
+    assert len({id(op) for op in scales}) == len(residuals) == 2
+    for op in scales:
+        op.attrs["factor"] = branch_scale
+        op.attrs["free_axes"] = ("depth",)
+    derivation = derive(traced.graph, init_independent_of=("depth",))
+    return traced, derivation, parameterize(derivation, ADAM)
 
 
 def expected_disagreement(reference_name, name, quantity):
@@ -87,6 +177,49 @@ def test_completep_adam_columns(alpha, branch_scale, reference_name):
         assert all(op.param is None or op.param.name != name for op in graph.ops)
     assert ("ln_attn", "eps") not in claims
     assert ("embed", "weight_decay") not in claims
+
+
+def test_concrete_completep_shapes_preserve_fixed_and_proportional_dimensions():
+    traced = CONCRETE_TRACE
+    graph = traced.graph
+    up = graph.params[CONCRETE_NAMES["W_up"]]
+    model = graph.params[CONCRETE_NAMES["W_o"]].out_dims[0]
+    scores = next(op for op in graph.ops if op.kind == "contract")
+    heads, head_dim = scores.inputs[0].dims
+    (d_ff,) = up.out_dims
+
+    assert head_dim.size == Mono()
+    assert traced.base_sizes[head_dim.name] == 64
+    assert heads.size == model.size == d_ff.size == Mono.of(width=1)
+    assert traced.base_sizes[heads.name] * traced.base_sizes[head_dim.name] == traced.base_sizes[model.name]
+    assert traced.base_sizes[d_ff.name] == 4 * traced.base_sizes[model.name]
+    for width in (64, 128):
+        module = ConcreteCompleteP(width)
+        assert module.blocks[0].heads * 64 == width
+        assert module.blocks[0].W_up.out_features == 4 * width
+
+
+@pytest.mark.parametrize(
+    ("branch_scale", "reference_name"),
+    [
+        (Mono.of(depth="-1/2"), "COMPLETEP_ALPHA_HALF"),
+        (None, "COMPLETEP_ALPHA_ONE"),
+    ],
+)
+@pytest.mark.slow
+def test_traced_concrete_completep_matches_table_one_with_recorded_disagreements(branch_scale, reference_name):
+    _, derivation, rules = concrete_completep_rules(branch_scale)
+    claims = getattr(ref, reference_name)
+    assert any("softmax" in issue and "n^-1" in issue for issue in derivation.issues)
+
+    for (name, quantity), claimed in claims.items():
+        got = getattr(rules[CONCRETE_NAMES[name]], quantity)
+        key = (reference_name, name, quantity)
+        if key in ref.KNOWN_DISAGREEMENTS:
+            assert got == expected_disagreement(reference_name, name, quantity), key
+            assert got != claimed, f"{key} now agrees; remove its disagreement"
+        else:
+            assert got == claimed, f"{key}: engine {got}, paper {claimed}"
 
 
 def completep_graph():

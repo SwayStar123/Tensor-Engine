@@ -132,7 +132,8 @@
 
 - **CompleteP exponent comparison, part of P0.10.10 (2026-10-14).** Table 1's α = 1 and α = ½ AdamW exponents are
   compared on a centered-LayerNorm, random-bias, ReLU-squared, logits-/N fixture; disagreements are classified with
-  exact engine values. Concrete constants (d_head = 64, FFN 4N, the ALiBi table) remain open.
+  exact engine values. A checked concrete-shape trace added on 2026-10-22 verifies fixed $d_\text{head}=64$, growing
+  head count, and FFN width $4N$; the ALiBi table remains exponent-only.
 
 - **RoPE frontend literal fix (2026-10-14).** Lowering preserves fractional position scales and rejects inverse or
   position-scale changes between traced builds.
