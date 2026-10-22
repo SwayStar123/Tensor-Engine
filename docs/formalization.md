@@ -385,7 +385,7 @@ Not done:
 ## Rule-level verification (`claims/rulecheck.py`, `formal/TensorEngine/Rules/`)
 Both real engine bugs so far were rules.py applying a correct fact wrongly; the claims layer cannot catch that.
 - [x] Executable Lean model of the rules (`Rules/Model.lean` and the modules it names: forward, delta in all three
-  channels with requirements and emits, backward, param_activation and their helpers, all 37 kinds; claims'
+  channels with requirements and emits, backward, param_activation and their helpers, 37 of the 40 kinds (`feature_reduce`, `unfold`, `zero` are not yet modelled); claims'
   coefficients generated from the Python claims by `tests/gen_rulecheck_claims.py`, one module per claim), evaluated
   by the `rulecheck` exe
 - [x] One source for 22 of 40 kinds (P0.8.2): their rules are rule-language data (`tensor_engine/rulelang`,
@@ -393,7 +393,9 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   `Rules/Lang.lean`'s `eval`; `Proofs/RuleCheck/GenRules.lean` evaluates their named parts for the per-op proofs.
   The evaluator, vocabulary and shared gains remain two implementations (Python / Lean), tied by the differential test.
   The symbolic affine branch of `Saturate` (`_LPContext.minimum`), including its LP rows and disjunction, is Python-only
-  and is not covered by `LangSound`; Lean models only its conservative monomial semantics.
+  and is not covered by `LangSound`. Python's `Saturate` is the context's piecewise minimum (an Envelope for unordered
+  monomials), Lean's the ordered choice: equal on ordered inputs, an upper bound otherwise. A negative `Scale` of a
+  multi-term argument raises in Python only.
 - [x] Differential test (`tests/test_rulecheck_differential_*.py`): the model equals rules.py exactly on every rule call of
   the behaviour-dump derivations plus randomly shifted copies; it catches both historical
   bugs (attention backward's sum over keys, sigmoid) and a swapped contract backward when re-introduced (45,517 queries

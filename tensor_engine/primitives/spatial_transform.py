@@ -22,7 +22,7 @@ class SpatialTransform(Primitive):
         return graph._op(SpatialTransform.kind, (x,), x.dims, name, transform=tuple(transform),
                          input_shape=tuple(input_shape or ()), input_sizes=tuple(input_sizes or ()))
 
-    rule_set = rulelang.RuleSet("spatialTransform", forward=Cat(Input(0), If(Flag("inserts_constant"), ONE_, NOTHING)),
+    rule_set = rulelang.RuleSet("spatial_transform", forward=Cat(Input(0), If(Flag("inserts_constant"), ONE_, NOTHING)),
                                delta=DX, backward=(G,))
 
     def homogeneous(self, op):

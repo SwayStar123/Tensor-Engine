@@ -6,7 +6,7 @@ from fractions import Fraction
 from .. import rulelang
 from ..capture import shifted
 from ..graph import Dim, Graph, Tensor
-from ..rulelang import COPIES, DX, G, ONE_, X, Else, Need, Var, claim, pick, present
+from ..rulelang import COPIES, DX, G, NOTHING, ONE_, X, Else, Flag, If, Need, Var, claim, pick, present
 from .base import ALL, POSITION, SHIFTS, Primitive, passes
 
 
@@ -66,7 +66,7 @@ class Bias(Primitive):
     # (claims.BROADCAST_BACKWARD_SUM)
     rule_set = rulelang.RuleSet(
         "bias", forward=claim("ADD_FORWARD", a=X, b=Else(Var("sigma"), Need(Var("grown"), "grown"))),
-        delta=present("ADD_BOUND", a=DX, b=Var("mu")), backward=(claim("ADD_BACKWARD", g=G),),
+        delta=present("ADD_BOUND", a=DX, b=If(Flag("has_param"), Var("mu"), NOTHING)), backward=(claim("ADD_BACKWARD", g=G),),
         param_activation=pick(claim("BROADCAST_BACKWARD_SUM", copies=COPIES, mean=ONE_, noise=ONE_)))
     claims = rule_set.claims()
 

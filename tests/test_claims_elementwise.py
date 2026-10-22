@@ -23,8 +23,8 @@ from tensor_engine.claims import (ACT_BACKWARD, ACT_BACKWARD_ADJOINT, ACT_BOUNDE
                                   NORMALIZED_RESIDUAL_BACKWARD, NORMALIZED_RESIDUAL_FORWARD, RESHAPE_FORWARD,
                                   RESIDUAL_BACKWARD, RESIDUAL_FORWARD,
                                   SUM_OF_MEAN_PLUS_NOISE)
-from tests.test_claims_norm import _l2_shift
 from tests.patching import patch_claim
+from tests.rule_quantities import l2_shift as _l2_shift
 from tensor_engine.model_zoo.models import attention_block, deep_transformer, hdit_graph, mlp, transformer
 
 F = Fraction
@@ -39,7 +39,6 @@ TRAINING, INIT = rules.Assumptions(), rules.Assumptions(gradient_scale="init")
 def _copies(op):
     """The dims a vector parameter of ``op`` is shared across, read off the graph (not the rule's `COPIES`)."""
     return op.output.size - op.param.fan_out
-
 
 
 def _with_terms(claim, terms):

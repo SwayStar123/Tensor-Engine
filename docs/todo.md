@@ -345,7 +345,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
 8. **Close the gap between the engine and the formalization** (2026-10-03 review). The Lean rule model is generated
    from the engine's rule sets for 22 of the 40 kinds (P0.8.2); for the others it is a second implementation of
    `rules.py`, tied to it by a differential test (~155k queries), not by construction.
-   Coverage is gated: every registered kind and activation is now modelled.
+   Coverage is gated: every registered kind and activation is modelled or listed as not yet modelled (`feature_reduce`,
+   `unfold`, `zero`).
    1. **Coverage gate** (gate done 2026-10-03: `tests/test_rulecheck.py::test_every_kind_is_modelled_or_listed`; every
       registered kind and activation is modelled or in an explicit not-yet-modelled list; attribute-value
       serialization (per-kind witnesses on collected queries and supplemental contexts) and executable
@@ -367,6 +368,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
         attribute reads need `OpInfo` to carry an attribute map (a protocol change);
       - the shared gains (`update_gains`, `sum_gains`, `propagation_gain`, `_prune`, `_effective_count`) and the
         evaluator itself remain two implementations (Python / Lean), tied by the differential test only;
+      - remove the dead constructs `Le`, `IsMono`, `IsOne` from Python and Lean (needs a Lean build);
       - the solver's symbolic (`Affine`) pass is not modelled in Lean (`IsMono` is true there): the symbolic affine
         branch of `Saturate` (`_LPContext.minimum`), its auxiliary variable, LP rows and disjunction are Python-only,
         tested there, and outside `LangSound`;

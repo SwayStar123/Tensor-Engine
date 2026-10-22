@@ -62,6 +62,7 @@ from ..exponents import ONE, Mono
 if TYPE_CHECKING:
     from ..graph import Op
 
+BOUNDED_CHANGE = "input change of {kind} {name} must be O(1)"      # a rule's `Require` of its input change
 Moments = tuple[float, float]       # (RMS, cross-position correlation rho) of a tensor at init (`constants.py`)
 
 
@@ -118,8 +119,8 @@ class Primitive:
         return None
 
     def regime_reads(self, op) -> tuple[RegimeRead, ...]:
-        """Operand reads declared by this primitive variant: its rule set's `Regime` effects (applied by evaluating
-        them), else the reads `rules.forward` applies before its own forward."""
+        """The operand reads of this variant. A primitive that does not override this and runs a rule set has its
+        rule set's `Regime` effects (applied when the rule set is evaluated); otherwise `rules.forward` applies them."""
         return () if self.rule_set is None else semantics.regime_reads(self.rule_set, op)
 
     def unattained_inputs(self, op, claim, graph) -> frozenset[int]:
@@ -187,9 +188,8 @@ class Primitive:
     # ----- theory (`rules`): exponents are `Mono`, or `Affine` while the solver builds its linear program ----------
     def forward(self, op: Op, xs: list, p, ctx) -> list:
         """Terms (their max) of the output's scale at init, from the inputs' scales ``xs`` and the parameter's
-        `rules.ParamScales` ``p`` (None without one); constraints and assumptions go through ``ctx``. A rule set's
-        `Regime` reads are applied by `rules.forward` (from `regime_reads`), not here."""
-        return semantics.forward(self._rules(), op, xs, p, ctx, regimes=False)
+        `rules.ParamScales` ``p`` (None without one); constraints and assumptions go through ``ctx``."""
+        return semantics.forward(self._rules(), op, xs, p, ctx)
 
     def delta(self, op: Op, xs: list, dxs: list, p, ctx) -> list:
         """Terms of the output's change per step in the channel ``ctx.channel`` (`rules.delta`), from the inputs'

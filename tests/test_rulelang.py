@@ -7,6 +7,7 @@ import re
 import pytest
 
 from tensor_engine import Mono, rules
+from tensor_engine.exponents import ONE
 from tensor_engine.assumptions import Assumptions
 from tensor_engine.exponents import Affine, Var as LPVar, mono_max
 from tensor_engine.rulelang import (NOTHING, ONE_, Absent, Case, Cat, Change, Do, Emit, If, Input, IsMono, Let, MaxOf,
@@ -266,3 +267,37 @@ def test_the_norm_delta_uses_the_solvers_saturation():
     snapshot = (list(ctx.rows), list(ctx.disjunctions))
     assert rule_delta(rs, real_op, [W], [dx], None, ctx) == [minimum]
     assert (ctx.rows, ctx.disjunctions) == snapshot
+
+
+def _unary(build):
+    from tensor_engine import Graph
+    g = Graph()
+    return build(g, g.input("x", g.dim("model", width=1))).producer
+
+
+@pytest.mark.parametrize("kind, build, bounded", [
+    ("softmax", lambda g, x: g.softmax(x, "y", mask="none"), True),
+    ("act", lambda g, x: g.act(x, "gelu", "y"), True),
+    ("act", lambda g, x: g.act(x, "relu", "y"), False)])
+def test_a_bounded_input_change_is_required_where_masters_rule_requires_it(kind, build, bounded):
+    """Master's `rules._bounded(ctx, op, dx, "input change")`: softmax always, an activation of bounded input."""
+    from tensor_engine.primitives import PRIMITIVES
+    op, ctx = _unary(build), _Ctx()
+    PRIMITIVES[kind].delta(op, [W], [L], None, ctx)
+    expected = [("require", L, f"input change of {kind} y must be O(1)")] if bounded else []
+    assert [c for c in ctx.calls if c[0] == "require"] == expected
+    ctx = _Ctx()
+    PRIMITIVES[kind].delta(op, [W], [None], None, ctx)
+    assert not ctx.calls
+
+
+@pytest.mark.parametrize("build", [lambda g, x: g.act(x, "gelu", "y"), lambda g, x: g.act(x, "relu", "y"),
+                                   lambda g, x: g.softmax(x, "y", mask="none"), lambda g, x: g.norm(x, "y", kind="l2")])
+def test_the_shipped_forward_applies_the_reads_the_rule_set_lists(build):
+    """The reads `Primitive.regime_reads` lists are the `Regime` effects the shipped forward applies."""
+    from tensor_engine.primitives import PRIMITIVES
+    op, ctx = _unary(build), _Ctx()
+    PRIMITIVES[op.kind].forward(op, [ONE], None if op.param is None else rules.ParamScales(ONE, ONE, ONE), ctx)
+    applied = [(c[1], c[2], c[3], c[4]) for c in ctx.calls if c[0] == "regime"]
+    listed = [(r.input_index, r.what, r.saturates, r.gain) for r in PRIMITIVES[op.kind].regime_reads(op)]
+    assert applied == listed

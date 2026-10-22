@@ -4,11 +4,12 @@ from __future__ import annotations
 import math
 from fractions import Fraction
 
-from .. import rulelang
+from .. import rulelang, rules
 from ..assumptions import LAYER_NORM_IID, NORM_EPS_DOMINANCE, Stated
 from ..capture import Law
+from ..exponents import mono_max
 from ..graph import Dim, Graph, Tensor, total_size
-from ..rulelang import DX, G, NOTHING, ONE_, Absent, Cat, Flag, If, Input, Let, Need, Ref, Saturate, Str, Sub, Sum, Term, Var, claim, pick, str_eq
+from ..rulelang import COPIES, DX, G, NOTHING, ONE_, Absent, Cat, Flag, If, Input, Let, Need, Ref, Saturate, Str, Sub, Sum, Term, Var, claim, pick, str_eq
 from .base import SCALE, Primitive, mapped_parameter, passes
 
 STATS = ("features", "batch_positions")     # what a statistic is computed over (`Graph.norm`)
@@ -56,11 +57,31 @@ class Norm(Primitive):
         backward=(If(L2, claim("L2_NORM_BACKWARD", g=G, gain=GAIN, size=Var("over_size"), x=Input(0)),
                      claim("RMS_NORM_BACKWARD", g=G, gain=GAIN, x=Input(0))),),
         # claims.GAIN_PARAM_GRADIENT, x = the normalised entries
-        param_activation=pick(claim("GAIN_PARAM_GRADIENT", copies=Sub(Var("output_size"), Var("param_fan_out")),
+        param_activation=pick(claim("GAIN_PARAM_GRADIENT", copies=COPIES,
                                     x=L2_SHIFT, mean=ONE_, noise=ONE_)))
     claims = rule_set.claims()
 
     builders = ("norm",)
+
+    def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
+        """Centre ``J(x)g`` to first order: ``J(x) dg + dJ(x)[dx] g`` (and ``dgain * J(x)g``)."""
+
+        grads = rules.backward(op, xs, g, p, factor, a)
+        centered = [{}]
+        for axis in sym.axes[0]:
+            terms = []
+            part = sym.centered.get(axis)
+            if part is not None:
+                terms.extend(rules.backward(op, xs, part, p, factor, a))
+            dev = sym.devs[0].get(axis)
+            if dev is not None:
+                # RMS normalization is degree zero, hence its Jacobian is degree -1 and dJ/J = dx/x.
+                terms.append(grads[0] + dev - xs[0])
+            gain_dev = sym.param_relative.get(axis)
+            if gain_dev is not None:
+                terms.append(grads[0] + gain_dev)
+            centered[0][axis] = mono_max(terms) if terms else None
+        return grads, centered
 
     def stated(self, op, assumptions=None):
         return self.assumes + ((LAYER_NORM_IID,) if op.attrs.get("norm_kind", "rms") == "layer" else ())

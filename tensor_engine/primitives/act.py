@@ -10,7 +10,7 @@ from ..capture import Law
 from ..exponents import ONE, mono_max
 from ..graph import Graph, Tensor
 from ..rulelang import Case, Input, Str, Var, claim, present
-from .base import Primitive
+from .base import BOUNDED_CHANGE, Primitive
 
 FN = Str("fn")
 
@@ -29,19 +29,28 @@ def _rule_set(table: tuple) -> rulelang.RuleSet:
     (`Activation.forward_claim`, ``lipschitz_claim``, ``backward_claim``) or the shared ones."""
     regime = rulelang.If(rulelang.StrIn(FN, tuple(fn for fn, a in table if a.scale == "bounded_input")),
                          rulelang.Regime(0, "input"), rulelang.NOTHING)
+    bounded = rulelang.If(rulelang.StrIn(FN, tuple(fn for fn, a in table if a.scale == "bounded_input")),
+                          rulelang.If(rulelang.Absent(rulelang.DX), rulelang.NOTHING,
+                                      rulelang.Require(rulelang.DX, BOUNDED_CHANGE)), rulelang.NOTHING)
     return rulelang.RuleSet(
         "act",
         # no forward claim: output ~ input (identity; sin at an O(1) input)
         forward=rulelang.Do(regime, _by_fn(table, lambda a: a.forward_claim,
                                           lambda c: Input(0) if c is None else claim(c, x=Input(0)))),
-        delta=_by_fn(table, lambda a: a.lipschitz_claim or "ACT_LIPSCHITZ", lambda c: present(c, dx=rulelang.DX)),
+        delta=rulelang.Do(bounded, _by_fn(table, lambda a: a.lipschitz_claim or "ACT_LIPSCHITZ",
+                                        lambda c: present(c, dx=rulelang.DX))),
         backward=(_by_fn(table, lambda a: a.backward_claim or "ACT_BACKWARD", lambda c: claim(c, g=Var("grad"))),))
+
+
+_seen: list = [{}, None]        # the registry as last read, and its rules
 
 
 def _registered() -> rulelang.RuleSet:
     """The rules for the registry as it is now (activations can be registered at run time; `claims` and the generated
     Lean rule cover the registry at import and generation time)."""
-    return _rule_set(tuple(sorted(ACTIVATIONS.items())))
+    if _seen[1] is None or _seen[0] != ACTIVATIONS:
+        _seen[0], _seen[1] = dict(ACTIVATIONS), _rule_set(tuple(sorted(ACTIVATIONS.items())))
+    return _seen[1]
 
 
 class Act(Primitive):
@@ -68,6 +77,8 @@ class Act(Primitive):
             dev = sym.devs[0].get(axis)
             activation = ACTIVATIONS[op.attrs["fn"]]
             if dev is not None and not activation.preserves_values:
+                # Smooth phi' varies linearly in dx/x.  At a kink, a fraction dx/x of entries cross it, so the
+                # RMS derivative difference is its square root (the input law has bounded density there).
                 power = Fraction(1, 2) if activation.breakpoints else Fraction(1)
                 terms.append(g + (dev - xs[0]) * power)
             centered[0][axis] = mono_max(terms) if terms else None

@@ -235,11 +235,7 @@ UNEXERCISED_BRANCHES = {
 
 # The rule sets' branches (`rulelang`) no differential query reaches, each for a reviewed reason; the gate
 # (`test_every_rule_set_branch_is_exercised`) fails on an unlisted one and on a stale entry.
-UNEXERCISED_RULE_ARMS = {
-    ("norm", "delta", '(.isMono (.change 0))', "false"): _LP,
-    ("norm", "delta", '(.isOne (.ref "exact"))', "true"): _LP,
-    ("norm", "delta", '(.isOne (.ref "exact"))', "false"): _LP,
-}
+UNEXERCISED_RULE_ARMS: dict = {}
 
 # the branch T5 added to `rules.forward` (a pretrained weight's grown part), which no query reached and the Lean model
 # lacked: the gate must see it without a pretrained graph among the queries

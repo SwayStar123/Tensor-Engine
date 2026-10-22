@@ -77,7 +77,7 @@ class MaxOf(Expr):
 @dataclass(frozen=True, eq=False)
 class Saturate(Expr):
     a: Expr
-    b: Expr                     # one term each; exact LP minimum in Python, conservative Mono choice on every ray
+    b: Expr                     # one term each; Python: the context's saturate (piecewise minimum), Lean: ordered choice
 
 
 @dataclass(frozen=True, eq=False)
