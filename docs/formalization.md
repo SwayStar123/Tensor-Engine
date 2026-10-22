@@ -1065,12 +1065,8 @@ T2 (attention):
   attention program (still SGD only).
 
 T5 (LoRA and pretrained graphs; the two rule-level items are under Rule-level verification, above):
-- [ ] Limit with fixed-dimension fluctuations: nothing in Lean covers a rank-r CLT bottleneck (A x with r fixed) feeding a zero-init B. Candidate claim (`claims/programs.py`
-  family): the width limit of the two-step LoRA program (u0 Gaussian, B_1 = −lr sign(g u0), d = Bᵀ g, A_2 step sign structure) and its first two steps' adapter
-  output (hand derivation in findings: Θ(n^(1/2-s-b)) at step 1, Θ(n^(1-a-b)) at step 2); the existing NETSOR-transpose development assumes every intermediate has a
-  growing dimension.
-- [ ] The adapter stack's per-step orders are now an engine computation (`onset.orders`, used by `first_steps`; findings 2026-10-12), checked against the limit,
-  not in Lean.
+- [ ] Fixed-rank LoRA: Lean proves structural onset, the closed-form two-step recurrence assuming fixed-gradient formulas, and the Gaussian squared-norm pushforward. Deriving those gradients from a loss, named chi-square identification, moments tied to that pushforward, a nondegenerate Gaussian-history witness, executed Adam, engine cross-term decomposition, changing-loss histories, the stack, and growing-intermediate-free NETSOR-transpose remain open.
+
 
 ## Rules and limits — wave 2, T9 (2026-10-04): the propagation split, tied residuals, copy sums (`claims/trained_rules.py`, `Rules/`)
 Lean: only propext / Classical.choice / Quot.sound; `lake build` of the T9 branch completed with no `sorry`.
