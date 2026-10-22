@@ -43,16 +43,13 @@ def lrs(graph, opt):
 
 # ----- UnitRMS: rules ------------------------------------------------------------------------------------------------
 
-def test_rms_matched_muon_lr_is_muons_divided_by_sqrt_max_fan():
-    """The published RMS matching (gamma sqrt(max(n, m)) NS) is Muon with its lr rescaled per shape: the engine's lr is
-    Muon's times max(fan_in, fan_out)^-1/2. Along width: input matrix 1, hidden n^-1/2, readout n^-1 (Adam: 1, n^-1,
-    n^-1 with O(1) positions per step; 1, n^-1/2, n^-1/2 once the positions outgrow the width)."""
+def test_rms_matched_muon_has_linear_branch_orders():
+    """Fixed-depth RMS-matched Muon has the asymptotic linear-branch orders (1, n^-1, n^-1)."""
     for pos in (ONE, n):
         graph = mlp(pos)
         muon, rms, adam = lrs(graph, MUON), lrs(graph, MUON_RMS), lrs(graph, ADAM)
-        for name, p in graph.params.items():
-            assert rms[name] == muon[name] - p.fan_in.max(p.fan_out) / 2, (pos, name)
-        assert (rms["W_in"], rms["W_h1"], rms["W_out"]) == (ONE, n * F(-1, 2), -n)
+        assert (muon["W_in"], muon["W_h1"], muon["W_out"]) == (n * F(1, 2), ONE, n * F(-1, 2))
+        assert (rms["W_in"], rms["W_h1"], rms["W_out"]) == (ONE, -n, -n)
         expected_adam = (ONE, -n, -n) if pos == ONE else (ONE, n * F(-1, 2), n * F(-1, 2))
         assert (adam["W_in"], adam["W_h1"], adam["W_out"]) == expected_adam
     # eps tracks the inner transform's damped quantity (Muon's ||G||_F), unchanged by the rescaling
@@ -61,15 +58,14 @@ def test_rms_matched_muon_lr_is_muons_divided_by_sqrt_max_fan():
     assert eps(MUON_RMS) == eps(MUON)
 
 
-def test_published_shape_normalisation_keeps_muons_rank_invariance_actual_does_not():
-    """By shape, rank one and full rank give the same lr (Muon's invariance, a fixed per-shape rescaling); by the
-    actual RMS the entries are pinned while the action's gain moves with the rank: the hidden lr differs by n^1/2."""
+def test_shape_and_actual_normalisation_keep_asymptotic_rank_invariance():
+    """Shape and actual RMS normalisation retain Muon's rank-invariant asymptotic learning-rate order."""
     graph = mlp()
     full, one = lrs(graph, MUON_RMS), lrs(graph, Chain(UnitRMS(Orthogonal(rank="one"))))
     assert full == one
     actual_full = lrs(graph, Chain(UnitRMS(by="actual")))
     actual_one = lrs(graph, Chain(UnitRMS(Orthogonal(rank="one"), by="actual")))
-    assert actual_full["W_h1"] == n * F(-1, 2) and actual_one["W_h1"] == -n
+    assert actual_full["W_h1"] == -n and actual_one["W_h1"] == -n
     assert UnitRMS().assumes == Orthogonal().assumes
     assert UnitRMS(Orthogonal(rank="one")).assumes == Orthogonal(rank="one").assumes
 

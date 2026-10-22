@@ -3,6 +3,12 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-22 — Fixed-depth Newton–Schulz rank structure
+
+Fixed finite rank is input-built; any nonshrinking growing rank eventually reaches the fixed-depth linear branch,
+giving aligned updates and square-entry order `n^-1`, where `n` is matrix width. After `t` steps rank is at most `tBP`,
+where `B` is batch size and `P` is positions per example; the default rank remains open.
+
 ## 2026-10-16 — mHC Sinkhorn reads are unknown under the copy-deviation rules
 
 With the mixing contracting the streams' deviation, the mixing-logit gate and bias carry no depth exponent, so the
