@@ -55,4 +55,24 @@ def positive_part_square_jensen_identity : Prop :=
     (max 0 ((∫ omega, Y omega) - C)) ^ 2 ≤
       ∫ omega, (max 0 (Y omega - C)) ^ 2
 
+/-- For one fixed nonzero backward-signal row and Gaussian position inputs, deterministic pairing and conditional Jensen give the damped first-step action lower bound. The action is integrable because every update entry has magnitude at most one.
+    Used by: first-step coefficient of a linear op whose gradient sums over K positions, tested at its own inputs averaged over positions; not routed into coefficient certificates in this round. -/
+def gaussian_fixed_delta_pairing_identity : Prop :=
+  ∀ {Omega : Type} [MeasureSpace Omega] [IsProbabilityMeasure (volume : Measure Omega)]
+    (n K : ℕ) (c : Fin K → ℝ) (Z : Fin n → Fin K → Omega → ℝ) (s eps : ℝ),
+    (∀ r, AdamPositions.StdNoise (Z r)) → 0 < s → 0 ≤ eps → (∑ k, c k * c k) ≠ 0 →
+    n ^ 2 * (max 0 (Real.sqrt (2 / Real.pi) * s - eps / Real.sqrt (∑ k, c k * c k))) ^ 2 ≤
+      ∫ omega, ∑ k, (∑ r, ((∑ q, c q * (s * Z r q omega)) /
+        (|∑ q, c q * (s * Z r q omega)| + eps)) * (s * Z r k omega)) ^ 2
+
+/-- At zero damping, every fixed nonzero backward-signal row has the same positive Gaussian coherence lower bound; its magnitude cancels exactly.
+    Used by: first-step coefficient of a linear op whose gradient sums over K positions, tested at its own inputs averaged over positions; not routed into coefficient certificates in this round. -/
+def gaussian_fixed_delta_pairing_zero_identity : Prop :=
+  ∀ {Omega : Type} [MeasureSpace Omega] [IsProbabilityMeasure (volume : Measure Omega)]
+    (n K : ℕ) (c : Fin K → ℝ) (Z : Fin n → Fin K → Omega → ℝ) (s : ℝ),
+    (∀ r, AdamPositions.StdNoise (Z r)) → 0 < s → (∑ k, c k * c k) ≠ 0 →
+    n ^ 2 * (2 / Real.pi) * s ^ 2 ≤
+      ∫ omega, ∑ k, (∑ r, ((∑ q, c q * (s * Z r q omega)) /
+        |∑ q, c q * (s * Z r q omega)|) * (s * Z r k omega)) ^ 2
+
 end TensorEngine

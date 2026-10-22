@@ -100,7 +100,41 @@ POSITIVE_PART_SQUARE_JENSEN = Claim(
 """,
 )
 
+GAUSSIAN_FIXED_DELTA_PAIRING = Claim(
+    name="gaussian_fixed_delta_pairing",
+    used_by=_USE,
+    statement=("For one fixed nonzero backward-signal row and Gaussian position inputs, deterministic pairing "
+               "and conditional Jensen give the damped first-step action lower bound. The action is integrable "
+               "because every update entry has magnitude at most one."),
+    terms=(),
+    lean_identity="""
+∀ {Omega : Type} [MeasureSpace Omega] [IsProbabilityMeasure (volume : Measure Omega)]
+  (n K : ℕ) (c : Fin K → ℝ) (Z : Fin n → Fin K → Omega → ℝ) (s eps : ℝ),
+  (∀ r, AdamPositions.StdNoise (Z r)) → 0 < s → 0 ≤ eps → (∑ k, c k * c k) ≠ 0 →
+  n ^ 2 * (max 0 (Real.sqrt (2 / Real.pi) * s - eps / Real.sqrt (∑ k, c k * c k))) ^ 2 ≤
+    ∫ omega, ∑ k, (∑ r, ((∑ q, c q * (s * Z r q omega)) /
+      (|∑ q, c q * (s * Z r q omega)| + eps)) * (s * Z r k omega)) ^ 2
+""",
+)
+
+GAUSSIAN_FIXED_DELTA_PAIRING_ZERO = Claim(
+    name="gaussian_fixed_delta_pairing_zero",
+    used_by=_USE,
+    statement=("At zero damping, every fixed nonzero backward-signal row has the same positive Gaussian "
+               "coherence lower bound; its magnitude cancels exactly."),
+    terms=(),
+    lean_identity="""
+∀ {Omega : Type} [MeasureSpace Omega] [IsProbabilityMeasure (volume : Measure Omega)]
+  (n K : ℕ) (c : Fin K → ℝ) (Z : Fin n → Fin K → Omega → ℝ) (s : ℝ),
+  (∀ r, AdamPositions.StdNoise (Z r)) → 0 < s → (∑ k, c k * c k) ≠ 0 →
+  n ^ 2 * (2 / Real.pi) * s ^ 2 ≤
+    ∫ omega, ∑ k, (∑ r, ((∑ q, c q * (s * Z r q omega)) /
+      |∑ q, c q * (s * Z r q omega)|) * (s * Z r k omega)) ^ 2
+""",
+)
+
 CLAIMS = (POSITION_BLOCK_PAIRING, POSITION_BLOCK_PAIRING_NNZ, ADAM_GAIN_ON_LARGE_SUM,
-          GAUSSIAN_ROW_ABS_SUM, POSITIVE_PART_SQUARE_JENSEN)
+          GAUSSIAN_ROW_ABS_SUM, POSITIVE_PART_SQUARE_JENSEN, GAUSSIAN_FIXED_DELTA_PAIRING,
+          GAUSSIAN_FIXED_DELTA_PAIRING_ZERO)
 EXTRA_THEOREMS: tuple[str, ...] = ()
 __all__ = claim_exports(globals())

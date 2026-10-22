@@ -7,6 +7,8 @@ import torch
 
 from tensor_engine.claims import (
     ADAM_GAIN_ON_LARGE_SUM,
+    GAUSSIAN_FIXED_DELTA_PAIRING,
+    GAUSSIAN_FIXED_DELTA_PAIRING_ZERO,
     GAUSSIAN_ROW_ABS_SUM,
     POSITION_BLOCK_PAIRING,
     POSITION_BLOCK_PAIRING_NNZ,
@@ -38,6 +40,10 @@ def test_position_pairing_claims_name_the_engine_reading_and_have_proofs():
     assert "theorem gaussian_row_abs_sum_identity_holds" in proof
     assert "squared positive part" in POSITIVE_PART_SQUARE_JENSEN.statement
     assert "theorem positive_part_square_jensen_identity_holds" in proof
+    assert "action is integrable" in GAUSSIAN_FIXED_DELTA_PAIRING.statement
+    assert "theorem gaussian_fixed_delta_pairing_identity_holds" in proof
+    assert "magnitude cancels exactly" in GAUSSIAN_FIXED_DELTA_PAIRING_ZERO.statement
+    assert "theorem gaussian_fixed_delta_pairing_zero_identity_holds" in proof
 
 
 def test_positive_part_square_jensen_on_finite_law():

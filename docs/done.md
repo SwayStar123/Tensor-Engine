@@ -1,4 +1,7 @@
 # Done
+- **P0.3 fixed-delta Gaussian pairing (2026-10-22).** Lean proves the conditional damped-Adam action bound, including
+  action integrability from the unit entry bound, and its scale-free zero-damping corollary. Random deltas remain open.
+
 - **P0.3 positive-part Jensen step (2026-10-22).** Lean proves Jensen's inequality for the squared positive part
   under the integrability needed by the finite expectation; the product-law reduction to random deltas remains open.
 

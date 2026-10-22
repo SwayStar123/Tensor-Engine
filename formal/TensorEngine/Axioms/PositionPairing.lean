@@ -11,5 +11,7 @@ namespace TensorEngine
 #print axioms adam_gain_on_large_sum_identity_holds
 #print axioms gaussian_row_abs_sum_identity_holds
 #print axioms positive_part_square_jensen_identity_holds
+#print axioms gaussian_fixed_delta_pairing_identity_holds
+#print axioms gaussian_fixed_delta_pairing_zero_identity_holds
 
 end TensorEngine

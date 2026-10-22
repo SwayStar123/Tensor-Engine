@@ -157,4 +157,138 @@ theorem positive_part_square_jensen_identity_holds : positive_part_square_jensen
       _ ≤ ∫ omega, (max 0 (Y omega - C)) ^ 2 :=
         integral_mono hlinear hphi hpoint
 
+private lemma abs_adam_div_le_one (g eps : ℝ) (heps : 0 ≤ eps) :
+    |g / (|g| + eps)| ≤ 1 := by
+  by_cases hden : |g| + eps = 0
+  · simp [hden]
+  · rw [abs_div, abs_of_pos (lt_of_le_of_ne (by positivity) (Ne.symm hden))]
+    exact (div_le_one (lt_of_le_of_ne (by positivity) (Ne.symm hden))).2 (by linarith [abs_nonneg g])
+
+theorem gaussian_fixed_delta_pairing_identity_holds : gaussian_fixed_delta_pairing_identity := by
+  intro Omega _ _ n K c Z s eps hZ hs heps hc
+  let v : ℝ := ∑ k, c k * c k
+  let g : Fin n → Omega → ℝ := fun r omega ↦ ∑ q, c q * (s * Z r q omega)
+  let u : Fin n → Omega → ℝ := fun r omega ↦ g r omega / (|g r omega| + eps)
+  let a : Fin K → Omega → ℝ := fun k omega ↦ ∑ r, u r omega * (s * Z r k omega)
+  let Y : Omega → ℝ := fun omega ↦ ∑ r, |g r omega|
+  have hv0 : 0 < v := lt_of_le_of_ne (Finset.sum_nonneg fun k _ => mul_self_nonneg _) (Ne.symm hc)
+  have hu : ∀ r omega, |u r omega| ≤ 1 := fun r omega ↦ abs_adam_div_le_one _ _ heps
+  have hg : ∀ r, g r = fun omega ↦ s * AdamPositions.lin c (Z r) omega := by
+    intro r
+    funext omega
+    simp only [g, AdamPositions.lin, Finset.mul_sum]
+    apply Finset.sum_congr rfl
+    intro k _
+    ring
+  have ha_mem : ∀ k, MemLp (a k) 2 := by
+    intro k
+    apply memLp_finsetSum
+    intro r _
+    apply (((hZ r).memLp k).const_mul s).of_le
+    · have humeas : AEStronglyMeasurable (u r) := by
+        change AEStronglyMeasurable (fun omega ↦ AdamPositions.adamFirst eps (g r omega))
+        have hgmeas : AEMeasurable (g r) := by
+          rw [hg r]
+          exact (((hZ r).memLp_lin c).const_mul s).aemeasurable
+        exact ((AdamPositions.measurable_adamFirst eps).comp_aemeasurable hgmeas).aestronglyMeasurable
+      exact humeas.mul (((hZ r).memLp k).const_mul s).aemeasurable.aestronglyMeasurable
+    · filter_upwards [] with omega
+      simp only [Real.norm_eq_abs, abs_mul]
+      exact mul_le_of_le_one_left (mul_nonneg (abs_nonneg s) (abs_nonneg _)) (hu r omega)
+  have henergy : Integrable (fun omega ↦ ∑ k, (a k omega) ^ 2) := by
+    exact integrable_finsetSum _ fun k _ => (ha_mem k).integrable_sq
+  have hY : Integrable Y := by
+    apply integrable_finsetSum
+    intro r _
+    rw [hg r]
+    exact ((((hZ r).memLp_lin c).const_mul s).integrable one_le_two).norm
+  have hphi : Integrable (fun omega ↦ (max 0 (Y omega - n * eps)) ^ 2) := by
+    have hY2 : MemLp Y 2 := by
+      apply memLp_finsetSum
+      intro r _
+      rw [hg r]
+      exact (((hZ r).memLp_lin c).const_mul s).norm
+    have hbase : MemLp (fun omega ↦ |Y omega - n * eps|) 2 :=
+      (hY2.sub (memLp_const (n * eps))).norm
+    have hmax : MemLp (fun omega ↦ max 0 (Y omega - n * eps)) 2 := by
+      apply hbase.mono (by fun_prop)
+      filter_upwards [] with omega
+      simp only [Real.norm_eq_abs, abs_abs]
+      simpa using (abs_max_le_max_abs_abs :
+        |max (0 : ℝ) (Y omega - n * eps)| ≤ max |(0 : ℝ)| |Y omega - n * eps|)
+    exact hmax.integrable_sq
+  have hpoint : ∀ omega, (max 0 (Y omega - n * eps)) ^ 2 ≤ v * ∑ k, (a k omega) ^ 2 := by
+    intro omega
+    have hpair : Y omega - n * eps ≤ ∑ r, g r omega * u r omega := by
+      calc
+        Y omega - n * eps = ∑ r, (|g r omega| - eps) := by simp [Y]
+        _ ≤ ∑ r, g r omega * u r omega := by
+          apply Finset.sum_le_sum
+          intro r _
+          exact adam_pairing_nonneg_eps _ _ heps
+    have hrewrite : ∑ r, g r omega * u r omega = ∑ k, c k * a k omega := by
+      simp [g, a, Finset.sum_mul, Finset.mul_sum]
+      rw [Finset.sum_comm]
+      apply Finset.sum_congr rfl
+      intro k _
+      apply Finset.sum_congr rfl
+      intro r _
+      ring
+    rw [hrewrite] at hpair
+    have hnonneg : 0 ≤ ∑ k, c k * a k omega := by
+      rw [← hrewrite]
+      apply Finset.sum_nonneg
+      intro r _
+      simp only [u]
+      rw [mul_div]
+      exact div_nonneg (mul_self_nonneg _) (by positivity)
+    have hmax : max 0 (Y omega - n * eps) ≤ ∑ k, c k * a k omega :=
+      max_le hnonneg hpair
+    calc
+      (max 0 (Y omega - n * eps)) ^ 2 ≤ (∑ k, c k * a k omega) ^ 2 :=
+        (sq_le_sq₀ (by positivity) hnonneg).2 hmax
+      _ ≤ v * ∑ k, (a k omega) ^ 2 := by
+        simpa [v, pow_two] using Finset.sum_mul_sq_le_sq_mul_sq Finset.univ c (fun k ↦ a k omega)
+  have hj := positive_part_square_jensen_identity_holds Y (n * eps) hY hphi
+  have hint : (∫ omega, (max 0 (Y omega - n * eps)) ^ 2) ≤
+      v * ∫ omega, ∑ k, (a k omega) ^ 2 := by
+    rw [← integral_const_mul]
+    exact integral_mono hphi (henergy.const_mul v) hpoint
+  have hmean : (∫ omega, Y omega) = n * Real.sqrt (2 / Real.pi) * s * Real.sqrt v := by
+    simpa [Y, g, v] using gaussian_row_abs_sum_identity_holds n K c Z s hZ hs hc
+  rw [hmean] at hj
+  have hsqrt : 0 < Real.sqrt v := Real.sqrt_pos.2 hv0
+  change n ^ 2 * (max 0 (Real.sqrt (2 / Real.pi) * s - eps / Real.sqrt v)) ^ 2 ≤
+    ∫ omega, ∑ k, (a k omega) ^ 2
+  have halg : (max 0 (n * Real.sqrt (2 / Real.pi) * s * Real.sqrt v - n * eps)) ^ 2 =
+      v * (n ^ 2 * (max 0 (Real.sqrt (2 / Real.pi) * s - eps / Real.sqrt v)) ^ 2) := by
+    have hins : n * Real.sqrt (2 / Real.pi) * s * Real.sqrt v - n * eps =
+        (n * Real.sqrt v) * (Real.sqrt (2 / Real.pi) * s - eps / Real.sqrt v) := by
+      field_simp
+    rw [hins]
+    have hm : max 0 ((n * Real.sqrt v) * (Real.sqrt (2 / Real.pi) * s - eps / Real.sqrt v)) =
+        (n * Real.sqrt v) * max 0 (Real.sqrt (2 / Real.pi) * s - eps / Real.sqrt v) := by
+      calc
+        max 0 ((n * Real.sqrt v) * (Real.sqrt (2 / Real.pi) * s - eps / Real.sqrt v)) =
+            max ((n * Real.sqrt v) * 0) ((n * Real.sqrt v) *
+              (Real.sqrt (2 / Real.pi) * s - eps / Real.sqrt v)) := by ring_nf
+        _ = _ := (mul_max_of_nonneg _ _ (show 0 ≤ (n : ℝ) * Real.sqrt v by positivity)).symm
+    rw [hm]
+    nlinarith [Real.sq_sqrt hv0.le]
+  rw [halg] at hj
+  nlinarith [hint]
+
+theorem gaussian_fixed_delta_pairing_zero_identity_holds : gaussian_fixed_delta_pairing_zero_identity := by
+  intro Omega _ _ n K c Z s hZ hs hc
+  have h := gaussian_fixed_delta_pairing_identity_holds n K c Z s 0 hZ hs (le_refl 0) hc
+  have hroot : 0 ≤ Real.sqrt (2 / Real.pi) * s := by positivity
+  simp only [zero_div, sub_zero, max_eq_right hroot, add_zero] at h
+  have hpi : 0 ≤ 2 / Real.pi := by positivity
+  have hsqrt : (Real.sqrt (2 / Real.pi)) ^ 2 = 2 / Real.pi := Real.sq_sqrt hpi
+  calc
+    n ^ 2 * (2 / Real.pi) * s ^ 2 = n ^ 2 * (Real.sqrt (2 / Real.pi) * s) ^ 2 := by
+      rw [mul_pow, hsqrt]
+      ring
+    _ ≤ _ := h
+
 end TensorEngine
