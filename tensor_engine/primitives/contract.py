@@ -165,7 +165,9 @@ class Contract(Primitive):
         sizes = [sc.ctx.numel(t.dims) for t in op.inputs]
 
         def passed(g, other, uses, fan_in):
-            return replace(g, rms=abs(f) * other.rms * g.rms, abs_mean=None, kurt=3.0, rho=uses.mean, rho_across=uses.across,
+            from ..use_kernels import across_mean
+            return replace(g, rms=abs(f) * other.rms * g.rms, abs_mean=None, kurt=3.0, rho=uses.mean,
+                           rho_across=across_mean(uses),
                            uses=uses, mixed=True, rows_sum_zero=False, inv_width=wishart_inv_width(g.inv_width, fan_in))
         return StepRule(lambda g: (passed(g, b, query_independent, sizes[0]),
                                    passed(g, a, summed_to_zero if g.rows_sum_zero else key_independent, sizes[1])))

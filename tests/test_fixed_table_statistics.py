@@ -1,0 +1,247 @@
+import math
+from dataclasses import replace
+
+import numpy as np
+import pytest
+import torch
+import torch.nn.functional as F
+from torch import nn
+
+from tensor_engine import Graph, SGD, derive_for, parameterize
+from tensor_engine.assumptions import DataLaw
+from tensor_engine.exponents import Mono
+from tensor_engine.frontend import trace
+from tensor_engine.primitives.reshape import Reshape
+from tensor_engine.primitives.scale import Scale
+from tensor_engine.step_constants import Stat, product_stat, step_constants, table_scaled
+from tensor_engine.torch_model import GraphModel, Shape
+from tensor_engine.use_kernels import Uses, across_matrix, coherence, dense, finite_width
+from tensor_engine.validate import measure_first_step
+
+
+class _Context:
+    def uses_of(self, stat):
+        return stat.uses
+
+    def pair_correlation(self, stat):
+        return float(np.mean(stat.uses.across))
+
+
+def test_composed_tables_keep_exact_between_sequence_covariance():
+    base_uses = Uses(np.eye(3), 0.4)
+    base = Stat(2.0, uses=base_uses)
+    first = np.array([[1.0, 2.0], [3.0, -1.0], [0.5, 4.0]])
+    second = np.array([[2.0, -1.0], [0.25, 3.0], [-2.0, 0.5]])
+
+    actual = table_scaled(_Context(), table_scaled(_Context(), base, first), second)
+    product = first * second
+    power = np.mean(product ** 2)
+    gram = np.mean(product[:, None, :] * product[None, :, :], axis=2) / power
+
+    assert actual.rms == pytest.approx(base.rms * np.sqrt(power))
+    np.testing.assert_allclose(actual.uses.within, base_uses.within * gram)
+    np.testing.assert_allclose(actual.uses.across, 0.4 * gram)
+    independent_projection = Uses(actual.uses.within, float(np.mean(actual.uses.across)))
+    assert not np.isclose(
+        coherence(independent_projection, Uses(np.eye(3), 0.0), batch=2).shared,
+        coherence(actual.uses, Uses(np.eye(3), 0.0), batch=2).shared,
+    )
+    assert dense(actual.uses, 2)[0, 3] == pytest.approx(0.4 * gram[0, 0])
+
+
+def test_zero_power_table_is_rejected_without_resetting_metadata():
+    stat = Stat(1.0, share=0.25, mixed=True, uses=Uses(np.eye(2), 0.0))
+    with pytest.raises(ValueError, match="zero mean-square multiplier"):
+        table_scaled(_Context(), stat, np.zeros((2, 3)))
+
+
+def test_fixed_table_finite_width_uses_exact_fourth_cross_moment():
+    base = Stat(1.0, uses=Uses(np.eye(2), 0.0))
+    pattern = np.array([[2.0, 0.5], [1.0, 3.0]])
+    table = np.tile(pattern, (1, 50))
+    transformed = table_scaled(_Context(), base, table)
+
+    actual = finite_width(transformed.uses, 100).spread_within[0, 1]
+    power = np.mean(table ** 2)
+    fourth_cross = np.mean(table[0] ** 2 * table[1] ** 2)
+    expected = fourth_cross / power ** 2 / 100
+    separate_row_powers = np.mean(table[0] ** 2) * np.mean(table[1] ** 2) / power ** 2 / 100
+
+    assert actual == pytest.approx(expected)
+    assert actual != pytest.approx(separate_row_powers)
+
+    rng = np.random.default_rng(20261022)
+    draws = rng.standard_normal((20_000, 2, 100))
+    grams = np.mean(table[0] * table[1] * draws[:, 0] * draws[:, 1], axis=1) / power
+    measured = np.var(grams, ddof=1)
+    standard_error = measured * np.sqrt(2 / (grams.size - 1))
+    assert abs(actual - measured) < 5 * standard_error
+    with pytest.raises(AssertionError):
+        assert abs(separate_row_powers - measured) < 5 * standard_error
+
+
+def test_fixed_tables_compose_through_feature_permutation(monkeypatch):
+    graph = Graph()
+    side, classes = graph.dim("side"), graph.dim("classes")
+    x = graph.input("x", (side, side), encoding="dense")
+    first = graph.scale(x, Mono.of(), "first table")
+    first.producer.attrs["table_value"] = [[1.0, 2.0], [3.0, 4.0]]
+    permuted = graph.reshape(first, (side, side), "transpose", order=(0, 1, 3, 2))
+    second = graph.scale(permuted, Mono.of(), "second table")
+    second.producer.attrs["table_value"] = [[2.0, -1.0], [0.5, 3.0]]
+    graph.loss(graph.linear(second, classes, "readout"))
+    derivation = derive_for(graph, SGD)
+    model = GraphModel(graph, derivation, parameterize(derivation, SGD),
+                       Shape({"side": 2, "classes": 2}, {}, {}))
+
+    predicted = step_constants(model, SGD, batch=2, seq_len=2)
+    combined = np.array(first.producer.attrs["table_value"]).T * np.array(second.producer.attrs["table_value"])
+    expected_rms = np.sqrt(np.mean(combined ** 2))
+    separate_rms = np.sqrt(np.mean(np.array(first.producer.attrs["table_value"]) ** 2)
+                           * np.mean(np.array(second.producer.attrs["table_value"]) ** 2))
+    assert predicted.forward["second table"][0].rms == pytest.approx(expected_rms)
+    assert expected_rms != pytest.approx(separate_rms)
+
+    gain = predicted.params[("readout", 0)].gain
+    measured = np.asarray([
+        measure_first_step(graph, SGD, {"side": 2, "classes": 2}, {}, batch=2, seq=2, seed=seed).gain[
+            ("readout", 0)
+        ]
+        for seed in range(256)
+    ])
+    standard_error = measured.std(ddof=1) / np.sqrt(measured.size)
+    assert abs(gain - measured.mean()) < 5 * standard_error
+
+    original = Reshape.first_step
+
+    def forget_table(self, op, xs, y, sc):
+        rule = original(self, op, xs, y, sc)
+        return replace(rule, table=None, table_base=None)
+
+    monkeypatch.setattr(Reshape, "first_step", forget_table)
+    counterfactual = step_constants(model, SGD, batch=2, seq_len=2)
+    assert counterfactual.forward["second table"][0].rms == pytest.approx(separate_rms)
+    with pytest.raises(AssertionError):
+        assert abs(counterfactual.params[("readout", 0)].gain - measured.mean()) < 5 * standard_error
+
+
+def test_product_backward_preserves_matrix_across_kernel():
+    gradient_across = np.array([[0.2, 0.4], [0.6, 0.8]])
+    factor_across = np.array([[0.5, -0.25], [0.75, 1.0]])
+    gradient = Stat(2.0, uses=Uses(np.eye(2), gradient_across))
+    factor = Stat(3.0, uses=Uses(np.eye(2), factor_across))
+
+    actual = product_stat(_Context(), gradient, factor)
+    expected = gradient_across * factor_across
+
+    np.testing.assert_allclose(actual.uses.across, expected)
+    assert actual.rho_across == pytest.approx(float(np.mean(expected)))
+    assert np.ndim(actual.rho_across) == 0
+
+
+def test_traced_fixed_table_covariance_reaches_executed_first_step(monkeypatch):
+    class Model(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.width = width
+            self.register_buffer("table", torch.tensor([[2.0], [-3.0], [0.5]]))
+            self.head = nn.Linear(width, 2, bias=False)
+            nn.init.zeros_(self.head.weight)
+
+        def forward(self, x):
+            return self.head(x * self.table)
+
+    traced = trace(Model, lambda m: (torch.randn(2, 3, m.width),), (32, 64), {"x": "BTF"})
+    derivation = derive_for(traced.graph, SGD)
+    base = {name: size for name, size in traced.base_sizes.items() if name in traced.graph.dims}
+    ratios = traced.ratios(32)
+    rules = parameterize(derivation, SGD)
+    model = GraphModel(traced.graph, derivation, rules, Shape(base, ratios, {}))
+    uses = Uses(np.ones((3, 3)), 0.0)
+    input_stats = {"x": Stat(1.0, uses=uses)}
+    data = DataLaw(targets=(1.0, 0.0))
+    key = ("head.weight", 0)
+    predicted = step_constants(model, SGD, batch=2, seq_len=3, data=data,
+                               input_stats=input_stats).params[key].gain
+    measured = []
+    for seed in range(128):
+        torch.manual_seed(seed)
+        executed = GraphModel(traced.graph, derivation, rules, Shape(base, ratios, {})).double()
+        x = torch.randn(2, 1, 32, dtype=torch.float64).expand(-1, 3, -1)
+        (logits,), _ = executed(None, inputs={"x": x})
+        targets = torch.zeros(2, 3, dtype=torch.long)
+        F.cross_entropy(logits.flatten(0, 1), targets.flatten(), reduction="sum").div(2).backward()
+        measured.append(executed.params["head.weight__0"].grad.square().sum().item())
+    measured = np.asarray(measured)
+    standard_error = measured.std(ddof=1) / np.sqrt(measured.size)
+
+    assert abs(predicted - measured.mean()) < 5 * standard_error
+
+    import tensor_engine.step_constants as constants_module
+    original = constants_module.table_scaled
+
+    def independent(sc, stat, table):
+        result = original(sc, stat, table)
+        independent_uses = Uses(np.diag(np.diag(result.uses.within)), 0.0)
+        return replace(result, uses=independent_uses, rho=0.0, rho_across=0.0)
+
+    monkeypatch.setattr(constants_module, "table_scaled", independent)
+    counterfactual = step_constants(model, SGD, batch=2, seq_len=3, data=data,
+                                    input_stats=input_stats).params[key].gain
+    with pytest.raises(AssertionError):
+        assert abs(counterfactual - measured.mean()) < 5 * standard_error
+
+
+def test_fixed_tables_compose_through_scalar_scale(monkeypatch):
+    graph = Graph()
+    features, classes = graph.dim("features"), graph.dim("classes")
+    x = graph.input("x", features, encoding="dense")
+    first = graph.scale(x, Mono.of(), "first table")
+    first.producer.attrs["table_value"] = [2.0, -3.0, 0.5, 1.0]
+    scaled = graph.scale(first, Mono.of(), "scalar")
+    scaled.producer.attrs["base_factor"] = 2.0
+    second = graph.scale(scaled, Mono.of(), "second table")
+    second.producer.attrs["table_value"] = [-1.0, 0.25, 4.0, 2.0]
+    graph.loss(graph.linear(second, classes, "readout"))
+    derivation = derive_for(graph, SGD)
+    model = GraphModel(graph, derivation, parameterize(derivation, SGD),
+                       Shape({"features": 4, "classes": 2}, {}, {}))
+    expected = 2.0 * math.sqrt((4.0 + 0.5625 + 4.0 + 4.0) / 4.0)
+    predicted = step_constants(model, SGD, batch=2, seq_len=3)
+    assert predicted.forward["second table"][0].rms == pytest.approx(expected)
+
+    original = Scale.first_step
+
+    def discard(self, op, xs, y, sc):
+        rule = original(self, op, xs, y, sc)
+        return replace(rule, table=None, table_base=None) if "table_value" not in op.attrs else rule
+
+    monkeypatch.setattr(Scale, "first_step", discard)
+    counterfactual = step_constants(model, SGD, batch=2, seq_len=3)
+    separate = (2.0 * math.sqrt((4.0 + 9.0 + 0.25 + 1.0) / 4.0)
+                * math.sqrt((1.0 + 0.0625 + 16.0 + 4.0) / 4.0))
+    assert counterfactual.forward["second table"][0].rms == pytest.approx(separate)
+    with pytest.raises(AssertionError):
+        assert counterfactual.forward["second table"][0].rms == pytest.approx(expected)
+
+
+def test_fixed_table_output_scale_composes_with_exact_rms_and_pending_table():
+    graph = Graph()
+    features, classes = graph.dim("features"), graph.dim("classes")
+    x = graph.input("x", features, encoding="dense")
+    first = graph.scale(x, Mono.of(), "first table")
+    first.producer.attrs["table_value"] = [1.0, 2.0]
+    second = graph.scale(first, Mono.of(), "second table")
+    second.producer.attrs["table_value"] = [3.0, 4.0]
+    graph.loss(graph.linear(second, classes, "readout"))
+    derivation = derive_for(graph, SGD)
+    model = GraphModel(graph, derivation, parameterize(derivation, SGD),
+                       Shape({"features": 2, "classes": 2}, {}, {}))
+
+    baseline = step_constants(model, SGD)
+    model.op_scale[(first.producer, 0)] = 2.0
+    scaled_result = step_constants(model, SGD)
+
+    assert baseline.forward["first table"][0].rms == pytest.approx(math.sqrt(2.5))
+    assert scaled_result.forward["first table"][0].rms == pytest.approx(math.sqrt(10.0))
+    assert scaled_result.forward["second table"][0].rms == pytest.approx(2.0 * math.sqrt(36.5))

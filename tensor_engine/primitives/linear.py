@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import math
 
+import numpy as np
+
 from .. import provenance, rules
 from ..assumptions import (USES_RANK, SIMPLE_GIA_CHECK, TESTED_USE_NONCANCELLATION, VANISHING_Z_DOT,
                            GradientScale, Structure)
@@ -277,7 +279,8 @@ class Linear(Primitive):
             return GradientLaw(rows, columns, factor * ctx.multiplier(op), g, uses, True, None if selects else x, stored,
                                not selects, 0.0 if selects else sc.pair_correlation(x),
                                sc.coherence(x, g, None if selects else fan_in))
-        return StepRule(backward, gradient=gradient, inherit=True)
+        lineage = (op.output, np.tile(np.arange(rows), (sc.seq_len, 1)))
+        return StepRule(backward, gradient=gradient, inherit=True, lineage=lineage)
 
     def limit(self, op, model, xs, layer, name):
         out = _product(op, model, xs[0], layer, name)

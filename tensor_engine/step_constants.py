@@ -56,8 +56,8 @@ import numpy as np
 
 from . import constants
 from .assumptions import DataLaw, SpectralProbe, Stated
-from .use_kernels import (Coherence, Uses, coherence, cross_shared, dense, draw, equicorrelated, indicator_uses,
-                          mean_offdiagonal, project)
+from .use_kernels import (Coherence, Uses, across_mean, across_matrix, coherence, cross_shared, dense, draw, equicorrelated,
+                          indicator_uses, mean_offdiagonal, project)
 from .claims import (STEP_FIRST_ORDER_GAIN, STEP_FUNCTION_SPACE_COHERENT, STEP_FUNCTION_SPACE_SIGN, STEP_GAIN_GAUSSIAN,
                      MUON_RANK_CAP, READOUT_COHERENCE, STEP_GAUSSIAN_ATOMS, STEP_NORM_MEAN)
 
@@ -99,6 +99,11 @@ class Stat:
     gram: Uses | None = field(default=None, compare=False, repr=False)   # the Jacobian's Gram matrix across uses, if not ``uses``
     # the eigenvalues of the second-moment matrix of its feature vectors, descending (`assumptions.SpectralProbe`); None: flat
     spectrum: object = field(default=None, compare=False, repr=False)
+    # Exact coordinate provenance through deterministic fixed permutations.
+    lineage: tuple[object, np.ndarray] | None = field(default=None, compare=False, repr=False)
+    # Consecutive fixed diagonal maps are retained until their product is known: averaging each map separately is not exact.
+    table: np.ndarray | None = field(default=None, compare=False, repr=False)
+    table_base: "Stat | None" = field(default=None, compare=False, repr=False)
 
     @property
     def abs(self) -> float:
@@ -121,6 +126,35 @@ def sum_kurtosis(a: Stat, b: Stat) -> float:
 def scaled(stat: Stat, factor: float) -> Stat:
     """``stat`` times a constant factor: RMS and mean absolute value scale, the kurtosis and the correlations do not."""
     return replace(stat, rms=abs(factor) * stat.rms, abs_mean=abs(factor) * stat.abs)
+
+
+def table_scaled(sc: "StepContext", stat: Stat, table: np.ndarray) -> Stat:
+    """Statistics of ``table * x`` under the stated exchangeable-coordinate law, by exact finite-table quadrature."""
+    base = stat if stat.table is None else stat.table_base
+    combined = table if stat.table is None else stat.table * table
+    if base is None:
+        raise ValueError("fixed table composition is missing its base statistic")
+    power = float(np.mean(combined ** 2))
+    fourth = float(np.mean(combined ** 4))
+    absolute = float(np.mean(np.abs(combined)))
+    if power == 0:
+        raise ValueError("fixed table has zero mean-square multiplier")
+    uses = sc.uses_of(base)
+    gram = np.mean(combined[:, None, :] * combined[None, :, :], axis=2) / power
+    within = uses.within * gram
+    across = across_matrix(uses) * gram
+    spread = None if uses.spread_within is None else uses.spread_within * gram ** 2
+    spread_across = across_matrix(uses, spread=True) * gram ** 2
+    fourth_cross = np.mean(combined[:, None, :] ** 2 * combined[None, :, :] ** 2, axis=2) / power ** 2
+    diagonal = np.diag(uses.within)
+    width_within = fourth_cross * (diagonal[:, None] * diagonal[None, :] + uses.within ** 2)
+    base_across = across_matrix(uses)
+    width_across = fourth_cross * (diagonal[:, None] * diagonal[None, :] + base_across ** 2)
+    transformed = Uses(within, across, spread, spread_across, width_within, width_across)
+    return replace(base, rms=base.rms * math.sqrt(power), abs_mean=base.abs * absolute,
+                   kurt=base.kurt * fourth / power ** 2, rho=mean_offdiagonal(within),
+                   rho_across=float(np.mean(across)), uses=transformed, lineage=None,
+                   table=combined, table_base=base)
 
 
 def mixed_gaussian(g: Stat, ms: float, fan_in: float | None = None) -> Stat:
@@ -151,9 +185,10 @@ def product_stat(sc: "StepContext", g: Stat, x: Stat, count: float = 1.0) -> Sta
     in proportion to x's pair correlation, E|g x| = E|g| E|x|, the kurtosis the product of the kurtoses; a sum of several
     such terms is Gaussian (a random Jacobian)."""
     ug, ux = sc.uses_of(g), sc.uses_of(x)
-    within, across = ug.within * ux.within, ug.across * ux.across
+    within = ug.within * ux.within
+    across = across_matrix(ug) * across_matrix(ux)
     out = replace(g, rms=g.rms * x.rms * math.sqrt(count), abs_mean=g.abs * x.abs, kurt=g.kurt * x.kurt,
-                  rho=mean_offdiagonal(within), rho_across=across, uses=Uses(within, across),
+                  rho=mean_offdiagonal(within), rho_across=float(np.mean(across)), uses=Uses(within, across),
                   share=g.share * sc.pair_correlation(x), rows_sum_zero=False)
     return out if count == 1 else replace(out, abs_mean=None, kurt=3.0, mixed=True)
 
@@ -438,6 +473,13 @@ class StepRule:
     rho_across: float | None = None     # correlation of its output between two sequences where the primitive knows it
     uses: Uses | None = None            # the correlation structure of its output across uses, where it is not its input's
     inherit: bool = False               # its output's uses are its first input's (a position-wise map keeping the correlation)
+    preserve_lineage: bool = False      # its output entries retain the first input's coordinate identities
+    preserve_table: bool = False        # its output retains the first input's pending fixed diagonal map
+    rms: float | None = None
+    rho: float | None = None
+    lineage: tuple[object, np.ndarray] | None = field(default=None, compare=False, repr=False)
+    table: np.ndarray | None = field(default=None, compare=False, repr=False)
+    table_base: Stat | None = field(default=None, compare=False, repr=False)
 
 
 @dataclass
@@ -474,7 +516,7 @@ class StepContext:
             return 0.0
         u = self.uses_of(x)
         within = (self.seq_len - 1) / (k - 1)
-        return within * u.mean + (1 - within) * u.across
+        return within * u.mean + (1 - within) * across_mean(u)
 
     def coherence(self, x: Stat, g: Stat, inputs: float | None = None) -> Coherence:
         """The coherence of the uses of a weight with input ``x`` (``inputs`` dense coordinates; None: a one-hot lookup or a
@@ -493,8 +535,9 @@ class StepContext:
         u = self.uses_of(delta)
         if tensor.encoding == "position_index":     # the batch's signals at one position come from different sequences
             used = min(self.seq_len, n)
-            energy = self.batch * (1.0 + (self.batch - 1) * u.across)
-            return (Column(used, energy, sum_root(self.batch, delta, u.across)), Column(n - used, 0.0, 0.0, 0.0))
+            across = float(np.mean(np.diag(across_matrix(u))))
+            energy = self.batch * (1.0 + (self.batch - 1) * across)
+            return (Column(used, energy, sum_root(self.batch, delta, across)), Column(n - used, 0.0, 0.0, 0.0))
         corr = self.pair_correlation(delta)         # the signals of two random uses
         if self.token_probs is not None:
             if len(self.token_probs) != n:
@@ -813,8 +856,9 @@ class StepConstants:
                       "independent zero-mean Gaussian coordinates")
             across = law.rho if law.rho_across is None else law.rho_across
             correlations = (f"rho={law.rho:g}, rho_across={across:g}" if law.uses is None else
-                            f"within={summary(law.uses.within, correlation=True)}, across={law.uses.across:g}, "
-                            f"spread_within={summary(law.uses.spread_within)}, spread_across={law.uses.spread_across:g}")
+                            f"within={summary(law.uses.within, correlation=True)}, across={summary(law.uses.across)}, "
+                            f"spread_within={summary(law.uses.spread_within)}, "
+                            f"spread_across={summary(law.uses.spread_across)}")
             return Stated("dense input law" if name not in self.overridden_inputs else "input law override",
                           f"{name}: {source}; RMS {law.rms:g}, mean absolute {law.abs:g}, kurtosis {law.kurt:g}; {correlations}")
         inputs = tuple(input_statement(name, law) for name, law in self.input_laws.items())
@@ -946,11 +990,21 @@ def step_constants(model, optimizer, *, batch: int = 1, seq_len: int = 1, data: 
                            backward=lambda g, r=original, f=factor: r.backward(scaled(g, f)),
                            gradient=None if original.gradient is None else
                            lambda g, r=original, f=factor: r.gradient(scaled(g, f)),
-                           abs_mean=None if rule.abs_mean is None else abs(factor) * rule.abs_mean)
+                           abs_mean=None if rule.abs_mean is None else abs(factor) * rule.abs_mean,
+                           rms=None if rule.rms is None else abs(factor) * rule.rms,
+                           table_base=None if rule.table_base is None else scaled(rule.table_base, factor))
             y = (abs(factor) * y[0], y[1])
         uses = rule.uses if rule.uses is not None else xs[0].uses if rule.inherit else None
-        stat = Stat(y[0], y[1], rule.abs_mean, rule.kurt, y1[1] if rule.rho_across is None else rule.rho_across, uses,
-                    spectrum=None if probe is None else probe.forward.get((op.output.name, layer)))
+        lineage = rule.lineage if rule.lineage is not None else xs[0].lineage if rule.preserve_lineage else None
+        table = rule.table if rule.table is not None else xs[0].table if rule.preserve_table else None
+        table_base = rule.table_base if rule.table_base is not None else xs[0].table_base if rule.preserve_table else None
+        if factor != 1.0 and rule.preserve_table and rule.table_base is None and table_base is not None:
+            table_base = scaled(table_base, factor)
+        stat = Stat(y[0] if rule.rms is None else rule.rms, y[1] if rule.rho is None else rule.rho,
+                    rule.abs_mean, rule.kurt,
+                    y1[1] if rule.rho_across is None else rule.rho_across, uses,
+                    spectrum=None if probe is None else probe.forward.get((op.output.name, layer)), lineage=lineage,
+                    table=table, table_base=table_base)
         stats.append(stat)
         rules_.append(rule)
         forward.setdefault(op.output.name, []).append(stat)
@@ -1054,12 +1108,13 @@ def _loss_stat(classes: int, ms: float, batch: int, seq_len: int = 1, target_pro
         within = equicorrelated(t, 0.0)
         across = 0.0
     else:
-        within, across = deviation(uses.within), float(deviation(uses.across))
+        within, across = deviation(uses.within), deviation(across_matrix(uses))
     noise = max(energy - follow - skew, 0.0)                    # E |e_y - pi|^2 = 1 - Sum pi^2: independent across uses
     w_within = (noise * np.eye(t) + follow * within + skew * np.ones((t, t))) / energy
     w_across = (follow * across + skew) / energy
     rho = mean_offdiagonal(w_within)
-    return Stat(math.sqrt(ms), rho, 2 * (v - 1) / v ** 2 / batch, m4 / m2 ** 2, w_across, Uses(w_within, w_across))
+    return Stat(math.sqrt(ms), rho, 2 * (v - 1) / v ** 2 / batch, m4 / m2 ** 2,
+                float(np.mean(w_across)), Uses(w_within, w_across))
 
 
 def _total(parts: list[Stat]) -> Stat:
@@ -1095,9 +1150,10 @@ def _input_stat(t, sc) -> Stat:
     n = sc.ctx.numel(t.dims)
     rms, rho = enc.moments(n, None)
     if not enc.selects:
-        return Stat(rms, rho)
+        return Stat(rms, rho, lineage=(t, np.tile(np.arange(n), (sc.seq_len, 1))))
     if enc.from_ids and sc.token_probs is not None:
         rho = across = sum(float(p) ** 2 for p in sc.token_probs)
     else:
         across = enc.identical_across(n, sc.seq_len)
-    return Stat(rms, rho, rms, 1.0, across, indicator_uses(sc.seq_len, rho, across))
+    return Stat(rms, rho, rms, 1.0, across, indicator_uses(sc.seq_len, rho, across),
+                lineage=(t, np.tile(np.arange(n), (sc.seq_len, 1))))
