@@ -235,6 +235,7 @@ namespace TensorEngine
 #print axioms Programs.Training.rsA_scalar_first_moment
 #print axioms Programs.Training.rsA_scalar_first_moment_coeff_nonneg
 #print axioms Programs.Training.rsA_scalar_second_moment
+#print axioms Programs.Training.rsA_scalar_second_moment_sqrt
 #print axioms Programs.Training.rsA_scalar_second_moment_coeff_nonneg
 #print axioms Programs.Training.rsA_scalar_preactivation
 #print axioms Programs.Training.relu_adam_feature_integral_pos

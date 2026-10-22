@@ -359,8 +359,7 @@ namespace TensorEngine.Programs.Training
 /-- For the scalar (`B = d = 1`) recursion, the first moment is the finite
 nonnegative-coefficient EMA of all realised scalar hidden gradients. -/
 theorem rsA_scalar_first_moment (φ φ' : ℝ → ℝ) (η ε β₁ β₂ x : ℝ)
-    (hβ₁0 : 0 ≤ β₁) (hβ₁1 : β₁ < 1) (hβ₂0 : 0 < β₂) (hβ₂1 : β₂ < 1)
-    (hε : 0 < ε) (t : ℕ) (θ : ℕ → ℝ) (r : Fin 2 → ℝ) :
+    (t : ℕ) (θ : ℕ → ℝ) (r : Fin 2 → ℝ) :
     let ξ : ℕ → Fin 1 → ℝ := fun _ _ => x
     (rsA φ φ' η ε β₁ β₂ 1 ξ t θ r).m 0 =
       ∑ s ∈ Finset.range t, (1 - β₁) * β₁ ^ (t - 1 - s) *
@@ -394,8 +393,7 @@ theorem rsA_scalar_first_moment_coeff_nonneg {β₁ : ℝ} (hβ₁0 : 0 ≤ β�
 second-moment accumulator is the finite nonnegative-coefficient EMA of the
 squared realised hidden gradients. -/
 theorem rsA_scalar_second_moment (φ φ' : ℝ → ℝ) (η ε β₁ β₂ x : ℝ)
-    (hβ₁0 : 0 ≤ β₁) (hβ₁1 : β₁ < 1) (hβ₂0 : 0 < β₂) (hβ₂1 : β₂ < 1)
-    (hε : 0 < ε) (t : ℕ) (θ : ℕ → ℝ) (r : Fin 2 → ℝ) :
+    (hβ₂0 : 0 < β₂) (hβ₂1 : β₂ < 1) (t : ℕ) (θ : ℕ → ℝ) (r : Fin 2 → ℝ) :
     let ξ : ℕ → Fin 1 → ℝ := fun _ _ => x
     (rsA φ φ' η ε β₁ β₂ 1 ξ t θ r).N 0 ^ 2 =
       ∑ s ∈ Finset.range t, (1 - β₂) * β₂ ^ (t - 1 - s) *
@@ -418,6 +416,30 @@ theorem rsA_scalar_second_moment (φ φ' : ℝ → ℝ) (η ε β₁ β₂ x : �
         ring
       · simp
 
+private theorem rsA_scalar_second_moment_nonneg (φ φ' : ℝ → ℝ)
+    (η ε β₁ β₂ x : ℝ) (t : ℕ) (θ : ℕ → ℝ) (r : Fin 2 → ℝ) :
+    let ξ : ℕ → Fin 1 → ℝ := fun _ _ => x
+    0 ≤ (rsA φ φ' η ε β₁ β₂ 1 ξ t θ r).N 0 := by
+  dsimp only
+  cases t with
+  | zero => simp [rsA]
+  | succ t =>
+      rw [rsA_scalar_step φ φ' η ε β₁ β₂ x t θ r |>.2.1]
+      exact Real.sqrt_nonneg _
+
+/-- In the scalar recursion, the denominator accumulator is the nonnegative
+square root of its finite second-moment history. -/
+theorem rsA_scalar_second_moment_sqrt (φ φ' : ℝ → ℝ) (η ε β₁ β₂ x : ℝ)
+    (hβ₂0 : 0 < β₂) (hβ₂1 : β₂ < 1) (t : ℕ) (θ : ℕ → ℝ) (r : Fin 2 → ℝ) :
+    let ξ : ℕ → Fin 1 → ℝ := fun _ _ => x
+    (rsA φ φ' η ε β₁ β₂ 1 ξ t θ r).N 0 = Real.sqrt
+      (∑ s ∈ Finset.range t, (1 - β₂) * β₂ ^ (t - 1 - s) *
+        (θ s * (rsA φ φ' η ε β₁ β₂ 1 ξ s θ r).v *
+          φ' (hu (rsA φ φ' η ε β₁ β₂ 1 ξ s θ r).u (ξ 0)) * x) ^ 2) := by
+  dsimp only
+  rw [← rsA_scalar_second_moment φ φ' η ε β₁ β₂ x hβ₂0 hβ₂1 t θ r,
+    Real.sqrt_sq (rsA_scalar_second_moment_nonneg φ φ' η ε β₁ β₂ x t θ r)]
+
 /-- The coefficients in `rsA_scalar_second_moment` are nonnegative on the
 executable Adam domain. -/
 theorem rsA_scalar_second_moment_coeff_nonneg {β₂ : ℝ} (hβ₂0 : 0 < β₂)
@@ -425,11 +447,8 @@ theorem rsA_scalar_second_moment_coeff_nonneg {β₂ : ℝ} (hβ₂0 : 0 < β₂
     0 ≤ (1 - β₂) * β₂ ^ (t - 1 - s) := by
   positivity
 
-/-- For the scalar (`B = d = 1`) recursion, the pre-activation displacement
-telescopes into the executed bias-corrected Adam directions.  Together with
-`rsA_scalar_first_moment` and `rsA_scalar_second_moment`, this expresses every
-direction through the finite EMA histories of the realised hidden gradients. -/
-theorem rsA_scalar_preactivation (φ φ' : ℝ → ℝ) (η ε β₁ β₂ x : ℝ)
+/-- For `B = d = 1`, telescope the pre-activation increments through step `t`. -/
+private theorem rsA_scalar_preactivation_telescope (φ φ' : ℝ → ℝ) (η ε β₁ β₂ x : ℝ)
     (t : ℕ) (θ : ℕ → ℝ) (r : Fin 2 → ℝ) :
     let ξ : ℕ → Fin 1 → ℝ := fun _ _ => x
     hu (rsA φ φ' η ε β₁ β₂ 1 ξ t θ r).u (ξ 0) -
@@ -457,5 +476,37 @@ theorem rsA_scalar_preactivation (φ φ' : ℝ → ℝ) (η ε β₁ β₂ x : �
       rw [show hu S'.u (ξ 0) - hu (rsA φ φ' η ε β₁ β₂ 1 ξ 0 θ r).u (ξ 0) =
         (hu S.u (ξ 0) - hu (rsA φ φ' η ε β₁ β₂ 1 ξ 0 θ r).u (ξ 0)) +
           (hu S'.u (ξ 0) - hu S.u (ξ 0)) by ring, ih, hinc]
+
+/-- L1: on the executable Adam domain, the scalar pre-activation displacement
+is the sum of bias-corrected directions written entirely in finite gradient
+histories; both EMA coefficient families are nonnegative. -/
+theorem rsA_scalar_preactivation (φ φ' : ℝ → ℝ) (η ε β₁ β₂ x : ℝ)
+    (hβ₁0 : 0 ≤ β₁) (hβ₁1 : β₁ < 1) (hβ₂0 : 0 < β₂) (hβ₂1 : β₂ < 1)
+    (_hε : 0 < ε) (t : ℕ) (θ : ℕ → ℝ) (r : Fin 2 → ℝ) :
+    let ξ : ℕ → Fin 1 → ℝ := fun _ _ => x
+    hu (rsA φ φ' η ε β₁ β₂ 1 ξ t θ r).u (ξ 0) -
+        hu (rsA φ φ' η ε β₁ β₂ 1 ξ 0 θ r).u (ξ 0) =
+      ∑ q ∈ Finset.range t, -η *
+        (((∑ s ∈ Finset.range (q + 1), (1 - β₁) * β₁ ^ (q - s) *
+            (θ s * (rsA φ φ' η ε β₁ β₂ 1 ξ s θ r).v *
+              φ' (hu (rsA φ φ' η ε β₁ β₂ 1 ξ s θ r).u (ξ 0)) * x)) /
+          (1 - β₁ ^ (q + 1))) /
+        (Real.sqrt (∑ s ∈ Finset.range (q + 1),
+            (1 - β₂) * β₂ ^ (q - s) *
+              (θ s * (rsA φ φ' η ε β₁ β₂ 1 ξ s θ r).v *
+                φ' (hu (rsA φ φ' η ε β₁ β₂ 1 ξ s θ r).u (ξ 0)) * x) ^ 2) /
+          Real.sqrt (1 - β₂ ^ (q + 1)) + ε)) * x ∧
+      (∀ q s, 0 ≤ (1 - β₁) * β₁ ^ (q - s)) ∧
+      (∀ q s, 0 ≤ (1 - β₂) * β₂ ^ (q - s)) := by
+  dsimp only
+  constructor
+  · rw [rsA_scalar_preactivation_telescope φ φ' η ε β₁ β₂ x t θ r]
+    apply Finset.sum_congr rfl
+    intro q hq
+    rw [rsA_scalar_first_moment φ φ' η ε β₁ β₂ x (q + 1) θ r,
+      rsA_scalar_second_moment_sqrt φ φ' η ε β₁ β₂ x hβ₂0 hβ₂1 (q + 1) θ r]
+    simp only [Nat.add_sub_cancel]
+  · exact ⟨fun q s => rsA_scalar_first_moment_coeff_nonneg hβ₁0 hβ₁1 (q + 1) s,
+      fun q s => rsA_scalar_second_moment_coeff_nonneg hβ₂0 hβ₂1 (q + 1) s⟩
 
 end TensorEngine.Programs.Training
