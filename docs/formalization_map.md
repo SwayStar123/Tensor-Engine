@@ -250,7 +250,7 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 
 **Rule code intentionally requiring no claim:**
 
-- primitive `position_mean` (primitives.position_mean) — a fixed-count linear reduction; its exponent rule is the identity
+- primitive `position_reduce` (primitives.position_reduce) — a sum or mean over verified position axes; power-law counts use CLT/LLN factors
 - primitive `spatial_pool` (primitives.spatial_pool) — a fixed-count reduction; its exponent rule is the identity
 - primitive `spatial_transform` (primitives.spatial_transform) — fixed padding, cropping, and nearest-neighbour replication; its exponent rule follows directly from fixed-count coordinate selection and constants
 - primitive `stop_gradient` (primitives.stop_gradient) — a structural gradient cut; its zero backward is definitional and needs no asymptotic claim

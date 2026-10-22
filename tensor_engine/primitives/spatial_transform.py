@@ -125,6 +125,6 @@ def conformance_graph():
     tokens = g.reshape(transformed, transformed.dims, "tokens")
     tokens.producer.attrs.update(physical_shape=("batch", 30, width), source_batch_axis=0)
     tokens.layout = ("batch", ONE, width)
-    averaged = g.position_mean(tokens, "mean", keepdim=True)
+    averaged = g.position_reduce(tokens, "mean", keepdim=True)
     g.loss(g.linear(averaged, g.dim("out"), "W_out"))
     return g

@@ -75,7 +75,15 @@ class Linear(Primitive):
         ``uses``: the hard count of this parameter use (default: the graph's ``uses``).
         """
         out = as_dims(out)
-        positions = graph.positions if positions is None else positions
+        if positions is None:
+            layout = x.physical_layout
+            if (layout is not None and layout and layout[0] == "batch"):
+                positions = ONE
+                for axis in layout[1:]:
+                    if isinstance(axis, Mono):
+                        positions += axis
+            else:
+                positions = graph.positions
         over = x.dims if over is None else over
         if not over or x.dims[-len(over):] != over:
             raise ValueError(f"{name}: linear contraction must use trailing feature dims, got {over}")
