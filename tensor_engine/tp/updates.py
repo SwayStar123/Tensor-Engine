@@ -55,7 +55,7 @@ def leading_common(pairs: list[tuple[Series, Series]]):
         best = e if best is None else max(best, e)
     if best is None:
         return None
-    ds, xs, pd, px, origins = [], [], None, None, []
+    ds, xs, pd, px, dd, dx, origins = [], [], None, None, frozenset(), frozenset(), []
     for d, x in pairs:
         if d.is_zero or x.is_zero or d.lead + x.lead != best:
             continue
@@ -64,10 +64,12 @@ def leading_common(pairs: list[tuple[Series, Series]]):
         xs.append(tx.coef)
         pd = td.parity if pd is None else par_merge(pd, td.parity)
         px = tx.parity if px is None else par_merge(px, tx.parity)
+        dd |= td.dependencies
+        dx |= tx.dependencies
         origins.append(product_origin(td.origin, tx.origin))
     # only the products' order matters (uses may scale their two factors differently, e.g. W and W^T):
     # put it all on D
-    return torch.cat(ds, 1), torch.cat(xs, 1), best, Fraction(0), pd, px, sum_origin(*origins)
+    return torch.cat(ds, 1), torch.cat(xs, 1), best, Fraction(0), pd, px, dd, dx, sum_origin(*origins)
 
 
 PARALLEL = 1e-6        # 1 - cos^2 below which two columns are proportional (the series' rounding is ~1e-10)
@@ -128,10 +130,12 @@ class FiniteRank:
                 for el, tl in left.terms.items():
                     origin = derivation_origin((el, left, tl), (er, right, tr), (ey, y, ty))
                     out.add_term(el + self.exp + er + ey + sum_power(1, zero_mean=False),
-                                 tl.coef @ (k @ inner), tl.parity, origin)
+                                 tl.coef @ (k @ inner), tl.parity,
+                                 origin, dependencies=tl.dependencies | tr.dependencies | ty.dependencies)
                     if fluctuation is not None:
                         out.add_term(el + self.exp + er + ey + sum_power(1, zero_mean=True),
-                                     tl.coef @ (k @ fluctuation), {}, Origin.CLT)
+                                     tl.coef @ (k @ fluctuation), {},
+                                     Origin.CLT, dependencies=tl.dependencies | tr.dependencies | ty.dependencies)
         return out.prune()
 
     def entry_rms(self) -> tuple[Fraction, float] | None:
@@ -271,6 +275,7 @@ class AdamPairs:
     cols: torch.Tensor | None = None
     par_d: dict | None = None
     par_x: dict | None = None
+    dependencies: frozenset = frozenset()
 
     def __post_init__(self):
         self.cols = torch.randperm(self.c_in, generator=self.gen)[:min(self.sample, self.c_in)]
@@ -291,11 +296,12 @@ class AdamPairs:
         if factors is None:
             g_cols = g_rows = e = None
         else:
-            d, x, e_d, e_x, pd, px, origin = factors
+            d, x, e_d, e_x, pd, px, dd, dx, origin = factors
             e = e_d + e_x
             g_cols, g_rows = d @ x[self.cols].T, d[self.rows] @ x.T
             self.par_d = pd if self.par_d is None else par_merge(self.par_d, pd)
             self.par_x = px if self.par_x is None else par_merge(self.par_x, px)
+            self.dependencies |= dd | dx
             if self.gradient_top is None or e > self.gradient_top:
                 self.gradient_top, self.gradient_origin = e, origin
             elif e == self.gradient_top:
@@ -340,9 +346,11 @@ class AdamPairs:
                 par = self.par_d
             for shift, (mean, fluctuation) in sums.items():
                 out.add_term(self.exp + shift + ey + sum_power(1, zero_mean=False), mean, par,
-                             product_origin(self.origins[shift], ty.origin))
+                             product_origin(self.origins[shift], ty.origin),
+                             dependencies=self.dependencies | ty.dependencies)
                 if fluctuation is not None:
-                    out.add_term(self.exp + shift + ey + sum_power(1, zero_mean=True), fluctuation, {}, Origin.CLT)
+                    out.add_term(self.exp + shift + ey + sum_power(1, zero_mean=True), fluctuation, {},
+                                 Origin.CLT, dependencies=self.dependencies | ty.dependencies)
         return out.prune()
 
     def _corner(self, blocks: dict) -> dict:

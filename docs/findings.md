@@ -4,6 +4,7 @@ Results the engine and its validation produced beyond reproducing published rule
 index of the dated entries. **The full entries are in [`findings_log.md`](findings_log.md)**, newest first and kept
 verbatim. When code, docs or todo items cite "findings <date> '<title>'", that title is listed in the index below.
 
+- [Structural Gaussian independence removes exact Z-dot terms](findings_log.md#2026-10-22--structural-gaussian-independence-removes-exact-z-dot-terms)
 - [Smooth-map VJPs explicitly reject windows requiring degree above eight](findings_log.md#2026-10-22--smooth-map-vjps-explicitly-reject-windows-requiring-degree-above-eight)
 
 - [QK-Clip decomposes paired contracted concatenations](findings_log.md#2026-10-22--qk-clip-decomposes-paired-contracted-concatenations)
@@ -371,6 +372,9 @@ before they are relied on.
   - A Muon bug that grew stream gradients with the number of experts was found and fixed.
 - **LoRA.**
   - The engine's A init n^-1 is maximal in the limit (cloud task T5).
+  - Opposite-family-independent complete orders have exactly zero Z-dot, while a same-order sum with any dependent
+    component conservatively keeps it; splitting the sum changes the sampled linear map. Structured coordinate
+    products do not yet identify an effective sample size, so the pretrained lazy arm remains unresolved (2026-10-22).
   - With SGD at lr 0.5, the three observed crossing-time trajectories at widths 64--1024 are 7/8/9/10/11,
     6/7/9/10/12 and 6/8/9/11/11 steps. Whether onset grows with width is not established; per-width growth medians
     range from x1.54 to x1.72 and do not establish TP-limit convergence or the delay's scaling form (2026-10-12).

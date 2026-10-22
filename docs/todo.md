@@ -426,8 +426,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     removed/sign-flipped/step-shuffled/time-shifted nulls, validate the proposed 1/k transient on held-out seeds,
     derive the absent relative correction of a nonzero LLN moment, and validate Muon. TP RMS truncation handles only
     represented relative n^-1/2 CLT fluctuations; unrepresented corrections remain undetermined;
-  - the limit's Z-dot noise floor hides r^-1/2 effects (order-0 Monte Carlo terms ~ N^-1/2): increase V adaptively, or
-    remove the term where parity / independence says it is exactly zero (an unfrozen base's W x at a repeated input);
+  - the pretrained lazy LoRA arm's unembed r^-1/2 change remains under a retained, structurally dependent order-0 Z-dot
+    estimate: identify independent particle groups for its uncertainty or adapt V before claiming that effect resolved;
   - pretrained structure: the grown part now acts with its pretraining structure; add a coordinate check of a Muon /
     HyperP-pretrained base fine-tuned with Adam;
   - sphere TP dynamics remain unsupported: construction rejects every sphere parameter with its name and mode.
