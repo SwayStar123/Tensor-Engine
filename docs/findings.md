@@ -177,9 +177,9 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 ## Current beliefs (summary; updated 2026-10-22)
 
 Per-group base constants are task statistics, not architecture constants: across architectures they transfer only
-when role-matched groups share their residual-weighted spectral shape, one global scalar repairs them only under a
-common curvature rescale, the gauge cannot change them, and a trainable factor on one role's output or an expert's
-exposure k/N shifts that role's optimum by a predicted amount
+when each transferred value minimises the role-matched group's risk functional, one global scalar repairs them only
+under a common rescale of every role's functional, the gauge cannot change them on the entrywise degree-0 path, and a
+trainable factor on one role's output or an expert's exposure k/N shifts that role's optimum by a predicted amount
 ([findings_log](findings_log.md#2026-10-22--base-constants-do-not-transfer-across-architectures-by-gauge-gates-and-exposure-break-even-the-one-scalar-form)).
 
 Direct operand reads are classified from attained forward and change alternatives; mHC's Sinkhorn read is unknown

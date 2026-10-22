@@ -7,15 +7,18 @@ The full dated entries, newest first; kept verbatim. The summary of current beli
 
 In the fixed-preconditioner additive-noise quadratic the terminal risk is a sum of per-group functionals of each group's
 residual-weighted spectrum, noise and exposure, so Llama constants moved to a role-matched DeepSeek group are optimal
-only when the matched functionals agree, and one global scalar repairs the matched groups exactly only when every role's
-curvature is rescaled by the same factor (`docs/research/cross_arch_constants.md`). Under the engine's lr / eps rendering
-the effective trajectory is identical in the muP and unit gauges for any gradient-homogeneous transform, so the gauge
-cannot change the optimal constants. Exact counterexamples: a new trainable factor on one role's output (mHC write gate,
-router weight) adds its rate to the shared mode, so zero-shot transfer oscillates and no scalar repairs two matched groups
-with different gate shares (a bilinear Adam toy, 3 seeds: zero-shot regret +113% of the optimal loss, the best scalar
-removes 4%); a routed expert's optimal constant is (k/N)^(1/(alpha+1) - 1/2) times the dense group's, the engine's
-sqrt(B) rule being exact only at spectral exponent alpha = 1 (exact risk, three digits). A log-constant error delta costs
-the group's excess loss times (e^(-alpha delta) + alpha e^delta)/(1 + alpha) - 1, checked within 1%.
+only when each transferred value minimises the target group's functional, and one global scalar repairs the matched
+groups exactly only when every role's whole risk functional is rescaled by the same factor
+(`docs/research/cross_arch_constants.md`). On the shipped unconstrained entrywise path with a degree-0 transform (Adam,
+sign, Lion) and shared base constants, the engine's lr / eps / decay exponents make the effective trajectory the same in
+the muP and unit gauges, so the gauge cannot change those groups' optimal constants (manifold and positive-degree paths
+are not covered). Exact counterexamples: a new trainable factor on one role's output (mHC write gate, router weight) adds
+its rate to the shared mode, so zero-shot transfer oscillates and no scalar repairs two matched groups with different
+gate shares; a routed expert's optimal constant is (k/N)^(1/(alpha+1) - 1/2) times the dense group's, the engine's sqrt(B)
+rule being exact only at spectral exponent alpha = 1; a log-constant error delta costs the group's excess loss times
+(e^(-alpha delta) + alpha e^delta)/(1 + alpha) - 1. The numbers (exact-risk agreement within 1.5% and 1%, the bilinear
+Adam gate toy's +109% zero-shot regret that no grid scalar reduces) regenerate from `experiments/cross_arch_toys.py`
+(`tests/test_cross_arch_toys.py`).
 
 ## 2026-10-22 — Same-estimator calibration leaves the Muon router contrast unresolved
 

@@ -987,3 +987,6 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
 
 - Merge/split under-updating in HDiT with independent level widths.
 - CNN lr grid not bracketed.
+- Lean target from `docs/research/cross_arch_constants.md` (Proposition 4): on the unconstrained entrywise degree-0 path,
+  `UnitInit` and `MultiplierFree` render the same effective step, alpha (W - eta_s Psi_{eps_s}(alpha G)) = V - eta Psi_eps(G)
+  with the rendered exponents of `Chain.lr` / `.eps`; manifold and positive-degree paths open.
