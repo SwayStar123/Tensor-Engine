@@ -4,6 +4,7 @@ Results the engine and its validation produced beyond reproducing published rule
 index of the dated entries. **The full entries are in [`findings_log.md`](findings_log.md)**, newest first and kept
 verbatim. When code, docs or todo items cite "findings <date> '<title>'", that title is listed in the index below.
 
+- [Memory clocks do not determine response laws](findings_log.md#2026-10-22--memory-clocks-do-not-determine-response-laws)
 - [Same-estimator calibration leaves the Muon router contrast unresolved](findings_log.md#2026-10-22--same-estimator-calibration-leaves-the-muon-router-contrast-unresolved)
 
 - [Moment-candidate boundaries and transform-declared laws remain undetermined](findings_log.md#2026-10-15--moment-candidate-boundaries-and-transform-declared-laws-remain-undetermined)
@@ -104,7 +105,6 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 
 - [SDE factors fix noise and memory clocks, not the mean force](findings_log.md#2026-10-12--sde-factors-fix-noise-and-memory-clocks-not-the-mean-force)
 
-
 - [SGD adapter onset and fixed-beta transfer: descriptive measurements](findings_log.md#2026-10-12--sgd-adapter-onset-and-fixed-beta-transfer-descriptive-measurements)
 
 - [The AttnRes later-step detector lacks a power control](findings_log.md#2026-10-12--the-attnres-later-step-detector-lacks-a-power-control)
@@ -178,11 +178,8 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 Direct operand reads are classified from attained forward and change alternatives; mHC's Sinkhorn read is unknown
 (neither vanishing nor attained) under the copy-deviation rules ([findings_log](findings_log.md#2026-10-16--mhc-sinkhorn-reads-are-unknown-under-the-copy-deviation-rules)).
 
-
 A fixed sliding-window attention mask scales by the number of unmasked keys per query, not the stored key extent;
 fixed masks without a derivable visibility law reject.
-
-
 
 Feature means and sums are fixed linear maps with fan-in equal to the product of reduced feature extents. Under the
 coordinate-independence reading, a mean's forward scale is fan-in^-1/2 and its per-coordinate VJP is fan-in^-1; a
@@ -213,8 +210,10 @@ witness establishes only a conditional bound and nonzero parameter steps, not po
 Post-filter transfer is conditional on user-stated stationary mean-response and integrated-covariance scalings;
 centring alone supplies neither, and missing or incompatible matching data are undetermined. For one degree-zero
 normaliser after a filter with $1-\mu\asymp h^\kappa$, conditional algebra gives lr
-$h^{(1+\kappa)/2}$ and coupled decay $h^{(1-\kappa)/2}$ if the conjectured response exponents hold. The product limit
-needed to select a decoupled-decay exponent over $D=B/h$ updates is open. The nonlinear
+$h^{(1+\kappa)/2}$ and external decay $h^{(1-\kappa)/2}$ if the conjectured response exponents hold. This clock law
+does not transfer to raw-second-moment Adam without its distinct correlation cancellation. For positive shrink
+factors, exact negative-log mass tending to zero, a positive finite limit, or infinity makes retention tend to one,
+an interior value, or zero. The nonlinear
 response scaling, functional limit, and corrector remain unproved. When fixed damping dominates, its response and
 covariance scalings are distinct inputs to the same
 matching equations; co-scaled response data do not determine them.
@@ -267,7 +266,6 @@ The constant Adam gain lr survives initialized cross-entropy: the proved sign-fl
 induced hidden/logit/linearization error is $O_p(\eta n^{-1/6}\sqrt{\log n})$.  The trained-weight case remains open;
 finite-step operator and rank bounds do not control the adaptive cotangent alignment needed for its sign pattern.
 Three reset-moment Adam steps are finite-width evidence only.
-
 
 First-step coefficients reject reshape selections until sparse gradient moments are supported.
 

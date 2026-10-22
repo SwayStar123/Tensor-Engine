@@ -15,6 +15,7 @@ import TensorEngine.Proofs.Sched3.GaussChi
 import TensorEngine.Proofs.Sched3.SphereMomentum
 import TensorEngine.Proofs.SchedulesNoise
 import TensorEngine.Proofs.SchedulesWd
+import TensorEngine.Proofs.SchedulesDecay
 
 open MeasureTheory ProbabilityTheory
 
@@ -120,6 +121,9 @@ theorem sde_horizon_response_scaling_holds : sde_horizon_response_scaling := by
   rw [← Real.rpow_sub hN]
   congr 1
   ring
+
+theorem decoupled_decay_product_limit_identity_holds : decoupled_decay_product_limit_identity :=
+  SchedDecay.identity
 
 theorem anytime_rule_identity_holds : anytime_rule_identity := by
   intro h0 t0 t p ht0 ht

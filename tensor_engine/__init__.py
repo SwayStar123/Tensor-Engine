@@ -13,7 +13,8 @@ from .assumptions import Assumptions, Beta, Coherence, GradientScale, Propagatio
 from .capture import Capture, Law, Obligation, Outcome
 from .graph import Graph
 from .calculus import (ADAFACTOR, ADAM, LION, MUON, SGD, SHAMPOO, SHAMPOO2, SOAP, Assignment, Chain,
-                       DecayRadius, Elementwise, Grafted, Identity, Kronecker, Manifold, ManifoldPer, ManifoldStep, MemoryClass, Optimizer,
+                       DecayRadius, Elementwise, Grafted, Identity, Kronecker, Manifold, ManifoldPer, ManifoldStep,
+                       MemoryClass, MemoryClocks, Optimizer,
                        Orthogonal, Rotated,
                        Sphere, Transform)
 from .geometry import DEEPSEEK_V41, HYPERP, MOONLIGHT, NGPT, PRESETS, SYNTHESIS, Geometry
@@ -29,7 +30,7 @@ __all__ = [
     "__version__", "derive", "derive_for", "parameterize", "format_table", "damping", "Damping",
     "Optimizer", "Chain", "Assignment", "Sphere", "Transform", "Identity", "Elementwise",
     "Orthogonal", "Kronecker", "Rotated", "Grafted", "Manifold", "ManifoldPer", "ManifoldStep", "DecayRadius",
-    "Gauge", "MultiplierFree", "UnitInit", "TrainingScale", "MemoryClass",
+    "Gauge", "MultiplierFree", "UnitInit", "TrainingScale", "MemoryClass", "MemoryClocks",
     "StationaryResponse", "SkewBatchRegime", "EpsilonResponse", "CorrectorStatus",
     "Undetermined", "NO_JOINT_DRIFT_DIFFUSION_SCALING",
     "SGD", "ADAM", "LION", "ADAFACTOR", "MUON", "SHAMPOO", "SHAMPOO2", "SOAP",
