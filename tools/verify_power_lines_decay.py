@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from numbers import Integral
 
 import numpy as np
 from scipy.optimize import minimize, minimize_scalar
@@ -9,6 +10,12 @@ from scipy.optimize import minimize, minimize_scalar
 
 LOG_DECAY_BOUNDS = (-14.0, 0.0)
 LOGIT_RATE_BOUNDS = (-7.0, 7.0)
+
+
+def _steps(steps):
+    if isinstance(steps, bool) or not isinstance(steps, Integral) or steps < 1:
+        raise ValueError(f"steps must be a positive integer, got {steps!r}")
+    return int(steps)
 
 
 def _rates(parameters):
@@ -30,15 +37,16 @@ def _modes(modes, steps):
     """The truncation: an explicit positive count, or the default for this duration."""
     if modes is None:
         return max(128, int(4 * np.sqrt(steps)))
-    if not isinstance(modes, int) or modes < 1:
+    if isinstance(modes, bool) or not isinstance(modes, Integral) or modes < 1:
         raise ValueError(f"modes must be a positive integer, got {modes!r}")
-    return modes
+    return int(modes)
 
 
 def final_loss(parameters, steps, target_power, *, finite_target=False,
                spectrum_power=2.0, initial_power=4.0, noise_power=0.0,
                modes=None):
     """Exact mean/variance recursion for scheduled SGD on diagonal quadratics."""
+    steps = _steps(steps)
     eta, decay = _rates(parameters)
     modes = _modes(modes, steps)
     index = np.arange(1, modes + 1, dtype=float)
@@ -93,6 +101,7 @@ def stable_optimum(steps, target_power, *, finite_target=False,
                    spectrum_power=2.0, initial_power=4.0, noise_power=0.0,
                    modes=None, starts=None):
     """Find a bounded stable optimum and diagnose local and tail convergence."""
+    steps = _steps(steps)
     modes = _modes(modes, steps)
     kwargs = dict(steps=steps, target_power=target_power,
                   finite_target=finite_target, spectrum_power=spectrum_power,
@@ -136,7 +145,8 @@ def stable_optimum(steps, target_power, *, finite_target=False,
 
 
 def joint_exposures(target_power, *, durations=(256, 512, 1024, 2048), **kwargs):
-    optima = [stable_optimum(int(duration), target_power, **kwargs) for duration in durations]
+    durations = tuple(_steps(duration) for duration in durations)
+    optima = [stable_optimum(duration, target_power, **kwargs) for duration in durations]
     return np.asarray(durations), np.array([optimum.exposure for optimum in optima]), optima
 
 
@@ -165,6 +175,7 @@ def fixed_eta_horizons(*, durations=(2048, 4096, 8192, 16384), eta=1.0,
     """Optimize decay at fixed eta, with boundary and truncation diagnostics."""
     horizons = []
     truncation_errors = []
+    durations = tuple(_steps(duration) for duration in durations)
     for duration in durations:
         count = _modes(modes, duration)
         optimum = _optimize_fixed_eta(duration, eta, count)

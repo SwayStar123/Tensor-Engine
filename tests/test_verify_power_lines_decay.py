@@ -57,9 +57,51 @@ def test_fixed_eta_truncation_check_reoptimizes_each_mode_count(monkeypatch):
 
 
 def test_invalid_truncation_and_starts_are_rejected():
-    with pytest.raises(ValueError, match="modes"):
-        verify_power_lines_decay.final_loss((0.0, -3.0), 64, 4, modes=0)
+    for modes in (0, True):
+        with pytest.raises(ValueError, match="modes"):
+            verify_power_lines_decay.final_loss((0.0, -3.0), 64, 4, modes=modes)
     with pytest.raises(ValueError, match="modes"):
         fixed_eta_horizons(durations=(64,), modes=0)
     with pytest.raises(ValueError, match="starts"):
         verify_power_lines_decay.stable_optimum(64, 4, starts=())
+
+
+@pytest.mark.parametrize("steps", [0, -2, 1.5, True])
+def test_invalid_durations_are_rejected(steps):
+    with pytest.raises(ValueError, match="steps must be a positive integer"):
+        verify_power_lines_decay.final_loss((0.0, -3.0), steps, 4, modes=1)
+    with pytest.raises(ValueError, match="steps must be a positive integer"):
+        joint_exposures(4, durations=(steps,), modes=1)
+    with pytest.raises(ValueError, match="steps must be a positive integer"):
+        fixed_eta_horizons(durations=(steps,), modes=1)
+
+
+@pytest.mark.parametrize("steps", [1, 2])
+def test_final_loss_matches_one_mode_closed_form(steps):
+    eta = 0.4
+    decay = 0.25
+    target = np.sqrt(2.0)
+    first_contraction = 1 - eta * (1 + decay)
+    gain = first_contraction
+    bias = -eta * decay * target
+    variance = eta**2
+    if steps == 2:
+        second_rate = eta / 2
+        second_contraction = 1 - second_rate * (1 + decay)
+        gain *= second_contraction
+        bias = second_contraction * bias - second_rate * decay * target
+        variance = second_contraction**2 * variance + second_rate**2
+    expected = 0.5 * (2 * gain**2 + bias**2 + variance)
+
+    actual = verify_power_lines_decay.final_loss(
+        verify_power_lines_decay._parameters(eta, decay),
+        steps,
+        target_power=7,
+        finite_target=True,
+        spectrum_power=3,
+        initial_power=5,
+        noise_power=2,
+        modes=1,
+    )
+
+    assert actual == pytest.approx(expected)
