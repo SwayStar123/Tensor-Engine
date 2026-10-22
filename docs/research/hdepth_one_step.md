@@ -392,3 +392,62 @@ $O(\log^2n/n)$. Hence the universal constants $m_\gamma=m_A=m_B=0$, and a.s. non
 - The joint ray L ≍ n: a depth-uniform relative Gram error with a loss-modulus term (the 1/n route is false).
 - Transfer from the width-limit analogue to the engine's finite-width, event-truncated HDEPTH.
 - Verification of the argument; a Lean version would need the Gaussian-conditioning width limit.
+
+## Normalised-stream transport obstruction (2026-10-23)
+
+The α = ½ rule requires, for fixed Adam step count and every interpolation point, depth-uniform lower bounds on branch
+RMS and pre-normalisation RMS, plus `sup_{l<m} ||P_{h_m}(D h_m/D h_l)P_{h_l}||op = O(1)`. Here `P_h` is projection onto
+the sphere tangent space at stream state `h`; the probabilistic reading is width first, high probability, uniformly in
+depth and a stated small base-lr interval. An expected bound for one tangent vector is strictly weaker.
+
+The fixed-point example of the external source (ninth follow-up) explains why normalisation alone cannot prove this, but it is not tied to the
+engine's Gaussian initialization or Adam path and does not refute the trained Gaussian MLP or attention claim. The missing lemma must control coherent Jacobian changes after training:
+`D_h Phi_l` can move by `O(L^-1/2)` per block when the input moves by `O(1)`, so the linear skew-orthogonal `O(1/L)`
+perturbation argument does not transfer without width-limit cancellation or an `O(l lambda/L)` path estimate.
+
+### Perturbation reduction and executable probe (2026-10-23)
+
+Let `A_j` be the initial tangent map of block `j` and `A_j + E_j` its trained tangent map. These maps act between
+tangent spaces at different states, so any projection mismatch between the initial and trained states is absorbed into
+`E_j`. Suppose every contiguous initial product, including the empty one, has operator norm at most `K >= 1`.
+Expanding a trained suffix by the locations at which `E_j` is selected, each term with `r` selections has norm at most
+`K^(r+1)` times the corresponding product of `||E_j||`. Summing the elementary symmetric polynomials gives
+`||prod_j (A_j + E_j)|| <= K prod_j (1 + K ||E_j||) <= K exp(K sum_j ||E_j||)`.
+Thus the coherent route requires `sum_j ||E_j|| <= M`.
+
+Remark: an interval bound on an *unweighted* sum of perturbations does not imply an analogous product bound, since the
+expansion weights each perturbation by different initial prefixes and suffixes. The useful incoherent hypothesis must
+bound every interval sum of these prefix/suffix-weighted insertions and also control their higher-order iterated
+insertions. If the total norm of all ordered `r`-insertion terms is at most `B_r`, the product is at most
+`K + sum_(r>=1) B_r`; the desired square-root cancellation would require `B_r = O(lambda^r)`. This identifies, rather
+than proves, the missing trained Gaussian lemma.
+
+`experiments.normalized_stream_transport` measures the exact shipped alpha = 1/2 MLP/Adam path in float64 (single
+sample, so the tangent projection on the flattened state is exact). At init and at `t = 0, 1/2, 1` on each of two Adam
+steps it forms every block Jacobian once with `jacfwd`, restricts it to the stream tangent spaces, composes the products
+for every interval and takes their SVD operator norms; it also reports minimum raw branch RMS and minimum
+pre-normalisation RMS. Mean +- sample sd over three seeds on the completed part of the default grid (widths 32/64/128,
+depths 16/64/256, base lr 0.05/0.5; `max` over every interval, `med-full` and `max-full` over `||T_{L<-l}||`, `growth`
+= log(max norm)/(m - l) for its attaining interval):
+
+| n | L | lr | point | max | med-full | max-full | growth |
+|--:|--:|--:|:--|--:|--:|--:|--:|
+|32|16|.05|init|3.704 ± .797|2.013 ± .246|3.587 ± .954|.105 ± .024|
+|32|16|.05|step 1 / 2|3.497 ± .618 / 3.413 ± .451|2.014 ± .267 / 1.956 ± .204|3.368 ± .797 / 3.242 ± .645|.128 ± .031 / .107 ± .028|
+|32|16|.5|step 1 / 2|2.601 ± .380 / 2.334 ± .082|1.521 ± .176 / 1.273 ± .314|1.960 ± .293 / 1.780 ± .256|.396 ± .345 / .389 ± .364|
+|32|64|.05|init|3.318 ± .578|2.480 ± .403|3.152 ± .627|.027 ± .007|
+|32|64|.05|step 1 / 2|3.285 ± .806 / 3.140 ± .604|2.468 ± .421 / 2.374 ± .284|3.164 ± .814 / 3.025 ± .587|.032 ± .008 / .032 ± .008|
+|32|64|.5|step 1 / 2|2.348 ± .381 / 1.926 ± .074|1.659 ± .156 / 1.481 ± .168|2.097 ± .216 / 1.807 ± .024|.045 ± .025 / .028 ± .007|
+|64|16|.05|init|3.225 ± .521|2.304 ± .234|3.143 ± .653|.099 ± .036|
+|64|16|.05|step 1 / 2|3.111 ± .408 / 2.999 ± .444|2.199 ± .151 / 2.122 ± .131|2.993 ± .610 / 2.896 ± .587|.097 ± .037 / .098 ± .029|
+|64|16|.5|step 1 / 2|2.162 ± .250 / 1.855 ± .070|1.429 ± .093 / 1.227 ± .094|1.652 ± .068 / 1.552 ± .150|.113 ± .029 / .333 ± .208|
+|64|64|.05|init|3.408 ± .974|2.340 ± .585|3.291 ± 1.084|.025 ± .004|
+|64|64|.05|step 1 / 2|3.408 ± .964 / 3.361 ± .878|2.316 ± .562 / 2.317 ± .680|3.287 ± 1.090 / 3.221 ± 1.020|.023 ± .001 / .023 ± .001|
+|64|64|.5|step 1 / 2|2.225 ± .304 / 1.866 ± .187|1.628 ± .363 / 1.412 ± .240|1.923 ± .537 / 1.640 ± .242|.020 ± .004 / .024 ± .006|
+|128|16|.05|init|3.447 ± .110|2.619 ± .153|3.447 ± .110|.077 ± .002|
+|128|16|.05|step 1 / 2|3.371 ± .209 / 3.286 ± .192|2.617 ± .181 / 2.606 ± .187|3.364 ± .206 / 3.278 ± .186|.092 ± .019 / .087 ± .013|
+|128|16|.5|step 1 / 2|2.276 ± .129 / 1.926 ± .211|1.667 ± .108 / 1.508 ± .081|1.822 ± .075 / 1.640 ± .071|.095 ± .026 / .148 ± .076|
+
+On this finite grid (n <= 64 at L = 64; n = 128 only at L = 16; L = 256 unrun) the supremum does not grow from L = 16 to
+64 at widths 32 and 64. At lr .05 the trained endpoints stay within init seed variation; lr .5 reduces the norms. These
+are observations, not a proof; exact all-pairs SVD is quadratic in depth.

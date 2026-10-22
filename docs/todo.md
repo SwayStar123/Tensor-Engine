@@ -17,8 +17,11 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
 ## P0 — generality and verification (in progress)
 
 1. **Normalised-stream leftovers** (findings 2026-10-14). The exact norm min derives the external α = ½ rules; open:
-   prove or refute the stated normalised-stream transport hypothesis for trained MLP / attention blocks (pathwise
-   suffix transport O(1), branch outputs bounded away from zero); verify the external skew-orthogonal Adam theorem;
+   the normalised-stream transport hypothesis (parked 2026-10-23 after three gpt-6-astra rounds; exact suffix norms
+   ≈ 3, not growing from L = 16 to 64 on the finite grid (n ≤ 64 at L = 64; n = 128 only at L = 16),
+   `experiments/normalized_stream_transport.py`): missing are the init suffix
+   operator-norm bound for Gaussian blocks (with its finite-width n(L) condition) and the trained weighted-insertion
+   lemma (`docs/research/hdepth_one_step.md`); the L = 256 grid is unrun; verify the external skew-orthogonal Adam theorem;
    explain the α = ½ movement drift (L = 256 / 16: 0.70–0.74 at base lr 0.05) with more depths and seeds; at α = ½
    the k-norm gain's init L^-1/2 leaves `scores` at L^-1/2 (nondegeneracy unmet, reported as a linearised softmax
    read): decide whether that read is real or a gauge artifact of the gain.

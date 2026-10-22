@@ -14,6 +14,15 @@ gradient is now n^-3/2 at gradient step 0 against the engine's n^-1/2 at onset s
 (TP's side) and r^-0.6 at step 1; the step-1 `W_res` deviation plateaus (slope 0.00), supporting n^0. The finite `xh`
 deviation is r^-0.5 at steps 0, 1 and 2, so TP's step-1 order is reproduced but the n^0 at step 2 is not at these
 widths. The gate-gradient transient and `xh` orders remain open.
+
+## 2026-10-23 — Normalised-stream transport remains conditional
+
+The engine needs a simultaneous operator-norm bound for every tangent suffix along the interpolation paths of a fixed
+number of optimizer steps, not merely bounded forward states or expected growth of one tangent vector. The fixed-point obstruction in the external source (ninth follow-up of
+`research/hdepth_one_step.md`) explains why normalisation by itself is insufficient, but it is not an
+engine-law Gaussian initialization or Adam-path counterexample and has no engine formal claim. The trained Gaussian
+MLP and attention width-first suffix-operator lemma remains open.
+
 ## 2026-10-22 — Product-onset coefficient is conditional
 
 For a verified scalar product saddle, the supplied constant Jacobian gives `ln(λ)` and leading crossing coefficient
