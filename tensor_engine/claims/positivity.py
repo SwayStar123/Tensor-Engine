@@ -85,6 +85,25 @@ NONCANCEL_SUM = Claim(
 """,
 )
 
+CENTRED_SUM_NONCANCEL = Claim(
+    name="centred_sum_noncancel",
+    used_by=("coefficient_certificates._combine_uses (fresh random-weight backward contributions to one gradient)"),
+    statement=("If B is conditionally centred and conditionally symmetric given A, then it cannot cancel A. "
+               "Precisely, for real L2 variables A and B, the two pairwise consequences needed here are "
+               "E[AB] = 0 and E|A+B| = E|A-B|. They imply E(A+B)^2 = EA^2 + EB^2 and "
+               "E|A+B| >= E|A|. Independent centred symmetric noise satisfies the hypotheses; "
+               "`centred_sum_noncancel_rademacher` gives an explicit nonzero two-point witness."),
+    terms=(),
+    lean_identity=PROBABILITY + """
+  (A B : Ω → ℝ),
+  MemLp A 2 → MemLp B 2 →
+  (∫ ω, A ω * B ω) = 0 →
+  (∫ ω, |A ω + B ω|) = ∫ ω, |A ω - B ω| →
+  (∫ ω, (Ops.biasAdd (A ω) (B ω)) ^ 2) = (∫ ω, (A ω) ^ 2) + ∫ ω, (B ω) ^ 2 ∧
+  (∫ ω, |A ω|) ≤ ∫ ω, |Ops.biasAdd (A ω) (B ω)|
+""",
+)
+
 NONCANCEL_STRICT_DOMINANCE = Claim(
     name="noncancel_strict_dominance",
     used_by=("ATTAINS (any sum whose attained term strictly dominates the others in exponent: add / bias / "
@@ -447,7 +466,7 @@ GAUSSIAN_LAYER_KURTOSIS = Claim(
 )
 
 CLAIMS: tuple[Claim, ...] = (
-    NONCANCEL_CORRELATED, NONCANCEL_SUM, NONCANCEL_STRICT_DOMINANCE,
+    NONCANCEL_CORRELATED, NONCANCEL_SUM, CENTRED_SUM_NONCANCEL, NONCANCEL_STRICT_DOMINANCE,
     RMS_NORM_OUTPUT_LOWER, L2_NORM_OUTPUT_LOWER, RMS_NORM_BACKWARD_LOWER_INIT, L2_NORM_BACKWARD_LOWER_INIT,
     SOFTMAX_SPREAD_LOWER, ATTEND_NOISE_LOWER, SOFTMAX_BACKWARD_LOWER_INIT, CONTRACT_SELF_LOWER,
     LERP_LOWER, OFFSET_LOWER, MUL_LOWER_GLU,
@@ -456,7 +475,8 @@ CLAIMS: tuple[Claim, ...] = (
 
 # further Lean theorems whose axioms the tests check: non-vacuity corollaries (independent, mean-zero entries, e.g.
 # Gaussian init, satisfy the uncorrelatedness hypotheses)
-EXTRA_THEOREMS: tuple[str, ...] = ("rms_norm_backward_lower_init_independent", "l2_norm_backward_lower_init_independent",
+EXTRA_THEOREMS: tuple[str, ...] = ("centred_sum_noncancel_rademacher",
+                                  "rms_norm_backward_lower_init_independent", "l2_norm_backward_lower_init_independent",
                                    "softmax_backward_lower_init_independent", "attend_noise_lower_independent",
                                    "mul_lower_glu_gaussian",
                                    # the helper lemmas the claims are assembled from (generic, reusable)
