@@ -52,6 +52,27 @@ theorem noncancel_sum_identity_holds : noncancel_sum_identity := by
   exact Finset.single_le_sum (f := fun j => ∫ ω, (X j ω) ^ 2) (fun j _ => integral_nonneg fun ω => sq_nonneg _)
     (Finset.mem_univ i)
 
+theorem centred_sum_noncancel_identity_holds : centred_sum_noncancel_identity := by
+  intro Ω _ _ A B hA hB hcross hjensen
+  constructor
+  · simp only [biasAdd]
+    rw [Positivity.integral_add_sq A B hA hB, hcross]
+    ring
+  · simp only [biasAdd]
+    exact hjensen A hA.aestronglyMeasurable (hA.integrable (by norm_num))
+
+/-- A nonzero centred two-point noise satisfies both conclusions pointwise after averaging its two signs. -/
+theorem centred_sum_noncancel_rademacher (a b : ℝ) :
+    ((a + b) ^ 2 + (a - b) ^ 2) / 2 = a ^ 2 + b ^ 2 ∧
+      |a| ≤ (|a + b| + |a - b|) / 2 := by
+  constructor
+  · ring
+  · have h := abs_add_le (a + b) (a - b)
+    have heq : a + b + (a - b) = 2 * a := by ring
+    rw [heq, abs_mul] at h
+    norm_num at h
+    linarith
+
 theorem noncancel_strict_dominance_identity_holds : noncancel_strict_dominance_identity := by
   intro Ω _ _
   refine ⟨fun X Y hX hY hdom => ?_, fun n x y hdom => ?_⟩

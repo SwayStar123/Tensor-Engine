@@ -39,7 +39,10 @@ of a coordinate where it is known, and the claims and assumptions it rests on):
 * loss gradient at vanishing logits (logit scale -> 0, assumption `vanishing_logits`: p -> uniform): p - onehot
   over V classes: ms = (V - 1) / V^2, E|.| = 2 (V - 1) / V^2 (`cross_entropy_uniform_gradient`);
 * linear backward W^T delta: Gaussian, ms = s^2 N^(2 sigma) fan_out ms(delta) (`linear_backward_random`, assumption
-  `gradient_independence`); relu backward: mask of a symmetric pre-activation, ms / 2, E|.| = sqrt(ms / pi);
+  `gradient_independence`), and records the fresh weight which conditionally centres it. This provenance is preserved
+  by backward maps linear in the gradient (activation/norm/reshape/residual); a sum is conditionally centred relative
+  to the other parts only when every non-anchor part has a recorded fresh weight absent from every other part;
+  relu backward: mask of a symmetric pre-activation, ms / 2, E|.| = sqrt(ms / pi);
   RMS norm backward over a growing dim: the Gaussian u / r, ms = ms(u) / (ms(x) + eps) between the input's bounds
   (`_norm_backward`: `rms_norm_backward`, the radial term is O(n^-1/2)); residual backward: the stream gets g, the branch
   factor g; the gradient of a tensor read by several ops is the sum of the paths. A path dominated only in depth is kept
@@ -673,6 +676,8 @@ class Reading:
     abs_cites: tuple[str, ...] = ()
     depth_min: int = 1             # uniform for every depth ratio N >= depth_min
     depth_side: Q | None = None    # positive reverse-triangle bracket at depth_min
+    centred_in: frozenset[str] = frozenset()  # jointly fresh weights whose averaging makes this reading mean zero
+    weights: frozenset[str] = frozenset()     # random weights occurring in this backward reading
 
     @property
     def nonzero(self) -> "Q":
@@ -696,6 +701,13 @@ def _abs_of(ms: Q, law: str) -> Q | None:
     if law == "half_gaussian":
         return Q(sqrt(mul(ms.e, inv(PI))), ms.x / 2)
     return None
+
+
+def _gradient_provenance(result: Reading, source: Reading) -> Reading:
+    """Propagate fresh-weight provenance through a map linear in its output gradient."""
+    result.centred_in = source.centred_in
+    result.weights = source.weights
+    return result
 
 
 def _reading(ms: Q, ms_hi: Q | None, law: str, cites=(), assumptions=(), abs_: Q | None = None, exact=False,
@@ -1013,9 +1025,12 @@ def _backward(op: Op, i: int, g: Reading, fwd, cfg: Config):
         if op.attrs.get("transpose") or p not in cfg.d.params or cfg.d.params[p].sigma is None:
             return Unavailable(f"backward through {op.output.name}: shared, transposed or zero-init weight")
         gain = cfg.init(op).sq() * cfg.size(op.output.dims)
-        return _reading(gain * g.ms, None if g.ms_hi is None else gain * g.ms_hi, "gaussian",
-                        g.cites + ("linear_backward_random",), g.assumptions + ("gradient_independence",),
-                        exact=g.exact)
+        result = _reading(gain * g.ms, None if g.ms_hi is None else gain * g.ms_hi, "gaussian",
+                          g.cites + ("linear_backward_random",), g.assumptions + ("gradient_independence",),
+                          exact=g.exact)
+        result.centred_in = frozenset((p,))
+        result.weights = g.weights | {p}
+        return result
     if k in ("bias", "reshape"):
         return g
     if k == "act" and op.attrs["fn"] == "relu":
@@ -1023,8 +1038,9 @@ def _backward(op: Op, i: int, g: Reading, fwd, cfg: Config):
         if isinstance(x, Unavailable) or x.law != "gaussian" or g.law != "gaussian":
             return Unavailable(f"relu backward at {op.output.name}: needs a Gaussian pre-activation and gradient")
         half = C(Fraction(1, 2))
-        return _reading(half * g.ms, None if g.ms_hi is None else half * g.ms_hi, "half_gaussian",
-                        g.cites + ("mlp_init_backward",), g.assumptions, exact=g.exact, nz=half * g.nonzero)
+        return _gradient_provenance(
+            _reading(half * g.ms, None if g.ms_hi is None else half * g.ms_hi, "half_gaussian",
+                     g.cites + ("mlp_init_backward",), g.assumptions, exact=g.exact, nz=half * g.nonzero), g)
     if k == "act" and op.attrs["fn"] in SUP_DERIVATIVE:
         fn, x = op.attrs["fn"], fwd[op.inputs[0].name]
         sup_cite = (SUP_PROVED[fn],)                                       # the claim proving sup|phi'|
@@ -1035,18 +1051,20 @@ def _backward(op: Op, i: int, g: Reading, fwd, cfg: Config):
             moment = Q(gauss(act_lower.MOMENTS[fn][1], x.ms.e))      # E phi'(z)^2
             ms = g.ms * moment                                       # (1) of the lower claim: exact under independence
             abs_ = None if g.abs is None else g.abs * moment * C(1 / SUP_DERIVATIVE[fn])   # E|phi'| >= E phi'^2 / sup
-            return Reading(ms, ms if g.exact else (None if g.ms_hi is None else g.ms_hi * moment), abs_, "other",
-                           g.cites + (lower_claim, "act_gaussian_brackets"),
-                           g.assumptions + ("gradient_independence",), g.nz,
-                           g.abs_cites + sup_cite if abs_ is not None else ())
+            return _gradient_provenance(
+                Reading(ms, ms if g.exact else (None if g.ms_hi is None else g.ms_hi * moment), abs_, "other",
+                        g.cites + (lower_claim, "act_gaussian_brackets"),
+                        g.assumptions + ("gradient_independence",), g.nz,
+                        g.abs_cites + sup_cite if abs_ is not None else ()), g)
         if fn not in FLAT_DERIVATIVE:
             return Unavailable(f"{fn} backward at {op.output.name}: needs an exact Theta(1) Gaussian pre-activation")
         claim, lo, hi = FLAT_DERIVATIVE[fn]                  # lo <= E phi'(z)^2 <= hi at every variance
         abs_ = None if g.abs is None else g.abs * C(lo / SUP_DERIVATIVE[fn])
-        return Reading(g.ms.scale(lo), None if g.ms_hi is None else g.ms_hi.scale(hi), abs_, "other",
-                       g.cites + (claim, "act_gaussian_brackets"),
-                       g.assumptions + ("gradient_independence",), g.nz,
-                       g.abs_cites + sup_cite if abs_ is not None else ())
+        return _gradient_provenance(
+            Reading(g.ms.scale(lo), None if g.ms_hi is None else g.ms_hi.scale(hi), abs_, "other",
+                    g.cites + (claim, "act_gaussian_brackets"),
+                    g.assumptions + ("gradient_independence",), g.nz,
+                    g.abs_cites + sup_cite if abs_ is not None else ()), g)
     if k == "norm":
         return _norm_backward(op, g, fwd, cfg)
     if k == "residual" and not op.attrs.get("normalized"):
@@ -1054,8 +1072,9 @@ def _backward(op: Op, i: int, g: Reading, fwd, cfg: Config):
         scale = C(1) if i == 0 else cfg.factor(op)
         hi = None if g.ms_hi is None else scale.sq() * g.ms_hi
         abs_ = None if g.abs is None else scale * g.abs
-        return Reading(scale.sq() * g.ms, hi, abs_, g.law, g.cites + ("residual_backward",), g.assumptions, g.nz,
-                       g.abs_cites)
+        return _gradient_provenance(
+            Reading(scale.sq() * g.ms, hi, abs_, g.law, g.cites + ("residual_backward",), g.assumptions, g.nz,
+                    g.abs_cites), g)
     if k in ("attend", "softmax", "contract"):
         return Unavailable(f"backward through {op.output.name}: attention backward is not read: the attention weights are a "
                            "softmax of Theta(1) scores (not uniform), whose joint law with the values and the output "
@@ -1089,9 +1108,10 @@ def _norm_backward(op: Op, g: Reading, fwd, cfg: Config):
     ms = gain2 * g.ms * lo_denominator.inv()
     ms_hi = gain2 * g.ms_hi * hi_denominator.inv()
     cites, assumptions = _merge(g, x)
-    return Reading(ms, ms_hi, _abs_of(ms, "gaussian"), "gaussian",
-                   cites + ("rms_norm_backward", "rms_norm_backward_lower_init"),
-                   assumptions + ("gradient_independence", "gp_limit"), None)
+    return _gradient_provenance(
+        Reading(ms, ms_hi, _abs_of(ms, "gaussian"), "gaussian",
+                cites + ("rms_norm_backward", "rms_norm_backward_lower_init"),
+                assumptions + ("gradient_independence", "gp_limit"), None), g)
 
 
 def _combine_uses(name: str, parts: list) -> Reading | Unavailable:
@@ -1106,6 +1126,28 @@ def _combine_uses(name: str, parts: list) -> Reading | Unavailable:
     bad = [r for r in parts if isinstance(r, Unavailable)]
     if bad:
         return Unavailable(f"gradient of {name}: a sum over {n} uses (no reading): {bad[0].reason}")
+    # `centred_sum_noncancel`: if each non-anchor term has a fresh centring weight which occurs in no other term,
+    # successive conditioning kills every cross term and conditional Jensen retains the anchor's mean absolute value.
+    for anchor in parts:
+        others = [o for o in parts if o is not anchor]
+        if not all(o.centred_in - frozenset().union(*(x.weights for x in parts if x is not o)) for o in others):
+            continue
+        if any(o.ms_hi is None for o in parts):
+            continue
+        ms = anchor.ms
+        ms_hi = anchor.ms_hi
+        for other in others:
+            ms = _q_add(ms, other.ms)
+            ms_hi = _q_add(ms_hi, other.ms_hi)
+        if ms is None or ms_hi is None:
+            continue
+        cites, assumptions = _merge(*parts)
+        result = Reading(ms, ms if all(o.exact for o in parts) else ms_hi, anchor.abs, anchor.law,
+                         cites + ("centred_sum_noncancel",), assumptions, anchor.nz, anchor.abs_cites)
+        result.weights = frozenset().union(*(o.weights for o in parts))
+        if all(o.centred_in for o in parts):
+            result.centred_in = frozenset().union(*(o.centred_in for o in parts))
+        return result
     for r in parts:
         others = [o for o in parts if o is not r]
         if not all(o.ms_hi is not None and _dominated(o.ms_hi.x, r.ms.x) for o in others):
@@ -1239,7 +1281,8 @@ def _pairing(eta: Q, fan: Q, k: Q, a_delta: Q, a_x: Q, nz: Q, eps: Q | None, b_d
     """Adam step 1 lower bound eta^2 fan^2 (k A_d A_x - nz eps)^2 / B_d and its bracket (None: eps dominates); nz
     bounds the fraction of nonzero gradient entries (adam_first_step_pairing: <G, U> >= ||G||_1 - nnz(G) eps)."""
     signal = k * a_delta * a_x
-    bracket = signal if eps is None else q_sub(signal, nz * eps)
+    damp = None if eps is None else nz * eps
+    bracket = signal if damp is None else q_sub(signal, damp)
     if bracket is None:
         return None, None
     return eta.sq() * fan.sq() * bracket.sq() * b_delta.inv(), bracket
@@ -1290,6 +1333,17 @@ def _update_coefficient(op: Op, cfg: Config, fwd, bwd, optimizer, t: Target) -> 
             return
         nz = delta.nonzero * (C(1) if x is None else x.nonzero)
         coef, bracket = _pairing(eta, fan_in, k, delta.abs, a_x, nz, eps, delta.ms_hi)
+        if eps is not None and "centred_sum_noncancel" in delta.cites:
+            signal = k * delta.abs * a_x
+            damp = nz * eps
+            if signal.x == damp.x:
+                bracket = Q(sub(signal.e, damp.e), signal.x)
+                coef = eta.sq() * fan_in.sq() * bracket.sq() * delta.ms_hi.inv()
+                bound = interval(annotate(bracket.e, box_of(thetas(bracket.e))), box_of(thetas(bracket.e)))
+                if bound is None or bound[0] <= 0:
+                    t.reason = (f"{p}: conditional non-cancellation preserves E|delta|, but Adam's eps side "
+                                f"condition is not positive over the constants box ({bound})")
+                    return
         if coef is None:
             t.reason = f"{p}: Adam's eps ({eps.x}) dominates the gradient entries: the step is not sign-like"
             return

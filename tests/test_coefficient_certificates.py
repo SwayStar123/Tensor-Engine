@@ -364,8 +364,9 @@ def test_reasons_for_what_is_not_certified():
     reasons = {(name, t.target): t.reason for name in CERTIFIED for t in CERTS[name][2] if not t.certified}
     dt = {t: r for (n, t), r in reasons.items() if n == "DeepTransformerAdam"}
     assert all(DEPTH_COHERENCE.name in dt[f"alpha[{r}]"] for r in ("res_attn", "res_mlp"))
-    for target in ("mu[W_q]", "mu[W_k]", "mu[W_v]", "mu[q_norm]", "mu[k_norm]", "mu[ln_attn]", "mu[embed]", "mu[W_o]"):
-        assert "no uniform depth threshold" in dt[target], target
+    for target in ("mu[W_q]", "mu[W_k]", "mu[W_v]", "mu[q_norm]", "mu[k_norm]", "mu[ln_attn]", "mu[embed]"):
+        assert "attention backward is not read" in dt[target], target
+    assert "Adam's eps side condition is not positive" in dt["mu[W_o]"]
     assert "a sum over 2 uses" in dt["mu[embed]"] and "a sum over 3 uses" in dt["mu[ln_attn]"]
     # everything else is certified: the 10 uncertified targets are the deep transformer's
     assert set(dt) == {"mu[W_q]", "mu[W_k]", "mu[W_v]", "mu[q_norm]", "mu[k_norm]", "mu[ln_attn]", "mu[embed]",
@@ -723,14 +724,38 @@ def test_a_depth_dominated_gradient_branch_has_a_uniform_threshold():
     assert cc._combine_uses("g", [big]) is big
 
 
-def test_the_deep_transformers_summed_stream_gradient_needs_uniform_noncancellation():
-    """The old depth-limit identity-path reading is rejected when its finite-depth side condition cannot be certified."""
+def test_conditionally_centred_use_sums_without_cancellation():
+    """A fresh-weight contribution adds its second moment and cannot reduce the anchor's absolute mean."""
+    anchor = _reading(Q(2))
+    noise = _reading(Q(3))
+    noise.centred_in = frozenset(("W",))
+    noise.weights = frozenset(("W",))
+    combined = cc._combine_uses("g", [anchor, noise])
+    assert isinstance(combined, cc.Reading)
+    assert combined.ms.e == cc.add(anchor.ms.e, noise.ms.e)
+    assert combined.ms_hi is combined.ms
+    assert combined.abs is anchor.abs
+    assert "centred_sum_noncancel" in combined.cites
+
+
+def test_identity_use_is_not_mistaken_for_conditionally_centred_noise():
+    """An unmarked identity residual path still needs dominance rather than the conditional-centering rule."""
+    a = _reading(Q(2))
+    b = _reading(Q(3))
+    combined = cc._combine_uses("g", [a, b])
+    assert isinstance(combined, cc.Unavailable)
+    assert "none dominating" in combined.reason
+
+
+def test_the_deep_transformers_summed_stream_gradient_uses_conditional_centring():
+    """The residual identity anchors the fresh W_up backward contribution without a depth threshold."""
     _, d, _, _ = CERTS["DeepTransformerAdam"]
     cfg = cc.Config(d.graph, d, parameterize(d, optimizers()["DeepTransformerAdam"]))
     fwd = cc.forward_readings(cfg)
     bwd = cc.backward_readings(cfg, fwd)
     a = bwd["res_attn"]
-    assert isinstance(a, cc.Unavailable) and "no uniform depth threshold" in a.reason
+    assert isinstance(a, cc.Reading)
+    assert a.depth_min == 1 and "centred_sum_noncancel" in a.cites
     assert isinstance(bwd["stream"], cc.Unavailable)               # the attention path: no reading
 
 

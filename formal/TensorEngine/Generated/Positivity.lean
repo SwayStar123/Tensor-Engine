@@ -37,6 +37,18 @@ def noncancel_sum_identity : Prop :=
     ∑ j, ∫ ω, (X j ω) ^ 2 ≤ ∫ ω, (Ops.sumFin K fun j => X j ω) ^ 2 ∧
       ∀ i, ∫ ω, (X i ω) ^ 2 ≤ ∫ ω, (Ops.sumFin K fun j => X j ω) ^ 2
 
+/-- Conditional centring prevents cancellation. For real L2 variables A and B, assume the two direct consequences of E[B | sigma(A)] = 0 used by the engine: E[AB] = 0 and the conditional-Jensen inequality E|X+B| >= E|X| for every sigma(A)-measurable integrable X. Then E[(A+B)^2] = E[A^2] + E[B^2] and E|A+B| >= E|A|. The coordinatewise hypotheses give the same identities after mean over any nonempty finite vector. Fresh centred random-weight backwards satisfy these hypotheses under the stated gradient_independence assumption; `centred_sum_noncancel_rademacher` is a nonzero witness.
+    Used by: coefficient_certificates._combine_uses (fresh random-weight backward contributions to one gradient). -/
+def centred_sum_noncancel_identity : Prop :=
+  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+    (A B : Ω → ℝ),
+    MemLp A 2 → MemLp B 2 →
+    (∫ ω, A ω * B ω) = 0 →
+    (∀ X : Ω → ℝ, AEStronglyMeasurable X → Integrable X →
+      (∫ ω, |X ω|) ≤ ∫ ω, |X ω + B ω|) →
+    (∫ ω, (Ops.biasAdd (A ω) (B ω)) ^ 2) = (∫ ω, (A ω) ^ 2) + ∫ ω, (B ω) ^ 2 ∧
+    (∫ ω, |A ω|) ≤ ∫ ω, |Ops.biasAdd (A ω) (B ω)|
+
 /-- A strictly dominant term survives any other term, with NO correlation hypothesis (reverse triangle inequality in L^2): for X, Y in L^2 with 4 E[Y^2] <= E[X^2], E[(X + Y)^2] >= E[X^2] / 4 (the sum as executed: `Ops.biasAdd`; pointwise (x + y)^2 >= x^2 / 2 - y^2). The same holds deterministically for vectors (changes, which are correlated by construction): 4 ms(y) <= ms(x) implies ms(x + y) >= ms(x) / 4. Exponent reading: if E[X^2] = a N^(2e) and E[Y^2] <= b N^(2e') with e' < e (the other terms bounded by the upper-bound soundness of the rules), then 4 b N^(2e') <= a N^(2e) as soon as N >= N0 = (4b/a)^(1/(2(e - e'))), so the sum attains the dominant exponent e (with constant 1/4) for N >= N0. Only TIES (e' = e) with possibly negative correlation need a hypothesis (`noncancel_correlated`); they are the cancellation cases recorded as upper_only in ATTAINS.
     Used by: ATTAINS (any sum whose attained term strictly dominates the others in exponent: add / bias / residual / lerp changes in training, where ties can cancel). -/
 def noncancel_strict_dominance_identity : Prop :=

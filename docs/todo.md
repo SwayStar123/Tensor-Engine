@@ -89,8 +89,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      - the 10 open coefficients (8 need the attention joint-law lower bound above, 2 bind through depth coherence), and
        `monotone_shift_taylor` / `smooth_shift_taylor` (only their sup constants are proved; the elementary
        suprema and the `contract_init_forward` reconciliation are done, T14 C / D, `docs/done.md`);
-     - prove a quantitative non-cancellation lemma for the transformer residual-gradient paths over the full constants
-       box; the uniform reverse-triangle certificate finds no finite L0 <= 10^6 for the eight affected Adam updates.
+     - close the Adam-epsilon lower bound for `mu[W_o]`: conditional non-cancellation now removes the depth threshold,
+       but the pairing bracket is negative at an allowed box corner (`eps=1e-8`, blocks=1024, width/key bases=65536),
+       so certification needs a narrower stated box or a damping-aware update lemma. The attention backward joint law
+       remains the separate obstruction for the other affected updates and `ln_attn`.
 4. **Tensor Programs Master Theorem, staged** (workstream D):
    1. **Single-matrix Gaussian conditioning completed; see `done.md`.** The original Monte Carlo failure
       remains unreproduced; its root cause is unverified.

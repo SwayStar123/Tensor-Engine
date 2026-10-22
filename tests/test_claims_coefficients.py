@@ -340,7 +340,8 @@ def test_depth_limit_only_transformer_update_is_not_certified():
     targets = {t.target: t for t in _cert("DeepTransformerAdam")[2]}
     target = targets["mu[W_o]"]
     assert not target.certified
-    assert "no uniform depth threshold L0" in target.reason
+    assert "conditional non-cancellation preserves E|delta|" in target.reason
+    assert "Adam's eps side condition is not positive" in target.reason
 
 
 # --- the formulas the readout certificates compose (Gaussian regression, the orthant probability, the Adam bound) ---
