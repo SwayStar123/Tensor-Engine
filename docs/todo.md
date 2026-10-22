@@ -140,9 +140,15 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      (a) decide whether the default becomes "auto". Flipping it turns every graph that does not declare `uses`
      (default ONE, the TP limit) into rank one, the opposite of real training (batch x sequence >> width), and
      changes the behaviour dump;
-     (c) the momentum horizon multiplies R by at most 1/(1 - momentum), an O(1) factor, not modelled;
-     (d) at K ~ n, singular values below 0.0028 after normalisation are not lifted (the lifted fraction is 0.94, 0.91,
-     0.89 of n at n = 64, 128, 256): a constant-factor correction that grows with width;
+     (c) the momentum horizon: after t steps the filtered gradient's rank is at most t·B·P (1/(1 - momentum) is a
+     timescale, not a rank cap);
+     (d) fixed-depth Newton–Schulz lifts a normalised singular value only above ~1/prod(leading coefficients) (0.0028
+     for the shipped quintic), so under a flat spectrum (values ~ rank^-1/2) every growing-rank update eventually enters
+     the linear branch, where it acts as a flat rank-R matrix, not as `Structure.ALIGNED` (measured action slopes -0.28
+     at R = n^1/2, -0.48 at R = n). Parked 2026-10-22 (attempt on `w-tpmuon-attempt`): the rule change also needs
+     executed Newton–Schulz validation and conformance of the shipped default MUON on MoE / grouped stacks (the TP
+     limit saturated with an IndexError there); also open: exact Muon damping beyond `updates.REACH`, a TP check of
+     Muon's rank structure against `Structure.FLAT`, the `offset`-with-table limit;
    - r^-1/2 fluctuation corrections after init: partly done (2026-10-03, T5) for fixed-dimension outputs whose LLN
      limit is exactly zero (`LimitModel(fluctuations=True)`, kept as a sampled CLT term). Open: growing-output moments,
      and the own relative r^-1/2 correction of a nonzero LLN moment (dropped). Parked 2026-10-22 (attempt on branch
