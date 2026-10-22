@@ -29,11 +29,14 @@ class Shards:
         start, stop = j * seq, j * seq + seq + 1
         if start < 0 or stop > self.tokens:
             raise IndexError(f"window {j} is outside the {self.windows(seq)} complete windows")
+        first = int(np.searchsorted(self.offsets, start, side="right")) - 1
+        last = int(np.searchsorted(self.offsets, stop, side="left"))
         parts = []
-        for shard, left, right in zip(self.shards, self.offsets[:-1], self.offsets[1:]):
+        for index in range(first, last):
+            left, right = self.offsets[index], self.offsets[index + 1]
             lo, hi = max(start, left), min(stop, right)
             if lo < hi:
-                parts.append(np.asarray(shard[lo - left:hi - left], dtype=np.int64))
+                parts.append(np.asarray(self.shards[index][lo - left:hi - left], dtype=np.int64))
         return np.concatenate(parts)
 
 

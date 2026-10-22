@@ -27,6 +27,17 @@ wait_for_child() {
     done
 }
 
+# torchrun exits 1 when a worker exits 3, so the trainer's REQUEUE marker, not the exit code, asks for a requeue.
+finish() {
+    local run=$1 code=$2
+    if [[ -f $run/REQUEUE ]]; then
+        rm -f "$run/REQUEUE"
+        scontrol requeue "$(requeue_target)"
+        return 0
+    fi
+    return "$code"
+}
+
 main() {
     source "${SLURM_SUBMIT_DIR:?}/experiments/release/slurm/env.sh"
     local list=$1 config run pid code index
@@ -35,7 +46,9 @@ main() {
     [[ -n $config ]] || { echo "no config for array index $index in $list" >&2; return 1; }
     run=$RELEASE_ROOT/runs/$("${release_python[@]}" -c 'import json,sys; print(json.load(open(sys.argv[1]))["name"])' "$config")
     [[ -f $run/final.json ]] && return 0
-    trap 'mkdir -p "$run"; touch "$run/STOP"' USR1
+    mkdir -p "$run"
+    rm -f "$run/REQUEUE"
+    trap 'touch "$run/STOP"' USR1
     srun env -u CUDA_VISIBLE_DEVICES "${release_python[@]}" -m torch.distributed.run \
         --nproc_per_node=gpu --nnodes="$SLURM_JOB_NUM_NODES" --rdzv_id="$SLURM_JOB_ID" \
         --rdzv_backend=c10d --rdzv_endpoint="$MASTER_ADDR:$MASTER_PORT" \
@@ -43,11 +56,7 @@ main() {
     pid=$!
     wait_for_child "$pid"
     code=$?
-    if [[ $code == 3 ]]; then
-        scontrol requeue "$(requeue_target)"
-        return 0
-    fi
-    return "$code"
+    finish "$run" "$code"
 }
 
 if [[ ${BASH_SOURCE[0]} == "$0" ]]; then

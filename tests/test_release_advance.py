@@ -12,6 +12,7 @@ def _finish(root, configs, edge=False):
         center = min(c["log2_lr"] for c in configs) if edge else sweep.PROTOCOL["centres"][config["arch"]][config["arm"]]
         row = {**config, "config": config, "finished": True, "nonembedding_params": config["width"] ** 2 * config["depth"], "val_loss": (config["log2_lr"] - center) ** 2, "test_loss": 1.0}
         (path / "final.json").write_text(json.dumps(row))
+        (path / "config.json").write_text(json.dumps(config))
 
 
 def test_empty_tree_starts_all_landscape_grids(tmp_path):
@@ -107,3 +108,9 @@ def test_target_sp_followup_adds_two_best_point_seeds(tmp_path):
             {**config, "val_loss": (config["log2_lr"] - sweep.PROTOCOL["centres"][config["arch"]]["sp"]) ** 2}
             for config in source
         ])
+
+
+def test_advance_prints_only_the_plan_that_advance_sh_parses(tmp_path, capsys):
+    advance.main(["--variant", "small", "--root", str(tmp_path)])
+    plan = json.loads(capsys.readouterr().out)    # sweep.generate must not print into the plan
+    assert plan["state"] == "submit" and plan["phase"] == "grid"

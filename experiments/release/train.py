@@ -27,6 +27,36 @@ from .config import RunConfig
 from .data import Order, Shards
 
 
+LOG_EVERY = 10
+
+
+def is_logged(step, steps):
+    """Whether the 0-based ``step`` writes a train record; the last step always does."""
+    return step % LOG_EVERY == 0 or step + 1 == steps
+
+
+def next_logged(done, steps):
+    """The 1-based step of the first train record after ``done`` steps."""
+    return min((done - 1) // LOG_EVERY * LOG_EVERY + LOG_EVERY + 1, steps)
+
+
+class Throughput:
+    """Tokens per second counted from the end of step ``warmup``, so compile and warm-up are excluded."""
+
+    def __init__(self, tokens_per_step, warmup=10):
+        self.tokens_per_step = tokens_per_step
+        self.warmup = warmup
+        self.origin = None
+
+    def update(self, steps_done, now):
+        """The rate after ``steps_done`` steps of this process at time ``now``; None until a step follows the warm-up."""
+        if steps_done == self.warmup:
+            self.origin = (steps_done, now)
+        if self.origin is None or steps_done == self.origin[0]:
+            return None
+        return (steps_done - self.origin[0]) * self.tokens_per_step / (now - self.origin[1])
+
+
 def _root():
     return Path(
         os.environ.get(
@@ -49,18 +79,31 @@ def _distributed(device):
     return rank, world, local
 
 
+def digest(values):
+    return hashlib.sha256(np.asarray(values, dtype="<i8").tobytes()).hexdigest()
+
+
 def _batch(shards, order, indices, seq, device):
     values = np.stack([shards.window(int(index), seq) for index in indices])
     tensor = torch.from_numpy(values).to(device)
     return tensor[:, :-1], tensor[:, 1:]
 
 
+def _eval_windows(available, requested_tokens, seq, rank, world):
+    """This rank's evaluation windows; every rank gets the same count, so DDP forwards stay in step."""
+    count = min(available, math.ceil(requested_tokens / seq)) // world * world
+    if count == 0:
+        raise ValueError(f"evaluation needs at least {world} windows, found {available}")
+    return list(range(rank, count, world))
+
+
 @torch.no_grad()
 def _evaluate(model, shards, seq, requested_tokens, micro_seqs, device, world):
     model.eval()
-    count = min(shards.windows(seq), math.ceil(requested_tokens / seq))
     total = torch.zeros(2, dtype=torch.float64, device=device)
-    indices = list(range(dist.get_rank() if world > 1 else 0, count, world))
+    indices = _eval_windows(
+        shards.windows(seq), requested_tokens, seq, dist.get_rank() if world > 1 else 0, world
+    )
     for start in range(0, len(indices), micro_seqs):
         values = np.stack(
             [shards.window(index, seq) for index in indices[start : start + micro_seqs]]
@@ -111,11 +154,8 @@ def _save(path, model, optimizer, step, gpu_seconds, rank, world):
         )
         (target / "complete").write_text("complete\n")
         previous = None
-        if (path / "latest").exists():
-            previous = (path / "latest").read_text().strip()
-        temporary = path / "latest.tmp"
-        temporary.write_text(target.name)
-        os.replace(temporary, path / "latest")
+        if (path / "manifest.json").exists():
+            previous = json.loads((path / "manifest.json").read_text())["checkpoints"][0]
         manifest = [target.name]
         if previous and previous != target.name:
             manifest.append(previous)
@@ -311,6 +351,7 @@ def main(path):
     accumulation = cfg.batch_seqs // (world * cfg.micro_seqs)
     diverged = None
     latest_tokens_per_s = None
+    meter = Throughput(cfg.batch_seqs * cfg.seq)
     max_mem = None
     last_ckpt = time.monotonic()
     try:
@@ -321,9 +362,6 @@ def main(path):
             optimizer.zero_grad(set_to_none=True)
             indices = order.global_batch(step, cfg.batch_seqs)
             local_indices = Order.rank_slice(indices, rank, world)
-            digest = lambda values: hashlib.sha256(
-                np.asarray(values, dtype="<i8").tobytes()
-            ).hexdigest()  # noqa: E731
             losses = []
             indexer_losses = []
             for micro in range(accumulation):
@@ -364,7 +402,10 @@ def main(path):
                 model.parameters(), cfg.clip if cfg.clip is not None else float("inf")
             )
             optimizer.step()
+            if device.type == "cuda":
+                torch.cuda.synchronize()
             now = time.monotonic()
+            rate = meter.update(step + 1 - start_step, now)
             if cfg.eval_every and (step + 1) % cfg.eval_every == 0:
                 val_loss, val_tokens = _evaluate(
                     model, val, cfg.seq, cfg.eval_tokens, cfg.micro_seqs, device, world
@@ -380,15 +421,15 @@ def main(path):
                             "tokens": val_tokens,
                         },
                     )
-            if step % 10 == 0 or step + 1 == steps:
+            if is_logged(step, steps):
                 max_mem = None
                 if device.type == "cuda":
                     peak = torch.tensor(torch.cuda.max_memory_allocated(device), device=device)
                     if world > 1:
                         dist.all_reduce(peak, op=dist.ReduceOp.MAX)
                     max_mem = float(peak) / 2**30
-                latest_tokens_per_s = (step + 1 - start_step) * cfg.batch_seqs * cfg.seq / (now - started)
-            if rank == 0 and (step % 10 == 0 or step + 1 == steps):
+                latest_tokens_per_s = rate if rate is not None else latest_tokens_per_s
+            if rank == 0 and is_logged(step, steps):
                 seconds = now - started
                 _log(
                     log_path,
@@ -458,6 +499,8 @@ def main(path):
                         },
                     )
                 if decision == 2:
+                    if rank == 0:
+                        (run / "REQUEUE").touch()    # torchrun turns this exit 3 into 1; run.sbatch reads the marker
                     return 3
                 last_ckpt = now
     except torch.OutOfMemoryError:

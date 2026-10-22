@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import json
+import os
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -24,9 +27,9 @@ def test_pack_selects_non_comment_commands_by_array_chunk(tmp_path):
 
 @pytest.mark.parametrize(
     ("codes", "expected"),
-    [([0, 0], "done"), ([0, 3], "requeue"), ([3, 7], "failed")],
+    [([0, 0], "done"), ([0, 3], "requeue"), ([3, 7], "requeue"), ([0, 7], "failed")],
 )
-def test_pack_outcome_prioritizes_failure(codes, expected):
+def test_pack_outcome_requeues_whenever_a_task_asked_to(codes, expected):
     assert outcome(codes) == expected
 
 
@@ -98,3 +101,237 @@ def test_slurm_jobs_resolve_repository_from_submit_directory():
     assert 'source "${SLURM_SUBMIT_DIR:?}/experiments/release/slurm/env.sh"' in run
     assert 'source "${SLURM_SUBMIT_DIR:?}/experiments/release/slurm/env.sh"' in check
     assert 'source "$(dirname "$0")/env.sh"' not in run + check
+
+
+# ----- the scripts as bash runs them, with Slurm replaced by stubs --------------------------------------------------
+
+def _script(path, text):
+    path.write_text(text)
+    path.chmod(0o755)
+    return path
+
+
+@pytest.fixture
+def cluster(tmp_path):
+    """A stub Slurm: scontrol and sbatch log their calls, srun runs $SRUN_STUB, setsid is a pass-through."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    _script(bin_dir / "scontrol", '#!/bin/bash\necho "scontrol $*" >>"$STUB_LOG"\n[[ $1 == show ]] && echo node1\nexit 0\n')
+    _script(
+        bin_dir / "sbatch",
+        '#!/bin/bash\necho "sbatch $PWD $*" >>"$STUB_LOG"\n'
+        'for argument in "$@"; do [[ $argument == *.sbatch ]] && { [[ -f $argument ]] || exit 9; }; done\n'
+        'echo 4242\n',
+    )
+    _script(bin_dir / "srun", '#!/bin/bash\nexec bash -c "$SRUN_STUB"\n')
+    _script(bin_dir / "setsid", '#!/bin/bash\nexec "$@"\n')
+    git = shutil.which("git")
+    path = os.pathsep.join([str(bin_dir), str(Path(git).parent) if git else "", os.environ["PATH"]])
+    log = tmp_path / "calls.log"
+    return {"env": {**os.environ, "PATH": path, "STUB_LOG": str(log)}, "log": log}
+
+
+def _calls(cluster):
+    return cluster["log"].read_text().splitlines() if cluster["log"].exists() else []
+
+
+def _fake_env_sh(submit_dir, root):
+    """What the JSC env.sh provides, without modules: the repository, the root and the interpreter."""
+    slurm = submit_dir / "experiments" / "release" / "slurm"
+    slurm.mkdir(parents=True)
+    for name in ("run.sbatch", "pack.sbatch"):
+        shutil.copy(SLURM / name, slurm / name)
+    (slurm / "env.sh").write_text(
+        f"REPO={ROOT.as_posix()}\nexport RELEASE_ROOT={root.as_posix()}\nexport PYTHONPATH={ROOT.as_posix()}\n"
+        f'release_python=("{Path(sys.executable).as_posix()}")\nMASTER_ADDR=node1\nMASTER_PORT=1\n'
+    )
+    return slurm
+
+
+def _run_sbatch(cluster, tmp_path, script, args, **env):
+    submit = tmp_path / "submit"
+    slurm = _fake_env_sh(submit, tmp_path / "root")
+    environment = {
+        **cluster["env"], "SLURM_SUBMIT_DIR": str(submit), "SLURM_JOB_ID": "5", "SLURM_JOB_NUM_NODES": "2",
+        "PYTHONIOENCODING": "utf-8", **env,
+    }
+    return subprocess.run(
+        [shutil.which("bash"), str(slurm / script), *map(str, args)],
+        env=environment, text=True, capture_output=True, cwd=tmp_path,
+    )
+
+
+def _run_list(tmp_path, name="demo"):
+    config = tmp_path / "config.json"
+    config.write_text(json.dumps({"name": name}))
+    task_list = tmp_path / "configs.list"
+    task_list.write_text(f"{config.as_posix()}\n")
+    return task_list, tmp_path / "root" / "runs" / name
+
+
+@pytest.mark.parametrize(
+    ("stub", "marker", "code", "requeued"),
+    [
+        ('touch "$RUN/REQUEUE"; exit 1', False, 0, True),     # torchrun turned the trainer's exit 3 into 1
+        ("exit 1", False, 1, False),
+        ("exit 3", False, 3, False),                          # only the marker asks for a requeue
+        ("exit 0", True, 0, False),                           # a stale marker from an earlier attempt is not a request
+    ],
+)
+def test_run_sbatch_requeues_on_the_trainers_marker_not_on_torchruns_exit_code(
+    cluster, tmp_path, stub, marker, code, requeued
+):
+    task_list, run = _run_list(tmp_path)
+    run.mkdir(parents=True)
+    if marker:
+        (run / "REQUEUE").touch()
+    result = _run_sbatch(
+        cluster, tmp_path, "run.sbatch", [task_list],
+        SRUN_STUB=stub, RUN=run.as_posix(), SLURM_ARRAY_JOB_ID="81", SLURM_ARRAY_TASK_ID="0",
+    )
+    assert result.returncode == code, result.stderr
+    assert ("scontrol requeue 81_0" in _calls(cluster)) is requeued
+    assert not (run / "REQUEUE").exists()
+
+
+def test_run_sbatch_skips_a_finished_run(cluster, tmp_path):
+    task_list, run = _run_list(tmp_path)
+    run.mkdir(parents=True)
+    (run / "final.json").write_text("{}")
+    result = _run_sbatch(cluster, tmp_path, "run.sbatch", [task_list], SRUN_STUB="exit 9", RUN=run.as_posix())
+    assert result.returncode == 0
+    assert _calls(cluster) == []
+
+
+def _pack(cluster, tmp_path, commands, index=0):
+    task_list = tmp_path / "tasks"
+    task_list.write_text("".join(f"{command}\n" for command in commands))
+    result = _run_sbatch(cluster, tmp_path, "pack.sbatch", [task_list, 4], SLURM_ARRAY_TASK_ID=str(index))
+    failed = tmp_path / "root" / "logs" / "tasks" / "failed.txt"
+    return result, failed.read_text().splitlines() if failed.exists() else []
+
+
+def test_pack_requeues_a_stopped_task_even_when_a_sibling_failed(cluster, tmp_path):
+    result, failed = _pack(cluster, tmp_path, ["bash -c 'exit 0'", "bash -c 'exit 3'", "bash -c 'exit 7'"])
+    assert result.returncode == 0, result.stderr
+    assert _calls(cluster) == ["scontrol requeue 5"]
+    assert failed == ["3 exit 7"]    # the failure is recorded, not lost, and not mistaken for the stopped task
+
+
+def test_pack_fails_without_a_requeue_when_only_failures_remain(cluster, tmp_path):
+    result, failed = _pack(cluster, tmp_path, ["bash -c 'exit 0'", "bash -c 'exit 7'"])
+    assert result.returncode == 1
+    assert _calls(cluster) == []
+    assert failed == ["2 exit 7"]
+
+
+def test_pack_finishes_quietly_when_every_task_succeeds(cluster, tmp_path):
+    result, failed = _pack(cluster, tmp_path, ["bash -c 'exit 0'", "bash -c 'exit 0'"])
+    assert result.returncode == 0
+    assert _calls(cluster) == [] and failed == []
+
+
+def test_pack_errors_on_an_array_element_with_no_tasks(cluster, tmp_path):
+    result, _ = _pack(cluster, tmp_path, ["bash -c 'exit 0'"], index=3)
+    assert result.returncode == 1
+    assert "no tasks for array index 3" in result.stderr
+
+
+def _sbatch_header(name):
+    lines = (SLURM / name).read_text().splitlines()
+    return dict(
+        line.removeprefix("#SBATCH --").partition("=")[::2] for line in lines if line.startswith("#SBATCH --")
+    )
+
+
+def test_pack_takes_a_whole_node_like_run():
+    pack, run = _sbatch_header("pack.sbatch"), _sbatch_header("run.sbatch")
+    for key in ("ntasks-per-node", "cpus-per-task", "gres"):
+        assert pack[key] == run[key]
+    assert pack["cpus-per-task"] == "72"
+
+
+def test_preprocess_runs_one_thread_per_tokenizer_worker():
+    text = (SLURM / "preprocess.sbatch").read_text()
+    assert "export TOKENIZERS_PARALLELISM=false RAYON_NUM_THREADS=1" in text
+    assert text.index("export TOKENIZERS_PARALLELISM") < text.index("preprocess tokenize")
+
+
+@pytest.fixture
+def module_stub(tmp_path):
+    """Lmod as JSC ships it: `module load` reads variables it never set and puts the PyTorch module on PYTHONPATH."""
+    path = tmp_path / "module.sh"
+    path.write_text('module() { : "$LMOD_NEVER_SET"; export PYTHONPATH=/module/site; }\n')
+    return path
+
+
+def _source_env(cluster, tmp_path, module_stub, shell_options, report, **env):
+    venv = tmp_path / "venv"
+    (venv / "bin").mkdir(parents=True, exist_ok=True)
+    return subprocess.run(
+        [shutil.which("bash"), "-c", f"{shell_options}; source experiments/release/slurm/env.sh; {report}"],
+        env={**cluster["env"], "BASH_ENV": str(module_stub), "RELEASE_ROOT": str(tmp_path / "root"),
+             "RELEASE_VENV": str(venv), **env},
+        text=True, capture_output=True, cwd=ROOT,
+    )
+
+
+def test_env_keeps_the_pythonpath_the_module_set_and_tolerates_nounset(cluster, tmp_path, module_stub):
+    result = _source_env(
+        cluster, tmp_path, module_stub, "set -euo pipefail",
+        'echo "$PYTHONPATH"; [[ $- == *u* ]] && echo nounset-restored',
+    )
+    assert result.returncode == 0, result.stderr
+    first, *rest = result.stdout.splitlines()
+    assert first.endswith(":/module/site") and ROOT.name in first
+    assert rest == ["nounset-restored"]
+
+
+def test_env_leaves_nounset_off_when_the_caller_had_it_off(cluster, tmp_path, module_stub):
+    result = _source_env(cluster, tmp_path, module_stub, "set -e", "[[ $- != *u* ]] && echo off")
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == "off"
+
+
+def test_env_gives_srun_the_cpus_of_the_job(cluster, tmp_path, module_stub):
+    inside = _source_env(
+        cluster, tmp_path, module_stub, "set -eu", 'echo "$SRUN_CPUS_PER_TASK"', SLURM_CPUS_PER_TASK="72"
+    )
+    outside = _source_env(cluster, tmp_path, module_stub, "set -eu", 'echo "${SRUN_CPUS_PER_TASK-unset}"')
+    assert inside.stdout.strip() == "72", inside.stderr
+    assert outside.stdout.strip() == "unset", outside.stderr
+
+
+@pytest.fixture
+def cluster_with_venv(cluster, tmp_path):
+    """The stub cluster plus a venv whose python is this interpreter, and a module stub that does nothing."""
+    venv = tmp_path / "venv"
+    (venv / "bin").mkdir(parents=True)
+    # Windows python writes CRLF, which the scripts' readarray would keep: strip it as a Linux interpreter never adds it
+    python = Path(sys.executable).as_posix()
+    _script(venv / "bin" / "python", f"#!/bin/bash\n\"{python}\" \"$@\" > >(sed 's/\\r$//')\nstatus=$?\nwait\nexit $status\n")
+    quiet = tmp_path / "quiet.sh"
+    quiet.write_text("module() { :; }\n")
+    cluster["env"].update(
+        BASH_ENV=str(quiet), RELEASE_ROOT=str(tmp_path / "root"), RELEASE_VENV=str(venv), ACCOUNT="proj",
+        PYTHONIOENCODING="utf-8",
+    )
+    return cluster
+
+
+@pytest.mark.parametrize(
+    "script",
+    [["stage1a.sh"], ["stage1b.sh"], pytest.param(["advance.sh", "--variant", "small"], marks=pytest.mark.slow)],
+)
+def test_stage_scripts_submit_repository_relative_paths_from_any_subdirectory(cluster_with_venv, script):
+    result = subprocess.run(
+        [shutil.which("bash"), str(SLURM / script[0]), *script[1:]],
+        env=cluster_with_venv["env"], text=True, capture_output=True, cwd=ROOT / "experiments",
+    )
+    assert result.returncode == 0, result.stderr[-2000:]    # the sbatch stub refuses a script path that does not exist
+    assert [line for line in _calls(cluster_with_venv) if line.startswith("sbatch")]
+
+
+def test_shell_scripts_are_checked_out_with_unix_line_endings():
+    attributes = (ROOT / ".gitattributes").read_text().split("\n")
+    assert "*.sh text eol=lf" in attributes and "*.sbatch text eol=lf" in attributes

@@ -48,6 +48,9 @@ PROTOCOL = {
     "grid_points": {"W": 7, "L": 7, "D": 7, "P": 9},
     "seeds": [1, 2, 3],
     "peak_flops": 989e12,
+    # Stage 1b.3: a 2-node job of `minutes` limit with SIGUSR1 `lead_minutes` before the end; the run is sized to `slices`
+    # of the remaining time at the assumed MFU, so it must requeue at least once and must finish within three slices.
+    "requeue": {"nodes": 2, "minutes": 20, "lead_minutes": 5, "slices": 2, "batch_seqs": 256},
     "budget_runs": {
         "W": 4 * 3 * 7,
         "L": 4 * 3 * 7,
@@ -67,6 +70,8 @@ DEEPSEEK_DIMS = {
     "topk_decoder": 128,
     "groups": 2,
 }
+
+CALIBRATED_STAGES = ("W", "L", "D", "P", "T", "X", "XT")    # the validation phases keep their own micro-batch
 
 SHAPE_FIELDS = (
     "arch", "width", "depth", "experts", "batch_seqs", "nodes", "act_ckpt"
@@ -114,11 +119,13 @@ def _estimate_params(arch, width, depth, vocab=50304, experts=8):
     return sum(parameter.numel() for parameter in model.parameters())
 
 
-@cache
-def _resources(arch, width, depth, params, tokens, batch_seqs, seq, vocab, experts):
+def _assumed_mfu(arch, width):
     mfu = (0.25 if width <= 512 else 0.35 if width == 1024 else 0.40)
-    if arch == "deepseek":
-        mfu /= 2
+    return mfu / 2 if arch == "deepseek" else mfu
+
+
+@cache
+def _flops_per_token(arch, width, depth, seq, vocab, experts):
     # Match arms.flops_per_token without allocating storage.
     with torch.device("meta"):
         if arch == "llama":
@@ -131,9 +138,15 @@ def _resources(arch, width, depth, params, tokens, batch_seqs, seq, vocab, exper
         arch=arch, depth=depth, seq=seq, width=width,
         vocab=vocab, experts=experts,
     )
-    work = arms.flops_per_token(cfg, model) * tokens
-    capacity_10h = 10 * 3600 * 4 * PROTOCOL["peak_flops"] * mfu
-    nodes = min(8, max(1, math.ceil(work / capacity_10h)))
+    return arms.flops_per_token(cfg, model)
+
+
+@cache
+def _resources(arch, width, depth, params, tokens, batch_seqs, seq, vocab, experts, nodes=None):
+    if nodes is None:
+        work = _flops_per_token(arch, width, depth, seq, vocab, experts) * tokens
+        capacity_10h = 10 * 3600 * 4 * PROTOCOL["peak_flops"] * _assumed_mfu(arch, width)
+        nodes = min(8, max(1, math.ceil(work / capacity_10h)))
     parallel = "fsdp" if params > 1.5e9 else "ddp"
     state = 16 * params / (4 * nodes if parallel == "fsdp" else 1)
     if arch == "llama":
@@ -161,18 +174,28 @@ def _resources(arch, width, depth, params, tokens, batch_seqs, seq, vocab, exper
     return nodes, parallel, micro, act_ckpt
 
 
-def base_config(variant, stage, arch, arm, width, depth, lr, seed):
+def _requeue_tokens(seq):
+    spec = PROTOCOL["requeue"]
+    gpus = 4 * spec["nodes"]
+    seconds = spec["slices"] * (spec["minutes"] - spec["lead_minutes"]) * 60
+    rate = _assumed_mfu("llama", 1024) * PROTOCOL["peak_flops"] * gpus / _flops_per_token("llama", 1024, 8, seq, 50304, 0)
+    step_tokens = spec["batch_seqs"] * seq
+    return int(rate * seconds) // step_tokens * step_tokens
+
+
+def base_config(variant, stage, arch, arm, width, depth, lr, seed, *, nodes=None, tokens=None):
     params = _estimate_params(arch, width, depth)
-    tokens = (
-        PROTOCOL["variants"][variant]["D_W"] if stage in ("W", "L") else 20 * params
-    )
-    if stage == "D":
-        tokens = 20 * params
-    # PROTOCOL: W / L at B 256, the proxy (P, and D's durations of it) at B 128, T at the variant's target batch
-    batch = {"P": 128, "D": 128, "T": PROTOCOL["variants"][variant]["target_batch"]}.get(stage, 256)
+    if tokens is None:
+        tokens = PROTOCOL["variants"][variant]["D_W"] if stage in ("W", "L") else 20 * params
+    # PROTOCOL: W / L at B 256, the proxy (P, D's durations and X) at B 128, T and XT at the variant's target batch
+    target_batch = PROTOCOL["variants"][variant]["target_batch"]
+    batch = {
+        "P": 128, "D": 128, "X": 128, "T": target_batch, "XT": target_batch,
+        "requeue": PROTOCOL["requeue"]["batch_seqs"],
+    }.get(stage, 256)
     nodes, parallel, micro, act_ckpt = _resources(
         arch, width, depth, params, tokens, batch, 1024, 50304,
-        8 if arch == "deepseek" else 0,
+        8 if arch == "deepseek" else 0, nodes,
     )
     reference = {"batch_seqs": batch, "tokens": tokens}
     proxy_w, proxy_d = PROTOCOL["proxy"][arch]
@@ -432,14 +455,9 @@ def generate(variant, stage, phase, results):
                             config = base_config(
                                 variant, stage, arch, arm, width, depth, lr, 1
                             )
-                            if stage == "D":
-                                proxy_tokens = config["tokens"]
+                            if stage == "D":    # every duration keeps the 1x proxy as its reference
                                 config["duration_factor"] = factor
-                                config["tokens"] = round(proxy_tokens * factor)
-                                config["reference"] = {
-                                    "batch_seqs": config["batch_seqs"],
-                                    "tokens": config["tokens"],
-                                }
+                                config["tokens"] = round(config["tokens"] * factor)
                             configs.append(config)
     elif phase in ("extend", "seeds"):
         keys = {
@@ -519,8 +537,12 @@ def generate(variant, stage, phase, results):
         )
         configs.append(c)
     elif phase == "requeue":
-        c = base_config(variant, "requeue", "llama", "engine", 1024, 8, -8, 1)
-        c.update(name="requeue-llama", nodes=2, tokens=20_000_000_000, ckpt_minutes=5)
+        spec = PROTOCOL["requeue"]
+        c = base_config(
+            variant, "requeue", "llama", "engine", 1024, 8, -8, 1,
+            nodes=spec["nodes"], tokens=_requeue_tokens(1024),
+        )
+        c.update(name="requeue-llama", ckpt_minutes=5)
         configs.append(c)
     elif phase in ("smoke", "bench"):
         for arch in ("llama", "deepseek"):
@@ -719,9 +741,8 @@ def generate(variant, stage, phase, results):
     else:
         raise ValueError(f"unsupported phase {phase}")
     calibration_path, calibration = _calibration()
-    for index, c in enumerate(configs):
-        source = "estimate"
-        if phase not in ("smoke", "bench") and calibration is not None:
+    for c in configs:
+        if calibration is not None and c["stage"] in CALIBRATED_STAGES:
             key = shape_key(c)
             if key not in calibration:
                 raise ValueError(
@@ -729,13 +750,11 @@ def generate(variant, stage, phase, results):
                     f"{c['arch']} d{c['width']} L{c['depth']}"
                 )
             c["micro_seqs"] = calibration[key]
-            source = str(calibration_path)
         c.setdefault("stop_at_step", None)
         c.setdefault("gauge", "mup")
         c.setdefault("role_lr", {})
         if not c["name"]:
             c["name"] = run_name(c)
-        print(f"{c['name'] or run_name(c)}: micro_seqs={c['micro_seqs']} ({source})")
         if phase == "gpuresume":
             mode = "det" if c["deterministic"] else "bf16"
             kind = "stop" if c["stop_at_step"] else "full"
@@ -779,6 +798,10 @@ def main(argv=None):
         os.environ.get("RELEASE_ROOT", Path(__file__).parents[2] / "results/release")
     ).resolve()
     configs = generate(a.variant, a.stage, a.phase, a.results or root / "runs")
+    calibration_path, calibration = _calibration()
+    for c in configs:
+        calibrated = calibration is not None and c["stage"] in CALIBRATED_STAGES
+        print(f"{c['name']}: micro_seqs={c['micro_seqs']} ({calibration_path if calibrated else 'estimate'})")
     out = root / "configs" / a.variant / a.stage
     out.mkdir(parents=True, exist_ok=True)
     groups = {}

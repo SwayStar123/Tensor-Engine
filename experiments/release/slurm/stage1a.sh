@@ -3,6 +3,7 @@ set -euo pipefail
 dry=false
 [[ ${1:-} == --dry-run ]] && dry=true
 repo=$(git rev-parse --show-toplevel) || { echo "run stage1a.sh from the repository root" >&2; exit 1; }
+cd "$repo"    # the sbatch paths below are relative to the repository root
 source "$repo/experiments/release/slurm/env.sh"
 "${release_python[@]}" -m experiments.release.sweep --variant small --stage smoke --phase tiny
 "${release_python[@]}" -m experiments.release.sweep --variant small --stage smoke --phase gpuresume

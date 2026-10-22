@@ -127,7 +127,7 @@ class MoE(nn.Module):
             expert_x = flat_x.index_select(0, token)
             hidden = F.silu(F.linear(expert_x, self.w_gate[expert])) * F.linear(expert_x, self.w_up[expert])
             value = F.linear(hidden, self.w_down[expert]) * flat_weights[token, slot, None]
-            output.index_add_(0, token, value)
+            output.index_add_(0, token, value.to(output.dtype))
         return output.view_as(x)
 
 

@@ -11,6 +11,7 @@ while (($#)); do
 done
 [[ $variant == small || $variant == medium ]] || { echo "--variant must be small or medium" >&2; exit 2; }
 repo=$(git rev-parse --show-toplevel) || { echo "run advance.sh from the repository root" >&2; exit 1; }
+cd "$repo"    # the sbatch paths below are relative to the repository root
 if [[ $variant == medium ]]; then
     summary=$RELEASE_ROOT/collect/2/summary.md
     [[ -f $summary ]] || { echo "Stage 3 requires $summary" >&2; exit 1; }

@@ -16,9 +16,12 @@ def commands(path, array_index, tasks_per_node):
 
 
 def outcome(exit_codes):
-    """Return ``done``, ``requeue``, or ``failed`` for a packed element."""
-    if any(code not in (0, 3) for code in exit_codes):
-        return "failed"
+    """Return ``done``, ``requeue``, or ``failed`` for a packed element.
+
+    A task that stopped for a requeue (exit 3) outranks a failed sibling: the requeue resumes it, and finished tasks
+    are skipped on the rerun. The failure is still recorded by the caller."""
     if any(code == 3 for code in exit_codes):
         return "requeue"
+    if any(code != 0 for code in exit_codes):
+        return "failed"
     return "done"

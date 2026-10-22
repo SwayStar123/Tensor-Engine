@@ -60,7 +60,7 @@ def measured_loss(row, field="val_loss"):
 
 
 def plot_landscapes(rows, output):
-    import matplotlib.pyplot as plt
+    from matplotlib.figure import Figure    # no pyplot: it may pick a GUI backend on a login node
 
     output = Path(output)
     grouped = {}
@@ -74,7 +74,8 @@ def plot_landscapes(rows, output):
             key = (identity, scan_role)
             grouped.setdefault(key, []).append(row)
     for index, ((identity, scan_role), values) in enumerate(sorted(grouped.items(), key=lambda item: repr(item[0]))):
-        figure, axis = plt.subplots()
+        figure = Figure()
+        axis = figure.subplots()
         by_lr = {}
         for row in values:
             coordinate = math.log2(row["role_lr"][scan_role]) if scan_role else row["log2_lr"]
@@ -84,7 +85,6 @@ def plot_landscapes(rows, output):
         axis.set(xlabel="log2 peak learning rate", ylabel="validation loss", title=f"{identity.stage} {identity.arch} {identity.arm}")
         name = f"landscape-{identity.stage}-{identity.arch}-{identity.arm}-{index}.png"
         figure.savefig(output / name, dpi=120, bbox_inches="tight")
-        plt.close(figure)
 
 
 def parabola_optimum(xs, ys):
@@ -112,6 +112,18 @@ def claim_verdict(engine, sp):
         "engine_range": float(er),
         "sp_range": float(sr),
     }
+
+
+def tuning_gpu_hours(rows):
+    """PROTOCOL (c), per (architecture, arm): the P sweep for every arm that transfers from it, the target sweep for
+    tuned SP. Landscapes (W, L, D) and the target runs of the transfer arms are not tuning."""
+    hours = {}
+    for row in rows:
+        tuned_sp = row.get("stage") == "T" and row.get("arm") == "sp" and not row.get("transfer_source")
+        if row.get("stage") == "P" or tuned_sp:
+            key = (row["arch"], row["arm"] + ("-tuned" if tuned_sp else ""))
+            hours[key] = hours.get(key, 0.0) + float(row["gpu_seconds"]) / 3600
+    return hours
 
 
 def load_runs(root):
@@ -178,8 +190,10 @@ def main(argv=None):
         if len(engine) == len(sp) == 3:
             verdict = claim_verdict(engine, sp)
             target_lines.append(f"- {arch}: Engine mean {np.mean(engine):.6g}, range {np.ptp(engine):.6g}; tuned SP mean {np.mean(sp):.6g}, range {np.ptp(sp):.6g}; gap {verdict['gap']:.6g}; decision {'match' if verdict['matches'] else 'does not match'}.")
-    gpu_hours = sum(float(row.get("gpu_hours", 0)) for row in rows if row.get("stage") in ("P", "T"))
-    target_lines += ["", f"Tuning GPU-hours: {gpu_hours:.6g}."]
+    target_lines += ["", "Tuning GPU-hours:"]
+    target_lines += [
+        f"- {arch} {arm}: {hours:.6g}" for (arch, arm), hours in sorted(tuning_gpu_hours(rows).items())
+    ]
     (out / "gates.md").write_text("\n".join(target_lines) + "\n")
     exploratory = [row for row in rows if row.get("stage") in ("X", "XT")]
     lines = ["# Exploratory cross-architecture constants", ""]
@@ -202,7 +216,7 @@ def main(argv=None):
                 transferred = [measured_loss(r, "test_loss") for r in exploratory if r.get("arch") == "deepseek" and r.get("gauge") == gauge and r.get("transfer_source") == source]
                 if len(own) == len(transferred) == 3:
                     lines.append(f"- {gauge} {source}: gap {np.mean(transferred) - np.mean(own):.6g}; own range {np.ptp(own):.6g}; transfer range {np.ptp(transferred):.6g}.")
-        lines.append(f"- Tuning GPU-hours: {sum(float(r.get('gpu_hours', 0)) for r in exploratory):.6g}.")
+        lines.append(f"- Exploratory GPU-hours: {sum(float(r['gpu_seconds']) for r in exploratory) / 3600:.6g}.")
     (out / "exploratory.md").write_text("\n".join(lines) + "\n")
     if a.bench:
         with (out / "bench.csv").open("w", newline="") as f:

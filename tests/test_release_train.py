@@ -13,6 +13,7 @@ import torch.nn.functional as F
 
 from experiments.models.deepseek import DeepSeekV41, Dims
 from experiments.models.llama import Llama
+from experiments.release import arms
 from experiments.release.arms import (
     target_scale,
     _width_scaled_shapes,
@@ -23,7 +24,7 @@ from experiments.release.arms import (
 )
 from experiments.release.config import RunConfig
 from experiments.release.data import Order, Shards
-from experiments.release.train import _load, _save
+from experiments.release.train import Throughput, _eval_windows, _load, _save, digest, is_logged, next_logged
 from experiments.release.train import main as train_main
 from tensor_engine import ADAM, derive_for, trace
 
@@ -315,9 +316,10 @@ def test_large_lr_divergence_is_recorded(tmp_path, monkeypatch):
 def test_two_process_cpu_matches_single_process(tmp_path, monkeypatch, parallel):
     monkeypatch.setenv("RELEASE_ROOT", str(tmp_path))
     _write_data(tmp_path)
-    _, single_path = _tiny_config(tmp_path, f"single-{parallel}", arm="sp")
+    evaluation = dict(eval_tokens=2 * 128, final_eval_tokens=2 * 128)   # at least one window per rank
+    _, single_path = _tiny_config(tmp_path, f"single-{parallel}", arm="sp", **evaluation)
     _, distributed_path = _tiny_config(
-        tmp_path, f"world2-{parallel}", arm="sp", parallel=parallel
+        tmp_path, f"world2-{parallel}", arm="sp", parallel=parallel, **evaluation
     )
     assert train_main(single_path) == 0
     context = torch.multiprocessing.spawn(
@@ -340,7 +342,8 @@ def test_two_process_cpu_matches_single_process(tmp_path, monkeypatch, parallel)
         [row["loss"] for row in single], abs=1e-5, rel=0
     )
     for row in _records(tmp_path, f"world2-{parallel}", "data"):
-        assert row["ranks"] == row["expected"]
+        indices = np.asarray(row["indices"])
+        assert row["ranks"] == [digest(Order.rank_slice(indices, rank, 2)) for rank in range(2)]
 
 
 @pytest.mark.slow
@@ -408,6 +411,18 @@ def test_sparse_moe_matches_dense_and_checker_fires(monkeypatch):
     monkeypatch.setattr(torch.Tensor, "index_add_", perturbed)
     with pytest.raises(RuntimeError, match="sparse MoE"):
         assert_sparse_matches_dense(model)
+
+
+def test_sparse_moe_runs_forward_and_backward_under_bf16_autocast():
+    torch.manual_seed(3)
+    model = DeepSeekV41(64, 1, 4, vocab=320, dims=Dims(), sparse_moe=True)
+    tokens = torch.randint(0, 320, (2, 16))
+    with torch.autocast("cpu", dtype=torch.bfloat16):
+        logits = model(tokens)
+        loss = F.cross_entropy(logits.flatten(0, 1), tokens.flatten())
+    loss.backward()
+    assert torch.isfinite(loss)
+    assert all(p.grad is not None for n, p in model.named_parameters() if "w_gate" in n)
 
 
 def test_indexer_kl_only_trains_indexer_and_does_not_change_logits():
@@ -522,3 +537,94 @@ def test_final_record_contains_complete_typed_config(tmp_path, monkeypatch):
     assert final["gauge"] == "unit"
     assert final["role_lr"] == {"hidden": 2.0}
     assert final["duration_factor"] == 4.0
+
+
+def test_checkpoint_manifest_keeps_the_newest_two_and_writes_no_latest_file(tmp_path):
+    model = torch.nn.Linear(2, 2)
+    optimizer = torch.optim.AdamW(model.parameters())
+    for step in (1, 2, 3):
+        _save(tmp_path, model, optimizer, step, float(step), 0, 1)
+    assert json.loads((tmp_path / "manifest.json").read_text()) == {"checkpoints": ["step_3", "step_2"]}
+    assert sorted(path.name for path in tmp_path.iterdir()) == ["manifest.json", "step_2", "step_3"]
+
+
+def test_throughput_counts_from_the_end_of_warmup():
+    meter = Throughput(tokens_per_step=100, warmup=10)
+    # steps 1-10 are slow (compile): 50 s each; later steps take 2 s each
+    clock = [50.0 * done for done in range(1, 11)]
+    assert [meter.update(done, now) for done, now in enumerate(clock, 1)] == [None] * 10
+    assert meter.update(11, clock[-1] + 2) == pytest.approx(50.0)
+    assert meter.update(15, clock[-1] + 10) == pytest.approx(4 * 100 / 8)
+
+
+def test_logged_steps_match_the_trainer_and_the_next_one_is_predictable():
+    steps = 40
+    logged = [step + 1 for step in range(steps) if is_logged(step, steps)]
+    assert logged == [1, 11, 21, 31, 40]
+    for done in range(1, steps):
+        assert next_logged(done, steps) == min(step for step in logged if step > done)
+
+
+def test_stop_asks_for_a_requeue_through_a_marker_and_a_finished_run_does_not(tmp_path, monkeypatch):
+    monkeypatch.setenv("RELEASE_ROOT", str(tmp_path))
+    _write_data(tmp_path)
+    marker = tmp_path / "runs" / "marker" / "REQUEUE"
+    _, path = _tiny_config(tmp_path, "marker", tokens=4 * 8 * 128, stop_at_step=2)
+    assert train_main(path) == 3
+    assert marker.exists()
+    marker.unlink()
+    assert train_main(path) == 0
+    assert not marker.exists()
+
+
+def test_eval_windows_give_every_rank_the_same_count():
+    for world in (1, 2, 4, 8):
+        for available in range(world, 40):
+            ranks = [_eval_windows(available, 10 * 128, 128, rank, world) for rank in range(world)]
+            assert len({len(windows) for windows in ranks}) == 1
+            assert sorted(w for windows in ranks for w in windows) == list(range(len(ranks[0]) * world))
+    with pytest.raises(ValueError, match="at least 4 windows"):
+        _eval_windows(3, 10 * 128, 128, 0, 4)
+
+
+def test_shards_windows_in_many_small_files(tmp_path):
+    lengths = [5, 2, 3, 7, 1, 9]
+    values = np.arange(sum(lengths)).astype("<u2")
+    splits = []
+    for index, (start, length) in enumerate(zip(np.cumsum([0] + lengths), lengths)):
+        values[start : start + length].tofile(tmp_path / f"shard{index}.bin")
+        splits.append({"file": f"shard{index}.bin"})
+    (tmp_path / "manifest.json").write_text(json.dumps({"dtype": "uint16", "splits": {"train": splits}}))
+    shards = Shards(tmp_path, "train")
+    for seq in (1, 2, 3, 4, 5, 8):
+        for j in range(shards.windows(seq)):
+            np.testing.assert_array_equal(shards.window(j, seq), values[j * seq : j * seq + seq + 1])
+    with pytest.raises(IndexError):
+        shards.window(shards.windows(8), 8)
+
+
+def test_engine_init_does_not_depend_on_whether_the_trace_was_cached(tmp_path):
+    cfg, _ = _tiny_config(tmp_path, "cache-state")
+
+    def initialized():
+        model = construct(cfg)
+        initialize(cfg, model)
+        return {name: parameter.detach().clone() for name, parameter in model.named_parameters()}
+
+    arms._cached_engine.cache_clear()
+    cold = initialized()    # traces, drawing random inputs
+    warm = initialized()    # hits the cache
+    for name, parameter in cold.items():
+        torch.testing.assert_close(warm[name], parameter, rtol=0, atol=0)
+
+
+def test_throughput_is_reported_only_after_the_warmup_steps(tmp_path, monkeypatch):
+    monkeypatch.setenv("RELEASE_ROOT", str(tmp_path))
+    _write_data(tmp_path, windows=200)
+    for name, steps in (("short", 8), ("long", 14)):
+        cfg, path = _tiny_config(tmp_path, name, tokens=steps * 8 * 128, eval_every=0)
+        assert train_main(path) == 0
+    short = json.loads((tmp_path / "runs" / "short" / "final.json").read_text())
+    long = json.loads((tmp_path / "runs" / "long" / "final.json").read_text())
+    assert short["tokens_per_s"] is None and short["mfu"] is None    # no step has followed the warm-up yet
+    assert long["tokens_per_s"] > 0 and long["mfu"] > 0

@@ -1,6 +1,8 @@
+import csv
 import json
 import math
-import csv
+import shutil
+
 import pytest
 import torch
 
@@ -8,12 +10,16 @@ from experiments.models.deepseek import DeepSeekV41, Dims
 from experiments.models.llama import Llama
 from experiments.release import (
     analyze,
+    check_env,
     collect,
     gpt2_reference,
     pack,
     preprocess,
     sweep,
 )
+from experiments.release.data import Order
+from experiments.release.train import digest, main as train_main
+from tests.test_release_train import _tiny_config, _write_data
 
 
 def test_preprocess_shards_and_verify(tmp_path):
@@ -62,8 +68,10 @@ def test_tiny_grid_and_pack_decision(tmp_path):
     task_list = tmp_path / "tasks.list"
     task_list.write_text("# note\nfirst\n\nsecond\nthird\n")
     assert pack.commands(task_list, 1, 2) == [(5, "third")]
+    assert pack.outcome([0, 0]) == "done"
     assert pack.outcome([0, 3]) == "requeue"
     assert pack.outcome([0, 7]) == "failed"
+    assert pack.outcome([3, 7]) == "requeue"    # a failed sibling must not strand the task that asked for a requeue
 
 
 def test_collect_reports_pass_fail_and_missing(tmp_path, monkeypatch):
@@ -77,35 +85,16 @@ def test_collect_reports_pass_fail_and_missing(tmp_path, monkeypatch):
     assert "1a.2 tiny landscape" in summary and "**MISSING**" in summary
     assert (tmp_path / "collect" / "1a.tar.gz").exists()
     (tmp_path / "check_env.json").write_text("{}")
-    rows, _ = collect.gate_rows("1b", tmp_path)
-    assert rows[0][2] == "FAIL"
+    assert _gate_status("1b", tmp_path, "1b.1") == "FAIL"
 
 
 def test_environment_gate_validates_payload(tmp_path):
-    payload = {
-        "torch": "2.9",
-        "cuda": "13",
-        "nccl": "2.27",
-        "world": 8,
-        "nodes": 2,
-        "gpus_per_node": 4,
-        "bf16": True,
-        "flash_sdpa": True,
-        "allreduce": True,
-        "compile": {"llama": True, "deepseek": True},
-        "trace": {
-            "llama": {"seconds": 1.0, "issues": []},
-            "deepseek": {"seconds": 2.0, "issues": []},
-        },
-        "passed": True,
-    }
-    (tmp_path / "check_env.json").write_text(json.dumps(payload))
-    rows, _ = collect.gate_rows("1b", tmp_path)
-    assert rows[0][2] == "PASS"
+    (tmp_path / "check_env.json").write_text(json.dumps(_environment_payload()))
+    assert _gate_status("1b", tmp_path, "1b.1") == "PASS"
+    payload = _environment_payload()
     payload["trace"]["deepseek"]["issues"] = ["unsupported op"]
     (tmp_path / "check_env.json").write_text(json.dumps(payload))
-    rows, _ = collect.gate_rows("1b", tmp_path)
-    assert rows[0][2] == "FAIL"
+    assert _gate_status("1b", tmp_path, "1b.1") == "FAIL"
 
 
 def test_duration_parity_smoke_and_requeue_matrices(tmp_path):
@@ -113,14 +102,14 @@ def test_duration_parity_smoke_and_requeue_matrices(tmp_path):
     llama_engine = [
         row for row in duration if row["arch"] == "llama" and row["arm"] == "engine"
     ]
+    proxy = next(row for row in llama_engine if row["duration_factor"] == 1.0)
+    assert proxy["reference"] == {"batch_seqs": 128, "tokens": proxy["tokens"]}
+    # every duration keeps the 1x proxy as its reference, so the engine's duration rule sees tokens / reference
     assert {
         (row["duration_factor"], row["tokens"] / row["reference"]["tokens"])
         for row in llama_engine
-    } == {
-        (0.25, 1.0),
-        (1.0, 1.0),
-        (4.0, 1.0),
-    }
+    } == {(0.25, 0.25), (1.0, 1.0), (4.0, 4.0)}
+    assert all(row["reference"] == proxy["reference"] for row in duration if row["arch"] == "llama")
     parity = sweep.generate("small", "T", "parity", tmp_path)
     assert [
         (row["arch"], row["width"], row["depth"], row["batch_seqs"], row["tokens"])
@@ -160,9 +149,9 @@ def test_medium_target_resources_follow_time_and_parallel_rules():
 def test_bench_has_three_micro_batches_per_release_shape(tmp_path):
     rows = sweep.generate("medium", "1b", "bench", tmp_path)
     identities = [
-        tuple(row[key] for key in (
+        tuple(row.get(key) for key in (
             "arch", "width", "depth", "experts", "batch_seqs", "nodes",
-            "parallel", "micro_seqs", "act_ckpt",
+            "parallel", "micro_seqs", "act_ckpt", "dense_moe_benchmark",
         ))
         for row in rows
     ]
@@ -220,6 +209,7 @@ def test_extend_edge_and_seed_neighbours(tmp_path):
                 }
             )
         )
+        (d / "config.json").write_text(json.dumps(config))
     extended = sweep.generate("small", "W", "extend", tmp_path)
     assert [x["log2_lr"] for x in extended] == [-11, -10.5]
     seeds = sweep.generate("small", "W", "seeds", tmp_path)
@@ -242,7 +232,7 @@ def test_duration_followups_preserve_each_curve_identity(tmp_path):
     llama_sp = [row for row in followups if row["arch"] == "llama" and row["arm"] == "sp"]
     assert sorted({row["duration_factor"] for row in llama_sp}) == [0.25, 1.0, 4.0]
     for row in llama_sp:
-        assert row["tokens"] == row["reference"]["tokens"]
+        assert row["tokens"] == round(row["reference"]["tokens"] * row["duration_factor"])
         center = -10.5 + 0.5 * math.log2(row["duration_factor"])
         assert row["log2_lr"] in {center - 0.5, center, center + 0.5}
 
@@ -303,14 +293,17 @@ def _write_run(root, row, events=()):
     path = root / "runs" / row["name"]
     path.mkdir(parents=True, exist_ok=True)
     (path / "final.json").write_text(json.dumps(row))
+    (path / "config.json").write_text(json.dumps(config))
     (path / "log.jsonl").write_text(
         "".join(json.dumps(event) + "\n" for event in events)
     )
 
 
 def _gate_status(stage, root, number):
-    rows, _ = collect.gate_rows(stage, root)
-    return next(status for gate, _, status in rows if gate.startswith(number))
+    """The gate's status as `collect` reports it (it plots before gating)."""
+    summary = (collect.collect(stage, root) / "summary.md").read_text()
+    line = next(line for line in summary.splitlines() if line.startswith(f"| {number} "))
+    return line.split("**")[1]
 
 
 def test_gate_1a1_pass_fail_and_missing(tmp_path):
@@ -332,59 +325,142 @@ def test_gate_1a1_pass_fail_and_missing(tmp_path):
     assert _gate_status("1a", tmp_path, "1a.1") == "FAIL"
 
 
-def test_gate_1a2_pass_fail_duplicate_and_missing(tmp_path):
+def _run_trainer(root, name, *, env=None, **changes):
+    """One real trainer invocation on the tiny CPU model; returns its exit code."""
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv("RELEASE_ROOT", str(root))
+        for key, value in (env or {}).items():
+            patch.setenv(key, value)
+        _, path = _tiny_config(root, name, **changes)
+        return train_main(path)
+
+
+def _edit_log(root, name, edit):
+    path = root / "runs" / name / "log.jsonl"
+    events = [json.loads(line) for line in path.read_text().splitlines()]
+    path.write_text("".join(json.dumps(event) + "\n" for event in edit(events)))
+
+
+def _copy_run(root, source, target):
+    shutil.copytree(root / "runs" / source, root / "runs" / target)
+    path = root / "runs" / target / "final.json"
+    row = json.loads(path.read_text())
+    row["name"] = row["config"]["name"] = target
+    path.write_text(json.dumps(row))
+
+
+@pytest.fixture(scope="module")
+def trained_resume_pairs(tmp_path_factory):
+    """Real llama trainer runs of the four gpuresume names: complete, and stopped at step 12 then resumed."""
+    root = tmp_path_factory.mktemp("gpuresume")
+    _write_data(root, windows=300)
+    for deterministic, mode in ((True, "det"), (False, "bf16")):
+        for kind in ("full", "stop"):
+            options = dict(
+                stage="smoke", tokens=30 * 8 * 128, deterministic=deterministic,
+                eval_every=6, eval_tokens=256, final_eval_tokens=256,
+                stop_at_step=12 if kind == "stop" else None,
+            )
+            name = f"gpuresume-llama-{mode}-{kind}"
+            if kind == "stop":
+                assert _run_trainer(root, name, **options) == 3
+            assert _run_trainer(root, name, **options) == 0
+    return root
+
+
+@pytest.fixture
+def resume_root(trained_resume_pairs, tmp_path):
+    shutil.copytree(trained_resume_pairs, tmp_path / "root", ignore=shutil.ignore_patterns("ckpt", "data"))
+    root = tmp_path / "root"
+    for mode in ("det", "bf16"):
+        for kind in ("full", "stop"):
+            _copy_run(root, f"gpuresume-llama-{mode}-{kind}", f"gpuresume-deepseek-{mode}-{kind}")
+    return root
+
+
+def test_gate_1a2_runs_the_real_collect_flow(tmp_path):
     assert _gate_status("1a", tmp_path, "1a.2") == "MISSING"
-    for row in sweep.generate("small", "smoke", "tiny", tmp_path / "absent"):
+    planned = sweep.generate("small", "smoke", "tiny", tmp_path / "absent")
+    for row in planned:
+        _write_run(tmp_path, {**row, "finished": True, "val_loss": 1.0 + (row["log2_lr"] + 8) ** 2})
+    # the gpuresume pairs share the smoke stage and the widths 128 / 256 / 512 but are not part of the landscape
+    for row in sweep.generate("small", "smoke", "gpuresume", tmp_path / "absent"):
         _write_run(tmp_path, {**row, "finished": True, "val_loss": 1.0})
-    output = tmp_path / "analysis" / "small"
-    output.mkdir(parents=True)
-    for arch in ("llama", "deepseek"):
-        (output / f"landscape-smoke-{arch}-fixture.png").write_bytes(b"png")
     assert _gate_status("1a", tmp_path, "1a.2") == "PASS"
-    duplicate = next((tmp_path / "runs").iterdir())
-    copied = json.loads((duplicate / "final.json").read_text())
-    copied_path = tmp_path / "runs" / "duplicate-directory"
-    copied_path.mkdir()
-    (copied_path / "final.json").write_text(json.dumps(copied))
-    (copied_path / "log.jsonl").write_text("")
+    assert any((tmp_path / "collect" / "1a").glob("landscape-smoke-llama-*.png"))
+
+    victim = planned[0]
+    diverged = {**victim, "finished": False, "diverged": 5, "val_loss": None, "test_loss": None}
+    _write_run(tmp_path, diverged)
+    assert _gate_status("1a", tmp_path, "1a.2") == "PASS"    # a diverged run is a result
+    _write_run(tmp_path, {**victim, "finished": False, "val_loss": None})
+    assert _gate_status("1a", tmp_path, "1a.2") == "MISSING"    # an unfinished, undiverged one is not
+    _write_run(tmp_path, {**victim, "finished": True, "val_loss": 1.0})
+
+    duplicate = tmp_path / "runs" / "duplicate-directory"
+    shutil.copytree(tmp_path / "runs" / victim["name"], duplicate)
     assert _gate_status("1a", tmp_path, "1a.2") == "FAIL"
+    shutil.rmtree(duplicate)
+    shutil.rmtree(tmp_path / "runs" / victim["name"])
+    assert _gate_status("1a", tmp_path, "1a.2") == "MISSING"
 
 
-def test_gate_1a3_exact_and_bf16_tolerances(tmp_path):
+def test_gate_1a3_ignores_wall_clock_fields_of_trainer_records(resume_root):
+    records = [
+        json.loads(line)
+        for line in (resume_root / "runs" / "gpuresume-llama-det-stop" / "log.jsonl").read_text().splitlines()
+    ]
+    full = [
+        json.loads(line)
+        for line in (resume_root / "runs" / "gpuresume-llama-det-full" / "log.jsonl").read_text().splitlines()
+    ]
+    timings = lambda events: [event["seconds"] for event in events if event["kind"] == "train"]
+    assert timings(records) != timings(full)    # the producer's timing fields differ between the two runs
+    assert _gate_status("1a", resume_root, "1a.3") == "PASS"
+
+
+def test_gate_1a3_exact_and_bf16_tolerances(resume_root):
+    def perturb(stopped, factor):
+        """The first train loss of ``stopped`` becomes ``factor`` times that of its complete counterpart."""
+        full = stopped.replace("-stop", "-full")
+        reference = next(
+            json.loads(line)["loss"]
+            for line in (resume_root / "runs" / full / "log.jsonl").read_text().splitlines()
+            if json.loads(line)["kind"] == "train"
+        )
+
+        def edit(events):
+            next(event for event in events if event["kind"] == "train")["loss"] = reference * factor
+            return events
+
+        _edit_log(resume_root, stopped, edit)
+
+    assert _gate_status("1a", resume_root, "1a.3") == "PASS"
+    perturb("gpuresume-llama-bf16-stop", 1 + 0.9e-3)
+    assert _gate_status("1a", resume_root, "1a.3") == "PASS"
+    perturb("gpuresume-llama-bf16-stop", 1 + 1.1e-3)
+    assert _gate_status("1a", resume_root, "1a.3") == "FAIL"
+    perturb("gpuresume-llama-bf16-stop", 1)
+    perturb("gpuresume-deepseek-det-stop", 1 + 1e-12)
+    assert _gate_status("1a", resume_root, "1a.3") == "FAIL"    # deterministic pairs must agree exactly
+
+
+def test_gate_1a3_missing_pair(tmp_path):
     assert _gate_status("1a", tmp_path, "1a.3") == "MISSING"
-    for arch in ("llama", "deepseek"):
-        for mode in ("det", "bf16"):
-            events = ({"kind": "train", "step": 1, "loss": 2.0},)
-            for kind in ("full", "stop"):
-                name = f"gpuresume-{arch}-{mode}-{kind}"
-                _write_run(tmp_path, {"name": name, "finished": True}, events)
-    assert _gate_status("1a", tmp_path, "1a.3") == "PASS"
-    path = tmp_path / "runs" / "gpuresume-llama-bf16-stop" / "log.jsonl"
-    path.write_text(
-        json.dumps({"kind": "train", "step": 1, "loss": 2.0 * (1 + 0.9e-3)}) + "\n"
-    )
-    assert _gate_status("1a", tmp_path, "1a.3") == "PASS"
-    path.write_text(
-        json.dumps({"kind": "train", "step": 1, "loss": 2.0 * (1 + 1.1e-3)}) + "\n"
-    )
-    assert _gate_status("1a", tmp_path, "1a.3") == "FAIL"
 
 
 def _environment_payload():
-    return {
-        "torch": "2.9",
-        "cuda": "13",
-        "nccl": "2.27",
-        "world": 8,
-        "nodes": 2,
-        "gpus_per_node": 4,
-        "bf16": True,
-        "flash_sdpa": True,
-        "allreduce": True,
-        "compile": {"llama": True, "deepseek": True},
-        "trace": {arch: {"issues": []} for arch in ("llama", "deepseek")},
-        "passed": True,
-    }
+    versions = [
+        {"host": host, "gpus": 4, "torch": "2.9", "cuda": "13", "nccl": "2.27"}
+        for host in ("node-a", "node-b")
+        for _ in range(4)
+    ]
+    return check_env._artifact_payload(
+        versions,
+        8,
+        {"llama": True, "deepseek": True},
+        {arch: {"seconds": 1.0, "issues": []} for arch in ("llama", "deepseek")},
+    )
 
 
 def test_gate_1b1_pass_fail_and_missing(tmp_path):
@@ -392,7 +468,7 @@ def test_gate_1b1_pass_fail_and_missing(tmp_path):
     (tmp_path / "check_env.json").write_text(json.dumps(_environment_payload()))
     assert _gate_status("1b", tmp_path, "1b.1") == "PASS"
     payload = _environment_payload()
-    payload["gpus_per_node"] = 3
+    payload["gpus_per_node"] = [4, 3]
     (tmp_path / "check_env.json").write_text(json.dumps(payload))
     assert _gate_status("1b", tmp_path, "1b.1") == "FAIL"
 
@@ -432,7 +508,7 @@ def test_gate_1b2_pass_fail_and_missing(tmp_path):
 def test_collect_picks_largest_safe_micro_and_writes_calibration(tmp_path, monkeypatch):
     _write_bench_matrix(tmp_path)
     rows = list((tmp_path / "runs").glob("*/final.json"))
-    victim = json.loads(rows[0].read_text())
+    victim = next(row for row in map(lambda path: json.loads(path.read_text()), rows) if row["arch"] == "llama")
     same_shape = []
     for path in rows:
         row = json.loads(path.read_text())
@@ -464,40 +540,97 @@ def test_sweep_consumes_calibration_and_rejects_missing_shape(tmp_path, monkeypa
     assert all(row["micro_seqs"] == 1 for row in rows)
 
 
-def test_gate_1b3_matching_and_mismatching_resume(tmp_path):
-    assert _gate_status("1b", tmp_path, "1b.3") == "MISSING"
-    row = {"name": "requeue-llama", "finished": True, "batch_seqs": 2, "seq": 4}
-    events = (
-        {"kind": "ckpt", "reason": "stop", "step": 3},
-        {"kind": "start", "resumed_from": 3},
-        {"kind": "train", "step": 4, "tokens": 32},
+@pytest.fixture(scope="module")
+def trained_requeue(tmp_path_factory):
+    """The real trainer's requeue-llama: stopped at step 15 of 40 (restart 0), then resumed by the same job (restart 1)."""
+    root = tmp_path_factory.mktemp("requeue")
+    _write_data(root, windows=400)
+    options = dict(
+        stage="requeue", tokens=40 * 8 * 128, eval_every=10, eval_tokens=256, final_eval_tokens=256,
+        stop_at_step=15, seed=3,
     )
-    _write_run(tmp_path, row, events)
-    assert _gate_status("1b", tmp_path, "1b.3") == "PASS"
-    _write_run(
-        tmp_path,
-        row,
-        (
-            {"kind": "ckpt", "reason": "stop", "step": 3},
-            {"kind": "start", "resumed_from": 2},
-            {"kind": "train", "step": 4, "tokens": 32},
+    job = {"SLURM_JOB_ID": "77", "SLURM_ARRAY_JOB_ID": "70", "SLURM_ARRAY_TASK_ID": "2"}
+    assert _run_trainer(root, "requeue-llama", env={**job, "SLURM_RESTART_COUNT": "0"}, **options) == 3
+    assert _run_trainer(root, "requeue-llama", env={**job, "SLURM_RESTART_COUNT": "1"}, **options) == 0
+    return root
+
+
+@pytest.fixture
+def requeue_root(trained_requeue, tmp_path):
+    shutil.copytree(trained_requeue, tmp_path / "root", ignore=shutil.ignore_patterns("ckpt", "data"))
+    return tmp_path / "root"
+
+
+def _change(events, kind, **fields):
+    """Set ``fields`` on the last ``kind`` event of a list."""
+    next(event for event in reversed(events) if event["kind"] == kind).update(fields)
+    return events
+
+
+def test_gate_1b3_accepts_the_trainers_stop_and_resume(requeue_root):
+    assert _gate_status("1b", requeue_root, "1b.3") == "PASS"
+
+
+@pytest.mark.parametrize(
+    "edit",
+    [
+        pytest.param(lambda events: _change(events, "start", slurm_job_id="78"), id="another-job"),
+        pytest.param(lambda events: _change(events, "start", slurm_restart_count=0), id="restart-not-counted"),
+        pytest.param(lambda events: _change(events, "start", resumed_from=14), id="resumed-elsewhere"),
+        pytest.param(
+            lambda events: [event for event in events if not (event["kind"] == "train" and event["step"] == 21)],
+            id="first-step-after-resume-skipped",
         ),
-    )
-    assert _gate_status("1b", tmp_path, "1b.3") == "FAIL"
+        pytest.param(lambda events: _change(events, "train", step=11), id="steps-rewind"),
+        pytest.param(lambda events: _change(events, "train", tokens=1), id="token-counter-off"),
+        pytest.param(
+            lambda events: [event for event in events if event.get("reason") != "stop"], id="no-stop-checkpoint"
+        ),
+    ],
+)
+def test_gate_1b3_rejects_broken_resumes(requeue_root, edit):
+    _edit_log(requeue_root, "requeue-llama", edit)
+    assert _gate_status("1b", requeue_root, "1b.3") == "FAIL"
+
+
+def test_gate_1b3_requires_a_finished_run(requeue_root):
+    path = requeue_root / "runs" / "requeue-llama" / "final.json"
+    row = json.loads(path.read_text())
+    path.write_text(json.dumps({**row, "finished": False}))
+    assert _gate_status("1b", requeue_root, "1b.3") == "FAIL"
+    path.unlink()
+    assert _gate_status("1b", requeue_root, "1b.3") == "MISSING"
+
+
+def _data_records(seed, windows, batch_seqs, world=8):
+    """The data events the trainer logs for steps 0-2: its rank digests of the global batch and the batch itself."""
+    order = Order(windows, seed)
+    events = []
+    for step in range(3):
+        indices = order.global_batch(step, batch_seqs)
+        events.append({
+            "kind": "data",
+            "step": step,
+            "ranks": [digest(Order.rank_slice(indices, rank, world)) for rank in range(world)],
+            "indices": indices.tolist(),
+        })
+    return events
 
 
 def test_gate_1b4_rank_order_pass_fail_and_missing(tmp_path):
     assert _gate_status("1b", tmp_path, "1b.4") == "MISSING"
-    row = {"name": "order", "finished": True}
-    event = {
-        "kind": "data",
-        "ranks": ["rank-0", "rank-1"],
-        "expected": ["rank-0", "rank-1"],
-    }
-    _write_run(tmp_path, row, (event,))
+    row = {"name": "requeue-llama", "finished": True, "seed": 5, "batch_seqs": 16, "seq": 128}
+    start = {"kind": "start", "world": 8, "hosts": ["node-a", "node-b"], "order_windows": 500}
+    events = [start, *_data_records(5, 500, 16)]
+    _write_run(tmp_path, row, events)
     assert _gate_status("1b", tmp_path, "1b.4") == "PASS"
-    event["ranks"] = ["rank-0", "wrong-rank"]
-    _write_run(tmp_path, row, (event,))
+    wrong = [dict(event) for event in events]
+    wrong[2]["ranks"] = wrong[2]["ranks"][::-1]
+    _write_run(tmp_path, row, wrong)
+    assert _gate_status("1b", tmp_path, "1b.4") == "FAIL"
+    _write_run(tmp_path, row, [*events[:3]])    # step 2 never logged
+    assert _gate_status("1b", tmp_path, "1b.4") == "FAIL"
+    _write_run(tmp_path, row, [{**start, "hosts": ["node-a"]}, *events[1:]])
     assert _gate_status("1b", tmp_path, "1b.4") == "FAIL"
 
 
@@ -533,38 +666,23 @@ def test_exact_llama_grid_and_target_matrices(tmp_path, variant, dw, target):
     assert actual == expected
     results = []
     for arch in ("llama", "deepseek"):
+        depth = 8 if arch == "llama" else 2
         for width in (256, 512, 1024, 2048):
             for lr in (-12, -11.5, -11, -10.5, -10, -9.5):
+                config = sweep.base_config(variant, "W", arch, "sp", width, depth, lr, 1)
+                config["name"] = sweep.run_name(config)
                 results.append(
                     {
-                        "name": f"w-{arch}-{width}-{lr}",
-                        "stage": "W",
-                        "arch": arch,
-                        "arm": "sp",
-                        "width": width,
-                        "depth": 8 if arch == "llama" else 2,
-                        "seed": 1,
-                        "log2_lr": lr,
+                        **config,
                         "val_loss": (lr + 10 + 0.5 * math.log2(width / 256)) ** 2,
                         "nonembedding_params": width * width,
                         "finished": True,
                     }
                 )
         for arm, lr in (("sp", -10), ("mup", -10), ("engine", -8)):
-            results.append(
-                {
-                    "name": f"p-{arch}-{arm}",
-                    "stage": "P",
-                    "arch": arch,
-                    "arm": arm,
-                    "width": 512,
-                    "depth": 8 if arch == "llama" else 2,
-                    "seed": 1,
-                    "log2_lr": lr,
-                    "val_loss": 1,
-                    "finished": True,
-                }
-            )
+            config = sweep.base_config(variant, "P", arch, arm, 512, depth, lr, 1)
+            config["name"] = sweep.run_name(config)
+            results.append({**config, "val_loss": 1, "finished": True})
     for row in results:
         _write_run(tmp_path, row)
     target_rows = [
@@ -734,6 +852,7 @@ def _save_generated(root, configs, engine_drift=0.0):
             ),
             "test_loss": 1 + 0.2 * (lr - optimum) ** 2,
             "finished": True,
+            "gpu_seconds": 3600.0 * config["nodes"] * 4,
             "nonembedding_params": config["width"] ** 2 * config["depth"],
         }
         _write_run(root, row)
@@ -806,6 +925,8 @@ def test_stage2_analysis_dry_run_and_planted_drift(tmp_path):
     assert analyze.drift_slope(*zip(*engine)) == pytest.approx(0, abs=0.05)
     assert analyze.drift_slope(*zip(*sp)) == pytest.approx(-0.5, abs=0.05)
     analysis = tmp_path / "analysis" / "small"
+    tuning = (analysis / "gates.md").read_text().split("Tuning GPU-hours:")[1]
+    assert float(next(line for line in tuning.splitlines() if line.startswith("- llama engine")).split(": ")[1]) > 0
     assert (analysis / "transfer.md").read_text().startswith("# Transfer")
     assert (analysis / "exploratory.md").read_text().startswith("# Exploratory")
     for arch in ("llama", "deepseek"):
@@ -815,3 +936,68 @@ def test_stage2_analysis_dry_run_and_planted_drift(tmp_path):
     drifting = tmp_path / "drifting"
     _synthetic_small_run(drifting, engine_drift=0.3)
     assert _gate_status("2", drifting, "2.1") == "FAIL"
+
+
+def test_calibration_applies_only_to_planned_stages(tmp_path, monkeypatch):
+    monkeypatch.setenv("RELEASE_ROOT", str(tmp_path))
+    validation = [
+        ("smoke", "tiny"), ("smoke", "gpuresume"), ("smoke", "smoke"), ("T", "parity"), ("requeue", "requeue"),
+    ]
+
+    def micros():
+        return {
+            phase: [(c["name"], c["micro_seqs"]) for c in sweep.generate("small", stage, phase, tmp_path / "absent")]
+            for stage, phase in validation
+        }
+
+    before = micros()
+    _write_bench_matrix(tmp_path)
+    shape = sweep.shape_key(sweep.base_config("small", "W", "llama", "engine", 256, 8, -8, 1))
+    benched = [
+        path for path in (tmp_path / "runs").glob("*/final.json")
+        if sweep.shape_key(json.loads(path.read_text())) == shape
+    ]
+    largest = max(benched, key=lambda path: json.loads(path.read_text())["micro_seqs"])
+    row = json.loads(largest.read_text())
+    largest.write_text(json.dumps({**row, "max_mem_gb": 89.0}))
+    collect.collect("1b", tmp_path)
+    calibrated = json.loads((tmp_path / "calibration" / "micro.json").read_text())[shape]
+    assert calibrated < row["micro_seqs"]
+    assert micros() == before    # tiny, gpuresume, smoke, parity and requeue keep the micro-batch they were sized with
+    grid = sweep.generate("small", "W", "grid", tmp_path / "absent")
+    assert {c["micro_seqs"] for c in grid if sweep.shape_key(c) == shape} == {calibrated}
+    collect.collect("1a", tmp_path)    # 1a after 1b must still gate
+
+
+def test_requeue_run_is_sized_to_two_signal_slices(tmp_path):
+    spec = sweep.PROTOCOL["requeue"]
+    config = sweep.generate("small", "requeue", "requeue", tmp_path)[0]
+    assert (config["nodes"], config["batch_seqs"]) == (2, 256)
+    assert config["batch_seqs"] % (4 * config["nodes"] * config["micro_seqs"]) == 0
+    rate = (
+        sweep._assumed_mfu("llama", 1024) * sweep.PROTOCOL["peak_flops"] * 4 * config["nodes"]
+        / sweep._flops_per_token("llama", 1024, 8, 1024, 50304, 0)
+    )
+    slice_seconds = (spec["minutes"] - spec["lead_minutes"]) * 60
+    assert config["tokens"] / rate == pytest.approx(spec["slices"] * slice_seconds, rel=1e-3)
+    assert config["tokens"] < 5_000_000_000    # was 20B: about ten requeue cycles and never finished
+
+
+def test_tuning_gpu_hours_follow_the_protocol_per_arm(tmp_path):
+    _write_data(tmp_path)
+    runs = [    # name, stage, arm, transfer_source
+        ("p-sp", "P", "sp", ""), ("p-mup", "P", "mup", ""), ("p-engine", "P", "engine", ""),
+        ("t-sp-grid", "T", "sp", ""), ("t-sp-seed", "T", "sp", ""), ("t-sp-transfer", "T", "sp", "proxy"),
+        ("t-engine", "T", "engine", ""), ("w-sp", "W", "sp", ""),
+    ]
+    for name, stage, arm, transfer in runs:
+        assert _run_trainer(tmp_path, name, stage=stage, arm=arm, transfer_source=transfer, tokens=3 * 8 * 128) == 0
+    rows = [json.loads(path.read_text()) for path in (tmp_path / "runs").glob("*/final.json")]
+    seconds = {row["name"]: row["gpu_seconds"] for row in rows}
+    assert all(value > 0 for value in seconds.values())
+    assert analyze.tuning_gpu_hours(rows) == pytest.approx({
+        ("llama", "sp"): seconds["p-sp"] / 3600,
+        ("llama", "mup"): seconds["p-mup"] / 3600,
+        ("llama", "engine"): seconds["p-engine"] / 3600,
+        ("llama", "sp-tuned"): (seconds["t-sp-grid"] + seconds["t-sp-seed"]) / 3600,
+    })

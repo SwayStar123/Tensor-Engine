@@ -1,6 +1,8 @@
 #!/bin/bash
 #SBATCH --partition=booster
 #SBATCH --nodes=1
+#SBATCH --ntasks-per-node=1
+#SBATCH --cpus-per-task=72
 #SBATCH --gres=gpu:4
 #SBATCH --signal=B:USR1@600
 #SBATCH --time=12:00:00
@@ -34,6 +36,8 @@ for number, command in commands(sys.argv[1], int(sys.argv[2]), int(sys.argv[3]))
 PY
 )
 
+[[ ${#selected[@]} -gt 0 ]] || { echo "no tasks for array index ${SLURM_ARRAY_TASK_ID:-0} in $list" >&2; exit 1; }
+
 pids=()
 numbers=()
 forward() {
@@ -62,12 +66,12 @@ from experiments.release.pack import outcome
 print(outcome([int(value) for value in sys.argv[1:]]))
 PY
 )
+for i in "${!codes[@]}"; do
+    if (( codes[i] != 0 && codes[i] != 3 )); then
+        echo "${numbers[$i]} exit ${codes[$i]}" >>"$logdir/failed.txt"
+    fi
+done
 if [[ $decision == failed ]]; then
-    for i in "${!codes[@]}"; do
-        if (( codes[i] != 0 && codes[i] != 3 )); then
-            echo "${numbers[$i]} exit ${codes[$i]}" >>"$logdir/failed.txt"
-        fi
-    done
     exit 1
 fi
 if [[ $decision == requeue ]]; then

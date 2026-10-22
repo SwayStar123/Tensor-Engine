@@ -7,8 +7,13 @@ import numpy as np
 import torch
 import torch.nn.functional as F
 
-from .arms import build
+from tensor_engine.validate import UnsupportedMeasurementError
+
+from .arms import build, engine_conformance
 from .config import RunConfig
+
+
+TOLERANCE = 0.4    # PROTOCOL 1a.1: the engine arm's module_conformance slopes
 
 
 def _config(args, arch, arm, width, seed, widths):
@@ -70,6 +75,23 @@ def _config(args, arch, arm, width, seed, widths):
         False,
         1,
     )
+
+
+def conformance_failures(args, widths):
+    """Checks of the engine arm's rules that miss the measured slope by more than TOLERANCE, along every traced axis."""
+    cfg = _config(args, args.arch, "engine", widths[0], 1, widths)
+    try:
+        checks = engine_conformance(
+            cfg, ratios=(1, 2, 4), seeds=args.seeds, steps=1, device=args.device
+        )
+    except (UnsupportedMeasurementError, ValueError) as error:    # a conformance that cannot be measured has not passed
+        return [f"unmeasurable: {type(error).__name__}: {error}"]
+    return [
+        f"{axis}: {check}"
+        for axis, axis_checks in checks.items()
+        for check in axis_checks
+        if check.exceeds(TOLERANCE)
+    ]
 
 
 def _measure(model, tokens):
@@ -147,7 +169,9 @@ def main():
             }
     failed = False
     criteria = []
-    conformance_failures = []
+    failures = conformance_failures(args, widths)
+    for failure in failures:
+        print(f"conformance FAIL {failure}")
     x = np.log2(widths)
     for arm, by_width in collected.items():
         print(arm)
@@ -181,14 +205,14 @@ def main():
                 "arch": args.arch,
                 "widths": widths,
                 "criteria": criteria,
-                "conformance_failures": conformance_failures,
-                "passed": not failed and not conformance_failures,
+                "conformance_failures": failures,
+                "passed": not failed and not failures,
             },
             indent=2,
         )
         + "\n"
     )
-    return int(failed)
+    return int(failed or bool(failures))
 
 
 if __name__ == "__main__":

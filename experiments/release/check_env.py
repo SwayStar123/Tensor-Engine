@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import timedelta
 import json
 import os
 from pathlib import Path
@@ -16,6 +17,9 @@ from experiments.models.llama import LlamaBlock
 from experiments.release import arms
 from experiments.release.config import RunConfig
 from experiments.release.sweep import DEEPSEEK_DIMS, PROTOCOL, base_config
+
+
+INIT_TIMEOUT_MINUTES = 60    # the first collective waits for the slowest node to start and import
 
 
 def _artifact_payload(versions, world, compile_results, traces):
@@ -56,6 +60,11 @@ def _distributed_probe(name, function, *, rank_zero_only=False):
     return reports[0]["value"] if rank_zero_only else [item["value"] for item in reports]
 
 
+def _deepseek_block(width=1024, dims=Dims(**DEEPSEEK_DIMS)):
+    """The encoder block exactly as training builds it: sparse MoE and the indexer loss on."""
+    return V41EncoderBlock(width, 8, 1, dims, sparse_moe=True, indexer_loss=True)
+
+
 def _compile_block(block, value):
     block = block.cuda().to(torch.bfloat16)
     value = value.cuda().to(torch.bfloat16).requires_grad_(True)
@@ -82,7 +91,7 @@ def main():
     artifact = root / "check_env.json"
     local_rank = int(os.environ["LOCAL_RANK"])
     torch.cuda.set_device(local_rank)
-    dist.init_process_group("nccl")
+    dist.init_process_group("nccl", timeout=timedelta(minutes=INIT_TIMEOUT_MINUTES))
     rank = dist.get_rank()
     if rank == 0:
         artifact.unlink(missing_ok=True)
@@ -141,7 +150,7 @@ def main():
             "deepseek": _distributed_probe(
                 "compile deepseek",
                 lambda: _compile_block(
-                    V41EncoderBlock(1024, 8, 1, Dims(**DEEPSEEK_DIMS), False),
+                    _deepseek_block(),
                     torch.randn(1, 1024, STREAMS, 1024),
                 ),
                 rank_zero_only=True,

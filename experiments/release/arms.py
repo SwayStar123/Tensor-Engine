@@ -22,6 +22,7 @@ from tensor_engine import (
     parameterize,
     trace,
 )
+from tensor_engine.validate import module_conformance
 
 ROLES = ("in", "hidden", "write", "out", "vector", "other")
 
@@ -65,7 +66,8 @@ def initialize(cfg, model):
                 parameter.normal_(0, std)
         info["mup_shapes"] = shapes
         return info
-    traced, derivation, rules = _engine(cfg)
+    with torch.random.fork_rng(devices=[]):    # tracing draws random inputs: the init must not depend on the cache state
+        traced, derivation, rules = _engine(cfg)
     scale = target_scale(cfg)
     traced.init_(model, rules, scale)
     traced.apply_multipliers(model, rules, scale, factors=derivation.factors)
@@ -187,8 +189,8 @@ def target_scale(cfg):
     return scale
 
 
-def _engine(cfg):
-    key = (
+def _engine_key(cfg):
+    return (
         cfg.arch,
         tuple(sorted(cfg.dims.items())),
         cfg.vocab,
@@ -199,12 +201,15 @@ def _engine(cfg):
         tuple((name, tuple(values)) for name, values in sorted(cfg.trace_axes.items())),
         (cfg.reference["batch_seqs"], cfg.reference["tokens"]),
     )
-    return _cached_engine(key, cfg.gauge)
 
 
-@lru_cache(maxsize=None)
-def _cached_engine(key, gauge):
-    arch, dims_items, vocab, seq, head_dim, qk_norm, experts, axes_items, (batch, tokens) = key
+def _engine(cfg):
+    return _cached_engine(_engine_key(cfg), cfg.gauge)
+
+
+def _builders(key):
+    """The model builder and example input the engine traces; module conformance rebuilds the model with them."""
+    arch, dims_items, vocab, seq, head_dim, qk_norm, experts, axes_items, _ = key
     axes = dict(axes_items)
     example = lambda model: (torch.randint(0, vocab, (2, seq)),)
     if arch == "llama":
@@ -221,6 +226,21 @@ def _cached_engine(key, gauge):
             builder = lambda width, depth: DeepSeekV41(
                 width, depth, experts, vocab=vocab, dims=dims, sparse_moe=False
             )
+    return builder, example
+
+
+def engine_conformance(cfg, **options):
+    """``validate.module_conformance`` of the engine's rules for ``cfg`` (ratios, seeds, steps, base_lr, device)."""
+    builder, example = _builders(_engine_key(cfg))
+    traced, derivation, rules = _engine(cfg)
+    return module_conformance(builder, example, traced, derivation, rules, ADAM, **options)
+
+
+@lru_cache(maxsize=None)
+def _cached_engine(key, gauge):
+    builder, example = _builders(key)
+    axes = dict(key[7])
+    batch, tokens = key[8]
     traced = trace(builder, example, None, {"idx": "BT"}, axes=axes,
                    scale_bases={"batch": batch, "tokens": tokens})
     derivation = derive_for(traced.graph, ADAM)

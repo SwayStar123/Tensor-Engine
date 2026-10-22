@@ -3,18 +3,16 @@
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import math
 from pathlib import Path
 import shutil
 import tarfile
 
-import numpy as np
-
 from . import analyze
 from . import sweep
 from .data import Order
+from .train import digest, next_logged
 
 
 def _log(row):
@@ -25,6 +23,18 @@ def _log(row):
     return [json.loads(line) for line in log.read_text().splitlines() if line.strip()]
 
 
+# The deterministic fields of a record; seconds, tokens_per_s and max_mem_gb depend on the machine, not the run.
+RESUME_KEYS = ("kind", "step", "split", "tokens", "loss", "indexer_loss", "lr_scale", "grad_norm", "clipped")
+
+
+def _resume_records(run):
+    return [
+        {key: event[key] for key in RESUME_KEYS if key in event}
+        for event in _log(run)
+        if event.get("kind") in ("train", "eval")
+    ]
+
+
 def _resume_status(runs):
     by_name = {row.get("name"): row for row in runs}
     for arch in ("llama", "deepseek"):
@@ -33,14 +43,7 @@ def _resume_status(runs):
             stopped = by_name.get(f"gpuresume-{arch}-{mode}-stop")
             if full is None or stopped is None:
                 return "MISSING", f"missing {arch} {mode} pair"
-            left = [
-                event for event in _log(full) if event.get("kind") in ("train", "eval")
-            ]
-            right = [
-                event
-                for event in _log(stopped)
-                if event.get("kind") in ("train", "eval")
-            ]
+            left, right = _resume_records(full), _resume_records(stopped)
             if len(left) != len(right):
                 return "FAIL", f"{arch} {mode}: record count differs"
             for index, (a, b) in enumerate(zip(left, right)):
@@ -88,47 +91,49 @@ def _environment(path):
     return "PASS" if required else "FAIL"
 
 
+def _resumed_exactly(events, stop_index, steps):
+    """The stop checkpoint at ``events[stop_index]`` was followed by a restart of the same Slurm job, one restart later,
+    that resumed from the stop step and logged its first record at the next logged step."""
+    stop = events[stop_index]["step"]
+    starts = [index for index, event in enumerate(events) if event.get("kind") == "start"]
+    before = [index for index in starts if index < stop_index]
+    after = [index for index in starts if index > stop_index]
+    if not before or not after:
+        return False
+    first, resumed = events[before[-1]], events[after[0]]
+    count = first.get("slurm_restart_count")
+    same_job = resumed.get("slurm_job_id") is not None and all(
+        resumed.get(key) == first.get(key)
+        for key in ("slurm_job_id", "slurm_array_job_id", "slurm_array_task_id")
+    )
+    if not same_job or count is None or resumed.get("slurm_restart_count") != count + 1:
+        return False
+    if resumed.get("resumed_from") != stop:
+        return False
+    trains = [event for event in events[after[0]:] if event.get("kind") == "train"]
+    return bool(trains) and trains[0].get("step") == next_logged(stop, steps)
+
+
 def _requeue(runs):
     rows = [row for row in runs if row.get("name") == "requeue-llama"]
     if not rows:
         return "MISSING"
-    if len(rows) != 1:
+    if len(rows) != 1 or rows[0].get("finished") is not True:
         return "FAIL"
-    events = _log(rows[0])
+    row = rows[0]
+    events = _log(row)
     stops = [
-        event
-        for event in events
+        index for index, event in enumerate(events)
         if event.get("kind") == "ckpt" and event.get("reason") == "stop"
     ]
-    if not stops or rows[0].get("finished") is not True:
-        return "FAIL"
-    step = stops[-1].get("step")
-    starts = [
-        event
-        for event in events
-        if event.get("kind") == "start" and event.get("resumed_from") == step
-    ]
-    stop_start = starts[-1] if starts else {}
-    earlier_starts = [event for event in events if event.get("kind") == "start"]
-    original = earlier_starts[-2] if len(earlier_starts) >= 2 else {}
-    slurm_requeued = (
-        stop_start.get("slurm_job_id") is not None
-        and stop_start.get("slurm_job_id") == original.get("slurm_job_id")
-        and stop_start.get("slurm_array_job_id") == original.get("slurm_array_job_id")
-        and stop_start.get("slurm_array_task_id") == original.get("slurm_array_task_id")
-        and stop_start.get("slurm_restart_count")
-        == original.get("slurm_restart_count", -1) + 1
-    )
-    trains = [
-        event
-        for event in events
-        if event.get("kind") == "train" and event.get("step", -1) > step
-    ]
+    trains = [event for event in events if event.get("kind") == "train"]
+    steps = [event.get("step") for event in trains]
     consistent = all(
-        event.get("tokens") == event["step"] * rows[0]["batch_seqs"] * rows[0]["seq"]
-        for event in trains
+        event.get("tokens") == event["step"] * row["batch_seqs"] * row["seq"] for event in trains
     )
-    return "PASS" if starts and trains and consistent and slurm_requeued else "FAIL"
+    advancing = all(a < b for a, b in zip(steps, steps[1:]))
+    resumed = all(_resumed_exactly(events, index, row["steps"]) for index in stops)
+    return "PASS" if stops and consistent and advancing and resumed else "FAIL"
 
 
 def _bench_calibration(runs):
@@ -197,12 +202,7 @@ def _data_order(runs):
     order = Order(start.get("order_windows", 0), row["seed"])
     for event in records:
         indices = order.global_batch(event["step"], row["batch_seqs"])
-        expected = [
-            hashlib.sha256(
-                np.asarray(Order.rank_slice(indices, rank, 8), dtype="<i8").tobytes()
-            ).hexdigest()
-            for rank in range(8)
-        ]
+        expected = [digest(Order.rank_slice(indices, rank, 8)) for rank in range(8)]
         valid &= event.get("indices") == indices.tolist()
         valid &= event.get("ranks") == expected
     return "PASS" if valid else "FAIL"
@@ -416,9 +416,15 @@ def _stage2(runs, root):
     ]
 
 
-def gate_rows(stage, root):
+def _tiny_runs(runs, root):
+    """The planned tiny-landscape runs; the gpuresume pairs share their stage and widths but are not landscapes."""
+    planned = {row["name"] for row in sweep.generate("small", "smoke", "tiny", root / "absent")}
+    return [row for row in runs if row.get("name") in planned], planned
+
+
+def gate_rows(stage, root, runs, output):
+    """The gate table for ``stage``; ``output`` holds the plots written before gating."""
     root = Path(root)
-    runs = analyze.load_runs(root)
     failed = [row for row in runs if row.get("finished") is not True]
     if stage == "1a":
         coords = []
@@ -440,26 +446,24 @@ def gate_rows(stage, root):
                 else "FAIL"
             )
         )
-        tiny = [
-            row
-            for row in runs
-            if row.get("stage") == "smoke" and row.get("width") in (128, 256, 512)
-        ]
+        tiny, planned = _tiny_runs(runs, root)
         resume_status, resume_detail = _resume_status(runs)
-        expected = sweep.generate("small", "smoke", "tiny", root / "absent")
-        actual_names = {row.get("name") for row in tiny if row.get("finished") is True}
-        expected_names = {row["name"] for row in expected}
+        # a diverged run is a result (loss = infinity), not a missing one
+        present = {
+            row["name"] for row in tiny
+            if row.get("finished") is True or row.get("diverged") is not None
+        }
         duplicate = len(tiny) != len(
             {(row.get("name"), row.get("seed")) for row in tiny}
         )
         plots = all(
-            any((root / "analysis" / "small").glob(f"landscape-smoke-{arch}-*.png"))
+            any(Path(output).glob(f"landscape-smoke-{arch}-*.png"))
             for arch in ("llama", "deepseek")
         )
         tiny_status = (
             "FAIL"
             if duplicate
-            else "PASS" if actual_names == expected_names and plots else "MISSING"
+            else "PASS" if present == planned and plots else "MISSING"
         )
         return [
             ("1a.1 coordinates", "all slopes satisfy arm criteria", coord_status),
@@ -505,13 +509,15 @@ def collect(stage, root):
     if output.exists():
         shutil.rmtree(output)
     output.mkdir(parents=True)
-    rows, failed = gate_rows(stage, root)
+    runs = analyze.load_runs(root)
+    analyze.plot_landscapes(_tiny_runs(runs, root)[0] if stage == "1a" else runs, output)
+    rows, failed = gate_rows(stage, root, runs, output)
     lines = [f"# Stage {stage}", "", "| gate | criterion | status |", "|---|---|---|"]
     lines.extend(
         f"| {gate} | {criterion} | **{status}** |" for gate, criterion, status in rows
     )
     if stage == "1b":
-        benches = [row for row in analyze.load_runs(root) if row.get("bench") is True]
+        benches = [row for row in runs if row.get("bench") is True]
         calibration_status, selected = _bench_calibration(benches)
         if calibration_status == "PASS":
             calibration = root / "calibration"
@@ -548,7 +554,6 @@ def collect(stage, root):
         for row in failed:
             lines.append(f"- `{row.get('name', 'unknown')}`")
     (output / "summary.md").write_text("\n".join(lines) + "\n")
-    analyze.plot_landscapes(analyze.load_runs(root), output)
     archive = root / "collect" / f"{stage}.tar.gz"
     with tarfile.open(archive, "w:gz") as stream:
         stream.add(output, arcname=stage)
