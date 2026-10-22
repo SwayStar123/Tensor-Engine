@@ -1,0 +1,96 @@
+"""Executed Adam state for the RMS-normalised MLP (finite-width groundwork)."""
+from __future__ import annotations
+
+from .core import Claim, claim_exports
+
+AREA = "NormAdam"
+LEAN_IMPORTS = ("TensorEngine.Proofs.NormAdam.Observables",)
+EXTRA_THEOREMS: tuple[str, ...] = ()
+
+NORM_MLP_ADAM_MOMENTS_EXECUTED = Claim(
+    name="norm_mlp_adam_moments_executed",
+    used_by=("the state invariant required to identify `NormAdam.run` with the finite-width outer-event GenX "
+             "program in the still-open `norm_mlp_adam_t_steps_executed`"),
+    statement=("Exact at every width and every parameter value. For the norm network "
+               "x1 = γ act(Ux)/sqrt(ms(act(Ux)) + ε_norm), with frozen γ, `NormAdam.run` applies the "
+               "already-proved executed norm gradients `NormNet.netGradUN/WN/VN` and shipped Adam's EMA, bias "
+               "correction, and μP learning-rate/epsilon placement. From zero accumulators, after every t its six "
+               "stored first/second moments for U, W, and v are exactly the EMAs of the complete entrywise gradient "
+               "history. This does not yet identify the parameters or output with a GenX program."),
+    terms=(),
+    lean_identity="""
+∀ (c : Programs.NormAdam.Cfg) {n : ℕ} (S₀ : Programs.NormAdam.Net n),
+  Programs.NormAdam.zeroMoments S₀ → ∀ t : ℕ,
+    (∀ i j, (Programs.NormAdam.run c S₀ t).mU i j = Programs.AdamMlp.ema c.β₁
+      (fun r : Fin t => Programs.NormAdam.gradU c (Programs.NormAdam.run c S₀ r) i j)) ∧
+    (∀ i j, (Programs.NormAdam.run c S₀ t).wU i j = Programs.AdamMlp.ema c.β₂ (fun r : Fin t =>
+      Programs.NormAdam.gradU c (Programs.NormAdam.run c S₀ r) i j *
+        Programs.NormAdam.gradU c (Programs.NormAdam.run c S₀ r) i j)) ∧
+    (∀ i j, (Programs.NormAdam.run c S₀ t).mW i j = Programs.AdamMlp.ema c.β₁
+      (fun r : Fin t => Programs.NormAdam.gradW c (Programs.NormAdam.run c S₀ r) i j)) ∧
+    (∀ i j, (Programs.NormAdam.run c S₀ t).wW i j = Programs.AdamMlp.ema c.β₂ (fun r : Fin t =>
+      Programs.NormAdam.gradW c (Programs.NormAdam.run c S₀ r) i j *
+        Programs.NormAdam.gradW c (Programs.NormAdam.run c S₀ r) i j)) ∧
+    (∀ i, (Programs.NormAdam.run c S₀ t).mv i = Programs.AdamMlp.ema c.β₁
+      (fun r : Fin t => Programs.NormAdam.gradV c (Programs.NormAdam.run c S₀ r) i)) ∧
+    (∀ i, (Programs.NormAdam.run c S₀ t).wv i = Programs.AdamMlp.ema c.β₂ (fun r : Fin t =>
+      Programs.NormAdam.gradV c (Programs.NormAdam.run c S₀ r) i *
+        Programs.NormAdam.gradV c (Programs.NormAdam.run c S₀ r) i))
+""",
+)
+
+NORM_MLP_ADAM_PARAMETERS_EXECUTED = Claim(
+    name="norm_mlp_adam_parameters_executed",
+    used_by=("the parameter-side invariant still needed by `NormAdam.run_identity`; together with "
+             "`norm_mlp_adam_moments_executed` it exposes the complete finite-width Adam state"),
+    statement=("Exact at every width and every parameter value, without analytic hypotheses. After t executed "
+               "steps of the normalised network, every entry of U, W, and v is its initial value minus the sum "
+               "of the shipped, bias-corrected Adam updates computed from the stored first and second moments "
+               "after each step, with precisely the executed μP learning rates and epsilons. Combined with the "
+               "six-EMA theorem, these are the complete gradient histories. This is not yet a GenX program "
+               "identity or an infinite-width prediction; its witness permits arbitrary, nonconstant histories."),
+    terms=(),
+    lean_identity="""
+∀ (c : Programs.NormAdam.Cfg) {n : ℕ} (S₀ : Programs.NormAdam.Net n) (t : ℕ),
+  (∀ i j, (Programs.NormAdam.run c S₀ t).U i j = S₀.U i j - c.η * ∑ s : Fin t,
+    Programs.NormAdam.updateU c (Programs.NormAdam.run c S₀ s) s i j) ∧
+  (∀ i j, (Programs.NormAdam.run c S₀ t).W i j = S₀.W i j - c.η / Real.sqrt n * ∑ s : Fin t,
+    Programs.NormAdam.updateW c (Programs.NormAdam.run c S₀ s) s i j) ∧
+  (∀ i, (Programs.NormAdam.run c S₀ t).v i = S₀.v i - c.η * ∑ s : Fin t,
+    Programs.NormAdam.updateV c (Programs.NormAdam.run c S₀ s) s i)
+""",
+)
+
+NORM_MLP_ADAM_GRADIENT_FACTORIZATION = Claim(
+    name="norm_mlp_adam_gradient_factorization",
+    used_by=("the row functions and outer-average events of the still-open "
+             "`NormAdam.run_identity` GenX construction"),
+    statement=("Exact at every finite width and every parameter value, without distributional or analytic "
+               "hypotheses. The RMS statistic in the executed normalised MLP is the empirical second moment "
+               "of its activation rows. Its U and v gradients are width-scaled row functions, and its W "
+               "gradient is a width-scaled outer product of a left backprop row and a right normalised-activation "
+               "row. These factors can have arbitrary nonconstant values. This identifies the moments and "
+               "outer events needed by the GenX program, but does not yet construct that program or prove a "
+               "large-width limit."),
+    terms=(),
+    lean_identity="""
+∀ (c : Programs.NormAdam.Cfg) {n : ℕ} (S : Programs.NormAdam.Net n),
+  Ops.meanSquare n (Programs.NormNet.netAN c.act S.U Programs.NormAdam.x0) =
+      Programs.NormAdam.normMoment c S ∧
+  ((∀ i j, Programs.NormAdam.gradU c S i j = (1 / (n : ℝ)) *
+      Programs.NormAdam.scaledGradU c S i * Programs.NormAdam.x0 j) ∧
+   (∀ i j, Programs.NormAdam.gradW c S i j = (1 / (n : ℝ)) *
+      Programs.NormAdam.scaledGradWLeft c S i * Programs.NormAdam.scaledGradWRight c S j *
+        (1 / Real.sqrt n)) ∧
+   (∀ i, Programs.NormAdam.gradV c S i = (1 / (n : ℝ)) *
+      Programs.NormAdam.scaledGradV c S i))
+""",
+)
+
+CLAIMS: tuple[Claim, ...] = (
+    NORM_MLP_ADAM_MOMENTS_EXECUTED,
+    NORM_MLP_ADAM_PARAMETERS_EXECUTED,
+    NORM_MLP_ADAM_GRADIENT_FACTORIZATION,
+)
+
+__all__ = claim_exports(globals())
