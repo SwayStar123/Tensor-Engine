@@ -1,4 +1,5 @@
 # Done
+- **P0.3 shift expectations (2026-10-22).** Proved the executed smooth activations’ derivative-Lipschitz bounds, Gaussian moments, SGD/Adam product-law shift bounds, monotone tanh/sigmoid Adam bounds, and positive witnesses; coefficient certificates cite these claims. The assumptions introduced specifically by readout composition are `init_independence`, `readout_mean_lower_bound`, and `readout_term_noncancellation`.
 - **P0.6 JUPITER bundle (2026-10-22).** `experiments/p06_jupiter.py` packages the LoRA radius, HyperP drift (with
   the `sphere_step_rank` probe and a spectral-normalisation counterfactual), DeepSeek-V4 transfer and mHC grown-gate
   coherence (`mhc_grown_coherence`) runs as sharded, resumable task lists for the release harness; collect validates
