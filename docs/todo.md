@@ -98,10 +98,12 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
    3. NETSOR⊤;
    4. training (TP4).
    Plus the remaining L2/L3 items in `docs/formalization.md`. Rounds 4-6 done (`docs/done.md`). Open:
-   - Adam in the attention program (the update calculus and the first step are done, `attention_adam_first_step`; the
-     program needs Tensor Programs IVb outer nonlinearities for a rank-S gradient, with `adam_limit` as the template,
-     ~3k lines). Norm-Adam finite-state and conditional row groundwork is done; the `NormAdam.Inv` step induction,
-     run identity, outer consistency, limit, and pivot discharge remain (`norm_mlp_adam_*`);
+   - Adam in the attention program: the finite-width rank-S gradient and weight-history identities and positive-epsilon
+     regularity are done under valid optimizer hypotheses. Still open: `attention_adam_t_steps_executed`, with a concrete
+     `GenX.Program` / `InMap` and action/event execution induction, then outer consistency, convergence and a nonzero-pivot
+     witness;
+   - Adam in the norm programs: Norm-Adam finite-state and conditional row groundwork is done; the `NormAdam.Inv` step
+     induction, run identity, outer consistency, limit, and pivot discharge remain (`norm_mlp_adam_*`);
    - attention step 2 beyond the proved frozen, single-head S = 2 case: derive the general-S Gram table from the now
      proved symbolic `fo`/`bo` same/opposite-before families, identify the closed form with `attnMomStar`, then prove
      the executed limit, multiple heads and a trained embedding;
