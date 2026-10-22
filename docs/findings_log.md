@@ -8,13 +8,9 @@ The full dated entries, newest first; kept verbatim. The summary of current beli
 For the executed map (`torch_ops.sinkhorn`: softmax + ε, a column step, iters − 1 row / column pairs, each dividing by
 sum + ε) and any two logit matrices, log M′ − log M differs from log(softmax Z′ + ε) − log(softmax Z + ε) by a row
 constant plus a column constant, for every iteration count and every ε ≥ 0: each normalisation adds one such constant.
-So the cross-ratio oscillation of the response equals that of the logits (exactly, for ε = 0), and the 4^iters constant
-of `sinkhorn_column_defect_sensitivity` tracks only the gauge part (`docs/research/spectral_view.md` §1, S1; tested in
-`tests/test_spectral_view.py`). With the executed output floor this gives an iteration-uniform lower bound on the
-forward Jacobian for every logit direction with nonzero cross-ratio oscillation at ε = 0 (S4). The iteration-uniform
-sup-norm upper bound (S2) is conditional on kernel floors for the row-normalised states; engine exponents are unchanged,
-and the composed per-step constants of `sinkhorn_step_derivative` / `sinkhorn_executed` could be replaced for ε = 0
-only after S2 and its floor bridge are formalized.
+At ε = 0 the cross-ratio oscillation of the response is therefore invariant, and with the executed output floor f/n of
+`sinkhorn_executed` this gives the iteration-uniform pointwise lower bound ‖dM_K‖_∞ ≥ (f/(4n))·Δ(dZ) on the forward
+Jacobian (`docs/research/spectral_view.md` §1, S1 and S4; `tests/test_spectral_view.py`).
 
 ## 2026-10-22 — Same-estimator calibration leaves the Muon router contrast unresolved
 

@@ -1,22 +1,11 @@
 # The spectral view against the engine's open theory items
 
-Internal (2026-10-22). The spectral lineage (`docs/papers/spectral.md`, `modular_norm.md`, `scion.md`,
-`muon_scalable.md`) proves upper bounds by submultiplicativity and lower bounds by alignment assumptions; the engine
-already holds its theorem content (`claims.PROPAGATION_SPLIT`, `trained_opnorm_gain`, `transpose_reuse_spectral`,
-`muon_operator_norm`, the α = 1 sublayer bounds). Labels: **proved** (complete here), **conditional** (complete given
-the named hypothesis), **conjectured**, **checked** (`experiments/spectral_view.py`, `tests/test_spectral_view.py`:
-CPU, three seeds, finite depth / iteration ranges only).
-
-Audit of the open items (details in the todo entries cited): normalised-stream transport (P0.1): reduced to a per-block
-sum, not closed (N1). α = ½ prefix bound and HDEPTH (P0.7.4): no; ‖Π(I + cJ_l)‖ ≤ (1 + cΛ)^L is attained by equal J_l, so
-no norm-only argument reaches α = ½, and the lineage's own depth statements are α = 1 (`docs/research/gqa_mup.md`
-§Depth, `modular_norm.md` `thm:sharpness_residual_modules`). Zero-init output coherence (P0.3, P0.7.4): explained by
-Claim 2 (rank-one update aligned with its input, shared backward signal), nothing new. Attention init coefficients
-(P0.3): no, Θ-bounds give no numbers. Sinkhorn Jacobian (P0.9 mHC, P0.10 regime reads): yes, S1–S4. Adam beyond step 1
-(P0.3): no, non-cancellation is `spectral.md` Assumption 1. Muon's rank regime (P0.5): ‖UVᵀ‖_* = 1 in every regime, so the
-lr rule is regime-free and the cap affects entry-level quantities only. TP master theorem (P0.4): no. Modula masses:
-upper-bound shares (`modular_norm.md` `prop:character`), another agent. Zheng et al. 2026 (arXiv 2603.00541): only its
-title is recorded (`docs/papers/gqa_mup.md:195`); no rule comparison is possible without a `docs/papers/` file.
+Internal (2026-10-22). Scope: the finite executed Sinkhorn response (S1–S4) and normalised-stream transport (N1), the
+two open items where the spectral lineage's norm arguments (`docs/papers/spectral.md`, `modular_norm.md`) apply; the
+other open items stay in `docs/todo.md` (P0.1, P0.3, P0.4, P0.5, P0.7.4). Labels: **proved** (complete here),
+**conditional** (complete given the named hypothesis), **conjectured**, **checked** (`experiments/spectral_view.py`,
+`tests/test_spectral_view.py`: CPU float64, seeds 0–2, the sampled iteration counts and depths only; every number
+below is pinned by the test).
 
 ## 1. Sinkhorn: the log-response is projectively iteration-invariant
 
@@ -45,8 +34,9 @@ so osc(u) ≤ 4‖W_0‖_∞ + (1 − m)² osc(u_prev), u_1 = −a_1, and osc(u)
 On (F): `sinkhorn_executed` bounds the executed *post-column* outputs in [1/(4e^{8H}n), 2e^{8H}/n] for |Z| ≤ H,
 4e^{8H}ε ≤ 1, which gives the floor of every Q_k reading a post-column state; the P_k read the post-row states, whose
 floor would follow from the post-column floor divided by a row-sum ceiling (≤ 2e^{8H}), but that bridge is not in the
-Lean claims, so (F) is assumed here; the exact DS scaling has m = e^{−4H}. Checked: sup Jacobian of log M 3.49 (K = 1) →
-3.63–3.73 (K ≥ 5), flat to 1e-3 through K = 200.
+Lean claims, so (F) is assumed here; the exact DS scaling has m = e^{−4H}. Checked (ε = 0): the sup-norm Jacobian of
+log M is 3.486–3.489 at K = 1, 3.610–3.708 at K = 2, 3.631–3.729 at K = 5, and stable after K = 5 (K = 20, 200 within
+1e-4 relative of K = 5).
 
 **S2′ (weighted L2).** ‖W‖²_X := Σ_ij X_ij W_ij².
 (a) *One-step contraction (proved, every ε ≥ 0).* At an iterate X with row sums r, the linearised row step is
@@ -58,19 +48,22 @@ t_K/t_0 ≤ 1. Assume (H_osc): Σ_k osc_k ≤ D_∞ over all normalised marginal
 Hilbert-metric contraction (per round ≤ tanh²(H)); for ε > 0 the fixed point of a full round is exactly (1 − ε)·DS(A)
 (constant marginals: (r_i + ε)(c′_j + ε) = 1 forces both constant), so summability is plausible but not proved here.
 (c) *Conditional corollary.* Under (a), (b): Σ_ij M_K,ij W_K,ij² ≤ e^{D_∞} Σ_ij A_ij W_0,ij² ≤ 4e^{D_∞} n(1 + nε)‖dZ‖²_∞;
-with the output ceiling 2e^{8H}/n, ‖dM_K‖_F ≤ √(8e^{8H+D_∞}(1 + nε)) ‖dZ‖_∞: entries of order ‖dZ‖_∞/n, the exponent
-v − size of `sinkhorn_step_derivative`, with a constant uniform in K and n when nε = O(1). Checked: ‖dM/dZ‖₂·n = 1.8,
-flat through K = 200 at ε ∈ {0, 1e-6, 1e-2}.
+with the output ceiling 2e^{8H}/n, ‖dM_K‖_F ≤ √(8e^{8H+D_∞}(1 + nε)) ‖dZ‖_∞: a root-mean-square entry of order
+‖dZ‖_∞/n with a constant uniform in K and n when nε = O(1). This is a Frobenius statement; it permits O(1) entries of
+size ‖dZ‖_∞ and gives no coordinatewise exponent without the sup-norm argument of S2. Checked: ‖dM/dZ‖_{2→2}·n is
+1.652–1.826 at K = 1 (ε ∈ {0, 1e-6}), 1.516–1.670 at ε = 1e-2, and stable after K = 5 (within 1e-4 relative).
 
 **S3 (conjectured).** ε > 0 sup-norm bound uniform in K (the levels of u, v are not gauge for ε > 0; the mass t_k → 1 − ε is
-attracting with multiplier ≈ ε and the level drift is driven by ā_k − b̄_k = O(osc_k)). Checked only: 3.15–3.25 flat in K
-at ε = 1e-2.
+attracting with multiplier ≈ ε and the level drift is driven by ā_k − b̄_k = O(osc_k)). Checked only: at ε = 1e-2 the
+sup-norm Jacobian is 2.961–2.975 at K = 1, 3.153–3.254 at K = 5 and stable after K = 5.
 
 **S4 (proved; from S1 and an output floor).** If every entry of M_K is ≥ f/n (f = 1/(4e^{8H}) from `sinkhorn_executed`
-under its hypotheses), then ‖dM_K‖_∞ ≥ (f/n)‖W_K‖_∞ ≥ (f/(4n)) Δ(W_0), and Δ(W_0) = Δ(dZ) at ε = 0. So the forward
-Jacobian attains the exponent v − size on every logit direction with Δ(dZ) > 0, iteration-uniformly. It says nothing
-about directions in V (see the kernel remark under S1). Checked: n·max|dM| / ((e^{−4H}/4)Δ) = 69–82 at K = 200,
-Δ(d log M)/Δ(dZ) = 1 to 1e-9.
+under its hypotheses), then ‖dM_K‖_∞ ≥ (f/n)‖W_K‖_∞ ≥ (f/(4n)) Δ(W_0), and Δ(W_0) = Δ(dZ) at ε = 0. This is a pointwise
+lower bound, uniform in K. It yields the exponent v − size of `sinkhorn_step_derivative` only along a scaling family
+with Δ(dZ) = Θ(‖dZ‖_∞) (a family dZ_n = u_n1ᵀ + n^{−100}E has Δ > 0 at every n but no such exponent), and says nothing
+about directions in V (see the kernel remark under S1). Checked at K = 200 for the fixed checkerboard direction
+E = e_{00} + e_{11} − e_{01} − e_{10} (Δ(E) = 4): n·max|dM| / ((e^{−4H}/4)Δ(E)) = 83.48, 71.54, 68.86 for seeds 0, 1, 2;
+Δ(d log M)/Δ(E) = 1 to 1e-12.
 Adjoint, ε = 0: after the final column step W_K ⊥_{M_K} {1vᵀ}, so a column-constant cotangent G = 1νᵀ gives ∇_Z = 0 exactly
 at every K (`mhc_executed_sinkhorn.md`: exact column sums annihilate constant-input sensitivity); row-constant
 cotangents are annihilated only up to the row defect. In the limit K → ∞ the alternating projections converge to the
@@ -121,26 +114,43 @@ maximum in the bounds); RMS→RMS operator norms. Hypotheses, both clauses of `N
 pre-normalisation sum is bounded away from zero; without it, e.g. c a_l = ½ and u_l = −h_l give y_l = 0 and N has no
 derivative). cos_l := ⟨h_l, u_l⟩/n.
 
-**N1 (proved, deterministic, under (B), (P)).** (i) rms(y_l)² = 1 − 2 c a_l (1 − c a_l)(1 − cos_l) exactly.
-(ii) ‖D_h h_{l+1}‖ ≤ g_l := (1 − c a_l (1 − Λ_l))_+ / rms(y_l) ≤ (1 − c a_l(1 − Λ_l))_+/ρ, since DN(y) = (I − ŷŷᵀ/n)/rms(y) has
-norm 1/rms(y) and D y = (1 − c a_l) I + c a_l DN(F_l) DF_l. (iii) Suffix transport ‖T_{m←j}‖ ≤ Π_{l=j}^{m−1} g_l ≤
-exp(c Σ_{l=j}^{m−1} a_l (Λ_l − cos_l) + O(L c²)) when additionally c a_l ≤ ½ (then (i) gives rms(y_l)² ≥ 1 − 2ca_l(1−ca_l)(1−cos_l)
-> 0 except at cos_l = −1, c a_l = ½, which (P) excludes). *Proof.* (i) expand with rms(h) = rms(u) = 1; (ii) chain rule and
-the triangle inequality; (iii) log g_l ≤ −c a_l(1 − Λ_l) + c a_l(1 − c a_l)(1 − cos_l)/rms(y_l)². ∎
+**N1 (proved, deterministic, under (B), (P); s_l := c a_l).** (i) rms(y_l)² = 1 − 2 s_l (1 − s_l)(1 − cos_l) exactly.
+(ii) ‖D_h h_{l+1}‖ ≤ g_l := (|1 − s_l| + s_l Λ_l) / rms(y_l) ≤ (|1 − s_l| + s_l Λ_l)/ρ, since DN(y) = (I − ŷŷᵀ/n)/rms(y) has
+norm 1/rms(y) and D y = (1 − s_l) I + s_l DN(F_l) DF_l (triangle inequality; Λ_l ≥ 0 by definition). (iii) If moreover
+s_l ≤ ½ and a_l ≤ a_max for all l, then ‖T_{m←j}‖ ≤ Π_{l=j}^{m−1} g_l ≤ exp(c Σ_{l=j}^{m−1} a_l (Λ_l − cos_l) + 6 L c² a_max²/ρ²).
+*Proof.* (i) expand with rms(h) = rms(u) = 1. (ii) chain rule and the triangle inequality. (iii) For s ≤ ½,
+log g_l ≤ s(Λ − 1) − ½ log rms(y)² ≤ s(Λ − 1) + s(1 − s)(1 − cos)/rms(y)² = s(Λ − cos) + s(1 − cos)[(1 − s)/rms(y)² − 1],
+and (1 − s) − rms(y)² = s(2(1 − s)(1 − cos) − 1) with |2(1 − s)(1 − cos) − 1| ≤ 3, so the remainder is at most
+2s · 3s/ρ² = 6s²/ρ² per block. ∎
 **Consequence.** Transport is O(1) uniformly in depth if Σ_l a_l(Λ_l − cos_l)⁺ = O(L^α) along the path; a sufficient
-per-block condition is Λ_l ≤ cos_l. At α = 1 the bound closes with Σ ≤ L·max a_lΛ_l; at α = ½ it needs
+per-block condition is Λ_l ≤ cos_l. At α = 1 the bound closes with Σ ≤ L·a_max max_l Λ_l; at α = ½ it needs
 Σ_l a_l(Λ_l − cos_l) = O(√L), cancellation across blocks, which is the open content of the hypothesis: the spectral route
 turns the stated hypothesis into a measurable per-block sum but cannot certify it. Checked (relu MLP branch, entries
-1/√n, n = 64, a = 1, three seeds): (i) to 1e-10; ‖D step‖ ≤ g_l; Λ ≈ 2.8 > cos ≈ 0 at init, so the per-block condition
-fails; at L = 16 and 64 the actual ‖T_{L←0}‖ is 2.3–4.5 while the product of per-block norms is ≥ 8e2 and ≥ 1e6
-(finite-depth observation only; no depth-uniform claim).
-Lean target (elementary): (i) and (ii) over `Fin n → ℝ` with the engine's `ms`, under `0 < ms y` as an explicit
-hypothesis, as a per-block lemma for `Rules.TrainedDeep`-style suffix products:
+1/√n, n = 64, a = 1, seeds 0–2, L ∈ {16, 64}): (i) to 1e-10; ‖D step‖ = 1.549–1.597 ≤ g_l = 1.823–1.843 at L = 16 and
+1.241–1.269 ≤ 1.372–1.388 at L = 64; Λ = 2.487, 2.886, 2.774 against cos = −0.158, +0.070, −0.030, so the per-block
+condition fails at init; the actual ‖T_{L←0}‖ is 2.855, 4.521, 2.286 (L = 16) and 3.002, 3.161, 3.394 (L = 64) while the
+product of per-block norms is 844, 1175, 822 and 9.68e5, 1.49e6, 1.04e6 (finite-depth observation only).
+Lean targets (elementary; `ms` the engine's mean square): the RMS geometry made concrete, the algebraic lemma, and its
+instantiation with the branch's executed derivative.
 ```
-theorem normalized_residual_block_bound {n : ℕ} (hn : 0 < n) (h u : Fin n → ℝ) (s ρ Λ : ℝ) (hs : 0 ≤ s) (hρ : 0 < ρ)
-  (hh : ms n h = 1) (hu : ms n u = 1) (hy : ρ ^ 2 ≤ ms n (fun i => h i + s * (u i - h i))) :
+def rms (n : ℕ) (x : Fin n → ℝ) : ℝ := Real.sqrt (ms n x)
+def opRMS {n : ℕ} (J : Matrix (Fin n) (Fin n) ℝ) : ℝ := sSup {t | ∃ x : Fin n → ℝ, ms n x = 1 ∧ t = rms n (J.mulVec x)}
+def dNorm {n : ℕ} (y : Fin n → ℝ) : Matrix (Fin n) (Fin n) ℝ :=       -- the derivative of x ↦ x / rms x at y
+  fun i j => ((if i = j then 1 else 0) - y i * y j / (n * ms n y)) / rms n y
+theorem normalized_residual_block_bound {n : ℕ} (hn : 0 < n) (h u : Fin n → ℝ) (s ρ Λ : ℝ) (hs0 : 0 ≤ s) (hs1 : s ≤ 1)
+  (hΛ : 0 ≤ Λ) (hρ : 0 < ρ) (hh : ms n h = 1) (hu : ms n u = 1) (hy : ρ ^ 2 ≤ ms n (fun i => h i + s * (u i - h i))) :
   ms n (fun i => h i + s * (u i - h i)) = 1 - 2 * s * (1 - s) * (1 - (∑ i, h i * u i) / n) ∧
-  (∀ (J : Matrix (Fin n) (Fin n) ℝ), opRMS J ≤ Λ →
-    opRMS (dNorm (fun i => h i + s * (u i - h i)) * ((1 - s) • 1 + s • J)) ≤ |1 - s * (1 - Λ)| / ρ)
+  ∀ (J : Matrix (Fin n) (Fin n) ℝ), opRMS J ≤ Λ →
+    opRMS (dNorm (fun i => h i + s * (u i - h i)) * ((1 - s) • (1 : Matrix (Fin n) (Fin n) ℝ) + s • J)) ≤ (1 - s + s * Λ) / ρ
+theorem normalized_residual_block_bound_executed {n : ℕ} (hn : 0 < n) (h : Fin n → ℝ) (s ρ : ℝ) (hs0 : 0 ≤ s) (hs1 : s ≤ 1)
+  (hρ : 0 < ρ) (F : (Fin n → ℝ) → Fin n → ℝ) (JF : Matrix (Fin n) (Fin n) ℝ) (hF : HasFDerivAt F (Matrix.toLin' JF) h)
+  (hh : ms n h = 1) (hFh : 0 < ms n (F h))
+  (hy : ρ ^ 2 ≤ ms n (fun i => h i + s * (F h i / rms n (F h) - h i))) :
+  let y := fun i => h i + s * (F h i / rms n (F h) - h i)
+  let J := dNorm (F h) * JF                                             -- the normalised branch's derivative
+  HasFDerivAt (fun x => fun i => (x i + s * (F x i / rms n (F x) - x i)) / rms n (fun i => x i + s * (F x i / rms n (F x) - x i)))
+    (Matrix.toLin' (dNorm y * ((1 - s) • (1 : Matrix (Fin n) (Fin n) ℝ) + s • J))) h ∧
+  opRMS (dNorm y * ((1 - s) • (1 : Matrix (Fin n) (Fin n) ℝ) + s • J)) ≤ (1 - s + s * opRMS J) / ρ
 ```
-(`opRMS`, `dNorm` to be defined with the RMS geometry; the `|·|` replaces the positive part because `opRMS ≥ 0`).
+(`torch_ops.normalized_residual` is this map with the per-channel step and ε = 1e-12 inside the root; the scalar-step,
+ε = 0 form is what the lemma bounds.)

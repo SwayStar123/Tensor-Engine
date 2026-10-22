@@ -11,8 +11,8 @@ import torch
 
 from tensor_engine.torch_ops import sinkhorn
 
-torch.set_default_dtype(torch.float64)
-CPU = torch.device("cpu")      # every tensor is created on the CPU explicitly; never the GPU
+CPU = torch.device("cpu")      # every tensor is created on the CPU explicitly, in float64; never the GPU
+F64 = torch.float64
 
 
 def cross_osc(W: torch.Tensor) -> float:
@@ -33,9 +33,9 @@ def sinkhorn_checks(seed: int, n: int = 8, H: float = 1.0, iters: tuple[int, ...
     logit Jacobian of log M and ||dM/dZ||_2 * n per iteration count (S2); and, at eps = 0 and the last iteration count,
     the lower-bound ratio n max|dM| / ((m / 4) crossosc(dZ)) for a cross-ratio direction with m = e^-4H (S4)."""
     g = torch.Generator().manual_seed(seed)
-    Z = (torch.rand(n, n, generator=g, device=CPU) * 2 - 1) * H
-    dZ = (torch.rand(n, n, generator=g, device=CPU) * 2 - 1) * 0.3
-    E = torch.zeros(n, n, device=CPU)
+    Z = (torch.rand(n, n, generator=g, device=CPU, dtype=F64) * 2 - 1) * H
+    dZ = (torch.rand(n, n, generator=g, device=CPU, dtype=F64) * 2 - 1) * 0.3
+    E = torch.zeros(n, n, device=CPU, dtype=F64)
     E[0, 0] = E[1, 1] = 1
     E[0, 1] = E[1, 0] = -1
     out = {}
@@ -78,14 +78,14 @@ def block_factor(seed: int, n: int, L: int, a: float = 1.0) -> dict:
     """One relu-MLP block (entries 1 / sqrt(n)) on a unit-RMS stream at c = L^-1/2: the exact rms(y) identity, the
     per-block operator-norm bound g_l of N1 (ii) and the realised ||D step||, Lambda_l and cos_l."""
     g = torch.Generator().manual_seed(seed)
-    A = torch.randn(n, n, generator=g, device=CPU) / math.sqrt(n)
-    B = torch.randn(n, n, generator=g, device=CPU) / math.sqrt(n)
-    h = _norm(torch.randn(n, generator=g, device=CPU))
+    A = torch.randn(n, n, generator=g, device=CPU, dtype=F64) / math.sqrt(n)
+    B = torch.randn(n, n, generator=g, device=CPU, dtype=F64) / math.sqrt(n)
+    h = _norm(torch.randn(n, generator=g, device=CPU, dtype=F64))
     Fh = _branch(h, A, B)
     u = _norm(Fh)
     cos = (h @ u / n).item()
     JF = torch.autograd.functional.jacobian(lambda x: _branch(x, A, B), h)
-    lam = _opnorm((torch.eye(n, device=CPU) - torch.outer(u, u) / n) @ JF) / Fh.pow(2).mean().sqrt().item()
+    lam = _opnorm((torch.eye(n, device=CPU, dtype=F64) - torch.outer(u, u) / n) @ JF) / Fh.pow(2).mean().sqrt().item()
     c = L ** -0.5
     rms_y = (h + c * a * (u - h)).pow(2).mean().sqrt().item()
     rms_identity = math.sqrt(1 - 2 * c * a * (1 - c * a) * (1 - cos))
@@ -99,11 +99,11 @@ def suffix_transport(seed: int, n: int, L: int, a: float = 1.0) -> dict:
     the per-block operator norms (N1 (iii))."""
     g = torch.Generator().manual_seed(seed)
     c = L ** -0.5
-    h = _norm(torch.randn(n, generator=g, device=CPU))
-    T, log_prod = torch.eye(n, device=CPU), 0.0
+    h = _norm(torch.randn(n, generator=g, device=CPU, dtype=F64))
+    T, log_prod = torch.eye(n, device=CPU, dtype=F64), 0.0
     for _ in range(L):
-        A = torch.randn(n, n, generator=g, device=CPU) / math.sqrt(n)
-        B = torch.randn(n, n, generator=g, device=CPU) / math.sqrt(n)
+        A = torch.randn(n, n, generator=g, device=CPU, dtype=F64) / math.sqrt(n)
+        B = torch.randn(n, n, generator=g, device=CPU, dtype=F64) / math.sqrt(n)
         J = torch.autograd.functional.jacobian(lambda x: _step(x, A, B, c, a), h)
         log_prod += math.log(_opnorm(J))
         T = J @ T
