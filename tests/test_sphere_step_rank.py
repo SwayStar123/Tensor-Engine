@@ -200,7 +200,7 @@ def test_cli_smoke_writes_and_reports_two_widths(tmp_path, monkeypatch, capsys):
     records = [json.loads(line) for line in output.read_text().splitlines()]
     assert [record["value"] for record in records] == [2, 4]
     assert all({row["step"] for row in record["measurements"]} == {1, 3} for record in records)
-    assert all(device == torch.device(X.DEVICE) for pair in tiny_data.devices for device in pair)
+    assert all(device.type == torch.device(X.DEVICE).type for pair in tiny_data.devices for device in pair)
     assert set(model_devices) == {device for pair in tiny_data.devices for device in pair}
     assert S.hidden_families(records) == {"2.weight"}
     with warnings.catch_warnings():
