@@ -743,6 +743,9 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 
 ## The lr-free recipe and validation
 
+- **P0.9 delta-rule executable recurrence verified** (2026-10-22): `deltaRuleStep` and its scan are bridged through
+  `OpsReal`, with the PyTorch differential test covering the executable recurrence.
+
 - **P0.7.3 P_eff diagnostic** (2026-10-09): an optional scalar-loss probe reports finite-size forward and
   roles-swapped backward P_eff for supplied examples and loss. It supports biased linears, masked activation rows
   and unused cotangent coordinates in both actions; shared weights are rejected pending their joint gradient. Zero-denominator coherence entries stay zero in the average;
