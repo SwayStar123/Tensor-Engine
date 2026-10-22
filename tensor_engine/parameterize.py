@@ -118,7 +118,15 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
             except ValueError as error:
                 raise ValueError(f"{name}: transform {transform}: {error}") from error
         lr, eps = optimizer.lr(r, alpha), optimizer.eps(r, alpha)
-        wd, beta1, beta2 = optimizer.weight_decay(r, lr, DecayRadius(decay_radius).value), ONE, ONE
+        wd = optimizer.weight_decay(r, lr, DecayRadius(decay_radius).value)
+        routed = [op for op in d.graph.ops if op.param is r.param and "routed_sign_coherence" in op.attrs]
+        if r.structure.value == "sign" and any(
+                op.attrs["routed_sign_coherence"] is None and "action_positions" not in op.attrs for op in routed):
+            reason = (f"{name}: routed sign coherence needs a declared selection-count law and "
+                      "weighted-gradient law, or an explicit action_positions measurement")
+            lr = Undetermined(reason)
+            eps = Undetermined(reason)
+        beta1, beta2 = ONE, ONE
         if extra:
             lr = extra.lr if isinstance(extra.lr, Undetermined) else lr + extra.lr
             beta1, beta2 = extra.one_minus_beta1, extra.one_minus_beta2

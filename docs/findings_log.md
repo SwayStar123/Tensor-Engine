@@ -3,6 +3,19 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-22 — Balanced exposure does not determine routed sign coherence
+
+Balanced marginal exposure determines neither joint selection counts nor weighted-gradient coherence. The conditional
+binomial law requires declared independent selections and uniform, input-independent weights; other laws are undetermined.
+This corrects the entry below.
+
+## 2026-10-22 — Sparse routing has a conditional single-token coherence regime
+
+For a query routed to one member, its number of same-step positions is `M = 1 + Binomial(P-1,k/N)`. Under the engine's
+independent Gaussian position law, sign coherence gives `P_eff = E[M^-1/2]^-2`: it tends to one as `P k/N -> 0` and
+to `P k/N` when that quantity grows. Thus the routed grouped-parameter exponent is `max(0,p+k-n)`, rather than the
+graph's `p`; finite Monte Carlo checks include both regimes.
+
 ## 2026-10-16 — mHC Sinkhorn reads are unknown under the copy-deviation rules
 
 With the mixing contracting the streams' deviation, the mixing-logit gate and bias carry no depth exponent, so the

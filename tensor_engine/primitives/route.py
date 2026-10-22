@@ -63,8 +63,7 @@ BALANCED_EXPOSURE = Stated(
     "each member is selected at a fraction k / N of the positions (a load-balanced router; a balancing bias or "
     "quantile balancing enforces it): the values' gradient RMS over the members then gives each member's gradient "
     "with exposure k / N. Unbalanced routing gives members different exposures (each its own lr / eps requirement), "
-    "not modelled; nor is the per-member dilution of sign-like updates: a member's gradient sums P k / N positions, "
-    "while its update structure reads the graph's P_eff")
+    "not modelled; marginal balance alone does not determine selection counts or weighted-gradient coherence.")
 
 
 class Route(Primitive):
@@ -84,7 +83,8 @@ class Route(Primitive):
     @staticmethod
     def route(graph: Graph, scores: Tensor, values: Tensor, over: Dim, top: Dim | Mono, name: str,
               normalize: bool = True, scale: Mono | None = ONE, base_scale: float = 1.0,
-              free_axes: tuple[str, ...] | None = None) -> Tensor:
+              free_axes: tuple[str, ...] | None = None, *, selection_counts: str | None = None,
+              gradient_weights: str | None = None) -> Tensor:
         """Top-k routing: c sum over the ``top`` members of ``over`` with the largest scores of w_e values_e.
 
         ``top``: the number k of selected members, a `Dim` (its size at the shape is the executed k; e.g.
@@ -99,8 +99,14 @@ class Route(Primitive):
         k = top.size if isinstance(top, Dim) else top
         if not k.le(over.size):
             raise ValueError(f"route {name}: k = {k} may outgrow the group {over} = {over.size}")
-        mark_active(values, over, k)
-        mark_active(scores, over, k)
+        descriptors = (selection_counts, gradient_weights)
+        if descriptors not in ((None, None), ("independent", "uniform_independent")):
+            raise ValueError(
+                f"route {name}: sign coherence requires selection_counts='independent' and "
+                "gradient_weights='uniform_independent', or neither descriptor")
+        sign_coherence = "iid_uniform" if selection_counts is not None else None
+        mark_active(values, over, k, sign_coherence)
+        mark_active(scores, over, k, sign_coherence)
         return graph._op(Route.kind, (scores, values), values.dims[1:], name, top=k, top_dim=top_dim,
                          normalize=normalize, factor=scale, base_scale=base_scale, free_axes=free_axes)
 
@@ -239,7 +245,7 @@ class Route(Primitive):
 
 
 
-def mark_active(t: Tensor, over: Dim, k: Mono) -> None:
+def mark_active(t: Tensor, over: Dim, k: Mono, sign_coherence: str | None = None) -> None:
     """Mark the ops upstream of ``t`` whose outputs carry ``over`` and that sum their output gradient over it in their
     backward (a matrix parameter: a broadcast `grouped` member sum, a linear map's fan-out) with ``support_over`` =
     over and ``support`` = k:
@@ -256,6 +262,10 @@ def mark_active(t: Tensor, over: Dim, k: Mono) -> None:
             if op.attrs.get("support_over", over) != over or op.attrs.get("support", k) != k:
                 raise ValueError(f"{op.output.name} is routed twice with different supports")
             op.attrs["support_over"], op.attrs["support"] = over, k     # a Mono attr: `Graph.along` maps it
+            if over in op.param.group_dims:
+                op.attrs["routed_positions_over"] = over
+                op.attrs["routed_positions_top"] = k
+                op.attrs["routed_sign_coherence"] = sign_coherence
         stack.extend(op.inputs)
 
 
