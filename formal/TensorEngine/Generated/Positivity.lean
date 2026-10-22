@@ -202,6 +202,18 @@ def lerp_lower_scaling : Prop :=
     (N ^ α) ^ 2 / 4 = (N ^ ((1 : ℝ) * α)) ^ 2 / 4 ∧
       (N ^ σ) ^ 2 * (N ^ β) ^ 2 = (N ^ ((1 : ℝ) * σ + (1 : ℝ) * β)) ^ 2
 
+/-- A slice of an exchangeable output gradient retains its entry scale. For the executed gather `Ops.reindex sigma g`, if the retained coordinates are in L^2 and all have second moment s^2, then for every nonempty slice E[ms(reindex sigma g)] = s^2, exactly. No independence between coordinates is needed. Under the engine's gradient-independence input-law assumption, Gaussian init supplies this condition for g = W^T delta through exchangeable columns. It excludes the empty slice only.
+    Used by: ATTAINS (concat backward at init: every slice of an exchangeable output gradient attains [g]). -/
+def slice_backward_lower_init_identity : Prop :=
+  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+    (m n : ℕ) (σ : Fin m → Fin n) (g : Fin n → Ω → ℝ) (s : ℝ),
+    0 < m → (∀ i, MemLp (g (σ i)) 2) → (∀ i, ∫ ω, (g (σ i) ω) ^ 2 = s ^ 2) →
+    ∫ ω, Ops.meanSquare m (Ops.reindex σ fun j => g j ω) = s ^ 2
+
+/-- Exponent reading of `slice_backward_lower_init_identity` (coefficients generated from the engine). -/
+def slice_backward_lower_init_scaling : Prop :=
+  ∀ (N γ : ℝ), 0 < N → (N ^ γ) ^ 2 = (N ^ ((1 : ℝ) * γ)) ^ 2
+
 /-- The offset as executed (`Ops.offsetBy`: X + c) for any X in L^2 (no mean-zero assumption: e.g. X after a relu has E[X] > 0): E[(X + c)^2] = E[X^2] + 2 c E[X] + c^2 exactly; it is always >= Var(X) = E[X^2] - E[X]^2 (the fluctuation is never cancelled by a constant), and if c E[X] >= 0 (c >= 0 after a relu) it is >= E[X^2] + c^2, attaining both terms. Cancellation needs c E[X] < 0 and a mean-dominated X (c = -E[X], Var X small): then only the fluctuation term remains.
     Used by: ATTAINS (offset forward: the terms x and 0 of `add_forward` with b = 1). -/
 def offset_lower_identity : Prop :=

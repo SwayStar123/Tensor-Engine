@@ -21,7 +21,7 @@ from __future__ import annotations
 
 from .attention import ATTEND_MEAN_PLUS_NOISE, CONTRACT_SELF_DIAGONAL, SOFTMAX_DERIVATIVE, SOFTMAX_UNIFORM_INIT
 from .core import F, Claim, PROBABILITY, claim_exports
-from .elementwise import ADD_FORWARD, LERP_FORWARD, MUL_FORWARD
+from .elementwise import ADD_FORWARD, LERP_FORWARD, MUL_FORWARD, RESHAPE_FORWARD
 from .norm import L2_NORM_BACKWARD, L2_NORM_OUTPUT, RMS_NORM_BACKWARD, RMS_NORM_OUTPUT
 
 AREA = "Positivity"
@@ -353,6 +353,26 @@ LERP_LOWER = Claim(
 """,
 )
 
+SLICE_BACKWARD_LOWER_INIT = Claim(
+    name="slice_backward_lower_init",
+    used_by="ATTAINS (concat backward at init: every slice of an exchangeable output gradient attains [g])",
+    statement=("A slice of an exchangeable output gradient retains its entry scale. For the executed gather "
+               "`Ops.reindex sigma g`, if the retained coordinates are in L^2 and all have second moment s^2, "
+               "then for every nonempty slice E[ms(reindex sigma g)] = s^2, exactly. No independence between "
+               "coordinates is needed. Under the engine's gradient-independence input-law assumption, Gaussian "
+               "init supplies this condition for g = W^T delta through exchangeable columns. It excludes the "
+               "empty slice only."),
+    terms=RESHAPE_FORWARD.terms,
+    lean_identity=PROBABILITY + """
+  (m n : ℕ) (σ : Fin m → Fin n) (g : Fin n → Ω → ℝ) (s : ℝ),
+  0 < m → (∀ i, MemLp (g (σ i)) 2) → (∀ i, ∫ ω, (g (σ i) ω) ^ 2 = s ^ 2) →
+  ∫ ω, Ops.meanSquare m (Ops.reindex σ fun j => g j ω) = s ^ 2
+""",
+    lean_scaling="""
+∀ (N γ : ℝ), 0 < N → (N ^ γ) ^ 2 = (N ^ ({c0_x} * γ)) ^ 2
+""",
+)
+
 OFFSET_LOWER = Claim(
     name="offset_lower",
     used_by="ATTAINS (offset forward: the terms x and 0 of `add_forward` with b = 1)",
@@ -450,7 +470,7 @@ CLAIMS: tuple[Claim, ...] = (
     NONCANCEL_CORRELATED, NONCANCEL_SUM, NONCANCEL_STRICT_DOMINANCE,
     RMS_NORM_OUTPUT_LOWER, L2_NORM_OUTPUT_LOWER, RMS_NORM_BACKWARD_LOWER_INIT, L2_NORM_BACKWARD_LOWER_INIT,
     SOFTMAX_SPREAD_LOWER, ATTEND_NOISE_LOWER, SOFTMAX_BACKWARD_LOWER_INIT, CONTRACT_SELF_LOWER,
-    LERP_LOWER, OFFSET_LOWER, MUL_LOWER_GLU,
+    LERP_LOWER, SLICE_BACKWARD_LOWER_INIT, OFFSET_LOWER, MUL_LOWER_GLU,
     GAUSSIAN_LAYER_KURTOSIS,
 )
 
@@ -458,7 +478,7 @@ CLAIMS: tuple[Claim, ...] = (
 # Gaussian init, satisfy the uncorrelatedness hypotheses)
 EXTRA_THEOREMS: tuple[str, ...] = ("rms_norm_backward_lower_init_independent", "l2_norm_backward_lower_init_independent",
                                    "softmax_backward_lower_init_independent", "attend_noise_lower_independent",
-                                   "mul_lower_glu_gaussian",
+                                   "mul_lower_glu_gaussian", "slice_backward_lower_init_gaussian",
                                    # the helper lemmas the claims are assembled from (generic, reusable)
                                    "Positivity.correlated_lower", "Positivity.sum_lower", "Positivity.dominance_lower",
                                    "Positivity.dominance_lower_vec", "Positivity.sq_integral_le",
@@ -585,14 +605,12 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('concat', 'backward', 'concat_forward', 0, 'in1: g-x0+x1'):
         'upper_only: training term (a downstream grown weight adds a part proportional to the activation)',
     ('concat', 'backward', 'reshape_forward', 0, 'in0: g'):
-        ("upper_only: a slice of g has g's scale only if g's entries are alike over the parts (at init: g "
-         '= W^T delta)'),
+        'lower: slice_backward_lower_init',
     ('concat', 'backward', 'reshape_forward', 0, 'in0: g+x0-x1'):
         ("upper_only: a slice of g has g's scale only if g's entries are alike over the parts (at init: g "
          '= W^T delta)'),
     ('concat', 'backward', 'reshape_forward', 0, 'in1: g'):
-        ("upper_only: a slice of g has g's scale only if g's entries are alike over the parts (at init: g "
-         '= W^T delta)'),
+        'lower: slice_backward_lower_init',
     ('concat', 'backward', 'reshape_forward', 0, 'in1: g-x0+x1'):
         ("upper_only: a slice of g has g's scale only if g's entries are alike over the parts (at init: g "
          '= W^T delta)'),

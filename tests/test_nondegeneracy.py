@@ -125,6 +125,14 @@ def test_unknown_zero_parameter():
         nd.onset(mlp(), zero=["nope"])
 
 
+def test_concat_init_slice_is_attained_by_exchangeable_gradient_claim():
+    table = nd.attains_table()
+    assert table[("concat", "backward", "reshape_forward", 0, "in0: g")] == \
+        ("lower", "slice_backward_lower_init")
+    assert table[("concat", "backward", "reshape_forward", 0, "in1: g")] == \
+        ("lower", "slice_backward_lower_init")
+
+
 # ----- witness paths -----------------------------------------------------------------------------------------
 
 RUNS = {

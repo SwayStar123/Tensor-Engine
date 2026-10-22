@@ -189,6 +189,31 @@ theorem lerp_lower_scaling_holds : lerp_lower_scaling := by
   simp only [rpow_sq_eq hN, ← Real.rpow_add hN]
   congr 1; ring
 
+theorem slice_backward_lower_init_scaling_holds : slice_backward_lower_init_scaling := by
+  intro N γ hN
+  simp only [rpow_sq_eq hN]
+  congr 2
+  ring
+
+theorem slice_backward_lower_init_identity_holds : slice_backward_lower_init_identity := by
+  intro Ω _ _ m n σ g s hm hL2 hvar
+  unfold meanSquare reindex
+  simp only [sumFin_eq_sum, ← pow_two]
+  rw [integral_div, integral_finsetSum _ fun i _ => (hL2 i).integrable_sq]
+  simp_rw [hvar]
+  simp [Nat.cast_ne_zero.mpr (Nat.ne_of_gt hm)]
+
+/-- A non-vacuous Gaussian instance: every retained coordinate is the same standard Gaussian marginal. -/
+theorem slice_backward_lower_init_gaussian (m n : ℕ) (σ : Fin m → Fin n) (hm : 0 < m) :
+    ∫ z, meanSquare m (reindex σ fun _ => z) ∂(gaussianReal 0 1) = 1 := by
+  unfold meanSquare reindex
+  simp only [sumFin_eq_sum, ← pow_two]
+  rw [integral_div, integral_finsetSum]
+  · rw [integral_sq_gaussianReal_zero]
+    simp [Nat.cast_ne_zero.mpr (Nat.ne_of_gt hm)]
+  · intro i hi
+    simpa using (memLp_id_gaussianReal (μ := 0) (v := 1) 2).integrable_sq
+
 theorem offset_lower_identity_holds : offset_lower_identity := by
   intro Ω _ _ X c hX
   exact Positivity.offset_lower' X c hX
