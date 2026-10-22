@@ -3,6 +3,14 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-22 — Memory clocks do not determine response laws
+
+A sub-horizon clock gives $\eta\sim\sqrt{h\delta}$ to a degree-zero post-filter normaliser only under its declared
+mean-response and integrated-covariance law. Adam normalised by raw-gradient second moments instead retains its
+two-moment coefficient rows through correlation-time cancellation. Longer-than-horizon clocks likewise require
+zero-state bias-correction or another explicit response law; the engine now rejects an unstated extrapolation.
+Gradient-coupled L2 has coefficient scale $a/r$ (mean force over parameter scale), distinct from AdamW product decay.
+
 ## 2026-10-16 — mHC Sinkhorn reads are unknown under the copy-deviation rules
 
 With the mixing contracting the streams' deviation, the mixing-logit gate and bias carry no depth exponent, so the
