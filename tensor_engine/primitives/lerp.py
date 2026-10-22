@@ -105,8 +105,9 @@ class Lerp(Primitive):
         abs_mean = math.sqrt(2 / math.pi) * float((weights * np.sqrt(m_w)).sum())
         kurt = 3.0 * float((weights * m_w ** 2).sum()) / float((weights * m_w).sum()) ** 2 if ma + mb > 0 else 3.0
         diff_uses = mix_uses(sc, [(a, ma), (b, mb)]) if ma + mb > 0 else None
+        from ..use_kernels import across_mean
         diff = Stat(math.sqrt(ma + mb), mean_offdiagonal(diff_uses.within) if diff_uses else 0.0, None, sum_kurtosis(a, b),
-                    diff_uses.across if diff_uses else 0.0, diff_uses)
+                    across_mean(diff_uses) if diff_uses else 0.0, diff_uses)
 
         def gradient(g):
             rows = ctx.numel(op.param.shape)
