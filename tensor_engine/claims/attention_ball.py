@@ -6,6 +6,7 @@ from .core import Claim, claim_exports
 AREA = "AttnBall"
 LEAN_IMPORTS = (
     "Mathlib.Algebra.BigOperators.Ring.Finset",
+    "Mathlib.MeasureTheory.Integral.MeanInequalities",
     "TensorEngine.OpsReal.Attention",
     "TensorEngine.OpsReal.Norm",
     "TensorEngine.Proofs.AdamPositions.Linear",
@@ -126,6 +127,63 @@ PALEY_ZYGMUND_FINITE = Claim(
 """,
 )
 
+PALEY_ZYGMUND = Claim(
+    name="paley_zygmund",
+    used_by="P0.3 probability-space small-ball step for attention backward",
+    statement=(
+        "On a probability space, if a strongly measurable nonnegative real random variable Y is in L2 and has "
+        "positive mean, then P(Y >= theta E[Y]) >= (1-theta)^2 E[Y]^2/E[Y^2] for 0<=theta<1. "
+        "The event uses the non-strict inequality, exactly as required by the attention small-ball bounds. " + _LAW
+    ),
+    terms=(),
+    lean_identity="""
+∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+  (Y : Ω → ℝ) (theta : ℝ), StronglyMeasurable Y → MemLp Y 2 → (∀ ω, 0 ≤ Y ω) →
+  0 < ∫ ω, Y ω → 0 ≤ theta → theta < 1 →
+  (1 - theta) ^ 2 * (∫ ω, Y ω) ^ 2 / (∫ ω, Y ω ^ 2) ≤
+    (volume {ω | theta * (∫ ω, Y ω) ≤ Y ω}).toReal
+""",
+)
+
+GAUSSIAN_NORM_SMALL_BALL = Claim(
+    name="gaussian_norm_small_ball",
+    used_by="P0.3 W_v initial backward small-ball probability",
+    statement=(
+        "For d>0 independent standard Gaussian coordinates with measurable representatives and 0<=theta<1, "
+        "P(||g||^2 >= theta*d) >= (1-theta)^2*d/(d+2). Scaling g by sigma_u gives the stated A3 threshold "
+        "theta*d*sigma_u^2 whenever sigma_u is nonzero (the zero scale is intentionally excluded). " + _LAW
+    ),
+    terms=(),
+    lean_identity="""
+∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+  (d : ℕ) (g : Fin d → Ω → ℝ) (theta : ℝ), AdamPositions.StdNoise g →
+  (∀ i, StronglyMeasurable (g i)) → 0 < d → 0 ≤ theta → theta < 1 →
+  (1 - theta) ^ 2 * d / (d + 2) ≤
+    (volume {ω | theta * d ≤ ∑ i, g i ω ^ 2}).toReal
+""",
+)
+
+GAUSSIAN_MATRIX_SMALL_BALL = Claim(
+    name="gaussian_matrix_small_ball",
+    used_by="P0.3 conditional W_q/W_k Gaussian small-ball step",
+    statement=(
+        "For a fixed nonzero real matrix M, standard independent Gaussian coordinates with measurable "
+        "representatives, and 0<=theta<1, P(||Mg||^2 >= theta||M||_F^2) >= (1-theta)^2/3. "
+        "This is the fixed-conditioning-value A2 corollary; integrating it over an independent random M and an "
+        "M-measurable event is the still-open conditional form. " + _LAW
+    ),
+    terms=(),
+    lean_identity="""
+∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+  (m d : ℕ) (M : Fin m → Fin d → ℝ) (g : Fin d → Ω → ℝ) (theta : ℝ),
+  AdamPositions.StdNoise g → (∀ j, StronglyMeasurable (g j)) →
+  0 < ∑ i, ∑ j, M i j ^ 2 → 0 ≤ theta → theta < 1 →
+  (1 - theta) ^ 2 / 3 ≤
+    (volume {ω | theta * (∑ i, ∑ j, M i j ^ 2) ≤
+      ∑ i, (AdamPositions.lin (M i) g ω) ^ 2}).toReal
+""",
+)
+
 ATTENTION_SCORE_BOUND = Claim(
     name="attention_score_bound",
     used_by="P0.3 deterministic bounded-score and softmax-mass step",
@@ -145,6 +203,7 @@ ATTENTION_SCORE_BOUND = Claim(
 )
 
 CLAIMS = (ATTENTION_VALUE_BACKWARD_ENERGY, ATTENTION_SINGLE_KEY_ZERO, ATTENTION_ONE_DIM_NORM_VJP_ZERO,
-          GAUSSIAN_MATRIX_FOURTH, GAUSSIAN_NORM_MOMENTS, PALEY_ZYGMUND_FINITE, ATTENTION_SCORE_BOUND)
+          GAUSSIAN_MATRIX_FOURTH, GAUSSIAN_NORM_MOMENTS, PALEY_ZYGMUND_FINITE, PALEY_ZYGMUND,
+          GAUSSIAN_NORM_SMALL_BALL, GAUSSIAN_MATRIX_SMALL_BALL, ATTENTION_SCORE_BOUND)
 EXTRA_THEOREMS: tuple[str, ...] = ()
 __all__ = claim_exports(globals())

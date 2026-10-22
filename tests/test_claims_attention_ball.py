@@ -10,7 +10,10 @@ from tensor_engine.claims import (
     ATTENTION_SINGLE_KEY_ZERO,
     ATTENTION_VALUE_BACKWARD_ENERGY,
     GAUSSIAN_MATRIX_FOURTH,
+    GAUSSIAN_MATRIX_SMALL_BALL,
     GAUSSIAN_NORM_MOMENTS,
+    GAUSSIAN_NORM_SMALL_BALL,
+    PALEY_ZYGMUND,
     PALEY_ZYGMUND_FINITE,
 )
 from tensor_engine.primitives.softmax import softmax
@@ -25,7 +28,10 @@ def test_attention_ball_claims_name_executed_ops_and_law() -> None:
             ATTENTION_ONE_DIM_NORM_VJP_ZERO,
             ATTENTION_SCORE_BOUND,
             GAUSSIAN_MATRIX_FOURTH,
+            GAUSSIAN_MATRIX_SMALL_BALL,
             GAUSSIAN_NORM_MOMENTS,
+            GAUSSIAN_NORM_SMALL_BALL,
+            PALEY_ZYGMUND,
             PALEY_ZYGMUND_FINITE,
         )
     )
@@ -37,6 +43,9 @@ def test_attention_ball_claims_name_executed_ops_and_law() -> None:
     assert "E||g||^4=d(d+2)" in GAUSSIAN_NORM_MOMENTS.statement
     assert "finite Cauchy--Schwarz" in PALEY_ZYGMUND_FINITE.statement
     assert "(1-theta)^2 mu^2/nu" in PALEY_ZYGMUND_FINITE.statement
+    assert "P(Y >= theta E[Y]) >= (1-theta)^2 E[Y]^2/E[Y^2]" in PALEY_ZYGMUND.statement
+    assert "P(||Mg||^2 >= theta||M||_F^2) >= (1-theta)^2/3" in GAUSSIAN_MATRIX_SMALL_BALL.statement
+    assert "P(||g||^2 >= theta*d) >= (1-theta)^2*d/(d+2)" in GAUSSIAN_NORM_SMALL_BALL.statement
     assert "|z|<=f*d*g_hi^2" in ATTENTION_SCORE_BOUND.statement
     assert "exp(-2*f*d*g_hi^2)/K" in ATTENTION_SCORE_BOUND.statement
 

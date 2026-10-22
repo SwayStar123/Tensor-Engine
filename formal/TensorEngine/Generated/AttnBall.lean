@@ -2,6 +2,7 @@
    Do not edit: change the claim in Python and regenerate. Proofs live in Proofs/AttnBall.lean. -/
 import TensorEngine.OpsReal
 import Mathlib.Algebra.BigOperators.Ring.Finset
+import Mathlib.MeasureTheory.Integral.MeanInequalities
 import TensorEngine.OpsReal.Attention
 import TensorEngine.OpsReal.Norm
 import TensorEngine.Proofs.AdamPositions.Linear
@@ -56,6 +57,35 @@ def paley_zygmund_finite_identity : Prop :=
     nu = ∑ i, h i ^ 2 * y i ^ 2 →
     0 < mu → 0 < nu → 0 ≤ theta → theta < 1 →
     (1 - theta) ^ 2 * mu ^ 2 / nu ≤ ∑ i with theta * mu ≤ y i, h i ^ 2
+
+/-- On a probability space, if a strongly measurable nonnegative real random variable Y is in L2 and has positive mean, then P(Y >= theta E[Y]) >= (1-theta)^2 E[Y]^2/E[Y^2] for 0<=theta<1. The event uses the non-strict inequality, exactly as required by the attention small-ball bounds. The intended `attention_init_law` is: q, k_0, ..., k_(K-1) are independent N(0,s^2 I_d), s>0; a is N(0,sigma^2 I_K) and independent of (q,k); and, for W_v, u is N(0,sigma_u^2 I_d) and independent of (q,k). At network initialisation q=W_q x_K and k_j=W_k x_j is exact conditional on orthonormal token inputs when the projection matrices have independent Gaussian rows. Treating distinct finite-width learned token vectors as orthonormal is only the width-limit reading. The identification a_j=<dO_h,v_j> has the stated independent Gaussian law only as a width-limit reading using W_v and W_o independent of W_q and W_k; it is not an exact finite-width consequence.
+    Used by: P0.3 probability-space small-ball step for attention backward. -/
+def paley_zygmund_identity : Prop :=
+  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+    (Y : Ω → ℝ) (theta : ℝ), StronglyMeasurable Y → MemLp Y 2 → (∀ ω, 0 ≤ Y ω) →
+    0 < ∫ ω, Y ω → 0 ≤ theta → theta < 1 →
+    (1 - theta) ^ 2 * (∫ ω, Y ω) ^ 2 / (∫ ω, Y ω ^ 2) ≤
+      (volume {ω | theta * (∫ ω, Y ω) ≤ Y ω}).toReal
+
+/-- For d>0 independent standard Gaussian coordinates with measurable representatives and 0<=theta<1, P(||g||^2 >= theta*d) >= (1-theta)^2*d/(d+2). Scaling g by sigma_u gives the stated A3 threshold theta*d*sigma_u^2 whenever sigma_u is nonzero (the zero scale is intentionally excluded). The intended `attention_init_law` is: q, k_0, ..., k_(K-1) are independent N(0,s^2 I_d), s>0; a is N(0,sigma^2 I_K) and independent of (q,k); and, for W_v, u is N(0,sigma_u^2 I_d) and independent of (q,k). At network initialisation q=W_q x_K and k_j=W_k x_j is exact conditional on orthonormal token inputs when the projection matrices have independent Gaussian rows. Treating distinct finite-width learned token vectors as orthonormal is only the width-limit reading. The identification a_j=<dO_h,v_j> has the stated independent Gaussian law only as a width-limit reading using W_v and W_o independent of W_q and W_k; it is not an exact finite-width consequence.
+    Used by: P0.3 W_v initial backward small-ball probability. -/
+def gaussian_norm_small_ball_identity : Prop :=
+  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+    (d : ℕ) (g : Fin d → Ω → ℝ) (theta : ℝ), AdamPositions.StdNoise g →
+    (∀ i, StronglyMeasurable (g i)) → 0 < d → 0 ≤ theta → theta < 1 →
+    (1 - theta) ^ 2 * d / (d + 2) ≤
+      (volume {ω | theta * d ≤ ∑ i, g i ω ^ 2}).toReal
+
+/-- For a fixed nonzero real matrix M, standard independent Gaussian coordinates with measurable representatives, and 0<=theta<1, P(||Mg||^2 >= theta||M||_F^2) >= (1-theta)^2/3. This is the fixed-conditioning-value A2 corollary; integrating it over an independent random M and an M-measurable event is the still-open conditional form. The intended `attention_init_law` is: q, k_0, ..., k_(K-1) are independent N(0,s^2 I_d), s>0; a is N(0,sigma^2 I_K) and independent of (q,k); and, for W_v, u is N(0,sigma_u^2 I_d) and independent of (q,k). At network initialisation q=W_q x_K and k_j=W_k x_j is exact conditional on orthonormal token inputs when the projection matrices have independent Gaussian rows. Treating distinct finite-width learned token vectors as orthonormal is only the width-limit reading. The identification a_j=<dO_h,v_j> has the stated independent Gaussian law only as a width-limit reading using W_v and W_o independent of W_q and W_k; it is not an exact finite-width consequence.
+    Used by: P0.3 conditional W_q/W_k Gaussian small-ball step. -/
+def gaussian_matrix_small_ball_identity : Prop :=
+  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+    (m d : ℕ) (M : Fin m → Fin d → ℝ) (g : Fin d → Ω → ℝ) (theta : ℝ),
+    AdamPositions.StdNoise g → (∀ j, StronglyMeasurable (g j)) →
+    0 < ∑ i, ∑ j, M i j ^ 2 → 0 ≤ theta → theta < 1 →
+    (1 - theta) ^ 2 / 3 ≤
+      (volume {ω | theta * (∑ i, ∑ j, M i j ^ 2) ≤
+        ∑ i, (AdamPositions.lin (M i) g ω) ^ 2}).toReal
 
 /-- For the executed RMS-normalisation and contraction, gains bounded in absolute value by g_hi and eps_norm>=0 give |z|<=f*d*g_hi^2 when 0<=f. Therefore every unmasked executed causal-softmax entry is at least exp(-2*f*d*g_hi^2)/K. This is the score and probability-mass part of A1; the centred score-gradient energy bound remains open. The intended `attention_init_law` is: q, k_0, ..., k_(K-1) are independent N(0,s^2 I_d), s>0; a is N(0,sigma^2 I_K) and independent of (q,k); and, for W_v, u is N(0,sigma_u^2 I_d) and independent of (q,k). At network initialisation q=W_q x_K and k_j=W_k x_j is exact conditional on orthonormal token inputs when the projection matrices have independent Gaussian rows. Treating distinct finite-width learned token vectors as orthonormal is only the width-limit reading. The identification a_j=<dO_h,v_j> has the stated independent Gaussian law only as a width-limit reading using W_v and W_o independent of W_q and W_k; it is not an exact finite-width consequence.
     Used by: P0.3 deterministic bounded-score and softmax-mass step. -/
