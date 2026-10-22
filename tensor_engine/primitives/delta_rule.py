@@ -45,8 +45,7 @@ UNCORRELATED_SCORES = Stated(
 EFFECTIVE_MEMORY = Stated(
     "effective memory",
     "the number of past positions the delta rule's state effectively sums over is the op's ``memory`` (default fixed: "
-    "a decay whose executed values are bounded away from 1 (the ideal-real bound for exp(-5 sigmoid(z)) is not "
-    "enough because float execution can round it to 1), or an erasure with "
+    "a decay whose executed values are bounded away from 1, as certified for ``bounded_decay``, or an erasure with "
     "beta ||k||^2 = Theta(1), which for random keys forgets in ~ dk / (beta ||k||^2) steps); a given scaling, not "
     "derived from the decay. The decay is read as Theta(1) (required O(1)); a decay -> 0 shortens the memory and makes "
     "the rule an over-estimate")
