@@ -118,5 +118,4 @@ def fixed_fan_out(param, g: ParamGeometry) -> bool:
 
 
 def has_group_dims(param, g: ParamGeometry) -> bool:
-    """Whether the parameter is a stack of independently transformed matrices."""
     return bool(param.group_dims)
