@@ -17,9 +17,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
 ## P0 — generality and verification (in progress)
 
 1. **Normalised-stream leftovers** (findings 2026-10-14). The exact norm min derives the external α = ½ rules; open:
-   prove the missing **trained Gaussian suffix-operator lemma** for MLP / attention blocks: at fixed Adam horizon and
-   small base lr, width-first high probability, all tangent suffix operator norms and both normalisation denominators
-   are depth-uniform (normalisation alone is now refuted as sufficient); verify the external skew-orthogonal Adam theorem;
+   prove the missing **trained Gaussian weighted-insertion lemma** for MLP / attention blocks: at fixed Adam horizon
+   and small base lr, width-first high probability, every interval's prefix/suffix-weighted Jacobian perturbations and
+   their ordered higher insertions are summable uniformly in depth; combine it with init suffix bounds and denominator
+   lower bounds; verify the external skew-orthogonal Adam theorem;
    explain the α = ½ movement drift (L = 256 / 16: 0.70–0.74 at base lr 0.05) with more depths and seeds; at α = ½
    the k-norm gain's init L^-1/2 leaves `scores` at L^-1/2 (nondegeneracy unmet, reported as a linearised softmax
    read): decide whether that read is real or a gauge artifact of the gain.

@@ -445,9 +445,4 @@ def prenorm_transformer_alpha_half_conditional_bound_identity : Prop :=
       ∀ j ≤ 2 * Rules.TrainedDeep.Witness.Lb N, Rules.TrainedDeep.mxs T (Rules.TrainedDeep.TfWitness.nW H N) (fun i a => (Rules.TrainedDeep.TfWitness.netHalf H b1 b2 ε t c w qk φ g).fwd true N ω X j i a - (Rules.TrainedDeep.TfWitness.netHalf H b1 b2 ε t c w qk φ g).fwd false N ω X j i a)
         ≤ S
 
-/-- For depth L = k^2 and alpha-half factor s = 1/k, a tangent fixed-point direction with branch derivative 2 has suffix multiplier (1 + s)^L >= k + 1. Thus normalisation alone permits transport which is unbounded in depth; this deterministic witness is not a Gaussian MLP or attention claim.
-    Used by: assumptions.NORMALIZED_STREAM_TRANSPORT: shows why the pathwise tangent-transport clause cannot be deduced from per-block normalisation and the engine's depth^-1/2 residual factor alone. -/
-def normalized_alpha_half_transport_counterexample_identity : Prop :=
-  ∀ k : ℕ, 0 < k → (1 + 1 / (k : ℝ)) ^ (k * k) ≥ k + 1
-
 end TensorEngine

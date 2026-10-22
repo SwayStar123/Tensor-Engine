@@ -400,9 +400,27 @@ RMS and pre-normalisation RMS, plus `sup_{l<m} ||P_{h_m}(D h_m/D h_l)P_{h_l}||op
 the sphere tangent space at stream state `h`; the probabilistic reading is width first, high probability, uniformly in
 depth and a stated small base-lr interval. An expected bound for one tangent vector is strictly weaker.
 
-Normalisation alone cannot prove this. At a fixed point `N(F(h))=h`, take a tangent direction `v` with
-`D N(F)(h)v=2v`. With `s=L^-1/2`, one block multiplies `v` by `1+s`; for `L=k^2`, Bernoulli's inequality gives
-`(1+1/k)^(k^2) >= k+1`. Forward states and denominators remain constant. This formally checked witness does not refute
-the trained Gaussian MLP or attention claim. The missing lemma must control coherent Jacobian changes after training:
+The source's fixed-point example explains why normalisation alone cannot prove this, but it is not tied to the
+engine's Gaussian initialization or Adam path and does not refute the trained Gaussian MLP or attention claim. The missing lemma must control coherent Jacobian changes after training:
 `D_h Phi_l` can move by `O(L^-1/2)` per block when the input moves by `O(1)`, so the linear skew-orthogonal `O(1/L)`
 perturbation argument does not transfer without width-limit cancellation or an `O(l lambda/L)` path estimate.
+
+### Perturbation reduction and executable probe (2026-10-22)
+
+Let `A_j` be the initial tangent map of block `j`, `A_j + E_j` its trained tangent map, and suppose every contiguous
+initial product has operator norm at most `K`. Expanding a trained suffix by the locations at which `E_j` is selected,
+each term with `r` selections has norm at most `K^(r+1)` times the corresponding product of `||E_j||`. Summing the
+elementary symmetric polynomials gives
+`||prod_j (A_j + E_j)|| <= K prod_j (1 + K ||E_j||) <= K exp(K sum_j ||E_j||)`.
+Thus the coherent route requires `sum_j ||E_j|| <= M`. An interval bound on an *unweighted* sum of perturbations does
+not imply an analogous product bound: expansion weights each perturbation by different initial prefixes and suffixes.
+The useful incoherent hypothesis must instead bound every interval sum of these prefix/suffix-weighted insertions and
+also control its higher-order iterated insertions. Under bounds `B_r/r!` for the total norm of all ordered `r`-insertion
+terms, the product is at most `K + sum_(r>=1) B_r/r!`; the desired square-root cancellation would require `B_r = O(lambda^r)`.
+This identifies, rather than proves, the missing trained Gaussian lemma.
+
+`experiments.normalized_stream_transport` now measures the exact shipped α = 1/2 MLP/Adam path in float64. At init and
+`t = 0, 1/2, 1` on each of two steps it reports the maximum tangent-restricted suffix norm (power iteration over
+Autograd JVP/VJP), minimum raw branch RMS, and minimum pre-normalisation RMS. Its full default grid is widths
+32/64/128, depths 16/64/256, three seeds, and base learning rates 0.05/0.5. The full grid was not completed in this
+round, so depth growth and a width-first limit remain unverified; no numerical conclusion is claimed.

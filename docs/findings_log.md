@@ -3,14 +3,12 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-10-22 — Normalisation does not imply alpha-half tangent transport
+## 2026-10-22 — Normalised-stream transport remains conditional
 
 The engine needs a simultaneous operator-norm bound for every tangent suffix along the interpolation paths of a fixed
-number of optimizer steps, not merely bounded forward states or expected growth of one tangent vector. At a normalised
-fixed point, a branch tangent eigenvalue 2 and residual factor `s = 1/k` give the per-block tangent multiplier `1+s`.
-Across `L=k^2` blocks it is at least `k+1`, by Bernoulli's inequality, although every forward state and normalisation
-denominator is constant. Lean checks this obstruction. It refutes normalisation as a proof of the assumption, but is
-not a Gaussian MLP, attention, or Adam-path counterexample; their width-first suffix-operator lemma remains open.
+number of optimizer steps, not merely bounded forward states or expected growth of one tangent vector. The fixed-point obstruction in the source explains why normalisation by itself is insufficient, but it is not an
+engine-law Gaussian initialization or Adam-path counterexample and has no engine formal claim. The trained Gaussian
+MLP and attention width-first suffix-operator lemma remains open.
 
 ## 2026-10-16 — mHC Sinkhorn reads are unknown under the copy-deviation rules
 
