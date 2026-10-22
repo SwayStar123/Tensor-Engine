@@ -612,7 +612,7 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
     `adam_shift_lower`); both with axiom scan = propext, Classical.choice, Quot.sound only.
   - **Interval certificates (arithmetic) for:** the deep transformer's `sigma[q_norm]`, `sigma[k_norm]`, `mu[ln_mlp]`, `mu[W_up]`,
     `mu[W_down]`, `mu[W_o]`, `alpha[scores]`; the silu / SGD and gelu / Adam readouts (box: base lr ≤ 1/4).
-  - **Readings of the new rows (named in each generated file, not proved):** `qk_independence`, `smooth_shift_taylor`,
+  - **Readings of the new rows (named in each generated file, not proved):** `qk_independence`; `smooth_shift_taylor` is now proved by `ShiftExp`;
     `elementary_sup_bounds` (now incl. |silu''|, |gelu''|; grid-checked, not proved), and the width / depth LIMIT steps of the
     norm backward (Gaussian u/r), the stream's upper bound (`residual_forward` is proved, the depth limit is not) and the
     dominance rule. `qk_independence` is cited as the hypotheses of `contract_init_forward`, which assumes unconditional
@@ -985,7 +985,7 @@ Width-only limits as in round 4 (Gaussian init, executed ops, initial-weight law
 - [x] `activation_derivative_sups` (`Proofs/Coefficients/ActSups.lean`). `elementary_sup_bounds` retired; the
   certificate normal form is tightened, with nested roots guarded.
   - [ ] The 9 open coefficients.
-  - [ ] `monotone_shift_taylor` / `smooth_shift_taylor`.
+  - [x] `monotone_shift_taylor` / `smooth_shift_taylor` (`ShiftExp`: product-Gaussian bounds and positive witnesses).
 - [x] Rule model, pretrained forward:
   - `FwdHyp.prim/grown`, `forwardNode_localSound`, `Proofs/RuleCheck/{RequiresMono,GrownBridge,WitnessGrown}.lean`;
   - `Assumptions.usesRank`;

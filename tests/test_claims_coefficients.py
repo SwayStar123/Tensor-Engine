@@ -291,7 +291,8 @@ def test_readout_atoms_by_case():
         t = _target(name, "sigma[W_out]")
         text = repr(t.entries[0].expr)
         assert f"('gauss', '{moment}'" in text and "('cdf'" not in text and "('arctan'" not in text
-        assert "monotone_shift_taylor" in t.assumptions and not t.exact
+        assert {"shift_monotone_pointwise", "shift_monotone_expectation"} <= set(t.cites) and not t.exact
+        assert "monotone_shift_taylor" not in t.assumptions
         assert "elementary_sup_bounds" not in t.assumptions and "activation_derivative_sups" in t.cites
     for name in ("MlpSgd", "MlpAdam", "MlpMuon"):
         text = (cc.CERT_DIR / f"{name}.lean").read_text(encoding="utf-8")
@@ -304,7 +305,9 @@ def test_readout_through_a_non_monotone_activation_is_certified_for_a_small_base
     step, so the certificate declares a base-lr box and verifies its side conditions."""
     t = _target(name, "sigma[W_out]")
     assert t.certified and t.step == 1 and not t.exact
-    assert {"smooth_shift_taylor", "init_independence"} <= set(t.assumptions)
+    assert "init_independence" in t.assumptions and "smooth_shift_taylor" not in t.assumptions
+    expectation = "shift_sgd_expectation" if name == "MlpSiluSgd" else "shift_adam_expectation"
+    assert expectation in t.cites
     assert "elementary_sup_bounds" not in t.assumptions and "activation_derivative_sups" in t.cites
     assert len(t.entries) >= 2 and all(lo > 0 for lo, hi in t.intervals)
     assert ("adam_step_lower" in t.cites) == (name == "MlpGeluAdam") and "smooth_shift_lower" in t.cites

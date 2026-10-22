@@ -1,4 +1,17 @@
 # Done
+- **P0.3 smooth-shift Adam expectation (2026-10-22).** `shift_adam_expectation` integrates the pointwise Adam Taylor
+  bound on the independent Gaussian product law and uses `E|F'| >= E[F'^2] / B`; monotone shift and non-vacuity remain open.
+
+- **P0.3 smooth-shift SGD expectation (2026-10-22).** `shift_sgd_expectation` integrates the pointwise SGD Taylor
+  bound on the independent Gaussian product law, proves every term integrable, factorises both moments, and substitutes
+  the exact second and absolute-third Gaussian moments; Adam, monotone shift, and non-vacuity remain open.
+
+- **P0.3 smooth-shift Gaussian moments (2026-10-22).** `shift_gaussian_moments` proves
+  `E[u²] = τ²` and `E[|u|³] = 2 sqrt(2/π) τ³` for `u ~ N(0, τ²)` and `τ > 0`; product-law integration remains open.
+
+- **P0.3 executed smooth-shift hypotheses (2026-10-22).** `shift_activation_lipschitz` records that the executed tanh,
+  sigmoid, SiLU, and exact GELU satisfy the derivative and Lipschitz hypotheses of the pointwise Taylor lemmas. The
+  Gaussian expectation inequalities and their non-vacuity remain open.
 - **P0.10.10 concrete CompleteP comparison (2026-10-22).** Checked concrete-shape traces compare α = ½ and α = 1
   coefficients with fixed $d_\text{head}=64$, growing head count, FFN width $4N$, and executable $L^{-\alpha}$
   residual factors; lowering the width-varying per-head ALiBi table remains open.
@@ -821,3 +834,8 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **P0.8.1 partial (2026-10-09): rule-model coverage batch.** Modelled depth_push, depth_read and mix, with differential and mutation tests; fixed depth-read's per-use rank resolution.
 
 - **Finite-horizon trained Adam bounds** (2026-10-15): trained-stack matrix and gain paths and trained-attention entry bounds use the finite-horizon Cauchy–Schwarz maximum for `0 ≤ β₁ < 1` and `0 < β₂ < 1`.
+- **P0.3 shift expectation groundwork (2026-10-22):** proved the bounded-derivative moment inequality
+  `E|F'| >= E[F'^2] / B` needed by the Adam product-law argument; at that stage E3--E5 remained open.
+
+
+- **P0.3 shift expectations (2026-10-22):** proved the pointwise and product-Gaussian monotone Adam bounds and concrete positive witnesses for the SGD, smooth Adam, and monotone Adam bounds; coefficient certificates now cite the proved claims.
