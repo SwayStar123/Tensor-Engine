@@ -189,7 +189,9 @@ class Route(Primitive):
         if ties:
             model.issue(f"{op.output.name}: the selection ties in every kept order at {ties} positions (broken by "
                         "member index)")
-        selected = tape.linear_map(scores, lambda a: a * keep, scores.axes)
+        selected = tape.linear_map(scores, lambda a: a * keep, scores.axes,
+                                   forward_map=tape.identity_action(scores.axes, scores.axes),
+                                    transpose_map=tape.identity_action(scores.axes, scores.axes))
         if op.attrs["normalize"]:
             weights = tape.smooth(lambda a: a / a.sum(-1, keepdim=True), [selected], [0], scores.axes)
         else:

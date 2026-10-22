@@ -86,7 +86,9 @@ class PositionMean(Primitive):
     def limit(self, op, model, xs, layer, name):
         if not op.attrs["keepdim"]:
             raise NotImplementedError(f"{name}: position_mean keepdim=False TP layout is not supported")
-        return model.tape.linear_map(xs[0], model.fn(op), model.act_axes(op.output.dims), name)
+        return model.tape.linear_map(xs[0], model.fn(op), model.act_axes(op.output.dims), name,
+                                     forward_map=model.tape.identity_action(xs[0].axes, model.act_axes(op.output.dims)),
+                                     transpose_map=model.tape.identity_action(model.act_axes(op.output.dims), xs[0].axes))
 
     def limit_fluctuation(self, op, model, layer, exponent, coef):
         raise NotImplementedError(

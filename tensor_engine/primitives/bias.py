@@ -137,7 +137,9 @@ class Bias(Primitive):
             expected = model.shape.size(model.graph, op.attrs["bias_dims"][0].name)
             lo, hi = self._slice_bounds(op, size, expected)
             parameter = model.tape.linear_map(parameter, lambda value: value[lo:hi],
-                                              (op.attrs["bias_dims"][0],), f"{name}.parameter_slice")
+                                              (op.attrs["bias_dims"][0],), f"{name}.parameter_slice",
+                                              forward_map=model.tape.identity_action(parameter.axes, (op.attrs["bias_dims"][0],)),
+                                              transpose_map=model.tape.identity_action((op.attrs["bias_dims"][0],), parameter.axes))
         return model.tape.add(xs[0], parameter, name)
 
     def limit_fluctuation(self, op, model, layer, exponent, coef):
