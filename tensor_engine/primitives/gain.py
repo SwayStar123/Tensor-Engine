@@ -44,7 +44,7 @@ class Gain(Primitive):
     def capture_law(self, op, laws, scales):
         return laws[0]
 
-    def parameter_scaled_inputs(self, op):
+    def parameter_multiplied_inputs(self, op):
         return (0,)
 
     # ----- theory --------------------------------------------------------------------------------------------------

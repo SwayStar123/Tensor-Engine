@@ -702,3 +702,32 @@ def test_stream_axes_are_told_from_other_axes_but_other_axes_are_not_told_apart(
     assert heads["from_width"].role_key[2] == "fan_in:s^1"
     assert heads["from_slots"].role_key[2] == "fan_in:o^1"
     assert heads["from_slots"].role_key == experts["from_slots"].role_key
+
+
+class _InnerNorm(nn.Module):
+    """``x + b(norm(a(x)))``, a q_norm-style norm between two projections, with or without its learned weight."""
+
+    def __init__(self, width, affine=True, trainable=True):
+        super().__init__()
+        self.tokens, self.norm = nn.Embedding(32, width), nn.RMSNorm(width, elementwise_affine=affine)
+        self.a, self.b = nn.Linear(width, width, bias=False), nn.Linear(width, width, bias=False)
+        self.head = nn.Linear(width, 32, bias=False)
+        if affine:
+            self.norm.weight.requires_grad = trainable
+
+    def forward(self, idx):
+        x = self.tokens(idx)
+        return self.head(x + self.b(self.norm(self.a(x))))
+
+
+def _inner_norm_roles(**kwargs):
+    model = trace(lambda width: _InnerNorm(width, **kwargs), lambda m: (torch.randint(0, 32, (2, 4)),), None,
+                  {"idx": "BT"}, axes={"width": (16, 32)})
+    return parameter_roles(model.graph)
+
+
+def test_a_norms_learned_weight_is_a_gate_like_a_gain_and_a_bare_or_frozen_norm_is_not():
+    assert _inner_norm_roles()["a.weight"].gates == ("norm.weight",)
+    assert _inner_norm_roles()["norm.weight"].gates == ()
+    assert _inner_norm_roles(affine=False)["a.weight"].gates == ()
+    assert _inner_norm_roles(trainable=False)["a.weight"].gates == ()

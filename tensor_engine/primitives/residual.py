@@ -169,6 +169,9 @@ class Residual(Primitive):
     def parameter_scaled_inputs(self, op):
         return (1,) if _normalized(op) else ()
 
+    def parameter_multiplied_inputs(self, op):
+        return (1,) if op.param is not None else ()      # only a normalised residual has a parameter: its step
+
     def own_through(self, op, ins, fwd, scales, ctx):
         stream, branch = ins
         return mono_max([v for v in (stream, None if branch is None else branch + ctx.factor(op)) if v is not None])

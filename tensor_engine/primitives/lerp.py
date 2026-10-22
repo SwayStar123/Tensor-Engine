@@ -32,7 +32,7 @@ class Lerp(Primitive):
     def capture_law(self, op, laws, scales):
         return join_scaled(laws, [scales[t.name] for t in op.inputs])
 
-    def parameter_scaled_inputs(self, op):
+    def parameter_multiplied_inputs(self, op):
         return (0, 1)
 
     def capture_inputs(self, op, laws, scales):

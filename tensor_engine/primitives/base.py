@@ -250,19 +250,24 @@ class Primitive:
         return ()
 
     def parameter_scaled_inputs(self, op: Op) -> tuple[int, ...]:
-        """Inputs whose contribution is multiplied by this op's parameter (also the gate of the groups feeding them,
-        `roles`); default: none."""
+        """Inputs whose contribution is multiplied by this op's parameter in the solver's imposed-scale sense
+        (`solve`); default: none."""
+        return ()
+
+    def parameter_multiplied_inputs(self, op: Op) -> tuple[int, ...]:
+        """Inputs multiplied elementwise by this op's own trainable parameter (a gate of the groups feeding them,
+        `roles`); separate from `parameter_scaled_inputs`, which is the solver's imposed-scale meaning."""
         return ()
 
     def multiplicative_inputs(self, op: Op) -> tuple[tuple[int, int], ...]:
-        """Operand-index pairs ``(value, trainable_factor)``."""
+        """Operand-index pairs ``(value, trainable_factor)``: operand ``value`` is multiplied by operand ``factor``."""
         return ()
 
     def role_path(self, op: Op, input_index: int) -> str | None:
         """This operand's structural path contribution, or ``None`` when transparent."""
         variant = self.variant(op)
         # A variant-free unary op (linear, reshape, norm, gain), a sum or a concatenation adds no structure to the path
-        # (a parameter's multiplication of the path is a gate, `parameter_scaled_inputs`, not a path label).
+        # (a parameter's multiplication of the path is a gate, `parameter_multiplied_inputs`, not a path label).
         if (len(op.inputs) == 1 and variant is None) or self.sums_operands or self.joins_operands:
             return None
         label = f"{self.kind}[{input_index}]"

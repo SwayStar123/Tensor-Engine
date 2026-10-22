@@ -46,7 +46,8 @@ def blocks(graph: Graph) -> dict[str, Block]:
     out = {}
     for start in [op for op in graph.ops if of(op).stream_role == "start"]:
         name = start.output.name
-        residuals = [op for op in graph.ops if of(op).stream_role == "update" and graph.stream_of(op.output) is start.output]
+        residuals = [op for op in graph.ops
+                     if of(op).stream_role == "update" and graph.stream_of(op.output) is start.output]
         if not residuals:
             continue                    # a stream nothing updates has no repeated block
         first, last = graph.ops.index(start), graph.ops.index(residuals[-1])
@@ -70,10 +71,10 @@ def blocks(graph: Graph) -> dict[str, Block]:
 def depth_tied_streams(graph: Graph) -> list[str]:
     """The streams whose repeated block has the SAME weights at every layer: every parameter used in the block is shared
     across depth (`Graph.tie_depth`), and there is one. The layers' Jacobians then coincide, J_l = J, so what the blocks
-    propagate of an upstream change adds coherently (L J v, not sqrt(L) of independent contributions); one weight that is
-    independent per layer makes the cross terms <J_l v, J_l' v> vanish in expectation (claims.RESIDUAL_DEPTH_SUMS). A
-    parameter read outside the block is one copy read by every layer, so it is the same at every layer by construction
-    (not part of the block's ops)."""
+    propagate of an upstream change adds coherently (L J v, not sqrt(L) of independent contributions); one weight
+    that is independent per layer makes the cross terms <J_l v, J_l' v> vanish in expectation
+    (claims.RESIDUAL_DEPTH_SUMS). A parameter read outside the block is one copy read by every layer, so it is the same
+    at every layer by construction (not part of the block's ops)."""
     out = []
     for name, block in blocks(graph).items():
         params = {op.param.name for op in block.ops if op.param is not None}
@@ -83,8 +84,8 @@ def depth_tied_streams(graph: Graph) -> list[str]:
 
 
 def depth_tied_residuals(graph: Graph) -> list[str]:
-    """The output names of the residual ops of every depth-tied stream (`depth_tied_streams`): the ops that sum the layers'
-    branches, whose forward sum, propagated changes and tied weights' gradients are coherent over depth."""
+    """The output names of the residual ops of every depth-tied stream (`depth_tied_streams`): the ops that sum the
+    layers' branches, whose forward sum, propagated changes and tied weights' gradients are coherent over depth."""
     tied = depth_tied_streams(graph)
     return [op.output.name for name, block in blocks(graph).items() if name in tied for op in block.ops
             if of(op).stream_role == "update"]
@@ -139,9 +140,9 @@ def stream_tensors(graph: Graph) -> set[int]:
 
 def stream_sides(graph: Graph) -> dict[str, str]:
     """For each weight matrix, which of its vectors run along the residual stream: "in" (fan-in vectors)
-    for a weight that reads the stream, "out" (fan-out vectors) for one that writes it. The engine interprets nGPT embedding-axis normalization as normalising
-    these (the fan-in of W_q / W_up / the head, the fan-out of W_o / W_down / the input embedding), so
-    they are a per-row sphere's side.
+    for a weight that reads the stream, "out" (fan-out vectors) for one that writes it. The engine interprets nGPT
+    embedding-axis normalization as normalising these (the fan-in of W_q / W_up / the head, the fan-out of W_o /
+    W_down / the input embedding), so they are a per-row sphere's side.
 
     Read from the graph's structure, not from dim names (a traced d -> d weight has the same dim on both
     sides): a use reads the stream when its input is a stream tensor (`stream_tensors`) carried through
@@ -226,7 +227,7 @@ class _RoleStructure:
     def _reaching_terminals(self) -> set[int]:
         """ids of the tensors from which a stream write or a graph output is reachable (one reverse sweep)."""
         reaching = set(self.terminals)
-        for op in reversed(self.graph.ops):
+        for op in reversed(self.graph.ops):         # Graph appends an op after its inputs: topological order
             if id(op.output) in reaching:
                 reaching.update(id(value) for value in op.inputs)
         return reaching
@@ -322,7 +323,7 @@ class _RoleStructure:
                      for value, factor in of(op).multiplicative_inputs(op)]
             if op.param is not None and op.param.trainable:       # the op's own parameter multiplies these inputs
                 pairs += [(self.upstream_params(op.inputs[value], nearest=False), {op.param.name})
-                          for value in of(op).parameter_scaled_inputs(op)]
+                          for value in of(op).parameter_multiplied_inputs(op)]
             for values, factors in pairs:
                 for name in values:
                     gates[name] |= factors - {name}
@@ -338,9 +339,9 @@ def parameter_roles(graph: Graph) -> dict[str, ParamRole]:
     Scaling axes enter by exponent, a stream's axes apart from the others (`powers`), and outputs without index, so
     models match whatever their spelling; two non-stream axes (heads, experts) with equal exponents are not told apart.
     Gates: trainable groups feeding the factor operand of a multiplicative primitive (`multiplicative_inputs`), and
-    the trainable parameter of an op that scales its own inputs (`parameter_scaled_inputs`: a gain, a lerp weight),
-    for every group upstream of the scaled operand (nearest factor on each path) that reaches a stream write or
-    output. A frozen factor is no gate.
+    the trainable parameter of an op that scales its own inputs (`parameter_multiplied_inputs`: a norm weight, a
+    gain, a lerp weight, a normalised residual's step), for every group upstream of the scaled operand (nearest
+    factor on each path) that reaches a stream write or output. A frozen factor is no gate.
     """
     structure = _RoleStructure(graph)
     geometry = param_geometry(graph)
