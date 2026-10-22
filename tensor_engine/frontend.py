@@ -1332,7 +1332,7 @@ class _Builder:
         while name in self.g.dims:
             i += 1
             name = f"{stem}_{i}"
-        d = self.g.dim(name, **exps)
+        d = self.g.dim(name, base_size=sizes[0], **exps)
         self.dims[sizes] = d
         self.traced.base_sizes[name] = sizes[0]
         return d

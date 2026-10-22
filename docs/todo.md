@@ -651,7 +651,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        irregular fixed masks lack a derivable visible-count law; general finite additive biases lack a fixed-table
        score rule and execution. Any attention mask (or `is_causal`) combined with MultiheadAttention appended
        key/value positions needs rectangular / padded mask semantics.
-    4. **Rules as data and single-toggle provenance: done.** See `docs/done.md`.
+    4. **Rules as data, per-parameter exposure and single-toggle provenance: done.** See `docs/done.md`.
     5. **Library hygiene.** Public API, lazy imports, README examples, inline API docs, and the non-uploading package
        check are done (`docs/done.md`). Open: an authorized versioned PyPI release, which needs a license and absolute
        README links.

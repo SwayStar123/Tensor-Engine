@@ -4,6 +4,8 @@ Results the engine and its validation produced beyond reproducing published rule
 index of the dated entries. **The full entries are in [`findings_log.md`](findings_log.md)**, newest first and kept
 verbatim. When code, docs or todo items cite "findings <date> '<title>'", that title is listed in the index below.
 
+- [Routed exposure changes each parameter's SDE moment clock](findings_log.md#2026-10-22--routed-exposure-changes-each-parameters-sde-moment-clock)
+
 - [Smooth-map VJPs explicitly reject windows requiring degree above eight](findings_log.md#2026-10-22--smooth-map-vjps-explicitly-reject-windows-requiring-degree-above-eight)
 
 - [QK-Clip decomposes paired contracted concatenations](findings_log.md#2026-10-22--qk-clip-decomposes-paired-contracted-concatenations)
@@ -288,7 +290,8 @@ before they are relied on.
     proved, and its classification by statement evidence is generous.
   - **Noise scale (SGD):** McCandlish's quadratic-model result is a claim;
     `sde.regime` derives the noise / signal
-    regime from it. A metric-weighted B_noise for Adam is an unproved extension.
+    regime from it. Per-parameter moment clocks use graph-derived exposure (dense 1, balanced routed $k/N$), including
+    its exact reference constant in numeric certificates. A metric-weighted B_noise for Adam is an unproved extension.
   - **Weight decay:** one equilibrium-radius principle gives the batch / duration wd and the sphere's no-wd. The
     default reading "update" reproduces lr·wd by arithmetic; only "init" carries the principle, and the GPU
     wd-transfer test (open) validates a prediction, not a constant. With momentum the equilibrium radius² is

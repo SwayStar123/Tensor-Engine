@@ -260,10 +260,10 @@ def test_data_dependent_weighting_does_not_preserve_a_diffuse_law():
     assert independent_pool.mean().abs() < 0.03
 
     g = Graph()
-    experts, d = g.dim("experts"), g.dim("d", width=1)
+    experts, d = g.dim("experts", base_size=1), g.dim("d", width=1)
     scores = g.input("scores", experts, encoding="dense")
     members = g.input("members", (experts, d), encoding="dense")
-    routed_tensor = g.route(scores, members, experts, Mono(), "routed")
+    routed_tensor = g.route(scores, members, experts, Mono(), "routed", top_base_size=1)
     values_tensor = g.input("values", d, encoding="dense")
     pooled_tensor = g.pool(values_tensor, values_tensor, g.dim("block"), "pooled", bias=False)
     routed_read = g.linear(routed_tensor, d, "route_read")
@@ -625,11 +625,11 @@ def test_stream_premises_come_only_from_co_leading_writes():
     """A conditional subleading write does not make the carried stream conditional."""
     for scale, expected in ((Mono.of(width=-1), ()), (Mono(), (JOINT_CAPTURE_INDEPENDENCE,))):
         g = Graph()
-        experts, width = g.dim("experts"), g.dim("width", width=1)
+        experts, width = g.dim("experts", base_size=1), g.dim("width", width=1)
         stream = g.stream(g.input("x", width, encoding="dense"), "stream", depth=Mono.of(depth=1))
         routed = g.route(g.input("scores", experts, encoding="dense"),
                          g.input("members", (experts, width), encoding="dense"),
-                         experts, Mono(), "routed")
+                         experts, Mono(), "routed", top_base_size=1)
         g.loss(g.residual(stream, routed, "write", scale=scale))
         stated = {}
         laws = input_laws(g, {name: Mono() for name in g.tensors},
@@ -642,12 +642,12 @@ def test_parameter_premises_come_only_from_co_leading_uses():
     """A width-suppressed conditional use does not make a shared parameter's law conditional."""
     for scale, expected in ((Mono.of(width=-1), ()), (Mono(), (JOINT_CAPTURE_INDEPENDENCE,))):
         g = Graph()
-        experts, width = g.dim("experts"), g.dim("width", width=1)
+        experts, width = g.dim("experts", base_size=1), g.dim("width", width=1)
         x = g.input("x", width, encoding="dense")
         direct = g.linear(x, width, "W")
         routed = g.route(g.input("scores", experts, encoding="dense"),
                          g.input("members", (experts, width), encoding="dense"),
-                         experts, Mono(), "routed")
+                         experts, Mono(), "routed", top_base_size=1)
         routed = g.scale(routed, scale, "small_routed")
         conditional = g.linear(routed, width, "W_routed", shared="W")
         g.loss(g.add(direct, conditional, "loss"))

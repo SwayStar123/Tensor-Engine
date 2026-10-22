@@ -126,10 +126,11 @@ def test_a_componentwise_max_is_exact_only_on_the_axes():
 
 def _routing() -> Graph:
     g = Graph()
-    experts, d = g.dim("experts"), g.dim("fixed")
+    experts, d = g.dim("experts", base_size=1), g.dim("fixed")
     x = g.input("x", experts)
     scores = g.add(g.scale(x, -N, "small_width"), g.scale(x, -L, "small_depth"), "scores")
-    g.loss(g.route(g.bias(scores, "b"), g.input("values", (experts, d)), experts, ONE, "routed"))
+    g.loss(g.route(g.bias(scores, "b"), g.input("values", (experts, d)), experts, ONE, "routed",
+                   top_base_size=1))
     return g
 
 
@@ -211,7 +212,7 @@ def test_a_divisor_with_an_exact_scale_is_read_exactly():
 def _routed_block(score_scale: Mono) -> Graph:
     g = Graph()
     vocab, d, ff = g.dim("vocab"), g.dim("d_model", width=1), g.dim("ff", width=1)
-    experts, topk = g.dim("experts"), g.dim("topk")
+    experts, topk = g.dim("experts", base_size=1), g.dim("topk", base_size=1)
     h = g.linear(g.input("tokens", vocab), d, "embed")
     x = g.norm(h, "ln")
     s = g.scale(g.act(g.linear(x, experts, "W_router"), "sigmoid", "gate"), score_scale, "scores")

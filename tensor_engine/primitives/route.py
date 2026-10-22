@@ -29,6 +29,7 @@ backward sum over the members reads.
 from __future__ import annotations
 
 import math
+from fractions import Fraction
 
 from .. import provenance, rules
 from ..assumptions import Coherence, GradientScale, JOINT_CAPTURE_INDEPENDENCE, JointLaw, Stated
@@ -36,6 +37,7 @@ from ..capture import Law, averaged
 from ..claims import (ROUTE_BACKWARD_VALUES, ROUTE_FORWARD, ROUTE_NORMALIZER, ROUTE_WEIGHT_CHANGE, SPARSE_RMS)
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Dim, Graph, Tensor
+from ..sde import Exposure
 from .base import Primitive
 
 SPREAD_ROUTING = Stated(
@@ -84,7 +86,7 @@ class Route(Primitive):
     @staticmethod
     def route(graph: Graph, scores: Tensor, values: Tensor, over: Dim, top: Dim | Mono, name: str,
               normalize: bool = True, scale: Mono | None = ONE, base_scale: float = 1.0,
-              free_axes: tuple[str, ...] | None = None) -> Tensor:
+              free_axes: tuple[str, ...] | None = None, top_base_size: int | None = None) -> Tensor:
         """Top-k routing: c sum over the ``top`` members of ``over`` with the largest scores of w_e values_e.
 
         ``top``: the number k of selected members, a `Dim` (its size at the shape is the executed k; e.g.
@@ -99,10 +101,28 @@ class Route(Primitive):
         k = top.size if isinstance(top, Dim) else top
         if not k.le(over.size):
             raise ValueError(f"route {name}: k = {k} may outgrow the group {over} = {over.size}")
-        mark_active(values, over, k)
-        mark_active(scores, over, k)
+        if top_dim is None:
+            if isinstance(top_base_size, bool) or not isinstance(top_base_size, int) or top_base_size <= 0:
+                raise ValueError(f"route {name}: top_base_size must be a positive integer when top is a Mono, "
+                                 f"got {top_base_size!r}")
+            support_base = top_base_size
+        else:
+            if top_base_size is not None:
+                raise ValueError(f"route {name}: top_base_size is derived from the top Dim")
+            support_base = top_dim.base_size
+        missing = [dim.name for dim in (over, top_dim) if dim is not None and dim.base_size is None]
+        if over.base_size is None or support_base is None:
+            if over.base_size is None and over.name not in missing:
+                missing.append(over.name)
+            raise ValueError(f"route {name}: exact reference size is required for dimensions {', '.join(missing)}")
+        if support_base > over.base_size:
+            raise ValueError(f"route {name}: reference k = {support_base} exceeds {over} = {over.base_size}")
+        exposure = Exposure(k - over.size, Fraction(support_base, over.base_size))
+        mark_active(values, over, k, exposure)
+        mark_active(scores, over, k, exposure)
         return graph._op(Route.kind, (scores, values), values.dims[1:], name, top=k, top_dim=top_dim,
-                         normalize=normalize, factor=scale, base_scale=base_scale, free_axes=free_axes)
+                         normalize=normalize, factor=scale, base_scale=base_scale, free_axes=free_axes,
+                         over=over.size)
 
     def capture_law(self, op, laws, scales):
         if scales.assumptions.capture_joint_law is JointLaw.UNKNOWN:
@@ -139,7 +159,8 @@ class Route(Primitive):
         return [t + ctx.factor(op) for t in rules._product_delta(weight, dweight, xs[1], dvalue, gain)]
 
     def backward(self, op, xs, g, p, factor, a):
-        top, over = op.attrs["top"], op.inputs[0].size
+        top = op.attrs["top"]
+        over = op.attrs["over"]
         weight, normaliser = self.weights(op, xs[0])
         d_values = ROUTE_BACKWARD_VALUES.exponent(scale=factor, weight=weight, g=g, top=top, over=over)
         # c <g, v_e - u> / S summed over the value coordinates: aligned in training, else independent terms
@@ -246,7 +267,7 @@ class Route(Primitive):
 
 
 
-def mark_active(t: Tensor, over: Dim, k: Mono) -> None:
+def mark_active(t: Tensor, over: Dim, k: Mono, exposure: Exposure) -> None:
     """Mark the ops upstream of ``t`` whose outputs carry ``over`` and that sum their output gradient over it in their
     backward (a matrix parameter: a broadcast `grouped` member sum, a linear map's fan-out) with ``support_over`` =
     over and ``support`` = k:
@@ -260,9 +281,13 @@ def mark_active(t: Tensor, over: Dim, k: Mono) -> None:
         seen.add(id(t))
         op = t.producer
         if op.param is not None and op.param.is_matrix:
-            if op.attrs.get("support_over", over) != over or op.attrs.get("support", k) != k:
+            if (op.attrs.get("support_over", over) != over or op.attrs.get("support", k) != k
+                    or op.attrs.get("exposure_scale", exposure.scale) != exposure.scale
+                    or op.attrs.get("exposure_constant", exposure.constant) != exposure.constant):
                 raise ValueError(f"{op.output.name} is routed twice with different supports")
             op.attrs["support_over"], op.attrs["support"] = over, k     # a Mono attr: `Graph.along` maps it
+            op.attrs["exposure_scale"] = exposure.scale
+            op.attrs["exposure_constant"] = exposure.constant
         stack.extend(op.inputs)
 
 
@@ -351,8 +376,8 @@ def moe_block(router: str = "sigmoid", shared_act: str = "silu", normalize: bool
     g = Graph()
     vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
     ff = g.dim("ff", width=1, granularity=-1)
-    experts = g.dim("experts", experts=1, granularity=1)
-    topk = g.dim("topk", granularity=1)
+    experts = g.dim("experts", base_size=1, experts=1, granularity=1)
+    topk = g.dim("topk", base_size=1, granularity=1)
     shared_ff = g.dim("shared_ff", width=1)
     h = g.linear(g.input("tokens", vocab), d, "embed")
     x = g.norm(h, "ln")

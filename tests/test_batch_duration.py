@@ -1,9 +1,11 @@
 """Two-moment batch/duration rule."""
 
+from fractions import Fraction
+
 import pytest
 import torch
 
-from tensor_engine import (ADAM, LION, MUON, EngineOptimizer, Mono, NO_JOINT_DRIFT_DIFFUSION_SCALING, Sphere,
+from tensor_engine import (ADAM, LION, MUON, EngineOptimizer, Exposure, Mono, NO_JOINT_DRIFT_DIFFUSION_SCALING, Sphere,
                            TrainingScale, derive_for, parameterize)
 from tensor_engine.calculus import Chain, Elementwise, Identity, MemoryClass, Orthogonal, TransformRuleData
 from tensor_engine.model_zoo.models import mlp
@@ -14,6 +16,40 @@ from tensor_engine.sde import (FORGETTING_CONDITION, HYBRID_LIMIT, ISO_HORIZON, 
 def ranged(A=Mono(), sigma=Mono(), **kwargs):
     return TrainingScale(A, sigma, axis_ranges=(("batch", 16, 64), ("tokens", 4096, 16384)),
                          mean_noise_ratio=1, **kwargs)
+
+
+def test_schedule_uses_parameter_exposure_scaling():
+    exposure = Exposure(Mono.of(experts=-1), Fraction(1, 4))
+    scale = TrainingScale(Mono.of(tokens=-1),
+                          axis_ranges=(("batch", 16, 64), ("tokens", 4096, 16384), ("experts", 1, 4)),
+                          mean_noise_ratio=1)
+    result = schedule(Elementwise(), scale, exposure=exposure)
+    assert result.exposure == exposure
+    assert result.eps == Mono.of(batch="-1/2", experts="1/2")
+
+
+def test_fixed_offset_certificate_uses_exposure_scale_and_constant():
+    transform = Identity(memory_class="fixed")
+    exposure = Exposure(Mono.of(experts=-1), Fraction(1, 2))
+    ranged_experts = TrainingScale(
+        axis_ranges=(("batch", 100, 100), ("tokens", 100, 100), ("experts", 1, 100)),
+        rho3=1, eps_bias=0.3, mean_noise_ratio=0.001, stationary_response="centred")
+    base_experts = TrainingScale(
+        axis_ranges=(("batch", 100, 100), ("tokens", 100, 100), ("experts", 1, 1)),
+        rho3=1, eps_bias=0.3, mean_noise_ratio=0.001, stationary_response="centred")
+
+    assert schedule(transform, base_experts, betas=(0.9, 0.99),
+                    exposure=exposure).offset_certificate_status.value == "passed"
+    assert schedule(transform, ranged_experts, betas=(0.9, 0.99),
+                    exposure=exposure).offset_certificate_status.value == "failed"
+
+    constant_threshold = TrainingScale(
+        axis_ranges=ranged_experts.axis_ranges, rho3=1, eps_bias=0.7,
+        mean_noise_ratio=0.001, stationary_response="centred")
+    assert schedule(transform, constant_threshold, betas=(0.9, 0.99),
+                    exposure=Exposure(Mono.of(experts=-1), Fraction(1))).offset_certificate_status.value == "passed"
+    assert schedule(transform, constant_threshold, betas=(0.9, 0.99),
+                    exposure=exposure).offset_certificate_status.value == "failed"
 
 
 @pytest.mark.parametrize("scale, expected", [

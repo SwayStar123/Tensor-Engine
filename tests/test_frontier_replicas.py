@@ -4,18 +4,21 @@ along width, depth and experts and derive with no issues under every optimizer, 
 
 """
 import functools
+from fractions import Fraction
 
 import pytest
 import torch
 import torch.nn.functional as torch_f
 
-from tensor_engine import Mono, derive_for
+from tensor_engine import ADAM, Exposure, Mono, TrainingScale, derive_for, export_rules
 from tensor_engine.exponents import ray_label
 from tensor_engine import torch_ops
 from tensor_engine.frontend import trace
 from tensor_engine.geometry import PRESETS
 from tensor_engine.parameterize import parameterize
 from tensor_engine.primitives import of
+from tensor_engine.sde import parameter_exposures, schedule
+from tensor_engine.model_zoo.torch_models import Llama
 
 from experiments.frontier_rules import OPTIMIZERS
 from experiments.models.frontier import REPLICAS
@@ -39,6 +42,59 @@ def rules(model, optimizer):
     d = derive_for(traced(model).graph, opt)
     gauge = PRESETS["hyperp"].gauge if optimizer == "hyperp" else PRESETS["mup"].gauge
     return d, parameterize(d, opt, gauge)
+
+
+def test_dense_llama_rules_have_unit_data_exposure():
+    traced_llama = trace(Llama, lambda model: (torch.randint(0, 64, (2, 32)),), (32, 64), {"idx": "BT"})
+    rendered = parameterize(derive_for(traced_llama.graph, ADAM), ADAM)
+    for name, rule in rendered.items():
+        assert rule.exposure == Exposure(), name
+
+
+def test_deepseek_v41_rules_export_the_clock_data_exposure():
+    derivation = rules("deepseek_v41", "adam")[0]
+    training = TrainingScale(axis_ranges=(("batch", 1, 1), ("tokens", 1, 1), ("experts", 1, 4)),
+                             mean_noise_ratio=0.5)
+    exposures = parameter_exposures(derivation.graph)
+    rendered = parameterize(derivation, ADAM, training=training)
+    clock_exposure = {
+        name: schedule(ADAM.rule_data_for(result.param, result.geometry), training,
+                       exposure=exposures[name]).exposure
+        for name, result in derivation.params.items()
+    }
+    for name, rule in rendered.items():
+        assert rule.exposure == clock_exposure[name], name
+    routed = Exposure(Mono.of(experts=-1), Fraction(1, 2))
+    for name in ("enc.0.moe.body.w_gate", "enc.0.moe.body.w_up", "enc.0.moe.body.w_down",
+                 "dec.0.moe.body.w_gate", "dec.0.moe.body.w_up", "dec.0.moe.body.w_down"):
+        assert rendered[name].exposure == routed, name
+    for name in ("enc.0.moe.body.shared_gate.weight", "enc.0.moe.body.shared_up.weight",
+                 "enc.0.moe.body.shared_down.weight", "dec.0.moe.body.shared_gate.weight",
+                 "dec.0.moe.body.shared_up.weight", "dec.0.moe.body.shared_down.weight"):
+        assert rendered[name].exposure == Exposure(), name
+
+
+def test_deepseek_v41_topk_changes_the_exported_exposure_constant():
+    def build(width, depth, experts, granularity):
+        model = deepseek.DeepSeekV41(width, depth, experts, granularity)
+        for module in model.modules():
+            if isinstance(module, deepseek.MoE):
+                module.k = granularity
+        return model
+
+    replica = REPLICAS["deepseek_v41"]
+    top_one = trace(build, lambda model: (torch.randint(0, 256, (2, replica.seq)),), None, {"idx": "BT"},
+                    axes=replica.trace_axes)
+    derivation = derive_for(top_one.graph, ADAM)
+    rendered = parameterize(derivation, ADAM)
+    data = export_rules(derivation, rendered, optimizer=ADAM, base_sizes=top_one.bases)
+    name = "enc.0.moe.body.w_gate"
+    assert rendered[name].exposure == Exposure(Mono.of(experts=-1), Fraction(1, 4))
+    assert data["parameters"][name]["exposure"] == {
+        "scale": {"kind": "mono", "exponents": {"experts": "-1"}},
+        "constant": {"numerator": 1, "denominator": 4},
+    }
+    assert rules("deepseek_v41", "adam")[1][name].exposure.constant == Fraction(1, 2)
 
 
 @pytest.mark.parametrize("model", sorted(set(REPLICAS) - {"kimi_kda"}))
