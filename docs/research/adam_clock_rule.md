@@ -351,8 +351,20 @@ retraction terms remain undetermined where that response is not stated.
 Raw source `external/2026-10-15e:staged/results/qC_batch_duration_theory.txt`, section 3. The engine matches Adam's
 `lr = c h b/a`, `eps = e b`, fixed-memory normaliser `sqrt(h)`, horizon-memory normaliser `h`, and decoupled decay
 `lambda ~ h/lr`; Lion needs joint, not marginal, covariance data and therefore remains underived.
-Not implemented: sub-horizon memory (`delta -> 0`, `h/delta -> 0`, `lr ~ sqrt(h delta)`), longer-than-horizon memory,
-and gradient-coupled L2 decay.
+**Verified here (2026-10-22): declared clocks.** Let $\delta=1-\beta$ and let $r$ be the parameter scale. A
+nonstandard clock is not itself a response law: the engine requires the mean response $m$ and integrated covariance
+$\Gamma$, checks $2m-\Gamma=h$, and derives the coefficients from that law. For a degree-zero post-filter normaliser
+with $h/\delta\to0$, the conditional laws $m=(h-\delta)/2$ and $\Gamma=-\delta$ give
+$\eta\sim\sqrt{h\delta}$ and $\lambda\sim\sqrt{h/\delta}$. This is not Adam's general law: an Adam denominator driven
+by raw-gradient RMS has a correlation-time cancellation, so the three rows above and $\epsilon\sim b$ remain unchanged
+while its beta clock is $\delta$. The exponent arithmetic is checked in `tests/test_batch_duration.py`; the response
+and homogenisation hypotheses remain external and unverified.
+
+For longer-than-horizon memory, $\delta/h\to0$, zero-initialised bias-corrected moments are nearly uniform averages
+over the run and conditionally give the same $\eta=h b/a$, $\epsilon=b$, and $\lambda=a/b$ laws, with beta clock
+$\delta$. Inherited or uncorrected state has a different law, so the engine requires an explicit response and
+covariance rather than extrapolating. Gradient-coupled L2 enters the transform as $g+\lambda_c\theta$ and therefore
+has the distinct law $\lambda_c=a/r$; it is not the external AdamW product decay.
 
 ## The 0.36 duration exponent: third follow-up (external, gpt-pro 2026-10-15, unverified)
 Raw text `external/2026-10-15c:staged/results/q6_duration_exponent.txt` (hypotheses and discriminating measurements
@@ -376,11 +388,15 @@ zero at the origin. It does not identify the Gaussian expression with a probabil
 
 **Algebraic consequence.** Conditional on $m=(1-\kappa)/2$ and $g=-\kappa$,
 `post_filter_joint_clock_algebra_identity_holds` substitutes these values into
-$\eta+m-1=0$ and $2\eta+g-1=0$. It gives $\eta=(1+\kappa)/2$, coupled-decay exponent
-$(1-\kappa)/2$. It makes no claim about decoupled decay. A result there would need to analyse the product of
-$\theta^+=(1-c h^{d_d}\rho)\theta$ over $D=B/h$ updates under explicit assumptions on $c$ and the schedule mass;
-that limit theorem remains open. More generally,
+$\eta+m-1=0$ and $2\eta+g-1=0$. It gives $\eta=(1+\kappa)/2$ and external-decay coefficient exponent
+$(1-\kappa)/2$. More generally,
 `post_filter_response_exponent_algebra_identity_holds` proves the same matching arithmetic from $2m-g=1$.
+
+**Verified product limit (2026-10-22).** For positive $c$, exposures $x_{n,k}=c a_{n,k}$ satisfying
+$0\leq x_{n,k}<1$, $\max_k x_{n,k}\to0$, and mass $L_n=\sum_kx_{n,k}$, the bounds on
+$\log(1-x)$ give $\log\prod_k(1-x_{n,k})/(-L_n)\to1$. Thus log-shrinkage mass tending to zero gives retention
+$1$, mass tending to $L\in(0,\infty)$ gives $e^{-L}\in(0,1)$, and divergent mass gives retention $0$. Positivity
+and vanishing maximum exposure are essential; schedule mass alone does not determine the product without them.
 
 **Conjecture.** An executed nonlinear degree-zero post-filter normaliser has the response exponents above. The
 fast-mixing diffusion for $\kappa<1$, integrated-OU endpoint for $\kappa=1$, sufficient offset and skew

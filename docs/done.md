@@ -1,4 +1,9 @@
 # Done
+- **P0.10.6 memory and decay laws (2026-10-22).** The general schedule accepts declared per-moment clocks and
+  response/covariance laws, checks their joint matching, and reports conditional sub- and longer-than-horizon
+  coefficients without a regime switch. Gradient-coupled L2 follows the force-over-parameter scale; the external
+  product-decay limit has explicit positivity, maximum-exposure and schedule-mass hypotheses.
+
 - **P0.5 mHC executed Sinkhorn bounds (2026-10-15, PR #22).** The engine carries simultaneous-axis Sinkhorn copy
   symmetry, derives and exports its inverse-composed-depth epsilon, and uses either that exponent or the
   width-constant positive-epsilon exponent in fixed-size copy propagation while rejecting conflicting consumers. Lean

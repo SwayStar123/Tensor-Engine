@@ -1,11 +1,14 @@
 """Two-moment batch/duration rule."""
 
+from fractions import Fraction
+
 import pytest
 import torch
 
 from tensor_engine import (ADAM, LION, MUON, EngineOptimizer, Mono, NO_JOINT_DRIFT_DIFFUSION_SCALING, Sphere,
                            TrainingScale, derive_for, parameterize)
-from tensor_engine.calculus import Chain, Elementwise, Identity, MemoryClass, Orthogonal, TransformRuleData
+from tensor_engine.calculus import (Chain, Elementwise, Identity, MemoryClass, MemoryClocks, Orthogonal,
+                                    TransformRuleData)
 from tensor_engine.model_zoo.models import mlp
 from tensor_engine.sde import (FORGETTING_CONDITION, HYBRID_LIMIT, ISO_HORIZON, Undetermined,
                                momentum_filter_tau, schedule)
@@ -85,6 +88,64 @@ def test_memory_clocks_and_hybrid_all_regimes():
     assert (hybrid.one_minus_beta1, hybrid.one_minus_beta2) == (Mono(), h)
     assert HYBRID_LIMIT in hybrid.assumes
     assert (fixed.one_minus_beta1, fixed.one_minus_beta2) == (Mono(), Mono())
+
+
+def test_declared_sub_horizon_clock_uses_response_law_not_a_regime_switch():
+    h = Mono.of(batch=1, tokens=-1)
+    delta = h * Fraction(1, 2)
+    base = Elementwise()
+    data = TransformRuleData(base, MemoryClass.SLOW, base.output_homogeneity,
+                             base.damping_homogeneity, True, base.stationary_response_degree, True,
+                             MemoryClocks(delta, delta))
+    result = schedule(data, ranged(Mono.of(tokens="-1/2"),
+                                   stationary_mean_response=h * Fraction(1, 2),
+                                   integrated_covariance=Mono()))
+    assert result.lr == Mono.of(batch="1/2", tokens="-1/2")
+    assert result.eps == Mono.of(batch="-1/2")
+    assert result.weight_decay == Mono.of(batch="1/2", tokens="-1/2")
+    assert result.weight_decay_decoupled == h
+    assert result.one_minus_beta1 == delta
+    assert result.one_minus_beta2 == delta
+
+
+def test_declared_post_filter_response_derives_middle_memory_closed_form():
+    h = Mono.of(batch=1, tokens=-1)
+    delta = h * Fraction(1, 2)
+    mean_response = (h - delta) * Fraction(1, 2)
+    covariance = -delta
+    base = Identity()
+    data = TransformRuleData(base, MemoryClass.SLOW, (0, 0), None, False, 0, False,
+                             MemoryClocks(delta, delta))
+    result = schedule(data, ranged(stationary_mean_response=mean_response,
+                                   integrated_covariance=covariance))
+    assert result.lr == (h + delta) * Fraction(1, 2)
+    assert result.weight_decay == (h - delta) * Fraction(1, 2)
+    assert result.one_minus_beta1 == delta
+
+
+def test_longer_than_horizon_clock_is_conditional_on_declared_response():
+    h = Mono.of(batch=1, tokens=-1)
+    delta = h * 2
+    base = Elementwise()
+    data = TransformRuleData(base, MemoryClass.SLOW, base.output_homogeneity,
+                             base.damping_homogeneity, True, base.stationary_response_degree, True,
+                             MemoryClocks(delta, delta))
+    missing = schedule(data, ranged(Mono.of(tokens="-1/2")))
+    assert missing.one_minus_beta1 == delta
+    assert isinstance(missing.lr, Undetermined)
+    assert str(base) in missing.lr.reason
+    conditional = schedule(data, ranged(Mono.of(tokens="-1/2"),
+                                         stationary_mean_response=h * Fraction(1, 2),
+                                         integrated_covariance=Mono()))
+    assert conditional.lr == h * Fraction(1, 2)
+    assert conditional.weight_decay == h * Fraction(1, 2)
+    assert conditional.one_minus_beta2 == delta
+
+
+def test_gradient_coupled_l2_tracks_force_over_parameter_scale():
+    result = schedule(Elementwise(), ranged(Mono.of(tokens="-1/2")),
+                      parameter_scale=Mono.of(width="-1/2"))
+    assert result.weight_decay_gradient_coupled == Mono.of(tokens="-1/2", width="1/2")
 
 
 def test_fixed_response_sources():

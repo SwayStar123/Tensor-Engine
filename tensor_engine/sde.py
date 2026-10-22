@@ -6,7 +6,8 @@ import math
 from dataclasses import dataclass, field
 
 from .assumptions import Choice, Stated
-from .calculus import MemoryClass, Transform, TransformRuleData, transform_rule_data
+from .calculus import (MemoryClass, MemoryClocks, Transform, TransformRuleData, gradient_coupled_l2,
+                       transform_rule_data)
 from .claims import (ANYTIME_RULE, SDE_FIXED_INTEGRATED_COVARIANCE, SDE_FIXED_MATCHING,
                      SDE_FIXED_MEAN_RESPONSE, SDE_HORIZON_RESPONSE, SDE_MOMENT_CANDIDATE,
                      SDE_STEPS, SDE_TRANSFORM_RESPONSE)
@@ -31,6 +32,10 @@ ISO_HORIZON = Stated(
 FIXED_MEMORY_RESPONSE = Stated(
     "fixed-memory stationary response",
     "At each scale the transform has a stationary averaged response and integrated covariance under its fixed memory recurrence.",
+)
+DECLARED_RESPONSE = Stated(
+    "declared transform response",
+    "The stationary mean response and integrated covariance are stated for the declared memory clocks.",
 )
 SLOW_MEMORY_RESPONSE = Stated(
     "slow-memory OU limit",
@@ -180,6 +185,7 @@ class ScheduleExponents:
     eps: Mono | Undetermined | None
     weight_decay: Mono | Undetermined
     weight_decay_decoupled: Mono | Undetermined
+    weight_decay_gradient_coupled: Mono | Undetermined | None
     one_minus_beta1: Mono
     one_minus_beta2: Mono
     assumes: tuple[Stated, ...] = field(repr=False)
@@ -239,7 +245,8 @@ def _rule_data(transform: Transform | TransformRuleData) -> TransformRuleData:
 
 
 def schedule(transform: Transform | TransformRuleData, scale: TrainingScale = TrainingScale(), *,
-             betas: tuple[float, float] | None = None) -> ScheduleExponents:
+             betas: tuple[float, float] | None = None,
+             parameter_scale: Mono | None = None) -> ScheduleExponents:
     """Derive one schedule from declared response and memory data.
 
     A failed offset certificate is reported in ``offset_certificate_status`` but does not discard
@@ -247,6 +254,11 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale = Tr
     """
     data = _rule_data(transform)
     memory = data.memory_class
+    custom_clocks = data.memory_clocks is not None
+    clocks = data.memory_clocks or MemoryClocks(
+        H if memory is MemoryClass.SLOW else Mono(),
+        Mono() if memory is MemoryClass.FIXED else H,
+    )
     if memory is MemoryClass.HYBRID and not data.second_moment_normalised:
         raise ValueError(f"second_moment_normalised: transform {transform} has no running second moment")
     steps = SDE_STEPS.exponent(tokens=D, batch=B)[0]
@@ -258,6 +270,8 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale = Tr
     eps_response = scale.epsilon_response or EpsilonResponse.CO_SCALED
     if eps_response is EpsilonResponse.UNDETERMINED:
         moment_error = "J/sqrt(Gamma) response ratio is not fixed"
+    if custom_clocks and scale.stationary_mean_response is None and scale.integrated_covariance is None:
+        moment_error = f"transform {transform}: nonstandard memory clocks require a declared response and covariance"
     biased_drift = None
     explicitly_undetermined = (memory is MemoryClass.FIXED and
                                scale.stationary_response is StationaryResponse.UNDETERMINED)
@@ -276,11 +290,12 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale = Tr
 
     if moment_error:
         unknown = Undetermined(moment_error)
-        beta1 = H if memory is MemoryClass.SLOW else Mono()
-        beta2 = Mono() if memory is MemoryClass.FIXED else H
+        beta1, beta2 = clocks.first, clocks.second
         return ScheduleExponents(steps=steps, lr=unknown,
                                  eps=unknown if data.damping_homogeneity else None, weight_decay=unknown,
-                                 weight_decay_decoupled=unknown, one_minus_beta1=beta1, one_minus_beta2=beta2,
+                                 weight_decay_decoupled=unknown,
+                                 weight_decay_gradient_coupled=(unknown if parameter_scale is not None else None),
+                                 one_minus_beta1=beta1, one_minus_beta2=beta2,
                                  assumes=tuple(assumptions),
                                  response_source=("underived" if explicitly_undetermined
                                                   else "moment dominance"),
@@ -306,9 +321,10 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale = Tr
                                             first_contribution=damping[0] * filter_a,
                                             second_contribution=damping[1] * filter_b)[0])
 
-    if memory is MemoryClass.FIXED:
-        assumptions.append(FIXED_MEMORY_RESPONSE)
-        if scale.stationary_mean_response is not None or scale.integrated_covariance is not None:
+    declared_response = scale.stationary_mean_response is not None or scale.integrated_covariance is not None
+    if memory is MemoryClass.FIXED or declared_response:
+        assumptions.append(FIXED_MEMORY_RESPONSE if memory is MemoryClass.FIXED else DECLARED_RESPONSE)
+        if declared_response:
             response_source = "stated"
             m, gamma = scale.stationary_mean_response, scale.integrated_covariance
             assumptions.append(Stated(
@@ -348,22 +364,25 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale = Tr
             moment_error = NO_JOINT_DRIFT_DIFFUSION_SCALING
         lr = SDE_HORIZON_RESPONSE.exponent(horizon=H, response=m)[0] if not moment_error else Mono()
         decay = m if not moment_error else Mono()
-        beta1 = beta2 = Mono()
+        beta1, beta2 = clocks.first, clocks.second
     else:
         assumptions.append(SLOW_MEMORY_RESPONSE if memory is MemoryClass.SLOW else HYBRID_LIMIT)
         lr = SDE_HORIZON_RESPONSE.exponent(horizon=H, response=u)[0]
         decay = u
-        beta1 = H if memory is MemoryClass.SLOW else Mono()
-        beta2 = H
+        beta1, beta2 = clocks.first, clocks.second
     if moment_error:
         unknown = Undetermined(moment_error)
         lr = decay = unknown
         eps = unknown if damping is not None else None
         decoupled = unknown
+        coupled_l2 = unknown if parameter_scale is not None else None
     else:
         decoupled = H
+        coupled_l2 = (gradient_coupled_l2(scale.mean_gradient, parameter_scale)
+                      if parameter_scale is not None else None)
     return ScheduleExponents(steps=steps, lr=lr, eps=eps, weight_decay=decay,
-                             weight_decay_decoupled=decoupled, one_minus_beta1=beta1, one_minus_beta2=beta2,
+                             weight_decay_decoupled=decoupled, weight_decay_gradient_coupled=coupled_l2,
+                             one_minus_beta1=beta1, one_minus_beta2=beta2,
                              assumes=tuple(assumptions), response_source=response_source,
                              corrector_status=scale.corrector_status,
                              offset_certificate_status=offset_certificate_status, biased_drift=biased_drift,

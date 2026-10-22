@@ -159,6 +159,18 @@ class MemoryClass(Choice):
     FIXED = "fixed"
 
 
+@dataclass(frozen=True)
+class MemoryClocks:
+    """Exponents of the first- and second-moment update rates."""
+    first: Mono
+    second: Mono
+
+
+def gradient_coupled_l2(mean_gradient: Mono, parameter_scale: Mono) -> Mono:
+    """Scale of L2 added to the gradient: ``lambda * theta`` must track its mean force."""
+    return mean_gradient - parameter_scale
+
+
 def _composed_memory_class(owner: str, *parts) -> MemoryClass:
     """The common memory class of the components whose EMA state determines an update."""
     classes = tuple(dict.fromkeys(
@@ -217,6 +229,7 @@ class TransformRuleData:
     second_moment_normalised: bool
     stationary_response_degree: int | None
     entrywise: bool
+    memory_clocks: MemoryClocks | None = None
 
     def momentum_filter(self, betas):
         return self.transform.momentum_filter(betas)
@@ -227,7 +240,8 @@ class TransformRuleData:
 
 def transform_rule_data(transform: "Transform", *, memory_class=None, output_homogeneity=None,
                         damping_homogeneity=..., second_moment_normalised=None,
-                        normalised_after_filter: bool = False) -> TransformRuleData:
+                        normalised_after_filter: bool = False,
+                        memory_clocks: MemoryClocks | None = None) -> TransformRuleData:
     """Resolve the duration-rule declaration for an executed transform."""
     return TransformRuleData(
         transform=transform,
@@ -239,6 +253,7 @@ def transform_rule_data(transform: "Transform", *, memory_class=None, output_hom
                                   second_moment_normalised) and not normalised_after_filter,
         stationary_response_degree=(None if normalised_after_filter else transform.stationary_response_degree),
         entrywise=transform.entrywise and not normalised_after_filter,
+        memory_clocks=memory_clocks,
     )
 
 
