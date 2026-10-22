@@ -178,3 +178,13 @@ Setup [L:815-844, L:499-509]: simplified conv ResNet (width = channels at last s
 None. There is no matching note in `docs/research/` for this paper (the nearest, `completep.md`, concerns CompleteP and only cites Bordelon et al. as prior work), and `tests/references.py` does not record this paper's rules (a search of `tests/references.py` and `docs/research/*.md` for "depthwise" finds nothing).
 
 Cross-reference (not a discrepancy): the rule $\eta=\eta_0\gamma_0^2L^{2\alpha-1}N$ [L:1950] is an SGD rule; it does not conflict with CompleteP's Adam rule $\eta\propto L^{\alpha-1}$ (`completep.md`, Table 1).
+
+## Literal TeX excerpts
+
+Verbatim lines of the TeX source (runs of spaces collapsed, blank and rule lines omitted); `% [prefix:N]` is the source line number, not TeX. Cells are `&`-separated. `tests/references.py` points every sourced value here.
+
+`depthwise/arxiv_version.tex`:
+
+```tex
+\caption{In the framework of \Eqref{eq:res-model}, different choices of coefficients leads to standard parameterization (SP, PyTorch default \citep{paszke2019pytorch}), $\mu$P / Mean Field parameterization, and our $\mu$P$+ 1/\sqrt{L}$-residual branch scaling which transfers over width and depth.} % [L:453]
+```

@@ -10,24 +10,27 @@ from tests import references as ref
 
 
 _AXES = {
-    "width": (r"m_N", "N", r"\fanin", r"\fanout", r"\rho_d", "d", r"d_\text{input}", r"d_\mathrm{head}"),
-    "depth": (r"m_L", "L", r"\mathrm{depth}"),
+    "width": (r"m_N", "N", r"\fanin", r"\fanout", r"\rho_d", "d", r"d_\text{input}", r"d_{\mathrm{head}}"),
+    "depth": (r"m_L", "L", r"\textrm{depth}"),
     "batch": (r"m_B",),
     "tokens": (r"m_D",),
 }
 # Symbols known scale-free: the blue base values of CompleteP's Table 1 (its caption: additional tunable parameters).
 _SYMBOLS = {symbol: axis for axis, group in _AXES.items() for symbol in group}
-_SYMBOLS.update({rf"\{name}_\text{{base}}": None for name in ("sigma", "eta", "lambda", "epsilon")})
+_SYMBOLS.update({rf"\{name}_{{\text{{base}}}}": None for name in ("sigma", "eta", "lambda", "epsilon")})
 # Complete(d)P's macros (`docs/papers/complete_d_p.md`, [tab:7-13]); colour only.
 _MACROS = {
     r"\mNmone": "m_N^{-1}", r"\mNmtwo": "m_N^{-2}", r"\mNN": "m_N", r"\mLalphamone": r"m_L^{\alpha-1}",
     r"\mLmalpha": r"m_L^{-\alpha}", r"\mBB": "m_B", r"\mDD": "m_D",
 }
 _MACRO = re.compile("(?:" + "|".join(re.escape(m) for m in sorted(_MACROS, key=len, reverse=True)) + ")(?![A-Za-z])")
-# Notes beside a value that are not part of it: the SP value, the footnote marks, the colour names.
-_ANNOTATION = re.compile(r"\s*\((?:SP: [^()]*|same as SP|footnote [^()]*|green|gray|blue|red)\)")
 _NUMBER = re.compile(r"\d+(?:\.\d+)?")
-_IGNORED = {"$", "*", "--", r"\,", r"\cdot", r"\times", r"\!"}
+# Layout and colour commands: the tokens that style the next group, and those that take arguments of their own.
+_STYLE = {"$", "*", "--", r"\,", r"\cdot", r"\times", r"\!", r"\begingroup", r"\endgroup", r"\hl", r"\ll", r"\textbf"}
+_DISCARDED_GROUPS = {
+    r"\multirow": 2, r"\multicolumn": 2, r"\color": 1, r"\textcolor": 1, r"\textsuperscript": 1, r"\phantom": 1,
+    r"\rule": 2, r"\completepprevious": 1,
+}
 
 
 def _tokens(text, symbols):
@@ -73,17 +76,14 @@ def _scale(tokens, symbols):
     tokens, total, sign = list(tokens), Mono(), 1
     while tokens:
         token = tokens.pop(0)
-        if token in _IGNORED:
+        if token in _STYLE:
+            continue
+        if token in _DISCARDED_GROUPS:
+            for _ in range(_DISCARDED_GROUPS[token]):
+                _group(tokens)
             continue
         if token == "/":
             sign = -1
-            continue
-        if token == r"\multirow":  # {rows}{width}{content}
-            _group(tokens)
-            _group(tokens)
-            continue
-        if token == r"\completepprevious":  # a gray note on the value
-            _group(tokens)
             continue
         if token in (r"\frac", r"\nicefrac"):
             value = _scale(_group(tokens), symbols) - _scale(_group(tokens), symbols)
@@ -110,31 +110,61 @@ def _scale(tokens, symbols):
     return total
 
 
-def _cell(row, index):
-    """Column `index` of a markdown (`|`) or TeX (`&`) table row; a TeX comment is dropped."""
-    row = re.sub(r"\s*%.*$", "", row.strip())
-    row = re.sub(r"(?:\||\\\\)$", "", re.sub(r"^[|&]", "", row))
-    return re.split(r"(?<!\\)[|&]", row)[index]
+def _excerpt(root, source):
+    """The TeX lines `source.lines` anchors in its docs file, comments dropped and joined by spaces."""
+    prefix, _, span = source.lines.partition(":")
+    first, _, last = span.partition("-")
+    first, last = int(first), int(last or first)
+    rows = {}
+    for line in (root / source.file).read_text(encoding="utf-8").splitlines():
+        match = re.fullmatch(rf"(.*) % \[{re.escape(prefix)}:(\d+)\]", line)
+        if match:
+            number = int(match.group(2))
+            assert number not in rows, f"{source.file}: anchor {prefix}:{number} is not unique"
+            rows[number] = match.group(1)
+    assert {first, last} <= rows.keys(), f"{source.file}: no excerpt lines {source.lines}"
+    return " ".join(rows[number] for number in range(first, last + 1) if number in rows)
 
 
-def _parse_exponents(source):
-    """The exponents the source's value-bearing text states."""
-    text = source.quote if source.cell is None else _cell(source.quote, source.cell)
+def _cell(text, index):
+    """Column `index` of a TeX table row (`&`-separated, a trailing `\\\\` dropped)."""
+    text = re.sub(r"\\\\(?:\[[^\]]*\])?\s*$", "", re.sub(r"^\s*&", "", text))
+    return re.split(r"(?<!\\)&", text)[index]
+
+
+def _parse_exponents(source, root):
+    """The exponents the source's value-bearing excerpt states."""
+    text = _excerpt(root, source)
+    if source.cell is not None:
+        text = _cell(text, source.cell)
     if source.term is not None:
         if text.count(source.term) != 1:
             raise ValueError(f"term {source.term!r} is not unique in {text!r}")
         text = source.term
     symbols = {**_SYMBOLS, **dict(source.bind)}
-    text = _ANNOTATION.sub("", _MACRO.sub(lambda match: _MACROS[match.group()] + " ", text))
-    exponents = _scale(_tokens(text, symbols), symbols)
+    exponents = _scale(_tokens(_MACRO.sub(lambda match: _MACROS[match.group()] + " ", text), symbols), symbols)
     return exponents / 2 if source.variance else exponents
 
 
 ROOT = Path(__file__).resolve().parents[1]
+# The fields without a Source; moving a field in or out of this set must be a deliberate edit of both lists.
+EXPECTED_UNSOURCED = frozenset(
+    [("TP5_TABLE3", (role, "init_std")) for role in ("input", "bias")]
+    + [("MUON_SPECTRAL", (role, "muon_lr")) for role in ("input", "hidden", "output")]
+    + [("COMPLETE_D_P_TRANSFORMER", ("q_norm0", quantity)) for quantity in ("adam_lr", "adam_eps")]
+    + [("POWER_LINES_ADAMW", field) for field in ("timescale_tpp", "weight_decay_at_fixed_n_b_eta")]
+    + [(regime, "multiplier") for regime in ("MSSP_ROUTER_REGIME_I", "MSSP_ROUTER_REGIME_III")]
+    + [("DEPTH_COHERENCE_CLAIMS", (paper, kind))
+       for paper in ("COMPLETEP", "DEPTH_MUP", "BORDELON", "YAO_NFD") for kind in ("own", "prop")]
+    + [("DEPTH_COHERENCE_CLAIMS", ("COMPLETE_D_P", kind)) for kind in ("own", "prop", "multiplier")]
+    + [("ATTENTION_LOGIT_SCALE", "MULTIHEAD_LIMITS")]
+    + [("ATTENTION_LOGIT_SCALE_HEADS", paper) for paper in ("TP5", "DIT_MUP")]
+)
+SOURCED_FIELDS = 163  # the count docs/todo.md states
 
 
 def _check_coverage(records, evidence, unsourced):
-    """Every record field has a Source or a stated reason for none, and not both."""
+    """Every record field has a Source or a stated reason for none, and the unsourced ones are the expected set."""
     assert evidence.keys() <= records.keys() and unsourced.keys() <= records.keys()
     for name, claims in records.items():
         sourced, reasons = evidence.get(name, {}), unsourced.get(name, {})
@@ -142,58 +172,69 @@ def _check_coverage(records, evidence, unsourced):
         assert sourced.keys() | reasons.keys() == claims.keys(), f"{name}: fields neither sourced nor unsourced"
         assert all(isinstance(source, ref.Source) for source in sourced.values()), f"{name}: sourced field without a Source"
         assert all(isinstance(reason, str) and reason for reason in reasons.values()), f"{name}: empty reason"
+    assert {(name, field) for name, reasons in unsourced.items() for field in reasons} == EXPECTED_UNSOURCED, (
+        "the unsourced fields differ from EXPECTED_UNSOURCED")
+    assert sum(len(sources) for sources in evidence.values()) == SOURCED_FIELDS
 
 
 def _check_source(root, label, source, claim):
-    text = (root / source.file).read_text(encoding="utf-8")
-    assert text.count(source.quote) == 1, f"{label}: quote is not unique in {source.file}"
-    assert _parse_exponents(source) == claim, f"{label}: source value differs from the recorded claim"
+    assert _parse_exponents(source, root) == claim, f"{label}: source value differs from the recorded claim"
 
 
-def test_every_record_field_is_sourced_or_explicitly_unsourced():
+def test_every_record_field_is_sourced_or_expected_unsourced():
     _check_coverage(ref.PAPER_CLAIM_RECORDS, ref.PAPER_CLAIM_EVIDENCE, ref.UNSOURCED_PAPER_CLAIMS)
 
 
-def test_sourced_fields_quote_their_papers_and_match_the_records():
+def test_sourced_fields_match_their_tex_excerpts():
     for name, sources in ref.PAPER_CLAIM_EVIDENCE.items():
         for field, source in sources.items():
             _check_source(ROOT, f"{name}/{field}", source, ref.PAPER_CLAIM_RECORDS[name][field])
 
 
-def test_coverage_check_fails_when_sourced_fields_lose_their_evidence():
+def test_coverage_check_fails_when_a_sourced_field_loses_its_evidence():
     evidence = {name: dict(sources) for name, sources in ref.PAPER_CLAIM_EVIDENCE.items()}
-    field = next(iter(evidence["COMPLETE_D_P_SCHEDULE"]))
-    evidence["COMPLETE_D_P_SCHEDULE"][field] = None
+    unsourced = {name: dict(reasons) for name, reasons in ref.UNSOURCED_PAPER_CLAIMS.items()}
+    removed = evidence["COMPLETE_D_P_SCHEDULE"].pop("eps")
+    with pytest.raises(AssertionError, match="neither sourced nor unsourced"):
+        _check_coverage(ref.PAPER_CLAIM_RECORDS, evidence, unsourced)
+    unsourced["COMPLETE_D_P_SCHEDULE"] = {"eps": "not checked"}
+    with pytest.raises(AssertionError, match="differ from EXPECTED_UNSOURCED"):
+        _check_coverage(ref.PAPER_CLAIM_RECORDS, evidence, unsourced)
+    evidence["COMPLETE_D_P_SCHEDULE"]["eps"] = None
     with pytest.raises(AssertionError, match="without a Source"):
         _check_coverage(ref.PAPER_CLAIM_RECORDS, evidence, ref.UNSOURCED_PAPER_CLAIMS)
-    del evidence["COMPLETE_D_P_SCHEDULE"][field]
-    with pytest.raises(AssertionError, match="neither sourced nor unsourced"):
-        _check_coverage(ref.PAPER_CLAIM_RECORDS, evidence, ref.UNSOURCED_PAPER_CLAIMS)
-    with pytest.raises(AssertionError, match="neither sourced nor unsourced"):
-        _check_coverage(ref.PAPER_CLAIM_RECORDS, ref.PAPER_CLAIM_EVIDENCE, {})
+    evidence["COMPLETE_D_P_SCHEDULE"]["eps"] = removed
+    _check_coverage(ref.PAPER_CLAIM_RECORDS, evidence, ref.UNSOURCED_PAPER_CLAIMS)
 
 
-def test_source_check_detects_a_changed_source_value(tmp_path):
-    original = ref.PAPER_CLAIM_EVIDENCE["COMPLETE_D_P_SCHEDULE"]["eps"]
-    changed_quote = original.quote.replace(r"\frac{\mDD}{\mBB}", r"\frac{\mBB}{\mDD}")
-    assert changed_quote != original.quote
-    target = tmp_path / original.file
-    target.parent.mkdir(parents=True)
-    target.write_text(
-        (ROOT / original.file).read_text(encoding="utf-8").replace(original.quote, changed_quote), encoding="utf-8")
+def _with_changed_excerpt(tmp_path, source, old, new):
+    target = tmp_path / source.file
+    target.parent.mkdir(parents=True, exist_ok=True)
+    text = (ROOT / source.file).read_text(encoding="utf-8")
+    assert text.count(old) == 1
+    target.write_text(text.replace(old, new), encoding="utf-8")
+
+
+def test_source_check_detects_a_changed_excerpt_and_a_missing_anchor(tmp_path):
+    source = ref.PAPER_CLAIM_EVIDENCE["COMPLETE_D_P_SCHEDULE"]["eps"]
     claim = ref.PAPER_CLAIM_RECORDS["COMPLETE_D_P_SCHEDULE"]["eps"]
+    _with_changed_excerpt(tmp_path, source, r"\sqrt{\frac{\mDD}{\mBB}}$} \\ % [tab:47]", r"\sqrt{\frac{\mBB}{\mDD}}$} \\ % [tab:47]")
     with pytest.raises(AssertionError, match="source value differs"):
-        _check_source(tmp_path, "eps", original._replace(quote=changed_quote), claim)
-    with pytest.raises(AssertionError, match="not unique"):
-        _check_source(tmp_path, "eps", original, claim)
+        _check_source(tmp_path, "eps", source, claim)
+    with pytest.raises(AssertionError, match="no excerpt lines"):
+        _check_source(tmp_path, "eps", source._replace(lines="tab:99"), claim)
 
 
-def test_parser_rejects_undefined_symbols_and_unbound_alpha():
+def test_parser_rejects_undefined_symbols_and_unbound_alpha(tmp_path):
+    def parse(text, **kwargs):
+        (tmp_path / "f.md").write_text(f"{text} % [t:1]\n", encoding="utf-8")
+        return _parse_exponents(ref.Source("f.md", "t:1", **kwargs), tmp_path)
+
     with pytest.raises(ValueError, match="undefined symbol"):
-        _parse_exponents(ref.Source("f", r"$M^{-1}L^{-1}$"))
+        parse("$M^{-1}L^{-1}$")
     with pytest.raises(ValueError, match="not a number"):
-        _parse_exponents(ref.Source("f", r"$m_L^{\alpha-1}$"))
-    assert _parse_exponents(ref.Source("f", r"$M^{-1}L^{-1}$", bind=(("M", "width"), ("L", None)))) == Mono.of(width=-1)
+        parse(r"$m_L^{\alpha-1}$")
+    assert parse("$M^{-1}L^{-1}$", bind=(("M", "width"), ("L", None))) == Mono.of(width=-1)
 
 
 class ContentCitation(NamedTuple):

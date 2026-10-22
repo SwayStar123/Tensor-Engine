@@ -214,3 +214,66 @@ Compared with `docs/research/completep.md` (note) and `tests/references.py`. Sta
 4. **Attention scaling.** The note says `docs/research/completep.md`, content "Attention logits use QKᵀ/d_head (1/d, not 1/√d) for all parameterizations (μP convention for correlated Q,K).". The paper literally prints $\mathbf Q^\top\mathbf K/N$ [main:156-157], so this reading remains plausible but is not verbatim.
 5. The paper has no Final-LN $\epsilon$ row; `COMPLETEP_ALPHA_HALF` and `COMPLETEP_ALPHA_ONE` therefore make no such claim.
 6. **WD convention and heads.** The note now says `docs/research/completep.md`, content "The paper writes −ηλW but does not name a coupled/decoupled implementation" and `docs/research/completep.md`, content "d_head = 64 is stated, but how width is scaled is not". Both correctly mark what the paper leaves unstated [app:143, main:156].
+
+## Literal TeX excerpts
+
+Verbatim lines of the TeX source (runs of spaces collapsed, blank and rule lines omitted); `% [prefix:N]` is the source line number, not TeX. Cells are `&`-separated. `tests/references.py` points every sourced value here.
+
+`completep/main.tex`:
+
+```tex
+Parameterization & SP % [main:179]
+& \textmu P % [main:180]
+& $\alpha \in \{0.5, 1\}$ \\ % [main:181]
+Emb. Init. Var. & $\begingroup\color{blue}\sigma_{\text{base}}^2\endgroup$ % [main:183]
+& $\begingroup\color{blue}\sigma_{\text{base}}^2\endgroup$ % [main:184]
+& $\begingroup\color{blue}\sigma_{\text{base}}^2\endgroup$ \\ % [main:185]
+Emb. LR (AdamW) & $\begingroup\color{blue}\eta_{\text{base}}\endgroup$ % [main:186]
+& $\begingroup\color{blue}\eta_{\text{base}}\endgroup$ % [main:187]
+& $\begingroup\color{blue}\eta_{\text{base}}\endgroup$\\ % [main:188]
+Pre-LN Init. Var. & $\begingroup\color{blue}\sigma_{\text{base}}^2\endgroup$ % [main:190]
+& $\begingroup\color{blue}\sigma_{\text{base}}^2\endgroup$ % [main:191]
+& $\begingroup\color{blue}\sigma_{\text{base}}^2\endgroup$ \\ % [main:192]
+Pre-LN LR (AdamW) & $\begingroup\color{blue}\eta_{\text{base}}\endgroup$ % [main:193]
+& $\begingroup\color{blue}\eta_{\text{base}}\endgroup$ % [main:194]
+& $\begingroup\color{blue}\eta_{\text{base}}\endgroup\begingroup\color{ForestGreen}{m_L}^{\alpha-1}\endgroup$ \\ % [main:195]
+Hidden Init. Var. & $\begingroup\color{blue}\sigma_{\text{base}}^2\endgroup$ % [main:197]
+& $\begingroup\color{blue}\sigma_{\text{base}}^2\endgroup \cdot \begingroup\color{orange}m_N^{-1}\endgroup$ % [main:198]
+& $\begingroup\color{blue}\sigma_{\text{base}}^2\endgroup \cdot \begingroup\color{orange}m_N^{-1}\endgroup$ \\ % [main:199]
+Hidden LR (AdamW) & $\begingroup\color{blue}\eta_{\text{base}}\endgroup$ % [main:200]
+& $\begingroup\color{blue}\eta_{\text{base}}\endgroup \cdot \begingroup\color{orange}m_N^{-1}\endgroup$ % [main:201]
+& $\begingroup\color{blue}\eta_{\text{base}}\endgroup \cdot \begingroup\color{orange}m_N^{-1}\endgroup \cdot \begingroup\color{ForestGreen}{m_L}^{\alpha-1}\endgroup$ \\ % [main:202]
+Hidden Bias LR (AdamW) & $\begingroup\color{blue}\eta_{\text{base}}\endgroup$ % [main:203]
+& $\begingroup\color{blue}\eta_{\text{base}}\endgroup$ % [main:204]
+& $\begingroup\color{blue}\eta_{\text{base}}\endgroup\begingroup\color{ForestGreen}{m_L}^{\alpha-1}\endgroup$ \\ % [main:205]
+Hidden WD (AdamW) & $\begingroup\color{blue}\lambda_{\text{base}}\endgroup$ % [main:206]
+& $\begingroup\color{blue}\lambda_{\text{base}}\endgroup \cdot \begingroup\color{orange}m_N \endgroup$ % [main:207]
+& $\begingroup\color{blue}\lambda_{\text{base}} \cdot \endgroup\begingroup\color{orange}m_N \endgroup$ \\ % [main:208]
+MHA Residual & $\XB^l + \text{MHA}(\text{LN}(\XB^l))$ % [main:210]
+& $\XB^l + \text{MHA}(\text{LN}(\XB^l))$ % [main:211]
+& $\XB^l + \begingroup\color{ForestGreen}{m_L}^{-\alpha}\endgroup \cdot \text{MHA}(\text{LN}(\XB^l))$ \\ % [main:212]
+MLP Residual & $\ZB^l + \text{MLP}(\text{LN}(\ZB^l))$ % [main:213]
+& $\ZB^l + \text{MLP}(\text{LN}(\ZB^l))$ % [main:214]
+& $\ZB^l + \begingroup\color{ForestGreen}{m_L}^{-\alpha}\endgroup \cdot \text{MLP}(\text{LN}(\ZB^l))$ \\ % [main:215]
+Final-LN Init. Var. & $\begingroup\color{blue}\sigma_{\text{base}}^2\endgroup$ % [main:217]
+& $\begingroup\color{blue}\sigma_{\text{base}}^2\endgroup$ % [main:218]
+& $\begingroup\color{blue}\sigma_{\text{base}}^2\endgroup$ \\ % [main:219]
+Final-LN LR (AdamW) & $\begingroup\color{blue}\eta_{\text{base}}\endgroup$ % [main:220]
+& $\begingroup\color{blue}\eta_{\text{base}}\endgroup$ % [main:221]
+& $\begingroup\color{blue}\eta_{\text{base}}\endgroup$ \\ % [main:222]
+Unemb. Init. Var. & $\begingroup\color{blue}\sigma_{\text{base}}^2\endgroup$ % [main:224]
+& $\begingroup\color{blue}\sigma_{\text{base}}^2\endgroup$ % [main:225]
+& $\begingroup\color{blue}\sigma_{\text{base}}^2\endgroup$ \\ % [main:226]
+Unemb. LR (AdamW) & $\begingroup\color{blue}\eta_{\text{base}}\endgroup$ % [main:227]
+& $\begingroup\color{blue}\eta_{\text{base}}\endgroup$ % [main:228]
+& $\begingroup\color{blue}\eta_{\text{base}}\endgroup$\\ % [main:229]
+Unemb. Fwd. & $\XB^{L} \WB^\top_{\text{unemb}}$ % [main:230]
+& $\XB^{L} \WB^\top_{\text{unemb}} \cdot \begingroup\color{orange}m_N^{-1}\endgroup$ % [main:231]
+& $\XB^{L} \WB^\top_{\text{unemb}} \cdot \begingroup\color{orange}m_N^{-1}\endgroup$ \\ % [main:232]
+AdamW $\epsilon$ (Residual blocks) & $\begingroup\color{blue}\epsilon_{\text{base}}\endgroup$ % [main:234]
+& $\begingroup\color{blue}\epsilon_{\text{base}}\endgroup \cdot \begingroup\color{orange}m_N^{-1}\endgroup$ % [main:235]
+& $\begingroup\color{blue}\epsilon_{\text{base}}\endgroup \cdot \begingroup\color{orange}m_N^{-1}\endgroup \cdot \begingroup\color{ForestGreen}{m_L}^{-\alpha}\endgroup$ \\ % [main:236]
+AdamW $\epsilon$ (Emb. \& Unemb.) & $\begingroup\color{blue}\epsilon_{\text{base}}\endgroup$ % [main:237]
+& $\begingroup\color{blue}\epsilon_{\text{base}}\endgroup \cdot \begingroup\color{orange}m_N^{-1}\endgroup$ % [main:238]
+& $\begingroup\color{blue}\epsilon_{\text{base}}\endgroup \cdot \begingroup\color{orange}m_N^{-1}\endgroup$ \\ % [main:239]
+```

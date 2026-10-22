@@ -851,8 +851,10 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **Finite-horizon trained Adam bounds** (2026-10-15): trained-stack matrix and gain paths and trained-attention entry bounds use the finite-horizon Cauchy–Schwarz maximum for `0 ≤ β₁ < 1` and `0 < β₂ < 1`.
 - **P0.11 paper-reference fixes (partial)** (2026-10-22): content-checked the repaired shallow-horizon citation and
   CompleteP/Complete(d)P 9b note references (whole target sentence or row), derived every engine-side schedule value at
-  test time, and parsed TeX-verbatim paper evidence for 163 of 188 `PAPER_CLAIM_RECORDS` fields (the other 25 carry a
-  reason in `UNSOURCED_PAPER_CLAIMS`; coverage is mutation-tested): Complete(d)P schedule and eps records (literal table
-  lines in `docs/papers/complete_d_p.md` 4.1a) and the transformer record except QK-norm, CompleteP (both alphas,
-  branch scale, read from the alpha column), u-muP, both routers (MoE fixed, Complete-muE), MSSP router init, LRs and
-  epsilon (width exponents; Regime III M ~ N), four depth multipliers and two attention-logit scales.
+  test time, and parsed paper evidence for 163 of 188 `PAPER_CLAIM_RECORDS` fields from literal TeX excerpts (`% [prefix:N]` lines
+  in the `docs/papers` files of CompleteP, Complete(d)P, TP5, TP6, u-muP, muP-for-MoE, Complete-muE, MSSP, Depth-muP
+  and the infinite-depth paper; each table's macros expanded by the parser). The other 25 carry a reason and are pinned
+  in `EXPECTED_UNSOURCED`; moving a field out of the evidence fails a mutation-tested coverage check. Covered: the
+  Complete(d)P schedule and eps records and the transformer record except QK-norm, CompleteP (both alphas, branch scale,
+  read from the alpha column), u-muP, both routers, MSSP router init, LRs and epsilon (width exponents; Regime III
+  M ~ N), four depth multipliers and two attention-logit scales.
