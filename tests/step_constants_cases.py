@@ -289,7 +289,7 @@ def test_function_space_groups_aligned_part_matches_measurement():
     groups = {}
     for name, geometry in param_geometry(graph).items():
         for cls, predicate in classes:
-            if predicate(geometry):
+            if predicate(graph.params[name], geometry):
                 groups.setdefault(cls, []).append(name)
                 break
     sc = predict(graph, ADAM, base, {"width": 1.0}, 8, 16)
