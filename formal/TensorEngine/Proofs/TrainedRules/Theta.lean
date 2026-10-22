@@ -22,9 +22,6 @@ theorem ThetaSize.pos {n : ℝ → ℕ} {e : Exp} (h : ThetaSize A r n e) {N : �
   obtain ⟨c1, c2, hc1, hc2, h⟩ := h
   exact lt_of_lt_of_le (mul_pos hc1 (Real.rpow_pos_of_pos (by linarith) _)) (h N hN).1
 
-theorem ThetaSize.pos_nat {n : ℝ → ℕ} {e : Exp} (h : ThetaSize A r n e) {N : ℝ} (hN : 1 ≤ N) : 0 < n N := by
-  exact_mod_cast h.pos hN
-
 theorem ThetaSize.upper {n : ℝ → ℕ} {e : Exp} (h : ThetaSize A r n e) :
     ∃ c2 : ℝ, 0 < c2 ∧ ∀ N : ℝ, 1 ≤ N → (n N : ℝ) ≤ c2 * N ^ val A r e := by
   obtain ⟨c1, c2, hc1, hc2, h⟩ := h

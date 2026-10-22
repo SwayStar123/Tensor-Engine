@@ -18,10 +18,6 @@ def OptScale (A : Finset String) (r : String → ℝ) (q : ℝ → ℝ) : Option
   | some e => Upper A r q e
   | none => ∀ N : ℝ, 1 ≤ N → q N = 0
 
-theorem upperSum_nil_of_zero {q : ℝ → ℝ} (h : ∀ N : ℝ, 1 ≤ N → q N ≤ 0) : UpperSum A r q [] :=
-  ⟨0, fun N hN => by simpa using h N hN⟩
-
-/-- `delta` of `add`: claims.ADD_BOUND, ms(dx + dy) ≤ 2 (ms(dx) + ms(dy)) for any changes (an absent one is 0). -/
 theorem delta_add_sound (op : OpInfo) (hk : op.kind = "add") (x y : Exp) (xr : List Exp) (dx dy : Option Exp)
     (dr : List (Option Exp)) (p : Option ParamScales) (ctx : Ctx) (s : Effects) (ts : List Exp) (s' : Effects)
     (h : (delta op (x :: y :: xr) (dx :: dy :: dr) p ctx).run s = .ok (ts, s'))

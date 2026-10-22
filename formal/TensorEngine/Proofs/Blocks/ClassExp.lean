@@ -43,7 +43,6 @@ lemma expActSpec_momentFree (d : ℕ) (hd : 0 < d) (act : ℝ → ℝ) : BlockMo
   intro k m m' u b
   rfl
 
-
 section Rows
 
 variable (d : ℕ) (hd : 0 < d) (act : ℝ → ℝ)
@@ -192,13 +191,6 @@ lemma ea_zRight (m : ℕ) (hm : 0 < m) (W : DIdx (expActSpec d hd act) m → ℝ
   rw [e1]
   have e2 := hv (Fin.castLE (by exact le_rfl) a)
   rw [e2]
-  rfl
-
-lemma ea_zLeft (m : ℕ) (W : DIdx (expActSpec d hd act) m → ℝ) (j : Fin m) :
-    zLeft (S := expActSpec d hd act) 0 1 (by norm_num) (by norm_num) (bvars (expActSpec d hd act) m W 2 j)
-      = bvars (expActSpec d hd act) m W 2 j ⟨1, by norm_num⟩ ⟨0, hd⟩ := by
-  unfold zLeft inpRows
-  rw [Fin.sum_univ_one, ea_sigma, ea_Phi0, one_mul, mul_one]
   rfl
 
 include hCa ha in
@@ -375,6 +367,5 @@ theorem class_exp_zdot_id :
   simp
 
 end Engine
-
 
 end TensorEngine.Blocks
