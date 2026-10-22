@@ -807,6 +807,6 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 
 - **Finite-horizon trained Adam bounds** (2026-10-15): trained-stack matrix and gain paths and trained-attention entry bounds use the finite-horizon Cauchy–Schwarz maximum for `0 ≤ β₁ < 1` and `0 < β₂ < 1`.
 
-- **P0.11.6 partial (2026-10-22): Adam scalar row reduction.** For one training example and one input coordinate,
-  `rsA_scalar_step` exactly identifies the scalar hidden gradient, first and second EMA updates, and resulting
-  pre-activation increment. The finite-horizon positivity argument remains open.
+- **P0.11.6 partial (2026-10-22): Adam scalar moment histories.** For one training example and one input coordinate,
+  the `rsA` first moment and squared square-root second-moment accumulator are finite EMA sums with nonnegative
+  coefficients for executable Adam hyperparameters. Telescoping the scalar steps remains open.

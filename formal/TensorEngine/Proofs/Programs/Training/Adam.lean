@@ -328,11 +328,8 @@ end TensorEngine.Programs.Training
 
 namespace TensorEngine.Programs.Training
 
-/-- The `B = d = 1` row recursion is scalar Adam on
-`H_t = θ_t v_t φ'(Z_t)`, multiplied by the sole input coordinate.  The three
-conjuncts expose the first moment, squared second moment, and pre-activation
-increment respectively. -/
-theorem rsA_scalar_step (φ φ' : ℝ → ℝ) (η ε β₁ β₂ x : ℝ) (t : ℕ)
+/-- For `B = d = 1`, unfold one `rsA` hidden-coordinate Adam step. -/
+private theorem rsA_scalar_step (φ φ' : ℝ → ℝ) (η ε β₁ β₂ x : ℝ) (t : ℕ)
     (θ : ℕ → ℝ) (r : Fin 2 → ℝ) :
     let ξ : ℕ → Fin 1 → ℝ := fun _ _ => x
     let S := rsA φ φ' η ε β₁ β₂ 1 ξ t θ r
@@ -354,5 +351,78 @@ theorem rsA_scalar_step (φ φ' : ℝ → ℝ) (η ε β₁ β₂ x : ℝ) (t : 
   · congr 1
     ring
   · ring
+
+end TensorEngine.Programs.Training
+
+namespace TensorEngine.Programs.Training
+
+/-- For the scalar (`B = d = 1`) recursion, the first moment is the finite
+nonnegative-coefficient EMA of all realised scalar hidden gradients. -/
+theorem rsA_scalar_first_moment (φ φ' : ℝ → ℝ) (η ε β₁ β₂ x : ℝ)
+    (hβ₁0 : 0 ≤ β₁) (hβ₁1 : β₁ < 1) (hβ₂0 : 0 < β₂) (hβ₂1 : β₂ < 1)
+    (hε : 0 < ε) (t : ℕ) (θ : ℕ → ℝ) (r : Fin 2 → ℝ) :
+    let ξ : ℕ → Fin 1 → ℝ := fun _ _ => x
+    (rsA φ φ' η ε β₁ β₂ 1 ξ t θ r).m 0 =
+      ∑ s ∈ Finset.range t, (1 - β₁) * β₁ ^ (t - 1 - s) *
+        (θ s * (rsA φ φ' η ε β₁ β₂ 1 ξ s θ r).v *
+          φ' (hu (rsA φ φ' η ε β₁ β₂ 1 ξ s θ r).u (ξ 0)) * x) := by
+  dsimp only
+  induction t with
+  | zero => simp [rsA]
+  | succ t ih =>
+      rw [rsA_scalar_step φ φ' η ε β₁ β₂ x t θ r |>.1]
+      rw [ih, sum_range_succ]
+      simp only [Nat.add_sub_cancel, pow_zero, mul_one]
+      rw [Finset.mul_sum]
+      apply congrArg₂ (· + ·)
+      · apply Finset.sum_congr rfl
+        intro s hs
+        have hst : s < t := Finset.mem_range.mp hs
+        rw [show t - s = (t - 1 - s) + 1 by omega, pow_succ]
+        ring
+      · simp
+
+/-- The coefficients in `rsA_scalar_first_moment` are nonnegative on the
+executable Adam domain. -/
+theorem rsA_scalar_first_moment_coeff_nonneg {β₁ : ℝ} (hβ₁0 : 0 ≤ β₁)
+    (hβ₁1 : β₁ < 1) (t s : ℕ) :
+    0 ≤ (1 - β₁) * β₁ ^ (t - 1 - s) := by
+  positivity
+
+
+/-- For the scalar (`B = d = 1`) recursion, the squared square-root
+second-moment accumulator is the finite nonnegative-coefficient EMA of the
+squared realised hidden gradients. -/
+theorem rsA_scalar_second_moment (φ φ' : ℝ → ℝ) (η ε β₁ β₂ x : ℝ)
+    (hβ₁0 : 0 ≤ β₁) (hβ₁1 : β₁ < 1) (hβ₂0 : 0 < β₂) (hβ₂1 : β₂ < 1)
+    (hε : 0 < ε) (t : ℕ) (θ : ℕ → ℝ) (r : Fin 2 → ℝ) :
+    let ξ : ℕ → Fin 1 → ℝ := fun _ _ => x
+    (rsA φ φ' η ε β₁ β₂ 1 ξ t θ r).N 0 ^ 2 =
+      ∑ s ∈ Finset.range t, (1 - β₂) * β₂ ^ (t - 1 - s) *
+        (θ s * (rsA φ φ' η ε β₁ β₂ 1 ξ s θ r).v *
+          φ' (hu (rsA φ φ' η ε β₁ β₂ 1 ξ s θ r).u (ξ 0)) * x) ^ 2 := by
+  dsimp only
+  induction t with
+  | zero => simp [rsA]
+  | succ t ih =>
+      rw [rsA_scalar_step φ φ' η ε β₁ β₂ x t θ r |>.2.1]
+      rw [Real.sq_sqrt (add_nonneg (mul_nonneg hβ₂0.le (sq_nonneg _))
+        (mul_nonneg (sub_nonneg.mpr hβ₂1.le) (sq_nonneg _))), ih, sum_range_succ]
+      simp only [Nat.add_sub_cancel]
+      rw [Finset.mul_sum]
+      apply congrArg₂ (· + ·)
+      · apply Finset.sum_congr rfl
+        intro s hs
+        have hst : s < t := Finset.mem_range.mp hs
+        rw [show t - s = (t - 1 - s) + 1 by omega, pow_succ]
+        ring
+      · simp
+
+/-- The coefficients in `rsA_scalar_second_moment` are nonnegative on the
+executable Adam domain. -/
+theorem rsA_scalar_second_moment_coeff_nonneg {β₂ : ℝ} (hβ₂0 : 0 < β₂)
+    (hβ₂1 : β₂ < 1) (t s : ℕ) :
+    0 ≤ (1 - β₂) * β₂ ^ (t - 1 - s) := by
+  positivity
 
 end TensorEngine.Programs.Training
