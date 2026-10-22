@@ -116,8 +116,6 @@ lemma gsDir_eq (t : ℕ) : gsDir mat x t = (gsNrm mat x t)⁻¹ • gsRes mat x 
   rw [hres]
   rfl
 
-lemma gsNrm_nonneg (t : ℕ) : 0 ≤ gsNrm mat x t := Real.sqrt_nonneg _
-
 lemma gsDir_of_nrm_zero {t : ℕ} (h : gsNrm mat x t = 0) : gsDir mat x t = 0 := by
   rw [gsDir_eq, h, inv_zero, zero_smul]
 
@@ -146,10 +144,6 @@ lemma gsCoef_of_lt {t s : ℕ} (h : s < t) (hm : mat s = mat t) :
 lemma gsCoef_of_ne {t s : ℕ} (hm : mat s ≠ mat t) : gsCoef mat x t s = 0 := by
   rw [gsCoef, if_neg (fun h => hm h.2)]
 
-lemma gsCoef_of_ge {t s : ℕ} (h : t ≤ s) : gsCoef mat x t s = 0 := by
-  rw [gsCoef, if_neg (fun h' => absurd h'.1 (not_lt.2 h))]
-
-/-- ⟨res t, dir s⟩ = c (1 − ⟨dir s, dir s⟩) given orthogonality of the earlier directions. -/
 lemma gs_orth : ∀ t s, s < t → mat s = mat t →
     ip (gsRes mat x t) (gsDir mat x s) = 0 ∧ ip (gsDir mat x t) (gsDir mat x s) = 0 := by
   intro t

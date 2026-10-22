@@ -34,28 +34,6 @@ lemma CvP.inv_of_zero {Y : ∀ n, Ω n → ℝ} (hY : Tendsto (fun n => μ n {ω
   simp only [one_div] at h
   exact h
 
-/-- A variable that converges in probability to c and vanishes with probability → 1 has c = 0 (probability
-    measures). -/
-lemma CvP.lim_eq_zero_of_zero [∀ n, IsProbabilityMeasure (μ n)] {Y : ∀ n, Ω n → ℝ} {c : ℝ} (h : CvP μ Y c)
-    (hY : Tendsto (fun n => μ n {ω | Y n ω ≠ 0}) atTop (𝓝 0)) : c = 0 := by
-  by_contra hc
-  have hε : 0 < |c| := abs_pos.2 hc
-  have hsum := (h |c| hε).add hY
-  rw [add_zero] at hsum
-  have hle : ∀ n, (1 : ENNReal) ≤ μ n {ω | |c| ≤ |Y n ω - c|} + μ n {ω | Y n ω ≠ 0} := by
-    intro n
-    calc (1 : ENNReal) = μ n Set.univ := measure_univ.symm
-      _ ≤ μ n ({ω | |c| ≤ |Y n ω - c|} ∪ {ω | Y n ω ≠ 0}) := by
-          refine measure_mono fun ω _ => ?_
-          by_cases h0 : Y n ω = 0
-          · left
-            simp [h0]
-          · right
-            exact h0
-      _ ≤ _ := measure_union_le _ _
-  have := ge_of_tendsto hsum (Eventually.of_forall hle)
-  exact absurd this (by norm_num)
-
 end CvPZero
 
 variable {M : ℕ} (mat : ℕ → Fin M)

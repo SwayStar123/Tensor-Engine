@@ -9,14 +9,14 @@ from importlib import import_module
 
 from ._version import __version__
 
-from .assumptions import Assumptions, Beta, Coherence, GradientScale, Propagation, Structure
+from .assumptions import Assumptions, Beta, Coherence, GradientScale, JointLaw, Propagation, Structure
 from .capture import Capture, Law, Obligation, Outcome
 from .graph import Graph
 from .calculus import (ADAFACTOR, ADAM, LION, MUON, SGD, SHAMPOO, SHAMPOO2, SOAP, Assignment, Chain,
                        DecayRadius, Elementwise, Grafted, Identity, Kronecker, Manifold, ManifoldPer, ManifoldStep, MemoryClass, Optimizer,
                        Orthogonal, Rotated,
                        Sphere, Transform)
-from .geometry import DEEPSEEK_V41, HYPERP, MOONLIGHT, NGPT, PRESETS, SYNTHESIS, Geometry
+from .geometry import BLOCK_UNIT_RMS, DEEPSEEK_V41, HYPERP, MOONLIGHT, NGPT, PRESETS, SYNTHESIS, Geometry
 from .parameterize import Gauge, MultiplierFree, Rule, UnitInit, format_table, parameterize
 from .rules_data import LoadedRules, export_rules, load_rules
 from .exponents import Envelope, Mono
@@ -33,8 +33,8 @@ __all__ = [
     "StationaryResponse", "SkewBatchRegime", "EpsilonResponse", "CorrectorStatus",
     "Undetermined", "NO_JOINT_DRIFT_DIFFUSION_SCALING",
     "SGD", "ADAM", "LION", "ADAFACTOR", "MUON", "SHAMPOO", "SHAMPOO2", "SOAP",
-    "Geometry", "PRESETS", "HYPERP", "NGPT", "SYNTHESIS", "MOONLIGHT", "DEEPSEEK_V41",
-    "Assumptions", "Beta", "Coherence", "GradientScale", "Propagation", "Structure",
+    "Geometry", "PRESETS", "HYPERP", "NGPT", "SYNTHESIS", "MOONLIGHT", "BLOCK_UNIT_RMS", "DEEPSEEK_V41",
+    "Assumptions", "Beta", "Coherence", "GradientScale", "JointLaw", "Propagation", "Structure",
     "Derivation", "DerivationError", "ParamResult", "Capture", "Obligation", "Outcome", "Law",
     "Rule", "LoadedRules", "Envelope", "Mono",
     "Graph", "export_rules", "load_rules", "linear_effective_positions", "optimizer_response_fraction",
