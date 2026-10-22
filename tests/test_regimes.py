@@ -358,19 +358,20 @@ def test_a_grown_bias_behind_an_unattained_gradient_does_not_attain_its_read():
                         ("ln_f", "collapse"): True}
 
 
-def test_a_sinkhorn_never_attains_its_upstream_updates():
-    """`SINKHORN_STEP_DERIVATIVE` is an upper bound whose lower bound is unproved (copies are one known failure, the
-    projection's row / column gauge shifts another): an ordinary consumer, no copied stream, still leaves the logits'
-    parameter weak, so a zero-init bias's grown size is no attained alternative of the read through it."""
+@pytest.mark.parametrize("eps, expected", [(1e-6, True), (0.0, False)])
+def test_sinkhorn_attainment_requires_positive_epsilon(eps, expected):
+    """The positive-epsilon lower bound and its projected-cotangent assumption attain the logits edge; exact column
+    normalization does not, because it annihilates the copied-stream cotangent."""
     g = Graph()
     vocab, d, n, m = g.dim("vocab"), g.dim("d", width=1), g.dim("n"), g.dim("m", width=1)
     x = g.norm(g.linear(g.input("tokens", vocab), d, "embed"), "ln0", gain=False)
     logits = g.bias(g.linear(x, (n, n), "W_res"), "S_res")
-    weights = g.sinkhorn(logits, n, n, "B")
+    weights = g.sinkhorn(logits, n, n, "B", eps=eps)
     g.loss(g.linear(g.norm(g.mix(weights, g.linear(x, (n, n, m), "W_x"), (n, n), "read"), "ln"), vocab, "head"))
-    assert _weak(g) == ({"S_res", "W_res"}, {"S_res", "W_res"})
+    weak = (set(), set()) if expected else ({"S_res", "W_res"}, {"S_res", "W_res"})
+    assert _weak(g) == weak
     (read,) = [read for read in derive_for(g, ADAM).reads if read.kind == "sinkhorn"]
-    assert not read.attained
+    assert read.attained is expected
 
 
 def _two_branches() -> Graph:

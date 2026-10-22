@@ -29,6 +29,12 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [Positive-epsilon mHC Sinkhorn reads are conditionally nondegenerate](findings_log.md#2026-10-22--positive-epsilon-mhc-sinkhorn-reads-are-conditionally-nondegenerate)
+- [mHC target variation is an assumption, not an init-law consequence](findings_log.md#2026-10-22--mhc-target-variation-is-an-assumption-not-an-init-law-consequence)
+- [Sinkhorn is nondegenerate after row projection, but mHC attainment needs target variation](findings_log.md#2026-10-22--sinkhorn-is-nondegenerate-after-row-projection-but-mhc-attainment-needs-target-variation)
+- [Copied mHC streams produce a column-constant, not row-gauge, mixing cotangent](findings_log.md#2026-10-22--copied-mhc-streams-produce-a-column-constant-not-row-gauge-mixing-cotangent)
+- [Executed Sinkhorn retains only the row-logit gauge exactly](findings_log.md#2026-10-22--executed-sinkhorn-retains-only-the-row-logit-gauge-exactly)
+- [mHC Sinkhorn reads remain unknown after the normalization lower bound](findings_log.md#2026-10-22--mhc-sinkhorn-reads-remain-unknown-after-the-normalization-lower-bound)
 - [mHC Sinkhorn reads are unknown under the copy-deviation rules](findings_log.md#2026-10-16--mhc-sinkhorn-reads-are-unknown-under-the-copy-deviation-rules)
 - [DeepSeek V4 / V4.1 predictions under the executed-Sinkhorn copy rules](findings_log.md#2026-10-16--deepseek-v4--v41-predictions-under-the-executed-sinkhorn-copy-rules)
 - [Executed positive-epsilon Sinkhorn has bounded entries and fixed-size defect
@@ -154,8 +160,14 @@ under a common rescale of every role's functional, the gauge cannot change them 
 extra group on a role's output mode or an expert's exposure k/N shifts that role's optimum by a predicted amount
 ([findings_log](findings_log.md#2026-10-22--base-constants-do-not-transfer-across-architectures-by-gauge-gates-and-exposure-break-even-the-one-scalar-form)).
 
-Direct operand reads are classified from attained forward and change alternatives; mHC's Sinkhorn read is unknown
-(neither vanishing nor attained) under the copy-deviation rules ([findings_log](findings_log.md#2026-10-16--mhc-sinkhorn-reads-are-unknown-under-the-copy-deviation-rules)).
+Direct operand reads are classified from attained forward and change alternatives. Positive-epsilon mHC Sinkhorn
+reads are nondegenerate conditional on the explicitly stated axis-independent lower bound on variation of
+`<g_k,x>` across target streams; the init law does not derive that assumption. Exact-column (`eps = 0`) reads remain
+upper-only because column normalization annihilates the copied-stream cotangent.
+Identical source streams make the mixing cotangent
+constant over sources (columns), not over targets (rows), so it is not the initial row-softmax gauge. The executed finite positive-epsilon map has exact
+row-logit gauge invariance, not the exact projection's additional column gauge; a Theta(1) nonzero logit gradient is
+still unproved ([findings_log](findings_log.md#2026-10-22--executed-sinkhorn-retains-only-the-row-logit-gauge-exactly)).
 
 
 A fixed sliding-window attention mask scales by the number of unmasked keys per query, not the stored key extent;

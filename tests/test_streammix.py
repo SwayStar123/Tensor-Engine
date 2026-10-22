@@ -24,7 +24,7 @@ from tensor_engine.primitives import of
 from tensor_engine.primitives.expand import copy_map, expand_copies
 from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.primitives.mix import mix, mix_values
-from tensor_engine.primitives.sinkhorn import Sinkhorn
+from tensor_engine.primitives.sinkhorn import Sinkhorn, TARGET_COTANGENT_VARIATION
 from tensor_engine.torch_ops import hyper_residual, hyper_update, mix_streams, sinkhorn
 from tensor_engine.solve import derive, derive_for
 from tensor_engine.torch_model import GraphModel, Shape
@@ -110,6 +110,17 @@ def test_sinkhorn_requires_bounded_logits():
     g.loss(g.linear(g.mix(b, g.linear(x, (n, n, d), "V"), (n, n), "y"), vocab, "head"))
     d_ = derive(g)
     assert d_.params["W"].sigma.get("width") <= -1                         # the engine shrinks W to keep logits O(1)
+
+
+def test_positive_eps_sinkhorn_states_target_cotangent_variation_only_when_needed():
+    g = Graph()
+    n = g.dim("n")
+    logits = g.input("logits", (n, n), encoding="dense")
+    exact = g.sinkhorn(logits, n, n, "exact", eps=0).producer
+    regularised = g.sinkhorn(logits, n, n, "regularised", eps=1e-6).producer
+    primitive = Sinkhorn()
+    assert TARGET_COTANGENT_VARIATION not in primitive.stated(exact)
+    assert TARGET_COTANGENT_VARIATION in primitive.stated(regularised)
 
 
 def test_hyper_residual_needs_a_substochastic_product_bound():
@@ -221,6 +232,58 @@ def test_sinkhorn_follows_deepseeks_kernel_order():
     # near-converged entries within [1/(n kappa^2), kappa^2/n] (numeric; the proved bound is claims.SINKHORN_EXECUTED)
     kappa = (logits.amax((-1, -2)) - logits.amin((-1, -2))).exp()[..., None, None]
     assert (p >= 1 / (4 * kappa ** 2) - 1e-6).all() and (p <= kappa ** 2 / 4 + 1e-6).all()
+
+
+@pytest.mark.parametrize("eps", [0.0, 1e-6])
+def test_executed_sinkhorn_is_exactly_row_logit_gauge_invariant(eps):
+    """The initial row softmax removes one additive constant per logits row, including with positive epsilon."""
+    torch.manual_seed(11)
+    logits = torch.randn(3, 4, 4, dtype=torch.float64)
+    row_shift = torch.randn(3, 4, 1, dtype=torch.float64)
+    actual = sinkhorn(logits + row_shift, iters=5, eps=eps)
+    expected = sinkhorn(logits, iters=5, eps=eps)
+    assert torch.allclose(actual, expected, rtol=2e-14, atol=2e-14)
+
+
+def test_positive_eps_executed_sinkhorn_has_no_column_logit_gauge():
+    """Finite positive-epsilon Sinkhorn does not inherit exact Sinkhorn's additive column-logit gauge."""
+    logits = torch.tensor([[0.2, -0.4], [0.7, 0.1]], dtype=torch.float64)
+    column_shift = torch.tensor([[0.3, -0.2]], dtype=torch.float64)
+    base = sinkhorn(logits, iters=2, eps=0.02)
+    shifted = sinkhorn(logits + column_shift, iters=2, eps=0.02)
+    assert torch.linalg.vector_norm(shifted - base).item() > 1e-6
+
+
+def test_copied_stream_mixing_gradient_is_column_constant_not_a_row_softmax_gauge():
+    """Copied sources make the mixing cotangent constant over sources, not targets. Exact column normalisation
+    kills it; positive epsilon retains a nonzero row-centred logit gradient."""
+    torch.manual_seed(41)
+    n, d = 3, 5
+    stream = torch.randn(d, dtype=torch.float64).expand(n, d).clone()
+    upstream = torch.randn(n, d, dtype=torch.float64)
+    logits = torch.randn(n, n, dtype=torch.float64, requires_grad=True)
+    mixing = sinkhorn(logits, iters=4, eps=1e-3)
+    loss = (mix_streams(mixing, stream) * upstream).sum()
+    mixing_grad, logit_grad = torch.autograd.grad(loss, (mixing, logits))
+
+    assert torch.allclose(mixing_grad, mixing_grad[:1].expand_as(mixing_grad), atol=1e-14, rtol=0)
+    assert not torch.allclose(mixing_grad, mixing_grad[:, :1].expand_as(mixing_grad), atol=1e-14, rtol=0)
+    assert torch.allclose(logit_grad.sum(dim=-1), torch.zeros(n, dtype=torch.float64), atol=1e-14, rtol=0)
+    assert logit_grad.square().sum().item() > 1e-16
+
+    exact_logits = logits.detach().clone().requires_grad_()
+    exact_loss = (mix_streams(sinkhorn(exact_logits, iters=4, eps=0), stream) * upstream).sum()
+    (exact_grad,) = torch.autograd.grad(exact_loss, exact_logits)
+    assert exact_grad.abs().max().item() < 1e-14
+
+
+def test_executed_sinkhorn_logit_gradient_is_row_centred():
+    """Row-logit gauge invariance makes every differentiable scalar loss gradient orthogonal to that gauge."""
+    torch.manual_seed(12)
+    logits = torch.randn(4, 4, dtype=torch.float64, requires_grad=True)
+    cotangent = torch.randn(4, 4, dtype=torch.float64)
+    (sinkhorn(logits, iters=4, eps=1e-3) * cotangent).sum().backward()
+    assert torch.allclose(logits.grad.sum(dim=-1), torch.zeros(4, dtype=torch.float64), rtol=0, atol=2e-15)
 
 
 @pytest.mark.parametrize("iters", [1, 2, 5, 20])
@@ -578,10 +641,12 @@ def test_codegen_rejects_incomplete_sinkhorn_constants():
 
 
 @pytest.mark.parametrize("opt", [ADAM, MUON], ids=lambda o: o.name)
-def test_mhc_derives_without_issues_and_leaves_its_mixing_reads_unknown(opt):
+def test_mhc_derives_without_issues_and_makes_positive_eps_mixing_reads_nondegenerate(opt):
     t = traced_mhc()
     d = derive_for(t.graph, opt)
-    _assert_sinkhorn_reads_unknown(d)
+    reads = [read for read in d.reads if read.kind == "sinkhorn"]
+    assert reads and {d.regimes()[read] for read in reads} == {None}
+    assert all(read.attained for read in reads)
     r = parameterize(d, opt)
     n = lambda p: Mono.of(width=p)      # noqa: E731
     # the code's residual adds carry no multiplier (DeepSeek: none): the branches' out-projections take the depth

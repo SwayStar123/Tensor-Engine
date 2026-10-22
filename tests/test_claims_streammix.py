@@ -152,6 +152,64 @@ def test_sinkhorn_step_derivative():
     assert (y * (w - m)).pow(2).sum() <= ymax ** 2 * 2 * (1 + n * ymax) * w.pow(2).sum()
 
 
+def test_positive_eps_normalization_vjp_lower_bound():
+    """The proved factor is positive on every cotangent, including the constant direction eps restores."""
+    torch.manual_seed(404)
+    for n in (2, 5, 9):
+        x = torch.rand(n, dtype=DT) + 0.1
+        eps = 0.03
+        y = x / (x.sum() + eps)
+        delta = 1 - y.sum()
+        for g in (torch.ones(n, dtype=DT), torch.randn(n, dtype=DT)):
+            vjp = y * (g - (y * g).sum())
+            lower = y.min() * delta * torch.linalg.vector_norm(g)
+            assert torch.linalg.vector_norm(vjp) >= lower
+
+
+def test_positive_eps_normalization_vjp_composed_lower_bound():
+    """The proved per-step factors multiply, including along a changing cotangent."""
+    torch.manual_seed(405)
+    n, steps, eps = 5, 6, 0.03
+    value = torch.randn(n, dtype=DT)
+    lower = torch.linalg.vector_norm(value)
+    for _ in range(steps):
+        x = torch.rand(n, dtype=DT) + 0.1
+        y = x / (x.sum() + eps)
+        factor = y.min() * (1 - y.sum())
+        value = y * (value - (y * value).sum())
+        lower = lower * factor
+    assert torch.linalg.vector_norm(value) >= lower
+
+
+@pytest.mark.parametrize("iters", (1, 3, 20))
+def test_executed_sinkhorn_jacobian_is_nondegenerate_on_doubly_centered_logits(iters):
+    """Numerically probe the unresolved composed lower bound on the executed operation."""
+    torch.manual_seed(410 + iters)
+    n, eps, h = 3, 1e-3, 1.0
+    logits = (2 * h * torch.rand(n, n, dtype=DT) - h).requires_grad_()
+    jacobian = torch.autograd.functional.jacobian(
+        lambda z: sinkhorn(z, iters=iters, eps=eps), logits).reshape(n * n, n * n)
+    center = torch.eye(n, dtype=DT) - torch.ones((n, n), dtype=DT) / n
+    _, singular, vectors = torch.linalg.svd(torch.kron(center, center))
+    basis = vectors[singular > 0.5].T
+    smallest = torch.linalg.svdvals(jacobian @ basis)[-1]
+    assert smallest.item() > 1e-5
+
+
+@pytest.mark.parametrize("iters", (1, 3, 20))
+def test_executed_sinkhorn_internal_row_states_meet_closed_bounds(iters):
+    """Check the proved floor and defect on each shipped internal row state."""
+    torch.manual_seed(510 + iters)
+    n, eps, h = 4, 1e-3, 1.0
+    logits = 2 * h * torch.rand(n, n, dtype=DT) - h
+    completed = sinkhorn(logits, iters=iters, eps=eps)
+    row_state = completed / (completed.sum(-1, keepdim=True) + eps)
+    floor = 1 / ((4 * math.exp(8 * h) * n) * (n + eps))
+    defect = eps / (n + eps)
+    assert torch.all(row_state >= floor)
+    assert torch.all(1 - row_state.sum(-1) >= defect)
+
+
 EPS = (0.0, 1e-6, 0.05)
 
 

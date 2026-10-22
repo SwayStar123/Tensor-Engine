@@ -213,6 +213,188 @@ theorem sinkhorn_step_derivative_scaling_holds : sinkhorn_step_derivative_scalin
   simp only [rpow_sq_eq hN, ← Real.rpow_sub hN]
   congr 1; ring
 
+/-- A normalization Jacobian is bounded below on unweighted-mean-zero relative
+    perturbations when its normalized entries have a positive floor. -/
+theorem sinkhorn_normalization_derivative_lower {n : ℕ} (y w : Fin n → ℝ) (ymin : ℝ)
+    (hymin : 0 ≤ ymin) (hy : ∀ i, ymin ≤ y i) (hw : ∑ i, w i = 0) :
+    ymin ^ 2 * ∑ i, w i ^ 2 ≤
+      ∑ i, (y i * (w i - ∑ k, y k * w k)) ^ 2 := by
+  let m := ∑ k, y k * w k
+  have hpoint : ∀ i, ymin ^ 2 * (w i - m) ^ 2 ≤ (y i * (w i - m)) ^ 2 := by
+    intro i
+    rw [mul_pow]
+    exact mul_le_mul_of_nonneg_right (pow_le_pow_left₀ hymin (hy i) 2) (sq_nonneg _)
+  have hshift : ∑ i, w i ^ 2 ≤ ∑ i, (w i - m) ^ 2 := by
+    have hcross : ∑ i, 2 * w i * m = 0 := by
+      calc
+        ∑ i, 2 * w i * m = 2 * m * ∑ i, w i := by
+          rw [Finset.mul_sum]
+          exact Finset.sum_congr rfl fun i _ => by ring
+        _ = 0 := by rw [hw]; ring
+    have hconst : ∑ _i : Fin n, m ^ 2 = (n : ℝ) * m ^ 2 := by simp
+    have heq : ∑ i, (w i - m) ^ 2 = ∑ i, w i ^ 2 + (n : ℝ) * m ^ 2 := by
+      simp_rw [sub_sq]
+      rw [Finset.sum_add_distrib, Finset.sum_sub_distrib, hcross, hconst]
+      ring
+    rw [heq]
+    exact le_add_of_nonneg_right (mul_nonneg (Nat.cast_nonneg n) (sq_nonneg m))
+  calc
+    ymin ^ 2 * ∑ i, w i ^ 2 ≤ ymin ^ 2 * ∑ i, (w i - m) ^ 2 :=
+      mul_le_mul_of_nonneg_left hshift (sq_nonneg _)
+    _ = ∑ i, ymin ^ 2 * (w i - m) ^ 2 := by rw [Finset.mul_sum]
+    _ ≤ ∑ i, (y i * (w i - m)) ^ 2 := Finset.sum_le_sum fun i _ => hpoint i
+
+/-- The lower-bound hypotheses admit a nonzero perturbation. -/
+theorem sinkhorn_normalization_derivative_lower_witness :
+    let y : Fin 2 → ℝ := fun _ => 1 / 2
+    let w : Fin 2 → ℝ := ![1, -1]
+    (0 : ℝ) < ∑ i, w i ^ 2 ∧
+      (1 / 2 : ℝ) ^ 2 * ∑ i, w i ^ 2 ≤
+        ∑ i, (y i * (w i - ∑ k, y k * w k)) ^ 2 := by
+  dsimp
+  norm_num [Fin.sum_univ_two]
+
+/-- With a positive normalization defect, the relative-coordinate Jacobian is
+    injective and its adjoint (the same symmetric map) has an explicit lower
+    bound on every cotangent. -/
+theorem sinkhorn_normalization_vjp_lower {n : ℕ} (y g : Fin n → ℝ) (ymin δ : ℝ)
+    (hymin : 0 ≤ ymin) (hδ : 0 ≤ δ) (hy0 : ∀ i, 0 ≤ y i)
+    (hy : ∀ i, ymin ≤ y i) (hsum : ∑ i, y i ≤ 1 - δ) :
+    (ymin * δ) ^ 2 * ∑ i, g i ^ 2 ≤
+      ∑ i, (y i * (g i - ∑ k, y k * g k)) ^ 2 := by
+  let m := ∑ k, y k * g k
+  let q := ∑ k, y k
+  let a := ∑ k, y k * g k ^ 2
+  let v : Fin n → ℝ := fun i => y i * (g i - m)
+  have hq0 : 0 ≤ q := Finset.sum_nonneg fun i _ => hy0 i
+  have ha0 : 0 ≤ a := Finset.sum_nonneg fun i _ => mul_nonneg (hy0 i) (sq_nonneg _)
+  have hm : m ^ 2 ≤ q * a := weighted_mean_sq_le y g hy0
+  have hqa : q * a ≤ (1 - δ) * a := mul_le_mul_of_nonneg_right hsum ha0
+  have hinner : ymin * δ * ∑ i, g i ^ 2 ≤ ∑ i, g i * v i := by
+    have hfloor : ymin * ∑ i, g i ^ 2 ≤ a := by
+      rw [Finset.mul_sum]
+      exact Finset.sum_le_sum fun i _ =>
+        mul_le_mul_of_nonneg_right (hy i) (sq_nonneg _)
+    have hdot : ∑ i, g i * v i = a - m ^ 2 := by
+      dsimp [v, a, m]
+      calc
+        ∑ i, g i * (y i * (g i - ∑ k, y k * g k)) =
+            ∑ i, (y i * g i ^ 2 - (∑ k, y k * g k) * (y i * g i)) := by
+              apply Finset.sum_congr rfl
+              intro i _
+              ring
+        _ = ∑ k, y k * g k ^ 2 - (∑ k, y k * g k) ^ 2 := by
+              rw [Finset.sum_sub_distrib, ← Finset.mul_sum]
+              rw [pow_two]
+    rw [hdot]
+    nlinarith [mul_le_mul_of_nonneg_left hfloor hδ]
+  have hcs := Finset.sum_mul_sq_le_sq_mul_sq Finset.univ g v
+  have hnorm : 0 ≤ ∑ i, g i ^ 2 := Finset.sum_nonneg fun i _ => sq_nonneg _
+  have hc : 0 ≤ ymin * δ := mul_nonneg hymin hδ
+  have hsquare : (ymin * δ * ∑ i, g i ^ 2) ^ 2 ≤ (∑ i, g i * v i) ^ 2 :=
+    pow_le_pow_left₀ (mul_nonneg hc hnorm) hinner 2
+  have hbound : (ymin * δ) ^ 2 * (∑ i, g i ^ 2) ^ 2 ≤
+      (∑ i, g i ^ 2) * ∑ i, v i ^ 2 := by
+    nlinarith [hsquare, hcs]
+  by_cases hz : ∑ i, g i ^ 2 = 0
+  · rw [hz]
+    simp only [mul_zero]
+    exact Finset.sum_nonneg fun i _ => sq_nonneg _
+  · have hpos : 0 < ∑ i, g i ^ 2 := lt_of_le_of_ne hnorm (Ne.symm hz)
+    have hcancel : (ymin * δ) ^ 2 * ∑ i, g i ^ 2 ≤ ∑ i, v i ^ 2 := by
+      nlinarith
+    simpa [v] using hcancel
+
+/-- A two-entry positive-defect instance has a nonzero cotangent and lower factor. -/
+theorem sinkhorn_normalization_vjp_lower_witness :
+    let y : Fin 2 → ℝ := fun _ => 1 / 4
+    let g : Fin 2 → ℝ := fun _ => 1
+    (0 : ℝ) < (1 / 4) * (1 / 2) ∧
+      ((1 / 4) * (1 / 2)) ^ 2 * ∑ i, g i ^ 2 ≤
+        ∑ i, (y i * (g i - ∑ k, y k * g k)) ^ 2 := by
+  dsimp
+  norm_num [Fin.sum_univ_two]
+
+/-- Lower bounds multiply through a finite composition.  Applied to squared
+    Euclidean norms, `c` is the square of one normalization's singular-value
+    lower bound. -/
+theorem iterate_lower_bound (a : ℕ → ℝ) (c : ℝ) (T : ℕ)
+    (hc : 0 ≤ c) (ha : ∀ t, c * a t ≤ a (t + 1)) :
+    c ^ T * a 0 ≤ a T := by
+  induction T with
+  | zero => simp
+  | succ T ih =>
+      calc
+        c ^ (T + 1) * a 0 = c * (c ^ T * a 0) := by ring
+        _ ≤ c * a T := mul_le_mul_of_nonneg_left ih hc
+        _ ≤ a (T + 1) := ha T
+
+/-- The off-kernel cotangent surviving the initial row softmax keeps a fixed
+    fraction of its squared norm through every positive-defect normalization.
+    `v 0` is the row-centred cotangent after the softmax; `v T` is the VJP after
+    `T` executed row/column steps.  Thus the composite factor is the explicit
+    `(ymin * delta)^T`. -/
+theorem sinkhorn_composed_vjp_lower {n : ℕ} (T : ℕ)
+    (y : ℕ → Fin n → ℝ) (v : ℕ → Fin n → ℝ) (ymin δ : ℝ)
+    (hymin : 0 ≤ ymin) (hδ : 0 ≤ δ)
+    (hy0 : ∀ t i, 0 ≤ y t i) (hy : ∀ t i, ymin ≤ y t i)
+    (hsum : ∀ t, ∑ i, y t i ≤ 1 - δ)
+    (hv : ∀ t i, v (t + 1) i = y t i * (v t i - ∑ k, y t k * v t k)) :
+    (ymin * δ) ^ (2 * T) * ∑ i, v 0 i ^ 2 ≤ ∑ i, v T i ^ 2 := by
+  have hstep : ∀ t, (ymin * δ) ^ 2 * ∑ i, v t i ^ 2 ≤ ∑ i, v (t + 1) i ^ 2 := by
+    intro t
+    rw [show (∑ i, v (t + 1) i ^ 2) =
+        ∑ i, (y t i * (v t i - ∑ k, y t k * v t k)) ^ 2 by
+      apply Finset.sum_congr rfl
+      intro i _
+      rw [hv t i]]
+    exact sinkhorn_normalization_vjp_lower (y t) (v t) ymin δ hymin hδ
+      (hy0 t) (hy t) (hsum t)
+  rw [show (ymin * δ) ^ (2 * T) = ((ymin * δ) ^ 2) ^ T by rw [← pow_mul]]
+  exact iterate_lower_bound (fun t => ∑ i, v t i ^ 2) ((ymin * δ) ^ 2) T
+    (sq_nonneg _) hstep
+
+/-- A positive composite lower factor makes the composed normalization
+    injective: its exact kernel is zero in the post-softmax coordinates. -/
+theorem sinkhorn_composed_vjp_kernel {n : ℕ} (T : ℕ)
+    (v : ℕ → Fin n → ℝ) (c : ℝ)
+    (hc : 0 < c) (hlower : c ^ (2 * T) * ∑ i, v 0 i ^ 2 ≤ ∑ i, v T i ^ 2)
+    (hzero : ∀ i, v T i = 0) : ∀ i, v 0 i = 0 := by
+  have hout : ∑ i, v T i ^ 2 = 0 := by simp [hzero]
+  have hfactor : 0 < c ^ (2 * T) := pow_pos hc _
+  have hnorm : ∑ i, v 0 i ^ 2 = 0 := by
+    rw [hout] at hlower
+    have hn : 0 ≤ ∑ i, v 0 i ^ 2 := Finset.sum_nonneg fun i _ => sq_nonneg (v 0 i)
+    nlinarith
+  intro i
+  exact sq_eq_zero_iff.mp (Finset.sum_eq_zero_iff_of_nonneg (fun j _ => sq_nonneg (v 0 j)) |>.mp hnorm i
+    (Finset.mem_univ i))
+
+/-- The composed bound with the constants supplied by the executed bounded-logit
+    and final-defect estimates. `v 0` is the row-centred cotangent left by the
+    initial row softmax (the projection orthogonal, row by row, to constants).
+    The hypotheses record the floor and defect at every later normalization. -/
+theorem sinkhorn_composed_vjp_closed {n : ℕ} (T : ℕ) (H ε : ℝ)
+    (y : ℕ → Fin n → ℝ) (v : ℕ → Fin n → ℝ)
+    (hn : 1 ≤ n) (hε : 0 < ε)
+    (hy0 : ∀ t i, 0 ≤ y t i)
+    (hy : ∀ t i, 1 / (4 * Real.exp (8 * H) * n) ≤ y t i)
+    (hsum : ∀ t, ∑ i, y t i ≤ 1 - ε / (n * (1 + n * ε) + ε))
+    (hv : ∀ t i, v (t + 1) i = y t i * (v t i - ∑ k, y t k * v t k)) :
+    let c := (1 / (4 * Real.exp (8 * H) * n)) *
+      (ε / (n * (1 + n * ε) + ε))
+    0 < c ∧ c ^ (2 * T) * ∑ i, v 0 i ^ 2 ≤ ∑ i, v T i ^ 2 := by
+  dsimp only
+  have hnreal : (0 : ℝ) < n := by exact_mod_cast hn
+  have hden : 0 < (n : ℝ) * (1 + n * ε) + ε := by positivity
+  have hc : 0 < (1 / (4 * Real.exp (8 * H) * n)) *
+      (ε / (n * (1 + n * ε) + ε)) := by positivity
+  refine ⟨hc, ?_⟩
+  exact sinkhorn_composed_vjp_lower T y v
+    (1 / (4 * Real.exp (8 * H) * n))
+    (ε / (n * (1 + n * ε) + ε))
+    (by positivity) (div_nonneg hε.le hden.le) hy0 hy hsum hv
+
 /-! ### sinkhorn_executed -/
 
 section Executed
@@ -1546,6 +1728,72 @@ theorem sinkhorn_exec_defect {n : ℕ} (ε : ℝ) (hε : 0 ≤ ε) (iters : ℕ)
     simp only [Ops.sinkhorn, heq, sinkhornCols_apply, add_zero]
     rw [← Finset.sum_div, div_self hs.ne']
 
+/-- The entry floor and positive column defect hold at every completed executed
+    iterate, not only at a separately selected final iteration. -/
+theorem sinkhorn_intermediate_state_bounds {n : ℕ} (ε H : ℝ)
+    (Z : Fin n → Fin n → ℝ) (hn : 1 ≤ n) (hZ : ∀ i j, |Z i j| ≤ H)
+    (hε : 0 < ε) (hsmall : 4 * Real.exp (8 * H) * ε ≤ 1) :
+    ∀ r : ℕ,
+      (∀ i j, 1 / (4 * Real.exp (8 * H) * n) ≤ Ops.sinkhorn (r + 1) ε Z i j ∧
+        Ops.sinkhorn (r + 1) ε Z i j ≤ 2 * Real.exp (8 * H) / n) ∧
+      ∀ j, ∑ i, Ops.sinkhorn (r + 1) ε Z i j ≤
+        1 - ε / (n * (1 + n * ε) + ε) := by
+  intro r
+  refine ⟨sinkhorn_entries_uniform (r + 1) ε H Z hn (by omega) hZ hε.le hsmall, ?_⟩
+  exact (sinkhorn_exec_defect ε hε.le (r + 1) Z).2.1
+
+/-- Every internal row-normalized state has an explicit entry floor and row
+    defect.  Together with `sinkhorn_intermediate_state_bounds`, this covers
+    both states in every executed row/column round. -/
+theorem sinkhorn_internal_row_state_bounds {n : ℕ} (ε H : ℝ)
+    (Z : Fin n → Fin n → ℝ) (hn : 1 ≤ n) (hZ : ∀ i j, |Z i j| ≤ H)
+    (hε : 0 < ε) (hsmall : 4 * Real.exp (8 * H) * ε ≤ 1) :
+    ∀ r i j,
+      1 / ((4 * Real.exp (8 * H) * n) * (n + ε)) ≤
+        sinkhornRows ε (Ops.sinkhorn (r + 1) ε Z) i j ∧
+      ∑ k, sinkhornRows ε (Ops.sinkhorn (r + 1) ε Z) i k ≤
+        1 - ε / (n + ε) := by
+  intro r i j
+  let B := Ops.sinkhorn (r + 1) ε Z
+  have hb := sinkhorn_intermediate_state_bounds ε H Z hn hZ hε hsmall r
+  have hB0 : ∀ l k, 0 ≤ B l k := fun l k =>
+    (by positivity : 0 ≤ 1 / (4 * Real.exp (8 * H) * n)).trans (hb.1 l k).1
+  have hcols : ∀ k, ∑ l, B l k ≤ 1 := fun k =>
+    (hb.2 k).trans (sub_le_self 1 (div_nonneg hε.le (by positivity)))
+  have hrow : ∑ k, B i k ≤ n := by
+    calc
+      ∑ k, B i k ≤ ∑ k, ∑ l, B l k := Finset.sum_le_sum fun k _ =>
+        Finset.single_le_sum (fun l _ => hB0 l k) (Finset.mem_univ i)
+      _ ≤ ∑ _k : Fin n, (1 : ℝ) := Finset.sum_le_sum fun k _ => hcols k
+      _ = n := by simp
+  have hden : 0 < ∑ k, B i k + ε := by
+    have hpos : 0 < B i j := (by positivity : 0 < 1 / (4 * Real.exp (8 * H) * n)).trans_le (hb.1 i j).1
+    exact add_pos_of_pos_of_nonneg
+      (Finset.sum_pos (fun k _ => (by positivity : 0 < 1 / (4 * Real.exp (8 * H) * n)).trans_le (hb.1 i k).1)
+        ⟨j, Finset.mem_univ j⟩) hε.le
+  constructor
+  · simp only [sinkhornRows_apply]
+    have hentry := (hb.1 i j).1
+    have hdenmax : 0 < (n : ℝ) + ε := by positivity
+    have hrewrite :
+        1 / ((4 * Real.exp (8 * H) * n) * (n + ε)) =
+          (1 / (4 * Real.exp (8 * H) * n)) / (n + ε) := by field_simp
+    rw [hrewrite]
+    calc
+      (1 / (4 * Real.exp (8 * H) * n)) / (n + ε) ≤
+          (1 / (4 * Real.exp (8 * H) * n)) / (∑ k, B i k + ε) :=
+        div_le_div_of_nonneg_left (by positivity) hden (by
+          simpa only [add_comm] using add_le_add_right hrow ε)
+      _ ≤ B i j / (∑ k, B i k + ε) :=
+        div_le_div_of_nonneg_right hentry hden.le
+  · simp only [sinkhornRows_apply, ← Finset.sum_div]
+    rw [div_le_iff₀ hden]
+    have hneps : 0 < (n : ℝ) + ε := by positivity
+    have hfrac : ε / (n + ε) * (∑ k, B i k + ε) ≤ ε := by
+      rw [div_mul_eq_mul_div, div_le_iff₀ hneps]
+      nlinarith
+    nlinarith
+
 end Executed
 
 theorem sinkhorn_executed_identity_holds : sinkhorn_executed_identity := by
@@ -1803,4 +2051,10 @@ end TensorEngine
 #print axioms TensorEngine.sinkhornRounds_succ_last
 #print axioms TensorEngine.sinkhorn_prefinal_floor
 #print axioms TensorEngine.sinkhorn_column_defect_sensitivity
+#print axioms TensorEngine.sinkhorn_normalization_derivative_lower
+#print axioms TensorEngine.sinkhorn_normalization_derivative_lower_witness
+#print axioms TensorEngine.sinkhorn_normalization_vjp_lower
+#print axioms TensorEngine.sinkhorn_normalization_vjp_lower_witness
+#print axioms TensorEngine.sinkhorn_composed_vjp_closed
+#print axioms TensorEngine.sinkhorn_internal_row_state_bounds
 #print axioms TensorEngine.sinkhorn_executed_identity_holds
