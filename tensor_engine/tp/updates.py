@@ -29,7 +29,7 @@ from ..calculus import Transform
 from ..newton_schulz import NEWTON_SCHULZ, NEWTON_SCHULZ_STEPS     # Muon's quintic, as executed
 from .nulltest import Resolution
 from .claim_bridge import sum_power
-from .series import Scalar, Series, WINDOW, odd_product, par_merge
+from .series import Origin, Scalar, Series, WINDOW, derivation_origin, odd_product, par_merge
 
 
 @dataclass
@@ -124,11 +124,12 @@ class FiniteRank:
                     continue
                 inner, fluctuation = moment(tr.coef, ty.coef, base, self.resolution, self.name, squares=True)
                 for el, tl in left.terms.items():
+                    origin = derivation_origin((el, left, tl), (er, right, tr), (ey, y, ty))
                     out.add_term(el + self.exp + er + ey + sum_power(1, zero_mean=False),
-                                 tl.coef @ (k @ inner), tl.parity)
+                                 tl.coef @ (k @ inner), tl.parity, origin)
                     if fluctuation is not None:
                         out.add_term(el + self.exp + er + ey + sum_power(1, zero_mean=True),
-                                     tl.coef @ (k @ fluctuation), {})
+                                     tl.coef @ (k @ fluctuation), {}, Origin.CLT)
         return out.prune()
 
     def entry_rms(self) -> tuple[Fraction, float] | None:
@@ -326,9 +327,9 @@ class AdamPairs:
                         for s, blk in self.total_cols.items()}
                 par = self.par_d
             for shift, (mean, fluctuation) in sums.items():
-                out.add_term(self.exp + shift + ey + sum_power(1, zero_mean=False), mean, par)
+                out.add_term(self.exp + shift + ey + sum_power(1, zero_mean=False), mean, par, ty.origin)
                 if fluctuation is not None:
-                    out.add_term(self.exp + shift + ey + sum_power(1, zero_mean=True), fluctuation, {})
+                    out.add_term(self.exp + shift + ey + sum_power(1, zero_mean=True), fluctuation, {}, Origin.CLT)
         return out.prune()
 
     def _corner(self, blocks: dict) -> dict:
