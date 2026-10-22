@@ -104,7 +104,28 @@ GAUSSIAN_NORM_MOMENTS = Claim(
 """,
 )
 
+PALEY_ZYGMUND_FINITE = Claim(
+    name="paley_zygmund_finite",
+    used_by="P0.3 distribution-free small-ball step on finite probability spaces",
+    statement=(
+        "Mathlib-free Paley--Zygmund: represent a finite probability mass by squared amplitudes h_i^2 with "
+        "sum h_i^2=1. For nonnegative Y with mean mu>0, second moment nu>0, and 0<=theta<1, the mass of "
+        "{Y>=theta mu} is at least (1-theta)^2 mu^2/nu. The proof is the indicator-event split followed by "
+        "finite Cauchy--Schwarz; no probabilistic theorem is assumed. " + _LAW
+    ),
+    terms=(),
+    lean_identity="""
+∀ (n : ℕ) (h y : Fin n → ℝ) (theta mu nu : ℝ),
+  (∀ i, 0 ≤ y i) →
+  (∑ i, h i ^ 2) = 1 →
+  mu = ∑ i, h i ^ 2 * y i →
+  nu = ∑ i, h i ^ 2 * y i ^ 2 →
+  0 < mu → 0 < nu → 0 ≤ theta → theta < 1 →
+  (1 - theta) ^ 2 * mu ^ 2 / nu ≤ ∑ i with theta * mu ≤ y i, h i ^ 2
+""",
+)
+
 CLAIMS = (ATTENTION_VALUE_BACKWARD_ENERGY, ATTENTION_SINGLE_KEY_ZERO, ATTENTION_ONE_DIM_NORM_VJP_ZERO,
-          GAUSSIAN_MATRIX_FOURTH, GAUSSIAN_NORM_MOMENTS)
+          GAUSSIAN_MATRIX_FOURTH, GAUSSIAN_NORM_MOMENTS, PALEY_ZYGMUND_FINITE)
 EXTRA_THEOREMS: tuple[str, ...] = ()
 __all__ = claim_exports(globals())

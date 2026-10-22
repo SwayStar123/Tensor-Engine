@@ -45,4 +45,15 @@ def gaussian_norm_moments_identity : Prop :=
     (∫ ω, ∑ i, g i ω ^ 2) = d ∧
     (∫ ω, (∑ i, g i ω ^ 2) ^ 2) = d * (d + 2)
 
+/-- Mathlib-free Paley--Zygmund: represent a finite probability mass by squared amplitudes h_i^2 with sum h_i^2=1. For nonnegative Y with mean mu>0, second moment nu>0, and 0<=theta<1, the mass of {Y>=theta mu} is at least (1-theta)^2 mu^2/nu. The proof is the indicator-event split followed by finite Cauchy--Schwarz; no probabilistic theorem is assumed. The intended `attention_init_law` is: q, k_0, ..., k_(K-1) are independent N(0,s^2 I_d), s>0; a is N(0,sigma^2 I_K) and independent of (q,k); and, for W_v, u is N(0,sigma_u^2 I_d) and independent of (q,k). At network initialisation q=W_q x_K and k_j=W_k x_j is exact conditional on orthonormal token inputs when the projection matrices have independent Gaussian rows. Treating distinct finite-width learned token vectors as orthonormal is only the width-limit reading. The identification a_j=<dO_h,v_j> has the stated independent Gaussian law only as a width-limit reading using W_v and W_o independent of W_q and W_k; it is not an exact finite-width consequence.
+    Used by: P0.3 distribution-free small-ball step on finite probability spaces. -/
+def paley_zygmund_finite_identity : Prop :=
+  ∀ (n : ℕ) (h y : Fin n → ℝ) (theta mu nu : ℝ),
+    (∀ i, 0 ≤ y i) →
+    (∑ i, h i ^ 2) = 1 →
+    mu = ∑ i, h i ^ 2 * y i →
+    nu = ∑ i, h i ^ 2 * y i ^ 2 →
+    0 < mu → 0 < nu → 0 ≤ theta → theta < 1 →
+    (1 - theta) ^ 2 * mu ^ 2 / nu ≤ ∑ i with theta * mu ≤ y i, h i ^ 2
+
 end TensorEngine

@@ -112,4 +112,49 @@ theorem gaussian_norm_moments_identity_holds : gaussian_norm_moments_identity :=
     simp
   · exact StepConstants.sum_sq_sq hg
 
+theorem paley_zygmund_finite_identity_holds : paley_zygmund_finite_identity := by
+  intro n h y theta mu nu hy hmass hmu hnu hmu0 hnu0 htheta htheta1
+  let A : Finset (Fin n) := Finset.univ.filter fun i => theta * mu ≤ y i
+  have hsplit : mu ≤ theta * mu + (∑ i ∈ A, h i ^ 2 * y i) := by
+    calc
+      mu = ∑ i, h i ^ 2 * y i := hmu
+      _ ≤ ∑ i, h i ^ 2 * (theta * mu + if i ∈ A then y i else 0) := by
+        gcongr with i
+        by_cases hi : i ∈ A
+        · simp [hi, mul_nonneg htheta hmu0.le]
+        · simp only [hi, ↓reduceIte, add_zero]
+          have hi' : ¬theta * mu ≤ y i := by simpa [A] using hi
+          exact le_of_lt (lt_of_not_ge hi')
+      _ = theta * mu + ∑ i ∈ A, h i ^ 2 * y i := by
+        simp_rw [mul_add]
+        rw [Finset.sum_add_distrib, ← Finset.sum_mul, hmass]
+        simp only [one_mul]
+        congr 1
+        rw [Finset.sum_filter]
+        simp [A]
+  have htail : (1 - theta) * mu ≤ (∑ i ∈ A, h i ^ 2 * y i) := by linarith
+  have hcs := Finset.sum_mul_sq_le_sq_mul_sq A h (fun i => h i * y i)
+  have hsecond : (∑ i ∈ A, (h i * y i) ^ 2) ≤ nu := by
+    rw [hnu]
+    calc
+      ∑ i ∈ A, (h i * y i) ^ 2 = ∑ i ∈ A, h i ^ 2 * y i ^ 2 := by
+        apply Finset.sum_congr rfl
+        intro i _
+        ring
+      _ ≤ ∑ i, h i ^ 2 * y i ^ 2 :=
+        Finset.sum_le_sum_of_subset_of_nonneg (Finset.filter_subset _ _) fun _ _ _ => by positivity
+  have htail0 : 0 ≤ (1 - theta) * mu := mul_nonneg (sub_nonneg.mpr htheta1.le) hmu0.le
+  have hsquare : ((1 - theta) * mu) ^ 2 ≤ (∑ i ∈ A, h i ^ 2) * nu := by
+    calc
+      ((1 - theta) * mu) ^ 2 ≤ (∑ i ∈ A, h i ^ 2 * y i) ^ 2 := by
+        have hrhs : 0 ≤ ∑ i ∈ A, h i ^ 2 * y i :=
+          Finset.sum_nonneg fun i _ => mul_nonneg (sq_nonneg _) (hy i)
+        nlinarith
+      _ ≤ (∑ i ∈ A, h i ^ 2) * ∑ i ∈ A, (h i * y i) ^ 2 := by
+        convert hcs using 1 <;> ring
+      _ ≤ (∑ i ∈ A, h i ^ 2) * nu :=
+        mul_le_mul_of_nonneg_left hsecond (Finset.sum_nonneg fun _ _ => sq_nonneg _)
+  rw [div_le_iff₀ hnu0]
+  simpa [A, mul_pow] using hsquare
+
 end TensorEngine

@@ -1,4 +1,7 @@
 # Done
+- **P0.3 finite Paley--Zygmund (2026-10-22).** Proved the distribution-free inequality for finite probability
+  masses by an event split and Cauchy--Schwarz; the general measure-space and conditional forms remain open.
+
 - **P0.3 Gaussian attention moments, partial (2026-10-22).** Proved the fixed-matrix standard-Gaussian bound
   `E||Mg||^4 <= 3||M||_F^4` and the exact `E||g||^2=d`, `E||g||^4=d(d+2)` identities. Conditional
   Paley--Zygmund probabilities and the score/q/k/gain bounds remain open.

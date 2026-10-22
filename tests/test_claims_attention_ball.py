@@ -10,6 +10,7 @@ from tensor_engine.claims import (
     ATTENTION_VALUE_BACKWARD_ENERGY,
     GAUSSIAN_MATRIX_FOURTH,
     GAUSSIAN_NORM_MOMENTS,
+    PALEY_ZYGMUND_FINITE,
 )
 from tensor_engine.primitives.softmax import softmax
 
@@ -23,6 +24,7 @@ def test_attention_ball_claims_name_executed_ops_and_law() -> None:
             ATTENTION_ONE_DIM_NORM_VJP_ZERO,
             GAUSSIAN_MATRIX_FOURTH,
             GAUSSIAN_NORM_MOMENTS,
+            PALEY_ZYGMUND_FINITE,
         )
     )
     for text in ("attention_init_law", "Ops.attendBackV", "causal softmax", "Ops.rmsnormGainVjp"):
@@ -31,6 +33,8 @@ def test_attention_ball_claims_name_executed_ops_and_law() -> None:
         assert clause in statements
     assert "E||Mg||^4 <= 3||M||_F^4" in GAUSSIAN_MATRIX_FOURTH.statement
     assert "E||g||^4=d(d+2)" in GAUSSIAN_NORM_MOMENTS.statement
+    assert "finite Cauchy--Schwarz" in PALEY_ZYGMUND_FINITE.statement
+    assert "(1-theta)^2 mu^2/nu" in PALEY_ZYGMUND_FINITE.statement
 
 
 def test_attention_init_backward_monte_carlo_a3_to_a6() -> None:

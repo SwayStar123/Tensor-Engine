@@ -63,8 +63,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      `alpha[res_attn]`, `alpha[res_mlp]` (they bind through the stream-change row, which carries the stated
      depth coherence, P0.7.4, not a per-op constant). Next:
      - attention backward at init: all 7 coefficient rows remain open. The executed one-row W_v energy bound and the
-       K=1/d=1 necessity witnesses are now proved (`AttnBall`); its Gaussian chi-square probability bound is stated but
-       not formalised, and it is not wired to the certificate. External, unverified (`external/2026-10-16b:staged/results/qI_attention_init_coefficients.txt`, qB §1): mean-square tested-use
+       K=1/d=1 necessity witnesses and finite-mass Paley--Zygmund are now proved (`AttnBall`); the general
+       measure-space/conditional Gaussian small-ball forms are not formalised or wired to the certificate. External, unverified (`external/2026-10-16b:staged/results/qI_attention_init_coefficients.txt`, qB §1): mean-square tested-use
        coefficients via σ_K = E Σp², τ_K = E tr C², exact sign constants. Fit to `deep_transformer` (2026-10-16 map): its
        regime is H ∝ width at fixed head_dim, i.e. qI §6 (non-Gaussian scores, d ≥ 3), not the fixed-H Gaussian headline;
        needs a stated attention joint-law assumption (A ⊥ Z), K ≥ 2 (box allows keys = 1), the ε > 0 term (qB m(r)) and a
