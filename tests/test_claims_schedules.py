@@ -8,24 +8,25 @@ tensor_engine/claims/schedules.py, and the closed forms behind `torch_optim.py`'
     (changing a claim's coefficient must change the rule's output); they patch the claim name in the
     `tensor_engine.sde` namespace.
 
-`torch_optim.py` is deliberately NOT routed through the claims (it must not change), so its claims
-(`momentum_walk_*`, `polynomial_average_*`, `confinement_null_spread`) are checked here only against the executed
-code, never "needs rule integration"."""
+The scalar schedule helpers are checked against their claims; the confinement detector's executed per-matrix
+spread is routed through its claim formula."""
 import math
 from fractions import Fraction
 
+import numpy as np
 import pytest
 import torch
 
 from tensor_engine import Mono, sde, walk
 from tensor_engine.calculus import Elementwise, MemoryClass, TransformRuleData
-from tensor_engine.claims import (ANYTIME_RULE, AREAS, CONFINEMENT_NULL_SPREAD,
+from tensor_engine.claims import (ANYTIME_RULE, AREAS,
                                   MOMENTUM_WALK_EMA_COVARIANCE, MOMENTUM_WALK_VARIANCE, POLYNOMIAL_AVERAGE_POWER_LAW,
                                   POLYNOMIAL_AVERAGE_WEIGHTS, SPHERE_WALK_COSINE,
                                   SDE_FIXED_INTEGRATED_COVARIANCE, SDE_FIXED_MATCHING,
                                   SDE_FIXED_MEAN_RESPONSE, SDE_HORIZON_RESPONSE,
                                   SDE_MOMENT_CANDIDATE, SDE_STEPS, SDE_TRANSFORM_RESPONSE)
 from tensor_engine.sde import TrainingScale, anytime, schedule
+from tensor_engine.claims.schedules import confinement_null_spread
 from tensor_engine.torch_optim import EngineOptimizer, momentum_walk
 from tests.patching import patch_claim
 
@@ -262,27 +263,22 @@ def test_executed_polynomial_average_equals_the_claims_weights(r):
 
 # ------------------------------------------------------------------ (a) torch_optim: confinement null spread
 
-def test_null_spread_is_the_relative_std_of_a_gaussian_squared_norm():
-    """torch_optim's null_spread = sqrt(2 / D) with D the number of sphere parameters: sqrt of the claim's
-    Var(|X|^2) / E|X|^2 ^ 2 for X ~ N(0, I_D); checked on the executed constructor and by Monte Carlo."""
-    torch.manual_seed(0)
-    shapes = ((4, 6), (3, 5))
-    params = [torch.nn.Parameter(torch.randn(*s)) for s in shapes]
-    opt = EngineOptimizer([{"params": [p], "lr": 1.0, "sphere": True, "out_ndim": 1, "direction": "adam"} for p in params],
-                          lr_free=True)
-    n = sum(p.numel() for p in params)
-    assert opt.null_spread == pytest.approx(math.sqrt(float(CONFINEMENT_NULL_SPREAD.value("numerator")) / n))
-    x = torch.randn(200_000, 24, dtype=torch.float64)
-    sq = (x ** 2).sum(dim=1)
-    assert float(sq.var() / sq.mean() ** 2) == pytest.approx(float(CONFINEMENT_NULL_SPREAD.value("numerator")) / 24,
-                                                              rel=0.03)
-    # unequal variances (the engine's sphere matrices move at different `ratio * eta`): the ratio is larger,
-    # 2 sum v^2 / (sum v)^2 >= 2 / D, so sqrt(2 / D) underestimates the null spread
-    v = torch.tensor([1.0, 1.0, 4.0, 0.25], dtype=torch.float64)
-    y = torch.randn(400_000, 4, dtype=torch.float64) * v.sqrt()
-    sq = (y ** 2).sum(dim=1)
-    assert float(sq.var() / sq.mean() ** 2) == pytest.approx(float(2 * (v ** 2).sum() / v.sum() ** 2), rel=0.03)
-    assert float(2 * (v ** 2).sum() / v.sum() ** 2) > 2 / 4
+def test_detector_spread_reads_the_per_matrix_claim(monkeypatch):
+    """The executed walk evaluates the claim for that matrix's Gram derivative and number of entries."""
+    calls = []
+    original = confinement_null_spread
+
+    def record(a, derivative, numel, mean):
+        calls.append((a.copy(), derivative.copy(), numel, mean))
+        return original(a, derivative, numel, mean)
+
+    monkeypatch.setattr(walk, "confinement_null_spread", record)
+    gram = walk.step_gram((0.1, 0.1, 0.9), lambda rho: rho, 0, 12)
+    mean, rel_var, _ = walk.sphere_walk_null(gram, np.full(12, 0.01), 8, 6, 24)
+    a, derivative, numel, claimed_mean = calls.pop()
+    assert claimed_mean == mean
+    assert rel_var == confinement_null_spread(a, derivative, numel, claimed_mean)
+    assert confinement_null_spread(a, derivative, 25, claimed_mean) == pytest.approx(rel_var * 24 / 25)
 
 
 # ------------------------------------------------------------------ (a) torch_optim: sphere random walk
@@ -359,8 +355,7 @@ def test_confinement_detector_tails():
     """`confinement_null_spread` (round 3): under the Gaussian null the detector's threshold sum v (1 - 3 sqrt(2/D)) is
     crossed with probability <= exp(-3 D_eff / D) (<= e^-3 for equal variances; Chernoff lower tail
     exp(-t^2 / (6 sum v^2))), and P(|X|^2 >= sum v + delta) <= 2 sum v^2 / delta^2 (Chebyshev); torch_optim's
-    null_spread reads numerator 2."""
-    assert CONFINEMENT_NULL_SPREAD.value("numerator") == 2
+    the diagonal case remains the proved Gaussian fourth-moment special case of the per-matrix claim."""
     gen = torch.Generator().manual_seed(42)
     n = 100000
     for D, unequal in ((8, False), (50, False), (50, True)):
@@ -387,17 +382,13 @@ def test_confinement_detector_tails():
             assert D_eff < D / 2                             # torch_optim's sqrt(2/D) then understates the spread
 
 
-def test_shipped_detector_null_statistic_and_effective_dimension():
+def test_shipped_detector_null_statistic():
     """`confinement_null_spread` on the SHIPPED path (EngineOptimizer lr_free + anytime, HyperP, small model, pure-noise
-    gradients): (i) D_eff = (sum_m Theta_m^2)^2 / sum_m (Theta_m^4 / D_m) computed from the optimizer's own anchors /
-    derived walk scales / sphere_ratio is <= D = sum_m D_m, with sqrt(2 / D) = null_spread; (ii) the executed statistic
-    moved / noise has mean ~1 (calibration within a few %) and a spread not above the Gaussian model's sqrt(2 / D_eff)
-    by more than a loose factor (measured on HyperP width 1: mean 0.9957, sd 0.0034 < sqrt(2/D) = 0.0042).
+    gradients): the executed statistic moved / noise has mean near one and finite spread.
     Loose assertions: a short run on a small model."""
     from tensor_engine import derive_for, parameterize
     from tensor_engine.geometry import PRESETS
     from tensor_engine.torch_model import GraphModel, Shape, param_groups
-    from tensor_engine.torch_optim import _angle
     from tensor_engine.model_zoo.models import deep_transformer
     g = PRESETS["hyperp"]
     graph = deep_transformer(modern=True)
@@ -408,37 +399,16 @@ def test_shipped_detector_null_statistic_and_effective_dimension():
     model = GraphModel(graph, d, rules, Shape(base, {"width": 1.0, "depth": 1.0}, {"stream": 2}))
     opt = EngineOptimizer(param_groups(model, 1.0, 1e-12, optimizer=g.optimizer), lr_free=True, anytime=True,
                           window=40, check_every=10)
-    sphere = [p for p, _ in opt.anchors]
-    D = sum(p.numel() for p in sphere)
-    assert math.isclose(opt.null_spread, math.sqrt(2 / D), rel_tol=1e-12)
-    walk_scales = [scale * walk.filter_walk(opt.calibration, kappa, r)
-                   for scale, kappa, r in opt.walk_filters]
-    th2 = [math.acos(math.exp(-(2 ** -7 * ratio * w) ** 2 / 2)) ** 2
-           for ratio, w in zip(opt.sphere_ratio, walk_scales)]
-    D_eff = sum(th2) ** 2 / sum(t * t / p.numel() for t, p in zip(th2, sphere))
-    assert D_eff <= D * (1 + 1e-12)
     gen = torch.Generator().manual_seed(3)
-    ratios = []
     for _ in range(opt.window + 15 * opt.check_every):
         for p in opt.params:
             p.grad = torch.randn(p.shape, generator=gen, dtype=p.dtype)
         opt.step()
         opt.t0, opt.eta0 = None, None                        # keep measuring after a (spurious) trigger
-        # the stationary formula below holds once the first steps are over: windows from step check_every on (the
-        # window from step 0, which the shipped null models with Adam's early steps, `adam_noise`, is checked below)
-        if opt.t % opt.check_every == 0 and opt.t >= opt.window + opt.check_every:
-            past = next((snap for s, snap in opt.snapshots if s == opt.t - opt.window), None)
-            if past is None:
-                continue
-            moved = sum(_angle(p, q) ** 2 for p, q in zip(sphere, past))
-            eta_rms = math.sqrt(sum(e * e for e in opt.etas[-opt.window:]) / opt.window)
-            noise = sum(math.acos(math.exp(-(eta_rms * ratio * w) ** 2 / 2)) ** 2
-                        for ratio, w in zip(opt.sphere_ratio, walk_scales))
-            ratios.append(moved / noise)
-    r = torch.tensor(ratios, dtype=torch.float64)
-    assert len(ratios) >= 10
-    assert abs(r.mean().item() - 1) < 0.1                    # calibrated to a few % (bias -0.44% measured at D = 1e5)
-    assert r.std().item() < 3 * math.sqrt(2 / D_eff)          # the Gaussian model's spread is not exceeded by much
+    statistics = torch.tensor([statistic for _, statistic, _ in opt.checks], dtype=torch.float64)
+    predicted = torch.tensor([spread for _, _, spread in opt.checks], dtype=torch.float64)
+    assert abs(statistics.mean().item() - 1) < 0.1
+    assert statistics.std().item() < 3 * predicted.mean().item()
     # the shipped statistic (its null follows the steps from the init, first window from step first_start) is
     # calibrated from its first check (measured: 0.995 at the window from step 0, where the stationary formula gives 0.74)
     shipped = torch.tensor([s for _, s, _ in opt.checks], dtype=torch.float64)

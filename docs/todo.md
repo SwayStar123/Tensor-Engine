@@ -396,7 +396,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      - L4 / L5: module merges (RuleCheck, TrainedRules, the Witness chains; one Axioms module);
      - LC3: Coefficients' per-file controls;
    - Needs a decision or theory:
-     - D6: `torch_optim.null_spread` and the claim `confinement_null_spread` (the formalization lead restates it);
+     - D6: done (`docs/done.md`);
      - G6: split `frontend` / `solve` / `calculus`;
      - UD3: the Lean clone families (Programs/Adam vs AdamBatch, PreNormLimit vs ResidualLimit, ...);
      - UD9: one shared TinyStories loader for the experiments (every touched experiment would need a GPU re-run);
@@ -846,9 +846,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       the eval says finer localisation is not what matters; keep m unless the settled criterion needs it.
     - DoG's onset depends on the start angle r_eps (t0 70 to 320 for r_eps 10x to 0.1x): the earlier "insensitive over
       10x" refers to the final loss; check that with the derived switch (anytime eval across r_eps).
-    - Claim `confinement_null_spread` (sqrt(2 / D)) no longer describes the detector's spread; the
-      formalization lead should state the per-matrix first-order spread (Wishart model) instead (now also checked for
-      sign steps).
+    - The per-matrix first-order Wishart spread is now the claimed and executed detector model (`docs/done.md`).
     - The spread model treats the steps' fourth moments as those of normalised Gaussian vectors; it matches Muon at
       64-344 wide matrices within 5%, and sign (Lion) steps are now tested (T7).
     - Maps of transposed shapes are measured twice (orthogonalisation is transpose-equivariant); let the
