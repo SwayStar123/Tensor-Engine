@@ -101,8 +101,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
    - Adam in the attention program (the update calculus and the first step are done, `attention_adam_first_step`; the
      program needs Tensor Programs IVb outer nonlinearities for a rank-S gradient, with `adam_limit` as the template,
      ~3k lines) and in the norm programs;
-   - attention step 2 beyond the proved frozen, single-head S = 2 case: general S, multiple heads and a trained
-     embedding;
+   - attention step 2 beyond the proved frozen, single-head S = 2 case: derive the general-S Gram table from the now
+     proved symbolic `fo`/`bo` same/opposite-before families, identify the closed form with `attnMomStar`, then prove
+     the executed limit, multiple heads and a trained embedding;
    - singular-Gram batches: repeated-input outputs are done for Adam and Muon (T3), and Adam's five selectable trained
      quantities and mixed-time degree-one empirical averages now transfer (`adam_batch_dedup_quantities`,
      `adam_batch_tanh_repeated_avg`). Still open: unequal-multiplicity weighted Adam/Muon and weighted SGD;

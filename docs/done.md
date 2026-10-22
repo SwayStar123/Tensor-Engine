@@ -873,3 +873,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   explicitly pinned.
 
 - **P0.9 per-block UnitRMS** (2026-10-22): derived the full-rank block constant and added structural `Param.group_dims` assignment; K3's published dimensions give the 1.31 full-versus-block factor.
+- **General-S attention step-2 calculus** (2026-10-22): proved the factorisation of the hand-derived candidate polynomial,
+  its S = 2 specialization, and the S = 2 witness embedded at every S ≥ 2; `attnMomStar` identification and executed convergence remain open.
+- **General-S attention ordering** (2026-10-22): proved symbolic same/opposite-before characterisations for every
+  forward and transposed output-use family; the general-S Gram table remains open.
