@@ -3,6 +3,13 @@
   l1 mean, positive-part-square Jensen step, fixed-delta damped and zero-damping bounds with a product-Gaussian witness,
   and the pointwise 1/4 gain lemma. Random-delta/product-law and Paley–Zygmund bounds remain open; none is wired into
   certificates.
+- **P0.5 bounded smooth-map backward series** (2026-10-22): smooth primitive VJPs expand through Taylor degree eight;
+  larger required degrees fail explicitly, and the normaliser radial path retains its closed-form identity.
+
+- **P0.9 MLA QK-Clip (2026-10-22).** A minimal decoupled-RoPE replica executes QK-Clip through `EngineOptimizer`: the
+  graph-derived plan applies sqrt(eta) to the per-head NoPE query/key, eta to the RoPE query, and leaves the shared
+  RoPE key unchanged. Malformed or conflicting decompositions reject; identical parameter actions coalesce.
+
 - **P0.10.8 capture laws and routed expert probes (2026-10-22).** Capture propagation now follows Sinkhorn and
   key-mask execution and conditionally follows delta-rule reads, routing, learned pooling and products under one
   explicit joint-independence law. Muon capture probes measure each expert only on its executed routed tokens.
@@ -10,6 +17,12 @@
 - **P0.10.3 attention extent safeguards (2026-10-22).** First-step propagation preserves and validates position extents
   when backward paths merge, use-pair averaging follows each tensor's extent, and traced fixed masks reject empty query
   rows; unsupported source-axis covariance laws still reject explicitly.
+
+- **P0.10.3 functional GQA (2026-10-22).** SDPA supports grouped-query broadcasting and node-named frontend errors.
+
+- **P0.10.5 target scales (2026-10-22).** Traced application methods take one absolute target-value mapping for every
+  scaling axis, including batch and tokens; they derive ratios from recorded trace bases and reject missing or unknown
+  axes.
 
 - **P0.10.10 concrete CompleteP comparison (2026-10-22).** Checked concrete-shape traces compare α = ½ and α = 1
   coefficients with fixed $d_\text{head}=64$, growing head count, FFN width $4N$, and executable $L^{-\alpha}$
@@ -25,6 +38,10 @@
 
 - **TP represented-prefix truncation (2026-10-22).** Relative n^-1/2 CLT truncations retain every larger represented
   correction, and optimizer transforms preserve the shift provenance they consume; unrepresented terms remain open.
+
+- **P0.9 centered backward rules (2026-10-22).** Fixed affine Jacobians pass the centered cotangent; parameter-affine
+  rules also include their parameter deviation, with lerp preserving the cancellation in `(1 - w)g`. Feature
+  reductions annihilate a reduced copy axis; RoPE tightens only axes distinct from its rotary dimension.
 
 - **P0.5 mHC executed Sinkhorn bounds (2026-10-15, PR #22).** The engine carries simultaneous-axis Sinkhorn copy
   symmetry, derives and exports its inverse-composed-depth epsilon, and uses either that exponent or the
@@ -237,6 +254,8 @@
   earlier uncalibrated counts are not conclusions and the detector lacks a measured power control.
 
 - **P0.5 TP follow-ups (2026-10-12).** Added asymptotic eps-dominated Adam steps; the TP limit rejects every sphere mode explicitly.
+
+- **P0.5 TP follow-ups (2026-10-12).** Added asymptotic eps-dominated Adam steps and explicit sphere rejection.
 
 - **P0.7.3 AdamPositions linear theorem** (2026-10-11): proved exact Gaussian first and second moments for the
   unbounded response G/ε. Its relative coherent term is 1/P_eff and its total scale is w/ε²; the latter has zero

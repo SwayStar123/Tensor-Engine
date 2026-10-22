@@ -46,6 +46,7 @@ from __future__ import annotations
 import copy
 import inspect
 import math
+import numbers
 import operator
 import re
 from dataclasses import dataclass, field, replace
@@ -224,6 +225,15 @@ def _is_interpolate_target(target) -> bool:
     return target is F.interpolate
 
 
+def _validate_gqa_heads(name: str, query: int, key: int, value: int) -> None:
+    if key != value:
+        raise FrontendError(f"{name}: scaled_dot_product_attention enable_gqa requires equal key and value head "
+                            f"counts, got {key} and {value}")
+    if key <= 0 or query % key:
+        raise FrontendError(f"{name}: scaled_dot_product_attention enable_gqa requires query heads divisible by "
+                            f"key/value heads, got {query} and {key}")
+
+
 class _Recorder(fx.Interpreter):
     """Runs a traced module and keeps every node's output."""
 
@@ -232,7 +242,16 @@ class _Recorder(fx.Interpreter):
         self.values: dict[str, Any] = {}
 
     def run_node(self, n):
-        out = super().run_node(n)
+        if n.target is F.scaled_dot_product_attention:
+            args, kwargs = self.fetch_args_kwargs_from_env(n)
+            enable_gqa = kwargs.get("enable_gqa", args[7] if len(args) > 7 else False)
+            if enable_gqa:
+                _validate_gqa_heads(n.name, *(value.shape[-3] for value in args[:3]))
+        try:
+            out = super().run_node(n)
+        except RuntimeError as exc:
+            target = getattr(n.target, "__name__", str(n.target))
+            raise FrontendError(f"{n.name}: operation {target} failed: {exc}") from exc
         self.values[n.name] = out
         return out
 
@@ -254,6 +273,7 @@ class Traced:
     linear_nodes: dict[str, tuple[str, str]] = field(default_factory=dict)  # output -> executed (input, output) nodes
     storage_member_dims: dict[str, tuple[Dim, Dim]] = field(default_factory=dict)
     build_with_keywords: bool = False
+    build_axes: tuple[str, ...] = ()             # axes passed to the model builder
     integer_inputs: dict[str, str] = field(default_factory=dict)  # graph input -> FX ids node
     parameter_layouts: dict[str, str] = field(default_factory=dict)
     generated_inputs: dict[str, tuple[str, tuple[int, ...]]] = field(default_factory=dict)
@@ -268,20 +288,40 @@ class Traced:
                     torch_name = f"{prefix}.{self.stack_members[prefix][0]}.{m.group(2)}"
         return self.aliases.get(torch_name, torch_name)
 
-    def ratios(self, width: float | Mapping[str, float], depths: Mapping[str, float] | None = None) -> dict[str, float]:
-        """Axis ratios for a model of this width (or these values of several width axes) and these
-        depths (blocks per stack axis; base 1)."""
-        values = width if isinstance(width, Mapping) else {"width": width}
-        return {**{a: values[a] / self.bases[a] for a in self.bases}, **dict(depths or {})}
+    def ratios(self, scale: Mapping[str, float], required: set[str] | None = None) -> dict[str, float]:
+        """Ratios for absolute target ``scale`` values against the trace's recorded axis bases."""
+        invalid = next((axis for axis, value in scale.items()
+                        if isinstance(value, bool) or not isinstance(value, numbers.Real)
+                        or not math.isfinite(value) or value <= 0), None)
+        if invalid is not None:
+            raise ValueError(f"scaling axis {invalid!r} must have a finite positive target value")
+        unknown = sorted(set(scale) - set(self.bases))
+        if unknown:
+            raise ValueError(f"unknown scaling axis {unknown[0]!r}: no base value was recorded by the trace")
+        required = set(self.bases) if required is None else required
+        missing = sorted(required - set(scale))
+        if missing:
+            raise ValueError(f"missing scaling axis {missing[0]!r}")
+        unavailable = sorted(required - set(self.bases))
+        if unavailable:
+            raise ValueError(f"scaling axis {unavailable[0]!r} has no base value recorded by the trace")
+        return {axis: value / self.bases[axis] for axis, value in scale.items()}
 
-    def param_groups(self, model: nn.Module, rules: Mapping[str, Rule], width: float | Mapping[str, float], base_lr: float,
-                     base_eps: float | None = None, depths: Mapping[str, float] | None = None,
+    @staticmethod
+    def _axes(rules: Mapping[str, Rule], attributes: tuple[str, ...]) -> set[str]:
+        return {axis for rule in rules.values() for attribute in attributes
+                if hasattr((value := getattr(rule, attribute)), "axes") for axis in value.axes}
+
+    def param_groups(self, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping[str, float], base_lr: float,
+                     base_eps: float | None = None,
                      optimizer=None, base_weight_decay: float | None = None,
                      base_betas: tuple[float, float] = (0.9, 0.99)) -> list[dict]:
         """`torch_bridge.param_groups` for the traced module: one group per torch parameter, with its
         engine-scaled lr, betas (and eps, and weight decay if ``base_weight_decay``); with an engine ``optimizer``
         descriptor (e.g. a `Sphere`), also how it is updated, for `torch_optim.EngineOptimizer`."""
-        ratios = self.ratios(width, depths)
+        required = self._axes(rules, ("lr", "eps", "weight_decay", "one_minus_beta1", "one_minus_beta2"))
+        required.update(axis for dims in self.storage_member_dims.values() for dim in dims for axis in dim.size.axes)
+        ratios = self.ratios(scale, required)
         member_shapes = {}
         params = dict(model.named_parameters())
         for name, (members_dim, rows_dim) in self.storage_member_dims.items():
@@ -298,15 +338,14 @@ class Traced:
         return groups
 
     @torch.no_grad()
-    def init_(self, model: nn.Module, rules: Mapping[str, Rule], width: float | Mapping[str, float],
-              depths: Mapping[str, float] | None = None) -> None:
+    def init_(self, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping[str, float]) -> None:
         """Re-initialise fresh parameters with the scaled base-model init.
 
         Parameters declared ``pretrained=True`` are checkpoint state and are deliberately left untouched. Fresh
         frozen parameters are still initialised.
         """
         params = {original_parameter_name(name): p for name, p in model.named_parameters()}
-        for name, kind, value in self.init_plan(model, rules, width, depths):
+        for name, kind, value in self.init_plan(model, rules, scale):
             p = params[name]
             if kind == "zero":
                 p.zero_()
@@ -315,10 +354,10 @@ class Traced:
             else:
                 p.normal_(0.0, value)
 
-    def init_plan(self, model: nn.Module, rules: Mapping[str, Rule], width: float | Mapping[str, float],
-                  depths: Mapping[str, float] | None = None) -> list[tuple[str, str, float]]:
+    def init_plan(self, model: nn.Module, rules: Mapping[str, Rule],
+                  scale: Mapping[str, float]) -> list[tuple[str, str, float]]:
         """Concrete ``(name, kind, value)`` initialization operations, shared with code generation."""
-        ratios = self.ratios(width, depths)
+        ratios = self.ratios(scale, self._axes(rules, ("init_std",)))
         plan = []
         for stored_name, _ in model.named_parameters():
             name = original_parameter_name(stored_name)
@@ -338,7 +377,7 @@ class Traced:
         return plan
 
     def apply_multipliers(self, model: nn.Module, rules: Mapping[str, Rule],
-                          width: float | Mapping[str, float], depths: Mapping[str, float] | None = None,
+                          scale: Mapping[str, float],
                           factors: Mapping[str, Mono] | None = None) -> list:
         """Apply gauge multipliers to every parameter use and derived ``free`` module factors.
 
@@ -349,7 +388,10 @@ class Traced:
         checkpoints in the same parametrization state. The returned handles are the forward-hook handles for free
         module factors (parameterizations live with ``model``).
         """
-        ratios = self.ratios(width, depths)
+        factors = dict(factors or {})
+        required = self._axes(rules, ("multiplier",))
+        required.update(axis for factor in factors.values() for axis in factor.axes)
+        ratios = self.ratios(scale, required)
 
         registrations = []
         for name, _ in list(model.named_parameters(remove_duplicate=False)):
@@ -369,7 +411,6 @@ class Traced:
                 raise ValueError(f"{original}: a parameterization is already registered; apply multipliers only once")
             registrations.append((module, attribute, value))
 
-        factors = dict(factors or {})
         missing = [name for name in self.free_modules if name not in factors]
         if missing:
             raise ValueError(f"the model has free modules {missing}: pass the derivation's factors")
@@ -386,15 +427,20 @@ class Traced:
             lambda module, args, output, value=factors[name].value(ratios): output * value)
                 for name in free_names]
 
-    def set_multipliers(self, factors: Mapping[str, Mono], width: float | Mapping[str, float]) -> None:
-        """Set derived multipliers (from `multiplier(x, name)` markers) for a model of this width."""
-        ratios = self.ratios(width)
+    def set_multipliers(self, factors: Mapping[str, Mono], scale: Mapping[str, float]) -> None:
+        """Set derived multipliers (from `multiplier(x, name)` markers) at an absolute target scale."""
+        missing = [name for name in self.multiplier_names if name not in factors]
+        if missing:
+            raise ValueError(f"derived factors are missing marker multipliers: {missing}")
+        required = {axis for name in self.multiplier_names for axis in factors[name].axes}
+        ratios = self.ratios(scale, required)
         set_multiplier_values({name: factors[name].value(ratios) for name in self.multiplier_names})
 
 
 def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple], widths: tuple[float, float] | None,
           layouts: Mapping[str, str], free: Mapping[str, tuple[str, ...]] | None = None,
           stacks: Mapping[str, str] | None = None, *, axes: Mapping[str, tuple[float, float]] | None = None,
+          scale_bases: Mapping[str, float] | None = None,
           pretrained: object = None, check: bool = True, use_export: bool = False,
           probe_loss: Callable[[Any], torch.Tensor] | None = None) -> Traced:
     """Trace ``build(width)`` at two widths into an engine graph.
@@ -403,6 +449,9 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
     (and ``widths=None``); ``build`` is then called with keyword arguments. The model is built at the
     base values and once more per axis with only that axis changed, so each tensor dimension gets an
     exponent along every axis.
+
+    ``scale_bases`` records absolute base values for training axes that tracing cannot infer, such as effective
+    ``batch`` and total ``tokens``. Stack-axis bases are recorded as one.
 
     ``example(model)`` returns example inputs; ``layouts`` gives each input's axis roles as a
     string: B = batch, T/H/W/S = position, F/C = feature, e.g. {"idx": "BT"} for token ids or
@@ -473,6 +522,7 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
             rec.run(*inputs)
         records.append(rec.values)
     builder = _Builder(dict(axes), models, gms, records, layouts, free or {}, dict(stacks or {}), pretrained)
+    builder.result.build_axes = tuple(base)
     builder.run()
     if probe_loss is not None:
         _probe_effective_positions(builder, examples, probe_loss)
@@ -485,6 +535,18 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
         if not stack_members[prefix]:
             raise FrontendError(f"stack {prefix!r}: no parameterized sibling blocks found")
     builder.result.stack_members = stack_members
+    stack_bases = {axis: 1 for axis in stacks.values()}
+    extra_bases = dict(scale_bases or {})
+    overlap = set(extra_bases) & (set(builder.result.bases) | set(stack_bases))
+    if overlap:
+        raise ValueError(f"scaling axis {sorted(overlap)[0]!r} already has a base value from the trace")
+    recorded_bases = {**stack_bases, **extra_bases}
+    invalid = next((axis for axis, value in recorded_bases.items()
+                    if isinstance(value, bool) or not isinstance(value, numbers.Real)
+                    or not math.isfinite(value) or value <= 0), None)
+    if invalid is not None:
+        raise ValueError(f"scaling axis {invalid!r} must have a finite positive base value")
+    builder.result.bases.update(recorded_bases)
     builder.result.build_with_keywords = build_with_keywords
     if check:
         _check_graph(builder.result, models[0], examples[0], gms[0], records[0])
@@ -1522,7 +1584,10 @@ class _Builder:
         return self.is_zero(name) and self.frozen(name) and not self.pretrained
 
     def visit(self, n1):
-        return self.visit_materialized(n1)
+        try:
+            return self.visit_materialized(n1)
+        except ValueError as exc:
+            raise FrontendError(f"{n1.name}: {exc}") from exc
 
     def visit_materialized(self, n1):
         if n1.target in TRANSPOSED_CONVOLUTION_FUNCTIONS or n1.op == "call_module" and isinstance(
@@ -2906,6 +2971,49 @@ class _Builder:
         return replace(x, tensor=tensor, physical_axes=None,
                        storage_axes=tuple(x.axes[k].role for k in order))
 
+    def attention_operand(self, n, x: Value, source, suffix: str, *, positions: int,
+                          singleton_indices=(), target_features: list[Axis] | None = None,
+                          grouped: bool = False) -> Value:
+        """Canonicalize an attention key/value, removing physical singleton axes and sharing grouped features."""
+        singletons = [k for k in singleton_indices if x.axes[k].role == "pos"]
+        if singletons:
+            if any(size != 1 for k in singletons for size in self.sizes(source, k)):
+                raise FrontendError(f"{n.name}: attention shared feature axes must be physical singletons")
+            kept = [k for k in range(len(x.axes)) if k not in singletons]
+            tensor = self.g.reshape(x.tensor, self.feat_dims([x.axes[k] for k in kept]),
+                                    n.name + suffix + "_singletons")
+            tensor.producer.attrs["physical_shape"] = tuple(self.physical_shape(source, x.axes, kept))
+            if "batch" in x.storage_axes:
+                tensor.producer.attrs["source_batch_axis"] = x.storage_axes.index("batch")
+            x = Value(tensor, [x.axes[k] for k in kept], physical_axes=[x.axes[k].role for k in kept])
+        if grouped and not any(axis.role == "batch" for axis in x.axes):
+            tensor = self.g.reshape(x.tensor, self.feat_dims(x.axes), n.name + suffix + "_batch")
+            tensor.producer.attrs["physical_shape"] = (1,) + tuple(self.physical_shape(source, x.axes))
+            x = Value(tensor, [Axis("batch")] + x.axes,
+                      physical_axes=["batch"] + [axis.role for axis in x.axes])
+        x = self.canonical_operand(n, x, suffix + "_canonical", positions=positions)
+        if target_features is not None and self.feat_dims(x.axes) != self.feat_dims(target_features):
+            source_dims = self.feat_dims(x.axes)
+            target_dims = self.feat_dims(target_features)
+            suffix_matches = bool(source_dims) and target_dims[-len(source_dims):] == source_dims
+            grouped_matches = grouped and len(source_dims) == len(target_dims) and source_dims[-1] == target_dims[-1]
+            if not (suffix_matches or grouped_matches):
+                raise FrontendError(f"{n.name}: attention operands have different features")
+            if len(source_dims) == len(target_features):
+                replacements = iter(target_features)
+                axes = [next(replacements) if axis.role == "feat" else axis for axis in x.axes]
+            else:
+                axes, inserted = [], False
+                for axis in x.axes:
+                    if axis.role != "feat":
+                        axes.append(axis)
+                    elif not inserted:
+                        axes.extend(target_features)
+                        inserted = True
+            x = replace(x, tensor=self.g.expand(x.tensor, self.feat_dims(axes), n.name + suffix + "_shared"),
+                        axes=axes)
+        return x
+
     def matmul(self, n, args) -> Value:
         a, b = args
         if any(isinstance(v, Value) and v.kind == "param" for v in (a, b)):
@@ -2918,70 +3026,60 @@ class _Builder:
         # q @ k^T: contracts a's last (feature) axis with b's second-to-last (feature) axis,
         # producing scores over (query position, key position).
         if a.axes[-1].role == "feat" and b.axes[-2].role == "feat" and b.axes[-1].role == "pos":
-            singleton_positions = [k for k, axis in enumerate(b.axes[:-1])
-                                   if axis.role == "pos" and all(size == 1 for size in self.sizes(n.args[1], k))]
-            if singleton_positions:
-                kept = [k for k in range(len(b.axes)) if k not in singleton_positions]
-                tensor = self.g.reshape(b.tensor, self.feat_dims([b.axes[k] for k in kept]),
-                                        n.name + "_key_singletons")
-                tensor.producer.attrs["source_batch_axis"] = b.storage_axes.index("batch")
-                shape = self.physical_shape(n.args[1], b.axes, kept)
-                tensor.producer.attrs["physical_shape"] = tuple(shape)
-                b = Value(tensor, [b.axes[k] for k in kept],
-                          physical_axes=[b.axes[k].role for k in kept])
             query_sizes = self.sizes(n.args[0], max(k for k, axis in enumerate(a.axes) if axis.role == "pos"))
             key_sizes = self.sizes(n.args[1], -1)
             a = self.canonical_operand(n, a, "_query_canonical")
-            b = self.canonical_operand(
-                n, b, "_key_canonical", positions=sum(axis.role == "pos" for axis in b.axes))
-            q_dims, k_dims = self.feat_dims(a.axes), self.feat_dims(b.axes)
-            k = b.tensor
-            if q_dims != k_dims:
-                if not k_dims or q_dims[len(q_dims) - len(k_dims):] != k_dims:
-                    raise FrontendError(f"{n.name}: q and k have different features")
-                # keys broadcast over q's leading features (multi-query attention: one key head shared by every
-                # query head): copies of the keys, whose gradient sums over them
-                k = self.g.expand(k, q_dims, n.name + "_shared_keys")
-            y = self.g.contract(a.tensor, k, over=a.axes[-1].dim, name=n.name,
+            b = self.attention_operand(n, b, n.args[1], "_key", positions=1,
+                                       singleton_indices=range(len(b.axes) - 1),
+                                       target_features=[axis for axis in a.axes if axis.role == "feat"])
+            y = self.g.contract(a.tensor, b.tensor, over=a.axes[-1].dim, name=n.name,
                                 key_count=checked_key_count(n, position_axis(n, a), b.axes[-1],
                                                             query_sizes, key_sizes))
             return Value(y, a.axes[:-1] + [Axis("pos", runtime_position=b.axes[-1].runtime_position)])
         # probs @ v: sums over key positions
         if a.axes[-1].role == "pos" and b.axes[-2].role == "pos" and b.axes[-1].role == "feat":
             probs = self.canonical_operand(n, a, "_scores_canonical", positions=2)
-            singleton_positions = [k for k, axis in enumerate(b.axes[:-2])
-                                   if axis.role == "pos" and all(size == 1 for size in self.sizes(n.args[1], k))]
-            if singleton_positions:
-                kept = [k for k in range(len(b.axes)) if k not in singleton_positions]
-                tensor = self.g.reshape(b.tensor, self.feat_dims([b.axes[k] for k in kept]),
-                                        n.name + "_value_singletons")
-                tensor.producer.attrs["source_batch_axis"] = b.storage_axes.index("batch")
-                shape = self.physical_shape(n.args[1], b.axes, kept)
-                tensor.producer.attrs["physical_shape"] = tuple(shape)
-                b = Value(tensor, [b.axes[k] for k in kept],
-                          physical_axes=[b.axes[k].role for k in kept])
-            v = self.canonical_operand(
-                n, b, "_value_canonical", positions=sum(axis.role == "pos" for axis in b.axes))
-            p_dims, v_dims = self.feat_dims(probs.axes), self.feat_dims(v.axes)
+            value_features = [axis for axis in b.axes if axis.role == "feat"]
+            v = self.attention_operand(n, b, n.args[1], "_value", positions=1,
+                                       singleton_indices=range(len(b.axes) - 2),
+                                       target_features=[axis for axis in probs.axes if axis.role == "feat"]
+                                       + value_features[-1:])
             query_axis, key_axis = [axis for axis in probs.axes if axis.role == "pos"][-2:]
             count = checked_key_count(n, query_axis, key_axis, self.sizes(n.args[0], -2), self.sizes(n.args[0], -1))
-            values = v.tensor
-            if v_dims[:len(p_dims)] != p_dims:
-                # values broadcast over the weights' features (multi-query attention: one value head shared)
-                values = self.g.expand(v.tensor, p_dims + v_dims, n.name + "_shared_values")
             # the output has the queries' positions, not the values'
-            return Value(self.g.attend(probs.tensor, values, n.name, key_count=count),
+            return Value(self.g.attend(probs.tensor, v.tensor, n.name, key_count=count),
                          probs.axes[:-1] + [v.axes[-1]])
         raise FrontendError(f"{n.name}: unsupported matmul pattern for a non-token physical layout")
 
     def sdpa(self, n, args) -> Value:
         """Lower scaled dot-product attention to a contraction, masked softmax, and attend."""
-        q, k, v = [self.canonical_operand(n, value, f"_operand{i}_canonical")
-                   for i, value in enumerate(args[:3])]
-
         def arg(name, index, default=None):
             return n.kwargs.get(name, n.args[index] if len(n.args) > index else default)
 
+        enable_gqa = self.literal(n, 7, "enable_gqa", False)
+        if len(set(enable_gqa)) != 1 or not all(type(value) is bool for value in enable_gqa):
+            raise FrontendError(f"{n.name}: scaled_dot_product_attention enable_gqa must be one fixed boolean")
+
+        q = self.canonical_operand(n, args[0], "_operand0_canonical")
+        if enable_gqa[0]:
+            q_heads = self.sizes(n.args[0], -3)
+            k_heads = self.sizes(n.args[1], -3)
+            v_heads = self.sizes(n.args[2], -3)
+            for heads in zip(q_heads, k_heads, v_heads):
+                _validate_gqa_heads(n.name, *heads)
+        key_singleton_heads = ((len(args[1].axes) - 3,) if enable_gqa[0] else ())
+        value_singleton_heads = ((len(args[2].axes) - 3,) if enable_gqa[0] else ())
+        query_features = [axis for axis in q.axes if axis.role == "feat"]
+        k_features = [axis for axis in args[1].axes if axis.role == "feat"]
+        v_features = [axis for axis in args[2].axes if axis.role == "feat"]
+        k = self.attention_operand(n, args[1], n.args[1], "_key", positions=1,
+                                   singleton_indices=key_singleton_heads,
+                                   target_features=query_features[:-1] + k_features[-1:] if enable_gqa[0] else None,
+                                   grouped=enable_gqa[0])
+        v = self.attention_operand(n, args[2], n.args[2], "_value", positions=1,
+                                   singleton_indices=value_singleton_heads,
+                                   target_features=query_features[:-1] + v_features[-1:] if enable_gqa[0] else None,
+                                   grouped=enable_gqa[0])
         query_sizes = self.sizes(n.args[0], -2)
         key_sizes = self.sizes(n.args[1], -2)
         causal = bool(arg("is_causal", 5, False))
