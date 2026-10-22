@@ -5,13 +5,19 @@ import math
 
 from .. import provenance, rules
 from ..assumptions import (USES_RANK, SIMPLE_GIA_CHECK, TESTED_USE_NONCANCELLATION, VANISHING_Z_DOT,
-                           GradientScale, Structure)
+                           GradientScale, Stated, Structure)
 from ..claims import (LINEAR_BACKWARD_ALIGNED, LINEAR_BACKWARD_RANDOM, LINEAR_INIT_COHERENT, LINEAR_INIT_FORWARD,
                       LINEAR_LOOKUP, LINEAR_ZERO_INIT_GROWN, SPARSE_ALIGNED_SUM)
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Dim, Graph, Tensor, as_dims
 from ..param_geometry import is_lookup_input
 from .base import POSITION, Primitive, base_std, passes, weight_std
+
+IID_UNIFORM_ROUTED_SIGN_COHERENCE = Stated(
+    "iid uniform routed sign coherence",
+    "selections are independent across positions, and selected route weights are uniform and independent of the "
+    "position outer products; conditional M=1+Binomial(P-1,k/N), so the effective-position exponent is "
+    "max(0,p+k-n)")
 
 
 def read_fans(op) -> tuple:
@@ -52,11 +58,17 @@ class Linear(Primitive):
         """Conditions behind the random-matrix readings and sign-update gains."""
         update = ((TESTED_USE_NONCANCELLATION,)
                   if assumptions is not None and _structure(op, assumptions) == Structure.SIGN else ())
+        if update and op.attrs.get("routed_sign_coherence") == "iid_uniform":
+            update += (IID_UNIFORM_ROUTED_SIGN_COHERENCE,)
         if op.param.zero_init:
             return self.assumes + update
         coherent = assumptions is not None and rules.init_coherent(op, assumptions)
         forward = () if _selects(op) or coherent else (VANISHING_Z_DOT,)
         return self.assumes + forward + (SIMPLE_GIA_CHECK,) + update
+
+    def param_stated(self, op):
+        return ((IID_UNIFORM_ROUTED_SIGN_COHERENCE,)
+                if op.attrs.get("routed_sign_coherence") == "iid_uniform" else ())
 
     # ----- builders (`Graph` methods) ------------------------------------------------------------------------------
     @staticmethod
@@ -336,12 +348,23 @@ def _structure(op, a):
 
 def _positions(op):
     """P_eff, the independent positions the weight gradient sums over per step (dilutes sign-like updates)."""
-    return op.attrs.get("action_positions", op.attrs.get("positions", ONE))
+    if "action_positions" in op.attrs:
+        return op.attrs["action_positions"]
+    positions = op.attrs.get("positions", ONE)
+    routed_over = op.attrs.get("routed_positions_over")
+    if routed_over is None or op.attrs.get("routed_sign_coherence") != "iid_uniform":
+        return positions
+    # Conditional on a member receiving a gradient, a sparse route supplies at least one position.  If
+    # lambda = P k/N grows, conditioning is negligible and the effective count is lambda; if lambda -> 0,
+    # the nonempty gradient contains one position.  Thus its exponent is max(0, p + k - n).
+    return (positions + op.attrs["routed_positions_top"] - routed_over.size).max(ONE)
 
 
 def _backward_positions(op):
     """Declared P_eff for the transposed action."""
-    return op.attrs.get("backward_action_positions", _positions(op))
+    if "backward_action_positions" in op.attrs:
+        return op.attrs["backward_action_positions"]
+    return _positions(op)
 
 
 def _rank(op, a):
