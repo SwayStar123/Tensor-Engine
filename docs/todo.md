@@ -381,7 +381,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       Open, from the map:
       - **(b)** route the cited trained-network theorems (3.4% cited only) through the rules they justify, or
         through the rule model;
-      - **(c)** regenerate the map with certificate bridges once a complete Lean build is available;
+      - **(c)** declare each certificate generator, add direct per-certificate engine comparisons to its tests, then
+        regenerate the map after a complete Lean build. The detector now requires an asserted comparison and exact
+        generator key; current certificate tests do not yet provide that evidence.
    5. **P0.8.5 completed; see `done.md`.**
 
    P0.8.6 remainder: prove that `searchCheck` acceptance and rejection imply real feasibility/infeasibility and

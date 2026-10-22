@@ -39,14 +39,57 @@ def test_roots_cover_every_claim_theorem_and_the_differential_modules():
     assert {c for _, c, _ in roots} <= set(fm.ORDER)
 
 
-def test_generated_certificates_have_engine_test_bridges():
-    modules = fm.certificate_modules()
-    assert "TensorEngine.Proofs.Solver.MlpSgd" in modules
-    assert "TensorEngine.Proofs.Coefficients.MlpAdam" in modules
-    assert "TensorEngine.Proofs.Solver.Check" not in modules
-    roots = fm.roots()
-    assert ("module:TensorEngine.Proofs.Solver.MlpSgd", "certificate", "-") in roots
-    assert ("module:TensorEngine.Proofs.Coefficients.MlpAdam", "certificate", "-") in roots
+def test_certificate_bridge_requires_an_asserted_certificate_engine_comparison():
+    generators = (("tools.generators", "make"),)
+    positive = """
+from tools.generators import make
+from tensor_engine import derive
+def compare(certificate, actual):
+    assert certificate == actual
+def test_bridge():
+    certificate = make("One")
+    actual = derive()
+    compare(certificate, actual)
+"""
+    assert fm._certificate_comparisons(positive, generators) == {"One"}
+
+    no_comparison = positive.replace("assert certificate == actual", "certificate\n    actual")
+    no_certificate = positive.replace("    compare(certificate, actual)\n", "    compare(0, actual)\n")
+    no_engine = positive.replace("    compare(certificate, actual)\n", "    compare(certificate, 0)\n")
+    assert fm._certificate_comparisons(no_comparison, generators) == set()
+    assert fm._certificate_comparisons(no_certificate, generators) == set()
+    assert fm._certificate_comparisons(no_engine, generators) == set()
+
+
+def test_certificate_bridge_rejects_file_checks_self_checks_and_split_tests():
+    generators = (("tools.generators", "make"),)
+    source = """
+from tools.generators import make
+from tensor_engine import derive
+from tensor_engine.claims import solver_certificates as sc
+def test_certificate_activity():
+    certificate = make("One")
+    path = sc.CERT_DIR / "One.lean"
+    assert sc.CERT_DIR.exists()
+    assert path.read_text() == sc.render_lean_file(certificate)
+    assert sc.verify(certificate) == []
+def test_unrelated_engine_assertion():
+    assert derive() == 1
+"""
+    assert fm._certificate_comparisons(source, generators) == set()
+
+
+def test_certificate_bridge_attributes_only_the_compared_generator_key():
+    source = """
+from tools.generators import make
+from tensor_engine import derive
+def test_bridge():
+    first = make("One")
+    second = make("Two")
+    assert first == derive()
+    assert second
+"""
+    assert fm._certificate_comparisons(source, (("tools.generators", "make"),)) == {"One"}
 
 
 def test_claims_read_by_rules_are_rule_bridged():

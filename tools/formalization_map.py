@@ -280,12 +280,7 @@ def _cites_live_code(used_by: str) -> bool:
 # ------------------------------------------------------------------------------------------------ Lean side
 
 def certificate_modules() -> set[str]:
-    """Generated Lean modules with a structural generator-to-engine-test bridge.
-
-    A claims module supplies ``CERT_DIR`` and an emitter.  A test must import that module, call one of its public
-    functions, inspect ``CERT_DIR``, and import a non-claims engine module.  Thus adding another certificate family
-    needs no map-specific name or path rule, while a generator without an engine-facing test is not credited.
-    """
+    """Return generated modules compared with engine results by tests."""
     import tensor_engine.claims as claims_package
 
     tests = list((ROOT / "tests").glob("test_*.py"))
@@ -293,41 +288,97 @@ def certificate_modules() -> set[str]:
     for info in pkgutil.walk_packages(claims_package.__path__, "tensor_engine.claims."):
         module = importlib.import_module(info.name)
         directory = getattr(module, "CERT_DIR", None)
-        emitters = {name for name, value in vars(module).items()
-                    if callable(value) and not name.startswith("_") and getattr(value, "__module__", None) == info.name}
-        if not isinstance(directory, Path) or not emitters:
+        generators = getattr(module, "CERTIFICATE_GENERATORS", ())
+        if not isinstance(directory, Path) or not generators:
             continue
-        tied = False
         for path in tests:
-            tree = ast.parse(path.read_text(encoding="utf-8"))
-            aliases = set()
-            engine_import = False
-            for node in ast.walk(tree):
-                if isinstance(node, ast.ImportFrom):
-                    names = {item.name: item.asname or item.name for item in node.names}
-                    if node.module == "tensor_engine.claims" and info.name.rsplit(".", 1)[1] in names:
-                        aliases.add(names[info.name.rsplit(".", 1)[1]])
-                    if node.module and node.module.startswith("tensor_engine") \
-                            and not node.module.startswith("tensor_engine.claims"):
-                        engine_import = True
-                elif isinstance(node, ast.Import):
-                    for item in node.names:
-                        if item.name == info.name:
-                            aliases.add(item.asname or item.name)
-            attributes = {(node.value.id, node.attr) for node in ast.walk(tree) if isinstance(node, ast.Attribute)
-                          and isinstance(node.value, ast.Name)}
-            called = {(node.func.value.id, node.func.attr) for node in ast.walk(tree) if isinstance(node, ast.Call)
-                      and isinstance(node.func, ast.Attribute) and isinstance(node.func.value, ast.Name)}
-            if engine_import and any((alias, "CERT_DIR") in attributes for alias in aliases) \
-                    and any(alias in aliases and name in emitters for alias, name in called):
-                tied = True
-                break
-        if not tied:
-            continue
-        for path in directory.glob("*.lean"):
-            if "GENERATED" in "".join(path.read_text(encoding="utf-8").splitlines()[:3]):
-                bridged.add(path.relative_to(FORMAL).with_suffix("").as_posix().replace("/", "."))
+            names = _certificate_comparisons(path.read_text(encoding="utf-8"), generators)
+            for name in names:
+                generated = directory / f"{name}.lean"
+                if generated.exists() and "GENERATED" in "".join(
+                        generated.read_text(encoding="utf-8").splitlines()[:3]):
+                    bridged.add(generated.relative_to(FORMAL).with_suffix("").as_posix().replace("/", "."))
     return bridged
+
+
+def _certificate_comparisons(source: str, generators: tuple[tuple[str, str], ...]) -> set[str]:
+    """Find generator keys compared against calls into non-claims engine code, within one test call tree."""
+    tree = ast.parse(source)
+    imports: dict[str, tuple[str, str | None]] = {}
+    for node in tree.body:
+        if isinstance(node, ast.ImportFrom) and node.module:
+            for item in node.names:
+                imports[item.asname or item.name] = (node.module, item.name)
+        elif isinstance(node, ast.Import):
+            for item in node.names:
+                imports[item.asname or item.name.split(".")[0]] = (item.name, None)
+    functions = {node.name: node for node in tree.body if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))}
+    generator_aliases = {alias for alias, target in imports.items() if target in generators}
+
+    def run(function: ast.FunctionDef | ast.AsyncFunctionDef, initial=None):
+        env = dict(initial or {})
+        found: set[str] = set()
+
+        def value(node):
+            if isinstance(node, ast.Name):
+                return env.get(node.id, (set(), False))
+            if isinstance(node, ast.Constant):
+                return set(), False
+            if isinstance(node, (ast.Tuple, ast.List, ast.Set)):
+                values = [value(item) for item in node.elts]
+            elif isinstance(node, ast.Dict):
+                values = [value(item) for item in (*node.keys, *node.values) if item is not None]
+            elif isinstance(node, ast.Call):
+                values = [value(arg) for arg in node.args] + [value(k.value) for k in node.keywords]
+                if isinstance(node.func, ast.Name) and node.func.id in generator_aliases:
+                    key = node.args[0] if node.args else None
+                    if isinstance(key, ast.Constant) and isinstance(key.value, str):
+                        values.append(({key.value}, False))
+                    elif isinstance(key, ast.Subscript) and isinstance(key.slice, ast.Constant) \
+                            and isinstance(key.slice.value, str):
+                        values.append(({key.slice.value}, False))
+                if isinstance(node.func, ast.Name) and node.func.id in functions:
+                    callee = functions[node.func.id]
+                    bound = {arg.arg: values[i] for i, arg in enumerate(callee.args.args) if i < len(values)}
+                    nested_found, returned = run(callee, bound)
+                    found.update(nested_found)
+                    values.append(returned)
+                target = imports.get(node.func.id) if isinstance(node.func, ast.Name) else None
+                if target and target[0].startswith("tensor_engine") \
+                        and not target[0].startswith("tensor_engine.claims"):
+                    values.append((set(), True))
+            else:
+                values = [value(child) for child in ast.iter_child_nodes(node)]
+            return set().union(*(v[0] for v in values)), any(v[1] for v in values)
+
+        returned = (set(), False)
+        for statement in function.body:
+            if isinstance(statement, (ast.Assign, ast.AnnAssign)):
+                rhs = value(statement.value)
+                targets = statement.targets if isinstance(statement, ast.Assign) else [statement.target]
+                for target in targets:
+                    for name in ast.walk(target):
+                        if isinstance(name, ast.Name):
+                            env[name.id] = rhs
+            elif isinstance(statement, ast.Assert) and isinstance(statement.test, ast.Compare):
+                operands = [value(statement.test.left), *(value(item) for item in statement.test.comparators)]
+                for left, right in zip(operands, operands[1:]):
+                    if left[1] and not left[0]:
+                        found.update(right[0])
+                    if right[1] and not right[0]:
+                        found.update(left[0])
+            elif isinstance(statement, ast.Return):
+                returned = value(statement.value) if statement.value else (set(), False)
+            else:
+                value(statement)
+        return found, returned
+
+    out: set[str] = set()
+    for name, function in functions.items():
+        if name.startswith("test_"):
+            found, _ = run(function)
+            out.update(found)
+    return out
 
 def roots() -> list[tuple[str, str, str]]:
     """(Lean root, category, area) for every root: claim theorems, extra theorems, differential-test modules."""
