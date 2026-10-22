@@ -1,8 +1,8 @@
 """`experiments.spectral_view`: the executed Sinkhorn's log-response is projectively invariant at every sampled
 iteration count (S1), its logit Jacobian is stable after K = 5 in the sampled range (S2), the cross-ratio lower bound
 holds on the checkerboard direction (S4), and the normalised stream's per-block bound holds while its product over
-blocks exceeds the actual suffix transport at the tested depths (N1). CPU float64, seeds 0-2; every number the research note
-reports is pinned here at its printed precision."""
+blocks exceeds the actual suffix transport at the tested depths (N1). CPU float64, seeds 0-2; every number the
+research note reports is pinned here at its printed precision."""
 import math
 
 import pytest
