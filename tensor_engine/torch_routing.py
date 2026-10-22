@@ -1,7 +1,58 @@
-"""Torch modules that hold routing selection state."""
+"""Torch modules that hold routing selection state, and the selection / update math the graph's route op shares."""
 import math
 
 import torch
+
+
+def hash_selection(table, scores, k, token_ids):
+    """The frozen table's experts for each token id."""
+    experts = int(table.max()) + 1
+    if token_ids is None:
+        raise ValueError("hash routing: token_ids are required")
+    if scores.shape[-1] != experts:
+        raise ValueError(f"hash routing: table has {experts} experts but scores have {scores.shape[-1]}")
+    if k != table.shape[1]:
+        raise ValueError(f"hash routing: requested k={k}, table selects {table.shape[1]}")
+    if not isinstance(token_ids, torch.Tensor):
+        raise ValueError("hash routing: token_ids must be an integer tensor")
+    if token_ids.dtype == torch.bool or token_ids.is_floating_point() or token_ids.is_complex():
+        raise ValueError(f"hash routing: token_ids must be integer, got {token_ids.dtype}")
+    ids = token_ids.to(device=scores.device, dtype=torch.long)
+    if ids.shape != scores.shape[:-1]:
+        raise ValueError(f"hash routing: token_ids have shape {tuple(ids.shape)}, expected {scores.shape[:-1]}")
+    if (ids < 0).any() or (ids >= table.shape[0]).any():
+        raise ValueError("hash routing: token id is outside the frozen table")
+    return table.to(scores.device)[ids]
+
+
+def biased_selection(scores, bias, k, what):
+    """The k largest ``scores + bias`` per position (no gradient)."""
+    if scores.shape[-1] != bias.numel():
+        raise ValueError(f"{what}: bias has {bias.numel()} experts but scores have {scores.shape[-1]}")
+    return (scores.detach() + bias.to(scores)).topk(k, dim=-1).indices
+
+
+def quantile_selection(scores, bias, k):
+    if not 0 < k < scores.shape[-1]:
+        raise ValueError("quantile balancing: k must be smaller than the number of experts")
+    return biased_selection(scores, bias, k, "quantile balancing")
+
+
+def aux_free_update(bias, index, step):
+    """Move the bias by ``step`` against the signed load error of the selection ``index``."""
+    experts = bias.numel()
+    counts = torch.bincount(index.reshape(-1).cpu(), minlength=experts).to(bias)
+    with torch.no_grad():
+        bias.add_(step * torch.sign(index.numel() / experts - counts))
+
+
+def quantile_update(bias, scores, k):
+    """Set the bias to the (centred) negative per-expert quantile of the score margin to the (k+1)-th biased score."""
+    with torch.no_grad():
+        flat = scores.detach().reshape(-1, scores.shape[-1])
+        cutoff = (flat + bias.to(flat)).topk(k + 1, dim=-1).values[:, -1]
+        updated = -torch.quantile(flat - cutoff[:, None], 1 - k / flat.shape[-1], dim=0)
+        bias.copy_((updated - updated.mean()).to(bias))
 
 
 class HashRouting(torch.nn.Module):
@@ -29,22 +80,7 @@ class HashRouting(torch.nn.Module):
         return int(self.table.max()) + 1
 
     def selection(self, scores, k, token_ids):
-        if token_ids is None:
-            raise ValueError("hash routing: token_ids are required")
-        if scores.shape[-1] != self.experts:
-            raise ValueError(f"hash routing: table has {self.experts} experts but scores have {scores.shape[-1]}")
-        if k != self.table.shape[1]:
-            raise ValueError(f"hash routing: requested k={k}, table selects {self.table.shape[1]}")
-        if not isinstance(token_ids, torch.Tensor):
-            raise ValueError("hash routing: token_ids must be an integer tensor")
-        if token_ids.dtype == torch.bool or token_ids.is_floating_point() or token_ids.is_complex():
-            raise ValueError(f"hash routing: token_ids must be integer, got {token_ids.dtype}")
-        ids = token_ids.to(device=scores.device, dtype=torch.long)
-        if ids.shape != scores.shape[:-1]:
-            raise ValueError(f"hash routing: token_ids have shape {tuple(ids.shape)}, expected {scores.shape[:-1]}")
-        if (ids < 0).any() or (ids >= self.table.shape[0]).any():
-            raise ValueError("hash routing: token id is outside the frozen table")
-        return self.table.to(scores.device)[ids]
+        return hash_selection(self.table, scores, k, token_ids)
 
     def observe(self, index, scores, k):
         return None
@@ -68,16 +104,10 @@ class AuxFreeBias(torch.nn.Module):
         self.step = float(step)
 
     def selection(self, scores, k, token_ids):
-        if scores.shape[-1] != self.bias.numel():
-            raise ValueError(
-                f"aux-free routing: bias has {self.bias.numel()} experts but scores have {scores.shape[-1]}")
-        return (scores.detach() + self.bias.to(scores)).topk(k, dim=-1).indices
+        return biased_selection(scores, self.bias, k, "aux-free routing")
 
     def observe(self, index, scores, k):
-        experts = scores.shape[-1]
-        counts = torch.bincount(index.reshape(-1).cpu(), minlength=experts).to(self.bias)
-        target = index.numel() / experts
-        self.bias.add_(self.step * torch.sign(target - counts))
+        aux_free_update(self.bias, index, self.step)
 
 
 class QuantileBalancing(torch.nn.Module):
@@ -89,18 +119,7 @@ class QuantileBalancing(torch.nn.Module):
         self.register_buffer("bias", torch.zeros(experts))
 
     def selection(self, scores, k, token_ids):
-        if not 0 < k < scores.shape[-1]:
-            raise ValueError("quantile balancing: k must be smaller than the number of experts")
-        if scores.shape[-1] != self.bias.numel():
-            raise ValueError(
-                f"quantile balancing: bias has {self.bias.numel()} experts but scores have {scores.shape[-1]}")
-        return (scores.detach() + self.bias.to(scores)).topk(k, dim=-1).indices
+        return quantile_selection(scores, self.bias, k)
 
     def observe(self, index, scores, k):
-        with torch.no_grad():
-            flat = scores.detach().reshape(-1, scores.shape[-1])
-            biased = flat + self.bias.to(flat)
-            cutoff = biased.topk(k + 1, dim=-1).values[:, -1]
-            q = 1 - k / flat.shape[-1]
-            updated = -torch.quantile(flat - cutoff[:, None], q, dim=0)
-            self.bias.copy_((updated - updated.mean()).to(self.bias))
+        quantile_update(self.bias, scores, k)

@@ -218,11 +218,9 @@ def route_graph(*, normalize: bool = True, configured: bool = False) -> Graph:
     source = g.input("source", g.dim("in", width=1), encoding="dense")
     scores = g.linear(source, members, "W_scores")
     values = g.linear(source, (members, hidden), "W_values")
+    selector = g.input("selector", hidden, encoding="dense") if configured else None
     routed = g.route(scores, values, members, top, "routed", normalize=normalize,
-                     scale=Mono.of(experts=Fraction(-1, 3)))
-    if configured:
-        selector = g.input("selector", hidden, encoding="dense")
-        routed.producer.inputs += (selector,)
+                     scale=Mono.of(experts=Fraction(-1, 3)), selector=selector)
     g.loss(g.linear(routed, g.dim("classes"), "W_out"))
     return g
 

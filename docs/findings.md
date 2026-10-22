@@ -370,8 +370,6 @@ before they are relied on.
   - Normalised top-k routing shrinks the MoE output by k^-½ at init. DeepSeek's route_scale and K3's norm compensate
     for it.
   - A Muon bug that grew stream gradients with the number of experts was found and fixed.
-- **MoE exposure.** A balanced frozen hash table still requires a matching token-frequency distribution to justify
-  `k/N` exposure; without it, balance remains stated.
 - **LoRA.**
   - The engine's A init n^-1 is maximal in the limit (cloud task T5).
   - With SGD at lr 0.5, the three observed crossing-time trajectories at widths 64--1024 are 7/8/9/10/11,

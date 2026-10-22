@@ -89,6 +89,7 @@ class MoE(nn.Module):
         self.w_gate = nn.Parameter(torch.randn(experts, routed_ff, d) / d ** 0.5)
         self.w_up = nn.Parameter(torch.randn(experts, routed_ff, d) / d ** 0.5)
         self.w_down = nn.Parameter(torch.randn(experts, d, routed_ff) / routed_ff ** 0.5)
+        # step: a replica choice (the DeepSeek reports in docs/papers/ give no bias update speed; Moonlight uses 1e-3)
         self.configuration = AuxFreeBias(experts, step=0.001) if hash_table is None else HashRouting(hash_table)
         self.shared_gate = nn.Linear(d, shared_ff, bias=False)
         self.shared_up = nn.Linear(d, shared_ff, bias=False)

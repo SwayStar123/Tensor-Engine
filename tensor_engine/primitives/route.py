@@ -62,11 +62,10 @@ FIXED_SELECTION = Stated(
 
 BALANCED_EXPOSURE = Stated(
     "balanced exposure",
-    "each member is selected at a fraction k / N of the positions (a load-balanced router; a balancing bias or "
-    "quantile balancing enforces it, or a frozen table is sampled with the required token frequencies; a balanced "
-    "hash table alone does not constrain the runtime token distribution): the values' gradient RMS over the members "
-    "then gives each member's gradient "
-    "with exposure k / N. Unbalanced routing gives members different exposures (each its own lr / eps requirement), "
+    "each member is selected at a fraction k / N of the positions (a balancing bias, quantile balancing, or a hash "
+    "table sampled at the required token frequencies enforces it): the values' gradient RMS over the members then "
+    "gives each member's gradient with exposure k / N. Unbalanced routing gives members different exposures (each its "
+    "own lr / eps requirement), "
     "not modelled; nor is the per-member dilution of sign-like updates: a member's gradient sums P k / N positions, "
     "while its update structure reads the graph's P_eff")
 
@@ -88,13 +87,14 @@ class Route(Primitive):
     @staticmethod
     def route(graph: Graph, scores: Tensor, values: Tensor, over: Dim, top: Dim | Mono, name: str,
               normalize: bool = True, scale: Mono | None = ONE, base_scale: float = 1.0,
-              free_axes: tuple[str, ...] | None = None) -> Tensor:
+              free_axes: tuple[str, ...] | None = None, selector: Tensor | None = None) -> Tensor:
         """Top-k routing: c sum over the ``top`` members of ``over`` with the largest scores of w_e values_e.
 
         ``top``: the number k of selected members, a `Dim` (its size at the shape is the executed k; e.g.
         ``graph.dim("topk", granularity=1)``) or a `Mono` (how k grows; derivation only). ``normalize``: weights
         s_e / sum of the selected scores (else s_e). ``scale``: how the route scale c grows (fixed; None: derived by
-        the engine, varying only along ``free_axes``); ``base_scale``: its base value (e.g. 1.5 or 2.5)."""
+        the engine, varying only along ``free_axes``); ``base_scale``: its base value (e.g. 1.5 or 2.5);
+        ``selector``: the token ids a hash selection reads."""
         if scores.dims != (over,):
             raise ValueError(f"route {name}: scores must have dims ({over},), not {scores.dims}")
         if len(values.dims) < 2 or values.dims[0] != over:
@@ -105,7 +105,8 @@ class Route(Primitive):
             raise ValueError(f"route {name}: k = {k} may outgrow the group {over} = {over.size}")
         mark_active(values, over, k)
         mark_active(scores, over, k)
-        return graph._op(Route.kind, (scores, values), values.dims[1:], name, top=k, top_dim=top_dim,
+        inputs = (scores, values) if selector is None else (scores, values, selector)
+        return graph._op(Route.kind, inputs, values.dims[1:], name, top=k, top_dim=top_dim,
                          normalize=normalize, factor=scale, base_scale=base_scale, free_axes=free_axes)
 
     def capture_law(self, op, laws, scales):
@@ -175,36 +176,33 @@ class Route(Primitive):
     # ----- execution -----------------------------------------------------------------------------------------------
     def run(self, op, xs, w, ctx):
         from .. import torch_ops
+        from ..torch_routing import (aux_free_update, biased_selection, hash_selection, quantile_selection,
+                                     quantile_update)
         k = executed_k(op, ctx)
         selection = op.attrs.get("selection")
         index = None
-        bias = None
         if selection == "hash":
             table = ctx.buffer(op.attrs["buffer"])
             token_ids = xs[2] if len(xs) == 3 else torch.as_tensor(
                 op.attrs["token_ids"], device=xs[0].device)
             if token_ids.is_floating_point():
                 token_ids = token_ids.argmax(dim=-1)
-            index = table.to(xs[0].device)[token_ids.long()]
-        elif selection in ("aux_free", "quantile"):
-            stored_bias = ctx.buffer(op.attrs["buffer"])
-            bias = stored_bias.to(xs[0])
-            index = (xs[0].detach() + bias).topk(k, dim=-1).indices
-        out = torch_ops.route(xs[0], xs[1], k, op.attrs["normalize"], executed_scale(op, ctx),
-                              bias=bias, index=index)
-        update_policy = op.attrs.get("update_state", "never")
-        if update_policy not in ("never", "training"):
-            raise ValueError(f"route {op.output.name}: unknown state update policy {update_policy!r}")
-        if update_policy == "training" and ctx.training:
-            with torch.no_grad():
-                if selection == "aux_free":
-                    counts = torch.bincount(index.reshape(-1).cpu(), minlength=xs[0].shape[-1]).to(stored_bias)
-                    stored_bias.add_(op.attrs["state_step"] * torch.sign(index.numel() / xs[0].shape[-1] - counts))
-                elif selection == "quantile":
-                    flat = xs[0].detach().reshape(-1, xs[0].shape[-1])
-                    cutoff = (flat + bias).topk(k + 1, dim=-1).values[:, -1]
-                    updated = -torch.quantile(flat - cutoff[:, None], 1 - k / flat.shape[-1], dim=0)
-                    stored_bias.copy_((updated - updated.mean()).to(stored_bias))
+            index = hash_selection(table, xs[0], k, token_ids)
+        elif selection == "aux_free":
+            stored = ctx.buffer(op.attrs["buffer"])
+            index = biased_selection(xs[0], stored, k, "aux-free routing")
+        elif selection == "quantile":
+            stored = ctx.buffer(op.attrs["buffer"])
+            index = quantile_selection(xs[0], stored, k)
+        out = torch_ops.route(xs[0], xs[1], k, op.attrs["normalize"], executed_scale(op, ctx), index=index)
+        update = op.attrs.get("update_state", "never")
+        if update not in ("never", "training", "always"):
+            raise ValueError(f"route {op.output.name}: unknown state update policy {update!r}")
+        if update == "always" or (update == "training" and ctx.training):
+            if selection == "aux_free":
+                aux_free_update(stored, index, op.attrs["state_step"])
+            elif selection == "quantile":
+                quantile_update(stored, xs[0], k)
         return out
 
     def predict(self, op, xs, ctx):
@@ -269,9 +267,8 @@ class Route(Primitive):
             if encoded:
                 selector = builder.g.tensors[encoded[0]]
         y = builder.g.route(scores.tensor, values.tensor, over, top, node.name, normalize=bool(normalize[0]),
-                            scale=builder.factor(*(float(c) for c in scales)), base_scale=float(scales[0]))
-        if selector is not None:
-            y.producer.inputs += (selector,)
+                            scale=builder.factor(*(float(c) for c in scales)), base_scale=float(scales[0]),
+                            selector=selector)
         configured = [configuration for configuration in configurations if configuration is not None]
         if configured:
             if len(configured) != len(configurations) or len({type(c) for c in configured}) != 1:
@@ -281,7 +278,8 @@ class Route(Primitive):
             if len(set(update)) != 1:
                 raise FrontendError(f"{node.name}: route state update differs between builds")
             attrs = y.producer.attrs
-            attrs["update_state"] = "training" if update[0] else "never"
+            # a constant flag cannot be told from `module.training` at trace time; True in eval mode is not it
+            attrs["update_state"] = ("training" if all(c.training for c in configured) else "always")                 if update[0] else "never"
             if type(configuration) is HashRouting:
                 tables = [c.table for c in configured]
                 buffer = builder.buffer_name(tables, node.name)

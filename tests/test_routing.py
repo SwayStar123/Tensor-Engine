@@ -1098,3 +1098,41 @@ def test_hash_routing_rejects_non_integer_token_ids(token_ids):
     config = HashRouting([[0], [1]])
     with pytest.raises(ValueError, match="token_ids must be integer"):
         config.selection(torch.zeros(1, 2, 2), 1, token_ids)
+
+
+@pytest.mark.parametrize("configuration_type", [AuxFreeBias, QuantileBalancing])
+@pytest.mark.parametrize("graph_training", [True, False])
+def test_constant_update_flag_in_eval_updates_the_graph_state_in_both_modes(configuration_type, graph_training):
+    from tensor_engine.frontend import trace
+    from tensor_engine.torch_model import Shape
+
+    class AlwaysUpdates(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.width = width
+            self.configuration = (configuration_type(3, step=0.25) if configuration_type is AuxFreeBias
+                                  else configuration_type(3))
+            self.configuration.bias.copy_(torch.tensor([0.5, -0.25, 0.75]))
+
+        def forward(self, scores, values):
+            return route(scores, values, 1, configuration=self.configuration, update_state=True)
+
+    def build(width):
+        return AlwaysUpdates(width).eval()
+
+    def example(module):
+        scores = torch.tensor([[3.0, 2.0, 1.0], [3.0, 2.0, 1.0]])
+        return scores, torch.eye(3).expand(2, 3, 3)[:, :, :module.width]
+
+    traced = trace(build, example, (2, 3), {"scores": "BF", "values": "BFF"})
+    assert next(op for op in traced.graph.ops if op.kind == "route").attrs["update_state"] == "always"
+    eager = build(2)
+    shape = Shape({name: size for name, size in traced.base_sizes.items() if name in traced.graph.dims},
+                  {"width": 1.0}, {})
+    engine = traced.graph_model(build(2), None, {}, shape).train(graph_training)
+    scores, values = example(eager)
+    before = eager.configuration.bias.clone()
+    eager(scores, values)
+    engine(None, inputs={"scores": scores, "values": values})
+    assert not torch.equal(eager.configuration.bias, before)
+    assert torch.equal(engine.fixed_buffer("configuration.bias", 0), eager.configuration.bias)

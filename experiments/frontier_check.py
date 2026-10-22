@@ -1,9 +1,9 @@
 """Coordinate checks of the frontier replicas (validation; small, one job at a time on the shared GPU).
 
 Each replica (`experiments/models/`: DeepSeek-V4, DeepSeek-V4.1-Flash, Kimi K3) is traced by `frontend.trace` along
-its declared width, stack and expert axes; its rules are derived for an arm (``adam``: Adam / AdamW with the muP gauge; ``muon``: the
-engine's Muon chain; ``hyperp``: the HyperP sphere preset), and the shipped path applies them to the real nn.Module
-(`Traced.init_`, `Traced.param_groups`, `EngineOptimizer` / AdamW). A few optimizer steps on byte-level TinyStories,
+its declared width, stack and expert axes; its rules are derived for an arm (``adam``: Adam / AdamW with the muP
+gauge; ``muon``: the engine's Muon chain; ``hyperp``: the HyperP sphere preset), and the shipped path applies them to the real
+nn.Module (`Traced.init_`, `Traced.param_groups`, `EngineOptimizer` / AdamW). A few optimizer steps on byte-level TinyStories,
 then, per leaf module, the RMS of its output at init and the RMS change of its output on a fixed probe batch, with
 the log-log slope along the swept axis. Under correct rules every slope is ~0 (activations Theta(1), each layer's
 change Theta(1)); along depth each block's own change is ~1/L under alpha = 1 rules (first / last block compared).
