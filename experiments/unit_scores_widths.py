@@ -12,7 +12,9 @@ for a ladder of width ratios r and several seeds, and fits the slope of log RMS(
 from __future__ import annotations
 
 import argparse
+import json
 import math
+import os
 
 import numpy as np
 import torch
@@ -21,6 +23,7 @@ from tensor_engine import ADAM, SGD, derive_for, parameterize
 from tensor_engine.tp.finite import finite_trace, rms
 from tensor_engine.tp.program import LimitModel
 from experiments._context import default_dtype
+from experiments.damping_observation import DampingObserver, damping_history_json, validate_damping_history
 from tests.tp_models import attention_graph, unit
 
 OPTS = {"sgd": SGD, "adam": ADAM}
@@ -65,7 +68,7 @@ def main():
     ap.add_argument("--steps", type=int, default=4)
     ap.add_argument("--seeds", type=int, default=3)
     ap.add_argument("--naive", action="store_true")
-    ap.add_argument("--eps", type=float, default=1e-12, help="base epsilon of Adam (the engine's rules scale it per parameter)")
+    ap.add_argument("--eps", type=float, default=1.0, help="base epsilon of Adam (the engine's rules scale it per parameter)")
     ap.add_argument("--limit", action="store_true", help="also run the infinite-width limit (slow)")
     args = ap.parse_args()
     g = unit(lambda: attention_graph(scale_heads=False), "scores")()
@@ -74,14 +77,25 @@ def main():
         print(f"{k}: lr {rules[k].lr}, init {rules[k].init_std}, multiplier {rules[k].multiplier}")
     tokens, targets = data()
     steps = args.steps
-    table = {}
+    table, damping_histories = {}, {}
     for r in args.ratios:
         runs = []
+        histories = []
         for s in range(args.seeds):
+            observer = DampingObserver() if args.opt == "adam" else None
             f = finite_trace(g, d, rules, o, BASE, {"width": float(r)}, tokens, targets, steps, base_lr=LR[args.opt],
-                             base_eps=args.eps, seed=s)
+                             base_eps=args.eps, seed=s, step_hook=None if observer is None else observer.sample)
+            if observer is not None:
+                validate_damping_history(f["step_observations"], f["group_names"], steps)
+                histories.append(damping_history_json(f["step_observations"]))
             runs.append(score_stats(f["values"], steps))
         table[r] = np.array(runs)
+        if histories:
+            damping_histories[str(r)] = histories
+    if damping_histories:
+        os.makedirs("results", exist_ok=True)
+        with open("results/unit_scores_widths_damping.json", "w") as f:
+            json.dump({"ratios": args.ratios, "steps": steps, "damping_history": damping_histories}, f)
     print(f"\nscores: RMS at steps 0..{steps} | RMS of the change since init at steps 1..{steps} (mean over {args.seeds} seeds)")
     for r, a in table.items():
         m, sd = a.mean(0), a.std(0)

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import sys
 from dataclasses import dataclass, field
@@ -14,10 +15,8 @@ import torch
 from tensor_engine import ADAM, MUON, derive_for, parameterize
 from tensor_engine.damping import damping
 from tensor_engine.tp.compare import width_exp
-from tensor_engine.tp.finite import _Ones
-from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
-from tensor_engine.torch_optim import EngineOptimizer
-from tensor_engine.validate import _objective
+from tensor_engine.tp.finite import finite_trace
+from experiments.damping_observation import DampingObserver, damping_history_json, validate_damping_history
 from experiments._context import default_dtype
 from tensor_engine.model_zoo.models import deep_transformer
 from tests.tp_models import attention_graph
@@ -101,39 +100,42 @@ def run(case, d, rules, opt, r, seed, steps, lr, eps):
     """Per step k = 1 .. steps: per followed parameter (summed over layers by RMS) its stored gradient g_k, g_k - g_1,
     sqrt(v_hat) / eps (Adam state) and update; per followed tensor its change since init after k updates."""
     params, tensors = case.params, case.tensors
-    torch.manual_seed(seed)
-    model = GraphModel(case.graph, d, rules, Shape(case.base, _Ones({**case.ratios, "width": float(r)}), case.depth))
-    opt_t = EngineOptimizer(param_groups(model, lr, eps, optimizer=opt), betas=(0.9, 0.99), momentum=0.95)
-    keys = {p: [k for k in model.params if k.rsplit("__", 1)[0] == p] for p in params}
-    group = {id(q): g for g in opt_t.param_groups for q in g["params"]}
     tokens, targets = data(*case.data)
+    observer = DampingObserver() if opt is ADAM else None
+    trace = finite_trace(case.graph, d, rules, opt, case.base, {**case.ratios, "width": float(r)}, tokens, targets,
+                         steps, base_depth=case.depth, base_lr=lr, base_eps=eps, betas=(0.9, 0.99), momentum=0.95,
+                         seed=seed, step_hook=None if observer is None else observer.sample)
+    history = trace["step_observations"]
+    if observer is not None:
+        validate_damping_history(history, trace["group_names"], steps)
+    keys = {p: [k for k in trace["params"][0] if k.rsplit("__", 1)[0] == p] for p in params}
     out = {f"{q}:{p}": [] for p in params for q in ("g", "dg", "ratio", "u")}
     out.update({f"change:{t}": [] for t in tensors})
-    first, init = {}, None
+    first = {}
     for k in range(1, steps + 1):
-        logits, rec = model(tokens, record=True)
-        if init is None:
-            init = {t: [x.detach().clone() for x in rec[t]] for t in tensors}
-        opt_t.zero_grad()
-        loss = loss_fn(logits, targets) if len(logits) == 1 else sum(
-            _objective(t, y, targets, targets.shape[0]) for t, y in zip(case.graph.loss_inputs, logits))
-        loss.backward()
-        before = {key: q.detach().clone() for key, q in model.params.items()}
-        opt_t.step()
         for p, ks in keys.items():
-            g = torch.cat([model.params[key].grad.flatten() for key in ks])
+            g = torch.cat([trace["param_grads"][k - 1][key].flatten() for key in ks])
             first.setdefault(p, g)
-            state = [opt_t.state[model.params[key]] for key in ks]
-            ratio = (torch.cat([(s["v"] / (1 - 0.99 ** k)).sqrt().flatten() / group[id(model.params[key])]["eps"]
-                                for s, key in zip(state, ks)]) if all("v" in s for s in state) else None)
+            if history:
+                observations = [history[k - 1][key] for key in ks]
+                entries = sum(observation.entries for observation in observations)
+                ratio = math.sqrt(sum(observation.ratio ** 2 * observation.entries
+                                      for observation in observations) / entries)
+            else:
+                ratio = float("nan")
             out[f"g:{p}"].append(rms(g))
             out[f"dg:{p}"].append(rms(g - first[p]))
-            out[f"ratio:{p}"].append(float("nan") if ratio is None else rms(ratio))
-            out[f"u:{p}"].append(rms(torch.cat([(model.params[key] - before[key]).flatten() for key in ks])))
+            out[f"ratio:{p}"].append(ratio)
+            out[f"u:{p}"].append(rms(torch.cat([(trace["params"][k][key] - trace["params"][k - 1][key]).flatten()
+                                                for key in ks])))
         if tensors:
-            _, rec = model(tokens, record=True)
             for t in tensors:
-                out[f"change:{t}"].append(rms(torch.cat([(x - x0).flatten() for x, x0 in zip(rec[t], init[t])])))
+                initial = [x for (name, _), x in trace["values"][0].items() if name == t]
+                current = [x for (name, _), x in trace["values"][k].items() if name == t]
+                out[f"change:{t}"].append(rms(torch.cat([(x - x0).flatten()
+                                                         for x, x0 in zip(current, initial)])))
+    if history:
+        out["damping_history"] = damping_history_json(history)
     return out
 
 
@@ -340,6 +342,8 @@ def main(argv=None):
                    "registered": REGISTERED}, f)
     print(f"\n== {tag}: slope all widths | tail (3 largest), mean +- sd over {args.seeds} seeds")
     for key in runs[rs[0]][0]:
+        if key == "damping_history":
+            continue
         q, name = key.split(":")
         for k in range(args.steps):
             if q == "dg" and k == 0:

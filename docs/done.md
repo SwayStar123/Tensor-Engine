@@ -1,4 +1,7 @@
 # Done
+- **P0.5 damping-history runner wiring (2026-10-22).** Both registered finite runners record, validate and write each
+  active Adam group's per-step classification; zero epsilon is explicitly not evaluated. Execution remains open.
+
 - **P0.5 mHC executed Sinkhorn bounds (2026-10-15, PR #22).** The engine carries simultaneous-axis Sinkhorn copy
   symmetry, derives and exports its inverse-composed-depth epsilon, and uses either that exponent or the
   width-constant positive-epsilon exponent in fixed-size copy propagation while rejecting conflicting consumers. Lean
