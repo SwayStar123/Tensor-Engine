@@ -167,7 +167,7 @@ class Dropout(Primitive):
             multiplied by q (the diagonal stays 1)."""
             u = sc.uses_of(stat)
             within = q * u.within + (1.0 - q) * np.eye(sc.seq_len)
-            across = q * u.across
+            across = q * u.across_matrix
             return replace(stat, rms=stat.rms / math.sqrt(q), abs_mean=stat.abs, kurt=stat.kurt / q, rho=q * stat.rho,
                            rho_across=q * (stat.rho if stat.rho_across is None else stat.rho_across),
                            uses=Uses(within, across))

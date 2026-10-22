@@ -75,8 +75,7 @@ def test_pairwise_key_concat_fails_before_using_query_positions_as_key_positions
         predict(g, ADAM, {"source": 4, "head": 4, "classes": 3}, {}, 2, 3)
 
 
-@pytest.mark.parametrize("mode", ["window", "topk"])
-def test_restricted_visibility_rejects_missing_joint_attention_mass_law(mode):
+def test_restricted_visibility_rejects_missing_joint_attention_mass_law():
     g = Graph()
     positions = g.dim("positions")
     width = g.dim("width", width=1)
@@ -86,16 +85,61 @@ def test_restricted_visibility_rejects_missing_joint_attention_mass_law(mode):
     query = g.linear(h, head_dim, "W_q")
     key = g.linear(h, head_dim, "W_k")
     score = g.contract(query, key, over=head_dim, name="score")
-    selector = g.contract(h, h, over=width, name="selector") if mode == "topk" else None
-    masked = g.keymask(score, "masked", mode, count=2, selector=selector)
+    selector = g.contract(h, h, over=width, name="selector")
+    masked = g.keymask(score, "masked", "topk", count=2, selector=selector)
     probs = g.softmax(masked, "probs", mask="none")
     attended = g.attend(probs, g.linear(h, head_dim, "W_v"), "attended")
     g.loss(g.linear(attended, classes, "W_out"))
 
-    with pytest.raises(NotImplementedError, match=r"keymask.*joint per-key attention-mass moments"):
+    with pytest.raises(NotImplementedError, match=r"top-k needs the selector-covariance law"):
         predict(g, ADAM,
                 {"positions": 4, "width": 8, "head_dim": 4, "classes": 3},
                 {"width": 1}, 2, 4)
+
+
+@pytest.mark.parametrize("mask,keys,expected", [
+    ("causal", 2, [[1.75, 0.75], [0.75, 0.75]]),
+    ("window", 4, [[1.25, 0.25, 0.0, 0.0],
+                   [0.25, 0.5, 0.25, 0.0],
+                   [0.0, 0.25, 0.5, 0.25],
+                   [0.0, 0.0, 0.25, 0.25]]),
+])
+def test_attention_value_gradient_covariance_is_over_source_positions(mask, keys, expected):
+    """At uniform attention and independent query gradients, Cov(dV) = P^T P on the source-key axis."""
+    from tensor_engine.primitives.attend import attend_between_sequence_covariance, attend_value_covariance
+    from tensor_engine.primitives.keymask import Visibility
+
+    visibility = Visibility("window", count=2) if mask == "window" else mask
+    actual = attend_value_covariance(4, 0.0, np.eye(4), visibility, keys)
+    np.testing.assert_allclose(actual, expected, rtol=0.0, atol=1e-12)
+    between = attend_between_sequence_covariance(4, np.eye(4), visibility, keys)
+    np.testing.assert_allclose(between, expected, rtol=0.0, atol=1e-12)
+
+
+def test_pair_correlation_uses_the_tensor_position_extent():
+    from types import SimpleNamespace
+
+    from tensor_engine.step_constants import Stat, StepContext
+    from tensor_engine.use_kernels import Uses, equicorrelated
+
+    sc = StepContext(SimpleNamespace(), batch=2, seq_len=3)
+    x = Stat(1.0, uses=Uses(equicorrelated(5, 0.4), 0.1), positions=5)
+    assert sc.pair_correlation(x) == pytest.approx((4 * 0.4 + 5 * 0.1) / 9)
+
+
+def test_merged_gradients_preserve_and_validate_the_position_extent():
+    from tensor_engine.step_constants import Stat, _total
+    from tensor_engine.use_kernels import Uses
+
+    source = Stat(1.0, uses=Uses(np.eye(5), 0.0), positions=5)
+    merged = _total([source, source])
+    assert merged.positions == 5
+    assert np.array_equal(merged.uses.within, np.eye(5))
+    with pytest.raises(ValueError, match=r"different position extents \[3, 5\]"):
+        _total([source, Stat(1.0, uses=Uses(np.eye(3), 0.0), positions=3)])
+    zero = Stat(0.0, uses=Uses(np.eye(3), 0.0), positions=3)
+    assert _total([source, zero]) == source
+    assert _total([Stat(0.0, positions=5), Stat(0.0, positions=5)]).positions == 5
 
 
 def test_sink_attention_rejects_missing_joint_attention_mass_law():
@@ -416,7 +460,7 @@ def test_constant_norm_gain_scales_learned_gain_gradient_law():
     op = output.producer
     ctx = SimpleNamespace(numel=lambda dims: 8, multiplier=lambda operation: 1.0,
                           init_scale=lambda operation: 1.0)
-    sc = SimpleNamespace(ctx=ctx, uses=lambda operation: 1.0, pair_correlation=lambda x: 0.0,
+    sc = SimpleNamespace(ctx=ctx, uses=lambda operation, x=None: 1.0, pair_correlation=lambda x: 0.0,
                          coherence=lambda x, g: None)
     x = torch.randn(8, dtype=torch.float64, generator=torch.Generator().manual_seed(7))
     x = x / x.square().mean().sqrt()
@@ -688,6 +732,8 @@ def test_input_override_names_must_be_graph_inputs():
 
 @pytest.mark.parametrize("name", ["tokens", "positions"])
 def test_selecting_input_overrides_are_reported(name):
+    from dataclasses import replace
+
     from tensor_engine.step_constants import Stat
     graph = gpt(n_layers=1)
     d = derive_for(graph, ADAM)
@@ -696,7 +742,7 @@ def test_selecting_input_overrides_are_reported(name):
                               "head_dim": 8, "d_ff": 32}, {"width": 1}, {}))
     law = Stat(1, rho=0.5, kurt=1)
     result = step_constants(model, ADAM, seq_len=4, input_stats={name: law})
-    assert result.input_laws[name] == law
+    assert result.input_laws[name] == replace(law, positions=4)
     assert any(name + ":" in s.statement and "overridden" in s.statement for s in result.stated)
 
 
