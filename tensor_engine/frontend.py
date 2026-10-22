@@ -199,6 +199,8 @@ class ParameterMap:
     derivative: float
     apply: Callable[[torch.Tensor], torch.Tensor] = field(repr=False, compare=False)
     source_shape: tuple[int, ...] = ()
+    value_changing: bool = field(default=False, repr=False)
+    storage_shape: tuple[Dim | int, ...] = field(default=(), repr=False)
 
 
 # what traces to each activation (`activations.ACTIVATIONS`)
@@ -597,7 +599,9 @@ def _load_check_parameters(traced: Traced, model: nn.Module, engine,
             for name in candidates:
                 value = parameters[name]
                 layout = traced.parameter_layouts.get(engine_name)
-                if layout == "table":
+                if engine.first_use[engine_name].attrs.get("raw_parameter_view"):
+                    pass
+                elif layout == "table":
                     value = value.reshape(-1, value.shape[-1]).t()
                 elif layout == "conv":
                     value = value.reshape(target.shape)
@@ -1473,10 +1477,19 @@ class _Builder:
         if value.detached:
             op.attrs["parameter_detached"] = True
         if value.parameter_map is not None:
-            if op.kind not in ("gain", "norm"):
+            if value.parameter_map.value_changing and op.kind not in ("gain", "norm"):
                 raise FrontendError(f"{op.output.name}: parameter map on {op.param.name!r} is unsupported for {op.kind}")
             op.attrs["parameter_map"] = value.parameter_map
+            op.attrs["parameter_shape"] = value.parameter_map.storage_shape
+            op.attrs["raw_parameter_view"] = True
         return tensor
+
+    def parameter_storage_shape(self, name: str) -> tuple[Dim, ...]:
+        """Raw parameter extents, represented by the same scaling dimensions as activations."""
+        shapes = [parameters[name].shape for parameters in self.params]
+        if len({len(shape) for shape in shapes}) != 1:
+            raise FrontendError(f"parameter {name!r} changes rank between builds")
+        return tuple(self.dim(*(shape[axis] for shape in shapes)) for axis in range(len(shapes[0])))
 
     def preserve_scalar_storage(self, op: Op, name: str) -> None:
         """Keep the concrete rank of a semantically scalar parameter in executable graphs."""
@@ -1660,7 +1673,87 @@ class _Builder:
             if all(kind == "detached" for kind in classifications):
                 return replace(p, detached=True)
             if all(kind == "layout" for kind in classifications):
-                return p
+                previous = p.parameter_map or ParameterMap(0.0, 1.0, lambda value: value,
+                                                            tuple(sources[0].shape), False,
+                                                            self.parameter_storage_shape(p.param))
+                node, record, modules = self.groups[n1.name][0], self.records[0], self.modules[0]
+                apply = lambda value, node=node, record=record, source_node=source_node, modules=modules, \
+                    parameter=p.param: _apply_parameter_operation(node, record, source_node, modules,
+                                                                  value, parameter)
+                if node.target is operator.getitem:
+                    raw_indices = [candidate.args[1] for candidate in self.groups[n1.name]]
+
+                    def resolve_index(value, build):
+                        if isinstance(value, fx.Node):
+                            return self.records[build][value.name]
+                        if isinstance(value, slice):
+                            return slice(resolve_index(value.start, build), resolve_index(value.stop, build),
+                                         resolve_index(value.step, build))
+                        if isinstance(value, tuple):
+                            return tuple(resolve_index(item, build) for item in value)
+                        return value
+
+                    concrete = [resolve_index(value, build) for build, value in enumerate(raw_indices)]
+                    source_shapes = [tuple(source.shape) for source in sources]
+
+                    def normalized(index, shape):
+                        items = index if isinstance(index, tuple) else (index,)
+                        result = []
+                        axis = 0
+                        for item in items:
+                            if item is Ellipsis:
+                                fill = len(shape) - sum(x is not None and x is not Ellipsis for x in items)
+                                result.extend(("slice", Fraction(0), Fraction(1), 1) for _ in range(fill))
+                                axis += fill
+                            elif item is None:
+                                result.append(("newaxis",))
+                            elif isinstance(item, slice):
+                                start, stop, step = item.indices(shape[axis])
+                                result.append(("slice", Fraction(start, shape[axis]),
+                                               Fraction(stop, shape[axis]), step))
+                                axis += 1
+                            elif isinstance(item, int):
+                                result.append(("index", item if item >= 0 else item + shape[axis]))
+                                axis += 1
+                            else:
+                                raise FrontendError(f"{n1.name}: unsupported parameter selector {item!r}")
+                        result.extend(("slice", Fraction(0), Fraction(1), 1)
+                                      for _ in range(len(shape) - axis))
+                        return tuple(result)
+
+                    selector_specs = [normalized(index, shape) for index, shape in zip(concrete, source_shapes)]
+                    if any(spec != selector_specs[0] for spec in selector_specs[1:]):
+                        raise FrontendError(f"{n1.name}: parameter view of {p.param!r} has "
+                                            "scaling-axis-dependent selector")
+                    selector_spec = selector_specs[0]
+
+                    def apply(value, spec=selector_spec):
+                        index = []
+                        axis = 0
+                        for item in spec:
+                            if item[0] == "newaxis":
+                                index.append(None)
+                            elif item[0] == "index":
+                                index.append(item[1])
+                                axis += 1
+                            else:
+                                size = value.shape[axis]
+                                index.append(slice(round(item[1] * size), round(item[2] * size), item[3]))
+                                axis += 1
+                        return value[tuple(index)]
+                elif getattr(node.target, "__name__", str(node.target)) in {"transpose", "permute", "movedim"}:
+                    signatures = [_parameter_map_signature(candidate, source_node, candidate_record,
+                                                           candidate_modules)
+                                  for candidate, candidate_record, candidate_modules in
+                                  zip(self.groups[n1.name], self.records, self.modules)]
+                    if any(signature != signatures[0] for signature in signatures[1:]):
+                        raise FrontendError(f"{n1.name}: parameter view of {p.param!r} has "
+                                            "scaling-axis-dependent permutation")
+                parameter_map = ParameterMap(
+                    previous.value, previous.derivative,
+                    lambda value, previous=previous, apply=apply: apply(previous.apply(value)),
+                    previous.source_shape, previous.value_changing, previous.storage_shape)
+                return replace(p, parameter_map=parameter_map)
             signatures = [_parameter_map_signature(node, source_node, record, modules)
                           for node, record, modules in zip(self.groups[n1.name], self.records, self.modules)]
             if any(signature != signatures[0] for signature in signatures[1:]):
@@ -1675,7 +1768,8 @@ class _Builder:
                                     "a fixed O(1) initial constant and finite, nonzero f and f' there")
             derivatives = [item[1] for item in classified]
             previous = p.parameter_map or ParameterMap(float(constants[0][0]), 1.0, lambda value: value,
-                                                      tuple(sources[0].shape))
+                                                      tuple(sources[0].shape), False,
+                                                      self.parameter_storage_shape(p.param))
             operations = [(node, record, source, modules) for node, record, source, modules in
                           zip(self.groups[n1.name], self.records, sources, self.modules)]
             self.traced.constant_parameter_maps.add(p.param)
@@ -1686,7 +1780,7 @@ class _Builder:
                                          source_node=source_node, modules=modules, parameter=p.param:
                                          _apply_parameter_operation(node, record, source_node, modules,
                                                                     previous.apply(value), parameter),
-                                         previous.source_shape)
+                                         previous.source_shape, True, previous.storage_shape)
             assumption = Stated(
                 "regular map of a constant parameter",
                 "a value-changing elementwise map f of one parameter is represented by that parameter when its "
@@ -2132,7 +2226,7 @@ class _Builder:
     def param_linear(self, x: Tensor, out: Dim, name: str, weight: torch.Tensor, node: str,
                      transpose_storage: bool = False, use_module: str | None = None,
                      over: tuple[Dim, ...] | None = None, trace_node: str | None = None,
-                     feature_axes: tuple[int, ...] | None = None) -> Tensor:
+                     feature_axes: tuple[int, ...] | None = None, parameter_view: bool = False) -> Tensor:
         out_dims = (out,) if isinstance(out, Dim) else out
         if feature_axes is None:
             feature_axes = tuple(range(-len(out_dims), 0))
@@ -2148,7 +2242,14 @@ class _Builder:
             self.record_param(name, weight)
             if transpose_storage:
                 self.traced.transposed.add(name)
-            y = self.g.linear(x, out, name, zero_init=self.is_zero(name), uses=uses, over=over)
+            parameter_dims = None
+            if parameter_view:
+                storage = self.parameter_storage_shape(name)
+                if len(storage) != 2:
+                    raise FrontendError(f"{node}: viewed linear parameter {name!r} must have rank two storage")
+                parameter_dims = ((storage[0],), (storage[1],))
+            y = self.g.linear(x, out, name, zero_init=self.is_zero(name), uses=uses, over=over,
+                              parameter_dims=parameter_dims)
             input_node = self.traced.tensor_nodes.get(x.name)
             if input_node is not None:
                 self.traced.linear_nodes[y.name] = (input_node, node)
@@ -2159,7 +2260,7 @@ class _Builder:
         if free is not None:
             self.traced.free_modules.append(module)
         y = self.g.linear(x, out, node, shared=owner, scale=None if free is not None else ONE,
-                          free_axes=free, uses=uses, over=over)
+                          free_axes=free, uses=uses, over=over, parameter_view=parameter_view)
         input_node = self.traced.tensor_nodes.get(x.name)
         if input_node is not None:
             self.traced.linear_nodes[y.name] = (input_node, node)
@@ -2172,6 +2273,21 @@ class _Builder:
         counts = [math.prod(shape) // math.prod(shape[axis] for axis in feature_axes)
                   for shape in self.shapes(fx_node)]
         return self.factor(*counts)
+
+    def parameter_embedding(self, n, ids: Value, ids_node, weight: Value) -> Value:
+        """Lower tensor indexing of a rank-two parameter to the linear embedding primitive."""
+        shapes = [parameters[weight.param].shape for parameters in self.params]
+        if any(len(shape) != 2 for shape in shapes):
+            raise FrontendError(f"{n.name}: tensor indexing of parameter {weight.param!r} requires a rank-two table")
+        vocab = self.dim(*(shape[0] for shape in shapes))
+        encoded = self.g.input(n.name + "_ids", vocab, encoding=ids.encoding)
+        self.traced.integer_inputs[encoded.name] = ids_node.name
+        out = self.dim(*(shape[1] for shape in shapes))
+        y = self.param_linear(encoded, out, weight.param, self.params[0][weight.param], n.name,
+                              transpose_storage=True)
+        self.parameter_use(y, weight)
+        axes = self.rebase_position_lineage(ids.axes, encoded, ids_node)
+        return Value(y, axes + [Axis("feat", out)])
 
     def param_bias(self, y: Tensor, name: str, bias: torch.Tensor, dims: tuple[Dim, ...] | None = None) -> Tensor:
         self.record_param(name, bias)
@@ -2331,7 +2447,8 @@ class _Builder:
             use_module = next((path for path in self.module_paths(n1) if path in self.free), None)
             y = self.param_linear(x.tensor, out, weight.param, self.params[0][weight.param], n1.name,
                                   use_module=use_module, over=(x.axes[-1].dim,),
-                                  feature_axes=tuple(i for i, axis in enumerate(x.axes) if axis.role == "feat"))
+                                  feature_axes=tuple(i for i, axis in enumerate(x.axes) if axis.role == "feat"),
+                                  parameter_view=weight.parameter_map is not None)
             self.parameter_use(y, weight)
             bias_node = n1.args[2] if len(n1.args) > 2 else n1.kwargs.get("bias")
             bias = self.val(bias_node) if isinstance(bias_node, fx.Node) else None
@@ -3543,8 +3660,8 @@ class _Builder:
 
         def expand(idx):
             items = list(idx) if isinstance(idx, tuple) else [idx]
-            if Ellipsis in items:
-                k = items.index(Ellipsis)
+            if any(item is Ellipsis for item in items):
+                k = next(k for k, item in enumerate(items) if item is Ellipsis)
                 fill = rank - sum(1 for it in items if it is not None and it is not Ellipsis)
                 items = items[:k] + [slice(None)] * fill + items[k + 1:]
             return items
@@ -3662,6 +3779,10 @@ class _Builder:
 
     def getitem(self, n, args):
         container, index = args
+        if isinstance(container, Value) and container.kind == "param":
+            if not isinstance(index, Value) or index.kind != "ids":
+                return self.index(n, container, index)
+            return self.parameter_embedding(n, index, n.args[1], container)
         if isinstance(container, tuple) and container and isinstance(container[0], str) \
                 and container[0] in {"split", "chunk", "tensor_split", "unbind"}:
             split_node = container[1]
