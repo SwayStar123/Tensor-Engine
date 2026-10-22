@@ -3,6 +3,21 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-22 — Same-estimator calibration leaves the Muon router contrast unresolved
+
+The calibration uses 512 independent ensembles per measurement: one shuffled numerator divided by an
+independent arithmetic mean of 16 shuffles, followed by the same seed-geometric mean and width-slope estimator as the
+observed contrast. On the shipped traced-module `EngineOptimizer` path, a top-2 MoE with expert count equal to width, at widths 8, 12, 16 and 24 with three seeds, seven updates and an eighth backward, Adam's score,
+shuffle and contrast slopes were -0.154, -0.182 and +0.028. Its empirical null interval was [-0.151, +0.185], with
+95% Monte Carlo confidence brackets [-0.179, -0.142] and [+0.162, +0.236] for the two endpoints. Muon's corresponding
+slopes were -0.209, -0.386 and +0.177: just above its empirical interval [-0.153, +0.166], but inside the upper
+endpoint's Monte Carlo bracket [+0.153, +0.197], so this run cannot resolve whether Muon departs from the null. The
+tail-probability Monte Carlo standard error is 0.7 percentage points. Independently calibrated fully aligned controls
+had contrasts +0.508 and +0.555 against control-null intervals [-0.279, +0.279] and [-0.236, +0.268]; the upper
+endpoints' 95% Monte Carlo brackets were [+0.257, +0.330] and [+0.251, +0.299], so the detector fires. This
+run: Adam is consistent with the null, while Muon and therefore
+the general aligned-premise question remain open at this calibration resolution.
+
 ## 2026-10-22 — Per-block UnitRMS reads the transform domain's fans
 
 For a full-rank orthogonal block with `r` rows and `c` columns, RMS is `1 / sqrt(max(r, c))`, so UnitRMS multiplies
