@@ -1,7 +1,7 @@
 """Correlation of a weight's K uses (batch x positions), and what it does to a step's size in function space.
 
 A weight used at K = B T positions has, per tensor, a K x K correlation matrix across uses: within one sequence a T x T
-matrix ``within`` (unit diagonal), between two sequences one number ``across`` (a shared mean; one-hot inputs: the chance
+matrix ``within`` (position-averaged unit variance), between two sequences one number ``across`` (a shared mean; one-hot inputs: the chance
 that the two hold the same index). Forward: the correlation of the weight's input x. Backward: the correlation of its
 backward signals delta for an i.i.d. loss gradient (a skewed target law adds a shared part: `step_constants._loss_stat`).
 
@@ -36,11 +36,7 @@ def mean_offdiagonal(m: np.ndarray) -> float:
 
 @dataclass(frozen=True)
 class Uses:
-    """The correlation of the K = batch x seq uses of one tensor: ``within`` (seq x seq, unit diagonal) for two uses of one
-    sequence, ``across`` for two uses of different sequences. ``spread_within`` / ``spread_across``: the variance of a pair's
-    correlation over the random inputs, not only its mean (0: the correlation is deterministic): two uses that hold the same
-    one-hot index have correlation 1, two that do not, 0, so the mean P (the chance of the same index) has variance P - P^2.
-    The coherence of a step reads the second moment of the correlations, not only their mean."""
+    """Within- and between-sequence normalized covariance across a tensor's position uses."""
     within: np.ndarray
     across: float
     spread_within: np.ndarray | None = None
