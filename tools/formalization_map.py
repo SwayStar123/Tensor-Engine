@@ -122,6 +122,7 @@ ASSUMPTION_DISPOSITIONS = {
     "gradient independence": "conditional modelling assumption — activation and backward-gradient independence is data- and state-dependent",
     "grown-map coherent reading": "stated note — the coherent grown-map depth sum is the Cauchy-Schwarz worst case; the looser independent reading is unproved",
     "grown-map attainment": "conditional modelling assumption — attainment of the coherent grown-map depth sum is not derived",
+    "joint capture independence": "conditional modelling assumption — data-dependent weights, selections and product factors can correlate with the values they act on",
     "integrable normalised read": "conditional modelling assumption — inverse normalisers can have non-integrable tails under some input laws",
     "iso-horizon training dynamics": "conditional modelling assumption — changing TPP can change the finite-horizon loss trajectory rather than preserve SDE-time dynamics",
     "linearised logarithmic onset": "conditional modelling approximation — the near-saddle growth factor and linear regime are not derived",
