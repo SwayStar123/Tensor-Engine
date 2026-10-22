@@ -973,10 +973,12 @@ Width-only limits as in round 4 (Gaussian init, executed ops, initial-weight law
   (validated by a Python mirror against torch autograd to 1e-9)
 
 ## L4 — round 7 (cloud task T14, 2026-10-04): strengthening round 6
-- [x] `attention_step2_limit`. Files: `Proofs/AttentionLimit/{Pos,RowEval,Step2Forms,Chain,Gram,Gram2,Step2Limit}.lean`,
+- [x] `attention_step2_limit`. Files: `Proofs/AttentionLimit/{Pos,RowEval,Step2Forms,Chain,Gram,Gram2,GramEval,Step2Limit}.lean`,
   plus the general `Proofs/Programs/General/X/MCalc.lean` (`zG_decomp`, no pivot hypothesis). Instance S = d = T = 2,
-  y0 ≠ 0. The executed score converges in probability. `attention_step2_closed_form` is now only the polynomial
-  algebra.
+  y0 ≠ 0. `GramEval.gramEntry` executes every table entry consumed by the proof and `gramEntry_sound` equates it
+  to the limit Gram; rational instances reduce with `decide +kernel`. The executed score converges in probability.
+  Statement review: it bounds the limit Gram and executed score; y0 ≠ 0 can fail, the stated witness is nondegenerate,
+  and the prose keeps the fixed-size, frozen-input, SGD restrictions explicit.
 - [x] Gaussian attention witness for all T, H ≥ 2 (`Proofs/TrainedAttention/{GaussZ,GaussRes,GaussHalf}.lean`, with
   the Gauss* files generalised); `probBound_le_half` / `ev_prob_half`.
 - [x] `contract_init_forward` conditional on the input (`Proofs/AttnCond/{Contract,Rope,Gaussian,Norm}.lean`). The

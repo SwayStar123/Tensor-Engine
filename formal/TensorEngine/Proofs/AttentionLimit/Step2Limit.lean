@@ -7,7 +7,7 @@
    * the step-1 outputs f₁ and attention derivatives dP₁ of the closed form (`Step2.f1`, `Step2.dP1`),
    * the step-2 score `Step2.score2` (nonzero iff η ≠ 0, y₀ ≠ 0 and (1 − 3η/2) y₁ ≠ (3η/2) y₀),
    and the executed step-2 score converges in probability to it. -/
-import TensorEngine.Proofs.AttentionLimit.Gram2
+import TensorEngine.Proofs.AttentionLimit.GramEval
 
 open Finset
 
@@ -27,6 +27,11 @@ lemma cc0_ne (hy : y 0 ≠ 0) : cc η y 0 ≠ 0 := by
 theorem attnMomStar_step2 (hy : y 0 ≠ 0) (p q : Fin 2) :
     attnMomStar 2 Ch.xI η (Ch.dlY y) ((numbering 2 2 2).idx (Tag.sc 2 p q)) = Step2.score2 η y p q :=
   Ch.mm_sc2 (tbl0 η y) (tbl1 η y (cc0_ne η y hy)) (tbl2 η y (cc0_ne η y hy)) p q
+
+/-- Every Gram entry consumed by the derivation is obtained from the executable table. -/
+theorem step2_gram_executed (hy : y 0 ≠ 0) (e : GramQuery) :
+    Ch.GT η y (queryTags e).1 (queryTags e).2 = gramEntry η y e :=
+  gramEntry_sound η y hy e
 
 theorem attnMomStar_f1 (hy : y 0 ≠ 0) (p : Fin 2) :
     attnMomStar 2 Ch.xI η (Ch.dlY y) ((numbering 2 2 2).idx (Tag.fm 1 p)) = Step2.f1 η y p :=
