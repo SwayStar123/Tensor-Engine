@@ -1,4 +1,7 @@
 # Done
+- **P0.9 structural Z-dot zeros (2026-10-22).** Propagated Gaussian-family provenance, conservatively retained Z-dot
+  for mixed-provenance same-order sums, and exposed raw-moment uncertainty; pretrained lazy LoRA remains open.
+
 - **P0.5 bounded smooth-map backward series** (2026-10-22): smooth primitive VJPs expand through Taylor degree eight;
   larger required degrees fail explicitly, and the normaliser radial path retains its closed-form identity.
 

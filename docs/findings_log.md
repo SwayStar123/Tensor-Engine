@@ -3,6 +3,12 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-22 — Structural Gaussian independence removes exact Z-dot terms
+
+Z-dot is omitted exactly when an input order is structurally independent of the opposite Gaussian family; mixed-dependency
+orders remain conservative, and pretrained lazy LoRA remains unresolved because structured samples lack an uncertainty
+estimate.
+
 ## 2026-10-22 — Smooth-map VJPs explicitly reject windows requiring degree above eight
 
 The general pullback still enumerates Taylor combinations and is therefore supported only through degree eight. It
