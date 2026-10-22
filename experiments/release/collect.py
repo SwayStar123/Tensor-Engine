@@ -3,14 +3,18 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import math
 from pathlib import Path
 import shutil
 import tarfile
 
+import numpy as np
+
 from . import analyze
 from . import sweep
+from .data import Order
 
 
 def _log(row):
@@ -66,7 +70,9 @@ def _environment(path):
         payload.get("passed") is True
         and payload.get("world", 0) >= 8
         and payload.get("nodes", 0) >= 2
-        and payload.get("gpus_per_node") == 4
+        and isinstance(payload.get("gpus_per_node"), list)
+        and len(payload["gpus_per_node"]) == payload.get("nodes")
+        and all(count == 4 for count in payload["gpus_per_node"])
     )
     required &= all(
         payload.get(key)
@@ -102,6 +108,17 @@ def _requeue(runs):
         for event in events
         if event.get("kind") == "start" and event.get("resumed_from") == step
     ]
+    stop_start = starts[-1] if starts else {}
+    earlier_starts = [event for event in events if event.get("kind") == "start"]
+    original = earlier_starts[-2] if len(earlier_starts) >= 2 else {}
+    slurm_requeued = (
+        stop_start.get("slurm_job_id") is not None
+        and stop_start.get("slurm_job_id") == original.get("slurm_job_id")
+        and stop_start.get("slurm_array_job_id") == original.get("slurm_array_job_id")
+        and stop_start.get("slurm_array_task_id") == original.get("slurm_array_task_id")
+        and stop_start.get("slurm_restart_count")
+        == original.get("slurm_restart_count", -1) + 1
+    )
     trains = [
         event
         for event in events
@@ -111,7 +128,7 @@ def _requeue(runs):
         event.get("tokens") == event["step"] * rows[0]["batch_seqs"] * rows[0]["seq"]
         for event in trains
     )
-    return "PASS" if starts and trains and consistent else "FAIL"
+    return "PASS" if starts and trains and consistent and slurm_requeued else "FAIL"
 
 
 def _bench_calibration(runs):
@@ -134,17 +151,30 @@ def _bench_calibration(runs):
             and row["max_mem_gb"] <= 88
             and row.get("tokens_per_s", 0) > 0
             and row.get("mfu", 0) > 0
-            and (
-                row.get("arch") != "deepseek"
-                or (
-                    row.get("sparse_tokens_per_s", 0) > 0
-                    and row.get("dense_tokens_per_s", 0) > 0
-                )
-            )
         ]
         if not candidates:
             return "FAIL", {}
-        selected[key] = max(candidates, key=lambda row: row["micro_seqs"])
+        if candidates[0].get("arch") == "deepseek":
+            pairs = {}
+            for row in candidates:
+                pair = (row["micro_seqs"], row.get("dense_moe_benchmark", False))
+                pairs[pair] = row
+            micros = {
+                row["micro_seqs"] for row in candidates
+                if (row["micro_seqs"], False) in pairs
+                and (row["micro_seqs"], True) in pairs
+            }
+            if not micros:
+                return "FAIL", {}
+            micro = max(micros)
+            sparse, dense = pairs[(micro, False)], pairs[(micro, True)]
+            selected[key] = {
+                **sparse,
+                "sparse_tokens_per_s": sparse["tokens_per_s"],
+                "dense_tokens_per_s": dense["tokens_per_s"],
+            }
+        else:
+            selected[key] = max(candidates, key=lambda row: row["micro_seqs"])
     return "PASS", selected
 
 
@@ -153,15 +183,28 @@ def _throughput(runs):
 
 
 def _data_order(runs):
-    records = [
-        event for row in runs for event in _log(row) if event.get("kind") == "data"
-    ]
-    if not records:
+    probes = [row for row in runs if row.get("name") == "requeue-llama"]
+    if len(probes) != 1:
         return "MISSING"
-    valid = all(
-        len(event.get("ranks", ())) >= 2 and event.get("ranks") == event.get("expected")
-        for event in records
-    )
+    row = probes[0]
+    events = _log(row)
+    starts = [event for event in events if event.get("kind") == "start"]
+    records = [event for event in events if event.get("kind") == "data"]
+    if not starts or {event.get("step") for event in records} != {0, 1, 2}:
+        return "FAIL"
+    start = starts[0]
+    valid = start.get("world") == 8 and len(start.get("hosts", ())) == 2
+    order = Order(start.get("order_windows", 0), row["seed"])
+    for event in records:
+        indices = order.global_batch(event["step"], row["batch_seqs"])
+        expected = [
+            hashlib.sha256(
+                np.asarray(Order.rank_slice(indices, rank, 8), dtype="<i8").tobytes()
+            ).hexdigest()
+            for rank in range(8)
+        ]
+        valid &= event.get("indices") == indices.tolist()
+        valid &= event.get("ranks") == expected
     return "PASS" if valid else "FAIL"
 
 
@@ -190,26 +233,58 @@ def _stage2(runs, root):
     )
     curves = {}
     for row in runs:
-        if row.get("stage") == "W" and row.get("arm") in ("sp", "engine"):
-            curves.setdefault((row["arch"], row["arm"], row["width"]), []).append(row)
+        if row.get("stage") not in ("W", "L", "D", "P", "T", "X"):
+            continue
+        scan_role = row.get("scan_role", "")
+        role_lr = tuple(sorted(
+            (role, value) for role, value in row.get("role_lr", {}).items()
+            if role != scan_role
+        ))
+        key = (
+            row["stage"], row["arch"], row["arm"], row["width"], row["depth"],
+            row["tokens"], row["batch_seqs"], row.get("gauge", "mup"),
+            scan_role, role_lr, row.get("transfer_source", ""),
+            row.get("duration_factor", 1.0),
+        )
+        curves.setdefault(key, []).append(row)
     optima = {}
     stable = True
     complete = True
+    width_complete = True
+    checked_curves = 0
     for key, values in curves.items():
         by_lr = {}
         for row in values:
-            by_lr.setdefault(row["log2_lr"], []).append(analyze.measured_loss(row))
+            coordinate = (
+                math.log2(row["role_lr"][key[8]]) if key[8] else row["log2_lr"]
+            )
+            by_lr.setdefault(coordinate, []).append(analyze.measured_loss(row))
         xs = sorted(by_lr)
+        if len(xs) < 3:
+            continue
+        checked_curves += 1
         ys = [float(sum(losses) / len(losses)) for losses in map(by_lr.get, xs)]
         if not ys or all(not math.isfinite(value) for value in ys):
             continue
         best = min(range(len(ys)), key=ys.__getitem__)
         neighbour_lrs = set(xs[max(0, best - 1) : min(len(xs), best + 2)])
-        complete &= all(
-            {row["log2_lr"] for row in values if row.get("seed") == seed}
-            >= neighbour_lrs
+        stage, source = key[0], key[10]
+        seeds = {
+            seed: {
+                math.log2(row["role_lr"][key[8]]) if key[8] else row["log2_lr"]
+                for row in values if row.get("seed") == seed
+            }
             for seed in (1, 2, 3)
-        )
+        }
+        if stage in ("W", "L", "D", "P"):
+            curve_complete = all(seeds[seed] >= neighbour_lrs for seed in (1, 2, 3))
+        elif stage == "T" or source == "llama-retuned":
+            curve_complete = seeds[1] >= set(xs) and all(xs[best] in seeds[seed] for seed in (2, 3))
+        else:
+            curve_complete = seeds[1] >= set(xs)
+        complete &= curve_complete
+        if key[0] == "W" and key[2] in ("sp", "engine"):
+            width_complete &= curve_complete
         stable &= best not in (0, len(ys) - 1)
         stable &= all(
             math.isfinite(ys[index])
@@ -217,7 +292,8 @@ def _stage2(runs, root):
         )
         if not math.isfinite(ys[best]):
             continue
-        optima[key] = analyze.parabola_optimum(xs, ys)
+        if key[0] == "W":
+            optima[(key[1], key[2], key[3])] = analyze.parabola_optimum(xs, ys)
     gate21 = "MISSING"
     if all(
         (arch, arm, width) in optima
@@ -238,7 +314,7 @@ def _stage2(runs, root):
             "FAIL"
             if duplicate
             else (
-                "PASS" if passed and complete else "MISSING" if not complete else "FAIL"
+                "PASS" if passed and width_complete else "MISSING" if not width_complete else "FAIL"
             )
         )
     targets = {}
@@ -287,9 +363,44 @@ def _stage2(runs, root):
             and analyze.measured_loss(parity_rows[0], "test_loss") < ref
             else "FAIL"
         )
+    landscape_keys = set(curves)
+    required = []
+    for arch in ("llama", "deepseek"):
+        for arm in ("sp", "mup", "engine"):
+            required.extend(
+                ("W", arch, arm, width) for width in sweep.PROTOCOL["widths"]
+            )
+            required.extend(
+                ("L", arch, arm, depth) for depth in sweep.PROTOCOL["depths"][arch]
+            )
+            required.append(("P", arch, arm, None))
+        for arm in ("sp", "engine"):
+            required.extend(("D", arch, arm, factor) for factor in (0.25, 1.0, 4.0))
+        required.append(("T", arch, "sp", None))
+        for gauge in ("mup", "unit"):
+            required.append(("X-global", arch, gauge, None))
+            required.extend(("X-role", arch, gauge, role) for role in ("in", "hidden", "write", "out", "vector"))
+    required.extend(("X-retuned", "deepseek", gauge, None) for gauge in ("mup", "unit"))
+
+    def present(item):
+        kind, arch, value, detail = item
+        if kind in ("W", "L"):
+            index = 3 if kind == "W" else 4
+            return any(key[0] == kind and key[1] == arch and key[2] == value and key[index] == detail for key in landscape_keys)
+        if kind in ("P", "T"):
+            return any(key[0] == kind and key[1] == arch and key[2] == value for key in landscape_keys)
+        if kind == "D":
+            return any(key[0] == "D" and key[1] == arch and key[2] == value and key[11] == detail for key in landscape_keys)
+        if kind == "X-global":
+            return any(key[0] == "X" and key[1] == arch and key[7] == value and not key[8] and not key[10] for key in landscape_keys)
+        if kind == "X-role":
+            return any(key[0] == "X" and key[1] == arch and key[7] == value and key[8] == detail for key in landscape_keys)
+        return any(key[0] == "X" and key[1] == arch and key[7] == value and key[10] == "llama-retuned" for key in landscape_keys)
+
+    coverage = all(present(item) for item in required)
     stability = (
         "MISSING"
-        if not curves or not complete
+        if not checked_curves or not complete or not coverage
         else "PASS" if stable and not duplicate else "FAIL"
     )
     return [
@@ -342,7 +453,7 @@ def gate_rows(stage, root):
             {(row.get("name"), row.get("seed")) for row in tiny}
         )
         plots = all(
-            (root / "analysis" / "small" / f"landscape-{arch}.png").exists()
+            any((root / "analysis" / "small").glob(f"landscape-smoke-{arch}-*.png"))
             for arch in ("llama", "deepseek")
         )
         tiny_status = (

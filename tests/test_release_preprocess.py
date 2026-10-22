@@ -91,6 +91,18 @@ def test_worker_counts_produce_identical_output(tmp_path):
     assert _tree(one) == _tree(three)
 
 
+def test_tokenize_refuses_nonempty_output_without_changing_it(tmp_path):
+    source = tmp_path / "input.txt"
+    source.write_text("document")
+    output = tmp_path / "output"
+    output.mkdir()
+    sentinel = output / "keep"
+    sentinel.write_text("original")
+    with pytest.raises(ValueError, match="must be empty"):
+        preprocess.tokenize(_args(source, output, 1))
+    assert sentinel.read_text() == "original"
+
+
 def test_streaming_writer_has_bounded_writes(tmp_path, monkeypatch):
     source = tmp_path / "input.txt"
     source.write_text("\n\n".join("x" * 11 for _ in range(100)))

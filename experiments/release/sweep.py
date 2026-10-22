@@ -116,7 +116,6 @@ def _estimate_params(arch, width, depth, vocab=50304, experts=8):
 
 @cache
 def _resources(arch, width, depth, params, tokens, batch_seqs, seq, vocab, experts):
-    """Memory = 16P/shards + micro*(activation bytes/sequence + 6*seq*vocab), capped at 80 GiB."""
     mfu = (0.25 if width <= 512 else 0.35 if width == 1024 else 0.40)
     if arch == "deepseek":
         mfu /= 2
@@ -224,6 +223,10 @@ def base_config(variant, stage, arch, arm, width, depth, lr, seed):
         "ckpt_minutes": 30,
         "deterministic": False,
         "engine_hold_betas": False,
+        "gauge": "mup",
+        "role_lr": {},
+        "transfer_source": "",
+        "duration_factor": 1.0,
         "nodes": nodes,
     }
 
@@ -244,6 +247,8 @@ def run_name(c):
             f"-e{c['experts']}-B{c['batch_seqs']}-n{c['nodes']}"
             f"-ckpt{int(c['act_ckpt'])}-micro{c['micro_seqs']}"
         )
+        if c.get("dense_moe_benchmark"):
+            suffix += "-dense"
     return f"{c['stage']}-{c['arch']}-{c['arm']}-d{c['width']}-L{c['depth']}-lr{c['log2_lr']:.1f}-s{c['seed']}{suffix}"
 
 
@@ -251,9 +256,18 @@ def _results(root):
     ans = []
     for path in Path(root).glob("*/final.json"):
         try:
-            ans.append(json.loads(path.read_text()))
+            row = json.loads(path.read_text())
+            saved = json.loads((path.parent / "config.json").read_text())
         except (OSError, json.JSONDecodeError):
             continue
+        if row.get("config") != saved:
+            raise ValueError(f"final config does not match saved config: {path}")
+        mismatched = [key for key, value in saved.items() if row.get(key) != value]
+        if mismatched:
+            raise ValueError(
+                f"final identity differs from saved config for {path}: {mismatched}"
+            )
+        ans.append(row)
     return ans
 
 
@@ -269,20 +283,27 @@ def best_lr(rows):
 
 
 def target_sp_center(rows, arch):
+    from .analyze import parabola_optimum
     grouped = {}
     for r in rows:
         if (
             r.get("stage") == "W"
             and r.get("arch") == arch
             and r.get("arm") == "sp"
-            and r.get("seed") == 1
         ):
             grouped.setdefault((r["arch"], r["width"]), []).append(r)
     points = []
     for (_, _), values in grouped.items():
-        lr = best_lr(values)
-        chosen = min(values, key=lambda r: abs(r["log2_lr"] - lr))
-        points.append((math.log2(chosen["nonembedding_params"]), lr))
+        by_lr = {}
+        for row in values:
+            by_lr.setdefault(row["log2_lr"], []).append(row.get("val_loss", math.inf))
+        xs = sorted(by_lr)
+        ys = [sum(by_lr[x]) / len(by_lr[x]) for x in xs]
+        best = min(range(len(ys)), key=ys.__getitem__)
+        if best in (0, len(xs) - 1) or not all(math.isfinite(ys[i]) for i in (best - 1, best, best + 1)):
+            raise ValueError(f"{arch} W curve lacks a finite interior optimum")
+        lr = parabola_optimum(xs, ys)
+        points.append((math.log2(values[0]["nonembedding_params"]), lr))
     if len(points) < 2:
         raise ValueError("target requires at least two W optima")
     import numpy as np
@@ -422,7 +443,7 @@ def generate(variant, stage, phase, results):
                             configs.append(config)
     elif phase in ("extend", "seeds"):
         keys = {
-            (r["arch"], r["arm"], r["width"], r["depth"])
+            (r["arch"], r["arm"], r["width"], r["depth"], r["tokens"], r.get("duration_factor", 1.0), json.dumps(r["reference"], sort_keys=True))
             for r in rows
             if r.get("stage") == stage
         }
@@ -430,7 +451,7 @@ def generate(variant, stage, phase, results):
             curve = [
                 r
                 for r in rows
-                if (r.get("arch"), r.get("arm"), r.get("width"), r.get("depth")) == key
+                if (r.get("arch"), r.get("arm"), r.get("width"), r.get("depth"), r.get("tokens"), r.get("duration_factor", 1.0), json.dumps(r.get("reference"), sort_keys=True)) == key
                 and r.get("stage") == stage
                 and r.get("seed") == 1
             ]
@@ -449,9 +470,9 @@ def generate(variant, stage, phase, results):
             )
             for lr in chosen:
                 for seed in [1] if phase == "extend" else [2, 3]:
-                    configs.append(
-                        base_config(variant, stage, *key[:2], key[2], key[3], lr, seed)
-                    )
+                    config = base_config(variant, stage, *key[:2], key[2], key[3], lr, seed)
+                    config.update(tokens=key[4], duration_factor=key[5], reference=json.loads(key[6]))
+                    configs.append(config)
     elif phase == "target":
         for arch in ("llama", "deepseek"):
             center = target_sp_center(rows, arch)
@@ -575,6 +596,10 @@ def generate(variant, stage, phase, results):
                                         final_eval_tokens=c["batch_seqs"] * c["seq"],
                                     )
                                     configs.append(candidate)
+                                    if c["arch"] == "deepseek":
+                                        dense = dict(candidate)
+                                        dense["dense_moe_benchmark"] = True
+                                        configs.append(dense)
                         else:
                             configs.append(c)
     elif phase == "xglobal":
@@ -635,7 +660,7 @@ def generate(variant, stage, phase, results):
                         )
                         c.update(
                             gauge=gauge,
-                            role_lr=fitted_role_lrs(rows, "llama", gauge),
+                            role_lr={**fitted_role_lrs(rows, "llama", gauge), "other": 1.0},
                             transfer_source=source,
                         )
                         configs.append(c)
@@ -660,7 +685,7 @@ def generate(variant, stage, phase, results):
                 )
                 c.update(
                     gauge=gauge,
-                    role_lr=fitted_role_lrs(rows, "llama", gauge),
+                    role_lr={**fitted_role_lrs(rows, "llama", gauge), "other": 1.0},
                     transfer_source="llama-retuned",
                 )
                 configs.append(c)

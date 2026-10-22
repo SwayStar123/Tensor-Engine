@@ -52,10 +52,14 @@ class RunConfig:
     role_lr: dict[str, float] | None = None
     bench: bool = False
     planned_stage: str | None = None
+    duration_factor: float = 1.0
+    transfer_source: str | None = None
+    scan_role: str | None = None
+    dense_moe_benchmark: bool = False
 
     def __post_init__(self):
         choices = {
-            "stage": {"W", "L", "D", "P", "T", "smoke", "bench"},
+            "stage": {"W", "L", "D", "P", "T", "smoke", "bench", "parity", "requeue", "X", "XT"},
             "arch": {"llama", "deepseek"},
             "arm": {"sp", "mup", "engine"},
             "parallel": {"ddp", "fsdp"},
@@ -83,6 +87,10 @@ class RunConfig:
             raise ValueError("bench stage requires bench=true and a planned W/L/P/T stage")
         if self.stage != "bench" and (self.bench or self.planned_stage is not None):
             raise ValueError("bench controls require stage='bench'")
+        if self.dense_moe_benchmark and (
+            self.stage != "bench" or self.arch != "deepseek"
+        ):
+            raise ValueError("dense_moe_benchmark requires a DeepSeek bench config")
 
     @classmethod
     def load(cls, path) -> RunConfig:

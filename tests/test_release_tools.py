@@ -185,9 +185,10 @@ def test_bench_has_three_micro_batches_per_release_shape(tmp_path):
 
 def test_target_center_is_architecture_specific():
     rows = []
-    for arch, losses in (("llama", ((1, 3), (3, 1))), ("deepseek", ((3, 1), (1, 3)))):
-        for width, pair in zip((256, 512), losses):
-            for lr, loss in zip((-10.0, -9.0), pair):
+    for arch, optima in (("llama", (-10.0, -9.0)), ("deepseek", (-9.0, -10.0))):
+        for width, optimum in zip((256, 512), optima):
+            for lr in (-10.5, -10.0, -9.5, -9.0, -8.5):
+                loss = (lr - optimum) ** 2
                 rows.append(
                     {
                         "stage": "W",
@@ -209,16 +210,12 @@ def test_extend_edge_and_seed_neighbours(tmp_path):
     for i, lr in enumerate((-10, -9.5, -9)):
         d = tmp_path / str(i)
         d.mkdir()
+        config = sweep.base_config("small", "W", "llama", "sp", 256, 8, lr, 1)
         (d / "final.json").write_text(
             json.dumps(
                 {
-                    "stage": "W",
-                    "arch": "llama",
-                    "arm": "sp",
-                    "width": 256,
-                    "depth": 8,
-                    "seed": 1,
-                    "log2_lr": lr,
+                    **config,
+                    "config": config,
                     "val_loss": lr + 11,
                 }
             )
@@ -234,6 +231,33 @@ def test_extend_edge_and_seed_neighbours(tmp_path):
         (3, -10),
         (3, -9.5),
     }
+
+
+def test_duration_followups_preserve_each_curve_identity(tmp_path):
+    configs = sweep.generate("small", "D", "grid", tmp_path / "runs")
+    for config in configs:
+        optimum = -10.5 + 0.5 * math.log2(config["duration_factor"])
+        _write_run(tmp_path, {**config, "val_loss": (config["log2_lr"] - optimum) ** 2})
+    followups = sweep.generate("small", "D", "seeds", tmp_path / "runs")
+    llama_sp = [row for row in followups if row["arch"] == "llama" and row["arm"] == "sp"]
+    assert sorted({row["duration_factor"] for row in llama_sp}) == [0.25, 1.0, 4.0]
+    for row in llama_sp:
+        assert row["tokens"] == row["reference"]["tokens"]
+        center = -10.5 + 0.5 * math.log2(row["duration_factor"])
+        assert row["log2_lr"] in {center - 0.5, center, center + 0.5}
+
+
+def test_identity_requires_embedded_fields_and_distinguishes_beta_control():
+    config = sweep.base_config("small", "T", "llama", "engine", 1024, 16, -8, 1)
+    normal = analyze.ExperimentIdentity.from_row({**config, "config": config})
+    held = {**config, "engine_hold_betas": True}
+    assert analyze.ExperimentIdentity.from_row({**held, "config": held}) != normal
+    missing = dict(config)
+    missing.pop("duration_factor")
+    with pytest.raises(ValueError, match="duration_factor"):
+        analyze.ExperimentIdentity.from_row({**missing, "config": missing})
+    with pytest.raises(ValueError, match="disagrees"):
+        analyze.ExperimentIdentity.from_row({**config, "gauge": "unit", "config": config})
 
 
 def test_analysis_math_and_claim():
@@ -259,6 +283,23 @@ def test_gpt2_zero_checkpoint_loss():
 
 
 def _write_run(root, row, events=()):
+    config = {
+        "stage": row.get("stage", "smoke"),
+        "arch": row.get("arch", "llama"),
+        "arm": row.get("arm", "engine"),
+        "width": row.get("width", 64),
+        "depth": row.get("depth", 2),
+        "experts": row.get("experts", 0),
+        "tokens": row.get("tokens", 1),
+        "batch_seqs": row.get("batch_seqs", 1),
+        "gauge": row.get("gauge", "mup"),
+        "role_lr": row.get("role_lr", {}),
+        "engine_hold_betas": row.get("engine_hold_betas", False),
+        "transfer_source": row.get("transfer_source", ""),
+        "duration_factor": row.get("duration_factor", 1.0),
+        "reference": row.get("reference", {"batch_seqs": row.get("batch_seqs", 1), "tokens": row.get("tokens", 1)}),
+    }
+    row = {**row, "config": config}
     path = root / "runs" / row["name"]
     path.mkdir(parents=True, exist_ok=True)
     (path / "final.json").write_text(json.dumps(row))
@@ -298,7 +339,7 @@ def test_gate_1a2_pass_fail_duplicate_and_missing(tmp_path):
     output = tmp_path / "analysis" / "small"
     output.mkdir(parents=True)
     for arch in ("llama", "deepseek"):
-        (output / f"landscape-{arch}.png").write_bytes(b"png")
+        (output / f"landscape-smoke-{arch}-fixture.png").write_bytes(b"png")
     assert _gate_status("1a", tmp_path, "1a.2") == "PASS"
     duplicate = next((tmp_path / "runs").iterdir())
     copied = json.loads((duplicate / "final.json").read_text())
@@ -651,7 +692,9 @@ def test_stage2_gates_pass_fail_missing_duplicate_and_divergence(tmp_path):
         "MISSING"
     ] * 5
     _stage2_fixture(tmp_path)
-    assert [_gate_status("2", tmp_path, f"2.{i}") for i in range(1, 6)] == ["PASS"] * 5
+    assert [_gate_status("2", tmp_path, f"2.{i}") for i in range(1, 6)] == [
+        "PASS", "PASS", "PASS", "PASS", "MISSING"
+    ]
     victim = tmp_path / "runs" / "W-llama-engine-256--8.0-1" / "final.json"
     saved = victim.read_text()
     victim.unlink()
@@ -662,7 +705,7 @@ def test_stage2_gates_pass_fail_missing_duplicate_and_divergence(tmp_path):
     row["name"] = "duplicate"
     _write_run(tmp_path, row)
     assert _gate_status("2", tmp_path, "2.1") == "FAIL"
-    assert _gate_status("2", tmp_path, "2.5") == "FAIL"
+    assert _gate_status("2", tmp_path, "2.5") == "MISSING"
 
     duplicate = tmp_path / "runs" / "duplicate"
     for path in duplicate.iterdir():
@@ -672,7 +715,7 @@ def test_stage2_gates_pass_fail_missing_duplicate_and_divergence(tmp_path):
     row = json.loads(neighbour.read_text())
     row["val_loss"] = None
     neighbour.write_text(json.dumps(row))
-    assert _gate_status("2", tmp_path, "2.5") == "FAIL"
+    assert _gate_status("2", tmp_path, "2.5") == "MISSING"
     assert any(r.get("name") == row["name"] for r in analyze.load_runs(tmp_path))
 
 
@@ -685,7 +728,10 @@ def _save_generated(root, configs, engine_drift=0.0):
             optimum = -8 + engine_drift * math.log2(config["width"] / 256)
         row = {
             **config,
-            "val_loss": 1 + 0.2 * (lr - optimum) ** 2,
+            "val_loss": 1 + 0.2 * (lr - optimum) ** 2 + (
+                math.log2(config["role_lr"][config["scan_role"]]) ** 2
+                if config.get("scan_role") else 0
+            ),
             "test_loss": 1 + 0.2 * (lr - optimum) ** 2,
             "finished": True,
             "nonembedding_params": config["width"] ** 2 * config["depth"],
@@ -708,6 +754,9 @@ def _synthetic_small_run(root, engine_drift=0.0):
         root, sweep.generate("small", "T", "target", root / "runs"), engine_drift
     )
     _save_generated(
+        root, sweep.generate("small", "T", "target-seeds", root / "runs"), engine_drift
+    )
+    _save_generated(
         root, sweep.generate("small", "T", "parity", root / "runs"), engine_drift
     )
     _save_generated(
@@ -724,6 +773,9 @@ def _synthetic_small_run(root, engine_drift=0.0):
     )
     _save_generated(
         root, sweep.generate("small", "X", "xtransfer", root / "runs"), engine_drift
+    )
+    _save_generated(
+        root, sweep.generate("small", "X", "xtransfer-seeds", root / "runs"), engine_drift
     )
     _save_generated(
         root, sweep.generate("small", "XT", "xtarget", root / "runs"), engine_drift
@@ -756,10 +808,9 @@ def test_stage2_analysis_dry_run_and_planted_drift(tmp_path):
     analysis = tmp_path / "analysis" / "small"
     assert (analysis / "transfer.md").read_text().startswith("# Transfer")
     assert (analysis / "exploratory.md").read_text().startswith("# Exploratory")
-    assert all(
-        (output / f"landscape-{arch}.png").stat().st_size > 0
-        for arch in ("llama", "deepseek")
-    )
+    for arch in ("llama", "deepseek"):
+        plots = list(output.glob(f"landscape-*-{arch}-*.png"))
+        assert plots and all(path.stat().st_size > 0 for path in plots)
 
     drifting = tmp_path / "drifting"
     _synthetic_small_run(drifting, engine_drift=0.3)

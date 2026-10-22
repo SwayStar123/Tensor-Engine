@@ -18,6 +18,26 @@ from experiments.release.config import RunConfig
 from experiments.release.sweep import DEEPSEEK_DIMS, PROTOCOL, base_config
 
 
+def _artifact_payload(versions, world, compile_results, traces):
+    hosts = {}
+    for item in versions:
+        hosts[item["host"]] = item["gpus"]
+    return {
+        "torch": versions[0]["torch"],
+        "cuda": versions[0]["cuda"],
+        "nccl": versions[0]["nccl"],
+        "world": world,
+        "nodes": len(hosts),
+        "gpus_per_node": [hosts[name] for name in sorted(hosts)],
+        "bf16": True,
+        "flash_sdpa": True,
+        "allreduce": True,
+        "compile": compile_results,
+        "trace": traces,
+        "passed": True,
+    }
+
+
 def _distributed_probe(name, function, *, rank_zero_only=False):
     rank = dist.get_rank()
     value = None
@@ -138,20 +158,9 @@ def main():
             hosts[item["host"]] = item["gpus"]
         if len(hosts) != 2:
             raise RuntimeError(f"node topology probe failed: expected 2 hosts, found {sorted(hosts)}")
-        payload = {
-            "torch": versions[0]["torch"],
-            "cuda": versions[0]["cuda"],
-            "nccl": versions[0]["nccl"],
-            "world": dist.get_world_size(),
-            "nodes": len(hosts),
-            "gpus_per_node": [hosts[name] for name in sorted(hosts)],
-            "bf16": True,
-            "flash_sdpa": True,
-            "allreduce": True,
-            "compile": compile_results,
-            "trace": traces,
-            "passed": True,
-        }
+        payload = _artifact_payload(
+            versions, dist.get_world_size(), compile_results, traces
+        )
         if rank == 0:
             root.mkdir(parents=True, exist_ok=True)
             temporary = artifact.with_suffix(".json.tmp")

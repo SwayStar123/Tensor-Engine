@@ -7,7 +7,9 @@ from itertools import islice
 import hashlib
 import json
 import multiprocessing as mp
+import os
 from pathlib import Path
+import shutil
 import time
 import zlib
 
@@ -199,11 +201,17 @@ def _ordered_chunks(pool, chunks, pending: int):
 
 def tokenize(args) -> None:
     src, out = Path(args.src), Path(args.out)
-    out.mkdir(parents=True, exist_ok=True)
+    if out.exists() and any(out.iterdir()):
+        raise ValueError(f"output directory must be empty: {out}")
+    out.parent.mkdir(parents=True, exist_ok=True)
+    staging = out.parent / f".{out.name}.staging-{os.getpid()}"
+    if staging.exists():
+        shutil.rmtree(staging)
+    staging.mkdir()
     tokenizer_path = src / "tokenizer.json" if args.tokenizer == "gpt2" else None
     eos, vocab = (256, 256) if args.tokenizer == "bytes" else (50256, 50257)
     writers = {
-        s: _ShardWriter(out, s, args.shard_tokens) for s in ("train", "val", "test")
+        s: _ShardWriter(staging, s, args.shard_tokens) for s in ("train", "val", "test")
     }
     started = time.perf_counter()
     with mp.Pool(
@@ -224,7 +232,10 @@ def tokenize(args) -> None:
         source_files = json.loads((src / "sources.json").read_text())["files"]
         dataset, config = DATASET, CONFIG
     manifest["source"] = {"dataset": dataset, "config": config, "files": source_files}
-    (out / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
+    (staging / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
+    if out.exists():
+        out.rmdir()
+    os.replace(staging, out)
     counts = {split: writer.tokens for split, writer in writers.items()}
     elapsed = time.perf_counter() - started
     total = sum(counts.values())

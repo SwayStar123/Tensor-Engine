@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import argparse
 import csv
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import json
 import math
 from pathlib import Path
@@ -25,22 +25,32 @@ class ExperimentIdentity:
     role_lr: str
     engine_hold_betas: bool
     transfer_source: str
+    duration_factor: float
+    reference: str
 
     @classmethod
     def from_row(cls, row):
+        if "config" not in row or not isinstance(row["config"], dict):
+            raise ValueError("final result is missing embedded config")
+        config = row["config"]
+        required = (
+            "stage", "arch", "arm", "width", "depth", "experts", "tokens",
+            "batch_seqs", "gauge", "role_lr", "engine_hold_betas",
+            "transfer_source", "duration_factor", "reference",
+        )
+        missing = [field for field in required if field not in config]
+        if missing:
+            raise ValueError(f"final config is missing identity field {missing[0]!r}")
+        for field in required:
+            if field in row and row[field] != config[field]:
+                raise ValueError(f"final identity field {field!r} disagrees with config")
         return cls(
-            row["stage"],
-            row["arch"],
-            row["arm"],
-            row["width"],
-            row["depth"],
-            row.get("experts", 0),
-            row["tokens"],
-            row["batch_seqs"],
-            row.get("gauge", "mup"),
-            json.dumps(row.get("role_lr", {}), sort_keys=True),
-            row.get("engine_hold_betas", False),
-            row.get("transfer_source") or "",
+            config["stage"], config["arch"], config["arm"], config["width"],
+            config["depth"], config["experts"], config["tokens"],
+            config["batch_seqs"], config["gauge"],
+            json.dumps(config["role_lr"], sort_keys=True),
+            config["engine_hold_betas"], config["transfer_source"],
+            config["duration_factor"], json.dumps(config["reference"], sort_keys=True),
         )
 
 
@@ -50,29 +60,30 @@ def measured_loss(row, field="val_loss"):
 
 
 def plot_landscapes(rows, output):
-    """Write one compact landscape plot per architecture from completed rows."""
     import matplotlib.pyplot as plt
 
     output = Path(output)
-    for arch in ("llama", "deepseek"):
+    grouped = {}
+    for row in rows:
+        if "val_loss" in row:
+            identity = ExperimentIdentity.from_row(row)
+            scan_role = row.get("scan_role", "")
+            role_lr = json.loads(identity.role_lr)
+            role_lr.pop(scan_role, None)
+            identity = replace(identity, role_lr=json.dumps(role_lr, sort_keys=True))
+            key = (identity, scan_role)
+            grouped.setdefault(key, []).append(row)
+    for index, ((identity, scan_role), values) in enumerate(sorted(grouped.items(), key=lambda item: repr(item[0]))):
         figure, axis = plt.subplots()
-        found = False
-        for arm in ("sp", "mup", "engine"):
-            points = [
-                (row["log2_lr"], measured_loss(row))
-                for row in rows
-                if row.get("arch") == arch
-                and row.get("arm") == arm
-                and "val_loss" in row
-            ]
-            if points:
-                found = True
-                points.sort()
-                axis.plot(*zip(*points), marker="o", label=arm)
-        axis.set(xlabel="log2 peak learning rate", ylabel="validation loss", title=arch)
-        if found:
-            axis.legend()
-        figure.savefig(output / f"landscape-{arch}.png", dpi=120, bbox_inches="tight")
+        by_lr = {}
+        for row in values:
+            coordinate = math.log2(row["role_lr"][scan_role]) if scan_role else row["log2_lr"]
+            by_lr.setdefault(coordinate, []).append(measured_loss(row))
+        points = sorted((lr, float(np.mean(losses))) for lr, losses in by_lr.items())
+        axis.plot(*zip(*points), marker="o")
+        axis.set(xlabel="log2 peak learning rate", ylabel="validation loss", title=f"{identity.stage} {identity.arch} {identity.arm}")
+        name = f"landscape-{identity.stage}-{identity.arch}-{identity.arm}-{index}.png"
+        figure.savefig(output / name, dpi=120, bbox_inches="tight")
         plt.close(figure)
 
 
@@ -107,6 +118,7 @@ def load_runs(root):
     result = []
     for p in (Path(root) / "runs").glob("*/final.json"):
         row = json.loads(p.read_text())
+        ExperimentIdentity.from_row(row)
         row["path"] = p.parent
         result.append(row)
     return result
@@ -123,6 +135,7 @@ def main(argv=None):
     rows = load_runs(a.root)
     out = Path(a.root) / "analysis" / a.variant
     out.mkdir(parents=True, exist_ok=True)
+    plot_landscapes(rows, out)
     curves = {}
     for r in rows:
         if "val_loss" in r:
@@ -158,18 +171,38 @@ def main(argv=None):
             f"- {key}: {np.mean(values):.6g} [{min(values):.6g}, {max(values):.6g}]"
         )
     (out / "transfer.md").write_text("\n".join(lines) + "\n")
-    (out / "gates.md").write_text(
-        "# Gates\n\nGate statuses are written by `collect.py`; absent inputs are MISSING.\n"
-    )
+    target_lines = ["# Gates", "", "## Target results", ""]
+    for arch in ("llama", "deepseek"):
+        engine = [measured_loss(r, "test_loss") for r in rows if r.get("stage") == "T" and r.get("arch") == arch and r.get("arm") == "engine" and not r.get("engine_hold_betas")]
+        sp = [measured_loss(r, "test_loss") for r in rows if r.get("stage") == "T" and r.get("arch") == arch and r.get("arm") == "sp" and not r.get("transfer_source")]
+        if len(engine) == len(sp) == 3:
+            verdict = claim_verdict(engine, sp)
+            target_lines.append(f"- {arch}: Engine mean {np.mean(engine):.6g}, range {np.ptp(engine):.6g}; tuned SP mean {np.mean(sp):.6g}, range {np.ptp(sp):.6g}; gap {verdict['gap']:.6g}; decision {'match' if verdict['matches'] else 'does not match'}.")
+    gpu_hours = sum(float(row.get("gpu_hours", 0)) for row in rows if row.get("stage") in ("P", "T"))
+    target_lines += ["", f"Tuning GPU-hours: {gpu_hours:.6g}."]
+    (out / "gates.md").write_text("\n".join(target_lines) + "\n")
     exploratory = [row for row in rows if row.get("stage") in ("X", "XT")]
     lines = ["# Exploratory cross-architecture constants", ""]
     if not exploratory:
         lines.append("No exploratory results are available.")
     else:
-        for row in sorted(exploratory, key=lambda item: item["name"]):
-            lines.append(
-                f"- `{row['name']}`: test loss {measured_loss(row, 'test_loss'):.6g}"
-            )
+        for gauge in ("mup", "unit"):
+            vectors = {}
+            for arch in ("llama", "deepseek"):
+                own = [r for r in exploratory if r.get("arch") == arch and r.get("gauge") == gauge and r.get("transfer_source") == "own"]
+                if own:
+                    vectors[arch] = json.loads(ExperimentIdentity.from_row(own[0]).role_lr)
+            shifts = {role: math.log2(vectors["deepseek"][role] / vectors["llama"][role]) for role in vectors.get("llama", {}) if role in vectors.get("deepseek", {})}
+            if shifts:
+                lines.append(f"- {gauge} role shifts (octaves): " + ", ".join(f"{role}={value:.6g}" for role, value in sorted(shifts.items())))
+                lines.append(f"- {gauge} H1 sum: {sum(abs(value) for value in shifts.values()):.6g}")
+        for gauge in ("mup", "unit"):
+            own = [measured_loss(r, "test_loss") for r in exploratory if r.get("arch") == "deepseek" and r.get("gauge") == gauge and r.get("transfer_source") == "own"]
+            for source in ("llama-zero", "llama-retuned"):
+                transferred = [measured_loss(r, "test_loss") for r in exploratory if r.get("arch") == "deepseek" and r.get("gauge") == gauge and r.get("transfer_source") == source]
+                if len(own) == len(transferred) == 3:
+                    lines.append(f"- {gauge} {source}: gap {np.mean(transferred) - np.mean(own):.6g}; own range {np.ptp(own):.6g}; transfer range {np.ptp(transferred):.6g}.")
+        lines.append(f"- Tuning GPU-hours: {sum(float(r.get('gpu_hours', 0)) for r in exploratory):.6g}.")
     (out / "exploratory.md").write_text("\n".join(lines) + "\n")
     if a.bench:
         with (out / "bench.csv").open("w", newline="") as f:

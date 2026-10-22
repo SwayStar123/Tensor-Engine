@@ -1,11 +1,8 @@
 # Done
-- **Release ladder automation (2026-10-22).** Stage 2/3 now advance idempotently through their dependent sweeps,
-  stop on failed or missing runs, gate MEDIUM on explicit approval, and preprocess through the module environment.
-- **Stage 1b micro-batch calibration (2026-10-22).** Bench runs try three estimated micro-batches per release shape;
-  collection selects the largest run finishing below 88 GB for later sweep generation. Hardware results are unverified.
-
-- **Release-run harness (2026-10-22).** Added deterministic preprocessing and resume, exact model-sized scheduling,
-  memory-planned micro-batches, validation-stage collection and sweep analysis; it remains unvalidated until Stage 1.
+- **Release-run harness (2026-10-22).** `experiments/release/`: the pre-registered protocol and validation ladder,
+  Llama / DeepSeek-V4.1 models (sparse MoE checked against the traced dense module), sp / μP / engine arms,
+  resumable DDP / FSDP2 trainer, streaming preprocessing, sweeps, gates, and JUPITER Slurm bundles; unvalidated
+  until Stage 1 runs on JUPITER.
 
 - **P0.6 JUPITER bundle (2026-10-22).** `experiments/p06_jupiter.py` packages the LoRA radius, HyperP drift (with
   the `sphere_step_rank` probe and a spectral-normalisation counterfactual), DeepSeek-V4 transfer and mHC grown-gate

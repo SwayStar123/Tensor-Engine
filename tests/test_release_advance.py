@@ -10,7 +10,7 @@ def _finish(root, configs, edge=False):
         path = root / "runs" / config["name"]
         path.mkdir(parents=True, exist_ok=True)
         center = min(c["log2_lr"] for c in configs) if edge else sweep.PROTOCOL["centres"][config["arch"]][config["arm"]]
-        row = {**config, "finished": True, "nonembedding_params": config["width"] ** 2 * config["depth"], "val_loss": (config["log2_lr"] - center) ** 2, "test_loss": 1.0}
+        row = {**config, "config": config, "finished": True, "nonembedding_params": config["width"] ** 2 * config["depth"], "val_loss": (config["log2_lr"] - center) ** 2, "test_loss": 1.0}
         (path / "final.json").write_text(json.dumps(row))
 
 

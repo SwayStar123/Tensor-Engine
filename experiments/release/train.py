@@ -10,6 +10,7 @@ import os
 from pathlib import Path
 import random
 import signal
+import socket
 import subprocess
 import sys
 import time
@@ -106,7 +107,7 @@ def _save(path, model, optimizer, step, gpu_seconds, rank, world):
         dist.barrier()
     if rank == 0:
         (target / "meta.json").write_text(
-            json.dumps({"step": step, "gpu_seconds": gpu_seconds})
+            json.dumps({"step": step, "gpu_seconds": gpu_seconds, "world": world})
         )
         (target / "complete").write_text("complete\n")
         previous = None
@@ -115,6 +116,12 @@ def _save(path, model, optimizer, step, gpu_seconds, rank, world):
         temporary = path / "latest.tmp"
         temporary.write_text(target.name)
         os.replace(temporary, path / "latest")
+        manifest = [target.name]
+        if previous and previous != target.name:
+            manifest.append(previous)
+        manifest_tmp = path / "manifest.json.tmp"
+        manifest_tmp.write_text(json.dumps({"checkpoints": manifest}) + "\n")
+        os.replace(manifest_tmp, path / "manifest.json")
         import shutil
 
         for old in path.glob("step_*"):
@@ -125,12 +132,28 @@ def _save(path, model, optimizer, step, gpu_seconds, rank, world):
 
 
 def _load(path, model, optimizer, rank):
-    latest = path / "latest"
-    if not latest.exists():
+    manifest = path / "manifest.json"
+    if not manifest.exists():
         return 0, 0.0
-    target = path / latest.read_text().strip()
-    if not (target / "complete").exists():
-        raise RuntimeError(f"incomplete checkpoint: {target}")
+    names = json.loads(manifest.read_text()).get("checkpoints", [])
+    target = None
+    for name in names:
+        candidate = path / name
+        meta_path = candidate / "meta.json"
+        try:
+            meta = json.loads(meta_path.read_text())
+        except (OSError, json.JSONDecodeError):
+            continue
+        required = [candidate / "complete"]
+        for checkpoint_rank in range(meta.get("world", 0)):
+            required.extend(
+                (candidate / f"optimizer_{checkpoint_rank}.pt", candidate / f"rng_{checkpoint_rank}.pt")
+            )
+        if meta.get("world", 0) > 0 and all(item.exists() for item in required):
+            target = candidate
+            break
+    if target is None:
+        raise RuntimeError(f"no complete checkpoint in {path}")
     state = {"model": get_model_state_dict(model)}
     dcp.load(state, checkpoint_id=target)
     set_model_state_dict(model, state["model"])
@@ -145,6 +168,10 @@ def _load(path, model, optimizer, rank):
     random.setstate(rng["python"])
     meta = json.loads((target / "meta.json").read_text())
     return meta["step"], meta["gpu_seconds"]
+
+
+def _final_config(cfg):
+    return {"config": cfg.__dict__, **cfg.__dict__}
 
 
 def main(path):
@@ -188,9 +215,13 @@ def main(path):
             f"run needs {steps * cfg.batch_seqs} windows but only {train.windows(cfg.seq)} exist"
         )
     order = Order(train.windows(cfg.seq), cfg.seed)
-    model = arms.construct(cfg, indexer_loss=cfg.arch == "deepseek")
+    model = arms.construct(
+        cfg,
+        sparse_moe=not cfg.dense_moe_benchmark,
+        indexer_loss=cfg.arch == "deepseek",
+    )
     info = arms.initialize(cfg, model)
-    if cfg.arch == "deepseek":
+    if cfg.arch == "deepseek" and not cfg.dense_moe_benchmark:
         arms.assert_sparse_matches_dense(model)
     model.to(device)
     stacks = model.blocks if cfg.arch == "llama" else list(model.enc) + list(model.dec)
@@ -233,6 +264,11 @@ def main(path):
     optimizer = torch.optim.AdamW(groups, fused=device.type == "cuda")
     initial_lrs = [group["lr"] for group in optimizer.param_groups]
     start_step, elapsed = _load(run / "ckpt", model, optimizer, rank)
+    hosts = [None] * world
+    if world > 1:
+        dist.all_gather_object(hosts, socket.gethostname())
+    else:
+        hosts = [socket.gethostname()]
     started = time.monotonic()
     log_path = run / "log.jsonl"
     total_params, nonembedding = arms.parameter_counts(model)
@@ -264,6 +300,12 @@ def main(path):
                     key: info[key] for key in ("stated", "groups") if key in info
                 },
                 "resumed_from": start_step or None,
+                "slurm_job_id": os.environ.get("SLURM_JOB_ID"),
+                "slurm_array_job_id": os.environ.get("SLURM_ARRAY_JOB_ID"),
+                "slurm_array_task_id": os.environ.get("SLURM_ARRAY_TASK_ID"),
+                "slurm_restart_count": int(os.environ.get("SLURM_RESTART_COUNT", "0")),
+                "hosts": sorted(set(hosts)),
+                "order_windows": train.windows(cfg.seq),
             },
         )
     accumulation = cfg.batch_seqs // (world * cfg.micro_seqs)
@@ -379,7 +421,12 @@ def main(path):
                     )
                 _log(
                     log_path,
-                    {"kind": "data", "step": step, "ranks": gathered, "expected": expected},
+                    {
+                        "kind": "data",
+                        "step": step,
+                        "ranks": gathered,
+                        "indices": indices.tolist(),
+                    },
                 )
             elif world > 1 and step < 3:
                 dist.gather_object(digest(local_indices), None, dst=0)
@@ -417,14 +464,7 @@ def main(path):
         if cfg.stage != "bench":
             raise
         if rank == 0:
-            final = {
-                key: getattr(cfg, key)
-                for key in (
-                    "name", "stage", "arch", "arm", "width", "depth",
-                    "experts", "batch_seqs", "micro_seqs", "nodes", "parallel",
-                    "act_ckpt", "log2_lr", "seed", "bench", "planned_stage",
-                )
-            }
+            final = _final_config(cfg)
             final.update(finished=False, oom=True, steps=0)
             (run / "final.json").write_text(json.dumps(final, indent=2) + "\n")
         return 0
@@ -462,28 +502,7 @@ def main(path):
     else:
         val_loss = test_loss = None
     if rank == 0:
-        final = {
-            key: getattr(cfg, key)
-            for key in (
-                "name",
-                "stage",
-                "arch",
-                "arm",
-                "width",
-                "depth",
-                "experts",
-                "log2_lr",
-                "seed",
-                "batch_seqs",
-                "tokens",
-                "micro_seqs",
-                "nodes",
-                "parallel",
-                "act_ckpt",
-                "bench",
-                "planned_stage",
-            )
-        }
+        final = _final_config(cfg)
         final.update(
             steps=steps,
             params=total_params,

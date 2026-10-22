@@ -492,5 +492,33 @@ def test_checkpoint_preserves_absent_optimizer_state_and_rejects_incomplete(tmp_
     assert restored[1].weight not in restored_optimizer.state
     torch.testing.assert_close(restored[0].weight, model[0].weight)
     (tmp_path / "step_1" / "complete").unlink()
-    with pytest.raises(RuntimeError, match="incomplete checkpoint"):
+    with pytest.raises(RuntimeError, match="no complete checkpoint"):
         _load(tmp_path, restored, restored_optimizer, 0)
+
+
+def test_checkpoint_falls_back_to_previous_complete_checkpoint(tmp_path):
+    model = torch.nn.Linear(2, 2)
+    optimizer = torch.optim.AdamW(model.parameters())
+    _save(tmp_path, model, optimizer, 1, 1.0, 0, 1)
+    _save(tmp_path, model, optimizer, 2, 2.0, 0, 1)
+    (tmp_path / "step_2" / "rng_0.pt").unlink()
+    assert _load(tmp_path, model, optimizer, 0) == (1, 1.0)
+
+
+def test_final_record_contains_complete_typed_config(tmp_path, monkeypatch):
+    monkeypatch.setenv("RELEASE_ROOT", str(tmp_path))
+    _write_data(tmp_path)
+    cfg, path = _tiny_config(
+        tmp_path,
+        "typed-final",
+        gauge="unit",
+        role_lr={"hidden": 2.0},
+        transfer_source="own",
+        duration_factor=4.0,
+    )
+    assert train_main(path) == 0
+    final = json.loads((tmp_path / "runs" / cfg.name / "final.json").read_text())
+    assert final["config"] == cfg.__dict__
+    assert final["gauge"] == "unit"
+    assert final["role_lr"] == {"hidden": 2.0}
+    assert final["duration_factor"] == 4.0
