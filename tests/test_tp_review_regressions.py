@@ -1,15 +1,28 @@
 """Regression checks for repeated parameters and unsupported rare dropout limits."""
 from fractions import Fraction
+from types import SimpleNamespace
 
 import pytest
 import torch
 
-from tensor_engine import ADAM, SGD, Graph, Mono, derive_for, parameterize
-from tensor_engine.tp.program import LimitModel
-from tensor_engine.tp.series import Series, Term, smooth
+from tensor_engine import ADAM, MUON, SGD, Graph, Mono, derive_for, parameterize
+from tensor_engine.tp.program import GrownMatrix, LimitModel
+from tensor_engine.tp.series import Scalar, Series, Term, smooth
+from tensor_engine.tp.tape import Layout
+from tensor_engine.tp.updates import Hyper
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.frontend import ParameterMap
 from tensor_engine.model_zoo.models import dropout_mlp, prenorm_mlp_stack
+
+
+def _downstream_matrix_input(value):
+    graph = Graph()
+    width = graph.dim("width", width=1)
+    layout = Layout(graph, {"width": 2}, 1)
+    frozen = Hyper(None, None, None, Scalar(1.0))
+    matrix = GrownMatrix("later", layout, (width,), (width,), Scalar(1.0), frozen,
+                         torch.Generator().manual_seed(9), torch.float64, 4)
+    return matrix.act(value, False), matrix
 
 
 def test_fixed_factor_keeps_its_traced_base_coefficient_in_both_executors():
@@ -54,6 +67,93 @@ def test_limit_parameter_map_runs_forward_backward_and_update():
     torch.testing.assert_close(parameter.value.coef(0), expected)
     updated = model.forward(torch.zeros(1, 1, dtype=torch.long), inputs={"x": x})
     torch.testing.assert_close(updated[("gain", 0)].value.coef(0), expected.square() * x)
+
+
+def test_radial_normalizer_backward_keeps_the_later_matrix_dependency():
+    graph = Graph()
+    fixed = graph.dim("fixed")
+    width = graph.dim("width", width=1)
+    hidden = graph.linear(graph.input("x", fixed, encoding="dense"), width, "input")
+    first = graph.linear(hidden, width, "first")
+    normalized = graph.norm(first, "norm", gain=False)
+    second = graph.linear(normalized, width, "second")
+    graph.loss(graph.linear(second, graph.dim("classes"), "head"))
+    derivation = derive_for(graph, SGD)
+    model = LimitModel(graph, derivation, parameterize(derivation, SGD), SGD,
+                       {"fixed": 2, "width": 2, "classes": 3}, virtual=8, sample=16)
+    tokens = torch.zeros(2, 1, dtype=torch.long)
+    values = model.forward(tokens, inputs={"x": torch.randn(2, 1, 2, dtype=torch.float64)})
+    model.backward(tokens)
+
+    radial = values[("first", 0)].cov
+    assert radial is not None
+    assert all(model.params["second__0"].gauss.family(True) in term.dependencies
+               for term in radial.terms.values())
+
+
+@pytest.mark.parametrize("optimizer", [MUON, ADAM], ids=["orthogonal", "adam"])
+def test_explicit_update_dependency_reaches_a_later_grown_matrix(optimizer):
+    graph = Graph()
+    fixed = graph.dim("fixed")
+    graph.linear(graph.input("x", fixed, encoding="dense"), fixed, "weight")
+    layout = Layout(graph, {"fixed": 2}, 1)
+    model = SimpleNamespace(graph=graph, layout=layout)
+    rule = optimizer.transform.limit_rule()
+    hyper = Hyper(optimizer.transform, Scalar(0.2), Scalar(1e-6), Scalar(1.0))
+    dependency = ("upstream", True)
+    gradient = Series.of(torch.tensor([[1.0, 0.2], [-0.3, 0.7]], dtype=torch.float64),
+                         dependencies={dependency})
+    update = rule.explicit_step(model, "weight__0", None, gradient, 1, hyper, rule.new_state())
+
+    acted, downstream = _downstream_matrix_input(update)
+    assert all(dependency in term.dependencies for term in update.terms.values())
+    assert all({dependency, downstream.gauss.family(False)} <= term.dependencies for term in acted.terms.values())
+
+
+def test_zdot_standard_error_is_unavailable_for_one_coordinate():
+    from tensor_engine.tp.gaussian import GaussianMatrix
+
+    generator = torch.Generator().manual_seed(4)
+    matrix = GaussianMatrix("matrix", 1, 4, 4.0, generator)
+    x = torch.randn(1, 1, generator=generator, dtype=torch.float64)
+    y = torch.randn(4, 1, generator=generator, dtype=torch.float64)
+    leaf, parity = matrix.apply_t(y, {})
+    matrix.parts(x + 0.1 * leaf, parity, dependencies={matrix.family(True)})
+
+    record = matrix.zdot_raw_moment_standard_errors[-1]
+    assert record.estimates.numel() == 1
+    assert record.standard_errors is None
+
+
+def test_gaussian_conditioning_state_and_lookup_are_bounded(monkeypatch):
+    from tensor_engine.tp import gaussian
+
+    calls = 0
+    torch_equal = torch.equal
+
+    def counted_equal(left, right):
+        nonlocal calls
+        calls += 1
+        return torch_equal(left, right)
+
+    monkeypatch.setattr(torch, "equal", counted_equal)
+    generator = torch.Generator().manual_seed(14)
+    matrix = gaussian.GaussianMatrix("matrix", 4, 4, 1.0, generator)
+    control = torch.tensor([[1.0], [2.0], [3.0], [4.0]], dtype=torch.float64)
+    control_output, control_parity = matrix.apply(control, {})
+    matrix.apply_t(control_output, control_parity)
+    for step in range(100):
+        x = torch.tensor([[1.0], [step + 2.0], [step ** 2 + 3.0], [step ** 3 + 4.0]], dtype=torch.float64)
+        matrix.apply(x, {})
+
+    assert matrix.fwd.basis.size <= 4
+    assert matrix.fwd.leaves.size <= 4
+    assert len(matrix.fwd.blocks) <= 4
+    assert len(matrix.fwd.repeat_controls) == 1
+    assert calls <= 101
+    repeated = matrix.parts(control.clone(), {}, dependencies=frozenset())
+    assert len(repeated) == 1
+    torch.testing.assert_close(repeated[0][0], control_output, rtol=0, atol=0)
 
 
 def test_limit_detached_parameter_use_has_no_tape_gradient():

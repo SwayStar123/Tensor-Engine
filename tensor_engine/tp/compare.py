@@ -278,6 +278,21 @@ def compare(graph, derivation, rules, optimizer, base: dict, tokens, targets, st
         out.append(Row("limit", "fill", 0, None, None, trace.fill, "agree",
                        f"Gaussian bases span up to {trace.fill:.2f} of a side's particles: products carry an "
                        "in-sample error that grows with it (`GaussianMatrix.fill`)"))
+    for matrix, records in trace.zdot_raw_moment_standard_errors.items():
+        for record in records:
+            if record.standard_errors is None:
+                out.append(Row("Z-dot raw moment SEM", matrix, record.application, None, None, float("nan"),
+                               "unavailable", f"{record.direction} application {record.application}; fewer than two "
+                               "coordinate samples"))
+                continue
+            flat = record.standard_errors.flatten()
+            index = int(flat.argmax())
+            column_count = record.standard_errors.shape[1]
+            term = int(record.regression_terms[index // column_count])
+            column = index % column_count
+            out.append(Row("Z-dot raw moment SEM", matrix, record.application, None, None, float(flat[index]), "agree",
+                           f"{record.direction} application {record.application}, regression term {term}, "
+                           f"output column {column}; pre-whitening cross-product mean only"))
     if trace.saturated is not None:      # the engine's rules take the run out of the limit's domain: a finding
         out.append(Row("limit", "saturation", trace.saturated, None, None, 0.0, "LIMIT SATURATES: " + trace.issues[-1]))
     return out

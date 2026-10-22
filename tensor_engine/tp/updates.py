@@ -54,7 +54,7 @@ def leading_common(pairs: list[tuple[Series, Series]]):
         best = e if best is None else max(best, e)
     if best is None:
         return None
-    ds, xs, pd, px = [], [], None, None
+    ds, xs, pd, px, dd, dx = [], [], None, None, frozenset(), frozenset()
     for d, x in pairs:
         if d.is_zero or x.is_zero or d.lead + x.lead != best:
             continue
@@ -63,9 +63,11 @@ def leading_common(pairs: list[tuple[Series, Series]]):
         xs.append(tx.coef)
         pd = td.parity if pd is None else par_merge(pd, td.parity)
         px = tx.parity if px is None else par_merge(px, tx.parity)
+        dd |= td.dependencies
+        dx |= tx.dependencies
     # only the products' order matters (uses may scale their two factors differently, e.g. W and W^T):
     # put it all on D
-    return torch.cat(ds, 1), torch.cat(xs, 1), best, Fraction(0), pd, px
+    return torch.cat(ds, 1), torch.cat(xs, 1), best, Fraction(0), pd, px, dd, dx
 
 
 PARALLEL = 1e-6        # 1 - cos^2 below which two columns are proportional (the series' rounding is ~1e-10)
@@ -125,10 +127,12 @@ class FiniteRank:
                 inner, fluctuation = moment(tr.coef, ty.coef, base, self.resolution, self.name, squares=True)
                 for el, tl in left.terms.items():
                     out.add_term(el + self.exp + er + ey + sum_power(1, zero_mean=False),
-                                 tl.coef @ (k @ inner), tl.parity)
+                                 tl.coef @ (k @ inner), tl.parity,
+                                 tl.dependencies | tr.dependencies | ty.dependencies)
                     if fluctuation is not None:
                         out.add_term(el + self.exp + er + ey + sum_power(1, zero_mean=True),
-                                     tl.coef @ (k @ fluctuation), {})
+                                     tl.coef @ (k @ fluctuation), {},
+                                     tl.dependencies | tr.dependencies | ty.dependencies)
         return out.prune()
 
     def entry_rms(self) -> tuple[Fraction, float] | None:
@@ -268,6 +272,7 @@ class AdamPairs:
     cols: torch.Tensor | None = None
     par_d: dict | None = None
     par_x: dict | None = None
+    dependencies: frozenset = frozenset()
 
     def __post_init__(self):
         self.cols = torch.randperm(self.c_in, generator=self.gen)[:min(self.sample, self.c_in)]
@@ -285,11 +290,12 @@ class AdamPairs:
         if factors is None:
             g_cols = g_rows = e = None
         else:
-            d, x, e_d, e_x, pd, px = factors
+            d, x, e_d, e_x, pd, px, dd, dx = factors
             e = e_d + e_x
             g_cols, g_rows = d @ x[self.cols].T, d[self.rows] @ x.T
             self.par_d = pd if self.par_d is None else par_merge(self.par_d, pd)
             self.par_x = px if self.par_x is None else par_merge(self.par_x, px)
+            self.dependencies |= dd | dx
             self.live = True
         _add_into(self.total_cols, self.on_cols.push(g_cols, e), scale)
         self.last_rows = self.on_rows.push(g_rows, e)
@@ -326,9 +332,11 @@ class AdamPairs:
                         for s, blk in self.total_cols.items()}
                 par = self.par_d
             for shift, (mean, fluctuation) in sums.items():
-                out.add_term(self.exp + shift + ey + sum_power(1, zero_mean=False), mean, par)
+                out.add_term(self.exp + shift + ey + sum_power(1, zero_mean=False), mean, par,
+                             self.dependencies | ty.dependencies)
                 if fluctuation is not None:
-                    out.add_term(self.exp + shift + ey + sum_power(1, zero_mean=True), fluctuation, {})
+                    out.add_term(self.exp + shift + ey + sum_power(1, zero_mean=True), fluctuation, {},
+                                 self.dependencies | ty.dependencies)
         return out.prune()
 
     def _corner(self, blocks: dict) -> dict:
