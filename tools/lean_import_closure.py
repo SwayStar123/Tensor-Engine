@@ -4,6 +4,7 @@ from dataclasses import dataclass
 import json
 from pathlib import Path
 from statistics import median
+import tomllib
 
 
 COMMANDS = {
@@ -71,6 +72,31 @@ def module_sources(root: Path, prefix: str) -> dict[str, Path]:
         ".".join((prefix, *path.relative_to(root).with_suffix("").parts)): path
         for path in root.rglob("*.lean")
     }
+
+
+def lake_roots(formal_root: Path) -> list[str]:
+    """Return every Lean library and executable root declared by Lake."""
+    config = tomllib.loads((formal_root / "lakefile.toml").read_text(encoding="utf-8"))
+    roots: list[str] = []
+    for library in config.get("lean_lib", []):
+        roots.extend(library.get("roots", [library["name"]]))
+    roots.extend(executable["root"] for executable in config.get("lean_exe", []))
+    return roots
+
+
+def reachable_project_modules(formal_root: Path) -> set[str]:
+    """Return project modules reachable through imports from a declared Lake root."""
+    sources = module_sources(formal_root / "TensorEngine", "TensorEngine")
+    sources["TensorEngine"] = formal_root / "TensorEngine.lean"
+    seen: set[str] = set()
+    pending = lake_roots(formal_root)
+    while pending:
+        module = pending.pop()
+        if module in seen or module not in sources:
+            continue
+        seen.add(module)
+        pending.extend(imports(sources[module].read_text(encoding="utf-8")))
+    return seen
 
 
 def closure_sizes(formal_root: Path) -> dict[str, int]:

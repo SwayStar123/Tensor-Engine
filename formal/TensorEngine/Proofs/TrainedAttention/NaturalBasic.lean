@@ -3,7 +3,6 @@
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.TrainedAttention.Quant
 import TensorEngine.Proofs.TrainedRules.Gauss
-import TensorEngine.Proofs.UpdateActions.Adam
 import TensorEngine.Proofs.UpdateActions.AdamSharp
 
 set_option linter.unusedSimpArgs false
