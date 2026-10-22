@@ -310,7 +310,8 @@ def conformance_graph(scale: Mono | None = None, random_biases: bool = False, ep
 
     A = g.act(gate((n,), "pre"), "sigmoid", name="A")
     C = g.act(gate((n,), "post"), "sigmoid", name="C")
-    B = g.sinkhorn(gate((n, n), "res"), n, n, "B", eps=eps)
+    B = g.sinkhorn(gate((n, n), "res"), n, n, "B", eps=eps,
+                   iteration_growth=Mono.of(width="1/2"))
     h = g.norm(g.mix(A, X, n, "read"), "ln")
     branch = g.linear(g.act(g.linear(h, d_ff, "W_up"), "relu", name="act"), d, "W_down")
     X = g.hyper_residual(X, B, C, branch, "res", scale=scale)

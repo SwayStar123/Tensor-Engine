@@ -482,7 +482,8 @@ def multi_stream(blocks: int = 3, mixing: str = "sinkhorn", eps: float = 1e-6) -
 
         A = g.act(gate((n,), "pre"), "sigmoid", name=f"A{l}")
         C = g.act(gate((n,), "post"), "sigmoid", name=f"C{l}")
-        B = (g.sinkhorn(gate((n, n), "res"), n, n, f"B{l}", eps=eps) if mixing == "sinkhorn"
+        B = (g.sinkhorn(gate((n, n), "res"), n, n, f"B{l}", eps=eps,
+                        iteration_growth=Mono.of(width="1/2")) if mixing == "sinkhorn"
              else g.act(gate((n, n), "res"), "sigmoid", name=f"B{l}"))
         h = g.norm(g.mix(A, X, n, f"read{l}"), f"ln{l}")
         b = g.linear(g.act(g.linear(h, d_ff, f"W_up{l}"), "relu", name=f"act{l}"), d, f"W_down{l}")

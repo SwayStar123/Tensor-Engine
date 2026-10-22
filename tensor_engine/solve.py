@@ -153,6 +153,7 @@ class Derivation(DesiderataReport):
     factors: dict[str, Mono] = field(default_factory=dict)  # derived free multipliers, by tensor name
     # Numeric op attributes whose value must transfer with the graph axes: (output, attribute) -> (scale, reason).
     numeric_scales: dict[tuple[str, str], tuple[Mono, str]] = field(default_factory=dict)
+    crossovers: list[str] = field(default_factory=list)
     # coupled rules, by variable: either certified on the cone or certificate-checked on sampled rays
     coupled: dict[str, str] = field(default_factory=dict)
     joint_optimality_unchecked: list[str] = field(default_factory=list)  # coupled variables left at the product
@@ -2307,6 +2308,7 @@ def _evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
                       grad={t.name: v for t, v in grad.items()},
                       issues=ctx.issues, assumed=_eps_notes(graph, fwd), factors=factors,
                       numeric_scales=ctx.numeric_records,
+                      crossovers=_constant_crossovers(graph),
                       stated=_stated(graph, assumptions) + _tied_stated(graph, assumptions) + _copy_stated(assumptions),
                       noise={t.name: mono_max(v for by in noise.values() if (v := by[t]) is not None)
                              for t in graph.tensors.values()} if noise else {},
@@ -2441,6 +2443,29 @@ def _eps_notes(graph: Graph, fwd: dict[Tensor, Mono]) -> list[str]:
             notes.append(f"{op.output.name} adds a fixed eps to a moment of init scale {moment}, which it outgrows "
                          f"along {', '.join(axes)} (stated `norm eps dominance`): its rules hold at init only below a "
                          "crossover set by base constants")
+    return notes
+
+
+def _constant_crossovers(graph: Graph) -> list[str]:
+    """Report declared two-term envelopes whose asymptotic winner starts with a much smaller coefficient."""
+    notes = []
+    for op in graph.ops:
+        for label, left_constant, left, right_constant, right in primitives.of(op).scale_comparisons(op):
+            axes = left.axes | right.axes
+            differing = [axis for axis in axes if left.get(axis) != right.get(axis)]
+            if len(differing) != 1 or left_constant <= 0 or right_constant <= 0:
+                continue
+            axis = differing[0]
+            power = left.get(axis) - right.get(axis)
+            crossover = (right_constant / left_constant) ** (1 / float(power))
+            if crossover < 1:
+                crossover = 1 / crossover
+            ratio = max(left_constant, right_constant) / min(left_constant, right_constant)
+            if ratio >= 1e3:
+                winner = left if left.get(axis) > right.get(axis) else right
+                notes.append(f"{label}: exponent {winner.get(axis)} along {axis} is set by a term whose base "
+                             f"coefficient is {ratio:.0e} times smaller than its competitor; crossover ratio "
+                             f"{crossover:.0e}")
     return notes
 
 

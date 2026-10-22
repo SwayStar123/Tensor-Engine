@@ -37,3 +37,8 @@ $m=s\sigma/R$, $a_*=s/(s+\epsilon R)$, $g=a_*^2(1-\tanh H)\in(0,1]$, $\rho=1-g<1
   copy-max norm. Carry three certificates separately: unequal attenuation (creates copy differences), common
   attenuation (memory, $\epsilon L$) and marginal-derivative cancellation (cotangents). Gradient powers, width exponents
   and lr exponents stay conditional on the surrounding graph and on nondegeneracy.
+
+The primitive records logarithmic iteration growth separately from its base iteration count. If the residual contracts
+by $2^{-q}$ per iteration and the iteration count grows by $k_a$ for each doubling of axis $a$, its declared residual
+scale is $\prod_a a^{-qk_a}$. Copy-aware backward bounds compare this residual with epsilon rather than assuming a
+near-unit row sum. These are declared theoretical constants, not fitted rates.

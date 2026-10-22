@@ -143,6 +143,10 @@ class Primitive:
         """
         return {}
 
+    def scale_comparisons(self, op: Op) -> tuple:
+        """Declared constant-weighted scale comparisons which may have an impractical crossover."""
+        return ()
+
     def input_composition_depth(self, op: Op, input_index: int) -> Mono | None:
         """The repetition depth over which an input's executed effect composes, when declared by this primitive."""
         return None

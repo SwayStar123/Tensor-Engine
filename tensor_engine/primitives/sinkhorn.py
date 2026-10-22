@@ -5,7 +5,7 @@ from .. import provenance, rules
 from ..assumptions import Stated
 from ..claims import SINKHORN_EXECUTED, SINKHORN_STEP_DERIVATIVE
 from ..errors import DerivationError
-from ..exponents import ONE, mono_max
+from ..exponents import Mono, ONE, mono_max
 from ..graph import Dim, Graph, Tensor
 from .base import MixingBound, Primitive, RegimeRead
 
@@ -50,7 +50,8 @@ class Sinkhorn(Primitive):
 
     @staticmethod
     def sinkhorn(graph: Graph, logits: Tensor, rows: Dim, cols: Dim, name: str, iters: int = 20,
-                 eps: float = 1e-6) -> Tensor:
+                 eps: float = 1e-6, iteration_growth: Mono = ONE,
+                 convergence_power: int = 1) -> Tensor:
         """The executed projection of ``logits`` over its last two dims ``(rows, cols)`` (of equal sizes)."""
         if logits.dims[-2:] != (rows, cols):
             raise ValueError(f"sinkhorn {name}: {logits.name}'s last two dims must be {(rows, cols)}, not "
@@ -61,7 +62,21 @@ class Sinkhorn(Primitive):
             raise ValueError(f"sinkhorn {name}: iters must be >= 1")
         if eps < 0:
             raise ValueError(f"sinkhorn {name}: eps must be >= 0")
-        return graph._op(Sinkhorn.kind, (logits,), logits.dims, name, rows=rows, cols=cols, iters=iters, eps=eps)
+        if not isinstance(iteration_growth, Mono) or any(power < 0 for _, power in iteration_growth.powers):
+            raise TypeError(f"sinkhorn {name}: iteration_growth must be a nonnegative Mono scale")
+        if convergence_power < 1:
+            raise ValueError(f"sinkhorn {name}: convergence_power must be >= 1")
+        row_residual = iteration_growth * -convergence_power
+        return graph._op(Sinkhorn.kind, (logits,), logits.dims, name, rows=rows, cols=cols, iters=iters, eps=eps,
+                         iteration_growth=iteration_growth, convergence_power=convergence_power,
+                         row_residual=row_residual)
+
+    def scale_comparisons(self, op):
+        eps = op.attrs["eps"]
+        residual = op.attrs["row_residual"]
+        if eps <= 0 or not residual.powers:
+            return ()
+        return ((f"{op.output.name} source-constant backward term", eps, ONE, 1.0, residual),)
 
     def stated(self, op, assumptions=None):
         positive = (FIXED_SIZE_DEFECT_SENSITIVITY, POSITIVE_EPS_TRANSFER) if op.attrs["eps"] > 0 else ()
@@ -154,9 +169,11 @@ class Sinkhorn(Primitive):
         if axis in sym.out_axes:
             part = sym.centered[axis]
             # The proved per-column bound absorbs dimension factors only for a fixed-size matrix.
+            residual = (grads[0] if not op.attrs["iteration_growth"].powers else
+                        g + op.attrs["row_residual"])
             constant = ([] if scale is None else
-                        [grads[0]] if op.attrs["rows"].size.powers else
-                        rules._present(SINKHORN_EXECUTED, eps=scale, change=g))
+                        [mono_max((grads[0] + scale, residual))] if op.attrs["rows"].size.powers else
+                        rules._present(SINKHORN_EXECUTED, eps=scale, change=residual))
             terms = ([] if part is None else rules.backward(op, xs, part, p, factor, a)) + constant
             centered[axis] = mono_max(terms) if terms else None
             if scale is None:

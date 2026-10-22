@@ -177,6 +177,36 @@ def test_fixed_size_sinkhorn_source_constant_vjp_is_linear_in_epsilon():
     assert scaled_norms == pytest.approx([scaled_norms[0]] * len(scaled_norms), rel=0.025)
 
 
+def test_sinkhorn_logarithmic_iterations_give_declared_row_residual_scale():
+    """One extra iteration per width doubling and a half-contraction give a width^-1 row defect."""
+    graph = Graph()
+    streams = graph.dim("streams", width=1)
+    projected = graph.sinkhorn(graph.input("logits", (streams, streams), encoding="dense"), streams, streams,
+                               "projected", eps=1e-6, iteration_growth=Mono.of(width=1))
+    assert projected.producer.attrs["row_residual"] == Mono.of(width=-1)
+
+    residuals = []
+    for size in (8, 16, 32, 64):
+        torch.manual_seed(31)
+        logits = torch.randn(size, size, dtype=torch.float64)
+        value = sinkhorn(logits, iters=4 + size.bit_length() - 4, eps=0)
+        residuals.append((value.sum(-1) - 1).abs().max().item())
+    assert all(later < earlier for earlier, later in zip(residuals, residuals[1:]))
+
+
+def test_sinkhorn_reports_tiny_constant_asymptotic_crossover():
+    graph = Graph()
+    streams = graph.dim("streams", width=1)
+    projected = graph.sinkhorn(graph.input("logits", (streams, streams), encoding="dense"), streams, streams,
+                               "projected", eps=1e-6, iteration_growth=Mono.of(width="1/2"))
+    graph.loss(projected)
+    derivation = derive_for(graph, ADAM)
+    assert derivation.crossovers == [
+        "projected source-constant backward term: exponent 0 along width is set by a term whose base coefficient "
+        "is 1e+06 times smaller than its competitor; crossover ratio 1e+12"
+    ]
+
+
 def test_sinkhorn_distinct_axes_vjp_uses_source_centered_cotangent():
     """The exact column normalization removes precisely the cotangent part constant along rows."""
     torch.manual_seed(19)
@@ -212,6 +242,11 @@ def test_positive_epsilon_keeps_the_certified_init_gate_gradients():
     assert init_grads(eps=0.0) == dict.fromkeys(("W_res", "S_res", "W_pre"), Fraction(-1))
     assert init_grads(eps=1e-6) == {"W_res": Fraction(-1, 2), "S_res": Fraction(-1, 2),
                                     "W_pre": Fraction(-1)}
+    mhc = derive_for(conformance_graph(eps=1e-6), ADAM, init_independent_of=("depth",))
+    assert mhc.crossovers == [
+        "B source-constant backward term: exponent 0 along width is set by a term whose base coefficient is "
+        "1e+06 times smaller than its competitor; crossover ratio 1e+12"
+    ]
 
 
 def test_copy_deviation_nonconvergence_is_reported(monkeypatch):
