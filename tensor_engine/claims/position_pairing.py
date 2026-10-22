@@ -16,9 +16,7 @@ _USE = ("Foundation for a future first-step linear-op coefficient; not yet linke
 POSITION_BLOCK_PAIRING = Claim(
     name="position_block_pairing",
     used_by=_USE,
-    statement=("For the first damped-Adam direction of the genuine multi-position gradient, the squared aggregate "
-               "gradient pairing is bounded by backward-signal energy times the sum of squared actions. This is "
-               "deterministic and makes no rank-one, architecture, or distributional assumption."),
+    statement="Deterministic damped-Adam pairing bound for a gradient summed over positions.",
     terms=(),
     lean_identity="""
 ∀ (m n K : ℕ) (δ : Fin K → Fin m → ℝ) (x : Fin K → Fin n → ℝ) (ε : ℝ), 0 ≤ ε →
@@ -52,9 +50,7 @@ ADAM_GAIN_ON_LARGE_SUM = Claim(
     name="adam_gain_on_large_sum",
     used_by=("Adam coefficient of a gain whose gradient sums over a growing dimension such as heads; "
              "this is the pointwise step in the pending Paley--Zygmund expectation bound"),
-    statement=("On the Paley--Zygmund large-sum event, damping no larger than the event threshold leaves at least "
-               "one quarter of the squared Adam gain. This isolates the deterministic optimizer step from the "
-               "still-open probabilistic fourth-moment estimate."),
+    statement="A large summed gradient retains at least one quarter of the squared Adam gain.",
     terms=(),
     lean_identity="""
 ∀ (S eps theta V : ℝ), 0 ≤ eps → 0 < theta → 0 < V →
@@ -66,9 +62,7 @@ ADAM_GAIN_ON_LARGE_SUM = Claim(
 GAUSSIAN_ROW_ABS_SUM = Claim(
     name="gaussian_row_abs_sum",
     used_by=_USE,
-    statement=("For a fixed nonzero backward-signal row and independent standard-Gaussian position inputs, the "
-               "expected l1 norm of the summed gradient row is exactly n sqrt(2/pi) times the input scale and "
-               "the row's Euclidean norm. Independence between input coordinates is not needed for this mean."),
+    statement="Expected absolute summed gradient for a fixed Gaussian row.",
     terms=(),
     lean_identity="""
 ∀ {Omega : Type} [MeasureSpace Omega] [IsProbabilityMeasure (volume : Measure Omega)]

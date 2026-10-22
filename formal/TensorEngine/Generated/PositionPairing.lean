@@ -8,7 +8,7 @@ open ProbabilityTheory
 
 namespace TensorEngine
 
-/-- For the first damped-Adam direction of the genuine multi-position gradient, the squared aggregate gradient pairing is bounded by backward-signal energy times the sum of squared actions. This is deterministic and makes no rank-one, architecture, or distributional assumption.
+/-- Deterministic damped-Adam pairing bound for a gradient summed over positions.
     Used by: Foundation for a future first-step linear-op coefficient; not yet linked to the engine or certificate generator. -/
 def position_block_pairing_identity : Prop :=
   ∀ (m n K : ℕ) (δ : Fin K → Fin m → ℝ) (x : Fin K → Fin n → ℝ) (ε : ℝ), 0 ≤ ε →
@@ -30,14 +30,14 @@ def position_block_pairing_nnz_identity : Prop :=
     ((∑ i, ∑ r, |G i r|) - (∑ i, ∑ r, if G i r = 0 then (0 : ℝ) else 1) * ε) ^ 2 ≤
       (∑ k, ∑ i, δ k i ^ 2) * ∑ k, ∑ i, (∑ r, U i r * x k r) ^ 2
 
-/-- On the Paley--Zygmund large-sum event, damping no larger than the event threshold leaves at least one quarter of the squared Adam gain. This isolates the deterministic optimizer step from the still-open probabilistic fourth-moment estimate.
+/-- A large summed gradient retains at least one quarter of the squared Adam gain.
     Used by: Adam coefficient of a gain whose gradient sums over a growing dimension such as heads; this is the pointwise step in the pending Paley--Zygmund expectation bound. -/
 def adam_gain_on_large_sum_identity : Prop :=
   ∀ (S eps theta V : ℝ), 0 ≤ eps → 0 < theta → 0 < V →
     eps ^ 2 ≤ theta * V → theta * V ≤ S ^ 2 →
     (1 / 4 : ℝ) ≤ (S / (|S| + eps)) ^ 2
 
-/-- For a fixed nonzero backward-signal row and independent standard-Gaussian position inputs, the expected l1 norm of the summed gradient row is exactly n sqrt(2/pi) times the input scale and the row's Euclidean norm. Independence between input coordinates is not needed for this mean.
+/-- Expected absolute summed gradient for a fixed Gaussian row.
     Used by: Foundation for a future first-step linear-op coefficient; not yet linked to the engine or certificate generator. -/
 def gaussian_row_abs_sum_identity : Prop :=
   ∀ {Omega : Type} [MeasureSpace Omega] [IsProbabilityMeasure (volume : Measure Omega)]
