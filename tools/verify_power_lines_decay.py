@@ -119,7 +119,7 @@ def stable_optimum(steps, target_power, *, finite_target=False,
     kwargs = dict(steps=steps, target_power=target_power,
                   finite_target=finite_target, spectrum_power=spectrum_power,
                   initial_power=initial_power, noise_power=noise_power, modes=modes)
-    starts = ((-2, -8), (0, -3), (2, -3)) if starts is None else starts
+    starts = ((-2, -8), (0, -3), (2, -3)) if starts is None else tuple(starts)
     if not starts:
         raise ValueError("starts must be nonempty")
     results = _optimize_joint(kwargs, starts)

@@ -62,8 +62,16 @@ def test_invalid_truncation_and_starts_are_rejected():
             verify_power_lines_decay.final_loss((0.0, -3.0), 64, 4, modes=modes)
     with pytest.raises(ValueError, match="modes"):
         fixed_eta_horizons(durations=(64,), modes=0)
-    with pytest.raises(ValueError, match="starts"):
-        verify_power_lines_decay.stable_optimum(64, 4, starts=())
+    for starts in ((), (start for start in ())):
+        with pytest.raises(ValueError, match="starts"):
+            verify_power_lines_decay.stable_optimum(64, 4, starts=starts)
+
+
+def test_one_shot_starts_serve_both_truncations():
+    starts = ((-2, -8), (0, -3), (2, -3))
+    from_tuple = verify_power_lines_decay.stable_optimum(16, 4, modes=32, starts=starts)
+    from_generator = verify_power_lines_decay.stable_optimum(16, 4, modes=32, starts=(start for start in starts))
+    assert from_generator == from_tuple
 
 
 def test_empty_duration_sequences_are_rejected():
