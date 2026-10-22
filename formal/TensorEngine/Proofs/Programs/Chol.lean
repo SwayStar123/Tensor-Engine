@@ -34,11 +34,6 @@ lemma cholRec_eq_zero_of_ne (Γ : ℕ → ℕ → ℝ) {k s : ℕ} (hm : mat s �
   · exact absurd rfl hm
   · exact cholRec_gt mat Γ h
 
-lemma cholRec_diag_nonneg (Γ : ℕ → ℕ → ℝ) (k : ℕ) : 0 ≤ cholRec mat Γ k k := by
-  rw [cholRec_diag]
-  exact Real.sqrt_nonneg _
-
-/-- `cholRec` is measurable in the Gram matrix. -/
 theorem measurable_cholRec {Ω : Type*} [MeasurableSpace Ω] {Γ : Ω → ℕ → ℕ → ℝ}
     (hΓ : ∀ a b, Measurable fun ω => Γ ω a b) : ∀ k s, Measurable fun ω => cholRec mat (Γ ω) k s := by
   intro k

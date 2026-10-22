@@ -60,10 +60,6 @@ instance (N : ℝ) : IsProbabilityMeasure (volume : Measure (Om N)) := by
   show IsProbabilityMeasure (gaussPi (Idx N))
   infer_instance
 
-theorem volume_eq (N : ℝ) : (volume : Measure (Om N)) = gaussPi (Idx N) := rfl
-
-/-! ### the Gaussian arrays -/
-
 def Ze (N : ℝ) (i : Fin (H N * D N)) (j : Fin (V N)) (ω : Om N) : ℝ := ω (Sum.inl (i, j))
 def Zq (N : ℝ) (i j : Fin (H N * D N)) (ω : Om N) : ℝ := ω (Sum.inr (Sum.inl (i, j)))
 def Zk (N : ℝ) (i j : Fin (H N * D N)) (ω : Om N) : ℝ := ω (Sum.inr (Sum.inr (Sum.inl (i, j))))

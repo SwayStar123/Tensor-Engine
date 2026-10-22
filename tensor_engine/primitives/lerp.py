@@ -18,6 +18,7 @@ TO_END = Term(claim("LERP_BACKWARD", g=G, sigma=SIGMA), 0, 1)
 
 class Lerp(Primitive):
     kind = "lerp"
+    affine = True
     sums_operands = True
 
     builders = ("lerp",)
@@ -45,6 +46,26 @@ class Lerp(Primitive):
         param_activation=pick(claim("GAIN_PARAM_GRADIENT", copies=COPIES, x=MaxOf(Cat(X, Input(1))), mean=ONE_,
                                     noise=ONE_)))
     claims = rule_set.claims()
+
+    def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
+        """Centre ``(1 - w) g`` and ``w g`` without losing the cancellation in the first Jacobian."""
+        from .. import rules
+
+        grads = rules.backward(op, xs, g, p, factor, a)
+        centered = [{}, {}]
+        for i in range(2):
+            for axis in sym.axes[i]:
+                if axis not in sym.out_axes:
+                    centered[i][axis] = grads[i]
+                    continue
+                part = sym.centered.get(axis)
+                terms = [] if part is None else [rules.backward(op, xs, part, p, factor, a)[i]]
+                relative = sym.param_relative.get(axis)
+                if relative is not None:
+                    terms.append(grads[1] + relative)
+                centered[i][axis] = mono_max(terms) if terms else None
+        return grads, centered
+
 
     def carried(self, op):
         return op.inputs
@@ -107,7 +128,7 @@ class Lerp(Primitive):
 
         def gradient(g):
             rows = ctx.numel(op.param.shape)
-            n = sc.uses(op) * ctx.numel(op.output.dims) / rows
+            n = sc.uses(op, xs[0]) * ctx.numel(op.output.dims) / rows
             # the population gradient (`step_constants.population_gradient`): the output y = a + w (b - a) has
             # d Sum |y|^2 / dw / 2 = Sum <a, b - a> + w Sum |b - a|^2, i.e. per output coordinate and use it scales -ms(a) + w (ms(a)
             # + ms(b)) (a, b independent): the skip path's own energy, summed coherently over the n terms of the weight, and a

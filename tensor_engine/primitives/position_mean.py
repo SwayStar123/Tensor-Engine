@@ -6,6 +6,7 @@ from .base import POSITION, Primitive, passes
 
 class PositionMean(Primitive):
     kind = "position_mean"
+    affine = True
     builders = ("position_mean",)
 
     @staticmethod

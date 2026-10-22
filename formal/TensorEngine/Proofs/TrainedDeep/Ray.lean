@@ -163,7 +163,4 @@ theorem avgT_zero {n : ℝ → ℕ} (E : ∀ N, Set (Ω N)) (Lb : ℝ → ℕ) (
   rw [Finset.sum_eq_zero fun l hl => by simp [hX N _ l (Finset.mem_range.1 hl), ms_zero']]
   simp
 
-theorem EQT_nonneg {n : ℝ → ℕ} (E : ∀ N, Set (Ω N)) (X : ∀ N, Ω N → Fin (n N) → ℝ) (N : ℝ) : 0 ≤ EQT E X N :=
-  integral_nonneg fun ω => Set.indicator_nonneg (fun ω _ => ms_nonneg _ _) ω
-
 end TensorEngine.Rules.TrainedDeep

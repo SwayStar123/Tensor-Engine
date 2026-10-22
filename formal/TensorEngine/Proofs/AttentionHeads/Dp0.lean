@@ -37,11 +37,6 @@ abbrev rwF {n : ℕ} (Ws : Idx (nMat (numbering H S d T) (4 * H)) n → ℝ) (i 
 abbrev evF {n : ℕ} (Ws : Idx (nMat (numbering H S d T) (4 * H)) n → ℝ) (c : Tag H S d T → ℝ) (i : Fin n) : ℝ :=
   Fz.evF (numbering H S d T) (attnSpec x η dl) Ws c i
 
-lemma msT_eq (a : Tag H S d T) :
-    msT H T x η dl a = hdMomStar H T x η dl ((numbering H S d T).idx a) := rfl
-
-/-! ### The forms of a block without history -/
-
 section Block0
 
 variable {x η dl} (m : Tag H S d T → ℝ) (t : Fin (T + 1))
@@ -143,7 +138,6 @@ lemma sdF1_Z (ht : t.val = 1) (ht' : t'.val = 0) (k : Fin 3) (hd : Fin H) (p : F
   rw [stp_one t t' ht ht']
 
 end Block1
-
 
 /-! ### The frozen program's G-vars at the tags -/
 

@@ -235,10 +235,6 @@ theorem aesm_b (H : PNMeas M) (heps : 0 < M.eps) (N : ℝ) (l : ℕ) :
   ((cont_blkB ((M.Wa l).kf N) ((M.Wb l).kf N) heps).comp_aestronglyMeasurable (M.aesm_blk H heps N l)).congr
     (ae_of_all _ fun ω => (M.b_eq N ω l).symm)
 
-theorem aesm_f (H : PNMeas M) (heps : 0 < M.eps) (L : ℕ) (N : ℝ) :
-    AEStronglyMeasurable (fun ω => M.f L N ω) volume :=
-  (cont_rmsnorm heps).comp_aestronglyMeasurable (M.aesm_xs H heps N L)
-
 end PNNet
 
 end TensorEngine.Rules.TrainedDeep

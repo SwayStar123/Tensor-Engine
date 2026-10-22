@@ -1,13 +1,5 @@
-/- The constants each project declaration uses, for `tools/lean_imports.py` (run by it with `lake env lean --run`;
-   not part of the lake build).
-
-   Arguments: the output file, then the modules to import. Output: one line per project constant,
-
-     <name> TAB <module> TAB <first line> TAB <last line> TAB <used project constant> ... TAB <external module> ...
-
-   with the source lines of its declaration (0 0 for constants without a range: auxiliary and generated ones), the
-   project constants its type and value use, and the modules outside the project (Mathlib, ...) defining the other
-   constants they use. -/
+/- Dump each project declaration's source range and project/external constant dependencies for
+   `tools/lean_imports.py` (args: output file, modules; not part of the lake build). -/
 import Lean
 
 open Lean

@@ -73,9 +73,6 @@ lemma idx_lt_iff (a b : Tag S d T) :
   unfold Tag.key
   rw [Prod.Lex.toLex_lt_toLex]
 
-lemma numbering_idx : (numbering S d T).idx = Tag.idx := rfl
-
-/-- The matrix and orientation of the instruction of a use of a shared matrix. -/
 lemma pMat_idx_some (a : Tag S d T) (w : Fin 4) (dir : Bool) (h : attnUse a = some (w, dir)) :
     ((pMat (numbering S d T) (attnSpec x η dl) ((numbering S d T).idx a) : Fin _) : ℕ) = w.val ∧
     pTr (numbering S d T) (attnSpec x η dl) ((numbering S d T).idx a) = dir := by
@@ -233,18 +230,6 @@ lemma oppSum_eq (a : Tag S d T) (f : ℕ → ℝ) :
       ((numbering S d T).idx b) = oppClass (pMat (numbering S d T) (attnSpec x η dl))
       (pTr (numbering S d T) (attnSpec x η dl)) ((numbering S d T).idx a) <;> simp [h1, h2]
 
-/-- A tag that is not a use of a shared matrix is not "used later" (its fresh matrix is never read again). -/
-lemma not_usedLater_ph (a : Tag S d T) (h : attnUse a = none) :
-    ¬ usedLater (pMat (numbering S d T) (attnSpec x η dl)) (nIns (numbering S d T)) ((numbering S d T).idx a) := by
-  rintro ⟨j, hj, hjeq⟩
-  rw [Finset.mem_Ioo] at hj
-  have h1 := (pMat_idx_none x η dl a h).1
-  have h2 := pMat_val_cases (numbering S d T) (attnSpec x η dl) j hj.2
-  have h3 := congrArg Fin.val hjeq
-  have hj2 : j < Fintype.card (Tag S d T) := hj.2
-  rcases h2 with h2 | h2 <;> omega
-
-/-- A use that has a later use of the same matrix is "used later". -/
 lemma usedLater_of (a b : Tag S d T) (hab : (numbering S d T).idx a < (numbering S d T).idx b)
     (h : ∃ w dir dir', attnUse a = some (w, dir) ∧ attnUse b = some (w, dir')) :
     usedLater (pMat (numbering S d T) (attnSpec x η dl)) (nIns (numbering S d T)) ((numbering S d T).idx a) := by

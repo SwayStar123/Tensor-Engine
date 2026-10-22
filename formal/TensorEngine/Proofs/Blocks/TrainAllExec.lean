@@ -167,7 +167,6 @@ section Alg
 
 variable {S dh m : ℕ} {τ η : ℝ} {ys : Fin S → ℝ} (W : TWA S (m * dh))
 
-
 lemma aBA_eq (p : Fin S) (i : Fin (m * dh)) :
     aBA S dh m τ ys W p i = aL S dh m τ ys W p / ((m * dh : ℕ) : ℝ) * aU S dh m W i := by
   simp only [aBA, aU, aBY, aL, Ops.linearT_apply]
@@ -633,8 +632,6 @@ lemma rdc_bv {t r : ℕ} (hr : r < t) (ht : t ≤ aK S) (j' : Fin m) (c : Fin dh
 section MatTr
 
 variable {S : ℕ}
-
-lemma aMat_eq {t w : ℕ} (hw : w < S + 5) (h : aMat S t = ⟨w, hw⟩) : aMat S t = ⟨w, hw⟩ := h
 
 lemma aTr_false {t : ℕ} (h1 : t ≠ 4 * S + 1) (h2 : t < 5 * S + 2 ∨ 6 * S + 2 + aNZ S ≤ t) : aTr S t = false := by
   unfold aTr

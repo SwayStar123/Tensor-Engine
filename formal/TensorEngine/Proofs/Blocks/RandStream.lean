@@ -402,7 +402,6 @@ lemma zetaFam_orth (u : Fin 2 → Fin n → ℝ) (hu : ∀ p p', ipv (u p) (u p'
     rw [Prod.mk.injEq] at h
     exact ⟨(fin4_eq_iff _ _).1 h.1 |>.1, h.2⟩
 
-
 /-- The Gaussian coordinates: the pairing of the weights with the orthonormal vectors. -/
 def zeta (u : Fin 2 → Fin n → ℝ) (Z : Jt dh n → ℝ) : Fin 4 × Fin dh → ℝ := fun rb => ∑ a, zetaFam u rb a * Z a
 
@@ -498,7 +497,6 @@ theorem cond_gauss {x0 x1 : Fin n → ℝ} (hn : 0 < n) (h0 : 0 < ipv x0 x0)
 
 end CG
 
-
 section Joint
 
 variable {dh : ℕ} (hdh : 0 < dh) (m : ℕ)
@@ -517,11 +515,7 @@ lemma idxZ_one (j : Fin m) (b : Fin dh) (i : Fin (m * dh)) :
   simp [idxZ]
 
 lemma rs_mat2 : (((Rs dh hdh).mat 2 : Fin (Rs dh hdh).M) : ℕ) = 2 := rfl
-lemma rs_mat3 : (((Rs dh hdh).mat 3 : Fin (Rs dh hdh).M) : ℕ) = 2 := rfl
 lemma rs_mat4 : (((Rs dh hdh).mat 4 : Fin (Rs dh hdh).M) : ℕ) = 3 := rfl
-lemma rs_mat5 : (((Rs dh hdh).mat 5 : Fin (Rs dh hdh).M) : ℕ) = 3 := rfl
-lemma rs_mat0 : (((Rs dh hdh).mat 0 : Fin (Rs dh hdh).M) : ℕ) = 0 := rfl
-lemma rs_mat1 : (((Rs dh hdh).mat 1 : Fin (Rs dh hdh).M) : ℕ) = 1 := rfl
 
 lemma idxZ_injective (j : Fin m) : Function.Injective (idxZ hdh m j) := by
   rintro ⟨mq, b, i⟩ ⟨mq', b', i'⟩ h
@@ -861,7 +855,6 @@ theorem integral_tendsto_of_cvp {Ω : ℕ → Type*} [∀ m, MeasurableSpace (Ω
         have := mul_lt_mul_of_pos_left hbad hCpos
         linarith
     _ = ε := by field_simp; ring
-
 
 section Limit
 

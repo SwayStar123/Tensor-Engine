@@ -61,7 +61,6 @@ theorem denseLaw_map_wblk (m : ℕ) (w : Fin S.M) :
   exact stdG_map_comp (g := fun l : Fin (m * S.dI w) => (⟨w, i, l⟩ : DIdx S m)) fun a b h => by
     exact eq_of_heq (Sigma.mk.inj_iff.1 h).2 |> fun h' => (Prod.mk.inj h').2
 
-
 /-- The witness: the matrix U (d m rows, m columns) used forward on the constant 1, then transposed on its own
     output (instruction 1 reads vector 0 as its input). -/
 abbrev expSpec (d : ℕ) (hd : 0 < d) : Spec d :=
@@ -89,7 +88,6 @@ lemma flatIn_readOut (m d : ℕ) (v : Fin (m * d) → ℝ) : flatIn (D := d) m d
   unfold flatIn readOut
   simp only [Equiv.symm_apply_apply, b.isLt, dif_pos]
 
-
 lemma exp_binp0 (d m : ℕ) (hd : 0 < d) (G : Fin m → Fin 0 → Fin d → ℝ) :
     binp (expSpec d hd) m G = fun _ _ => 1 := by
   funext j b
@@ -107,7 +105,6 @@ lemma exp_bvars1 (d m : ℕ) (hd : 0 < d) (Wd : DIdx (expSpec d hd) m → ℝ) (
     (flatIn (D := d) m 1 (fun _ _ => (1 : ℝ)))) j = _
   rw [flatIn_const m d hd]
   rfl
-
 
 /-- The gradient seeded by the hidden layer: coordinate j of vector 1 (a block array of block size 1). -/
 lemma exp_bvars2 (d m : ℕ) (hd : 0 < d) (Wd : DIdx (expSpec d hd) m → ℝ) (j : Fin m) :
@@ -131,7 +128,6 @@ lemma exp_bvars2 (d m : ℕ) (hd : 0 < d) (Wd : DIdx (expSpec d hd) m → ℝ) (
   unfold readOut
   rw [dif_pos Nat.one_pos]
   exact Ops.linearT_apply _ _ _ _
-
 
 /-- The test function: the (only) coordinate channel of vector 1 in a block. -/
 def expTest (d : ℕ) (hd : 0 < d) : (Fin 2 → Fin d → ℝ) → ℝ := fun r => r 1 ⟨0, hd⟩
@@ -175,21 +171,11 @@ theorem exp_avg (d m : ℕ) (hd : 0 < d) (hm : 0 < m) (Wd : DIdx (expSpec d hd) 
   push_cast
   field_simp
 
-
 lemma meanSquare_one (n : ℕ) (hn : 0 < n) : Ops.meanSquare n (fun _ => (1 : ℝ)) = 1 := by
   rw [Ops.meanSquare_eq]
   have : (n : ℝ) ≠ 0 := by positivity
   simp [this]
 
-lemma measurable_expG1 (d m : ℕ) (hd : 0 < d) : Measurable (expG1 d m hd) := by
-  refine measurable_pi_iff.2 fun p => ?_
-  unfold expG1
-  simp only [Ops.linear_apply]
-  exact (Finset.measurable_sum _ fun q _ => (measurable_pi_apply _).comp
-    ((measurable_pi_iff.1 (measurable_wblk (expSpec d hd) (m := m) (expW d hd)) p))
-    |>.mul_const _).mul_const _
-
-/-- ms(g1) concentrates at 1 exactly: E (ms(g1) − 1)² = 2 / (d m). -/
 theorem exp_concentration (d m : ℕ) (hd : 0 < d) (hm : 0 < m) :
     ∫ Wd, (Ops.meanSquare (m * d) (expG1 d m hd Wd) - 1) ^ 2 ∂(denseLaw (expSpec d hd) m)
       = 2 / ((m : ℝ) * d) := by
@@ -207,7 +193,6 @@ theorem exp_concentration (d m : ℕ) (hd : 0 < d) (hm : 0 < m) :
   rw [show (1 : ℝ) ^ 2 * 1 = 1 by norm_num] at h
   rw [← hlaw, integral_map hmeas.aemeasurable hF.aestronglyMeasurable] at h
   exact h.trans (by push_cast; ring)
-
 
 lemma pl_coord {n : ℕ} (i : Fin n) : PseudoLipschitz (fun v : Fin n → ℝ => v i) 1 0 := by
   intro v v'
@@ -243,7 +228,6 @@ lemma expTest_pl (d : ℕ) (hd : 0 < d) : ∃ (L : ℝ) (p : ℕ), PseudoLipschi
   have := pl_coord (finProdFinEquiv ((1 : Fin 2), (⟨0, hd⟩ : Fin d)) : Fin (2 * d))
   convert this using 2
   rfl
-
 
 /-- Limits in probability are unique: if the events {|X_m − c| ≥ ε} have probability → 0 for c = c₁ and c = c₂
     (probability measures μ_m), then c₁ = c₂. -/
@@ -281,7 +265,6 @@ lemma prob_limit_unique {Ω : ℕ → Type*} [∀ m, MeasurableSpace (Ω m)] (μ
   have h3 : (1 / 2 + 1 / 2 : ENNReal) = 1 := ENNReal.add_halves 1
   rw [h3] at h2
   exact absurd h1 (not_le.2 h2)
-
 
 theorem denseLaw_prob {D : ℕ} (S : Spec D) (m : ℕ) : IsProbabilityMeasure (denseLaw S m) := by
   unfold denseLaw
@@ -348,7 +331,6 @@ theorem exp_avg_tendsto (d : ℕ) (hd : 0 < d) (ε : ℝ) (hε : 0 < ε) :
     (Filter.Eventually.of_forall fun m => bot_le) ?_
   filter_upwards [eventually_gt_atTop 0] with m hm
   exact hbound m hm
-
 
 /-- **The witness: the master theorem's limit of the transposed output of an MLP with expansion d.** The block
     master theorem applies to the witness (`expSpec_blockPL`, moment-free: no hypothesis beyond the dimension

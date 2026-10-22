@@ -200,9 +200,4 @@ theorem meas_ms {Ω : Type*} [MeasurableSpace Ω] {n : ℕ} (f : Ω → Fin n �
   simp only [meanSquare_eq]
   exact (Finset.measurable_sum _ fun i _ => (hf i).pow_const 2).div_const _
 
-theorem meas_msHT {Ω : Type*} [MeasurableSpace Ω] {H T : ℕ} (f : Ω → Fin H → Fin T → ℝ)
-    (hf : ∀ hd s, Measurable fun ω => f ω hd s) : Measurable fun ω => msHT (f ω) := by
-  unfold msHT
-  exact (Finset.measurable_sum _ fun hd _ => Finset.measurable_sum _ fun s _ => (hf hd s).pow_const 2).div_const _
-
 end TensorEngine.Rules.TrainedAttn.Gw

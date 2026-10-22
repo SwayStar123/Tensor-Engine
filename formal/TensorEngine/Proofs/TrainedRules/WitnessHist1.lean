@@ -112,15 +112,4 @@ noncomputable def histMuon (ks : ℕ) (eps : ℝ → ℝ) (t : ℕ) (e1 e2 e3 : 
     L2 := History.muonStep lay2 ks eps (fun N ω _ i j => grad2 N ω i j) t (fun _ N => e2 N)
     L3 := History.muonStep lay3 ks eps (fun N ω _ i j => grad3 N ω i j) t (fun _ N => e3 N) }
 
-/-- Forward values of a history network are the witness's (the step and grown part do not enter the base point). -/
-theorem histAdam_fwd (b1 b2 ε : ℝ) (t : ℕ) (e1 e2 e3 : ℝ → ℝ) :
-    (histAdam b1 b2 ε t e1 e2 e3).h1 = net.h1 ∧ (histAdam b1 b2 ε t e1 e2 e3).h2 = net.h2 ∧
-    (histAdam b1 b2 ε t e1 e2 e3).y1 = net.y1 ∧ (histAdam b1 b2 ε t e1 e2 e3).y2 = net.y2 ∧
-    (histAdam b1 b2 ε t e1 e2 e3).y3 = net.y3 := ⟨rfl, rfl, rfl, rfl, rfl⟩
-
-theorem histMuon_fwd (ks : ℕ) (eps : ℝ → ℝ) (t : ℕ) (e1 e2 e3 : ℝ → ℝ) :
-    (histMuon ks eps t e1 e2 e3).h1 = net.h1 ∧ (histMuon ks eps t e1 e2 e3).h2 = net.h2 ∧
-    (histMuon ks eps t e1 e2 e3).y1 = net.y1 ∧ (histMuon ks eps t e1 e2 e3).y2 = net.y2 ∧
-    (histMuon ks eps t e1 e2 e3).y3 = net.y3 := ⟨rfl, rfl, rfl, rfl, rfl⟩
-
 end TensorEngine.Rules.Trained.Witness

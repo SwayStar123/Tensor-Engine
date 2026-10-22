@@ -7,7 +7,7 @@ from fractions import Fraction
 import pytest
 import torch
 
-from tensor_engine import ADAM, MUON, SGD, derive_for, parameterize
+from tensor_engine import ADAM, MUON, SGD, Graph, derive_for, parameterize
 from tensor_engine.torch_optim import orthogonalise
 from tensor_engine.tp import BASE_EPS
 from tensor_engine.tp.compare import compare
@@ -398,6 +398,18 @@ def test_compare_reports_the_runs_fill():
         assert row.coef == trace.fill
         fills.append(row.coef)
     assert 0 < fills[0] < fills[1]
+
+
+def test_compare_reports_a_measured_zero_fill():
+    """A run without growing matrices still emits its measured zero fill."""
+    g = Graph()
+    d_in, d_out = g.dim("in"), g.dim("out")
+    g.loss(g.linear(g.input("x", d_in), d_out, "W"))
+    d = derive_for(g, ADAM)
+    rows = compare(g, d, parameterize(d, ADAM), ADAM, {"in": 4, "out": 4}, TOKENS[:2], TARGETS[:2], 0,
+                   virtual=8, sample=16, inputs={"x": torch.ones(2, 1, 4)})
+    (row,) = [r for r in rows if r.quantity == "limit" and r.name == "fill"]
+    assert (row.step, row.coef, row.verdict) == (0, 0.0, "agree")
 
 
 @pytest.mark.parametrize("opt", [SGD, ADAM], ids=["sgd", "adam"])

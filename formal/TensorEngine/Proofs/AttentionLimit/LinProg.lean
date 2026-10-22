@@ -47,19 +47,6 @@ lemma Numbering.lab_idx (N : Numbering Tag) (a : Tag) : N.lab (N.idx a) = some a
   rw [dif_pos h]
   exact congrArg some (N.inj h.choose_spec)
 
-lemma Numbering.lab_eq_some (N : Numbering Tag) {k : ℕ} {a : Tag} (h : N.lab k = some a) : N.idx a = k := by
-  classical
-  unfold Numbering.lab at h
-  by_cases hk : ∃ b, N.idx b = k
-  · rw [dif_pos hk] at h
-    have := Option.some_injective _ h
-    rw [← this]
-    exact hk.choose_spec
-  · rw [dif_neg hk] at h
-    exact absurd h (by simp)
-
-/-! ### Linear forms -/
-
 variable (N : Numbering Tag)
 
 /-- Evaluation of the linear form c (a coefficient on the G-var of each tag) on a row of G-vars. -/

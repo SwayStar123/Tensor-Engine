@@ -87,8 +87,6 @@ theorem upper_of_bound {q B : ℝ → ℝ} {e : Exp} (hB : UB B (2 * val A r e))
 
 theorem ub_one {B : ℝ → ℝ} (h : UB B 0) : UB B (2 * val A r one) := by rw [val_one, mul_zero]; exact h
 
-theorem optScale_none {q : ℝ → ℝ} (h : ∀ N : ℝ, 1 ≤ N → q N = 0) : OptScale A r q none := h
-
 theorem avgT_le_of {n' : ℝ → ℕ} (E : ∀ N, Set (Ω N)) (Lb : ℝ → ℕ) (X : ∀ N, Ω N → ℕ → Fin (n' N) → ℝ) (N B : ℝ)
     (hL : 0 < Lb N) (h : ∀ l < Lb N, ∫ ω, (E N).indicator (fun ω => ms (n' N) (X N ω l)) ω ≤ B) :
     avgT E Lb X N ≤ B := by

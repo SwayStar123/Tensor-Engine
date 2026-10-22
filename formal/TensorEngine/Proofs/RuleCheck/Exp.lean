@@ -213,12 +213,6 @@ theorem val_mono (hr : ∀ a, 0 ≤ r a) {e g : Exp} (h : ∀ x, get e x ≤ get
   refine Finset.sum_le_sum fun a _ => mul_le_mul_of_nonneg_right ?_ (hr a)
   exact_mod_cast h a
 
-theorem val_le_max_left (hr : ∀ a, 0 ≤ r a) (e g : Exp) : val A r e ≤ val A r (Exp.max e g) :=
-  val_mono A r hr fun x => by rw [get_max]; exact le_max_left _ _
-
-theorem val_le_max_right (hr : ∀ a, 0 ≤ r a) (e g : Exp) : val A r g ≤ val A r (Exp.max e g) :=
-  val_mono A r hr fun x => by rw [get_max]; exact le_max_right _ _
-
 theorem val_le_maxList (hr : ∀ a, 0 ≤ r a) {ts : List Exp} {m : Exp} (h : maxList ts = some m) :
     ∀ t ∈ ts, val A r t ≤ val A r m :=
   fun t ht => val_mono A r hr (le_maxList h t ht)

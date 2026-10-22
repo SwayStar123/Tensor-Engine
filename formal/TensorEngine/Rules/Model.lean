@@ -1,21 +1,7 @@
-/- The Lean model of the engine's per-op exponent rules (`tensor_engine/rules.py`), on exponent vectors (`Exp`).
-
-   The kinds whose primitive writes its rules in the rule language (`Primitive.rule_set`; `Gen.forwardTable` and its
-   siblings list them) run the generated rule sets (`Rules/Gen.lean`, semantics in `Rules/Lang.lean`): one source for
-   the Python rule and this model. The other kinds are hand-written, one function per rule mirroring the Python case
-   by case (same branches, same claims read with the same input names), so a wiring bug in either shows up as a
-   disagreement in `tests/test_rulecheck_differential*.py`, which compares this model with `rules.py` on every op of
-   real derivations. One module per rule, so a proof imports only the rules it is about: `Forward.lean`
-   (`primitive.forward` ↦ `forwardPrim`), `Delta.lean` (`delta`, `deltaChannels`), `Backward.lean` (`backward`) and
-   this file (`forward`, `param_activation` ↦ `paramActivation`); their shared helpers are in `Gains.lean` and
-   `Read.lean`, the records they read in `Op.lean`. The claims' coefficients are not restated: each rule imports the
-   claims it reads from `Rules/Claims/`, generated from `tensor_engine/claims`. Only `Mono` evaluation is modelled
-   (not the `Affine` linear-program pass, which runs the same Python code on symbolic exponents).
-
-   Python name ↦ Lean name: `sum_gains` ↦ `sumGains`, `_effective_count` ↦ `effectiveCount`, `_prune` ↦ `prune`,
-   `aligned_gain` ↦ `alignedGain`, `update_gains` ↦ `updateGains`, `propagation_gain` ↦ `propagationGain`,
-   `_concat` / `concat_total` ↦ `concat` / `concatTotal`, `_product_delta` ↦ `productDelta`. Lean core only (linked
-   into the `rulecheck` executable). -/
+/- Executable Lean model of `tensor_engine/rules.py` (`Mono` evaluation only), checked against it by
+   `tests/test_rulecheck_differential*.py`. Rule-language kinds run the generated rule sets (`Rules/Gen.lean`,
+   semantics `Rules/Lang.lean`); the others are hand-written. Split by rule: `Forward`, `Delta`, `Backward` and this
+   file (`forward`, `paramActivation`); helpers in `Gains` / `Read`, records in `Op`. -/
 import TensorEngine.Rules.Delta
 import TensorEngine.Rules.Forward
 

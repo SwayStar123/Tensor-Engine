@@ -238,14 +238,6 @@ end Eps0
 
 section Relu
 
-/-- relu: F_ε(q) = γ² (q/(q + ε))/2 for q, ε ≥ 0. -/
-theorem preFsq_relu {ε : ℝ} (hε : 0 ≤ ε) (γ : ℝ) {q : ℝ} (hq : 0 ≤ q) :
-    preFsq Ops.relu ε γ q = γ ^ 2 * (q / (q + ε)) / 2 := by
-  obtain ⟨hr0, _⟩ := ratio_mem hε hq
-  unfold preFsq
-  rw [Fsq_relu (by positivity)]
-
-/-- relu, ε = 0: q_l = s0² + l c² γ²/2 exactly (s0 ≠ 0). -/
 theorem preQ_relu_eps0 (γ s0 c : ℝ) (hs0 : s0 ≠ 0) (l : ℕ) :
     preQ Ops.relu 0 γ s0 c l = s0 ^ 2 + l * c ^ 2 * γ ^ 2 / 2 := by
   rw [preQ_eps0 Ops.relu γ s0 c hs0, Fsq_relu (sq_nonneg γ)]
