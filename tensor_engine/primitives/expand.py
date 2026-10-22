@@ -96,9 +96,18 @@ class Expand(Primitive):
         # summed over its n coordinates in the backward: base * mean for an even gradient, sqrt(n) x rms for one that is
         # odd under a source (`Tape._summed`)
         dims_in = op.inputs[0].dims
-        copies = tuple(d for d, src in zip(op.output.dims, copy_map(dims_in, op.output.dims))
+        mapping = copy_map(dims_in, op.output.dims)
+        copies = tuple(d for d, src in zip(op.output.dims, mapping)
                        if src is None or (model.layout.grows(d) and not model.layout.grows(dims_in[src])))
-        return model.tape.linear_map(xs[0], model.fn(op), model.act_axes(op.output.dims), name, sums=copies)
+        pairs = [(dims_in[src], d) for d, src in zip(op.output.dims, mapping)
+                 if src is not None and model.layout.grows(dims_in[src]) and model.layout.grows(d)]
+        forward = {d.name: None for d in dims_in if model.layout.grows(d)}
+        transpose = {d.name: None for d in op.output.dims if model.layout.grows(d)}
+        for source, target in pairs:
+            forward[source.name] = target.name
+            transpose[target.name] = source.name
+        return model.tape.linear_map(xs[0], model.fn(op), model.act_axes(op.output.dims), name,
+                                     forward_map=forward, transpose_map=transpose, sums=copies)
 
 
 def copy_map(in_dims: tuple, out_dims: tuple) -> list:

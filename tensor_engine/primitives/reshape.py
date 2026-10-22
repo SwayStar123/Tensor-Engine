@@ -167,9 +167,22 @@ class Reshape(Primitive):
         return StepRule(lambda g: (g,), abs_mean=xs[0].abs, kurt=xs[0].kurt, inherit=True)     # a regrouping keeps every entry
 
     def limit(self, op, model, xs, layer, name):
+        input_growing = [d for d in xs[0].axes if isinstance(d, Dim) and model.layout.grows(d)]
+        output_axes = model.act_axes(op.output.dims)
+        output_growing = [d for d in output_axes if isinstance(d, Dim) and model.layout.grows(d)]
+        if {d.name for d in input_growing} == {d.name for d in output_growing}:
+            forward = {d.name: d.name for d in input_growing}
+        elif len(input_growing) == len(output_growing) == 1:
+            forward = {input_growing[0].name: output_growing[0].name}
+        else:
+            raise NotImplementedError(
+                f"{name}: reshape coordinate action is ambiguous from axes {input_growing} to {output_growing}")
+        transpose = {target: source for source, target in forward.items()}
         if "physical_shape" in op.attrs:
-            return model.tape.linear_map(xs[0], lambda value: value, model.act_axes(op.output.dims), name)
-        return model.tape.linear_map(xs[0], model.fn(op), model.act_axes(op.output.dims), name)   # a fixed linear map
+            return model.tape.linear_map(xs[0], lambda value: value, output_axes, name,
+                                         forward_map=forward, transpose_map=transpose)
+        return model.tape.linear_map(xs[0], model.fn(op), output_axes, name,
+                                     forward_map=forward, transpose_map=transpose)
 
     def limit_fluctuation(self, op, model, layer, exponent, coef):
         return exponent, coef

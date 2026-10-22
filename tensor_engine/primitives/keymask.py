@@ -174,7 +174,9 @@ class Keymask(Primitive):
         if scores.mask is not None:
             keep = keep & ~scores.mask
         axes = ("B", "P", "K") + tuple(op.output.dims)
-        out = model.tape.linear_map(scores, lambda a: a * keep, axes, name)
+        out = model.tape.linear_map(scores, lambda a: a * keep, axes, name,
+                                    forward_map=model.tape.identity_action(scores.axes, scores.axes),
+                                    transpose_map=model.tape.identity_action(scores.axes, scores.axes))
         out.mask = ~keep.expand(out.shape)
         return out
 

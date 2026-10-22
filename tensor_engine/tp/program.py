@@ -20,12 +20,10 @@ Scope and approximations (each one says where a mismatch with finite width could
 * width -> infinity at fixed batch, positions, depth and number of steps (TP's limit);
 * backward passes and updates use leading orders (the limit of the gradient and of the update), except a normaliser's
   input gradient, its exact derivative at the full series (`Tape.smooth`'s ``radial``);
-* moments are their LLN limits; their r^-1/2 fluctuations are dropped, except that a moment whose LLN limit is
-  exactly zero and whose output has fixed dimension (the logits of a muP head, a LoRA's A x with the rank fixed) is
-  kept as its fluctuation: a sampled Gaussian term of the series (`series.bilinear`), shared by every later use.
-  Other zero-limit moments (growing output) are reported with their fluctuation at init in `Trace.fluctuations`
-  (exact at init: coordinates are i.i.d. there); `fluctuations=False` reports all of them there (the LLN-only limit,
-  in which a LoRA's adapters never move);
+* moments are their LLN limits; a nonzero moment's own relative r^-1/2 correction is dropped. A moment
+  whose LLN limit is exactly zero keeps a sampled Gaussian term per output coordinate, for fixed or growing outputs
+  (`series.bilinear`), shared by every later use. `fluctuations=False` instead reports init fluctuations in
+  `Trace.fluctuations` (the LLN-only limit, in which a LoRA's adapters never move);
 * entrywise updates (Adam) integrate over a fixed sample of coordinates (`sample`);
 * Gaussian conditioning and Z-dot regressions are in-sample over the particles: their error grows with `Trace.fill`,
   which every step raises
@@ -95,7 +93,8 @@ def mark_init(value: Series, init: Series | None) -> None:
     for e, t in list(value.terms.items()):
         t0 = init.terms.get(e)
         if t0 is not None and t0.coef.shape == t.coef.shape and not t.comps and not torch.equal(t0.coef, t.coef):
-            value.terms[e] = Term.of([(t0.coef, t0.parity), (t.coef - t0.coef, t.parity)])
+            value.terms[e] = Term.of([(t0.coef, t0.parity, t0.coords or {}),
+                                      (t.coef - t0.coef, t.parity, t.coords or {})])
 
 
 def symmetry(fn, shape: tuple, dtype) -> tuple[int | None, bool]:
@@ -141,7 +140,8 @@ class GrownMatrix:
         self.scale = scale
         self.members = 1                          # members of a stack that a per-member rule treats on their own
         # the parities that can zero a moment over the input side and over the output side (`Layout.along`)
-        self.along = (lambda parity: layout.along(parity, in_dims), lambda parity: layout.along(parity, out_dims))
+        self.along = (lambda parity: layout.source_along(parity, in_dims),
+                      lambda parity: layout.source_along(parity, out_dims))
         self.gauss = None
         if scale is not None:
             layout.add_source(key, tuple(out_dims) + tuple(in_dims))
@@ -333,7 +333,8 @@ class LimitModel:
         else:       # a random init is a parity source of the sums along its own dims (`Layout.along`)
             parity = source(key)
             self.layout.add_source(key, p.shape)
-        return Node(Series.of(value, init.exp, parity), axes, shape, key)
+        coords = {key: {d.name for d in p.shape if self.layout.grows(d)}} if parity else {}
+        return Node(Series.of(value, init.exp, parity, coords), axes, shape, key)
 
     def _draw(self, op: Op, shape: tuple, scale: float, seed: int) -> torch.Tensor:
         """The parameter's init as the executor draws it (`Primitive.init`), at the virtual shape."""
