@@ -223,8 +223,12 @@ NORM_EPS_DOMINANCE = Stated(
 
 NORMALIZED_STREAM_TRANSPORT = Stated(
     "normalised-stream transport",
-    "along the parameter path, every branch output and pre-normalisation sum stays bounded away from zero, and "
-    "suffix tangent transport is O(1) uniformly in depth")
+    "for a fixed number of optimizer steps and every interpolation point on those steps, every branch output and "
+    "pre-normalisation sum has RMS bounded below by a depth-independent constant, and the operator norm of every "
+    "stream Jacobian D h_m / D h_l, restricted from the tangent space at h_l to the tangent space at h_m, is bounded "
+    "by a depth-independent constant for all l < m. For random initialization this is a width-first, high-probability "
+    "claim, uniform in depth and in the stated bounded range of the base learning rate; per-vector expected growth "
+    "does not imply it")
 
 LAYER_NORM_IID = Stated(
     "LayerNorm iid coordinates",

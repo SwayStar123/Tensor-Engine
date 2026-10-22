@@ -392,3 +392,17 @@ $O(\log^2n/n)$. Hence the universal constants $m_\gamma=m_A=m_B=0$, and a.s. non
 - The joint ray L ≍ n: a depth-uniform relative Gram error with a loss-modulus term (the 1/n route is false).
 - Transfer from the width-limit analogue to the engine's finite-width, event-truncated HDEPTH.
 - Verification of the argument; a Lean version would need the Gaussian-conditioning width limit.
+
+## Normalised-stream transport obstruction (2026-10-22)
+
+The α = ½ rule requires, for fixed Adam step count and every interpolation point, depth-uniform lower bounds on branch
+RMS and pre-normalisation RMS, plus `sup_{l<m} ||P_{h_m}(D h_m/D h_l)P_{h_l}||op = O(1)`. Here `P_h` is projection onto
+the sphere tangent space at stream state `h`; the probabilistic reading is width first, high probability, uniformly in
+depth and a stated small base-lr interval. An expected bound for one tangent vector is strictly weaker.
+
+Normalisation alone cannot prove this. At a fixed point `N(F(h))=h`, take a tangent direction `v` with
+`D N(F)(h)v=2v`. With `s=L^-1/2`, one block multiplies `v` by `1+s`; for `L=k^2`, Bernoulli's inequality gives
+`(1+1/k)^(k^2) >= k+1`. Forward states and denominators remain constant. This formally checked witness does not refute
+the trained Gaussian MLP or attention claim. The missing lemma must control coherent Jacobian changes after training:
+`D_h Phi_l` can move by `O(L^-1/2)` per block when the input moves by `O(1)`, so the linear skew-orthogonal `O(1/L)`
+perturbation argument does not transfer without width-limit cancellation or an `O(l lambda/L)` path estimate.

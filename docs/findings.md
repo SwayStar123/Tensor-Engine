@@ -5,6 +5,7 @@ index of the dated entries. **The full entries are in [`findings_log.md`](findin
 verbatim. When code, docs or todo items cite "findings <date> '<title>'", that title is listed in the index below.
 
 - [Moment-candidate boundaries and transform-declared laws remain undetermined](findings_log.md#2026-10-15--moment-candidate-boundaries-and-transform-declared-laws-remain-undetermined)
+- [Normalisation does not imply α-half tangent transport](findings_log.md#2026-10-22--normalisation-does-not-imply-alpha-half-tangent-transport)
 - [Constant decay horizon is conditionally final-loss optimal only at spectral matching](findings_log.md#2026-10-15--constant-decay-horizon-is-conditionally-final-loss-optimal-only-at-spectral-matching)
 - [Fixed-filter response remains a stated law](findings_log.md#2026-10-15--fixed-filter-response-remains-a-stated-law)
 - [Moment dominance requires a relative base scale](findings_log.md#2026-10-15--moment-dominance-requires-a-relative-base-scale)
@@ -254,7 +255,8 @@ rows ([log](findings_log.md#2026-10-14--k3s-step-0-tp-rows-are-a-fixed-norm-eps-
 Axis-dependent op multipliers marked as imposed constrain the maximum over the marked input's forward alternatives.
 Subdominant initialization exponents remain free, while an alternative that raises the maximum rejects. A norm's
 change is min(relative, saturated), solved exactly; a normalised residual with imposed α = ½ derives a
-depth-independent step (lr L^−½), resting on the stated, unproved normalised-stream transport hypothesis.
+depth-independent step (lr L^−½), resting on a stated pathwise tangent operator-norm hypothesis. Normalisation alone
+does not imply it: a fixed-point tangent multiplier can grow at least as √L; trained Gaussian MLP / attention remains open.
 
 The checked four-step attention and MLP residuals scale down with depth although the engine predicts depth order zero;
 the discrepancy is unexplained.

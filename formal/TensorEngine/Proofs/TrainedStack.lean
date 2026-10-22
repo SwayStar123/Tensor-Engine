@@ -111,4 +111,17 @@ theorem prenorm_transformer_alpha_half_conditional_bound_identity_holds : prenor
     ⟨Rules.TrainedDeep.TfWitness.netHalf_adam H c w hH hb1 hb hb2 hε ht ⟨h0, h2⟩ hqk hφ g,
       Rules.TrainedDeep.TfWitness.tf_half_conditional_bound H c w hH hb1 hb hb2 hε ht ⟨h0, h2⟩ hqk hφ g Cx c2 K hK⟩
 
+theorem normalized_alpha_half_transport_counterexample_identity_holds :
+    normalized_alpha_half_transport_counterexample_identity := by
+  intro k hk
+  have hk0 : (0 : ℝ) < k := by exact_mod_cast hk
+  have ha : (0 : ℝ) ≤ 1 / k := by positivity
+  have h := one_add_mul_le_pow (a := (1 / (k : ℝ))) (by linarith) (k * k)
+  calc
+    (k : ℝ) + 1 = 1 + k := by ring
+    _ = 1 + ((k * k : ℕ) : ℝ) * (1 / k) := by
+      rw [Nat.cast_mul]
+      field_simp
+    _ ≤ (1 + 1 / (k : ℝ)) ^ (k * k) := h
+
 end TensorEngine

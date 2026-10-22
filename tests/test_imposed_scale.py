@@ -126,6 +126,9 @@ def test_normalized_stream_transport_is_structural_and_parameter_visible():
     normalized = derive_for(deep_transformer(stream="normalized"), ADAM)
     plain = derive_for(deep_transformer(), ADAM)
     assumption = next(item for item in normalized.stated if item.name == "normalised-stream transport")
+    assert "operator norm of every stream Jacobian D h_m / D h_l" in assumption.statement
+    assert "width-first, high-probability" in assumption.statement
+    assert "per-vector expected growth does not imply it" in assumption.statement
     expected = {op.param.name for block in blocks(normalized.graph).values()
                 for op in block.ops if op.param is not None}
     assert {name for name, rule in parameterize(normalized, ADAM).items() if assumption in rule.assumes} == expected

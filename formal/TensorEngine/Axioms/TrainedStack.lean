@@ -28,6 +28,7 @@ namespace TensorEngine
 #print axioms prenorm_transformer_alpha_half_sym_prefix_identity_holds
 #print axioms prenorm_transformer_alpha_half_trained_identity_holds
 #print axioms prenorm_transformer_alpha_half_conditional_bound_identity_holds
+#print axioms normalized_alpha_half_transport_counterexample_identity_holds
 #print axioms Rules.TrainedDeep.muonStep_opBound
 #print axioms Rules.TrainedDeep.ms_linear_le_of_actOpBound
 #print axioms Rules.TrainedDeep.gains_of_opb

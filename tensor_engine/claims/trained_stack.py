@@ -738,6 +738,17 @@ PRENORM_TRANSFORMER_ALPHA_HALF_CONDITIONAL_BOUND = Claim(
         "Rules.TrainedDeep.Witness.Lb N"),
 )
 
+NORMALIZED_ALPHA_HALF_TRANSPORT_COUNTEREXAMPLE = Claim(
+    name="normalized_alpha_half_transport_counterexample",
+    used_by=("assumptions.NORMALIZED_STREAM_TRANSPORT: shows why the pathwise tangent-transport clause cannot be "
+             "deduced from per-block normalisation and the engine's depth^-1/2 residual factor alone"),
+    statement=("For depth L = k^2 and alpha-half factor s = 1/k, a tangent fixed-point direction with branch "
+               "derivative 2 has suffix multiplier (1 + s)^L >= k + 1. Thus normalisation alone permits transport "
+               "which is unbounded in depth; this deterministic witness is not a Gaussian MLP or attention claim."),
+    terms=(),
+    lean_identity="""∀ k : ℕ, 0 < k → (1 + 1 / (k : ℝ)) ^ (k * k) ≥ k + 1""",
+)
+
 CLAIMS: tuple[Claim, ...] = (MUON_STEP_OPBOUND, PRENORM_MUON_TRAINED_ALPHA_ONE, PRENORM_MUON_TRAINED_ALPHA_HALF_SYM,
                              PRENORM_MUON_TRAINED_NONVACUOUS, PRENORM_GAIN_ADAM_TRAINED_ALPHA_ONE,
                              PRENORM_GAIN_ADAM_TRAINED_ALPHA_HALF_SYM, PRENORM_GAIN_MUON_TRAINED,
@@ -747,6 +758,7 @@ CLAIMS: tuple[Claim, ...] = (MUON_STEP_OPBOUND, PRENORM_MUON_TRAINED_ALPHA_ONE, 
                              PRENORM_TRANSFORMER_HYPOTHESES_SATISFIABLE, SUBSTACK_NONVACUOUS,
                              PRENORM_TRANSFORMER_ALPHA_HALF_REDUCTION, ALPHA_HALF_CERTIFICATE_DEPTH,
                              ALPHA_HALF_PREFIX_FROM_CROSS, PRENORM_TRANSFORMER_ALPHA_HALF_SYM_PREFIX,
-                             PRENORM_TRANSFORMER_ALPHA_HALF_TRAINED, PRENORM_TRANSFORMER_ALPHA_HALF_CONDITIONAL_BOUND)
+                             PRENORM_TRANSFORMER_ALPHA_HALF_TRAINED, PRENORM_TRANSFORMER_ALPHA_HALF_CONDITIONAL_BOUND,
+                             NORMALIZED_ALPHA_HALF_TRANSPORT_COUNTEREXAMPLE)
 
 __all__ = claim_exports(globals())

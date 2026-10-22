@@ -1,4 +1,8 @@
 # Done
+- **P0.1 transport statement and obstruction (2026-10-22).** Sharpened the engine's α = ½ assumption to the required
+  pathwise tangent operator-norm and denominator bounds. Lean proves that a normalised fixed-point tangent multiplier
+  can grow at least as `sqrt(depth) + 1`; trained Gaussian MLP and attention transport remains open.
+
 - **P0.5 mHC executed Sinkhorn bounds (2026-10-15, PR #22).** The engine carries simultaneous-axis Sinkhorn copy
   symmetry, derives and exports its inverse-composed-depth epsilon, and uses either that exponent or the
   width-constant positive-epsilon exponent in fixed-size copy propagation while rejecting conflicting consumers. Lean
