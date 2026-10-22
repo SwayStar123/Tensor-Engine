@@ -22,7 +22,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from .calculus import ADAM, MUON, Assignment, Chain, Elementwise, Manifold, Optimizer
-from .param_geometry import both_fans_grow, fixed_fan_in, fixed_fan_out, is_matrix, is_vector
+from .param_geometry import both_fans_grow, fixed_fan_in, fixed_fan_out, has_group_dims, is_matrix, is_vector
 from .update_norms import Balanced, UnitRMS
 from .parameterize import Gauge, MultiplierFree, UnitInit
 
@@ -46,6 +46,12 @@ SYNTHESIS = Assignment([(is_vector, _FIXED_ADAM, None), (both_fans_grow, MUON, S
 # one lr for all: Moonlight / Kimi K2 (Kimi K3 adds per-head blocks for Q, K, V: a stacked-matrix transform)
 MOONLIGHT = Assignment([(is_vector, ADAM, None), (both_fans_grow, Chain(UnitRMS(gamma=0.2)), None),
                         (is_matrix, ADAM, None)], "moonlight")
+# Refine Moonlight structurally: independent matrix blocks are transformed per member, while ordinary growing
+# matrices retain its UnitRMS rule. The execution bridge obtains the block axes from `Param.group_dims`.
+BLOCK_UNIT_RMS = Assignment([(has_group_dims, Chain(UnitRMS(gamma=0.2)), None),
+                             (is_vector, ADAM, None),
+                             (both_fans_grow, Chain(UnitRMS(gamma=0.2)), None),
+                             (is_matrix, ADAM, None)], "block_unit_rms")
 # V4.1-Flash engine preset (see docs/research/frontier_deepseek_v41_flash.md):
 # RMS-matched Muon (gamma 0.18) for the matrices whose fans both grow, the Sinkhorn-balanced
 # update (`update_norms.Balanced`) for the tables with a fixed fan (token embedding: unit-RMS per-token columns; head:
@@ -73,6 +79,7 @@ class Geometry:
 PRESETS = {
     "mup": Geometry("mup", ADAM),
     "unit": Geometry("unit", ADAM, gauge=UnitInit()),
+    "block_unit_rms": Geometry("block_unit_rms", BLOCK_UNIT_RMS),
     "hyperp": Geometry("hyperp", HYPERP),
     # Engine nGPT interpretation; normalized stream.
     "ngpt": Geometry("ngpt", NGPT, stream="normalized"),

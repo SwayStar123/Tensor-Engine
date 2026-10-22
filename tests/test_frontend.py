@@ -6143,7 +6143,7 @@ def test_runtime_ids_embedding_physical_reshape_uses_graph_input_lineage(functio
         def __init__(self, width):
             super().__init__()
             if functional:
-                self.weight = nn.Parameter(torch.empty(7, width))
+                self.weight = nn.Parameter(torch.randn(7, width))
             else:
                 self.embedding = nn.Embedding(7, width)
 
@@ -6605,7 +6605,7 @@ def test_shared_key_projection_merge_keeps_unequal_source_extent():
                    (8, 16), {"x": "BTF", "source": "BTF"})
     derivation = derive_for(traced.graph, ADAM)
     model = GraphModel(traced.graph, derivation, parameterize(derivation, ADAM),
-                       Shape(traced.base_sizes, traced.ratios(8), {}))
+                       Shape(traced.base_sizes, traced.ratios({"width": 8}), {}))
     with pytest.raises(NotImplementedError,
                        match="3-position source axis needs .* transported from 5 query positions"):
         step_constants(model, ADAM, batch=2, seq_len=5)
