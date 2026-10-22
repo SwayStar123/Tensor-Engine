@@ -680,11 +680,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        measure stationary mean-response and integrated-covariance scalings; measure the skew statistic
        E[d²(m − m′)]/s_B³; on GPU test the B^0.64 / B^0.28
        signatures required by a true 0.36 batch exponent.
-    10. **CompleteP α = ½ comparison (partial).** Table 1 is compared on the paper's centered-LayerNorm, random-bias,
-        logits-/N graph, with ALiBi recorded as a fixed table. Open: an executable concrete-shape fixture checking
-        $d_\text{head}=64$ and FFN width $4N$; the exponent IR records only fixed vs width-growing dimensions. See
-        findings 2026-10-14, “CompleteP literal score scaling changes the query/key rules” and “CompleteP and engine
-        differ on α = ½ hidden decay”.
+    10. **CompleteP α = ½ comparison (partial).** Checked concrete-shape traces compare the paper's α = ½ and α = 1
+        coefficients with fixed $d_\text{head}=64$, growing head count, FFN width $4N$, and executable
+        $L^{-\alpha}$ residual factors. Open: lower and execute the paper's width-varying per-head ALiBi table through
+        `frontend.trace(check=True)`; that lowering is not implemented.
 
 11. **Paper-reference follow-ups** (2026-10-06). `docs/papers/` (56 source-anchored paper files) was built by
     comparing each paper with the files that cite it. Its 9b sections list where our files disagree; open items:
