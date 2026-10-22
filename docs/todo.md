@@ -736,12 +736,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     - **SDE limit for transforms that normalise after the momentum filter.** Derive a joint lr / β diffusion
       limit; the implemented rules explicitly assume fixed β on the batch / duration axes.
 
-12. **Test runtime follow-up.** Duplicate perturbations and witness read replay are removed (473.87 s corpus,
-    114.50 s witness construction on this CPU), but the 2x corpus target remains open: cProfile shows the remaining
-    cost is the unchanged solver evaluation and exact-rational rule oracle, and `tensor_engine/solve*` is owned by other
-    work. Re-measure with a JUPITER Slurm bundle under `pytest -n 4 --dist loadfile`; this machine's run exceeded the
-    20-minute limit. Lean incremental cost is structural (parked 2026-10-13, branch `impl3-leanimp-1629b`): ~230 proofs
-    import the whole rule model; a real reduction needs proofs to depend only on the claims they use.
+12. **Test runtime follow-up.** Halve uncached rulecheck corpus construction without changing cases, inputs, assertions,
+    or serialized outputs; then measure `pytest -n 4 --dist loadfile` in a Codex Cloud CPU task. Lean incremental cost
+    stays parked: structurally, ~230 proofs import the whole rule model, and reducing that fan-out belongs to separate
+    work.
 
 ## P1 — the lr-free recipe
 

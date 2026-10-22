@@ -1,12 +1,6 @@
 # Done
-- **P0.12 duplicate differential perturbations (2026-10-22).** The rulecheck recorder now generates each
-  deterministic shifted and missing-parameter query once instead of recomputing identical queries on later solver
-  sweeps. On this CPU the uncached attribute corpus fell from 688.81 s to 473.87 s; witness construction fell from
-  186.73 s to 114.50 s by reusing the attribute reads recorded with the corpus. The serialized corpus and witness
-  payloads were unchanged.
-
-- **P0.12 witness replay reuse (2026-10-22).** Reuse recorded propagation and deserialize an immutable witness payload
-  for repeated consumers; uncached corpus construction is still open.
+- **P0.12 rulecheck replay reuse (2026-10-22).** Reuse immutable recorded propagation and attribute reads across
+  identical corpus consumers; byte-identical corpus and witness payloads are required.
 
 - **P0.5 mHC executed Sinkhorn bounds (2026-10-15, PR #22).** The engine carries simultaneous-axis Sinkhorn copy
   symmetry, derives and exports its inverse-composed-depth epsilon, and uses either that exponent or the

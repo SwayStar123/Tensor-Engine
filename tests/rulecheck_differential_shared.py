@@ -635,10 +635,7 @@ def _record(args, queries: dict, variants: int = VARIANTS) -> list:
         return calls
 
     def add(fn, op, xs, dxs=(), g=None, p=None, factor=None, exact=None, a=Assumptions(), channel="shared"):
-        before = len(queries)
         (q, _), *_ = record(fn, op, xs, dxs, g, p, factor, exact, a, channel, checked=True)
-        if len(queries) == before:
-            return
         rng = random.Random(q)
         axes = _axes(op, *xs, *dxs, g, factor, exact, *((p.sigma, p.mu, p.grown) if p is not None else ()))
         for _ in range(variants):
@@ -799,6 +796,32 @@ def test_sweep_query_reuses_recorded_propagation(monkeypatch):
     calls = _record(args, {})
     monkeypatch.setattr(solve, "_evaluated", lambda *unused: pytest.fail("recomputed the recorded sweep"))
     assert _sweep_query(args, calls=calls) == expected
+
+
+def test_record_keeps_perturbations_for_base_query_collisions(monkeypatch):
+    graphs = [M.mlp(1, "relu") for _ in range(2)]
+    args = [_final_evaluation(graph, ADAM, Assumptions()) for graph in graphs]
+    ops = [next(op for op in graph.ops if op.kind == "act") for graph in graphs]
+    for op, marker in zip(ops, ("first", "second")):
+        op.attrs["collision_marker"] = marker
+
+    real = rules.forward
+    baseline = {}
+    shifted_markers = []
+
+    def observe(op, xs, p, ctx):
+        if op.kind == "act":
+            first = baseline.setdefault(id(op), tuple(xs))
+            if tuple(xs) != first:
+                shifted_markers.append(op.attrs["collision_marker"])
+        return real(op, xs, p, ctx)
+
+    monkeypatch.setattr(rules, "forward", observe)
+    queries = {}
+    for evaluation in args:
+        _record(evaluation, queries, variants=1)
+    assert "first" in shifted_markers
+    assert "second" in shifted_markers
 
 
 def _final_evaluation(graph: Graph, optimizer, assumptions: Assumptions, init_independent_of: tuple = ()):
