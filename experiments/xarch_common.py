@@ -69,7 +69,7 @@ from prodigyopt import Prodigy  # noqa: E402  (the reference implementation)
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
 BASES = ROOT / "results" / "xarch_bases"      # pretrained GPT bases for the LoRA task
 PRETRAINING = "mup"                           # the preset the bases are pretrained with (`xarch_pretrain`)
-TUNED = ("sp", "mup", "hyperp")
+TUNED = ("sp", "mup", "hyperp", "hyperp_spectral")
 LR_FREE = ("anytime", "dog", "dog-cos", "prodigy", "prodigy-cos", "eprodigy-cos", "adamg-cos", "adamg")
 POWERS = (2.0, 4.0, 8.0, 16.0)               # anytime averaging powers (r chosen on val)
 WARMUP = 0.05
@@ -294,6 +294,26 @@ class Arm:
         return out
 
 
+class SpectralSphereOptimizer(EngineOptimizer):
+    """Counterfactual used by validation experiments.
+
+    A normalized matrix-sphere direction has operator norm ``radius / sqrt(min_fan)``
+    rather than Frobenius norm ``radius``. Other groups use the shipped implementation.
+    """
+
+    def _direction(self, group, state, gradient):
+        if not (group["sphere"] and group["step"] == "normalized"):
+            return super()._direction(group, state, gradient)
+        if group["per"] != "matrix":
+            raise ValueError(f"{group.get('name', '')}: spectral counterfactual requires a matrix sphere")
+        rows = gradient.shape[0]
+        direction = group["transform"].execute(
+            gradient.reshape(rows, -1), state, state["t"], group["betas"], group["eps"]
+        )
+        target = state["radius"] / math.sqrt(min(direction.shape))
+        return direction * target / torch.linalg.matrix_norm(direction, ord=2).clamp_min(1e-12)
+
+
 def trainable(groups: list[dict]) -> list[dict]:
     return [g for g in groups if g["params"][0].requires_grad]
 
@@ -349,13 +369,14 @@ def make_arm(task: Task, method: str, width: int, depth: int, seed: int, lr: flo
         return Arm(model, opt, scaled_schedule(opt, factor))
 
     # engine sphere arms (HyperP geometry)
-    base_lr = lr if method == "hyperp" else 1.0
+    base_lr = lr if method in ("hyperp", "hyperp_spectral") else 1.0
     groups = trainable(traced.param_groups(model, rules, width, base_lr, SPHERE_EPS, depths,
                                            optimizer=geometry.optimizer))
     if groups_hook is not None:
         groups_hook(groups, model, method == "anytime")
-    if method == "hyperp":
-        opt = EngineOptimizer(groups)
+    if method in ("hyperp", "hyperp_spectral"):
+        cls = SpectralSphereOptimizer if method == "hyperp_spectral" else EngineOptimizer
+        opt = cls(groups)
         return Arm(model, opt, scaled_schedule(opt, cosine))
     if method == "anytime":
         opt = EngineOptimizer(groups, lr_free=True, anytime=True, average_power=POWERS)
@@ -417,9 +438,9 @@ def evaluate(task: Task, model, data, split: str) -> dict:
 
 def run(task_name: str, method: str, width: int, depth: int, seed: int, steps: int, lr: float | None = None,
         wd: float = 0.0, batch_size: int | None = None, allow_random_base: bool = False, data=None,
-        keep: list | None = None) -> dict:
+        keep: list | None = None, step_callback=None) -> dict:
     """Train one arm and evaluate it on val and test. Returns a JSON-able record (``keep``: a list the
-    trained model is appended to)."""
+    trained model is appended to). ``step_callback`` receives start, before-step, and after-step events."""
     task = TASKS[task_name]
     data = data or dataset(task.data)
     t_start = time.time()
@@ -430,6 +451,8 @@ def run(task_name: str, method: str, width: int, depth: int, seed: int, steps: i
     record = dict(task=task_name, method=method, width=width, depth=depth, seed=seed, steps=steps, lr=lr, wd=wd,
                   batch_size=bs, device=DEVICE)
     model.train()
+    if step_callback is not None:
+        step_callback("start", 0, arm, None)
     train_loss = []
     for t in range(steps):
         arm.schedule(t, steps)
@@ -440,7 +463,11 @@ def run(task_name: str, method: str, width: int, depth: int, seed: int, steps: i
             return record
         opt.zero_grad(set_to_none=True)
         loss.backward()
+        if step_callback is not None:
+            step_callback("before_step", t + 1, arm, inputs)
         opt.step()
+        if step_callback is not None:
+            step_callback("after_step", t + 1, arm, inputs)
         if t >= steps - max(1, steps // 20):
             train_loss.append(loss.item())
     record["train_loss"] = float(np.mean(train_loss))

@@ -194,7 +194,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      width 256 (2026-10-06): A's sphere radius, a gauge for B's lr (radius x8 recovers μP; lr-free B x8 + level x2:
      +0.031). Open: the width dependence (1024 untuned) and a derivation of the constant (P2.17a);
    - HyperP's small systematic negative lr drift on every vision task (-0.18 to -0.28 octaves per doubling, width
-     and depth; findings 2026-10-03);
+     and depth; findings 2026-10-03); `experiments/sphere_step_rank.py` now measures the proposed step-rank mechanism;
    - the frontier replicas (P2.17a) and larger / longer runs (P2.17b).
 
 7. **Next formalization rounds: general gaps** (from an external review, 2026-10-03, which started from a

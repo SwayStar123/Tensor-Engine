@@ -1,4 +1,7 @@
 # Done
+- **P0.6 sphere-step rank measurement (2026-10-22).** Added a resumable validation experiment for matrix-step stable
+  rank, layer-output change, fixed-probe logit change, null calibration, and a spectral-normalisation counterfactual.
+
 - **P0.5 mHC executed Sinkhorn bounds (2026-10-15, PR #22).** The engine carries simultaneous-axis Sinkhorn copy
   symmetry, derives and exports its inverse-composed-depth epsilon, and uses either that exponent or the
   width-constant positive-epsilon exponent in fixed-size copy propagation while rejecting conflicting consumers. Lean
