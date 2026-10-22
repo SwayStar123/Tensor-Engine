@@ -54,7 +54,7 @@ from ..torch_model import Shape
 from . import BASE_EPS
 from .gaussian import GaussianMatrix
 from .claim_bridge import gaussian_weight_power, sum_power
-from .series import Saturated, Scalar, Series, Term, par_generic, source
+from .series import Saturated, Scalar, Series, Term, par_generic, smooth, source
 from .nulltest import Resolution
 from .tape import Layout, Node, Tape
 from .updates import Hyper, take_unreached
@@ -76,13 +76,8 @@ def to_scalar(m, ratios: dict) -> Scalar:
 
 def transform_of(optimizer, param, geometry, momentum: float | None = None) -> Transform:
     """The transform `EngineOptimizer` runs on this parameter (its ``geometry``) under the engine descriptor
-    (unconstrained: the limit has no manifolds; ``momentum`` overrides its own, as `EngineOptimizer`'s), checked to
-    have an update rule in the limit (`Transform.limit_rule`)."""
-    manifold = optimizer.manifold_for(param, geometry)
-    if manifold is not None:
-        raise NotImplementedError(
-            f"limit of {optimizer.name}: parameter {param.name!r} uses the unsupported "
-            f"{manifold.per} sphere with {manifold.step} steps")
+    (``momentum`` overrides its own, as `EngineOptimizer`'s), checked to have an update rule in the limit
+    (`Transform.limit_rule`). The manifold is applied separately to the resulting update."""
     transform = with_settings(optimizer.transform_for(param, geometry), momentum=momentum)
     transform.limit_rule()
     return transform
@@ -253,8 +248,9 @@ class LimitModel:
             else:
                 lr = Scalar(base_lr) * to_scalar(r.lr, self.ratios)
                 eps = None if (base_eps is None or r.eps is None) else Scalar(base_eps) * to_scalar(r.eps, self.ratios)
+                manifold = optimizer.manifold_for(p, geometry[name])
                 self.hyper[name] = Hyper(transform_of(optimizer, p, geometry[name], momentum), lr, eps,
-                                         to_scalar(r.multiplier, self.ratios), betas)
+                                         to_scalar(r.multiplier, self.ratios), betas, manifold)
             self.init[name] = None if r.init_std is None else to_scalar(r.init_std, self.ratios) * self.hyper[name].mult
         # the executor's context at the base shape (growing dims at their virtual size); factors and multipliers
         # are 1 there because the limit applies them as series scalars (their exponents in r)
@@ -310,6 +306,10 @@ class LimitModel:
         grows_out = any(self.layout.grows(d) for d in out_dims)
         grows_in = any(self.layout.grows(d) for d in p.in_dims)
         if of(op).applies_matrix and grows_out and grows_in and (not group_grows or stacked):
+            if h.manifold is not None:
+                raise NotImplementedError(
+                    f"limit of {self.optimizer.name}: parameter {p.name!r} uses the unsupported "
+                    f"{h.manifold.per} sphere with {h.manifold.step} steps for an implicit grown matrix")
             scale = None
             if init is not None:     # relative to entries 1/sqrt(fan-in): weight_std r^e x sqrt(base_in r)
                 _, base_in, _ = self.layout.space(p.in_dims)
@@ -625,11 +625,40 @@ class LimitModel:
         g = node.cotangent() or Series()
         node.clear()
         delta = h.transform.limit_rule().explicit_step(self, key, node, g, t, h, st)
-        node.value = (node.value + delta).prune()
+        before = node.value
+        if h.manifold is not None:
+            if str(h.manifold.per) != "matrix":
+                raise NotImplementedError(
+                    f"limit of {self.optimizer.name}: parameter {name!r} uses the unsupported "
+                    f"{h.manifold.per} sphere with {h.manifold.step} steps")
+            radius = self._series_rms(self.param_init[key])
+            if str(h.manifold.step) == "normalized" and not delta.is_zero:
+                delta = self._sphere_project(delta, Scalar(abs(h.lr.coef) * radius.coef, h.lr.exp + radius.exp))
+            candidate = node.value + delta
+            node.value = self._sphere_project(candidate, radius)
+            delta = node.value - before
+        else:
+            node.value = (node.value + delta).prune()
         mark_init(node.value, self.param_init.get(key))
         if delta.is_zero:
             return None
         return delta.lead, delta.terms[delta.lead].coef.pow(2).mean().sqrt().item()
+
+    @staticmethod
+    def _series_rms(value: Series) -> Scalar:
+        """Leading deterministic RMS of a parameter series (equivalent to its Frobenius norm up to shape)."""
+        if value.is_zero:
+            raise ValueError("a zero series has no sphere radius")
+        term = value.terms[value.lead].coef
+        return Scalar(term.double().pow(2).mean().sqrt().item(), value.lead)
+
+    @staticmethod
+    def _sphere_project(value: Series, radius: Scalar) -> Series:
+        """Project a parameter series to ``radius`` using its deterministic limiting second moment."""
+        def unit(x):
+            return x / x.double().pow(2).mean().sqrt().to(x.dtype)
+
+        return smooth(unit, [value], [0], odd=True, all_orders=True).times(radius).prune()
 
     def noise(self, tokens: torch.Tensor, inputs: dict | None = None, step: int = 0) -> dict:
         """The fresh-mask noise of every tensor at the current parameters: two forward passes with independent masks

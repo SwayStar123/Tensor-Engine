@@ -10,6 +10,7 @@ import pytest
 import torch
 
 from tensor_engine import ADAM, SGD, derive_for, parameterize
+from tensor_engine.geometry import HYPERP
 from tensor_engine.onset import orders
 from tensor_engine.tp.compare import STEP_QUANTITIES, compare, width_exp
 from tensor_engine.tp.finite import finite_trace, rms
@@ -139,3 +140,44 @@ def test_sgd_stack_stays_at_its_saddle_deficit():
     assert {tp for _, tp, _ in updates} == {Fraction(-1, 2)}
     coefs = [c for _, _, c in updates]
     assert all(b > a for a, b in zip(coefs, coefs[1:])), coefs
+
+
+@pytest.mark.slow
+def test_hyperp_sphere_limit_matches_finite_width_lora_angles_and_radii():
+    """The matrix-sphere TP retraction predicts the shipped optimizer's adapter angle as width grows."""
+    graph = lora_stack()
+    derivation = derive_for(graph, HYPERP)
+    rules = parameterize(derivation, HYPERP)
+    base = {"vocab": 8, "d_model": 16, "rank": 2}
+    lr = 0.08
+    limit = LimitModel(graph, derivation, rules, HYPERP, base, {"stream": 2}, base_lr=lr, base_eps=None,
+                       virtual=128, sample=128, seed=0)
+    limit.train(TOKENS[:4], TARGETS[:4], 2)
+
+    def evaluated(series, ratio):
+        return sum(term.coef * ratio ** float(order) for order, term in series.terms.items())
+
+    def cosine(initial, trained):
+        return float((initial * trained).sum() / (initial.norm() * trained.norm()))
+
+    key = "W_up_A__1"
+    initial = evaluated(limit.param_init[key], 4096)
+    trained = evaluated(limit.params[key].value, 4096)
+    predicted = cosine(initial, trained)
+    assert abs(trained.norm() / initial.norm() - 1) < 1e-10
+
+    errors = []
+    for ratio in (2, 8, 32):
+        observed = []
+        radius_errors = []
+        for seed in range(6):
+            finite = finite_trace(graph, derivation, rules, HYPERP, base, {"width": ratio}, TOKENS[:4], TARGETS[:4], 2,
+                                  base_depth={"stream": 2}, base_lr=lr, base_eps=None, seed=seed)
+            before, after = finite["params"][0][key], finite["params"][2][key]
+            observed.append(cosine(before, after))
+            radius_errors.append(abs(float(after.norm() / before.norm()) - 1))
+        error = abs(float(np.mean(observed)) - predicted)
+        errors.append(error)
+        assert error * ratio ** 0.5 < 6e-4
+        assert max(radius_errors) < 2e-6
+    assert errors[2] < errors[1] < errors[0]

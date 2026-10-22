@@ -10,8 +10,8 @@ from tensor_engine.model_zoo.models import mlp
 MLP_BASE = {"in": 8, "hidden": 16, "out": 8}
 
 
-def test_hyperp_limit_names_the_unsupported_sphere_parameter():
-    """Preset dispatch rejects manifold dynamics instead of silently running an unconstrained transform."""
+def test_hyperp_limit_names_an_unsupported_implicit_sphere_parameter():
+    """An implicit grown matrix still fails explicitly instead of silently losing its manifold."""
     graph = mlp(depth=2)
     preset = PRESETS["hyperp"]
     derivation = derive_for(graph, preset.optimizer)

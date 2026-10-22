@@ -3,6 +3,13 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-22 — HyperP's explicit matrix-sphere retraction stays a Tensor Program
+
+For an explicit parameter series, both the normalized direction size and the post-step fixed-radius projection are
+scalars determined by limiting second moments. The TP limit now composes these scalars with the optimizer transform.
+On `lora_stack`, the second-step adapter angle converges to the prediction over width ratios 2, 8 and 32; its radius is
+fixed on both the limit and shipped finite-width paths. Implicit grown matrices and per-row spheres remain unsupported.
+
 ## 2026-10-16 — mHC Sinkhorn reads are unknown under the copy-deviation rules
 
 With the mixing contracting the streams' deviation, the mixing-logit gate and bias carry no depth exponent, so the

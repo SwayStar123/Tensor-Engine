@@ -1,4 +1,7 @@
 # Done
+- **P0.9 explicit sphere TP dynamics (2026-10-22).** The limit applies normalized fixed-radius matrix-sphere steps and
+  deterministic second-moment retractions to explicit parameter series; HyperP `lora_stack` angles converge on the shipped path.
+
 - **P0.5 mHC executed Sinkhorn bounds (2026-10-15, PR #22).** The engine carries simultaneous-axis Sinkhorn copy
   symmetry, derives and exports its inverse-composed-depth epsilon, and uses either that exponent or the
   width-constant positive-epsilon exponent in fixed-size copy propagation while rejecting conflicting consumers. Lean
