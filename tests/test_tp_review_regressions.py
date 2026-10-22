@@ -97,9 +97,10 @@ def test_depth_tied_parameters_share_one_update_state():
         assert len(model.params[f"{name}__0"].history[0]) == 3
 
 
-@pytest.mark.parametrize("exponent", [Fraction(-1, 4), Fraction(1, 4)])
-def test_unsupported_width_varying_dropout_names_the_case(exponent):
-    graph = dropout_mlp(p=0.2, ratio=Mono.of(width=exponent), per="coordinate")
+@pytest.mark.parametrize(("per", "exponent"), [("coordinate", Fraction(-1, 4)), ("coordinate", Fraction(1, 4)),
+                                               ("example", Fraction(1, 4))])
+def test_unsupported_width_varying_dropout_names_the_case(per, exponent):
+    graph = dropout_mlp(p=0.2, ratio=Mono.of(width=exponent), per=per)
     derivation = derive_for(graph, ADAM)
     model = LimitModel(graph, derivation, parameterize(derivation, ADAM), ADAM,
                        {"in": 4, "hidden": 4, "out": 3}, virtual=16, sample=32)
