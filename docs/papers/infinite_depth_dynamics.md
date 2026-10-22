@@ -17,6 +17,7 @@ Anchor convention: `[tex: <file>:N]`, relative to `references/papers/infinite_de
 Macros (`math_commands.tex` and usage): `\vx,\vh,\vg,\vv,\va,\vb,\vz,...`$=\bm{x},\bm h,\ldots$ (bold vectors); `\mW,\mU,\mP,\mI,\mK,\mG`=bold matrices; `\Gaus`$=\mathcal N$; `\Law`=$\operatorname{Law}$; `\norm{x}`$=\|x\|$; `\inn{x}{y}`$=\langle x,y\rangle$; `\E`$=\mathbb E$; `\Cov`, `\Var`, `\diag`; `\bigo`$=\mathcal O$; `\mathring{}` marks a limit quantity ($\mathring f,\mathring\chi$).
 
 - $x\in\mathbb R^d$ input; $n$ width; $L$ depth; $[L]=\{1,\dots,L\}$; $t_\ell=\ell/L$.
+- Literal TeX [tex: prelim:19]: "Here, the $1/\sqrt{n}$ width scaling and $1/\sqrt{L}$ depth scaling on the residual branches follow directly from the standard $\mu$P \citep{yang2020feature} and depth-$\mu$P \citep{yang2024tensor}, respectively."
 - **Model, eq. `eq:resnet`** [tex: prelim:6-19]:
 $$f(\bm x;\bm\theta)=\frac1n\bm v^\top\bm h_L,\quad \bm h_\ell=\bm h_{\ell-1}+\frac1{\sqrt{Ln}}\bm W_\ell\,\phi(\bm h_{\ell-1}),\quad \bm h_0=\frac1{\sqrt d}\bm U\bm x,\ \ell\in[L],$$
   $\bm U\in\mathbb R^{n\times d}$, $\bm W_\ell\in\mathbb R^{n\times n}$, $\bm v\in\mathbb R^n$ trainable, $\bm\theta=(\bm v,\{\bm W_\ell\},\bm U)$, all entries iid $\mathcal N(0,1)$ ("the $1/\sqrt n$ width scaling and $1/\sqrt L$ depth scaling ... follow from standard $\mu$P and depth-$\mu$P").

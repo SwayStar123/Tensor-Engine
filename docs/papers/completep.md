@@ -208,9 +208,9 @@ Claims:
 
 Compared with `docs/research/completep.md` (note) and `tests/references.py`. Stable note fragments below are checked by `tests/test_paper_references.py`.
 
-1. **Version and Emb./Unemb. $\epsilon$.** The note now says `docs/research/completep.md`, content "arXiv:2505.01618 (pinned v4" and `docs/research/completep.md`, content "Table 1 and Eq. 40 both give ε_emb, ε_unemb ∝ N^{-1}", agreeing with [main:166, 237-239].
-2. **Weight decay.** The note says `docs/research/completep.md`, content "the appendix and table agree on λ = Θ_{N,L}(N)", agreeing with [app:184].
+1. **Version and Emb./Unemb. $\epsilon$.** The note now says `docs/research/completep.md`, content "arXiv:2505.01618 (pinned v4; `docs/papers/completep.md:208`)" and `docs/research/completep.md`, content "In pinned v4, Table 1 and Eq. 40 both give ε_emb, ε_unemb ∝ N^{-1}; earlier versions differed", agreeing with [main:166, 237-239].
+2. **Weight decay.** The note says `docs/research/completep.md`, content "the appendix and table agree on λ = Θ_{N,L}(N), with no depth correction", agreeing with [app:184].
 3. **Reparameterization alternative.** The note says `docs/research/completep.md`, content "Alternative: reparameterize read-in/readout so one global ε ∝ L^{-α}N^{-1} suffices" and retains general $\alpha$, agreeing with [app:236, 240-242].
-4. **Attention scaling.** The note says `docs/research/completep.md`, content "Attention logits use QKᵀ/d_head (1/d, not 1/√d)". The paper literally prints $\mathbf Q^\top\mathbf K/N$ [main:156-157], so this reading remains plausible but is not verbatim.
+4. **Attention scaling.** The note says `docs/research/completep.md`, content "Attention logits use QKᵀ/d_head (1/d, not 1/√d) for all parameterizations (μP convention for correlated Q,K).". The paper literally prints $\mathbf Q^\top\mathbf K/N$ [main:156-157], so this reading remains plausible but is not verbatim.
 5. The paper has no Final-LN $\epsilon$ row; `COMPLETEP_ALPHA_HALF` and `COMPLETEP_ALPHA_ONE` therefore make no such claim.
-6. **WD convention and heads.** The note now says `docs/research/completep.md`, content "The paper writes −ηλW but does not name a coupled/decoupled implementation" and `docs/research/completep.md`, content "how width is scaled is not". Both correctly mark what the paper leaves unstated [app:143, main:156].
+6. **WD convention and heads.** The note now says `docs/research/completep.md`, content "The paper writes −ηλW but does not name a coupled/decoupled implementation" and `docs/research/completep.md`, content "d_head = 64 is stated, but how width is scaled is not". Both correctly mark what the paper leaves unstated [app:143, main:156].

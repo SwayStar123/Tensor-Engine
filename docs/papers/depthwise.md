@@ -42,7 +42,7 @@ None are labelled. The conditions the claims use:
 
 ### 4.1 Table `tab:parameterizations` [L:414-455]
 
-Caption [L:453]: "In the framework of Eq. `eq:res-model`, different choices of coefficients leads to standard parameterization (SP, PyTorch default), $\mu$P / Mean Field parameterization, and our $\mu$P$+1/\sqrt L$-residual branch scaling which transfers over width and depth." The table is for SGD (the LR row is for SGD, [L:462-469]). Columns: SP (PyTorch) | $\mu$P / Mean Field | $\mu$P$+1/\sqrt L$-Residual (Ours).
+Caption [L:453]: "In the framework of Eq. `eq:res-model`, different choices of coefficients leads to standard parameterization (SP, PyTorch default), $\mu$P / Mean Field parameterization, and our $\mu$P$+ 1/\sqrt{L}$-residual branch scaling which transfers over width and depth." The table is for SGD (the LR row is for SGD, [L:462-469]). Columns: SP (PyTorch) | $\mu$P / Mean Field | $\mu$P$+1/\sqrt L$-Residual (Ours).
 
 | Row | SP (PyTorch) | $\mu$P / Mean Field | $\mu$P$+1/\sqrt L$-Residual (Ours) |
 |---|---|---|---|

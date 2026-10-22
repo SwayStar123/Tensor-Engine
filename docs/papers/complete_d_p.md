@@ -90,6 +90,33 @@ Caption [tab:19]: "Parameterisation Comparison as a function of width ($m_N$), d
 
 Structure notes (exact): in the table source the cells for the QK-norm row of LR/init/WD do not exist; QK-norm gets an explicit row only for $\epsilon$. The $\epsilon$ group has no depth factor in any row for "Output weights/biases/norms", "Input Emb." or $\mu$P. Complete(d)P has no depth factor in any init-variance or weight-decay row. Gray notes exist only for: Unemb. Fwd, Unemb. init, Unemb. LR, QK-norm $\epsilon$, Input-Emb. $\epsilon$.
 
+### 4.1a Literal TeX rows of the table
+
+Verbatim lines of `completedp_table.tex` (runs of spaces collapsed; `% [tab:N]` is the line number, not TeX). Cells are `&`-separated; a `\multirow{n}{*}` cell holds the value of the next n rows of its group; an empty cell leaves the group's base value unchanged. Macros are those of [tab:7-13].
+
+```tex
+& Input Emb. & \multirow{5}{*}{$\sigma^2_\t{b}$} & & \\ % [tab:33]
+& Hidden weights & & $ \times \mNmone$ & $ \times \mNmone$ \\ % [tab:34]
+& Hidden biases/norms & & & \\ % [tab:35]
+& Unemb. LN & & & \\ % [tab:36]
+& Unemb. Weights & & $ \times \mNmtwo$ & $ \times \mNmtwo$ \completepprevious{$\times 1$}\\ % [tab:37]
+& Input Emb. & \multirow{5}{*}{$\eta_\t{b}$} & & & \multirow{5}{*}{$\times \sqrt{\frac{\mBB}{\mDD}}$} \\ % [tab:40]
+& Hidden weights & & $ \times \mNmone$ & $ \times \mNmone \times \mLalphamone$ \\ % [tab:41]
+& Hidden biases/norm & & & $ \times \mLalphamone$ \\ % [tab:42]
+& Unemb. LN & & & \\ % [tab:43]
+& Unemb. weights & & $ \times \mNmone$ & $ \times \mNmone$ \completepprevious{$\times 1$}\\ % [tab:44]
+& Hidden weights/biases/norms &\multirow{4}{*}{$\epsilon_\t{b}$} & $ \times \mNmone$ & $ \times \mNmone \times \mLmalpha$ & \multirow{4}{*}{$\times \sqrt{\frac{\mDD}{\mBB}}$} \\ % [tab:47]
+& QK norms & & NA & $ \times \mLmalpha$ \completepprevious{NA} & \\ % [tab:48]
+& Input Emb. & & $ \times \mNmone$ & $ \times \mNmone$ \completepprevious{$\times 1$} & \\ % [tab:49]
+& Output weights/biases/norms & & & & \\ % [tab:50]
+& Hidden weights & \multirow{3}{*}{$\lambda_\t{b}$} & $\times \mNN$ & $\times \mNN$ & \multirow{3}{*}{$\times \sqrt{\frac{\mBB}{\mDD}}$} \\ % [tab:53]
+& Unemb. weights & & $\times \mNN$ & $\times \mNN$ \\ % [tab:54]
+& Rest & & $\times 1$ & $\times 1$ \\ % [tab:55]
+\multicolumn{2}{l}{\textit{AdamW $(1-\beta_1)$}} & \multicolumn{2}{l}{$(1-\beta_{1,\t{b}})$} & & $\times \frac{\mBB}{\mDD}$ \\ % [tab:58]
+\multicolumn{2}{l}{\textit{AdamW $(1-\beta_2)$}} & \multicolumn{2}{l}{$(1-\beta_{2,\t{b}})$} & & $\times \frac{\mBB}{\mDD}$ \\ % [tab:59]
+\multicolumn{6}{c}{\textit{Training iterations} $\propto\frac{\mDD}{\mBB}$} \\ % [tab:61]
+```
+
 ### 4.2 Which cells depend on depth ($m_L$) / on width / on batch and tokens
 
 - Depth factors appear only in the Complete(d)P column: MHA/MLP residual $m_L^{-\alpha}$; Hidden weights LR $m_L^{\alpha-1}$ (with $m_N^{-1}$); Hidden biases/norm LR $m_L^{\alpha-1}$; $\epsilon$ for Hidden weights/biases/norms $m_N^{-1}m_L^{-\alpha}$; $\epsilon$ for QK norms $m_L^{-\alpha}$. For $\alpha=1$: LR factors have no depth dependence ($m_L^{0}$), residual multiplier $m_L^{-1}$, $\epsilon$ factor $m_L^{-1}$. For $\alpha=\tfrac12$: LR $m_L^{-1/2}$, residual $m_L^{-1/2}$, $\epsilon$ $m_L^{-1/2}$.
@@ -165,7 +192,7 @@ Setup details not in the TeX: architecture sizes (widths/depths per transfer gri
 
 Compared with `docs/research/complete_d_p.md` (note) and `tests/references.py`.
 
-2. **`docs/research/complete_d_p.md`, content "Hidden biases / norms (incl. QK-norm)"** lists "Hidden biases / norms (incl. QK-norm)" for the LR row. The paper's table has no QK-norm row for LR, init or WD (only $\epsilon$, [tab:48]); including QK-norm in the hidden biases/norms LR row is the note's inference. `COMPLETE_D_P_TRANSFORMER` in `tests/references.py` (q_norm LR width factor 1) is consistent with it.
-3. **`docs/research/complete_d_p.md`, content "This is Euler–Maruyama for dΘ_t = −(1/(ησ))"** writes the SDE as $d\Theta_t=-\frac1{\eta\sigma}(\dots)dt+dW_t$; the paper prints no minus sign [cdp:98] (the note silently corrected it; see 9a item 2). `docs/research/complete_d_p.md`, content "the paper prints $k' = \kappa k — clearly a typo" correctly flags $k'=\kappa k$ as a typo (9a item 1).
-4. **`docs/research/complete_d_p.md`, content "From Malladi et al.: 1−β ∝ κ, and ε ∝ σ ∝ κ^{-1/2}"**: "From Malladi et al.: $1-\beta\propto\kappa$, and $\epsilon\propto\sigma\propto\kappa^{-1/2}$." These batch rules for $\epsilon$ and $\beta$ are not derived in this paper's text (9a item 5); they are consistent with the table [tab:47, tab:58]. `docs/research/complete_d_p.md`, content "The paper does not derive the $\epsilon$ or $\beta$ batch rules" acknowledges that only the table states them.
-5. **`docs/research/complete_d_p.md`, content "init variance × c², LR × c, ε × c"**: "(multiplier $c$) $\equiv$ (init std $\times c$, LR $\times c$, $\epsilon\times c$)". The paper's wording is init variance $\times m_N^{2\gamma}$, LR $\times m_N^\gamma$, $\epsilon\times m_N$ [app:182]; the note's version assumes the $\epsilon$ factor is $m_N^\gamma$ (9a item 3).
+2. **`docs/research/complete_d_p.md`, content "| Hidden biases / norms (incl. QK-norm) | ×1 | ×m_L^{α−1} |"** lists "Hidden biases / norms (incl. QK-norm)" for the LR row. The paper's table has no QK-norm row for LR, init or WD (only $\epsilon$, [tab:48]); including QK-norm in the hidden biases/norms LR row is the note's inference. `COMPLETE_D_P_TRANSFORMER` in `tests/references.py` (q_norm LR width factor 1) is consistent with it.
+3. **`docs/research/complete_d_p.md`, content "This is Euler–Maruyama for dΘ_t = −(1/(ησ))(g + λσΘ_t)dt + dW_t with step η² (θ_k ≈ Θ_{kη²})."** writes the SDE as $d\Theta_t=-\frac1{\eta\sigma}(\dots)dt+dW_t$; the paper prints no minus sign [cdp:98] (the note silently corrected it; see 9a item 2). `docs/research/complete_d_p.md`, content "the paper prints $k' = \kappa k — clearly a typo" correctly flags $k'=\kappa k$ as a typo (9a item 1).
+4. **`docs/research/complete_d_p.md`, content "From Malladi et al.: 1−β ∝ κ, and ε ∝ σ ∝ κ^{-1/2}."**: "From Malladi et al.: $1-\beta\propto\kappa$, and $\epsilon\propto\sigma\propto\kappa^{-1/2}$." These batch rules for $\epsilon$ and $\beta$ are not derived in this paper's text (9a item 5); they are consistent with the table [tab:47, tab:58]. `docs/research/complete_d_p.md`, content "The paper does not derive the $\epsilon$ or $\beta$ batch rules" acknowledges that only the table states them.
+5. **`docs/research/complete_d_p.md`, content "init variance × c², LR × c, ε × c."**: "(multiplier $c$) $\equiv$ (init std $\times c$, LR $\times c$, $\epsilon\times c$)". The paper's wording is init variance $\times m_N^{2\gamma}$, LR $\times m_N^\gamma$, $\epsilon\times m_N$ [app:182]; the note's version assumes the $\epsilon$ factor is $m_N^\gamma$ (9a item 3).
