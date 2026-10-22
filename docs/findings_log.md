@@ -3,6 +3,12 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-22 — Repeated singular values require the continuous divergence weight
+
+The spectral divergence used zero for a repeated positive singular value because both sides of its divided difference
+vanished. Its continuous Daleckii--Krein value is `(f(s) + s f'(s)) / (2s)`; using it agrees with autograd on a
+full-rank matrix with a repeated spectrum. The matrix derivative and Stein bridge remain unproved.
+
 ## 2026-10-16 — mHC Sinkhorn reads are unknown under the copy-deviation rules
 
 With the mixing contracting the streams' deviation, the mixing-logit gate and bias carry no depth exponent, so the

@@ -391,6 +391,57 @@ def test_the_partial_divergence_of_the_executed_quintic(shape):
     assert np.abs(v @ np.diag(c) @ v.T - numeric).max() < 1e-5
 
 
+@pytest.mark.parametrize("a,b,c,s,t", [
+    (3.4445, -4.7750, 2.0315, 0.2, 0.7),
+    (1.25, 0.3, -0.08, 0.4, 1.1),
+    (3.4445, -4.7750, 2.0315, 0.5, 0.5),
+    (-0.7, 0.2, 0.04, 1.3, 1.3),
+])
+def test_quintic_divided_difference_matches_both_lean_identity_branches(a, b, c, s, t):
+    """The executable scalar operation is exactly each branch of the generated Lean identity."""
+    from tensor_engine.claims.step_constants import QUINTIC_DIVIDED_DIFFERENCE
+
+    p = lambda x: a * x + b * x ** 3 + c * x ** 5
+    dp = lambda x: a + 3 * b * x ** 2 + 5 * c * x ** 4
+    expected = ((p(s) + s * dp(s)) / (2 * s) if s == t
+                else (t * p(t) - s * p(s)) / (t ** 2 - s ** 2))
+    assert QUINTIC_DIVIDED_DIFFERENCE.formula(a, b, c, s, t) == pytest.approx(expected)
+
+
+def test_divergence_has_the_repeated_singular_value_limit():
+    """A generic cubic spectral map uses the continuous weight at a nondegenerate repeated spectrum."""
+    g = np.diag([2.0, 2.0, 1.0])
+    power, derivative = (lambda x: x ** 3), (lambda x: 3 * x ** 2)
+    v, c = sc.spectral_divergence(g, power, derivative, normalised=False)
+    jac = torch.autograd.functional.jacobian(
+        lambda x: x @ (x.T @ x), torch.tensor(g)).numpy()
+    assert np.allclose(v @ np.diag(c) @ v.T, np.einsum("ijil->jl", jac), rtol=1e-14, atol=1e-14)
+
+
+
+def test_executed_quintic_repeated_spectrum_reads_the_claim(monkeypatch):
+    """The actual normalized five-step map composes the proved repeated-positive scalar operation."""
+    from tensor_engine.claims.step_constants import QUINTIC_DIVIDED_DIFFERENCE
+
+    g = np.diag([2.0, 2.0, 1.0])
+    f = lambda t: np.array([sc.ns_iterate(5, float(x)) for x in t])
+    df = lambda t: np.array([sc.ns_derivative(5, float(x)) for x in t])
+
+    def error():
+        v, c = sc.spectral_divergence(g, f, df, normalised=True,
+                                      divided_difference=lambda s, t: sc.ns_divided_difference(5, s, t))
+        jac = torch.autograd.functional.jacobian(
+            lambda x: orthogonalise(x, eps=0.0), torch.tensor(g)).numpy()
+        return np.abs(v @ np.diag(c) @ v.T - np.einsum("ijil->jl", jac)).max()
+
+    assert error() < 1e-10
+    original = QUINTIC_DIVIDED_DIFFERENCE.formula
+    changed = ConstClaim(**{**QUINTIC_DIVIDED_DIFFERENCE.__dict__,
+                            "formula": lambda a, b, c, s, t: original(a, b, c, s, t) + 0.25})
+    patch_claim(monkeypatch, sc, "QUINTIC_DIVIDED_DIFFERENCE", changed)
+    assert error() > 1e-3
+
+
 def test_a_markov_data_law_samples_its_chain():
     import torch
     from tensor_engine.assumptions import DataLaw
