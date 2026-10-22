@@ -4,7 +4,6 @@
    {0} has η² |w|² = η² θ_0² = 1 (the nondegeneracy condition fails), and after two steps the pre-activation
    vanishes identically on the open set {u_0 > 0, v_0 < u_0}: u_1 = u_0 − v_0, v_1 = v_0 − u_0, u_2 = u_1 + v_1 = 0. -/
 import Mathlib.Probability.Moments.Basic
-import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.TrainingNoAtom.Measure
 import TensorEngine.Proofs.TrainingNoAtom.State
 

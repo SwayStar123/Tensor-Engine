@@ -1,11 +1,10 @@
 /- The part of `Proofs/TrainedAttention/Natural.lean` with the lemmas that use neither the proven claims nor the rule
    model. -/
-import Mathlib.Probability.Independence.Basic
 import Mathlib.Probability.Moments.Basic
-import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.TrainedAttention.Quant
 import TensorEngine.Proofs.TrainedRules.Gauss
 import TensorEngine.Proofs.UpdateActions.Adam
+import TensorEngine.Proofs.UpdateActions.AdamSharp
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false
@@ -39,19 +38,19 @@ variable {Ω : ℝ → Type} [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityM
 variable {V H D T : ℝ → ℕ} (net : ∀ N, Ω N → Inst (V N) (H N) (D N) (T N))
 
 /-- One parameter group's learning-rate schedule and its entry bounds: η_s at width N with |η_s| ≤ ηm, and the entry
-    bounds a = ηm · adamBound (step) and g = t ηm · adamBound (grown part) of the model's `Par`. -/
+    bounds a = ηm · adamCSMax (step) and g = t ηm · adamCSMax (grown part) of the model's `Par`. -/
 structure Sched (b1 b2 : ℝ) (t : ℕ) (a g : ℝ → ℝ) where
   η : ℕ → ℝ → ℝ
   ηm : ℝ → ℝ
   hη : ∀ s, 1 ≤ s → s ≤ t → ∀ N, |η s N| ≤ ηm N
-  ha : ∀ N, a N = ηm N * Actions.adamBound b1 b2
-  hg : ∀ N, g N = t * ηm N * Actions.adamBound b1 b2
+  ha : ∀ N, a N = ηm N * Actions.adamCSMax b1 b2 t
+  hg : ∀ N, g N = t * ηm N * Actions.adamCSMax b1 b2 t
 
 /-- **The trained network's updates are Adam's**: every matrix (embed, W_q, W_k, W_v, W_o, unembed) and both gains'
     steps are the executed Adam directions of arbitrary gradient sequences, with learning-rate schedules bounded by
     `ηm` whose entry bounds are the model's `Par` entries. -/
 structure AdamNet (p : Par) : Prop where
-  b : ∃ (b1 b2 ε : ℝ) (t : ℕ), 0 ≤ b1 ∧ b1 ^ 2 < b2 ∧ b2 < 1 ∧ 0 ≤ ε ∧ 1 ≤ t ∧
+  b : ∃ (b1 b2 ε : ℝ) (t : ℕ), 0 ≤ b1 ∧ b1 < 1 ∧ 0 < b2 ∧ b2 < 1 ∧ 0 ≤ ε ∧ 1 ≤ t ∧
     (∃ s : Sched b1 b2 t p.aE p.gE, ∀ N ω, AdamMat (net N ω).dWe (net N ω).Ge b1 b2 ε t (fun k => s.η k N)) ∧
     (∃ s : Sched b1 b2 t p.aQ p.gQ, ∀ N ω, AdamMat (net N ω).dWq (net N ω).Gq b1 b2 ε t (fun k => s.η k N)) ∧
     (∃ s : Sched b1 b2 t p.aK p.gK, ∀ N ω, AdamMat (net N ω).dWk (net N ω).Gk b1 b2 ε t (fun k => s.η k N)) ∧

@@ -48,8 +48,7 @@ import numpy as np
 from .core import PROBABILITY, Claim, claim_exports
 
 AREA = "StepConstants"
-LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Probability.Distributions.Gaussian.Real",
-                                 "Mathlib.MeasureTheory.Measure.MeasureSpaceDef", "TensorEngine.Ops.Attention",
+LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Probability.Distributions.Gaussian.Real", "TensorEngine.Ops.Attention",
                                  "TensorEngine.Proofs.AdamPositions.General")
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 

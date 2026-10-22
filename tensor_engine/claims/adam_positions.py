@@ -25,7 +25,7 @@ from __future__ import annotations
 from .core import PROBABILITY, Claim
 
 AREA = "AdamPositions"
-LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.MeasureTheory.Measure.MeasureSpaceDef",
+LEAN_IMPORTS: tuple[str, ...] = (
                                  "Mathlib.Probability.Independence.Basic", "TensorEngine.Proofs.AdamPositions.General",
                                  "TensorEngine.Proofs.AdamPositions.Witness")
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")

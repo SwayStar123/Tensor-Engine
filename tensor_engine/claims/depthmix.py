@@ -119,9 +119,7 @@ CLAIMS = (DEPTHMIX_UNIFORM_WEIGHTS, DEPTHMIX_MEAN, DEPTHMIX_SPREAD_WEIGHTS, DEPT
 # further Lean theorems whose axioms the tests check
 EXTRA_THEOREMS: tuple[str, ...] = ()
 
-LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Algebra.BigOperators.Ring.Finset",
-                                 "Mathlib.MeasureTheory.Integral.Bochner.Basic",
-                                 "Mathlib.Probability.Independence.Basic", "Mathlib.Probability.Moments.Basic")
+LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Probability.Moments.Basic")
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 
 # The attainment bookkeeping of the depth-mixing primitives' terms (`positivity.ATTAINS`, merged by the registry).
@@ -160,10 +158,10 @@ ATTAINS_ENTRIES = {
     ('depth_read', 'backward', 'depthmix_uniform_weights', 0, 'in1: g'): 'exact',
     ('depth_read', 'param_activation', 'equicorrelated_sum', 0, 'gain+gain+x0'):
         "upper_only: coherent sums over the features and the sources need the query's gradient terms not to cancel",
-    ('depth_read', 'param_activation', 'equicorrelated_sum', 0, 'gain+gain+x0+x1'):
+    ('depth_read', 'param_activation', 'equicorrelated_sum', 0, 'gain+gain+x1'):
         "upper_only: coherent sums over the features and the sources need the query's gradient terms not to cancel",
     ('depth_read', 'param_activation', 'equicorrelated_sum', 1, 'gain+gain+x0'): 'exact',
-    ('depth_read', 'param_activation', 'equicorrelated_sum', 1, 'gain+gain+x0+x1'): 'exact',
+    ('depth_read', 'param_activation', 'equicorrelated_sum', 1, 'gain+gain+x1'): 'exact',
 }
 
 # the claims, exported by name from `tensor_engine.claims`

@@ -96,10 +96,13 @@ class _Ctx:
     def factor(self, op):
         return Mono()
 
-    def exact(self, op, x):
-        return x
+    def saturate(self, op, x, cap):
+        return x.min(cap)
 
     def require_le(self, *args):
+        pass
+
+    def regime(self, *args):
         pass
 
     def emit(self, *args):

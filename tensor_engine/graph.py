@@ -169,7 +169,7 @@ def as_dims(d: Dim | tuple[Dim, ...]) -> tuple[Dim, ...]:
 def along_scale(m: Mono, rates: dict[str, Fraction], axis: str = "t") -> Mono:
     """A scale along a direction in which the given axes grow together at these rates, as the single axis ``axis``
     (`Graph.along`; also for exponent-valued settings outside the graph, e.g. `Assumptions.update_ranks`)."""
-    return Mono.of(**{axis: sum(r * m.get(a) for a, r in rates.items())})
+    return Mono.of(**{axis: m.at(rates)})
 
 
 class Graph:
@@ -196,6 +196,7 @@ class Graph:
         self.unit_tensors: list[Tensor] = []
         self.depth_tied: set[str] = set()      # parameters shared by every layer of their stream's block (`tie_depth`)
         self.stated: list[Stated] = []
+        self.position_extents: dict[tuple[str, int], int] = {}   # (graph input, axis) -> its traced position count
 
     # ----- declarations -------------------------------------------------------------
     def dim(self, name: str, **axes: Number) -> Dim:

@@ -24,8 +24,7 @@ from __future__ import annotations
 from .core import PROBABILITY, Claim, claim_exports
 
 AREA = "UpdateActions"
-LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.MeasureTheory.Measure.MeasureSpaceDef",
-                                 "Mathlib.Probability.Independence.Basic", "Mathlib.Probability.HasLaw",
+LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Probability.HasLaw",
                                  "TensorEngine.Proofs.UpdateActions.Statements")
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 EXTRA_THEOREMS: tuple[str, ...] = (

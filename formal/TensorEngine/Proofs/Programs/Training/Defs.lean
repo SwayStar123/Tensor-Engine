@@ -15,10 +15,7 @@
    row i is (U_i, v_i): U i j = E i j.castSucc, v i = E i (last d). The rows are iid, so after one step every
    quantity is an average over rows of a function of the row and of the scalar χ: no Gaussian conditioning
    and no transposes are needed (the input weights have fixed fan-in d and there is no hidden n × n matrix). -/
-import Mathlib.Analysis.Real.Sqrt
-import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
-import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Programs.Defs
 
 open MeasureTheory ProbabilityTheory Finset

@@ -10,12 +10,102 @@
 
 - **Lean incremental rebuilds (2026-10-14, P0.12).** The import checker derives project imports from declaration and
   axiom-print dependencies, requires declaration-free modules to have none, and reports redundant direct Mathlib
-  imports under its declaration-constant criterion (not yet run on the real tree, todo P0.12). The rule model is
-  split by rule with one generated coefficient module per claim; 64 mixed proof files are split by dependence
+  imports only when another direct external import reaches the same module; the full built tree passes it. The rule
+  model is split by rule with one generated coefficient module per claim; 64 mixed proof files are split by dependence
   (`docs/formalization.md`). Rebuild sizes, modules
   (CPU s): generated area max 347 → 114, mean per claim 46 → 12 (468 → 98 s); `Rules/Model.lean` 228 → 63
   (2701 → 434 s), `Forward` 74, `Delta` 84, `Backward` 15; `Ops.Norm` 432 → 143. `rulecheck` links without Mathlib.
   Statements unchanged modulo proof irrelevance (26 carry a different proof of ContinuousSMul ℝ ℝ).
+
+- **P0.5 mHC executed Sinkhorn bounds (2026-10-15, PR #22).** The engine carries simultaneous-axis Sinkhorn copy
+  symmetry, derives and exports its inverse-composed-depth epsilon, and uses either that exponent or the
+  width-constant positive-epsilon exponent in fixed-size copy propagation while rejecting conflicting consumers. Lean
+  proves the bounded-logit entry floor, Theta(epsilon) defect band, and an epsilon-scaled column-defect sensitivity to
+  the logits (`sinkhorn_column_defect_sensitivity`, iters-dependent constant); growing-size sensitivity, an
+  iteration-uniform Jacobian, and Lean `mix` / `copy_backward` combination models remain open.
+
+- **P0.12 rulecheck corpus (2026-10-16).** Every attribute-corpus consumer lives in one test module, so
+  `--dist loadfile` builds the corpus once (cloud shards: one ~700 s build instead of four to five), and the cache holds
+  only immutable pickled bytes, copied per consumer.
+
+- **P0.12 sampled-walk simulation (2026-10-15).** The oracle retains only snapshots used by its unchanged window
+  statistics; a representative single-threaded case fell from 3.56 s to 2.83 s (call time).
+
+- **P0.11 post-filter clock, partial (2026-10-15).** Proved complete filter-tap power sums, positive derived
+  tau_w/N_cov relations, explicit analytic CDF and two-point sign response identities, and conditional
+  lr/coupled-decay clock algebra; bridged declared Nesterov taps to the executed pre-normalisation
+  input. Decoupled-decay limits, nonlinear response scaling, functional limits, the corrector, and engine
+  consumption remain open.
+
+- **P0.10.6 core two-moment rule (2026-10-15).** Derived duration schedules from declared transform homogeneity
+  and memory, with log-space dominance boundaries and explicit provenance for stated, transform-declared and
+  underived fixed-memory responses; formal claims cover exponent readings and the AdamW change of variables only.
+
+- **P0.11 Power Lines decay assumption (2026-10-15).** Stated the constant horizon as trajectory matching; external,
+  unverified theory makes final-loss optimality conditional on spectral matching.
+
+- **P0.10.3 attention masks (2026-10-15).** Rectangular unmasked attention and fixed full, causal, or sliding-window
+  boolean and 0/-inf masks lower by executed values and run with exact value and gradient checks at changed extents;
+  generated setup is checked for sliding-window attention, while unsupported visibility laws reject. Causal is
+  supported only with queries <= keys under one shared scaling law, windows with queries <= keys; first-step
+  constants of rectangular causal attention reject.
+- **P0.10.3 appended attention positions (2026-10-15).** MultiheadAttention bias / zero key-value positions execute;
+  attention predictions use traced key extents; a mask or `is_causal` with appended positions rejects.
+
+- **P0.10.1 exact regional coupling (2026-10-15).** Parametric families check finite, infeasible, unbounded, and nested
+  disjunctive regions with exact lexicographic comparisons; malformed certificate regions and split forms are
+  diagnostics, not solver inputs, including invalid tree-node types and non-integer leaf references. The immutable
+  model, shared affine operations and budget exception, verification, and exploration have explicit module boundaries.
+  Exact and sampled components compose per variable; sampled diagnostics distinguish budget, support, and representation fallbacks.
+
+- **Sampled-rule verification hardening (2026-10-15).** Every sampled-rule certificate now reproduces the complete
+  returned rule vector and rechecks its gradient samples; exact finite differences are retained, failed sampling grids
+  are discarded, and an over-complex returned scale raises instead of substituting the per-axis product.
+
+- **Exact norm minimum with piecewise scales (2026-10-15).** The exact min(relative, saturated) norm encoding runs on
+  envelope scales, which closes todo P0.10.1 (c). Negative reads of a forward scale take its exact affine form where
+  it has one, which narrows (b) (findings 2026-10-15).
+
+- **Exact irredundant form (2026-10-14).** `Envelope` comparison branches on each group's strict minimiser, its LP is
+  an exact integer matrix-game simplex whose answers are certified (a ray or a Gordan certificate), and reduction
+  inserts groups against the kept irredundant set. A polynomial bound for a fixed number of axes is argued, not proved.
+  The frontier replicas' reductions (up to 103,079,215,104
+  Cartesian choices, refused past 65,536) now finish (findings 2026-10-14 'Normal form without a Cartesian search').
+
+- **Piecewise integration repairs (2026-10-14).** Positivity witnesses track the current returned terms, Muon's
+  rank-capped spectral learning rate cancels the hard-use rank branch, and preregistration explanations match the
+  merged frontier snapshots.
+
+- **Joint-ray router diagnosis (2026-10-14).** Routing tests record the exact Muon/HyperP score-read degeneracy when
+  expert count and width grow together.
+
+- **P0.10.1 piecewise representation (2026-10-12).** `Envelope` represents max-of-min scales and supports exact
+  algebra and comparison. Finite-ray projection checks are sampled regressions, while certified coupled-rule
+  discovery remains open in `todo.md` P0.10.1.
+
+- **P0.10.8 capture structure (2026-10-15).** Normalised residual capture uses the derived learned-step scale and
+  branch-minus-stream law before renormalisation. Joint sign symmetry and a width-uniform lower sample-energy bound
+  preserve a diffuse law; a mean-carrying law remains unknown. Rule-B and depth-support premises remain open.
+
+- **P0.10.3 reductions (2026-10-15).** Feature means and sums use measured fixed-linear-map rules and execute through
+  permuted layouts with either `keepdim` setting; position means accept verified multi-axis layouts, and an unchanged
+  explicit dtype is exact.
+
+- **P0.10.3 unfold (2026-10-15).** `F.unfold`, `nn.Unfold` and `Tensor.unfold` carry runtime extent lineage and tap
+  features; covariance statistics remain open.
+
+- **P0.10.3 sparse embeddings and scalar parameter storage (2026-10-15).** Sparse embedding gradients compare
+  numerically through tracing and reject at EngineOptimizer pending an update rule; scalar gain and lerp parameters
+  retain zero-dimensional or singleton PyTorch storage through execution and parameter groups.
+
+- **P0.11.3 initialized cross-entropy gain lr (2026-10-15).** A small-ball argument gives an $O_p(n^{-1/3})$
+  sign-flip bound and an $O_p(\eta n^{-1/6}\sqrt{\log n})$ effect. Fresh first-step Adam counterfactuals show the
+  hidden, logit, and linearization remainders vanish at their measured finite-width rates, consistent with but not a
+  verification of the proved bound.
+
+- **Depth-tied capture obstruction (2026-10-15).** For every nonzero matrix and nonnegative damping, the executed
+  five-step shared Muon direction descends on the sum of use gradients `-G` and `2G` while ascending at the first;
+  P0.10.8(g)'s graph-to-transport step remains open.
 
 - **P0.10.3 separate attention projections (2026-10-15).** Unequal query/key/value feature widths and the shared
   packed bias's three slices execute exactly in GraphModel at both widths and layouts; primitive run and TP limit
@@ -104,8 +194,6 @@
 - **Optimizer fix round (2026-10-13).** Constant-beta bias correction again matches `1 - beta**t` exactly while
   scheduled betas retain cumulative products; a graft with one undamped component now renders epsilon from its
   damped component's moment scale, while incompatible dampings and undefined zero-direction rescaling reject.
-
-- **P0.10.6 memory-class batch/duration rule (2026-10-12).** Rendered clocks drive transform execution.
 
 - **Lean import memory (2026-10-13).** Replaced the shared Mathlib umbrella with focused per-module imports, including generated claims. Transitive Mathlib closures fell from 8,530 modules at both the median and maximum to 24 at the median and 87 at the maximum across 951 TensorEngine modules.
 
@@ -734,3 +822,5 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   diagnostics. Four corpus models trace; ResNet graph execution still fails at its final matmul.
 
 - **P0.8.1 partial (2026-10-09): rule-model coverage batch.** Modelled depth_push, depth_read and mix, with differential and mutation tests; fixed depth-read's per-use rank resolution.
+
+- **Finite-horizon trained Adam bounds** (2026-10-15): trained-stack matrix and gain paths and trained-attention entry bounds use the finite-horizon Cauchy–Schwarz maximum for `0 ≤ β₁ < 1` and `0 < β₂ < 1`.

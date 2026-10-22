@@ -11,15 +11,7 @@
    * the square programs of `Programs` are block size 1 (`Blocks.square`).
    The moments (NETSOR⊤+) average over the m blocks. No proofs here; the embedding of a block program into the
    square NETSOR⊤+ program of `Programs.GenX` (one square m × m block per pair of channels) is in `Embed.lean`. -/
-import Mathlib.Analysis.Real.Sqrt
-import Mathlib.Probability.Moments.Basic
-import Mathlib.Algebra.BigOperators.Ring.Finset
-import Mathlib.Data.Finset.Basic
-import Mathlib.LinearAlgebra.Matrix.BilinearForm
-import Mathlib.MeasureTheory.Measure.MeasureSpaceDef
 import Mathlib.Probability.Distributions.Gaussian.Real
-import Mathlib.Basic.Real.Basic
-import Mathlib.Tactic.Abel
 import TensorEngine.Ops
 
 open MeasureTheory ProbabilityTheory

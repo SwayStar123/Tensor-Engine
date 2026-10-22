@@ -1,9 +1,6 @@
 /- Non-vacuity witness, part 5: integrability of the witness network's forward values, and the generic Gaussian
    constructor of a layer's base claims. -/
-import Mathlib.MeasureTheory.Integral.Bochner.Basic
-import Mathlib.Probability.Independence.Basic
 import Mathlib.Probability.Moments.Basic
-import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.TrainedRules.AdamMlp
 import TensorEngine.Proofs.TrainedRules.GaussFields
 import TensorEngine.Proofs.TrainedRules.WitnessNet3

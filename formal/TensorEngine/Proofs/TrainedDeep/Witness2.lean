@@ -1,7 +1,6 @@
 /- Non-vacuity witness, part 2: measurability of the witness stack's tensors (as genuinely measurable functions of the
    Gaussian coordinates), the coordinates the stream depends on (never the readout's), the trivial training history is
    Adam's (learning rate 0), and the base hypotheses `PNBase0` for both alphas. -/
-import Mathlib.Probability.Independence.Basic
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.TrainedDeep.Meas
 import TensorEngine.Proofs.TrainedDeep.Witness1
@@ -127,7 +126,7 @@ theorem adamStep_zero {m' nn : ℝ → ℕ} (L : LinLayer Om m' nn) (hG : ∀ N 
 theorem wnet_adam_zero (κ : ℝ → ℝ) (mu : Exp) : PNAdam (wnet κ Hist.zero) A r mu := by
   have up : ∀ e : Exp, Upper A r (fun N => (fun _ : ℝ => (0 : ℝ)) N ^ 2) e := fun e => ⟨0, fun N _ => by simp⟩
   exact ⟨0, 1 / 2, 0, 1, fun _ _ => 0, fun _ _ => 0, fun _ _ => 0, fun _ _ => 0, fun _ => 0, fun _ => 0,
-    fun _ => 0, fun _ => 0, le_rfl, by norm_num, by norm_num, le_rfl, le_rfl, fun s _ _ N => by simp,
+    fun _ => 0, fun _ => 0, le_rfl, by norm_num, by norm_num, by norm_num, le_rfl, le_rfl, fun s _ _ N => by simp,
     adamStep_zero (layE Hist.zero) (fun _ _ _ _ => rfl) (fun _ _ _ _ => rfl) _ _ _ _,
     fun l => adamStep_zero (layA Hist.zero l) (fun _ _ _ _ => rfl) (fun _ _ _ _ => rfl) _ _ _ _,
     fun l => adamStep_zero (layB Hist.zero l) (fun _ _ _ _ => rfl) (fun _ _ _ _ => rfl) _ _ _ _,

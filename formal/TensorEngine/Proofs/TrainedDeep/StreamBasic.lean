@@ -1,7 +1,6 @@
 /- The part of `Proofs/TrainedDeep/Stream.lean` with the lemmas that use neither the proven claims nor the rule
    model. -/
 import Mathlib.Probability.Moments.Basic
-import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.TrainedDeep.BoundsBasic
 
 set_option linter.unusedSimpArgs false

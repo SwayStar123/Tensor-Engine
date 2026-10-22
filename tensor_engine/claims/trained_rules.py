@@ -18,8 +18,7 @@ from __future__ import annotations
 from .core import F, PROBABILITY, Claim  # noqa: F401
 
 AREA = "TrainedRules"
-LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.MeasureTheory.Measure.MeasureSpaceDef",
-                                 "Mathlib.Probability.Independence.Basic", "Mathlib.Probability.HasLaw",
+LEAN_IMPORTS: tuple[str, ...] = (
                                  "Mathlib.Probability.Moments.Basic", "TensorEngine.Proofs.Programs.General.X.MMom",
                                  "TensorEngine.Proofs.RuleCheck.Concrete",
                                  "TensorEngine.Proofs.TrainedRules.SplitBasic",

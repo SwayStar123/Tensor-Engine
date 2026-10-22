@@ -2,7 +2,6 @@
    the driving array with the empirical parameters (`resGen_eq_rowmap`): every width n, every array E, no
    nondegeneracy. -/
 import Mathlib.Probability.Moments.Basic
-import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Programs.General.Answers
 import TensorEngine.Proofs.Programs.General.RowBasic
 import TensorEngine.Proofs.Programs.Kernel

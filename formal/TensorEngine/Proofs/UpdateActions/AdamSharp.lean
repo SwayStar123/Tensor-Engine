@@ -59,6 +59,14 @@ noncomputable def adamW (b : ℝ) (t k : ℕ) : ℝ := (1 - b) * b ^ (t - 1 - k)
 noncomputable def adamCS (b1 b2 : ℝ) (t : ℕ) : ℝ :=
   Real.sqrt (∑ k ∈ Finset.range t, adamW b1 t k ^ 2 / adamW b2 t k)
 
+/-- Maximum of `adamCS` through step `t`. -/
+noncomputable def adamCSMax (b1 b2 : ℝ) (t : ℕ) : ℝ :=
+  ((Finset.range (t + 1)).image (adamCS b1 b2)).max' (by simp)
+
+theorem adamCS_le_adamCSMax {b1 b2 : ℝ} {s t : ℕ} (hst : s ≤ t) :
+    adamCS b1 b2 s ≤ adamCSMax b1 b2 t := by
+  exact Finset.le_max' _ _ (Finset.mem_image.2 ⟨s, Finset.mem_range.2 (Nat.lt_succ_of_le hst), rfl⟩)
+
 /-- **Adam's step is at most `adamCS` at every step count t ≥ 1 and for every gradient sequence** (0 ≤ β₁ < 1,
     0 < β₂ < 1, ε ≥ 0). -/
 theorem abs_adamDir_le_cs {b1 b2 ε : ℝ} (hb1 : 0 ≤ b1) (hb1' : b1 < 1) (hb2 : 0 < b2) (hb2' : b2 < 1) (hε : 0 ≤ ε)

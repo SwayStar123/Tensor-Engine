@@ -4,7 +4,6 @@
    derivative act' and ℓ differentiable with derivative ℓ'. The U-gradient goes through the norm: along the forward
    trajectory the path-gradient `tailG` of `GradTail.lean` is `netDk`/n. -/
 import Mathlib.Analysis.Real.Sqrt
-import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.PreNormLimit.GradTail
 
 open Finset

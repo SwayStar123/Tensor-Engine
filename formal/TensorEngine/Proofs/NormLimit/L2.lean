@@ -4,9 +4,7 @@
    √n: h2 = W l2norm(a)) therefore has exactly the forward h2 of the RMS network (`netH2L_eq`), and its executed backward
    through `Ops.l2normGainVjp` (the gradient at the L2 output is `Ops.linearT 1 W δh2` = √n δx1) is exactly dA
    (`netDAL_eq`): all limit statements of the RMS network hold for it. -/
-import Mathlib.Analysis.Real.Sqrt
 import Mathlib.Probability.Moments.Basic
-import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.NormLimit.NetGrad
 
 open MeasureTheory ProbabilityTheory Finset

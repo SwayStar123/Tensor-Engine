@@ -37,6 +37,22 @@ class Mul(Primitive):
         backward=(claim("MUL_BACKWARD", g=G, other=Input(1)), claim("MUL_BACKWARD", g=G, other=X)))
     claims = rule_set.claims()
 
+    def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
+        """Centre each product VJP exactly to first order: ``d(g b) = dg b + g db``."""
+        grads = rules.backward(op, xs, g, p, factor, a)
+        centered = [{}, {}]
+        for i, other in ((0, 1), (1, 0)):
+            for axis in sym.axes[i]:
+                terms = []
+                part = sym.centered.get(axis)
+                if part is not None:
+                    terms.append(part + xs[other])
+                dev = sym.devs[other].get(axis)
+                if dev is not None:
+                    terms.append(g + dev)
+                centered[i][axis] = mono_max(terms) if terms else None
+        return grads, centered
+
     def homogeneous(self, op):
         return (0, 1)
 

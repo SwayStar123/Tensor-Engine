@@ -48,6 +48,7 @@ class Claim:
     reads an unattained claim supports none (`solve._build`).
     ``regime``: the condition under which the exponent reading describes the executed op; a
     `Stated` assumption shared with the rule and written into the scaling doc comment.
+    ``facts``: named exact consequences that non-exponent rules consume.
     """
     name: str
     used_by: str                                     # where the engine uses it
@@ -58,6 +59,7 @@ class Claim:
     constants: tuple[tuple[str, Fraction], ...] = ()
     unattained: str = ""
     regime: Stated | None = None
+    facts: frozenset[str] = frozenset()
 
     def exponent(self, **inputs: Mono) -> list[Mono]:
         """The output exponent's terms (their max is the exponent) for the given input exponents."""
@@ -68,11 +70,8 @@ class Claim:
         for term in self.terms:
             m = Mono()
             for name, coef in term:
-                # a unit coefficient adds the input as is and a zero one drops it, so inputs that only
-                # support addition (an `Envelope`, a min / max of monomials) pass through such terms
-                if coef == 0:
-                    continue
-                m = m + (inputs[name] if coef == 1 else inputs[name] * coef)
+                if coef:
+                    m = m + inputs[name] * coef
             out.append(m)
         return out
 

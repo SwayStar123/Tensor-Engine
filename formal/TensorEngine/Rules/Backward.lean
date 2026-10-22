@@ -12,7 +12,7 @@ import TensorEngine.Rules.Claims.DeltaRuleBackwardKey
 import TensorEngine.Rules.Claims.DeltaRuleBackwardQuery
 import TensorEngine.Rules.Claims.DeltaRuleBackwardValue
 import TensorEngine.Rules.Claims.DepthmixUniformWeights
-import TensorEngine.Rules.Claims.DoublyStochasticContraction
+import TensorEngine.Rules.Claims.ColumnSubstochasticTransport
 import TensorEngine.Rules.Claims.DropoutForward
 import TensorEngine.Rules.Claims.RouteBackwardValues
 import TensorEngine.Rules.Claims.RouteWeightChange
@@ -81,9 +81,11 @@ def backward (op : OpInfo) (xs : List Exp) (g : Exp) (p : Option ParamScales) (f
     let dWeights ← COEFFICIENT_GRADIENT.exponent [("grad", g), ("count", count),
       ("mean", (← nth xs 1 "xs[1]").add common), ("noise", ← nth xs 1 "xs[1]"),
       ("factor", ← need factor "factor")]
+    -- summed over the target dims: aligned in training, independent terms at init
+    let targets ← alignedGain (op.targets.getD Exp.one) (if training then "aligned" else "independent")
     let dValues ← WEIGHTED_SUM_VJP.exponent [("grad", g), ("weight", ← nth xs 0 "xs[0]"),
       ("factor", ← need factor "factor")]
-    return [Exp.maxList dWeights, Exp.maxList dValues]
+    return [Exp.maxList dWeights, Exp.maxList (dValues.map (·.add targets))]
   if kind == "shortconv" then
     let p ← need p "op.param"
     let taps ← need op.kernel "attrs[kernel].size"
@@ -141,7 +143,7 @@ def backward (op : OpInfo) (xs : List Exp) (g : Exp) (p : Option ParamScales) (f
     let stream ← nth xs 0 "stream"
     let write ← nth xs 2 "write"
     let branch ← nth xs 3 "branch"
-    let dStream ← maxOf (← DOUBLY_STOCHASTIC_CONTRACTION.exponent [("x", g)])
+    let dStream ← maxOf (← COLUMN_SUBSTOCHASTIC_TRANSPORT.exponent [("x", g)])
     let count ← need op.featureSize "attrs[feature_size]"
     let common := (← effectiveCount count (if training then "aligned" else "independent")).neg.smul (1 / 2)
     let dMixing := Exp.maxList (← COEFFICIENT_GRADIENT.exponent [("grad", g), ("count", count),

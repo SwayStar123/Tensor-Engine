@@ -3,7 +3,6 @@
    relu (1-Lipschitz), a matrix with bounded entries (Adam's step and grown part) acting on any vector, and the discrete
    Gronwall inequality in sum form. -/
 import Mathlib.Algebra.Field.GeomSum
-import Mathlib.Algebra.BigOperators.Ring.Finset
 import Mathlib.Algebra.Order.Chebyshev
 import TensorEngine.Ops.Elementwise
 import TensorEngine.OpsReal

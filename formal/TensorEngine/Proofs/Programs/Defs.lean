@@ -5,15 +5,7 @@
    No proofs here; they are in `Proofs/Programs/*.lean` and `Proofs/Programs.lean`.
 
    Width n: every matrix is n × n. The program has M matrices; instruction k uses matrix `mat k`. -/
-import Mathlib.Analysis.Real.Sqrt
-import Mathlib.MeasureTheory.Integral.Bochner.Basic
-import Mathlib.Probability.Moments.Basic
-import Mathlib.Algebra.BigOperators.Ring.Finset
-import Mathlib.Data.Finset.Basic
-import Mathlib.LinearAlgebra.Matrix.BilinearForm
-import Mathlib.MeasureTheory.Measure.MeasureSpaceDef
 import Mathlib.Probability.Distributions.Gaussian.Real
-import Mathlib.Basic.Real.Basic
 import TensorEngine.Ops
 
 open MeasureTheory ProbabilityTheory

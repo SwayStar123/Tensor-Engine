@@ -23,6 +23,8 @@ def aligned(op, w):
 class Gain(Primitive):
     kind = "gain"
     equivariant = True
+    affine = True
+    constant_param = True                   # starts at ones
 
     builders = ("gain",)
 

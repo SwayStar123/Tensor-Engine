@@ -13,7 +13,7 @@ from .core import F, Claim, PROBABILITY, claim_exports
 AREA = "Elementwise"
 # Lean modules the generated statements import: the area's executable ops (`Ops/NormResidual.lean`; exact GELU:
 # `OpsReal/Gelu.lean`)
-LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.MeasureTheory.Integral.Bochner.Basic", "Mathlib.Probability.CDF",
+LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Probability.CDF",
                                  "Mathlib.Probability.Distributions.Gaussian.Real", "TensorEngine.Ops.NormResidual",
                                  "TensorEngine.OpsReal.Gelu")
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")

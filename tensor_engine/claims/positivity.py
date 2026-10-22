@@ -580,20 +580,20 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('concat', 'forward', 'concat_forward', 0, 'x1'): 'lower: concat_forward',
     ('concat', 'delta', 'concat_forward', 0, 'dx0'): 'lower: concat_forward',
     ('concat', 'delta', 'concat_forward', 0, 'dx1'): 'lower: concat_forward',
-    ('concat', 'backward', 'concat_forward', 0, 'in0: g-x1'):
+    ('concat', 'backward', 'concat_forward', 0, 'in0: g+x0-x1'):
         'upper_only: training term (a downstream grown weight adds a part proportional to the activation)',
-    ('concat', 'backward', 'concat_forward', 0, 'in1: g-x0'):
+    ('concat', 'backward', 'concat_forward', 0, 'in1: g-x0+x1'):
         'upper_only: training term (a downstream grown weight adds a part proportional to the activation)',
     ('concat', 'backward', 'reshape_forward', 0, 'in0: g'):
         ("upper_only: a slice of g has g's scale only if g's entries are alike over the parts (at init: g "
          '= W^T delta)'),
-    ('concat', 'backward', 'reshape_forward', 0, 'in0: g-x1'):
+    ('concat', 'backward', 'reshape_forward', 0, 'in0: g+x0-x1'):
         ("upper_only: a slice of g has g's scale only if g's entries are alike over the parts (at init: g "
          '= W^T delta)'),
     ('concat', 'backward', 'reshape_forward', 0, 'in1: g'):
         ("upper_only: a slice of g has g's scale only if g's entries are alike over the parts (at init: g "
          '= W^T delta)'),
-    ('concat', 'backward', 'reshape_forward', 0, 'in1: g-x0'):
+    ('concat', 'backward', 'reshape_forward', 0, 'in1: g-x0+x1'):
         ("upper_only: a slice of g has g's scale only if g's entries are alike over the parts (at init: g "
          '= W^T delta)'),
     # ----- contract -----
@@ -641,9 +641,8 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('dropout', 'delta', 'dropout_noise', 0, 'factor+x0'): 'exact',
     # backward: m g / q, the identity of claims.DROPOUT_FORWARD with g for x, which needs the mask independent of the
     # output gradient: an approximation in a real backward pass (primitives.dropout.MASK_INDEPENDENT_GRADIENT: g = dL/dy
-    # depends on the mask through the downstream computation; exact for a loss linear in y). The rule returns both of
-    # the claim's terms, as a max, for the one input
-    ('dropout', 'backward', 'dropout_forward', 0, 'in0: g'): 'upper_only: ' + _MASK_GRADIENT,
+    # depends on the mask through the downstream computation; exact for a loss linear in y). The rule returns their
+    # maximum for the one input; the factor + g term dominates g on every nonnegative scaling ray
     ('dropout', 'backward', 'dropout_forward', 1, 'in0: factor+g'): 'upper_only: ' + _MASK_GRADIENT,
     # ----- expand -----
     ('expand', 'forward', 'expand_forward', 0, 'x0'): 'exact',
@@ -664,6 +663,16 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('spatial_transform', 'backward', 'passthrough', 0, 'in0: g'):
         ('upper_only: padding/cropping can discard output-gradient energy, and interpolation sums repeated-copy '
          'gradients that can cancel'),
+    # ----- unfold -----
+    ('unfold', 'forward', 'passthrough', 0, 'x0'):
+        ('upper_only: F.unfold padding adds zero entries and a stride or step beyond the window drops inputs, so the '
+         'gathered energy can fall below the input scale; attained for unpadded windows covering every input'),
+    ('unfold', 'delta', 'passthrough', 0, 'dx0'):
+        ('upper_only: padding adds zero change and a stride or step beyond the window drops inputs, so the gathered '
+         'change energy can fall below the input-change scale; attained for unpadded windows covering every input'),
+    ('unfold', 'backward', 'passthrough', 0, 'in0: g'):
+        ('upper_only: the gradient of an input is the sum over the windows copying it, which can cancel, and '
+         'gradients on padded entries or windows of a dropped stride are discarded'),
     # ----- gain -----
     ('gain', 'forward', 'gain_forward', 0, 'sigma+x0'): 'lower: gain_forward',
     ('gain', 'delta', 'gain_delta', 0, 'dx0+sigma'): 'upper_only: ' + _TIES,
@@ -699,9 +708,13 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('lerp', 'backward', 'passthrough', 0, 'in0: g'):
         ('upper_only: to the start, dy (1 - w) ~ g for an O(1) weight bounded away from 1 (|w| <= 1/2 '
          'gives |1 - w| >= 1/2); degenerate at w = 1'),
-    ('lerp', 'param_activation', 'gain_param_gradient', 0, 'x0+x1'):
+    ('lerp', 'param_activation', 'gain_param_gradient', 0, 'x0'):
         'upper_only: dw = dy (b - a): coherent term needs sum_c (b - a)_c not to cancel (assumption)',
-    ('lerp', 'param_activation', 'gain_param_gradient', 1, 'x0+x1'):
+    ('lerp', 'param_activation', 'gain_param_gradient', 0, 'x1'):
+        'upper_only: dw = dy (b - a): coherent term needs sum_c (b - a)_c not to cancel (assumption)',
+    ('lerp', 'param_activation', 'gain_param_gradient', 1, 'x0'):
+        'upper_only: (b - a) cancels for b = a (the reading x = max(a, b) assumes b - a of that scale)',
+    ('lerp', 'param_activation', 'gain_param_gradient', 1, 'x1'):
         'upper_only: (b - a) cancels for b = a (the reading x = max(a, b) assumes b - a of that scale)',
     # ----- linear -----
     ('linear', 'forward', 'aligned_update_action', 0, 'factor+gain+grown+x0'):
@@ -886,6 +899,14 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('position_mean', 'forward', 'passthrough', 0, 'x0'): 'exact',
     ('position_mean', 'delta', 'passthrough', 0, 'dx0'): 'exact',
     ('position_mean', 'backward', 'passthrough', 0, 'in0: g'): 'exact',
+    # ----- feature reduce -----
+    # forward: a fixed sum of n coordinates; under the stated pairwise-uncorrelated coordinates E[S^2] = n x^2 factor^2,
+    # attained (both terms of the sum model have size sqrt(n))
+    ('feature_reduce', 'forward', 'equicorrelated_sum', 0, 'factor+gain+x0'): 'exact',
+    ('feature_reduce', 'forward', 'equicorrelated_sum', 1, 'factor+gain+x0'): 'exact',
+    ('feature_reduce', 'delta', 'equicorrelated_sum', 0, 'dx0+factor+gain'):
+        'upper_only: the coherent count n rests on trained changes aligning across the reduced coordinates',
+    ('feature_reduce', 'backward', 'passthrough', 0, 'in0: factor+g'): 'exact',
     # ----- residual -----
     ('residual', 'forward', 'normalized_residual_forward', 0, '1'):
         ('upper_only: ms(out) = ms(h)/(ms(h) + eps) needs ms(h) >= eps: h = (1 - c) x + c b is orthogonal '
@@ -919,10 +940,8 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
         ("upper_only: through the stream's RMS norm (radial cancellation in training; exact factor at init"
          ' up to 1 - 1/n as in rms_norm_backward_lower_init)'),
     ('residual', 'backward', 'residual_backward', 0, 'in1: factor+g'): 'exact',
-    ('residual', 'param_activation', 'gain_param_gradient', 0, 'factor+x0+x1'):
-        ('upper_only: the residual factor multiplies the gradient exactly; the coherent term needs '
-         'sum_c (branch - stream)_c not to cancel (assumption)'),
-    ('residual', 'param_activation', 'gain_param_gradient', 1, 'factor+x0+x1'): 'exact',
+    ('residual', 'param_activation', 'passthrough', 0, 'factor+x0'): 'exact',
+    ('residual', 'param_activation', 'passthrough', 0, 'factor+x1'): 'exact',
     # ----- rope -----
     ('rope', 'forward', 'rope_rotation', 0, 'x0'): 'exact',
     ('rope', 'delta', 'rope_rotation', 0, 'dx0'): 'exact',
@@ -947,6 +966,10 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('stream', 'forward', 'passthrough', 0, 'x0'): 'exact',
     ('stream', 'delta', 'passthrough', 0, 'dx0'): 'exact',
     ('stream', 'backward', 'passthrough', 0, 'in0: g'): 'exact',
+    # ----- zero -----
+    ('zero', 'forward', 'passthrough', 0, 'x0'):
+        ("upper_only: the output is exactly zero, so the source's exponent is a finite upper bound that is never "
+         "attained (exponents hold no additive zero)"),
 }
 
 ATTAIN_KINDS = ("exact", "lower", "upper_only")

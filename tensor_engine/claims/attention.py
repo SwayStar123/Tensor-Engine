@@ -12,8 +12,7 @@ from .core import F, Claim, PROBABILITY, claim_exports
 AREA = "Attention"
 # Lean modules the generated statements import: the area's executable ops (`Ops/Attention.lean`) and the
 # shared bridge to ℝ (`OpsReal.lean`)
-LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Algebra.BigOperators.Ring.Finset",
-                                 "Mathlib.MeasureTheory.Integral.Bochner.Basic", "Mathlib.Probability.Moments.Basic",
+LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Probability.Moments.Basic",
                                  "TensorEngine.Ops.Attention", "TensorEngine.OpsReal")
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 

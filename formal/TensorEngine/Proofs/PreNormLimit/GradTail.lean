@@ -7,7 +7,6 @@
    Jacobian along a path is `NormNet.hasDerivAt_rmsGain_path`.) Along the forward trajectory tailG k (x_(L-k)) = δ_(L-k)/n
    (`Grad.lean`). All results need 0 < ε (so ms + ε > 0). -/
 import Mathlib.Analysis.Real.Sqrt
-import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.NormLimit.NetGrad
 import TensorEngine.Proofs.PreNormLimit.Net
 

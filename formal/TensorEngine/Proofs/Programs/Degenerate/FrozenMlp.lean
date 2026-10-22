@@ -4,7 +4,6 @@
    master theorem holds with no nondegeneracy or rank hypothesis (`mlp_step_limit_free`, `mlpT_limit_free`), for
    test functions of degree 1 and every moment (the outputs along training). -/
 import Mathlib.Probability.Moments.Basic
-import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Programs.Degenerate.FrozenStab
 import TensorEngine.Proofs.Programs.General.X.MlpTDefs
 

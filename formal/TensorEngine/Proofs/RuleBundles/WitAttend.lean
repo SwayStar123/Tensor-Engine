@@ -12,9 +12,7 @@
    ρ⁺ = 0, the product bounds) is satisfiable on a growing ray. It does NOT show that a trained network meets the
    independence hypotheses; the weights are deterministic, so only the structural consistency of the hypotheses is
    witnessed (the Monte Carlo test checks random weights). -/
-import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
-import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.RuleBundles.Real
 import TensorEngine.Proofs.RuleCheck.Witness
 

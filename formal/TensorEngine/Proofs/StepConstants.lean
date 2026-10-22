@@ -6,7 +6,6 @@
    `AdamPositions` model with the roles of positions and logits exchanged, the norm mean), `Softmax` (the softmax backward
    map's second moment), `Chi` (the lower side of the norm mean), `Coherent` (the coherent energy of a step's change of a logit, and the Jacobian covariance), `Wishart` (the second
    moments of a Gaussian map composed after a fixed Jacobian, through the fourth-moment identity of Gaussian coordinates). The numeric enclosure of Muon's p^5(1) is proved here by exact rational arithmetic. -/
-import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Generated.StepConstants
 import TensorEngine.Proofs.StepConstants.ChiMean

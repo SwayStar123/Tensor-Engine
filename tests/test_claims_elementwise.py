@@ -65,11 +65,14 @@ class _Ctx:
     def factor(self, op):
         return self._factor
 
-    def exact(self, op, x):
-        return x
+    def saturate(self, op, x, cap):
+        return x.min(cap)
 
     def require_le(self, expr, bound, why):
         self.required.append((expr, bound))
+
+    def regime(self, *args):
+        pass
 
     def emit(self, *args):
         pass

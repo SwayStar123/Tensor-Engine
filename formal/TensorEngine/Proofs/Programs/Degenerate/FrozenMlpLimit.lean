@@ -4,9 +4,7 @@
    (act ≢ 0, act' ≢ 0, ℓ'(0) ≠ 0; act injective and bounded, act' never 0 and not constant, ℓ' never 0, η ≠ 0), and
    act' bounded is added (needed for the stability of the backward inputs ℓ'(f) v act'(h2)); the conclusion is for
    test functions of degree 1 (pseudo-Lipschitz with p = 1) and every moment. -/
-import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
-import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Programs.Degenerate.Frozen
 import TensorEngine.Proofs.Programs.Degenerate.FrozenMlp
 import TensorEngine.Proofs.Programs.General.X.MlpTExec

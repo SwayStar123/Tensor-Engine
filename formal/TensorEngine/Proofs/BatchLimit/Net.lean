@@ -6,7 +6,6 @@
    ∂L/∂U_ij = δx1_i act'(h1_i) x_j / n with δh2 = ℓ'(f) v act'(h2), δx1 = `Ops.linearT (1/√n) W δh2`. One batch SGD
    step: learning rate η n on every weight, gradient = (1/B) Σ_(b<B) of the per-example gradients. -/
 import Mathlib.Analysis.Real.Sqrt
-import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.BatchLimit.Defs
 import TensorEngine.Proofs.Programs.General.X.MDefs
 

@@ -1,9 +1,7 @@
 /- Repeated inputs, tanh with the logistic loss: a batch in which every distinct sample is repeated m times trains exactly
    like the batch of the distinct samples (`Dedup`, with B'/B · m = 1 the aggregated loss derivative is the sample's own),
    so the infinite-width limit of `adam_batch_tanh_gram` holds for it although its input Gram matrix is singular. -/
-import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
-import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.AdamBatch.Dedup
 import TensorEngine.Proofs.AdamBatch.GramThm
 import TensorEngine.Proofs.AdamBatch.Limit

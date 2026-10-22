@@ -13,6 +13,7 @@ from .base import ALL, POSITION, SHIFTS, Primitive, passes
 class Bias(Primitive):
     kind = "bias"
     equivariant = True
+    affine = True
 
     builders = ("bias",)
 

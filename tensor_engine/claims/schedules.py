@@ -22,8 +22,7 @@ from __future__ import annotations
 from .core import F, Claim, PROBABILITY, claim_exports
 
 AREA = "Schedules"
-LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.MeasureTheory.Constructions.BorelSpace.Metric",
-                                 "Mathlib.MeasureTheory.Measure.MeasureSpaceDef",
+LEAN_IMPORTS: tuple[str, ...] = (
                                  "Mathlib.Probability.Distributions.Gaussian.Real")
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 
@@ -67,133 +66,98 @@ SDE_GRADIENT_NOISE = Claim(
 """,
 )
 
-SDE_NORMALISER = Claim(
-    name="sde_normaliser",
-    used_by=("sde.schedule (s = noise * (1 - e): the optimizer's normaliser, update = g / s = g^e, where e is "
-             "the update's degree in the gradient, `Optimizer.noise_powers`)"),
-    statement=("An update of degree e in the gradient size g, update = g^e, is the gradient g divided by the "
-               "normaliser s = g / g^e = g^(1 - e): g / (g^1 (g^e)^-1) = g^e (SGD e = 1: s = 1; Adam / sign / "
-               "Muon e = 0: s = g; Shampoo^2 e = -1: s = g^2). Exponent reading: with g ~ N^gradient and "
-               "g^e ~ N^update_gain (= e * gradient), s ~ N^(gradient - update_gain)."),
-    terms=((("gradient", F(1)), ("update_gain", F(-1))),),
+SDE_MOMENT_CANDIDATE = Claim(
+    name="sde_moment_candidate",
+    used_by="sde.TrainingScale.moments (noise candidate = sigma / sqrt(axis size))",
+    statement=("Averaging independent, identically scaled centred noise over n observations divides its root "
+               "second moment by sqrt(n). Exponent reading: candidate = source - axis / 2. The independence "
+               "premise is the one stated by sde_gradient_noise; this claim records the arithmetic used for "
+               "both the duration-averaged first moment and batch-averaged root second moment."),
+    terms=((("source", F(1)), ("axis", F(-1, 2))),),
     lean_identity="""
-∀ (g e : ℝ), 0 < g → g / (g ^ {c0_gradient} * (g ^ e) ^ {c0_update_gain}) = g ^ e
+∀ (s n : ℝ), 0 ≤ s → 0 < n → Real.sqrt (s ^ 2 / n) = s / Real.sqrt n
 """,
     lean_scaling="""
-∀ (N γ u : ℝ), 0 < N → N ^ γ / N ^ u = N ^ ({c0_gradient} * γ + {c0_update_gain} * u)
+∀ (N s n : ℝ), 0 < N → N ^ s / Real.sqrt (N ^ n) = N ^ ({c0_source} * s + {c0_axis} * n)
 """,
 )
 
-SDE_LEARNING_RATE = Claim(
-    name="sde_learning_rate",
-    used_by="sde.schedule (lr = -steps/2 - sigma + s: eta = K^-1/2 sigma^-1 s keeps K tau fixed)",
-    statement=("Iso-horizon principle, noise regime (exact): a step of learning rate eta and gradient noise "
-               "scale sigma, normalised by s, injects variance tau = (eta sigma / s)^2 (sde_injected_variance). "
-               "For K steps, positive eta, sigma, s: the total injected variance K tau equals 1 (the base "
-               "run's, after normalising to ratios against it) iff eta = K^-1/2 sigma^-1 s. Exponent "
-               "reading: lr = -(1/2) steps - sigma + s (any exponents steps, sigma, normaliser: K tau = "
-               "N^0). Assumptions of the principle (not of the algebra): the noise is the only thing that "
-               "matters over the horizon and every step's noise is injected incoherently."),
-    terms=((("steps", F(-1, 2)), ("sigma", F(-1)), ("normaliser", F(1))),),
+SDE_TRANSFORM_RESPONSE = Claim(
+    name="sde_transform_response",
+    used_by="sde.schedule (u = p_a a + p_b b and co-scaled damping = q_a a + q_b b)",
+    statement=("A transform's declared homogeneity is evaluated by adding its already-multiplied first- and "
+               "second-moment contributions. Exponent reading: response = first_contribution + "
+               "second_contribution. Passing the products as inputs keeps this claim linear in exponents."),
+    terms=((("first_contribution", F(1)), ("second_contribution", F(1))),),
     lean_identity="""
-∀ (K σ s η : ℝ), 0 < K → 0 < σ → 0 < s → 0 < η →
-  (K * (η * σ / s) ^ 2 = 1 ↔ η = K ^ {c0_steps} * σ ^ {c0_sigma} * s ^ {c0_normaliser})
+∀ (x y : ℝ), Real.exp (x + y) = Real.exp x * Real.exp y
 """,
     lean_scaling="""
-∀ (N k σe se : ℝ), 0 < N →
-  N ^ k * (N ^ ({c0_steps} * k + {c0_sigma} * σe + {c0_normaliser} * se) * N ^ σe / N ^ se) ^ 2 = 1
+∀ (N x y : ℝ), 0 < N → N ^ x * N ^ y = N ^ ({c0_first_contribution} * x + {c0_second_contribution} * y)
 """,
 )
 
-SDE_INJECTED_VARIANCE = Claim(
-    name="sde_injected_variance",
-    used_by="sde.schedule (tau = 2 (lr + sigma - s): the variance injected per step, which sets SDE time)",
-    statement=("A step's noise part is eta sigma / s times a unit-variance xi. For K steps with independent, "
-               "mean-zero, unit-second-moment xi_k (each in L^2) the total injected variance is exactly "
-               "K (eta sigma / s)^2 = K tau. Exponent reading: tau = (eta sigma / s)^2 = "
-               "N^(2 lr + 2 sigma - 2 normaliser)."),
-    terms=((("lr", F(2)), ("sigma", F(2)), ("normaliser", F(-2))),),
-    lean_identity=PROBABILITY + """
-  (n : ℕ) (η σ s : ℝ) (ξ : Fin n → Ω → ℝ),
-  (∀ k, MemLp (ξ k) 2) →
-  iIndepFun ξ →
-  (∀ k, ∫ ω, ξ k ω = 0) →
-  (∀ k, ∫ ω, (ξ k ω) ^ 2 = 1) →
-  ∫ ω, (∑ k, (η * σ / s) * ξ k ω) ^ 2 = n * (η * σ / s) ^ 2
+SDE_FIXED_MEAN_RESPONSE = Claim(
+    name="sde_fixed_mean_response",
+    used_by="sde.schedule (m = A + (q - 1) b for a centred fixed-memory response)",
+    statement=("Algebra of the stated centred linear-response law supplies the stationary mean-response exponent by adding the "
+               "mean-gradient exponent A to the already-multiplied correction (q - 1)b. Exponent reading: "
+               "m = mean_gradient + response_adjustment."),
+    terms=((("mean_gradient", F(1)), ("response_adjustment", F(1))),),
+    lean_identity="""
+∀ (A b q : ℝ), A + (q - 1) * b = A + q * b - b
 """,
     lean_scaling="""
-∀ (N a b c : ℝ), 0 < N →
-  (N ^ a * N ^ b / N ^ c) ^ 2 = N ^ ({c0_lr} * a + {c0_sigma} * b + {c0_normaliser} * c)
+∀ (N A r : ℝ), 0 < N → N ^ A * N ^ r = N ^ ({c0_mean_gradient} * A + {c0_response_adjustment} * r)
 """,
 )
 
-SDE_EPS = Claim(
-    name="sde_eps",
-    used_by=("sde.schedule (eps = noise * p: the damping eps keeps a fixed ratio to the quantity it is added "
-             "to, ~ g^p, p from `Optimizer.noise_powers`)"),
-    statement=("Definition of the damping rule: eps = r q with q the damped quantity (Adam's sqrt(v) ~ sigma, "
-               "p = 1; Adafactor / Shampoo eigenvalues ~ sigma^2, p = 2) and r the fixed ratio, so eps / q = "
-               "r. This identity is definitional; the content is the value of p, which comes from the "
-               "optimizer calculus claims (e.g. `adam_damping`). Exponent reading: q = sigma^p ~ "
-               "N^(sigma p), with the product p * (gradient exponent) passed as the input ``damped``."),
-    terms=((("damped", F(1)),),),
+SDE_FIXED_INTEGRATED_COVARIANCE = Claim(
+    name="sde_fixed_integrated_covariance",
+    used_by="sde.schedule (Gamma = 2 q b for a centred fixed-memory response)",
+    statement=("Algebra of the stated centred response law supplies integrated-covariance exponent Gamma = 2 q b. The product "
+               "q b is passed as degree_root so the exponent reading remains linear."),
+    terms=((("degree_root", F(2)),),),
     lean_identity="""
-∀ (r σ p : ℝ), 0 < σ → r * σ ^ p / σ ^ p = r
+∀ (q b : ℝ), 2 * (q * b) = q * b + q * b
 """,
     lean_scaling="""
-∀ (N σe p : ℝ), 0 < N → (N ^ σe) ^ p = N ^ ({c0_damped} * (σe * p))
+∀ (N x : ℝ), 0 < N → (N ^ x) ^ 2 = N ^ ({c0_degree_root} * x)
 """,
 )
 
-SDE_WEIGHT_DECAY = Claim(
-    name="sde_weight_decay",
-    used_by=("sde.schedule (weight_decay = tau - lr: PyTorch-coupled decay, step -eta * lambda * theta, "
-             "fixed per unit SDE time)"),
-    statement=("Coupled weight decay shrinks theta by eta lambda per step; per unit SDE time (per unit tau) "
-               "that is eta lambda / tau. Holding it fixed (equal to 1 in ratios against the base run) gives "
-               "lambda = tau / eta. Exponent reading: wd = tau - lr. Definitional given the principle."),
-    terms=((("tau", F(1)), ("lr", F(-1))),),
+SDE_FIXED_MATCHING = Claim(
+    name="sde_fixed_matching",
+    used_by="sde.schedule (the fixed-memory matching condition 2 m - Gamma = h)",
+    statement=("Algebra of the stated fixed-memory matching condition compares twice the "
+               "stationary mean-response exponent minus the integrated-covariance exponent equals the "
+               "horizon exponent h. Exponent reading computes its left side."),
+    terms=((("mean_response", F(2)), ("integrated_covariance", F(-1))),),
     lean_identity="""
-∀ (τ η : ℝ), 0 < τ → 0 < η → η * (τ ^ {c0_tau} * η ^ {c0_lr}) / τ = 1
+∀ (m Gamma h : ℝ), 2 * m - Gamma = h ↔ 2 * m = h + Gamma
 """,
     lean_scaling="""
-∀ (N t l : ℝ), 0 < N → N ^ l * N ^ ({c0_tau} * t + {c0_lr} * l) / N ^ t = 1
+∀ (N m g : ℝ), 0 < N → (N ^ m) ^ 2 / N ^ g = N ^ ({c0_mean_response} * m + {c0_integrated_covariance} * g)
 """,
 )
 
-SDE_WEIGHT_DECAY_DECOUPLED = Claim(
-    name="sde_weight_decay_decoupled",
-    used_by=("sde.schedule (weight_decay_decoupled = tau: original AdamW / AdamLH, step -lambda * theta, "
-             "fixed per unit SDE time)"),
-    statement=("Decoupled weight decay shrinks theta by lambda per step; per unit SDE time that is "
-               "lambda / tau. Held fixed (1 in ratios): lambda = tau. Exponent reading: wd = tau. "
-               "Definitional given the principle."),
-    terms=((("tau", F(1)),),),
+SDE_HORIZON_RESPONSE = Claim(
+    name="sde_horizon_response",
+    used_by="sde.schedule (eta exponent = h - response)",
+    statement=("The learning rate cancels the transform-response scale while retaining the per-step horizon "
+               "h, hence lr = horizon - response. The exact identity is the AdamW change of variables: with "
+               "eta = c h b/a, eps = e b, lambda = l a/b, M = m/a and V = v/b^2, its executed decoupled-decay "
+               "step is -c h rho [(M/gamma1)/(sqrt(V/gamma2)+e) + l theta]."),
+    terms=((("horizon", F(1)), ("response", F(-1))),),
     lean_identity="""
-∀ (τ : ℝ), 0 < τ → τ ^ {c0_tau} / τ = 1
+∀ (a b c h e l rho M V gamma1 gamma2 theta : ℝ),
+  0 < a → 0 < b → 0 < gamma1 → 0 < gamma2 → 0 ≤ V →
+  -(c * h * b / a) * rho *
+      (((a * M / gamma1) / (Real.sqrt (b ^ 2 * V / gamma2) + e * b)) + (l * a / b) * theta) =
+    -c * h * rho * (((M / gamma1) / (Real.sqrt (V / gamma2) + e)) + l * theta)
 """,
     lean_scaling="""
-∀ (N t : ℝ), 0 < N → N ^ ({c0_tau} * t) / N ^ t = 1
-""",
-)
-
-SDE_EMA_COMPLEMENT = Claim(
-    name="sde_ema_complement",
-    used_by=("sde.schedule (one_minus_beta = tau: an EMA's horizon 1 / (1 - beta) steps spans a fixed SDE "
-             "time)"),
-    statement=("An EMA with coefficient beta in [0, 1) weights the k-th most recent value by (1 - beta) "
-               "beta^k: the weights sum to 1 and the mean age is beta / (1 - beta) = 1 / (1 - beta) - 1 steps "
-               "(exact; the horizon in steps is 1 / (1 - beta) up to the O(1) offset). The horizon in SDE "
-               "time is tau / (1 - beta); fixing it (to 1 in ratios) gives 1 - beta = tau. Exponent reading: "
-               "1 - beta = N^(tau)."),
-    terms=((("tau", F(1)),),),
-    lean_identity="""
-∀ (β : ℝ), 0 ≤ β → β < 1 →
-  HasSum (fun k : ℕ => (1 - β) * β ^ k) 1 ∧
-  HasSum (fun k : ℕ => (k : ℝ) * ((1 - β) * β ^ k)) (β / (1 - β))
-""",
-    lean_scaling="""
-∀ (N t : ℝ), 0 < N → (N ^ ({c0_tau} * t))⁻¹ * N ^ t = 1
+∀ (N h r : ℝ), 0 < N → N ^ h / N ^ r = N ^ ({c0_horizon} * h + {c0_response} * r)
 """,
 )
 
@@ -201,11 +165,8 @@ ANYTIME_RULE = Claim(
     name="anytime_rule",
     used_by=("sde.anytime (factor = (t / t0)^p with p the rule's tokens exponent: a run stopped at t uses "
              "the hyperparameters of a planned run of length t, anchored at the value h(t0))"),
-    statement=("The anytime rendering is exactly the planned-length power law h(D) = h* D^p evaluated at "
-               "D = t and anchored at t0: h(t) = h(t0) (t / t0)^p = (h(t0) t0^-p) t^p. Exponent reading: the "
-               "multiplier of a rule whose tokens exponent is p is (t / t0)^(1 * p). This is a rendering "
-               "choice (adiabatic: the iterate relaxes much faster than the schedule changes), not a "
-               "derivation; optimal short-horizon schedules are not prefixes of longer ones."),
+    statement=("Anchored rendering: h(t)=h(t0)(t/t0)^p, where p is the rule's tokens exponent; this assumes "
+               "adiabatic tracking and is not an optimal-prefix claim."),
     terms=((("tokens", F(1)),),),
     lean_identity="""
 ∀ (h0 t0 t p : ℝ), 0 < t0 → 0 < t → h0 * (t / t0) ^ p = (h0 * t0 ^ (-p)) * t ^ p
@@ -217,11 +178,9 @@ ANYTIME_RULE = Claim(
 
 ANYTIME_INJECTED_NOISE = Claim(
     name="anytime_injected_noise",
-    used_by=("sde.anytime (audit item 8: the anytime rendering is NOT the iso-horizon invariant; under "
-             "lr ~ t^-1/2 the total injected noise grows like log(t / t0))"),
-    statement=("With the anytime learning rate eta_s = eta0 (s / t0)^k, k = the learning rate's tokens "
-               "exponent (= the 'steps' coefficient of `sde_learning_rate` = -1/2, for every update degree e "
-               "in the noise regime), the injected variance per step is eta_s^2 = eta0^2 t0 / s and, for "
+    used_by=("the weak-force lr tokens exponent -1/2 case of sde.anytime only"),
+    statement=("In the weak-force case only, with anytime learning rate eta_s = eta0 (s / t0)^(-1/2), "
+               "the injected variance per step is eta_s^2 = eta0^2 t0 / s and, for "
                "natural 1 <= t0 <= T: eta0^2 t0 log((T + 1) / t0) <= sum_{s = t0..T} eta_s^2 <= "
                "eta0^2 (1 + t0 log(T / t0)) (exact inequalities from log(1 + 1/s) <= 1/s <= log(s / (s - 1))). "
                "So the sum grows without bound like log(T / t0); at the planned-length iso-horizon rule it "
@@ -229,7 +188,7 @@ ANYTIME_INJECTED_NOISE = Claim(
                "borderline between a power law and a logarithm). Units: steps and tokens differ by the "
                "constant factor B, absorbed in t0, T (both measured in steps here)."),
     terms=((("lr", F(2)),),),
-    constants=(("lr_tokens", SDE_LEARNING_RATE.coef(0, "steps")),),
+    constants=(("lr_tokens", F(-1, 2)),),
     lean_identity="""
 ∀ (η0 : ℝ) (t0 T : ℕ), 0 < η0 → 1 ≤ t0 → t0 ≤ T →
   η0 ^ 2 * t0 * Real.log (((T : ℝ) + 1) / t0)
@@ -632,8 +591,9 @@ SPHERE_WALK_COSINE = Claim(
 )
 
 CLAIMS: tuple[Claim, ...] = (
-    SDE_STEPS, SDE_GRADIENT_NOISE, SDE_NORMALISER, SDE_LEARNING_RATE, SDE_INJECTED_VARIANCE, SDE_EPS,
-    SDE_WEIGHT_DECAY, SDE_WEIGHT_DECAY_DECOUPLED, SDE_EMA_COMPLEMENT, ANYTIME_RULE, ANYTIME_INJECTED_NOISE,
+    SDE_STEPS, SDE_GRADIENT_NOISE, SDE_MOMENT_CANDIDATE, SDE_TRANSFORM_RESPONSE,
+    SDE_FIXED_MEAN_RESPONSE, SDE_FIXED_INTEGRATED_COVARIANCE, SDE_FIXED_MATCHING,
+    SDE_HORIZON_RESPONSE, ANYTIME_RULE, ANYTIME_INJECTED_NOISE,
     GRADIENT_NOISE_SCALE, WEIGHT_DECAY_EQUILIBRIUM, MOMENTUM_WALK_VARIANCE, MOMENTUM_WALK_EMA_COVARIANCE, POLYNOMIAL_AVERAGE_WEIGHTS,
     POLYNOMIAL_AVERAGE_POWER_LAW, CONFINEMENT_NULL_SPREAD, SPHERE_WALK_COSINE,
 )

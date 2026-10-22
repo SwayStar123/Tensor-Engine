@@ -1,6 +1,4 @@
 /- The part of `Proofs/RuleCheck/Link7.lean` with the results that use proven claims. -/
-import Mathlib.MeasureTheory.Integral.Bochner.Basic
-import Mathlib.Probability.Independence.Basic
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.RuleCheck.Link4Claims
 import TensorEngine.Proofs.RuleCheck.Link7

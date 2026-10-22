@@ -43,9 +43,7 @@ from __future__ import annotations
 from .core import F, Claim, PROBABILITY, claim_exports
 
 AREA = "Recurrence"
-LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Algebra.BigOperators.Ring.Finset", "Mathlib.Analysis.Calculus.Deriv.Basic",
-                                 "Mathlib.MeasureTheory.Integral.Bochner.Basic",
-                                 "Mathlib.Probability.Independence.Basic", "Mathlib.Probability.Moments.Basic")
+LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Analysis.Calculus.Deriv.Basic", "Mathlib.Probability.Moments.Basic")
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 
 # the scan's step on one value column, x -> alpha (.) x - e beta k (k . (alpha (.) x)), written out in the statements
@@ -440,16 +438,10 @@ ATTAINS_ENTRIES: dict = {
         _DECAY_GATE_CHANGE,
     ('act', 'forward', 'bounded_decay_forward', 0, 'bounded_decay: 1'):
         'lower: bounded_decay_forward',
-    ('delta_rule', 'backward', 'delta_rule_backward_beta', 0, 'in3: g+gain+gain+x0+x1+x2'):
-        'upper_only: ' + _WRITE_PATH + '; ' + _CONTRACTED,
     ('delta_rule', 'backward', 'delta_rule_backward_beta', 1, 'in3: g+2*gain+gain+x0+3*x1+x2+x3'):
         'upper_only: ' + _ERASURE,
-    ('delta_rule', 'backward', 'delta_rule_backward_decay', 0, 'in4: g+gain+x0+x1+x2+x3'):
-        'upper_only: ' + _STATE_READ,
     ('delta_rule', 'backward', 'delta_rule_backward_decay', 1, 'in4: g+gain+gain+x0+3*x1+x2+2*x3'):
         'upper_only: ' + _ERASURE,
-    ('delta_rule', 'backward', 'delta_rule_backward_key', 0, 'in1: g+gain+x0+x2+x3'):
-        'upper_only: ' + _WRITE_PATH + '; ' + _CONTRACTED,
     ('delta_rule', 'backward', 'delta_rule_backward_key', 1, 'in1: g+gain+gain+x0+2*x1+x2+2*x3'):
         'upper_only: ' + _ERASURE,
     ('delta_rule', 'backward', 'delta_rule_backward_query', 0, 'in0: g+gain+x1+x2+x3'):
@@ -460,34 +452,22 @@ ATTAINS_ENTRIES: dict = {
         'upper_only: ' + _TRAINING_SUMS,
     ('delta_rule', 'backward', 'equicorrelated_sum', 0, 'in1: g+gain+gain+x0+2*x1+x2+2*x3'):
         'upper_only: ' + _TRAINING_SUMS,
-    ('delta_rule', 'backward', 'equicorrelated_sum', 0, 'in1: g+gain+x0+x2+x3'):
-        'upper_only: ' + _TRAINING_SUMS,
     ('delta_rule', 'backward', 'equicorrelated_sum', 0, 'in2: g+gain+x0+x1+x3'):
         'upper_only: ' + _TRAINING_SUMS,
     ('delta_rule', 'backward', 'equicorrelated_sum', 0, 'in3: g+2*gain+gain+x0+3*x1+x2+x3'):
         'upper_only: ' + _TRAINING_SUMS,
-    ('delta_rule', 'backward', 'equicorrelated_sum', 0, 'in3: g+gain+gain+x0+x1+x2'):
-        'upper_only: ' + _TRAINING_SUMS,
     ('delta_rule', 'backward', 'equicorrelated_sum', 0, 'in4: g+gain+gain+x0+3*x1+x2+2*x3'):
-        'upper_only: ' + _TRAINING_SUMS,
-    ('delta_rule', 'backward', 'equicorrelated_sum', 0, 'in4: g+gain+x0+x1+x2+x3'):
         'upper_only: ' + _TRAINING_SUMS,
     ('delta_rule', 'backward', 'equicorrelated_sum', 1, 'in0: g+gain+x1+x2+x3'):
         'exact',
     ('delta_rule', 'backward', 'equicorrelated_sum', 1, 'in1: g+gain+gain+x0+2*x1+x2+2*x3'):
         'upper_only: ' + _ERASURE,
-    ('delta_rule', 'backward', 'equicorrelated_sum', 1, 'in1: g+gain+x0+x2+x3'):
-        'exact',
     ('delta_rule', 'backward', 'equicorrelated_sum', 1, 'in2: g+gain+x0+x1+x3'):
         'exact',
     ('delta_rule', 'backward', 'equicorrelated_sum', 1, 'in3: g+2*gain+gain+x0+3*x1+x2+x3'):
         'upper_only: ' + _ERASURE,
-    ('delta_rule', 'backward', 'equicorrelated_sum', 1, 'in3: g+gain+gain+x0+x1+x2'):
-        'exact',
     ('delta_rule', 'backward', 'equicorrelated_sum', 1, 'in4: g+gain+gain+x0+3*x1+x2+2*x3'):
         'upper_only: ' + _ERASURE,
-    ('delta_rule', 'backward', 'equicorrelated_sum', 1, 'in4: g+gain+x0+x1+x2+x3'):
-        'exact',
     ('delta_rule', 'delta', 'delta_rule_unroll', 0, 'dx0+gain+x1+x2+x3'):
         'upper_only: ' + _FIRST_ORDER + '; ' + _ALIGNED,
     ('delta_rule', 'delta', 'delta_rule_unroll', 0, 'dx1+gain+x0+x2+x3'):

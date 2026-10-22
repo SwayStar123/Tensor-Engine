@@ -23,12 +23,14 @@ from tensor_engine.claims import (ADD_FORWARD, ATTEND_MEAN_PLUS_NOISE, CLAIMS, C
                                   L2_NORM_OUTPUT, LERP_FORWARD, MUL_FORWARD, RMS_NORM_BACKWARD, RMS_NORM_OUTPUT,
                                   SOFTMAX_DERIVATIVE, SOFTMAX_UNIFORM_INIT, positivity)
 from tensor_engine.claims.core import Claim
+from tensor_engine.exponents import Envelope
 from tensor_engine.claims.positivity import (ATTAIN_KINDS, ATTAINS, ATTEND_NOISE_LOWER, CONTRACT_SELF_LOWER,
                                              L2_NORM_BACKWARD_LOWER_INIT, L2_NORM_OUTPUT_LOWER, LERP_LOWER,
                                              MUL_LOWER_GLU, NONCANCEL_CORRELATED, OFFSET_LOWER,
                                              RMS_NORM_BACKWARD_LOWER_INIT, RMS_NORM_OUTPUT_LOWER,
                                              SOFTMAX_BACKWARD_LOWER_INIT, SOFTMAX_SPREAD_LOWER, attains)
 from tensor_engine.graph import total_size
+from tensor_engine.primitives.hyper_residual import conformance_graph as hyper_residual_graph
 from tensor_engine.model_zoo import models as M
 from tests.patching import patch_everywhere
 
@@ -71,10 +73,13 @@ class _Ctx:
     def factor(self, op):
         return Mono()
 
-    def exact(self, op, x):
-        return x
+    def saturate(self, op, x, cap):
+        return x.min(cap)
 
     def require_le(self, *args):
+        pass
+
+    def regime(self, *args):
         pass
 
     def emit(self, *args):
@@ -212,6 +217,8 @@ def _instrument():
     def mono_max(self, other):
         out = orig_max(self, other)
         if not rec.depth and any(a.startswith(_SYM) for a in self.axes | other.axes):
+            if out is self or out is other:     # a fresh object: the max is recorded, not the operand it equals
+                out = Mono(out.powers)
             rec.maxes.append((self, other, out))
         return out
 
@@ -231,7 +238,8 @@ def _instrument():
             def tag(v):
                 # a componentwise max of claim terms (`mono_max` of terms growing along different axes, e.g. a
                 # matrix whose fans grow along different axes) comes from every term it dominates
-                claims = (sorted({(c, i) for c, i, w in rec.helper_outputs if w == v})
+                claims = (sorted({(c, i) for c, i, w in rec.helper_outputs
+                                  if w == v or isinstance(v, Envelope) and any(w == m for g in v.groups for m in g)})
                           or sorted({(c, i) for c, i, w in rec.helper_outputs
                                      if isinstance(w, Mono) and isinstance(v, Mono) and w.le(v)})
                           or sorted(set(rec.helper_coefs)))
@@ -277,8 +285,11 @@ def _attribute(t: Mono, inputs: list, rec: _Recorder, used: frozenset = frozense
     for n, (a, b, r) in enumerate(rec.maxes):
         if n not in used and n not in rec.consumed and r is t and a != b:
             return _attribute(a, inputs, rec, used | {n}) + _attribute(b, inputs, rec, used | {n})
+    if isinstance(t, Envelope):         # a max (of mins) of terms over different symbols: each term is returned
+        return [x for g in t.groups for m in g for x in _attribute(m, inputs, rec, used)]
     tags = [a for a, _ in t.powers if a in rec.gains]
-    found = [(c, i) for c, i, v in rec.outputs if v == t]
+    found = [(c, i) for c, i, v in rec.outputs
+             if v == t or isinstance(v, Envelope) and any(m == t for g in v.groups for m in g)]
     if tags and not found:
         stripped = t
         for axis, p in t.powers:
@@ -290,7 +301,8 @@ def _attribute(t: Mono, inputs: list, rec: _Recorder, used: frozenset = frozense
         return [(c, i, t) for c, i in dict.fromkeys(found)]
     if any(t == x for x in inputs):
         return [("passthrough", 0, t)]
-    near = [(c, i) for c, i, v in rec.outputs if _graph_part(t - v) == Mono()]     # a claim term plus inputs
+    near = [(c, i) for c, i, v in rec.outputs                                       # a claim term plus inputs
+            if isinstance(t - v, Mono) and _graph_part(t - v) == Mono()]
     if near:
         return [(c, i, t) for c, i in near]
     if _graph_part(t) == Mono():
@@ -299,16 +311,24 @@ def _attribute(t: Mono, inputs: list, rec: _Recorder, used: frozenset = frozense
 
 
 class _SymCtx:
+    deviation_axis = None
+
     def __init__(self, a, channel):
         self.assumptions, self.channel, self.emitted = a, channel, []
+
+    def deviation(self, t, axis):
+        return None
 
     def factor(self, op):
         return _sym("factor")
 
-    def exact(self, op, x):
-        return x
+    def saturate(self, op, x, cap):
+        return x.min(cap)
 
     def require_le(self, *args):
+        pass
+
+    def regime(self, *args):
         pass
 
     def emit(self, channel, term):
@@ -431,7 +451,9 @@ GRAPHS = [lambda: M.mlp(2), lambda: M.mlp(3, "tanh", biases=False), lambda: M.ml
           lambda: _attention_graph(self_contract=True), M.hdit_graph, _structural, _l2_gained,
           # dropout: the noise source (per coordinate / per example) and its neighbours in a stack
           lambda: M.dropout_mlp(), lambda: M.dropout_mlp(per="example"), lambda: M.dropout_stack(1),
-          lambda: M.dropout_attention()]
+          lambda: M.dropout_attention(),
+          # positive-epsilon Sinkhorn mixing (the conformance cases use eps = 0)
+          lambda: hyper_residual_graph(eps=1e-6)]
 # every primitive's conformance graph (`Primitive.conformance_case`): a new primitive's terms are instrumented
 GRAPHS += [case.graph for case in primitives.conformance_cases().values()]
 

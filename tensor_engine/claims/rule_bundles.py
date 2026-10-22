@@ -17,7 +17,7 @@ from .core import Claim, PROBABILITY, claim_exports
 
 AREA = "RuleBundles"
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
-LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.MeasureTheory.Measure.MeasureSpaceDef",
+LEAN_IMPORTS: tuple[str, ...] = (
                                  "Mathlib.Probability.Independence.Basic", "TensorEngine.Proofs.RuleBundles.Real")
 
 # further Lean theorems whose axioms the tests check: the three depth-sum providers of `ResidualReal.hDsum` and their

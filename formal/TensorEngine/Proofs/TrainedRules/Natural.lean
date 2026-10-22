@@ -4,7 +4,6 @@
    Muon's" (the truncated step is the same direction of the zero sequence off E, which is zero), so the hypotheses on
    the truncated network follow from those on M. -/
 import Mathlib.Probability.Moments.Basic
-import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.TrainedRules.AdamMlp
 import TensorEngine.Proofs.TrainedRules.Gauss
 import TensorEngine.Proofs.TrainedRules.MuonMlpBasic

@@ -3,7 +3,6 @@
    (`bwd_*`, true gradients are 1/n times the program's scaled signals), including the gradient at the embedding
    output (`bwd_H`). -/
 import Mathlib.Analysis.Real.Sqrt
-import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.AttentionHeads.Exec2
 import TensorEngine.Proofs.AttentionLimit.Exec2
 

@@ -31,12 +31,10 @@ class PositionMean(Primitive):
         reduced = fixed_reduction_dims(x, axes, name, input_shape)
         if any(dim in x.dims for dim in reduced):
             raise ValueError(f"{name}: position_mean feature-axis reduction is not represented in output dimensions")
-        if (len(input_shape) != 2 + len(x.dims) or input_shape[0] != "batch"
-                or not isinstance(input_shape[1], Mono) or tuple(input_shape[2:]) != x.dims):
+        normalized = tuple(axis % len(input_shape) for axis in axes)
+        if any(not isinstance(input_shape[axis], Mono) for axis in normalized):
             raise ValueError(f"{name}: position_mean unverified reduction layout for {x.name}; "
-                             "requires canonical (batch, position, *features) axis roles")
-        if tuple(axis % len(input_shape) for axis in axes) != (1,):
-            raise ValueError(f"{name}: position_mean requires exactly the verified position axis")
+                             "reduced axes must be verified position axes")
         return graph._op(PositionMean.kind, (x,), x.dims, name, mean_axes=tuple(axes), keepdim=keepdim,
                          reduced_dims=reduced)
 

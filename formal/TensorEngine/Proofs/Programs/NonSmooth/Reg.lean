@@ -7,7 +7,6 @@
    piecewise expression whose kinks have no atom (`LocReg.eval`). The law of large numbers with a random parameter
    holds for LocReg functions (`RegLLN.lean`). -/
 import Mathlib.Probability.Moments.Basic
-import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Programs.General.RowLoc
 import TensorEngine.Proofs.Programs.NonSmooth.Defs
 

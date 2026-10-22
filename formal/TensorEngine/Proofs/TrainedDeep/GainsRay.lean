@@ -91,18 +91,18 @@ theorem gs_of_base (hr : ∀ a, 0 ≤ r a) {M : PNNet Ω d0 n m d3} {Lb : ℝ �
     (H : PNBase M Lb E A r mu kexp) :
     ∃ gE sE tE gA sA tA gB sB tB gO sO tO : ℝ → ℝ,
       Gs M Lb E (2 * val A r mu + 2 * val A r (PreNorm.width 1)) gE sE tE gA sA tA gB sB tB gO sO tO := by
-  obtain ⟨b1, b2, ε, t, ηE, ηA, ηB, ηO, mE, mA, mB, mO, hb1, hb, hb2, hε, ht, hη, aE, aA, aB, aO, hmE, hmA, hmB,
+  obtain ⟨b1, b2, ε, t, ηE, ηA, ηB, ηO, mE, mA, mB, mO, hb1, hb1', hb2, hb2', hε, ht, hη, aE, aA, aB, aO, hmE, hmA, hmB,
     hmO⟩ := H.adam
-  set β := Actions.adamBound b1 b2
+  set β := Actions.adamCSMax b1 b2 t
   have vw0 : 0 ≤ val A r (PreNorm.width 1) := val_nonneg_single hr "width"
   have v1 : val A r (PreNorm.width (-1/2)) = -1/2 * val A r (PreNorm.width 1) := by rw [val_width]; push_cast; ring
   have v2 : val A r (PreNorm.width (-1)) = -1 * val A r (PreNorm.width 1) := by rw [val_width]; push_cast; ring
   have v0 : val A r one = 0 := val_one A r
-  have hEe := fun N ω => adamStep_entries aE hb1 hb hb2 hε ht mE (fun s h1 h2 N => (hη s h1 h2 N).1) N ω
-  have hAe := fun l N ω => adamStep_entries (aA l) hb1 hb hb2 hε ht mA (fun s h1 h2 N => (hη s h1 h2 N).2.1) N ω
-  have hBe := fun l N ω => adamStep_entries (aB l) hb1 hb hb2 hε ht mB
+  have hEe := fun N ω => adamStep_entries aE hb1 hb1' hb2 hb2' hε ht mE (fun s h1 h2 N => (hη s h1 h2 N).1) N ω
+  have hAe := fun l N ω => adamStep_entries (aA l) hb1 hb1' hb2 hb2' hε ht mA (fun s h1 h2 N => (hη s h1 h2 N).2.1) N ω
+  have hBe := fun l N ω => adamStep_entries (aB l) hb1 hb1' hb2 hb2' hε ht mB
     (fun s h1 h2 N => (hη s h1 h2 N).2.2.1) N ω
-  have hOe := fun N ω => adamStep_entries aO hb1 hb hb2 hε ht mO (fun s h1 h2 N => (hη s h1 h2 N).2.2.2) N ω
+  have hOe := fun N ω => adamStep_entries aO hb1 hb1' hb2 hb2' hε ht mO (fun s h1 h2 N => (hη s h1 h2 N).2.2.2) N ω
   refine ⟨gOp M.We, gEnt M.We (fun N => mE N * β), gEnt M.We (fun N => t * mE N * β),
     gOp (M.Wa 0), gEnt (M.Wa 0) (fun N => mA N * β), gEnt (M.Wa 0) (fun N => t * mA N * β),
     gOp (M.Wb 0), gEnt (M.Wb 0) (fun N => mB N * β), gEnt (M.Wb 0) (fun N => t * mB N * β),

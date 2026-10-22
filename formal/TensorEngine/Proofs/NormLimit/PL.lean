@@ -2,7 +2,6 @@
    the NETSOR⊤+ master theorems on the moments. Calculus: `Plx` (pseudo-Lipschitz in the row, constant parameter) of the
    `GenX` development; the norm's scale s(m) is a Lipschitz function of a moment coordinate. -/
 import Mathlib.Probability.Moments.Basic
-import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.NormLimit.Defs
 import TensorEngine.Proofs.Programs.General.X.MlpT
 

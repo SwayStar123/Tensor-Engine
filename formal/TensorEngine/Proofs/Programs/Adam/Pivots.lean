@@ -2,7 +2,6 @@
    of `General/X/MlpT.lean` (`t_pivots`): the first forward use fI 0 and the first transposed use bI 0 are
    first-of-class pivots (`GenX.pivot_first_ne`); from step 1 on they are later-use pivots (`pivot_ne_of_dep`). -/
 import Mathlib.Analysis.Real.Sqrt
-import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Programs.Adam.Consistent
 import TensorEngine.Proofs.Programs.Adam.Exec
 import TensorEngine.Proofs.Programs.General.Algebra

@@ -8,7 +8,6 @@ import re
 import subprocess
 import sys
 import tempfile
-import tomllib
 from collections import defaultdict
 from pathlib import Path
 
@@ -40,9 +39,8 @@ def modules() -> dict[str, Path]:
 
 
 def run_lean(out: Path) -> None:
-    config = tomllib.loads((FORMAL / "lakefile.toml").read_text(encoding="utf-8"))
-    roots = next(lib["roots"] for lib in config["lean_lib"] if lib["name"] == "TensorEngine")
-    subprocess.run(["lake", "env", "lean", "--run", str(ROOT / "tools" / "lean_decl_uses.lean"), str(out), *roots],
+    checked = sorted(modules())
+    subprocess.run(["lake", "env", "lean", "--run", str(ROOT / "tools" / "lean_decl_uses.lean"), str(out), *checked],
                    cwd=FORMAL, check=True)
 
 
@@ -247,7 +245,8 @@ def check(uses: Uses, write: bool = False) -> dict[str, tuple[list[str], list[st
         for x in own:
             without = retained_external.copy()
             without.remove(x)
-            if used_external[m] <= external.closure(without + project_external(keep)):
+            if x in external.closure(without) and used_external[m] <= external.closure(
+                    without + project_external(keep)):
                 retained_external = without
                 redundant_external.append(x)
         extra = sorted(set(graph[m]) - set(keep))

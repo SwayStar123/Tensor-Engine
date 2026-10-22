@@ -7,9 +7,7 @@
    the outputs f_(t,b) (averages, `avg_close`), ℓ_b'(f_(t,b)) act(h2_(t,b)), δh2_(t,b) = ℓ_b'(f_(t,b)) (v_t act'(h2_(t,b))),
    the transposed outer events and δx1_(t,b). Then every G-var column is close (`gvars_close`) and the executed
    outputs approach the ideal ones (`out_close`). -/
-import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
-import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.AdamBatch.CloseBase
 import TensorEngine.Proofs.Programs.Stability.Program
 

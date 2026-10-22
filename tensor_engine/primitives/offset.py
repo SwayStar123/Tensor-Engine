@@ -12,6 +12,8 @@ from .base import Primitive
 
 class Offset(Primitive):
     kind = "offset"
+    equivariant = True
+    affine = True
 
     builders = ("offset",)
 
@@ -33,6 +35,9 @@ class Offset(Primitive):
         "offset", forward=claim("ADD_FORWARD", a=X, b=ONE_), delta=present("ADD_BOUND", a=DX),
         backward=(claim("ADD_BACKWARD", g=G),))
     claims = rule_set.claims()
+
+    def equivariant_at(self, op):
+        return "table" not in op.attrs      # a table may differ between slices
 
     def keeps_entries(self, op):
         return True

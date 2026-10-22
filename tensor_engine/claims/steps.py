@@ -7,7 +7,7 @@ from __future__ import annotations
 from .core import F, Claim, PROBABILITY, claim_exports
 
 AREA = "Steps"
-LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.MeasureTheory.Integral.Bochner.Basic", "Mathlib.Basic.Real.Sign",
+LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Basic.Real.Sign",
                                  "Mathlib.Probability.Distributions.Gaussian.Real", "TensorEngine.Ops")
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 

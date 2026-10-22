@@ -3,10 +3,8 @@
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Generated.PreNormLimit
 import TensorEngine.Proofs.PreNormLimit.Grad
-import TensorEngine.Proofs.PreNormLimit.GradTail
 import TensorEngine.Proofs.PreNormLimit.OneStepScaled
 import TensorEngine.Proofs.PreNormLimit.ScaledEvent
-import TensorEngine.Proofs.PreNormLimit.Witness
 
 open MeasureTheory ProbabilityTheory
 

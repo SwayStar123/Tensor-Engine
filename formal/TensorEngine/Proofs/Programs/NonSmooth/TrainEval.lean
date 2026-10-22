@@ -2,7 +2,6 @@
    tPhi Ops.relu heav`, `pwFun tPsiE = tPsi Ops.relu heav`), are well formed when ℓ' is Lipschitz, and their kinks
    are exactly relu'(h1_s) and relu'(h2_r) (`noKink_*`). -/
 import Mathlib.Probability.Moments.Basic
-import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Programs.General.X.MlpT
 import TensorEngine.Proofs.Programs.NonSmooth.MlpInitThm
 import TensorEngine.Proofs.Programs.NonSmooth.TrainDefs

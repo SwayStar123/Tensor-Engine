@@ -7,7 +7,6 @@
    `(pwFun eφ, pwFun eψ)` satisfies `KinksOK` (`kinksOK_ideal`), and agrees with the ideal program on the first
    K T instructions (`pwFun_eφ`, `pwFun_eψ`; the G-vars and moments of the two programs coincide:
    `gvarsT_congrX`, `momF_congr`). -/
-import Mathlib.Analysis.Real.Sqrt
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.AdamRelu.RowPW
 
