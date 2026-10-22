@@ -1,5 +1,6 @@
 """Conformance of rules on ordinary frontend modules, rather than GraphModel."""
 from dataclasses import replace
+from types import MethodType
 
 import pytest
 import torch
@@ -167,6 +168,34 @@ def test_keyword_width_build_convention_is_preserved():
     assert checks["width"]
 
 
+def test_keyword_module_conformance_keeps_non_build_scale_axes_fixed():
+    built = []
+
+    def build(*, width):
+        built.append(width)
+        return BiaslessMLP(width)
+
+    traced = trace(build, EXAMPLE, None, {"x": "BF"}, axes={"width": (16, 32)},
+                   scale_bases={"batch": 8, "tokens": 1024})
+    seen_scales = []
+    original_ratios = traced.ratios
+
+    def record_ratios(self, scale, required=None):
+        seen_scales.append(dict(scale))
+        return original_ratios(scale, required)
+
+    traced.ratios = MethodType(record_ratios, traced)
+    derivation = derive(traced.graph)
+    checks = module_conformance(build, EXAMPLE, traced, derivation,
+                                parameterize(derivation, ADAM), ADAM, seeds=1)
+
+    assert checks["width"]
+    assert set(built) == {16, 32, 64}
+    assert seen_scales
+    assert all(scale["batch"] == 8 and scale["tokens"] == 1024 for scale in seen_scales)
+    assert {scale["width"] for scale in seen_scales} == {16, 32, 64}
+
+
 def test_user_module_conformance_handles_dropout_with_eval_probes():
     traced = trace(DropoutMLP, EXAMPLE, (16, 32), {"x": "BF"})
     derivation = derive(traced.graph)
@@ -259,14 +288,14 @@ def test_engine_optimizer_matches_torch_adam_on_frontend_groups():
     traced, derivation, rules = _case()
     models = [BiaslessMLP(32), BiaslessMLP(32)]
     torch.manual_seed(0)
-    traced.init_(models[0], rules, 32)
+    traced.init_(models[0], rules, {"width": 32})
     models[1].load_state_dict(models[0].state_dict())
     for model in models:
-        traced.apply_multipliers(model, rules, 32, factors=derivation.factors)
+        traced.apply_multipliers(model, rules, {"width": 32}, factors=derivation.factors)
     x = torch.randn(8, 16)
     for model in models:
         model(x).sum().backward()
-    groups = [traced.param_groups(model, rules, 32, 1e-3, 1e-4, optimizer=ADAM) for model in models]
+    groups = [traced.param_groups(model, rules, {"width": 32}, 1e-3, 1e-4, optimizer=ADAM) for model in models]
     EngineOptimizer(groups[0]).step()
     torch.optim.Adam(groups[1]).step()
     for left, right in zip(models[0].parameters(), models[1].parameters()):
