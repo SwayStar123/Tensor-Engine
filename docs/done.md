@@ -1,7 +1,7 @@
 # Done
-- **P0.11.3 gain-lr numerical conformance (2026-10-22).** The shipped GraphModel, parameter groups, and optimizer
-  measure cotangent sign flips and weighted-l1 alignment across widths for both readout initializations before and
-  after three steps; an operating-point null and a sparse constructed control check detector power.
+- **P0.11.3 gain-lr conditional implication (2026-10-22).** The trained small-ball and weighted-$\ell_1$ premises are
+  explicit engine assumptions; their sign-flip and gain-step implications are proved in a short note. The premises
+  themselves remain open.
 
 - **P0.5 mHC executed Sinkhorn bounds (2026-10-15, PR #22).** The engine carries simultaneous-axis Sinkhorn copy
   symmetry, derives and exports its inverse-composed-depth epsilon, and uses either that exponent or the

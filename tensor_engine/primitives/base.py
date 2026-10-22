@@ -151,6 +151,10 @@ class Primitive:
         """Assumptions used by parameters in the repeated block containing this op."""
         return ()
 
+    def own_param_stated(self, op: Op) -> tuple[Stated, ...]:
+        """Assumptions used only by this op's own parameter."""
+        return ()
+
     def contraction_gap(self, op: Op) -> bool:
         """Whether this op's rule bounds its output below one by a positive constant."""
         return False

@@ -5,6 +5,8 @@ import torch
 import torch.nn.functional as F
 
 from tensor_engine import ADAM, Graph, derive_for, parameterize
+from tensor_engine import torch_ops
+from tensor_engine.assumptions import GAIN_COTANGENT_NONDEGENERACY
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_optim import EngineOptimizer
 
@@ -26,6 +28,7 @@ def _draw(seed, widths=(64, 128, 256, 512), orthogonal_scale=1.0):
     graph, z_name = _graph()
     derivation = derive_for(graph, ADAM)
     rules = parameterize(derivation, ADAM)
+    readout_op = next(op for op in graph.ops if op.param is not None and op.param.name == "readout")
     names = (
         "rms", "aligned", "orthogonal", "linearization", "logit_norm",
         "exploding_logit_norm", "null_aligned", "null_linearization",
@@ -39,6 +42,7 @@ def _draw(seed, widths=(64, 128, 256, 512), orthogonal_scale=1.0):
         shape = Shape({"hidden": widths[0], "out": 4}, {"width": ratio}, {})
         torch.manual_seed(seed * 1009 + width)
         model = GraphModel(graph, derivation, rules, shape).double()
+        assert model.weight_std(readout_op) == widths[0] ** -0.5 / (width / widths[0])
         x = torch.randn(1, 1, width, generator=generator, dtype=torch.double)
         (before,), recorded = model(None, record=True, retain_grad=True, inputs={"x": x})
         # Keep the cotangent independent of the initialized weights.  Conditioning on a
@@ -127,6 +131,21 @@ def _assert_exponent_ci(samples, prediction, tolerance=0.4):
     assert abs(samples.mean() - prediction) + 2.2 * standard_error < tolerance
 
 
+def test_gain_cotangent_assumption_is_scoped_to_learned_norm_gain():
+    graph, _ = _graph()
+    derivation = derive_for(graph, ADAM)
+    assert GAIN_COTANGENT_NONDEGENERACY in derivation.stated
+    assert GAIN_COTANGENT_NONDEGENERACY in derivation.param_stated["gain"]
+    assert GAIN_COTANGENT_NONDEGENERACY not in derivation.param_stated["square"]
+    assert GAIN_COTANGENT_NONDEGENERACY not in derivation.param_stated["readout"]
+    assert GAIN_COTANGENT_NONDEGENERACY in parameterize(derivation, ADAM)["gain"].assumes
+
+    without_gain = Graph()
+    hidden = without_gain.dim("hidden", width=1)
+    without_gain.loss(without_gain.norm(without_gain.input("x", hidden), "fixed", gain=False))
+    assert GAIN_COTANGENT_NONDEGENERACY not in derive_for(without_gain, ADAM).stated
+
+
 def _assert_remainders_vanish(draws, widths=(64, 128, 256, 512)):
     widths = np.asarray(widths)
     for name in ("hidden_remainder", "logit_remainder", "linearization_remainder"):
@@ -155,16 +174,22 @@ def _gain_premise_draw(seed, readout_power, train_steps, widths=(64, 128, 256, 5
     graph, _ = _graph()
     derivation = derive_for(graph, ADAM)
     rules = parameterize(derivation, ADAM)
+    readout_op = next(op for op in graph.ops if op.param is not None and op.param.name == "readout")
     generator = torch.Generator().manual_seed(seed)
     measurements = []
+    readout_rms = []
     for width in widths:
         shape = Shape({"hidden": widths[0], "out": 4}, {"width": width / widths[0]}, {})
         torch.manual_seed(seed * 1009 + width)
         model = GraphModel(graph, derivation, rules, shape).double()
+        assert model.weight_std(readout_op) == widths[0] ** -0.5 / (width / widths[0])
+        shipped_rms = model.params["readout__0"].square().mean().sqrt().item()
+        assert 0.7 < shipped_rms * width / widths[0] ** 0.5 < 1.3
         # The shipped rule is n^-1.  This multiplier also exercises the n^-1/2 case
         # without replacing GraphModel's initializer or the optimizer path.
         with torch.no_grad():
             model.params["readout__0"].mul_((width / widths[0]) ** readout_power)
+        readout_rms.append(model.params["readout__0"].square().mean().sqrt().item())
         groups = param_groups(model, 0.03, 1e-12 / widths[0], optimizer=ADAM)
         optimizer = EngineOptimizer(groups)
         for step_index in range(train_steps):
@@ -181,35 +206,61 @@ def _gain_premise_draw(seed, readout_power, train_steps, widths=(64, 128, 256, 5
         (logits,), recorded = model(None, record=True, retain_grad=True, inputs={"x": x})
         F.cross_entropy(logits[:, 0], target).backward()
         q = recorded["gain"][0].grad.detach().flatten()
-        xhat = recorded["gain"][0].detach().flatten()
+        xhat = torch_ops.norm(x, 1, eps=1e-12, kind="rms").detach().flatten()
         gradient = q * xhat
+        torch.testing.assert_close(
+            gradient.reshape_as(model.params["gain__0"]), model.params["gain__0"].grad,
+        )
         noise = torch.randn(q.shape, generator=generator, dtype=q.dtype)
         noise *= 0.1 * q.square().mean().sqrt() / noise.square().mean().sqrt()
         flip_fraction = ((q + noise).sign() != q.sign()).double().mean().item()
+        rate_draws = []
+        rate_scale = 0.2 * (width / widths[0]) ** (-1 / 3)
+        for _ in range(32):
+            rate_noise = torch.randn(q.shape, generator=generator, dtype=q.dtype)
+            rate_noise *= rate_scale * q.square().mean().sqrt() / rate_noise.square().mean().sqrt()
+            rate_draws.append(((q + rate_noise).sign() != q.sign()).double().mean())
+        rate_flips = torch.stack(rate_draws).mean().item()
         alignment = gradient.abs().sum() / (q.norm() * xhat.norm())
 
-        null = []
-        for _ in range(128):
-            signs = torch.empty_like(gradient).bernoulli_(0.5, generator=generator).mul_(2).sub_(1)
-            null.append((gradient * signs).sum().abs() / (q.norm() * xhat.norm()))
-        null_cutoff = torch.stack(null).quantile(0.99).item()
+        # Hoeffding's two-sided conditional bound for independent random signs, at alpha=.01.
+        null_cutoff = (
+            np.sqrt(2 * np.log(200)) * gradient.norm() / (q.norm() * xhat.norm())
+        ).item()
 
         # Concentrating q where the normalized activation is smallest breaks both
         # coordinate anti-concentration and the weighted-l1 premise.
-        broken_q = torch.zeros_like(q)
-        broken_q[xhat.abs().argmin()] = q.norm()
+        broken_q = torch.full_like(q, 0.02 * q.square().mean().sqrt())
+        head = xhat.abs().argmin()
+        broken_q[head] = torch.sqrt(q.square().sum() - broken_q.square().sum() + broken_q[head].square())
         broken_alignment = (broken_q * xhat).abs().sum() / (broken_q.norm() * xhat.norm())
-        broken_noise = noise * (broken_q.norm() / q.norm())
+        broken_noise = torch.randn(broken_q.shape, generator=generator, dtype=q.dtype)
+        broken_noise *= 0.1 * broken_q.square().mean().sqrt() / broken_noise.square().mean().sqrt()
         broken_flips = (
             (broken_q + broken_noise).sign() != broken_q.sign()
         ).double().mean().item()
+
+        # Dense controls straddle the predeclared 0.06 flip-fraction acceptance threshold.
+        transition_flips = []
+        for tail_ratio in (0.2, 0.1):
+            control = torch.full_like(q, tail_ratio * q.square().mean().sqrt())
+            control[head] = torch.sqrt(q.square().sum() - control.square().sum() + control[head].square())
+            draws = []
+            for _ in range(32):
+                control_noise = torch.randn(control.shape, generator=generator, dtype=q.dtype)
+                control_noise *= 0.1 * control.square().mean().sqrt() / control_noise.square().mean().sqrt()
+                draws.append(((control + control_noise).sign() != control.sign()).double().mean())
+            transition_flips.append(torch.stack(draws).mean().item())
         measurements.append({
             "flips": flip_fraction,
+            "rate_flips": rate_flips,
             "alignment": alignment.item(),
             "null_cutoff": null_cutoff,
             "broken_flips": broken_flips,
             "broken_alignment": broken_alignment.item(),
+            "transition_flips": transition_flips,
         })
+    assert abs(_slope(widths, readout_rms) - (-1 + readout_power)) < 0.1
     return measurements
 
 
@@ -445,10 +496,16 @@ def test_gain_cotangent_premise_for_both_readout_initializations_and_training():
         gaussian_flip_null = np.arccos(1 / np.sqrt(1 + 0.1 ** 2)) / np.pi
         assert np.max(np.abs(flips - gaussian_flip_null)) < 0.06
         assert np.all(alignments > cutoffs)
+        assert alignments.min() > 0.35
+        rate_flips = np.array([row["rate_flips"] for row in measurements])
+        assert -0.6 < _slope((64, 128, 256, 512), rate_flips) < -0.1
 
-        # The same detector rejects a sparse cotangent constructed at each
+        # The same detector rejects a dense concentrated cotangent constructed at each
         # operating point, rather than merely accepting the measured samples.
         broken_flips = np.array([row["broken_flips"] for row in measurements])
         broken_alignments = np.array([row["broken_alignment"] for row in measurements])
-        assert broken_flips.min() > 0.95
+        assert broken_flips.min() > 0.25
         assert np.all(broken_alignments < cutoffs)
+        transition = np.array([row["transition_flips"] for row in measurements])
+        assert np.max(np.abs(transition[:, 0] - gaussian_flip_null)) < 0.06
+        assert np.min(np.abs(transition[:, 1] - gaussian_flip_null)) > 0.06

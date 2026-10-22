@@ -688,8 +688,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
 
 11. **Paper-reference follow-ups** (2026-10-06). `docs/papers/` (56 source-anchored paper files) was built by
     comparing each paper with the files that cite it. Its 9b sections list where our files disagree; open items:
-    3. **Gain learning rate.** Open: prove the trained-cotangent and $R_{ij}=\Theta(n^{-1/2})$ premises; the shipped-path
-       CPU measurements are finite-width evidence only. Run the gain-only GPU transfer sweep on the reference machine.
+    3. **Gain learning rate.** Open: derive the stated trained-cotangent premise and prove the
+       $R_{ij}=\Theta(n^{-1/2})$ premise; the shipped-path CPU measurements are finite-width evidence only. The
+       gain-only GPU transfer sweep needs a JUPITER Slurm bundle.
     - **Post-filter SDE transfer validation.** Width-16 shipped-path ratios are descriptive only (findings 2026-10-11).
       Calibrate `_paired_log_effect` through enough complete independent 12-pair `_noise_with_decay_run` null
       experiments, freeze a justified margin before new seeds, and check longer common horizons.

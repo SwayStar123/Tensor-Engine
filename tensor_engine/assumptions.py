@@ -221,6 +221,16 @@ NORM_EPS_DOMINANCE = Stated(
     "the normalising second moment dominates the recorded epsilon; otherwise epsilon attenuates the output. "
     "Exactly zero inputs are handled structurally (`Primitive.eps_dominated`).")
 
+GAIN_COTANGENT_NONDEGENERACY = Stated(
+    "gain cotangent nondegeneracy",
+    "For a learned coordinatewise gain with normalised input h and output cotangent q, there is tau_n -> 0 such "
+    "that the fraction of coordinates with |q_i| <= tau_n ||q||_2 / sqrt(n) vanishes, the compared perturbation "
+    "has infinity norm at most tau_n ||q||_2 / sqrt(n), and "
+    "sum_i |q_i h_i| / (||q||_2 ||h||_2) is bounded below by a positive constant. This conditional premise must "
+    "hold at every trained step; graph structure and bounded updates alone do not imply it. See "
+    "`docs/research/gain_cotangent_nondegeneracy.md`.",
+)
+
 NORMALIZED_STREAM_TRANSPORT = Stated(
     "normalised-stream transport",
     "along the parameter path, every branch output and pre-normalisation sum stays bounded away from zero, and "
