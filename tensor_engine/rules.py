@@ -174,9 +174,15 @@ def depth_coherence(channel: Channel, tied: bool = False) -> Coherence:
     return Coherence.INDEPENDENT
 
 
-def grown_response(depth: Mono, per_block, stream) -> list:
+def grown_response(depth: Mono, per_block, stream, ctx: RuleContext, op: Op) -> list:
     """Bound a coherently accumulated grown-map action relative to its incoming stream change."""
     relative = per_block - stream
+    ctx.require_le(
+        per_block + depth,
+        stream,
+        f"per-block grown-map action through {op.output.name} must be at most L^-1 relative to its incoming "
+        "stream change",
+    )
     return [stream + gain for gain in FORCED_RESPONSE_NEAR_IDENTITY.exponent(depth=depth, per_block=relative)]
 
 

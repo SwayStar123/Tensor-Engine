@@ -13,8 +13,6 @@ the change of the executed op when its inputs move by their channel-c changes. `
 """
 from __future__ import annotations
 
-from fractions import Fraction
-
 from .core import Claim, PROBABILITY, claim_exports
 
 AREA = "RuleBundles"
@@ -290,22 +288,23 @@ FORCED_RESPONSE_EXACT = Claim(
 FORCED_RESPONSE_NEAR_IDENTITY = Claim(
     name="forced_response_near_identity",
     used_by="solve._build (the relative PROP_GROWN response accumulated through a stream)",
-    statement=("If every recurrence map is I + C_l/L with ||C_l|| <= K, the forced response is uniformly bounded "
-               "through depth. Its relative depth exponent is zero when the per-block grown-map action is at most "
-               "L^-1, and otherwise is its coherent depth sum."),
-    terms=((), (("depth", Fraction(1)), ("per_block", Fraction(1)))),
+    statement=("If ||A_l^(L) - I|| <= K L^p with fixed K >= 0 and p <= -1, the forced response is bounded by "
+               "sqrt(2) exp(K), uniformly in L, and has relative depth exponent zero."),
+    terms=((),),
     lean_identity="""
-(∀ {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E]
-    (A : ℕ → E →L[ℝ] E) {K : ℝ}, 0 ≤ K → ∀ {L : ℕ}, 1 ≤ L →
-    (∀ l < L, ∃ C : E →L[ℝ] E, ‖C‖ ≤ K ∧ A l = 1 + (1 / (L : ℝ)) • C) →
-    ∀ d u : ℕ → E, (∀ l < L, u (l + 1) = A l (u l) + d l) →
-    ∀ {m : ℕ}, m ≤ L →
-      ‖u m‖ ≤ Real.sqrt 2 * Real.exp K * Real.sqrt (HDepth.forcingSq L (u 0) d)) ∧
-  ∀ p : ℝ, HDepth.responseDepthGain p = max 0 (1 + p)
+∀ {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E]
+    (A : ℕ → ℕ → E →L[ℝ] E) {K p : ℝ}, 0 ≤ K → p ≤ -1 →
+    (∀ L, 1 ≤ L → ∀ l < L, ‖A L l - 1‖ ≤ K * (L : ℝ) ^ p) →
+    (∀ {L : ℕ}, 1 ≤ L → ∀ d u : ℕ → E,
+      (∀ l < L, u (l + 1) = A L l (u l) + d l) → ∀ {m : ℕ}, m ≤ L →
+        ‖u m‖ ≤ Real.sqrt 2 * Real.exp K * Real.sqrt (HDepth.forcingSq L (u 0) d)) ∧
+      HDepth.responseDepthGain p = 0
 """,
     lean_scaling="""
-∀ p depth : ℝ, depth = 1 →
-  HDepth.responseDepthGain p = max 0 ({c1_depth} * depth + {c1_per_block} * p)
+∀ {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E]
+    (A : ℕ → ℕ → E →L[ℝ] E) {K p : ℝ}, 0 ≤ K → p ≤ -1 →
+    (∀ L, 1 ≤ L → ∀ l < L, ‖A L l - 1‖ ≤ K * (L : ℝ) ^ p) →
+    HDepth.responseDepthGain p = 0
 """,
 )
 

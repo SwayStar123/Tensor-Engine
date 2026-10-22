@@ -110,6 +110,7 @@ class _DeltaContext:
         self.channel = channel
         self._factor = factor
         self.emitted = []
+        self.requirements = []
 
     def factor(self, op):
         return self._factor
@@ -118,7 +119,7 @@ class _DeltaContext:
         self.emitted.append((channel, term))
 
     def require_le(self, expr, bound, why):
-        pass
+        self.requirements.append((expr, bound, why))
 
 
 def _residual_grown_response(alpha):
@@ -132,15 +133,56 @@ def _residual_grown_response(alpha):
 
 
 def test_residual_grown_response_reads_near_identity_exponent(monkeypatch):
-    assert _residual_grown_response(Fraction(1)) == [Mono(), Mono(), Mono()]
-    assert _residual_grown_response(Fraction(1, 2)) == [Mono(), Mono(), Mono.of(depth=Fraction(1, 2))]
+    assert _residual_grown_response(Fraction(1)) == [Mono(), Mono()]
+    assert _residual_grown_response(Fraction(1, 2)) == [Mono(), Mono()]
 
     changed = replace(
         rules.FORCED_RESPONSE_NEAR_IDENTITY,
-        terms=((), (("depth", Fraction(1, 2)), ("per_block", Fraction(1)))),
+        terms=((('per_block', Fraction(1)),),),
     )
     patch_claim(monkeypatch, rules, "FORCED_RESPONSE_NEAR_IDENTITY", changed)
-    assert _residual_grown_response(Fraction(1, 2)) == [Mono(), Mono(), Mono()]
+    assert _residual_grown_response(Fraction(1, 2)) == [Mono(), Mono.of(depth=Fraction(-1, 2))]
+
+
+def test_grown_response_rejects_per_block_action_above_inverse_depth():
+    graph = Graph()
+    feature = graph.dim("feature")
+    x = graph.input("x", feature, encoding="dense")
+    stream = graph.stream(x, "stream", depth=Mono.of(depth=1))
+    op = graph.residual(stream, x, "res", scale=Mono()).producer
+    ctx = solve._EvalContext(graph, Assumptions(), {})
+    ctx.channel = rules.Channel.PROP_GROWN
+
+    rules.delta(op, [Mono(), Mono()], [Mono(), Mono()], None, ctx)
+
+    assert ctx.issues == [
+        "violated: per-block grown-map action through res must be at most L^-1 relative to its incoming stream "
+        "change (scale L)"
+    ]
+
+
+@pytest.mark.parametrize("alpha", [Fraction(1, 2), Fraction(1)])
+def test_prenorm_zero_init_grown_map_satisfies_inverse_depth_row(monkeypatch, alpha):
+    checked = []
+    original = rules.grown_response
+
+    def record(depth, per_block, stream, ctx, op):
+        if isinstance(per_block, Mono) and isinstance(stream, Mono):
+            checked.append((depth, per_block, stream))
+        return original(depth, per_block, stream, ctx, op)
+
+    monkeypatch.setattr(rules, "grown_response", record)
+    derivation = derive_for(
+        prenorm_mlp_stack(Mono.of(depth=-alpha)),
+        ADAM,
+        Assumptions(),
+        init_independent_of=("depth",),
+        init={"W_b": "zero"},
+    )
+
+    assert derivation.issues == []
+    assert checked
+    assert all((per_block + depth).le(stream) for depth, per_block, stream in checked)
 
 
 @pytest.mark.parametrize(
@@ -266,7 +308,8 @@ def test_solver_keeps_init_and_grown_stream_recurrences_separate():
     graph = prenorm_mlp_stack(Mono.of(depth="-1/2"))
     rows, *_ = solve._build(graph, Assumptions(), {}, set(), {})
     init_rows = [row for row, why in rows if str(why).startswith("init-map change of stream")]
-    grown_rows = [row for row, why in rows if str(why).startswith("grown-map change of stream")]
+    grown_rows = [row for row, why in rows if str(why).startswith((
+        "grown-map change of stream", "per-block grown-map action through"))]
 
     for row in init_rows:
         coefficients = {variable.kind: coefficient for variable, coefficient in row.coeffs}

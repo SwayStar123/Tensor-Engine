@@ -142,7 +142,8 @@ class Residual(Primitive):
         if ctx.channel == rules.Channel.PROP_GROWN and branch_change is not None:
             if stream_change is None:
                 raise ValueError(f"residual op {op.output.name!r}: grown-map response has no incoming stream change")
-            acted = rules.grown_response(op.attrs["depth"], rules._sum(k, branch_change), stream_change)
+            acted = rules.grown_response(
+                op.attrs["depth"], rules._sum(k, branch_change), stream_change, ctx, op)
         else:
             acted = [rules._sum(k, gain, branch_change) for gain in over_depth]
         return rules._keep(stream_change, *acted, *own)

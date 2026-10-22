@@ -105,22 +105,24 @@ def forced_response_exact_identity : Prop :=
         0 < HDepth.forcingSq L (u 0) d ∧
         ‖u m‖ ^ 2 = ‖HDepth.gram A L m‖ * HDepth.forcingSq L (u 0) d
 
-/-- If every recurrence map is I + C_l/L with ||C_l|| <= K, the forced response is uniformly bounded through depth. Its relative depth exponent is zero when the per-block grown-map action is at most L^-1, and otherwise is its coherent depth sum.
+/-- If ||A_l^(L) - I|| <= K L^p with fixed K >= 0 and p <= -1, the forced response is bounded by sqrt(2) exp(K), uniformly in L, and has relative depth exponent zero.
     Used by: solve._build (the relative PROP_GROWN response accumulated through a stream).
     Read by (generated): rules.grown_response. -/
 def forced_response_near_identity_identity : Prop :=
-  (∀ {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E]
-      (A : ℕ → E →L[ℝ] E) {K : ℝ}, 0 ≤ K → ∀ {L : ℕ}, 1 ≤ L →
-      (∀ l < L, ∃ C : E →L[ℝ] E, ‖C‖ ≤ K ∧ A l = 1 + (1 / (L : ℝ)) • C) →
-      ∀ d u : ℕ → E, (∀ l < L, u (l + 1) = A l (u l) + d l) →
-      ∀ {m : ℕ}, m ≤ L →
-        ‖u m‖ ≤ Real.sqrt 2 * Real.exp K * Real.sqrt (HDepth.forcingSq L (u 0) d)) ∧
-    ∀ p : ℝ, HDepth.responseDepthGain p = max 0 (1 + p)
+  ∀ {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E]
+      (A : ℕ → ℕ → E →L[ℝ] E) {K p : ℝ}, 0 ≤ K → p ≤ -1 →
+      (∀ L, 1 ≤ L → ∀ l < L, ‖A L l - 1‖ ≤ K * (L : ℝ) ^ p) →
+      (∀ {L : ℕ}, 1 ≤ L → ∀ d u : ℕ → E,
+        (∀ l < L, u (l + 1) = A L l (u l) + d l) → ∀ {m : ℕ}, m ≤ L →
+          ‖u m‖ ≤ Real.sqrt 2 * Real.exp K * Real.sqrt (HDepth.forcingSq L (u 0) d)) ∧
+        HDepth.responseDepthGain p = 0
 
 /-- Exponent reading of `forced_response_near_identity_identity` (coefficients generated from the engine). -/
 def forced_response_near_identity_scaling : Prop :=
-  ∀ p depth : ℝ, depth = 1 →
-    HDepth.responseDepthGain p = max 0 ((1 : ℝ) * depth + (1 : ℝ) * p)
+  ∀ {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E]
+      (A : ℕ → ℕ → E →L[ℝ] E) {K p : ℝ}, 0 ≤ K → p ≤ -1 →
+      (∀ L, 1 ≤ L → ∀ l < L, ‖A L l - 1‖ ≤ K * (L : ℝ) ^ p) →
+      HDepth.responseDepthGain p = 0
 
 /-- A branch whose last op is a random matrix, b_i = (sum_c W_ic w_c) kf, with the entries of W in L^2 and mean zero and the matrix W INDEPENDENT of the pair (a, w) (`IndepFun` of W and the pair of vectors), a and w with L^2 entries: E cross(a, b) = 0 exactly, where cross(u, w) = (sum_i u_i w_i)/n. Taking a = the stream's start, an earlier block's branch, or an earlier block's change gives the orthogonality hypotheses of `ResidualReal` (forward identity claims.RESIDUAL_FORWARD, and the orthogonal depth-sum reading `residual_depth_sums`) whenever the later block's last matrix is independent of everything earlier. These are statements about INIT weights (or the hybrid base point where the changes are independent of them: the gradient-independence assumption); a trained block's matrix depends on later blocks' weights through the backward pass, so the independence fails and with it, in general, the orthogonality. Not covered: the independence of the matrix from the pair in a trained network.
     Used by: `ResidualClaims` (its orthogonality hypotheses: branch vs start, branch vs earlier branch, propagated change vs earlier change); claims.RESIDUAL_FORWARD's remark on branches ending in a random matrix. -/

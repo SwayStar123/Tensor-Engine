@@ -175,9 +175,11 @@ GROWN_MAP_ATTAINMENT = Stated(
 
 GROWN_MAP_COHERENT_READING = Stated(
     "grown-map coherent reading",
-    "A PROP_GROWN map action of relative per-block scale at most L^-1 has a depth-uniform response by the "
-    "near-identity certificate; above that regime the split recurrence uses the coherent depth sum. The separate "
-    "PROP channel carries the init-map action. "
+    "The grown map's operator norm on the stream's propagated directions is bounded by its aligned action scale. "
+    "For an aligned or low-rank update (rank at most the update's outer-product count), this is the aligned gain "
+    "in claims.ALIGNED_UPDATE_ACTION or claims.FLAT_UPDATE_ACTION. The engine checks that this relative per-block "
+    "scale is at most L^-1 before using the near-identity certificate; the separate PROP channel carries the "
+    "init-map action. "
     "If it were incoherent across layers (stated, unproved), rules for writers acting on it could be looser "
     "(e.g. L^-1/2 instead of L^-1).",
 )

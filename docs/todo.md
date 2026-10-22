@@ -268,8 +268,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
         Adam and Muon and with learned norm gains; α = ½ holds for weight-independent histories (`BSym`), and for
         gradient-based training HDEPTH remains a hypothesis. P0.7.4 propagation routing split; evidence and limitations:
         findings 2026-10-15. Open: the init-map certificate for gradient histories, the residual-to-role excitation
-        certificate for non-laziness (response-energy bound (45)), the remaining external forced-response results
-        (Theorems 2--5, separate branch), multistep training and the joint width-depth ray.
+        certificate for non-laziness (response-energy bound (45)), external Theorems 2--5 (separate branch), multistep
+        training and the joint width-depth ray.
       - Open from T1:
         - **HDEPTH beyond the supported one-step limit**: extend the external width-first result to multiple steps and
           a joint width-depth ray, or construct a diverging witness. External, unverified (`hdepth_one_step.md`,
@@ -316,11 +316,13 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
           recursion at each L only;
         - external Theorem 4's new parts (general φ, learned gain Γ, explicit F_T / U_T; unverified source);
         - engine (P0.7.4 partial): initialization-map and grown-map routing, its differential protocol, and its
-          positivity inventory are implemented and regression-tested. The grown-map response exponent bridge is
-          implemented, but its root build gate is blocked by the routed gain/lerp `Delta3` soundness statements. Open:
-          establish the propagated-channel policy for general gradient histories beyond the finite one-step check.
+          positivity inventory are implemented and regression-tested. A `PROP_GROWN` response is depth-uniform when
+          its per-block operator-norm exponent is at most -1. Open: prove the stated premise that the grown map's
+          operator norm on the stream's propagated directions is bounded by its aligned action scale.
+          Separately, establish the propagated-channel policy for general gradient histories beyond the finite
+          one-step check.
           Attainment of the coherent grown-map sum, including momentum, decoupled decay, stale state, and later
-          histories, remains a stated assumption; its stability upper bound is unconditional.
+          histories, remains a separate stated assumption.
           Validation: measure the cross-layer coherence of grown-map propagation on a small trained pretrained-block
           or mHC replica (validation only, never an input).
       - Next cases: sequence length → ∞ (listed as uncovered), then groups, heads and experts.

@@ -1,4 +1,8 @@
 # Done
+- **P0.7.4 forced response, conditional (2026-10-22).** Lean proves a depth-uniform response for per-block
+  operator-norm exponent at most -1, and the engine enforces that threshold for `PROP_GROWN`; deriving the operator-norm
+  premise from the aligned action scale remains open.
+
 - **P0.7.4 propagation split, partial (2026-10-15).** Zero-init residual branches derive at alpha = 1/2;
   parameter-on-change terms route by the executed init map (decorrelating init actions separate from grown actions), and
   each reading states its own assumption. The differential protocol and positivity inventory cover both channels;

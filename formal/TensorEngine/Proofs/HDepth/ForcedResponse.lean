@@ -300,4 +300,44 @@ theorem forced_response_near_identity (A : ℕ → E →L[ℝ] E) {K : ℝ} (hK 
 
 end NearIdentity
 
+section PowerNearIdentity
+variable {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E]
+
+/-- A per-block operator perturbation of order at most `L⁻¹` gives a depth-uniform
+forced response.  This is the exponent-zero conclusion used by the scaling rule. -/
+theorem forced_response_power_uniform (A : ℕ → ℕ → E →L[ℝ] E) {K p : ℝ}
+    (hK : 0 ≤ K) (hp : p ≤ -1)
+    (hA : ∀ L, 1 ≤ L → ∀ l < L, ‖A L l - 1‖ ≤ K * (L : ℝ) ^ p) :
+    (∀ {L : ℕ}, 1 ≤ L → ∀ d u : ℕ → E,
+        (∀ l < L, u (l + 1) = A L l (u l) + d l) → ∀ {m : ℕ}, m ≤ L →
+          ‖u m‖ ≤ Real.sqrt 2 * Real.exp K * Real.sqrt (forcingSq L (u 0) d)) ∧
+      responseDepthGain p = 0 := by
+  constructor
+  · intro L hL d u hu m hm
+    apply forced_response_near_identity (A L) hK hL _ d u hu hm
+    intro l hl
+    let C : E →L[ℝ] E := (L : ℝ) • (A L l - 1)
+    refine ⟨C, ?_, ?_⟩
+    · have hL0 : (0 : ℝ) < L := by exact_mod_cast hL
+      have hL1 : (1 : ℝ) ≤ L := by exact_mod_cast hL
+      have hpow : (L : ℝ) ^ (1 + p) ≤ 1 :=
+        Real.rpow_le_one_of_one_le_of_nonpos hL1 (by linarith)
+      change ‖(L : ℝ) • (A L l - 1)‖ ≤ K
+      rw [norm_smul, Real.norm_of_nonneg hL0.le]
+      calc
+        (L : ℝ) * ‖A L l - 1‖ ≤ (L : ℝ) * (K * (L : ℝ) ^ p) :=
+          mul_le_mul_of_nonneg_left (hA L hL l hl) hL0.le
+        _ = K * (L : ℝ) ^ (1 + p) := by
+          rw [Real.rpow_add hL0, Real.rpow_one]
+          ring
+        _ ≤ K := by nlinarith
+    · change A L l = 1 + (1 / (L : ℝ)) • ((L : ℝ) • (A L l - 1))
+      rw [smul_smul]
+      have hL0 : (0 : ℝ) < L := by exact_mod_cast hL
+      have : (1 / (L : ℝ)) * L = 1 := by field_simp
+      rw [this, one_smul, add_sub_cancel]
+  · exact (responseDepthGain_rule p).1 hp
+
+end PowerNearIdentity
+
 end TensorEngine.HDepth
