@@ -498,12 +498,14 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
         consumes it; optimizer state beyond the first sign / Adam step stays undetermined (both replicas refute the
         init-scale closure); unify `onset._copies` with `copies.flows`;
       - the measured copy-aware gradients (read gates n^-1, Sinkhorn gate n^-3/2, step-1 deficits) rest on near-unit
-        row sums and a small eps: declare the row residual's scale (iters ~ log of the axes) as eps's is, to derive them;
+        row sums and a small eps: execute an iteration schedule growing logarithmically in the axes, state or derive its
+        `C rho^K` contraction law, and retain both constants before using the residual scale in copy backpropagation;
       - `mix`'s fixed-sum change path and the combination logic of `copy_backward` (which overwrites gradients:
         `sinkhorn`'s fixed-size eps-scaled bound, `mix`'s rescaling shortcut, the centered overrides) are not in the Lean
         rule model;
       - report where the width-constant eps term that moves init gradient exponents (gates n^-1 -> n^-1/2: an SGD
-        lr shift) sets an exponent despite its 1e-6 coefficient crossing over only near n ~ 1e12;
+        lr shift) sets an exponent: the crossover is symbolic until both competing coefficients are derived, and a
+        report must arise only from an envelope actually selected during copy backpropagation;
     - single-pass mHC (a read with the previous sublayer's coefficients, across a block boundary);
     - `frontend.multiplier` along depth axes;
   - **Open, delta rule:**
