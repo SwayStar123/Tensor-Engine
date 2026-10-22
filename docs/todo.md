@@ -108,11 +108,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      Weighted SGD has an unequal-weight execution test. Also open: dependent distinct inputs, B > d with distinct inputs
      (the forward pivots at later steps), and Muon with unequal multiplicities (needs sample-indexed losses throughout
      MuonBatch). ReLU remains excluded: `KinksOK` fails for repeated inputs;
-   - a Lean statement of the rank-r onset (zero-init B behind A x, r fixed; NETSOR⊤ assumes growing dims). The exact
-     structural analysis and stated-approximation predictions are implemented (`onset.orders`, findings 2026-10-12,
-     checked against every parameter and non-stream tensor row);
-     the representative-stream mismatch remains under P0.5.24. A Lean claim would
-     need the step dataflow over the engine's rules, or the two-step LoRA limit tied to it;
+   - rank-r zero-init onset: Lean proves the zero-B gradient, an executed two-step fixed-gradient SGD history, and its exact finite-width moments conditional on the Gaussian-row moment. Its step-1 law is scaled chi-square, not Gaussian at fixed rank. Open: derive that Gaussian-row moment/law in Lean, changing-loss SGD, Adam's epsilon/sign regime, the adapter stack, and Lean step-dataflow over engine rules. Transient orders still rest on the stated propagation-share approximation and are not formalized; the representative-stream mismatch remains under P0.5.24;
    - TailUI for non-rank-stable programs; the initial-weight law in network form.
    (ε = 0 and α ∈ [½, 1) depth-uniformity for pre-norm: done under stated conditions, remainders under P0.7.4.
    Dimension classes and per-head blocks: done by cloud wave 2 (T10), remainders under P0.7.2.)

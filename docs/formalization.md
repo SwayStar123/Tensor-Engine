@@ -1065,12 +1065,8 @@ T2 (attention):
   attention program (still SGD only).
 
 T5 (LoRA and pretrained graphs; the two rule-level items are under Rule-level verification, above):
-- [ ] Limit with fixed-dimension fluctuations: nothing in Lean covers a rank-r CLT bottleneck (A x with r fixed) feeding a zero-init B. Candidate claim (`claims/programs.py`
-  family): the width limit of the two-step LoRA program (u0 Gaussian, B_1 = −lr sign(g u0), d = Bᵀ g, A_2 step sign structure) and its first two steps' adapter
-  output (hand derivation in findings: Θ(n^(1/2-s-b)) at step 1, Θ(n^(1-a-b)) at step 2); the existing NETSOR-transpose development assumes every intermediate has a
-  growing dimension.
-- [ ] The adapter stack's per-step orders are now an engine computation (`onset.orders`, used by `first_steps`; findings 2026-10-12), checked against the limit,
-  not in Lean.
+- [ ] Fixed-rank LoRA: `lora_structural_onset` proves the zero-B gradient; `lora_sgd_history` proves an exact two-step fixed-input, fixed-upstream-gradient SGD history; and `lora_two_step_moments` gives its exact finite-width moments from the Gaussian-row fourth moment. The step-1 law is scaled chi-square, not Gaussian at fixed rank. Open: prove that Gaussian moment/law from iid entries in Lean, changing-loss SGD, Adam epsilon/sign conditions, and growing-intermediate-free NETSOR-transpose.
+- [x] The single-block structural onset and transient exponent rows are tied by Python tests to `onset.onset` / `onset.orders` for SGD and Adam. The Lean theorem does not model the engine dataflow, and the stack and propagation-share approximation remain open.
 
 ## Rules and limits — wave 2, T9 (2026-10-04): the propagation split, tied residuals, copy sums (`claims/trained_rules.py`, `Rules/`)
 Lean: only propext / Classical.choice / Quot.sound; `lake build` of the T9 branch completed with no `sorry`.
