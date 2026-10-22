@@ -395,7 +395,7 @@ def test_mhc_replicas_first_block_read_and_mixing_gates_are_null_by_copy_symmetr
     assert null == {f"{prefix}.{name}" for name in ("alpha_pre", "base_pre")}
 
 
-@pytest.mark.parametrize("model,optimizer", [case for case in CASES if case[0] in SINKHORN_READS])
+@pytest.mark.parametrize("model,optimizer", CASES)
 def test_positive_eps_sinkhorn_reads_are_conditionally_nondegenerate(model, optimizer):
     d, _ = rules(model, optimizer)
     sinkhorn = sorted((read.op, read.tensor, verdict) for read, verdict in d.regimes().items() if read.kind == "sinkhorn")

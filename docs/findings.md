@@ -5,6 +5,7 @@ index of the dated entries. **The full entries are in [`findings_log.md`](findin
 verbatim. When code, docs or todo items cite "findings <date> '<title>'", that title is listed in the index below.
 
 - [Executed Sinkhorn forward reads require cross-ratio nondegeneracy](findings_log.md#2026-10-22--executed-sinkhorn-forward-reads-require-cross-ratio-nondegeneracy)
+- [mHC first-step copy deviations and residual-gate transient orders](findings_log.md#2026-10-23--mhc-first-step-copy-deviations-and-residual-gate-transient-orders)
 - [Product-onset coefficient is conditional](findings_log.md#2026-10-22--product-onset-coefficient-is-conditional)
 - [Smooth-map series use exact jets within an explicit budget](findings_log.md#2026-10-22--smooth-map-series-use-exact-jets-within-an-explicit-budget)
 - [A depth supremum is not a uniform lower coefficient](findings_log.md#2026-10-22--a-depth-supremum-is-not-a-uniform-lower-coefficient)
@@ -13,6 +14,7 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 - [Smooth-map VJPs explicitly reject windows requiring degree above eight](findings_log.md#2026-10-22--smooth-map-vjps-explicitly-reject-windows-requiring-degree-above-eight)
 - [QK-Clip decomposes paired contracted concatenations](findings_log.md#2026-10-22--qk-clip-decomposes-paired-contracted-concatenations)
 - [Base constants do not transfer across architectures by gauge; gates and exposure break even the one-scalar form](findings_log.md#2026-10-22--base-constants-do-not-transfer-across-architectures-by-gauge-gates-and-exposure-break-even-the-one-scalar-form)
+- [Executed Sinkhorn's logit response is projectively iteration-invariant](findings_log.md#2026-10-22--executed-sinkhorns-logit-response-is-projectively-iteration-invariant)
 - [Fading fixed-batch dropout has a typical correction at twice the noise exponent](findings_log.md#2026-10-22--fading-fixed-batch-dropout-has-a-typical-correction-at-twice-the-noise-exponent)
 - [Gaussian sign post-filter exponents follow its EMA clock](findings_log.md#2026-10-22--gaussian-sign-post-filter-exponents-follow-its-ema-clock)
 - [Same-estimator calibration leaves the Muon router contrast unresolved](findings_log.md#2026-10-22--same-estimator-calibration-leaves-the-muon-router-contrast-unresolved)
@@ -435,7 +437,10 @@ before they are relied on.
   axis); a one-axis permutation is not claimed. Under bounded logits and small positive epsilon, Lean proves
   iteration-uniform entries and a Theta(epsilon) column-defect band. Its defect sensitivity gives an epsilon-scaled
   source-constant rule only at fixed matrix size; growing size uses the whole bound. The full logit-Jacobian and Lean
-  `mix` / `copy_backward` combination semantics remain open. Copy-invariant Jacobians pass centered cotangents;
+  `mix` / `copy_backward` combination semantics remain open. At zero epsilon the two-step TP fixture agrees on the
+  reported copy deviations (only `xh` differs at step 1), but the residual gate's first two transient gradient orders
+  are smaller in TP than in `onset.orders` (findings 2026-10-23 "mHC first-step copy deviations and residual-gate
+  transient orders"; finite width supports TP at step 0). Copy-invariant Jacobians pass centered cotangents;
   Jacobians varying along the copy axis, including RoPE on its rotary dimension, retain the whole-gradient bound.
 
 **Likely, not established** (single seed and/or pre-fix):

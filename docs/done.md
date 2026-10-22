@@ -1,5 +1,10 @@
 # Done
 - **P0.10.1 Sinkhorn forward reads (2026-10-22).** Lean cross-ratio identity and output-floor tangent bound; the replica reads are conditional on a stated premise ("the first logit update dZ has cross-ratio oscillation Delta(W) >= rho ||dZ||_inf and ||dZ||_inf attains the read's scale").
+- **P0.5 fixed-point copy-deviation TP check (2026-10-23).** The default TP report compares each reported
+  non-conventional hyper-residual copy deviation once its changing tensors and trained parameter updates reach their
+  fixed points, or reports it unavailable with the missing dependency; frozen parameters contribute only their init
+  deviation. The hyper-residual fixture agrees on all reported copy deviations except `xh` at step 1, and reports the
+  residual-gate gradient disagreement.
 - **P0.5 damping observation and preregistration (2026-10-22).** An opt-in observer records each active Adam group's
   `sqrt(v_hat) / eps` from executed state (zero epsilon: not evaluated) with a history validator; the
   damping-history protocol is committed. Runner wiring and execution remain open. The validator also rejects negative
