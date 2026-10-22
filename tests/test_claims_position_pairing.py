@@ -2,9 +2,15 @@
 import math
 from pathlib import Path
 
+import pytest
 import torch
 
-from tensor_engine.claims import ADAM_GAIN_ON_LARGE_SUM, POSITION_BLOCK_PAIRING, POSITION_BLOCK_PAIRING_NNZ
+from tensor_engine.claims import (
+    ADAM_GAIN_ON_LARGE_SUM,
+    GAUSSIAN_ROW_ABS_SUM,
+    POSITION_BLOCK_PAIRING,
+    POSITION_BLOCK_PAIRING_NNZ,
+)
 from tensor_engine.torch_precond import chain_direction
 
 
@@ -27,6 +33,18 @@ def test_position_pairing_claims_name_the_engine_reading_and_have_proofs():
     assert "theorem position_block_pairing_nnz_identity_holds" in proof
     assert "growing dimension such as heads" in ADAM_GAIN_ON_LARGE_SUM.used_by
     assert "theorem adam_gain_on_large_sum_identity_holds" in proof
+    assert "Euclidean norm" in GAUSSIAN_ROW_ABS_SUM.statement
+    assert "theorem gaussian_row_abs_sum_identity_holds" in proof
+
+
+def test_fixed_gaussian_row_abs_sum_matches_closed_form():
+    samples, positions, width, scale = 100_000, 5, 7, 0.8
+    generator = torch.Generator().manual_seed(161803)
+    coefficients = torch.randn(positions, generator=generator, dtype=DT)
+    inputs = scale * torch.randn(samples, positions, width, generator=generator, dtype=DT)
+    observed = torch.einsum("k,skr->sr", coefficients, inputs).abs().sum(dim=1).mean().item()
+    expected = width * math.sqrt(2 / math.pi) * scale * coefficients.norm().item()
+    assert observed == pytest.approx(expected, rel=0.01)
 
 
 def test_large_sum_event_forces_adam_gain():

@@ -3,6 +3,7 @@ import TensorEngine.Generated.PositionPairing
 import TensorEngine.Proofs.AdamPositions.General
 
 open scoped BigOperators
+open MeasureTheory ProbabilityTheory
 
 namespace TensorEngine
 
@@ -106,5 +107,20 @@ theorem adam_gain_on_large_sum_identity_holds : adam_gain_on_large_sum_identity 
     nlinarith [sq_abs S, sq_nonneg (2 * |S| - (|S| + eps))]
   rw [le_div_iff₀ (by positivity : 0 < (|S| + eps) ^ 2)]
   nlinarith
+
+theorem gaussian_row_abs_sum_identity_holds : gaussian_row_abs_sum_identity := by
+  intro Omega _ _ n K c Z s hZ hs hc
+  have hpoint : ∀ r omega, (∑ k, c k * (s * Z r k omega)) = s * AdamPositions.lin c (Z r) omega := by
+    intro r omega
+    simp [AdamPositions.lin, Finset.mul_sum]
+    apply Finset.sum_congr rfl
+    intro k _
+    ring
+  simp_rw [hpoint, abs_mul, abs_of_pos hs]
+  rw [integral_finsetSum _ fun r _ =>
+    (((hZ r).memLp_lin c).integrable one_le_two).abs.const_mul s]
+  simp_rw [integral_const_mul, (hZ _).integral_abs_lin c hc]
+  simp
+  ring
 
 end TensorEngine

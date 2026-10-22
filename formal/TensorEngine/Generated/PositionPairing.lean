@@ -3,6 +3,8 @@
 import TensorEngine.OpsReal
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.AdamPositions.General
+open MeasureTheory
+open ProbabilityTheory
 
 namespace TensorEngine
 
@@ -34,5 +36,14 @@ def adam_gain_on_large_sum_identity : Prop :=
   ∀ (S eps theta V : ℝ), 0 ≤ eps → 0 < theta → 0 < V →
     eps ^ 2 ≤ theta * V → theta * V ≤ S ^ 2 →
     (1 / 4 : ℝ) ≤ (S / (|S| + eps)) ^ 2
+
+/-- For a fixed nonzero backward-signal row and independent standard-Gaussian position inputs, the expected l1 norm of the summed gradient row is exactly n sqrt(2/pi) times the input scale and the row's Euclidean norm. Independence between input coordinates is not needed for this mean.
+    Used by: first-step coefficient of a linear op whose gradient sums over K positions, tested at its own inputs averaged over positions; not routed into coefficient certificates in this round. -/
+def gaussian_row_abs_sum_identity : Prop :=
+  ∀ {Omega : Type} [MeasureSpace Omega] [IsProbabilityMeasure (volume : Measure Omega)]
+    (n K : ℕ) (c : Fin K → ℝ) (Z : Fin n → Fin K → Omega → ℝ) (s : ℝ),
+    (∀ r, AdamPositions.StdNoise (Z r)) → 0 < s → (∑ k, c k * c k) ≠ 0 →
+    (∫ omega, ∑ r, |∑ k, c k * (s * Z r k omega)|) =
+      n * Real.sqrt (2 / Real.pi) * s * Real.sqrt (∑ k, c k * c k)
 
 end TensorEngine

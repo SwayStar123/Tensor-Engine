@@ -13,6 +13,7 @@ LEAN_IMPORTS = (
     "Mathlib.Algebra.BigOperators.Ring.Finset",
     "TensorEngine.Proofs.AdamPositions.General",
 )
+LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 
 _USE = ("first-step coefficient of a linear op whose gradient sums over K positions, tested at its own "
         "inputs averaged over positions; not routed into coefficient certificates in this round")
@@ -67,6 +68,22 @@ ADAM_GAIN_ON_LARGE_SUM = Claim(
 """,
 )
 
-CLAIMS = (POSITION_BLOCK_PAIRING, POSITION_BLOCK_PAIRING_NNZ, ADAM_GAIN_ON_LARGE_SUM)
+GAUSSIAN_ROW_ABS_SUM = Claim(
+    name="gaussian_row_abs_sum",
+    used_by=_USE,
+    statement=("For a fixed nonzero backward-signal row and independent standard-Gaussian position inputs, the "
+               "expected l1 norm of the summed gradient row is exactly n sqrt(2/pi) times the input scale and "
+               "the row's Euclidean norm. Independence between input coordinates is not needed for this mean."),
+    terms=(),
+    lean_identity="""
+∀ {Omega : Type} [MeasureSpace Omega] [IsProbabilityMeasure (volume : Measure Omega)]
+  (n K : ℕ) (c : Fin K → ℝ) (Z : Fin n → Fin K → Omega → ℝ) (s : ℝ),
+  (∀ r, AdamPositions.StdNoise (Z r)) → 0 < s → (∑ k, c k * c k) ≠ 0 →
+  (∫ omega, ∑ r, |∑ k, c k * (s * Z r k omega)|) =
+    n * Real.sqrt (2 / Real.pi) * s * Real.sqrt (∑ k, c k * c k)
+""",
+)
+
+CLAIMS = (POSITION_BLOCK_PAIRING, POSITION_BLOCK_PAIRING_NNZ, ADAM_GAIN_ON_LARGE_SUM, GAUSSIAN_ROW_ABS_SUM)
 EXTRA_THEOREMS: tuple[str, ...] = ()
 __all__ = claim_exports(globals())

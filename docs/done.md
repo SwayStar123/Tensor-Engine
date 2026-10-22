@@ -1,4 +1,7 @@
 # Done
+- **P0.3 fixed-row Gaussian gradient mean (2026-10-22).** Lean proves the exact expected l1 norm
+  `n sqrt(2/pi) s ||c||` for a nonzero fixed row; conditional Jensen and the random-delta P2 bound remain open.
+
 - **P0.3 growing-sum Adam gain, pointwise step (2026-10-22).** Lean proves that on a positive
   Paley–Zygmund threshold event, damping below the threshold leaves squared Adam gain at least `1/4`; the probability
   and expectation bounds remain open.
