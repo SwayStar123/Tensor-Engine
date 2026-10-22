@@ -320,11 +320,12 @@ Not done:
   Lean with rational arithmetic: every constraint satisfied, objective optimal (maximality)
 - [x] Envelope extraction: a piece set reproduces every sampled ray (certificate per derivation; `lp_certificate`, `envelope_certificate`, kernel-checked for 10 derivations since 2026-10-03, 400+ LPs verified exactly in Python)
 - [x] Uniqueness (2026-10-03, `uniqueness_certificate`, `Solver.uniqueOk`, `Solver.<Name>.unique` for the 10 derivations):
-  per solve, each objective either at its maximum with only the pins fixed (a dual step: order independent) or
+  per solve, each objective either at its maximum with only the pins fixed (a dual step) or
   competing (a witness point: any order maximising it first ends above x*; unbounded ones with a recession ray); the
   reported sigma / mu / alpha bounded on the lexicographic optimal face; if no objective competes, every priority
-  order has x* as its lexicographic maximum with the same values. Not covered: the alternatives' optimality for their
-  orders (verified in Python only) and their effects (`evaluate`). Findings: docs/findings.md (2026-10-03, uniqueness)
+  order with the certified pivots fixed has x* as its lexicographic maximum with the same values. Not covered: the
+  alternatives' optimality for their orders (verified in Python only) and their effects (`evaluate`). Findings:
+  docs/findings.md (2026-10-03, uniqueness)
 - [x] Certificate files, as emitted since the maintenance pass (L1): each witness and ray is its own `def`
   (`u<k>_w<j>`, `u<k>_r<j>`) with a sparse point `dense n [(i, v), ...]`; `checks` is derived from `unique_checks`
   (`all_check_of_unique rfl unique_checks`: `uniqueOk` includes `check u.lp`, so each certificate is checked once);
@@ -348,17 +349,18 @@ Not done:
   `Uniqueness`. Controls (`Proofs/Solver/Check.lean`): `branched` (accepted; `check` rejects it) with `rejects_branched_missing_case`,
   `rejects_branched_without_the_split`, `rejects_wrong_lex_fixing`, `rejects_missing_lex`, `rejects_non_maximum`.
   What this says: x* is the lexicographic maximum over S (S relaxes the exact desiderata through auxiliary variables but contains the
-  exact set; a witness is a point of S and `Tradeoff.exact` says whether it is exact); every certified solve is order independent
-  up to a gauge (0 choices, 58 gauge directions). Statement review: the headline theorems bound the engine's LP (captured rows), not
-  the executed network; the symmetry of a gauge direction is an LP symmetry up to `Frozen` rows. Lean proves relational forward
-  homogeneity for the shipped `stream`, `depth_stack`, and `stop_gradient` rules, while `solve.evaluate` in Python
-  (`uniqueness.symmetry_problems`) remains the differential check for the full derivation; the orbit conjunct is
-  one-sided (moving the pivots down only) and is NOT a quotient claim; the all-orders claim "every order's lexicographic maximum lies on
-  the orbit" is not proved and its two-sided form is false for the lexicographic order (`test_the_gauge_orbit_is_one_sided_not_a_product`);
+  exact set; a witness is a point of S and `Tradeoff.exact` says whether it is exact); the certificates contain 0 choices
+  and 58 one-sided gauge directions. Statement review: the headline theorems bound the engine's LP (captured rows), not
+  the executed network; the symmetry of a gauge direction is an LP symmetry up to `Frozen` rows, and that it is a symmetry of the
+  derivation's tensors is checked by `solve.evaluate` in Python (`uniqueness.symmetry_problems`); Lean proves relational
+  forward homogeneity only for the shipped `stream`, `depth_stack`, and `stop_gradient` rules; the corresponding
+  conjunct is a one-sided cone (moving the pivots down only), not a quotient claim; the all-orders implication is false for a
+  three-objective polyhedron (`test_an_orders_lexicographic_maximum_can_be_off_the_certified_gauge_cone`), while each
+  shipped derivation still needs a certified Pareto frontier;
   the case-split proof is exercised by a synthetic union and Lean's control, since no real enforced solve branched; the fixed-point
   iteration over `known` scales is not covered.
-- Still open: the quotient claim (needs the Pareto frontier of S); forward homogeneity for the other rule-model primitives and delta
-  and backward homogeneity for every primitive; a real branched enforcement. Todo P0.7.5 follow-ups.
+- Still open: the per-shipped-derivation all-orders claim; forward homogeneity for the other rule-model primitives and delta and
+  backward homogeneity for every primitive; a real branched enforcement. Todo P0.7.5 follow-ups.
 
 ## Rule fixes from the Tensor Programs limit (round 2)
 - [x] Init coherence under weight reuse: `Assumptions.init_coherent` defaults to `provenance.init_coherence` (derived

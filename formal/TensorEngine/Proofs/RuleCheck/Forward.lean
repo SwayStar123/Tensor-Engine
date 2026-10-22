@@ -29,11 +29,6 @@ theorem run_bind_ok {α β : Type} (m : RuleM α) (f : α → RuleM β) (s : Eff
 theorem count_nonneg {n : ℝ → ℝ} {e : Exp} (hn : ∀ N : ℝ, 1 ≤ N → n N = N ^ val A r e) : Nonneg n :=
   fun N hN => by rw [hn N hN]; exact Real.rpow_nonneg (by linarith) _
 
-theorem sq_rpow_half {n : ℝ} (hn : 0 ≤ n) : (n ^ 2) ^ ((1 : ℝ) / 2) = n := by
-  rw [← Real.rpow_natCast, ← Real.rpow_mul hn]; norm_num
-
-/-- The output scale of a one-input op that does not change the mean square (beyond a constant factor): the rule's
-    term is the input's exponent. Used for rope, stream, expand, reshape, the homogeneous activations. -/
 theorem upper_of_single {qx qy : ℝ → ℝ} {x : Exp} (hx : Upper A r qx x) (K : ℝ)
     (hid : ∀ N : ℝ, 1 ≤ N → qy N ≤ K * qx N) (h0 : Nonneg qx) : Upper A r qy x := by
   obtain ⟨C, hC0, hC⟩ := upper_nonneg_const hx

@@ -10,7 +10,7 @@ not.
 (0) Maximality. x* is the lexicographic maximum over S in the engine's order: one bound per objective, a proof tree
     (multipliers at the leaves, Farkas certificates at empty cases, a case split over a disjunction's alternatives).
 
-(a) Order independence. An objective is *determined* if it is at its maximum over S with only the pins fixed and every
+(a) Priority choices. An objective is *determined* if it is at its maximum over S with only the pins fixed and every
     other objective free: no priority order can give it a different value. Where an objective is not, the freedom is
     one of two things.
 
@@ -21,17 +21,16 @@ not.
     Theta(1). It is reported as a set of *pivots* (one objective per gauge direction, the earliest in the order) and the
     certified directions that move them: with the pivots fixed at x*, every other objective is determined
     (`Space.prove`); and any order that maximises the pivots first, in the engine's relative order, and then the rest in
-    any order, returns x*. x* plus nonnegative multiples of all the directions stays in S (the gauge orbit, with the exact
-    rows' slack kept). That every lexicographic maximum of every order lies on the orbit is not proved: with a pivot
-    lowered the other objectives are not simultaneously maximal (a Pareto trade-off the orbit point resolves one way), so
-    the bounds given the pivots at x* do not extend to other pivot values; it is measured on random orders.
+    any order, returns x*. x* plus nonnegative multiples of all the directions stays in S (the certified one-sided
+    gauge cone, with the exact rows' slack kept). No all-orders claim follows; see the counterexample in
+    `tests/test_uniqueness.py`.
 
     A **choice**: a pivot that no symmetry moves and that is not itself determined by the others. Lowering it raises a
     later objective: a trade-off the constraints do not decide, which the order does (alpha = 1 against alpha = 1/2
     without the non-laziness desideratum). A `Tradeoff` reports the choice with the objective it competes with and a
     witness point, checked exact (`exact_at`: stable and meeting the desiderata, not only a point of S).
 
-    The solve is *order independent up to gauge* iff it has no choice. Its pivots are then the gauge: every pivot is
+    If the analysis finds no tradeoff, its pivots are the gauge: every pivot is
     either moved by a certified symmetry direction (`GaugeDirection`) or determined both ways by the earlier pivots
     (rigid).
 
@@ -94,6 +93,7 @@ class Tradeoff:
     comoving: dict[Var, Fraction]          # objectives that rise, with their change
     effects: dict[str, Fraction] | None = None        # change on this axis of forward / delta / grad exponents
     exact: bool | None = None              # the witness is stable and meets the desiderata exactly (`exact_at`), not only in S
+    symmetry_obstructions: list[str] | None = None    # tensors / non-homogeneous ops preventing this move being a gauge
 
     def __str__(self) -> str:
         how = "unbounded" if self.gain is None else f"up to {self.gain}"
@@ -128,8 +128,8 @@ class SolveUniqueness:
     certificate: sc.UniquenessCertificate | None = None    # the exact data Lean checks
 
     @property
-    def order_independent(self) -> bool:
-        """Order independent up to the gauge: no choice."""
+    def has_no_tradeoffs(self) -> bool:
+        """Whether this analysis found no priority choice."""
         return not self.tradeoffs
 
     @property
@@ -142,12 +142,12 @@ class UniquenessReport:
     solves: list[SolveUniqueness]
 
     def undetermined(self) -> list[Tradeoff]:
-        """The choices the priority order makes (empty: order independent up to gauge on every axis)."""
+        """The priority choices found on every axis."""
         return [t for s in self.solves for t in s.tradeoffs]
 
     @property
-    def determined(self) -> bool:
-        return all(s.order_independent for s in self.solves)
+    def has_no_choices(self) -> bool:
+        return all(s.has_no_tradeoffs for s in self.solves)
 
     def gauge(self) -> list[tuple[str | dict, GaugeDirection]]:
         return [(s.call.axis, g) for s in self.solves for g in s.gauge]
@@ -487,7 +487,7 @@ def _along(derivation, call: sc.LexSolve):
 
 
 def effects_at(derivation, call: sc.LexSolve, point: dict[Var, Fraction]) -> dict[str, Fraction] | None:
-    """Change of every forward / delta / gradient exponent along the solve's axis (or ray) when the engine's solution
+    """Change of every forward / delta / noise / gradient exponent along the solve's axis (or ray) when the engine's solution
     is replaced by ``point`` (values of some of its variables; the rest keep the engine's); only the nonzero changes
     (`solve.evaluate` on both, exact scales, not the LP). None if ``point`` does not evaluate."""
     _, _, evaluate = _along(derivation, call)
@@ -497,7 +497,8 @@ def effects_at(derivation, call: sc.LexSolve, point: dict[Var, Fraction]) -> dic
     except (solve.DerivationError, KeyError):
         return None
     effects = {}
-    for kind, before, after in (("forward", base.forward, alt.forward), ("delta", base.delta, alt.delta)):
+    for kind, before, after in (("forward", base.forward, alt.forward), ("delta", base.delta, alt.delta),
+                                ("noise", base.noise, alt.noise)):
         for name in before:
             if before[name] is not None and after[name] is not None:
                 effects[f"{kind}[{name}]"] = after[name].get("t") - before[name].get("t")
@@ -583,9 +584,11 @@ def report(derivation) -> UniquenessReport:
         for t in s.tradeoffs:
             t.effects = effects_at(derivation, s.call, t.alternative)
             t.exact = exact_at(derivation, s.call, t.alternative)
+            direction = {v: value - s.call.solution[v] for v, value in t.alternative.items()}
+            t.symmetry_obstructions = symmetry_problems(derivation, s.call, direction)
     return UniquenessReport(solves)
 
 
 def undetermined(derivation) -> list[Tradeoff]:
-    """The choices the priority order makes in ``derivation`` (empty: order independent up to gauge on every axis)."""
+    """The priority choices found in ``derivation``."""
     return report(derivation).undetermined()
