@@ -1,4 +1,7 @@
 # Done
+- **P0.10.1 desiderata pruning certificates (2026-10-22).** Solver certificates retain each build's pre-pruning
+  union and kernel-check every dropped alternative/desideratum's exact nonnegative implication decomposition.
+
 - **P0.5 mHC executed Sinkhorn bounds (2026-10-15, PR #22).** The engine carries simultaneous-axis Sinkhorn copy
   symmetry, derives and exports its inverse-composed-depth epsilon, and uses either that exponent or the
   width-constant positive-epsilon exponent in fixed-size copy propagation while rejecting conflicting consumers. Lean

@@ -64,6 +64,8 @@ def lp0 : Certificate where
     ⟨15, [(19, 1), (28, 1), (29, 1), (38, 1)]⟩  -- max mu[W_out] = 0
   ]
 
+def pruning0 : List PruningWitness := []
+
 /-- Selected piece; union maximality uses unique_checks. Axis width: 40 rows, 19 variables, 6 steps. -/
 def lp1 : Certificate where
   names := ["Dlocal[W_h]", "Dlocal[W_out]", "Dlocal[relu(W_h)]", "Dshared[W_h]", "Dshared[W_in]", "Dshared[W_out]", "Dshared[relu(W_h)]", "Dshared[relu(W_in)]", "F[W_h]", "F[W_in]", "F[W_out]", "F[relu(W_h)]", "F[relu(W_in)]", "mu[W_h]", "mu[W_in]", "mu[W_out]", "sigma[W_h]", "sigma[W_in]", "sigma[W_out]"]
@@ -121,6 +123,8 @@ def lp1 : Certificate where
     ⟨15, [(19, 1), (27, 1), (29, 1), (38, 1)]⟩  -- max mu[W_out] = -1
   ]
 
+def pruning1 : List PruningWitness := []
+
 /-- Selected piece; union maximality uses unique_checks. Axis positions: 1, width: 1: 40 rows, 19 variables, 3 steps. -/
 def lp2 : Certificate where
   names := ["Dlocal[W_h]", "Dlocal[W_out]", "Dlocal[relu(W_h)]", "Dshared[W_h]", "Dshared[W_in]", "Dshared[W_out]", "Dshared[relu(W_h)]", "Dshared[relu(W_in)]", "F[W_h]", "F[W_in]", "F[W_out]", "F[relu(W_h)]", "F[relu(W_in)]", "mu[W_h]", "mu[W_in]", "mu[W_out]", "sigma[W_h]", "sigma[W_in]", "sigma[W_out]"]
@@ -175,7 +179,15 @@ def lp2 : Certificate where
     ⟨15, [(19, 1), (28, 1), (29, 1), (38, 1)]⟩  -- max mu[W_out] = -1/2
   ]
 
+def pruning2 : List PruningWitness := []
+
 def certificates : List Certificate := [lp0, lp1, lp2]
+
+def prunings : List (Certificate × List PruningWitness) := [(lp0, pruning0), (lp1, pruning1), (lp2, pruning2)]
+
+set_option maxRecDepth 1000000 in
+/-- Every dropped alternative/desideratum has a kernel-checked implication decomposition. -/
+theorem pruning_checks : prunings.all (fun p => pruningCheck p.2) = true := by decide +kernel
 
 /-- mu[W_h] = min(positions^(1/2) n^-1, n^(-1/2)); axes [positions, width]. -/
 def env0 : EnvelopeRule where

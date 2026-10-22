@@ -195,8 +195,9 @@ def test_pruning_drops_only_what_changes_no_feasible_point():
     first = solve.Desideratum("non_lazy", (mu, weaker, sigma), "first")
     always = solve.Desideratum("non_lazy", (sigma, change - Mono.of(width=1)), "always")
     implied = solve.Desideratum("non_lazy", (weaker, sigma, mu + sigma), "implied by first")
-    kept = _pruned([first, always, implied])
-    assert kept == (solve.Desideratum("non_lazy", (weaker, sigma), "first"),)
+    pruning = _pruned([first, always, implied])
+    assert pruning.after == (solve.Desideratum("non_lazy", (weaker, sigma), "first"),)
+    assert [step.kind for step in pruning.steps] == ["alternative", "always", "desideratum"]
 
 
 def test_a_case_split_abandoned_at_its_limit_keeps_the_order_and_says_so(monkeypatch):

@@ -7,7 +7,7 @@ namespace TensorEngine.Solver.MlpMuon
 
 open TensorEngine.Solver
 
-/-- Selected piece; union maximality uses unique_checks. Axis width: 60 rows, 30 variables, 9 steps. -/
+/-- Selected piece; union maximality uses unique_checks. Axis width: 63 rows, 30 variables, 9 steps. -/
 def lp0 : Certificate where
   names := ["Dlocal[W_h1]", "Dlocal[W_out]", "Dlocal[b_h1]", "Dlocal[b_out]", "Dlocal[h1]", "Dshared[W_h1]", "Dshared[W_in]", "Dshared[W_out]", "Dshared[b_h1]", "Dshared[b_in]", "Dshared[b_out]", "Dshared[h0]", "Dshared[h1]", "F[W_h1]", "F[W_in]", "F[W_out]", "F[b_h1]", "F[b_in]", "F[b_out]", "F[h0]", "F[h1]", "mu[W_h1]", "mu[W_in]", "mu[W_out]", "mu[b_h1]", "mu[b_in]", "mu[b_out]", "sigma[W_h1]", "sigma[W_in]", "sigma[W_out]"]
   rows := [
@@ -66,11 +66,14 @@ def lp0 : Certificate where
     ⟨[(22, (-1)), (28, 1)], 0⟩,  -- 52: W_in's own change is not below its init scale
     ⟨[(9, (-1)), (17, 1)], 0⟩,  -- 53: h0's own change is not below its init scale
     ⟨[(6, (-1)), (14, 1)], 0⟩,  -- 54: selected alternative: b_in's own change is not below its init scale
-    ⟨[(21, (-1)), (27, 1)], 0⟩,  -- 55: selected alternative: W_h1's own change is not below its init scale
-    ⟨[(5, (-1)), (13, 1)], 0⟩,  -- 56: selected alternative: b_h1's own change is not below its init scale
-    ⟨[(8, (-1)), (16, 1)], 0⟩,  -- 57: selected alternative: h1's own change is not below its init scale
-    ⟨[(23, (-1)), (29, 1)], (1/2)⟩,  -- 58: selected alternative: W_out's own change is not below its init scale
-    ⟨[(7, (-1)), (15, 1)], 0⟩  -- 59: selected alternative: b_out's own change is not below its init scale
+    ⟨[(6, (-1)), (25, 1)], 0⟩,  -- 55: selected alternative: b_in's own change is not below its init scale
+    ⟨[(21, (-1)), (27, 1)], 0⟩,  -- 56: selected alternative: W_h1's own change is not below its init scale
+    ⟨[(5, (-1)), (13, 1)], 0⟩,  -- 57: selected alternative: b_h1's own change is not below its init scale
+    ⟨[(5, (-1)), (24, 1)], 0⟩,  -- 58: selected alternative: b_h1's own change is not below its init scale
+    ⟨[(8, (-1)), (16, 1)], 0⟩,  -- 59: selected alternative: h1's own change is not below its init scale
+    ⟨[(23, (-1)), (29, 1)], (1/2)⟩,  -- 60: selected alternative: W_out's own change is not below its init scale
+    ⟨[(7, (-1)), (15, 1)], 0⟩,  -- 61: selected alternative: b_out's own change is not below its init scale
+    ⟨[(7, (-1)), (26, 1)], 0⟩  -- 62: selected alternative: b_out's own change is not below its init scale
   ]
   pins := []
   loss := [3, 10, 18]
@@ -78,27 +81,38 @@ def lp0 : Certificate where
   steps := [
     ⟨28, [(0, 1), (1, 1)]⟩,  -- max sigma[W_in] = 0
     ⟨22, [(2, 1), (3, 1)]⟩,  -- max mu[W_in] = 0
-    ⟨25, [(8, 1), (9, 1)]⟩,  -- max mu[b_in] = 0
+    ⟨25, [(3, 1), (55, 1)]⟩,  -- max mu[b_in] = 0
     ⟨27, [(2, 1), (7, 1), (12, 1), (19, 1), (20, 1)]⟩,  -- max sigma[W_h1] = -1/2
     ⟨21, [(2, 1), (7, 1), (12, 1), (17, 1), (18, 1)]⟩,  -- max mu[W_h1] = -1/2
-    ⟨24, [(25, 1), (26, 1)]⟩,  -- max mu[b_h1] = 0
-    ⟨29, [(25, 1), (31, 1), (42, 1), (43, 1)]⟩,  -- max sigma[W_out] = -1
+    ⟨24, [(18, 1), (58, 1)]⟩,  -- max mu[b_h1] = 0
+    ⟨29, [(24, 1), (31, 1), (42, 1), (43, 1), (58, 1)]⟩,  -- max sigma[W_out] = -1
     ⟨23, [(2, 1), (7, 1), (12, 1), (19, 1), (27, 1), (33, 1), (41, 1), (43, 1)]⟩,  -- max mu[W_out] = -1
-    ⟨26, [(48, 1), (49, 1)]⟩  -- max mu[b_out] = 0
+    ⟨26, [(39, 1), (62, 1)]⟩  -- max mu[b_out] = 0
   ]
 
+def pruning0 : List PruningWitness := [⟨"always", [], none, ⟨[], 0⟩, []⟩, ⟨"always", [], none, ⟨[], 0⟩, []⟩, ⟨"always", [], none, ⟨[], 0⟩, []⟩]
+
 def certificates : List Certificate := [lp0]
+
+def prunings : List (Certificate × List PruningWitness) := [(lp0, pruning0)]
+
+set_option maxRecDepth 1000000 in
+/-- Every dropped alternative/desideratum has a kernel-checked implication decomposition. -/
+theorem pruning_checks : prunings.all (fun p => pruningCheck p.2) = true := by decide +kernel
 
 def u0_lp : Certificate := {lp0 with rows := [⟨[(14, (-1)), (28, 1)], 0⟩, ⟨[(14, 1)], 0⟩, ⟨[(6, (-1)), (22, 1)], 0⟩, ⟨[(6, 1)], 0⟩, ⟨[(14, 1), (17, (-1))], 0⟩, ⟨[(17, (-1)), (25, 1)], 0⟩, ⟨[(17, 1)], 0⟩, ⟨[(6, 1), (9, (-1))], 0⟩, ⟨[(9, (-1)), (25, 1)], 0⟩, ⟨[(9, 1)], 0⟩, ⟨[(17, 1), (19, (-1))], 0⟩, ⟨[(19, 1)], 0⟩, ⟨[(9, 1), (11, (-1))], 0⟩, ⟨[(11, 1)], 0⟩, ⟨[(13, (-1)), (19, 1), (27, 1)], (-1/2)⟩, ⟨[(13, 1)], 0⟩, ⟨[(5, (-1)), (19, 1), (21, 1)], (-1/2)⟩, ⟨[(5, (-1)), (11, 1), (21, 1)], (-1/2)⟩, ⟨[(5, 1)], 0⟩, ⟨[(0, (-1)), (11, 1), (27, 1)], (-1/2)⟩, ⟨[(0, 1)], 0⟩, ⟨[(13, 1), (16, (-1))], 0⟩, ⟨[(16, (-1)), (24, 1)], 0⟩, ⟨[(16, 1)], 0⟩, ⟨[(5, 1), (8, (-1))], 0⟩, ⟨[(8, (-1)), (24, 1)], 0⟩, ⟨[(8, 1)], 0⟩, ⟨[(0, 1), (2, (-1))], 0⟩, ⟨[(2, 1)], 0⟩, ⟨[(16, 1), (20, (-1))], 0⟩, ⟨[(20, 1)], 0⟩, ⟨[(8, 1), (12, (-1))], 0⟩, ⟨[(12, 1)], 0⟩, ⟨[(2, 1), (4, (-1))], 0⟩, ⟨[(4, 1)], 0⟩, ⟨[(15, (-1)), (20, 1), (29, 1)], (-1/2)⟩, ⟨[(15, 1)], 0⟩, ⟨[(7, (-1)), (20, 1), (23, 1)], (-1)⟩, ⟨[(7, (-1)), (12, 1), (23, 1)], (-1)⟩, ⟨[(7, 1)], 0⟩, ⟨[(1, (-1)), (4, 1), (29, 1)], (-1)⟩, ⟨[(1, (-1)), (4, 1), (23, 1)], (-1)⟩, ⟨[(1, (-1)), (12, 1), (29, 1)], (-1)⟩, ⟨[(1, 1)], 0⟩, ⟨[(15, 1), (18, (-1))], 0⟩, ⟨[(18, (-1)), (26, 1)], 0⟩, ⟨[(18, 1)], 0⟩, ⟨[(7, 1), (10, (-1))], 0⟩, ⟨[(10, (-1)), (26, 1)], 0⟩, ⟨[(10, 1)], 0⟩, ⟨[(1, 1), (3, (-1))], 0⟩, ⟨[(3, 1)], 0⟩, ⟨[(22, (-1)), (28, 1)], 0⟩, ⟨[(9, (-1)), (17, 1)], 0⟩]}
 
 /-- The desiderata with several alternatives (one row each): `x*` satisfies one of each. -/
 def u0_disj : List (List Row) := [
   [⟨[(6, (-1)), (14, 1)], 0⟩, ⟨[(14, 1), (25, (-1))], 0⟩],  -- 0: b_in's own change is not below its init scale
-  [⟨[(21, (-1)), (27, 1)], 0⟩, ⟨[(11, (-1)), (19, 1), (21, (-1)), (27, 1)], 0⟩, ⟨[(11, (-1)), (19, 1)], 0⟩],  -- 1: W_h1's own change is not below its init scale
-  [⟨[(5, (-1)), (13, 1)], 0⟩, ⟨[(13, 1), (24, (-1))], 0⟩, ⟨[(0, (-1)), (13, 1)], 0⟩],  -- 2: b_h1's own change is not below its init scale
-  [⟨[(8, (-1)), (16, 1)], 0⟩, ⟨[(2, (-1)), (16, 1)], 0⟩],  -- 3: h1's own change is not below its init scale
-  [⟨[(23, (-1)), (29, 1)], (1/2)⟩, ⟨[(12, (-1)), (20, 1), (23, (-1)), (29, 1)], (1/2)⟩, ⟨[(4, (-1)), (20, 1)], (1/2)⟩, ⟨[(4, (-1)), (20, 1), (23, (-1)), (29, 1)], (1/2)⟩, ⟨[(12, (-1)), (20, 1)], (1/2)⟩],  -- 4: W_out's own change is not below its init scale
-  [⟨[(7, (-1)), (15, 1)], 0⟩, ⟨[(15, 1), (26, (-1))], 0⟩, ⟨[(1, (-1)), (15, 1)], 0⟩]  -- 5: b_out's own change is not below its init scale
+  [⟨[(6, (-1)), (25, 1)], 0⟩, ⟨[], 0⟩],  -- 1: b_in's own change is not below its init scale
+  [⟨[(21, (-1)), (27, 1)], 0⟩, ⟨[(11, (-1)), (19, 1), (21, (-1)), (27, 1)], 0⟩, ⟨[(11, (-1)), (19, 1)], 0⟩],  -- 2: W_h1's own change is not below its init scale
+  [⟨[(5, (-1)), (13, 1)], 0⟩, ⟨[(13, 1), (24, (-1))], 0⟩, ⟨[(0, (-1)), (13, 1)], 0⟩],  -- 3: b_h1's own change is not below its init scale
+  [⟨[(5, (-1)), (24, 1)], 0⟩, ⟨[], 0⟩, ⟨[(0, (-1)), (24, 1)], 0⟩],  -- 4: b_h1's own change is not below its init scale
+  [⟨[(8, (-1)), (16, 1)], 0⟩, ⟨[(2, (-1)), (16, 1)], 0⟩],  -- 5: h1's own change is not below its init scale
+  [⟨[(23, (-1)), (29, 1)], (1/2)⟩, ⟨[(12, (-1)), (20, 1), (23, (-1)), (29, 1)], (1/2)⟩, ⟨[(4, (-1)), (20, 1)], (1/2)⟩, ⟨[(4, (-1)), (20, 1), (23, (-1)), (29, 1)], (1/2)⟩, ⟨[(12, (-1)), (20, 1)], (1/2)⟩],  -- 6: W_out's own change is not below its init scale
+  [⟨[(7, (-1)), (15, 1)], 0⟩, ⟨[(15, 1), (26, (-1))], 0⟩, ⟨[(1, (-1)), (15, 1)], 0⟩],  -- 7: b_out's own change is not below its init scale
+  [⟨[(7, (-1)), (26, 1)], 0⟩, ⟨[], 0⟩, ⟨[(1, (-1)), (26, 1)], 0⟩]  -- 8: b_out's own change is not below its init scale
 ]
 
 /-- Union max sigma[W_in] given the earlier objectives: at most 0 (leaf). -/

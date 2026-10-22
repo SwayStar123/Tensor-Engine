@@ -69,6 +69,17 @@ lemma evalR_normalize (f : Form) (x : ℕ → ℝ) : evalR (normalize f) x = eva
   | cons e f ih =>
     rw [normalize, List.foldr_cons, evalR_addTerm, ← normalize, ih, evalR_cons]
 
+lemma evalR_filter_ne_zero (f : Form) (x : ℕ → ℝ) :
+    evalR (f.filter fun e => e.2 != 0) x = evalR f x := by
+  induction f with
+  | nil => rfl
+  | cons e f ih =>
+    simp only [List.filter_cons]
+    split <;> simp_all [evalR]
+
+lemma evalR_clean (f : Form) (x : ℕ → ℝ) : evalR (clean f) x = evalR f x := by
+  rw [clean, evalR_filter_ne_zero, evalR_normalize]
+
 lemma evalR_scale (y : ℚ) (f : Form) (x : ℕ → ℝ) :
     evalR (f.map fun e => (e.1, y * e.2)) x = (y : ℝ) * evalR f x := by
   induction f with
@@ -115,6 +126,21 @@ lemma combine_le (rows : List Row) (x : ℕ → ℝ) (hx : Feasible rows x) (dua
     simp only [dualBound, List.map_cons, List.sum_cons] at hrest ⊢
     push_cast at hrest ⊢
     linarith
+
+/-- The pruning rule: a checked nonnegative coefficient decomposition makes the source row imply the target row. -/
+lemma pruningWitnessOk_sound (w : PruningWitness)
+    (h : pruningWitnessOk w = true) (x : ℕ → ℝ) (hx : Feasible w.assumptions x)
+    (hs : ∀ source ∈ w.source, evalR source.form x ≤ (source.bound : ℝ)) :
+    evalR w.target.form x ≤ (w.target.bound : ℝ) := by
+  simp only [pruningWitnessOk, Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq, beq_iff_eq] at h
+  obtain ⟨⟨hy, hform⟩, hbound⟩ := h
+  have hassumptions : Feasible (w.assumptions ++ w.source.toList) x := by
+    intro r hr
+    simp only [List.mem_append, Option.mem_toList] at hr
+    exact hr.elim (hx r) (hs r)
+  have hc := combine_le (w.assumptions ++ w.source.toList) x hassumptions w.dual hy
+  rw [← evalR_clean, hform, evalR_clean] at hc
+  exact hc.trans (by exact_mod_cast hbound)
 
 lemma stepOk_sound (rows : List Row) (fixed : List ℕ) (q : ℕ → ℚ) (s : Step)
     (h : stepOk rows fixed q s = true) (x : ℕ → ℝ) (hx : Feasible rows x)

@@ -33,6 +33,7 @@ class LexSolve:
     reads: tuple = ()       # names of the tensors ops read against an O(1) scale of their own (`rules._regime`)
     parameter_reads: tuple = ()     # names of the parameters ops read so
     enforced: bool = False  # solved over the union the desiderata make (`solve._enforce`), not over the rows alone
+    pruning: solve.Pruning | None = None
 
 
 # ----- capture -------------------------------------------------------------------------------------
@@ -56,7 +57,8 @@ def capture(run) -> list[LexSolve]:
         state["derivation"] = derivation
         return derivation
 
-    with mock.patch.object(solve, "_solve_axis", recording_axis), mock.patch.object(solve, "_solve", recording_solve):
+    with (mock.patch.object(solve, "_solve_axis", recording_axis),
+          mock.patch.object(solve, "_solve", recording_solve)):
         run()
     # Each solve once, the last of its repeats. A solve with desiderata is `derive`'s attempt to do better than the order
     # on an axis where it violated one: kept (`Derivation.enforced`) only if its point satisfied them exactly, and then it
@@ -67,6 +69,9 @@ def capture(run) -> list[LexSolve]:
         axis = call.axis if isinstance(call.axis, str) else tuple(sorted(call.axis.items()))
         seen[(axis, tuple(call.pinned.items()), tuple(call.order))] = call
     final = state["derivation"].desiderata
+    pruning = state["derivation"].pruning
+    if pruning is None or pruning.after != final:
+        raise ValueError("final solve did not retain its own desiderata pruning trace")
     loss = tuple(t.name for t in state["derivation"].graph.loss_inputs)
     reads = tuple(dict.fromkeys(read.tensor for read in state["derivation"].reads if not read.parameter))
     parameter_reads = tuple(dict.fromkeys(read.tensor for read in state["derivation"].reads if read.parameter))
@@ -74,12 +79,13 @@ def capture(run) -> list[LexSolve]:
         # Mandatory constraints (such as imposed scales) are already on the call; certification also records the
         # derivation's final nondegeneracy requirements, while `requested` retains the actual solver feasible set.
         available = set(call.variables)
-        missing = {variable for item in final for alternative in item.alternatives
+        missing = {variable for item in pruning.before for alternative in item.alternatives
                    for variable, _ in alternative.coeffs if variable not in available}
         if missing:
             names = ", ".join(sorted(map(str, missing)))
             raise ValueError(f"cannot capture final desiderata: variables absent from solver call: {names}")
-        call.desiderata = tuple(dict.fromkeys((*call.desiderata, *final)))
+        call.desiderata = tuple(dict.fromkeys((*call.desiderata, *pruning.before)))
+        call.pruning = pruning
         call.loss, call.reads, call.parameter_reads = loss, reads, parameter_reads
     return list(seen.values())
 
@@ -131,6 +137,34 @@ def _row_of(expr: Affine, index: dict[Var, int], weights: dict, shift: Fraction 
     """``expr <= 0`` along ``weights`` as form . x <= bound (``shift``: the relaxation, expr + shift <= 0)."""
     form = {index[v]: Fraction(c) for v, c in expr.coeffs}
     return form, -expr.const.at(weights) - shift
+
+
+@dataclass(frozen=True)
+class PruningWitness:
+    kind: str
+    source: Row | None
+    target: Row
+    dual: dict[int, Fraction]
+
+
+def pruning_witnesses(call: LexSolve) -> list[PruningWitness]:
+    """Exact Farkas decompositions for every implication in this solve's directly-owned pruning trace."""
+    if call.pruning is None:
+        raise ValueError("solver call has no pruning provenance")
+    index = {v: i for i, v in enumerate(call.variables)}
+    rows = _exact_rows(call, index)
+    poly = Polyhedron(rows, len(index))
+    out = []
+    for step in call.pruning.steps:
+        for source_expr, target_expr in step.implications:
+            source = None if source_expr is None else _row_of(source_expr, index, _weights(call))
+            target = _row_of(target_expr, index, _weights(call))
+            dual = exact_dual(poly, {}, target[0], [] if source is None else [source])
+            assumptions = rows + ([] if source is None else [source])
+            if dual is None or _dual_value(assumptions, dual, target[0], [Fraction(0)] * len(index)) > target[1]:
+                raise ValueError(f"{step.kind} pruning witness is not implied on {call.axis}: {target_expr}")
+            out.append(PruningWitness(step.kind, source, target, dual))
+    return out
 
 
 def _exact_rows(call: LexSolve, index: dict[Var, int]) -> list[Row]:
@@ -582,6 +616,25 @@ def _lean_cert(cert: Certificate, call: LexSolve | None = None) -> str:
     return "\n".join(lines) + "\n"
 
 
+def _lean_pruning(k: int, call: LexSolve) -> str:
+    def row(value: Row) -> str:
+        return f"⟨{_form(value[0])}, {_q(value[1])}⟩"
+
+    entries = []
+    for witness in pruning_witnesses(call):
+        base = _exact_rows(call, {v: i for i, v in enumerate(call.variables)})
+        selected = sorted(i for i in witness.dual if i < len(base))
+        assumptions = [base[i] for i in selected]
+        remap = {old: new for new, old in enumerate(selected)}
+        if witness.source is not None:
+            remap[len(base)] = len(assumptions)
+        dual = {remap[i]: value for i, value in witness.dual.items()}
+        source = "none" if witness.source is None else f"some {row(witness.source)}"
+        assumption_text = "[" + ", ".join(row(value) for value in assumptions) + "]"
+        entries.append(f'⟨"{witness.kind}", {assumption_text}, {source}, {row(witness.target)}, {_form(dual)}⟩')
+    return f"def pruning{k} : List PruningWitness := [{', '.join(entries)}]\n"
+
+
 def _lean_search_node(node: SearchNode, prefix: str, leaves: list[str], definitions: list[str]) -> str:
     if node.leaf is not None:
         label = f"{prefix}Leaf{len(leaves)}"
@@ -792,7 +845,8 @@ def render_lean_file(name: str, description: str, derivation, calls: list[LexSol
         if problems:
             raise ValueError(f"{name} {u.label}: invalid uniqueness certificate: {problems}")
     _uniqueness_controls(uniqueness)      # raises if the checker's negative controls are not rejected
-    body = "\n".join(_lean_cert(cert, call) for cert, call in zip(certs, calls))
+    body = "\n".join(_lean_cert(cert, call) + "\n" + _lean_pruning(k, call)
+                     for k, (cert, call) in enumerate(zip(certs, calls)))
     rendered_searches = [_lean_search(k, search) for k, search in enumerate(derivation.certificates)
                          if isinstance(search, SearchCertificate)]
     if rendered_searches:
@@ -814,6 +868,12 @@ def render_lean_file(name: str, description: str, derivation, calls: list[LexSol
                "theorem search_checks : searches.all searchCheck = true := by decide +kernel\n\n"
                if rendered_searches else "")
             + f"def certificates : List Certificate := [{labels}]\n\n"
+            + f"def prunings : List (Certificate × List PruningWitness) := "
+              f"[{', '.join(f'(lp{k}, pruning{k})' for k in range(len(calls)))}]\n\n"
+            + "set_option maxRecDepth 1000000 in\n"
+            + "/-- Every dropped alternative/desideratum has a kernel-checked implication decomposition. -/\n"
+              "theorem pruning_checks : prunings.all (fun p => pruningCheck p.2) = true := "
+              "by decide +kernel\n\n"
             + ("".join(_lean_envelope(k, env) + "\n" for k, env in enumerate(envelopes))
                + f"def envelopes : List EnvelopeRule := [{', '.join(f'env{k}' for k in range(len(envelopes)))}]\n\n"
                "/-- Every envelope rule reproduces its certified solves. -/\n"

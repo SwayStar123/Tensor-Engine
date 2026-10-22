@@ -7,7 +7,7 @@ namespace TensorEngine.Solver.PrenormTanhHalfSgd
 
 open TensorEngine.Solver
 
-/-- Selected piece; union maximality uses unique_checks. Axis depth: 50 rows, 22 variables, 6 steps. -/
+/-- Selected piece; union maximality uses unique_checks. Axis depth: 51 rows, 22 variables, 6 steps. -/
 def lp0 : Certificate where
   names := ["Dprop[W]", "Dprop[a]", "Dprop[ln]", "Dprop[v]", "Dshared[U]", "Dshared[W]", "Dshared[v]", "F[U]", "F[W]", "F[a]", "F[ln]", "F[res]", "F[stream]", "F[v]", "M[ln:prop]", "S[stream]", "mu[U]", "mu[W]", "mu[v]", "sigma[U]", "sigma[W]", "sigma[v]"]
   rows := [
@@ -60,7 +60,8 @@ def lp0 : Certificate where
     ⟨[(2, (-1))], 0⟩,  -- 46: a's own change is not below its init scale
     ⟨[(17, (-1)), (20, 1)], (1/2)⟩,  -- 47: W's own change is not below its init scale
     ⟨[(18, (-1)), (21, 1)], 0⟩,  -- 48: v's own change is not below its init scale
-    ⟨[(14, (-1)), (15, 1), (19, (-1))], 0⟩  -- 49: selected alternative: saturated change of ln
+    ⟨[(14, (-1)), (15, 1), (19, (-1))], 0⟩,  -- 49: selected alternative: saturated change of ln
+    ⟨[], 0⟩  -- 50: selected alternative: ln is Theta(1) in training (read by a)
   ]
   pins := []
   loss := [3, 6, 13]
@@ -74,7 +75,9 @@ def lp0 : Certificate where
     ⟨18, [(10, 1), (41, 1), (42, 1), (45, 1)]⟩  -- max mu[v] = 0
   ]
 
-/-- Selected piece; union maximality uses unique_checks. Axis width: 49 rows, 22 variables, 6 steps. -/
+def pruning0 : List PruningWitness := [⟨"always", [], none, ⟨[], 0⟩, []⟩]
+
+/-- Selected piece; union maximality uses unique_checks. Axis width: 50 rows, 22 variables, 6 steps. -/
 def lp1 : Certificate where
   names := ["Dprop[W]", "Dprop[a]", "Dprop[ln]", "Dprop[v]", "Dshared[U]", "Dshared[W]", "Dshared[v]", "F[U]", "F[W]", "F[a]", "F[ln]", "F[res]", "F[stream]", "F[v]", "M[ln:prop]", "S[stream]", "mu[U]", "mu[W]", "mu[v]", "sigma[U]", "sigma[W]", "sigma[v]"]
   rows := [
@@ -126,7 +129,8 @@ def lp1 : Certificate where
     ⟨[(2, (-1))], 0⟩,  -- 45: a's own change is not below its init scale
     ⟨[(17, (-1)), (20, 1)], (1/2)⟩,  -- 46: W's own change is not below its init scale
     ⟨[(18, (-1)), (21, 1)], (1/2)⟩,  -- 47: v's own change is not below its init scale
-    ⟨[(14, (-1)), (15, 1), (19, (-1))], 0⟩  -- 48: selected alternative: saturated change of ln
+    ⟨[(14, (-1)), (15, 1), (19, (-1))], 0⟩,  -- 48: selected alternative: saturated change of ln
+    ⟨[], 0⟩  -- 49: selected alternative: ln is Theta(1) in training (read by a)
   ]
   pins := []
   loss := [3, 6, 13]
@@ -140,7 +144,9 @@ def lp1 : Certificate where
     ⟨18, [(10, 1), (41, 1), (42, 1), (44, 1)]⟩  -- max mu[v] = -1
   ]
 
-/-- Selected piece; union maximality uses unique_checks. Axis depth: 1, width: 1: 49 rows, 22 variables, 3 steps. -/
+def pruning1 : List PruningWitness := [⟨"always", [], none, ⟨[], 0⟩, []⟩]
+
+/-- Selected piece; union maximality uses unique_checks. Axis depth: 1, width: 1: 50 rows, 22 variables, 3 steps. -/
 def lp2 : Certificate where
   names := ["Dprop[W]", "Dprop[a]", "Dprop[ln]", "Dprop[v]", "Dshared[U]", "Dshared[W]", "Dshared[v]", "F[U]", "F[W]", "F[a]", "F[ln]", "F[res]", "F[stream]", "F[v]", "M[ln:prop]", "S[stream]", "mu[U]", "mu[W]", "mu[v]", "sigma[U]", "sigma[W]", "sigma[v]"]
   rows := [
@@ -192,7 +198,8 @@ def lp2 : Certificate where
     ⟨[(2, (-1))], 0⟩,  -- 45: a's own change is not below its init scale
     ⟨[(17, (-1)), (20, 1)], 1⟩,  -- 46: W's own change is not below its init scale
     ⟨[(18, (-1)), (21, 1)], (1/2)⟩,  -- 47: v's own change is not below its init scale
-    ⟨[(14, (-1)), (15, 1), (19, (-1))], 0⟩  -- 48: selected alternative: saturated change of ln
+    ⟨[(14, (-1)), (15, 1), (19, (-1))], 0⟩,  -- 48: selected alternative: saturated change of ln
+    ⟨[], 0⟩  -- 49: selected alternative: ln is Theta(1) in training (read by a)
   ]
   pins := [19, 20, 21]
   loss := [3, 6, 13]
@@ -202,6 +209,8 @@ def lp2 : Certificate where
     ⟨17, [(7, 1), (8, 1), (16, 1), (23, 1), (32, 1)]⟩,  -- max mu[W] = -3/2
     ⟨18, [(10, 1), (41, 1), (42, 1), (44, 1)]⟩  -- max mu[v] = -1
   ]
+
+def pruning2 : List PruningWitness := [⟨"always", [], none, ⟨[], 0⟩, []⟩]
 
 /-- LP over these rows. Axis search0Leaf0: 44 rows, 22 variables, 6 steps. -/
 def search0Leaf0 : Certificate where
@@ -482,11 +491,18 @@ theorem search_checks : searches.all searchCheck = true := by decide +kernel
 
 def certificates : List Certificate := [lp0, lp1, lp2]
 
+def prunings : List (Certificate × List PruningWitness) := [(lp0, pruning0), (lp1, pruning1), (lp2, pruning2)]
+
+set_option maxRecDepth 1000000 in
+/-- Every dropped alternative/desideratum has a kernel-checked implication decomposition. -/
+theorem pruning_checks : prunings.all (fun p => pruningCheck p.2) = true := by decide +kernel
+
 def u0_lp : Certificate := {lp0 with rows := [⟨[(7, (-1)), (19, 1)], 0⟩, ⟨[(7, 1)], 0⟩, ⟨[(4, (-1)), (16, 1)], 0⟩, ⟨[(4, 1)], 0⟩, ⟨[(7, 1), (12, (-1))], 0⟩, ⟨[(12, 1)], 0⟩, ⟨[(4, 1), (15, (-1))], 0⟩, ⟨[(15, 1)], 0⟩, ⟨[(10, (-1))], 0⟩, ⟨[(10, 1)], 0⟩, ⟨[(14, 1), (15, (-1)), (19, 1)], 0⟩, ⟨[(14, 1)], 0⟩, ⟨[(2, (-1)), (14, 1)], 0⟩, ⟨[(2, 1)], 0⟩, ⟨[(10, 1)], 0⟩, ⟨[], 0⟩, ⟨[(9, (-1)), (10, 1)], 0⟩, ⟨[(9, 1)], 0⟩, ⟨[(2, 1)], 0⟩, ⟨[(1, (-1)), (2, 1)], 0⟩, ⟨[(1, 1)], 0⟩, ⟨[(8, (-1)), (9, 1), (20, 1)], 0⟩, ⟨[(8, 1)], 0⟩, ⟨[(5, (-1)), (9, 1), (17, 1)], 0⟩, ⟨[(5, 1)], 0⟩, ⟨[(0, (-1)), (1, 1), (20, 1)], 0⟩, ⟨[(0, (-1)), (1, 1), (17, 1)], 0⟩, ⟨[(0, 1)], 0⟩, ⟨[(8, 1), (19, (-1))], 0⟩, ⟨[(19, (-1)), (20, 1)], 0⟩, ⟨[(11, (-1)), (12, 1)], 0⟩, ⟨[(11, 1)], 0⟩, ⟨[(5, 1), (15, (-1))], (-1/2)⟩, ⟨[], 0⟩, ⟨[(0, 1), (15, (-1))], 0⟩, ⟨[(15, 1)], 0⟩, ⟨[(11, 1), (13, (-1)), (21, 1)], 0⟩, ⟨[(13, 1)], 0⟩, ⟨[(6, (-1)), (11, 1), (18, 1)], 0⟩, ⟨[(6, 1)], 0⟩, ⟨[(3, (-1)), (15, 1), (21, 1)], 0⟩, ⟨[(3, (-1)), (15, 1), (18, 1)], 0⟩, ⟨[(3, 1)], 0⟩, ⟨[(20, (-1))], 0⟩, ⟨[(16, (-1)), (19, 1)], 0⟩, ⟨[(14, (-1))], 0⟩, ⟨[(2, (-1))], 0⟩, ⟨[(17, (-1)), (20, 1)], (1/2)⟩, ⟨[(18, (-1)), (21, 1)], 0⟩]}
 
 /-- The desiderata with several alternatives (one row each): `x*` satisfies one of each. -/
 def u0_disj : List (List Row) := [
-  [⟨[(14, (-1)), (15, 1), (19, (-1))], 0⟩, ⟨[(14, (-1))], 0⟩]  -- 0: saturated change of ln
+  [⟨[(14, (-1)), (15, 1), (19, (-1))], 0⟩, ⟨[(14, (-1))], 0⟩],  -- 0: saturated change of ln
+  [⟨[], 0⟩, ⟨[(14, (-1))], 0⟩]  -- 1: ln is Theta(1) in training (read by a)
 ]
 
 /-- Union max sigma[U] given the earlier objectives: at most 0 (leaf). -/
@@ -567,7 +583,8 @@ def u1_lp : Certificate := {lp1 with rows := [⟨[(7, (-1)), (19, 1)], 0⟩, ⟨
 
 /-- The desiderata with several alternatives (one row each): `x*` satisfies one of each. -/
 def u1_disj : List (List Row) := [
-  [⟨[(14, (-1)), (15, 1), (19, (-1))], 0⟩, ⟨[(14, (-1))], 0⟩]  -- 0: saturated change of ln
+  [⟨[(14, (-1)), (15, 1), (19, (-1))], 0⟩, ⟨[(14, (-1))], 0⟩],  -- 0: saturated change of ln
+  [⟨[], 0⟩, ⟨[(14, (-1))], 0⟩]  -- 1: ln is Theta(1) in training (read by a)
 ]
 
 /-- Union max sigma[U] given the earlier objectives: at most 0 (leaf). -/
@@ -653,7 +670,8 @@ def u2_lp : Certificate := {lp2 with rows := [⟨[(7, (-1)), (19, 1)], 0⟩, ⟨
 
 /-- The desiderata with several alternatives (one row each): `x*` satisfies one of each. -/
 def u2_disj : List (List Row) := [
-  [⟨[(14, (-1)), (15, 1), (19, (-1))], 0⟩, ⟨[(14, (-1))], 0⟩]  -- 0: saturated change of ln
+  [⟨[(14, (-1)), (15, 1), (19, (-1))], 0⟩, ⟨[(14, (-1))], 0⟩],  -- 0: saturated change of ln
+  [⟨[], 0⟩, ⟨[(14, (-1))], 0⟩]  -- 1: ln is Theta(1) in training (read by a)
 ]
 
 /-- Union max mu[U] given the earlier objectives: at most 0 (leaf). -/

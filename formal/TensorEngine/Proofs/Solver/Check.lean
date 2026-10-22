@@ -77,6 +77,9 @@ def addTerm (e : Nat × Rat) : Form → Form
 /-- The form with one entry per index. -/
 def normalize (f : Form) : Form := f.foldr addTerm []
 
+/-- Normal form without zero entries (needed when a certificate decomposition cancels a variable). -/
+def clean (f : Form) : Form := (normalize f).filter (fun e => e.2 != 0)
+
 /-- Row `r` (a row past the end reads as the valid row `0 ≤ 0`). -/
 def row (rows : List Row) (r : Nat) : Row := rows.getD r ⟨[], 0⟩
 
@@ -105,6 +108,26 @@ def stepsOk (rows : List Row) (x : Nat → Rat) : List Nat → List Step → Boo
 def check (c : Certificate) : Bool :=
   c.infeasible.isEmpty &&
     c.rows.all (fun r => decide (eval r.form c.at ≤ r.bound)) && stepsOk c.rows c.at c.pins c.steps
+
+/-! ### Desiderata-pruning implications -/
+
+/-- A Farkas decomposition showing that `target` follows from the LP rows and, when present, `source`. -/
+structure PruningWitness where
+  kind : String
+  assumptions : List Row
+  source : Option Row
+  target : Row
+  dual : List (Nat × Rat)
+
+/-- Check the coefficient decomposition and its nonnegative bound.  The optional source is appended to the LP rows. -/
+def pruningWitnessOk (w : PruningWitness) : Bool :=
+  let assumptions := w.assumptions ++ w.source.toList
+  w.dual.all (fun d => decide (0 ≤ d.2)) &&
+    clean (combine assumptions w.dual) == clean w.target.form &&
+    decide (dualBound assumptions w.dual ≤ w.target.bound)
+
+/-- Every emitted pruning implication has an exact coefficient decomposition. -/
+def pruningCheck (ws : List PruningWitness) : Bool := ws.all pruningWitnessOk
 
 /-! ### Retained exhaustive searches
 
