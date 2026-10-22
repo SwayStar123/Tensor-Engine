@@ -228,6 +228,12 @@ SPREAD_ATTENTION = Stated(
     "score range O(1), as at init), so the weights are ~1/keys and the softmax derivative's exponent is v - keys; "
     "sharp heads or attention sinks (K_eff ~ O(1)) make the rules under-estimate")
 
+ALIGNED_HEAD_CHANGE = Stated(
+    "aligned head change",
+    "the leading trained attention-score change is shared across fixed heads, while their head-specific part remains "
+    "at its initialization scale; this width-limit regime is stated, not inferred from the optimizer, and at finite "
+    "horizon can depend on the O(1) step-size constant")
+
 
 # stated by the norm primitive and the normalised residual (which renormalises like a norm)
 NORM_EPS_DOMINANCE = Stated(
