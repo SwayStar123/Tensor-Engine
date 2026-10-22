@@ -160,6 +160,31 @@ def test_gaussian_matrix_gram_residue_stays_at_the_order_of_the_vector_it_acts_o
     assert ratio == pytest.approx(1.0, abs=6 / n ** 0.5)
 
 
+def test_a_repeated_pre_transpose_input_has_no_zdot_but_a_changed_input_keeps_it():
+    """If x was used before any W^T product, x is independent of W^T's Gaussian leaves and the repeated W x has
+    derivative zero with respect to them.  That Z-dot is absent by construction, while changing one coordinate makes
+    the structural independence fact inapplicable and retains the sampled correction with its reported standard error."""
+    from tensor_engine.tp.gaussian import GaussianMatrix
+    n = 64
+    gen = torch.Generator().manual_seed(7)
+    matrix = GaussianMatrix("W", n, n, 1.0, gen)
+    x = particles(n, 8)
+    y, y_parity = matrix.apply(x, {})
+    backward, backward_parity = matrix.apply_t(y, y_parity)
+    errors_before_repeat = len(matrix.zdot_standard_errors)
+    repeated = matrix.parts(x.clone(), {})
+    assert len(repeated) == 1
+    assert len(matrix.zdot_standard_errors) == errors_before_repeat
+
+    changed = x + 0.01 * backward
+    kept = matrix.parts(changed, backward_parity)
+    assert len(kept) == 2
+    assert len(matrix.zdot_standard_errors) == errors_before_repeat + 1
+    error = matrix.zdot_standard_errors[-1]
+    assert error.shape == (matrix.fwd.regression.size - matrix.fwd.controls, 1)
+    assert torch.isfinite(error).all() and (error > 0).all()
+
+
 def test_an_input_against_itself_is_never_a_null_sum():
     """An update's inner product of an input with the factor it was built from is a sum of squares, positive whatever its
     standard error says; with 30 particles no entry can be resolved at the derived threshold (the statistic is at most

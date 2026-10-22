@@ -278,6 +278,11 @@ def compare(graph, derivation, rules, optimizer, base: dict, tokens, targets, st
         out.append(Row("limit", "fill", 0, None, None, trace.fill, "agree",
                        f"Gaussian bases span up to {trace.fill:.2f} of a side's particles: products carry an "
                        "in-sample error that grows with it (`GaussianMatrix.fill`)"))
+    if trace.zdot_standard_errors:
+        errors = [e for terms in trace.zdot_standard_errors.values() for tensor in terms for e in tensor.flatten()]
+        out.append(Row("limit", "Z-dot error", 0, None, None, max(float(e) for e in errors), "agree",
+                       f"{len(errors)} Z-dot regression terms report Monte Carlo standard errors "
+                       "(`Trace.zdot_standard_errors`)"))
     if trace.saturated is not None:      # the engine's rules take the run out of the limit's domain: a finding
         out.append(Row("limit", "saturation", trace.saturated, None, None, 0.0, "LIMIT SATURATES: " + trace.issues[-1]))
     return out

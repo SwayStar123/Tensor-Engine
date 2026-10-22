@@ -128,6 +128,7 @@ class Trace:
     resolution: Resolution | None = None           # the run's null tests of law-of-large-numbers sums (`nulltest`)
     crossover: float | None = None                 # smallest reported impractical crossover; norm radial terms remain retained
     fill: float = 0.0                              # the largest `GaussianMatrix.fill` of the run
+    zdot_standard_errors: dict = field(default_factory=dict)  # per-regression-term Monte Carlo standard errors
 
 
 class GrownMatrix:
@@ -671,4 +672,6 @@ class LimitModel:
         matrices = [m for p in self.params.values()
                     for m in (p.members if isinstance(p, GroupedMatrix) else [p]) if isinstance(m, GrownMatrix)]
         trace.fill = max((m.gauss.fill for m in matrices if m.gauss is not None), default=0.0)
+        trace.zdot_standard_errors = {m.key: m.gauss.zdot_standard_errors for m in matrices
+                                      if m.gauss is not None and m.gauss.zdot_standard_errors}
         return trace

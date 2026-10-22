@@ -45,6 +45,8 @@ def test_the_adapters_move_in_the_limit():
     assert trace.values[0][("A", 0)].lead == 0 and trace.values[1][("B", 0)].lead == 0
     assert trace.updates[0]["A__0"] is None and trace.updates[0]["B__0"][0] == 0
     assert trace.updates[1]["A__0"][0] == Fraction(-1) and trace.updates[1]["B__0"][0] == 0
+    errors = [e for terms in trace.zdot_standard_errors.values() for tensor in terms for e in tensor.flatten()]
+    assert errors and all(torch.isfinite(e) and e >= 0 for e in errors)
 
 
 @pytest.mark.slow
@@ -119,7 +121,7 @@ def _assert_representative_stream_exclusions(excluded):
 
 
 def test_engine_agrees_with_the_limit_on_a_lora_stack():
-    """Adam limit rows match step-specific onset orders."""
+    """Adam limit rows match step-specific onset orders, including the unembed's r^-1/2 effect."""
     ahead, rows, excluded = _stack_rows(ADAM, 4, 0.02)
     _assert_representative_stream_exclusions(excluded)
     assert [str(r) for r, predicted in rows if r.tp != predicted] == []

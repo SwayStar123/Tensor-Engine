@@ -168,7 +168,7 @@ class _Family:
         self.pairs: list[tuple] = []
         self.pair_of = torch.zeros(0, dtype=torch.long)
         self.included = 0                           # other family's blocks in the regression basis
-        self.recent: list[tuple] = []               # (input, parity, leaf)
+        self.recent: list[tuple] = []               # (input, parity, leaf, independent of the opposite family)
         self.count = 0
 
     def __bool__(self) -> bool:
@@ -191,6 +191,7 @@ class GaussianMatrix:
         under a source that varies along them. Default: every source does."""
         self.source, self.c_in, self.c_out, self.rho = source, c_in, c_out, rho
         self.gen, self.dtype, self.tol = gen, dtype, tol
+        self.zdot_standard_errors: list[torch.Tensor] = []
         along_in, along_out = along or (None, None)
         self.fwd, self.bwd = _Family(c_in, c_out, dtype, along_in), _Family(c_out, c_in, dtype, along_out)
 
@@ -235,8 +236,9 @@ class GaussianMatrix:
         # W's Gaussian family, whose law depends on its inputs only through deterministic Gram entries (provenance.source)
         leaf_par = par_mul(without_own(parity), source(self.source))
         noise = torch.randn(n_out, m, generator=self.gen, dtype=self.dtype)
-        repeat = next((leaf for prev, pp, leaf in same.recent
-                       if prev.shape == x.shape and pp == parity and torch.equal(prev, x)), None)
+        repeated = next(((leaf, independent) for prev, pp, leaf, independent in same.recent
+                         if prev.shape == x.shape and pp == parity and torch.equal(prev, x)), None)
+        repeat = None if repeated is None else repeated[0]
         basis = same.basis
         if repeat is not None:            # the same vector again: the same Gaussian part, exactly
             z_hat = repeat
@@ -245,7 +247,9 @@ class GaussianMatrix:
             residual = x.T @ x / x.shape[0] - a.T @ a
             z_hat = same.leaves.value @ basis.coefficients(a) + noise @ sqrt_psd(var * residual)
         out = [(z_hat, leaf_par)]
-        if other:
+        # An input first used before the opposite family exists cannot depend on any of that family's Gaussian leaves.
+        # Reusing it therefore has zero derivative, hence zero Z-dot, exactly; do not estimate that zero by regression.
+        if other and not (repeated is not None and repeated[1]):
             zdot, zdot_par = self._zdot(x, parity, same, other)
             if zdot is not None:
                 out.append((s2 * zdot, zdot_par))
@@ -259,7 +263,7 @@ class GaussianMatrix:
         if not other:
             same.controls = basis.size
         same.count += 1
-        same.recent = (same.recent + [(x, dict(parity), z_hat)])[-REPEATS:]
+        same.recent = (same.recent + [(x, dict(parity), z_hat, not bool(other))])[-REPEATS:]
         return out
 
     def _zdot(self, x, parity, same: _Family, other: _Family):
@@ -270,7 +274,12 @@ class GaussianMatrix:
         if not bool(live.any()):
             return None, None
         g = reg.cols.value.T @ x / x.shape[0]
-        g[reg.odd(parity)] = 0                      # the other family's leaves of odd product with x (controls: never)
+        odd = reg.odd(parity)
+        g[odd] = 0                                 # the other family's leaves of odd product with x (controls: never)
+        sampled = live & ~odd
+        if bool(sampled.any()):
+            products = reg.cols.value[:, sampled, None] * x[:, None, :]
+            self.zdot_standard_errors.append(products.var(0, unbiased=True).sqrt() / x.shape[0] ** 0.5)
         if not bool(torch.any(g[live] != 0)):
             return None, None
         c = reg.coefficients(reg.whiten(g))

@@ -4,6 +4,7 @@ Results the engine and its validation produced beyond reproducing published rule
 index of the dated entries. **The full entries are in [`findings_log.md`](findings_log.md)**, newest first and kept
 verbatim. When code, docs or todo items cite "findings <date> '<title>'", that title is listed in the index below.
 
+- [Repeated pre-transpose inputs have exactly zero Z-dot](findings_log.md#2026-10-22--repeated-pre-transpose-inputs-have-exactly-zero-z-dot)
 - [Moment-candidate boundaries and transform-declared laws remain undetermined](findings_log.md#2026-10-15--moment-candidate-boundaries-and-transform-declared-laws-remain-undetermined)
 - [Constant decay horizon is conditionally final-loss optimal only at spectral matching](findings_log.md#2026-10-15--constant-decay-horizon-is-conditionally-final-loss-optimal-only-at-spectral-matching)
 - [Fixed-filter response remains a stated law](findings_log.md#2026-10-15--fixed-filter-response-remains-a-stated-law)
@@ -403,6 +404,8 @@ before they are relied on.
   - A Muon bug that grew stream gradients with the number of experts was found and fixed.
 - **LoRA.**
   - The engine's A init n^-1 is maximal in the limit (cloud task T5).
+  - Repeated base inputs used before a transpose have exactly zero Z-dot; removing its sampled residue resolves the
+    stack's r^-1/2 unembed effect. Retained Z-dot regression terms report Monte Carlo standard errors (2026-10-22).
   - With SGD at lr 0.5, the three observed crossing-time trajectories at widths 64--1024 are 7/8/9/10/11,
     6/7/9/10/12 and 6/8/9/11/11 steps. Whether onset grows with width is not established; per-width growth medians
     range from x1.54 to x1.72 and do not establish TP-limit convergence or the delay's scaling form (2026-10-12).

@@ -3,6 +3,13 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-22 — Repeated pre-transpose inputs have exactly zero Z-dot
+
+If a matrix input was first used before the transpose family existed, it is independent of that family's Gaussian
+leaves. Repeating the input therefore has zero derivative and no Z-dot, rather than an order-zero Monte Carlo residue.
+The LoRA stack consequently resolves the predicted r^-1/2 unembed effect; changed inputs retain Z-dot, with per-term
+standard errors exposed on the limit trace.
+
 ## 2026-10-16 — mHC Sinkhorn reads are unknown under the copy-deviation rules
 
 With the mixing contracting the streams' deviation, the mixing-logit gate and bias carry no depth exponent, so the
