@@ -21,7 +21,6 @@ def gate_parameters(hc: HyperConnection) -> dict[str, torch.Tensor]:
 
 
 def reset_gate_parameters(hc: HyperConnection, state: dict[str, torch.Tensor]) -> None:
-    """Restore every trainable map parameter of one HyperConnection."""
     current = dict(hc.named_parameters())
     if set(current) != set(state):
         raise ValueError(f"HyperConnection parameter mismatch: current={sorted(current)}, saved={sorted(state)}")
@@ -31,7 +30,6 @@ def reset_gate_parameters(hc: HyperConnection, state: dict[str, torch.Tensor]) -
 
 
 def kappa(parts: list[torch.Tensor]) -> float:
-    """Squared norm of the sum divided by the sum of squared norms."""
     if not parts:
         raise ValueError("kappa requires at least one part")
     denominator = sum(part.double().square().sum() for part in parts)

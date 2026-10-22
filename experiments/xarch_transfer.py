@@ -185,7 +185,7 @@ def main():
             width, depth = (v, args.depth) if args.axis == "width" else (args.width, v)
             centre = task.centre["hyperp" if method == "hyperp_spectral" else method] if args.centre is None else args.centre
             recs = sweep(out, args.task, method, width, depth, args.steps, seeds, centre, args.spacing)
-            best = min({round(math.log2(r["lr"]), 3) for r in recs}, key=lambda e: mean_val(recs, e))
+            best = min({math.log2(r["lr"]) for r in recs}, key=lambda e: mean_val(recs, e))
             print(f"{method} {args.axis} {v}: best log2 lr {best:g}, val {mean_val(recs, best):.4f}"
                   f" ({sum(r['seconds'] for r in recs):.0f}s)", flush=True)
     report(out, args.axis)

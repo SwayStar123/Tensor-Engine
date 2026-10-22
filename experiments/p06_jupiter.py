@@ -159,7 +159,6 @@ def _optional_arg(task: Task, name: str, default):
 
 
 def _validate_shard(name: str, task: Task, rows: list[dict]) -> bool:
-    """Reject a successful shard unless it contains exactly its registered cells."""
     if not rows:
         raise ValueError(f"{name} shard is empty")
     seed = int(_arg(task, "--seeds"))
@@ -191,7 +190,20 @@ def _validate_shard(name: str, task: Task, rows: list[dict]) -> bool:
             centre = TASKS[task_name].centre["hyperp" if method == "hyperp_spectral" else method]
             expected = {centre + offset * spacing for offset in OFFSETS}
             actual = {math.log2(row["lr"]) for row in rows}
-            valid = valid and expected <= actual and len(actual) == len(rows) and len(actual) <= len(expected) + 3
+            low = [min(expected) - spacing * i for i in range(1, 4)]
+            high = [max(expected) + spacing * i for i in range(1, 4)]
+            extra = actual - expected
+            valid_extra = any(extra == set(side[:n]) for side in (low, high) for n in range(4))
+            valid = valid and valid_extra and len(actual) == len(rows)
+        else:
+            from experiments.sphere_step_rank import DEFAULT_LR, default_log_steps
+            from experiments.xarch_common import TASKS
+            expected_lr = 2.0 ** DEFAULT_LR[method]
+            expected_batch = TASKS[task_name].batch_size
+            expected_logs = default_log_steps(steps)
+            valid = valid and all(row.get("lr") == expected_lr
+                                  and row.get("batch_size") == expected_batch
+                                  and row.get("log_steps") == expected_logs for row in rows)
     elif name == "frontier":
         expected = {float(value) for value in _arg(task, "--lrs").split(",")}
         identities = [(row.get("model"), row.get("arm"), row.get("axis"), row.get("value"), row.get("seed"),
@@ -201,10 +213,17 @@ def _validate_shard(name: str, task: Task, rows: list[dict]) -> bool:
         valid = ({identity[-1] for identity in identities} == expected
                  and all(identity[:-1] == prefix for identity in identities))
     else:
+        from experiments.models.frontier import REPLICAS
         identities = [(row.get("model"), row.get("arm"), row.get("depth"), row.get("seed"), row.get("steps"))
                       for row in rows]
         expected = (_arg(task, "--models"), _arg(task, "--arms"), int(_arg(task, "--depths")), seed, steps)
         valid = identities == [expected]
+        valid = valid and all(
+            row.get("width") == 64 and row.get("experts") == 4 and row.get("batch") == 8
+            and row.get("sequence_length") == REPLICAS[expected[0]].seq
+            and row.get("log2_lr") == -6 and row.get("null_draws") == 1000
+            for row in rows
+        )
     if len(identities) != len(set(identities)):
         raise ValueError(f"{name} shard has duplicate cells")
     if not valid:
@@ -213,9 +232,9 @@ def _validate_shard(name: str, task: Task, rows: list[dict]) -> bool:
 
 
 def _interval(values):
+    if len(values) != len(SEEDS):
+        raise ValueError(f"interval requires {len(SEEDS)} registered values, got {len(values)}")
     mean = float(np.mean(values))
-    if len(values) < 2:
-        return mean, (mean, mean)
     radius = float(t.ppf(0.975, len(values) - 1) * np.std(values, ddof=1) / math.sqrt(len(values)))
     return mean, (mean - radius, mean + radius)
 
@@ -262,13 +281,26 @@ def _lora(rows):
         best_mup_lr = min({r["lr"] for r in mup}, key=lambda lr: np.mean([r["val_loss"] for r in mup if r["lr"] == lr]))
         tuned_mup = [r for r in mup if r["lr"] == best_mup_lr]
         growth = float(np.mean([r["diag"]["A_growth"]["all"] for r in tuned_mup]))
-        by_width[width] = (logk, growth, radius, tuned_mup, sp)
+        mup_lrs = sorted({r["lr"] for r in mup})
+        mup_fit = quadratic_optimum([math.log2(x) for x in mup_lrs],
+                                    [np.mean([r["val_loss"] for r in mup if r["lr"] == x]) for x in mup_lrs])
+        sp_lrs = sorted({r["lr"] for r in sp})
+        sp_fit = quadratic_optimum([math.log2(x) for x in sp_lrs],
+                                   [np.mean([r["val_loss"] for r in sp if r["lr"] == x]) for x in sp_lrs])
+        by_width[width] = (logk, growth, radius, tuned_mup, sp, fit, mup_fit, sp_fit)
         delta = abs(logk - math.log2(growth))
-        lines.append(f"L1 {_status(delta <= 1)} width={width} log2_k={logk:.3f} log2_g={math.log2(growth):.3f} delta={delta:.3f} limit=1 cells={len(selected)}")
+        status = "INCOMPLETE" if fit.flag else _status(delta <= 1)
+        flags = f" flags=radius:{fit.flag or '-'}"
+        lines.append(f"L1 {status} width={width} log2_k={logk:.3f} log2_g={math.log2(growth):.3f} delta={delta:.3f} limit=1{flags} cells={len(selected)}")
+    if len(by_width) < 2:
+        lines.append(f"L2 INCOMPLETE fewer than 2 widths widths={list(by_width)}")
+        return lines
     slope = float(np.polyfit(np.log2(list(by_width)), [x[0] for x in by_width.values()], 1)[0])
     lines.append(f"L2 {_status(abs(slope) <= .25)} slope={slope:.3f} limit=0.25 widths={list(by_width)}")
-    for width, (logk, _, radius, mup, sp) in by_width.items():
-        k = min({float(r.get("spec", {}).get("init_A", 1)) for r in radius}, key=lambda x: abs(math.log2(x) - logk))
+    for width, (_, _, radius, mup, sp, fit, mup_fit, sp_fit) in by_width.items():
+        k = min({float(r.get("spec", {}).get("init_A", 1)) for r in radius},
+                key=lambda x: np.mean([r["val_loss"] for r in radius
+                                       if float(r.get("spec", {}).get("init_A", 1)) == x]))
         arm = [r for r in radius if float(r.get("spec", {}).get("init_A", 1)) == k]
         lr = min({r["lr"] for r in arm}, key=lambda x: np.mean([r["val_loss"] for r in arm if r["lr"] == x]))
         hyper = [r["test_loss"] for r in arm if r["lr"] == lr]
@@ -277,22 +309,47 @@ def _lora(rows):
         sptests = [r["test_loss"] for r in sp if r["lr"] == best_sp_lr]
         gap = float(np.mean(hyper) - np.mean(mtests))
         limit = max(np.ptp(hyper), np.ptp(mtests))
-        lines.append(f"L3 {_status(gap <= limit)} width={width} gap_mup={gap:.4f} gap_sp={np.mean(hyper)-np.mean(sptests):.4f} limit={limit:.4f} k={k:g} cells={len(arm)+len(mup)+len(sp)}")
+        flags = f"flags=mup:{mup_fit.flag or '-'},sp:{sp_fit.flag or '-'}"
+        status = "INCOMPLETE" if mup_fit.flag or sp_fit.flag else _status(gap <= limit)
+        lines.append(f"L3 {status} width={width} gap_mup={gap:.4f} gap_sp={np.mean(hyper)-np.mean(sptests):.4f} limit={limit:.4f} k={k:g} {flags} cells={len(arm)+len(mup)+len(sp)}")
     return lines
 
 
 def _hyper(rows):
     from experiments.xarch_transfer import per_seed_drifts
-    lines, h1_pass = [], set()
+    lines = []
     groups = sorted({(r["task"], r["axis"], r["method"], r["steps"]) for r in rows})
+    h1_results = {}
     for task, axis, method, steps in groups:
+        if method == "hyperp" and steps == 2000:
+            selected = [r for r in rows if (r["task"], r["axis"], r["method"], r["steps"])
+                        == (task, axis, method, steps)]
+            per_seed = per_seed_drifts(selected, axis)
+            if not _require_registered_seeds(per_seed):
+                ds = list(per_seed.values())
+                h1_results[(task, axis)] = all(d < 0 for d in ds) and float(np.mean(ds)) <= -.1
+    for task, axis, method, steps in groups:
+        selected = [r for r in rows if (r["task"], r["axis"], r["method"], r["steps"])
+                    == (task, axis, method, steps)]
+        if steps == 8000 and method == "hyperp" and task == "vit" and axis == "width":
+            per_seed = per_seed_drifts(selected, axis)
+            error = _require_registered_seeds(per_seed)
+            if error:
+                lines.append(f"H1h INCOMPLETE vit/width steps=8000 {error}")
+            else:
+                ds = list(per_seed.values())
+                mean, ci = _interval(ds)
+                lines.append(f"H1h REPORTED vit/width steps=8000 mean={mean:.3f} ci95=[{ci[0]:.3f},{ci[1]:.3f}] drifts={ds} cells={len(selected)}")
+            continue
         if steps != 2000:
             continue
-        selected = [r for r in rows if (r["task"], r["axis"], r["method"], r["steps"]) == (task, axis, method, steps)]
         per_seed = per_seed_drifts(selected, axis)
         seed_error = _require_registered_seeds(per_seed)
         key = f"{task}/{axis}"
         claim = "H1" if method == "hyperp" else "H3" if method == "hyperp_spectral" else "H4"
+        if method == "hyperp_spectral" and not h1_results.get((task, axis), False):
+            lines.append(f"H3 N/A {key} (H1 not PASS)")
+            continue
         if seed_error:
             lines.append(f"{claim} INCOMPLETE {key} {seed_error}")
             continue
@@ -300,9 +357,8 @@ def _hyper(rows):
         mean, ci = _interval(ds)
         if method == "hyperp":
             result = "PASS" if all(d < 0 for d in ds) and mean <= -.1 else ("REFUTED" if ci[0] <= 0 <= ci[1] else "INCONCLUSIVE")
-            if result == "PASS": h1_pass.add((task, axis))
             lines.append(f"H1 {result} {key} mean={mean:.3f} ci95=[{ci[0]:.3f},{ci[1]:.3f}] drifts={ds} cells={len(selected)}")
-        elif method == "hyperp_spectral" and (task, axis) in h1_pass:
+        elif method == "hyperp_spectral":
             lines.append(f"H3 {_status(ci[0] <= 0 <= ci[1] or abs(mean) <= .1)} {key} mean={mean:.3f} ci95=[{ci[0]:.3f},{ci[1]:.3f}] limit=0.1 cells={len(selected)}")
         elif method == "mup" and task == "vit" and axis == "width":
             lines.append(f"H4 {_status(abs(mean) <= .1)} vit/width mean={mean:.3f} ci95=[{ci[0]:.3f},{ci[1]:.3f}] limit=0.1 cells={len(selected)}")
@@ -326,17 +382,23 @@ def _frontier(rows):
                 d = drift(values, [quadratic_optimum(list(grids[v]), [grids[v][e]["val"] for e in grids[v]]) for v in values])
                 base_lr = opts[values[0]]["best"]
                 regrets = [grids[v][base_lr]["val"] - opts[v]["val"] for v in values]
-                stats[arm] = (d, ci, regrets, len(chosen))
-            d, ci, regrets, count = stats["engine"]
+                flags = {v: opts[v]["flag"] for v in values if opts[v]["flag"]}
+                stats[arm] = (d, ci, regrets, len(chosen), flags)
+            d, ci, regrets, count, flags = stats["engine"]
             pub = stats["published"][0]
-            ok = abs(d) <= .25 and (axis == "depth" or max(regrets) <= .01)
+            ok = d is not None and abs(d) <= .25 and (axis == "depth" or max(regrets) <= .01)
             claim = "F1" if axis == "width" else "F2"
-            lines.append(f"{claim} {_status(ok)} steps={steps} engine_drift={d:.3f} bootstrap_interval={ci} published_drift={pub:.3f} regrets={regrets} limits=0.25/0.01 cells={count+stats['published'][3]}")
+            status = "INCOMPLETE" if flags else _status(ok)
+            drift_text = "n/a" if d is None else f"{d:.3f}"
+            pub_text = "n/a" if pub is None else f"{pub:.3f}"
+            lines.append(f"{claim} {status} steps={steps} engine_drift={drift_text} bootstrap_interval={ci} published_drift={pub_text} regrets={regrets} flags={flags or '-'} limits=0.25/0.01 cells={count+stats['published'][3]}")
     return lines
 
 
 def _rank(rows, hyper_rows):
-    from experiments.sphere_step_rank import hidden_families
+    import torch
+    from experiments.sphere_step_rank import hidden_families, stable_rank
+    from tensor_engine.newton_schulz import orthogonalise
     from experiments.xarch_transfer import per_seed_drifts
     lines = []
     groups = sorted({(r["task"], r["axis"], r["method"], r["steps"],
@@ -351,7 +413,7 @@ def _rank(rows, hyper_rows):
         if steps != 2000:
             continue
         hidden = hidden_families(selected)
-        gap, rho = {}, {}
+        gap, rho, shapes = {}, {}, {}
         for record in selected:
             measured = [m for m in record["measurements"] if m["parameter"] in hidden and m["step"] >= 100]
             if measured:
@@ -360,15 +422,35 @@ def _rank(rows, hyper_rows):
                     raise ValueError(f"duplicate rank cell {key} value={cell[0]} seed={cell[1]}")
                 gap[cell] = float(np.median([math.log2(min(m["fan_in"], m["fan_out"]) / m["r_eff"]) for m in measured]))
                 rho[cell] = float(np.median([math.log2(m["rho"]) for m in measured]))
+                shapes[cell] = [(m["fan_in"], m["fan_out"]) for m in measured]
         values = sorted({v for v, _ in gap})
         gap_slopes = {s: float(np.polyfit(np.log2(values), [gap[(v, s)] for v in values], 1)[0])
                       for s in SEEDS if all((v, s) in gap for v in values)}
         rho_slopes = {s: float(np.polyfit(np.log2(values), [rho[(v, s)] for v in values], 1)[0])
                       for s in SEEDS if all((v, s) in rho for v in values)}
+        null_slopes = {}
+        for null_name in ("gaussian", "newton_schulz"):
+            per_seed = {}
+            for seed in SEEDS:
+                medians = []
+                for value in values:
+                    ranks = []
+                    for occurrence, (fan_in, fan_out) in enumerate(shapes.get((value, seed), [])):
+                        generator = torch.Generator().manual_seed(value + seed + fan_in + fan_out + occurrence)
+                        matrix = torch.randn(fan_out, fan_in, generator=generator, dtype=torch.float64)
+                        if null_name == "newton_schulz":
+                            matrix = orthogonalise(matrix)
+                        ranks.append(stable_rank(matrix))
+                    if ranks:
+                        medians.append(float(np.median(ranks)))
+                if len(medians) == len(values) and len(values) >= 2:
+                    per_seed[seed] = float(np.polyfit(np.log2(values), np.log2(medians), 1)[0])
+            null_slopes[null_name] = per_seed
         hrows = [r for r in hyper_rows if r["task"] == task and r["axis"] == axis
                  and r["method"] == "hyperp" and r["steps"] == steps and r[fixed_axis] == fixed]
         drifts = per_seed_drifts(hrows, axis)
-        errors = [_require_registered_seeds(cells) for cells in (gap_slopes, rho_slopes, drifts)]
+        errors = [_require_registered_seeds(cells) for cells in
+                  (gap_slopes, rho_slopes, drifts, *null_slopes.values())]
         if any(errors):
             detail = "; ".join(error for error in errors if error)
             lines.append(f"H2 INCOMPLETE {key} {detail}")
@@ -377,8 +459,13 @@ def _rank(rows, hyper_rows):
         predicted = float(np.mean(list(predicted_by_seed.values())))
         measured = float(np.mean([drifts[seed] for seed in SEEDS]))
         delta = abs(predicted - measured)
+        gaussian = float(np.mean(list(null_slopes["gaussian"].values())))
+        ns = float(np.mean(list(null_slopes["newton_schulz"].values())))
         status = _status(delta <= .1) if axis == "width" else "READING"
-        lines.append(f"H2 {status} {key} predicted={predicted:.3f} measured={measured:.3f} delta={delta:.3f} rho_slope={np.mean(list(rho_slopes.values())):.3f} limit=0.1 cells={len(selected)} families={sorted(hidden)}")
+        if not .8 <= ns <= 1.2:
+            status = "INVALID"
+        # Pool hidden-family rows and steps >=100 within cells, fit per seed, then average seeds.
+        lines.append(f"H2 {status} {key} pooling=median(hidden-families,steps>=100)/cell,per-seed-slope,mean-seeds predicted={predicted:.3f} measured={measured:.3f} delta={delta:.3f} rho_slope={np.mean(list(rho_slopes.values())):.3f} gaussian_null_slope={gaussian:.3f} newton_schulz_null_slope={ns:.3f} limit=0.1 cells={len(selected)} families={sorted(hidden)}")
     return lines
 
 
@@ -388,10 +475,18 @@ def _mhc(rows):
     for arm, steps in sorted({(r["arm"], r["steps"]) for r in rows}):
         selected = [r for r in rows if r["arm"] == arm and r["steps"] == steps]
         for statistic in ("dA", "dC", "dB", "stream", "logits"):
-            slopes = kappa_slopes(selected, statistic)
-            random = kappa_slopes(selected, statistic, "random_control")
-            mean, ci = _interval(slopes)
-            _, random_ci = _interval(random)
+            slopes = {seed: values[0] for seed in SEEDS
+                      if len(values := kappa_slopes([r for r in selected if r["seed"] == seed], statistic)) == 1}
+            random = {seed: values[0] for seed in SEEDS
+                      if len(values := kappa_slopes([r for r in selected if r["seed"] == seed], statistic,
+                                                    "random_control")) == 1}
+            errors = [_require_registered_seeds(slopes), _require_registered_seeds(random)]
+            if any(errors):
+                detail = "; ".join(error for error in errors if error)
+                lines.append(f"M1 INCOMPLETE arm={arm} steps={steps} statistic={statistic} {detail}")
+                continue
+            mean, ci = _interval(list(slopes.values()))
+            _, random_ci = _interval(list(random.values()))
             reading = "coherent" if mean >= .75 and ci[0] > .5 else "independent" if mean <= .25 and ci[1] < .5 else "partial"
             valid = random_ci[0] >= -.15 and random_ci[1] <= .15
             lines.append(f"M1 {'VALID' if valid else 'INVALID'} arm={arm} steps={steps} statistic={statistic} reading={reading} mean={mean:.3f} ci95=[{ci[0]:.3f},{ci[1]:.3f}] random_ci95=[{random_ci[0]:.3f},{random_ci[1]:.3f}] cells={len(selected)}")

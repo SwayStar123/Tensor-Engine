@@ -66,6 +66,47 @@ def test_shard_validation_rejects_missing_lr_and_variant_cells():
                             [{"variant": "sp_lr-9.5", "width": 256, "seed": 0, "steps": 1000}])
 
 
+def test_shard_validation_rejects_wrong_rank_and_mhc_configuration():
+    from experiments.models.frontier import REPLICAS
+    from experiments.sphere_step_rank import default_log_steps
+    rank = p06.MATRIX["rank"][0]
+    axis = p06._arg(rank, "--axis")
+    value = int(p06._arg(rank, "--values"))
+    fixed_axis = "depth" if axis == "width" else "width"
+    row = {"task": p06._arg(rank, "--task"), "method": p06._arg(rank, "--methods"),
+           axis: value, fixed_axis: int(p06._arg(rank, f"--{fixed_axis}")), "seed": 0,
+           "steps": 2000, "lr": 999.0, "batch_size": 64,
+           "log_steps": default_log_steps(2000)}
+    with pytest.raises(ValueError, match="does not match task"):
+        p06._validate_shard("rank", rank, [row])
+
+    mhc = p06.MATRIX["mhc"][0]
+    model = p06._arg(mhc, "--models")
+    row = {"model": model, "arm": p06._arg(mhc, "--arms"), "depth": 1, "seed": 0,
+           "steps": 600, "width": 999, "experts": 4, "batch": 8,
+           "sequence_length": REPLICAS[model].seq, "log2_lr": -6, "null_draws": 1000}
+    with pytest.raises(ValueError, match="does not match task"):
+        p06._validate_shard("mhc", mhc, [row])
+
+
+def test_shard_validation_rejects_off_grid_hyperp_extension():
+    from experiments.xarch_common import TASKS
+    from experiments.xarch_transfer import OFFSETS
+    task = p06.MATRIX["hyperp"][0]
+    task_name = p06._arg(task, "--task")
+    method = p06._arg(task, "--methods")
+    axis = p06._arg(task, "--axis")
+    fixed_axis = "depth" if axis == "width" else "width"
+    spacing = float(p06._arg(task, "--spacing"))
+    centre = TASKS[task_name].centre[method]
+    exponents = [centre + offset * spacing for offset in OFFSETS] + [centre + 99.25]
+    rows = [{"task": task_name, "method": method, axis: int(p06._arg(task, "--values")),
+             fixed_axis: int(p06._arg(task, f"--{fixed_axis}")), "seed": 0, "steps": 2000,
+             "lr": 2.0 ** exponent} for exponent in exponents]
+    with pytest.raises(ValueError, match="does not match task"):
+        p06._validate_shard("hyperp", task, rows)
+
+
 def test_collect_revalidates_done_shards(tmp_path, monkeypatch, capsys):
     monkeypatch.setenv("RELEASE_ROOT", str(tmp_path))
     folder = tmp_path / "p06/lora"
@@ -112,8 +153,10 @@ def _lora_rows(growth=2):
                 rows.append({"width": width, "method": "hyperp", "spec": {"init_A": k}, "lr": .1,
                              "seed": seed, "val_loss": val, "test_loss": val, "diag": {"A_growth": {"all": 1}}})
             for method, val in (("mup", 1), ("sp", 1.5)):
-                rows.append({"width": width, "method": method, "spec": {}, "lr": .1, "seed": seed,
-                             "val_loss": val, "test_loss": val, "diag": {"A_growth": {"all": growth}}})
+                for lr, penalty in ((.05, 1), (.1, 0), (.2, 1)):
+                    rows.append({"width": width, "method": method, "spec": {}, "lr": lr, "seed": seed,
+                                 "val_loss": val + penalty, "test_loss": val + penalty,
+                                 "diag": {"A_growth": {"all": growth}}})
     return rows
 
 
@@ -277,6 +320,11 @@ def _mhc_rows(power, random_power=0):
 def test_mhc_criterion_uses_kappa_slopes_and_control():
     assert p06._mhc(_mhc_rows(1))[0].startswith("M1 VALID")
     assert p06._mhc(_mhc_rows(1, 1))[0].startswith("M1 INVALID")
+
+
+def test_mhc_criterion_requires_every_registered_seed():
+    result = p06._mhc([row for row in _mhc_rows(1) if row["seed"] != 4])
+    assert all(line.startswith("M1 INCOMPLETE") and "missing seeds [4]" in line for line in result)
 
 
 def test_environment_data_roots(monkeypatch, tmp_path):
