@@ -11,6 +11,9 @@
   contiguous splits; NumPy consumers share seeded window sampling, while the distinct torch protocol is preserved.
   CPU equivalence tests cover both sampling protocols.
 
+- **TP represented-prefix truncation (2026-10-22).** Relative n^-1/2 CLT truncations retain every larger represented
+  correction, and optimizer transforms preserve the shift provenance they consume; unrepresented terms remain open.
+
 - **P0.5 mHC executed Sinkhorn bounds (2026-10-15, PR #22).** The engine carries simultaneous-axis Sinkhorn copy
   symmetry, derives and exports its inverse-composed-depth epsilon, and uses either that exponent or the
   width-constant positive-epsilon exponent in fixed-size copy propagation while rejecting conflicting consumers. Lean
