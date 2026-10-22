@@ -55,6 +55,7 @@ class Comparison:
     issues: list = field(default_factory=list)
     ratios: tuple = ()
     seeds: tuple = (1, 1)
+    saturated: int | None = None                 # first forward step outside the limit's bounded-map regime
 
     def tolerance(self, key) -> float:
         n = max(self.rows[key]["n"], 1)
@@ -88,12 +89,17 @@ def limit_vs_finite(graph, optimizer, base: dict, tokens, targets, steps: int, *
     traces = [LimitModel(graph, d, rules, optimizer, base, base_depth, other, base_lr=lr, virtual=virtual,
                          sample=sample, seed=s, base_eps=eps, **limit_kwargs).train(tokens, targets, steps, inputs)
               for s in range(limit_seeds)]
-    out = Comparison(issues=traces[0].issues, ratios=tuple(ratios), seeds=(limit_seeds, finite_seeds))
+    saturations = {trace.saturated for trace in traces}
+    if len(saturations) != 1:
+        ordered = sorted(saturations, key=lambda x: -1 if x is None else x)
+        raise RuntimeError(f"limit saturation differs across seeds: {ordered}")
+    out = Comparison(issues=traces[0].issues, ratios=tuple(ratios), seeds=(limit_seeds, finite_seeds),
+                     saturated=traces[0].saturated)
     for r in ratios:
         fins = [finite_trace(graph, d, rules, optimizer, base, {"width": float(r), **(other or {})}, tokens, targets,
                              steps, base_depth=base_depth, base_lr=lr, base_eps=eps, seed=s, inputs=inputs)
                 for s in range(finite_seeds)]
-        for t in range(steps + 1):
+        for t in range(min(len(trace.values) for trace in traces)):
             for key in fins[0]["values"][t]:
                 if key not in traces[0].values[t]:
                     continue
@@ -106,7 +112,7 @@ def limit_vs_finite(graph, optimizer, base: dict, tokens, targets, steps: int, *
                 row["fin"][r] = math.sqrt(sum(visible_rms(f["values"][t][key])[0] ** 2 for f in fins) / finite_seeds)
                 row["ok"][r] = all(converged(s, r) for s in series if not s.is_zero) and any(
                     not s.is_zero for s in series)
-        for t in range(steps if gradients else 0):
+        for t in range(min(len(trace.grads) for trace in traces) if gradients else 0):
             for key in fins[0]["grads"][t]:
                 if key not in traces[0].grads[t]:
                     continue

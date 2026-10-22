@@ -12,8 +12,12 @@ import re
 
 import pytest
 import torch
+from torch import nn
 
-from tensor_engine import ADAM, MUON, SGD, derive_for, parameterize
+from tensor_engine import ADAM, MUON, SGD, Graph, derive_for, parameterize
+from tensor_engine.calculus import Chain, Orthogonal
+from tensor_engine.frontend import trace
+from tensor_engine.tp.program import LimitModel
 
 from .tp_checks import limit_vs_finite
 from tensor_engine.model_zoo.models import dropout_mlp
@@ -347,6 +351,40 @@ def test_lerp_and_offset_limits():
     assert_matches(cmp, 32, names={"skip", "shifted", "ln_f", "u"}, at_least=4, slack=0.05)
 
 
+def test_table_offset_without_values_names_the_op():
+    g = Graph()
+    d = g.dim("d")
+    shifted = g.offset(g.input("x", d, encoding="dense"), "position_bias", table="bias_table")
+    g.loss(shifted)
+    derivation = derive_for(g, SGD)
+    model = LimitModel(g, derivation, parameterize(derivation, SGD), SGD, {"d": 4})
+    with pytest.raises(
+            NotImplementedError,
+            match="offset position_bias: fixed table 'bias_table' is not supported in the TP limit"):
+        model.forward(torch.zeros(1, 1, dtype=torch.long), inputs={"x": torch.ones(1, 1, 4)})
+
+
+def test_frontend_table_offset_is_rejected_by_tp_limit():
+    class TableOffset(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.proj = nn.Linear(3, width)
+            self.head = nn.Linear(width, 2)
+            self.register_buffer("position_bias", torch.tensor([0.25]))
+
+        def forward(self, x):
+            return self.head(self.proj(x) + self.position_bias)
+
+    traced = trace(TableOffset, lambda model: (torch.ones(2, 3),), (4, 8), {"x": "BF"})
+    derivation = derive_for(traced.graph, SGD)
+    model = LimitModel(
+        traced.graph, derivation, parameterize(derivation, SGD), SGD, traced.base_sizes)
+    with pytest.raises(
+            NotImplementedError,
+            match="offset add: fixed table 'position_bias' is not supported in the TP limit"):
+        model.forward(torch.zeros(2, 1, dtype=torch.long), inputs={"x": torch.ones(2, 1, 3)})
+
+
 @pytest.mark.parametrize("per", ["coordinate", "example"])
 def test_dropout_limit(per):
     """The mask is a fresh i.i.d. vector of the program every pass (per-example: one value per example): the
@@ -363,27 +401,39 @@ def test_dropout_limit(per):
 
 # ----- routing and stacks of matrices -----------------------------------------------------------------------------------
 
-@pytest.mark.parametrize("optimizer", [ADAM, MUON], ids=["adam", "muon"])
-def test_moe_limit(optimizer):
+@pytest.mark.parametrize("optimizer, saturation", [(ADAM, None), (MUON, 1)], ids=["adam", "muon"])
+def test_moe_limit(optimizer, saturation):
     """Top-k routing over grouped experts (a broadcast group, a batched group), a shared expert: the selection is made
     by the router's r^-1/2 fluctuation at init (every score ties to leading order)."""
     from tensor_engine.primitives.route import moe_block
     tokens, targets, _ = data(positions=8)
     base = {"vocab": 16, "d_model": 16, "ff": 16, "experts": 4, "topk": 2, "shared_ff": 16}
     cmp = limit_vs_finite(moe_block("sqrt_softplus", shared_act="softplus"), optimizer, base, tokens, targets, 2)
+    assert cmp.saturated == saturation
+    if saturation is not None:
+        assert cmp.issues == ["step 1: act gate (layer 0): input grows like r^1/2"]
+        return
     # the routed sum picks k of N members per position: its sampling error is that of a few independent positions
     assert_matches(cmp, 32, names={"scores", "gate", "glu", "W_down", "routed", "moe", "res"}, at_least=8, slack=0.08)
     assert_converges(cmp)
 
 
-@pytest.mark.parametrize("optimizer", [SGD, ADAM, MUON], ids=["sgd", "adam", "muon"])
-def test_grouped_stack_limit(optimizer):
+@pytest.mark.parametrize(
+    "optimizer, saturation",
+    [(SGD, None), (ADAM, None), (MUON, 1), (Chain(Orthogonal(rank="one"), "muon-rank-one"), None)],
+    ids=["sgd", "adam", "muon", "muon-rank-one"],
+)
+def test_grouped_stack_limit(optimizer, saturation):
     """A stack of per-member matrices with a fixed number of members (each member a Gaussian matrix of the limit: its own
     gradient factors and update, per-member Muon), broadcast and batched."""
     from tensor_engine.primitives.grouped import grouped_block
     tokens, targets, _ = data(vocab=16, positions=8)
     base = {"vocab": 16, "d_model": 16, "heads": 3, "head_dim": 8, "merged": 24}
     cmp = limit_vs_finite(grouped_block(), optimizer, base, tokens, targets, 2, lr=0.05 if optimizer is SGD else 0.02)
+    assert cmp.saturated == saturation
+    if saturation is not None:
+        assert cmp.issues == ["step 1: act q_act (layer 0): input grows like r^1/2"]
+        return
     assert_matches(cmp, 32, at_least=6)
 
 

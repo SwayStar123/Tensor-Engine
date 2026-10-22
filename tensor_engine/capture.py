@@ -4,7 +4,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from .assumptions import Choice, Stated
+from .assumptions import Choice, Stated, Structure
 from .claims.capture import CAPTURE_DESCENT, CAPTURE_FRAME, TIED_COHERENCE, ledger
 from .exponents import ONE, Mono, mono_max
 
@@ -257,7 +257,7 @@ def _depth_axes(graph: Graph) -> dict[str, Mono]:
 
 
 def certificates(d, optimizer, contract: Stated, updates: dict[str, int | None]) -> dict[str, Capture]:
-    from .calculus import FLAT_SPECTRUM, Transform
+    from .calculus import Transform
     from .onset import invariances
     from .param_geometry import param_geometry
     from .primitives import of
@@ -295,7 +295,7 @@ def certificates(d, optimizer, contract: Stated, updates: dict[str, int | None])
                                       "graph onto one (Graph.along)")
         else:
             r, frame = ranks
-            flat = FLAT_SPECTRUM in stated
+            flat = transform.structure is Structure.FLAT
             own = _capture(frame, r, law, null, flat, OWN_FRAME_GAP)
             population = _capture(g.read_fan_in, r, law, null, flat, DICTIONARY_GAP)
             stated_filter = type(transform).momentum_filter is not Transform.momentum_filter

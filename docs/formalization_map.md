@@ -225,7 +225,8 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 - normalised-stream transport — unproved transport hypothesis — intentionally unconnected: depth accumulation through repeated normalised retractions is not derived: `assumptions.NORMALIZED_STREAM_TRANSPORT`, `primitives.residual.NORMALIZED_STREAM_TRANSPORT`
 - orthogonal input-covariance capture — conditional modelling assumption — the update need not capture a Θ(1) share of the evaluated input covariance: `calculus.ORTHOGONAL_INPUT_CAPTURE`
 - orthogonal mixed terms — conditional modelling assumption — cross-term cancellation depends on the joint input law: `primitives.mix.ORTHOGONAL_TERMS`, `primitives.mix.Mix.assumes`
-- orthogonal saturated Newton-Schulz branch — conditional modelling assumption — a fixed-step quintic is linear on singular directions below its crossover: `calculus.ORTHOGONAL_SATURATED_BRANCH`
+- orthogonal finite-rank polar-like branch — conditional modelling assumption — every counted singular direction reaches the polar-like band: `calculus.ORTHOGONAL_FINITE_RANK_POLAR_BRANCH`
+- orthogonal flat-spectrum growing-rank linear branch — conditional modelling assumption — every normalised singular value is order r^-1/2 and eventually lies below the fixed-step crossover: `calculus.ORTHOGONAL_FLAT_GROWING_RANK_LINEAR_BRANCH`
 - orthogonal_flat_spectrum — conditional modelling assumption — an orthogonalised update need not have a flat nonzero spectrum: `calculus.FLAT_SPECTRUM`
 - own-frame gap — conditional modelling assumption — the conditioning of the update's own inputs depends on the batch and the weights: `capture.OWN_FRAME_GAP`
 - fixed-memory transform response — conditional transfer regime — a fixed-memory transform without declared centred-response data needs user-stated stationary mean-response and integrated-covariance scalings: `sde.FIXED_MEMORY_RESPONSE`, `sde.CENTRED_RESPONSE_SUSCEPTIBILITY`

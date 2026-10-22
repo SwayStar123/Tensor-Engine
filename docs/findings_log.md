@@ -3,6 +3,16 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-22 — Muon effective-rank branches and fixed-depth structure
+
+Muon selects its branch per parameter from effective rank min(cap, fan-in, fan-out). Fixed finite rank uses a stated
+per-direction polar-like condition; under the flat growing-rank condition—every Frobenius-normalised singular value is
+Θ(r^-1/2), where `r` is rank—the fixed-depth linear branch retains `Structure.FLAT` and its rank cap. Capture reads
+that executed structure: saturation gives the row-space certificate, while a rank-deficient update retains the
+dictionary-gap obligation. Gaussian action scaling over widths 32–256 and rank exponents 0, 1/2 and 1 agrees with its
+predicted width orders within a seed-calibrated tolerance. Executed growing-rank conformance and non-flat laws remain
+open because the Newton–Schulz crossover lies beyond feasible dense widths.
+
 ## 2026-10-16 — mHC Sinkhorn reads are unknown under the copy-deviation rules
 
 With the mixing contracting the streams' deviation, the mixing-logit gate and bias carry no depth exponent, so the
