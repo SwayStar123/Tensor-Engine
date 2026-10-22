@@ -5,6 +5,11 @@ index of the dated entries. **The full entries are in [`findings_log.md`](findin
 verbatim. When code, docs or todo items cite "findings <date> '<title>'", that title is listed in the index below.
 
 - [Confinement aggregation must allow correlated matrices](findings_log.md#2026-10-22--confinement-aggregation-must-allow-correlated-matrices)
+- [Same-estimator calibration leaves the Muon router contrast unresolved](findings_log.md#2026-10-22--same-estimator-calibration-leaves-the-muon-router-contrast-unresolved)
+
+- [Delta-rule capture law requires joint score/value independence](findings_log.md#2026-10-22--delta-rule-capture-law-requires-joint-scorevalue-independence)
+- [Capture laws distinguish executed identities from joint data dependence](findings_log.md#2026-10-22--capture-laws-distinguish-executed-identities-from-joint-data-dependence)
+
 - [Moment-candidate boundaries and transform-declared laws remain undetermined](findings_log.md#2026-10-15--moment-candidate-boundaries-and-transform-declared-laws-remain-undetermined)
 - [Constant decay horizon is conditionally final-loss optimal only at spectral matching](findings_log.md#2026-10-15--constant-decay-horizon-is-conditionally-final-loss-optimal-only-at-spectral-matching)
 - [Fixed-filter response remains a stated law](findings_log.md#2026-10-15--fixed-filter-response-remains-a-stated-law)
@@ -172,7 +177,12 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 - [Open conflict: Power Lines' AdamW timescale shrinks with tokens per parameter; the engine holds it fixed](findings_log.md#2026-10-06--open-conflict-power-lines-adamw-timescale-shrinks-with-tokens-per-parameter-the-engine-holds-it-fixed)
 - [PR #4 review corrections: shared parameters, explicit laws and theory-only constants](findings_log.md#2026-10-06--pr-4-review-corrections-shared-parameters-explicit-laws-and-theory-only-constants)
 
-## Current beliefs (summary; updated 2026-10-15)
+## Current beliefs (summary; updated 2026-10-22)
+
+
+
+Capture follows executed key masking and bounded-logit Sinkhorn. Delta-rule reads, routing, learned pooling and
+products preserve a capture law only under the explicit joint-independence premise; otherwise they remain unknown.
 
 Direct operand reads are classified from attained forward and change alternatives; mHC's Sinkhorn read is unknown
 (neither vanishing nor attained) under the copy-deviation rules ([findings_log](findings_log.md#2026-10-16--mhc-sinkhorn-reads-are-unknown-under-the-copy-deviation-rules)).
@@ -190,7 +200,8 @@ sum's are fan-in^1/2 and one. `keepdim` changes only the physical size-one axes.
 Under Muon or HyperP, a router at its per-axis rule has a vanishing trained score scale where its expert count and
 input width grow together, although either coordinate axis alone is nondegenerate. The sampled joint rule avoids it and
 is returned where its evaluation settles (the MoE block), not in the frontier replicas (their residual streams do not
-settle at it). Whether real MoE gradients realize the assumed alignment is unverified.
+settle at it). A finite-width shipped-path measurement leaves Adam consistent with its shuffled-alignment null; Muon's
+contrast lies at the empirical interval boundary and remains unresolved at the calibration's Monte Carlo resolution.
 
 Padding and nearest interpolation change coordinate provenance: they are spatial transforms, not value-preserving
 reshapes. Their fixed coordinate maps have exact Tensor Programs semantics; moment, first-step and TP fluctuation
@@ -256,9 +267,6 @@ Axis-dependent op multipliers marked as imposed constrain the maximum over the m
 Subdominant initialization exponents remain free, while an alternative that raises the maximum rejects. A norm's
 change is min(relative, saturated), solved exactly; a normalised residual with imposed α = ½ derives a
 depth-independent step (lr L^−½), resting on the stated, unproved normalised-stream transport hypothesis.
-
-The checked four-step attention and MLP residuals scale down with depth although the engine predicts depth order zero;
-the discrepancy is unexplained.
 
 The six-input batch construction has exact population first-step orthogonality; every-step cancellation remains a
 conjecture, and the nonzero finite-width residual has no established rate ([log](findings_log.md#2026-10-12--batch-adam-cancellation-is-a-width-limit-prediction-not-a-finite-width-property)).
@@ -377,7 +385,7 @@ before they are relied on.
     branch-minus-stream write before renormalisation. Under the diffuse premise's joint sign symmetry and
     width-uniform lower sample-energy bound, RMS renormalisation preserves `DIFFUSE`; it maps `MEAN` to `UNKNOWN`.
   - Executed Muon satisfies proved rule-A and descent bounds. Measurements support row-space capture, while rule B is
-    architecture/input dependent and correlated routing, products and several KDA operations remain unknown.
+    architecture/input dependent; correlated routing, learned pooling and products remain conditional.
   - The sign-coherence law fan_in / √P_eff holds exactly, constant included, in the Gaussian model (cloud task T3).
   - In the ε-dominant linear response, 1/P_eff describes only the relative coherent term: the action second moment
     additionally scales as w/ε². This factor has zero exponent when the engine-prescribed ε tracks the gradient.
