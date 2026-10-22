@@ -6,13 +6,7 @@ from fractions import Fraction
 
 from .exponents import ONE, Affine, Mono, Var, mono_max, ray_label, witness
 from .errors import CaseSplitLimitError
-
-
-@dataclass(frozen=True)
-class ConditionalVerdict:
-    """A nondegenerate regime conclusion conditional on an explicit premise."""
-    premise: object
-    theorems: tuple[str, ...]
+from .primitives.base import ConditionalAttainment
 
 
 @dataclass(frozen=True)
@@ -27,7 +21,7 @@ class Read:
     forward_attained: bool      # the input's forward scale rests on attained claims
     change_attained: bool       # the input's change scale rests on attained claims
     parameter: bool = False     # the read is the op's own parameter (``tensor`` its name): its init scale and update
-    conditional: object | None = None
+    conditional: ConditionalAttainment | None = None   # a nondegenerate verdict conditional on a stated premise
 
     @property
     def attained(self) -> bool:
@@ -107,8 +101,9 @@ class DesiderataReport:
         upstream-most scale of each is set at its largest allowed value."""
         return self.uniqueness().gauge()
 
-    def regimes(self) -> dict[Read, dict[str, Fraction] | None | str | ConditionalVerdict]:
-        """Classify reads as a vanishing-ray witness, nondegenerate (`None`), or `"unknown"`."""
+    def regimes(self) -> dict[Read, dict[str, Fraction] | None | str | ConditionalAttainment]:
+        """Classify reads as a vanishing-ray witness, nondegenerate (`None`), `"unknown"`, or the
+        `ConditionalAttainment` whose stated premise (not an attained scale) makes the read nondegenerate."""
         self._structure()
         result = {}
         for read in self.reads:
@@ -119,7 +114,7 @@ class DesiderataReport:
             elif attained is not None and ONE.le(attained):
                 result[read] = None
             elif read.conditional is not None and read.conditional.theorems and ONE.le(read.scale(self)):
-                result[read] = ConditionalVerdict(read.conditional.premise, read.conditional.theorems)
+                result[read] = read.conditional
             else:
                 result[read] = "unknown"
         return result
@@ -136,14 +131,14 @@ class DesiderataReport:
         """The enforced reads `regimes` finds vanishing, with their read scale. Empty for a derived parameterization
         unless nothing stable avoids it (`Assumptions.desiderata`)."""
         return {r: self._read(r) for r, ray in self.regimes().items()
-                if r.enforced and ray not in (None, "unknown") and not isinstance(ray, ConditionalVerdict)}
+                if r.enforced and ray not in (None, "unknown") and not isinstance(ray, ConditionalAttainment)}
 
     def degenerate_issues(self) -> list[str]:
         """An issue per op and input `regimes` finds vanishing, naming a ray where it does."""
         return [f"degenerate: {r.kind} {r.op} reads its {r.what} {r.tensor} below its own O(1) scale on the ray "
                 f"{ray_label(ray)}: the read (trained: init scale or change) {self._read(r)} vanishes there"
                 for r, ray in self.regimes().items()
-                if ray not in (None, "unknown") and not isinstance(ray, ConditionalVerdict)]
+                if ray not in (None, "unknown") and not isinstance(ray, ConditionalAttainment)]
 
     def _structure(self) -> None:
         """Fill `reads` and `exempt` where the derivation was built by `evaluate` (not solved): read them off the

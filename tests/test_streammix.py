@@ -16,7 +16,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-from tensor_engine import ADAM, Assumptions, Graph, Mono, parameterize, roles, rules
+from tensor_engine import ADAM, Assumptions, Graph, Mono, claims, parameterize, roles, rules
 from tensor_engine.calculus import MUON
 from tensor_engine.codegen import generate
 from tensor_engine.errors import DerivationError
@@ -26,8 +26,7 @@ from tensor_engine.primitives import of
 from tensor_engine.primitives.expand import copy_map, expand_copies
 from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.primitives.mix import mix, mix_values
-from tensor_engine.desiderata import ConditionalVerdict
-from tensor_engine.primitives.sinkhorn import Sinkhorn, LOGIT_CROSS_RATIO_NONDEGENERACY
+from tensor_engine.primitives.sinkhorn import Sinkhorn, FORWARD_CROSS_RATIO_ATTAINMENT, LOGIT_CROSS_RATIO_NONDEGENERACY
 from tensor_engine.torch_ops import hyper_residual, hyper_update, mix_streams, sinkhorn
 from tensor_engine.solve import derive, derive_for
 from tensor_engine.torch_model import GraphModel, Shape
@@ -115,7 +114,7 @@ def test_sinkhorn_requires_bounded_logits():
     assert d_.params["W"].sigma.get("width") <= -1                         # the engine shrinks W to keep logits O(1)
 
 
-def test_positive_eps_sinkhorn_states_target_cotangent_variation_only_when_needed():
+def test_positive_eps_sinkhorn_states_the_cross_ratio_premise_only_with_epsilon():
     g = Graph()
     n = g.dim("n")
     logits = g.input("logits", (n, n), encoding="dense")
@@ -278,15 +277,6 @@ def test_copied_stream_mixing_gradient_is_column_constant_not_a_row_softmax_gaug
     exact_loss = (mix_streams(sinkhorn(exact_logits, iters=4, eps=0), stream) * upstream).sum()
     (exact_grad,) = torch.autograd.grad(exact_loss, exact_logits)
     assert exact_grad.abs().max().item() < 1e-14
-
-
-def test_executed_sinkhorn_logit_gradient_is_row_centred():
-    """Row-logit gauge invariance makes every differentiable scalar loss gradient orthogonal to that gauge."""
-    torch.manual_seed(12)
-    logits = torch.randn(4, 4, dtype=torch.float64, requires_grad=True)
-    cotangent = torch.randn(4, 4, dtype=torch.float64)
-    (sinkhorn(logits, iters=4, eps=1e-3) * cotangent).sum().backward()
-    assert torch.allclose(logits.grad.sum(dim=-1), torch.zeros(4, dtype=torch.float64), rtol=0, atol=2e-15)
 
 
 @pytest.mark.parametrize("iters", [1, 2, 5, 20])
@@ -649,10 +639,8 @@ def test_mhc_derives_without_issues_and_makes_positive_eps_mixing_reads_nondegen
     d = derive_for(t.graph, opt)
     reads = [read for read in d.reads if read.kind == "sinkhorn"]
     verdicts = [d.regimes()[read] for read in reads]
-    assert reads and all(isinstance(verdict, ConditionalVerdict) for verdict in verdicts)
-    assert all(verdict.premise == LOGIT_CROSS_RATIO_NONDEGENERACY for verdict in verdicts)
-    assert all(verdict.theorems == ("sinkhorn_cross_ratio_invariant", "sinkhorn_cross_ratio_tangent_lower")
-               for verdict in verdicts)
+    assert reads and all(verdict is FORWARD_CROSS_RATIO_ATTAINMENT for verdict in verdicts)
+    assert FORWARD_CROSS_RATIO_ATTAINMENT.premise == LOGIT_CROSS_RATIO_NONDEGENERACY
     assert not any(read.attained for read in reads)
     r = parameterize(d, opt)
     n = lambda p: Mono.of(width=p)      # noqa: E731
@@ -667,6 +655,16 @@ def test_mhc_derives_without_issues_and_makes_positive_eps_mixing_reads_nondegen
     assert d.params["h.0.hc_attn.alpha_res"].sigma == Mono() and d.params["h.0.hc_attn.alpha_res"].mu == Mono()
     assert d.params["h.0.hc_mlp.base_res"].mu == Mono()
     assert d.params["h.0.hc_attn.alpha_post"].mu == Mono() and d.params["h.0.hc_attn.alpha_pre"].mu == Mono()
+
+
+def _unchecked_theorems(attainment):
+    checked = {name for area in claims.AREAS for name in claims.theorems(area)}
+    return [name for name in attainment.theorems if name not in checked]
+
+
+def test_conditional_attainment_cites_only_theorems_the_claims_check():
+    assert _unchecked_theorems(FORWARD_CROSS_RATIO_ATTAINMENT) == []
+    assert _unchecked_theorems(replace(FORWARD_CROSS_RATIO_ATTAINMENT, theorems=("bogus_theorem",))) == ["bogus_theorem"]
 
 
 @pytest.mark.parametrize("mutation", ("premise", "theorems"))

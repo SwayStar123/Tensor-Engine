@@ -157,13 +157,10 @@ extra group on a role's output mode or an expert's exposure k/N shifts that role
 ([findings_log](findings_log.md#2026-10-22--base-constants-do-not-transfer-across-architectures-by-gauge-gates-and-exposure-break-even-the-one-scalar-form)).
 
 Direct operand reads are classified from attained forward and change alternatives. Positive-epsilon mHC Sinkhorn
-reads are nondegenerate conditional on the explicitly stated axis-independent lower bound on variation of
-`<g_k,x>` across target streams; the init law does not derive that assumption. Exact-column (`eps = 0`) reads remain
-upper-only because column normalization annihilates the copied-stream cotangent.
-Identical source streams make the mixing cotangent
-constant over sources (columns), not over targets (rows), so it is not the initial row-softmax gauge. The executed finite positive-epsilon map has exact
-row-logit gauge invariance, not the exact projection's additional column gauge; a Theta(1) nonzero logit gradient is
-still unproved ([findings_log](findings_log.md#2026-10-22--executed-sinkhorn-retains-only-the-row-logit-gauge-exactly)).
+reads are nondegenerate conditional on a stated premise: the first logit update dZ has cross-ratio oscillation
+Delta(W) >= rho ||dZ||_inf and ||dZ||_inf attains the read's scale
+([findings_log](findings_log.md#2026-10-22--executed-sinkhorn-forward-reads-require-cross-ratio-nondegeneracy)).
+Exact-column (`eps = 0`) reads stay `unknown`.
 
 
 A fixed sliding-window attention mask scales by the number of unmasked keys per query, not the stored key extent;

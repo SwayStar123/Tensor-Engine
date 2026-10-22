@@ -1483,7 +1483,8 @@ lemma sinkhornRounds_diagonal {n : ℕ} (r : ℕ) (ε : ℝ)
       simpa only [sinkhornRounds] using
         ih (sinkhornCols ε (sinkhornRows ε B)) x' y' hx' hy' hstep
 
-/-- The finite executed Sinkhorn map preserves multiplicative cross ratios relative to its start. -/
+/-- The finite executed Sinkhorn map (`K` iterations; `K = 0` runs the same single column step as `K = 1`)
+    preserves multiplicative cross ratios relative to its start. -/
 theorem sinkhorn_cross_ratio_invariant {n : ℕ} (K : ℕ) (ε : ℝ) (hε : 0 ≤ ε)
     (Z Z' : Fin n → Fin n → ℝ) (i k j l : Fin n) :
     let M := Ops.sinkhorn K ε Z
@@ -1546,16 +1547,6 @@ theorem sinkhorn_cross_ratio_tangent_lower {n : ℕ}
       _ ≤ 4 * q := by nlinarith [hentry i j, hentry k l, hentry i l, hentry k j]
   rw [show f / (4 * (n : ℝ)) = (f / n) / 4 by field_simp]
   nlinarith
-
-/-- The pointwise lower bound is nonzero on a two-by-two cross-ratio direction. -/
-theorem sinkhorn_cross_ratio_tangent_lower_witness :
-    let M : Fin 2 → Fin 2 → ℝ := fun _ _ => 1 / 2
-    let W : Fin 2 → Fin 2 → ℝ := !![1, -1; -1, 1]
-    let dM := fun i j => M i j * W i j
-    (0 : ℝ) < (1 / (4 * 2)) * |W 0 0 + W 1 1 - W 0 1 - W 1 0| ∧
-      (1 / (4 * 2 : ℝ)) * |W 0 0 + W 1 1 - W 0 1 - W 1 0| ≤
-        max (max |dM 0 0| |dM 1 1|) (max |dM 0 1| |dM 1 0|) := by
-  norm_num
 
 /-- On uniform logits, one executed iteration has the exact entry and defect used to check the
     stream-count dependence of positive `ε` bounds. -/
@@ -1634,71 +1625,6 @@ theorem sinkhorn_exec_defect {n : ℕ} (ε : ℝ) (hε : 0 ≤ ε) (iters : ℕ)
     simp only [Ops.sinkhorn, heq, sinkhornCols_apply, add_zero]
     rw [← Finset.sum_div, div_self hs.ne']
 
-/-- The entry floor and positive column defect hold at every completed executed
-    iterate, not only at a separately selected final iteration. -/
-theorem sinkhorn_intermediate_state_bounds {n : ℕ} (ε H : ℝ)
-    (Z : Fin n → Fin n → ℝ) (hn : 1 ≤ n) (hZ : ∀ i j, |Z i j| ≤ H)
-    (hε : 0 < ε) (hsmall : 4 * Real.exp (8 * H) * ε ≤ 1) :
-    ∀ r : ℕ,
-      (∀ i j, 1 / (4 * Real.exp (8 * H) * n) ≤ Ops.sinkhorn (r + 1) ε Z i j ∧
-        Ops.sinkhorn (r + 1) ε Z i j ≤ 2 * Real.exp (8 * H) / n) ∧
-      ∀ j, ∑ i, Ops.sinkhorn (r + 1) ε Z i j ≤
-        1 - ε / (n * (1 + n * ε) + ε) := by
-  intro r
-  refine ⟨sinkhorn_entries_uniform (r + 1) ε H Z hn (by omega) hZ hε.le hsmall, ?_⟩
-  exact (sinkhorn_exec_defect ε hε.le (r + 1) Z).2.1
-
-/-- Every internal row-normalized state has an explicit entry floor and row
-    defect.  Together with `sinkhorn_intermediate_state_bounds`, this covers
-    both states in every executed row/column round. -/
-theorem sinkhorn_internal_row_state_bounds {n : ℕ} (ε H : ℝ)
-    (Z : Fin n → Fin n → ℝ) (hn : 1 ≤ n) (hZ : ∀ i j, |Z i j| ≤ H)
-    (hε : 0 < ε) (hsmall : 4 * Real.exp (8 * H) * ε ≤ 1) :
-    ∀ r i j,
-      1 / ((4 * Real.exp (8 * H) * n) * (n + ε)) ≤
-        sinkhornRows ε (Ops.sinkhorn (r + 1) ε Z) i j ∧
-      ∑ k, sinkhornRows ε (Ops.sinkhorn (r + 1) ε Z) i k ≤
-        1 - ε / (n + ε) := by
-  intro r i j
-  let B := Ops.sinkhorn (r + 1) ε Z
-  have hb := sinkhorn_intermediate_state_bounds ε H Z hn hZ hε hsmall r
-  have hB0 : ∀ l k, 0 ≤ B l k := fun l k =>
-    (by positivity : 0 ≤ 1 / (4 * Real.exp (8 * H) * n)).trans (hb.1 l k).1
-  have hcols : ∀ k, ∑ l, B l k ≤ 1 := fun k =>
-    (hb.2 k).trans (sub_le_self 1 (div_nonneg hε.le (by positivity)))
-  have hrow : ∑ k, B i k ≤ n := by
-    calc
-      ∑ k, B i k ≤ ∑ k, ∑ l, B l k := Finset.sum_le_sum fun k _ =>
-        Finset.single_le_sum (fun l _ => hB0 l k) (Finset.mem_univ i)
-      _ ≤ ∑ _k : Fin n, (1 : ℝ) := Finset.sum_le_sum fun k _ => hcols k
-      _ = n := by simp
-  have hden : 0 < ∑ k, B i k + ε := by
-    have hpos : 0 < B i j := (by positivity : 0 < 1 / (4 * Real.exp (8 * H) * n)).trans_le (hb.1 i j).1
-    exact add_pos_of_pos_of_nonneg
-      (Finset.sum_pos (fun k _ => (by positivity : 0 < 1 / (4 * Real.exp (8 * H) * n)).trans_le (hb.1 i k).1)
-        ⟨j, Finset.mem_univ j⟩) hε.le
-  constructor
-  · simp only [sinkhornRows_apply]
-    have hentry := (hb.1 i j).1
-    have hdenmax : 0 < (n : ℝ) + ε := by positivity
-    have hrewrite :
-        1 / ((4 * Real.exp (8 * H) * n) * (n + ε)) =
-          (1 / (4 * Real.exp (8 * H) * n)) / (n + ε) := by field_simp
-    rw [hrewrite]
-    calc
-      (1 / (4 * Real.exp (8 * H) * n)) / (n + ε) ≤
-          (1 / (4 * Real.exp (8 * H) * n)) / (∑ k, B i k + ε) :=
-        div_le_div_of_nonneg_left (by positivity) hden (by
-          simpa only [add_comm] using add_le_add_right hrow ε)
-      _ ≤ B i j / (∑ k, B i k + ε) :=
-        div_le_div_of_nonneg_right hentry hden.le
-  · simp only [sinkhornRows_apply, ← Finset.sum_div]
-    rw [div_le_iff₀ hden]
-    have hneps : 0 < (n : ℝ) + ε := by positivity
-    have hfrac : ε / (n + ε) * (∑ k, B i k + ε) ≤ ε := by
-      rw [div_mul_eq_mul_div, div_le_iff₀ hneps]
-      nlinarith
-    nlinarith
 
 end Executed
 
@@ -1957,5 +1883,4 @@ end TensorEngine
 #print axioms TensorEngine.sinkhornRounds_succ_last
 #print axioms TensorEngine.sinkhorn_prefinal_floor
 #print axioms TensorEngine.sinkhorn_column_defect_sensitivity
-#print axioms TensorEngine.sinkhorn_internal_row_state_bounds
 #print axioms TensorEngine.sinkhorn_executed_identity_holds

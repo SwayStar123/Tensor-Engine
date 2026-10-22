@@ -603,12 +603,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        they could order parts by it.
        **Regime reads:** enforce norm init reads; represent composite residual and `depth_read` gains; improve
        attained-change provenance; certify non-vanishing verdicts against C0-C7 (unverified external note
-       external/2026-10-16b). For executed Sinkhorn, Lean proves the finite cross-ratio identity (S1) and the
-       output-floor pointwise tangent bound max|dM| >= (f/(4n)) Delta(W0) (S4's algebraic step); `sinkhorn_executed`
-       supplies f under bounded logits. The four mHC reads are CONDITIONAL on the stated first-update premise
-       Delta(W0) >= rho ||dZ||_inf with axis-independent rho; the training law does not derive it. Open: prove the
-       executed derivative link that instantiates S4, derive that premise, and prove an executed backward/VJP lower
-       bound; backward remains upper-only.
+       external/2026-10-16b). The four mHC Sinkhorn reads are conditional on a stated premise ("the first logit update dZ has cross-ratio oscillation Delta(W) >= rho ||dZ||_inf and ||dZ||_inf attains the read's scale"; Lean
+       S1 identity and S4 tangent bound). Open: prove the executed derivative link (W = d log(softmax(Z)+eps)[dZ] and
+       Delta(d log M) = Delta(W)), derive the premise, and prove an executed backward/VJP lower bound (upper-only).
     2. **Conformance on the user's module: done.** See `docs/done.md`; fused attention intermediates remain
        unobservable, while depth is numerically covered by an observable residual stack.
     3. **Frontend reach.** The community-model corpus records trace outcomes.

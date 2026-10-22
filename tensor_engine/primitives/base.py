@@ -64,7 +64,7 @@ Moments = tuple[float, float]       # (RMS, cross-position correlation rho) of a
 
 @dataclass(frozen=True)
 class ConditionalAttainment:
-    """A stated premise and formal results that make one regime-read alternative attained."""
+    """A stated premise and the Lean theorems under it that make a regime read nondegenerate without an attained scale."""
     premise: Stated
     theorems: tuple[str, ...]
 

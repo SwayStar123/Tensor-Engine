@@ -16,6 +16,7 @@ from tensor_engine.frontend import trace
 from tensor_engine.geometry import PRESETS
 from tensor_engine.parameterize import parameterize
 from tensor_engine.primitives import of
+from tensor_engine.primitives.sinkhorn import FORWARD_CROSS_RATIO_ATTAINMENT, LOGIT_CROSS_RATIO_NONDEGENERACY
 
 from experiments.frontier_rules import OPTIMIZERS, cases
 from experiments.models.frontier import REPLICAS
@@ -396,16 +397,11 @@ def test_mhc_replicas_first_block_read_and_mixing_gates_are_null_by_copy_symmetr
 
 @pytest.mark.parametrize("model,optimizer", [case for case in CASES if case[0] in SINKHORN_READS])
 def test_positive_eps_sinkhorn_reads_are_conditionally_nondegenerate(model, optimizer):
-    from tensor_engine.desiderata import ConditionalVerdict
-    from tensor_engine.primitives.sinkhorn import LOGIT_CROSS_RATIO_NONDEGENERACY
     d, _ = rules(model, optimizer)
     sinkhorn = sorted((read.op, read.tensor, verdict) for read, verdict in d.regimes().items() if read.kind == "sinkhorn")
     assert [(op, tensor) for op, tensor, _ in sinkhorn] == sorted(SINKHORN_READS.get(model, []))
     for _, _, verdict in sinkhorn:
-        assert isinstance(verdict, ConditionalVerdict)
-        assert verdict.premise == LOGIT_CROSS_RATIO_NONDEGENERACY
-        assert verdict.theorems == ("sinkhorn_cross_ratio_invariant", "sinkhorn_cross_ratio_tangent_lower")
+        assert verdict is FORWARD_CROSS_RATIO_ATTAINMENT
     if model in SINKHORN_READS:
         assumptions = {stated.name: stated.statement for stated in d.stated}
-        assert "Sinkhorn logit cross-ratio nondegeneracy" in assumptions
-        assert "Delta(W0) >= rho ||dZ||_inf" in assumptions["Sinkhorn logit cross-ratio nondegeneracy"]
+        assert assumptions[LOGIT_CROSS_RATIO_NONDEGENERACY.name] == LOGIT_CROSS_RATIO_NONDEGENERACY.statement

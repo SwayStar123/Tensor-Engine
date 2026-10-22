@@ -1,5 +1,5 @@
 # Done
-- **P0.10.1 Sinkhorn forward response (2026-10-22).** Lean proves the executed cross-ratio identity and output-floor pointwise lower bound; replica forward reads remain conditional on stated first-update cross-ratio nondegeneracy. The executed backward/VJP lower bound remains open.
+- **P0.10.1 Sinkhorn forward reads (2026-10-22).** Lean cross-ratio identity and output-floor tangent bound; the replica reads are conditional on a stated premise ("the first logit update dZ has cross-ratio oscillation Delta(W) >= rho ||dZ||_inf and ||dZ||_inf attains the read's scale").
 - **P0.5 damping observation and preregistration (2026-10-22).** An opt-in observer records each active Adam group's
   `sqrt(v_hat) / eps` from executed state (zero epsilon: not evaluated) with a history validator; the
   damping-history protocol is committed. Runner wiring and execution remain open. The validator also rejects negative

@@ -136,8 +136,8 @@ SINKHORN_STEP_DERIVATIVE = Claim(
                "(`sinkhorn_executed`) each step's relative-change map has l2 gain at most sqrt(2 (1 + kappa^2)), "
                "independent of n; composing the 2 T steps of T iterations (a fixed count) and dP = P (x) w with "
                "P <= kappa^2 / n gives |dP| <= C(kappa, T) |dlogits| / n, and the backward map (its adjoint) the "
-               "same: exponent v - size, an upper bound (the composition's constant is not optimised and no "
-               "executed VJP lower bound is proved)."),
+               "same: exponent v - size, an upper bound (the composition's constant is not optimised, and the "
+               "lower bound is not proved). The first step's softmax is the same map with x = exp(logits)."),
     terms=((("v", F(1)), ("size", F(-1))),),
     unattained=("the lower bound is not proved in general, so the bound is not known to be attained; one known failure is "
                 "streams that are copies: the executed map factors through the column sums s_k / (s_k + eps), so its "
@@ -370,9 +370,6 @@ CLAIMS = (WEIGHTED_SUM_COHERENT, WEIGHTED_SUM_ORTHOGONAL, COEFFICIENT_GRADIENT, 
 EXTRA_THEOREMS: tuple[str, ...] = (
     "sinkhorn_cross_ratio_invariant",
     "sinkhorn_cross_ratio_tangent_lower",
-    "sinkhorn_cross_ratio_tangent_lower_witness",
-    "sinkhorn_intermediate_state_bounds",
-    "sinkhorn_internal_row_state_bounds",
 )
 
 # ----- attainment of the terms the primitives' rules return (`positivity.ATTAINS`, merged by `claims/__init__.py`) ----
@@ -382,8 +379,8 @@ _ALIGNED = "upper_only: assumed alignment (activation_alignment aligned)"
 _DEPTH_COHERENT = "upper_only: coherent depth sum of the blocks' changes (the stated depth-coherence policy)"
 _DEPTH_CLT = ("upper_only: the CLT part of the depth sum is attained for orthogonal block changes (noncancel_sum), "
               "which holds for the 'prop' / 'local' channels at the first step but is not proved for later steps")
-_SINKHORN = ("upper_only: the forward cross-ratio lower bound is conditional on a direction premise and does not "
-             "prove an executed backward/VJP lower bound")
+_SINKHORN = ("upper_only: no executed VJP lower bound is proved; streams that are copies, the exact projection and "
+             "the row / column logit gauge are known failures")
 _HYPER_DELTA = {
     "dx0+dx1+gain+gain": ("the mixing's change on the stream's change, its deviation (fixed_sum_annihilation) and, "
                           "with a column defect, its mean (hyper_stream_deviation): bounded by the change; "),

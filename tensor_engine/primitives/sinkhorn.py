@@ -33,10 +33,9 @@ POSITIVE_EPS_TRANSFER = Stated(
 
 LOGIT_CROSS_RATIO_NONDEGENERACY = Stated(
     "Sinkhorn logit cross-ratio nondegeneracy",
-    "this is the nondegeneracy premise of the forward read, stated rather than derived: for the executed first "
-    "update dZ of the logit parameter, Delta(W0) >= rho ||dZ||_inf for a rho > 0 independent of every scaling "
-    "axis, where W0 = d log(softmax(Z) + eps)[dZ]; at eps = 0 this is exactly "
-    "Delta(dZ) >= rho ||dZ||_inf")
+    "the first logit update dZ has cross-ratio oscillation Delta(W) >= rho ||dZ||_inf and ||dZ||_inf attains the "
+    "read's scale (rho > 0 independent of every scaling axis; W = d log(softmax(Z) + eps)[dZ], Delta(W) = "
+    "max |W_ij + W_kl - W_il - W_kj|); that the executed tangent d log M has the same Delta as W is assumed, not proved")
 
 FORWARD_CROSS_RATIO_ATTAINMENT = ConditionalAttainment(
     LOGIT_CROSS_RATIO_NONDEGENERACY,
@@ -120,6 +119,8 @@ class Sinkhorn(Primitive):
 
     # ----- theory --------------------------------------------------------------------------------------------------
     def regime_reads(self, op):
+        # exact column normalisation annihilates copied-stream cotangents and the primitive cannot see whether its
+        # streams are copies, so the eps = 0 read gets no conditional verdict
         conditional = FORWARD_CROSS_RATIO_ATTAINMENT if op.attrs["eps"] > 0 else None
         return (RegimeRead(0, "input", conditional=conditional),)
 

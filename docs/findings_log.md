@@ -5,13 +5,11 @@ The full dated entries, newest first; kept verbatim. The summary of current beli
 
 ## 2026-10-22 — Executed Sinkhorn forward reads require cross-ratio nondegeneracy
 
-For every finite iteration count and nonnegative epsilon, the executed Sinkhorn map preserves multiplicative cross
-ratios relative to `softmax(Z) + eps` (`sinkhorn_cross_ratio_invariant`). An output floor converts the relative
-tangent into the pointwise bound max|dM| >= (f/(4n)) Delta(W0)
-(`sinkhorn_cross_ratio_tangent_lower`); `sinkhorn_executed` supplies f = 1/(4 exp(8H)) under its bounded-logit
-hypotheses. The replica forward reads are therefore CONDITIONAL on the stated, not derived, first-update premise
-Delta(W0) >= rho ||dZ||_inf with axis-independent rho; at eps = 0, Delta(W0) = Delta(dZ). Row-gauge updates
-have zero response. The executed backward/VJP rule remains upper-only.
+The executed map preserves cross ratios relative to `softmax(Z) + eps` (`sinkhorn_cross_ratio_invariant`), and an
+output floor f gives max|dM| >= (f/(4n)) Delta(W) for a tangent dM = M W (`sinkhorn_cross_ratio_tangent_lower`). The
+positive-epsilon replica reads are therefore nondegenerate conditional on a stated, not derived, premise: the first logit update dZ has cross-ratio oscillation Delta(W) >= rho ||dZ||_inf and ||dZ||_inf attains the read's scale
+(the derivative link W = d log(softmax(Z)+eps)[dZ] is assumed). Backward stays upper-only.
+
 ## 2026-10-22 — Product-onset coefficient is conditional
 
 For a verified scalar product saddle, the supplied constant Jacobian gives `ln(λ)` and leading crossing coefficient
@@ -126,6 +124,7 @@ With the mixing contracting the streams' deviation, the mixing-logit gate and bi
 conformance and traced mHC Sinkhorn reads are no longer the vanishing reads of 2026-10-15 (L^-1/2): their forward bound
 is Theta(1) but rests on the bias's unattained update, so the read is `unknown`, never enforced. The shipped test measures
 the trained logits at the engine's depth exponent (`tests/test_regimes.py`).
+Refined 2026-10-22: conditional on a stated premise, see [findings 2026-10-22](#2026-10-22--executed-sinkhorn-forward-reads-require-cross-ratio-nondegeneracy).
 
 ## 2026-10-16 — DeepSeek V4 / V4.1 predictions under the executed-Sinkhorn copy rules
 

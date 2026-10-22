@@ -74,6 +74,7 @@ from .graph import Graph, Op, Param, Tensor, along_scale
 from .lp import Certificate as SolveCertificate
 from .lp import SearchCertificate, SearchNode, highs_status
 from .lp import exact_dual, infeasibility_witness, rational_point, verify as verify_certificate
+from .primitives.base import ConditionalAttainment
 from .param_geometry import ParamGeometry, param_geometry
 from .parametric import ParametricBranch, ParametricFamily, ParametricPin, ParametricRow
 from ._parametric_affine import WorkBudgetExceeded
@@ -265,6 +266,16 @@ def _delta_terms(op: Op, xs: list, change: dict, live, frozen, ctx) -> dict[str,
     return {c: [ctx.sound(t) for t in terms[c] + ctx.emitted[c]] for c in CHANNELS}
 
 
+@dataclass(frozen=True)
+class _OperandRead:
+    """A rule's operand read (`rules._regime`): a tensor, or the op's parameter's name."""
+    operand: Tensor | str
+    what: str
+    saturates: bool
+    gain: Mono
+    conditional: ConditionalAttainment | None
+
+
 class _LPContext(_Channels):
     def __init__(self, assumptions: Assumptions, known: dict[str, Mono]):
         self.assumptions = assumptions
@@ -280,7 +291,7 @@ class _LPContext(_Channels):
         # reads against an O(1) scale of its own (`rules._regime`)
         self.operands: tuple[Tensor, ...] | None = None
         self.parameter: str | None = None
-        self.reads: list[tuple[Tensor | str, str, bool, Mono, object]] = []
+        self.reads: list[_OperandRead] = []
         self.used_known = False        # the rule being built read the previous solve's scales (`sound`)
         self.frozen = False            # rows being added come from such rules
         self.bounded: set[str] = set()     # tensors whose forward scale rests on an unattained claim (an upper bound)
@@ -291,16 +302,17 @@ class _LPContext(_Channels):
             expr = Affine(expr)
         self.rows.append((expr - bound, Frozen(why) if self.frozen else why))
 
-    def regime(self, input_index: int | None, what: str, saturates: bool, gain: Mono, conditional=None) -> None:
+    def regime(self, input_index: int | None, what: str, saturates: bool, gain: Mono,
+               conditional: ConditionalAttainment | None = None) -> None:
         if self.operands is None:           # the rule re-read at exact or earlier scales (`_build`)
             return
         if input_index is None:
-            self.reads.append((self.parameter, what, saturates, gain, conditional))
+            self.reads.append(_OperandRead(self.parameter, what, saturates, gain, conditional))
             return
         if not 0 <= input_index < len(self.operands):
             raise DerivationError(
                 f"a rule reads its {what} from input {input_index}, but the op has {len(self.operands)} inputs")
-        self.reads.append((self.operands[input_index], what, saturates, gain, conditional))
+        self.reads.append(_OperandRead(self.operands[input_index], what, saturates, gain, conditional))
 
     def require_le(self, expr, bound: Mono, why: str) -> None:
         used, frozen, self.used_known = self.used_known, self.frozen, False
@@ -641,7 +653,9 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
         whole = claims_ok and name not in weak_params and not any(t in partial for t in op.inputs)
         if not whole:
             partial.add(out)
-        for t, what, saturates, gain, conditional in dict.fromkeys(ctx.reads):
+        for operand_read in dict.fromkeys(ctx.reads):
+            t, what, saturates, gain, conditional = (operand_read.operand, operand_read.what, operand_read.saturates,
+                                                     operand_read.gain, operand_read.conditional)
             if isinstance(t, str):        # the op's own parameter: its init scale and its update
                 sigma, mu, grown = live[t].sigma, live[t].mu, live[t].grown
                 # a pretrained frozen zero-init parameter's init is the grown size its pretraining updates gave it,
@@ -2049,7 +2063,8 @@ class _EvalContext(_Channels):
         if not expr.le(bound):
             self.issues.append(f"violated: {why} (scale {expr})")
 
-    def regime(self, input_index: int | None, what: str, saturates: bool, gain: Mono, conditional=None) -> None:
+    def regime(self, input_index: int | None, what: str, saturates: bool, gain: Mono,
+               conditional: ConditionalAttainment | None = None) -> None:
         """Checked on the evaluated scales (`Derivation.regimes`, from `_build`'s reads)."""
 
     def issue(self, message: str) -> None:

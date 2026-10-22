@@ -28,8 +28,5 @@ namespace TensorEngine
 #print axioms hyper_depth_bound_scaling_holds
 #print axioms sinkhorn_cross_ratio_invariant
 #print axioms sinkhorn_cross_ratio_tangent_lower
-#print axioms sinkhorn_cross_ratio_tangent_lower_witness
-#print axioms sinkhorn_intermediate_state_bounds
-#print axioms sinkhorn_internal_row_state_bounds
 
 end TensorEngine

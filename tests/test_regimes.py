@@ -16,7 +16,7 @@ from tensor_engine.exponents import ONE
 from tensor_engine.primitives import PRIMITIVES
 from tensor_engine import rules
 from tensor_engine.rules import ParamScales
-from tensor_engine.solve import evaluate
+from tensor_engine.solve import _OperandRead, evaluate
 
 N, L = Mono.of(width=1), Mono.of(depth=1)
 
@@ -296,7 +296,7 @@ def test_identical_operand_scales_keep_the_declared_input():
     ctx = _LPContext(Assumptions(), {})
     ctx.operands = op.inputs
     rules._regime(ctx, op, scales[0], 0, "first")
-    assert ctx.reads == [(first, "first", True, ONE, None)]
+    assert ctx.reads == [_OperandRead(first, "first", True, ONE, None)]
 
 
 def test_duplicate_tensor_reads_keep_each_op_identity():
