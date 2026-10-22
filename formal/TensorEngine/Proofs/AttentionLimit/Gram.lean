@@ -31,13 +31,6 @@ abbrev ZRow (ζ : Fin (nIns (numbering S d T)) → ℝ) : Fin (nIns (numbering S
     (phiF (numbering S d T) (attnSpec x η dl)) (nIns (numbering S d T))
     (thF (numbering S d T) (attnSpec x η dl) (nIns (numbering S d T))) ζ
 
-/-- The row-map state (G-var and direction) of the horizon stage. -/
-abbrev SRow (ζ : Fin (nIns (numbering S d T)) → ℝ) : Fin (nIns (numbering S d T)) → Fin 2 → ℝ :=
-  GenX.stG (pMat (numbering S d T) (attnSpec x η dl)) (pTr (numbering S d T) (attnSpec x η dl)) (fun _ => 1)
-    (phiF (numbering S d T) (attnSpec x η dl)) (nIns (numbering S d T))
-    (thF (numbering S d T) (attnSpec x η dl) (nIns (numbering S d T))) ζ
-
-/-- The limit Cholesky entry L_ab. -/
 abbrev LA (a b : Tag S d T) : ℝ :=
   GenX.pg (thF (numbering S d T) (attnSpec x η dl) (nIns (numbering S d T))) 0 ((numbering S d T).idx a)
     ((numbering S d T).idx b)
@@ -83,7 +76,6 @@ theorem ZA_decomp (a : Tag S d T) (ζ : Fin (nIns (numbering S d T)) → ℝ) :
       ((numbering S d T).idx a) s * eg ζ s)] at h
   rw [oppSum_eq x η dl a (fun t => GenX.cxU _ _ _ _ _ _ _ ((numbering S d T).idx a) t * sg (GenX.stG _ _ _ _ _ _ ζ) 1 t)] at h
   exact h
-
 
 /-- **The direction recursion at tag level.** -/
 theorem DA_eq (b : Tag S d T) (ζ : Fin (nIns (numbering S d T)) → ℝ) :

@@ -248,10 +248,6 @@ theorem q_eq (N : ℝ) : (inst N).q = fun _ => (0 : ℝ) := by
   funext i
   simp [Inst.q, inst]
 
-theorem k_eq (N : ℝ) (s : Fin (T N)) : (inst N).k s = fun _ => (0 : ℝ) := by
-  funext i
-  simp [Inst.k, inst]
-
 theorem v_eq (N : ℝ) (s : Fin (T N)) : (inst N).v s = fun _ => (0 : ℝ) := by
   funext i
   simp [Inst.v, inst]
