@@ -65,14 +65,16 @@ class ConformanceCase:
     along each of ``axes`` under each optimizer of ``optimizers`` (names from `calculus.transform_named`, so the case
     holds no torch objects), with a tolerance on |measured - engine| and the known, explained deviations
     (``expected``: {(quantity, tensor or parameter name): reason}, or {(axis, quantity, name): reason} for a deviation
-    along one axis only). ``kwargs`` go to `conformance` (base sizes,
-    ratios, batch, seq, seeds, gradient_scale, ...)."""
+    along one axis only). ``quantities`` restricts reporting after the graph's complete measurement set has been
+    checked; use it when scaffolding parameters are outside a parameter-free primitive's rule. ``kwargs`` go to
+    `conformance` (base sizes, ratios, batch, seq, seeds, gradient_scale, ...)."""
     graph: object                                   # () -> Graph
     axes: tuple[str, ...] = ("width",)
     optimizers: tuple[str, ...] = ("adam", "muon")
     tol: float = 0.25
     kwargs: tuple = ()                              # ((key, value), ...) for `conformance`
     expected: tuple = ()                            # (((quantity, name) or (axis, quantity, name), reason), ...)
+    quantities: tuple = ()                          # intrinsic quantities for a parameter-free primitive
 
     def run(self, axis: str, optimizer) -> list[str]:
         """The checks off by more than the tolerance and not expected (empty: the case conforms)."""
@@ -84,6 +86,11 @@ class ConformanceCase:
         if got != expected:
             raise ValueError(f"missing {expected - got}, unexpected {got - expected}")
         known = {key for key, _ in self.expected}
+        if self.quantities:
+            checks = [c for c in checks if (c.quantity, c.name) in self.quantities]
+            missing = set(self.quantities) - measured(checks)
+            if missing:
+                raise ValueError(f"selected quantities not measured: {missing}")
         return [str(c) for c in checks if c.exceeds(self.tol) and (c.quantity, c.name) not in known
                 and (axis, c.quantity, c.name) not in known]
 
