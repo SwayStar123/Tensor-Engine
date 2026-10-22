@@ -847,7 +847,7 @@ LERP_DELTA = Claim(
 
 RESHAPE_FORWARD = Claim(
     name="reshape_forward",
-    used_by="rules.forward / rules.delta / rules.backward (reshape and slice: [x] / [dx] / [g])",
+    used_by="rules.forward / rules.delta (reshape and slice: [x] / [dx])",
     statement=("A reshape, permutation or slice of the features as executed (`Ops.reindex sigma x`: entry i is "
                "x[sigma i]; flattened `torch.reshape`, `.transpose(..).reshape(..)` or `x[a:b]`): for an injective "
                "sigma (a slice or a permutation) m ms(out) <= n ms(x), so the output's scale is at most "
@@ -855,11 +855,7 @@ RESHAPE_FORWARD = Claim(
                "square is exactly the input's. So [x] is exact for a reshape; for a slice (q out of a fused "
                "qkv, n / m = 3) it is exact up to that constant only if the kept entries are alike (an "
                "assumption: a slice of the features that holds all the energy has a larger scale than the "
-               "whole's, one that holds none a smaller). The same identity applies to a change dx. The "
-               "gradient: the backward of a gather is the scatter of dy into the kept positions (zero "
-               "elsewhere); for a reshape / permutation it is the gather by the inverse, so the identity applies "
-               "to dy; for a slice its mean square is m / n times dy's (the rule's [g] over-estimates a "
-               "slice's gradient by that constant factor). Deterministic."),
+               "whole's, one that holds none a smaller). The same identity applies to a change dx. Deterministic."),
     terms=((("x", F(1)),),),
     lean_identity="""
 ∀ (m n : ℕ) (σ : Fin m → Fin n) (x : Fin n → ℝ),
@@ -869,6 +865,26 @@ RESHAPE_FORWARD = Claim(
     lean_scaling="""
 ∀ (N ξ : ℝ), 0 < N →
   (N ^ ξ) ^ 2 = (N ^ ({c0_x} * ξ)) ^ 2
+""",
+)
+
+RESHAPE_BACKWARD_SCATTER = Claim(
+    name="reshape_backward_scatter",
+    used_by="rules.backward (reshape and injective selection: scatter the output gradient into the input)",
+    statement=("The backward of an injective selection of m output entries from n input entries scatters each "
+               "output gradient into its selected input and is zero elsewhere. Consequently n times the input "
+               "gradient mean square equals m times the output-gradient mean square. If m and n scale with "
+               "exponents output_size and input_size, its RMS exponent is "
+               "g + (output_size - input_size) / 2. A bijection has m = n and retains exponent g."),
+    terms=((('g', F(1)), ('output_size', F(1, 2)), ('input_size', F(-1, 2))),),
+    lean_identity="""
+∀ (m n : ℕ) (σ : Fin m → Fin n) (dy : Fin m → ℝ), Function.Injective σ →
+  (n : ℝ) * Ops.meanSquare n (Ops.scatter σ dy) = (m : ℝ) * Ops.meanSquare m dy
+""",
+    lean_scaling="""
+∀ (N γ output_size input_size : ℝ), 0 < N →
+  (N ^ ({c0_g} * γ + {c0_output_size} * output_size + {c0_input_size} * input_size)) ^ 2 =
+    (N ^ γ) ^ 2 * N ^ output_size / N ^ input_size
 """,
 )
 
@@ -936,7 +952,7 @@ CLAIMS: tuple[Claim, ...] = (
     BROADCAST_BACKWARD_ADJOINT, BROADCAST_BACKWARD_SUM, GAIN_PARAM_GRADIENT,
     RESIDUAL_FORWARD, RESIDUAL_BACKWARD, NORMALIZED_RESIDUAL_FORWARD, NORMALIZED_RESIDUAL_BACKWARD,
     LERP_FORWARD, LERP_BACKWARD, LERP_DELTA,
-    RESHAPE_FORWARD, CONCAT_FORWARD, EXPAND_FORWARD,
+    RESHAPE_FORWARD, RESHAPE_BACKWARD_SCATTER, CONCAT_FORWARD, EXPAND_FORWARD,
 )
 
 # further Lean theorems (e.g. bridge lemmas about this area's ops) whose axioms the tests check

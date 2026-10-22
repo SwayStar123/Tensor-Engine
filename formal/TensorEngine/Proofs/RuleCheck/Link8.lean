@@ -195,7 +195,7 @@ theorem bwdHyp_identity_of_claim {op : OpInfo}
   rcases hk with hk | hk | hk
   · exact Or.inl hk
   · exact Or.inr (Or.inr (Or.inl hk))
-  · exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inr hk))))
+  · exact Or.inr (Or.inr (Or.inr (Or.inr hk)))
 
 /-- A sum: both inputs' gradients are the output gradient (claims.ADD_BACKWARD). -/
 theorem bwdHyp_add_of_claim {op : OpInfo} (hk : op.kind = "add") {a : Assumptions} {xs : List Exp}
@@ -213,16 +213,22 @@ theorem bwdHyp_residual_of_claim {op : OpInfo} (hk : op.kind = "residual") (hn :
     EQ_eq_mul _ Gy (fun N => kf N ^ 2) N (fun ω =>
       (residual_backward_identity_holds (n N) (kf N) (Gy N ω) 0 0 0 0).2.2))
 
-/-- A reshape (a bijection σ): the input gradient is the output gradient reindexed by σ⁻¹ (the adjoint of a
-    permutation), with the same mean square (claims.RESHAPE_FORWARD). -/
-theorem bwdHyp_reshape_of_claim {op : OpInfo} (hk : op.kind = "reshape") {a : Assumptions} {xs : List Exp}
-    {p : Option ParamScales} {f : Option Exp} (m n : ℝ → ℕ) (σ : ∀ N, Fin (m N) ≃ Fin (n N))
-    (Gy : ∀ N, Ω N → Fin (m N) → ℝ) :
-    BwdHyp A r op xs p f a (EQ Ω m Gy) [EQ Ω n fun N ω => Ops.reindex (σ N).symm (Gy N ω)] :=
-  BwdHyp.passthrough (Or.inr (Or.inr (Or.inr (Or.inl hk)))) (EQ_nonneg m Gy) 1 (fun N _ => le_of_eq
-    (EQ_eq_mul _ Gy (fun _ => 1) N (fun ω => by
+/-- A bijective reshape's scatter is a permutation with unchanged mean square (claims.RESHAPE_BACKWARD_SCATTER). -/
+theorem bwdHyp_reshape_of_claim {op : OpInfo} (hk : op.kind = "reshape") {xin : Exp}
+    (hin : op.inputSizes = [xin]) (hout : op.outputSize = xin) {a : Assumptions} {xs : List Exp}
+    {p : Option ParamScales} {f : Option Exp} (n : ℝ → ℕ) (σ : ∀ N, Fin (n N) ≃ Fin (n N))
+    (Gy : ∀ N, Ω N → Fin (n N) → ℝ) :
+    BwdHyp A r op xs p f a (EQ Ω n Gy) [EQ Ω n fun N ω => Ops.scatter (σ N) (Gy N ω)] := by
+  refine BwdHyp.reshape (ratio := fun _ => 1) hk hin (fun N hN => ?_) (EQ_nonneg n Gy) 1 (fun N hN => ?_)
+  · simp [hout]
+  · rw [one_mul, one_mul]
+    apply le_of_eq
+    simpa using (EQ_eq_mul (fun N ω => Ops.scatter (σ N) (Gy N ω)) Gy (fun _ => 1) N (fun ω => by
       rw [one_mul]
-      exact (reshape_forward_identity_holds (n N) (m N) (σ N).symm (Gy N ω)).2 (σ N).symm.bijective)))
+      by_cases hn : n N = 0
+      · simp [Ops.meanSquare, Ops.sumFin_eq_sum, hn]
+      · apply mul_left_cancel₀ (Nat.cast_ne_zero.mpr hn)
+        simpa using reshape_backward_scatter_identity_holds (n N) (n N) (σ N) (Gy N ω) (σ N).injective))
 
 /-- A product of two tensors with independent entries (every entry of the other factor with second moment so, every
     entry of dy with sg, and dy's entries independent of the other factor's), from claims.MUL_BACKWARD:

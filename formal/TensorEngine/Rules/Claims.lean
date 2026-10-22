@@ -295,6 +295,10 @@ def NORMALIZED_RESIDUAL_FORWARD : Claim :=
 def PROPAGATION_SPLIT : Claim :=
   { name := "propagation_split", terms := [[("sigma", (1 : Rat)), ("fan_in", (1 : Rat)), ("fan_out", (-1 / 2 : Rat)), ("dx", (1 : Rat)), ("factor", (1 : Rat)), ("share", (1 : Rat))], [("sigma", (1 : Rat)), ("fan_in", (1 / 2 : Rat)), ("dx", (1 : Rat)), ("factor", (1 : Rat))]], constants := [] }
 
+/-- `reshape_backward_scatter` -/
+def RESHAPE_BACKWARD_SCATTER : Claim :=
+  { name := "reshape_backward_scatter", terms := [[("g", (1 : Rat)), ("output_size", (1 / 2 : Rat)), ("input_size", (-1 / 2 : Rat))]], constants := [] }
+
 /-- `reshape_forward` -/
 def RESHAPE_FORWARD : Claim :=
   { name := "reshape_forward", terms := [[("x", (1 : Rat))]], constants := [] }
