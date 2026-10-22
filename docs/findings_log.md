@@ -3,6 +3,12 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-22 — A Gaussian matrix must act once on each complete order
+
+Applying a sampled linear map separately to same-order provenance components changes their joint Gaussian draw and
+broke finite-limit agreement. The complete coefficient is now applied once; if any component depends on the opposite
+family, its Z-dot is conservatively retained.
+
 ## 2026-10-22 — All opposite-family-independent inputs have zero Z-dot
 
 The structural zero is not restricted to repeated inputs: any input with explicit provenance independent of the

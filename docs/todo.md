@@ -428,6 +428,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     represented relative n^-1/2 CLT fluctuations; unrepresented corrections remain undetermined;
   - the pretrained lazy LoRA arm's unembed r^-1/2 change remains under a retained, structurally dependent order-0 Z-dot
     estimate: identify independent particle groups for its uncertainty or adapt V before claiming that effect resolved;
+    same-order sums with mixed provenance conservatively retain Z-dot because a sampled linear map cannot be split;
   - pretrained structure: the grown part now acts with its pretraining structure; add a coordinate check of a Muon /
     HyperP-pretrained base fine-tuned with Adam;
   - sphere TP dynamics remain unsupported: construction rejects every sphere parameter with its name and mode.

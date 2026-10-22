@@ -185,7 +185,7 @@ def test_fresh_independent_input_omits_zdot_but_dependent_input_keeps_it(monkeyp
     assert len(dependent) == 2
 
 
-def test_same_order_components_keep_separate_gaussian_dependencies(monkeypatch):
+def test_same_order_components_share_one_linear_gaussian_application(monkeypatch):
     value = torch.arange(1, 3, dtype=torch.float64).reshape(2, 1)
     _, matrix = _downstream_matrix_input(Series.of(value))
     opposite = matrix.gauss.family(True)
@@ -211,14 +211,12 @@ def test_same_order_components_keep_separate_gaussian_dependencies(monkeypatch):
     monkeypatch.setattr(matrix.gauss, "parts", recorded)
     monkeypatch.setattr(matrix.gauss, "_zdot", recorded_zdot)
     acted = matrix.act(mixed, False)
-    assert len(calls) == 2
-    torch.testing.assert_close(calls[0][0], value)
-    torch.testing.assert_close(calls[1][0], value * 0.25)
-    assert calls[0][1] == frozenset()
-    assert calls[1][1] == frozenset({opposite})
+    assert len(calls) == 1
+    total = value * 1.25
+    torch.testing.assert_close(calls[0][0], total)
+    assert calls[0][1] == frozenset({opposite})
     assert len(zdot_dependencies) == 1
-    dependent_value = value * 0.25
-    torch.testing.assert_close(zdot_dependencies[0], dependent_value / dependent_value.square().mean().sqrt())
+    torch.testing.assert_close(zdot_dependencies[0], total / total.square().mean().sqrt())
     assert opposite in acted.terms[Fraction(0)].dependencies
 
 

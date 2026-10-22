@@ -4,6 +4,7 @@ Results the engine and its validation produced beyond reproducing published rule
 index of the dated entries. **The full entries are in [`findings_log.md`](findings_log.md)**, newest first and kept
 verbatim. When code, docs or todo items cite "findings <date> '<title>'", that title is listed in the index below.
 
+- [A Gaussian matrix must act once on each complete order](findings_log.md#2026-10-22--a-gaussian-matrix-must-act-once-on-each-complete-order)
 - [All opposite-family-independent inputs have zero Z-dot](findings_log.md#2026-10-22--all-opposite-family-independent-inputs-have-zero-z-dot)
 - [Structured Z-dot uncertainty needs particle groups](findings_log.md#2026-10-22--structured-z-dot-uncertainty-needs-particle-groups)
 - [Z-dot dependencies propagate through fed combinations](findings_log.md#2026-10-22--z-dot-dependencies-propagate-through-fed-combinations)
@@ -376,9 +377,9 @@ before they are relied on.
   - A Muon bug that grew stream gradients with the number of experts was found and fixed.
 - **LoRA.**
   - The engine's A init n^-1 is maximal in the limit (cloud task T5).
-  - Opposite-family-independent inputs have exactly zero Z-dot, while dependencies carried by active fed
-    combinations remain dependent through later applications. Structured coordinate products do not yet identify an
-    effective sample size, so the pretrained lazy arm's r^-1/2 unembed change remains unresolved (2026-10-22).
+  - Opposite-family-independent complete orders have exactly zero Z-dot, while a same-order sum with any dependent
+    component conservatively keeps it; splitting the sum changes the sampled linear map. Structured coordinate
+    products do not yet identify an effective sample size, so the pretrained lazy arm remains unresolved (2026-10-22).
   - With SGD at lr 0.5, the three observed crossing-time trajectories at widths 64--1024 are 7/8/9/10/11,
     6/7/9/10/12 and 6/8/9/11/11 steps. Whether onset grows with width is not established; per-width growth medians
     range from x1.54 to x1.72 and do not establish TP-limit convergence or the delay's scaling form (2026-10-12).
