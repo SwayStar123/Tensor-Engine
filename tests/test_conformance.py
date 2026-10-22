@@ -26,6 +26,27 @@ def off(checks, tol, expected=()):
     return [str(c) for c in checks if c.exceeds(tol) and (c.quantity, c.name) not in expected]
 
 
+def test_growing_position_reduction_forward_conformance():
+    positions = Mono.of(seq=1)
+    for operation, forward_gain in (
+        ("mean", -0.5),
+        ("sum", 0.5),
+    ):
+        graph = Graph(seq=positions, positions=positions)
+        width = graph.dim("width", width=1)
+        hidden = graph.linear(graph.input("x", graph.dim("in"), encoding="dense"), width, "W_in")
+        graph.freeze("W_in")
+        graph.loss(graph.position_reduce(hidden, operation, keepdim=True, operation=operation))
+        checks = conformance(graph, ADAM, "seq", ratios=(1, 2, 4, 8),
+                             base={"in": 16, "width": 32}, seq=8,
+                             positions=Mono.of(seq=1), batch=4, seeds=4)
+        found = {(check.quantity, check.name): check for check in checks}
+        upstream = found[("forward", "W_in")]
+        reduced = found[("forward", operation)]
+        assert reduced.engine - upstream.engine == pytest.approx(forward_gain)
+        assert abs((reduced.measured - upstream.measured) - forward_gain) < 0.2
+
+
 @pytest.mark.parametrize("opt", [Chain(t) for t in executed_transforms()], ids=lambda o: o.name)
 def test_mlp_width(opt):
     """Every executed transform (`calculus.executed_transforms`) as a chain: a new optimizer is checked automatically.
