@@ -1,4 +1,7 @@
 # Done
+- **P0.1 skew-orthogonal Adam, numerical check (2026-10-23).** `normalized_stream_depth.py --structured` checks the
+  source's (11)/(12) on the shipped normalised residual (max ratios 0.1930 / 0.001897 on a finite grid); the Lean
+  formalization is parked because the per-block estimate (16) was not proved.
 - **P0.4 fixed-rank LoRA onset, partial (2026-10-22).** Lean proves structural two-step onset under displayed gradient formulas, a closed-form two-step fixed-gradient recurrence, and the Gaussian squared-norm pushforward.
 - **P0.4 attention Adam, partial (2026-10-22).** Proved rank-S gradient formulas, finite-width Adam weight-history identities, and positive-epsilon entrywise regularity; GenX packaging, execution, consistency, limits, and pivots remain open.
 - **P0.5 fixed-point copy-deviation TP check (2026-10-23).** The default TP report compares each reported
