@@ -219,6 +219,18 @@ def mono_max(items: Iterable[Scale]) -> Scale | None:
     return _normal(groups) if groups else None
 
 
+def mono_max_sums(items: Iterable[tuple[Scale, ...]]) -> Scale | None:
+    """Exact max of sums; normalize after combining all alternatives."""
+    groups = []
+    for item in items:
+        summed = ((ONE,),)
+        for scale in item:
+            summed = tuple(tuple(a + b for a in g for b in h)
+                           for g in summed for h in _groups(scale))
+        groups.extend(summed)
+    return _normal(groups) if groups else None
+
+
 def mono_min(items: Iterable[Scale]) -> Scale | None:
     """The min of scales on every ray (None for no scales): distributed into the max-of-mins form one scale at a time,
     each partial result in normal form. The form can need exponentially many groups (a min of k two-term maxes: up
