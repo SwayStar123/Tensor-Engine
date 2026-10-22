@@ -313,6 +313,16 @@ lemma infeasibleOk_sound (rows : List Row) (pins : List ℕ) (q : ℕ → ℚ) (
     (hfix : ∀ j ∈ pins, x j = (q j : ℝ)) : False := by
   exact emptyOk_sound rows pins q dual h x hx hfix
 
+lemma pin_map_fixed (pins : List ℕ) (pinValues : List (ℕ × ℚ)) (q : ℕ → ℚ) (x : ℕ → ℝ)
+    (hpinmap : pins = pinValues.map (·.1)) (hpvals : pinValues.all (fun p => q p.1 == p.2) = true)
+    (hp : ∀ p ∈ pinValues, x p.1 = (p.2 : ℝ)) : ∀ j ∈ pins, x j = (q j : ℝ) := by
+  intro j hj
+  rw [hpinmap] at hj
+  obtain ⟨p, hpmem, rfl⟩ := List.mem_map.mp hj
+  rw [hp p hpmem]
+  have heq : q p.1 = p.2 := beq_iff_eq.mp (List.all_eq_true.mp hpvals p hpmem)
+  exact_mod_cast heq.symm
+
 /-- Every feasible point of the full union reaches a feasible leaf whose certified optimum is above it. -/
 lemma searchTree_bound (ds : List (List Row)) (pins : List ℕ) (pinValues : List (ℕ × ℚ))
     (objectives : List ℕ) (result : ℕ → ℚ) :
@@ -329,35 +339,18 @@ lemma searchTree_bound (ds : List (List Row)) (pins : List ℕ) (pinValues : Lis
       simp only [searchTreeOk, Bool.and_eq_true, beq_iff_eq] at ht
       obtain ⟨⟨⟨⟨hrows, hpins⟩, hpinmap⟩, hpvals⟩, hc⟩ := ht
       have hrows' : c.rows = rows := hrows
+      have hfix := pin_map_fixed c.pins pinValues c.at x hpinmap hpvals hp
       simp only [leavesLE, Bool.or_eq_true] at hl
       split at hc
       next hempty =>
         simp only [Bool.and_eq_true] at hc
         obtain ⟨horder, hcheck⟩ := hc
         have hq := lexMax_lexLE c hcheck x (hrows' ▸ hx)
-        have hfix : ∀ j ∈ c.pins, x j = (c.at j : ℝ) := by
-          intro j hj
-          have hj' : j ∈ pins := hpins ▸ hj
-          have hpmap : pins = pinValues.map (·.1) := hpins.symm.trans hpinmap
-          rw [hpmap] at hj'
-          obtain ⟨p, hpmem, rfl⟩ := List.mem_map.mp hj'
-          rw [hp p hpmem]
-          have heq : c.at p.1 = p.2 := beq_iff_eq.mp (List.all_eq_true.mp hpvals p hpmem)
-          exact_mod_cast heq.symm
         have hl' : lexLE objectives c.at result = true := by simpa [hempty] using hl
         rw [beq_iff_eq.mp horder] at hq
         exact lexLEReal_trans (hq hfix) (lexLEReal_cast objectives c.at result hl')
       next hnonempty =>
         simp only [Bool.and_eq_true] at hc
-        have hfix : ∀ j ∈ c.pins, x j = (c.at j : ℝ) := by
-          intro j hj
-          have hj' : j ∈ pins := hpins ▸ hj
-          have hpmap : pins = pinValues.map (·.1) := hpins.symm.trans hpinmap
-          rw [hpmap] at hj'
-          obtain ⟨p, hpmem, rfl⟩ := List.mem_map.mp hj'
-          rw [hp p hpmem]
-          have heq : c.at p.1 = p.2 := beq_iff_eq.mp (List.all_eq_true.mp hpvals p hpmem)
-          exact_mod_cast heq.symm
         exact (infeasibleOk_sound rows pins c.at c.infeasible hc.2 x hx
           (fun j hj => hfix j (hpins ▸ hj))).elim
     | split d children =>
@@ -398,20 +391,12 @@ lemma searchTree_empty (ds : List (List Row)) (pins : List ℕ) (pinValues : Lis
       simp only [searchTreeOk, Bool.and_eq_true, beq_iff_eq] at ht
       obtain ⟨⟨⟨⟨hrows, hpins⟩, hpinmap⟩, hpvals⟩, hc⟩ := ht
       have hrows' : c.rows = rows := hrows
+      have hfix := pin_map_fixed c.pins pinValues c.at x hpinmap hpvals hp
       simp only [noFeasibleLeaves] at hn
       split at hc
       next hempty => simp [hempty] at hn
       next hnonempty =>
         simp only [Bool.and_eq_true] at hc
-        have hfix : ∀ j ∈ c.pins, x j = (c.at j : ℝ) := by
-          intro j hj
-          have hj' : j ∈ pins := hpins ▸ hj
-          have hpmap : pins = pinValues.map (·.1) := hpins.symm.trans hpinmap
-          rw [hpmap] at hj'
-          obtain ⟨p, hpmem, rfl⟩ := List.mem_map.mp hj'
-          rw [hp p hpmem]
-          have heq : c.at p.1 = p.2 := beq_iff_eq.mp (List.all_eq_true.mp hpvals p hpmem)
-          exact_mod_cast heq.symm
         exact infeasibleOk_sound rows pins c.at c.infeasible hc.2 x hx
           (fun j hj => hfix j (hpins ▸ hj))
     | split d children =>
@@ -982,34 +967,28 @@ theorem Solver.AttentionUnitScoresAdam.lex_max : ∀ u ∈ Solver.AttentionUnitS
 theorem Solver.AttentionUnitScoresAdam.unique : ∀ u ∈ Solver.AttentionUnitScoresAdam.uniqueness, u.Sound :=
   fun u hu => uniqueness_certificate_identity_holds u (List.all_eq_true.mp Solver.AttentionUnitScoresAdam.unique_checks u hu)
 
-/-- Every retained search for this shipped derivation has the real disjunctive-LP semantics. -/
+/-! Soundness for generated search collections. -/
+
 theorem Solver.DeepTransformerAdam.searches_sound : ∀ s ∈ Solver.DeepTransformerAdam.searches, Solver.SearchSound s :=
   fun s hs => Solver.searchCheck_sound s (List.all_eq_true.mp Solver.DeepTransformerAdam.search_checks s hs)
 
-/-- Every retained search for this shipped derivation has the real disjunctive-LP semantics. -/
 theorem Solver.TransformerAdam.searches_sound : ∀ s ∈ Solver.TransformerAdam.searches, Solver.SearchSound s :=
   fun s hs => Solver.searchCheck_sound s (List.all_eq_true.mp Solver.TransformerAdam.search_checks s hs)
 
-/-- Every retained search for this shipped derivation has the real disjunctive-LP semantics. -/
 theorem Solver.AttentionScaledAdam.searches_sound : ∀ s ∈ Solver.AttentionScaledAdam.searches, Solver.SearchSound s :=
   fun s hs => Solver.searchCheck_sound s (List.all_eq_true.mp Solver.AttentionScaledAdam.search_checks s hs)
 
-/-- Every retained search for this shipped derivation has the real disjunctive-LP semantics. -/
 theorem Solver.DeepTiedAdam.searches_sound : ∀ s ∈ Solver.DeepTiedAdam.searches, Solver.SearchSound s :=
   fun s hs => Solver.searchCheck_sound s (List.all_eq_true.mp Solver.DeepTiedAdam.search_checks s hs)
 
-/-- Every retained search for this shipped derivation has the real disjunctive-LP semantics. -/
 theorem Solver.NgptAdam.searches_sound : ∀ s ∈ Solver.NgptAdam.searches, Solver.SearchSound s :=
   fun s hs => Solver.searchCheck_sound s (List.all_eq_true.mp Solver.NgptAdam.search_checks s hs)
 
-/-- Every retained search for this shipped derivation has the real disjunctive-LP semantics. -/
 theorem Solver.DeepGqaAdam.searches_sound : ∀ s ∈ Solver.DeepGqaAdam.searches, Solver.SearchSound s :=
   fun s hs => Solver.searchCheck_sound s (List.all_eq_true.mp Solver.DeepGqaAdam.search_checks s hs)
 
-/-- Every retained search for this shipped derivation has the real disjunctive-LP semantics. -/
 theorem Solver.PrenormTanhHalfSgd.searches_sound : ∀ s ∈ Solver.PrenormTanhHalfSgd.searches, Solver.SearchSound s :=
   fun s hs => Solver.searchCheck_sound s (List.all_eq_true.mp Solver.PrenormTanhHalfSgd.search_checks s hs)
 
-/-- Every retained search for this shipped derivation has the real disjunctive-LP semantics. -/
 theorem Solver.AttentionUnitScoresAdam.searches_sound : ∀ s ∈ Solver.AttentionUnitScoresAdam.searches, Solver.SearchSound s :=
   fun s hs => Solver.searchCheck_sound s (List.all_eq_true.mp Solver.AttentionUnitScoresAdam.search_checks s hs)
