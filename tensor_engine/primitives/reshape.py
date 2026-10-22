@@ -43,7 +43,7 @@ class Reshape(Primitive):
         return rules._present(RESHAPE_FORWARD, x=dxs[0])
 
     def backward(self, op, xs, g, p, factor, a):
-        return RESHAPE_FORWARD.exponent(x=g)
+        return [g + (op.output.size - op.inputs[0].size) / 2]
 
     def keeps_entries(self, op):
         return not op.attrs.get("slice")
@@ -162,9 +162,9 @@ class Reshape(Primitive):
     def first_step(self, op, xs, y, sc):
         if op.attrs.get("slice") or "physical_index" in op.attrs or "position_index" in op.attrs:
             raise NotImplementedError(
-                f"{op.output.name}: non-bijective selection requires first-step gradient statistics")
+                f"{op.output.name}: selection first-step coefficients require joint gradient moments")
         from ..step_constants import StepRule
-        return StepRule(lambda g: (g,), abs_mean=xs[0].abs, kurt=xs[0].kurt, inherit=True)     # a regrouping keeps every entry
+        return StepRule(lambda g: (g,), abs_mean=xs[0].abs, kurt=xs[0].kurt, inherit=True)
 
     def limit(self, op, model, xs, layer, name):
         if "physical_shape" in op.attrs:

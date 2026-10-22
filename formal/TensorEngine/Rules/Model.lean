@@ -850,7 +850,9 @@ def backward (op : OpInfo) (xs : List Exp) (g : Exp) (p : Option ParamScales) (f
   if kind == "act" then
     let claim := if ["softplus", "sqrt_softplus"].contains op.fn then ACT_SOFTPLUS_BACKWARD else ACT_BACKWARD
     return somes (← claim.exponent [("g", g)])
-  if kind == "reshape" then return somes (← RESHAPE_FORWARD.exponent [("x", g)])
+  if kind == "reshape" then
+    let inputSize ← nth op.inputSizes 0 "inputs[0]"
+    return [some (g.add ((op.outputSize.sub inputSize).smul (1 / 2)))]
   if kind == "stream" || kind == "rope" then return [some g]
   if kind == "concat" then
     let slices ← op.inputSizes.mapM fun _ => do maxOf (← RESHAPE_FORWARD.exponent [("x", g)])
