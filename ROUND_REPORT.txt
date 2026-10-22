@@ -1,0 +1,261 @@
+===== RAW TAIL: /tmp/lake.log =====
+warning: TensorEngine/Proofs/Programs/GS.lean:139:8: `if_neg` has been deprecated: Use `ite_eq_right` instead
+warning: TensorEngine/Proofs/Programs/GS.lean:144:14: `if_pos` has been deprecated: Use `ite_eq_left` instead
+warning: TensorEngine/Proofs/Programs/GS.lean:147:14: `if_neg` has been deprecated: Use `ite_eq_right` instead
+warning: TensorEngine/Proofs/Programs/GS.lean:150:14: `if_neg` has been deprecated: Use `ite_eq_right` instead
+warning: TensorEngine/Proofs/Programs/GS.lean:173:12: `if_neg` has been deprecated: Use `ite_eq_right` instead
+warning: TensorEngine/Proofs/Programs/GS.lean:208:12: `if_pos` has been deprecated: Use `ite_eq_left` instead
+warning: TensorEngine/Proofs/Programs/GS.lean:210:12: `if_neg` has been deprecated: Use `ite_eq_right` instead
+warning: TensorEngine/Proofs/Programs/GS.lean:232:10: `if_pos` has been deprecated: Use `ite_eq_left` instead
+warning: TensorEngine/Proofs/Programs/GS.lean:233:10: `if_neg` has been deprecated: Use `ite_eq_right` instead
+warning: TensorEngine/Proofs/Programs/GS.lean:248:10: `if_pos` has been deprecated: Use `ite_eq_left` instead
+warning: TensorEngine/Proofs/Programs/GS.lean:248:20: `if_pos` has been deprecated: Use `ite_eq_left` instead
+warning: TensorEngine/Proofs/Programs/GS.lean:250:10: `if_neg` has been deprecated: Use `ite_eq_right` instead
+warning: TensorEngine/Proofs/Programs/GS.lean:250:20: `if_neg` has been deprecated: Use `ite_eq_right` instead
+✔ [3211/3231] Built TensorEngine.Proofs.AdamPositions.Structure (35s)
+✔ [3212/3231] Built TensorEngine.Proofs.Limits.Netsor (114s)
+✔ [3213/3250] Built TensorEngine.Proofs.AdamPositions.General (33s)
+✔ [3214/3250] Built TensorEngine.Generated.Sums (17s)
+⚠ [3215/3250] Built TensorEngine.Proofs.Programs.Resample (32s)
+warning: TensorEngine/Proofs/Programs/Resample.lean:66:6: `dif_pos` has been deprecated: Use `dite_eq_left` instead
+warning: TensorEngine/Proofs/Programs/Resample.lean:66:42: `dif_pos` has been deprecated: Use `dite_eq_left` instead
+warning: TensorEngine/Proofs/Programs/Resample.lean:75:6: `dif_pos` has been deprecated: Use `dite_eq_left` instead
+warning: TensorEngine/Proofs/Programs/Resample.lean:166:44: `Fin.coe_castSucc` has been deprecated: Use `Fin.val_castSucc` instead
+warning: TensorEngine/Proofs/Programs/Resample.lean:193:59: `Fin.coe_castSucc` has been deprecated: Use `Fin.val_castSucc` instead
+warning: TensorEngine/Proofs/Programs/Resample.lean:256:10: `if_pos` has been deprecated: Use `ite_eq_left` instead
+warning: TensorEngine/Proofs/Programs/Resample.lean:258:10: `if_neg` has been deprecated: Use `ite_eq_right` instead
+✔ [3216/3250] Built TensorEngine.Ops.Norm (4.0s)
+✔ [3217/3250] Built TensorEngine.Generated.Linear (28s)
+✔ [3218/3250] Built TensorEngine.Generated.Attention (36s)
+✔ [3219/3250] Built TensorEngine.Proofs.AttnCalc.SoftmaxBound (34s)
+✔ [3220/3254] Built TensorEngine.Proofs.AttnCond.Contract (24s)
+===== RAW TAIL: /tmp/lake2.log =====
+info: TensorEngine/Axioms/Solver.lean:13:0: 'TensorEngine.Solver.MlpSgd.unique' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: TensorEngine/Axioms/Solver.lean:14:0: 'TensorEngine.Solver.MlpAdam.lex_max' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: TensorEngine/Axioms/Solver.lean:15:0: 'TensorEngine.Solver.MlpAdam.unique' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: TensorEngine/Axioms/Solver.lean:16:0: 'TensorEngine.Solver.MlpMuon.lex_max' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: TensorEngine/Axioms/Solver.lean:17:0: 'TensorEngine.Solver.MlpMuon.unique' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: TensorEngine/Axioms/Solver.lean:18:0: 'TensorEngine.Solver.MlpPositionsAdam.lex_max' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: TensorEngine/Axioms/Solver.lean:19:0: 'TensorEngine.Solver.MlpPositionsAdam.unique' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: TensorEngine/Axioms/Solver.lean:20:0: 'TensorEngine.Solver.DeepTransformerAdam.lex_max' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: TensorEngine/Axioms/Solver.lean:21:0: 'TensorEngine.Solver.DeepTransformerAdam.unique' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: TensorEngine/Axioms/Solver.lean:22:0: 'TensorEngine.Solver.TransformerAdam.lex_max' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: TensorEngine/Axioms/Solver.lean:23:0: 'TensorEngine.Solver.TransformerAdam.unique' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: TensorEngine/Axioms/Solver.lean:24:0: 'TensorEngine.Solver.AttentionScaledAdam.lex_max' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: TensorEngine/Axioms/Solver.lean:25:0: 'TensorEngine.Solver.AttentionScaledAdam.unique' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: TensorEngine/Axioms/Solver.lean:26:0: 'TensorEngine.Solver.DeepTiedAdam.lex_max' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: TensorEngine/Axioms/Solver.lean:27:0: 'TensorEngine.Solver.DeepTiedAdam.unique' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: TensorEngine/Axioms/Solver.lean:28:0: 'TensorEngine.Solver.NgptAdam.lex_max' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: TensorEngine/Axioms/Solver.lean:29:0: 'TensorEngine.Solver.NgptAdam.unique' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: TensorEngine/Axioms/Solver.lean:30:0: 'TensorEngine.Solver.DeepGqaAdam.lex_max' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: TensorEngine/Axioms/Solver.lean:31:0: 'TensorEngine.Solver.DeepGqaAdam.unique' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: TensorEngine/Axioms/Solver.lean:32:0: 'TensorEngine.Solver.PrenormTanhHalfSgd.lex_max' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: TensorEngine/Axioms/Solver.lean:33:0: 'TensorEngine.Solver.PrenormTanhHalfSgd.unique' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: TensorEngine/Axioms/Solver.lean:34:0: 'TensorEngine.Solver.AttentionUnitScoresAdam.lex_max' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: TensorEngine/Axioms/Solver.lean:35:0: 'TensorEngine.Solver.AttentionUnitScoresAdam.unique' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: TensorEngine/Axioms/Solver.lean:36:0: 'TensorEngine.Solver.MlpPositionsAdam.sampled_envelopes_match' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: TensorEngine/Axioms/Solver.lean:37:0: 'TensorEngine.Solver.PrenormTanhHalfSgd.search_checks' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: TensorEngine/Axioms/Solver.lean:38:0: 'TensorEngine.Solver.AttentionUnitScoresAdam.search_checks' depends on axioms: [propext, Classical.choice, Quot.sound]
+✔ [3371/3393] Built TensorEngine.Proofs.Composition3.AttnStreamInit (67s)
+✔ [3373/3393] Built TensorEngine.Proofs.AttnCond.Gaussian (35s)
+===== RAW TAIL: /tmp/lake_target.log =====
+A : Fin r → Fin n → ℝ
+x : Fin n → ℝ
+g : Fin o → ℝ
+rho etaA etaB : ℝ
+i : Fin o
+hinner :
+  ∀ (k : Fin r),
+    ∑ j, (A k j + ((etaA * etaB * rho ^ 2 * ∑ i, g i ^ 2) * ∑ j, A k j * x j) * x j) * x j =
+      (∑ j, A k j * x j) * (1 + (etaA * etaB * rho ^ 2 * ∑ i, g i ^ 2) * ∑ j, x j ^ 2)
+hf2 :
+  rho *
+      ∑ k,
+        (-2 * etaB * rho * g i * ∑ j, A k j * x j) *
+          ∑ j, (A k j + ((etaA * etaB * rho ^ 2 * ∑ i, g i ^ 2) * ∑ j, A k j * x j) * x j) * x j =
+    rho *
+      ∑ k,
+        (-2 * etaB * rho * g i * ∑ j, A k j * x j) *
+          ((∑ j, A k j * x j) * (1 + (etaA * etaB * rho ^ 2 * ∑ i, g i ^ 2) * ∑ j, x j ^ 2))
+⊢ rho *
+        ∑ x_1,
+          (-(etaB * (rho * g i * ∑ j, A x_1 j * x j)) - etaB * (rho * g i * ∑ j, A x_1 j * x j)) *
+            ∑ x_2,
+              (A x_1 x_2 - etaA * ((rho * ∑ x_3, -(etaB * (rho * g x_3 * ∑ j, A x_1 j * x j)) * g x_3) * x x_2)) *
+                x x_2 -
+      rho * ∑ x_1, -(etaB * (rho * g i * ∑ j, A x_1 j * x j)) * ∑ j, A x_1 j * x j =
+    (-etaB * rho ^ 2 * g i * ∑ k, (∑ j, A k j * x j) ^ 2) *
+      (1 + (2 * etaA * etaB * rho ^ 2 * ∑ i, g i ^ 2) * ∑ j, x j ^ 2)
+Some required targets logged failures:
+- TensorEngine.Proofs.LoraOnset
+error: build failed
+===== RAW TAIL: /tmp/lake_target2.log =====
+i : Fin o
+hsum :
+  ∀ (k : Fin r), ∑ i, -(etaB * (rho * g i * ∑ j, A k j * x j)) * g i = (-etaB * rho * ∑ j, A k j * x j) * ∑ i, g i ^ 2
+hinner :
+  ∀ (k : Fin r),
+    ∑ j, (A k j + ((etaA * etaB * rho ^ 2 * ∑ i, g i ^ 2) * ∑ j, A k j * x j) * x j) * x j =
+      (∑ j, A k j * x j) * (1 + (etaA * etaB * rho ^ 2 * ∑ i, g i ^ 2) * ∑ j, x j ^ 2)
+hf2 :
+  rho *
+      ∑ k,
+        (-2 * etaB * rho * g i * ∑ j, A k j * x j) *
+          ∑ j, (A k j + ((etaA * etaB * rho ^ 2 * ∑ i, g i ^ 2) * ∑ j, A k j * x j) * x j) * x j =
+    rho *
+      ∑ k,
+        (-2 * etaB * rho * g i * ∑ j, A k j * x j) *
+          ((∑ j, A k j * x j) * (1 + (etaA * etaB * rho ^ 2 * ∑ i, g i ^ 2) * ∑ j, x j ^ 2))
+⊢ rho *
+        ∑ x_1,
+          -(((rho * etaB * g i * ∑ x_2, A x_1 x_2 * x x_2) *
+                ∑ x_2,
+                  (((rho ^ 2 * etaB * ∑ x_3, A x_1 x_3 * x x_3) * etaA * ∑ x, g x ^ 2) * x x_2 ^ 2 +
+                    A x_1 x_2 * x x_2)) *
+              2) -
+      rho * ∑ x_1, -(rho * etaB * g i * (∑ x_2, A x_1 x_2 * x x_2) ^ 2) =
+    -(rho ^ 2 * etaB * g i * ∑ x_1, (∑ x_2, A x_1 x_2 * x x_2) ^ 2) -
+      (((rho ^ 4 * etaB ^ 2 * g i * etaA * ∑ x, g x ^ 2) * ∑ x_1, (∑ x_2, A x_1 x_2 * x x_2) ^ 2) * ∑ x_1, x x_1 ^ 2) *
+        2
+Some required targets logged failures:
+- TensorEngine.Proofs.LoraOnset
+error: build failed
+===== RAW TAIL: /tmp/lake_target3.log =====
+A : Fin r → Fin n → ℝ
+x : Fin n → ℝ
+g : Fin o → ℝ
+rho etaA etaB : ℝ
+i : Fin o
+hsum :
+  ∀ (k : Fin r), ∑ i, -(etaB * (rho * g i * ∑ j, A k j * x j)) * g i = (-etaB * rho * ∑ j, A k j * x j) * ∑ i, g i ^ 2
+hinner :
+  ∀ (k : Fin r),
+    ∑ j, (A k j + ((etaA * etaB * rho ^ 2 * ∑ i, g i ^ 2) * ∑ j, A k j * x j) * x j) * x j =
+      (∑ j, A k j * x j) * (1 + (etaA * etaB * rho ^ 2 * ∑ i, g i ^ 2) * ∑ j, x j ^ 2)
+hf2 :
+  rho *
+      ∑ k,
+        (-2 * etaB * rho * g i * ∑ j, A k j * x j) *
+          ∑ j, (A k j + ((etaA * etaB * rho ^ 2 * ∑ i, g i ^ 2) * ∑ j, A k j * x j) * x j) * x j =
+    rho *
+      ∑ k,
+        (-2 * etaB * rho * g i * ∑ j, A k j * x j) *
+          ((∑ j, A k j * x j) * (1 + (etaA * etaB * rho ^ 2 * ∑ i, g i ^ 2) * ∑ j, x j ^ 2))
+⊢ rho *
+        ∑ x_1,
+          (-(etaB * (rho * g i * ∑ j, A x_1 j * x j)) - etaB * (rho * g i * ∑ j, A x_1 j * x j)) *
+            ∑ x_2, (A x_1 x_2 - etaA * (rho * ((-etaB * rho * ∑ j, A x_1 j * x j) * ∑ i, g i ^ 2) * x x_2)) * x x_2 -
+      rho * ∑ x_1, -(etaB * (rho * g i * ∑ j, A x_1 j * x j)) * ∑ j, A x_1 j * x j =
+    (-etaB * rho ^ 2 * g i * ∑ k, (∑ j, A k j * x j) ^ 2) *
+      (1 + (2 * etaA * etaB * rho ^ 2 * ∑ i, g i ^ 2) * ∑ j, x j ^ 2)
+Some required targets logged failures:
+- TensorEngine.Proofs.LoraOnset
+error: build failed
+===== RAW TAIL: /tmp/lake_target4.log =====
+warning: TensorEngine/Proofs/StepConstants/Chi.lean:24:0: automatically included section variable(s) unused in theorem `TensorEngine.StepConstants.memLp_four`:
+  [IsProbabilityMeasure ℙ]
+consider restructuring your `variable` declarations so that the variables are not in scope or explicitly omit them:
+  omit [IsProbabilityMeasure ℙ] in theorem ...
+
+Note: This linter can be disabled with `set_option linter.unusedSectionVars false`
+⚠ [3230/3230] Built TensorEngine.Proofs.LoraOnset (18s)
+warning: TensorEngine/Proofs/LoraOnset.lean:14:12: `measurable_pi_lambda` has been deprecated: Use `Measurable.of_eval` instead
+warning: TensorEngine/Proofs/LoraOnset.lean:29:4: `push_neg` has been deprecated. Prefer using `push Not` instead.
+If you'd rather continue using `push_neg` in your project, you can implement it as follows:
+```
+open Lean.Parser.Tactic in
+macro "push_neg" cfg:optConfig loc:(location)? : tactic =>
+  `(tactic| push $cfg:optConfig Not $[$loc]?)
+```
+warning: TensorEngine/Proofs/LoraOnset.lean:33:4: `push_neg` has been deprecated. Prefer using `push Not` instead.
+If you'd rather continue using `push_neg` in your project, you can implement it as follows:
+```
+open Lean.Parser.Tactic in
+macro "push_neg" cfg:optConfig loc:(location)? : tactic =>
+  `(tactic| push $cfg:optConfig Not $[$loc]?)
+```
+warning: TensorEngine/Proofs/LoraOnset.lean:37:4: `push_neg` has been deprecated. Prefer using `push Not` instead.
+If you'd rather continue using `push_neg` in your project, you can implement it as follows:
+```
+open Lean.Parser.Tactic in
+macro "push_neg" cfg:optConfig loc:(location)? : tactic =>
+  `(tactic| push $cfg:optConfig Not $[$loc]?)
+```
+Build completed successfully (3230 jobs).
+===== RAW TAIL: /tmp/lake_final.log =====
+warning: TensorEngine/Proofs/ResidualLimit/Layout.lean:148:18: `if_neg` has been deprecated: Use `ite_eq_right` instead
+warning: TensorEngine/Proofs/ResidualLimit/Layout.lean:148:38: `if_neg` has been deprecated: Use `ite_eq_right` instead
+warning: TensorEngine/Proofs/ResidualLimit/Layout.lean:148:70: `if_neg` has been deprecated: Use `ite_eq_right` instead
+warning: TensorEngine/Proofs/ResidualLimit/Layout.lean:149:4: `if_pos` has been deprecated: Use `ite_eq_left` instead
+warning: TensorEngine/Proofs/ResidualLimit/Layout.lean:158:6: `if_neg` has been deprecated: Use `ite_eq_right` instead
+warning: TensorEngine/Proofs/ResidualLimit/Layout.lean:158:18: `if_neg` has been deprecated: Use `ite_eq_right` instead
+warning: TensorEngine/Proofs/ResidualLimit/Layout.lean:158:38: `if_neg` has been deprecated: Use `ite_eq_right` instead
+warning: TensorEngine/Proofs/ResidualLimit/Layout.lean:158:70: `if_neg` has been deprecated: Use `ite_eq_right` instead
+warning: TensorEngine/Proofs/ResidualLimit/Layout.lean:159:4: `if_neg` has been deprecated: Use `ite_eq_right` instead
+✔ [3556/3918] Built TensorEngine.Proofs.ResidualLimit.Net (21s)
+✔ [3557/3918] Built TensorEngine.Proofs.AttentionLimit.Step2 (15s)
+✔ [3558/3918] Built TensorEngine.Proofs.AttentionLimit.NetFloat (6.4s)
+⚠ [3559/3918] Built TensorEngine.Proofs.AttentionLimit.Softmax (29s)
+warning: TensorEngine/Proofs/AttentionLimit/Softmax.lean:30:21: `if_true` has been deprecated: Use `ite_true` instead
+warning: TensorEngine/Proofs/AttentionLimit/Softmax.lean:32:21: `if_false` has been deprecated: Use `ite_false` instead
+warning: TensorEngine/Proofs/AttentionLimit/Softmax.lean:54:19: `if_true` has been deprecated: Use `ite_true` instead
+✔ [3560/3918] Built TensorEngine.Proofs.TrainingNoAtom.Measure (19s)
+✔ [3561/3918] Built TensorEngine.Proofs.StableDegree.Defs (26s)
+✔ [3562/3918] Built TensorEngine.Proofs.TrainingNoAtom.Horizon (34s)
+⚠ [3563/3918] Replayed TensorEngine.Proofs.RuleCheck.Forward3
+warning: TensorEngine/Proofs/RuleCheck/Forward3.lean:186:102: Used `tac1 <;> tac2` where `(tac1; tac2)` would suffice
+
+Note: This linter can be disabled with `set_option linter.unnecessarySeqFocus false`
+⚠ [3565/3918] Replayed TensorEngine.Proofs.Dropout
+warning: TensorEngine/Proofs/Dropout.lean:35:43: Used `tac1 <;> tac2` where `(tac1; tac2)` would suffice
+
+Note: This linter can be disabled with `set_option linter.unnecessarySeqFocus false`
+warning: TensorEngine/Proofs/Dropout.lean:115:10: `if_pos` has been deprecated: Use `ite_eq_left` instead
+warning: TensorEngine/Proofs/Dropout.lean:120:10: `if_neg` has been deprecated: Use `ite_eq_right` instead
+warning: TensorEngine/Proofs/Dropout.lean:133:62: `if_true` has been deprecated: Use `ite_true` instead
+===== RAW TAIL: /tmp/lake_axioms.log =====
+
+Note: This linter can be disabled with `set_option linter.unusedSectionVars false`
+⚠ [3230/3231] Replayed TensorEngine.Proofs.LoraOnset
+warning: TensorEngine/Proofs/LoraOnset.lean:14:12: `measurable_pi_lambda` has been deprecated: Use `Measurable.of_eval` instead
+warning: TensorEngine/Proofs/LoraOnset.lean:29:4: `push_neg` has been deprecated. Prefer using `push Not` instead.
+If you'd rather continue using `push_neg` in your project, you can implement it as follows:
+```
+open Lean.Parser.Tactic in
+macro "push_neg" cfg:optConfig loc:(location)? : tactic =>
+  `(tactic| push $cfg:optConfig Not $[$loc]?)
+```
+warning: TensorEngine/Proofs/LoraOnset.lean:33:4: `push_neg` has been deprecated. Prefer using `push Not` instead.
+If you'd rather continue using `push_neg` in your project, you can implement it as follows:
+```
+open Lean.Parser.Tactic in
+macro "push_neg" cfg:optConfig loc:(location)? : tactic =>
+  `(tactic| push $cfg:optConfig Not $[$loc]?)
+```
+warning: TensorEngine/Proofs/LoraOnset.lean:37:4: `push_neg` has been deprecated. Prefer using `push Not` instead.
+If you'd rather continue using `push_neg` in your project, you can implement it as follows:
+```
+open Lean.Parser.Tactic in
+macro "push_neg" cfg:optConfig loc:(location)? : tactic =>
+  `(tactic| push $cfg:optConfig Not $[$loc]?)
+```
+ℹ [3231/3231] Replayed TensorEngine.Axioms.LoraOnset
+info: TensorEngine/Axioms/LoraOnset.lean:9:0: 'TensorEngine.lora_gaussian_projection_law_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: TensorEngine/Axioms/LoraOnset.lean:10:0: 'TensorEngine.lora_structural_onset_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: TensorEngine/Axioms/LoraOnset.lean:11:0: 'TensorEngine.lora_sgd_history_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]
+Build completed successfully (3231 jobs).
+===== #print axioms output =====
+info: TensorEngine/Axioms/LoraOnset.lean:9:0: 'TensorEngine.lora_gaussian_projection_law_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: TensorEngine/Axioms/LoraOnset.lean:10:0: 'TensorEngine.lora_structural_onset_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: TensorEngine/Axioms/LoraOnset.lean:11:0: 'TensorEngine.lora_sgd_history_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]
+===== pytest summary =====
+..                                                                       [100%]
+2 passed in 1.82s
+===== mutation probe =====
+=========================== short test summary info ============================
+FAILED tests/test_claims_lora_onset.py::test_structural_onset_matches_engine
+1 failed in 2.72s
+===== stop reason =====
+Stopped after proving the strongest honest intermediate: the executed two-step SGD onset/history and Gaussian pushforward are proved. The Adam history, connected moments/nondegenerate Gaussian witness, and engine cross-term decomposition remain explicit in todo because the existing statements did not establish them; the full TensorEngine importer build was stopped after substantial unrelated rebuilding to stay within the requested test-time budget, while both touched Lean modules built successfully.
