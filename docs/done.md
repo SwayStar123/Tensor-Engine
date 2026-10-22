@@ -1,4 +1,7 @@
 # Done
+- **P0.5 TP fluctuation provenance, partial (2026-10-22).** Taylor orders and reverse sums retain per-term provenance;
+  linear maps require a declared coordinate action when provenance is present.
+
 - **P0.5 mHC executed Sinkhorn bounds (2026-10-15, PR #22).** The engine carries simultaneous-axis Sinkhorn copy
   symmetry, derives and exports its inverse-composed-depth epsilon, and uses either that exponent or the
   width-constant positive-epsilon exponent in fixed-size copy propagation while rejecting conflicting consumers. Lean

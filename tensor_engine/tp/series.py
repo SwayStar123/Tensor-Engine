@@ -9,11 +9,10 @@ and use the same representation without particles.
 Orders: the leading term is the limit after dividing by r^lead; lower terms are kept down to
 ``WINDOW`` below the leading order (enough to see a change that is up to r^-1 smaller than the
 value). Smooth nonlinear maps normally expand to second order around their base point; callers that
-need every represented order request all contributing Taylor combinations. Fluctuation (CLT) corrections of moments, relative
-size r^-1/2, are *not* part of the Master Theorem limit and are not represented, with one exception: a
-moment whose LLN limit is exactly zero and whose output has fixed dimension (a LoRA's A x, a readout's
-logits) *is* its fluctuation, a Gaussian random variable of the limit, kept as a term (`bilinear`,
-``fluctuation``; `LimitModel(fluctuations=False)` drops it again).
+need every represented order request all contributing Taylor combinations. Fluctuation (CLT) corrections of nonzero
+moments, relative size r^-1/2, are not represented. A moment whose LLN
+limit is structurally zero instead *is* its fluctuation, one Gaussian variable per output coordinate whether that
+output dimension is fixed or growing (`bilinear`, ``fluctuation``; `LimitModel(fluctuations=False)` drops it again).
 
 Parity (Tensor Programs bookkeeping, used to find exact zeros): every init random object (a Gaussian
 matrix, a set of initial vectors) is a *source*; flipping its sign is a symmetry of the init
@@ -35,6 +34,21 @@ MAX_PARTS = 6         # parts of different parity kept apart in one order (`Term
 MAX_TAYLOR_DEGREE = 8
 
 
+def _coord_union(*maps) -> dict:
+    out = {}
+    for mapping in maps:
+        for key, axes in mapping.items():
+            out[key] = out.get(key, frozenset()) | frozenset(axes)
+    return out
+
+
+def _coord_restrict(coords, axes) -> dict:
+    if axes is None:
+        return {key: frozenset(values) for key, values in coords.items()}
+    axes = frozenset(axes)
+    return {key: values & axes for key, values in coords.items() if values & axes}
+
+
 # ----- parity (shared with the symbolic bookkeeping) ---------------------------------------------
 
 from ..provenance import (without_own, odd_product, par_even, par_generic, par_merge, par_mul, source,  # noqa: E402,F401
@@ -45,7 +59,8 @@ from ..provenance import (without_own, odd_product, par_even, par_generic, par_m
 
 @dataclass
 class Term:
-    """One order's coefficient, ``coef``, with the parity of the whole (``parity``: the conservative merge of the
+    """One order's coefficient, ``coef``, with its source parity and coordinate-dependence map (``coords``), and
+    the parity of the whole (``parity``: the conservative merge of the
     components', mixed wherever they differ) and, when the order is a sum of parts of different parity, those
     ``comps`` as ((coef, parity), ...), one per distinct parity, summing to ``coef``. A moment sums products of
     components, so the exact zeros of each part survive a sum of parts odd under different sources
@@ -54,10 +69,14 @@ class Term:
     (`mark_init`)."""
     coef: torch.Tensor
     parity: dict
+    coords: dict = None
     comps: tuple | None = None
 
+    def full_parts(self) -> list[tuple[torch.Tensor, dict, dict]]:
+        return list(self.comps) if self.comps else [(self.coef, self.parity, dict(self.coords or {}))]
+
     def parts(self) -> list[tuple[torch.Tensor, dict]]:
-        return list(self.comps) if self.comps else [(self.coef, self.parity)]
+        return [(coef, parity) for coef, parity, _ in self.full_parts()]
 
     @staticmethod
     def of(parts: list[tuple[torch.Tensor, dict]]) -> "Term":
@@ -66,26 +85,29 @@ class Term:
         merge, so the exact zeros of the strongest parts survive and the exactness lost is bounded by the weakest parts'
         share of the term (a Monte Carlo residue of at most that share)."""
         merged: dict = {}
-        for c, p in parts:
-            key = frozenset(p.items())
-            merged[key] = (merged[key][0] + c, merged[key][1]) if key in merged else (c, dict(p))
+        normalized = [(part[0], part[1], part[2] if len(part) == 3 else {}) for part in parts]
+        for c, p, coords in normalized:
+            coords = {k: frozenset(v) for k, v in coords.items()}
+            key = (frozenset(p.items()), frozenset(coords.items()))
+            merged[key] = (merged[key][0] + c, merged[key][1], coords) if key in merged else (c, dict(p), coords)
         comps = list(merged.values())
         while len(comps) > MAX_PARTS:
             comps.sort(key=lambda cp: float(cp[0].detach().abs().max()))
-            (c1, p1), (c2, p2) = comps[0], comps[1]
-            comps = [(c1 + c2, par_merge(p1, p2))] + comps[2:]
+            (c1, p1, d1), (c2, p2, d2) = comps[0], comps[1]
+            comps = [(c1 + c2, par_merge(p1, p2), _coord_union(d1, d2))] + comps[2:]
         if len(comps) == 1:
-            return Term(comps[0][0], comps[0][1])
-        total, parity = comps[0][0], comps[0][1]
-        for c, p in comps[1:]:
+            return Term(*comps[0])
+        total, parity, coords = comps[0]
+        for c, p, deps in comps[1:]:
             total, parity = total + c, par_merge(parity, p)
-        return Term(total, parity, tuple(comps))
+            coords = _coord_union(coords, deps)
+        return Term(total, parity, coords, tuple(comps))
 
     def mapped(self, fn) -> "Term":
         """The term under a linear map of its coefficient (every component)."""
         if not self.comps:
-            return Term(fn(self.coef), self.parity)
-        return Term.of([(fn(c), p) for c, p in self.comps])
+            return Term(fn(self.coef), self.parity, dict(self.coords or {}))
+        return Term.of([(fn(c), p, coords) for c, p, coords in self.comps])
 
     def __repr__(self) -> str:
         rms = self.coef.double().pow(2).mean().sqrt().item() if self.coef.numel() else 0.0
@@ -101,8 +123,8 @@ class Series:
         self.terms: dict[Fraction, Term] = dict(terms or {})
 
     @staticmethod
-    def of(coef: torch.Tensor, exp=0, parity: dict | None = None) -> "Series":
-        return Series({Fraction(exp): Term(coef, dict(parity or {}))})
+    def of(coef: torch.Tensor, exp=0, parity: dict | None = None, coords=None) -> "Series":
+        return Series({Fraction(exp): Term(coef, dict(parity or {}), dict(coords or {}))})
 
     @property
     def lead(self) -> Fraction | None:
@@ -122,22 +144,23 @@ class Series:
     def items(self):
         return sorted(self.terms.items(), key=lambda kv: -kv[0])
 
-    def add_term(self, e, coef: torch.Tensor, parity: dict) -> None:
-        self.add_parts(e, [(coef, parity)])
+    def add_term(self, e, coef: torch.Tensor, parity: dict, coords=None) -> None:
+        self.add_parts(e, [(coef, parity, dict(coords or {}))])
 
     def add_parts(self, e, parts: list) -> None:
         """Add ``parts`` ((coef, parity) each) to order ``e``; parts of equal parity merge, the others stay apart."""
         e = Fraction(e)
-        existing = self.terms[e].parts() if e in self.terms else []
+        parts = [(part[0], part[1], part[2] if len(part) == 3 else {}) for part in parts]
+        existing = self.terms[e].full_parts() if e in self.terms else []
         if not existing and len(parts) == 1:
-            self.terms[e] = Term(parts[0][0], dict(parts[0][1]))
+            self.terms[e] = Term(parts[0][0], dict(parts[0][1]), dict(parts[0][2]))
         else:
             self.terms[e] = Term.of(existing + list(parts))
 
     def __add__(self, other: "Series") -> "Series":
         out = Series(self.terms)
         for e, t in other.terms.items():
-            out.add_parts(e, t.parts())
+            out.add_parts(e, t.full_parts())
         return out.prune()
 
     def __neg__(self) -> "Series":
@@ -160,13 +183,25 @@ class Series:
         """Apply a linear map to every order (parity unchanged)."""
         return Series({e: t.mapped(fn) for e, t in self.terms.items()}).prune()
 
+    def restrict_coords(self, axes) -> "Series":
+        """Keep only coordinate-dependence axes present in the mapped value."""
+        axes = frozenset(axes)
+        return Series({e: Term.of([(c, p, _coord_restrict(d, axes)) for c, p, d in t.full_parts()])
+                       for e, t in self.terms.items()})
+
+    def add_coords(self, coords, axes) -> "Series":
+        """Add input coordinate dependence to every component of an elementwise result."""
+        coords = _coord_restrict(coords, axes)
+        return Series({e: Term.of([(c, p, _coord_union(d, coords)) for c, p, d in t.full_parts()])
+                       for e, t in self.terms.items()})
+
     def prune(self, window: Fraction = WINDOW) -> "Series":
         """Drop exactly-zero orders and orders more than ``window`` below the leading one (and, in an order that is a
         sum of parts, the parts that are exactly zero)."""
         terms = {e: t for e, t in self.terms.items() if bool(torch.any(t.coef != 0))}
         for e, t in terms.items():
             if t.comps:
-                live = [(c, p) for c, p in t.comps if bool(torch.any(c != 0))]
+                live = [(c, p, axes) for c, p, axes in t.comps if bool(torch.any(c != 0))]
                 if len(live) < len(t.comps):
                     terms[e] = Term.of(live)
         if terms:
@@ -219,46 +254,44 @@ class Scalar:
 # ----- products and smooth maps -----------------------------------------------------------------
 
 def bilinear(fn, a: Series, b: Series, shift=0, rescale: float = 1.0, moment: bool = False,
-             fluctuation: tuple | None = None, along=None) -> Series:
-    """``fn`` bilinear: sum over pairs of orders, r^(e_a + e_b + shift) rescale * fn(A, B).
-
-    ``moment``: fn sums over a width-growing dim (an inner product): pairs whose integrand is odd
-    under a source that varies along the summed dim (``along``: the restriction of a parity to those sources,
-    `tape.Layout.along`; default all) vanish exactly in the limit (their LLN limit is zero).
-
-    ``fluctuation`` = (shift, rescale), only with ``moment``: such a pair is then not dropped but kept as its
-    CLT fluctuation, a Gaussian of order r^(e_a + e_b + shift) with variance rescale^2 E[a^2 b^2] over the summed
-    particles (the same sum, the n-term sum replaced in law by sqrt(n / V) times the V-particle sum). Its randomness
-    is that of the particles, so every use of the same sum sees the same sample, with the joint covariances of the
-    particles (A x and A x' are jointly Gaussian with covariance E[x x'] a^2).
-
-    It is a *global* variable (a function of all the particles it sums over): a later law of large numbers over other
-    coordinates sees it as a constant factor, so its parity there is even (``{}``): a coordinate-wise moment
-    sum_j G h_j = G sum_j h_j is zero exactly when sum_j h_j is, whatever source G depends on (each coordinate j moves G
-    by O(n^-1/2), negligible in the LLN). Mixed parity (the earlier choice) sampled every such moment, a Monte Carlo
-    residue of N^-1/2 that a growth factor r then amplified; odd would zero e.g. sum_i sign(g_i u) g_i =
-    sign(u) sum_i |g_i| (the sign of u enters through a nonlinear function of the *product* g_i u, whose own parity the
-    smooth rule makes mixed in g's sources). Only odd pairs get a fluctuation: for any other pair it is a relative
-    r^-1/2 correction to a nonzero LLN term (not represented, see the module docstring). For an output of fixed
-    dimension (a LoRA's rank, a head's logits) it is the leading behaviour of the product."""
+             fluctuation: tuple | None = None, along=None, output_axes=None) -> Series:
+    """Apply bilinear ``fn`` orderwise. For a moment, drop parity-proven zero means or retain their configured
+    fluctuation; ``along`` determines summed-axis variation and ``output_axes`` bounds retained provenance."""
     out = Series()
     shift = Fraction(shift)
-    along = along or (lambda parity: parity)
+    along = along or (lambda parity, coords: parity)
+    output_axes = None if output_axes is None else frozenset(output_axes)
     for ea, ta in a.terms.items():
         for eb, tb in b.terms.items():
             if not moment:
                 if not ta.comps and not tb.comps:
-                    out.add_term(ea + eb + shift, fn(ta.coef, tb.coef) * rescale, par_mul(ta.parity, tb.parity))
+                    out.add_term(ea + eb + shift, fn(ta.coef, tb.coef) * rescale, par_mul(ta.parity, tb.parity),
+                                 _coord_restrict(_coord_union(ta.coords or {}, tb.coords or {}), output_axes))
                 else:
-                    out.add_parts(ea + eb + shift, [(fn(ca, cb) * rescale, par_mul(pa, pb))
-                                                    for ca, pa in ta.parts() for cb, pb in tb.parts()])
+                    out.add_parts(ea + eb + shift, [(fn(ca, cb) * rescale, par_mul(pa, pb),
+                                                     _coord_restrict(_coord_union(da, db), output_axes))
+                                                    for ca, pa, da in ta.full_parts() for cb, pb, db in tb.full_parts()])
                 continue
-            for ca, pa in ta.parts():
-                for cb, pb in tb.parts():
-                    if not odd_product(along(pa), along(pb)):
-                        out.add_term(ea + eb + shift, fn(ca, cb) * rescale, par_mul(pa, pb))
+            for ca, pa, da in ta.full_parts():
+                for cb, pb, db in tb.full_parts():
+                    parity = par_mul(pa, pb)
+                    coords = _coord_union(da, db)
+                    if not odd_product(along(pa, da), along(pb, db)):
+                        out.add_term(ea + eb + shift, fn(ca, cb) * rescale, par_mul(pa, pb),
+                                     _coord_restrict(coords, output_axes))
                     elif fluctuation is not None:
-                        out.add_term(ea + eb + Fraction(fluctuation[0]), fn(ca, cb) * fluctuation[1], {})
+                        # Conditional on shared inputs, coordinatewise integrands remain independent exactly along
+                        # the output axes on which either operand was independent; reduction removes all other axes.
+                        output_coords = _coord_restrict(coords, output_axes)
+                        variation = frozenset().union(*output_coords.values()) if output_coords else frozenset()
+                        # The odd witness now indexes the conditional Gaussian wherever any integrand input varies.
+                        for key, sign in parity.items():
+                            if sign == -1 and variation:
+                                output_coords[key] = variation
+                        if not variation:
+                            parity = {}
+                        out.add_term(ea + eb + Fraction(fluctuation[0]), fn(ca, cb) * fluctuation[1], parity,
+                                     output_coords)
     return out.prune()
 
 
@@ -325,11 +358,16 @@ def smooth(fn, xs: list[Series], degrees: list, shift=0, odd: bool = False, like
             out = par_mul(out, factor)
         return out
 
-    corrections = []          # (relative order, input index, tangent, parity)
+    base_coords = {}
+    for _, term in bases:
+        if term is not None:
+            for _, _, coords in term.full_parts():
+                base_coords = _coord_union(base_coords, coords)
+    corrections = []          # (relative order, input index, tangent, parity, coordinates)
     for i, (x, (b, _)) in enumerate(zip(xs, bases)):
         for e, t in x.terms.items():
             if e < b and e - b >= -window:
-                corrections.append((e - b, i, t.coef, t.parity))
+                corrections.extend((e - b, i, c, p, d) for c, p, d in t.full_parts())
     max_degree = None
     if all_orders and corrections:
         min_gap = min(-d for d, *_ in corrections)
@@ -341,14 +379,14 @@ def smooth(fn, xs: list[Series], degrees: list, shift=0, odd: bool = False, like
             )
 
     out = Series()
-    out.add_term(out_e, fn(*arrays), parity({}))
-    for delta, i, tan, par in corrections:
+    out.add_term(out_e, fn(*arrays), parity({}), base_coords)
+    for delta, i, tan, par, coords in corrections:
         tangents = [torch.zeros_like(a) for a in arrays]
         tangents[i] = tan.contiguous()
         _, d1 = torch.func.jvp(fn, tuple(arrays), tuple(tangents))
-        out.add_term(out_e + delta, d1, parity({i: [par]}))
-    for d_k, i, u, pu in corrections:
-        for d_l, j, v, pv in corrections:
+        out.add_term(out_e + delta, d1, parity({i: [par]}), _coord_union(base_coords, coords))
+    for d_k, i, u, pu, du in corrections:
+        for d_l, j, v, pv, dv in corrections:
             if d_k + d_l < -window or i == j == linear:      # (the second derivative in a linear input is zero)
                 continue
             tu = [torch.zeros_like(a) for a in arrays]
@@ -359,7 +397,9 @@ def smooth(fn, xs: list[Series], degrees: list, shift=0, odd: bool = False, like
                 return torch.func.jvp(fn, args, _tu)[1]
 
             _, d2 = torch.func.jvp(first, tuple(arrays), tuple(tv))
-            out.add_term(out_e + d_k + d_l, 0.5 * d2, parity({i: [pu, pv]} if i == j else {i: [pu], j: [pv]}))
+            out.add_term(out_e + d_k + d_l, 0.5 * d2,
+                         parity({i: [pu, pv]} if i == j else {i: [pu], j: [pv]}),
+                         _coord_union(base_coords, _coord_union(du, dv)))
     if all_orders and corrections:
         def directional(function, directions):
             def derivative(*args):
@@ -373,19 +413,21 @@ def smooth(fn, xs: list[Series], degrees: list, shift=0, odd: bool = False, like
                 delta = sum((d for d, *_ in selected), Fraction(0))
                 if delta < -window:
                     continue
-                inputs = [i for _, i, _, _ in selected]
+                inputs = [i for _, i, _, _, _ in selected]
                 if linear is not None and inputs.count(linear) > 1:
                     continue
                 derivative = fn
                 tangent_parities = {}
-                for _, i, tangent, part in selected:
+                coords = base_coords
+                for _, i, tangent, part, deps in selected:
                     directions = [torch.zeros_like(a) for a in arrays]
                     directions[i] = tangent.contiguous()
                     derivative = directional(derivative, tuple(directions))
                     tangent_parities.setdefault(i, []).append(part)
+                    coords = _coord_union(coords, deps)
                 multiplicities = (chosen.count(k) for k in set(chosen))
                 divisor = math.prod(math.factorial(n) for n in multiplicities)
-                out.add_term(out_e + delta, derivative(*arrays) / divisor, parity(tangent_parities))
+                out.add_term(out_e + delta, derivative(*arrays) / divisor, parity(tangent_parities), coords)
     return out.prune(window)
 
 
