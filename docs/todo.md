@@ -564,8 +564,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        division by them is neither stated nor checked; (b) the frozen-row fixed point is not
        shown to be the lexicographic maximum or start-independent (narrowed: a negative read of a forward scale with an
        exact affine form takes it, so only reads without one freeze); (c) closed by the exact norm minimum, which works
-       with envelope constants because each LP solve is along one ray, where `const.at` is exact; (d) desiderata pruning is argued in
-       Python, not in the solver certificates; (e) the router's joint-ray degeneracy under scale-invariant updates is
+       with envelope constants because each LP solve is along one ray, where `const.at` is exact; (d) closed by generated
+       pruning replays whose accepted indexed rewrites Lean proves preserve the feasible union; (e) the router's joint-ray degeneracy under scale-invariant updates is
        derived (findings 2026-10-14), but its aligned score-gradient sum remains unverified: measure it on the shipped
        path with width equal to expert count. (f) A built share whose fixed point jumps inside the cone is read per axis
        (findings 2026-10-14 'Built shares can jump inside the cone'): represent the jump (a share on each side of

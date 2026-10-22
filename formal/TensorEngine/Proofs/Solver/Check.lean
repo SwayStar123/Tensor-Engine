@@ -21,7 +21,7 @@ abbrev Form := List (Nat × Rat)
 structure Row where
   form : Form
   bound : Rat
-deriving BEq
+deriving BEq, DecidableEq
 
 /-- One lexicographic step: maximise `target`, certified by dual multipliers (row index, `y_r ≥ 0`). -/
 structure Step where
@@ -34,6 +34,8 @@ checker ignores it). -/
 structure Certificate where
   names : List String
   rows : List Row
+  /-- Authoritative prefix of `rows` that contains the base LP assumptions, before selected desideratum rows. -/
+  baseRowCount : Nat
   pins : List Nat
   point : List Rat
   steps : List Step
@@ -77,6 +79,9 @@ def addTerm (e : Nat × Rat) : Form → Form
 /-- The form with one entry per index. -/
 def normalize (f : Form) : Form := f.foldr addTerm []
 
+/-- Normal form without zero entries (needed when a certificate decomposition cancels a variable). -/
+def clean (f : Form) : Form := (normalize f).filter (fun e => e.2 != 0)
+
 /-- Row `r` (a row past the end reads as the valid row `0 ≤ 0`). -/
 def row (rows : List Row) (r : Nat) : Row := rows.getD r ⟨[], 0⟩
 
@@ -103,8 +108,87 @@ def stepsOk (rows : List Row) (x : Nat → Rat) : List Nat → List Step → Boo
 
 /-- `x*` satisfies every row, and every step is certified. -/
 def check (c : Certificate) : Bool :=
-  c.infeasible.isEmpty &&
+  decide (c.baseRowCount ≤ c.rows.length) && c.infeasible.isEmpty &&
     c.rows.all (fun r => decide (eval r.form c.at ≤ r.bound)) && stepsOk c.rows c.at c.pins c.steps
+
+/-! ### Desiderata-pruning trace -/
+
+/-- One desideratum is a disjunction of rows. -/
+abbrev PruningDesideratum := List Row
+
+/-- The four rewrites performed by `solve._pruned`.  Indices refer to the state immediately before the step.
+Implication duals may use only the paired LP's rows followed by the indicated source row. -/
+inductive PruningStep where
+  | duplicate (position remove keep : Nat)
+  | alternative (position source target : Nat) (dual : List (Nat × Rat))
+  | always (position target : Nat) (dual : List (Nat × Rat))
+  | desideratum (position source : Nat) (targets : List Nat) (duals : List (List (Nat × Rat)))
+
+structure PruningTrace where
+  before : List PruningDesideratum
+  after : List PruningDesideratum
+  steps : List PruningStep
+
+/-- A Farkas decomposition using exactly the paired LP rows, and optionally one source row. -/
+def implicationOk (rows : List Row) (source : Option Row) (target : Row)
+    (dual : List (Nat × Rat)) : Bool :=
+  let assumptions := rows ++ source.toList
+  dual.all (fun d => decide (0 ≤ d.2)) &&
+    clean (combine assumptions dual) == clean target.form &&
+    decide (dualBound assumptions dual ≤ target.bound)
+
+/-- Check one indexed rewrite and return its resulting state. -/
+def pruningStep (rows : List Row) (state : List PruningDesideratum) : PruningStep →
+    Option (List PruningDesideratum)
+  | .duplicate position remove keep => do
+      let d ← state[position]?
+      let removed ← d[remove]?
+      let kept ← d[keep]?
+      if remove != keep && decide (removed = kept) then
+        some (state.set position (d.eraseIdx remove))
+      else none
+  | .alternative position source target dual => do
+      let d ← state[position]?
+      let sourceRow ← d[source]?
+      let targetRow ← d[target]?
+      if source != target && implicationOk rows (some sourceRow) targetRow dual then
+        some (state.set position (d.eraseIdx source))
+      else none
+  | .always position target dual => do
+      let d ← state[position]?
+      let targetRow ← d[target]?
+      if implicationOk rows none targetRow dual then some (state.eraseIdx position) else none
+  | .desideratum position source targets duals => do
+      let removed ← state[position]?
+      let premise ← state[source]?
+      if position != source && targets.length == premise.length && duals.length == premise.length &&
+          (List.range premise.length).all (fun i =>
+            match premise[i]?, targets[i]?, duals[i]? with
+            | some sourceRow, some target, some dual =>
+                match removed[target]? with
+                | some targetRow => implicationOk rows (some sourceRow) targetRow dual
+                | none => false
+            | _, _, _ => false) then
+        some (state.eraseIdx position)
+      else none
+
+def pruningReplay (rows : List Row) : List PruningDesideratum → List PruningStep →
+    Option (List PruningDesideratum)
+  | state, [] => some state
+  | state, step :: rest => pruningStep rows state step >>= fun next => pruningReplay rows next rest
+
+/-- The feasible union represented by a pruning state, under its base LP rows. -/
+def PruningFeasible (rows : List Row) (state : List PruningDesideratum) (x : Nat → ℝ) : Prop :=
+  Feasible rows x ∧ ∀ d ∈ state, ∃ r ∈ d, evalR r.form x ≤ (r.bound : ℝ)
+
+/-- Two pruning states represent the same feasible union under the base LP rows. -/
+def PruningEquivalent (rows : List Row) (before after : List PruningDesideratum) : Prop :=
+  ∀ x, PruningFeasible rows before x ↔ PruningFeasible rows after x
+
+/-- Replay the complete ordered trace and require its declared final state exactly. -/
+def pruningCheck (lp : Certificate) (trace : PruningTrace) : Bool :=
+  decide (lp.baseRowCount ≤ lp.rows.length) &&
+    decide (pruningReplay (lp.rows.take lp.baseRowCount) trace.before trace.steps = some trace.after)
 
 /-! ### Retained exhaustive searches
 
@@ -141,14 +225,14 @@ def lexLE (order : List Nat) (x y : Nat → Rat) : Bool :=
 /-- Check the shape of every split and reconstruct every leaf's rows from its root-to-leaf path. -/
 def searchTreeOk (ds : List (List Row)) (pins : List Nat) (pinValues : List (Nat × Rat))
     (objectives : List Nat) :
-    Nat → List Nat → List Row → SearchTree → Bool
-  | 0, _, _, _ => false
-  | _ + 1, _, rows, .leaf c =>
-      c.rows == rows && c.pins == pins && c.pins == pinValues.map (·.1) &&
+    Nat → Nat → List Nat → List Row → SearchTree → Bool
+  | 0, _, _, _, _ => false
+  | _ + 1, baseRowCount, _, rows, .leaf c =>
+      c.rows == rows && c.baseRowCount == baseRowCount && c.pins == pins && c.pins == pinValues.map (·.1) &&
         pinValues.all (fun p => c.at p.1 == p.2) &&
         if c.infeasible.isEmpty then c.order == objectives && check c
         else c.steps.isEmpty && infeasibleOk rows pins c.at c.infeasible
-  | fuel + 1, remaining, rows, .split d children =>
+  | fuel + 1, baseRowCount, remaining, rows, .split d children =>
       remaining.contains d &&
         match ds[d]? with
         | none => false
@@ -156,7 +240,8 @@ def searchTreeOk (ds : List (List Row)) (pins : List Nat) (pinValues : List (Nat
             (List.range alternatives.length).all fun i =>
               match alternatives[i]?, children[i]? with
               | some alternative, some child =>
-                  searchTreeOk ds pins pinValues objectives fuel (remaining.erase d) (rows ++ [alternative]) child
+                  searchTreeOk ds pins pinValues objectives fuel baseRowCount (remaining.erase d)
+                    (rows ++ [alternative]) child
               | _, _ => false
 
 def searchHoldsAt (r : Row) (x : Nat → Rat) : Bool := decide (eval r.form x ≤ r.bound)
@@ -179,7 +264,7 @@ at least every feasible leaf optimum. -/
 def searchCheck (s : SearchCertificate) : Bool :=
   s.pins == s.pinValues.map (·.1) &&
     searchTreeOk s.disjunctions s.pins s.pinValues s.objectives 1000
-      (List.range s.disjunctions.length) s.rows s.tree &&
+      s.rows.length (List.range s.disjunctions.length) s.rows s.tree &&
     match s.result with
     | none => noFeasibleLeaves 1000 s.tree
     | some result =>
@@ -459,10 +544,62 @@ data of their derivations; the controls are run here once, on the generic checke
 
 namespace Controls
 
+def pruningLp : Certificate where
+  names := ["x", "y"]
+  rows := [⟨[(0, 1)], 0⟩]
+  baseRowCount := 1
+  pins := []
+  point := [0, 0]
+  steps := []
+
+def pruningTrace : PruningTrace where
+  before := [[⟨[(0, 1)], 0⟩, ⟨[(0, 1)], 0⟩]]
+  after := []
+  steps := [.duplicate 0 0 1, .always 0 0 [(0, 1)]]
+
+theorem accepts_pruning_trace : pruningCheck pruningLp pruningTrace = true := by decide +kernel
+
+theorem rejects_pruning_omitted_step :
+    pruningCheck pruningLp { pruningTrace with steps := pruningTrace.steps.take 1 } = false := by decide +kernel
+
+theorem rejects_pruning_wrong_position :
+    pruningCheck pruningLp { pruningTrace with steps := [.duplicate 1 0 1, .always 0 0 [(0, 1)]] } = false := by
+  decide +kernel
+
+def retargetedPruningTrace : PruningTrace where
+  before := [[⟨[(0, 1)], 0⟩, ⟨[(1, 1)], 0⟩]]
+  after := [[⟨[(1, 1)], 0⟩]]
+  steps := [.alternative 0 0 1 [(0, 1)]]
+
+theorem rejects_pruning_retargeted : pruningCheck pruningLp retargetedPruningTrace = false := by decide +kernel
+
+theorem rejects_pruning_foreign_lp :
+    pruningCheck { pruningLp with rows := [⟨[(1, 1)], 0⟩] } pruningTrace = false := by decide +kernel
+
+def selectedRowLp : Certificate :=
+  { pruningLp with rows := [⟨[(0, 1)], 0⟩, ⟨[(1, 1)], 0⟩] }
+
+def selectedRowTrace : PruningTrace where
+  before := [[⟨[(1, 1)], 0⟩]]
+  after := []
+  steps := [.always 0 0 [(1, 1)]]
+
+/-- A selected branch row after the authoritative boundary cannot justify removing its own desideratum. -/
+theorem rejects_pruning_enlarged_base_prefix : pruningCheck selectedRowLp selectedRowTrace = false := by
+  decide +kernel
+
+theorem rejects_pruning_wrong_dual :
+    pruningCheck pruningLp { pruningTrace with steps := [.duplicate 0 0 1, .always 0 0 []] } = false := by
+  decide +kernel
+
+theorem rejects_pruning_wrong_final_state :
+    pruningCheck pruningLp { pruningTrace with after := pruningTrace.before } = false := by decide +kernel
+
 /-- The certificate: `x₀ ≤ 1` bounds `x₀` by its dual `y = (1)`; then `x₀ + x₁ ≤ 2`, with `x₀` fixed, bounds `x₁`. -/
 def lp : Certificate where
   names := ["x0", "x1"]
   rows := [⟨[(0, 1)], 1⟩, ⟨[(0, 1), (1, 1)], 2⟩]
+  baseRowCount := 2
   pins := []
   point := [1, 1]
   steps := [⟨0, [(0, 1)]⟩, ⟨1, [(1, 1)]⟩]
@@ -479,6 +616,7 @@ theorem rejects_lowered : check { lp with point := lp.point.set 1 (3/4) } = fals
 def chain : Certificate where
   names := ["x0", "x1"]
   rows := [⟨[(0, 1)], 0⟩, ⟨[(0, 1), (1, 1)], 0⟩]
+  baseRowCount := 2
   pins := []
   point := [0, 0]
   steps := [⟨0, [(0, 1)]⟩, ⟨1, [(1, 1)]⟩]
@@ -544,6 +682,7 @@ def branched : Uniqueness where
   lp :=
     { names := ["x0", "x1"]
       rows := [⟨[(0, 1)], 1⟩, ⟨[(0, 1), (1, 1)], 2⟩]
+      baseRowCount := 2
       pins := []
       point := [1, 0]
       steps := [⟨0, []⟩, ⟨1, []⟩] }
@@ -598,6 +737,7 @@ def wrongPinnedFeasibleSearch : SearchCertificate where
   tree := .leaf {
     names := ["x", "p"]
     rows := [⟨[(0, 1), (1, -1)], 0⟩]
+    baseRowCount := 1
     pins := [1]
     point := [0, 0]
     steps := [⟨0, [(0, 1)]⟩] }
@@ -614,6 +754,7 @@ def wrongPinnedInfeasibleSearch : SearchCertificate where
   tree := .leaf {
     names := ["x", "p"]
     rows := [⟨[(1, 1)], -1⟩]
+    baseRowCount := 1
     pins := [1]
     point := [0, 0]
     steps := []

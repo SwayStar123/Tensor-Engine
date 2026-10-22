@@ -123,10 +123,19 @@ _WITH_ENVELOPES = ("MlpPositionsAdam",)
 EXTRA_THEOREMS: tuple[str, ...] = tuple(
     f"Solver.{name}.{theorem}"
     for name in _CERTIFIED
-    for theorem in ("lex_max", "unique")) + tuple(
+    for theorem in ("lex_max", "unique", "pruning_checks")) + tuple(
         f"Solver.{name}.sampled_envelopes_match" for name in _WITH_ENVELOPES) + (
         "Solver.PrenormTanhHalfSgd.search_checks",
         "Solver.AttentionUnitScoresAdam.search_checks",
+    ) + (
+        "Solver.Controls.accepts_pruning_trace",
+        "Solver.Controls.rejects_pruning_omitted_step",
+        "Solver.Controls.rejects_pruning_wrong_position",
+        "Solver.Controls.rejects_pruning_retargeted",
+        "Solver.Controls.rejects_pruning_foreign_lp",
+        "Solver.Controls.rejects_pruning_enlarged_base_prefix",
+        "Solver.Controls.rejects_pruning_wrong_dual",
+        "Solver.Controls.rejects_pruning_wrong_final_state",
     )
 
 # the claims, exported by name from `tensor_engine.claims`
