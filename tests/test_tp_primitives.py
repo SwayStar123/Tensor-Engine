@@ -53,14 +53,14 @@ def assert_converges(cmp, names=None):
 
 
 @pytest.mark.parametrize("keepdim", [False, True])
-def test_position_mean_downstream_growing_matrix_forward_backward(keepdim):
+def test_position_reduce_downstream_growing_matrix_forward_backward(keepdim):
     from tensor_engine import Graph
     from tensor_engine.tp.program import LimitModel
 
     g = Graph()
     width = g.dim("width", width=1)
     h = g.linear(g.input("x", g.dim("in"), encoding="dense"), width, "W_in")
-    averaged = g.position_mean(h, "mean", keepdim=keepdim)
+    averaged = g.position_reduce(h, "mean", keepdim=keepdim)
     h = g.linear(averaged, width, "W_hidden")
     g.loss(g.linear(h, g.dim("out"), "W_out"))
     derivation = derive_for(g, SGD)
@@ -433,7 +433,7 @@ def test_feature_reduce_limit(operation):
 VALUE_CHECKED = {
     "feature_reduce": "test_feature_reduce_limit",
     "zero": "test_zero_limit_has_exact_values_and_backward_runs",
-    "position_mean": "test_position_mean_limit",
+    "position_reduce": "test_position_reduce_limit",
     "spatial_pool": "test_spatial_pool_tp_physical_layout_matches_torch",
     "spatial_transform": "test_spatial_transform_tp_physical_layout_matches_torch",
     "unfold": "test_unfold_limit_rejects",
@@ -509,8 +509,8 @@ def test_unfold_limit_rejects():
             call()
 
 
-def test_position_mean_limit():
-    from tensor_engine.primitives.position_mean import conformance_graph
+def test_position_reduce_limit():
+    from tensor_engine.primitives.position_reduce import conformance_graph
 
     tokens, targets, inputs = data(positions=3, dense=8)
     cmp = limit_vs_finite(conformance_graph(), SGD, {"in": 16, "width": 16, "out": 8},
@@ -519,7 +519,7 @@ def test_position_mean_limit():
         assert_matches(cmp, 32, names=[name], at_least=1)
 
 
-def test_position_mean_lln_only_limit_rejects_unknown_fluctuation_covariance():
+def test_position_reduce_lln_only_limit_rejects_unknown_fluctuation_covariance():
     """A zero LLN input reaches the mean's fluctuation hook; a fixed count alone does not determine its RMS."""
     from tensor_engine import Graph
     from tensor_engine.tp.program import LimitModel
@@ -528,12 +528,12 @@ def test_position_mean_lln_only_limit_rejects_unknown_fluctuation_covariance():
     hidden = graph.dim("hidden", width=1)
     h = graph.linear(graph.input("x", graph.dim("in"), encoding="dense"), hidden, "W_in")
     logits = graph.linear(h, graph.dim("out"), "W_out")
-    graph.loss(graph.position_mean(logits, "mean", keepdim=True))
+    graph.loss(graph.position_reduce(logits, "mean", keepdim=True))
     derivation = derive_for(graph, SGD)
     model = LimitModel(graph, derivation, parameterize(derivation, SGD), SGD,
                        {"in": 16, "hidden": 16, "out": 8}, virtual=16, fluctuations=False)
     tokens, _, inputs = data(positions=3, dense=8)
-    with pytest.raises(NotImplementedError, match="mean: position_mean fluctuation requires position covariance"):
+    with pytest.raises(NotImplementedError, match="mean: position_reduce fluctuation requires position covariance"):
         model.forward(tokens, inputs=inputs)
 
 
