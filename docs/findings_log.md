@@ -13,6 +13,19 @@ and the exclusion of a joint-optimal Power Lines exponent therefore remain exter
 engine reports its trajectory-matching decay rule without a generic final-loss-optimality qualification. GPU arms D
 and N require a JUPITER Slurm bundle.
 
+## 2026-10-22 — A depth supremum is not a uniform lower coefficient
+
+For conditionally orthogonal gradient branches of unequal depth order, the uniform lower mean-square coefficient keeps
+only the dominant branch. The depth-one lift of a decaying branch is an upper bound, not an exact lower coefficient.
+
+## 2026-10-22 — Norm epsilon is exact; frontier fill remains diagnostic
+
+For fixed-output norms, every epsilon radial term is retained at the order given by its series exponents, independent
+of practical reach; the crossover of the leading radial and ordinary monomials is computed per slice and its minimum reported as a diagnostic.
+No theory-derived bound connects `Trace.fill` to exponent or comparison error, so frontier reports emit one fill row
+with the complete run configuration but make no validity verdict from it. The P=64 K3/Adam attempt exceeded 40 CPU
+minutes; P=32 completed with fill 1.0, but neither run established a result and no frontier result was preserved.
+
 ## 2026-10-22 — Smooth-map VJPs explicitly reject windows requiring degree above eight
 
 The general pullback still enumerates Taylor combinations and is therefore supported only through degree eight. It
@@ -76,6 +89,13 @@ had contrasts +0.508 and +0.555 against control-null intervals [-0.279, +0.279] 
 endpoints' 95% Monte Carlo brackets were [+0.257, +0.330] and [+0.251, +0.299], so the detector fires. This
 run: Adam is consistent with the null, while Muon and therefore
 the general aligned-premise question remain open at this calibration resolution.
+
+## 2026-10-22 — Per-block UnitRMS reads the transform domain's fans
+
+For a full-rank orthogonal block with `r` rows and `c` columns, RMS is `1 / sqrt(max(r, c))`, so UnitRMS multiplies
+each block by `gamma sqrt(max(r, c))`. K3 states per-head orthogonalisation but not which fans its RMS multiplier uses;
+the engine's transform-domain rule uses each head block. Its released 96 by 128 by 7168 projection shape makes
+the alternative full-matrix coefficient larger by `sqrt(12288 / 7168) = sqrt(12 / 7)`, about 1.31.
 
 ## 2026-10-22 — Delta-rule capture law requires joint score/value independence
 

@@ -10,7 +10,7 @@ from tensor_engine.exponents import ONE
 from tensor_engine.model_zoo.models import mlp
 from tensor_engine.sde import (FORGETTING_CONDITION, HYBRID_LIMIT, ISO_HORIZON, Undetermined,
                                momentum_filter_tau, schedule)
-from .references import POWER_LINES_ADAMW, engine_iso_horizon_adamw
+from tests import references as ref
 
 
 def ranged(A=Mono(), sigma=Mono(), **kwargs):
@@ -30,6 +30,24 @@ def test_adam_regime_rows_are_derived(scale, expected):
     assert (result.lr, result.eps, result.weight_decay) == expected
 
 
+def test_complete_d_p_schedule_keeps_paper_claim_separate_from_engine_result():
+    result = schedule(Elementwise(), ranged(Mono.of(tokens=-1)))
+    engine = {
+        "lr": result.lr,
+        "weight_decay": result.weight_decay,
+        "one_minus_beta1": result.one_minus_beta1,
+        "one_minus_beta2": result.one_minus_beta2,
+        "eps": result.eps,
+        "steps": result.steps,
+    }
+    for quantity, paper_claim in ref.COMPLETE_D_P_SCHEDULE.items():
+        key = ("COMPLETE_D_P_SCHEDULE", quantity)
+        if key in ref.KNOWN_DISAGREEMENTS:
+            assert engine[quantity] != paper_claim
+        else:
+            assert engine[quantity] == paper_claim
+
+
 @pytest.mark.parametrize("transform", [Elementwise(), Elementwise(memory_class="hybrid"),
                                         Identity(memory_class="fixed")])
 def test_every_decay_schedule_states_the_iso_horizon_choice(transform):
@@ -40,13 +58,13 @@ def test_every_decay_schedule_states_the_iso_horizon_choice(transform):
 
 
 def test_power_lines_claim_is_separate_from_computed_engine_exponents():
-    engine = engine_iso_horizon_adamw(schedule(Elementwise(), ranged()))
+    engine = ref.engine_iso_horizon_adamw(schedule(Elementwise(), ranged()))
     assert engine == {
         "timescale_tpp": ONE,
         "weight_decay_at_fixed_n_b_eta": Mono.of(batch=1, tokens=-1),
     }
-    assert POWER_LINES_ADAMW["timescale_tpp"] != engine["timescale_tpp"]
-    assert POWER_LINES_ADAMW["weight_decay_at_fixed_n_b_eta"] != engine["weight_decay_at_fixed_n_b_eta"]
+    assert ref.POWER_LINES_ADAMW["timescale_tpp"] != engine["timescale_tpp"]
+    assert ref.POWER_LINES_ADAMW["weight_decay_at_fixed_n_b_eta"] != engine["weight_decay_at_fixed_n_b_eta"]
 
 
 def test_crossing_and_missing_ranges_are_undetermined():
