@@ -474,8 +474,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
   architectures"). P0.8.1 still needs soundness proofs for the four frontier primitives and six activations,
   routed-linear coverage, and executable Lean validation of growing-stream contraction queries.
   - **Open, MoE:**
-    - per-expert P_eff (k/N of the positions) for Adam's sign coherence; it must stay ≥ 1, so it is kept at the
-      graph's positions for now;
+    - derive score- and value-gradient sign-coherence laws for the shipped `moe_block`: its routing weights depend on
+      the router input, so the declared iid-selection, uniform independent-weight law does not apply. Validate its real
+      parameter gradients and sign actions across `P`, `k`, and `N`, including `P k/N < 1`; Adam lr/eps remain
+      undetermined until then;
     - frontend lowering for frozen-table hash, Quantile Balancing and aux-free bias routing selection and state;
       configured eager routes reject until the graph represents them exactly;
     - hash routing (selection by a frozen token table) in the frontier replicas;

@@ -122,6 +122,7 @@ class ParamResult:
     # entry scale of the same gradient at init scale (`GradientScale.INIT`), for the parameters whose update grows with
     # the gradient (`Optimizer.noise_powers`); None where it was not evaluated
     grad_init: Mono | None = None
+    coefficient_issue: str | None = None
 
     @property
     def grad(self) -> Mono:
@@ -1206,7 +1207,7 @@ def derive_for(graph: Graph, optimizer, assumptions: Assumptions = Assumptions()
     updates = onset(graph, zero).update
     by_param = {name: optimizer.assumptions_for(p, geometry[name], updates[name])
                 for name, p in graph.params.items() if p.trainable}
-    for name, assumptions in _primitive_param_stated(graph).items():
+    for name, assumptions in _primitive_param_stated(graph, d.assumptions).items():
         if name in by_param:
             by_param[name] = tuple(dict.fromkeys(by_param[name] + assumptions))
     from .calculus import ORTHOGONAL_INPUT_CAPTURE
@@ -1219,18 +1220,23 @@ def derive_for(graph: Graph, optimizer, assumptions: Assumptions = Assumptions()
     return d
 
 
-def _primitive_param_stated(graph: Graph) -> dict[str, tuple[Stated, ...]]:
-    """Primitive assumptions attached to parameters in the repeated block containing that primitive."""
+def _primitive_param_stated(graph: Graph, assumptions: Assumptions) -> dict[str, tuple[Stated, ...]]:
+    """Primitive assumptions attached to their parameter use or its repeated block."""
     from .roles import blocks
     result: dict[str, tuple[Stated, ...]] = {}
-    for block in blocks(graph).values():
-        assumptions = tuple(dict.fromkeys(
-            assumption for op in block.ops for assumption in primitives.of(op).param_stated(op)))
-        if not assumptions:
+    for op in graph.ops:
+        if op.param is None:
             continue
+        stated = primitives.of(op).param_stated(op, assumptions)
+        if stated:
+            result[op.param.name] = tuple(dict.fromkeys(result.get(op.param.name, ()) + stated))
+    for block in blocks(graph).values():
         names = dict.fromkeys(op.param.name for op in block.ops if op.param is not None)
-        for name in names:
-            result[name] = tuple(dict.fromkeys(result.get(name, ()) + assumptions))
+        stated = tuple(dict.fromkeys(
+            item for op in block.ops for item in primitives.of(op).block_param_stated(op, assumptions)))
+        if stated:
+            for name in names:
+                result[name] = tuple(dict.fromkeys(result.get(name, ()) + stated))
     return result
 
 
@@ -2295,7 +2301,18 @@ def _evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
                               "(`copies`): its rule is the copies-broken reading")
         s = scales[name]
         structure = dict(assumptions.structures).get(name, assumptions.update_alignment)
-        params[name] = ParamResult(param, s.sigma, s.mu, param_grads[name], ONE, geometry[name], structure)
+        issue = None
+        if structure == Structure.SIGN:
+            unsupported = next((op for op in graph.ops if op.param is param
+                                and "routed_positions_over" in op.attrs
+                                and "action_positions" not in op.attrs
+                                and op.attrs.get("routed_sign_coherence") not in
+                                {"iid_uniform", "iid_uniform_scores"}), None)
+            if unsupported is not None:
+                issue = (f"{unsupported.output.name} (parameter {name}): routed sign coherence needs a declared "
+                         "selection-count law and weighted-gradient law, or an explicit action_positions measurement")
+        params[name] = ParamResult(param, s.sigma, s.mu, param_grads[name], ONE, geometry[name], structure,
+                                   coefficient_issue=issue)
     def combined(t, channels):
         return mono_max(change[t][c] for c in channels if change[t][c] is not None)
 

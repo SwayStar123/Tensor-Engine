@@ -1,4 +1,8 @@
 # Done
+- **P0.9 routed sign coherence, partial (2026-10-22).** Graphs declaring iid selections and uniform, input-independent
+  gradient weights derive the conditional-count exponent; sign-like coefficients remain explicitly undetermined for
+  undeclared laws. The shipped `moe_block` does not declare that law.
+
 - **P0.5 mHC executed Sinkhorn bounds (2026-10-15, PR #22).** The engine carries simultaneous-axis Sinkhorn copy
   symmetry, derives and exports its inverse-composed-depth epsilon, and uses either that exponent or the
   width-constant positive-epsilon exponent in fixed-size copy propagation while rejecting conflicting consumers. Lean
