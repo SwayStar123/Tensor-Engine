@@ -110,13 +110,14 @@ from dataclasses import dataclass, field
 from fractions import Fraction
 from functools import lru_cache
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from ..exponents import Mono
-from ..graph import Graph, Op
-from ..rules import init_coherent
 from . import act_lower
 from .coefficients import ACTIVATION_DERIVATIVE_SUPS
-from .shift_exp import ADAM_FACTOR_BOUND, CERTIFICATE_SHIFT_BOUNDS, BoundExpression
+
+if TYPE_CHECKING:
+    from ..graph import Graph, Op
 
 CERT_DIR = Path(__file__).resolve().parents[2] / "formal" / "TensorEngine" / "Proofs" / "Coefficients"
 SQRT_DIGITS = 8                     # significant digits of the sqrt atoms' rational enclosures (relative resolution)
@@ -131,7 +132,8 @@ NS_BAND = (Fraction(17, 25), Fraction(121, 100))
 ONE_HOT = ("one_hot", "position_index")   # input encodings that select one weight column
 # sup |phi'| of the activations with Gaussian derivative brackets, from the proved claim `activation_derivative_sups`
 # (upper bounds: tanh 1 and sigmoid 1/4 are attained, silu' peaks at 1.0998 and gelu' at 1.129)
-SUP_DERIVATIVE = {fn: bound.derivative_sup for fn, bound in CERTIFICATE_SHIFT_BOUNDS.items()}
+SUP_DERIVATIVE = {fn: ACTIVATION_DERIVATIVE_SUPS.value(f"{fn}_sup1")
+                  for fn in ("tanh", "sigmoid", "silu", "gelu")}
 SUP_PROVED = {fn: ACTIVATION_DERIVATIVE_SUPS.name for fn in SUP_DERIVATIVE}   # the claim proving each sup
 # activations whose Gaussian moments are bracketed at EVERY variance v (z ~ N(0, v), symmetric): E phi(z)^2 in
 # [lo v, hi v] (act_silu_lower, act_gelu_lower), so a lower / upper bound on the pre-activation's variance gives one
@@ -144,10 +146,8 @@ LINEAR_FORWARD = {"silu": ("act_silu_lower", act_lower.ACT_SILU_LOWER.value("low
 # sup |phi''| (the Lipschitz constant S2 of phi', `activation_derivative_sups`): the monotone smooth activations
 # (tanh'' peaks at 0.770, sigma'' at 0.096) and, for which only the Taylor derivation below applies, the non-monotone
 # ones (silu'' peaks at 1/2, gelu'' at 0.798)
-SUP_SECOND = {fn: bound.derivative_lipschitz for fn, bound in CERTIFICATE_SHIFT_BOUNDS.items()
-              if bound.family == "monotone_adam"}
-TAYLOR_SECOND = {fn: bound.derivative_lipschitz for fn, bound in CERTIFICATE_SHIFT_BOUNDS.items()
-                 if bound.family.startswith("smooth_")}
+SUP_SECOND = {fn: ACTIVATION_DERIVATIVE_SUPS.value(f"{fn}_sup2") for fn in ("tanh", "sigmoid")}
+TAYLOR_SECOND = {fn: ACTIVATION_DERIVATIVE_SUPS.value(f"{fn}_sup2") for fn in ("silu", "gelu")}
 FLAT_DERIVATIVE = {"silu": ("act_backward_lower", *act_lower.gaussian_bracket("silu_d", 0)),
                    "gelu": ("act_gelu_backward_lower", *act_lower.gaussian_bracket("gelu_d", 0))}
 
@@ -177,7 +177,8 @@ ONE_E = lit(1)
 def _may_vanish(e: Expr) -> bool:
     """A constant whose box contains 0 (e.g. eps): x * x^-1 = 1 fails at x = 0 (Lean's 0^-1 = 0), so its positive
     and negative powers are kept apart, never cancelled."""
-    return e[0] == "theta" and BOXES[kind_of(e[1])][0] <= 0
+    box = BOXES.get(kind_of(e[1])) if e[0] == "theta" else None
+    return box is not None and box[0] <= 0
 
 
 def _positive(e: Expr) -> bool:
@@ -202,7 +203,8 @@ def _positive(e: Expr) -> bool:
 
 def _nonnegative(e: Expr) -> bool:
     """e is nonnegative over its default box (a constant whose box starts at 0, e.g. eps, or a positive expression)."""
-    return (e[0] == "theta" and BOXES[kind_of(e[1])][0] >= 0) or _positive(e)
+    box = BOXES.get(kind_of(e[1])) if e[0] == "theta" else None
+    return (box is not None and box[0] >= 0) or _positive(e)
 
 
 def _structural_interval(e: Expr):
@@ -211,7 +213,7 @@ def _structural_interval(e: Expr):
     if kind == "lit":
         return e[1], e[1]
     if kind == "theta":
-        return BOXES[kind_of(e[1])]
+        return BOXES.get(kind_of(e[1]))
     if kind == "pi":
         return PI_INTERVAL
     if kind in ("add", "mul"):
@@ -317,6 +319,36 @@ def sub(a: Expr, b: Expr) -> Expr:
 
 def sqrt(a: Expr) -> Expr:
     return mul(("sqrt", a, None)) if _is_root(("sqrt", a, None)) else ("sqrt", a, None)
+
+
+def render_lean(e: Expr, variables: dict[str, str]) -> str:
+    """Render an arithmetic expression used by a generated claim."""
+    op = e[0]
+    if op == "lit":
+        q = e[1]
+        return str(q.numerator) if q.denominator == 1 else f"({q.numerator} / {q.denominator} : ℝ)"
+    if op == "theta":
+        try:
+            return variables[e[1]]
+        except KeyError as exc:
+            raise ValueError(f"missing Lean rendering for expression symbol {e[1]!r}") from exc
+    if op == "add":
+        if e[2][0] == "neg":
+            return f"({render_lean(e[1], variables)} - {render_lean(e[2][1], variables)})"
+        return f"({render_lean(e[1], variables)} + {render_lean(e[2], variables)})"
+    if op == "mul":
+        if e[2][0] == "inv":
+            return f"({render_lean(e[1], variables)} / {render_lean(e[2][1], variables)})"
+        return f"({render_lean(e[1], variables)} * {render_lean(e[2], variables)})"
+    if op == "neg":
+        return f"(-{render_lean(e[1], variables)})"
+    if op == "inv":
+        return f"({render_lean(e[1], variables)})⁻¹"
+    if op == "sqrt":
+        return f"Real.sqrt ({render_lean(e[1], variables)})"
+    if op == "pi":
+        return "Real.pi"
+    raise ValueError(f"cannot render certificate expression operation {op!r} in Lean")
 
 
 def thetas(e: Expr, out: list | None = None) -> list[str]:
@@ -749,6 +781,7 @@ def _unsupported_norm(kind: str) -> str:
 
 
 def _forward(op: Op, xs: list, cfg: Config, non_gaussian_streams=frozenset(), stream_hi=None):
+    from ..rules import init_coherent
     stream_hi = stream_hi or {}
     k, p = op.kind, op.param.name if op.param is not None else None
     # a residual's lower bound reads only its stream (the branch is orthogonal at init) and attend's only its values
@@ -873,6 +906,7 @@ def _forward(op: Op, xs: list, cfg: Config, non_gaussian_streams=frozenset(), st
 
 
 def _fixed_norm_forward(op: Op, x: Reading, cfg: Config):
+    from ..graph import Graph
     """A norm over a FIXED number d of coordinates: the mean square r of its input over them stays random, so the output's
     mean square g^2 E[r / (r + eps)] is not a function of the input's variance alone. Lower bound `fixed_norm_output_lower`
     (a Lean claim): E[r / (r + eps)] >= (1 - delta) (1 - sqrt(2 d t / (pi v))), t = eps (1 - delta) / delta, when one
@@ -913,6 +947,8 @@ def forward_readings(cfg: Config) -> dict[str, Reading | Unavailable]:
     """Readings of every tensor at init. A stream's typical-layer reading is a centred Gaussian only if every branch
     added to it is one; the branches come after the stream in the graph, so the readings are recomputed with the
     streams that have another branch marked (monotone: at most one pass per stream)."""
+    from ..graph import Graph
+
     non_gaussian: set[str] = set()
     while True:
         out = _forward_pass(cfg, frozenset(non_gaussian))
@@ -931,6 +967,8 @@ def _stream_upper_bounds(cfg: Config, readings) -> dict[str, Q]:
     E out^2 = start + a^2 sum over the L blocks of the branch moments (`residual_forward`, branches mean zero and
     uncorrelated at init), the depth sum counted as L = blocks N^depth, a = the derived factor. A term whose exponent
     is below the start's vanishes in the limit; none above it (a growing stream) gives no bound."""
+    from ..graph import Graph
+
     out: dict[str, Q] = {}
     for op in cfg.graph.ops:
         if op.kind != "stream":
@@ -1347,27 +1385,6 @@ ASSUMPTION_TEXT = {
 TAYLOR_OR_SUP = {**SUP_SECOND, **TAYLOR_SECOND}       # sup |phi''| of every activation the Taylor derivation covers
 
 
-def _shift_bound(expression: BoundExpression, values: dict[str, Q]) -> Q | None:
-    """Evaluate the shared shift-bound tree in certificate arithmetic."""
-    if expression.op == "var":
-        return values[expression.args[0]]
-    if expression.op == "lit":
-        return C(expression.args[0])
-    values_in = [_shift_bound(arg, values) for arg in expression.args]
-    if any(value is None for value in values_in):
-        return None
-    if expression.op == "mul":
-        result = C(1)
-        for value in values_in:
-            result = result * value
-        return result
-    if expression.op == "sub":
-        return q_sub(values_in[0], values_in[1])
-    if expression.op == "div":
-        return values_in[0] * values_in[1].inv()
-    raise ValueError(f"unknown shift-bound expression operation {expression.op!r}")
-
-
 def _derivative_moment(fn: str, pre: Reading) -> tuple[Q, tuple[str, ...]]:
     """A lower bound of E[F'(s)^2], s the pre-activation (a centred Gaussian): the Gaussian-moment atom at its variance if
     that is exact at the Theta(1) scale, else (silu, gelu) the bracket that holds at every variance."""
@@ -1392,6 +1409,8 @@ def _readout_source(op: Op):
 def _readout_coefficient(op: Op, rows, cfg: Config, fwd, bwd, optimizer, onset, t: Target) -> None:
     """Entries of target ``t`` = the readout's init constant that binds through its input's shared change (see the
     derivation above); sets ``t.reason`` where a piece is not available."""
+    from . import shift_exp
+
     src, chain = _readout_source(op)
     if src is None or src.kind not in ("bias", "norm") or src.param is None:
         t.reason = f"readout {op.output.name}: the shifted input has no elementwise parameter source"
@@ -1460,15 +1479,15 @@ def _readout_coefficient(op: Op, rows, cfg: Config, fwd, bwd, optimizer, onset, 
             if tau.x != Mono():
                 t.reason = f"the shift c u is not Theta(1) against its Taylor remainder (c sqrt(E u^2) scale {tau.x})"
                 return
-            bound = CERTIFICATE_SHIFT_BOUNDS[fn]
-            factor = _shift_bound(bound.expression, {
-                "one": C(1), "S2": C(bound.derivative_lipschitz),
-                "gaussian_abs": C(2).sqrt() * Q(inv(sqrt(PI))), "shift": tau,
-            })
+            bound = shift_exp.CERTIFICATE_SHIFT_BOUNDS[fn]
+            gaussian_abs = C(2).sqrt() * Q(inv(sqrt(PI)))
+            factor = q_sub(C(1), C(bound.derivative_lipschitz) * gaussian_abs * tau)
             assert factor is not None
             side.append(Entry(f"{t.target} side: 1 - S2 sqrt(2/pi) c sqrt(E u^2) > 0 (Taylor remainder below the "
                               "first-order term: small base lr)", factor.e, side=True))
-            mean = c * ms_u * moment * factor
+            mean = shift_exp.sgd_expectation_bound(
+                c=c, tau=ms_u.sqrt(), moment=moment,
+                derivative_lipschitz=C(bound.derivative_lipschitz), gaussian_abs=gaussian_abs)
             exact = False
             cites = cites + lower_cites + ("smooth_shift_lower", ACTIVATION_DERIVATIVE_SUPS.name,
                                            "shift_sgd_expectation")
@@ -1509,17 +1528,12 @@ def _readout_coefficient(op: Op, rows, cfg: Config, fwd, bwd, optimizer, onset, 
             if shift.x != Mono():
                 t.reason = f"the update of {p} is not Theta(1) against the pre-activation (scale {shift.x})"
                 return
-            bound = CERTIFICATE_SHIFT_BOUNDS[fn]
-            bracket = _shift_bound(bound.expression, {
-                "gradient_abs": k * u.abs, "moment": moment, "B": C(bound.derivative_sup),
-                "S2": C(bound.derivative_lipschitz), "shift": shift, "eps": C(0) if eps is None else eps,
-            })
-            assert bracket is not None
-            factor = _shift_bound(ADAM_FACTOR_BOUND, {
-                "moment": moment, "B": C(bound.derivative_sup),
-                "S2": C(bound.derivative_lipschitz), "shift": shift,
-            })
+            bound = shift_exp.CERTIFICATE_SHIFT_BOUNDS[fn]
+            factor = q_sub(moment * C(bound.derivative_sup).inv(),
+                           C(bound.derivative_lipschitz) * shift.scale(Fraction(1, 2)))
             assert factor is not None
+            bracket = q_sub(k * u.abs * factor, C(0) if eps is None else eps)
+            assert bracket is not None
             side.append(Entry(f"{t.target} side: E[F'(s)^2] / sup F' - S2 k eta / 2 > 0 (Taylor remainder below the "
                               "first-order term: small base lr)", factor.e, side=True))
             signal = k * u.abs * factor
@@ -1529,17 +1543,12 @@ def _readout_coefficient(op: Op, rows, cfg: Config, fwd, bwd, optimizer, onset, 
             # derivation above: -E[u G] >= L (k E|u| (E F'^2 / sup F' - L S2 / 2) - eps) / k
             sup1, s2nd = SUP_DERIVATIVE[chain[0]], SUP_SECOND[chain[0]]
             moment = Q(gauss(act_lower.MOMENTS[chain[0]][1], pre.ms.e))              # E F'(s)^2
-            bound = CERTIFICATE_SHIFT_BOUNDS[fn]
-            bracket = _shift_bound(bound.expression, {
-                "gradient_abs": k * u.abs, "moment": moment, "B": C(bound.derivative_sup),
-                "S2": C(low), "shift": C(bound.derivative_lipschitz), "eps": C(0) if eps is None else eps,
-            })
-            assert bracket is not None
-            factor = _shift_bound(ADAM_FACTOR_BOUND, {
-                "moment": moment, "B": C(sup1), "S2": C(low), "shift": C(s2nd),
-            })
+            bound = shift_exp.CERTIFICATE_SHIFT_BOUNDS[fn]
+            factor = q_sub(moment * C(sup1).inv(), C(low) * C(s2nd).scale(Fraction(1, 2)))
             assert factor is not None
             signal = k * u.abs * factor
+            bracket = q_sub(signal, C(0) if eps is None else eps)
+            assert bracket is not None
             what_side = "k E|u| (E[F'(s)^2] / sup F' - L S2 / 2) - eps > 0 (Adam step 1 sign-like where the entries matter)"
         else:
             signal = k * u.abs * a_x
@@ -1556,7 +1565,11 @@ def _readout_coefficient(op: Op, rows, cfg: Config, fwd, bwd, optimizer, onset, 
             mean = eta * bracket                                           # eta (k E|x| E|u| - eps)
         else:
             if taylor:
-                mean = eta * bracket                                        # eta (k E|u| (...) - eps)
+                mean = shift_exp.adam_expectation_bound(
+                    k=k, eta=eta, eps=C(0) if eps is None else eps, tau=ms_u.sqrt(),
+                    moment=moment, derivative_sup=C(bound.derivative_sup),
+                    derivative_lipschitz=C(bound.derivative_lipschitz),
+                    gaussian_abs=C(2).sqrt() * Q(inv(sqrt(PI))))
                 cites = cites + lower_cites + ("smooth_shift_lower", ACTIVATION_DERIVATIVE_SUPS.name,
                                                "shift_adam_expectation")
             elif chain == ["relu"]:
@@ -1565,7 +1578,11 @@ def _readout_coefficient(op: Op, rows, cfg: Config, fwd, bwd, optimizer, onset, 
                 cites = cites + ("normal_cdf_brackets", "relu_shift_tail_lower")
                 assumptions = assumptions + ("relu_shift_lower_bound",)
             else:
-                mean = Q(lit(low)) * bracket * k.inv()
+                mean = shift_exp.monotone_expectation_bound(
+                    k=k, eps=C(0) if eps is None else eps, tau=ms_u.sqrt(),
+                    moment=moment, derivative_sup=C(bound.derivative_sup),
+                    derivative_lipschitz=C(bound.derivative_lipschitz), selected_l=C(low),
+                    gaussian_abs=C(2).sqrt() * Q(inv(sqrt(PI))))
                 cites = cites + ("act_gaussian_brackets", ACTIVATION_DERIVATIVE_SUPS.name)
                 cites = cites + ("shift_monotone_pointwise", "shift_monotone_expectation")
         cites = cites + ("first_step_descent", "adam_first_step_pairing") + u.abs_cites + (

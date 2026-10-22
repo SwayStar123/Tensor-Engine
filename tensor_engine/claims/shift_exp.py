@@ -5,53 +5,55 @@ from dataclasses import dataclass
 from fractions import Fraction
 
 from .coefficients import ACTIVATION_DERIVATIVE_SUPS
+from .coefficient_certificates import BOXES, C, Q, kind_of, q_sub, render_lean, theta, thetas
 from .core import Claim, claim_exports
 
 AREA = "ShiftExp"
 LEAN_IMPORTS = ("Mathlib.Probability.Distributions.Gaussian.Real", "Mathlib.Basic.Real.Sign", "TensorEngine.Proofs.Coefficients")
 
 
-@dataclass(frozen=True)
-class BoundExpression:
-    """A small expression tree shared by a Lean bound and its certificate."""
-
-    op: str
-    args: tuple[BoundExpression | str | Fraction, ...]
-
-    def lean(self, variables: dict[str, str]) -> str:
-        if self.op == "var":
-            return variables[self.args[0]]
-        if self.op == "lit":
-            value = self.args[0]
-            return str(value.numerator) if value.denominator == 1 else f"({value.numerator} / {value.denominator} : ℝ)"
-        symbol = {"sub": "-", "mul": "*", "div": "/"}[self.op]
-        return f"({f' {symbol} '.join(arg.lean(variables) for arg in self.args)})"
+def _difference(a: Q, b: Q, name: str) -> Q:
+    if any(kind_of(symbol) not in BOXES for symbol in thetas(("add", a.e, b.e))):
+        if a.x != b.x:
+            raise ValueError(f"{name}: terms have incompatible scaling exponents {a.x} and {b.x}")
+        return Q(("add", a.e, ("neg", b.e)), a.x)
+    result = q_sub(a, b)
+    if result is None:
+        raise ValueError(f"{name}: terms have incompatible scaling exponents {a.x} and {b.x}")
+    return result
 
 
-def _var(name: str) -> BoundExpression:
-    return BoundExpression("var", (name,))
+def _product(*values: Q) -> Q:
+    result = values[0]
+    for value in values[1:]:
+        result = Q(("mul", result.e, value.e), result.x + value.x)
+    return result
 
 
-def _lit(value) -> BoundExpression:
-    return BoundExpression("lit", (Fraction(value),))
+def sgd_expectation_bound(*, c: Q, tau: Q, moment: Q, derivative_lipschitz: Q,
+                          gaussian_abs: Q) -> Q:
+    """Complete lower bound on ``-E[u G]`` for the SGD claim."""
+    factor = _difference(C(1), _product(derivative_lipschitz, gaussian_abs, c, tau), "SGD expectation bound")
+    return _product(c, tau, tau, moment, factor)
 
 
-def _mul(*args: BoundExpression) -> BoundExpression:
-    return BoundExpression("mul", args)
+def adam_expectation_bound(*, k: Q, eta: Q, eps: Q, tau: Q, moment: Q,
+                           derivative_sup: Q, derivative_lipschitz: Q, gaussian_abs: Q) -> Q:
+    """Complete lower bound on ``-E[u G]`` for the smooth Adam claim."""
+    factor = _difference(_product(moment, derivative_sup.inv()),
+                         _product(derivative_lipschitz, k, eta, C(Fraction(1, 2))), "Adam Taylor factor")
+    bracket = _difference(_product(k, gaussian_abs, tau, factor), eps, "Adam expectation bound")
+    return _product(eta, bracket)
 
 
-def _sub(left: BoundExpression, right: BoundExpression) -> BoundExpression:
-    return BoundExpression("sub", (left, right))
-
-
-def _div(left: BoundExpression, right: BoundExpression) -> BoundExpression:
-    return BoundExpression("div", (left, right))
-
-
-SGD_CERTIFICATE_BOUND = _sub(_var("one"), _mul(_var("S2"), _var("gaussian_abs"), _var("shift")))
-ADAM_FACTOR_BOUND = _sub(
-    _div(_var("moment"), _var("B")), _div(_mul(_var("S2"), _var("shift")), _lit(2)))
-ADAM_CERTIFICATE_BOUND = _sub(_mul(_var("gradient_abs"), ADAM_FACTOR_BOUND), _var("eps"))
+def monotone_expectation_bound(*, k: Q, eps: Q, tau: Q, moment: Q,
+                               derivative_sup: Q, derivative_lipschitz: Q, selected_l: Q,
+                               gaussian_abs: Q) -> Q:
+    """Complete lower bound on ``-E[u G]`` for the selected monotone shift ``L``."""
+    factor = _difference(_product(moment, derivative_sup.inv()),
+                         _product(selected_l, derivative_lipschitz, C(Fraction(1, 2))), "monotone Taylor factor")
+    bracket = _difference(_product(k, gaussian_abs, tau, factor), eps, "monotone expectation bound")
+    return _product(selected_l, bracket, k.inv())
 
 
 @dataclass(frozen=True)
@@ -62,13 +64,11 @@ class CertificateShiftBound:
     derivative_moment: str
     derivative_sup: Fraction
     derivative_lipschitz: Fraction
-    expression: BoundExpression
 
 
 CERTIFICATE_SHIFT_BOUNDS = {
     fn: CertificateShiftBound(family, f"{fn}_d", ACTIVATION_DERIVATIVE_SUPS.value(f"{fn}_sup1"),
-                              ACTIVATION_DERIVATIVE_SUPS.value(f"{fn}_sup2"),
-                              SGD_CERTIFICATE_BOUND if family == "smooth_sgd" else ADAM_CERTIFICATE_BOUND)
+                              ACTIVATION_DERIVATIVE_SUPS.value(f"{fn}_sup2"))
     for fn, family in (("tanh", "monotone_adam"), ("sigmoid", "monotone_adam"),
                        ("silu", "smooth_sgd"), ("gelu", "smooth_adam"))
 }
@@ -114,8 +114,7 @@ SHIFT_SGD_EXPECTATION = Claim(
   (∀ x y, |F' x - F' y| ≤ S2 * |x - y|) →
   Measurable F' → (∀ x, |F' x| ≤ B) → 0 ≤ c →
   ∀ (v τ : NNReal), τ ≠ 0 →
-    c * (τ : ℝ) ^ 2 * (∫ s, F' s ^ 2 ∂(ProbabilityTheory.gaussianReal 0 v)) *
-        {SGD_CERTIFICATE_BOUND.lean({"one": "1", "S2": "S2", "gaussian_abs": "Real.sqrt (2 / Real.pi)", "shift": "c * τ"})} ≤
+    {render_lean(sgd_expectation_bound(c=Q(theta("c")), tau=Q(theta("tau")), moment=Q(theta("moment")), derivative_lipschitz=Q(theta("S2")), gaussian_abs=Q(theta("gaussian_abs"))).e, {"c": "c", "tau": "τ", "moment": "(∫ s, F' s ^ 2 ∂(ProbabilityTheory.gaussianReal 0 v))", "S2": "S2", "gaussian_abs": "Real.sqrt (2 / Real.pi)"})} ≤
       -(∫ z : ℝ × ℝ, z.2 * (F (z.1 - c * F' z.1 * z.2) - F z.1)
         ∂((ProbabilityTheory.gaussianReal 0 v).prod
           (ProbabilityTheory.gaussianReal 0 (τ ^ 2))))
@@ -134,7 +133,7 @@ SHIFT_ADAM_EXPECTATION = Claim(
   Measurable F' → (∀ x, |F' x| ≤ B) → 0 < B →
   0 ≤ k → 0 ≤ η → 0 ≤ ε →
   ∀ (v τ : NNReal), τ ≠ 0 →
-    η * {ADAM_CERTIFICATE_BOUND.lean({"gradient_abs": "k * (Real.sqrt (2 / Real.pi) * τ)", "moment": "(∫ s, F' s ^ 2 ∂(ProbabilityTheory.gaussianReal 0 v))", "B": "B", "S2": "S2", "shift": "k * η", "eps": "ε"})} ≤
+    {render_lean(adam_expectation_bound(k=Q(theta("k")), eta=Q(theta("eta")), eps=Q(theta("eps")), tau=Q(theta("tau")), moment=Q(theta("moment")), derivative_sup=Q(theta("B")), derivative_lipschitz=Q(theta("S2")), gaussian_abs=Q(theta("gaussian_abs"))).e, {"k": "k", "eta": "η", "eps": "ε", "tau": "τ", "moment": "(∫ s, F' s ^ 2 ∂(ProbabilityTheory.gaussianReal 0 v))", "B": "B", "S2": "S2", "gaussian_abs": "Real.sqrt (2 / Real.pi)"})} ≤
       -(∫ z : ℝ × ℝ, z.2 *
         (F (z.1 - k * η * ((k * F' z.1 * z.2) / (|k * F' z.1 * z.2| + ε))) - F z.1)
         ∂((ProbabilityTheory.gaussianReal 0 v).prod
@@ -169,7 +168,7 @@ SHIFT_MONOTONE_EXPECTATION = Claim(
   Measurable F' → (∀ x, 0 ≤ F' x) → (∀ x, F' x ≤ B) → 0 < B →
   0 < k → 0 ≤ η → 0 ≤ ε → 0 < L → L ≤ k * η / 2 →
   ∀ (v τ : NNReal), τ ≠ 0 →
-    L * {ADAM_CERTIFICATE_BOUND.lean({"gradient_abs": "k * (Real.sqrt (2 / Real.pi) * τ)", "moment": "(∫ s, F' s ^ 2 ∂(ProbabilityTheory.gaussianReal 0 v))", "B": "B", "S2": "L", "shift": "S2", "eps": "ε"})} / k ≤
+    {render_lean(monotone_expectation_bound(k=Q(theta("k")), eps=Q(theta("eps")), tau=Q(theta("tau")), moment=Q(theta("moment")), derivative_sup=Q(theta("B")), derivative_lipschitz=Q(theta("S2")), selected_l=Q(theta("L")), gaussian_abs=Q(theta("gaussian_abs"))).e, {"k": "k", "L": "L", "eps": "ε", "tau": "τ", "moment": "(∫ s, F' s ^ 2 ∂(ProbabilityTheory.gaussianReal 0 v))", "B": "B", "S2": "S2", "gaussian_abs": "Real.sqrt (2 / Real.pi)"})} ≤
       -(∫ z : ℝ × ℝ, z.2 *
         (F (z.1 - k * η * ((k * F' z.1 * z.2) / (|k * F' z.1 * z.2| + ε))) - F z.1)
         ∂((ProbabilityTheory.gaussianReal 0 v).prod

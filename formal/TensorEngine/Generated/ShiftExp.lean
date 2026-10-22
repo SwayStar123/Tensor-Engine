@@ -35,8 +35,7 @@ def shift_sgd_expectation_identity : Prop :=
     (∀ x y, |F' x - F' y| ≤ S2 * |x - y|) →
     Measurable F' → (∀ x, |F' x| ≤ B) → 0 ≤ c →
     ∀ (v τ : NNReal), τ ≠ 0 →
-      c * (τ : ℝ) ^ 2 * (∫ s, F' s ^ 2 ∂(ProbabilityTheory.gaussianReal 0 v)) *
-          (1 - (S2 * Real.sqrt (2 / Real.pi) * c * τ)) ≤
+      ((((c * τ) * τ) * (∫ s, F' s ^ 2 ∂(ProbabilityTheory.gaussianReal 0 v))) * (1 - (((S2 * Real.sqrt (2 / Real.pi)) * c) * τ))) ≤
         -(∫ z : ℝ × ℝ, z.2 * (F (z.1 - c * F' z.1 * z.2) - F z.1)
           ∂((ProbabilityTheory.gaussianReal 0 v).prod
             (ProbabilityTheory.gaussianReal 0 (τ ^ 2))))
@@ -50,7 +49,7 @@ def shift_adam_expectation_identity : Prop :=
     Measurable F' → (∀ x, |F' x| ≤ B) → 0 < B →
     0 ≤ k → 0 ≤ η → 0 ≤ ε →
     ∀ (v τ : NNReal), τ ≠ 0 →
-      η * ((k * (Real.sqrt (2 / Real.pi) * τ) * (((∫ s, F' s ^ 2 ∂(ProbabilityTheory.gaussianReal 0 v)) / B) - ((S2 * k * η) / 2))) - ε) ≤
+      (η * ((((k * Real.sqrt (2 / Real.pi)) * τ) * (((∫ s, F' s ^ 2 ∂(ProbabilityTheory.gaussianReal 0 v)) / B) - (((S2 * k) * η) * (1 / 2 : ℝ)))) - ε)) ≤
         -(∫ z : ℝ × ℝ, z.2 *
           (F (z.1 - k * η * ((k * F' z.1 * z.2) / (|k * F' z.1 * z.2| + ε))) - F z.1)
           ∂((ProbabilityTheory.gaussianReal 0 v).prod
@@ -75,7 +74,7 @@ def shift_monotone_expectation_identity : Prop :=
     Measurable F' → (∀ x, 0 ≤ F' x) → (∀ x, F' x ≤ B) → 0 < B →
     0 < k → 0 ≤ η → 0 ≤ ε → 0 < L → L ≤ k * η / 2 →
     ∀ (v τ : NNReal), τ ≠ 0 →
-      L * ((k * (Real.sqrt (2 / Real.pi) * τ) * (((∫ s, F' s ^ 2 ∂(ProbabilityTheory.gaussianReal 0 v)) / B) - ((L * S2) / 2))) - ε) / k ≤
+      ((L * ((((k * Real.sqrt (2 / Real.pi)) * τ) * (((∫ s, F' s ^ 2 ∂(ProbabilityTheory.gaussianReal 0 v)) / B) - ((L * S2) * (1 / 2 : ℝ)))) - ε)) / k) ≤
         -(∫ z : ℝ × ℝ, z.2 *
           (F (z.1 - k * η * ((k * F' z.1 * z.2) / (|k * F' z.1 * z.2| + ε))) - F z.1)
           ∂((ProbabilityTheory.gaussianReal 0 v).prod

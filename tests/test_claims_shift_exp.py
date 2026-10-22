@@ -1,4 +1,3 @@
-from dataclasses import replace
 from fractions import Fraction
 
 import pytest
@@ -25,11 +24,21 @@ def _conclusion_left(claim):
     return _normal(conclusion.split("≤", 1)[0])
 
 
-ADAM_LEAN_VARIABLES = {
-    "gradient_abs": "k * (Real.sqrt (2 / Real.pi) * τ)",
-    "moment": "(∫ s, F' s ^ 2 ∂(ProbabilityTheory.gaussianReal 0 v))",
-    "B": "B", "S2": "L", "shift": "S2", "eps": "ε",
-}
+LEAN_VARS = {"c": "c", "k": "k", "eta": "η", "eps": "ε", "tau": "τ", "L": "L",
+             "moment": "(∫ s, F' s ^ 2 ∂(ProbabilityTheory.gaussianReal 0 v))", "B": "B", "S2": "S2",
+             "gaussian_abs": "Real.sqrt (2 / Real.pi)"}
+
+
+def _symbolic_bound(builder):
+    common = dict(tau=cc.Q(cc.theta("tau")), moment=cc.Q(cc.theta("moment")),
+                  derivative_lipschitz=cc.Q(cc.theta("S2")), gaussian_abs=cc.Q(cc.theta("gaussian_abs")))
+    if builder is shift_exp.sgd_expectation_bound:
+        return builder(c=cc.Q(cc.theta("c")), **common)
+    if builder is shift_exp.adam_expectation_bound:
+        return builder(k=cc.Q(cc.theta("k")), eta=cc.Q(cc.theta("eta")), eps=cc.Q(cc.theta("eps")),
+                       derivative_sup=cc.Q(cc.theta("B")), **common)
+    return builder(k=cc.Q(cc.theta("k")), eps=cc.Q(cc.theta("eps")), derivative_sup=cc.Q(cc.theta("B")),
+                   selected_l=cc.Q(cc.theta("L")), **common)
 
 
 def test_shift_exp_claim_is_registered_with_executed_ops():
@@ -61,9 +70,8 @@ def test_shift_sgd_expectation_uses_the_product_gaussian_law():
     assert "0 ≤ c" in claim.lean_identity
     assert ".prod" in claim.lean_identity
     assert "F (z.1 - c * F' z.1 * z.2) - F z.1" in claim.lean_identity
-    assert shift_exp.SGD_CERTIFICATE_BOUND.lean({
-        "one": "1", "S2": "S2", "gaussian_abs": "Real.sqrt (2 / Real.pi)", "shift": "c * τ",
-    }) in claim.lean_identity
+    assert _conclusion_left(claim) == _normal(cc.render_lean(
+        _symbolic_bound(shift_exp.sgd_expectation_bound).e, LEAN_VARS))
 
 
 def test_shift_adam_expectation_uses_the_product_gaussian_law():
@@ -73,71 +81,61 @@ def test_shift_adam_expectation_uses_the_product_gaussian_law():
     assert "0 ≤ k" in claim.lean_identity
     assert ".prod" in claim.lean_identity
     assert "|k * F' z.1 * z.2| + ε" in claim.lean_identity
-    rendered = shift_exp.ADAM_CERTIFICATE_BOUND.lean({**ADAM_LEAN_VARIABLES, "S2": "S2", "shift": "k * η"})
-    assert rendered in claim.lean_identity
+    assert _conclusion_left(claim) == _normal(cc.render_lean(
+        _symbolic_bound(shift_exp.adam_expectation_bound).e, LEAN_VARS))
 
 
-@pytest.mark.parametrize("name, activation", [
-    ("MlpTanhAdam", "tanh"),
-    ("MlpSigmoidMuon", "sigmoid"),
-])
-def test_monotone_shift_claim_data_matches_certificate_expression(name, activation):
-    bound = shift_exp.CERTIFICATE_SHIFT_BOUNDS[activation]
-    assert bound.family == "monotone_adam"
-
+def _certificate_inputs(activation):
     one = cc.C(1)
     classes = _theta("classes[out]")
     variance = cc.Q(cc.gauss(f"{activation}_sq", (_theta("std[W_in]").sq()).e)) * _theta("std[W_h1]").sq()
-    moment = cc.Q(cc.gauss(bound.derivative_moment, variance.e))
-    selected_l = Fraction(1, 20_000)
+    bound = shift_exp.CERTIFICATE_SHIFT_BOUNDS[activation]
+    moment = cc.gauss(bound.derivative_moment, variance.e)
     gaussian_abs = cc.C(2).sqrt() * cc.Q(cc.inv(cc.sqrt(cc.PI)))
-    gradient_abs = cc.Q(cc.sub(one.e, classes.inv().e)).sqrt() * gaussian_abs
-    gradient_abs = gradient_abs * _theta("size[hidden]").sqrt().inv() * _theta("std[W_out]")
-    expected = cc._shift_bound(bound.expression, {
-        "gradient_abs": gradient_abs, "moment": moment, "B": cc.C(bound.derivative_sup),
-        "S2": cc.C(selected_l), "shift": cc.C(bound.derivative_lipschitz), "eps": _theta("eps"),
-    })
-
-    target = _certificate_target(name)
-    assert expected is not None
-    assert target.entries[1].expr == expected.e
-    rendered = bound.expression.lean(ADAM_LEAN_VARIABLES)
-    assert _normal(f"L * {rendered} / k") in _conclusion_left(shift_exp.SHIFT_MONOTONE_EXPECTATION)
+    class_contrast = cc.Q(cc.sub(one.e, classes.inv().e))
+    ms_u = class_contrast * _theta("std[W_out]").sq() * _theta("size[hidden]").inv()
+    loss_ms = class_contrast * classes.inv()
+    return bound, moment, gaussian_abs, loss_ms, ms_u
 
 
-def test_smooth_sgd_shift_claim_data_matches_certificate_expression():
-    bound = shift_exp.CERTIFICATE_SHIFT_BOUNDS["silu"]
-    assert bound.family == "smooth_sgd"
+@pytest.mark.parametrize("name,activation,builder", [
+    ("MlpSiluSgd", "silu", shift_exp.sgd_expectation_bound),
+    ("MlpGeluAdam", "gelu", shift_exp.adam_expectation_bound),
+    ("MlpTanhAdam", "tanh", shift_exp.monotone_expectation_bound),
+    ("MlpSigmoidMuon", "sigmoid", shift_exp.monotone_expectation_bound),
+])
+def test_shift_claim_bound_matches_certified_coefficient(name, activation, builder):
+    bound, moment, gaussian_abs, delta_ms, ms_u = _certificate_inputs(activation)
+    common = dict(tau=ms_u.sqrt(), moment=cc.Q(moment),
+                  derivative_lipschitz=cc.C(bound.derivative_lipschitz), gaussian_abs=gaussian_abs)
+    if builder is shift_exp.sgd_expectation_bound:
+        mean = builder(c=_theta("eta"), **common)
+    elif builder is shift_exp.adam_expectation_bound:
+        mean = builder(k=cc.C(1), eta=_theta("eta"), eps=_theta("eps"),
+                       derivative_sup=cc.C(bound.derivative_sup), **common)
+    else:
+        mean = builder(k=cc.C(1), eps=_theta("eps"),
+                       derivative_sup=cc.C(bound.derivative_sup), selected_l=cc.C(Fraction(1, 20_000)), **common)
+    rotated_init = _theta("std[W_out]").sq()
+    expected = (rotated_init * mean * ms_u.inv()).sq() * delta_ms
+    actual = _certificate_target(name).entries[0].expr
+    assert actual == expected.e
+    assert cc.value(actual, cc.point_of(cc.thetas(actual))) == pytest.approx(
+        cc.value(expected.e, cc.point_of(cc.thetas(expected.e))))
 
-    one = cc.C(1)
-    gaussian_abs = cc.C(2).sqrt() * cc.Q(cc.inv(cc.sqrt(cc.PI)))
-    tau = (_theta("eta") * cc.Q(cc.sub(one.e, _theta("classes[out]").inv().e)).sqrt()
-           * _theta("size[hidden]").sqrt().inv() * _theta("std[W_out]"))
-    expected = cc._shift_bound(bound.expression, {
-        "one": one, "S2": cc.C(bound.derivative_lipschitz), "gaussian_abs": gaussian_abs, "shift": tau,
-    })
 
-    target = _certificate_target("MlpSiluSgd")
-    assert expected is not None
-    assert target.entries[1].expr == expected.e
-    rendered = bound.expression.lean({
-        "one": "1", "S2": "S2", "gaussian_abs": "Real.sqrt (2 / Real.pi)", "shift": "c * τ",
-    })
-    assert rendered in _conclusion_left(shift_exp.SHIFT_SGD_EXPECTATION)
+def test_monotone_claim_conclusion_is_rendered_from_complete_bound():
+    assert _conclusion_left(shift_exp.SHIFT_MONOTONE_EXPECTATION) == _normal(cc.render_lean(
+        _symbolic_bound(shift_exp.monotone_expectation_bound).e, LEAN_VARS))
 
 
-def test_mutating_shared_bound_changes_lean_and_certificate_outputs():
-    bound = shift_exp.CERTIFICATE_SHIFT_BOUNDS["tanh"]
-    changed_expression = shift_exp.BoundExpression(
-        "sub", (bound.expression.args[0], shift_exp.BoundExpression("lit", (Fraction(1),))))
-    changed = replace(bound, expression=changed_expression)
-    assert changed.expression.lean(ADAM_LEAN_VARIABLES) != bound.expression.lean(ADAM_LEAN_VARIABLES)
-
-    values = {
-        "gradient_abs": cc.C(3), "moment": cc.C(2), "B": cc.C(bound.derivative_sup),
-        "S2": cc.C(bound.derivative_lipschitz), "shift": cc.C(Fraction(1, 20_000)), "eps": cc.C(0),
-    }
-    original_certificate = cc._shift_bound(bound.expression, values)
-    changed_certificate = cc._shift_bound(changed.expression, values)
-    assert original_certificate is not None and changed_certificate is not None
-    assert original_certificate.e != changed_certificate.e
+@pytest.mark.parametrize("claim,builder", [
+    (shift_exp.SHIFT_SGD_EXPECTATION, shift_exp.sgd_expectation_bound),
+    (shift_exp.SHIFT_ADAM_EXPECTATION, shift_exp.adam_expectation_bound),
+    (shift_exp.SHIFT_MONOTONE_EXPECTATION, shift_exp.monotone_expectation_bound),
+])
+def test_dropping_outer_factor_makes_generated_claim_stale(monkeypatch, claim, builder):
+    monkeypatch.setattr(shift_exp, builder.__name__, lambda **kwargs: cc.C(1))
+    mutated = getattr(shift_exp, builder.__name__)
+    with pytest.raises(AssertionError):
+        assert _conclusion_left(claim) == _normal(cc.render_lean(_symbolic_bound(mutated).e, LEAN_VARS))

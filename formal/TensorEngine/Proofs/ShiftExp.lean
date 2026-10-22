@@ -18,11 +18,11 @@ theorem shift_gaussian_moments_identity_holds : shift_gaussian_moments_identity 
 
 theorem shift_sgd_expectation_identity_holds : shift_sgd_expectation_identity := by
   intro F F' S2 B c hF hL hm hB hc v τ hτ
-  exact ShiftExp.sgd_shift_expectation hF hL hm hB hc v τ hτ
+  convert ShiftExp.sgd_shift_expectation hF hL hm hB hc v τ hτ using 1 <;> ring
 
 theorem shift_adam_expectation_identity_holds : shift_adam_expectation_identity := by
   intro F F' S2 B k η ε hF hL hm hB hBpos hk hη hε v τ hτ
-  exact ShiftExp.adam_shift_expectation hF hL hm hB hBpos k η ε hk hη hε v τ hτ
+  convert ShiftExp.adam_shift_expectation hF hL hm hB hBpos k η ε hk hη hε v τ hτ using 1 <;> ring
 
 
 theorem shift_monotone_pointwise_identity_holds : shift_monotone_pointwise_identity := by
@@ -31,7 +31,7 @@ theorem shift_monotone_pointwise_identity_holds : shift_monotone_pointwise_ident
 
 theorem shift_monotone_expectation_identity_holds : shift_monotone_expectation_identity := by
   intro F F' S2 B k η ε L hF hLip hm hF' hB hBpos hk hη hε hL hLη v τ hτ
-  exact ShiftExp.monotone_shift_expectation hF hLip hm hF' hB hBpos hk hη hε hL hLη v τ hτ
+  convert ShiftExp.monotone_shift_expectation hF hLip hm hF' hB hBpos hk hη hε hL hLη v τ hτ using 1 <;> ring
 
 theorem shift_expectation_nonvacuity_identity_holds : shift_expectation_nonvacuity_identity :=
   ShiftExp.shift_expectation_nonvacuity
