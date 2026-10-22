@@ -223,8 +223,14 @@ NORM_EPS_DOMINANCE = Stated(
 
 GAIN_COTANGENT_NONDEGENERACY = Stated(
     "gain cotangent nondegeneracy",
-    "At each trained step, the gain cotangent satisfies the small-ball, perturbation, weighted-alignment, and "
-    "positive-epsilon damping conditions in `docs/research/gain_cotangent_nondegeneracy.md`.",
+    "At each trained step, the gain cotangent satisfies the small-ball, perturbation, and weighted-alignment "
+    "conditions in `docs/research/gain_cotangent_nondegeneracy.md`.",
+)
+
+GAIN_POSITIVE_EPS_DAMPING = Stated(
+    "gain positive-epsilon damping",
+    "At each trained step, a damped gain update satisfies the positive-epsilon damping condition in "
+    "`docs/research/gain_cotangent_nondegeneracy.md`.",
 )
 
 NORMALIZED_STREAM_TRANSPORT = Stated(

@@ -12,7 +12,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 
-from .assumptions import Stated
+from .assumptions import GAIN_COTANGENT_NONDEGENERACY, GAIN_POSITIVE_EPS_DAMPING, Stated
 from .capture import Capture
 from .calculus import DecayRadius, Optimizer
 from .exponents import ONE, Envelope, Mono
@@ -131,6 +131,8 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
         plain = (optimizer.manifold_for(r.param, r.geometry) is None
                  and transform.executable and transform.entrywise)
         stated = d.param_stated.get(name, ())
+        if eps is not None and GAIN_COTANGENT_NONDEGENERACY in stated:
+            stated += (GAIN_POSITIVE_EPS_DAMPING,)
         scheduled = () if extra is None else extra.assumes
         rules[name] = Rule(name, shape, alpha, init, lr, eps, wd, beta1, beta2,
                            assumes=tuple(dict.fromkeys(scheduled + stated)),

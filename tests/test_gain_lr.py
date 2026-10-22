@@ -4,9 +4,9 @@ import pytest
 import torch
 import torch.nn.functional as F
 
-from tensor_engine import ADAM, Graph, derive_for, parameterize
+from tensor_engine import ADAM, SGD, Graph, derive_for, parameterize
 from tensor_engine import torch_ops
-from tensor_engine.assumptions import GAIN_COTANGENT_NONDEGENERACY
+from tensor_engine.assumptions import GAIN_COTANGENT_NONDEGENERACY, GAIN_POSITIVE_EPS_DAMPING
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_optim import EngineOptimizer
 
@@ -139,6 +139,10 @@ def test_gain_cotangent_assumption_is_scoped_to_learned_norm_gain():
     assert GAIN_COTANGENT_NONDEGENERACY not in derivation.param_stated["square"]
     assert GAIN_COTANGENT_NONDEGENERACY not in derivation.param_stated["readout"]
     assert GAIN_COTANGENT_NONDEGENERACY in parameterize(derivation, ADAM)["gain"].assumes
+    assert GAIN_POSITIVE_EPS_DAMPING in parameterize(derivation, ADAM)["gain"].assumes
+    sgd = derive_for(graph, SGD)
+    assert GAIN_COTANGENT_NONDEGENERACY in parameterize(sgd, SGD)["gain"].assumes
+    assert GAIN_POSITIVE_EPS_DAMPING not in parameterize(sgd, SGD)["gain"].assumes
 
     without_gain = Graph()
     hidden = without_gain.dim("hidden", width=1)
@@ -188,7 +192,7 @@ def _gain_premise_draw(seed, readout_power, widths=(64, 128, 256, 512)):
         with torch.no_grad():
             model.params["readout__0"].mul_((width / widths[0]) ** readout_power)
         readout_rms.append(model.params["readout__0"].square().mean().sqrt().item())
-        groups = param_groups(model, 0.03, 1e-12 / widths[0], optimizer=ADAM)
+        groups = param_groups(model, 0.03, 5e-3, optimizer=ADAM)
         gain_group = next(group for group in groups if group["name"] == "gain__0")
         optimizer = EngineOptimizer(groups)
         for step_index in range(4):
@@ -206,14 +210,13 @@ def _gain_premise_draw(seed, readout_power, widths=(64, 128, 256, 512)):
             scale = q.norm() / np.sqrt(width)
             tau = 0.5 * (width / widths[0]) ** (-1 / 3)
             small_ball = (q.abs() <= tau * scale).double().mean().item()
-            noise = torch.empty_like(q).uniform_(-tau * scale, tau * scale, generator=generator)
-            assert noise.abs().max() <= tau * scale
-            flip_fraction = ((q + noise).sign() != q.sign()).double().mean().item()
-            assert flip_fraction <= small_ball
             alignment = gradient.abs().sum() / (q.norm() * xhat.norm())
             eps = gain_group["eps"]
             damped = (gradient.abs().square() / (gradient.abs() + eps)).sum()
             damping = damped / gradient.abs().sum()
+            large_eps = 1_000 * eps
+            large_damped = (gradient.abs().square() / (gradient.abs() + large_eps)).sum()
+            large_epsilon_damping = large_damped / gradient.abs().sum()
 
             null_cutoff = (
                 np.sqrt(2 * np.log(200)) * gradient.norm() / (q.norm() * xhat.norm())
@@ -227,12 +230,6 @@ def _gain_premise_draw(seed, readout_power, widths=(64, 128, 256, 512)):
             broken_scale = broken_q.norm() / np.sqrt(width)
             broken_small_ball = (broken_q.abs() <= tau * broken_scale).double().mean().item()
             broken_alignment = (broken_q * xhat).abs().sum() / (broken_q.norm() * xhat.norm())
-            broken_noise = torch.empty_like(broken_q).uniform_(
-                -tau * scale, -tau * scale / 2, generator=generator,
-            )
-            broken_noise[head] = 0
-            assert broken_noise.abs().max() <= tau * broken_scale
-            broken_flips = ((broken_q + broken_noise).sign() != broken_q.sign()).double().mean().item()
             spread_q = torch.full_like(q, 1.1 * tau * scale)
             spread_q[head] = torch.sqrt(
                 q.square().sum() - spread_q.square().sum() + spread_q[head].square()
@@ -242,12 +239,11 @@ def _gain_premise_draw(seed, readout_power, widths=(64, 128, 256, 512)):
             measurements.append({
                 "width": width,
                 "step": step_index,
-                "flips": flip_fraction,
                 "small_ball": small_ball,
                 "alignment": alignment.item(),
                 "damping": damping.item(),
+                "large_epsilon_damping": large_epsilon_damping.item(),
                 "null_cutoff": null_cutoff,
-                "broken_flips": broken_flips,
                 "broken_small_ball": broken_small_ball,
                 "broken_alignment": broken_alignment.item(),
                 "spread_small_ball": spread_small_ball,
@@ -488,23 +484,21 @@ def test_gain_cotangent_premise_for_both_readout_initializations_and_training():
         for seed in range(4)
     ]
     for measurements in configurations:
-        flips = np.array([row["flips"] for row in measurements])
         small_ball = np.array([row["small_ball"] for row in measurements])
         alignments = np.array([row["alignment"] for row in measurements])
         cutoffs = np.array([row["null_cutoff"] for row in measurements])
-        assert np.all(flips <= small_ball)
         assert np.all(alignments > cutoffs)
         assert alignments.min() > 0.35
-        assert np.array([row["damping"] for row in measurements]).min() > 0.99
+        damping = np.array([row["damping"] for row in measurements])
+        assert damping.min() > 0.7
+        assert np.array([row["large_epsilon_damping"] for row in measurements]).max() < 0.5
         envelope = np.array([
             0.5 * (row["width"] / 64) ** (-1 / 3) for row in measurements
         ])
         assert np.all(small_ball <= envelope)
 
-        broken_flips = np.array([row["broken_flips"] for row in measurements])
         broken_small_ball = np.array([row["broken_small_ball"] for row in measurements])
         broken_alignments = np.array([row["broken_alignment"] for row in measurements])
-        assert broken_flips.min() > 0.95
         assert broken_small_ball.min() > 0.95
         assert np.all(np.array([row["spread_small_ball"] for row in measurements]) <= envelope)
         assert np.all(broken_alignments < cutoffs)

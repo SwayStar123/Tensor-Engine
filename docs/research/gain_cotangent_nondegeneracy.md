@@ -8,7 +8,8 @@ $\tau_n\to0$,
 $$n^{-1}\#\{i:|q_i|\leq \tau_n s_n\}\to0,\qquad
 \frac{\sum_i|q_i h_i|}{\|q\|_2\|h\|_2}\geq c>0,$$
 
-and the finite-width perturbation $e$ being compared with $q$ satisfies
+and the actual finite-width remainder $e$ between the coupled cotangent and its stated leading or independent
+cotangent satisfies
 $\|e\|_\infty\leq\tau_n s_n$.  For Adam epsilon $\epsilon>0$, also require
 
 $$\sum_i\frac{|g_i|^2}{|g_i|+\epsilon}\geq c_\epsilon\sum_i|g_i|$$

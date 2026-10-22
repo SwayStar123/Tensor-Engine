@@ -152,7 +152,7 @@ class Primitive:
         return ()
 
     def own_param_stated(self, op: Op) -> tuple[Stated, ...]:
-        """Assumptions used only by this op's own parameter."""
+        """Parameter-local assumptions."""
         return ()
 
     def contraction_gap(self, op: Op) -> bool:
