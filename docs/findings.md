@@ -1,8 +1,8 @@
 # Findings
 
 Results the engine and its validation produced beyond reproducing published rules: what is believed now, and an
-index of the dated entries. **The full entries are in [`findings_log.md`](findings_log.md)**, newest first and kept
-verbatim. When code, docs or todo items cite "findings <date> '<title>'", that title is listed in the index below.
+index of the dated entries. **The full entries are in [`findings_log.md`](findings_log.md)**, newest first. When code,
+docs or todo items cite "findings <date> '<title>'", that title is listed in the index below.
 
 - [mHC first-step copy deviations and residual-gate transient orders](findings_log.md#2026-10-23--mhc-first-step-copy-deviations-and-residual-gate-transient-orders)
 - [Product-onset coefficient is conditional](findings_log.md#2026-10-22--product-onset-coefficient-is-conditional)
@@ -144,6 +144,7 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 
 ## Current beliefs (summary; updated 2026-10-22)
 
+At fixed LoRA rank, under the displayed fixed-gradient update formulas, the first zero-init adapter-output change is proportional to a squared-norm pushforward of independent Gaussian row projections ([findings log](findings_log.md#2026-10-22--correction-the-lora-law-is-only-identified-as-a-squared-norm-pushforward)).
 For decoupled MLA, paired contracted feature concatenations derive sqrt(eta) for the per-head NoPE query and key, eta
 for the per-head RoPE query, and no action for the shared RoPE key ([finding](findings_log.md#2026-10-22--qk-clip-decomposes-paired-contracted-concatenations)).
 
@@ -503,6 +504,8 @@ Schedule-free on the sphere and `CurvatureFeedback` were superseded by the anyti
 
 ## Index of entries (newest first; full text in `findings_log.md`)
 
+- [Correction: the LoRA law is only identified as a squared-norm pushforward](findings_log.md#2026-10-22--correction-the-lora-law-is-only-identified-as-a-squared-norm-pushforward)
+- [Fixed-rank LoRA's first fixed-gradient change has squared-norm form](findings_log.md#2026-10-22--fixed-rank-loras-first-fixed-gradient-change-has-squared-norm-form)
 - [Depthwise convolution is vector-like along channel width](findings_log.md#2026-10-07--depthwise-convolution-is-vector-like-along-channel-width)
 
 **2026-10-08**

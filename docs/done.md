@@ -1,4 +1,6 @@
 # Done
+- **P0.4 fixed-rank LoRA onset, partial (2026-10-22).** Lean proves structural two-step onset under displayed gradient formulas, a closed-form two-step fixed-gradient recurrence, and the Gaussian squared-norm pushforward.
+- **P0.4 attention Adam, partial (2026-10-22).** Proved rank-S gradient formulas, finite-width Adam weight-history identities, and positive-epsilon entrywise regularity; GenX packaging, execution, consistency, limits, and pivots remain open.
 - **P0.5 fixed-point copy-deviation TP check (2026-10-23).** The default TP report compares each reported
   non-conventional hyper-residual copy deviation once its changing tensors and trained parameter updates reach their
   fixed points, or reports it unavailable with the missing dependency; frozen parameters contribute only their init
@@ -28,6 +30,10 @@
   coherence (`mhc_grown_coherence`) runs as sharded, resumable task lists for the release harness; collect validates
   shards and evaluates the pre-registered criteria (commits 27da0da4, 47a65256). Not yet run.
 
+- **P0.4 SGD network initial-weight law (2026-10-22).** Proved convergence of the finite-step SGD MLP with iid
+  standard-Gaussian U, W, and v to the existing program limit under its Lipschitz and bounded-derivative hypotheses.
+- **P0.5 bounded smooth-map backward series** (2026-10-22): smooth primitive VJPs expand through Taylor degree eight;
+  larger required degrees fail explicitly, and the normaliser radial path retains its closed-form identity.
 - **P0.5 exact smooth-map coefficients (2026-10-22):** removed circular interpolation and its fallback; exact jets are used through degree 12 at exponential derivative cost.
 
 - **P0.9 MLA QK-Clip (2026-10-22).** A minimal decoupled-RoPE replica executes QK-Clip through `EngineOptimizer`: the
@@ -386,6 +392,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   joint-law lower bound recorded in `docs/todo.md`.
 
 ## Maintenance
+- Adam repeated batches: proved exact coordinatewise deduplication and the mixed-time degree-one empirical-average limit for all five trained quantities (`adam_batch_dedup_quantities`, `adam_batch_tanh_repeated_avg`).
 
 - **P0.7.4 depth-assumption provenance (2026-10-13).** Derivations state the depth-coherence policy only when an op
   reads a growing depth sum; fixed-depth graphs no longer overstate that dependency.
@@ -893,3 +900,9 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   explicitly pinned.
 
 - **P0.9 per-block UnitRMS** (2026-10-22): derived the full-rank block constant and added structural `Param.group_dims` assignment; K3's published dimensions give the 1.31 full-versus-block factor.
+- **General-S attention step-2 calculus** (2026-10-22): proved the factorisation of the hand-derived candidate polynomial,
+  its S = 2 specialization, and the S = 2 witness embedded at every S ≥ 2; `attnMomStar` identification and executed convergence remain open.
+- **General-S attention ordering** (2026-10-22): proved symbolic same/opposite-before characterisations for every
+  forward and transposed output-use family; the general-S Gram table remains open.
+- **P0.4 TailUI partial (2026-10-22):** proved closure under fixed sums dominated by one TailUI array and scalar products that are uniformly bounded or exceed one fixed threshold with vanishing probability, including the Lipschitz loss derivative of each fixed-time executed Adam output.
+- **P0.4 partial (2026-10-22):** Norm-Adam finite-state unrolling, five-event construction, and conditional backward/U-row identities; run identity and limit remain open.

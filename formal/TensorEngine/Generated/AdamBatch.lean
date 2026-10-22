@@ -240,6 +240,18 @@ def adam_batch_dedup_identity : Prop :=
       Programs.InProb.ToConst (M := Programs.AdamBatch.K c.B d T + 1)
         (fun n Ws => F n (Programs.AdamBatch.run c (Programs.AdamBatch.init c T Ws) t)) L)
 
+/-- Exact, every width and network state: under `Dedup c c' σ`, if a repeated sample's loss derivative equals its distinct class loss derivative, all five quantities selected by `adam_batch_limit` (h1, act(h1), h2, v and delta2) agree coordinatewise. This is the finite-width identification behind empirical averages of the repeated batch.
+    Used by: the repeated-batch empirical-average corollary `adam_batch_tanh_repeated_avg`. -/
+def adam_batch_dedup_quantities_identity : Prop :=
+  ∀ {d n : ℕ} (c c' : Programs.AdamBatch.Cfg d) (σ : ℕ → ℕ), Programs.AdamBatch.Dedup c c' σ → ∀ (S : Programs.AdamBatch.Net n d) (b : ℕ), b < c.B →
+    c'.dl (σ b) = c.dl b → ∀ (k : Fin 5) (i : Fin n),
+    ![Programs.AdamBatch.bH1 S.U (c'.xs (σ b)) i, c'.act (Programs.AdamBatch.bH1 S.U (c'.xs (σ b)) i),
+      Programs.AdamBatch.bH2 c'.act S.W S.U (c'.xs (σ b)) i, S.v i,
+      Programs.AdamBatch.bDelta2 c'.act c'.dact (c'.dl (σ b)) S.W S.U S.v (c'.xs (σ b)) i] k =
+    ![Programs.AdamBatch.bH1 S.U (c.xs b) i, c.act (Programs.AdamBatch.bH1 S.U (c.xs b) i),
+      Programs.AdamBatch.bH2 c.act S.W S.U (c.xs b) i, S.v i,
+      Programs.AdamBatch.bDelta2 c.act c.dact (c.dl b) S.W S.U S.v (c.xs b) i] k
+
 /-- Configuration: B' ≥ 1 distinct samples (inputs x_u ∈ ℝ^d with a NONSINGULAR Gram matrix, labels y_u ≠ 0) each repeated m ≥ 1 times, i.e. the batch of m B' samples b < m B' with input x_(b/m) and label y_(b/m) (`tanhCfg (m B')`; for m ≥ 2 its input Gram matrix is singular and `adam_batch_gram_pivots` does not apply to it), tanh with the logistic loss, η ≠ 0, 0 ≤ β₁ < 1, 0 < β₂ < 1, ε > 0. The deduplication along b ↦ b/m is the batch of the B' distinct samples itself (`dedup_tanh_repeat`: B'/(m B') · m = 1, so the aggregated loss derivative is the sample's own), whose limit exists under the Gram condition (`adam_batch_tanh_gram`); by `adam_batch_dedup` the executed output of the repeated batch on x_b after t ≤ T μP Adam steps converges in probability to the limit E[v*_t tanh(h2*_(t, b/m))] of the distinct batch at the class b/m, for every T and every m. Non-vacuity: `gram_witness_det` (the standard basis of ℝ^B' for every B' ≥ 1; the second conjunct). Covers: repeated inputs of equal label sign multiplicity. Not covered: unequal multiplicities with the logistic loss (the aggregated loss is a weighted logistic loss, `adam_batch_dedup` applies but `tanhCfg` does not), batches of dependent distinct inputs, and B' > d (the Gram matrix of the distinct inputs must be nonsingular).
     Used by: non-vacuity of `adam_batch_limit` for a SINGULAR input Gram matrix: a batch in which every sample is repeated m times. -/
 def adam_batch_tanh_repeated_identity : Prop :=
@@ -257,5 +269,20 @@ def adam_batch_tanh_repeated_identity : Prop :=
             (Programs.AdamBatch.zStar (Programs.AdamBatch.tanhCfg B' hB' ys xs η β₁ β₂ e0) T (Programs.AdamBatch.Fstar (Programs.AdamBatch.tanhCfg B' hB' ys xs η β₁ β₂ e0) T) (Programs.AdamBatch.Gstar (Programs.AdamBatch.tanhCfg B' hB' ys xs η β₁ β₂ e0) T) ξ) t (b / m))
           ∂(Programs.stdPi (Programs.AdamBatch.K B' d T)))) ∧
   (∀ B' : ℕ, 0 < B' → (Matrix.of fun a b : Fin B' => ∑ j, Programs.AdamBatch.basisXs B' a j * Programs.AdamBatch.basisXs B' b j).det ≠ 0)
+
+/-- For an m-fold repetition of a nonsingular-Gram tanh/logistic batch, every degree-one pseudo-Lipschitz empirical average of the executed network quantities h1, tanh(h1), h2, v, and delta2, selected at arbitrary times t ≤ T and distinct samples u < B', converges in probability to the distinct batch's limit expectation. The repeated selector uses representative m*u. The result concerns the executed network at every width before taking n to infinity. Its hypotheses can fail when labels or the learning rate vanish, Adam parameters leave their stated ranges, or the distinct input Gram is singular; standard-basis inputs and nonzero labels are nondegenerate witnesses. Unequal multiplicities remain open.
+    Used by: degree-one empirical observables for singular-Gram repeated batches. -/
+def adam_batch_tanh_repeated_avg_identity : Prop :=
+  ∀ {d : ℕ} (B' m : ℕ) (hm : 0 < m) (hB' : 0 < B') (ys : ℕ → ℝ) (xs : ℕ → Fin d → ℝ)
+    (η β₁ β₂ e0 : ℝ) (T : ℕ), (∀ b < B', ys b ≠ 0) → 0 < β₂ → β₂ < 1 → 0 < e0 → η ≠ 0 →
+    0 ≤ β₁ → β₁ < 1 → (Matrix.of fun a b : Fin B' => ∑ j, xs a j * xs b j).det ≠ 0 →
+    ∀ {D : ℕ} (sel : Fin D → Fin 5 × ℕ × ℕ), (∀ e, (sel e).2.1 ≤ T) → (∀ e, (sel e).2.2 < B') →
+    ∀ (f : (Fin D → ℝ) → ℝ) (L : ℝ), Limits.PseudoLipschitz f L 1 →
+    Programs.InProb.ToConst (M := Programs.AdamBatch.K (m * B') d T + 1)
+      (fun n Ws => (∑ i, f fun e => Programs.AdamBatch.netQ (Programs.AdamBatch.tanhCfg (m * B') (Nat.mul_pos hm hB') (fun b => ys (b / m)) (fun b => xs (b / m)) η β₁ β₂ e0) T Ws (sel e).1 (sel e).2.1 (m * (sel e).2.2) i) / n)
+      (∫ ξ, f (fun e => Programs.AdamBatch.trainQ (Programs.AdamBatch.tanhCfg B' hB' ys xs η β₁ β₂ e0) (sel e).1 (sel e).2.1 (sel e).2.2
+        (Programs.AdamBatch.uStar (Programs.AdamBatch.tanhCfg B' hB' ys xs η β₁ β₂ e0) T (Programs.AdamBatch.Fstar (Programs.AdamBatch.tanhCfg B' hB' ys xs η β₁ β₂ e0) T) (Programs.AdamBatch.Gstar (Programs.AdamBatch.tanhCfg B' hB' ys xs η β₁ β₂ e0) T) ξ)
+        (Programs.AdamBatch.zStar (Programs.AdamBatch.tanhCfg B' hB' ys xs η β₁ β₂ e0) T (Programs.AdamBatch.Fstar (Programs.AdamBatch.tanhCfg B' hB' ys xs η β₁ β₂ e0) T) (Programs.AdamBatch.Gstar (Programs.AdamBatch.tanhCfg B' hB' ys xs η β₁ β₂ e0) T) ξ))
+        ∂(Programs.stdPi (Programs.AdamBatch.K B' d T)))
 
 end TensorEngine

@@ -17,7 +17,9 @@ namespace TensorEngine
 #print axioms adam_batch_gram_pivots_identity_holds
 #print axioms adam_batch_tanh_gram_identity_holds
 #print axioms adam_batch_dedup_identity_holds
+#print axioms adam_batch_dedup_quantities_identity_holds
 #print axioms adam_batch_tanh_repeated_identity_holds
+#print axioms adam_batch_tanh_repeated_avg_identity_holds
 #print axioms Programs.AdamBatch.gram_witness_det
 
 end TensorEngine
