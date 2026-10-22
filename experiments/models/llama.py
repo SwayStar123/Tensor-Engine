@@ -1,6 +1,4 @@
 """Release Llama replica used by the pre-registered transfer experiment."""
-import math
-
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
@@ -12,13 +10,13 @@ class LlamaBlock(nn.Module):
     def __init__(self, width: int, head_dim: int, qk_norm: bool, seq: int):
         super().__init__()
         heads = width // head_dim
-        if heads == 0 or width % head_dim:
-            raise ValueError(f"Llama width {width} must be divisible by head_dim {head_dim}")
+        if heads == 0 or width % head_dim or width % 4:
+            raise ValueError(f"Llama width {width} must be divisible by head_dim {head_dim} and by 4")
         self.heads = heads
         self.kv_heads = max(1, heads // 4)
         self.head_dim = head_dim
         self.qk_norm = qk_norm
-        hidden = math.ceil((8 * width / 3) / 64) * 64
+        hidden = 11 * width // 4      # ~Llama's 8/3, exactly proportional to width so it traces as a power law
         self.attn_norm = nn.RMSNorm(width)
         self.wq = nn.Linear(width, heads * head_dim, bias=False)
         self.wk = nn.Linear(width, self.kv_heads * head_dim, bias=False)

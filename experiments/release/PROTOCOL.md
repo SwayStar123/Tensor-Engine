@@ -10,7 +10,7 @@ tuned at the target size, on (1) a Llama-style transformer and (2) the DeepSeek-
 
 ## Models
 
-- **Llama** (`experiments/models/llama.py`): pre-RMSNorm, SwiGLU (hidden 8/3·d rounded up to 64), RoPE (base 10⁴),
+- **Llama** (`experiments/models/llama.py`): pre-RMSNorm, SwiGLU (hidden 11/4·d: close to Llama's 8/3 and exactly proportional to width), RoPE (base 10⁴),
   GQA with kv heads = heads/4 (repeat_interleave, then SDPA causal), QK-norm (parameter-free per-head RMSNorm),
   untied embeddings, no biases. Head dim 64.
 - **DeepSeek** (`experiments/models/deepseek.py`, `DeepSeekV41`): the replica with its fixed sizes raised to release

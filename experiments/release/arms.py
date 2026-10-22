@@ -111,7 +111,7 @@ def make_groups(cfg, model, info):
     if unknown:
         raise ValueError(f"unknown engine role names: {sorted(unknown)}")
     for group in groups:
-        role = roles[group["name"]]
+        role = roles[traced.engine_name(group["name"])]
         group["lr"] *= cfg.role_lr.get(role, 1.0)
         group["role"] = role
     if cfg.engine_hold_betas:

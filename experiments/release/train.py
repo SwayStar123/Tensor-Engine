@@ -9,6 +9,7 @@ import math
 import os
 from pathlib import Path
 import random
+import signal
 import subprocess
 import sys
 import time
@@ -168,9 +169,8 @@ def main(path):
         nonlocal signal_stop
         signal_stop = True
 
-    import signal
-
-    signal.signal(signal.SIGUSR1, request_stop)
+    if hasattr(signal, "SIGUSR1"):    # Slurm's pre-limit signal; Windows (local CPU checks) has none
+        signal.signal(signal.SIGUSR1, request_stop)
     if rank == 0:
         stop.unlink(missing_ok=True)
         cfg.dump(run / "config.json")
@@ -191,21 +191,10 @@ def main(path):
     model.to(device)
     stacks = model.blocks if cfg.arch == "llama" else list(model.enc) + list(model.dec)
     if cfg.act_ckpt:
-        from torch.distributed.algorithms._checkpoint.checkpoint_wrapper import (
-            checkpoint_wrapper,
-        )
+        from torch.distributed._composable import checkpoint   # composable: keeps parameter names
 
-        for index, block in enumerate(stacks):
-            wrapped = checkpoint_wrapper(block, preserve_rng_state=True)
-            if cfg.arch == "llama":
-                model.blocks[index] = wrapped
-            elif index < len(model.enc):
-                model.enc[index] = wrapped
-            else:
-                model.dec[index - len(model.enc)] = wrapped
-        stacks = (
-            model.blocks if cfg.arch == "llama" else list(model.enc) + list(model.dec)
-        )
+        for block in stacks:
+            checkpoint(block)
     if cfg.compile:
         for block in stacks:
             block.compile()
