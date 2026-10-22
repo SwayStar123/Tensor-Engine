@@ -138,8 +138,8 @@ in the unit gauge.
    - (b) Llama's global base lr and Llama's m*, applied zero-shot to the matched roles.
    - (c) Llama's m* with the global base lr re-tuned on DeepSeek: a 7-point grid, then seeds 2 and 3 at its best.
    - (a), (b) and the best of (c) use 3 seeds.
-   - (d) Reserved: Llama constants converted to DeepSeek by theory. It will be specified here after the theory
-     note is reviewed, and before any exploratory run starts.
+   - (d) Theory-converted constants: the recipe of `docs/research/cross_arch_conversion.md` §6, μP gauge only,
+     specified below. It is pre-registered here before any exploratory run.
 4. Report:
    - the gaps (b − a) and (c − a), with the 3-seed ranges;
    - per role, the optimum shift log₂(m*_DeepSeek / m*_Llama) in octaves;
@@ -148,7 +148,62 @@ in the unit gauge.
    shape, seed 1) with the transferred constants, next to the Engine DeepSeek target run. This runs in Stage 3 for
    MEDIUM.
 
-**Cost.** About 100 GPU-h at the proxy (both gauges, both architectures). It runs inside Stage 2, because P is
+**Arm (d): theory-converted constants** (`docs/research/cross_arch_conversion.md` §2 and §6; its JUPITER statements
+are hypotheses). Groups are the engine roles above, split by exposure. A matched group h on DeepSeek gets
+c_B,h = c*_A,g · (κ_g / κ_h) · e_h^(1/(α̂+1)) (Theorem S, second form).
+
+The inputs:
+- **c*_A,g:** Llama's per-role constants m*, times its global optimum (procedure step 2).
+- **α̂:** one global value, from the Llama Engine optima of Stage D at 1× and 4× proxy tokens, using
+  c*_T ∝ T^(−α/(α+1)). Its horizon schedule is reported.
+- **e_h:** the exposure, k/N for routed experts and 1 otherwise, read from the engine's rule output, never from
+  names or configs.
+- **κ:** measured on both models at corresponding checkpoints: step 200 of the seed-1 P run at each architecture's
+  own global optimum, with the same data order, warm-up, schedule, betas and step index. κ is the directional
+  derivative of the logits along the group's unit-constant Adam update direction u_h (taken from the checkpoint's
+  optimizer state) on a fixed probe batch of 16 val windows:
+  - D(ε) = ‖f(θ + ε u_h) − f(θ)‖ / ε, with ε₀ = 10⁻³ ‖θ_h‖ / ‖u_h‖ and ε_i = ε₀ / 2^i for i = 0…6;
+  - accept the first i with |D(ε_{i+1}) / D(ε_i) − 1| ≤ 0.05 and return 2 D(ε_{i+1}) − D(ε_i);
+  - κ is *undefined* if no i ≤ 6 is accepted, if ‖θ_h‖ or ‖u_h‖ is zero or non-finite, or if any D(ε_i) is zero or
+    non-finite.
+  - The gradient-spectral probe of the note's §3 is refuted and is not used.
+
+The unconverted set U is each group counted once among:
+- the unmatched groups (role "other");
+- the gated groups (parameters whose output enters a multiplicative gate), from the engine's branch structure;
+- the matched groups whose κ is undefined (these keep their zero-shot constant).
+
+No taring is applied.
+
+Variants:
+- **d0:** U at the gauge default, multiplier 1.
+- **d1:** d0 plus one global scalar re-tuned on DeepSeek (7-point grid, seed 1, then seeds 2 and 3 at its best).
+
+d0, d1 and the replacement runs below use 3 seeds.
+
+Replacement regrets: for each group h, a DeepSeek run at (a)'s constants except h at its arm-(b) value gives
+reg_h(b) = R(that run) − R(a). From these, I_b = (b − a) − Σ_h reg_h(b), S = Σ_{h ∈ U} reg_h(b) and D = d0 − a,
+using the same R (P val loss) throughout. The rule, fixed now, uses pooled standard errors from the seed scatter:
+- **void** if |I_b| > 2 SE(I_b), because the additive premise fails;
+- otherwise **pass** if |D − S| ≤ 2 SE(D − S), and **fail** if it is larger.
+
+Secondary rule, with H = ½(b − a):
+- **substantial** if D − H < −2 SE(D − H);
+- **inconclusive** if |D − H| ≤ 2 SE(D − H);
+- **insufficient** if D − H > 2 SE(D − H).
+
+The theory predicts *substantial* when the matched non-gated replacement regrets exceed H.
+
+Reported signatures:
+- a matched group whose converted constant lies outside its own optimum by more than the α̂ error (a spectral-shape
+  change);
+- the routed-to-shared expert optimum ratio vs e_h^(1/(α̂+1)−1/2).
+
+Arm (d) runs only when the engine exports the role key with branch membership and gates, and each rule's exposure
+(the note's §5 "missing" column). Until then it stays registered but not run; nothing is computed ad hoc.
+
+**Cost.** About 100 GPU-h at the proxy (both gauges, both architectures), plus about 25 GPU-h for arm (d): κ
+measurement, plus about 30 DeepSeek P runs (d0, d1, and the replacement runs for each group). It runs inside Stage 2, because P is
 shared by every variant. The optional target run costs one DeepSeek T run (33 GPU-h for medium, 6 for small).
 
 ## Validation ladder (go / no-go before MEDIUM)
@@ -209,7 +264,7 @@ Starts only after every Stage 2 gate passes and the user gives go.
 - **Assumed MFU:** Llama 25% (d ≤ 512), 35% (1024), 40% (≥ 2048); DeepSeek half of that.
 - **Tokens** = 20 × total params, embeddings and all experts included.
 - **Contingency:** +15% for grid extensions and failed or requeued jobs.
-- **Exploratory arm:** about 100 GPU-h in Stage 2 (pilot) for every variant, plus at most one DeepSeek T run in Stage 3. It is not in the totals below.
+- **Exploratory arm:** about 125 GPU-h in Stage 2 (including arm (d)) (pilot) for every variant, plus at most one DeepSeek T run in Stage 3. It is not in the totals below.
 
 | variant | D_W | d_L (Llama / DeepSeek) | T Llama | T DeepSeek | W | L | D | P | T (incl. β control) | total (+15%) | days on 32 GPUs |
 |---|---|---|---|---|---|---|---|---|---|---|---|
