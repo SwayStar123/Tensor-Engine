@@ -18,7 +18,8 @@ import torch.nn.functional as F
 from torch import nn
 
 from tensor_engine import ADAM, MUON, Assumptions, Graph, Mono, derive_for, parameterize
-from tensor_engine.activations import ACTIVATIONS, DECAY_LOG_FLOOR, bounded_decay
+from tensor_engine.activations import (ACTIVATIONS, DECAY_FLOAT32_GAP, DECAY_LOG_FLOOR, Float32Contraction,
+                                       bounded_decay)
 from tensor_engine.frontend import FrontendError, trace
 from tensor_engine.geometry import HYPERP
 from tensor_engine.torch_ops import delta_rule
@@ -196,7 +197,7 @@ def _kda_graph(head_dim_grows=True, memory=None, l2=True, erase=True, free_key_s
             elif transform == "reshape":
                 gate = g.reshape(gate, gate.dims, "decay_reshape")
             else:
-                raise ValueError(transform)
+                gate = g.act(gate, transform, f"decay_{transform}")
     o = g.delta_rule(q, k, v, gate, beta, "o", memory=memory, erase=erase)
     g.loss(g.linear(g.reshape(o, (hv,), "merge"), out, "W_out"))
     return g
@@ -233,42 +234,120 @@ def test_memory_is_an_axis():
     assert (pure.params["W_v"].sigma, pure.factors) == (d.params["W_v"].sigma, d.factors) and d.enforced == ()
 
 
-def test_float32_bounded_decay_saturation_leaves_growing_memory_unresolved():
+def test_bounded_decay_gap_discharge_rejects_growing_memory():
     bad = derive_for(_kda_graph(memory=Mono.of(seq=1), erase=False), ADAM)
-    unresolved = "o: delta_rule growing memory seq is unresolved: the decay gate's primitive rule does not " \
-                 "establish a contraction gap"
-    assert bad.issues == [unresolved]
+    assert bad.issues == ["o: delta_rule declares growing memory seq next to a decay gate whose primitive rule "
+                          f"establishes the float32 contraction gap {DECAY_FLOAT32_GAP:g}"]
     assert derive_for(_kda_graph(erase=False), ADAM).issues == []
     assert derive_for(_kda_graph(memory=Mono.of(seq=1), erase=False, decay=False), ADAM).issues == []
 
-    totals = []
-    for length in (16, 64):
-        x = torch.ones(1, length, 1, 1)
-        decay = bounded_decay(torch.full_like(x, -20.0))
-        assert torch.equal(decay, torch.ones_like(decay))
-        totals.append(delta_rule(x, x, x, decay, erase=False)[0, -1, 0, 0].item())
-    assert totals == [16.0, 64.0]
+
+
+@pytest.mark.parametrize("dtype", [torch.float16, torch.bfloat16, torch.float32, torch.float64])
+@pytest.mark.parametrize("value", [-math.inf, -10_000.0, -20.0, -16.0, 0.0, math.inf])
+def test_bounded_decay_gap_survives_the_delta_rule_float32_cast(dtype, value):
+    preactivation = torch.full((1, 2, 1, 1), value, dtype=dtype)
+    decay = bounded_decay(preactivation)
+    x = torch.ones(preactivation.shape, dtype=torch.float32)
+    output = delta_rule(x, x, x, decay, erase=False)
+    cap = 1.0 - DECAY_FLOAT32_GAP
+    assert torch.all(decay.float() <= cap)
+    assert output[0, 1, 0, 0] == 1.0 + decay.float()[0, 1, 0, 0]
+    assert output[0, 1, 0, 0] <= 1.0 + cap
+
+
+def test_bounded_decay_certificate_excludes_nan():
+    decay = bounded_decay(torch.tensor(float("nan")))
+    assert torch.isnan(decay)
 
 
 @pytest.mark.parametrize("transforms", [(), ("identity",), ("reshape",), ("identity", "reshape")])
 def test_certified_decay_gap_rejects_growing_memory(monkeypatch, transforms):
     base = ACTIVATIONS["bounded_decay"]
+    contraction = Float32Contraction(0.5)
     monkeypatch.setitem(ACTIVATIONS, "certified_decay", replace(
-        base, torch=lambda x: 0.5 * bounded_decay(x), numpy=lambda x: 0.5 * base.numpy(x),
-        derivative_at_zero=0.5 * base.derivative_at_zero, contraction_gap=True))
+        base, torch=contraction.wrap(lambda x: torch.ones_like(x)), numpy=lambda x: 0.5 * base.numpy(x),
+        derivative_at_zero=0.0))
     gate = ACTIVATIONS["certified_decay"].torch(torch.tensor([-100.0, 0.0, 100.0]))
     assert torch.all(gate <= 0.5)
     direct = derive_for(_kda_graph(memory=Mono.of(seq=1), erase=False, decay_fn="certified_decay"), ADAM).issues
     wrapped = derive_for(_kda_graph(memory=Mono.of(seq=1), erase=False, decay_fn="certified_decay",
                                   decay_transforms=transforms), ADAM).issues
     assert direct == wrapped == ["o: delta_rule declares growing memory seq next to a decay gate whose primitive rule "
-                                 "establishes a contraction gap"]
+                                 "establishes the float32 contraction gap 0.5"]
 
 
-def test_identity_decay_leaves_growing_memory_an_unresolved_assumption():
-    d = derive_for(_kda_graph(memory=Mono.of(seq=1), erase=False, decay_fn="identity"), ADAM)
+def test_contraction_certificate_is_enforced_and_only_value_preserving_ops_carry_it(monkeypatch):
+    base = ACTIVATIONS["bounded_decay"]
+    contraction = Float32Contraction(0.5)
+    certified = replace(base, torch=contraction.wrap(lambda x: torch.ones_like(x)))
+    monkeypatch.setitem(ACTIVATIONS, "certified_decay", certified)
+    assert torch.equal(certified.torch(torch.tensor([-1.0, 1.0])), torch.tensor([0.5, 0.5]))
+    direct = derive_for(_kda_graph(memory=Mono.of(seq=1), erase=False, decay_fn="certified_decay"), ADAM).issues
+    assert direct == ["o: delta_rule declares growing memory seq next to a decay gate whose primitive rule "
+                      "establishes the float32 contraction gap 0.5"]
+    issues = derive_for(_kda_graph(memory=Mono.of(seq=1), erase=False, decay_fn="certified_decay",
+                                  decay_transforms=("sigmoid",)), ADAM).issues
+    assert issues == ["o: delta_rule growing memory seq is unresolved: the decay gate's primitive rule does not "
+                      "establish a contraction gap"]
+
+
+def test_contraction_certificate_rejects_forged_and_replaced_metadata():
+    base = ACTIVATIONS["bounded_decay"]
+
+    def forged(x):
+        return x
+
+    forged.float32_contraction = Float32Contraction(0.5)
+    with pytest.raises(TypeError, match="must be created by Float32Contraction.wrap"):
+        replace(base, torch=forged)
+
+    def injected_later(x):
+        return x
+
+    registered = replace(base, torch=injected_later)
+    injected_later.float32_contraction = Float32Contraction(0.5)
+    assert registered.float32_contraction is None
+
+    certified = Float32Contraction(DECAY_FLOAT32_GAP).wrap(lambda x: torch.ones_like(x))
+    with pytest.raises(AttributeError):
+        certified.float32_contraction = Float32Contraction(0.5)
+    assert certified.float32_contraction.gap == DECAY_FLOAT32_GAP
+    assert certified(torch.tensor(1.0, dtype=torch.float64)).float() == 1.0 - DECAY_FLOAT32_GAP
+
+    with pytest.raises(ValueError, match="too small to represent"):
+        Float32Contraction(2.0 ** -100)
+
+    class Evil(Float32Contraction):
+        def cap(self, value):
+            return value
+
+    with pytest.raises(TypeError, match="cannot be subclassed"):
+        Evil(0.5).wrap(lambda x: x)
+
+
+def test_shipped_decay_cap_preserves_its_lower_bound():
+    assert math.exp(DECAY_LOG_FLOOR) <= 1.0 - DECAY_FLOAT32_GAP
+    values = bounded_decay(torch.tensor([-math.inf, math.inf], dtype=torch.float32))
+    assert values[0] == 1.0 - DECAY_FLOAT32_GAP
+    assert values[1] >= math.exp(DECAY_LOG_FLOOR)
+
+
+def test_half_ulp_contraction_gap_survives_delta_rule_float32_cast():
+    contraction = Float32Contraction(2.0 ** -25)
+    decay = contraction.wrap(lambda x: torch.ones_like(x))(
+        torch.ones((1, 2, 1, 1), dtype=torch.float64))
+    x = torch.ones(decay.shape, dtype=torch.float32)
+    output = delta_rule(x, x, x, decay, erase=False)
+    assert decay.float()[0, 1, 0, 0] == torch.nextafter(torch.tensor(1.0), torch.tensor(0.0))
+    assert output[0, 1, 0, 0] == 1.0 + decay.float()[0, 1, 0, 0]
+
+
+def test_uncertified_sigmoid_decay_leaves_growing_memory_an_unresolved_assumption():
+    d = derive_for(_kda_graph(memory=Mono.of(seq=1), erase=False, decay_fn="sigmoid"), ADAM)
     assert d.issues == ["o: delta_rule growing memory seq is unresolved: the decay gate's primitive rule does not "
                         "establish a contraction gap"]
+    assert torch.sigmoid(torch.tensor(20.0, dtype=torch.float32)) == 1.0
 
 
 def test_decay_approaching_one_has_growing_effective_memory():
@@ -454,6 +533,13 @@ def test_bounded_decay_range_slope_and_numpy_twin():
     a = ACTIVATIONS["bounded_decay"]
     assert torch.allclose(torch.as_tensor(a.numpy(x.detach().numpy())), y.detach())
     assert a.forward_claim == "BOUNDED_DECAY_FORWARD" and not a.zero_at_zero
+
+
+@pytest.mark.parametrize("dtype", [torch.float16, torch.bfloat16, torch.float32, torch.float64])
+def test_bounded_decay_capped_branch_has_zero_gradient(dtype):
+    x = torch.tensor(-20.0, dtype=dtype, requires_grad=True)
+    bounded_decay(x).backward()
+    assert x.grad == 0
 
 
 # ===== the frontend: a Kimi Delta Attention block ===================================================================
