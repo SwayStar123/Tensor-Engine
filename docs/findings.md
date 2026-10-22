@@ -178,8 +178,6 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 
 ## Current beliefs (summary; updated 2026-10-22)
 
-
-
 Capture follows executed key masking and bounded-logit Sinkhorn. Delta-rule reads, routing, learned pooling and
 products preserve a capture law only under the explicit joint-independence premise; otherwise they remain unknown.
 
