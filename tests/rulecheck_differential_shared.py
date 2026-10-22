@@ -1074,7 +1074,7 @@ def test_lean_rule_model_equals_rules_py():
     from tests.test_rulecheck import MODELLED_KINDS
     assert kinds >= MODELLED_KINDS, kinds
     assert all(any(q.startswith("delta ") and f" channel={c} " in q for q in lines)
-               for c in ("shared", "local", "prop", "noise", "example_noise"))
+               for c in ("shared", "local", "prop", "prop_grown", "noise", "example_noise"))
     # dropout in every rule direction, per coordinate and per example, and the noise channels' rules of other ops
     for fn in ("forward", "delta", "backward"):
         for per in ("coordinate", "example"):

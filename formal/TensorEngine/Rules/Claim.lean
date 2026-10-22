@@ -52,6 +52,14 @@ def present (c : Claim) (inputs : List (String × Option Exp)) : RuleM (List Exp
   let kept := c.terms.filter fun term => term.all fun (n, _) => env.any (·.1 == n)
   ({ c with terms := kept } : Claim).exponent env
 
+/-- `rules._present_terms`: selected terms whose inputs are all present. -/
+def presentTerms (c : Claim) (indices : List Nat) (inputs : List (String × Option Exp)) : RuleM (List Exp) :=
+  let env := inputs.filterMap fun (n, v) => v.map fun x => (n, x)
+  let kept := indices.filterMap fun i => match c.terms[i]? with
+    | some term => if term.all fun (n, _) => env.any (·.1 == n) then some term else none
+    | none => none
+  ({ c with terms := kept } : Claim).exponent env
+
 /-- `Claim.coef`: coefficient of an input in a term (0 if absent). -/
 def coef (c : Claim) (i : Nat) (name : String) : Rat :=
   match c.terms[i]? with
