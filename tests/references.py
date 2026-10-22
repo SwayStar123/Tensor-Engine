@@ -283,7 +283,106 @@ ATTENTION_LOGIT_SCALE = {"TP5": n(-1), "U_MUP": n(-1), "MULTIHEAD_LIMITS": n(-1)
 # (`docs/papers/dit_mup.md:32`).
 ATTENTION_LOGIT_SCALE_HEADS = {"TP5": ONE, "DIT_MUP": ONE}
 
-# Each source binds a stable source anchor to value-bearing text on the same line.
+# Independent snapshots make provenance checks sensitive to changes in any recorded value.
+def _completep_source(alpha):
+    L = lambda p: Mono.of(depth=p)  # noqa: E731
+    expected = {
+        ("embed", "init_std"): ONE, ("embed", "lr"): ONE, ("embed", "eps"): n(-1),
+        ("ln_f", "init_std"): ONE, ("ln_f", "lr"): ONE,
+        ("b_ln_f", "init_std"): ONE, ("b_ln_f", "lr"): ONE,
+        ("unembed", "init_std"): ONE, ("unembed", "multiplier"): n(-1),
+        ("unembed", "lr"): ONE, ("unembed", "eps"): n(-1),
+    }
+    for name in ("ln_attn", "b_ln_attn", "ln_mlp", "b_ln_mlp"):
+        expected[(name, "init_std")] = ONE
+        expected[(name, "lr")] = L(alpha - 1)
+    for name in ("W_q", "W_k", "W_v", "W_o", "W_up", "W_down"):
+        expected[(name, "init_std")] = n("-1/2")
+        expected[(name, "lr")] = n(-1) + L(alpha - 1)
+        expected[(name, "eps")] = n(-1) + L(-alpha)
+        expected[(name, "weight_decay")] = n(1)
+    for name in ("b_q", "b_k", "b_v", "b_o", "b_up", "b_down"):
+        expected[(name, "lr")] = L(alpha - 1)
+    return expected
+
+
+REFERENCE_EXPECTED = {
+    "TP5_TABLE3": {
+        ("input", "init_std"): ONE, ("hidden", "init_std"): n("-1/2"),
+        ("output", "init_std"): n(-1), ("bias", "init_std"): ONE,
+        ("input", "sgd_lr"): n(1), ("bias", "sgd_lr"): n(1),
+        ("hidden", "sgd_lr"): ONE, ("output", "sgd_lr"): n(-1),
+        ("input", "adam_lr"): ONE, ("bias", "adam_lr"): ONE,
+        ("hidden", "adam_lr"): n(-1), ("output", "adam_lr"): n(-1),
+    },
+    "COMPLETE_D_P_EPS": {
+        ("input", "adam_eps"): n(-1), ("hidden", "adam_eps"): n(-1),
+        ("bias", "adam_eps"): n(-1), ("output", "adam_eps"): ONE,
+    },
+    "COMPLETEP_ALPHA_HALF": _completep_source(Fraction(1, 2)),
+    "COMPLETEP_ALPHA_ONE": _completep_source(Fraction(1)),
+    "COMPLETEP_BRANCH_SCALE": {
+        Fraction(1, 2): Mono.of(depth="-1/2"), Fraction(1): Mono.of(depth=-1),
+    },
+    "U_MUP": {
+        ("input", "multiplier"): ONE, ("hidden", "multiplier"): n("-1/2"),
+        ("output", "multiplier"): n(-1), ("hidden", "unit_adam_lr"): n("-1/2"),
+        ("output", "unit_adam_lr"): ONE, ("input", "unit_adam_lr"): n("-1/2"),
+    },
+    "MUON_SPECTRAL": {
+        ("input", "muon_lr"): n("1/2"), ("hidden", "muon_lr"): ONE,
+        ("output", "muon_lr"): n("-1/2"),
+    },
+    "COMPLETE_D_P_TRANSFORMER": {
+        ("embed", "adam_lr"): ONE, ("embed", "adam_eps"): n(-1), ("embed", "init_std"): ONE,
+        ("W_q0", "adam_lr"): n(-1), ("W_q0", "adam_eps"): n(-1), ("W_q0", "init_std"): n("-1/2"),
+        ("W_o0", "adam_lr"): n(-1), ("W_o0", "adam_eps"): n(-1),
+        ("W_down0", "adam_lr"): n(-1), ("W_down0", "adam_eps"): n(-1),
+        ("ln_attn0", "adam_lr"): ONE, ("ln_attn0", "adam_eps"): n(-1),
+        ("q_norm0", "adam_lr"): ONE, ("q_norm0", "adam_eps"): ONE,
+        ("ln_f", "adam_lr"): ONE, ("ln_f", "adam_eps"): ONE,
+        ("unembed", "adam_lr"): n(-1), ("unembed", "adam_eps"): ONE,
+        ("unembed", "init_std"): n(-1),
+    },
+    "COMPLETE_D_P_SCHEDULE": {
+        "lr": Mono.of(batch="1/2", tokens="-1/2"),
+        "weight_decay": Mono.of(batch="1/2", tokens="-1/2"),
+        "one_minus_beta1": Mono.of(batch=1, tokens=-1),
+        "one_minus_beta2": Mono.of(batch=1, tokens=-1),
+        "eps": Mono.of(batch="-1/2", tokens="1/2"),
+        "steps": Mono.of(batch=-1, tokens=1),
+    },
+    "POWER_LINES_ADAMW": {
+        "timescale_tpp": Mono.of(tokens="-0.527", parameters="0.527"),
+        "weight_decay_at_fixed_n_b_eta": Mono.of(tokens="-0.473"),
+    },
+    "MUP_MOE_ROUTER_FIXED": {"init_std": ONE, "multiplier": n(-1), "adam_lr": ONE},
+    "COMPLETE_MUE_ROUTER": {"init_std": n("-1/2"), "multiplier": ONE, "adam_lr": n(-1)},
+    "MSSP_ROUTER_REGIME_I": {
+        "init_std": n(-1), "multiplier": ONE, "sgd_lr": n(-1),
+        "adam_lr": n(-1), "adam_eps": ONE,
+    },
+    "MSSP_ROUTER_REGIME_III": {
+        "init_std": n("-1/2"), "multiplier": ONE, "sgd_lr": ONE,
+        "adam_lr": n(-1), "adam_eps": n(-1),
+    },
+    "DEPTH_COHERENCE_CLAIMS": {
+        ("COMPLETEP", "own"): "aligned", ("COMPLETEP", "prop"): None,
+        ("COMPLETEP", "multiplier"): Mono.of(depth=-1),
+        ("DEPTH_MUP", "own"): "aligned", ("DEPTH_MUP", "prop"): "independent",
+        ("DEPTH_MUP", "multiplier"): Mono.of(depth="-1/2"),
+        ("BORDELON", "own"): "aligned", ("BORDELON", "prop"): "independent",
+        ("BORDELON", "multiplier"): Mono.of(depth="-1/2"),
+        ("YAO_NFD", "own"): "aligned", ("YAO_NFD", "prop"): "independent",
+        ("YAO_NFD", "multiplier"): Mono.of(depth="-1/2"),
+        ("COMPLETE_D_P", "own"): None, ("COMPLETE_D_P", "prop"): None,
+        ("COMPLETE_D_P", "multiplier"): None,
+    },
+    "ATTENTION_LOGIT_SCALE": {"TP5": n(-1), "U_MUP": n(-1), "MULTIHEAD_LIMITS": n(-1)},
+    "ATTENTION_LOGIT_SCALE_HEADS": {"TP5": ONE, "DIT_MUP": ONE},
+}
+
+# Evidence entries identify the fields supported by content-bearing paper text.
 REFERENCE_SOURCES = {
     "TP5_TABLE3": {"TP5": ("docs/papers/tp5.md", "[tex: TP5.tex:427-458]", "Table 3")},
     "COMPLETE_D_P_EPS": {"COMPLETE_D_P": (

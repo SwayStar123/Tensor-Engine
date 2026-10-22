@@ -1,17 +1,21 @@
 from pathlib import Path
 
+import pytest
+
 from tests import references as ref
 
 
-def test_reference_records_resolve_to_source_anchored_paper_files():
-    paper_claim_records = {
-        "TP5_TABLE3", "COMPLETE_D_P_EPS", "COMPLETEP_ALPHA_HALF", "COMPLETEP_ALPHA_ONE",
-        "COMPLETEP_BRANCH_SCALE", "U_MUP", "MUON_SPECTRAL", "COMPLETE_D_P_TRANSFORMER",
-        "COMPLETE_D_P_SCHEDULE", "POWER_LINES_ADAMW", "MUP_MOE_ROUTER_FIXED", "COMPLETE_MUE_ROUTER",
-        "MSSP_ROUTER_REGIME_I", "MSSP_ROUTER_REGIME_III", "DEPTH_COHERENCE_CLAIMS",
-        "ATTENTION_LOGIT_SCALE", "ATTENTION_LOGIT_SCALE_HEADS",
-    }
-    assert set(ref.REFERENCE_SOURCES) == paper_claim_records
+def _paper_claim_records():
+    return {name: getattr(ref, name) for name in ref.REFERENCE_EXPECTED}
+
+
+def _check_reference_provenance(records):
+    assert set(records) == set(ref.REFERENCE_EXPECTED) == set(ref.REFERENCE_SOURCES)
+    for name, actual in records.items():
+        assert actual == ref.REFERENCE_EXPECTED[name], (
+            f"{name}: recorded fields differ from the source transcription"
+        )
+
     expected_papers = {
         "DEPTH_COHERENCE_CLAIMS": {paper for paper, _ in ref.DEPTH_COHERENCE_CLAIMS},
         "ATTENTION_LOGIT_SCALE": set(ref.ATTENTION_LOGIT_SCALE),
@@ -31,7 +35,23 @@ def test_reference_records_resolve_to_source_anchored_paper_files():
             )
 
 
+def test_reference_records_match_source_transcriptions_and_anchors():
+    _check_reference_provenance(_paper_claim_records())
+
+
+@pytest.mark.parametrize(
+    ("record", "field"),
+    [(record, field) for record, claims in ref.REFERENCE_EXPECTED.items() for field in claims],
+)
+def test_reference_provenance_detects_every_recorded_value_mutation(record, field):
+    records = _paper_claim_records()
+    records[record] = dict(records[record])
+    records[record][field] = object()
+    with pytest.raises(AssertionError, match=f"^{record}:"):
+        _check_reference_provenance(records)
+
+
 def test_repaired_shallow_horizon_reference_names_its_target_content():
-    citation = "`docs/research/completep.md:159`, \"Theory at fixed tokens\""
+    citation = "`docs/research/completep.md`, content \"Theory at fixed tokens; no batch/horizon parameterization\""
     assert citation in Path("docs/papers/shallow_horizons.md").read_text()
-    assert "Theory at fixed tokens" in Path("docs/research/completep.md").read_text().splitlines()[158]
+    assert "Theory at fixed tokens; no batch/horizon parameterization" in Path("docs/research/completep.md").read_text()
