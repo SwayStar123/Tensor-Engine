@@ -20,6 +20,7 @@ class Read:
     forward_attained: bool      # the input's forward scale rests on attained claims
     change_attained: bool       # the input's change scale rests on attained claims
     parameter: bool = False     # the read is the op's own parameter (``tensor`` its name): its init scale and update
+    relative: bool = False      # init/head-specific part, relative to the tensor's whole trained scale
 
     @property
     def attained(self) -> bool:
@@ -40,10 +41,14 @@ class Read:
 
     def scale(self, derivation):
         """The read's upper-bound envelope of forward/change alternatives, including its gain."""
+        if self.relative:
+            return derivation.forward[self.tensor] - derivation.trained(self.tensor) + self.gain
         return mono_max([v for v in self._scales(derivation) if v is not None]) + self.gain
 
     def attained_scale(self, derivation):
         """The read's envelope of alternatives known to be attained, including its gain."""
+        if self.relative:
+            return self.scale(derivation) if self.forward_attained else None
         alternatives = []
         if self.parameter:
             s = derivation.scales[self.tensor]
@@ -126,8 +131,10 @@ class DesiderataReport:
 
     def degenerate_issues(self) -> list[str]:
         """An issue per op and input `regimes` finds vanishing, naming a ray where it does."""
-        return [f"degenerate: {r.kind} {r.op} reads its {r.what} {r.tensor} below its own O(1) scale on the ray "
-                f"{ray_label(ray)}: the read (trained: init scale or change) {self._read(r)} vanishes there"
+        return [f"degenerate: {r.kind} {r.op} reads its {r.what} {r.tensor} below "
+                f"{'the shared trained part' if r.relative else 'its own O(1) scale'} on the ray "
+                f"{ray_label(ray)}: the read ({'init / trained' if r.relative else 'trained: init scale or change'}) "
+                f"{self._read(r)} vanishes there"
                 for r, ray in self.regimes().items() if ray not in (None, "unknown")]
 
     def _structure(self) -> None:

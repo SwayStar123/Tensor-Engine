@@ -3,6 +3,14 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-22 — Growing head dimension collapses the attend score distinction
+
+For muP's `1 / head_dim` score scale, the head-specific initialization part is `head_dim^-1/2` relative to the
+Theta(1) aligned trained part. `attend` now reports that vanishing distinction for SGD, Adam, sign/Lion and Muon as an
+unenforced nondegeneracy read. This is the engine's conditional aligned-change prediction, not an empirical optimizer
+classification; calibrated trained-logit tests remain open. It matches Bordelon et al. Result 1 as TeX-anchored in
+`docs/papers/multihead_limits.md` [N:289-305, N:1708-1765].
+
 ## 2026-10-16 — mHC Sinkhorn reads are unknown under the copy-deviation rules
 
 With the mixing contracting the streams' deviation, the mixing-logit gate and bias carry no depth exponent, so the

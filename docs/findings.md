@@ -4,6 +4,8 @@ Results the engine and its validation produced beyond reproducing published rule
 index of the dated entries. **The full entries are in [`findings_log.md`](findings_log.md)**, newest first and kept
 verbatim. When code, docs or todo items cite "findings <date> '<title>'", that title is listed in the index below.
 
+- [Growing head dimension collapses the attend score distinction](findings_log.md#2026-10-22--growing-head-dimension-collapses-the-attend-score-distinction)
+
 - [Moment-candidate boundaries and transform-declared laws remain undetermined](findings_log.md#2026-10-15--moment-candidate-boundaries-and-transform-declared-laws-remain-undetermined)
 - [Constant decay horizon is conditionally final-loss optimal only at spectral matching](findings_log.md#2026-10-15--constant-decay-horizon-is-conditionally-final-loss-optimal-only-at-spectral-matching)
 - [Fixed-filter response remains a stated law](findings_log.md#2026-10-15--fixed-filter-response-remains-a-stated-law)
@@ -360,8 +362,9 @@ before they are relied on.
   derivations are order independent up to a certified gauge. The full quotient claim remains open. Nondegeneracy is
   asked of the trained scale: at init it conflicts with non-laziness for growing head_dim (unit init logits make the
   stream into attention lazy). Under the aligned-change assumption, muP's 1/d attention has a zero trained-change
-  exponent. Measured slopes are near 0 for SGD and Muon and below 0 for Adam, without a calibrated acceptance test
-  (unresolved for every optimizer). Growing-head collapse is outside the desideratum (2026-10-12).
+  exponent. Its head-specific initialization part is now an unenforced `attend` read and vanishes relative to that
+  trained part when head dimension grows. Measured slopes are near 0 for SGD and Muon and below 0 for Adam, without a
+  calibrated acceptance test (unresolved for every optimizer; findings 2026-10-22).
 
 - **The optimizer calculus.**
   - Batch and duration exponents follow from each transform.

@@ -11,7 +11,8 @@ from fractions import Fraction
 
 import pytest
 
-from tensor_engine import ADAM, MUON, Graph, Mono, derive_for
+from tensor_engine import ADAM, LION, MUON, SGD, Graph, Mono, derive_for
+from tests.tp_models import attention_graph
 from tensor_engine.exponents import ONE
 from tensor_engine.primitives import PRIMITIVES
 from tensor_engine import rules
@@ -45,6 +46,24 @@ def _degenerate(d) -> list[str]:
 
 def _rays(d) -> dict[tuple[str, str], dict | None]:
     return {(r.op, r.tensor): ray for r, ray in d.regimes().items()}
+
+
+@pytest.mark.parametrize("optimizer", [SGD, ADAM, LION, MUON], ids=lambda o: o.name)
+def test_growing_head_dimension_reports_head_collapse(optimizer):
+    """With fixed heads and growing per-head dimension, 1/d scores have an n^-1/2 head-specific initialization
+    part relative to their Theta(1) aligned trained part. Attend reports that distinction without enforcing it."""
+    d = derive_for(attention_graph(scale_heads=False), optimizer)
+    reads = [(read, ray) for read, ray in d.regimes().items() if read.what == "head-specific score part"]
+    assert len(reads) == 1
+    read, ray = reads[0]
+    assert (read.op, read.kind, read.tensor, read.relative, read.enforced) == (
+        "attn", "attend", "scores", True, False)
+    assert read.scale(d) == -N / 2
+    assert ray == {"width": 1}
+    assert "aligned head change" in {assumption.name for assumption in d.stated}
+    assert d.degenerate_issues()[-1] == (
+        "degenerate: attend attn reads its head-specific score part scores below the shared trained part on the ray "
+        "width=1: the read (init / trained) n^(-1/2) vanishes there")
 
 
 def test_a_linearised_gelu_is_reported():

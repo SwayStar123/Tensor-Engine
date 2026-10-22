@@ -670,6 +670,11 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
             if with_desiderata and "nondegenerate" in a.desiderata and scale and read.enforced:
                 desiderata.append(Desideratum("nondegenerate", tuple(Affine(-gain) - term for term in scale),
                                               f"{t.name} is Theta(1) in training (read by {out.name})"))
+        for relative in primitives.of(op).relative_reads(op):
+            t = relative.tensor
+            forward_attained = t.name not in ctx.bounded
+            reads.append(Read(out.name, op.kind, t.name, relative.what, False, ONE,
+                              forward_attained, False, relative=True))
         at_exact = None                      # the change terms at the inputs' exact scales, for the desiderata
         if with_desiderata and not _in_stream(op):
             at_exact = terms

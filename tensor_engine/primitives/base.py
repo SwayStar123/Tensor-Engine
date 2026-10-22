@@ -72,6 +72,13 @@ class RegimeRead:
     gain: Mono = ONE
 
 
+@dataclass(frozen=True)
+class RelativeRead:
+    """A primitive's structural distinction, measured relative to the tensor's trained scale."""
+    tensor: Any
+    what: str
+
+
 class UnsupportedFirstStepError(NotImplementedError):
     """A builder-reachable op variant whose first-step law is explicitly not implemented."""
 
@@ -115,6 +122,10 @@ class Primitive:
 
     def regime_reads(self, op) -> tuple[RegimeRead, ...]:
         """Operand reads declared by this primitive variant."""
+        return ()
+
+    def relative_reads(self, op) -> tuple[RelativeRead, ...]:
+        """Components which must not vanish relative to their tensor's trained scale."""
         return ()
 
     def unattained_inputs(self, op, claim, graph) -> frozenset[int]:
