@@ -7,22 +7,29 @@ from functools import lru_cache
 import numpy as np
 
 from .. import provenance, rules
-from ..assumptions import SPREAD_ATTENTION, Coherence, GradientScale
+from ..assumptions import ALIGNED_HEAD_CHANGE, SPREAD_ATTENTION, Coherence, GradientScale
 from ..capture import averaged
 from ..claims import ATTEND_BACKWARD_PROBS, ATTEND_BACKWARD_VALUES, ATTEND_MEAN_PLUS_NOISE
 from ..exponents import Mono, mono_max
 from ..graph import Graph, Tensor
-from .base import Primitive, count_attrs, finite_keys, visible_keys
+from .base import Primitive, RegimeRead, count_attrs, finite_keys, visible_keys
 
 
 class Attend(Primitive):
     kind = "attend"
-    assumes = (SPREAD_ATTENTION,)           # the average over keys at init
+    assumes = (SPREAD_ATTENTION,)
     unit_constant = True
 
     claims = ("ATTEND_MEAN_PLUS_NOISE", "ATTEND_BACKWARD_PROBS", "ATTEND_BACKWARD_VALUES")   # change: claims.MUL_DELTA
 
     builders = ("attend",)
+
+    def regime_reads(self, op):
+        producer = op.inputs[0].producer
+        if producer is None or producer.kind != "softmax":
+            return ()
+        return (RegimeRead(None, "head-specific score part", False, tensor=producer.inputs[0], reference="trained",
+                           assumes=(ALIGNED_HEAD_CHANGE,)),)
 
     def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
         from ..copies import bilinear_centered

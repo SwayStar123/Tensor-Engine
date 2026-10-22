@@ -64,12 +64,18 @@ Moments = tuple[float, float]       # (RMS, cross-position correlation rho) of a
 
 @dataclass(frozen=True)
 class RegimeRead:
-    """A primitive operand read against an O(1) reference scale: an input, or (``input_index`` None) the op's own
-    parameter, read at its init scale (its grown size if zero-init)."""
+    """A structural read of an operand, optionally compared with its trained scale.
+
+    An ordinary read names an input, or (``input_index`` None) the op's own parameter. A comparison read supplies
+    ``tensor`` and ``reference="trained"``; it reads that tensor's initialization relative to its trained scale.
+    """
     input_index: int | None
     what: str
     saturates: bool = True
     gain: Mono = ONE
+    tensor: Any = None
+    reference: str | None = None
+    assumes: tuple[Stated, ...] = ()
 
 
 class UnsupportedFirstStepError(NotImplementedError):

@@ -449,10 +449,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
   - desiderata priority / minimum-violation enforcement: the attention conflict that motivated it was a mis-stated
     nondegeneracy (now on the trained scale, findings 2026-10-12); no shipped derivation is known to need a priority.
     If one does: (a) decide which desideratum wins, (b) exact post-checked violation levels with per-stage certificates
-    (a 2026-10-11 attempt minimised LP relaxations only). Open: growing head_dim collapses the heads in the muP limit
-    (Bordelon et al. Result 1), a degeneracy no desideratum states; establish or reject the aligned-change regime for
-    every optimizer with a calibrated acceptance test of the trained-logit slope (predeclared step, width range, null,
-    threshold shown to reject a wrong exponent; Adam's slope is clearly negative at 4-10 steps, the damped regime).
+    (a 2026-10-11 attempt minimised LP relaxations only). Growing-head-dimension collapse is now an unenforced
+    `attend` nondegeneracy read, and the step-4 calibrated test classifies Muon as aligned and SGD, Adam and sign/Lion
+    as damped over head dimensions 8--128 (`docs/done.md`; findings 2026-10-22). Open: determine whether the three
+    damped optimizers approach the aligned regime at later steps.
   - certify a contraction gap for a shipped decay gate in the executed dtype (e.g. a provable range <= 1 - delta);
     every shipped gate currently leaves growing memory an explicit unresolved assumption under float32;
   - prove or refute "every order's lexicographic maximum lies on the gauge orbit" (needs the Pareto frontier of S; measured true
