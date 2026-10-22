@@ -1,4 +1,5 @@
 import json
+from fractions import Fraction
 from types import SimpleNamespace
 
 import numpy as np
@@ -8,6 +9,8 @@ import torch
 from experiments import damping_regime
 from experiments._context import default_dtype
 from tensor_engine import torch_ops
+from tensor_engine.errors import ScaleTooComplex
+from tensor_engine.exponents import Mono
 
 
 RS = np.array([1.0, 2.0, 4.0])
@@ -105,7 +108,6 @@ def test_registered_cli_runs_real_configurations_and_fails_false_supported_crite
         ("P2.1", "qk_norm", 1, 1, "UNEXPECTED-PASS"),
         ("P2.2", "qk_norm", 1, 1, "NOT_EVALUATED"),
         ("P2.4", "qk_norm_untied", 1, 0, "EXPECTED-FAIL"),
-        ("P3.2", "deepseek_v4", 3, 0, "EXPECTED-FAIL"),
     ],
 )
 def test_registered_cli_exercises_real_case_and_optimizer_wiring(
@@ -139,6 +141,33 @@ def test_registered_cli_exercises_real_case_and_optimizer_wiring(
     if expected_outcome != "NOT_EVALUATED":
         assert "needs step" not in output
     assert set(json.loads(result.read_text())["registered"]) == {prediction}
+
+
+@pytest.mark.slow
+def test_registered_deepseek_case_derives_sinkhorn_eps_at_inverse_composed_depth(monkeypatch):
+    """The registered P3.2 case derives through the executed eps-final Sinkhorn (each eps scaled as the inverse
+    composed depth); the damping report that follows then exceeds the scale-complexity limit."""
+    monkeypatch.setattr(damping_regime, "REGISTERED", {"P3.2": damping_regime.REGISTERED["P3.2"]})
+    derived = []
+    real = damping_regime.derive_for
+
+    def spy(graph, opt):
+        derivation = real(graph, opt)
+        derived.append(derivation)
+        return derivation
+
+    monkeypatch.setattr(damping_regime, "derive_for", spy)
+    with pytest.raises(ScaleTooComplex, match="monomials"):
+        damping_regime.main([
+            "--case", "deepseek_v4", "--ratios", "0.5", "1", "2", "--seeds", "1", "--steps", "3",
+        ])
+
+    (derivation,) = derived
+    assert not derivation.issues
+    sinkhorns = [op for op in derivation.graph.ops if op.kind == "sinkhorn"]
+    assert sinkhorns and all(op.attrs["eps"] > 0 for op in sinkhorns)
+    inverse_depth = Mono.of(depth=Fraction(-1))
+    assert [derivation.numeric_scales[(op.output.name, "eps")][0] for op in sinkhorns] == [inverse_depth] * len(sinkhorns)
 
 
 def test_registered_outcome_marks_failures_and_unexpected_passes_for_nonzero_exit():

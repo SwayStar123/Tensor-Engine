@@ -343,4 +343,38 @@ theorem depth_cone_identity_holds : depth_cone_identity := by
   have hk : 0 ≤ 4 * a * b * ∑ i, w i := by positivity
   nlinarith [mul_le_mul_of_nonneg_left h2 hk, sq_nonneg ((a + b) * ∑ i, w i * lam i - 2 * a * b * ∑ i, w i)]
 
+theorem tied_coherence_identity_holds : tied_coherence_identity := by
+  intro m n eps G heps hG
+  dsimp only
+  have hentry : ∃ i j, G i j ≠ 0 := by
+    by_contra h
+    apply hG
+    funext i j
+    by_contra hij
+    exact h ⟨i, j, hij⟩
+  obtain ⟨i, j, hij⟩ := hentry
+  have hsquares : 0 < ∑ i, ∑ j, G i j ^ 2 := by
+    have hrow : G i j ^ 2 ≤ ∑ j, G i j ^ 2 :=
+      Finset.single_le_sum (fun j _ => sq_nonneg (G i j)) (Finset.mem_univ j)
+    have hall : (∑ j, G i j ^ 2) ≤ ∑ i, ∑ j, G i j ^ 2 :=
+      Finset.single_le_sum (fun i _ => Finset.sum_nonneg fun j _ => sq_nonneg (G i j)) (Finset.mem_univ i)
+    exact lt_of_lt_of_le (sq_pos_of_ne_zero hij) (hrow.trans hall)
+  have hdenom : 0 < Real.sqrt (∑ i, ∑ j, G i j ^ 2) + eps :=
+    add_pos_of_pos_of_nonneg (Real.sqrt_pos.2 hsquares) heps
+  have hlower : 0 < ((17 : ℝ) / 25) * (∑ i, ∑ j, G i j ^ 2) /
+      (Real.sqrt (∑ i, ∑ j, G i j ^ 2) + eps) := by positivity
+  have hdescent := Capture.orthogonalise_descent 5 eps heps G
+  have htotal : 0 < ∑ i, ∑ j, G i j * Ops.orthogonalise 5 eps G i j :=
+    lt_of_lt_of_le hlower hdescent
+  refine ⟨htotal, ?_, ?_⟩
+  · simpa only [neg_mul, Finset.sum_neg_distrib] using neg_lt_zero.mpr htotal
+  · calc
+      0 < 2 * ∑ i, ∑ j, G i j * Ops.orthogonalise 5 eps G i j := mul_pos (by norm_num) htotal
+      _ = ∑ i, ∑ j, (2 * G i j) * Ops.orthogonalise 5 eps G i j := by
+        rw [Finset.mul_sum]
+        apply Finset.sum_congr rfl
+        intro i _
+        rw [Finset.mul_sum]
+        exact Finset.sum_congr rfl fun j _ => by ring
+
 end TensorEngine

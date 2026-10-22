@@ -8,9 +8,9 @@ lives here, outside the engine.
     python -m tensor_engine.claims.solver_certificates [--write]     # the same (the command the files name)
 
 prints (or writes) formal/TensorEngine/Proofs/Solver/<Name>.lean for every derivation in `CERTIFIED`: the LP
-certificates, envelope rules and uniqueness data (order independence, trade-offs, face bounds) of each solve.
+certificates, sampled envelope checks and uniqueness data (order independence, trade-offs, face bounds) of each solve.
 
-The derivations: the MLPs under SGD / Adam / Muon, an MLP with a positions axis (coupled axes, an envelope rule), the
+The derivations: the MLPs under SGD / Adam / Muon, an MLP with a positions axis, the
 deep transformer on width and depth (also tied, with nGPT's normalised stream, and with grouped-query attention), a
 shallow transformer, and an attention block over a growing sequence; and a pre-norm stack with an imposed alpha < 1, where
 the solver enforced the desiderata on depth (`Derivation.enforced`): the certified point is the one `derive` returns,

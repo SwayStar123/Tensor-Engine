@@ -52,7 +52,8 @@ NOT_MODELLED_BRANCHES = {"KEYMASK_VISIBLE_COUNTS"}
 # The registered kinds and activations the Lean rule model does not cover yet: an explicit, reviewed gap (docs/todo.md
 # P0.8.1), not a silent one. Shrink these as the model grows; a new primitive or activation must be added to the model
 # or listed here (test_every_kind_is_modelled_or_listed).
-NOT_YET_MODELLED_KINDS = {"position_mean", "spatial_pool", "spatial_transform"}
+NOT_YET_MODELLED_KINDS = {"feature_reduce", "position_mean", "spatial_pool", "spatial_transform", "unfold",
+                          "zero"}
 MODELLED_ACTIVATIONS = {"bounded_decay", "gelu", "hardsigmoid", "hardswish", "identity", "relu", "relu6",
                         "sigmoid", "silu", "sin", "softplus", "sqrt_softplus", "tanh"}
 NOT_YET_MODELLED_ACTIVATIONS = set()
@@ -200,15 +201,32 @@ _LP = ("todo P0.8.1: the solver's linear-program pass uses symbolic `Affine` exp
 _ERROR = ("an error path (the rule raises: no part of a concatenation dominates the size); failing calls are not "
           "recorded as queries, and the model's `concatTotal` throws the same way")
 _NO_DECAY_GAP = "every shipped gate leaves growing memory unresolved"
+_BAD_DECLARATION = ("a primitive declaring a regime input its op lacks is a programming error, raised before any rule runs "
+                    "(tests/test_regimes.py); no query is built from one")
+_MALFORMED_CALL = ("an op that owns a parameter its rule reads as a regime read, called without that parameter's scales, "
+                   "is malformed: it raises (tests/test_regimes.py) and the harness builds no such query")
+
+_MIX_FIXED_SUM = ("todo, Open mHC: the rule model lacks `mix`'s fixed-sum change path (weights from an "
+                  "exact-column-sum producer acting on copies), so a query there could not be compared")
 
 UNEXERCISED_BRANCHES = {
+    ("tensor_engine/primitives/mix.py", "Mix.delta", "if", "seen is None", "false"): _MIX_FIXED_SUM,
+    ("tensor_engine/primitives/mix.py", "_seen", "if", "ctx.channel == rules.Channel.DEVIATION", "false"):
+        _MIX_FIXED_SUM,
+    ("tensor_engine/primitives/mix.py", "_seen", "if", "ctx.channel == rules.Channel.DEVIATION", "true"):
+        _MIX_FIXED_SUM,
+    ("tensor_engine/primitives/mix.py", "_seen", "if", "len(over) != 1 or not _fixed_sums(op)", "false"):
+        _MIX_FIXED_SUM,
+    ("tensor_engine/primitives/mix.py", "_seen", "ifexp", "ctx.deviation_axis == over[0].name", "false"):
+        _MIX_FIXED_SUM,
+    ("tensor_engine/primitives/mix.py", "_seen", "ifexp", "ctx.deviation_axis == over[0].name", "true"):
+        _MIX_FIXED_SUM,
+    ("tensor_engine/rules.py", "forward", "if", "not 0 <= read.input_index < len(xs)", "true"): _BAD_DECLARATION,
+    ("tensor_engine/rules.py", "forward", "if", "p is None", "true"): _MALFORMED_CALL,
     ("tensor_engine/rules.py", "_prune.le", "if", "isinstance(diff, Affine)", "true"): _LP,
     ("tensor_engine/rules.py", "_prune.le", "if", "diff.coeffs", "true"): _LP,
     ("tensor_engine/rules.py", "_prune.le", "if", "diff.coeffs", "false"): _LP,
     ("tensor_engine/primitives/dropout.py", "Dropout.forward", "if", "not isinstance(r, Mono)", "true"): _LP,
-    ("tensor_engine/primitives/norm.py", "Norm.delta", "if", "isinstance(dx, Mono)", "false"): _LP,
-    ("tensor_engine/primitives/norm.py", "Norm.delta", "if", "x_exact == ONE", "true"): _LP,
-    ("tensor_engine/primitives/norm.py", "Norm.delta", "if", "x_exact == ONE", "false"): _LP,
     ("tensor_engine/primitives/concat.py", "total", "if", "largest not in sizes", "true"): _ERROR,
     ("tensor_engine/primitives/delta_rule.py", "_has_contraction_gap", "if",
      "primitive.contraction_gap(producer)", "true"): _NO_DECAY_GAP,
@@ -235,7 +253,7 @@ def test_forward_of_a_pretrained_weight_does_not_depend_on_the_channel_the_conte
     xs = [d.forward[t.name] for t in op.inputs]
 
     def terms(channel):
-        ctx = solve._EvalContext(d.assumptions, d.factors)
+        ctx = solve._EvalContext(d.graph, d.assumptions, d.factors)
         ctx.channel = channel
         out = rules.forward(op, xs, p, ctx)
         assert ctx.channel == channel, "the context's channel is restored"

@@ -18,7 +18,8 @@ DERIVATION = derive_for(GRAPH, MUON)
 BASE = {"in": 16, "hidden": 16, "out": 16}
 FIXED_SCALE = TrainingScale(stationary_response="centred",
                             stationary_mean_response=Mono.of(batch="1/2", tokens="-1/2"),
-                            integrated_covariance=Mono())
+                            integrated_covariance=Mono(),
+                            axis_ranges=(("batch", 1, 1), ("tokens", 1, 1)), mean_noise_ratio=0.5)
 
 
 def _noise_with_decay_run(seed, batch, tokens, old_beta_rule=False):
@@ -81,4 +82,3 @@ def test_fixed_beta_batch_discrepancy_and_duration_measurement_with_old_rule_con
     )
     assert old_batch_ratio == pytest.approx(0.187, abs=0.005)
     assert old_duration_ratio == pytest.approx(4.930, abs=0.01)
-
