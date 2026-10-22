@@ -21,7 +21,7 @@ import numpy as np
 import torch
 
 from experiments.confinement_null import BASE, BASE_DEPTH
-from experiments.position_correlation import DATA
+from experiments.tinystories import splits, windows
 from tensor_engine import derive_for, parameterize
 from tensor_engine.geometry import PRESETS
 from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
@@ -33,12 +33,10 @@ SEQ = 128
 
 class Text:
     def __init__(self):
-        raw = np.frombuffer(open(DATA, "rb").read(), dtype=np.uint8)
-        self.data = raw[:int(len(raw) * 0.9)]
+        self.data = splits((("train", 0.9),))["train"]
 
     def batch(self, n: int, rng) -> torch.Tensor:
-        starts = rng.integers(0, len(self.data) - SEQ - 1, n)
-        return torch.tensor(np.stack([self.data[i:i + SEQ + 1] for i in starts]), dtype=torch.long)
+        return windows(self.data, n, SEQ, rng, device=None)
 
 
 class Markov:

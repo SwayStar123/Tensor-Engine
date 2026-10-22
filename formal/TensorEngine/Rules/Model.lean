@@ -107,7 +107,8 @@ structure Ctx where
 
 /-- Executable stated coherence policy. Graph structure supplies only the tied/untied selector. -/
 def depthCoherencePolicy (channel : String) (tied : Bool) : String :=
-  if channel == "shared" || channel == "local" || channel == "deviation" || (tied && channel == "prop") then "aligned"
+  if channel == "shared" || channel == "local" || channel == "prop_grown" || channel == "deviation" ||
+      (tied && channel == "prop") then "aligned"
   else "independent"
 
 def opDepthCoherencePolicy (op : OpInfo) (a : Assumptions) (channel : String) : String :=
@@ -579,23 +580,19 @@ def delta (op : OpInfo) (xs : List Exp) (dxs : List (Option Exp)) (p : Option Pa
   if kind == "add" then return ← ADD_BOUND.present [("a", dx), ("b", ← nth dxs 1 "dxs[1]")]
   if kind == "gain" then
     let p ← need p "op.param"
-    let init ← GAIN_DELTA.present [("sigma", p.sigma), ("dx", dx), ("mu", none), ("x", none), ("grown", none)]
-    let update ← GAIN_DELTA.present [("sigma", none), ("dx", none), ("mu", mu), ("x", some x), ("grown", none)]
-    let grown ← GAIN_DELTA.present [("sigma", none), ("dx", dx), ("mu", none), ("x", none), ("grown", p.grown)]
+    let init ← GAIN_DELTA.presentTerms [0] [("sigma", p.sigma), ("dx", dx)]
+    let update ← GAIN_DELTA.presentTerms [1] [("mu", mu), ("x", some x)]
+    let grown ← GAIN_DELTA.presentTerms [2] [("grown", p.grown), ("dx", dx)]
     if ctx.channel != "prop" && ctx.channel != "prop_grown" then return init ++ update ++ grown
-    return update ++ (← parameterDxTerms ctx init grown true)
+    return update ++ (← parameterDxTerms ctx init grown false)
   if kind == "lerp" then
     let p ← need p "op.param"
     let db ← nth dxs 1 "dxs[1]"
     let b ← nth xs 1 "xs[1]"
-    let direct ← LERP_DELTA.present [("da", dx), ("db", none), ("sigma", none), ("mu", none),
-      ("a", none), ("b", none), ("grown", none)]
-    let init ← LERP_DELTA.present [("da", dx), ("db", db), ("sigma", p.sigma), ("mu", none),
-      ("a", none), ("b", none), ("grown", none)]
-    let update ← LERP_DELTA.present [("da", none), ("db", none), ("sigma", none), ("mu", mu),
-      ("a", some x), ("b", some b), ("grown", none)]
-    let grown ← LERP_DELTA.present [("da", dx), ("db", db), ("sigma", none), ("mu", none),
-      ("a", none), ("b", none), ("grown", p.grown)]
+    let direct ← LERP_DELTA.presentTerms [0] [("da", dx)]
+    let init ← LERP_DELTA.presentTerms [1, 2] [("da", dx), ("db", db), ("sigma", p.sigma)]
+    let update ← LERP_DELTA.presentTerms [3, 4] [("mu", mu), ("a", some x), ("b", some b)]
+    let grown ← LERP_DELTA.presentTerms [5, 6] [("da", dx), ("db", db), ("grown", p.grown)]
     if ctx.channel != "prop" && ctx.channel != "prop_grown" then return direct ++ init ++ update ++ grown
     return direct ++ update ++ (← parameterDxTerms ctx init grown true)
   if kind == "offset" then return ← ADD_BOUND.present [("a", dx)]
