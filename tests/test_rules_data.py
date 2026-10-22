@@ -41,6 +41,12 @@ def test_rules_json_round_trip_hand_graphs(graph):
     assert loaded.base_sizes == {"width": 32}
     assert loaded.rules == rules
     assert loaded.derivation_rests_on == derivation.stated
+    for name in rules:
+        assert raw["parameters"][name]["exposure"] == {
+            "scale": {"kind": "mono", "exponents": {}},
+            "constant": {"numerator": 1, "denominator": 1},
+        }
+        assert loaded.rules[name].exposure == rules[name].exposure
     for ratio in ({"width": 1}, {"width": 2}, {"width": 17}):
         for name in rules:
             for field in ("init_std", "multiplier", "lr", "eps", "weight_decay", "one_minus_beta1", "one_minus_beta2"):
@@ -157,7 +163,7 @@ def test_rules_json_round_trip_frontend_models(build, example, layouts):
     derivation = derive(traced.graph)
     rules = parameterize(derivation, ADAM)
     data = export_rules(derivation, rules, optimizer=ADAM, base_sizes=traced.bases)
-    assert data["schema_version"] == 11
+    assert data["schema_version"] == 12
     assert data["provenance"]["computed"] is False
     assert "derivation_rests_on" in data
     loaded = load_rules(json.loads(json.dumps(data)))

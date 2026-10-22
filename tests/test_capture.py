@@ -263,7 +263,7 @@ def test_data_dependent_weighting_does_not_preserve_a_diffuse_law():
     experts, d = g.dim("experts"), g.dim("d", width=1)
     scores = g.input("scores", experts, encoding="dense")
     members = g.input("members", (experts, d), encoding="dense")
-    routed_tensor = g.route(scores, members, experts, Mono(), "routed")
+    routed_tensor = g.route(scores, members, experts, Mono(), "routed", top_base_size=1)
     values_tensor = g.input("values", d, encoding="dense")
     pooled_tensor = g.pool(values_tensor, values_tensor, g.dim("block"), "pooled", bias=False)
     routed_read = g.linear(routed_tensor, d, "route_read")

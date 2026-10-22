@@ -3,6 +3,12 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-22 — Routed exposure changes each parameter's SDE moment clock
+
+The batch and duration schedule now evaluates moment averaging with each parameter's graph-derived effective batch
+and duration. Thus routed exposure $k/N$ contributes its scaling to expert schedule coefficients; its exact reference
+constant is retained as clock data and used by the numeric fixed-offset certificate.
+
 ## 2026-10-22 — Smooth-map VJPs explicitly reject windows requiring degree above eight
 
 The general pullback still enumerates Taylor combinations and is therefore supported only through degree eight. It

@@ -4,6 +4,7 @@ from __future__ import annotations
 import itertools
 import math
 from dataclasses import dataclass, field
+from fractions import Fraction
 
 from .assumptions import Choice, Stated
 from .calculus import MemoryClass, Transform, TransformRuleData, transform_rule_data
@@ -11,10 +12,50 @@ from .claims import (ANYTIME_RULE, SDE_FIXED_INTEGRATED_COVARIANCE, SDE_FIXED_MA
                      SDE_FIXED_MEAN_RESPONSE, SDE_HORIZON_RESPONSE, SDE_MOMENT_CANDIDATE,
                      SDE_STEPS, SDE_TRANSFORM_RESPONSE)
 from .exponents import Mono
+from .graph import Graph
 
 B = Mono.of(batch=1)
 D = Mono.of(tokens=1)
 H = B - D
+
+
+@dataclass(frozen=True)
+class Exposure:
+    """A parameter's fraction of the data: an exact reference value and its scaling monomial."""
+    scale: Mono = Mono()
+    constant: Fraction = Fraction(1)
+
+    def __post_init__(self):
+        if isinstance(self.constant, bool) or not isinstance(self.constant, (int, Fraction)):
+            raise ValueError("exposure constant must be an exact rational")
+        object.__setattr__(self, "constant", Fraction(self.constant))
+        if self.constant <= 0:
+            raise ValueError("exposure constant must be positive")
+
+    def value(self, ratios) -> float:
+        return float(self.constant) * self.scale.value(ratios)
+
+
+def parameter_exposures(graph: Graph) -> dict[str, Exposure]:
+    """Per-parameter data factors read by batch/duration clocks from routed supports."""
+    uses: dict[str, list[tuple[str, Exposure]]] = {name: [] for name in graph.params}
+    for op in graph.ops:
+        if op.param is None or op.attrs.get("parameter_detached"):
+            continue
+        over = op.attrs.get("support_over")
+        exposure = Exposure()
+        if over is not None:
+            exposure = Exposure(op.attrs["exposure_scale"], op.attrs["exposure_constant"])
+        uses[op.param.name].append((op.output.name, exposure))
+    result = {}
+    for name, entries in uses.items():
+        distinct = {exposure for _, exposure in entries}
+        if len(distinct) > 1:
+            details = ", ".join(f"{op}={exposure}" for op, exposure in entries)
+            raise ValueError(f"{name}: parameter uses have different data exposures: {details}")
+        result[name] = next(iter(distinct), Exposure())
+    return result
+
 
 LOG_RATIO_BOUNDARY_TOL = 1e-12
 
@@ -152,9 +193,10 @@ class TrainingScale:
             return None, f"{label}: A and noise cross inside the stated axis ranges"
         return (self.mean_gradient if min(log_ratios) > LOG_RATIO_BOUNDARY_TOL else noise), None
 
-    def moments(self, *, require_first: bool = True) -> tuple[Mono | None, Mono | None, Stated, str | None]:
-        noise_a = SDE_MOMENT_CANDIDATE.exponent(source=self.token_noise, axis=D)[0]
-        noise_b = SDE_MOMENT_CANDIDATE.exponent(source=self.token_noise, axis=B)[0]
+    def moments(self, *, batch: Mono = B, tokens: Mono = D,
+                require_first: bool = True) -> tuple[Mono | None, Mono | None, Stated, str | None]:
+        noise_a = SDE_MOMENT_CANDIDATE.exponent(source=self.token_noise, axis=tokens)[0]
+        noise_b = SDE_MOMENT_CANDIDATE.exponent(source=self.token_noise, axis=batch)[0]
         a, error_a = self._dominant("first moment a", noise_a)
         b, error_b = self._dominant("root second moment b", noise_b)
         ranges = ", ".join(f"{n} in [{lo:g},{hi:g}]" for n, lo, hi in self.axis_ranges) or "no axis range"
@@ -182,6 +224,7 @@ class ScheduleExponents:
     weight_decay_decoupled: Mono | Undetermined
     one_minus_beta1: Mono
     one_minus_beta2: Mono
+    exposure: Exposure
     assumes: tuple[Stated, ...] = field(repr=False)
     response_source: str = "transform"
     corrector_status: CorrectorStatus = field(default=CorrectorStatus.NOT_CERTIFIED, repr=False)
@@ -200,7 +243,8 @@ def momentum_filter_tau(transform: Transform | TransformRuleData, betas) -> floa
     return s3 / s2 ** 1.5
 
 
-def _fixed_offset_assumption(data: TransformRuleData, scale: TrainingScale, betas) -> tuple[Stated, CertificateStatus]:
+def _fixed_offset_assumption(data: TransformRuleData, scale: TrainingScale, betas,
+                             exposure: Exposure) -> tuple[Stated, CertificateStatus]:
     base = "Centred limit requires b_B=o(sqrt(h));"
     if not data.entrywise:
         return (Stated("fixed-memory offset condition", base + " control of joint third cumulants is required."),
@@ -216,8 +260,8 @@ def _fixed_offset_assumption(data: TransformRuleData, scale: TrainingScale, beta
         if "batch" not in ranges or "tokens" not in ranges:
             status = "unchecked because batch and tokens ranges are not stated"
         else:
-            batch = ranges["batch"][0]
-            tokens = ranges["tokens"][1]
+            batch = ranges["batch"][0] * float(exposure.constant)
+            tokens = ranges["tokens"][1] * float(exposure.constant)
             lhs = 2 * scale.rho3 * momentum_filter_tau(data, betas) * tokens ** 0.5 / batch
             status = f"{'passes' if lhs <= scale.eps_bias else 'fails'} over the stated ranges ({lhs:.6g} <= {scale.eps_bias:g})"
     certificate = (CertificateStatus.PASSED if status.startswith("passes") else
@@ -239,18 +283,24 @@ def _rule_data(transform: Transform | TransformRuleData) -> TransformRuleData:
 
 
 def schedule(transform: Transform | TransformRuleData, scale: TrainingScale = TrainingScale(), *,
-             betas: tuple[float, float] | None = None) -> ScheduleExponents:
+             betas: tuple[float, float] | None = None, exposure: Exposure = Exposure()) -> ScheduleExponents:
     """Derive one schedule from declared response and memory data.
 
     A failed offset certificate is reported in ``offset_certificate_status`` but does not discard
     otherwise determined exponents.
     """
+    if not isinstance(exposure, Exposure):
+        raise ValueError("exposure must be an Exposure")
     data = _rule_data(transform)
     memory = data.memory_class
     if memory is MemoryClass.HYBRID and not data.second_moment_normalised:
         raise ValueError(f"second_moment_normalised: transform {transform} has no running second moment")
-    steps = SDE_STEPS.exponent(tokens=D, batch=B)[0]
-    a, b, dominance, moment_error = scale.moments(require_first=memory is not MemoryClass.FIXED)
+    batch = B + exposure.scale
+    tokens = D + exposure.scale
+    horizon = batch - tokens
+    steps = SDE_STEPS.exponent(tokens=tokens, batch=batch)[0]
+    a, b, dominance, moment_error = scale.moments(
+        batch=batch, tokens=tokens, require_first=memory is not MemoryClass.FIXED)
     assumptions = [ISO_HORIZON, dominance,
                    Stated("optimizer memory class", f"The transform declares {memory.value} memory.")]
     if scale.regime_change:
@@ -276,11 +326,12 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale = Tr
 
     if moment_error:
         unknown = Undetermined(moment_error)
-        beta1 = H if memory is MemoryClass.SLOW else Mono()
-        beta2 = Mono() if memory is MemoryClass.FIXED else H
+        beta1 = horizon if memory is MemoryClass.SLOW else Mono()
+        beta2 = Mono() if memory is MemoryClass.FIXED else horizon
         return ScheduleExponents(steps=steps, lr=unknown,
                                  eps=unknown if data.damping_homogeneity else None, weight_decay=unknown,
                                  weight_decay_decoupled=unknown, one_minus_beta1=beta1, one_minus_beta2=beta2,
+                                 exposure=exposure,
                                  assumes=tuple(assumptions),
                                  response_source=("underived" if explicitly_undetermined
                                                   else "moment dominance"),
@@ -336,7 +387,7 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale = Tr
                 mean_gradient=scale.mean_gradient, response_adjustment=(degree - 1) * b)[0]
             gamma = SDE_FIXED_INTEGRATED_COVARIANCE.exponent(degree_root=degree * b)[0]
             assumptions.append(CENTRED_RESPONSE_LAW)
-            offset_assumption, offset_certificate_status = _fixed_offset_assumption(data, scale, betas)
+            offset_assumption, offset_certificate_status = _fixed_offset_assumption(data, scale, betas, exposure)
             assumptions.extend((CENTRED_RESPONSE_SUSCEPTIBILITY, offset_assumption))
         else:
             m = gamma = None
@@ -344,26 +395,27 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale = Tr
             moment_error = f"transform {transform} fixed-beta stationary response and integrated covariance are underived"
         matching = None if moment_error else SDE_FIXED_MATCHING.exponent(
             mean_response=m, integrated_covariance=gamma)[0]
-        if not moment_error and matching != H:
+        if not moment_error and matching != horizon:
             moment_error = NO_JOINT_DRIFT_DIFFUSION_SCALING
-        lr = SDE_HORIZON_RESPONSE.exponent(horizon=H, response=m)[0] if not moment_error else Mono()
+        lr = SDE_HORIZON_RESPONSE.exponent(horizon=horizon, response=m)[0] if not moment_error else Mono()
         decay = m if not moment_error else Mono()
         beta1 = beta2 = Mono()
     else:
         assumptions.append(SLOW_MEMORY_RESPONSE if memory is MemoryClass.SLOW else HYBRID_LIMIT)
-        lr = SDE_HORIZON_RESPONSE.exponent(horizon=H, response=u)[0]
+        lr = SDE_HORIZON_RESPONSE.exponent(horizon=horizon, response=u)[0]
         decay = u
-        beta1 = H if memory is MemoryClass.SLOW else Mono()
-        beta2 = H
+        beta1 = horizon if memory is MemoryClass.SLOW else Mono()
+        beta2 = horizon
     if moment_error:
         unknown = Undetermined(moment_error)
         lr = decay = unknown
         eps = unknown if damping is not None else None
         decoupled = unknown
     else:
-        decoupled = H
+        decoupled = horizon
     return ScheduleExponents(steps=steps, lr=lr, eps=eps, weight_decay=decay,
                              weight_decay_decoupled=decoupled, one_minus_beta1=beta1, one_minus_beta2=beta2,
+                             exposure=exposure,
                              assumes=tuple(assumptions), response_source=response_source,
                              corrector_status=scale.corrector_status,
                              offset_certificate_status=offset_certificate_status, biased_drift=biased_drift,

@@ -129,7 +129,8 @@ def _routing() -> Graph:
     experts, d = g.dim("experts"), g.dim("fixed")
     x = g.input("x", experts)
     scores = g.add(g.scale(x, -N, "small_width"), g.scale(x, -L, "small_depth"), "scores")
-    g.loss(g.route(g.bias(scores, "b"), g.input("values", (experts, d)), experts, ONE, "routed"))
+    g.loss(g.route(g.bias(scores, "b"), g.input("values", (experts, d)), experts, ONE, "routed",
+                   top_base_size=1))
     return g
 
 

@@ -1,9 +1,11 @@
 """Two-moment batch/duration rule."""
 
+from fractions import Fraction
+
 import pytest
 import torch
 
-from tensor_engine import (ADAM, LION, MUON, EngineOptimizer, Mono, NO_JOINT_DRIFT_DIFFUSION_SCALING, Sphere,
+from tensor_engine import (ADAM, LION, MUON, EngineOptimizer, Exposure, Mono, NO_JOINT_DRIFT_DIFFUSION_SCALING, Sphere,
                            TrainingScale, derive_for, parameterize)
 from tensor_engine.calculus import Chain, Elementwise, Identity, MemoryClass, Orthogonal, TransformRuleData
 from tensor_engine.model_zoo.models import mlp
@@ -14,6 +16,16 @@ from tensor_engine.sde import (FORGETTING_CONDITION, HYBRID_LIMIT, ISO_HORIZON, 
 def ranged(A=Mono(), sigma=Mono(), **kwargs):
     return TrainingScale(A, sigma, axis_ranges=(("batch", 16, 64), ("tokens", 4096, 16384)),
                          mean_noise_ratio=1, **kwargs)
+
+
+def test_schedule_uses_the_exact_parameter_exposure_clock():
+    exposure = Exposure(Mono.of(experts=-1), Fraction(1, 4))
+    scale = TrainingScale(Mono.of(tokens=-1),
+                          axis_ranges=(("batch", 16, 64), ("tokens", 4096, 16384), ("experts", 1, 4)),
+                          mean_noise_ratio=1)
+    result = schedule(Elementwise(), scale, exposure=exposure)
+    assert result.exposure == exposure
+    assert result.eps == Mono.of(batch="-1/2", experts="1/2")
 
 
 @pytest.mark.parametrize("scale, expected", [

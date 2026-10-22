@@ -24,7 +24,8 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-from tensor_engine import ADAM, MUON, SGD, Assumptions, Graph, Mono, Propagation, derive_for, rules
+from tensor_engine import (ADAM, MUON, SGD, Assumptions, Exposure, Graph, Mono, Propagation, derive_for, export_rules,
+                           rules)
 from tensor_engine.activations import ACTIVATIONS, sqrt_softplus
 from tensor_engine.geometry import HYPERP
 from tensor_engine.parameterize import UnitInit, parameterize
@@ -242,6 +243,27 @@ def test_expert_exposure_enters_the_gradients_and_adams_eps():
         assert _along(r[name].lr, "experts") == 0 and _along(r[name].init_std, "experts") == 0, name
     assert _along(d.grad["W_down"], "experts") == -0.5        # the values' gradient: exposure k / N
     assert _along(d.forward["routed"], "experts") == 0 and _along(d.delta["routed"], "experts") == 0
+
+
+def test_mono_top_requires_and_uses_an_exact_reference_size():
+    def graph(top_base_size=None):
+        g = Graph()
+        experts = g.dim("experts", base_size=8)
+        width = g.dim("width")
+        x = g.input("x", width)
+        scores = g.input("scores", experts, encoding="dense")
+        values = g.grouped(x, experts, width, "W")
+        routed = g.route(scores, values, experts, Mono(), "routed", top_base_size=top_base_size)
+        g.loss(routed)
+        return g
+
+    with pytest.raises(ValueError, match="route routed: top_base_size must be a positive integer"):
+        graph()
+    derivation = derive_for(graph(2), ADAM)
+    rendered = parameterize(derivation, ADAM)
+    assert rendered["W"].exposure == Exposure(Mono(), Fraction(1, 4))
+    data = export_rules(derivation, rendered, optimizer=ADAM, base_sizes={})
+    assert data["parameters"]["W"]["exposure"]["constant"] == {"numerator": 1, "denominator": 4}
 
 
 def test_normalised_routing_shrinks_the_routed_output_with_k():
