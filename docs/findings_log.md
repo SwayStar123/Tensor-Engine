@@ -3,6 +3,19 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-22 — Sinkhorn constant crossover remains undetermined
+
+The earlier same-day numeric `1e12` crossover is unsupported: neither the residual prefactor nor the
+epsilon-sensitivity prefactor was derived, and the logarithmic iteration schedule was not executed. The crossover
+remains symbolic and the copy-aware gradient refinements remain open.
+
+## 2026-10-22 — Tiny constants can determine only impractical asymptotic regimes
+
+An exponent envelope can be asymptotically set by a term whose declared coefficient is far below its competitor.
+The engine now reports such crossovers generally. For positive-epsilon Sinkhorn with an `n^-1/2` row residual,
+epsilon `1e-6` wins asymptotically but only beyond a width ratio near `1e12`; below it the row-residual term controls
+the copy-aware gradient bound.
+
 ## 2026-10-16 — mHC Sinkhorn reads are unknown under the copy-deviation rules
 
 With the mixing contracting the streams' deviation, the mixing-logit gate and bias carry no depth exponent, so the
