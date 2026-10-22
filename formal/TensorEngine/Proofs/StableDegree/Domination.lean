@@ -69,6 +69,34 @@ theorem tailUI_of_dom {q : ℕ} {A : (n : ℕ) → (Programs.Idx M n → ℝ) �
   rw [div_le_iff₀ hK0]
   nlinarith
 
+/-- Multiplication by a uniformly bounded, matrix-dependent scalar preserves empirical uniform integrability. -/
+theorem tailUI_mul_of_uniform_bound {q : ℕ}
+    {H : (n : ℕ) → (Programs.Idx M n → ℝ) → Fin n → Fin k → ℝ}
+    (a : (n : ℕ) → (Programs.Idx M n → ℝ) → ℝ) {C : ℝ} (hC : 0 < C)
+    (ha : ∀ n Ws, |a n Ws| ≤ C) (hH : TailUI q H) :
+    TailUI q (fun n Ws i s => a n Ws * H n Ws i s) := by
+  refine tailUI_of_dom (C := C) hC (fun n Ws i => ?_) hH
+  rw [show (fun s => a n Ws * H n Ws i s) = a n Ws • H n Ws i by rfl, norm_smul, Real.norm_eq_abs]
+  calc
+    |a n Ws| * ‖H n Ws i‖ ≤ C * ‖H n Ws i‖ := mul_le_mul_of_nonneg_right (ha n Ws) (norm_nonneg _)
+    _ ≤ C * (1 + ‖H n Ws i‖) := by nlinarith
+
+/-- A finite sum of two arrays dominated by the same uniformly integrable row array remains uniformly integrable. -/
+theorem tailUI_add_of_dom {q : ℕ}
+    {A B : (n : ℕ) → (Programs.Idx M n → ℝ) → Fin n → Fin k → ℝ}
+    {H : (n : ℕ) → (Programs.Idx M n → ℝ) → Fin n → Fin k' → ℝ}
+    {CA CB : ℝ} (hCA : 0 ≤ CA) (hCB : 0 ≤ CB)
+    (hA : ∀ n Ws i, ‖A n Ws i‖ ≤ CA * (1 + ‖H n Ws i‖))
+    (hB : ∀ n Ws i, ‖B n Ws i‖ ≤ CB * (1 + ‖H n Ws i‖)) (hH : TailUI q H) :
+    TailUI q (fun n Ws i s => A n Ws i s + B n Ws i s) := by
+  refine tailUI_of_dom (C := CA + CB + 1) (by positivity) (fun n Ws i => ?_) hH
+  calc
+    ‖fun s => A n Ws i s + B n Ws i s‖ ≤ ‖A n Ws i‖ + ‖B n Ws i‖ := norm_add_le _ _
+    _ ≤ CA * (1 + ‖H n Ws i‖) + CB * (1 + ‖H n Ws i‖) := add_le_add (hA n Ws i) (hB n Ws i)
+    _ ≤ (CA + CB + 1) * (1 + ‖H n Ws i‖) := by
+      have hn := norm_nonneg (H n Ws i)
+      nlinarith
+
 /-- The G-vars of a program depend on the input map only through its first K instructions. -/
 lemma gvarsT_congr_X {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (X X' : GenX.InMap) (n : ℕ)
     (Ws : Idx M n → ℝ) : ∀ K : ℕ, (∀ k < K, ∀ (G : Fin n → Fin k → ℝ) (j : Fin n), X k G j = X' k G j) →
