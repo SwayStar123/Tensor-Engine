@@ -1411,18 +1411,18 @@ class Manifold:
 
 
 class Assignment(Optimizer):
-    """Which update each parameter gets, as data: an ordered list of (predicate on its `ParamGeometry`, optimizer,
+    """Which update each parameter gets, as data: an ordered list of (predicate on its `Param` and `ParamGeometry`, optimizer,
     manifold or None); the first match wins. The optimizer is an unconstrained descriptor (a `Chain`; its vector
     rule applies to vectors); a manifold keeps the parameter on a sphere where it can (`Manifold.holds`: a matrix
     with a nonzero init), and is ignored elsewhere. On the manifold the lr and noise powers are the manifold's, there
     is no weight decay, and eps is the optimizer's."""
 
-    def __init__(self, rules: list[tuple[Callable[[ParamGeometry], bool], Optimizer, Manifold | None]], name: str):
+    def __init__(self, rules: list[tuple[Callable[[object, ParamGeometry], bool], Optimizer, Manifold | None]], name: str):
         self.rules, self.name = list(rules), name
 
     def _update(self, param, geometry: ParamGeometry) -> tuple[Optimizer, Manifold | None]:
         for applies, optimizer, manifold in self.rules:
-            if applies(geometry):
+            if applies(param, geometry):
                 return optimizer, (manifold if manifold is not None and Manifold.holds(param) else None)
         raise ValueError(f"assignment {self.name!r} has no rule for {param.name} ({geometry})")
 

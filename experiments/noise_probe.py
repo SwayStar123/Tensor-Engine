@@ -74,6 +74,7 @@ import numpy as np
 import torch
 import torch.nn as nn
 
+from experiments import tinystories
 from tensor_engine.probes import NoiseScaleEstimate, OnlineNoiseScale, gradient_noise_scale
 
 METRICS = ("euclid", "adam", "adam_sq")
@@ -129,11 +130,6 @@ def live_adam_diagonal(group: dict, p: torch.Tensor, state: dict) -> torch.Tenso
 
 # ----- tasks ------------------------------------------------------------------------------------------------------
 
-def windows(data: np.ndarray, B: int, T: int, rng, device) -> torch.Tensor:
-    """`experiments.position_correlation.windows` for any device (same draws from ``rng``)."""
-    starts = rng.integers(0, len(data) - T - 1, B)
-    return torch.tensor(np.stack([data[s:s + T + 1] for s in starts]), dtype=torch.long, device=device)
-
 
 class GptHarness:
     """The anytime_eval transformer: its `setup` (on a GPU) or the same construction on the CPU (smoke tests)."""
@@ -165,7 +161,7 @@ class GptHarness:
         pass
 
     def make(self, rng):
-        s = windows(self.split[False], self.B, self.seq, rng, self.device)
+        s = tinystories.windows(self.split[False], self.B, self.seq, rng, self.device)
         return (s[:, :-1],), s[:, 1:]
 
     def train_batch(self):
@@ -183,7 +179,7 @@ class GptHarness:
         losses = []
         with torch.no_grad():
             for _ in range(8):
-                s = windows(self.split[True], 32, self.seq, rng, self.device)
+                s = tinystories.windows(self.split[True], 32, self.seq, rng, self.device)
                 losses.append(self.loss_fn(self.model(s[:, :-1])[0], s[:, 1:]).item())
         return {"loss": float(np.mean(losses))}
 
