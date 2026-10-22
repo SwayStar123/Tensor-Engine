@@ -1,0 +1,61 @@
+import math
+
+import pytest
+
+from experiments.lora_coord_check import analyse_concentration, validate_configuration, validate_results
+
+
+def test_concentration_reports_only_observed_max_rms_trend():
+    widths = [1, 2, 4]
+    values = {0: dict(zip(widths, [1.0, 2.0, 4.0]))}
+
+    report = analyse_concentration(values, widths, [0])
+
+    assert report["slopes"] == pytest.approx([1.0])
+    assert report["max_rms_increases"] is True
+    assert "outlier_confined" not in report
+
+
+def production_results(value=1.0):
+    required = {"layer", "coord-median layer", "coord-max/rms layer"}
+    return ({seed: {width: [{metric: value for metric in required}] for width in (16, 32)}
+             for seed in (0, 1, 2)}, required)
+
+
+@pytest.mark.parametrize("missing", ["layer", "coord-median layer", "coord-max/rms layer"])
+def test_validation_rejects_missing_preregistered_metric(missing):
+    results, required = production_results()
+    del results[1][32][0][missing]
+
+    with pytest.raises(ValueError, match="missing metrics.*seed 1, width 32"):
+        validate_results(results, [16, 32], [0, 1, 2], [0], required)
+
+
+def test_validation_rejects_empty_metric_set():
+    results, _ = production_results()
+
+    with pytest.raises(ValueError, match="no preregistered metrics"):
+        validate_results(results, [16, 32], [0, 1, 2], [0], set())
+
+
+@pytest.mark.parametrize("value", [math.nan, math.inf, 0.0, -1.0])
+def test_validation_rejects_nonpositive_or_nonfinite_metric(value):
+    results, required = production_results()
+    results[2][16][0]["coord-median layer"] = value
+
+    with pytest.raises(ValueError, match="coord-median layer.*finite and positive"):
+        validate_results(results, [16, 32], [0, 1, 2], [0], required)
+
+
+def test_validation_rejects_incomplete_grid():
+    results, required = production_results()
+    del results[0][32]
+
+    with pytest.raises(ValueError, match="missing seed 0, width 32"):
+        validate_results(results, [16, 32], [0, 1, 2], [0], required)
+
+
+@pytest.mark.parametrize("seeds", [[0], [0, 1], [0, 1, 1], [0, 1, 2, 3]])
+def test_production_configuration_requires_exactly_three_distinct_seeds(seeds):
+    with pytest.raises(ValueError, match="exactly three distinct seeds"):
+        validate_configuration([16, 32], seeds, smoke=False)
