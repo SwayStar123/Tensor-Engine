@@ -6,6 +6,18 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 
 - [Smooth-map VJPs explicitly reject windows requiring degree above eight](findings_log.md#2026-10-22--smooth-map-vjps-explicitly-reject-windows-requiring-degree-above-eight)
 
+- [QK-Clip decomposes paired contracted concatenations](findings_log.md#2026-10-22--qk-clip-decomposes-paired-contracted-concatenations)
+
+- [Base constants do not transfer across architectures by gauge; gates and exposure break even the one-scalar form](findings_log.md#2026-10-22--base-constants-do-not-transfer-across-architectures-by-gauge-gates-and-exposure-break-even-the-one-scalar-form)
+
+- [Executed Sinkhorn's logit response is projectively iteration-invariant](findings_log.md#2026-10-22--executed-sinkhorns-logit-response-is-projectively-iteration-invariant)
+
+- [Fading fixed-batch dropout has a typical correction at twice the noise exponent](findings_log.md#2026-10-22--fading-fixed-batch-dropout-has-a-typical-correction-at-twice-the-noise-exponent)
+
+- [Gaussian sign post-filter exponents follow its EMA clock](findings_log.md#2026-10-22--gaussian-sign-post-filter-exponents-follow-its-ema-clock)
+- [Same-estimator calibration leaves the Muon router contrast unresolved](findings_log.md#2026-10-22--same-estimator-calibration-leaves-the-muon-router-contrast-unresolved)
+
+- [Copy-invariant Jacobians preserve centered-gradient scaling](findings_log.md#2026-10-22--copy-invariant-jacobians-preserve-centered-gradient-scaling)
 - [Same-estimator calibration leaves the Muon router contrast unresolved](findings_log.md#2026-10-22--same-estimator-calibration-leaves-the-muon-router-contrast-unresolved)
 - [Delta-rule capture law requires joint score/value independence](findings_log.md#2026-10-22--delta-rule-capture-law-requires-joint-scorevalue-independence)
 - [Capture laws distinguish executed identities from joint data dependence](findings_log.md#2026-10-22--capture-laws-distinguish-executed-identities-from-joint-data-dependence)
@@ -82,6 +94,7 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 - [Adam's batch / duration rule is a two-moment normalisation with three regimes](findings_log.md#2026-10-12--adams-batch--duration-rule-is-a-two-moment-normalisation-with-three-regimes)
 - [SDE factors fix noise and memory clocks, not the mean force](findings_log.md#2026-10-12--sde-factors-fix-noise-and-memory-clocks-not-the-mean-force)
 
+
 - [SGD adapter onset and fixed-beta transfer: descriptive measurements](findings_log.md#2026-10-12--sgd-adapter-onset-and-fixed-beta-transfer-descriptive-measurements)
 - [The AttnRes later-step detector lacks a power control](findings_log.md#2026-10-12--the-attnres-later-step-detector-lacks-a-power-control)
 - [Stacked transforms use block geometry; clipping follows retained score coordinates](findings_log.md#2026-10-11--stacked-transforms-use-block-geometry-clipping-follows-retained-score-coordinates)
@@ -131,14 +144,27 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 
 ## Current beliefs (summary; updated 2026-10-22)
 
+For decoupled MLA, paired contracted feature concatenations derive sqrt(eta) for the per-head NoPE query and key, eta
+for the per-head RoPE query, and no action for the shared RoPE key ([finding](findings_log.md#2026-10-22--qk-clip-decomposes-paired-contracted-concatenations)).
+
+
 Capture follows executed key masking and bounded-logit Sinkhorn. Delta-rule reads, routing, learned pooling and
 products preserve a capture law only under the explicit joint-independence premise; otherwise they remain unknown.
+
+Per-group base constants are task statistics, not architecture constants: across architectures they transfer only
+when each transferred value minimises the role-matched group's risk functional, one global scalar repairs them only
+under a common rescale of every role's functional, the gauge cannot change them on the entrywise degree-0 path, and an
+extra group on a role's output mode or an expert's exposure k/N shifts that role's optimum by a predicted amount
+([findings_log](findings_log.md#2026-10-22--base-constants-do-not-transfer-across-architectures-by-gauge-gates-and-exposure-break-even-the-one-scalar-form)).
 
 Direct operand reads are classified from attained forward and change alternatives; mHC's Sinkhorn read is unknown
 (neither vanishing nor attained) under the copy-deviation rules ([findings_log](findings_log.md#2026-10-16--mhc-sinkhorn-reads-are-unknown-under-the-copy-deviation-rules)).
 
+
 A fixed sliding-window attention mask scales by the number of unmasked keys per query, not the stored key extent;
 fixed masks without a derivable visibility law reject.
+
+
 
 Feature means and sums are fixed linear maps with fan-in equal to the product of reduced feature extents. Under the
 coordinate-independence reading, a mean's forward scale is fan-in^-1/2 and its per-coordinate VJP is fan-in^-1; a
@@ -168,12 +194,13 @@ gradient histories. Measurements through depth 128 are finite-range evidence, no
 witness establishes only a conditional bound and nonzero parameter steps, not positive transformer-stream displacement.
 
 Post-filter transfer is conditional on user-stated stationary mean-response and integrated-covariance scalings;
-centring alone supplies neither, and missing or incompatible matching data are undetermined. For one degree-zero
-normaliser after a filter with $1-\mu\asymp h^\kappa$, conditional algebra gives lr
-$h^{(1+\kappa)/2}$ and coupled decay $h^{(1-\kappa)/2}$ if the conjectured response exponents hold. The product limit
-needed to select a decoupled-decay exponent over $D=B/h$ updates is open. The nonlinear
-response scaling, functional limit, and corrector remain unproved; the previous CPU finite-grid claim was retracted because its construction imposed
-the reported exponents; shipped fixed-filter response and covariance remain unmeasured. When fixed damping dominates, its response and
+centring alone supplies neither, and missing or incompatible matching data are undetermined. Scalar sign with Gaussian
+innovations proves the response exponents for $0\leq\kappa<1$; RMS and matrix maps remain unresolved, so this instance
+does not establish a rule from degree-zero homogeneity. For a normaliser after a filter with
+$1-\mu\asymp h^\kappa$, conditional algebra gives lr $h^{(1+\kappa)/2}$ and coupled decay
+$h^{(1-\kappa)/2}$ when those response exponents hold. The product limit
+needed to select a decoupled-decay exponent over $D=B/h$ updates is open. The general nonlinear
+response scaling, functional limit, and corrector remain unproved. When fixed damping dominates, its response and
 covariance scalings are distinct inputs to the same
 matching equations; co-scaled response data do not determine them.
 
@@ -226,11 +253,12 @@ induced hidden/logit/linearization error is $O_p(\eta n^{-1/6}\sqrt{\log n})$.  
 finite-step operator and rank bounds do not control the adaptive cotangent alignment needed for its sign pattern.
 Three reset-moment Adam steps are finite-width evidence only.
 
+
 First-step coefficients reject reshape selections until sparse gradient moments are supported.
 
 Frontend constant folding checks all positional and keyword dependencies; runtime-ID comparisons remain explicitly rejected.
 
-PR #4 review corrections: TP depth ties share parameters and summed gradients; first-step constants explicitly reject depth ties pending joint gradient laws. The TP training limit supports constant width dropout rates; fading rates are unsupported. Probe-conditioned constants are validation diagnostics, and group constants use unprobed theory. Dense input moments default to a stated Gaussian law. Desiderata enforcement is all-or-nothing, with unmet requirements and coupled-ray fallbacks reported.
+PR #4 review corrections: TP depth ties share parameters and summed gradients; first-step constants explicitly reject depth ties pending joint gradient laws. The TP training limit supports constant dropout rates and fixed-batch per-example fading masks only for `-1/2 <= e < 0`, retaining their corrections through reverse mode; more-negative exponents and fading coordinate masks are unsupported. Probe-conditioned constants are validation diagnostics, and group constants use unprobed theory. Dense input moments default to a stated Gaussian law. Desiderata enforcement is all-or-nothing, with unmet requirements and coupled-ray fallbacks reported.
 
 The dated log (`findings_log.md`) is the record; this section is what is currently believed, and how firmly.
 Where a log entry disagrees with this summary, the newer of the two wins. **Scale note:** experiments before commit dc7c72e
@@ -393,7 +421,8 @@ before they are relied on.
   axis); a one-axis permutation is not claimed. Under bounded logits and small positive epsilon, Lean proves
   iteration-uniform entries and a Theta(epsilon) column-defect band. Its defect sensitivity gives an epsilon-scaled
   source-constant rule only at fixed matrix size; growing size uses the whole bound. The full logit-Jacobian and Lean
-  `mix` / `copy_backward` combination semantics remain open.
+  `mix` / `copy_backward` combination semantics remain open. Copy-invariant Jacobians pass centered cotangents;
+  Jacobians varying along the copy axis, including RoPE on its rotary dimension, retain the whole-gradient bound.
 
 **Likely, not established** (single seed and/or pre-fix):
 - **Post-filter-normalised momentum may keep β fixed under batch/duration transfer.** Scaling 1 − β with SDE time has
