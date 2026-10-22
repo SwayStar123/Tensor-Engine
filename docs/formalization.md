@@ -316,6 +316,8 @@ Not done:
 - the new kinds' Tensor Programs limits.
 
 ## L1 — solver
+- [x] Desiderata pruning: generated certificates encode and replay the complete ordered pre-state-to-post-state trace;
+  Lean checks each typed rewrite against its paired LP rows and proves the three pruning rules preserve feasibility.
 - [x] Per derivation, emit an LP certificate (primal solution + dual multipliers) and check it in
   Lean with rational arithmetic: every constraint satisfied, objective optimal (maximality)
 - [x] Envelope extraction: a piece set reproduces every sampled ray (certificate per derivation; `lp_certificate`, `envelope_certificate`, kernel-checked for 10 derivations since 2026-10-03, 400+ LPs verified exactly in Python)

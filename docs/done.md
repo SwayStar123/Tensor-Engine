@@ -1,4 +1,8 @@
 # Done
+- **P0.10.1(d) desiderata pruning certificates (2026-10-22).** Generated certificates encode the ordered pruning
+  trace from the complete pre-state to the solver's post-state. Lean checks each rewrite's position and rows, binds
+  implication premises to the paired LP certificate, and proves the three pruning rules preserve feasibility.
+
 - **P0.5 mHC executed Sinkhorn bounds (2026-10-15, PR #22).** The engine carries simultaneous-axis Sinkhorn copy
   symmetry, derives and exports its inverse-composed-depth epsilon, and uses either that exponent or the
   width-constant positive-epsilon exponent in fixed-size copy propagation while rejecting conflicting consumers. Lean

@@ -21,7 +21,7 @@ abbrev Form := List (Nat × Rat)
 structure Row where
   form : Form
   bound : Rat
-deriving BEq
+deriving BEq, DecidableEq
 
 /-- One lexicographic step: maximise `target`, certified by dual multipliers (row index, `y_r ≥ 0`). -/
 structure Step where
@@ -77,6 +77,9 @@ def addTerm (e : Nat × Rat) : Form → Form
 /-- The form with one entry per index. -/
 def normalize (f : Form) : Form := f.foldr addTerm []
 
+/-- Normal form without zero entries (needed when a certificate decomposition cancels a variable). -/
+def clean (f : Form) : Form := (normalize f).filter (fun e => e.2 != 0)
+
 /-- Row `r` (a row past the end reads as the valid row `0 ≤ 0`). -/
 def row (rows : List Row) (r : Nat) : Row := rows.getD r ⟨[], 0⟩
 
@@ -105,6 +108,78 @@ def stepsOk (rows : List Row) (x : Nat → Rat) : List Nat → List Step → Boo
 def check (c : Certificate) : Bool :=
   c.infeasible.isEmpty &&
     c.rows.all (fun r => decide (eval r.form c.at ≤ r.bound)) && stepsOk c.rows c.at c.pins c.steps
+
+/-! ### Desiderata-pruning trace -/
+
+/-- One desideratum is a disjunction of rows. -/
+abbrev PruningDesideratum := List Row
+
+/-- The four rewrites performed by `solve._pruned`.  Indices refer to the state immediately before the step.
+Implication duals may use only the paired LP's rows followed by the indicated source row. -/
+inductive PruningStep where
+  | duplicate (position remove keep : Nat)
+  | alternative (position source target : Nat) (dual : List (Nat × Rat))
+  | always (position target : Nat) (dual : List (Nat × Rat))
+  | desideratum (position source : Nat) (targets : List Nat) (duals : List (List (Nat × Rat)))
+
+structure PruningTrace where
+  baseRowCount : Nat
+  before : List PruningDesideratum
+  after : List PruningDesideratum
+  steps : List PruningStep
+
+/-- A Farkas decomposition using exactly the paired LP rows, and optionally one source row. -/
+def implicationOk (rows : List Row) (source : Option Row) (target : Row)
+    (dual : List (Nat × Rat)) : Bool :=
+  let assumptions := rows ++ source.toList
+  dual.all (fun d => decide (0 ≤ d.2)) &&
+    clean (combine assumptions dual) == clean target.form &&
+    decide (dualBound assumptions dual ≤ target.bound)
+
+/-- Check one indexed rewrite and return its resulting state. -/
+def pruningStep (rows : List Row) (state : List PruningDesideratum) : PruningStep →
+    Option (List PruningDesideratum)
+  | .duplicate position remove keep => do
+      let d ← state[position]?
+      let removed ← d[remove]?
+      let kept ← d[keep]?
+      if remove != keep && decide (removed = kept) then
+        some (state.set position (d.eraseIdx remove))
+      else none
+  | .alternative position source target dual => do
+      let d ← state[position]?
+      let sourceRow ← d[source]?
+      let targetRow ← d[target]?
+      if source != target && implicationOk rows (some sourceRow) targetRow dual then
+        some (state.set position (d.eraseIdx source))
+      else none
+  | .always position target dual => do
+      let d ← state[position]?
+      let targetRow ← d[target]?
+      if implicationOk rows none targetRow dual then some (state.eraseIdx position) else none
+  | .desideratum position source targets duals => do
+      let removed ← state[position]?
+      let premise ← state[source]?
+      if position != source && targets.length == premise.length && duals.length == premise.length &&
+          (List.range premise.length).all (fun i =>
+            match premise[i]?, targets[i]?, duals[i]? with
+            | some sourceRow, some target, some dual =>
+                match removed[target]? with
+                | some targetRow => implicationOk rows (some sourceRow) targetRow dual
+                | none => false
+            | _, _, _ => false) then
+        some (state.eraseIdx position)
+      else none
+
+def pruningReplay (rows : List Row) : List PruningDesideratum → List PruningStep →
+    Option (List PruningDesideratum)
+  | state, [] => some state
+  | state, step :: rest => pruningStep rows state step >>= fun next => pruningReplay rows next rest
+
+/-- Replay the complete ordered trace and require its declared final state exactly. -/
+def pruningCheck (lp : Certificate) (trace : PruningTrace) : Bool :=
+  decide (trace.baseRowCount ≤ lp.rows.length) &&
+    decide (pruningReplay (lp.rows.take trace.baseRowCount) trace.before trace.steps = some trace.after)
 
 /-! ### Retained exhaustive searches
 
@@ -458,6 +533,42 @@ rejects each way of making the data wrong. Two small solves for the uniqueness c
 data of their derivations; the controls are run here once, on the generic checkers.) -/
 
 namespace Controls
+
+def pruningLp : Certificate where
+  names := ["x", "y"]
+  rows := [⟨[(0, 1)], 0⟩]
+  pins := []
+  point := [0, 0]
+  steps := []
+
+def pruningTrace : PruningTrace where
+  baseRowCount := 1
+  before := [[⟨[(0, 1)], 0⟩, ⟨[(0, 1)], 0⟩]]
+  after := []
+  steps := [.duplicate 0 0 1, .always 0 0 [(0, 1)]]
+
+theorem accepts_pruning_trace : pruningCheck pruningLp pruningTrace = true := by decide +kernel
+
+theorem rejects_pruning_omitted_step :
+    pruningCheck pruningLp { pruningTrace with steps := pruningTrace.steps.take 1 } = false := by decide +kernel
+
+theorem rejects_pruning_wrong_position :
+    pruningCheck pruningLp { pruningTrace with steps := [.duplicate 1 0 1, .always 0 0 [(0, 1)]] } = false := by
+  decide +kernel
+
+def retargetedPruningTrace : PruningTrace where
+  baseRowCount := 1
+  before := [[⟨[(0, 1)], 0⟩, ⟨[(1, 1)], 0⟩]]
+  after := [[⟨[(1, 1)], 0⟩]]
+  steps := [.alternative 0 0 1 [(0, 1)]]
+
+theorem rejects_pruning_retargeted : pruningCheck pruningLp retargetedPruningTrace = false := by decide +kernel
+
+theorem rejects_pruning_foreign_lp :
+    pruningCheck { pruningLp with rows := [⟨[(1, 1)], 0⟩] } pruningTrace = false := by decide +kernel
+
+theorem rejects_pruning_wrong_final_state :
+    pruningCheck pruningLp { pruningTrace with after := pruningTrace.before } = false := by decide +kernel
 
 /-- The certificate: `x₀ ≤ 1` bounds `x₀` by its dual `y = (1)`; then `x₀ + x₁ ≤ 2`, with `x₀` fixed, bounds `x₁`. -/
 def lp : Certificate where

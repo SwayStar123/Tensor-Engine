@@ -69,6 +69,17 @@ lemma evalR_normalize (f : Form) (x : ℕ → ℝ) : evalR (normalize f) x = eva
   | cons e f ih =>
     rw [normalize, List.foldr_cons, evalR_addTerm, ← normalize, ih, evalR_cons]
 
+lemma evalR_filter_ne_zero (f : Form) (x : ℕ → ℝ) :
+    evalR (f.filter fun e => e.2 != 0) x = evalR f x := by
+  induction f with
+  | nil => rfl
+  | cons e f ih =>
+    simp only [List.filter_cons]
+    split <;> simp_all [evalR]
+
+lemma evalR_clean (f : Form) (x : ℕ → ℝ) : evalR (clean f) x = evalR f x := by
+  rw [clean, evalR_filter_ne_zero, evalR_normalize]
+
 lemma evalR_scale (y : ℚ) (f : Form) (x : ℕ → ℝ) :
     evalR (f.map fun e => (e.1, y * e.2)) x = (y : ℝ) * evalR f x := by
   induction f with
@@ -115,6 +126,39 @@ lemma combine_le (rows : List Row) (x : ℕ → ℝ) (hx : Feasible rows x) (dua
     simp only [dualBound, List.map_cons, List.sum_cons] at hrest ⊢
     push_cast at hrest ⊢
     linarith
+
+/-- A checked decomposition derives its target from the paired LP rows and its optional source. -/
+lemma implicationOk_sound (rows : List Row) (source : Option Row) (target : Row)
+    (dual : List (Nat × Rat)) (h : implicationOk rows source target dual = true)
+    (x : ℕ → ℝ) (hx : Feasible rows x)
+    (hs : ∀ (r : Row), r ∈ source → evalR r.form x ≤ (r.bound : ℝ)) :
+    evalR target.form x ≤ (target.bound : ℝ) := by
+  simp only [implicationOk, Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq, beq_iff_eq] at h
+  obtain ⟨⟨hy, hform⟩, hbound⟩ := h
+  have hassumptions : Feasible (rows ++ source.toList) x := by
+    intro r hr
+    simp only [List.mem_append, Option.mem_toList] at hr
+    exact hr.elim (hx r) (hs r)
+  have hc := combine_le (rows ++ source.toList) x hassumptions dual hy
+  rw [← evalR_clean, hform, evalR_clean] at hc
+  exact hc.trans (by exact_mod_cast hbound)
+
+/-- Removing one alternative that implies another leaves the disjunction unchanged. -/
+lemma alternative_removal_sound (source target : Prop) (rest : List Prop)
+    (h : source → target) :
+    (source ∨ target ∨ ∃ p ∈ rest, p) ↔ (target ∨ ∃ p ∈ rest, p) := by
+  aesop
+
+/-- A desideratum with an alternative implied by the base rows imposes no further restriction. -/
+lemma always_removal_sound (base alternative remaining : Prop)
+    (h : base → alternative) : (base ∧ alternative ∧ remaining) ↔ (base ∧ remaining) := by
+  aesop
+
+/-- If every case of a retained desideratum implies a case of another, the latter is redundant. -/
+lemma desideratum_removal_sound (base retained removed remaining : Prop)
+    (h : retained → removed) :
+    (base ∧ retained ∧ removed ∧ remaining) ↔ (base ∧ retained ∧ remaining) := by
+  aesop
 
 lemma stepOk_sound (rows : List Row) (fixed : List ℕ) (q : ℕ → ℚ) (s : Step)
     (h : stepOk rows fixed q s = true) (x : ℕ → ℝ) (hx : Feasible rows x)
