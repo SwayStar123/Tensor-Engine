@@ -761,10 +761,14 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       final-loss-optimal decay under horizon rescaling is unproved (findings 2026-10-10). Justify that bridge or keep
       it as an explicit extra assumption; run arm D and merge arm N with the P2.16 wd-transfer sweep. External,
       unverified (`adam_clock_rule.md`, 2026-10-16 section): in its power-law quadratic model a constant horizon is optimal only at spectral matching and −0.527 is not a joint optimum.
-    - **SDE limit for transforms that normalise after the momentum filter.** Complete-tap moments and conditional clock
-      algebra are proved. Open: derive the nonlinear response and integrated-covariance exponents; prove the functional
-      diffusion for kappa < 1 and integrated-OU endpoint for kappa = 1, including the nonlinear homogenisation corrector;
-      then consume stated response data in the engine (the implemented rules still assume fixed beta).
+    - **SDE limit for transforms that normalise after the momentum filter.** Gaussian scalar sign has the exact local
+      susceptibility and integrated-covariance scaling, yielding the weak-force response exponent only for
+      $0\leq\kappa<1$. Open first: for coordinatewise $m/\sqrt{v+\epsilon}$ under Gaussian innovations, prove a
+      denominator concentration bound uniform on the response/covariance time scale and state its required $\beta_2$
+      versus $\beta_1$ regime. Then derive its susceptibility and covariance-kernel limits; settle the executed Muon
+      polynomial under a spectral condition (or give a degenerating-spectrum counterexample); prove the diffusion for
+      $\kappa<1$, integrated-OU endpoint for $\kappa=1$, and homogenisation corrector; and consume validated response
+      declarations in the joint lr / beta engine rule with an executed-path regression.
 
 12. **Test runtime follow-up.** Reduce the uncached rulecheck corpus build and witness replay further, then re-measure
     Windows `pytest -n 4` (no caching of mutable objects). Lean incremental cost is structural (parked 2026-10-13, branch

@@ -13,6 +13,8 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 - [Executed Sinkhorn's logit response is projectively iteration-invariant](findings_log.md#2026-10-22--executed-sinkhorns-logit-response-is-projectively-iteration-invariant)
 
 - [Fading fixed-batch dropout has a typical correction at twice the noise exponent](findings_log.md#2026-10-22--fading-fixed-batch-dropout-has-a-typical-correction-at-twice-the-noise-exponent)
+
+- [Gaussian sign post-filter exponents follow its EMA clock](findings_log.md#2026-10-22--gaussian-sign-post-filter-exponents-follow-its-ema-clock)
 - [Same-estimator calibration leaves the Muon router contrast unresolved](findings_log.md#2026-10-22--same-estimator-calibration-leaves-the-muon-router-contrast-unresolved)
 
 - [Copy-invariant Jacobians preserve centered-gradient scaling](findings_log.md#2026-10-22--copy-invariant-jacobians-preserve-centered-gradient-scaling)
@@ -192,10 +194,12 @@ gradient histories. Measurements through depth 128 are finite-range evidence, no
 witness establishes only a conditional bound and nonzero parameter steps, not positive transformer-stream displacement.
 
 Post-filter transfer is conditional on user-stated stationary mean-response and integrated-covariance scalings;
-centring alone supplies neither, and missing or incompatible matching data are undetermined. For one degree-zero
-normaliser after a filter with $1-\mu\asymp h^\kappa$, conditional algebra gives lr
-$h^{(1+\kappa)/2}$ and coupled decay $h^{(1-\kappa)/2}$ if the conjectured response exponents hold. The product limit
-needed to select a decoupled-decay exponent over $D=B/h$ updates is open. The nonlinear
+centring alone supplies neither, and missing or incompatible matching data are undetermined. Scalar sign with Gaussian
+innovations proves the response exponents for $0\leq\kappa<1$; RMS and matrix maps remain unresolved, so this instance
+does not establish a rule from degree-zero homogeneity. For a normaliser after a filter with
+$1-\mu\asymp h^\kappa$, conditional algebra gives lr $h^{(1+\kappa)/2}$ and coupled decay
+$h^{(1-\kappa)/2}$ when those response exponents hold. The product limit
+needed to select a decoupled-decay exponent over $D=B/h$ updates is open. The general nonlinear
 response scaling, functional limit, and corrector remain unproved. When fixed damping dominates, its response and
 covariance scalings are distinct inputs to the same
 matching equations; co-scaled response data do not determine them.
