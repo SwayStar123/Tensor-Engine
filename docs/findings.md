@@ -444,7 +444,8 @@ before they are relied on.
 
 **Likely, not established** (single seed and/or pre-fix):
 - **Post-filter-normalised fixed-β transfer remains unsettled in the tested width-16 pure-noise fixture.** Three
-  12-pair blocks put batch 4→16 measurements close to the configured finite-horizon recursion, while duration
+  12-pair blocks put batch 4→16 measurements close to the configured approximate finite-horizon
+  recursion, while duration
   measurements through 16x tokens show a systematic shortfall. These are descriptive: the available base/base
   calibration is not exchangeable with cross-condition residuals (findings 2026-10-22).
 - (α ⅔, level 2), chosen at d_model 128, also beats tuned cosine at d_model 512 / 8 blocks (2k-4k, 3 seeds; 8k, one

@@ -47,16 +47,29 @@ def test_fixed_beta_transfer_residuals_and_old_rule_controls_are_reproducible():
     assert set(report["old_rule"]) == control_keys
 
     ordered_keys = [str(condition) for condition in TRANSFER_CONDITIONS]
-    residuals = [
-        abs(math.log(block["measured"][key] / predictions[key]))
-        for block in report["blocks"]
-        for key in ordered_keys
-    ]
-    assert residuals == pytest.approx([
-        0.008258, 0.033866, 0.074836,
-        0.004389, 0.032927, 0.053395,
-        0.004771, 0.004464, 0.029787,
-    ], abs=1e-6)
+    expected_predictions = (0.685800511, 1.090563941, 1.113142031)
+    expected_measurements = (
+        (0.680160706, 1.054249283, 1.032879904),
+        (0.682796930, 1.055240146, 1.055264886),
+        (0.682536589, 1.085706972, 1.080474360),
+    )
+    expected_signed_residuals = (
+        (-0.008258, -0.033866, -0.074836),
+        (-0.004389, -0.032927, -0.053395),
+        (-0.004771, -0.004464, -0.029787),
+    )
+    for key, expected_prediction in zip(ordered_keys, expected_predictions):
+        assert predictions[key] == pytest.approx(expected_prediction, abs=1e-6)
+    for block, measurements, residuals in zip(
+        report["blocks"], expected_measurements, expected_signed_residuals
+    ):
+        for key, expected_measurement, expected_residual in zip(
+            ordered_keys, measurements, residuals
+        ):
+            measured = block["measured"][key]
+            assert measured == pytest.approx(expected_measurement, abs=1e-6)
+            signed_residual = math.log(measured / predictions[key])
+            assert signed_residual == pytest.approx(expected_residual, abs=1e-6)
     controls = [report["old_rule"][key] for key in ordered_keys[:2]]
     assert controls == pytest.approx([0.192892, 5.021511], abs=1e-6)
 
