@@ -7,6 +7,7 @@ from .base import Primitive
 
 class Zero(Primitive):
     kind = "zero"
+    layout_preserving = True
     builders = ("zero",)
 
     @staticmethod

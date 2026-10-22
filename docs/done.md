@@ -42,6 +42,12 @@
   and memory, with log-space dominance boundaries and explicit provenance for stated, transform-declared and
   underived fixed-memory responses; formal claims cover exponent readings and the AdamW change of variables only.
 
+- **P0.10.3 TP physical layouts (2026-10-22).** Fixed linear maps validate their input order and carry traced layouts
+  through expand, feature and position reductions, reshape, RoPE and linear uses; noncanonical cases have exact value
+  and VJP checks, including removed position axes, shape-changing physical reshapes and zero-feature regrouping.
+  Layout-preserving primitives carry that order through chained unary, elementwise, gain and residual operations;
+  every operand is checked, while an unknown transform of a noncanonical tensor rejects.
+
 - **P0.11 Power Lines decay assumption (2026-10-15).** Stated the constant horizon as trajectory matching; external,
   unverified theory makes final-loss optimality conditional on spectral matching.
 

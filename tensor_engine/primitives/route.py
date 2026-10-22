@@ -196,12 +196,12 @@ class Route(Primitive):
         if ties:
             model.issue(f"{op.output.name}: the selection ties in every kept order at {ties} positions (broken by "
                         "member index)")
-        selected = tape.linear_map(scores, lambda a: a * keep, scores.axes)
+        selected = model.fixed_map(scores, lambda a: a * keep, scores.axes)
         if op.attrs["normalize"]:
             weights = tape.smooth(lambda a: a / a.sum(-1, keepdim=True), [selected], [0], scores.axes)
         else:
             weights = selected
-        out = tape.bilinear(members_sum, weights, values, model.act_axes(op.output.dims))
+        out = tape.bilinear(members_sum, weights, values, model.act_axes(op.output))
         f = model.factor(op)
         return tape.scale(out, Scalar(op.attrs["base_scale"] * f.coef, f.exp), name)
 

@@ -117,7 +117,7 @@ class DepthPush(Primitive):
         of the two series)."""
         stack, entry = xs
         axes = ("B", "P", "N") + tuple(op.output.dims)
-        new = model.tape.linear_map(entry, lambda a: a.unsqueeze(2), axes)
+        new = model.fixed_map(entry, lambda a: a.unsqueeze(2), axes)
         return model.tape.concat([stack, new], 2, axes, name)
 
     # ----- the torch frontend ----------------------------------------------------------------------------------------
