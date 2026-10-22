@@ -1,4 +1,8 @@
 # Done
+- **P0.9 finite-width onset curves (2026-10-22).** The TP calculator evaluates a represented leading term with its
+  correlated n^-1/2 term, rejects programs lacking that term, and the three-seed Adam LoRA check finds the step-2--4
+  coefficient consistent with 1/k and the corrected curve closer than the leading limit over three widths.
+
 - **P0.5 mHC executed Sinkhorn bounds (2026-10-15, PR #22).** The engine carries simultaneous-axis Sinkhorn copy
   symmetry, derives and exports its inverse-composed-depth epsilon, and uses either that exponent or the
   width-constant positive-epsilon exponent in fixed-size copy propagation while rejecting conflicting consumers. Lean

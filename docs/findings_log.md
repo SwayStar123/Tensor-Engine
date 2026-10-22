@@ -3,6 +3,15 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-22 — The represented CLT term predicts the Adam onset transient
+
+For the shipped zero-init LoRA stack, the TP width series of the later block's B-output change contains leading,
+n^-1/2, and n^-1 terms. Across three limit seeds, the n^-1/2 coefficient at steps 2--4 is consistent with C/k
+(the extrema of k times the coefficient differ by 37%). Evaluating the leading and n^-1/2 terms at width ratios
+4, 8, and 16 is closer to the three-seed finite run than the leading term alone; its mean error is below 2.5 seed
+standard deviations, while the leading-only prediction fails that threshold. This does not derive relative CLT
+corrections for nonzero LLN moments that are absent from the width series, nor validate Muon.
+
 ## 2026-10-16 — mHC Sinkhorn reads are unknown under the copy-deviation rules
 
 With the mixing contracting the streams' deviation, the mixing-logit gate and bias carry no depth exponent, so the

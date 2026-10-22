@@ -14,6 +14,8 @@ from tensor_engine.onset import orders
 from tensor_engine.tp.compare import STEP_QUANTITIES, compare, width_exp
 from tensor_engine.tp.finite import finite_trace, rms
 from tensor_engine.tp.program import LimitModel
+from tensor_engine.tp.subleading import SubleadingUndefined, finite_width_rms, transient_weight
+from tensor_engine.tp.series import Series
 
 from .tp_models import lora_block, lora_stack
 
@@ -45,6 +47,54 @@ def test_the_adapters_move_in_the_limit():
     assert trace.values[0][("A", 0)].lead == 0 and trace.values[1][("B", 0)].lead == 0
     assert trace.updates[0]["A__0"] is None and trace.updates[0]["B__0"][0] == 0
     assert trace.updates[1]["A__0"][0] == Fraction(-1) and trace.updates[1]["B__0"][0] == 0
+
+
+def test_subleading_prediction_requires_a_computed_clt_term():
+    with pytest.raises(SubleadingUndefined, match=r"no n\^-1/2 correction"):
+        finite_width_rms(Series.of(torch.ones(3), 0), (4, 16))
+
+
+@pytest.mark.slow
+def test_step_two_to_four_finite_width_curve_uses_the_decaying_transient():
+    """Pre-registered: the represented CLT transient is ~1/k and is needed for the shipped finite-width path."""
+    g = lora_stack()
+    d = derive_for(g, ADAM)
+    rules = parameterize(d, ADAM)
+    base = {"vocab": 8, "d_model": 16, "rank": 2}
+    widths = (4, 8, 16)
+    corrected_errors, leading_errors, weights = [], [], {2: [], 3: [], 4: []}
+    actual_by_point = {(width, step): [] for width in widths for step in range(2, 5)}
+    predicted_by_point = {(width, step): [] for width in widths for step in range(2, 5)}
+    leading_by_point = {(width, step): [] for width in widths for step in range(2, 5)}
+    for seed in range(3):
+        limit = LimitModel(g, d, rules, ADAM, base, {"stream": 2}, base_lr=0.02, base_eps=None,
+                           virtual=64, sample=256, seed=seed).train(TOKENS[:4], TARGETS[:4], 4)
+        finite = {width: finite_trace(g, d, rules, ADAM, base, {"width": width}, TOKENS[:4], TARGETS[:4], 4,
+                                      base_depth={"stream": 2}, base_lr=0.02, base_eps=None, seed=seed)
+                  for width in widths}
+        for step in range(2, 5):
+            delta = limit.values[step][("W_up_B", 1)] - limit.values[step - 1][("W_up_B", 1)]
+            weights[step].append(transient_weight(delta))
+            corrected = finite_width_rms(delta, widths)
+            leading = finite_width_rms(delta, widths, corrected=False)
+            for width, corrected_value, leading_value in zip(widths, corrected, leading):
+                actual = rms(finite[width]["values"][step][("W_up_B", 1)] -
+                             finite[width]["values"][step - 1][("W_up_B", 1)])
+                actual_by_point[width, step].append(actual)
+                predicted_by_point[width, step].append(corrected_value)
+                leading_by_point[width, step].append(leading_value)
+    for point, actual in actual_by_point.items():
+        spread = np.std(actual, ddof=1)
+        assert spread > 0, point
+        corrected_error = abs(np.mean(predicted_by_point[point]) - np.mean(actual))
+        leading_error = abs(np.mean(leading_by_point[point]) - np.mean(actual))
+        corrected_errors.append(corrected_error / spread)
+        leading_errors.append(leading_error / spread)
+    scaled = {step: step * np.mean(value) for step, value in weights.items()}
+    assert max(scaled.values()) / min(scaled.values()) < 1.45, scaled
+    assert np.mean(corrected_errors) < 2.5, corrected_errors
+    assert np.mean(leading_errors) > 1.5
+    assert np.mean(corrected_errors) < np.mean(leading_errors)
 
 
 @pytest.mark.slow

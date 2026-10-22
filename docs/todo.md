@@ -426,8 +426,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     zero-init parameter's deficient first gradients are damping-dominated once the deficit exceeds eps's constant:
     decide whether eps should track the smallest gradient the step must stay sign-like for; the observed SGD
     finite-width onsets are descriptive only: a calibrated test needs a null for the censored crossing-time distribution;
-  - Adam / Muon at finite width: the step-2 onset carries an n^-1/2 transient whose weight falls like 1/k (pre-registered
-    slopes failed at steps 2-4, findings 2026-10-12); predict the finite-width curve from the limit's subleading terms;
+  - finite-width curves are available when the limit represents the n^-1/2 term (including the Adam LoRA onset);
+    derive the missing relative n^-1/2 correction of a nonzero LLN moment and validate the Muon onset;
   - the limit's Z-dot noise floor hides r^-1/2 effects (order-0 Monte Carlo terms ~ N^-1/2): increase V adaptively, or
     remove the term where parity / independence says it is exactly zero (an unfrozen base's W x at a repeated input);
   - pretrained structure: the grown part now acts with its pretraining structure; add a coordinate check of a Muon /
