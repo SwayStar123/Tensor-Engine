@@ -1,4 +1,9 @@
 # Done
+- **Growing position sum/mean forward rules (2026-10-22).** Reductions without reachable trainable parameters use the
+  stated CLT initialisation rule and analytic input-gradient factor. Graphs with reachable trainable parameters reject
+  until parameter-gradient count lineage is tracked, and the reference execution golden records the new primitive.
+  P0.10.3 remains open for maxima and trained-change validation.
+
 - **P0.5 mHC executed Sinkhorn bounds (2026-10-15, PR #22).** The engine carries simultaneous-axis Sinkhorn copy
   symmetry, derives and exports its inverse-composed-depth epsilon, and uses either that exponent or the
   width-constant positive-epsilon exponent in fixed-size copy propagation while rejecting conflicting consumers. Lean

@@ -26,6 +26,48 @@ def off(checks, tol, expected=()):
     return [str(c) for c in checks if c.exceeds(tol) and (c.quantity, c.name) not in expected]
 
 
+def test_growing_position_reduction_forward_conformance():
+    from tensor_engine.primitives.feature_reduce import linear_reduction_forward
+
+    positions = Mono.of(seq=1)
+    for operation, forward_gain in (
+        ("mean", -0.5),
+        ("sum", 0.5),
+    ):
+        graph = Graph(seq=positions, positions=positions)
+        x = graph.input("x", graph.dim("feature"), encoding="dense")
+        reduced = graph.position_reduce(x, operation, keepdim=True, operation=operation)
+        op = reduced.producer
+        expected = Mono.of(seq=forward_gain)
+        assert linear_reduction_forward(Mono(), op.attrs["size"], op.attrs["factor"]) == [expected]
+
+        torch.manual_seed(0)
+        observed = []
+        for count in (8, 32):
+            inputs = torch.randn(2048, count, 4)
+            observed.append(getattr(inputs, operation)(1).square().mean().sqrt().item())
+        assert observed[1] / observed[0] == pytest.approx(4 ** forward_gain, rel=0.04)
+
+
+@pytest.mark.parametrize(("operation", "factor"), [("mean", lambda count: 1 / count), ("sum", lambda count: 1)])
+def test_growing_position_reduction_input_backward_factor(operation, factor):
+    from tensor_engine.primitives import of
+
+    positions = Mono.of(seq=1)
+    graph = Graph(seq=positions, positions=positions)
+    x = graph.input("x", graph.dim("feature"), encoding="dense")
+    reduced = graph.position_reduce(x, operation, keepdim=True, operation=operation)
+    op = reduced.producer
+    inputs = torch.randn(2, 6, 3, requires_grad=True)
+
+    output = of(op).run(op, [inputs], None, None)
+    gradient = torch.autograd.grad(output.sum(), inputs)[0]
+
+    torch.testing.assert_close(gradient, torch.full_like(inputs, factor(inputs.shape[1])))
+    expected = Mono.of(seq=-1) if operation == "mean" else Mono()
+    assert of(op).backward(op, [Mono()], Mono(), None, op.attrs["factor"], None) == [expected]
+
+
 @pytest.mark.parametrize("opt", [Chain(t) for t in executed_transforms()], ids=lambda o: o.name)
 def test_mlp_width(opt):
     """Every executed transform (`calculus.executed_transforms`) as a chain: a new optimizer is checked automatically.
@@ -223,11 +265,12 @@ def test_primitive_case(kind, axis, opt):
     assert case.run(axis, _optimizer(opt)) == []
 
 
-# Covered only inside shared reference graphs: none yet isolates the kind while varying every
-# dimension or attribute read by its rule (`docs/todo.md`).
+# Kinds without an optimizer conformance case. Position reduction instead has direct forward and input-backward
+# checks above because growing reductions reject reachable trainable parameters pending count-lineage tracking.
 WITHOUT_OWN_CASE = {
     "act", "add", "attend", "bias", "concat", "contract", "dropout", "expand", "gain", "lerp",
     "linear", "mul", "norm", "offset", "reshape", "residual", "rope", "scale", "softmax", "stream",
+    "position_reduce",
 }
 
 
