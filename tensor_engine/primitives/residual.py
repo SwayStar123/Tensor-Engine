@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from .. import provenance, rulelang, rules
 from ..assumptions import DEPTH_COHERENCE, NORMALIZED_STREAM_TRANSPORT, NORM_EPS_DOMINANCE, Stated
-from ..capture import Law, factor_scale, join, join_scaled, renormalized
+from ..capture import factor_scale, join, join_scaled, leading_indices, renormalized
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Op, Tensor
 from ..rulelang import (COPIES, G, K, NOTHING, ONE_, Attr, Cat, Change, Do, Flag, If, Input, Let, MaxOf, Need, Ref,
@@ -127,8 +127,17 @@ class Residual(Primitive):
             return difference + factor_scale(scales, op) + params[op.param.name]
         return scales[op.inputs[1].name] + factor_scale(scales, op)
 
+    def capture_inputs(self, op, laws, scales):
+        if _normalized(op):
+            return (0, 1)
+        exponents = [scales[op.inputs[0].name], scales[op.inputs[1].name] + factor_scale(scales, op)]
+        return leading_indices(exponents)
+
     def capture_write_law(self, op, laws, scales):
         return join(laws[1], laws[0]) if _normalized(op) else laws[1]
+
+    def capture_write_inputs(self, op, laws, scales):
+        return (0, 1) if _normalized(op) else (1,)
 
     def eps_moment(self, op, ins):
         return ins[0] * 2 if _normalized(op) else None      # the renormalisation divides by sqrt(ms + eps)

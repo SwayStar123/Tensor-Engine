@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 
 from .. import provenance, rulelang
-from ..capture import join_scaled
+from ..capture import join_scaled, leading_indices
 from ..exponents import mono_max
 from ..graph import Dim, Graph, Tensor
 from ..rulelang import COPIES, DX, G, ONE_, SIGMA, X, Cat, Change, Input, MaxOf, Term, Var, claim, pick, present
@@ -32,6 +32,9 @@ class Lerp(Primitive):
 
     def capture_law(self, op, laws, scales):
         return join_scaled(laws, [scales[t.name] for t in op.inputs])
+
+    def capture_inputs(self, op, laws, scales):
+        return leading_indices([scales[t.name] for t in op.inputs])
 
     # ----- theory --------------------------------------------------------------------------------------------------
     rule_set = rulelang.RuleSet(

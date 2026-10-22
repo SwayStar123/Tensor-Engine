@@ -2,7 +2,7 @@
    Do not edit: change the claim in Python and regenerate. Proofs live in Proofs/PostFilter.lean. -/
 import Mathlib.Analysis.SpecialFunctions.Pow.Real
 import Mathlib.Basic.Real.Sign
-import TensorEngine.Proofs.Gelu.Cdf
+import TensorEngine.OpsReal.Gelu
 
 namespace TensorEngine
 

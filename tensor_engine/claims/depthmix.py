@@ -119,7 +119,7 @@ CLAIMS = (DEPTHMIX_UNIFORM_WEIGHTS, DEPTHMIX_MEAN, DEPTHMIX_SPREAD_WEIGHTS, DEPT
 # further Lean theorems whose axioms the tests check
 EXTRA_THEOREMS: tuple[str, ...] = ()
 
-LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Probability.Moments.Basic")
+LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Probability.Moments.Basic",)
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 
 # The attainment bookkeeping of the depth-mixing primitives' terms (`positivity.ATTAINS`, merged by the registry).

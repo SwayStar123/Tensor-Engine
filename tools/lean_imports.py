@@ -12,9 +12,9 @@ from collections import defaultdict
 from pathlib import Path
 
 if __package__:
-    from tools.lean_import_closure import import_commands, imports as imported_modules
+    from tools.lean_import_closure import import_commands, imports as imported_modules, reachable_project_modules
 else:       # run as a script
-    from lean_import_closure import import_commands, imports as imported_modules
+    from lean_import_closure import import_commands, imports as imported_modules, reachable_project_modules
 
 ROOT = Path(__file__).resolve().parents[1]
 FORMAL = ROOT / "formal"
@@ -297,7 +297,10 @@ def main() -> None:
     for m, (extra, absent, redundant) in unused.items():
         print(f"{m}: extra {', '.join(extra) or '-'}; import directly {', '.join(absent) or '-'}; "
               f"redundant external (report only) {', '.join(redundant) or '-'}")
-    sys.exit(1 if unused else 0)
+    orphans = set(modules()) - reachable_project_modules(FORMAL)
+    if orphans:
+        print(f"Lean modules unreachable from Lake roots: {', '.join(sorted(orphans))}")
+    sys.exit(1 if unused or orphans else 0)
 
 
 if __name__ == "__main__":

@@ -9,10 +9,6 @@ import Mathlib.Probability.Independence.Basic
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.TrainedAttention.NaturalBasic
-import TensorEngine.Proofs.UpdateActions.AdamClaims
-import TensorEngine.Proofs.TrainedAttention.Finding
-import TensorEngine.Proofs.TrainedRules.Gauss
-import TensorEngine.Proofs.UpdateActions.AdamSharp
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false

@@ -23,7 +23,7 @@ from experiments.prodigy import ScaledProdigy
 from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
 from tensor_engine.model_zoo.models import deep_transformer
 from experiments.batch_transfer import BASE, BASE_DEPTH, SEQ
-from experiments.position_correlation import DATA, windows
+from experiments.tinystories import splits, windows
 
 BATCH = 16
 
@@ -84,9 +84,7 @@ def main():
     ap.add_argument("--methods", default="prodigy,engine-prodigy,engine-prodigy-pooled,adam")
     args = ap.parse_args()
 
-    raw = np.frombuffer(open(DATA, "rb").read(), dtype=np.uint8)
-    split = int(len(raw) * 0.9)
-    data = {"train": raw[:split], "eval": raw[split:]}
+    data = splits((("train", 0.9), ("eval", 1.0)))
     graph = deep_transformer()
     d = derive(graph, init_independent_of=("depth",))
     rules = parameterize(d, ADAM)

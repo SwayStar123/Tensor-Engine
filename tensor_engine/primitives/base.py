@@ -167,6 +167,18 @@ class Primitive:
         """Law of the quantity this stream op writes, before it is combined with the carried stream."""
         return self.capture_law(op, laws, scales)
 
+    def capture_inputs(self, op: Op, laws: list, scales: dict) -> tuple[int, ...]:
+        """Operands whose established laws are used to establish this op's capture law."""
+        return tuple(range(len(laws)))
+
+    def capture_write_inputs(self, op: Op, laws: list, scales: dict) -> tuple[int, ...]:
+        """Operands whose established laws are used to establish this stream write's law."""
+        return self.capture_inputs(op, laws, scales)
+
+    def capture_stated(self, op: Op, laws: list, scales: dict) -> tuple[Stated, ...]:
+        """Premises used by this op's capture-law result, apart from those carried by its inputs."""
+        return ()
+
     def value_preserving_inputs(self, op: Op) -> tuple[int, ...]:
         """Inputs whose values this op returns unchanged, for following structural facts upstream."""
         return ()

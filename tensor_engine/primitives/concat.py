@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from .. import provenance, rules
 from ..assumptions import GradientScale
-from ..capture import join_scaled
+from ..capture import join_scaled, leading_indices
 from ..claims import CONCAT_FORWARD, RESHAPE_FORWARD
 from ..exponents import Mono, mono_max
 from ..graph import Dim, Graph, Tensor
@@ -47,6 +47,11 @@ class Concat(Primitive):
         # a part's share of the energy: its size times its squared scale (an envelope scale stays unordered)
         return join_scaled(laws, [t.size + scales[t.name] * 2 if isinstance(scales[t.name], Mono) else scales[t.name]
                                   for t in op.inputs])
+
+    def capture_inputs(self, op, laws, scales):
+        exponents = [t.size + scales[t.name] * 2 if isinstance(scales[t.name], Mono) else scales[t.name]
+                     for t in op.inputs]
+        return leading_indices(exponents)
 
     # ----- theory --------------------------------------------------------------------------------------------------
     def forward(self, op, xs, p, ctx):
