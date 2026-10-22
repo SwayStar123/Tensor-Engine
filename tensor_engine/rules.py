@@ -336,6 +336,7 @@ def forward(op: Op, xs: list, p: ParamScales | None, ctx: Context) -> list:
             operand = xs[read.input_index]
         _regime(ctx, op, operand, read.input_index, read.what, read.saturates, read.gain)
     terms = primitive.forward(op, xs, p, ctx)
+    primitives.check_forward_homogeneity(op, xs, terms)
     if p is not None and p.sigma is not None and p.mu is None and p.grown is not None:
         channel, ctx.channel = ctx.channel, Channel.SHARED
         try:

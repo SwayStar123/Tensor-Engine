@@ -71,6 +71,30 @@ def of(op) -> Primitive:
         raise NotImplementedError(f"no primitive for op kind {op.kind!r}") from None
 
 
+FORWARD_HOMOGENEITY_CERTIFICATES = tuple(
+    (kind, theorem) for kind, primitive in PRIMITIVES.items()
+    if (theorem := getattr(primitive.forward, "forward_homogeneity_theorem", None)) is not None)
+
+
+def forward_homogeneity_certificates() -> tuple[tuple[str, str], ...]:
+    return FORWARD_HOMOGENEITY_CERTIFICATES
+
+
+def check_forward_homogeneity(op, inputs, terms) -> None:
+    """Reject a certified Python rule that no longer has the identity shape proved in Lean."""
+    certificates = dict(forward_homogeneity_certificates())
+    if op.kind not in certificates:
+        return
+    declared = getattr(PRIMITIVES[op.kind].forward, "forward_homogeneity_theorem", None)
+    if declared != certificates[op.kind]:
+        raise RuntimeError(
+            f"{op.kind} {op.output.name}: forward homogeneity linkage is stale; "
+            f"expected {certificates[op.kind]}, found {declared}")
+    if len(inputs) != 1 or terms != [inputs[0]]:
+        raise RuntimeError(
+            f"{op.kind} {op.output.name}: forward rule is inconsistent with {certificates[op.kind]}")
+
+
 def stream_kinds() -> tuple[str, ...]:
     """The kinds that are part of a residual stream (start or update), in registry order."""
     return tuple(kind for kind, p in PRIMITIVES.items() if p.stream_role is not None)

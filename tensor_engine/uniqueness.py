@@ -555,12 +555,11 @@ def symmetry_problems(derivation, call: sc.LexSolve, direction: dict[Var, Fracti
             ctx = solve._EvalContext(graph, assumptions, factors)
             runs.append(rules.forward(op, [run.forward[t.name] for t in op.inputs],
                                       solved.get(op.param.name) if op.param else None, ctx))
-        (before, after), moves = runs, set()
-        if len(before) > 1:
-            moves = {a.get("t") - b.get("t") for b, a in zip(before, after)}
-            moves.add(alt.forward[op.output.name].get("t") - base.forward[op.output.name].get("t"))
-            if len(moves) > 1:
-                problems.append(f"{op.kind} {op.output.name}: terms move by {sorted(moves)}")
+        (before, after) = runs
+        moves = {a.get("t") - b.get("t") for b, a in zip(before, after)}
+        moves.add(alt.forward[op.output.name].get("t") - base.forward[op.output.name].get("t"))
+        if len(moves) > 1:
+            problems.append(f"{op.kind} {op.output.name}: terms move by {sorted(moves)}")
     return problems
 
 
