@@ -34,6 +34,7 @@ POSITIVE_EPS_TRANSFER = Stated(
 
 class Sinkhorn(Primitive):
     kind = "sinkhorn"
+    layout_preserving = True
     first_step_excluded = (
         "the Sinkhorn projection is an iteration of row and column normalisations: its backward map has no "
         "Gaussian closed form (claims.SINKHORN_STEP_DERIVATIVE is an upper bound composed over the "
@@ -198,7 +199,7 @@ class Sinkhorn(Primitive):
 
     def limit(self, op, model, xs, layer, name):
         # a smooth map of the (bounded) logits over two fixed dims: the executed iteration on the particles
-        return model.smooth(model.fn(op), op, xs[0], model.act_axes(op.output.dims), name)
+        return model.smooth(model.fn(op), op, xs[0], model.act_axes(op.output), name)
 
     # ----- the torch frontend --------------------------------------------------------------------------------------
     def traced(self):

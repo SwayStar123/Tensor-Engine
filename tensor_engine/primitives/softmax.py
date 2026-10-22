@@ -17,6 +17,7 @@ MASKS = ("causal", "none")      # which keys a query sees (`Graph.softmax`)
 
 class Softmax(Primitive):
     kind = "softmax"
+    layout_preserving = True
     assumes = (SPREAD_ATTENTION,)
 
     claims = ("SOFTMAX_UNIFORM_INIT", "SOFTMAX_DERIVATIVE")

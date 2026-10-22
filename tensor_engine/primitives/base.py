@@ -108,9 +108,15 @@ class Primitive:
     assumes: tuple[Stated, ...] = ()        # what its rules assume that is not a modelling choice
     builders: tuple[str, ...] = ()          # its static methods installed as `Graph` methods (`install`)
     built_gradient_order: int | None = 1  # generic operating point; None declares a structurally vanishing derivative
+    layout_preserving: bool = False       # output has exactly the physical axes shared by every activation input
+    tp_layout_transform: bool = False     # TP rule validates and converts a physical layout to its tape layout
 
     def output_layout(self, op):
         """Verified physical output axes, or None when this primitive has not established them."""
+        if self.layout_preserving:
+            layouts = [tensor.physical_layout for tensor in op.inputs]
+            if layouts and layouts[0] is not None and all(layout == layouts[0] for layout in layouts[1:]):
+                return layouts[0]
         return None
 
     def regime_reads(self, op) -> tuple[RegimeRead, ...]:

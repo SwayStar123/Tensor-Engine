@@ -1,12 +1,22 @@
 """Fixed-count position means: scale-preserving linear reductions."""
 from .. import rules
 from ..capture import averaged
+from ..exponents import ONE
 from .base import POSITION, Primitive, passes
 
 
 class PositionMean(Primitive):
     kind = "position_mean"
     builders = ("position_mean",)
+
+    def output_layout(self, op):
+        layout = op.inputs[0].physical_layout
+        if layout is None:
+            return None
+        reduced = {axis % len(layout) for axis in op.attrs["mean_axes"]}
+        if op.attrs["keepdim"]:
+            return tuple(ONE if index in reduced else axis for index, axis in enumerate(layout))
+        return tuple(axis for index, axis in enumerate(layout) if index not in reduced)
 
     @staticmethod
     def position_mean(graph, x, name, axes=(1,), keepdim=False, input_shape=None):
@@ -84,9 +94,7 @@ class PositionMean(Primitive):
         raise NotImplementedError(f"{op.output.name}: position mean requires first-step gradient statistics")
 
     def limit(self, op, model, xs, layer, name):
-        if not op.attrs["keepdim"]:
-            raise NotImplementedError(f"{name}: position_mean keepdim=False TP layout is not supported")
-        return model.tape.linear_map(xs[0], model.fn(op), model.act_axes(op.output.dims), name)
+        return model.linear_map(op, xs[0], model.fn(op), name)
 
     def limit_fluctuation(self, op, model, layer, exponent, coef):
         raise NotImplementedError(
