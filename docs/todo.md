@@ -179,11 +179,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        deviation and broadcast moments need copy covariance; Sinkhorn projection cancellation needs symbolic projected
        cotangents; scalable exact multi-input smooth-map VJPs beyond degree 12 remain open (the exact path costs
        exponentially many evaluations in the degree);
-     - value symmetry of copies, the rest of class A: the exact first-block zeros are derived (`onset.first_block_null`);
-       derive the streams' deviation from copies (init: the per-stream gates' fluctuation, r^-1/2; after an update O(1)) by
-       propagating it through the delta rules from the stream-indexed parameters, and that a coefficient gradient is first
-       order in it (read gates, collapse) or second order (Sinkhorn gate): that gives the later blocks' r^-1 and the mixing
-       gates' onset from update 2, and retires `DISTINCT_STREAMS`;
+     - value symmetry of copies, remaining class A: optimizer state beyond the first sign / Adam step is undetermined,
+       and the executed positive-epsilon row residual still needs a growing-axis scale;
      - certified null test remains open: tape conditioning can couple particle rows and the carried global parity proves
        neither row independence nor conditional sign symmetry, while a first-order Edgeworth bound is invalid at V = 8;
      - the robust rerun's "noise (shrinks like N^-1/2)" verdict in `tp/compare.py` uses an uncalibrated 1.4x
@@ -537,6 +534,12 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       - the measured copy-aware gradients (read gates n^-1, Sinkhorn gate n^-3/2, step-1 deficits) rest on near-unit
         row sums and a small eps: execute an iteration schedule growing logarithmically in the axes, state or derive its
         `C rho^K` contraction law, and retain both constants before using the residual scale in copy backpropagation;
+      - the eps=0 two-step TP fixture checks every reported copy deviation (only `xh` is n^-1/2 at step 1), but the
+        residual gate's transient gradient is smaller than `onset.orders`: TP n^-3/2 at gradient step 0 against n^-1/2
+        at onset step 1 (finite width follows TP), TP n^-1 at step 1 against n^0 (findings 2026-10-23 "mHC first-step
+        copy deviations and residual-gate transient orders"). Resolve the transient gate-gradient
+        derivation, and the `xh` deviation (TP n^-1/2 at step 1, engine n^0; finite width
+        n^-1/2 through step 2).
       - `mix`'s fixed-sum change path and the combination logic of `copy_backward` (which overwrites gradients:
         `sinkhorn`'s fixed-size eps-scaled bound, `mix`'s rescaling shortcut, the centered overrides) are not in the Lean
         rule model;

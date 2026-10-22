@@ -3,6 +3,17 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-23 — mHC first-step copy deviations and residual-gate transient orders
+
+In the zero-epsilon two-step hyper-residual TP fixture the reported copy deviations agree with the engine at the steady
+step, and at step 1 except `xh` (TP n^-1/2, engine n^0). `W_res`, `S_res`, `B` are n^0 from step 1. An earlier
+reading (n^-1/2 deviations; gate gradient exactly zero at step 0) was an artifact of the TP backward window of r^-1/2,
+removed by 71700a43 (reverse mode keeps the forward window; restored after a merge by 1f56aeb1). The residual gate's
+gradient is now n^-3/2 at gradient step 0 against the engine's n^-1/2 at onset step 1, and n^-1 at step 1 against n^0
+(onset step 2). Finite width (widths 16..1024, 6-8 seeds, layer 1): the gate gradient falls like r^-1.7 at step 0
+(TP's side) and r^-0.6 at step 1; the step-1 `W_res` deviation plateaus (slope 0.00), supporting n^0. The finite `xh`
+deviation is r^-0.5 at steps 0, 1 and 2, so TP's step-1 order is reproduced but the n^0 at step 2 is not at these
+widths. The gate-gradient transient and `xh` orders remain open.
 ## 2026-10-22 — Product-onset coefficient is conditional
 
 For a verified scalar product saddle, the supplied constant Jacobian gives `ln(λ)` and leading crossing coefficient
