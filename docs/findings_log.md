@@ -3,6 +3,33 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-22 — Zero fixed tables have exact zero statistics
+
+An all-zero recorded multiplier now has zero forward moments, use kernels, downstream gradients, and first-step gain;
+the table remains recorded so later fixed multipliers compose exactly.
+
+## 2026-10-22 — Correlated-permutation products require homogeneous Gaussian variance
+
+The shipped Wick rule covers deterministic coordinate maps of one zero-mean Gaussian source only when every position
+has the same product variance. It explicitly rejects position-dependent variance; non-Gaussian source laws remain
+underived.
+
+## 2026-10-22 — Fixed tables require feature-wise fourth moments at finite width
+
+For Gaussian coordinates with use covariance $C$, the finite-width Gram variance is
+$(C_{aa}C_{bb}+C_{ab}^2)/n$, not $(1+C_{ab}^2)/n$ when a fixed table makes the diagonal non-unit. A table $t$ also
+multiplies this by the exact feature average of $t_{aj}^2t_{bj}^2$ after normalization; row-average powers are
+insufficient. The shipped rules retain this fourth cross-moment.
+
+## 2026-10-22 — Fixed tables preserve use covariance
+
+For a recorded table $t$ and an exchangeable-coordinate input $x$, the shipped rules now use the exact finite sums
+$E[(tx)^2]=E[t^2]E[x^2]$, $E|tx|=E|t|E|x|$, and the covariance action
+$C_{tx}=\operatorname{diag}(t)C_x\operatorname{diag}(t)$. The same diagonal action is used backward, so first-step
+coefficients retain the table's position correlation instead of rejecting the graph. Division uses the reciprocal
+table. Products of branches carrying coordinate permutations of one Gaussian source use Wick's identity and the exact
+coordinate coincidences; correlations outside that stated law remain unverified.
+
 ## 2026-10-16 — mHC Sinkhorn reads are unknown under the copy-deviation rules
 
 With the mixing contracting the streams' deviation, the mixing-logit gate and bias carry no depth exponent, so the

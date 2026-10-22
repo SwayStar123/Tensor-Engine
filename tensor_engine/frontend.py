@@ -2773,8 +2773,6 @@ class _Builder:
                 table = tables[0]
                 if divide and torch.any(table == 0):
                     raise FrontendError(f"{n.name}: division by a fixed table containing zero is not supported")
-                if not torch.count_nonzero(table):
-                    raise FrontendError(f"{n.name}: an identically zero fixed table multiplier has no scale rule")
                 if not torch.isfinite(table).all():
                     raise FrontendError(f"{n.name}: fixed table multiplier has non-finite entries")
                 if table.ndim > len(x.axes):

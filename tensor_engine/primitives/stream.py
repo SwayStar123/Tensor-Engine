@@ -70,7 +70,8 @@ class Stream(Primitive):
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
         from ..step_constants import StepRule
-        return StepRule(lambda g: (g,), abs_mean=xs[0].abs, kurt=xs[0].kurt, inherit=True)     # the identity
+        return StepRule(lambda g: (g,), abs_mean=xs[0].abs, kurt=xs[0].kurt, inherit=True,
+                        preserve_lineage=True, preserve_table=True)     # the identity
 
     def limit(self, op, model, xs, layer, name):
         return xs[0]
