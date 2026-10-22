@@ -42,6 +42,7 @@ def test_rules_json_round_trip_hand_graphs(graph):
     assert loaded.base_sizes == {"width": 32}
     assert loaded.rules == rules
     assert loaded.derivation_rests_on == derivation.stated
+    assert loaded.derivation_assumed == tuple(derivation.assumed)
     for ratio in ({"width": 1}, {"width": 2}, {"width": 17}):
         for name in rules:
             for field in ("init_std", "multiplier", "lr", "eps", "weight_decay", "one_minus_beta1", "one_minus_beta2"):
@@ -60,6 +61,30 @@ def test_training_assumptions_reach_rules_export():
                         base_sizes={"width": 32, "batch": 8, "tokens": 1024})
     loaded = load_rules(json.loads(json.dumps(data)))
     assert loaded.rules == rules
+
+
+def test_derivation_assumed_notes_round_trip():
+    graph = _hand_graph()
+    derivation = replace(derive(graph), assumed=["norm eps dominates h along width"])
+    rules = parameterize(derivation, ADAM)
+    loaded = load_rules(export_rules(derivation, rules, optimizer=ADAM, base_sizes={"width": 32}))
+    assert loaded.derivation_assumed == ("norm eps dominates h along width",)
+
+
+@pytest.mark.parametrize("malformed", [
+    "assumption",
+    ("assumption",),
+    {"assumption": True},
+    [""],
+    [1],
+])
+def test_derivation_assumed_rejects_malformed_json(malformed):
+    derivation = derive(_hand_graph())
+    rules = parameterize(derivation, ADAM)
+    data = export_rules(derivation, rules, optimizer=ADAM, base_sizes={"width": 32})
+    data["derivation_assumed"] = malformed
+    with pytest.raises(ValueError, match="derivation_assumed: expected a list of nonempty strings"):
+        load_rules(data)
 
 
 @pytest.mark.parametrize("optimizer,training,field,expected", [

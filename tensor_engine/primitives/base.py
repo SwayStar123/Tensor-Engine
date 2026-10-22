@@ -152,9 +152,9 @@ class Primitive:
         """Assumptions used by parameters in the repeated block containing this op."""
         return ()
 
-    def contraction_gap(self, op: Op) -> bool:
-        """Whether this op's rule bounds its output below one by a positive constant."""
-        return False
+    def contraction_certificate(self, op: Op):
+        """A certificate bounding this op's output in a named execution dtype."""
+        return None
 
     def capture_write_scale(self, op: Op, scales: dict[str, Mono]) -> Mono:
         """Scale of this stream op's contribution to its stream fixed point."""
