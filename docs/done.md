@@ -1,4 +1,9 @@
 # Done
+- **P0.5 fixed-point copy-deviation TP check (2026-10-22).** The default TP report compares each reported
+  non-conventional hyper-residual copy deviation once its producing dependencies reach their fixed points, or reports
+  it unavailable with the missing dependency; the fixture reports first-step deviation deficits, steady-step
+  agreement, and the residual-gate gradient disagreement.
+
 - **P0.5 mHC executed Sinkhorn bounds (2026-10-15, PR #22).** The engine carries simultaneous-axis Sinkhorn copy
   symmetry, derives and exports its inverse-composed-depth epsilon, and uses either that exponent or the
   width-constant positive-epsilon exponent in fixed-size copy propagation while rejecting conflicting consumers. Lean
