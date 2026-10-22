@@ -3,6 +3,14 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-22 — Fixed-rank LoRA's first SGD change is not Gaussian
+
+For a fixed input and upstream gradient, the exact zero-init SGD history gives the first adapter-output change as a
+constant times `sum_k (A_k x)^2`. With `r` independent Gaussian rows this is a scaled chi-square-`r` variable, so at
+fixed `r` the requested Gaussian law is false (except degenerate zero scales). Lean proves the executed algebra and
+both finite-width second moments conditional on the standard Gaussian-row fourth-moment identity; deriving that
+identity directly from iid Gaussian entries and changing-loss or Adam histories remains open.
+
 ## 2026-10-16 — mHC Sinkhorn reads are unknown under the copy-deviation rules
 
 With the mixing contracting the streams' deviation, the mixing-logit gate and bias carry no depth exponent, so the

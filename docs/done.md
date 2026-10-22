@@ -1,4 +1,6 @@
 # Done
+- **P0.4 fixed-rank LoRA onset, partial (2026-10-22).** Lean now derives the r(r+2) Gaussian-row fourth moment and unconditional two-step moments from iid standard-Gaussian projections, and proves Adam's first zero-moment update with its epsilon correction. Matrix-to-projection law, chi-square pushforward, Adam step 2, stack dataflow and transient propagation remain open.
+
 - **P0.5 mHC executed Sinkhorn bounds (2026-10-15, PR #22).** The engine carries simultaneous-axis Sinkhorn copy
   symmetry, derives and exports its inverse-composed-depth epsilon, and uses either that exponent or the
   width-constant positive-epsilon exponent in fixed-size copy propagation while rejecting conflicting consumers. Lean

@@ -173,6 +173,9 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 
 ## Current beliefs (summary; updated 2026-10-15)
 
+At fixed LoRA rank, the first zero-init SGD adapter-output change for fixed data is a scaled chi-square variable, not
+Gaussian; the exact moment statement currently assumes the standard Gaussian-row fourth moment.
+
 Direct operand reads are classified from attained forward and change alternatives; mHC's Sinkhorn read is unknown
 (neither vanishing nor attained) under the copy-deviation rules ([findings_log](findings_log.md#2026-10-16--mhc-sinkhorn-reads-are-unknown-under-the-copy-deviation-rules)).
 
@@ -502,6 +505,8 @@ Schedule-free on the sphere and `CurvatureFeedback` were superseded by the anyti
   the hypersphere; Prodigy's d is a running max (an overestimate is permanent; it still needs warmup / schedule).
 
 ## Index of entries (newest first; full text in `findings_log.md`)
+
+- [Fixed-rank LoRA's first SGD change is not Gaussian](findings_log.md#2026-10-22--fixed-rank-loras-first-sgd-change-is-not-gaussian)
 
 - [Depthwise convolution is vector-like along channel width](findings_log.md#2026-10-07--depthwise-convolution-is-vector-like-along-channel-width)
 
