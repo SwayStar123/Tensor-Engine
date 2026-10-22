@@ -192,24 +192,16 @@ def searchCheck (s : SearchCertificate) : Bool :=
         s.pinValues.all (fun p => result.getD p.1 0 == p.2) &&
         leavesLE s.objectives (result.getD · 0) 1000 s.tree
 
-/-! ### Real semantics of a retained search
-
-These are the rows, alternatives, and pinned coordinates passed to Python's disjunctive LP. -/
-
-/-- A real point in the complete disjunctive feasible set of a retained search: the base inequalities and pins are
-those passed to `solve._solve_axis`, and each inner list is one `solve.Desideratum` whose alternatives Python joins
-with OR while joining the lists with AND. -/
+/-! `SearchFeasible` is the real semantics of the retained rows, disjunctions, and pins; `SearchSound` states
+infeasibility or lexicographic maximality. -/
 def SearchFeasible (s : SearchCertificate) (x : Nat → ℝ) : Prop :=
   Feasible s.rows x ∧ DisjOk s.disjunctions x ∧
     ∀ p ∈ s.pinValues, x p.1 = (p.2 : ℝ)
 
-/-- Non-strict lexicographic comparison in the solver's objective order. -/
 def LexLEReal : List Nat → (Nat → ℝ) → (Nat → ℝ) → Prop
   | [], _, _ => True
   | i :: order, x, y => x i < y i ∨ (x i = y i ∧ LexLEReal order x y)
 
-/-- The semantic claim made by a search result: rejection means the complete disjunctive LP is empty;
-acceptance supplies a feasible point at least as large as every feasible point in lexicographic order. -/
 def SearchSound (s : SearchCertificate) : Prop :=
   match s.result with
   | none => ∀ x, ¬SearchFeasible s x

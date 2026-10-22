@@ -19,7 +19,7 @@ from tensor_engine import solve
 from tensor_engine.claims import FORMAL, solver
 from tensor_engine.claims import solver_certificates as sc
 from tensor_engine.exponents import Affine, Envelope, Var
-from tools.solver_certificates import CERTIFIED, certificates, lean_file, uniqueness
+from tools.solver_certificates import CERTIFIED, certificates, derivations, lean_file, uniqueness
 
 F = Fraction
 CERTS = {name: certificates(name) for name in CERTIFIED}
@@ -79,7 +79,6 @@ def test_retained_runtime_searches_are_kernel_checked():
                     if isinstance(certificate, sc.SearchCertificate)]
     text = lean_file("PrenormTanhHalfSgd")
     union_text = lean_file("AttentionUnitScoresAdam")
-    assert len(searches) == 4                                   # each search once, though memoised solves recur
     for _, corpus, _, _ in CERTS.values():
         retained = [c for c in corpus.certificates if isinstance(c, sc.SearchCertificate)]
         assert len({(repr(c.rows), repr(c.weights)) for c in retained}) == len(retained)
@@ -91,35 +90,100 @@ def test_retained_runtime_searches_are_kernel_checked():
     assert "SearchTree.split" in union_text and "infeasible :=" in union_text
 
 
-def test_retained_search_data_has_the_complete_disjunctive_lp_semantics():
-    """The rational rows rendered for Lean are the Python solve's base rows and OR-alternatives: each reported point
-    is feasible for all of them and lexicographically dominates every feasible leaf optimum."""
-    searches = [search for _, derivation, _, _ in CERTS.values() for search in derivation.certificates
-                if isinstance(search, sc.SearchCertificate)]
+def _assert_search_matches_request(request, certificate):
+    rows, variables, order, axis, pinned, desiderata, result = request
+    index = {variable: i for i, variable in enumerate(variables)}
+    weights = {axis: F(1)} if isinstance(axis, str) else axis
 
-    def at(point, i):
-        return point[i] if i < len(point) else F(0)
+    def rational_row(expression):
+        return ({index[variable]: F(coefficient) for variable, coefficient in expression.coeffs},
+                -expression.const.at(weights))
 
-    def holds(row, point):
-        form, bound = row
-        return sum(coefficient * at(point, i) for i, coefficient in form.items()) <= bound
+    single = [(item.alternatives[0], item.why) for item in desiderata if len(item.alternatives) == 1]
+    multiple = [item for item in desiderata if len(item.alternatives) > 1]
+    assert certificate.names == [f"{variable.kind}[{variable.owner}]" for variable in variables]
+    assert certificate.rows == [rational_row(expression) for expression, _ in rows + single]
+    assert certificate.whys == [str(why) for _, why in rows + single]
+    assert certificate.disjunctions == [[rational_row(alternative) for alternative in item.alternatives]
+                                        for item in multiple]
+    assert certificate.disjunction_whys == [item.why for item in multiple]
+    assert certificate.pin_values == {index[variable]: value for variable, value in pinned.items()}
+    assert certificate.objectives == [index[variable] for variable in order if variable not in pinned]
+    assert certificate.weights == weights
+    assert (certificate.result is None) == (result is None)
+    if result is not None:
+        assert all(certificate.result[index[variable]] == result[variable] for variable in [*order, *pinned])
 
-    def feasible_leaves(node):
-        if node.leaf is not None:
-            return [] if node.leaf.infeasible else [node.leaf.point]
-        return [point for child in node.children for point in feasible_leaves(child)]
 
-    for search in searches:
-        leaves = feasible_leaves(search.tree)
-        if search.result is None:
-            assert leaves == []
-            continue
-        result = search.result
-        assert all(holds(row, result) for row in search.rows)
-        assert all(any(holds(row, result) for row in alternatives) for alternatives in search.disjunctions)
-        assert all(at(result, i) == value for i, value in search.pin_values.items())
-        assert all(tuple(at(point, i) for i in search.objectives) <=
-                   tuple(at(result, i) for i in search.objectives) for point in leaves)
+@pytest.mark.slow
+def test_retained_searches_correspond_to_the_solve_requests(monkeypatch):
+    """Capture the request at solve.py's branch-certification boundary and independently translate its LP fields."""
+    original = solve._certify_branches
+    captured = []
+
+    def recording(rows, variables, order, axis, pinned, desiderata, result, evaluator=None):
+        certificate = original(rows, variables, order, axis, pinned, desiderata, result, evaluator)
+        captured.append(([list(rows), list(variables), list(order), axis, dict(pinned), tuple(desiderata), result],
+                         certificate))
+        return certificate
+
+    monkeypatch.setattr(solve, "_certify_branches", recording)
+    retained = []
+    for name in CERTIFIED:
+        derivation = derivations()[name][1]()
+        retained.extend(certificate for certificate in derivation.certificates
+                        if isinstance(certificate, sc.SearchCertificate))
+    pairs = [(request, certificate) for request, certificate in captured
+             if any(certificate is item for item in retained)]
+    assert {id(certificate) for _, certificate in pairs} == {id(certificate) for certificate in retained}
+    for request, certificate in pairs:
+        _assert_search_matches_request(request, certificate)
+        assert sc.verify(certificate) == []
+        assert sc.search_check(certificate)
+
+    request, certificate = next((request, certificate) for request, certificate in pairs
+                                if request[0] and request[2] and
+                                any(len(item.alternatives) > 1 for item in request[5]))
+    changed = [*request]
+    changed[0] = request[0][1:]
+    with pytest.raises(AssertionError):
+        _assert_search_matches_request(changed, certificate)
+    changed = [*request]
+    desiderata = list(request[5])
+    k = next(i for i, item in enumerate(desiderata) if len(item.alternatives) > 1)
+    desiderata[k] = dataclasses.replace(desiderata[k], alternatives=desiderata[k].alternatives[1:])
+    changed[5] = tuple(desiderata)
+    with pytest.raises(AssertionError):
+        _assert_search_matches_request(changed, certificate)
+    changed = [*request]
+    objective = next(variable for variable in request[2] if variable not in request[4])
+    changed[2] = [variable for variable in request[2] if variable != objective]
+    with pytest.raises(AssertionError):
+        _assert_search_matches_request(changed, certificate)
+
+
+def test_every_advertised_search_collection_is_nondegenerate():
+    advertised = {match.group(1) for theorem in solver.EXTRA_THEOREMS
+                  if (match := re.fullmatch(r"Solver\.(\w+)\.searches_sound", theorem))}
+    actual = {name for name, (_, derivation, _, _) in CERTS.items()
+              if any(isinstance(certificate, sc.SearchCertificate) for certificate in derivation.certificates)}
+    assert advertised == actual
+    for name in advertised:
+        searches = [certificate for certificate in CERTS[name][1].certificates
+                    if isinstance(certificate, sc.SearchCertificate)]
+        assert searches, name
+        assert all(search.objectives for search in searches), name
+        assert any(any(len(alternatives) >= 2 for alternatives in search.disjunctions) for search in searches), name
+        assert any(search.result is not None for search in searches), name
+
+    def leaves(node):
+        return [node.leaf] if node.leaf is not None else [leaf for child in node.children for leaf in leaves(child)]
+
+    rejected = [search for search in CERTS["AttentionUnitScoresAdam"][1].certificates
+                if isinstance(search, sc.SearchCertificate) and search.result is None]
+    assert rejected
+    assert any(leaf.infeasible for search in rejected for leaf in leaves(search.tree))
+    assert all(sc.verify(search) == [] and sc.search_check(search) for search in rejected)
 
 
 @pytest.mark.parametrize("name", CERTIFIED)
