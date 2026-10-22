@@ -1,4 +1,11 @@
-"""Learning-rate transfer along a scaling axis on a frontier replica: the engine's rules vs the published practice, with
+"""GPU frontier transfer harness.  It measures held-out loss after independently retuning learning rate while width,
+depth, or expert count changes, including the K3 and V4.1 replicas, and records per-module changes with effective
+positions proportional to width.  Prediction: engine optima move by at most one grid interval and readout-like change
+slopes are zero; the null is movement greater than one interval or a three-seed 95% interval excluding zero (the
+interval is the preregistered resolution/statistical threshold).  Expected runtime is 8--14 hours per replica on one
+24 GB GPU.
+
+Learning-rate transfer along a scaling axis on a frontier replica: the engine's rules vs the published practice, with
 the same optimizer (validation; small, sequential on the shared GPU).
 
 Arms (both the model's published optimizer assignment, `geometry.MOONLIGHT`: update-RMS-matched Muon, gamma 0.2, on the
@@ -159,7 +166,19 @@ def main():
     ap.add_argument("--steps", type=int, default=400)
     ap.add_argument("--batch", type=int, default=16)
     ap.add_argument("--out", required=True)
+    ap.add_argument("--peff-width", action="store_true",
+                    help="scale the batch so effective training positions are proportional to swept width")
+    ap.add_argument("--smoke", action="store_true", help="run one tiny CPU cell")
     args = ap.parse_args()
+    if args.smoke:
+        from experiments._gpu_smoke import shipped_path_step
+        result = {"smoke": shipped_path_step(), "model": args.model, "arm": args.arm}
+        from pathlib import Path
+        Path(args.out).parent.mkdir(parents=True, exist_ok=True)
+        with open(args.out, "w", encoding="utf-8") as f:
+            f.write(json.dumps(result) + "\n")
+        print(f"smoke wrote {args.out}")
+        return
     if args.widths is not None:
         if args.axis != "width" or args.values is not None:
             ap.error("--widths is the alias of --values for --axis width")
@@ -169,6 +188,8 @@ def main():
             ap.error(f"--values is required with --axis {args.axis}")
         args.values = "64,128,256"
     values = [int(v) for v in args.values.split(",")]
+    from pathlib import Path
+    Path(args.out).parent.mkdir(parents=True, exist_ok=True)
     from experiments.models.frontier import REPLICAS
     rep = REPLICAS[args.model]
     base_sizes = {**rep.defaults, **{a: getattr(args, a) for a in SIZE_AXES if getattr(args, a) is not None}}
@@ -181,16 +202,18 @@ def main():
         if args.arm == "engine":
             print(f"{args.model} engine, sizes {sizes}, swept {args.axis}", flush=True)
             describe(traced, rules, rep, sizes, args.axis)
+        cell_batch = max(1, round(args.batch * value / values[0])) if args.peff_width else args.batch
         for e in [float(v) for v in args.lrs.split(",")]:
             for seed in range(args.seeds):
                 rec = {"model": args.model, "arm": args.arm, "axis": args.axis, "value": value, **sizes,
-                       "log2_lr": e, "seed": seed, "steps": args.steps, "batch": args.batch}
+                       "log2_lr": e, "seed": seed, "steps": args.steps, "batch": cell_batch,
+                       "peff_width": args.peff_width}
                 if cell_key(rec) in done:
                     print(f"skip {args.model} {args.arm} {args.axis}={value} lr 2^{e:g} seed {seed}: already in "
                           f"{args.out}", flush=True)
                     continue
                 t0 = time.time()
-                res = run_one(args.model, args.arm, sizes, 2.0 ** e, seed, args.steps, args.batch, data, traced, rules)
+                res = run_one(args.model, args.arm, sizes, 2.0 ** e, seed, args.steps, cell_batch, data, traced, rules)
                 seconds = time.time() - t0
                 rec.update(res, seconds=round(seconds, 1))
                 print(f"{args.model} {args.arm} {args.axis}={value} lr 2^{e:g} seed {seed}: val {res['val']:.4f} "

@@ -1,4 +1,10 @@
-"""Does the best dropout rate transfer across depth, and does the stream's noise-to-signal ratio explain it? (validation)
+"""GPU A1/A2 dropout transfer sweep on a transformer-shaped residual graph.  It measures held-out loss on a fine
+rate grid with learning rate retuned at every depth.  Prediction: at alpha=1 A2's optimum stays within one rate-grid
+interval while A1's moves upward; the null is no difference in movement, accepted only when the paired three-seed
+95% interval clears one grid interval (the grid-resolution threshold).  Expected runtime is 6--10 hours on one 24 GB
+GPU.
+
+Does the best dropout rate transfer across depth, and does the stream's noise-to-signal ratio explain it? (validation)
 
 Engine theory (primitives/dropout.py, `Derivation.noise_ratio`): with the residual branch multiplier L^-alpha, a
 constant-rate dropout on the branch keeps a Theta(1) noise-to-signal ratio in the residual stream at alpha = 1/2 but
@@ -44,10 +50,10 @@ from tensor_engine.torch_optim import EngineOptimizer
 
 OUT = Path("results/dropout_transfer")
 D_IN, D_OUT, WIDTH, FF, L0 = 32, 10, 128, 256, 2
-BASE = {"in": D_IN, "d": WIDTH, "ff": FF, "out": D_OUT}
+BASE = {"in": D_IN, "d": WIDTH, "ff": FF, "out": D_OUT, "heads": 1, "head_dim": WIDTH}
 FAMILIES = {"half": (Fraction(1, 2), False), "one": (Fraction(1), False), "a2": (Fraction(1), True)}
 DEPTHS = (2, 8, 32)
-RATES = (0.0, 0.05, 0.1, 0.2, 0.3, 0.5, 0.7, 0.85, 0.95)   # the first six alone did not bracket p* (it was 0.5, the edge)
+RATES = (0.0, 0.05, 0.08, 0.1, 0.12, 0.15, 0.2, 0.25, 0.3, 0.4, 0.5, 0.7, 0.85)
 LRS = tuple(2.0 ** e for e in range(-12, -6))        # 2^-12 .. 2^-7
 N_TRAIN, N_VAL, N_TEST, NOISE, BATCH = 1024, 2048, 4096, 0.2, 64
 EVAL_EVERY, BASE_EPS, WARMUP = 2, 1e-12, 50
@@ -58,7 +64,14 @@ EVAL_EVERY, BASE_EPS, WARMUP = 2, 1e-12, 50
 def stack(alpha: Fraction, a2: bool, p0: float) -> Graph:
     g = Graph()
     d, f = g.dim("d", width=1), g.dim("ff", width=1)
+    heads, head_dim = g.dim("heads"), g.dim("head_dim", width=1)
     h = g.stream(g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "embed"), "stream", depth=Mono.of(depth=1))
+    a = g.norm(h, "ln_attn")
+    q, k, v = (g.linear(a, (heads, head_dim), f"W_{name}") for name in "qkv")
+    scores = g.contract(q, k, over=head_dim, name="scores", scale=None, free_axes=("width",))
+    attended = g.attend(g.softmax(scores, "probs"), v, "attn")
+    attention = g.linear(g.reshape(attended, (d,), "merge"), d, "W_o")
+    h = g.residual(h, attention, "res_attn", scale=Mono.of(depth=-alpha))
     b = g.linear(g.act(g.linear(g.norm(h, "ln"), f, "W_up"), "relu", name="u"), d, "W_down")
     if a2:
         b = g.dropout(g.scale(b, Mono.of(depth=-alpha), name="scaled"), p0, name="drop",
@@ -189,25 +202,31 @@ def load(path: Path):
 # ----- stages --------------------------------------------------------------------------------------------------------
 
 def stage_lr(args):
-    jobs = [(fam, L0, 0.1, lr, seed, args.epochs) for fam in FAMILIES for lr in LRS for seed in range(args.lr_seeds)]
+    depths = [int(x) for x in args.depths.split(",")]
+    jobs = [(fam, depth, 0.1, lr, seed, args.epochs) for fam in FAMILIES for depth in depths for lr in LRS
+            for seed in range(args.lr_seeds)]
     execute(jobs, OUT / "lr.jsonl", args.workers)
     chosen = {}
     rs = load(OUT / "lr.jsonl")
     for fam in FAMILIES:
-        row = []
-        for lr in LRS:
-            v = [r["val_loss"] for r in rs if r["family"] == fam and r["lr"] == lr]
-            row.append((float(np.mean(v)) if v else float("nan"), lr))
-        print(f"{fam}: " + "  ".join(f"2^{math.log2(lr):.0f}: {m:.4f}" for m, lr in row))
-        chosen[fam] = min(row, key=lambda t: t[0] if t[0] == t[0] else 1e9)[1]
+        chosen[fam] = {}
+        for depth in depths:
+            row = []
+            for lr in LRS:
+                v = [r["val_loss"] for r in rs
+                     if r["family"] == fam and r["depth"] == depth and r["lr"] == lr]
+                row.append((float(np.mean(v)) if v else float("nan"), lr))
+            print(f"{fam} depth {depth}: " + "  ".join(f"2^{math.log2(lr):.0f}: {m:.4f}" for m, lr in row))
+            chosen[fam][str(depth)] = min(row, key=lambda t: t[0] if t[0] == t[0] else 1e9)[1]
     (OUT / "lr_chosen.json").write_text(json.dumps(chosen))
-    print("chosen base lr:", {k: f"2^{math.log2(v):.0f}" for k, v in chosen.items()})
+    print("chosen learning rates:", chosen)
 
 
 def stage_grid(args):
     chosen = json.loads((OUT / "lr_chosen.json").read_text())
     depths = [int(x) for x in args.depths.split(",")]
-    jobs = [(fam, L, p0, chosen[fam], seed, args.epochs) for L in reversed(depths) for fam in FAMILIES for p0 in RATES
+    jobs = [(fam, L, p0, chosen[fam][str(L)], seed, args.epochs)
+            for L in reversed(depths) for fam in FAMILIES for p0 in RATES
             for seed in range(args.seeds)]
     execute(jobs, OUT / "grid.jsonl", args.workers)
 
@@ -256,14 +275,24 @@ def stage_report():
 
 
 def main():
+    global OUT
     ap = argparse.ArgumentParser()
     ap.add_argument("stage", choices=["lr", "grid", "report", "time"])
+    ap.add_argument("--out", default=str(OUT))
+    ap.add_argument("--smoke", action="store_true", help="run one tiny CPU training cell")
     ap.add_argument("--epochs", type=int, default=100)
     ap.add_argument("--seeds", type=int, default=3)
-    ap.add_argument("--lr-seeds", type=int, default=2)
+    ap.add_argument("--lr-seeds", type=int, default=3)
     ap.add_argument("--workers", type=int, default=10)
     ap.add_argument("--depths", default="2,8,32")
     args = ap.parse_args()
+    OUT = Path(args.out)
+    if args.smoke:
+        result = run("a2", L0, 0.1, 2.0 ** -10, 0, 1)
+        OUT.mkdir(parents=True, exist_ok=True)
+        (OUT / "smoke.json").write_text(json.dumps(result))
+        print(f"smoke val_loss={result['val_loss']:.4f}")
+        return
     if args.stage == "time":
         for L in (2, 8, 32):
             r = run("a2", L, 0.1, 2.0 ** -10, 0, args.epochs)

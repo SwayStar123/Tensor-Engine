@@ -1,4 +1,10 @@
-"""Coordinate check of the traced LoRA GPT (experiments/models/lora.py through the frontend) on CPU: per-step change of
+"""GPU coordinate decomposition of the last LoRA block on pretrained bases.  It measures per-coordinate adapter
+output changes, outlier/RMS ratios, the last MLP activation, and final hidden-stream scale.  Prediction: coordinate
+medians follow the engine rate and any apparent extra n^-1 RMS slope is confined to outliers; reject that explanation
+when the three-seed median slope differs by more than 0.25 (half the spacing of the log2 width grid).  Expected runtime
+is 2--4 hours on one 24 GB GPU.
+
+Coordinate check of the traced LoRA GPT (experiments/models/lora.py through the frontend) on CPU: per-step change of
 the logits and of every adapter's output against width, for the engine's rules with a fresh-frozen and with a
 pretrained-frozen base (validation only).
 
@@ -32,6 +38,7 @@ import torch
 from experiments.models.lora import load_base, lora_gpt
 from tensor_engine import ADAM, Mono, derive_for, parameterize
 from tensor_engine.frontend import trace
+from tensor_engine.torch_optim import EngineOptimizer
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "results" / "lora_coord_check"
@@ -89,16 +96,17 @@ def bases_dir(path: str | None) -> Path:
     raise FileNotFoundError("results/xarch_bases: pretrain the bases first (python -m experiments.xarch_pretrain)")
 
 
-def run(arm: str, setup, width: int, seed: int, steps: int, data, bases: Path, batch: int) -> list[dict]:
+def run(arm: str, setup, width: int, seed: int, steps: int, data, bases: Path | None, batch: int) -> list[dict]:
     traced, d, rules = setup
     torch.manual_seed(seed)
     model = build(width, DEPTH, arm == "full")
     depths = {"depth": DEPTH}
     traced.init_(model, rules, width, depths)
-    if arm != "fresh base":
+    if arm != "fresh base" and bases is not None:
         load_base(model, torch.load(bases / f"gpt_w{width}_d{DEPTH}.pt", map_location="cpu"))
-    groups = [g for g in traced.param_groups(model, rules, width, LR, EPS, depths) if g["params"][0].requires_grad]
-    opt = torch.optim.AdamW(groups, betas=(0.9, 0.99), weight_decay=0.0)
+    groups = [g for g in traced.param_groups(model, rules, width, LR, EPS, depths, optimizer=ADAM)
+              if g["params"][0].requires_grad]
+    opt = EngineOptimizer(groups)
     outputs = {}
     hooks = [m.register_forward_hook(lambda mod, inp, out, name=name: outputs.__setitem__(name, out.detach()))
              for name, m in model.named_modules() if name and not list(m.children())]
@@ -118,8 +126,16 @@ def run(arm: str, setup, width: int, seed: int, steps: int, data, bases: Path, b
         loss.backward()
         opt.step()
         cur = snapshot()
-        changes.append({k: (cur[k] - prev[k]).double().pow(2).mean().sqrt().item() for k in cur
-                        if cur[k].is_floating_point()})
+        record = {k: (cur[k] - prev[k]).double().pow(2).mean().sqrt().item() for k in cur
+                  if cur[k].is_floating_point()}
+        for k in cur:
+            if cur[k].is_floating_point() and (k.startswith(f"h.{DEPTH - 1}.") or k == "ln_f"):
+                delta = (cur[k] - prev[k]).double().flatten(0, -2)
+                coordinate = delta.pow(2).mean(0).sqrt()
+                record[f"coord-median {k}"] = coordinate.median().item()
+                record[f"coord-max/rms {k}"] = (coordinate.max() / coordinate.pow(2).mean().sqrt()).item()
+                record[f"scale {k}"] = cur[k].double().pow(2).mean().sqrt().item()
+        changes.append(record)
         prev = cur
     for h in hooks:
         h.remove()
@@ -137,6 +153,7 @@ def engine_name(module: str) -> str:
 
 
 def main():
+    global OUT
     ap = argparse.ArgumentParser()
     ap.add_argument("--widths", default="128,256,512,1024")
     ap.add_argument("--seeds", default="0,1,2")
@@ -145,10 +162,20 @@ def main():
     ap.add_argument("--report", default="1,2,5,10")
     ap.add_argument("--batch", type=int, default=8)
     ap.add_argument("--bases", default=None)
+    ap.add_argument("--out", default=str(OUT))
+    ap.add_argument("--smoke", action="store_true", help="tiny CPU run with freshly initialized bases")
     args = ap.parse_args()
+    OUT = Path(args.out)
+    if args.smoke:
+        args.widths = "32,64"
+        args.seeds = "0"
+        args.arms = "fresh base"
+        args.steps = 1
+        args.report = "1"
+        args.batch = 1
     torch.set_num_threads(4)
     data = CodeBytes()
-    bases = bases_dir(args.bases)
+    bases = None if args.smoke else bases_dir(args.bases)
     widths = [int(w) for w in args.widths.split(",")]
     seeds = [int(s) for s in args.seeds.split(",")]
     report = [int(t) for t in args.report.split(",") if int(t) <= args.steps]
@@ -163,7 +190,7 @@ def main():
         print(f"\n=== {arm}: engine issues {d.issues or 'none'}; lazy {sorted(d.lazy()) or 'none'}")
         print(f"  {'module':18s} {'engine':>7s}  " + "  ".join(f"slope s{t:<5d}" for t in report)
               + f"   RMS change at step {report[-1]}, per width", flush=True)
-        names = [k for k in res[seeds[0]][widths[0]][0] if watched(k)]
+        names = [k for k in res[seeds[0]][widths[0]][0] if watched(k) or k.startswith(("coord-", "scale "))]
         for k in names:
             p = d.params.get(engine_name(k))           # the engine tensor this module outputs: its parameter's op's
             e = None if p is None else d.delta.get(next(op.output.name for op in d.graph.ops if op.param is p.param))
