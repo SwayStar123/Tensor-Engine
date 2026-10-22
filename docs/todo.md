@@ -450,6 +450,17 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     nondegeneracy (now on the trained scale, findings 2026-10-12); no shipped derivation is known to need a priority.
     If one does: (a) decide which desideratum wins, (b) exact post-checked violation levels with per-stage certificates
     (a 2026-10-11 attempt minimised LP relaxations only). Open: growing head_dim collapses the heads in the muP limit
+
+  explained, the two desiderata are constraints, `derive` reports undetermined objectives, order independence up to a
+  certified gauge for the 12 certified derivations):
+  - desiderata priority / minimum-violation enforcement: the reusable scan now preserves enforced axes and coupled
+    fallback reasons and expands its explicit model-zoo manifest to include `multi_stream`, GQA, tied-depth, lookup,
+    detached-head, frozen-copy and dropout variants; it also covers four checked frontend models and five geometry
+    presets under SGD, Adam and Muon where applicable. Add the frontier replicas and extend the manifest to the
+    remaining model configurations, shipped optimizers and frontend configurations before claiming
+    repository-wide coverage. Then, if a real derivation needs priority, decide which desideratum wins and
+    implement exact rational, post-checked violation levels with per-stage certificates (the 2026-10-11 attempt
+    minimised LP relaxations only). Open: growing head_dim collapses the heads in the muP limit
     (Bordelon et al. Result 1), a degeneracy no desideratum states; establish or reject the aligned-change regime for
     every optimizer with a calibrated acceptance test of the trained-logit slope (predeclared step, width range, null,
     threshold shown to reject a wrong exponent; Adam's slope is clearly negative at 4-10 steps, the damped regime).
@@ -459,8 +470,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     this needs a certified Pareto frontier (the general implication is false, `docs/done.md`);
   - certify the symmetry of the derivation's tensors in Lean (`uniqueness.symmetry_problems` is Python): a rule-level
     homogeneity theorem per primitive;
-  - find a real derivation whose enforcement needs a case split and certify it (none in a 16-model scan; the branched proof is
-    exercised by a synthetic union and a Lean control);
+  - find a real derivation whose enforcement needs a case split and certify it; the branched proof is exercised by a
+    synthetic union and a Lean control, but the repository-wide scan remains incomplete as above;
   - per-term claim attainment: needs, per claim term, a configuration-specific attainment argument (not a random witness:
     Sinkhorn's bounded-logit regime and null cotangents show a witness is not sufficient), terms ineligible for lower
     bounds unless witnessed (a 2026-10-12 attempt was reverted);
@@ -474,8 +485,6 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     a matching configuration-specific lower bound must be upper-only. Claim-wide `Claim.unattained` exclusions remain,
     but are not per-term evidence; a 2026-10-22 reporting-only attempt was removed because it changed no eligibility;
   - the dropout MLP with a pinned SP init still has a choice (sigma[W_in] against mu[W_h1]): find what orders it;
-  - desiderata priority / minimum-violation optimization is unimplemented: enforcement is all-or-nothing and reports the
-    fallback (PR #4 review, 2026-10-06).
   - derive the depth alignments from structure (they decide α = 1 against ½ given non-laziness): P0.7.4;
 
 - **Frontier architectures: open** (the primitives, replicas, first validation and executable Lean checks for
