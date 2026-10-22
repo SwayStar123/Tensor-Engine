@@ -666,9 +666,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        findings 2026-10-14) but holds for their kv / gate projections and the final `collapse.fn`: derive what
        separates them; Kimi K3's fixed fan-out weights drift (median slope -0.18 over n <= 256): Θ(1) or slow decay is
        unresolved; (c) the KDA output projection's input (a gated delta-rule read) measures near-diffuse when
-       rank-capped (fresh slope -0.89); `delta_rule`, `sinkhorn` and `keymask` have no law rule, while routing,
-       learned pooling and products remain unknown without an explicit joint-independence premise;
-       (d) experts are measured on every token, not their routed ones; (e) the step constants' `action_ratio`
+       rank-capped (fresh slope -0.89); deriving the stated joint score/value-independence premise for trained reads
+       remains open; (c) is otherwise complete;
+       (d) is complete; (e) the step constants' `action_ratio`
        credits a shared component a position-null use cannot capture: no measurable effect on one ReLU-mean block
        (8 seeds), unchanged; (f) the key null's VJP form and the depth cone's PSD-kernel model are not derived from
        the executed ops; (g) depth tying gives shared storage and an accumulated update, but not value/Jacobian
