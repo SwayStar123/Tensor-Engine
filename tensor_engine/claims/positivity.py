@@ -896,9 +896,13 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('reshape', 'delta', 'reshape_forward', 0, 'dx0'): 'exact',
     ('reshape', 'backward', 'reshape_forward', 0, 'in0: g'): 'exact',
     # ----- position mean -----
-    ('position_mean', 'forward', 'passthrough', 0, 'x0'): 'exact',
-    ('position_mean', 'delta', 'passthrough', 0, 'dx0'): 'exact',
-    ('position_mean', 'backward', 'passthrough', 0, 'in0: g'): 'exact',
+    ('position_mean', 'forward', 'equicorrelated_sum', 0, 'factor+gain+x0'): 'exact',
+    ('position_mean', 'forward', 'equicorrelated_sum', 1, 'factor+gain+x0'): 'exact',
+    ('position_mean', 'delta', 'equicorrelated_sum', 0, 'dx0+factor+gain'):
+        'upper_only: the coherent count rests on trained changes aligning across the reduced positions',
+    ('position_mean', 'delta', 'equicorrelated_sum', 1, 'dx0+factor+gain'):
+        'upper_only: the coherent count rests on trained changes aligning across the reduced positions',
+    ('position_mean', 'backward', 'passthrough', 0, 'in0: factor+g'): 'exact',
     # ----- feature reduce -----
     # forward: a fixed sum of n coordinates; under the stated pairwise-uncorrelated coordinates E[S^2] = n x^2 factor^2,
     # attained (both terms of the sum model have size sqrt(n))

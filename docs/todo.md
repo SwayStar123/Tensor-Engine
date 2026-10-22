@@ -586,8 +586,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        gradients carry the source's use counts, but the statistics are tracked over the query positions; raises ValueError in `uses_of`), of appended key/value positions (position selection; raises), of
        rectangular causal attention (keys beyond the queries; rejects) and of sliding-window (keymask) attention
        (rejects), and a static key axis of unknown size against a position-varying query;
-       position sums and maxima, feature maxima (winner-dependent backward and TP rules are missing),
-       growing-count scaling rules outside feature reductions,
+       position and feature maxima (growing Gaussian maxima are logarithmic and cannot be represented by the
+       power-law IR; fixed-count winner-dependent backward and TP rules are missing), growing-count scaling rules
+       outside feature and position sum/mean reductions,
        exact tied-leading max-pool TP expansions, position-mean, spatial-pool and spatial-transform covariance-aware
        TP fluctuation transforms/moment/first-step statistics;
        TP position_mean with keepdim=False

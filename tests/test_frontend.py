@@ -2018,16 +2018,17 @@ class MeanPooled(nn.Module):
         return self.head(self.fc(x).mean(dim=1))
 
 
-def test_pooling_needs_a_fixed_number_of_pooled_positions():
-    """Average / max pooling and means over positions are the identity on exponents only for a fixed pooled
-    count; images (or sequences) whose size changes between builds are refused."""
+def test_spatial_pooling_rejects_growing_windows_and_position_mean_tracks_its_count():
+    """Spatial pools still require fixed windows; position means carry their inferred power-law count."""
     with pytest.raises(FrontendError, match="pools over positions"):
         trace(CNN, lambda m: (torch.randn(2, 3, m.conv1.out_channels // 4, m.conv1.out_channels // 4),), (32, 64),
               {"x": "BCHW"})
     # A fixed position mean is represented and checked in GraphModel, including parameter gradients.
     trace(MeanPooled, lambda m: (torch.randn(2, 8, 3),), (32, 64), {"x": "BTF"})
-    with pytest.raises(FrontendError, match="differs between builds"):
-        trace(MeanPooled, lambda m: (torch.randn(2, m.fc.out_features, 3),), (32, 64), {"x": "BTF"})
+    traced = trace(MeanPooled, lambda m: (torch.randn(2, m.fc.out_features, 3),), (32, 64), {"x": "BTF"})
+    op = next(op for op in traced.graph.ops if op.kind == "position_mean")
+    assert op.attrs["reduced_dims"] == (Mono.of(width=1),)
+    assert op.attrs["factor"] == Mono.of(width=-1)
 
 
 IMAGES = lambda m: (torch.randn(2, 3, 32, 32),)  # noqa: E731
@@ -5668,18 +5669,14 @@ def test_cat_multiple_position_axes_records_physical_axis(axis, check):
     assert concat.attrs["physical_axis"] == axis % x.ndim
 
 
-@pytest.mark.parametrize("physical", [False, True])
 @pytest.mark.parametrize("axis", [2, -1])
-def test_graph_position_mean_rejects_actual_growing_dimension(physical, axis):
+def test_graph_position_mean_rejects_feature_dimension_even_when_it_grows(axis):
     from tensor_engine.graph import Graph
 
     graph = Graph()
     width = graph.dim("width", width=1)
     x = graph.input("x", width, encoding="dense")
-    if physical:
-        x = graph.reshape(x, x.dims, "spatial")
-        x.producer.attrs.update(physical_shape=("batch", 1, width), source_batch_axis=0)
-    with pytest.raises(ValueError, match="mean.*fixed pooled count.*width"):
+    with pytest.raises(ValueError, match="mean.*feature-axis reduction"):
         graph.position_mean(x, "mean", axes=(axis,), keepdim=True)
 
 
@@ -5867,6 +5864,26 @@ def test_noncanonical_position_mean_and_exact_dtype_execute():
     assert op.attrs["mean_axes"] == (0, 2)
 
 
+@pytest.mark.parametrize("functional", [False, True])
+@pytest.mark.parametrize("keepdim", [False, True])
+def test_position_sum_executes_values_and_winner_independent_gradients(functional, keepdim):
+    class Model(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+
+        def forward(self, x):
+            if functional:
+                return torch.sum(x, dim=1, keepdim=keepdim)
+            return x.sum(1, keepdim=keepdim)
+
+    inputs = (torch.randn(2, 3, 4),)
+    traced = trace(Model, lambda _: inputs, (4, 8), {"x": "BTF"}, check=True)
+    _assert_traced_input_gradient(traced, Model(8), inputs)
+    op = next(op for op in traced.graph.ops if op.kind == "position_mean")
+    assert op.attrs["operation"] == "sum"
+    assert op.attrs["factor"] == Mono()
+
+
 def test_reduction_missing_rules_reject_precisely():
     class DtypeChange(nn.Module):
         def __init__(self, width):
@@ -5886,6 +5903,22 @@ def test_reduction_missing_rules_reject_precisely():
         trace(DtypeChange, lambda _: (torch.randn(2, 3, 4),), (4, 8), {"x": "BTF"})
     with pytest.raises(FrontendError, match="amax.*winner-dependent reduction and backward rule"):
         trace(Maximum, lambda _: (torch.randn(2, 3, 4),), (4, 8), {"x": "BFT"})
+
+
+def test_growing_maximum_rejects_non_power_law_scale():
+    class Maximum(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.width = width
+
+        def forward(self, x):
+            return x.amax(1)
+
+    def inputs(model):
+        return (torch.randn(2, model.width, 3),)
+
+    with pytest.raises(FrontendError, match=r"amax.*sqrt\(log n\).*power-law exponent IR"):
+        trace(Maximum, inputs, (4, 8), {"x": "BTF"})
 
 
 @pytest.mark.parametrize(("module", "function", "argument"), [

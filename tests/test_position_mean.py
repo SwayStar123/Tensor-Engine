@@ -75,14 +75,24 @@ def test_position_mean_downstream_linear_executes(keepdim):
                                torch.autograd.grad(expected.sum(), inputs)[0])
 
 
-@pytest.mark.parametrize("count", [Mono.of(seq=1), Mono.of(length=1), Mono.of(length=-1)])
+@pytest.mark.parametrize("count", [Mono.of(seq=1), Mono.of(length=1)])
 @pytest.mark.parametrize("keepdim", [False, True])
-def test_position_mean_rejects_scaling_pooled_count(count, keepdim):
+@pytest.mark.parametrize("operation", ["mean", "sum"])
+def test_position_reduction_records_scaling_pooled_count(count, keepdim, operation):
     graph = Graph(seq=count, positions=count)
     x = graph.input("x", graph.dim("features"), encoding="dense")
-    with pytest.raises(ValueError, match="pooled_mean: requires a fixed pooled count"):
-        graph.position_mean(x, "pooled_mean", keepdim=keepdim)
-    assert not graph.ops
+    reduced = graph.position_mean(x, "pooled", keepdim=keepdim, operation=operation)
+    op = reduced.producer
+    assert op.attrs["reduced_dims"] == (count,)
+    assert op.attrs["factor"] == (-count if operation == "mean" else Mono())
+    assert op.attrs["operation"] == operation
+
+
+def test_position_reduction_rejects_shrinking_pooled_count():
+    graph = Graph(seq=Mono.of(length=-1), positions=Mono.of(length=-1))
+    x = graph.input("x", graph.dim("features"), encoding="dense")
+    with pytest.raises(ValueError, match="pooled.*growing dimensions must have positive powers"):
+        graph.position_mean(x, "pooled")
 
 
 @pytest.mark.parametrize("kind", ["adaptive_avg", "adaptive_max"])
