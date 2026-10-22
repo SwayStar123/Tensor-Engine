@@ -126,7 +126,7 @@ class Trace:
     masks: list = field(default_factory=list)      # masks[t][(tensor, layer)]: entries that are exactly -inf, if any
     saturated: int | None = None                   # the step whose forward pass met a bounded map's input growing with r
     resolution: Resolution | None = None           # the run's null tests of law-of-large-numbers sums (`nulltest`)
-    crossover: float | None = None                 # smallest reported impractical crossover; norm radial terms remain retained
+    crossover: float | None = None                 # smallest reported impractical crossover of a neglected damping term
     fill: float = 0.0                              # the largest `GaussianMatrix.fill` of the run
 
 

@@ -12,8 +12,10 @@ from __future__ import annotations
 
 import argparse
 import functools
-from dataclasses import replace
+import math
+from dataclasses import dataclass, replace
 from collections import Counter
+from typing import Any
 
 import torch
 
@@ -27,6 +29,34 @@ from experiments.models.frontier import REPLICAS
 
 OPTIMIZERS = {"sgd": SGD, "adam": ADAM, "muon": MUON,
               **{name: preset.optimizer for name, preset in PRESETS.items() if name not in ("mup", "unit")}}
+MAX_FILL = 0.5
+
+
+@dataclass(frozen=True)
+class RunConfig:
+    model: str
+    optimizer: str
+    steps: int = 2
+    batch: int = 1
+    positions: int = 32
+    virtual: int = 8
+    sample: int = 256
+    depth: float = 2.0
+    base_lr: float = 0.02
+    seed: int = 0
+    robust: bool = False
+    randomize: tuple[str, ...] = ()
+    limit_kwargs: tuple[tuple[str, Any], ...] = ()
+
+    def label(self, fill: float) -> str:
+        fields = (("model", self.model), ("optimizer", self.optimizer), ("steps", self.steps),
+                  ("batch", self.batch), ("positions", self.positions), ("virtual", self.virtual),
+                  ("sample", self.sample), ("depth", self.depth), ("base_lr", self.base_lr),
+                  ("seed", self.seed), ("robust", self.robust), ("randomize", self.randomize))
+        rendered = [f"{name}={value!r}" for name, value in fields]
+        rendered += [f"{name}={value!r}" for name, value in sorted(self.limit_kwargs)]
+        rendered.append(f"fill={fill:.3f}")
+        return " / ".join(rendered)
 
 
 @functools.cache
@@ -37,28 +67,49 @@ def traced(model: str):
                  axes=rep.trace_axes)
 
 
-def limit_rows(model: str, optimizer: str, steps: int = 2, *, batch: int = 1, positions: int = 32, virtual: int = 8,
-               sample: int = 256, depth: float = 2.0, base_lr: float = 0.02, seed: int = 0, robust: bool = False,
-               randomize: tuple = (), **kwargs):
+def measured_fill(rows) -> float:
+    fills = [row for row in rows if row.quantity == "limit" and row.name == "fill"]
+    if not fills:
+        return 0.0
+    if len(fills) != 1:
+        raise ValueError(f"expected at most one limit/fill row, got {len(fills)}")
+    fill = fills[0].coef
+    if isinstance(fill, bool) or not isinstance(fill, (int, float)) or not math.isfinite(fill) or fill < 0:
+        raise ValueError(f"invalid Trace.fill value: {fill!r}")
+    return float(fill)
+
+
+def require_unsaturated(rows, config: RunConfig) -> float:
+    """Refuse a comparison whose Gaussian bases consume more than half of either sampled side."""
+    fill = measured_fill(rows)
+    if fill > MAX_FILL:
+        required = max(config.virtual + 1, math.ceil(config.virtual * fill / MAX_FILL))
+        raise RuntimeError(f"{config.label(fill)}: Trace.fill exceeds {MAX_FILL:.3f}; "
+                           f"rerun with --virtual at least {required}")
+    return fill
+
+
+def limit_rows(config: RunConfig):
     """The comparison rows of one replica / optimizer: the limit of its graph at ``depth`` blocks per stack, trained
     ``steps`` steps from a fixed token batch, against `derive_for`'s exponents. Returns (rows, trace issues)."""
-    t = traced(model)
-    graph, opt = t.graph, OPTIMIZERS[optimizer]
+    t = traced(config.model)
+    graph, opt = t.graph, OPTIMIZERS[config.optimizer]
     for name, p in graph.params.items():          # zero-initialised parameters the variant draws at random instead
-        if p.zero_init and any(name.endswith(s) for s in randomize):
+        if p.zero_init and any(name.endswith(s) for s in config.randomize):
             p.zero_init = False
     d = derive_for(graph, opt)
     at_init = derive_for(graph, opt, replace(d.assumptions, gradient_scale="init"))
-    gauge = PRESETS[optimizer].gauge if optimizer in PRESETS else PRESETS["mup"].gauge
+    gauge = PRESETS[config.optimizer].gauge if config.optimizer in PRESETS else PRESETS["mup"].gauge
     rules = parameterize(d, opt, gauge)
     base = {name: t.base_sizes[name] for name in graph.dims}
     streams = roles.blocks(graph)
-    gen = torch.Generator().manual_seed(seed)
-    tokens = torch.randint(0, 256, (batch, positions), generator=gen)
-    targets = torch.randint(0, 256, (batch, positions), generator=gen)
-    ratios = {axis: depth for axis in set(t.stacks.values())}
-    rows = compare(graph, d, rules, opt, base, tokens, targets, steps, base_depth={s: 1 for s in streams},
-                   ratios=ratios, init_derivation=at_init, base_lr=base_lr, virtual=virtual, sample=sample, seed=seed, robust=robust, **kwargs)
+    gen = torch.Generator().manual_seed(config.seed)
+    tokens = torch.randint(0, 256, (config.batch, config.positions), generator=gen)
+    targets = torch.randint(0, 256, (config.batch, config.positions), generator=gen)
+    ratios = {axis: config.depth for axis in set(t.stacks.values())}
+    rows = compare(graph, d, rules, opt, base, tokens, targets, config.steps, base_depth={s: 1 for s in streams},
+                   ratios=ratios, init_derivation=at_init, base_lr=config.base_lr, virtual=config.virtual,
+                   sample=config.sample, seed=config.seed, robust=config.robust, **dict(config.limit_kwargs))
     return rows, d
 
 
@@ -74,13 +125,25 @@ def report(rows) -> str:
     return "\n".join(lines)
 
 
+def print_report(config: RunConfig, rows) -> None:
+    fill = measured_fill(rows)
+    print(f"== {config.label(fill)}", flush=True)
+    require_unsaturated(rows, config)
+    print(report(rows) + "\n", flush=True)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--model", action="append")
     ap.add_argument("--optimizer", action="append")
     ap.add_argument("--steps", type=int, default=2)
+    ap.add_argument("--batch", type=int, default=1)
     ap.add_argument("--virtual", type=int, default=8)
     ap.add_argument("--positions", type=int, default=32)
+    ap.add_argument("--sample", type=int, default=256)
+    ap.add_argument("--depth", type=float, default=2.0)
+    ap.add_argument("--base-lr", type=float, default=0.02)
+    ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--randomize", default="", help="comma-separated suffixes of zero-initialised parameters to initialise at random "
                     "instead (e.g. mHC's static gate biases: the replicas start with identical stream copies, a symmetric point)")
     ap.add_argument("--test-updates", action="store_true", help="test the update rules' inner products against zero like the "
@@ -91,10 +154,12 @@ def main():
     args = ap.parse_args()
     for model in args.model or sorted(REPLICAS):
         for name in args.optimizer or ("sgd", "adam"):
-            rows, _ = limit_rows(model, name, args.steps, virtual=args.virtual, positions=args.positions, robust=args.robust,
-                                 randomize=tuple(x for x in args.randomize.split(",") if x),
-                                 test_updates=args.test_updates)
-            print(f"== {model} / {name}\n{report(rows)}\n", flush=True)
+            config = RunConfig(model, name, args.steps, args.batch, args.positions, args.virtual, args.sample,
+                               args.depth, args.base_lr, args.seed, args.robust,
+                               tuple(x for x in args.randomize.split(",") if x),
+                               (("test_updates", args.test_updates),))
+            rows, _ = limit_rows(config)
+            print_report(config, rows)
 
 
 if __name__ == "__main__":
