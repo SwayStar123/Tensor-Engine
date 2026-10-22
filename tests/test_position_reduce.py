@@ -1,30 +1,39 @@
-"""Graph API guards for fixed-count position reductions."""
+"""Graph API guards for position reductions."""
 import pytest
 
 from tensor_engine import Graph, Mono
 
 
-@pytest.mark.parametrize("keepdim", [False, True])
-@pytest.mark.parametrize("intervening", [False, True])
-@pytest.mark.parametrize("explicit_shape", [False, True])
-def test_position_mean_rejects_chained_reduction(keepdim, intervening, explicit_shape):
-    graph = Graph()
-    feature = graph.dim("feature")
-    x = graph.input("x", feature, encoding="dense")
-    reduced = graph.position_mean(x, "first", keepdim=keepdim)
-    if intervening:
-        reduced = graph.add(reduced, reduced, "add")
-    before = len(graph.ops)
-    shape = ("batch", Mono(), feature) if explicit_shape else None
-    with pytest.raises(ValueError, match="second:.*chained reduction"):
-        graph.position_mean(reduced, "second", keepdim=True, input_shape=shape)
-    assert len(graph.ops) == before
+def test_frontend_rejects_growing_position_reduce_after_trainable_parameter():
+    import torch
+    from torch import nn
+    from tensor_engine.frontend import FrontendError, trace
+
+    class Model(nn.Module):
+        def __init__(self, rows, columns):
+            super().__init__()
+            self.rows = rows
+            self.columns = columns
+            self.linear = nn.Linear(3, 3, bias=False)
+
+        def forward(self, x):
+            return self.linear(x).mean(1).sum(1)
+
+    def example(model):
+        return (torch.randn(2, model.rows, model.columns, 3),)
+
+    with pytest.raises(
+        FrontendError,
+        match="mean: growing position reduction has reachable upstream trainable parameters linear.weight",
+    ):
+        trace(Model, example, widths=None, layouts={"x": "BTTF"},
+              axes={"rows": (4, 8), "columns": (5, 10)}, check=True)
 
 
 @pytest.mark.parametrize("keepdim", [False, True])
 @pytest.mark.parametrize("axis", [1, 2, -1])
 @pytest.mark.parametrize("explicit_shape", [False, True])
-def test_position_mean_rejects_integer_physical_layout(keepdim, axis, explicit_shape):
+def test_position_reduce_rejects_integer_physical_layout(keepdim, axis, explicit_shape):
     graph = Graph()
     x = graph.input("x", graph.dim("feature"), encoding="dense")
     shape = ("batch", 3, 4)
@@ -33,7 +42,7 @@ def test_position_mean_rejects_integer_physical_layout(keepdim, axis, explicit_s
         x.producer.attrs["physical_shape"] = shape
     before = len(graph.ops)
     with pytest.raises(ValueError, match="mean:.*unverified reduction layout"):
-        graph.position_mean(x, "mean", axes=(axis,), keepdim=keepdim,
+        graph.position_reduce(x, "mean", axes=(axis,), keepdim=keepdim,
                             input_shape=shape if explicit_shape else None)
     assert len(graph.ops) == before
 
@@ -43,24 +52,24 @@ def test_position_mean_rejects_integer_physical_layout(keepdim, axis, explicit_s
     ("batch", Mono(), "feature", "feature"),
     (Mono(), "batch", "feature"),
 ])
-def test_position_mean_rejects_noncanonical_axis_roles(shape):
+def test_position_reduce_rejects_noncanonical_axis_roles(shape):
     graph = Graph()
     feature = graph.dim("feature")
     x = graph.input("x", feature, encoding="dense")
     shape = tuple(feature if dim == "feature" else dim for dim in shape)
     with pytest.raises(ValueError, match="mean:.*unverified reduction"):
-        graph.position_mean(x, "mean", input_shape=shape)
+        graph.position_reduce(x, "mean", input_shape=shape)
 
 
 @pytest.mark.parametrize("keepdim", [False, True])
-def test_position_mean_downstream_linear_executes(keepdim):
+def test_position_reduce_downstream_linear_executes(keepdim):
     import torch
     from tensor_engine.torch_model import GraphModel, Shape
     from tensor_engine import ADAM, derive, parameterize
 
     graph = Graph()
     x = graph.input("x", graph.dim("feature"), encoding="dense")
-    mean = graph.position_mean(x, "mean", keepdim=keepdim)
+    mean = graph.position_reduce(x, "mean", keepdim=keepdim)
     output = graph.linear(mean, graph.dim("out"), "downstream")
     graph.loss(output)
     derivation = derive(graph)
@@ -75,18 +84,66 @@ def test_position_mean_downstream_linear_executes(keepdim):
                                torch.autograd.grad(expected.sum(), inputs)[0])
 
 
-@pytest.mark.parametrize("count", [Mono.of(seq=1), Mono.of(length=1), Mono.of(length=-1)])
+def test_growing_position_reduce_rejects_downstream_parameter():
+    graph = Graph(seq=Mono.of(seq=1), positions=Mono.of(seq=1))
+    x = graph.input("x", graph.dim("feature"), encoding="dense")
+    mean = graph.position_reduce(x, "mean", keepdim=True)
+    activated = graph.act(mean, "relu", "activated")
+
+    with pytest.raises(
+        ValueError,
+        match="downstream: parameter downstream follows growing position reduction mean",
+    ):
+        graph.linear(activated, graph.dim("out"), "downstream")
+    assert "downstream" not in graph.params
+
+
+@pytest.mark.parametrize("operation", ["mean", "sum"])
+def test_growing_position_reduce_rejects_reachable_upstream_parameter(operation):
+    graph = Graph(seq=Mono.of(seq=1), positions=Mono.of(seq=1))
+    x = graph.input("x", graph.dim("feature"), encoding="dense")
+    mapped = graph.linear(x, graph.dim("hidden"), "upstream")
+    activated = graph.act(mapped, "relu", "activated")
+
+    with pytest.raises(
+        ValueError,
+        match=f"pooled: growing position reduction has reachable upstream trainable parameters upstream",
+    ):
+        graph.position_reduce(activated, "pooled", keepdim=True, operation=operation)
+    assert "pooled" not in graph.tensors
+
+
+@pytest.mark.parametrize("count", [Mono.of(seq=1), Mono.of(length=1)])
 @pytest.mark.parametrize("keepdim", [False, True])
-def test_position_mean_rejects_scaling_pooled_count(count, keepdim):
+@pytest.mark.parametrize("operation", ["mean", "sum"])
+def test_position_reduction_records_scaling_pooled_count(count, keepdim, operation):
     graph = Graph(seq=count, positions=count)
     x = graph.input("x", graph.dim("features"), encoding="dense")
-    with pytest.raises(ValueError, match="pooled_mean: requires a fixed pooled count"):
-        graph.position_mean(x, "pooled_mean", keepdim=keepdim)
-    assert not graph.ops
+    reduced = graph.position_reduce(x, "pooled", keepdim=keepdim, operation=operation)
+    op = reduced.producer
+    assert op.attrs["reduced_dims"] == (count,)
+    assert op.attrs["factor"] == (-count if operation == "mean" else Mono())
+    assert op.attrs["operation"] == operation
+
+
+def test_position_reduction_rejects_shrinking_pooled_count():
+    graph = Graph(seq=Mono.of(length=-1), positions=Mono.of(length=-1))
+    x = graph.input("x", graph.dim("features"), encoding="dense")
+    with pytest.raises(ValueError, match="pooled.*growing dimensions must have positive powers"):
+        graph.position_reduce(x, "pooled")
+
+
+def test_position_reduction_reports_coherent_trained_change_assumption():
+    from tensor_engine import ADAM, derive_for
+    from tensor_engine.primitives.position_reduce import INDEPENDENT_POSITIONS, conformance_graph
+
+    derivation = derive_for(conformance_graph(), ADAM)
+    assert INDEPENDENT_POSITIONS in derivation.stated
+    assert "coherently aligned across every growing reduced position axis" in INDEPENDENT_POSITIONS.statement
 
 
 @pytest.mark.parametrize("kind", ["adaptive_avg", "adaptive_max"])
-def test_position_mean_audit_adaptive_pool_rejects_scaling_count(kind):
+def test_position_reduce_audit_adaptive_pool_rejects_scaling_count(kind):
     graph = Graph(seq=Mono.of(length=1))
     x = graph.input("x", graph.dim("features"), encoding="dense")
     spatial = graph.reshape(x, x.dims, "spatial")
@@ -96,15 +153,15 @@ def test_position_mean_audit_adaptive_pool_rejects_scaling_count(kind):
     assert len(graph.ops) == 1
 
 
-def test_position_mean_allows_fixed_count_with_scaling_gradient_coherence():
+def test_position_reduce_allows_fixed_count_with_scaling_gradient_coherence():
     graph = Graph(positions=Mono.of(length=1))
     x = graph.input("x", graph.dim("features"), encoding="dense")
-    mean = graph.position_mean(x, "mean", keepdim=True)
-    assert mean.producer.kind == "position_mean"
+    mean = graph.position_reduce(x, "mean", keepdim=True)
+    assert mean.producer.kind == "position_reduce"
 
 
 @pytest.mark.parametrize("kind", ["avg", "max"])
-def test_position_mean_audit_fixed_kernel_pool_rejects_growing_spatial_dims(kind):
+def test_position_reduce_audit_fixed_kernel_pool_rejects_growing_spatial_dims(kind):
     graph = Graph(seq=Mono.of(length=1))
     x = graph.input("x", graph.dim("features"), encoding="dense")
     spatial = graph.reshape(x, x.dims, "spatial")
@@ -116,7 +173,7 @@ def test_position_mean_audit_fixed_kernel_pool_rejects_growing_spatial_dims(kind
 @pytest.mark.parametrize("kind", ["avg", "max", "adaptive_avg", "adaptive_max"])
 @pytest.mark.parametrize("intervening", ["none", "activation", "linear", "add"])
 @pytest.mark.parametrize("explicit_shape", [False, True])
-def test_position_mean_rejects_unverified_pool_output(kind, intervening, explicit_shape):
+def test_position_reduce_rejects_unverified_pool_output(kind, intervening, explicit_shape):
     graph = Graph()
     channels = graph.dim("channels")
     x = graph.input("x", channels, encoding="dense")
@@ -130,27 +187,27 @@ def test_position_mean_rejects_unverified_pool_output(kind, intervening, explici
         pooled = graph.add(pooled, pooled, "add")
     before = len(graph.ops)
     with pytest.raises(ValueError, match="mean:.*unverified reduction layout.*" + pooled.name):
-        graph.position_mean(pooled, "mean", keepdim=True,
+        graph.position_reduce(pooled, "mean", keepdim=True,
                             input_shape=("batch", Mono(), *pooled.dims) if explicit_shape else None)
     assert len(graph.ops) == before
 
 
 @pytest.mark.parametrize("intervening", [False, True])
-def test_position_mean_requires_recorded_layout_for_unknown_op(intervening):
+def test_position_reduce_requires_recorded_layout_for_unknown_op(intervening):
     graph = Graph()
     x = graph.input("x", graph.dim("feature"), encoding="dense")
     unverified = graph._op("reshape", (x,), x.dims, "unverified")
     if intervening:
         unverified = graph.act(unverified, "relu", "activation")
     with pytest.raises(ValueError, match="mean:.*unverified reduction layout"):
-        graph.position_mean(unverified, "mean", input_shape=("batch", Mono(), *x.dims))
+        graph.position_reduce(unverified, "mean", input_shape=("batch", Mono(), *x.dims))
 
 
-def test_position_mean_supplied_shape_cannot_override_recorded_physical_axes():
+def test_position_reduce_supplied_shape_cannot_override_recorded_physical_axes():
     graph = Graph()
     feature = graph.dim("feature")
     x = graph.input("x", feature, encoding="dense")
     mapped = graph.linear(x, feature, "map")
     mapped.producer.attrs["physical_shape"] = ("batch", feature, Mono())
     with pytest.raises(ValueError, match="mean:.*unverified reduction layout"):
-        graph.position_mean(mapped, "mean", input_shape=("batch", Mono(), feature))
+        graph.position_reduce(mapped, "mean", input_shape=("batch", Mono(), feature))

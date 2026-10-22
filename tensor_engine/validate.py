@@ -65,8 +65,7 @@ class ConformanceCase:
     along each of ``axes`` under each optimizer of ``optimizers`` (names from `calculus.transform_named`, so the case
     holds no torch objects), with a tolerance on |measured - engine| and the known, explained deviations
     (``expected``: {(quantity, tensor or parameter name): reason}, or {(axis, quantity, name): reason} for a deviation
-    along one axis only). ``kwargs`` go to `conformance` (base sizes,
-    ratios, batch, seq, seeds, gradient_scale, ...)."""
+    along one axis only). ``kwargs`` go to `conformance` (base sizes, ratios, batch, seq, seeds, gradient_scale, ...)."""
     graph: object                                   # () -> Graph
     axes: tuple[str, ...] = ("width",)
     optimizers: tuple[str, ...] = ("adam", "muon")
@@ -198,7 +197,8 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
             torch.manual_seed(seed)
             model = GraphModel(graph, d, rules, shape)
             single = len(graph.loss_inputs) == 1 and len(graph.loss_inputs[0].dims) == 1
-            opt = EngineOptimizer(param_groups(model, base_lr, base_eps, optimizer=optimizer))
+            groups = param_groups(model, base_lr, base_eps, optimizer=optimizer)
+            opt = EngineOptimizer(groups) if groups else None
 
             def batch_and_targets():
                 inputs = _inputs(graph, shape, batch, T)
@@ -207,15 +207,20 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
 
             for _ in range(1, step):
                 inputs, targets = batch_and_targets()
+                if opt is None:
+                    continue
                 opt.zero_grad()
                 logits, _ = model(None, inputs=inputs)
                 sum(_objective(t, y, targets, batch) for t, y in zip(graph.loss_inputs, logits)).backward()
                 opt.step()
 
             inputs, targets = batch_and_targets()
-            opt.zero_grad()
+            if opt is not None:
+                opt.zero_grad()
             logits, rec = model(None, record=True, retain_grad=True, inputs=inputs)
-            sum(_objective(t, y, targets, batch) for t, y in zip(graph.loss_inputs, logits)).backward()
+            objective = sum(_objective(t, y, targets, batch) for t, y in zip(graph.loss_inputs, logits))
+            if objective.requires_grad:
+                objective.backward()
             for name, xs in rec.items():
                 acc.setdefault(("forward", name), []).append(_rms(xs))
                 if all(x.grad is not None for x in xs):
@@ -225,6 +230,8 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
                 if p.grad is not None:
                     acc.setdefault(("param", name), []).append(p.grad.pow(2).mean().item())
             before = {n: [x.detach().clone() for x in xs] for n, xs in rec.items()}
+            if opt is None:
+                continue
             opt.step()
             with torch.no_grad():
                 _, rec2 = model(None, record=True, inputs=inputs)
