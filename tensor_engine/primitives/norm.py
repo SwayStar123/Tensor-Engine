@@ -9,7 +9,7 @@ from ..assumptions import LAYER_NORM_IID, NORM_EPS_DOMINANCE, Stated
 from ..capture import Law
 from ..claims import GAIN_PARAM_GRADIENT, L2_NORM_BACKWARD, L2_NORM_OUTPUT, RMS_NORM_BACKWARD, RMS_NORM_OUTPUT
 from ..exponents import ONE, Mono, mono_max
-from ..graph import Dim, Graph, Tensor, total_size
+from ..graph import Dim, Graph, Tensor, reduction_size, total_size
 from .base import SCALE, Primitive, RegimeRead, mapped_parameter, passes
 
 STATS = ("features", "batch_positions")     # what a statistic is computed over (`Graph.norm`)
@@ -41,16 +41,53 @@ class Norm(Primitive):
     @staticmethod
     def norm(graph: Graph, x: Tensor, name: str, gain: bool = True, over: tuple[Dim, ...] | None = None,
              gain_dims: tuple[Dim, ...] | None = None, kind: str = "rms", stats: str = "features",
-             eps: float = 1e-12, constant_gain: float = 1.0, default_eps: bool = False) -> Tensor:
-        """Normalise over a feature suffix, optionally with a shared gain."""
+             eps: float = 1e-12, constant_gain: float = 1.0, default_eps: bool = False,
+             reduce_axes: tuple[int, ...] | None = None, execute_axes: tuple[int, ...] | None = None,
+             execute_layout: tuple[str, ...] | None = None, clamp_eps: bool = False) -> Tensor:
+        """Normalise over verified physical axes, optionally with a shared gain."""
         over = graph._suffix(x, over)
         if kind not in ("rms", "l2", "layer"):
             raise ValueError(f"unknown norm kind {kind!r}")
         if stats not in STATS:
             raise ValueError(f"unknown norm statistics {stats!r}; one of {STATS}")
-        if kind == "l2" and stats == "batch_positions":
-            raise NotImplementedError(f"norm {name} with batch_positions statistics: "
-                                      "L2 reduction-size rules are unsupported")
+        if reduce_axes is not None and execute_axes is None:
+            raise ValueError(f"norm {name}: explicit reduction axes {reduce_axes} require executed axes")
+        layout = x.physical_layout or ("batch", graph.seq, *x.dims)
+        if reduce_axes is None:
+            if stats == "batch_positions":
+                feature_axes = {len(layout) - len(x.dims) + x.dims.index(dim) for dim in over}
+                reduce_axes = tuple(axis for axis in range(len(layout)) if axis not in feature_axes)
+            else:
+                reduce_axes = tuple(range(-len(over), 0))
+        count = reduction_size(layout, reduce_axes, f"norm {name}")
+        if execute_axes is not None and len(execute_axes) != len(reduce_axes):
+            raise ValueError(f"norm {name}: reduction axes {reduce_axes} and executed axes {execute_axes} differ")
+        normalized_execute = None
+        if execute_axes is not None:
+            execute_rank = len(layout) if execute_layout is None else len(execute_layout)
+            normalized_execute = tuple(axis % execute_rank if -execute_rank <= axis < execute_rank else axis
+                                       for axis in execute_axes)
+            if (any(not 0 <= axis < execute_rank for axis in normalized_execute)
+                    or len(set(normalized_execute)) != len(normalized_execute)):
+                raise ValueError(f"norm {name}: invalid executed reduction axes {execute_axes}")
+            if execute_layout is None:
+                normalized_reduce = {axis % len(layout) for axis in reduce_axes}
+                if set(normalized_execute) != normalized_reduce:
+                    raise ValueError(f"norm {name}: reduction axes {reduce_axes} and executed axes "
+                                     f"{execute_axes} differ")
+        if execute_layout is not None and normalized_execute is not None:
+            def role(extent):
+                if extent == "batch":
+                    return "batch"
+                if isinstance(extent, Dim):
+                    return "feat"
+                return "pos"
+
+            reduced_roles = tuple(role(layout[axis % len(layout)]) for axis in reduce_axes)
+            executed_roles = tuple(execute_layout[axis] for axis in normalized_execute)
+            if reduced_roles != executed_roles:
+                raise ValueError(f"norm {name}: reduction axes {reduce_axes} select {reduced_roles}, but executed "
+                                 f"axes {execute_axes} select {executed_roles}")
         p = graph._param(name, graph._suffix(x, gain_dims)) if gain else None
         attrs = {} if stats == "features" else {"stats": stats}
         if default_eps:
@@ -59,11 +96,13 @@ class Norm(Primitive):
             attrs["constant_gain"] = constant_gain
         if p is not None:
             attrs["uses"] = graph._parameter_uses(x, p.out_dims, name=name)
-        return graph._op(Norm.kind, (x,), x.dims, name, param=p, over=over, norm_kind=kind, eps=eps, **attrs)
+        return graph._op(Norm.kind, (x,), x.dims, name, param=p, over=over, norm_kind=kind, eps=eps,
+                         reduce_axes=reduce_axes, execute_axes=normalized_execute, reduction_size=count,
+                         clamp_eps=clamp_eps, **attrs)
 
     # ----- theory --------------------------------------------------------------------------------------------------
     def regime_reads(self, op):
-        length = total_size(op.attrs["over"]) / 2 if op.attrs.get("norm_kind") == "l2" else ONE
+        length = op.attrs["reduction_size"] / 2 if op.attrs.get("norm_kind") == "l2" else ONE
         return (RegimeRead(0, "input", False, length),)
 
     def forward(self, op, xs, p, ctx):
@@ -83,7 +122,7 @@ class Norm(Primitive):
         # exponent while the radial share cos^2(u, x) stays below a constant < 1 (assumed)
         gain = p.sigma if p else ONE
         if op.attrs.get("norm_kind") == "l2":
-            return L2_NORM_BACKWARD.exponent(g=g, gain=gain, size=total_size(op.attrs["over"]), x=xs[0])
+            return L2_NORM_BACKWARD.exponent(g=g, gain=gain, size=op.attrs["reduction_size"], x=xs[0])
         return RMS_NORM_BACKWARD.exponent(g=g, gain=gain, x=xs[0])
 
     def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
@@ -148,7 +187,7 @@ class Norm(Primitive):
         if not op.attrs.get("default_eps") and op.attrs.get("eps", 1e-12) == 0:
             return None
         moment = ins[0] * 2                 # the second moment; an L2 norm sums it over its dims
-        return moment + total_size(op.attrs["over"]) if op.attrs.get("norm_kind", "rms") == "l2" else moment
+        return moment + op.attrs["reduction_size"] if op.attrs.get("norm_kind", "rms") == "l2" else moment
 
     def init_parity(self, op, xs, sweep):
         return xs[0]                        # x / rms(x) is odd; gains are deterministic
@@ -159,7 +198,8 @@ class Norm(Primitive):
         return torch_ops.norm(xs[0], len(op.attrs["over"]), w, eps=_eps(op, ctx),
                               kind=op.attrs.get("norm_kind", "rms"),
                               batch_positions=op.attrs.get("stats") == "batch_positions",
-                              feature_axis=op.attrs.get("channel_axis")) \
+                              feature_axis=op.attrs.get("channel_axis"),
+                              reduce_axes=op.attrs["execute_axes"], clamp_eps=op.attrs["clamp_eps"]) \
             * op.attrs.get("constant_gain", 1.0)
 
     def predict(self, op, xs, ctx):
@@ -267,7 +307,7 @@ def _feature_statistics(op) -> None:
 def l2_shift(op) -> Mono:
     """A unit-L2 norm over D entries makes each entry D^-1/2 (unit-RMS: 1). (Also read as `rules._l2_shift`.)"""
     if op.attrs.get("norm_kind") == "l2":       # claims.L2_NORM_OUTPUT
-        (shift,) = L2_NORM_OUTPUT.exponent(gain=ONE, size=total_size(op.attrs["over"]))
+        (shift,) = L2_NORM_OUTPUT.exponent(gain=ONE, size=op.attrs["reduction_size"])
         return shift
     return ONE
 
