@@ -1,7 +1,7 @@
 """`experiments.spectral_view`: the executed Sinkhorn's log-response is projectively invariant at every iteration
 count (S1), its logit Jacobian stops changing with the iteration count within the tested range (S2), the cross-ratio
-lower bound holds (S4), and the normalised stream's per-block bound holds while its product over blocks exceeds the actual suffix
-transport at finite depth (N1). CPU, three seeds; depth conclusions are for the tested depths only."""
+lower bound holds (S4), and the normalised stream's per-block bound holds while its product over blocks exceeds the
+actual suffix transport at finite depth (N1). CPU, three seeds; depth conclusions are for the tested depths only."""
 import math
 
 import pytest
