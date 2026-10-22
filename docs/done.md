@@ -2,6 +2,17 @@
 - **P0.9 structural Z-dot zeros (2026-10-22).** Propagated Gaussian-family provenance, conservatively retained Z-dot
   for mixed-provenance same-order sums, and exposed raw-moment uncertainty; pretrained lazy LoRA remains open.
 
+- **P0.3 depth-uniform certificates (2026-10-22).** Retained depth-decaying terms uniformly, recorded finite-depth
+  dominance thresholds, and added conditional-centering provenance under its stated moment and symmetry assumption.
+  DeepTransformerAdam now certifies 19/29 targets; `mu[W_o]` fails its Adam-epsilon bracket at an allowed box corner.
+
+- **P0.3 init-positivity survey tool (2026-10-22).** The direction-aware survey shares the report classifier and the
+  frontier suite's case matrix; it fails on unknown, excluded, or issue-bearing cases. The full audit remains open.
+- **P0.6 JUPITER bundle (2026-10-22).** `experiments/p06_jupiter.py` packages the LoRA radius, HyperP drift (with
+  the `sphere_step_rank` probe and a spectral-normalisation counterfactual), DeepSeek-V4 transfer and mHC grown-gate
+  coherence (`mhc_grown_coherence`) runs as sharded, resumable task lists for the release harness; collect validates
+  shards and evaluates the pre-registered criteria (commits 27da0da4, 47a65256). Not yet run.
+
 - **P0.5 bounded smooth-map backward series** (2026-10-22): smooth primitive VJPs expand through Taylor degree eight;
   larger required degrees fail explicitly, and the normaliser radial path retains its closed-form identity.
 
@@ -18,6 +29,10 @@
   rows; unsupported source-axis covariance laws still reject explicitly.
 
 - **P0.10.3 functional GQA (2026-10-22).** SDPA supports grouped-query broadcasting and node-named frontend errors.
+
+- **P0.10.5 target scales (2026-10-22).** Traced application methods take one absolute target-value mapping for every
+  scaling axis, including batch and tokens; they derive ratios from recorded trace bases and reject missing or unknown
+  axes.
 
 - **P0.10.10 concrete CompleteP comparison (2026-10-22).** Checked concrete-shape traces compare α = ½ and α = 1
   coefficients with fixed $d_\text{head}=64$, growing head count, FFN width $4N$, and executable $L^{-\alpha}$
@@ -535,6 +550,9 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
     test modules (beba616).
   - Deferred items and follow-ups: todo P0.9.
 
+- **P0.9 LC1 leftovers (2026-10-22).** Removed 87 unused Lean declarations from the deferred program,
+  GELU/CDF, wave-1, T13 and T14 modules (-489 source lines); all affected importers rebuild.
+
 - **P0.9 maintenance follow-ups (2026-10-11).** Shared the behaviour/rulecheck op grid and pre-norm test scaffolding;
   finished the T2/S7 test cleanup; moved the model zoo into `tensor_engine.model_zoo`; centralized claim exports and
   Gaussian quadrature; moved transform execution onto transforms while preserving torch-free imports; and made
@@ -748,6 +766,9 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   - `Derivation.noise_ratio` / `noise_target`.
 
   Findings 2026-10-03 "Dropout scaling derived".
+- **P0.9 fading drop-path limit (2026-10-22).** For a fixed batch and `-1/2 <= e < 0`, the TP limit keeps the
+  typical-path rescale at twice the fading noise-ratio exponent through forward and reverse mode; more-negative
+  exponents exceed the series window, and growing-coordinate masks remain rejected.
 - **Frozen and pretrained parameters** (2026-10-02):
   - `Param.trainable` / `Graph.freeze(pretrained=True | optimizer)`;
   - the frontend reads requires_grad and `trace(pretrained=...)`.
@@ -848,3 +869,13 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **P0.8.1 partial (2026-10-09): rule-model coverage batch.** Modelled depth_push, depth_read and mix, with differential and mutation tests; fixed depth-read's per-use rank resolution.
 
 - **Finite-horizon trained Adam bounds** (2026-10-15): trained-stack matrix and gain paths and trained-attention entry bounds use the finite-horizon Cauchy–Schwarz maximum for `0 ≤ β₁ < 1` and `0 < β₂ < 1`.
+
+- **P0.5 norm epsilon, assumptions and diagnostics (2026-10-22):** fixed-output norms retain epsilon radial terms
+  exactly and report the smallest leading-monomial crossover (computed per slice); rules schema 11 exports validated `Derivation.assumed`
+  values; frontier reports preserve the run configuration and measured fill without treating fill as a validity gate.
+
+- **P0.11 paper-reference fixes (partial) (2026-10-22):** Content-checked the repaired note citations and
+  parser-checked 163/188 paper-claim fields against anchored TeX excerpts; the remaining 25 unsourced fields are
+  explicitly pinned.
+
+- **P0.9 per-block UnitRMS** (2026-10-22): derived the full-rank block constant and added structural `Param.group_dims` assignment; K3's published dimensions give the 1.31 full-versus-block factor.

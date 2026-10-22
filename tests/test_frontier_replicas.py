@@ -17,7 +17,7 @@ from tensor_engine.geometry import PRESETS
 from tensor_engine.parameterize import parameterize
 from tensor_engine.primitives import of
 
-from experiments.frontier_rules import OPTIMIZERS
+from experiments.frontier_rules import OPTIMIZERS, cases
 from experiments.models.frontier import REPLICAS
 from experiments.models import deepseek, kimi
 from tests.references import KIMI_K2_MLA_QK_CLIP
@@ -48,7 +48,7 @@ def test_moe_replica_runs_and_traces_along_each_axis(model):
     y = net(torch.randint(0, 256, (2, rep.seq)))
     assert y.shape == (2, rep.seq, 256) and torch.isfinite(y).all()
     t = traced(model)
-    assert set(t.bases) == {"width", "experts", "granularity"} and set(t.stacks.values()) == {"depth"}
+    assert set(t.bases) == {"width", "experts", "granularity", "depth"} and set(t.stacks.values()) == {"depth"}
     assert {op.kind for op in t.graph.ops} >= {"route", "grouped"}
 
 
@@ -59,7 +59,7 @@ def test_the_delta_rule_only_replica_runs_and_traces():
     assert y.shape == (2, rep.seq, 256) and torch.isfinite(y).all()
     t = traced("kimi_kda")
     assert set(rep.trace_axes) == {"width", "depth"}
-    assert set(t.bases) == {"width"} and set(t.stacks.values()) == {"depth"}
+    assert set(t.bases) == {"width", "depth"} and set(t.stacks.values()) == {"depth"}
     assert {op.kind for op in t.graph.ops} >= {"grouped", "delta_rule"} and "route" not in {op.kind for op in t.graph.ops}
 
 
@@ -115,9 +115,7 @@ def test_every_advertised_replica_axis_changes_the_model(model):
 
 # every replica under Adam and Muon; HyperP and each model's own published optimizer assignment where it applies (all
 # combinations: `python -m experiments.frontier_rules`)
-CASES = [(m, o) for m in sorted(REPLICAS) for o in ("adam", "muon")] + [
-    ("deepseek_v4", "hyperp"), ("deepseek_v41", "deepseek_v41"),
-    ("kimi_k3", "hyperp"), ("kimi_k3", "moonlight")]
+CASES = cases()
 
 
 # Under orthogonalised updates the routers' joint rule is not returned (evaluated at it, the residual streams do

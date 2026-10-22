@@ -9,6 +9,19 @@ Z-dot is omitted exactly when an input order is structurally independent of the 
 orders remain conservative, and pretrained lazy LoRA remains unresolved because structured samples lack an uncertainty
 estimate.
 
+## 2026-10-22 — A depth supremum is not a uniform lower coefficient
+
+For conditionally orthogonal gradient branches of unequal depth order, the uniform lower mean-square coefficient keeps
+only the dominant branch. The depth-one lift of a decaying branch is an upper bound, not an exact lower coefficient.
+
+## 2026-10-22 — Norm epsilon is exact; frontier fill remains diagnostic
+
+For fixed-output norms, every epsilon radial term is retained at the order given by its series exponents, independent
+of practical reach; the crossover of the leading radial and ordinary monomials is computed per slice and its minimum reported as a diagnostic.
+No theory-derived bound connects `Trace.fill` to exponent or comparison error, so frontier reports emit one fill row
+with the complete run configuration but make no validity verdict from it. The P=64 K3/Adam attempt exceeded 40 CPU
+minutes; P=32 completed with fill 1.0, but neither run established a result and no frontier result was preserved.
+
 ## 2026-10-22 — Smooth-map VJPs explicitly reject windows requiring degree above eight
 
 The general pullback still enumerates Taylor combinations and is therefore supported only through degree eight. It
@@ -18,6 +31,45 @@ rejects finer exponent spacing before derivative work; polynomial-cost Taylor-mo
 
 QK-Clip decomposes only paired concatenations on the contracted feature axis; malformed or conflicting decompositions
 reject, and identical parameter actions coalesce.
+
+## 2026-10-22 — Base constants do not transfer across architectures by gauge; gates and exposure break even the one-scalar form
+
+In the fixed-preconditioner additive-noise quadratic the terminal risk is a sum of per-group functionals of each group's
+residual-weighted spectrum, noise and exposure, so Llama constants moved to a role-matched DeepSeek group are optimal
+only when each transferred value minimises the target group's functional, and one global scalar repairs the matched
+groups exactly only when every role's whole risk functional is rescaled by the same factor
+(`docs/research/cross_arch_constants.md`). On the shipped unconstrained entrywise path with a degree-0 transform (Adam,
+sign, Lion) and shared base constants, the engine's lr / eps / decay exponents make the effective trajectory the same in
+the muP and unit gauges, so the gauge cannot change those groups' optimal constants (manifold and positive-degree paths
+are not covered). Exact counterexamples: an extra group adding its rate to a matched group's output mode makes zero-shot
+transfer oscillate, and no scalar repairs two matched groups with different extra shares; a routed expert's optimal constant is (k/N)^(1/(alpha+1) - 1/2) times the dense group's, the engine's sqrt(B)
+rule being exact only at spectral exponent alpha = 1; a log-constant error delta costs the group's excess loss times
+(e^(-alpha delta) + alpha e^delta)/(1 + alpha) - 1. The exact-risk agreement (within 1.5% and 1%) regenerates from
+`experiments/cross_arch_toys.py` (`tests/test_cross_arch_toys.py`); whether DeepSeek's multiplicative gates and
+router act as such extra groups is a hypothesis, not a finding.
+
+## 2026-10-22 — Executed Sinkhorn's logit response is projectively iteration-invariant
+
+For the executed map (`torch_ops.sinkhorn`: softmax + ε, a column step, iters − 1 row / column pairs, each dividing by
+sum + ε) and any two logit matrices, log M′ − log M differs from log(softmax Z′ + ε) − log(softmax Z + ε) by a row
+constant plus a column constant, for every iteration count and every ε ≥ 0: each normalisation adds one such constant.
+At ε = 0 the cross-ratio oscillation of the response is therefore invariant, and with the executed output floor f/n of
+`sinkhorn_executed` this gives the iteration-uniform pointwise lower bound ‖dM_K‖_∞ ≥ (f/(4n))·Δ(dZ) on the forward
+Jacobian (`docs/research/spectral_view.md` §1, S1 and S4; `tests/test_spectral_view.py`).
+
+## 2026-10-22 — Fading fixed-batch dropout has a typical correction at twice the noise exponent
+
+For fixed-batch per-example dropout with noise ratio `rho = c r^e`, `e < 0`, the typical mask is `1 + rho^2`; the TP
+limit retains that `r^(2e)` term, through reverse mode, for `-1/2 <= e < 0` (reverse mode now keeps the forward series
+window). More negative exponents exceed the series window and reject; fading coordinate masks need an aggregate limit.
+
+## 2026-10-22 — Gaussian sign post-filter exponents follow its EMA clock
+
+For a stationary scalar EMA driven by Gaussian innovations, sign normalisation has susceptibility proportional to
+$\sigma^{-1}(1-\beta)^{-1/2}$ and integrated covariance proportional to $(1-\beta)^{-1}$. Under the weak-force scaling,
+this proves the conjectured mean-response exponent for $0\leq\kappa<1$. The $\kappa=1$ response is instead an order-one
+nonlinear Gaussian CDF expression. RMS and matrix maps still need uniform denominator or spectral control, so this
+instance does not justify inferring a response law from homogeneity.
 
 ## 2026-10-22 — Same-estimator calibration leaves the Muon router contrast unresolved
 
@@ -33,6 +85,13 @@ had contrasts +0.508 and +0.555 against control-null intervals [-0.279, +0.279] 
 endpoints' 95% Monte Carlo brackets were [+0.257, +0.330] and [+0.251, +0.299], so the detector fires. This
 run: Adam is consistent with the null, while Muon and therefore
 the general aligned-premise question remain open at this calibration resolution.
+
+## 2026-10-22 — Per-block UnitRMS reads the transform domain's fans
+
+For a full-rank orthogonal block with `r` rows and `c` columns, RMS is `1 / sqrt(max(r, c))`, so UnitRMS multiplies
+each block by `gamma sqrt(max(r, c))`. K3 states per-head orthogonalisation but not which fans its RMS multiplier uses;
+the engine's transform-domain rule uses each head block. Its released 96 by 128 by 7168 projection shape makes
+the alternative full-matrix coefficient larger by `sqrt(12288 / 7168) = sqrt(12 / 7)`, about 1.31.
 
 ## 2026-10-22 — Delta-rule capture law requires joint score/value independence
 

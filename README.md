@@ -103,9 +103,10 @@ for preconditioning, and the table changes the way the theory says it should.
 from tensor_engine import validate
 
 model = MLP(16)
-traced.init_(model, rules, width=16)
-groups = traced.param_groups(model, rules, 16, base_lr=3e-3, base_eps=1e-8, base_weight_decay=0.01)
-traced.apply_multipliers(model, rules, width=16, factors=derivation.factors)
+scale = {"width": 16}
+traced.init_(model, rules, scale)
+groups = traced.param_groups(model, rules, scale, base_lr=3e-3, base_eps=1e-8, base_weight_decay=0.01)
+traced.apply_multipliers(model, rules, scale, factors=derivation.factors)
 optimizer = torch.optim.AdamW(groups)
 checks = validate.module_conformance(
     MLP, example, traced, derivation, rules, ADAM,
@@ -114,6 +115,10 @@ checks = validate.module_conformance(
 failures = [check for axis_checks in checks.values() for check in axis_checks if check.exceeds(0.4)]
 assert not failures, "\n".join(map(str, failures))
 ```
+
+`scale` gives the absolute target value of every scaling axis used by the rules; ratios are computed against recorded
+trace bases. Required axes (including stack, heads/groups/experts, batch, or tokens axes) must be present, and unknown
+axes raise. Pass non-architecture base values when tracing, for example `scale_bases={"batch": 8, "tokens": 1e9}`.
 
 `init_`, `param_groups`, and `apply_multipliers` may be called in any order, but multipliers may be applied only
 once. PyTorch parametrization changes state-dict keys (for example, `fc.weight` becomes
@@ -135,10 +140,10 @@ base_weight_decay = 0.01
 def fit(width, base_lr):
     torch.manual_seed(0)  # every candidate starts from the same initialization
     candidate = MLP(width)
-    traced.init_(candidate, rules, width)
-    groups = traced.param_groups(candidate, rules, width, base_lr=base_lr, base_eps=1e-8,
+    traced.init_(candidate, rules, {"width": width})
+    groups = traced.param_groups(candidate, rules, {"width": width}, base_lr=base_lr, base_eps=1e-8,
                                  base_weight_decay=base_weight_decay)
-    traced.apply_multipliers(candidate, rules, width, factors=derivation.factors)
+    traced.apply_multipliers(candidate, rules, {"width": width}, factors=derivation.factors)
     candidate_optimizer = torch.optim.AdamW(groups)
     for _ in range(3):
         candidate_optimizer.zero_grad()
@@ -183,7 +188,7 @@ from tensor_engine.geometry import PRESETS
 
 geometry = PRESETS["hyperp"]
 rules = parameterize(derive_for(traced.graph, geometry.optimizer), geometry.optimizer, geometry.gauge)
-groups = traced.param_groups(model, rules, 1024, base_lr=1.0, base_eps=1e-8, optimizer=geometry.optimizer)
+groups = traced.param_groups(model, rules, {"width": 1024}, base_lr=1.0, base_eps=1e-8, optimizer=geometry.optimizer)
 opt = EngineOptimizer(groups, lr_free=True, anytime=True)
 ```
 
