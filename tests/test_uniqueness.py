@@ -338,6 +338,25 @@ def test_every_witness_is_exact():
     assert len(found) >= 8 and all(t.exact for t in found), [str(t) for t in found if not t.exact]
 
 
+def test_pinned_sp_dropout_mlp_choice_has_an_exact_nongauge_witness():
+    """The LP's unbounded choice has an exact one-unit witness which changes dropout noise and a loss read."""
+    from tensor_engine.model_zoo.models import dropout_mlp
+
+    d = derive_for(dropout_mlp(p=0.2), ADAM,
+                   init={"W_out": Mono.of(width=F(-1, 2)), "W_h1": Mono.of(width=F(-1, 2))})
+    (tradeoff,) = d.undetermined()
+
+    assert (str(tradeoff.objective), str(tradeoff.partner), tradeoff.gain) == (
+        "sigma[W_in]", "mu[W_h1]", None)
+    assert tradeoff.exact
+    assert tradeoff.competitors == {
+        Var("sigma", "W_in"): F(-1), Var("mu", "W_in"): F(-1), Var("mu", "W_out"): F(-1, 2)}
+    assert tradeoff.comoving == {Var("mu", "W_h1"): F(1)}
+    assert tradeoff.effects["noise[drop0]"] == F(-1)
+    assert "delta[h1]" not in tradeoff.effects
+    assert "forward[W_out] moves by -1" in tradeoff.symmetry_obstructions
+
+
 @pytest.mark.parametrize("name", ["MlpAdam", "DeepTransformerAdam"])
 def test_S_contains_every_exact_solution_so_its_bounds_hold_on_the_exact_set(name):
     """The bound variables of the LP take the exact scales, so every exactly stable point that meets the desiderata exactly
