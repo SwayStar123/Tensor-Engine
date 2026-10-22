@@ -98,5 +98,9 @@ class Mul(Primitive):
         return StepRule(lambda g: (product_stat(sc, g, b), product_stat(sc, g, a)), abs_mean=a.abs * b.abs,
                         kurt=a.kurt * b.kurt, uses=out)
 
+    def conformance_case(self):
+        from .conformance import case, mul_graph
+        return case("mul", mul_graph)
+
     def limit(self, op, model, xs, layer, name):
         return model.tape.bilinear(model.fn(op), xs[0], xs[1], model.act_axes(op.output.dims), name=name)

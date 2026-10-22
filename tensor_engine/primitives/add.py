@@ -70,5 +70,9 @@ class Add(Primitive):
         uses = mix_uses(sc, [(x, x.rms ** 2) for x in xs]) if sum(x.rms ** 2 for x in xs) > 0 else None
         return StepRule(lambda g: (g, g), kurt=sum_kurtosis(xs[0], xs[1]), uses=uses)     # claims.ADD_BACKWARD
 
+    def conformance_case(self):
+        from .conformance import case, add_graph
+        return case("add", add_graph)
+
     def limit(self, op, model, xs, layer, name):
         return model.tape.add(xs[0], xs[1], name)

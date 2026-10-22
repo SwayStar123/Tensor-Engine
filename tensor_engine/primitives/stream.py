@@ -72,6 +72,10 @@ class Stream(Primitive):
         from ..step_constants import StepRule
         return StepRule(lambda g: (g,), abs_mean=xs[0].abs, kurt=xs[0].kurt, inherit=True)     # the identity
 
+    def conformance_case(self):
+        from .conformance import case, stream_graph
+        return case("stream", stream_graph, axes=("width", "depth"), base_depth={"target_stream": 2})
+
     def limit(self, op, model, xs, layer, name):
         return xs[0]
 

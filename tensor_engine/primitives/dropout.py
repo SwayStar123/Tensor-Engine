@@ -174,6 +174,10 @@ class Dropout(Primitive):
         out = masked(x)
         return StepRule(lambda g: (masked(g),), abs_mean=out.abs_mean, kurt=out.kurt, uses=out.uses)
 
+    def conformance_case(self):
+        from .conformance import case, dropout_graph
+        return case("dropout", dropout_graph)
+
     def limit(self, op, model, xs, layer, name):
         """The mask is a fresh i.i.d. random vector of the program at every forward pass (Tensor Programs allow initial
         vectors with i.i.d. coordinates; independent of every Gaussian matrix, so even under every parity flip), and the

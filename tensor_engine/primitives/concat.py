@@ -123,6 +123,10 @@ class Concat(Primitive):
 
     limit_masked = True
 
+    def conformance_case(self):
+        from .conformance import case, concat_graph
+        return case("concat", concat_graph)
+
     def limit(self, op, model, xs, layer, name):
         """The parts placed side by side along the positions (or the keys of a pairwise tensor), a linear sum of the
         parts' series; their key masks are concatenated too (a part without a mask is fully visible)."""

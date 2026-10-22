@@ -98,6 +98,10 @@ class Scale(Primitive):
         f = sc.ctx.factor(op)
         return StepRule(lambda g: (scaled(g, abs(f)),), abs_mean=abs(f) * xs[0].abs, kurt=xs[0].kurt, inherit=True)
 
+    def conformance_case(self):
+        from .conformance import case, scale_graph
+        return case("scale", scale_graph)
+
     def limit(self, op, model, xs, layer, name):
         if "table_value" in op.attrs:
             raise NotImplementedError(f"scale {op.output.name}: fixed table statistics are not implemented")

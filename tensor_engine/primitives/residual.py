@@ -217,6 +217,10 @@ class Residual(Primitive):
         uses = mix_uses(sc, list(zip(xs, energies))) if sum(energies) > 0 else None
         return StepRule(lambda g: (g, scaled(g, abs(a))), kurt=sum_kurtosis(xs[0], scaled(xs[1], a)), uses=uses)                  # claims.RESIDUAL_BACKWARD: the branch gets factor * dy
 
+    def conformance_case(self):
+        from .conformance import case, residual_graph
+        return case("residual", residual_graph, axes=("width", "depth"), base_depth={"stream": 2})
+
     def limit(self, op, model, xs, layer, name):
         """x + f branch, or nGPT's h = x + f step (branch - x) renormalised as the executor does (its
         `normalized_residual` with a zero step leaves h unchanged before renormalising)."""

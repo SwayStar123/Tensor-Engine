@@ -89,6 +89,10 @@ class Expand(Primitive):
             return (g if copies == 1 else replace(g, rms=g.rms * copies ** 0.5, abs_mean=None, kurt=3.0),)
         return StepRule(backward, abs_mean=xs[0].abs, kurt=xs[0].kurt, inherit=True)      # claim EXPAND_FORWARD: the same entries
 
+    def conformance_case(self):
+        from .conformance import case, expand_graph
+        return case("expand", expand_graph, axes=("width", "heads"))
+
     def limit(self, op, model, xs, layer, name):
         # a fixed linear map (new axes of copies, repeated entries); a growing axis repeated by a fixed ratio repeats
         # particles, and the backward sum over those copies is the array's own. A growing axis of copies of fixed-size

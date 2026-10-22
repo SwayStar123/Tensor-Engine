@@ -168,5 +168,9 @@ class Act(Primitive):
                             uses=Uses(within, across), share=g.share * float(hd(0.0)), rows_sum_zero=False),)
         return StepRule(backward, abs_mean=act_abs(fn, r), kurt=act_kurtosis(fn, r), uses=out)
 
+    def conformance_case(self):
+        from .conformance import case, act_graph
+        return case("act", act_graph)
+
     def limit(self, op, model, xs, layer, name):
         return model.smooth(model.fn(op), op, xs[0], model.act_axes(op.output.dims), name)

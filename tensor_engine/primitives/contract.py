@@ -170,6 +170,14 @@ class Contract(Primitive):
         return StepRule(lambda g: (passed(g, b, query_independent, sizes[0]),
                                    passed(g, a, summed_to_zero if g.rows_sum_zero else key_independent, sizes[1])))
 
+    def conformance_case(self):
+        from .conformance import case, contract_graph
+        from ..exponents import Mono
+        return case("contract", contract_graph, axes=("width", "seq"), positions=Mono.of(seq=1),
+                    gradient_scale="init", expected=((('seq', 'grad', 'scores'),
+                    "finite attention backward convergence"), (('seq', 'delta', 'scores'),
+                    "finite attention backward convergence")))
+
     def limit(self, op, model, xs, layer, name):
         a, b = xs
         axes = ("B", "P", "K") + tuple(op.output.dims)

@@ -279,6 +279,10 @@ class Linear(Primitive):
                                sc.coherence(x, g, None if selects else fan_in))
         return StepRule(backward, gradient=gradient, inherit=True)
 
+    def conformance_case(self):
+        from .conformance import case, linear_graph
+        return case("linear", linear_graph)
+
     def limit(self, op, model, xs, layer, name):
         out = _product(op, model, xs[0], layer, name)
         f = model.factor(op)

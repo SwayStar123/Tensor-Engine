@@ -114,6 +114,10 @@ class Rope(Primitive):
         # a rotation preserves the sum of squares; it differs between positions, so a shared gradient does not stay shared
         return StepRule(lambda g: (replace(g, abs_mean=None, kurt=3.0, share=0.0),))
 
+    def conformance_case(self):
+        from .conformance import case, rope_graph
+        return case("rope", rope_graph)
+
     def limit(self, op, model, xs, layer, name):
         return model.tape.linear_map(xs[0], model.fn(op), model.act_axes(op.output.dims), name)   # a fixed linear map
 

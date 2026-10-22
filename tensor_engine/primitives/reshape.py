@@ -166,6 +166,10 @@ class Reshape(Primitive):
         from ..step_constants import StepRule
         return StepRule(lambda g: (g,), abs_mean=xs[0].abs, kurt=xs[0].kurt, inherit=True)     # a regrouping keeps every entry
 
+    def conformance_case(self):
+        from .conformance import case, reshape_graph
+        return case("reshape", reshape_graph, axes=("width", "heads"))
+
     def limit(self, op, model, xs, layer, name):
         if "physical_shape" in op.attrs:
             return model.tape.linear_map(xs[0], lambda value: value, model.act_axes(op.output.dims), name)

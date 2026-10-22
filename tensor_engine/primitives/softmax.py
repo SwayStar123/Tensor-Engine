@@ -122,6 +122,13 @@ class Softmax(Primitive):
 
     limit_masked = True
 
+    def conformance_case(self):
+        from .conformance import case, softmax_graph
+        from ..exponents import Mono
+        return case("softmax", softmax_graph, axes=("seq",), positions=Mono.of(seq=1),
+                    expected=((('seq', 'forward', 'target_softmax'),
+                               "finite Gaussian scores converge slowly to uniform-weight scaling"),))
+
     def limit(self, op, model, xs, layer, name):
         x = xs[0]
         fn = model.fn(op)

@@ -130,6 +130,10 @@ class Bias(Primitive):
                                coherence=sc.coherence(ones, g))
         return StepRule(lambda g: (g,), abs_mean=xs[0].abs, gradient=gradient, kurt=xs[0].kurt, inherit=True)  # claims.ADD_BACKWARD
 
+    def conformance_case(self):
+        from .conformance import case, bias_graph
+        return case("bias", bias_graph)
+
     def limit(self, op, model, xs, layer, name):
         parameter = model.param(op, layer)
         if op.attrs.get("param_slice") is not None:

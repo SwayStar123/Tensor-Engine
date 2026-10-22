@@ -219,22 +219,53 @@ def _case_ids():
 def test_primitive_case(kind, axis, opt):
     from tensor_engine.primitives import conformance_cases
     case = conformance_cases()[kind]
-    assert kind in {op.kind for op in case.graph().ops}, f"{kind}'s conformance graph does not use it"
+    if case.target is not None:
+        assert case.target == kind
+        targets = [other for other in conformance_cases().values() if other.graph is case.graph]
+        assert targets == [case], f"{kind}'s graph is registered for more than one primitive"
+    assert [op.kind for op in case.graph().ops].count(kind) >= 1, f"{kind}'s conformance graph does not use it"
     assert case.run(axis, _optimizer(opt)) == []
-
-
-# Covered only inside shared reference graphs: none yet isolates the kind while varying every
-# dimension or attribute read by its rule (`docs/todo.md`).
-WITHOUT_OWN_CASE = {
-    "act", "add", "attend", "bias", "concat", "contract", "dropout", "expand", "gain", "lerp",
-    "linear", "mul", "norm", "offset", "reshape", "residual", "rope", "scale", "softmax", "stream",
-}
 
 
 def test_every_new_primitive_has_a_conformance_case():
     from tensor_engine.primitives import KINDS, conformance_cases
-    missing = sorted(KINDS - WITHOUT_OWN_CASE - set(conformance_cases()))
+    missing = sorted(KINDS - set(conformance_cases()))
     assert not missing, f"primitives without a conformance case (`Primitive.conformance_case`): {missing}"
+
+
+def _target_case_ids():
+    from tensor_engine.primitives import conformance_cases
+    return [kind for kind, case in sorted(conformance_cases().items()) if case.target is not None]
+
+
+@pytest.mark.parametrize("kind", _target_case_ids())
+def test_isolated_case_detects_a_mutated_rule(monkeypatch, kind):
+    """Power control: shifting the target's forward rule by one power must make its own numerical case fail."""
+    from tensor_engine.primitives import conformance_cases, of
+    case = conformance_cases()[kind]
+    primitive = of(next(op for op in case.graph().ops if op.kind == kind))
+    axis = case.axes[0]
+    method = "backward" if kind == "softmax" else "forward"
+    original = getattr(type(primitive), method)
+    shift = Mono.from_dict({axis: 2 if kind == "softmax" else 1})
+    if method == "forward":
+        def shifted(self, op, xs, p, ctx):
+            return [value + shift for value in original(self, op, xs, p, ctx)]
+    else:
+        def shifted(self, op, xs, g, p, factor, assumptions):
+            return [value + shift for value in original(self, op, xs, g, p, factor, assumptions)]
+    monkeypatch.setattr(type(primitive), method, shifted)
+    if kind == "softmax":
+        checks = conformance(case.graph(), _optimizer(case.optimizers[0]), axis, **dict(case.kwargs))
+        score_grad = next(check for check in checks if (check.quantity, check.name) == ("grad", "scores"))
+        assert abs(score_grad.error) > 1
+        return
+    from tensor_engine.solve import Infeasible
+    try:
+        failures = case.run(axis, _optimizer(case.optimizers[0]))
+    except Infeasible:
+        return
+    assert failures
 
 
 @pytest.mark.parametrize("detached", [False, True], ids=["frozen", "stop-gradient"])

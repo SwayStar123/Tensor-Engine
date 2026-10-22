@@ -146,6 +146,14 @@ class Attend(Primitive):
                 uses=Uses(within, across_v), rows_sum_zero=False))
         return StepRule(backward, rho_across=across, uses=out)
 
+    def conformance_case(self):
+        from .conformance import case, attend_graph
+        from ..exponents import Mono
+        finite = "finite Gaussian scores converge slowly to the spread-attention limit"
+        return case("attend", attend_graph, axes=("width", "seq"), positions=Mono.of(seq=1),
+                    expected=((('seq', 'forward', 'target_attend'), finite),
+                              (('seq', 'delta', 'target_attend'), finite)))
+
     def limit(self, op, model, xs, layer, name):
         return model.tape.bilinear(model.fn(op), xs[0], xs[1], model.act_axes(op.output.dims), name=name)
 

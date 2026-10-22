@@ -96,6 +96,10 @@ class Offset(Primitive):
         kurt = (x.kurt * ms ** 2 + 6 * ms * c * c + c ** 4) / (ms + c * c) ** 2 if ms + c * c > 0 else 3.0
         return StepRule(lambda g: (g,), abs_mean=abs_mean, kurt=kurt, uses=uses)
 
+    def conformance_case(self):
+        from .conformance import case, offset_graph
+        return case("offset", offset_graph)
+
     def limit(self, op, model, xs, layer, name):
         import torch
         from ..tp.series import Series

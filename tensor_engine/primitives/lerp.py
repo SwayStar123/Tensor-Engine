@@ -130,6 +130,10 @@ class Lerp(Primitive):
         return StepRule(lambda g: (through(g, lambda w: 1 - w), through(g, lambda w: w)), gradient=gradient,
                         abs_mean=abs_mean, kurt=kurt, uses=uses)
 
+    def conformance_case(self):
+        from .conformance import case, lerp_graph
+        return case("lerp", lerp_graph)
+
     def limit(self, op, model, xs, layer, name):
         """a + w (b - a): the difference (linear), its product with the weight (bilinear, the weight broadcast over the
         operands' other dims: its backward sums over them), the sum."""

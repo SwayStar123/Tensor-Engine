@@ -224,6 +224,10 @@ class Norm(Primitive):
                                corr=sc.pair_correlation(x), coherence=sc.coherence(x, g))
         return StepRule(backward, gradient=None if op.param is None else gradient, kurt=x.kurt, inherit=True)
 
+    def conformance_case(self):
+        from .conformance import case, norm_graph
+        return case("norm", norm_graph)
+
     def limit(self, op, model, xs, layer, name):
         """The normalisation (the executor's, without its gain), then the gain as a product. An L2 norm over growing
         dims divides by a sum over them: true sum = r^power x coef x the particles' sum."""

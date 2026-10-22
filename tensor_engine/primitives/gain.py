@@ -121,6 +121,10 @@ class Gain(Primitive):
                                corr=sc.pair_correlation(x), coherence=sc.coherence(x, g))
         return StepRule(lambda g: (scaled(g, abs(w)),), gradient=gradient, kurt=x.kurt, inherit=True)    # claims.GAIN_BACKWARD
 
+    def conformance_case(self):
+        from .conformance import case, gain_graph
+        return case("gain", gain_graph)
+
     def limit(self, op, model, xs, layer, name):
         return model.tape.bilinear(model.fn(op), xs[0], model.param(op, layer), model.act_axes(op.output.dims),
                                    name=name, weighted=1)       # one weight per output entry

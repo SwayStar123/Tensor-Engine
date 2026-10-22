@@ -73,6 +73,7 @@ class ConformanceCase:
     tol: float = 0.25
     kwargs: tuple = ()                              # ((key, value), ...) for `conformance`
     expected: tuple = ()                            # (((quantity, name) or (axis, quantity, name), reason), ...)
+    target: str | None = None                       # primitive this graph isolates
 
     def run(self, axis: str, optimizer) -> list[str]:
         """The checks off by more than the tolerance and not expected (empty: the case conforms)."""
@@ -84,6 +85,12 @@ class ConformanceCase:
         if got != expected:
             raise ValueError(f"missing {expected - got}, unexpected {got - expected}")
         known = {key for key, _ in self.expected}
+        if self.target is not None:
+            target_ops = [op for op in graph.ops if op.kind == self.target]
+            names = {op.output.name for op in target_ops} | {op.param.name for op in target_ops if op.param is not None}
+            checks = [check for check in checks if check.name in names]
+            if not checks:
+                raise ValueError(f"{self.target}'s conformance case measured none of its target quantities")
         return [str(c) for c in checks if c.exceeds(self.tol) and (c.quantity, c.name) not in known
                 and (axis, c.quantity, c.name) not in known]
 
