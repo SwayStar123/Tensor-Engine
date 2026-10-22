@@ -1650,7 +1650,7 @@ class ParameterOperation(nn.Module):
 def test_parameter_operations_are_classified_structurally(operation):
     traced = trace(lambda width: ParameterOperation(width, operation),
                    lambda m: (torch.randn(2, m.weight.shape[1]),),
-                   (16, 32), {"x": "BF"}, check=False)  # direct indexing is not retained for GraphModel loading
+                   (16, 32), {"x": "BF"})
     if operation in {"neg", "mul", "abs", "exp", "sigmoid", "softplus"}:
         assert traced.constant_parameter_maps == {"weight"}
         rules = parameterize(derive(traced.graph), ADAM, gauge=UnitInit())
@@ -1661,11 +1661,36 @@ def test_parameter_operations_are_classified_structurally(operation):
         assert not traced.constant_parameter_maps
 
 
+def test_indexed_parameter_row_executes_exactly():
+    class Row(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.table = nn.Parameter(torch.randn(3, width))
+
+        def forward(self, x):
+            return x * self.table[1]
+
+    trace(Row, lambda m: (torch.randn(2, m.table.shape[1]),), (16, 32), {"x": "BF"})
+
+
+def test_sliced_parameter_linear_executes_exactly():
+    class SlicedLinear(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.weight = nn.Parameter(torch.randn(width, width))
+
+        def forward(self, x):
+            return F.linear(x, self.weight[:, :self.weight.shape[1] // 2])
+
+    trace(SlicedLinear, lambda m: (torch.randn(2, m.weight.shape[1] // 2),),
+          (16, 32), {"x": "BF"})
+
+
 @pytest.mark.parametrize("operation", ["t_exp", "T_exp", "t_mul"])
 @pytest.mark.parametrize("noncontiguous", [False, True])
 def test_value_maps_after_noncontiguous_parameter_views(operation, noncontiguous):
     traced = trace(lambda width: ParameterOperation(width, operation, noncontiguous=noncontiguous),
-                   lambda m: (torch.randn(2, m.weight.shape[1]),), (16, 32), {"x": "BF"}, check=False)
+                   lambda m: (torch.randn(2, m.weight.shape[1]),), (16, 32), {"x": "BF"})
     assert traced.constant_parameter_maps == {"weight"}
 
 
@@ -1673,7 +1698,7 @@ def test_value_maps_after_noncontiguous_parameter_views(operation, noncontiguous
 @pytest.mark.parametrize("operation", ["sigmoid", "sqrt", "softplus"])
 def test_low_precision_regular_parameter_maps_are_probed_robustly(dtype, operation):
     traced = trace(lambda width: ParameterOperation(width, operation, dtype=dtype),
-                   lambda m: (torch.ones(2, m.weight.shape[1], dtype=dtype),), (16, 32), {"x": "BF"}, check=False)
+                   lambda m: (torch.ones(2, m.weight.shape[1], dtype=dtype),), (16, 32), {"x": "BF"})
     assert traced.constant_parameter_maps == {"weight"}
 
 
@@ -1686,7 +1711,7 @@ def test_random_low_precision_parameter_casts_pass_through(dtype, operation):
             model.weight.normal_()
         return model
 
-    traced = trace(build, lambda m: (torch.ones(2, m.weight.shape[1]),), (16, 32), {"x": "BF"}, check=False)
+    traced = trace(build, lambda m: (torch.ones(2, m.weight.shape[1]),), (16, 32), {"x": "BF"})
     assert not traced.constant_parameter_maps
     assert set(traced.graph.params) == {"weight"}
 
@@ -1751,7 +1776,8 @@ def test_cast_probing_preserves_buffers_and_recorded_values(dtype, monkeypatch):
 
     monkeypatch.setattr(_Recorder, "run", record_run)
     # The buffer copy is a trace-probing fixture; the IR intentionally models the parameter use, not mutation.
-    traced = trace(build, lambda m: (torch.ones(2, m.weight.numel()),), (16, 32), {"x": "BF"}, check=False)
+    traced = trace(build, lambda m: (torch.ones(2, m.weight.numel()),), (16, 32), {"x": "BF"},
+                   check=False)  # GraphModel does not execute stateful buffer mutation.
     assert not traced.constant_parameter_maps
     assert len(records) == 2
     for model, before in models:

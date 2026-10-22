@@ -199,6 +199,7 @@ class ParameterMap:
     derivative: float
     apply: Callable[[torch.Tensor], torch.Tensor] = field(repr=False, compare=False)
     source_shape: tuple[int, ...] = ()
+    value_changing: bool = field(default=False, repr=False)
 
 
 # what traces to each activation (`activations.ACTIVATIONS`)
@@ -597,7 +598,9 @@ def _load_check_parameters(traced: Traced, model: nn.Module, engine,
             for name in candidates:
                 value = parameters[name]
                 layout = traced.parameter_layouts.get(engine_name)
-                if layout == "table":
+                if engine.first_use[engine_name].attrs.get("raw_parameter_view"):
+                    pass
+                elif layout == "table":
                     value = value.reshape(-1, value.shape[-1]).t()
                 elif layout == "conv":
                     value = value.reshape(target.shape)
@@ -1473,9 +1476,11 @@ class _Builder:
         if value.detached:
             op.attrs["parameter_detached"] = True
         if value.parameter_map is not None:
-            if op.kind not in ("gain", "norm"):
+            if value.parameter_map.value_changing and op.kind not in ("gain", "norm"):
                 raise FrontendError(f"{op.output.name}: parameter map on {op.param.name!r} is unsupported for {op.kind}")
             op.attrs["parameter_map"] = value.parameter_map
+            op.attrs["parameter_shape"] = value.parameter_map.source_shape
+            op.attrs["raw_parameter_view"] = True
         return tensor
 
     def preserve_scalar_storage(self, op: Op, name: str) -> None:
@@ -1507,6 +1512,10 @@ class _Builder:
         self.current_stack = None
         uses = {name: [op for op in self.g.ops if op.param is param]
                 for name, param in self.g.params.items()}
+        for name, parameter_uses in uses.items():
+            raw_views = [op for op in parameter_uses if op.attrs.get("raw_parameter_view")]
+            if raw_views and len(raw_views) != len(parameter_uses):
+                raise FrontendError(f"parameter {name!r} is used both directly and through an indexed view")
         detached_only = {name for name, ops in uses.items()
                          if ops and all(op.attrs.get("parameter_detached") for op in ops)}
         self.g.freeze(*(name for name in self.g.params if self.frozen(name) or name in detached_only),
@@ -1660,7 +1669,17 @@ class _Builder:
             if all(kind == "detached" for kind in classifications):
                 return replace(p, detached=True)
             if all(kind == "layout" for kind in classifications):
-                return p
+                previous = p.parameter_map or ParameterMap(0.0, 1.0, lambda value: value,
+                                                            tuple(sources[0].shape))
+                node, record, modules = self.groups[n1.name][0], self.records[0], self.modules[0]
+                parameter_map = ParameterMap(
+                    previous.value, previous.derivative,
+                    lambda value, previous=previous, node=node, record=record,
+                    source_node=source_node, modules=modules, parameter=p.param:
+                    _apply_parameter_operation(node, record, source_node, modules,
+                                               previous.apply(value), parameter),
+                    previous.source_shape, previous.value_changing)
+                return replace(p, parameter_map=parameter_map)
             signatures = [_parameter_map_signature(node, source_node, record, modules)
                           for node, record, modules in zip(self.groups[n1.name], self.records, self.modules)]
             if any(signature != signatures[0] for signature in signatures[1:]):
@@ -1686,7 +1705,7 @@ class _Builder:
                                          source_node=source_node, modules=modules, parameter=p.param:
                                          _apply_parameter_operation(node, record, source_node, modules,
                                                                     previous.apply(value), parameter),
-                                         previous.source_shape)
+                                         previous.source_shape, True)
             assumption = Stated(
                 "regular map of a constant parameter",
                 "a value-changing elementwise map f of one parameter is represented by that parameter when its "
