@@ -1,4 +1,7 @@
 # Done
+- **P0.3 depth-uniform certificates (2026-10-22).** Retained depth-decaying terms uniformly, recorded finite-depth
+  dominance thresholds, and added conditional-centering provenance under its stated moment and symmetry assumption.
+  DeepTransformerAdam now certifies 19/29 targets; `mu[W_o]` fails its Adam-epsilon bracket at an allowed box corner.
 - **P0.6 JUPITER bundle (2026-10-22).** `experiments/p06_jupiter.py` packages the LoRA radius, HyperP drift (with
   the `sphere_step_rank` probe and a spectral-normalisation counterfactual), DeepSeek-V4 transfer and mHC grown-gate
   coherence (`mhc_grown_coherence`) runs as sharded, resumable task lists for the release harness; collect validates

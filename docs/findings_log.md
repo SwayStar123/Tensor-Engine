@@ -3,6 +3,10 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-22 — A depth supremum is not a uniform lower coefficient
+
+For conditionally orthogonal gradient branches of unequal depth order, the uniform lower mean-square coefficient keeps
+only the dominant branch. The depth-one lift of a decaying branch is an upper bound, not an exact lower coefficient.
 ## 2026-10-22 — Norm epsilon is exact; frontier fill remains diagnostic
 
 For fixed-output norms, every epsilon radial term is retained at the order given by its series exponents, independent
