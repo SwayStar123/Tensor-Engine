@@ -9,6 +9,7 @@ backward pass through it and the update rules acting on its parameters at once. 
 16-32 (the finite side), the particle count of the limit 32 per base unit.
 """
 import re
+from fractions import Fraction
 
 import pytest
 import torch
@@ -245,6 +246,45 @@ def test_identical_stream_copies_give_the_first_read_gate_only_the_eps_term():
         assert 0 < first < 1e-9 * second
     first, second = (float(fin["grads"][0][("S_pre", layer)].double().pow(2).mean().sqrt()) for layer in (0, 1))
     assert first < 1e-3 * second
+
+
+def test_copy_deviation_orders_and_gate_onset_match_the_engine(monkeypatch):
+    """The TP series uses the engine's copy fixed point as its comparison oracle.  A first-order read-gate gradient is
+    r^-1/2, while the Sinkhorn-logit gradient is second order, r^-1, and starts only after update one has made the
+    streams distinct.  Replacing Sinkhorn's primitive copy rule by its ordinary VJP changes the engine prediction, so
+    this is not a name-based list of gates."""
+    from tensor_engine.primitives.sinkhorn import Sinkhorn
+    from tensor_engine.primitives.hyper_residual import conformance_graph
+    from tensor_engine.tp.compare import copy_deviation_rows
+    from tensor_engine.tp.program import LimitModel
+
+    graph = conformance_graph(eps=0.0)
+    d = derive_for(graph, ADAM, init_independent_of=("depth",))
+    tokens, targets, _ = data(positions=4)
+    trace = LimitModel(
+        graph, d, parameterize(d, ADAM), ADAM,
+        {"vocab": 16, "d": 8, "n": 4, "d_ff": 16}, {"stream": 2}, {"depth": 1.0},
+        base_lr=0.02, virtual=4, sample=64, seed=0, base_eps=None,
+    ).train(tokens, targets, 2)
+
+    deviations = {(row.name, row.step): row for row in copy_deviation_rows(graph, trace, d, {"depth": 1.0})}
+    assert deviations[("res@n", 1)].verdict == "agree"
+    assert deviations[("S_res@n", 1)].tp == Fraction(-1, 2)
+    assert deviations[("S_res@n", 2)].verdict == "agree"
+    assert ("S_res", 0) not in trace.grads[0]
+    assert trace.grads[1][("S_pre", 1)].lead == Fraction(-1, 2)
+    assert trace.grads[1][("S_res", 1)].lead == -1
+
+    original = Sinkhorn.copy_backward
+
+    def ordinary(self, op, xs, g, p, factor, assumptions, numeric_scales, symmetry):
+        gradients = self.backward(op, xs, g, p, factor, assumptions)
+        return gradients, [{} for _ in xs]
+
+    monkeypatch.setattr(Sinkhorn, "copy_backward", ordinary)
+    changed = derive_for(conformance_graph(eps=0.0), ADAM, init_independent_of=("depth",))
+    assert changed.grad["S_res"] != d.grad["S_res"]
+    monkeypatch.setattr(Sinkhorn, "copy_backward", original)
 
 
 def test_expand_over_growing_heads_limit():

@@ -29,7 +29,7 @@ from fractions import Fraction
 from ..onset import orders
 from ..primitives import of
 from . import BASE_EPS
-from .program import LimitModel, Trace
+from .program import LimitModel, Trace, to_scalar
 from .series import Series
 
 
@@ -126,6 +126,36 @@ def tp_orders(trace: Trace, steps: int) -> list[tuple[str, str, int, Fraction | 
     return rows
 
 
+def copy_deviation_rows(graph, trace: Trace, derivation, ratios: dict | None = None) -> list[Row]:
+    """Compare trained stream deviations in a TP trace with ``Derivation.deviation``.
+
+    The expected orders are the copy fixed point computed by :mod:`tensor_engine.copies`; this function only measures
+    the corresponding centered TP series.  Step zero is deliberately excluded because the derivation records the
+    trained fixed point, while initialization can have a smaller per-copy fluctuation.
+    """
+    expected = derivation.deviation
+    rows = []
+    for step, values in enumerate(trace.values[1:], start=1):
+        for (name, axis), order in expected.items():
+            tensor = graph.tensors[name]
+            dim = next((i for i, d in enumerate(tensor.dims) if d.name == axis), None)
+            if dim is None:
+                raise ValueError(f"copy deviation {name}@{axis}: tensor has no such axis")
+            series = []
+            for (value_name, _), value in values.items():
+                if value_name == name:
+                    coordinate = dim + 2
+                    series.append(value - value.map(lambda x, coordinate=coordinate: x.mean(coordinate, keepdim=True)))
+            actual, coefficient = lead_over_layers(series)
+            if coefficient <= ZERO_TOL:
+                actual, coefficient = None, 0.0
+            claim = None if order is None else to_scalar(order, ratios or {}).exp
+            verdict = "agree" if actual == claim else "TP LARGER" if claim is None or (
+                actual is not None and actual > claim) else "TP smaller"
+            rows.append(Row("deviation", f"{name}@{axis}", step, claim, actual, coefficient, verdict))
+    return rows
+
+
 def noise_rows(noise: dict, steps: int) -> list:
     """(quantity, name, step, leading exponent, coefficient) of the fresh-mask noise series per tensor
     (`LimitModel.noise`), in the layout of `tp_orders`."""
@@ -219,12 +249,14 @@ def _first_steps(rows: list[Row], ahead) -> list[Row]:
 
 def compare(graph, derivation, rules, optimizer, base: dict, tokens, targets, steps: int = 3, *,
             base_depth: dict | None = None, ratios: dict | None = None, robust: bool = False, noise: bool = False,
-            inputs: dict | None = None, init_derivation=None, **limit_kwargs) -> list[Row]:
+            inputs: dict | None = None, init_derivation=None, copy_deviations: bool = False,
+            **limit_kwargs) -> list[Row]:
     """Train ``graph`` in the limit under the engine's ``rules`` and compare every order with the engine. The rows
     of values, changes, gradients and updates are those of the mean-field network (random ops such as dropout replaced
     by their mean: their fresh noise is not a change made by training); ``noise``: also train a second limit with
     the masks drawn (as real training) and compare the order of each tensor's fresh-mask noise after the last step
-    with `Derivation.noise` (rows "noise"). ``init_derivation``: the derivation under ``gradient_scale="init"``
+    with `Derivation.noise` (rows "noise"). ``copy_deviations`` adds the centered TP stream series compared directly
+    with the copy fixed point in ``Derivation.deviation``. ``init_derivation``: the derivation under ``gradient_scale="init"``
     (`rules.Assumptions`): the step-0 gradients are those at init, which the engine reports separately from the training
     scale its rules use (a normalisation after a mixer whose output is small at init amplifies the init gradient); the
     step-0 gradient rows are judged against it, every other row against ``derivation``."""
@@ -255,6 +287,8 @@ def compare(graph, derivation, rules, optimizer, base: dict, tokens, targets, st
     shifts = init_gradient_shifts(graph, derivation, init_derivation, optimizer)
     out = [r for r in verdicts([row for row in rows if row not in at_init], engine, fewer, shifts)
            if not convention(r, graph)]
+    if copy_deviations:
+        out += copy_deviation_rows(graph, trace, derivation, ratios)
     if at_init:
         init_engine = {("grad", name): width_exp(m) for name, m in init_derivation.grad.items()}
         out += [r for r in verdicts(at_init, init_engine, fewer) if not convention(r, graph)]
