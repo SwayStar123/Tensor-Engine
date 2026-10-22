@@ -1,4 +1,8 @@
 # Done
+- **P0.4 network initial-weight law, partial (2026-10-22).** Proved exactly that training on (1, 0) has zero gradient
+  in U's second column and that every finite SGD run preserves the column without affecting any other weight or the output; the Gaussian
+  product-law pushforward and optimizer limit corollaries remain open.
+
 - **P0.5 mHC executed Sinkhorn bounds (2026-10-15, PR #22).** The engine carries simultaneous-axis Sinkhorn copy
   symmetry, derives and exports its inverse-composed-depth epsilon, and uses either that exponent or the
   width-constant positive-epsilon exponent in fixed-size copy propagation while rejecting conflicting consumers. Lean
