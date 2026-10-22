@@ -88,15 +88,47 @@ class Mul(Primitive):
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
+        import math
+
+        import numpy as np
+
         from ..step_constants import StepRule, product_stat
-        from ..use_kernels import Uses
+        from ..use_kernels import Uses, across_mean, across_matrix
         a, b = xs
         ua, ub = sc.uses_of(a), sc.uses_of(b)
-        # independent factors: the correlation of the product across uses is the product of the factors' (claims.MUL_FORWARD)
-        out = Uses(ua.within * ub.within, ua.across * ub.across)
+        same_source = a.lineage is not None and b.lineage is not None and a.lineage[0] is b.lineage[0]
+        overlap = float(np.mean(a.lineage[1] == b.lineage[1])) if same_source else 0.0
+        if same_source:
+            pa, pb = a.lineage[1], b.lineage[1]
+
+            def wick_kernel(correlation):
+                out = np.empty_like(correlation)
+                for q in range(pa.shape[0]):
+                    for r in range(pa.shape[0]):
+                        c = correlation[q, r]
+                        first = np.mean((pa[q] == pa[r]) & (pb[q] == pb[r])) * c * c
+                        paired = np.mean((pa[q] == pb[q]) & (pa[r] == pb[r]))
+                        crossed = np.mean((pa[q] == pb[r]) & (pb[q] == pa[r])) * c * c
+                        out[q, r] = first + paired + crossed
+                return out
+
+            raw_within = wick_kernel(ua.within)
+            diagonal = np.diag(raw_within)
+            if not np.allclose(diagonal, diagonal[0]):
+                raise ValueError(f"{op.output.name}: correlated permutations give position-dependent variance")
+            normalizer = float(diagonal[0])
+            within = raw_within / normalizer
+            across = wick_kernel(across_matrix(ua)) / normalizer
+            out = Uses(within, across)
+            rms = a.rms * b.rms * math.sqrt(normalizer)
+            absolute = a.rms * b.rms * (overlap + (1.0 - overlap) * 2.0 / math.pi)
+            kurt = (9.0 + 96.0 * overlap) / (1.0 + 2.0 * overlap) ** 2
+        else:
+            out = Uses(ua.within * ub.within, ua.across * ub.across)
+            rms, absolute, kurt = None, a.abs * b.abs, a.kurt * b.kurt
         # claims.MUL_FORWARD / MUL_BACKWARD: independent factors; E|ab| = E|a| E|b|; the gradient of one factor is g times the other
-        return StepRule(lambda g: (product_stat(sc, g, b), product_stat(sc, g, a)), abs_mean=a.abs * b.abs,
-                        kurt=a.kurt * b.kurt, uses=out)
+        return StepRule(lambda g: (product_stat(sc, g, b), product_stat(sc, g, a)), abs_mean=absolute,
+                        kurt=kurt, uses=out, rms=rms, rho=out.mean, rho_across=across_mean(out))
 
     def limit(self, op, model, xs, layer, name):
         return model.tape.bilinear(model.fn(op), xs[0], xs[1], model.act_axes(op.output.dims), name=name)
