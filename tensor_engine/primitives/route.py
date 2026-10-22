@@ -62,9 +62,11 @@ BALANCED_EXPOSURE = Stated(
     "balanced exposure",
     "each member is selected at a fraction k / N of the positions (a load-balanced router; a balancing bias or "
     "quantile balancing enforces it): the values' gradient RMS over the members then gives each member's gradient "
-    "with exposure k / N. Unbalanced routing gives members different exposures (each its own lr / eps requirement), "
-    "not modelled; nor is the per-member dilution of sign-like updates: a member's gradient sums P k / N positions, "
-    "while its update structure reads the graph's P_eff")
+    "with exposure k / N. At a routed query a member's count is M=1+Binomial(P-1,k/N); independent Gaussian "
+    "positions give sign coherence sqrt(2/pi) E[M^-1/2], hence P_eff=E[M^-1/2]^-2. This tends to one when P k/N "
+    "tends to zero and is asymptotic to P k/N when P k/N grows. Its exponent is therefore max(0,p+k-n), which "
+    "supplies sign-update coherence without an invalid sub-unit count. "
+    "Unbalanced routing gives members different exposure and coherence (each its own lr / eps requirement), not modelled.")
 
 
 class Route(Primitive):
@@ -256,6 +258,9 @@ def mark_active(t: Tensor, over: Dim, k: Mono) -> None:
             if op.attrs.get("support_over", over) != over or op.attrs.get("support", k) != k:
                 raise ValueError(f"{op.output.name} is routed twice with different supports")
             op.attrs["support_over"], op.attrs["support"] = over, k     # a Mono attr: `Graph.along` maps it
+            if over in op.param.group_dims:
+                op.attrs["routed_positions_over"] = over
+                op.attrs["routed_positions_top"] = k
         stack.extend(op.inputs)
 
 

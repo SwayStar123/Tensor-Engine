@@ -336,7 +336,14 @@ def _structure(op, a):
 
 def _positions(op):
     """P_eff, the independent positions the weight gradient sums over per step (dilutes sign-like updates)."""
-    return op.attrs.get("action_positions", op.attrs.get("positions", ONE))
+    positions = op.attrs.get("action_positions", op.attrs.get("positions", ONE))
+    routed_over = op.attrs.get("routed_positions_over")
+    if routed_over is None:
+        return positions
+    # Conditional on a member receiving a gradient, a sparse route supplies at least one position.  If
+    # lambda = P k/N grows, conditioning is negligible and the effective count is lambda; if lambda -> 0,
+    # the nonempty gradient contains one position.  Thus its exponent is max(0, p + k - n).
+    return (positions + op.attrs["routed_positions_top"] - routed_over.size).max(ONE)
 
 
 def _backward_positions(op):

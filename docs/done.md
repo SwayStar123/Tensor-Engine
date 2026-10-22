@@ -1,4 +1,8 @@
 # Done
+- **P0.9 routed sign coherence (2026-10-22).** A sparsely routed member uses
+  `P_eff = E[(1+Binomial(P-1,k/N))^-1/2]^-2`, with exponent `max(0,p+k-n)`; routed grouped parameters now carry this
+  rule into sign/Adam learning rates, including the single-token regime below `P k/N = 1`.
+
 - **P0.5 mHC executed Sinkhorn bounds (2026-10-15, PR #22).** The engine carries simultaneous-axis Sinkhorn copy
   symmetry, derives and exports its inverse-composed-depth epsilon, and uses either that exponent or the
   width-constant positive-epsilon exponent in fixed-size copy propagation while rejecting conflicting consumers. Lean

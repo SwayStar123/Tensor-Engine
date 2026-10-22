@@ -16,6 +16,7 @@ from __future__ import annotations
 import copy
 import io
 import math
+import random
 from dataclasses import replace
 from fractions import Fraction
 
@@ -29,6 +30,7 @@ from tensor_engine.activations import ACTIVATIONS, sqrt_softplus
 from tensor_engine.geometry import HYPERP
 from tensor_engine.parameterize import UnitInit, parameterize
 from tensor_engine.primitives.grouped import grouped_linear
+from tensor_engine.primitives.linear import _positions
 from tensor_engine.primitives.route import MOE_BASE, moe_block, route
 from tensor_engine.torch_routing import AuxFreeBias, HashRouting, QuantileBalancing
 from tensor_engine import torch_ops
@@ -242,6 +244,62 @@ def test_expert_exposure_enters_the_gradients_and_adams_eps():
         assert _along(r[name].lr, "experts") == 0 and _along(r[name].init_std, "experts") == 0, name
     assert _along(d.grad["W_down"], "experts") == -0.5        # the values' gradient: exposure k / N
     assert _along(d.forward["routed"], "experts") == 0 and _along(d.delta["routed"], "experts") == 0
+
+
+def _minimal_routed_positions():
+    g = Graph(positions=Mono.of(positions=1))
+    d = g.dim("d", width=1)
+    experts = g.dim("experts", experts=1, top=1)
+    top = g.dim("top", top=1)
+    x = g.input("x", d, encoding="dense")
+    scores = g.act(g.linear(x, experts, "router"), "sigmoid", "scores")
+    values = g.grouped(x, experts, d, "expert")
+    g.loss(g.route(scores, values, experts, top, "routed"))
+    return g
+
+
+@pytest.mark.parametrize("rates,expected", [
+    ({"positions": 1, "top": 0, "experts": 2}, Mono()),
+    ({"positions": 1, "top": 1, "experts": 1}, Mono()),
+    ({"positions": 2, "top": 0, "experts": 1}, Mono.of(t=1)),
+])
+def test_routed_member_effective_positions_has_the_conditional_single_token_regime(rates, expected):
+    """A routed member has P_eff ~ 1 below Pk/N=1 and ~Pk/N above it, rather than the graph's P."""
+    graph = _minimal_routed_positions().along(rates)
+    expert = next(op for op in graph.ops if op.param is not None and op.param.name == "expert")
+    router = next(op for op in graph.ops if op.param is not None and op.param.name == "router")
+    assert _positions(expert) == expected
+    assert _positions(router) == Mono.of(t=rates["positions"])
+
+
+def test_sparse_routing_changes_adams_expert_lr_below_one_routed_position():
+    """Old graph P_eff=t gave lr t^-1/2; routed P_eff=1 gives the maximal-update lr t^-1."""
+    graph = _minimal_routed_positions().along({"width": 1, "positions": 1, "experts": 2, "top": 0})
+    rules_by_param = parameterize(derive_for(graph, ADAM), ADAM)
+    assert rules_by_param["expert"].lr == Mono.of(t=-1)
+    assert rules_by_param["expert"].eps == Mono.of(t=-1)
+
+
+@pytest.mark.parametrize("experts,top,positions", [(128, 1, 8), (32, 2, 64), (8, 4, 128)])
+def test_routed_effective_positions_matches_measured_sign_coherence(experts, top, positions):
+    """Measure E[x sign(sum x)] at a routed query, including the Pk/N < 1 regime."""
+    rng = random.Random(1729 + experts + positions)
+    samples = 60_000
+    action = 0.0
+    inverse_roots = 0.0
+    for _ in range(samples):
+        count = 1 + sum(rng.random() < top / experts for _ in range(positions - 1))
+        query = rng.gauss(0.0, 1.0)
+        gradient = query + sum(rng.gauss(0.0, 1.0) for _ in range(count - 1))
+        action += query * (1.0 if gradient >= 0 else -1.0)
+        inverse_roots += count ** -0.5
+    measured = (math.sqrt(2 / math.pi) / (action / samples)) ** 2
+    predicted = (samples / inverse_roots) ** 2
+    assert measured == pytest.approx(predicted, rel=0.06)
+    if positions * top < experts:
+        assert measured < 2.0
+    else:
+        assert measured > 2.0
 
 
 def test_normalised_routing_shrinks_the_routed_output_with_k():
