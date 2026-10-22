@@ -128,7 +128,9 @@ class Bias(Primitive):
         def gradient(g):                                            # claims.BROADCAST_BACKWARD_SUM, x = 1
             return GradientLaw(rows, (Column(1, uses, uses ** 0.5),), ctx.multiplier(op), g, uses, False, ones,
                                coherence=sc.coherence(ones, g))
-        return StepRule(lambda g: (g,), abs_mean=xs[0].abs, gradient=gradient, kurt=xs[0].kurt, inherit=True)  # claims.ADD_BACKWARD
+        identity = op.param.zero_init
+        return StepRule(lambda g: (g,), abs_mean=xs[0].abs, gradient=gradient, kurt=xs[0].kurt, inherit=True,
+                        preserve_lineage=identity, preserve_table=identity)  # claims.ADD_BACKWARD
 
     def limit(self, op, model, xs, layer, name):
         parameter = model.param(op, layer)

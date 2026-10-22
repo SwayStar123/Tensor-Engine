@@ -1,6 +1,10 @@
 """scale: x times a constant ``factor`` (fixed, or None: a free multiplier the engine derives)."""
 from __future__ import annotations
 
+import math
+
+import numpy as np
+
 from .. import rules
 from ..claims import GAIN_BACKWARD, GAIN_FORWARD
 from ..exponents import Mono
@@ -87,24 +91,61 @@ class Scale(Primitive):
 
     def predict(self, op, xs, ctx):
         if "table_value" in op.attrs:
-            raise NotImplementedError(f"scale {op.output.name}: fixed table statistics are not implemented")
+            table = _table(op, ctx)
+            power = float(np.mean(table ** 2))
+            covariance = float(np.mean(table[:, None, :] * table[None, :, :], axis=2).sum()
+                               - np.sum(table ** 2) / table.shape[1])
+            pairs = table.shape[0] * (table.shape[0] - 1)
+            table_rho = covariance / (pairs * power) if pairs and power else 0.0
+            return xs[0][0] * math.sqrt(power), xs[0][1] * table_rho
         return xs[0][0] * ctx.factor(op), xs[0][1]
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
         if "table_value" in op.attrs:
-            raise NotImplementedError(f"scale {op.output.name}: fixed table statistics are not implemented")
+            from ..step_constants import StepRule, table_scaled
+            table = _table(op, sc.ctx, sc.seq_len)
+            x = xs[0]
+            out = table_scaled(sc, x, table)
+            return StepRule(lambda g: (table_scaled(sc, g, table),), abs_mean=out.abs,
+                            kurt=out.kurt, uses=out.uses, rms=out.rms,
+                            lineage=out.lineage,
+                            table=out.table, table_base=out.table_base)
         from ..step_constants import StepRule, scaled
         f = sc.ctx.factor(op)
-        return StepRule(lambda g: (scaled(g, abs(f)),), abs_mean=abs(f) * xs[0].abs, kurt=xs[0].kurt, inherit=True)
+        x = xs[0]
+        table_base = None if x.table_base is None else scaled(x.table_base, abs(f))
+        return StepRule(lambda g: (scaled(g, abs(f)),), abs_mean=abs(f) * x.abs, kurt=x.kurt, inherit=True,
+                        preserve_lineage=True, table=x.table, table_base=table_base)
 
     def limit(self, op, model, xs, layer, name):
         if "table_value" in op.attrs:
-            raise NotImplementedError(f"scale {op.output.name}: fixed table statistics are not implemented")
+            return model.tape.linear_map(xs[0], model.fn(op), model.act_axes(op.output.dims), name)
         return model.tape.scale(xs[0], model.factor(op), name)
 
     def limit_fluctuation(self, op, model, layer, exponent, coef):
         if "table_value" in op.attrs:
-            raise NotImplementedError(f"scale {op.output.name}: fixed table statistics are not implemented")
+            return exponent, coef * math.sqrt(float(np.mean(_table(op, model.ctx) ** 2)))
         f = model.factor(op)
         return exponent + f.exp, coef * abs(f.coef)
+
+
+def _table(op, ctx, positions=None):
+    """The recorded multiplier broadcast over canonical (position, feature) entries."""
+    value = np.asarray(op.attrs["table_value"], dtype=float)
+    if op.attrs.get("table_divide"):
+        value = 1.0 / value
+    feature_shape = tuple(ctx.size(dim) for dim in op.output.dims)
+    features = math.prod(feature_shape)
+    if positions is None:
+        end = value.ndim - len(feature_shape)
+        positions = math.prod(value.shape[1:end]) if end > 1 else 1
+    try:
+        target = (1, positions, *feature_shape)
+        feature_rank = len(feature_shape)
+        tail = value.shape[-feature_rank:] if feature_rank else ()
+        collapsed = value.reshape(1, -1, *tail) if value.ndim else value
+        return np.broadcast_to(collapsed, target).reshape(positions, features)
+    except ValueError as exc:
+        raise ValueError(f"scale {op.output.name}: fixed table shape {value.shape} does not broadcast to "
+                         f"({positions}, {features})") from exc

@@ -163,8 +163,37 @@ class Reshape(Primitive):
         if op.attrs.get("slice") or "physical_index" in op.attrs or "position_index" in op.attrs:
             raise NotImplementedError(
                 f"{op.output.name}: non-bijective selection requires first-step gradient statistics")
+        from dataclasses import replace
+
         from ..step_constants import StepRule
-        return StepRule(lambda g: (g,), abs_mean=xs[0].abs, kurt=xs[0].kurt, inherit=True)     # a regrouping keeps every entry
+        lineage = xs[0].lineage
+        table = xs[0].table
+        backward = lambda g: (g,)
+        if "order" in op.attrs:
+            order = op.attrs["order"]
+            if tuple(order[:2]) != (0, 1):
+                raise NotImplementedError(f"{op.output.name}: first-step position/batch permutation is not represented")
+
+            def permute(value, dims, permutation):
+                shape = tuple(sc.ctx.size(d) for d in dims)
+                axes = (0, *(axis - 1 for axis in permutation[2:]))
+                return value.reshape((sc.seq_len, *shape)).transpose(axes).reshape(sc.seq_len, -1)
+
+            if lineage is not None:
+                lineage = (lineage[0], lineage[1], permute(lineage[2], op.inputs[0].dims, order),
+                           permute(lineage[3], op.inputs[0].dims, order))
+            if table is not None:
+                table = permute(table, op.inputs[0].dims, order)
+            inverse = tuple(order.index(axis) for axis in range(len(order)))
+
+            def backward(g):
+                if g.table is None:
+                    return (g,)
+                return (replace(g, table=permute(g.table, op.output.dims, inverse)),)
+
+        return StepRule(backward, abs_mean=xs[0].abs, kurt=xs[0].kurt, inherit=True,
+                        lineage=lineage, table=table,
+                        table_base=xs[0].table_base)     # a regrouping keeps every entry
 
     def limit(self, op, model, xs, layer, name):
         if "physical_shape" in op.attrs:
