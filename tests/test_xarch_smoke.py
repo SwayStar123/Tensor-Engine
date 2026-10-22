@@ -8,6 +8,7 @@ import pytest
 import torch
 
 from experiments import xarch_common as X
+from experiments import xarch_transfer
 from experiments.models.lora import add_lora, load_base
 from experiments.xarch_adamg import AdamG
 from tensor_engine.torch_optim import EngineOptimizer
@@ -112,3 +113,9 @@ def test_cosine_schedule_warms_up_and_reaches_zero():
     f = [X.cosine(t, steps) for t in range(steps)]
     assert f[0] == pytest.approx(1 / 5) and max(f) == pytest.approx(1.0) and f[-1] < 1e-2
     assert X.cosine(0, steps, warmup=0) == 1.0
+
+
+@pytest.mark.parametrize("spacing", [0.0, -1.0, float("inf"), float("nan")])
+def test_transfer_sweep_rejects_nonpositive_or_nonfinite_spacing(spacing, tmp_path):
+    with pytest.raises(ValueError, match="spacing must be finite and positive"):
+        xarch_transfer.sweep(tmp_path / "unused.jsonl", "vit", "sp", 2, 1, 1, [], -4.0, spacing, max_extend=0)

@@ -77,8 +77,7 @@ RADII = (1, 4, 8, 16, 32)
 
 
 def radius_grid():
-    """hyperp with A's sphere radius x k, each on a 7-point half-octave grid centred where the gauge (radius k = B's lr
-    x k) moves the base lr from its k = 1 optimum (-3.5 at width 256): -log2(k) / 2."""
+    """Return half-octave grids centred at each radius-adjusted learning rate."""
     out = []
     for k in RADII:
         centre = -3.5 - math.log2(k) / 2

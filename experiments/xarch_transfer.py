@@ -51,6 +51,8 @@ def mean_val(records, log2_lr):
 
 def sweep(path, task, method, width, depth, steps, seeds, centre, spacing=1.0, max_extend=3):
     """Grid of ``spacing`` octaves around ``centre``, extended at an edge while the best mean val loss is there."""
+    if not math.isfinite(spacing) or spacing <= 0:
+        raise ValueError(f"spacing must be finite and positive, got {spacing}")
     grid = [centre + o * spacing for o in OFFSETS]
     records = []
 

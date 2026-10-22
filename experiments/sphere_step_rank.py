@@ -91,6 +91,10 @@ class StepMeasurement:
 
     @torch.no_grad()
     def __call__(self, phase, step, arm, inputs):
+        if phase == "start":
+            return
+        if phase not in ("before_step", "after_step"):
+            raise ValueError(f"unknown measurement phase {phase!r}")
         if step not in self.log_steps:
             return
         if phase == "before_step":
@@ -178,6 +182,9 @@ def cell_key(record):
 
 def measure(task_name, method, axis, value, width, depth, seed, steps, lr, log_steps, data_obj=None,
             batch_size=None):
+    invalid = sorted(set(log_steps) - set(range(1, steps + 1)))
+    if invalid:
+        raise ValueError(f"log steps must be in 1..{steps}, got {invalid}")
     width, depth = (value, depth) if axis == "width" else (width, value)
     task = TASKS[task_name]
     data_obj = data_obj or dataset(task.data)
@@ -190,14 +197,19 @@ def measure(task_name, method, axis, value, width, depth, seed, steps, lr, log_s
             return
         holder["measurement"](phase, step, arm, inputs)
 
-    result = run(task_name, method, width, depth, seed, steps, lr=lr, data=data_obj, batch_size=batch_size,
-                 allow_random_base=True, step_callback=callback)
-    measurement = holder["measurement"]
-    measurement.close()
+    try:
+        result = run(task_name, method, width, depth, seed, steps, lr=lr, data=data_obj, batch_size=batch_size,
+                     allow_random_base=True, step_callback=callback)
+    finally:
+        measurement = holder.get("measurement")
+        if measurement is not None:
+            measurement.close()
+    if measurement is None:
+        raise RuntimeError("training did not emit the start callback")
     return {
         "task": task_name, "method": method, "axis": axis, "value": value, "width": width, "depth": depth,
         "seed": seed, "steps": steps, "lr": lr, "measurements": measurement.records,
-        "train_loss": result["train_loss"], "diverged": result["diverged"],
+        "train_loss": result.get("train_loss"), "diverged": result["diverged"],
     }
 
 
@@ -207,6 +219,34 @@ def _mean_sd(values):
 
 def _slope(values, ys):
     return float(np.polyfit(np.log2(values), ys, 1)[0])
+
+
+def hidden_families(runs):
+    """Select families whose two fans are fixed positive multiples of model width in every run."""
+    values = {record["value"] for record in runs}
+    shapes = defaultdict(lambda: defaultdict(set))
+    for record in runs:
+        for row in record["measurements"]:
+            shapes[row["parameter"]][record["value"]].add(
+                (row["fan_in"] / record["width"], row["fan_out"] / record["width"])
+            )
+    for name, by_value in shapes.items():
+        for value, ratios in by_value.items():
+            if len(ratios) != 1:
+                raise ValueError(f"{name}: inconsistent fan/width ratios at value {value}: {sorted(ratios)}")
+    return {
+        name for name, by_value in shapes.items()
+        if set(by_value) == values
+        and all(any(row["parameter"] == name for row in record["measurements"]) for record in runs)
+        and all(len(ratios) == 1 for ratios in by_value.values())
+        and len({next(iter(ratios)) for ratios in by_value.values()}) == 1
+        and min(next(iter(next(iter(by_value.values()))))) > 0
+    }
+
+
+def null_shapes(selected, value):
+    """Return the selected shape multiset, including its layer, step, and seed weighting."""
+    return [(row["fan_in"], row["fan_out"]) for record, row in selected if record["value"] == value]
 
 
 def report(path):
@@ -223,24 +263,30 @@ def report(path):
     for config, runs in sorted(by_config.items()):
         task, method, axis = config
         values = sorted({r["value"] for r in runs})
-        fans = defaultdict(dict)
-        for record in runs:
-            for row in record["measurements"]:
-                fans[row["parameter"]][record["value"]] = (row["fan_in"], row["fan_out"])
-        # hidden matrices: both fans at least the model width (excludes fixed-size inputs and readouts), any optimizer
-        hidden = {(id(record), row["parameter"]) for record in runs for row in record["measurements"]
-                  if min(row["fan_in"], row["fan_out"]) >= record["width"]}
+        if len(values) < 2 or any(value <= 0 for value in values):
+            raise ValueError(f"{task} {method} {axis}: report needs at least two positive values")
+        hidden = hidden_families(runs)
         print(f"\n{task} {method} {axis}")
         selected = [
             (record, row) for record in runs for row in record["measurements"]
-            if (id(record), row["parameter"]) in hidden
+            if row["parameter"] in hidden
         ]
+        print("  hidden families: " + ", ".join(sorted(hidden)))
+        missing = [value for value in values if not any(record["value"] == value for record, _ in selected)]
+        if missing:
+            raise ValueError(f"{task} {method} {axis}: no hidden-family rows for values {missing}")
         for window, contains in windows.items():
             per_run = {}
             for record in runs:
                 rows = [row for owner, row in selected if owner is record and contains(row["step"])]
                 if not rows:
                     continue
+                for row in rows:
+                    for key in ("r_eff", "rho", "logit_change"):
+                        if not math.isfinite(row[key]) or row[key] <= 0:
+                            raise ValueError(
+                                f"{row['parameter']}: {key} must be finite and positive at step {row['step']}"
+                            )
                 per_run[(record["value"], record["seed"])] = {
                     "rank": float(np.median([math.log2(row["r_eff"]) for row in rows])),
                     "gap": float(np.median([math.log2(min(row["fan_in"], row["fan_out"]) / row["r_eff"]) for row in rows])),
@@ -254,7 +300,11 @@ def report(path):
                 cells = [stats for (v, _), stats in per_run.items() if v == value]
                 fields = []
                 for key in ("rank", "gap", "rho", "logit"):
+                    if not cells:
+                        raise ValueError(f"{task} {method} {axis}: {window} has no rows for value {value}")
                     mean, sd = _mean_sd([cell[key] for cell in cells])
+                    if not (math.isfinite(mean) and math.isfinite(sd)):
+                        raise ValueError(f"{task} {method} {axis}: non-finite {window} {key} at value {value}")
                     fields.append(f"log2 {key} {mean:+.3f} +- {sd:.3f}")
                 print(f"    {axis} {value}: " + "; ".join(fields))
             seeds = sorted({seed for _, seed in per_run})
@@ -276,10 +326,10 @@ def report(path):
             for null_name in ("gaussian", "newton_schulz"):
                 medians = []
                 for value in values:
-                    shapes = [by_value[value] for by_value in fans.values() if value in by_value]
+                    shapes = null_shapes(selected, value)
                     ranks = []
-                    for fan_in, fan_out in shapes:
-                        generator = torch.Generator().manual_seed(value + fan_in + fan_out)
+                    for occurrence, (fan_in, fan_out) in enumerate(shapes):
+                        generator = torch.Generator().manual_seed(value + fan_in + fan_out + occurrence)
                         matrix = torch.randn(fan_out, fan_in, generator=generator, dtype=torch.float64)
                         if null_name == "newton_schulz":
                             matrix = orthogonalise(matrix)
@@ -315,8 +365,13 @@ def main(argv=None):
         report(args.out)
         return
     values = [int(value) for value in args.values.split(",")]
+    if len(set(values)) < 2 or any(value <= 0 for value in values):
+        raise ValueError("values must contain at least two distinct positive integers")
     seeds = [int(seed) for seed in args.seeds.split(",")]
     log_steps = default_log_steps(args.steps) if args.log_steps is None else [int(x) for x in args.log_steps.split(",")]
+    invalid = sorted(set(log_steps) - set(range(1, args.steps + 1)))
+    if invalid:
+        raise ValueError(f"log steps must be in 1..{args.steps}, got {invalid}")
     lrs = parse_lrs(args.lr)
     existing = {cell_key(record) for record in load(args.out)}
     for method in args.methods.split(","):

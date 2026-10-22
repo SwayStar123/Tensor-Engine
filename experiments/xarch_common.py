@@ -295,11 +295,7 @@ class Arm:
 
 
 class SpectralSphereOptimizer(EngineOptimizer):
-    """Counterfactual used by validation experiments.
-
-    A normalized matrix-sphere direction has operator norm ``radius / sqrt(min_fan)``
-    rather than Frobenius norm ``radius``. Other groups use the shipped implementation.
-    """
+    """Normalize matrix-sphere directions to radius / sqrt(min_fan) operator norm."""
 
     def _direction(self, group, state, gradient):
         if not (group["sphere"] and group["step"] == "normalized"):

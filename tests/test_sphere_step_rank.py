@@ -1,4 +1,6 @@
 import json
+import math
+import warnings
 
 import pytest
 import torch
@@ -11,9 +13,18 @@ from tensor_engine.torch_optim import EngineOptimizer
 
 
 class TinyData:
+    def __init__(self):
+        self.devices = []
+
+    @staticmethod
+    def _generator(generator):
+        return torch.Generator().manual_seed(generator.initial_seed())
+
     def batch(self, generator, n, augment=True):
-        x = torch.randn(n, 3, generator=generator)
-        return (x,), torch.zeros(n, dtype=torch.long)
+        x = torch.randn(n, 3, generator=self._generator(generator)).to(X.DEVICE)
+        target = torch.zeros(n, dtype=torch.long, device=X.DEVICE)
+        self.devices.append((x.device, target.device))
+        return (x,), target
 
     def eval_batches(self, split, size=1000):
         yield self.batch(torch.Generator().manual_seed(91 if split == "val" else 92), 8)
@@ -81,11 +92,80 @@ def test_rho_uses_the_training_steps_own_batch():
     assert measurement.records[0]["rho"] == pytest.approx(expected)
 
 
+def test_callback_rejects_unknown_phase_and_out_of_range_steps():
+    model = nn.Sequential(nn.Linear(3, 3, bias=False))
+    measurement = S.StepMeasurement(model, torch.optim.SGD(model.parameters(), lr=0.1),
+                                    (torch.ones(1, 3),), [1])
+    with pytest.raises(ValueError, match="unknown measurement phase"):
+        measurement("finish", 1, None, None)
+    measurement.close()
+    with pytest.raises(ValueError, match="1..2"):
+        S.measure("vit", "sp", "width", 2, 2, 1, 0, 2, 0.1, [0], data_obj=TinyData())
+
+
+def test_measure_closes_hooks_and_records_divergence(monkeypatch):
+    tiny = X.Task("vit", lambda width, depth: nn.Sequential(nn.Linear(3, width, bias=False)), (2,),
+                  lambda model: (torch.randn(2, 3),), {"input": "BF"}, {}, "tiny", batch_size=2,
+                  width=2, depth=1, check=False)
+    monkeypatch.setitem(S.TASKS, "vit", tiny)
+    closed = []
+    original = S.StepMeasurement
+
+    class TrackedMeasurement(original):
+        def close(self):
+            super().close()
+            closed.append(True)
+
+    def divergent_run(*args, step_callback, **kwargs):
+        model = nn.Sequential(nn.Linear(3, 2, bias=False)).to(X.DEVICE)
+        arm = type("Arm", (), {"model": model, "opt": torch.optim.SGD(model.parameters(), lr=0.1)})()
+        step_callback("start", 0, arm, None)
+        return {"diverged": 0}
+
+    monkeypatch.setattr(S, "StepMeasurement", TrackedMeasurement)
+    monkeypatch.setattr(S, "run", divergent_run)
+    record = S.measure("vit", "sp", "width", 2, 2, 1, 0, 2, 0.1, [1], data_obj=TinyData())
+    assert record["diverged"] == 0
+    assert record["train_loss"] is None
+    assert closed == [True]
+
+
+def test_hidden_families_require_both_fans_to_scale_with_width():
+    runs = []
+    for width in (4, 8):
+        rows = [
+            {"parameter": "hidden", "fan_in": width // 2, "fan_out": 2 * width},
+            {"parameter": "input", "fan_in": 3, "fan_out": width},
+            {"parameter": "readout", "fan_in": width, "fan_out": 2},
+        ]
+        runs.append({"value": width, "width": width, "measurements": rows})
+    assert S.hidden_families(runs) == {"hidden"}
+    selected = [(record, row) for record in runs for row in record["measurements"]
+                if row["parameter"] in S.hidden_families(runs)]
+    assert S.null_shapes(selected, 4) == [(2, 8)]
+    assert S.null_shapes(selected, 8) == [(4, 16)]
+
+
+def test_hidden_families_report_old_depth_records_and_reject_inconsistent_fans():
+    runs = [
+        {"value": depth, "width": 8, "measurements": [
+            {"parameter": "block.weight", "fan_in": 4, "fan_out": 16},
+        ]}
+        for depth in (2, 4)
+    ]
+    assert S.hidden_families(runs) == {"block.weight"}
+    runs[1]["measurements"].append({"parameter": "block.weight", "fan_in": 8, "fan_out": 16})
+    with pytest.raises(ValueError, match="block.weight.*inconsistent"):
+        S.hidden_families(runs)
+
+
 def test_cli_smoke_writes_and_reports_two_widths(tmp_path, monkeypatch, capsys):
     original = X.TASKS["vit"]
     tiny = X.Task(
         "vit",
-        lambda width, depth: nn.Sequential(nn.Linear(3, width), nn.Tanh(), nn.Linear(width, 2)),
+        lambda width, depth: nn.Sequential(
+            nn.Linear(3, width), nn.Tanh(), nn.Linear(width, width), nn.Tanh(), nn.Linear(width, 2)
+        ),
         (2, 4),
         lambda model: (torch.randn(2, 3),),
         {"input": "BF"},
@@ -98,17 +178,42 @@ def test_cli_smoke_writes_and_reports_two_widths(tmp_path, monkeypatch, capsys):
     )
     monkeypatch.setitem(X.TASKS, "vit", tiny)
     monkeypatch.setitem(S.TASKS, "vit", tiny)
-    monkeypatch.setattr(S, "dataset", lambda name: TinyData())
+    tiny_data = TinyData()
+    monkeypatch.setattr(S, "dataset", lambda name: tiny_data)
+    model_devices = []
+    original_make_arm = X.make_arm
+
+    def tracked_make_arm(*args, **kwargs):
+        arm = original_make_arm(*args, **kwargs)
+        model_devices.append(next(arm.model.parameters()).device)
+        return arm
+
+    monkeypatch.setattr(X, "make_arm", tracked_make_arm)
     output = tmp_path / "rank.jsonl"
-    S.main([
-        "--task", "vit", "--method", "sp", "--values", "2,4", "--depth", "1",
-        "--steps", "3", "--seeds", "0", "--log-steps", "1,3", "--batch-size", "4",
-        "--out", str(output),
-    ])
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", RuntimeWarning)
+        S.main([
+            "--task", "vit", "--method", "sp", "--values", "2,4", "--depth", "1",
+            "--steps", "3", "--seeds", "0", "--log-steps", "1,3", "--batch-size", "4",
+            "--out", str(output),
+        ])
     records = [json.loads(line) for line in output.read_text().splitlines()]
     assert [record["value"] for record in records] == [2, 4]
     assert all({row["step"] for row in record["measurements"]} == {1, 3} for record in records)
-    S.main(["--report", "--out", str(output)])
-    assert "vit sp width" in capsys.readouterr().out
+    assert all(device == torch.device(X.DEVICE) for pair in tiny_data.devices for device in pair)
+    assert set(model_devices) == {device for pair in tiny_data.devices for device in pair}
+    assert S.hidden_families(records) == {"2.weight"}
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", RuntimeWarning)
+        S.main(["--report", "--out", str(output)])
+    report = capsys.readouterr().out
+    assert "hidden families: 2.weight" in report
+    assert "rank slope" in report and "rho slope" in report
+    assert "nan" not in report.lower()
+    for line in report.splitlines():
+        if "slope" in line or "log2 rank" in line:
+            assert all(math.isfinite(float(token)) for token in line.replace("[", " ").replace("]", " ")
+                       .replace(",", " ").split() if token.replace("+", "").replace("-", "", 1)
+                       .replace(".", "", 1).isdigit())
     monkeypatch.setitem(X.TASKS, "vit", original)
 
