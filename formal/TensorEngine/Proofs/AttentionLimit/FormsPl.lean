@@ -20,8 +20,6 @@ section Calc
 
 lemma plF_const (G : LF S d T) : PlF fun _ : Tag S d T → ℝ => G := fun a => plT_const _
 
-lemma plF_zero : PlF fun _ : Tag S d T → ℝ => (0 : LF S d T) := fun a => plT_const 0
-
 lemma plF_bs (b : Tag S d T) : PlF fun _ : Tag S d T → ℝ => bs b := plF_const _
 
 lemma PlF.add {F G : (Tag S d T → ℝ) → LF S d T} (hF : PlF F) (hG : PlF G) : PlF fun w => F w + G w :=

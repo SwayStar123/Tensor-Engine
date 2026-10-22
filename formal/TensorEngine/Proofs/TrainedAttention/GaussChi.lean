@@ -58,13 +58,6 @@ theorem mgf_sq_half {μ : Measure Ω} [IsProbabilityMeasure μ] {Z : Ω → ℝ}
   rw [e]
   exact h.trans integral_exp_neg_half_sq
 
-theorem integrable_exp_sq_half {μ : Measure Ω} [IsProbabilityMeasure μ] {Z : Ω → ℝ} (hZ : HasLaw Z (gaussianReal 0 1) μ) :
-    Integrable (fun ω => Real.exp (-(1/2 : ℝ) * Z ω ^ 2)) μ := by
-  have h := integrable_exp_neg_half_sq
-  rw [← hZ.map_eq] at h
-  exact (integrable_map_measure (by fun_prop) hZ.aemeasurable).1 h
-
-/-- **Chi-square lower tail**: for n independent standard Gaussians, P(Σ Z_i² ≤ n/2) ≤ (e^(1/4)/√2)^n. -/
 theorem chi_lower {μ : Measure Ω} [IsProbabilityMeasure μ] {n : ℕ} {Z : Fin n → Ω → ℝ}
     (hind : iIndepFun Z μ) (hmeas : ∀ i, Measurable (Z i)) (hlaw : ∀ i, HasLaw (Z i) (gaussianReal 0 1) μ) :
     μ.real {ω | ∑ i, Z i ω ^ 2 ≤ (n : ℝ) / 2} ≤ (Real.exp (1/4) / Real.sqrt 2) ^ n := by
