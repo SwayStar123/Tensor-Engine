@@ -3,6 +3,19 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-22 — Structural zeros do not resolve the pretrained lazy LoRA arm
+
+The earlier completion claim was incorrect: the focused pretrained upstream-first probe still reports the unembed
+delta at order 0 rather than r^-1/2. Its input is structurally dependent, so the Z-dot remains; propagated uncertainty
+or adaptive particles are still needed.
+
+## 2026-10-22 — Repeated pre-transpose inputs have exactly zero Z-dot
+
+If a matrix input was first used before the transpose family existed, it is independent of that family's Gaussian
+leaves. Repeating the input therefore has zero derivative and no Z-dot, rather than an order-zero Monte Carlo residue.
+The LoRA stack consequently resolves the predicted r^-1/2 unembed effect; changed inputs retain Z-dot, with per-term
+standard errors exposed on the limit trace.
+
 ## 2026-10-16 — mHC Sinkhorn reads are unknown under the copy-deviation rules
 
 With the mixing contracting the streams' deviation, the mixing-logit gate and bias carry no depth exponent, so the

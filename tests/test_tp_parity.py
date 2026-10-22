@@ -160,6 +160,54 @@ def test_gaussian_matrix_gram_residue_stays_at_the_order_of_the_vector_it_acts_o
     assert ratio == pytest.approx(1.0, abs=6 / n ** 0.5)
 
 
+def test_a_repeated_pre_transpose_input_has_no_zdot_but_a_changed_input_keeps_it():
+    """Only structurally independent repeated inputs omit Z-dot."""
+    from tensor_engine.tp.gaussian import GaussianMatrix
+    n = 64
+    gen = torch.Generator().manual_seed(7)
+    matrix = GaussianMatrix("W", n, n, 1.0, gen)
+    x = particles(n, 8)
+    y, y_parity = matrix.apply(x, {})
+    matrix.apply_t(y, y_parity)
+    for seed in range(12):
+        matrix.apply(particles(n, seed + 20), {})
+    original = matrix._zdot
+    matrix._zdot = lambda *args: (_ for _ in ()).throw(AssertionError("independent input reached Z-dot"))
+    repeated = matrix.parts(x.clone(), {}, dependencies=frozenset())
+    assert len(repeated) == 1
+    called = False
+
+    def sentinel(*args):
+        nonlocal called
+        called = True
+        return torch.ones_like(x), {}
+
+    matrix._zdot = sentinel
+    kept = matrix.parts(x.clone(), {}, dependencies={matrix.family(True)})
+    matrix._zdot = original
+    assert called
+    assert len(kept) == 2
+
+
+def test_zdot_raw_moment_sems_match_repeated_monte_carlo_variation():
+    from tensor_engine.tp.gaussian import GaussianMatrix
+    estimates, errors = [], []
+    for seed in range(48):
+        gen = torch.Generator().manual_seed(seed)
+        matrix = GaussianMatrix("W", 512, 512, 1.0, gen)
+        x0 = torch.randn(512, 1, generator=gen, dtype=torch.float64)
+        y = torch.randn(512, 1, generator=gen, dtype=torch.float64)
+        leaf, parity = matrix.apply_t(y, {})
+        matrix.parts(x0 + 0.01 * leaf, parity, dependencies={matrix.family(True)})
+        record = matrix.zdot_raw_moment_standard_errors[-1]
+        assert (record.direction, record.application) == ("forward", 0)
+        estimates.append(float(record.estimates[0, 0]))
+        errors.append(float(record.standard_errors[0, 0]))
+    empirical = torch.tensor(estimates).std()
+    reported = torch.tensor(errors).square().mean().sqrt()
+    assert float(empirical / reported) == pytest.approx(1.0, abs=0.3)
+
+
 def test_an_input_against_itself_is_never_a_null_sum():
     """An update's inner product of an input with the factor it was built from is a sum of squares, positive whatever its
     standard error says; with 30 particles no entry can be resolved at the derived threshold (the statistic is at most

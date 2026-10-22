@@ -33,17 +33,29 @@ the vectors applied at once (batch x positions).
 """
 from __future__ import annotations
 
+from dataclasses import dataclass
+
 import torch
 
 from .series import odd_product, par_merge, par_mul, source, without_own, zdot_parity
 
 PINV_RTOL = 1e-9
-REPEATS = 8          # earlier applies of a family checked for an exactly repeated input (the same Gaussian part)
 
 
-def sqrt_psd(g: torch.Tensor) -> torch.Tensor:
+@dataclass(frozen=True)
+class RawMomentSEM:
+    """Pre-whitening cross-product means and their Monte Carlo standard errors."""
+
+    direction: str
+    application: int
+    regression_terms: torch.Tensor
+    estimates: torch.Tensor
+    standard_errors: torch.Tensor
+
+
+def sqrt_psd(g: torch.Tensor, tol: float = 0.0) -> torch.Tensor:
     w, v = torch.linalg.eigh((g + g.T) / 2)
-    return (v * w.clamp_min(0).sqrt()) @ v.T
+    return (v * torch.where(w > tol, w.sqrt(), torch.zeros_like(w))) @ v.T
 
 
 class _Growing:
@@ -155,7 +167,7 @@ class _Family:
     count of controls (basis directions recorded before the other family's first product), the regression basis of its
     Z-dot (controls, then the other family's leaves) with ``fed`` the matching combinations of the other family's inputs
     (zero for controls), ``pair_of`` per regression column the index of its (input parity, leaf parity) in ``pairs`` (-1:
-    a control), and the recent inputs (exact repeats)."""
+    a control)."""
 
     def __init__(self, n_in: int, n_out: int, dtype, along=None):
         self.along = along
@@ -168,7 +180,7 @@ class _Family:
         self.pairs: list[tuple] = []
         self.pair_of = torch.zeros(0, dtype=torch.long)
         self.included = 0                           # other family's blocks in the regression basis
-        self.recent: list[tuple] = []               # (input, parity, leaf)
+        self.inputs: list[tuple] = []               # sampled identities used only to share the conditional Z-hat
         self.count = 0
 
     def __bool__(self) -> bool:
@@ -191,6 +203,7 @@ class GaussianMatrix:
         under a source that varies along them. Default: every source does."""
         self.source, self.c_in, self.c_out, self.rho = source, c_in, c_out, rho
         self.gen, self.dtype, self.tol = gen, dtype, tol
+        self.zdot_raw_moment_standard_errors: list[RawMomentSEM] = []
         along_in, along_out = along or (None, None)
         self.fwd, self.bwd = _Family(c_in, c_out, dtype, along_in), _Family(c_out, c_in, dtype, along_out)
 
@@ -209,17 +222,26 @@ class GaussianMatrix:
         """W-hat^T y for y (c_out, m)."""
         return _total(self.parts(y, parity, transpose=True))
 
-    def parts(self, x: torch.Tensor, parity: dict, transpose: bool = False) -> list[tuple[torch.Tensor, dict]]:
+    def family(self, transpose: bool) -> tuple[str, bool]:
+        return self.source, transpose
+
+    def parts(self, x: torch.Tensor, parity: dict, transpose: bool = False,
+              dependencies=None) -> list[tuple[torch.Tensor, dict]]:
         """W-hat x (W-hat^T x) as its parts (array, parity): the Gaussian part Z-hat, a leaf of W's family with the leaf
         parity, and the Z-dot part, if any, with its own. They are kept apart (`series.Term`) because Z-hat is a fresh
         Gaussian per output coordinate: a sum of it over the output's particles is a zero-mean (CLT) sum, which merged
         with the Z-dot part (a combination of the fed vectors, which can be the same at every particle, e.g. the copies
         of an `expand`) the parity could not tell and a null test would have to."""
         if transpose:
-            return self._apply(x, parity, self.bwd, self.fwd, var=self.rho, s2=self.rho, n_out=self.c_in)
-        return self._apply(x, parity, self.fwd, self.bwd, var=1.0, s2=1.0, n_out=self.c_out)
+            return self._apply(x, parity, self.bwd, self.fwd, var=self.rho, s2=self.rho, n_out=self.c_in,
+                               independent=dependencies is not None and self.family(False) not in dependencies,
+                               direction="transpose")
+        return self._apply(x, parity, self.fwd, self.bwd, var=1.0, s2=1.0, n_out=self.c_out,
+                           independent=dependencies is not None and self.family(True) not in dependencies,
+                           direction="forward")
 
-    def _apply(self, x, parity, same: _Family, other: _Family, var: float, s2: float, n_out: int):
+    def _apply(self, x, parity, same: _Family, other: _Family, var: float, s2: float, n_out: int,
+               independent: bool, direction: str):
         """W-hat x with every column of x scaled to unit RMS first (W-hat acts linearly on each column, and the Gaussian
         conditioning is invariant to a consistent rescaling of the vectors it sees: a Z-dot term y c has y and c scaling
         inversely), the result scaled back. Orders of a series differ by many powers of ten in coefficient at low orders
@@ -227,29 +249,32 @@ class GaussianMatrix:
         matrices of the conditioning ill-conditioned."""
         scale = x.pow(2).mean(0).sqrt()
         scale = torch.where(scale > 0, scale, torch.ones_like(scale))
-        return [(z * scale, par) for z, par in self._apply_unit(x / scale, parity, same, other, var, s2, n_out)]
+        return [(z * scale, par) for z, par in
+                self._apply_unit(x / scale, parity, same, other, var, s2, n_out, independent, direction)]
 
-    def _apply_unit(self, x, parity, same: _Family, other: _Family, var: float, s2: float, n_out: int):
+    def _apply_unit(self, x, parity, same: _Family, other: _Family, var: float, s2: float, n_out: int,
+                    independent: bool, direction: str):
         m = x.shape[1]
         # the exact flips of x's sources flip W-hat x too; their own-values flips (key~) do not: W-hat x is a leaf of
         # W's Gaussian family, whose law depends on its inputs only through deterministic Gram entries (provenance.source)
         leaf_par = par_mul(without_own(parity), source(self.source))
         noise = torch.randn(n_out, m, generator=self.gen, dtype=self.dtype)
-        repeat = next((leaf for prev, pp, leaf in same.recent
-                       if prev.shape == x.shape and pp == parity and torch.equal(prev, x)), None)
         basis = same.basis
-        if repeat is not None:            # the same vector again: the same Gaussian part, exactly
-            z_hat = repeat
-        else:
+        repeated = next((leaf for previous, previous_parity, leaf in same.inputs
+                         if previous.shape == x.shape and previous_parity == parity and torch.equal(previous, x)), None)
+        if repeated is None:
             a = basis.whiten(basis.gram_with(x, parity))
             residual = x.T @ x / x.shape[0] - a.T @ a
             z_hat = same.leaves.value @ basis.coefficients(a) + noise @ sqrt_psd(var * residual)
+        else:
+            z_hat = repeated
         out = [(z_hat, leaf_par)]
-        if other:
-            zdot, zdot_par = self._zdot(x, parity, same, other)
+        if other and not (independent and repeated is not None):
+            zdot, zdot_par = self._zdot(x, parity, same, other, direction, same.count)
             if zdot is not None:
                 out.append((s2 * zdot, zdot_par))
-        if repeat is not None:
+        if repeated is not None:
+            same.count += 1
             return out
         start = basis.size
         added = basis.extend(x, parity, a, residual, self.tol)
@@ -259,10 +284,10 @@ class GaussianMatrix:
         if not other:
             same.controls = basis.size
         same.count += 1
-        same.recent = (same.recent + [(x, dict(parity), z_hat)])[-REPEATS:]
+        same.inputs.append((x, dict(parity), z_hat))
         return out
 
-    def _zdot(self, x, parity, same: _Family, other: _Family):
+    def _zdot(self, x, parity, same: _Family, other: _Family, direction: str, application: int):
         """sum_y y E[dx / dZ-hat^{W^T y}] over the other family's inputs y (the regression of x on their Gaussian parts,
         with this family's controls), and its parity; (None, None) where it is zero."""
         reg = self._regression(same, other)
@@ -270,7 +295,14 @@ class GaussianMatrix:
         if not bool(live.any()):
             return None, None
         g = reg.cols.value.T @ x / x.shape[0]
-        g[reg.odd(parity)] = 0                      # the other family's leaves of odd product with x (controls: never)
+        odd = reg.odd(parity)
+        g[odd] = 0                                 # the other family's leaves of odd product with x (controls: never)
+        sampled = live & ~odd
+        if bool(sampled.any()):
+            products = reg.cols.value[:, sampled, None] * x[:, None, :]
+            self.zdot_raw_moment_standard_errors.append(RawMomentSEM(
+                direction, application, sampled.nonzero().flatten(), g[sampled].clone(),
+                products.var(0, unbiased=True).sqrt() / x.shape[0] ** 0.5))
         if not bool(torch.any(g[live] != 0)):
             return None, None
         c = reg.coefficients(reg.whiten(g))

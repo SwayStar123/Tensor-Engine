@@ -95,7 +95,8 @@ def mark_init(value: Series, init: Series | None) -> None:
     for e, t in list(value.terms.items()):
         t0 = init.terms.get(e)
         if t0 is not None and t0.coef.shape == t.coef.shape and not t.comps and not torch.equal(t0.coef, t.coef):
-            value.terms[e] = Term.of([(t0.coef, t0.parity), (t.coef - t0.coef, t.parity)])
+            value.terms[e] = Term.of([(t0.coef, t0.parity), (t.coef - t0.coef, t.parity)],
+                                     t0.dependencies | t.dependencies)
 
 
 def symmetry(fn, shape: tuple, dtype) -> tuple[int | None, bool]:
@@ -128,6 +129,7 @@ class Trace:
     resolution: Resolution | None = None           # the run's null tests of law-of-large-numbers sums (`nulltest`)
     crossover: float | None = None                 # smallest reported impractical crossover; norm radial terms remain retained
     fill: float = 0.0                              # the largest `GaussianMatrix.fill` of the run
+    zdot_raw_moment_standard_errors: dict = field(default_factory=dict)  # pre-whitening cross-product mean SEMs
 
 
 class GrownMatrix:
@@ -162,8 +164,9 @@ class GrownMatrix:
         out = Series()
         if self.gauss is not None:
             for e, t in x.terms.items():
-                out.add_parts(e + self.scale.exp, [(z * self.scale.coef, par)
-                                                   for z, par in self.gauss.parts(t.coef, t.parity, transpose)])
+                parts = self.gauss.parts(t.coef, t.parity, transpose, t.dependencies)
+                out.add_parts(e + self.scale.exp, [(z * self.scale.coef, par) for z, par in parts],
+                              t.dependencies | {self.gauss.family(transpose)})
         for u in self.updates:
             out = out + u.apply(x, transpose)
         return out.prune()
@@ -671,4 +674,7 @@ class LimitModel:
         matrices = [m for p in self.params.values()
                     for m in (p.members if isinstance(p, GroupedMatrix) else [p]) if isinstance(m, GrownMatrix)]
         trace.fill = max((m.gauss.fill for m in matrices if m.gauss is not None), default=0.0)
+        trace.zdot_raw_moment_standard_errors = {
+            m.key: m.gauss.zdot_raw_moment_standard_errors for m in matrices
+            if m.gauss is not None and m.gauss.zdot_raw_moment_standard_errors}
         return trace
