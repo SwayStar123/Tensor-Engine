@@ -3,6 +3,33 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-23 — mHC first-step copy deviations and residual-gate transient orders
+
+In the zero-epsilon two-step hyper-residual TP fixture the reported copy deviations agree with the engine at the steady
+step, and at step 1 except `xh` (TP n^-1/2, engine n^0). `W_res`, `S_res`, `B` are n^0 from step 1. An earlier
+reading (n^-1/2 deviations; gate gradient exactly zero at step 0) was an artifact of the TP backward window of r^-1/2,
+removed by 71700a43 (reverse mode keeps the forward window; restored after a merge by 1f56aeb1). The residual gate's
+gradient is now n^-3/2 at gradient step 0 against the engine's n^-1/2 at onset step 1, and n^-1 at step 1 against n^0
+(onset step 2). Finite width (widths 16..1024, 6-8 seeds, layer 1): the gate gradient falls like r^-1.7 at step 0
+(TP's side) and r^-0.6 at step 1; the step-1 `W_res` deviation plateaus (slope 0.00), supporting n^0. The finite `xh`
+deviation is r^-0.5 at steps 0, 1 and 2, so TP's step-1 order is reproduced but the n^0 at step 2 is not at these
+widths. The gate-gradient transient and `xh` orders remain open.
+## 2026-10-22 — Product-onset coefficient is conditional
+
+For a verified scalar product saddle, the supplied constant Jacobian gives `ln(λ)` and leading crossing coefficient
+`d / ln(λ)`; amplitude and threshold leave an unknown O(1) intercept. The noisy rank test calibrates only the detector.
+
+## 2026-10-22 — Smooth-map series use exact jets within an explicit budget
+
+Circular interpolation aliased omitted nonpolynomial coefficients into the retained window, so it and its
+fallback were removed. Smooth maps now use exact Taylor jets through degree 12 at a cost exponential in the degree;
+denser maps reject with the operation, degree, gap, window, budget degree and number of corrections.
+
+## 2026-10-22 — A depth supremum is not a uniform lower coefficient
+
+For conditionally orthogonal gradient branches of unequal depth order, the uniform lower mean-square coefficient keeps
+only the dominant branch. The depth-one lift of a decaying branch is an upper bound, not an exact lower coefficient.
+
 ## 2026-10-22 — Norm epsilon is exact; frontier fill remains diagnostic
 
 For fixed-output norms, every epsilon radial term is retained at the order given by its series exponents, independent
@@ -70,6 +97,7 @@ $\sigma^{-1}(1-\beta)^{-1/2}$ and integrated covariance proportional to $(1-\bet
 this proves the conjectured mean-response exponent for $0\leq\kappa<1$. The $\kappa=1$ response is instead an order-one
 nonlinear Gaussian CDF expression. RMS and matrix maps still need uniform denominator or spectral control, so this
 instance does not justify inferring a response law from homogeneity.
+
 ## 2026-10-22 — Same-estimator calibration leaves the Muon router contrast unresolved
 
 The calibration uses 512 independent ensembles per measurement: one shuffled numerator divided by an

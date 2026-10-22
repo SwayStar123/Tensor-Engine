@@ -28,8 +28,10 @@ of a coordinate where it is known, and the claims and assumptions it rests on):
   (`rms_norm_output_lower`: x / (x + eps) increases);
 * stream / residual at init: at least the stream's first term (orthogonal branches, `residual_forward`): a lower bound;
   and at most the start plus the depth sum of the branches (E out^2 = start + a^2 sum_l E b_l^2 over L = blocks N^depth blocks,
-  a the derived factor): a term smaller than the start's in the limit vanishes (`_stream_upper_bounds`; none gives no bound
-  where the stream grows);
+  a the derived factor): every depth-decaying term is retained at its supremum over N >= 1 (`_stream_upper_bounds`).
+  `prenorm_init_depth` proves the analogous infinite-width pre-norm recursion is uniform for alpha >= 1/2; this general
+  graph reading remains the stated branch-orthogonality model. `prenorm_transformer_trained_alpha_one` in TrainedStack
+  bounds an executed fixed-head trained transformer, but does not prove these init moments or backward non-cancellation;
 * norm over a FIXED number d of coordinates (qk-norm over head_dim): E[ms / (ms + eps)] >= (1 - delta)(1 - sqrt(2 d t / (pi v))),
   t = eps (1 - delta) / delta (`fixed_norm_output_lower`, proved in Lean), a lower bound only (no law, no E|.|);
 * attend: ms >= ms(v) / K over K keys (`attend_noise_lower` with `softmax_spread_lower`; assumption
@@ -37,11 +39,15 @@ of a coordinate where it is known, and the claims and assumptions it rests on):
 * loss gradient at vanishing logits (logit scale -> 0, assumption `vanishing_logits`: p -> uniform): p - onehot
   over V classes: ms = (V - 1) / V^2, E|.| = 2 (V - 1) / V^2 (`cross_entropy_uniform_gradient`);
 * linear backward W^T delta: Gaussian, ms = s^2 N^(2 sigma) fan_out ms(delta) (`linear_backward_random`, assumption
-  `gradient_independence`); relu backward: mask of a symmetric pre-activation, ms / 2, E|.| = sqrt(ms / pi);
+  `gradient_independence`), and records the fresh weight which conditionally centres it. This provenance is preserved
+  by backward maps linear in the gradient (activation/norm/reshape/residual); a sum is conditionally centred relative
+  to the other parts only when every non-anchor part has a recorded fresh weight absent from every other part;
+  relu backward: mask of a symmetric pre-activation, ms / 2, E|.| = sqrt(ms / pi);
   RMS norm backward over a growing dim: the Gaussian u / r, ms = ms(u) / (ms(x) + eps) between the input's bounds
   (`_norm_backward`: `rms_norm_backward`, the radial term is O(n^-1/2)); residual backward: the stream gets g, the branch
-  factor g; the gradient of a tensor read by several ops is the sum of the paths, and a path whose mean-square exponent is
-  strictly below the others' vanishes against them (`_combine_uses`; with nothing dominating, or an unread path, no reading);
+  factor g; the gradient of a tensor read by several ops is the sum of the paths. A path dominated only in depth is kept
+  via uniform reverse-triangle bounds and an explicit first valid depth L0 (`_combine_uses`); width-dominated paths still
+  vanish in the unchanged width limit (with nothing dominating, or an unread path, no reading);
   tanh / sigmoid / silu / gelu backward: ms(g) E phi'(z)^2 (`act_backward_lower` / `act_gelu_backward_lower` (1), a
   Gaussian-moment atom; for silu / gelu of any centred Gaussian the v-free brackets [1/8, 9/4], [1/4, 13/16]),
   E|.| >= E|g| E phi'^2 / sup|phi'| (sup 1, 1/4, 5/4, 5/4: `activation_derivative_sups`, proved).
@@ -105,8 +111,9 @@ from __future__ import annotations
 
 import math
 import re
+from collections import Counter
 from contextlib import contextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from fractions import Fraction
 from functools import lru_cache
 from pathlib import Path
@@ -569,9 +576,60 @@ def _dominated(a: Mono, b: Mono) -> bool:
     return a != b and all(a.get(ax) <= b.get(ax) for ax in axes)
 
 
-def _q_add(a: Q, b: Q) -> Q | None:
-    """a + b in the limit (nonnegative terms): the sum at equal exponents, the dominant term if one is, None if they are
-    not comparable."""
+def _depth_only_dominated(a: Mono, b: Mono) -> bool:
+    """Whether ``a < b`` only because its depth exponent is smaller."""
+    axes = (a.axes | b.axes) - {"depth"}
+    return all(a.get(axis) == b.get(axis) for axis in axes) and a.get("depth") < b.get("depth")
+
+
+def _at_depth_floor(q: Q, exponent: Mono, floor: int = 1) -> Q:
+    """Lift a depth-decaying quantity to its supremum for depth ratio ``N >= floor``."""
+    delta = exponent.get("depth") - q.x.get("depth")
+    assert delta >= 0 and all(q.x.get(a) == exponent.get(a) for a in (q.x.axes | exponent.axes) - {"depth"})
+    if floor == 1:
+        factor = Fraction(1)
+    elif delta.denominator == 1:
+        factor = Fraction(1, floor ** delta.numerator)
+    else:
+        lo, hi = 1, floor
+        while lo + 1 < hi:
+            mid = (lo + hi) // 2
+            if mid ** delta.denominator < floor:
+                lo = mid
+            else:
+                hi = mid
+        root = hi if hi ** delta.denominator == floor else lo
+        if root ** delta.denominator != floor:
+            raise ValueError(f"depth floor {floor} is not an exact {delta.denominator}-th power")
+        factor = Fraction(1, root ** delta.numerator)
+    return Q(mul(lit(factor), q.e), exponent)
+
+
+def _at_depth_power(q: Q, exponent: Mono, base: int, power: int) -> Q:
+    """Evaluate a depth factor at ``floor = base ** power`` without irrational arithmetic."""
+    delta = exponent.get("depth") - q.x.get("depth")
+    assert (power * delta).denominator == 1
+    factor = Fraction(1, base ** (power * delta).numerator)
+    return Q(mul(lit(factor), q.e), exponent)
+
+
+def _q_add_upper(a: Q, b: Q) -> Q | None:
+    """Uniform upper bound on a + b, lifting a depth-decaying term to its supremum."""
+    if a.x == b.x:
+        return Q(add(a.e, b.e), a.x)
+    if _depth_only_dominated(b.x, a.x):
+        return Q(add(a.e, _at_depth_floor(b, a.x).e), a.x)
+    if _depth_only_dominated(a.x, b.x):
+        return Q(add(_at_depth_floor(a, b.x).e, b.e), b.x)
+    if _dominated(b.x, a.x):
+        return a
+    if _dominated(a.x, b.x):
+        return b
+    return None
+
+
+def _q_add_lower(a: Q, b: Q) -> Q | None:
+    """Lower bound on an orthogonal sum, retaining only a dominant unequal-exponent term."""
     if a.x == b.x:
         return Q(add(a.e, b.e), a.x)
     if _dominated(b.x, a.x):
@@ -588,6 +646,8 @@ def q_sub(a: Q, b: Q) -> Q | None:
         # a (1 - b / a): the factors a and b share cancel inside b / a (interval arithmetic would not see them
         # cancel across a difference); equal to a - b wherever a != 0, which a certified positive result implies
         return Q(mul(a.e, sub(ONE_E, mul(b.e, inv(a.e)))), a.x)
+    if _depth_only_dominated(b.x, a.x):
+        return Q(sub(a.e, _at_depth_floor(b, a.x).e), a.x)
     if _dominated(b.x, a.x):
         return a
     return None
@@ -648,6 +708,10 @@ class Reading:
     assumptions: tuple[str, ...] = ()
     nz: "Q | None" = None          # upper bound on the limit fraction of nonzero coordinates (None: 1)
     abs_cites: tuple[str, ...] = ()
+    depth_min: int = 1             # uniform for every depth ratio N >= depth_min
+    depth_sides: tuple[Q, ...] = ()  # positive reverse-triangle obligations on the finite-depth domain
+    centred_in: frozenset[str] = frozenset()  # weights whose sole occurrence is the final backward multiplication
+    occurrences: tuple[str, ...] = ()         # parameter occurrences in forward Jacobians and backward values
 
     @property
     def nonzero(self) -> "Q":
@@ -671,6 +735,17 @@ def _abs_of(ms: Q, law: str) -> Q | None:
     if law == "half_gaussian":
         return Q(sqrt(mul(ms.e, inv(PI))), ms.x / 2)
     return None
+
+
+def _gradient_provenance(result: Reading, *sources: Reading, occurrences=()) -> Reading:
+    """Propagate every domain and dependency through a backward rule."""
+    result.depth_min = max((source.depth_min for source in sources), default=1)
+    result.depth_sides = sum((source.depth_sides for source in sources), ())
+    result.occurrences = sum((source.occurrences for source in sources), ()) + tuple(occurrences)
+    counts = Counter(result.occurrences)
+    candidates = set().union(*(source.centred_in for source in sources))
+    result.centred_in = frozenset(p for p in candidates if counts[p] == 1)
+    return result
 
 
 def _reading(ms: Q, ms_hi: Q | None, law: str, cites=(), assumptions=(), abs_: Q | None = None, exact=False,
@@ -831,7 +906,7 @@ def _forward(op: Op, xs: list, cfg: Config, non_gaussian_streams=frozenset(), st
         law = "gaussian" if x.law == "gaussian" and isinstance(b, Reading) and b.law == "gaussian" else "other"
         hi = None
         if x.ms_hi is not None and isinstance(b, Reading) and b.ms_hi is not None:
-            hi = _q_add(x.ms_hi, cfg.factor(op).sq() * b.ms_hi)          # E out^2 = E x^2 + a^2 E b^2 (orthogonal)
+            hi = _q_add_upper(x.ms_hi, cfg.factor(op).sq() * b.ms_hi)    # uniform supremum of the orthogonal sum
         return _reading(x.ms, hi, law, x.cites + ("residual_forward",), x.assumptions + ("gp_limit",))
     if k == "reshape":
         return xs[0]
@@ -926,8 +1001,8 @@ def forward_readings(cfg: Config) -> dict[str, Reading | Unavailable]:
 def _stream_upper_bounds(cfg: Config, readings) -> dict[str, Q]:
     """Upper bound of each stream's mean square, from the first pass (the branches' upper bounds do not read the stream's):
     E out^2 = start + a^2 sum over the L blocks of the branch moments (`residual_forward`, branches mean zero and
-    uncorrelated at init), the depth sum counted as L = blocks N^depth, a = the derived factor. A term whose exponent
-    is below the start's vanishes in the limit; none above it (a growing stream) gives no bound."""
+    uncorrelated at init), the depth sum counted as L = blocks N^depth, a = the derived factor. Depth-decaying terms
+    are lifted to their supremum over N >= 1; a growing term still gives no bound."""
     out: dict[str, Q] = {}
     for op in cfg.graph.ops:
         if op.kind != "stream":
@@ -944,7 +1019,7 @@ def _stream_upper_bounds(cfg: Config, readings) -> dict[str, Q]:
             if total is None or not isinstance(b, Reading) or b.ms_hi is None:
                 total = None
                 break
-            total = _q_add(total, count * cfg.factor(res).sq() * b.ms_hi)
+            total = _q_add_upper(total, count * cfg.factor(res).sq() * b.ms_hi)
         if total is not None:
             out[op.output.name] = total
     return out
@@ -982,24 +1057,34 @@ def _loss_gradient(t, fwd, cfg: Config):
                     abs_=vi * one_minus * C(2), exact=True)
 
 
-def _backward(op: Op, i: int, g: Reading, fwd, cfg: Config):
+def _backward(op: Op, i: int, g: Reading, fwd, cfg: Config, forward_occurrences=None):
+    forward_occurrences = forward_occurrences or {}
+    forward_dependencies = forward_occurrences.get(op.inputs[0].name, ())
     k, p = op.kind, op.param.name if op.param is not None else None
     if k == "linear":
         if op.attrs.get("transpose") or p not in cfg.d.params or cfg.d.params[p].sigma is None:
             return Unavailable(f"backward through {op.output.name}: shared, transposed or zero-init weight")
         gain = cfg.init(op).sq() * cfg.size(op.output.dims)
-        return _reading(gain * g.ms, None if g.ms_hi is None else gain * g.ms_hi, "gaussian",
-                        g.cites + ("linear_backward_random",), g.assumptions + ("gradient_independence",),
-                        exact=g.exact)
-    if k in ("bias", "reshape"):
+        result = _reading(gain * g.ms, None if g.ms_hi is None else gain * g.ms_hi, "gaussian",
+                          g.cites + ("linear_backward_random",), g.assumptions + ("gradient_independence",),
+                          exact=g.exact)
+        _gradient_provenance(result, g, occurrences=(p,))
+        uses = sum(other.param is op.param for other in cfg.graph.ops)
+        if uses == 1 and p not in cfg.graph.depth_tied and p not in g.occurrences:
+            result.centred_in |= {p}
+        return result
+    if k in ("bias", "reshape", "stream"):
         return g
     if k == "act" and op.attrs["fn"] == "relu":
         x = fwd[op.inputs[0].name]
         if isinstance(x, Unavailable) or x.law != "gaussian" or g.law != "gaussian":
             return Unavailable(f"relu backward at {op.output.name}: needs a Gaussian pre-activation and gradient")
         half = C(Fraction(1, 2))
-        return _reading(half * g.ms, None if g.ms_hi is None else half * g.ms_hi, "half_gaussian",
-                        g.cites + ("mlp_init_backward",), g.assumptions, exact=g.exact, nz=half * g.nonzero)
+        result = _gradient_provenance(
+            _reading(half * g.ms, None if g.ms_hi is None else half * g.ms_hi, "half_gaussian",
+                     g.cites + ("mlp_init_backward",), g.assumptions, exact=g.exact, nz=half * g.nonzero), g,
+            occurrences=forward_dependencies)
+        return result
     if k == "act" and op.attrs["fn"] in SUP_DERIVATIVE:
         fn, x = op.attrs["fn"], fwd[op.inputs[0].name]
         sup_cite = (SUP_PROVED[fn],)                                       # the claim proving sup|phi'|
@@ -1010,27 +1095,36 @@ def _backward(op: Op, i: int, g: Reading, fwd, cfg: Config):
             moment = Q(gauss(act_lower.MOMENTS[fn][1], x.ms.e))      # E phi'(z)^2
             ms = g.ms * moment                                       # (1) of the lower claim: exact under independence
             abs_ = None if g.abs is None else g.abs * moment * C(1 / SUP_DERIVATIVE[fn])   # E|phi'| >= E phi'^2 / sup
-            return Reading(ms, ms if g.exact else (None if g.ms_hi is None else g.ms_hi * moment), abs_, "other",
-                           g.cites + (lower_claim, "act_gaussian_brackets"),
-                           g.assumptions + ("gradient_independence",), g.nz,
-                           g.abs_cites + sup_cite if abs_ is not None else ())
+            result = _gradient_provenance(
+                Reading(ms, ms if g.exact else (None if g.ms_hi is None else g.ms_hi * moment), abs_, "other",
+                        g.cites + (lower_claim, "act_gaussian_brackets"),
+                        g.assumptions + ("gradient_independence",), g.nz,
+                        g.abs_cites + sup_cite if abs_ is not None else ()), g, occurrences=forward_dependencies)
+            return result
         if fn not in FLAT_DERIVATIVE:
             return Unavailable(f"{fn} backward at {op.output.name}: needs an exact Theta(1) Gaussian pre-activation")
         claim, lo, hi = FLAT_DERIVATIVE[fn]                  # lo <= E phi'(z)^2 <= hi at every variance
         abs_ = None if g.abs is None else g.abs * C(lo / SUP_DERIVATIVE[fn])
-        return Reading(g.ms.scale(lo), None if g.ms_hi is None else g.ms_hi.scale(hi), abs_, "other",
-                       g.cites + (claim, "act_gaussian_brackets"),
-                       g.assumptions + ("gradient_independence",), g.nz,
-                       g.abs_cites + sup_cite if abs_ is not None else ())
+        result = _gradient_provenance(
+            Reading(g.ms.scale(lo), None if g.ms_hi is None else g.ms_hi.scale(hi), abs_, "other",
+                    g.cites + (claim, "act_gaussian_brackets"),
+                    g.assumptions + ("gradient_independence",), g.nz,
+                    g.abs_cites + sup_cite if abs_ is not None else ()), g, occurrences=forward_dependencies)
+        return result
     if k == "norm":
-        return _norm_backward(op, g, fwd, cfg)
+        result = _norm_backward(op, g, fwd, cfg)
+        if isinstance(result, Reading):
+            extra = forward_dependencies + (() if op.param is None else (op.param.name,))
+            _gradient_provenance(result, result, occurrences=extra)
+        return result
     if k == "residual" and not op.attrs.get("normalized"):
         # the stream gets dy, the branch factor * dy (`residual_backward`, exact)
         scale = C(1) if i == 0 else cfg.factor(op)
         hi = None if g.ms_hi is None else scale.sq() * g.ms_hi
         abs_ = None if g.abs is None else scale * g.abs
-        return Reading(scale.sq() * g.ms, hi, abs_, g.law, g.cites + ("residual_backward",), g.assumptions, g.nz,
-                       g.abs_cites)
+        return _gradient_provenance(
+            Reading(scale.sq() * g.ms, hi, abs_, g.law, g.cites + ("residual_backward",), g.assumptions, g.nz,
+                    g.abs_cites), g)
     if k in ("attend", "softmax", "contract"):
         return Unavailable(f"backward through {op.output.name}: attention backward is not read: the attention weights are a "
                            "softmax of Theta(1) scores (not uniform), whose joint law with the values and the output "
@@ -1064,27 +1158,99 @@ def _norm_backward(op: Op, g: Reading, fwd, cfg: Config):
     ms = gain2 * g.ms * lo_denominator.inv()
     ms_hi = gain2 * g.ms_hi * hi_denominator.inv()
     cites, assumptions = _merge(g, x)
-    return Reading(ms, ms_hi, _abs_of(ms, "gaussian"), "gaussian",
-                   cites + ("rms_norm_backward", "rms_norm_backward_lower_init"),
-                   assumptions + ("gradient_independence", "gp_limit"), None)
+    return _gradient_provenance(
+        Reading(ms, ms_hi, _abs_of(ms, "gaussian"), "gaussian",
+                cites + ("rms_norm_backward", "rms_norm_backward_lower_init"),
+                assumptions + ("gradient_independence", "gp_limit"), None), g)
 
 
 def _combine_uses(name: str, parts: list) -> Reading | Unavailable:
     """The gradient of a tensor read by several ops: the sum of the contributions. Without a reading of the correlation
     between terms there is one case: a term whose mean square is of a strictly larger exponent than every other's UPPER
     bound dominates in the limit (ms(a + b) is within (sqrt ms(a) +- sqrt ms(b))^2 and E|a + b| >= E|a| - sqrt ms(b), so
-    the dominated terms vanish against it: a residual stream's gradient is the next block's, plus a branch path smaller by
-    the branch factor). Else no reading."""
+    depth-only dominated terms are retained at their supremum from an explicit L0, while width-only dominated terms vanish.
+    Else no reading."""
     n = len(parts)
     if n == 1:
         return parts[0]
     bad = [r for r in parts if isinstance(r, Unavailable)]
     if bad:
         return Unavailable(f"gradient of {name}: a sum over {n} uses (no reading): {bad[0].reason}")
-    for r in parts:
-        others = [o for o in parts if o is not r]
-        if all(o.ms_hi is not None and _dominated(o.ms_hi.x, r.ms.x) for o in others):
-            return r
+    # Each noise term must have a weight with exactly one occurrence in the entire conditioned sum.  Occurrences in
+    # forward Jacobians and duplicated upstream contributions count, as do repeated uses of a shared parameter.
+    for anchor_index, anchor in enumerate(parts):
+        others = parts[:anchor_index] + parts[anchor_index + 1:]
+        occurrences = Counter(p for part in parts for p in part.occurrences)
+        if not all(any(occurrences[p] == 1 for p in o.centred_in) for o in others):
+            continue
+        if any(o.ms_hi is None for o in parts):
+            continue
+        ms = anchor.ms
+        ms_hi = anchor.ms_hi
+        for other in others:
+            ms = _q_add_lower(ms, other.ms)
+            ms_hi = _q_add_upper(ms_hi, other.ms_hi)
+        if ms is None or ms_hi is None:
+            continue
+        cites, assumptions = _merge(*parts)
+        exact = all(o.exact for o in parts) and ms == ms_hi
+        result = Reading(ms, ms if exact else ms_hi, anchor.abs, anchor.law,
+                         cites + ("centred_sum_noncancel",),
+                         assumptions + ("conditional_weight_independence",), anchor.nz, anchor.abs_cites)
+        _gradient_provenance(result, *parts)
+        result.centred_in = frozenset()
+        return result
+    for anchor_index, r in enumerate(parts):
+        others = parts[:anchor_index] + parts[anchor_index + 1:]
+        if not all(o.ms_hi is not None and _dominated(o.ms_hi.x, r.ms.x) for o in others):
+            continue
+        depth_terms = [o for o in others if _depth_only_dominated(o.ms_hi.x, r.ms.x)]
+        if not depth_terms:
+            return _gradient_provenance(replace(r), *parts)
+        if r.ms_hi is None or r.abs is None:
+            continue
+        # Minkowski and the reverse triangle inequality are finite-depth statements. Find a depth at which their lower
+        # bracket is positive over the entire constants box; unlike the former limit rule this never drops a path.
+        def bracket_at(floor, base=None, power=None):
+            scaled = (_at_depth_floor(o.ms_hi, r.ms.x, floor) for o in depth_terms) if base is None else (
+                _at_depth_power(o.ms_hi, r.ms.x, base, power) for o in depth_terms)
+            errors = [term.sqrt() for term in scaled]
+            error = errors[0]
+            for term in errors[1:]:
+                error = Q(add(error.e, term.e), error.x)
+            side = Q(sub(r.ms.sqrt().e, error.e), r.ms.sqrt().x)
+            bound = interval(annotate(side.e, box_of(thetas(side.e))), box_of(thetas(side.e)))
+            return bound is not None and bound[0] > 0, errors, error, side
+
+        anchor_bound = interval(annotate(r.ms.sqrt().e, box_of(thetas(r.ms.e))), box_of(thetas(r.ms.e)))
+        error_bounds = [interval(annotate(_at_depth_floor(o.ms_hi, r.ms.x).sqrt().e,
+                                          box_of(thetas(o.ms_hi.e))), box_of(thetas(o.ms_hi.e)))
+                        for o in depth_terms]
+        if anchor_bound is None or anchor_bound[0] <= 0 or any(bound is None for bound in error_bounds):
+            return Unavailable(f"gradient of {name}: interval bounds do not prove a positive depth threshold")
+        gaps = [(r.ms.x.get("depth") - o.ms_hi.x.get("depth")) / 2 for o in depth_terms]
+        denominator = math.lcm(*(gap.denominator for gap in gaps))
+        base = 1
+        floor = 1
+        ok, errors, error, side = bracket_at(floor)
+        while not ok:
+            base *= 2
+            floor = base ** denominator
+            ok, errors, error, side = bracket_at(floor, base, denominator)
+        if ok:
+            upper_root = r.ms_hi.sqrt()
+            for term in errors:
+                upper_root = Q(add(upper_root.e, term.e), upper_root.x)
+            lower_abs = q_sub(r.abs, error)
+            if lower_abs is not None:
+                cites, assumptions = _merge(r, *depth_terms)
+                result = Reading(side.sq(), upper_root.sq(), lower_abs, r.law, cites, assumptions,
+                                 r.nz, r.abs_cites)
+                _gradient_provenance(result, *parts)
+                result.depth_min = max(result.depth_min, floor)
+                result.depth_sides += (side,)
+                return result
+        return Unavailable(f"gradient of {name}: interval bounds do not prove a positive depth threshold")
     return Unavailable(f"gradient of {name}: a sum over {n} uses, none dominating the others in the limit (no reading of "
                        "their correlation)")
 
@@ -1092,6 +1258,15 @@ def _combine_uses(name: str, parts: list) -> Reading | Unavailable:
 def backward_readings(cfg: Config, fwd) -> dict[str, Reading | Unavailable]:
     """Readings of the loss gradient of each tensor (one sample, one loss position, at init)."""
     graph = cfg.graph
+    forward_occurrences: dict[str, tuple[str, ...]] = {}
+    for tensor in graph.tensors.values():
+        if tensor.producer is None:
+            forward_occurrences[tensor.name] = ()
+    for op in graph.ops:
+        occurrences = sum((forward_occurrences[t.name] for t in op.inputs), ())
+        if op.param is not None:
+            occurrences += (op.param.name,)
+        forward_occurrences[op.output.name] = occurrences
     out: dict[str, Reading | Unavailable] = {t.name: _loss_gradient(t, fwd, cfg) for t in graph.loss_inputs}
     parts: dict[str, list] = {}
     for op in reversed(graph.ops):
@@ -1102,7 +1277,8 @@ def backward_readings(cfg: Config, fwd) -> dict[str, Reading | Unavailable]:
         g = out[op.output.name]
         for i, t in enumerate(op.inputs):
             if t.producer is not None:
-                parts.setdefault(t.name, []).append(g if isinstance(g, Unavailable) else _backward(op, i, g, fwd, cfg))
+                parts.setdefault(t.name, []).append(
+                    g if isinstance(g, Unavailable) else _backward(op, i, g, fwd, cfg, forward_occurrences))
     return out
 
 
@@ -1172,9 +1348,15 @@ def _pairing(eta: Q, fan: Q, k: Q, a_delta: Q, a_x: Q, nz: Q, eps: Q | None, b_d
     """Adam step 1 lower bound eta^2 fan^2 (k A_d A_x - nz eps)^2 / B_d and its bracket (None: eps dominates); nz
     bounds the fraction of nonzero gradient entries (adam_first_step_pairing: <G, U> >= ||G||_1 - nnz(G) eps)."""
     signal = k * a_delta * a_x
-    bracket = signal if eps is None else q_sub(signal, nz * eps)
+    damp = None if eps is None else nz * eps
+    bracket = signal if damp is None else q_sub(signal, damp)
     if bracket is None:
         return None, None
+    if damp is not None and signal.x == damp.x:
+        side = Q(sub(signal.e, damp.e), signal.x)
+        bound = interval(annotate(side.e, box_of(thetas(side.e))), box_of(thetas(side.e)))
+        if bound is None or bound[0] <= 0:
+            return None, side
     return eta.sq() * fan.sq() * bracket.sq() * b_delta.inv(), bracket
 
 
@@ -1206,6 +1388,10 @@ def _update_coefficient(op: Op, cfg: Config, fwd, bwd, optimizer, t: Target) -> 
     readings = [delta] + ([x] if x is not None else [])
     cites, assumptions = _merge(*readings)
     side = []
+    for reading in readings:
+        for depth_side in reading.depth_sides:
+            side.append(Entry(f"{t.target} side: depth reverse-triangle bracket > 0 for every depth ratio "
+                              f"N >= L0 = {reading.depth_min}", depth_side.e, side=True))
     if kind == "sgd" and op.kind in ("linear", "bias"):
         coef = eta.sq() * k.sq().sq() * delta.ms
         if x is not None:
@@ -1220,7 +1406,11 @@ def _update_coefficient(op: Op, cfg: Config, fwd, bwd, optimizer, t: Target) -> 
         nz = delta.nonzero * (C(1) if x is None else x.nonzero)
         coef, bracket = _pairing(eta, fan_in, k, delta.abs, a_x, nz, eps, delta.ms_hi)
         if coef is None:
-            t.reason = f"{p}: Adam's eps ({eps.x}) dominates the gradient entries: the step is not sign-like"
+            if bracket is not None:
+                bound = interval(annotate(bracket.e, box_of(thetas(bracket.e))), box_of(thetas(bracket.e)))
+                t.reason = f"{p}: Adam pairing bracket is not positive over the constants box ({bound})"
+            else:
+                t.reason = f"{p}: Adam's eps ({eps.x}) dominates the gradient entries: the step is not sign-like"
             return
         if eps is not None and bracket.x == eps.x:
             side.append(Entry(f"{t.target} side: k E|delta| E|x| - nz eps > 0 (Adam step 1 pairing bound valid)",
@@ -1334,6 +1524,11 @@ ASSUMPTION_TEXT = {
                            "a ~ N(0, v), w ~ N(0, tau^2) (orthant probability by polar coordinates; not proved in Lean)",
     "gp_limit": "the forward coordinates are Gaussian in the width limit (Gaussian-process / CLT reading)",
     "gradient_independence": "backward weights independent of the forward ones (exact at init)",
+    "conditional_weight_independence": "for each fresh contribution B and the accumulated other contributions A, "
+                                       "E[A B] = 0 and E|A+B| = E|A-B|, the hypotheses of `centred_sum_noncancel`; "
+                                       "under gradient_independence, sole-occurrence structural freshness makes "
+                                       "B = W^T g use a centred sign-symmetric Gaussian weight W absent from A and "
+                                       "g, so conditioning on (A, g) gives both identities",
     "vanishing_logits": "the logit scale tends to 0, so softmax tends to uniform and delta = p - onehot is deterministic",
     "one_sample_one_position": "one sample and one loss position: each weight's gradient is rank one",
     "value_independence": "values at different attended keys are uncorrelated at init",
