@@ -46,4 +46,13 @@ def gaussian_row_abs_sum_identity : Prop :=
     (∫ omega, ∑ r, |∑ k, c k * (s * Z r k omega)|) =
       n * Real.sqrt (2 / Real.pi) * s * Real.sqrt (∑ k, c k * c k)
 
+/-- Jensen's inequality for the squared positive part used after deterministic position pairing. Both the random variable and its squared positive part are integrable; mere first-moment integrability would not make the right-hand expectation finite.
+    Used by: first-step coefficient of a linear op whose gradient sums over K positions, tested at its own inputs averaged over positions; not routed into coefficient certificates in this round. -/
+def positive_part_square_jensen_identity : Prop :=
+  ∀ {Omega : Type} [MeasureSpace Omega] [IsProbabilityMeasure (volume : Measure Omega)]
+    (Y : Omega → ℝ) (C : ℝ), Integrable Y →
+    Integrable (fun omega ↦ (max 0 (Y omega - C)) ^ 2) →
+    (max 0 ((∫ omega, Y omega) - C)) ^ 2 ≤
+      ∫ omega, (max 0 (Y omega - C)) ^ 2
+
 end TensorEngine

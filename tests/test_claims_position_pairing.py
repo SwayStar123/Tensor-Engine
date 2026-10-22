@@ -10,6 +10,7 @@ from tensor_engine.claims import (
     GAUSSIAN_ROW_ABS_SUM,
     POSITION_BLOCK_PAIRING,
     POSITION_BLOCK_PAIRING_NNZ,
+    POSITIVE_PART_SQUARE_JENSEN,
 )
 from tensor_engine.torch_precond import chain_direction
 
@@ -35,6 +36,17 @@ def test_position_pairing_claims_name_the_engine_reading_and_have_proofs():
     assert "theorem adam_gain_on_large_sum_identity_holds" in proof
     assert "Euclidean norm" in GAUSSIAN_ROW_ABS_SUM.statement
     assert "theorem gaussian_row_abs_sum_identity_holds" in proof
+    assert "squared positive part" in POSITIVE_PART_SQUARE_JENSEN.statement
+    assert "theorem positive_part_square_jensen_identity_holds" in proof
+
+
+def test_positive_part_square_jensen_on_finite_law():
+    values = torch.tensor([-3.0, -0.5, 1.0, 7.0], dtype=DT)
+    probabilities = torch.tensor([0.1, 0.2, 0.3, 0.4], dtype=DT)
+    for cutoff in (-2.0, 0.75, 8.0):
+        left = max(0.0, (probabilities * values).sum().item() - cutoff) ** 2
+        right = (probabilities * (values - cutoff).clamp_min(0).square()).sum().item()
+        assert left <= right
 
 
 def test_fixed_gaussian_row_abs_sum_matches_closed_form():

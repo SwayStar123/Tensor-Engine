@@ -80,7 +80,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      - attention backward at init: the deterministic block pairing for G = Σ_k δ_k x_kᵀ is proved
        (`position_block_pairing`, including its nnz form). The fixed-row Gaussian gradient's exact expected l1 norm
        and the pointwise `1/4` Adam-gain implication on a positive large-sum event are also proved. Still missing are
-       conditional Jensen, independence/product-law reduction and the resulting expectation bound and non-vacuity witness,
+       the independence/product-law reduction, resulting expectation bound and non-vacuity witness,
        the Paley–Zygmund probability/moment bound (including the `theta = 0` Adam case) and witness, and the
        attention-specific value, centred-score, norm-backward and branch-cancellation bounds listed above. These unlock the 7. Needs the P_eff
        coherence assumption stated and ideally derived (P0.7.3); external, unverified Gaussian-regime coefficients via

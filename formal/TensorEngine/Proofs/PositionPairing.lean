@@ -123,4 +123,38 @@ theorem gaussian_row_abs_sum_identity_holds : gaussian_row_abs_sum_identity := b
   simp
   ring
 
+theorem positive_part_square_jensen_identity_holds : positive_part_square_jensen_identity := by
+  intro Omega _ _ Y C hY hphi
+  let m := ∫ omega, Y omega
+  by_cases hm : m ≤ C
+  · rw [max_eq_left (sub_nonpos.mpr hm)]
+    norm_num
+    exact integral_nonneg_of_ae (Filter.Eventually.of_forall fun omega ↦ sq_nonneg _)
+  · have hmC : 0 < m - C := sub_pos.mpr (lt_of_not_ge hm)
+    rw [max_eq_right hmC.le]
+    have hpoint : ∀ omega, (m - C) ^ 2 + 2 * (m - C) * (Y omega - m) ≤
+        (max 0 (Y omega - C)) ^ 2 := by
+      intro omega
+      by_cases hy : Y omega ≤ C
+      · rw [max_eq_left (sub_nonpos.mpr hy)]
+        norm_num
+        nlinarith
+      · rw [max_eq_right (sub_nonneg.mpr (le_of_not_ge hy))]
+        nlinarith [sq_nonneg (Y omega - m)]
+    have hlinear : Integrable (fun omega ↦
+        (m - C) ^ 2 + 2 * (m - C) * (Y omega - m)) := by
+      fun_prop
+    have hdev : (∫ omega, Y omega - m) = 0 := by
+      rw [integral_sub hY (integrable_const _)]
+      simp [m]
+    have hconst : Integrable (fun _ : Omega ↦ (m - C) ^ 2) := integrable_const _
+    have hscaled : Integrable (fun omega ↦ 2 * (m - C) * (Y omega - m)) := by
+      fun_prop
+    calc
+      (m - C) ^ 2 = ∫ omega, ((m - C) ^ 2 + 2 * (m - C) * (Y omega - m)) := by
+        rw [integral_add hconst hscaled, integral_const, integral_const_mul, hdev]
+        simp
+      _ ≤ ∫ omega, (max 0 (Y omega - C)) ^ 2 :=
+        integral_mono hlinear hphi hpoint
+
 end TensorEngine

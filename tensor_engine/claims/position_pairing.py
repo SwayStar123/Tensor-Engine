@@ -84,6 +84,23 @@ GAUSSIAN_ROW_ABS_SUM = Claim(
 """,
 )
 
-CLAIMS = (POSITION_BLOCK_PAIRING, POSITION_BLOCK_PAIRING_NNZ, ADAM_GAIN_ON_LARGE_SUM, GAUSSIAN_ROW_ABS_SUM)
+POSITIVE_PART_SQUARE_JENSEN = Claim(
+    name="positive_part_square_jensen",
+    used_by=_USE,
+    statement=("Jensen's inequality for the squared positive part used after deterministic position pairing. "
+               "Both the random variable and its squared positive part are integrable; mere first-moment "
+               "integrability would not make the right-hand expectation finite."),
+    terms=(),
+    lean_identity="""
+∀ {Omega : Type} [MeasureSpace Omega] [IsProbabilityMeasure (volume : Measure Omega)]
+  (Y : Omega → ℝ) (C : ℝ), Integrable Y →
+  Integrable (fun omega ↦ (max 0 (Y omega - C)) ^ 2) →
+  (max 0 ((∫ omega, Y omega) - C)) ^ 2 ≤
+    ∫ omega, (max 0 (Y omega - C)) ^ 2
+""",
+)
+
+CLAIMS = (POSITION_BLOCK_PAIRING, POSITION_BLOCK_PAIRING_NNZ, ADAM_GAIN_ON_LARGE_SUM,
+          GAUSSIAN_ROW_ABS_SUM, POSITIVE_PART_SQUARE_JENSEN)
 EXTRA_THEOREMS: tuple[str, ...] = ()
 __all__ = claim_exports(globals())
