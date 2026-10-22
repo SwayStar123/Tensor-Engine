@@ -2784,6 +2784,16 @@ class _Builder:
                     x = self.materialize_layout(n, x, source)
                 x = self.broadcast(n, x, source)
                 table = self.executor_table(n, x, table)
+                previous = x.tensor.producer
+                if previous is not None and "table_value" in previous.attrs:
+                    prior = torch.as_tensor(previous.attrs["table_value"], dtype=table.dtype, device=table.device)
+                    if previous.attrs.get("table_divide"):
+                        prior = prior.reciprocal()
+                    current = table.reciprocal() if divide else table
+                    table = prior * current
+                    previous.attrs["table_value"] = torch.ones_like(prior).cpu().tolist()
+                    previous.attrs.pop("table_divide", None)
+                    divide = False
                 output = self.g.scale(x.tensor, Mono(), n.name)
                 output.producer.attrs["table_value"] = table.detach().cpu().tolist()
                 output.producer.attrs["table_dtype"] = str(table.dtype).removeprefix("torch.")

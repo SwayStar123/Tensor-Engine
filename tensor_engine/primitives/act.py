@@ -142,7 +142,7 @@ class Act(Primitive):
         from ..constants import (act_abs, act_corr_map, act_derivative_abs, act_derivative_kurtosis, act_derivative_rms,
                                  act_kurtosis)
         from ..step_constants import StepRule
-        from ..use_kernels import Uses, mean_offdiagonal
+        from ..use_kernels import Uses, across_matrix, mean_offdiagonal
         fn, r = op.attrs["fn"], xs[0].rms
         h, hd = act_corr_map(fn, r), act_corr_map(fn, r, derivative=True)
         z = sc.uses_of(xs[0])
@@ -154,17 +154,19 @@ class Act(Primitive):
         # the output's correlation across uses is the activation's Mehler map of its input's; two uses that held the same index
         # (correlation 1) still do, two that did not now share only the mean of the activation (h(0)): the spread shrinks
         spread = None if z.spread_within is None else (1.0 - float(h(0.0))) ** 2 * z.spread_within
-        out = Uses(with_unit_diagonal(h(z.within)), float(h(z.across)), spread,
-                   (1.0 - float(h(0.0))) ** 2 * z.spread_across)
+        out = Uses(with_unit_diagonal(h(z.within)), h(across_matrix(z)), spread,
+                   (1.0 - float(h(0.0))) ** 2 * across_matrix(z, spread=True))
 
         def backward(g):
             # the backward map multiplies by fn'(x), independent of the gradient: ms x E fn'(z)^2, mean |.| x E |fn'(z)|,
             # kurtosis x the kurtosis of fn'(z), z ~ N(0, r^2); the correlation of two uses' gradients is multiplied by that of
             # their fn' factors (Mehler's map of the derivative), so a shared (mean) gradient keeps (E fn')^2 / E fn'^2 = hd(0)
             gu = sc.uses_of(g)
-            within, across = with_unit_diagonal(gu.within * hd(z.within)), float(gu.across * hd(z.across))
+            within = with_unit_diagonal(gu.within * hd(z.within))
+            across = across_matrix(gu) * hd(across_matrix(z))
             return (replace(g, rms=g.rms * act_derivative_rms(fn, r), abs_mean=g.abs * act_derivative_abs(fn, r),
-                            kurt=g.kurt * act_derivative_kurtosis(fn, r), rho=mean_offdiagonal(within), rho_across=across,
+                            kurt=g.kurt * act_derivative_kurtosis(fn, r), rho=mean_offdiagonal(within),
+                            rho_across=float(np.mean(across)),
                             uses=Uses(within, across), share=g.share * float(hd(0.0)), rows_sum_zero=False),)
         return StepRule(backward, abs_mean=act_abs(fn, r), kurt=act_kurtosis(fn, r), uses=out)
 

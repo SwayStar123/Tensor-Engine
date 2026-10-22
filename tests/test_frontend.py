@@ -5,6 +5,7 @@ import re
 from dataclasses import replace
 from fractions import Fraction
 
+import numpy as np
 import pytest
 import torch
 import torch.nn.functional as F
@@ -24,6 +25,9 @@ from tensor_engine.param_geometry import param_geometry
 from tensor_engine.primitives import of
 from tensor_engine.primitives.base import evaluate_position_count
 from tensor_engine.primitives.grouped import grouped_linear
+from tensor_engine.step_constants import Stat, step_constants
+from tensor_engine.torch_model import GraphModel, Shape
+from tensor_engine.use_kernels import Uses
 
 n = lambda p: Mono.of(width=p)  # noqa: E731
 TOKENS = lambda m: (torch.randint(0, 64, (2, 16)),)  # noqa: E731
@@ -4050,11 +4054,37 @@ def test_fixed_table_position_multiplier_executes():
             super().__init__()
             self.proj = nn.Linear(3, width)
             self.register_buffer("table", torch.tensor([[2.], [-3.], [0.5]]))
+            self.register_buffer("table2", torch.tensor([[-1.], [0.25], [4.]]))
 
         def forward(self, x):
-            return self.proj(x) * self.table
+            return self.proj(x) * self.table * self.table2
 
-    trace(Model, lambda _: (torch.randn(2, 3, 3),), (4, 8), {"x": "BTF"})
+    traced = trace(Model, lambda _: (torch.randn(2, 3, 3),), (4, 8), {"x": "BTF"})
+    derivation = derive_for(traced.graph, ADAM)
+    base = {name: size for name, size in traced.base_sizes.items() if name in traced.graph.dims}
+    model = GraphModel(traced.graph, derivation, parameterize(derivation, ADAM),
+                       Shape(base, traced.ratios(4), {}))
+    moments = model.predicted_rms(3, with_rho=True)
+    scales = [op for op in traced.graph.ops if "table_value" in op.attrs]
+    scale = scales[-1]
+    before = moments[scale.inputs[0].name][0][0]
+    after = moments[scale.output.name][0][0]
+    expected = math.sqrt((4 + 0.5625 + 4) / 3)
+    assert after / before == pytest.approx(expected)
+    torch.manual_seed(0)
+    executed = Model(4)
+    sample = executed.proj(torch.randn(20_000, 3, 3))
+    measured = (sample * executed.table * executed.table2).square().mean().sqrt() / sample.square().mean().sqrt()
+    # Six Gaussian standard errors for 240,000 entries, enlarged for the shared four-coordinate projection energy.
+    assert measured.item() == pytest.approx(expected, abs=0.03)
+    input_uses = Uses(np.eye(3), 0.4)
+    constants = step_constants(model, ADAM, batch=2, seq_len=3,
+                               input_stats={"x": Stat(1.0, uses=input_uses)})
+    product = np.array([-2.0, -0.75, 2.0])[:, None]
+    gram = product @ product.T / float(np.mean(product ** 2))
+    assert constants.forward[scale.output.name][0].uses.across == pytest.approx(0.4 * gram)
+    assert constants.forward[scale.output.name][0].kurt == pytest.approx(
+        3 * (16 + 0.31640625 + 16) / 3 / ((4 + 0.5625 + 4) / 3) ** 2)
 
 
 def test_singleton_axis_is_inserted_before_fixed_table_multiplication():
