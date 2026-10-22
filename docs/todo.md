@@ -164,10 +164,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        propagating it through the delta rules from the stream-indexed parameters, and that a coefficient gradient is first
        order in it (read gates, collapse) or second order (Sinkhorn gate): that gives the later blocks' r^-1 and the mixing
        gates' onset from update 2, and retires `DISTINCT_STREAMS`;
-     - skew-corrected null test: a first-order Edgeworth threshold needs > 2.6e5 particles to be valid at the family-wise
-       z = 5.04, so it cannot run at V = 8; needs a finite-sample bound for skewed terms (2026-10-12 attempt reverted);
-     - explain the measured four-step depth slopes through L = 16: `res_attn` -0.14 and `res_mlp` -0.30 against the
-       engine's 0 (three-seed measurements in findings 2026-10-12);
+     - certified null test remains open: tape conditioning can couple particle rows and the carried global parity proves
+       neither row independence nor conditional sign symmetry, while a first-order Edgeworth bound is invalid at V = 8;
      - run the frontier replicas at P >= 64, V >= 8 and two or more training steps; Muon damping that wins only beyond
        `updates.REACH` (r = 1e6) is still dropped with a note: treat it exactly, as Adam's and norm eps now are; a TP check of Muon's rank
        structure against `Structure.FLAT` (class D is a documented convention); `offset` with a table has no limit;
@@ -188,7 +186,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        (`Trace.fill`, reported, not corrected: at fill 0.75 four Adam steps doubled per-step changes, findings 2026-10-13
        'Four-step TP depth slopes were a particle artifact and a layer-average transient'; 488 steps need n ~ 10^4-10^5 for an MLP, far more for a GPT), so a DMFT-type kernel recursion with exact response
        functions, or truncation with a proved bound on the dropped energy; then the horizon experiment on the sweep's data
-       (TinyStories) instead of a bigram chain.
+       (TinyStories) instead of a bigram chain. Parked 2026-10-22: two gpt-6-astra rounds gave no feature-learning recursion
+       (missing: the self-consistent single-site sampling of the two-time covariances and responses over the engine graph).
 6. **Cross-architecture validation** (first pass done, `docs/done.md`; the project's end goal). Open:
    - LoRA: anytime trails tuned SP by ~0.21; not the frozen base, and not A's init (2026-10-03, T5). Cause found at
      width 256 (2026-10-06): A's sphere radius, a gauge for B's lr (radius x8 recovers μP; lr-free B x8 + level x2:
