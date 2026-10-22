@@ -12,7 +12,8 @@ LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.MeasureTheory.Integral.Bochner.Basic",
                                  "Mathlib.Probability.HasLaw", "TensorEngine.Proofs.TrainedStack.Witness", "TensorEngine.Proofs.TrainedStack.GainThm",
                                  "TensorEngine.Proofs.TrainedStack.TfWitness", "TensorEngine.Proofs.TrainedStack.SubWitness",
                                  "TensorEngine.Proofs.TrainedStack.WitnessGain",
-                                 "TensorEngine.Proofs.TrainedStack.HalfSym", "TensorEngine.Proofs.TrainedStack.HalfWitness")
+                                 "TensorEngine.Proofs.TrainedStack.HalfSym", "TensorEngine.Proofs.TrainedStack.HalfWitness",
+                                 "TensorEngine.Proofs.TrainedStack.FiniteHorizon")
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 EXTRA_THEOREMS: tuple[str, ...] = (
     "Rules.TrainedDeep.muonStep_opBound", "Rules.TrainedDeep.ms_linear_le_of_actOpBound", "Rules.TrainedDeep.gains_of_opb",
@@ -68,6 +69,8 @@ EXTRA_THEOREMS: tuple[str, ...] = (
     "Rules.TrainedDeep.tf_trained_half_prefix", "Rules.TrainedDeep.tf_trained_half_cross",
     "Rules.TrainedDeep.TfWitness.netHalf_adam",
     "Rules.TrainedDeep.TfWitness.tf_half_conditional_bound",
+    "Rules.TrainedDeep.finite_block_bounds", "Rules.TrainedDeep.finite_stream_bounds",
+    "Rules.TrainedDeep.finite_block_witness",
 )
 
 _MUON = (
@@ -738,6 +741,31 @@ PRENORM_TRANSFORMER_ALPHA_HALF_CONDITIONAL_BOUND = Claim(
         "Rules.TrainedDeep.Witness.Lb N"),
 )
 
+FINITE_HORIZON_GAIN_BLOCK = Claim(
+    name="finite_horizon_gain_block",
+    used_by=("the alpha = 1 trained-stack rule's bounded branch and coherent residual-sum assumptions: an Adam horizon "
+             "supplies u_W = T a_W adamCSMax and u_g = T a_g adamCSMax; the theorem converts the resulting induced "
+             "operator-norm movements into the uniform branch and stream constants"),
+    statement=("For F = B(phi(A(Gamma x))) on any real seminormed space, phi(0)=0 and rho-Lipschitz, unit-norm x, "
+               "initial induced operator norms at most K,K,g0, and trained-minus-initial induced operator norms at most "
+               "u_W r_L,u_W r_L,u_g r_L with 0 <= r_L <= 1: ||F_t(x)|| <= F_T and "
+               "||F_t(x)-F_0(x)|| <= U_T r_L, where F_T=rho(K+u_W)^2(g0+u_g) and "
+               "U_T=rho[u_W(2K+u_W)(g0+u_g)+K^2u_g]. These are induced operator norms, not RMS or Frobenius norms. "
+               "For a square n-by-n Adam parameter, the engine learning rate a_W r_L/n combines the entrywise "
+               "`abs_adamDir_le_cs` bound with Frobenius domination of operator norm, giving u_W=T a_W adamCSMax; "
+               "the gain is diagonal, so its entrywise bound gives u_g=T a_g adamCSMax. `finite_stream_bounds` then "
+               "proves that alpha=1 averaging of L such branches bounds every trained stream by ||h_0^0||+E_T+F_T "
+               "and its pairwise movement by E_T+2F_T. The scalar identity block is a nonzero witness. This verifies "
+               "only the bounded-branch/coherent-sum assumptions read by the engine's alpha=1 trained-stack rule; "
+               "Muon and SGD require separate finite-horizon update bounds."),
+    terms=(),
+    lean_identity="""(∀ (ρ K g0 uW ug : ℝ),
+    Rules.TrainedDeep.finiteF ρ K g0 uW ug = ρ * (K + uW) ^ 2 * (g0 + ug) ∧
+    Rules.TrainedDeep.finiteU ρ K g0 uW ug =
+      ρ * (uW * (2 * K + uW) * (g0 + ug) + K ^ 2 * ug)) ∧
+  Rules.TrainedDeep.fhBlock id (1 : ℝ →L[ℝ] ℝ) (1 : ℝ →L[ℝ] ℝ) (1 : ℝ →L[ℝ] ℝ) 1 = 1""",
+)
+
 CLAIMS: tuple[Claim, ...] = (MUON_STEP_OPBOUND, PRENORM_MUON_TRAINED_ALPHA_ONE, PRENORM_MUON_TRAINED_ALPHA_HALF_SYM,
                              PRENORM_MUON_TRAINED_NONVACUOUS, PRENORM_GAIN_ADAM_TRAINED_ALPHA_ONE,
                              PRENORM_GAIN_ADAM_TRAINED_ALPHA_HALF_SYM, PRENORM_GAIN_MUON_TRAINED,
@@ -747,6 +775,7 @@ CLAIMS: tuple[Claim, ...] = (MUON_STEP_OPBOUND, PRENORM_MUON_TRAINED_ALPHA_ONE, 
                              PRENORM_TRANSFORMER_HYPOTHESES_SATISFIABLE, SUBSTACK_NONVACUOUS,
                              PRENORM_TRANSFORMER_ALPHA_HALF_REDUCTION, ALPHA_HALF_CERTIFICATE_DEPTH,
                              ALPHA_HALF_PREFIX_FROM_CROSS, PRENORM_TRANSFORMER_ALPHA_HALF_SYM_PREFIX,
-                             PRENORM_TRANSFORMER_ALPHA_HALF_TRAINED, PRENORM_TRANSFORMER_ALPHA_HALF_CONDITIONAL_BOUND)
+                             PRENORM_TRANSFORMER_ALPHA_HALF_TRAINED, PRENORM_TRANSFORMER_ALPHA_HALF_CONDITIONAL_BOUND,
+                             FINITE_HORIZON_GAIN_BLOCK)
 
 __all__ = claim_exports(globals())

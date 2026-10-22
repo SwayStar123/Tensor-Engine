@@ -28,6 +28,7 @@ namespace TensorEngine
 #print axioms prenorm_transformer_alpha_half_sym_prefix_identity_holds
 #print axioms prenorm_transformer_alpha_half_trained_identity_holds
 #print axioms prenorm_transformer_alpha_half_conditional_bound_identity_holds
+#print axioms finite_horizon_gain_block_identity_holds
 #print axioms Rules.TrainedDeep.muonStep_opBound
 #print axioms Rules.TrainedDeep.ms_linear_le_of_actOpBound
 #print axioms Rules.TrainedDeep.gains_of_opb
@@ -161,5 +162,8 @@ namespace TensorEngine
 #print axioms Rules.TrainedDeep.tf_trained_half_cross
 #print axioms Rules.TrainedDeep.TfWitness.netHalf_adam
 #print axioms Rules.TrainedDeep.TfWitness.tf_half_conditional_bound
+#print axioms Rules.TrainedDeep.finite_block_bounds
+#print axioms Rules.TrainedDeep.finite_stream_bounds
+#print axioms Rules.TrainedDeep.finite_block_witness
 
 end TensorEngine

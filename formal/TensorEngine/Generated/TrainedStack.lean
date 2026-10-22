@@ -11,6 +11,7 @@ import TensorEngine.Proofs.TrainedStack.SubWitness
 import TensorEngine.Proofs.TrainedStack.WitnessGain
 import TensorEngine.Proofs.TrainedStack.HalfSym
 import TensorEngine.Proofs.TrainedStack.HalfWitness
+import TensorEngine.Proofs.TrainedStack.FiniteHorizon
 open MeasureTheory
 open ProbabilityTheory
 
@@ -444,5 +445,14 @@ def prenorm_transformer_alpha_half_conditional_bound_identity : Prop :=
         (2 * Rules.TrainedDeep.Witness.Lb N) K →
       ∀ j ≤ 2 * Rules.TrainedDeep.Witness.Lb N, Rules.TrainedDeep.mxs T (Rules.TrainedDeep.TfWitness.nW H N) (fun i a => (Rules.TrainedDeep.TfWitness.netHalf H b1 b2 ε t c w qk φ g).fwd true N ω X j i a - (Rules.TrainedDeep.TfWitness.netHalf H b1 b2 ε t c w qk φ g).fwd false N ω X j i a)
         ≤ S
+
+/-- For F = B(phi(A(Gamma x))) on any real seminormed space, phi(0)=0 and rho-Lipschitz, unit-norm x, initial induced operator norms at most K,K,g0, and trained-minus-initial induced operator norms at most u_W r_L,u_W r_L,u_g r_L with 0 <= r_L <= 1: ||F_t(x)|| <= F_T and ||F_t(x)-F_0(x)|| <= U_T r_L, where F_T=rho(K+u_W)^2(g0+u_g) and U_T=rho[u_W(2K+u_W)(g0+u_g)+K^2u_g]. These are induced operator norms, not RMS or Frobenius norms. For a square n-by-n Adam parameter, the engine learning rate a_W r_L/n combines the entrywise `abs_adamDir_le_cs` bound with Frobenius domination of operator norm, giving u_W=T a_W adamCSMax; the gain is diagonal, so its entrywise bound gives u_g=T a_g adamCSMax. `finite_stream_bounds` then proves that alpha=1 averaging of L such branches bounds every trained stream by ||h_0^0||+E_T+F_T and its pairwise movement by E_T+2F_T. The scalar identity block is a nonzero witness. This verifies only the bounded-branch/coherent-sum assumptions read by the engine's alpha=1 trained-stack rule; Muon and SGD require separate finite-horizon update bounds.
+    Used by: the alpha = 1 trained-stack rule's bounded branch and coherent residual-sum assumptions: an Adam horizon supplies u_W = T a_W adamCSMax and u_g = T a_g adamCSMax; the theorem converts the resulting induced operator-norm movements into the uniform branch and stream constants. -/
+def finite_horizon_gain_block_identity : Prop :=
+  (∀ (ρ K g0 uW ug : ℝ),
+      Rules.TrainedDeep.finiteF ρ K g0 uW ug = ρ * (K + uW) ^ 2 * (g0 + ug) ∧
+      Rules.TrainedDeep.finiteU ρ K g0 uW ug =
+        ρ * (uW * (2 * K + uW) * (g0 + ug) + K ^ 2 * ug)) ∧
+    Rules.TrainedDeep.fhBlock id (1 : ℝ →L[ℝ] ℝ) (1 : ℝ →L[ℝ] ℝ) (1 : ℝ →L[ℝ] ℝ) 1 = 1
 
 end TensorEngine

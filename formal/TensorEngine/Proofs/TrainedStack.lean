@@ -111,4 +111,7 @@ theorem prenorm_transformer_alpha_half_conditional_bound_identity_holds : prenor
     ⟨Rules.TrainedDeep.TfWitness.netHalf_adam H c w hH hb1 hb hb2 hε ht ⟨h0, h2⟩ hqk hφ g,
       Rules.TrainedDeep.TfWitness.tf_half_conditional_bound H c w hH hb1 hb hb2 hε ht ⟨h0, h2⟩ hqk hφ g Cx c2 K hK⟩
 
+theorem finite_horizon_gain_block_identity_holds : finite_horizon_gain_block_identity :=
+  ⟨fun _ _ _ _ _ => ⟨rfl, rfl⟩, Rules.TrainedDeep.finite_block_witness⟩
+
 end TensorEngine
