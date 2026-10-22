@@ -1,4 +1,7 @@
 # Done
+- **P0.3 depth-uniform certificates (2026-10-22).** Retained depth-decaying terms uniformly, recorded finite-depth
+  dominance thresholds, and added conditional-centering provenance under its stated moment and symmetry assumption.
+  DeepTransformerAdam now certifies 19/29 targets; `mu[W_o]` fails its Adam-epsilon bracket at an allowed box corner.
 - **P0.10.10 concrete CompleteP comparison (2026-10-22).** Checked concrete-shape traces compare α = ½ and α = 1
   coefficients with fixed $d_\text{head}=64$, growing head count, FFN width $4N$, and executable $L^{-\alpha}$
   residual factors; lowering the width-varying per-head ALiBi table remains open.
