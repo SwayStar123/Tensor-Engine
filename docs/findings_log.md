@@ -3,6 +3,11 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-22 — Product-onset coefficient is conditional
+
+For a verified scalar product saddle, the supplied constant Jacobian gives `ln(λ)` and leading crossing coefficient
+`d / ln(λ)`; amplitude and threshold leave an unknown O(1) intercept. The noisy rank test calibrates only the detector.
+
 ## 2026-10-22 — Smooth-map series use exact jets within an explicit budget
 
 Circular interpolation aliased omitted nonpolynomial coefficients into the retained window, so it and its
@@ -13,6 +18,7 @@ denser maps reject with the operation, degree, gap, window, budget degree and nu
 
 For conditionally orthogonal gradient branches of unequal depth order, the uniform lower mean-square coefficient keeps
 only the dominant branch. The depth-one lift of a decaying branch is an upper bound, not an exact lower coefficient.
+
 ## 2026-10-22 — Norm epsilon is exact; frontier fill remains diagnostic
 
 For fixed-output norms, every epsilon radial term is retained at the order given by its series exponents, independent
@@ -69,6 +75,7 @@ $\sigma^{-1}(1-\beta)^{-1/2}$ and integrated covariance proportional to $(1-\bet
 this proves the conjectured mean-response exponent for $0\leq\kappa<1$. The $\kappa=1$ response is instead an order-one
 nonlinear Gaussian CDF expression. RMS and matrix maps still need uniform denominator or spectral control, so this
 instance does not justify inferring a response law from homogeneity.
+
 ## 2026-10-22 — Same-estimator calibration leaves the Muon router contrast unresolved
 
 The calibration uses 512 independent ensembles per measurement: one shuffled numerator divided by an
