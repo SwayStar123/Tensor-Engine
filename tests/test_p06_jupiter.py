@@ -235,6 +235,34 @@ def test_lora_radius_flags_make_l2_incomplete(losses):
     assert any(line.startswith("L2 INCOMPLETE") and "flags=" in line for line in p06._lora(rows))
 
 
+@pytest.mark.parametrize("losses, expected_flag", (((1, 1.2, 2), "edge"),
+                                                    ((1, 2, 1), "flat"),
+                                                    ((1, 4, 9), "extrapolated")))
+def test_lora_unbracketed_radius_makes_l3_incomplete(losses, expected_flag):
+    rows = _lora_rows()
+    for row in rows:
+        if row["method"] == "hyperp":
+            row["val_loss"] = losses[(1, 2, 4).index(row["spec"]["init_A"])]
+    output = p06._lora(rows)
+    for width in (256, 512, 1024):
+        line = next(line for line in output if line.startswith(f"L3 INCOMPLETE width={width} "))
+        assert f"radius:{expected_flag}" in line
+
+
+def test_lora_endpoint_radius_lr_makes_l3_incomplete():
+    rows = _lora_rows()
+    for row in list(rows):
+        if row["method"] != "hyperp" or row["spec"]["init_A"] != 2:
+            continue
+        row["val_loss"] = 1.2
+        rows.append({**row, "lr": .05, "val_loss": 1})
+        rows.append({**row, "lr": .2, "val_loss": 2})
+    output = p06._lora(rows)
+    for width in (256, 512, 1024):
+        line = next(line for line in output if line.startswith(f"L3 INCOMPLETE width={width} "))
+        assert "radius:-,radius_lr:edge" in line
+
+
 def _transfer_rows(method, slope):
     rows = []
     for size in (64, 128):
@@ -340,6 +368,20 @@ def test_frontier_criteria_require_all_registered_seeds():
     result = p06._frontier([row for row in _frontier_rows(0) if row["seed"] != 4])
     assert all(line.startswith(("F1 INCOMPLETE", "F2 INCOMPLETE")) and "missing seeds [4]" in line
                for line in result)
+
+
+def test_frontier_reports_published_flags_without_gating_engine_verdict():
+    rows = _frontier_rows(0)
+    baseline = {line.split()[0]: line.split()[1] for line in p06._frontier(rows)}
+    for row in rows:
+        if row["arm"] == "published":
+            row["val"] = 2.0 ** -row["log2_lr"]
+    result = p06._frontier(rows)
+    for claim in ("F1", "F2"):
+        line = next(line for line in result if line.startswith(f"{claim} "))
+        assert line.split()[1] == baseline[claim] == "PASS"
+        assert "published_drift=n/a" in line
+        assert "published_flags={1: 'extrapolated', 2: 'extrapolated'}" in line
 
 
 def _rank_rows(gap_slope):

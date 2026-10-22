@@ -111,7 +111,7 @@ def write_tasks(out_dir: Path, names: tuple[str, ...]) -> None:
         nodes = math.ceil(len(lines) / 4)
         estimate = sum(_run_hours(name, task) for task in MATRIX[name])
         print(f"{path}: {len(lines)} tasks; estimated {estimate:.1f} GPU-hours (placeholder)")
-        print(f"sbatch --account=$ACCOUNT --nodes=1 --array=0-{nodes - 1}%M experiments/release/slurm/pack.sbatch {path}")
+        print(f"sbatch --account=$ACCOUNT --array=0-{nodes - 1} experiments/release/slurm/pack.sbatch {path} 4")
         total += len(lines)
     print(f"total: {total} tasks")
 
@@ -326,18 +326,23 @@ def _lora(rows):
                  f"flags={radius_flags or '-'}")
     for width, (_, _, radius, mup, sp, fit, mup_fit, sp_fit) in by_width.items():
         k = min({float(r.get("spec", {}).get("init_A", 1)) for r in radius},
-                key=lambda x: np.mean([r["val_loss"] for r in radius
-                                       if float(r.get("spec", {}).get("init_A", 1)) == x]))
+                key=lambda x: abs(math.log2(x) - fit.grid))
         arm = [r for r in radius if float(r.get("spec", {}).get("init_A", 1)) == k]
-        lr = min({r["lr"] for r in arm}, key=lambda x: np.mean([r["val_loss"] for r in arm if r["lr"] == x]))
+        radius_lrs = sorted({r["lr"] for r in arm})
+        radius_lr_fit = quadratic_optimum(
+            [math.log2(x) for x in radius_lrs],
+            [np.mean([r["val_loss"] for r in arm if r["lr"] == x]) for x in radius_lrs],
+        )
+        lr = min(radius_lrs, key=lambda x: np.mean([r["val_loss"] for r in arm if r["lr"] == x]))
         hyper = [r["test_loss"] for r in arm if r["lr"] == lr]
         mtests = [r["test_loss"] for r in mup]
         best_sp_lr = min({r["lr"] for r in sp}, key=lambda x: np.mean([r["val_loss"] for r in sp if r["lr"] == x]))
         sptests = [r["test_loss"] for r in sp if r["lr"] == best_sp_lr]
         gap = float(np.mean(hyper) - np.mean(mtests))
         limit = max(np.ptp(hyper), np.ptp(mtests))
-        flags = f"flags=mup:{mup_fit.flag or '-'},sp:{sp_fit.flag or '-'}"
-        status = "INCOMPLETE" if mup_fit.flag or sp_fit.flag else _status(gap <= limit)
+        flags = (f"flags=radius:{fit.flag or '-'},radius_lr:{radius_lr_fit.flag or '-'},"
+                 f"mup:{mup_fit.flag or '-'},sp:{sp_fit.flag or '-'}")
+        status = "INCOMPLETE" if any((fit.flag, radius_lr_fit.flag, mup_fit.flag, sp_fit.flag)) else _status(gap <= limit)
         lines.append(f"L3 {status} width={width} gap_mup={gap:.4f} gap_sp={np.mean(hyper)-np.mean(sptests):.4f} limit={limit:.4f} k={k:g} {flags} cells={len(arm)+len(mup)+len(sp)}")
     return lines
 
@@ -429,12 +434,13 @@ def _frontier(rows):
                 continue
             d, ci, regrets, count, flags, _ = stats["engine"]
             pub = stats["published"][0]
+            published_flags = stats["published"][4]
             ok = d is not None and abs(d) <= .25 and (axis == "depth" or max(regrets) <= .01)
             claim = "F1" if axis == "width" else "F2"
             status = "INCOMPLETE" if flags else _status(ok)
             drift_text = "n/a" if d is None else f"{d:.3f}"
             pub_text = "n/a" if pub is None else f"{pub:.3f}"
-            lines.append(f"{claim} {status} steps={steps} engine_drift={drift_text} bootstrap_interval={ci} published_drift={pub_text} regrets={regrets} flags={flags or '-'} limits=0.25/0.01 cells={count+stats['published'][3]}")
+            lines.append(f"{claim} {status} steps={steps} engine_drift={drift_text} bootstrap_interval={ci} published_drift={pub_text} regrets={regrets} flags={flags or '-'} published_flags={published_flags or '-'} limits=0.25/0.01 cells={count+stats['published'][3]}")
     return lines
 
 

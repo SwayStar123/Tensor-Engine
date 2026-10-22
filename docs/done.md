@@ -2,7 +2,8 @@
 - **P0.6 JUPITER bundle (2026-10-22).** `experiments/p06_jupiter.py` packages the LoRA radius, HyperP drift (with
   the `sphere_step_rank` probe and a spectral-normalisation counterfactual), DeepSeek-V4 transfer and mHC grown-gate
   coherence (`mhc_grown_coherence`) runs as sharded, resumable task lists for the release harness; collection validates
-  exact registered configurations and evaluates five-seed, bracketed pre-registered criteria. Not yet run.
+  exact registered configurations and evaluates five-seed pre-registered criteria; unbracketed engine optima are
+  incomplete, while the published frontier arm's flags are reported alongside its drift. Not yet run.
 
 - **P0.10.8 capture laws and routed expert probes (2026-10-22).** Capture propagation now follows Sinkhorn and
   key-mask execution and conditionally follows delta-rule reads, routing, learned pooling and products under one
