@@ -12,13 +12,12 @@ groups exactly only when every role's whole risk functional is rescaled by the s
 (`docs/research/cross_arch_constants.md`). On the shipped unconstrained entrywise path with a degree-0 transform (Adam,
 sign, Lion) and shared base constants, the engine's lr / eps / decay exponents make the effective trajectory the same in
 the muP and unit gauges, so the gauge cannot change those groups' optimal constants (manifold and positive-degree paths
-are not covered). Exact counterexamples: a new trainable factor on one role's output (mHC write gate, router weight) adds
-its rate to the shared mode, so zero-shot transfer oscillates and no scalar repairs two matched groups with different
-gate shares; a routed expert's optimal constant is (k/N)^(1/(alpha+1) - 1/2) times the dense group's, the engine's sqrt(B)
+are not covered). Exact counterexamples: an extra group adding its rate to a matched group's output mode makes zero-shot
+transfer oscillate, and no scalar repairs two matched groups with different extra shares; a routed expert's optimal constant is (k/N)^(1/(alpha+1) - 1/2) times the dense group's, the engine's sqrt(B)
 rule being exact only at spectral exponent alpha = 1; a log-constant error delta costs the group's excess loss times
-(e^(-alpha delta) + alpha e^delta)/(1 + alpha) - 1. The numbers (exact-risk agreement within 1.5% and 1%, the bilinear
-Adam gate toy's +109% zero-shot regret that no grid scalar reduces) regenerate from `experiments/cross_arch_toys.py`
-(`tests/test_cross_arch_toys.py`).
+(e^(-alpha delta) + alpha e^delta)/(1 + alpha) - 1. The exact-risk agreement (within 1.5% and 1%) regenerates from
+`experiments/cross_arch_toys.py` (`tests/test_cross_arch_toys.py`); whether DeepSeek's multiplicative gates and
+router act as such extra groups is a hypothesis, not a finding.
 
 ## 2026-10-22 — Same-estimator calibration leaves the Muon router contrast unresolved
 

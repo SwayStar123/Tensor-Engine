@@ -1,11 +1,4 @@
-"""Toy checks behind docs/research/cross_arch_constants.md (CPU, numpy, deterministic; under a minute).
-
-1. Exposure: in the additive-noise quadratic with exact risk R_T(c) and residual-weighted spectrum mu([0, x]) = x^alpha,
-   the optimal base constant of a group whose Adam weak-force effective rate is c sqrt(B_g) at exposure B_g = B k/N,
-   relative to the dense group's, against the law (k/N)^(1/(alpha+1) - 1/2).
-2. Regret of a log-constant error delta against phi_alpha(delta) = (e^(-alpha delta) + alpha e^delta) / (1 + alpha).
-3. Gate toy (Adam, bilinear): y1 = diag(g) W1 x, y2 = W2 x with independent targets; architecture A has no gate.
-   Zero-shot transfer of A's constant, the best global scalar, and the per-group optimum on one grid.
+"""Deterministic numerical checks for cross_arch_constants.md (CPU, numpy, under a minute).
 
     python -m experiments.cross_arch_toys
 """
@@ -17,7 +10,6 @@ LAM = np.exp(np.linspace(np.log(1e-7), 0.0, 3000))            # curvature grid, 
 DLOG = np.log(LAM[1]) - np.log(LAM[0])
 CS = np.exp(np.linspace(np.log(1e-6), 0.0, 3000))             # rate grid up to the stability edge 1 / max(LAM)
 T_QUAD, B_QUAD = 20000, 1.0
-GRID = np.exp(np.linspace(np.log(0.005), 0.0, 8))             # base-constant grid of the gate toy
 SEEDS = (0, 1, 2)
 
 
@@ -86,17 +78,30 @@ def gate_loss(c1, c2, c_g, gated):
     return float(np.mean([gate_run(c1, c2, c_g, gated, s) for s in SEEDS]))
 
 
+def log_search(f, lo, hi, per_decade=12, refine=9):
+    """Minimise ``f`` on a log grid of ``per_decade`` points per decade over [lo, hi], then on ``refine`` points over
+    one coarse step either side of the coarse argmin. Returns (x, f(x), interior): interior is False when either
+    argmin sits on its grid's edge."""
+    coarse = np.exp(np.linspace(np.log(lo), np.log(hi), int(round(per_decade * np.log10(hi / lo))) + 1))
+    fc = np.array([f(x) for x in coarse])
+    i = int(fc.argmin())
+    step = np.log(coarse[1] / coarse[0])
+    fine = np.exp(np.linspace(np.log(coarse[i]) - step, np.log(coarse[i]) + step, refine))
+    ff = np.array([f(x) for x in fine])
+    j = int(ff.argmin())
+    return float(fine[j]), float(ff[j]), 0 < i < len(coarse) - 1 and 0 < j < refine - 1
+
+
 def gate_toy(c_g):
-    """A's shared optimum on GRID, then B's zero-shot loss, best global scalar (on both matched groups and the gate)
-    and per-group optimum on GRID x GRID with the gate at its default ``c_g``."""
-    la = np.array([gate_loss(c, c, 0.0, False) for c in GRID])
-    cA, lossA = GRID[la.argmin()], la.min()
+    """A's shared optimum, then B with the gate at ``c_g``: zero-shot loss, the best global scalar (on both matched
+    groups and the gate) and the per-group optimum. The two groups are independent (disjoint parameters, additive
+    loss), so B's per-group optimum is the gated group's own search at c2 = cA."""
+    cA, lossA, okA = log_search(lambda c: gate_loss(c, c, 0.0, False), 0.005, 1.0)
     zero = gate_loss(cA, cA, c_g, True)
-    ls = np.array([gate_loss(s * cA, s * cA, s * c_g, True) for s in GRID / cA])
-    lb = np.array([[gate_loss(a, b, c_g, True) for b in GRID] for a in GRID])
-    i, j = np.unravel_index(lb.argmin(), lb.shape)
-    return dict(cA=cA, lossA=lossA, zero_shot=zero, scalar=GRID[ls.argmin()] / cA, scalar_loss=ls.min(),
-                pergroup=(float(GRID[i]), float(GRID[j])), pergroup_loss=lb.min())
+    scalar, scalar_loss, okS = log_search(lambda s: gate_loss(s * cA, s * cA, s * c_g, True), 0.05, 2.0)
+    c1, pergroup_loss, ok1 = log_search(lambda c: gate_loss(c, cA, c_g, True), 1e-4, 1.0)
+    return dict(cA=cA, lossA=lossA, zero_shot=zero, scalar=scalar, scalar_loss=scalar_loss, pergroup=(c1, cA),
+                pergroup_loss=pergroup_loss, interior=(okA, okS, ok1))
 
 
 if __name__ == "__main__":
@@ -110,5 +115,5 @@ if __name__ == "__main__":
         r = gate_toy(c_g)
         print(f"gate c_g={c_g}: A c*={r['cA']:.3f} loss {r['lossA']:.4f}; zero-shot {r['zero_shot']:.4f} "
               f"(regret {r['zero_shot'] - r['pergroup_loss']:+.4f}); scalar s={r['scalar']:.2f} loss {r['scalar_loss']:.4f} "
-              f"(regret {r['scalar_loss'] - r['pergroup_loss']:+.4f}); per-group ({r['pergroup'][0]:.3f}, {r['pergroup'][1]:.3f}) "
-              f"loss {r['pergroup_loss']:.4f}")
+              f"(regret {r['scalar_loss'] - r['pergroup_loss']:+.4f}); per-group ({r['pergroup'][0]:.4f}, {r['pergroup'][1]:.4f}) "
+              f"loss {r['pergroup_loss']:.4f}; interior {r['interior']}")
