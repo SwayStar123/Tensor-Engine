@@ -1,4 +1,11 @@
 # Done
+- **Growing position sum/mean rules (2026-10-22).** Position sums and means share the feature-reduction
+  CLT-at-initialisation rule and, conditional on trained changes being coherently aligned across the growing reduced
+  positions, the LLN update rule; the generated equicorrelated-sum claim covers both rules, and reductions compose
+  over distinct verified axes. A growing position reduction feeding a parameterized operation rejects until
+  remaining-position use-count lineage is tracked. P0.10.3 remains open for maxima and reference-machine
+  execution-golden validation.
+
 - **P0.5 mHC executed Sinkhorn bounds (2026-10-15, PR #22).** The engine carries simultaneous-axis Sinkhorn copy
   symmetry, derives and exports its inverse-composed-depth epsilon, and uses either that exponent or the
   width-constant positive-epsilon exponent in fixed-size copy propagation while rejecting conflicting consumers. Lean
