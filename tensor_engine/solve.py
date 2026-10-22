@@ -110,6 +110,23 @@ class Frozen(str):
     tensor's scale is a symmetry of the derivation (`derive` re-solves its fixed point) but changes these rows."""
 
 
+@dataclass(frozen=True)
+class PruningStep:
+    """One ordered rewrite made by `_pruned`; implications are (source, target), with None meaning everywhere."""
+    kind: str
+    position: int
+    source: Desideratum
+    target: Desideratum | None
+    implications: tuple[tuple[Affine | None, Affine], ...]
+
+
+@dataclass(frozen=True)
+class Pruning:
+    before: tuple[Desideratum, ...]
+    after: tuple[Desideratum, ...]
+    steps: tuple[PruningStep, ...]
+
+
 @dataclass
 class ParamResult:
     param: Param
@@ -184,6 +201,7 @@ class Derivation(DesiderataReport):
     coupled_unmet: dict[str, str] = field(default_factory=dict)  # ray (an axis or sampled) -> why enforcement failed
     desiderata_builder: Callable[[], tuple] | None = field(default=None, repr=False, compare=False)
     desiderata_built: tuple[Desideratum, ...] | None = field(default=None, repr=False, compare=False)
+    pruning: Pruning | None = field(default=None, repr=False, compare=False)
     uniqueness_report: object = field(default=None, repr=False, compare=False)
     certificates: tuple[SolveCertificate | SearchCertificate, ...] = field(default=(), repr=False, compare=False)
     certification: tuple[str, ...] = ()
@@ -404,7 +422,7 @@ def _nonpositive(expr: Affine) -> bool:
     return all(c > 0 and _bound(v) for v, c in expr.coeffs) and expr.const.le(ONE)
 
 
-def _pruned(desiderata: list[Desideratum]) -> tuple[Desideratum, ...]:
+def _pruned(desiderata: list[Desideratum]) -> Pruning:
     """The desiderata without what changes no feasible point (so neither the union of polyhedra nor its lexicographic
     maximum): an alternative another alternative of the same desideratum implies (b <= a everywhere, so a <= 0 gives
     b <= 0: a adds no point), a desideratum one of whose alternatives every point satisfies, and a desideratum another
@@ -412,19 +430,51 @@ def _pruned(desiderata: list[Desideratum]) -> tuple[Desideratum, ...]:
     def implies(a: Affine, b: Affine) -> bool:
         return _nonpositive(b - a)
 
-    reduced = []
-    for d in desiderata:
-        alternatives = list(dict.fromkeys(d.alternatives))
+    current = list(desiderata)
+    steps = []
+    position = 0
+    while position < len(current):
+        d = current[position]
+        alternatives = list(d.alternatives)
+        seen = []
+        index = 0
+        while index < len(alternatives):
+            alternative = alternatives[index]
+            if alternative in seen:
+                del alternatives[index]
+                replacement = replace(d, alternatives=tuple(alternatives))
+                steps.append(PruningStep("duplicate", position, d, replacement, ((alternative, alternative),)))
+                current[position] = replacement
+                d = replacement
+            else:
+                seen.append(alternative)
+                index += 1
         for a in list(alternatives):
-            if any(b != a and implies(a, b) for b in alternatives):
+            target = next((b for b in alternatives if b != a and implies(a, b)), None)
+            if target is not None:
+                replacement = replace(d, alternatives=tuple(x for x in alternatives if x != a))
+                steps.append(PruningStep("alternative", position, d, replacement, ((a, target),)))
+                current[position] = replacement
+                d = replacement
                 alternatives.remove(a)
-        if not any(_nonpositive(a) for a in alternatives):
-            reduced.append(replace(d, alternatives=tuple(alternatives)))
-    kept = list(reduced)
-    for d in reduced:
-        if any(e is not d and all(any(implies(x, y) for y in d.alternatives) for x in e.alternatives) for e in kept):
-            kept.remove(d)
-    return tuple(kept)
+        always = next((a for a in alternatives if _nonpositive(a)), None)
+        if always is not None:
+            steps.append(PruningStep("always", position, d, None, ((None, always),)))
+            del current[position]
+        else:
+            position += 1
+    position = 0
+    while position < len(current):
+        d = current[position]
+        witness = next((e for e in current if e is not d and
+                        all(any(implies(x, y) for y in d.alternatives) for x in e.alternatives)), None)
+        if witness is not None:
+            pairs = tuple((x, next(y for y in d.alternatives if implies(x, y))) for x in witness.alternatives)
+            steps.append(PruningStep("desideratum", position, d, witness, pairs))
+            del current[position]
+        else:
+            position += 1
+    return Pruning(tuple(desiderata), tuple(current), tuple(steps))
 
 
 def _bound_var(ctx: _LPContext, terms: list, var: Var, target_why: str):
@@ -731,8 +781,9 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
                 else:
                     noise[out][c] = _bound_var(ctx, noise_terms, Var("N" + c, out.name), f"{out.name}'s {c} is O(1)")
                 ctx.frozen = ctx.used_known = False
-    return (ctx.rows, tuple(ctx.disjunctions), _pruned(desiderata), tuple(reads), tuple(exempt),
-            frozenset(ctx.divided), tuple(imposed))
+    pruning = _pruned(desiderata)
+    return (ctx.rows, tuple(ctx.disjunctions), pruning.after, tuple(reads), tuple(exempt),
+            frozenset(ctx.divided), tuple(imposed), pruning)
 
 
 def _deviation_var(graph: Graph, op: Op, trained: dict, p, ctx: _LPContext, flow):
@@ -1593,7 +1644,7 @@ def _along_assumptions(assumptions: Assumptions, rates: dict[str, Fraction],
 
 def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, zero, fixed, grown, streams,
            couplings: bool = False, pinned_factors: dict[str, Mono] | None = None) -> Derivation:
-    rows, stability, _, reads, exempt, divided, imposed = _build(graph, assumptions, known, zero, grown)
+    rows, stability, _, reads, exempt, divided, imposed, _ = _build(graph, assumptions, known, zero, grown)
     variables = sorted({v for expr in [*(e for e, _ in rows), *(a for d in stability for a in d.alternatives)]
                         for v, _ in expr.coeffs}, key=lambda v: (v.kind, v.owner))
     order = _objective_order(graph, zero, streams)
@@ -1652,6 +1703,7 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
     # which desideratum it violates.
     mode = {axis: "order" for axis in axes}      # "order" -> "enforced" -> "rejected"
     wanted: list = []
+    pruning: list[Pruning] = []
 
     def mandatory(axis) -> tuple[Desideratum, ...]:
         if not isinstance(axis, str):
@@ -1660,7 +1712,9 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
 
     def desiderata() -> tuple[Desideratum, ...]:
         if not wanted:
-            wanted.append(_build(graph, assumptions, known, zero, grown, True)[2])
+            built = _build(graph, assumptions, known, zero, grown, True)
+            wanted.append(built[2])
+            pruning.append(built[7])
         return wanted[0]
 
     abandoned: dict[str, str] = {}
@@ -1719,6 +1773,8 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
     derivation.enforced = tuple(axis for axis, how in mode.items() if how == "enforced")
     derivation.coupled_unmet.update({ray_label({axis: Fraction(1)}): why for axis, why in abandoned.items()})
     derivation.desiderata_builder = desiderata
+    desiderata()
+    derivation.pruning = pruning[0]
     if not couplings:
         return derivation
     evaluators = _gradient_evaluators.get()
