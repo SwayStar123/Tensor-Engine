@@ -100,7 +100,13 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
    Plus the remaining L2/L3 items in `docs/formalization.md`. Rounds 4-6 done (`docs/done.md`). Open:
    - Adam in the attention program (the update calculus and the first step are done, `attention_adam_first_step`; the
      program needs Tensor Programs IVb outer nonlinearities for a rank-S gradient, with `adam_limit` as the template,
-     ~3k lines) and in the norm programs;
+     ~3k lines). For the norm program, the executed state, six-EMA invariant, and exact unrolling of all three
+     parameter arrays and the row/outer gradient factorisation (including the RMS program moment) are done
+     (`norm_mlp_adam_moments_executed`, `norm_mlp_adam_parameters_executed`,
+     `norm_mlp_adam_gradient_factorization`). Next missing
+     lemma: `NormAdam.run_identity`, constructing the outer-event
+     GenX program (with `ms(a_t)` as a program moment) and identifying its parameters, output, and norm rows with
+     `NormAdam.run` for every `t ≤ T`; outer consistency, the limit, and pivot discharge then remain;
    - attention step 2 beyond the proved frozen, single-head S = 2 case: general S, multiple heads and a trained
      embedding;
    - singular-Gram batches: repeated-input outputs are done for Adam and Muon (T3); Adam has only a conditional transfer
