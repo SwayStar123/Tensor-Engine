@@ -16,6 +16,8 @@
   validate the coefficient and detector. Epsilon remains at the training-gradient scale because sign-like transient
   steps are not a general requirement.
 
+- **P0.7.5 executed decay gap (2026-10-22).** Done; see [findings](findings_log.md#2026-10-22--executed-bounded-decay-has-a-float32-contraction-gap).
+
 - **P0.3 depth-uniform certificates (2026-10-22).** Retained depth-decaying terms uniformly, recorded finite-depth
   dominance thresholds, and added conditional-centering provenance under its stated moment and symmetry assumption.
   DeepTransformerAdam now certifies 19/29 targets; `mu[W_o]` fails its Adam-epsilon bracket at an allowed box corner.

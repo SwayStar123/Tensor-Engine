@@ -200,7 +200,6 @@ _LP = ("todo P0.8.1: the solver's linear-program pass uses symbolic `Affine` exp
        "differential test) evaluates `Mono` exponents only (Rules/Model.lean header), and the same rule code runs on both")
 _ERROR = ("an error path (the rule raises: no part of a concatenation dominates the size); failing calls are not "
           "recorded as queries, and the model's `concatTotal` throws the same way")
-_NO_DECAY_GAP = "every shipped gate leaves growing memory unresolved"
 _BAD_DECLARATION = ("a primitive declaring a regime input its op lacks is a programming error, raised before any rule runs "
                     "(tests/test_regimes.py); no query is built from one")
 _MALFORMED_CALL = ("an op that owns a parameter its rule reads as a regime read, called without that parameter's scales, "
@@ -228,9 +227,6 @@ UNEXERCISED_BRANCHES = {
     ("tensor_engine/rules.py", "_prune.le", "if", "diff.coeffs", "false"): _LP,
     ("tensor_engine/primitives/dropout.py", "Dropout.forward", "if", "not isinstance(r, Mono)", "true"): _LP,
     ("tensor_engine/primitives/concat.py", "total", "if", "largest not in sizes", "true"): _ERROR,
-    ("tensor_engine/primitives/delta_rule.py", "_has_contraction_gap", "if",
-     "primitive.contraction_gap(producer)", "true"): _NO_DECAY_GAP,
-    ("tensor_engine/primitives/delta_rule.py", "DeltaRule.forward", "if", "gap", "true"): _NO_DECAY_GAP,
 }
 
 # the branch T5 added to `rules.forward` (a pretrained weight's grown part), which no query reached and the Lean model
