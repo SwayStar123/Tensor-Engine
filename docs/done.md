@@ -1,4 +1,13 @@
 # Done
+- **P0.4 finite-run event measurability (2026-10-22).** Proved that every finite-step SGD output bad event is measurable
+  under the continuity implied by the limit theorem's Lipschitz hypotheses.
+
+- **P0.4 network event transport (2026-10-22).** Proved the generic measurable-event probability identity from an
+  exact initial-weight pushforward; finite-run event measurability and the full network-law corollaries remain open.
+
+- **P0.4 network initial-weight law, partial (2026-10-22).** Proved the unused-column run identity, the joint product
+  Gaussian pushforward, and that the SGD program's first two G-vars are precisely fresh Gaussian blocks 1 and 2.
+
 - **P0.5 mHC executed Sinkhorn bounds (2026-10-15, PR #22).** The engine carries simultaneous-axis Sinkhorn copy
   symmetry, derives and exports its inverse-composed-depth epsilon, and uses either that exponent or the
   width-constant positive-epsilon exponent in fixed-size copy propagation while rejecting conflicting consumers. Lean
