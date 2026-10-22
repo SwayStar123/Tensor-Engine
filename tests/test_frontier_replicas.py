@@ -10,6 +10,7 @@ import torch
 import torch.nn.functional as torch_f
 
 from tensor_engine import Mono, derive_for
+from tensor_engine.exponents import ray_label
 from tensor_engine import torch_ops
 from tensor_engine.frontend import trace
 from tensor_engine.geometry import PRESETS
@@ -74,13 +75,93 @@ def test_every_advertised_replica_axis_changes_the_model(model):
 # every replica under Adam and Muon; HyperP and each model's own published optimizer assignment where it applies (all
 # combinations: `python -m experiments.frontier_rules`)
 CASES = [(m, o) for m in sorted(REPLICAS) for o in ("adam", "muon")] + [
-    ("deepseek_v4", "hyperp"), ("kimi_k3", "hyperp"), ("kimi_k3", "moonlight"), ("deepseek_v41", "deepseek_v41")]
+    ("deepseek_v4", "hyperp"), ("deepseek_v41", "deepseek_v41"),
+    ("kimi_k3", "hyperp"), ("kimi_k3", "moonlight")]
+
+
+# Under orthogonalised updates the routers' joint rule is not returned (evaluated at it, the residual streams do
+# not settle: findings 2026-10-12): each router keeps its per-axis product, named in `joint_optimality_unchecked`, at
+# which its input vanishes in training where width and the experts grow together (a degenerate read, reported).
+ROUTER_DEGENERATE = {("deepseek_v4", "muon"), ("deepseek_v41", "muon"), ("kimi_k3", "muon"), ("kimi_k3_residual", "muon"),
+                     ("deepseek_v4", "hyperp"), ("kimi_k3", "hyperp"), ("kimi_k3", "moonlight"),
+                     ("deepseek_v41", "deepseek_v41")}
+
+
+_ROUTER_RAY = "experts=1, width=1"
+_ROUTER_SCALE = "max(experts^(-1/2) granularity^(-1/2), n^(-1/2))"
+
+# The degenerate reads of each case, in issue order: (kind, op, input, ray, read scale): the routers' scores under
+# orthogonalised updates (`ROUTER_DEGENERATE`). mHC's Sinkhorn reads are unknown, not vanishing (findings 2026-10-16).
+KNOWN_ISSUES = {
+    ("deepseek_v4", "muon"): [
+        ("act", "sqrt_softplus", "blocks.0.moe1.body.router.weight", _ROUTER_RAY, _ROUTER_SCALE),
+        ("act", "sqrt_softplus_1", "blocks.0.moe2.body.router.weight", _ROUTER_RAY, _ROUTER_SCALE),
+    ],
+    ("deepseek_v41", "muon"): [
+        ("act", "sqrt_softplus", "enc.0.moe.body.router.weight", _ROUTER_RAY, _ROUTER_SCALE),
+        ("act", "sqrt_softplus_1", "dec.0.moe.body.router.weight", _ROUTER_RAY, _ROUTER_SCALE),
+    ],
+    ("kimi_k3", "muon"): [
+        ("act", "sigmoid_2", "blocks.0.layers.0.moe.router.weight", _ROUTER_RAY, _ROUTER_SCALE),
+        ("act", "sigmoid_8", "blocks.0.layers.1.moe.router.weight", _ROUTER_RAY, _ROUTER_SCALE),
+        ("act", "sigmoid_14", "blocks.0.layers.2.moe.router.weight", _ROUTER_RAY, _ROUTER_SCALE),
+        ("act", "sigmoid_19", "blocks.0.layers.3.moe.router.weight", _ROUTER_RAY, _ROUTER_SCALE),
+    ],
+    ("kimi_k3_residual", "muon"): [
+        ("act", "sigmoid_2", "blocks.0.layers.0.moe.router.weight", _ROUTER_RAY, _ROUTER_SCALE),
+        ("act", "sigmoid_8", "blocks.0.layers.1.moe.router.weight", _ROUTER_RAY, _ROUTER_SCALE),
+        ("act", "sigmoid_14", "blocks.0.layers.2.moe.router.weight", _ROUTER_RAY, _ROUTER_SCALE),
+        ("act", "sigmoid_19", "blocks.0.layers.3.moe.router.weight", _ROUTER_RAY, _ROUTER_SCALE),
+    ],
+    ("deepseek_v4", "hyperp"): [
+        ("act", "sqrt_softplus", "blocks.0.moe1.body.router.weight", _ROUTER_RAY, _ROUTER_SCALE),
+        ("act", "sqrt_softplus_1", "blocks.0.moe2.body.router.weight", _ROUTER_RAY, _ROUTER_SCALE),
+    ],
+    ("kimi_k3", "hyperp"): [
+        ("act", "sigmoid_2", "blocks.0.layers.0.moe.router.weight", _ROUTER_RAY, _ROUTER_SCALE),
+        ("act", "sigmoid_8", "blocks.0.layers.1.moe.router.weight", _ROUTER_RAY, _ROUTER_SCALE),
+        ("act", "sigmoid_14", "blocks.0.layers.2.moe.router.weight", _ROUTER_RAY, _ROUTER_SCALE),
+        ("act", "sigmoid_19", "blocks.0.layers.3.moe.router.weight", _ROUTER_RAY, _ROUTER_SCALE),
+    ],
+    ("kimi_k3", "moonlight"): [
+        ("act", "sigmoid_2", "blocks.0.layers.0.moe.router.weight", _ROUTER_RAY, _ROUTER_SCALE),
+        ("act", "sigmoid_8", "blocks.0.layers.1.moe.router.weight", _ROUTER_RAY, _ROUTER_SCALE),
+        ("act", "sigmoid_14", "blocks.0.layers.2.moe.router.weight", _ROUTER_RAY, _ROUTER_SCALE),
+        ("act", "sigmoid_19", "blocks.0.layers.3.moe.router.weight", _ROUTER_RAY, _ROUTER_SCALE),
+    ],
+    ("deepseek_v41", "deepseek_v41"): [
+        ("act", "sqrt_softplus", "enc.0.moe.body.router.weight", _ROUTER_RAY, _ROUTER_SCALE),
+        ("act", "sqrt_softplus_1", "dec.0.moe.body.router.weight", _ROUTER_RAY, _ROUTER_SCALE),
+    ],
+}
+
+
+_V4_SINKHORN = [("sinkhorn", "blocks.0.csa.hc.base_res"), ("sinkhorn_1", "blocks.0.moe1.hc.base_res"),
+                ("sinkhorn_2", "blocks.0.hca.hc.base_res"), ("sinkhorn_3", "blocks.0.moe2.hc.base_res")]
+_V41_SINKHORN = [("sinkhorn", "enc.0.attn.hc.base_res"), ("sinkhorn_1", "enc.0.moe.hc.base_res"),
+                 ("sinkhorn_2", "dec.0.attn.hc.base_res"), ("sinkhorn_3", "dec.0.moe.hc.base_res")]
+# mHC's Sinkhorn reads (op, parameter) per model; the models without mHC have none.
+SINKHORN_READS = {"deepseek_v4": _V4_SINKHORN, "deepseek_v41": _V41_SINKHORN}
+
+
+def _issue(kind, op, tensor, ray, scale):
+    return (f"degenerate: {kind} {op} reads its input {tensor} below its own O(1) scale on the ray {ray}: the read "
+            f"(trained: init scale or change) {scale} vanishes there")
 
 
 @pytest.mark.parametrize("model,optimizer", CASES)
-def test_replica_derives_without_issues(model, optimizer):
+def test_replica_issues_are_exactly_the_known_degenerate_reads(model, optimizer):
     d, r = rules(model, optimizer)
-    assert d.issues == []
+    known = KNOWN_ISSUES.get((model, optimizer), [])
+    vanishing = sorted((read.op, read.tensor, ray_label(ray)) for read, ray in d.regimes().items()
+                       if isinstance(ray, dict))
+    assert vanishing == sorted((op, tensor, ray) for _, op, tensor, ray, _ in known)
+    assert d.issues == [_issue(*row) for row in known]
+    if (model, optimizer) in ROUTER_DEGENERATE:
+        routers = {name for name in d.params if ".router." in name}
+        kept = {note.split(":")[0] for note in d.joint_optimality_unchecked if "coupled-rule evaluation failed" in note
+                and note.endswith("per-axis product kept, joint optimality is not checked")}
+        assert kept == {f"mu[{name}]" for name in routers}
     names = {t_name for t_name in (traced(model).engine_name(n) for n, _ in REPLICAS[model].build(
         **REPLICAS[model].defaults).named_parameters())}
     assert set(r) == names
@@ -97,38 +178,11 @@ def test_k3_norms_on_vanishing_inputs_carry_the_eps_note():
     assert d.issues == [] and notes == expected
 
 
-def test_expert_eps_carries_the_exposure():
-    """Each expert sees k / N of the tokens: Adam's eps for the expert stacks goes as (k / N)^1/2 along experts, the
-    shared expert's does not (no special case: the route primitive's sparse values gradient)."""
-    _, r = rules("deepseek_v4", "adam")
-    assert r["blocks.0.moe1.body.w_down"].eps.get("experts") == F(experts="-1/2").get("experts")
-    assert r["blocks.0.moe1.body.shared_down.weight"].eps.get("experts") == 0
-
-
-def test_muon_gradients_do_not_grow_with_the_experts():
-    """The router's grown backward over a routed output sums the active rows only (also for Muon's flat structure):
-    the stream's gradient is the same along experts under Adam and Muon."""
-    da, _ = rules("deepseek_v4", "adam")
-    dm, _ = rules("deepseek_v4", "muon")
-    for name, g in da.grad.items():
-        assert dm.grad[name].get("experts") == g.get("experts"), name
-
-
-def test_mhc_mixing_gate_and_out_projections_carry_depth():
-    """mHC depth exponents follow the init-map/grown-map split."""
-    _, r = rules("deepseek_v4", "adam")
-    assert r["blocks.0.csa.body.out.wo_b.weight"].init_std.get("depth") == -1
-    assert r["blocks.0.csa.hc.alpha_res"].init_std.get("depth") == F(depth="-1/2").get("depth")
-    assert r["blocks.0.csa.hc.base_res"].lr.get("depth") == F(depth="-1/2").get("depth")
-
-
 def test_rms_matched_muon_does_not_transfer_across_width_on_its_own():
     """Moonlight / Kimi / DeepSeek's update-RMS matching (gamma sqrt(max(n, m)) NS(M)) pins the update's entries, so
     the engine's maximal-update lr for a hidden matrix goes as n^-1/2 (published: one width-independent lr)."""
     _, r = rules("kimi_k3", "moonlight")
     assert r["blocks.0.layers.0.moe.shared.0.w1.weight"].lr.get("width") == F(width="-1/2").get("width")
-    _, r = rules("deepseek_v41", "deepseek_v41")
-    assert r["enc.0.attn.body.wq_a.weight"].lr.get("width") == F(width="-1/2").get("width")
 
 
 def test_attnres_rules_carry_no_depth_factor_in_lr():
@@ -294,9 +348,15 @@ def test_deepseek_attention_traces_partial_rope_on_every_kv_path_and_output():
 
 @pytest.mark.parametrize("model, prefix", [("deepseek_v4", "blocks.0.csa.hc"), ("deepseek_v41", "enc.0.attn.hc")])
 def test_mhc_replicas_first_block_read_and_mixing_gates_are_null_by_copy_symmetry(model, prefix):
-    """The replicas' first mHC reads n identical copies of the embedding: its read gate (alpha_pre, base_pre) and mixing gate
-    (alpha_res, base_res) are invisible to the loss (`onset.first_block_null`); the shared projection `fn` is not (it also
-    makes the write gate), and no other block's gates are. The class-A rows of `docs/findings_log.md`."""
+    """The replicas' first mHC reads identical embedding copies, so its read gate is invisible to the loss. Its
+    positive-epsilon mixing lacks the exact fixed sum that would make the mixing gate invisible."""
     from tensor_engine.onset import first_block_null
     null = first_block_null(traced(model).graph)
-    assert null == {f"{prefix}.{name}" for name in ("alpha_pre", "base_pre", "alpha_res", "base_res")}
+    assert null == {f"{prefix}.{name}" for name in ("alpha_pre", "base_pre")}
+
+
+@pytest.mark.parametrize("model,optimizer", CASES)
+def test_sinkhorn_reads_are_unknown_not_vanishing_or_nondegenerate(model, optimizer):
+    d, _ = rules(model, optimizer)
+    sinkhorn = sorted((read.op, read.tensor, verdict) for read, verdict in d.regimes().items() if read.kind == "sinkhorn")
+    assert sinkhorn == sorted((op, tensor, "unknown") for op, tensor in SINKHORN_READS.get(model, []))

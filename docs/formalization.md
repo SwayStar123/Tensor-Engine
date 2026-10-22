@@ -232,10 +232,10 @@ Statement review (what each says; what it does not):
 - Statement review (what each says; what it does not): `capture_frame` and `capture_descent` are about the executed op.
   The key null's parts (2)-(3) take the textbook VJP as given (it is not derived from the executed op's derivative).
   `momentum_ledger` is about an abstract normed space and projection; its part (1) is an algebraic identity, and with
-  eps > 0 the two normalisations differ. `depth_cone` is a pure inequality; that the first-update tangents J U (a
-  nonlinear map of the residual, with ⟨r, J U⟩ ≥ 0 by descent) behave like a PSD kernel with bounded condition number
-  is the stated `capture.DEPTH_CONE`. The engine prints the frame and descent constants in its certificates; no
-  coefficient depends on them. Open: rule B's mean-gradient witness, a population frame gap from the graph.
+  eps > 0 the two normalisations differ. `depth_cone` is a pure inequality; connecting the executed update to the
+  residual tangent, its sign and support, and its PSD-kernel conditioning remain stated. Rule B's centred-gradient
+  identity and bound are also stated, not derived. The engine prints the frame and descent constants in its
+  certificates; no coefficient depends on them. Open: these witnesses and a population frame gap from the graph.
 
 ## L2 — schedules and lr-free (`sde.py`, `torch_optim.py`)
 - [x] momentum_walk closed form: Σ_ij β^|i-j| = tτ − 2β(1−β^t)/(1−β)² (exact; checked against the executed formula, a closed form with no coefficient to route)
@@ -292,9 +292,15 @@ Every claim the new primitives and transforms read is proved, with no sorry; the
 three. By area:
 - **Routing:** normalised top-k weights; the second moment of a weighted sum of uncorrelated selected members; the
   sparse-RMS and sparse aligned sums (Cauchy-Schwarz over the support); the softplus / sqrt(softplus) router scores.
-- **StreamMix:** coherent / orthogonal weighted sums and their VJPs. Sinkhorn: unit column sums, entries in [0, 1],
-  cross-ratio bounds, one step's derivative. Doubly-stochastic matrices: l2 contraction (Schur test), closure under
-  products, mean preservation. The hyper-stream forward bound and the deviation identity; the depth bound.
+- **StreamMix:** coherent / orthogonal weighted sums and their VJPs. Sinkhorn: unit column sums (eps = 0), entries in
+  [0, 1], cross-ratio bounds, one step's derivative; the executed eps-final map (`sinkhorn_executed`, 2026-10-14):
+  `Ops.sinkhorn` itself is positive with column sums at most 1 - eps / (n (1 + n eps) + eps), the last step's entry
+  floor from the iteration-uniform invariant, the resulting defect band, and the final column-sum map's eps-scaled
+  derivative and Lipschitz bound. Column-substochastic transport (max over streams forward, sum over streams
+  backward, products); the streams' deviation from copies contracts by
+  1 - n delta - eta_lo with forcing (eta_hi - eta_lo) |mean| (`hyper_stream_deviation`); a change splits into its
+  action on the deviation and its column sums times the mean (`fixed_sum_annihilation`). The full logit-Jacobian
+  remains open; its fixed-iteration bound is the rule's stated hypothesis.
 - **Recurrence:** the scan's exact unrolling; the erasure's contraction (0 <= e beta, e beta |k|^2 <= 2); the state
   bound; the readout's moment; the VJPs in q, v, k, beta, decay; short-conv window moments; the bounded decay gate.
 - **Compression:** block softmax weights and derivative; the convex mean plus noise; the sink normalisation; key
@@ -325,7 +331,7 @@ Not done:
   the per-file `rejects_*` re-checks are gone and the negative controls live once, on a two-variable toy, in
   `Proofs/Solver/Check.lean` (`Controls`: `rejects_raised`, `rejects_lowered`, `rejects_self_witness`,
   `rejects_lex_dual`). Python still rejects the same controls for every derivation when it renders a file. The
-  `maxHeartbeats 0` pragmas are no longer needed. Statements (`lex_max`, `envelopes_exact`, `unique`,
+  `maxHeartbeats 0` pragmas are no longer needed. Statements (`lex_max`, `sampled_envelopes_match`, `unique`,
   `*_identity_holds`) are unchanged. Generator: `python -m tensor_engine.claims.solver_certificates --write`.
 
 - [x] Wave 2 (T8, 2026-10-04): uniqueness over the rows PLUS the stated desiderata (`Uniqueness` with `lex`, `Solver.uniqueOk`,
@@ -336,7 +342,7 @@ Not done:
   every objective in any order has x* as its lexicographic maximum over S and no other values), `lexMaxS_order_free` (pivots fixed),
   the orbit lemmas (`orbitFrom_eval`, `orbit_sum_le`, ...: x* plus nonnegative multiples of all the gauge directions together stays
   in S, keeps the pins and the loss's tensors and the slack of every exact row), `bndOk_sound`, `uniqueOk_sound`, and per derivation
-  `Solver.<Name>.lex_max` / `.envelopes_exact` (both over S) / `.unique` (12 derivations, 52 solves, `decide +kernel`;
+  `Solver.<Name>.lex_max` / `.sampled_envelopes_match` (both over S) / `.unique` (12 derivations, 52 solves, `decide +kernel`;
   `PrenormTanhHalfSgd` is an enforced solve with imposed alpha = 1/2 under SGD, `AttentionUnitScoresAdam` a failed
   enforcement whose search tree has infeasible leaves); `envelope_certificate_identity_holds` restated over
   `Uniqueness`. Controls (`Proofs/Solver/Check.lean`): `branched` (accepted; `check` rejects it) with `rejects_branched_missing_case`,

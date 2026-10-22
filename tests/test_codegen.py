@@ -5,6 +5,8 @@ import sys
 import itertools
 import pytest
 import torch
+import torch.nn.functional as F
+from torch import nn
 
 from tensor_engine import ADAM, derive, derive_for, parameterize
 from tensor_engine.calculus import LION, MUON, SGD, Sphere
@@ -32,7 +34,9 @@ def _states_after(init, model, seed):
 
 def _check(traced, build, rules, width, base_lr, base_eps, depths=None, factors=None, base_weight_decay=None):
     model = build()
-    code = generate(traced, model, rules, width, base_lr, base_eps, depths, factors, base_weight_decay)
+    scales = derive(traced.graph).numeric_scales
+    code = generate(traced, model, rules, width, base_lr, base_eps, depths, factors, base_weight_decay,
+                    numeric_scales=scales)
     imports = [line for line in code.source().splitlines() if line.startswith(("import ", "from "))]
     assert imports == ["import torch"]
     generated = code.load()
@@ -94,6 +98,71 @@ def test_small_gpt_with_tied_head_multiplier():
         h.remove()
 
 
+@pytest.mark.parametrize("frontend", ["sdpa", "mha"])
+@pytest.mark.parametrize("mask_dtype", [torch.bool, torch.float32])
+def test_generated_setup_sliding_attention_changed_extent_values_and_gradients(frontend, mask_dtype):
+    def mask_value(allowed, true_means_visible):
+        if mask_dtype == torch.bool:
+            return allowed if true_means_visible else ~allowed
+        return torch.zeros_like(allowed, dtype=mask_dtype).masked_fill(~allowed, float("-inf"))
+
+    class SDPA(nn.Module):
+        def __init__(self, width, query, key, window):
+            super().__init__()
+            self.width, self.query, self.key = width, query, key
+            self.q_proj = nn.Linear(width, width)
+            self.k_proj = nn.Linear(width, width)
+            self.v_proj = nn.Linear(width, width)
+            q = torch.arange(query)[:, None]
+            k = torch.arange(key)[None, :]
+            self.register_buffer("mask", mask_value((k <= q) & (q - k < window), True))
+
+        def forward(self, query, memory):
+            return F.scaled_dot_product_attention(self.q_proj(query), self.k_proj(memory), self.v_proj(memory),
+                                                  attn_mask=self.mask)
+
+    class MHA(nn.Module):
+        def __init__(self, width, query, key, window):
+            super().__init__()
+            self.width, self.query, self.key = width, query, key
+            self.attn = nn.MultiheadAttention(width, 2, batch_first=True)
+            q = torch.arange(query)[:, None]
+            k = torch.arange(key)[None, :]
+            self.register_buffer("mask", mask_value((k <= q) & (q - k < window), False))
+
+        def forward(self, query, memory):
+            return self.attn(query, memory, memory, attn_mask=self.mask, need_weights=False)[0]
+
+    model_type = SDPA if frontend == "sdpa" else MHA
+    build = lambda width, length, window: model_type(width, 3 * length, 4 * length, window)  # noqa: E731
+    example = lambda width, query, key: (torch.randn(2, query, width), torch.randn(2, key, width))  # noqa: E731
+    traced = trace(build, lambda m: example(m.width, m.query, m.key), widths=None,
+                   axes={"width": (8, 16), "length": (2, 4), "window": (2, 4)},
+                   layouts={"query": "BTF", "memory": "BTF"})
+    rules = parameterize(derive(traced.graph), ADAM)
+    target = {"width": 16, "length": 4, "window": 4}
+    eager = build(**target)
+    generated = build(**target)
+    torch.manual_seed(123)
+    traced.init_(eager, rules, target)
+    torch.manual_seed(123)
+    runtime = generate(traced, generated, rules, target, 1e-3, 1e-8, numeric_scales={}).load()
+    runtime["init_"](generated)
+    traced.apply_multipliers(eager, rules, target)
+    runtime["apply_multipliers"](generated)
+
+    eager_inputs = tuple(value.requires_grad_() for value in example(16, 12, 16))
+    generated_inputs = tuple(value.detach().clone().requires_grad_() for value in eager_inputs)
+    eager_output = eager(*eager_inputs)
+    generated_output = generated(*generated_inputs)
+    torch.testing.assert_close(generated_output, eager_output)
+    eager_grads = torch.autograd.grad(eager_output.square().sum(), eager_inputs + tuple(eager.parameters()))
+    generated_grads = torch.autograd.grad(generated_output.square().sum(),
+                                          generated_inputs + tuple(generated.parameters()))
+    for actual, expected in zip(generated_grads, eager_grads):
+        torch.testing.assert_close(actual, expected)
+
+
 def test_marker_multiplier_uses_public_frontend_setter():
     traced = trace(lambda w: MarkerGPT(w, tied=True), TOKENS, (32, 64), {"idx": "BT"})
     d = derive(traced.graph)
@@ -119,7 +188,7 @@ def test_gauges_have_the_same_forward_and_first_update_in_frontend_and_codegen(b
         model = build(width)
         torch.manual_seed(123)
         if generated:
-            runtime = generate(traced, model, rules, width, 2e-3, 1e-8).load()
+            runtime = generate(traced, model, rules, width, 2e-3, 1e-8, numeric_scales={}).load()
             runtime["init_"](model)
             groups = runtime["param_groups"](model)
             runtime["apply_multipliers"](model)
@@ -153,7 +222,7 @@ def test_small_gpt_with_depth_and_weight_decay():
 def test_generated_file_runs_without_the_engine(tmp_path):
     traced = trace(MLP, lambda m: (torch.randn(4, 32),), widths=(32, 64), layouts={"x": "BF"})
     rules = parameterize(derive(traced.graph), ADAM)
-    code = generate(traced, MLP(128), rules, 128, base_lr=3e-3, base_eps=1e-8)
+    code = generate(traced, MLP(128), rules, 128, base_lr=3e-3, base_eps=1e-8, numeric_scales={})
     path = code.write(tmp_path / "rules_mlp.py")
     # the engine is made unimportable (None in sys.modules raises ImportError), so any engine import fails
     script = (f"import sys; sys.path.insert(0, {str(tmp_path)!r}); sys.modules['tensor_engine'] = None\n"
@@ -172,7 +241,7 @@ def test_plain_optimizers_are_accepted():
     traced = trace(MLP, lambda m: (torch.randn(4, 32),), widths=(32, 64), layouts={"x": "BF"})
     for optimizer in (ADAM, SGD, LION):
         rules = parameterize(derive_for(traced.graph, optimizer), optimizer)
-        assert generate(traced, MLP(128), rules, 128, 3e-3).groups
+        assert generate(traced, MLP(128), rules, 128, 3e-3, numeric_scales={}).groups
 
 
 @pytest.mark.parametrize("optimizer", [MUON, Sphere(ADAM), Sphere(MUON, edge=ADAM, exclude_input=True), HYPERP])
@@ -181,7 +250,7 @@ def test_codegen_refuses_what_it_cannot_express(optimizer):
     traced = trace(MLP, lambda m: (torch.randn(4, 32),), widths=(32, 64), layouts={"x": "BF"})
     rules = parameterize(derive_for(traced.graph, optimizer), optimizer)
     with pytest.raises(ValueError, match="plain per-group"):
-        generate(traced, MLP(128), rules, 128, 3e-3)
+        generate(traced, MLP(128), rules, 128, 3e-3, numeric_scales={})
 
 
 @pytest.mark.parametrize("generated", [False, True])
@@ -190,7 +259,7 @@ def test_setup_operations_work_in_every_order_and_apply_only_once(generated):
     rules = parameterize(derive(traced.graph), ADAM, gauge=UnitInit())
     for order in itertools.permutations(("init", "groups", "apply")):
         model = MLP(128)
-        runtime = generate(traced, model, rules, 128, 1e-3, 1e-8).load() if generated else None
+        runtime = generate(traced, model, rules, 128, 1e-3, 1e-8, numeric_scales={}).load() if generated else None
         operations = ({"init": lambda: runtime["init_"](model),
                        "groups": lambda: runtime["param_groups"](model),
                        "apply": lambda: runtime["apply_multipliers"](model)} if generated else
@@ -223,7 +292,7 @@ def test_pretrained_checkpoint_rejects_a_nonunit_multiplier(generated):
     model = FrozenHidden(64)
     with pytest.raises(ValueError, match="pretrained checkpoint parameters require a unit multiplier"):
         if generated:
-            generate(traced, model, rules, 64, 1e-3)
+            generate(traced, model, rules, 64, 1e-3, numeric_scales={})
         else:
             traced.apply_multipliers(model, rules, 64)
 
@@ -256,7 +325,7 @@ def test_codegen_accepts_an_already_parametrized_model_and_uses_original_names()
     rules = parameterize(derive(traced.graph), ADAM, gauge=UnitInit())
     model = MLP(128)
     traced.apply_multipliers(model, rules, 128)
-    generated = generate(traced, model, rules, 128, 1e-3, 1e-8)
+    generated = generate(traced, model, rules, 128, 1e-3, 1e-8, numeric_scales={})
     names = {name for name, *_ in generated.init} | {g["name"] for g in generated.groups}
     assert names and all("parametrizations" not in name for name in names)
     runtime = generated.load()
@@ -311,7 +380,7 @@ def test_bad_late_parameter_leaves_setup_atomic(generated, bad_kind):
     assert list(dict(model.named_parameters()))[-1] == "gain.g"
     assert rules["fc.weight"].multiplier.value(traced.ratios(64)) != 1
     if generated:
-        runtime = generate(traced, model, rules, 64, 1e-3).load()
+        runtime = generate(traced, model, rules, 64, 1e-3, numeric_scales={}).load()
         runtime["PARAMETER_MULTIPLIERS"]["gain.g"] = 2.0
         torch.nn.utils.parametrize.register_parametrization(model.gain, "g", torch.nn.Identity())
         before = dict(model.named_parameters())
@@ -333,7 +402,7 @@ def test_unknown_factor_leaves_setup_atomic(generated):
     traced, _, rules = mapped_setup()
     model = MappedGain(64)
     if generated:
-        runtime = generate(traced, model, rules, 64, 1e-3).load()
+        runtime = generate(traced, model, rules, 64, 1e-3, numeric_scales={}).load()
         runtime["FACTORS"]["missing"] = 2.0
         apply = lambda: runtime["apply_multipliers"](model)
     else:
@@ -350,7 +419,7 @@ def test_constant_map_assumption_and_initialization_survive_randomized_model():
     with torch.no_grad():
         model.g.normal_()
     assert ("g", "const", 1.0) in traced.init_plan(model, rules, 64)
-    code = generate(traced, model, rules, 64, 1e-3)
+    code = generate(traced, model, rules, 64, 1e-3, numeric_scales={})
     assert ("g", "const", 1.0) in code.init
     code.load()["init_"](model)
     assert torch.equal(model.g, torch.ones_like(model.g))

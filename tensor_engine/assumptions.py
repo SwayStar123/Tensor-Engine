@@ -142,6 +142,14 @@ class Stated:
     statement: str
 
 
+def attained_divisors(names) -> Stated:
+    """The forward scales a rule divides by (reads negatively) that rest on an unattained claim (`solve._build`)."""
+    return Stated("attained divisors",
+                  f"Rules divide by the forward scales of {', '.join(sorted(names))}, which rest on a claim whose bound "
+                  "is not attained: they are read as attained; where one is below its bound, the quotient is larger "
+                  "than derived.")
+
+
 VANISHING_Z_DOT = Stated(
     "vanishing Z-dot",
     "The CLT reading of W x assumes every Z-dot coefficient vanishes: "
@@ -329,11 +337,12 @@ DESIDERATA = ("non_lazy", "nondegenerate")
 
 NONDEGENERATE = Stated(
     "nondegenerate reads",
-    "a tensor an op reads through a saturating function (an op whose rule requires the input to be O(1): a softmax, "
-    "a bounded activation) has trained scale Theta(1) (its init scale or its change per step, whichever is larger), "
-    "so the nonlinearity is not linearised in training; its input may vanish at init (muP's 1/d attention logits). "
-    "Enforced as a disjunction over the exact init scale (or its terms) and the change terms (a relaxation where they "
-    "read bound variables; the exact status is checked on the derived point, `Derivation.degenerate`).")
+    "an input an op reads against an O(1) scale of its own (`rules._regime`: a bounded activation's knee, a softmax's "
+    "temperature, a norm's eps) has trained scale Theta(1) (its init scale or its change per step, whichever is "
+    "larger), so the op is not linearised in training; its input may vanish at init (muP's 1/d attention logits). "
+    "Enforced for saturating reads as a disjunction over the exact init scale (or its terms) and the change terms (a "
+    "relaxation where they read bound variables; the exact status is checked on the derived point, "
+    "`Derivation.regimes`); a scale-free read (a norm's) is reported, not enforced.")
 
 NON_LAZY = Stated(
     "non-lazy tensors",

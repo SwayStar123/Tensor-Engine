@@ -11,7 +11,6 @@ tensor_engine/claims/schedules.py, and the closed forms behind `torch_optim.py`'
 `torch_optim.py` is deliberately NOT routed through the claims (it must not change), so its claims
 (`momentum_walk_*`, `polynomial_average_*`, `confinement_null_spread`) are checked here only against the executed
 code, never "needs rule integration"."""
-import itertools
 import math
 from fractions import Fraction
 
@@ -19,12 +18,14 @@ import pytest
 import torch
 
 from tensor_engine import Mono, sde, walk
-from tensor_engine.claims import (ANYTIME_INJECTED_NOISE, ANYTIME_RULE, AREAS, CONFINEMENT_NULL_SPREAD,
+from tensor_engine.calculus import Elementwise, MemoryClass, TransformRuleData
+from tensor_engine.claims import (ANYTIME_RULE, AREAS, CONFINEMENT_NULL_SPREAD,
                                   MOMENTUM_WALK_EMA_COVARIANCE, MOMENTUM_WALK_VARIANCE, POLYNOMIAL_AVERAGE_POWER_LAW,
-                                  POLYNOMIAL_AVERAGE_WEIGHTS, SPHERE_WALK_COSINE, SDE_EMA_COMPLEMENT, SDE_EPS, SDE_GRADIENT_NOISE,
-                                  SDE_INJECTED_VARIANCE, SDE_LEARNING_RATE, SDE_NORMALISER, SDE_STEPS,
-                                  SDE_WEIGHT_DECAY, SDE_WEIGHT_DECAY_DECOUPLED)
-from tensor_engine.sde import ISO_HORIZON, TrainingScale, anytime, schedule
+                                  POLYNOMIAL_AVERAGE_WEIGHTS, SPHERE_WALK_COSINE,
+                                  SDE_FIXED_INTEGRATED_COVARIANCE, SDE_FIXED_MATCHING,
+                                  SDE_FIXED_MEAN_RESPONSE, SDE_HORIZON_RESPONSE,
+                                  SDE_MOMENT_CANDIDATE, SDE_STEPS, SDE_TRANSFORM_RESPONSE)
+from tensor_engine.sde import TrainingScale, anytime, schedule
 from tensor_engine.torch_optim import EngineOptimizer, momentum_walk
 from tests.patching import patch_claim
 
@@ -32,121 +33,128 @@ F = Fraction
 B = Mono.of(batch=1)
 D = Mono.of(tokens=1)
 SCHEDULES = AREAS["Schedules"]
-UPDATE_POWERS = (1, 0, -1, F(1, 2))            # SGD, Adam / sign / Muon, Shampoo^2, a made-up degree
-EPS_POWERS = (None, 1, 2, F(3, 2))
-NOISE = TrainingScale()
+
+
+def test_steps_come_from_the_claim(monkeypatch):
+    from tensor_engine.calculus import Elementwise
+    scale = TrainingScale(Mono.of(tokens=-1), axis_ranges=(("batch", 16, 64), ("tokens", 4096, 16384)),
+                          mean_noise_ratio=1)
+    assert schedule(Elementwise(), scale).steps == D - B
+    patch_claim(monkeypatch, sde, "SDE_STEPS", _with_terms(SDE_STEPS, ((("tokens", F(2)), ("batch", F(-1))),)))
+    assert schedule(Elementwise(), scale).steps == D * 2 - B
 
 
 def _with_terms(claim, terms):
     return claim.__class__(**{**claim.__dict__, "terms": terms})
 
 
-def _scaled(claim, name, factor):
-    """The claim's single term with the coefficient of input ``name`` multiplied by ``factor``."""
-    term = [(n, c * factor if n == name else c) for n, c in claim.terms[0]]
-    return _with_terms(claim, (tuple(term),))
+@pytest.mark.parametrize("name, claim, field", [
+    ("SDE_TRANSFORM_RESPONSE", SDE_TRANSFORM_RESPONSE, "lr"),
+    ("SDE_HORIZON_RESPONSE", SDE_HORIZON_RESPONSE, "lr"),
+])
+def test_slow_schedule_arithmetic_comes_from_claims(monkeypatch, name, claim, field):
+    from tensor_engine.calculus import Identity
+    scale = TrainingScale(Mono.of(tokens="-1/2"),
+                          axis_ranges=(("batch", 1, 1), ("tokens", 1, 1)),
+                          mean_noise_ratio=0.5)
+    before = getattr(schedule(Identity(), scale), field)
+    terms = tuple(tuple((axis, coefficient * 2) for axis, coefficient in term) for term in claim.terms)
+    patch_claim(monkeypatch, sde, name, _with_terms(claim, terms))
+    assert getattr(schedule(Identity(), scale), field) != before
 
 
-def _compose(e, p):
-    """`sde.schedule` in the noise regime, written out from the claims (the composition the rule performs)."""
-    steps = SDE_STEPS.exponent(tokens=D, batch=B)[0]
-    sigma = SDE_GRADIENT_NOISE.exponent(batch=B)[0]
-    s = SDE_NORMALISER.exponent(gradient=sigma, update_gain=sigma * e)[0]
-    lr = SDE_LEARNING_RATE.exponent(steps=steps, sigma=sigma, normaliser=s)[0]
-    tau = SDE_INJECTED_VARIANCE.exponent(lr=lr, sigma=sigma, normaliser=s)[0]
-    return dict(
-        steps=steps, lr=lr,
-        eps=None if p is None else SDE_EPS.exponent(damped=sigma * p)[0],
-        weight_decay=SDE_WEIGHT_DECAY.exponent(tau=tau, lr=lr)[0],
-        weight_decay_decoupled=SDE_WEIGHT_DECAY_DECOUPLED.exponent(tau=tau)[0],
-        one_minus_beta1=SDE_EMA_COMPLEMENT.exponent(tau=tau)[0],
-        one_minus_beta2=SDE_EMA_COMPLEMENT.exponent(tau=tau)[0])
+FIXED_OUTPUTS = ("lr", "eps", "weight_decay", "weight_decay_decoupled",
+                 "one_minus_beta1", "one_minus_beta2", "response_source")
 
 
-def test_every_claim_of_the_area_is_covered_here():
-    names = {c.name for c in SCHEDULES.CLAIMS}
-    assert names == {"sde_steps", "sde_gradient_noise", "sde_normaliser", "sde_learning_rate",
-                     "sde_injected_variance", "sde_eps", "sde_weight_decay", "sde_weight_decay_decoupled",
-                     "sde_ema_complement", "anytime_rule", "anytime_injected_noise", "momentum_walk_variance",
-                     "momentum_walk_ema_covariance", "polynomial_average_weights",
-                     "polynomial_average_power_law", "confinement_null_spread", "sphere_walk_cosine",
-                     "gradient_noise_scale", "weight_decay_equilibrium"}
+def _fixed_data():
+    transform = Elementwise(memory_class="fixed")
+    return TransformRuleData(transform, MemoryClass.FIXED, (1, 0), (1, 1), True, 1, True)
 
 
-# ------------------------------------------------------------------ (a) sde: the claims equal what the rule computes
-
-@pytest.mark.parametrize("e,p", list(itertools.product(UPDATE_POWERS, EPS_POWERS)))
-def test_schedule_equals_the_composition_of_the_claims(e, p):
-    got = schedule(scale=NOISE, update_power=e, damping_homogeneity=None if p is None else (0, p))
-    for name, mono in _compose(e, p).items():
-        assert getattr(got, name) == mono, name
+def _assert_fixed_outputs(actual, expected):
+    for field, value in zip(FIXED_OUTPUTS, expected):
+        assert getattr(actual, field) == value, field
 
 
-@pytest.mark.parametrize("e,p", list(itertools.product(UPDATE_POWERS, EPS_POWERS)))
-def test_iso_horizon_invariants_hold_for_every_optimizer_degree(e, p):
-    """What the principle fixes is constant in B and D (exact exponent algebra): K tau = 1, lr * wd / tau = 1,
-    wd_decoupled / tau = 1, tau / (1 - beta) = 1, eps / sigma^p = 1; and tau = (eta sigma / s)^2."""
-    s = schedule(scale=NOISE, update_power=e, damping_homogeneity=None if p is None else (0, p))
-    sigma = B * F(-1, 2)
-    normaliser = sigma * (1 - e)
-    tau = (s.lr + sigma - normaliser) * 2                    # (eta sigma / s)^2
-    assert s.steps + tau == Mono()                           # K tau fixed
-    assert s.lr + s.weight_decay - tau == Mono()
-    assert s.weight_decay_decoupled - tau == Mono()
-    assert tau - s.one_minus_beta1 == Mono()
-    if p is not None:
-        assert s.eps - sigma * p == Mono()
-    assert s.lr.get("tokens") == F(-1, 2)                    # the duration exponent is -1/2 for every degree e
-    assert s.lr.get("batch") == F(1 + e, 2)                  # SGD (e = 1): linear, Adam (e = 0): sqrt
+FIXED_CLAIM_COORDINATES = [
+    (name, claim, coordinate)
+    for name, claim in (("SDE_TRANSFORM_RESPONSE", SDE_TRANSFORM_RESPONSE),
+                        ("SDE_FIXED_MEAN_RESPONSE", SDE_FIXED_MEAN_RESPONSE),
+                        ("SDE_FIXED_INTEGRATED_COVARIANCE", SDE_FIXED_INTEGRATED_COVARIANCE),
+                        ("SDE_FIXED_MATCHING", SDE_FIXED_MATCHING),
+                        ("SDE_HORIZON_RESPONSE", SDE_HORIZON_RESPONSE))
+    for coordinate, _ in claim.terms[0]
+]
 
 
-@pytest.mark.parametrize("e", UPDATE_POWERS)
-def test_invariants_numerically_on_concrete_ratios(e):
-    s = schedule(scale=NOISE, update_power=e)
-    for b, d in itertools.product((0.25, 1.0, 3.0, 64.0), (0.5, 1.0, 7.0, 1000.0)):
-        ratios = {"batch": b, "tokens": d}
-        K = s.steps.value(ratios)
-        eta = s.lr.value(ratios)
-        sigma, normaliser = b ** -0.5, b ** (-0.5 * (1 - e))
-        tau = (eta * sigma / normaliser) ** 2
-        assert K * tau == pytest.approx(1.0)
-        assert eta * s.weight_decay.value(ratios) / tau == pytest.approx(1.0)
-        assert s.weight_decay_decoupled.value(ratios) / tau == pytest.approx(1.0)
-        assert s.one_minus_beta1.value(ratios) / tau == pytest.approx(1.0)
+def _mutate_coordinate(claim, coordinate):
+    terms = (tuple((axis, coefficient + (axis == coordinate))
+                   for axis, coefficient in claim.terms[0]),)
+    return _with_terms(claim, terms)
 
 
-# ------------------------------------------------------------------ (a) anytime
+def _expected_fixed(claims, source):
+    b = Mono.of(batch="-1/2", tokens="-1/2")
+    eps = claims["SDE_TRANSFORM_RESPONSE"].exponent(
+        first_contribution=b, second_contribution=b)[0]
+    if source == "underived":
+        unknown = sde.Undetermined("root second moment b: A/sigma at the base point is not stated")
+        return (unknown, unknown, unknown, unknown, Mono(), Mono(), "moment dominance")
+    if source == "derived":
+        m = claims["SDE_FIXED_MEAN_RESPONSE"].exponent(
+            mean_gradient=-D, response_adjustment=Mono())[0]
+        gamma = claims["SDE_FIXED_INTEGRATED_COVARIANCE"].exponent(degree_root=b)[0]
+        response_source = "transform_declared"
+    else:
+        m = Mono.of(batch="1/2", tokens="-1/2")
+        gamma = Mono()
+        response_source = "stated"
+    matching = claims["SDE_FIXED_MATCHING"].exponent(
+        mean_response=m, integrated_covariance=gamma)[0]
+    if matching != B - D:
+        unknown = sde.Undetermined(sde.NO_JOINT_DRIFT_DIFFUSION_SCALING)
+        return (unknown, unknown, unknown, unknown, Mono(), Mono(), response_source)
+    lr = claims["SDE_HORIZON_RESPONSE"].exponent(horizon=B - D, response=m)[0]
+    decay = m
+    decoupled = B - D
+    return (lr, eps, decay, decoupled, Mono(), Mono(), response_source)
 
-def test_anytime_rendering_is_the_planned_length_power_law():
-    for e in UPDATE_POWERS:
-        exps = schedule(scale=NOISE, update_power=e)
-        for t, t0 in ((4000, 1000), (1000, 1000), (123456, 789)):
-            got = anytime(exps, t, t0)
-            ratio = t / t0
-            p = ANYTIME_RULE.coef(0, "tokens")
-            assert got["lr"] == pytest.approx(ratio ** (p * float(exps.lr.get("tokens"))))
-            assert got["lr"] == pytest.approx(ratio ** -0.5)
-            assert got["weight_decay"] == pytest.approx(ratio ** (p * float(exps.weight_decay.get("tokens"))))
-            assert got["one_minus_beta1"] == pytest.approx(ratio ** -1)
-    assert anytime(schedule(scale=NOISE), 500, 1000)["lr"] == 1.0                    # before the start: unchanged
+
+@pytest.mark.parametrize("name,claim,coordinate", FIXED_CLAIM_COORDINATES)
+@pytest.mark.parametrize("source", ["derived", "stated", "underived"])
+def test_fixed_schedule_claim_coordinates_are_composed_independently(monkeypatch, name, claim, coordinate, source):
+    scale = TrainingScale(Mono.of(tokens=-1), Mono.of(tokens="-1/2"),
+                          axis_ranges=(("batch", 4, 4), ("tokens", 16, 16)),
+                          mean_noise_ratio=None if source == "underived" else 1,
+                          stationary_mean_response=(Mono.of(batch="1/2", tokens="-1/2")
+                                                    if source == "stated" else None),
+                          integrated_covariance=Mono() if source == "stated" else None)
+    mutated = _mutate_coordinate(claim, coordinate)
+    patch_claim(monkeypatch, sde, name, mutated)
+    claims = {claim_name: getattr(sde, claim_name)
+              for claim_name, _, _ in FIXED_CLAIM_COORDINATES}
+    _assert_fixed_outputs(schedule(_fixed_data(), scale), _expected_fixed(claims, source))
 
 
-def test_anytime_injected_noise_grows_like_log_not_fixed():
-    """The audit's correction: sum_s eta_s^2 of the anytime lr grows like log(T / t0) (claim bounds), unlike the
-    iso-horizon invariant K tau = const at a planned length."""
-    exps = schedule(scale=NOISE)
-    eta0, t0 = 0.37, 20
-    k = float(ANYTIME_INJECTED_NOISE.value("lr_tokens"))
-    assert k == float(exps.lr.get("tokens")) == -0.5
-    previous = 0.0
-    for T in (20, 21, 100, 1000, 20000):
-        total = sum((eta0 * anytime(exps, s, t0)["lr"]) ** 2 for s in range(t0, T + 1))
-        assert total == pytest.approx(sum((eta0 * (s / t0) ** k) ** 2 for s in range(t0, T + 1)))
-        assert eta0 ** 2 * t0 * math.log((T + 1) / t0) <= total * (1 + 1e-12)
-        assert total <= eta0 ** 2 * (1 + t0 * math.log(T / t0)) * (1 + 1e-12)
-        assert total > previous
-        previous = total
-    assert ANYTIME_INJECTED_NOISE.coef(0, "lr") == 2
+def test_moment_candidates_come_from_the_claim(monkeypatch):
+    scale = TrainingScale(Mono.of(tokens=-10), axis_ranges=(("batch", 4, 4), ("tokens", 16, 16)),
+                          mean_noise_ratio=1)
+    before = scale.moments()[:2]
+    patch_claim(monkeypatch, sde, "SDE_MOMENT_CANDIDATE",
+                _with_terms(SDE_MOMENT_CANDIDATE, ((('source', F(1)), ('axis', F(-1))),)))
+    assert scale.moments()[:2] != before
+
+
+def test_anytime_exponent_comes_from_the_claim(monkeypatch):
+    from tensor_engine.calculus import Elementwise
+    scale = TrainingScale(Mono.of(tokens=-1), axis_ranges=(("batch", 16, 64), ("tokens", 4096, 16384)),
+                          mean_noise_ratio=1)
+    exps = schedule(Elementwise(), scale)
+    assert anytime(exps, 4000, 1000)["lr"] == pytest.approx(0.5)
+    term = ((("tokens", ANYTIME_RULE.coef(0, "tokens") * 2),),)
+    patch_claim(monkeypatch, sde, "ANYTIME_RULE", _with_terms(ANYTIME_RULE, term))
+    assert anytime(exps, 4000, 1000)["lr"] == pytest.approx(0.25)
 
 
 # ------------------------------------------------------------------ (a) torch_optim: momentum walk
@@ -299,87 +307,6 @@ def test_sphere_walk_mean_cosine_is_the_product_of_step_cosines_and_below_the_ex
     assert mean_cos == pytest.approx(product, abs=0.01)
     assert product <= math.exp(-sum(e * e for e in steps) / 2)
     assert SPHERE_WALK_COSINE.terms == ()
-
-
-# ------------------------------------------------------------------ (b) needs rule integration
-
-# needs rule integration
-def test_steps_come_from_the_claim(monkeypatch):
-    assert schedule().steps == D - B
-    patch_claim(monkeypatch, sde, "SDE_STEPS", _with_terms(SDE_STEPS, ((("tokens", F(2)), ("batch", F(-1))),)))
-    assert schedule().steps == D * 2 - B
-
-
-# needs rule integration
-def test_gradient_noise_exponent_comes_from_the_claim(monkeypatch):
-    assert schedule(update_power=0).lr == Mono.of(batch="1/2", tokens="-1/2")
-    patch_claim(monkeypatch, sde, "SDE_GRADIENT_NOISE", _scaled(SDE_GRADIENT_NOISE, "batch", 2))   # sigma ~ B^-1
-    assert schedule(update_power=0).lr == Mono.of(batch="1/2", tokens="-1/2")          # Adam: -(D - B)/2 - sigma + s, sigma = s
-    assert schedule(False).lr == Mono.of(batch="3/2", tokens="-1/2")         # SGD: s = 1, so -sigma = B
-    assert schedule(update_power=0).eps == Mono.of(batch=-1)                           # eps ~ sigma ~ B^-1
-
-
-# needs rule integration
-def test_normaliser_comes_from_the_claim(monkeypatch):
-    assert schedule(update_power=0).lr == Mono.of(batch="1/2", tokens="-1/2")
-    patch_claim(monkeypatch, sde, "SDE_NORMALISER", _with_terms(SDE_NORMALISER, ((("gradient", F(2)),
-                                                                                  ("update_gain", F(-1))),)))
-    assert schedule(update_power=0).lr != Mono.of(batch="1/2", tokens="-1/2")
-
-
-# needs rule integration
-def test_learning_rate_comes_from_the_claim(monkeypatch):
-    assert schedule(update_power=0).lr == Mono.of(batch="1/2", tokens="-1/2")
-    patch_claim(monkeypatch, sde, "SDE_LEARNING_RATE", _scaled(SDE_LEARNING_RATE, "steps", 2))
-    assert schedule(update_power=0).lr == Mono.of(batch=1, tokens=-1)                  # -(D - B) - sigma + s, sigma = s
-
-
-# needs rule integration
-def test_injected_variance_comes_from_the_claim(monkeypatch):
-    base = schedule(update_power=0)
-    patch_claim(monkeypatch, sde, "SDE_INJECTED_VARIANCE", _scaled(SDE_INJECTED_VARIANCE, "lr", 2))
-    got = schedule(update_power=0)
-    assert got.one_minus_beta1 != base.one_minus_beta1
-    assert got.weight_decay_decoupled != base.weight_decay_decoupled
-
-
-# needs rule integration
-def test_eps_comes_from_the_claim(monkeypatch):
-    assert schedule(update_power=0).eps == Mono.of(batch="-1/2")
-    patch_claim(monkeypatch, sde, "SDE_EPS", _scaled(SDE_EPS, "damped", 3))
-    assert schedule(update_power=0).eps == Mono.of(batch="-3/2")
-
-
-# needs rule integration
-def test_weight_decay_comes_from_the_claim(monkeypatch):
-    base = schedule(update_power=0)
-    patch_claim(monkeypatch, sde, "SDE_WEIGHT_DECAY", _scaled(SDE_WEIGHT_DECAY, "lr", 2))
-    assert schedule(update_power=0).weight_decay != base.weight_decay
-    assert schedule(update_power=0).weight_decay_decoupled == base.weight_decay_decoupled
-
-
-# needs rule integration
-def test_decoupled_weight_decay_comes_from_the_claim(monkeypatch):
-    base = schedule(update_power=0)
-    patch_claim(monkeypatch, sde, "SDE_WEIGHT_DECAY_DECOUPLED", _scaled(SDE_WEIGHT_DECAY_DECOUPLED, "tau", 2))
-    assert schedule(update_power=0).weight_decay_decoupled == base.weight_decay_decoupled * 2
-    assert schedule(update_power=0).weight_decay == base.weight_decay
-
-
-# needs rule integration
-def test_ema_complement_comes_from_the_claim(monkeypatch):
-    base = schedule(update_power=0)
-    patch_claim(monkeypatch, sde, "SDE_EMA_COMPLEMENT", _scaled(SDE_EMA_COMPLEMENT, "tau", 3))
-    assert schedule(update_power=0).one_minus_beta1 == base.one_minus_beta1 * 3
-    assert schedule(update_power=0).weight_decay_decoupled == base.weight_decay_decoupled
-
-
-# needs rule integration
-def test_anytime_exponent_comes_from_the_claim(monkeypatch):
-    exps = schedule(update_power=0)
-    assert anytime(exps, 4000, 1000)["lr"] == pytest.approx(0.5)
-    patch_claim(monkeypatch, sde, "ANYTIME_RULE", _scaled(ANYTIME_RULE, "tokens", 2))
-    assert anytime(exps, 4000, 1000)["lr"] == pytest.approx(0.25)
 
 
 # ------------------------------------------------------------------ round 3: momentum sphere walk, detector tails

@@ -1,6 +1,6 @@
 /- The natural form of the trained attention theorems (formalization round 5, area TrainedAttention): the steps and grown
    parts of every matrix are the executed Adam directions of ARBITRARY gradient sequences (their entry bounds
-   `Cond.eE` … follow from `abs_adamDir_le`, and the gains' step bounds likewise), the init matrices are Gaussian
+   `Cond.eE` … follow from `abs_adamDir_le_cs`, and the gains' step bounds likewise), the init matrices are Gaussian
    (`GaussEv`: the operator-norm event of each, `Cond.opE` … follow), and the event E is any measurable set inside the
    Gaussian operator-norm event and the base point's lower-bound event (`low`). What remains hypotheses: the structural
    facts (sizes positive, multipliers, ε ≥ 0, gains' base bounds, the query row), the base point's forward claims
@@ -10,7 +10,7 @@ import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.TrainedAttention.Finding
 import TensorEngine.Proofs.TrainedRules.Gauss
-import TensorEngine.Proofs.UpdateActions.Adam
+import TensorEngine.Proofs.UpdateActions.AdamSharp
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false
@@ -37,38 +37,40 @@ def AdamVec {n : ℕ} (dΓ : Fin n → ℝ) (b1 b2 ε : ℝ) (t : ℕ) (η : ℕ
   ∃ g : Fin n → ℕ → ℝ, ∀ i, dΓ i = -(η t) * Actions.adamDir b1 b2 ε (g i) t
 
 theorem adamMat_entries {m nn : ℕ} {dW G : Fin m → Fin nn → ℝ} {b1 b2 ε : ℝ} {t : ℕ} {η : ℕ → ℝ}
-    (h : AdamMat dW G b1 b2 ε t η) (hb1 : 0 ≤ b1) (hb : b1 ^ 2 < b2) (hb2 : b2 < 1) (hε : 0 ≤ ε) (ht : 1 ≤ t)
+    (h : AdamMat dW G b1 b2 ε t η) (hb1 : 0 ≤ b1) (hb1' : b1 < 1) (hb2 : 0 < b2) (hb2' : b2 < 1) (hε : 0 ≤ ε) (ht : 1 ≤ t)
     (ηm : ℝ) (hη : ∀ s, 1 ≤ s → s ≤ t → |η s| ≤ ηm) :
-    (∀ i j, |dW i j| ≤ ηm * Actions.adamBound b1 b2) ∧
-    (∀ i j, |G i j| ≤ t * ηm * Actions.adamBound b1 b2) := by
+    (∀ i j, |dW i j| ≤ ηm * Actions.adamCSMax b1 b2 t) ∧
+    (∀ i j, |G i j| ≤ t * ηm * Actions.adamCSMax b1 b2 t) := by
   obtain ⟨g, hΔ, hG⟩ := h
-  have hB := Actions.adamBound_nonneg hb1 hb hb2
+  have hB : 0 ≤ Actions.adamCSMax b1 b2 t :=
+    (Real.sqrt_nonneg _).trans (Actions.adamCS_le_adamCSMax le_rfl)
   have hm0 : 0 ≤ ηm := le_trans (abs_nonneg _) (hη t ht le_rfl)
   refine ⟨fun i j => ?_, fun i j => ?_⟩
   · rw [hΔ, abs_mul, abs_neg]
-    exact mul_le_mul (hη t ht le_rfl) (Actions.abs_adamDir_le hb1 hb hb2 hε _ _) (abs_nonneg _) hm0
+    exact mul_le_mul (hη t ht le_rfl) ((Actions.abs_adamDir_le_cs hb1 hb1' hb2 hb2' hε _ ht).trans (Actions.adamCS_le_adamCSMax le_rfl)) (abs_nonneg _) hm0
   · rw [hG, abs_neg]
     calc |∑ s ∈ Finset.Ico 1 t, η s * Actions.adamDir b1 b2 ε (g i j) s|
         ≤ ∑ s ∈ Finset.Ico 1 t, |η s * Actions.adamDir b1 b2 ε (g i j) s| := Finset.abs_sum_le_sum_abs _ _
-      _ ≤ ∑ _s ∈ Finset.Ico 1 t, ηm * Actions.adamBound b1 b2 := Finset.sum_le_sum fun s hs => by
+      _ ≤ ∑ _s ∈ Finset.Ico 1 t, ηm * Actions.adamCSMax b1 b2 t := Finset.sum_le_sum fun s hs => by
           rw [abs_mul]
           have hs' := Finset.mem_Ico.1 hs
-          exact mul_le_mul (hη s hs'.1 hs'.2.le) (Actions.abs_adamDir_le hb1 hb hb2 hε _ _) (abs_nonneg _) hm0
-      _ = (t - 1 : ℕ) * (ηm * Actions.adamBound b1 b2) := by simp
-      _ ≤ t * ηm * Actions.adamBound b1 b2 := by
+          exact mul_le_mul (hη s hs'.1 hs'.2.le) ((Actions.abs_adamDir_le_cs hb1 hb1' hb2 hb2' hε _ hs'.1).trans (Actions.adamCS_le_adamCSMax hs'.2.le)) (abs_nonneg _) hm0
+      _ = (t - 1 : ℕ) * (ηm * Actions.adamCSMax b1 b2 t) := by simp
+      _ ≤ t * ηm * Actions.adamCSMax b1 b2 t := by
           have : ((t - 1 : ℕ) : ℝ) ≤ t := by exact_mod_cast Nat.sub_le t 1
           have := mul_nonneg hm0 hB
           nlinarith
 
 theorem adamVec_entries {n : ℕ} {dΓ : Fin n → ℝ} {b1 b2 ε : ℝ} {t : ℕ} {η : ℕ → ℝ} (h : AdamVec dΓ b1 b2 ε t η)
-    (hb1 : 0 ≤ b1) (hb : b1 ^ 2 < b2) (hb2 : b2 < 1) (hε : 0 ≤ ε) (ht : 1 ≤ t) (ηm : ℝ)
-    (hη : |η t| ≤ ηm) : ∀ i, |dΓ i| ≤ ηm * Actions.adamBound b1 b2 := by
+    (hb1 : 0 ≤ b1) (hb1' : b1 < 1) (hb2 : 0 < b2) (hb2' : b2 < 1) (hε : 0 ≤ ε) (ht : 1 ≤ t) (ηm : ℝ)
+    (hη : |η t| ≤ ηm) : ∀ i, |dΓ i| ≤ ηm * Actions.adamCSMax b1 b2 t := by
   obtain ⟨g, hΔ⟩ := h
-  have hB := Actions.adamBound_nonneg hb1 hb hb2
+  have hB : 0 ≤ Actions.adamCSMax b1 b2 t :=
+    (Real.sqrt_nonneg _).trans (Actions.adamCS_le_adamCSMax le_rfl)
   have hm0 : 0 ≤ ηm := le_trans (abs_nonneg _) hη
   intro i
   rw [hΔ, abs_mul, abs_neg]
-  exact mul_le_mul hη (Actions.abs_adamDir_le hb1 hb hb2 hε _ _) (abs_nonneg _) hm0
+  exact mul_le_mul hη ((Actions.abs_adamDir_le_cs hb1 hb1' hb2 hb2' hε _ ht).trans (Actions.adamCS_le_adamCSMax le_rfl)) (abs_nonneg _) hm0
 
 /-! ### the network -/
 
@@ -78,19 +80,19 @@ variable {Ω : ℝ → Type} [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityM
 variable {V H D T : ℝ → ℕ} (net : ∀ N, Ω N → Inst (V N) (H N) (D N) (T N))
 
 /-- One parameter group's learning-rate schedule and its entry bounds: η_s at width N with |η_s| ≤ ηm, and the entry
-    bounds a = ηm · adamBound (step) and g = t ηm · adamBound (grown part) of the model's `Par`. -/
+    bounds a = ηm · adamCSMax (step) and g = t ηm · adamCSMax (grown part) of the model's `Par`. -/
 structure Sched (b1 b2 : ℝ) (t : ℕ) (a g : ℝ → ℝ) where
   η : ℕ → ℝ → ℝ
   ηm : ℝ → ℝ
   hη : ∀ s, 1 ≤ s → s ≤ t → ∀ N, |η s N| ≤ ηm N
-  ha : ∀ N, a N = ηm N * Actions.adamBound b1 b2
-  hg : ∀ N, g N = t * ηm N * Actions.adamBound b1 b2
+  ha : ∀ N, a N = ηm N * Actions.adamCSMax b1 b2 t
+  hg : ∀ N, g N = t * ηm N * Actions.adamCSMax b1 b2 t
 
 /-- **The trained network's updates are Adam's**: every matrix (embed, W_q, W_k, W_v, W_o, unembed) and both gains'
     steps are the executed Adam directions of arbitrary gradient sequences, with learning-rate schedules bounded by
     `ηm` whose entry bounds are the model's `Par` entries. -/
 structure AdamNet (p : Par) : Prop where
-  b : ∃ (b1 b2 ε : ℝ) (t : ℕ), 0 ≤ b1 ∧ b1 ^ 2 < b2 ∧ b2 < 1 ∧ 0 ≤ ε ∧ 1 ≤ t ∧
+  b : ∃ (b1 b2 ε : ℝ) (t : ℕ), 0 ≤ b1 ∧ b1 < 1 ∧ 0 < b2 ∧ b2 < 1 ∧ 0 ≤ ε ∧ 1 ≤ t ∧
     (∃ s : Sched b1 b2 t p.aE p.gE, ∀ N ω, AdamMat (net N ω).dWe (net N ω).Ge b1 b2 ε t (fun k => s.η k N)) ∧
     (∃ s : Sched b1 b2 t p.aQ p.gQ, ∀ N ω, AdamMat (net N ω).dWq (net N ω).Gq b1 b2 ε t (fun k => s.η k N)) ∧
     (∃ s : Sched b1 b2 t p.aK p.gK, ∀ N ω, AdamMat (net N ω).dWk (net N ω).Gk b1 b2 ε t (fun k => s.η k N)) ∧
@@ -145,12 +147,12 @@ theorem cond_of_natural (hS : Struct net p) (hA : AdamNet net p) (hG : GaussInit
   intro N hN ω hω
   obtain ⟨hgauss, hlow⟩ := hE N hω
   obtain ⟨⟨⟨⟨⟨gE, gQ⟩, gK⟩, gV⟩, gO⟩, gU⟩ := hgauss
-  obtain ⟨b1, b2, ε, t, hb1, hb, hb2, hε, ht, ⟨sE, aE⟩, ⟨sQ, aQ⟩, ⟨sK, aK⟩, ⟨sV, aV⟩, ⟨sO, aO⟩, ⟨sU, aU⟩, ⟨_, sG, aG⟩,
+  obtain ⟨b1, b2, ε, t, hb1, hb1', hb2, hb2', hε, ht, ⟨sE, aE⟩, ⟨sQ, aQ⟩, ⟨sK, aK⟩, ⟨sV, aV⟩, ⟨sO, aO⟩, ⟨sU, aU⟩, ⟨_, sG, aG⟩,
     ⟨_, sF, aF⟩⟩ := hA.b
   have ent : ∀ {m nn : ℕ} {dW G : Fin m → Fin nn → ℝ} {a g : ℝ → ℝ} (s : Sched b1 b2 t a g),
       AdamMat dW G b1 b2 ε t (fun k => s.η k N) → (∀ i j, |dW i j| ≤ a N) ∧ ∀ i j, |G i j| ≤ g N := by
     intro m nn dW G a g s h
-    have := adamMat_entries h hb1 hb hb2 hε ht (s.ηm N) (fun k hk1 hk2 => s.hη k hk1 hk2 N)
+    have := adamMat_entries h hb1 hb1' hb2 hb2' hε ht (s.ηm N) (fun k hk1 hk2 => s.hη k hk1 hk2 N)
     rw [s.ha N, s.hg N]
     exact this
   obtain ⟨hV, hH, hD⟩ := hS.pos N hN
@@ -158,7 +160,7 @@ theorem cond_of_natural (hS : Struct net p) (hA : AdamNet net p) (hG : GaussInit
   have gv : ∀ {n : ℕ} {dΓ : Fin n → ℝ} {a g : ℝ → ℝ} (s : Sched b1 b2 t a g),
       AdamVec dΓ b1 b2 ε t (fun k => s.η k N) → ∀ i, |dΓ i| ≤ a N := by
     intro n dΓ a g s h
-    have := adamVec_entries h hb1 hb hb2 hε ht (s.ηm N) (s.hη t ht le_rfl N)
+    have := adamVec_entries h hb1 hb1' hb2 hb2' hε ht (s.ηm N) (s.hη t ht le_rfl N)
     rw [s.ha N]
     exact this
   have opb : ∀ {m nn : ℕ} (Z : Fin m → Fin nn → ℝ) (sd : ℝ), (∀ w : Fin nn → ℝ, ∑ i, (∑ j, Z i j * w j) ^ 2 ≤

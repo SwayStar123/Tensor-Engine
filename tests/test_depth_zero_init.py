@@ -62,22 +62,22 @@ def test_random_init_writer_carries_init_map_change_to_the_stream(monkeypatch):
     assert GROWN_MAP_ATTAINMENT in random.stated
 
 
-# (graph, its stream writers, whether a zero-init writer still leaves a PROP term on the stream). The hyper residual's
-# mixing is an active init map whatever its gate writers' init, so the stream change always passes it (PROP).
+# (graph, its stream writers). The hyper residual's mixing is a fixed matrix at init (Sinkhorn of a constant bias plus
+# a small gate), not an independent mean-zero draw, so a stream change crossing it keeps its channel: zero-init writers
+# leave no PROP term.
 _STREAM_WRITERS = {
-    "depth_push": (depth_read.attnres_graph, ("W_o0", "W_o1", "W_down0", "W_down1"), False),
-    "hyper_residual": (conformance_graph, ("W_down", "W_res", "W_post"), True),
+    "depth_push": (depth_read.attnres_graph, ("W_o0", "W_o1", "W_down0", "W_down1")),
+    "hyper_residual": (conformance_graph, ("W_down", "W_res", "W_post")),
 }
 
 
 @pytest.mark.parametrize("kind", _STREAM_WRITERS)
 def test_growing_stream_primitives_state_depth_coherence_only_with_an_init_map_term(monkeypatch, kind):
-    graph, writers, mixed = _STREAM_WRITERS[kind]
+    graph, writers = _STREAM_WRITERS[kind]
     zero, zero_updates = _stream_updates(monkeypatch, graph(), init={name: "zero" for name in writers})
     random, random_updates = _stream_updates(monkeypatch, graph())
-    zero_prop = any(by[rules.Channel.PROP] is not None for by in zero_updates)
-    assert zero_prop == mixed
-    assert (DEPTH_COHERENCE in zero.stated) == zero_prop
+    assert all(by[rules.Channel.PROP] is None for by in zero_updates)
+    assert DEPTH_COHERENCE not in zero.stated
     assert all(by[rules.Channel.PROP] is not None for by in random_updates)
     assert DEPTH_COHERENCE in random.stated
 

@@ -100,11 +100,22 @@ def test_the_binding_rows_on_depth():
 
 
 def test_the_exact_relative_rule_keeps_the_depth_trade_off_for_nonunit_inputs():
-    """A width-only input exponent cannot disable a norm's relative-change arm on depth."""
-    with mock.patch.object(solve._LPContext, "exact", lambda self, op, x: ONE):
-        assert _choices(deep_transformer(kv_groups=True))["depth"] == {ATTN_CHOICE, MLP_CHOICE}
-    with mock.patch.object(solve._LPContext, "exact", lambda self, op, x: Mono.of(width="-1/2")):
-        assert _choices(deep_transformer())["depth"] == {ATTN_CHOICE, MLP_CHOICE}
+    """A width-only input exponent cannot disable a norm's relative-change arm on depth (the exact minimum): reading
+    every norm input as exactly unit scale or as n^-1/2 keeps both depth trade-offs."""
+    def reading(graph, scale):
+        normed = {op.inputs[0].name for op in graph.ops if op.kind == "norm"}
+
+        def known_reads(self, expr):
+            self.divisors = {name: x for name, x in self.divisors.items() if name not in normed}
+            self.known = {**self.known, **dict.fromkeys(normed, scale)}
+            return real(self, expr)
+        return known_reads
+
+    real = solve._LPContext._known_reads
+    for g, scale in ((deep_transformer(kv_groups=True), ONE), (deep_transformer(), Mono.of(width="-1/2"))):
+        with mock.patch.object(solve._LPContext, "_known_reads", reading(g, scale)):
+            assert _choices(g)["depth"] == {ATTN_CHOICE, MLP_CHOICE}
+
 
 
 def test_the_depth_plus_width_trade_off_spends_a_width_slack_of_one_half():
@@ -136,9 +147,10 @@ def _ngpt():
 
 
 def test_ngpts_readout_is_a_bounded_choice_without_the_desiderata():
-    assert _choices(_ngpt())["width"] == {("mu[embed]", "sigma[unembed]")}
+    # (and the gelu's input scale: nothing without the desiderata keeps W_up's output from the activation's knee)
+    assert _choices(_ngpt())["width"] == {("mu[embed]", "sigma[unembed]"), ("sigma[W_up]", "sigma[W_down]")}
     d = derive_for(_ngpt(), ADAM, OFF, init_independent_of=("depth",))
-    (t,) = [t for s in d.uniqueness().solves for t in s.tradeoffs if s.call.axis == "width"]
+    (t,) = [t for s in d.uniqueness().solves for t in s.tradeoffs if s.call.axis == "width" and str(t.objective) == "mu[embed]"]
     assert (t.engine, t.gain) == (F(0), F(-1, 2)) and d.params["unembed"].sigma == Mono.of(width=-1)
     assert t.competitors == {v: F(-1, 2) for v in t.competitors} and {str(v) for v in t.competitors} == {
         "mu[embed]", "sigma[step_attn]", "mu[step_attn]", "sigma[step_mlp]", "mu[step_mlp]"}
@@ -173,7 +185,7 @@ def test_the_alternative_keeps_everything_o1_logits_start_larger_and_the_stream_
     -1/2, so a readout of width-independent init (sigma = 0: logits n^1/2 at init, as in the ArchScale code) is stable
     for no choice of the other scales."""
     d = derive_for(_ngpt(), ADAM, OFF, init_independent_of=("depth",))
-    (t,) = [t for s in d.uniqueness().solves for t in s.tradeoffs if s.call.axis == "width"]
+    (t,) = [t for s in d.uniqueness().solves for t in s.tradeoffs if s.call.axis == "width" and str(t.objective) == "mu[embed]"]
     assert t.effects["forward[unembed]"] == F(1, 2)
     assert {k: v for k, v in t.effects.items() if k.startswith("delta[")} == {
         f"delta[{n}]": F(-1, 2) for n in ("embed", "embed_norm", "res_attn", "res_mlp", "stream")}
