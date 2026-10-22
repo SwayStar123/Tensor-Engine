@@ -456,7 +456,7 @@ def test_the_mhc_trained_reads_conform_to_the_engine(optimizer, step):
     from tensor_engine.validate import measure
     g, ratios = conformance_graph(), (1, 2, 4, 8)
     d = derive_for(g, optimizer)
-    assert _rays(d)[("B", "S_res")] == {"depth": 1} and _rays(d)[("A", "S_pre")] is None
+    assert _rays(d)[("B", "S_res")] == "unknown" and _rays(d)[("A", "S_pre")] is None
     _, _, data = measure(g, optimizer, "depth", ratios, {"vocab": 64, "d": 32, "n": 4, "d_ff": 64}, {"stream": 2},
                          batch=2, seq=4, seeds=3, step=step, init_independent_of=(), derivation=d)
     for tensor in ("S_pre", "S_res"):

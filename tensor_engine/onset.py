@@ -88,12 +88,10 @@ def _copies(graph: Graph) -> dict[str, frozenset[str]]:
     """The dim names along which each tensor's slices are identical in the *first* block of a stream (one forward pass: a
     stream start sees only its input, not yet the residual outputs of earlier blocks, which `_sweep` feeds back for the
     typical layer): copies come from `expand` (`Primitive.copy_axes`) and flow through equivariant ops and
-    doubly-stochastic mixings (`Primitive.copy_flow`); a parameter indexed by the axis, or a write that differs between
+    exact-column-sum mixings (`Primitive.copy_flow`); a parameter indexed by the axis, or a write that differs between
     the copies, ends them."""
-    copies: dict[str, frozenset[str]] = {t.name: frozenset() for t in graph.tensors.values()}
-    for op in graph.ops:
-        copies[op.output.name] = of(op).copy_flow(op, [copies[t.name] for t in op.inputs])
-    return copies
+    from .copies import exact_axes
+    return exact_axes(graph)
 
 
 def invariant_params(graph: Graph, copies: dict[str, frozenset[str]] | None = None) -> frozenset[str]:
@@ -135,7 +133,7 @@ def first_block_null(graph: Graph) -> frozenset[str]:
     """Parameters whose gradient is identically zero in the first block of their stream (and not in every block), by copy
     symmetry: the stream starts as identical copies, a weighted read of them is (the weights' sum) x, and a normalising
     consumer ignores that scalar, so the weights, and everything that only makes them (the read gates, and the mixing
-    gates through a doubly-stochastic mixing of identical streams), are not seen by the loss (`invariant_params` at the
+    gates through an exact-column-sum mixing of identical streams), are not seen by the loss (`invariant_params` at the
     first block's copies). Exact up to the norm's eps while the copies persist, which the first block's do (its input is the
     embedding's copies, whatever the parameters); later blocks read streams the first write made distinct, so they are
     not in this set."""

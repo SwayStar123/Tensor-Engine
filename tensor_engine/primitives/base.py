@@ -14,7 +14,8 @@ primitive (`primitives.of(op)`), never the op's kind:
 * structure: its place in a residual stream (``stream_role``), which inputs' coordinates its output carries
   (`carried`), whether its parameter is a multiplier, how an init-coherent own component passes through it
   (`own_through`, `solve`), which inputs its own parameter scales (``parameter_scaled_inputs``), and the scale of
-  what a fixed epsilon is added to (`eps_moment`, `solve`);
+  what a fixed epsilon is added to (`eps_moment`, `solve`), the derived scale of an executed numeric attribute
+  (`numeric_scales`) and how a stream mixing acts on copies (`mixing_bound`, `copy_backward`; `copies`);
 * analysis: structural zeros (`forward_zero`, `backward_zero`, `changes`, `eps_dominated`; `onset`), parities at
   init and training-time coherence (`init_parity`, `change_coherence`; `provenance`);
 * execution (`torch_model.GraphModel`): `run`, the init-RMS prediction `predict`, its parameter's `init`, its base
@@ -94,6 +95,13 @@ def passes(out: frozenset, kinds=()) -> frozenset:
     return ALL if ANY in out else out & frozenset(kinds)
 
 
+@dataclass(frozen=True)
+class MixingBound:
+    """An executed stream mixing's transport, column defect, and whether copy contraction is quantified."""
+    stated: Stated
+    defect: Mono | None
+
+
 class Primitive:
     kind: str = ""                          # the `Op.kind` it handles
     claims: tuple[str, ...] = ()            # names of the claims its rules read (`primitives.CLAIMS_USED`)
@@ -125,6 +133,18 @@ class Primitive:
 
     def eps_moment(self, op: Op, ins: list[Mono]) -> Mono | None:
         """The scale of the quantity this op adds a fixed epsilon to, from its inputs' scales (None: no epsilon)."""
+        return None
+
+    def numeric_scales(self, op: Op, graph) -> dict[str, tuple[Mono, str]]:
+        """Derived scales of numeric attributes, keyed by attribute name.
+
+        This is the primitive-level hook for constants that are part of an executed op rather than parameters or
+        forward multipliers.  The executor applies the returned scale to the attribute's base numeric value.
+        """
+        return {}
+
+    def input_composition_depth(self, op: Op, input_index: int) -> Mono | None:
+        """The repetition depth over which an input's executed effect composes, when declared by this primitive."""
         return None
 
     def param_stated(self, op: Op) -> tuple[Stated, ...]:
@@ -181,6 +201,10 @@ class Primitive:
     # whose init-coherent reuse reads its own rows (claims.LINEAR_INIT_COHERENT), and a Gaussian matrix in the
     # infinite-width limit when both its sides grow
     applies_matrix: bool = False
+    # its output is affine in its inputs at a fixed parameter: its input Jacobian reads the parameter only (`copies`)
+    affine: bool = False
+    # its parameter, unless zero-initialised, starts with equal entries (a gain's ones), not a random draw (`copies`)
+    constant_param: bool = False
     # its output is a bilinear score of two activations (degree one in each, no parameter of its own), e.g. attention's
     # q . k: what a score clip bounds (`score_clip.ScoreClip`, QK-Clip)
     bilinear_score: bool = False
@@ -283,17 +307,34 @@ class Primitive:
     # that are identical stay identical: `copy_flow`'s default
     equivariant: bool = False
 
+    def fixed_sums(self, op: Op) -> frozenset[str]:
+        """Axes whose sum is exactly input-independent in the executed output."""
+        return frozenset()
+
+    def mixing_bound(self, op: Op, source: str, composition_depth: Mono | None = None) -> MixingBound | None:
+        """When ``source`` is the summed axis of a stream mixing: how the executed matrix acts (`MixingBound`); None:
+        not a stream mixing."""
+        return None
+
+    def noncancelling(self, op: Op) -> bool:
+        """Whether an axis-sum of the output has the entries' two-sided scale."""
+        return False
+
+    def equivariant_at(self, op: Op) -> bool:
+        """`equivariant` for this op (a variant of the kind may not be)."""
+        return self.equivariant
+
     def copy_flow(self, op: Op, copies: list[frozenset[str]]) -> frozenset[str]:
         """The dim names along which the output's slices are identical, given ``copies`` per input (the names along which
         its slices are). An equivariant op keeps an axis when every input is a copy along it or lacks it (the same for
         every slice) and no parameter is indexed by it (its slices would differ); another op keeps none."""
-        if not self.equivariant:
+        if not self.equivariant_at(op):
             return frozenset()
         out = {d.name for d in op.output.dims}
         keep = set(out)
         for t, c in zip(op.inputs, copies):
             keep &= set(c) | (out - {d.name for d in t.dims})
-        if op.param is not None:
+        if op.param is not None and not self.constant_param:
             keep -= {d.name for d in op.param.shape}
         return frozenset(keep)
 
@@ -304,6 +345,19 @@ class Primitive:
         the values the op is at) gets `ALL`, i.e. an identically zero gradient. Default: an ignored output's operands are
         ignored (`passes`), nothing else."""
         return [passes(out)] * (len(op.inputs) + (op.param is not None))
+
+    def copy_backward(self, op: Op, xs: list, g, p, factor, a, numeric_scales, sym) -> tuple[list, list]:
+        """The gradients of the inputs (`backward`) and their centered parts along the inputs' copy axes, given the
+        copies' state ``sym`` (`copies.OpSymmetry`; a centered part None: copy-constant). An op whose backward
+        annihilates the copy-constant part of an input's gradient returns that centered part as the gradient. The
+        default reads `backward` and,
+        for an affine op `copies.centered` (first order in the deviations of what the Jacobian reads: the parameter's);
+        another op without its own rule bounds a centered part by the whole gradient (`copies.COPY_DEVIATION`)."""
+        from .. import copies, rules
+        grads = rules.backward(op, xs, g, p, factor, a)
+        if not self.affine:
+            return grads, [dict.fromkeys(axes, grad) for axes, grad in zip(sym.axes, grads)]
+        return grads, copies.centered(self, op, xs, grads, p, factor, a, sym)
 
     def capture_law(self, op: Op, laws: list, scales: dict) -> Law:
         """The output's population `capture.Law` from the inputs' (``scales``: trained scales by tensor name), for the

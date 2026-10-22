@@ -2,12 +2,7 @@
  "derived": {
   "deepseek_v4/adam": {
    "engine": {
-    "issues": [
-     "degenerate: sinkhorn sinkhorn reads its input blocks.0.csa.hc.base_res below its own O(1) scale on the ray depth=1: the read (trained: init scale or change) L^(-1/2) vanishes there",
-     "degenerate: sinkhorn sinkhorn_1 reads its input blocks.0.moe1.hc.base_res below its own O(1) scale on the ray depth=1: the read (trained: init scale or change) L^(-1/2) vanishes there",
-     "degenerate: sinkhorn sinkhorn_2 reads its input blocks.0.hca.hc.base_res below its own O(1) scale on the ray depth=1: the read (trained: init scale or change) L^(-1/2) vanishes there",
-     "degenerate: sinkhorn sinkhorn_3 reads its input blocks.0.moe2.hc.base_res below its own O(1) scale on the ray depth=1: the read (trained: init scale or change) L^(-1/2) vanishes there"
-    ],
+    "issues": [],
     "params": {
      "blocks.0.csa.body.ape": [
       null,
@@ -82,8 +77,8 @@
       "1"
      ],
      "blocks.0.csa.hc.alpha_res": [
-      "L^(-1/2)",
-      "L^(-1/2)"
+      "1",
+      "1"
      ],
      "blocks.0.csa.hc.base_post": [
       null,
@@ -95,7 +90,7 @@
      ],
      "blocks.0.csa.hc.base_res": [
       null,
-      "L^(-1/2)"
+      "1"
      ],
      "blocks.0.csa.hc.fn.weight": [
       "n^-1",
@@ -162,8 +157,8 @@
       "1"
      ],
      "blocks.0.hca.hc.alpha_res": [
-      "L^(-1/2)",
-      "L^(-1/2)"
+      "1",
+      "1"
      ],
      "blocks.0.hca.hc.base_post": [
       null,
@@ -175,7 +170,7 @@
      ],
      "blocks.0.hca.hc.base_res": [
       null,
-      "L^(-1/2)"
+      "1"
      ],
      "blocks.0.hca.hc.fn.weight": [
       "n^-1",
@@ -222,8 +217,8 @@
       "1"
      ],
      "blocks.0.moe1.hc.alpha_res": [
-      "L^(-1/2)",
-      "L^(-1/2)"
+      "1",
+      "1"
      ],
      "blocks.0.moe1.hc.base_post": [
       null,
@@ -235,7 +230,7 @@
      ],
      "blocks.0.moe1.hc.base_res": [
       null,
-      "L^(-1/2)"
+      "1"
      ],
      "blocks.0.moe1.hc.fn.weight": [
       "n^-1",
@@ -282,8 +277,8 @@
       "1"
      ],
      "blocks.0.moe2.hc.alpha_res": [
-      "L^(-1/2)",
-      "L^(-1/2)"
+      "1",
+      "1"
      ],
      "blocks.0.moe2.hc.base_post": [
       null,
@@ -295,7 +290,7 @@
      ],
      "blocks.0.moe2.hc.base_res": [
       null,
-      "L^(-1/2)"
+      "1"
      ],
      "blocks.0.moe2.hc.fn.weight": [
       "n^-1",
@@ -411,7 +406,7 @@
      "blocks.0.csa.hc.fn.weight": {
       "fan_in": "n",
       "fan_out": "1",
-      "grad": "L^(-1/2)",
+      "grad": "1",
       "input": "rms_norm",
       "input_delta": "1",
       "mu": "n^-1",
@@ -455,7 +450,7 @@
      "blocks.0.hca.hc.fn.weight": {
       "fan_in": "n",
       "fan_out": "1",
-      "grad": "L^(-1/2)",
+      "grad": "1",
       "input": "rms_norm_5",
       "input_delta": "1",
       "mu": "n^-1",
@@ -499,7 +494,7 @@
      "blocks.0.moe1.hc.fn.weight": {
       "fan_in": "n",
       "fan_out": "1",
-      "grad": "L^(-1/2)",
+      "grad": "1",
       "input": "rms_norm_4",
       "input_delta": "1",
       "mu": "n^-1",
@@ -543,7 +538,7 @@
      "blocks.0.moe2.hc.fn.weight": {
       "fan_in": "n",
       "fan_out": "1",
-      "grad": "L^(-1/2)",
+      "grad": "1",
       "input": "rms_norm_7",
       "input_delta": "1",
       "mu": "n^-1",
@@ -554,7 +549,7 @@
      "collapse.fn.weight": {
       "fan_in": "n",
       "fan_out": "1",
-      "grad": "1",
+      "grad": "L^-1",
       "input": "rms_norm_8",
       "input_delta": "1",
       "mu": "n^-1",
@@ -579,11 +574,7 @@
   "deepseek_v4/muon": {
    "engine": {
     "issues": [
-     "degenerate: sinkhorn sinkhorn reads its input blocks.0.csa.hc.base_res below its own O(1) scale on the ray depth=1: the read (trained: init scale or change) L^(-1/2) vanishes there",
-     "degenerate: sinkhorn sinkhorn_1 reads its input blocks.0.moe1.hc.base_res below its own O(1) scale on the ray depth=1: the read (trained: init scale or change) L^(-1/2) vanishes there",
      "degenerate: act sqrt_softplus reads its input blocks.0.moe1.body.router.weight below its own O(1) scale on the ray experts=1, width=1: the read (trained: init scale or change) max(experts^(-1/2) granularity^(-1/2), n^(-1/2)) vanishes there",
-     "degenerate: sinkhorn sinkhorn_2 reads its input blocks.0.hca.hc.base_res below its own O(1) scale on the ray depth=1: the read (trained: init scale or change) L^(-1/2) vanishes there",
-     "degenerate: sinkhorn sinkhorn_3 reads its input blocks.0.moe2.hc.base_res below its own O(1) scale on the ray depth=1: the read (trained: init scale or change) L^(-1/2) vanishes there",
      "degenerate: act sqrt_softplus_1 reads its input blocks.0.moe2.body.router.weight below its own O(1) scale on the ray experts=1, width=1: the read (trained: init scale or change) max(experts^(-1/2) granularity^(-1/2), n^(-1/2)) vanishes there"
     ],
     "params": {
@@ -660,8 +651,8 @@
       "1"
      ],
      "blocks.0.csa.hc.alpha_res": [
-      "L^(-1/2)",
-      "L^(-1/2)"
+      "1",
+      "1"
      ],
      "blocks.0.csa.hc.base_post": [
       null,
@@ -673,7 +664,7 @@
      ],
      "blocks.0.csa.hc.base_res": [
       null,
-      "L^(-1/2)"
+      "1"
      ],
      "blocks.0.csa.hc.fn.weight": [
       "n^-1",
@@ -740,8 +731,8 @@
       "1"
      ],
      "blocks.0.hca.hc.alpha_res": [
-      "L^(-1/2)",
-      "L^(-1/2)"
+      "1",
+      "1"
      ],
      "blocks.0.hca.hc.base_post": [
       null,
@@ -753,7 +744,7 @@
      ],
      "blocks.0.hca.hc.base_res": [
       null,
-      "L^(-1/2)"
+      "1"
      ],
      "blocks.0.hca.hc.fn.weight": [
       "n^-1",
@@ -800,8 +791,8 @@
       "1"
      ],
      "blocks.0.moe1.hc.alpha_res": [
-      "L^(-1/2)",
-      "L^(-1/2)"
+      "1",
+      "1"
      ],
      "blocks.0.moe1.hc.base_post": [
       null,
@@ -813,7 +804,7 @@
      ],
      "blocks.0.moe1.hc.base_res": [
       null,
-      "L^(-1/2)"
+      "1"
      ],
      "blocks.0.moe1.hc.fn.weight": [
       "n^-1",
@@ -860,8 +851,8 @@
       "1"
      ],
      "blocks.0.moe2.hc.alpha_res": [
-      "L^(-1/2)",
-      "L^(-1/2)"
+      "1",
+      "1"
      ],
      "blocks.0.moe2.hc.base_post": [
       null,
@@ -873,7 +864,7 @@
      ],
      "blocks.0.moe2.hc.base_res": [
       null,
-      "L^(-1/2)"
+      "1"
      ],
      "blocks.0.moe2.hc.fn.weight": [
       "n^-1",
@@ -989,7 +980,7 @@
      "blocks.0.csa.hc.fn.weight": {
       "fan_in": "n",
       "fan_out": "1",
-      "grad": "L^(-1/2)",
+      "grad": "1",
       "input": "rms_norm",
       "input_delta": "1",
       "mu": "n^-1",
@@ -1033,7 +1024,7 @@
      "blocks.0.hca.hc.fn.weight": {
       "fan_in": "n",
       "fan_out": "1",
-      "grad": "L^(-1/2)",
+      "grad": "1",
       "input": "rms_norm_5",
       "input_delta": "1",
       "mu": "n^-1",
@@ -1077,7 +1068,7 @@
      "blocks.0.moe1.hc.fn.weight": {
       "fan_in": "n",
       "fan_out": "1",
-      "grad": "L^(-1/2)",
+      "grad": "1",
       "input": "rms_norm_4",
       "input_delta": "1",
       "mu": "n^-1",
@@ -1121,7 +1112,7 @@
      "blocks.0.moe2.hc.fn.weight": {
       "fan_in": "n",
       "fan_out": "1",
-      "grad": "L^(-1/2)",
+      "grad": "1",
       "input": "rms_norm_7",
       "input_delta": "1",
       "mu": "n^-1",
@@ -1132,7 +1123,7 @@
      "collapse.fn.weight": {
       "fan_in": "n",
       "fan_out": "1",
-      "grad": "1",
+      "grad": "L^-1",
       "input": "rms_norm_8",
       "input_delta": "1",
       "mu": "n^-1",
@@ -1156,12 +1147,7 @@
   },
   "deepseek_v41/adam": {
    "engine": {
-    "issues": [
-     "degenerate: sinkhorn sinkhorn reads its input enc.0.attn.hc.base_res below its own O(1) scale on the ray depth=1: the read (trained: init scale or change) L^(-1/2) vanishes there",
-     "degenerate: sinkhorn sinkhorn_1 reads its input enc.0.moe.hc.base_res below its own O(1) scale on the ray depth=1: the read (trained: init scale or change) L^(-1/2) vanishes there",
-     "degenerate: sinkhorn sinkhorn_2 reads its input dec.0.attn.hc.base_res below its own O(1) scale on the ray depth=1: the read (trained: init scale or change) L^-1 vanishes there",
-     "degenerate: sinkhorn sinkhorn_3 reads its input dec.0.moe.hc.base_res below its own O(1) scale on the ray depth=1: the read (trained: init scale or change) L^-1 vanishes there"
-    ],
+    "issues": [],
     "params": {
      "collapse.alpha": [
       "1",
@@ -1228,8 +1214,8 @@
       "1"
      ],
      "dec.0.attn.hc.alpha_res": [
-      "L^-1",
-      "L^-1"
+      "1",
+      "1"
      ],
      "dec.0.attn.hc.base_post": [
       null,
@@ -1241,7 +1227,7 @@
      ],
      "dec.0.attn.hc.base_res": [
       null,
-      "L^-1"
+      "1"
      ],
      "dec.0.attn.hc.fn.weight": [
       "n^-1",
@@ -1288,8 +1274,8 @@
       "1"
      ],
      "dec.0.moe.hc.alpha_res": [
-      "L^-1",
-      "L^-1"
+      "1",
+      "1"
      ],
      "dec.0.moe.hc.base_post": [
       null,
@@ -1301,7 +1287,7 @@
      ],
      "dec.0.moe.hc.base_res": [
       null,
-      "L^-1"
+      "1"
      ],
      "dec.0.moe.hc.fn.weight": [
       "n^-1",
@@ -1380,8 +1366,8 @@
       "1"
      ],
      "enc.0.attn.hc.alpha_res": [
-      "L^(-1/2)",
-      "L^(-1/2)"
+      "1",
+      "1"
      ],
      "enc.0.attn.hc.base_post": [
       null,
@@ -1393,7 +1379,7 @@
      ],
      "enc.0.attn.hc.base_res": [
       null,
-      "L^(-1/2)"
+      "1"
      ],
      "enc.0.attn.hc.fn.weight": [
       "n^-1",
@@ -1440,8 +1426,8 @@
       "1"
      ],
      "enc.0.moe.hc.alpha_res": [
-      "L^(-1/2)",
-      "L^(-1/2)"
+      "1",
+      "1"
      ],
      "enc.0.moe.hc.base_post": [
       null,
@@ -1453,7 +1439,7 @@
      ],
      "enc.0.moe.hc.base_res": [
       null,
-      "L^(-1/2)"
+      "1"
      ],
      "enc.0.moe.hc.fn.weight": [
       "n^-1",
@@ -1500,7 +1486,7 @@
      "collapse.fn.weight": {
       "fan_in": "n",
       "fan_out": "1",
-      "grad": "1",
+      "grad": "L^-1",
       "input": "rms_norm_11",
       "input_delta": "1",
       "mu": "n^-1",
@@ -1544,7 +1530,7 @@
      "dec.0.attn.hc.fn.weight": {
       "fan_in": "n",
       "fan_out": "1",
-      "grad": "L^-1",
+      "grad": "1",
       "input": "rms_norm_6",
       "input_delta": "1",
       "mu": "n^-1",
@@ -1588,7 +1574,7 @@
      "dec.0.moe.hc.fn.weight": {
       "fan_in": "n",
       "fan_out": "1",
-      "grad": "L^-1",
+      "grad": "1",
       "input": "rms_norm_10",
       "input_delta": "1",
       "mu": "n^-1",
@@ -1654,7 +1640,7 @@
      "enc.0.attn.hc.fn.weight": {
       "fan_in": "n",
       "fan_out": "1",
-      "grad": "L^(-1/2)",
+      "grad": "1",
       "input": "rms_norm",
       "input_delta": "1",
       "mu": "n^-1",
@@ -1698,7 +1684,7 @@
      "enc.0.moe.hc.fn.weight": {
       "fan_in": "n",
       "fan_out": "1",
-      "grad": "L^(-1/2)",
+      "grad": "1",
       "input": "rms_norm_4",
       "input_delta": "1",
       "mu": "n^-1",
@@ -1709,7 +1695,7 @@
      "enc_collapse.fn.weight": {
       "fan_in": "n",
       "fan_out": "1",
-      "grad": "1",
+      "grad": "L^-1",
       "input": "rms_norm_5",
       "input_delta": "1",
       "mu": "n^-1",
@@ -1745,11 +1731,7 @@
   "deepseek_v41/muon": {
    "engine": {
     "issues": [
-     "degenerate: sinkhorn sinkhorn reads its input enc.0.attn.hc.base_res below its own O(1) scale on the ray depth=1: the read (trained: init scale or change) L^(-1/2) vanishes there",
-     "degenerate: sinkhorn sinkhorn_1 reads its input enc.0.moe.hc.base_res below its own O(1) scale on the ray depth=1: the read (trained: init scale or change) L^(-1/2) vanishes there",
      "degenerate: act sqrt_softplus reads its input enc.0.moe.body.router.weight below its own O(1) scale on the ray experts=1, width=1: the read (trained: init scale or change) max(experts^(-1/2) granularity^(-1/2), n^(-1/2)) vanishes there",
-     "degenerate: sinkhorn sinkhorn_2 reads its input dec.0.attn.hc.base_res below its own O(1) scale on the ray depth=1: the read (trained: init scale or change) L^-1 vanishes there",
-     "degenerate: sinkhorn sinkhorn_3 reads its input dec.0.moe.hc.base_res below its own O(1) scale on the ray depth=1: the read (trained: init scale or change) L^-1 vanishes there",
      "degenerate: act sqrt_softplus_1 reads its input dec.0.moe.body.router.weight below its own O(1) scale on the ray experts=1, width=1: the read (trained: init scale or change) max(experts^(-1/2) granularity^(-1/2), n^(-1/2)) vanishes there"
     ],
     "params": {
@@ -1818,8 +1800,8 @@
       "1"
      ],
      "dec.0.attn.hc.alpha_res": [
-      "L^-1",
-      "L^-1"
+      "1",
+      "1"
      ],
      "dec.0.attn.hc.base_post": [
       null,
@@ -1831,7 +1813,7 @@
      ],
      "dec.0.attn.hc.base_res": [
       null,
-      "L^-1"
+      "1"
      ],
      "dec.0.attn.hc.fn.weight": [
       "n^-1",
@@ -1878,8 +1860,8 @@
       "1"
      ],
      "dec.0.moe.hc.alpha_res": [
-      "L^-1",
-      "L^-1"
+      "1",
+      "1"
      ],
      "dec.0.moe.hc.base_post": [
       null,
@@ -1891,7 +1873,7 @@
      ],
      "dec.0.moe.hc.base_res": [
       null,
-      "L^-1"
+      "1"
      ],
      "dec.0.moe.hc.fn.weight": [
       "n^-1",
@@ -1970,8 +1952,8 @@
       "1"
      ],
      "enc.0.attn.hc.alpha_res": [
-      "L^(-1/2)",
-      "L^(-1/2)"
+      "1",
+      "1"
      ],
      "enc.0.attn.hc.base_post": [
       null,
@@ -1983,7 +1965,7 @@
      ],
      "enc.0.attn.hc.base_res": [
       null,
-      "L^(-1/2)"
+      "1"
      ],
      "enc.0.attn.hc.fn.weight": [
       "n^-1",
@@ -2030,8 +2012,8 @@
       "1"
      ],
      "enc.0.moe.hc.alpha_res": [
-      "L^(-1/2)",
-      "L^(-1/2)"
+      "1",
+      "1"
      ],
      "enc.0.moe.hc.base_post": [
       null,
@@ -2043,7 +2025,7 @@
      ],
      "enc.0.moe.hc.base_res": [
       null,
-      "L^(-1/2)"
+      "1"
      ],
      "enc.0.moe.hc.fn.weight": [
       "n^-1",
@@ -2090,7 +2072,7 @@
      "collapse.fn.weight": {
       "fan_in": "n",
       "fan_out": "1",
-      "grad": "1",
+      "grad": "L^-1",
       "input": "rms_norm_11",
       "input_delta": "1",
       "mu": "n^-1",
@@ -2134,7 +2116,7 @@
      "dec.0.attn.hc.fn.weight": {
       "fan_in": "n",
       "fan_out": "1",
-      "grad": "L^-1",
+      "grad": "1",
       "input": "rms_norm_6",
       "input_delta": "1",
       "mu": "n^-1",
@@ -2178,7 +2160,7 @@
      "dec.0.moe.hc.fn.weight": {
       "fan_in": "n",
       "fan_out": "1",
-      "grad": "L^-1",
+      "grad": "1",
       "input": "rms_norm_10",
       "input_delta": "1",
       "mu": "n^-1",
@@ -2244,7 +2226,7 @@
      "enc.0.attn.hc.fn.weight": {
       "fan_in": "n",
       "fan_out": "1",
-      "grad": "L^(-1/2)",
+      "grad": "1",
       "input": "rms_norm",
       "input_delta": "1",
       "mu": "n^-1",
@@ -2288,7 +2270,7 @@
      "enc.0.moe.hc.fn.weight": {
       "fan_in": "n",
       "fan_out": "1",
-      "grad": "L^(-1/2)",
+      "grad": "1",
       "input": "rms_norm_4",
       "input_delta": "1",
       "mu": "n^-1",
@@ -2299,7 +2281,7 @@
      "enc_collapse.fn.weight": {
       "fan_in": "n",
       "fan_out": "1",
-      "grad": "1",
+      "grad": "L^-1",
       "input": "rms_norm_5",
       "input_delta": "1",
       "mu": "n^-1",

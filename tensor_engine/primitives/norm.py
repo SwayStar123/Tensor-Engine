@@ -8,7 +8,7 @@ from .. import rules
 from ..assumptions import LAYER_NORM_IID, NORM_EPS_DOMINANCE, Stated
 from ..capture import Law
 from ..claims import GAIN_PARAM_GRADIENT, L2_NORM_BACKWARD, L2_NORM_OUTPUT, RMS_NORM_BACKWARD, RMS_NORM_OUTPUT
-from ..exponents import ONE, Mono
+from ..exponents import ONE, Mono, mono_max
 from ..graph import Dim, Graph, Tensor, total_size
 from .base import SCALE, Primitive, RegimeRead, mapped_parameter, passes
 
@@ -25,6 +25,7 @@ def _eps(op, ctx):
 class Norm(Primitive):
     kind = "norm"
     equivariant = True
+    constant_param = True                   # starts at ones
     assumes = (NORM_EPS_DOMINANCE,       # every norm variant (rms, l2, with or without a gain)
                Stated("bounded radial share",
                       "a norm's input gradient is the output gradient times the gain over the input's RMS: exact in "
@@ -84,6 +85,26 @@ class Norm(Primitive):
         if op.attrs.get("norm_kind") == "l2":
             return L2_NORM_BACKWARD.exponent(g=g, gain=gain, size=total_size(op.attrs["over"]), x=xs[0])
         return RMS_NORM_BACKWARD.exponent(g=g, gain=gain, x=xs[0])
+
+    def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
+        """Centre ``J(x)g`` to first order: ``J(x) dg + dJ(x)[dx] g`` (and ``dgain * J(x)g``)."""
+
+        grads = rules.backward(op, xs, g, p, factor, a)
+        centered = [{}]
+        for axis in sym.axes[0]:
+            terms = []
+            part = sym.centered.get(axis)
+            if part is not None:
+                terms.extend(rules.backward(op, xs, part, p, factor, a))
+            dev = sym.devs[0].get(axis)
+            if dev is not None:
+                # RMS normalization is degree zero, hence its Jacobian is degree -1 and dJ/J = dx/x.
+                terms.append(grads[0] + dev - xs[0])
+            gain_dev = sym.param_relative.get(axis)
+            if gain_dev is not None:
+                terms.append(grads[0] + gain_dev)
+            centered[0][axis] = mono_max(terms) if terms else None
+        return grads, centered
 
     def param_activation(self, op, xs, a, factor=ONE):      # claims.GAIN_PARAM_GRADIENT, x = the normalised entries
         return rules._pick(GAIN_PARAM_GRADIENT.exponent(copies=rules._broadcast(op), x=l2_shift(op), mean=ONE,

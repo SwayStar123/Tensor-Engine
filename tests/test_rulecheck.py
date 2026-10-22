@@ -206,7 +206,21 @@ _BAD_DECLARATION = ("a primitive declaring a regime input its op lacks is a prog
 _MALFORMED_CALL = ("an op that owns a parameter its rule reads as a regime read, called without that parameter's scales, "
                    "is malformed: it raises (tests/test_regimes.py) and the harness builds no such query")
 
+_MIX_FIXED_SUM = ("todo, Open mHC: the rule model lacks `mix`'s fixed-sum change path (weights from an "
+                  "exact-column-sum producer acting on copies), so a query there could not be compared")
+
 UNEXERCISED_BRANCHES = {
+    ("tensor_engine/primitives/mix.py", "Mix.delta", "if", "seen is None", "false"): _MIX_FIXED_SUM,
+    ("tensor_engine/primitives/mix.py", "_seen", "if", "ctx.channel == rules.Channel.DEVIATION", "false"):
+        _MIX_FIXED_SUM,
+    ("tensor_engine/primitives/mix.py", "_seen", "if", "ctx.channel == rules.Channel.DEVIATION", "true"):
+        _MIX_FIXED_SUM,
+    ("tensor_engine/primitives/mix.py", "_seen", "if", "len(over) != 1 or not _fixed_sums(op)", "false"):
+        _MIX_FIXED_SUM,
+    ("tensor_engine/primitives/mix.py", "_seen", "ifexp", "ctx.deviation_axis == over[0].name", "false"):
+        _MIX_FIXED_SUM,
+    ("tensor_engine/primitives/mix.py", "_seen", "ifexp", "ctx.deviation_axis == over[0].name", "true"):
+        _MIX_FIXED_SUM,
     ("tensor_engine/rules.py", "forward", "if", "not 0 <= read.input_index < len(xs)", "true"): _BAD_DECLARATION,
     ("tensor_engine/rules.py", "forward", "if", "p is None", "true"): _MALFORMED_CALL,
     ("tensor_engine/rules.py", "_prune.le", "if", "isinstance(diff, Affine)", "true"): _LP,
@@ -239,7 +253,7 @@ def test_forward_of_a_pretrained_weight_does_not_depend_on_the_channel_the_conte
     xs = [d.forward[t.name] for t in op.inputs]
 
     def terms(channel):
-        ctx = solve._EvalContext(d.assumptions, d.factors)
+        ctx = solve._EvalContext(d.graph, d.assumptions, d.factors)
         ctx.channel = channel
         out = rules.forward(op, xs, p, ctx)
         assert ctx.channel == channel, "the context's channel is restored"

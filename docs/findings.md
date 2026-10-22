@@ -15,6 +15,13 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [mHC Sinkhorn reads are unknown under the copy-deviation rules](findings_log.md#2026-10-16--mhc-sinkhorn-reads-are-unknown-under-the-copy-deviation-rules)
+- [DeepSeek V4 / V4.1 predictions under the executed-Sinkhorn copy rules](findings_log.md#2026-10-16--deepseek-v4--v41-predictions-under-the-executed-sinkhorn-copy-rules)
+- [Executed positive-epsilon Sinkhorn has bounded entries and fixed-size defect
+  sensitivity](findings_log.md#2026-10-15--executed-positive-epsilon-sinkhorn-has-bounded-entries-and-fixed-size-defect-sensitivity)
+- [Width-constant positive epsilon retains Sinkhorn's source-constant cotangent](findings_log.md#2026-10-15--width-constant-positive-epsilon-retains-sinkhorns-source-constant-cotangent)
+- [Executed Sinkhorn copy semantics distinguish exact and regularised
+  columns](findings_log.md#2026-10-14--executed-sinkhorn-copy-semantics-distinguish-exact-and-regularised-columns)
 - [Read bounds distinguish vanishing, nondegenerate and unknown](findings_log.md#2026-10-15--read-bounds-distinguish-vanishing-nondegenerate-and-unknown)
 - [Post-filter joint clock is conditional algebra](findings_log.md#2026-10-15--post-filter-joint-clock-is-conditional-algebra)
 
@@ -166,8 +173,8 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 
 ## Current beliefs (summary; updated 2026-10-15)
 
-Direct operand reads are classified from attained forward and change alternatives; mHC's Sinkhorn read vanishes
-with depth ([findings_log](findings_log.md#2026-10-15--read-bounds-distinguish-vanishing-nondegenerate-and-unknown)).
+Direct operand reads are classified from attained forward and change alternatives; mHC's Sinkhorn read is unknown
+(neither vanishing nor attained) under the copy-deviation rules ([findings_log](findings_log.md#2026-10-16--mhc-sinkhorn-reads-are-unknown-under-the-copy-deviation-rules)).
 
 
 A fixed sliding-window attention mask scales by the number of unmasked keys per query, not the stored key extent;
@@ -426,6 +433,11 @@ before they are relied on.
     measured); stated incoherent it gives alpha = 1/2. The desideratum alone does not decide between them.
   - The master theorem covers rectangular weights, per-head blocks (fixed head_dim, H ~ n), GQA / MQA, MoE experts and
     top-k at init, and trained limits for one attention layer (T steps, frozen stream) and one all-parameter step (T10).
+- **mHC copy flow:** simultaneous row/column permutations flow through executed Sinkhorn (including a repeated matrix
+  axis); a one-axis permutation is not claimed. Under bounded logits and small positive epsilon, Lean proves
+  iteration-uniform entries and a Theta(epsilon) column-defect band. Its defect sensitivity gives an epsilon-scaled
+  source-constant rule only at fixed matrix size; growing size uses the whole bound. The full logit-Jacobian and Lean
+  `mix` / `copy_backward` combination semantics remain open.
 
 **Likely, not established** (single seed and/or pre-fix):
 - **Post-filter-normalised momentum may keep β fixed under batch/duration transfer.** Scaling 1 − β with SDE time has
@@ -449,8 +461,8 @@ before they are relied on.
   DoG's, the opposite of the model's reading; P1 and P4 held qualitatively, P3 not confirmed; the measured local γ falls
   with T where the model has it rise.
 - **mHC under DeepSeek's constant gate:** the engine's `hyper_stream_deviation` reading is an upper bound
-  (`upper_only`); in the replica at base_res = 0 it is not attained, so the mixing's L^-½ is safe but lazy. Whether the
-  bound is attained for a near-identity mixing is untested (inconclusive run).
+  (`upper_only`), not shown attained for a near-identity mixing (inconclusive run); the predictions it feeds changed
+  with the executed-Sinkhorn copy rules (findings 2026-10-16 "DeepSeek V4 / V4.1 predictions ...").
 - **Gradient noise scale as the lr-free input (P1.9a):** it does not set the switch time or the level and does not
   explain per-group constants (Euclidean metric; Muon proxied).
 - **HyperP's lr optimum** drifts slightly negative on every vision task (-0.18 to -0.28 octaves per doubling) for an

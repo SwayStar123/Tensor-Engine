@@ -1,4 +1,11 @@
 # Done
+- **P0.5 mHC executed Sinkhorn bounds (2026-10-15, PR #22).** The engine carries simultaneous-axis Sinkhorn copy
+  symmetry, derives and exports its inverse-composed-depth epsilon, and uses either that exponent or the
+  width-constant positive-epsilon exponent in fixed-size copy propagation while rejecting conflicting consumers. Lean
+  proves the bounded-logit entry floor, Theta(epsilon) defect band, and an epsilon-scaled column-defect sensitivity to
+  the logits (`sinkhorn_column_defect_sensitivity`, iters-dependent constant); growing-size sensitivity, an
+  iteration-uniform Jacobian, and Lean `mix` / `copy_backward` combination models remain open.
+
 - **P0.12 rulecheck corpus (2026-10-16).** Every attribute-corpus consumer lives in one test module, so
   `--dist loadfile` builds the corpus once (cloud shards: one ~700 s build instead of four to five), and the cache holds
   only immutable pickled bytes, copied per consumer.

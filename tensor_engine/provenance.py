@@ -408,7 +408,7 @@ def built_parts(d) -> list[BuiltPart]:
         return []
     ctx, fwd, change, _ = solve._sweep(graph, scales, a, factors)
     acts = solve._activations(a, fwd, change)
-    grad = solve._backward(graph, acts, scales, ctx)
+    grad, _ = solve._backward(graph, acts, scales, ctx)
     settled = ctx.settled
     parts = []
     for use in uses:
@@ -427,7 +427,7 @@ def built_parts(d) -> list[BuiltPart]:
                 if gx is not None:
                     seeds.setdefault(v.inputs[0], []).append(gx)
         ctx.settled = True
-        through = solve._backward(graph, acts, scales, ctx, seeds)
+        through, _ = solve._backward(graph, acts, scales, ctx, seeds)
         scaled = {}
         for name, s in scales.items():
             built = mono_max((through[o.output] - grad[o.output]).min(ONE) for o in graph.ops
@@ -462,7 +462,7 @@ def _built_through_opposite_uses(d, use, ctx, fwd, change) -> tuple[Mono | None,
         if all(m is None for m in change[v.inputs[0]].values()):
             continue
         random = replace(scales[v.param.name], mu=None, grown=None)
-        local = solve._EvalContext(a, factors)
+        local = solve._EvalContext(graph, a, factors)
         terms = solve._delta_terms(v, [fwd[t] for t in v.inputs], change, random, random, local)
         size = _size({c: m for c, ms in terms.items() for m in [mono_max(ms) if ms else None]})
         if size is not None:

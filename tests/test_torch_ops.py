@@ -79,7 +79,7 @@ def test_feature_l2_coefficients_match_output_and_backward_scaling(over_count):
     over = (first, last) if over_count == 2 else (last,)
     y = graph.norm(x, "l2", gain=False, kind="l2", over=over)
     primitive = Norm()
-    (forward,) = primitive.forward(y.producer, [Mono()], None, _EvalContext(Assumptions(), {}))
+    (forward,) = primitive.forward(y.producer, [Mono()], None, _EvalContext(graph, Assumptions(), {}))
     (backward,) = primitive.backward(y.producer, [Mono()], Mono(), None, Mono(), None)
     outputs, gradients = [], []
     for width in (8, 16):

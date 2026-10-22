@@ -1315,7 +1315,7 @@ def test_scalar_lerp_executes_with_outputs_gradients_and_generated_group(stored_
         torch.testing.assert_close(actual_gradient, expected_gradient)
 
     rules = parameterize(derive(traced.graph), ADAM)
-    runtime = generate(traced, model, rules, 4, 1e-3, 1e-8).load()
+    runtime = generate(traced, model, rules, 4, 1e-3, 1e-8, numeric_scales={}).load()
     group = next(group for group in runtime["param_groups"](model) if group["name"] == "weight")
     assert group["params"][0] is model.weight
     assert tuple(group["params"][0].shape) == stored_shape

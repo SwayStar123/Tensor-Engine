@@ -24,12 +24,31 @@ def _normalized(op) -> bool:
 class Residual(Primitive):
     kind = "residual"
     equivariant = True
+    constant_param = True                   # starts at ones
     stream_role = "update"
 
     claims = ("RESIDUAL_FORWARD", "RESIDUAL_DEPTH_BOUND", "RESIDUAL_BACKWARD", "NORMALIZED_RESIDUAL_FORWARD",
               "NORMALIZED_RESIDUAL_BACKWARD", "ADD_BACKWARD", "GAIN_PARAM_GRADIENT")
 
     builders = ("residual",)
+
+    def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
+        """An ordinary residual has a constant linear VJP; normalized residuals need their own Jacobian rule."""
+        if _normalized(op):
+            return super().copy_backward(op, xs, g, p, factor, a, numeric_scales, sym)
+        grads = rules.backward(op, xs, g, p, factor, a)
+        centered = [{} for _ in op.inputs]
+        for axis in sym.out_axes:
+            part = sym.centered.get(axis)
+            passed = None if part is None else rules.backward(op, xs, part, p, factor, a)
+            for i in range(len(op.inputs)):
+                if axis in sym.axes[i]:
+                    centered[i][axis] = None if passed is None else passed[i]
+        for i in range(len(op.inputs)):
+            for axis in sym.axes[i] - sym.out_axes:
+                centered[i][axis] = grads[i]
+        return grads, centered
+
     @staticmethod
     def residual(graph: Graph, stream: Tensor, branch: Tensor, name: str, scale: Mono | None = None,
                  free_axes: tuple[str, ...] | None = None, normalized: str | None = None) -> Tensor:

@@ -286,7 +286,10 @@ Raw text `external/2026-10-13h:staged/results/p1_finite_sinkhorn.txt` (condensed
 - `torch_ops.sinkhorn` executes a different map: softmax(Z) + ε entrywise (the source covers this initialiser),
   then one column division and iters − 1 row / column pairs, each dividing by sum + ε, so it ends on an ε-regularised
   column step. That last step
-  is not column-stochastic and adds mean-to-difference forcing, so the bound above does not apply to it.
+  is not column-stochastic and adds mean-to-difference forcing, so the bound above does not apply to it. The engine's
+  generalisation to the executed map (column sums 1 - eta_k, forcing (eta_hi - eta_lo) |mean|, the leak, eps read
+  within eps L = O(1)) is proved in Lean and implemented (findings 2026-10-14); this note's mixing-gate lr analysis
+  stays unverified.
 
 ## Multi-step (external, gpt-pro 2026-10-15, unverified)
 Raw text `external/2026-10-15c:staged/results/q5_hdepth_multistep.txt`.

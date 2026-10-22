@@ -22,56 +22,185 @@ from tests import propagation_cases as P
 PATH = Path(__file__).parent / "golden" / "propagation_preregistered.json"
 DATA = json.loads(PATH.read_text())
 OLD, DERIVED = DATA["old"], DATA["derived"]
-# the predictions the derived reading changed from the pre-registered default, each with why. A key is a case / optimizer;
-# the value maps what changed (a parameter's init scale) to the explanation.
-STOP_GRADIENT = ("the weight's input is a stop-gradient copy, so no gradient reaches the input through the weight's "
-                 "transpose: none of the input's change is built through it, W acts on it with the CLT gain fan_in/2 "
-                 "(not the coherent fan_in) and the largest stable init is n^-1/2, not n^-1")
-INDEXER = "the lightning indexer reads its input through a stop-gradient (`detach`): " + STOP_GRADIENT
-V4_INDEXER = ["blocks.0.csa.body.indexer." + w + ".weight" for w in ("weights", "wgate", "wk", "wq")]
-V41_INDEXER = [f"{stage}.0.attn.body.indexer.{w}.weight" for stage in ("dec", "enc") for w in ("weights", "wq")]
-EXPERT_INPUT = ("corrected replica commit 40898d0 adds expert granularity to the routed-linear fan rule: the expert "
-                "narrows along that axis, so its input matrix gains the granularity^-1/2 init factor")
-EXPERT_OUTPUT = ("corrected replica commit 40898d0 adds expert granularity to the routed-linear fan rule: the expert "
-                 "narrows along that axis, so its output matrix gains the granularity^1/2 factor")
-# DeepSeek's expert gate / up: the built share of their input's change along granularity is read per axis (its fixed
-# point jumps inside the cone, findings 2026-10-14 'Built shares can jump inside the cone'): g^-1/2 under Adam, g^-1/4
-# under Muon, so the granularity^-1/2 init factor drops to 1 (Adam: the old default's init, nothing to explain) or g^-1/4
-NARROW_INPUT = ("the expert narrows along granularity (corrected replica commit 40898d0) and the built share of its "
-                "input's change along granularity is g^-1/4 under Muon (read per axis): the input matrix's init "
-                "factor is granularity^-1/4")
-V4_EXPERTS = [f"blocks.0.moe{i}.body.w_{part}" for i in (1, 2) for part in ("gate", "up", "down")]
-V41_EXPERTS = [f"{stage}.0.moe.body.w_{part}" for stage in ("dec", "enc") for part in ("gate", "up", "down")]
-K3_EXPERTS = [f"blocks.0.layers.{i}.moe.w_{part}" for i in range(4) for part in ("gate", "in", "out")]
+# Every leaf changed by the derived reading, grouped by the rule that explains it.
+STOP_GRADIENT = ("a stop-gradient input prevents transpose feedback, so the independent fan-in contraction changes "
+                 "the use and parameter sigma from n^-1 to n^-1/2")
+INDEXER = "the indexer's detached input invokes the stop-gradient contraction rule"
+COPY_MIXING = ("mixing contracts each block write rather than summing over blocks, so alpha_res and base_res lose "
+               "their old depth factor")
+MIXING_LOGIT = ("Sinkhorn.copy_backward propagates the source-centered output cotangent (not its epsilon defect); "
+                "HyperResidual.copy_backward then contracts it with the stream deviation, changing the mixing-logit "
+                "linear gradient from L^-1/2 (or L^-1) to 1")
+COLLAPSE = ("the collapse gate reads the source-centered stream deviation, which is L^-1, rather than the unchanged "
+            "copy component")
+EXPERT_PARAM = ("routed_linear changes the expert intermediate width from n to n/granularity: LINEAR_INIT_FORWARD "
+                "adds granularity^-1/2 to gate/up sigma and granularity^1/2 to down sigma; the optimizer transform "
+                "then derives mu")
+EXPERT_USE_REASONS = {
+    "fan_in": "routed_linear records the unchanged input width n for the new expert use",
+    "fan_out": "routed_linear resolves the expert output width as n/granularity",
+    "input": "routed_linear records the tensor supplying the new expert use",
+    "input_delta": "the propagation fixed point gives the expert input change exponent 1",
+    "output_delta": "the routed-linear delta rule gives the expert output change exponent 1",
+    "param": "routed_linear associates the new use with its expert parameter",
+    "sigma": "LINEAR_INIT_FORWARD uses fan_out=n/granularity, adding granularity^-1/2 to sigma",
+    "grad": ("the routed-linear backward rule combines expert exposure experts^-1/2 with fan_out=n/granularity; "
+             "the derived transpose share contributes granularity^-1/2 only to the independent term"),
+    "mu": ("the optimizer transform applies to the routed-linear maximal-update bound: Adam keeps n^-1, while "
+           "Muon follows sigma and gains granularity^-1/2"),
+}
+NARROW_INPUT = ("the expert narrows along granularity but the built share of its input's change along granularity is "
+                "read per axis (g^-1/2 under Adam, g^-1/4 under Muon; findings 2026-10-14), so the input matrix's init "
+                "factor is 1 under Adam (the old default's init) and granularity^-1/4 under Muon, not granularity^-1/2")
+ROUTER_VANISHES = ("under orthogonalised updates the router's joint rule is not returned (the residual streams do not "
+                   "settle; findings 2026-10-12): it keeps its per-axis product, at which its output change vanishes "
+                   "where width and the experts grow together, a degenerate read the derivation reports")
+ROUTER_ISSUE = ("degenerate: act {} reads its input {} below its own O(1) scale on the ray experts=1, width=1: the read "
+                "(trained: init scale or change) max(experts^(-1/2) granularity^(-1/2), n^(-1/2)) vanishes there")
+ROUTER_FAN_OUT = "routed_linear expands the router fan_out from experts to experts*granularity"
+ROUTER_GRAD = ("the router backward contraction averages the granularity routes, adding granularity^-1 to its "
+               "L^-1 experts^-1/2 gradient")
 
 
-def expert_changes(names: list[str]) -> dict[str, str]:
-    return {name: EXPERT_OUTPUT if name.endswith(("w_down", "w_out")) else EXPERT_INPUT for name in names}
+def _leaf_paths(old, new, path=()):
+    """Return paths to unequal leaves, descending through a mapping present on only one side."""
+    if isinstance(old, dict) or isinstance(new, dict):
+        old = old if isinstance(old, dict) else {}
+        new = new if isinstance(new, dict) else {}
+        return {leaf for key in old.keys() | new.keys()
+                for leaf in _leaf_paths(old.get(key), new.get(key), path + (key,))}
+    return {path} if old != new else set()
 
 
-def narrow_expert_changes(names: list[str], opt: str) -> dict[str, str]:
-    """DeepSeek's experts: the output matrix as `expert_changes`; the inputs per `NARROW_INPUT` (none under Adam)."""
-    return {name: EXPERT_OUTPUT if name.endswith("w_down") else NARROW_INPUT for name in names
-            if name.endswith("w_down") or opt == "muon"}
+def _record(changes, prefix, names, old, new, reason):
+    for name in names:
+        changes[prefix + (name,)] = (old, new, reason)
+
+
+def _router_changes(changes, ops, routers, optimizer):
+    """``ops``: the activations reading the routers, in issue order."""
+    for router in routers:
+        changes[("uses", router, "fan_out")] = ("experts", "experts granularity", ROUTER_FAN_OUT)
+        changes[("uses", router, "grad")] = ("L^-1 experts^(-1/2)", "L^-1 experts^(-1/2) granularity^-1", ROUTER_GRAD)
+        if optimizer == "muon":
+            changes[("uses", router, "output_delta")] = ("1", "max(experts^(-1/2) granularity^(-1/2), n^(-1/2))",
+                                                         ROUTER_VANISHES)
+    if optimizer == "muon":
+        changes[("issues",)] = ([], [ROUTER_ISSUE.format(op, router) for op, router in zip(ops, routers)], ROUTER_VANISHES)
+
+
+def _expert_use_leaves(changes, names, optimizer):
+    values = {
+        "fan_in": (None, "n"),
+        "fan_out": (None, "granularity^-1 n"),
+        "input_delta": (None, "1"),
+        "output_delta": (None, "1"),
+        "sigma": (None, "granularity^(-1/2) n^(-1/2)"),
+        "grad": (None, ("min(L^-1 experts^(-1/2) granularity^(-1/2) n^(-1/2), "
+                         "L^-1 experts^(-1/2) n^-1)" if optimizer == "adam"
+                        else "L^-1 experts^(-1/2) n^-1")),
+        "mu": (None, "n^-1" if optimizer == "adam" else "granularity^(-1/2) n^(-1/2)"),
+    }
+    for name in names:
+        local = {**values, "input": (None, None), "param": (None, name)}
+        for field, (old, new) in local.items():
+            changes[("uses", name, field)] = (old, new, EXPERT_USE_REASONS[field])
+
+
+def _deepseek_changes(version, optimizer):
+    changes = {}
+    if version == "deepseek_v4":
+        indexers = [f"blocks.0.csa.body.indexer.{name}.weight" for name in ("weights", "wgate", "wk", "wq")]
+        hcs = [f"blocks.0.{layer}.hc" for layer in ("csa", "hca", "moe1", "moe2")]
+        experts = [f"blocks.0.moe{i}.body" for i in (1, 2)]
+        collapses = ["collapse.fn.weight"]
+    else:
+        indexers = [f"{stage}.0.attn.body.indexer.{name}.weight"
+                    for stage in ("dec", "enc") for name in ("weights", "wq")]
+        hcs = [f"{stage}.0.{layer}.hc" for stage in ("dec", "enc") for layer in ("attn", "moe")]
+        experts = [f"{stage}.0.moe.body" for stage in ("enc", "dec")]       # graph order: the issues' order
+        collapses = ["collapse.fn.weight", "enc_collapse.fn.weight"]
+    _record(changes, ("params",), indexers, ["n^-1", "n^-1"], ["n^(-1/2)", "n^-1"], INDEXER)
+    for name in indexers:
+        changes[("uses", name, "sigma")] = ("n^-1", "n^(-1/2)", INDEXER)
+    for hc in hcs:
+        old_depth = "L^-1" if version == "deepseek_v41" and hc.startswith("dec.") else "L^(-1/2)"
+        changes[("params", f"{hc}.alpha_res")] = ([old_depth, old_depth], ["1", "1"], COPY_MIXING)
+        changes[("params", f"{hc}.base_res")] = ([None, old_depth], [None, "1"], COPY_MIXING)
+        changes[("uses", f"{hc}.fn.weight", "grad")] = (old_depth, "1", MIXING_LOGIT)
+    for body in experts:
+        params = [f"{body}.w_{part}" for part in ("gate", "up", "down")]
+        prefix = "L^-1 "
+        narrow_old = ["n^(-1/2)", "n^-1" if optimizer == "adam" else "n^(-1/2)"]
+        if optimizer == "muon":
+            for name in params[:2]:
+                changes[("params", name)] = (narrow_old, ["granularity^(-1/4) n^(-1/2)", "granularity^(-1/2) n^(-1/2)"],
+                                             NARROW_INPUT)
+        down_old = [prefix + "n^(-1/2)", prefix + ("n^-1" if optimizer == "adam" else "n^(-1/2)")]
+        down_new = [prefix + "granularity^(1/2) n^(-1/2)",
+                    ("min(L^-1 granularity^(1/2) n^(-1/2), L^-1 granularity n^-1)" if optimizer == "adam"
+                     else prefix + "granularity^(1/2) n^(-1/2)")]
+        changes[("params", params[2])] = (down_old, down_new, EXPERT_PARAM)
+        names = [f"{body}.w_gate", f"{body}.w_up"]
+        _expert_use_leaves(changes, names, optimizer)
+        for name in names:
+            changes[("uses", name, "sigma")] = (None, "n^(-1/2)" if optimizer == "adam" else "granularity^(-1/4) n^(-1/2)",
+                                                NARROW_INPUT)
+            changes[("uses", name, "input")] = (None, f"{body.rsplit('.', 1)[0]}.norm.weight",
+                                                   EXPERT_USE_REASONS["input"])
+    _router_changes(changes, ("sqrt_softplus", "sqrt_softplus_1"), [f"{body}.router.weight" for body in experts],
+                    optimizer)
+    for name in collapses:
+        changes[("uses", name, "grad")] = ("1", "L^-1", COLLAPSE)
+    return changes
+
+
+def _kimi_changes(optimizer):
+    changes = {}
+    for i in range(4):
+        body = f"blocks.0.layers.{i}.moe"
+        narrow_old = ["n^(-1/2)", "n^-1" if optimizer == "adam" else "n^(-1/2)"]
+        narrow_new = ["granularity^(-1/2) n^(-1/2)",
+                      "n^-1" if optimizer == "adam" else "granularity^(-1/2) n^(-1/2)"]
+        for part in ("gate", "in"):
+            changes[("params", f"{body}.w_{part}")] = (narrow_old, narrow_new, EXPERT_PARAM)
+        wide_new = ["granularity^(1/2) n^(-1/2)",
+                    "min(granularity^(1/2) n^(-1/2), granularity n^-1)" if optimizer == "adam"
+                    else "granularity^(1/2) n^(-1/2)"]
+        changes[("params", f"{body}.w_out")] = (narrow_old, wide_new, EXPERT_PARAM)
+        names = [f"{body}.w_gate", f"{body}.w_in"]
+        _expert_use_leaves(changes, names, optimizer)
+        for name in names:
+            changes[("uses", name, "input")] = (None, f"{body}.w_down.weight", EXPERT_USE_REASONS["input"])
+    _router_changes(changes, ("sigmoid_2", "sigmoid_8", "sigmoid_14", "sigmoid_19"),
+                    [f"blocks.0.layers.{i}.moe.router.weight" for i in range(4)], optimizer)
+    return changes
 
 
 CHANGED = {
-    "two_heads_detached/sgd": {"W_side": STOP_GRADIENT},
-    "two_heads_detached/adam": {"W_side": STOP_GRADIENT},
-    **{f"deepseek_v4/{opt}": {**{name: INDEXER for name in V4_INDEXER}, **narrow_expert_changes(V4_EXPERTS, opt)}
-       for opt in ("adam", "muon")},
-    **{f"deepseek_v41/{opt}": {**{name: INDEXER for name in V41_INDEXER}, **narrow_expert_changes(V41_EXPERTS, opt)}
-       for opt in ("adam", "muon")},
-    **{f"{model}/{opt}": expert_changes(K3_EXPERTS)
+    "two_heads_detached/sgd": {("params", "W_side"): (["n^-1", "n^-1"], ["n^(-1/2)", "n^-1"], STOP_GRADIENT),
+                                ("uses", "W_side", "sigma"): ("n^-1", "n^(-1/2)", STOP_GRADIENT)},
+    "two_heads_detached/adam": {("params", "W_side"): (["n^-1", "n^-1"], ["n^(-1/2)", "n^-1"], STOP_GRADIENT),
+                                 ("uses", "W_side", "sigma"): ("n^-1", "n^(-1/2)", STOP_GRADIENT)},
+    **{f"{model}/{opt}": _deepseek_changes(model, opt)
+       for model in ("deepseek_v4", "deepseek_v41") for opt in ("adam", "muon")},
+    **{f"{model}/{opt}": _kimi_changes(opt)
        for model in ("kimi_k3", "kimi_k3_residual") for opt in ("adam", "muon")},
 }
 
 
-def changed_params(key: str) -> dict:
-    """Parameters whose (sigma, mu) differ between the old default reading and the derived one."""
-    old = OLD[key]["readings"]["spectral"]["engine"]["params"]
-    new = DERIVED[key]["engine"]["params"]
-    return {name: (old[name], new[name]) for name in new if old[name] != new[name]}
+def changed_paths(key: str) -> set[tuple[str, ...]]:
+    old = OLD[key]["readings"]["spectral"]["engine"]
+    new = DERIVED[key]["engine"]
+    return _leaf_paths(old, new)
+
+
+def _at(value, path):
+    for part in path:
+        if not isinstance(value, dict) or part not in value:
+            return None
+        value = value[part]
+    return value
 
 
 @pytest.mark.slow
@@ -91,7 +220,13 @@ def test_derived_predictions_are_frozen(key):
 
 @pytest.mark.parametrize("key", sorted(DERIVED))
 def test_every_change_from_the_preregistered_default_is_explained(key):
-    assert set(changed_params(key)) == set(CHANGED.get(key, {})), key
+    ledger = CHANGED.get(key, {})
+    assert changed_paths(key) == set(ledger), key
+    old = OLD[key]["readings"]["spectral"]["engine"]
+    new = DERIVED[key]["engine"]
+    for path, (expected_old, expected_new, reason) in ledger.items():
+        assert reason
+        assert (_at(old, path), _at(new, path)) == (expected_old, expected_new), (key, path, reason)
 
 
 @pytest.mark.parametrize("key", [k for k in sorted(DERIVED) if k.split("/")[0] in (
@@ -99,7 +234,7 @@ def test_every_change_from_the_preregistered_default_is_explained(key):
 def test_readouts_keep_the_spectral_reading(key):
     """Engine finding 7: a readout's input change is built through its own transpose (it is the loss's only consumer),
     so the derived reading is the old default's, exponent for exponent; the 'independent' reading was not."""
-    assert changed_params(key) == {}
+    assert changed_paths(key) == set()
     assert DERIVED[key]["engine"]["uses"] == OLD[key]["readings"]["spectral"]["engine"]["uses"]
     assert DERIVED[key]["engine"]["uses"] != OLD[key]["readings"]["independent"]["engine"]["uses"]
 

@@ -480,16 +480,27 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       configured eager routes reject until the graph represents them exactly;
     - hash routing (selection by a frozen token table) in the frontier replicas;
   - **Open, mHC:**
-    - track the streams' deviation scale in the IR (it tightens dM·dX and the read / mixing gradients, now measured
-      0.3-1.9 below the bound; T12 class A: the exact first-block zeros are derived by `onset.first_block_null`, the later
-      blocks' r^-1 read-gate gradient and the mixing gates' onset from update 2 are still the stated `DISTINCT_STREAMS`, P0.5);
-      the copy-aware rules (centered copy propagation, finite-Sinkhorn bounds) are parked on branch
-      `parked-mhc-2026-10-13` after 15 rounds: positive-ε Sinkhorn has no proven depth-uniform contraction, and every
-      attempt either assumed exact double stochasticity or aborted the DeepSeek replicas' derivation. Open: a sound representation and bound for the whole
-      executed map (`torch_ops.sinkhorn`, ending on an ε-regularised column step); the external bound (eleventh
-      follow-up, unverified) needs an exact final column step; a newer external result covers the executed map
-      (`docs/research/mhc_executed_sinkhorn.md`: M → (1 − ε) DS(A), copy-max norm, εL memory condition, three separate
-      certificates): verify it and derive the rules from it;
+    - when the depth-audit routing of parameter changes (`decorrelates=True` for `HyperResidual`, branch of the
+      depth-audit lead) lands: a mixing initialised near the identity (Sinkhorn of near-uniform logits plus a
+      residual) does not decorrelate copies, so that read should come from the mixing's init law, not a constant;
+    - the executed ε-final Sinkhorn uses the iteration-uniform entry bound and inverse composed-depth ε described in
+      `docs/research/mhc_executed_sinkhorn.md`. Open:
+      - an iteration-uniform logit-Jacobian: the proved column-defect sensitivity
+        (`sinkhorn_column_defect_sensitivity`) carries an iters-dependent constant 4^iters;
+      - the DeepSeek P3.2 damping case now derives, but its damping step hits `ScaleTooComplex` (33 > 32 monomials in
+        `route.delta` via `_product_delta`); `tests/test_damping_regime.py` pins it;
+      - ops without a centered-backward rule bound centered gradients by the whole gradient (`rope`, attention, ...):
+        derive their own rules where the copies' symmetry tightens them;
+      - copy onset: the onset analysis (`copies.onset`, `Transform.copy_power`) was removed until a derived result
+        consumes it; optimizer state beyond the first sign / Adam step stays undetermined (both replicas refute the
+        init-scale closure); unify `onset._copies` with `copies.flows`;
+      - the measured copy-aware gradients (read gates n^-1, Sinkhorn gate n^-3/2, step-1 deficits) rest on near-unit
+        row sums and a small eps: declare the row residual's scale (iters ~ log of the axes) as eps's is, to derive them;
+      - `mix`'s fixed-sum change path and the combination logic of `copy_backward` (which overwrites gradients:
+        `sinkhorn`'s fixed-size eps-scaled bound, `mix`'s rescaling shortcut, the centered overrides) are not in the Lean
+        rule model;
+      - report where the width-constant eps term that moves init gradient exponents (gates n^-1 -> n^-1/2: an SGD
+        lr shift) sets an exponent despite its 1e-6 coefficient crossing over only near n ~ 1e12;
     - single-pass mHC (a read with the previous sublayer's coefficients, across a block boundary);
     - `frontend.multiplier` along depth axes;
   - **Open, delta rule:**

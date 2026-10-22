@@ -102,6 +102,7 @@ class Activation:
     breakpoints: tuple[float, ...] = ()      # non-smooth input locations, for Gaussian quadrature
     contraction_gap: bool = False            # bounded-input rule implies output <= 1 - c for some c > 0
     preserves_values: bool = False           # the executed activation returns its input unchanged
+    strictly_positive: bool = False          # every finite executed output is positive
     gaussian_mean_nonzero: bool | None = None # exact property under a nondegenerate centred Gaussian
 
 
@@ -137,7 +138,7 @@ ACTIVATIONS: dict[str, Activation] = {
     "sigmoid": Activation("bounded_input", "torch.sigmoid", lambda x: 1.0 / (1.0 + np.exp(-x)),
                           modules=("torch.nn.Sigmoid",), functions=("torch.sigmoid", "torch.nn.functional.sigmoid"),
                           methods=("sigmoid",), forward_claim="ACT_SIGMOID_FORWARD", zero_at_zero=False,
-                          derivative_at_zero=0.25, gaussian_mean_nonzero=True),
+                          derivative_at_zero=0.25, strictly_positive=True, gaussian_mean_nonzero=True),
     # |sin z| <= min(|z|, 1), |sin z| >= (2/pi)|z| for |z| <= pi/2, |sin'| <= 1: the bounds the bounded-input
     # rules use for tanh (output ~ input for an O(1) input, 1-Lipschitz, derivative O(1)); for a large input it
     # is not even monotone, hence the O(1)-input requirement. Like GELU it has no Lean claim of its own.

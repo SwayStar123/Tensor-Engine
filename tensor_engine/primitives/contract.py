@@ -25,6 +25,10 @@ class Contract(Primitive):
 
     builders = ("contract",)
 
+    def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
+        from ..copies import bilinear_centered
+        return bilinear_centered(self, op, xs, g, p, factor, a, sym)
+
     @staticmethod
     def contract(graph: Graph, a: Tensor, b: Tensor, over: Dim | tuple[Dim, ...], name: str,
                  scale: Mono | None = ONE, free_axes: tuple[str, ...] | None = None,

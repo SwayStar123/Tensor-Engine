@@ -8,7 +8,7 @@ import numpy as np
 from .. import provenance, rules
 from ..assumptions import SPREAD_ATTENTION
 from ..claims import SOFTMAX_DERIVATIVE, SOFTMAX_UNIFORM_INIT
-from ..exponents import Mono
+from ..exponents import Mono, mono_max
 from ..graph import Graph, Tensor
 from .base import KEYS, Primitive, RegimeRead, count_attrs, finite_keys, passes, require_square_first_step, visible_keys
 
@@ -56,6 +56,20 @@ class Softmax(Primitive):
         # within e^{+-4M} of v/K for a score range <= 2M (spread attention, assumed); sharp attention (range ~ ln K)
         # gives O(v)
         return SOFTMAX_DERIVATIVE.exponent(v=g, keys=op.attrs["keys"])
+
+    def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
+        """First-order centering of the smooth softmax Jacobian applied to the cotangent."""
+
+        grads = rules.backward(op, xs, g, p, factor, a)
+        centered = [{}]
+        for axis in sym.axes[0]:
+            part = sym.centered.get(axis)
+            terms = [] if part is None else rules.backward(op, xs, part, p, factor, a)
+            dev = sym.devs[0].get(axis)
+            if dev is not None:
+                terms.append(grads[0] + dev - xs[0])
+            centered[0][axis] = mono_max(terms) if terms else None
+        return grads, centered
 
     def visible_keys(self, op):
         return op.attrs["keys"]             # its probabilities are spread over these (an attend sums over them)

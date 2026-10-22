@@ -17,7 +17,7 @@ from .sde import CertificateStatus, CorrectorStatus, TrainingScale, Undetermined
 from .errors import CertificateValidationError, DerivationError
 from .solve import Derivation, derive, resolve_assumptions
 
-SCHEMA_VERSION = 9
+SCHEMA_VERSION = 10
 COEFFICIENTS = ("init_std", "multiplier", "lr", "eps", "weight_decay",
                 "one_minus_beta1", "one_minus_beta2")
 
@@ -32,6 +32,7 @@ class LoadedRules:
     provenance: dict[str, dict[str, tuple[str, ...]]]
     provenance_computed: bool
     provenance_requires: dict[str, tuple[str, ...]]
+    numeric_scales: dict[tuple[str, str], tuple[Mono, str]]
 
 
 def _mono_data(value: Mono) -> dict:
@@ -251,6 +252,7 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
     """Rules must match the rendering options. Provenance re-derives each alternative; O(1) constants are omitted."""
     used = {axis for rule in rules.values() for coefficient in COEFFICIENTS
             for axis in _axes(getattr(rule, coefficient))}
+    used |= {axis for scale, _ in derivation.numeric_scales.values() for axis in scale.axes}
     sizes = _validate_base_sizes(base_sizes, used)
 
     rendered = parameterize(derivation, optimizer, gauge, training, decay_radius)
@@ -297,11 +299,13 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
     stated = tuple(dict.fromkeys((*derivation.stated,
                                  *(item for rule in rules.values() for item in rule.assumes))))
     rests_on = [{"name": item.name, "statement": item.statement} for item in stated]
+    numeric_scales = [{"op": op, "attribute": attribute, "expression": _mono_data(scale), "reason": reason}
+                      for (op, attribute), (scale, reason) in sorted(derivation.numeric_scales.items())]
     return {"schema_version": SCHEMA_VERSION, "base_sizes": sizes,
             "provenance": {"computed": include_provenance, "method": "single-toggle ablation",
                            "stated_items": "global (not toggleable)",
                            "requires": requires},
-            "derivation_rests_on": rests_on, "parameters": parameters}
+            "derivation_rests_on": rests_on, "numeric_scales": numeric_scales, "parameters": parameters}
 
 
 def _capture(c: Capture) -> dict:
@@ -414,10 +418,21 @@ def load_rules(data: Mapping) -> LoadedRules:
                             response_source=diagnostics["response_source"],
                             capture=_load_capture(parameter["capture"], name),
                             plain_step=parameter["plain_step"])
+    numeric_scales = {}
+    for i, entry in enumerate(data["numeric_scales"]):
+        field = f"numeric_scales[{i}]"
+        key = (entry["op"], entry["attribute"])
+        if key in numeric_scales:
+            raise ValueError(f"{field}: duplicate op attribute {key}")
+        reason = entry["reason"]
+        if not isinstance(reason, str) or not reason:
+            raise ValueError(f"{field}.reason: expected a nonempty string")
+        numeric_scales[key] = (_decode_monomial_expression(entry["expression"], field + ".expression"), reason)
     used = {axis for rule in result.values() for coefficient in COEFFICIENTS
             for axis in _axes(getattr(rule, coefficient))}
+    used |= {axis for scale, _ in numeric_scales.values() for axis in scale.axes}
     sizes = _validate_base_sizes(data["base_sizes"], used)
     assumptions = tuple(Stated(item["name"], item["statement"]) for item in data["derivation_rests_on"])
     metadata = data["provenance"]
     requires = {label: tuple(items) for label, items in metadata["requires"].items()}
-    return LoadedRules(result, sizes, assumptions, provenance, metadata["computed"], requires)
+    return LoadedRules(result, sizes, assumptions, provenance, metadata["computed"], requires, numeric_scales)
