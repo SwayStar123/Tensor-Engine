@@ -140,7 +140,8 @@ class Attend(Primitive):
             cov = attend_value_covariance(t, score_rms, gu.within, mask, keys)
             diag = np.sqrt(np.diag(cov))
             within = cov / diag[:, None] / diag[None, :]
-            across_v = min(1.0, gu.across / max(float(np.diag(cov).mean()), 1e-12))
+            from ..use_kernels import across_mean
+            across_v = min(1.0, across_mean(gu) / max(float(np.diag(cov).mean()), 1e-12))
             return (dprobs, replace(mixed_gaussian(g, float(np.diag(cov).mean()) * g.rms ** 2), rho=float(
                 (within.sum() - np.trace(within)) / (keys * (keys - 1)) if keys > 1 else 0.0), rho_across=across_v,
                 uses=Uses(within, across_v), rows_sum_zero=False))
