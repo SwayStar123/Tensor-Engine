@@ -56,6 +56,9 @@ DOC = ROOT / "docs" / "formalization_map.md"
 BEGIN, END = "<!-- BEGIN GENERATED (tools/formalization_map.py) -->", "<!-- END GENERATED -->"
 
 ORDER = ("rule", "executor", "rule model", "ops", "certificate", "TP", "cited", "extra", "research", "unreached")
+ENGINE_ENTRY_POINTS = frozenset({     # engine computations whose results a certificate may be compared with
+    "tensor_engine.derive", "tensor_engine.derive_for", "tensor_engine.parameterize.parameterize",
+    "tensor_engine.solve._solve_axis"})
 MODEL_ENTRY = "TensorEngine.Rules.Protocol"      # the rule model's module; its import closure is the model
 MODEL_BRIDGE = "rule model"
 ENGINE = ("rule", "executor", "rule model", "ops", "certificate")  # verifies something the engine computes
@@ -337,48 +340,70 @@ def _certificate_comparisons(source: str, generators: tuple[tuple[str, str], ...
                 values[parameter.value] = raw
         return values
 
+    def entry_name(func) -> str | None:
+        """Dotted import path of a called name or of an attribute of an imported name."""
+        if isinstance(func, ast.Name) and func.id in imports:
+            module, attribute = imports[func.id]
+            return f"{module}.{attribute}" if attribute else module
+        if isinstance(func, ast.Attribute):
+            base = entry_name(func.value) if isinstance(func.value, (ast.Name, ast.Attribute)) else None
+            return f"{base}.{func.attr}" if base else None
+        return None
+
     def run(function: ast.FunctionDef | ast.AsyncFunctionDef, initial=None, active=frozenset()):
+        """Values are (certificate keys, depends on certificate data, depends on an engine computation)."""
+        none = (set(), False, False)
         if function.name in active:
-            return set(), (set(), False)
+            return set(), none
         active = active | {function.name}
         env = dict(initial or {})
         found: set[str] = set()
 
+        def bind(target, bound):
+            for name in ast.walk(target):
+                if isinstance(name, ast.Name):
+                    env[name.id] = bound
+
         def value(node):
             if isinstance(node, ast.Name):
-                return env.get(node.id, (set(), False))
+                return env.get(node.id, none)
             if isinstance(node, ast.Constant):
-                return set(), False
+                return none
             if isinstance(node, (ast.Tuple, ast.List, ast.Set)):
                 values = [value(item) for item in node.elts]
             elif isinstance(node, ast.Dict):
                 values = [value(item) for item in (*node.keys, *node.values) if item is not None]
+            elif isinstance(node, (ast.ListComp, ast.SetComp, ast.GeneratorExp, ast.DictComp)):
+                saved = dict(env)
+                for generator in node.generators:
+                    bind(generator.target, value(generator.iter))     # conditions only select; they carry no data
+                values = [value(part) for part in ((node.key, node.value) if isinstance(node, ast.DictComp)
+                                                   else (node.elt,))]
+                env.clear()
+                env.update(saved)
             elif isinstance(node, ast.Call):
                 values = [value(arg) for arg in node.args] + [value(k.value) for k in node.keywords]
+                if isinstance(node.func, ast.Attribute):
+                    values.append(value(node.func.value))
                 if isinstance(node.func, ast.Name) and node.func.id in generator_aliases:
                     key = node.args[0] if node.args else None
-                    if isinstance(key, ast.Constant) and isinstance(key.value, str):
-                        values.append(({key.value}, False))
-                    elif isinstance(key, ast.Subscript) and isinstance(key.slice, ast.Constant) \
-                            and isinstance(key.slice.value, str):
-                        values.append(({key.slice.value}, False))
+                    if isinstance(key, ast.Subscript) and isinstance(key.slice, ast.Constant):
+                        key = key.slice
+                    names = {key.value} if isinstance(key, ast.Constant) and isinstance(key.value, str) else set()
+                    values.append((names, True, False))
                 if isinstance(node.func, ast.Name) and node.func.id in functions:
                     callee = functions[node.func.id]
                     bound = {arg.arg: values[i] for i, arg in enumerate(callee.args.args) if i < len(values)}
                     nested_found, returned = run(callee, bound, active)
                     found.update(nested_found)
                     values.append(returned)
-                target = imports.get(node.func.id) if isinstance(node.func, ast.Name) else None
-                if isinstance(node.func, ast.Attribute) and isinstance(node.func.value, ast.Name):
-                    target = imports.get(node.func.value.id)
-                if target and target[0].startswith("tensor_engine") \
-                        and not target[0].startswith("tensor_engine.claims"):
-                    values.append((set(), True))
+                if entry_name(node.func) in ENGINE_ENTRY_POINTS:
+                    return none[0], False, True        # a fresh engine result, whatever data it was computed from
             else:
                 values = [value(child) for child in ast.iter_child_nodes(node)]
-            return set().union(*(v[0] for v in values)), any(v[1] for v in values)
+            return set().union(*(v[0] for v in values)), any(v[1] for v in values), any(v[2] for v in values)
 
-        returned = (set(), False)
+        returned = none
 
         def statements(body):
             nonlocal returned
@@ -387,24 +412,21 @@ def _certificate_comparisons(source: str, generators: tuple[tuple[str, str], ...
                     rhs = value(statement.value)
                     targets = statement.targets if isinstance(statement, ast.Assign) else [statement.target]
                     for target in targets:
-                        for name in ast.walk(target):
-                            if isinstance(name, ast.Name):
-                                env[name.id] = rhs
+                        bind(target, rhs)
                 elif isinstance(statement, ast.For):
-                    rhs = value(statement.iter)
-                    for name in ast.walk(statement.target):
-                        if isinstance(name, ast.Name):
-                            env[name.id] = rhs
+                    bind(statement.target, value(statement.iter))
                     statements(statement.body)
                 elif isinstance(statement, ast.Assert) and isinstance(statement.test, ast.Compare):
-                    operands = [value(statement.test.left), *(value(item) for item in statement.test.comparators)]
-                    for left, right in zip(operands, operands[1:]):
-                        if left[1]:
-                            found.update(right[0])
-                        if right[1]:
-                            found.update(left[0])
+                    test = statement.test
+                    operands = [value(test.left), *(value(item) for item in test.comparators)]
+                    for op, left, right in zip(test.ops, operands, operands[1:]):
+                        if not isinstance(op, ast.Eq):
+                            continue
+                        for certificate, engine in ((left, right), (right, left)):
+                            if certificate[1] and not certificate[2] and engine[2] and not engine[1]:
+                                found.update(certificate[0])
                 elif isinstance(statement, ast.Return):
-                    returned = value(statement.value) if statement.value else (set(), False)
+                    returned = value(statement.value) if statement.value else none
                 else:
                     value(statement)
 
@@ -418,7 +440,7 @@ def _certificate_comparisons(source: str, generators: tuple[tuple[str, str], ...
             if parameters:
                 for parameter, values in parameters.items():
                     for value_ in values:
-                        found, _ = run(function, {parameter: ({value_}, False)})
+                        found, _ = run(function, {parameter: ({value_}, False, False)})
                         out.update(found)
             else:
                 found, _ = run(function)

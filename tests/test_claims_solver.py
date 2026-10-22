@@ -103,7 +103,7 @@ def test_certified_optima_are_the_engines(name):
         values = sc.certified_values(call, cert)
         engine_solution = solve._solve_axis(
             call.rows, call.variables, call.order, call.axis, call.pinned, call.requested)
-        assert values == {v: engine_solution[v] for v in values}
+        assert values == {v: x for v, x in engine_solution.items() if v in values}
         weights = {call.axis: F(1)} if isinstance(call.axis, str) else call.axis
         for v, x in values.items():
             if v.kind == "alpha":

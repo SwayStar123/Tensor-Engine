@@ -62,6 +62,26 @@ def test_bridge():
     assert fm._certificate_comparisons(no_engine, generators) == set()
 
 
+def test_certificate_bridge_rejects_comparisons_that_are_not_certificate_against_engine():
+    generators = (("tools.generators", "make"),)
+    header = """
+from tools.generators import make
+from tensor_engine import derive
+from tensor_engine.parameterize import parameterize
+from tensor_engine.exponents import Mono
+def test_probe():
+    c = make("One")
+"""
+    positive = header + "    assert c == derive()"
+    assert fm._certificate_comparisons(positive, generators) == {"One"}
+    for probe in ("assert parameterize(c) == parameterize(c)",     # no operand is certificate data
+                  "assert c == Mono()",                           # constructing an object is not an engine result
+                  "assert c is not derive()",                     # not an equality
+                  "assert c != derive()",
+                  "assert c == c"):                               # no engine side
+        assert fm._certificate_comparisons(header + "    " + probe, generators) == set(), probe
+
+
 def test_certificate_bridge_rejects_file_checks_self_checks_and_split_tests():
     generators = (("tools.generators", "make"),)
     source = """

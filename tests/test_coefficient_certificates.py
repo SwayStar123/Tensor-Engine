@@ -26,7 +26,7 @@ CERTS = {name: certify(SHIPPED[name]) for name in CERTIFIED}
 
 
 def test_general_entry_point_accepts_a_derivation_optimizer_and_gauge_without_registration():
-    from tensor_engine import Graph, MultiplierFree, SGD, UnitInit, derive_for
+    from tensor_engine import Graph, MultiplierFree, SGD, UnitInit
 
     graph = Graph()
     feature, hidden, output = graph.dim("feature"), graph.dim("channel", width=1), graph.dim("result")
@@ -34,7 +34,7 @@ def test_general_entry_point_accepts_a_derivation_optimizer_and_gauge_without_re
     value = graph.bias(graph.act(value, "silu", name="curve"), "topaz")
     graph.loss(graph.linear(value, output, "ember"))
     spec = CertificateDerivation(
-        "ArbitraryLabel", "an unregistered graph", lambda: derive_for(graph, SGD), SGD, UnitInit())
+        "ArbitraryLabel", "an unregistered graph", graph, SGD, UnitInit())
     description, derivation, targets, certificate = certify(spec)
     assert description == "an unregistered graph"
     assert derivation.graph is graph
@@ -42,18 +42,18 @@ def test_general_entry_point_accepts_a_derivation_optimizer_and_gauge_without_re
     assert {t.target for t in targets} == {
         "sigma[quartz]", "mu[quartz]", "mu[topaz]", "sigma[ember]", "mu[ember]"}
     baseline_spec = CertificateDerivation(
-        "Baseline", "the same graph in another gauge", lambda: derive_for(graph, SGD), SGD, MultiplierFree())
+        "Baseline", "the same graph in another gauge", graph, SGD, MultiplierFree())
     _, _, baseline_targets, baseline = certify(baseline_spec)
     assert {t.target for t in targets if t.certified} == {t.target for t in baseline_targets if t.certified}
     assert certificate.coefs == baseline.coefs
 
 
 def test_unsupported_transform_marks_only_affected_targets_undetermined():
-    from tensor_engine import LION, UnitInit, derive_for
+    from tensor_engine import LION, UnitInit
     from tensor_engine.model_zoo.models import mlp
 
     graph = mlp()
-    spec = CertificateDerivation("Lion", "mixed available targets", lambda: derive_for(graph, LION), LION, UnitInit())
+    spec = CertificateDerivation("Lion", "mixed available targets", graph, LION, UnitInit())
     _, _, targets, certificate = certify(spec)
     assert {t.target for t in targets} == {
         "sigma[W_in]", "mu[W_in]", "mu[b_in]", "sigma[W_h1]", "mu[W_h1]", "mu[b_h1]",
@@ -90,7 +90,7 @@ def test_unsupported_norm_diagnostic_names_the_norm_variant(kind, diagnostic):
 
 
 def test_mixed_transforms_retain_supported_matrix_update_certificates():
-    from tensor_engine import UnitInit, derive_for
+    from tensor_engine import UnitInit
     from tensor_engine.calculus import Assignment, Chain, Elementwise, Identity
     from tensor_engine.param_geometry import is_matrix, is_vector
     from tensor_engine.model_zoo.models import mlp
@@ -101,7 +101,7 @@ def test_mixed_transforms_retain_supported_matrix_update_certificates():
     ], "mixed transforms")
     graph = mlp()
     spec = CertificateDerivation(
-        "Mixed", "supported matrices and unsupported vectors", lambda: derive_for(graph, optimizer), optimizer, UnitInit())
+        "Mixed", "supported matrices and unsupported vectors", graph, optimizer, UnitInit())
     _, _, targets, certificate = certify(spec)
     assert {t.target for t in targets if t.certified} == {
         "sigma[W_in]", "sigma[W_h1]", "mu[W_in]", "mu[W_h1]", "mu[W_out]"}
@@ -113,13 +113,13 @@ def test_mixed_transforms_retain_supported_matrix_update_certificates():
 
 
 def test_entirely_undetermined_derivation_renders_its_report_without_negative_controls():
-    from tensor_engine import Graph, SGD, UnitInit, derive_for
+    from tensor_engine import Graph, SGD, UnitInit
 
     graph = Graph()
     source, hidden, output = graph.dim("source", width=1), graph.dim("hidden", width=1), graph.dim("output", width=1)
     value = graph.linear(graph.input("dense", source, encoding="dense"), hidden, "cedar")
     graph.loss(graph.linear(value, output, "willow"))
-    spec = CertificateDerivation("Dense", "dense two-layer graph", lambda: derive_for(graph, SGD), SGD, UnitInit())
+    spec = CertificateDerivation("Dense", "dense two-layer graph", graph, SGD, UnitInit())
     _, _, targets, certificate = certify(spec)
     assert {t.target for t in targets} == {"sigma[cedar]", "mu[cedar]", "sigma[willow]", "mu[willow]"}
     assert not any(t.certified for t in targets) and certificate.coefs == []

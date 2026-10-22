@@ -3,15 +3,16 @@ with sampled minima."""
 from __future__ import annotations
 
 import argparse
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import itertools
 import math
 import random
 import sys
-from typing import TYPE_CHECKING, Callable
+from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from tensor_engine.calculus import Optimizer
+    from tensor_engine.graph import Graph
     from tensor_engine.parameterize import Gauge
     from tensor_engine.solve import Derivation
 from fractions import Fraction
@@ -29,23 +30,27 @@ class CertificateDerivation:
     """All inputs needed to certify one derivation; names only label generated files."""
     name: str
     description: str
-    run: Callable[[], Derivation]
+    graph: Graph
     optimizer: Optimizer
     gauge: Gauge
     eta_range: tuple[Fraction, Fraction] = (Fraction(1, 10 ** 4), Fraction(1, 4))
+    derive_args: dict = field(default_factory=dict)
+
+    def run(self) -> Derivation:
+        from tensor_engine import derive_for
+        return derive_for(self.graph, self.optimizer, **self.derive_args)
 
 
 def derivations() -> tuple[CertificateDerivation, ...]:
     """The shipped reference derivations, expressed as data for the general certificate entry point."""
-    from tensor_engine import ADAM, SGD, MultiplierFree, derive_for
+    from tensor_engine import ADAM, SGD, MultiplierFree
     from tensor_engine.calculus import Chain, Orthogonal
     from tensor_engine.model_zoo.models import deep_transformer, mlp
 
     gauge = MultiplierFree()
     muon = Chain(Orthogonal(rank="one"), "muon")
     def case(name, description, graph, optimizer, eta_range=(Fraction(1, 10 ** 4), Fraction(1, 4)), **derive_args):
-        return CertificateDerivation(
-            name, description, lambda: derive_for(graph, optimizer, **derive_args), optimizer, gauge, eta_range)
+        return CertificateDerivation(name, description, graph, optimizer, gauge, eta_range, derive_args)
 
     wide_eta = (Fraction(1, 10 ** 4), Fraction(10))
     return (
