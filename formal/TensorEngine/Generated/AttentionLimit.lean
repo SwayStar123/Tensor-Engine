@@ -6,6 +6,7 @@ import TensorEngine.Proofs.AttentionLimit.Grad
 import TensorEngine.Proofs.AttentionLimit.Step2
 import TensorEngine.Proofs.AttentionLimit.AdamFirst
 import TensorEngine.Proofs.AttentionLimit.Step2Limit
+import TensorEngine.Proofs.AttentionLimit.Step2G
 
 namespace TensorEngine
 
@@ -122,6 +123,22 @@ def attention_step2_limit_identity : Prop :=
         ((Programs.AttnNet.numbering 2 2 2).idx (Programs.AttnNet.Tag.sc 2 1 0)) ≠ 0) ∧
     (Programs.AttnNet.attnMomStar 2 Programs.AttnNet.Ch.xI (1 / 2 : ℝ) (Programs.AttnNet.Ch.dlY ![1, 1])
         ((Programs.AttnNet.numbering 2 2 2).idx (Programs.AttnNet.Tag.sc 2 1 0)) = -3 / 16)
+
+/-- For every fixed sequence length S, the hand-derived row-map calculus for orthonormal frozen tokens, squared loss and two SGD steps has causal weights P_pq = 1/(p+1) for q <= p, row Gram M = P P^T, f_1 = -3 eta M c_0, dP_1(p,q) = -3 eta c_1p g_q and explicit score score_2(p,q) = 6 eta^2 c_1p P_pq (g_q - sum_r g_r P_pr). Thus it is nonzero whenever the four displayed factors are nonzero, and at S = 2 it equals the previously proved `Step2.score2`. For every S >= 2, eta = 1/2 and the nonzero target y_0 = 1, y_p = 0 for p > 0 give a nonzero (p,q) = (1,0) score, so the polynomial witness is neither a one-position case nor a zero/constant history. This is only the polynomial calculus: the identification with `attnMomStar`, executed convergence, a general-S witness, multiple heads and a trained embedding remain unproved. The hypotheses can fail for non-orthonormal tokens, non-squared losses, or if the first-step attention is not uniform.
+    Used by: the general-S numerical check in tests/test_claims_attention_limit.py::test_step2_general_s_closed_form and the remaining attention_step2_limit_general proof. -/
+def attention_step2_general_closed_form_identity : Prop :=
+  (∀ {S : ℕ} (η : ℝ) (y : Fin S → ℝ) (p q : Fin S),
+    Programs.AttnNet.Step2G.score2 η y p q =
+      6 * η ^ 2 * Programs.AttnNet.Step2G.c1 η y p * Programs.AttnNet.Step2G.P p q *
+        (Programs.AttnNet.Step2G.g y q - ∑ q', Programs.AttnNet.Step2G.g y q' * Programs.AttnNet.Step2G.P p q')) ∧
+  (∀ (η : ℝ) (y : Fin 2 → ℝ) (p q : Fin 2),
+    Programs.AttnNet.Step2G.score2 η y p q = Programs.AttnNet.Step2.score2 η y p q) ∧
+  (∀ {S : ℕ} (η : ℝ) (y : Fin S → ℝ) (p q : Fin S), η ≠ 0 →
+    Programs.AttnNet.Step2G.c1 η y p ≠ 0 → Programs.AttnNet.Step2G.P p q ≠ 0 →
+    Programs.AttnNet.Step2G.g y q ≠ ∑ q', Programs.AttnNet.Step2G.g y q' * Programs.AttnNet.Step2G.P p q' →
+    Programs.AttnNet.Step2G.score2 η y p q ≠ 0) ∧
+  (∀ {S : ℕ} (hS : 2 ≤ S), Programs.AttnNet.Step2G.score2 (1 / 2)
+    (fun p : Fin S => if p.val = 0 then 1 else 0) ⟨1, hS⟩ ⟨0, by omega⟩ ≠ 0)
 
 /-- The shipped Adam's FIRST update (count 1, any beta_1, beta_2 < 1, any gradient sequence) is exactly `adamDir b1 b2 eps g 1 = g_0 / (|g_0| + eps)`. Hence: (eps = 0) the update is sign(g_0), the same size whatever the size of g_0 (scale invariance), and for a RANK-ONE gradient g_j = a b_j (the structure of a layer's gradient, here the first-step gradient of W_Q / W_K per row with a = the row of (dS_0 K), b = a token representation) the update acts on the input b with the coherent gain sum_j |b_j| = O(n), times sign(a), however small a is; (eps > 0) the update is at most |g_0| / eps (and 1), so the same row gives at most |a| sum_j b_j^2 / eps, linear in a. Consequence for the attention limit (round 4: `attention_init_uniform`, `heads_first_step_attention`): the limit gradient dS_0 of W_Q, W_K is 0, so at finite width a is a fluctuation of relative size n^(-1/2) with random signs. For eps at the engine's scale (eps tracks the typical gradient entry) the update is ~ a / eps = O(n^(-1/2)) and the scores do not move at step 1, as under SGD; for eps << the fluctuation (sign-like Adam, eps0 = 1e-12 in the shipped tests) the update is lr sign(a b_j), the change of q is coherent of size lr n and the scores change by Theta(eta) at step 1 in a direction fixed by the signs of the noise dS_0: attention does NOT learn one step late. The crossover is eps0 ~ n^(-1/2). The Tensor Programs limit with a zero limit gradient (round 4's attention program, `tensor_engine/tp`) describes the first regime only. This claim is the update algebra; it does not extend the NETSOR-plus attention program (`attention_limit`) to Adam (the SGD program has the outer-product form of the weights that Adam's entrywise nonlinearity destroys: Tensor Programs IVb's outer nonlinearities, as in `adam_limit` for the MLP, would be needed).
     Used by: Adam in the attention limit: the update calculus behind 'attention learns one step late' under Adam, and its breakdown for sign-like Adam (experiments/attn_adam_limit.py, tests/test_claims_attention_limit.py::test_adam_first_step_regimes). -/

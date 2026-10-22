@@ -101,8 +101,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
    - Adam in the attention program (the update calculus and the first step are done, `attention_adam_first_step`; the
      program needs Tensor Programs IVb outer nonlinearities for a rank-S gradient, with `adam_limit` as the template,
      ~3k lines) and in the norm programs;
-   - attention step 2 beyond the proved frozen, single-head S = 2 case: general S, multiple heads and a trained
-     embedding;
+   - attention step 2 beyond the proved frozen, single-head S = 2 case: identify the proved general-S closed-form
+     calculus with `attnMomStar` (the polynomial now has an explicit witness for every S ≥ 2), then prove the executed
+     limit, multiple heads and a trained embedding;
    - singular-Gram batches: repeated-input outputs are done for Adam and Muon (T3); Adam has only a conditional transfer
      for arbitrary trained-network observables, so its concrete repeated-tanh empirical-average corollary remains open.
      Weighted SGD has an unequal-weight execution test. Also open: dependent distinct inputs, B > d with distinct inputs
