@@ -56,8 +56,10 @@ theorem forced_response_exact_identity_holds : forced_response_exact_identity :=
 theorem forced_response_near_identity_identity_holds : forced_response_near_identity_identity :=
   fun A hK hp hA => HDepth.forced_response_power_uniform A hK hp hA
 
-theorem forced_response_near_identity_scaling_holds : forced_response_near_identity_scaling :=
-  fun A hK hp hA => HDepth.forced_response_power_uniform A hK hp hA
+theorem forced_response_near_identity_scaling_holds : forced_response_near_identity_scaling := by
+  intro E _ _ A K p hK hp hA
+  obtain ⟨C, -, h⟩ := HDepth.forced_response_power_uniform A hK hp hA
+  exact ⟨C, fun {L} hL d u hu {m} hm => by simpa using h hL d u hu hm⟩
 
 theorem residual_branch_orthogonal_identity_holds : residual_branch_orthogonal_identity := by
   intro Ω _ _ n m a w W ha hw hW hind hmean kf

@@ -6,6 +6,7 @@ import torch
 
 from tensor_engine import ADAM, SGD, Assumptions, Graph, Mono, derive_for, parameterize, primitives, rules, solve
 from tensor_engine.assumptions import DEPTH_COHERENCE, GROWN_MAP_ATTAINMENT, GROWN_MAP_COHERENT_READING, Propagation
+from tensor_engine.claims.rule_bundles import FORCED_RESPONSE_NEAR_IDENTITY
 from tensor_engine.model_zoo.models import prenorm_mlp_stack
 from tensor_engine.primitives import depth_read
 from tensor_engine.primitives.hyper_residual import conformance_graph
@@ -97,20 +98,26 @@ def test_coherent_grown_reading_is_stated_only_on_a_growing_stream():
     assert GROWN_MAP_COHERENT_READING not in fixed.stated
 
 
-def test_grown_action_does_not_establish_full_operator_norm_premise():
-    perturbation = torch.diag(torch.tensor([0.0, 100.0], dtype=torch.float64))
-    propagated = torch.tensor([1.0, 0.0], dtype=torch.float64)
+def test_coherent_grown_reading_and_certificate_hypothesis_are_the_full_operator_norm():
+    reading = GROWN_MAP_COHERENT_READING.statement
+    hypothesis = next(line for line in FORCED_RESPONSE_NEAR_IDENTITY.lean_identity.splitlines() if "A L l - 1" in line)
+    assert "full operator norm" in reading and "||A_l^(L) - I||" in reading
+    assert "not derived from the action on a propagated direction" in reading
+    assert hypothesis.strip() == "(∀ L, 1 ≤ L → ∀ l < L, ‖A L l - 1‖ ≤ K * (L : ℝ) ^ p) →"
+    assert "‖A L l - 1‖ ≤ K * (L : ℝ) ^ p" in FORCED_RESPONSE_NEAR_IDENTITY.lean_scaling
+    assert "u l" not in hypothesis
 
-    assert torch.linalg.vector_norm(perturbation @ propagated).item() == 0.0
-    assert torch.linalg.matrix_norm(perturbation, ord=2).item() == 100.0
 
-    derivation = derive_for(
-        prenorm_mlp_stack(Mono.of(depth=-1)),
-        ADAM,
-        init_independent_of=("depth",),
-        init={"W_b": "zero"},
-    )
-    assert GROWN_MAP_COHERENT_READING in derivation.stated
+def test_coherent_grown_reading_is_attached_exactly_with_a_grown_term_on_a_growing_stream(monkeypatch):
+    graph = prenorm_mlp_stack(Mono.of(depth="-1/2"))
+    graph.freeze("W_e", "W_a", "W_b")
+    derivation, updates = _stream_updates(monkeypatch, graph)
+    assert all(by[rules.Channel.PROP_GROWN] is None for by in updates)
+    assert GROWN_MAP_COHERENT_READING not in derivation.stated
+
+    derivation, updates = _stream_updates(monkeypatch, init={"W_b": "zero"})
+    assert any(by[rules.Channel.PROP_GROWN] is not None for by in updates)
+    assert derivation.stated.count(GROWN_MAP_COHERENT_READING) == 1
 
 
 def test_grown_map_attainment_is_stated_only_for_nondegeneracy():
@@ -343,8 +350,7 @@ def test_solver_keeps_init_and_grown_stream_recurrences_separate():
 
 
 def _propagation_coherence(depth, seed, zero_init):
-    import torch
-
+    
     from tensor_engine.torch_model import GraphModel, Shape, param_groups
 
     torch.manual_seed(seed)
