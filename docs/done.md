@@ -7,6 +7,10 @@
   same-estimator shuffled-coordinate calibration and an aligned control that fires; Adam is consistent with the null,
   while Muon is unresolved at the empirical interval boundary.
 
+- **P0.9 UD9 shared TinyStories loader (2026-10-22).** TinyStories experiments share shard discovery, byte loading and
+  contiguous splits; NumPy consumers share seeded window sampling, while the distinct torch protocol is preserved.
+  CPU equivalence tests cover both sampling protocols.
+
 - **P0.5 mHC executed Sinkhorn bounds (2026-10-15, PR #22).** The engine carries simultaneous-axis Sinkhorn copy
   symmetry, derives and exports its inverse-composed-depth epsilon, and uses either that exponent or the
   width-constant positive-epsilon exponent in fixed-size copy propagation while rejecting conflicting consumers. Lean
