@@ -912,7 +912,12 @@ network form is not restated (as for the MLP instances).
   equal networks (`norm_l2_gauge`; the training transfer follows step by step, not a Lean theorem); tanh + logistic
   witness. At init the radial term vanishes, τ*_0 = 0, so ms(dA_0) → υ*_0/(μ*_0 + ε): `rms_norm_backward`'s bound is
   attained exactly in the limit (also for ε = 0) (`norm_mlp_init_backward_attained`; numerically ~8% slack after a
-  step). Not covered: ε = 0 for t ≥ 1, trained gain, Adam, relu
+  step). Adam groundwork defines the frozen-gain executed state and proves its six accumulator arrays are the exact
+  gradient-history EMAs, all three parameter arrays are exactly unrolled into their shipped Adam updates, and the
+  RMS statistic and three gradients have the required empirical-moment/row/outer factorisation
+  (`norm_mlp_adam_moments_executed`, `norm_mlp_adam_parameters_executed`,
+  `norm_mlp_adam_gradient_factorization`). The causal five-event GenX construction records the RMS, forward, output, backward, and radial events, with proved row/event restriction lemmas. The executed RMS backward equals its `dA` row once those four run events are identified (`norm_mlp_adam_backward_row`), and the resulting coordinate-zero U-gradient is identified exactly (`norm_mlp_adam_input_gradient_row`); the complete run-invariant step induction is not proved. Not covered: the Adam GenX execution identity or limit,
+  ε = 0 for t ≥ 1, trained gain, relu
 - [x] Residual stream (`claims/residual_limit.py`; branch c·W_l act(x_l)/√n, NO normalisation in the branch: pre-norm
   not covered): limit recursion q_(l+1) = q_l + c²σw² E act(√q_l Z)² (`residual_init_limit`); with c = c0 L^−α bounded
   in L for α ≥ ½, divergent for α < ½ (`residual_init_depth`); T SGD steps exact and convergent with no pivots
