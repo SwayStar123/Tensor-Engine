@@ -1,4 +1,8 @@
 # Done
+- **P0.10.8 rule-B single-use decomposition (2026-10-22).** The executed non-transposed, non-embedding,
+  non-convolutional linear VJP is split exactly into its position-mean rank-one term and centred remainder for one
+  parameter use; other matrix operations, shared-parameter sums and the two quantitative bounds remain open.
+
 - **P0.5 mHC executed Sinkhorn bounds (2026-10-15, PR #22).** The engine carries simultaneous-axis Sinkhorn copy
   symmetry, derives and exports its inverse-composed-depth epsilon, and uses either that exponent or the
   width-constant positive-epsilon exponent in fixed-size copy propagation while rejecting conflicting consumers. Lean

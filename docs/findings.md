@@ -15,6 +15,9 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [Rule B's single-use decomposition covers only executed dense linear](findings_log.md#2026-10-22--rule-bs-single-use-decomposition-covers-only-executed-dense-linear)
+- [Shared parameters need a summed rule-B decomposition](findings_log.md#2026-10-22--shared-parameters-need-a-summed-rule-b-decomposition)
+- [Feedback reachability does not yet imply rule-B failure](findings_log.md#2026-10-22--feedback-reachability-does-not-yet-imply-rule-b-failure)
 - [mHC Sinkhorn reads are unknown under the copy-deviation rules](findings_log.md#2026-10-16--mhc-sinkhorn-reads-are-unknown-under-the-copy-deviation-rules)
 - [DeepSeek V4 / V4.1 predictions under the executed-Sinkhorn copy rules](findings_log.md#2026-10-16--deepseek-v4--v41-predictions-under-the-executed-sinkhorn-copy-rules)
 - [Executed positive-epsilon Sinkhorn has bounded entries and fixed-size defect
@@ -376,7 +379,9 @@ before they are relied on.
     branch-minus-stream write before renormalisation. Under the diffuse premise's joint sign symmetry and
     width-uniform lower sample-energy bound, RMS renormalisation preserves `DIFFUSE`; it maps `MEAN` to `UNKNOWN`.
   - Executed Muon satisfies proved rule-A and descent bounds. Measurements support row-space capture, while rule B is
-    architecture/input dependent and correlated routing, products and several KDA operations remain unknown.
+    architecture/input dependent and correlated routing, products and several KDA operations remain unknown. A
+    shared parameter's summed use-site gradient and convolutional patch gradients need separate rule-B decompositions,
+    so the plain dense-linear single-use identity does not certify them.
   - The sign-coherence law fan_in / √P_eff holds exactly, constant included, in the Gaussian model (cloud task T3).
   - In the ε-dominant linear response, 1/P_eff describes only the relative coherent term: the action second moment
     additionally scales as w/ε². This factor has zero exponent when the engine-prescribed ε tracks the gradient.
