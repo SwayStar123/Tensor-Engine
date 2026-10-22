@@ -1,4 +1,8 @@
 # Done
+- **P0.8.6 search soundness (2026-10-22).** `searchCheck` now proves real feasibility and lexicographic maximality, or
+  real infeasibility, for the complete disjunctive LP; every shipped search instantiates the theorem. Statement review:
+  it concerns the solver model, has no probabilistic hypotheses, and shipped nonempty searches are nondegenerate.
+
 - **P0.5 mHC executed Sinkhorn bounds (2026-10-15, PR #22).** The engine carries simultaneous-axis Sinkhorn copy
   symmetry, derives and exports its inverse-composed-depth epsilon, and uses either that exponent or the
   width-constant positive-epsilon exponent in fixed-size copy propagation while rejecting conflicting consumers. Lean

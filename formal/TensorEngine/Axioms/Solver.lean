@@ -34,7 +34,14 @@ namespace TensorEngine
 #print axioms Solver.AttentionUnitScoresAdam.lex_max
 #print axioms Solver.AttentionUnitScoresAdam.unique
 #print axioms Solver.MlpPositionsAdam.sampled_envelopes_match
-#print axioms Solver.PrenormTanhHalfSgd.search_checks
-#print axioms Solver.AttentionUnitScoresAdam.search_checks
+#print axioms Solver.searchCheck_sound
+#print axioms Solver.DeepTransformerAdam.searches_sound
+#print axioms Solver.TransformerAdam.searches_sound
+#print axioms Solver.AttentionScaledAdam.searches_sound
+#print axioms Solver.DeepTiedAdam.searches_sound
+#print axioms Solver.NgptAdam.searches_sound
+#print axioms Solver.DeepGqaAdam.searches_sound
+#print axioms Solver.PrenormTanhHalfSgd.searches_sound
+#print axioms Solver.AttentionUnitScoresAdam.searches_sound
 
 end TensorEngine

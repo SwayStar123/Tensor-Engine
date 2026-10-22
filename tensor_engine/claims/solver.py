@@ -120,14 +120,14 @@ _CERTIFIED = ("MlpSgd", "MlpAdam", "MlpMuon", "MlpPositionsAdam", "DeepTransform
               "AttentionScaledAdam", "DeepTiedAdam", "NgptAdam", "DeepGqaAdam", "PrenormTanhHalfSgd",
               "AttentionUnitScoresAdam")
 _WITH_ENVELOPES = ("MlpPositionsAdam",)
+_WITH_SEARCHES = _CERTIFIED[4:]
 EXTRA_THEOREMS: tuple[str, ...] = tuple(
     f"Solver.{name}.{theorem}"
     for name in _CERTIFIED
     for theorem in ("lex_max", "unique")) + tuple(
         f"Solver.{name}.sampled_envelopes_match" for name in _WITH_ENVELOPES) + (
-        "Solver.PrenormTanhHalfSgd.search_checks",
-        "Solver.AttentionUnitScoresAdam.search_checks",
-    )
+        "Solver.searchCheck_sound",
+    ) + tuple(f"Solver.{name}.searches_sound" for name in _WITH_SEARCHES)
 
 # the claims, exported by name from `tensor_engine.claims`
 __all__ = claim_exports(globals())

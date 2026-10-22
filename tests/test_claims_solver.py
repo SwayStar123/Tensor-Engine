@@ -43,7 +43,9 @@ def test_every_certified_derivation_is_proved_in_lean():
     with_envelopes = tuple(name for name in CERTIFIED if "def envelopes :" in lean_file(name))
     expected = tuple(f"Solver.{name}.{theorem}" for name in CERTIFIED for theorem in ("lex_max", "unique"))
     expected += tuple(f"Solver.{name}.sampled_envelopes_match" for name in with_envelopes)
-    expected += ("Solver.PrenormTanhHalfSgd.search_checks", "Solver.AttentionUnitScoresAdam.search_checks")
+    with_searches = tuple(name for name in CERTIFIED if "def searches :" in lean_file(name))
+    expected += ("Solver.searchCheck_sound",)
+    expected += tuple(f"Solver.{name}.searches_sound" for name in with_searches)
     assert solver.EXTRA_THEOREMS == expected
     for name in CERTIFIED:
         assert f"import TensorEngine.Proofs.Solver.{name}\n" in proofs
@@ -51,6 +53,8 @@ def test_every_certified_derivation_is_proved_in_lean():
         assert (re.search(rf"theorem Solver\.{name}\.sampled_envelopes_match : ∀ e ∈ Solver\.{name}\.envelopes,",
                           proofs) is not None) == (name in with_envelopes)
         assert re.search(rf"theorem Solver\.{name}\.unique : ∀ u ∈ Solver\.{name}\.uniqueness,", proofs)
+        assert (re.search(rf"theorem Solver\.{name}\.searches_sound : ∀ s ∈ Solver\.{name}\.searches,", proofs)
+                is not None) == (name in with_searches)
 
 
 def test_no_headline_theorem_quantifies_over_an_empty_generated_list():
@@ -85,6 +89,37 @@ def test_retained_runtime_searches_are_kernel_checked():
     assert "theorem search_checks : searches.all searchCheck = true := by decide +kernel" in text
     assert "SearchTree.leaf" in text
     assert "SearchTree.split" in union_text and "infeasible :=" in union_text
+
+
+def test_retained_search_data_has_the_complete_disjunctive_lp_semantics():
+    """The rational rows rendered for Lean are the Python solve's base rows and OR-alternatives: each reported point
+    is feasible for all of them and lexicographically dominates every feasible leaf optimum."""
+    searches = [search for _, derivation, _, _ in CERTS.values() for search in derivation.certificates
+                if isinstance(search, sc.SearchCertificate)]
+
+    def at(point, i):
+        return point[i] if i < len(point) else F(0)
+
+    def holds(row, point):
+        form, bound = row
+        return sum(coefficient * at(point, i) for i, coefficient in form.items()) <= bound
+
+    def feasible_leaves(node):
+        if node.leaf is not None:
+            return [] if node.leaf.infeasible else [node.leaf.point]
+        return [point for child in node.children for point in feasible_leaves(child)]
+
+    for search in searches:
+        leaves = feasible_leaves(search.tree)
+        if search.result is None:
+            assert leaves == []
+            continue
+        result = search.result
+        assert all(holds(row, result) for row in search.rows)
+        assert all(any(holds(row, result) for row in alternatives) for alternatives in search.disjunctions)
+        assert all(at(result, i) == value for i, value in search.pin_values.items())
+        assert all(tuple(at(point, i) for i in search.objectives) <=
+                   tuple(at(result, i) for i in search.objectives) for point in leaves)
 
 
 @pytest.mark.parametrize("name", CERTIFIED)

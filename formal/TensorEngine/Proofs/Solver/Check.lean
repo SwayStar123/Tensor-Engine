@@ -21,7 +21,7 @@ abbrev Form := List (Nat × Rat)
 structure Row where
   form : Form
   bound : Rat
-deriving BEq
+deriving BEq, ReflBEq, LawfulBEq
 
 /-- One lexicographic step: maximise `target`, certified by dual multipliers (row index, `y_r ≥ 0`). -/
 structure Step where
@@ -164,6 +164,10 @@ def searchHoldsAt (r : Row) (x : Nat → Rat) : Bool := decide (eval r.form x �
 def searchDisjOk (ds : List (List Row)) (x : Nat → Rat) : Bool :=
   ds.all fun d => d.any (searchHoldsAt · x)
 
+/-- Some alternative of every disjunction holds at a real point. -/
+def DisjOk (ds : List (List Row)) (x : Nat → ℝ) : Prop :=
+  ∀ d ∈ ds, ∃ r ∈ d, evalR r.form x ≤ (r.bound : ℝ)
+
 def leavesLE (objectives : List Nat) (result : Nat → Rat) : Nat → SearchTree → Bool
   | 0, _ => false
   | _ + 1, .leaf c => !c.infeasible.isEmpty || lexLE objectives c.at result
@@ -187,6 +191,31 @@ def searchCheck (s : SearchCertificate) : Bool :=
         searchDisjOk s.disjunctions (result.getD · 0) &&
         s.pinValues.all (fun p => result.getD p.1 0 == p.2) &&
         leavesLE s.objectives (result.getD · 0) 1000 s.tree
+
+/-! ### Real semantics of a retained search
+
+These are the rows, alternatives, and pinned coordinates passed to Python's disjunctive LP. -/
+
+/-- A real point in the complete disjunctive feasible set of a retained search: the base inequalities and pins are
+those passed to `solve._solve_axis`, and each inner list is one `solve.Desideratum` whose alternatives Python joins
+with OR while joining the lists with AND. -/
+def SearchFeasible (s : SearchCertificate) (x : Nat → ℝ) : Prop :=
+  Feasible s.rows x ∧ DisjOk s.disjunctions x ∧
+    ∀ p ∈ s.pinValues, x p.1 = (p.2 : ℝ)
+
+/-- Non-strict lexicographic comparison in the solver's objective order. -/
+def LexLEReal : List Nat → (Nat → ℝ) → (Nat → ℝ) → Prop
+  | [], _, _ => True
+  | i :: order, x, y => x i < y i ∨ (x i = y i ∧ LexLEReal order x y)
+
+/-- The semantic claim made by a search result: rejection means the complete disjunctive LP is empty;
+acceptance supplies a feasible point at least as large as every feasible point in lexicographic order. -/
+def SearchSound (s : SearchCertificate) : Prop :=
+  match s.result with
+  | none => ∀ x, ¬SearchFeasible s x
+  | some result =>
+      SearchFeasible s (fun i => ((result.getD i 0 : Rat) : ℝ)) ∧
+        ∀ x, SearchFeasible s x → LexLEReal s.objectives x (fun i => ((result.getD i 0 : Rat) : ℝ))
 
 /-! ### Envelope rules (`solve._couplings`)
 
@@ -373,9 +402,6 @@ def uniqueOk (u : Uniqueness) : Bool :=
 points this way: they have a handful of non-zero entries among hundreds of variables). -/
 def dense (n : Nat) (entries : List (Nat × Rat)) : List Rat :=
   (List.range n).map fun i => (entries.lookup i).getD 0
-
-/-- A point of `S`: the rows and some alternative of every disjunction (over the reals). -/
-def DisjOk (ds : List (List Row)) (x : Nat → ℝ) : Prop := ∀ d ∈ ds, ∃ r ∈ d, evalR r.form x ≤ (r.bound : ℝ)
 
 def FeasibleS (u : Uniqueness) (x : Nat → ℝ) : Prop := Feasible u.lp.rows x ∧ DisjOk u.disjunctions x
 
