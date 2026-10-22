@@ -1,8 +1,26 @@
-"""Validate the shipped normalised residual stream's depth parameterisation."""
+"""Validate the shipped normalised residual stream's depth parameterisation.
+
+``--drift`` is the preregistered alpha-half movement study.  For each width and
+learning rate it fits ``m_inf + C / sqrt(L)`` and ``a L**b`` on every depth but
+the largest, then compares their prediction errors at the held-out largest
+depth.  We call the result a finite-depth correction only if its error is at
+most half the power-law error, the fitted limit is positive, and increasing
+width changes the 256/16 ratio by less than 0.1.  We call it genuine depth
+dependence only under the reverse factor-of-two comparison with a nonzero
+power whose magnitude exceeds 0.03.  A width effect is reported when the
+L=64 or L=256 width-extrapolation changes by more than 0.1 from n=64 to n=512.
+Everything else is inconclusive.  These rules were written before the expanded
+measurements; no result is selected or fitted into engine rules.
+
+On 2026-10-22, before the expanded grid was available, the held-out rule was
+also required to hold in at least 90% of seed bootstraps.  ``bootstrap_fits``
+implements that test from the per-seed samples retained by ``drift_measurement``.
+"""
 from __future__ import annotations
 
 import argparse
 import copy
+import json
 from fractions import Fraction
 
 import numpy as np
@@ -13,6 +31,7 @@ from tensor_engine import ADAM, Assumptions, Mono, derive_for, parameterize
 from tensor_engine.model_zoo.models import prenorm_mlp_stack
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_optim import EngineOptimizer
+from tensor_engine.tp.program import LimitModel
 
 D = torch.float64
 ARMS = ("alpha_half", "depth_independent_rates", "alpha_one")
@@ -114,6 +133,45 @@ def run_case(n: int, depth: int, seed: int, arm: str, lr_factor: float = 1.0, ba
     }
 
 
+def width_limit_movement(depth: int, base_lr: float, seed: int = 0,
+                         virtual: int = 128, sample: int = 512) -> float:
+    """First-step final-stream movement in the shipped Tensor Programs width limit."""
+    graph = prenorm_mlp_stack(Mono.of(depth="-1/2"), stream="normalized")
+    graph.freeze("W_e")
+    graph.freeze("W_out")
+    derivation = derive_for(graph, ADAM, Assumptions())
+    if derivation.issues:
+        raise RuntimeError("normalised-stream limit derivation failed: " + "; ".join(derivation.issues))
+    rules = parameterize(derivation, ADAM)
+    model = LimitModel(graph, derivation, rules, ADAM,
+                       {"in": 1, "d_model": 1, "d_ff": 1, "out": 1}, {"stream": 1},
+                       {"depth": float(depth)}, base_lr=base_lr, base_eps=BASE_EPS,
+                       virtual=virtual, sample=sample, seed=seed)
+    x = torch.ones(1, 1, 1, dtype=D)
+    trace = model.train(torch.zeros(1, 1, dtype=torch.long), torch.zeros(1, 1, dtype=torch.long), 1,
+                        inputs={"x": x}, loss_grads={"W_out": -torch.ones(1, 1, 1, dtype=D)})
+    return trace.movement_rms(("res", depth - 1), 0, 1)
+
+
+def compare_width_limit(result, seeds: int = 3):
+    """TP width-limit movement (mean, sd over calculator seeds) at each depth of a measurement record, at its own lr."""
+    comparison = []
+    for row in result["rows"]:
+        values = [width_limit_movement(row["depth"], result["base_lr"], seed) for seed in range(seeds)]
+        comparison.append({"depth": row["depth"], "measured": row["means"]["movement_1"],
+                           "tp_mean": float(np.mean(values)),
+                           "tp_sd": float(np.std(values, ddof=1)) if seeds > 1 else 0.0})
+    return comparison
+
+
+def _depth_row(depth, samples):
+    return {"depth": depth,
+            "means": {name: float(np.mean(values)) for name, values in samples.items()},
+            "sds": {name: float(np.std(values, ddof=1)) if len(values) > 1 else 0.0
+                    for name, values in samples.items()},
+            "samples": samples}
+
+
 def measurement(widths=(64, 128), depths=(16, 64, 256), seeds=3, base_lr: float = BASE_LR):
     widths, depths = list(widths), list(depths)
     if seeds < 1:
@@ -132,13 +190,7 @@ def measurement(widths=(64, 128), depths=(16, 64, 256), seeds=3, base_lr: float 
                 samples = {name: [case[name] for case in full] for name in full[0]}
                 samples["lr_linearity"] = [a["movement_1"] / b["movement_1"]
                                            for a, b in zip(full, half, strict=True)]
-                arm_rows.append({
-                    "depth": depth,
-                    "means": {name: float(np.mean(values)) for name, values in samples.items()},
-                    "sds": {name: float(np.std(values, ddof=1)) if len(values) > 1 else 0.0
-                            for name, values in samples.items()},
-                    "samples": samples,
-                })
+                arm_rows.append(_depth_row(depth, samples))
             changes = [row["means"]["own_change"] for row in arm_rows]
             if len(depths) == 2:
                 slope = float(np.polyfit(np.log(depths), np.log(changes), 1)[0])
@@ -152,6 +204,133 @@ def measurement(widths=(64, 128), depths=(16, 64, 256), seeds=3, base_lr: float 
     return rows
 
 
+def movement_fits(depths, movements):
+    """Fit the two preregistered laws, holding out the largest depth."""
+    depths = np.asarray(depths, dtype=float)
+    movements = np.asarray(movements, dtype=float)
+    if len(depths) < 4 or depths.shape != movements.shape or np.any(depths <= 0) or np.any(movements <= 0):
+        raise ValueError("fits need at least four paired positive depths and movements")
+    train = slice(None, -1)
+    finite = np.polyfit(depths[train] ** -0.5, movements[train], 1)
+    power = np.polyfit(np.log(depths[train]), np.log(movements[train]), 1)
+    target = movements[-1]
+    finite_prediction = float(np.polyval(finite, depths[-1] ** -0.5))
+    power_prediction = float(np.exp(np.polyval(power, np.log(depths[-1]))))
+    return {
+        "finite_limit": float(finite[1]),
+        "finite_coefficient": float(finite[0]),
+        "finite_holdout_error": abs(finite_prediction - target),
+        "power_exponent": float(power[0]),
+        "power_coefficient": float(np.exp(power[1])),
+        "power_holdout_error": abs(power_prediction - target),
+    }
+
+
+def bootstrap_fits(rows, *, resamples=2000, seed=0):
+    """Bootstrap the two held-out fit errors by resampling seeds jointly across depths."""
+    if resamples < 1:
+        raise ValueError(f"resamples must be positive, got {resamples}")
+    samples = [np.asarray(row["samples"]["movement_1"], dtype=float) for row in rows]
+    if len(rows) < 4 or not samples or any(x.ndim != 1 or len(x) != len(samples[0]) for x in samples):
+        raise ValueError("bootstrap needs at least four depths with equally many seed samples")
+    if len(samples[0]) < 2:
+        raise ValueError("bootstrap needs at least two seeds")
+    rng = np.random.default_rng(seed)
+    finite_wins = 0
+    power_wins = 0
+    for _ in range(resamples):
+        indices = rng.integers(0, len(samples[0]), len(samples[0]))
+        fits = movement_fits([row["depth"] for row in rows],
+                             [float(np.mean(values[indices])) for values in samples])
+        finite_wins += fits["finite_holdout_error"] <= 0.5 * fits["power_holdout_error"]
+        power_wins += fits["power_holdout_error"] <= 0.5 * fits["finite_holdout_error"]
+    return {"finite_win_fraction": finite_wins / resamples,
+            "power_win_fraction": power_wins / resamples}
+
+
+def analyse_drift(results, *, resamples=2000, seed=0):
+    """Apply the preregistered decision rule to measurement JSON records."""
+    series = {}
+    for result in results:
+        key = result["width"], result["base_lr"]
+        current = series.setdefault(key, {"width": key[0], "base_lr": key[1], "rows": {}})
+        for row in result["rows"]:
+            previous = current["rows"].get(row["depth"])
+            if previous is not None and previous["samples"]["movement_1"] != row["samples"]["movement_1"]:
+                raise ValueError(f"conflicting samples for n={key[0]}, base_lr={key[1]}, L={row['depth']}")
+            current["rows"][row["depth"]] = row
+
+    width_effect = {}
+    for base_lr in {key[1] for key in series}:
+        candidates = [record for key, record in series.items() if key[1] == base_lr]
+        for depth in (64, 256):
+            points = sorted((record["width"], record["rows"][depth]["means"]["movement_1"])
+                            for record in candidates if depth in record["rows"])
+            if len(points) >= 2:
+                width_effect[base_lr] = width_effect.get(base_lr, False) or abs(points[-1][1] - points[0][1]) > 0.1
+
+    ratios_256_16 = {}
+    for key, record in series.items():
+        if 16 in record["rows"] and 256 in record["rows"]:
+            ratios_256_16[key] = (record["rows"][256]["means"]["movement_1"] /
+                                  record["rows"][16]["means"]["movement_1"])
+
+    verdicts = []
+    for key in sorted(series, key=lambda item: (item[1], item[0])):
+        record = series[key]
+        rows = [record["rows"][depth] for depth in sorted(record["rows"])]
+        if width_effect.get(key[1], False):
+            verdicts.append({**record, "verdict": "width effect"})
+            continue
+        if len(rows) < 4:
+            verdicts.append({**record, "verdict": "inconclusive",
+                             "reason": "need at least four depths including a held-out largest depth"})
+            continue
+        fits = movement_fits([row["depth"] for row in rows],
+                             [row["means"]["movement_1"] for row in rows])
+        bootstrap = bootstrap_fits(rows, resamples=resamples, seed=seed)
+        same_lr_ratios = [ratio for other, ratio in ratios_256_16.items() if other[1] == key[1]]
+        width_ok = len(same_lr_ratios) >= 2 and max(same_lr_ratios) - min(same_lr_ratios) < 0.1
+        finite = (fits["finite_holdout_error"] <= 0.5 * fits["power_holdout_error"] and
+                  fits["finite_limit"] > 0 and width_ok and bootstrap["finite_win_fraction"] >= 0.9)
+        power = (fits["power_holdout_error"] <= 0.5 * fits["finite_holdout_error"] and
+                 abs(fits["power_exponent"]) > 0.03 and bootstrap["power_win_fraction"] >= 0.9)
+        verdict = "finite-depth correction" if finite else "genuine depth dependence" if power else "inconclusive"
+        verdicts.append({**record, "rows": rows, "fits": fits, "bootstrap": bootstrap,
+                         "width_criterion": width_ok, "verdict": verdict})
+    return verdicts
+
+
+def print_drift_analysis(verdicts):
+    for result in verdicts:
+        details = ""
+        if "fits" in result:
+            f, b = result["fits"], result["bootstrap"]
+            details = (f" finite_error={f['finite_holdout_error']:.6g} power_error={f['power_holdout_error']:.6g}"
+                       f" limit={f['finite_limit']:.6g} exponent={f['power_exponent']:.6g}"
+                       f" finite_bootstrap={b['finite_win_fraction']:.3f}"
+                       f" power_bootstrap={b['power_win_fraction']:.3f}"
+                       f" width_criterion={result['width_criterion']}")
+        print(f"VERDICT n={result['width']} base_lr={result['base_lr']:.6g} {result['verdict']}{details}")
+
+
+def drift_measurement(widths, depths, seeds, base_lrs):
+    """Run only the shipped alpha-half arm used by the preregistered study."""
+    results = []
+    for base_lr in base_lrs:
+        for n in widths:
+            rows = [_depth_row(depth, {"movement_1": [run_case(n, depth, seed, "alpha_half",
+                                                                base_lr=base_lr)["movement_1"]
+                                                       for seed in range(seeds)]})
+                    for depth in depths]
+            result = {"width": n, "arm": "alpha_half", "base_lr": base_lr, "rows": rows,
+                      "movement_ratio": rows[-1]["means"]["movement_1"] / rows[0]["means"]["movement_1"]}
+            if len(depths) >= 4:
+                result["fits"] = movement_fits(depths, [row["means"]["movement_1"] for row in rows])
+            results.append(result)
+    return results
+
+
 def print_measurement(results):
     for result in results:
         for row in result["rows"]:
@@ -159,9 +338,15 @@ def print_measurement(results):
                               for name in row["means"])
             print(f"arm={result['arm']} n={result['width']} L={row['depth']} {fields}")
         first, last = result["rows"][0]["depth"], result["rows"][-1]["depth"]
+        slope = (f" own_slope={result['own_slope']:.6g}+-{result['own_slope_se']:.6g}"
+                 if "own_slope" in result else "")
         print(f"SUMMARY arm={result['arm']} n={result['width']} base_lr={result['base_lr']:.6g} "
-              f"movement_ratio_{last}_{first}={result['movement_ratio']:.6g} "
-              f"own_slope={result['own_slope']:.6g}+-{result['own_slope_se']:.6g}")
+              f"movement_ratio_{last}_{first}={result['movement_ratio']:.6g}{slope}")
+    for result in results:
+        if "fits" not in result:
+            continue
+        fields = " ".join(f"{name}={value:.6g}" for name, value in result["fits"].items())
+        print(f"FIT arm={result['arm']} n={result['width']} base_lr={result['base_lr']:.6g} {fields}")
 
 
 def print_rules(base_lr: float = BASE_LR):
@@ -178,9 +363,27 @@ def main():
     parser.add_argument("--depths", type=int, nargs="+", default=[16, 64, 256])
     parser.add_argument("--seeds", type=int, default=3)
     parser.add_argument("--base-lr", type=float, default=BASE_LR)
+    parser.add_argument("--drift", action="store_true")
+    parser.add_argument("--analyse", type=argparse.FileType("r"), nargs="+")
+    parser.add_argument("--tp-compare", type=argparse.FileType("r"), nargs="+")
     args = parser.parse_args()
+    if args.tp_compare:
+        for source in args.tp_compare:
+            for result in json.load(source):
+                for row in compare_width_limit(result):
+                    print(f"TP n={result['width']} base_lr={result['base_lr']:.6g} L={row['depth']} "
+                          f"measured={row['measured']:.6g} tp={row['tp_mean']:.6g}+-{row['tp_sd']:.6g}")
+        return
+    if args.analyse:
+        results = [result for source in args.analyse for result in json.load(source)]
+        print_drift_analysis(analyse_drift(results))
+        return
     print_rules(args.base_lr)
-    print_measurement(measurement(args.n, args.depths, args.seeds, args.base_lr))
+    if args.drift:
+        results = drift_measurement(args.n, args.depths, args.seeds, [args.base_lr])
+        print_measurement(results)
+    else:
+        print_measurement(measurement(args.n, args.depths, args.seeds, args.base_lr))
 
 
 if __name__ == "__main__":

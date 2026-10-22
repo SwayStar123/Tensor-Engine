@@ -238,6 +238,74 @@ h_{l+1} = Norm(h_l + c a_l ⊙ (Norm(F_l(h_l)) − h_l)), c = L^−α, a_l a lea
   depth-independent rates 1.72 → 1.32 at L = 16 → 256 with movement 0.50 → 0.92 (saturation). α = ½ movement
   L = 256 / L = 16: 0.95 / 0.84 at base lr 0.5, 0.74 / 0.70 at 0.05 (inside [0.67, 1.5], but drifting down).
 
+
+### Alpha-half movement drift: finite-depth test (2026-10-22)
+
+For init, let `s=L^-1/2`, `rho²=(1-s)²+s²`, `A=(1-s)/rho`, and `B=s/rho`.  In the width-first law a coordinate obeys
+`H_{l+1}=A H_l+B Z_l`, where the ReLU-MLP Gaussian `Z_l` is obtained by two successive Gaussian covariance maps (the
+first followed by the exact ReLU kernel).  Thus the input overlap is exactly `A^L`; since
+`log A=-s²/2-s³+O(s⁴)`, it is `exp(-1/2-L^-1/2+O(L^-1))`.  The trained recursion is not a covariance recursion: a
+matrix-gradient coordinate is a product of its input and cotangent coordinates, and Adam applies `g/(|g|+epsilon)`
+before the updated matrix is reused, so the weight, input, and cotangent law is non-Gaussian (in engine units
+`epsilon=BASE_EPS L^-1/2/n`). The shipped TP calculator (`LimitModel`) is the width-first executor for this law; what
+is still missing is a closed-form prediction of `m(L)` (its limit `m∞` and coefficient `C`). The round-one claim that
+low-dimensional Gaussian quadrature was exact was incorrect.
+
+Measured first-step movement of the final stream (five seeds, mean±sd, `drift_measurement`):
+
+| base lr | n | 16 | 32 | 64 | 128 | 256 | 512 | 1024 |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 0.05 | 64 | .157±.011 | .143±.023 | .143±.027 | .136±.010 | .125±.024 | .129±.021 | .127±.006 |
+| 0.05 | 128 | .168±.020 | .138±.016 | .131±.013 | .138±.013 | .125±.011 | .123±.009 | .126±.013 |
+| 0.05 | 256 | .163±.019 | .158±.012 | .143±.013 | .137±.007 | .125±.004 | .124±.009 | — |
+| 0.05 | 512 | — | — | .143±.004 | — | .130±.005 | — | — |
+| 0.5 | 64 | .807±.050 | .805±.099 | .804±.061 | .794±.060 | .759±.036 | .819±.081 | .774±.028 |
+
+Preregistered analysis (`--analyse`; the per-seed samples are not committed, generated results being gitignored, so the bootstrap fractions are reproducible only by rerunning). The fits use all depths but the largest; `finite` and `power` are absolute errors
+at the held-out largest depth of `m∞+C/√L` and `a L^b`; `boot` is the fraction of 2000 seed bootstraps (seed indices
+resampled jointly across depths, the runs being independent) in which that fit has at most half the other's error.
+The width criterion compares, per base lr, the smallest and largest width present at L=64 and L=256 (here n=64 versus
+512, threshold 0.1) and requires the 256/16 ratios of the widths that have both to span less than 0.1.
+
+| base lr | n | held-out L | finite | power | finite boot | power boot | verdict |
+|---:|---:|---:|---:|---:|---:|---:|---|
+| 0.05 | 64 | 1024 | 0.00096 | 0.00680 | 0.426 | 0.153 | inconclusive |
+| 0.05 | 128 | 1024 | 0.00767 | 0.01310 | 0.277 | 0.035 | inconclusive |
+| 0.05 | 256 | 512 | 0.00286 | 0.00510 | 0.464 | 0.284 | inconclusive |
+| 0.05 | 512 | — | — | — | — | — | inconclusive (two depths) |
+| 0.5 | 64 | 1024 | 0.01653 | 0.01449 | 0.180 | 0.090 | inconclusive |
+
+From n=64 to n=512 the movement changes by 0.00006 at L=64 and 0.0054 (4%) at L=256 (an earlier 0.0004 was an extrapolation figure, not this difference), and the 256/16 ratios at n=64, 128,
+256 (0.79, 0.74, 0.77) span 0.055; the 0.1 threshold is loose against movements near 0.13, but the measured change is
+well inside it. A single width at a base lr (the 0.5 series) cannot satisfy the width criterion, so a finite correction
+is undeclarable there. No series meets the 90% bootstrap condition: the point estimates often favour a positive finite
+limit (0.11 to 0.12), which is not the registered verdict. More seeds at the fitted depths, especially held-out L=1024
+(n=64/128) and L=512 (n=256), would decide the noisy comparisons. Base lr 0.5 is saturated near 0.8 and flat in L
+(lr-linearity failure of 2026-10-14), so it is not evidence about a small-rate law.
+
+`Trace.movement_rms` exposes the general RMS change observable and the TP path accepts an explicit loss cotangent
+(`width_limit_movement(depth, base_lr)`; the rate is a required argument and `compare_width_limit` takes it from the
+measured record). TP at virtual width 128, Adam sample 512, three calculator seeds (mean±sd):
+
+| L | TP, base lr 0.05 | measured 0.05, n=64 / n=256 | TP, base lr 0.5 | measured 0.5, n=64 |
+|---:|---:|---:|---:|---:|
+| 16 | 0.160±0.029 | 0.157 / 0.163 | 0.8755±0.047 | 0.807 |
+| 32 | 0.131±0.020 | 0.143 / 0.158 | 0.7913±0.052 | 0.805 |
+| 64 | 0.132±0.009 | 0.143 / 0.143 | 0.8021±0.010 | 0.804 |
+| 128 | 0.142±0.020 | 0.136 / 0.137 | 0.807±0.084 | 0.794 |
+| 256 | 0.124±0.012 | 0.125 / 0.125 | 0.797±0.055 | 0.759 |
+| 512 | 0.108±0.011 | 0.129 / 0.124 | — | 0.819 |
+
+An earlier comparison set the base-lr-0.5 TP values against the 0.05 measurements and reported an order-one TP/finite
+discrepancy; that was a learning-rate mismatch. At the matching rate TP is consistent with the measurements through
+L=256 (no order-one discrepancy; differences at most 0.03, within the calculator's seed spread, though TP at L=32
+against n=256 and at L=64 sits about 2 standard errors (sd/√3) low). At L=512 TP is 0.016 to 0.021 below the
+measurements, about 2.5 standard errors, and keeps falling (0.160, 0.131, 0.132, 0.142, 0.124, 0.108; total fall about
+3 standard errors) while the measurements are flat from L=256: a small TP/finite difference at large L is not excluded,
+and three calculator seeds at virtual width 128 cannot separate it from noise or a calculator bias. They also cannot
+say whether TP flattens to `m∞+C/√L`. That the drift is not a finite-width effect rests on the measured n-independence
+above, not on TP. The preregistered bootstrap verdict stays inconclusive.
+
 ## Tenth follow-up: attention coherence at α = ½ (same source, unverified)
 
 Raw text `external/2026-10-13h:staged/results/p3_attention_coherence.txt` (condensed transcription).
