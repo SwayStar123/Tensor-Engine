@@ -224,6 +224,15 @@ def _is_interpolate_target(target) -> bool:
     return target is F.interpolate
 
 
+def _validate_gqa_heads(name: str, query: int, key: int, value: int) -> None:
+    if key != value:
+        raise FrontendError(f"{name}: scaled_dot_product_attention enable_gqa requires equal key and value head "
+                            f"counts, got {key} and {value}")
+    if key <= 0 or query % key:
+        raise FrontendError(f"{name}: scaled_dot_product_attention enable_gqa requires query heads divisible by "
+                            f"key/value heads, got {query} and {key}")
+
+
 class _Recorder(fx.Interpreter):
     """Runs a traced module and keeps every node's output."""
 
@@ -232,7 +241,16 @@ class _Recorder(fx.Interpreter):
         self.values: dict[str, Any] = {}
 
     def run_node(self, n):
-        out = super().run_node(n)
+        if n.target is F.scaled_dot_product_attention:
+            args, kwargs = self.fetch_args_kwargs_from_env(n)
+            enable_gqa = kwargs.get("enable_gqa", args[7] if len(args) > 7 else False)
+            if enable_gqa:
+                _validate_gqa_heads(n.name, *(value.shape[-3] for value in args[:3]))
+        try:
+            out = super().run_node(n)
+        except RuntimeError as exc:
+            target = getattr(n.target, "__name__", str(n.target))
+            raise FrontendError(f"{n.name}: operation {target} failed: {exc}") from exc
         self.values[n.name] = out
         return out
 
@@ -1522,7 +1540,10 @@ class _Builder:
         return self.is_zero(name) and self.frozen(name) and not self.pretrained
 
     def visit(self, n1):
-        return self.visit_materialized(n1)
+        try:
+            return self.visit_materialized(n1)
+        except ValueError as exc:
+            raise FrontendError(f"{n1.name}: {exc}") from exc
 
     def visit_materialized(self, n1):
         if n1.target in TRANSPOSED_CONVOLUTION_FUNCTIONS or n1.op == "call_module" and isinstance(
@@ -2908,6 +2929,49 @@ class _Builder:
         return replace(x, tensor=tensor, physical_axes=None,
                        storage_axes=tuple(x.axes[k].role for k in order))
 
+    def attention_operand(self, n, x: Value, source, suffix: str, *, positions: int,
+                          singleton_indices=(), target_features: list[Axis] | None = None,
+                          grouped: bool = False) -> Value:
+        """Canonicalize an attention key/value, removing physical singleton axes and sharing grouped features."""
+        singletons = [k for k in singleton_indices if x.axes[k].role == "pos"]
+        if singletons:
+            if any(size != 1 for k in singletons for size in self.sizes(source, k)):
+                raise FrontendError(f"{n.name}: attention shared feature axes must be physical singletons")
+            kept = [k for k in range(len(x.axes)) if k not in singletons]
+            tensor = self.g.reshape(x.tensor, self.feat_dims([x.axes[k] for k in kept]),
+                                    n.name + suffix + "_singletons")
+            tensor.producer.attrs["physical_shape"] = tuple(self.physical_shape(source, x.axes, kept))
+            if "batch" in x.storage_axes:
+                tensor.producer.attrs["source_batch_axis"] = x.storage_axes.index("batch")
+            x = Value(tensor, [x.axes[k] for k in kept], physical_axes=[x.axes[k].role for k in kept])
+        if grouped and not any(axis.role == "batch" for axis in x.axes):
+            tensor = self.g.reshape(x.tensor, self.feat_dims(x.axes), n.name + suffix + "_batch")
+            tensor.producer.attrs["physical_shape"] = (1,) + tuple(self.physical_shape(source, x.axes))
+            x = Value(tensor, [Axis("batch")] + x.axes,
+                      physical_axes=["batch"] + [axis.role for axis in x.axes])
+        x = self.canonical_operand(n, x, suffix + "_canonical", positions=positions)
+        if target_features is not None and self.feat_dims(x.axes) != self.feat_dims(target_features):
+            source_dims = self.feat_dims(x.axes)
+            target_dims = self.feat_dims(target_features)
+            suffix_matches = bool(source_dims) and target_dims[-len(source_dims):] == source_dims
+            grouped_matches = grouped and len(source_dims) == len(target_dims) and source_dims[-1] == target_dims[-1]
+            if not (suffix_matches or grouped_matches):
+                raise FrontendError(f"{n.name}: attention operands have different features")
+            if len(source_dims) == len(target_features):
+                replacements = iter(target_features)
+                axes = [next(replacements) if axis.role == "feat" else axis for axis in x.axes]
+            else:
+                axes, inserted = [], False
+                for axis in x.axes:
+                    if axis.role != "feat":
+                        axes.append(axis)
+                    elif not inserted:
+                        axes.extend(target_features)
+                        inserted = True
+            x = replace(x, tensor=self.g.expand(x.tensor, self.feat_dims(axes), n.name + suffix + "_shared"),
+                        axes=axes)
+        return x
+
     def matmul(self, n, args) -> Value:
         a, b = args
         if any(isinstance(v, Value) and v.kind == "param" for v in (a, b)):
@@ -2920,70 +2984,60 @@ class _Builder:
         # q @ k^T: contracts a's last (feature) axis with b's second-to-last (feature) axis,
         # producing scores over (query position, key position).
         if a.axes[-1].role == "feat" and b.axes[-2].role == "feat" and b.axes[-1].role == "pos":
-            singleton_positions = [k for k, axis in enumerate(b.axes[:-1])
-                                   if axis.role == "pos" and all(size == 1 for size in self.sizes(n.args[1], k))]
-            if singleton_positions:
-                kept = [k for k in range(len(b.axes)) if k not in singleton_positions]
-                tensor = self.g.reshape(b.tensor, self.feat_dims([b.axes[k] for k in kept]),
-                                        n.name + "_key_singletons")
-                tensor.producer.attrs["source_batch_axis"] = b.storage_axes.index("batch")
-                shape = self.physical_shape(n.args[1], b.axes, kept)
-                tensor.producer.attrs["physical_shape"] = tuple(shape)
-                b = Value(tensor, [b.axes[k] for k in kept],
-                          physical_axes=[b.axes[k].role for k in kept])
             query_sizes = self.sizes(n.args[0], max(k for k, axis in enumerate(a.axes) if axis.role == "pos"))
             key_sizes = self.sizes(n.args[1], -1)
             a = self.canonical_operand(n, a, "_query_canonical")
-            b = self.canonical_operand(
-                n, b, "_key_canonical", positions=sum(axis.role == "pos" for axis in b.axes))
-            q_dims, k_dims = self.feat_dims(a.axes), self.feat_dims(b.axes)
-            k = b.tensor
-            if q_dims != k_dims:
-                if not k_dims or q_dims[len(q_dims) - len(k_dims):] != k_dims:
-                    raise FrontendError(f"{n.name}: q and k have different features")
-                # keys broadcast over q's leading features (multi-query attention: one key head shared by every
-                # query head): copies of the keys, whose gradient sums over them
-                k = self.g.expand(k, q_dims, n.name + "_shared_keys")
-            y = self.g.contract(a.tensor, k, over=a.axes[-1].dim, name=n.name,
+            b = self.attention_operand(n, b, n.args[1], "_key", positions=1,
+                                       singleton_indices=range(len(b.axes) - 1),
+                                       target_features=[axis for axis in a.axes if axis.role == "feat"])
+            y = self.g.contract(a.tensor, b.tensor, over=a.axes[-1].dim, name=n.name,
                                 key_count=checked_key_count(n, position_axis(n, a), b.axes[-1],
                                                             query_sizes, key_sizes))
             return Value(y, a.axes[:-1] + [Axis("pos", runtime_position=b.axes[-1].runtime_position)])
         # probs @ v: sums over key positions
         if a.axes[-1].role == "pos" and b.axes[-2].role == "pos" and b.axes[-1].role == "feat":
             probs = self.canonical_operand(n, a, "_scores_canonical", positions=2)
-            singleton_positions = [k for k, axis in enumerate(b.axes[:-2])
-                                   if axis.role == "pos" and all(size == 1 for size in self.sizes(n.args[1], k))]
-            if singleton_positions:
-                kept = [k for k in range(len(b.axes)) if k not in singleton_positions]
-                tensor = self.g.reshape(b.tensor, self.feat_dims([b.axes[k] for k in kept]),
-                                        n.name + "_value_singletons")
-                tensor.producer.attrs["source_batch_axis"] = b.storage_axes.index("batch")
-                shape = self.physical_shape(n.args[1], b.axes, kept)
-                tensor.producer.attrs["physical_shape"] = tuple(shape)
-                b = Value(tensor, [b.axes[k] for k in kept],
-                          physical_axes=[b.axes[k].role for k in kept])
-            v = self.canonical_operand(
-                n, b, "_value_canonical", positions=sum(axis.role == "pos" for axis in b.axes))
-            p_dims, v_dims = self.feat_dims(probs.axes), self.feat_dims(v.axes)
+            value_features = [axis for axis in b.axes if axis.role == "feat"]
+            v = self.attention_operand(n, b, n.args[1], "_value", positions=1,
+                                       singleton_indices=range(len(b.axes) - 2),
+                                       target_features=[axis for axis in probs.axes if axis.role == "feat"]
+                                       + value_features[-1:])
             query_axis, key_axis = [axis for axis in probs.axes if axis.role == "pos"][-2:]
             count = checked_key_count(n, query_axis, key_axis, self.sizes(n.args[0], -2), self.sizes(n.args[0], -1))
-            values = v.tensor
-            if v_dims[:len(p_dims)] != p_dims:
-                # values broadcast over the weights' features (multi-query attention: one value head shared)
-                values = self.g.expand(v.tensor, p_dims + v_dims, n.name + "_shared_values")
             # the output has the queries' positions, not the values'
-            return Value(self.g.attend(probs.tensor, values, n.name, key_count=count),
+            return Value(self.g.attend(probs.tensor, v.tensor, n.name, key_count=count),
                          probs.axes[:-1] + [v.axes[-1]])
         raise FrontendError(f"{n.name}: unsupported matmul pattern for a non-token physical layout")
 
     def sdpa(self, n, args) -> Value:
         """Lower scaled dot-product attention to a contraction, masked softmax, and attend."""
-        q, k, v = [self.canonical_operand(n, value, f"_operand{i}_canonical")
-                   for i, value in enumerate(args[:3])]
-
         def arg(name, index, default=None):
             return n.kwargs.get(name, n.args[index] if len(n.args) > index else default)
 
+        enable_gqa = self.literal(n, 7, "enable_gqa", False)
+        if len(set(enable_gqa)) != 1 or not all(type(value) is bool for value in enable_gqa):
+            raise FrontendError(f"{n.name}: scaled_dot_product_attention enable_gqa must be one fixed boolean")
+
+        q = self.canonical_operand(n, args[0], "_operand0_canonical")
+        if enable_gqa[0]:
+            q_heads = self.sizes(n.args[0], -3)
+            k_heads = self.sizes(n.args[1], -3)
+            v_heads = self.sizes(n.args[2], -3)
+            for heads in zip(q_heads, k_heads, v_heads):
+                _validate_gqa_heads(n.name, *heads)
+        key_singleton_heads = ((len(args[1].axes) - 3,) if enable_gqa[0] else ())
+        value_singleton_heads = ((len(args[2].axes) - 3,) if enable_gqa[0] else ())
+        query_features = [axis for axis in q.axes if axis.role == "feat"]
+        k_features = [axis for axis in args[1].axes if axis.role == "feat"]
+        v_features = [axis for axis in args[2].axes if axis.role == "feat"]
+        k = self.attention_operand(n, args[1], n.args[1], "_key", positions=1,
+                                   singleton_indices=key_singleton_heads,
+                                   target_features=query_features[:-1] + k_features[-1:] if enable_gqa[0] else None,
+                                   grouped=enable_gqa[0])
+        v = self.attention_operand(n, args[2], n.args[2], "_value", positions=1,
+                                   singleton_indices=value_singleton_heads,
+                                   target_features=query_features[:-1] + v_features[-1:] if enable_gqa[0] else None,
+                                   grouped=enable_gqa[0])
         query_sizes = self.sizes(n.args[0], -2)
         key_sizes = self.sizes(n.args[1], -2)
         causal = bool(arg("is_causal", 5, False))
