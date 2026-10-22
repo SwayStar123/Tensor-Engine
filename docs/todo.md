@@ -154,11 +154,19 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        identity makes weighted reads of its input exact"): a weighted sum's (mix, gain) weights against a normaliser of
        its output, with every radial-VJP combination retained in `WINDOW` for fixed-output norms. Epsilon radial terms
        are retained regardless of their diagnostic crossover. Open: growing L2's width-dependent true-sum epsilon;
-       graph-input gradients (`tokens`, dense `x`;
-       124000 of 316520 tested entries in the TP tests, read only by grad rows); Stein-type zeros (a gradient against
-       the activation it is a function of, E[g x] = sigma^2 E[g']); deviation moments of non-copies and the
-       other broadcast sums (B / C gates, `q_norm` / `k_norm` gains over growing heads, expand sums); full-series VJPs
-       of the other smooth maps; the first-block Sinkhorn gates' zero still rests on `Series.flush`;
+       graph-input gradients (`tokens`, dense `x`; 124000 of 316520 tested entries before this round, read only by grad
+       rows) cannot in general be declared zero: their rows contain arbitrary loss cotangents, and exact expectations
+       require a symbolic expression DAG rather than sampled coordinates. Stein-type zeros likewise need that DAG plus
+       symbolic Gaussian integration by parts to relate a value to the derivative of its dependent cotangent; parity
+       alone cannot express the relation. Deviation moments of non-copies and the other broadcast sums (B / C gates,
+       `q_norm` / `k_norm` gains over growing heads, expand sums) require propagated copy/deviation covariance, which the
+       current `Series` records neither. Full-series VJPs of smooth maps are done; across the six importing TP test files
+       they change statistically unresolved entries from 365307 / 483690 tested to 374390 / 492714 (the added exact
+       lower VJP orders expose more downstream sums rather than falsely eliminating them). The first-block Sinkhorn gate still
+       rests on `Series.flush`: its exact projection cancellation needs a symbolic projected-cotangent representation,
+       while positive norm epsilon makes the superficially similar radial cancellation genuinely nonzero. Growing L2
+       still needs epsilon represented as an order -1 input to the true sum; rescaling its sampled denominator cannot
+       produce that term from a width-independent closure;
      - value symmetry of copies, the rest of class A: the exact first-block zeros are derived (`onset.first_block_null`);
        derive the streams' deviation from copies (init: the per-stream gates' fluctuation, r^-1/2; after an update O(1)) by
        propagating it through the delta rules from the stream-indexed parameters, and that a coefficient gradient is first

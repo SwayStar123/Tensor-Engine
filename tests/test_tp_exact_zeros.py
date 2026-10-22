@@ -55,8 +55,8 @@ def _moment(cov: Series, x: Series, e) -> torch.Tensor:
 @pytest.mark.parametrize("kind", ["rms", "layer", "l2"])
 def test_the_full_series_vjp_keeps_the_radial_identity_at_every_order(kind):
     """With dense independent orders in the normaliser's input, the input gradient expanded at the full series satisfies
-    sum_{e + f = E} x_f . (J^T g)_e = R_E (the closed-form radial moment) at every order E; the derivative at the leading
-    order alone (the executed path) breaks it below the leading order."""
+    sum_{e + f = E} x_f . (J^T g)_e = R_E (the closed-form radial moment) at every order E, both on the specialised
+    radial path and on the general smooth-map path."""
     graph, d, op = _norm(kind, 1e-3)
     layout = Layout(graph, {"d": 8}, 1)
     axes, shape = ("B", "P", d), (2, 3, 8)
@@ -77,9 +77,9 @@ def test_the_full_series_vjp_keeps_the_radial_identity_at_every_order(kind):
     leading = Tape(layout)
     plain = leading.smooth(normalise, [x], [0], axes, odd=True)
     (gx,) = leading.entries[-1].vjp(g)
-    below = _moment(gx, x.value, Fraction(-1, 2)) - radial.terms[Fraction(-1, 2)].coef
+    below = _moment(gx, x.value, Fraction(-1, 2))
     assert plain.value.terms.keys() == out.value.terms.keys()
-    assert float(below.abs().max()) > 0.1                       # the identity broken at the next order
+    torch.testing.assert_close(below, radial.terms[Fraction(-1, 2)].coef, rtol=1e-8, atol=1e-14)
 
 
 def _mhc(eps: float):

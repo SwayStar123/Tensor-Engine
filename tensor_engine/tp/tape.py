@@ -22,8 +22,8 @@ from fractions import Fraction
 
 import torch
 
-from .series import (Saturated, Scalar, Series, Term, WINDOW, base_points, bilinear as series_bilinear, odd_product,
-                     par_even, par_generic, par_mul, smooth as series_smooth)
+from .series import (Saturated, Scalar, Series, Term, WINDOW, bilinear as series_bilinear, odd_product, par_mul,
+                     smooth as series_smooth)
 from .nulltest import Resolution
 from .updates import REACH, UNREACHED
 from .claim_bridge import sum_power
@@ -446,7 +446,8 @@ class Tape:
 
     def smooth(self, fn, inputs: list[Node], degrees: list, axes: tuple, shift=0, odd: bool = False,
                name: str = "", linear: int | None = None, radial: tuple | None = None) -> Node:
-        """A smooth (or positively homogeneous) nonlinear map, expanded in the width (`series.smooth`); ``linear``:
+        """A smooth (or positively homogeneous) nonlinear map and its VJP, expanded at the inputs' full retained series
+        (`series.smooth`); ``linear``:
         the input fn is linear in (parities). ``radial`` = (share, over): fn normalises its single input x over the
         array axes ``over``, f(x) = x / sqrt(ms(x) + eps) (a fixed gain or centring aside), and share(x) = eps / (ms + eps)
         (kept along ``over``) is its closed form of x . J^T g = share(x) f(x) . g (`_radial`)."""
@@ -459,24 +460,25 @@ class Tape:
             raise ValueError(f"{name}: a normaliser's radial identity is for an unshifted map")
         if radial is not None and self._radial_holds(inputs[0], radial[0]):
             return self.record(node, list(inputs), lambda out: self._radial(fn, inputs[0], out, *radial), exact=True)
-        bases = base_points([x.value for x in inputs], degrees)
-        arrays = [t.coef.contiguous() if t is not None else z for (_, t), z in zip(bases, likes)]
-        pars = [t.parity if t is not None else {} for _, t in bases]
-        out_e = Fraction(shift) + sum((Fraction(d) * b for (b, _), d in zip(bases, degrees) if d is not None),
-                                      Fraction(0))
-        if linear is None:
-            jac_pars = [par_even(pars[0]) if (odd and len(inputs) == 1) else par_generic(*pars)] * len(inputs)
-        else:       # d fn / d (the linear input) has no part in it; the others' derivatives are linear in it
-            rest = par_generic(*(p for j, p in enumerate(pars) if j != linear))
-            jac_pars = [rest if i == linear else par_mul(pars[linear], rest) for i in range(len(inputs))]
-
         def vjp(g: Series):
-            _, back = torch.func.vjp(fn, *arrays)
             outs = [Series() for _ in inputs]
-            for eg, tg in g.terms.items():
-                for cg, pg in tg.parts():
-                    for i, gi in enumerate(back(cg)):
-                        outs[i].add_term(eg + out_e - bases[i][0], gi, par_mul(pg, jac_pars[i]))
+            parts = [(e, c, p) for e, t in g.terms.items() for c, p in t.parts()]
+            stacked = Series.of(torch.stack([c for _, c, _ in parts]))
+            for i in range(len(inputs)):
+                def pull(*args):
+                    xs, gs = args[:-1], args[-1]
+                    return torch.func.vmap(lambda cot: torch.func.vjp(fn, *xs)[1](cot)[i])(gs)
+
+                derivative_degrees = list(degrees)
+                if derivative_degrees[i] is not None:
+                    derivative_degrees[i] -= 1
+                batch = series_smooth(pull, [x.value for x in inputs] + [stacked],
+                                      derivative_degrees + [1], shift=shift, linear=len(inputs),
+                                      even=0 if odd and len(inputs) == 1 else None, all_orders=True,
+                                      like=likes + [stacked.terms[0].coef])
+                for k, (eg, _, pg) in enumerate(parts):
+                    for e, term in batch.terms.items():
+                        outs[i].add_parts(eg + e, [(c[k], par_mul(p, pg)) for c, p in term.parts()])
             return [self._rescale_broadcast(o.prune(), node, x) for o, x in zip(outs, inputs)]
         return self.record(node, list(inputs), vjp)
 
