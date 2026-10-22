@@ -556,12 +556,12 @@ def test_step2_closed_form():
     from experiments.attn_step2 import closed_form, finite_width, limit_mc
     y0, y1 = 0.7, -0.4
     for eta in (0.5, 1.0):
-        cf = closed_form(eta, y0, y1)
+        cf = closed_form(eta, [y0, y1])
         # the closed form of the Lean file: score_2(1, 0) = (3 eta^2 / 2) y_0 [(1 - 3 eta / 2) y_1 - (3 eta / 2) y_0]
         lean = 1.5 * eta ** 2 * y0 * ((1 - 1.5 * eta) * y1 - 1.5 * eta * y0)
         assert abs(cf["score2"][1, 0] - lean) < 1e-12 and abs(cf["score2"][1, 1] + lean) < 1e-12
         assert np.all(cf["score2"][0] == 0)
-        lim = limit_mc(eta, y0, y1, samples=40_000, seed=0)
+        lim = limit_mc(eta, [y0, y1], samples=40_000, seed=0)
         assert np.abs(lim["dP0"]).max() < 0.02 and np.abs(lim["score1"]).max() < 0.02
         assert np.allclose(lim["f1"], cf["f1"], atol=0.03), (lim["f1"], cf["f1"])
         assert np.allclose(lim["dP1"], cf["dP1"], atol=0.05), (lim["dP1"], cf["dP1"])
@@ -569,8 +569,19 @@ def test_step2_closed_form():
         vals = [finite_width(eta, y0, y1, 2048, s)["score2"][1, 0] for s in range(3)]
         assert abs(np.mean(vals) - lean) < 0.08 + 0.1 * abs(lean), (vals, lean)
     # the step-2 score is nonzero where the Lean theorem says so, and zero on its exceptional set
-    assert abs(closed_form(0.5, 1.0, 1.0)["score2"][1, 0]) > 0.1
-    assert abs(closed_form(1 / 3, 1.0, 1.0)["score2"][1, 0]) < 1e-12        # (1 - 3 eta / 2) y_1 = (3 eta / 2) y_0
+    assert abs(closed_form(0.5, [1.0, 1.0])["score2"][1, 0]) > 0.1
+    assert abs(closed_form(1 / 3, [1.0, 1.0])["score2"][1, 0]) < 1e-12     # (1 - 3 eta / 2) y_1 = (3 eta / 2) y_0
+
+
+def test_step2_general_s_closed_form():
+    """The general-S formula agrees with Monte Carlo of the actual limit row map."""
+    from experiments.attn_step2 import closed_form, limit_mc
+    y = np.array([0.7, -0.4, 0.2])
+    exact = closed_form(0.5, y)
+    limit = limit_mc(0.5, y, samples=40_000, seed=3)
+    assert np.allclose(limit["f1"], exact["f1"], atol=0.04), (limit["f1"], exact["f1"])
+    assert np.allclose(limit["dP1"], exact["dP1"], atol=0.07), (limit["dP1"], exact["dP1"])
+    assert np.allclose(limit["score2"], exact["score2"], atol=0.04), (limit["score2"], exact["score2"])
 
 
 def test_step2_finite_width_bias_is_order_one_over_n():

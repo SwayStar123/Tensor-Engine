@@ -55,6 +55,15 @@ lemma pMat_val_cases {Tag : Type} [Fintype Tag] {W : ℕ} (N : Numbering Tag) (s
 
 variable {S d T : ℕ} (x : Fin S → Fin d → ℝ) (η : ℝ) (dl : Fin S → ℝ → ℝ)
 
+private lemma pair_fixed_lt (k a b : ℕ) : Nat.pair k a < Nat.pair k b ↔ a < b := by
+  constructor
+  · intro h
+    by_contra hn
+    rcases Nat.eq_or_lt_of_le (Nat.le_of_not_gt hn) with rfl | hba
+    · exact (Nat.lt_irrefl _ h)
+    · exact (Nat.lt_asymm h (Nat.pair_lt_pair_right k hba))
+  · exact Nat.pair_lt_pair_right k
+
 /-- The order of the positions: rank first, encoding second. -/
 lemma idx_lt_iff (a b : Tag S d T) :
     (numbering S d T).idx a < (numbering S d T).idx b ↔ (a.rk < b.rk ∨ (a.rk = b.rk ∧ a.enc < b.enc)) := by
@@ -253,6 +262,42 @@ lemma usedLater_of (a b : Tag S d T) (hab : (numbering S d T).idx a < (numbering
   exact Fin.ext (by rw [(pMat_idx_some x η dl b w dir' hb).1, (pMat_idx_some x η dl a w dir ha).1])
 
 end Generic
+
+section GenericFamilies
+
+variable {S d T : ℕ} (x : Fin S → Fin d → ℝ) (η : ℝ) (dl : Fin S → ℝ → ℝ)
+
+/-- Earlier uses in one forward family are exactly those earlier in the numbering's encoding. -/
+lemma mem_sameBefore_fo {t : Fin (T + 1)} {p : Fin S} {a : Tag S d T} :
+    a ∈ sameBefore x η dl (Tag.fo t p) ↔ ∃ t' p', a = Tag.fo t' p' ∧
+      (t'.val < t.val ∨ t' = t ∧ Nat.pair t'.val p'.val < Nat.pair t.val p.val) := by
+  simp only [sameBefore, Finset.mem_filter, Finset.mem_univ, true_and, idx_lt_iff,
+    cls_idx_eq_iff]
+  cases a <;> simp [attnUse, Tag.rk, Tag.enc, pair_fixed_lt] <;> omega
+
+/-- Earlier transposed output uses are exactly those earlier in the numbering's encoding. -/
+lemma mem_sameBefore_bo {t : Fin (T + 1)} {p : Fin S} {a : Tag S d T} :
+    a ∈ sameBefore x η dl (Tag.bo t p) ↔ ∃ t' p', a = Tag.bo t' p' ∧
+      (t'.val < t.val ∨ t' = t ∧ Nat.pair t'.val p'.val < Nat.pair t.val p.val) := by
+  simp only [sameBefore, Finset.mem_filter, Finset.mem_univ, true_and, idx_lt_iff,
+    cls_idx_eq_iff]
+  cases a <;> simp [attnUse, Tag.rk, Tag.enc, pair_fixed_lt] <;> omega
+
+/-- Before a forward output use, the opposite class consists of all earlier-block transposed uses. -/
+lemma mem_oppBefore_fo {t : Fin (T + 1)} {p : Fin S} {a : Tag S d T} :
+    a ∈ oppBefore x η dl (Tag.fo t p) ↔ ∃ t' p', a = Tag.bo t' p' ∧ t'.val < t.val := by
+  simp only [oppBefore, Finset.mem_filter, Finset.mem_univ, true_and, idx_lt_iff,
+    cls_idx_opp_iff]
+  cases a <;> simp [attnUse, Tag.rk, Tag.enc] <;> omega
+
+/-- Before a transposed output use, the opposite class consists of forward uses through that block. -/
+lemma mem_oppBefore_bo {t : Fin (T + 1)} {p : Fin S} {a : Tag S d T} :
+    a ∈ oppBefore x η dl (Tag.bo t p) ↔ ∃ t' p', a = Tag.fo t' p' ∧ t'.val ≤ t.val := by
+  simp only [oppBefore, Finset.mem_filter, Finset.mem_univ, true_and, idx_lt_iff,
+    cls_idx_opp_iff]
+  cases a <;> simp [attnUse, Tag.rk, Tag.enc] <;> omega
+
+end GenericFamilies
 
 section Two
 
