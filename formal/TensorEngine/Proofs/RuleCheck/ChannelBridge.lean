@@ -586,7 +586,8 @@ theorem deltaHyp_sound (hr : ∀ a, 0 ≤ r a) {op : OpInfo} {p : Option ParamSc
     cases hvs with | cons h1 hvs => cases hvs with | cons h2 _ =>
     simp only [List.map_cons] at h
     rw [chParam_none] at h
-    exact delta_residual_sound op hk hn { ctx with channel := chName c } _ _ one hf hd _ (chHow_spec op ctx c) _
+    exact delta_residual_sound op hk hn { ctx with channel := chName c } _ _ one hf hd _
+      (by fin_cases c <;> first | decide | simp [chName]) (chHow_spec op ctx c) _
       (hsg c) _ _ _ _ _ _ s ts s' h _ _ _ _ _ (h1.ch c) (h2.ch c) hkk (hD c)
       ⟨(h0.2 c).2.1, (h0.2 c).2.2, h0.1, (h0.2 c).1⟩ K (hid c)
   | residualNormalized hk hn hf hd hsg hmu hkk hqa hD h0 K hid =>

@@ -157,15 +157,17 @@ def _residual_grown_response(alpha):
 
 
 def test_residual_grown_response_reads_near_identity_exponent(monkeypatch):
-    assert _residual_grown_response(Fraction(1)) == [Mono(), Mono()]
-    assert _residual_grown_response(Fraction(1, 2)) == [Mono(), Mono()]
+    # [stream change, near-identity response, coherent depth sum L * per_block]
+    assert _residual_grown_response(Fraction(1)) == [Mono(), Mono(), Mono()]
+    assert _residual_grown_response(Fraction(1, 2)) == [Mono(), Mono(), Mono.of(depth=Fraction(1, 2))]
 
     changed = replace(
         rules.FORCED_RESPONSE_NEAR_IDENTITY,
         terms=((('per_block', Fraction(1)),),),
     )
     patch_claim(monkeypatch, rules, "FORCED_RESPONSE_NEAR_IDENTITY", changed)
-    assert _residual_grown_response(Fraction(1, 2)) == [Mono(), Mono.of(depth=Fraction(-1, 2))]
+    assert _residual_grown_response(Fraction(1, 2)) == [Mono(), Mono.of(depth=Fraction(-1, 2)),
+                                                         Mono.of(depth=Fraction(1, 2))]
 
 
 def test_grown_response_rejects_per_block_action_above_inverse_depth():

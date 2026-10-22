@@ -175,7 +175,8 @@ def depth_coherence(channel: Channel, tied: bool = False) -> Coherence:
 
 
 def grown_response(depth: Mono, per_block, stream, ctx: RuleContext, op: Op) -> list:
-    """Bound a coherently accumulated grown-map action relative to its incoming stream change."""
+    """Bound a coherently accumulated grown-map action: the near-identity response (claims.FORCED_RESPONSE_NEAR_IDENTITY)
+    and the coherent depth sum of the per-block actions (claims.RESIDUAL_DEPTH_SUMS), both upper bounds."""
     relative = per_block - stream
     ctx.require_le(
         per_block + depth,
@@ -183,7 +184,8 @@ def grown_response(depth: Mono, per_block, stream, ctx: RuleContext, op: Op) -> 
         f"per-block grown-map action through {op.output.name} must be at most L^-1 relative to its incoming "
         "stream change",
     )
-    return [stream + gain for gain in FORCED_RESPONSE_NEAR_IDENTITY.exponent(depth=depth, per_block=relative)]
+    response = [stream + gain for gain in FORCED_RESPONSE_NEAR_IDENTITY.exponent(depth=depth, per_block=relative)]
+    return response + [per_block + gain for gain in sum_gains(depth, Coherence.ALIGNED)]
 
 
 def stream_depth_tied(op, assumptions) -> bool:
@@ -425,7 +427,7 @@ def param_activation(op: Op, xs: list[Mono], a: Assumptions, factor: Mono = ONE)
 # The claims the shared helpers above read (imported above); each primitive declares its own (`Primitive.claims`).
 HELPER_CLAIMS = ("SUM_OF_MEAN_PLUS_NOISE", "EQUICORRELATED_SUM", "FLAT_UPDATE_ACTION", "ALIGNED_UPDATE_ACTION",
                  "SIGN_UPDATE_COHERENCE", "INDEPENDENT_UPDATE_ACTION", "LINEAR_INIT_FORWARD", "PROPAGATION_SPLIT",
-                 "MUL_DELTA")
+                 "MUL_DELTA", "FORCED_RESPONSE_NEAR_IDENTITY")
 
 
 def bind_claims(names) -> None:

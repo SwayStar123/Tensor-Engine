@@ -195,6 +195,10 @@ def FIXED_SUM_ANNIHILATION : Claim :=
 def FLAT_UPDATE_ACTION : Claim :=
   { name := "flat_update_action", terms := [[("update", (1 : Rat)), ("fan_in", (1 : Rat)), ("rank", (-1 / 2 : Rat)), ("x", (1 : Rat))], [("update", (1 : Rat)), ("fan_in", (1 : Rat)), ("cap", (-1 / 2 : Rat)), ("x", (1 : Rat))]], constants := [] }
 
+/-- `forced_response_near_identity` -/
+def FORCED_RESPONSE_NEAR_IDENTITY : Claim :=
+  { name := "forced_response_near_identity", terms := [[]], constants := [] }
+
 /-- `gain_backward` -/
 def GAIN_BACKWARD : Claim :=
   { name := "gain_backward", terms := [[("g", (1 : Rat)), ("sigma", (1 : Rat))]], constants := [] }

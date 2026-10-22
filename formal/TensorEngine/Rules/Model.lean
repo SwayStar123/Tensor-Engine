@@ -628,7 +628,19 @@ def delta (op : OpInfo) (xs : List Exp) (dxs : List (Option Exp)) (p : Option Pa
       | none => []
       | some m => overDepth.flatMap fun gain => xs.map fun x' =>
         sumOpt [some factor, some m, some gain, some x']
-    return keep ([streamChange] ++ overDepth.map (fun gain => sumOpt [some k, some gain, branchChange]) ++ own)
+    -- `rules.grown_response`: the coherently accumulated grown-map action, relative to the incoming stream change
+    -- (claims.FORCED_RESPONSE_NEAR_IDENTITY) and the coherent depth sum; it requires the per-block action at most L^-1
+    let acted : List (Option Exp) ←
+      if ctx.channel == "prop_grown" && how == "aligned" && streamChange.isSome && branchChange.isSome then do
+        let stream ← need streamChange "the grown-map response's incoming stream change"
+        let perBlock ← need (sumOpt [some k, branchChange]) "the per-block grown-map action"
+        let depth ← need op.depth "attrs[depth]"
+        requireLe (perBlock.add depth) stream
+        let gains ← FORCED_RESPONSE_NEAR_IDENTITY.exponent [("depth", depth), ("per_block", perBlock.sub stream)]
+        let coherent ← sumGains depth "aligned"
+        pure (gains.map (fun gain => some (stream.add gain)) ++ coherent.map fun gain => some (perBlock.add gain))
+      else pure (overDepth.map fun gain => sumOpt [some k, some gain, branchChange])
+    return keep ([streamChange] ++ acted ++ own)
   if kind == "dropout" then
     let r ← ctxFactor ctx
     if noiseChannels.contains ctx.channel then

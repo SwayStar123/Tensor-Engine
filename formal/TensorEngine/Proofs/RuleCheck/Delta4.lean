@@ -130,20 +130,22 @@ def branchTerms (k : Exp) (ods : List Exp) : Option Exp → List Exp
 set_option maxHeartbeats 8000000 in
 /-- `delta` of a pre-norm residual (no learned step) in any channel: the stream's change plus the L blocks' branch
     changes, summed over depth with the channel's coherence (`sum_gains`, `hsg`; `hD`: the depth sum has the scale of
-    its terms, e.g. from `sumGains_sound`): ms ≤ K (qs + kk D qb). -/
+    its terms, e.g. from `sumGains_sound`): ms ≤ K (qs + kk D qb). Not the "prop_grown" channel, whose coherent
+    depth sum the model reads through `FORCED_RESPONSE_NEAR_IDENTITY` (`hch`). -/
 theorem delta_residual_sound (op : OpInfo) (hk : op.kind = "residual") (hn : op.normalized = false) (ctx : Ctx)
     (k d ds : Exp) (hf : ctx.factor = some k) (hd : op.depth = some d) (how : String)
-    (hhow : how = opDepthCoherencePolicy op ctx.assumptions ctx.channel)
+    (hch : ctx.channel ≠ "prop_grown") (hhow : how = opDepthCoherencePolicy op ctx.assumptions ctx.channel)
     (ods : List Exp) (hsg : sumGains d how one = pure ods)
     (x y : Exp) (xr : List Exp) (dx dy : Option Exp) (dr : List (Option Exp)) (s : Effects) (ts : List Exp)
     (s' : Effects) (h : (delta op (x :: y :: xr) (dx :: dy :: dr) none ctx).run s = .ok (ts, s'))
     (qz qs qb kk D : ℝ → ℝ) (hs : OptScale A r qs dx) (hb : OptScale A r qb dy) (hkk : Upper A r kk k)
     (hD : UpperSum A r D ods) (h0 : Nonneg qs ∧ Nonneg qb ∧ Nonneg kk ∧ Nonneg D) (K : ℝ)
     (hid : ∀ N : ℝ, 1 ≤ N → qz N ≤ K * (qs N + kk N * D N * qb N)) : UpperSum A r qz ts := by
+  have hnot : (ctx.channel == "prop_grown") = false := by simpa using hch
   have hts : ts = dx.toList ++ branchTerms k ods dy := by
     subst how
     cases dx <;> cases dy <;>
-    simp [delta, hk, hn, hf, hd, hsg, nth, need, ctxFactor, residualFactor, keep, sumOpt] at h <;>
+    simp [delta, hk, hn, hf, hd, hnot, hsg, nth, need, ctxFactor, residualFactor, keep, sumOpt] at h <;>
     obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h) <;> simp [branchTerms, List.filterMap_map, Function.comp_def]
   subst hts
   obtain ⟨ns, nb, nkk, nD⟩ := h0
