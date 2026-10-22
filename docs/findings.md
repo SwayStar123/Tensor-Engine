@@ -171,7 +171,10 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 - [Open conflict: Power Lines' AdamW timescale shrinks with tokens per parameter; the engine holds it fixed](findings_log.md#2026-10-06--open-conflict-power-lines-adamw-timescale-shrinks-with-tokens-per-parameter-the-engine-holds-it-fixed)
 - [PR #4 review corrections: shared parameters, explicit laws and theory-only constants](findings_log.md#2026-10-06--pr-4-review-corrections-shared-parameters-explicit-laws-and-theory-only-constants)
 
-## Current beliefs (summary; updated 2026-10-15)
+## Current beliefs (summary; updated 2026-10-22)
+
+At fixed LoRA rank, the first zero-init SGD adapter-output change for fixed data is proportional to the squared norm
+of independent Gaussian row projections, hence is not Gaussian at nonzero scale ([findings log](findings_log.md#2026-10-22--fixed-rank-loras-first-sgd-change-is-not-gaussian)).
 
 Direct operand reads are classified from attained forward and change alternatives; mHC's Sinkhorn read is unknown
 (neither vanishing nor attained) under the copy-deviation rules ([findings_log](findings_log.md#2026-10-16--mhc-sinkhorn-reads-are-unknown-under-the-copy-deviation-rules)).
@@ -502,6 +505,8 @@ Schedule-free on the sphere and `CurvatureFeedback` were superseded by the anyti
   the hypersphere; Prodigy's d is a running max (an overestimate is permanent; it still needs warmup / schedule).
 
 ## Index of entries (newest first; full text in `findings_log.md`)
+
+- [Fixed-rank LoRA's first SGD change is not Gaussian](findings_log.md#2026-10-22--fixed-rank-loras-first-sgd-change-is-not-gaussian)
 
 - [Depthwise convolution is vector-like along channel width](findings_log.md#2026-10-07--depthwise-convolution-is-vector-like-along-channel-width)
 
