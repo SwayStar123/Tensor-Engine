@@ -530,8 +530,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
   - **Open, all new primitives:**
     - Tensor Programs limits: done (T12, every registered primitive has one; `tests/test_tp_primitives.py`);
     - Lean rule-model constructors and the rulecheck differential for the new kinds;
-    - isolated numerical cases for the kinds in `tests/test_conformance.py::WITHOUT_OWN_CASE`; each must vary the
-      dimensions and attributes read by its rule rather than reuse a shared full-model graph;
+    - isolated numerical cases remain for the kinds in `tests/test_conformance.py::WITHOUT_OWN_CASE`; each must vary
+      every dimension and attribute read by its rule, use a null-calibrated shared threshold without ignored quantities,
+      and reject a substantive mutation of its own forward, backward, or delta rule; registrations must identify their
+      target and cannot reuse one composite graph for different targets;
   - **Validation:**
     - regenerate the execution golden on the reference Windows machine after the activation-correlation map correction;
     - coordinate checks along width / depth / experts are done (findings);
