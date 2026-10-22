@@ -16,9 +16,8 @@ from .core import Claim, claim_exports
 
 AREA = "Programs"
 # definitions the statements are about
-LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.MeasureTheory.Integral.Bochner.Basic",
-                                 "Mathlib.Probability.Distributions.Gaussian.Real",
-                                 "Mathlib.Probability.Moments.Covariance", "TensorEngine.Ops.Elementwise",
+LEAN_IMPORTS: tuple[str, ...] = (
+                                 "Mathlib.Probability.Distributions.Gaussian.Real", "TensorEngine.Ops.Elementwise",
                                  "TensorEngine.Proofs.Gelu.Pointwise", "TensorEngine.Proofs.Programs.Degenerate.Defs",
                                  "TensorEngine.Proofs.Programs.Degenerate.FrozenDefs",
                                  "TensorEngine.Proofs.Programs.General.X.MMom",

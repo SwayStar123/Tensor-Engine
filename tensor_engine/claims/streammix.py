@@ -24,9 +24,7 @@ from __future__ import annotations
 from .core import F, Claim, PROBABILITY, claim_exports
 
 AREA = "StreamMix"
-LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Algebra.BigOperators.Ring.Finset", "Mathlib.Analysis.Calculus.Deriv.Basic",
-                                 "Mathlib.MeasureTheory.Integral.Bochner.Basic",
-                                 "Mathlib.Probability.Independence.Basic", "Mathlib.Probability.Moments.Basic")
+LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Analysis.Calculus.Deriv.Basic", "Mathlib.Probability.Moments.Basic")
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 
 # ----- weighted sums: y = s sum_i w_i x_i ------------------------------------------------------------------------

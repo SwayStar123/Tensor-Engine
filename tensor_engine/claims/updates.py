@@ -10,10 +10,8 @@ from .core import F, Claim, PROBABILITY, claim_exports
 AREA = "Updates"
 # Lean modules the generated statements import: the area's executable ops (`Ops/Updates.lean`) and the shared
 # bridge to ℝ (`OpsReal.lean`)
-LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Algebra.BigOperators.Ring.Finset", "Mathlib.Basic.Real.Sign",
-                                 "Mathlib.MeasureTheory.Integral.Bochner.Basic",
+LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Basic.Real.Sign",
                                  "Mathlib.Probability.Distributions.Gaussian.Real",
-                                 "Mathlib.Probability.Independence.Basic", "Mathlib.Probability.Moments.Basic",
                                  "TensorEngine.Ops.Updates", "TensorEngine.OpsReal")
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 

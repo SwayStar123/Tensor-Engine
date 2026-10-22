@@ -1,9 +1,7 @@
 /- The Gaussian attention witness, part 2: measurability of the witness network's quantities (every coordinate of every
    tensor and every change is a measurable function of the draw), the mean squares used by the events and the
    integrability hypotheses. -/
-import Mathlib.Analysis.Real.Sqrt
 import Mathlib.Probability.Moments.Basic
-import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.TrainedAttention.GaussNet
 
 set_option linter.unusedSimpArgs false

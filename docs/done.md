@@ -1,8 +1,8 @@
 # Done
 - **Lean incremental rebuilds (2026-10-14, P0.12).** The import checker derives project imports from declaration and
   axiom-print dependencies, requires declaration-free modules to have none, and reports redundant direct Mathlib
-  imports under its declaration-constant criterion (not yet run on the real tree, todo P0.12). The rule model is
-  split by rule with one generated coefficient module per claim; 64 mixed proof files are split by dependence
+  imports only when another direct external import reaches the same module; the full built tree passes it. The rule
+  model is split by rule with one generated coefficient module per claim; 64 mixed proof files are split by dependence
   (`docs/formalization.md`). Rebuild sizes, modules
   (CPU s): generated area max 347 → 114, mean per claim 46 → 12 (468 → 98 s); `Rules/Model.lean` 228 → 63
   (2701 → 434 s), `Forward` 74, `Delta` 84, `Backward` 15; `Ops.Norm` 432 → 143. `rulecheck` links without Mathlib.

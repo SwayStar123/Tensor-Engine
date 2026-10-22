@@ -95,11 +95,24 @@ def _decl(name: str, module: str, used: str = "", external: str = "") -> str:
     return f"{name}\tTensorEngine.{module}\t3\t3\t{used}\t{external}"
 
 
-def test_checker_reports_redundant_project_and_external_imports(tmp_path: Path, monkeypatch):
+def test_declaration_dump_imports_every_checked_module(tmp_path: Path, monkeypatch):
+    paths = {"TensorEngine.Root": tmp_path / "Root.lean", "TensorEngine.ExeOnly": tmp_path / "ExeOnly.lean"}
+    monkeypatch.setattr(lean_imports, "modules", lambda: paths)
+    calls = []
+    monkeypatch.setattr(lean_imports.subprocess, "run", lambda command, **kwargs: calls.append((command, kwargs)))
+
+    lean_imports.run_lean(tmp_path / "uses.txt")
+
+    command, kwargs = calls[0]
+    assert command[-2:] == ["TensorEngine.ExeOnly", "TensorEngine.Root"]
+    assert kwargs == {"cwd": lean_imports.FORMAL, "check": True}
+
+
+def test_checker_reports_redundant_project_and_keeps_sole_external_import(tmp_path: Path, monkeypatch):
     uses = _fixture(tmp_path, monkeypatch, {
         "A": "import TensorEngine.B\nimport Mathlib.A\ndef a := 1\n", "B": "def b := 1\n",
     }, [_decl("a", "A"), _decl("b", "B")])
-    assert lean_imports.check(uses)["TensorEngine.A"] == (["TensorEngine.B"], [], ["Mathlib.A"])
+    assert lean_imports.check(uses)["TensorEngine.A"] == (["TensorEngine.B"], [], [])
 
 
 def test_checker_keeps_used_project_and_external_imports(tmp_path: Path, monkeypatch):
@@ -109,11 +122,11 @@ def test_checker_keeps_used_project_and_external_imports(tmp_path: Path, monkeyp
     assert lean_imports.check(uses) == {}
 
 
-def test_checker_flags_external_import_reached_through_project_import(tmp_path: Path, monkeypatch):
+def test_checker_keeps_external_import_reached_only_through_project_import(tmp_path: Path, monkeypatch):
     uses = _fixture(tmp_path, monkeypatch, {
         "A": "import TensorEngine.B\nimport Mathlib.A\ndef a := 1\n", "B": "import Mathlib.B\ndef b := 1\n",
     }, [_decl("a", "A", "b", "Mathlib.A"), _decl("b", "B", "", "Mathlib.B")])
-    assert lean_imports.check(uses) == {"TensorEngine.A": ([], [], ["Mathlib.A"])}
+    assert lean_imports.check(uses) == {}
 
 
 def test_checker_flags_external_import_reached_through_another_external_import(tmp_path: Path, monkeypatch):
@@ -172,8 +185,7 @@ def test_write_keeps_trailing_comments_and_external_imports_in_the_import_block(
         "A": "import Mathlib.A\nimport TensorEngine.B -- why\nimport TensorEngine.C\ndef a := 1\n",
         "B": "def b := 1\n", "C": "def c := 1\n", "D": "def d := 1\n",
     }, [_decl("a", "A", "b d"), _decl("b", "B"), _decl("c", "C"), _decl("d", "D")])
-    assert lean_imports.check(uses, write=True)["TensorEngine.A"] == (["TensorEngine.C"], ["TensorEngine.D"],
-                                                                     ["Mathlib.A"])
+    assert lean_imports.check(uses, write=True)["TensorEngine.A"] == (["TensorEngine.C"], ["TensorEngine.D"], [])
     assert (tmp_path / "A.lean").read_text(encoding="utf-8") == (
         "import Mathlib.A\nimport TensorEngine.B -- why\nimport TensorEngine.D\ndef a := 1\n")
 

@@ -20,7 +20,7 @@ from .core import F, Claim, PROBABILITY, claim_exports  # noqa: F401
 AREA = "Calculus"
 # Lean modules the generated statements import: Muon's executed `Ops.orthogonalise` over ℝ (for the Newton-Schulz band
 # of `spectral_entry_scale`)
-LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Algebra.BigOperators.Ring.Finset",
+LEAN_IMPORTS: tuple[str, ...] = (
                                  "Mathlib.Analysis.Matrix.HermitianFunctionalCalculus", "TensorEngine.Ops.Updates",
                                  "TensorEngine.OpsReal")
 

@@ -16,7 +16,6 @@
    rows with moment coefficients: a NETSOR⊤+ program with the layout of `Layout.lean`. The normalisation map nz
    (τ ↦ 1/(√τ + ε0) executed, `nzExec`) is a parameter. -/
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
-import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.MuonBatch.Layout
 import TensorEngine.Proofs.Programs.General.X.MDefs
 import TensorEngine.Proofs.Programs.Muon.Core

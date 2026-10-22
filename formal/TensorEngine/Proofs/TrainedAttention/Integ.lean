@@ -1,11 +1,6 @@
 /- Truncated expectations: integrating a pointwise bound that holds on an event E (the trained theorems' operator-norm
    event). Only the bounding functions need to be integrable. -/
-import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.MeasureTheory.Integral.Bochner.Set
-import Mathlib.MeasureTheory.Measure.MeasureSpaceDef
-import Mathlib.Basic.Real.Basic
-import Mathlib.Tactic.Ring
-import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.Positivity
 
 open MeasureTheory

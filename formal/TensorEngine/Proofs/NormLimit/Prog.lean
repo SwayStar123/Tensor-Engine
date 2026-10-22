@@ -2,9 +2,7 @@
    forward use of W at step t is W_0 x1_t/√n, the transposed use is W_0ᵀ δh2_t/√n, and the moments are the empirical
    averages of the corresponding products of row functions of the program's own rows (and, for the later row functions,
    of its own moments). -/
-import Mathlib.Analysis.Real.Sqrt
 import Mathlib.Probability.Moments.Basic
-import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.NormLimit.Congr
 import TensorEngine.Proofs.Programs.General.X.MlpTExec
 

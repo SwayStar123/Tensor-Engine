@@ -2,9 +2,7 @@
    `netGradWN_hasDerivAt`, `netGradUN_hasDerivAt` (coordinate derivatives of the executed forward pass; the U-gradient goes
    through the norm: its derivative along a path is `Ops.rmsnormGainVjp`'s, `hasDerivAt_rmsGain_path`), for act
    differentiable with derivative act', ℓ differentiable with derivative ℓ'. -/
-import Mathlib.Analysis.Real.Sqrt
 import Mathlib.Probability.Moments.Basic
-import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.OpsReal.Norm
 import TensorEngine.Proofs.NormLimit.NetDefs
 import TensorEngine.Proofs.Programs.General.X.MlpNet

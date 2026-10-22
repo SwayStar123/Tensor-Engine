@@ -6,9 +6,7 @@
    the stage-2 rank-one step; a transposed use of the matrix W (reconstructed as e^s q_sᵀ + W'' (I − q_s q_sᵀ)
    if it was used forward at s, else W'') reads Wᵀ x̃^k / √n = q_s ⟨e^s, x̃^k⟩/√n + â_k (I − q_s q_sᵀ) f with
    f = W''ᵀ x̃^k / (√n â_k) ~ N(0, I) independent of everything that is not finished (`map_colSplit`). -/
-import Mathlib.Probability.Independence.Basic
 import Mathlib.Probability.Moments.Basic
-import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Programs.ResampleLaw
 import TensorEngine.Proofs.Programs.Transpose.Defs
 

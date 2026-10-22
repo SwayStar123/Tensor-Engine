@@ -1,11 +1,6 @@
 /- The backward recursion is the Fréchet gradient of the executed forward pass. The loss as a function of the stream with
    k blocks remaining, `tailF k` (tailF 0 x = ℓ(⟨v, x⟩/n), tailF (k+1) x = tailF k (blockMap W_(L-k-1) x)), has Fréchet
    gradient `tailG k x` (scaled by n), and along the forward trajectory tailG k (x_(L-k)) = δ_(L-k)/n. -/
-import Mathlib.Analysis.Real.Sqrt
-import Mathlib.Algebra.BigOperators.Ring.Finset
-import Mathlib.Data.Finset.Basic
-import Mathlib.Basic.Real.Basic
-import Mathlib.Tactic.Ring
 import Mathlib.Analysis.Calculus.Deriv.Comp
 import Mathlib.Analysis.Calculus.FDeriv.Mul
 import Mathlib.Analysis.InnerProductSpace.Basic

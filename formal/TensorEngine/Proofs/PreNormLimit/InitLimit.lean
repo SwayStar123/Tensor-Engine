@@ -4,7 +4,6 @@
    The program used is the T = 0 program with the backward functions dact = dl = 0 (they do not enter the forward
    stream; the master theorem needs them Lipschitz). -/
 import Mathlib.Probability.Moments.Basic
-import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.PreNormLimit.ExecLimit
 import TensorEngine.Proofs.PreNormLimit.Init
 

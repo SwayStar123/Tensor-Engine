@@ -3,7 +3,6 @@
    moments are the empirical moments of the row map's G-vars (`rowInvM_all`): every width n, every array E, no
    nondegeneracy. (Copy of `General/RowAlg.lean` with the moment invariant added.) -/
 import Mathlib.Probability.Moments.Basic
-import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Programs.General.X.Answers
 import TensorEngine.Proofs.Programs.General.X.MMom
 import TensorEngine.Proofs.Programs.General.X.MRowBasic

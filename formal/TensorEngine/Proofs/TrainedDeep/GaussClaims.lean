@@ -1,7 +1,5 @@
 /- The part of `Proofs/TrainedDeep/Gauss.lean` with the results that use proven claims. -/
-import Mathlib.Probability.Independence.Basic
 import Mathlib.Probability.Moments.Basic
-import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.TrainedDeep.Gauss
 import TensorEngine.Proofs.TrainedDeep.ThmHalf
 

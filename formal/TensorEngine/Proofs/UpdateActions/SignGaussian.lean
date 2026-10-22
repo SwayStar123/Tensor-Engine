@@ -1,12 +1,8 @@
 /- The Gaussian sign model of claims.SIGN_UPDATE_COHERENCE satisfies the hypotheses of `integral_sq_sum_coherent`
    with b = 1 and P = (π/2)(c² + v)/c², so the general coherence lemma (bounded entries, weak correlation, pairs
    independent across inputs) contains the model the engine's sign gain was derived from. -/
-import Mathlib.Analysis.Real.Sqrt
 import Mathlib.Basic.Real.Sign
-import Mathlib.MeasureTheory.Integral.Bochner.Basic
-import Mathlib.Probability.Independence.Basic
 import Mathlib.Probability.Moments.Basic
-import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.UpdateActions.SignCoherence
 import TensorEngine.Proofs.UpdatesBasic
 

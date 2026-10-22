@@ -2,9 +2,7 @@
    per-head scores, attention weights, backward signals at the attention probabilities and the Gram moments of the trained
    embedding outputs along T SGD steps converge to the limit moments, and at initialisation the limit scores of every head
    are 0 so the limit attention is uniform over the causal window (`heads_init_uniform`). -/
-import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
-import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.AttentionHeads.Exec4
 import TensorEngine.Proofs.AttentionHeads.Init
 import TensorEngine.Proofs.AttentionHeads.Pl

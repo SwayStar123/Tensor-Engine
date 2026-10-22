@@ -1,7 +1,6 @@
 /- Proofs of the generated claim statements of area Stability (`TensorEngine/Generated/Stability.lean`, generated
    from `tensor_engine/claims/stability.py`). One `<claim>_identity_holds` per claim. The work is in
    `Proofs/Programs/Stability/` (`OpNorm.lean`, `Perturb.lean`, `Transfer.lean`, `Program.lean`, `Inputs.lean`). -/
-import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Generated.Stability
 import TensorEngine.Proofs.Programs.Stability.Inputs

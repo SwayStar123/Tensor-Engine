@@ -2,7 +2,6 @@
 /- General NETSOR⊤, part (II), finite-n algebra: lookups in parameter arrays and row states, the Gram-Schmidt
    expansions dir_k = (1/L_kk) (x̃^k − Σ L_ku dir_u), and the coordinates of the new G-var `newCoord`. -/
 import Mathlib.Probability.Moments.Basic
-import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Programs.General.X.Algebra
 import TensorEngine.Proofs.Programs.General.X.MDefs
 

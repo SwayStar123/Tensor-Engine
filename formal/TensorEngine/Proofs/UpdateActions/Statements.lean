@@ -3,10 +3,7 @@
    layer's typing context shared by every statement: sizes positive, the input's and the changes' entries in L²,
    the init rows independent of the changes (only for the integrability of the init part's action), measurable
    step and grown-part entries. -/
-import Mathlib.MeasureTheory.Integral.Bochner.Basic
-import Mathlib.Probability.Independence.Basic
 import Mathlib.Probability.Moments.Basic
-import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.UpdateActions.AdamClaims
 import TensorEngine.Proofs.UpdateActions.AdamSharp
 import TensorEngine.Proofs.UpdateActions.EntriesRule

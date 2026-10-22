@@ -1,7 +1,6 @@
 /- The part of `Proofs/TrainedAttention/Quant2.lean` with the lemmas that use neither the proven claims nor the rule
    model. -/
 import Mathlib.Analysis.Real.Sqrt
-import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.RuleCheck.ChannelBridgeBasic
 import TensorEngine.Proofs.TrainedAttention.Local2
 

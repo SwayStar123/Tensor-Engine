@@ -28,7 +28,7 @@ from .elementwise import ACT_BACKWARD, ACT_BOUNDED_FORWARD
 AREA = "ActLower"
 # Lean modules the generated statements import: the executed activations over ℝ, the GP kernel recursion
 # (`Limits.kernel`) and the rational bracket checks (`ActLower.bracketOk`)
-LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.MeasureTheory.Integral.Bochner.Basic", "Mathlib.Probability.CDF",
+LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Probability.CDF",
                                  "Mathlib.Probability.Distributions.Gaussian.Real", "TensorEngine.Ops.Elementwise",
                                  "TensorEngine.OpsReal.Gelu", "TensorEngine.Proofs.ActLower.CdfCheck",
                                  "TensorEngine.Proofs.ActLower.Check", "TensorEngine.Proofs.Limits.Defs")

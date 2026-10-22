@@ -1,5 +1,4 @@
 /- The part of `Proofs/RuleCheck/LinkNorm.lean` with the results that use proven claims. -/
-import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.Norm
 

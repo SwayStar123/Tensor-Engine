@@ -4,7 +4,7 @@ from __future__ import annotations
 from .core import F, Claim, claim_exports
 
 AREA = "Capture"
-LEAN_IMPORTS = ("Mathlib.Analysis.Normed.Module.Basic", "Mathlib.Analysis.SpecificLimits.Normed",
+LEAN_IMPORTS = ( "Mathlib.Analysis.SpecificLimits.Normed",
                 "TensorEngine.Ops.Updates", "TensorEngine.OpsReal")
 EXTRA_THEOREMS: tuple[str, ...] = ()
 

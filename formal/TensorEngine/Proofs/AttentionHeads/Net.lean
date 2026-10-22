@@ -11,7 +11,6 @@
    One SGD step has learning rate η n on every weight, the embedding included (the engine's rule for the fixed-fan-in
    input layer: init O(1), lr ∝ width). -/
 import Mathlib.Analysis.Real.Sqrt
-import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.OpsReal.Attention
 
 open Finset

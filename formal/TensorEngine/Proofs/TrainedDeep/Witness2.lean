@@ -1,7 +1,6 @@
 /- Non-vacuity witness, part 2: measurability of the witness stack's tensors (as genuinely measurable functions of the
    Gaussian coordinates), the coordinates the stream depends on (never the readout's), the trivial training history is
    Adam's (learning rate 0), and the base hypotheses `PNBase0` for both alphas. -/
-import Mathlib.Probability.Independence.Basic
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.TrainedDeep.Meas
 import TensorEngine.Proofs.TrainedDeep.Witness1

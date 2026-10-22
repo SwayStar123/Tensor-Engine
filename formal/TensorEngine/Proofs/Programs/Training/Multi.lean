@@ -12,9 +12,7 @@
    * Consistency: χ̊_0 = ℓ'(0) and the t = 1 limit is `outLimit` (`thetaStar_zero`, `out_one_step_limit_eq`).
    Hypotheses: φ and φ' Lipschitz (tanh, sigmoid, gelu, silu; relu excluded from step 2 on, since φ' is then
    evaluated at a parameter-dependent pre-activation), ℓ' continuous. -/
-import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
-import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Programs.Training.Limit
 import TensorEngine.Proofs.Programs.Training.LocPoly
 

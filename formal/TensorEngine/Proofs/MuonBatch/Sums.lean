@@ -1,7 +1,5 @@
 /- Sums over the pseudo-columns p = w B + a of a batch of B samples per step. -/
-import Mathlib.Algebra.BigOperators.Ring.Finset
 import Mathlib.Algebra.BigOperators.Fin
-import Mathlib.Data.Finset.Basic
 import Mathlib.Basic.Real.Basic
 
 set_option linter.deprecated false

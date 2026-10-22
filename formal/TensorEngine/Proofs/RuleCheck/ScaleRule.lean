@@ -1,10 +1,5 @@
 /- The part of `Proofs/RuleCheck/Scale.lean` with the results about the rule model's records and helpers. -/
-import Mathlib.Algebra.BigOperators.Ring.Finset
-import Mathlib.Algebra.Order.BigOperators.Ring.Finset
 import Mathlib.Analysis.SpecialFunctions.Pow.Real
-import Mathlib.Tactic.Linarith
-import Mathlib.Tactic.NormNum
-import Mathlib.Tactic.Ring
 import TensorEngine.Proofs.RuleCheck.Scale
 import TensorEngine.Rules.Gains
 

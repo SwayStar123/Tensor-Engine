@@ -1,7 +1,6 @@
 /- The norm's backward bound is attained at initialisation: ms(dA_0) → υ*_0/(μ*_0 + ε) (`normNet_init_backward_attained`, ε > 0, every
    T) and, for ε = 0, ms(dA_0) → υ*/μ* (`normNet_init_eps0_attained`): τ*_0 = 0 (`momStarN_tau_zero`) kills the radial term of
    the limit of `rms_norm_backward`. -/
-import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.NormLimit.Eps0b
 import TensorEngine.Proofs.NormLimit.Tau0C

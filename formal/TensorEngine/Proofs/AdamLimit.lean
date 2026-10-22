@@ -12,7 +12,6 @@
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Generated.AdamLimit
 import TensorEngine.Proofs.Programs.Adam.TanhAdam
-import TensorEngine.Proofs.Programs.InProb.Bridge
 
 open MeasureTheory ProbabilityTheory
 

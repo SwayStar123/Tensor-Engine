@@ -8,9 +8,7 @@
      parameters (`thetaStar_pw`), same G-vars and moments (`gvars_pw`, `mom_pw`);
    * `ideal_lln_pw`: (1/n) Σ_i f(q(row i)) → E f(q(limit row)) for pseudo-Lipschitz f of piecewise row functionals
      q (`PW` at the top-stage limit point), under `NonDegenerateG` of the ideal program. -/
-import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
-import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.AdamRelu.IdealSetup
 import TensorEngine.Proofs.AdamRelu.MasterMom
 

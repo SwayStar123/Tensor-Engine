@@ -2,7 +2,6 @@
    claims. -/
 import Mathlib.Tactic.NormNum.RealSqrt
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
-import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.TrainedAttention.FinalModelClaims
 import TensorEngine.Proofs.TrainedAttention.Witness
 

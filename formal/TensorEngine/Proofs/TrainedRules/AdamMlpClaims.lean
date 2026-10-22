@@ -1,8 +1,5 @@
 /- The part of `Proofs/TrainedRules/AdamMlp.lean` with the results that use proven claims. -/
-import Mathlib.MeasureTheory.Integral.Bochner.Basic
-import Mathlib.Probability.Independence.Basic
 import Mathlib.Probability.Moments.Basic
-import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.TrainedRules.ActionsTrained
 import TensorEngine.Proofs.TrainedRules.AdamMlp
 import TensorEngine.Proofs.UpdateActions.AdamClaims

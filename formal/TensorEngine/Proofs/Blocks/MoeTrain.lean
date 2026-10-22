@@ -13,10 +13,7 @@
    The base program (`mtSpec`) is single use (W_down transposed on the readout), so the step-1 statistics are piecewise
    statistics with moment-dependent kinks (the step-1 selection), and `block_master_stat_pw` gives their limit once the
    step-1 logits are shown to have no ties in the limit (`r1_noTie`). -/
-import Mathlib.Analysis.Real.Sqrt
-import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
-import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Blocks.MoeWit
 import TensorEngine.Proofs.Blocks.StatPw
 import TensorEngine.Proofs.Blocks.TopKExpr

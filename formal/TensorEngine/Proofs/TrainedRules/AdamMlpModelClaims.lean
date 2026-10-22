@@ -1,8 +1,5 @@
 /- The part of `Proofs/TrainedRules/AdamMlp.lean` with the results that evaluate the rule model, from proven claims. -/
-import Mathlib.MeasureTheory.Integral.Bochner.Basic
-import Mathlib.Probability.Independence.Basic
 import Mathlib.Probability.Moments.Basic
-import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.TrainedRules.AdamMlpClaims
 import TensorEngine.Proofs.TrainedRules.Mlp2Thm
 

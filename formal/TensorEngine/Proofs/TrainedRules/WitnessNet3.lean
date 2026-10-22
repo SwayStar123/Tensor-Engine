@@ -1,8 +1,6 @@
 /- Non-vacuity witness, part 4: the witness network's forward values as formulas, which coordinates they depend on, and
    the independences / integrability the forward claims read. -/
-import Mathlib.Probability.Independence.Basic
 import Mathlib.Probability.Moments.Basic
-import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.TrainedRules.WitnessNet2
 
 set_option linter.unusedSimpArgs false

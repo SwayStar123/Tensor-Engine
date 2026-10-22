@@ -6,7 +6,6 @@
    heads of the output projections). The generic adjoint lemmas are those of round 4
    (`Programs.AttnNet.back_symm`, `sum_outer`, `contract_adj`, `attend_adj`, `lin_adj`). -/
 import Mathlib.Analysis.Real.Sqrt
-import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.AttentionHeads.Net
 import TensorEngine.Proofs.AttentionLimit.Grad
 

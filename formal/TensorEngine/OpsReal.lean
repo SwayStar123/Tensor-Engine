@@ -5,15 +5,9 @@
 
    The gap between the Float definitions (executed) and these ℝ ones is only the scalar instance:
    the same definition, with Float arithmetic rounded and ℝ arithmetic exact. -/
-import Mathlib.Analysis.Real.Sqrt
-import Mathlib.Algebra.BigOperators.Ring.Finset
 import Mathlib.Algebra.BigOperators.Field
-import Mathlib.Basic.Real.Basic
 import Mathlib.Analysis.SpecialFunctions.Exponential
 import Mathlib.Analysis.SpecialFunctions.Pow.Real
-import Mathlib.Analysis.SpecialFunctions.Trigonometric.Basic
-import Mathlib.Data.Finset.Basic
-import Mathlib.Tactic.Positivity
 import TensorEngine.Ops
 
 open Finset

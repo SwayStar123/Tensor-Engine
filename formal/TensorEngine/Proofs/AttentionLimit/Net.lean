@@ -7,7 +7,6 @@
    (μP scores: 1/n attention scaling, output multiplier 1/n; with iid N(0, 1) weights.) One SGD step has learning rate
    η n on every weight. -/
 import Mathlib.Analysis.Real.Sqrt
-import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Ops.Attention
 import TensorEngine.OpsReal
 

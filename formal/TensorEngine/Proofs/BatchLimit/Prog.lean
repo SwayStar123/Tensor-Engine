@@ -1,7 +1,6 @@
 /- The batch program's G-vars and moments in terms of the row functions: the forward use of W on act(h1_s), the
    transposed use on δh2_s, and the moments f_s, ⟨act h1_r, act h1_s⟩, ⟨δh2_r, δh2_s⟩ (exact finite-width identities). -/
 import Mathlib.Analysis.Real.Sqrt
-import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.BatchLimit.Congr
 import TensorEngine.Proofs.BatchLimit.Net
 import TensorEngine.Proofs.Programs.General.X.MlpTExec

@@ -1,6 +1,5 @@
 /- τ*_0 = 0 (continuation of `Tau0B.lean`): `cStar_zero` (the limit coefficient of the transposed use on the forward use is 0)
    and `momStarN_tau_zero`. -/
-import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.NormLimit.Exec
 import TensorEngine.Proofs.NormLimit.InitScale

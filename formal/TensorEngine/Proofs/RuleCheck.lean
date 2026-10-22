@@ -39,15 +39,9 @@
      requirement (sound where no violation is upstream; not in general downstream). -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Generated.RuleCheck
-import TensorEngine.Proofs.RuleCheck.LinkMlp2
-import TensorEngine.Proofs.RuleCheck.ClassifierFixtures
-import TensorEngine.Proofs.RuleCheck.ConcreteCatNorm
-import TensorEngine.Proofs.RuleCheck.SweepConv
-import TensorEngine.Proofs.RuleCheck.SweepConvDepth
-import TensorEngine.Proofs.RuleCheck.SweepSlow
-import TensorEngine.Proofs.RuleCheck.WitnessDropout
 import TensorEngine.Proofs.RuleCheck.Backward3Model
 import TensorEngine.Proofs.RuleCheck.Bridge3
+import TensorEngine.Proofs.RuleCheck.ConcreteCatNorm
 import TensorEngine.Proofs.RuleCheck.ConcreteMuon
 import TensorEngine.Proofs.RuleCheck.Link
 import TensorEngine.Proofs.RuleCheck.Link2
@@ -57,7 +51,12 @@ import TensorEngine.Proofs.RuleCheck.LinkActions
 import TensorEngine.Proofs.RuleCheck.LinkBundles
 import TensorEngine.Proofs.RuleCheck.LinkBundlesRuleClaims
 import TensorEngine.Proofs.RuleCheck.LinkContract
+import TensorEngine.Proofs.RuleCheck.LinkMlp2
 import TensorEngine.Proofs.RuleCheck.Param
+import TensorEngine.Proofs.RuleCheck.SweepConv
+import TensorEngine.Proofs.RuleCheck.SweepConvDepth
+import TensorEngine.Proofs.RuleCheck.SweepSlow
+import TensorEngine.Proofs.RuleCheck.WitnessDropout
 
 open MeasureTheory ProbabilityTheory
 

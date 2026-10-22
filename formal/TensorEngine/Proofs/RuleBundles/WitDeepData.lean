@@ -10,9 +10,7 @@
 
    Zero training history (every change is 0): the witness shows that the hypotheses are satisfiable on a growing depth
    ray with the engine's exponents, not that a trained network satisfies the independence / orthogonality ones. -/
-import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
-import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.RuleBundles.Deep
 import TensorEngine.Proofs.RuleBundles.WitAttend
 

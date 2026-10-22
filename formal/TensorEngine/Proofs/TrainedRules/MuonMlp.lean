@@ -3,7 +3,6 @@
    (`Actions.actions_of_muon`: the executed Newton-Schulz direction has operator norm at most 1.21 for every input), so
    they act on any input and change with the flat gain n^2 / min(n, m); the init part acts by its own operator norm. -/
 import Mathlib.Probability.Moments.Basic
-import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.RuleCheck.Lower2
 import TensorEngine.Proofs.TrainedRules.ActionsTrained
 import TensorEngine.Proofs.TrainedRules.AdamMlp

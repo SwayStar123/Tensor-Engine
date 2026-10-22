@@ -4,7 +4,6 @@
    (I − q qᵀ) U (`Umat_snoc`), which as a function of W is the unrevealed part of W (I − q qᵀ) or (I − q qᵀ) W
    (`Ustep_Umat_fwd`, `Ustep_Umat_bwd`). -/
 import Mathlib.Probability.Moments.Basic
-import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Programs.General.Split
 import TensorEngine.Proofs.Programs.General.X.Answers
 

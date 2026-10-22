@@ -12,10 +12,7 @@
    exactly a statement about the tokens: the P-weighted off-diagonal Gram mass E Σ_{k≠k'} P_k P_k' ⟨z_k, z_k'⟩ is at most
    (relative) T^-eff |z|²; for tokens whose mean has squared norm |z|²/T (independent random tokens) and uniform
    weights it holds with eff = keys; tokens sharing a common component of relative size Θ(1) violate it. -/
-import Mathlib.MeasureTheory.Integral.Bochner.Basic
-import Mathlib.Probability.Independence.Basic
 import Mathlib.Probability.Moments.Basic
-import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.OpsReal
 
 set_option linter.unusedSimpArgs false
