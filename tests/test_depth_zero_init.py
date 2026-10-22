@@ -2,6 +2,7 @@ from fractions import Fraction
 from dataclasses import replace
 
 import pytest
+import torch
 
 from tensor_engine import ADAM, SGD, Assumptions, Graph, Mono, derive_for, parameterize, primitives, rules, solve
 from tensor_engine.assumptions import DEPTH_COHERENCE, GROWN_MAP_ATTAINMENT, GROWN_MAP_COHERENT_READING, Propagation
@@ -96,6 +97,22 @@ def test_coherent_grown_reading_is_stated_only_on_a_growing_stream():
     assert GROWN_MAP_COHERENT_READING not in fixed.stated
 
 
+def test_grown_action_does_not_establish_full_operator_norm_premise():
+    perturbation = torch.diag(torch.tensor([0.0, 100.0], dtype=torch.float64))
+    propagated = torch.tensor([1.0, 0.0], dtype=torch.float64)
+
+    assert torch.linalg.vector_norm(perturbation @ propagated).item() == 0.0
+    assert torch.linalg.matrix_norm(perturbation, ord=2).item() == 100.0
+
+    derivation = derive_for(
+        prenorm_mlp_stack(Mono.of(depth=-1)),
+        ADAM,
+        init_independent_of=("depth",),
+        init={"W_b": "zero"},
+    )
+    assert GROWN_MAP_COHERENT_READING in derivation.stated
+
+
 def test_grown_map_attainment_is_stated_only_for_nondegeneracy():
     stable = derive_for(prenorm_mlp_stack(Mono.of(depth="-1/2")), ADAM, Assumptions(desiderata=()),
                         init_independent_of=("depth",), init={"W_b": "zero"})
@@ -181,6 +198,7 @@ def test_prenorm_zero_init_grown_map_satisfies_inverse_depth_row(monkeypatch, al
     )
 
     assert derivation.issues == []
+    assert GROWN_MAP_COHERENT_READING in derivation.stated
     assert checked
     assert all((per_block + depth).le(stream) for depth, per_block, stream in checked)
 

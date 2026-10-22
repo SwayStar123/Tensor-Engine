@@ -82,6 +82,20 @@ def test_claims_registered():
     ]
 
 
+def test_forced_response_is_on_the_root_build_path():
+    root = (ROOT / "formal/TensorEngine.lean").read_text()
+    axioms = (ROOT / "formal/TensorEngine/Axioms/RuleBundles.lean").read_text()
+    proofs = (ROOT / "formal/TensorEngine/Proofs/RuleBundles.lean").read_text()
+    generated = (ROOT / "formal/TensorEngine/Generated/RuleBundles.lean").read_text()
+
+    assert "import TensorEngine.Axioms.RuleBundles" in root
+    assert "import TensorEngine.Proofs.RuleBundles" in axioms
+    assert "import TensorEngine.Generated.RuleBundles" in proofs
+    assert "import TensorEngine.Proofs.HDepth.ForcedResponse" in generated
+    assert "HDepth.forced_response_power_uniform" in proofs
+    assert "‖A L l - 1‖ ≤ K * (L : ℝ) ^ p" in generated
+
+
 # ----- attention: deterministic bounds on every draw -----------------------------------------------------------------
 
 def _random_attention(g, B, T, d, score_scale, common, corr):

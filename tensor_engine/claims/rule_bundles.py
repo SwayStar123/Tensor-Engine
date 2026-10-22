@@ -295,16 +295,17 @@ FORCED_RESPONSE_NEAR_IDENTITY = Claim(
 ∀ {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E]
     (A : ℕ → ℕ → E →L[ℝ] E) {K p : ℝ}, 0 ≤ K → p ≤ -1 →
     (∀ L, 1 ≤ L → ∀ l < L, ‖A L l - 1‖ ≤ K * (L : ℝ) ^ p) →
-    (∀ {L : ℕ}, 1 ≤ L → ∀ d u : ℕ → E,
+    ∃ C : ℝ, C = Real.sqrt 2 * Real.exp K ∧ ∀ {L : ℕ}, 1 ≤ L → ∀ d u : ℕ → E,
       (∀ l < L, u (l + 1) = A L l (u l) + d l) → ∀ {m : ℕ}, m ≤ L →
-        ‖u m‖ ≤ Real.sqrt 2 * Real.exp K * Real.sqrt (HDepth.forcingSq L (u 0) d)) ∧
-      HDepth.responseDepthGain p = 0
+        ‖u m‖ ≤ C * Real.sqrt (HDepth.forcingSq L (u 0) d)
 """,
     lean_scaling="""
 ∀ {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E]
     (A : ℕ → ℕ → E →L[ℝ] E) {K p : ℝ}, 0 ≤ K → p ≤ -1 →
     (∀ L, 1 ≤ L → ∀ l < L, ‖A L l - 1‖ ≤ K * (L : ℝ) ^ p) →
-    HDepth.responseDepthGain p = 0
+    ∃ C : ℝ, C = Real.sqrt 2 * Real.exp K ∧ ∀ {L : ℕ}, 1 ≤ L → ∀ d u : ℕ → E,
+      (∀ l < L, u (l + 1) = A L l (u l) + d l) → ∀ {m : ℕ}, m ≤ L →
+        ‖u m‖ ≤ C * Real.sqrt (HDepth.forcingSq L (u 0) d)
 """,
 )
 

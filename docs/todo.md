@@ -316,11 +316,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
           recursion at each L only;
         - external Theorem 4's new parts (general φ, learned gain Γ, explicit F_T / U_T; unverified source);
         - engine (P0.7.4 partial): initialization-map and grown-map routing, its differential protocol, and its
-          positivity inventory are implemented and regression-tested. A `PROP_GROWN` response is depth-uniform when
-          its per-block operator-norm exponent is at most -1. Open: prove the stated premise that the grown map's
-          operator norm on the stream's propagated directions is bounded by its aligned action scale.
-          Separately, establish the propagated-channel policy for general gradient histories beyond the finite
-          one-step check.
+          positivity inventory are implemented and regression-tested. Open: derive the stated full operator-norm
+          premise from the residual transform; an aligned action scale alone does not imply it. Separately, establish
+          the propagated-channel policy for general gradient histories beyond the finite one-step check.
           Attainment of the coherent grown-map sum, including momentum, decoupled decay, stale state, and later
           histories, remains a separate stated assumption.
           Validation: measure the cross-layer coherence of grown-map propagation on a small trained pretrained-block

@@ -175,11 +175,10 @@ GROWN_MAP_ATTAINMENT = Stated(
 
 GROWN_MAP_COHERENT_READING = Stated(
     "grown-map coherent reading",
-    "The grown map's operator norm on the stream's propagated directions is bounded by its aligned action scale. "
-    "For an aligned or low-rank update (rank at most the update's outer-product count), this is the aligned gain "
-    "in claims.ALIGNED_UPDATE_ACTION or claims.FLAT_UPDATE_ACTION. The engine checks that this relative per-block "
-    "scale is at most L^-1 before using the near-identity certificate; the separate PROP channel carries the "
-    "init-map action. "
+    "For every depth L and block l, the per-block grown map's full operator norm ||A_l^(L) - I|| is assumed to be "
+    "at most its engine-computed aligned action scale. This is stated, not derived from the action on a propagated "
+    "direction or from low rank. The engine checks that the stated scale has exponent at most -1 before using the "
+    "near-identity certificate; the separate PROP channel carries the init-map action. "
     "If it were incoherent across layers (stated, unproved), rules for writers acting on it could be looser "
     "(e.g. L^-1/2 instead of L^-1).",
 )

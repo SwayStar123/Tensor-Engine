@@ -7,8 +7,8 @@ says what the proofs are for.
 
 Goal: what the engine implements is what is formally verified. Mechanism (CLAUDE.md, "Reference
 material"):
-- [x] `forced_response_near_identity` proves and supplies the depth-uniform `PROP_GROWN` response when its per-block
-  operator-norm exponent is at most -1; the rule states the unproved operator-norm/action-scale premise explicitly.
+- [x] The generated forced-response claim applies `forced_response_near_identity` to prove a depth-uniform
+  `PROP_GROWN` bound, conditional on a stated full operator-norm bound relative to identity at exponent at most -1.
 - `tensor_engine/claims/` is the single source, one module per area (sums, linear, norm, attention,
   elementwise, updates, calculus, schedules, solver, composition, steps, gaussian, limits, programs, stability,
   nonsmooth, adam_limit, muon_limit, rates, rulecheck, positivity, act_lower, pairing, coefficients, dropout; round 4:

@@ -112,17 +112,18 @@ def forced_response_near_identity_identity : Prop :=
   ∀ {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E]
       (A : ℕ → ℕ → E →L[ℝ] E) {K p : ℝ}, 0 ≤ K → p ≤ -1 →
       (∀ L, 1 ≤ L → ∀ l < L, ‖A L l - 1‖ ≤ K * (L : ℝ) ^ p) →
-      (∀ {L : ℕ}, 1 ≤ L → ∀ d u : ℕ → E,
+      ∃ C : ℝ, C = Real.sqrt 2 * Real.exp K ∧ ∀ {L : ℕ}, 1 ≤ L → ∀ d u : ℕ → E,
         (∀ l < L, u (l + 1) = A L l (u l) + d l) → ∀ {m : ℕ}, m ≤ L →
-          ‖u m‖ ≤ Real.sqrt 2 * Real.exp K * Real.sqrt (HDepth.forcingSq L (u 0) d)) ∧
-        HDepth.responseDepthGain p = 0
+          ‖u m‖ ≤ C * Real.sqrt (HDepth.forcingSq L (u 0) d)
 
 /-- Exponent reading of `forced_response_near_identity_identity` (coefficients generated from the engine). -/
 def forced_response_near_identity_scaling : Prop :=
   ∀ {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E]
       (A : ℕ → ℕ → E →L[ℝ] E) {K p : ℝ}, 0 ≤ K → p ≤ -1 →
       (∀ L, 1 ≤ L → ∀ l < L, ‖A L l - 1‖ ≤ K * (L : ℝ) ^ p) →
-      HDepth.responseDepthGain p = 0
+      ∃ C : ℝ, C = Real.sqrt 2 * Real.exp K ∧ ∀ {L : ℕ}, 1 ≤ L → ∀ d u : ℕ → E,
+        (∀ l < L, u (l + 1) = A L l (u l) + d l) → ∀ {m : ℕ}, m ≤ L →
+          ‖u m‖ ≤ C * Real.sqrt (HDepth.forcingSq L (u 0) d)
 
 /-- A branch whose last op is a random matrix, b_i = (sum_c W_ic w_c) kf, with the entries of W in L^2 and mean zero and the matrix W INDEPENDENT of the pair (a, w) (`IndepFun` of W and the pair of vectors), a and w with L^2 entries: E cross(a, b) = 0 exactly, where cross(u, w) = (sum_i u_i w_i)/n. Taking a = the stream's start, an earlier block's branch, or an earlier block's change gives the orthogonality hypotheses of `ResidualReal` (forward identity claims.RESIDUAL_FORWARD, and the orthogonal depth-sum reading `residual_depth_sums`) whenever the later block's last matrix is independent of everything earlier. These are statements about INIT weights (or the hybrid base point where the changes are independent of them: the gradient-independence assumption); a trained block's matrix depends on later blocks' weights through the backward pass, so the independence fails and with it, in general, the orthogonality. Not covered: the independence of the matrix from the pair in a trained network.
     Used by: `ResidualClaims` (its orthogonality hypotheses: branch vs start, branch vs earlier branch, propagated change vs earlier change); claims.RESIDUAL_FORWARD's remark on branches ending in a random matrix. -/

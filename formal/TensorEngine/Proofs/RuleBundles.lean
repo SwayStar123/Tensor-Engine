@@ -57,7 +57,7 @@ theorem forced_response_near_identity_identity_holds : forced_response_near_iden
   fun A hK hp hA => HDepth.forced_response_power_uniform A hK hp hA
 
 theorem forced_response_near_identity_scaling_holds : forced_response_near_identity_scaling :=
-  fun A hK hp hA => (HDepth.forced_response_power_uniform A hK hp hA).2
+  fun A hK hp hA => HDepth.forced_response_power_uniform A hK hp hA
 
 theorem residual_branch_orthogonal_identity_holds : residual_branch_orthogonal_identity := by
   intro Ω _ _ n m a w W ha hw hW hind hmean kf
