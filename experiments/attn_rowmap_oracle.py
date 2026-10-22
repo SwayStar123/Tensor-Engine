@@ -3,7 +3,7 @@ dimensions, T steps): the Gram-Schmidt / Cholesky / Ż recursion of `Programs.Ge
 coefficient vectors of the Gaussian row (every G-var is linear in the row), with the program's forms
 (formal/TensorEngine/Proofs/AttentionLimit/{Tags,Forms,LinProg}.lean). It validates the Lean evaluation of the step-2
 score (`Programs.AttnNet.Step2L`, tests/test_claims_attention_limit.py::test_rowmap_oracle_*): the moments it returns are
-the limit moments `attnMomStar`, and the Gram of its G-vars is the table `Chain.Tbl0/1/2` the Lean proofs establish.
+the limit moments `attnMomStar`, and the Gram of its G-vars is the executable `Chain.gramEntry` table the Lean proofs establish.
 
 Usage: python -m experiments.attn_rowmap_oracle ETA Y0 Y1."""
 import sys

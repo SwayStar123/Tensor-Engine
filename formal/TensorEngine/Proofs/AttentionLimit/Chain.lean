@@ -1,11 +1,4 @@
-/- The moment chain of the step-2 score of the attention limit, from the limit Gram table.
-
-   Setting: S = d = T = 2, orthonormal tokens (x = identity), squared loss dl p f = f − y p. `mm` is the vector of limit
-   moments `attnMomStar` by tag, `GT a b = E[Z_a Z_b]` the limit Gram table of the G-vars (`RE.Gt`). `mstar_eq_bil`
-   says every moment is the bilinear form (`RE.bil`) of its two linear forms against `GT`. The structure `Tbl` lists the
-   nine families of Gram entries the chain reads (the other entries of the table never occur: the forms of these moments
-   only involve the tags below); they are proved from the row map in `Gram.lean`. This file derives, tag by tag in the
-   order of the program, the limit moments of the first two blocks and the step-2 score. -/
+/- The moment chain for the step-2 attention limit, driven by an executable Gram table. -/
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.AttentionLimit.RowEval
 import TensorEngine.Proofs.AttentionLimit.Step2
@@ -38,31 +31,67 @@ abbrev mm : Tag 2 2 2 → ℝ := mstar (numbering 2 2 2) (sp2 η y)
 /-- The limit Gram table of the G-vars. -/
 abbrev GT : Tag 2 2 2 → Tag 2 2 2 → ℝ := RE.Gt (numbering 2 2 2) (sp2 η y)
 
-/-- Gram entries read by the moments of block 0 and the scores of step 1 (stage 0). -/
-structure Tbl0 : Prop where
-  emb : ∀ c c', GT η y (Tag.emb c) (Tag.emb c') = if c = c' then 1 else 0
-  rd : GT η y Tag.rd Tag.rd = 1
-  qq : ∀ p p', GT η y (Tag.fq p) (Tag.fq p') = if p = p' then 1 else 0
-  kk : ∀ p p', GT η y (Tag.fk p) (Tag.fk p') = if p = p' then 1 else 0
-  vv : ∀ p p', GT η y (Tag.fv p) (Tag.fv p') = if p = p' then 1 else 0
-  qk : ∀ p q, GT η y (Tag.fq p) (Tag.fk q) = 0
-  rf0 : ∀ p, GT η y Tag.rd (Tag.fo 0 p) = 0
-  b0v : ∀ p q, GT η y (Tag.bo 0 p) (Tag.fv q) = 0
+inductive GramQuery where
+  | emb (c c' : Fin 2)
+  | rd
+  | qq (p p' : Fin 2)
+  | kk (p p' : Fin 2)
+  | vv (p p' : Fin 2)
+  | qk (p q : Fin 2)
+  | rf0 (p : Fin 2)
+  | b0v (p q : Fin 2)
+  | rf1 (p : Fin 2)
+  | f0f1 (p' p : Fin 2)
+  | b1v (p q : Fin 2)
+  | b1b0 (p p' : Fin 2)
+  deriving DecidableEq, Repr
 
-/-- `Step2.P` is the causal uniform window, `Step2.M p p' = Σ_q P_pq P_p'q`; c_p = dl_p(m(fm 0 p)) is the loss derivative
-    at step 0 and dl_1p = dl_p(m(fm 1 p)) the loss derivative at step 1 (both read off `mm`). Entries of the first
-    forward uses of the second block. -/
-structure Tbl1 : Prop where
-  rf1 : ∀ p, GT η y Tag.rd (Tag.fo 1 p)
-    = -η * ∑ p', Step2.M p p' * dlY y p' (mm η y (Tag.fm 0 p'))
-  f0f1 : ∀ p' p, GT η y (Tag.fo 0 p') (Tag.fo 1 p) = Step2.M p' p
+def pEntry {R : Type} [Field R] (p q : Fin 2) : R :=
+  if q.val <= p.val then 1 / (p.val + 1) else 0
 
-/-- Entries of the transposed uses of the second block. -/
-structure Tbl2 : Prop where
-  b1v : ∀ p q, GT η y (Tag.bo 1 p) (Tag.fv q)
-    = -η * dlY y p (mm η y (Tag.fm 1 p)) * ∑ p', dlY y p' (mm η y (Tag.fm 0 p')) * Step2.P p' q
-  b1b0 : ∀ p p', GT η y (Tag.bo 1 p) (Tag.bo 0 p')
-    = dlY y p' (mm η y (Tag.fm 0 p')) * dlY y p (mm η y (Tag.fm 1 p))
+def mEntry {R : Type} [Field R] (p p' : Fin 2) : R := ∑ q, pEntry p q * pEntry p' q
+
+def f1Entry {R : Type} [Field R] (eta : R) (target : Fin 2 -> R) (p : Fin 2) : R :=
+  -3 * eta * ∑ q, (-target q) * mEntry q p
+
+lemma pEntry_eq_P (p q : Fin 2) : pEntry p q = Step2.P p q := by
+  fin_cases p <;> fin_cases q <;> norm_num [pEntry, Step2.P]
+
+lemma mEntry_eq_M (p p' : Fin 2) : mEntry p p' = Step2.M p p' := by
+  simp only [mEntry, pEntry_eq_P]
+  rfl
+
+lemma f1Entry_eq_f1 (p : Fin 2) : f1Entry η y p = Step2.f1 η y p := by
+  simp only [f1Entry, mEntry_eq_M]
+  simp [Step2.f1, Step2.c0]
+
+/-- The executable table of Gram entries used by the step-2 chain. -/
+def gramEntry {R : Type} [Field R] (eta : R) (target : Fin 2 -> R) : GramQuery -> R
+  | .emb c c' | .qq c c' | .kk c c' | .vv c c' => if c = c' then 1 else 0
+  | .rd => 1
+  | .qk _ _ | .rf0 _ | .b0v _ _ => 0
+  | .rf1 p => -eta * ∑ p', mEntry p p' * (-target p')
+  | .f0f1 p' p => mEntry p' p
+  | .b1v p q => -eta * (f1Entry eta target p - target p)
+      * ∑ p', (-target p') * pEntry p' q
+  | .b1b0 p p' => (-target p') * (f1Entry eta target p - target p)
+
+def queryTags : GramQuery -> Tag 2 2 2 × Tag 2 2 2
+  | .emb c c' => (.emb c, .emb c')
+  | .rd => (.rd, .rd)
+  | .qq p p' => (.fq p, .fq p')
+  | .kk p p' => (.fk p, .fk p')
+  | .vv p p' => (.fv p, .fv p')
+  | .qk p q => (.fq p, .fk q)
+  | .rf0 p => (.rd, .fo 0 p)
+  | .b0v p q => (.bo 0 p, .fv q)
+  | .rf1 p => (.rd, .fo 1 p)
+  | .f0f1 p' p => (.fo 0 p', .fo 1 p)
+  | .b1v p q => (.bo 1 p, .fv q)
+  | .b1b0 p p' => (.bo 1 p, .bo 0 p')
+
+/-- The limit Gram agrees with the executable table on every entry read by the chain. -/
+def GramTable : Prop := ∀ e, GT η y (queryTags e).1 (queryTags e).2 = gramEntry η y e
 
 variable {η y}
 
@@ -163,77 +192,104 @@ lemma sd2_K (m : Tag 2 2 2 → ℝ) (p : Fin 2) :
 
 /-! ### The chain -/
 
-variable (h0 : Tbl0 η y)
-include h0
+variable (h : GramTable η y)
+include h
 
-lemma vb0 (p q : Fin 2) : GT η y (Tag.fv q) (Tag.bo 0 p) = 0 := (GT_symm _ _).trans (h0.b0v p q)
-lemma rf0' (p : Fin 2) : GT η y (Tag.fo 0 p) Tag.rd = 0 := (GT_symm _ _).trans (h0.rf0 p)
-lemma kq (p q : Fin 2) : GT η y (Tag.fk q) (Tag.fq p) = 0 := (GT_symm _ _).trans (h0.qk p q)
+lemma gt_emb (c c' : Fin 2) : GT η y (Tag.emb c) (Tag.emb c') = if c = c' then 1 else 0 := by
+  simpa [GramTable, queryTags, gramEntry] using h (.emb c c')
+lemma gt_rd : GT η y Tag.rd Tag.rd = 1 := by simpa [GramTable, queryTags, gramEntry] using h .rd
+lemma gt_qq (p p' : Fin 2) : GT η y (Tag.fq p) (Tag.fq p') = if p = p' then 1 else 0 := by
+  simpa [GramTable, queryTags, gramEntry] using h (.qq p p')
+lemma gt_kk (p p' : Fin 2) : GT η y (Tag.fk p) (Tag.fk p') = if p = p' then 1 else 0 := by
+  simpa [GramTable, queryTags, gramEntry] using h (.kk p p')
+lemma gt_vv (p p' : Fin 2) : GT η y (Tag.fv p) (Tag.fv p') = if p = p' then 1 else 0 := by
+  simpa [GramTable, queryTags, gramEntry] using h (.vv p p')
+lemma gt_qk (p q : Fin 2) : GT η y (Tag.fq p) (Tag.fk q) = 0 := by
+  simpa [GramTable, queryTags, gramEntry] using h (.qk p q)
+lemma gt_rf0 (p : Fin 2) : GT η y Tag.rd (Tag.fo 0 p) = 0 := by
+  simpa [GramTable, queryTags, gramEntry] using h (.rf0 p)
+lemma gt_b0v (p q : Fin 2) : GT η y (Tag.bo 0 p) (Tag.fv q) = 0 := by
+  simpa [GramTable, queryTags, gramEntry] using h (.b0v p q)
+lemma gt_rf1 (p : Fin 2) : GT η y Tag.rd (Tag.fo 1 p) = -η * ∑ p', mEntry p p' * (-y p') := by
+  simpa [GramTable, queryTags, gramEntry] using h (.rf1 p)
+lemma gt_f0f1 (p' p : Fin 2) : GT η y (Tag.fo 0 p') (Tag.fo 1 p) = mEntry p' p := by
+  simpa [GramTable, queryTags, gramEntry] using h (.f0f1 p' p)
+lemma gt_b1v (p q : Fin 2) : GT η y (Tag.bo 1 p) (Tag.fv q) =
+    -η * Step2.c1 η y p * ∑ p', Step2.c0 y p' * pEntry p' q := by
+  simpa [GramTable, queryTags, gramEntry, f1Entry_eq_f1, Step2.c0, Step2.c1] using h (.b1v p q)
+lemma gt_b1b0 (p p' : Fin 2) : GT η y (Tag.bo 1 p) (Tag.bo 0 p') =
+    Step2.c0 y p' * Step2.c1 η y p := by
+  simpa [GramTable, queryTags, gramEntry, f1Entry_eq_f1, Step2.c0, Step2.c1] using h (.b1b0 p p')
+
+lemma vb0 (p q : Fin 2) : GT η y (Tag.fv q) (Tag.bo 0 p) = 0 := (GT_symm _ _).trans (gt_b0v h p q)
+lemma rf0' (p : Fin 2) : GT η y (Tag.fo 0 p) Tag.rd = 0 := (GT_symm _ _).trans (gt_rf0 h p)
+lemma kq (p q : Fin 2) : GT η y (Tag.fk q) (Tag.fq p) = 0 := (GT_symm _ _).trans (gt_qk h p q)
 
 theorem mm_gh (p q : Fin 2) : mm η y (Tag.gh p q) = if p = q then 1 else 0 := by
   rw [mm_eq_bil, pa_gh, pb_gh]
-  simp only [hF, RE.bil_sum_left, RE.bil_sum_right, RE.bil_smul_left, RE.bil_smul_right, B_bs, h0.emb]
+  simp only [hF, RE.bil_sum_left, RE.bil_sum_right, RE.bil_smul_left, RE.bil_smul_right, B_bs, gt_emb h]
   fin_cases p <;> fin_cases q <;> simp [xI]
 
 theorem mm_sc0 (p q : Fin 2) : mm η y (Tag.sc 0 p q) = 0 := by
   rw [mm_eq_bil, pa_sc, pb_sc, sd0_Q, sd0_K, B_bs]
-  exact h0.qk p q
+  exact gt_qk h p q
 
 theorem mm_fm0 (p : Fin 2) : mm η y (Tag.fm 0 p) = 0 := by
   rw [mm_eq_bil, pa_fm, pb_fm, sd0_v, sd0_Y, B_bs]
-  exact h0.rf0 p
+  exact gt_rf0 h p
 
 lemma c0_eq (p : Fin 2) : dlY y p (mm η y (Tag.fm 0 p)) = Step2.c0 y p := by
-  rw [mm_fm0 h0]
+  rw [mm_fm0 h]
   simp [Step2.c0]
 
 theorem mm_dp0 (p q : Fin 2) : mm η y (Tag.dp 0 p q) = 0 := by
   rw [mm_eq_bil, pa_dp, pb_dp, sd0_gA, sd0_V, B_bs]
-  exact h0.b0v p q
+  exact gt_b0v h p q
 
 lemma dS0 (p q : Fin 2) : dSF (mm η y) 0 p q = 0 := by
-  simp [dSF, mm_dp0 h0]
+  simp [dSF, mm_dp0 h]
 
 lemma Q1 (p : Fin 2) : (sdF η (dlY y) (mm η y) 1).Q p = bs (Tag.fq p) := by
   rw [sd1_Q]
-  simp only [sd0_gQ, dS0 h0, zero_smul, Finset.sum_const_zero, smul_zero, sub_zero]
+  simp only [sd0_gQ, dS0 h, zero_smul, Finset.sum_const_zero, smul_zero, sub_zero]
 
 lemma K1 (p : Fin 2) : (sdF η (dlY y) (mm η y) 1).K p = bs (Tag.fk p) := by
   rw [sd1_K]
-  simp only [sd0_gK, dS0 h0, zero_smul, Finset.sum_const_zero, smul_zero, sub_zero]
+  simp only [sd0_gK, dS0 h, zero_smul, Finset.sum_const_zero, smul_zero, sub_zero]
 
 theorem mm_sc1 (p q : Fin 2) : mm η y (Tag.sc 1 p q) = 0 := by
-  rw [mm_eq_bil, pa_sc, pb_sc, Q1 h0, K1 h0, B_bs]
-  exact h0.qk p q
+  rw [mm_eq_bil, pa_sc, pb_sc, Q1 h, K1 h, B_bs]
+  exact gt_qk h p q
 
-lemma pw0 (p q : Fin 2) : pw (mm η y) 0 p q = Step2.P p q := pw_eq_P _ 0 (mm_sc0 h0) p q
-lemma pw1 (p q : Fin 2) : pw (mm η y) 1 p q = Step2.P p q := pw_eq_P _ 1 (mm_sc1 h0) p q
+lemma pw0 (p q : Fin 2) : pw (mm η y) 0 p q = Step2.P p q := pw_eq_P _ 0 (mm_sc0 h) p q
+lemma pw1 (p q : Fin 2) : pw (mm η y) 1 p q = Step2.P p q := pw_eq_P _ 1 (mm_sc1 h) p q
 
 theorem mm_aa10 (p' p : Fin 2) : mm η y (Tag.aa 1 0 p' p) = Step2.M p' p := by
   rw [mm_eq_bil, pa_aa10, pb_aa10, sd0_A, sd1_A]
-  simp only [sd1_V, sd0_gV, mm_gh h0, pw0 h0, pw1 h0, sum_delta]
+  simp only [sd1_V, sd0_gV, mm_gh h, pw0 h, pw1 h, sum_delta]
   bsimp
-  simp only [h0.vv, vb0 h0, Step2.M, Fin.sum_univ_two]
+  simp only [gt_vv h, vb0 h, Step2.M, Fin.sum_univ_two]
   simp
   ring
 
-variable (h1 : Tbl1 η y)
-include h1
 
 lemma rf1' (p : Fin 2) : GT η y Tag.rd (Tag.fo 1 p) = -η * ∑ p', Step2.M p' p * Step2.c0 y p' := by
-  rw [h1.rf1]
+  rw [gt_rf1 h]
+  simp only [mEntry_eq_M]
   congr 1
-  exact Finset.sum_congr rfl fun p' _ => by rw [M_comm p p', c0_eq h0]
+  exact Finset.sum_congr rfl fun p' _ => by
+    rw [M_comm p p']
+    rfl
 
 theorem mm_fm1 (p : Fin 2) : mm η y (Tag.fm 1 p) = Step2.f1 η y p := by
   rw [mm_eq_bil, pa_fm, pb_fm, sd1_v, sd1_Y]
-  simp only [sd0_Y, sd0_gy, c0_eq h0, mm_aa10 h0]
+  simp only [sd0_Y, sd0_gy, c0_eq h, mm_aa10 h]
   bsimp
-  simp only [h0.rd, rf1' h0 h1 p, h1.f0f1, rf0' h0, Step2.f1, Fin.sum_univ_two]
+  simp only [gt_rd h, rf1' h p, gt_f0f1 h, mEntry_eq_M, rf0' h, Step2.f1, Fin.sum_univ_two]
   ring
 
 lemma c1_eq (p : Fin 2) : dlY y p (mm η y (Tag.fm 1 p)) = Step2.c1 η y p := by
-  rw [mm_fm1 h0 h1]
+  rw [mm_fm1 h]
   rfl
 
 theorem mm_yy10 (p' p : Fin 2) :
@@ -241,41 +297,39 @@ theorem mm_yy10 (p' p : Fin 2) :
   rw [mm_eq_bil, pa_yy10, pb_yy10, sd0_gy, sd1_gy, sd1_v]
   simp only [sd0_Y]
   bsimp
-  simp [h0.rd, h0.rf0]
+  simp [gt_rd h, gt_rf0 h]
   ring
 
-variable (h2 : Tbl2 η y)
-include h2
 
 theorem mm_dp1 (p q : Fin 2) : mm η y (Tag.dp 1 p q) = Step2.dP1 η y p q := by
   rw [mm_eq_bil, pa_dp, pb_dp, sd1_gA, sd1_V]
-  simp only [sd0_A, sd0_gV, mm_gh h0, mm_yy10 h0 h1, c0_eq h0, c1_eq h0 h1, pw0 h0, sum_delta]
+  simp only [sd0_A, sd0_gV, mm_gh h, mm_yy10 h, c0_eq h, c1_eq h, pw0 h, sum_delta]
   bsimp
-  simp only [h2.b1v, h2.b1b0, h0.vv, vb0 h0, c0_eq h0, c1_eq h0 h1]
+  simp only [gt_b1v h, gt_b1b0 h, gt_vv h, vb0 h, pEntry_eq_P]
   simp only [Fin.sum_univ_two, Step2.dP1, Step2.g]
   fin_cases q <;> simp <;> ring
 
 lemma dS1_eq (p q : Fin 2) : dSF (mm η y) 1 p q = Step2.dS1 η y p q := by
-  simp only [dSF, pw1 h0, mm_dp1 h0 h1 h2]
+  simp only [dSF, pw1 h, mm_dp1 h]
   rfl
 
 lemma Q2 (p : Fin 2) :
     (sdF η (dlY y) (mm η y) 2).Q p = bs (Tag.fq p) - η • ∑ q, Step2.dS1 η y p q • bs (Tag.fk q) := by
   rw [sd2_Q]
-  simp only [mm_gh h0, sd0_gQ, sd1_gQ, dS0 h0, dS1_eq h0 h1 h2, K1 h0, zero_smul, Finset.sum_const_zero,
+  simp only [mm_gh h, sd0_gQ, sd1_gQ, dS0 h, dS1_eq h, K1 h, zero_smul, Finset.sum_const_zero,
     smul_zero, zero_add, sum_delta]
 
 lemma K2 (q : Fin 2) :
     (sdF η (dlY y) (mm η y) 2).K q = bs (Tag.fk q) - η • ∑ p, Step2.dS1 η y p q • bs (Tag.fq p) := by
   rw [sd2_K]
-  simp only [mm_gh h0, sd0_gK, sd1_gK, dS0 h0, dS1_eq h0 h1 h2, Q1 h0, zero_smul, Finset.sum_const_zero,
+  simp only [mm_gh h, sd0_gK, sd1_gK, dS0 h, dS1_eq h, Q1 h, zero_smul, Finset.sum_const_zero,
     smul_zero, zero_add, sum_delta]
 
 /-- **The step-2 score of the limit** is the closed form of `Step2`. -/
 theorem mm_sc2 (p q : Fin 2) : mm η y (Tag.sc 2 p q) = Step2.score2 η y p q := by
-  rw [mm_eq_bil, pa_sc, pb_sc, Q2 h0 h1 h2, K2 h0 h1 h2]
+  rw [mm_eq_bil, pa_sc, pb_sc, Q2 h, K2 h]
   bsimp
-  simp only [h0.qk, h0.qq, h0.kk, kq h0]
+  simp only [gt_qk h, gt_qq h, gt_kk h, kq h]
   fin_cases p <;> fin_cases q <;> simp [Step2.score2] <;> ring
 
 end TensorEngine.Programs.AttnNet.Ch

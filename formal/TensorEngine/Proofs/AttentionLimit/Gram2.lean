@@ -1,5 +1,5 @@
 /- The limit Gram table of the attention program in the step-2 setting (S = d = T = 2, orthonormal tokens, squared loss):
-   the G-vars of the first blocks as explicit linear forms in the Gaussian coordinates, and the entries `Ch.Tbl0/1/2`. -/
+   the G-vars of the first blocks as explicit linear forms in the Gaussian coordinates, and the Gram entries required by the step-2 evaluator. -/
 import Mathlib.Analysis.Real.Sqrt
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
@@ -26,6 +26,28 @@ local notation "ZZ" => Gm.ZA Ch.xI η (Ch.dlY y)
 local notation "XX" => RE.Xc (N := numbering 2 2 2)
 local notation "GamN" => Gm.GamA Ch.xI η (Ch.dlY y)
 local notation "LLN" => Gm.LA Ch.xI η (Ch.dlY y)
+
+private structure Stage0Facts : Prop where
+  emb : ∀ c c', Ch.GT η y (Tag.emb c) (Tag.emb c') = if c = c' then 1 else 0
+  rd : Ch.GT η y Tag.rd Tag.rd = 1
+  qq : ∀ p p', Ch.GT η y (Tag.fq p) (Tag.fq p') = if p = p' then 1 else 0
+  kk : ∀ p p', Ch.GT η y (Tag.fk p) (Tag.fk p') = if p = p' then 1 else 0
+  vv : ∀ p p', Ch.GT η y (Tag.fv p) (Tag.fv p') = if p = p' then 1 else 0
+  qk : ∀ p q, Ch.GT η y (Tag.fq p) (Tag.fk q) = 0
+  rf0 : ∀ p, Ch.GT η y Tag.rd (Tag.fo 0 p) = 0
+  b0v : ∀ p q, Ch.GT η y (Tag.bo 0 p) (Tag.fv q) = 0
+
+private structure Stage1Facts : Prop where
+  rf1 : ∀ p, Ch.GT η y Tag.rd (Tag.fo 1 p)
+    = -η * ∑ p', Step2.M p p' * Ch.dlY y p' (Ch.mm η y (Tag.fm 0 p'))
+  f0f1 : ∀ p' p, Ch.GT η y (Tag.fo 0 p') (Tag.fo 1 p) = Step2.M p' p
+
+private structure Stage2Facts : Prop where
+  b1v : ∀ p q, Ch.GT η y (Tag.bo 1 p) (Tag.fv q)
+    = -η * Ch.dlY y p (Ch.mm η y (Tag.fm 1 p))
+      * ∑ p', Ch.dlY y p' (Ch.mm η y (Tag.fm 0 p')) * Step2.P p' q
+  b1b0 : ∀ p p', Ch.GT η y (Tag.bo 1 p) (Tag.bo 0 p')
+    = Ch.dlY y p' (Ch.mm η y (Tag.fm 0 p')) * Ch.dlY y p (Ch.mm η y (Tag.fm 1 p))
 
 /-! ### Placeholders -/
 
@@ -319,7 +341,7 @@ lemma Gt_bo0_fv (p q : Fin 2) : Ch.GT η y (Tag.bo 0 p : Tag 2 2 2) (Tag.fv q) =
   simp [Pi.single_apply]
 
 /-- **The stage-0 Gram table.** -/
-theorem tbl0 : Ch.Tbl0 η y where
+theorem stage0Facts : Stage0Facts η y where
   emb := Gt_emb η y
   rd := Gt_rd η y
   qq := fun p p' => by
@@ -335,6 +357,61 @@ theorem tbl0 : Ch.Tbl0 η y where
   rf0 := Gt_rd_fo0 η y
   b0v := Gt_bo0_fv η y
 
+private lemma mm_fm0_tbl (h : Stage0Facts η y) (p : Fin 2) : Ch.mm η y (Tag.fm 0 p) = 0 := by
+  rw [Ch.mm_eq_bil, Ch.pa_fm, Ch.pb_fm, sd0_v, sd0_Y, Ch.B_bs]
+  exact h.rf0 p
+
+private lemma mm_sc1_tbl (h : Stage0Facts η y) (p q : Fin 2) : Ch.mm η y (Tag.sc 1 p q) = 0 := by
+  have mm_dp0 : ∀ p q, Ch.mm η y (Tag.dp 0 p q) = 0 := fun p q => by
+    rw [Ch.mm_eq_bil, Ch.pa_dp, Ch.pb_dp, sd0_gA, sd0_V, Ch.B_bs]
+    exact h.b0v p q
+  have dS0 : ∀ p q, dSF (Ch.mm η y) 0 p q = 0 := fun p q => by
+    simp [dSF, mm_dp0]
+  have Q1 : ∀ p, (sdF η (Ch.dlY y) (Ch.mm η y) 1).Q p = bs (Tag.fq p) := fun p => by
+    rw [sd1_Q]
+    simp only [sd0_gQ, dS0, zero_smul, Finset.sum_const_zero, smul_zero, sub_zero]
+  have K1 : ∀ p, (sdF η (Ch.dlY y) (Ch.mm η y) 1).K p = bs (Tag.fk p) := fun p => by
+    rw [sd1_K]
+    simp only [sd0_gK, dS0, zero_smul, Finset.sum_const_zero, smul_zero, sub_zero]
+  rw [Ch.mm_eq_bil, Ch.pa_sc, Ch.pb_sc, Q1, K1, Ch.B_bs]
+  exact h.qk p q
+
+private lemma mm_gh_tbl (h : Stage0Facts η y) (p q : Fin 2) :
+    Ch.mm η y (Tag.gh p q) = if p = q then 1 else 0 := by
+  rw [Ch.mm_eq_bil, Ch.pa_gh, Ch.pb_gh]
+  simp only [hF, RE.bil_sum_left, RE.bil_sum_right, RE.bil_smul_left, RE.bil_smul_right, Ch.B_bs, h.emb]
+  fin_cases p <;> fin_cases q <;> simp [Ch.xI]
+
+private lemma mm_fm1_tbl (h0 : Stage0Facts η y) (h1 : Stage1Facts η y) (p : Fin 2) :
+    Ch.mm η y (Tag.fm 1 p) = Step2.f1 η y p := by
+  have mm_sc0 : ∀ p q, Ch.mm η y (Tag.sc 0 p q) = 0 := fun p q => by
+    rw [Ch.mm_eq_bil, Ch.pa_sc, Ch.pb_sc, sd0_Q, sd0_K, Ch.B_bs]
+    exact h0.qk p q
+  have pw0 : ∀ p q, pw (Ch.mm η y) 0 p q = Step2.P p q := Ch.pw_eq_P _ 0 mm_sc0
+  have pw1 : ∀ p q, pw (Ch.mm η y) 1 p q = Step2.P p q :=
+    Ch.pw_eq_P _ 1 (mm_sc1_tbl η y h0)
+  have aa10 : ∀ p' p, Ch.mm η y (Tag.aa 1 0 p' p) = Step2.M p' p := fun p' p => by
+    rw [Ch.mm_eq_bil, Ch.pa_aa10, Ch.pb_aa10, sd0_A, sd1_A]
+    simp only [sd1_V, sd0_gV, mm_gh_tbl η y h0, pw0, pw1, Ch.sum_delta]
+    simp only [RE.bil_add_left, RE.bil_add_right, RE.bil_sub_left, RE.bil_sub_right,
+      RE.bil_smul_left, RE.bil_smul_right, RE.bil_sum_left, RE.bil_sum_right,
+      RE.bil_zero_left, RE.bil_zero_right, Ch.B_bs]
+    simp only [h0.vv, Ch.GT_symm, h0.b0v, Step2.M, Fin.sum_univ_two]
+    simp
+    ring
+  rw [Ch.mm_eq_bil, Ch.pa_fm, Ch.pb_fm, sd1_v, sd1_Y]
+  simp only [sd0_Y, sd0_gy, mm_fm0_tbl η y h0, aa10]
+  simp only [RE.bil_add_left, RE.bil_add_right, RE.bil_sub_left, RE.bil_sub_right,
+    RE.bil_smul_left, RE.bil_smul_right, RE.bil_sum_left, RE.bil_sum_right,
+    RE.bil_zero_left, RE.bil_zero_right, Ch.B_bs]
+  have rf0' : ∀ p, Ch.GT η y (Tag.fo 0 p) Tag.rd = 0 := fun p =>
+    (Ch.GT_symm _ _).trans (h0.rf0 p)
+  simp only [h0.rd, h1.rf1, h1.f0f1, rf0', mm_fm0_tbl η y h0, Step2.f1,
+    Step2.c0, Fin.sum_univ_two]
+  simp [Ch.dlY]
+  rw [Ch.M_comm p 0, Ch.M_comm p 1]
+  ring
+
 /-! ### The loss derivative at step 0 and the explicit transposed uses of block 0 -/
 
 /-- c_p = dl_p(m(fm 0 p)), the loss derivative at step 0. -/
@@ -342,7 +419,7 @@ def cc (p : Fin 2) : ℝ := Ch.dlY y p (Ch.mm η y (Tag.fm 0 p : Tag 2 2 2))
 
 lemma cc_eq (p : Fin 2) : cc η y p = - y p := by
   unfold cc
-  rw [Ch.mm_fm0 (tbl0 η y) p]
+  rw [mm_fm0_tbl η y (stage0Facts η y) p]
   simp [Ch.dlY]
 
 lemma Gam_bo0 (p p' : Fin 2) : GamN (Tag.bo 0 p : Tag 2 2 2) (Tag.bo 0 p' : Tag 2 2 2) = cc η y p * cc η y p' := by
@@ -447,16 +524,16 @@ lemma inp_fo1 (p : Fin 2) :
     (attnSpec Ch.xI η (Ch.dlY y)).inp (Tag.fo 1 p : Tag 2 2 2) (mstar (numbering 2 2 2) (attnSpec Ch.xI η (Ch.dlY y)))
       = (∑ q, Step2.P p q • bs (Tag.fv q : Tag 2 2 2))
         - η • ∑ p'', Step2.M p p'' • bs (Tag.bo 0 p'' : Tag 2 2 2) := by
-  have h0 := tbl0 η y
+  have h0 := stage0Facts η y
   show (sdF η (Ch.dlY y) _ 1).A p = _
   rw [sd1_A]
   have hp1 : ∀ q, pw (mstar (numbering 2 2 2) (attnSpec Ch.xI η (Ch.dlY y))) 1 p q = Step2.P p q :=
-    fun q => Ch.pw_eq_P _ 1 (fun p q => Ch.mm_sc1 h0 p q) p q
+    fun q => Ch.pw_eq_P _ 1 (fun p q => mm_sc1_tbl η y h0 p q) p q
   have hp0 : ∀ p' q, pw (mstar (numbering 2 2 2) (attnSpec Ch.xI η (Ch.dlY y))) 0 p' q = Step2.P p' q :=
     fun p' q => Ch.pw_eq_P _ 0 (fun p q => mstar_sc0 η y p q) p' q
   simp only [hp1, sd1_V, sd0_gV, hp0]
   have hgh : ∀ p' q : Fin 2, mstar (numbering 2 2 2) (attnSpec Ch.xI η (Ch.dlY y)) (Tag.gh p' q : Tag 2 2 2)
-      = if p' = q then 1 else 0 := fun p' q => Ch.mm_gh h0 p' q
+      = if p' = q then 1 else 0 := fun p' q => mm_gh_tbl η y h0 p' q
   simp only [hgh]
   ext c
   simp [bs, Pi.single_apply, Fin.sum_univ_two, Step2.M, Finset.sum_apply]
@@ -651,7 +728,7 @@ lemma Z_fo1_ev (hc : cc η y 0 ≠ 0) (p : Fin 2) :
     ev_single, ev_single]
 
 /-- **The stage-1 Gram entries of the forward uses.** -/
-theorem tbl1 (hc : cc η y 0 ≠ 0) : Ch.Tbl1 η y where
+theorem stage1Facts (hc : cc η y 0 ≠ 0) : Stage1Facts η y where
   rf1 := fun p => by
     obtain ⟨u, v, h⟩ := Z_fo1_ev η y hc p
     have h0 : ∀ ζ, ZZ (Tag.rd : Tag 2 2 2) ζ = ev (Pi.single Tag.rd 1) ζ := fun ζ => by
@@ -872,7 +949,7 @@ lemma Z_bo1_ev (hc : cc η y 0 ≠ 0) (p : Fin 2) :
     ev_single, ev_single, ev_single, ev_single, ev_single, ev_single]
 
 /-- **The stage-2 Gram entries of the transposed uses.** -/
-theorem tbl2 (hc : cc η y 0 ≠ 0) : Ch.Tbl2 η y where
+theorem stage2Facts (hc : cc η y 0 ≠ 0) : Stage2Facts η y where
   b1v := fun p q => by
     obtain ⟨u, v, w, h⟩ := Z_bo1_ev η y hc p
     have h1 : ∀ ζ, ZZ (Tag.fv q : Tag 2 2 2) ζ = ev (Pi.single (Tag.fv q) 1) ζ := fun ζ => by
@@ -892,6 +969,39 @@ theorem tbl2 (hc : cc η y 0 ≠ 0) : Ch.Tbl2 η y where
     show dd1 η y p * sg0 η y * (cc η y p' * sg0 η y) = cc η y p' * dd1 η y p
     have e : dd1 η y p * sg0 η y * (cc η y p' * sg0 η y) = cc η y p' * dd1 η y p * (sg0 η y * sg0 η y) := by ring
     rw [e, h2, mul_one]
+
+/-- The executed table equals the corresponding entries of the limit Gram. -/
+theorem gramEntry_sound (eta : Real) (target : Fin 2 -> Real) (h : target 0 ≠ 0) (e : Ch.GramQuery) :
+    Ch.GT eta target (Ch.queryTags e).1 (Ch.queryTags e).2 = Ch.gramEntry eta target e := by
+  have hc : cc eta target 0 ≠ 0 := by simpa [cc_eq] using neg_ne_zero.mpr h
+  have h0 := stage0Facts eta target
+  have h1 := stage1Facts eta target hc
+  have h2 := stage2Facts eta target hc
+  have hp : ∀ p q, Ch.pEntry p q = Step2.P p q := by
+    intro p q
+    fin_cases p <;> fin_cases q <;> norm_num [Ch.pEntry, Step2.P]
+  have hm : ∀ p p', Ch.mEntry p p' = Step2.M p p' := by
+    intro p p'
+    simp only [Ch.mEntry, hp]
+    rfl
+  have hf : ∀ p, Ch.f1Entry eta target p = Step2.f1 eta target p := by
+    intro p
+    simp only [Ch.f1Entry, hm]
+    simp [Step2.f1, Step2.c0]
+  cases e <;> simp only [Ch.queryTags, Ch.gramEntry]
+  · exact h0.emb _ _
+  · exact h0.rd
+  · exact h0.qq _ _
+  · exact h0.kk _ _
+  · exact h0.vv _ _
+  · exact h0.qk _ _
+  · exact h0.rf0 _
+  · exact h0.b0v _ _
+  · simpa [hm, mm_fm0_tbl eta target h0] using h1.rf1 _
+  · simpa [hm] using h1.f0f1 _ _
+  · simpa [hp, hf, mm_fm0_tbl eta target h0, mm_fm1_tbl eta target h0 h1] using h2.b1v _ _
+  · simpa [hf, mm_fm0_tbl eta target h0, mm_fm1_tbl eta target h0 h1] using h2.b1b0 _ _
+
 
 end TensorEngine.Programs.AttnNet.Gm2
 

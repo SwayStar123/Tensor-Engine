@@ -301,10 +301,9 @@ ATTENTION_STEP2_LIMIT = Claim(
                "sum_s L_ks dir_s); (b) tag-level bookkeeping of the instruction numbering (`Pos`: sums over earlier positions of a "
                "class are finite sums over named tags); (c) the Cholesky entries of the inputs' Gram (including the zero pivot of "
                "the second transposed use of W_O, whose inputs are proportional) and the Gram of the inputs (`Gram`, `Gram2`). The "
-               "families of Gram entries the moments read (`Chain.Tbl0/1/2`: <emb, emb>, <rd, fo_0>, <bo_0, fv>, <rd, fo_1p> = "
+               "families of Gram entries the moments read (`Chain.gramEntry`: <emb, emb>, <rd, fo_0>, <bo_0, fv>, <rd, fo_1p> = "
                "-eta (M c)_p, <fo_0p', fo_1p> = M_p'p, <bo_1p, fv_q> = -eta dl_1p (c P)_q, <bo_1p, bo_0p'> = c_p' dl_1p) are proved, "
-               "and are exposed by the executable `GramEval.gramEntry`; `gramEntry_sound` proves each evaluated result equals "
-               "the limit Gram entry, with concrete rational instances reducible by `decide +kernel`. `Chain` derives the moments "
+               "and `gramEntry_sound` equates the evaluator used by `Chain` with `Ch.GT`. `Chain` derives the moments "
                "in program order. The entries were also checked numerically against an exact "
                "implementation of the row map (to 1e-15). Limits of the statement: it is a statement about the limit in "
                "probability (no finite-width rate: the measured bias of the mean executed score is about 3.1/n at eta = 1, "
@@ -314,6 +313,9 @@ ATTENTION_STEP2_LIMIT = Claim(
     terms=(),
     lean_identity="""
 ∀ (η : ℝ) (y : Fin 2 → ℝ), y 0 ≠ 0 →
+  (∀ e : Programs.AttnNet.Ch.GramQuery,
+    Programs.AttnNet.Ch.GT η y (Programs.AttnNet.Ch.queryTags e).1 (Programs.AttnNet.Ch.queryTags e).2
+      = Programs.AttnNet.Ch.gramEntry η y e) ∧
   (∀ p q : Fin 2, Programs.AttnNet.attnMomStar 2 Programs.AttnNet.Ch.xI η (Programs.AttnNet.Ch.dlY y)
       ((Programs.AttnNet.numbering 2 2 2).idx (Programs.AttnNet.Tag.sc 2 p q))
       = Programs.AttnNet.Step2.score2 η y p q) ∧

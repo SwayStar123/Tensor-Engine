@@ -42,7 +42,8 @@ from tensor_engine.calculus import Elementwise
 
 from tensor_engine import SGD, Mono, derive_for, parameterize, torch_ops
 from tensor_engine.claims import (ATTENTION_ADAM_FIRST_STEP, ATTENTION_BACKWARD_IS_GRADIENT, ATTENTION_INIT_UNIFORM,
-                                  ATTENTION_LIMIT, ATTENTION_STEP2_CLOSED_FORM, ATTENTION_T_STEPS_EXECUTED,
+                                  ATTENTION_LIMIT, ATTENTION_STEP2_CLOSED_FORM, ATTENTION_STEP2_LIMIT,
+                                  ATTENTION_T_STEPS_EXECUTED,
                                   ATTENTION_T_STEPS_LIMIT)
 from tensor_engine.graph import Graph
 
@@ -647,6 +648,16 @@ def test_adam_first_step_algebra():
     for eps in (0.0, 1e-3, 1.0):
         u = Elementwise().execute(gt.clone(), {}, 1, (b1, b2), eps)
         assert torch.allclose(u, gt / (gt.abs() + eps), rtol=1e-10, atol=1e-14)
+
+
+def test_step2_limit_claim_states_executable_gram_contract():
+    identity = " ".join(ATTENTION_STEP2_LIMIT.lean_identity.split())
+    contract = (
+        "∀ e : Programs.AttnNet.Ch.GramQuery, Programs.AttnNet.Ch.GT η y "
+        "(Programs.AttnNet.Ch.queryTags e).1 (Programs.AttnNet.Ch.queryTags e).2 "
+        "= Programs.AttnNet.Ch.gramEntry η y e"
+    )
+    assert contract in identity
 
 
 def test_adam_first_step_regimes():
