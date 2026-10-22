@@ -16,6 +16,7 @@ import TensorEngine.Proofs.Blocks.TrainExec
 import TensorEngine.Proofs.Blocks.TrainWit2
 import TensorEngine.Proofs.Blocks.TrainAllExec
 import TensorEngine.Proofs.Blocks.TrainGrad
+import TensorEngine.Proofs.Blocks.TrainAllSteps
 import TensorEngine.Proofs.Blocks.RandOut
 import TensorEngine.Proofs.Blocks.GqaG
 import TensorEngine.Proofs.Blocks.MoeShared
@@ -230,6 +231,14 @@ def block_train_grad_identity : Prop :=
     HasDerivAt (fun t => Blocks.lossA τ ys (W.line D t)) (Blocks.gradDotA τ ys W D) 0) ∧
   (∀ (S dh m : ℕ) (τ : ℝ) (ys : Fin S → ℝ) (x : Fin S → Fin (m * dh) → ℝ) (W D : Blocks.TW (m * dh)),
     HasDerivAt (fun t => Blocks.lossE τ ys x (W.line D t)) (Blocks.gradDotE τ ys x W D) 0)
+
+/-- For the executed all-trained attention network of `block_train_all_one`, define `Blocks.aRunAll` by repeatedly applying the existing `Blocks.aStep` (stream embeddings, readout, W_Q, W_K, W_V and W_O are updated at every transition). At every finite time t, every width and every weight value, the backward quantities used by the next transition pair with every direction D as the directional derivative at the CURRENT trained weights: `Blocks.aRunAll_step_grad`. This is an exact finite-width execution theorem, not a width-limit theorem. In particular it does not solve the T >= 2 limit: a finite-pivot rank-stability lemma for the moment-dependent inputs, and a nondegenerate all-trained step-2 witness, remain required.
+    Used by: the exact executable foundation for an all-trained finite-horizon block limit: every transition of the repeated run is the gradient step proved by `block_train_grad`, including step 1 to step 2. -/
+def block_train_all_steps_grad_identity : Prop :=
+  ∀ {S dh m : ℕ} (τ η : ℝ) (ys : Fin S → ℝ) (t : ℕ) (W D : Blocks.TWA S (m * dh)),
+    HasDerivAt
+      (fun s => Blocks.lossA τ ys ((Blocks.aRunAll τ η ys t W).line D s))
+      (Blocks.gradDotA τ ys (Blocks.aRunAll τ η ys t W) D) 0
 
 /-- Nondegeneracy witness of the training dynamics (`Blocks.trainWit`, the layout of `trainSpec` with DETERMINISTIC orthogonal inputs x_p(c) = √dh [c = p] to Q, K, V, so the stream Gram is exactly the identity, and the constant readout r = 1 into W_O^T; S ≤ dh; the unused stream vectors are fed by dh x dh matrices on the basis input so every matrix has input block size dh). All 4 S + 1 block rows are EXACTLY iid N(0, 1) across the m heads and the coordinates at every width (`Blocks.twRows_law`), so the master theorem's limit is the Gaussian expectation over one head's row (`Blocks.twit_blockLimit`). (0) The limit output of the first forward pass is f*_p = 0 at every position (`Blocks.twMom1_f0`): it is the Gaussian integral of (1/dh) Σ_c u_c o_p,c, odd under u ↦ −u (the readout adjoint W_Oᵀ r is its own row), and negating a block of coordinates preserves the standard Gaussian (`Blocks.integral_odd_zero`); so the limit loss gradient is −y*_p, computed, not assumed. (1) For (v¹_(S−1)(0) − v⁰_(S−1)(0))², the squared one-step change of the last position's value vector, the head average converges in probability to `Blocks.twLimit`, STRICTLY POSITIVE whenever η ≠ 0 and y*_(S−1) ≠ 0 (probe row u = e_0: (η y*/S)²). (2) Attention itself learns: for (w¹ − w⁰)², the squared one-step change of the attention weight of the last query on key 0 (`Blocks.twAttnStat`), the head average converges to `Blocks.twAttnLimit`, STRICTLY POSITIVE whenever η ≠ 0, τ ≠ 0, y*_(S−1) ≠ 0 and S ≥ 2: at the probe row (queries 0, k_0 = v_0 = u = e_0, `Blocks.twVA`) the keys do not move, the last query moves by η τ y* (S−1)/S² in channel 0, so the score of key 0 moves by δ = η τ² y* (S−1)/S² ≠ 0 and the weight e^δ/(e^δ + S − 1) ≠ 1/S (`Blocks.twAttnStat_at`); the statistic is continuous, integrable and nonnegative. Scope: one step on the deterministic-stream witness (the random stream of `trainSpec` has the same limit at init, `block_random_stream`, but the trained witness is stated for the deterministic stream).
     Used by: validation (tests/test_claims_blocks.py::test_training_limit_numeric_and_nondegenerate, test_training_witness_attention_moves): the trained limit of `block_train_limit` is nondegenerate at fixed head_dim: after ONE SGD step the value matrices AND the attention weights have moved by Theta(1) (contrast the head_dim = n regime, `heads_first_step_attention`: the scores are still 0 there). -/

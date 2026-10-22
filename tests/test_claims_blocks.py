@@ -75,7 +75,7 @@ from tensor_engine.claims import (BLOCK_ATTENTION_BACKWARD, BLOCK_ATTENTION_HEAD
                                   BLOCK_ZDOT_STEIN, TRANSPOSE_REUSE_ACTION, BLOCK_MASTER_PIECEWISE, BLOCK_SINGLE_USE,
                                   BLOCK_TOPK_GATES, BLOCK_MOE_TOPK, BLOCK_MOE_TOPK_WITNESS, BLOCK_MOE_SHARED_ROUTER,
                                   BLOCK_MOE_EXPERT_WITNESS, BLOCK_MASTER_STAT_PIECEWISE, BLOCK_MOE_TRAIN_STEP,
-                                  BLOCK_MOE_TRAIN_EXEC, BLOCK_MOE_TRAIN_GRAD)
+                                  BLOCK_MOE_TRAIN_EXEC, BLOCK_MOE_TRAIN_GRAD, BLOCK_TRAIN_ALL_STEPS_GRAD)
 from tensor_engine.claims import blocks as blocks_area
 from tensor_engine.tp.gaussian import GaussianMatrix
 
@@ -83,7 +83,7 @@ torch.set_num_threads(1)
 D = torch.float64
 ALL = (BLOCK_EMBEDDING_EXACT, BLOCK_RESAMPLE_LAW, BLOCK_MASTER_THEOREM, BLOCK_MOMENTS, BLOCK_MASTER_FREE,
        BLOCK_SQUARE_CASE, BLOCK_ZDOT_RATIO, BLOCK_ATTENTION_HEADS, BLOCK_MOE_EXPERTS, BLOCK_ATTENTION_WITNESS,
-       BLOCK_MQA, BLOCK_ATTENTION_BACKWARD, BLOCK_ZDOT_STEIN, BLOCK_TRAIN_EXEC, BLOCK_TRAIN_LIMIT, BLOCK_TRAIN_ALL_ONE, BLOCK_TRAIN_GRAD, BLOCK_TRAIN_WITNESS,
+       BLOCK_MQA, BLOCK_ATTENTION_BACKWARD, BLOCK_ZDOT_STEIN, BLOCK_TRAIN_EXEC, BLOCK_TRAIN_LIMIT, BLOCK_TRAIN_ALL_ONE, BLOCK_TRAIN_GRAD, BLOCK_TRAIN_ALL_STEPS_GRAD, BLOCK_TRAIN_WITNESS,
        BLOCK_MOE_GROUP, BLOCK_MOE_NORM, BLOCK_CLASS_ZDOT, BLOCK_CLASS_ZDOT_EXPANSION, BLOCK_GQA_WITNESS, BLOCK_GQA_GROUPS, BLOCK_MQA_KEY_GROUPS, BLOCK_RANDOM_STREAM,
        BLOCK_RANDOM_STREAM_GENERAL, BLOCK_RANDOM_KERNEL, BLOCK_RANDOM_OUT, BLOCK_MASTER_PIECEWISE, BLOCK_SINGLE_USE,
        BLOCK_TOPK_GATES, BLOCK_MOE_TOPK, BLOCK_MOE_TOPK_WITNESS, BLOCK_MOE_SHARED_ROUTER, BLOCK_MOE_EXPERT_WITNESS,
@@ -109,6 +109,8 @@ def test_claims_present_and_honest():
     assert "not proved" in BLOCK_MOE_TOPK_WITNESS.statement            # the exact value k/N is numerical only
     assert "one step only" in BLOCK_MOE_TRAIN_STEP.statement and "selection held fixed" in BLOCK_MOE_TRAIN_STEP.statement
     assert "almost every initialisation" in BLOCK_MOE_TRAIN_GRAD.statement
+    assert "step-2 witness" in BLOCK_TRAIN_ALL_STEPS_GRAD.statement
+    assert "not a width-limit theorem" in BLOCK_TRAIN_ALL_STEPS_GRAD.statement
 
 
 # ---------------------------------------------------------------------------------------------------------------------

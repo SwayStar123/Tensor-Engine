@@ -225,9 +225,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       Open:
       1. T >= 2 steps with a trained stream / readout: needs rank stability of the training program (W_Q applied to a vector
          nonlinear in the moments), or a hypercontractive L^p (p > 2) bound for (1/m) sum |(W delta)_i|^p with delta
-         W-measurable, or equicontinuity in the moments of the frozen-program averages. Also several layers, Adam, GQA / MQA
-         training, S -> infinity as a block program, a Lean nondegeneracy witness for the all-trained step, a trained witness on
-         the random stream;
+         W-measurable, or equicontinuity in the moments of the frozen-program averages. The exact arbitrary-horizon executed
+         recursion and gradient identity are done (`aRunAll_step_grad`); missing is the finite-T block unrolling and its
+         finite-pivot rank lemma, plus a nondegenerate all-trained step-2 witness. Also several layers, Adam, GQA / MQA training,
+         S -> infinity as a block program, and a trained witness on the random stream;
       2. MoE: T >= 2 steps, a trained stream / readout, Adam, sigmoid / unnormalised gates in training, a Lean witness for the
          trained statistics, top-k over a GROWING number of experts with a capacity fraction (the threshold is an empirical
          quantile: needs its convergence, then `block_master_stat_piecewise` applies), the exact selection frequency k/N

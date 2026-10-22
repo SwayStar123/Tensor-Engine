@@ -25,6 +25,7 @@ LEAN_IMPORTS = ("Mathlib.Probability.Distributions.Gaussian.Multivariate", "Tens
                 "TensorEngine.Proofs.Blocks.MqaG", "TensorEngine.Proofs.Blocks.RandStream",
                 "TensorEngine.Proofs.Blocks.TrainExec", "TensorEngine.Proofs.Blocks.TrainWit2",
                 "TensorEngine.Proofs.Blocks.TrainAllExec", "TensorEngine.Proofs.Blocks.TrainGrad",
+                "TensorEngine.Proofs.Blocks.TrainAllSteps",
                 "TensorEngine.Proofs.Blocks.RandOut", "TensorEngine.Proofs.Blocks.GqaG",
                 "TensorEngine.Proofs.Blocks.MoeShared", "TensorEngine.Proofs.Blocks.MoeWit",
                 "TensorEngine.Proofs.Blocks.StatPw", "TensorEngine.Proofs.Blocks.MoeTrainAE")
@@ -639,6 +640,27 @@ BLOCK_TRAIN_GRAD = Claim(
   HasDerivAt (fun t => Blocks.lossA τ ys (W.line D t)) (Blocks.gradDotA τ ys W D) 0) ∧
 (∀ (S dh m : ℕ) (τ : ℝ) (ys : Fin S → ℝ) (x : Fin S → Fin (m * dh) → ℝ) (W D : Blocks.TW (m * dh)),
   HasDerivAt (fun t => Blocks.lossE τ ys x (W.line D t)) (Blocks.gradDotE τ ys x W D) 0)
+""",
+)
+
+BLOCK_TRAIN_ALL_STEPS_GRAD = Claim(
+    name="block_train_all_steps_grad",
+    used_by=("the exact executable foundation for an all-trained finite-horizon block limit: every transition of the "
+             "repeated run is the gradient step proved by `block_train_grad`, including step 1 to step 2"),
+    statement=("For the executed all-trained attention network of `block_train_all_one`, define `Blocks.aRunAll` by "
+               "repeatedly applying the existing `Blocks.aStep` (stream embeddings, readout, W_Q, W_K, W_V and W_O "
+               "are updated at every transition). At every finite time t, every width and every weight value, the "
+               "backward quantities used by the next transition pair with every direction D as the directional "
+               "derivative at the CURRENT trained weights: `Blocks.aRunAll_step_grad`. This is an exact finite-width "
+               "execution theorem, not a width-limit theorem. In particular it does not solve the T >= 2 limit: a "
+               "finite-pivot rank-stability lemma for the moment-dependent inputs, and a nondegenerate all-trained "
+               "step-2 witness, remain required."),
+    terms=(),
+    lean_identity="""
+∀ {S dh m : ℕ} (τ η : ℝ) (ys : Fin S → ℝ) (t : ℕ) (W D : Blocks.TWA S (m * dh)),
+  HasDerivAt
+    (fun s => Blocks.lossA τ ys ((Blocks.aRunAll τ η ys t W).line D s))
+    (Blocks.gradDotA τ ys (Blocks.aRunAll τ η ys t W) D) 0
 """,
 )
 
@@ -1422,7 +1444,7 @@ BLOCK_MOE_TRAIN_GRAD = Claim(
 CLAIMS: tuple[Claim, ...] = (BLOCK_EMBEDDING_EXACT, BLOCK_RESAMPLE_LAW, BLOCK_MASTER_THEOREM, BLOCK_MOMENTS,
                              BLOCK_MASTER_FREE, BLOCK_SQUARE_CASE, BLOCK_ZDOT_RATIO, BLOCK_ATTENTION_HEADS,
                              BLOCK_MOE_EXPERTS, BLOCK_ATTENTION_WITNESS, BLOCK_MQA,
-                             BLOCK_ATTENTION_BACKWARD, BLOCK_ZDOT_STEIN, BLOCK_TRAIN_EXEC, BLOCK_TRAIN_LIMIT, BLOCK_TRAIN_ALL_ONE, BLOCK_TRAIN_GRAD, BLOCK_TRAIN_WITNESS,
+                             BLOCK_ATTENTION_BACKWARD, BLOCK_ZDOT_STEIN, BLOCK_TRAIN_EXEC, BLOCK_TRAIN_LIMIT, BLOCK_TRAIN_ALL_ONE, BLOCK_TRAIN_GRAD, BLOCK_TRAIN_ALL_STEPS_GRAD, BLOCK_TRAIN_WITNESS,
                              BLOCK_MOE_GROUP, BLOCK_MOE_NORM, BLOCK_CLASS_ZDOT, BLOCK_CLASS_ZDOT_EXPANSION, BLOCK_GQA_WITNESS, BLOCK_GQA_GROUPS, BLOCK_MQA_KEY_GROUPS, BLOCK_RANDOM_STREAM,
                              BLOCK_RANDOM_STREAM_GENERAL, BLOCK_RANDOM_KERNEL, BLOCK_RANDOM_OUT,
                              BLOCK_MASTER_PIECEWISE, BLOCK_SINGLE_USE, BLOCK_TOPK_GATES, BLOCK_MOE_TOPK,

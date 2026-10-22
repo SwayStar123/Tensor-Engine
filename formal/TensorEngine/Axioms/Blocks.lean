@@ -23,6 +23,7 @@ namespace TensorEngine
 #print axioms block_train_limit_identity_holds
 #print axioms block_train_all_one_identity_holds
 #print axioms block_train_grad_identity_holds
+#print axioms block_train_all_steps_grad_identity_holds
 #print axioms block_train_witness_identity_holds
 #print axioms block_moe_group_softmax_identity_holds
 #print axioms block_moe_normalised_gate_identity_holds
