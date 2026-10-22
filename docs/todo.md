@@ -153,7 +153,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      - zero means the limit still resolves statistically. Exact now (findings 2026-10-14 "A normaliser's radial
        identity makes weighted reads of its input exact"): a weighted sum's (mix, gain) weights against a normaliser of
        its output, with every radial-VJP combination retained in `WINDOW` for fixed-output norms. Epsilon radial terms
-       are retained regardless of their diagnostic crossover. Open: growing L2's width-dependent true-sum epsilon;
+       are retained exactly at their exponent order, with per-slice leading-monomial crossovers reported only as
+       diagnostics. Open: growing L2's width-dependent true-sum epsilon;
        graph-input and Stein zeros need a symbolic dependency DAG (and Gaussian integration by parts for Stein);
        deviation and broadcast moments need copy covariance; Sinkhorn projection cancellation needs symbolic projected
        cotangents; smooth-map VJPs need polynomial-cost Taylor-mode propagation beyond degree eight;
@@ -164,18 +165,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        gates' onset from update 2, and retires `DISTINCT_STREAMS`;
      - certified null test remains open: tape conditioning can couple particle rows and the carried global parity proves
        neither row independence nor conditional sign symmetry, while a first-order Edgeworth bound is invalid at V = 8;
-     - run the frontier replicas at P >= 64, V >= 8 and two or more training steps; Muon damping that wins only beyond
-       `updates.REACH` (r = 1e6) is still dropped with a note: treat it exactly, as Adam's and norm eps now are; a TP check of Muon's rank
-       structure against `Structure.FLAT` (class D is a documented convention); `offset` with a table has no limit;
-
-     - frontier replicas: P positions add columns, so fill saturates at V = 8 already for P = 8 (findings 2026-10-14
-       'Frontier TP runs saturate the fill; replica table stale'); give the limit an explicit norm-eps rule (a
-       crossover like `updates.REACH`) instead of `smooth`'s homogeneity tolerance (findings 2026-10-14 'K3's step-0 TP
-       rows are a fixed norm eps; ...'); K3's 14 first-step Adam-eps rows are the retained-lower-order damping item;
-       export `Derivation.assumed` in `rules_data` (a schema bump, with the frozen `execution_rules.json`);
-       re-measure the DeepSeek replicas; Muon damping that wins only beyond `updates.REACH` (r = 1e6) is still dropped
-       with a note: treat it exactly, as Adam's eps now is; a TP check of Muon's rank structure against
-       `Structure.FLAT` (class D is a documented convention); `offset` with a table has no limit;
+     - run the frontier replicas at P >= 64, V >= 8 and two or more training steps after deriving a fill-to-error bound;
+       re-measure the DeepSeek replicas; treat Muon damping exactly when it wins only beyond `updates.REACH`; check
+       Muon's rank structure against `Structure.FLAT` (class D is a documented convention); `offset` with a table has
+       no limit;
      - SGD sized by the largest gradient of the run is done (`ParamResult.grad_peak`, stated `SGD_PEAK`); open: the *tail*
        (a normalised scalar-times-vector read at the first position has E[1 / |o|^2] = infinity and the RMS of the delta
        rule's output gradient over n heads grows like n^1/2) is not an engine quantity; it matters for RMS-based comparisons
@@ -397,8 +390,6 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      - D6: `torch_optim.null_spread` and the claim `confinement_null_spread` (the formalization lead restates it);
      - G6: split `frontend` / `solve` / `calculus`;
      - UD3: the Lean clone families (Programs/Adam vs AdamBatch, PreNormLimit vs ResidualLimit, ...);
-     - LC1 leftovers: lemmas whose removal rebuilds hundreds of modules (`OpsReal.ropeAngle_eq`, Gelu / Cdf,
-       `Programs/{Chol, GS, Master, Degenerate/Chol, Stability/Basic, Transpose/ResampleT}`) and the wave-1 / T13 / T14 areas;
      - LC2: the remaining duplicates are small, and sharing them adds imports to widely imported files.
      (UD5, `frontend.multiplier` along depth axes, stays under "Open, mHC" below.)
    - Generality (UD10): loss as a registry primitive. `validate` and `torch_model` assume cross-entropy over one class
@@ -439,8 +430,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
 - **Dropout: open** (the primitive, the frontend tracing of `nn.Dropout` / `F.dropout` / drop-path / attention-probability
   dropout, the TP limit and the nondegeneracy rows are done, `docs/done.md`; the attention-probability rule is composed from
   `DROPOUT_NOISE`, the attend's sum over keys and the stated `SPREAD_ATTENTION`, not a rule of its own):
-  - fading (rare-event) dropout is rejected in the TP training limit: represent it correctly before enabling it (PR #4
-    review, 2026-10-06);
+  - fading per-example dropout with `e < -1/2` exceeds the TP series window; represent its typical-path correction
+    without silent pruning. Fading coordinate dropout also remains rejected pending its Poisson / LLN aggregate across
+    growing coordinate axes (`-1/2 <= e < 0` is done, `docs/done.md`);
   - A1 vs A2 at alpha = 1: harden the transfer sweep (finer grid around p*, lr retuned per depth, a task where a
     moderate p is optimal, a transformer); if A2 holds, decide whether the engine's default desideratum should
     be the stream's ratio.
@@ -550,9 +542,6 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     - per-source-group scales in a depth read (with a 1/L branch multiplier the embedding entry dominates);
     - a primitive-independent conformance case for tensors read by every block remains open; the existing numerical
       AttnRes coverage is owned by `depth_push`, so it does not provide that independent regression.
-  - **Open, calculus:**
-    - K3's per-head UnitRMS constant (block versus full-matrix maximum fan, a factor of 1.31 in K3) and a geometry
-      preset that applies it to per-head blocks via an assignment predicate on `Param.group_dims`;
   - **Open, all new primitives:**
     - Tensor Programs limits: done (T12, every registered primitive has one; `tests/test_tp_primitives.py`);
     - Lean rule-model constructors and the rulecheck differential for the new kinds;
@@ -762,10 +751,14 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       final-loss-optimal decay under horizon rescaling is unproved (findings 2026-10-10). Justify that bridge or keep
       it as an explicit extra assumption; run arm D and merge arm N with the P2.16 wd-transfer sweep. External,
       unverified (`adam_clock_rule.md`, 2026-10-16 section): in its power-law quadratic model a constant horizon is optimal only at spectral matching and −0.527 is not a joint optimum.
-    - **SDE limit for transforms that normalise after the momentum filter.** Complete-tap moments and conditional clock
-      algebra are proved. Open: derive the nonlinear response and integrated-covariance exponents; prove the functional
-      diffusion for kappa < 1 and integrated-OU endpoint for kappa = 1, including the nonlinear homogenisation corrector;
-      then consume stated response data in the engine (the implemented rules still assume fixed beta).
+    - **SDE limit for transforms that normalise after the momentum filter.** Gaussian scalar sign has the exact local
+      susceptibility and integrated-covariance scaling, yielding the weak-force response exponent only for
+      $0\leq\kappa<1$. Open first: for coordinatewise $m/\sqrt{v+\epsilon}$ under Gaussian innovations, prove a
+      denominator concentration bound uniform on the response/covariance time scale and state its required $\beta_2$
+      versus $\beta_1$ regime. Then derive its susceptibility and covariance-kernel limits; settle the executed Muon
+      polynomial under a spectral condition (or give a degenerating-spectrum counterexample); prove the diffusion for
+      $\kappa<1$, integrated-OU endpoint for $\kappa=1$, and homogenisation corrector; and consume validated response
+      declarations in the joint lr / beta engine rule with an executed-path regression.
 
 12. **Test runtime follow-up.** Reduce the uncached rulecheck corpus build and witness replay further, then re-measure
     Windows `pytest -n 4` (no caching of mutable objects). Lean incremental cost is structural (parked 2026-10-13, branch
