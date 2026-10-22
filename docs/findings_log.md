@@ -3,6 +3,20 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-22 — Post-filter batch discrepancy is the predicted finite-horizon transient
+
+For the width-16 pure-noise fixture, exact unrolling of the zero-state Nesterov filter and coupled-decay recurrence,
+with Muon's documented Gaussian Newton--Schulz response-map approximation, predicts tail-energy ratios 0.684 for
+batch 4 to 16 and 1.091 for 512 to 2,048 tokens. The former explains the old 0.680 observation: equality to one is
+not the finite-horizon prediction. Three independent 12-pair seed sets measured batch ratios 0.680, 0.683 and 0.683;
+duration ratios were 1.054, 1.055 and 1.086 at 4x tokens and 1.033, 1.055 and 1.080 at 16x tokens.
+
+Before those new seed blocks, 80 complete independent 12-pair same-condition experiments fixed an absolute-log-effect
+margin of 0.065, rounded above the empirical 99th-percentile order statistic 0.064445. Three held-out null blocks do
+not fire, while both old-beta controls and the fixed-beta batch transient fire. Thus the batch discrepancy is not
+sampling noise and agrees with the finite-horizon rule; the duration shortfall and lack of monotone convergence remain
+unexplained because the response map is an approximation and the long-horizon estimates still have finite precision.
+
 ## 2026-10-16 — mHC Sinkhorn reads are unknown under the copy-deviation rules
 
 With the mixing contracting the streams' deviation, the mixing-logit gate and bias carry no depth exponent, so the
