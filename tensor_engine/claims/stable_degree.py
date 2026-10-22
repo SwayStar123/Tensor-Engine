@@ -301,7 +301,57 @@ ADAM_NET_AVG_DEGREE_FREE = Claim(
 """,
 )
 
+
+ADAM_LOSS_SCALAR_BOUND = Claim(
+    name="adam_loss_scalar_bound",
+    used_by=("TailUI products containing the executed Adam loss derivative"),
+    statement=(_DEFS + " Under `Reg c`, ideal-program rank stability, and `t ≤ T`, the executed loss derivative exceeds "
+               "some fixed threshold with probability tending to zero."),
+    terms=(),
+    lean_identity="""
+∀ (c : Programs.AdamMlp.Cfg) (T t : ℕ), Programs.AdamMlp.Reg c →
+  Programs.GenX.RankStableG (Programs.AdamMlp.aMat T) Programs.AdamMlp.aTr (fun _ => 1)
+    (Programs.AdamMlp.idealPhi c (Programs.AdamMlp.Fstar c T) (Programs.AdamMlp.Gstar c T))
+    (Programs.AdamMlp.idealPsi c (Programs.AdamMlp.Fstar c T) (Programs.AdamMlp.Gstar c T))
+    (Programs.AdamMlp.K T) → t ≤ T →
+  ∃ C : ℝ, 0 < C ∧ Filter.Tendsto
+    (fun n => Programs.matsLaw (Programs.AdamMlp.K T + 1) n
+      {Ws | C < |c.dl (Programs.GenX.netOut c.act (Programs.AdamMlp.run c (Programs.AdamMlp.init c T Ws) t).W
+        (Programs.AdamMlp.run c (Programs.AdamMlp.init c T Ws) t).U
+        (Programs.AdamMlp.run c (Programs.AdamMlp.init c T Ws) t).v Programs.AdamMlp.x0)|})
+    Filter.atTop (nhds 0)
+""",
+)
+
+TAILUI_ALGEBRA = Claim(
+    name="tailui_algebra",
+    used_by=("finite executed-row expansions whose random scalar coefficients have a deterministic uniform bound or "
+             "exceed one fixed threshold only with vanishing probability"),
+    statement=(_DEFS + " TailUI is preserved by uniformly bounded scalar multiplication, scalar multiplication "
+               "outside a fixed-threshold event of vanishing probability, and addition of arrays dominated by one "
+               "TailUI array."),
+    terms=(),
+    lean_identity="""
+(∀ {M k q : ℕ} (H : (n : ℕ) → (Programs.Idx M n → ℝ) → Fin n → Fin k → ℝ)
+    (a : (n : ℕ) → (Programs.Idx M n → ℝ) → ℝ) (C : ℝ), 0 < C →
+    (∀ n Ws, |a n Ws| ≤ C) → Programs.StableDeg.TailUI q H →
+      Programs.StableDeg.TailUI q (fun n Ws i s => a n Ws * H n Ws i s)) ∧
+(∀ {M k k' q : ℕ}
+    (A B : (n : ℕ) → (Programs.Idx M n → ℝ) → Fin n → Fin k → ℝ)
+    (H : (n : ℕ) → (Programs.Idx M n → ℝ) → Fin n → Fin k' → ℝ) (CA CB : ℝ),
+    0 ≤ CA → 0 ≤ CB →
+    (∀ n Ws i, ‖A n Ws i‖ ≤ CA * (1 + ‖H n Ws i‖)) →
+    (∀ n Ws i, ‖B n Ws i‖ ≤ CB * (1 + ‖H n Ws i‖)) → Programs.StableDeg.TailUI q H →
+      Programs.StableDeg.TailUI q (fun n Ws i s => A n Ws i s + B n Ws i s)) ∧
+(∀ {M k q : ℕ} (H : (n : ℕ) → (Programs.Idx M n → ℝ) → Fin n → Fin k → ℝ)
+    (a : (n : ℕ) → (Programs.Idx M n → ℝ) → ℝ) (C : ℝ), 0 < C →
+    Filter.Tendsto (fun n => Programs.matsLaw M n {Ws | C < |a n Ws|}) Filter.atTop (nhds 0) →
+    Programs.StableDeg.TailUI q H →
+      Programs.StableDeg.TailUI q (fun n Ws i s => a n Ws * H n Ws i s))
+""",
+)
+
 CLAIMS: tuple[Claim, ...] = (DEGREE_TRANSFER, DEGREE_UPGRADE, STABLE_MASTER_DEGREE, MLP_T_STEPS_DEGREE,
-                             ADAM_NET_AVG_DEGREE, ADAM_NET_AVG_DEGREE_FREE)
+                             ADAM_NET_AVG_DEGREE, ADAM_NET_AVG_DEGREE_FREE, ADAM_LOSS_SCALAR_BOUND, TAILUI_ALGEBRA)
 
 __all__ = claim_exports(globals())
