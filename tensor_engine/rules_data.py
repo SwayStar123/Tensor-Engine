@@ -17,7 +17,7 @@ from .sde import CertificateStatus, CorrectorStatus, TrainingScale, Undetermined
 from .errors import CertificateValidationError, DerivationError
 from .solve import Derivation, derive, resolve_assumptions
 
-SCHEMA_VERSION = 11
+SCHEMA_VERSION = 10
 COEFFICIENTS = ("init_std", "multiplier", "lr", "eps", "weight_decay",
                 "one_minus_beta1", "one_minus_beta2")
 
@@ -284,10 +284,6 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
             "shape": rule.shape,
             "plain_step": rule.plain_step,
             "rests_on": [{"name": item.name, "statement": item.statement} for item in rule.assumes],
-            "final_loss_qualifications": [
-                {"name": item.name, "statement": item.statement}
-                for item in rule.final_loss_qualifications
-            ],
             "diagnostics": {
                 "corrector_status": None if rule.corrector_status is None else rule.corrector_status.value,
                 "offset_certificate_status": (None if rule.offset_certificate_status is None else
@@ -395,10 +391,6 @@ def load_rules(data: Mapping) -> LoadedRules:
                 raise ValueError(f"{name}.{coefficient}: invalid status {status!r}")
             provenance[name][coefficient] = tuple(entry["depends_on"])
         assumes = tuple(Stated(item["name"], item["statement"]) for item in parameter["rests_on"])
-        final_loss_qualifications = tuple(
-            Stated(item["name"], item["statement"])
-            for item in parameter["final_loss_qualifications"]
-        )
         diagnostics = parameter["diagnostics"]
         corrector = diagnostics["corrector_status"]
         offset_certificate = diagnostics["offset_certificate_status"]
@@ -418,7 +410,6 @@ def load_rules(data: Mapping) -> LoadedRules:
         result[name] = Rule(name, parameter["shape"], values["multiplier"], values["init_std"], values["lr"],
                             values["eps"], values["weight_decay"], values["one_minus_beta1"],
                             values["one_minus_beta2"], assumes=assumes,
-                            final_loss_qualifications=final_loss_qualifications,
                             corrector_status=corrector,
                             offset_certificate_status=offset_certificate,
                             biased_drift=diagnostics["biased_drift"],

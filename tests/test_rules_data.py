@@ -13,7 +13,7 @@ from tensor_engine.assumptions import DEPTH_COHERENCE, Beta, Coherence, Gradient
 from tensor_engine.calculus import Chain, Elementwise, POST_FILTER_NORMALISATION_MEMORY
 from tensor_engine.param_geometry import is_matrix, is_vector
 from tensor_engine.rules_data import _ablations
-from tensor_engine.sde import DECAY_SPECTRAL_MATCHING, ISO_HORIZON, TrainingScale
+from tensor_engine.sde import ISO_HORIZON, TrainingScale
 from tensor_engine.solve import resolve_assumptions
 from tensor_engine.torch_bridge import param_groups
 
@@ -59,28 +59,6 @@ def test_training_assumptions_reach_rules_export():
                         base_sizes={"width": 32, "batch": 8, "tokens": 1024})
     loaded = load_rules(json.loads(json.dumps(data)))
     assert loaded.rules == rules
-
-
-def test_decay_spectral_matching_qualification_applies_only_to_determined_decay_rules():
-    derivation = derive_for(mlp(biases=False), ADAM)
-    training = TrainingScale.weak_force()
-    rules = parameterize(derivation, ADAM, training=training)
-    assert DECAY_SPECTRAL_MATCHING not in rules["W_h1"].assumes
-    assert rules["W_h1"].final_loss_qualifications == (DECAY_SPECTRAL_MATCHING,)
-    data = export_rules(derivation, rules, optimizer=ADAM, training=training,
-                        base_sizes={"width": 32, "batch": 8, "tokens": 1024})
-    exported = data["parameters"]["W_h1"]["final_loss_qualifications"]
-    assert {item["name"] for item in exported} >= {DECAY_SPECTRAL_MATCHING.name}
-
-    sphere_derivation = derive_for(mlp(biases=False), Sphere(ADAM))
-    sphere_rules = parameterize(sphere_derivation, Sphere(ADAM), training=training)
-    assert sphere_rules["W_h1"].weight_decay is None
-    assert sphere_rules["W_h1"].final_loss_qualifications == ()
-
-    undetermined = TrainingScale(epsilon_response="undetermined")
-    unresolved_rules = parameterize(derivation, ADAM, training=undetermined)
-    assert isinstance(unresolved_rules["W_h1"].weight_decay, Undetermined)
-    assert unresolved_rules["W_h1"].final_loss_qualifications == ()
 
 
 @pytest.mark.parametrize("optimizer,training,field,expected", [
@@ -179,7 +157,7 @@ def test_rules_json_round_trip_frontend_models(build, example, layouts):
     derivation = derive(traced.graph)
     rules = parameterize(derivation, ADAM)
     data = export_rules(derivation, rules, optimizer=ADAM, base_sizes=traced.bases)
-    assert data["schema_version"] == 11
+    assert data["schema_version"] == 10
     assert data["provenance"]["computed"] is False
     assert "derivation_rests_on" in data
     loaded = load_rules(json.loads(json.dumps(data)))

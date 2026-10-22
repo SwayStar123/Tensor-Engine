@@ -63,7 +63,24 @@ class Optimum:
     loss: float
     exposure: float
     start_spread: float
-    truncation_error: float
+    truncation_exposure_error: float
+    truncation_rate_error: float
+
+
+def _optimize_joint(kwargs, starts):
+    results = []
+    for start in starts:
+        result = minimize(
+            lambda parameters: final_loss(parameters, **kwargs), start,
+            method="L-BFGS-B", bounds=(LOGIT_RATE_BOUNDS, LOG_DECAY_BOUNDS),
+            options={"maxiter": 160, "ftol": 1e-11},
+        )
+        if not result.success:
+            raise RuntimeError(
+                f"optimisation failed at D={kwargs['steps']}: {result.message}"
+            )
+        results.append(result)
+    return results
 
 
 def stable_optimum(steps, target_power, *, finite_target=False,
@@ -75,24 +92,20 @@ def stable_optimum(steps, target_power, *, finite_target=False,
                   finite_target=finite_target, spectrum_power=spectrum_power,
                   initial_power=initial_power, noise_power=noise_power, modes=modes)
     starts = starts or ((-2, -8), (0, -3), (2, -3))
-    results = []
-    for start in starts:
-        result = minimize(
-            lambda parameters: final_loss(parameters, **kwargs), start,
-            method="L-BFGS-B", bounds=(LOGIT_RATE_BOUNDS, LOG_DECAY_BOUNDS),
-            options={"maxiter": 160, "ftol": 1e-11},
-        )
-        if not result.success:
-            raise RuntimeError(f"optimisation failed at D={steps}: {result.message}")
-        results.append(result)
+    results = _optimize_joint(kwargs, starts)
     best = min(results, key=lambda result: result.fun)
     eta, decay = _rates(best.x)
     exposures = np.array([_rates(result.x)[0] * _rates(result.x)[1] * steps
                           for result in results])
     spread = np.ptp(exposures) / max(abs(np.mean(exposures)), 1e-12)
     loss_spread = max(result.fun for result in results) / best.fun - 1
-    larger_loss = final_loss(best.x, **{**kwargs, "modes": 2 * modes})
-    truncation_error = abs(larger_loss - best.fun) / max(abs(larger_loss), 1e-12)
+    larger_results = _optimize_joint({**kwargs, "modes": 2 * modes}, starts)
+    larger_best = min(larger_results, key=lambda result: result.fun)
+    larger_eta, larger_decay = _rates(larger_best.x)
+    exposure = eta * decay * steps
+    larger_exposure = larger_eta * larger_decay * steps
+    truncation_exposure_error = abs(larger_exposure / exposure - 1)
+    truncation_rate_error = abs(larger_eta / eta - 1)
     if eta * (1 + decay) >= 2:
         raise AssertionError(f"unstable optimum at D={steps}")
     if np.any(np.isclose(best.x, (LOGIT_RATE_BOUNDS[0], LOG_DECAY_BOUNDS[0]), atol=2e-3)) or np.any(
@@ -103,9 +116,15 @@ def stable_optimum(steps, target_power, *, finite_target=False,
             f"multi-start optima disagree at D={steps}: exposure spread {spread:.3g}, "
             f"loss spread {loss_spread:.3g}"
         )
-    if truncation_error > 0.02:
-        raise AssertionError(f"mode truncation has not converged at D={steps}: {truncation_error:.3g}")
-    return Optimum(eta, decay, best.fun, eta * decay * steps, spread, truncation_error)
+    if truncation_exposure_error > 0.03 or truncation_rate_error > 0.03:
+        raise AssertionError(
+            f"mode truncation changed optimum at D={steps}: exposure "
+            f"{truncation_exposure_error:.3g}, rate {truncation_rate_error:.3g}"
+        )
+    return Optimum(
+        eta, decay, best.fun, exposure, spread,
+        truncation_exposure_error, truncation_rate_error,
+    )
 
 
 def joint_exposures(target_power, *, durations=(256, 512, 1024, 2048), **kwargs):
@@ -117,6 +136,7 @@ def fixed_eta_horizons(*, durations=(2048, 4096, 8192, 16384), eta=1.0,
                        modes=None):
     """Optimize decay at fixed eta, with boundary and truncation diagnostics."""
     horizons = []
+    truncation_errors = []
     for duration in durations:
         count = modes or max(128, int(4 * np.sqrt(duration)))
 
@@ -136,14 +156,25 @@ def fixed_eta_horizons(*, durations=(2048, 4096, 8192, 16384), eta=1.0,
             raise RuntimeError(f"fixed-eta optimisation failed at D={duration}: {optimum.message}")
         if min(optimum.x - LOG_DECAY_BOUNDS[0], LOG_DECAY_BOUNDS[1] - optimum.x) < 2e-3:
             raise AssertionError(f"fixed-eta optimum reached a boundary at D={duration}")
-        larger_loss = objective(optimum.x, 2 * count)
-        truncation_error = abs(larger_loss - optimum.fun) / max(abs(larger_loss), 1e-12)
+        larger_optimum = minimize_scalar(
+            lambda log_decay: objective(log_decay, 2 * count),
+            bounds=LOG_DECAY_BOUNDS, method="bounded", options={"xatol": 2e-5},
+        )
+        if not larger_optimum.success:
+            raise RuntimeError(
+                f"fixed-eta truncation optimisation failed at D={duration}: "
+                f"{larger_optimum.message}"
+            )
+        horizon = 1 / (eta * np.exp(optimum.x) * duration)
+        larger_horizon = 1 / (eta * np.exp(larger_optimum.x) * duration)
+        truncation_error = abs(larger_horizon / horizon - 1)
         if truncation_error > 0.02:
             raise AssertionError(
                 f"fixed-eta mode truncation has not converged at D={duration}: {truncation_error:.3g}"
             )
-        horizons.append(1 / (eta * np.exp(optimum.x) * duration))
-    return np.asarray(durations), np.array(horizons)
+        horizons.append(horizon)
+        truncation_errors.append(truncation_error)
+    return np.asarray(durations), np.array(horizons), np.array(truncation_errors)
 
 
 def slope(x, y):
@@ -154,7 +185,7 @@ def main():
     growing_d, growing_u, _ = joint_exposures(99, finite_target=True)
     matched_d, matched_u, _ = joint_exposures(4)
     shrinking_d, shrinking_u, _ = joint_exposures(3.5)
-    fixed_d, fixed_tau = fixed_eta_horizons()
+    fixed_d, fixed_tau, _ = fixed_eta_horizons()
     ratios = growing_u / np.log(growing_d)
     results = {
         "alpha < beta: final u/log(D)": ratios[-1],

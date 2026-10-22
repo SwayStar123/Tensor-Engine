@@ -8,7 +8,7 @@ from tensor_engine import (ADAM, LION, MUON, EngineOptimizer, Mono, NO_JOINT_DRI
 from tensor_engine.calculus import Chain, Elementwise, Identity, MemoryClass, Orthogonal, TransformRuleData
 from tensor_engine.exponents import ONE
 from tensor_engine.model_zoo.models import mlp
-from tensor_engine.sde import (DECAY_SPECTRAL_MATCHING, FORGETTING_CONDITION, HYBRID_LIMIT, ISO_HORIZON, Undetermined,
+from tensor_engine.sde import (FORGETTING_CONDITION, HYBRID_LIMIT, ISO_HORIZON, Undetermined,
                                momentum_filter_tau, schedule)
 from .references import POWER_LINES_ADAMW, engine_iso_horizon_adamw
 
@@ -37,10 +37,6 @@ def test_every_decay_schedule_states_the_iso_horizon_choice(transform):
     assert result.weight_decay is not None
     assert ISO_HORIZON in result.assumes
     assert "trajectory-matching choice" in ISO_HORIZON.statement
-    assert DECAY_SPECTRAL_MATCHING not in result.assumes
-    expected = () if isinstance(result.weight_decay, Undetermined) else (DECAY_SPECTRAL_MATCHING,)
-    assert result.final_loss_qualifications == expected
-    assert "alpha=beta" in DECAY_SPECTRAL_MATCHING.statement
 
 
 def test_power_lines_claim_is_separate_from_computed_engine_exponents():

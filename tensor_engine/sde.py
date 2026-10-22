@@ -28,12 +28,6 @@ ISO_HORIZON = Stated(
     "relaxation clocks and decay are fixed in normalised time. The constant decay horizon is a trajectory-matching "
     "choice; it is not by itself a claim of final-loss optimality.",
 )
-DECAY_SPECTRAL_MATCHING = Stated(
-    "spectral matching for final-loss-optimal decay",
-    "Interpreting the constant decay horizon as final-loss optimal assumes alpha=beta, where alpha is the "
-    "initial-error spectral exponent and beta=min(beta0, 2) is the target/bias exponent. This condition is an "
-    "external, unverified claim in the stated power-law quadratic model; trajectory matching does not require it.",
-)
 FIXED_MEMORY_RESPONSE = Stated(
     "fixed-memory stationary response",
     "At each scale the transform has a stationary averaged response and integrated covariance under its fixed memory recurrence.",
@@ -189,7 +183,6 @@ class ScheduleExponents:
     one_minus_beta1: Mono
     one_minus_beta2: Mono
     assumes: tuple[Stated, ...] = field(repr=False)
-    final_loss_qualifications: tuple[Stated, ...] = field(default=(), repr=False)
     response_source: str = "transform"
     corrector_status: CorrectorStatus = field(default=CorrectorStatus.NOT_CERTIFIED, repr=False)
     offset_certificate_status: CertificateStatus = field(default=CertificateStatus.UNCHECKED, repr=False)
@@ -372,8 +365,6 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale = Tr
     return ScheduleExponents(steps=steps, lr=lr, eps=eps, weight_decay=decay,
                              weight_decay_decoupled=decoupled, one_minus_beta1=beta1, one_minus_beta2=beta2,
                              assumes=tuple(assumptions),
-                             final_loss_qualifications=(() if isinstance(decay, Undetermined)
-                                                        else (DECAY_SPECTRAL_MATCHING,)),
                              response_source=response_source,
                              corrector_status=scale.corrector_status,
                              offset_certificate_status=offset_certificate_status, biased_drift=biased_drift,
