@@ -18,6 +18,7 @@ Used by `solve.derive` (kept free of the LP / witness machinery, see `nondegener
 from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
+import math
 from typing import Callable, Iterable
 
 from .assumptions import GradientScale, Propagation, Stated
@@ -42,8 +43,49 @@ TRANSIENT_PROPAGATION = Stated(
 LOGARITHMIC_ONSET = Stated(
     "linearised logarithmic onset",
     "An onset after a number of steps growing with width is inferred by linearising the near-saddle recurrence; "
-    "its growth factor is not derived.",
+    "for two aligned product factors, the dominant eigenvalue is derived from the two cross-gradient derivatives "
+    "and learning rates, assumed constant over the linearised regime.",
 )
+
+
+@dataclass(frozen=True)
+class LogarithmicOnset:
+    """Linearised crossing-time prediction; ``growth_factor`` is rounded to a float."""
+    deficit: float
+    growth_factor: float
+    steps: float
+
+
+def linearized_growth_factor(left_learning_rate: float, right_learning_rate: float,
+                             left_cross_gradient: float, right_cross_gradient: float) -> float:
+    """Dominant eigenvalue of the two-factor gradient-descent linearisation.
+
+    ``left_cross_gradient`` and ``right_cross_gradient`` are the signed derivatives of each factor's gradient with
+    respect to the other factor. Their equal signs select an unstable aligned direction.
+    """
+    return 1.0 + _linearized_growth_increment(
+        left_learning_rate, right_learning_rate, left_cross_gradient, right_cross_gradient)
+
+
+def _linearized_growth_increment(left_learning_rate: float, right_learning_rate: float,
+                                 left_cross_gradient: float, right_cross_gradient: float) -> float:
+    rates = (left_learning_rate, right_learning_rate)
+    derivatives = (left_cross_gradient, right_cross_gradient)
+    if not all(math.isfinite(value) and value > 0 for value in rates):
+        raise ValueError("linearised onset requires two positive finite learning rates")
+    if not all(math.isfinite(value) and value != 0 for value in derivatives):
+        raise ValueError("linearised onset requires two finite nonzero cross-gradient derivatives")
+    if math.copysign(1.0, derivatives[0]) != math.copysign(1.0, derivatives[1]):
+        raise ValueError("linearised onset requires aligned cross-gradient derivatives with equal signs")
+    log_increment = 0.5 * math.fsum(math.log(value) for value in (*rates, *map(abs, derivatives)))
+    try:
+        increment = math.exp(log_increment)
+    except OverflowError as error:
+        raise ValueError(
+            "linearised onset growth increment is not representable as a positive finite float") from error
+    if not math.isfinite(increment) or increment == 0:
+        raise ValueError("linearised onset growth increment is not representable as a positive finite float")
+    return increment
 
 
 def _stream_ops(graph: Graph) -> dict[str, list[Op]]:
@@ -284,6 +326,38 @@ class Orders:
         while k > 1 and steps[k - 2][name] == claim:
             k -= 1
         return k
+
+    def logarithmic_onset(self, quantity: str, name: str, width: float, left_learning_rate: float,
+                          right_learning_rate: float, left_cross_gradient: float,
+                          right_cross_gradient: float) -> LogarithmicOnset:
+        """Report the linearised onset when ``name`` retains a width deficit after every fixed step.
+
+        This uses the Jacobian ``((1, -lr_left*h_left), (-lr_right*h_right, 1))`` for cross-gradient derivatives
+        ``h_left`` and ``h_right``. It is conditional on that two-factor linearisation remaining constant; the local
+        derivatives are supplied rather than fitted. A fixed-step onset or a non-width deficit is an explicit error.
+        """
+        if quantity not in ("grad", "update", "tensor_grad", "delta"):
+            raise ValueError(f"unknown onset quantity {quantity}")
+        if name not in self.steady[quantity]:
+            raise ValueError(f"no {quantity} onset for {name}")
+        if isinstance(width, bool) or width <= 1 or not math.isfinite(width):
+            raise ValueError("linearised onset requires a finite width greater than one")
+        if self.first(quantity, name) is not None:
+            raise ValueError(f"{quantity} {name} reaches its steady order at a fixed step")
+        current = getattr(self, quantity)[-1][name]
+        steady = self.steady[quantity][name]
+        if current is None or steady is None:
+            raise ValueError(f"{quantity} {name} has no finite transient and steady orders")
+        difference = steady - current
+        other = {axis: power for axis, power in difference.powers if axis != "width" and power}
+        deficit = float(difference.get("width"))
+        if deficit <= 0 or other:
+            raise ValueError(f"{quantity} {name} does not have a positive width-only deficit: {difference}")
+        increment = _linearized_growth_increment(
+            left_learning_rate, right_learning_rate, left_cross_gradient, right_cross_gradient)
+        log_growth = math.log1p(increment)
+        growth = 1.0 + increment
+        return LogarithmicOnset(deficit, growth, deficit * math.log(width) / log_growth)
 
 
 def _step_order(optimizer, param, geometry, mu: Mono, g: Mono | None, training: Mono, peak: Mono,

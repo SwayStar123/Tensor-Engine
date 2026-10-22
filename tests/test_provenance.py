@@ -1,4 +1,5 @@
 """Alignment derived from the graph (Tensor Programs bookkeeping) vs the engine's configured defaults."""
+import math
 import subprocess
 import sys
 
@@ -6,7 +7,7 @@ import pytest
 
 from tensor_engine import ADAM, MUON, SGD, Graph, Mono, derive_for
 from tensor_engine.geometry import HYPERP
-from tensor_engine.onset import onset, orders
+from tensor_engine.onset import linearized_growth_factor, onset, orders
 from tensor_engine.provenance import (change_coherence, coherence_disagreements, first_steps, init_coherence,
                                       init_provenance,
                                       odd_product, par_merge, par_mul, update_structures)
@@ -99,6 +100,118 @@ def test_rank_bottleneck_onset_from_the_graph():
         for state in o.tensor_grad[-2:]:
             assert state["W_up_A"] == state["W_down_A"] == n(width="-1/2", depth="-1")
             assert state["W_up_B"] == state["W_down_B"] == n(width="-1", depth="-1")
+
+
+def test_linearised_product_onset_matches_executed_gradient_descent():
+    import torch
+
+    o = orders(derive_for(lora_stack(), SGD), SGD)
+    left_lr, right_lr, cross_scale = 0.5, 0.125, 0.75
+    prediction = o.logarithmic_onset(
+        "update", "W_up_B", 1024, left_lr, right_lr, -cross_scale, -cross_scale)
+
+    left = torch.tensor(math.sqrt(left_lr), dtype=torch.float64, requires_grad=True)
+    right = torch.tensor(math.sqrt(right_lr), dtype=torch.float64, requires_grad=True)
+    before = (left.item(), right.item())
+    loss = -cross_scale * left * right
+    left_grad, right_grad = torch.autograd.grad(loss, (left, right))
+    after = (left.item() - left_lr * left_grad.item(), right.item() - right_lr * right_grad.item())
+    executed_growth = (after[0] / before[0], after[1] / before[1])
+
+    assert prediction.deficit == 0.5
+    assert executed_growth == pytest.approx((prediction.growth_factor, prediction.growth_factor))
+    assert prediction.steps == pytest.approx(0.5 * math.log(1024) / math.log(prediction.growth_factor))
+    with pytest.raises(ValueError, match="two positive finite learning rates"):
+        linearized_growth_factor(0.5, 0.0, -0.25, -0.25)
+    with pytest.raises(ValueError, match="equal signs"):
+        linearized_growth_factor(0.5, 0.5, -0.25, 0.25)
+
+    tiny = o.logarithmic_onset("update", "W_up_B", 1024, 2 ** -54, 2 ** -54, -1.0, -1.0)
+    assert tiny.growth_factor == 1.0
+    assert tiny.steps == pytest.approx(0.5 * math.log(1024) / math.log1p(2 ** -54))
+
+
+def test_linearised_growth_factor_is_range_safe_before_cancellation():
+    underflow_first = linearized_growth_factor(1e-300, 1e-300, -1e300, -1e300)
+    overflow_first = linearized_growth_factor(1e300, 1e300, -1e-300, -1e-300)
+
+    assert underflow_first == pytest.approx(2.0)
+    assert overflow_first == pytest.approx(2.0)
+
+
+def _crossing_slopes(rng, exponent: float, learning_rate: float, cross_gradient: float, *, experiments: int,
+                     samples: int = 192, horizon: int = 12):
+    """Restricted-mean crossing-time slope; horizon+1 represents right censoring."""
+    import numpy as np
+
+    widths = np.array([64, 128, 256, 512, 1024], dtype=float)
+    crossing = []
+    censored = []
+    for width in widths:
+        left = np.zeros((experiments, samples))
+        right = np.zeros((experiments, samples))
+        time = np.full((experiments, samples), horizon + 1.0)
+        for step in range(1, horizon + 1):
+            noise = 0.1 * width ** -exponent * rng.normal(size=left.shape)
+            left, right = (left - learning_rate * cross_gradient * right + noise,
+                           right - learning_rate * cross_gradient * left + noise)
+            newly = (time == horizon + 1) & (np.abs((left + right) / 2) >= 0.25)
+            time[newly] = step
+        crossing.append(time.mean(axis=1))
+        censored.append(np.mean(time == horizon + 1, axis=1))
+    slopes = np.polyfit(np.log(widths), np.stack(crossing), 1)[0]
+    return slopes, np.mean(censored, axis=0)
+
+
+def _wilson_interval(successes: int, trials: int, z: float = 3.0) -> tuple[float, float]:
+    rate = successes / trials
+    denominator = 1 + z ** 2 / trials
+    centre = (rate + z ** 2 / (2 * trials)) / denominator
+    half_width = z * math.sqrt(rate * (1 - rate) / trials + z ** 2 / (4 * trials ** 2)) / denominator
+    return centre - half_width, centre + half_width
+
+
+def _extreme_rank(reference, candidate, rng):
+    """Whether each candidate has either extreme rank, with independent tie breaking."""
+    import numpy as np
+
+    reference_ties = rng.random(reference.shape)
+    candidate_ties = rng.random(candidate.shape)
+    below = (reference < candidate[:, None]) | (
+        (reference == candidate[:, None]) & (reference_ties < candidate_ties[:, None]))
+    rank = 1 + np.sum(below, axis=1)
+    return (rank == 1) | (rank == reference.shape[1] + 1)
+
+
+@pytest.mark.slow
+def test_sgd_logarithmic_onset_has_a_censored_recurrence_null_and_power_control():
+    """Independent trials calibrate size and power for materially censored crossings."""
+    import numpy as np
+
+    o = orders(derive_for(lora_stack(), SGD), SGD)
+    learning_rate = 0.6
+    cross_gradient = -1.0
+    prediction = o.logarithmic_onset(
+        "update", "W_up_B", 1024, learning_rate, learning_rate, cross_gradient, cross_gradient)
+    samples = 192
+    trials, rank_size = 256, 40
+    rng = np.random.default_rng(814)
+    null, null_censoring = _crossing_slopes(
+        rng, prediction.deficit, learning_rate, cross_gradient,
+        experiments=trials * rank_size, samples=samples)
+    null = null.reshape(trials, rank_size)
+    alternative, _ = _crossing_slopes(
+        rng, 1.0, learning_rate, cross_gradient, experiments=trials, samples=samples)
+    references, null_candidates = null[:, :-1], null[:, -1]
+    null_rejections = int(np.sum(_extreme_rank(references, null_candidates, rng)))
+    alternative_rejections = int(np.sum(_extreme_rank(references, alternative, rng)))
+    null_rate = null_rejections / trials
+    power_interval = _wilson_interval(alternative_rejections, trials)
+
+    assert 0.1 < np.mean(null_censoring) < 0.3
+    # Exact exchangeable rank size is 2/40; 5..23 is the predeclared central 99% Binomial(256, .05) band.
+    assert 5 / trials <= null_rate <= 23 / trials
+    assert power_interval[0] > 0.9
 
 
 @pytest.mark.parametrize("build", [lambda: mlp(depth=3), transformer, deep_transformer],

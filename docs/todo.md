@@ -420,12 +420,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     small and noisy to reproduce it. It needs the GPU bases: decompose its output change per coordinate and check
     outlier coordinates / the last MLP's activation scale (if it is a coordinate effect it is an RMS-over-coordinates
     artefact, not a rate), and the last hidden layer's scale (u) at the end of pretraining;
-  - SGD / damped onset: `onset.orders` predicts no fixed-step onset; a linearised recurrence predicts
-    ~½ ln n / ln λ steps (findings 2026-10-12). Open: λ (the near-saddle growth per step) from theory; Adam's eps
-    rule tracks the training gradient, so a
-    zero-init parameter's deficient first gradients are damping-dominated once the deficit exceeds eps's constant:
-    decide whether eps should track the smallest gradient the step must stay sign-like for; the observed SGD
-    finite-width onsets are descriptive only: a calibrated test needs a null for the censored crossing-time distribution;
+  - SGD / damped onset: the two-factor linearised Jacobian gives its dominant λ from both learning rates and
+    cross-gradient derivatives, and `onset.orders` reports the conditional logarithmic crossing time (findings
+    2026-10-22). Open: derive the cross-derivatives from graph rules, extend the scalar result to block Jacobians, and
+    calibrate shipped-path SGD crossings; the required O(1) derivatives remain task statistics;
   - Adam / Muon at finite width: the step-2 onset carries an n^-1/2 transient whose weight falls like 1/k (pre-registered
     slopes failed at steps 2-4, findings 2026-10-12); predict the finite-width curve from the limit's subleading terms;
   - the limit's Z-dot noise floor hides r^-1/2 effects (order-0 Monte Carlo terms ~ N^-1/2): increase V adaptively, or
