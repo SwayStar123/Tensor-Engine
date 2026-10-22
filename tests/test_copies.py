@@ -9,6 +9,8 @@ import torch
 from tensor_engine import Graph, copies, derive_for, solve
 from tensor_engine.calculus import ADAM
 from tensor_engine.exponents import Mono, ONE
+from tensor_engine.primitives import PRIMITIVES
+from tensor_engine.primitives.add import Add
 from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.primitives.sinkhorn import Sinkhorn
 from tensor_engine.torch_ops import sinkhorn
@@ -31,6 +33,83 @@ def test_generic_copy_graph_derives_its_copies_from_expand():
     d = derive_for(multi_stream(eps=0), ADAM, init_independent_of=("depth",))
     assert d.deviation[("copies", "n")] is None
     assert d.deviation[("X1", "n")] == ONE
+
+
+def test_feature_reduction_annihilates_centered_gradient_in_derive_for(monkeypatch):
+    graph = Graph()
+    copies_dim, features = graph.dim("n"), graph.dim("d", width=1)
+    shared = graph.expand(graph.input("x", features, encoding="dense"), (copies_dim, features), "copies")
+    mixed = graph.add(shared, graph.input("z", (copies_dim, features), encoding="dense"), "mixed")
+    reduced = graph.feature_reduce(mixed, copies_dim, features, "mean", "mean", (0,), False)
+    graph.loss(graph.linear(reduced, graph.dim("out"), "W_out"))
+
+    seen = []
+    original = Add.copy_backward
+
+    def record(self, op, xs, g, p, factor, a, numeric_scales, sym):
+        if op.output.name == "mixed":
+            seen.append(sym.centered["n"])
+        return original(self, op, xs, g, p, factor, a, numeric_scales, sym)
+
+    monkeypatch.setattr(Add, "copy_backward", record)
+    derivation = derive_for(graph, ADAM)
+    assert seen and all(part is None for part in seen)
+    assert derivation.deviation[("copies", "n")] is None
+    assert derivation.deviation[("mixed", "n")] == ONE
+    assert derivation.grad["mixed"] == Mono.of(width=Fraction(-1, 2))
+
+
+def test_rope_centered_vjp_scales_below_the_whole_gradient_at_several_widths():
+    """A shared rotation commutes with copy centering; the former whole-gradient bound was width-constant."""
+    from tensor_engine.torch_ops import rope
+
+    widths = (16, 32, 64, 128, 256)
+    centered_rms = []
+    whole_rms = []
+    for width in widths:
+        generator = torch.Generator().manual_seed(1000 + width)
+        x = torch.randn(2, 5, width, 8, generator=generator, dtype=torch.float64, requires_grad=True)
+        common = torch.randn(2, 5, 1, 8, generator=generator, dtype=torch.float64)
+        perturbation = torch.randn(x.shape, generator=generator, dtype=torch.float64) / width ** 0.5
+        (vjp,) = torch.autograd.grad(rope(x, lead=1), x, common + perturbation)
+        centered = vjp - vjp.mean(2, keepdim=True)
+        centered_rms.append(centered.square().mean().sqrt())
+        whole_rms.append(vjp.square().mean().sqrt())
+
+    log_width = torch.tensor(widths, dtype=torch.float64).log()
+    design = torch.stack((log_width, torch.ones_like(log_width)), dim=1)
+    centered_slope = torch.linalg.lstsq(design, torch.stack(centered_rms).log()).solution[0]
+    whole_slope = torch.linalg.lstsq(design, torch.stack(whole_rms).log()).solution[0]
+    graph = Graph()
+    copies_dim, features = graph.dim("n"), graph.dim("d", width=1)
+    value = graph.input("copies", (copies_dim, features), encoding="dense")
+    op = graph.rope(value, "rotated", over=features).producer
+    centered_scale = Mono.of(width=Fraction(-1, 2))
+    sym = copies.OpSymmetry((frozenset({"n"}),), ({"n": None},), frozenset({"n"}), {"n": None}, ONE,
+                            {"n": centered_scale}, {}, frozenset())
+    _, predicted = PRIMITIVES["rope"].copy_backward(
+        op, [ONE], ONE, None, None, solve.Assumptions(), {}, sym)
+    assert centered_slope.item() == pytest.approx(-0.5, abs=0.08)
+    assert whole_slope.item() == pytest.approx(0.0, abs=0.04)
+    assert predicted[0]["n"] == centered_scale
+
+
+def test_rope_rotary_copy_axis_keeps_the_whole_gradient_bound():
+    """A constant cotangent is not constant after rotations that vary along the centered axis."""
+    from tensor_engine.torch_ops import rope
+
+    x = torch.randn(2, 5, 8, dtype=torch.float64, requires_grad=True)
+    (vjp,) = torch.autograd.grad(rope(x, lead=0), x, torch.ones_like(x))
+    assert (vjp - vjp.mean(-1, keepdim=True)).abs().max().item() > 1e-3
+
+    graph = Graph()
+    rotary = graph.dim("n", width=1)
+    op = graph.rope(graph.input("copies", rotary, encoding="dense"), "rotated", over=rotary).producer
+    sym = copies.OpSymmetry((frozenset({"n"}),), ({"n": None},), frozenset({"n"}), {"n": None}, ONE,
+                            {"n": None}, {}, frozenset())
+    _, predicted = PRIMITIVES["rope"].copy_backward(
+        op, [ONE], ONE, None, None, solve.Assumptions(), {}, sym)
+    assert predicted[0]["n"] == ONE
 
 def test_sinkhorn_exact_and_finite_residuals_match_theory():
     """Only the last-normalised sum is exact; every other residual and derivative remains visible."""
