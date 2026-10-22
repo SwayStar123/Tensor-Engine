@@ -1,0 +1,142 @@
+"""Read and match the per-primitive positivity classifications."""
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+from fractions import Fraction
+
+from .. import primitives
+from ..exponents import ONE, Affine, Var
+from ..graph import Graph, Op
+
+MATCHES = ("term", "shifted", "coef", "constant")
+
+
+@dataclass(frozen=True)
+class ClaimRef:
+    claim: str
+    term: int | None
+    how: str
+
+
+def attains_table() -> dict[tuple, tuple[str, str]]:
+    """Read ``positivity.ATTAINS`` into structured status/detail pairs."""
+    from . import positivity
+    out = {}
+    for key, value in positivity.ATTAINS.items():
+        how, _, detail = str(value).partition(":")
+        out[key] = (how.strip(), detail.strip())
+    return out
+
+
+def match(term: Affine | None, out, same_side: bool) -> str:
+    if term is None:
+        return "used"
+    if isinstance(out, Affine) and out.coeffs:
+        diff = term - out
+        if diff.coeffs:
+            return "used"
+        return "term" if diff.const == ONE else "shifted"
+    const = out.const if isinstance(out, Affine) else out
+    if not term.coeffs:
+        return "term" if const == term.const else "used"
+    unit_ok = const != ONE or any(v.kind == "mu" for v, _ in term.coeffs)
+    return "constant" if same_side and unit_ok and const == term.const else "used"
+
+
+def symbols(term: Affine, op: Op) -> tuple[tuple[str, Fraction], ...]:
+    """Name a term's variables as positivity-table roles name the rule's inputs."""
+    out: dict[str, Fraction] = {}
+    for var, coefficient in term.coeffs:
+        index = _input_of(op, var) if var.kind in ("F", "Dshared", "Dlocal", "Dprop", "S") else None
+        if index is not None:
+            name = f"x{index}" if var.kind == "F" else f"dx{index}"
+        elif var.kind in ("sigma", "mu") and op.param is not None and var.owner == op.param.name:
+            name = var.kind
+        elif var.kind == "alpha" and var.owner == op.output.name:
+            name = "factor"
+        else:
+            name = f"?{var}"
+        out[name] = out.get(name, Fraction(0)) + coefficient
+    return tuple(sorted(out.items()))
+
+
+def role_matches(row, role: str) -> bool:
+    """Whether an ATTAINS role describes a row's symbolic term."""
+    fn, slot, wanted = _role_symbols(role)
+    if slot.startswith("in") or (fn and fn != row.fn) or slot.startswith("emit") != row.emitted:
+        return False
+    have = dict(row.symbols)
+    have.pop("factor", None)
+    canon: dict[str, Fraction] = {}
+    for name, coefficient in wanted.items():
+        if name in _FOLDED or (name.startswith("x") and name not in have):
+            continue
+        name = "mu" if name == "grown" else name
+        canon[name] = canon.get(name, Fraction(0)) + coefficient
+    return canon == have
+
+
+def entries(table: dict, row, direction: str, ref: ClaimRef) -> list[tuple[str, str]]:
+    """Return the table entries for one cited claim term that match its row role."""
+    prefix = (row.op_kind, direction, ref.claim, ref.term)
+    keys = [key for key in table if key[:4] == prefix]
+    matching = [key for key in keys if len(key) < 5 or role_matches(row, key[4])]
+    return [table[key] for key in (matching or keys)]
+
+
+def forward_upper_only(op: Op, term: Affine, records: list[tuple[str, tuple]], table: dict) -> bool:
+    """Whether a forward term is classified only as an upper bound by the positivity table."""
+    term = term if isinstance(term, Affine) else Affine(term)
+    refs = []
+    for claim, outputs in records:
+        refs.extend(ClaimRef(claim, index, how) for index, output in enumerate(outputs)
+                    if (how := match(term, output, False)) in MATCHES)
+    if not refs:
+        refs.append(ClaimRef("passthrough", 0, "term"))
+    cited = next((tuple(ref for ref in refs if ref.how == how) for how in MATCHES
+                  if any(ref.how == how for ref in refs)), ())
+    row = _ForwardRow(op.kind, symbols(term, op), primitives.of(op).variant(op))
+    found = [value for ref in cited for value in entries(table, row, "forward", ref)]
+    return bool(found) and all(how == "upper_only" for how, _ in found)
+
+
+@dataclass(frozen=True)
+class _ForwardRow:
+    op_kind: str
+    symbols: tuple[tuple[str, Fraction], ...]
+    fn: str | None
+    emitted: bool = False
+
+
+def _input_of(op: Op, var: Var) -> int | None:
+    for index, tensor in enumerate(op.inputs):
+        if var.kind != "S" and tensor.name == var.owner:
+            return index
+        if var.kind == "S":
+            try:
+                if Graph.stream_of(tensor).name == var.owner:
+                    return index
+            except ValueError:
+                pass
+    return None
+
+
+_ROLE_TOKEN = re.compile(r"([+-]?)(?:([0-9/]+)\*)?([A-Za-z_][A-Za-z0-9_]*|1)")
+_FOLDED = {"gain", "factor", "1"}
+
+
+def _role_symbols(role: str) -> tuple[str, str, dict[str, Fraction]]:
+    fn = slot = ""
+    parts = [part.strip() for part in role.split(":")]
+    body = parts[-1]
+    for prefix in parts[:-1]:
+        if prefix.startswith("in") or prefix.startswith("emit"):
+            slot = prefix
+        else:
+            fn = prefix
+    parsed: dict[str, Fraction] = {}
+    for sign, coefficient, name in _ROLE_TOKEN.findall(body):
+        value = Fraction(coefficient) if coefficient else Fraction(1)
+        parsed[name] = parsed.get(name, Fraction(0)) + (-value if sign == "-" else value)
+    return fn, slot, parsed

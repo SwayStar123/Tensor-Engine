@@ -421,12 +421,14 @@ def test_dividing_by_an_unattained_forward_scale_is_stated(monkeypatch):
     from dataclasses import replace
     from tensor_engine import claims
     from tests.patching import patch_everywhere
-    graph = _norm(gain=True)
+    graph = Graph()
+    x = graph.input("x", graph.dim("fixed"))
+    graph.loss(graph.norm(graph.norm(x, "n1", gain=True), "n2"))
     assert not any(s.name == "attained divisors" for s in derive_for(graph, ADAM).stated)
-    patch_everywhere(monkeypatch, "GAIN_FORWARD", claims.GAIN_FORWARD,
-                     replace(claims.GAIN_FORWARD, unattained="an upper bound, for the test"))
-    (stated,) = [s for s in derive_for(_norm(gain=True), ADAM).stated if s.name == "attained divisors"]
-    assert "the forward scales of b," in stated.statement
+    patch_everywhere(monkeypatch, "RMS_NORM_OUTPUT", claims.RMS_NORM_OUTPUT,
+                     replace(claims.RMS_NORM_OUTPUT, unattained="an upper bound, for the test"))
+    (stated,) = [s for s in derive_for(graph, ADAM).stated if s.name == "attained divisors"]
+    assert "the forward scales of n1," in stated.statement
 
 
 def test_dividing_by_an_exact_unattained_scale_is_stated(monkeypatch):
@@ -442,8 +444,8 @@ def test_dividing_by_an_exact_unattained_scale_is_stated(monkeypatch):
         g.loss(g.norm(g.norm(g.scale(x, -N, "small"), "n1", gain=True), "n2"))
         return g
     assert not any(s.name == "attained divisors" for s in derive_for(graph(), ADAM).stated)
-    patch_everywhere(monkeypatch, "GAIN_FORWARD", claims.GAIN_FORWARD,
-                     replace(claims.GAIN_FORWARD, unattained="an upper bound, for the test"))
+    patch_everywhere(monkeypatch, "RMS_NORM_OUTPUT", claims.RMS_NORM_OUTPUT,
+                     replace(claims.RMS_NORM_OUTPUT, unattained="an upper bound, for the test"))
     real, exact_reads = _LPContext._known_reads, []
 
     def spy(self, expr):
@@ -454,6 +456,73 @@ def test_dividing_by_an_exact_unattained_scale_is_stated(monkeypatch):
     assert exact_reads and all(exact_reads) and "n1" in divided
     (stated,) = [s for s in derive_for(graph(), ADAM).stated if s.name == "attained divisors"]
     assert "n1" in stated.statement
+
+
+def test_dividing_by_an_upper_only_forward_term_is_stated(monkeypatch):
+    """Positivity classifications, not only ``Claim.unattained``, guard reciprocal scale reads."""
+    g = Graph()
+    fixed, width = g.dim("fixed"), g.dim("width", width=1)
+    h = g.stream(g.linear(g.input("x", fixed), width, "W_in"), "stream", depth=L)
+    h = g.residual(h, g.linear(h, width, "W_branch"), "res", normalized="step")
+    g.loss(g.norm(h, "read_divisor", gain=False))
+
+    (stated,) = [s for s in derive_for(g, ADAM).stated if s.name == "attained divisors"]
+    assert "res" in stated.statement
+
+    from tensor_engine.claims import positivity
+    monkeypatch.setitem(positivity.ATTAINS,
+                        ("residual", "forward", "normalized_residual_forward", 0, "1"), "exact")
+    assert all(s.name != "attained divisors" for s in derive_for(g, ADAM).stated)
+
+
+@pytest.mark.parametrize(("transform", "roles"), [
+    (("pad", (-1, 0), 0), ("x0",)),
+    (("pad", (1, 0), 2), ("x0", "1")),
+], ids=("symbolic", "symbolic_and_constant"))
+def test_dividing_by_an_upper_only_passthrough_term_is_stated(monkeypatch, transform, roles):
+    """Unclaimed passthrough terms resolve both symbolic-input and constant alternatives through the table."""
+    g = Graph()
+    fixed, width = g.dim("fixed"), g.dim("width", width=1)
+    x = g.linear(g.input("x", fixed), width, "W")
+    transformed = g.spatial_transform(x, "z", transform)
+    g.loss(g.norm(transformed, "read_divisor", gain=False))
+
+    (stated,) = [s for s in derive_for(g, ADAM).stated if s.name == "attained divisors"]
+    assert "z" in stated.statement
+
+    from tensor_engine.claims import positivity
+    for role in roles:
+        monkeypatch.setitem(positivity.ATTAINS,
+                            ("spatial_transform", "forward", "passthrough", 0, role), "exact")
+    assert all(s.name != "attained divisors" for s in derive_for(g, ADAM).stated)
+
+
+def test_dividing_only_by_attained_forward_terms_is_not_stated(monkeypatch):
+    g = Graph()
+    x = g.input("x", g.dim("fixed"))
+    g.loss(g.norm(g.norm(x, "n1", gain=True), "read_divisor"))
+    derivation = derive_for(g, ADAM)
+    assert all(s.name != "attained divisors" for s in derivation.stated)
+
+    from tensor_engine.claims import positivity
+    monkeypatch.setitem(positivity.ATTAINS,
+                        ("norm", "forward", "rms_norm_output", 0, "sigma"), "upper_only: mutation")
+    (stated,) = [s for s in derive_for(g, ADAM).stated if s.name == "attained divisors"]
+    assert "n1" in stated.statement
+
+
+@pytest.mark.parametrize("weight_scale", [-N, ONE], ids=["strictly_subleading", "tied"])
+def test_lerp_upper_only_alternative_does_not_poison_an_attained_envelope(weight_scale):
+    """A dormant or tied upper-only alternative does not make the selected lerp scale unattained."""
+    g = Graph()
+    x = g.input("x", g.dim("fixed"))
+    small = g.scale(x, -N, "small")
+    mixed = g.lerp(x, small, "mixed", "weight", dims=())
+    g.loss(g.norm(mixed, "read_divisor", gain=False))
+
+    derivation = derive_for(g, ADAM, init={"weight": weight_scale})
+    assert derivation.forward["mixed"] == ONE
+    assert all(s.name != "attained divisors" for s in derivation.stated)
 
 
 def test_identical_envelopes_compare_without_semantic_reduction(monkeypatch):
