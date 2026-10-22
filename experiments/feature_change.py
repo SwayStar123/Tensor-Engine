@@ -21,7 +21,7 @@ from tensor_engine import ADAM, derive, parameterize
 from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
 from tensor_engine.model_zoo.models import deep_transformer
 from experiments.batch_transfer import BASE, BASE_DEPTH, SEQ
-from experiments.position_correlation import DATA, windows
+from experiments.tinystories import bytes_ as story_bytes, windows
 
 TENSORS = ["ln_f", "unembed", "act", "attn"]
 TOKENS = 2_000_000
@@ -29,7 +29,7 @@ PROBE_EVERY = 25
 
 
 def corpora():
-    raw = open(DATA, "rb").read()
+    raw = story_bytes()
     text = re.sub(r"\s+", " ", raw.decode("utf-8", errors="ignore").replace("<|endoftext|>", " "))
     words = text.split(" ")
     shuffled = " ".join(words[i] for i in np.random.default_rng(0).permutation(len(words)))
