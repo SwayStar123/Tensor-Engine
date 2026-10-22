@@ -1,4 +1,8 @@
 # Done
+- **P0.3 init positivity (2026-10-22).** Proved normalized-residual unit-scale attainment under coordinatewise init
+  orthogonality and norm-epsilon dominance, and attention's common-value term conditional on the stated
+  `value_independence` decomposition; the survey retains only lerp's proved decomposition artefact.
+
 - **P0.5 mHC executed Sinkhorn bounds (2026-10-15, PR #22).** The engine carries simultaneous-axis Sinkhorn copy
   symmetry, derives and exports its inverse-composed-depth epsilon, and uses either that exponent or the
   width-constant positive-epsilon exponent in fixed-size copy propagation while rejecting conflicting consumers. Lean
@@ -806,3 +810,4 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **P0.8.1 partial (2026-10-09): rule-model coverage batch.** Modelled depth_push, depth_read and mix, with differential and mutation tests; fixed depth-read's per-use rank resolution.
 
 - **Finite-horizon trained Adam bounds** (2026-10-15): trained-stack matrix and gain paths and trained-attention entry bounds use the finite-horizon Cauchy–Schwarz maximum for `0 ≤ β₁ < 1` and `0 < β₂ < 1`.
+- **P0.3 concat-slice positivity (2026-10-22):** proved that every nonempty slice of an equal-second-moment init gradient retains that moment, with a Gaussian witness; the remaining init blockers are surveyed mechanically.

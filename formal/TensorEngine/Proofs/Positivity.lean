@@ -151,6 +151,23 @@ theorem attend_noise_lower_scaling_holds : attend_noise_lower_scaling := by
   simp only [rpow_sq_eq hN, ← Real.rpow_add hN]
   congr 1; ring
 
+theorem attend_mean_lower_value_independence_identity_holds :
+    attend_mean_lower_value_independence_identity := by
+  intro Ω _ _ T q sc p m s ξ hL2 horth hmean hvar
+  have lower (p' : Fin T → ℝ) :
+      (∑ k, p' k) ^ 2 * m ^ 2 ≤ ∫ ω, (attend p' fun k => m + ξ k ω) ^ 2 := by
+    rw [attend_mean_plus_noise_identity_holds T p' m s ξ hL2 horth hmean hvar]
+    exact le_add_of_nonneg_right (mul_nonneg (Finset.sum_nonneg fun k _ => sq_nonneg _) (sq_nonneg s))
+  refine ⟨lower p, ?_⟩
+  simpa [causalSoftmaxRow_sum] using lower (causalSoftmaxRow q sc)
+
+theorem attend_mean_lower_value_independence_scaling_holds :
+    attend_mean_lower_value_independence_scaling := by
+  intro N k w μ hN
+  simp only [rpow_sq_eq hN, ← Real.rpow_add hN]
+  congr 1
+  ring
+
 theorem softmax_backward_lower_init_identity_holds : softmax_backward_lower_init_identity := by
   intro Ω _ _ T q c s v hL2 horth hvar
   have e := Positivity.softmax_backward_init T q c s v hL2 horth hvar
@@ -188,6 +205,114 @@ theorem lerp_lower_scaling_holds : lerp_lower_scaling := by
   refine ⟨by simp only [one_mul], ?_⟩
   simp only [rpow_sq_eq hN, ← Real.rpow_add hN]
   congr 1; ring
+
+theorem normalized_residual_forward_lower_init_identity_holds :
+    normalized_residual_forward_lower_init_identity := by
+  intro Ω _ _ n eps c X B hn heps hc hc1 hX hB horth
+  have hXi : ∀ i, Integrable (fun ω => X i ω ^ 2) := fun i => (hX i).integrable_sq
+  have hBi : ∀ i, Integrable (fun ω => B i ω ^ 2) := fun i => (hB i).integrable_sq
+  have hXBi : ∀ i, Integrable (fun ω => X i ω * B i ω) := fun i => (hX i).integrable_mul (hB i)
+  have hmix : ∀ i, Integrable (fun ω => (X i ω + c * (B i ω - X i ω)) ^ 2) := fun i => by
+    have hm : MemLp (fun ω => X i ω + c * (B i ω - X i ω)) 2 :=
+      (hX i).add (((hB i).sub (hX i)).const_mul c)
+    exact hm.integrable_sq
+  have hcoord : ∀ i, (∫ ω, (X i ω + c * (B i ω - X i ω)) ^ 2) =
+      (1 - c) ^ 2 * (∫ ω, (X i ω) ^ 2) + c ^ 2 * (∫ ω, (B i ω) ^ 2) := by
+    intro i
+    have hfirst : Integrable (fun ω => (1 - c) ^ 2 * X i ω ^ 2) := (hXi i).const_mul _
+    have hcross : Integrable (fun ω => 2 * c * (1 - c) * (X i ω * B i ω)) := (hXBi i).const_mul _
+    have hlast : Integrable (fun ω => c ^ 2 * B i ω ^ 2) := (hBi i).const_mul _
+    rw [show (fun ω => (X i ω + c * (B i ω - X i ω)) ^ 2) = fun ω =>
+        (1 - c) ^ 2 * X i ω ^ 2 + 2 * c * (1 - c) * (X i ω * B i ω) + c ^ 2 * B i ω ^ 2
+      from funext fun ω => by ring]
+    calc
+      _ = ∫ ω, (1 - c) ^ 2 * X i ω ^ 2 +
+          (2 * c * (1 - c) * (X i ω * B i ω) + c ^ 2 * B i ω ^ 2) := by
+            apply integral_congr_ae
+            filter_upwards [] with ω
+            ring
+      _ = (∫ ω, (1 - c) ^ 2 * X i ω ^ 2) +
+          (∫ ω, 2 * c * (1 - c) * (X i ω * B i ω) + c ^ 2 * B i ω ^ 2) :=
+            integral_add hfirst (hcross.add hlast)
+      _ = (∫ ω, (1 - c) ^ 2 * X i ω ^ 2) +
+          ((∫ ω, 2 * c * (1 - c) * (X i ω * B i ω)) + (∫ ω, c ^ 2 * B i ω ^ 2)) := by
+            rw [integral_add hcross hlast]
+      _ = _ := by
+        rw [integral_const_mul, integral_const_mul, integral_const_mul, horth]
+        ring
+  have hexact :
+      (∫ ω, meanSquare n (normResidualMix 1 (fun _ => c) (fun i => X i ω) (fun i => B i ω)))
+        = ((1 - c) ^ 2 * (∑ i, ∫ ω, (X i ω) ^ 2) + c ^ 2 * (∑ i, ∫ ω, (B i ω) ^ 2)) / n := by
+    unfold meanSquare normResidualMix
+    simp only [one_mul, sumFin_eq_sum]
+    rw [integral_div, integral_finsetSum _ fun i _ => by simpa [pow_two] using hmix i]
+    simp_rw [← pow_two, hcoord]
+    rw [Finset.sum_add_distrib]
+    simp only [← Finset.mul_sum]
+    simp only [ofNat_real]
+  refine ⟨hexact, ?_, ?_⟩
+  · rw [hexact]
+    have hnonneg : 0 ≤ ∑ i, ∫ ω, (B i ω) ^ 2 :=
+      Finset.sum_nonneg fun i _ => integral_nonneg fun ω => sq_nonneg _
+    have hnreal : (0 : ℝ) < n := by exact_mod_cast hn
+    rw [div_le_div_iff_of_pos_right hnreal]
+    nlinarith [sq_nonneg c]
+  · intro ω hmpos hepsmix
+    have h := normalized_residual_forward_identity_holds n eps 1 (fun _ => c)
+      (fun i => X i ω) (fun i => B i ω) heps
+    rw [h.2.1]
+    have hden : 0 < meanSquare n (normResidualMix 1 (fun _ => c) (fun i => X i ω) (fun i => B i ω)) + eps := by
+      have hm : 0 ≤ meanSquare n (normResidualMix 1 (fun _ => c) (fun i => X i ω) (fun i => B i ω)) :=
+        meanSquare_nonneg _ _
+      linarith
+    rw [le_div_iff₀ hden]
+    linarith
+
+theorem normalized_residual_forward_lower_init_scaling_holds :
+    normalized_residual_forward_lower_init_scaling := by
+  intro N hN
+  simp
+
+/-- Non-vacuity: an independent centred two-point branch orthogonal to a nonzero fixed stream. -/
+theorem normalized_residual_forward_lower_init_witness :
+    let X : Fin 2 → Bool → ℝ := fun i _ => if i = 0 then 1 else 0
+    let B : Fin 2 → Bool → ℝ := fun i ω => if i = 1 then if ω then 1 else -1 else 0
+    (∀ i, ∑ ω, B i ω = 0) ∧ (∀ i ω, X i ω * B i ω = 0) ∧
+      ∀ ω, (0 : ℝ) < meanSquare 2 (normResidualMix 1 (fun _ => (1 / 2 : ℝ))
+        (fun i => X i ω) (fun i => B i ω)) := by
+  dsimp
+  refine ⟨?_, ?_, ?_⟩
+  · intro i
+    fin_cases i <;> norm_num [Fintype.univ_bool]
+  · intro i ω
+    fin_cases i <;> fin_cases ω <;> norm_num
+  · intro ω
+    fin_cases ω <;> norm_num [meanSquare, sumFin_eq_sum, normResidualMix]
+
+theorem slice_backward_lower_init_scaling_holds : slice_backward_lower_init_scaling := by
+  intro N γ hN
+  simp only [rpow_sq_eq hN]
+  congr 2
+  ring
+
+theorem slice_backward_lower_init_identity_holds : slice_backward_lower_init_identity := by
+  intro Ω _ _ m n σ g s hm hL2 hvar
+  unfold meanSquare reindex
+  simp only [sumFin_eq_sum, ← pow_two]
+  rw [integral_div, integral_finsetSum _ fun i _ => (hL2 i).integrable_sq]
+  simp_rw [hvar]
+  simp [Nat.cast_ne_zero.mpr (Nat.ne_of_gt hm)]
+
+/-- A non-vacuous Gaussian instance: every retained coordinate is the same standard Gaussian marginal. -/
+theorem slice_backward_lower_init_gaussian (m n : ℕ) (σ : Fin m → Fin n) (hm : 0 < m) :
+    ∫ z, meanSquare m (reindex σ fun _ => z) ∂(gaussianReal 0 1) = 1 := by
+  unfold meanSquare reindex
+  simp only [sumFin_eq_sum, ← pow_two]
+  rw [integral_div, integral_finsetSum]
+  · rw [integral_sq_gaussianReal_zero]
+    simp [Nat.cast_ne_zero.mpr (Nat.ne_of_gt hm)]
+  · intro i hi
+    simpa using (memLp_id_gaussianReal (μ := 0) (v := 1) 2).integrable_sq
 
 theorem offset_lower_identity_holds : offset_lower_identity := by
   intro Ω _ _ X c hX
@@ -252,6 +377,16 @@ theorem attend_noise_lower_independent {Ω : Type*} [MeasureSpace Ω]
     (hvar : ∀ k, ∫ ω, (ξ k ω) ^ 2 = s ^ 2) :
     (∑ k, p k ^ 2) * s ^ 2 ≤ ∫ ω, (attend p fun k => m + ξ k ω) ^ 2 :=
   Positivity.attend_noise T p m s ξ hL2 (uncorrelated_of_iIndepFun ξ hL2 hind hmean) hmean hvar
+
+/-- The common-value lower bound with independent, centred noise, a non-vacuous instance of value independence. -/
+theorem attend_mean_lower_value_independence_independent {Ω : Type*} [MeasureSpace Ω]
+    [IsProbabilityMeasure (volume : Measure Ω)] (T : ℕ) (q : Fin T) (sc : Fin T → ℝ) (m s : ℝ)
+    (ξ : Fin T → Ω → ℝ) (hL2 : ∀ k, MemLp (ξ k) 2) (hind : iIndepFun ξ)
+    (hmean : ∀ k, ∫ ω, ξ k ω = 0) (hvar : ∀ k, ∫ ω, (ξ k ω) ^ 2 = s ^ 2) :
+    m ^ 2 ≤ ∫ ω, (attend (causalSoftmaxRow q sc) fun k => m + ξ k ω) ^ 2 := by
+  have h : attend_mean_lower_value_independence_identity := attend_mean_lower_value_independence_identity_holds
+  exact (@h Ω _ _ T q sc (causalSoftmaxRow q sc) m s ξ hL2
+    (uncorrelated_of_iIndepFun ξ hL2 hind hmean) hmean hvar).2
 
 /-- Gaussian init of a GLU's two projections: W1, W2 with iid N(0, v1) / N(0, v2) entries (indexed by (i, j)),
     independent of each other (product measure). -/

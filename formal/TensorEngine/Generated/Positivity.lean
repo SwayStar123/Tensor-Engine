@@ -152,6 +152,23 @@ def attend_noise_lower_scaling : Prop :=
   ∀ (N k w σ : ℝ), 0 < N →
     (N ^ k * (N ^ w) ^ 2) * (N ^ σ) ^ 2 = (N ^ (((1 : ℝ) / 2) * k + (1 : ℝ) * w + (1 : ℝ) * σ)) ^ 2
 
+/-- Under exactly the engine's stated value_independence model, the common term of attention is attained. Write every value as v_k = m + xi_k, where the common component m has the scale T^(-beta/2) times the value scale prescribed by value_independence beta, while the L^2 noises are centred and pairwise uncorrelated. For fixed weights p, the executed `Ops.attend` identity gives E[out^2] >= (sum_k p_k)^2 m^2; for the executed causal softmax, sum_k p_k = 1, so the lower bound is m^2. This does not derive the common-component law: it makes the engine's stated value_independence assumption an explicit hypothesis. Independent centred Gaussian noises give a non-vacuous instance (`attend_mean_lower_value_independence_independent`).
+    Used by: ATTAINS (attend forward at init: the common-value term of `attend_mean_plus_noise`, conditional on the stated value_independence decomposition). -/
+def attend_mean_lower_value_independence_identity : Prop :=
+  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+    (T : ℕ) (q : Fin T) (sc : Fin T → ℝ) (p : Fin T → ℝ) (m s : ℝ) (ξ : Fin T → Ω → ℝ),
+    (∀ k, MemLp (ξ k) 2) →
+    (∀ k k', k ≠ k' → ∫ ω, ξ k ω * ξ k' ω = 0) →
+    (∀ k, ∫ ω, ξ k ω = 0) →
+    (∀ k, ∫ ω, (ξ k ω) ^ 2 = s ^ 2) →
+    (∑ k, p k) ^ 2 * m ^ 2 ≤ ∫ ω, (Ops.attend p fun k => m + ξ k ω) ^ 2 ∧
+      m ^ 2 ≤ ∫ ω, (Ops.attend (Ops.causalSoftmaxRow q sc) fun k => m + ξ k ω) ^ 2
+
+/-- Exponent reading of `attend_mean_lower_value_independence_identity` (coefficients generated from the engine). -/
+def attend_mean_lower_value_independence_scaling : Prop :=
+  ∀ (N k w μ : ℝ), 0 < N →
+    (N ^ k * N ^ w) ^ 2 * (N ^ μ) ^ 2 = (N ^ ((1 : ℝ) * k + (1 : ℝ) * w + (1 : ℝ) * μ)) ^ 2
+
 /-- At init (constant scores: uniform weights 1/K on the K = q + 1 unmasked keys) the causal softmax's backward map as executed (`Ops.causalSoftmaxBackRow`) loses only the mean of v: for a random v with L^2 entries, pairwise uncorrelated (E[v_j v_k] = 0, j != k) of second moment s^2: E[sum_k dS_k^2] = q s^2 / (q + 1)^2 = (1 - 1/K) K s^2 / K^2 exactly, hence >= K s^2 / (2 K^2) for K >= 2 (q >= 1). So the rule's exponent v - keys (entry scale v/K over the K keys) is attained at init with constant 1 - 1/K. Away from init: for spread attention (score range <= 2M) the lower bound e^(-4M) sum (v - mean v)^2 / K^2 of `softmax_derivative` applies; for SHARP attention dS -> 0 and the term is an upper bound only.
     Used by: ATTAINS (softmax backward / delta at init: the term v - keys of `softmax_derivative` is attained). -/
 def softmax_backward_lower_init_identity : Prop :=
@@ -201,6 +218,38 @@ def lerp_lower_scaling : Prop :=
   ∀ (N α β σ : ℝ), 0 < N →
     (N ^ α) ^ 2 / 4 = (N ^ ((1 : ℝ) * α)) ^ 2 / 4 ∧
       (N ^ σ) ^ 2 * (N ^ β) ^ 2 = (N ^ ((1 : ℝ) * σ + (1 : ℝ) * β)) ^ 2
+
+/-- The normalized residual as executed (`Ops.normResidual`) has a non-cancelling pre-normalisation mix at init. For random stream and branch vectors X and B with L^2 coordinates and E[X_i B_i] = 0 coordinatewise, and a scalar interpolation coefficient 0 <= c <= 1, E[ms((1-c)X+cB)] = (1-c)^2 E[ms(X)] + c^2 E[ms(B)], hence it is at least the stream term. For every realised pair whose mixed mean square is at least eps, the executed output has ms(out) = ms(h)/(ms(h)+eps) >= 1/2. Thus the rule's unit scale is attained under the explicit local norm-epsilon-dominance condition. Independence of B from X with one input centred implies the coordinatewise orthogonality; `normalized_residual_forward_lower_init_witness` gives a nonzero independent centred instance that also satisfies the pointwise epsilon condition. The conclusion is not asserted in training, where B = -X and c = 1/2 can cancel.
+    Used by: ATTAINS (normalized residual forward at init: the unit term of `normalized_residual_forward` is attained). -/
+def normalized_residual_forward_lower_init_identity : Prop :=
+  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+    (n : ℕ) (eps c : ℝ) (X B : Fin n → Ω → ℝ),
+    0 < n → 0 ≤ eps → 0 ≤ c → c ≤ 1 →
+    (∀ i, MemLp (X i) 2) → (∀ i, MemLp (B i) 2) →
+    (∀ i, ∫ ω, X i ω * B i ω = 0) →
+    (∫ ω, Ops.meanSquare n (Ops.normResidualMix 1 (fun _ => c) (fun i => X i ω) (fun i => B i ω)))
+        = ((1 - c) ^ 2 * (∑ i, ∫ ω, (X i ω) ^ 2) + c ^ 2 * (∑ i, ∫ ω, (B i ω) ^ 2)) / n ∧
+    (1 - c) ^ 2 * (∑ i, ∫ ω, (X i ω) ^ 2) / n
+        ≤ (∫ ω, Ops.meanSquare n (Ops.normResidualMix 1 (fun _ => c) (fun i => X i ω) (fun i => B i ω))) ∧
+    ∀ ω, 0 < Ops.meanSquare n (Ops.normResidualMix 1 (fun _ => c) (fun i => X i ω) (fun i => B i ω)) →
+      eps ≤ Ops.meanSquare n (Ops.normResidualMix 1 (fun _ => c) (fun i => X i ω) (fun i => B i ω)) →
+      1 / 2 ≤ Ops.meanSquare n (Ops.normResidual eps 1 (fun _ => c) (fun i => X i ω) (fun i => B i ω))
+
+/-- Exponent reading of `normalized_residual_forward_lower_init_identity` (coefficients generated from the engine). -/
+def normalized_residual_forward_lower_init_scaling : Prop :=
+  ∀ (N : ℝ), 0 < N → 1 / 2 = (N ^ (0 : ℝ)) ^ 2 / 2
+
+/-- A slice of an exchangeable output gradient retains its entry scale. For the executed gather `Ops.reindex sigma g`, if the retained coordinates are in L^2 and all have second moment s^2, then for every nonempty slice E[ms(reindex sigma g)] = s^2, exactly. No independence between coordinates is needed. Under the engine's gradient-independence input-law assumption, Gaussian init supplies this condition for g = W^T delta through exchangeable columns. It excludes the empty slice only.
+    Used by: ATTAINS (concat backward at init: every slice of an exchangeable output gradient attains [g]). -/
+def slice_backward_lower_init_identity : Prop :=
+  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+    (m n : ℕ) (σ : Fin m → Fin n) (g : Fin n → Ω → ℝ) (s : ℝ),
+    0 < m → (∀ i, MemLp (g (σ i)) 2) → (∀ i, ∫ ω, (g (σ i) ω) ^ 2 = s ^ 2) →
+    ∫ ω, Ops.meanSquare m (Ops.reindex σ fun j => g j ω) = s ^ 2
+
+/-- Exponent reading of `slice_backward_lower_init_identity` (coefficients generated from the engine). -/
+def slice_backward_lower_init_scaling : Prop :=
+  ∀ (N γ : ℝ), 0 < N → (N ^ γ) ^ 2 = (N ^ ((1 : ℝ) * γ)) ^ 2
 
 /-- The offset as executed (`Ops.offsetBy`: X + c) for any X in L^2 (no mean-zero assumption: e.g. X after a relu has E[X] > 0): E[(X + c)^2] = E[X^2] + 2 c E[X] + c^2 exactly; it is always >= Var(X) = E[X^2] - E[X]^2 (the fluctuation is never cancelled by a constant), and if c E[X] >= 0 (c >= 0 after a relu) it is >= E[X^2] + c^2, attaining both terms. Cancellation needs c E[X] < 0 and a mean-dominated X (c = -E[X], Var X small): then only the fluctuation term remains.
     Used by: ATTAINS (offset forward: the terms x and 0 of `add_forward` with b = 1). -/

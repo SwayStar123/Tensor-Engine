@@ -21,7 +21,7 @@ from __future__ import annotations
 
 from .attention import ATTEND_MEAN_PLUS_NOISE, CONTRACT_SELF_DIAGONAL, SOFTMAX_DERIVATIVE, SOFTMAX_UNIFORM_INIT
 from .core import F, Claim, PROBABILITY, claim_exports
-from .elementwise import ADD_FORWARD, LERP_FORWARD, MUL_FORWARD
+from .elementwise import (ADD_FORWARD, LERP_FORWARD, MUL_FORWARD, NORMALIZED_RESIDUAL_FORWARD, RESHAPE_FORWARD)
 from .norm import L2_NORM_BACKWARD, L2_NORM_OUTPUT, RMS_NORM_BACKWARD, RMS_NORM_OUTPUT
 
 AREA = "Positivity"
@@ -275,6 +275,34 @@ ATTEND_NOISE_LOWER = Claim(
 """,
 )
 
+ATTEND_MEAN_LOWER_VALUE_INDEPENDENCE = Claim(
+    name="attend_mean_lower_value_independence",
+    used_by=("ATTAINS (attend forward at init: the common-value term of `attend_mean_plus_noise`, conditional on "
+             "the stated value_independence decomposition)"),
+    statement=("Under exactly the engine's stated value_independence model, the common term of attention is "
+               "attained. Write every value as v_k = m + xi_k, where the common component m has the scale "
+               "T^(-beta/2) times the value scale prescribed by value_independence beta, while the L^2 noises "
+               "are centred and pairwise uncorrelated. For fixed weights p, the executed `Ops.attend` identity "
+               "gives E[out^2] >= (sum_k p_k)^2 m^2; for the executed causal softmax, sum_k p_k = 1, so the "
+               "lower bound is m^2. This does not derive the common-component law: it makes the engine's stated "
+               "value_independence assumption an explicit hypothesis. Independent centred Gaussian noises give "
+               "a non-vacuous instance (`attend_mean_lower_value_independence_independent`)."),
+    terms=(ATTEND_MEAN_PLUS_NOISE.terms[0],),
+    lean_identity=PROBABILITY + """
+  (T : ℕ) (q : Fin T) (sc : Fin T → ℝ) (p : Fin T → ℝ) (m s : ℝ) (ξ : Fin T → Ω → ℝ),
+  (∀ k, MemLp (ξ k) 2) →
+  (∀ k k', k ≠ k' → ∫ ω, ξ k ω * ξ k' ω = 0) →
+  (∀ k, ∫ ω, ξ k ω = 0) →
+  (∀ k, ∫ ω, (ξ k ω) ^ 2 = s ^ 2) →
+  (∑ k, p k) ^ 2 * m ^ 2 ≤ ∫ ω, (Ops.attend p fun k => m + ξ k ω) ^ 2 ∧
+    m ^ 2 ≤ ∫ ω, (Ops.attend (Ops.causalSoftmaxRow q sc) fun k => m + ξ k ω) ^ 2
+""",
+    lean_scaling="""
+∀ (N k w μ : ℝ), 0 < N →
+  (N ^ k * N ^ w) ^ 2 * (N ^ μ) ^ 2 = (N ^ ({c0_size} * k + {c0_weight} * w + {c0_mean} * μ)) ^ 2
+""",
+)
+
 SOFTMAX_BACKWARD_LOWER_INIT = Claim(
     name="softmax_backward_lower_init",
     used_by="ATTAINS (softmax backward / delta at init: the term v - keys of `softmax_derivative` is attained)",
@@ -350,6 +378,59 @@ LERP_LOWER = Claim(
 ∀ (N α β σ : ℝ), 0 < N →
   (N ^ α) ^ 2 / 4 = (N ^ ({c0_a} * α)) ^ 2 / 4 ∧
     (N ^ σ) ^ 2 * (N ^ β) ^ 2 = (N ^ ({c1_sigma} * σ + {c1_b} * β)) ^ 2
+""",
+)
+
+NORMALIZED_RESIDUAL_FORWARD_LOWER_INIT = Claim(
+    name="normalized_residual_forward_lower_init",
+    used_by=("ATTAINS (normalized residual forward at init: the unit term of "
+             "`normalized_residual_forward` is attained)"),
+    statement=("The normalized residual as executed (`Ops.normResidual`) has a non-cancelling pre-normalisation "
+               "mix at init. For random stream and branch vectors X and B with L^2 coordinates and "
+               "E[X_i B_i] = 0 coordinatewise, and a scalar interpolation coefficient 0 <= c <= 1, "
+               "E[ms((1-c)X+cB)] = (1-c)^2 E[ms(X)] + c^2 E[ms(B)], hence it is at least the stream "
+               "term. For every realised pair whose mixed mean square is at least eps, the executed output has "
+               "ms(out) = ms(h)/(ms(h)+eps) >= 1/2. Thus the rule's unit scale is attained under the explicit "
+               "local norm-epsilon-dominance condition. Independence of B from X with one input centred implies "
+               "the coordinatewise orthogonality; `normalized_residual_forward_lower_init_witness` gives a "
+               "nonzero independent centred instance that also satisfies the pointwise epsilon condition. "
+               "The conclusion is not asserted in training, where B = -X and c = 1/2 can cancel."),
+    terms=NORMALIZED_RESIDUAL_FORWARD.terms,
+    lean_identity=PROBABILITY + """
+  (n : ℕ) (eps c : ℝ) (X B : Fin n → Ω → ℝ),
+  0 < n → 0 ≤ eps → 0 ≤ c → c ≤ 1 →
+  (∀ i, MemLp (X i) 2) → (∀ i, MemLp (B i) 2) →
+  (∀ i, ∫ ω, X i ω * B i ω = 0) →
+  (∫ ω, Ops.meanSquare n (Ops.normResidualMix 1 (fun _ => c) (fun i => X i ω) (fun i => B i ω)))
+      = ((1 - c) ^ 2 * (∑ i, ∫ ω, (X i ω) ^ 2) + c ^ 2 * (∑ i, ∫ ω, (B i ω) ^ 2)) / n ∧
+  (1 - c) ^ 2 * (∑ i, ∫ ω, (X i ω) ^ 2) / n
+      ≤ (∫ ω, Ops.meanSquare n (Ops.normResidualMix 1 (fun _ => c) (fun i => X i ω) (fun i => B i ω))) ∧
+  ∀ ω, 0 < Ops.meanSquare n (Ops.normResidualMix 1 (fun _ => c) (fun i => X i ω) (fun i => B i ω)) →
+    eps ≤ Ops.meanSquare n (Ops.normResidualMix 1 (fun _ => c) (fun i => X i ω) (fun i => B i ω)) →
+    1 / 2 ≤ Ops.meanSquare n (Ops.normResidual eps 1 (fun _ => c) (fun i => X i ω) (fun i => B i ω))
+""",
+    lean_scaling="""
+∀ (N : ℝ), 0 < N → 1 / 2 = (N ^ (0 : ℝ)) ^ 2 / 2
+""",
+)
+
+SLICE_BACKWARD_LOWER_INIT = Claim(
+    name="slice_backward_lower_init",
+    used_by="ATTAINS (concat backward at init: every slice of an exchangeable output gradient attains [g])",
+    statement=("A slice of an exchangeable output gradient retains its entry scale. For the executed gather "
+               "`Ops.reindex sigma g`, if the retained coordinates are in L^2 and all have second moment s^2, "
+               "then for every nonempty slice E[ms(reindex sigma g)] = s^2, exactly. No independence between "
+               "coordinates is needed. Under the engine's gradient-independence input-law assumption, Gaussian "
+               "init supplies this condition for g = W^T delta through exchangeable columns. It excludes the "
+               "empty slice only."),
+    terms=RESHAPE_FORWARD.terms,
+    lean_identity=PROBABILITY + """
+  (m n : ℕ) (σ : Fin m → Fin n) (g : Fin n → Ω → ℝ) (s : ℝ),
+  0 < m → (∀ i, MemLp (g (σ i)) 2) → (∀ i, ∫ ω, (g (σ i) ω) ^ 2 = s ^ 2) →
+  ∫ ω, Ops.meanSquare m (Ops.reindex σ fun j => g j ω) = s ^ 2
+""",
+    lean_scaling="""
+∀ (N γ : ℝ), 0 < N → (N ^ γ) ^ 2 = (N ^ ({c0_x} * γ)) ^ 2
 """,
 )
 
@@ -449,8 +530,9 @@ GAUSSIAN_LAYER_KURTOSIS = Claim(
 CLAIMS: tuple[Claim, ...] = (
     NONCANCEL_CORRELATED, NONCANCEL_SUM, NONCANCEL_STRICT_DOMINANCE,
     RMS_NORM_OUTPUT_LOWER, L2_NORM_OUTPUT_LOWER, RMS_NORM_BACKWARD_LOWER_INIT, L2_NORM_BACKWARD_LOWER_INIT,
-    SOFTMAX_SPREAD_LOWER, ATTEND_NOISE_LOWER, SOFTMAX_BACKWARD_LOWER_INIT, CONTRACT_SELF_LOWER,
-    LERP_LOWER, OFFSET_LOWER, MUL_LOWER_GLU,
+    SOFTMAX_SPREAD_LOWER, ATTEND_NOISE_LOWER, ATTEND_MEAN_LOWER_VALUE_INDEPENDENCE,
+    SOFTMAX_BACKWARD_LOWER_INIT, CONTRACT_SELF_LOWER,
+    LERP_LOWER, NORMALIZED_RESIDUAL_FORWARD_LOWER_INIT, SLICE_BACKWARD_LOWER_INIT, OFFSET_LOWER, MUL_LOWER_GLU,
     GAUSSIAN_LAYER_KURTOSIS,
 )
 
@@ -458,7 +540,9 @@ CLAIMS: tuple[Claim, ...] = (
 # Gaussian init, satisfy the uncorrelatedness hypotheses)
 EXTRA_THEOREMS: tuple[str, ...] = ("rms_norm_backward_lower_init_independent", "l2_norm_backward_lower_init_independent",
                                    "softmax_backward_lower_init_independent", "attend_noise_lower_independent",
-                                   "mul_lower_glu_gaussian",
+                                   "attend_mean_lower_value_independence_independent",
+                                   "mul_lower_glu_gaussian", "slice_backward_lower_init_gaussian",
+                                   "normalized_residual_forward_lower_init_witness",
                                    # the helper lemmas the claims are assembled from (generic, reusable)
                                    "Positivity.correlated_lower", "Positivity.sum_lower", "Positivity.dominance_lower",
                                    "Positivity.dominance_lower_vec", "Positivity.sq_integral_le",
@@ -538,7 +622,7 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('add', 'backward', 'add_backward', 0, 'in1: g'): 'exact',
     # ----- attend -----
     ('attend', 'forward', 'attend_mean_plus_noise', 0, 'x0+x1'):
-        'upper_only: the mean term rests on value_independence beta (an assumption)',
+        'lower: attend_mean_lower_value_independence',
     ('attend', 'forward', 'attend_mean_plus_noise', 1, 'x0+x1'): 'lower: attend_noise_lower',
     ('attend', 'delta', 'equicorrelated_sum', 0, 'dx0+dx1+gain'):
         'upper_only: assumed alignment (activation_alignment aligned)',
@@ -585,14 +669,12 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('concat', 'backward', 'concat_forward', 0, 'in1: g-x0+x1'):
         'upper_only: training term (a downstream grown weight adds a part proportional to the activation)',
     ('concat', 'backward', 'reshape_forward', 0, 'in0: g'):
-        ("upper_only: a slice of g has g's scale only if g's entries are alike over the parts (at init: g "
-         '= W^T delta)'),
+        'lower: slice_backward_lower_init',
     ('concat', 'backward', 'reshape_forward', 0, 'in0: g+x0-x1'):
         ("upper_only: a slice of g has g's scale only if g's entries are alike over the parts (at init: g "
          '= W^T delta)'),
     ('concat', 'backward', 'reshape_forward', 0, 'in1: g'):
-        ("upper_only: a slice of g has g's scale only if g's entries are alike over the parts (at init: g "
-         '= W^T delta)'),
+        'lower: slice_backward_lower_init',
     ('concat', 'backward', 'reshape_forward', 0, 'in1: g-x0+x1'):
         ("upper_only: a slice of g has g's scale only if g's entries are alike over the parts (at init: g "
          '= W^T delta)'),
@@ -909,8 +991,7 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('feature_reduce', 'backward', 'passthrough', 0, 'in0: factor+g'): 'exact',
     # ----- residual -----
     ('residual', 'forward', 'normalized_residual_forward', 0, '1'):
-        ('upper_only: ms(out) = ms(h)/(ms(h) + eps) needs ms(h) >= eps: h = (1 - c) x + c b is orthogonal '
-         'at init (so ms(h) >= (1 - c)^2 ms(x)), but h cancels for c = 1/2, b = -x in training'),
+        'lower: normalized_residual_forward_lower_init',
     ('residual', 'forward', 'residual_forward', 0, 'x0'): 'exact',
     ('residual', 'delta', 'equicorrelated_sum', 0, 'dx1+factor+gain'):
         "upper_only: coherent depth sum of the blocks' changes (the stated depth-coherence policy)",

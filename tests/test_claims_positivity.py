@@ -24,9 +24,11 @@ from tensor_engine.claims import (ADD_FORWARD, ATTEND_MEAN_PLUS_NOISE, CLAIMS, C
                                   SOFTMAX_DERIVATIVE, SOFTMAX_UNIFORM_INIT, positivity)
 from tensor_engine.claims.core import Claim
 from tensor_engine.exponents import Envelope
-from tensor_engine.claims.positivity import (ATTAIN_KINDS, ATTAINS, ATTEND_NOISE_LOWER, CONTRACT_SELF_LOWER,
+from tensor_engine.claims.positivity import (ATTAIN_KINDS, ATTAINS, ATTEND_MEAN_LOWER_VALUE_INDEPENDENCE,
+                                             ATTEND_NOISE_LOWER, CONTRACT_SELF_LOWER,
                                              L2_NORM_BACKWARD_LOWER_INIT, L2_NORM_OUTPUT_LOWER, LERP_LOWER,
-                                             MUL_LOWER_GLU, NONCANCEL_CORRELATED, OFFSET_LOWER,
+                                             MUL_LOWER_GLU, NONCANCEL_CORRELATED,
+                                             NORMALIZED_RESIDUAL_FORWARD_LOWER_INIT, OFFSET_LOWER,
                                              RMS_NORM_BACKWARD_LOWER_INIT, RMS_NORM_OUTPUT_LOWER,
                                              SOFTMAX_BACKWARD_LOWER_INIT, SOFTMAX_SPREAD_LOWER, attains)
 from tensor_engine.graph import total_size
@@ -48,9 +50,11 @@ ATTAINED = [
     (L2_NORM_BACKWARD_LOWER_INIT, L2_NORM_BACKWARD, [0]),
     (SOFTMAX_SPREAD_LOWER, SOFTMAX_UNIFORM_INIT, [0]),
     (ATTEND_NOISE_LOWER, ATTEND_MEAN_PLUS_NOISE, [1]),
+    (ATTEND_MEAN_LOWER_VALUE_INDEPENDENCE, ATTEND_MEAN_PLUS_NOISE, [0]),
     (SOFTMAX_BACKWARD_LOWER_INIT, SOFTMAX_DERIVATIVE, [0]),
     (CONTRACT_SELF_LOWER, CONTRACT_SELF_DIAGONAL, [0]),
     (LERP_LOWER, LERP_FORWARD, [0, 1]),
+    (NORMALIZED_RESIDUAL_FORWARD_LOWER_INIT, positivity.NORMALIZED_RESIDUAL_FORWARD, [0]),
     (MUL_LOWER_GLU, MUL_FORWARD, [0]),
 ]
 
@@ -151,6 +155,45 @@ def test_lerp_and_mul_lower_claims_match_the_rules():
     rule = rules.forward(ops["mix"], [A, B], rules.ParamScales(SIGMA, None), _Ctx())
     assert LERP_LOWER.exponent(a=A, b=B, sigma=SIGMA) == rule[:2]
     assert MUL_LOWER_GLU.exponent(a=A, b=B) == rules.forward(ops["prod"], [A, B], None, _Ctx())
+
+
+def test_normalized_residual_init_witness_is_attained(monkeypatch):
+    """The consumer report changes status when the normalized-residual lower claim is removed."""
+    from tensor_engine import ADAM, derive_for, nondegeneracy as nd
+
+    def statuses():
+        _, _, _, reports = nd.nondegeneracy(
+            lambda: derive_for(M.deep_transformer(stream="normalized"), ADAM, init_independent_of=("depth",)))
+        return [(w.status, w.basis) for report in reports for rows in report.witness.values() for w in rows
+                if w.row.init and w.row.op_kind == "residual"
+                and any(ref.claim == "normalized_residual_forward" for ref in w.row.cited)]
+
+    assert statuses() and all(status == "attained" and basis == ["normalized_residual_forward_lower_init"]
+                              for status, basis in statuses())
+    key = ("residual", "forward", "normalized_residual_forward", 0, "1")
+    monkeypatch.setitem(ATTAINS, key, "upper_only: mutation removed the init lower bound")
+    assert all(status == "upper_only" and basis ==
+               ["normalized_residual_forward#0: mutation removed the init lower bound"]
+               for status, basis in statuses())
+
+
+def test_attention_mean_init_witness_records_value_independence(monkeypatch):
+    """The consumer reports the conditional claim, and removing it restores the upper-only diagnosis."""
+    from tensor_engine import ADAM, derive_for, nondegeneracy as nd
+
+    def statuses():
+        _, _, _, reports = nd.nondegeneracy(
+            lambda: derive_for(M.deep_transformer(), ADAM, init_independent_of=("depth",)))
+        return [(w.status, w.basis) for report in reports for rows in report.witness.values() for w in rows
+                if w.row.init and w.row.op_kind == "attend"
+                and any(ref.claim == "attend_mean_plus_noise" and ref.term == 0 for ref in w.row.cited)]
+
+    assert statuses() and all(status == "attained" and "attend_mean_lower_value_independence" in basis
+                              for status, basis in statuses())
+    key = ("attend", "forward", "attend_mean_plus_noise", 0, "x0+x1")
+    monkeypatch.setitem(ATTAINS, key, "upper_only: mutation removed the value_independence lower bound")
+    assert all(status == "attained" and "attend_mean_lower_value_independence" not in basis
+               for status, basis in statuses())
 
 
 # ----- ATTAINS: complete and well formed --------------------------------------------------------------------------
@@ -566,7 +609,6 @@ def test_known_cancellation_cases_are_upper_only():
                 ("lerp", "backward", "lerp_backward", 0, "in0: g+sigma"),
                 ("lerp", "backward", "lerp_backward", 0, "in1: g+sigma"), ("lerp", "backward", "passthrough", 0, "in0: g"),
                 ("softmax", "backward", "softmax_derivative", 0, "in0: g"),
-                ("attend", "forward", "attend_mean_plus_noise", 0, "x0+x1"),
                 ("residual", "delta", "equicorrelated_sum", 0, "dx1+factor+gain")]:
         assert attains(*key)[0] == "upper_only", key
     assert attains("act", "forward", "act_bounded_forward", 0, "tanh: x0") == ("lower", "act_tanh_lower")

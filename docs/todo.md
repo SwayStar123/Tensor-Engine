@@ -52,7 +52,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      with the residual multiplier frozen.
    Coverage of new primitives: P0.8.
 3. **Nondegeneracy through primitives** (workstream F):
-   - remaining positivity lemmas that compose at init (witness rows now resolve their producing op structurally);
+   - remaining positivity lemmas that compose at init (survey: `tools/positivity_init_survey.py`; targeted final
+     rerun over `deep`, `deep_normalized_logit`, and `hdit`). Current upper-only init witness keys,
+     `blocked count — key — reason`:
+     - `3 — (lerp, forward, lerp_forward, 2, sigma+x0) — upper-bound decomposition artefact (proved reason)`;
    - analyticity plus engine-generated interval certificates checked in Lean for training
      ("Θ(1) from step k");
    - coefficient certificates: 83 of 92 limiting coefficients have kernel-checked interval certificates under stated
