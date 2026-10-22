@@ -1,4 +1,8 @@
 # Done
+- **P0.9 MLA QK-Clip (2026-10-22).** A Kimi K2-style decoupled-RoPE replica executes QK-Clip through
+  `EngineOptimizer`: matched concatenated score parts derive half-shares for per-head NoPE query/key, the full share
+  for the per-head RoPE query, and no change to the shared RoPE key; malformed component splits reject.
+
 - **P0.5 mHC executed Sinkhorn bounds (2026-10-15, PR #22).** The engine carries simultaneous-axis Sinkhorn copy
   symmetry, derives and exports its inverse-composed-depth epsilon, and uses either that exponent or the
   width-constant positive-epsilon exponent in fixed-size copy propagation while rejecting conflicting consumers. Lean

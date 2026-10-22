@@ -70,24 +70,51 @@ def scaling_param(graph: Graph, t: Tensor, uses: dict[str, int] | None = None) -
 def clip_plan(graph: Graph, score: Op, alpha: float = 0.5) -> Plan:
     """The `Plan` of a bilinear score op (see module docstring)."""
     uses = _uses(graph)
-    sides = [scaling_param(graph, t, uses) for t in score.inputs]
     dims = set(score.output.dims)
-    per = [s is not None and _carries_score_dims(s, operand, dims)
-           for s, operand in zip(sides, score.inputs)]
+    entries = []
+    operands = []
+    components = _score_components(score)
+    for pair in components:
+        component_entries, component_operands = _component_plan(graph, pair, dims, uses, alpha)
+        if len(components) > 1 and not component_entries:
+            raise ValueError(f"{score.output.name}: no parameter scales score component {pair[0].name} x {pair[1].name}")
+        entries.extend(component_entries)
+        operands.extend(component_operands)
+    return Plan(score.output.name, tuple(entries), tuple(operands))
+
+
+def _score_components(score: Op) -> tuple[tuple[Tensor, Tensor], ...]:
+    """Corresponding additive terms of a contraction whose feature operands were concatenated."""
+    left, right = score.inputs
+    left_cat = left.producer is not None and left.producer.kind == "concat"
+    right_cat = right.producer is not None and right.producer.kind == "concat"
+    if not left_cat or not right_cat:
+        return ((left, right),)
+    if len(left.producer.inputs) != len(right.producer.inputs):
+        raise ValueError(f"{score.output.name}: cannot pair concatenated score operands")
+    pairs = tuple(zip(left.producer.inputs, right.producer.inputs))
+    if any(a.dims[-1] != b.dims[-1] for a, b in pairs):
+        raise ValueError(f"{score.output.name}: concatenated score component widths do not match")
+    return pairs
+
+
+def _component_plan(graph: Graph, operands: tuple[Tensor, Tensor], dims: set, uses: dict[str, int],
+                    alpha: float) -> tuple[list[tuple[str, Op, float, bool]], list[Tensor]]:
+    sides = [scaling_param(graph, t, uses) for t in operands]
+    per = [s is not None and _carries_score_dims(s, operand, dims) for s, operand in zip(sides, operands)]
     if sides[0] is not None and sides[1] is not None and sides[0].param.name == sides[1].param.name:
         # both operands from one parameter (e.g. a shared query / key projection): the score is quadratic in it
-        coordinatewise = per[0] and per[1] and score.inputs[0].dims == score.inputs[1].dims
-        return Plan(score.output.name, ((sides[0].param.name, sides[0], 0.5, coordinatewise),),
-                    (score.inputs[0],))
+        coordinatewise = per[0] and per[1] and operands[0].dims == operands[1].dims
+        return [(sides[0].param.name, sides[0], 0.5, coordinatewise)], [operands[0]]
     shares = [alpha, 1 - alpha]
     if per[0] != per[1] and all(s is not None for s in sides):
         shares = [1.0 if p else 0.0 for p in per]       # only one side can be scaled per coordinate: it takes all
     elif sides[0] is None or sides[1] is None:
         shares = [0.0 if s is None else 1.0 for s in sides]
-    kept = [(s, operand, share, p) for s, operand, share, p in zip(sides, score.inputs, shares, per)
+    kept = [(s, operand, share, p) for s, operand, share, p in zip(sides, operands, shares, per)
             if s is not None and share > 0]
-    return Plan(score.output.name, tuple((s.param.name, s, share, p) for s, _, share, p in kept),
-                tuple(operand for _, operand, _, _ in kept))
+    return ([(s.param.name, s, share, p) for s, _, share, p in kept],
+            [operand for _, operand, _, _ in kept])
 
 
 def _carries_score_dims(use: Op, operand: Tensor, score_dims: set) -> bool:

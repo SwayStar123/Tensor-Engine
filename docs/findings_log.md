@@ -3,6 +3,12 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-22 — Concatenated bilinear scores expose their independently scalable parts
+
+QK-Clip now pairs equal-width components of concatenated bilinear operands. In decoupled MLA this derives
+sqrt(eta) on the per-head NoPE query and key, eta on the per-head RoPE query, and no change to the shared RoPE key;
+the executed full logit reaches the threshold. An unequal or unpaired split is undetermined and rejects explicitly.
+
 ## 2026-10-16 — mHC Sinkhorn reads are unknown under the copy-deviation rules
 
 With the mixing contracting the streams' deviation, the mixing-logit gate and bias carry no depth exponent, so the
