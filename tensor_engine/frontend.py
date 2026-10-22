@@ -2430,14 +2430,10 @@ class _Builder:
             if any(identity not in logical_axes for identity in x.storage_axis_ids):
                 raise FrontendError(f"{n1.name}: executed layout has no exact logical-axis correspondence")
             execute_layout = tuple(logical_axes[identity] for identity in x.storage_axis_ids)
-            identity = x.axes[dim].identity
-            if identity not in x.storage_axis_ids:
-                raise FrontendError(f"{n1.name}: reduced axis {dim} has no executed storage axis")
-            execute_axis = x.storage_axis_ids.index(identity)
             try:
                 output = self.g.norm(x.tensor, n1.name, gain=False, over=over, kind="l2", reduce_axes=(dim,),
-                                     execute_axes=(execute_axis,), execute_layout=execute_layout,
-                                     eps=float(epses[0]), clamp_eps=True, reduction_layout=input_shape)
+                                     execute_layout=execute_layout, eps=float(epses[0]), clamp_eps=True,
+                                     reduction_layout=input_shape)
             except ValueError as exc:
                 raise FrontendError(str(exc)) from exc
             return replace(x, tensor=output)

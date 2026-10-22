@@ -21,7 +21,7 @@ from fractions import Fraction
 
 from .assumptions import Stated
 from .activations import of_scale
-from .exponents import ONE, Mono, Number, reduction_axis_size
+from .exponents import ONE, Mono, Number
 
 
 @dataclass(frozen=True)
@@ -40,28 +40,30 @@ def total_size(dims: tuple[Dim, ...]) -> Mono:
     return result
 
 
+def extent_size(extent, name: str) -> Mono:
+    """Scaling of one physical axis's extent: batch grows with B, a feature dim with its width, a position extent as
+    traced, a fixed integer not at all."""
+    if extent == "batch":
+        return Mono.of(batch=1)
+    if isinstance(extent, Dim):
+        return extent.size
+    if isinstance(extent, Mono):
+        return extent
+    if isinstance(extent, int) and not isinstance(extent, bool):
+        return ONE
+    raise ValueError(f"{name}: unverified reduction extent {extent!r}")
+
+
 def reduction_size(layout: tuple, axes: tuple[int, ...], name: str) -> Mono:
-    """Scaling of a physical reduction count, derived from each reduced axis's kind."""
-    size = ONE
-    normalized = tuple(axis % len(layout) if -len(layout) <= axis < len(layout) else axis for axis in axes)
-    if len(set(normalized)) != len(normalized):
-        raise ValueError(f"{name}: duplicate reduction axes {axes}")
-    for raw_axis in axes:
-        if not -len(layout) <= raw_axis < len(layout):
-            raise ValueError(f"{name}: reduction axis {raw_axis} outside input rank {len(layout)}")
-        axis = raw_axis % len(layout)
-        extent = layout[axis]
-        if extent == "batch":
-            axis_size = reduction_axis_size("batch")
-        elif isinstance(extent, Dim):
-            axis_size = reduction_axis_size("feature", extent.size)
-        elif isinstance(extent, Mono):
-            axis_size = reduction_axis_size("position", extent)
-        elif isinstance(extent, int):
-            axis_size = reduction_axis_size("fixed")
-        else:
-            raise ValueError(f"{name}: unverified reduction dimension {extent!r} on axis {raw_axis}")
-        size += axis_size
+    """Scaling of the number of entries reduced over ``axes`` (negative allowed) of a physical ``layout``."""
+    size, seen = ONE, set()
+    for raw in axes:
+        if not -len(layout) <= raw < len(layout):
+            raise ValueError(f"{name}: reduction axis {raw} outside input rank {len(layout)}")
+        if raw % len(layout) in seen:
+            raise ValueError(f"{name}: duplicate reduction axes {axes}")
+        seen.add(raw % len(layout))
+        size += extent_size(layout[raw], name)
     return size
 
 

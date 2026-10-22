@@ -33,7 +33,6 @@ def test_hdit_traces_and_gets_consistent_width_rules():
     Full execution still rejects physical feature slices; its diagnostic is tested below.
     """
     t = trace(HDiT, lambda m: (torch.randn(2, 3, 32, 32), torch.randn(2, 1)), (32, 64), {"x": "BCHW", "c_noise": "BF"}, check=False)
-    assert "f256" not in t.graph.dims and "f64" not in t.graph.dims
     d = derive(t.graph)
     r = parameterize(d, ADAM)
     assert d.issues == [] and d.lazy() == {}

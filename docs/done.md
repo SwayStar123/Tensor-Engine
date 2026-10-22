@@ -1,7 +1,7 @@
 # Done
-- **P0.10.1 physical-axis L2 reductions (2026-10-22).** Reduction counts derive from physical axis kinds; traced L2
-  normalisation over batch or position executes and carries the count's own scaling axis. Norm rules derive the count
-  from the verified input layout and reduced axes rather than storing a duplicate op attribute.
+- **P0.10.1 physical-axis L2 reductions (2026-10-22).** An L2 norm's reduced count comes from its axes' kinds
+  (`graph.reduction_size`) in the scale rules and the init prediction (`predicted_rms(batch=)`); `F.normalize`'s
+  clamp is modelled as the clamp.
 
 - **P0.6 JUPITER bundle (2026-10-22).** `experiments/p06_jupiter.py` packages the LoRA radius, HyperP drift (with
   the `sphere_step_rank` probe and a spectral-normalisation counterfactual), DeepSeek-V4 transfer and mHC grown-gate

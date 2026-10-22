@@ -5,9 +5,9 @@ The full dated entries, newest first; kept verbatim. The summary of current beli
 
 ## 2026-10-22 — Physical-axis L2 follows its reduced count
 
-The exponent IR maps a reduced batch axis to B and a reduced position axis to its traced extent. On the tested iid
-linear projection, shipped-path measurements give the predicted per-entry B^-1/2 or T^-1/2 scale as that count grows;
-this does not establish covariance laws for other reductions.
+The exponent IR maps a reduced batch axis to B and a reduced position axis to its traced extent. Init prediction
+and execution agree on B^-1/2 or T^-1/2 for iid inputs. `F.normalize(eps)` clamps the norm at eps and is modelled as
+that clamp (prediction, dominance), not as an eps added to the squared norm; its radial share and TP limit are rejected.
 
 ## 2026-10-22 — Norm epsilon is exact; frontier fill remains diagnostic
 

@@ -93,9 +93,9 @@ def test_frontend_conv2d_padding_mode_conformance(padding_mode):
         assert off(checks[axis], 0.3) == []
 
 
-@pytest.mark.parametrize(("axis", "dim"), (("batch", 0), ("position", 1)))
-def test_frontend_l2_reduction_uses_physical_axis_count(axis, dim):
-    """A traced physical-axis L2 norm has one entry scale as the reduced count to -1/2."""
+def _physical_l2(dim):
+    """A projection followed by ``F.normalize`` over physical axis ``dim`` (0: batch, 1: position), with the module
+    class and its example inputs."""
     class PhysicalL2(nn.Module):
         def __init__(self, batch=4, position=4):
             super().__init__()
@@ -110,54 +110,48 @@ def test_frontend_l2_reduction_uses_physical_axis_count(axis, dim):
         count = model.batch * model.position * 3
         return (torch.linspace(-1.0, 1.0, count).reshape(model.batch, model.position, 3),)
 
-    axes = {axis: (4, 8)}
-    traced = trace(PhysicalL2, example, None, {"x": "BTF"}, axes=axes, check=True)
+    return PhysicalL2, example
+
+
+def _l2_checks(module, example, traced, axis):
     derivation = derive(traced.graph)
     checks = validate.module_conformance(
-        PhysicalL2, example, traced, derivation, parameterize(derivation, ADAM), ADAM,
+        module, example, traced, derivation, parameterize(derivation, ADAM), ADAM,
         ratios=(1, 2, 4), seeds=3, device="cpu")
-    normalized = next(op.output.name for op in traced.graph.ops
-                      if op.kind == "norm" and op.attrs["norm_kind"] == "l2")
-    forward = next(check for check in checks[axis]
-                   if (check.quantity, check.name) == ("forward", normalized))
-    backward = next(check for check in checks[axis]
-                    if (check.quantity, check.name) == ("grad", normalized))
-    assert forward.engine == pytest.approx(-0.5)
-    assert abs(forward.error) < 0.15
-    assert abs(backward.error) < 0.15
+    return {key: next(check for check in checks[axis] if (check.quantity, check.name) == key)
+            for key in (("forward", _l2_norm(traced).output.name), ("grad", _l2_norm(traced).output.name))}
+
+
+def _l2_norm(traced):
+    return next(op for op in traced.graph.ops if op.kind == "norm" and op.attrs["norm_kind"] == "l2")
+
+
+@pytest.mark.parametrize(("axis", "dim"), (("batch", 0), ("position", 1)))
+def test_frontend_l2_reduction_uses_physical_axis_count(axis, dim):
+    """A traced physical-axis L2 norm has one entry scale as the reduced count to -1/2."""
+    module, example = _physical_l2(dim)
+    traced = trace(module, example, None, {"x": "BTF"}, axes={axis: (4, 8)}, check=True)
+    checks = _l2_checks(module, example, traced, axis)
+    name = _l2_norm(traced).output.name
+    assert checks["forward", name].engine == pytest.approx(-0.5)
+    assert abs(checks["forward", name].error) < 0.15
+    assert abs(checks["grad", name].error) < 0.15
 
 
 @pytest.mark.parametrize(("axis", "dim", "wrong_count"),
                          (("batch", 0, Mono.of(position=1)),
                           ("position", 1, Mono.of(batch=1))))
 def test_frontend_l2_conformance_detects_wrong_reduction_count(axis, dim, wrong_count):
-    class PhysicalL2(nn.Module):
-        def __init__(self, batch=4, position=4):
-            super().__init__()
-            self.batch = batch
-            self.position = position
-            self.projection = nn.Linear(3, 4, bias=False)
-
-        def forward(self, x):
-            return torch.nn.functional.normalize(self.projection(x), dim=dim)
-
-    def example(model):
-        return (torch.randn(model.batch, model.position, 3),)
-
-    traced = trace(PhysicalL2, example, None, {"x": "BTF"},
+    """The measured scale exposes a count taken from the other axis (swapped reduced axis), not an arbitrary one."""
+    module, example = _physical_l2(dim)
+    traced = trace(module, example, None, {"x": "BTF"},
                    axes={"batch": (4, 8), "position": (4, 8)}, check=True)
-    normalized = next(op for op in traced.graph.ops if op.kind == "norm")
+    normalized = _l2_norm(traced)
     correct_count = Mono.of(batch=1) if axis == "batch" else Mono.of(position=1)
     assert norm_reduction_size(normalized) == correct_count
     normalized.attrs["reduce_axes"] = (1,) if dim == 0 else (0,)
     assert norm_reduction_size(normalized) == wrong_count
-    derivation = derive(traced.graph)
-    checks = validate.module_conformance(
-        PhysicalL2, example, traced, derivation, parameterize(derivation, ADAM), ADAM,
-        ratios=(1, 2, 4), seeds=3, device="cpu")
-    forward = next(check for check in checks[axis]
-                   if (check.quantity, check.name) == ("forward", normalized.output.name))
-    assert forward.exceeds(0.15)
+    assert _l2_checks(module, example, traced, axis)["forward", normalized.output.name].exceeds(0.15)
 
 
 def test_attention_sequence_gradients():

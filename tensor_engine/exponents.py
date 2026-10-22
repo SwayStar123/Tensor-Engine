@@ -121,17 +121,6 @@ class Mono:
 ONE = Mono()
 
 
-def reduction_axis_size(kind: str, size: Mono = ONE) -> Mono:
-    """Scaling of the number of entries on one reduced physical axis."""
-    if kind == "batch":
-        return Mono.of(batch=1)
-    if kind in ("position", "feature"):
-        return size
-    if kind == "fixed":
-        return ONE
-    raise ValueError(f"unknown reduction axis kind {kind!r}")
-
-
 @dataclass(frozen=True, eq=False)
 class Envelope:
     """A piecewise exponent represented as a max of minima of monomials."""

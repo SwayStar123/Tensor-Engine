@@ -1850,6 +1850,22 @@ def test_l2_aliased_views_keep_per_use_reduction_layouts():
     assert norm_reduction_size(norms[1]) == Mono.of(position=1)
 
 
+def test_normalize_epsilon_is_the_executed_clamp():
+    """F.normalize(eps) clamps the norm at eps; the traced graph executes that clamp (the trace check compares it
+    with the module on inputs whose norm is below eps, where an added eps would differ)."""
+    class Clamped(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.width = width
+
+        def forward(self, x):
+            return F.normalize(x, dim=-1, eps=50.0)
+
+    traced = trace(Clamped, lambda m: (torch.ones(2, 3, m.width),), (4, 8), {"x": "BTF"}, check=True)
+    norm = next(op for op in traced.graph.ops if op.kind == "norm")
+    assert norm.attrs["clamp_eps"] and norm.attrs["eps"] == 50.0
+
+
 def test_l2_materializes_an_inserted_physical_position_axis():
     class InsertedPositionL2(nn.Module):
         def __init__(self, position=3):
