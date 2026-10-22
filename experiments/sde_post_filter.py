@@ -57,16 +57,18 @@ def _condition(batch: int, tokens: int, old_beta_rule: bool = False) -> Executed
     shape = Shape(BASE, {"width": 1, "batch": batch / BASE_BATCH, "tokens": tokens / BASE_TOKENS}, {})
     model = GraphModel(GRAPH, DERIVATION, rules, shape).double()
     groups = param_groups(model, BASE_LR, BASE_EPS, optimizer=MUON, base_weight_decay=BASE_WEIGHT_DECAY)
-    source_names = {id(parameter): key.rsplit("__", 1)[0] for key, parameter in model.params.items()}
     selected = []
     for group in groups:
         parameter = group["params"][0]
-        source = GRAPH.params[source_names[id(parameter)]]
+        source_name = group["name"].rsplit("__", 1)[0]   # param_groups' engine_name for a GraphModel key
+        if source_name not in GRAPH.params:
+            raise ValueError(f"group {group['name']} does not name a graph parameter ({source_name})")
+        source = GRAPH.params[source_name]
         if (parameter.ndim == 2 and group["transform"].normalises_after_filter
                 and all(dimension.size != Mono() for dimension in source.shape)):
             selected.append(group)
     if len(selected) != 1:
-        raise ValueError(f"expected one post-filter matrix group, found {[group['name'] for group in selected]}")
+        raise ValueError(f"experiment restriction: expected one 2-D post-filter matrix group, found {[group['name'] for group in selected]}")
     group = selected[0]
     if old_beta_rule:
         # The earlier rule: 1 - beta1 scales with SDE time, (batch / base batch) / (tokens / base tokens).
@@ -147,7 +149,7 @@ def validate() -> dict:
         blocks.append({"start": start, "measured": measured})
     seeds = range(CONTROL_START, CONTROL_START + 12)
     base = _sample(reference_condition, seeds)
-    old_beta_rule = {label(condition): paired_log_effect(base, _sample(condition, seeds, old_beta_rule=True))
+    old_beta_rule = {label(condition): paired_log_effect(base, _sample(condition, seeds, True))
                      for condition in TRANSFER_CONDITIONS[:2]}
     return {"predictions": predictions, "blocks": blocks, "old_beta_rule": old_beta_rule}
 

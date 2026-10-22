@@ -6,15 +6,19 @@ The full dated entries, newest first; kept verbatim. The summary of current beli
 ## 2026-10-22 — Post-filter transfer residuals remain descriptive
 
 Width-16 pure-noise fixture. The exact filter and coupled-decay recursion with Muon's sampled Newton-Schulz map
-predicts tail-energy ratios 0.686 (batch 4 to 16), 1.091 (4x tokens) and 1.113 (16x tokens). Shifting the step
-correlations by the map's own error (standard error plus interpolation estimate) gives bands [0.668, 0.705],
-[0.991, 1.194] and [0.779, 1.460], a first-order band, not a bound. Three 12-pair blocks measured 0.680-0.683,
-1.054-1.086 and 1.033-1.080: batch agrees within 1% (signed log residual -0.004 to -0.008, inside the map-error
-band, so not distinguishable from it), duration falls 0.4-7.5% short (-0.004 to -0.075, also inside its band) and is
-unexplained. The earlier scaling of 1 - beta1 with SDE time measured 0.193 and 5.02 at batch and 4x tokens, over 10x
-further from the prediction in log. A 299-block base/base log-effect maximum (0.093) was not used: those independent
-pairs are not an exchangeable null for the paired, prefix-sharing cross-condition residuals, so no acceptance verdict
-is drawn.
+predicts tail-energy ratios (three 12-pair blocks measured):
+
+- batch 4 to 16: 0.686 (0.680-0.683), within 1%, log residual -0.004 to -0.008;
+- 4x tokens: 1.091 (1.054-1.086);
+- 16x tokens: 1.113 (1.033-1.080).
+
+Duration falls 0.4-7.2% short (log residual -0.004 to -0.075). The prediction's own error band, every step correlation
+shifted coherently by the map's standard error plus interpolation estimate, is a first-order worst case, too wide at
+16x (+-30%) to separate map error from a real shortfall: the duration shortfall is neither explained nor excluded.
+In one 12-pair block the earlier scaling of 1 - beta1 with SDE time measured 0.193 (batch) and 5.02 (4x tokens), over
+10x further from the prediction in log than the fixed rule. A 299-block base/base log-effect maximum (0.093) was not
+used: those independent pairs are not an exchangeable null for the paired, prefix-sharing cross-condition residuals, so
+no acceptance verdict is drawn.
 
 ## 2026-10-16 — mHC Sinkhorn reads are unknown under the copy-deviation rules
 
