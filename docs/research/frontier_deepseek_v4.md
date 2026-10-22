@@ -111,6 +111,8 @@ RMSNorm erases that scale, so the pooling weights set only the *direction*.
   Routed weights sum to route_scale, so the routed:shared coefficient ratio is 1.5:1 (Flash) / 2.5:1 (Pro).
 - Hash layers (first 3, all layers are MoE): experts = frozen int table `tid2eid[token_id]` (vocab × 6, not
   trainable, construction UNKNOWN); no bias; gate values still `sqrtsoftplus(W_g x)` normalised × route_scale.
+  The miniature replica takes this table as input; its registry bundles an explicitly synthetic balanced cyclic
+  schedule, which is not a claim about the unpublished table or token-frequency exposure.
 - Balance: aux-loss-free bias (above) plus sequence-wise loss `α Σ_i f_i P_i`, `α = 1e-4`, `f_i = (N_r/(K_r T))
   Σ_t 1[i in topk]`, `P_i = (1/T) Σ_t s_i/Σ_j s_j` [V3 eq. 17-20, α from P§4.2.2]. Node-limited routing removed.
 - Anticipatory Routing (stability): routing indices at step t computed from parameters θ_{t-Δt} (cached in advance);

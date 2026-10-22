@@ -221,15 +221,22 @@ class Graph:
 
     # ----- streams ------------------------------------------------------------------
     @staticmethod
-    def stream_of(t: Tensor) -> Tensor:
-        """The stream-start tensor that ``t`` is a (typical-layer) view of: the output of a stream-starting op,
-        reached through the stream input (input 0) of the ops updating it (`Primitive.stream_role`)."""
+    def maybe_stream_of(t: Tensor) -> Tensor | None:
+        """Return the stream-start tensor reached through stream updates, if any."""
         from .primitives import of
         role = of(t.producer).stream_role if t.producer is not None else None
         if role == "start":
             return t
         if role == "update":
-            return Graph.stream_of(t.producer.inputs[0])
+            return Graph.maybe_stream_of(t.producer.inputs[0])
+        return None
+
+    @staticmethod
+    def stream_of(t: Tensor) -> Tensor:
+        """The stream-start tensor that ``t`` is a (typical-layer) view of."""
+        stream = Graph.maybe_stream_of(t)
+        if stream is not None:
+            return stream
         raise ValueError(f"{t.name} is not a residual stream; start one with graph.stream()")
 
     def tie_depth(self, *names: str) -> None:
