@@ -125,7 +125,7 @@ dominates. The measurement that closes the gap is open; what the result excludes
 | Quantity | Available today | Missing |
 |---|---|---|
 | Role matching $\pi$ | `ParamGeometry`, transform, `Rule` exponents (`Derivation`, `parameterize`) | a `role_key` export incl. branch membership |
-| Exposure $e_h$ | $k/N$ inside `route` (ROUTE_BACKWARD_VALUES) | `Rule.exposure` (Mono + constant) |
+| Exposure $e_h$ | `Rule.exposure` (Mono + exact constant), from the routed support used by the clocks | — |
 | Jacobian factor $s_h$ or $\kappa_h$ | exponents; unit-gauge forward constants per primitive | numeric O(1) init scale of each output path, or FLeRM's $\kappa$ on B |
 | Shared-mode taring | nothing | a `shares(h)` listing of the groups writing each output mode; the split needs measurement |
 | Common factor | executed-Sinkhorn $q$ bounds | one scalar, or measurement |

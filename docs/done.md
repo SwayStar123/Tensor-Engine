@@ -1,4 +1,8 @@
 # Done
+- **P0.10.4 rule exposure (2026-10-22).** Rules and their JSON export carry the graph-derived Mono and exact
+  reference constant used for each parameter's data-exposure clock; dense parameters have exposure 1 and routed
+  parameters have the route's balanced $k/N$ exposure.
+
 - **P0.6 JUPITER bundle (2026-10-22).** `experiments/p06_jupiter.py` packages the LoRA radius, HyperP drift (with
   the `sphere_step_rank` probe and a spectral-normalisation counterfactual), DeepSeek-V4 transfer and mHC grown-gate
   coherence (`mhc_grown_coherence`) runs as sharded, resumable task lists for the release harness; collect validates

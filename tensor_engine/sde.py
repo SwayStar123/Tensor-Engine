@@ -4,6 +4,7 @@ from __future__ import annotations
 import itertools
 import math
 from dataclasses import dataclass, field
+from fractions import Fraction
 
 from .assumptions import Choice, Stated
 from .calculus import MemoryClass, Transform, TransformRuleData, transform_rule_data
@@ -11,10 +12,50 @@ from .claims import (ANYTIME_RULE, SDE_FIXED_INTEGRATED_COVARIANCE, SDE_FIXED_MA
                      SDE_FIXED_MEAN_RESPONSE, SDE_HORIZON_RESPONSE, SDE_MOMENT_CANDIDATE,
                      SDE_STEPS, SDE_TRANSFORM_RESPONSE)
 from .exponents import Mono
+from .graph import Graph
 
 B = Mono.of(batch=1)
 D = Mono.of(tokens=1)
 H = B - D
+
+
+@dataclass(frozen=True)
+class Exposure:
+    """A parameter's fraction of the data: an exact reference value and its scaling monomial."""
+    scale: Mono = Mono()
+    constant: Fraction = Fraction(1)
+
+    def __post_init__(self):
+        if isinstance(self.constant, bool) or not isinstance(self.constant, (int, Fraction)):
+            raise ValueError("exposure constant must be an exact rational")
+        object.__setattr__(self, "constant", Fraction(self.constant))
+        if self.constant <= 0:
+            raise ValueError("exposure constant must be positive")
+
+    def value(self, ratios) -> float:
+        return float(self.constant) * self.scale.value(ratios)
+
+
+def parameter_exposures(graph: Graph) -> dict[str, Exposure]:
+    """Per-parameter data factors read by batch/duration clocks from routed supports."""
+    uses: dict[str, list[tuple[str, Exposure]]] = {name: [] for name in graph.params}
+    for op in graph.ops:
+        if op.param is None or op.attrs.get("parameter_detached"):
+            continue
+        over = op.attrs.get("support_over")
+        exposure = Exposure()
+        if over is not None:
+            exposure = Exposure(op.attrs["exposure_scale"], op.attrs["exposure_constant"])
+        uses[op.param.name].append((op.output.name, exposure))
+    result = {}
+    for name, entries in uses.items():
+        distinct = {exposure for _, exposure in entries}
+        if len(distinct) > 1:
+            details = ", ".join(f"{op}={exposure}" for op, exposure in entries)
+            raise ValueError(f"{name}: parameter uses have different data exposures: {details}")
+        result[name] = next(iter(distinct), Exposure())
+    return result
+
 
 LOG_RATIO_BOUNDARY_TOL = 1e-12
 

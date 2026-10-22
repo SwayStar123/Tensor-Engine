@@ -29,6 +29,7 @@ backward sum over the members reads.
 from __future__ import annotations
 
 import math
+from fractions import Fraction
 
 from .. import provenance, rules
 from ..assumptions import Coherence, GradientScale, JOINT_CAPTURE_INDEPENDENCE, JointLaw, Stated
@@ -36,6 +37,7 @@ from ..capture import Law, averaged
 from ..claims import (ROUTE_BACKWARD_VALUES, ROUTE_FORWARD, ROUTE_NORMALIZER, ROUTE_WEIGHT_CHANGE, SPARSE_RMS)
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Dim, Graph, Tensor
+from ..sde import Exposure
 from .base import Primitive
 
 SPREAD_ROUTING = Stated(
@@ -99,10 +101,13 @@ class Route(Primitive):
         k = top.size if isinstance(top, Dim) else top
         if not k.le(over.size):
             raise ValueError(f"route {name}: k = {k} may outgrow the group {over} = {over.size}")
-        mark_active(values, over, k)
-        mark_active(scores, over, k)
+        support_base = 1 if top_dim is None else top_dim.base_size
+        exposure = Exposure(k - over.size, Fraction(support_base, over.base_size))
+        mark_active(values, over, k, exposure)
+        mark_active(scores, over, k, exposure)
         return graph._op(Route.kind, (scores, values), values.dims[1:], name, top=k, top_dim=top_dim,
-                         normalize=normalize, factor=scale, base_scale=base_scale, free_axes=free_axes)
+                         normalize=normalize, factor=scale, base_scale=base_scale, free_axes=free_axes,
+                         exposure_scale=exposure.scale)
 
     def capture_law(self, op, laws, scales):
         if scales.assumptions.capture_joint_law is JointLaw.UNKNOWN:
@@ -139,7 +144,8 @@ class Route(Primitive):
         return [t + ctx.factor(op) for t in rules._product_delta(weight, dweight, xs[1], dvalue, gain)]
 
     def backward(self, op, xs, g, p, factor, a):
-        top, over = op.attrs["top"], op.inputs[0].size
+        top = op.attrs["top"]
+        over = top - op.attrs["exposure_scale"]
         weight, normaliser = self.weights(op, xs[0])
         d_values = ROUTE_BACKWARD_VALUES.exponent(scale=factor, weight=weight, g=g, top=top, over=over)
         # c <g, v_e - u> / S summed over the value coordinates: aligned in training, else independent terms
@@ -246,7 +252,7 @@ class Route(Primitive):
 
 
 
-def mark_active(t: Tensor, over: Dim, k: Mono) -> None:
+def mark_active(t: Tensor, over: Dim, k: Mono, exposure: Exposure) -> None:
     """Mark the ops upstream of ``t`` whose outputs carry ``over`` and that sum their output gradient over it in their
     backward (a matrix parameter: a broadcast `grouped` member sum, a linear map's fan-out) with ``support_over`` =
     over and ``support`` = k:
@@ -260,9 +266,13 @@ def mark_active(t: Tensor, over: Dim, k: Mono) -> None:
         seen.add(id(t))
         op = t.producer
         if op.param is not None and op.param.is_matrix:
-            if op.attrs.get("support_over", over) != over or op.attrs.get("support", k) != k:
+            if (op.attrs.get("support_over", over) != over or op.attrs.get("support", k) != k
+                    or op.attrs.get("exposure_scale", exposure.scale) != exposure.scale
+                    or op.attrs.get("exposure_constant", exposure.constant) != exposure.constant):
                 raise ValueError(f"{op.output.name} is routed twice with different supports")
             op.attrs["support_over"], op.attrs["support"] = over, k     # a Mono attr: `Graph.along` maps it
+            op.attrs["exposure_scale"] = exposure.scale
+            op.attrs["exposure_constant"] = exposure.constant
         stack.extend(op.inputs)
 
 

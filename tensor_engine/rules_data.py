@@ -13,11 +13,11 @@ from .exponents import Envelope, Mono, mono_max, mono_min
 from .graph import Tensor
 from .calculus import DecayRadius
 from .parameterize import Gauge, MultiplierFree, Rule, parameterize
-from .sde import CertificateStatus, CorrectorStatus, TrainingScale, Undetermined
+from .sde import CertificateStatus, CorrectorStatus, Exposure, TrainingScale, Undetermined
 from .errors import CertificateValidationError, DerivationError
 from .solve import Derivation, derive, resolve_assumptions
 
-SCHEMA_VERSION = 11
+SCHEMA_VERSION = 12
 COEFFICIENTS = ("init_std", "multiplier", "lr", "eps", "weight_decay",
                 "one_minus_beta1", "one_minus_beta2")
 
@@ -252,6 +252,7 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
     """Rules must match the rendering options. Provenance re-derives each alternative; O(1) constants are omitted."""
     used = {axis for rule in rules.values() for coefficient in COEFFICIENTS
             for axis in _axes(getattr(rule, coefficient))}
+    used |= {axis for rule in rules.values() for axis in rule.exposure.scale.axes}
     used |= {axis for scale, _ in derivation.numeric_scales.values() for axis in scale.axes}
     sizes = _validate_base_sizes(base_sizes, used)
 
@@ -283,6 +284,9 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
         parameters[name] = {
             "shape": rule.shape,
             "plain_step": rule.plain_step,
+            "exposure": {"scale": _mono_data(rule.exposure.scale),
+                         "constant": {"numerator": rule.exposure.constant.numerator,
+                                      "denominator": rule.exposure.constant.denominator}},
             "rests_on": [{"name": item.name, "statement": item.statement} for item in rule.assumes],
             "diagnostics": {
                 "corrector_status": None if rule.corrector_status is None else rule.corrector_status.value,
@@ -401,6 +405,15 @@ def load_rules(data: Mapping) -> LoadedRules:
                 raise ValueError(f"{name}.{coefficient}: invalid status {status!r}")
             provenance[name][coefficient] = tuple(entry["depends_on"])
         assumes = tuple(Stated(item["name"], item["statement"]) for item in parameter["rests_on"])
+        exposure_data = parameter["exposure"]
+        constant_data = exposure_data["constant"]
+        try:
+            constant = Fraction(constant_data["numerator"], constant_data["denominator"])
+        except (KeyError, TypeError, ValueError, ZeroDivisionError) as error:
+            raise ValueError(f"{name}.exposure.constant: malformed rational ({error!r})") from None
+        if constant <= 0:
+            raise ValueError(f"{name}.exposure.constant: expected a positive rational")
+        exposure = Exposure(_decode_monomial_expression(exposure_data["scale"], f"{name}.exposure.scale"), constant)
         diagnostics = parameter["diagnostics"]
         corrector = diagnostics["corrector_status"]
         offset_certificate = diagnostics["offset_certificate_status"]
@@ -427,6 +440,7 @@ def load_rules(data: Mapping) -> LoadedRules:
                             memory_class=diagnostics["memory_class"],
                             response_source=diagnostics["response_source"],
                             capture=_load_capture(parameter["capture"], name),
+                            exposure=exposure,
                             plain_step=parameter["plain_step"])
     numeric_scales = {}
     for i, entry in enumerate(data["numeric_scales"]):
@@ -440,6 +454,7 @@ def load_rules(data: Mapping) -> LoadedRules:
         numeric_scales[key] = (_decode_monomial_expression(entry["expression"], field + ".expression"), reason)
     used = {axis for rule in result.values() for coefficient in COEFFICIENTS
             for axis in _axes(getattr(rule, coefficient))}
+    used |= {axis for rule in result.values() for axis in rule.exposure.scale.axes}
     used |= {axis for scale, _ in numeric_scales.values() for axis in scale.axes}
     sizes = _validate_base_sizes(data["base_sizes"], used)
     assumptions = tuple(Stated(item["name"], item["statement"]) for item in data["derivation_rests_on"])
