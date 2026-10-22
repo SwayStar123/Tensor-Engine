@@ -18,6 +18,24 @@ class Reshape(Primitive):
 
     builders = ("reshape", "slice")
 
+    def output_layout(self, op):
+        x = op.inputs[0]
+        layout = x.physical_layout
+        if layout is None:
+            return None
+        if op.attrs.get("physical_identity"):
+            return layout
+        if "physical_shape" in op.attrs:
+            return tuple(op.attrs["physical_shape"])
+        if "order" in op.attrs:
+            if len(op.attrs["order"]) != len(layout):
+                return None
+            return tuple(layout[index] for index in op.attrs["order"])
+        if len(layout) < len(x.dims) or layout[-len(x.dims):] != x.dims:
+            return None
+        prefix = layout[:-len(x.dims)] if x.dims else layout
+        return (*prefix, *op.output.dims)
+
     @staticmethod
     def reshape(graph: Graph, x: Tensor, dims: tuple[Dim, ...], name: str, order=None) -> Tensor:
         """Regroup feature dims, e.g. ``(heads, head_dim) -> (d_model,)``; sizes must match."""
@@ -153,7 +171,8 @@ class Reshape(Primitive):
             # which features it keeps (or which positions it folds in) is not recorded
             raise NotImplementedError(f"slice {op.output.name} changes the number of features "
                                       f"({math.prod(xs[0].shape[2:])} -> {math.prod(sizes)}): not executed")
-        return xs[0].reshape(*xs[0].shape[:2], *sizes)
+        prefix_rank = xs[0].dim() - len(op.inputs[0].dims)
+        return xs[0].reshape(*xs[0].shape[:prefix_rank], *sizes)
 
     def predict(self, op, xs, ctx):
         return xs[0]
@@ -167,9 +186,7 @@ class Reshape(Primitive):
         return StepRule(lambda g: (g,), abs_mean=xs[0].abs, kurt=xs[0].kurt, inherit=True)     # a regrouping keeps every entry
 
     def limit(self, op, model, xs, layer, name):
-        if "physical_shape" in op.attrs:
-            return model.tape.linear_map(xs[0], lambda value: value, model.act_axes(op.output.dims), name)
-        return model.tape.linear_map(xs[0], model.fn(op), model.act_axes(op.output.dims), name)   # a fixed linear map
+        return model.linear_map(op, xs[0], model.fn(op), name)
 
     def limit_fluctuation(self, op, model, layer, exponent, coef):
         return exponent, coef

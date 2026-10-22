@@ -5703,7 +5703,7 @@ def test_graph_position_mean_rejects_unverified_reshape():
 
     graph = Graph()
     x = graph.input("x", graph.dim("fixed"), encoding="dense")
-    x = graph.reshape(x, x.dims, "unknown")
+    x = graph.reshape(x, x.dims, "unknown", order=(0,))
     with pytest.raises(ValueError, match="mean.*unverified reduction layout"):
         graph.position_mean(x, "mean")
 
