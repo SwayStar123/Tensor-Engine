@@ -4,9 +4,6 @@ Results the engine and its validation produced beyond reproducing published rule
 index of the dated entries. **The full entries are in [`findings_log.md`](findings_log.md)**, newest first and kept
 verbatim. When code, docs or todo items cite "findings <date> '<title>'", that title is listed in the index below.
 
-- [Split-skew calibration is scalar, not Adam-dependent](findings_log.md#2026-10-22--split-skew-calibration-is-scalar-not-adam-dependent)
-- [Prior CPU fixed-filter claim was not a shipped-path measurement](findings_log.md#2026-10-22--prior-cpu-fixed-filter-claim-was-not-a-shipped-path-measurement)
-- [CPU fixed filters follow the centred response signatures](findings_log.md#2026-10-22--cpu-fixed-filters-follow-the-centred-response-signatures)
 - [Smooth-map VJPs explicitly reject windows requiring degree above eight](findings_log.md#2026-10-22--smooth-map-vjps-explicitly-reject-windows-requiring-degree-above-eight)
 
 - [Same-estimator calibration leaves the Muon router contrast unresolved](findings_log.md#2026-10-22--same-estimator-calibration-leaves-the-muon-router-contrast-unresolved)
