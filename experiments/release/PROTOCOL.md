@@ -1,6 +1,6 @@
 # Release experiment: regular tuning vs engine transfer
 
-Pre-registered: written before any stage ran. Changes after Stage 1 starts are appended to the change log at the end,
+Pre-registered: written before any stage ran. Changes after Stage 1a starts are appended to the change log at the end,
 each with its reason; gates are never edited after their stage has run.
 
 ## Question
@@ -89,24 +89,31 @@ minimum is at an edge. Seeds: seed 1 runs the full grid; seeds 2 and 3 run the b
 Each gate has a numeric criterion, the reference it is checked against, and the action on failure. A failed gate
 stops the ladder until it is diagnosed. The fix and the re-run are logged below. No gate is loosened to pass.
 
-### Stage 0: local (RTX 3090 + CPU)
+### Stage 0: local, CPU only, single process, tiny widths
 
 | gate | criterion | reference | on failure |
 |---|---|---|---|
-| 0.1 tests | `tests/test_release_*.py` pass: both models × three arms build and step; config / sweep / analysis tools | — | fix the code |
-| 0.2 resume | a run killed after a timer checkpoint and resumed gives train-loss and eval records **bit-identical** to the uninterrupted run (deterministic mode), on CPU and on the 3090 | the uninterrupted run | fix checkpoint / RNG / data position |
+| 0.1 tests | `tests/test_release_*.py` pass: both models × three arms build and step; config, sweep and analysis tools | — | fix the code |
+| 0.2 resume | a run stopped through its STOP file and resumed gives **bit-identical** train-loss and eval records (deterministic mode) | the uninterrupted run | fix checkpoint / RNG / data position |
 | 0.3 traced = executed | the frontend's graph check passes at release `Dims`, and the sparse MoE forward and gradients equal the dense ones within 1e-10 relative (float64) | the traced graph, via the dense module | fix the dispatch; report to the main session if it needs an engine change |
-| 0.4 coordinates | `experiments/release/coord.py`, widths 128 / 256 / 512, 3 seeds, at init and after 10 steps at the P-optimal lr. Engine and μP: the per-width-doubling log₂ slope of the RMS of every block output, the final residual and the logits is within ±0.15. SP after 10 steps: the logits' slope ≥ +0.3. The engine arm additionally passes `validate.module_conformance` at tolerance 0.4. | width-independent RMS (Engine, μP); TP5's prediction that SP Adam updates grow with width (SP) | engine failure: stop and report as an engine finding. μP / SP failure: fix the baseline code. |
-| 0.5 dry run | Llama and DeepSeek at widths 128 / 256 / 512, 5 lrs, 300 steps on a local byte-level corpus; `analyze.py` produces every plot and table | — | fix the pipeline |
+| 0.4 dry run | `analyze.py` and `collect.py` produce every plot, table and gate file from synthetic final.json / log.jsonl files | — | fix the pipeline |
 
-### Stage 1: JUPITER `develbooster` (≤ 4 nodes, ≤ 2 h per job)
+### Stage 1a: JUPITER, small-scale GPU validation (one array submit, one collect command)
+
+| gate | criterion | reference | on failure |
+|---|---|---|---|
+| 1a.1 coordinates | `coord.py`, widths 128 / 256 / 512 / 1024, 3 seeds, at init and after 10 steps at lr 2⁻⁸ (engine base) / 2⁻¹⁰ (SP, μP), both models. Engine and μP: the per-width-doubling log₂ slope of the RMS of every block output, the final residual and the logits lies within ±0.15. SP after 10 steps: the logits' slope is ≥ +0.3. The engine arm also passes `validate.module_conformance` at tolerance 0.4. | width-independent RMS (Engine, μP); TP5's prediction that SP Adam updates grow with width (SP) | engine failure: stop and report it as an engine finding. μP / SP failure: fix the baseline code. |
+| 1a.2 tiny landscape | both models, widths 128 / 256 / 512, depth 2 (Llama 4), 7 lrs, all arms, 2000 steps × B 64 on FineWeb-Edu; `analyze.py` produces every plot and gate table | — (a dry run of the analysis; the numbers are not a claim) | fix the pipeline |
+| 1a.3 GPU resume | on one GPU, deterministic mode: STOP after step 30 and resume gives bit-identical records to the uninterrupted 60-step run (both models); in non-deterministic bf16 mode, the per-step losses agree within 1e-3 relative | the uninterrupted run | fix checkpoint / RNG / data position |
+
+### Stage 1b: JUPITER, multi-node mechanics and throughput (one submit, one collect)
 
 | gate | criterion | on failure |
 |---|---|---|
-| 1.1 environment | `slurm/check_env.sbatch` passes: torch sees 4 GPUs, bf16, the flash SDPA backend, NCCL all-reduce across 2 nodes, torch.compile of one block of each model, and both engine traces at release sizes | switch to the Apptainer fallback |
-| 1.2 throughput | each Stage W / L / T shape runs 50 steps. Record measured tokens/s and MFU; replace the plan's assumed MFU with the measured one and recompute the budget. For DeepSeek, also record sparse-MoE throughput against the dense module. | adjust micro-batch / act_ckpt / compile; report the revised budget |
-| 1.3 requeue | a 2-node run with `--time=00:20:00` and `--signal=B:USR1@300` checkpoints on the signal, requeues and resumes. The loss continues from the checkpointed step, and the step / token counters match. | fix the sbatch / trainer |
-| 1.4 data order | every rank's batch indices across 2 nodes equal the single-process global batch slice (logged hashes) | fix data.py |
+| 1b.1 environment | `check_env`: torch sees 4 GPUs, bf16, the flash SDPA backend, NCCL all-reduce across 2 nodes, torch.compile of one block of each model, and both engine traces at release sizes | switch to the Apptainer fallback |
+| 1b.2 throughput | every Stage W / L / T shape runs 60 steps on its planned node count. Record measured tokens/s and MFU, replace the assumed MFU with the measured one, and recompute the budget. For DeepSeek, also record sparse vs dense MoE throughput. | adjust micro-batch / act_ckpt / compile; report the revised budget |
+| 1b.3 requeue | a 2-node run with `--time=00:20:00` and `--signal=B:USR1@300` checkpoints on the signal, requeues and resumes. The loss continues from the checkpointed step, and the step / token counters match. | fix the sbatch / trainer |
+| 1b.4 data order | across 2 nodes, every rank's batch indices equal the single-process global batch slice (the trainer's logged hashes) | fix data.py |
 
 ### Stage 2: pilot (the SMALL variant end to end, plus μP in W and the parity run)
 
@@ -124,7 +131,7 @@ Analysis and plots must run end to end on the pilot data.
 
 Starts only after every Stage 2 gate passes and the user gives go.
 
-## Compute (GPU-hours, GH200 at 989 TF bf16 peak; MFU assumed until Stage 1 measures it)
+## Compute (GPU-hours, GH200 at 989 TF bf16 peak; MFU assumed until Stage 1b measures it)
 
 - **FLOPs per token:**
   - Llama: 6·(non-embedding + head params) + 6·L·T·d.
