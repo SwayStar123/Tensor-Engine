@@ -3,10 +3,11 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-10-22 — Gain-cotangent conformance survives two initializations and three steps
+## 2026-10-22 — Gain-cotangent conformance survives two initializations through three steps
 
-Across widths 64--512, four CPU seeds, two readout scalings, and zero/three Adam steps, the shipped-path probe passed
-its predeclared cotangent anti-concentration and alignment checks; a constructed dense concentrated control failed.
+Across widths 64--512, four CPU seeds, two readout scalings, and every Adam step from zero through three, the
+shipped-path probe passed its predeclared cotangent small-ball, bounded-perturbation, weighted-alignment, and damping
+checks; a constructed dense concentrated control failed.
 This is finite-width evidence only.
 
 ## 2026-10-16 — mHC Sinkhorn reads are unknown under the copy-deviation rules

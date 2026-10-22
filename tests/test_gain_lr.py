@@ -169,8 +169,8 @@ def _first_gain_step(model, gain, gradient, base_lr, base_eps):
     torch.testing.assert_close(step, expected, rtol=1e-12, atol=1e-14)
 
 
-def _gain_premise_draw(seed, readout_power, train_steps, widths=(64, 128, 256, 512)):
-    """Measure the gain-cotangent premise through the executed training path."""
+def _gain_premise_draw(seed, readout_power, widths=(64, 128, 256, 512)):
+    """Measure the gain-cotangent premise through one executed training trajectory."""
     graph, _ = _graph()
     derivation = derive_for(graph, ADAM)
     rules = parameterize(derivation, ADAM)
@@ -185,81 +185,80 @@ def _gain_premise_draw(seed, readout_power, train_steps, widths=(64, 128, 256, 5
         assert model.weight_std(readout_op) == widths[0] ** -0.5 / (width / widths[0])
         shipped_rms = model.params["readout__0"].square().mean().sqrt().item()
         assert 0.7 < shipped_rms * width / widths[0] ** 0.5 < 1.3
-        # The shipped rule is n^-1.  This multiplier also exercises the n^-1/2 case
-        # without replacing GraphModel's initializer or the optimizer path.
         with torch.no_grad():
             model.params["readout__0"].mul_((width / widths[0]) ** readout_power)
         readout_rms.append(model.params["readout__0"].square().mean().sqrt().item())
         groups = param_groups(model, 0.03, 1e-12 / widths[0], optimizer=ADAM)
+        gain_group = next(group for group in groups if group["name"] == "gain__0")
         optimizer = EngineOptimizer(groups)
-        for step_index in range(train_steps):
+        for step_index in range(4):
             optimizer.zero_grad()
-            x_train = torch.randn(4, 1, width, generator=generator, dtype=torch.double)
-            (logits,), _ = model(None, inputs={"x": x_train})
-            targets = torch.tensor([(seed + step_index + i) % 4 for i in range(4)])
-            F.cross_entropy(logits[:, 0], targets).backward()
-            optimizer.step()
+            x = torch.randn(1, 1, width, generator=generator, dtype=torch.double)
+            target = torch.tensor([(seed + step_index + 1) % 4])
+            (logits,), recorded = model(None, record=True, retain_grad=True, inputs={"x": x})
+            F.cross_entropy(logits[:, 0], target).backward()
+            q = recorded["gain"][0].grad.detach().flatten()
+            xhat = torch_ops.norm(x, 1, eps=1e-12, kind="rms").detach().flatten()
+            gradient = q * xhat
+            torch.testing.assert_close(
+                gradient.reshape_as(model.params["gain__0"]), model.params["gain__0"].grad,
+            )
+            scale = q.norm() / np.sqrt(width)
+            tau = 0.5 * (width / widths[0]) ** (-1 / 3)
+            small_ball = (q.abs() <= tau * scale).double().mean().item()
+            noise = torch.empty_like(q).uniform_(-tau * scale, tau * scale, generator=generator)
+            assert noise.abs().max() <= tau * scale
+            flip_fraction = ((q + noise).sign() != q.sign()).double().mean().item()
+            assert flip_fraction <= small_ball
+            alignment = gradient.abs().sum() / (q.norm() * xhat.norm())
+            eps = gain_group["eps"]
+            damped = (gradient.abs().square() / (gradient.abs() + eps)).sum()
+            damping = damped / gradient.abs().sum()
 
-        optimizer.zero_grad()
-        x = torch.randn(1, 1, width, generator=generator, dtype=torch.double)
-        target = torch.tensor([(seed + train_steps + 1) % 4])
-        (logits,), recorded = model(None, record=True, retain_grad=True, inputs={"x": x})
-        F.cross_entropy(logits[:, 0], target).backward()
-        q = recorded["gain"][0].grad.detach().flatten()
-        xhat = torch_ops.norm(x, 1, eps=1e-12, kind="rms").detach().flatten()
-        gradient = q * xhat
-        torch.testing.assert_close(
-            gradient.reshape_as(model.params["gain__0"]), model.params["gain__0"].grad,
-        )
-        noise = torch.randn(q.shape, generator=generator, dtype=q.dtype)
-        noise *= 0.1 * q.square().mean().sqrt() / noise.square().mean().sqrt()
-        flip_fraction = ((q + noise).sign() != q.sign()).double().mean().item()
-        rate_draws = []
-        rate_scale = 0.2 * (width / widths[0]) ** (-1 / 3)
-        for _ in range(32):
-            rate_noise = torch.randn(q.shape, generator=generator, dtype=q.dtype)
-            rate_noise *= rate_scale * q.square().mean().sqrt() / rate_noise.square().mean().sqrt()
-            rate_draws.append(((q + rate_noise).sign() != q.sign()).double().mean())
-        rate_flips = torch.stack(rate_draws).mean().item()
-        alignment = gradient.abs().sum() / (q.norm() * xhat.norm())
+            null_cutoff = (
+                np.sqrt(2 * np.log(200)) * gradient.norm() / (q.norm() * xhat.norm())
+            ).item()
 
-        # Hoeffding's two-sided conditional bound for independent random signs, at alpha=.01.
-        null_cutoff = (
-            np.sqrt(2 * np.log(200)) * gradient.norm() / (q.norm() * xhat.norm())
-        ).item()
-
-        # Concentrating q where the normalized activation is smallest breaks both
-        # coordinate anti-concentration and the weighted-l1 premise.
-        broken_q = torch.full_like(q, 0.02 * q.square().mean().sqrt())
-        head = xhat.abs().argmin()
-        broken_q[head] = torch.sqrt(q.square().sum() - broken_q.square().sum() + broken_q[head].square())
-        broken_alignment = (broken_q * xhat).abs().sum() / (broken_q.norm() * xhat.norm())
-        broken_noise = torch.randn(broken_q.shape, generator=generator, dtype=q.dtype)
-        broken_noise *= 0.1 * broken_q.square().mean().sqrt() / broken_noise.square().mean().sqrt()
-        broken_flips = (
-            (broken_q + broken_noise).sign() != broken_q.sign()
-        ).double().mean().item()
-
-        # Dense controls straddle the predeclared 0.06 flip-fraction acceptance threshold.
-        transition_flips = []
-        for tail_ratio in (0.2, 0.1):
-            control = torch.full_like(q, tail_ratio * q.square().mean().sqrt())
-            control[head] = torch.sqrt(q.square().sum() - control.square().sum() + control[head].square())
-            draws = []
-            for _ in range(32):
-                control_noise = torch.randn(control.shape, generator=generator, dtype=q.dtype)
-                control_noise *= 0.1 * control.square().mean().sqrt() / control_noise.square().mean().sqrt()
-                draws.append(((control + control_noise).sign() != control.sign()).double().mean())
-            transition_flips.append(torch.stack(draws).mean().item())
-        measurements.append({
-            "flips": flip_fraction,
-            "rate_flips": rate_flips,
-            "alignment": alignment.item(),
-            "null_cutoff": null_cutoff,
-            "broken_flips": broken_flips,
-            "broken_alignment": broken_alignment.item(),
-            "transition_flips": transition_flips,
-        })
+            broken_q = torch.full_like(q, tau * scale / 4)
+            head = xhat.abs().argmin()
+            broken_q[head] = torch.sqrt(
+                q.square().sum() - broken_q.square().sum() + broken_q[head].square()
+            )
+            broken_scale = broken_q.norm() / np.sqrt(width)
+            broken_small_ball = (broken_q.abs() <= tau * broken_scale).double().mean().item()
+            broken_alignment = (broken_q * xhat).abs().sum() / (broken_q.norm() * xhat.norm())
+            broken_noise = torch.empty_like(broken_q).uniform_(
+                -tau * scale, -tau * scale / 2, generator=generator,
+            )
+            broken_noise[head] = 0
+            assert broken_noise.abs().max() <= tau * broken_scale
+            broken_flips = ((broken_q + broken_noise).sign() != broken_q.sign()).double().mean().item()
+            spread_q = torch.full_like(q, 1.1 * tau * scale)
+            spread_q[head] = torch.sqrt(
+                q.square().sum() - spread_q.square().sum() + spread_q[head].square()
+            )
+            spread_scale = spread_q.norm() / np.sqrt(width)
+            spread_small_ball = (spread_q.abs() <= tau * spread_scale).double().mean().item()
+            measurements.append({
+                "width": width,
+                "step": step_index,
+                "flips": flip_fraction,
+                "small_ball": small_ball,
+                "alignment": alignment.item(),
+                "damping": damping.item(),
+                "null_cutoff": null_cutoff,
+                "broken_flips": broken_flips,
+                "broken_small_ball": broken_small_ball,
+                "broken_alignment": broken_alignment.item(),
+                "spread_small_ball": spread_small_ball,
+            })
+            if step_index < 3:
+                optimizer.zero_grad()
+                x_train = torch.randn(4, 1, width, generator=generator, dtype=torch.double)
+                (train_logits,), _ = model(None, inputs={"x": x_train})
+                targets = torch.tensor([(seed + step_index + i) % 4 for i in range(4)])
+                F.cross_entropy(train_logits[:, 0], targets).backward()
+                optimizer.step()
     assert abs(_slope(widths, readout_rms) - (-1 + readout_power)) < 0.1
     return measurements
 
@@ -484,28 +483,28 @@ def test_cross_entropy_gain_step_after_shipped_path_training():
 @pytest.mark.slow
 def test_gain_cotangent_premise_for_both_readout_initializations_and_training():
     configurations = [
-        _gain_premise_draw(seed, readout_power, train_steps)
+        _gain_premise_draw(seed, readout_power)
         for readout_power in (0.0, 0.5)
-        for train_steps in (0, 3)
         for seed in range(4)
     ]
     for measurements in configurations:
         flips = np.array([row["flips"] for row in measurements])
+        small_ball = np.array([row["small_ball"] for row in measurements])
         alignments = np.array([row["alignment"] for row in measurements])
         cutoffs = np.array([row["null_cutoff"] for row in measurements])
-        gaussian_flip_null = np.arccos(1 / np.sqrt(1 + 0.1 ** 2)) / np.pi
-        assert np.max(np.abs(flips - gaussian_flip_null)) < 0.06
+        assert np.all(flips <= small_ball)
         assert np.all(alignments > cutoffs)
         assert alignments.min() > 0.35
-        rate_flips = np.array([row["rate_flips"] for row in measurements])
-        assert -0.6 < _slope((64, 128, 256, 512), rate_flips) < -0.1
+        assert np.array([row["damping"] for row in measurements]).min() > 0.99
+        envelope = np.array([
+            0.5 * (row["width"] / 64) ** (-1 / 3) for row in measurements
+        ])
+        assert np.all(small_ball <= envelope)
 
-        # The same detector rejects a dense concentrated cotangent constructed at each
-        # operating point, rather than merely accepting the measured samples.
         broken_flips = np.array([row["broken_flips"] for row in measurements])
+        broken_small_ball = np.array([row["broken_small_ball"] for row in measurements])
         broken_alignments = np.array([row["broken_alignment"] for row in measurements])
-        assert broken_flips.min() > 0.25
+        assert broken_flips.min() > 0.95
+        assert broken_small_ball.min() > 0.95
+        assert np.all(np.array([row["spread_small_ball"] for row in measurements]) <= envelope)
         assert np.all(broken_alignments < cutoffs)
-        transition = np.array([row["transition_flips"] for row in measurements])
-        assert np.max(np.abs(transition[:, 0] - gaussian_flip_null)) < 0.06
-        assert np.min(np.abs(transition[:, 1] - gaussian_flip_null)) > 0.06

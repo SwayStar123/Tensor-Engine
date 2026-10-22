@@ -9,7 +9,11 @@ $$n^{-1}\#\{i:|q_i|\leq \tau_n s_n\}\to0,\qquad
 \frac{\sum_i|q_i h_i|}{\|q\|_2\|h\|_2}\geq c>0,$$
 
 and the finite-width perturbation $e$ being compared with $q$ satisfies
-$\|e\|_\infty\leq\tau_n s_n$.  These statements may be conditional on the training data.  They must
+$\|e\|_\infty\leq\tau_n s_n$.  For Adam epsilon $\epsilon>0$, also require
+
+$$\sum_i\frac{|g_i|^2}{|g_i|+\epsilon}\geq c_\epsilon\sum_i|g_i|$$
+
+for some $c_\epsilon>0$. These statements may be conditional on the training data.  They must
 hold at each of the finitely many steps in question; they are not consequences of bounded operator size or rank.
 
 ## Conditional implication
@@ -20,9 +24,9 @@ sign-step pairing
 
 $$\sum_i |g_i|=\sum_i|q_i h_i|\geq c\|q\|_2\|h\|_2.$$
 
-For Adam with positive epsilon, the exact first-step pairing replaces this sum by
-$\sum_i |g_i|^2/(|g_i|+\epsilon)$; retaining a constant fraction of the displayed lower bound is the
-corresponding directly checkable damping condition.  A union bound proves the same conclusions for fixed $T$.
+For Adam with positive epsilon, the exact first-step pairing replaces this sum by the left side of the damping
+condition, which retains a constant fraction of the displayed lower bound. This is a first-step Adam identity;
+an implication for later updates additionally needs control of Adam's accumulated moments.
 In particular, a conditional small-ball bound
 $n^{-1}\#\{|q_i|\leq t s_n\}=O_p(t)$ and
 $\|e\|_\infty=O_p(n^{-1/3}s_n)$ gives an $O_p(n^{-1/3})$ flip fraction.
