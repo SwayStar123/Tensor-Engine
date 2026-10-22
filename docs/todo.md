@@ -686,8 +686,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
         findings 2026-10-14, “CompleteP literal score scaling changes the query/key rules” and “CompleteP and engine
         differ on α = ½ hidden decay”.
 
-11. **Paper-reference follow-ups** (2026-10-06). `docs/papers/` (56 source-anchored paper files) was built by
-    comparing each paper with the files that cite it. Its 9b sections list where our files disagree; open items:
+11. **Paper-reference follow-ups.** The 9b audit is current and paper-claim records now have checked source anchors;
+    the unresolved research questions below remain open.
     3. **Gain learning rate.** Independent-cotangent first-step theory checked (findings 2026-10-07). Open:
        trained-cotangent anti-concentration and nonvanishing weighted-$\ell_1$ alignment after finitely many steps,
        the $R_{ij}=\Theta(n^{-1/2})$ initialization, and a gain-only GPU transfer sweep.  Operator-size and rank bounds

@@ -14,7 +14,7 @@ n = lambda p: Mono.of(width=p)  # noqa: E731
 ONE = Mono()
 
 # Tensor Programs V (muTransfer), Table 3: muP with all multipliers 1
-# (`docs/papers/tp5.md:67-76`).
+# (`docs/papers/tp5.md`, §4.1, [tex: TP5.tex:427-458]).
 # Roles: input weights/all biases, hidden weights, output weights.
 TP5_TABLE3 = {
     ("input", "init_std"): ONE, ("hidden", "init_std"): n("-1/2"), ("output", "init_std"): n(-1),
@@ -24,14 +24,14 @@ TP5_TABLE3 = {
 }
 
 # Complete(d)P (Mlodozeniec et al. 2025), Table 1, width part of Adam epsilon
-# (`docs/papers/complete_d_p.md:72-79`).
+# (`docs/papers/complete_d_p.md`, §4.1, [tab:46-50]).
 # (It notes CompleteP's table had the input-embedding epsilon constant; it should be 1/n.)
 COMPLETE_D_P_EPS = {
     ("input", "adam_eps"): n(-1), ("hidden", "adam_eps"): n(-1), ("bias", "adam_eps"): n(-1),
     ("output", "adam_eps"): ONE,
 }
 
-# CompleteP v4, Table 1 alpha column (`docs/papers/completep.md:50-91`). These are the
+# CompleteP v4, Table 1 alpha column (`docs/papers/completep.md`, §4.1, [main:168-243]). These are the
 # paper's native output-multiplier-gauge claims, not an engine derivation. The table has no
 # QK-norm rows, no epsilon claim for norms/biases, and no weight-decay claim outside hidden
 # linear weights, so those cells are deliberately absent.
@@ -76,7 +76,7 @@ COMPLETEP_BRANCH_SCALE = {
 }
 
 # u-muP (Blake et al. 2024): unit-scale init, width in multipliers; Adam LR per role
-# (`docs/papers/u_mup.md:80-85`).
+# (`docs/papers/u_mup.md`, §4, [s4:45-56]).
 U_MUP = {
     ("input", "multiplier"): ONE, ("hidden", "multiplier"): n("-1/2"), ("output", "multiplier"): n(-1),
     ("hidden", "unit_adam_lr"): n("-1/2"), ("output", "unit_adam_lr"): ONE,
@@ -84,7 +84,7 @@ U_MUP = {
 }
 
 # All-Spectral Scion LMO scale ~ sqrt(fan_out / fan_in), interpreted here as the
-# orthogonal-step coefficient (`docs/papers/scion.md:101-110`), not a paper LR table.
+# orthogonal-step coefficient (`docs/papers/scion.md`, §4, [Method:121-127]), not a paper LR table.
 MUON_SPECTRAL = {
     ("input", "muon_lr"): n("1/2"), ("hidden", "muon_lr"): ONE, ("output", "muon_lr"): n("-1/2"),
 }
@@ -149,11 +149,11 @@ KNOWN_DISAGREEMENTS[("COMPLETE_D_P_TRANSFORMER", "ln_f", "adam_eps")] = (
     "code is not public. Likely a table error in Complete(d)P."
 )
 
-# Complete(d)P Table 1 (`docs/papers/complete_d_p.md:62-89`), batch-size (m_B) and token (m_D)
+# Complete(d)P Table 1 (`docs/papers/complete_d_p.md`, §4.1, [tab:39-44]), batch-size (m_B) and token (m_D)
 # factors applied to every AdamW group. SGD's linear rule is prior work (Krizhevsky 2014;
 # Goyal et al. 2017; Jastrzebski et al. 2017; no reference files, not checked). Malladi et al.
-# give Adam's square-root rule at fixed data (`docs/papers/adaptive_sde.md:94-100`);
-# Complete(d)P gives AdamLH weight decay m_lambda = m_eta^2 (`docs/papers/complete_d_p.md:104`).
+# give Adam's square-root rule at fixed data (`docs/papers/adaptive_sde.md`, §4, [sqrt_scaling:9]);
+# Complete(d)P gives AdamLH weight decay m_lambda = m_eta^2 (`docs/papers/complete_d_p.md`, §4.3, [cdp:109]).
 COMPLETE_D_P_SCHEDULE = {
     "lr": Mono.of(batch="1/2", tokens="-1/2"),
     "weight_decay": Mono.of(batch="1/2", tokens="-1/2"),
@@ -214,20 +214,20 @@ KNOWN_DISAGREEMENTS[("GQA_MUP", "kv_projection", "growing_repetition")] = (
 
 # Router rules are deliberately separate: these papers make different scaling assumptions.
 # μP-for-MoE fixes the expert count and uses the output-weight gauge
-# (`docs/papers/mup_moe.md:38,51-62`): init variance 1, multiplier 1/n, Adam LR 1.
+# (`docs/papers/mup_moe.md`, §4, [L:192-211]): init variance 1, multiplier 1/n, Adam LR 1.
 MUP_MOE_ROUTER_FIXED = {
     "init_std": ONE, "multiplier": n(-1), "adam_lr": ONE,
 }
 
 # Complete-μE Table 2 calls the router ordinary backbone μP
-# (`docs/papers/complete_mue.md:101,115-123`): hidden-style std and Adam LR.
+# (`docs/papers/complete_mue.md`, §4, [L:1018-1024]): hidden-style std and Adam LR.
 COMPLETE_MUE_ROUTER = {
     "init_std": n("-1/2"), "multiplier": ONE, "adam_lr": n(-1),
 }
 
-# MSSP Table 1, weight-multiplier-free μP columns (`docs/papers/moe_mss.md:62-84`):
+# MSSP Table 1, weight-multiplier-free μP columns (`docs/papers/moe_mss.md`, §4.1, [main:636-638]):
 # Regime I has fixed M and K; Regime III jointly grows M, K, N and N_e. The router
-# entries are sourced at `docs/papers/moe_mss.md:81-84`, including epsilon M^-1.
+# entries are sourced at `docs/papers/moe_mss.md`, §4, [main:636-638], including epsilon M^-1.
 MSSP_ROUTER_REGIME_I = {
     "init_std": n(-1), "multiplier": ONE, "sgd_lr": n(-1), "adam_lr": n(-1), "adam_eps": ONE,
 }
@@ -290,3 +290,25 @@ ATTENTION_LOGIT_SCALE = {"TP5": n(-1), "U_MUP": n(-1), "MULTIHEAD_LIMITS": n(-1)
 # With head_dim fixed and heads growing the multiplier is constant: TP5 (`docs/papers/tp5.md:129`), DiT-muP
 # (`docs/papers/dit_mup.md:32`).
 ATTENTION_LOGIT_SCALE_HEADS = {"TP5": ONE, "DIT_MUP": ONE}
+
+# Machine-checked provenance for every paper-claim record above.  The anchor is a
+# TeX-source anchor transcribed in the named docs/papers file, not a moving Markdown line.
+REFERENCE_SOURCES = {
+    "TP5_TABLE3": ("docs/papers/tp5.md", "[tex: TP5.tex:427-458]"),
+    "COMPLETE_D_P_EPS": ("docs/papers/complete_d_p.md", "[tab:46-50]"),
+    "COMPLETEP_ALPHA_HALF": ("docs/papers/completep.md", "[main:168-243]"),
+    "COMPLETEP_ALPHA_ONE": ("docs/papers/completep.md", "[main:168-243]"),
+    "COMPLETEP_BRANCH_SCALE": ("docs/papers/completep.md", "[main:168-243]"),
+    "U_MUP": ("docs/papers/u_mup.md", "[s4:45-56]"),
+    "MUON_SPECTRAL": ("docs/papers/scion.md", "[Method:121-127]"),
+    "COMPLETE_D_P_TRANSFORMER": ("docs/papers/complete_d_p.md", "[tab:32-37]"),
+    "COMPLETE_D_P_SCHEDULE": ("docs/papers/complete_d_p.md", "[tab:39-44]"),
+    "POWER_LINES_ADAMW": ("docs/papers/power_lines.md", "[lam:103-117]"),
+    "MUP_MOE_ROUTER_FIXED": ("docs/papers/mup_moe.md", "[L:192-211]"),
+    "COMPLETE_MUE_ROUTER": ("docs/papers/complete_mue.md", "[L:1018-1024]"),
+    "MSSP_ROUTER_REGIME_I": ("docs/papers/moe_mss.md", "[main:636-638]"),
+    "MSSP_ROUTER_REGIME_III": ("docs/papers/moe_mss.md", "[main:636-638]"),
+    "DEPTH_COHERENCE_CLAIMS": ("docs/papers/tp6.md", "[tex: main.tex:669]"),
+    "ATTENTION_LOGIT_SCALE": ("docs/papers/tp5.md", "[tex: TP5.tex:519-523]"),
+    "ATTENTION_LOGIT_SCALE_HEADS": ("docs/papers/dit_mup.md", "[L:269-271]"),
+}
