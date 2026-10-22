@@ -25,6 +25,19 @@ each block by `gamma sqrt(max(r, c))`. K3 states per-head orthogonalisation but 
 the engine's transform-domain rule uses each head block. Its released 96 by 128 by 7168 projection shape makes
 the alternative full-matrix coefficient larger by `sqrt(12288 / 7168) = sqrt(12 / 7)`, about 1.31.
 
+## 2026-10-22 — Delta-rule capture law requires joint score/value independence
+
+Correction to the entry below: a delta-rule read inherits the averaged value law only under the explicit joint
+score/value-independence premise. Without it the capture law is unknown; the measured rank-capped slope is descriptive,
+not a derivation of that premise.
+
+## 2026-10-22 — Capture laws distinguish executed identities from joint data dependence
+
+Key masking preserves the visible scores' law, bounded-logit Sinkhorn has a leading mean, and a delta-rule read
+inherits the averaged value law under its stated score law. Thus a diffuse value stream remains diffuse, consistent
+with KDA's measured rank-capped fresh-capture slope -0.89 (descriptive, not a proof). Routing, learned pooling and
+products preserve a law only under the explicit joint-independence premise; without it they remain unknown.
+
 ## 2026-10-16 — mHC Sinkhorn reads are unknown under the copy-deviation rules
 
 With the mixing contracting the streams' deviation, the mixing-logit gate and bias carry no depth exponent, so the
@@ -4018,6 +4031,7 @@ each with a test:
 - `validate.measure` draws every graph input from its encoding and the targets from the loss input
   (`positions=` for a growing sequence), so dense-input graphs can be measured; the existing callers draw
   the same random numbers as before.
+
 ## 2026-10-02 — SOAP's rank-one conformance failure is floating-point noise above a too-small damping
 
 The SOAP conformance failure (refactor entry below: every per-step change ~ width^1.5-2.1 at batch 1 x 1 position)
