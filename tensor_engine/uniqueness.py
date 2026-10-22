@@ -549,18 +549,21 @@ def symmetry_problems(derivation, call: sc.LexSolve, direction: dict[Var, Fracti
             b, a = before.get(name), after.get(name)
             if b is not None and a is not None and a.get("t") != b.get("t"):
                 problems.append(f"{kind}[{name}] moves by {a.get('t') - b.get('t')}")
+    # These output equalities are the Lean theorems in Proofs/RuleCheck/Homogeneity.lean.  Python still
+    # differentially checks the rule's returned terms; it does not duplicate the proved output step.
+    certified_forward = {"stream", "depth_stack", "stop_gradient"}
     for op in graph.ops:
         runs = []
         for run, solved, factors in ((base, solved_b, factors_b), (alt, solved_a, factors_a)):
             ctx = solve._EvalContext(graph, assumptions, factors)
             runs.append(rules.forward(op, [run.forward[t.name] for t in op.inputs],
                                       solved.get(op.param.name) if op.param else None, ctx))
-        (before, after), moves = runs, set()
-        if len(before) > 1:
-            moves = {a.get("t") - b.get("t") for b, a in zip(before, after)}
+        (before, after) = runs
+        moves = {a.get("t") - b.get("t") for b, a in zip(before, after)}
+        if op.kind not in certified_forward:
             moves.add(alt.forward[op.output.name].get("t") - base.forward[op.output.name].get("t"))
-            if len(moves) > 1:
-                problems.append(f"{op.kind} {op.output.name}: terms move by {sorted(moves)}")
+        if len(moves) > 1:
+            problems.append(f"{op.kind} {op.output.name}: terms move by {sorted(moves)}")
     return problems
 
 

@@ -56,7 +56,9 @@ RULE_MODEL_GRAPH_SOUND = Claim(
         "differs from solve.evaluate: solve continues past a violated require_le (recording an issue) while a node "
         "here fails (the lax run is covered upstream of every violation, `evaluate_lax_sound_upto`, and is not a "
         "bound downstream in general, `residual_violated_not_bound`); the training-scale activations the backward pass reads are inputs here. Per-op soundness (each about the Lean "
-        "model, with the op's claim as a hypothesis `hid`): forward as listed; "
+        "model, with the op's claim as a hypothesis `hid`): forward as listed. The shipped identity-shaped "
+        "forward rules (stream, depth_stack, stop_gradient) are covariant under every exponent shift "
+        "(`forwardPrim_*_homogeneous`, proved directly about `forwardPrim`); "
         "Delta soundness covers the proved per-op cases; executable model coverage is broader. Backward soundness "
         "covers the cases listed above plus concat at init and training scale; param_activation: linear, "
         "bias, gain, norm, lerp / normalized-residual step; grouped uses the linear theorem and short convolution "
@@ -345,6 +347,8 @@ CLAIMS: tuple[Claim, ...] = (RULE_MODEL_GRAPH_SOUND, RULE_MODEL_FORWARD_GRAPH_FR
 # further Lean theorems (namespace TensorEngine) whose axioms the tests check: the semantics of the model's exponent
 # arithmetic, the generic soundness of a claim's reading, and the per-op soundness of the model's rules
 EXTRA_THEOREMS: tuple[str, ...] = tuple(f"Rules.{name}" for name in (
+    "forwardPrim_stream_homogeneous", "forwardPrim_depthStack_homogeneous",
+    "forwardPrim_stopGradient_homogeneous",
     # exponent vectors
     "Exp.get_build", "Exp.get_add", "Exp.get_sub", "Exp.get_max", "Exp.get_min", "Exp.get_smul", "Exp.le_true_iff",
     "Exp.le_maxList", "Exp.val_le_maxList",

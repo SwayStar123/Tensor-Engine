@@ -12,6 +12,9 @@ namespace TensorEngine
 #print axioms rule_model_mlp2_real_identity_holds
 #print axioms rule_model_mlp2_real_nonvacuous_identity_holds
 #print axioms rule_model_pretrained_head_nonvacuous_identity_holds
+#print axioms Rules.forwardPrim_stream_homogeneous
+#print axioms Rules.forwardPrim_depthStack_homogeneous
+#print axioms Rules.forwardPrim_stopGradient_homogeneous
 #print axioms Rules.Exp.get_build
 #print axioms Rules.Exp.get_add
 #print axioms Rules.Exp.get_sub

@@ -1,4 +1,8 @@
 # Done
+- **Identity-rule homogeneity (P0.7.5, 2026-10-22).** Lean proves exponent-shift covariance directly for the shipped
+  `stream`, `depth_stack`, and `stop_gradient` forward rules; the Python symmetry audit uses those certificates while
+  retaining its per-op differential term check.
+
 - **P0.5 mHC executed Sinkhorn bounds (2026-10-15, PR #22).** The engine carries simultaneous-axis Sinkhorn copy
   symmetry, derives and exports its inverse-composed-depth epsilon, and uses either that exponent or the
   width-constant positive-epsilon exponent in fixed-size copy propagation while rejecting conflicting consumers. Lean
