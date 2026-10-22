@@ -123,6 +123,21 @@ def scaled(stat: Stat, factor: float) -> Stat:
     return replace(stat, rms=abs(factor) * stat.rms, abs_mean=abs(factor) * stat.abs)
 
 
+def supported(stat: Stat, fraction: float) -> Stat:
+    """Embed ``stat`` on a deterministic fraction of coordinates, with zero elsewhere.
+
+    If ``Z`` has the selected-entry law and ``I`` is the support indicator, averaging over all coordinates gives
+    ``E(IZ)^2 = p E Z^2``, ``E|IZ| = p E|Z|`` and ``E(IZ)^4 = p E Z^4``.  Thus RMS scales by ``sqrt(p)`` and kurtosis by
+    ``1/p``.  This is a counting identity for a fixed support, not a random-mask approximation.
+    """
+    if not 0.0 < fraction <= 1.0:
+        raise ValueError(f"selection support fraction must be in (0, 1], got {fraction:g}")
+    if fraction == 1.0:
+        return stat
+    return replace(stat, rms=stat.rms * math.sqrt(fraction), abs_mean=stat.abs * fraction,
+                   kurt=stat.kurt / fraction, spectrum=None)
+
+
 def mixed_gaussian(g: Stat, ms: float, fan_in: float | None = None) -> Stat:
     """The gradient after a random linear map (a sum over many independent terms): Gaussian of mean square ``ms``, the
     correlations of the uses kept (the same matrix acts on every use), and now a random Jacobian. ``fan_in``: the map's
@@ -794,6 +809,7 @@ class StepConstants:
     validation_probe: bool = False
     theory: StepConstants | None = field(default=None, repr=False)
     overridden_inputs: frozenset[str] = field(default_factory=frozenset)
+    assumptions: tuple[Stated, ...] = ()
 
     @property
     def stated(self) -> tuple[Stated, ...]:
@@ -819,7 +835,7 @@ class StepConstants:
                           f"{name}: {source}; RMS {law.rms:g}, mean absolute {law.abs:g}, kurtosis {law.kurt:g}; {correlations}")
         inputs = tuple(input_statement(name, law) for name, law in self.input_laws.items())
         probes = (Stated("validation-only spectra", "measured spectra affect diagnostic gains; group constants use unprobed theory"),) if self.validation_probe else ()
-        return self.data.statements() + inputs + probes
+        return self.data.statements() + inputs + probes + self.assumptions
 
     @property
     def uses(self) -> float:
@@ -1016,8 +1032,14 @@ def step_constants(model, optimizer, *, batch: int = 1, seq_len: int = 1, data: 
                        if not ENCODINGS[t.encoding].selects or t.name in input_stats}
     theory = None if probe is None else step_constants(model, optimizer, batch=batch, seq_len=seq_len, data=data,
                                                        base_lr=base_lr, input_stats=input_stats)
+    selections = tuple(Stated("selection gradient support",
+                              f"{op.output.name}: the selected coordinates carry their output-gradient moments and "
+                              "all unselected coordinates have exactly zero gradient; the support fraction is the "
+                              "executed output/input feature count")
+                       for op, _, _ in instances
+                       if op.kind == "reshape" and (op.attrs.get("select") or "physical_index" in op.attrs))
     return StepConstants(out, forward, backward, loss_ms, batch, seq_len, classes, data, reported_inputs,
-                         probe is not None, theory, overridden_inputs=frozenset(input_stats))
+                         probe is not None, theory, frozenset(input_stats), selections)
 
 
 def _loss_stat(classes: int, ms: float, batch: int, seq_len: int = 1, target_probs: Sequence[float] | None = None,

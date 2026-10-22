@@ -1,4 +1,8 @@
 # Done
+- **P0.10.1 / P0.10.3 feature-selection gradient moments (2026-10-22).** Fixed feature slices and fixed-entry
+  selection on growing feature axes scatter gradients onto exact support, giving RMS support factor `sqrt(q)` and
+  first-step coefficients; position selections and index tables remain open in `todo.md`.
+
 - **P0.5 mHC executed Sinkhorn bounds (2026-10-15, PR #22).** The engine carries simultaneous-axis Sinkhorn copy
   symmetry, derives and exports its inverse-composed-depth epsilon, and uses either that exponent or the
   width-constant positive-epsilon exponent in fixed-size copy propagation while rejecting conflicting consumers. Lean

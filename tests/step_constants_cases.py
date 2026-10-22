@@ -127,6 +127,24 @@ def test_an_excluded_primitive_raises_with_its_reason():
         assert p.first_step_excluded in str(error.value)
 
 
+def test_fixed_feature_selection_first_step_gain_matches_shipped_update():
+    """The sparse-scatter coefficient is visible in the upstream parameter's shipped first Adam step.
+
+    The 65% band covers the finite four-input Gaussian/loss approximation; replacing the support fraction 1/8 by 1
+    changes the prediction eightfold and lies far outside it.
+    """
+    g = Graph()
+    source, width, one, classes = (g.dim("source"), g.dim("width"), g.dim("one"), g.dim("classes"))
+    hidden = g.linear(g.input("x", source, encoding="dense"), width, "W_in")
+    selected = g.slice(hidden, (one,), "selected", select={0: (0, 1 / 8)})
+    g.loss(g.linear(selected, classes, "W_out"))
+    base = {"source": 32, "width": 8, "one": 1, "classes": 16}
+    predicted = predict(g, ADAM, base, {}, batch=4, seq=4)
+    measured = measure(g, ADAM, base, {}, batch=4, seq=4, seeds=24)
+    ratio, standard_error = ratios_of_gain(predicted, measured)[("W_in", 0)]
+    assert abs(ratio - 1) < 0.65 + 3 * standard_error, (ratio, standard_error)
+
+
 def _law(uses=8, rows=16, cols=16):
     from tensor_engine.step_constants import GradientLaw, Stat, dense_columns
     x = Stat(1.0)

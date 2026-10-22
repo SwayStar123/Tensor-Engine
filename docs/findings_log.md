@@ -3,6 +3,14 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-22 — Feature selection dilutes backward moments by its support
+
+For an injective feature selection occupying fraction `q` of its source, its backward scatter is zero off support.
+Consequently its source-gradient RMS is `sqrt(q)` times the selected gradient's RMS, its mean absolute value is `q`
+times as large, and its kurtosis is divided by `q`. This exact counting rule now supplies first-step coefficients for
+fixed feature slices and fixed-entry selections on growing feature axes; the shipped-path numerical check is subject
+to its stated finite-width tolerance. Position selection needs a selected-use covariance law and remains unsupported.
+
 ## 2026-10-16 — mHC Sinkhorn reads are unknown under the copy-deviation rules
 
 With the mixing contracting the streams' deviation, the mixing-logit gate and bias carry no depth exponent, so the

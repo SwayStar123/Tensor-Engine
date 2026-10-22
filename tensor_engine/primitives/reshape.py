@@ -43,6 +43,8 @@ class Reshape(Primitive):
         return rules._present(RESHAPE_FORWARD, x=dxs[0])
 
     def backward(self, op, xs, g, p, factor, a):
+        if op.attrs.get("select") or "physical_index" in op.attrs:
+            return [g + (op.output.size - op.inputs[0].size) / 2]
         return RESHAPE_FORWARD.exponent(x=g)
 
     def keeps_entries(self, op):
@@ -160,11 +162,18 @@ class Reshape(Primitive):
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
-        if op.attrs.get("slice") or "physical_index" in op.attrs or "position_index" in op.attrs:
+        if "position_index" in op.attrs:
             raise NotImplementedError(
-                f"{op.output.name}: non-bijective selection requires first-step gradient statistics")
-        from ..step_constants import StepRule
-        return StepRule(lambda g: (g,), abs_mean=xs[0].abs, kurt=xs[0].kurt, inherit=True)     # a regrouping keeps every entry
+                f"{op.output.name}: position selection requires a selected-use correlation law for first-step gradients")
+        if op.attrs.get("slice") and not (op.attrs.get("select") or "physical_index" in op.attrs):
+            raise NotImplementedError(
+                f"{op.output.name}: selection has no recorded support for first-step gradients")
+        from ..step_constants import StepRule, supported
+        fraction = sc.ctx.numel(op.output.dims) / sc.ctx.numel(op.inputs[0].dims)
+        if not (op.attrs.get("select") or "physical_index" in op.attrs):
+            fraction = 1.0
+        return StepRule(lambda g: (supported(g, fraction),), abs_mean=xs[0].abs, kurt=xs[0].kurt,
+                        inherit=True)     # a selection embeds the output gradient on its exact coordinate support
 
     def limit(self, op, model, xs, layer, name):
         if "physical_shape" in op.attrs:
