@@ -10,7 +10,7 @@ from .. import claims as claims_package
 from .. import rules
 from ..exponents import ONE, Mono, mono_max
 from . import (Absent, And, Attr, Case, Cat, Change, Claim, Cond, Do, Else, Emit, Expr, Flag, If, Input, IsMono,
-               IsOne, Le, Let, MaxOf, Minimum, Need, Not, Or, PropagationGain, Ref, Require, RuleSet, Scale, Str, StrIn,
+               IsOne, Le, Let, MaxOf, Need, Not, Or, PropagationGain, Ref, Regime, Require, RuleSet, Saturate, Scale, Str, StrIn,
                Sub, Sum, SumGains, Term, Unit, UpdateGains, Var)
 from .vocabulary import FLAGS, STRS, VARS
 
@@ -146,12 +146,12 @@ def evaluate(node: Expr, env) -> list:
         return [t for part in node.parts for t in evaluate(part, env)]
     if isinstance(node, MaxOf):
         return _terms(mono_max(evaluate(node.e, env)))
-    if isinstance(node, Minimum):
-        a = _one(evaluate(node.a, env), "minimum")
-        b = _one(evaluate(node.b, env), "minimum")
+    if isinstance(node, Saturate):
+        a = _one(evaluate(node.a, env), "saturate")
+        b = _one(evaluate(node.b, env), "saturate")
         if isinstance(a, Mono) and isinstance(b, Mono):
             return [a if a.le(b) else b]
-        return [env.ctx.minimum(env.op, a, b)]
+        return [env.ctx.saturate(env.op, a, b)]
     if isinstance(node, Else):
         return evaluate(node.a, env) or evaluate(node.b, env)
     if isinstance(node, Claim):
@@ -190,6 +190,16 @@ def evaluate(node: Expr, env) -> list:
         why = node.why.format(kind=env.op.kind, name=env.op.output.name)
         for t in evaluate(node.e, env):
             env.ctx.require_le(t, ONE, why)
+        return []
+    if isinstance(node, Regime):
+        gain = _one(evaluate(node.gain, env), "regime gain")
+        if node.input_index is None and env.p is None:
+            raise AttributeError(f"{env.op.kind} {env.op.output.name}: no parameter regime operand")
+        operand = env.p.grown if node.input_index is None and env.p.sigma is None else (
+            env.p.sigma if node.input_index is None else env.xs[node.input_index])
+        env.ctx.regime(node.input_index, node.what, node.saturates, gain)
+        if node.saturates:
+            env.ctx.require_le(operand + gain, ONE, f"{node.what} of {env.op.kind} {env.op.output.name} must be O(1)")
         return []
     if isinstance(node, Emit):
         for t in evaluate(node.e, env):

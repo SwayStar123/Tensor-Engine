@@ -75,9 +75,9 @@ class MaxOf(Expr):
 
 
 @dataclass(frozen=True, eq=False)
-class Minimum(Expr):
+class Saturate(Expr):
     a: Expr
-    b: Expr                     # one term each; Monos: the operand <= the other, else b; symbolic: exact LP minimum (Python only)
+    b: Expr                     # one term each; exact LP minimum in Python, conservative Mono choice on every ray
 
 
 @dataclass(frozen=True, eq=False)
@@ -150,6 +150,15 @@ class Require(Expr):
     """``ctx.require_le(term, ONE, why)`` for every term of e (no terms of its own); ``why`` may name {kind}, {name}."""
     e: Expr
     why: str
+
+
+@dataclass(frozen=True, eq=False)
+class Regime(Expr):
+    """Declare an operand read against an O(1) reference and, when saturating, require its scaled value bounded."""
+    input_index: int | None
+    what: str
+    saturates: bool = True
+    gain: Expr = Unit()
 
 
 @dataclass(frozen=True, eq=False)

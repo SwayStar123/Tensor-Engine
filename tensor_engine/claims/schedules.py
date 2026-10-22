@@ -23,7 +23,8 @@ from .core import F, Claim, PROBABILITY, claim_exports
 
 AREA = "Schedules"
 LEAN_IMPORTS: tuple[str, ...] = (
-                                 "Mathlib.Probability.Distributions.Gaussian.Real")
+    "Mathlib.Probability.Distributions.Gaussian.Real",
+)
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 
 # ------------------------------------------------------------------------------------------------ sde.py

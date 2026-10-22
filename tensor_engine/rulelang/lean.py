@@ -6,7 +6,7 @@ import textwrap
 from pathlib import Path
 
 from . import (DIRECTIONS, Absent, And, Attr, Case, Cat, Change, Claim, Do, Else, Emit, Expr, Flag, If, Input,
-               IsMono, IsOne, Le, Let, MaxOf, Minimum, Need, Not, Or, PropagationGain, Ref, Require, RuleSet, Scale, Str,
+               IsMono, IsOne, Le, Let, MaxOf, Need, Not, Or, PropagationGain, Ref, Regime, Require, RuleSet, Saturate, Scale, Str,
                StrIn, Sub, Sum, SumGains, Term, Unit, UpdateGains, Var, walk)
 
 LEAVES = (Input, Change, Var, Attr, Unit)       # not worth a name of their own
@@ -63,8 +63,8 @@ def expr(n, names: dict | None = None) -> str:
         return f"(.scale Claims.{n.claim} {_string(n.constant)} {expr(n.e, names)})"
     if isinstance(n, MaxOf):
         return f"(.maxOf {expr(n.e, names)})"
-    if isinstance(n, Minimum):
-        return f"(.minimum {expr(n.a, names)} {expr(n.b, names)})"
+    if isinstance(n, Saturate):
+        return f"(.saturate {expr(n.a, names)} {expr(n.b, names)})"
     if isinstance(n, Else):
         return f"(.orElse {expr(n.a, names)} {expr(n.b, names)})"
     if isinstance(n, Claim):
@@ -90,6 +90,9 @@ def expr(n, names: dict | None = None) -> str:
         return f"(.ref {_string(n.name)})"
     if isinstance(n, Require):
         return f"(.require {expr(n.e, names)})"
+    if isinstance(n, Regime):
+        operand = "(.var .sigma)" if n.input_index is None else f"(.input {n.input_index})"
+        return f"(.regime {operand} {expr(n.gain, names)} {'true' if n.saturates else 'false'})"
     if isinstance(n, Emit):
         return f"(.emit {_string(n.channel)} {expr(n.e, names)})"
     if isinstance(n, Do):

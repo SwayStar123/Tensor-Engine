@@ -386,7 +386,7 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   channels with requirements and emits, backward, param_activation and their helpers, all 37 kinds; claims'
   coefficients generated from the Python claims by `tests/gen_rulecheck_claims.py`, one module per claim), evaluated
   by the `rulecheck` exe
-- [x] One source for 22 of 37 kinds (P0.8.2): their rules are rule-language data (`tensor_engine/rulelang`,
+- [x] One source for 22 of 40 kinds (P0.8.2): their rules are rule-language data (`tensor_engine/rulelang`,
   `Primitive.rule_set`) generated into `Rules/Gen.lean` (`python -m tensor_engine.rulelang --write`) and run by
   `Rules/Lang.lean`'s `eval`; `Proofs/RuleCheck/GenRules.lean` evaluates their named parts for the per-op proofs.
   The evaluator, vocabulary and shared gains remain two implementations (Python / Lean), tied by the differential test.

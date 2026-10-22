@@ -1,7 +1,7 @@
 """mul: the elementwise product a * b of two activations (e.g. a GLU gate)."""
 from __future__ import annotations
 
-from .. import provenance, rulelang
+from .. import provenance, rulelang, rules
 from ..capture import Law
 from ..exponents import mono_max
 from ..graph import Graph, Tensor

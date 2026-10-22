@@ -2,13 +2,14 @@
 from __future__ import annotations
 
 import functools
+from fractions import Fraction
 
-from .. import provenance, rulelang
+from .. import provenance, rulelang, rules
 from ..activations import ACTIVATIONS
 from ..capture import Law
-from ..exponents import ONE
+from ..exponents import ONE, mono_max
 from ..graph import Graph, Tensor
-from ..rulelang import NOTHING, And, Case, Change, Do, If, Input, Require, Str, StrIn, Var, claim, present, present_
+from ..rulelang import Case, Input, Str, Var, claim, present
 from .base import Primitive
 
 FN = Str("fn")
@@ -26,15 +27,14 @@ def _by_fn(table: tuple, read, body) -> Case:
 def _rule_set(table: tuple) -> rulelang.RuleSet:
     """The rules for the activations in ``table`` ((fn, `Activation`) pairs): an activation's own claims
     (`Activation.forward_claim`, ``lipschitz_claim``, ``backward_claim``) or the shared ones."""
-    bounded = tuple(fn for fn, a in table if a.scale == "bounded_input")
+    regime = rulelang.If(rulelang.StrIn(FN, tuple(fn for fn, a in table if a.scale == "bounded_input")),
+                         rulelang.Regime(0, "input"), rulelang.NOTHING)
     return rulelang.RuleSet(
         "act",
-        forward=Do(If(StrIn(FN, bounded), Require(Input(0), "input of {kind} {name} must be O(1)"), NOTHING),
-                   # no forward claim: output ~ input (identity; sin at an O(1) input)
-                   _by_fn(table, lambda a: a.forward_claim, lambda c: Input(0) if c is None else claim(c, x=Input(0)))),
-        delta=Do(If(And(present_(Change(0)), StrIn(FN, bounded)),
-                    Require(Change(0), "input change of {kind} {name} must be O(1)"), NOTHING),
-                 _by_fn(table, lambda a: a.lipschitz_claim or "ACT_LIPSCHITZ", lambda c: present(c, dx=Change(0)))),
+        # no forward claim: output ~ input (identity; sin at an O(1) input)
+        forward=rulelang.Do(regime, _by_fn(table, lambda a: a.forward_claim,
+                                          lambda c: Input(0) if c is None else claim(c, x=Input(0)))),
+        delta=_by_fn(table, lambda a: a.lipschitz_claim or "ACT_LIPSCHITZ", lambda c: present(c, dx=rulelang.DX)),
         backward=(_by_fn(table, lambda a: a.backward_claim or "ACT_BACKWARD", lambda c: claim(c, g=Var("grad"))),))
 
 
@@ -56,6 +56,22 @@ class Act(Primitive):
     claims = _registered().claims()
 
     builders = ("act",)
+
+    def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
+        grads = rules.backward(op, xs, g, p, factor, a)
+        centered = [{}]
+        for axis in sym.axes[0]:
+            terms = []
+            part = sym.centered.get(axis)
+            if part is not None:
+                terms.extend(rules.backward(op, xs, part, p, factor, a))
+            dev = sym.devs[0].get(axis)
+            activation = ACTIVATIONS[op.attrs["fn"]]
+            if dev is not None and not activation.preserves_values:
+                power = Fraction(1, 2) if activation.breakpoints else Fraction(1)
+                terms.append(g + (dev - xs[0]) * power)
+            centered[0][axis] = mono_max(terms) if terms else None
+        return grads, centered
 
     @staticmethod
     def act(graph: Graph, x: Tensor, fn: str, name: str | None = None) -> Tensor:
@@ -88,6 +104,9 @@ class Act(Primitive):
 
     def value_preserving_inputs(self, op):
         return (0,) if ACTIVATIONS[op.attrs["fn"]].preserves_values else ()
+
+    def noncancelling(self, op):
+        return ACTIVATIONS[op.attrs["fn"]].strictly_positive
 
     def carried(self, op):
         return op.inputs

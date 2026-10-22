@@ -5,12 +5,13 @@ from functools import lru_cache
 
 import numpy as np
 
-from .. import provenance, rulelang
+from .. import provenance, rulelang, rules
 from ..assumptions import SPREAD_ATTENTION
-from ..exponents import Mono
+from ..exponents import Mono, mono_max
 from ..graph import Graph, Tensor
-from ..rulelang import DX, G, NOTHING, X, Absent, Attr, Do, If, Need, Require, claim
-from .base import KEYS, Primitive, passes, visible_keys
+from ..rulelang import DX, G, NOTHING, Absent, Attr, If, Need, claim
+from .base import (KEYS, Primitive, count_attrs, finite_keys, passes, require_square_first_step,
+                   visible_keys)
 
 MASKS = ("causal", "none")      # which keys a query sees (`Graph.softmax`)
 VISIBLE = Need(Attr("keys"), "attrs[keys]")
@@ -23,26 +24,42 @@ class Softmax(Primitive):
     builders = ("softmax",)
 
     @staticmethod
-    def softmax(graph: Graph, x: Tensor, name: str, mask: str = "causal", keys: Mono | None = None) -> Tensor:
+    def softmax(graph: Graph, x: Tensor, name: str, mask: str = "causal", keys: Mono | None = None,
+                key_count=None) -> Tensor:
         """Softmax over the implicit key positions (``keys`` of them; default: the visible keys of a key-restricted
         input (`Primitive.visible_keys`), else the graph's ``seq``). ``mask``: "causal" (each query sees itself and
-        earlier positions) or "none" (every query sees every key, or every key a restricted input leaves visible)."""
+        earlier positions) or "none" (every query sees every key, or every key a restricted input leaves visible).
+        ``key_count``: the finite key-count expression when it is not the queries'."""
         if mask not in MASKS:
             raise ValueError(f"unknown softmax mask {mask!r}; one of {MASKS}")
-        return graph._op(Softmax.kind, (x,), x.dims, name, keys=softmax_keys(graph, x, mask, keys), mask=mask)
+        return graph._op(Softmax.kind, (x,), x.dims, name, keys=softmax_keys(graph, x, mask, keys), mask=mask,
+                         **count_attrs(key_count))
 
     # ----- theory --------------------------------------------------------------------------------------------------
     rule_set = rulelang.RuleSet(
         "softmax",
         # T weights summing to 1: uniform at init, within e^{+-2M}/T for a score range <= 2M (spread attention: assumed)
-        forward=Do(Require(X, "input of {kind} {name} must be O(1)"), claim("SOFTMAX_UNIFORM_INIT", keys=VISIBLE)),
+        forward=rulelang.Do(rulelang.Regime(0, "input"), claim("SOFTMAX_UNIFORM_INIT", keys=VISIBLE)),
         # d p_k = p_k (d s_k - <p, d s>): the backward map applied to ds (claims.SOFTMAX_DERIVATIVE)
-        delta=If(Absent(DX), NOTHING, Do(Require(DX, "input change of {kind} {name} must be O(1)"),
-                                         claim("SOFTMAX_DERIVATIVE", v=DX, keys=VISIBLE))),
+        delta=If(Absent(DX), NOTHING, claim("SOFTMAX_DERIVATIVE", v=DX, keys=VISIBLE)),
         # within e^{+-4M} of v/K for a score range <= 2M (spread attention, assumed); sharp attention (range ~ ln K)
         # gives O(v)
         backward=(claim("SOFTMAX_DERIVATIVE", v=G, keys=VISIBLE),))
     claims = rule_set.claims()
+
+    def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
+        """First-order centering of the smooth softmax Jacobian applied to the cotangent."""
+
+        grads = rules.backward(op, xs, g, p, factor, a)
+        centered = [{}]
+        for axis in sym.axes[0]:
+            part = sym.centered.get(axis)
+            terms = [] if part is None else rules.backward(op, xs, part, p, factor, a)
+            dev = sym.devs[0].get(axis)
+            if dev is not None:
+                terms.append(grads[0] + dev - xs[0])
+            centered[0][axis] = mono_max(terms) if terms else None
+        return grads, centered
 
     def visible_keys(self, op):
         return op.attrs["keys"]             # its probabilities are spread over these (an attend sums over them)
@@ -82,7 +99,9 @@ class Softmax(Primitive):
 
         from ..step_constants import StepRule, mixed_gaussian
         score_rms, mask = sc.ctx.notes[op.output]
-        back = softmax_backward_energy(sc.seq_len, score_rms, SOFTMAX_BACKWARD_SECOND_MOMENT.formula, mask)
+        keys = finite_keys(op, sc.ctx, sc.seq_len)
+        require_square_first_step(op, mask, keys, sc.seq_len)
+        back = softmax_backward_energy(sc.seq_len, score_rms, SOFTMAX_BACKWARD_SECOND_MOMENT.formula, mask, keys)
 
         def backward(gp):
             # the weight gradient's mean square per entry -> the score gradient's row-summed mean square (claim
@@ -121,9 +140,9 @@ def softmax_keys(graph: Graph, x: Tensor, mask: str, keys: Mono | None) -> Mono:
 def causal_softmax(scores):
     """Softmax over keys (dim 2), each query attending to itself and earlier positions."""
     import torch
-    positions = scores.shape[1]
-    allowed = torch.ones(positions, positions, dtype=torch.bool, device=scores.device).tril()
-    allowed = allowed.view(1, positions, positions, *([1] * (scores.dim() - 3)))
+    queries, keys = scores.shape[1:3]
+    allowed = torch.ones(queries, keys, dtype=torch.bool, device=scores.device).tril()
+    allowed = allowed.view(1, queries, keys, *([1] * (scores.dim() - 3)))
     return torch.softmax(scores.masked_fill(~allowed, float("-inf")), dim=2)
 
 
@@ -152,15 +171,16 @@ def mean_sum_p2(keys: int, score_rms: float, samples: int = 20000) -> float:
     return float((softmax_draws(keys, score_rms, samples) ** 2).sum(axis=1).mean())
 
 
-def _row_mean(per_row, seq_len: int, mask) -> float:
+def _row_mean(per_row, seq_len: int, mask, key_count: int | None) -> float:
     if mask == "none":
-        return per_row(seq_len)
+        key_count = seq_len if key_count is None else key_count
+        return per_row(key_count)
     if mask != "causal":
         raise ValueError(f"unknown softmax mask {mask!r}")
     return float(np.mean([per_row(k + 1) for k in range(seq_len)]))
 
 
-def softmax_forward_energy(seq_len: int, score_rms: float, mask="causal") -> float:
+def softmax_forward_energy(seq_len: int, score_rms: float, mask="causal", key_count: int | None = None) -> float:
     """Position-averaged squared-weight energy of Gaussian-score softmax rows."""
     score_rms = round(score_rms, 3)
 
@@ -170,10 +190,11 @@ def softmax_forward_energy(seq_len: int, score_rms: float, mask="causal") -> flo
         if score_rms < 1e-6:
             return 1.0 / keys
         return mean_sum_p2(keys, score_rms)
-    return _row_mean(row, seq_len, mask)
+    return _row_mean(row, seq_len, mask, key_count)
 
 
-def softmax_backward_energy(seq_len: int, score_rms: float, row_energy, mask="causal") -> float:
+def softmax_backward_energy(seq_len: int, score_rms: float, row_energy, mask="causal",
+                            key_count: int | None = None) -> float:
     """Position-averaged score-gradient energy of Gaussian-score softmax rows."""
     score_rms = round(score_rms, 3)
 
@@ -183,4 +204,4 @@ def softmax_backward_energy(seq_len: int, score_rms: float, row_energy, mask="ca
         if score_rms < 1e-6:
             return float(row_energy(np.full(keys, 1.0 / keys)))
         return float(row_energy(softmax_draws(keys, score_rms)).mean())
-    return _row_mean(row, seq_len, mask)
+    return _row_mean(row, seq_len, mask, key_count)

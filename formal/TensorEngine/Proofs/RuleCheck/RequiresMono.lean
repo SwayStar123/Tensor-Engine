@@ -155,6 +155,10 @@ theorem kr_concat (op : OpInfo) (parts : List (Option Exp)) : KR (concat op part
 theorem kr_productDelta (a da b db : Option Exp) (g : Exp) : KR (productDelta a da b db g) := by
   unfold productDelta; kr_tac
 
+theorem kr_hyperMixed (op : OpInfo) (d : Option Exp) (devs means : List Exp) (g : Exp) :
+    KR (hyperMixed op d devs means g) := by
+  unfold hyperMixed; kr_tac
+
 theorem kr_residualFactor (op : OpInfo) (p : Option ParamScales) (k : Exp) : KR (residualFactor op p k) := by
   unfold residualFactor; kr_tac
 
@@ -233,7 +237,7 @@ theorem kr_eval (env : Env) : ∀ e : Expr, KR (eval env e)
   | .maxOf e => by
     have := kr_eval env e
     simp only [eval]; kr_tac
-  | .minimum a b => by
+  | .saturate a b => by
     simp only [eval]
     refine kr_bind (kr_eval env a) fun as => ?_
     refine kr_bind (kr_oneTerm as) fun _ => ?_
@@ -271,6 +275,9 @@ theorem kr_eval (env : Env) : ∀ e : Expr, KR (eval env e)
   | .ref name => by simp only [eval]; exact kr_need _ _
   | .require e => by
     have := kr_eval env e
+    simp only [eval]; kr_tac
+  | .regime operand gain saturates => by
+    have := kr_eval env operand
     simp only [eval]; kr_tac
   | .emit channel e => by
     have := kr_eval env e
@@ -368,6 +375,7 @@ theorem kr_delta (op : OpInfo) (xs : List Exp) (ds : List (Option Exp)) (p : Opt
   have h14 := kr_updateGains
   have h15 := kr_propagationGain
   have h16 := kr_depthReadLogitChanges
+  have h17 := kr_hyperMixed
   kr_tac
   all_goals first
     | exact h4 _ _ | exact h8 _ _ _ | exact h9 _ _ _ | exact h15 _ _ _ | exact h16 _ _ _ _

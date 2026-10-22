@@ -14,7 +14,7 @@ namespace TensorEngine.Rules
 
 /-- `rulelang.VARS`: monomial quantities of the op, its parameter, context and assumptions (absent: no terms). -/
 inductive Var
-  | sigma | mu | grown | grad | factor | exact | paramFanIn | paramFanOut | outputSize | inputSize | overSize
+  | sigma | mu | grown | grad | factor | paramFanIn | paramFanOut | outputSize | inputSize | overSize
   | routedOutput | group | activeMembers | rank | share
 
 /-- `rulelang.ATTRS`: monomial attributes of the op (absent if not set). -/
@@ -48,7 +48,7 @@ inductive Expr
   | scale (c : Claim) (name : String) (e : Expr)   -- e's terms times a claim's named constant
   | cat (a b : Expr)
   | maxOf (e : Expr)
-  | minimum (a b : Expr)
+  | saturate (a b : Expr)
   | orElse (a b : Expr)
   | claim (c : Claim) (args : Args) (present : Bool)
   | term (e : Expr) (i : Nat) (count : Option Nat)
@@ -58,6 +58,7 @@ inductive Expr
   | letE (name : String) (value body : Expr)
   | ref (name : String)
   | require (e : Expr)
+  | regime (operand gain : Expr) (saturates : Bool)
   | emit (channel : String) (e : Expr)
   | seq (effect next : Expr)
   | updateGains (fanIn fanOut : Expr) (how : Str) (positions rank : Expr)
@@ -120,7 +121,6 @@ def Env.var (env : Env) : Var → RuleM (List Exp)
   | .grown => do return (← need env.p "op.param").grown.toList
   | .grad => do return [← need env.g "grad"]
   | .factor => do return [← need env.ctx.factor "factor"]
-  | .exact => pure env.ctx.exact.toList
   | .paramFanIn => pure [env.op.paramFanIn]
   | .paramFanOut => pure [env.op.paramFanOut]
   | .outputSize => pure [env.op.outputSize]
@@ -209,7 +209,7 @@ def eval (env : Env) : Expr → RuleM (List Exp)
     let ys ← eval env b
     return xs ++ ys
   | .maxOf e => do return (Exp.maxList (← eval env e)).toList
-  | .minimum a b => do
+  | .saturate a b => do
     let x ← oneTerm (← eval env a)
     let y ← oneTerm (← eval env b)
     return [if x.le y then x else y]
@@ -233,6 +233,10 @@ def eval (env : Env) : Expr → RuleM (List Exp)
     eval { env with bound := (name, v) :: env.bound } body
   | .ref name => need ((env.bound.find? (·.1 == name)).map (·.2)) s!"bound {name}"
   | .require e => do requireAll (← eval env e); return []
+  | .regime operand gain saturates => do
+    let x ← oneTerm (← eval env operand)
+    if saturates then requireLe x Exp.one
+    return []
   | .emit channel e => do emitAll channel (← eval env e); return []
   | .seq effect next => do
     let _ ← eval env effect

@@ -7,9 +7,9 @@ from fractions import Fraction
 from .. import rulelang
 from ..assumptions import LAYER_NORM_IID, NORM_EPS_DOMINANCE, Stated
 from ..capture import Law
+from ..exponents import ONE
 from ..graph import Dim, Graph, Tensor, total_size
-from ..rulelang import (DX, G, NOTHING, ONE_, Absent, Cat, Flag, If, Input, IsMono, IsOne, Le, Let, Minimum, Need, Ref,
-                        Str, Sub, Sum, Term, Var, claim, pick, str_eq)
+from ..rulelang import DX, G, NOTHING, ONE_, Absent, Cat, Flag, If, Input, Let, Need, Ref, Saturate, Str, Sub, Sum, Term, Var, claim, pick, str_eq
 from .base import SCALE, Primitive, mapped_parameter, passes
 
 STATS = ("features", "batch_positions")     # what a statistic is computed over (`Graph.norm`)
@@ -32,6 +32,7 @@ def _eps(op, ctx):
 class Norm(Primitive):
     kind = "norm"
     equivariant = True
+    constant_param = True                   # starts at ones
     assumes = (NORM_EPS_DOMINANCE,       # every norm variant (rms, l2, with or without a gain)
                Stated("bounded radial share",
                       "a norm's input gradient is the output gradient times the gain over the input's RMS: exact in "
@@ -39,19 +40,16 @@ class Norm(Primitive):
 
     rule_set = rulelang.RuleSet(
         "norm",
-        forward=OUTPUT,
+        forward=rulelang.Do(rulelang.Regime(0, "input", False, L2_SHIFT), OUTPUT),
         # A norm divides by its input's scale, so it passes on the *relative* change: that needs the input scale
         # exactly, not just an upper bound. Its output lies on a sphere, so the change saturates at a full rotation (the
         # output bounds any change of it): the relative change where it is below that on every axis, else the
         # saturated bound (the min of two power laws is one only when they are ordered on every axis; a componentwise
         # min would under-estimate on rays where both axes grow). The linear program, whose change is symbolic, reads
         # the relative change for an input at unit scale, else its exact minimum with the saturated bound.
-        delta=Let("exact", Var("exact"), Let("gain", OUTPUT, Cat(
-            If(Absent(DX), NOTHING,
-               If(IsMono(DX), Minimum(Sub(Sum(Ref("gain"), DX), Ref("exact")), Ref("gain")),
-                  If(IsOne(Ref("exact")), Sum(Ref("gain"), DX),
-                     Minimum(Sum(Ref("gain"), DX, Sub(ONE_, Ref("exact"))), Ref("gain"))))),
-            If(HAS_GAIN, Var("mu"), NOTHING)))),
+        delta=Let("gain", OUTPUT, Cat(
+            If(Absent(DX), NOTHING, Saturate(Sub(Sum(Ref("gain"), DX), Input(0)), Ref("gain"))),
+            If(HAS_GAIN, Var("mu"), NOTHING))),
         # the gradient times the gain over the input RMS (claims.RMS_NORM_BACKWARD / L2_NORM_BACKWARD); exact in
         # exponent while the radial share cos^2(u, x) stays below a constant < 1 (assumed)
         backward=(If(L2, claim("L2_NORM_BACKWARD", g=G, gain=GAIN, size=Var("over_size"), x=Input(0)),

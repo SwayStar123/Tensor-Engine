@@ -8,7 +8,7 @@ import pytest
 
 from tensor_engine import Mono, rules
 from tensor_engine.assumptions import Assumptions
-from tensor_engine.exponents import Affine, Var as LPVar
+from tensor_engine.exponents import Affine, Var as LPVar, mono_max
 from tensor_engine.rulelang import (NOTHING, ONE_, Absent, Case, Cat, Change, Do, Emit, If, Input, IsMono, Let, MaxOf,
                                     Ref, Require, RuleSet, Str, Sub, Sum, Term, claim, present)
 from tensor_engine.rulelang.lean import TARGET, arms, camel, dispatch, render
@@ -93,13 +93,16 @@ class _Ctx:
     def require_le(self, expr, bound, why):
         self.calls.append(("require", expr, why))
 
+    def regime(self, input_index, what, saturates, gain):
+        self.calls.append(("regime", input_index, what, saturates, gain))
+
     def emit(self, channel, term):
         self.calls.append(("emit", channel, term))
 
     def factor(self, op):
         return Mono()
 
-    def minimum(self, op, left, right):
+    def saturate(self, op, left, right):
         return left.min(right)
 
 
@@ -156,7 +159,7 @@ def test_term_checks_its_count_and_sub_needs_one_term():
 
 
 def test_let_maxof_and_case():
-    assert _forward(Let("a", Cat(Input(0), Input(1)), MaxOf(Ref("a"))), [W, L]) == [W + L]
+    assert _forward(Let("a", Cat(Input(0), Input(1)), MaxOf(Ref("a"))), [W, L]) == [mono_max([W, L])]
     assert _forward(MaxOf(NOTHING)) == []
     rs = RuleSet("t", Case(Str("fn"), ((("a", "b"), Input(0)), (("c",), ONE_))), NOTHING, ())
 
@@ -218,33 +221,24 @@ def test_let_is_lexical():
         _forward(Cat(Let("a", Input(0), Ref("a")), Ref("a")), [W])
 
 
-def test_the_norm_delta_reads_the_solvers_symbolic_change_in_each_arm():
-    """The linear-program pass (`Affine` changes, not modelled in Lean): the relative change for an input at unit scale,
-    else the saturated bound, the norm's gain."""
+def test_the_norm_delta_uses_the_solvers_saturation():
+    """The linear-program pass uses its exact piecewise minimum; Mono evaluation stays sound on every ray."""
     from tensor_engine.primitives.norm import Norm
     from tensor_engine.rulelang.semantics import delta as rule_delta
     op = _Op()
     op.attrs = {"norm_kind": "rms"}
     dx = Affine.var(LPVar("mu", "W"))
 
-    class Exact(_Ctx):
-        def __init__(self, exact):
-            super().__init__()
-            self._exact = exact
-
-        def exact(self, op, x):
-            return self._exact
     rs = Norm().rule_set
-    assert rule_delta(rs, op, [W], [dx], None, Exact(Mono())) == [dx]          # gain 1 + dx - 1
-    assert rule_delta(rs, op, [W], [L], None, Exact(W)) == [Mono()]            # Mono: min(L - W, 1) is not ordered
-    assert rule_delta(rs, op, [W], [W * -1], None, Exact(W)) == [W * -2]       # Mono: ordered, the relative change
+    assert rule_delta(rs, op, [W], [L], None, _Ctx()) == [Mono()]              # unordered: conservative cap
+    assert rule_delta(rs, op, [W], [W * -1], None, _Ctx()) == [W * -2]         # ordered relative change
 
     from tensor_engine import solve
     from tensor_engine.graph import Graph
     graph = Graph()
     x = graph.input("x", graph.dim("model", width=1))
     real_op = graph.norm(x, "norm", gain=False).producer
-    ctx = solve._LPContext(Assumptions(), {}, exact={x: W})
+    ctx = solve._LPContext(Assumptions(), {x.name: W})
     ctx.channel = rules.Channel.SHARED
     result = rule_delta(rs, real_op, [W], [dx], None, ctx)
     assert len(result) == 1

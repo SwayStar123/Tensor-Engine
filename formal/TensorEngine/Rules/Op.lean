@@ -53,6 +53,7 @@ structure OpInfo where
   depth : Option Exp := none         -- attrs["depth"]
   block : Option Exp := none         -- attrs["block"].size (pool)
   summed : Option Exp := none        -- mix: values' remaining coordinates, including broadcast keys
+  targets : Option Exp := none       -- mix: total_size(attrs["targets"]) (none: no target dims)
   kernel : Option Exp := none        -- shortconv: number of taps
   group : Option Exp := none         -- grouped: number of independent matrices
   support : Option Exp := none       -- grouped: active routed blocks
@@ -73,18 +74,21 @@ structure OpInfo where
   memory : Option Exp := none        -- delta_rule: effective remembered positions
   erase : Bool := false              -- delta_rule: enable the rank-one erasure
   scalarDecay : Bool := false        -- delta_rule: decay is per head, rather than per key channel
-  copies : Bool := false             -- hyper_residual: streams started as copies
   streamSize : Option Exp := none    -- hyper_residual: number of streams
+  streamAxis : String := ""         -- hyper_residual: the stream axis's name
   featureSize : Option Exp := none   -- hyper_residual: coordinates per stream
+  defect : Option Exp := none        -- hyper_residual: scale of the mixing's column-sum shortfall (none: exact)
   insertsConstant : Bool := false    -- spatial_transform: padding inserts a nonzero constant
 
 /-- What the rules read from the context: the channel, the assumptions, the resolved multiplier
-    (`ctx.factor(op)`, `none` if the op has no `factor` attr) and `ctx.exact(op, x)` (the evaluation context
-    returns `x` itself). `require_le` and `emit` are the effects of `RuleM`. -/
+    (`ctx.factor(op)`, `none` if the op has no `factor` attr) and the norm's input scale `exact` (which evaluation's
+    `ctx.saturate` reads). `require_le` and `emit` are the effects of `RuleM`. -/
 structure Ctx where
   assumptions : Assumptions := {}
   channel : String := "shared"
   factor : Option Exp := none
   exact : Option Exp := none
+  deviationAxis : String := ""
+  deviation : Option Exp := none
 
 end TensorEngine.Rules

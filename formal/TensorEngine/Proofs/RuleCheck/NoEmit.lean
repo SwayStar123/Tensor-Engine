@@ -167,7 +167,7 @@ mutual
 /-- The expression has no `emit` (its evaluation emits nothing, `ke_eval`). -/
 def Expr.emitFree : Expr → Bool
   | .emit _ _ => false
-  | .sum a b | .sub a b | .cat a b | .minimum a b | .orElse a b | .seq a b | .letE _ a b =>
+  | .sum a b | .sub a b | .cat a b | .saturate a b | .orElse a b | .seq a b | .letE _ a b | .regime a b _ =>
     a.emitFree && b.emitFree
   | .scale _ _ e | .maxOf e | .term e _ _ | .need e _ | .require e | .sumGains e _ => e.emitFree
   | .claim _ args _ => args.emitFree
@@ -255,7 +255,7 @@ theorem ke_eval (env : Env) : ∀ e : Expr, e.emitFree = true → KE (eval env e
     simp only [Expr.emitFree] at h
     have := ke_eval env e h
     simp only [eval]; ke_tac
-  | .minimum a b, h => by
+  | .saturate a b, h => by
     simp only [Expr.emitFree, Bool.and_eq_true] at h
     have := ke_eval env a h.1
     have := ke_eval env b h.2
@@ -299,6 +299,10 @@ theorem ke_eval (env : Env) : ∀ e : Expr, e.emitFree = true → KE (eval env e
   | .require e, h => by
     simp only [Expr.emitFree] at h
     have := ke_eval env e h
+    simp only [eval]; ke_tac
+  | .regime operand gain saturates, h => by
+    simp only [Expr.emitFree, Bool.and_eq_true] at h
+    have := ke_eval env operand h.1
     simp only [eval]; ke_tac
   | .emit channel e, h => by simp [Expr.emitFree] at h
   | .seq effect next, h => by
@@ -413,6 +417,7 @@ theorem ke_delta (op : OpInfo) (hl : op.kind ≠ "linear") (hg : op.kind ≠ "gr
   have h10 := ke_ctxFactor
   have h11 := ke_bounded
   have h12 := ke_depthReadLogitChanges
+  have h13 := ke_hyperMixed
   ke_tac
   all_goals first
     | exact h1 _ _ _ | exact h2 _ _ _ | exact h3 _ _ | exact h4 _ _ | exact h5 _ _ | exact h6 _ _ _ _ _

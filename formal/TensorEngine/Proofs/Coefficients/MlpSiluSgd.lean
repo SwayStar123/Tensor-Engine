@@ -44,22 +44,22 @@ def certificate : Certificate where
     ⟨"mu[b_in]: ms(change of b_in = k db) at step 1, exact",
       (.mul (.mul (.mul (.mul (.mul (.mul (.add (.lit 1) (.neg (.inv (.theta 1)))) (.atom (.gauss .siluD) (.mul (.atom (.gauss .siluSq) (.mul (.theta 0) (.theta 0)) ⟨(1/16), 2⟩) (.mul (.theta 2) (.theta 2))) ⟨(1/8), (9/4)⟩)) (.atom (.gauss .siluD) (.mul (.theta 0) (.theta 0)) ⟨(1/8), (9/4)⟩)) (.mul (.theta 3) (.theta 3))) (.inv (.theta 4))) (.mul (.theta 2) (.theta 2))) (.mul (.theta 5) (.theta 5))),
       ⟨(372529/5000000000000000000000), (506243/100000)⟩⟩,
-    -- sigma[W_h1]: Theta(1) from step 0; witness rows 0: term of F[W_in], 4: term of F[b_in], 11: term of F[h0], 16: term of F[W_h1], 17: W_h1 is O(1) at init
+    -- sigma[W_h1]: Theta(1) from step 0; witness rows 0: term of F[W_in], 4: term of F[b_in], 11: term of F[h0], 15: term of F[W_h1], 16: W_h1 is O(1) at init
     --   claims: linear_init_forward, add_forward, act_gaussian_brackets; assumptions: gp_limit
     ⟨"sigma[W_h1]: ms(W_h1) at init, exact",
       (.mul (.atom (.gauss .siluSq) (.mul (.theta 0) (.theta 0)) ⟨(1/16), 2⟩) (.mul (.theta 2) (.theta 2))),
       ⟨(1/64), 8⟩⟩,
-    -- mu[W_h1]: Theta(1) from step 1; witness rows 0: term of F[W_in], 4: term of F[b_in], 11: term of F[h0], 18: term of Dshared[W_h1], 20: W_h1 changes by O(1) per step
+    -- mu[W_h1]: Theta(1) from step 1; witness rows 0: term of F[W_in], 4: term of F[b_in], 11: term of F[h0], 17: term of Dshared[W_h1], 19: W_h1 changes by O(1) per step
     --   claims: cross_entropy_uniform_gradient, linear_backward_random, act_backward_lower, act_gaussian_brackets, linear_init_forward, add_forward, first_step_descent, sgd_pairing; assumptions: vanishing_logits, gradient_independence, one_sample_one_position
     ⟨"mu[W_h1]: ms(change of W_h1 = k dW x) at step 1, exact",
       (.mul (.mul (.mul (.mul (.mul (.add (.lit 1) (.neg (.inv (.theta 1)))) (.atom (.gauss .siluD) (.mul (.atom (.gauss .siluSq) (.mul (.theta 0) (.theta 0)) ⟨(1/16), 2⟩) (.mul (.theta 2) (.theta 2))) ⟨(1/8), (9/4)⟩)) (.mul (.atom (.gauss .siluSq) (.mul (.theta 0) (.theta 0)) ⟨(1/16), 2⟩) (.atom (.gauss .siluSq) (.mul (.theta 0) (.theta 0)) ⟨(1/16), 2⟩))) (.mul (.theta 3) (.theta 3))) (.theta 4)) (.mul (.theta 5) (.theta 5))),
       ⟨(610351/1000000000000000000), 147454⟩⟩,
-    -- mu[b_h1]: Theta(1) from step 1; witness rows 27: term of Dshared[b_h1], 28: b_h1 changes by O(1) per step
+    -- mu[b_h1]: Theta(1) from step 1; witness rows 26: term of Dshared[b_h1], 27: b_h1 changes by O(1) per step
     --   claims: cross_entropy_uniform_gradient, linear_backward_random, act_backward_lower, act_gaussian_brackets, first_step_descent, sgd_pairing; assumptions: vanishing_logits, gradient_independence, one_sample_one_position
     ⟨"mu[b_h1]: ms(change of b_h1 = k db) at step 1, exact",
       (.mul (.mul (.mul (.mul (.add (.lit 1) (.neg (.inv (.theta 1)))) (.atom (.gauss .siluD) (.mul (.atom (.gauss .siluSq) (.mul (.theta 0) (.theta 0)) ⟨(1/16), 2⟩) (.mul (.theta 2) (.theta 2))) ⟨(1/8), (9/4)⟩)) (.mul (.theta 3) (.theta 3))) (.inv (.theta 4))) (.mul (.theta 5) (.theta 5))),
       ⟨(119209/50000000000000000000), (140623/250000)⟩⟩,
-    -- sigma[W_out]: Theta(1) from step 1; witness rows 27: term of Dshared[b_h1], 36: term of Dshared[h1], 47: term of Dlocal[W_out], 48: W_out changes by O(1) per step, (readout of b_h1's update through silu)
+    -- sigma[W_out]: Theta(1) from step 1; witness rows 26: term of Dshared[b_h1], 33: term of Dshared[h1], 44: term of Dlocal[W_out], 45: W_out changes by O(1) per step, (readout of b_h1's update through silu)
     --   claims: cross_entropy_uniform_gradient, linear_backward_random, linear_init_forward, add_forward, act_gaussian_brackets, smooth_shift_lower, activation_derivative_sups, first_step_descent, sgd_pairing, gaussian_regression; assumptions: vanishing_logits, gradient_independence, gp_limit, smooth_shift_taylor, init_independence, readout_mean_lower_bound, readout_term_noncancellation, one_sample_one_position
     ⟨"sigma[W_out]: ms(change of W_out = W (F(s + k ds) - F(s)) through the update of b_h1) at step 1, lower bound",
       (.mul (.mul (.mul (.mul (.mul (.mul (.add (.lit 1) (.mul (.mul (.mul (.mul (.mul (.mul (.lit (-1/2)) (.atom .sqrt (.add (.lit 1) (.neg (.inv (.theta 1)))) ⟨(707106781/1000000000), (999992371/1000000000)⟩)) (.atom .sqrt (.lit 2) ⟨(35355339/25000000), (141421357/100000000)⟩)) (.inv (.atom .sqrt .pi ⟨(88622683/50000000), (35449079/20000000)⟩))) (.theta 3)) (.inv (.atom .sqrt (.theta 4) ⟨1, 256⟩))) (.theta 5))) (.add (.lit 1) (.mul (.mul (.mul (.mul (.mul (.mul (.lit (-1/2)) (.atom .sqrt (.add (.lit 1) (.neg (.inv (.theta 1)))) ⟨(707106781/1000000000), (999992371/1000000000)⟩)) (.atom .sqrt (.lit 2) ⟨(35355339/25000000), (141421357/100000000)⟩)) (.inv (.atom .sqrt .pi ⟨(88622683/50000000), (35449079/20000000)⟩))) (.theta 3)) (.inv (.atom .sqrt (.theta 4) ⟨1, 256⟩))) (.theta 5)))) (.add (.lit 1) (.neg (.inv (.theta 1))))) (.mul (.atom (.gauss .siluD) (.mul (.atom (.gauss .siluSq) (.mul (.theta 0) (.theta 0)) ⟨(1/16), 2⟩) (.mul (.theta 2) (.theta 2))) ⟨(1/8), (9/4)⟩) (.atom (.gauss .siluD) (.mul (.atom (.gauss .siluSq) (.mul (.theta 0) (.theta 0)) ⟨(1/16), 2⟩) (.mul (.theta 2) (.theta 2))) ⟨(1/8), (9/4)⟩))) (.inv (.theta 1))) (.mul (.theta 3) (.theta 3))) (.mul (.mul (.mul (.theta 5) (.theta 5)) (.theta 5)) (.theta 5))),
@@ -67,12 +67,12 @@ def certificate : Certificate where
     ⟨"sigma[W_out] side: 1 - S2 sqrt(2/pi) c sqrt(E u^2) > 0 (Taylor remainder below the first-order term: small base lr)",
       (.add (.lit 1) (.mul (.mul (.mul (.mul (.mul (.mul (.lit (-1/2)) (.atom .sqrt (.add (.lit 1) (.neg (.inv (.theta 1)))) ⟨(707106781/1000000000), (999992371/1000000000)⟩)) (.atom .sqrt (.lit 2) ⟨(35355339/25000000), (141421357/100000000)⟩)) (.inv (.atom .sqrt .pi ⟨(88622683/50000000), (35449079/20000000)⟩))) (.theta 3)) (.inv (.atom .sqrt (.theta 4) ⟨1, 256⟩))) (.theta 5))),
       ⟨(80053/100000), 1⟩⟩,
-    -- mu[W_out]: Theta(1) from step 1; witness rows 0: term of F[W_in], 4: term of F[b_in], 11: term of F[h0], 16: term of F[W_h1], 23: term of F[b_h1], 32: term of F[h1], 42: term of Dshared[W_out], 44: W_out changes by O(1) per step
+    -- mu[W_out]: Theta(1) from step 1; witness rows 0: term of F[W_in], 4: term of F[b_in], 11: term of F[h0], 15: term of F[W_h1], 22: term of F[b_h1], 31: term of F[h1], 39: term of Dshared[W_out], 41: W_out changes by O(1) per step
     --   claims: cross_entropy_uniform_gradient, linear_init_forward, add_forward, act_gaussian_brackets, first_step_descent, sgd_pairing; assumptions: vanishing_logits, gp_limit, one_sample_one_position
     ⟨"mu[W_out]: ms(change of W_out = k dW x) at step 1, exact",
       (.mul (.mul (.mul (.mul (.add (.lit 1) (.neg (.inv (.theta 1)))) (.mul (.atom (.gauss .siluSq) (.mul (.atom (.gauss .siluSq) (.mul (.theta 0) (.theta 0)) ⟨(1/16), 2⟩) (.mul (.theta 2) (.theta 2))) ⟨(1953/500000), 4⟩) (.atom (.gauss .siluSq) (.mul (.atom (.gauss .siluSq) (.mul (.theta 0) (.theta 0)) ⟨(1/16), 2⟩) (.mul (.theta 2) (.theta 2))) ⟨(1953/500000), 4⟩))) (.inv (.theta 1))) (.mul (.theta 3) (.theta 3))) (.mul (.theta 4) (.theta 4))),
       ⟨(291/250000000000000000000), 2147460000⟩⟩,
-    -- mu[b_out]: Theta(1) from step 1; witness rows 53: term of Dshared[b_out], 54: b_out changes by O(1) per step
+    -- mu[b_out]: Theta(1) from step 1; witness rows 50: term of Dshared[b_out], 51: b_out changes by O(1) per step
     --   claims: cross_entropy_uniform_gradient, first_step_descent, sgd_pairing; assumptions: vanishing_logits, one_sample_one_position
     ⟨"mu[b_out]: ms(change of b_out = k db) at step 1, exact",
       (.mul (.mul (.add (.lit 1) (.neg (.inv (.theta 1)))) (.inv (.theta 1))) (.mul (.theta 3) (.theta 3))),

@@ -54,7 +54,6 @@ VARS: dict[str, Callable] = {
     "sigma": _param_part("sigma"), "mu": _param_part("mu"), "grown": _param_part("grown"),
     "grad": lambda env: _required(env.g, "grad"),
     "factor": lambda env: _required(env.factor(), "factor"),
-    "exact": lambda env: env.ctx.exact(env.op, env.xs[0]),
     "param_fan_in": lambda env: env.op.param.fan_in,
     "param_fan_out": lambda env: env.op.param.fan_out,
     "output_size": lambda env: env.op.output.size,

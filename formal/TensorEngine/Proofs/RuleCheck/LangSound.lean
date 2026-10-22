@@ -93,8 +93,8 @@ inductive Reads (A : Finset String) (r : String → ℝ) : Env → Expr → (ℝ
   | need {env : Env} {e : Expr} {what : String} {q : ℝ → ℝ} (h : Reads A r env e q) : Reads A r env (.need e what) q
   | maxOf {env : Env} {e : Expr} {q : ℝ → ℝ} (h : Reads A r env e q) : Reads A r env (.maxOf e) q
   /-- The selected operand bounds `q`; when the operands cross, evaluation conservatively selects the second. -/
-  | minimum {env : Env} {a b : Expr} {q : ℝ → ℝ}
-      (ha : Reads A r env a q) (hb : Reads A r env b q) : Reads A r env (.minimum a b) q
+  | saturate {env : Env} {a b : Expr} {q : ℝ → ℝ}
+      (ha : Reads A r env a q) (hb : Reads A r env b q) : Reads A r env (.saturate a b) q
 
 /-! ### Reading a run -/
 
@@ -424,7 +424,7 @@ theorem reads_sound (hr : ∀ a, 0 ≤ r a) {env : Env} {e : Expr} {q : ℝ → 
     obtain ⟨ts0, s1, h1, h2⟩ := run_bind_ok' _ _ _ _ _ hrun
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj (ok_pure_inj h2)
     exact upperSum_maxList hr (ih s ts0 s1 h1 hcs)
-  | @minimum env a b q ha hb iha ihb =>
+  | @saturate env a b q ha hb iha ihb =>
     intro s ts s' hrun hcs
     simp only [eval] at hrun
     obtain ⟨ta, s1, h1, h2⟩ := run_bind_ok' _ _ _ _ _ hrun

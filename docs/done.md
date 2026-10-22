@@ -1,5 +1,5 @@
 # Done
-- **P0.8.2 one source for the rules, first fragment (2026-10-14).** 22 of 37 kinds write their exponent rules once in a
+- **P0.8.2 one source for the rules, first fragment (2026-10-14).** 22 of 40 kinds write their exponent rules once in a
   rule language (`tensor_engine/rulelang`, `Primitive.rule_set`), evaluated in Python and generated into
   `Rules/Gen.lean` (`python -m tensor_engine.rulelang --write`); their hand-written Python and Lean rules are deleted,
   and position_mean / spatial_pool / spatial_transform enter the Lean model. `Minimum` has one conservative monomial
