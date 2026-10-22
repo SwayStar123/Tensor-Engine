@@ -8,6 +8,8 @@ docs or todo items cite "findings <date> '<title>'", that title is listed in the
 - [Half-depth normalised attention trades linearised scores for laziness](findings_log.md#2026-10-22--half-depth-normalised-attention-trades-linearised-scores-for-laziness)
 - [Product-onset coefficient is conditional](findings_log.md#2026-10-22--product-onset-coefficient-is-conditional)
 - [Smooth-map series use exact jets within an explicit budget](findings_log.md#2026-10-22--smooth-map-series-use-exact-jets-within-an-explicit-budget)
+
+- [Executed bounded decay has a float32 contraction gap](findings_log.md#2026-10-22--executed-bounded-decay-has-a-float32-contraction-gap)
 - [A depth supremum is not a uniform lower coefficient](findings_log.md#2026-10-22--a-depth-supremum-is-not-a-uniform-lower-coefficient)
 - [Norm epsilon is exact; frontier fill remains diagnostic](findings_log.md#2026-10-22--norm-epsilon-is-exact-frontier-fill-remains-diagnostic)
 - [Per-block UnitRMS reads the transform domain's fans](findings_log.md#2026-10-22--per-block-unitrms-reads-the-transform-domains-fans)
