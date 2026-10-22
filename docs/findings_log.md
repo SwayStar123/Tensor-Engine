@@ -3,6 +3,31 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-22 — Step-4 trained-logit classification depends on the base learning rate
+
+The earlier optimizer-wide classification is withdrawn. On the shipped SGD path at step 4 over head dimensions 8--128,
+the three-seed mean fitted slopes are -0.392, -0.189 and +1.097 at base learning rates 0.05, 0.5 and 5.0. Theory
+does not fix this O(1) constant, so structure alone does not determine the finite-step aligned regime. The score-change
+detector has held-out null false-positive and wrong-exponent power controls; selecting justified constants and
+classifying all optimizers remain open.
+
+## 2026-10-22 — Only Muon is in the step-4 aligned trained-logit regime
+
+At predeclared step 4 over head dimensions 8--128, three-seed `GraphModel` + `EngineOptimizer` measurements accept a
+zero trained-score-change slope for Muon and reject it for SGD, Adam and sign/Lion. The acceptance threshold is three
+times the largest absolute slope of a zero-exponent initialization statistic; it also rejects a controlled -1/2
+exponent. This finite-step result does not determine whether the damped optimizers enter the aligned regime later.
+
+## 2026-10-22 — Growing head dimension collapses the attend score distinction
+
+For muP's `1 / head_dim` score scale, the head-specific initialization part is `head_dim^-1/2` relative to the
+Theta(1) aligned trained part. `attend` now reports that vanishing distinction for SGD, Adam, sign/Lion and Muon as an
+unenforced nondegeneracy read. This is the engine's conditional aligned-change prediction, not an empirical optimizer
+classification; the calibrated finite-step classification is recorded in the later entry above. Only its SGD
+specialization corresponds to Bordelon et al.
+Result 1, which treats transformer SGD; the Adam, sign/Lion and Muon statements are unvalidated extrapolations
+(`docs/papers/multihead_limits.md` [N:289-305, N:1708-1765]).
+
 ## 2026-10-16 — mHC Sinkhorn reads are unknown under the copy-deviation rules
 
 With the mixing contracting the streams' deviation, the mixing-logit gate and bias carry no depth exponent, so the

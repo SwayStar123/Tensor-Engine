@@ -6,6 +6,7 @@ from fractions import Fraction
 
 from .exponents import ONE, Affine, Mono, Var, mono_max, ray_label, witness
 from .errors import CaseSplitLimitError
+from .regime import ScaleComparison
 
 
 @dataclass(frozen=True)
@@ -20,6 +21,7 @@ class Read:
     forward_attained: bool      # the input's forward scale rests on attained claims
     change_attained: bool       # the input's change scale rests on attained claims
     parameter: bool = False     # the read is the op's own parameter (``tensor`` its name): its init scale and update
+    comparison: ScaleComparison | None = None
 
     @property
     def attained(self) -> bool:
@@ -40,10 +42,15 @@ class Read:
 
     def scale(self, derivation):
         """The read's upper-bound envelope of forward/change alternatives, including its gain."""
+        if self.comparison is not None:
+            return self.comparison.scale(derivation) + self.gain
         return mono_max([v for v in self._scales(derivation) if v is not None]) + self.gain
 
     def attained_scale(self, derivation):
         """The read's envelope of alternatives known to be attained, including its gain."""
+        if self.comparison is not None:
+            scale = self.comparison.attained_scale(derivation, self.forward_attained)
+            return None if scale is None else scale + self.gain
         alternatives = []
         if self.parameter:
             s = derivation.scales[self.tensor]
@@ -126,8 +133,10 @@ class DesiderataReport:
 
     def degenerate_issues(self) -> list[str]:
         """An issue per op and input `regimes` finds vanishing, naming a ray where it does."""
-        return [f"degenerate: {r.kind} {r.op} reads its {r.what} {r.tensor} below its own O(1) scale on the ray "
-                f"{ray_label(ray)}: the read (trained: init scale or change) {self._read(r)} vanishes there"
+        return [f"degenerate: {r.kind} {r.op} reads its {r.what} {r.tensor} below "
+                f"{r.comparison.reference_label if r.comparison else 'its own O(1) scale'} on the ray "
+                f"{ray_label(ray)}: the read ({r.comparison.alternatives_label if r.comparison else 'trained: init scale or change'}) "
+                f"{self._read(r)} vanishes there"
                 for r, ray in self.regimes().items() if ray not in (None, "unknown")]
 
     def _structure(self) -> None:
