@@ -15,7 +15,7 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
-- [Coherent grown-map propagation tightens mHC gates and pretrained blocks](findings_log.md#2026-10-16--coherent-grown-map-propagation-tightens-mhc-gates-and-pretrained-blocks)
+- [Coherent grown-map propagation tightens pretrained blocks](findings_log.md#2026-10-16--coherent-grown-map-propagation-tightens-pretrained-blocks)
 
 - [Zero-init propagation exposed two engine errors](findings_log.md#2026-10-15--zero-init-propagation-exposed-two-engine-errors)
 

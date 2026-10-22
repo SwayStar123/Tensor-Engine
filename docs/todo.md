@@ -267,8 +267,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       - Done 2026-10-03 (T1, findings, `docs/done.md`): depth for α ∈ [½, 1) in the pre-norm relu-MLP stack. α = 1 holds for
         Adam and Muon and with learned norm gains; α = ½ holds for weight-independent histories (`BSym`), and for
         gradient-based training HDEPTH remains a hypothesis. P0.7.4 propagation routing split; evidence and limitations:
-        findings 2026-10-15. Open: reconcile the miniature two-sublayer mHC gate's expected L^-1 initialization with
-        the DeepSeek four-sublayer replica's L^-1/2 without a model-specific rule; the init-map certificate for gradient histories, the residual-to-role excitation
+        findings 2026-10-15. Open: the init-map certificate for gradient histories, the residual-to-role excitation
         certificate for non-laziness (response-energy bound (45)), the Lean wiring of the forced-response theorem
         (Theorems 2--5, separate branch), multistep training and the joint width-depth ray.
       - Open from T1:
@@ -320,8 +319,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
           establish the propagated-channel policy for general gradient histories beyond the finite one-step check.
           Attainment of the coherent grown-map sum, including momentum, decoupled decay, stale state, and later
           histories, remains a stated assumption; its stability upper bound is unconditional.
-          Validation: measure the cross-layer coherence of the mHC gates' grown parts on a small trained DeepSeek
-          replica (validation only, never an input).
+          Validation: measure the cross-layer coherence of grown-map propagation on a small trained pretrained-block
+          or mHC replica (validation only, never an input).
       - Next cases: sequence length → ∞ (listed as uncovered), then groups, heads and experts.
    6. **O(1) constants from the limit** (step 1 done 2026-10-04/05, T11, `docs/done.md`; the function-space step per class is
       predicted to 0.89-1.18 of measured for Adam at widths 64-512). The experiment's answer: **no step-1 criterion explains the sweep's per-group constants**; the

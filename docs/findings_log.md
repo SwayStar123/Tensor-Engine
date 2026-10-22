@@ -3,12 +3,13 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-10-16 — Coherent grown-map propagation tightens mHC gates and pretrained blocks
+## 2026-10-16 — Coherent grown-map propagation tightens pretrained blocks
 
-Master's L^-1/2 for the mHC `alpha_res` / `W_res` rows and the pretrained_deep blocks rested on reading grown-map
-propagation independently over depth. External Theorem 1 (unverified) refutes that reading for grown maps in general,
-though not for mHC specifically. The engine now reads grown-map propagation coherently (the Cauchy-Schwarz worst case,
-no assumption) and gives L^-1; the independent reading survives only as the stated `grown-map coherent reading` note.
+Master's L^-1/2 for the pretrained_deep residual factors rested on reading grown-map propagation independently over
+depth. External Theorem 1 (unverified) refutes that reading for grown maps in general. The engine now reads grown-map
+propagation coherently (the Cauchy-Schwarz worst case, no assumption) and gives L^-1; the independent reading survives
+only as the stated `grown-map coherent reading` note. The hyper-residual mixing (identity-like Sinkhorn init) does not
+decorrelate a change; under PR #22's copy-aware rules the mHC gates keep master's exponents.
 
 ## 2026-10-15 — Zero-init propagation exposed two engine errors
 
