@@ -7,6 +7,7 @@ import pytest
 from tensor_engine import ADAM, MUON, SGD, Assumptions, DerivationError, Graph, Mono, derive_for
 from tensor_engine.assumptions import BroadcastMean
 from tensor_engine.geometry import HYPERP
+from tensor_engine.solve import BROADCAST_MEAN_PREFIX
 from tensor_engine.onset import invariant_param_uses, onset, orders
 from tensor_engine.provenance import (change_coherence, coherence_disagreements, first_steps, init_coherence,
                                       init_provenance, broadcast_parameter_means,
@@ -66,9 +67,9 @@ def test_shared_parameter_means_are_per_use_before_aggregation():
     derivation = derive_for(graph, ADAM, Assumptions(broadcast_means=override))
     assert derivation.params["shared"].grad == Mono.of(width="1/2")
     stated = [item for item in derivation.param_stated["shared"]
-              if item.name.startswith("broadcast gradient mean at ")]
+              if item.name.startswith(BROADCAST_MEAN_PREFIX)]
     assert [(item.name, item.statement) for item in stated] == [
-        (f"broadcast gradient mean at {direct.name}",
+        (f"{BROADCAST_MEAN_PREFIX}{direct.name}",
          "class prior is Theta(n^-1); this loss/data statistic is not forced by graph structure")]
 
 
@@ -81,7 +82,7 @@ def test_broadcast_mean_override_inherits_the_named_statistic():
     assumptions = Assumptions(broadcast_means=((bias.output.name, BroadcastMean(Mono.of(width=-1))),))
     derivation = derive_for(graph, ADAM, assumptions)
     stated = next(item for item in derivation.param_stated[bias.param.name]
-                  if item.name == f"broadcast gradient mean at {bias.output.name}")
+                  if item.name == f"{BROADCAST_MEAN_PREFIX}{bias.output.name}")
     assert "mean loss-gradient contribution" in stated.statement
     assert "Theta(n^-1)" in stated.statement
 
@@ -94,7 +95,7 @@ def test_unknown_broadcast_mean_use_is_an_error():
 
 def test_nonbroadcast_bias_needs_no_mean_assumption():
     derivation = derive_for(mlp(depth=2), ADAM)
-    assert not any(item.name.startswith("broadcast gradient mean at ") for item in derivation.stated)
+    assert not any(item.name.startswith(BROADCAST_MEAN_PREFIX) for item in derivation.stated)
 
 
 def test_softmax_shift_forces_zero_broadcast_mean():
@@ -127,7 +128,7 @@ def test_key_indexed_softmax_bias_retains_broadcast_gradient():
     derivation = derive_for(graph, ADAM)
     assert derivation.params["key_bias"].grad == Mono.of(width=1)
     stated = {item.name: item.statement for item in derivation.param_stated["key_bias"]}
-    assert stated[f"broadcast gradient mean at {shifted.name}"] == (
+    assert stated[f"{BROADCAST_MEAN_PREFIX}{shifted.name}"] == (
         "mean loss-gradient contribution over queries at key_shift is Theta(1); "
         "this loss/data statistic is not forced by graph structure"
     )
@@ -208,8 +209,7 @@ def test_rank_bottleneck_onset_from_the_graph():
 def test_orders_reach_the_derivation_without_a_deficit(build, opt, damping):
     """At the derivation's own scales a state is the derivation (`solve.state`), and without a zero-init bottleneck
     every order reaches it at a fixed step."""
-    graph = build()
-    d = derive_for(graph, opt)
+    d = derive_for(build(), opt)
     o = orders(d, opt, damping=damping)
     assert o.steady["delta"] == d.delta and o.steady["tensor_grad"] == d.grad
     assert o.steady["grad"] == {p: r.grad for p, r in d.params.items() if r.param.trainable}

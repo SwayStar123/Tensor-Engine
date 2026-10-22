@@ -7,7 +7,7 @@ from .. import rules
 from ..capture import shifted
 from ..claims import ADD_BACKWARD, ADD_BOUND, ADD_FORWARD, BROADCAST_BACKWARD_SUM
 from ..exponents import ONE
-from ..graph import Dim, Graph, Tensor, parameter_axes
+from ..graph import Dim, Graph, Tensor
 from .base import ALL, KEYS, POSITION, SHIFTS, Primitive, passes
 
 
@@ -87,10 +87,10 @@ class Bias(Primitive):
     def invariance(self, op, out, copies):
         # a shift of x is a shift of x + b of the same kind; a change of b is a shift the same at every position
         from . import of
-        axes = parameter_axes(op.output.dims, op.param.out_dims, op.output.name)
         producer = op.inputs[0].producer
         implicit_keys = producer is not None and of(producer).bilinear_score
-        key_constant = implicit_keys or not axes or axes[-1] != len(op.output.dims) - 1
+        # bias dims are a suffix and an implicit-keys producer has no materialised key axis, so it is key-constant
+        key_constant = implicit_keys or not op.param.out_dims
         invisible = POSITION in out or (KEYS in out and key_constant)
         return [passes(out, SHIFTS), ALL if invisible else passes(out)]
 

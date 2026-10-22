@@ -1237,17 +1237,21 @@ def _primitive_param_stated(graph: Graph) -> dict[str, tuple[Stated, ...]]:
     return result
 
 
+BROADCAST_MEAN_PREFIX = "broadcast gradient mean at "
+
+
 def _broadcast_param_stated(graph: Graph, assumptions: Assumptions) -> dict[str, tuple[Stated, ...]]:
     """Data statistics read by broadcast parameter sums, grouped by parameter."""
     means = dict(assumptions.broadcast_means or ())
     result: dict[str, tuple[Stated, ...]] = {}
     for op in graph.ops:
         mean = means.get(op.output.name)
+        # an output as large as the parameter has no copies to sum over
         if (op.param is None or mean is None or mean.statistic is None
                 or op.output.size == op.param.fan_out):
             continue
         value = "exactly zero" if mean.exponent is None else f"Theta({mean.exponent})"
-        stated = Stated(f"broadcast gradient mean at {op.output.name}",
+        stated = Stated(f"{BROADCAST_MEAN_PREFIX}{op.output.name}",
                         f"{mean.statistic} is {value}; this loss/data statistic is not forced by graph "
                         "structure")
         result[op.param.name] = tuple(dict.fromkeys(result.get(op.param.name, ()) + (stated,)))

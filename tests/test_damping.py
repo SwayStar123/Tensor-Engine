@@ -173,8 +173,8 @@ def test_a_pretrained_zero_init_weight_is_not_a_structural_zero():
     assert [s.deficit for s in r.steps["W_h1"]] == [ONE, ONE, ONE]
 
 
-def test_qk_norm_gains_are_damped_at_the_first_step():
-    """Per-use stated means remove the former global init/training damping mismatch for Q/K norm gains."""
+def test_qk_norm_gains_are_not_damped_at_the_first_step():
+    """The q/k-norm gain's head-summed gradient is coherent under the stated mean, so init and training agree."""
     for graph in (deep_transformer(tied=True), deep_transformer()):
         r = _report(graph, ADAM)
         assert r.damped == {}

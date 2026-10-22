@@ -8,6 +8,7 @@ from tensor_engine.assumptions import (ADAM_EPS_ABOVE_NOISE, CONDITIONAL_GAUSSIA
                                        SIMPLE_GIA_CHECK, STATED_DESIDERATA, TESTED_USE_NONCANCELLATION,
                                        VANISHING_Z_DOT)
 from tensor_engine.calculus import ADAFACTOR, ADAM, LION, MUON, SGD, SHAMPOO, SHAMPOO2, SOAP, Chain, Orthogonal, Rotated
+from tensor_engine.solve import BROADCAST_MEAN_PREFIX
 from tensor_engine.param_geometry import param_geometry
 
 from tensor_engine.model_zoo.models import deep_transformer, mlp
@@ -391,7 +392,7 @@ def test_transforms_state_their_assumptions_and_derive_for_reports_them():
         capture = {s for c in d.capture.values() for s in c.stated}
         assert capture <= set(d.stated)
         return tuple(s for s in d.stated
-                     if s not in primitive | capture and not s.name.startswith("broadcast gradient mean at "))
+                     if s not in primitive | capture and not s.name.startswith(BROADCAST_MEAN_PREFIX))
 
     assert transforms(MUON) == (
         *orthogonal, POST_FILTER_NORMALISATION_MEMORY, CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE)

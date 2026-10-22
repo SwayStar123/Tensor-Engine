@@ -281,9 +281,8 @@ def test_claim_exponent_equals_rule_param_activation():
         zero = replace(assumptions, broadcast_means=((BIAS_OP.output.name, BroadcastMean(None)),))
         assert rules.param_activation(BIAS_OP, [X], zero) == copies / 2
         copies = rules._broadcast(GAIN_OP)
-        assert rules.param_activation(GAIN_OP, [X], broadcast_mean(assumptions, GAIN_OP)) == \
-            (GAIN_PARAM_GRADIENT.exponent(copies=copies, x=X, mean=ONE, noise=ONE)[0]).max(
-                GAIN_PARAM_GRADIENT.exponent(copies=copies, x=X, mean=ONE, noise=ONE)[1])
+        gain = GAIN_PARAM_GRADIENT.exponent(copies=copies, x=X, mean=ONE, noise=ONE)
+        assert rules.param_activation(GAIN_OP, [X], broadcast_mean(assumptions, GAIN_OP)) == gain[0].max(gain[1])
         assert rules.param_activation(LERP_OP, [X, Y], broadcast_mean(assumptions, LERP_OP)) == GAIN_PARAM_GRADIENT.exponent(
             copies=rules._broadcast(LERP_OP), x=X.max(Y), mean=ONE, noise=ONE)[0]
         assert rules.param_activation(NORMALIZED_OP, [X, Y], broadcast_mean(assumptions, NORMALIZED_OP)) == GAIN_PARAM_GRADIENT.exponent(
@@ -558,8 +557,7 @@ def test_logit_scale_step_is_order_one():
     for stream in ("prenorm", "normalized"):
         kwargs = {"stream": stream} if stream == "normalized" else {}
         for opt in (ADAM, SGD, MUON):
-            graph = deep_transformer(logit_scale=True, **kwargs)
-            d = derive_for(graph, opt)
+            d = derive_for(deep_transformer(logit_scale=True, **kwargs), opt)
             assert d.params["logit_scale"].mu == Mono(), (stream, opt.name)
 
 
