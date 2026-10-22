@@ -417,7 +417,7 @@ def test_primitive_capture_laws_by_branch():
     assert law("concat", [D, M], sizes=[Mono(), Mono()], scales={"x0": big, "x1": small}) is D
     assert law("concat", [M, D], sizes=[Mono(), Mono()], scales={"x0": big, "x1": small}) is M
     envelope = mono_max([Mono.of(width=1), Mono.of(depth=1)])           # piecewise: no single power law
-    assert law("concat", [D, M], scales={"x0": envelope, "x1": small}) is M
+    assert law("concat", [D, M], scales={"x0": envelope, "x1": small}) is D
 
 
 @pytest.mark.parametrize("fn, scale, input_law, expected", [
@@ -473,11 +473,21 @@ def test_undetermined_paths():
 def test_a_small_mean_does_not_make_a_diffuse_sum_a_mean():
     """Only a leading mean-carrying summand determines a diffuse sum's mean law."""
     from tensor_engine.capture import join_scaled
+    from tensor_engine.exponents import Envelope, mono_max
     small, big = Mono.of(width=-1), Mono()
     assert join_scaled([Law.DIFFUSE, Law.MEAN], [big, small]) is Law.DIFFUSE
     assert join_scaled([Law.DIFFUSE, Law.MEAN], [big, big]) is Law.MEAN
     assert join_scaled([Law.MEAN, Law.DIFFUSE], [big, small]) is Law.MEAN
     assert join_scaled([Law.DIFFUSE, Law.DIFFUSE], [big, small]) is Law.DIFFUSE
+
+    piecewise_big = mono_max((Mono.of(width=1), Mono.of(depth=1)))
+    assert join_scaled([Law.DIFFUSE, Law.MEAN], [piecewise_big, big]) is Law.DIFFUSE
+
+    crossing = mono_max((Mono.of(width=2), Mono.of(depth=-1)))
+    assert join_scaled([Law.DIFFUSE, Law.MEAN], [piecewise_big, crossing]) is Law.MEAN
+
+    equivalent_envelope = Envelope(((big,),))
+    assert join_scaled([Law.DIFFUSE, Law.MEAN], [equivalent_envelope, big]) is Law.MEAN
 
 
 def test_dominated_mean_write_does_not_change_a_growing_diffuse_stream():
