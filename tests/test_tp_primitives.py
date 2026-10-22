@@ -9,6 +9,7 @@ backward pass through it and the update rules acting on its parameters at once. 
 16-32 (the finite side), the particle count of the limit 32 per base unit.
 """
 import re
+from fractions import Fraction
 
 import pytest
 import torch
@@ -245,6 +246,164 @@ def test_identical_stream_copies_give_the_first_read_gate_only_the_eps_term():
         assert 0 < first < 1e-9 * second
     first, second = (float(fin["grads"][0][("S_pre", layer)].double().pow(2).mean().sqrt()) for layer in (0, 1))
     assert first < 1e-3 * second
+
+
+def test_ready_copy_deviation_orders_are_reported():
+    """Ready copy deviations expose first-step deficits and agree at the steady step."""
+    from tensor_engine.primitives.hyper_residual import conformance_graph
+    from tensor_engine.tp.compare import compare
+
+    tokens, targets, _ = data(positions=4)
+    graph = conformance_graph(eps=0.0)
+    derivation = derive_for(graph, ADAM, init_independent_of=("depth",))
+    rows = compare(
+        graph, derivation, parameterize(derivation, ADAM), ADAM,
+        {"vocab": 16, "d": 8, "n": 4, "d_ff": 16}, tokens, targets, 2,
+        base_depth={"stream": 2}, ratios={"depth": 1.0}, base_lr=0.02,
+        virtual=4, sample=64, seed=0, base_eps=None,
+    )
+    deviations = [(row.name, row.step, row.engine, row.tp, row.verdict)
+                  for row in rows if row.quantity == "deviation"]
+    assert deviations == [
+        ("copies@n", 1, None, None, "agree"),
+        ("copies@n", 2, None, None, "agree"),
+        ("xh@n", 1, Fraction(0), Fraction(-1, 2), "TP smaller"),
+        ("xh@n", 2, Fraction(0), Fraction(0), "agree"),
+        ("W_pre@n", 1, Fraction(0), Fraction(0), "agree"),
+        ("W_pre@n", 2, Fraction(0), Fraction(0), "agree"),
+        ("S_pre@n", 1, Fraction(0), Fraction(0), "agree"),
+        ("S_pre@n", 2, Fraction(0), Fraction(0), "agree"),
+        ("A@n", 1, Fraction(0), Fraction(0), "agree"),
+        ("A@n", 2, Fraction(0), Fraction(0), "agree"),
+        ("W_post@n", 1, Fraction(0), Fraction(0), "agree"),
+        ("W_post@n", 2, Fraction(0), Fraction(0), "agree"),
+        ("S_post@n", 1, Fraction(0), Fraction(0), "agree"),
+        ("S_post@n", 2, Fraction(0), Fraction(0), "agree"),
+        ("C@n", 1, Fraction(0), Fraction(0), "agree"),
+        ("C@n", 2, Fraction(0), Fraction(0), "agree"),
+        ("W_res@n", 1, Fraction(0), Fraction(-1, 2), "TP smaller"),
+        ("W_res@n", 2, Fraction(0), Fraction(0), "agree"),
+        ("S_res@n", 1, Fraction(0), Fraction(-1, 2), "TP smaller"),
+        ("S_res@n", 2, Fraction(0), Fraction(0), "agree"),
+        ("B@n", 1, Fraction(0), Fraction(-1, 2), "TP smaller"),
+        ("B@n", 2, Fraction(0), Fraction(0), "agree"),
+        ("res@n", 1, Fraction(0), Fraction(0), "agree"),
+        ("res@n", 2, Fraction(0), Fraction(0), "agree"),
+        ("xf@n", 1, Fraction(0), Fraction(0), "agree"),
+        ("xf@n", 2, Fraction(0), Fraction(0), "agree"),
+        ("W_head_pre@n", 1, Fraction(0), Fraction(0), "agree"),
+        ("W_head_pre@n", 2, Fraction(0), Fraction(0), "agree"),
+        ("S_head_pre@n", 1, Fraction(0), Fraction(0), "agree"),
+        ("S_head_pre@n", 2, Fraction(0), Fraction(0), "agree"),
+        ("head_pre@n", 1, Fraction(0), Fraction(0), "agree"),
+        ("head_pre@n", 2, Fraction(0), Fraction(0), "agree"),
+    ]
+
+
+@pytest.mark.slow
+def test_frozen_per_copy_parameter_has_no_update_readiness_dependency():
+    """A frozen random per-copy weight contributes its init deviation without an update."""
+    from tensor_engine.primitives.hyper_residual import conformance_graph
+    from tensor_engine.tp.compare import compare
+
+    tokens, targets, _ = data(positions=4)
+    graph = conformance_graph(eps=0.0)
+    graph.freeze("W_pre")
+    derivation = derive_for(graph, ADAM, init_independent_of=("depth",))
+    rows = compare(
+        graph, derivation, parameterize(derivation, ADAM), ADAM,
+        {"vocab": 16, "d": 8, "n": 4, "d_ff": 16}, tokens, targets, 2,
+        base_depth={"stream": 2}, ratios={"depth": 1.0}, base_lr=0.02,
+        virtual=4, sample=64, seed=0, base_eps=None,
+    )
+
+    assert derivation.params["W_pre"].mu is None
+    assert [(row.name, row.step, row.engine, row.tp, row.verdict)
+            for row in rows if row.quantity == "deviation" and row.name == "W_pre@n"] == [
+        ("W_pre@n", 1, Fraction(0), Fraction(0), "agree"),
+        ("W_pre@n", 2, Fraction(0), Fraction(0), "agree"),
+    ]
+
+
+def test_copy_deviation_reports_unavailable_fixed_point_dependency(monkeypatch):
+    """Only changing values and updates read by a deviation can block its comparison."""
+    from types import SimpleNamespace
+
+    import torch
+
+    from tensor_engine.exponents import Mono
+    import tensor_engine.tp.compare as compare_module
+    from tensor_engine.tp.series import Series
+
+    queried = []
+
+    def first(quantity, name):
+        queried.append((quantity, name))
+        if (quantity, name) in {("update", "required"), ("tensor_grad", "copied")}:
+            return None
+        return 1
+
+    ahead = SimpleNamespace(
+        steady={"delta": {"unsettled": Mono()}, "update": {}, "tensor_grad": {}},
+        first=first,
+    )
+    copied = SimpleNamespace(name="copied", dims=[SimpleNamespace(name="width")], producer=None)
+    required = SimpleNamespace(name="required")
+    unrelated_op = SimpleNamespace(inputs=(), param=required)
+    unrelated = SimpleNamespace(name="unrelated", dims=[SimpleNamespace(name="width")], producer=unrelated_op)
+    trace = SimpleNamespace(values=[{}, {("copied", 0): Series.of(torch.tensor([[[1.0, -1.0]]]))}])
+    graph = SimpleNamespace(tensors={
+        "copied": copied,
+        "unrelated": unrelated,
+    }, ops=[])
+    derivation = SimpleNamespace(deviation={
+        ("copied", "width"): Mono.of(width=0),
+        ("unrelated", "width"): Mono.of(width=-1),
+    }, forward={"copied": Mono.of(width=0), "unrelated": Mono.of(width=0)},
+        delta={"copied": None, "unrelated": None},
+        params={"required": SimpleNamespace(mu=Mono.of(width=0))})
+    flow = SimpleNamespace(
+        axis="width", tensors={"copied", "unrelated"}, derived={"unrelated"}, per_copy={"required": True})
+    monkeypatch.setattr(compare_module, "flows", lambda _: (flow,))
+
+    rows = compare_module.copy_deviation_rows(graph, trace, derivation, ahead)
+
+    assert [(row.quantity, row.name, row.step, row.engine, row.tp, row.coef,
+             row.verdict, row.note) for row in rows] == [
+        ("deviation", "copied@width", 1, Fraction(0), Fraction(0), 1.0, "agree", ""),
+        ("deviation", "unrelated@width", 1, Fraction(-1), None, 0.0, "unavailable",
+         "fixed point unavailable: update required do not reach their steady orders at a fixed step"),
+    ]
+    assert ("tensor_grad", "copied") not in queried
+
+
+def test_residual_gate_transient_disagreements_are_reported():
+    """The TP gradient steps align with onset steps plus one but disagree for the residual gate."""
+    from tensor_engine.onset import orders
+    from tensor_engine.primitives.hyper_residual import conformance_graph
+    from tensor_engine.tp.compare import compare, scalar_exp
+
+    graph = conformance_graph(eps=0.0)
+    derivation = derive_for(graph, ADAM, init_independent_of=("depth",))
+    tokens, targets, _ = data(positions=4)
+    rows = compare(
+        graph, derivation, parameterize(derivation, ADAM), ADAM,
+        {"vocab": 16, "d": 8, "n": 4, "d_ff": 16}, tokens, targets, 2,
+        base_depth={"stream": 2}, ratios={"depth": 1.0}, base_lr=0.02,
+        virtual=4, sample=64, seed=0, base_eps=None,
+    )
+    ahead = orders(derivation, ADAM, damping=False)
+    gate_rows = {(row.name, row.step): row for row in rows
+                 if row.quantity == "grad" and row.name == "S_res"}
+
+    assert scalar_exp(ahead.at("tensor_grad", "S_res", 1)) == Fraction(-1, 2)
+    assert (gate_rows[("S_res", 0)].engine, gate_rows[("S_res", 0)].tp,
+            gate_rows[("S_res", 0)].verdict) == (
+                Fraction(0), None, "TP smaller (exactly zero); the engine predicts r^-1/2 at this step")
+    assert scalar_exp(ahead.at("tensor_grad", "S_res", 2)) == Fraction(0)
+    assert (gate_rows[("S_res", 1)].engine, gate_rows[("S_res", 1)].tp,
+            gate_rows[("S_res", 1)].verdict) == (
+                Fraction(0), Fraction(-1), "TP smaller; the engine predicts r^0 at this step")
 
 
 def test_expand_over_growing_heads_limit():
