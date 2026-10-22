@@ -209,7 +209,8 @@ def test_claims_statements():
 
 # The regime trained here, as data: Muon with rank-one updates (`Orthogonal(rank="one")`, the batch-size-1 Tensor Programs
 # limit) on operators whose fans both grow (the hidden matrix), SGD elsewhere (input and readout layers, vectors).
-_MIXED = Assignment([(both_fans_grow, Chain(Orthogonal(rank="one"), "muon_rank_one"), None), (lambda g: True, SGD, None)],
+_MIXED = Assignment([(both_fans_grow, Chain(Orthogonal(rank="one"), "muon_rank_one"), None),
+                     (lambda _param, _geometry: True, SGD, None)],
                     "muon_hidden_sgd_edges")
 
 

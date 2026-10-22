@@ -4,19 +4,16 @@ Results the engine and its validation produced beyond reproducing published rule
 index of the dated entries. **The full entries are in [`findings_log.md`](findings_log.md)**, newest first and kept
 verbatim. When code, docs or todo items cite "findings <date> '<title>'", that title is listed in the index below.
 
+- [A depth supremum is not a uniform lower coefficient](findings_log.md#2026-10-22--a-depth-supremum-is-not-a-uniform-lower-coefficient)
+- [Norm epsilon is exact; frontier fill remains diagnostic](findings_log.md#2026-10-22--norm-epsilon-is-exact-frontier-fill-remains-diagnostic)
+- [Per-block UnitRMS reads the transform domain's fans](findings_log.md#2026-10-22--per-block-unitrms-reads-the-transform-domains-fans)
 - [Smooth-map VJPs explicitly reject windows requiring degree above eight](findings_log.md#2026-10-22--smooth-map-vjps-explicitly-reject-windows-requiring-degree-above-eight)
-
 - [QK-Clip decomposes paired contracted concatenations](findings_log.md#2026-10-22--qk-clip-decomposes-paired-contracted-concatenations)
-
 - [Base constants do not transfer across architectures by gauge; gates and exposure break even the one-scalar form](findings_log.md#2026-10-22--base-constants-do-not-transfer-across-architectures-by-gauge-gates-and-exposure-break-even-the-one-scalar-form)
-
 - [Executed Sinkhorn's logit response is projectively iteration-invariant](findings_log.md#2026-10-22--executed-sinkhorns-logit-response-is-projectively-iteration-invariant)
-
 - [Fading fixed-batch dropout has a typical correction at twice the noise exponent](findings_log.md#2026-10-22--fading-fixed-batch-dropout-has-a-typical-correction-at-twice-the-noise-exponent)
-
 - [Gaussian sign post-filter exponents follow its EMA clock](findings_log.md#2026-10-22--gaussian-sign-post-filter-exponents-follow-its-ema-clock)
 - [Same-estimator calibration leaves the Muon router contrast unresolved](findings_log.md#2026-10-22--same-estimator-calibration-leaves-the-muon-router-contrast-unresolved)
-
 - [Copy-invariant Jacobians preserve centered-gradient scaling](findings_log.md#2026-10-22--copy-invariant-jacobians-preserve-centered-gradient-scaling)
 - [Same-estimator calibration leaves the Muon router contrast unresolved](findings_log.md#2026-10-22--same-estimator-calibration-leaves-the-muon-router-contrast-unresolved)
 - [Delta-rule capture law requires joint score/value independence](findings_log.md#2026-10-22--delta-rule-capture-law-requires-joint-scorevalue-independence)
@@ -181,9 +178,10 @@ reshapes. Their fixed coordinate maps have exact Tensor Programs semantics; mome
 rules remain open and reject explicitly.
 
 The TP limit expands smooth-map VJPs through Taylor degree eight and explicitly rejects a requested window requiring
-more. For fixed-output norms, its radial path always carries the epsilon term; crossovers beyond `updates.REACH` are
-diagnostic only. Growing-dimension L2 and other zero means parity cannot prove remain on the executed or null-tested
-paths.
+more. For fixed-output norms, it expands every radial-VJP combination retained in `WINDOW` and retains every epsilon
+radial term exactly at the order given by its series exponents. The crossover of the leading radial and ordinary
+monomials is a diagnostic (the minimum over slices), not a deletion rule. Growing-dimension L2 and other zero means
+parity cannot prove remain on the executed or null-tested paths.
 
 Expert granularity changes routed input initialization by g^-1/2 and routed output
 initialization by g^1/2, where g is expert granularity; RoPE changes no exponent. Corrected replicas' derived rows are
@@ -237,8 +235,9 @@ predicts. The earlier negative slopes were a TP particle artifact (`Trace.fill`)
 factor ([log](findings_log.md#2026-10-13--four-step-tp-depth-slopes-were-a-particle-artifact-and-a-layer-average-transient)).
 The 2026-10-05 frontier-replica table is stale. The trace fix of 2026-10-08 and engine-scale Adam ε add K3 TP-smaller
 rows: a fixed norm ε the limit resolves and the engine assumed away (now reported per op), plus 14 first-step Adam-ε
-rows ([log](findings_log.md#2026-10-14--k3s-step-0-tp-rows-are-a-fixed-norm-eps-the-limits-eps-handling-hinges-on-a-tolerance)). The replica runs saturate the fill, which moves only a few later-step verdicts
-([log](findings_log.md#2026-10-14--frontier-tp-runs-saturate-the-fill-replica-table-stale)).
+rows ([log](findings_log.md#2026-10-14--k3s-step-0-tp-rows-are-a-fixed-norm-eps-the-limits-eps-handling-hinges-on-a-tolerance)).
+Replica runs report `Trace.fill`, but no bound yet connects it to verdict error
+([log](findings_log.md#2026-10-22--norm-epsilon-is-exact-frontier-fill-remains-diagnostic)).
 Axis-dependent op multipliers marked as imposed constrain the maximum over the marked input's forward alternatives.
 Subdominant initialization exponents remain free, while an alternative that raises the maximum rejects. A norm's
 change is min(relative, saturated), solved exactly; a normalised residual with imposed α = ½ derives a
@@ -341,6 +340,14 @@ before they are relied on.
     order-one gain lr instead reproduces an external one-step Θ(L) instance (findings 2026-10-12, 2026-10-13).
   - With the stated non-laziness desideratum, coherent own updates imply α = 1 and incoherent own updates imply
     α = ½ (T8). CompleteP vs Complete(d)P comes down to the stated coherence and the desideratum.
+- **The derived parameterization:** the two implicit desiderata are now constraints (T8); the 12 certified
+  derivations are order independent up to a certified gauge. The full quotient claim remains open. Nondegeneracy is
+  asked of the trained scale: at init it conflicts with non-laziness for growing head_dim (unit init logits make the
+  stream into attention lazy). Under the aligned-change assumption, muP's 1/d attention has a zero trained-change
+  exponent. Measured slopes are near 0 for SGD and Muon and below 0 for Adam, without a calibrated acceptance test
+  (unresolved for every optimizer). Growing-head collapse is outside the desideratum (2026-10-12).
+  A conditionally orthogonal depth-decaying branch contributes to a uniform upper bound but not to the lower
+  coefficient unless represented at finite depth (2026-10-22).
   - **Attention:** nondegeneracy is asked of the trained scale: at init it conflicts with non-laziness for growing
     head_dim (unit init logits make the stream into attention lazy). Under the aligned-change assumption, muP's 1/d
     attention has a zero trained-change exponent. Measured slopes are near 0 for SGD and Muon and below 0 for Adam,

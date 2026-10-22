@@ -285,3 +285,23 @@ None are proved. Statements with formal content:
 5. **`mup_tp4.md:72-81` (μP multiplier-free form)** vs TP5 Table 3: input (var $\Theta(1)$, SGD LR $\Theta(n)$), hidden (var $1/n$, LR $\Theta(1)$), output (var $1/n^2$, SGD LR $1/n$): all consistent. The note does not list Adam LRs; TP5 Table 3 gives Adam LR $1$/$1/\fanin$/$1/\fanin$ for input/hidden/output.
 6. **"Zero-init of readout" [mup_tp4.md:55-56]** attributes zero-initialization to TP4's Cor 3.10; zero initialization of output/query layers is a TP5 recommendation (App. D.2), with a different motivation (removing the initial-GP mismatch between proxy and target).
 7. **Weight decay.** CLAUDE.md step 6 says only that weight decay stays the same size as the update (on a fixed-radius sphere it is a pure LR rescaling); the $\sqrt{B/D}$ WD scaling is step 7. TP5 says weight decay is scaled independently of width in SGD and AdamW (TP5.tex:1262) and lists it as *not* μTransferable (T1). No fact conflicts, but our derived WD rules have no TP5 counterpart to validate against.
+
+## Literal TeX excerpts
+
+Verbatim lines of the TeX source (runs of spaces collapsed, blank and rule lines omitted); `% [prefix:N]` is the source line number, not TeX. Cells are `&`-separated. `tests/references.py` points every sourced value here.
+
+`tp5/TP5.tex`:
+
+```tex
+\hl{Purple text} highlights key differences from standard parametrization (SP); % [tex:435]
+\ll{Gray text} recalls the corresponding SP. % [tex:436]
+& \multicolumn{2}{c}{Input weights \& all biases} & & \multicolumn{2}{c}{Output weights} & & \multicolumn{2}{c}{Hidden weights} % [tex:446]
+\\ % [tex:447]
+Init.\ Var. & \multicolumn{2}{c}{$\nicefrac{1}{\fanin}$} & & \hl{$\nicefrac{1}{\fanin^2}$} & \ll{($\nicefrac{1}{\fanin}$)} & & \multicolumn{2}{c}{$\nicefrac{1}{\fanin}$} % [tex:449]
+\\ % [tex:450]
+SGD LR & \hl{$\fanout$} & \ll{($1$)} & & \hl{$\nicefrac 1 \fanin$} & \ll{($1$)} & & \multicolumn{2}{c}{$1$} % [tex:451]
+\\ % [tex:452]
+Adam LR & \multicolumn{2}{c}{$1$} & & \hl{$\nicefrac 1 \fanin$} & \ll{($1$)} & & \hl{$\nicefrac 1 \fanin$} & \ll{($1$)} % [tex:453]
+\\ % [tex:454]
+The \emph{Maximal Update Parametrization ($\mu$P) for a Transformer} is given by \cref{tab:MUP} and $1/d$ attention instead of $1/\sqrt{d}$, i.e. the attention logit is calculated as $q^\trsp k/d$ instead of $q^\trsp k / \sqrt d$ where query $q$ and key $k$ have dimension $d$. % [tex:520]
+```
