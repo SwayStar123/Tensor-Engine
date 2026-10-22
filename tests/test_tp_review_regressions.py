@@ -97,14 +97,14 @@ def test_depth_tied_parameters_share_one_update_state():
         assert len(model.params[f"{name}__0"].history[0]) == 3
 
 
-@pytest.mark.parametrize("per", ["coordinate", "example"])
 @pytest.mark.parametrize("exponent", [Fraction(-1, 4), Fraction(1, 4)])
-def test_width_varying_dropout_is_explicitly_unsupported(per, exponent):
-    graph = dropout_mlp(p=0.2, ratio=Mono.of(width=exponent), per=per)
+def test_unsupported_width_varying_dropout_names_the_case(exponent):
+    graph = dropout_mlp(p=0.2, ratio=Mono.of(width=exponent), per="coordinate")
     derivation = derive_for(graph, ADAM)
     model = LimitModel(graph, derivation, parameterize(derivation, ADAM), ADAM,
                        {"in": 4, "hidden": 4, "out": 3}, virtual=16, sample=32)
-    with pytest.raises(NotImplementedError, match="noise ratio"):
+    case = "coordinate rare events" if exponent < 0 else "growing noise ratio"
+    with pytest.raises(NotImplementedError, match=case):
         model.forward(torch.zeros(2, 1, dtype=torch.long),
                       inputs={"x": torch.ones(2, 1, 4, dtype=torch.float64)})
 
@@ -137,6 +137,101 @@ def test_fading_dropout_in_eval_mode_is_identity():
     for exponent in before.terms:
         torch.testing.assert_close(after.terms[exponent].coef, before.terms[exponent].coef,
                                    rtol=0, atol=0)
+
+
+def test_fading_per_example_dropout_has_the_rare_event_limit_and_correct_order():
+    """Finite masks and the TP correction follow the fading per-example law."""
+    import math
+
+    from tensor_engine.torch_model import GraphModel
+
+    exponent = -Fraction(1, 4)
+    graph = dropout_mlp(p=0.2, ratio=Mono.of(width=exponent), per="example")
+    derivation = derive_for(graph, ADAM)
+    rules = parameterize(derivation, ADAM)
+    op = next(op for op in graph.ops if op.kind == "dropout")
+    batch, trials = 32, 96
+    base = {"in": 4, "hidden": 4, "out": 3}
+    inputs = {"x": torch.ones(batch, 1, 4)}
+    for width in (16, 64, 256):
+        dropped = 0
+        kept_values = []
+        for seed in range(trials):
+            torch.manual_seed(seed)
+            finite = GraphModel(graph, derivation, rules, Shape(base, {"width": width}, {}))
+            _, values = finite(None, record=True, inputs=inputs)
+            before, after = values[op.inputs[0].name][0], values[op.output.name][0]
+            ratio = after.flatten(1).norm(dim=1) / before.flatten(1).norm(dim=1)
+            dropped += int((ratio == 0).sum())
+            kept_values.extend(ratio[ratio != 0].tolist())
+        rho2 = (0.2 / 0.8) * width ** float(2 * exponent)
+        probability = rho2 / (1 + rho2)
+        samples = batch * trials
+        error = math.sqrt(probability * (1 - probability) / samples)
+        assert abs(dropped / samples - probability) <= 4 * error
+        assert kept_values == pytest.approx([1 + rho2] * len(kept_values), rel=2e-6)
+
+    limit = LimitModel(graph, derivation, rules, ADAM, base, virtual=16, sample=32)
+    values = limit.forward(torch.zeros(batch, 1, dtype=torch.long), inputs={"x": inputs["x"].double()})
+    before, after = values[(op.inputs[0].name, 0)].value, values[(op.output.name, 0)].value
+    assert set(after.terms) == set(before.terms) | {max(before.terms) + 2 * exponent}
+    correction = after - before
+    leading = max(before.terms)
+    torch.testing.assert_close(correction.terms[leading + 2 * exponent].coef,
+                               before.terms[leading].coef * (0.2 / 0.8))
+
+
+@pytest.mark.parametrize("exponent", [Fraction(-1, 4), Fraction(-1, 2)])
+def test_fading_per_example_correction_is_retained_within_the_series_window(exponent):
+    graph = dropout_mlp(p=0.2, ratio=Mono.of(width=exponent), per="example")
+    derivation = derive_for(graph, ADAM)
+    model = LimitModel(graph, derivation, parameterize(derivation, ADAM), ADAM,
+                       {"in": 4, "hidden": 4, "out": 3}, virtual=16, sample=32)
+    op = next(op for op in graph.ops if op.kind == "dropout")
+    values = model.forward(torch.zeros(2, 1, dtype=torch.long),
+                           inputs={"x": torch.ones(2, 1, 4, dtype=torch.float64)})
+    before, after = values[(op.inputs[0].name, 0)].value, values[(op.output.name, 0)].value
+    leading = before.lead
+    correction = after - before
+    torch.testing.assert_close(correction.terms[leading + 2 * exponent].coef,
+                               before.terms[leading].coef * (0.2 / 0.8))
+
+
+@pytest.mark.parametrize("exponent", [Fraction(-3, 4), Fraction(-1)])
+def test_fading_per_example_correction_outside_the_series_window_is_rejected(exponent):
+    graph = dropout_mlp(p=0.2, ratio=Mono.of(width=exponent), per="example")
+    derivation = derive_for(graph, ADAM)
+    model = LimitModel(graph, derivation, parameterize(derivation, ADAM), ADAM,
+                       {"in": 4, "hidden": 4, "out": 3}, virtual=16, sample=32)
+    with pytest.raises(NotImplementedError, match=rf"dropout drop0: fading per-example correction r\^{2 * exponent} "):
+        model.forward(torch.zeros(2, 1, dtype=torch.long),
+                      inputs={"x": torch.ones(2, 1, 4, dtype=torch.float64)})
+
+
+def test_fading_per_example_correction_reaches_gradient_and_sgd_update():
+    graph = Graph()
+    dim = graph.dim("d")
+    x = graph.input("x", dim, encoding="dense")
+    gained = graph.gain(x, "gain", (dim,))
+    output = graph.dropout(gained, 0.2, name="drop", ratio=Mono.of(width=-Fraction(1, 4)), per="example")
+    graph.loss(output)
+    derivation = derive_for(graph, SGD)
+    model = LimitModel(graph, derivation, parameterize(derivation, SGD), SGD,
+                       {"d": 3}, base_lr=0.1, virtual=8, sample=16)
+    parameter = model.params["gain__0"]
+    parameter.value = Series.of(torch.ones(3, dtype=torch.float64))
+    values = model.forward(torch.zeros(2, 1, dtype=torch.long),
+                           inputs={"x": torch.ones(2, 1, 3, dtype=torch.float64)})
+    node = values[("drop", 0)]
+    model.tape.backward([(node, Series.of(torch.ones(node.shape, dtype=torch.float64)))])
+    torch.testing.assert_close(parameter.grad.coef(0), torch.full((3,), 2.0, dtype=torch.float64))
+    torch.testing.assert_close(parameter.grad.coef(-Fraction(1, 2)),
+                               torch.full((3,), 0.5, dtype=torch.float64))
+
+    model.step(1)
+    torch.testing.assert_close(parameter.value.coef(0), torch.full((3,), 0.8, dtype=torch.float64))
+    torch.testing.assert_close(parameter.value.coef(-Fraction(1, 2)),
+                               torch.full((3,), -0.05, dtype=torch.float64))
 
 
 def test_nulltest_guarantee_is_scoped_to_symmetric_null_terms():
