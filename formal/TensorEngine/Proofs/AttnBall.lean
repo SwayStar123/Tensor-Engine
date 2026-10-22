@@ -75,6 +75,38 @@ theorem attention_nonuniform_gain_projection_counterexample_identity_holds :
         Fin.sum_univ_two]
   · norm_num [dot, sumFin_eq_sum, Fin.sum_univ_two]
 
+theorem attention_scalar_gain_norm_vjp_identity_holds :
+    attention_scalar_gain_norm_vjp_identity := by
+  intro d gamma y q hd hq i
+  have hdR : (0 : ℝ) < d := by exact_mod_cast hd
+  have hsum : 0 < ∑ j, q j ^ 2 := by
+    rw [Finset.sum_pos_iff_of_nonneg (fun _ _ ↦ sq_nonneg _)]
+    obtain ⟨j, hj⟩ := hq
+    exact ⟨j, Finset.mem_univ _, sq_pos_of_ne_zero hj⟩
+  have hms : 0 < meanSquare d q := by
+    rw [meanSquare_eq]
+    positivity
+  have hr : Real.sqrt (meanSquare d q) ≠ 0 := ne_of_gt (Real.sqrt_pos.2 hms)
+  have hdot : dot d q q = (d : ℝ) * meanSquare d q := by
+    rw [dot, meanSquare_eq, sumFin_eq_sum]
+    field_simp
+  rw [rmsnormGainVjp, rmsnormVjp_apply]
+  simp only [add_zero]
+  rw [hdot]
+  have hrsq : Real.sqrt (meanSquare d q) ^ 2 = meanSquare d q := Real.sq_sqrt hms.le
+  have hrcube : Real.sqrt (meanSquare d q) ^ 3 =
+      Real.sqrt (meanSquare d q) * meanSquare d q := by
+    rw [pow_succ, hrsq]
+    ring
+  simp only [dot, sumFin_eq_sum]
+  rw [show (∑ j, y j * gamma * q j) = gamma * ∑ j, y j * q j by
+    rw [Finset.mul_sum]
+    apply Finset.sum_congr rfl
+    intro j _
+    ring]
+  rw [hrcube]
+  field_simp <;> ring
+
 theorem gaussian_matrix_fourth_identity_holds : gaussian_matrix_fourth_identity := by
   intro Ω _ _ m d M g hg
   have hint : ∀ i k : Fin m, Integrable (fun ω =>

@@ -94,6 +94,26 @@ let y : Fin 2 → ℝ := ![1, 1 / 2]
 """,
 )
 
+ATTENTION_SCALAR_GAIN_NORM_VJP = Claim(
+    name="attention_scalar_gain_norm_vjp",
+    used_by="P0.3 A4 conditional-trace bound at the executed scalar q-norm initialization",
+    statement=(
+        "For eps_norm=0, a nonzero q in dimension d>0, and the scalar gain vector gamma*1, the executed "
+        "`Ops.rmsnormGainVjp` is exactly gamma/rho_q times the Euclidean projection of its incoming "
+        "cotangent y onto q-perp: delta_i=(gamma/rho_q)(y_i-<y,q>/<q,q> q_i), where "
+        "rho_q=sqrt(meanSquare(q)). This is the deterministic projection identity needed by A4. It applies "
+        "at initialization, where the executed q/k-norm gain is scalar; the trained non-uniform-gain case is "
+        "excluded by `attention_nonuniform_gain_projection_counterexample`. " + _LAW
+    ),
+    terms=(),
+    lean_identity="""
+∀ (d : ℕ) (gamma : ℝ) (y q : Fin d → ℝ), 0 < d → (∃ i, q i ≠ 0) →
+  ∀ i, Ops.rmsnormGainVjp 0 (fun _ ↦ gamma) y q i =
+    (gamma / Real.sqrt (Ops.meanSquare d q)) *
+      (y i - (Ops.dot d y q / Ops.dot d q q) * q i)
+""",
+)
+
 GAUSSIAN_MATRIX_FOURTH = Claim(
     name="gaussian_matrix_fourth",
     used_by="P0.3 conditional Gaussian small-ball bounds for attention backward",
@@ -323,6 +343,7 @@ ATTENTION_KEY_CONSTANTS_POSITIVE = Claim(
 
 CLAIMS = (ATTENTION_VALUE_BACKWARD_ENERGY, ATTENTION_SINGLE_KEY_ZERO, ATTENTION_ONE_DIM_NORM_VJP_ZERO,
           ATTENTION_NONUNIFORM_GAIN_PROJECTION_COUNTEREXAMPLE,
+          ATTENTION_SCALAR_GAIN_NORM_VJP,
           GAUSSIAN_MATRIX_FOURTH, GAUSSIAN_NORM_MOMENTS, PALEY_ZYGMUND_FINITE, PALEY_ZYGMUND,
           GAUSSIAN_NORM_SMALL_BALL, GAUSSIAN_MATRIX_SMALL_BALL,
           CONDITIONAL_GAUSSIAN_MATRIX_SMALL_BALL, ATTENTION_SCORE_BOUND, ATTENTION_REVERSE_MARKOV,

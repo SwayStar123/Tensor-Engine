@@ -39,6 +39,14 @@ def attention_nonuniform_gain_projection_counterexample_identity : Prop :=
   (∀ i, Ops.rmsnormGainVjp 0 gain y q i = 0) ∧
     (∑ i, (y i - (Ops.dot 2 y q / Ops.dot 2 q q) * q i) ^ 2) = 1 / 8
 
+/-- For eps_norm=0, a nonzero q in dimension d>0, and the scalar gain vector gamma*1, the executed `Ops.rmsnormGainVjp` is exactly gamma/rho_q times the Euclidean projection of its incoming cotangent y onto q-perp: delta_i=(gamma/rho_q)(y_i-<y,q>/<q,q> q_i), where rho_q=sqrt(meanSquare(q)). This is the deterministic projection identity needed by A4. It applies at initialization, where the executed q/k-norm gain is scalar; the trained non-uniform-gain case is excluded by `attention_nonuniform_gain_projection_counterexample`. The intended `attention_init_law` is: q, k_0, ..., k_(K-1) are independent N(0,s^2 I_d), s>0; a is N(0,sigma^2 I_K) and independent of (q,k); and, for W_v, u is N(0,sigma_u^2 I_d) and independent of (q,k). At network initialisation q=W_q x_K and k_j=W_k x_j is exact conditional on orthonormal token inputs when the projection matrices have independent Gaussian rows. Treating distinct finite-width learned token vectors as orthonormal is only the width-limit reading. The identification a_j=<dO_h,v_j> has the stated independent Gaussian law only as a width-limit reading using W_v and W_o independent of W_q and W_k; it is not an exact finite-width consequence.
+    Used by: P0.3 A4 conditional-trace bound at the executed scalar q-norm initialization. -/
+def attention_scalar_gain_norm_vjp_identity : Prop :=
+  ∀ (d : ℕ) (gamma : ℝ) (y q : Fin d → ℝ), 0 < d → (∃ i, q i ≠ 0) →
+    ∀ i, Ops.rmsnormGainVjp 0 (fun _ ↦ gamma) y q i =
+      (gamma / Real.sqrt (Ops.meanSquare d q)) *
+        (y i - (Ops.dot d y q / Ops.dot d q q) * q i)
+
 /-- For a fixed real matrix M and standard independent Gaussian coordinates g, the executed finite sums satisfy E||Mg||^4 <= 3||M||_F^4. This is A2's fourth-moment input; M is deterministic here, so the conditional extension requires applying this theorem to each value of an independent measurable random M. The intended `attention_init_law` is: q, k_0, ..., k_(K-1) are independent N(0,s^2 I_d), s>0; a is N(0,sigma^2 I_K) and independent of (q,k); and, for W_v, u is N(0,sigma_u^2 I_d) and independent of (q,k). At network initialisation q=W_q x_K and k_j=W_k x_j is exact conditional on orthonormal token inputs when the projection matrices have independent Gaussian rows. Treating distinct finite-width learned token vectors as orthonormal is only the width-limit reading. The identification a_j=<dO_h,v_j> has the stated independent Gaussian law only as a width-limit reading using W_v and W_o independent of W_q and W_k; it is not an exact finite-width consequence.
     Used by: P0.3 conditional Gaussian small-ball bounds for attention backward. -/
 def gaussian_matrix_fourth_identity : Prop :=
