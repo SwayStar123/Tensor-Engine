@@ -16,7 +16,7 @@ from tensor_engine.frontend import trace
 from tensor_engine.geometry import PRESETS
 from tensor_engine.parameterize import parameterize
 
-from experiments.frontier_rules import OPTIMIZERS
+from experiments.frontier_rules import OPTIMIZERS, cases
 from experiments.models.frontier import REPLICAS
 from experiments.models import deepseek, kimi
 
@@ -74,9 +74,7 @@ def test_every_advertised_replica_axis_changes_the_model(model):
 
 # every replica under Adam and Muon; HyperP and each model's own published optimizer assignment where it applies (all
 # combinations: `python -m experiments.frontier_rules`)
-CASES = [(m, o) for m in sorted(REPLICAS) for o in ("adam", "muon")] + [
-    ("deepseek_v4", "hyperp"), ("deepseek_v41", "deepseek_v41"),
-    ("kimi_k3", "hyperp"), ("kimi_k3", "moonlight")]
+CASES = cases()
 
 
 # Under orthogonalised updates the routers' joint rule is not returned (evaluated at it, the residual streams do

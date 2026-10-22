@@ -1,4 +1,7 @@
 # Done
+- **P0.3 init-positivity survey tool (2026-10-22).** The direction-aware survey shares the report classifier and the
+  frontier suite's case matrix; it fails on unknown, excluded, or issue-bearing cases. The full audit remains open.
+
 - **P0.5 bounded smooth-map backward series** (2026-10-22): smooth primitive VJPs expand through Taylor degree eight;
   larger required degrees fail explicitly, and the normaliser radial path retains its closed-form identity.
 - **P0.10.8 capture laws and routed expert probes (2026-10-22).** Capture propagation now follows Sinkhorn and

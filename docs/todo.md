@@ -52,7 +52,13 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      with the residual multiplier frozen.
    Coverage of new primitives: P0.8.
 3. **Nondegeneracy through primitives** (workstream F):
-   - remaining positivity lemmas that compose at init (witness rows now resolve their producing op structurally);
+   - remaining positivity lemmas that compose at init (survey: `tools/positivity_init_survey.py`; nine graph-grid
+     models completed, with only normalized residual blocked: 20 witnesses in `deep_normalized_alpha_half`, 25 in
+     `deep_normalized_logit`; the full frontier run was interrupted after 34 minutes in exact witness certification):
+     derive structural conditions for a nonzero attention common component, equal second moments of each
+     concat-gradient slice, and normalized-residual stream/branch orthogonality with norm-epsilon dominance. Concrete
+     concat backward slices are not represented in nondegeneracy reports, so their graph regression also remains open;
+     retain the proved upper-bound-only lerp decomposition term;
    - analyticity plus engine-generated interval certificates checked in Lean for training
      ("Θ(1) from step k");
    - coefficient certificates: 83 of 92 limiting coefficients have kernel-checked interval certificates under stated
