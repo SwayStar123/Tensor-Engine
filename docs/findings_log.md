@@ -3,6 +3,11 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-22 — Executed bounded decay has a float32 contraction gap
+
+`bounded_decay` caps supported floating outputs so their float32 conversion is at most `1 - 2^-24`; execution tests
+cover saturation, infinities, and gradients.
+
 ## 2026-10-16 — mHC Sinkhorn reads are unknown under the copy-deviation rules
 
 With the mixing contracting the streams' deviation, the mixing-logit gate and bias carry no depth exponent, so the

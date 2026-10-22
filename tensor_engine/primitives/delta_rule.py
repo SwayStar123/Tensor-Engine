@@ -78,17 +78,18 @@ INTEGRABLE_READ = Stated(
 SLOTS = ("q", "k", "v", "beta", "decay")
 
 
-def _has_contraction_gap(tensor: Tensor) -> bool:
+def _contraction_certificate(tensor: Tensor):
     """Follow value-preserving primitive rules to a rule that establishes a uniform executed gap."""
     from . import of
     producer = tensor.producer
     if producer is None:
-        return False
+        return None
     primitive = of(producer)
-    if primitive.contraction_gap(producer):
-        return True
-    return any(_has_contraction_gap(producer.inputs[index])
-               for index in primitive.value_preserving_inputs(producer))
+    certificate = primitive.contraction_certificate(producer)
+    if certificate is not None:
+        return certificate
+    return next((certificate for index in primitive.value_preserving_inputs(producer)
+                 if (certificate := _contraction_certificate(producer.inputs[index])) is not None), None)
 
 
 class DeltaRule(Primitive):
@@ -144,10 +145,10 @@ class DeltaRule(Primitive):
         if "decay" in x:
             if not memory.le(ONE):
                 gate = op.inputs[op.attrs["slots"].index("decay")]
-                gap = _has_contraction_gap(gate)
-                if gap:
+                certificate = _contraction_certificate(gate)
+                if certificate is not None and certificate.execution_dtype == "float32":
                     ctx.issue(f"{op.output.name}: delta_rule declares growing memory {memory} next to a decay gate "
-                              "whose primitive rule establishes a contraction gap")
+                              f"whose primitive rule establishes the float32 contraction gap {certificate.gap:g}")
                 else:
                     ctx.issue(f"{op.output.name}: delta_rule growing memory {memory} is unresolved: the decay gate's "
                               "primitive rule does not establish a contraction gap")
