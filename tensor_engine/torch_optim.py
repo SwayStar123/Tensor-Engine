@@ -122,6 +122,9 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
     ``score_clip``: a `score_clip.ScoreClip` (QK-Clip) applied after every step, from the score maxima the step's
     training forward recorded.
 
+    ``step_observer``: optional callable receiving each parameter group and the states updated in its current step.
+    Observation state belongs to the caller and is not checkpointed.
+
     `state_dict` / `load_state_dict` carry the lr-free algorithm too (step count, DoG's furthest angle, the anytime
     switch, the windows' snapshots and angles, the init anchors and the averages keyed by parameter index, plus
     init anchors and the averages keyed by parameter index). A resumed run continues exactly given identical
@@ -133,8 +136,10 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
 
     def __init__(self, groups, betas=(0.9, 0.99), momentum=0.95, eps=1e-12, lr_free: bool = False,
                  r_eps: float = 1e-2, measure_every: int = 1, anytime: bool = False, average_power=8.0,
-                 window: int | None = None, check_every: int | None = None, score_clip=None):
+                 window: int | None = None, check_every: int | None = None, score_clip=None,
+                 step_observer=None):
         self.score_clip = score_clip
+        self.step_observer = step_observer
         defaults = dict(betas=betas, momentum=momentum, eps=eps, sphere=False,
                         per="matrix", step="normalized", out_ndim=1, side="in", weight_decay=0.0)
         super().__init__(groups, defaults)
@@ -544,6 +549,7 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
                     name = group.get("name", "<unnamed>")
                     raise RuntimeError(f"parameter group {name!r}: sparse gradients have no EngineOptimizer update rule")
         for group in self.param_groups:
+            stepped = []
             for p in group["params"]:
                 if p.grad is None:
                     continue
@@ -552,11 +558,15 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
                 members, rows = self._members(group, p)
                 if group.get("group_ndim", 0) == 0 and "member_shape" not in group:
                     self._step_matrix(group, p.view(rows, -1), p.grad, self.state[p])
+                    stepped.append(self.state[p])
                     continue
                 views, grads = p.view(members, rows, -1), p.grad.reshape(members, rows, -1)
                 states = self.state[p].setdefault("members", [{} for _ in range(members)])
                 for matrix, grad, state in zip(views, grads, states):
                     self._step_matrix(group, matrix, grad, state)
+                    stepped.append(state)
+            if self.step_observer is not None:
+                self.step_observer(group, stepped)
         if self.score_clip is not None:
             self.score_clip.apply(self)
 

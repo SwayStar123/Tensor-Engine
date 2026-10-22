@@ -16,6 +16,57 @@ from tensor_engine.exponents import Mono
 RS = np.array([1.0, 2.0, 4.0])
 
 
+def test_innovation_ratio_has_a_proportional_null_and_detects_a_built_direction():
+    retained = torch.tensor([1.0, -2.0, 3.0])
+    null_ratio, threshold, null_detected = damping_regime.calibrated_innovation(4 * retained, retained)
+    built_ratio, built_threshold, built_detected = damping_regime.calibrated_innovation(
+        4 * retained + torch.tensor([2.0, 1.0, 0.0]), retained)
+
+    assert null_ratio <= threshold
+    assert not null_detected
+    assert built_ratio > built_threshold
+    assert built_detected
+
+
+def test_innovation_ratio_rejects_a_zero_retained_gradient():
+    with pytest.raises(ValueError, match="nonzero retained gradient"):
+        damping_regime.innovation_ratio(torch.ones(3), torch.zeros(3))
+
+
+def test_run_emits_calibrated_innovation_decisions():
+    case = damping_regime.CASES["attention"]()
+    derivation = damping_regime.derive_for(case.graph, damping_regime.ADAM)
+    rules = damping_regime.parameterize(derivation, damping_regime.ADAM)
+
+    result = damping_regime.run(case, derivation, rules, damping_regime.ADAM, 1, 0, 2, 0.02, 1.0)
+
+    assert result["innovation:W_q"][0] <= result["innovation_threshold:W_q"][0]
+    assert result["innovation_detected:W_q"][0] is False
+    assert result["innovation:W_q"][1] > result["innovation_threshold:W_q"][1]
+    assert result["innovation_detected:W_q"][1] is True
+    assert np.isfinite(result["group_ratio:0"][0])
+
+
+def test_damping_observer_bias_corrects_each_active_moment_at_its_own_age():
+    first = torch.nn.Parameter(torch.zeros(2))
+    second = torch.nn.Parameter(torch.zeros(2))
+    observer = damping_regime.DampingObserver()
+    optimizer = damping_regime.EngineOptimizer(
+        [{"params": [first, second], "lr": 0.1, "eps": 2.0, "direction": "adam", "name": "pair"}],
+        betas=(0.5, 0.75), step_observer=observer,
+    )
+    first.grad = torch.tensor([3.0, 4.0])
+    optimizer.step()
+    first.grad = torch.tensor([1.0, 2.0])
+    second.grad = torch.tensor([8.0, 4.0])
+    optimizer.step()
+
+    ratio, entries = observer.latest[id(optimizer.param_groups[0])]
+    assert ratio == pytest.approx(2.4183081453185995)
+    assert entries == 4
+    assert [optimizer.state[first]["t"], optimizer.state[second]["t"]] == [2, 1]
+
+
 def _runs(**series):
     return {r: [{key: [coefficient * r ** exponent for coefficient, exponent in values]
                  for key, values in series.items()}]

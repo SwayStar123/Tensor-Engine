@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import sys
 from dataclasses import dataclass, field
@@ -12,6 +13,7 @@ import numpy as np
 import torch
 
 from tensor_engine import ADAM, MUON, derive_for, parameterize
+from tensor_engine.calculus import Elementwise
 from tensor_engine.damping import damping
 from tensor_engine.tp.compare import width_exp
 from tensor_engine.tp.finite import _Ones
@@ -97,17 +99,75 @@ def rms(x) -> float:
     return x.double().pow(2).mean().sqrt().item()
 
 
+def innovation_ratio(gradient, retained) -> float:
+    """RMS fraction orthogonal to the retained gradient; zero under the proportional-history null."""
+    gradient, retained = gradient.flatten(), retained.flatten()
+    if gradient.shape != retained.shape or gradient.dtype != retained.dtype or gradient.device != retained.device:
+        raise ValueError("innovation ratio needs matching gradient and retained tensors")
+    energy = retained.square().sum()
+    if energy.item() == 0:
+        raise ValueError("innovation ratio needs a nonzero retained gradient")
+    innovation = gradient - gradient.dot(retained) / energy * retained
+    norm = gradient.norm()
+    return (innovation.norm() / norm).item() if norm.item() else 0.0
+
+
+def innovation_threshold(retained) -> float:
+    """Calibrate the orthogonal fraction on proportional copies at the observed dtype and shape."""
+    null = max(innovation_ratio(scale * retained, retained) for scale in (0.1, 0.3, 0.5, 1.0, 2.0, 3.0, 10.0))
+    threshold = torch.tensor(null, dtype=retained.dtype, device=retained.device)
+    infinity = torch.full_like(threshold, math.inf)
+    for _ in range(8):
+        threshold = torch.nextafter(threshold, infinity)
+    return threshold.item()
+
+
+def calibrated_innovation(gradient, retained):
+    ratio = innovation_ratio(gradient, retained)
+    threshold = innovation_threshold(retained)
+    return ratio, threshold, ratio > threshold
+
+
+def damping_ratio(group, states):
+    """The entry-weighted damped-Adam ratio for the states executed in one group step."""
+    transform = group["transform"]
+    if not isinstance(transform, Elementwise) or not transform.damped or transform.power != 1:
+        return None
+    if not states or any("v" not in state or "t" not in state for state in states):
+        name = group.get("name", "<unnamed>")
+        raise RuntimeError(f"Adam parameter group {name!r}: damping observation needs executed moment states")
+    beta2 = group["betas"][1]
+    corrected = sum((state["v"].double() / (1 - beta2 ** state["t"])).sum().item() for state in states)
+    entries = sum(state["v"].numel() for state in states)
+    ratio = math.sqrt(corrected / entries) / group["eps"] if group["eps"] else math.inf
+    return ratio, entries
+
+
+class DampingObserver:
+    """Constant-space sink for the latest statistic from each optimizer group."""
+
+    def __init__(self):
+        self.latest = {}
+
+    def __call__(self, group, states):
+        self.latest[id(group)] = damping_ratio(group, states)
+
+
 def run(case, d, rules, opt, r, seed, steps, lr, eps):
     """Per step k = 1 .. steps: per followed parameter (summed over layers by RMS) its stored gradient g_k, g_k - g_1,
     sqrt(v_hat) / eps (Adam state) and update; per followed tensor its change since init after k updates."""
     params, tensors = case.params, case.tensors
     torch.manual_seed(seed)
     model = GraphModel(case.graph, d, rules, Shape(case.base, _Ones({**case.ratios, "width": float(r)}), case.depth))
-    opt_t = EngineOptimizer(param_groups(model, lr, eps, optimizer=opt), betas=(0.9, 0.99), momentum=0.95)
+    observer = DampingObserver()
+    opt_t = EngineOptimizer(param_groups(model, lr, eps, optimizer=opt), betas=(0.9, 0.99), momentum=0.95,
+                            step_observer=observer)
     keys = {p: [k for k in model.params if k.rsplit("__", 1)[0] == p] for p in params}
     group = {id(q): g for g in opt_t.param_groups for q in g["params"]}
     tokens, targets = data(*case.data)
-    out = {f"{q}:{p}": [] for p in params for q in ("g", "dg", "ratio", "u")}
+    out = {f"{q}:{p}": [] for p in params
+           for q in ("g", "dg", "ratio", "innovation", "innovation_threshold", "innovation_detected", "u")}
+    out.update({f"group_ratio:{index}": [] for index in range(len(opt_t.param_groups))})
     out.update({f"change:{t}": [] for t in tensors})
     first, init = {}, None
     for k in range(1, steps + 1):
@@ -120,15 +180,24 @@ def run(case, d, rules, opt, r, seed, steps, lr, eps):
         loss.backward()
         before = {key: q.detach().clone() for key, q in model.params.items()}
         opt_t.step()
+        for index, parameter_group in enumerate(opt_t.param_groups):
+            observed = observer.latest[id(parameter_group)]
+            out[f"group_ratio:{index}"].append(float("nan") if observed is None else observed[0])
         for p, ks in keys.items():
             g = torch.cat([model.params[key].grad.flatten() for key in ks])
             first.setdefault(p, g)
-            state = [opt_t.state[model.params[key]] for key in ks]
-            ratio = (torch.cat([(s["v"] / (1 - 0.99 ** k)).sqrt().flatten() / group[id(model.params[key])]["eps"]
-                                for s, key in zip(state, ks)]) if all("v" in s for s in state) else None)
+            parameter_groups = {id(group[id(model.params[key])]): group[id(model.params[key])] for key in ks}
+            observed = [observer.latest[group_id] for group_id in parameter_groups]
+            active = [value for value in observed if value is not None]
+            entries = sum(value[1] for value in active)
+            ratio = math.sqrt(sum(value[0] ** 2 * value[1] for value in active) / entries) if entries else None
+            innovation, threshold, detected = calibrated_innovation(g, first[p])
             out[f"g:{p}"].append(rms(g))
             out[f"dg:{p}"].append(rms(g - first[p]))
-            out[f"ratio:{p}"].append(float("nan") if ratio is None else rms(ratio))
+            out[f"ratio:{p}"].append(float("nan") if ratio is None else ratio)
+            out[f"innovation:{p}"].append(innovation)
+            out[f"innovation_threshold:{p}"].append(threshold)
+            out[f"innovation_detected:{p}"].append(detected)
             out[f"u:{p}"].append(rms(torch.cat([(model.params[key] - before[key]).flatten() for key in ks])))
         if tensors:
             _, rec = model(tokens, record=True)
