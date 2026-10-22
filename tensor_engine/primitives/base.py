@@ -206,6 +206,7 @@ class Primitive:
     # The solver gives every stream op's output the stream's single accumulated change.
     stream_role: str | None = None
     first_step_excluded: str | None = None   # why the primitive has no `first_step` rule
+    joins_operands: bool = False            # concatenates its operands: no structure of its own in a role path
     sums_operands: bool = False             # adds its operands (possibly weighted): x + f(x) through it is a skip
     output_factor: bool = False             # its "factor" attr multiplies its whole output (a constant can fuse in)
     unit_constant: bool = False             # unit scaling divides its output by its predicted init RMS
@@ -259,7 +260,8 @@ class Primitive:
     def role_path(self, op: Op, input_index: int) -> str | None:
         """This operand's structural path contribution, or ``None`` when transparent."""
         variant = self.variant(op)
-        if (len(op.inputs) == 1 and variant is None) or self.sums_operands:
+        # A variant-free unary op (linear, reshape, norm), a sum or a concatenation keeps the path's structure.
+        if (len(op.inputs) == 1 and variant is None) or self.sums_operands or self.joins_operands:
             return None
         label = f"{self.kind}[{input_index}]"
         return label + (f"={variant}" if variant else "")

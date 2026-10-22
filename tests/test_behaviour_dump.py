@@ -35,7 +35,10 @@ def test_frozen_rules_round_trip_plain_step(monkeypatch, tmp_path, plain):
     from tensor_engine.parameterize import Rule
     import tensor_engine
 
-    rule = Rule("w", "n", Mono(), Mono(), Mono(), None, plain_step=plain)
+    from tensor_engine.roles import ParamRole
+
+    # frozen rules do not store roles: the loader fills this placeholder
+    rule = Rule("w", "n", Mono(), Mono(), Mono(), None, role=ParamRole(("frozen",)), plain_step=plain)
     monkeypatch.setattr(behaviour_dump, "GOLDEN", tmp_path)
     monkeypatch.setattr(behaviour_dump, "FROZEN_RULES", tmp_path / "rules.json")
     monkeypatch.setattr(behaviour_dump, "_model_cases", lambda: {"model": (lambda: None, None, None)})

@@ -288,9 +288,10 @@ def test_plain_step_matches_each_optimizer_geometry(opt, expected):
 
 def test_rule_requires_plain_step_and_frozen_rules_have_no_step():
     from tensor_engine.parameterize import Rule
+    from tensor_engine.roles import ParamRole
 
     with pytest.raises(TypeError, match="plain_step"):
-        Rule("w", "n", Mono(), Mono(), Mono(), None)
+        Rule("w", "n", Mono(), Mono(), Mono(), None, role=ParamRole(("test",)))
     g = mlp(2)
     g.freeze("W_h1")
     _, rules = _rules(Sphere(MUON), g)

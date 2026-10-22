@@ -5,6 +5,7 @@ from torch import nn
 
 from tensor_engine import Assumptions, Graph, Mono
 from tensor_engine.parameterize import Rule
+from tensor_engine.roles import ParamRole
 from tensor_engine.solve import _EvalContext
 from tensor_engine.torch_model import GraphModel, Shape
 
@@ -32,7 +33,7 @@ def test_batch_position_norm_multidimensional_features(kind, gain):
     h = graph.add(graph.mul(x, x, "square"), x, "shift")
     h = graph.norm(h, "norm", gain=gain, kind=kind, stats="batch_positions", eps=1e-5)
     y = graph.act(h, "sin", "output")
-    rules = {name: Rule(name, "check", Mono(), Mono(), Mono(), Mono(), plain_step=True)
+    rules = {name: Rule(name, "check", Mono(), Mono(), Mono(), Mono(), role=ParamRole(("test",)), plain_step=True)
              for name in graph.params}
     engine = GraphModel(graph, None, rules, Shape({"first": 2, "last": 3}, {"width": 2}, {})).double()
     model = BatchPositions(6).double()

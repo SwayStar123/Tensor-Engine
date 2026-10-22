@@ -1,7 +1,9 @@
 # Done
-- **P0.10 structural parameter roles (2026-10-22).** Primitive-declared paths and stream-local destinations produce
-  name-independent role keys; trainable multiplicative factor groups reach `Rule` and JSON. Llama/V4.1 shared roles,
-  MLA attention decomposition, replica renaming and a removed-gate mutation are covered.
+- **P0.10 structural parameter roles (2026-10-22).** `Rule.role` (also in the JSON): a name-, axis-spelling- and
+  output-order-independent key (geometry, stream side, primitive paths to each stream write or output, and the
+  structure feeding the last projection before a write, so attention `o` differs from MLP `down`; embeddings keep
+  their input encoding) and the trainable groups gating a group's output (transitive to the stream). Llama/V4.1/GPT
+  exact keys, non-correspondence, renaming and gate-removal mutations are covered.
 
 - **P0.6 JUPITER bundle (2026-10-22).** `experiments/p06_jupiter.py` packages the LoRA radius, HyperP drift (with
   the `sphere_step_rank` probe and a spectral-normalisation counterfactual), DeepSeek-V4 transfer and mHC grown-gate

@@ -9,6 +9,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from .graph import Graph, Op, Tensor
+from .param_geometry import param_geometry
 from .primitives import of
 
 
@@ -109,19 +110,30 @@ def _depends_on(t: Tensor, source: Tensor) -> bool:
     return False
 
 
+def _skip_branch(op: Op) -> tuple[Tensor, Tensor] | None:
+    """``(skip, branch)`` when ``op`` writes a branch into a stream: a declared update, or an op summing operands one
+    of which is used to compute the other (the skip); else ``None``."""
+    if of(op).stream_role == "update":
+        return op.inputs[0], op.inputs[1]
+    if of(op).sums_operands:
+        a, b = op.inputs
+        for skip, branch in ((a, b), (b, a)):
+            if skip is not branch and _depends_on(branch, skip):
+                return skip, branch
+    return None
+
+
 def stream_tensors(graph: Graph) -> set[int]:
     """ids of the residual-stream tensors: the skip input and the output of every residual add, i.e. of
     a stream op (`Primitive.stream_role`), or of an op summing its operands (add, lerp: ``x + f(x)``) one of whose
     operands is used to compute the other (the skip; the other is the branch written into the stream)."""
     out: set[int] = set()
     for op in graph.ops:
+        split = _skip_branch(op)
         if of(op).stream_role is not None:
             out |= {id(op.inputs[0]), id(op.output)}
-        elif of(op).sums_operands:
-            a, b = op.inputs
-            for skip, branch in ((a, b), (b, a)):
-                if skip is not branch and _depends_on(branch, skip):
-                    out |= {id(skip), id(op.output)}
+        elif split is not None:
+            out |= {id(split[0]), id(op.output)}
     return out
 
 
@@ -183,188 +195,166 @@ def stream_sides(graph: Graph) -> dict[str, str]:
     return result
 
 
-def parameter_roles(graph: Graph) -> dict[str, ParamRole]:
-    """Derive transfer roles and trainable multiplicative factors from graph structure.
+def _powers(value) -> str:
+    """A scaling-axis monomial by its exponents alone (axis spelling is the user's)."""
+    return ",".join(str(power) for _, power in sorted(value.powers, key=lambda item: item[1])) or "const"
 
-    Keys contain operator geometry, stream side, local primitive junctions, and the
-    stream-write or output path reached. Names are used only to identify reported gate
-    groups, never to construct a key.
-    """
-    from .param_geometry import param_geometry
 
-    geometry = param_geometry(graph)
-    sides = stream_sides(graph)
-    consumers: dict[int, list[tuple[Op, int]]] = {}
-    for op in graph.ops:
-        for index, value in enumerate(op.inputs):
-            consumers.setdefault(id(value), []).append((op, index))
+class _RoleStructure:
+    """The stream writes, stream starts and consumers of a graph that role keys are read from."""
 
-    streams = stream_tensors(graph)
+    def __init__(self, graph: Graph):
+        self.graph = graph
+        self.streams = stream_tensors(graph)
+        self.writes = {id(op): split for op in graph.ops if (split := _skip_branch(op)) is not None}
+        self.consumers: dict[int, list[tuple[Op, int]]] = {}
+        for op in graph.ops:
+            for index, value in enumerate(op.inputs):
+                self.consumers.setdefault(id(value), []).append((op, index))
+        self.starts = [op.output for op in graph.ops if of(op).stream_role == "start"]
+        for op in graph.ops:
+            if id(op) in self.writes and all(self.write_stream(op) is not item for item in self.starts):
+                self.starts.append(self.write_stream(op))
+        self.returned = {id(value) for value in graph.return_inputs}
+        self.terminals = self.returned | {id(op.output) for op in graph.ops if id(op) in self.writes}
+        self.tails: dict[int, str] = {}
 
-    def inferred_write(op: Op) -> bool:
-        return of(op).sums_operands and any(skip is not branch and _depends_on(branch, skip)
-                                            for skip, branch in ((op.inputs[0], op.inputs[1]),
-                                                                 (op.inputs[1], op.inputs[0])))
-
-    writes = [op for op in graph.ops if id(op.output) in streams and
-              (of(op).stream_role == "update" or inferred_write(op))]
-    write_ids = {id(op) for op in writes}
-
-    def write_operands(op: Op) -> tuple[Tensor, Tensor]:
+    def write_stream(self, op: Op) -> Tensor:
         if of(op).stream_role == "update":
-            return op.inputs[0], op.inputs[1]
-        for skip, branch in ((op.inputs[0], op.inputs[1]), (op.inputs[1], op.inputs[0])):
-            if skip is not branch and _depends_on(branch, skip):
-                return skip, branch
-        raise ValueError(f"{op.kind} output {op.output.name!r} has no structural stream skip")
-
-    def write_stream(op: Op) -> Tensor:
-        if of(op).stream_role == "update":
-            return graph.stream_of(op.output)
-        skip, _ = write_operands(op)
-        if skip.producer is not None and id(skip.producer) in write_ids:
-            return write_stream(skip.producer)
+            return self.graph.stream_of(op.output)
+        skip = self.writes[id(op)][0]
+        if skip.producer is not None and id(skip.producer) in self.writes:
+            return self.write_stream(skip.producer)
         return skip
 
-    declared_starts = [op.output for op in graph.ops if of(op).stream_role == "start"]
-    stream_starts = list(declared_starts)
-    for op in writes:
-        start = write_stream(op)
-        if all(start is not item for item in stream_starts):
-            stream_starts.append(start)
-    returned = {id(value): index for index, value in enumerate(graph.return_inputs)}
+    def stream_identity(self, stream: Tensor) -> str:
+        """A stream's identity from its connectivity to other streams and to the number of graph outputs."""
+        ancestors = sorted(self.stream_identity(other) for other in self.starts
+                           if other is not stream and _depends_on(stream, other))
+        outputs = sum(_depends_on(value, stream) for value in self.graph.return_inputs)
+        return f"ancestors:{'|'.join(ancestors) or '-'};outputs:{outputs}"
 
-    def powers(value) -> str:
-        return ",".join(f"{axis}^{power}" for axis, power in value.powers) or "1"
-
-    def upstream_params(tensor: Tensor, *, trainable_only: bool = False) -> set[str]:
-        found: set[str] = set()
-        seen: set[int] = set()
-        pending = [tensor]
-        while pending:
-            value = pending.pop()
-            if id(value) in seen:
-                continue
-            seen.add(id(value))
-            if id(value) in streams:
-                continue
-            if value.producer is not None:
-                if value.producer.param is not None:
-                    param = value.producer.param
-                    if not trainable_only or param.trainable:
-                        found.add(param.name)
-                    continue
-                pending.extend(value.producer.inputs)
-        return found
-
-    terminal_ids = set(returned) | {id(op.output) for op in writes}
-
-    def reaches_terminal(tensor: Tensor) -> bool:
-        seen, pending = set(), [tensor]
-        while pending:
-            value = pending.pop()
-            if id(value) in terminal_ids:
-                return True
-            if id(value) in seen:
-                continue
-            seen.add(id(value))
-            pending.extend(op.output for op, _ in consumers.get(id(value), ()))
-        return False
-
-    def stream_identity(stream: Tensor) -> str:
-        """A stream-local identity from its connectivity to other streams and graph outputs."""
-        ancestors = tuple(sorted(stream_identity(other) for other in stream_starts
-                                 if other is not stream and _depends_on(stream, other)))
-        outputs = tuple(index for index, value in enumerate(graph.return_inputs)
-                        if _depends_on(value, stream))
-        return f"ancestors:{'|'.join(ancestors) or '-'};outputs:{','.join(map(str, outputs)) or '-'}"
-
-    branch_signatures: dict[int, str] = {}
-
-    def branch_signature(tensor: Tensor, active: set[int] | None = None) -> str:
-        active = set() if active is None else active
-        if id(tensor) in active:
-            producer = "input" if tensor.producer is None else tensor.producer.kind
-            raise ValueError(f"structural role cycle at {producer} output {tensor.name!r}")
-        if id(tensor) in branch_signatures:
-            return branch_signatures[id(tensor)]
-        if id(tensor) in streams:
+    def tail(self, tensor: Tensor) -> str:
+        """What produces ``tensor``, looking back through transparent ops (`Primitive.role_path`, parameter ops
+        included) to the nearest structural primitive, a stream or an input (a sum lists its operands')."""
+        if id(tensor) in self.streams:
             return "stream"
-        if tensor.producer is None:
-            return f"input:{tensor.encoding}"
         op = tensor.producer
-        if op.param is not None:
-            return "parameter"
-        active = active | {id(tensor)}
-        parts = []
-        for index, value in enumerate(op.inputs):
-            child = branch_signature(value, active)
-            label = of(op).role_path(op, index)
-            parts.append(child if label is None else f"{label}({child})")
-        branch_signatures[id(tensor)] = "+".join(parts)
-        return branch_signatures[id(tensor)]
+        if op is None:
+            return f"input:{tensor.encoding}"
+        if id(tensor) not in self.tails:
+            label = of(op).role_path(op, 0)
+            self.tails[id(tensor)] = label if label is not None else                 "+".join(sorted({self.tail(value) for value in op.inputs}))
+        return self.tails[id(tensor)]
 
-    write_destinations = {
-        id(op): (stream_identity(write_stream(op)), branch_signature(write_operands(op)[1])) for op in writes
-    }
-
-    def destinations(tensor: Tensor) -> tuple[str, ...]:
+    def destinations(self, op: Op) -> tuple[str, ...]:
+        """The stream writes and graph outputs ``op``'s output reaches, each with the primitives passed on the way
+        and, for a write, the structure feeding the last parameter op on the path."""
         found: set[str] = set()
-        completed: set[tuple[int, tuple[str, ...]]] = set()
+        completed: set[tuple[int, tuple[str, ...], int]] = set()
 
-        def visit(value: Tensor, path: tuple[str, ...], active: set[int]) -> None:
-            state = (id(value), path)
+        def visit(value: Tensor, path: tuple[str, ...], last: Op, active: frozenset[int]) -> None:
+            state = (id(value), path, id(last))
             if state in completed:
                 return
             if id(value) in active:
                 producer = "input" if value.producer is None else value.producer.kind
                 raise ValueError(f"structural role cycle at {producer} output {value.name!r}")
             active = active | {id(value)}
-            if value.producer is not None and id(value.producer) in write_destinations:
-                identity, branch = write_destinations[id(value.producer)]
-                found.add(f"stream:{identity}:write:{branch}:" + "/".join(path))
-                completed.add(state)
-                return
-            if id(value) in returned:
-                found.add(f"output:{returned[id(value)]}:" + "/".join(path))
-                completed.add(state)
-                return
-            for op, input_index in consumers.get(id(value), ()):
-                label = None if id(op) in write_destinations else of(op).role_path(op, input_index)
-                visit(op.output, path if label is None else path + (label,), active)
+            if value.producer is not None and id(value.producer) in self.writes:
+                identity = self.stream_identity(self.write_stream(value.producer))
+                found.add(f"stream:{identity}:write:{self.tail(last.inputs[0])}:" + "/".join(path))
+            elif id(value) in self.returned:
+                found.add("output:" + "/".join(path))
+            else:
+                for consumer, input_index in self.consumers.get(id(value), ()):
+                    label = None if id(consumer) in self.writes else of(consumer).role_path(consumer, input_index)
+                    visit(consumer.output, path if label is None else path + (label,),
+                          consumer if consumer.param is not None else last, active)
             completed.add(state)
 
-        visit(tensor, (), set())
+        visit(op.output, (), op, frozenset())
         return tuple(sorted(found))
 
-    gates: dict[str, set[str]] = {name: set() for name in graph.params}
-    for op in graph.ops:
-        if not reaches_terminal(op.output):
-            continue
-        for value_index, factor_index in of(op).multiplicative_inputs(op):
-            values = upstream_params(op.inputs[value_index])
-            factors = upstream_params(op.inputs[factor_index], trainable_only=True)
-            for name in values:
-                gates[name].update(factors - {name})
+    def reaches_terminal(self, tensor: Tensor) -> bool:
+        seen, pending = set(), [tensor]
+        while pending:
+            value = pending.pop()
+            if id(value) in self.terminals:
+                return True
+            if id(value) not in seen:
+                seen.add(id(value))
+                pending.extend(op.output for op, _ in self.consumers.get(id(value), ()))
+        return False
 
+    def upstream_params(self, tensor: Tensor, *, nearest: bool, trainable_only: bool = False) -> set[str]:
+        """Parameter groups feeding ``tensor`` without crossing a stream: every one, or the nearest on each path."""
+        found: set[str] = set()
+        seen: set[int] = set()
+        pending = [tensor]
+        while pending:
+            value = pending.pop()
+            if id(value) in seen or id(value) in self.streams or value.producer is None:
+                seen.add(id(value))
+                continue
+            seen.add(id(value))
+            op = value.producer
+            if op.param is not None:
+                if not trainable_only or op.param.trainable:
+                    found.add(op.param.name)
+                if nearest:
+                    continue
+            pending.extend(op.inputs)
+        return found
+
+    def gates(self) -> dict[str, set[str]]:
+        gates: dict[str, set[str]] = {name: set() for name in self.graph.params}
+        for op in self.graph.ops:
+            if not self.reaches_terminal(op.output):
+                continue
+            for value_index, factor_index in of(op).multiplicative_inputs(op):
+                factors = self.upstream_params(op.inputs[factor_index], nearest=True, trainable_only=True)
+                for name in self.upstream_params(op.inputs[value_index], nearest=False):
+                    gates[name] |= factors - {name}
+        return gates
+
+
+def parameter_roles(graph: Graph) -> dict[str, ParamRole]:
+    """Derive transfer roles and gates from graph structure; names are never read, only reported as gates.
+
+    A key is the group's geometry, stream side and either its input (encoding and stream started) or the stream
+    writes and outputs it reaches, each with the primitives passed on the way and, for a write, the structure
+    feeding the last parameter op before the stream (so attention's output projection differs from an MLP's).
+    Scaling axes enter by exponent only and outputs without index, so models match whatever their spelling.
+    Gates: trainable groups feeding the factor operand of a multiplicative primitive (`multiplicative_inputs`),
+    nearest on each path, for every group upstream of that primitive's value operand that reaches a stream write
+    or output. A frozen factor is no gate.
+    """
+    structure = _RoleStructure(graph)
+    geometry = param_geometry(graph)
+    sides = stream_sides(graph)
+    gates = structure.gates()
     uses: dict[str, list[Op]] = {name: [] for name in graph.params}
     for op in graph.ops:
         if op.param is not None:
             uses[op.param.name].append(op)
-
     result = {}
     for name, param in graph.params.items():
         g = geometry[name]
-        param_uses = uses[name]
-        paths = tuple(sorted({path for op in param_uses for path in destinations(op.output)}))
-        reads_encoded = any(t.producer is None and t.encoding in ("one_hot", "position_index")
-                            for op in param_uses for t in op.inputs)
-        position = "input" if reads_encoded else "output" if paths and all(p.startswith("output:") for p in paths) \
+        encodings = sorted({t.encoding for op in uses[name] for t in op.inputs
+                            if t.producer is None and t.encoding in ("one_hot", "position_index")})
+        if encodings:
+            reached = [start for start in structure.starts
+                       if any(_depends_on(start, op.output) for op in uses[name])]
+            started = sorted({structure.stream_identity(start) for start in reached
+                              if not any(other is not start and _depends_on(start, other) for other in reached)})
+            where = (f"input:{','.join(encodings)}", f"starts:{'|'.join(started) or '-'}")
+        else:
+            where = tuple(sorted({path for op in uses[name] for path in structure.destinations(op)}))
+        position = "input" if encodings else "output" if where and all(p.startswith("output:") for p in where) \
             else "hidden"
-        if position == "input":
-            paths = ()
         key = (f"position:{position}", f"side:{sides.get(name, 'none')}",
-               f"fan_in:{powers(g.fan_in)}", f"fan_out:{powers(g.fan_out)}",
-               f"vector:{str(g.vector).lower()}", f"group:{powers(param.group)}", *paths)
+               f"fan_in:{_powers(g.fan_in)}", f"fan_out:{_powers(g.fan_out)}",
+               f"vector:{str(g.vector).lower()}", f"group:{_powers(param.group)}", *where)
         result[name] = ParamRole(key, tuple(sorted(gates[name])))
     return result

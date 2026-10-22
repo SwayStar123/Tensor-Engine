@@ -19,7 +19,7 @@ from tensor_engine.geometry import PRESETS
 from tensor_engine.parameterize import parameterize
 from tensor_engine.primitives import of
 from tensor_engine.roles import parameter_roles
-from tensor_engine.model_zoo.torch_models import Llama
+from tensor_engine.model_zoo.torch_models import GPT, Llama
 
 from experiments.frontier_rules import OPTIMIZERS
 from experiments.models.frontier import REPLICAS
@@ -433,61 +433,121 @@ def test_sinkhorn_reads_are_unknown_not_vanishing_or_nondegenerate(model, optimi
     assert sinkhorn == sorted((op, tensor, "unknown") for op, tensor in SINKHORN_READS.get(model, []))
 
 
+STREAM = "stream:ancestors:-;outputs:1:write:"
+
+
+def _llama():
+    return trace(lambda width: Llama(width, block_size=8),
+                 lambda model: (torch.randint(0, 64, (2, 8)),), None, {"idx": "BT"},
+                 axes={"width": (32, 64)})
+
+
+def _key(*, side, fan_in, fan_out, tail, paths=("",)):
+    return ("position:hidden", f"side:{side}", f"fan_in:{fan_in}", f"fan_out:{fan_out}", "vector:false",
+            "group:const", *(f"{STREAM}{tail}:{path}" for path in paths))
+
+
 def test_llama_and_v41_corresponding_parameter_groups_have_the_same_structural_roles():
-    llama = trace(lambda width: Llama(width, block_size=8),
-                  lambda model: (torch.randint(0, 64, (2, 8)),), None, {"idx": "BT"},
-                  axes={"width": (32, 64)})
+    llama = _llama()
     llama_roles = parameter_roles(llama.graph)
     v41_roles = parameter_roles(traced("deepseek_v41").graph)
+    block = "blocks.0."
+    assert llama_roles[block + "wq.weight"].role_key == _key(
+        side="in", fan_in="1", fan_out="1", tail="attend[0]", paths=("contract[0]/attend[0]",))
+    assert llama_roles[block + "wk.weight"].role_key == _key(
+        side="in", fan_in="1", fan_out="const", tail="attend[0]", paths=("contract[1]/attend[0]",))
+    assert llama_roles[block + "wv.weight"].role_key == _key(
+        side="in", fan_in="1", fan_out="const", tail="attend[0]", paths=("attend[1]",))
+    assert llama_roles[block + "wo.weight"].role_key == _key(side="out", fan_in="1", fan_out="1", tail="attend[0]")
+    assert llama_roles[block + "w1.weight"].role_key == _key(
+        side="in", fan_in="1", fan_out="1", tail="mul[0]", paths=("act[0]=silu/mul[0]",))
+    assert llama_roles[block + "w3.weight"].role_key == _key(
+        side="in", fan_in="1", fan_out="1", tail="mul[0]", paths=("mul[1]",))
+    assert llama_roles[block + "w2.weight"].role_key == _key(side="out", fan_in="1", fan_out="1", tail="mul[0]")
+    assert llama_roles["tok.weight"].role_key == (
+        "position:input", "side:out", "fan_in:const", "fan_out:1", "vector:false", "group:const",
+        "input:one_hot", "starts:ancestors:-;outputs:1")
+    assert llama_roles["out.weight"].role_key == (
+        "position:output", "side:in", "fan_in:1", "fan_out:const", "vector:false", "group:const", "output:")
+
+    moe = "enc.0.moe.body."
+    attn = "enc.0.attn.body."
     pairs = (
         ("tok.weight", "embed.weight"),
-        ("blocks.0.w1.weight", "enc.0.moe.body.shared_gate.weight"),
-        ("blocks.0.w3.weight", "enc.0.moe.body.shared_up.weight"),
-        ("blocks.0.w2.weight", "enc.0.moe.body.shared_down.weight"),
+        (block + "w1.weight", moe + "shared_gate.weight"),
+        (block + "w3.weight", moe + "shared_up.weight"),
+        (block + "w2.weight", moe + "shared_down.weight"),
+        (block + "wo.weight", attn + "out.wo_b.weight"),
         ("out.weight", "head.weight"),
     )
     for llama_name, v41_name in pairs:
-        assert llama_roles[llama_name].role_key == v41_roles[v41_name].role_key
+        assert llama_roles[llama_name].role_key == v41_roles[v41_name].role_key, (llama_name, v41_name)
+    # the factorised MLA groups correspond structurally but not by key: exact path sets
+    assert v41_roles[attn + "out.wo_a"].role_key[6:] == v41_roles[attn + "out.wo_b.weight"].role_key[6:]
+    assert v41_roles[attn + "out.wo_a"].role_key[:6] != v41_roles[attn + "out.wo_b.weight"].role_key[:6]
+    assert v41_roles[attn + "wq_b.weight"].role_key[6:] == tuple(
+        f"{STREAM}attend[0]:{path}" for path in ("contract[0]/attend[0]", "contract[0]/keymask[0]/attend[0]"))
+    assert v41_roles[attn + "wkv.weight"].role_key[6:] == tuple(
+        f"{STREAM}attend[0]:{path}" for path in ("attend[1]", "contract[1]/attend[0]"))
 
-    assert llama_roles["blocks.0.w3.weight"].gates == ("blocks.0.w1.weight",)
-    assert v41_roles["enc.0.moe.body.shared_up.weight"].gates == (
-        "enc.0.moe.body.shared_gate.weight",)
-    assert v41_roles["enc.0.moe.body.w_down"].gates == (
-        "enc.0.moe.body.router.weight", "enc.0.moe.hc.base_post")
 
-    llama_attention = {name: llama_roles[f"blocks.0.{name}.weight"] for name in ("wq", "wk", "wv", "wo")}
-    v41_attention = {name: v41_roles[f"enc.0.attn.body.{name}"] for name in (
-        "wq_a.weight", "wq_b.weight", "wkv.weight", "out.wo_a", "out.wo_b.weight")}
-    assert any("contract[0]" in path and "attend[0]" in path
-               for path in llama_attention["wq"].role_key[6:])
-    assert all(any("contract[0]" in path and "attend[0]" in path for path in role.role_key[6:])
-               for role in (v41_attention["wq_a.weight"], v41_attention["wq_b.weight"]))
-    assert any("contract[1]" in path and "attend[0]" in path
-               for path in llama_attention["wk"].role_key[6:])
-    assert any("contract[1]" in path and "attend[0]" in path
-               for path in v41_attention["wkv.weight"].role_key[6:])
-    assert any("attend[1]" in path for path in llama_attention["wv"].role_key[6:])
-    assert any("attend[1]" in path for path in v41_attention["wkv.weight"].role_key[6:])
-    assert llama_attention["wo"].role_key[6:] == v41_attention["out.wo_a"].role_key[6:]
-    assert llama_attention["wo"].role_key[6:] == v41_attention["out.wo_b.weight"].role_key[6:]
+def test_non_corresponding_parameter_groups_have_different_roles():
+    llama = parameter_roles(_llama().graph)
+    v41 = parameter_roles(traced("deepseek_v41").graph)
+    block, attn, moe = "blocks.0.", "enc.0.attn.body.", "enc.0.moe.body."
+    for roles, names in ((llama, [block + n + ".weight" for n in ("wq", "wk", "wv", "wo", "w1", "w2", "w3")]),
+                         (v41, [attn + "wq_b.weight", attn + "wkv.weight", attn + "out.wo_b.weight",
+                                moe + "shared_gate.weight", moe + "shared_up.weight",
+                                moe + "shared_down.weight"])):
+        keys = [roles[name].role_key for name in names]
+        assert len(set(keys)) == len(keys)
+    assert llama[block + "wo.weight"].role_key != v41[moe + "shared_down.weight"].role_key
+    assert llama[block + "w2.weight"].role_key != v41[attn + "out.wo_b.weight"].role_key
+    assert llama["tok.weight"].role_key != llama["out.weight"].role_key
 
-    assert llama_attention["wv"].gates == ("blocks.0.wk.weight", "blocks.0.wq.weight")
+
+def test_gpt_token_and_position_embeddings_and_attention_output_have_different_roles():
+    gpt = trace(lambda width: GPT(width, n_layer=1, block_size=8),
+                lambda model: (torch.randint(0, 64, (2, 8)),), None, {"idx": "BT"}, axes={"width": (32, 64)})
+    roles = parameter_roles(gpt.graph)
+    assert roles["wte.weight"].role_key[6:] == ("input:one_hot", "starts:ancestors:-;outputs:1")
+    assert roles["wpe.weight"].role_key[6:] == ("input:position_index", "starts:ancestors:-;outputs:1")
+    assert roles["h.0.c_proj.weight"].role_key[6:] == (f"{STREAM}attend[0]:",)
+    assert roles["h.0.c_out.weight"].role_key[6:] == (f"{STREAM}act[0]=gelu:",)
+    assert roles["h.0.c_proj.weight"].role_key[:6] == roles["h.0.c_out.weight"].role_key[:6]
+
+
+def test_gates_are_transitive_along_the_path_to_the_stream_and_respect_frozen_factors():
+    llama = _llama()
+    roles = parameter_roles(llama.graph)
+    block = "blocks.0."
+    assert roles[block + "w3.weight"].gates == (block + "w1.weight",)
+    assert roles[block + "wv.weight"].gates == (block + "wk.weight", block + "wq.weight")
+    assert roles[block + "wo.weight"].gates == ()
+    v41 = parameter_roles(traced("deepseek_v41").graph)
+    base_post = "enc.0.moe.hc.base_post"
+    assert v41["enc.0.moe.body.shared_up.weight"].gates == ("enc.0.moe.body.shared_gate.weight", base_post)
+    assert v41["enc.0.moe.body.shared_down.weight"].gates == (base_post,)
+    assert v41["enc.0.moe.body.w_down"].gates == ("enc.0.moe.body.router.weight", base_post)
+    assert v41["enc.0.attn.body.out.wo_a"].gates == v41["enc.0.attn.body.out.wo_b.weight"].gates == (
+        "enc.0.attn.hc.base_post",)
+    assert "enc.0.attn.hc.base_post" in v41["enc.0.attn.body.wq_a.weight"].gates
+
     fixed_attention = copy.deepcopy(llama.graph)
     attend = next(op for op in fixed_attention.ops if op.kind == "attend")
     probabilities = fixed_attention.input("fixed_attention", attend.inputs[0].dims, encoding="dense")
     attend.inputs = (probabilities, attend.inputs[1])
-    assert parameter_roles(fixed_attention)["blocks.0.wv.weight"].gates == ()
+    assert parameter_roles(fixed_attention)[block + "wv.weight"].gates == ()
     frozen_value = copy.deepcopy(llama.graph)
-    frozen_value.freeze("blocks.0.wv.weight")
-    assert parameter_roles(frozen_value)["blocks.0.wv.weight"].gates == (
-        "blocks.0.wk.weight", "blocks.0.wq.weight")
-    llama.graph.freeze("blocks.0.wq.weight")
-    assert parameter_roles(llama.graph)["blocks.0.wv.weight"].gates == ("blocks.0.wk.weight",)
-    llama.graph.freeze("blocks.0.wk.weight")
-    assert parameter_roles(llama.graph)["blocks.0.wv.weight"].gates == ()
+    frozen_value.freeze(block + "wv.weight")
+    assert parameter_roles(frozen_value)[block + "wv.weight"].gates == (block + "wk.weight", block + "wq.weight")
+    llama.graph.freeze(block + "wq.weight")
+    assert parameter_roles(llama.graph)[block + "wv.weight"].gates == (block + "wk.weight",)
+    llama.graph.freeze(block + "wk.weight")
+    assert parameter_roles(llama.graph)[block + "wv.weight"].gates == ()
 
 
-def test_structural_roles_ignore_module_names_and_gate_mutation_changes_the_marker():
+def test_structural_roles_ignore_module_names_axis_spelling_and_output_order_and_gate_mutation_changes_the_marker():
     original_trace, original = _role_replica()
     renamed_trace, renamed = _role_replica(("a", "b", "c", "d", "e", "f"))
     original_names = tuple(original_trace.graph.params)
@@ -502,12 +562,16 @@ def test_structural_roles_ignore_module_names_and_gate_mutation_changes_the_mark
     up = "parts.up.weight"
     assert original[up].gates == ("parts.gate.weight",)
     assert additive[up].gates == ()
+    assert original["parts.down.weight"].role_key != additive["parts.down.weight"].role_key
+
+    spelled = trace(lambda size: _RoleReplica(size), lambda model: (torch.randint(0, 32, (2, 4)),), None,
+                    {"idx": "BT"}, axes={"size": (16, 32)})
+    for name, role in parameter_roles(spelled.graph).items():
+        assert role.role_key == original[name].role_key
 
 
 def test_frontier_role_mutations_ignore_llama_parameter_names_and_remove_a_v41_gate():
-    llama = trace(lambda width: Llama(width, block_size=8),
-                  lambda model: (torch.randint(0, 64, (2, 8)),), None, {"idx": "BT"},
-                  axes={"width": (32, 64)})
+    llama = _llama()
     renamed = copy.deepcopy(llama.graph)
     mapping = {name: f"p{index}" for index, name in enumerate(renamed.params)}
     renamed.params = {mapping[name]: param for name, param in renamed.params.items()}
@@ -520,12 +584,12 @@ def test_frontier_role_mutations_ignore_llama_parameter_names_and_remove_a_v41_g
 
     v41 = copy.deepcopy(traced("deepseek_v41").graph)
     target = "enc.0.moe.body.shared_up.weight"
-    assert parameter_roles(v41)[target].gates == ("enc.0.moe.body.shared_gate.weight",)
+    assert parameter_roles(v41)[target].gates[0] == "enc.0.moe.body.shared_gate.weight"
     gate = next(op for op in v41.ops if op.kind == "mul" and op.inputs[1].producer is not None
                 and op.inputs[1].producer.param is not None
                 and op.inputs[1].producer.param.name == target)
-    gate.kind = "add"
-    assert parameter_roles(v41)[target].gates == ()
+    gate.kind = "add"        # `of(op)` reads the kind on every call; nothing caches on the op
+    assert "enc.0.moe.body.shared_gate.weight" not in parameter_roles(v41)[target].gates
 
 
 def _stream_role_graph(*, prefix=False, last_act="relu"):
