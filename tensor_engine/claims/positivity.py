@@ -87,7 +87,7 @@ NONCANCEL_SUM = Claim(
 
 CENTRED_SUM_NONCANCEL = Claim(
     name="centred_sum_noncancel",
-    used_by="not currently consumed by the engine; candidate non-cancellation rule once its hypotheses are derived",
+    used_by="coefficient certificate fresh-weight backward sums (`_combine_uses`)",
     statement=("For square-integrable A and B, E[AB] = 0 and E|A+B| = E|A-B| imply "
                "E(A+B)^2 = EA^2 + EB^2 and E|A+B| >= E|A|. "
                "`centred_sum_noncancel_rademacher` gives a nonzero two-point witness."),

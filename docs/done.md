@@ -1,7 +1,7 @@
 # Done
 - **P0.3 depth-uniform certificates (2026-10-22).** Retained depth-decaying terms uniformly, recorded finite-depth
-  dominance thresholds, and added conditional-centering provenance. DeepTransformerAdam now certifies 19/29 targets;
-  `mu[W_o]` fails its Adam-epsilon bracket at an allowed box corner.
+  dominance thresholds, and added conditional-centering provenance under its stated moment and symmetry assumption.
+  DeepTransformerAdam now certifies 19/29 targets; `mu[W_o]` fails its Adam-epsilon bracket at an allowed box corner.
 
 - **P0.5 mHC executed Sinkhorn bounds (2026-10-15, PR #22).** The engine carries simultaneous-axis Sinkhorn copy
   symmetry, derives and exports its inverse-composed-depth epsilon, and uses either that exponent or the

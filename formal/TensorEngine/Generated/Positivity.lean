@@ -38,7 +38,7 @@ def noncancel_sum_identity : Prop :=
       ∀ i, ∫ ω, (X i ω) ^ 2 ≤ ∫ ω, (Ops.sumFin K fun j => X j ω) ^ 2
 
 /-- For square-integrable A and B, E[AB] = 0 and E|A+B| = E|A-B| imply E(A+B)^2 = EA^2 + EB^2 and E|A+B| >= E|A|. `centred_sum_noncancel_rademacher` gives a nonzero two-point witness.
-    Used by: not currently consumed by the engine; candidate non-cancellation rule once its hypotheses are derived. -/
+    Used by: coefficient certificate fresh-weight backward sums (`_combine_uses`). -/
 def centred_sum_noncancel_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
     (A B : Ω → ℝ),

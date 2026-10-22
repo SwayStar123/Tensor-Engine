@@ -63,8 +63,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      (Adam brackets not uniformly positive), and
      `alpha[res_attn]`, `alpha[res_mlp]` (they bind through the stream-change row, which carries the stated
      depth coherence, P0.7.4, not a per-op constant). Next:
-     - prove that the graph's fresh-weight provenance implies the pairwise moment and absolute-symmetry hypotheses of
-       `centred_sum_noncancel`; until then the sum rule records `conditional_weight_independence` as an assumption;
+     - prove the product-space conditioning lemma that a sole-occurrence sign-symmetric Gaussian weight independent of
+       the other contribution and multiplier implies the two hypotheses of `centred_sum_noncancel`; the shipped rule
+       cites that theorem and states this bridge as `conditional_weight_independence`;
      - attention backward at init: all 7 remain open. External, unverified (`external/2026-10-16b:staged/results/qI_attention_init_coefficients.txt`, qB §1): mean-square tested-use
        coefficients via σ_K = E Σp², τ_K = E tr C², exact sign constants. Fit to `deep_transformer` (2026-10-16 map): its
        regime is H ∝ width at fixed head_dim, i.e. qI §6 (non-Gaussian scores, d ≥ 3), not the fixed-H Gaussian headline;

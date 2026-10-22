@@ -798,11 +798,56 @@ def test_independent_single_use_weights_sum_without_cancellation_and_reuse_does_
     assert combined.abs == contributions[0].abs
     assert combined.occurrences == ("right", "left")
     assert "conditional_weight_independence" in combined.assumptions
+    assert "centred_sum_noncancel" in combined.cites
+    assumption = cc.ASSUMPTION_TEXT["conditional_weight_independence"]
+    assert "E[A B] = 0" in assumption
+    assert "E|A+B| = E|A-B|" in assumption
+    assert "sign-symmetric Gaussian weight" in assumption
 
     _, _, reused_backward, reused_hidden, _, _ = traverse(True)
     reused = reused_backward[reused_hidden.name]
     assert isinstance(reused, cc.Unavailable)
     assert "none dominating" in reused.reason
+
+
+def test_fresh_unequal_depth_branches_separate_lower_bound_from_supremum():
+    """A fresh decaying branch improves the upper bound, not the uniform lower bound."""
+    from tensor_engine import Graph, Mono, SGD, UnitInit, derive_for
+
+    graph = Graph()
+    width = graph.dim("width", width=1)
+    classes = graph.dim("classes")
+    hidden = graph.linear(graph.input("token", width), width, "input")
+    left = graph.linear(hidden, classes, "left", free_axes=("width",))
+    right = graph.linear(hidden, classes, "right", free_axes=("width",))
+    left_stream = graph.stream(left, "left_stream", Mono())
+    graph.loss(graph.residual(left_stream, right, "merged", scale=Mono.of(depth=Fraction(-1, 2))))
+    derivation = derive_for(graph, SGD)
+    # Pin one valid init reading below the derived envelope so the graph exercises unequal depth exponents.
+    derivation.params["right"].sigma -= Mono.of(depth=Fraction(1, 2))
+    cfg = cc.Config(graph, derivation, parameterize(derivation, SGD, UnitInit()))
+    forward = cc.forward_readings(cfg)
+    backward = cc.backward_readings(cfg, forward)
+    combined = backward[hidden.name]
+    left_part = cc._backward(left.producer, 0, backward[left.name], forward, cfg)
+    right_part = cc._backward(right.producer, 0, backward[right.name], forward, cfg)
+
+    assert isinstance(combined, cc.Reading)
+    assert isinstance(left_part, cc.Reading) and isinstance(right_part, cc.Reading)
+    assert combined.ms == left_part.ms
+    assert combined.ms_hi == cc._q_add_upper(right_part.ms_hi, left_part.ms_hi)
+    assert not combined.exact
+    assert "centred_sum_noncancel" in combined.cites
+    point = cc.point_of(cc.thetas(combined.ms_hi.e))
+    lower_coefficient = cc.value(combined.ms.e, point)
+    left_coefficient = cc.value(left_part.ms.e, point)
+    right_coefficient = cc.value(right_part.ms.e, point)
+    for depth in (2, 10):
+        claimed = lower_coefficient * depth ** float(combined.ms.x.get("depth"))
+        actual = (left_coefficient * depth ** float(left_part.ms.x.get("depth"))
+                  + right_coefficient * depth ** float(right_part.ms.x.get("depth")))
+        assert claimed == left_coefficient
+        assert claimed < actual
 
 
 def _backward_for(graph, optimizer):

@@ -613,15 +613,25 @@ def _at_depth_power(q: Q, exponent: Mono, base: int, power: int) -> Q:
     return Q(mul(lit(factor), q.e), exponent)
 
 
-def _q_add(a: Q, b: Q) -> Q | None:
-    """a + b in the limit (nonnegative terms): the sum at equal exponents, the dominant term if one is, None if they are
-    not comparable."""
+def _q_add_upper(a: Q, b: Q) -> Q | None:
+    """Uniform upper bound on a + b, lifting a depth-decaying term to its supremum."""
     if a.x == b.x:
         return Q(add(a.e, b.e), a.x)
     if _depth_only_dominated(b.x, a.x):
         return Q(add(a.e, _at_depth_floor(b, a.x).e), a.x)
     if _depth_only_dominated(a.x, b.x):
         return Q(add(_at_depth_floor(a, b.x).e, b.e), b.x)
+    if _dominated(b.x, a.x):
+        return a
+    if _dominated(a.x, b.x):
+        return b
+    return None
+
+
+def _q_add_lower(a: Q, b: Q) -> Q | None:
+    """Lower bound on an orthogonal sum, retaining only a dominant unequal-exponent term."""
+    if a.x == b.x:
+        return Q(add(a.e, b.e), a.x)
     if _dominated(b.x, a.x):
         return a
     if _dominated(a.x, b.x):
@@ -896,7 +906,7 @@ def _forward(op: Op, xs: list, cfg: Config, non_gaussian_streams=frozenset(), st
         law = "gaussian" if x.law == "gaussian" and isinstance(b, Reading) and b.law == "gaussian" else "other"
         hi = None
         if x.ms_hi is not None and isinstance(b, Reading) and b.ms_hi is not None:
-            hi = _q_add(x.ms_hi, cfg.factor(op).sq() * b.ms_hi)          # E out^2 = E x^2 + a^2 E b^2 (orthogonal)
+            hi = _q_add_upper(x.ms_hi, cfg.factor(op).sq() * b.ms_hi)    # uniform supremum of the orthogonal sum
         return _reading(x.ms, hi, law, x.cites + ("residual_forward",), x.assumptions + ("gp_limit",))
     if k == "reshape":
         return xs[0]
@@ -1009,7 +1019,7 @@ def _stream_upper_bounds(cfg: Config, readings) -> dict[str, Q]:
             if total is None or not isinstance(b, Reading) or b.ms_hi is None:
                 total = None
                 break
-            total = _q_add(total, count * cfg.factor(res).sq() * b.ms_hi)
+            total = _q_add_upper(total, count * cfg.factor(res).sq() * b.ms_hi)
         if total is not None:
             out[op.output.name] = total
     return out
@@ -1168,8 +1178,8 @@ def _combine_uses(name: str, parts: list) -> Reading | Unavailable:
         return Unavailable(f"gradient of {name}: a sum over {n} uses (no reading): {bad[0].reason}")
     # Each noise term must have a weight with exactly one occurrence in the entire conditioned sum.  Occurrences in
     # forward Jacobians and duplicated upstream contributions count, as do repeated uses of a shared parameter.
-    for anchor in parts:
-        others = [o for o in parts if o is not anchor]
+    for anchor_index, anchor in enumerate(parts):
+        others = parts[:anchor_index] + parts[anchor_index + 1:]
         occurrences = Counter(p for part in parts for p in part.occurrences)
         if not all(any(occurrences[p] == 1 for p in o.centred_in) for o in others):
             continue
@@ -1178,18 +1188,20 @@ def _combine_uses(name: str, parts: list) -> Reading | Unavailable:
         ms = anchor.ms
         ms_hi = anchor.ms_hi
         for other in others:
-            ms = _q_add(ms, other.ms)
-            ms_hi = _q_add(ms_hi, other.ms_hi)
+            ms = _q_add_lower(ms, other.ms)
+            ms_hi = _q_add_upper(ms_hi, other.ms_hi)
         if ms is None or ms_hi is None:
             continue
         cites, assumptions = _merge(*parts)
-        result = Reading(ms, ms if all(o.exact for o in parts) else ms_hi, anchor.abs, anchor.law,
-                         cites, assumptions + ("conditional_weight_independence",), anchor.nz, anchor.abs_cites)
+        exact = all(o.exact for o in parts) and ms == ms_hi
+        result = Reading(ms, ms if exact else ms_hi, anchor.abs, anchor.law,
+                         cites + ("centred_sum_noncancel",),
+                         assumptions + ("conditional_weight_independence",), anchor.nz, anchor.abs_cites)
         _gradient_provenance(result, *parts)
         result.centred_in = frozenset()
         return result
-    for r in parts:
-        others = [o for o in parts if o is not r]
+    for anchor_index, r in enumerate(parts):
+        others = parts[:anchor_index] + parts[anchor_index + 1:]
         if not all(o.ms_hi is not None and _dominated(o.ms_hi.x, r.ms.x) for o in others):
             continue
         depth_terms = [o for o in others if _depth_only_dominated(o.ms_hi.x, r.ms.x)]
@@ -1512,6 +1524,11 @@ ASSUMPTION_TEXT = {
                            "a ~ N(0, v), w ~ N(0, tau^2) (orthant probability by polar coordinates; not proved in Lean)",
     "gp_limit": "the forward coordinates are Gaussian in the width limit (Gaussian-process / CLT reading)",
     "gradient_independence": "backward weights independent of the forward ones (exact at init)",
+    "conditional_weight_independence": "for each fresh contribution B and the accumulated other contributions A, "
+                                       "E[A B] = 0 and E|A+B| = E|A-B|, the hypotheses of `centred_sum_noncancel`; "
+                                       "under gradient_independence, sole-occurrence structural freshness makes "
+                                       "B = W^T g use a centred sign-symmetric Gaussian weight W absent from A and "
+                                       "g, so conditioning on (A, g) gives both identities",
     "vanishing_logits": "the logit scale tends to 0, so softmax tends to uniform and delta = p - onehot is deterministic",
     "one_sample_one_position": "one sample and one loss position: each weight's gradient is rank one",
     "value_independence": "values at different attended keys are uncorrelated at init",
