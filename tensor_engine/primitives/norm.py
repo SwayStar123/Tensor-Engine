@@ -217,11 +217,12 @@ class Norm(Primitive):
 
         def gradient(g):
             rows = ctx.numel(op.param.shape)
-            uses = sc.uses(op) * ctx.numel(op.output.dims) / rows     # claims.GAIN_PARAM_GRADIENT: sum over the copies too
-            xhat = Stat(math.sqrt(r), kurt=x.kurt)
+            uses = sc.uses(op, x) * ctx.numel(op.output.dims) / rows
+            xhat = Stat(math.sqrt(r), x.rho, kurt=x.kurt, rho_across=x.rho_across,
+                        uses=x.uses, positions=x.positions)
             multiplier = ctx.multiplier(op) * fixed_gain * map_derivative
             return GradientLaw(rows, dense_columns(1, uses, xhat), multiplier, g, uses, False, xhat,
-                               corr=sc.pair_correlation(x), coherence=sc.coherence(x, g))
+                               corr=sc.pair_correlation(xhat), coherence=sc.coherence(xhat, g))
         return StepRule(backward, gradient=None if op.param is None else gradient, kurt=x.kurt, inherit=True)
 
     def limit(self, op, model, xs, layer, name):

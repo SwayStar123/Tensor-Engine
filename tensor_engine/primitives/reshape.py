@@ -160,7 +160,50 @@ class Reshape(Primitive):
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
-        if op.attrs.get("slice") or "physical_index" in op.attrs or "position_index" in op.attrs:
+        if "position_index" in op.attrs:
+            from dataclasses import replace
+            import numpy as np
+            from ..step_constants import StepRule
+            from ..use_kernels import Uses, mean_offdiagonal
+            source = xs[0]
+            axis, index = op.attrs["position_index"]
+            if source.positions is None:
+                raise NotImplementedError(
+                    f"{op.output.name}: position selection requires first-step gradient statistics with a concrete extent")
+            if axis not in (0, 1):
+                raise NotImplementedError(f"{op.output.name}: selection on non-position axis {axis}")
+            selected = np.arange(source.positions)[index]
+            selected = np.atleast_1d(selected)
+            uses = sc.uses_of(source)
+
+            def subset(u):
+                return Uses(u.within[np.ix_(selected, selected)], u.across_matrix[np.ix_(selected, selected)])
+
+            out_uses = subset(uses)
+
+            def backward(g):
+                if g.rms == 0:
+                    return (replace(g, positions=source.positions, loss_composed=True),)
+                chosen = sc.uses_of(g)
+                scale = source.positions / len(selected)
+                within = np.zeros((source.positions, source.positions))
+                across = np.zeros_like(within)
+                within[np.ix_(selected, selected)] = scale * chosen.within
+                across[np.ix_(selected, selected)] = scale * chosen.across_matrix
+                gram = None
+                if g.gram is not None:
+                    gram_within = np.zeros_like(within)
+                    gram_across = np.zeros_like(across)
+                    gram_within[np.ix_(selected, selected)] = scale * g.gram.within
+                    gram_across[np.ix_(selected, selected)] = scale * g.gram.across_matrix
+                    gram = Uses(gram_within, gram_across)
+                u = Uses(within, across)
+                return (replace(g, rms=g.rms / scale ** 0.5, rho=mean_offdiagonal(within),
+                                rho_across=float(across.mean()), uses=u, gram=gram,
+                                positions=source.positions, loss_composed=True),)
+            return StepRule(backward, abs_mean=source.abs, kurt=source.kurt, uses=out_uses,
+                            positions=len(selected))
+        if op.attrs.get("slice") or "physical_index" in op.attrs:
             raise NotImplementedError(
                 f"{op.output.name}: non-bijective selection requires first-step gradient statistics")
         from ..step_constants import StepRule

@@ -1,8 +1,8 @@
 """Correlation of a weight's K uses (batch x positions), and what it does to a step's size in function space.
 
-A weight used at K = B T positions has, per tensor, a K x K correlation matrix across uses: within one sequence a T x T
-matrix ``within`` (unit diagonal), between two sequences one number ``across`` (a shared mean; one-hot inputs: the chance
-that the two hold the same index). Forward: the correlation of the weight's input x. Backward: the correlation of its
+A weight used at K = B T positions has a correlation structure across its uses. Within a sequence, ``within`` is
+normalized to unit variance on average; ``across`` is the mean between-sequence covariance. Forward: the correlation
+of the weight's input x. Backward: the correlation of its
 backward signals delta for an i.i.d. loss gradient (a skewed target law adds a shared part: `step_constants._loss_stat`).
 
 For a use structure S (input) and Gamma (backward), both of the block form I_B (x) X' + a 1 1^T (X' = within - a 1 1^T):
@@ -36,15 +36,11 @@ def mean_offdiagonal(m: np.ndarray) -> float:
 
 @dataclass(frozen=True)
 class Uses:
-    """The correlation of the K = batch x seq uses of one tensor: ``within`` (seq x seq, unit diagonal) for two uses of one
-    sequence, ``across`` for two uses of different sequences. ``spread_within`` / ``spread_across``: the variance of a pair's
-    correlation over the random inputs, not only its mean (0: the correlation is deterministic): two uses that hold the same
-    one-hot index have correlation 1, two that do not, 0, so the mean P (the chance of the same index) has variance P - P^2.
-    The coherence of a step reads the second moment of the correlations, not only their mean."""
+    """Within- and between-sequence normalized covariance across a tensor's position uses."""
     within: np.ndarray
-    across: float
+    across: float | np.ndarray
     spread_within: np.ndarray | None = None
-    spread_across: float = 0.0
+    spread_across: float | np.ndarray = 0.0
 
     @property
     def seq(self) -> int:
@@ -54,6 +50,29 @@ class Uses:
     def mean(self) -> float:
         """The mean correlation of two distinct uses in one sequence."""
         return mean_offdiagonal(self.within)
+
+    @property
+    def across_matrix(self) -> np.ndarray:
+        """Return between-sequence covariance as a position-by-position matrix."""
+        if np.ndim(self.across) == 0:
+            return np.full((self.seq, self.seq), float(self.across))
+        across = np.asarray(self.across, dtype=float)
+        if across.shape != self.within.shape:
+            raise ValueError(f"between-sequence covariance has shape {across.shape}; expected {self.within.shape}")
+        return across
+
+    @property
+    def across_mean(self) -> float:
+        return float(self.across_matrix.mean())
+
+    @property
+    def spread_across_matrix(self) -> np.ndarray:
+        if np.ndim(self.spread_across) == 0:
+            return np.full((self.seq, self.seq), float(self.spread_across))
+        spread = np.asarray(self.spread_across, dtype=float)
+        if spread.shape != self.within.shape:
+            raise ValueError(f"between-sequence covariance spread has shape {spread.shape}; expected {self.within.shape}")
+        return spread
 
 
 def indicator_uses(seq: int, within: float, across: float) -> Uses:
@@ -72,8 +91,8 @@ class Block:
 
     @classmethod
     def of(cls, u: Uses, batch: int) -> "Block":
-        one = np.ones((u.seq, u.seq))
-        return cls(u.within - u.across * one, u.across * one, batch)
+        across = u.across_matrix
+        return cls(u.within - across, across, batch)
 
     def __matmul__(self, other: "Block") -> "Block":
         return Block(self.e @ other.e, self.e @ other.f + self.f @ other.e + self.batch * self.f @ other.f, self.batch)
@@ -89,10 +108,11 @@ def _spread_terms(s: Uses, m: Uses, g: Uses, batch: int) -> tuple[float, float]:
     if s.spread_within is None:
         return 0.0, 0.0
     t = s.seq
-    pairs = batch * (batch - 1) * t * t
-    yy = (batch * float((s.spread_within * (1.0 + m.within ** 2)).sum()) + pairs * s.spread_across * (1.0 + m.across ** 2))
+    cross_pairs = batch * (batch - 1)
+    yy = (batch * float((s.spread_within * (1.0 + m.within ** 2)).sum())
+          + cross_pairs * float((s.spread_across_matrix * (1.0 + m.across_matrix ** 2)).sum()))
     ysy = (batch * float((s.spread_within * (1.0 + m.within * g.within)).sum())
-           + pairs * s.spread_across * (1.0 + m.across * g.across))
+           + cross_pairs * float((s.spread_across_matrix * (1.0 + m.across_matrix * g.across_matrix)).sum()))
     return yy, ysy
 
 
@@ -128,11 +148,11 @@ def finite_width(s: Uses, n: float) -> Uses:
     spread = off * (1.0 + s.within ** 2) / n
     if s.spread_within is not None:
         spread = spread + s.spread_within
-    return Uses(s.within, s.across, spread, (1.0 + s.across ** 2) / n + s.spread_across)
+    return Uses(s.within, s.across_matrix, spread, (1.0 + s.across_matrix ** 2) / n + s.spread_across_matrix)
 
 
 def coherence(s: Uses, g: Uses, batch: int, mixing: Uses | None = None, inputs: float | None = None,
-              loss: Uses | None = None) -> Coherence:
+              loss: Uses | None = None, composed: bool = False) -> Coherence:
     """The coherence of the uses with input structure ``s`` and backward-signal structure ``g`` (``batch`` sequences).
     ``mixing``: the Gram matrix of the weight's Jacobian to the logits across uses, M = A^T A (the backward structure of an
     i.i.d. loss gradient: attention reads each value at many queries); None: ``g`` (an i.i.d. loss gradient).
@@ -140,7 +160,11 @@ def coherence(s: Uses, g: Uses, batch: int, mixing: Uses | None = None, inputs: 
     ``loss``: the correlation Lambda of the loss gradient across uses (its population part follows the logits,
     `step_constants._loss_stat`; None: independent): the coherent energy over the aligned one is then
     K tr(S M Lambda M S) / tr(S M Lambda)^2 (the claim's sum over positions with correlated loss gradients), the template
-    S M Lambda."""
+    S M Lambda. ``composed`` says ``g`` is already the loss-weighted Jacobian kernel on this position axis, as after
+    attention transports a query-axis loss to its source axis; the template is then S G and the coherent numerator is
+    K tr(S G S M)."""
+    if composed and loss is not None:
+        raise ValueError("composed coherence already contains the loss kernel")
     if inputs is not None:
         s = finite_width(s, inputs)
     t = s.seq
@@ -157,7 +181,12 @@ def coherence(s: Uses, g: Uses, batch: int, mixing: Uses | None = None, inputs: 
     shared = float(k * tr_smsm / tr_sm ** 2) if tr_sm > 0 else 1.0
     mixed = float(tr_sm / k) if tr_sm > 0 else 1.0
     template = sm
-    if loss is not None:
+    if composed:
+        template = bs @ bg
+        tr_t = template.trace()
+        if tr_t > 0:
+            shared = float(k * ysy / tr_t ** 2)
+    elif loss is not None:
         bl = Block.of(loss, batch)
         template = sm @ bl
         bms = Block(sm.e.T, sm.f.T, batch)
@@ -193,9 +222,11 @@ def draw(u: Uses, batch: int, rows: int, rng: np.random.Generator, spectrum: np.
     rows' variances, the eigenvalues of the feature covariance in its own basis (None: independent unit-variance rows).
     Correlated draws materialize all K uses: O(rows * K) memory, with no large-K independence fallback."""
     t = u.seq
-    inner = u.within - u.across * np.ones((t, t))
+    across = (u.across_matrix + u.across_matrix.T) / 2
+    inner = u.within - across
     w, v = np.linalg.eigh((inner + inner.T) / 2)
     colour = v * np.sqrt(np.clip(w, 0.0, None))
-    shared = rng.standard_normal((rows, 1)) * np.sqrt(max(u.across, 0.0))
+    wa, va = np.linalg.eigh(across)
+    shared = rng.standard_normal((rows, t)) @ (va * np.sqrt(np.clip(wa, 0.0, None))).T
     out = np.concatenate([shared + rng.standard_normal((rows, t)) @ colour.T for _ in range(batch)], axis=1)
     return out if spectrum is None else np.sqrt(spectrum)[:, None] * out

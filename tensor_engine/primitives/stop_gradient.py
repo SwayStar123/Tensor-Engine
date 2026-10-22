@@ -10,6 +10,8 @@ No claim: every rule is the identity (``passthrough``) or empty (the backward).
 """
 from __future__ import annotations
 
+from dataclasses import replace
+
 from .. import rules
 from ..graph import Graph, Tensor
 from .base import Primitive
@@ -48,8 +50,9 @@ class StopGradient(Primitive):
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
-        from ..step_constants import Stat, StepRule
-        return StepRule(lambda g: (Stat(0.0),), abs_mean=xs[0].abs, kurt=xs[0].kurt)     # nothing flows back
+        from ..step_constants import StepRule
+        return StepRule(lambda g: (replace(g, rms=0.0, abs_mean=0.0, kurt=0.0),),
+                        abs_mean=xs[0].abs, kurt=xs[0].kurt)     # nothing flows back
 
     # ----- structural zeros ------------------------------------------------------------------------------------------
     def forward_zero(self, op, z, pz):

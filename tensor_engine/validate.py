@@ -33,6 +33,7 @@ from .solve import Derivation, derive_for
 from .torch_model import GraphModel, Shape, param_groups
 from .torch_optim import EngineOptimizer
 from .frontend import _MULTIPLIERS, _symbolic_trace, set_multiplier_values
+from .graph import input_position_extent
 
 
 class UnsupportedMeasurementError(RuntimeError):
@@ -634,14 +635,16 @@ def _draw_inputs(graph, shape, batch: int, T: int, data=None) -> dict:
     for t in (t for t in graph.tensors.values() if t.producer is None):
         enc = ENCODINGS[t.encoding]
         size = shape.size(graph, t.dims[0].name)
+        positions = input_position_extent(graph.position_extents, t.name, T)
         if enc.build is None:
-            inputs[t.name] = torch.randn(batch, T, *(shape.size(graph, dim.name) for dim in t.dims), dtype=torch.float64)
+            inputs[t.name] = torch.randn(batch, positions, *(shape.size(graph, dim.name) for dim in t.dims), dtype=torch.float64)
         elif enc.from_ids:
             p = None if data is None or data.tokens is None else torch.as_tensor(data.tokens, dtype=torch.float64)
-            ids = (torch.randint(0, size, (batch, T)) if p is None else torch.multinomial(p, batch * T, True).view(batch, T))
+            ids = (torch.randint(0, size, (batch, positions)) if p is None else
+                   torch.multinomial(p, batch * positions, True).view(batch, positions))
             inputs[t.name] = enc.build(ids, size).double()
         else:
-            inputs[t.name] = enc.build(torch.zeros(batch, T, dtype=torch.long), size).double()
+            inputs[t.name] = enc.build(torch.zeros(batch, positions, dtype=torch.long), size).double()
     return inputs
 
 
