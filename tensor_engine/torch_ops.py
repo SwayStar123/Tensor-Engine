@@ -191,7 +191,8 @@ def act(x: torch.Tensor, fn: str) -> torch.Tensor:
 
 
 def norm(x: torch.Tensor, n_over: int, gain: torch.Tensor | None = None, eps: float = 1e-12,
-         kind: str = "rms", batch_positions: bool = False, feature_axis: int | None = None) -> torch.Tensor:
+         kind: str = "rms", batch_positions: bool = False, feature_axis: int | None = None,
+         reduce_axes: tuple[int, ...] | None = None, clamp_eps: bool = False) -> torch.Tensor:
     """Normalise over the trailing ``n_over`` dims, optionally times a gain: "rms" (RMSNorm, entries of
     size 1) or "l2" (unit L2 norm, entries of size D^-1/2, as ``F.normalize``)."""
     dims = tuple(range(x.dim() - n_over, x.dim()))
@@ -203,10 +204,13 @@ def norm(x: torch.Tensor, n_over: int, gain: torch.Tensor | None = None, eps: fl
     if batch_positions:
         features = dims if feature_axis is None else (feature_axis % x.dim(),)
         dims = tuple(k for k in range(x.dim()) if k not in features)
+    elif reduce_axes is not None:
+        dims = tuple(axis % x.dim() for axis in reduce_axes)
     if kind == "layer":
         x = x - x.mean(dims, keepdim=True)
     if kind == "l2":
-        out = x * torch.rsqrt(x.pow(2).sum(dims, keepdim=True) + eps)
+        squared_norm = x.pow(2).sum(dims, keepdim=True)
+        out = x / squared_norm.sqrt().clamp_min(eps) if clamp_eps else x * torch.rsqrt(squared_norm + eps)
     else:
         out = x * torch.rsqrt(x.pow(2).mean(dims, keepdim=True) + eps)
     if gain is None:
