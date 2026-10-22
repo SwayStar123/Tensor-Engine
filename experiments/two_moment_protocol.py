@@ -77,7 +77,8 @@ def shipped_path(batch: int, duration: int,
                          training=TrainingScale.weak_force() if training is None else training)
     ratios = {"width": 1.0, "batch": batch / reference[0],
               "tokens": duration / reference[1]}
-    model = GraphModel(graph, derivation, rules, Shape({"in": 3, "hidden": 4, "out": 2}, ratios, {})).double()
+    model = GraphModel(graph, derivation, rules,
+                       Shape({"in": 3, "hidden": 4, "out": 2}, ratios, {})).double()
     return model, EngineOptimizer(param_groups(model, 1e-2, 1e-8, optimizer=ADAM))
 
 
