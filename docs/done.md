@@ -1,4 +1,23 @@
 # Done
+- **P0.3 fixed-delta non-vacuity (2026-10-22).** An explicit nonzero row on the finite product-Gaussian space has a
+  strictly positive zero-damping coherence lower bound; random-delta P2 and Paley–Zygmund P3 remain open.
+
+- **P0.3 fixed-delta Gaussian pairing (2026-10-22).** Lean proves the conditional damped-Adam action bound, including
+  action integrability from the unit entry bound, and its scale-free zero-damping corollary. Random deltas remain open.
+
+- **P0.3 positive-part Jensen step (2026-10-22).** Lean proves Jensen's inequality for the squared positive part
+  under the integrability needed by the finite expectation; the product-law reduction to random deltas remains open.
+
+- **P0.3 fixed-row Gaussian gradient mean (2026-10-22).** Lean proves the exact expected l1 norm
+  `n sqrt(2/pi) s ||c||` for a nonzero fixed row; the random-delta P2 bound remains open.
+
+- **P0.3 growing-sum Adam gain, pointwise step (2026-10-22).** Lean proves that on a positive
+  Paley–Zygmund threshold event, damping below the threshold leaves squared Adam gain at least `1/4`; the probability
+  and expectation bounds remain open.
+
+- **P0.3 position pairing, deterministic part (2026-10-22).** Lean proves the first-step damped-Adam block bound for
+  a linear gradient summed over positions, with both dense and nonzero-entry epsilon charges; the Gaussian and
+  Paley–Zygmund expectation bounds remain open. A CPU Monte Carlo check is numerical, not a proof.
 - **P0.10.10 concrete CompleteP comparison (2026-10-22).** Checked concrete-shape traces compare α = ½ and α = 1
   coefficients with fixed $d_\text{head}=64$, growing head count, FFN width $4N$, and executable $L^{-\alpha}$
   residual factors; lowering the width-varying per-head ALiBi table remains open.
