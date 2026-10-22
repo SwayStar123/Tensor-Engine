@@ -170,3 +170,7 @@ class Act(Primitive):
 
     def limit(self, op, model, xs, layer, name):
         return model.smooth(model.fn(op), op, xs[0], model.act_axes(op.output.dims), name)
+
+    def conformance_case(self):
+        from .conformance import case
+        return case("act")

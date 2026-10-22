@@ -140,3 +140,7 @@ class Lerp(Primitive):
         step = tape.bilinear(lambda w, diff: w * diff, model.param(op, layer),
                              tape.add(b, tape.scale(a, Scalar(-1.0))), axes)
         return tape.add(a, step, name)
+
+    def conformance_case(self):
+        from .conformance import case
+        return case("lerp")

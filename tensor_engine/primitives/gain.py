@@ -130,3 +130,7 @@ class Gain(Primitive):
         if w.is_zero:
             return None
         return exponent + w.lead, coef * w.terms[w.lead].coef.abs().mean().item()
+
+    def conformance_case(self):
+        from .conformance import case
+        return case("gain")

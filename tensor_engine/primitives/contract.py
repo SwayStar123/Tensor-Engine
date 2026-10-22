@@ -182,3 +182,7 @@ class Contract(Primitive):
             if best is not None:
                 model.fluctuations[name] = (best[0] + f.exp, best[1] * abs(f.coef))
         return model.tape.scale(node, f, name) if (f.coef, f.exp) != (1.0, 0) else node
+
+    def conformance_case(self):
+        from .conformance import case
+        return case("contract")

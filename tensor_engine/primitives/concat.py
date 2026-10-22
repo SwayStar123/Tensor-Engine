@@ -139,6 +139,11 @@ class Concat(Primitive):
         return out
 
 
+
+    def conformance_case(self):
+        from .conformance import case
+        return case("concat")
+
 def _scale(op, parts: list) -> list:
     """Scale of a concatenation (or of its change): the size-weighted mean square, ms = sum_i size_i ms_i / total
     (claims.CONCAT_FORWARD), so each part contributes scale_i + (size_i - total) / 2. A part without a change

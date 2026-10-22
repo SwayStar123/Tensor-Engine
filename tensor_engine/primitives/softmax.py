@@ -131,6 +131,11 @@ class Softmax(Primitive):
         return model.smooth(fn, op, x, x.axes, name)
 
 
+
+    def conformance_case(self):
+        from .conformance import case
+        return case("softmax")
+
 def _mask(op) -> str:
     return op.attrs.get("mask", "causal")
 

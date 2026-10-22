@@ -290,6 +290,11 @@ class Linear(Primitive):
         return out
 
 
+
+    def conformance_case(self):
+        from .conformance import case
+        return case("linear")
+
 def sparse_grown(op, g, p, factor, a, fi, block_fo, blocks, active) -> list:
     """The grown part's backward when the output gradient g (RMS over all coordinates) is supported on ``active`` of
     ``blocks`` blocks of ``block_fo`` output coordinates each (a routed dim, `Graph.route`): within a block the grown

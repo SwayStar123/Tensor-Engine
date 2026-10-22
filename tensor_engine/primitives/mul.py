@@ -100,3 +100,7 @@ class Mul(Primitive):
 
     def limit(self, op, model, xs, layer, name):
         return model.tape.bilinear(model.fn(op), xs[0], xs[1], model.act_axes(op.output.dims), name=name)
+
+    def conformance_case(self):
+        from .conformance import case
+        return case("mul")

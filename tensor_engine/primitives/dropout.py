@@ -249,6 +249,11 @@ class Dropout(Primitive):
                      list(x.axes))
 
 
+
+    def conformance_case(self):
+        from .conformance import case
+        return case("dropout")
+
 def external_drop_paths() -> dict:
     """The drop-path functions of the libraries the model has already imported, by library: timm's
     ``drop_path(x, drop_prob, training, scale_by_keep)`` and torchvision's ``stochastic_depth(input, p, mode, training)``

@@ -247,6 +247,11 @@ class Norm(Primitive):
         return out
 
 
+
+    def conformance_case(self):
+        from .conformance import case
+        return case("norm")
+
 def radial_share(op, x, ctx):
     """share = eps / (ms + eps), kept over the normalised dims: x . J^T g = share f(x) . g (J x = share f(x))."""
     dims = tuple(range(x.dim() - len(op.attrs["over"]), x.dim()))

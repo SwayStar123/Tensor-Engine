@@ -72,3 +72,7 @@ class Add(Primitive):
 
     def limit(self, op, model, xs, layer, name):
         return model.tape.add(xs[0], xs[1], name)
+
+    def conformance_case(self):
+        from .conformance import case
+        return case("add")

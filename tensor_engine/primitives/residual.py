@@ -237,6 +237,11 @@ class Residual(Primitive):
         return model.smooth(lambda a: torch_ops.normalized_residual(a, a, zero, n_over=n_over), op, h, axes, name)
 
 
+
+    def conformance_case(self):
+        from .conformance import case
+        return case("residual")
+
 def _branch_factor(op, p, factor):
     """Multiplier of a residual branch: the fixed / free factor, times the learned step of a normalised (nGPT)
     residual."""

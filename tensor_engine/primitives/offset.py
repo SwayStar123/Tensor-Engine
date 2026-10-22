@@ -105,6 +105,11 @@ class Offset(Primitive):
         return model.tape.add(xs[0], constant, name)
 
 
+
+    def conformance_case(self):
+        from .conformance import case
+        return case("offset")
+
 def _constant(op, like=None, ctx=None):
     """Return the scalar or recorded table offset."""
     if "value" in op.attrs:

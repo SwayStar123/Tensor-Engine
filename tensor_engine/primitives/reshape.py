@@ -173,3 +173,7 @@ class Reshape(Primitive):
 
     def limit_fluctuation(self, op, model, layer, exponent, coef):
         return exponent, coef
+
+    def conformance_case(self):
+        from .conformance import case
+        return case("reshape")

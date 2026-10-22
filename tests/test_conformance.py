@@ -223,17 +223,9 @@ def test_primitive_case(kind, axis, opt):
     assert case.run(axis, _optimizer(opt)) == []
 
 
-# Covered only inside shared reference graphs: none yet isolates the kind while varying every
-# dimension or attribute read by its rule (`docs/todo.md`).
-WITHOUT_OWN_CASE = {
-    "act", "add", "attend", "bias", "concat", "contract", "dropout", "expand", "gain", "lerp",
-    "linear", "mul", "norm", "offset", "reshape", "residual", "rope", "scale", "softmax", "stream",
-}
-
-
 def test_every_new_primitive_has_a_conformance_case():
     from tensor_engine.primitives import KINDS, conformance_cases
-    missing = sorted(KINDS - WITHOUT_OWN_CASE - set(conformance_cases()))
+    missing = sorted(KINDS - set(conformance_cases()))
     assert not missing, f"primitives without a conformance case (`Primitive.conformance_case`): {missing}"
 
 

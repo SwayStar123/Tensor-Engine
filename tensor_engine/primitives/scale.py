@@ -108,3 +108,7 @@ class Scale(Primitive):
             raise NotImplementedError(f"scale {op.output.name}: fixed table statistics are not implemented")
         f = model.factor(op)
         return exponent + f.exp, coef * abs(f.coef)
+
+    def conformance_case(self):
+        from .conformance import case
+        return case("scale")

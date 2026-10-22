@@ -101,6 +101,11 @@ class Expand(Primitive):
         return model.tape.linear_map(xs[0], model.fn(op), model.act_axes(op.output.dims), name, sums=copies)
 
 
+
+    def conformance_case(self):
+        from .conformance import case
+        return case("expand")
+
 def copy_map(in_dims: tuple, out_dims: tuple) -> list:
     """For each output dim, the index of the input dim it repeats, or None for a new axis of copies: matched from the
     right, an output dim is the input dim's own (the same `Dim`) or at the same place from the right (repeated, e.g.
