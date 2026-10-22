@@ -47,7 +47,7 @@ from ..param_geometry import param_geometry
 from .. import torch_ops as ops
 from ..calculus import Transform, with_settings
 from ..exponents import Envelope
-from ..graph import Graph, Op, Tensor
+from ..graph import Dim, Graph, Op, Tensor
 from ..primitives import of
 from ..primitives.base import weight_std
 from ..torch_model import Shape
@@ -261,7 +261,9 @@ class LimitModel:
         # are 1 there because the limit applies them as series scalars (their exponents in r)
         self.ctx = ops.Context(size=self.layout.vsize, base_size=lambda d: self.layout.base[d.name],
                                factor=lambda op: 1.0, init_scale=self._init_coef, multiplier=lambda op: 1.0,
-                               base_residuals=self._base_residuals, base_std={}, training=training)
+                               base_residuals=self._base_residuals, base_std={}, training=training,
+                               runtime_size=self._runtime_size)
+        self._runtime_shapes: dict[str, tuple[int, ...]] = {}
         self._symmetry: dict[Op, tuple] = {}
         self.params: dict[str, object] = {}
         self.state: dict[str, dict] = {}
@@ -372,6 +374,7 @@ class LimitModel:
         self.batch, self.positions = tokens.shape
         values: dict[tuple, Node] = {}
         given = dict(inputs or {})
+        self._runtime_shapes = {}
         for t in self.graph.tensors.values():
             if t.producer is not None:
                 continue
@@ -385,7 +388,11 @@ class LimitModel:
                     raise ValueError(f"input {t.name!r} is {t.encoding}: pass it as inputs={{{t.name!r}: tensor}}")
                 x = build(tokens, self.layout.base[t.dims[0].name])
             x = x.to(self.dtype)
-            values[(t.name, 0)] = Node(Series.of(x), ("B", "P") + t.dims, tuple(x.shape), t.name)
+            self._runtime_shapes[t.name] = tuple(x.shape)
+            axes = self.act_axes(t)
+            if len(axes) != x.ndim:
+                raise ValueError(f"input {t.name!r}: TP physical rank {x.ndim} does not match axes {axes}")
+            values[(t.name, 0)] = Node(Series.of(x), axes, tuple(x.shape), t.name)
         done = set()
         self._fluct_step = step
         for op in self.graph.ops:
@@ -402,6 +409,11 @@ class LimitModel:
                 self._run(op, values, 0, None)
         self.values = values
         return values
+
+    def _runtime_size(self, name: str, axis: int) -> int:
+        if name not in self._runtime_shapes:
+            raise ValueError(f"runtime extent source input {name!r} was not provided")
+        return self._runtime_shapes[name][axis]
 
     # ----- what a primitive's `limit` uses ---------------------------------------------------------------
     @property
@@ -434,8 +446,45 @@ class LimitModel:
     def is_grown(w) -> bool:
         return isinstance(w, (GrownMatrix, GroupedMatrix))
 
-    def act_axes(self, dims) -> tuple:
+    def act_axes(self, tensor_or_dims) -> tuple:
+        """Tape axes in the tensor's verified physical order, or the canonical order for bare feature dims."""
+        if isinstance(tensor_or_dims, Tensor):
+            layout = tensor_or_dims.physical_layout
+            if layout is not None:
+                canonical = (len(layout) == 2 + len(tensor_or_dims.dims) and layout[0] == "batch"
+                             and layout[2:] == tensor_or_dims.dims)
+                if canonical:
+                    return ("B", "P", *tensor_or_dims.dims)
+                return tuple("B" if axis == "batch" else axis if isinstance(axis, Dim) else ("P", index)
+                             for index, axis in enumerate(layout))
+            dims = tensor_or_dims.dims
+        else:
+            dims = tensor_or_dims
         return ("B", "P") + tuple(dims)
+
+    def validate_axes(self, node: Node, op: Op, name: str) -> None:
+        tensor = op.inputs[0]
+        expected = self.act_axes(tensor)
+        if node.axes != expected:
+            parameter = "" if op.param is None else f" (parameter {op.param.name!r})"
+            raise ValueError(f"{op.kind} {name}{parameter}: TP axis order for input {tensor.name!r} is "
+                             f"{node.axes}, expected {expected}")
+
+    def linear_map(self, op: Op, x: Node, fn, name: str, sums: tuple = (), axes: tuple | None = None) -> Node:
+        """Apply a fixed map after checking its traced input and carrying its traced output layout."""
+        self.validate_axes(x, op, name)
+        if axes is None and op.inputs[0].physical_layout is not None and op.output.physical_layout is None:
+            raise ValueError(f"{op.kind} {name}: TP physical layout for output {op.output.name!r} is unverified")
+        output_axes = self.act_axes(op.output) if axes is None else axes
+        return self.fixed_map(x, fn, output_axes, name, sums)
+
+    def fixed_map(self, x: Node, fn, axes: tuple, name: str = "", sums: tuple = (),
+                  expected_axes: tuple | None = None, what: str = "fixed map") -> Node:
+        """The single checked path for fixed maps, including maps of internal tape nodes."""
+        expected = x.axes if expected_axes is None else expected_axes
+        if x.axes != expected:
+            raise ValueError(f"{what} is {x.axes}, expected {expected}")
+        return self.tape.linear_map(x, fn, axes, name, sums=sums)
 
     def fn(self, op: Op):
         """The op's computation on arrays, as the executor runs it (`Primitive.run`), at factor 1:
@@ -508,9 +557,11 @@ class LimitModel:
         (`GroupedMatrix`) applies each member to the shared input or, ``batched``, to its own slice of it."""
         if isinstance(w, GroupedMatrix):
             return self._grown_stack(w, x, axes, name, bool(batched))
-        m = math.prod(x.shape[:2])
+        prefix_rank = len(axes) - len(out_dims)
+        prefix_shape = x.shape[:prefix_rank]
+        m = math.prod(prefix_shape)
         cols = x.value.map(lambda c: c.reshape(m, -1).T)
-        out_shape = tuple(x.shape[:2]) + tuple(self.layout.vsize(d) for d in out_dims)
+        out_shape = tuple(prefix_shape) + tuple(self.layout.vsize(d) for d in out_dims)
         value = w.act(cols, transpose).map(lambda c: c.T.reshape(out_shape))
         node = Node(value, axes, out_shape, name)
         x_lead = cols.leading()
@@ -575,16 +626,36 @@ class LimitModel:
             base = node.value.coef(0)
             base = node.zeros(self.dtype) if base is None else base
             par = node.value.terms[Fraction(0)].parity if Fraction(0) in node.value.terms else {}
-            if len(node.shape) == 3 + len(t.dims):
+            if "K" in node.axes:
                 grad = self._objective_seed(node, base)
-            elif weights is not None:
-                goal = targets[:, :node.shape[1]]
-                dist = goal.to(self.dtype) if goal.is_floating_point() else F.one_hot(goal, base.shape[-1]).to(self.dtype)
-                grad = (torch.softmax(base, -1) - dist) * weights[:, :node.shape[1], None].to(self.dtype)
             else:
-                goal = targets[:, :node.shape[1]]
-                norm = goal.numel() if len(self.graph.loss_inputs) == 1 else node.shape[0]
-                grad = (torch.softmax(base, -1) - F.one_hot(goal, base.shape[-1]).to(self.dtype)) / norm
+                if len(t.dims) != 1 or t.dims[0] not in node.axes:
+                    raise NotImplementedError(f"cross-entropy over {t.name!r} requires one traced class axis")
+                class_axis = node.axes.index(t.dims[0])
+                logits = base.movedim(class_axis, -1)
+                expected = logits.shape[:-1]
+                distributions = targets.is_floating_point()
+                target_prefix = targets.shape[:-1] if distributions else targets.shape
+                target_rank = len(expected) + int(distributions)
+                classes_match = not distributions or targets.shape[-1] == logits.shape[-1]
+                if (targets.ndim != target_rank or not classes_match
+                        or any(have < want for have, want in zip(target_prefix, expected))):
+                    raise ValueError(f"logits {t.name!r}: targets shape {tuple(targets.shape)} cannot label "
+                                     f"physical axes {tuple(axis for index, axis in enumerate(node.axes) if index != class_axis)} "
+                                     f"with shape {tuple(expected)}")
+                slices = tuple(slice(0, size) for size in expected)
+                goal = targets[(*slices, slice(None))] if distributions else targets[slices]
+                probabilities = torch.softmax(logits, -1)
+                dist = goal.to(self.dtype) if distributions else F.one_hot(goal, logits.shape[-1]).to(self.dtype)
+                if weights is not None:
+                    if weights.ndim != len(expected) or any(have < want for have, want in zip(weights.shape, expected)):
+                        raise ValueError(f"logits {t.name!r}: weights shape {tuple(weights.shape)} cannot weight "
+                                         f"physical target shape {tuple(expected)}")
+                    grad = (probabilities - dist) * weights[slices].to(self.dtype).unsqueeze(-1)
+                else:
+                    norm = math.prod(expected) if len(self.graph.loss_inputs) == 1 else node.shape[node.axes.index("B")]
+                    grad = (probabilities - dist) / norm
+                grad = grad.movedim(-1, class_axis)
             seeds.append((node, Series.of(grad, 0, par_generic(par))))
         self.tape.backward(seeds)
 

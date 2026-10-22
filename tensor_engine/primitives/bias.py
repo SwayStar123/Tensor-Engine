@@ -136,7 +136,7 @@ class Bias(Primitive):
             size = model.shape.size(model.graph, op.param.out_dims[0].name)
             expected = model.shape.size(model.graph, op.attrs["bias_dims"][0].name)
             lo, hi = self._slice_bounds(op, size, expected)
-            parameter = model.tape.linear_map(parameter, lambda value: value[lo:hi],
+            parameter = model.fixed_map(parameter, lambda value: value[lo:hi],
                                               (op.attrs["bias_dims"][0],), f"{name}.parameter_slice")
         return model.tape.add(xs[0], parameter, name)
 

@@ -67,6 +67,10 @@ class SpatialPool(Reshape):
 
     claims = ()
 
+    def output_layout(self, op):
+        """Pooling changes physical extents; its builder does not establish the output layout."""
+        return None
+
     @staticmethod
     def spatial_pool(graph, x, name, config, input_shape=None, input_sizes=None):
         input_shape = reduction_shape(x, name, input_shape)
@@ -115,8 +119,10 @@ class SpatialPool(Reshape):
 
     def limit(self, op, model, xs, layer, name):
         shape = op.attrs["input_shape"]
-        if len(xs[0].axes) != 3 or xs[0].axes[:2] != ("B", "P"):
-            raise NotImplementedError(f"{name}: spatial_pool requires canonical TP (batch, positions, features) layout")
+        expected_axes = model.act_axes(op.inputs[0])
+        if xs[0].axes != expected_axes:
+            raise ValueError(f"spatial_pool {name}: TP axis order for input {op.inputs[0].name!r} is "
+                             f"{xs[0].axes}, expected {expected_axes}")
         channel = shape[1]
         if channel != op.inputs[0].dims[0]:
             raise NotImplementedError(f"{name}: spatial_pool TP channel layout does not match its feature dimension")
@@ -126,7 +132,11 @@ class SpatialPool(Reshape):
             raise NotImplementedError(f"{name}: spatial_pool TP requires concrete physical input sizes")
         height, width = sizes[2:]
 
+        canonical = len(xs[0].axes) == 3 and xs[0].axes[:2] == ("B", "P")
+
         def physical(value):
+            if not canonical:
+                return value
             batch, _, features = value.shape
             if height * width != value.shape[1]:
                 raise ValueError(f"{name}: spatial_pool input has {value.shape[1]} positions, expected {height * width}")
@@ -152,7 +162,7 @@ class SpatialPool(Reshape):
                     f"{name}: {kind} TP series requires a unique leading winner in every pooling window"
                 )
 
-        return model.smooth(pool, op, xs[0], model.act_axes(op.output.dims), name)
+        return model.smooth(pool, op, xs[0], model.act_axes(op.output), name)
 
     def limit_fluctuation(self, op, model, layer, exponent, coef):
         raise NotImplementedError(

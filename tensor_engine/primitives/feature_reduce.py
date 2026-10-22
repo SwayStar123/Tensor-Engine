@@ -6,7 +6,7 @@ import math
 from .. import rules
 from ..assumptions import Stated
 from ..exponents import ONE
-from ..graph import Graph, Tensor, as_dims, total_size
+from ..graph import Dim, Graph, Tensor, as_dims, total_size
 from .base import Primitive, passes
 
 
@@ -21,6 +21,23 @@ class FeatureReduce(Primitive):
     builders = ("feature_reduce",)
     output_factor = True
     assumes = (INDEPENDENT_COORDINATES,)
+
+    def output_layout(self, op):
+        layout = op.inputs[0].physical_layout
+        if layout is None:
+            return None
+        reduced = {axis % len(layout) for axis in op.attrs["reduce_axes"]}
+        feature_slots = sum(isinstance(axis, Dim) and (op.attrs["keepdim"] or index not in reduced)
+                            for index, axis in enumerate(layout))
+        if feature_slots != len(op.output.dims):
+            return None
+        outputs = iter(op.output.dims)
+        result = []
+        for index, axis in enumerate(layout):
+            if index in reduced and not op.attrs["keepdim"]:
+                continue
+            result.append(next(outputs) if isinstance(axis, Dim) else axis)
+        return tuple(result)
 
     @staticmethod
     def feature_reduce(graph: Graph, x: Tensor, over, out, name: str, operation: str,
@@ -80,7 +97,7 @@ class FeatureReduce(Primitive):
         raise NotImplementedError(f"{op.output.name}: feature reduction requires coordinate covariance statistics")
 
     def limit(self, op, model, xs, layer, name):
-        return model.tape.linear_map(xs[0], model.fn(op), model.act_axes(op.output.dims), name)
+        return model.linear_map(op, xs[0], model.fn(op), name)
 
     def limit_fluctuation(self, op, model, layer, exponent, coef):
         return exponent + model.factor(op).exp, coef * abs(model.factor(op).coef)
