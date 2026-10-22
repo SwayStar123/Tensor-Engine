@@ -49,9 +49,9 @@ def mean_val(records, log2_lr):
     return float(np.mean(vals)) if vals and all(np.isfinite(vals)) else float("inf")
 
 
-def sweep(path, task, method, width, depth, steps, seeds, centre, max_extend=3):
-    """Octave grid around ``centre``, extended at an edge while the best mean val loss is there."""
-    grid = [centre + o for o in OFFSETS]
+def sweep(path, task, method, width, depth, steps, seeds, centre, spacing=1.0, max_extend=3):
+    """Grid of ``spacing`` octaves around ``centre``, extended at an edge while the best mean val loss is there."""
+    grid = [centre + o * spacing for o in OFFSETS]
     records = []
 
     def run_point(e):
@@ -64,11 +64,11 @@ def sweep(path, task, method, width, depth, steps, seeds, centre, max_extend=3):
     for _ in range(max_extend):
         best = min(grid, key=lambda e: mean_val(records, e))
         if best == min(grid) and math.isfinite(mean_val(records, best)):
-            grid.insert(0, best - 1)
-            run_point(best - 1)
+            grid.insert(0, best - spacing)
+            run_point(best - spacing)
         elif best == max(grid):
-            grid.append(best + 1)
-            run_point(best + 1)
+            grid.append(best + spacing)
+            run_point(best + spacing)
         else:
             break
     return records
@@ -85,7 +85,7 @@ def report(path, axis):
         print(f"\n{method}: mean val loss over seeds (log2 lr columns); best on val; test at best (mean +- sd);"
               f" fitted optimum per seed (median [min, max])")
         print(f"{axis:>6} " + " ".join(f"{e:>7g}" for e in lrs) + "   best   test at best        fit")
-        best_lr, test_at, optima = {}, {}, {}
+        best_lr, test_at, optima, seed_fits = {}, {}, {}, defaultdict(dict)
         for v in sizes:
             recs = rows[(method, v)]
             means = [mean_val(recs, e) for e in lrs]
@@ -101,6 +101,7 @@ def report(path, axis):
                 f = fit_optimum(xs, [per[e] for e in xs])
                 if f is not None:
                     fits.append(f)
+                    seed_fits[s][v] = f
             optima[v] = float(np.median(fits)) if len(fits) == len(seeds) else None
             fit = (f"{np.median(fits):+.2f} [{min(fits):+.2f}, {max(fits):+.2f}]" if len(fits) == len(seeds)
                    else f"edge for {len(seeds) - len(fits)} seed(s)")
@@ -113,6 +114,11 @@ def report(path, axis):
             slope = np.polyfit(np.log2([v for v, _ in fitted]), [o for _, o in fitted], 1)[0]
             print(f"  drift of the fitted optimum: {slope:+.2f} octaves per doubling of {axis}"
                   f" (0 = perfect transfer; sp under muP theory: about -1 for hidden-dominated width)")
+            per_seed = {s: np.polyfit(np.log2(list(f)), list(f.values()), 1)[0]
+                        for s, f in sorted(seed_fits.items()) if len(f) == len(sizes)}
+            if per_seed:
+                print(f"  per-seed drift (seeds fitted at every {axis}): "
+                      + ", ".join(f"seed {s} {d:+.2f}" for s, d in per_seed.items()))
         base = sizes[0]
         regrets = []
         for v in sizes[1:]:
@@ -135,6 +141,8 @@ def main():
     ap.add_argument("--methods", default="sp,mup,hyperp")
     ap.add_argument("--steps", type=int, default=2000)
     ap.add_argument("--seeds", default="0,1,2")
+    ap.add_argument("--spacing", type=float, default=1.0, help="grid spacing in octaves")
+    ap.add_argument("--centre", type=float, default=None, help="log2 lr at the grid's centre (default: the task's)")
     ap.add_argument("--out", default=None)
     ap.add_argument("--report", default=None, help="only print the report of this results file")
     args = ap.parse_args()
@@ -147,7 +155,8 @@ def main():
     for method in args.methods.split(","):
         for v in (int(x) for x in args.values.split(",")):
             width, depth = (v, args.depth) if args.axis == "width" else (args.width, v)
-            recs = sweep(out, args.task, method, width, depth, args.steps, seeds, task.centre[method])
+            centre = task.centre[method] if args.centre is None else args.centre
+            recs = sweep(out, args.task, method, width, depth, args.steps, seeds, centre, args.spacing)
             best = min({round(math.log2(r["lr"]), 3) for r in recs}, key=lambda e: mean_val(recs, e))
             print(f"{method} {args.axis} {v}: best log2 lr {best:g}, val {mean_val(recs, best):.4f}"
                   f" ({sum(r['seconds'] for r in recs):.0f}s)", flush=True)
