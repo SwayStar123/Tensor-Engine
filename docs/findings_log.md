@@ -3,6 +3,20 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-22 — Base constants do not transfer across architectures by gauge; gates and exposure break even the one-scalar form
+
+In the fixed-preconditioner additive-noise quadratic the terminal risk is a sum of per-group functionals of each group's
+residual-weighted spectrum, noise and exposure, so Llama constants moved to a role-matched DeepSeek group are optimal
+only when the matched functionals agree, and one global scalar repairs the matched groups exactly only when every role's
+curvature is rescaled by the same factor (`docs/research/cross_arch_constants.md`). Under the engine's lr / eps rendering
+the effective trajectory is identical in the muP and unit gauges for any gradient-homogeneous transform, so the gauge
+cannot change the optimal constants. Exact counterexamples: a new trainable factor on one role's output (mHC write gate,
+router weight) adds its rate to the shared mode, so zero-shot transfer oscillates and no scalar repairs two matched groups
+with different gate shares (a bilinear Adam toy, 3 seeds: zero-shot regret +113% of the optimal loss, the best scalar
+removes 4%); a routed expert's optimal constant is (k/N)^(1/(alpha+1) - 1/2) times the dense group's, the engine's
+sqrt(B) rule being exact only at spectral exponent alpha = 1 (exact risk, three digits). A log-constant error delta costs
+the group's excess loss times (e^(-alpha delta) + alpha e^delta)/(1 + alpha) - 1, checked within 1%.
+
 ## 2026-10-22 — Same-estimator calibration leaves the Muon router contrast unresolved
 
 The calibration uses 512 independent ensembles per measurement: one shuffled numerator divided by an
