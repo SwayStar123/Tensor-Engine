@@ -152,7 +152,8 @@ class Dropout(Primitive):
         from ..use_kernels import Uses
         x = xs[0]
         if not sc.ctx.training:
-            return StepRule(lambda g: (g,), abs_mean=x.abs, kurt=x.kurt, inherit=True)
+            return StepRule(lambda g: (g,), abs_mean=x.abs, kurt=x.kurt, inherit=True,
+                            preserve_lineage=True, preserve_table=True)
         if op.attrs["per"] != "coordinate":
             raise NotImplementedError("first-step coefficients of dropout with one mask per example: the mask scales a whole "
                                       "example's gradient at once, so the gradient entries are not independent given the mask")
@@ -172,7 +173,9 @@ class Dropout(Primitive):
                            rho_across=q * (stat.rho if stat.rho_across is None else stat.rho_across),
                            uses=Uses(within, across))
         out = masked(x)
-        return StepRule(lambda g: (masked(g),), abs_mean=out.abs_mean, kurt=out.kurt, uses=out.uses)
+        table_base = None if x.table_base is None else replace(masked(x.table_base), table=None, table_base=None)
+        return StepRule(lambda g: (masked(g),), abs_mean=out.abs_mean, kurt=out.kurt, uses=out.uses,
+                        table=x.table, table_base=table_base)
 
     def limit(self, op, model, xs, layer, name):
         """The mask is a fresh i.i.d. random vector of the program at every forward pass (Tensor Programs allow initial

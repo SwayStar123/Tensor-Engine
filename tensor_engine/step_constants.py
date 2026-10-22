@@ -46,6 +46,8 @@ Muon / HyperP hidden 0.39-0.61 (rising with width).
 """
 from __future__ import annotations
 
+import collections
+import functools
 import math
 import re
 from dataclasses import dataclass, field, replace
@@ -56,8 +58,8 @@ import numpy as np
 
 from . import constants
 from .assumptions import DataLaw, SpectralProbe, Stated
-from .use_kernels import (Coherence, Uses, coherence, cross_shared, dense, draw, equicorrelated, indicator_uses,
-                          mean_offdiagonal, project)
+from .use_kernels import (Coherence, Uses, across_mean, across_matrix, coherence, cross_shared, dense, draw, equicorrelated,
+                          indicator_uses, mean_offdiagonal, project)
 from .claims import (STEP_FIRST_ORDER_GAIN, STEP_FUNCTION_SPACE_COHERENT, STEP_FUNCTION_SPACE_SIGN, STEP_GAIN_GAUSSIAN,
                      MUON_RANK_CAP, READOUT_COHERENCE, STEP_GAUSSIAN_ATOMS, STEP_NORM_MEAN)
 
@@ -99,6 +101,16 @@ class Stat:
     gram: Uses | None = field(default=None, compare=False, repr=False)   # the Jacobian's Gram matrix across uses, if not ``uses``
     # the eigenvalues of the second-moment matrix of its feature vectors, descending (`assumptions.SpectralProbe`); None: flat
     spectrum: object = field(default=None, compare=False, repr=False)
+    # Exact coordinate provenance through deterministic fixed permutations.
+    # source, its law, coordinate identities, normalized weights through diagonal maps, and categorical probabilities
+    lineage: tuple[object, str, np.ndarray, np.ndarray, np.ndarray | None] | None = field(
+        default=None, compare=False, repr=False)
+    source_power: np.ndarray | None = field(default=None, compare=False, repr=False)
+    source_uses: Uses | None = field(default=None, compare=False, repr=False)
+    product_sources: tuple[object, ...] = field(default=(), compare=False, repr=False)
+    # Consecutive fixed diagonal maps are retained until their product is known: averaging each map separately is not exact.
+    table: np.ndarray | None = field(default=None, compare=False, repr=False)
+    table_base: "Stat | None" = field(default=None, compare=False, repr=False)
 
     @property
     def abs(self) -> float:
@@ -120,7 +132,378 @@ def sum_kurtosis(a: Stat, b: Stat) -> float:
 
 def scaled(stat: Stat, factor: float) -> Stat:
     """``stat`` times a constant factor: RMS and mean absolute value scale, the kurtosis and the correlations do not."""
-    return replace(stat, rms=abs(factor) * stat.rms, abs_mean=abs(factor) * stat.abs)
+    lineage = stat.lineage
+    if lineage is not None and factor < 0:
+        lineage = (*lineage[:3], -lineage[3], lineage[4])
+    return replace(stat, rms=abs(factor) * stat.rms, abs_mean=abs(factor) * stat.abs, lineage=lineage)
+
+
+def table_scaled(sc: "StepContext", stat: Stat, table: np.ndarray) -> Stat:
+    """Statistics of ``table * x`` under the stated coordinate law, by exact finite-table quadrature."""
+    base = stat if stat.table is None else stat.table_base
+    combined = table if stat.table is None else stat.table * table
+    if base is None:
+        raise ValueError("fixed table composition is missing its base statistic")
+    lineage = stat.lineage
+    position_values = None
+    if lineage is not None and lineage[1] == "position_index":
+        if combined.shape[0] > combined.shape[1]:
+            raise ValueError("position-index fixed table has fewer features than positions")
+        position_values = combined[np.arange(combined.shape[0]), np.arange(combined.shape[0])]
+    probabilities = None if lineage is None else lineage[4]
+    values = combined if position_values is None else position_values
+    if position_values is None and probabilities is not None:
+        measure = probabilities[lineage[2]]
+        power = float(np.mean(np.sum(measure * values ** 2, axis=1)))
+        fourth = float(np.mean(np.sum(measure * values ** 4, axis=1)))
+        absolute = float(np.mean(np.sum(measure * np.abs(values), axis=1)))
+    else:
+        power = float(np.mean(values ** 2))
+        fourth = float(np.mean(values ** 4))
+        absolute = float(np.mean(np.abs(values)))
+    if lineage is not None:
+        weights = lineage[3] * table
+        weight_values = (weights if lineage[1] != "position_index" else
+                         weights[np.arange(weights.shape[0]), np.arange(weights.shape[0])])
+        weight_power = (float(np.mean(np.sum(measure * weight_values ** 2, axis=1)))
+                        if position_values is None and probabilities is not None else float(np.mean(weight_values ** 2)))
+        weights = weights / math.sqrt(weight_power) if weight_power else np.zeros_like(weights)
+        lineage = (*lineage[:3], weights, probabilities)
+    if power == 0:
+        uses = sc.uses_of(base)
+        zero_uses = Uses(np.zeros_like(uses.within), np.zeros_like(across_matrix(uses)),
+                         np.zeros_like(uses.within), np.zeros_like(across_matrix(uses)),
+                         np.zeros_like(uses.within), np.zeros_like(across_matrix(uses)))
+        return replace(base, rms=0.0, abs_mean=0.0, kurt=0.0, rho=0.0, rho_across=0.0,
+                       uses=zero_uses, lineage=lineage, table=combined, table_base=base)
+    uses = sc.uses_of(base)
+    if position_values is None and probabilities is not None:
+        coordinates = lineage[2]
+        collision = float(np.sum(probabilities ** 2))
+        same = coordinates[:, None, :, None] == coordinates[None, :, None, :]
+        joint = probabilities[coordinates[:, None, :, None]] * probabilities[coordinates[None, :, None, :]]
+        conditional = np.sum(same * joint * combined[:, None, :, None] * combined[None, :, None, :], axis=(2, 3)) / collision
+        gram_across = conditional / power
+        gram = gram_across.copy()
+        np.fill_diagonal(gram, np.sum(probabilities[coordinates] * combined ** 2, axis=1) / power)
+        conditional_fourth = np.sum(
+            same * joint * combined[:, None, :, None] ** 2 * combined[None, :, None, :] ** 2, axis=(2, 3),
+        ) / collision
+        fourth_cross_across = conditional_fourth / power ** 2
+        fourth_cross = fourth_cross_across.copy()
+        np.fill_diagonal(fourth_cross, np.sum(probabilities[coordinates] * combined ** 4, axis=1) / power ** 2)
+    else:
+        gram = (np.mean(combined[:, None, :] * combined[None, :, :], axis=2) / power
+                if position_values is None else position_values[:, None] * position_values[None, :] / power)
+        fourth_cross = (np.mean(combined[:, None, :] ** 2 * combined[None, :, :] ** 2, axis=2) / power ** 2
+                        if position_values is None else
+                        position_values[:, None] ** 2 * position_values[None, :] ** 2 / power ** 2)
+        gram_across = gram
+        fourth_cross_across = fourth_cross
+    within = uses.within * gram
+    across = across_matrix(uses) * gram_across
+    if position_values is None and probabilities is not None:
+        spread = (np.zeros_like(uses.within) if uses.spread_within is None else uses.spread_within)
+        spread = (spread + uses.within ** 2) * fourth_cross - within ** 2
+        base_spread_across = across_matrix(uses, spread=True)
+        spread_across = (base_spread_across + across_matrix(uses) ** 2) * fourth_cross_across - across ** 2
+    else:
+        spread = None if uses.spread_within is None else uses.spread_within * gram ** 2
+        spread_across = across_matrix(uses, spread=True) * gram_across ** 2
+    diagonal = np.diag(uses.within)
+    if position_values is None and probabilities is not None:
+        width_within = np.zeros_like(within)
+        width_across = np.zeros_like(across)
+    else:
+        width_within = fourth_cross * (diagonal[:, None] * diagonal[None, :] + uses.within ** 2)
+        base_across = across_matrix(uses)
+        width_across = fourth_cross_across * (diagonal[:, None] * diagonal[None, :] + base_across ** 2)
+    transformed = Uses(within, across, spread, spread_across, width_within, width_across)
+    return replace(base, rms=base.rms * math.sqrt(power), abs_mean=base.abs * absolute,
+                   kurt=base.kurt * fourth / power ** 2, rho=mean_offdiagonal(within),
+                   rho_across=float(np.mean(across)), uses=transformed, lineage=lineage,
+                   table=combined, table_base=base)
+
+
+def _indicator_product(a: Stat, b: Stat, source_uses: Uses, name: str) -> Stat:
+    law, pa, wa, probabilities = a.lineage[1:]
+    pb, wb = b.lineage[2:4]
+    if not np.array_equal(pa, pb):
+        raise NotImplementedError(f"{name}: product of differently permuted indicator coordinates")
+    products = wa * wb
+    if law == "position_index":
+        if products.shape[0] > products.shape[1]:
+            raise ValueError(f"{name}: position-index source has fewer features than positions")
+        values = products[np.arange(products.shape[0]), np.arange(products.shape[0])]
+        power = float(np.mean(values ** 2))
+        gram = values[:, None] * values[None, :] / power if power else np.zeros((len(values), len(values)))
+        gram_across = gram
+        fourth_kernel = gram ** 2
+        absolute = float(np.mean(np.abs(values)))
+        fourth = float(np.mean(values ** 4))
+    else:
+        other_probabilities = b.lineage[4]
+        if ((probabilities is None) != (other_probabilities is None)
+                or probabilities is not None and not np.array_equal(probabilities, other_probabilities)):
+            raise ValueError(f"{name}: common coordinate source has inconsistent categorical laws")
+        if probabilities is None:
+            power = float(np.mean(products ** 2))
+            gram = (np.mean(products[:, None, :] * products[None, :, :], axis=2) / power
+                    if power else np.zeros((pa.shape[0], pa.shape[0])))
+            gram_across = gram
+            fourth_kernel = (np.mean(products[:, None, :] ** 2 * products[None, :, :] ** 2, axis=2) / power ** 2
+                             if power else np.zeros_like(gram))
+            absolute = float(np.mean(np.abs(products)))
+            fourth = float(np.mean(products ** 4))
+        else:
+            measure = probabilities[pa]
+            power = float(np.mean(np.sum(measure * products ** 2, axis=1)))
+            absolute = float(np.mean(np.sum(measure * np.abs(products), axis=1)))
+            fourth = float(np.mean(np.sum(measure * products ** 4, axis=1)))
+            collision = float(np.sum(probabilities ** 2))
+            joint = probabilities[pa[:, None, :, None]] * probabilities[pa[None, :, None, :]]
+            same = pa[:, None, :, None] == pa[None, :, None, :]
+            gram = (np.sum(same * joint * products[:, None, :, None] * products[None, :, None, :], axis=(2, 3))
+                    / (collision * power) if power else np.zeros((pa.shape[0], pa.shape[0])))
+            gram_across = gram.copy()
+            fourth_kernel = (np.sum(same * joint * products[:, None, :, None] ** 2
+                                    * products[None, :, None, :] ** 2, axis=(2, 3)) / (collision * power ** 2)
+                             if power else np.zeros_like(gram))
+            if power:
+                np.fill_diagonal(gram, np.sum(measure * products ** 2, axis=1) / power)
+                np.fill_diagonal(fourth_kernel, np.sum(measure * products ** 4, axis=1) / power ** 2)
+    within = source_uses.within * gram
+    across = across_matrix(source_uses) * gram_across
+    source_spread = (np.zeros_like(source_uses.within) if source_uses.spread_within is None
+                     else source_uses.spread_within)
+    spread = (source_spread + source_uses.within ** 2) * fourth_kernel - within ** 2
+    source_across = across_matrix(source_uses)
+    spread_across = (across_matrix(source_uses, spread=True) + source_across ** 2) * fourth_kernel - across ** 2
+    uses = Uses(within, across, spread, spread_across,
+                np.zeros_like(within), np.zeros_like(across))
+    lineage = None
+    source_power = None
+    if np.array_equal(pa, pb) and power:
+        lineage = (a.lineage[0], law, pa, products / math.sqrt(power), probabilities)
+        source_power = _source_power(a) + _source_power(b)
+    return Stat(a.rms * b.rms * math.sqrt(power), abs_mean=a.rms * b.rms * absolute,
+                kurt=fourth / power ** 2 if power else 0.0, rho=uses.mean,
+                rho_across=across_mean(uses), uses=uses, lineage=lineage, source_power=source_power,
+                source_uses=source_uses if lineage is not None else None)
+
+
+def _source_power(stat: Stat) -> np.ndarray:
+    return np.ones_like(stat.lineage[2], dtype=int) if stat.source_power is None else stat.source_power
+
+
+def _gaussian_moment(correlation):
+    """Return a memoized Wick moment calculator over counted ``(row, coordinate)`` variables."""
+    @functools.cache
+    def moment(counts):
+        if not counts:
+            return 1.0
+        first_row, first_coordinate, first_count = counts[0]
+        remaining = list(counts)
+        remaining[0] = (first_row, first_coordinate, first_count - 1)
+        if not remaining[0][2]:
+            remaining.pop(0)
+        total = 0.0
+        for index, (row, coordinate, count) in enumerate(remaining):
+            if coordinate != first_coordinate:
+                continue
+            covariance = correlation[first_row, row]
+            if not covariance:
+                continue
+            paired = remaining.copy()
+            paired[index] = (row, coordinate, count - 1)
+            if not paired[index][2]:
+                paired.pop(index)
+            total += count * covariance * moment(tuple(paired))
+        return total
+
+    def evaluate(labels):
+        counts = collections.Counter(labels)
+        return moment(tuple(sorted((*label, count) for label, count in counts.items())))
+
+    return evaluate
+
+
+def _gaussian_monomial_product(a: Stat, b: Stat, source_uses: Uses, name: str) -> Stat:
+    """Product of powers of the same Gaussian coordinate, including exact finite-width use fluctuations."""
+    coordinates = a.lineage[2]
+    powers = _source_power(a) + _source_power(b)
+    weights = a.lineage[3] * b.lineage[3]
+
+    def moment(power):
+        return 0.0 if power % 2 else float(math.prod(range(1, int(power), 2)))
+
+    power = float(np.mean(weights ** 2 * np.vectorize(moment)(2 * powers)))
+    if not power:
+        return Stat(0.0, kurt=0.0)
+
+    def labels(q, j, r, k):
+        return ([(q, int(coordinates[q, j]))] * int(powers[q, j])
+                + [(r, int(coordinates[r, k]))] * int(powers[r, k]))
+
+    def kernel(correlation):
+        moment = _gaussian_moment(correlation)
+        out = np.empty((coordinates.shape[0], coordinates.shape[0]))
+        for q in range(coordinates.shape[0]):
+            for r in range(coordinates.shape[0]):
+                out[q, r] = np.mean([
+                    weights[q, j] * weights[r, j] * moment(labels(q, j, r, j))
+                    for j in range(coordinates.shape[1])])
+        return out
+
+    raw_within = kernel(source_uses.within)
+    if not np.allclose(np.diag(raw_within), power):
+        raise ValueError(f"{name}: Gaussian monomial has position-dependent variance")
+    within = raw_within / power
+    across = kernel(across_matrix(source_uses)) / power
+
+    def width_kernel(correlation, second_sequence=False):
+        out = np.empty_like(within)
+        n = coordinates.shape[1]
+        if second_sequence:
+            cross = correlation
+            correlation = np.block([[source_uses.within, cross], [cross.T, source_uses.within]])
+            offset = coordinates.shape[0]
+        else:
+            offset = 0
+        moment = _gaussian_moment(correlation)
+        for q in range(coordinates.shape[0]):
+            for r in range(coordinates.shape[0]):
+                total = 0.0
+                for j in range(n):
+                    left = ([(q, int(coordinates[q, j]))] * int(powers[q, j])
+                            + [(offset + r, int(coordinates[r, j]))] * int(powers[r, j]))
+                    left_mean = moment(left)
+                    for k in range(n):
+                        right = ([(q, int(coordinates[q, k]))] * int(powers[q, k])
+                                 + [(offset + r, int(coordinates[r, k]))] * int(powers[r, k]))
+                        total += (weights[q, j] * weights[r, j] * weights[q, k] * weights[r, k]
+                                  * (moment(left + right) - left_mean * moment(right)))
+                out[q, r] = total / (n * power ** 2)
+        return out
+
+    uses = Uses(within, across, np.zeros_like(within), np.zeros_like(across),
+                width_kernel(source_uses.within), width_kernel(across_matrix(source_uses), True))
+    absolute_moment = np.vectorize(
+        lambda p: 2 ** (p / 2) * math.gamma((p + 1) / 2) / math.sqrt(math.pi))(powers)
+    absolute = float(np.mean(np.abs(weights) * absolute_moment))
+    fourth = float(np.mean(weights ** 4 * np.vectorize(moment)(4 * powers)))
+    lineage = (a.lineage[0], "gaussian", coordinates, weights / math.sqrt(power), None)
+    return Stat(a.rms * b.rms * math.sqrt(power), abs_mean=a.rms * b.rms * absolute,
+                kurt=fourth / power ** 2, rho=uses.mean, rho_across=across_mean(uses), uses=uses,
+                lineage=lineage, source_power=powers, source_uses=source_uses)
+
+
+def _gaussian_product(a: Stat, b: Stat, source_uses: Uses, name: str) -> Stat:
+    pa, pb = a.lineage[2], b.lineage[2]
+    wa, wb = a.lineage[3], b.lineage[3]
+
+    def wick_kernel(correlation):
+        kernel = np.empty_like(correlation)
+        for q in range(pa.shape[0]):
+            for r in range(pa.shape[0]):
+                c = correlation[q, r]
+                weights = wa[q] * wb[q] * wa[r] * wb[r]
+                direct = ((pa[q] == pa[r]) & (pb[q] == pb[r])) * c * c
+                paired = (pa[q] == pb[q]) & (pa[r] == pb[r])
+                crossed = ((pa[q] == pb[r]) & (pb[q] == pa[r])) * c * c
+                kernel[q, r] = np.mean(weights * (direct + paired + crossed))
+        return kernel
+
+    raw_within = wick_kernel(source_uses.within)
+    diagonal = np.diag(raw_within)
+    if not np.allclose(diagonal, diagonal[0]):
+        raise ValueError(f"{name}: correlated permutations give position-dependent variance")
+    power = float(diagonal[0])
+    within = raw_within / power if power else np.zeros_like(raw_within)
+    across = (wick_kernel(across_matrix(source_uses)) / power if power else np.zeros_like(raw_within))
+    if source_uses.spread_within is not None and (np.any(source_uses.spread_within)
+                                                   or np.any(across_matrix(source_uses, spread=True))):
+        raise ValueError(f"{name}: Gaussian product with stochastic source correlations is unsupported")
+
+    def gaussian_moment(labels, correlation):
+        if not labels:
+            return 1.0
+        first = labels[0]
+        total = 0.0
+        for index in range(1, len(labels)):
+            other = labels[index]
+            covariance = correlation[first[0], other[0]] if first[1] == other[1] else 0.0
+            if covariance:
+                total += covariance * gaussian_moment(labels[1:index] + labels[index + 1:], correlation)
+        return total
+
+    def width_kernel(correlation, second_sequence=False):
+        out = np.empty_like(source_uses.within)
+        n = pa.shape[1]
+        if second_sequence:
+            correlation = np.block([[source_uses.within, correlation],
+                                    [correlation.T, source_uses.within]])
+            offset = pa.shape[0]
+        else:
+            offset = 0
+        for q in range(pa.shape[0]):
+            for r in range(pa.shape[0]):
+                covariance_sum = 0.0
+                for j in range(n):
+                    left = [(q, pa[q, j]), (q, pb[q, j]),
+                            (offset + r, pa[r, j]), (offset + r, pb[r, j])]
+                    left_mean = gaussian_moment(left, correlation)
+                    for k in range(n):
+                        right = [(q, pa[q, k]), (q, pb[q, k]),
+                                 (offset + r, pa[r, k]), (offset + r, pb[r, k])]
+                        if not ({coordinate for _, coordinate in left}
+                                & {coordinate for _, coordinate in right}):
+                            continue
+                        weight = (wa[q, j] * wb[q, j] * wa[r, j] * wb[r, j]
+                                  * wa[q, k] * wb[q, k] * wa[r, k] * wb[r, k])
+                        covariance_sum += weight * (gaussian_moment(left + right, correlation)
+                                                    - left_mean * gaussian_moment(right, correlation))
+                out[q, r] = covariance_sum / (n * power ** 2) if power else 0.0
+        return out
+
+    width_within = width_kernel(source_uses.within)
+    width_across = width_kernel(across_matrix(source_uses), True)
+    uses = Uses(within, across, np.zeros_like(within), np.zeros_like(across), width_within, width_across)
+    same = pa == pb
+    products = wa * wb
+    absolute = float(np.mean(np.abs(products) * np.where(same, 1.0, 2.0 / math.pi)))
+    fourth = float(np.mean(products ** 4 * np.where(same, 105.0, 9.0)))
+    lineage = None
+    source_power = None
+    if np.array_equal(pa, pb) and power:
+        lineage = (a.lineage[0], "gaussian", pa, products / math.sqrt(power), None)
+        source_power = _source_power(a) + _source_power(b)
+    return Stat(a.rms * b.rms * math.sqrt(power), abs_mean=a.rms * b.rms * absolute,
+                kurt=fourth / power ** 2 if power else 0.0, rho=uses.mean,
+                rho_across=across_mean(uses), uses=uses, lineage=lineage, source_power=source_power,
+                source_uses=source_uses if lineage is not None else None)
+
+
+def common_source_product(sc: "StepContext", a: Stat, b: Stat, name: str) -> Stat:
+    """Exact statistics for a product whose operands retain the same coordinate source."""
+    if a.lineage is None or b.lineage is None or a.lineage[0] is not b.lineage[0]:
+        raise ValueError(f"{name}: product operands do not share a coordinate source")
+    ua = (a.source_uses if a.source_uses is not None else
+          sc.uses_of(a.table_base) if a.table_base is not None else sc.uses_of(a))
+    ub = (b.source_uses if b.source_uses is not None else
+          sc.uses_of(b.table_base) if b.table_base is not None else sc.uses_of(b))
+    if not np.allclose(ua.within, ub.within) or not np.allclose(across_matrix(ua), across_matrix(ub)):
+        raise ValueError(f"{name}: common coordinate source has inconsistent use correlations")
+    law = a.lineage[1]
+    if law != b.lineage[1]:
+        raise ValueError(f"{name}: common coordinate source has inconsistent laws")
+    if law in ("one_hot", "position_index"):
+        return _indicator_product(a, b, ua, name)
+    if law == "gaussian":
+        if np.array_equal(a.lineage[2], b.lineage[2]) and (a.source_power is not None or b.source_power is not None):
+            return _gaussian_monomial_product(a, b, ua, name)
+        return _gaussian_product(a, b, ua, name)
+    raise ValueError(f"{name}: unsupported common coordinate law {law!r}")
 
 
 def mixed_gaussian(g: Stat, ms: float, fan_in: float | None = None) -> Stat:
@@ -151,9 +534,10 @@ def product_stat(sc: "StepContext", g: Stat, x: Stat, count: float = 1.0) -> Sta
     in proportion to x's pair correlation, E|g x| = E|g| E|x|, the kurtosis the product of the kurtoses; a sum of several
     such terms is Gaussian (a random Jacobian)."""
     ug, ux = sc.uses_of(g), sc.uses_of(x)
-    within, across = ug.within * ux.within, ug.across * ux.across
+    within = ug.within * ux.within
+    across = across_matrix(ug) * across_matrix(ux)
     out = replace(g, rms=g.rms * x.rms * math.sqrt(count), abs_mean=g.abs * x.abs, kurt=g.kurt * x.kurt,
-                  rho=mean_offdiagonal(within), rho_across=across, uses=Uses(within, across),
+                  rho=mean_offdiagonal(within), rho_across=float(np.mean(across)), uses=Uses(within, across),
                   share=g.share * sc.pair_correlation(x), rows_sum_zero=False)
     return out if count == 1 else replace(out, abs_mean=None, kurt=3.0, mixed=True)
 
@@ -438,6 +822,17 @@ class StepRule:
     rho_across: float | None = None     # correlation of its output between two sequences where the primitive knows it
     uses: Uses | None = None            # the correlation structure of its output across uses, where it is not its input's
     inherit: bool = False               # its output's uses are its first input's (a position-wise map keeping the correlation)
+    preserve_lineage: bool = False      # its output entries retain the first input's coordinate identities
+    preserve_table: bool = False        # its output retains the first input's pending fixed diagonal map
+    rms: float | None = None
+    rho: float | None = None
+    lineage: tuple[object, str, np.ndarray, np.ndarray, np.ndarray | None] | None = field(
+        default=None, compare=False, repr=False)
+    source_power: np.ndarray | None = field(default=None, compare=False, repr=False)
+    source_uses: Uses | None = field(default=None, compare=False, repr=False)
+    product_sources: tuple[object, ...] = field(default=(), compare=False, repr=False)
+    table: np.ndarray | None = field(default=None, compare=False, repr=False)
+    table_base: Stat | None = field(default=None, compare=False, repr=False)
 
 
 @dataclass
@@ -474,7 +869,7 @@ class StepContext:
             return 0.0
         u = self.uses_of(x)
         within = (self.seq_len - 1) / (k - 1)
-        return within * u.mean + (1 - within) * u.across
+        return within * u.mean + (1 - within) * across_mean(u)
 
     def coherence(self, x: Stat, g: Stat, inputs: float | None = None) -> Coherence:
         """The coherence of the uses of a weight with input ``x`` (``inputs`` dense coordinates; None: a one-hot lookup or a
@@ -493,8 +888,9 @@ class StepContext:
         u = self.uses_of(delta)
         if tensor.encoding == "position_index":     # the batch's signals at one position come from different sequences
             used = min(self.seq_len, n)
-            energy = self.batch * (1.0 + (self.batch - 1) * u.across)
-            return (Column(used, energy, sum_root(self.batch, delta, u.across)), Column(n - used, 0.0, 0.0, 0.0))
+            across = float(np.mean(np.diag(across_matrix(u))))
+            energy = self.batch * (1.0 + (self.batch - 1) * across)
+            return (Column(used, energy, sum_root(self.batch, delta, across)), Column(n - used, 0.0, 0.0, 0.0))
         corr = self.pair_correlation(delta)         # the signals of two random uses
         if self.token_probs is not None:
             if len(self.token_probs) != n:
@@ -639,8 +1035,14 @@ def muon_spectrum_response(law: GradientLaw, steps: int = 5) -> StepResponse:
     s, frob = gradient_spectrum(law)
     p = np.array([ns_iterate(steps, float(t)) for t in s / frob]) if frob > 0 else np.zeros(0)
     gain = float(np.sum(s * p))
-    shared, template = stein_shared(law, lambda t: np.array([ns_iterate(steps, float(x)) for x in t]),
-                                    lambda t: np.array([ns_derivative(steps, float(x)) for x in t]), normalised=True)
+
+    def iterate(t):
+        return np.array([ns_iterate(steps, float(x)) for x in t])
+
+    def derivative(t):
+        return np.array([ns_derivative(steps, float(x)) for x in t])
+
+    shared, template = stein_shared(law, iterate, derivative, normalised=True)
     return StepResponse(gain, math.sqrt(float(np.sum(p ** 2))), shared, *template)
 
 
@@ -813,8 +1215,9 @@ class StepConstants:
                       "independent zero-mean Gaussian coordinates")
             across = law.rho if law.rho_across is None else law.rho_across
             correlations = (f"rho={law.rho:g}, rho_across={across:g}" if law.uses is None else
-                            f"within={summary(law.uses.within, correlation=True)}, across={law.uses.across:g}, "
-                            f"spread_within={summary(law.uses.spread_within)}, spread_across={law.uses.spread_across:g}")
+                            f"within={summary(law.uses.within, correlation=True)}, across={summary(law.uses.across)}, "
+                            f"spread_within={summary(law.uses.spread_within)}, "
+                            f"spread_across={summary(law.uses.spread_across)}")
             return Stated("dense input law" if name not in self.overridden_inputs else "input law override",
                           f"{name}: {source}; RMS {law.rms:g}, mean absolute {law.abs:g}, kurtosis {law.kurt:g}; {correlations}")
         inputs = tuple(input_statement(name, law) for name, law in self.input_laws.items())
@@ -946,11 +1349,30 @@ def step_constants(model, optimizer, *, batch: int = 1, seq_len: int = 1, data: 
                            backward=lambda g, r=original, f=factor: r.backward(scaled(g, f)),
                            gradient=None if original.gradient is None else
                            lambda g, r=original, f=factor: r.gradient(scaled(g, f)),
-                           abs_mean=None if rule.abs_mean is None else abs(factor) * rule.abs_mean)
+                           abs_mean=None if rule.abs_mean is None else abs(factor) * rule.abs_mean,
+                           rms=None if rule.rms is None else abs(factor) * rule.rms,
+                           table_base=None if rule.table_base is None else scaled(rule.table_base, factor))
             y = (abs(factor) * y[0], y[1])
         uses = rule.uses if rule.uses is not None else xs[0].uses if rule.inherit else None
-        stat = Stat(y[0], y[1], rule.abs_mean, rule.kurt, y1[1] if rule.rho_across is None else rule.rho_across, uses,
-                    spectrum=None if probe is None else probe.forward.get((op.output.name, layer)))
+        lineage = rule.lineage if rule.lineage is not None else xs[0].lineage if rule.preserve_lineage else None
+        source_power = (rule.source_power if rule.source_power is not None else
+                        xs[0].source_power if rule.preserve_lineage else None)
+        source_uses = (rule.source_uses if rule.source_uses is not None else
+                       xs[0].source_uses if rule.preserve_lineage else None)
+        product_sources = (rule.product_sources or
+                           tuple({id(source): source for x in xs for source in x.product_sources}.values()))
+        table = rule.table if rule.table is not None else xs[0].table if rule.preserve_table else None
+        table_base = rule.table_base if rule.table_base is not None else xs[0].table_base if rule.preserve_table else None
+        if factor != 1.0 and rule.preserve_table and rule.table_base is None and table_base is not None:
+            table_base = scaled(table_base, factor)
+        stat = Stat(y[0] if rule.rms is None else rule.rms, y[1] if rule.rho is None else rule.rho,
+                    rule.abs_mean, rule.kurt,
+                    y1[1] if rule.rho_across is None else rule.rho_across, uses,
+                    spectrum=None if probe is None else probe.forward.get((op.output.name, layer)), lineage=lineage,
+                    source_power=source_power,
+                    source_uses=source_uses,
+                    product_sources=product_sources,
+                    table=table, table_base=table_base)
         stats.append(stat)
         rules_.append(rule)
         forward.setdefault(op.output.name, []).append(stat)
@@ -1054,12 +1476,13 @@ def _loss_stat(classes: int, ms: float, batch: int, seq_len: int = 1, target_pro
         within = equicorrelated(t, 0.0)
         across = 0.0
     else:
-        within, across = deviation(uses.within), float(deviation(uses.across))
+        within, across = deviation(uses.within), deviation(across_matrix(uses))
     noise = max(energy - follow - skew, 0.0)                    # E |e_y - pi|^2 = 1 - Sum pi^2: independent across uses
     w_within = (noise * np.eye(t) + follow * within + skew * np.ones((t, t))) / energy
     w_across = (follow * across + skew) / energy
     rho = mean_offdiagonal(w_within)
-    return Stat(math.sqrt(ms), rho, 2 * (v - 1) / v ** 2 / batch, m4 / m2 ** 2, w_across, Uses(w_within, w_across))
+    return Stat(math.sqrt(ms), rho, 2 * (v - 1) / v ** 2 / batch, m4 / m2 ** 2,
+                float(np.mean(w_across)), Uses(w_within, w_across))
 
 
 def _total(parts: list[Stat]) -> Stat:
@@ -1095,9 +1518,15 @@ def _input_stat(t, sc) -> Stat:
     n = sc.ctx.numel(t.dims)
     rms, rho = enc.moments(n, None)
     if not enc.selects:
-        return Stat(rms, rho)
+        coordinates = np.tile(np.arange(n), (sc.seq_len, 1))
+        return Stat(rms, rho, lineage=(t, "gaussian", coordinates, np.ones_like(coordinates, dtype=float), None))
     if enc.from_ids and sc.token_probs is not None:
+        if len(sc.token_probs) != n:
+            raise ValueError(f"token_probs has {len(sc.token_probs)} entries for input {t.name!r} of size {n}")
         rho = across = sum(float(p) ** 2 for p in sc.token_probs)
     else:
         across = enc.identical_across(n, sc.seq_len)
-    return Stat(rms, rho, rms, 1.0, across, indicator_uses(sc.seq_len, rho, across))
+    return Stat(rms, rho, rms, 1.0, across, indicator_uses(sc.seq_len, rho, across),
+                lineage=(t, t.encoding, np.tile(np.arange(n), (sc.seq_len, 1)), np.ones((sc.seq_len, n)),
+                         np.asarray(sc.token_probs, dtype=float)
+                         if t.encoding == "one_hot" and sc.token_probs is not None else None))
