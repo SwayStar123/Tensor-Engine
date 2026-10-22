@@ -26,7 +26,6 @@ from collections import deque
 
 import torch
 
-from .claims import CONFINEMENT_NULL_SPREAD
 from .calculus import (Elementwise, MemoryClass, ManifoldPer, ManifoldStep, Optimizer, group_transform,
                        transform_rule_data, with_settings)
 from .newton_schulz import orthogonalise  # noqa: F401  (re-exported)
@@ -210,10 +209,6 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
             self.null_device = self.anchors[0][0].device
             # the first window starts at 0 when every transform's null is exact from the init, else after one memory
             self.first_start = first_window_start(check_every, [g["transform"] for g in self.param_groups if g["sphere"]])
-            # claims.CONFINEMENT_NULL_SPREAD (proved): Var|X|^2 / E^2 = 2 / D for D i.i.d. Gaussian coordinates
-            # (a lower bound when the matrices' step sizes differ). The detector uses each matrix's own spread
-            # (`confinement_null`) instead: exactly normalised, momentum-coherent steps fluctuate less
-            self.null_spread = math.sqrt(CONFINEMENT_NULL_SPREAD.value("numerator") / sum(p.numel() for p, _ in self.anchors))
         self.anytime = anytime
         if anytime:
             if not lr_free:

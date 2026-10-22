@@ -6,6 +6,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 from fractions import Fraction
+from typing import Any, Callable, Mapping
 
 from ..assumptions import Stated
 from ..exponents import Mono
@@ -49,6 +50,7 @@ class Claim:
     ``regime``: the condition under which the exponent reading describes the executed op; a
     `Stated` assumption shared with the rule and written into the scaling doc comment.
     ``facts``: named exact consequences that non-exponent rules consume.
+    ``evaluator``: optional executable reading whose exact constants come from ``constants``.
     """
     name: str
     used_by: str                                     # where the engine uses it
@@ -60,6 +62,7 @@ class Claim:
     unattained: str = ""
     regime: Stated | None = None
     facts: frozenset[str] = frozenset()
+    evaluator: Callable[..., Any] | None = None
 
     def exponent(self, **inputs: Mono) -> list[Mono]:
         """The output exponent's terms (their max is the exponent) for the given input exponents."""
@@ -80,6 +83,12 @@ class Claim:
 
     def value(self, name: str) -> Fraction:
         return dict(self.constants)[name]
+
+    def evaluate(self, **inputs: Any) -> Any:
+        """Evaluate this claim's executable reading."""
+        if self.evaluator is None:
+            raise ValueError(f"claim {self.name} has no executable reading")
+        return self.evaluator(dict(self.constants), **inputs)
 
     def theorems(self) -> list[str]:
         """Names of the Lean theorems that must prove this claim."""

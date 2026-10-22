@@ -12,12 +12,13 @@ Two groups:
   exponent inputs, so any composition of the claims (as `schedule` does) is covered.
 * `torch_optim.py` claims (`momentum_walk_*`, `polynomial_average_*`, `confinement_null_spread`). They state the
   closed forms of formulas torch_optim evaluates; they have no engine ``terms`` because torch_optim computes
-  the scalar formulas itself (it is not routed through the claims; `tests/test_claims_schedules.py` checks the
-  executed functions against the closed forms).
+  scalar formulas. Executable claim readings are routed through ``Claim.evaluate``.
 
 Lean: statements generated into `formal/TensorEngine/Generated/Schedules.lean`; proofs in
 `formal/TensorEngine/Proofs/Schedules.lean`."""
 from __future__ import annotations
+
+import numpy as np
 
 from .core import F, Claim, PROBABILITY, claim_exports
 
@@ -440,83 +441,78 @@ POLYNOMIAL_AVERAGE_POWER_LAW = Claim(
 """,
 )
 
+def _wishart_relative_variance(constants, *, a: np.ndarray, derivative: np.ndarray,
+                               numel: int, mean: float) -> float:
+    """Relative first-order Wishart variance ``2 tr(M A M A) / (n mean²)``."""
+    a = np.asarray(a, dtype=float)
+    derivative = np.asarray(derivative, dtype=float)
+    if a.ndim != 2 or a.shape[0] != a.shape[1]:
+        raise ValueError(f"confinement_null_spread population Gram matrix must be square, got {a.shape}")
+    if derivative.shape != a.shape:
+        raise ValueError(
+            f"confinement_null_spread derivative shape {derivative.shape} does not match Gram shape {a.shape}"
+        )
+    if not np.allclose(a, a.T):
+        raise ValueError("confinement_null_spread population Gram matrix must be symmetric")
+    if not np.allclose(derivative, derivative.T):
+        raise ValueError("confinement_null_spread derivative must be symmetric")
+    if numel <= 0:
+        raise ValueError(f"confinement_null_spread needs positive matrix size, got {numel}")
+    if not np.isfinite(mean) or mean == 0:
+        raise ValueError(f"confinement_null_spread needs finite nonzero mean, got {mean}")
+    ma = derivative @ a
+    factor = float(constants["covariance_factor"])
+    return factor * float(np.sum(ma * ma.T)) / (numel * mean ** 2)
+
+
 CONFINEMENT_NULL_SPREAD = Claim(
     name="confinement_null_spread",
-    used_by=("torch_optim.EngineOptimizer null_spread = sqrt(2 / D): relative spread of |displacement|^2 of "
-             "a pure-noise walk (not routed: torch_optim must not change; checked in "
-             "tests/test_claims_schedules.py)"),
-    statement=("Model: the D coordinates of a pure-noise displacement are independent, X_i ~ N(0, v_i) "
-               "(gaussianReal). Exactly: E|X|^2 = sum v_i and Var(|X|^2) = 2 sum v_i^2 (uses E[Z^4] = 3 v^2). "
-               "With equal variances (v_i = w > 0, D >= 1 coordinates): Var(|X|^2) / E[|X|^2]^2 = 2 / D, so "
-               "the relative standard deviation is sqrt(2 / D) (torch_optim's null_spread, used as a "
-               "3-sigma threshold). With unequal variances the ratio is 2 sum v^2 / (sum v)^2 >= 2 / D "
-               "(Cauchy-Schwarz): sqrt(2 / D) is then a LOWER bound on the null spread (the engine's "
-               "sphere matrices have different step sizes `ratio * eta`). The Gaussian model is an "
-               "approximation: sphere / angle constraints and temporal correlation of the walk are ignored "
-               "(temporal correlation only changes the variances v_i: a momentum-filtered Gaussian walk still has "
-               "a Gaussian displacement). "
-               "Round 3, tails under the same model (the detector's false-trigger and miss probabilities): (a) "
-               "lower tail (Laurent-Massart: Chernoff with the exact Gaussian Laplace transform E exp(-lam X^2) = "
-               "1/sqrt(1 + 2 lam v) and log(1 + u) >= u - u^2/2; Lean `Sched3.gauss_sq_lower_tail`): for t >= 0, "
-               "P(|X|^2 <= sum v - t) <= exp(-t^2 / (4 sum v^2)) (a moment-only version with 6 in place of 4, "
-               "`Sched3.lower_tail_nonneg`, holds for any independent nonnegative terms with E Y^2 <= 3 (E Y)^2); "
-               "(b) the detector's threshold sum v (1 - 3 sqrt(2/D)) (torch_optim: moved < noise (1 - 3 null_spread)) "
-               "is crossed under the null with probability <= exp(-(9/2) (sum v)^2 / (D sum v^2)) = "
-               "exp(-4.5 D_eff / D), D_eff = (sum v)^2 / sum v^2 <= D the participation ratio; (c) equal variances: "
-               "<= e^-4.5 ~ 0.011 per check (the CLT value for large D is Phi(-3) ~ 0.00135; Chebyshev-Cantelli would "
-               "give only 0.1); (d) upper tail (Chebyshev): P(|X|^2 >= sum v + delta) <= 2 sum v^2 / delta^2, so a "
-               "confined walk whose mean is delta below the threshold is missed with probability <= 2 sum v'^2 / "
-               "delta^2. Reading for the protocol 'detectors must be shown able to fire at different times': under "
-               "the pure-noise null the false-trigger probability is bounded per check by a constant (e^{-4.5 D_eff/D}) "
-               "independent of t, so by K checks it is <= K e^{-4.5 D_eff/D} (union bound; the checks' windows "
-               "overlap, which the union bound allows); firing at the first check in every run is therefore NOT "
-               "explained by null fluctuations, but by the mean of `moved` being below the reference: genuine "
-               "confinement or a reference `noise` biased high. These bounds assume the reference equals the null "
-               "mean exactly; its systematic error must be small against the margin 3 sqrt(2/D) (about 1% at D = "
-               "1.8e5; the code's own estimate of the geodesic correction's residual is <~1-3%, and "
-               "`sphere_walk_cosine`'s proved second-order error is larger), so at realistic D the statistical "
-               "guarantee is dominated by calibration bias: the formal result alone cannot show the detector "
-               "fires at different times; that needs runs where the crossing time moves with the problem. "
-               "The executed statistic: torch_optim sums UNNORMALISED whole-matrix angles^2 over the sphere "
-               "matrices m (moved = sum_m theta_m^2 against noise = sum_m Theta_m^2, Theta_m the curvature-corrected "
-               "null angle of matrix m with D_m entries), so in this model each matrix's coordinates have variance "
-               "Theta_m^2 / D_m and D_eff = (sum_m Theta_m^2)^2 / sum_m (Theta_m^4 / D_m) <= D = sum_m D_m, with "
-               "equality iff Theta_m^2 is proportional to D_m. Unequal matrix sizes make D_eff < D even when every "
-               "ratio is 1 (HyperP: D_eff / D ~ 0.82-0.86), so torch_optim's sqrt(2/D) understates the model's "
-               "spread sqrt(2/D_eff). MEASURED on the shipped path (review simulation: pure-noise gradients, "
-               "EngineOptimizer lr_free + anytime, HyperP width 1, D = 115200, 342 checks, 3 seeds): moved/noise "
-               "mean 0.9957 +- 0.0004 (a -0.44% calibration bias of the reference), null sd 0.0034, BELOW both "
-               "sqrt(2/D) = 0.0042 and sqrt(2/D_eff) = 0.0046 (orthogonalised steps fluctuate less than i.i.d. "
-               "Gaussians: the Gaussian i.i.d. model OVERSTATES the executed walk's spread), and a false-trigger rate "
-               "0.9% per check instead of the intended 0.135%. So the operative cause of excess triggers is the "
-               "calibration bias (0.44% against a margin 3 x 0.0042 = 1.25%), not the spread; this Gaussian model "
-               "is conservative for the spread, not for the bias. tests/test_claims_schedules.py checks D_eff from "
-               "the shipped optimizer's anchors and the moved/noise ratios on a small model."),
+    used_by=("walk.sphere_walk_null and torch_optim.EngineOptimizer.confinement_statistic: per-matrix first-order "
+             "relative variance under the normalised-Gaussian-step (Wishart) model"),
+    statement=("For a matrix with n entries, model the sample Gram matrix A+dA of the initial point and its "
+               "normalised steps by Cov(dA_ij,dA_kl) = (A_ik A_jl + A_il A_jk) / n. For the squared-angle "
+               "statistic h with symmetric derivative M = dh/dA, first-order propagation gives "
+               "Var(h)/h^2 = 2 tr(M A M A)/(n h^2). Shape and step kind determine A, M, and h through the "
+               "executed walk. `confinement_null_spread` evaluates this per-matrix variance and the detector "
+               "combines independent matrices by inverse-variance weighting. This Wishart covariance is exact "
+               "to first order for linear normalised-Gaussian directions and an approximation for nonlinear "
+               "directions such as sign and orthogonalised steps. Lean propagates the contracted covariance as a "
+               "hypothesis; deriving it from the componentwise Wishart covariance remains open. Lean also proves "
+               "the diagonal Gaussian special case and its concentration consequences: for independent X_i ~ N(0, v_i), "
+               "E sum X_i^2 = sum v_i and Var(sum X_i^2) = 2 sum v_i^2."),
     terms=(),
-    constants=(("numerator", F(2)),),
-    lean_identity=PROBABILITY + """
+    constants=(("covariance_factor", F(2)),),
+    evaluator=_wishart_relative_variance,
+    lean_identity="""
+(∀ (d n : ℕ) (h : ℝ) (A M : Matrix (Fin d) (Fin d) ℝ)
+    (cov : Matrix (Fin d) (Fin d) ℝ → Matrix (Fin d) (Fin d) ℝ → ℝ),
+  A.transpose = A → M.transpose = M → (n : ℝ) ≠ 0 → h ≠ 0 →
+  (∀ B, B.transpose = B → cov B B = 2 * Matrix.trace (B * A * B * A) / n) →
+  cov M M / h ^ 2 =
+    {k_covariance_factor} * Matrix.trace (M * A * M * A) / ((n : ℝ) * h ^ 2)) ∧
+""" + PROBABILITY + """
   (D : ℕ) (v : Fin D → NNReal) (X : Fin D → Ω → ℝ),
   (∀ i, HasLaw (X i) (gaussianReal 0 (v i))) →
   iIndepFun X →
   (∫ ω, ∑ i, (X i ω) ^ 2 = ∑ i, (v i : ℝ)) ∧
-  (∫ ω, (∑ i, (X i ω) ^ 2 - ∑ i, (v i : ℝ)) ^ 2 = {k_numerator} * ∑ i, (v i : ℝ) ^ 2) ∧
+  (∫ ω, (∑ i, (X i ω) ^ 2 - ∑ i, (v i : ℝ)) ^ 2 = {k_covariance_factor} * ∑ i, (v i : ℝ) ^ 2) ∧
   ((∑ i, (v i : ℝ)) ≠ 0 →
     (D : ℝ) ≠ 0 →
-    {k_numerator} / D ≤ (∫ ω, (∑ i, (X i ω) ^ 2 - ∑ i, (v i : ℝ)) ^ 2) / (∑ i, (v i : ℝ)) ^ 2) ∧
+    {k_covariance_factor} / D ≤ (∫ ω, (∑ i, (X i ω) ^ 2 - ∑ i, (v i : ℝ)) ^ 2) / (∑ i, (v i : ℝ)) ^ 2) ∧
   (∀ w : NNReal, w ≠ 0 → (∀ i, v i = w) → D ≠ 0 →
-    (∫ ω, (∑ i, (X i ω) ^ 2 - ∑ i, (v i : ℝ)) ^ 2) / (∑ i, (v i : ℝ)) ^ 2 = {k_numerator} / D) ∧
+    (∫ ω, (∑ i, (X i ω) ^ 2 - ∑ i, (v i : ℝ)) ^ 2) / (∑ i, (v i : ℝ)) ^ 2 = {k_covariance_factor} / D) ∧
   (0 < ∑ i, (v i : ℝ) ^ 2 → ∀ t : ℝ, 0 ≤ t →
     (volume : Measure Ω).real {ω | ∑ i, (X i ω) ^ 2 ≤ ∑ i, (v i : ℝ) - t}
-      ≤ Real.exp (-(t ^ 2) / (4 * ∑ i, (v i : ℝ) ^ 2))) ∧
+      ≤ Real.exp (-(t ^ 2) / ({k_covariance_factor} ^ 2 * ∑ i, (v i : ℝ) ^ 2))) ∧
   (0 < ∑ i, (v i : ℝ) ^ 2 → D ≠ 0 →
-    (volume : Measure Ω).real {ω | ∑ i, (X i ω) ^ 2 ≤ (∑ i, (v i : ℝ)) * (1 - 3 * Real.sqrt ({k_numerator} / D))}
-      ≤ Real.exp (-(9 * (∑ i, (v i : ℝ)) ^ 2 / (2 * D * ∑ i, (v i : ℝ) ^ 2)))) ∧
+    (volume : Measure Ω).real {ω | ∑ i, (X i ω) ^ 2 ≤ (∑ i, (v i : ℝ)) * (1 - 3 * Real.sqrt ({k_covariance_factor} / D))}
+      ≤ Real.exp (-(9 * (∑ i, (v i : ℝ)) ^ 2 / ({k_covariance_factor} * D * ∑ i, (v i : ℝ) ^ 2)))) ∧
   (∀ w : NNReal, w ≠ 0 → (∀ i, v i = w) → D ≠ 0 →
-    (volume : Measure Ω).real {ω | ∑ i, (X i ω) ^ 2 ≤ (∑ i, (v i : ℝ)) * (1 - 3 * Real.sqrt ({k_numerator} / D))}
-      ≤ Real.exp (-(9 / 2))) ∧
+    (volume : Measure Ω).real {ω | ∑ i, (X i ω) ^ 2 ≤ (∑ i, (v i : ℝ)) * (1 - 3 * Real.sqrt ({k_covariance_factor} / D))}
+      ≤ Real.exp (-(9 / {k_covariance_factor}))) ∧
   (∀ δ : ℝ, 0 < δ →
     (volume : Measure Ω).real {ω | ∑ i, (v i : ℝ) + δ ≤ ∑ i, (X i ω) ^ 2}
-      ≤ {k_numerator} * ∑ i, (v i : ℝ) ^ 2 / δ ^ 2)
+      ≤ {k_covariance_factor} * ∑ i, (v i : ℝ) ^ 2 / δ ^ 2)
 """,
 )
 
