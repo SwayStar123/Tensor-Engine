@@ -61,20 +61,6 @@ theorem y_sq_le (N : ℝ) (ω : Om N) (i) : ((net N ω).y i) ^ 2 ≤ (nn N : ℝ
   le_trans (Finset.single_le_sum (f := fun i => ((net N ω).y i) ^ 2) (fun j _ => sq_nonneg _) (Finset.mem_univ i))
     (y_sumsq_le N ω)
 
-/-- On the operator-norm event of the embedding the embedding output has squared norm at most 64 (V + d_model). -/
-theorem h_sumsq_le (N : ℝ) (ω : Om N) (hω : ω ∈ Trained.GaussEv Ze N) (s : Fin (T N)) :
-    ∑ i, ((net N ω).h s i) ^ 2 ≤ 64 * ((V N : ℝ) + nn N) := by
-  have h := hω (fun j => if j = (⟨s.1, s.2⟩ : Fin (V N)) then (1 : ℝ) else 0)
-  have e1 : ∀ i, (∑ j, Ze N i j ω * (if j = (⟨s.1, s.2⟩ : Fin (V N)) then (1 : ℝ) else 0)) = Ze N i ⟨s.1, s.2⟩ ω := by
-    intro i; simp
-  have e2 : ∑ j : Fin (V N), (if j = (⟨s.1, s.2⟩ : Fin (V N)) then (1 : ℝ) else 0) ^ 2 = 1 := by
-    simp [Finset.sum_ite_eq']
-  simp only [e1, e2, mul_one] at h
-  simp only [h_eq]
-  linarith
-
-/-! ### the attention rows -/
-
 theorem P_nonneg (N : ℝ) (ω : Om N) (hd : Fin (H N)) (s : Fin (T N)) : 0 ≤ (net N ω).P hd s :=
   csr_nonneg _ _ s
 
@@ -101,22 +87,5 @@ theorem v_sumsq_le (N : ℝ) (hN : 0 < N) (ω : Om N) (hω : ω ∈ Trained.Gaus
   calc N⁻¹ * ∑ i, (∑ j, Zv N i j ω * (net N ω).xh s j) ^ 2 ≤ N⁻¹ * (64 * ((nn N : ℝ) + nn N) * nn N) :=
         mul_le_mul_of_nonneg_left h64 (inv_nonneg.2 hN.le)
     _ = 128 * (nn N : ℝ) ^ 2 / N := by field_simp; ring
-
-/-- On the operator-norm event of W_v the attention output has squared norm at most 256 d_model² / N. -/
-theorem Z_sumsq_le (N : ℝ) (hN : 0 < N) (ω : Om N) (hω : ω ∈ Trained.GaussEv Zv N) :
-    ∑ i, ((net N ω).Z i) ^ 2 ≤ 128 * (T N : ℝ) * (nn N : ℝ) ^ 2 / N := by
-  have h := sum_sq_jensen_head (H := H N) (D := D N) (T := T N) (fun hd s => (net N ω).P hd s)
-    (fun s => (net N ω).v s) 1 (fun hd s => P_nonneg N ω hd s) (fun hd => P_sum N ω hd)
-    (fun hd s => P_le_one N ω hd s)
-  have e : ∑ i, ((net N ω).Z i) ^ 2 = ∑ i, (∑ s, (net N ω).P (headOf i) s * (net N ω).v s i) ^ 2 := rfl
-  rw [e]
-  refine h.trans ?_
-  rw [one_mul, Finset.sum_comm]
-  have : ∀ s, ∑ i, ((net N ω).v s i) ^ 2 ≤ 128 * (nn N : ℝ) ^ 2 / N := fun s => v_sumsq_le N hN ω hω s
-  calc ∑ i, ∑ s, ((net N ω).v s i) ^ 2 = ∑ s, ∑ i, ((net N ω).v s i) ^ 2 := Finset.sum_comm
-    _ ≤ ∑ _s : Fin (T N), 128 * (nn N : ℝ) ^ 2 / N := Finset.sum_le_sum fun s _ => this s
-    _ = 128 * (T N : ℝ) * (nn N : ℝ) ^ 2 / N := by
-        simp only [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul]
-        ring
 
 end TensorEngine.Rules.TrainedAttn.Gw
