@@ -548,9 +548,12 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     graph equal the model?) and the application (do `init_` / `param_groups` / `apply_multipliers` realise the rules
     on the user's module?). `validate.conformance` measures the engine's own `GraphModel`, not the user's module, and
     the coordinate checks on traced models are scripts (`experiments/coord_check_frontend.py`), not library code.
-    1. **Graph equals model.** The default trace-time differential check is done (P0.10.1; `docs/done.md`). Open:
-       exact feature slices and indexed parameter views. Unsupported physical
-       operations reject regardless of `check`; supported exponent-only channel operations require `check=False` until executable.
+    1. **Graph equals model.** The default trace-time differential check, ordinary feature slices, indexed parameter
+       views, and axis-preserving parameter layouts are supported. Open: structural lineage through parameter
+       reshapes/flattening that merge or split non-singleton axes; these views currently reject at matrix use. Also
+       open: HDiT's sliced-feature physical reshape, frontier
+       hyper-connection gradients, and stateful buffer mutation remain non-executable. Unsupported physical
+       operations must reject regardless of `check`; these supported cases still require documented `check=False`.
        Derive covariance constants for correlated permutations and table multipliers.
        Remove opt-outs after exact execution is supported.
        Batch-position L2 is explicitly rejected; support requires batch/position reduction-size rules in the IR.
