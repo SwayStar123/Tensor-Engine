@@ -48,6 +48,10 @@ def test_moe_replica_runs_and_traces_along_each_axis(model):
     t = traced(model)
     assert set(t.bases) == {"width", "experts", "granularity"} and set(t.stacks.values()) == {"depth"}
     assert {op.kind for op in t.graph.ops} >= {"route", "grouped"}
+    if model == "deepseek_v4":
+        routes = [op for op in t.graph.ops if op.kind == "route"]
+        assert all(op.attrs.get("selection") == "hash" for op in routes)
+        assert all(op.attrs["state_buffer"].endswith("configuration.table") for op in routes)
 
 
 def test_the_delta_rule_only_replica_runs_and_traces():

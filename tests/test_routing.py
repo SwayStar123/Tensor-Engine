@@ -497,25 +497,90 @@ def test_routing_module_updates_balance_only_in_training_mode():
     assert torch.equal(router.configuration.bias, torch.tensor([-0.25, 0.25, 0.25]))
 
 
-@pytest.mark.parametrize("configuration, token_ids", [
-    (HashRouting([[0], [1], [2], [3]]), torch.arange(2)),
-    (AuxFreeBias(4, step=0.25), None),
-    (QuantileBalancing(4), None),
-], ids=["hash", "aux-free", "quantile"])
-def test_frontend_rejects_routing_configurations_it_cannot_lower(configuration, token_ids):
-    from tensor_engine.frontend import FrontendError, trace
+@pytest.mark.parametrize("kind", ["hash", "aux-free", "quantile"])
+def test_frontend_lowers_configured_routing_at_two_widths_and_expert_counts(kind):
+    from tensor_engine.frontend import trace
 
-    def build(width):
-        module = RoutingModule(copy.deepcopy(configuration), 1, token_ids)
+    def build(width, experts):
+        if kind == "hash":
+            configuration = HashRouting(torch.arange(experts)[:, None])
+            token_ids = torch.tensor([0, 1])
+        elif kind == "aux-free":
+            configuration = AuxFreeBias(experts, step=0.25)
+            configuration.bias.copy_(torch.linspace(1, -1, experts))
+            token_ids = None
+        else:
+            configuration = QuantileBalancing(experts)
+            configuration.bias.copy_(torch.linspace(1, -1, experts))
+            token_ids = None
+        module = RoutingModule(configuration, 1, token_ids)
         module.width = width
         return module.eval()
 
     def example(module):
-        scores = torch.arange(1, 9, dtype=torch.float32).reshape(2, 4)
-        values = torch.arange(8 * module.width, dtype=torch.float32).reshape(2, 4, module.width)
+        experts = module.configuration.experts if kind == "hash" else module.configuration.bias.numel()
+        scores = torch.arange(1, 2 * experts + 1, dtype=torch.float32).reshape(2, experts)
+        values = torch.arange(2 * experts * module.width, dtype=torch.float32).reshape(2, experts, module.width)
         return scores, values
 
-    with pytest.raises(FrontendError, match=rf"route.*{type(configuration).__name__} cannot be lowered exactly"):
+    traced = trace(build, example, None, {"scores": "BF", "values": "BFF"},
+                   axes={"width": (2, 4), "experts": (3, 5)})
+    route_op = next(op for op in traced.graph.ops if op.kind == "route")
+    assert route_op.attrs["selection"] == kind.replace("-", "_")
+    assert route_op.attrs["state_buffer"] == "configuration." + ("table" if kind == "hash" else "bias")
+
+
+def test_graph_check_rejects_a_configured_route_that_ignores_its_bias(monkeypatch):
+    from tensor_engine.frontend import FrontendError, trace
+    from tensor_engine.primitives.route import Route
+
+    original = Route.run
+
+    def wrong(self, op, xs, weight, ctx):
+        selection = op.attrs.pop("selection", None)
+        try:
+            return original(self, op, xs, weight, ctx)
+        finally:
+            if selection is not None:
+                op.attrs["selection"] = selection
+
+    monkeypatch.setattr(Route, "run", wrong)
+
+    def build(width):
+        configuration = AuxFreeBias(3, step=0.25)
+        configuration.bias.copy_(torch.tensor([10.0, 0.0, 0.0]))
+        module = RoutingModule(configuration, 1).eval()
+        module.width = width
+        return module
+
+    def example(module):
+        scores = torch.tensor([[1.0, 2.0, 3.0]])
+        values = torch.arange(3 * module.width, dtype=torch.float32).reshape(1, 3, module.width)
+        return scores, values
+
+    with pytest.raises(FrontendError, match="graph check output differs"):
+        trace(build, example, (2, 4), {"scores": "BF", "values": "BFF"})
+
+
+def test_frontend_rejects_an_unknown_routing_configuration_by_name():
+    from tensor_engine.frontend import FrontendError, trace
+
+    class Unsupported(torch.nn.Module):
+        def selection(self, scores, k, token_ids):
+            return scores.topk(k, dim=-1).indices
+
+        def observe(self, index, scores, k):
+            return None
+
+    def build(width):
+        module = RoutingModule(Unsupported(), 1)
+        module.width = width
+        return module.eval()
+
+    def example(module):
+        return torch.ones(2, 3), torch.ones(2, 3, module.width)
+
+    with pytest.raises(FrontendError, match="route configuration Unsupported cannot be lowered exactly"):
         trace(build, example, (2, 4), {"scores": "BF", "values": "BFF"})
 
 

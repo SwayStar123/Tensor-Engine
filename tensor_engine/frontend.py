@@ -1203,15 +1203,23 @@ def _block_graph(module: nn.Module) -> tuple:
 
     result = []
     parameters = dict(gm.named_parameters(remove_duplicate=False))
+    buffers = dict(gm.named_buffers(remove_duplicate=False))
     owners = {}
     bindings = {name: owners.setdefault((parameter.device, parameter.data_ptr()), name) for name, parameter in parameters.items()}
+
+    def attribute(target):
+        value = gm
+        for part in target.split("."):
+            value = getattr(value, part)
+        return ("module", type(value)) if isinstance(value, nn.Module) else encode(value)
+
     for node in gm.graph.nodes:
         target = node.target
         if node.op == "get_attr":
             target = ("parameter", target, bindings[target], tuple(parameters[target].shape), parameters[target].stride(),
                       str(parameters[target].dtype),
-                      parameters[target].requires_grad) if target in parameters else encode(
-                gm.get_buffer(target))
+                      parameters[target].requires_grad) if target in parameters else \
+                encode(buffers[target]) if target in buffers else attribute(target)
         elif node.op == "call_module":
             child = gm.get_submodule(target)
             buffers = tuple((name, tuple(value.shape), str(value.dtype))
@@ -1241,6 +1249,25 @@ class _Builder:
         self.traced = Traced(self.g, {a: v[0] for a, v in axes.items()}, stacks=dict(stacks))
         self.modules = [dict(m.named_modules()) for m in models]
         self.params = [dict(m.named_parameters(remove_duplicate=False)) for m in models]
+        self.buffers = [dict(m.named_buffers(remove_duplicate=False)) for m in models]
+
+    def buffer_name(self, values, what: str) -> str:
+        """The common engine name of one registered buffer in every traced build."""
+        names = []
+        for value, buffers in zip(values, self.buffers):
+            matches = [name for name, buffer in buffers.items() if buffer is value]
+            if len(matches) != 1:
+                raise FrontendError(f"{what}: routing state must be a uniquely registered module buffer")
+            name = original_parameter_name(matches[0])
+            for prefix in self.stacks:
+                match = re.match(rf"^{re.escape(prefix)}\.([^.]+)\.(.*)$", name)
+                if match and _indexed_part(match.group(1)) is not None:
+                    first = next(iter(self.modules[0][prefix]._modules))
+                    name = f"{prefix}.{first}.{match.group(2)}"
+            names.append(name)
+        if len(set(names)) != 1:
+            raise FrontendError(f"{what}: routing state maps to different buffers across builds: {names}")
+        return names[0]
 
     @property
     def result(self) -> Traced:
