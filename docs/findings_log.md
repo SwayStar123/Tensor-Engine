@@ -8,6 +8,11 @@ The full dated entries, newest first; kept verbatim. The summary of current beli
 The general pullback still enumerates Taylor combinations and is therefore supported only through degree eight. It
 rejects finer exponent spacing before derivative work; polynomial-cost Taylor-mode propagation remains open.
 
+## 2026-10-22 — QK-Clip decomposes paired contracted concatenations
+
+QK-Clip decomposes only paired concatenations on the contracted feature axis; malformed or conflicting decompositions
+reject, and identical parameter actions coalesce.
+
 ## 2026-10-22 — Same-estimator calibration leaves the Muon router contrast unresolved
 
 The calibration uses 512 independent ensembles per measurement: one shuffled numerator divided by an
@@ -4038,6 +4043,7 @@ each with a test:
 - `validate.measure` draws every graph input from its encoding and the targets from the loss input
   (`positions=` for a growing sequence), so dense-input graphs can be measured; the existing callers draw
   the same random numbers as before.
+
 ## 2026-10-02 — SOAP's rank-one conformance failure is floating-point noise above a too-small damping
 
 The SOAP conformance failure (refactor entry below: every per-step change ~ width^1.5-2.1 at batch 1 x 1 position)
