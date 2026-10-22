@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from .. import provenance, rules
 from ..assumptions import DEPTH_COHERENCE, Stated
-from ..capture import join_scaled
+from ..capture import join_scaled, leading_indices
 from ..claims import DEPTHMIX_UNIFORM_WEIGHTS
 from ..exponents import ONE, mono_max
 from ..graph import Graph, Tensor
@@ -24,6 +24,7 @@ from .depth_stack import DepthStack, _count_key, stack_start
 
 class DepthPush(Primitive):
     kind = "depth_push"
+    affine = True
     first_step_excluded = (
         "writes an entry of the depth stack, an axis the first-step `Stat` does not carry (see depth_stack)")
     stream_role = "update"
@@ -50,8 +51,14 @@ class DepthPush(Primitive):
     def capture_law(self, op, laws, scales):
         return join_scaled(laws, [scales[t.name] for t in op.inputs])
 
+    def capture_inputs(self, op, laws, scales):
+        return leading_indices([scales[t.name] for t in op.inputs])
+
     def capture_write_scale(self, op, scales):
         return scales[op.inputs[1].name]
+
+    def capture_write_inputs(self, op, laws, scales):
+        return self.capture_inputs(op, laws, scales)
 
     # ----- theory ----------------------------------------------------------------------------------------------------
     def forward(self, op, xs, p, ctx):

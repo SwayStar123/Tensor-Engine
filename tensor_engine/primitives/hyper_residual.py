@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from .. import provenance, rules
 from ..assumptions import DEPTH_COHERENCE, Coherence, GradientScale, Stated
-from ..capture import factor_scale, join_scaled
+from ..capture import factor_scale, join_scaled, leading_indices
 from ..claims import (COEFFICIENT_GRADIENT, COLUMN_SUBSTOCHASTIC_TRANSPORT, FIXED_SUM_ANNIHILATION,
                       HYPER_DEPTH_BOUND, HYPER_STREAM_DEVIATION, WEIGHTED_SUM_COHERENT, WEIGHTED_SUM_ORTHOGONAL)
 from ..exponents import ONE, Mono, mono_max
@@ -117,6 +117,13 @@ class HyperResidual(Primitive):
 
     def capture_write_scale(self, op, scales):
         return factor_scale(scales, op) + scales[op.inputs[2].name] + scales[op.inputs[3].name]
+
+    def capture_inputs(self, op, laws, scales):
+        exponents = [scales[op.inputs[0].name], self.capture_write_scale(op, scales)]
+        return tuple((0, 3)[i] for i in leading_indices(exponents))
+
+    def capture_write_inputs(self, op, laws, scales):
+        return (3,)
 
     # ----- theory --------------------------------------------------------------------------------------------------
     def forward(self, op, xs, p, ctx):
