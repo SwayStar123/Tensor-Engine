@@ -36,8 +36,8 @@ from enum import StrEnum
 from fractions import Fraction
 from typing import TYPE_CHECKING, Callable
 
-from .assumptions import (ADAM_EPS_ABOVE_NOISE, CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, Choice, Stated,
-                          Structure)
+from .assumptions import (ADAM_EPS_ABOVE_NOISE, CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE,
+                          MUON_NS_BULK_APPROXIMATION, Choice, Stated, Structure)
 from .claims import (ADAM_DAMPING, ADAM_STEP_BOUND, FLAT_SINGULAR_VALUE, GRAFT_NORM, GRAM_EIGENVALUE,
                      KRONECKER_DAMPING, KRONECKER_RANK_ONE, KRONECKER_SINGULAR_MAP, ORTHOGONAL_DAMPING,
                      ORTHOGONAL_FULL_RANK_RMS, RANK_ONE_FROBENIUS, ROTATED_DAMPING, SGD_MOMENTUM, SIGN_STEP,
@@ -688,7 +688,7 @@ class Orthogonal(Transform):
     @property
     def assumes(self):
         common = (ORTHOGONAL_SATURATED_BRANCH, ORTHOGONAL_INPUT_CAPTURE)
-        return common if self.rank == "one" else (FLAT_SPECTRUM, *common)
+        return common if self.rank == "one" else (FLAT_SPECTRUM, MUON_NS_BULK_APPROXIMATION, *common)
 
     @classmethod
     def variants(cls):

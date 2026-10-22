@@ -142,8 +142,8 @@ class FiniteRank:
         return self.exp + self.d.lead + self.x.lead, ms ** 0.5
 
 
-REACH = 1e6        # a width ratio no run reaches: a regime that starts beyond it is not the one a run sees
-UNREACHED: list[float] = []     # crossover ratios of damping regimes beyond REACH, neglected (`take_unreached`)
+REACH = 1e6        # crossover ratios beyond this are reported, but never change the asymptotic rule
+UNREACHED: list[float] = []
 
 
 def newton_schulz_core(k: torch.Tensor, a: torch.Tensor, b: torch.Tensor, eps: float = 0.0) -> torch.Tensor:
@@ -171,12 +171,13 @@ def muon_core(d: torch.Tensor, x: torch.Tensor, e_d: Fraction, e_x: Fraction, co
         core = torch.diag(coefs)
         norm = torch.trace(core.T @ a @ core @ b).clamp_min(0).sqrt().item()       # the gradient norm's coefficient
         crossover = (norm / eps.coef) ** (1 / float(eps.exp - e_norm)) if norm > 0 else 0.0
-        if crossover > REACH:      # the damping wins only beyond any reachable width (`adam_direction`): undamped
+        if crossover > REACH:
             UNREACHED.append(crossover)
-            eps = None
     if eps is not None and eps.exp >= e_norm:
         if eps.exp > e_norm:
-            raise NotImplementedError("Muon damping dominates the gradient norm")
+            # Newton--Schulz is linear at zero.  As with AdamRunning's damping series, a
+            # distant finite crossover cannot alter the asymptotic width order.
+            return NEWTON_SCHULZ[0] ** NEWTON_SCHULZ_STEPS * torch.diag(coefs) / eps.coef, -eps.exp
         eps_c = eps.coef
     k = newton_schulz_core(torch.diag(coefs), a, b, eps_c)
     return k, -e_norm
@@ -185,7 +186,7 @@ def muon_core(d: torch.Tensor, x: torch.Tensor, e_d: Fraction, e_x: Fraction, co
 # ----- entrywise updates (Adam) --------------------------------------------------------------------
 
 def take_unreached() -> list[float]:
-    """Impractical crossover ratios since the last call (Muon damping is neglected; norm radial terms are retained)."""
+    """Impractical crossover ratios since the last call; their asymptotic terms are retained."""
     out = list(UNREACHED)
     UNREACHED.clear()
     return out

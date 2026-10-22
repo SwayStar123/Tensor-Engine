@@ -142,6 +142,13 @@ class Stated:
     statement: str
 
 
+MUON_NS_BULK_APPROXIMATION = Stated(
+    "muon Newton-Schulz bulk approximation",
+    "At a fixed positive aspect ratio, the Marchenko-Pastur singular-value mass below Newton-Schulz's fixed "
+    "normalised lifting threshold tends to a constant. Muon's saturated-rank rule drops this O(1) fraction; it "
+    "does not change a width exponent.")
+
+
 def attained_divisors(names) -> Stated:
     """The forward scales a rule divides by (reads negatively) that rest on an unattained claim (`solve._build`)."""
     return Stated("attained divisors",

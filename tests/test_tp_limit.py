@@ -15,7 +15,7 @@ from tensor_engine.tp.finite import finite_trace, rms
 from tensor_engine.tp.gaussian import GaussianMatrix
 from tensor_engine.tp.program import LimitModel
 from tensor_engine.tp.series import Scalar
-from tensor_engine.tp.updates import adam_direction, newton_schulz_core
+from tensor_engine.tp.updates import adam_direction, muon_core, newton_schulz_core, take_unreached
 
 from tensor_engine.model_zoo.models import deep_transformer, mlp
 from .tp_models import attention_graph, executor_features, mlp_zero_readout, unit
@@ -171,6 +171,16 @@ def test_muon_core_is_newton_schulz_on_the_span():
     assert (full - core).norm() / full.norm() < 5e-3
 
 
+def test_muon_core_keeps_eps_dominated_limit_with_a_distant_crossover():
+    """A tiny damping coefficient delays, but cannot discard, Muon's asymptotic linear branch."""
+    d = x = torch.eye(2, dtype=torch.float64)
+    core, exponent = muon_core(d, x, Fraction(-1), Fraction(0), torch.ones(2, dtype=torch.float64),
+                               1.0, 1.0, 0, 0, Scalar(1e-12))
+    assert exponent == 0
+    assert torch.equal(core, torch.eye(2, dtype=torch.float64) * (3.4445 ** 5 / 1e-12))
+    assert take_unreached() == pytest.approx([math.sqrt(2) * 1e12])
+
+
 @pytest.mark.parametrize("opt, lr", [(SGD, 0.5), (ADAM, 0.02)], ids=["sgd", "adam"])
 def test_finite_width_converges_to_the_limit(opt, lr):
     """Feature and logit changes after 2 steps at width ratio 64 are within a few % of the limit."""
@@ -306,6 +316,16 @@ def test_muon_rank_one_regime_matches_the_limit():
     assert _bad(_verdicts(mlp(depth=2), Chain(Orthogonal(rank=Mono()), "muon"), MLP_BASE)) == []
     bad = _bad(_verdicts(mlp(depth=2), MUON, MLP_BASE))
     assert {(r.quantity, r.name, r.engine, r.tp) for r in bad} == {("update", "W_h1", Fraction(-1, 2), Fraction(-1))}
+
+    tokens, targets = _tf_data()
+    graph = attention_graph(scale_heads=False)
+    one = Chain(Orthogonal(rank=Mono()), "muon_rank_one")
+    rank_one_bad = _bad(_verdicts(graph, one, TF_BASE, {"stream": 2}, tokens, targets, steps=1))
+    checked = {"W_v", "W_o", "W_up", "W_down"}
+    assert not [r for r in rank_one_bad if r.quantity == "update" and r.name in checked]
+    flat_bad = _bad(_verdicts(graph, MUON, TF_BASE, {"stream": 2}, tokens, targets, steps=1))
+    assert {(r.name, r.engine, r.tp) for r in flat_bad if r.quantity == "update" and r.name in checked} == {
+        (name, Fraction(-1, 2), Fraction(-1)) for name in checked}
 
 
 def test_standard_parameterization_blows_up():

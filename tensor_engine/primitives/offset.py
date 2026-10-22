@@ -100,6 +100,9 @@ class Offset(Primitive):
         import torch
         from ..tp.series import Series
         from ..tp.tape import Node
+        if "table" in op.attrs and "table_value" not in op.attrs:
+            raise NotImplementedError(
+                f"offset {op.output.name}: table {op.attrs['table']!r} has no value in the TP limit")
         shape = (1,) * len(xs[0].shape)
         constant = Node(Series.of(torch.full(shape, _constant(op), dtype=model.dtype)), xs[0].axes, shape)
         return model.tape.add(xs[0], constant, name)

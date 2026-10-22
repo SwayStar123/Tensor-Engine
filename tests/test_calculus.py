@@ -376,9 +376,11 @@ def test_transforms_state_their_assumptions_and_derive_for_reports_them():
     """Orthogonal assumes a flat singular spectrum over its rank; derive_for reports the assumptions of the
     transforms its trained parameters run, once each."""
     from tensor_engine import Sphere
+    from tensor_engine.assumptions import MUON_NS_BULK_APPROXIMATION
     from tensor_engine.calculus import (FLAT_SPECTRUM, ORTHOGONAL_INPUT_CAPTURE, ORTHOGONAL_SATURATED_BRANCH,
                                         POST_FILTER_NORMALISATION_MEMORY, Elementwise, Grafted, Kronecker)
-    orthogonal = (FLAT_SPECTRUM, ORTHOGONAL_SATURATED_BRANCH, ORTHOGONAL_INPUT_CAPTURE)
+    orthogonal = (FLAT_SPECTRUM, MUON_NS_BULK_APPROXIMATION, ORTHOGONAL_SATURATED_BRANCH,
+                  ORTHOGONAL_INPUT_CAPTURE)
     assert Orthogonal().assumes == orthogonal
     assert Elementwise().assumes == (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, ADAM_EPS_ABOVE_NOISE)
     assert Elementwise(power=2).assumes == (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE,)
@@ -525,11 +527,12 @@ def test_executed_transforms_come_from_the_transform_classes():
 
 
 def test_assumptions_follow_the_rank_regime():
+    from tensor_engine.assumptions import MUON_NS_BULK_APPROXIMATION
     from tensor_engine.calculus import (DAMPING_ABOVE_ROUNDOFF, FLAT_GRADIENT_SPECTRUM, FLAT_SPECTRUM,
                                         ORTHOGONAL_INPUT_CAPTURE, ORTHOGONAL_SATURATED_BRANCH, Kronecker)
     common = (ORTHOGONAL_SATURATED_BRANCH, ORTHOGONAL_INPUT_CAPTURE)
     assert Orthogonal(rank="one").assumes == common
-    assert Orthogonal().assumes == (FLAT_SPECTRUM, *common)
+    assert Orthogonal().assumes == (FLAT_SPECTRUM, MUON_NS_BULK_APPROXIMATION, *common)
     assert Kronecker(rank="full").assumes == (FLAT_GRADIENT_SPECTRUM,) and Kronecker().assumes == ()
     assert Rotated(rank="full").assumes == (FLAT_GRADIENT_SPECTRUM, FLAT_SPECTRUM)
     assert Rotated().assumes == (DAMPING_ABOVE_ROUNDOFF,) and Rotated(spread=Fraction(1, 2)).assumes == ()

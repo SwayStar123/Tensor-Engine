@@ -3,6 +3,14 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-22 — Fixed-sample TP Muon is not the FLAT convention
+
+For both an MLP and an attention block, the fixed-batch, fixed-position Tensor Programs limit gives Muon a fixed-rank
+update: its growing square-matrix entries scale as width^-1. The engine's default `rank="full"` uses
+`Structure.FLAT` and predicts width^-1/2 instead. `rank="one"` matches the TP update rows. This is a regime distinction,
+not an engine defect: real training may have batch times positions comparable to or larger than width, while the TP
+limit holds that count fixed. The unresolved choice of Muon's default remains with the user.
+
 ## 2026-10-16 — mHC Sinkhorn reads are unknown under the copy-deviation rules
 
 With the mixing contracting the streams' deviation, the mixing-logit gate and bias carry no depth exponent, so the

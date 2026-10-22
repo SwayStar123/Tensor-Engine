@@ -1,4 +1,6 @@
 # Done
+- **P0.5 Muon TP follow-ups (2026-10-22).** Muon retains its epsilon-dominated asymptotic branch even beyond the diagnostic crossover; fixed-horizon momentum changes rank only by the O(1) factor at most `1 / (1 - momentum)`, and the Marchenko–Pastur mass missed by a fixed Newton–Schulz threshold tends to an O(1) fraction, so neither changes an exponent. MLP and attention TP checks document the fixed-rank limit against the engine’s `FLAT` convention; table offsets now fail explicitly when their values are unavailable. The default rank choice remains open.
+
 - **P0.5 mHC executed Sinkhorn bounds (2026-10-15, PR #22).** The engine carries simultaneous-axis Sinkhorn copy
   symmetry, derives and exports its inverse-composed-depth epsilon, and uses either that exponent or the
   width-constant positive-epsilon exponent in fixed-size copy propagation while rejecting conflicting consumers. Lean

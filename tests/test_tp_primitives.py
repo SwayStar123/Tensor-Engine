@@ -13,7 +13,8 @@ import re
 import pytest
 import torch
 
-from tensor_engine import ADAM, MUON, SGD, derive_for, parameterize
+from tensor_engine import ADAM, MUON, SGD, Graph, derive_for, parameterize
+from tensor_engine.tp.program import LimitModel
 
 from .tp_checks import limit_vs_finite
 from tensor_engine.model_zoo.models import dropout_mlp
@@ -345,6 +346,17 @@ def test_lerp_and_offset_limits():
     tokens, targets, _ = data(positions=6)
     cmp = limit_vs_finite(lerp_offset(), ADAM, {"vocab": 16, "d": 16}, tokens, targets, 2)
     assert_matches(cmp, 32, names={"skip", "shifted", "ln_f", "u"}, at_least=4, slack=0.05)
+
+
+def test_table_offset_without_values_names_the_op():
+    g = Graph()
+    d = g.dim("d")
+    shifted = g.offset(g.input("x", d, encoding="dense"), "position_bias", table="bias_table")
+    g.loss(shifted)
+    derivation = derive_for(g, SGD)
+    model = LimitModel(g, derivation, parameterize(derivation, SGD), SGD, {"d": 4})
+    with pytest.raises(NotImplementedError, match="offset position_bias: table 'bias_table' has no value in the TP limit"):
+        model.forward(torch.zeros(1, 1, dtype=torch.long), inputs={"x": torch.ones(1, 1, 4)})
 
 
 @pytest.mark.parametrize("per", ["coordinate", "example"])
