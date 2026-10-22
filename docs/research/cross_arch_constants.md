@@ -89,15 +89,18 @@ statement is established here; that the regret becomes small in $T$ is the lr-fr
   zero regret; zero-shot $(1,1,1)$ oscillates on mode 1; the scalar family $s(1,1,1)$ leaves
   $\min_s\tfrac12[y_1^2(1-2s)^{2T}+y_2^2(1-s)^{2T}]>0$ for every finite $T$, at $T=1$ exactly
   $\tfrac12y_1^2y_2^2/(4y_1^2+y_2^2)$. The feature responsible is a trainable multiplicative factor on one role's
-  branch output that the other architecture lacks: the mHC write gate $2\sigma(\cdot)$ (every sublayer), the
-  normalised router weight $\times1.5$ (routed experts only), the Sinkhorn mix. The factors differ by role, so no
-  common $s$ exists.
+  branch output that the other architecture lacks. Hypothesis (not a consequence of C2, whose gate is additive):
+  the mHC write gate $2\sigma(\cdot)$ (every sublayer), the normalised router weight $\times1.5$ (routed experts
+  only) and the Sinkhorn mix act this way, with factors that differ by role, so no common $s$ exists.
 - **C2', Adam, bilinear (numerical, `gate_toy`).** $y_1=\mathrm{diag}(g)W_1x$, $y_2=W_2x$, $d=32$, $B=16$, $T=400$,
-  label noise 0.5, Adam $(0.9,0.99)$, matrix lr $c/d$, gate lr $c_g$, seeds 0–2, 8-point log grid on
-  $[0.005,1]$. A (no gate): $c^*=0.103$ for both, loss 0.0124. B, gate at $c_g=0.1$: per-group optimum
-  $(0.005,0.103)$ (the gate takes the mode) with loss 0.0116; zero-shot regret $+0.0127$ (109% of the optimal
-  loss); no grid scalar improves on $s=1$. $c_g=0.3$: zero-shot $+0.0181$; the best scalar ($s=0.47$) leaves
-  $+0.0139$. Direction: the gated group's constant falls.
+  label noise 0.5, Adam $(0.9,0.99)$, matrix lr $c/d$, gate lr $c_g$, seeds 0–2; every optimum from a two-stage
+  log search (12 points per decade, then 9 points over one step) and bracketed at both stages (refining from 6
+  points per decade moved losses by $<3\cdot10^{-5}$). The groups are independent, so B's per-group optimum is the
+  gated group's own search at $c_2=c_A$. A (no gate): $c_A=0.0707$, loss 0.00918. B, gate at $c_g=0.1$: per-group
+  optimum $c_1=0.0021$ (the gate takes the mode), loss 0.00816; zero-shot regret $+0.0127$ (156% of the optimal
+  loss); the best global scalar $s=0.88$ leaves $+0.0122$ (removes 4%). $c_g=0.3$: $c_1=0.0007$, loss 0.00813;
+  zero-shot $+0.0187$; the best scalar $s=0.83$ leaves $+0.0170$ (removes 9%). In this toy the gated group's
+  constant falls and one scalar repairs little; it is not shipped-path evidence.
 - **C3, exposure: $c^*_e/c^*_{\rm dense}=(k/N)^{1/(\alpha+1)-1/2}$ (exact in (Q) with the weak-force Adam rate).**
   Adam's lr is exposure-free in the engine (scale invariance; `route.py`: exposure enters the gradient RMS, so
   $\epsilon$ and SGD's lr, "with no rule of its own"), and the weak-force denominator supplies $\sqrt{B_g}$: a routed
@@ -125,9 +128,10 @@ multiplicative nonlinearity (conjecture: nearly flat, as in C2'). Groups with no
 
 1. Gauge: for the entrywise degree-0 groups, μP-style and unit gauges give the same trajectories for the same base
    constants (Proposition 4); a systematic gap there is a bug or a convention. Manifold groups are not covered.
-2. (b) fails beyond noise, role-specifically: matched groups whose branch output carries a new trainable factor
-   (expert `w_down`, `shared_down`, `wo_b`, and the branch's upstream matrices) have B-optima below A's constants;
-   routed experts additionally by $(k/N)^{1/(\alpha+1)-1/2}$ (below for $\alpha<1$); embedding and head shift least.
+2. (b) fails beyond noise, role-specifically. Hypothesis to test (C2 and C2' cover an additive and a diagonal gate
+   only): matched groups whose branch output carries a new trainable factor (expert `w_down`, `shared_down`, `wo_b`,
+   and the branch's upstream matrices) have B-optima below A's constants. Derived in (Q): routed experts shift by
+   $(k/N)^{1/(\alpha+1)-1/2}$ (below for $\alpha<1$). Embedding and head are expected to shift least.
 3. (c) repairs at most a common rescale (Theorem 2): $\mathrm{Reg}_0\ge\mathrm{Reg}_1>0$. If $\mathrm{Reg}_1$ is
    within noise, the gate directions are flat at the sweep's resolution and the common-rescale premise holds for
    this pair; informative either way.
