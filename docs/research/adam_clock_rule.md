@@ -444,7 +444,8 @@ $p=2$, $q=s=3.02$, $r=1.9058\ldots$), but optimising $\eta$ jointly in the same 
 optimum. In the literal model $\|x^*\|$ does not fix the target spectrum or alignment, and the joint infimum can be zero without a minimizer
 (finite-time bias cancellation). A quadratic-model result, not an LLM measurement.
 
-**Numerical check (corroboration only).** `tools/verify_power_lines_decay.py` uses the
-exact per-mode mean/variance recursion, not a fitted engine rule. It is intended to check the three joint-optimization
-regimes and the fixed-$\eta$ example over expanding duration and truncation ranges. Such finite-$D$ checks corroborate,
-rather than prove, the asymptotics; the original four-duration, single-start run did not establish them.
+**Numerical probe (finite-range only).** `tools/verify_power_lines_decay.py` uses the
+exact per-mode mean/variance recursion, not a fitted engine rule. It checks whether finite-duration trends agree with
+the three claimed joint-optimization regimes and the fixed-$\eta$ example, with bounded multi-start optimization and
+independent optimization at two truncations. These checks neither distinguish logarithmic from nearby slow growth nor
+establish the global asymptotics; the original four-duration, single-start run did not establish them either.

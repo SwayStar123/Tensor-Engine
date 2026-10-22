@@ -1,7 +1,4 @@
-"""Numerically check the power-law quadratic decay-horizon asymptotics.
-
-This is corroboration for the analytic argument, not an engine input or a proof.
-"""
+"""Check power-law quadratic decay-horizon asymptotics numerically."""
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -132,6 +129,26 @@ def joint_exposures(target_power, *, durations=(256, 512, 1024, 2048), **kwargs)
     return np.asarray(durations), np.array([optimum.exposure for optimum in optima]), optima
 
 
+def _optimize_fixed_eta(duration, eta, modes):
+    def objective(log_decay):
+        decay = np.exp(log_decay)
+        return final_loss(
+            _parameters(eta, decay), duration, 3.02,
+            spectrum_power=2, initial_power=3.02, noise_power=1.9058,
+            modes=modes,
+        )
+
+    optimum = minimize_scalar(
+        objective, bounds=LOG_DECAY_BOUNDS, method="bounded",
+        options={"xatol": 2e-5},
+    )
+    if not optimum.success:
+        raise RuntimeError(
+            f"fixed-eta optimisation failed at D={duration}: {optimum.message}"
+        )
+    return optimum
+
+
 def fixed_eta_horizons(*, durations=(2048, 4096, 8192, 16384), eta=1.0,
                        modes=None):
     """Optimize decay at fixed eta, with boundary and truncation diagnostics."""
@@ -139,32 +156,10 @@ def fixed_eta_horizons(*, durations=(2048, 4096, 8192, 16384), eta=1.0,
     truncation_errors = []
     for duration in durations:
         count = modes or max(128, int(4 * np.sqrt(duration)))
-
-        def objective(log_decay, mode_count=count):
-            decay = np.exp(log_decay)
-            return final_loss(
-                _parameters(eta, decay), duration, 3.02,
-                spectrum_power=2, initial_power=3.02, noise_power=1.9058,
-                modes=mode_count,
-            )
-
-        optimum = minimize_scalar(
-            objective, bounds=LOG_DECAY_BOUNDS, method="bounded",
-            options={"xatol": 2e-5},
-        )
-        if not optimum.success:
-            raise RuntimeError(f"fixed-eta optimisation failed at D={duration}: {optimum.message}")
+        optimum = _optimize_fixed_eta(duration, eta, count)
         if min(optimum.x - LOG_DECAY_BOUNDS[0], LOG_DECAY_BOUNDS[1] - optimum.x) < 2e-3:
             raise AssertionError(f"fixed-eta optimum reached a boundary at D={duration}")
-        larger_optimum = minimize_scalar(
-            lambda log_decay: objective(log_decay, 2 * count),
-            bounds=LOG_DECAY_BOUNDS, method="bounded", options={"xatol": 2e-5},
-        )
-        if not larger_optimum.success:
-            raise RuntimeError(
-                f"fixed-eta truncation optimisation failed at D={duration}: "
-                f"{larger_optimum.message}"
-            )
+        larger_optimum = _optimize_fixed_eta(duration, eta, 2 * count)
         horizon = 1 / (eta * np.exp(optimum.x) * duration)
         larger_horizon = 1 / (eta * np.exp(larger_optimum.x) * duration)
         truncation_error = abs(larger_horizon / horizon - 1)
