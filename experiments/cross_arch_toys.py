@@ -187,19 +187,20 @@ def exposure_adam(f2, B=16):
                 converted_regret=gate_loss(cA, converted, 0.0, False, f2=realised) - opt)
 
 
-def lanczos_quadrature(matvec, v, k, breakdown=1e-12):
-    """k-node Gauss quadrature (nodes, weights) of the spectral measure of ``v`` under the symmetric operator
-    ``matvec`` (Lanczos with full reorthogonalisation; weights sum to |v|^2); stops early at an invariant subspace."""
+def lanczos_quadrature(matvec, v, k, breakdown=1e-10):
+    """Return Lanczos-Gauss nodes and weights for the spectral measure of v."""
     q = [v / np.linalg.norm(v)]
     a, b = [], []
+    scale = np.finfo(float).tiny
     for j in range(k):
         w = matvec(q[j])
+        scale = max(scale, np.linalg.norm(w))                   # operator norm estimate including off-diagonals
         a.append(q[j] @ w)
         w = w - a[j] * q[j] - (b[j - 1] * q[j - 1] if j else 0)
         w = w - np.stack(q).T @ (np.stack(q) @ w)
         beta = np.linalg.norm(w)
-        if j == k - 1 or beta <= breakdown * max(abs(x) for x in a):
-            break
+        if j == k - 1 or beta <= max(breakdown * scale, np.finfo(float).eps * scale):
+            break                                               # invariant subspace: stop before normalising
         b.append(beta)
         q.append(w / beta)
     theta, y = np.linalg.eigh(np.diag(a) + np.diag(b, 1) + np.diag(b, -1))

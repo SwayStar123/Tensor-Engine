@@ -60,9 +60,12 @@ Classification of transformations (the graph tells which applies to which role):
   $\|\Delta_\ell f\|$ and enforces the base values, $\eta^\ell\leftarrow\eta_0\|\Delta_\ell f\|^{\rm base}/\|\Delta_\ell f\|$
   (Eq. 19), set once after warm-up; gauge-invariant. Theorem S's $\kappa_h$ is the directional derivative
   $\lim_{\varepsilon\to0}\|f(\theta+\varepsilon u_h)-f(\theta)\|/\varepsilon$ along the optimizer's unit-constant
-  update direction $u_h$ at the state $\theta$; a FLeRM-style measurement estimates it with a small step
-  $\varepsilon$ and a halving check (two steps differing by 2 agreeing within 5%, else the linear regime is not
-  reached and the error is reported), not with a finite lr-1 step. Assumptions: linear response at the measured
+  update direction $u_h$ at the state $\theta$. Protocol: $D(\varepsilon)=\|f(\theta+\varepsilon u_h)-f(\theta)\|/\varepsilon$
+  on a fixed probe batch; $\varepsilon_0=10^{-3}\|\theta_h\|/\|u_h\|$ (the step moves the group by $10^{-3}$ of its
+  norm); for $i=0,\dots,6$ with $\varepsilon_i=\varepsilon_0/2^i$, accept at the first $i$ with
+  $|D(\varepsilon_{i+1})/D(\varepsilon_i)-1|\le0.05$ and return the extrapolation $2D(\varepsilon_{i+1})-D(\varepsilon_i)$
+  (removes the first-order error term); if no $i\le6$ is accepted, $\kappa_h$ is *undefined* for that group. Not
+  a finite lr-1 step. Assumptions: linear response at the measured
   state (Adam's $\epsilon$ negligible), corresponding checkpoints generated separately on each model by one matching
   protocol (same data order, warm-up steps, schedule, $\beta$ and step index), and the state held fixed (no
   re-matching). It does not close the information gap for new components: it records the realised step, not the
@@ -133,8 +136,9 @@ against the actual model.
 
 Recipe. From arm (a)'s Llama sweep: (1) $c^*_{A,g}$ per matched role; (2) $\hat\alpha$ from the Llama two-horizon
 sweep (one global value if per-role is noisy; report the schedule). On both models: (3) $\kappa_g$, $\kappa_h$ as
-the directional derivatives of section 2 (small-step estimate with the halving check, corresponding checkpoints by
-one matching protocol; two step sizes per group, no sweep). Then (4) $c_{B,h}=c^*_{A,g}(\kappa_g/\kappa_h)\,e_h^{1/(\hat\alpha+1)}$
+the directional derivatives of section 2 (the halving protocol, corresponding checkpoints by one matching protocol,
+no sweep); a group whose $\kappa$ is undefined at the cap stays at its zero-shot constant, is listed as
+*unconverted*, and its $\mathrm{reg}_h(b)$ is added to $S$ below. Then (4) $c_{B,h}=c^*_{A,g}(\kappa_g/\kappa_h)\,e_h^{1/(\hat\alpha+1)}$
 for matched groups ($e_h=k/N$ for routed experts; Theorem S's second form, the $\sqrt{B_g}$ inside $\kappa$); (5)
 unmatched groups at the gauge default (d0) and, as (d1), one global scalar re-tuned; (6) gates at the default, no
 taring (section 4).

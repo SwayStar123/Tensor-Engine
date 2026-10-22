@@ -97,8 +97,7 @@ def test_gate_sum_rule_fails(c_g):
 
 
 def test_gradient_spectral_probe_fails():
-    """The documented configuration (noise mass one tenth of g0's, 64 draws, seed 0); the noisy means are seeded
-    averages of a badly conditioned estimator, pinned to 2%, the exact-gradient errors to 1e-3."""
+    """Pin the documented noisy spectral probe."""
     r = spectral_probe()
     assert r["noiseless"] == pytest.approx(-0.5118, abs=1e-3)
     assert r["single"] == pytest.approx(1011.5, rel=0.02)
@@ -111,4 +110,20 @@ def test_lanczos_breakdown():
     theta, weights = lanczos_quadrature(lambda x: x, v, k=3)        # one eigenvalue: the Krylov space is 1-dimensional
     assert theta.shape == (1,) and theta[0] == pytest.approx(1.0) and weights[0] == pytest.approx(25.0)
     theta, weights = lanczos_quadrature(lambda x: np.array([1.0, 2.0]) * x, v, k=5)
-    assert np.allclose(np.sort(theta), [1.0, 2.0]) and np.allclose(np.sort(weights), [9.0, 16.0])
+    order = np.argsort(theta)
+    assert np.allclose(theta[order], [1.0, 2.0]) and np.allclose(weights[order], [9.0, 16.0])
+
+
+@pytest.mark.parametrize("n", [2, 10])
+def test_lanczos_bipartite(n):
+    """[[0, A], [A^T, 0]] started in one partition has every Lanczos diagonal zero; the nodes stay within +-|A|."""
+    rng = np.random.default_rng(n)
+    A = rng.standard_normal((n, n))
+    H = np.block([[np.zeros((n, n)), A], [A.T, np.zeros((n, n))]])
+    v = np.concatenate([rng.standard_normal(n), np.zeros(n)])
+    theta, weights = lanczos_quadrature(lambda x: H @ x, v, k=4 * n)
+    assert theta.shape[0] <= 2 * n
+    assert np.abs(theta).max() <= np.linalg.norm(A, 2) * (1 + 1e-8)
+    assert weights.sum() == pytest.approx(v @ v) and (weights >= -1e-12).all()
+    assert np.allclose(np.sort(theta), -np.sort(theta)[::-1])                        # symmetric spectrum: pairs +-sigma
+    assert weights @ theta ** 2 == pytest.approx(v @ (H @ (H @ v)))                 # second moment exact
