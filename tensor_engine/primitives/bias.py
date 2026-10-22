@@ -86,11 +86,12 @@ class Bias(Primitive):
     # ----- structural zeros: x + b ---------------------------------------------------------------------------------
     def invariance(self, op, out, copies):
         # a shift of x is a shift of x + b of the same kind; a change of b is a shift the same at every position
-        from . import of
+        from . import of                  # (the primitives package imports this module)
         producer = op.inputs[0].producer
         implicit_keys = producer is not None and of(producer).bilinear_score
-        # bias dims are a suffix and an implicit-keys producer has no materialised key axis, so it is key-constant
-        key_constant = implicit_keys or not op.param.out_dims
+        # an implicit-keys producer has no key axis to index; an explicit one is the output's last axis, which a
+        # bias (indexed by a suffix of the output's dims) covers exactly when it has dims
+        key_constant = implicit_keys or not op.attrs.get("bias_dims", op.param.out_dims)
         invisible = POSITION in out or (KEYS in out and key_constant)
         return [passes(out, SHIFTS), ALL if invisible else passes(out)]
 

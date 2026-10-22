@@ -9,7 +9,7 @@ from tensor_engine import ADAM, MUON, SGD, Assumptions, DerivationError, Graph, 
 from tensor_engine.assumptions import BroadcastMean, GradientScale
 from tensor_engine.geometry import HYPERP
 from tensor_engine.solve import BROADCAST_MEAN_PREFIX, _evaluate
-from tensor_engine.onset import invariant_param_uses, onset, orders
+from tensor_engine.onset import invariances, onset, orders
 from tensor_engine.provenance import (change_coherence, coherence_disagreements, first_steps, init_coherence,
                                       init_provenance, broadcast_parameter_means,
                                       odd_product, par_merge, par_mul, update_structures)
@@ -151,7 +151,7 @@ def test_key_indexed_softmax_bias_retains_broadcast_gradient():
     shifted = graph.bias(scores, "key_shift", dims=(keys,), param_name="key_bias")
     graph.loss(graph.softmax(shifted, "probabilities", mask="none"))
 
-    assert shifted.name not in invariant_param_uses(graph)
+    assert shifted.name not in invariances(graph)[2]
     mean = dict(broadcast_parameter_means(graph))[shifted.name]
     assert mean.exponent == Mono()
     assert mean.statistic == "training-time mean loss-gradient contribution over queries at key_shift"
@@ -163,6 +163,39 @@ def test_key_indexed_softmax_bias_retains_broadcast_gradient():
         "training-time mean loss-gradient contribution over queries at key_shift is Theta(1); "
         "this loss/data statistic is not forced by graph structure"
     )
+
+
+def _stated_mean(derivation, param, output):
+    return next(item.statement for item in derivation.param_stated[param]
+                if item.name == f"{BROADCAST_MEAN_PREFIX}{output}")
+
+
+def test_nonzero_mean_on_a_structurally_zero_use_is_stated():
+    graph = Graph()
+    copies, features, channel = graph.dim("copies", width=1), graph.dim("features"), graph.dim("channel")
+    vectors = graph.input("vectors", (copies, features, channel), encoding="dense")
+    scores = graph.contract(vectors, vectors, over=channel, name="scores")
+    shifted = graph.bias(scores, "score_shift", dims=(features,), param_name="shift")
+    graph.loss(graph.softmax(shifted, "probabilities"))
+    assert shifted.name in invariances(graph)[2]
+    supplied = Assumptions(broadcast_means=((shifted.name, BroadcastMean(Mono())),))
+    derivation = derive_for(graph, ADAM, supplied)
+    assert _stated_mean(derivation, "shift", shifted.name) == (
+        f"user-supplied broadcast mean at {shifted.name} is Theta(1); this loss/data statistic is not forced by "
+        "graph structure")
+
+
+def test_exact_zero_override_of_a_default_mean_is_stated():
+    graph = Graph()
+    queries, keys = graph.dim("queries", width=1), graph.dim("keys")
+    shifted = graph.bias(graph.input("scores", (queries, keys), encoding="dense"), "key_shift", dims=(keys,),
+                         param_name="key_bias")
+    graph.loss(graph.softmax(shifted, "probabilities", mask="none"))
+    supplied = Assumptions(broadcast_means=((shifted.name, BroadcastMean(None)),))
+    derivation = derive_for(graph, ADAM, supplied)
+    assert _stated_mean(derivation, "key_bias", shifted.name) == (
+        f"user-supplied broadcast mean at {shifted.name} is exactly zero; this loss/data statistic is not forced by "
+        "graph structure")
 
 
 def test_mup_head_is_independent_of_its_input_at_init():

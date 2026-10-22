@@ -16,6 +16,7 @@ from torch import nn
 
 from tensor_engine import ADAM, MUON, Assumptions, Graph, Mono, derive_for, parameterize, rules
 from tensor_engine.primitives import of
+from tensor_engine.solve import resolve_assumptions
 from tensor_engine.primitives.keymask import SELECTION_FIXED, Visibility, keymask, objective, visible
 from tensor_engine.primitives.pool import SPREAD_POOLING, pool
 from tensor_engine.primitives.sink_softmax import sink_softmax
@@ -348,8 +349,10 @@ def test_sink_rules():
     G = Mono.of(width=-1)
     assert rules.backward(op, [Mono()], G, p, None, Assumptions()) == [G - T]
     assert rules.delta(op, [Mono()], [None], p, _Ctx()) == [-T * 2]                     # -p_k p_sink db
-    assert rules.param_activation(op, [Mono()], Assumptions()) == -T                     # training: aligned mean
-    assert rules.param_activation(op, [Mono()], Assumptions(gradient_scale="init")) == -T * F(3, 2)
+    training = resolve_assumptions(g, Assumptions())
+    assert rules.param_activation(op, [Mono()], training) == -T                         # training: aligned mean
+    init = resolve_assumptions(g, Assumptions(gradient_scale="init"))
+    assert rules.param_activation(op, [Mono()], init) == -T * F(3, 2)
 
 
 # ----- stop_gradient ---------------------------------------------------------------------------------------------------

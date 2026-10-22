@@ -1246,9 +1246,7 @@ def _broadcast_param_stated(graph: Graph, assumptions: Assumptions) -> dict[str,
     result: dict[str, tuple[Stated, ...]] = {}
     for op in graph.ops:
         mean = means.get(op.output.name)
-        # an output as large as the parameter has no copies to sum over
-        if (op.param is None or mean is None or mean.statistic is None
-                or op.output.size == op.param.fan_out
+        if (not op.has_copies or mean is None or mean.statistic is None
                 or (mean.training_only and assumptions.gradient_scale == GradientScale.INIT)):
             continue
         value = "exactly zero" if mean.exponent is None else f"Theta({mean.exponent})"
@@ -1576,7 +1574,7 @@ def resolve_assumptions(graph: Graph, assumptions: Assumptions) -> Assumptions:
     (`provenance.copy_common`)."""
 
     from . import roles
-    from .provenance import broadcast_parameter_means, copy_common, init_coherence
+    from .provenance import broadcast_parameter_means, copy_common, init_coherence     # (provenance imports solve)
     if assumptions.depth_tied is None:
         assumptions = replace(assumptions, depth_tied=tuple(roles.depth_tied_residuals(graph)))
     if assumptions.copy_common is None:
@@ -1588,8 +1586,9 @@ def resolve_assumptions(graph: Graph, assumptions: Assumptions) -> Assumptions:
         raise DerivationError(f"broadcast_means names no broadcast parameter use: {unknown_means}")
     for name, mean in supplied_means.items():
         inferred = inferred_means[name]
-        if mean.exponent is not None and mean.statistic is None:
-            mean = replace(mean, statistic=inferred.statistic)
+        if mean.statistic is None and mean != inferred:       # (a resolved default re-enters unchanged)
+            default = f"user-supplied broadcast mean at {name}"
+            mean = replace(mean, statistic=default if mean.exponent is None else inferred.statistic or default)
         inferred_means[name] = mean
     assumptions = replace(assumptions, broadcast_means=tuple(inferred_means.items()))
     if assumptions.init_coherent is None:
@@ -2356,7 +2355,7 @@ def _copy_symmetry(graph: Graph, ctx: _EvalContext, fwd: dict, scales: dict[str,
     deviations at the gradient scale (at the init scales; the trained ones at training scale) of the per-copy parameters'
     random parts and updates (none at init, their updates at training scale, the sweep's own) and the loss's
     invariances of every tensor (`onset.invariances`)."""
-    from .onset import invariances
+    from .onset import invariances            # (onset imports solve)
     flows = copies.flows(graph)
     if not flows:
         return None

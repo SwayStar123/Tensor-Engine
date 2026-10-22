@@ -102,11 +102,15 @@ def invariant_params(graph: Graph, copies: dict[str, frozenset[str]] | None = No
     invariances hold only at (a weighted read of identical copies is the weights' sum times the copy); default none,
     the invariances of every block at every step (e.g. a bias the same at every position added to the keys of a
     softmax, which only shifts every score of a query by one constant)."""
-    _, null, _ = _invariances(graph, copies)
+    _, null, _ = invariances(graph, copies)
     return frozenset(p for p, flag in null.items() if flag)
 
 
-def _invariances(graph: Graph, copies: dict[str, frozenset[str]] | None = None):
+def invariances(graph: Graph, copies: dict[str, frozenset[str]] | None = None
+                ) -> tuple[dict[str, frozenset], dict[str, bool], frozenset[str]]:
+    """The reverse sweep of `invariant_params`: each tensor's invariance kinds (`Primitive.invariance`), per parameter
+    whether the loss ignores its complete gradient, and the outputs of the parameter uses whose own contribution is
+    structurally zero."""
     copies = copies or {}
     uses: dict[str, list[frozenset]] = {t.name: [] for t in graph.tensors.values()}
     for t in graph.loss_inputs:
@@ -128,18 +132,6 @@ def _invariances(graph: Graph, copies: dict[str, frozenset[str]] | None = None):
     for name, kinds in uses.items():
         kinds_of.setdefault(name, frozenset.intersection(*kinds) if kinds else frozenset())
     return kinds_of, null, frozenset(null_uses)
-
-
-def invariances(graph: Graph, copies: dict[str, frozenset[str]] | None = None
-                ) -> tuple[dict[str, frozenset], dict[str, bool]]:
-    """Each tensor's invariance kinds and whether the loss ignores each complete parameter gradient."""
-    kinds, null, _ = _invariances(graph, copies)
-    return kinds, null
-
-
-def invariant_param_uses(graph: Graph, copies: dict[str, frozenset[str]] | None = None) -> frozenset[str]:
-    """Parameter-use outputs whose individual loss-gradient contribution is structurally zero."""
-    return _invariances(graph, copies)[2]
 
 
 def first_block_null(graph: Graph) -> frozenset[str]:

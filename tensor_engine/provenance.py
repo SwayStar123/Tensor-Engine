@@ -39,7 +39,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
 
-from .assumptions import Propagation, Structure
+from .assumptions import BroadcastMean, Propagation, Structure
 from .exponents import ONE, Mono, mono_max
 from .graph import Graph, Param, Tensor, along_scale
 
@@ -603,10 +603,9 @@ def copy_common(graph: Graph) -> list[str]:
 
 def broadcast_parameter_means(graph: Graph):
     """Return each broadcast-parameter use's structural zero or stated Theta(1) loss/data mean."""
-    from .assumptions import BroadcastMean
-    from .onset import invariant_param_uses
+    from .onset import invariances            # (onset imports solve, which imports this module)
 
-    null = invariant_param_uses(graph)
+    null = invariances(graph)[2]
     out = []
     for op in graph.ops:
         p = op.param
@@ -614,9 +613,12 @@ def broadcast_parameter_means(graph: Graph):
             continue
         if op.output.name in null:
             mean = BroadcastMean(None)
+        elif not op.has_copies:
+            mean = BroadcastMean(Mono(), training_only=True)
         else:
             axes = sorted(d.name for d in op.output.dims if d not in p.out_dims + p.in_dims)
-            statistic = f"training-time mean loss-gradient contribution over {', '.join(axes) or 'broadcast copies'} at {op.output.name}"
+            statistic = (f"training-time mean loss-gradient contribution over {', '.join(axes) or 'broadcast copies'} "
+                         f"at {op.output.name}")
             mean = BroadcastMean(Mono(), statistic, training_only=True)
         out.append((op.output.name, mean))
     return out

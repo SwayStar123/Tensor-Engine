@@ -293,8 +293,6 @@ def _pick(terms: list, a: "Assumptions", op: Op):
     """Read a broadcast parameter sum from its graph-derived per-use mean."""
     means = dict(a.broadcast_means or ())
     if op.output.name not in means:
-        if len(terms) == 2 and terms[0] == terms[1]:
-            return terms[0]
         raise DerivationError(f"{op.kind} op {op.output.name!r}, parameter {op.param.name!r}: "
                               "broadcast gradient mean was not resolved")
     mean = means[op.output.name]

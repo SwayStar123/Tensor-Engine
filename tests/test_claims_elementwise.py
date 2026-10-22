@@ -283,10 +283,9 @@ def test_claim_exponent_equals_rule_param_activation():
         copies = rules._broadcast(GAIN_OP)
         gain = GAIN_PARAM_GRADIENT.exponent(copies=copies, x=X, mean=ONE, noise=ONE)
         assert rules.param_activation(GAIN_OP, [X], broadcast_mean(assumptions, GAIN_OP)) == gain[0].max(gain[1])
-        assert rules.param_activation(LERP_OP, [X, Y], broadcast_mean(assumptions, LERP_OP)) == GAIN_PARAM_GRADIENT.exponent(
-            copies=rules._broadcast(LERP_OP), x=X.max(Y), mean=ONE, noise=ONE)[0]
-        assert rules.param_activation(NORMALIZED_OP, [X, Y], broadcast_mean(assumptions, NORMALIZED_OP)) == GAIN_PARAM_GRADIENT.exponent(
-            copies=rules._broadcast(NORMALIZED_OP), x=X.max(Y), mean=ONE, noise=ONE)[0]
+        for op in (LERP_OP, NORMALIZED_OP):
+            expected = GAIN_PARAM_GRADIENT.exponent(copies=rules._broadcast(op), x=X.max(Y), mean=ONE, noise=ONE)[0]
+            assert rules.param_activation(op, [X, Y], broadcast_mean(assumptions, op)) == expected
     # a norm's gain: the normalised input's entry scale (1 for an RMSNorm)
     norm = next(op for op in deep_transformer().ops if op.kind == "norm" and op.param is not None
                 and rules._broadcast(op) != ONE)
