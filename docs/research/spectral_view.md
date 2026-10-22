@@ -121,12 +121,17 @@ since D y_l = diag(1 − s_l) + diag(s_l) DN_ε(F_l) DF_l (triangle inequality; 
 log g_l ≤ s(Λ − 1) − ½ log ms(y) ≤ s(Λ − 1) + s(1 − s)(1 − cos)/ms(y) = s(Λ − cos) + s(1 − cos)[(1 − s)/ms(y) − 1], and
 (1 − s) − ms(y) = s(2(1 − s)(1 − cos) − 1) with |2(1 − s)(1 − cos) − 1| ≤ 3, so the remainder is at most 2s · 3s/ρ² = 6s²/ρ². ∎
 **Consequence.** Transport is O(1) uniformly in depth if Σ_l (Λ_l − cos_l)⁺ = O(L^α) along the path (equal steps a_l = a);
-a sufficient per-block condition is Λ_l ≤ cos_l. At α = 1 the bound closes unconditionally with
-Σ_l (Λ_l − cos_l)⁺ ≤ L (max_l Λ_l + 1) (cos_l ≥ −1); at α = ½ it needs Σ_l (Λ_l − cos_l) = O(√L), cancellation across
-blocks, which is the open content of the hypothesis: the spectral route turns the stated hypothesis into a measurable
-per-block sum but cannot certify it. Checked on the shipped maps (relu MLP branch, entries 1/√n, n = 64, equal step a = 1
-as a per-channel tensor, seeds 0–2, L ∈ {16, 64}; the per-channel bound (ii) also checked with steps a_i ∈ [0.5, 1.5]):
-numbers pinned in `tests/test_spectral_view.py` (§PINNED); summary: Λ_l ≈ 2.5–2.9 against cos_l ∈ [−0.16, 0.07] at init,
+a sufficient per-block condition is Λ_l ≤ cos_l. At α = 1 (c = 1/L) the exponent is at most a (max_l Λ_l + 1) + 6a²/(Lρ²)
+(from Σ_l (Λ_l − cos_l)⁺ ≤ L (max_l Λ_l + 1), cos_l ≥ −1), so the bound closes under the explicit hypothesis (Λ):
+max_l Λ_l ≤ Λ_max with Λ_max independent of L, a uniform Lipschitz bound on the normalised branches that neither (B),
+(P) nor the inequality provides (Λ_l is a branch-Jacobian norm and may grow with L); (Λ) is the α = 1 content of the
+transport hypothesis. At α = ½ even (Λ) gives only exp(O(a Λ_max √L)); O(1) transport needs Σ_l (Λ_l − cos_l) = O(√L),
+cancellation across blocks, which is the open content of the hypothesis: the spectral route turns the stated hypothesis
+into a measurable per-block sum but cannot certify it. Checked on the shipped maps (relu MLP branch, entries 1/√n,
+n = 64, equal step a = 1 as a per-channel tensor, seeds 0–2, L ∈ {16, 64}; the per-channel bound (ii) also checked with
+steps a_i ∈ [0.5, 1.5]; (i) checked with ms(h) = ms(u) = 1 − O(ε) under the shipped ε at roundoff tolerance, and the
+ε = 0 form shown to miss by the O(ε) correction): numbers pinned in `tests/test_spectral_view.py` (§PINNED); summary:
+Λ_l ≈ 2.5–2.9 against cos_l ∈ [−0.16, 0.07] at init,
 so the per-block condition fails; ‖D step‖ ≤ g_l holds in every case; at L = 16 and 64 the actual ‖T_{L←0}‖ is 2.3–4.5
 while the product of per-block norms is 8e2–1.2e3 and 1e6–1.5e6 (finite-depth observation only).
 Lean targets (`ms` the engine's mean square; `Ops.rmsnorm`, `Ops.normResidual` the shipped maps): the RMS geometry made

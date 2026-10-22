@@ -76,7 +76,8 @@ def test_block_factor_values_bound_the_shipped_step_and_the_rms_identity_is_exac
     r, rc = experiment.block_factor(seed, 64, L), experiment.block_factor(seed, 64, L, channelwise=True)
     cos, lam = BLOCK[seed]
     step, g, step_c, g_c = DEPTH[(seed, L)][:4]
-    assert abs(r["rms_y"] - r["rms_identity"]) <= 1e-12
+    assert abs(r["ms_y"] - r["ms_identity"]) <= 1e-15               # N1 (i) with ms(h), ms(u) under eps: roundoff only
+    assert abs(r["ms_y"] - r["ms_identity_eps0"]) > 1e-13            # the eps = 0 form is off by the eps correction
     assert pinned(r["cos"], cos, 4) and pinned(r["lambda"], lam, 4)
     assert pinned(r["step_norm"], step, 4) and pinned(r["g"], g, 4)
     assert pinned(rc["step_norm"], step_c, 4) and pinned(rc["g"], g_c, 4)

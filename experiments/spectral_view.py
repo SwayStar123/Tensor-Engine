@@ -92,11 +92,13 @@ def block_factor(seed: int, n: int, L: int, a: float = 1.0, channelwise: bool = 
     c = L ** -0.5
     s = c * steps
     y = h + s * (u - h)
-    rms_y = y.pow(2).mean().sqrt().item()
-    rms_identity = math.sqrt((1 - c * a) ** 2 + (c * a) ** 2 * u.pow(2).mean().item() + 2 * c * a * (1 - c * a) * cos)
+    ms_h, ms_u = h.pow(2).mean().item(), u.pow(2).mean().item()      # ms(x) / (ms(x) + eps) under the shipped eps, not 1
+    ms_y = y.pow(2).mean().item()
+    ms_identity = (1 - c * a) ** 2 * ms_h + (c * a) ** 2 * ms_u + 2 * c * a * (1 - c * a) * cos      # N1 (i), equal step
+    ms_identity_eps0 = 1 - 2 * c * a * (1 - c * a) * (1 - cos)                                        # its ms(h) = ms(u) = 1 form
     J = torch.autograd.functional.jacobian(lambda x: _step(x, A, B, c, steps), h)
-    bound = ((1 - s).abs().max().item() + s.max().item() * lam) / math.sqrt(y.pow(2).mean().item() + EPS)
-    return {"cos": cos, "lambda": lam, "rms_y": rms_y, "rms_identity": rms_identity,
+    bound = ((1 - s).abs().max().item() + s.max().item() * lam) / math.sqrt(ms_y + EPS)
+    return {"cos": cos, "lambda": lam, "ms_y": ms_y, "ms_identity": ms_identity, "ms_identity_eps0": ms_identity_eps0,
             "step_norm": _opnorm(J), "g": bound}
 
 
