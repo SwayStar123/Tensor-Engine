@@ -190,12 +190,15 @@ class CompressedAttention(nn.Module):
     decoder: projected once from the encoder's final state)."""
 
     def __init__(self, d: int, ratio: int, topk: int | None, overlap: bool = False, bias: bool = False,
-                 index_own_keys: bool = True, external_kv: bool = False, dims: Dims = Dims()):
+                 index_own_keys: bool = True, external_kv: bool = False, dims: Dims = Dims(),
+                 indexer_loss: bool = False):
         super().__init__()
         self.dims = dims
         self.heads = d // dims.head_dim
         latent = d // 2
         self.ratio, self.topk, self.overlap, self.external = ratio, topk, overlap, external_kv
+        self.compute_indexer_loss = indexer_loss
+        self.indexer_kl = None
         self.wq_a, self.q_norm = nn.Linear(d, latent, bias=False), nn.RMSNorm(latent)
         self.wq_b = nn.Linear(latent, self.heads * dims.head_dim, bias=False)
         self.wkv, self.kv_norm = nn.Linear(d, dims.head_dim, bias=False), nn.RMSNorm(dims.head_dim)
@@ -232,6 +235,19 @@ class CompressedAttention(nn.Module):
         else:
             far = keymask(far, "blocks", block=self.ratio)
         probs = sink_softmax(torch.cat([near, far], dim=-1), self.sink)
+        if self.compute_indexer_loss and self.indexer is not None:
+            selected = torch.isfinite(far[:, 0])
+            valid = selected.any(dim=-1)
+            p = probs[..., near.shape[-1]:].sum(dim=1).detach()
+            p = p / p.sum(dim=-1, keepdim=True).clamp_min(torch.finfo(p.dtype).tiny)
+            q = torch.softmax(index.masked_fill(~selected, -torch.inf), dim=-1)
+            tiny = torch.finfo(p.dtype).tiny
+            terms = torch.where(
+                selected,
+                p * (p.clamp_min(tiny).log() - q.clamp_min(tiny).log()),
+                torch.zeros_like(p),
+            ).sum(-1)
+            self.indexer_kl = terms[valid].mean() if valid.any() else index.sum() * 0
         values = torch.cat([kv, kv_c], dim=1)[:, None]
         y = (probs @ values).transpose(1, 2)
         y_nope, y_rope = y.split([d.head_dim - d.rotary_dim, d.rotary_dim], dim=-1)
@@ -254,9 +270,11 @@ class Sublayer(nn.Module):
 class V4Block(nn.Module):
     """A CSA layer and an HCA layer (V4 alternates them), each an attention and a MoE mHC sublayer."""
 
-    def __init__(self, d: int, experts: int, granularity: int, dims: Dims, sparse_moe: bool):
+    def __init__(self, d: int, experts: int, granularity: int, dims: Dims, sparse_moe: bool,
+                 indexer_loss: bool):
         super().__init__()
-        self.csa = Sublayer(d, CompressedAttention(d, ratio=4, topk=2, overlap=True, bias=True, dims=dims))
+        self.csa = Sublayer(d, CompressedAttention(d, ratio=4, topk=2, overlap=True, bias=True, dims=dims,
+                                                   indexer_loss=indexer_loss))
         self.moe1 = Sublayer(d, MoE(d, experts, granularity, sparse_moe=sparse_moe))
         self.hca = Sublayer(d, CompressedAttention(d, ratio=16, topk=None, bias=True, dims=dims))
         self.moe2 = Sublayer(d, MoE(d, experts, granularity, sparse_moe=sparse_moe))
@@ -282,10 +300,11 @@ class Collapse(nn.Module):
 
 class DeepSeekV4(nn.Module):
     def __init__(self, width: int = 64, depth: int = 1, experts: int = 4, granularity: int = 1, vocab: int = 256,
-                 dims: Dims = Dims(), sparse_moe: bool = False):
+                 dims: Dims = Dims(), sparse_moe: bool = False, indexer_loss: bool = False):
         super().__init__()
         self.embed = nn.Embedding(vocab, width)
-        self.blocks = nn.ModuleList([V4Block(width, experts, granularity, dims, sparse_moe) for _ in range(depth)])
+        self.blocks = nn.ModuleList([V4Block(width, experts, granularity, dims, sparse_moe, indexer_loss)
+                                     for _ in range(depth)])
         self.collapse, self.norm = Collapse(width), nn.RMSNorm(width)
         self.head = nn.Linear(width, vocab, bias=False)
 
@@ -299,9 +318,11 @@ class DeepSeekV4(nn.Module):
 # ----- DeepSeek-V4.1-Flash: causal encoder-decoder with CSA2 and cross-layer KV reuse --------------------------------
 
 class V41EncoderBlock(nn.Module):
-    def __init__(self, d: int, experts: int, granularity: int, dims: Dims, sparse_moe: bool):
+    def __init__(self, d: int, experts: int, granularity: int, dims: Dims, sparse_moe: bool,
+                 indexer_loss: bool):
         super().__init__()
-        self.attn = Sublayer(d, CompressedAttention(d, ratio=2, topk=dims.topk_encoder, index_own_keys=False, dims=dims))
+        self.attn = Sublayer(d, CompressedAttention(d, ratio=2, topk=dims.topk_encoder, index_own_keys=False,
+                                                    dims=dims, indexer_loss=indexer_loss))
         self.moe = Sublayer(d, MoE(d, experts, granularity, sparse_moe=sparse_moe))
 
     def forward(self, X):
@@ -312,10 +333,11 @@ class V41DecoderBlock(nn.Module):
     """A decoder layer: its own window over its own KV, and the top-k of the shared global KV (projected once from the
     final encoder state) chosen by its own indexer query (CSA2 "Reindex")."""
 
-    def __init__(self, d: int, experts: int, granularity: int, dims: Dims, sparse_moe: bool):
+    def __init__(self, d: int, experts: int, granularity: int, dims: Dims, sparse_moe: bool,
+                 indexer_loss: bool):
         super().__init__()
         self.attn = Sublayer(d, CompressedAttention(d, ratio=1, topk=dims.topk_decoder, index_own_keys=False,
-                                                    external_kv=True, dims=dims))
+                                                    external_kv=True, dims=dims, indexer_loss=indexer_loss))
         self.moe = Sublayer(d, MoE(d, experts, granularity, sparse_moe=sparse_moe))
 
     def forward(self, X, kv_global):
@@ -324,16 +346,16 @@ class V41DecoderBlock(nn.Module):
 
 class DeepSeekV41(nn.Module):
     def __init__(self, width: int = 64, depth: int = 1, experts: int = 4, granularity: int = 1, vocab: int = 256,
-                 dims: Dims = Dims(), sparse_moe: bool = False):
+                 dims: Dims = Dims(), sparse_moe: bool = False, indexer_loss: bool = False):
         super().__init__()
         self.embed = nn.Embedding(vocab, width)
         self.dims = dims
-        self.enc = nn.ModuleList([V41EncoderBlock(width, experts, granularity, dims, sparse_moe)
+        self.enc = nn.ModuleList([V41EncoderBlock(width, experts, granularity, dims, sparse_moe, indexer_loss)
                                   for _ in range(depth)])
         self.enc_collapse, self.enc_norm = Collapse(width), nn.RMSNorm(width)
         self.wkv_global = nn.Linear(width, dims.head_dim, bias=False)
         self.kv_global_norm = nn.RMSNorm(dims.head_dim)
-        self.dec = nn.ModuleList([V41DecoderBlock(width, experts, granularity, dims, sparse_moe)
+        self.dec = nn.ModuleList([V41DecoderBlock(width, experts, granularity, dims, sparse_moe, indexer_loss)
                                   for _ in range(depth)])
         self.collapse, self.norm = Collapse(width), nn.RMSNorm(width)
         self.head = nn.Linear(width, vocab, bias=False)

@@ -1,4 +1,5 @@
 """Prepare deterministic release-corpus shards."""
+
 from __future__ import annotations
 
 import argparse
@@ -32,8 +33,13 @@ def _init_worker(kind: str, tokenizer_path: str | None) -> None:
         _WORKER_ENCODER = _bytes_encode
     else:
         from tokenizers import Tokenizer
+
         tokenizer = Tokenizer.from_file(tokenizer_path)
-        _WORKER_ENCODER = lambda text: tokenizer.encode(text).ids
+
+        def encode(text):
+            return tokenizer.encode(text).ids
+
+        _WORKER_ENCODER = encode
 
 
 def _encode_doc(item: tuple[str, str]) -> tuple[str, list[int]]:
@@ -61,12 +67,22 @@ class _ShardWriter:
         name = f"{self.split}_{len(self.entries):05d}.bin"
         path = self.root / name
         np.asarray(self.buffer, dtype="<u2").tofile(path)
-        self.entries.append({"file": name, "tokens": len(self.buffer), "sha256": _sha256(path)})
+        self.entries.append(
+            {"file": name, "tokens": len(self.buffer), "sha256": _sha256(path)}
+        )
         self.buffer.clear()
 
 
-def encode_documents(documents, encode, out: Path, *, tokenizer: str, vocab: int,
-                     eos: int, shard_tokens: int) -> dict:
+def encode_documents(
+    documents,
+    encode,
+    out: Path,
+    *,
+    tokenizer: str,
+    vocab: int,
+    eos: int,
+    shard_tokens: int,
+) -> dict:
     """Encode ``(id, text)`` documents in order using a supplied encoder."""
     out.mkdir(parents=True, exist_ok=True)
     writers = {s: _ShardWriter(out, s, shard_tokens) for s in ("train", "val", "test")}
@@ -76,8 +92,13 @@ def encode_documents(documents, encode, out: Path, *, tokenizer: str, vocab: int
         writers[split].add([*encode(text), eos])
     for writer in writers.values():
         writer.flush()
-    return {"tokenizer": tokenizer, "vocab": vocab, "eos": eos, "dtype": "uint16",
-            "splits": {key: writer.entries for key, writer in writers.items()}}
+    return {
+        "tokenizer": tokenizer,
+        "vocab": vocab,
+        "eos": eos,
+        "dtype": "uint16",
+        "splits": {key: writer.entries for key, writer in writers.items()},
+    }
 
 
 def _source_documents(args):
@@ -85,6 +106,7 @@ def _source_documents(args):
         values = Path(args.text).read_text(encoding="utf-8").split(args.separator)
         return [(str(i), value) for i, value in enumerate(values)]
     import pyarrow.parquet as pq
+
     sources = json.loads((Path(args.src) / "sources.json").read_text())
     docs = []
     for entry in sorted(sources["files"], key=lambda x: x["path"]):
@@ -97,13 +119,23 @@ def tokenize(args) -> None:
     src, out = Path(args.src), Path(args.out)
     tokenizer_path = src / "tokenizer.json" if args.tokenizer == "gpt2" else None
     docs = _source_documents(args)
-    with mp.Pool(args.workers, initializer=_init_worker,
-                 initargs=(args.tokenizer, str(tokenizer_path) if tokenizer_path else None)) as pool:
+    with mp.Pool(
+        args.workers,
+        initializer=_init_worker,
+        initargs=(args.tokenizer, str(tokenizer_path) if tokenizer_path else None),
+    ) as pool:
         encoded = list(pool.imap(_encode_doc, docs))
     eos, vocab = (256, 256) if args.tokenizer == "bytes" else (50256, 50257)
     encoded_iter = ((ident, ids) for ident, ids in encoded)
-    manifest = encode_documents(encoded_iter, lambda ids: ids, out, tokenizer=args.tokenizer,
-                                vocab=vocab, eos=eos, shard_tokens=args.shard_tokens)
+    manifest = encode_documents(
+        encoded_iter,
+        lambda ids: ids,
+        out,
+        tokenizer=args.tokenizer,
+        vocab=vocab,
+        eos=eos,
+        shard_tokens=args.shard_tokens,
+    )
     source_files = []
     if args.text:
         p = Path(args.text)
@@ -118,20 +150,40 @@ def tokenize(args) -> None:
 
 def download(args) -> None:
     from huggingface_hub import HfApi, hf_hub_download
-    out = Path(args.out); out.mkdir(parents=True, exist_ok=True)
+
+    out = Path(args.out)
+    out.mkdir(parents=True, exist_ok=True)
     api = HfApi()
-    paths = sorted(p for p in api.list_repo_files("HuggingFaceFW/fineweb-edu", repo_type="dataset")
-                   if "sample-100BT" in p and p.endswith(".parquet"))[:args.files]
+    paths = sorted(
+        p
+        for p in api.list_repo_files("HuggingFaceFW/fineweb-edu", repo_type="dataset")
+        if "sample-100BT" in p and p.endswith(".parquet")
+    )[: args.files]
     records = []
     for remote in paths:
-        cached = hf_hub_download("HuggingFaceFW/fineweb-edu", remote, repo_type="dataset")
-        target = out / Path(remote).name; target.write_bytes(Path(cached).read_bytes())
+        cached = hf_hub_download(
+            "HuggingFaceFW/fineweb-edu", remote, repo_type="dataset"
+        )
+        target = out / Path(remote).name
+        target.write_bytes(Path(cached).read_bytes())
         records.append({"path": target.name, "sha256": _sha256(target)})
     tok = hf_hub_download("openai-community/gpt2", "tokenizer.json")
     (out / "tokenizer.json").write_bytes(Path(tok).read_bytes())
-    (out / "sources.json").write_text(json.dumps({"dataset": "HuggingFaceFW/fineweb-edu",
-        "config": "sample-100BT", "files": records,
-        "tokenizer": {"path": "tokenizer.json", "sha256": _sha256(out / "tokenizer.json")}}, indent=2)+"\n")
+    (out / "sources.json").write_text(
+        json.dumps(
+            {
+                "dataset": "HuggingFaceFW/fineweb-edu",
+                "config": "sample-100BT",
+                "files": records,
+                "tokenizer": {
+                    "path": "tokenizer.json",
+                    "sha256": _sha256(out / "tokenizer.json"),
+                },
+            },
+            indent=2,
+        )
+        + "\n"
+    )
 
 
 def verify(data: Path) -> bool:
@@ -140,22 +192,39 @@ def verify(data: Path) -> bool:
     for entries in manifest["splits"].values():
         for entry in entries:
             path = data / entry["file"]
-            ok &= path.exists() and path.stat().st_size == 2 * entry["tokens"] and _sha256(path) == entry["sha256"]
+            ok &= (
+                path.exists()
+                and path.stat().st_size == 2 * entry["tokens"]
+                and _sha256(path) == entry["sha256"]
+            )
     return bool(ok)
 
 
 def main(argv=None) -> int:
-    parser = argparse.ArgumentParser(); sub = parser.add_subparsers(dest="command", required=True)
-    p = sub.add_parser("download"); p.add_argument("--out", required=True); p.add_argument("--files", type=int, required=True)
-    p = sub.add_parser("tokenize"); p.add_argument("--src", required=True); p.add_argument("--out", required=True)
-    p.add_argument("--tokenizer", choices=("gpt2", "bytes"), required=True); p.add_argument("--workers", type=int, required=True)
-    p.add_argument("--shard-tokens", type=int, default=2**30); p.add_argument("--text"); p.add_argument("--separator", default="\n\n")
-    p = sub.add_parser("verify"); p.add_argument("--data", required=True)
+    parser = argparse.ArgumentParser()
+    sub = parser.add_subparsers(dest="command", required=True)
+    p = sub.add_parser("download")
+    p.add_argument("--out", required=True)
+    p.add_argument("--files", type=int, required=True)
+    p = sub.add_parser("tokenize")
+    p.add_argument("--src", required=True)
+    p.add_argument("--out", required=True)
+    p.add_argument("--tokenizer", choices=("gpt2", "bytes"), required=True)
+    p.add_argument("--workers", type=int, required=True)
+    p.add_argument("--shard-tokens", type=int, default=2**30)
+    p.add_argument("--text")
+    p.add_argument("--separator", default="\n\n")
+    p = sub.add_parser("verify")
+    p.add_argument("--data", required=True)
     args = parser.parse_args(argv)
-    if args.command == "download": download(args)
-    elif args.command == "tokenize": tokenize(args)
-    else: return 0 if verify(Path(args.data)) else 1
+    if args.command == "download":
+        download(args)
+    elif args.command == "tokenize":
+        tokenize(args)
+    else:
+        return 0 if verify(Path(args.data)) else 1
     return 0
+
 
 if __name__ == "__main__":
     raise SystemExit(main())

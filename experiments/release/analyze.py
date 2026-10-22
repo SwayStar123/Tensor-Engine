@@ -1,9 +1,52 @@
 """Analyze release landscapes and pre-registered gates."""
 
 from __future__ import annotations
-import argparse, csv, json, math
+
+import argparse
+import csv
+from dataclasses import dataclass
+import json
+import math
 from pathlib import Path
 import numpy as np
+
+
+@dataclass(frozen=True)
+class ExperimentIdentity:
+    stage: str
+    arch: str
+    arm: str
+    width: int
+    depth: int
+    experts: int
+    tokens: int
+    batch: int
+    gauge: str
+    role_lr: str
+    engine_hold_betas: bool
+    transfer_source: str
+
+    @classmethod
+    def from_row(cls, row):
+        return cls(
+            row["stage"],
+            row["arch"],
+            row["arm"],
+            row["width"],
+            row["depth"],
+            row.get("experts", 0),
+            row["tokens"],
+            row["batch_seqs"],
+            row.get("gauge", "mup"),
+            json.dumps(row.get("role_lr", {}), sort_keys=True),
+            row.get("engine_hold_betas", False),
+            row.get("transfer_source") or "",
+        )
+
+
+def measured_loss(row, field="val_loss"):
+    value = row.get(field)
+    return float(value) if value is not None and math.isfinite(value) else math.inf
 
 
 def plot_landscapes(rows, output):
@@ -20,7 +63,7 @@ def plot_landscapes(rows, output):
                 for row in rows
                 if row.get("arch") == arch
                 and row.get("arm") == arm
-                and row.get("val_loss") is not None
+                and "val_loss" in row
             ]
             if points:
                 found = True
@@ -82,18 +125,28 @@ def main(argv=None):
     out.mkdir(parents=True, exist_ok=True)
     curves = {}
     for r in rows:
-        if r.get("val_loss") is not None:
-            curves.setdefault(
-                (r["stage"], r["arch"], r["arm"], r.get("width"), r.get("depth")), {}
-            ).setdefault(r["log2_lr"], []).append(r["val_loss"])
+        if "val_loss" in r:
+            curves.setdefault(ExperimentIdentity.from_row(r), {}).setdefault(
+                r["log2_lr"], []
+            ).append(r["val_loss"])
     opt = []
     for key, points in curves.items():
         xs = sorted(points)
-        ys = [float(np.mean(points[x])) for x in xs]
-        opt.append((*key, parabola_optimum(xs, ys)))
+        ys = [
+            float(
+                np.mean([math.inf if value is None else value for value in points[x]])
+            )
+            for x in xs
+        ]
+        optimum = (
+            math.nan
+            if not all(math.isfinite(value) for value in ys)
+            else parabola_optimum(xs, ys)
+        )
+        opt.append((*key.__dict__.values(), optimum))
     with (out / "optima.csv").open("w", newline="") as f:
         w = csv.writer(f)
-        w.writerow(["stage", "arch", "arm", "width", "depth", "log2_lr_optimum"])
+        w.writerow([*ExperimentIdentity.__dataclass_fields__, "log2_lr_optimum"])
         w.writerows(opt)
     t = {}
     for r in rows:
@@ -108,8 +161,18 @@ def main(argv=None):
         )
     (out / "transfer.md").write_text("\n".join(lines) + "\n")
     (out / "gates.md").write_text(
-        "# Gates\n\nComputed from available completed runs; missing gates are unverified.\n"
+        "# Gates\n\nGate statuses are written by `collect.py`; absent inputs are MISSING.\n"
     )
+    exploratory = [row for row in rows if row.get("stage") in ("X", "XT")]
+    lines = ["# Exploratory cross-architecture constants", ""]
+    if not exploratory:
+        lines.append("No exploratory results are available.")
+    else:
+        for row in sorted(exploratory, key=lambda item: item["name"]):
+            lines.append(
+                f"- `{row['name']}`: test loss {measured_loss(row, 'test_loss'):.6g}"
+            )
+    (out / "exploratory.md").write_text("\n".join(lines) + "\n")
     if a.bench:
         with (out / "bench.csv").open("w", newline="") as f:
             csv.writer(f).writerow(

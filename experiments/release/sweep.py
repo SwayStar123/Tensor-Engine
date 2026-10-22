@@ -147,8 +147,15 @@ def base_config(variant, stage, arch, arm, width, depth, lr, seed):
 def run_name(c):
     suffix = "-beta" if c["engine_hold_betas"] else ""
     if c.get("gauge", "mup") != "mup":
-        suffix += f'-{c["gauge"]}'
-    return f'{c["stage"]}-{c["arch"]}-{c["arm"]}-d{c["width"]}-L{c["depth"]}-lr{c["log2_lr"]:.1f}-s{c["seed"]}{suffix}'
+        suffix += f"-{c['gauge']}"
+    if c.get("duration_factor", 1) != 1:
+        suffix += f"-Dx{c['duration_factor']:g}"
+    if c.get("scan_role"):
+        value = c["role_lr"][c["scan_role"]]
+        suffix += f"-{c['scan_role']}x{value:g}"
+    if c.get("transfer_source"):
+        suffix += f"-{c['transfer_source']}"
+    return f"{c['stage']}-{c['arch']}-{c['arm']}-d{c['width']}-L{c['depth']}-lr{c['log2_lr']:.1f}-s{c['seed']}{suffix}"
 
 
 def _results(root):
@@ -162,22 +169,25 @@ def _results(root):
 
 
 def best_lr(rows):
-    finite = [
-        r
-        for r in rows
-        if r.get("val_loss") is not None and math.isfinite(r["val_loss"])
-    ]
-    return (
-        min(finite, key=lambda r: (r["val_loss"], r["log2_lr"]))["log2_lr"]
-        if finite
-        else None
-    )
+    if not rows:
+        return None
+
+    def loss(row):
+        value = row.get("val_loss")
+        return value if value is not None and math.isfinite(value) else math.inf
+
+    return min(rows, key=lambda row: (loss(row), row["log2_lr"]))["log2_lr"]
 
 
-def target_sp_center(rows):
+def target_sp_center(rows, arch):
     grouped = {}
     for r in rows:
-        if r.get("stage") == "W" and r.get("arm") == "sp" and r.get("seed") == 1:
+        if (
+            r.get("stage") == "W"
+            and r.get("arch") == arch
+            and r.get("arm") == "sp"
+            and r.get("seed") == 1
+        ):
             grouped.setdefault((r["arch"], r["width"]), []).append(r)
     points = []
     for (_, _), values in grouped.items():
@@ -191,6 +201,22 @@ def target_sp_center(rows):
     slope, intercept = np.polyfit(*zip(*points), 1)
     target_params = max(x for x, _ in points)
     return round(2 * (slope * target_params + intercept)) / 2
+
+
+def proxy_lr(rows, arch, arm="engine", gauge="mup"):
+    candidates = [
+        row
+        for row in rows
+        if row.get("stage") in ("P", "X")
+        and row.get("arch") == arch
+        and row.get("arm") == arm
+        and row.get("gauge", "mup") == gauge
+        and row.get("seed") == 1
+    ]
+    optimum = best_lr(candidates)
+    if optimum is None:
+        raise ValueError(f"missing {arch} {arm} {gauge} proxy results")
+    return optimum
 
 
 def generate(variant, stage, phase, results):
@@ -212,7 +238,24 @@ def generate(variant, stage, phase, results):
                             compile=False,
                             nodes=1,
                             reference={"batch_seqs": 64, "tokens": 2000 * 64 * 1024},
+                            head_dim=32,
+                            micro_seqs=4,
+                            trace_axes={
+                                "width": [128, 256],
+                                "depth": [1, 2],
+                                **({"experts": [4, 8]} if arch == "deepseek" else {}),
+                            },
                         )
+                        if arch == "deepseek":
+                            config["dims"].update(
+                                head_dim=32,
+                                rotary_dim=8,
+                                index_dim=16,
+                                index_heads=2,
+                                window=32,
+                                topk_encoder=16,
+                                topk_decoder=16,
+                            )
                         configs.append(config)
     elif phase == "gpuresume":
         for arch in ("llama", "deepseek"):
@@ -241,12 +284,24 @@ def generate(variant, stage, phase, results):
         for arch in ("llama", "deepseek"):
             for arm in arms:
                 for width, depth in _shape(stage, arch, variant):
-                    for lr in half_grid(
-                        PROTOCOL["centres"][arch][arm], PROTOCOL["grid_points"][stage]
-                    ):
-                        configs.append(
-                            base_config(variant, stage, arch, arm, width, depth, lr, 1)
-                        )
+                    factors = (0.25, 1.0, 4.0) if stage == "D" else (1.0,)
+                    for factor in factors:
+                        for lr in half_grid(
+                            PROTOCOL["centres"][arch][arm],
+                            PROTOCOL["grid_points"][stage],
+                        ):
+                            config = base_config(
+                                variant, stage, arch, arm, width, depth, lr, 1
+                            )
+                            if stage == "D":
+                                proxy_tokens = config["tokens"]
+                                config["duration_factor"] = factor
+                                config["tokens"] = round(proxy_tokens * factor)
+                                config["reference"] = {
+                                    "batch_seqs": config["batch_seqs"],
+                                    "tokens": config["tokens"],
+                                }
+                            configs.append(config)
     elif phase in ("extend", "seeds"):
         keys = {
             (r["arch"], r["arm"], r["width"], r["depth"])
@@ -269,25 +324,54 @@ def generate(variant, stage, phase, results):
                 (
                     [lrs[0] - 1, lrs[0] - 0.5]
                     if optimum == lrs[0]
-                    else [lrs[-1] + 0.5, lrs[-1] + 1] if optimum == lrs[-1] else []
+                    else [lrs[-1] + 0.5, lrs[-1] + 1]
+                    if optimum == lrs[-1]
+                    else []
                 )
                 if phase == "extend"
                 else [optimum - 0.5, optimum, optimum + 0.5]
             )
             for lr in chosen:
-                for seed in ([1] if phase == "extend" else [2, 3]):
+                for seed in [1] if phase == "extend" else [2, 3]:
                     configs.append(
                         base_config(variant, stage, *key[:2], key[2], key[3], lr, seed)
                     )
     elif phase == "target":
-        center = target_sp_center(rows)
         for arch in ("llama", "deepseek"):
+            center = target_sp_center(rows, arch)
             w, d = _shape("T", arch, variant)[0]
             for lr in half_grid(center, 5):
                 configs.append(base_config(variant, "T", arch, "sp", w, d, lr, 1))
-    elif phase in ("smoke", "bench", "parity"):
+            engine_lr = proxy_lr(rows, arch)
+            for seed in (1, 2, 3):
+                configs.append(
+                    base_config(variant, "T", arch, "engine", w, d, engine_lr, seed)
+                )
+            beta = base_config(variant, "T", arch, "engine", w, d, engine_lr, 1)
+            beta["engine_hold_betas"] = True
+            configs.append(beta)
+            for arm in ("sp", "mup"):
+                transfer = base_config(
+                    variant, "T", arch, arm, w, d, proxy_lr(rows, arch, arm), 1
+                )
+                transfer["transfer_source"] = "proxy"
+                configs.append(transfer)
+    elif phase == "parity":
+        c = base_config(variant, "parity", "llama", "sp", 768, 12, math.log2(6e-4), 1)
+        c.update(
+            batch_seqs=512,
+            tokens=10_000_000_000,
+            warmup_frac=715 / (10_000_000_000 / (512 * 1024)),
+            reference={"batch_seqs": 512, "tokens": 10_000_000_000},
+        )
+        configs.append(c)
+    elif phase == "requeue":
+        c = base_config(variant, "requeue", "llama", "engine", 1024, 8, -8, 1)
+        c.update(name="requeue-llama", nodes=2, tokens=20_000_000_000, ckpt_minutes=5)
+        configs.append(c)
+    elif phase in ("smoke", "bench"):
         for arch in ("llama", "deepseek"):
-            for arm in (["sp", "mup", "engine"] if phase == "smoke" else ["engine"]):
+            for arm in ["sp", "mup", "engine"] if phase == "smoke" else ["engine"]:
                 for w, d in (
                     [(64, 2), (128, 2)]
                     if phase == "smoke"
@@ -307,26 +391,129 @@ def generate(variant, stage, phase, results):
                         c.update(
                             seq=128,
                             vocab=320,
-                            tokens=60 * c["batch_seqs"] * 128,
+                            head_dim=16,
+                            batch_seqs=8,
+                            micro_seqs=4,
+                            tokens=60 * 8 * 128,
                             compile=False,
                             deterministic=True,
                             ckpt_minutes=0.05,
                             eval_every=0,
                             final_eval_tokens=1024,
                             data_dir="data/bytes",
+                            mup_base_width=64,
+                            trace_axes={
+                                "width": [64, 128],
+                                "depth": [1, 2],
+                                **({"experts": [4, 8]} if arch == "deepseek" else {}),
+                            },
+                            reference={"batch_seqs": 8, "tokens": 60 * 8 * 128},
                         )
+                        if arch == "deepseek":
+                            c["experts"] = 4
+                            c["dims"] = {
+                                "head_dim": 16,
+                                "rotary_dim": 4,
+                                "index_dim": 8,
+                                "index_heads": 2,
+                                "window": 16,
+                                "topk_encoder": 8,
+                                "topk_decoder": 8,
+                                "groups": 2,
+                            }
                     configs.append(c)
+    elif phase == "xglobal":
+        for arch in ("llama", "deepseek"):
+            w, d = PROTOCOL["proxy"][arch]
+            for gauge in ("mup", "unit"):
+                for lr in half_grid(PROTOCOL["centres"][arch]["engine"], 9):
+                    c = base_config(variant, "X", arch, "engine", w, d, lr, 1)
+                    c["gauge"] = gauge
+                    configs.append(c)
+    elif phase == "xroles":
+        for arch in ("llama", "deepseek"):
+            w, d = PROTOCOL["proxy"][arch]
+            for gauge in ("mup", "unit"):
+                lr = proxy_lr(rows, arch, gauge=gauge)
+                for role in ("in", "hidden", "write", "out", "vector"):
+                    for octave in (-2, -1, 0, 1, 2):
+                        c = base_config(variant, "X", arch, "engine", w, d, lr, 1)
+                        c.update(gauge=gauge, role_lr={role: 2**octave}, scan_role=role)
+                        configs.append(c)
+    elif phase == "xfinal":
+        for arch in ("llama", "deepseek"):
+            w, d = PROTOCOL["proxy"][arch]
+            for gauge in ("mup", "unit"):
+                for seed in (1, 2, 3):
+                    c = base_config(
+                        variant,
+                        "X",
+                        arch,
+                        "engine",
+                        w,
+                        d,
+                        proxy_lr(rows, arch, gauge=gauge),
+                        seed,
+                    )
+                    c.update(gauge=gauge, transfer_source="own")
+                    configs.append(c)
+    elif phase == "xtransfer":
+        w, d = PROTOCOL["proxy"]["deepseek"]
+        for gauge in ("mup", "unit"):
+            center = proxy_lr(rows, "llama", gauge=gauge)
+            for source, lrs in (
+                ("llama-zero", [center]),
+                ("llama-retuned", half_grid(center, 7)),
+            ):
+                for lr in lrs:
+                    for seed in (1, 2, 3) if source == "llama-zero" else (1,):
+                        c = base_config(
+                            variant, "X", "deepseek", "engine", w, d, lr, seed
+                        )
+                        c.update(gauge=gauge, transfer_source=source)
+                        configs.append(c)
+    elif phase == "xtarget":
+        w, d = _shape("T", "deepseek", variant)[0]
+        for gauge in ("mup", "unit"):
+            candidates = [
+                row
+                for row in rows
+                if row.get("arch") == "deepseek"
+                and row.get("gauge") == gauge
+                and row.get("transfer_source") in ("llama-zero", "llama-retuned")
+            ]
+            if not candidates:
+                raise ValueError(f"missing conditional {gauge} transfer result")
+            chosen = min(
+                candidates,
+                key=lambda row: (
+                    math.inf if row.get("test_loss") is None else row["test_loss"]
+                ),
+            )
+            c = base_config(
+                variant, "XT", "deepseek", "engine", w, d, chosen["log2_lr"], 1
+            )
+            c.update(
+                gauge=gauge,
+                transfer_source=chosen["transfer_source"],
+                role_lr=chosen.get("role_lr", {}),
+            )
+            configs.append(c)
     else:
         raise ValueError(f"unsupported phase {phase}")
     for index, c in enumerate(configs):
         c.setdefault("stop_at_step", None)
         c.setdefault("gauge", "mup")
         c.setdefault("role_lr", {})
-        c["name"] = run_name(c)
+        if not c["name"]:
+            c["name"] = run_name(c)
         if phase == "gpuresume":
             mode = "det" if c["deterministic"] else "bf16"
             kind = "stop" if c["stop_at_step"] else "full"
-            c["name"] += f"-{mode}-{kind}"
+            c["name"] = f"gpuresume-{c['arch']}-{mode}-{kind}"
+    names = [c["name"] for c in configs]
+    if len(names) != len(set(names)):
+        raise ValueError(f"duplicate run name in {phase}")
     return configs
 
 
@@ -346,6 +533,12 @@ def main(argv=None):
             "parity",
             "tiny",
             "gpuresume",
+            "requeue",
+            "xglobal",
+            "xroles",
+            "xfinal",
+            "xtransfer",
+            "xtarget",
         ),
         required=True,
     )
@@ -359,7 +552,7 @@ def main(argv=None):
     out.mkdir(parents=True, exist_ok=True)
     groups = {}
     for c in configs:
-        path = out / f'{c["name"]}.json'
+        path = out / f"{c['name']}.json"
         content = json.dumps(c, indent=2) + "\n"
         if path.exists() and path.read_text() != content:
             raise RuntimeError(f"refusing to overwrite different config: {path}")

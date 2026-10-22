@@ -1,19 +1,32 @@
 #!/bin/bash
+#SBATCH --partition=booster
+#SBATCH --nodes=1
 #SBATCH --gres=gpu:4
 #SBATCH --signal=B:USR1@600
 #SBATCH --time=12:00:00
+#SBATCH --requeue
 set -uo pipefail
 
+wait_for_child() {
+    local child=$1 status
+    while true; do
+        wait "$child"
+        status=$?
+        if ! kill -0 "$child" 2>/dev/null; then
+            return "$status"
+        fi
+    done
+}
+
+source "${SLURM_SUBMIT_DIR:?}/experiments/release/slurm/env.sh"
 list=$1
 per_node=${2:-4}
-repo=$(git rev-parse --show-toplevel)
-source "$repo/experiments/release/slurm/env.sh"
 name=$(basename "$list")
 name=${name%.*}
 logdir=${RELEASE_ROOT:?}/logs/$name
 mkdir -p "$logdir"
 
-mapfile -t selected < <(python - "$list" "${SLURM_ARRAY_TASK_ID:-0}" "$per_node" <<'PY'
+mapfile -t selected < <("${release_python[@]}" - "$list" "${SLURM_ARRAY_TASK_ID:-0}" "$per_node" <<'PY'
 import sys
 from experiments.release.pack import commands
 for number, command in commands(sys.argv[1], int(sys.argv[2]), int(sys.argv[3])):
@@ -24,25 +37,26 @@ PY
 pids=()
 numbers=()
 forward() {
-    for pid in "${pids[@]}"; do kill -USR1 "$pid" 2>/dev/null || true; done
+    for pid in "${pids[@]}"; do
+        kill -USR1 -- "-$pid" 2>/dev/null || true
+    done
 }
 trap forward USR1
 
 for slot in "${!selected[@]}"; do
     number=${selected[$slot]%%$'\t'*}
     command=${selected[$slot]#*$'\t'}
-    # JSC allocates whole nodes; plain children preserve one stable GPU each, unlike nested srun/NCCL steps.
-    (cd "$repo" && CUDA_VISIBLE_DEVICES=$slot bash -lc "$command") >"$logdir/$number.log" 2>&1 &
+    (cd "$REPO" && exec setsid bash -c "exec $command") >"$logdir/$number.log" 2>&1 &
     pids+=("$!")
     numbers+=("$number")
 done
 
 codes=()
 for pid in "${pids[@]}"; do
-    wait "$pid"
+    wait_for_child "$pid"
     codes+=("$?")
 done
-decision=$(python - "${codes[@]}" <<'PY'
+decision=$("${release_python[@]}" - "${codes[@]}" <<'PY'
 import sys
 from experiments.release.pack import outcome
 print(outcome([int(value) for value in sys.argv[1:]]))
@@ -57,5 +71,10 @@ if [[ $decision == failed ]]; then
     exit 1
 fi
 if [[ $decision == requeue ]]; then
-    scontrol requeue "${SLURM_ARRAY_JOB_ID}_${SLURM_ARRAY_TASK_ID}"
+    if [[ -n ${SLURM_ARRAY_JOB_ID:-} ]]; then
+        target=${SLURM_ARRAY_JOB_ID}_${SLURM_ARRAY_TASK_ID}
+    else
+        target=$SLURM_JOB_ID
+    fi
+    scontrol requeue "$target"
 fi

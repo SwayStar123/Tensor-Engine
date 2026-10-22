@@ -2,17 +2,26 @@
 set -euo pipefail
 dry=false
 [[ ${1:-} == --dry-run ]] && dry=true
-root=${RELEASE_ROOT:-$(git rev-parse --show-toplevel)/results/release}
-export RELEASE_ROOT=$root
-python -m experiments.release.sweep --variant small --stage smoke --phase tiny
-python -m experiments.release.sweep --variant small --stage smoke --phase gpuresume
-list=$root/configs/small/stage1a.tasks
+repo=$(git rev-parse --show-toplevel) || { echo "run stage1a.sh from the repository root" >&2; exit 1; }
+source "$repo/experiments/release/slurm/env.sh"
+"${release_python[@]}" -m experiments.release.sweep --variant small --stage smoke --phase tiny
+"${release_python[@]}" -m experiments.release.sweep --variant small --stage smoke --phase gpuresume
+list=$RELEASE_ROOT/configs/small/stage1a.tasks
+printf -v python_command '%q ' "${release_python[@]}"
+python_command=${python_command% }
+mkdir -p "$(dirname "$list")"
 : >"$list"
-for config in "$root"/configs/small/smoke/*.json; do
-    echo "python -m experiments.release.train $config" >>"$list"
+for generated in \
+    "$RELEASE_ROOT/configs/small/smoke-tiny-n1.list" \
+    "$RELEASE_ROOT/configs/small/smoke-gpuresume-n1.list"; do
+    [[ -f $generated ]] || { echo "sweep did not write $generated" >&2; exit 1; }
+    while IFS= read -r config; do
+        [[ -n $config ]] && printf '%s -m experiments.release.train %q\n' "$python_command" "$config" >>"$list"
+    done <"$generated"
 done
 for arch in llama deepseek; do
-    echo "python -m experiments.release.coord --arch $arch --out $root/coord/$arch.json" >>"$list"
+    printf '%s -m experiments.release.coord --arch %q --out %q\n' \
+        "$python_command" "$arch" "$RELEASE_ROOT/coord/$arch.json" >>"$list"
 done
 count=$(awk 'NF && $1 !~ /^#/' "$list" | wc -l)
 elements=$(( (count + 3) / 4 ))
@@ -21,6 +30,6 @@ if $dry; then
 else
     job=$(sbatch --parsable --account="${ACCOUNT:?}" --array="0-$((elements - 1))" \
         experiments/release/slurm/pack.sbatch "$list" 4)
-    echo "submitted $job"
+    echo "stage1a: $job"
 fi
-echo "collect: python -m experiments.release.collect --stage 1a --root $root"
+echo "collect: ${release_python[*]} -m experiments.release.collect --stage 1a --root $RELEASE_ROOT"

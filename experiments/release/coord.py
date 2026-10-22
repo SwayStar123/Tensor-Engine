@@ -147,6 +147,7 @@ def main():
             }
     failed = False
     criteria = []
+    conformance_failures = []
     x = np.log2(widths)
     for arm, by_width in collected.items():
         print(arm)
@@ -160,17 +161,16 @@ def main():
                 else key != "trained_logits" or slope >= 0.3
             )
             failed |= not meets
+            threshold = 0.15 if arm in {"mup", "engine"} else 0.3
+            when, tensor = key.split("_", 1)
             criteria.append(
                 {
                     "arm": arm,
-                    "measurement": key,
+                    "tensor": tensor,
+                    "when": when,
                     "slope": slope,
-                    "threshold": (
-                        "abs <= 0.15"
-                        if arm in {"mup", "engine"}
-                        else ">= 0.3 (trained logits)"
-                    ),
-                    "status": "PASS" if meets else "FAIL",
+                    "threshold": threshold,
+                    "passed": meets,
                 }
             )
             print(f"  {key}: slope={slope:+.4f} {'PASS' if meets else 'FAIL'}")
@@ -181,7 +181,8 @@ def main():
                 "arch": args.arch,
                 "widths": widths,
                 "criteria": criteria,
-                "passed": not failed,
+                "conformance_failures": conformance_failures,
+                "passed": not failed and not conformance_failures,
             },
             indent=2,
         )

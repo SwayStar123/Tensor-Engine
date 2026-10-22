@@ -18,7 +18,7 @@ import numpy as np
 import torch
 import torch.distributed as dist
 import torch.distributed.checkpoint as dcp
-from torch.distributed.checkpoint.state_dict import get_state_dict, set_state_dict
+from torch.distributed.checkpoint.state_dict import get_model_state_dict, set_model_state_dict
 import torch.nn.functional as F
 
 from . import arms
@@ -93,8 +93,8 @@ def _save(path, model, optimizer, step, gpu_seconds, rank, world):
     path.mkdir(parents=True, exist_ok=True)
     target = path / f"step_{step}"
     target.mkdir(exist_ok=True)
-    model_state, optim_state = get_state_dict(model, optimizer)
-    dcp.save({"model": model_state, "optimizer": optim_state}, checkpoint_id=target)
+    dcp.save({"model": get_model_state_dict(model)}, checkpoint_id=target)
+    torch.save(optimizer.state_dict(), target / f"optimizer_{rank}.pt")
     rng = {
         "torch": torch.get_rng_state(),
         "cuda": torch.cuda.get_rng_state() if torch.cuda.is_available() else None,
@@ -108,13 +108,17 @@ def _save(path, model, optimizer, step, gpu_seconds, rank, world):
         (target / "meta.json").write_text(
             json.dumps({"step": step, "gpu_seconds": gpu_seconds})
         )
+        (target / "complete").write_text("complete\n")
+        previous = None
+        if (path / "latest").exists():
+            previous = (path / "latest").read_text().strip()
         temporary = path / "latest.tmp"
         temporary.write_text(target.name)
         os.replace(temporary, path / "latest")
         import shutil
 
         for old in path.glob("step_*"):
-            if old != target:
+            if old != target and old.name != previous:
                 shutil.rmtree(old)
     if world > 1:
         dist.barrier()
@@ -125,14 +129,13 @@ def _load(path, model, optimizer, rank):
     if not latest.exists():
         return 0, 0.0
     target = path / latest.read_text().strip()
-    model_state, optim_state = get_state_dict(model, optimizer)
-    state = {"model": model_state, "optimizer": optim_state}
+    if not (target / "complete").exists():
+        raise RuntimeError(f"incomplete checkpoint: {target}")
+    state = {"model": get_model_state_dict(model)}
     dcp.load(state, checkpoint_id=target)
-    set_state_dict(
-        model,
-        optimizer,
-        model_state_dict=state["model"],
-        optim_state_dict=state["optimizer"],
+    set_model_state_dict(model, state["model"])
+    optimizer.load_state_dict(
+        torch.load(target / f"optimizer_{rank}.pt", map_location="cpu", weights_only=False)
     )
     rng = torch.load(target / f"rng_{rank}.pt", map_location="cpu", weights_only=False)
     torch.set_rng_state(rng["torch"])
@@ -159,9 +162,9 @@ def main(path):
         )
     root = _root()
     run = root / "runs" / cfg.name
-    run.mkdir(parents=True, exist_ok=True)
     if (run / "final.json").exists():
         return 0
+    run.mkdir(parents=True, exist_ok=True)
     stop = run / "STOP"
     signal_stop = False
 
@@ -184,7 +187,7 @@ def main(path):
             f"run needs {steps * cfg.batch_seqs} windows but only {train.windows(cfg.seq)} exist"
         )
     order = Order(train.windows(cfg.seq), cfg.seed)
-    model = arms.construct(cfg)
+    model = arms.construct(cfg, indexer_loss=cfg.arch == "deepseek")
     info = arms.initialize(cfg, model)
     if cfg.arch == "deepseek":
         arms.assert_sparse_matches_dense(model)
@@ -271,6 +274,7 @@ def main(path):
             np.asarray(values, dtype="<i8").tobytes()
         ).hexdigest()  # noqa: E731
         losses = []
+        indexer_losses = []
         for micro in range(accumulation):
             part = local_indices[micro * cfg.micro_seqs : (micro + 1) * cfg.micro_seqs]
             inputs, targets = _batch(train, order, part, cfg.seq, device)
@@ -287,12 +291,20 @@ def main(path):
             ):
                 logits = model(inputs)
                 loss = F.cross_entropy(logits.flatten(0, 1), targets.flatten())
-            (loss / accumulation).backward()
+                indexer_loss = logits.new_zeros(())
+                for module in model.modules():
+                    if hasattr(module, "indexer_kl") and module.indexer_kl is not None:
+                        indexer_loss = indexer_loss + module.indexer_kl
+            ((loss + indexer_loss) / accumulation).backward()
             losses.append(loss.detach())
+            indexer_losses.append(indexer_loss.detach())
         mean_loss = torch.stack(losses).mean()
+        mean_indexer_loss = torch.stack(indexer_losses).mean()
         if world > 1:
             dist.all_reduce(mean_loss)
+            dist.all_reduce(mean_indexer_loss)
             mean_loss /= world
+            mean_indexer_loss /= world
         if not torch.isfinite(mean_loss):
             diverged = step
             break
@@ -325,6 +337,7 @@ def main(path):
                     "step": step + 1,
                     "tokens": (step + 1) * cfg.batch_seqs * cfg.seq,
                     "loss": float(mean_loss),
+                    "indexer_loss": float(mean_indexer_loss),
                     "lr_scale": scale,
                     "grad_norm": float(grad_norm),
                     "clipped": cfg.clip is not None and float(grad_norm) > cfg.clip,
@@ -442,7 +455,7 @@ def main(path):
             test_loss=test_loss,
             diverged=diverged,
             gpu_seconds=gpu_seconds,
-            finished=True,
+            finished=diverged is None,
         )
         (run / "final.json").write_text(
             json.dumps(final, indent=2, sort_keys=True) + "\n"

@@ -222,22 +222,31 @@ Starts only after every Stage 2 gate passes and the user gives go.
 
 ## Running on JUPITER
 
-1. On the login node, clone the repository and export `ACCOUNT`, `RELEASE_ROOT` and a `RELEASE_VENV` path on
-   `$SCRATCH`; run `bash experiments/release/slurm/setup_env.sh`.
-2. Download with `python -m experiments.release.preprocess download --out "$RELEASE_ROOT/source" --files N`, then
-   tokenize in a one-node CPU booster job with `python -m experiments.release.preprocess tokenize --src
-   "$RELEASE_ROOT/source" --out "$RELEASE_ROOT/data" --tokenizer gpt2 --workers 72`; run `python -m
-   experiments.release.preprocess verify --data "$RELEASE_ROOT/data"`.
-3. Run Stage 1a with `bash experiments/release/slurm/stage1a.sh`, then collect it with `python -m
-   experiments.release.collect --stage 1a --root "$RELEASE_ROOT"`. Run Stage 1b the same way with `stage1b.sh` and
-   `--stage 1b`. The generic packer is `sbatch experiments/release/slurm/pack.sbatch TASKS [TASKS_PER_NODE]`;
-   collectable stages deliberately need one submit command and one collect command.
-4. Stage 2 runs one driver per dependent phase: `grid`, `extend`, and `seeds` for W/L/D/P; `target` twice; `parity`;
-   then exploratory `xglobal`, each ordered `xroles` scan, `xfinal`, both `xtransfer` calls, and conditional `xtarget`.
-   After the final job, run `python -m experiments.release.collect --stage 2 --root "$RELEASE_ROOT"` and stop unless
-   every gate passes.
-5. After explicit approval, run the same phase-driver sequence for MEDIUM, including conditional `xtarget`, and
-   collect with `python -m experiments.release.collect --stage 3 --root "$RELEASE_ROOT"`.
+1. On the login node: clone the repository; enter its root; export `ACCOUNT`, `RELEASE_ROOT`, and a
+   `RELEASE_VENV` path on `$SCRATCH`; then run `bash experiments/release/slurm/setup_env.sh`.
+2. Download there with `"$RELEASE_VENV/bin/python" -m experiments.release.preprocess download --out
+   "$RELEASE_ROOT/source" --files N`. Tokenize on one CPU-only booster node with `sbatch --partition=booster
+   --nodes=1 --time=02:00:00 --wrap='"$RELEASE_VENV/bin/python" -m experiments.release.preprocess tokenize --src
+   "$RELEASE_ROOT/source" --out "$RELEASE_ROOT/data" --tokenizer gpt2 --workers 72'`, then verify with
+   `"$RELEASE_VENV/bin/python" -m experiments.release.preprocess verify --data "$RELEASE_ROOT/data"`.
+3. Run `bash experiments/release/slurm/stage1a.sh`, then `"$RELEASE_VENV/bin/python" -m
+   experiments.release.collect --stage 1a --root "$RELEASE_ROOT"`. If it passes, run `bash
+   experiments/release/slurm/stage1b.sh`, then the same collect command with `--stage 1b`.
+4. For Stage 2 SMALL, submit W/L/D/P phases in order (`grid`, `extend`, `seeds`), followed by `target`, `parity`,
+   `xglobal`, each ordered `xroles` scan, `xfinal`, both `xtransfer` scans, and conditional `xtarget`; generate each
+   with `"$RELEASE_VENV/bin/python" -m experiments.release.sweep --variant small --stage STAGE --phase PHASE` and
+   submit its emitted node-count list through `run.sbatch`. Collect Stage 2 and stop unless every gate passes.
+5. After explicit approval, repeat that phase order with `--variant medium`, including conditional `xtarget`, and
+   collect Stage 3.
+
+Apptainer fallback:
+1. Build once: `apptainer build "$RELEASE_ROOT/release.sif" experiments/release/slurm/release.def`.
+2. Export `RELEASE_CONTAINER="$RELEASE_ROOT/release.sif"` before setup or submission.
+3. Re-run `setup_env.sh`; all launchers then use the container with `--nv`.
+
+For other independent one-GPU commands, put one command per line in `TASKS` and submit `sbatch
+experiments/release/slurm/pack.sbatch TASKS [TASKS_PER_NODE]`. The packer assigns one GPU per command and requeues an
+array element when any trainer exits with the checkpoint code.
 
 ## Change log
 

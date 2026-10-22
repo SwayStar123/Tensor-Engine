@@ -1,10 +1,4 @@
-"""Model construction and the three pre-registered parameterization arms.
-
-The μP arm is the practitioner reading of TP5 Table 3 with SP's fixed-standard-
-deviation initialization: fixed std is the common SP baseline, so only the
-table's relative output variance is applied.  Since head dimension is fixed,
-the 1/d versus 1/sqrt(d) attention convention differs only by a constant.
-"""
+"""Parameterization arms for the release experiment."""
 
 from __future__ import annotations
 
@@ -36,7 +30,7 @@ def _dims(cfg):
     return Dims(**cfg.dims)
 
 
-def construct(cfg, *, sparse_moe=None):
+def construct(cfg, *, sparse_moe=None, indexer_loss=False):
     torch.manual_seed(cfg.seed)
     if cfg.arch == "llama":
         return Llama(
@@ -50,6 +44,7 @@ def construct(cfg, *, sparse_moe=None):
         vocab=cfg.vocab,
         dims=_dims(cfg),
         sparse_moe=sparse,
+        indexer_loss=indexer_loss,
     )
 
 
@@ -171,8 +166,12 @@ def _width_scaled_shapes(cfg):
             )
         elif ratios == [2, 1]:
             result[name] = "input"
-        else:
+        elif parameter.ndim < 2:
             result[name] = "vector"
+        elif ratios == [1, 1]:
+            result[name] = "fixed"
+        else:
+            raise ValueError(f"{name}: unsupported width shape ratios {ratios}")
     return result
 
 
