@@ -10,7 +10,8 @@ from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.primitives.norm import radial_share
 from tensor_engine.tp.program import LimitModel
 from tensor_engine.tp.series import Series, Term
-from tensor_engine.tp.tape import BACKWARD_WINDOW, Layout, Node, Pull, Tape
+from tensor_engine.tp.series import WINDOW
+from tensor_engine.tp.tape import Layout, Node, Pull, Tape
 
 from .tp_checks import limit_vs_finite
 
@@ -76,7 +77,7 @@ def test_the_full_series_vjp_keeps_the_radial_identity_at_every_order(kind):
     plain = leading.smooth(normalise, [x], [0], axes, odd=True)
     (gx,) = leading.entries[-1].vjp(g)
     assert plain.value.terms.keys() == out.value.terms.keys()
-    expected = {e for e in radial.terms if e >= radial.lead - BACKWARD_WINDOW}
+    expected = {e for e in radial.terms if e >= radial.lead - WINDOW}
     represented = {a + b for a in gx.terms for b in x.value.terms}
     assert expected <= represented
     for e in expected:
