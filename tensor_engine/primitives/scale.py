@@ -103,7 +103,8 @@ class Scale(Primitive):
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
         if "table_value" in op.attrs:
-            from ..step_constants import StepRule, table_scaled
+            from ..coordinate_moments import table_scaled
+            from ..step_constants import StepRule
             table = _table(op, sc.ctx, sc.seq_len)
             x = xs[0]
             out = table_scaled(sc, x, table)

@@ -88,7 +88,8 @@ class Mul(Primitive):
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
-        from ..step_constants import StepRule, common_source_product, product_stat
+        from ..coordinate_moments import common_source_product
+        from ..step_constants import StepRule, product_stat
         from ..use_kernels import Uses, across_mean
         a, b = xs
         ua, ub = sc.uses_of(a), sc.uses_of(b)

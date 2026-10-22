@@ -15,7 +15,8 @@ from tensor_engine.exponents import Mono
 from tensor_engine.frontend import trace
 from tensor_engine.primitives.reshape import Reshape
 from tensor_engine.primitives.scale import Scale
-from tensor_engine.step_constants import Stat, common_source_product, product_stat, step_constants, table_scaled
+from tensor_engine.coordinate_moments import common_source_product, table_scaled
+from tensor_engine.step_constants import Stat, product_stat, step_constants
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.use_kernels import Uses, across_matrix, coherence, dense, finite_width, indicator_uses
 from tensor_engine.validate import measure_first_step
@@ -181,13 +182,13 @@ def test_fixed_table_common_source_product_uses_weighted_wick_law(monkeypatch, l
     standard_error = float(np.std(squared, ddof=1) / math.sqrt(squared.size) / (2.0 * measured))
     assert abs(predicted - measured) < 5 * standard_error
 
-    import tensor_engine.step_constants as constants_module
-    original = constants_module.table_scaled
+    import tensor_engine.coordinate_moments as moments_module
+    original = moments_module.table_scaled
 
     def discard_lineage(sc, stat, table):
         return replace(original(sc, stat, table), lineage=None)
 
-    monkeypatch.setattr(constants_module, "table_scaled", discard_lineage)
+    monkeypatch.setattr(moments_module, "table_scaled", discard_lineage)
     independent = math.sqrt(np.mean(np.asarray(left) ** 2) * np.mean(np.asarray(right) ** 2))
     counterfactual = step_constants(model, SGD, batch=1, seq_len=1).forward["table product"][0].rms
     assert counterfactual == pytest.approx(independent)
@@ -252,14 +253,14 @@ def test_indicator_common_source_product_uses_exact_indicator_law(monkeypatch, e
     assert predicted.abs == pytest.approx(float(selected.abs().mean()))
     assert predicted.kurt == pytest.approx(float(selected.pow(4).mean() / observed_second.square()))
 
-    import tensor_engine.step_constants as constants_module
-    original = constants_module._indicator_product
+    import tensor_engine.coordinate_moments as moments_module
+    original = moments_module._indicator_product
 
     def drop_law_components(a, b, source_uses, name):
         result = original(a, b, source_uses, name)
         return replace(result, uses=Uses(result.uses.within, result.uses.across))
 
-    monkeypatch.setattr(constants_module, "_indicator_product", drop_law_components)
+    monkeypatch.setattr(moments_module, "_indicator_product", drop_law_components)
     counterfactual = step_constants(model, SGD, batch=2, seq_len=2).forward["indicator product"][0]
     if encoding == "one_hot":
         counterfactual_coherence = coherence(counterfactual.uses, Uses(np.eye(2), 0.0), batch=2).shared
@@ -407,15 +408,15 @@ def test_traced_fixed_table_covariance_reaches_executed_first_step(monkeypatch):
 
     assert abs(predicted - measured.mean()) < 5 * standard_error
 
-    import tensor_engine.step_constants as constants_module
-    original = constants_module.table_scaled
+    import tensor_engine.coordinate_moments as moments_module
+    original = moments_module.table_scaled
 
     def independent(sc, stat, table):
         result = original(sc, stat, table)
         independent_uses = Uses(np.diag(np.diag(result.uses.within)), 0.0)
         return replace(result, uses=independent_uses, rho=0.0, rho_across=0.0)
 
-    monkeypatch.setattr(constants_module, "table_scaled", independent)
+    monkeypatch.setattr(moments_module, "table_scaled", independent)
     counterfactual = step_constants(model, SGD, batch=2, seq_len=3, data=data,
                                     input_stats=input_stats).params[key].gain
     with pytest.raises(AssertionError):
