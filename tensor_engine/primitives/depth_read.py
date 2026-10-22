@@ -155,7 +155,7 @@ class DepthRead(Primitive):
         # coherent in training, independent at init (`rules._pick`)
         training = values + rules.aligned_gain(d, Coherence.ALIGNED) + rules.aligned_gain(n, Coherence.ALIGNED)
         init = values + rules.aligned_gain(d, Coherence.INDEPENDENT) + rules.aligned_gain(n, Coherence.INDEPENDENT)
-        return rules._pick([training + weight, init + weight], a)
+        return rules._pick([training + weight, init + weight], a, op)
 
     def carried(self, op):
         return op.inputs                    # mixes the sources' coordinates

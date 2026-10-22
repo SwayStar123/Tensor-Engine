@@ -599,3 +599,24 @@ def copy_common(graph: Graph) -> list[str]:
         if any(id(v) in ups for v in trainable for ups in feeds):
             out.append(op.output.name)
     return out
+
+
+def broadcast_parameter_means(graph: Graph):
+    """Return each broadcast-parameter use's structural zero or stated Theta(1) loss/data mean."""
+    from .assumptions import BroadcastMean
+    from .onset import invariant_param_uses
+
+    null = invariant_param_uses(graph)
+    out = []
+    for op in graph.ops:
+        p = op.param
+        if p is None or p.is_matrix:
+            continue
+        if op.output.name in null:
+            mean = BroadcastMean(None)
+        else:
+            axes = sorted(d.name for d in op.output.dims if d not in p.out_dims + p.in_dims)
+            statistic = f"mean loss-gradient contribution over {', '.join(axes) or 'broadcast copies'} at {op.output.name}"
+            mean = BroadcastMean(Mono(), statistic)
+        out.append((op.output.name, mean))
+    return out

@@ -1209,6 +1209,9 @@ def derive_for(graph: Graph, optimizer, assumptions: Assumptions = Assumptions()
     for name, assumptions in _primitive_param_stated(graph).items():
         if name in by_param:
             by_param[name] = tuple(dict.fromkeys(by_param[name] + assumptions))
+    for name, assumptions in _broadcast_param_stated(graph, d.assumptions).items():
+        if name in by_param:
+            by_param[name] = tuple(dict.fromkeys(by_param[name] + assumptions))
     from .calculus import ORTHOGONAL_INPUT_CAPTURE
     from .capture import certificates
     d.capture = certificates(d, optimizer, ORTHOGONAL_INPUT_CAPTURE, updates)
@@ -1231,6 +1234,23 @@ def _primitive_param_stated(graph: Graph) -> dict[str, tuple[Stated, ...]]:
         names = dict.fromkeys(op.param.name for op in block.ops if op.param is not None)
         for name in names:
             result[name] = tuple(dict.fromkeys(result.get(name, ()) + assumptions))
+    return result
+
+
+def _broadcast_param_stated(graph: Graph, assumptions: Assumptions) -> dict[str, tuple[Stated, ...]]:
+    """Data statistics read by broadcast parameter sums, grouped by parameter."""
+    means = dict(assumptions.broadcast_means or ())
+    result: dict[str, tuple[Stated, ...]] = {}
+    for op in graph.ops:
+        mean = means.get(op.output.name)
+        if (op.param is None or mean is None or mean.statistic is None
+                or op.output.size == op.param.fan_out):
+            continue
+        value = "exactly zero" if mean.exponent is None else f"Theta({mean.exponent})"
+        stated = Stated(f"broadcast gradient mean at {op.output.name}",
+                        f"{mean.statistic} is {value}; this loss/data statistic is not forced by graph "
+                        "structure")
+        result[op.param.name] = tuple(dict.fromkeys(result.get(op.param.name, ()) + (stated,)))
     return result
 
 
@@ -1551,11 +1571,22 @@ def resolve_assumptions(graph: Graph, assumptions: Assumptions) -> Assumptions:
     (`provenance.copy_common`)."""
 
     from . import roles
-    from .provenance import copy_common, init_coherence
+    from .provenance import broadcast_parameter_means, copy_common, init_coherence
     if assumptions.depth_tied is None:
         assumptions = replace(assumptions, depth_tied=tuple(roles.depth_tied_residuals(graph)))
     if assumptions.copy_common is None:
         assumptions = replace(assumptions, copy_common=tuple(copy_common(graph)))
+    inferred_means = dict(broadcast_parameter_means(graph))
+    supplied_means = dict(assumptions.broadcast_means or ())
+    unknown_means = sorted(supplied_means.keys() - inferred_means.keys())
+    if unknown_means:
+        raise DerivationError(f"broadcast_means names no broadcast parameter use: {unknown_means}")
+    for name, mean in supplied_means.items():
+        inferred = inferred_means[name]
+        if mean.exponent is not None and mean.statistic is None:
+            mean = replace(mean, statistic=inferred.statistic)
+        inferred_means[name] = mean
+    assumptions = replace(assumptions, broadcast_means=tuple(inferred_means.items()))
     if assumptions.init_coherent is None:
         contractions = init_coherence(graph)
         assumptions = replace(assumptions,
