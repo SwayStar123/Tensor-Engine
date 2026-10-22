@@ -7,6 +7,7 @@ from tensor_engine import torch_ops
 from tensor_engine.claims import (
     ATTENTION_ONE_DIM_NORM_VJP_ZERO,
     ATTENTION_KEY_CONSTANTS_POSITIVE,
+    ATTENTION_NONUNIFORM_GAIN_PROJECTION_COUNTEREXAMPLE,
     ATTENTION_QUERY_CONSTANTS_POSITIVE,
     ATTENTION_REVERSE_MARKOV,
     ATTENTION_SCORE_BOUND,
@@ -30,6 +31,7 @@ def test_attention_ball_claims_name_executed_ops_and_law() -> None:
             ATTENTION_VALUE_BACKWARD_ENERGY,
             ATTENTION_SINGLE_KEY_ZERO,
             ATTENTION_ONE_DIM_NORM_VJP_ZERO,
+            ATTENTION_NONUNIFORM_GAIN_PROJECTION_COUNTEREXAMPLE,
             ATTENTION_SCORE_BOUND,
             GAUSSIAN_MATRIX_FOURTH,
             GAUSSIAN_MATRIX_SMALL_BALL,
@@ -62,6 +64,19 @@ def test_attention_ball_claims_name_executed_ops_and_law() -> None:
     assert "remaining law-to-event W_q inequality is not claimed" in ATTENTION_QUERY_CONSTANTS_POSITIVE.statement
     assert "K*s^2/R^2<beta_k" in ATTENTION_KEY_CONSTANTS_POSITIVE.statement
     assert "executed W_k inequality remain open" in ATTENTION_KEY_CONSTANTS_POSITIVE.statement
+    assert "squared norm 1/8" in ATTENTION_NONUNIFORM_GAIN_PROJECTION_COUNTEREXAMPLE.statement
+    assert "cannot be claimed under Setting S as written" in ATTENTION_NONUNIFORM_GAIN_PROJECTION_COUNTEREXAMPLE.statement
+
+
+def test_nonuniform_gain_breaks_unweighted_projection_lower_bound() -> None:
+    q = torch.tensor([[1.0, 1.0]], dtype=torch.float64, requires_grad=True)
+    gain = torch.tensor([1.0, 2.0], dtype=torch.float64)
+    y = torch.tensor([[1.0, 0.5]], dtype=torch.float64)
+    out = torch_ops.norm(q, 1, gain=gain, eps=0.0, kind="rms")
+    (dq,) = torch.autograd.grad(out, q, y)
+    tangent = y - (y @ q.detach().T / (q.detach() @ q.detach().T)) * q.detach()
+    assert torch.equal(dq, torch.zeros_like(dq))
+    assert tangent.square().sum().item() == 0.125
 
 
 def test_attention_init_backward_monte_carlo_a3_to_a6() -> None:

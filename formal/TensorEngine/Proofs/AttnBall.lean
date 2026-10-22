@@ -64,6 +64,17 @@ theorem attention_one_dim_norm_vjp_zero_identity_holds : attention_one_dim_norm_
   rw [sq_abs]
   ring
 
+theorem attention_nonuniform_gain_projection_counterexample_identity_holds :
+    attention_nonuniform_gain_projection_counterexample_identity := by
+  unfold attention_nonuniform_gain_projection_counterexample_identity
+  dsimp
+  constructor
+  · intro i
+    fin_cases i <;>
+      norm_num [rmsnormGainVjp, rmsnormVjp_apply, meanSquare_eq, dot, sumFin_eq_sum,
+        Fin.sum_univ_two]
+  · norm_num [dot, sumFin_eq_sum, Fin.sum_univ_two]
+
 theorem gaussian_matrix_fourth_identity_holds : gaussian_matrix_fourth_identity := by
   intro Ω _ _ m d M g hg
   have hint : ∀ i k : Fin m, Integrable (fun ω =>

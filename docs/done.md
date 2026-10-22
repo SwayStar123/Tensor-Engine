@@ -811,6 +811,8 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   training model; Adam's coupled training recursion remains open.
 - **P0.3 attention score bound (2026-10-22):** proved the executed RMSNorm/contract bound
   `|z| ≤ f d g_hi²`; the conditional small-ball and centred-gradient steps remain open.
+- **P0.3 A4 statement audit (2026-10-22):** proved an executed two-dimensional counterexample to the proposed
+  unweighted projection bound for non-uniform RMS gains; A4 remains open under the corrected hypothesis.
 - **P0.3 attention small balls (2026-10-22):** proved probability-space Paley--Zygmund and its fixed-matrix Gaussian
   and fixed-dimensional Gaussian-norm corollaries; random-matrix conditioning remains open.
 - **P0.8.1 partial (2026-10-08): rule-model frontier coverage.** Modelled every rule direction for the parameter-free

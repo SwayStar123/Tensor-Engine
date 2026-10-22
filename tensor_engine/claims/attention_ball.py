@@ -71,6 +71,29 @@ ATTENTION_ONE_DIM_NORM_VJP_ZERO = Claim(
 """,
 )
 
+ATTENTION_NONUNIFORM_GAIN_PROJECTION_COUNTEREXAMPLE = Claim(
+    name="attention_nonuniform_gain_projection_counterexample",
+    used_by="P0.3 A4: rules out the proposed unweighted P_q spread bound for non-uniform RMSNorm gains",
+    statement=(
+        "The proposed A4 deterministic step is false for merely coordinatewise-bounded gains. In d=2, take "
+        "q=(1,1), gain=(1,2), eps_norm=0, and incoming cotangent y=(1,1/2). The executed "
+        "`Ops.rmsnormGainVjp` is zero because gain*y=q is radial, although the unweighted tangent projection "
+        "y-<y,q>/<q,q>q=(1/4,-1/4) has squared norm 1/8. Thus no positive lower bound proportional to "
+        "(g_lo/rho_q)^2 ||(I-P_q)y||^2 follows from g_lo<=gain_c<=g_hi. A valid A4 must either assume the "
+        "initial gain is scalar (as in the executed deep_transformer initialization) or use the gain-weighted "
+        "projection `P_q diag(gain) y`; the requested covariance trace and assembled probability cannot be "
+        "claimed under Setting S as written. " + _LAW
+    ),
+    terms=(),
+    lean_identity="""
+let q : Fin 2 → ℝ := ![1, 1]
+let gain : Fin 2 → ℝ := ![1, 2]
+let y : Fin 2 → ℝ := ![1, 1 / 2]
+(∀ i, Ops.rmsnormGainVjp 0 gain y q i = 0) ∧
+  (∑ i, (y i - (Ops.dot 2 y q / Ops.dot 2 q q) * q i) ^ 2) = 1 / 8
+""",
+)
+
 GAUSSIAN_MATRIX_FOURTH = Claim(
     name="gaussian_matrix_fourth",
     used_by="P0.3 conditional Gaussian small-ball bounds for attention backward",
@@ -299,6 +322,7 @@ ATTENTION_KEY_CONSTANTS_POSITIVE = Claim(
 )
 
 CLAIMS = (ATTENTION_VALUE_BACKWARD_ENERGY, ATTENTION_SINGLE_KEY_ZERO, ATTENTION_ONE_DIM_NORM_VJP_ZERO,
+          ATTENTION_NONUNIFORM_GAIN_PROJECTION_COUNTEREXAMPLE,
           GAUSSIAN_MATRIX_FOURTH, GAUSSIAN_NORM_MOMENTS, PALEY_ZYGMUND_FINITE, PALEY_ZYGMUND,
           GAUSSIAN_NORM_SMALL_BALL, GAUSSIAN_MATRIX_SMALL_BALL,
           CONDITIONAL_GAUSSIAN_MATRIX_SMALL_BALL, ATTENTION_SCORE_BOUND, ATTENTION_REVERSE_MARKOV,

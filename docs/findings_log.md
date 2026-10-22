@@ -3,6 +3,13 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-22 — Non-uniform RMS gains invalidate the proposed unweighted attention spread bound
+
+For `q=(1,1)`, gain `(1,2)`, and incoming cotangent `(1,1/2)`, the executed zero-epsilon RMSNorm VJP is zero while
+the cotangent's unweighted projection orthogonal to `q` has squared norm `1/8`.  Thus coordinatewise positive gain
+bounds do not imply the proposed A4 lower bound using `(I-P_q)y`.  The attention-init proof must use the
+gain-weighted projection or explicitly use the scalar gain at initialization.
+
 ## 2026-10-16 — mHC Sinkhorn reads are unknown under the copy-deviation rules
 
 With the mixing contracting the streams' deviation, the mixing-logit gate and bias carry no depth exponent, so the

@@ -9,6 +9,7 @@ namespace TensorEngine
 #print axioms attention_value_backward_energy_identity_holds
 #print axioms attention_single_key_zero_identity_holds
 #print axioms attention_one_dim_norm_vjp_zero_identity_holds
+#print axioms attention_nonuniform_gain_projection_counterexample_identity_holds
 #print axioms gaussian_matrix_fourth_identity_holds
 #print axioms gaussian_norm_moments_identity_holds
 #print axioms paley_zygmund_finite_identity_holds
