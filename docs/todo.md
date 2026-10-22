@@ -504,7 +504,11 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     - the executed ε-final Sinkhorn uses the iteration-uniform entry bound and inverse composed-depth ε described in
       `docs/research/mhc_executed_sinkhorn.md`. Open:
       - an iteration-uniform logit-Jacobian: the proved column-defect sensitivity
-        (`sinkhorn_column_defect_sensitivity`) carries an iters-dependent constant 4^iters;
+        (`sinkhorn_column_defect_sensitivity`) carries an iters-dependent constant 4^iters. Recommended route
+        (`docs/research/spectral_view.md` §1): the log-response is projectively iteration-invariant (proved, every
+        ε), the ε = 0 sup bound is iteration-uniform by a Dobrushin recursion conditional on kernel floors (F) for the
+        row-normalised states, the weighted-L2 bound needs the marginal-oscillation summability (H_osc); Lean targets
+        listed there, ε > 0 sup bound conjectured;
       - the DeepSeek P3.2 damping case now derives, but its damping step hits `ScaleTooComplex` (33 > 32 monomials in
         `route.delta` via `_product_delta`); `tests/test_damping_regime.py` pins it;
       - centered backward remains conservative for input-dependent or random Jacobians (`dropout`, `delta_rule`,
@@ -597,7 +601,11 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        attained-change provenance; certify non-vanishing verdicts against C0-C7 (unverified external note
        external/2026-10-16b). Resolve the reads left `unknown`: the four mHC Sinkhorn reads per
        DeepSeek V4 / V4.1 replica (PR #22: the copy-deviation envelope is Θ(1), no attained contribution) need an
-       attained lower bound on the Sinkhorn logit-Jacobian to become nondegenerate (or a proof they vanish).
+       attained lower bound on the Sinkhorn logit-Jacobian to become nondegenerate (or a proof they vanish). Spectral
+       route (`docs/research/spectral_view.md` §1, S4): at ε = 0 the forward Jacobian has the iteration-uniform
+       pointwise lower bound (f/(4n))·Δ(dZ) (Δ the cross-ratio oscillation), an attained v − size only along families
+       with Δ(dZ) = Θ(‖dZ‖_∞). Which downstream cotangents the finite or limit map's adjoint annihilates (the read's
+       nondegeneracy) is not treated there and stays open.
     2. **Conformance on the user's module: done.** See `docs/done.md`; fused attention intermediates remain
        unobservable, while depth is numerically covered by an observable residual stack.
     3. **Frontend reach.** The community-model corpus records trace outcomes.

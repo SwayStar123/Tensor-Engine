@@ -9,6 +9,8 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 - [QK-Clip decomposes paired contracted concatenations](findings_log.md#2026-10-22--qk-clip-decomposes-paired-contracted-concatenations)
 
 - [Base constants do not transfer across architectures by gauge; gates and exposure break even the one-scalar form](findings_log.md#2026-10-22--base-constants-do-not-transfer-across-architectures-by-gauge-gates-and-exposure-break-even-the-one-scalar-form)
+
+- [Executed Sinkhorn's logit response is projectively iteration-invariant](findings_log.md#2026-10-22--executed-sinkhorns-logit-response-is-projectively-iteration-invariant)
 - [Same-estimator calibration leaves the Muon router contrast unresolved](findings_log.md#2026-10-22--same-estimator-calibration-leaves-the-muon-router-contrast-unresolved)
 
 - [Copy-invariant Jacobians preserve centered-gradient scaling](findings_log.md#2026-10-22--copy-invariant-jacobians-preserve-centered-gradient-scaling)

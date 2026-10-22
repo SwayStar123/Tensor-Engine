@@ -29,6 +29,15 @@ rule being exact only at spectral exponent alpha = 1; a log-constant error delta
 `experiments/cross_arch_toys.py` (`tests/test_cross_arch_toys.py`); whether DeepSeek's multiplicative gates and
 router act as such extra groups is a hypothesis, not a finding.
 
+## 2026-10-22 — Executed Sinkhorn's logit response is projectively iteration-invariant
+
+For the executed map (`torch_ops.sinkhorn`: softmax + ε, a column step, iters − 1 row / column pairs, each dividing by
+sum + ε) and any two logit matrices, log M′ − log M differs from log(softmax Z′ + ε) − log(softmax Z + ε) by a row
+constant plus a column constant, for every iteration count and every ε ≥ 0: each normalisation adds one such constant.
+At ε = 0 the cross-ratio oscillation of the response is therefore invariant, and with the executed output floor f/n of
+`sinkhorn_executed` this gives the iteration-uniform pointwise lower bound ‖dM_K‖_∞ ≥ (f/(4n))·Δ(dZ) on the forward
+Jacobian (`docs/research/spectral_view.md` §1, S1 and S4; `tests/test_spectral_view.py`).
+
 ## 2026-10-22 — Same-estimator calibration leaves the Muon router contrast unresolved
 
 The calibration uses 512 independent ensembles per measurement: one shuffled numerator divided by an
