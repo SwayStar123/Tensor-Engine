@@ -187,9 +187,9 @@ def exposure_adam(f2, B=16):
                 converted_regret=gate_loss(cA, converted, 0.0, False, f2=realised) - opt)
 
 
-def lanczos_quadrature(matvec, v, k):
+def lanczos_quadrature(matvec, v, k, breakdown=1e-12):
     """k-node Gauss quadrature (nodes, weights) of the spectral measure of ``v`` under the symmetric operator
-    ``matvec`` (Lanczos with full reorthogonalisation; weights sum to |v|^2)."""
+    ``matvec`` (Lanczos with full reorthogonalisation; weights sum to |v|^2); stops early at an invariant subspace."""
     q = [v / np.linalg.norm(v)]
     a, b = [], []
     for j in range(k):
@@ -197,18 +197,17 @@ def lanczos_quadrature(matvec, v, k):
         a.append(q[j] @ w)
         w = w - a[j] * q[j] - (b[j - 1] * q[j - 1] if j else 0)
         w = w - np.stack(q).T @ (np.stack(q) @ w)
-        if j == k - 1:
+        beta = np.linalg.norm(w)
+        if j == k - 1 or beta <= breakdown * max(abs(x) for x in a):
             break
-        b.append(np.linalg.norm(w))
-        q.append(w / b[j])
+        b.append(beta)
+        q.append(w / beta)
     theta, y = np.linalg.eigh(np.diag(a) + np.diag(b, 1) + np.diag(b, -1))
     return theta, (v @ v) * y[0] ** 2
 
 
-def spectral_probe(alpha=0.5, d=300, k=40, T=2000, noise_share=0.5, draws=64, seed=0):
-    """Lanczos estimate of the risk's noiseless term F(c) = int (1 - c lambda)^(2T) d mu from the initial gradient
-    g0 = H e (whose spectral measure is 2 lambda mu), exact and with minibatch noise xi ~ N(0, s^2 I) whose spectral
-    mass is ``noise_share`` of g0's; the noisy estimator subtracts the quadrature of (g1 - g2)/sqrt(2). Relative errors."""
+def spectral_probe(alpha=0.5, d=300, k=40, T=2000, noise_share=0.1, draws=64, seed=0):
+    """Relative error of exact-gradient and noisy Lanczos risk estimates (cross_arch_conversion.md section 3)."""
     rng = np.random.default_rng(seed)
     lam = np.exp(np.linspace(np.log(1e-4), 0.0, d))
     w = alpha * lam ** alpha * (np.log(lam[1]) - np.log(lam[0]))                      # mu weights

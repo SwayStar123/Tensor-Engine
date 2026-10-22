@@ -2,9 +2,11 @@
 (`experiments/cross_arch_toys.py`)."""
 import pytest
 
+import numpy as np
+
 from experiments.cross_arch_toys import (adam_alpha, duration_alpha, exposure_adam, exposure_conversion, exposure_law,
-                                         exposure_ratio, gate_conversion, gate_toy, gated_optimum, phi, regret_ratio,
-                                         spectral_probe)
+                                         exposure_ratio, gate_conversion, gate_toy, gated_optimum, lanczos_quadrature,
+                                         phi, regret_ratio, spectral_probe)
 
 # Gate toy (section C2'): `test_gate_search_converges` checks that refining the search from 6 to 12 points per decade
 # moves every loss by < 3e-5 and every constant by < 6% (one refined step at 12 points per decade is 4.9%); the pins
@@ -52,10 +54,10 @@ def test_gate_toy(c_g):
     assert 1 - scalar_regret / zero_regret < 0.1                    # the best scalar removes under 10% of the regret
 
 
-# Conversion toys (cross_arch_conversion.md section 4). The exact-risk ratios sit at the rate grid's resolution (ratio
-# 1.0046: a converted regret of 1e-5 of the optimum is one grid step), so they are pinned to 20%; Adam-toy constants come
-# from the bracketed search (refined step 4.9%, pinned to 6%); losses at fixed constants are deterministic (1e-4).
-EXPOSURE = {(0.5, 1 / 8): 0.00498, (0.5, 1 / 32): 0.00370, (2.0, 1 / 8): 0.000838, (2.0, 1 / 32): 0.000676}
+# Conversion toys (cross_arch_conversion.md section 4). The exact-risk ratios are deterministic on fixed grids and are
+# pinned at their printed rounding (3 significant digits); Adam-toy constants come from the bracketed search (refined
+# step 4.9%, pinned to 6%); losses at fixed constants are deterministic (1e-4).
+EXPOSURE = {(0.5, 1 / 8): 0.004982, (0.5, 1 / 32): 0.003702, (2.0, 1 / 8): 0.000838, (2.0, 1 / 32): 0.000676}
 GATE_CONVERSION = {0.03: dict(converted=0.0407, c1=0.0062, converted_loss=0.01373, optimum=0.00825, zero_shot=0.00829),
                    0.1: dict(converted=1e-4, c1=0.00205, converted_loss=0.6445, optimum=0.00816, zero_shot=0.01270),
                    0.3: dict(converted=1e-4, c1=0.00068, converted_loss=0.2425, optimum=0.00813, zero_shot=0.01865)}
@@ -69,7 +71,7 @@ def test_exposure_conversion(alpha):
     for frac in (1 / 8, 1 / 32):
         r = exposure_conversion(alpha, frac)
         assert r["zero_shot"] > 0.025 * r["optimum"]                  # the gap the conversion must close
-        assert r["converted"] / r["zero_shot"] == pytest.approx(EXPOSURE[alpha, frac], rel=0.2)
+        assert r["converted"] / r["zero_shot"] == pytest.approx(EXPOSURE[alpha, frac], rel=2e-3)
 
 
 @pytest.mark.parametrize("f2", [0.25, 0.125])
@@ -95,7 +97,18 @@ def test_gate_sum_rule_fails(c_g):
 
 
 def test_gradient_spectral_probe_fails():
+    """The documented configuration (noise mass one tenth of g0's, 64 draws, seed 0); the noisy means are seeded
+    averages of a badly conditioned estimator, pinned to 2%, the exact-gradient errors to 1e-3."""
     r = spectral_probe()
-    assert r["noiseless"] < -0.3                                       # 40 Lanczos nodes miss the small-curvature tail
-    assert r["single"] > 100 and abs(r["corrected"]) > 10                # minibatch noise swamps it, corrected or not
-    assert spectral_probe(k=20)["noiseless"] < r["noiseless"]
+    assert r["noiseless"] == pytest.approx(-0.5118, abs=1e-3)
+    assert r["single"] == pytest.approx(1011.5, rel=0.02)
+    assert r["corrected"] == pytest.approx(-36.68, rel=0.02) and r["corrected_sd"] == pytest.approx(230.3, rel=0.02)
+    assert spectral_probe(k=20)["noiseless"] == pytest.approx(-0.9895, abs=1e-3)
+
+
+def test_lanczos_breakdown():
+    v = np.array([3.0, 4.0])
+    theta, weights = lanczos_quadrature(lambda x: x, v, k=3)        # one eigenvalue: the Krylov space is 1-dimensional
+    assert theta.shape == (1,) and theta[0] == pytest.approx(1.0) and weights[0] == pytest.approx(25.0)
+    theta, weights = lanczos_quadrature(lambda x: np.array([1.0, 2.0]) * x, v, k=5)
+    assert np.allclose(np.sort(theta), [1.0, 2.0]) and np.allclose(np.sort(weights), [9.0, 16.0])

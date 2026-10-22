@@ -17,10 +17,11 @@ group's Jacobian scale; the $\sqrt{B_g}$ is the denominator's; a degree-$d$ tran
 change $e_h=B_h/B_g$ and a residual-share change $\rho_h=M_h/M_g$, with $\alpha$, $b$ and $T$ unchanged. Then
 $$c^*_{B,h}=\frac{\rho^*_h}{\kappa_h}=c^*_{A,g}\;s_h^{-(1+d)}\;e_h^{\frac1{\alpha+1}-\frac12}\;\rho_h^{\frac1{\alpha+1}},
 \qquad\text{equivalently}\quad c^*_{B,h}=c^*_{A,g}\,\frac{\kappa_g}{\kappa_h}\,e_h^{\frac1{\alpha+1}}\,\rho_h^{\frac1{\alpha+1}},$$
-the second form when the measured $\kappa$ (which already carries $\sqrt{B_g}$) is used. Architecture part: $s_h$,
-$e_h$ (and $\rho_h$ for additive sharing). Data part: $\alpha$, one number per role, from a two-horizon
-($c^*_T\propto T^{-\alpha/(\alpha+1)}$) or batch ($\propto B^{1/(\alpha+1)}$) sweep on A. Proof: divide the two
-$\rho^*$ and the two $\kappa$. Outside the power-law regime no finite statistic replaces $\mu$
+the second form when the measured $\kappa$ (which already carries $\sqrt{B_g}$) is used. Architecture part: $s_h$
+and $e_h$. Data part: $\alpha$, one number per role, from a two-horizon ($c^*_T\propto T^{-\alpha/(\alpha+1)}$) or
+batch ($\propto B^{1/(\alpha+1)}$) sweep on A, and $\rho_h$, a ratio of residual-weighted spectral masses (a target
+statistic; only a separately stated structural premise, such as C1's conserved mode, makes a particular share known
+from the graph). Proof: divide the two $\rho^*$ and the two $\kappa$. Outside the power-law regime no finite statistic replaces $\mu$
 (`per_group_constants.md`); Theorem 2's exact rescale ($c^*/s$, no $\alpha$) is the other exact case.
 
 Classification of transformations (the graph tells which applies to which role):
@@ -57,11 +58,14 @@ Classification of transformations (the graph tells which applies to which role):
   statement; no derivation here maps $(\rho_\ell,\gamma)$ to Theorem S's constants.
 - **FLeRM** (`docs/research/function_space_lr.md:63,92,98,84`): records each layer's realised output step
   $\|\Delta_\ell f\|$ and enforces the base values, $\eta^\ell\leftarrow\eta_0\|\Delta_\ell f\|^{\rm base}/\|\Delta_\ell f\|$
-  (Eq. 19), set once after warm-up; gauge-invariant. It supplies $\kappa$ (Theorem S's second form) only under
-  stated assumptions: the realised step is linear in the constant at the measured state (first order; Adam's
-  $\epsilon$ negligible), the optimizer state and step are the same on both models (measure the step of a unit
-  constant from the same warm-up checkpoint, lr-1 probe, same $\beta$ and step index), and the state is held fixed
-  (no re-matching). It does not close the information gap for new components: it records the realised step, not the
+  (Eq. 19), set once after warm-up; gauge-invariant. Theorem S's $\kappa_h$ is the directional derivative
+  $\lim_{\varepsilon\to0}\|f(\theta+\varepsilon u_h)-f(\theta)\|/\varepsilon$ along the optimizer's unit-constant
+  update direction $u_h$ at the state $\theta$; a FLeRM-style measurement estimates it with a small step
+  $\varepsilon$ and a halving check (two steps differing by 2 agreeing within 5%, else the linear regime is not
+  reached and the error is reported), not with a finite lr-1 step. Assumptions: linear response at the measured
+  state (Adam's $\epsilon$ negligible), corresponding checkpoints generated separately on each model by one matching
+  protocol (same data order, warm-up steps, schedule, $\beta$ and step index), and the state held fixed (no
+  re-matching). It does not close the information gap for new components: it records the realised step, not the
   residual-weighted spectrum (uniform masses "still transfer but lose some loss", `:98`), and a zero-initialised
   component has no step to match (`:84`).
 
@@ -69,24 +73,27 @@ Classification of transformations (the graph tells which applies to which role):
 
 **Theorem I (exact in (Q)).** Let $S_A$ be the span of A's output-space Jacobian directions and let B have two
 unmatched blocks $u_1,u_2$, orthogonal to $S_A$ and to each other, each power-law with the same $\alpha$, noise
-$b>0$ and horizon $T$ in the regime of Theorem 3 of `cross_arch_constants.md`, with residual masses $(M_1,M_2)$,
-$M_1\ne M_2$. Compare the two data laws that swap $(M_1,M_2)$ and keep everything in $S_A$ and the noise. A's loss
-differs by the constant $(M_1+M_2)$-term only, so A's entire risk surface $R_A(\cdot)$ (argmin, sweep curvature,
-horizon exponents) is the same under both laws; B's optima are $c^*_{u_i}\propto M_i^{1/(\alpha+1)}$, unique and
-distinct, with $\log(c^*_{u_1}/c^*_{u_2})=\delta:=\log(M_1/M_2)/(\alpha+1)$. For any constant $c_{u_1}$ chosen
-from A's tuning, one of the two laws has $|\log(c_{u_1}/c^*_{u_1})|\ge\delta/2$, so by Theorem 3 its regret on
-that block is at least $\min_i r_{u_i}(c^*_{u_i})\cdot[\min(\varphi_\alpha(\delta/2),\varphi_\alpha(-\delta/2))-1]>0$.
-Components that fit structure outside A's function class need information from B or from the data.
+$b>0$, horizon $T$ in the regime of Theorem 3 of `cross_arch_constants.md` and the same constant-to-output-rate
+factor $\kappa$, with residual masses $(M_1,M_2)$, $M_1\ne M_2$. Compare the two data laws that swap $(M_1,M_2)$
+and keep everything in $S_A$ and the noise. A's loss differs by the constant $(M_1+M_2)$-term only, so A's entire
+risk surface $R_A(\cdot)$ (argmin, sweep curvature, horizon exponents) is the same under both laws; B's
+base-constant optima are $c^*_{u_i}\propto M_i^{1/(\alpha+1)}$, unique and distinct, with
+$|\log(c^*_{u_1}/c^*_{u_2})|=|\delta|$, $\delta:=\log(M_1/M_2)/(\alpha+1)$. For any constant $c_{u_1}$ chosen
+from A's tuning, the triangle inequality gives $|\log(c_{u_1}/c^*_{u_1})|\ge|\delta|/2$ under one of the two laws,
+so by Theorem 3 its regret on that block is at least
+$\min_ir_{u_i}(c^*_{u_i})\cdot[\min(\varphi_\alpha(|\delta|/2),\varphi_\alpha(-|\delta|/2))-1]>0$ ($\varphi_\alpha$
+increases away from 0 on both sides). Components that fit structure outside A's function class need information
+from B or from the data.
 
 **Candidate measurement (refuted in its gradient-spectral form).** In (Q) the initial gradient $g_0=He$ has spectral
 measure $\omega(d\lambda)=2\lambda\,\mu(d\lambda)$, so $k$ Lanczos steps from $g_0$ (Hessian-vector products, no
 sweep) give a Gauss quadrature of $\omega$, and with minibatch gradients $\tilde g_j=g_0+\xi_j$, $\xi\sim(0,\Sigma/B)$,
 the exact two-sample difference $\mathbb E[(v\cdot\tilde g_1)^2]-\tfrac12\mathbb E[(v\cdot(\tilde g_1-\tilde g_2))^2]
 =(v\cdot g_0)^2$ is unbiased per eigendirection (its quadrature is not: nodes depend on the vector). Checked
-(`spectral_probe`: $d=300$, four decades of curvature, $\alpha=\tfrac12$, the risk's noiseless term at the same $cT$
-as the exact risk): 40 nodes from the exact $g_0$ give $-51\%$ (20 nodes $-99\%$); with isotropic noise of spectral
-mass one tenth of $g_0$'s the single-probe estimate is off by $10^3\times$ and the difference estimator by $37\times$
-with a standard deviation $230\times$ the target. Cause: the horizon-relevant window $\lambda\lesssim1/(cT)$ carries
+(`spectral_probe`, the configuration the test pins: $d=300$, four decades of curvature, $\alpha=\tfrac12$, the
+risk's noiseless term at the same $cT$ as the exact risk, isotropic noise of spectral mass one tenth of $g_0$'s, 64
+draws, seed 0): 40 nodes from the exact $g_0$ give $-51.2\%$ (20 nodes $-99.0\%$); the single-probe estimate is off
+by $1011\times$ and the difference estimator by $-36.7\times$ with a standard deviation $230\times$ the target. Cause: the horizon-relevant window $\lambda\lesssim1/(cT)$ carries
 weight $2\lambda\mu$ in $\omega$, so the gradient's spectral measure under-weights it by $\lambda$ and any noise there
 dominates. The measurement that closes the gap is open; what the result excludes is a few-HVP initial-gradient probe.
 (A displacement-based statistic after a short run would weight $\mu$ directly but is a training measurement.)
@@ -125,23 +132,25 @@ against the actual model.
 ## 6. JUPITER arm (d): recipe and pre-registered prediction
 
 Recipe. From arm (a)'s Llama sweep: (1) $c^*_{A,g}$ per matched role; (2) $\hat\alpha$ from the Llama two-horizon
-sweep (one global value if per-role is noisy; report the schedule). On both models: (3) $\kappa_g$, $\kappa_h$ by
-the FLeRM protocol of section 2 (unit-constant step from the same warm-up checkpoint, same optimizer state, lr-1
-probe; two measurements per group, no sweep). Then (4) $c_{B,h}=c^*_{A,g}(\kappa_g/\kappa_h)\,e_h^{1/(\hat\alpha+1)}$
+sweep (one global value if per-role is noisy; report the schedule). On both models: (3) $\kappa_g$, $\kappa_h$ as
+the directional derivatives of section 2 (small-step estimate with the halving check, corresponding checkpoints by
+one matching protocol; two step sizes per group, no sweep). Then (4) $c_{B,h}=c^*_{A,g}(\kappa_g/\kappa_h)\,e_h^{1/(\hat\alpha+1)}$
 for matched groups ($e_h=k/N$ for routed experts; Theorem S's second form, the $\sqrt{B_g}$ inside $\kappa$); (5)
 unmatched groups at the gauge default (d0) and, as (d1), one global scalar re-tuned; (6) gates at the default, no
 taring (section 4).
 
-Prediction. Arm (a)'s per-group 1-D sweeps give the replacement regrets $\mathrm{reg}_h(b)=R(c_b\text{ on }h,\ c^*
-\text{ elsewhere})-R(c^*)$ and the interaction residual $I_b=(b-a)-\sum_h\mathrm{reg}_h(b)$, which is reported (zero
-under the additive premise of (Q) across all groups; multiplicative gates coupled to their matrices make it nonzero).
-Under Theorem S's factorisation on the matched roles with one $\hat\alpha$, the prediction is
-$(d_0-a)=\sum_{h\ \mathrm{unmatched}}\mathrm{reg}_h(b)+\sum_{h\ \mathrm{gated}}\mathrm{reg}_h(b)+I_{d}$ with
-$|I_d|\le|I_b|$: the conversion removes the matched non-gated replacement regrets. Confidence rule, fixed now: three
-seeds per arm; $S$ = the predicted sum; pass if $|(d_0-a)-S|\le2\,\mathrm{SE}$, SE the pooled standard error of
-the difference from the seed scatter, and, when the matched non-gated replacement regrets are at least half of
-$(b-a)$, if the point estimate satisfies $(d_0-a)\le\tfrac12(b-a)$; fail if $(d_0-a)-\tfrac12(b-a)>2\,\mathrm{SE}$.
-Signatures: a matched group whose converted constant is off by more than the $\hat\alpha$ error indicates a
+Prediction, computable from arms (a) and (b) before arm (d) runs. Arm (a)'s per-group 1-D sweeps give the
+replacement regrets $\mathrm{reg}_h(b)=R(c_b\text{ on }h,\ c^*\text{ elsewhere})-R(c^*)$ and the interaction
+residual $I_b=(b-a)-\sum_h\mathrm{reg}_h(b)$. Premise: the additive risk of (Q) across all groups, under which
+every interaction residual is zero; $I_b$ checks it. Prediction under the premise and Theorem S's factorisation on
+the matched roles with one $\hat\alpha$: $S:=\sum_{h\ \mathrm{unmatched}}\mathrm{reg}_h(b)+\sum_{h\ \mathrm{gated}}
+\mathrm{reg}_h(b)$ equals the observable $D:=d_0-a$ (the conversion removes exactly the matched non-gated
+replacement regrets). Rule, fixed now, three seeds per arm, SE the pooled standard error of $D-S$ from the seed
+scatter: (i) premise check: if $|I_b|>2\,\mathrm{SE}_b$ (its own pooled SE) the premise fails and the test is
+*void*; (ii) otherwise *pass* if $|D-S|\le2\,\mathrm{SE}$, *fail* if $|D-S|>2\,\mathrm{SE}$. Secondary, exhaustive,
+with $H:=\tfrac12(b-a)$ and $\mathrm{SE}_H$ the pooled SE of $D-H$: *substantial* if $D-H<-2\,\mathrm{SE}_H$,
+*inconclusive* if $|D-H|\le2\,\mathrm{SE}_H$, *insufficient* if $D-H>2\,\mathrm{SE}_H$; the prediction is
+*substantial* when the matched non-gated replacement regrets exceed $H$. Signatures: a matched group whose converted constant is off by more than the $\hat\alpha$ error indicates a
 spectral-shape change; a routed-vs-shared expert ratio off from $e_h^{1/(\hat\alpha+1)-1/2}$ indicates the
 single-$\alpha$ link failing as in the Adam toy.
 
