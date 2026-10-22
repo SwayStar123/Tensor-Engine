@@ -21,17 +21,18 @@ not.
     Theta(1). It is reported as a set of *pivots* (one objective per gauge direction, the earliest in the order) and the
     certified directions that move them: with the pivots fixed at x*, every other objective is determined
     (`Space.prove`); and any order that maximises the pivots first, in the engine's relative order, and then the rest in
-    any order, returns x*. x* plus nonnegative multiples of all the directions stays in S (the gauge orbit, with the exact
-    rows' slack kept). That every lexicographic maximum of every order lies on the orbit is not proved: with a pivot
-    lowered the other objectives are not simultaneously maximal (a Pareto trade-off the orbit point resolves one way), so
-    the bounds given the pivots at x* do not extend to other pivot values; it is measured on random orders.
+    any order, returns x*. x* plus nonnegative multiples of all the directions stays in S (the certified one-sided
+    gauge cone, with the exact rows' slack kept). A three-objective polyhedron has a finite lexicographic maximum outside this cone:
+    with a pivot lowered the other objectives need not be simultaneously maximal.
 
     A **choice**: a pivot that no symmetry moves and that is not itself determined by the others. Lowering it raises a
     later objective: a trade-off the constraints do not decide, which the order does (alpha = 1 against alpha = 1/2
     without the non-laziness desideratum). A `Tradeoff` reports the choice with the objective it competes with and a
     witness point, checked exact (`exact_at`: stable and meeting the desiderata, not only a point of S).
 
-    The solve is *order independent up to gauge* iff it has no choice. Its pivots are then the gauge: every pivot is
+    The solve is *gauge-fixed order independent* iff it has no choice. This does not imply that every order with a
+    finite maximum lands in the cone: a three-objective polyhedron provides a counterexample (tests/test_uniqueness.py).
+    Its pivots are then the gauge: every pivot is
     either moved by a certified symmetry direction (`GaugeDirection`) or determined both ways by the earlier pivots
     (rigid).
 
@@ -129,7 +130,7 @@ class SolveUniqueness:
 
     @property
     def order_independent(self) -> bool:
-        """Order independent up to the gauge: no choice."""
+        """Gauge-fixed order independent: no choice (not an all-orders quotient claim)."""
         return not self.tradeoffs
 
     @property
@@ -159,6 +160,30 @@ class UniquenessReport:
                          f"{len(s.gauge)} gauge directions, {len(s.rigid)} rigid pivots, {len(s.tradeoffs)} choices")
             lines.extend(str(t) for t in s.tradeoffs)
         return lines
+
+
+def gauge_cone_problems(analysis: SolveUniqueness, point: dict[Var, Fraction]) -> list[str]:
+    """Explain why an objective point is not on x* plus the certified nonnegative gauge cone."""
+    call, gauges = analysis.call, analysis.gauge
+    missing = [v for v in call.order if v not in point]
+    if missing:
+        return [f"missing objective {missing[0]}"]
+    coefficients = []
+    for gauge in gauges:
+        step = gauge.direction[gauge.pivot]
+        coefficient = (point[gauge.pivot] - call.solution[gauge.pivot]) / step
+        if coefficient < 0:
+            return [f"{gauge.pivot}: gauge coefficient {coefficient} is negative"]
+        coefficients.append(coefficient)
+    problems = []
+    for objective in call.order:
+        expected = call.solution[objective] + sum(
+            coefficient * gauge.direction.get(objective, Fraction(0))
+            for coefficient, gauge in zip(coefficients, gauges)
+        )
+        if point[objective] != expected:
+            problems.append(f"{objective}: expected {expected} on the gauge cone, got {point[objective]}")
+    return problems
 
 
 # ----- the feasible set and its proofs --------------------------------------------------------------------

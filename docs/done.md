@@ -503,6 +503,9 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 
 ## Verification and theory
 
+- **All-orders gauge-cone implication refuted in general** (P0.7.5, 2026-10-22).  An exact three-variable LP has a
+  finite lexicographic maximum outside the engine solution's certified one-sided gauge cone.  Shipped solves remain open.
+
 - **Cloud wave 2, theory and formalization results** (2026-10-04/05; findings entries "cloud task T8" ... "T12"):
   - **T8, uniqueness part 2** (P0.7.5; follow-ups remain in todo):
     - both anomalies explained and pinned by interventions (`tests/test_uniqueness_anomalies.py`): grouped K/V removes the
