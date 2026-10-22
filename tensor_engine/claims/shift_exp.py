@@ -60,17 +60,15 @@ def monotone_expectation_bound(*, k: Q, eps: Q, tau: Q, moment: Q,
 class CertificateShiftBound:
     """Claim data used to instantiate a shift-expectation bound in a certificate."""
 
-    family: str
     derivative_moment: str
     derivative_sup: Fraction
     derivative_lipschitz: Fraction
 
 
 CERTIFICATE_SHIFT_BOUNDS = {
-    fn: CertificateShiftBound(family, f"{fn}_d", ACTIVATION_DERIVATIVE_SUPS.value(f"{fn}_sup1"),
+    fn: CertificateShiftBound(f"{fn}_d", ACTIVATION_DERIVATIVE_SUPS.value(f"{fn}_sup1"),
                               ACTIVATION_DERIVATIVE_SUPS.value(f"{fn}_sup2"))
-    for fn, family in (("tanh", "monotone_adam"), ("sigmoid", "monotone_adam"),
-                       ("silu", "smooth_sgd"), ("gelu", "smooth_adam"))
+    for fn in ("tanh", "sigmoid", "silu", "gelu")
 }
 
 SHIFT_ACTIVATION_LIPSCHITZ = Claim(

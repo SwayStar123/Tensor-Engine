@@ -69,9 +69,7 @@ identity (SGD, Adam: sqrt and pi only: the norm gain of a transformer), relu (SG
 arctan(sqrt(v) / tau) / (2 pi), the arctan atom; Adam: the Gaussian tail 1 - Phi(L / sqrt(v)), the Phi atom) and the
 increasing tanh / sigmoid under Adam (first order, the Gaussian-moment atom of F'^2), and any smooth F (silu, gelu; tanh and
 sigmoid under SGD) as first order minus a Taylor remainder, positive for a small base lr (the certificate's box says how
-small: `smooth_shift_taylor`). Derivations in the comment above
-`_readout_coefficient`; the formulas are validated numerically (tests/test_claims_coefficients.py), the Lean kernel
-certifies their arithmetic.
+small). The `ShiftExp` claims prove these expectation bounds; the certificate checks their instantiated arithmetic.
 
 Configuration: one sample and one loss position (assumption `one_sample_one_position`: the gradient of a weight is
 rank one), the executed defaults for multipliers (1), norm gains (ones) and init (base gains), and boxes for the
@@ -906,13 +904,13 @@ def _forward(op: Op, xs: list, cfg: Config, non_gaussian_streams=frozenset(), st
 
 
 def _fixed_norm_forward(op: Op, x: Reading, cfg: Config):
-    from ..graph import Graph
     """A norm over a FIXED number d of coordinates: the mean square r of its input over them stays random, so the output's
     mean square g^2 E[r / (r + eps)] is not a function of the input's variance alone. Lower bound `fixed_norm_output_lower`
     (a Lean claim): E[r / (r + eps)] >= (1 - delta) (1 - sqrt(2 d t / (pi v))), t = eps (1 - delta) / delta, when one
     coordinate is N(0, v), v a lower bound of the coordinates' variance (at the Theta(1) scale; the coordinates of a linear
     map's output are iid N(0, v) given its input: `gp_limit`). Upper bound: the ratio is below 1, so ms <= g^2. The
     output is not Gaussian (x_i / sqrt(r + eps)): no law, no E|.|."""
+    from ..graph import Graph
     over = op.attrs["over"]
     if any(d.size.axes for d in over):
         return Unavailable(f"{op.output.name}: norm over a mix of growing and fixed dims")
