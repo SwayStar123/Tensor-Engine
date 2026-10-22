@@ -67,6 +67,9 @@ class Expand(Primitive):
         new = frozenset(op.output.dims[j].name for j in self.copy_axes(op))
         return super().copy_flow(op, copies) | new
 
+    def exact_quantities(self, op):
+        return ("forward", "delta")     # copies; the gradient sums over them
+
     def copy_axes(self, op, repeated=False):
         ins, outs = op.inputs[0].dims, op.output.dims
         return tuple(j for j, src in enumerate(copy_map(ins, outs))

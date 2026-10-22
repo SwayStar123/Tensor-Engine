@@ -514,7 +514,8 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                     for name, position in positions.items():
                         xs = _recorded_values(recorder, name, position)
                         recorded[name] = xs
-                        acc.setdefault(("forward", name), []).append(_rms(xs))
+                        if ("forward", name) not in traced.unobservable:
+                            acc.setdefault(("forward", name), []).append(_rms(xs))
                         if ("grad", name) not in traced.unobservable and all(x.grad is not None for x in xs):
                             acc.setdefault(("grad", name), []).append(_rms([x.grad for x in xs], xs))
                     before = {name: [x.detach().clone() for x in xs] for name, xs in recorded.items()}
@@ -541,8 +542,9 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                         xs = _recorded_values(after, name, position)
                         if len(xs) != len(before[name]):
                             raise ValueError(f"{name}: depth-stack recording changed across the optimizer step")
-                        change = _rms([_change(x, y) for x, y in zip(xs, before[name])])
-                        acc.setdefault(("delta", name), []).append(change)
+                        if ("delta", name) not in traced.unobservable:
+                            change = _rms([_change(x, y) for x, y in zip(xs, before[name])])
+                            acc.setdefault(("delta", name), []).append(change)
             out[ratio] = {key: (math.sqrt(np.mean(v)) if key[0] == "param" else float(np.mean(v)))
                           for key, v in acc.items()}
     finally:

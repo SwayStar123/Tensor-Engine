@@ -202,17 +202,62 @@ def _projection_values(cls, name):
 
 def test_aliased_layout_steps_measure_the_values_of_the_tensor_they_hold():
     traced, values, passes = _projection_values(SharedHeadsAttention, "k")
-    layout = [name for name in traced.layout_nodes if "_key_" in name]
-    assert layout
+    exact = {"singletons": ("forward", "grad", "delta"), "canonical": ("forward", "grad", "delta"),
+             "shared": ("forward", "delta")}
     for (probe, _, after), measured_values in zip(passes, values.values()):
         expected = {"forward": _rms([probe]), "grad": _rms([probe.grad], [probe]),
                     "delta": _rms([after - probe.detach()])}
-        for name in layout:
-            for quantity, value in expected.items():
-                if (quantity, name) in measured_values:
-                    assert measured_values[quantity, name] == pytest.approx(value, rel=1e-5)
-            assert {("forward", name), ("delta", name)} <= set(measured_values)
-        assert ("grad", SDPA + "key_canonical") in measured_values
+        assert {key for key in measured_values if "_key_" in key[1]} == {
+            (quantity, f"{SDPA}key_{step}") for step, quantities in exact.items() for quantity in quantities}
+        for (quantity, name), value in measured_values.items():
+            if "_key_" in name:
+                assert value == pytest.approx(expected[quantity], rel=1e-5)
+
+
+class ShiftedActivation(nn.Module):
+    """The cosine is computed as a shifted copy of its input: `up + pi/2` is a layout step with an offset."""
+
+    def __init__(self, width):
+        super().__init__()
+        self.up = nn.Linear(16, width, bias=False)
+        self.down = nn.Linear(width, 8, bias=False)
+
+    def forward(self, x):
+        return self.down(torch.cos(self.up(x)))
+
+
+def test_an_offset_step_is_measured_through_its_node_by_change_and_gradient_but_not_by_value():
+    traced = trace(ShiftedActivation, EXAMPLE, (16, 32), {"x": "BF"})
+    shifted = "cos_shift"
+    assert traced.layout_nodes == {shifted: "up"}
+    assert {key for key in traced.unobservable if key[1] == shifted} == {("forward", shifted)}
+    derivation = derive(traced.graph)
+    values = _module_measure(ShiftedActivation, EXAMPLE, traced, derivation, parameterize(derivation, ADAM), ADAM,
+                             "width", (1, 2, 4), base_lr=1e-3, base_eps=BASE_EPS, seeds=1, steps=1, device="cpu")
+    held = next(name for name, node in traced.tensor_nodes.items() if node == "up")
+    for measured_values in values.values():
+        assert ("forward", shifted) not in measured_values
+        for quantity in ("grad", "delta"):
+            assert measured_values[quantity, shifted] == pytest.approx(measured_values[quantity, held], rel=1e-5)
+
+
+class SharedKeyWithShapeReads(SharedHeadsAttention):
+    """Reads of the key's shape and a detached copy are not consumers of its gradient."""
+
+    def forward(self, x):
+        B, T, _ = x.shape
+        q = self.q(x).view(B, T, self.heads, 8).transpose(1, 2)
+        k = self.k(x)[:, None]
+        k.size(-1)
+        k.detach()
+        y = F.scaled_dot_product_attention(q, k, self.v(x)[:, None], is_causal=True, enable_gqa=True)
+        return self.out(y.transpose(1, 2).reshape(B, T, -1))
+
+
+def test_only_gradient_carrying_users_make_a_node_gradient_shared():
+    traced, values, _ = _projection_values(SharedKeyWithShapeReads, "k")
+    assert ("grad", SDPA + "key_canonical") not in traced.unobservable
+    assert all(("grad", SDPA + "key_canonical") in measured_values for measured_values in values.values())
 
 
 @pytest.mark.parametrize("cls", [SharedKeyTwice, SharedKeyAlsoOutput])

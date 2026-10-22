@@ -82,6 +82,7 @@ from .exponents import ONE, Mono
 from .graph import Dim, Graph, Op, Tensor
 from .parameterize import Rule
 from .primitives import PRIMITIVES, of
+from .primitives.stop_gradient import StopGradient
 from .torch_bridge import param_groups
 
 _MULTIPLIERS: dict[str, float] = {}
@@ -1672,31 +1673,44 @@ class _Builder:
             self.traced.unobservable[(quantity, name)] = reason
 
     def alias_layout(self, op: Op) -> None:
-        """A step that keeps its input's entries, or repeats them equally, is measured through the node holding its
-        input (module conformance). Repeats sum their gradient over the copies, so that is not the node's."""
+        """A step whose output holds its input's entries, or repeats them equally, is measured through the node holding
+        its input (module conformance). Only the quantities it keeps exactly (`Primitive.exact_quantities`) are the
+        node's; the others, and what the input already hides, are hidden."""
         primitive = of(op)
         source = (self.traced.tensor_nodes.get(op.inputs[0].name)
                   or self.traced.layout_nodes.get(op.inputs[0].name)) if op.inputs else None
-        keeps = primitive.keeps_entries(op)
-        if source is None or not (keeps or primitive.copy_axes(op, repeated=True)):
+        if source is None or not (primitive.keeps_entries(op) or primitive.copy_axes(op, repeated=True)):
             return
-        self.traced.layout_nodes[op.output.name] = source
-        if not keeps:
-            self.hide(op.output.name, "repeated entries: the gradient sums over the copies", ("grad",))
+        name = op.output.name
+        self.traced.layout_nodes[name] = source
+        exact = primitive.exact_quantities(op)
+        for quantity in ("forward", "grad", "delta"):
+            if reason := self.traced.unobservable.get((quantity, op.inputs[0].name)):
+                self.hide(name, reason, (quantity,))
+            elif quantity not in exact:
+                self.hide(name, f"{primitive.kind}: its {quantity} is not the node's "
+                                "(an added constant, a factor, or a sum over copies)", (quantity,))
+
+    def carries_gradient(self, user) -> bool:
+        """Whether a traced node reads its input as a differentiable value (not a shape, an id or a detached copy)."""
+        value = self.values.get(user.name)
+        return user.op == "output" or (isinstance(value, Value) and value.kind == "float" and not value.detached
+                                       and value.tensor.producer.kind != StopGradient.kind)
 
     def shared_source(self, name: str, consumers: Counter) -> str | None:
         """The tensor along ``name``'s layout chain whose node gradient is not ``name``'s own because it sums several
-        consumers (graph or traced module), if any."""
+        consumers (graph or traced module, counting those that carry gradient), if any."""
         source = self.g.tensors[name].producer.inputs[0]
         while source.name in self.traced.layout_nodes:
             if consumers[source.name] != 1 or ("grad", source.name) in self.traced.unobservable:
                 return source.name
             source = self.g.tensors[source.name].producer.inputs[0]
         node = self.groups[self.traced.tensor_nodes[source.name]][0]
-        return None if consumers[source.name] == 1 and len(node.users) == 1 else source.name
+        users = sum(self.carries_gradient(user) for user in node.users)
+        return None if consumers[source.name] == 1 and users == 1 else source.name
 
     def hide_shared_layout_grads(self) -> None:
-        consumers = Counter(t.name for op in self.g.ops for t in op.inputs)
+        consumers = Counter(t.name for op in self.g.ops if op.kind != StopGradient.kind for t in op.inputs)
         for name in self.traced.layout_nodes:
             if ("grad", name) not in self.traced.unobservable and (shared := self.shared_source(name, consumers)):
                 self.hide(name, f"the node gradient of {shared} sums several consumers", ("grad",))
