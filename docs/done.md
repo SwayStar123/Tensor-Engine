@@ -1,4 +1,5 @@
 # Done
+- **P0.3 shift expectations (2026-10-22).** Proved the executed smooth activations’ derivative-Lipschitz bounds, Gaussian moments, SGD/Adam product-law shift bounds, monotone tanh/sigmoid Adam bounds, and positive witnesses; coefficient certificates cite these claims. The readout-composition step additionally assumes `init_independence`, `readout_mean_lower_bound`, and `readout_term_noncancellation`.
 - **P0.5 bounded smooth-map backward series** (2026-10-22): smooth primitive VJPs expand through Taylor degree eight;
   larger required degrees fail explicitly, and the normaliser radial path retains its closed-form identity.
 
