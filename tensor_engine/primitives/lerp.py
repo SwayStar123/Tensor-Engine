@@ -106,11 +106,11 @@ class Lerp(Primitive):
         kurt = 3.0 * float((weights * m_w ** 2).sum()) / float((weights * m_w).sum()) ** 2 if ma + mb > 0 else 3.0
         diff_uses = mix_uses(sc, [(a, ma), (b, mb)]) if ma + mb > 0 else None
         diff = Stat(math.sqrt(ma + mb), mean_offdiagonal(diff_uses.within) if diff_uses else 0.0, None, sum_kurtosis(a, b),
-                    diff_uses.across if diff_uses else 0.0, diff_uses)
+                    diff_uses.across_mean if diff_uses else 0.0, diff_uses, positions=a.positions)
 
         def gradient(g):
             rows = ctx.numel(op.param.shape)
-            n = sc.uses(op) * ctx.numel(op.output.dims) / rows
+            n = sc.uses(op, xs[0]) * ctx.numel(op.output.dims) / rows
             # the population gradient (`step_constants.population_gradient`): the output y = a + w (b - a) has
             # d Sum |y|^2 / dw / 2 = Sum <a, b - a> + w Sum |b - a|^2, i.e. per output coordinate and use it scales -ms(a) + w (ms(a)
             # + ms(b)) (a, b independent): the skip path's own energy, summed coherently over the n terms of the weight, and a
