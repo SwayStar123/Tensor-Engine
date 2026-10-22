@@ -736,10 +736,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     - **SDE limit for transforms that normalise after the momentum filter.** Derive a joint lr / β diffusion
       limit; the implemented rules explicitly assume fixed β on the batch / duration axes.
 
-12. **Test runtime follow-up.** Halve uncached rulecheck corpus construction without changing cases, inputs, assertions,
-    or serialized outputs; then measure `pytest -n 4 --dist loadfile` in a Codex Cloud CPU task. Lean incremental cost
-    stays parked: structurally, ~230 proofs import the whole rule model, and reducing that fan-out belongs to separate
-    work.
+12. **Test runtime follow-up.** Cut the uncached rulecheck corpus build further (no case, input, assertion or output
+    change, no caching of mutable objects); measure `pytest -n 4 --dist loadfile` in a Codex Cloud CPU task. Lean
+    fan-out (~230 proofs import the whole rule model) stays parked.
 
 ## P1 — the lr-free recipe
 

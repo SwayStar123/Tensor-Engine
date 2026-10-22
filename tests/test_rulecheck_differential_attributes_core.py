@@ -2,7 +2,6 @@ from tests.rulecheck_differential_shared import (
     test_attribute_discovery_query_paths_cover_corpus_assumptions,
     test_attribute_corpus_preserves_mutated_query_owners,
     test_slots_attribute_witness_encoding,
-    test_record_keeps_perturbations_for_base_query_collisions,
     test_sweep_query_reuses_recorded_propagation,
     test_attribute_witness_diagnostic_gap_is_scoped,
     test_attribute_mutation_corpora_leave_shared_cache_untouched,

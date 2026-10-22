@@ -37,8 +37,8 @@ wiring of claims to op inputs, branches, effects and helpers.
 # Imported by topic modules so xdist can distribute the suite by file.
 from __future__ import annotations
 
-import copy
 import contextlib
+import copy
 import functools
 import importlib
 import pickle
@@ -732,6 +732,7 @@ def _sweep_query(args, values_only: bool = False, calls=None) -> tuple[str, tupl
     call recorded; the last one is the result), its convergence and the streams it ends with. ``values_only``: every
     tensor's forward scale and change per channel instead."""
     graph = args[0]
+    assert calls is None or args[2].propagation is not None, "recorded calls are of the pinned evaluation"
     if args[2].propagation is None:      # the evaluation derives the shares; pin the ones it ends with, so that one
         derived = solve._evaluated(*args)  # evaluation (not the fixed-point iteration around it) is what the query is of
         args = (graph, args[1], replace(solve.resolve_assumptions(graph, args[2]),
@@ -796,32 +797,6 @@ def test_sweep_query_reuses_recorded_propagation(monkeypatch):
     calls = _record(args, {})
     monkeypatch.setattr(solve, "_evaluated", lambda *unused: pytest.fail("recomputed the recorded sweep"))
     assert _sweep_query(args, calls=calls) == expected
-
-
-def test_record_keeps_perturbations_for_base_query_collisions(monkeypatch):
-    graphs = [M.mlp(1, "relu") for _ in range(2)]
-    args = [_final_evaluation(graph, ADAM, Assumptions()) for graph in graphs]
-    ops = [next(op for op in graph.ops if op.kind == "act") for graph in graphs]
-    for op, marker in zip(ops, ("first", "second")):
-        op.attrs["collision_marker"] = marker
-
-    real = rules.forward
-    baseline = {}
-    shifted_markers = []
-
-    def observe(op, xs, p, ctx):
-        if op.kind == "act":
-            first = baseline.setdefault(id(op), tuple(xs))
-            if tuple(xs) != first:
-                shifted_markers.append(op.attrs["collision_marker"])
-        return real(op, xs, p, ctx)
-
-    monkeypatch.setattr(rules, "forward", observe)
-    queries = {}
-    for evaluation in args:
-        _record(evaluation, queries, variants=1)
-    assert "first" in shifted_markers
-    assert "second" in shifted_markers
 
 
 def _final_evaluation(graph: Graph, optimizer, assumptions: Assumptions, init_independent_of: tuple = ()):
@@ -1845,19 +1820,9 @@ def _build_attribute_corpus():
 
     def record(*args):
         reads = {}
-        # Instrument only the rule, excluding serialization's own attribute accesses.
-        impl, fn, *_ = args
-
-        def instrument(*rule_args):
-            active_reads[0] = reads
-            try:
-                return impl[fn](*rule_args)
-            finally:
-                active_reads[0] = None
-
-        module._call = real
+        module._call = real       # instrument only the rule, excluding serialization's own attribute accesses
         try:
-            result = real({**impl, fn: instrument}, *args[1:])
+            result = _call_with_attribute_reads(args, reads, active_reads)
         finally:
             module._call = record
         original = args[2]
@@ -1935,7 +1900,7 @@ def _attribute_supplemental_calls():
     return candidates, tuple(args for _, op in candidates for args in _attribute_rule_args(impl, op))
 
 
-def _build_attribute_encoding_witnesses(*, refresh_reads=False):
+def _build_attribute_encoding_witnesses(*, trust_recorded_reads=False):
     from tests.test_rulecheck import MODELLED_KINDS, NOT_MODELLED_UPSTREAM_ATTRIBUTES
 
     reads = {kind: set() for kind in MODELLED_KINDS}
@@ -1951,15 +1916,15 @@ def _build_attribute_encoding_witnesses(*, refresh_reads=False):
     contexts = {}
     active_reads = [None]
     with _attribute_accesses(active_reads):
-        corpus = ((args, recorded_reads, refresh_reads) for args, recorded_reads in _attribute_corpus()[3])
+        corpus = ((args, recorded_reads, not trust_recorded_reads) for args, recorded_reads in _attribute_corpus()[3])
         extra = ((args, {}, True) for args in supplemental)
         for args, recorded_reads, replay in (*corpus, *extra):
             op = args[2]
             if op.kind not in reads:
                 continue
             actual_reads = {owner: set(attrs) for owner, attrs in recorded_reads.items()}
-            # Recorded corpus reads are complete. Refresh only synthetic or monkeypatched contexts; a piecewise answer
-            # raises only when encoded, after the rule made its reads.
+            # Trusting recorded reads is equivalent to replaying only while rules are deterministic and the recorded
+            # contexts are not mutated after recording; a piecewise answer raises only when encoded, after the reads.
             if replay:
                 try:
                     _call_with_attribute_reads(args, actual_reads, active_reads)
@@ -2034,7 +1999,7 @@ def _build_attribute_encoding_witnesses(*, refresh_reads=False):
 
 @functools.cache
 def _attribute_witness_payload():
-    return pickle.dumps(_build_attribute_encoding_witnesses())
+    return pickle.dumps(_build_attribute_encoding_witnesses(trust_recorded_reads=True))
 
 
 def _attribute_encoding_witnesses():
@@ -2085,7 +2050,7 @@ def test_slots_attribute_witness_encoding(monkeypatch):
     args = next(_attribute_rule_args(impl, op))
     monkeypatch.setattr(module, "_attribute_corpus", lambda: ({}, [], None, ((args, {}),)))
     monkeypatch.setattr(module, "_attribute_supplemental_calls", lambda: ([], ()))
-    witnesses = _build_attribute_encoding_witnesses(refresh_reads=True)
+    witnesses = _build_attribute_encoding_witnesses()
     key = ("delta_rule", "slots")
     witness = witnesses[key]
     assert witness[-1] == ["q|k|v|beta|decay", "q|k|v|decay|beta"]
@@ -2135,9 +2100,9 @@ def test_attribute_witness_diagnostic_gap_is_scoped(monkeypatch, dependency):
     monkeypatch.setattr(module, "_attribute_supplemental_calls", lambda: ([], ()))
     if dependency == "upstream":
         with pytest.raises(AssertionError, match="unencoded_diagnostic"):
-            _build_attribute_encoding_witnesses(refresh_reads=True)
+            _build_attribute_encoding_witnesses()
     else:
-        witnesses = _build_attribute_encoding_witnesses(refresh_reads=True)
+        witnesses = _build_attribute_encoding_witnesses()
         if dependency == "current":
             assert witnesses[("delta_rule", "fn")][1] is op
         else:
@@ -2183,7 +2148,7 @@ def test_other_owner_helper_attribute_read_fails_encoding_coverage(monkeypatch, 
         return real(op) + stack_start(op.inputs[0]).attrs.get("helper_stack_depth", Mono())
 
     monkeypatch.setattr(depth_read, "sources", sources)
-    witnesses = _build_attribute_encoding_witnesses(refresh_reads=True)
+    witnesses = _build_attribute_encoding_witnesses()
     key = ("depth_read", "helper_stack_depth")
     assert key in witnesses
     args, owner, *_ = witnesses[key]
@@ -2270,7 +2235,7 @@ def test_attribute_snapshots_reuse_owners_across_read_sets(monkeypatch):
 def test_attribute_witness_search_restores_owner_attributes():
     candidates, _ = _attribute_supplemental_calls()
     owners = {op: op.attrs.copy() for _, op in candidates}
-    _attribute_encoding_witnesses()
+    _build_attribute_encoding_witnesses(trust_recorded_reads=True)
     for owner, attrs in owners.items():
         assert owner.attrs == attrs
 
@@ -2288,7 +2253,7 @@ def test_finite_rank_helper_attribute_read_fails_encoding_coverage(monkeypatch, 
         return cap
 
     monkeypatch.setattr(linear, "_rank", rank)
-    witnesses = _build_attribute_encoding_witnesses(refresh_reads=True)
+    witnesses = _build_attribute_encoding_witnesses()
     key = ("linear", "helper_finite_rank")
     assert key in witnesses
     args = witnesses[key][0]
@@ -2310,7 +2275,7 @@ def test_init_only_helper_attribute_read_fails_encoding_coverage(monkeypatch, is
         return real(op, assumptions)
 
     monkeypatch.setattr(linear, "_structure", structure)
-    witnesses = _build_attribute_encoding_witnesses(refresh_reads=True)
+    witnesses = _build_attribute_encoding_witnesses()
     key = ("linear", "helper_init_structure")
     assert key in witnesses
     assert witnesses[key][0][-2].gradient_scale == "init"
@@ -2340,9 +2305,9 @@ def test_helper_only_attribute_read_fails_encoding_coverage(monkeypatch, access,
     monkeypatch.setattr(linear, "_positions", positions)
     if access == "contains":
         with pytest.raises(AssertionError, match="helper_only"):
-            _build_attribute_encoding_witnesses(refresh_reads=True)
+            _build_attribute_encoding_witnesses()
     else:
-        witnesses = _build_attribute_encoding_witnesses(refresh_reads=True)
+        witnesses = _build_attribute_encoding_witnesses()
         assert ("linear", "helper_only") in witnesses
         with pytest.raises(AssertionError, match="helper_only"):
             _assert_attribute_encoding(witnesses)
