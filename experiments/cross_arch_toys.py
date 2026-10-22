@@ -194,7 +194,7 @@ def lanczos_quadrature(matvec, v, k, breakdown=1e-10):
     scale = np.finfo(float).tiny
     for j in range(k):
         w = matvec(q[j])
-        scale = max(scale, np.linalg.norm(w))                   # operator norm estimate including off-diagonals
+        scale = max(scale, np.linalg.norm(w))                   # Krylov action scale
         a.append(q[j] @ w)
         w = w - a[j] * q[j] - (b[j - 1] * q[j - 1] if j else 0)
         w = w - np.stack(q).T @ (np.stack(q) @ w)

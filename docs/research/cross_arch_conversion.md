@@ -64,8 +64,10 @@ Classification of transformations (the graph tells which applies to which role):
   on a fixed probe batch; $\varepsilon_0=10^{-3}\|\theta_h\|/\|u_h\|$ (the step moves the group by $10^{-3}$ of its
   norm); for $i=0,\dots,6$ with $\varepsilon_i=\varepsilon_0/2^i$, accept at the first $i$ with
   $|D(\varepsilon_{i+1})/D(\varepsilon_i)-1|\le0.05$ and return the extrapolation $2D(\varepsilon_{i+1})-D(\varepsilon_i)$
-  (removes the first-order error term); if no $i\le6$ is accepted, $\kappa_h$ is *undefined* for that group. Not
-  a finite lr-1 step. Assumptions: linear response at the measured
+  (removes the first-order error term). $\kappa_h$ is *undefined* for the group when no $i\le6$ is accepted, when
+  $\|\theta_h\|$ or $\|u_h\|$ is zero or non-finite (zero-init or zero-step groups), or when any evaluated
+  $D(\varepsilon_i)$ is zero or non-finite; so $0/0$ never arises and every group's status is deterministic. Not a
+  finite lr-1 step. Assumptions: linear response at the measured
   state (Adam's $\epsilon$ negligible), corresponding checkpoints generated separately on each model by one matching
   protocol (same data order, warm-up steps, schedule, $\beta$ and step index), and the state held fixed (no
   re-matching). It does not close the information gap for new components: it records the realised step, not the
@@ -84,7 +86,7 @@ base-constant optima are $c^*_{u_i}\propto M_i^{1/(\alpha+1)}$, unique and disti
 $|\log(c^*_{u_1}/c^*_{u_2})|=|\delta|$, $\delta:=\log(M_1/M_2)/(\alpha+1)$. For any constant $c_{u_1}$ chosen
 from A's tuning, the triangle inequality gives $|\log(c_{u_1}/c^*_{u_1})|\ge|\delta|/2$ under one of the two laws,
 so by Theorem 3 its regret on that block is at least
-$\min_ir_{u_i}(c^*_{u_i})\cdot[\min(\varphi_\alpha(|\delta|/2),\varphi_\alpha(-|\delta|/2))-1]>0$ ($\varphi_\alpha$
+$\min_i r_{u_i}(c^*_{u_i})\cdot[\min(\varphi_\alpha(|\delta|/2),\varphi_\alpha(-|\delta|/2))-1]>0$ ($\varphi_\alpha$
 increases away from 0 on both sides). Components that fit structure outside A's function class need information
 from B or from the data.
 
@@ -137,8 +139,8 @@ against the actual model.
 Recipe. From arm (a)'s Llama sweep: (1) $c^*_{A,g}$ per matched role; (2) $\hat\alpha$ from the Llama two-horizon
 sweep (one global value if per-role is noisy; report the schedule). On both models: (3) $\kappa_g$, $\kappa_h$ as
 the directional derivatives of section 2 (the halving protocol, corresponding checkpoints by one matching protocol,
-no sweep); a group whose $\kappa$ is undefined at the cap stays at its zero-shot constant, is listed as
-*unconverted*, and its $\mathrm{reg}_h(b)$ is added to $S$ below. Then (4) $c_{B,h}=c^*_{A,g}(\kappa_g/\kappa_h)\,e_h^{1/(\hat\alpha+1)}$
+no sweep); a matched group whose $\kappa$ is undefined stays at its zero-shot constant and joins the unconverted
+set $U$ below. Then (4) $c_{B,h}=c^*_{A,g}(\kappa_g/\kappa_h)\,e_h^{1/(\hat\alpha+1)}$
 for matched groups ($e_h=k/N$ for routed experts; Theorem S's second form, the $\sqrt{B_g}$ inside $\kappa$); (5)
 unmatched groups at the gauge default (d0) and, as (d1), one global scalar re-tuned; (6) gates at the default, no
 taring (section 4).
@@ -147,8 +149,9 @@ Prediction, computable from arms (a) and (b) before arm (d) runs. Arm (a)'s per-
 replacement regrets $\mathrm{reg}_h(b)=R(c_b\text{ on }h,\ c^*\text{ elsewhere})-R(c^*)$ and the interaction
 residual $I_b=(b-a)-\sum_h\mathrm{reg}_h(b)$. Premise: the additive risk of (Q) across all groups, under which
 every interaction residual is zero; $I_b$ checks it. Prediction under the premise and Theorem S's factorisation on
-the matched roles with one $\hat\alpha$: $S:=\sum_{h\ \mathrm{unmatched}}\mathrm{reg}_h(b)+\sum_{h\ \mathrm{gated}}
-\mathrm{reg}_h(b)$ equals the observable $D:=d_0-a$ (the conversion removes exactly the matched non-gated
+the matched roles with one $\hat\alpha$: let $U$ be the set of unconverted groups, the union of the unmatched
+groups, the gated groups and the matched groups whose $\kappa$ is undefined, each group counted once; then
+$S:=\sum_{h\in U}\mathrm{reg}_h(b)$ equals the observable $D:=d_0-a$ (the conversion removes exactly the matched non-gated
 replacement regrets). Rule, fixed now, three seeds per arm, SE the pooled standard error of $D-S$ from the seed
 scatter: (i) premise check: if $|I_b|>2\,\mathrm{SE}_b$ (its own pooled SE) the premise fails and the test is
 *void*; (ii) otherwise *pass* if $|D-S|\le2\,\mathrm{SE}$, *fail* if $|D-S|>2\,\mathrm{SE}$. Secondary, exhaustive,
