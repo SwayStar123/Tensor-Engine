@@ -1017,7 +1017,7 @@ def step_constants(model, optimizer, *, batch: int = 1, seq_len: int = 1, data: 
     theory = None if probe is None else step_constants(model, optimizer, batch=batch, seq_len=seq_len, data=data,
                                                        base_lr=base_lr, input_stats=input_stats)
     return StepConstants(out, forward, backward, loss_ms, batch, seq_len, classes, data, reported_inputs,
-                         probe is not None, theory, overridden_inputs=frozenset(input_stats))
+                         probe is not None, theory, frozenset(input_stats))
 
 
 def _loss_stat(classes: int, ms: float, batch: int, seq_len: int = 1, target_probs: Sequence[float] | None = None,
