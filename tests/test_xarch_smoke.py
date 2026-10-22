@@ -32,7 +32,7 @@ def test_traces_and_groups_cover_trainable_parameters(task, preset):
     width, depth = SIZES[task]
     model = X.TASKS[task].build(width, depth)
     optimizer = geometry.optimizer if preset == "hyperp" else None
-    groups = traced.param_groups(model, rules, width, 1e-3, 1e-8, depths={"depth": depth}, optimizer=optimizer)
+    groups = traced.param_groups(model, rules, {"width": width, "depth": depth}, 1e-3, 1e-8, optimizer=optimizer)
     assert {g["name"] for g in groups} == {n for n, p in model.named_parameters() if p.requires_grad}
     assert all(math.isfinite(g["lr"]) and g["lr"] > 0 for g in groups)
     if preset == "hyperp":

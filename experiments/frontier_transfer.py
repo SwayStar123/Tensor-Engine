@@ -68,9 +68,9 @@ def build(model: str, arm: str, sizes: dict, seed: int, lr: float, traced, rules
     net = rep.build(**sizes)
     widths, depths = split_sizes(rep, sizes, traced)
     if arm == "engine":
-        traced.init_(net, rules, widths, depths)
+        traced.init_(net, rules, {**widths, **depths})
     net = net.to(DEVICE)
-    groups = traced.param_groups(net, rules, widths, lr, EPS, depths, optimizer=MOONLIGHT)
+    groups = traced.param_groups(net, rules, {**widths, **depths}, lr, EPS, optimizer=MOONLIGHT)
     if arm == "published":
         for g in groups:
             g["lr"], g["eps"] = lr, EPS
@@ -132,7 +132,7 @@ def describe(traced, rules, rep, sizes: dict, axis: str, top: int = 6) -> None:
     """Print how the engine's rules at these sizes differ from the base build: the multiplier on lr, init std and eps
     of each parameter (1 = the trace's base value), so the log shows the rules really move along the swept axis."""
     widths, depths = split_sizes(rep, sizes, traced)
-    ratios = traced.ratios(widths, depths)
+    ratios = traced.ratios({**widths, **depths})
     print("  rules at ratios [" + ", ".join(f"{k}={v:.4g}" for k, v in ratios.items()) + "]", flush=True)
     for what in ("lr", "init_std", "eps"):
         values = [(name, getattr(rule, what).value(ratios)) for name, rule in rules.items()
