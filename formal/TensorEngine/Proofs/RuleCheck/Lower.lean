@@ -363,15 +363,6 @@ theorem nodeRun_forward {strict : Bool} {op : OpInfo} {p : Option ParamScales} {
         obtain ⟨rfl, -⟩ := h
         exact ⟨fts, fe, rfl, hm⟩
 
-theorem mapM_getElem_lower (env : List ChangeVal) (qF : Nat → ℝ → ℝ)
-    (henv : ∀ i (hi : i < env.length), Lower A r (qF i) env[i].1) :
-    ∀ (ins : List Nat) (vs : List ChangeVal), ins.mapM (env[·]?) = some vs →
-      List.Forall₂ (fun q e => Lower A r q e) (ins.map qF) (vs.map (·.1)) := by
-  intro ins vs h
-  exact List.forall₂_map_right_iff.mpr
-    (mapM_getElem_forall₂V (fun (q : ℝ → ℝ) (v : ChangeVal) => Lower A r q v.1) env qF henv ins vs h)
-
-/-- The sweep only appends to the values. -/
 theorem fold_prefix (strict : Bool) (S : Streams) : ∀ (rest : List GOp) (env : List ChangeVal) (U : Streams)
     (vals : List ChangeVal) (V : Streams), rest.foldlM (sweepOp strict S) (env, U) = some (vals, V) → env <+: vals := by
   intro rest

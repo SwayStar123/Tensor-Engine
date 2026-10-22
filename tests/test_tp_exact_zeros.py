@@ -10,7 +10,9 @@ from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.primitives.norm import radial_share
 from tensor_engine.tp.program import LimitModel
 from tensor_engine.tp.series import Series, Term
-from tensor_engine.tp.tape import Layout, Node, Pull, Tape
+from tensor_engine.tp.series import WINDOW
+from tensor_engine.tp.tape import Layout, Node, Pull, Tape, _diagnose_radial, _leading_crossover
+from tensor_engine.tp.updates import REACH
 
 from .tp_checks import limit_vs_finite
 
@@ -54,9 +56,7 @@ def _moment(cov: Series, x: Series, e) -> torch.Tensor:
 
 @pytest.mark.parametrize("kind", ["rms", "layer", "l2"])
 def test_the_full_series_vjp_keeps_the_radial_identity_at_every_order(kind):
-    """With dense independent orders in the normaliser's input, the input gradient expanded at the full series satisfies
-    sum_{e + f = E} x_f . (J^T g)_e = R_E (the closed-form radial moment) at every order E; the derivative at the leading
-    order alone (the executed path) breaks it below the leading order."""
+    """The specialised and general normaliser VJPs have the same radial moments at every order."""
     graph, d, op = _norm(kind, 1e-3)
     layout = Layout(graph, {"d": 8}, 1)
     axes, shape = ("B", "P", d), (2, 3, 8)
@@ -64,7 +64,7 @@ def test_the_full_series_vjp_keeps_the_radial_identity_at_every_order(kind):
     def normalise(a):
         return of(op).run(op, [a], None, None)
     x = Node(_orders(shape, 0, (0, Fraction(-1, 6), Fraction(-1, 3), Fraction(-1, 2))), axes, shape, "x")
-    g = _orders(shape, 10, (0, Fraction(-1, 6)))
+    g = _orders(shape, 10, (Fraction(-1, 6),))
     tape = Tape(layout)
     out = tape.smooth(normalise, [x], [0], axes, odd=True, radial=(lambda a: radial_share(op, a, None), (2,)))
     out.accept(Pull([(g, None)]))
@@ -77,9 +77,46 @@ def test_the_full_series_vjp_keeps_the_radial_identity_at_every_order(kind):
     leading = Tape(layout)
     plain = leading.smooth(normalise, [x], [0], axes, odd=True)
     (gx,) = leading.entries[-1].vjp(g)
-    below = _moment(gx, x.value, Fraction(-1, 2)) - radial.terms[Fraction(-1, 2)].coef
     assert plain.value.terms.keys() == out.value.terms.keys()
-    assert float(below.abs().max()) > 0.1                       # the identity broken at the next order
+    expected = {e for e in radial.terms if e >= radial.lead - WINDOW}
+    represented = {a + b for a in gx.terms for b in x.value.terms}
+    assert expected <= represented
+    for e in expected:
+        torch.testing.assert_close(_moment(gx, x.value, e), radial.terms[e].coef, rtol=1e-8, atol=1e-14)
+
+
+def _product(*series):
+    out = {Fraction(0): torch.ones_like(next(iter(series[0].terms.values())).coef)}
+    for value in series:
+        product = {}
+        for a, ca in out.items():
+            for b, tb in value.terms.items():
+                product[a + b] = product.get(a + b, 0) + ca * tb.coef
+        out = product
+    return out
+
+
+def test_a_shifted_multi_input_linear_vjp_keeps_every_retained_polynomial_order():
+    """The general VJP of r^-1/3 x z^6, homogeneous in both inputs and linear in x, retains Taylor degrees through
+    six in z and combines them with every retained cotangent order."""
+    graph = Graph()
+    d = graph.dim("d")
+    tape = Tape(Layout(graph, {"d": 3}, 1))
+    shape, axes = (2, 3), ("B", d)
+    x = Node(_orders(shape, 20, (Fraction(1, 3), Fraction(1, 6))), axes, shape, "x")
+    z = Node(_orders(shape, 30, (0, Fraction(-1, 12))), axes, shape, "z")
+    g = _orders(shape, 40, (0, Fraction(-1, 6)))
+    out = tape.smooth(lambda a, b: a * b ** 6, [x, z], [1, 6], axes, shift=Fraction(-1, 3), linear=0)
+    tape.backward([(out, g)])
+    gx, gz = x.grad, z.grad
+    expected_x = _product(*([z.value] * 6), g)
+    expected_z = {e: 6 * c for e, c in _product(x.value, *([z.value] * 5), g).items()}
+    for actual, expected in ((gx, expected_x), (gz, expected_z)):
+        top = max(expected) - Fraction(1, 3)
+        expected = {e - Fraction(1, 3): c for e, c in expected.items() if e - Fraction(1, 3) >= top - Fraction(1, 2)}
+        assert actual.terms.keys() == expected.keys()
+        for e, coefficient in expected.items():
+            torch.testing.assert_close(actual.terms[e].coef, coefficient, rtol=1e-10, atol=1e-12)
 
 
 def _mhc(eps: float):
@@ -199,9 +236,8 @@ def test_the_weights_gradient_from_the_radial_moment_is_the_executed_one(radial)
     torch.testing.assert_close(grads[0], grads[1], rtol=1e-10, atol=1e-13)
 
 
-def test_a_zero_weight_leaves_the_normaliser_on_the_executed_path():
-    """A single weight that is exactly zero makes its slice of the normaliser's input zero, where eps is the scale: the
-    radial moment is not taken and the weight's gradient is the executed one, nonzero."""
+def test_a_zero_weight_uses_the_exact_norm_rule_and_keeps_its_executed_slice():
+    """A zero-weight slice is evaluated directly while the other slices use the exact radial identity."""
     graph, d, op = _norm("rms", 1e-6)
     tape = Tape(Layout(graph, {"d": 8}, 1))
     v = Node(Series.of(_random((2, 3, 8), 0)), ("B", "P", d), (2, 3, 8), "v")
@@ -211,7 +247,8 @@ def test_a_zero_weight_leaves_the_normaliser_on_the_executed_path():
     y = tape.smooth(lambda a: of(op).run(op, [a], None, None), [x], [0], ("B", "P", d), odd=True,
                     radial=(lambda a: radial_share(op, a, None), (2,)))
     tape.backward([(y, Series.of(_random((2, 3, 8), 1)))])
-    assert x.cov is None and float(w.grad.terms[0].coef[0, 1].abs()) > 1.0
+    assert x.cov is not None
+    assert float(w.grad.terms[0].coef[0, 1].abs()) > 1.0
 
 
 def _copies_case(eps, values, growing=False):
@@ -240,9 +277,9 @@ def test_a_scale_between_the_weighted_sum_and_the_norm_keeps_the_radial_moment()
 
 
 @pytest.mark.parametrize("eps, reported", [(1e-12, True), (1e-2, False)])
-def test_an_eps_term_beyond_reach_is_retained_and_reported(eps, reported):
+def test_norm_eps_is_always_retained_and_distant_crossovers_are_reported(eps, reported):
     """Copies at order 0 and distinct values at r^-1/2: the deviation moment carries the weights' gradient at r^-1/2 and
-    the eps term R / S sits at r^0. It is always retained; a crossover beyond `updates.REACH` is only reported."""
+    the eps term R / S sits at r^0. Its coefficient-derived crossover is diagnostic and never deletes the term."""
     from tensor_engine.tp.updates import take_unreached
     take_unreached()
     copies = _random((2, 3, 1, 8), 0).expand(2, 3, 3, 8).clone()
@@ -252,6 +289,50 @@ def test_an_eps_term_beyond_reach_is_retained_and_reported(eps, reported):
     assert w.grad.lead == 0
     assert float(w.grad.terms[0].coef.abs().max()) > 0
     assert bool(unreached) == reported and all(r > 1e6 for r in unreached)
+
+
+@pytest.mark.parametrize("crossover, reported", [(REACH - 1, False), (REACH, False), (REACH + 1, True)])
+def test_norm_eps_crossover_reach_boundary(crossover, reported):
+    """The reach boundary only controls the crossover diagnostic, never retention."""
+    from tensor_engine.tp.updates import take_unreached
+    take_unreached()
+    radial = Series({Fraction(1, 3): Term(torch.ones(2), {})})
+    rest = Series({Fraction(-1, 6): Term(torch.full((2,), crossover ** 0.5), {})})
+    assert _leading_crossover(radial, rest) == pytest.approx(crossover)
+    _diagnose_radial(radial, rest)
+    assert bool(take_unreached()) == reported
+
+
+@pytest.mark.parametrize("crossover", [REACH - 1, REACH, REACH + 1])
+def test_norm_eps_crossover_for_two_thirds_gap(crossover):
+    """A two-thirds-order gap raises the coefficient ratio to 3/2 at the inclusive REACH boundary."""
+    radial = Series({Fraction(2, 3): Term(torch.ones(2), {})})
+    rest = Series({Fraction(0): Term(torch.full((2,), crossover ** (2 / 3)), {})})
+    assert _leading_crossover(radial, rest) == pytest.approx(crossover)
+
+
+def test_norm_eps_retains_the_leading_radial_term_beyond_reach():
+    """The exact radial series is retained even when its coefficient crossover is beyond practical reach."""
+    from tensor_engine.tp.updates import take_unreached
+    take_unreached()
+    radial = Series({Fraction(1): Term(torch.ones(1), {})})
+    rest = Series({Fraction(0): Term(torch.full((1,), REACH + 1), {})})
+    retained = _diagnose_radial(radial, rest)
+    assert retained.terms[1].coef.item() == 1
+    assert take_unreached() == [REACH + 1]
+
+
+def test_norm_eps_crossover_handles_zero_series():
+    radial = Series({Fraction(2, 3): Term(torch.ones(2), {})})
+    assert _leading_crossover(Series(), radial) == float("inf")
+    assert _leading_crossover(radial, Series()) == 0.0
+
+
+def test_norm_eps_crossover_handles_disjoint_radial_support():
+    """An entry with no ordinary contribution makes the radial crossover immediate."""
+    radial = Series({Fraction(1): Term(torch.tensor([1e-9, 0.0]), {})})
+    rest = Series({Fraction(0): Term(torch.tensor([0.0, 1.0]), {})})
+    assert _leading_crossover(radial, rest) == 0.0
 
 
 def test_a_second_normaliser_over_other_axes_is_an_ordinary_contribution():
