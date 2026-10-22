@@ -1469,85 +1469,6 @@ lemma softmax_start {n : ℕ} (ε : ℝ) (hε : 0 ≤ ε) (Z : Fin n → Fin n �
   simp_rw [hrow]
   simp; ring
 
-/-- Every executed round changes only the two diagonal scaling potentials. -/
-lemma sinkhornRounds_diagonal {n : ℕ} (r : ℕ) (ε : ℝ)
-    (A B : Fin n → Fin n → ℝ) (x y : Fin n → ℝ)
-    (hA : ∀ i j, 0 < A i j) (hx : ∀ i, 0 < x i) (hy : ∀ j, 0 < y j)
-    (hε : 0 ≤ ε) (hB : ∀ i j, B i j = x i * A i j * y j) :
-    ∃ (x' y' : Fin n → ℝ), (∀ i, 0 < x' i) ∧ (∀ j, 0 < y' j) ∧
-      ∀ i j, sinkhornRounds ε r B i j = x' i * A i j * y' j := by
-  induction r generalizing B x y with
-  | zero => exact ⟨x, y, hx, hy, hB⟩
-  | succ r ih =>
-      obtain ⟨x', y', hx', hy', hstep⟩ := row_col_scaling A B x y ε hA hx hy hε hB
-      simpa only [sinkhornRounds] using
-        ih (sinkhornCols ε (sinkhornRows ε B)) x' y' hx' hy' hstep
-
-/-- The finite executed Sinkhorn map (`K` iterations; `K = 0` runs the same single column step as `K = 1`)
-    preserves multiplicative cross ratios relative to its start. -/
-theorem sinkhorn_cross_ratio_invariant {n : ℕ} (K : ℕ) (ε : ℝ) (hε : 0 ≤ ε)
-    (Z Z' : Fin n → Fin n → ℝ) (i k j l : Fin n) :
-    let M := Ops.sinkhorn K ε Z
-    let M' := Ops.sinkhorn K ε Z'
-    let A := Ops.sinkhornSoftmax ε Z
-    let A' := Ops.sinkhornSoftmax ε Z'
-    M' i j * M' k l * M i l * M k j * (A i j * A k l * A' i l * A' k j) =
-      M i j * M k l * M' i l * M' k j * (A' i j * A' k l * A i l * A k j) := by
-  dsimp only
-  let A := sinkhornSoftmax ε Z
-  let A' := sinkhornSoftmax ε Z'
-  have hA : ∀ a b, 0 < A a b := (softmax_start ε hε Z).1
-  have hA' : ∀ a b, 0 < A' a b := (softmax_start ε hε Z').1
-  obtain ⟨x, y, _, _, hM⟩ := sinkhornRounds_diagonal (K - 1) ε A
-    (sinkhornCols ε A) (fun _ => 1) (fun b => 1 / (∑ a, A a b + ε)) hA
-    (fun _ => zero_lt_one)
-    (fun b => one_div_pos.mpr (add_pos_of_pos_of_nonneg
-      (Finset.sum_pos (fun a _ => hA a b) ⟨b, Finset.mem_univ b⟩) hε)) hε
-    (fun a b => by simp only [sinkhornCols_apply]; ring)
-  obtain ⟨x', y', _, _, hM'⟩ := sinkhornRounds_diagonal (K - 1) ε A'
-    (sinkhornCols ε A') (fun _ => 1) (fun b => 1 / (∑ a, A' a b + ε)) hA'
-    (fun _ => zero_lt_one)
-    (fun b => one_div_pos.mpr (add_pos_of_pos_of_nonneg
-      (Finset.sum_pos (fun a _ => hA' a b) ⟨b, Finset.mem_univ b⟩) hε)) hε
-    (fun a b => by simp only [sinkhornCols_apply]; ring)
-  simp only [Ops.sinkhorn]
-  rw [show sinkhornSoftmax ε Z = A by rfl, show sinkhornSoftmax ε Z' = A' by rfl]
-  simp_rw [hM, hM']
-  ring
-
-/-- An output floor converts a relative tangent's cross ratio into a pointwise response. -/
-theorem sinkhorn_cross_ratio_tangent_lower {n : ℕ}
-    (M dM W : Fin n → Fin n → ℝ) (f : ℝ) (hn : 1 ≤ n) (hf : 0 ≤ f)
-    (hfloor : ∀ a b, f / n ≤ M a b) (hd : ∀ a b, dM a b = M a b * W a b)
-    (i k j l : Fin n) :
-    (f / (4 * n)) * |W i j + W k l - W i l - W k j| ≤
-      max (max |dM i j| |dM k l|) (max |dM i l| |dM k j|) := by
-  have hn0 : (0 : ℝ) < n := by exact_mod_cast hn
-  let q := max (max |dM i j| |dM k l|) (max |dM i l| |dM k j|)
-  have hentry : ∀ a b, (f / n) * |W a b| ≤ |dM a b| := by
-    intro a b
-    rw [hd a b, abs_mul, abs_of_nonneg ((div_nonneg hf hn0.le).trans (hfloor a b))]
-    exact mul_le_mul_of_nonneg_right (hfloor a b) (abs_nonneg _)
-  have hij : |dM i j| ≤ q := le_max_of_le_left (le_max_left _ _)
-  have hkl : |dM k l| ≤ q := le_max_of_le_left (le_max_right _ _)
-  have hil : |dM i l| ≤ q := le_max_of_le_right (le_max_left _ _)
-  have hkj : |dM k j| ≤ q := le_max_of_le_right (le_max_right _ _)
-  have hcross : |W i j + W k l - W i l - W k j| ≤
-      |W i j| + |W k l| + |W i l| + |W k j| := by
-    calc
-      _ ≤ |W i j + W k l - W i l| + |W k j| := abs_sub _ _
-      _ ≤ (|W i j + W k l| + |W i l|) + |W k j| := by gcongr; exact abs_sub _ _
-      _ ≤ |W i j| + |W k l| + |W i l| + |W k j| := by
-        gcongr
-        exact abs_add_le _ _
-  have hscaled : (f / n) * |W i j + W k l - W i l - W k j| ≤ 4 * q := by
-    calc
-      _ ≤ (f / n) * (|W i j| + |W k l| + |W i l| + |W k j|) :=
-        mul_le_mul_of_nonneg_left hcross (div_nonneg hf hn0.le)
-      _ ≤ 4 * q := by nlinarith [hentry i j, hentry k l, hentry i l, hentry k j]
-  rw [show f / (4 * (n : ℝ)) = (f / n) / 4 by field_simp]
-  nlinarith
-
 /-- On uniform logits, one executed iteration has the exact entry and defect used to check the
     stream-count dependence of positive `ε` bounds. -/
 lemma sinkhorn_one_uniform {n : ℕ} (ε z : ℝ) (i j : Fin n) :
@@ -1624,7 +1545,6 @@ theorem sinkhorn_exec_defect {n : ℕ} (ε : ℝ) (hε : 0 ≤ ε) (iters : ℕ)
       Finset.sum_pos (fun k _ => hy k j) ⟨j, Finset.mem_univ j⟩
     simp only [Ops.sinkhorn, heq, sinkhornCols_apply, add_zero]
     rw [← Finset.sum_div, div_self hs.ne']
-
 
 end Executed
 

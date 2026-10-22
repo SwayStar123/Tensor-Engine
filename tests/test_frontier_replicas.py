@@ -433,15 +433,21 @@ def test_hyper_connection_logits_of_identical_copies_are_symmetric_only_without_
     assert torch.equal(res, swapped)
 
 
-def test_hyper_connection_first_block_mixing_gradient_is_a_tiny_nonzero_copy_defect():
-    """Executed K = 20, eps = 1e-6: the response of identical copies' column sums to the logits contracts like
-    eps C rho^(K-1) (measured ~1e-18 on the replica), not exactly zero and not O(1)."""
+def test_hyper_connection_first_block_mixing_gradient_contracts_per_iteration():
+    """The response of identical copies' column sums to the replica's logits falls geometrically in K (eps C rho^(K-1)),
+    far above fp64 round-off at K = 1..3. At the executed K = 20 it is below fp64 resolution (the gradient there is
+    round-off, not the defect), so only the small-K sweep is asserted."""
     torch.manual_seed(1)
     n, d = 4, 8
     copies_ = torch.randn(2, 3, 1, d, dtype=torch.float64).expand(2, 3, n, d)
     connection = deepseek.HyperConnection(n, d).double()
-    _, _, comb = connection(copies_)
     upstream = torch.randn(2, 3, n, d, dtype=torch.float64)
-    (torch_ops.mix_streams(comb, copies_) * upstream).sum().backward()
-    response = connection.base_res.grad.abs().max().item()
-    assert 0 < response < 1e-10
+    mixes = connection.fn(torch_f.rms_norm(copies_.flatten(-2), (n * d,)))
+    res = mixes[..., 2 * n:].reshape(2, 3, n, n) * connection.alpha_res + connection.base_res
+    response = []
+    for iters in (1, 2, 3):
+        connection.base_res.grad = None
+        (torch_ops.mix_streams(torch_ops.sinkhorn(res, iters, 1e-6), copies_) * upstream).sum().backward(retain_graph=True)
+        response.append(connection.base_res.grad.abs().max().item())
+    assert response[0] > 1e-8 and all(later < 1e-2 * earlier for earlier, later in zip(response, response[1:]))
+    assert response[-1] > 1e-18

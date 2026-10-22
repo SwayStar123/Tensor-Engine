@@ -5,7 +5,6 @@ index of the dated entries. **The full entries are in [`findings_log.md`](findin
 docs or todo items cite "findings <date> '<title>'", that title is listed in the index below.
 
 - [Sinkhorn's copied-stream cotangent is a contracting defect, exact zero only at epsilon zero](findings_log.md#2026-10-23--sinkhorns-copied-stream-cotangent-is-a-contracting-defect-exact-zero-only-at-epsilon-zero)
-- [Executed Sinkhorn forward reads require cross-ratio nondegeneracy](findings_log.md#2026-10-22--executed-sinkhorn-forward-reads-require-cross-ratio-nondegeneracy)
 - [mHC first-step copy deviations and residual-gate transient orders](findings_log.md#2026-10-23--mhc-first-step-copy-deviations-and-residual-gate-transient-orders)
 - [Product-onset coefficient is conditional](findings_log.md#2026-10-22--product-onset-coefficient-is-conditional)
 - [Smooth-map series use exact jets within an explicit budget](findings_log.md#2026-10-22--smooth-map-series-use-exact-jets-within-an-explicit-budget)
@@ -162,7 +161,7 @@ extra group on a role's output mode or an expert's exposure k/N shifts that role
 
 Direct operand reads are classified from attained forward and change alternatives; mHC's Sinkhorn reads stay `unknown`
 (neither vanishing nor attained): the copied-stream gradient is a contracting defect eps C rho^(K-1), exactly zero only at
-`eps = 0`, and the engine reports its coefficient unless the iteration growth is declared
+`eps = 0`, and the engine states the formula (gradient scale as the bound) unless the iteration growth is declared
 ([findings_log](findings_log.md#2026-10-23--sinkhorns-copied-stream-cotangent-is-a-contracting-defect-exact-zero-only-at-epsilon-zero); [findings_log](findings_log.md#2026-10-16--mhc-sinkhorn-reads-are-unknown-under-the-copy-deviation-rules)).
 
 

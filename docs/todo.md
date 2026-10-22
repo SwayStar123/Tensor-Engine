@@ -625,7 +625,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        external/2026-10-16b). The four mHC Sinkhorn reads stay `unknown`: their copied-stream gradient is the defect
        eps C rho^(K-1) (exact zero only at eps = 0; findings 2026-10-23). Open astra target (statement in
        `docs/research/spectral_view.md` 1.5): executed Sinkhorn column-sum sensitivity <= eps C rho^(K-1), rho < 1 from
-       the entry floor; then the engine can state the coefficient instead of reporting C, rho as unproved.
+       the entry floor; then the engine can state a coefficient instead of the unproved C, rho.
     2. **Conformance on the user's module: done.** See `docs/done.md`; fused attention intermediates remain
        unobservable, while depth is numerically covered by an observable residual stack.
     3. **Frontend reach.** The community-model corpus records trace outcomes.

@@ -9,6 +9,8 @@
 """
 from __future__ import annotations
 
+from fractions import Fraction
+
 import pytest
 import torch
 import torch.nn as nn
@@ -26,7 +28,7 @@ from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.primitives.mix import mix, mix_values
 from tensor_engine.primitives.sinkhorn import Sinkhorn
 from tensor_engine.torch_ops import hyper_residual, hyper_update, mix_streams, sinkhorn
-from tensor_engine.solve import derive, derive_for
+from tensor_engine.solve import _along_assumptions, derive, derive_for, resolve_assumptions
 from tensor_engine.torch_model import GraphModel, Shape
 
 L = Mono.of(depth=1)
@@ -301,7 +303,7 @@ def test_sinkhorn_states_the_copy_defect_by_the_iteration_declaration():
     assert "K=7" in fixed["fixed Sinkhorn iteration count"] and "unproved" in fixed["fixed Sinkhorn iteration count"]
     declared = names(regularised, Assumptions(sinkhorn_defect_decay=Mono.of(width="1/2")))
     assert "fixed Sinkhorn iteration count" not in declared
-    assert "n^(1/2)" in declared["declared Sinkhorn iteration growth"]
+    assert "width: 1/2" in declared["declared Sinkhorn iteration growth"]
 
 
 @pytest.mark.parametrize("bad", [Mono.of(width=-1), "width", None])
@@ -314,7 +316,7 @@ def test_sinkhorn_defect_decay_must_be_positive_exponents(bad):
 def test_declared_sinkhorn_iteration_growth_contracts_the_mixing_gradient(random_biases):
     """With a fixed iteration count the copy rule keeps the source-constant term at the gradient's scale; a declared
     growth contracts it to the copies' centered part, which sets the logits' gradient and so Adam's epsilon. Exact
-    column sums (eps = 0) and a growth declared along no scaling axis of the graph change nothing."""
+    column sums (eps = 0) are unchanged by a declaration; a declaration the graph cannot use is refused."""
     def scales(eps, decay):
         d = derive_for(conformance_graph(random_biases=random_biases, eps=eps), ADAM,
                        Assumptions(sinkhorn_defect_decay=decay))
@@ -325,7 +327,24 @@ def test_declared_sinkhorn_iteration_growth_contracts_the_mixing_gradient(random
     assert fixed == {name: ("1", "1") for name in ("W_res", "S_res")}
     declared = scales(1e-6, Mono.of(width="1/2"))
     assert declared == {name: ("L^-1", "L^-1") for name in ("W_res", "S_res")}
-    assert scales(0.0, Mono.of(width="1/2")) == scales(0.0, Mono())
+
+
+def test_sinkhorn_defect_decay_is_refused_where_it_cannot_apply():
+    exact = conformance_graph(eps=0.0)
+    with pytest.raises(DerivationError, match="no Sinkhorn with eps > 0"):
+        derive_for(exact, ADAM, Assumptions(sinkhorn_defect_decay=Mono.of(width=1)))
+    with pytest.raises(DerivationError, match="not a scaling axis"):
+        derive_for(conformance_graph(eps=1e-6), ADAM, Assumptions(sinkhorn_defect_decay=Mono.of(batch=1)))
+
+
+@pytest.mark.parametrize("rates, expected", [({"width": Fraction(2), "depth": Fraction(1)}, Mono.of(t=2)),
+                                              ({"depth": Fraction(1)}, Mono())])
+def test_sinkhorn_defect_decay_projects_onto_the_sampled_ray(rates, expected):
+    graph = conformance_graph(eps=1e-6)
+    assumptions = Assumptions(sinkhorn_defect_decay=Mono.of(width=1))
+    projected = graph.along(rates)
+    along = _along_assumptions(resolve_assumptions(graph, assumptions), rates, graph, projected)
+    assert along.sinkhorn_defect_decay == expected
 
 
 @pytest.mark.parametrize("grows", [False, True])

@@ -1552,6 +1552,13 @@ def resolve_assumptions(graph: Graph, assumptions: Assumptions) -> Assumptions:
 
     from . import roles
     from .provenance import copy_common, init_coherence
+    decay = assumptions.sinkhorn_defect_decay
+    if decay.powers:
+        if decay.axes - graph.scaling_axes:
+            raise DerivationError(f"sinkhorn_defect_decay {decay} names {sorted(decay.axes - graph.scaling_axes)}, "
+                                  f"not a scaling axis of the graph ({sorted(graph.scaling_axes)})")
+        if not any(op.kind == "sinkhorn" and op.attrs["eps"] > 0 for op in graph.ops):
+            raise DerivationError(f"sinkhorn_defect_decay {decay} is declared but the graph has no Sinkhorn with eps > 0")
     if assumptions.depth_tied is None:
         assumptions = replace(assumptions, depth_tied=tuple(roles.depth_tied_residuals(graph)))
     if assumptions.copy_common is None:

@@ -107,24 +107,22 @@ column sums, with cotangent G_jk = h_k (column-constant; h_k := ⟨u_k, x⟩ fro
 **S5a (proved; ε = 0, every K, Z).** The last step is a column normalisation, so c ≡ 1 and ∇_Z L = 0 identically (the
 engine: `Sinkhorn.fixed_sums`, `FIXED_SUM_ANNIHILATION`, `onset.first_block_null`; no symmetry used).
 
-**S5b (conjectured; ε > 0).** The last step gives c_k = s_k/(s_k + ε), ∂c_k/∂s_k = ε/(s_k + ε)², and the earlier steps
-contract the dependence on Z, so ‖∇_Z c‖ ≤ ε C ρ^(K−1) with ρ < 1 from the entry floor of `sinkhorn_executed`. Checked
-(`tests/test_streammix.py`): at uniform and at diagonal logits the response is nonzero and falls by more than 10× per
-extra iteration (uniform: ×ε per iteration; a fp64 probe at random logits gives ρ ≈ 0.05–0.08, ≈ 1e-20 at K = 20).
+**S5b (conjectured; ε > 0).** c_k = s_k/(s_k + ε) at the last step and the earlier steps contract the dependence on Z:
+‖∇_Z c‖ ≤ ε C ρ^(K−1), ρ < 1 from the entry floor of `sinkhorn_executed`. Checked (`tests/test_streammix.py`, K = 1..5):
+nonzero and falling by more than 10× per iteration at uniform logits (×ε) and at diagonal logits. ρ depends on the logit
+scale: ≈ 0.06 at scale 0.1 (the replicas' init), ≈ 0.3 at scale 1, → 1 as the range grows. At the executed K = 20 the
+replica's defect is below fp64 resolution (the gradient floors at round-off, ~1e-22, from K ≈ 5).
 
-**Not true: "exactly zero at permutation-symmetric logits for every K and ε".** Sinkhorn is equivariant, S(PZQ) = P S(Z) Q,
-so at Z = PZQ the gradient lies in the invariant subspace of the loss's symmetries. The loss is symmetric under row
-permutations only (identical sources), not column permutations (the h_k differ), so at uniform Z the invariant subspace is
-the column-constant matrices G_jk = γ_k: the row softmax annihilates row-constant shifts and ε > 0 has no column gauge
-(S1), so that subspace is not annihilated. Where the gradient vanishes it vanishes because c ≡ 1 (S5a), not by
-symmetry; for ε > 0 symmetric logits keep an S5b defect (checked above). Even if equivariance gave zero it would need the
-logits themselves permutation-symmetric: the replicas' first-block logits Z = α_res·fn(rms(flat X)) + base_res have fn a
-random per-copy linear map (`copies.exact_axes` is empty at the Sinkhorn input; checked in `tests/test_frontier_replicas.py`)
-and are not symmetric at init.
+**Permutation symmetry does not give exact zero for ε > 0.** The loss is symmetric under row permutations only (identical
+sources; the h_k differ per output), so at symmetric Z the gradient is only constrained to be column-constant, which the
+row softmax does not annihilate and ε > 0 has no column gauge for (S1). Zero comes from c ≡ 1 (S5a). The replicas'
+first-block logits (α_res · random per-copy linear `fn` + base_res) are not symmetric at init anyway
+(`tests/test_frontier_replicas.py`).
 
-**Engine.** ε = 0: exactly zero, structural (above). ε > 0: the copy rule keeps the source-constant term at the
-gradient's scale for a fixed K (an upper bound, with the coefficient ε C ρ^(K−1) reported, C and ρ unproved), and takes
-the ε scale minus γ under the user-declared iteration growth `Assumptions.sinkhorn_defect_decay`.
+**Engine.** ε = 0: exactly zero, structural. ε > 0: the copy rule states the formula ε C ρ^(K−1) (C, ρ unproved) and keeps
+the gradient scale as the upper bound for a fixed K; under the declared iteration growth
+`Assumptions.sinkhorn_defect_decay` it takes the ε scale minus γ (γ only matters as a boolean on the reachable fixed-size
+path, where the centered part dominates).
 
 **Lean target** (statement only; open, finite-difference form like `sinkhorn_column_defect_sensitivity`):
 ```

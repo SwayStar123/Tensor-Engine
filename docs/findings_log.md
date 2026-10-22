@@ -7,21 +7,15 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 
 Refines 2026-10-15 "Width-constant positive epsilon retains Sinkhorn's source-constant cotangent": that term was an
 upper bound. For identical stream copies the loss sees the mixing through its column sums only (cotangent
-column-constant); executed, the response contracts like eps C rho^(K-1) per iteration (rho ~ 0.05-0.08 at random logits,
-the factor eps per iteration at uniform logits; ~1e-18 on the V4.1 replica's alpha_res / base_res, which never train). It
-is exactly zero only at eps = 0 (column sums identically one), not by permutation symmetry: symmetric logits with eps > 0
-keep a nonzero defect, and the replicas' first-block logits (a random per-copy linear) are not symmetric anyway.
-Without a declared iteration growth (`Assumptions.sinkhorn_defect_decay`) the engine keeps the term at the gradient's
-scale and reports the coefficient eps C rho^(K-1) with C, rho unproved (open Lean target, spectral_view.md 1.5); the
-declaration contracts it by the stated exponents. The 2026-10-22 conditional nondegenerate verdict for these reads is
-withdrawn (the premise fails on copy-symmetric inputs) and they stay `unknown`.
-
-## 2026-10-22 — Executed Sinkhorn forward reads require cross-ratio nondegeneracy
-
-The executed map preserves cross ratios relative to `softmax(Z) + eps` (`sinkhorn_cross_ratio_invariant`), and an
-output floor f gives max|dM| >= (f/(4n)) Delta(W) for a tangent dM = M W (`sinkhorn_cross_ratio_tangent_lower`). The
-positive-epsilon replica reads are therefore nondegenerate conditional on a stated, not derived, premise: the first logit update dZ has cross-ratio oscillation Delta(W) >= rho ||dZ||_inf and ||dZ||_inf attains the read's scale
-(the derivative link W = d log(softmax(Z)+eps)[dZ] is assumed). Backward stays upper-only.
+column-constant); executed, the response contracts per iteration (checked at K = 1..5 in `tests/test_streammix.py`: by
+eps at uniform logits, by rho ~ 0.06 at logits of scale 0.1 (the replicas' init), ~0.3 at scale 1, rho -> 1 as the logit
+range grows). At the executed K = 20 the defect is below fp64 resolution on the replica, so it is not measurable there;
+the engine's mixing gates are in practice untrained. It is exactly zero only at eps = 0 (column sums identically one), not
+by permutation symmetry: symmetric logits with eps > 0 keep a nonzero defect, and the replicas' first-block logits (a
+random per-copy linear) are not symmetric anyway. Without a declared iteration growth
+(`Assumptions.sinkhorn_defect_decay`) the engine states the formula eps C rho^(K-1) (C, rho unproved; open Lean target,
+spectral_view.md 1.5) and keeps the gradient scale as the upper bound; the declaration contracts it by the stated
+exponents. The reads stay `unknown`; a conditional nondegenerate reading (cross-ratio premise) was considered and never shipped.
 
 ## 2026-10-23 — mHC first-step copy deviations and residual-gate transient orders
 
@@ -168,7 +162,6 @@ With the mixing contracting the streams' deviation, the mixing-logit gate and bi
 conformance and traced mHC Sinkhorn reads are no longer the vanishing reads of 2026-10-15 (L^-1/2): their forward bound
 is Theta(1) but rests on the bias's unattained update, so the read is `unknown`, never enforced. The shipped test measures
 the trained logits at the engine's depth exponent (`tests/test_regimes.py`).
-Refined 2026-10-22: conditional on a stated premise, see [findings 2026-10-22](#2026-10-22--executed-sinkhorn-forward-reads-require-cross-ratio-nondegeneracy).
 
 ## 2026-10-16 — DeepSeek V4 / V4.1 predictions under the executed-Sinkhorn copy rules
 
