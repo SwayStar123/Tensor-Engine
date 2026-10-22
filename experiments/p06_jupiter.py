@@ -295,12 +295,21 @@ def _lora(rows):
                     f"L2 INCOMPLETE width={width} missing radius/mup/sp cells",
                     f"L3 INCOMPLETE width={width} missing radius/mup/sp cells"]
         losses = {}
+        radius_lr_fits = {}
         for k in sorted({float(r.get("spec", {}).get("init_A", 1)) for r in radius}):
             arm = [r for r in radius if float(r.get("spec", {}).get("init_A", 1)) == k]
             lrs = sorted({r["lr"] for r in arm})
-            losses[k] = min(float(np.mean([r["val_loss"] for r in arm if r["lr"] == lr])) for lr in lrs)
+            lr_losses = [float(np.mean([r["val_loss"] for r in arm if r["lr"] == lr])) for lr in lrs]
+            losses[k] = min(lr_losses)
+            radius_lr_fits[k] = quadratic_optimum([math.log2(lr) for lr in lrs], lr_losses)
         ks = sorted(losses)
         fit = quadratic_optimum([math.log2(k) for k in ks], [losses[k] for k in ks])
+        best_k = min(ks, key=losses.__getitem__)
+        best_i = ks.index(best_k)
+        start = min(max(0, best_i - 1), max(0, len(ks) - 3))
+        fitted_ks = ks[start:start + 3]
+        nested_flags = {k: radius_lr_fits[k].flag for k in fitted_ks if radius_lr_fits[k].flag}
+        all_nested_flags = {k: radius_lr_fits[k].flag or "-" for k in ks}
         logk = fit.fit if fit.fit is not None else fit.grid
         best_mup_lr = min({r["lr"] for r in mup}, key=lambda lr: np.mean([r["val_loss"] for r in mup if r["lr"] == lr]))
         tuned_mup = [r for r in mup if r["lr"] == best_mup_lr]
@@ -311,20 +320,23 @@ def _lora(rows):
         sp_lrs = sorted({r["lr"] for r in sp})
         sp_fit = quadratic_optimum([math.log2(x) for x in sp_lrs],
                                    [np.mean([r["val_loss"] for r in sp if r["lr"] == x]) for x in sp_lrs])
-        by_width[width] = (logk, growth, radius, tuned_mup, sp, fit, mup_fit, sp_fit)
+        by_width[width] = (logk, growth, radius, tuned_mup, sp, fit, mup_fit, sp_fit,
+                           nested_flags, all_nested_flags)
         delta = abs(logk - math.log2(growth))
-        status = "INCOMPLETE" if fit.flag else _status(delta <= 1)
-        flags = f" flags=radius:{fit.flag or '-'}"
+        status = "INCOMPLETE" if fit.flag or nested_flags else _status(delta <= 1)
+        flags = f" flags=radius:{fit.flag or '-'},nested_lr:{all_nested_flags}"
         lines.append(f"L1 {status} width={width} log2_k={logk:.3f} log2_g={math.log2(growth):.3f} delta={delta:.3f} limit=1{flags} cells={len(selected)}")
     if len(by_width) < 2:
         lines.append(f"L2 INCOMPLETE fewer than 2 widths widths={list(by_width)}")
         return lines
     radius_flags = {width: values[5].flag for width, values in by_width.items() if values[5].flag}
+    nested_flags = {width: values[8] for width, values in by_width.items() if values[8]}
+    all_nested_flags = {width: values[9] for width, values in by_width.items()}
     slope = float(np.polyfit(np.log2(list(by_width)), [x[0] for x in by_width.values()], 1)[0])
-    status = "INCOMPLETE" if radius_flags else _status(abs(slope) <= .25)
+    status = "INCOMPLETE" if radius_flags or nested_flags else _status(abs(slope) <= .25)
     lines.append(f"L2 {status} slope={slope:.3f} limit=0.25 widths={list(by_width)} "
-                 f"flags={radius_flags or '-'}")
-    for width, (_, _, radius, mup, sp, fit, mup_fit, sp_fit) in by_width.items():
+                 f"flags=radius:{radius_flags or '-'},nested_lr:{all_nested_flags}")
+    for width, (_, _, radius, mup, sp, fit, mup_fit, sp_fit, _, _) in by_width.items():
         k = min({float(r.get("spec", {}).get("init_A", 1)) for r in radius},
                 key=lambda x: abs(math.log2(x) - fit.grid))
         arm = [r for r in radius if float(r.get("spec", {}).get("init_A", 1)) == k]

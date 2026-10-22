@@ -209,8 +209,10 @@ def _lora_rows(growth=2):
     for width in (256, 512, 1024):
         for seed in (0, 1):
             for k, val in ((1, 2), (2, 1), (4, 2)):
-                rows.append({"width": width, "method": "hyperp", "spec": {"init_A": k}, "lr": .1,
-                             "seed": seed, "val_loss": val, "test_loss": val, "diag": {"A_growth": {"all": 1}}})
+                for lr, penalty in ((.05, 1), (.1, 0), (.2, 1)):
+                    rows.append({"width": width, "method": "hyperp", "spec": {"init_A": k}, "lr": lr,
+                                 "seed": seed, "val_loss": val + penalty, "test_loss": val + penalty,
+                                 "diag": {"A_growth": {"all": 1}}})
             for method, val in (("mup", 1), ("sp", 1.5)):
                 for lr, penalty in ((.05, 1), (.1, 0), (.2, 1)):
                     rows.append({"width": width, "method": method, "spec": {}, "lr": lr, "seed": seed,
@@ -251,16 +253,52 @@ def test_lora_unbracketed_radius_makes_l3_incomplete(losses, expected_flag):
 
 def test_lora_endpoint_radius_lr_makes_l3_incomplete():
     rows = _lora_rows()
-    for row in list(rows):
-        if row["method"] != "hyperp" or row["spec"]["init_A"] != 2:
-            continue
-        row["val_loss"] = 1.2
-        rows.append({**row, "lr": .05, "val_loss": 1})
-        rows.append({**row, "lr": .2, "val_loss": 2})
+    for row in rows:
+        if row["method"] == "hyperp" and row["spec"]["init_A"] == 2:
+            row["val_loss"] = {.05: 1, .1: 1.2, .2: 2}[row["lr"]]
     output = p06._lora(rows)
     for width in (256, 512, 1024):
         line = next(line for line in output if line.startswith(f"L3 INCOMPLETE width={width} "))
         assert "radius:-,radius_lr:edge" in line
+
+
+def _set_radius_lr_losses(rows, radius, losses):
+    for row in rows:
+        if row["method"] == "hyperp" and row["spec"]["init_A"] == radius:
+            row["val_loss"] = losses[(.05, .1, .2).index(row["lr"])]
+
+
+def test_lora_nested_lr_flag_makes_l1_incomplete():
+    rows = _lora_rows()
+    _set_radius_lr_losses(rows, 2, (1, 4, 9))
+    output = p06._lora(rows)
+    for width in (256, 512, 1024):
+        line = next(line for line in output if line.startswith(f"L1 INCOMPLETE width={width} "))
+        assert "2.0: 'extrapolated'" in line
+
+
+def test_lora_nested_lr_flag_makes_l2_incomplete():
+    rows = _lora_rows()
+    _set_radius_lr_losses(rows, 2, (1, 4, 9))
+    line = next(line for line in p06._lora(rows) if line.startswith("L2 INCOMPLETE "))
+    for width in (256, 512, 1024):
+        assert f"{width}: {{1.0: '-', 2.0: 'extrapolated', 4.0: '-'}}" in line
+
+
+def test_lora_noncontributing_nested_lr_flag_is_reported_but_does_not_gate():
+    rows = _lora_rows()
+    for row in list(rows):
+        if row["method"] == "hyperp" and row["spec"]["init_A"] == 1:
+            for radius, base in ((.5, 9), (8, 9)):
+                rows.append({**row, "spec": {"init_A": radius}, "val_loss": base + row["val_loss"]})
+    _set_radius_lr_losses(rows, .5, (9, 12, 17))
+    output = p06._lora(rows)
+    for width in (256, 512, 1024):
+        line = next(line for line in output if line.startswith(f"L1 PASS width={width} "))
+        assert "0.5: 'extrapolated'" in line
+    l2 = next(line for line in output if line.startswith("L2 PASS "))
+    for width in (256, 512, 1024):
+        assert f"{width}: {{0.5: 'extrapolated'" in l2
 
 
 def _transfer_rows(method, slope):
