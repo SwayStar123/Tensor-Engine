@@ -461,9 +461,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     homogeneity theorem per primitive;
   - find a real derivation whose enforcement needs a case split and certify it (none in a 16-model scan; the branched proof is
     exercised by a synthetic union and a Lean control);
-  - per-term claim attainment: needs, per claim term, a configuration-specific attainment argument (not a random witness:
-    Sinkhorn's bounded-logit regime and null cotangents show a witness is not sufficient), terms ineligible for lower
-    bounds unless witnessed (a 2026-10-12 attempt was reverted);
+  - per-term claim attainment: needs structured provenance from each emitted rule term through desideratum construction,
+    then eligibility from the matching `(op, direction, claim, term, role, configuration)` `ATTAINS` entry. Terms without
+    a matching configuration-specific lower bound must be upper-only. Claim-wide `Claim.unattained` exclusions remain,
+    but are not per-term evidence; a 2026-10-22 reporting-only attempt was removed because it changed no eligibility;
   - the dropout MLP with a pinned SP init still has a choice (sigma[W_in] against mu[W_h1]): find what orders it;
   - desiderata priority / minimum-violation optimization is unimplemented: enforcement is all-or-nothing and reports the
     fallback (PR #4 review, 2026-10-06).
