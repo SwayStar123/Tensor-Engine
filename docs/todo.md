@@ -631,7 +631,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        with Δ(dZ) = Θ(‖dZ‖_∞). Which downstream cotangents the finite or limit map's adjoint annihilates (the read's
        nondegeneracy) is not treated there and stays open.
     2. **Conformance on the user's module: done.** See `docs/done.md`; fused attention intermediates remain
-       unobservable, while depth is numerically covered by an observable residual stack.
+       unobservable (listed via `allow_unobservable`), while depth is covered by an observable residual stack.
     3. **Frontend reach.** The community-model corpus records trace outcomes.
        Keyword tuple inputs, canonical ID reshapes/views, encoded integer-input and block-pooled extent lineage through
        reshapes, recorded reduction-layout guards, and finite appended-attention position metadata are done

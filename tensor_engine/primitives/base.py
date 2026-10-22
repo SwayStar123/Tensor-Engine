@@ -283,6 +283,11 @@ class Primitive:
         a fixed table added upstream)."""
         return False
 
+    def exact_quantities(self, op: Op) -> tuple[str, ...]:
+        """Which of forward / grad / delta of the output equal those of the node holding the input, entry for entry
+        (a layout step the frontend measures through that node); default: none."""
+        return ()
+
     def copy_axes(self, op: Op, repeated: bool = False) -> tuple[int, ...]:
         """Positions of the output's dims along which it is an exact copy of one vector (a broadcast into new axes),
         e.g. a residual stream copied into n streams, which then deviate from their mean only through what the
