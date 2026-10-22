@@ -30,7 +30,6 @@ def test_adam_regime_rows_are_derived(scale, expected):
 
 
 def test_complete_d_p_schedule_keeps_paper_claim_separate_from_engine_result():
-    """Compare Table 1 with a fresh engine derivation, including its known duration-epsilon disagreement."""
     result = schedule(Elementwise(), ranged(Mono.of(tokens=-1)))
     engine = {
         "lr": result.lr,
@@ -38,7 +37,7 @@ def test_complete_d_p_schedule_keeps_paper_claim_separate_from_engine_result():
         "one_minus_beta1": result.one_minus_beta1,
         "one_minus_beta2": result.one_minus_beta2,
         "eps": result.eps,
-        "steps": Mono.of(batch=-1, tokens=1),
+        "steps": result.steps,
     }
     for quantity, paper_claim in ref.COMPLETE_D_P_SCHEDULE.items():
         key = ("COMPLETE_D_P_SCHEDULE", quantity)

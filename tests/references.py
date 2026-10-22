@@ -263,14 +263,6 @@ DEPTH_COHERENCE_CLAIMS = {
     ("COMPLETE_D_P", "multiplier"): None,
 }
 
-DEPTH_COHERENCE_SOURCES = {
-    "COMPLETEP": ("docs/papers/completep.md:40", "docs/papers/completep.md:135-140"),
-    "DEPTH_MUP": ("docs/papers/tp6.md:98", "docs/papers/tp6.md:150-160"),
-    "BORDELON": ("docs/papers/depthwise.md:10", "docs/papers/depthwise.md:96-135"),
-    "YAO_NFD": ("docs/papers/infinite_depth_dynamics.md:10", "docs/papers/infinite_depth_dynamics.md:153"),
-    "COMPLETE_D_P": ("docs/papers/complete_d_p.md:67", "docs/papers/complete_d_p.md:112"),
-}
-
 _DEPTH_DESIDERATUM = (
     "Not a coherence disagreement: every paper that analyses it has own updates coherent and propagated changes "
     "independent, matching the engine's current whole-channel reading (`rules.depth_coherence`). The multiplier follows "
@@ -291,24 +283,60 @@ ATTENTION_LOGIT_SCALE = {"TP5": n(-1), "U_MUP": n(-1), "MULTIHEAD_LIMITS": n(-1)
 # (`docs/papers/dit_mup.md:32`).
 ATTENTION_LOGIT_SCALE_HEADS = {"TP5": ONE, "DIT_MUP": ONE}
 
-# Machine-checked provenance for every paper-claim record above.  The anchor is a
-# TeX-source anchor transcribed in the named docs/papers file, not a moving Markdown line.
+# Each source binds a stable source anchor to value-bearing text on the same line.
 REFERENCE_SOURCES = {
-    "TP5_TABLE3": ("docs/papers/tp5.md", "[tex: TP5.tex:427-458]"),
-    "COMPLETE_D_P_EPS": ("docs/papers/complete_d_p.md", "[tab:46-50]"),
-    "COMPLETEP_ALPHA_HALF": ("docs/papers/completep.md", "[main:168-243]"),
-    "COMPLETEP_ALPHA_ONE": ("docs/papers/completep.md", "[main:168-243]"),
-    "COMPLETEP_BRANCH_SCALE": ("docs/papers/completep.md", "[main:168-243]"),
-    "U_MUP": ("docs/papers/u_mup.md", "[s4:45-56]"),
-    "MUON_SPECTRAL": ("docs/papers/scion.md", "[Method:121-127]"),
-    "COMPLETE_D_P_TRANSFORMER": ("docs/papers/complete_d_p.md", "[tab:32-37]"),
-    "COMPLETE_D_P_SCHEDULE": ("docs/papers/complete_d_p.md", "[tab:39-44]"),
-    "POWER_LINES_ADAMW": ("docs/papers/power_lines.md", "[lam:103-117]"),
-    "MUP_MOE_ROUTER_FIXED": ("docs/papers/mup_moe.md", "[L:192-211]"),
-    "COMPLETE_MUE_ROUTER": ("docs/papers/complete_mue.md", "[L:1018-1024]"),
-    "MSSP_ROUTER_REGIME_I": ("docs/papers/moe_mss.md", "[main:636-638]"),
-    "MSSP_ROUTER_REGIME_III": ("docs/papers/moe_mss.md", "[main:636-638]"),
-    "DEPTH_COHERENCE_CLAIMS": ("docs/papers/tp6.md", "[tex: main.tex:669]"),
-    "ATTENTION_LOGIT_SCALE": ("docs/papers/tp5.md", "[tex: TP5.tex:519-523]"),
-    "ATTENTION_LOGIT_SCALE_HEADS": ("docs/papers/dit_mup.md", "[L:269-271]"),
+    "TP5_TABLE3": {"TP5": ("docs/papers/tp5.md", "[tex: TP5.tex:427-458]", "Table 3")},
+    "COMPLETE_D_P_EPS": {"COMPLETE_D_P": (
+        "docs/papers/complete_d_p.md", "[tab:46-50]", "AdamW $\\epsilon$",
+    )},
+    "COMPLETEP_ALPHA_HALF": {"COMPLETEP": (
+        "docs/papers/completep.md", "[main:168-243]", "Table 1",
+    )},
+    "COMPLETEP_ALPHA_ONE": {"COMPLETEP": (
+        "docs/papers/completep.md", "[main:168-243]", "Table 1",
+    )},
+    "COMPLETEP_BRANCH_SCALE": {"COMPLETEP": (
+        "docs/papers/completep.md", "[main:168-243]", "Table 1",
+    )},
+    "U_MUP": {"U_MUP": ("docs/papers/u_mup.md", "[s4:45-56]", "every cell matches")},
+    "MUON_SPECTRAL": {"SCION": (
+        "docs/papers/scion.md", "[Method:121-127]", "sqrt{d_{out}/d_{in}}",
+    )},
+    "COMPLETE_D_P_TRANSFORMER": {"COMPLETE_D_P": (
+        "docs/papers/complete_d_p.md", "[tab:32-37]", "Init. variances",
+    )},
+    "COMPLETE_D_P_SCHEDULE": {"COMPLETE_D_P": (
+        "docs/papers/complete_d_p.md", "[tab:39-44]", "sqrt{m_B/m_D}",
+    )},
+    "POWER_LINES_ADAMW": {"POWER_LINES": (
+        "docs/papers/power_lines.md", "[lam:103-117]", "normalize by the total step count",
+    )},
+    "MUP_MOE_ROUTER_FIXED": {"MUP_MOE": (
+        "docs/papers/mup_moe.md", "[L:192-211]", "Table 1",
+    )},
+    "COMPLETE_MUE_ROUTER": {"COMPLETE_MUE": (
+        "docs/papers/complete_mue.md", "[L:1018-1024]", "Router readout",
+    )},
+    "MSSP_ROUTER_REGIME_I": {"MSSP": (
+        "docs/papers/moe_mss.md", "[main:636-638]", "Regime I",
+    )},
+    "MSSP_ROUTER_REGIME_III": {"MSSP": (
+        "docs/papers/moe_mss.md", "[main:636-638]", "Regime III",
+    )},
+    "DEPTH_COHERENCE_CLAIMS": {
+        "COMPLETEP": ("docs/papers/completep.md", "[app:51-59, app:80]", "strongly correlated"),
+        "DEPTH_MUP": ("docs/papers/tp6.md", "during training the contribution", "highly correlated"),
+        "BORDELON": ("docs/papers/depthwise.md", "[L:1274-1280, L:1923]", "add coherently"),
+        "YAO_NFD": ("docs/papers/infinite_depth_dynamics.md", "[tex: train:90, proofs:2952]", "add coherently"),
+        "COMPLETE_D_P": ("docs/papers/complete_d_p.md", "[cdp:54-56]", "across depth"),
+    },
+    "ATTENTION_LOGIT_SCALE": {
+        "TP5": ("docs/papers/tp5.md", "attention logit is calculated", "$q^\\top k/d$"),
+        "U_MUP": ("docs/papers/u_mup.md", "[sB:84-91]", "uses $1/d_\\mathrm{head}$"),
+        "MULTIHEAD_LIMITS": ("docs/papers/multihead_limits.md", "[N:169-173]", "$\\alpha_{\\mathcal A}=1$"),
+    },
+    "ATTENTION_LOGIT_SCALE_HEADS": {
+        "TP5": ("docs/papers/tp5.md", "attention logit is calculated", "$q^\\top k/d$"),
+        "DIT_MUP": ("docs/papers/dit_mup.md", "[L:269-271 incl.", "Head dimension fixed"),
+    },
 }
