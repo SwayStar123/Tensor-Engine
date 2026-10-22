@@ -30,6 +30,7 @@ def linear_reduction_delta(dx, size, factor):
 class FeatureReduce(Primitive):
     kind = "feature_reduce"
     claims = ("EQUICORRELATED_SUM",)
+    affine = True
     builders = ("feature_reduce",)
     output_factor = True
     assumes = (INDEPENDENT_COORDINATES,)
@@ -56,6 +57,17 @@ class FeatureReduce(Primitive):
 
     def backward(self, op, xs, g, p, factor, a):
         return [g + factor]
+
+    def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
+        from .. import copies, rules
+
+        grads = rules.backward(op, xs, g, p, factor, a)
+        centered = copies.centered(self, op, xs, grads, p, factor, a, sym)
+        reduced = {dim.name for dim in op.attrs["over"]}
+        for axis in sym.axes[0] - sym.out_axes:
+            if axis in reduced:
+                centered[0][axis] = None
+        return grads, centered
 
     def homogeneous(self, op):
         return (0,)

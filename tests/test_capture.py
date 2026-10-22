@@ -8,15 +8,33 @@ import numpy as np
 import pytest
 import torch
 
-from tensor_engine import Graph, derive_for, parameterize
+from tensor_engine import Assumptions, Graph, derive_for, parameterize
 from tensor_engine.calculus import ORTHOGONAL_INPUT_CAPTURE, Chain, Orthogonal
+from tensor_engine.assumptions import JOINT_CAPTURE_INDEPENDENCE
 from tensor_engine.capture import (DEPTH_CONE_GEOMETRY, DEPTH_RESIDUAL_SHARE, DIFFUSE_LAW, GRADIENT_MEAN_SHARE,
                                    KEY_CONTRAST, MOMENTUM_LEDGER, ROW_SPACE_SHARE, Law, Outcome, input_laws)
 from tensor_engine.exponents import Mono
 from tensor_engine.newton_schulz import NEWTON_SCHULZ, NEWTON_SCHULZ_STEPS, newton_schulz_polynomial, orthogonalise
+from tensor_engine.primitives.route import route
 from tensor_engine.walk import momentum_filter
 
 A = NEWTON_SCHULZ[0] ** NEWTON_SCHULZ_STEPS
+
+
+class _RoutedCaptureModule(torch.nn.Module):
+    def __init__(self, configuration=None):
+        super().__init__()
+        if configuration is None:
+            self.register_buffer("bias", torch.tensor([-10.0, 10.0]))
+        else:
+            self.bias = None
+        self.configuration = configuration
+
+    def forward(self, x):
+        scores = torch.stack((x[:, 0], x[:, 0]), dim=-1)
+        values = torch.stack((x, -x), dim=-2)
+        return route(scores, values, 1, bias=self.bias, configuration=self.configuration,
+                     update_state=self.training and self.configuration is not None)
 
 
 def _quintic_range(lo, hi, pieces):
@@ -166,6 +184,68 @@ def test_shared_loss_couples_distinct_gated_projections():
     assert trained > 0.1
 
 
+def test_expert_capture_uses_only_tokens_routed_to_each_member():
+    from experiments.muon_capture import _kappa, _member_inputs
+
+    shared = torch.tensor([[1.0, 10.0], [2.0, 20.0], [3.0, 30.0], [4.0, 40.0]])
+    selected = torch.tensor([[True, False], [False, True], [True, False], [False, True]])
+    routed = _member_inputs(shared, 2, 2, selected)
+    torch.testing.assert_close(routed[0], shared[[0, 2]])
+    torch.testing.assert_close(routed[1], shared[[1, 3]])
+
+    carried = torch.stack((shared, -shared), dim=1).unsqueeze(0)
+    routed = _member_inputs(carried, 2, 2, selected.unsqueeze(0))
+    torch.testing.assert_close(routed[0], shared[[0, 2]])
+    torch.testing.assert_close(routed[1], -shared[[1, 3]])
+
+    only_first = _member_inputs(shared, 2, 2, torch.tensor([[True, False]] * len(shared)))
+    assert only_first[1] is None
+    assert _kappa(only_first, [torch.eye(2), torch.zeros(2, 2)]) == pytest.approx(1.0)
+
+
+@pytest.mark.parametrize("selection", ["bias", "configuration"])
+def test_capture_recorder_observes_executed_route_selection(selection):
+    from experiments.muon_capture import _CaptureRecorder, _member_inputs
+    from tensor_engine.torch_routing import AuxFreeBias
+
+    configuration = None if selection == "bias" else AuxFreeBias(2, step=0.25)
+    if configuration is not None:
+        configuration.bias.copy_(torch.tensor([-10.0, 10.0]))
+    recorder = _CaptureRecorder(_RoutedCaptureModule(configuration), {})
+    shared = torch.tensor([[1.0, 10.0], [2.0, 20.0], [3.0, 30.0]])
+    recorder.run(shared)
+    route_node = next(node for node in recorder.module.graph.nodes if node.target is route)
+    selected = recorder.selections[route_node.name]
+    routed = _member_inputs(shared, 2, 2, selected)
+    assert routed[0] is None
+    torch.testing.assert_close(routed[1], shared)
+
+
+def test_capture_recorder_records_selection_from_state_updating_loss_forward():
+    from experiments.muon_capture import _CaptureRecorder
+    from tensor_engine.torch_routing import AuxFreeBias
+
+    configuration = AuxFreeBias(2, step=1.0)
+    module = _RoutedCaptureModule(configuration)
+    module.train()
+    recorder = _CaptureRecorder(module, {})
+    shared = torch.tensor([[1.0, 10.0], [2.0, 20.0]])
+    output = recorder.run(shared)
+    loss = output.square().sum()
+    route_node = next(node for node in recorder.module.graph.nodes if node.target is route)
+    torch.testing.assert_close(recorder.selections[route_node.name],
+                               torch.tensor([[True, False], [True, False]]))
+    torch.testing.assert_close(output, shared)
+    assert loss == 505.0
+    torch.testing.assert_close(configuration.bias, torch.tensor([-1.0, 1.0]))
+    assert configuration.selection(torch.zeros(2, 2), 1, None).eq(1).all()
+
+    module.eval()
+    probe = _CaptureRecorder(module, {})
+    probe.run(shared)
+    torch.testing.assert_close(configuration.bias, torch.tensor([-1.0, 1.0]))
+
+
 def test_data_dependent_weighting_does_not_preserve_a_diffuse_law():
     """Correlated route and pool scores bias symmetric values, unlike independent scores."""
     torch.manual_seed(5)
@@ -195,6 +275,13 @@ def test_data_dependent_weighting_does_not_preserve_a_diffuse_law():
     derivation = derive_for(g, Chain(Orthogonal(rank="one"), "rank_one"))
     assert derivation.capture["route_read"].population.outcome is Outcome.UNDETERMINED
     assert derivation.capture["pool_read"].population.outcome is Outcome.UNDETERMINED
+    conditional = derive_for(g, Chain(Orthogonal(rank="one"), "rank_one"),
+                             Assumptions(capture_joint_law="independent"))
+    assert conditional.capture["route_read"].law is Law.DIFFUSE
+    assert conditional.capture["pool_read"].law is Law.DIFFUSE
+    assert conditional.capture["route_read"].law_stated == (JOINT_CAPTURE_INDEPENDENCE,)
+    assert conditional.capture["pool_read"].law_stated == (JOINT_CAPTURE_INDEPENDENCE,)
+    assert JOINT_CAPTURE_INDEPENDENCE in conditional.stated
 
 
 def _block(act: str, glu: bool, rope: bool, bias: bool = False, mean: bool = False) -> Graph:
@@ -374,16 +461,24 @@ def test_primitive_capture_laws_by_branch():
     def tensor(name, size=Mono(), producer=None):
         return SimpleNamespace(name=name, size=size, producer=producer)
 
-    def law(kind, laws, attrs=None, sizes=None, scales=None):
+    class Scales(dict):
+        assumptions = Assumptions()
+
+    def law(kind, laws, attrs=None, sizes=None, scales=None, assumptions=Assumptions()):
         sizes = sizes or [Mono()] * len(laws)
         inputs = [tensor(f"x{i}", size) for i, size in enumerate(sizes)]
         op = SimpleNamespace(kind=kind, inputs=inputs, attrs=attrs or {})
-        return of(op).capture_law(op, laws, scales or {x.name: Mono() for x in inputs})
+        values = Scales(scales or {x.name: Mono() for x in inputs})
+        values.assumptions = assumptions
+        return of(op).capture_law(op, laws, values)
 
     passthrough = ("linear", "depth_stack", "expand", "gain", "grouped", "scale", "stop_gradient", "stream")
     for kind in passthrough:
         assert [law(kind, [x]) for x in (F, M, D, U)] == [F, M, D, U]
     assert law("route", [U, F]) is U
+    assert [law("keymask", [x]) for x in (F, M, D, U)] == [F, M, D, U]
+    assert [law("sinkhorn", [x]) for x in (F, M, D, U)] == [M, M, M, M]
+    assert [law("delta_rule", [F, F, x]) for x in (F, M, D, U)] == [U, U, U, U]
 
     for kind in ("dropout", "position_reduce", "shortconv"):
         assert [law(kind, [x]) for x in (F, M, D, U)] == [M, M, D, U]
@@ -411,6 +506,11 @@ def test_primitive_capture_laws_by_branch():
         assert law("mul", laws) is expected
     assert law("mul", [D, D]) is U
     assert law("mul", [D, F]) is U
+    joint = Assumptions(capture_joint_law="independent")
+    assert law("mul", [D, D], assumptions=joint) is D
+    assert law("route", [F, D], assumptions=joint) is D
+    assert law("pool", [D, F], assumptions=joint) is D
+    assert [law("delta_rule", [F, F, x], assumptions=joint) for x in (F, M, D, U)] == [M, M, D, U]
 
     big, small = Mono(), Mono.of(width=-1)
     assert law("concat", [D, M], sizes=[Mono(), Mono()], scales={"x0": big, "x1": big}) is M
@@ -418,6 +518,25 @@ def test_primitive_capture_laws_by_branch():
     assert law("concat", [M, D], sizes=[Mono(), Mono()], scales={"x0": big, "x1": small}) is M
     envelope = mono_max([Mono.of(width=1), Mono.of(depth=1)])           # piecewise: no single power law
     assert law("concat", [D, M], scales={"x0": envelope, "x1": small}) is M
+
+
+def test_delta_rule_capture_requires_joint_score_value_independence():
+    g = Graph()
+    seq, key, value = g.dim("seq"), g.dim("key"), g.dim("value")
+    q = g.input("q", (seq, key), encoding="dense")
+    k = g.input("k", (seq, key), encoding="dense")
+    v = g.input("v", (seq, value), encoding="dense")
+    read = g.delta_rule(q, k, v, None, None, "read")
+    scales = {name: Mono() for name in g.tensors}
+
+    stated = {}
+    laws = input_laws(g, scales, assumptions=Assumptions(), stated=stated)
+    assert laws[read.name] is Law.UNKNOWN
+    assert stated[read.name] == ()
+
+    laws = input_laws(g, scales, assumptions=Assumptions(capture_joint_law="independent"), stated=stated)
+    assert laws[read.name] is Law.DIFFUSE
+    assert stated[read.name] == (JOINT_CAPTURE_INDEPENDENCE,)
 
 
 @pytest.mark.parametrize("fn, scale, input_law, expected", [
@@ -500,6 +619,89 @@ def test_dominated_mean_write_does_not_change_a_growing_diffuse_stream():
     assert population.outcome is Outcome.UNDETERMINED
     assert population.correction == Mono.of(width=1) / 2
     assert population.stated == (DIFFUSE_LAW,)
+
+
+def test_stream_premises_come_only_from_co_leading_writes():
+    """A conditional subleading write does not make the carried stream conditional."""
+    for scale, expected in ((Mono.of(width=-1), ()), (Mono(), (JOINT_CAPTURE_INDEPENDENCE,))):
+        g = Graph()
+        experts, width = g.dim("experts"), g.dim("width", width=1)
+        stream = g.stream(g.input("x", width, encoding="dense"), "stream", depth=Mono.of(depth=1))
+        routed = g.route(g.input("scores", experts, encoding="dense"),
+                         g.input("members", (experts, width), encoding="dense"),
+                         experts, Mono(), "routed")
+        g.loss(g.residual(stream, routed, "write", scale=scale))
+        stated = {}
+        laws = input_laws(g, {name: Mono() for name in g.tensors},
+                          assumptions=Assumptions(capture_joint_law="independent"), stated=stated)
+        assert laws["stream"] is Law.DIFFUSE
+        assert stated["stream"] == expected
+
+
+def test_parameter_premises_come_only_from_co_leading_uses():
+    """A width-suppressed conditional use does not make a shared parameter's law conditional."""
+    for scale, expected in ((Mono.of(width=-1), ()), (Mono(), (JOINT_CAPTURE_INDEPENDENCE,))):
+        g = Graph()
+        experts, width = g.dim("experts"), g.dim("width", width=1)
+        x = g.input("x", width, encoding="dense")
+        direct = g.linear(x, width, "W")
+        routed = g.route(g.input("scores", experts, encoding="dense"),
+                         g.input("members", (experts, width), encoding="dense"),
+                         experts, Mono(), "routed")
+        routed = g.scale(routed, scale, "small_routed")
+        conditional = g.linear(routed, width, "W_routed", shared="W")
+        g.loss(g.add(direct, conditional, "loss"))
+        derivation = derive_for(g, RANK_ONE, Assumptions(capture_joint_law="independent"))
+        assert derivation.capture["W"].law is Law.DIFFUSE
+        assert derivation.capture["W"].law_stated == expected
+
+
+def test_sinkhorn_mean_law_states_its_bounded_logits_premise():
+    from tensor_engine import export_rules
+    from tensor_engine.primitives.sinkhorn import BOUNDED_LOGITS
+
+    g = Graph()
+    streams = g.dim("streams", width=1)
+    left = g.input("left", (streams, streams), encoding="dense")
+    right = g.input("right", (streams, streams), encoding="dense")
+    logits = g.mul(left, right, "logits")
+    balanced = g.sinkhorn(logits, streams, streams, "balanced", eps=0)
+    g.loss(g.linear(balanced, g.dim("out"), "read"))
+    stated = {}
+    assumptions = Assumptions(capture_joint_law="independent")
+    laws = input_laws(g, {name: Mono() for name in g.tensors}, assumptions=assumptions, stated=stated)
+    assert laws[logits.name] is Law.DIFFUSE
+    assert stated[logits.name] == (JOINT_CAPTURE_INDEPENDENCE,)
+    assert laws[balanced.name] is Law.MEAN
+    assert stated[balanced.name] == (BOUNDED_LOGITS,)
+    derivation = derive_for(g, RANK_ONE, assumptions)
+    assert derivation.capture["read"].law is Law.MEAN
+    assert derivation.capture["read"].law_stated == (BOUNDED_LOGITS,)
+    exported = export_rules(derivation, parameterize(derivation, RANK_ONE), optimizer=RANK_ONE,
+                            base_sizes={"width": 8})
+    assert exported["parameters"]["read"]["capture"]["law_rests_on"] == [
+        {"name": BOUNDED_LOGITS.name, "statement": BOUNDED_LOGITS.statement}]
+
+
+def test_irrelevant_selector_premise_and_unknown_result_do_not_propagate():
+    from tensor_engine.primitives.sinkhorn import BOUNDED_LOGITS
+
+    g = Graph()
+    positions = g.dim("positions", width=1)
+    raw = g.input("raw", (positions, positions), encoding="dense")
+    selector = g.sinkhorn(raw, positions, positions, "selector", eps=0)
+    scores = g.input("scores", (positions, positions), encoding="dense")
+    masked = g.keymask(scores, "masked", mode="topk", selector=selector, count=1)
+    unknown = g.norm(selector, "unknown", kind="layer")
+    stated = {}
+    laws = input_laws(g, {name: Mono() for name in g.tensors}, stated=stated)
+
+    assert laws[selector.name] is Law.MEAN
+    assert stated[selector.name] == (BOUNDED_LOGITS,)
+    assert laws[masked.name] is Law.DIFFUSE
+    assert stated[masked.name] == ()
+    assert laws[unknown.name] is Law.UNKNOWN
+    assert stated[unknown.name] == ()
 
 
 def test_normalized_residual_capture_uses_difference_and_learned_step_scale():
