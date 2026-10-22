@@ -106,4 +106,24 @@ theorem sgd_shift_expectation (hF : ∀ x, HasDerivAt F (F' x) x)
   rw [hrhs]
   convert hmono using 1 <;> ring
 
+/-- The moment comparison used by the Adam expectation: a random variable bounded in
+absolute value by `B` satisfies `E|X| ≥ E[X²] / B`. -/
+theorem integral_abs_ge_sq_div (hF'm : Measurable F') (hB : ∀ x, |F' x| ≤ B)
+    (hBpos : 0 < B) (v : NNReal) :
+    (∫ s, F' s ^ 2 ∂(gaussianReal 0 v)) / B ≤
+      ∫ s, |F' s| ∂(gaussianReal 0 v) := by
+  have habs : Integrable (fun s => |F' s|) (gaussianReal 0 v) :=
+    (integrable_const B).mono' hF'm.norm.aestronglyMeasurable
+      (ae_of_all _ fun s => by
+        rw [Real.norm_eq_abs, abs_abs]
+        exact hB s)
+  have hsq : Integrable (fun s => F' s ^ 2) (gaussianReal 0 v) :=
+    (integrable_const (B ^ 2)).mono' (hF'm.pow_const 2).aestronglyMeasurable
+      (ae_of_all _ fun s => by
+        rw [Real.norm_eq_abs, abs_of_nonneg (sq_nonneg _)]
+        nlinarith [sq_abs (F' s), abs_nonneg (F' s), hB s])
+  rw [div_le_iff₀ hBpos, mul_comm, ← integral_const_mul]
+  exact integral_mono hsq (habs.const_mul B) fun s => by
+    nlinarith [sq_abs (F' s), abs_nonneg (F' s), hB s]
+
 end TensorEngine.ShiftExp
