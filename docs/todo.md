@@ -531,12 +531,11 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       - the measured copy-aware gradients (read gates n^-1, Sinkhorn gate n^-3/2, step-1 deficits) rest on near-unit
         row sums and a small eps: execute an iteration schedule growing logarithmically in the axes, state or derive its
         `C rho^K` contraction law, and retain both constants before using the residual scale in copy backpropagation;
-      - the eps=0 two-step TP fixture checks every reported fixed-point copy deviation, but the residual gate's
-        transient gradient disagrees with `onset.orders`: TP is exactly zero at gradient step 0 against n^-1/2 at onset
-        step 1, then TP is n^-1 at gradient step 1 against engine n^0 at onset step 2 (findings 2026-10-22 "mHC
-        residual-gate transient onset disagrees with TP"). At step 1 the `xh`, `W_res`, `S_res`, and `B` deviations are
-        also n^-1/2 against their steady n^0 orders (findings 2026-10-22 "mHC first-step copy deviations lag their
-        steady orders"). Resolve the transient copy-flow / optimizer-state derivation.
+      - the eps=0 two-step TP fixture checks every reported copy deviation (only `xh` is n^-1/2 at step 1), but the
+        residual gate's transient gradient is smaller than `onset.orders`: TP n^-3/2 at gradient step 0 against n^-1/2
+        at onset step 1 (finite width follows TP), TP n^-1 at step 1 against n^0 (findings 2026-10-22 "mHC transient
+        disagreements were the truncated backward window (correction)"). Resolve the transient gate-gradient
+        derivation.
       - `mix`'s fixed-sum change path and the combination logic of `copy_backward` (which overwrites gradients:
         `sinkhorn`'s fixed-size eps-scaled bound, `mix`'s rescaling shortcut, the centered overrides) are not in the Lean
         rule model;

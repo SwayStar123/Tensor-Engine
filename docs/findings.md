@@ -4,6 +4,7 @@ Results the engine and its validation produced beyond reproducing published rule
 index of the dated entries. **The full entries are in [`findings_log.md`](findings_log.md)**, newest first and kept
 verbatim. When code, docs or todo items cite "findings <date> '<title>'", that title is listed in the index below.
 
+- [mHC transient disagreements were the truncated backward window (correction)](findings_log.md#2026-10-22--mhc-transient-disagreements-were-the-truncated-backward-window-correction)
 - [mHC first-step copy deviations lag their steady orders](findings_log.md#2026-10-22--mhc-first-step-copy-deviations-lag-their-steady-orders)
 - [mHC residual-gate transient onset disagrees with TP](findings_log.md#2026-10-22--mhc-residual-gate-transient-onset-disagrees-with-tp)
 - [Smooth-map series use exact jets within an explicit budget](findings_log.md#2026-10-22--smooth-map-series-use-exact-jets-within-an-explicit-budget)
@@ -432,10 +433,9 @@ before they are relied on.
   iteration-uniform entries and a Theta(epsilon) column-defect band. Its defect sensitivity gives an epsilon-scaled
   source-constant rule only at fixed matrix size; growing size uses the whole bound. The full logit-Jacobian and Lean
   `mix` / `copy_backward` combination semantics remain open. At zero epsilon the two-step TP fixture agrees on the
-  reported fixed-point copy deviations, but the residual gate's first two transient gradient orders disagree with
-  `onset.orders` (findings 2026-10-22 "mHC residual-gate transient onset disagrees with TP"). The first-step deviations
-  of `xh`, `W_res`, `S_res`, and `B` are also n^-1/2 rather than their steady n^0 orders (findings 2026-10-22 "mHC
-  first-step copy deviations lag their steady orders").
+  reported copy deviations (only `xh` differs at step 1), but the residual gate's first two transient gradient orders
+  are smaller in TP than in `onset.orders` (findings 2026-10-22 "mHC transient disagreements were the truncated
+  backward window (correction)"; finite width supports TP at step 0).
   `mix` / `copy_backward` combination semantics remain open. Copy-invariant Jacobians pass centered cotangents;
   Jacobians varying along the copy axis, including RoPE on its rotary dimension, retain the whole-gradient bound.
 

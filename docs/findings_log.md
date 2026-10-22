@@ -3,6 +3,16 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-22 — mHC transient disagreements were the truncated backward window (correction)
+
+The two entries below were artifacts of the TP backward window (r^-1/2, removed by 71700a43; reverse mode now keeps the
+forward window). With the full window the first-step `W_res`, `S_res`, `B` copy deviations are n^0 and agree with the
+engine; only `xh` stays n^-1/2 at step 1. The residual gate's gradient at step 0 is no longer exactly zero but n^-3/2
+(engine n^-1/2 at onset step 1), still TP smaller; at step 1 TP is n^-1 against the engine's n^0. Finite width
+(width 16..1024, 8 seeds, layer 1): `S_res` gradient at step 0 falls like r^-1.7 (TP side, not the engine's r^-1/2),
+at step 1 like r^-0.6; the step-1 `W_res` deviation plateaus (slope 0.00), so the n^0 order is right. The engine's
+gate-gradient transient orders remain open.
+
 ## 2026-10-22 — mHC first-step copy deviations lag their steady orders
 
 The zero-epsilon two-step TP fixture reaches the steady update orders at step 1, but, for copy count n, the deviations

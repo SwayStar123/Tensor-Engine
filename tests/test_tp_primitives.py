@@ -249,7 +249,7 @@ def test_identical_stream_copies_give_the_first_read_gate_only_the_eps_term():
 
 
 def test_ready_copy_deviation_orders_are_reported():
-    """Ready copy deviations expose first-step deficits and agree at the steady step."""
+    """Ready copy deviations agree with the engine except the stream-fed `xh`, whose first-step TP order is smaller."""
     from tensor_engine.primitives.hyper_residual import conformance_graph
     from tensor_engine.tp.compare import compare
 
@@ -281,11 +281,11 @@ def test_ready_copy_deviation_orders_are_reported():
         ("S_post@n", 2, Fraction(0), Fraction(0), "agree"),
         ("C@n", 1, Fraction(0), Fraction(0), "agree"),
         ("C@n", 2, Fraction(0), Fraction(0), "agree"),
-        ("W_res@n", 1, Fraction(0), Fraction(-1, 2), "TP smaller"),
+        ("W_res@n", 1, Fraction(0), Fraction(0), "agree"),
         ("W_res@n", 2, Fraction(0), Fraction(0), "agree"),
-        ("S_res@n", 1, Fraction(0), Fraction(-1, 2), "TP smaller"),
+        ("S_res@n", 1, Fraction(0), Fraction(0), "agree"),
         ("S_res@n", 2, Fraction(0), Fraction(0), "agree"),
-        ("B@n", 1, Fraction(0), Fraction(-1, 2), "TP smaller"),
+        ("B@n", 1, Fraction(0), Fraction(0), "agree"),
         ("B@n", 2, Fraction(0), Fraction(0), "agree"),
         ("res@n", 1, Fraction(0), Fraction(0), "agree"),
         ("res@n", 2, Fraction(0), Fraction(0), "agree"),
@@ -378,7 +378,7 @@ def test_copy_deviation_reports_unavailable_fixed_point_dependency(monkeypatch):
 
 
 def test_residual_gate_transient_disagreements_are_reported():
-    """The TP gradient steps align with onset steps plus one but disagree for the residual gate."""
+    """The TP gradient steps align with onset steps plus one but the residual gate's orders are smaller than the engine's."""
     from tensor_engine.onset import orders
     from tensor_engine.primitives.hyper_residual import conformance_graph
     from tensor_engine.tp.compare import compare, scalar_exp
@@ -399,7 +399,7 @@ def test_residual_gate_transient_disagreements_are_reported():
     assert scalar_exp(ahead.at("tensor_grad", "S_res", 1)) == Fraction(-1, 2)
     assert (gate_rows[("S_res", 0)].engine, gate_rows[("S_res", 0)].tp,
             gate_rows[("S_res", 0)].verdict) == (
-                Fraction(0), None, "TP smaller (exactly zero); the engine predicts r^-1/2 at this step")
+                Fraction(0), Fraction(-3, 2), "TP smaller; the engine predicts r^-1/2 at this step")
     assert scalar_exp(ahead.at("tensor_grad", "S_res", 2)) == Fraction(0)
     assert (gate_rows[("S_res", 1)].engine, gate_rows[("S_res", 1)].tp,
             gate_rows[("S_res", 1)].verdict) == (
