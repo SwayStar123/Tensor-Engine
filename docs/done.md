@@ -1,4 +1,8 @@
 # Done
+- **P0.1 structured normalised-stream execution tie (2026-10-22).** The Lean block statement now uses the executable
+  zero-epsilon `normResidual` op. Float64 actual-Adam checks of (11)/(12) cover L = 4/16/64 and n = 16/64; these
+  numerical checks do not prove the still-open per-block or remainder estimates.
+
 - **P0.1 structured normalised-stream core (2026-10-22).** Lean proves the skew-orthogonal isometry (10), actual
   Adam's first-step coordinate bound, and telescoping from the per-block value estimate (16) to (11). Generated rate
   constants are checked against the shipped α=1/2 and α=1 derivations; the rest of (16) and (12)–(19) remain open.

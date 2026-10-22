@@ -4,7 +4,7 @@ from __future__ import annotations
 from .core import F, Claim, claim_exports
 
 AREA = "NormalizedAdam"
-LEAN_IMPORTS = ("Mathlib.Analysis.InnerProductSpace.PiL2",)
+LEAN_IMPORTS = ("Mathlib.Analysis.InnerProductSpace.PiL2", "TensorEngine.Ops.Elementwise")
 LEAN_OPENS = ("Matrix",)
 
 NORMALIZED_ADAM_RATES = Claim(
@@ -61,7 +61,18 @@ NORMALIZED_STREAM_TELESCOPING = Claim(
   ‖h1 L - h0 L‖ ≤ 8 * lam""",
 )
 
+NORMALIZED_BLOCK_EXECUTION = Claim(
+    name="normalized_block_execution",
+    used_by="the structured theorem's block map, tied to Ops.normResidual and hence torch_ops.normalized_residual",
+    statement=("At epsilon zero, the structured linear block is exactly the executable normalised-residual op "
+               "with branch W*h; this is not a second implementation of the block."),
+    terms=(),
+    lean_identity="""∀ {n : ℕ} (c : ℝ) (a h : Fin n → ℝ) (W : Matrix (Fin n) (Fin n) ℝ),
+  Ops.normResidual 0 c a h (W *ᵥ h) =
+    Ops.rmsnorm 0 (fun i => h i + c * a i * ((W *ᵥ h) i - h i))""",
+)
+
 CLAIMS = (NORMALIZED_ADAM_RATES, SKEW_ORTHOGONAL_ISOMETRY, ADAM_FIRST_DIRECTION_BOUND,
-          NORMALIZED_STREAM_TELESCOPING)
+          NORMALIZED_STREAM_TELESCOPING, NORMALIZED_BLOCK_EXECUTION)
 EXTRA_THEOREMS: tuple[str, ...] = ()
 __all__ = claim_exports(globals())

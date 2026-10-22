@@ -2,6 +2,7 @@
 from dataclasses import replace
 from fractions import Fraction
 
+import pytest
 import torch
 
 from experiments import normalized_stream_depth as experiment
@@ -28,3 +29,12 @@ def test_skew_orthogonal_formula_is_an_isometry():
         rho = ((1 - s) ** 2 + s ** 2) ** 0.5
         q = ((1 - s) * torch.eye(2, dtype=torch.float64) + s * r) / rho
         assert torch.allclose(q.T @ q, torch.eye(2, dtype=torch.float64), rtol=0, atol=2e-16)
+
+
+@pytest.mark.parametrize("alpha", (0.5, 1.0))
+@pytest.mark.parametrize("depth", (4, 16, 64))
+@pytest.mark.parametrize("width", (16, 64))
+def test_structured_actual_adam_one_step_bounds(alpha, depth, width):
+    ratios = experiment.structured_adam_bound_ratios(width, depth, alpha, seed=0)
+    assert ratios["movement_over_bound"] <= 1
+    assert ratios["remainder_over_bound"] <= 1

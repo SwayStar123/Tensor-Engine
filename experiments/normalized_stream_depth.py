@@ -14,6 +14,7 @@ from tensor_engine.claims import NORMALIZED_ADAM_RATES
 from tensor_engine.model_zoo.models import prenorm_mlp_stack
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_optim import EngineOptimizer
+from tensor_engine.torch_ops import normalized_residual
 
 D = torch.float64
 ARMS = ("alpha_half", "depth_independent_rates", "alpha_one")
@@ -114,6 +115,46 @@ def run_case(n: int, depth: int, seed: int, arm: str, lr_factor: float = 1.0, ba
         # Coherence of blocks' own fixed-input output changes, not propagated contributions to h_L.
         "local_coherence_over_L": coherence,
     }
+
+
+def structured_adam_bound_ratios(n: int, depth: int, alpha: float, seed: int, lam: float = 0.01,
+                                 a0: float = 0.25, adam_eps: float = 0.05):
+    """Check (11)/(12) on skew-orthogonal linear blocks using the shipped residual op."""
+    if n % 2 or depth < 1 or alpha not in (0.5, 1.0):
+        raise ValueError(f"need even n, positive depth, and alpha 0.5 or 1; got {(n, depth, alpha)}")
+    generator = torch.Generator().manual_seed(seed)
+    basis, _ = torch.linalg.qr(torch.randn(n, n, generator=generator, dtype=D))
+    canonical = torch.zeros(n, n, dtype=D)
+    canonical[::2, 1::2].diagonal().fill_(-1)
+    canonical[1::2, ::2].diagonal().fill_(1)
+    initial_w = (basis @ canonical @ basis.T).repeat(depth, 1, 1).requires_grad_()
+    initial_a = torch.full((depth, n), a0, dtype=D, requires_grad=True)
+    h0 = torch.randn(n, generator=generator, dtype=D)
+    h0 = h0 / h0.square().mean().sqrt()
+    readout = torch.randn(n, generator=generator, dtype=D)
+    c = depth ** -alpha
+    k = depth ** (alpha - 1)
+
+    def forward(weights, steps):
+        h = h0
+        for weight, step in zip(weights, steps, strict=True):
+            branch = weight @ h
+            branch = branch / branch.square().mean().sqrt()
+            h = normalized_residual(h, branch, step, factor=c, eps=0.0)
+        return h
+
+    initial = forward(initial_w, initial_a)
+    loss = -(readout * initial).mean()
+    grad_w, grad_a = torch.autograd.grad(loss, (initial_w, initial_a))
+    direction_w = -(k / n) * grad_w / (grad_w.abs() + adam_eps * c / n)
+    direction_a = -k * grad_a / (grad_a.abs() + adam_eps * c / n)
+    _, tangent = torch.autograd.functional.jvp(
+        forward, (initial_w, initial_a), (direction_w, direction_a), create_graph=False)
+    updated = forward(initial_w + lam * direction_w, initial_a + lam * direction_a)
+    movement = (updated - initial).square().mean().sqrt().item()
+    remainder = (updated - initial - lam * tangent).square().mean().sqrt().item()
+    return {"movement_over_bound": movement / (8 * lam),
+            "remainder_over_bound": remainder / (740 * lam * lam)}
 
 
 def measurement(widths=(64, 128), depths=(16, 64, 256), seeds=3, base_lr: float = BASE_LR):

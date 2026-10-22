@@ -60,4 +60,8 @@ theorem normalized_stream_telescoping_identity_holds : normalized_stream_telesco
   convert bound L le_rfl using 1
   field_simp
 
+theorem normalized_block_execution_identity_holds : normalized_block_execution_identity := by
+  intro n c a h W
+  rfl
+
 end TensorEngine

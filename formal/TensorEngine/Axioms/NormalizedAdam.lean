@@ -10,5 +10,6 @@ namespace TensorEngine
 #print axioms skew_orthogonal_isometry_identity_holds
 #print axioms adam_first_direction_bound_identity_holds
 #print axioms normalized_stream_telescoping_identity_holds
+#print axioms normalized_block_execution_identity_holds
 
 end TensorEngine

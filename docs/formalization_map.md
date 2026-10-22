@@ -5,7 +5,8 @@ bridge. The checklist of what is proved is `formalization.md`; this file says wh
 
 `NormalizedAdam` is tied through `experiments.normalized_stream_depth._derive`: generated rate constants are compared
 against the engine's α=1/2 and α=1 rules. Its finite theorem covers only structured skew-orthogonal linear blocks,
-not the nonlinear MLP used by that experiment; (10), Adam's first-step coordinate bound, and (16)→(11) are proved.
+not the nonlinear MLP used by that experiment. The formal block uses the zero-epsilon `normResidual` op checked against
+Torch; (10), Adam's first-step coordinate bound, and only (16)→(11) are proved.
 
 ## Unconnected-item review
 

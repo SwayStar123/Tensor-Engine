@@ -2,6 +2,7 @@
    Do not edit: change the claim in Python and regenerate. Proofs live in Proofs/NormalizedAdam.lean. -/
 import TensorEngine.OpsReal
 import Mathlib.Analysis.InnerProductSpace.PiL2
+import TensorEngine.Ops.Elementwise
 open Matrix
 
 namespace TensorEngine
@@ -36,5 +37,12 @@ def normalized_stream_telescoping_identity : Prop :=
     (∀ l x, ‖Q l *ᵥ x‖ = ‖x‖) →
     (∀ l < L, ‖h1 (l+1) - Q l *ᵥ h1 l‖ ≤ 8 * lam / L) →
     ‖h1 L - h0 L‖ ≤ 8 * lam
+
+/-- At epsilon zero, the structured linear block is exactly the executable normalised-residual op with branch W*h; this is not a second implementation of the block.
+    Used by: the structured theorem's block map, tied to Ops.normResidual and hence torch_ops.normalized_residual. -/
+def normalized_block_execution_identity : Prop :=
+  ∀ {n : ℕ} (c : ℝ) (a h : Fin n → ℝ) (W : Matrix (Fin n) (Fin n) ℝ),
+    Ops.normResidual 0 c a h (W *ᵥ h) =
+      Ops.rmsnorm 0 (fun i => h i + c * a i * ((W *ᵥ h) i - h i))
 
 end TensorEngine

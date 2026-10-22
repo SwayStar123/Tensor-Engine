@@ -235,6 +235,11 @@ h_{l+1} = Norm(h_l + c a_l ⊙ (Norm(F_l(h_l)) − h_l)), c = L^−α, a_l a lea
   compared to the shipped derivation. The source's derivation of (16), its derivative/remainder bounds, (12)–(19),
   and the MLP transport bound remain unverified. The engine's executed test model is nonlinear; this result is only
   for the source's structured linear block family and is a witness that the same rule table suffices there.
+- **Structured numerical check (2026-10-22).** A direct structured-block experiment calls the shipped
+  `torch_ops.normalized_residual` (rather than reimplementing that op) with float64 actual first-step Adam. Across
+  L ∈ {4,16,64}, n ∈ {16,64}, both α values, and seed 0 at λ = 0.01, the maximum ratios to the claimed
+  (11)/(12) bounds were respectively 0.1931 and 0.001897. This is a finite numerical check, not a derivation of (16)
+  or the 740 remainder constant.
 - **Shipped path** (`experiments/normalized_stream_depth.py`, MLP stack, n = 64 / 128, L = 16 / 64 / 256, three
   seeds): the α = ½ rules give own-change slopes −0.49 / −0.50 and depth-stable movement. At base lr 0.5 the
   preregistered lr-linearity (halving ratio ≥ 1.8) failed in every arm (α = ½: 1.37–1.56, α = 1: 1.56–1.60; movement
