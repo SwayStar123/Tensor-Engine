@@ -49,7 +49,7 @@ def descriptor(direction: str):
 def train(task, traced, rules, width, lr, seed, multipliers, direction, init="engine"):
     torch.manual_seed(seed)
     model = task.build(width).cuda()
-    traced.init_(model, rules, {"width": width})
+    traced.init_(model, rules, width)
     if init != "engine":
         with torch.no_grad():
             for name, p in model.named_parameters():
@@ -59,7 +59,7 @@ def train(task, traced, rules, width, lr, seed, multipliers, direction, init="en
                     p.zero_()
                 elif name.startswith("lm_head") and init in ("archscale", "head_002"):
                     p.normal_(0.0, 0.02)
-    groups = traced.param_groups(model, rules, {"width": width}, lr, optimizer=descriptor(direction))
+    groups = traced.param_groups(model, rules, width, lr, optimizer=descriptor(direction))
     params = dict(model.named_parameters())
     for g in groups:
         g["lr"] *= multipliers.get(group_of(g["name"], params[g["name"]]), 1.0)

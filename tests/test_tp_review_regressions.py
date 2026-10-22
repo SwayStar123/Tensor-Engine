@@ -6,8 +6,7 @@ import torch
 
 from tensor_engine import ADAM, SGD, Graph, Mono, derive_for, parameterize
 from tensor_engine.tp.program import LimitModel
-from tensor_engine.tp.series import Series, Term
-from tensor_engine.tp.tape import Layout, Node, Tape
+from tensor_engine.tp.series import Series, Term, smooth
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.frontend import ParameterMap
 from tensor_engine.model_zoo.models import dropout_mlp, prenorm_mlp_stack
@@ -110,19 +109,18 @@ def test_width_varying_dropout_is_explicitly_unsupported(per, exponent):
                       inputs={"x": torch.ones(2, 1, 4, dtype=torch.float64)})
 
 
-def test_sigmoid_vjp_rejects_fine_gap_before_derivative_work():
-    graph = Graph()
-    tape = Tape(Layout(graph, {}, 1))
-    base = torch.tensor([0.7], dtype=torch.float64)
-    correction = torch.tensor([1.0], dtype=torch.float64)
-    x = Node(Series({Fraction(0): Term(base, {}), Fraction(-1, 50): Term(correction, {})}),
-             ("B",), (1,), "x")
-    out = tape.smooth(torch.sigmoid, [x], [None], ("B",), name="sigmoid")
+def test_dense_full_order_expansion_is_rejected_before_derivative_work():
+    value = torch.ones(1, dtype=torch.float64)
+    dense = Series({Fraction(0): Term(value, {}), Fraction(-1, 50): Term(value, {})})
+
+    def expansion_started(_):
+        raise AssertionError("the expansion started before its resource bound was checked")
+
     with pytest.raises(
         NotImplementedError,
-        match=r"pull: full Taylor expansion requires degree 25 .* maximum supported degree is 8",
+        match=r"requires degree 50 for minimum relative order gap 1/50; maximum supported degree is 8",
     ):
-        tape.backward([(out, Series.of(torch.ones_like(base)))])
+        smooth(expansion_started, [dense], [None], all_orders=True)
 
 
 def test_fading_dropout_in_eval_mode_is_identity():

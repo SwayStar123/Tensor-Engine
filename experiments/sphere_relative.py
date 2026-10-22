@@ -48,8 +48,8 @@ def probe(width: int, log2_lr: float = -6, train_steps=(0, 50, 200), seed: int =
     rules = parameterize(derive_for(traced.graph, HYPERP), HYPERP)
     torch.manual_seed(seed)
     model = task.build(width).cuda()
-    traced.init_(model, rules, {"width": width})
-    opt = EngineOptimizer(traced.param_groups(model, rules, {"width": width}, 2 ** log2_lr, optimizer=HYPERP))
+    traced.init_(model, rules, width)
+    opt = EngineOptimizer(traced.param_groups(model, rules, width, 2 ** log2_lr, optimizer=HYPERP))
     mods = {n: m for n, m in model.named_modules() if isinstance(m, MODULES)}
     rng = np.random.default_rng(seed)
     done, out = 0, {}

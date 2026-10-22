@@ -15,7 +15,7 @@ from tensor_engine.calculus import Orthogonal
 from experiments.models.vit import ViT
 from tensor_engine.frontend import (FrontendError, _Recorder, _build_check_graph, _check_graph,
                                     _is_interpolate_target, _is_pad_target, _parameter_operation, _symbolic_trace,
-                                    _validate_gqa_heads, trace)
+                                    trace)
 from tensor_engine.primitives.rope import rotary
 
 from tensor_engine.model_zoo.hdit import HDiT
@@ -701,10 +701,10 @@ def test_multihead_cross_attention_returns_per_head_weights(batch_first):
             gm = _symbolic_trace(model, inputs)
             recorder = _Recorder(gm)
             recorder.run(*inputs)
-            _check_graph(traced, model, inputs, gm, recorder.values, traced.ratios({"width": width}))
+            _check_graph(traced, model, inputs, gm, recorder.values, traced.ratios(width))
 
             check_model = copy.deepcopy(model).double()
-            engine, _ = _build_check_graph(traced, check_model, traced.ratios({"width": width}), gm)
+            engine, _ = _build_check_graph(traced, check_model, traced.ratios(width), gm)
             expected_inputs = tuple(value.double().requires_grad_() for value in inputs)
             actual_inputs = tuple(value.detach().clone().requires_grad_() for value in expected_inputs)
             expected = check_model(*expected_inputs)
@@ -769,7 +769,7 @@ def test_multihead_attention_appended_key_value_positions_execute(option, append
         gm = _symbolic_trace(model, inputs)
         recorder = _Recorder(gm)
         recorder.run(*inputs)
-        _check_graph(traced, model, inputs, gm, recorder.values, traced.ratios({"width": width}))
+        _check_graph(traced, model, inputs, gm, recorder.values, traced.ratios(width))
     attention_ops = [op for op in traced.graph.ops if op.kind in ("contract", "softmax", "attend")]
     extents = {("q", 1 if batch_first else 0): 3, ("source", 1 if batch_first else 0): 5}
     keys = 5 + appended
@@ -848,7 +848,7 @@ def test_multihead_attention_returned_weights_preserve_appended_key_axis_when_sl
     gm = _symbolic_trace(model, inputs)
     recorder = _Recorder(gm)
     recorder.run(*inputs)
-    _check_graph(traced, model, inputs, gm, recorder.values, traced.ratios({"width": 8}))
+    _check_graph(traced, model, inputs, gm, recorder.values, traced.ratios(8))
 
 
 @pytest.mark.parametrize("batch_first", [True, False])
@@ -892,7 +892,7 @@ def test_multihead_attention_separate_projections_execute_with_packed_bias(batch
         gm = _symbolic_trace(model, inputs)
         recorder = _Recorder(gm)
         recorder.run(*inputs)
-        _check_graph(traced, model, inputs, gm, recorder.values, traced.ratios({"width": width}))
+        _check_graph(traced, model, inputs, gm, recorder.values, traced.ratios(width))
 
 
 def test_multihead_attention_rejects_key_padding_mask_precisely():
@@ -1277,7 +1277,7 @@ def test_learned_scalar_skip_uses_gain_and_preserves_parameter_storage(stored_sh
     assert tuple(gradient.shape) == stored_shape
 
     rules = parameterize(derive(traced.graph), ADAM)
-    group = next(group for group in traced.param_groups(model, rules, {"width": 4}, 1e-3, 1e-8)
+    group = next(group for group in traced.param_groups(model, rules, 4, 1e-3, 1e-8)
                  if group["name"] == "alpha")
     assert group["params"][0] is model.alpha
     assert tuple(group["params"][0].shape) == stored_shape
@@ -1315,7 +1315,7 @@ def test_scalar_lerp_executes_with_outputs_gradients_and_generated_group(stored_
         torch.testing.assert_close(actual_gradient, expected_gradient)
 
     rules = parameterize(derive(traced.graph), ADAM)
-    runtime = generate(traced, model, rules, {"width": 4}, 1e-3, 1e-8, numeric_scales={}).load()
+    runtime = generate(traced, model, rules, 4, 1e-3, 1e-8, numeric_scales={}).load()
     group = next(group for group in runtime["param_groups"](model) if group["name"] == "weight")
     assert group["params"][0] is model.weight
     assert tuple(group["params"][0].shape) == stored_shape
@@ -1656,7 +1656,7 @@ def test_parameter_operations_are_classified_structurally(operation):
         rules = parameterize(derive(traced.graph), ADAM, gauge=UnitInit())
         rules["weight"] = replace(rules["weight"], multiplier=Mono.of(width=-1))
         with pytest.raises(ValueError, match="value-changing map.*unit multiplier"):
-            traced.apply_multipliers(ParameterOperation(64, operation), rules, {"width": 64})
+            traced.apply_multipliers(ParameterOperation(64, operation), rules, 64)
     else:
         assert not traced.constant_parameter_maps
 
@@ -1879,7 +1879,7 @@ def test_grouped_convolution_dimensions_fans_and_adam_rules(groups, multiplier, 
     assert tuple(dim.size for dim in param.group_dims) == (group_scale,)
     assert tuple(traced.base_sizes[dim.name] for dim in param.shape) == dimensions
     assert (rules["conv.weight"].init_std, rules["conv.weight"].lr) == exponents
-    group = traced.param_groups(build(8), rules, {"width": 8}, 0.01, optimizer=ADAM)[0]
+    group = traced.param_groups(build(8), rules, 8, 0.01, optimizer=ADAM)[0]
     assert group["member_shape"] == member_shape
 
 
@@ -1898,7 +1898,7 @@ def test_grouped_convolution_optimizer_matches_independent_member_updates(groups
     traced = trace(build, images, (8, 16), {"x": "BCHW"}, check=False)
     rules = parameterize(derive(traced.graph), descriptor)
     model = build(8)
-    group = traced.param_groups(model, rules, {"width": 8}, 0.1, optimizer=descriptor)[0]
+    group = traced.param_groups(model, rules, 8, 0.1, optimizer=descriptor)[0]
     assert group["member_shape"] == member_shape[:2]
     expected = torch.linspace(-0.4, 0.7, model.conv.weight.numel()).reshape(member_shape)
     with torch.no_grad():
@@ -2179,8 +2179,8 @@ def test_sqrt_d_attention_with_growing_head_dim_shrinks_q_and_k():
 def test_param_groups_and_init_apply_to_a_real_model():
     t, d, r = rules_for(GPT, TOKENS, {"idx": "BT"})
     model = GPT(128)
-    t.init_(model, r, {"width": 128})
-    groups = {g["name"]: g for g in t.param_groups(model, r, {"width": 128}, base_lr=1e-2)}
+    t.init_(model, r, 128)
+    groups = {g["name"]: g for g in t.param_groups(model, r, 128, base_lr=1e-2)}
     assert abs(groups["h.0.c_fc.weight"]["lr"] - 1e-2 / 4) < 1e-12     # width 128 = 4x base 32
     assert groups["wte.weight"]["lr"] == 1e-2
     base_std = t.base_init["h.0.c_fc.weight"][1]
@@ -2188,115 +2188,6 @@ def test_param_groups_and_init_apply_to_a_real_model():
 
 
 LLAMA_TOKENS = lambda m: (torch.randint(0, 64, (2, 32)),)  # noqa: E731
-
-
-@pytest.mark.parametrize(("query_heads", "kv_heads"), [(4, 1), (8, 2)])
-def test_sdpa_enable_gqa_executes_and_matches_explicit_repeat_interleave(query_heads, kv_heads):
-    class Block(nn.Module):
-        def __init__(self, width, explicit):
-            super().__init__()
-            self.query_heads = query_heads
-            self.kv_heads = kv_heads
-            self.head_dim = width // query_heads
-            self.explicit = explicit
-            self.q = nn.Linear(width, width, bias=False)
-            self.k = nn.Linear(width, kv_heads * self.head_dim, bias=False)
-            self.v = nn.Linear(width, kv_heads * self.head_dim, bias=False)
-            self.out = nn.Linear(width, width, bias=False)
-
-        def forward(self, x):
-            batch, positions, _ = x.shape
-            q = self.q(x).view(batch, positions, self.query_heads, self.head_dim).transpose(1, 2)
-            k = self.k(x).view(batch, positions, self.kv_heads, self.head_dim)
-            v = self.v(x).view(batch, positions, self.kv_heads, self.head_dim)
-            if self.explicit:
-                copies = self.query_heads // self.kv_heads
-                k = k.repeat_interleave(copies, dim=2)
-                v = v.repeat_interleave(copies, dim=2)
-            k = k.transpose(1, 2)
-            v = v.transpose(1, 2)
-            y = F.scaled_dot_product_attention(q, k, v, enable_gqa=not self.explicit)
-            return x + self.out(y.transpose(1, 2).reshape(batch, positions, -1))
-
-    class Model(nn.Module):
-        def __init__(self, width, depth, explicit):
-            super().__init__()
-            self.blocks = nn.ModuleList(Block(width, explicit) for _ in range(depth))
-
-        def forward(self, x):
-            for block in self.blocks:
-                x = block(x)
-            return x
-
-    example = lambda model: (torch.randn(2, 5, model.blocks[0].q.in_features),)  # noqa: E731
-    kwargs = {"widths": None, "layouts": {"x": "BTF"},
-              "axes": {"width": (256, 512), "depth": (1, 2)}}
-    fused = trace(lambda width, depth: Model(width, depth, False), example, **kwargs)
-    explicit = trace(lambda width, depth: Model(width, depth, True), example, **kwargs)
-    fused_rules = parameterize(derive(fused.graph), ADAM)
-    explicit_rules = parameterize(derive(explicit.graph), ADAM)
-    same_rules(fused_rules, explicit_rules)
-
-
-def test_sdpa_enable_gqa_broadcasts_unequal_key_value_ranks():
-    class Attention(nn.Module):
-        def __init__(self, width):
-            super().__init__()
-            self.width = width
-            self.gain = nn.Parameter(torch.ones(()))
-
-        def forward(self, q, k, v):
-            return F.scaled_dot_product_attention(q, k, v, enable_gqa=True) * self.gain
-
-    example = lambda model: (torch.randn(2, 4, 5, model.width),  # noqa: E731
-                             torch.randn(2, 1, 5, model.width),
-                             torch.randn(1, 5, model.width))
-    kwargs = {"widths": (8, 16), "layouts": {"q": "BFTF", "k": "BFTF", "v": "FTF"}}
-    trace(Attention, example, **kwargs)
-
-    q, k, v = example(Attention(8))
-    actual = F.scaled_dot_product_attention(q, k, v, enable_gqa=True)
-    expected = F.scaled_dot_product_attention(q, k.repeat_interleave(4, dim=-3),
-                                              v.repeat_interleave(4, dim=-3))
-    torch.testing.assert_close(actual, expected)
-
-
-def test_sdpa_enable_gqa_rejects_nondivisible_heads_with_named_error():
-    class Invalid(nn.Module):
-        def __init__(self, width):
-            super().__init__()
-
-        def forward(self, q, k, v):
-            return F.scaled_dot_product_attention(q, k, v, enable_gqa=True)
-
-    example = lambda model: (torch.randn(2, 6, 5, 8), torch.randn(2, 4, 5, 8),  # noqa: E731
-                             torch.randn(2, 4, 5, 8))
-    with pytest.raises(FrontendError, match=(r"^scaled_dot_product_attention: scaled_dot_product_attention "
-                                             r"enable_gqa requires query heads divisible by key/value heads, "
-                                             r"got 6 and 4")):
-        trace(Invalid, example, (8, 16), {name: "BFTF" for name in ("q", "k", "v")})
-
-
-def test_gqa_head_validation_rejects_nondivisible_counts():
-    with pytest.raises(FrontendError) as error:
-        _validate_gqa_heads("fused_attention_1", 6, 4, 4)
-    assert str(error.value) == ("fused_attention_1: scaled_dot_product_attention enable_gqa requires query heads "
-                                "divisible by key/value heads, got 6 and 4")
-
-
-def test_graph_dimension_errors_name_the_traced_node():
-    class Mismatch(nn.Module):
-        def __init__(self, width):
-            super().__init__()
-            self.width = width
-
-        def forward(self, a, b, singleton):
-            return (a * b) * singleton
-
-    example = lambda model: (torch.randn(2, model.width), torch.randn(2, model.width),  # noqa: E731
-                             torch.randn(2, 1))
-    with pytest.raises(FrontendError, match=r"^mul_1: dims differ:"):
-        trace(Mismatch, example, (8, 16), {name: "BF" for name in ("a", "b", "singleton")})
 
 
 def test_llama_with_fixed_gqa_ratio_is_mup():
@@ -2344,7 +2235,7 @@ def test_depth_stacks_found_by_building_two_depths():
     declared = trace(lambda w: GPT(w, n_layer=1), TOKENS, (32, 64), {"idx": "BT"}, stacks={"h": "depth"})
     found = trace(lambda width, depth: GPT(width, n_layer=depth), TOKENS, None, {"idx": "BT"},
                   axes={"width": (32, 64), "depth": (1, 2)})
-    assert found.stacks == {"h": "depth"} and found.bases == {"width": 32, "depth": 1}
+    assert found.stacks == {"h": "depth"} and found.bases == {"width": 32}
     assert found.engine_name("h.7.c_fc.weight") == "h.0.c_fc.weight"
     rules = [parameterize(derive(t.graph), ADAM) for t in (declared, found)]
     assert rules[0].keys() == rules[1].keys()
@@ -2358,7 +2249,7 @@ def test_param_groups_cover_every_block_of_a_deeper_model():
     t = trace(lambda w: GPT(w, n_layer=1), TOKENS, (32, 64), {"idx": "BT"}, stacks={"h": "depth"})
     r = parameterize(derive(t.graph), ADAM)
     model = GPT(32, n_layer=4)
-    groups = {g["name"]: g for g in t.param_groups(model, r, {"width": 32, "depth": 4}, base_lr=1e-2)}
+    groups = {g["name"]: g for g in t.param_groups(model, r, 32, base_lr=1e-2, depths={"depth": 4})}
     assert abs(groups["h.3.c_proj.weight"]["lr"] - 1e-2 / 4) < 1e-12
     assert groups["h.3.c_fc.weight"]["lr"] == 1e-2
 
@@ -4944,7 +4835,7 @@ def test_affine_free_layer_norm_cancellation_check(seed):
 
 def _assert_traced_input_gradient(traced, model, inputs, width=None):
     model = model.double()
-    engine, _ = _build_check_graph(traced, model, ratios=None if width is None else traced.ratios({"width": width}))
+    engine, _ = _build_check_graph(traced, model, ratios=None if width is None else traced.ratios(width))
     expected_input = inputs[0].double().clone().requires_grad_()
     actual_input = expected_input.detach().clone().requires_grad_()
     expected = model(expected_input)
@@ -6174,9 +6065,9 @@ def test_spatial_extent_transform_executes_at_changed_size_with_gradients(operat
     gm = _symbolic_trace(model, inputs)
     recorder = _Recorder(gm)
     recorder.run(*inputs)
-    _check_graph(traced, model, inputs, gm, recorder.values, traced.ratios({"width": 5}))
+    _check_graph(traced, model, inputs, gm, recorder.values, traced.ratios(5))
 
-    engine, _ = _build_check_graph(traced, model, traced.ratios({"width": 5}), gm)
+    engine, _ = _build_check_graph(traced, model, traced.ratios(5), gm)
     module_input = inputs[0].detach().clone().requires_grad_()
     graph_input = inputs[0].detach().clone().requires_grad_()
     expected = model(module_input)
@@ -6224,9 +6115,9 @@ def test_exported_spatial_extent_transform_executes_with_gradients(operation, tr
         assert spatial_node.target is torch._C._nn.pad
     recorder = _Recorder(gm)
     recorder.run(*inputs)
-    _check_graph(traced, model, inputs, gm, recorder.values, traced.ratios({"width": 5}))
+    _check_graph(traced, model, inputs, gm, recorder.values, traced.ratios(5))
 
-    engine, _ = _build_check_graph(traced, model, traced.ratios({"width": 5}), gm)
+    engine, _ = _build_check_graph(traced, model, traced.ratios(5), gm)
     expected = model(module_input)
     _, values = engine(None, inputs={"x": graph_input}, record=True, retain_grad=True)
     actual = values[traced.graph.return_inputs[0].name][-1]
@@ -6440,7 +6331,7 @@ def test_traced_input_extents_reach_attention_predictions_and_first_step():
         derivation = derive_for(traced.graph, ADAM)
         base = {name: size for name, size in traced.base_sizes.items() if name in traced.graph.dims}
         return traced, GraphModel(traced.graph, derivation, parameterize(derivation, ADAM),
-                                  Shape(base, traced.ratios({"width": 8}), {}))
+                                  Shape(base, traced.ratios(8), {}))
 
     traced, model = model_of(True, 3, 5)
     predicted = model.predicted_rms(3, with_rho=True)

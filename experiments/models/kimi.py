@@ -34,7 +34,6 @@ from tensor_engine.primitives.depth_stack import depth_stack
 from tensor_engine.primitives.grouped import grouped_linear
 from tensor_engine.primitives.route import route
 from tensor_engine.primitives.shortconv import short_conv
-from tensor_engine.primitives.rope import rotary
 
 HEAD_DIM = 16
 KV_RANK = 16
@@ -100,35 +99,6 @@ class GatedMLA(nn.Module):
         y = F.scaled_dot_product_attention(q.transpose(1, 2), k.transpose(1, 2), v.transpose(1, 2), is_causal=True)
         y = y.transpose(1, 2).reshape(B, T, self.heads * HEAD_DIM)
         return self.wo(y * torch.sigmoid(self.gate(x)))
-
-
-class KimiK2MLA(nn.Module):
-    """Minimal decoupled-RoPE MLA replica."""
-
-    def __init__(self, width: int = 32, vocab: int = 64, head_dim: int = 8, rope_dim: int = 4):
-        super().__init__()
-        self.heads = width // head_dim
-        self.head_dim, self.rope_dim = head_dim, rope_dim
-        self.embed = nn.Embedding(vocab, width)
-        self.q_nope = nn.Linear(width, self.heads * head_dim, bias=False)
-        self.q_rope = nn.Linear(width, self.heads * rope_dim, bias=False)
-        self.k_nope = nn.Linear(width, self.heads * head_dim, bias=False)
-        self.k_rope = nn.Linear(width, rope_dim, bias=False)
-        self.value = nn.Linear(width, self.heads * (head_dim + rope_dim), bias=False)
-        self.out = nn.Linear(self.heads * (head_dim + rope_dim), vocab, bias=False)
-
-    def forward(self, idx):
-        x = self.embed(idx)
-        B, T = x.shape[:2]
-        q_nope = self.q_nope(x).view(B, T, self.heads, self.head_dim)
-        q_rope = rotary(self.q_rope(x).view(B, T, self.heads, self.rope_dim))
-        k_nope = self.k_nope(x).view(B, T, self.heads, self.head_dim)
-        k_rope = rotary(self.k_rope(x)).unsqueeze(2).expand(B, T, self.heads, self.rope_dim)
-        q = torch.cat((q_nope, q_rope), dim=-1).transpose(1, 2)
-        k = torch.cat((k_nope, k_rope), dim=-1).transpose(1, 2)
-        value = self.value(x).view(B, T, self.heads, self.head_dim + self.rope_dim).transpose(1, 2)
-        y = F.scaled_dot_product_attention(q, k, value, is_causal=True)
-        return self.out(y.transpose(1, 2).reshape(B, T, -1))
 
 
 class SiTUGLU(nn.Module):

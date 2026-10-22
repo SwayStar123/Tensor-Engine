@@ -559,8 +559,8 @@ def test_codegen_keeps_derived_sinkhorn_constants_end_to_end():
     traced = traced_mhc()
     derivation = derive_for(traced.graph, ADAM)
     model = MHC(64, depth=4)
-    generated = generate(traced, model, parameterize(derivation, ADAM), {"width": 64, "depth": 4}, 1e-3, 1e-8,
-                         numeric_scales=derivation.numeric_scales).load()
+    generated = generate(traced, model, parameterize(derivation, ADAM), 64, 1e-3, 1e-8,
+                         depths={"depth": 4}, numeric_scales=derivation.numeric_scales).load()
     constants = generated["NUMERIC_CONSTANTS"]
     assert constants
     for key, value in constants.items():
@@ -573,8 +573,8 @@ def test_codegen_rejects_incomplete_sinkhorn_constants():
     traced = traced_mhc()
     derivation = derive_for(traced.graph, ADAM)
     with pytest.raises(ValueError, match="complete derived numeric constants"):
-        generate(traced, MHC(64, depth=4), parameterize(derivation, ADAM), {"width": 64, "depth": 4}, 1e-3, 1e-8,
-                 numeric_scales={})
+        generate(traced, MHC(64, depth=4), parameterize(derivation, ADAM), 64, 1e-3, 1e-8,
+                 depths={"depth": 4}, numeric_scales={})
 
 
 @pytest.mark.parametrize("opt", [ADAM, MUON], ids=lambda o: o.name)
@@ -645,15 +645,29 @@ def test_mla_shared_rope_key_derives_without_a_per_copy_gradient():
         assert rules["k_pe.weight"].lr == shared_lr
 
 
-def test_score_clip_rejects_a_one_sided_decoupled_split():
-    """A component decomposition must be represented on both operands."""
+def test_score_clip_scales_decoupled_rope_scores_per_head():
+    """A flattened query projection can clip each replica even when the key concatenates per-head NoPE rows with a
+    shared RoPE projection. Scaling the whole query head by eta covers both dot-product parts exactly."""
     from tensor_engine.score_clip import ScoreClip
 
     traced = trace(MLAKey, TOKENS, (32, 64), {"idx": "BT"})
     model, _ = _build_check_graph(traced, MLAKey(32))
     (score,) = [op for op in traced.graph.ops if of(op).bilinear_score]
-    with pytest.raises(ValueError, match="contracted feature concatenations must occur on both score operands"):
-        ScoreClip(model, tau=1.0)
+    clip = ScoreClip(model, tau=1.0)
+    assert [(name, share, per) for name, _, share, per in clip.plans[score].entries] == \
+        [("q.weight", 1.0, True)]
+
+    query = model.params[model.key("q.weight", 0)]
+    rope_key = model.params[model.key("k_pe.weight", 0)]
+    before_query, before_rope_key = query.clone(), rope_key.clone()
+    maxima = torch.tensor([2.0, 4.0, 1.0, 8.0], dtype=query.dtype)
+    model.output_max[(score, 0)] = maxima
+    assert clip.apply() == {score.output.name: 3}
+
+    factors = maxima.reciprocal().clamp(max=1.0)
+    expected = before_query.view(4, -1, before_query.shape[-1]) * factors[:, None, None]
+    assert torch.allclose(query.view_as(expected), expected)
+    assert torch.equal(rope_key, before_rope_key)
 
 
 class Ambiguous(nn.Module):

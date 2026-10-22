@@ -1,14 +1,12 @@
 """Conformance of rules on ordinary frontend modules, rather than GraphModel."""
 from dataclasses import replace
-from types import MethodType
 
 import pytest
 import torch
 from torch import nn
 
 from tensor_engine import ADAM, Mono, derive, parameterize
-from tensor_engine.frontend import FrontendError, Traced, _MULTIPLIERS, multiplier, trace
-from tensor_engine.graph import Graph
+from tensor_engine.frontend import FrontendError, _MULTIPLIERS, multiplier, trace
 from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine.validate import (UnsupportedMeasurementError, expected_quantities, measured,
                                     module_conformance)
@@ -131,17 +129,6 @@ def test_user_module_conformance_sets_and_restores_marker_factors():
     _MULTIPLIERS.clear()
 
 
-def test_set_multipliers_ignores_axes_used_only_by_free_module_factors():
-    traced = Traced(Graph(), {"width": 4, "batch": 2}, multiplier_names=["mark"])
-    _MULTIPLIERS.clear()
-    traced.set_multipliers(
-        {"mark": Mono.of(width=1), "unrelated_free": Mono.of(batch=1)},
-        {"width": 8},
-    )
-    assert _MULTIPLIERS["mark"] == 2.0
-    _MULTIPLIERS.clear()
-
-
 @pytest.mark.slow
 def test_user_module_conformance_detects_wrong_initialization():
     traced, derivation, rules = _case()
@@ -178,34 +165,6 @@ def test_keyword_width_build_convention_is_preserved():
     checks = module_conformance(build, EXAMPLE, traced, derivation, parameterize(derivation, ADAM), ADAM,
                                 seeds=1, device="cpu")
     assert checks["width"]
-
-
-def test_keyword_module_conformance_keeps_non_build_scale_axes_fixed():
-    built = []
-
-    def build(*, width):
-        built.append(width)
-        return BiaslessMLP(width)
-
-    traced = trace(build, EXAMPLE, None, {"x": "BF"}, axes={"width": (16, 32)},
-                   scale_bases={"batch": 8, "tokens": 1024})
-    seen_scales = []
-    original_ratios = traced.ratios
-
-    def record_ratios(self, scale, required=None):
-        seen_scales.append(dict(scale))
-        return original_ratios(scale, required)
-
-    traced.ratios = MethodType(record_ratios, traced)
-    derivation = derive(traced.graph)
-    checks = module_conformance(build, EXAMPLE, traced, derivation,
-                                parameterize(derivation, ADAM), ADAM, seeds=1)
-
-    assert checks["width"]
-    assert set(built) == {16, 32, 64}
-    assert seen_scales
-    assert all(scale["batch"] == 8 and scale["tokens"] == 1024 for scale in seen_scales)
-    assert {scale["width"] for scale in seen_scales} == {16, 32, 64}
 
 
 def test_user_module_conformance_handles_dropout_with_eval_probes():
@@ -300,14 +259,14 @@ def test_engine_optimizer_matches_torch_adam_on_frontend_groups():
     traced, derivation, rules = _case()
     models = [BiaslessMLP(32), BiaslessMLP(32)]
     torch.manual_seed(0)
-    traced.init_(models[0], rules, {"width": 32})
+    traced.init_(models[0], rules, 32)
     models[1].load_state_dict(models[0].state_dict())
     for model in models:
-        traced.apply_multipliers(model, rules, {"width": 32}, factors=derivation.factors)
+        traced.apply_multipliers(model, rules, 32, factors=derivation.factors)
     x = torch.randn(8, 16)
     for model in models:
         model(x).sum().backward()
-    groups = [traced.param_groups(model, rules, {"width": 32}, 1e-3, 1e-4, optimizer=ADAM) for model in models]
+    groups = [traced.param_groups(model, rules, 32, 1e-3, 1e-4, optimizer=ADAM) for model in models]
     EngineOptimizer(groups[0]).step()
     torch.optim.Adam(groups[1]).step()
     for left, right in zip(models[0].parameters(), models[1].parameters()):

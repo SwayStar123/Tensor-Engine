@@ -1,6 +1,6 @@
 """Codegen: the engine's rules for one concrete model, rendered as a standalone Python file (done P3.19, docs/done.md).
 
-`generate` evaluates, for a traced model (`frontend.Traced`) at a target scale, everything the engine would do
+`generate` evaluates, for a traced model (`frontend.Traced`) at a given width / depths, everything the engine would do
 to it at run time:
   * the init of every parameter (`Traced.init_`);
   * the derived multipliers: marker multipliers as `Traced.set_multipliers` sets them, and the derived factors of the
@@ -10,14 +10,14 @@ to it at run time:
 import:
 
     from tensor_engine.codegen import generate
-    code = generate(traced, model, rules, scale={"width": 1024}, base_lr=3e-3, base_eps=1e-8,
+    code = generate(traced, model, rules, width=1024, base_lr=3e-3, base_eps=1e-8,
                     factors=derivation.factors, numeric_scales=derivation.numeric_scales)
     code.write("mup_rules.py")
 
     # in the training script
     import mup_rules
-    mup_rules.init_(model)                      # = traced.init_(model, rules, {"width": 1024})
-    groups = mup_rules.param_groups(model)       # = traced.param_groups(model, rules, {"width": 1024}, 3e-3, 1e-8)
+    mup_rules.init_(model)                      # = traced.init_(model, rules, 1024)
+    groups = mup_rules.param_groups(model)       # = traced.param_groups(model, rules, 1024, 3e-3, 1e-8)
     mup_rules.apply_multipliers(model)           # gauge multipliers and free-module factors
     opt = torch.optim.AdamW(groups)
 
@@ -176,8 +176,8 @@ class Generated:
         return namespace
 
 
-def generate(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping[str, float], base_lr: float,
-             base_eps: float | None = None,
+def generate(traced, model: nn.Module, rules: Mapping[str, Rule], width: float | Mapping[str, float], base_lr: float,
+             base_eps: float | None = None, depths: Mapping[str, float] | None = None,
              factors: Mapping[str, Mono] | None = None, base_weight_decay: float | None = None,
              *, numeric_scales: Mapping[tuple[str, str], tuple[Mono, str]]) -> Generated:
     """Render a traced model's initialization, multipliers, numeric constants, and optimizer groups at one shape.
@@ -194,9 +194,8 @@ def generate(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping
     if unsupported:
         raise ValueError(f"codegen supports only plain per-group lr/eps/weight_decay optimizers, but {unsupported} "
                          "are updated by an engine transform or sphere: use EngineOptimizer")
-    ratios = traced.ratios(scale, traced._axes(rules, ("init_std", "lr", "eps", "weight_decay",
-                                                       "one_minus_beta1", "one_minus_beta2", "multiplier")))
-    init = traced.init_plan(model, rules, scale)
+    ratios = traced.ratios(width, depths)
+    init = traced.init_plan(model, rules, width, depths)
 
     factors = dict(factors or {})
     missing = [name for name in traced.multiplier_names if name not in factors]
@@ -205,7 +204,7 @@ def generate(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping
     missing = [name for name in traced.free_modules if name not in factors]
     if missing:
         raise ValueError(f"the model has free modules {missing}: pass the derivation's factors")
-    marker_ratios = traced.ratios(scale, {axis for factor in factors.values() for axis in factor.axes})
+    marker_ratios = traced.ratios(width)                   # as Traced.set_multipliers evaluates them
     multipliers = {name: factors[name].value(marker_ratios) for name in traced.multiplier_names}
     modules = dict(model.named_modules())
     free = {}
@@ -217,10 +216,10 @@ def generate(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping
         free[name] = factor.value(ratios)
 
     groups = [{k: v for k, v in group.items() if k != "params"}
-              for group in traced.param_groups(model, rules, scale, base_lr, base_eps,
+              for group in traced.param_groups(model, rules, width, base_lr, base_eps, depths,
                                                base_weight_decay=base_weight_decay)]
 
-    note = f"scale {dict(scale)}"
+    note = f"width {width}" + (f", depths {dict(depths)}" if depths else "")
     parameter_multipliers = {}
     for stored_name, _ in model.named_parameters(remove_duplicate=False):
         name = original_parameter_name(stored_name)

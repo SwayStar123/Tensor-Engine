@@ -94,10 +94,10 @@ def run(arm: str, setup, width: int, seed: int, steps: int, data, bases: Path, b
     torch.manual_seed(seed)
     model = build(width, DEPTH, arm == "full")
     depths = {"depth": DEPTH}
-    traced.init_(model, rules, {"width": width, **depths})
+    traced.init_(model, rules, width, depths)
     if arm != "fresh base":
         load_base(model, torch.load(bases / f"gpt_w{width}_d{DEPTH}.pt", map_location="cpu"))
-    groups = [g for g in traced.param_groups(model, rules, {"width": width, **depths}, LR, EPS) if g["params"][0].requires_grad]
+    groups = [g for g in traced.param_groups(model, rules, width, LR, EPS, depths) if g["params"][0].requires_grad]
     opt = torch.optim.AdamW(groups, betas=(0.9, 0.99), weight_decay=0.0)
     outputs = {}
     hooks = [m.register_forward_hook(lambda mod, inp, out, name=name: outputs.__setitem__(name, out.detach()))

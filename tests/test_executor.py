@@ -191,21 +191,6 @@ def test_graph_model_rejects_an_odd_rotary_dimension():
         GraphModel(g, None, {}, Shape({"d": 2}, {"width": 1.5}, {}))
 
 
-def test_graph_model_rejects_a_mismatched_feature_concat_extent():
-    g = Graph()
-    left, right, declared = (g.dim(name) for name in ("left", "right", "declared"))
-    x = g.input("x", left, encoding="dense")
-    y = g.input("y", right, encoding="dense")
-    g.concat([x, y], (declared,), "joined")
-
-    shape = Shape({"left": 2, "right": 3, "declared": 99}, {}, {})
-    with pytest.raises(
-        ValueError,
-        match=r"concat joined: output feature extent 99 does not equal the sum of input extents 5",
-    ):
-        GraphModel(g, None, {}, shape)
-
-
 def test_tied_uses_get_their_own_unit_scale_base_gain():
     """Unit scaling's base multiplier is per use: a tied embedding (one-hot ids select a column: gain 1) and head
     (a CLT sum over the stream: 1/sqrt(fan-in of the transposed use)) sharing one weight both start at unit-scale
