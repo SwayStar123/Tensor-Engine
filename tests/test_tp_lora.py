@@ -14,6 +14,8 @@ from tensor_engine.onset import orders
 from tensor_engine.tp.compare import STEP_QUANTITIES, compare, width_exp
 from tensor_engine.tp.finite import finite_trace, rms
 from tensor_engine.tp.program import LimitModel
+from tensor_engine.tp.subleading import SubleadingUndefined, rms_truncation
+from tensor_engine.tp.series import Origin, Series, smooth
 
 from .tp_models import lora_block, lora_stack
 
@@ -45,6 +47,61 @@ def test_the_adapters_move_in_the_limit():
     assert trace.values[0][("A", 0)].lead == 0 and trace.values[1][("B", 0)].lead == 0
     assert trace.updates[0]["A__0"] is None and trace.updates[0]["B__0"][0] == 0
     assert trace.updates[1]["A__0"][0] == Fraction(-1) and trace.updates[1]["B__0"][0] == 0
+
+
+def test_subleading_truncation_requires_clt_provenance():
+    with pytest.raises(SubleadingUndefined, match=r"no n\^-1/2 correction"):
+        rms_truncation(Series.of(torch.ones(3), 0), (4, 16))
+    algebraic = Series.of(torch.ones(3), 0)
+    algebraic.add_term(Fraction(-1, 2), torch.ones(3), {})
+    with pytest.raises(SubleadingUndefined, match="algebraic origin"):
+        rms_truncation(algebraic, (4, 16))
+    clt = Series.of(torch.ones(3), 0)
+    clt.add_term(Fraction(-1, 2), torch.ones(3), {}, Origin.CLT)
+    mixed = clt + algebraic.scale(1)
+    assert mixed.terms[Fraction(-1, 2)].origin is Origin.MIXED
+    with pytest.raises(SubleadingUndefined, match="mixed algebraic and CLT"):
+        rms_truncation(mixed, (4, 16))
+
+
+@pytest.mark.parametrize("ratio", [0, -1, float("nan"), float("inf"), -float("inf")])
+def test_subleading_truncation_requires_positive_finite_width_ratios(ratio):
+    with pytest.raises(ValueError, match="finite and positive"):
+        rms_truncation(Series.of(torch.ones(3), 0), (ratio,), include_clt=False)
+
+
+def test_taylor_half_order_is_not_a_clt_correction():
+    x = Series.of(torch.ones(3), 0)
+    x.add_term(Fraction(-1, 2), torch.full((3,), 2.0), {})
+    expanded = smooth(lambda value: value.square(), [x], [None])
+    assert expanded.terms[Fraction(-1, 2)].origin is Origin.ALGEBRAIC
+    with pytest.raises(SubleadingUndefined, match="algebraic origin"):
+        rms_truncation(expanded, (4,))
+
+
+def test_clt_provenance_survives_the_lora_program():
+    g, d, rules = _block()
+    trace = LimitModel(g, d, rules, ADAM, BASE, base_lr=0.02, base_eps=None, virtual=32, sample=64) \
+        .train(TOKENS[:4], TARGETS[:4], 1)
+    fluctuation = trace.values[0][("A", 0)]
+    assert fluctuation.terms[fluctuation.lead].origin is Origin.CLT
+    propagated = fluctuation.map(lambda value: 2 * value).scale(0.5, Fraction(-1, 2))
+    assert propagated.terms[propagated.lead].origin is Origin.CLT
+
+    series = Series.of(torch.ones_like(propagated.terms[propagated.lead].coef), 0) + propagated
+    result = rms_truncation(series, (4, 16))
+    assert result.retained_orders == (series.lead, propagated.lead)
+    assert result.values == tuple(Series({order: series.terms[order] for order in result.retained_orders})
+                                  .value_rms(width) for width in (4, 16))
+
+    stack = lora_stack()
+    stack_derivation = derive_for(stack, ADAM)
+    stack_trace = LimitModel(stack, stack_derivation, parameterize(stack_derivation, ADAM), ADAM,
+                             {"vocab": 8, "d_model": 16, "rank": 2}, {"stream": 2}, base_lr=0.02,
+                             base_eps=None, virtual=16, sample=32).train(TOKENS[:4], TARGETS[:4], 3)
+    delta = stack_trace.values[3][("W_up_B", 1)] - stack_trace.values[2][("W_up_B", 1)]
+    assert delta.terms[delta.lead - Fraction(1, 2)].origin is Origin.CLT
+    assert rms_truncation(delta, (4,)).retained_orders == (delta.lead, delta.lead - Fraction(1, 2))
 
 
 @pytest.mark.slow

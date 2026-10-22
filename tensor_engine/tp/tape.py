@@ -22,8 +22,8 @@ from fractions import Fraction
 
 import torch
 
-from .series import (Saturated, Scalar, Series, Term, WINDOW, base_points, bilinear as series_bilinear, odd_product,
-                     par_even, par_generic, par_mul, smooth as series_smooth)
+from .series import (Origin, Saturated, Scalar, Series, Term, WINDOW, base_points, bilinear as series_bilinear, odd_product,
+                     par_even, par_generic, par_mul, product_origin, smooth as series_smooth)
 from .nulltest import Resolution
 from .updates import REACH, UNREACHED
 from .claim_bridge import sum_power
@@ -225,9 +225,9 @@ class Tape:
             even = [(c * coef, p) for c, p in t.parts() if not odd_product(self.layout.along(p, dims), {})]
             if odd:       # one Gaussian: the particles' sum of every odd part (their joint sample)
                 total = sum((c for c, _ in odd[1:]), odd[0][0])
-                out.add_term(e + sum_power(power, zero_mean=True), total * math.sqrt(coef), {})
+                out.add_term(e + sum_power(power, zero_mean=True), total * math.sqrt(coef), {}, Origin.CLT)
             if even:
-                out.add_parts(e + sum_power(power, zero_mean=False), even)
+                out.add_parts(e + sum_power(power, zero_mean=False), even, t.origin)
         return out.prune()
 
     def _summed_map(self, g: Series, mapfn, dims, name: str = "") -> Series:
@@ -242,7 +242,7 @@ class Tape:
             odd = [(mapfn(c), p) for c, p in t.parts() if odd_product(self.layout.along(p, dims), {})]
             if odd:
                 total = sum((c for c, _ in odd[1:]), odd[0][0])
-                out.add_term(e + sum_power(power, zero_mean=True), total * math.sqrt(coef), {})
+                out.add_term(e + sum_power(power, zero_mean=True), total * math.sqrt(coef), {}, Origin.CLT)
             for c, p in t.parts():
                 if not odd_product(self.layout.along(p, dims), {}):
                     self._split_null(out, e, mapfn(c), mapfn(c * c), coef, power, p, name, self.layout.particles(dims))
@@ -255,7 +255,7 @@ class Tape:
         out = Series()
         for x in (a.value, b.value):
             for e, t in x.terms.items():
-                out.add_parts(e, [(c.expand(shape), p) for c, p in t.parts()])
+                out.add_parts(e, [(c.expand(shape), p) for c, p in t.parts()], t.origin)
         node = Node(out.prune(), axes, shape, name)
 
         def vjp(g: Series):
@@ -419,7 +419,7 @@ class Tape:
         if power == 0:
             out.add_term(exponent, array, parity)
         elif odd_product(self.layout.along(parity, summed), {}):
-            out.add_term(exponent + sum_power(power, zero_mean=True), array * math.sqrt(coef), {})
+            out.add_term(exponent + sum_power(power, zero_mean=True), array * math.sqrt(coef), {}, Origin.CLT)
         else:
             self._split_null(out, exponent, array, second, coef, power, parity, name, self.layout.particles(summed))
 
@@ -442,7 +442,7 @@ class Tape:
         if bool(resolved.any()):
             out.add_term(exponent + sum_power(power, zero_mean=False), array * resolved * coef, parity)
         if not bool(resolved.all()):
-            out.add_term(exponent + sum_power(power, zero_mean=True), array * ~resolved * math.sqrt(coef), {})
+            out.add_term(exponent + sum_power(power, zero_mean=True), array * ~resolved * math.sqrt(coef), {}, Origin.CLT)
 
     def smooth(self, fn, inputs: list[Node], degrees: list, axes: tuple, shift=0, odd: bool = False,
                name: str = "", linear: int | None = None, radial: tuple | None = None) -> Node:
@@ -502,7 +502,7 @@ class Tape:
         cov = Series()
         for i, (e, _, p) in enumerate(parts):
             for d, t in batch.terms.items():
-                cov.add_parts(e + d, [(c[i], par_mul(q, p)) for c, q in t.parts()])
+                cov.add_parts(e + d, [(c[i], par_mul(q, p)) for c, q in t.parts()], t.origin)
 
         def radial() -> Series:
             rho = series_smooth(share, [x.value], [None], even=0, all_orders=True)
