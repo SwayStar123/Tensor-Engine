@@ -58,7 +58,9 @@ def test_a_line_counts_for_the_best_bridge_that_uses_it():
 def test_every_lean_file_has_an_area():
     areas = fm.file_areas()
     unattributed = [m for m, a in areas.items() if a == "-" and m.startswith("TensorEngine.Proofs.")]
-    known = {"TensorEngine.Proofs.AttentionLimit.NetFloat", "TensorEngine.Proofs.AttentionLimit.NetGenEq"}
+    # standalone modules no area root uses (lake roots or unused helpers)
+    known = {"TensorEngine.Proofs.AttentionLimit.NetFloat", "TensorEngine.Proofs.AttentionLimit.NetGenEq",
+             "TensorEngine.Proofs.Sched3.LowerTail"}
     assert set(unattributed) <= known, unattributed
     assert areas["TensorEngine.Proofs.SchedulesNoise"] == "Schedules"
     assert areas["TensorEngine.Rules.Model"] == "RuleModel" and areas["TensorEngine.Ops.Norm"] == "Ops"
