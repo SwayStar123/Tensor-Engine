@@ -160,7 +160,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      - zero means the limit still resolves statistically. Exact now (findings 2026-10-14 "A normaliser's radial
        identity makes weighted reads of its input exact"): a weighted sum's (mix, gain) weights against a normaliser of
        its output, with every radial-VJP combination retained in `WINDOW` for fixed-output norms. Epsilon radial terms
-       are retained regardless of their diagnostic crossover. Open: growing L2's width-dependent true-sum epsilon;
+       are retained exactly at their exponent order, with per-slice leading-monomial crossovers reported only as
+       diagnostics. Open: growing L2's width-dependent true-sum epsilon;
        graph-input and Stein zeros need a symbolic dependency DAG (and Gaussian integration by parts for Stein);
        deviation and broadcast moments need copy covariance; Sinkhorn projection cancellation needs symbolic projected
        cotangents; smooth-map VJPs need polynomial-cost Taylor-mode propagation beyond degree eight;
@@ -171,18 +172,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        gates' onset from update 2, and retires `DISTINCT_STREAMS`;
      - certified null test remains open: tape conditioning can couple particle rows and the carried global parity proves
        neither row independence nor conditional sign symmetry, while a first-order Edgeworth bound is invalid at V = 8;
-     - run the frontier replicas at P >= 64, V >= 8 and two or more training steps; Muon damping that wins only beyond
-       `updates.REACH` (r = 1e6) is still dropped with a note: treat it exactly, as Adam's and norm eps now are; a TP check of Muon's rank
-       structure against `Structure.FLAT` (class D is a documented convention); `offset` with a table has no limit;
-
-     - frontier replicas: P positions add columns, so fill saturates at V = 8 already for P = 8 (findings 2026-10-14
-       'Frontier TP runs saturate the fill; replica table stale'); give the limit an explicit norm-eps rule (a
-       crossover like `updates.REACH`) instead of `smooth`'s homogeneity tolerance (findings 2026-10-14 'K3's step-0 TP
-       rows are a fixed norm eps; ...'); K3's 14 first-step Adam-eps rows are the retained-lower-order damping item;
-       export `Derivation.assumed` in `rules_data` (a schema bump, with the frozen `execution_rules.json`);
-       re-measure the DeepSeek replicas; Muon damping that wins only beyond `updates.REACH` (r = 1e6) is still dropped
-       with a note: treat it exactly, as Adam's eps now is; a TP check of Muon's rank structure against
-       `Structure.FLAT` (class D is a documented convention); `offset` with a table has no limit;
+     - run the frontier replicas at P >= 64, V >= 8 and two or more training steps after deriving a fill-to-error bound;
+       re-measure the DeepSeek replicas; treat Muon damping exactly when it wins only beyond `updates.REACH`; check
+       Muon's rank structure against `Structure.FLAT` (class D is a documented convention); `offset` with a table has
+       no limit;
      - SGD sized by the largest gradient of the run is done (`ParamResult.grad_peak`, stated `SGD_PEAK`); open: the *tail*
        (a normalised scalar-times-vector read at the first position has E[1 / |o|^2] = infinity and the RMS of the delta
        rule's output gradient over n heads grows like n^1/2) is not an engine quantity; it matters for RMS-based comparisons
@@ -726,8 +719,13 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
         $L^{-\alpha}$ residual factors. Open: lower and execute the paper's width-varying per-head ALiBi table through
         `frontend.trace(check=True)`; that lowering is not implemented.
 
-11. **Paper-reference follow-ups** (2026-10-06). `docs/papers/` (56 source-anchored paper files) was built by
-    comparing each paper with the files that cite it. Its 9b sections list where our files disagree; open items:
+11. **Paper-reference follow-ups.** The shallow-horizon and audited CompleteP/Complete(d)P 9b references use
+    checked content citations (the whole target sentence or row); 163 of the 188 `PAPER_CLAIM_RECORDS` fields have
+    evidence parsed from literal TeX excerpts in `docs/papers` (strict parser: an undefined symbol is an error), the
+    other 25 carry a reason in `UNSOURCED_PAPER_CLAIMS` and are pinned in the test: `MUON_SPECTRAL` and `POWER_LINES_ADAMW` (all fields); `TP5_TABLE3` input and bias
+    `init_std`; `COMPLETE_D_P_TRANSFORMER` `q_norm0` lr and eps; the two MSSP router multipliers;
+    `DEPTH_COHERENCE_CLAIMS` own/prop and the `COMPLETE_D_P` multiplier; `MULTIHEAD_LIMITS` in
+    `ATTENTION_LOGIT_SCALE`; both `ATTENTION_LOGIT_SCALE_HEADS`.
     3. **Gain learning rate.** Independent-cotangent first-step theory checked (findings 2026-10-07). Open:
        trained-cotangent anti-concentration and nonvanishing weighted-$\ell_1$ alignment after finitely many steps,
        the $R_{ij}=\Theta(n^{-1/2})$ initialization, and a gain-only GPU transfer sweep.  Operator-size and rank bounds

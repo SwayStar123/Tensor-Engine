@@ -3,6 +3,14 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-22 — Norm epsilon is exact; frontier fill remains diagnostic
+
+For fixed-output norms, every epsilon radial term is retained at the order given by its series exponents, independent
+of practical reach; the crossover of the leading radial and ordinary monomials is computed per slice and its minimum reported as a diagnostic.
+No theory-derived bound connects `Trace.fill` to exponent or comparison error, so frontier reports emit one fill row
+with the complete run configuration but make no validity verdict from it. The P=64 K3/Adam attempt exceeded 40 CPU
+minutes; P=32 completed with fill 1.0, but neither run established a result and no frontier result was preserved.
+
 ## 2026-10-22 — Smooth-map VJPs explicitly reject windows requiring degree above eight
 
 The general pullback still enumerates Taylor combinations and is therefore supported only through degree eight. It
