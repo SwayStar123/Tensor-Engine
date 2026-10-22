@@ -43,9 +43,10 @@ class Linear(Primitive):
     def output_layout(self, op):
         x = op.inputs[0]
         layout = x.physical_layout
-        if ("kernel" not in op.attrs and layout is not None and len(layout) == 2 + len(x.dims)
-                and layout[0] == "batch" and isinstance(layout[1], Mono) and layout[2:] == x.dims):
-            return (*layout[:2], *op.output.dims)
+        if "kernel" not in op.attrs and layout is not None and len(layout) >= len(x.dims):
+            feature_start = len(layout) - len(x.dims)
+            if layout[feature_start:] == x.dims:
+                return (*layout[:feature_start], *op.output.dims)
         return None
 
     def stated(self, op, assumptions=None):
@@ -311,7 +312,8 @@ def _product(op, model, x, layer: int, name: str):
     p = op.param
     transpose = bool(op.attrs.get("transpose"))
     out_dims, in_dims = (p.in_dims, p.out_dims) if transpose else (p.out_dims, p.in_dims)
-    axes = model.act_axes(op.output.dims)
+    model.validate_axes(x, op, name)
+    axes = model.act_axes(op.output)
     w = model.param(op, layer)
     if model.is_grown(w):
         return model.grown(w, x, transpose, op.output.dims, axes, name, op.attrs.get("batched"))

@@ -152,7 +152,7 @@ class SpatialPool(Reshape):
                     f"{name}: {kind} TP series requires a unique leading winner in every pooling window"
                 )
 
-        return model.smooth(pool, op, xs[0], model.act_axes(op.output.dims), name)
+        return model.smooth(pool, op, xs[0], model.act_axes(op.output), name)
 
     def limit_fluctuation(self, op, model, layer, exponent, coef):
         raise NotImplementedError(

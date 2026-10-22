@@ -590,9 +590,6 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        growing-count scaling rules outside feature reductions,
        exact tied-leading max-pool TP expansions, position-mean, spatial-pool and spatial-transform covariance-aware
        TP fluctuation transforms/moment/first-step statistics;
-       TP position_mean with keepdim=False
-       and fixed linear maps with noncanonical output rank reject pending physical-layout tracking;
-       fixed TP linear-map axis-order validation remains open;
        unfold moment, first-step and TP covariance statistics remain unavailable;
        transposed convolution rejects: needs rule-model encoding plus differential witnesses for the effective input
        and output tap-count fans (attrs); depends on PR #15/#16 (formal/TensorEngine/Rules/, rule language), do after

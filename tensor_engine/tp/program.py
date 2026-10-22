@@ -47,7 +47,7 @@ from ..param_geometry import param_geometry
 from .. import torch_ops as ops
 from ..calculus import Transform, with_settings
 from ..exponents import Envelope
-from ..graph import Graph, Op, Tensor
+from ..graph import Dim, Graph, Op, Tensor
 from ..primitives import of
 from ..primitives.base import weight_std
 from ..torch_model import Shape
@@ -384,7 +384,10 @@ class LimitModel:
                     raise ValueError(f"input {t.name!r} is {t.encoding}: pass it as inputs={{{t.name!r}: tensor}}")
                 x = build(tokens, self.layout.base[t.dims[0].name])
             x = x.to(self.dtype)
-            values[(t.name, 0)] = Node(Series.of(x), ("B", "P") + t.dims, tuple(x.shape), t.name)
+            axes = self.act_axes(t)
+            if len(axes) != x.ndim:
+                raise ValueError(f"input {t.name!r}: TP physical rank {x.ndim} does not match axes {axes}")
+            values[(t.name, 0)] = Node(Series.of(x), axes, tuple(x.shape), t.name)
         done = set()
         self._fluct_step = step
         for op in self.graph.ops:
@@ -433,8 +436,34 @@ class LimitModel:
     def is_grown(w) -> bool:
         return isinstance(w, (GrownMatrix, GroupedMatrix))
 
-    def act_axes(self, dims) -> tuple:
+    def act_axes(self, tensor_or_dims) -> tuple:
+        """Tape axes in the tensor's verified physical order, or the canonical order for bare feature dims."""
+        if isinstance(tensor_or_dims, Tensor):
+            layout = tensor_or_dims.physical_layout
+            if layout is not None:
+                canonical = (len(layout) == 2 + len(tensor_or_dims.dims) and layout[0] == "batch"
+                             and layout[2:] == tensor_or_dims.dims)
+                if canonical:
+                    return ("B", "P", *tensor_or_dims.dims)
+                return tuple("B" if axis == "batch" else axis if isinstance(axis, Dim) else ("P", index)
+                             for index, axis in enumerate(layout))
+            dims = tensor_or_dims.dims
+        else:
+            dims = tensor_or_dims
         return ("B", "P") + tuple(dims)
+
+    def validate_axes(self, node: Node, op: Op, name: str) -> None:
+        tensor = op.inputs[0]
+        expected = self.act_axes(tensor)
+        if node.axes != expected:
+            parameter = "" if op.param is None else f" (parameter {op.param.name!r})"
+            raise ValueError(f"{op.kind} {name}{parameter}: TP axis order for input {tensor.name!r} is "
+                             f"{node.axes}, expected {expected}")
+
+    def linear_map(self, op: Op, x: Node, fn, name: str, sums: tuple = ()) -> Node:
+        """Apply a fixed map after checking its traced input and carrying its traced output layout."""
+        self.validate_axes(x, op, name)
+        return self.tape.linear_map(x, fn, self.act_axes(op.output), name, sums=sums)
 
     def fn(self, op: Op):
         """The op's computation on arrays, as the executor runs it (`Primitive.run`), at factor 1:
@@ -507,9 +536,11 @@ class LimitModel:
         (`GroupedMatrix`) applies each member to the shared input or, ``batched``, to its own slice of it."""
         if isinstance(w, GroupedMatrix):
             return self._grown_stack(w, x, axes, name, bool(batched))
-        m = math.prod(x.shape[:2])
+        prefix_rank = len(axes) - len(out_dims)
+        prefix_shape = x.shape[:prefix_rank]
+        m = math.prod(prefix_shape)
         cols = x.value.map(lambda c: c.reshape(m, -1).T)
-        out_shape = tuple(x.shape[:2]) + tuple(self.layout.vsize(d) for d in out_dims)
+        out_shape = tuple(prefix_shape) + tuple(self.layout.vsize(d) for d in out_dims)
         value = w.act(cols, transpose).map(lambda c: c.T.reshape(out_shape))
         node = Node(value, axes, out_shape, name)
         x_lead = cols.leading()

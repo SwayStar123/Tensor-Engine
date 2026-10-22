@@ -80,7 +80,7 @@ class FeatureReduce(Primitive):
         raise NotImplementedError(f"{op.output.name}: feature reduction requires coordinate covariance statistics")
 
     def limit(self, op, model, xs, layer, name):
-        return model.tape.linear_map(xs[0], model.fn(op), model.act_axes(op.output.dims), name)
+        return model.tape.linear_map(xs[0], model.fn(op), model.act_axes(op.output), name)
 
     def limit_fluctuation(self, op, model, layer, exponent, coef):
         return exponent + model.factor(op).exp, coef * abs(model.factor(op).coef)

@@ -56,6 +56,7 @@ def assert_converges(cmp, names=None):
 def test_position_mean_downstream_growing_matrix_forward_backward(keepdim):
     from tensor_engine import Graph
     from tensor_engine.tp.program import LimitModel
+    from tensor_engine.tp.series import Series
 
     g = Graph()
     width = g.dim("width", width=1)
@@ -68,27 +69,47 @@ def test_position_mean_downstream_growing_matrix_forward_backward(keepdim):
                        {"in": 4, "width": 4, "out": 3}, virtual=4, sample=16, seed=0)
     tokens = torch.zeros(2, 3, dtype=torch.long)
     inputs = {"x": torch.randn(2, 3, 4, generator=torch.Generator().manual_seed(0))}
-    if not keepdim:
-        with pytest.raises(NotImplementedError, match="mean.*keepdim=False"):
-            model.forward(tokens, inputs=inputs)
-        return
     values = model.forward(tokens, inputs=inputs)
     mean = values[("mean", 0)]
-    assert mean.axes == ("B", "P", width)
-    assert mean.shape == (2, 1, 16)
+    expected_axes = ("B", "P", width) if keepdim else ("B", width)
+    expected_shape = (2, 1, 16) if keepdim else (2, 16)
+    assert mean.axes == expected_axes
+    assert mean.shape == expected_shape
     source = values[("W_in", 0)]
     assert mean.value.terms.keys() == source.value.terms.keys()
     for exponent, term in source.value.terms.items():
-        torch.testing.assert_close(mean.value.coef(exponent), term.coef.mean(1, keepdim=True))
-    model.backward(tokens)
-    for name in ("mean", "W_hidden", "W_in"):
+        torch.testing.assert_close(mean.value.coef(exponent), term.coef.mean(1, keepdim=keepdim))
+    seed = torch.randn(mean.shape, generator=torch.Generator().manual_seed(1), dtype=torch.float64)
+    model.tape.backward([(mean, Series.of(seed))])
+    for name in ("mean", "W_in"):
         node = values[(name, 0)]
         assert node.grad is not None
         assert all(term.coef.shape == node.shape for term in node.grad.terms.values())
         assert any(term.coef.abs().sum() > 0 for term in node.grad.terms.values())
     assert source.grad.terms.keys() == mean.grad.terms.keys()
     for exponent, term in mean.grad.terms.items():
-        torch.testing.assert_close(source.grad.coef(exponent), term.coef.expand(source.shape) / source.shape[1])
+        expanded = term.coef if keepdim else term.coef.unsqueeze(1)
+        torch.testing.assert_close(source.grad.coef(exponent), expanded.expand(source.shape) / source.shape[1])
+
+
+def test_position_mean_removed_axis_limit_matches_finite_width():
+    from tensor_engine import Graph
+    from tensor_engine.exponents import Mono
+
+    g = Graph()
+    input_dim = g.dim("in")
+    source = g.input("x", input_dim, encoding="dense")
+    source.layout = (Mono(), "batch", Mono(), input_dim)
+    width = g.dim("width", width=1)
+    h = g.linear(source, width, "W_in")
+    averaged = g.position_mean(h, "mean", axes=(0, 2), keepdim=False)
+    activated = g.act(averaged, "relu", "relu")
+    g.loss(g.linear(activated, g.dim("out"), "W_out"))
+    tokens = torch.zeros(2, 1, dtype=torch.long)
+    targets = torch.zeros(2, 1, dtype=torch.long)
+    inputs = {"x": torch.randn(5, 2, 7, 4, generator=torch.Generator().manual_seed(0))}
+    cmp = limit_vs_finite(g, SGD, {"in": 4, "width": 16, "out": 3}, tokens, targets, 0, inputs=inputs)
+    assert_matches(cmp, 32, names={"mean", "relu", "W_out"}, at_least=3)
 
 
 def test_zero_limit_has_exact_values_and_backward_runs():
@@ -154,8 +175,29 @@ def test_bias_shared_storage_slices_match_run_and_limit_with_gradients(width):
                                torch.cat([torch.full((width,), i + 1, dtype=torch.float64) for i in range(3)]))
 
 
-@pytest.mark.parametrize("operation", ["mean", "pool_layout"])
-def test_mean_pool_linear_map_rejects_incorrect_axis_count(operation):
+def test_fixed_linear_map_rejects_mismatched_axis_order():
+    from tensor_engine import Graph, derive_for, parameterize
+    from tensor_engine.primitives import of
+    from tensor_engine.tp.program import LimitModel
+    from tensor_engine.tp.series import Series
+    from tensor_engine.tp.tape import Node
+
+    graph = Graph()
+    source = graph.input("x", graph.dim("in"), encoding="dense")
+    source.layout = ("batch", source.dims[0], graph.seq)
+    output = graph.linear(source, graph.dim("out"), "W")
+    graph.loss(output)
+    op = output.producer
+    derivation = derive_for(graph, SGD)
+    model = LimitModel(graph, derivation, parameterize(derivation, SGD), SGD,
+                       {"in": 3, "out": 2}, virtual=2, sample=8)
+    value = torch.randn(2, 4, 3, dtype=torch.float64)
+    node = Node(Series.of(value), ("B", "P", source.dims[0]), value.shape, "x")
+    with pytest.raises(ValueError, match=r"linear W@0 \(parameter 'W'\).*axis order.*input 'x'"):
+        of(op).limit(op, model, [node], 0, "W@0")
+
+
+def test_pool_linear_map_rejects_incorrect_axis_count():
     from tensor_engine import Graph
     from tensor_engine.tp.series import Series
     from tensor_engine.tp.tape import Layout, Node, Tape
@@ -163,9 +205,8 @@ def test_mean_pool_linear_map_rejects_incorrect_axis_count(operation):
     tape = Tape(Layout(Graph(), {}, 4), torch.float64)
     x = torch.randn(2, 4, 3, dtype=torch.float64)
     node = Node(Series.of(x), ("B", "P", "F"), tuple(x.shape), "x")
-    fn = (lambda x: x.mean(1)) if operation == "mean" else (lambda x: x.reshape(2, 3, 2, 2))
-    with pytest.raises(NotImplementedError, match=rf"{operation}.*physical rank"):
-        tape.linear_map(node, fn, node.axes, operation)
+    with pytest.raises(ValueError, match=r"pool_layout.*physical rank"):
+        tape.linear_map(node, lambda value: value.reshape(2, 3, 2, 2), node.axes, "pool_layout")
 
 
 def test_sink_softmax_limit():
@@ -607,7 +648,7 @@ def test_spatial_transform_tp_physical_layout_matches_torch(transform):
     node = Node(value, ("B", "P", feature), tuple(leading.shape), "x")
     tape = Tape(Layout(graph, {"feature": 2}, 1), torch.float64)
     model = SimpleNamespace(
-        act_axes=lambda dims: ("B", "P") + tuple(dims),
+        act_axes=lambda tensor: ("B", "P") + tuple(tensor.dims),
         ctx=None,
         smooth=lambda fn, op, source, axes, name: tape.smooth(fn, [source], [1], axes, name=name),
     )
@@ -662,7 +703,7 @@ def test_spatial_max_pool_tp_rejects_tied_leading_winner(kind):
     node = Node(value, ("B", "P", feature), tuple(leading.shape), "x")
     tape = Tape(Layout(graph, {"feature": 1}, 1), torch.float64)
     model = SimpleNamespace(
-        act_axes=lambda dims: ("B", "P") + tuple(dims),
+        act_axes=lambda tensor: ("B", "P") + tuple(tensor.dims),
         ctx=None,
         smooth=lambda fn, op, source, axes, name: tape.smooth(
             fn, [source], [1], axes, name=name),
@@ -756,7 +797,7 @@ def test_spatial_max_pool_tp_unique_winner_forward_and_backward_oracle(kind):
     node = Node(value, ("B", "P", feature), tuple(leading.shape), "x")
     tape = Tape(Layout(graph, {"feature": 1}, 1), torch.float64)
     model = SimpleNamespace(
-        act_axes=lambda dims: ("B", "P") + tuple(dims),
+        act_axes=lambda tensor: ("B", "P") + tuple(tensor.dims),
         ctx=None,
         smooth=lambda fn, op, source, axes, name: tape.smooth(
             fn, [source], [1], axes, name=name),
