@@ -3,6 +3,18 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-22 — Smooth-map VJPs explicitly reject windows requiring degree above eight
+
+The general pullback still enumerates Taylor combinations and is therefore supported only through degree eight. It
+rejects finer exponent spacing before derivative work; polynomial-cost Taylor-mode propagation remains open. This
+supersedes today's earlier completeness claim.
+
+## 2026-10-22 — Smooth-map VJPs retain every order in the backward window
+
+The TP limit expands smooth-map pullbacks through the Taylor degree implied by the exact rational spacing of their
+input series and the half-order backward window. There is no fixed degree ceiling; the normaliser radial identity is a
+closed-form path for its weighted-read moment, not a limit on the general pullback.
+
 ## 2026-10-16 — mHC Sinkhorn reads are unknown under the copy-deviation rules
 
 With the mixing contracting the streams' deviation, the mixing-logit gate and bias carry no depth exponent, so the

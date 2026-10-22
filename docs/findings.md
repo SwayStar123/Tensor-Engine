@@ -4,6 +4,8 @@ Results the engine and its validation produced beyond reproducing published rule
 index of the dated entries. **The full entries are in [`findings_log.md`](findings_log.md)**, newest first and kept
 verbatim. When code, docs or todo items cite "findings <date> '<title>'", that title is listed in the index below.
 
+- [Smooth-map VJPs explicitly reject windows requiring degree above eight](findings_log.md#2026-10-22--smooth-map-vjps-explicitly-reject-windows-requiring-degree-above-eight)
+- [Smooth-map VJPs retain every order in the backward window (superseded)](findings_log.md#2026-10-22--smooth-map-vjps-retain-every-order-in-the-backward-window)
 - [Moment-candidate boundaries and transform-declared laws remain undetermined](findings_log.md#2026-10-15--moment-candidate-boundaries-and-transform-declared-laws-remain-undetermined)
 - [Constant decay horizon is conditionally final-loss optimal only at spectral matching](findings_log.md#2026-10-15--constant-decay-horizon-is-conditionally-final-loss-optimal-only-at-spectral-matching)
 - [Fixed-filter response remains a stated law](findings_log.md#2026-10-15--fixed-filter-response-remains-a-stated-law)
@@ -195,9 +197,10 @@ Padding and nearest interpolation change coordinate provenance: they are spatial
 reshapes. Their fixed coordinate maps have exact Tensor Programs semantics; moment, first-step and TP fluctuation
 rules remain open and reject explicitly.
 
-For fixed-output norms, the TP limit expands every radial-VJP combination retained in `WINDOW` and always carries the
-epsilon term; crossovers beyond `updates.REACH` are diagnostic only. Growing-dimension L2 and other zero means parity
-cannot prove remain on the executed or null-tested paths.
+The TP limit expands smooth-map VJPs through Taylor degree eight and explicitly rejects a requested window requiring
+more. For fixed-output norms, its radial path always carries the epsilon term; crossovers beyond `updates.REACH` are
+diagnostic only. Growing-dimension L2 and other zero means parity cannot prove remain on the executed or null-tested
+paths.
 
 Expert granularity changes routed input initialization by g^-1/2 and routed output
 initialization by g^1/2, where g is expert granularity; RoPE changes no exponent. Corrected replicas' derived rows are
