@@ -9,7 +9,19 @@ for variant in small medium; do    # one submission calibrates the pilot's and M
     "${release_python[@]}" -m experiments.release.sweep --variant "$variant" --stage W --phase bench
 done
 "${release_python[@]}" -m experiments.release.sweep --variant small --stage smoke --phase requeue
-mapfile -t lists < <(find "$RELEASE_ROOT/configs/small" "$RELEASE_ROOT/configs/medium" -maxdepth 1     -name 'W-bench-n*.list' -print | sort)
+# one list per node count over both variants; shapes shared by the variants have the same run name (the config's
+# basename) and are listed once, so no run directory is trained twice
+bench_dir=$RELEASE_ROOT/configs/stage1b
+mkdir -p "$bench_dir"
+rm -f "$bench_dir"/W-bench-n*.list
+for generated in $(find "$RELEASE_ROOT/configs/small" "$RELEASE_ROOT/configs/medium" -maxdepth 1         -name 'W-bench-n*.list' -print | sort); do
+    cat "$generated" >>"$bench_dir/$(basename "$generated")"
+done
+for list in "$bench_dir"/W-bench-n*.list; do
+    awk -F/ 'NF && !seen[$NF]++' "$list" >"$list.unique"
+    mv "$list.unique" "$list"
+done
+mapfile -t lists < <(find "$bench_dir" -maxdepth 1 -name 'W-bench-n*.list' -print | sort)
 [[ ${#lists[@]} -gt 0 ]] || { echo "bench sweep wrote no node-count lists" >&2; exit 1; }
 requeue_list=$RELEASE_ROOT/configs/small/smoke-requeue-n2.list
 [[ -f $requeue_list ]] || { echo "requeue sweep did not write $requeue_list" >&2; exit 1; }
