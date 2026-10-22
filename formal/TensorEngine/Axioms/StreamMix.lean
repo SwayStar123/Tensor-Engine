@@ -30,5 +30,8 @@ namespace TensorEngine
 #print axioms sinkhorn_normalization_derivative_lower_witness
 #print axioms sinkhorn_normalization_vjp_lower
 #print axioms sinkhorn_normalization_vjp_lower_witness
+#print axioms iterate_lower_bound
+#print axioms sinkhorn_composed_vjp_lower
+#print axioms sinkhorn_composed_vjp_kernel
 
 end TensorEngine

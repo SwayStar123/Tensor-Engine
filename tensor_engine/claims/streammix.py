@@ -375,6 +375,9 @@ EXTRA_THEOREMS: tuple[str, ...] = (
     "sinkhorn_normalization_derivative_lower_witness",
     "sinkhorn_normalization_vjp_lower",
     "sinkhorn_normalization_vjp_lower_witness",
+    "iterate_lower_bound",
+    "sinkhorn_composed_vjp_lower",
+    "sinkhorn_composed_vjp_kernel",
 )
 
 # ----- attainment of the terms the primitives' rules return (`positivity.ATTAINS`, merged by `claims/__init__.py`) ----

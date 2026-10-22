@@ -315,6 +315,61 @@ theorem sinkhorn_normalization_vjp_lower_witness :
   dsimp
   norm_num [Fin.sum_univ_two]
 
+/-- Lower bounds multiply through a finite composition.  Applied to squared
+    Euclidean norms, `c` is the square of one normalization's singular-value
+    lower bound. -/
+theorem iterate_lower_bound (a : ℕ → ℝ) (c : ℝ) (T : ℕ)
+    (hc : 0 ≤ c) (ha : ∀ t, c * a t ≤ a (t + 1)) :
+    c ^ T * a 0 ≤ a T := by
+  induction T with
+  | zero => simp
+  | succ T ih =>
+      calc
+        c ^ (T + 1) * a 0 = c * (c ^ T * a 0) := by ring
+        _ ≤ c * a T := mul_le_mul_of_nonneg_left ih hc
+        _ ≤ a (T + 1) := ha T
+
+/-- The off-kernel cotangent surviving the initial row softmax keeps a fixed
+    fraction of its squared norm through every positive-defect normalization.
+    `v 0` is the row-centred cotangent after the softmax; `v T` is the VJP after
+    `T` executed row/column steps.  Thus the composite factor is the explicit
+    `(ymin * delta)^T`. -/
+theorem sinkhorn_composed_vjp_lower {n : ℕ} (T : ℕ)
+    (y : ℕ → Fin n → ℝ) (v : ℕ → Fin n → ℝ) (ymin δ : ℝ)
+    (hymin : 0 ≤ ymin) (hδ : 0 ≤ δ)
+    (hy0 : ∀ t i, 0 ≤ y t i) (hy : ∀ t i, ymin ≤ y t i)
+    (hsum : ∀ t, ∑ i, y t i ≤ 1 - δ)
+    (hv : ∀ t i, v (t + 1) i = y t i * (v t i - ∑ k, y t k * v t k)) :
+    (ymin * δ) ^ (2 * T) * ∑ i, v 0 i ^ 2 ≤ ∑ i, v T i ^ 2 := by
+  have hstep : ∀ t, (ymin * δ) ^ 2 * ∑ i, v t i ^ 2 ≤ ∑ i, v (t + 1) i ^ 2 := by
+    intro t
+    rw [show (∑ i, v (t + 1) i ^ 2) =
+        ∑ i, (y t i * (v t i - ∑ k, y t k * v t k)) ^ 2 by
+      apply Finset.sum_congr rfl
+      intro i _
+      rw [hv t i]]
+    exact sinkhorn_normalization_vjp_lower (y t) (v t) ymin δ hymin hδ
+      (hy0 t) (hy t) (hsum t)
+  rw [show (ymin * δ) ^ (2 * T) = ((ymin * δ) ^ 2) ^ T by rw [← pow_mul]]
+  exact iterate_lower_bound (fun t => ∑ i, v t i ^ 2) ((ymin * δ) ^ 2) T
+    (sq_nonneg _) hstep
+
+/-- A positive composite lower factor makes the composed normalization
+    injective: its exact kernel is zero in the post-softmax coordinates. -/
+theorem sinkhorn_composed_vjp_kernel {n : ℕ} (T : ℕ)
+    (v : ℕ → Fin n → ℝ) (c : ℝ)
+    (hc : 0 < c) (hlower : c ^ (2 * T) * ∑ i, v 0 i ^ 2 ≤ ∑ i, v T i ^ 2)
+    (hzero : ∀ i, v T i = 0) : ∀ i, v 0 i = 0 := by
+  have hout : ∑ i, v T i ^ 2 = 0 := by simp [hzero]
+  have hfactor : 0 < c ^ (2 * T) := pow_pos hc _
+  have hnorm : ∑ i, v 0 i ^ 2 = 0 := by
+    rw [hout] at hlower
+    have hn : 0 ≤ ∑ i, v 0 i ^ 2 := Finset.sum_nonneg fun i _ => sq_nonneg (v 0 i)
+    nlinarith
+  intro i
+  exact sq_eq_zero_iff.mp (Finset.sum_eq_zero_iff_of_nonneg (fun j _ => sq_nonneg (v 0 j)) |>.mp hnorm i
+    (Finset.mem_univ i))
+
 /-! ### sinkhorn_executed -/
 
 section Executed
