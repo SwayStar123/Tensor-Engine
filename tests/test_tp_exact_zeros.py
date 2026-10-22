@@ -8,8 +8,9 @@ from tensor_engine import ADAM, SGD, Graph, derive_for, parameterize
 from tensor_engine.primitives import of
 from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.primitives.norm import radial_share
+from tensor_engine.provenance import source
 from tensor_engine.tp.program import LimitModel
-from tensor_engine.tp.series import Series, Term
+from tensor_engine.tp.series import Origin, Series, Term
 from tensor_engine.tp.series import WINDOW
 from tensor_engine.tp.tape import Layout, Node, Pull, Tape, _diagnose_radial, _leading_crossover
 from tensor_engine.tp.updates import REACH
@@ -96,27 +97,99 @@ def _product(*series):
     return out
 
 
-def test_a_shifted_multi_input_linear_vjp_keeps_every_retained_polynomial_order():
-    """The general VJP of r^-1/3 x z^6, homogeneous in both inputs and linear in x, retains Taylor degrees through
-    six in z and combines them with every retained cotangent order."""
+@pytest.mark.parametrize("exponent", [6, 10])
+def test_a_shifted_multi_input_linear_vjp_keeps_every_retained_polynomial_order(exponent):
+    """A multi-input polynomial VJP retains coefficients and metadata on the enumerated (6) and the directional-JVP
+    (10) path."""
     graph = Graph()
     d = graph.dim("d")
     tape = Tape(Layout(graph, {"d": 3}, 1))
     shape, axes = (2, 3), ("B", d)
-    x = Node(_orders(shape, 20, (Fraction(1, 3), Fraction(1, 6))), axes, shape, "x")
-    z = Node(_orders(shape, 30, (0, Fraction(-1, 12))), axes, shape, "z")
+    x_value = _orders(shape, 20, (Fraction(1, 3), Fraction(1, 6)))
+    z_value = _orders(shape, 30, (0, Fraction(-1, 12)))
+    x_value.terms[Fraction(1, 6)].origin = Origin.CLT
+    x_value.terms[Fraction(1, 6)].parity = source("X")
+    z_value.terms[Fraction(-1, 12)].origin = Origin.CLT
+    z_value.terms[Fraction(-1, 12)].parity = source("Z")
+    x = Node(x_value, axes, shape, "x")
+    z = Node(z_value, axes, shape, "z")
     g = _orders(shape, 40, (0, Fraction(-1, 6)))
-    out = tape.smooth(lambda a, b: a * b ** 6, [x, z], [1, 6], axes, shift=Fraction(-1, 3), linear=0)
+    out = tape.smooth(lambda a, b: a * b ** exponent, [x, z], [1, exponent], axes,
+                      shift=Fraction(-1, 3), linear=0, name="polynomial")
     tape.backward([(out, g)])
     gx, gz = x.grad, z.grad
-    expected_x = _product(*([z.value] * 6), g)
-    expected_z = {e: 6 * c for e, c in _product(x.value, *([z.value] * 5), g).items()}
+    expected_x = _product(*([z.value] * exponent), g)
+    expected_z = {e: exponent * c for e, c in _product(x.value, *([z.value] * (exponent - 1)), g).items()}
     for actual, expected in ((gx, expected_x), (gz, expected_z)):
         top = max(expected) - Fraction(1, 3)
-        expected = {e - Fraction(1, 3): c for e, c in expected.items() if e - Fraction(1, 3) >= top - Fraction(1, 2)}
+        expected = {e - Fraction(1, 3): c for e, c in expected.items() if e - Fraction(1, 3) >= top - WINDOW}
         assert actual.terms.keys() == expected.keys()
         for e, coefficient in expected.items():
             torch.testing.assert_close(actual.terms[e].coef, coefficient, rtol=1e-10, atol=1e-12)
+    assert gx.terms[Fraction(-5, 6)].origin is Origin.CLT
+    assert gx.terms[Fraction(-5, 6)].parity == {"Z": 0, "Z~": 0}
+
+
+def test_the_directional_jvp_path_matches_the_enumerated_path(monkeypatch):
+    """Coefficients, parity and origin agree between the two regimes on a two-input map with mixed roles."""
+    from tensor_engine.tp import series
+    from tensor_engine.tp.series import smooth
+
+    def inputs():
+        x = Series({Fraction(0): Term(torch.tensor(0.3, dtype=torch.float64), source("A")),
+                    Fraction(-1, 4): Term(torch.tensor(0.5, dtype=torch.float64), source("X")),
+                    Fraction(-1, 2): Term(torch.tensor(0.2, dtype=torch.float64), source("Y"))})
+        z = Series({Fraction(0): Term(torch.tensor(0.4, dtype=torch.float64), source("B")),
+                    Fraction(-3, 4): Term(torch.tensor(-0.6, dtype=torch.float64), source("Z"))})
+        x.terms[Fraction(-1, 4)].origin = Origin.CLT
+        z.terms[Fraction(-3, 4)].origin = Origin.CLT
+        return [x, z]
+
+    def generic(a, b):
+        return torch.tanh(a) * torch.exp(b) + a * b
+
+    def linear_in_first(a, b):
+        return a * torch.exp(b)
+
+    cases = ((generic, ["odd", "even"], [None, None]), (generic, [None, None], [1, 2]),
+             (linear_in_first, ["linear", None], [None, None]))
+    for fn, roles, degrees in cases:
+        enumerated = smooth(fn, inputs(), degrees, all_orders=True, roles=roles)
+        monkeypatch.setattr(series, "ENUMERATED_DEGREE", 1)
+        directional = smooth(fn, inputs(), degrees, all_orders=True, roles=roles)
+        monkeypatch.undo()
+        assert directional.terms.keys() == enumerated.terms.keys()
+        assert len(enumerated.terms) > 3
+        for e, term in enumerated.terms.items():
+            torch.testing.assert_close(directional.terms[e].coef, term.coef, rtol=1e-10, atol=1e-13)
+            assert directional.terms[e].parity == term.parity
+            assert directional.terms[e].origin is term.origin
+
+
+def test_a_fine_gap_sigmoid_names_the_exact_degree_limit():
+    """A fine grid rejects explicitly rather than using aliased interpolation or a hidden fallback."""
+    from tensor_engine.tp.series import smooth
+
+    base = torch.tensor(0.3, dtype=torch.float64)
+    tangent = torch.tensor(0.2, dtype=torch.float64)
+    x = Series({Fraction(0): Term(base, {}), Fraction(-1, 50): Term(tangent, {})})
+    with pytest.raises(NotImplementedError, match=(
+            r"exact Taylor degree 50 for window 1 and gap 1/50 exceeds the directional-JVP budget degree 12 "
+            r"with 1 corrections \(cost is exponential in the degree\)")):
+        smooth(torch.sigmoid, [x], [None], all_orders=True)
+
+
+@pytest.mark.slow
+def test_a_rational_map_has_exact_geometric_series_coefficients():
+    from tensor_engine.tp.series import smooth
+
+    base = torch.tensor(0.0, dtype=torch.float64)
+    tangent = torch.tensor(1.0, dtype=torch.float64)
+    x = Series({Fraction(0): Term(base, {}), Fraction(-1, 12): Term(tangent, {})})
+    result = smooth(lambda value: 1 / (1 - 0.9 * value), [x], [None], all_orders=True)
+    for degree in range(13):
+        expected = torch.tensor(0.9 ** degree, dtype=torch.float64)
+        torch.testing.assert_close(result.coef(-Fraction(degree, 12)), expected, rtol=1e-12, atol=1e-14)
 
 
 def _mhc(eps: float):
