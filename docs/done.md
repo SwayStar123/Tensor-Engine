@@ -1,4 +1,8 @@
 # Done
+- **P0.3 executed smooth-shift hypotheses (2026-10-22).** `shift_activation_lipschitz` records that the executed tanh,
+  sigmoid, SiLU, and exact GELU satisfy the derivative and Lipschitz hypotheses of the pointwise Taylor lemmas. The
+  Gaussian expectation inequalities and their non-vacuity remain open.
+
 - **P0.5 mHC executed Sinkhorn bounds (2026-10-15, PR #22).** The engine carries simultaneous-axis Sinkhorn copy
   symmetry, derives and exports its inverse-composed-depth epsilon, and uses either that exponent or the
   width-constant positive-epsilon exponent in fixed-size copy propagation while rejecting conflicting consumers. Lean
