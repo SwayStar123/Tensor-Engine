@@ -1,7 +1,7 @@
 # Done
-- **P0.11 post-filter transfer validation (2026-10-22).** A filter/map/decay recursion using the executed finite-width
-  map predicts the finite-horizon ratios. A 299-block tolerance calibration freezes the detector; 30 held-out null
-  blocks, old-rule controls, and three transfer blocks through 16x tokens exercise it. The duration gap remains open.
+- **P0.11 post-filter transfer validation (partial, 2026-10-22).** Added a configured filter/map/decay recursion,
+  same-condition repeatability calibration, and executable three-block measurements for batch transfer and duration
+  through 16x tokens. The cross-condition residual detector and transfer verdict remain open.
 
 - **P0.5 mHC executed Sinkhorn bounds (2026-10-15, PR #22).** The engine carries simultaneous-axis Sinkhorn copy
   symmetry, derives and exports its inverse-composed-depth epsilon, and uses either that exponent or the

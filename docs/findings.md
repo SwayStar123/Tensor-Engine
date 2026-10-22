@@ -4,6 +4,7 @@ Results the engine and its validation produced beyond reproducing published rule
 index of the dated entries. **The full entries are in [`findings_log.md`](findings_log.md)**, newest first and kept
 verbatim. When code, docs or todo items cite "findings <date> '<title>'", that title is listed in the index below.
 
+- [Post-filter transfer residuals remain descriptive](findings_log.md#2026-10-22--post-filter-transfer-residuals-remain-descriptive)
 - [Post-filter transfer passes a finite-sample residual detector](findings_log.md#2026-10-22--post-filter-transfer-passes-a-finite-sample-residual-detector)
 - [Post-filter batch discrepancy is the predicted finite-horizon transient](findings_log.md#2026-10-22--post-filter-batch-discrepancy-is-the-predicted-finite-horizon-transient)
 - [Moment-candidate boundaries and transform-declared laws remain undetermined](findings_log.md#2026-10-15--moment-candidate-boundaries-and-transform-declared-laws-remain-undetermined)
@@ -442,10 +443,10 @@ before they are relied on.
   `mix` / `copy_backward` combination semantics remain open.
 
 **Likely, not established** (single seed and/or pre-fix):
-- **Post-filter-normalised fixed-β transfer matches the tested width-16 pure-noise batch case.** A finite-sample
-  residual detector accepts the executed-map predictions across three 12-pair blocks and rejects old-rule controls.
-  Duration measurements through 16x tokens also pass that conservative detector, but their systematic shortfall
-  remains unexplained after the finite-width map correction (findings 2026-10-22).
+- **Post-filter-normalised fixed-β transfer remains unsettled in the tested width-16 pure-noise fixture.** Three
+  12-pair blocks put batch 4→16 measurements close to the configured finite-horizon recursion, while duration
+  measurements through 16x tokens show a systematic shortfall. These are descriptive: the available base/base
+  calibration is not exchangeable with cross-condition residuals (findings 2026-10-22).
 - (α ⅔, level 2), chosen at d_model 128, also beats tuned cosine at d_model 512 / 8 blocks (2k-4k, 3 seeds; 8k, one
   seed): one configuration, not a default yet;
 - the LoRA lr-free fix B lr x8 with level x2 (gap +0.242 → +0.031 at width 256); its width dependence;

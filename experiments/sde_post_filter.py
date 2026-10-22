@@ -1,4 +1,4 @@
-"""Calibrate and exercise the post-filter SDE transfer detector."""
+"""Calibrate same-condition repeatability and measure post-filter SDE transfer."""
 from __future__ import annotations
 
 import argparse
@@ -39,14 +39,14 @@ FIXED_SCALE = TrainingScale(
 CALIBRATION_BLOCKS = 299
 CALIBRATION_SEED = 10_000
 CALIBRATION_STRIDE = 24
-CALIBRATION_MARGIN = 0.093
+SAME_CONDITION_MARGIN = 0.093
 VALIDATION_STARTS = (0, 1_000, 2_000)
 HELD_OUT_NULL_STARTS = tuple(range(30_000, 30_720, 24))
+TRANSFER_CONDITIONS = ((16, BASE_TOKENS), (BASE_BATCH, 4 * BASE_TOKENS), (BASE_BATCH, 16 * BASE_TOKENS))
 
 
 @dataclass(frozen=True)
 class ExecutedCondition:
-    rule_name: str
     weight: torch.Tensor
     group: dict
     optimizer: EngineOptimizer
@@ -57,28 +57,39 @@ def _condition(batch: int, tokens: int, old_beta_rule: bool = False) -> Executed
         raise ValueError(f"tokens {tokens} must be divisible by batch {batch}")
     rules = parameterize(DERIVATION, MUON, training=FIXED_SCALE)
     shape = Shape(BASE, {"width": 1, "batch": batch / BASE_BATCH, "tokens": tokens / BASE_TOKENS}, {})
-    candidates = [parameter for parameter in GRAPH.params.values()
-                  if len(parameter.shape) == 2 and all(d.size != Mono() for d in parameter.shape)]
-    if len(candidates) != 1:
-        raise ValueError(f"expected one all-growing matrix parameter, found {[p.name for p in candidates]}")
-    rule_name = candidates[0].name
+
+    def build(configured_rules):
+        model = GraphModel(GRAPH, DERIVATION, configured_rules, shape).double()
+        groups = param_groups(model, BASE_LR, BASE_EPS, optimizer=MUON, base_weight_decay=BASE_WEIGHT_DECAY)
+        source_names = {id(parameter): key.rsplit("__", 1)[0] for key, parameter in model.params.items()}
+        selected = []
+        for group in groups:
+            parameter = group["params"][0]
+            source = GRAPH.params[source_names[id(parameter)]]
+            if (parameter.ndim == 2 and group["transform"].normalises_after_filter
+                    and all(dimension.size != Mono() for dimension in source.shape)):
+                selected.append((group, source.name))
+        return model, selected
+
+    initial_rng = torch.get_rng_state()
+    model, selected = build(rules)
+    if len(selected) != 1:
+        names = [group["name"] for group, _ in selected]
+        raise ValueError(f"expected one post-filter matrix group, found {names}")
+    group, rule_name = selected[0]
+    weight = group["params"][0]
     if old_beta_rule:
         rules[rule_name] = replace(rules[rule_name], one_minus_beta1=Mono.of(batch=1, tokens=-1))
-    model = GraphModel(GRAPH, DERIVATION, rules, shape).double()
-    weights = [weight for key, weight in model.params.items() if key.rsplit("__", 1)[0] == rule_name]
-    if len(weights) != 1:
-        raise ValueError(f"parameter {rule_name!r} has {len(weights)} executed copies")
-    weight = weights[0]
-
-    groups = param_groups(model, BASE_LR, BASE_EPS, optimizer=MUON, base_weight_decay=BASE_WEIGHT_DECAY)
-    selected = [group for group in groups if group["params"][0] is weight]
-    if len(selected) != 1:
-        raise ValueError(f"parameter {rule_name!r} has {len(selected)} optimizer groups")
-    optimizer = EngineOptimizer(selected, momentum=selected[0]["betas"][0])
+        torch.set_rng_state(initial_rng)
+        model, selected = build(rules)
+        if len(selected) != 1:
+            names = [candidate["name"] for candidate, _ in selected]
+            raise ValueError(f"expected one post-filter matrix group after rule change, found {names}")
+        group, _ = selected[0]
+        weight = group["params"][0]
+    optimizer = EngineOptimizer([group], momentum=group["betas"][0])
     group = optimizer.param_groups[0]
-    if not group["transform"].normalises_after_filter:
-        raise ValueError(f"parameter {rule_name!r} uses non-post-filter transform {group['transform']}")
-    return ExecutedCondition(rule_name, weight, group, optimizer)
+    return ExecutedCondition(weight, group, optimizer)
 
 
 def noise_with_decay_run(seed: int, batch: int, tokens: int, old_beta_rule: bool = False) -> float:
@@ -149,17 +160,18 @@ def calibrate(blocks: int = CALIBRATION_BLOCKS) -> dict:
 
 def validate() -> dict:
     reference_condition = (BASE_BATCH, BASE_TOKENS)
-    transfers = ((16, BASE_TOKENS), (BASE_BATCH, 4 * BASE_TOKENS), (BASE_BATCH, 16 * BASE_TOKENS))
     reference_prediction = predicted_tail_energy(*reference_condition)
     predictions = {
-        str(condition): predicted_tail_energy(*condition) / reference_prediction for condition in transfers
+        str(condition): predicted_tail_energy(*condition) / reference_prediction
+        for condition in TRANSFER_CONDITIONS
     }
     blocks = []
     for start in VALIDATION_STARTS:
         seeds = range(start, start + 12)
         reference = _sample(reference_condition, seeds)
         measured = {
-            str(condition): paired_log_effect(reference, _sample(condition, seeds)) for condition in transfers
+            str(condition): paired_log_effect(reference, _sample(condition, seeds))
+            for condition in TRANSFER_CONDITIONS
         }
         blocks.append({"start": start, "measured": measured})
     nulls = []
@@ -171,7 +183,7 @@ def validate() -> dict:
     control_reference = _sample(reference_condition, control_seeds)
     controls = {
         str(condition): paired_log_effect(control_reference, _sample(condition, control_seeds, old=True))
-        for condition in transfers[:2]
+        for condition in TRANSFER_CONDITIONS[:2]
     }
     return {"predictions": predictions, "blocks": blocks, "held_out_nulls": nulls, "old_rule": controls}
 

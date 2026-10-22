@@ -3,6 +3,16 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-22 — Post-filter transfer residuals remain descriptive
+
+The 299-block tolerance bound calibrates independent base-condition/base-condition log effects only. Batch-transfer
+residuals change draw shape and duration-transfer residuals share a random prefix, so those residuals are not
+exchangeable with that null and the bound does not support cross-condition acceptance or old-rule power claims.
+
+The executable three-block measurements at batch 4→16 and duration 4x/16x remain descriptive. Fixed-β batch
+measurements are close to the configured recursion, while the systematic duration shortfall remains unexplained;
+transfer validation is unsettled pending a condition-matched calibration with a justified null.
+
 ## 2026-10-22 — Post-filter transfer passes a finite-sample residual detector
 
 The earlier 80-block maximum did not justify its claimed percentile. The frozen replacement is 0.093, rounded above

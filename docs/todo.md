@@ -692,9 +692,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        trained-cotangent anti-concentration and nonvanishing weighted-$\ell_1$ alignment after finitely many steps,
        the $R_{ij}=\Theta(n^{-1/2})$ initialization, and a gain-only GPU transfer sweep.  Operator-size and rank bounds
        do not imply the trained conditions; the $R_{ij}=\Theta(n^{-1})$ initialization is derived (findings 2026-10-15).
-    - **Post-filter SDE transfer validation.** Open: explain the duration residual through 16x base tokens; the
-      executed-map Monte Carlo correction does not remove it, and sampling uncertainty remains to be separated
-      (findings 2026-10-22).
+    - **Post-filter SDE transfer validation.** Open: calibrate each batch/duration residual with a condition-matched,
+      defensibly exchangeable known null, then settle fixed-beta transfer. The three-block batch and duration-through-16x
+      measurements are descriptive, and the duration residual remains unexplained (findings 2026-10-22).
 
     6. **Adam feature learning (formalization).** The independent-row SGD support condition, its ReLU/GELU/SiLU
        corollaries, and shipped bias-corrected Adam first-step positivity on the training input are proved

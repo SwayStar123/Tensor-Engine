@@ -5,8 +5,11 @@ import pytest
 
 from experiments.sde_post_filter import (
     CALIBRATION_BLOCKS,
-    CALIBRATION_MARGIN,
+    CALIBRATION_SEED,
+    CALIBRATION_STRIDE,
     HELD_OUT_NULL_STARTS,
+    SAME_CONDITION_MARGIN,
+    TRANSFER_CONDITIONS,
     VALIDATION_STARTS,
     calibrate,
     paired_log_effect,
@@ -24,23 +27,39 @@ def test_frozen_null_calibration_is_reproducible():
     assert report["confidence"] >= 0.95
     assert report["null_content"] == 0.99
     assert report["independent_12_pair_null_experiments"] == CALIBRATION_BLOCKS
-    assert report["margin"] <= CALIBRATION_MARGIN
-    assert report["margin"] > CALIBRATION_MARGIN - 0.001
+    assert report["seed_start"] == CALIBRATION_SEED
+    assert report["seed_stride"] == CALIBRATION_STRIDE
+    assert report["order_statistic_rank"] == CALIBRATION_BLOCKS
+    assert report["margin"] <= SAME_CONDITION_MARGIN
+    assert report["margin"] > SAME_CONDITION_MARGIN - 0.001
 
 
 @pytest.mark.slow
-def test_calibrated_fixed_beta_transfer_with_old_rule_controls():
+def test_fixed_beta_transfer_residuals_and_old_rule_controls_are_reproducible():
     report = validate()
     predictions = report["predictions"]
-    for block, expected_start in zip(report["blocks"], VALIDATION_STARTS):
-        assert block["start"] == expected_start
-        for condition, prediction in predictions.items():
-            measured = block["measured"][condition]
-            assert abs(math.log(measured / prediction)) < CALIBRATION_MARGIN
+    condition_keys = {str(condition) for condition in TRANSFER_CONDITIONS}
+    control_keys = {str(condition) for condition in TRANSFER_CONDITIONS[:2]}
+    assert set(predictions) == condition_keys
+    assert len(report["blocks"]) == len(VALIDATION_STARTS)
+    assert [block["start"] for block in report["blocks"]] == list(VALIDATION_STARTS)
+    assert all(set(block["measured"]) == condition_keys for block in report["blocks"])
+    assert set(report["old_rule"]) == control_keys
 
-    for condition, measured in report["old_rule"].items():
-        assert abs(math.log(measured / predictions[condition])) > CALIBRATION_MARGIN
+    ordered_keys = [str(condition) for condition in TRANSFER_CONDITIONS]
+    residuals = [
+        abs(math.log(block["measured"][key] / predictions[key]))
+        for block in report["blocks"]
+        for key in ordered_keys
+    ]
+    assert residuals == pytest.approx([
+        0.008258, 0.033866, 0.074836,
+        0.004389, 0.032927, 0.053395,
+        0.004771, 0.004464, 0.029787,
+    ], abs=1e-6)
+    controls = [report["old_rule"][key] for key in ordered_keys[:2]]
+    assert controls == pytest.approx([0.192892, 5.021511], abs=1e-6)
 
     null_residuals = [abs(math.log(effect)) for effect in report["held_out_nulls"]]
-    assert max(null_residuals) < CALIBRATION_MARGIN
     assert len(null_residuals) == len(HELD_OUT_NULL_STARTS)
+    assert max(null_residuals) < SAME_CONDITION_MARGIN
