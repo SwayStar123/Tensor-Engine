@@ -319,7 +319,7 @@ def make_arm(task: Task, method: str, width: int, depth: int, seed: int, lr: flo
               "adamg": None, "adamg-cos": None}.get(method, "hyperp")
     if preset is not None:
         traced, rules, geometry = engine(task.name, preset)
-        traced.init_(model, rules, width, depths)
+        traced.init_(model, rules, {"width": width, **depths})
     if task.pretrained:
         load_pretrained(model, width, depth, allow_random_base)   # after init_: the base is the pretrained one
     if model_hook is not None:
@@ -331,11 +331,11 @@ def make_arm(task: Task, method: str, width: int, depth: int, seed: int, lr: flo
         opt = torch.optim.AdamW(params, lr=lr, betas=(0.9, 0.99), eps=ADAM_EPS, weight_decay=wd)
         return Arm(model, opt, scaled_schedule(opt, cosine))
     if method == "mup":
-        groups = trainable(traced.param_groups(model, rules, width, lr, ADAM_EPS, depths, base_weight_decay=wd))
+        groups = trainable(traced.param_groups(model, rules, {"width": width, **depths}, lr, ADAM_EPS, base_weight_decay=wd))
         opt = torch.optim.AdamW(groups, betas=(0.9, 0.99))
         return Arm(model, opt, scaled_schedule(opt, cosine))
     if method == "eprodigy-cos":
-        groups = trainable(traced.param_groups(model, rules, width, 1.0, ADAM_EPS, depths))
+        groups = trainable(traced.param_groups(model, rules, {"width": width, **depths}, 1.0, ADAM_EPS))
         groups = [{"params": g["params"], "scale": g["lr"], "eps": ADAM_EPS} for g in groups]
         opt = ScaledProdigy(groups, lr=1.0)
         return Arm(model, opt, scaled_schedule(opt, lambda t, s: cosine(t, s, warmup=0)))
@@ -350,7 +350,7 @@ def make_arm(task: Task, method: str, width: int, depth: int, seed: int, lr: flo
 
     # engine sphere arms (HyperP geometry)
     base_lr = lr if method == "hyperp" else 1.0
-    groups = trainable(traced.param_groups(model, rules, width, base_lr, SPHERE_EPS, depths,
+    groups = trainable(traced.param_groups(model, rules, {"width": width, **depths}, base_lr, SPHERE_EPS,
                                            optimizer=geometry.optimizer))
     if groups_hook is not None:
         groups_hook(groups, model, method == "anytime")
