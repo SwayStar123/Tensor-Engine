@@ -8,7 +8,10 @@ LEAN_IMPORTS = (
     "Mathlib.Algebra.BigOperators.Ring.Finset",
     "TensorEngine.OpsReal.Attention",
     "TensorEngine.OpsReal.Norm",
+    "TensorEngine.Proofs.AdamPositions.Linear",
+    "TensorEngine.Proofs.StepConstants.Chi",
 )
+LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 
 _LAW = (
     "The intended `attention_init_law` is: q, k_0, ..., k_(K-1) are independent N(0,s^2 I_d), s>0; "
@@ -66,6 +69,42 @@ ATTENTION_ONE_DIM_NORM_VJP_ZERO = Claim(
 """,
 )
 
-CLAIMS = (ATTENTION_VALUE_BACKWARD_ENERGY, ATTENTION_SINGLE_KEY_ZERO, ATTENTION_ONE_DIM_NORM_VJP_ZERO)
+GAUSSIAN_MATRIX_FOURTH = Claim(
+    name="gaussian_matrix_fourth",
+    used_by="P0.3 conditional Gaussian small-ball bounds for attention backward",
+    statement=(
+        "For a fixed real matrix M and standard independent Gaussian coordinates g, the executed finite sums satisfy "
+        "E||Mg||^4 <= 3||M||_F^4. This is A2's fourth-moment input; M is deterministic here, so the conditional "
+        "extension requires applying this theorem to each value of an independent measurable random M. " + _LAW
+    ),
+    terms=(),
+    lean_identity="""
+∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+  (m d : ℕ) (M : Fin m → Fin d → ℝ) (g : Fin d → Ω → ℝ),
+  AdamPositions.StdNoise g →
+  ∫ ω, (∑ i, (AdamPositions.lin (M i) g ω) ^ 2) ^ 2
+    ≤ 3 * (∑ i, ∑ j, M i j ^ 2) ^ 2
+""",
+)
+
+GAUSSIAN_NORM_MOMENTS = Claim(
+    name="gaussian_norm_moments",
+    used_by="P0.3 sharpened W_v Paley-Zygmund probability bound",
+    statement=(
+        "For d independent standard Gaussian coordinates, E||g||^2=d and E||g||^4=d(d+2). These are the exact "
+        "A3 moments which give P(||sigma_u g||^2 >= theta d sigma_u^2) >= (1-theta)^2 d/(d+2) by "
+        "Paley-Zygmund. The probability inequality itself remains to be kernel-checked. " + _LAW
+    ),
+    terms=(),
+    lean_identity="""
+∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+  (d : ℕ) (g : Fin d → Ω → ℝ), AdamPositions.StdNoise g →
+  (∫ ω, ∑ i, g i ω ^ 2) = d ∧
+  (∫ ω, (∑ i, g i ω ^ 2) ^ 2) = d * (d + 2)
+""",
+)
+
+CLAIMS = (ATTENTION_VALUE_BACKWARD_ENERGY, ATTENTION_SINGLE_KEY_ZERO, ATTENTION_ONE_DIM_NORM_VJP_ZERO,
+          GAUSSIAN_MATRIX_FOURTH, GAUSSIAN_NORM_MOMENTS)
 EXTRA_THEOREMS: tuple[str, ...] = ()
 __all__ = claim_exports(globals())

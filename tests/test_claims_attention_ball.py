@@ -8,6 +8,8 @@ from tensor_engine.claims import (
     ATTENTION_ONE_DIM_NORM_VJP_ZERO,
     ATTENTION_SINGLE_KEY_ZERO,
     ATTENTION_VALUE_BACKWARD_ENERGY,
+    GAUSSIAN_MATRIX_FOURTH,
+    GAUSSIAN_NORM_MOMENTS,
 )
 from tensor_engine.primitives.softmax import softmax
 
@@ -19,12 +21,16 @@ def test_attention_ball_claims_name_executed_ops_and_law() -> None:
             ATTENTION_VALUE_BACKWARD_ENERGY,
             ATTENTION_SINGLE_KEY_ZERO,
             ATTENTION_ONE_DIM_NORM_VJP_ZERO,
+            GAUSSIAN_MATRIX_FOURTH,
+            GAUSSIAN_NORM_MOMENTS,
         )
     )
     for text in ("attention_init_law", "Ops.attendBackV", "causal softmax", "Ops.rmsnormGainVjp"):
         assert text in statements
     for clause in ("independent N(0,s^2 I_d)", "a is N(0,sigma^2 I_K)", "u is N(0,sigma_u^2 I_d)"):
         assert clause in statements
+    assert "E||Mg||^4 <= 3||M||_F^4" in GAUSSIAN_MATRIX_FOURTH.statement
+    assert "E||g||^4=d(d+2)" in GAUSSIAN_NORM_MOMENTS.statement
 
 
 def test_attention_init_backward_monte_carlo_a3_to_a6() -> None:

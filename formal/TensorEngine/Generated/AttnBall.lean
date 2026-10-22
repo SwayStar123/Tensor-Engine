@@ -4,6 +4,10 @@ import TensorEngine.OpsReal
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.OpsReal.Attention
 import TensorEngine.OpsReal.Norm
+import TensorEngine.Proofs.AdamPositions.Linear
+import TensorEngine.Proofs.StepConstants.Chi
+open MeasureTheory
+open ProbabilityTheory
 
 namespace TensorEngine
 
@@ -23,5 +27,22 @@ def attention_single_key_zero_identity : Prop :=
     Used by: P0.3 necessity witness for d >= 2 when RMSNorm epsilon is zero. -/
 def attention_one_dim_norm_vjp_zero_identity : Prop :=
   ∀ (g dy x : Fin 1 → ℝ), x 0 ≠ 0 → Ops.rmsnormGainVjp 0 g dy x 0 = 0
+
+/-- For a fixed real matrix M and standard independent Gaussian coordinates g, the executed finite sums satisfy E||Mg||^4 <= 3||M||_F^4. This is A2's fourth-moment input; M is deterministic here, so the conditional extension requires applying this theorem to each value of an independent measurable random M. The intended `attention_init_law` is: q, k_0, ..., k_(K-1) are independent N(0,s^2 I_d), s>0; a is N(0,sigma^2 I_K) and independent of (q,k); and, for W_v, u is N(0,sigma_u^2 I_d) and independent of (q,k). At network initialisation q=W_q x_K and k_j=W_k x_j is exact conditional on orthonormal token inputs when the projection matrices have independent Gaussian rows. Treating distinct finite-width learned token vectors as orthonormal is only the width-limit reading. The identification a_j=<dO_h,v_j> has the stated independent Gaussian law only as a width-limit reading using W_v and W_o independent of W_q and W_k; it is not an exact finite-width consequence.
+    Used by: P0.3 conditional Gaussian small-ball bounds for attention backward. -/
+def gaussian_matrix_fourth_identity : Prop :=
+  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+    (m d : ℕ) (M : Fin m → Fin d → ℝ) (g : Fin d → Ω → ℝ),
+    AdamPositions.StdNoise g →
+    ∫ ω, (∑ i, (AdamPositions.lin (M i) g ω) ^ 2) ^ 2
+      ≤ 3 * (∑ i, ∑ j, M i j ^ 2) ^ 2
+
+/-- For d independent standard Gaussian coordinates, E||g||^2=d and E||g||^4=d(d+2). These are the exact A3 moments which give P(||sigma_u g||^2 >= theta d sigma_u^2) >= (1-theta)^2 d/(d+2) by Paley-Zygmund. The probability inequality itself remains to be kernel-checked. The intended `attention_init_law` is: q, k_0, ..., k_(K-1) are independent N(0,s^2 I_d), s>0; a is N(0,sigma^2 I_K) and independent of (q,k); and, for W_v, u is N(0,sigma_u^2 I_d) and independent of (q,k). At network initialisation q=W_q x_K and k_j=W_k x_j is exact conditional on orthonormal token inputs when the projection matrices have independent Gaussian rows. Treating distinct finite-width learned token vectors as orthonormal is only the width-limit reading. The identification a_j=<dO_h,v_j> has the stated independent Gaussian law only as a width-limit reading using W_v and W_o independent of W_q and W_k; it is not an exact finite-width consequence.
+    Used by: P0.3 sharpened W_v Paley-Zygmund probability bound. -/
+def gaussian_norm_moments_identity : Prop :=
+  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+    (d : ℕ) (g : Fin d → Ω → ℝ), AdamPositions.StdNoise g →
+    (∫ ω, ∑ i, g i ω ^ 2) = d ∧
+    (∫ ω, (∑ i, g i ω ^ 2) ^ 2) = d * (d + 2)
 
 end TensorEngine

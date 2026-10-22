@@ -4,6 +4,7 @@ import TensorEngine.Proofs.Positivity.Attention
 namespace TensorEngine
 
 open Ops
+open MeasureTheory ProbabilityTheory AdamPositions
 
 theorem attention_value_backward_energy_identity_holds : attention_value_backward_energy_identity := by
   intro T d q z u
@@ -62,5 +63,53 @@ theorem attention_one_dim_norm_vjp_zero_identity_holds : attention_one_dim_norm_
   ring_nf
   rw [sq_abs]
   ring
+
+theorem gaussian_matrix_fourth_identity_holds : gaussian_matrix_fourth_identity := by
+  intro Ω _ _ m d M g hg
+  have hint : ∀ i k : Fin m, Integrable (fun ω =>
+      (lin (M i) g ω) ^ 2 * (lin (M k) g ω) ^ 2) := by
+    intro i k
+    simpa [mul_pow] using (hg.memLp_lin_mul_lin (M k) (M i)).integrable_sq
+  have hexpand : ∫ ω, (∑ i, (lin (M i) g ω) ^ 2) ^ 2 =
+      ∑ i, ∑ k, ∫ ω, (lin (M i) g ω) ^ 2 * (lin (M k) g ω) ^ 2 := by
+    calc
+      _ = ∫ ω, ∑ i, ∑ k, (lin (M i) g ω) ^ 2 * (lin (M k) g ω) ^ 2 := by
+        apply integral_congr_ae
+        filter_upwards with ω
+        rw [pow_two, Finset.sum_mul_sum]
+      _ = _ := by
+        rw [integral_finsetSum _ fun i _ => integrable_finsetSum _ fun k _ => hint i k]
+        apply Finset.sum_congr rfl
+        intro i _
+        rw [integral_finsetSum _ fun k _ => hint i k]
+  rw [hexpand]
+  simp_rw [show ∀ i k, (∫ ω, (lin (M i) g ω) ^ 2 * (lin (M k) g ω) ^ 2) =
+      (∑ l, M i l * M i l) * (∑ l, M k l * M k l) +
+        2 * (∑ l, M k l * M i l) ^ 2 by
+    intro i k
+    simpa [mul_pow] using hg.integral_sq_lin_mul_lin (M k) (M i)]
+  have hdot : ∀ i k : Fin m,
+      (∑ l, M i l * M k l) ^ 2 ≤ (∑ l, M i l ^ 2) * (∑ l, M k l ^ 2) := by
+    intro i k
+    simpa [sq] using Finset.sum_mul_sq_le_sq_mul_sq Finset.univ (M i) (M k)
+  calc
+    ∑ i, ∑ k, ((∑ l, M i l * M i l) * (∑ l, M k l * M k l) +
+        2 * (∑ l, M k l * M i l) ^ 2)
+        ≤ ∑ i, ∑ k, 3 * ((∑ l, M i l ^ 2) * (∑ l, M k l ^ 2)) := by
+          gcongr with i _ k _
+          have h := hdot k i
+          simp only [pow_two] at h ⊢
+          nlinarith
+    _ = 3 * (∑ i, ∑ j, M i j ^ 2) ^ 2 := by
+      rw [sq, Finset.sum_mul_sum]
+      simp_rw [Finset.mul_sum]
+
+theorem gaussian_norm_moments_identity_holds : gaussian_norm_moments_identity := by
+  intro Ω _ _ d g hg
+  constructor
+  · rw [integral_finsetSum _ fun i _ => (hg.memLp i).integrable_sq]
+    simp_rw [StepConstants.std_sq_integral hg]
+    simp
+  · exact StepConstants.sum_sq_sq hg
 
 end TensorEngine

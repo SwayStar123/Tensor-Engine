@@ -1,4 +1,8 @@
 # Done
+- **P0.3 Gaussian attention moments, partial (2026-10-22).** Proved the fixed-matrix standard-Gaussian bound
+  `E||Mg||^4 <= 3||M||_F^4` and the exact `E||g||^2=d`, `E||g||^4=d(d+2)` identities. Conditional
+  Paley--Zygmund probabilities and the score/q/k/gain bounds remain open.
+
 - **P0.3 attention-init groundwork, partial (2026-10-22).** Proved the executed one-row W_v energy bound and the K=1 softmax / d=1 zero-epsilon RMSNorm degeneracies (`AttnBall`); numerically checked loose A3--A6 bounds. Gaussian small-ball lemmas, q/k bounds, gain moments, non-vacuity, and certificate wiring remain open.
 
 - **P0.5 mHC executed Sinkhorn bounds (2026-10-15, PR #22).** The engine carries simultaneous-axis Sinkhorn copy
