@@ -30,12 +30,12 @@ def _resume_status(runs):
             if full is None or stopped is None:
                 return "MISSING", f"missing {arch} {mode} pair"
             left = [
-                event for event in _log(full) if event.get("event") in ("train", "eval")
+                event for event in _log(full) if event.get("kind") in ("train", "eval")
             ]
             right = [
                 event
                 for event in _log(stopped)
-                if event.get("event") in ("train", "eval")
+                if event.get("kind") in ("train", "eval")
             ]
             if len(left) != len(right):
                 return "FAIL", f"{arch} {mode}: record count differs"
@@ -45,10 +45,12 @@ def _resume_status(runs):
                 else:
                     keys = set(a) | set(b)
                     equal = all(
-                        math.isclose(a[key], b[key], rel_tol=1e-3, abs_tol=0)
-                        if isinstance(a.get(key), (int, float))
-                        and isinstance(b.get(key), (int, float))
-                        else a.get(key) == b.get(key)
+                        (
+                            math.isclose(a[key], b[key], rel_tol=1e-3, abs_tol=0)
+                            if isinstance(a.get(key), (int, float))
+                            and isinstance(b.get(key), (int, float))
+                            else a.get(key) == b.get(key)
+                        )
                         for key in keys
                     )
                 if not equal:
@@ -90,7 +92,7 @@ def _requeue(runs):
     stops = [
         event
         for event in events
-        if event.get("event") == "ckpt" and event.get("reason") == "stop"
+        if event.get("kind") == "ckpt" and event.get("reason") == "stop"
     ]
     if not stops or rows[0].get("finished") is not True:
         return "FAIL"
@@ -98,18 +100,61 @@ def _requeue(runs):
     starts = [
         event
         for event in events
-        if event.get("event") == "start" and event.get("resumed_from") == step
+        if event.get("kind") == "start" and event.get("resumed_from") == step
     ]
     trains = [
         event
         for event in events
-        if event.get("event") == "train" and event.get("step", -1) > step
+        if event.get("kind") == "train" and event.get("step", -1) > step
     ]
     consistent = all(
         event.get("tokens") == event["step"] * rows[0]["batch_seqs"] * rows[0]["seq"]
         for event in trains
     )
     return "PASS" if starts and trains and consistent else "FAIL"
+
+
+def _throughput(runs):
+    bench = [row for row in runs if row.get("bench") is True]
+    if not bench:
+        return "MISSING"
+    expected = {
+        (arch, stage, width, depth)
+        for arch in ("llama", "deepseek")
+        for stage in ("W", "L", "T")
+        for width, depth in sweep._shape(stage, arch, "small")
+    }
+    actual = {
+        (r.get("arch"), r.get("stage"), r.get("width"), r.get("depth")) for r in bench
+    }
+    valid = actual == expected and all(
+        r.get("finished") is True
+        and r.get("steps", 0) >= 60
+        and r.get("tokens_per_s", 0) > 0
+        and r.get("mfu", 0) > 0
+        and (
+            r.get("arch") != "deepseek"
+            or (
+                r.get("sparse_tokens_per_s", 0) > 0
+                and r.get("dense_tokens_per_s", 0) > 0
+            )
+        )
+        for r in bench
+    )
+    return "PASS" if valid else "FAIL"
+
+
+def _data_order(runs):
+    records = [
+        event for row in runs for event in _log(row) if event.get("kind") == "data"
+    ]
+    if not records:
+        return "MISSING"
+    valid = all(
+        len(event.get("ranks", ())) >= 2 and event.get("ranks") == event.get("expected")
+        for event in records
+    )
+    return "PASS" if valid else "FAIL"
 
 
 def _stage2(runs, root):
@@ -141,17 +186,29 @@ def _stage2(runs, root):
             curves.setdefault((row["arch"], row["arm"], row["width"]), []).append(row)
     optima = {}
     stable = True
+    complete = True
     for key, values in curves.items():
         by_lr = {}
         for row in values:
             by_lr.setdefault(row["log2_lr"], []).append(analyze.measured_loss(row))
         xs = sorted(by_lr)
         ys = [float(sum(losses) / len(losses)) for losses in map(by_lr.get, xs)]
-        if not ys or not all(math.isfinite(value) for value in ys):
-            stable = False
+        if not ys or all(not math.isfinite(value) for value in ys):
             continue
         best = min(range(len(ys)), key=ys.__getitem__)
+        neighbour_lrs = set(xs[max(0, best - 1) : min(len(xs), best + 2)])
+        complete &= all(
+            {row["log2_lr"] for row in values if row.get("seed") == seed}
+            >= neighbour_lrs
+            for seed in (1, 2, 3)
+        )
         stable &= best not in (0, len(ys) - 1)
+        stable &= all(
+            math.isfinite(ys[index])
+            for index in range(max(0, best - 1), min(len(ys), best + 2))
+        )
+        if not math.isfinite(ys[best]):
+            continue
         optima[key] = analyze.parabola_optimum(xs, ys)
     gate21 = "MISSING"
     if all(
@@ -169,7 +226,13 @@ def _stage2(runs, root):
             passed &= max(engine) - min(engine) <= 0.75
             passed &= abs(analyze.drift_slope(sweep.PROTOCOL["widths"], engine)) <= 0.25
             passed &= analyze.drift_slope(sweep.PROTOCOL["widths"], sp) < 0
-        gate21 = "PASS" if passed and not duplicate else "FAIL"
+        gate21 = (
+            "FAIL"
+            if duplicate
+            else (
+                "PASS" if passed and complete else "MISSING" if not complete else "FAIL"
+            )
+        )
     targets = {}
     for row in runs:
         if row.get("stage") == "T" and row.get("test_loss") is not None:
@@ -217,7 +280,9 @@ def _stage2(runs, root):
             else "FAIL"
         )
     stability = (
-        "MISSING" if not curves else "PASS" if stable and not duplicate else "FAIL"
+        "MISSING"
+        if not curves or not complete
+        else "PASS" if stable and not duplicate else "FAIL"
     )
     return [
         (
@@ -244,15 +309,17 @@ def gate_rows(stage, root):
         coord_status = (
             "MISSING"
             if any(row is None for row in coords)
-            else "PASS"
-            if all(
-                row.get("passed") is True
-                and row.get("conformance_failures") == []
-                and row.get("criteria")
-                and all(item.get("passed") is True for item in row["criteria"])
-                for row in coords
+            else (
+                "PASS"
+                if all(
+                    row.get("passed") is True
+                    and row.get("conformance_failures") == []
+                    and row.get("criteria")
+                    and all(item.get("passed") is True for item in row["criteria"])
+                    for row in coords
+                )
+                else "FAIL"
             )
-            else "FAIL"
         )
         tiny = [
             row
@@ -273,9 +340,7 @@ def gate_rows(stage, root):
         tiny_status = (
             "FAIL"
             if duplicate
-            else "PASS"
-            if actual_names == expected_names and plots
-            else "MISSING"
+            else "PASS" if actual_names == expected_names and plots else "MISSING"
         )
         return [
             ("1a.1 coordinates", "all slopes satisfy arm criteria", coord_status),
@@ -292,7 +357,6 @@ def gate_rows(stage, root):
         ], failed
     if stage == "1b":
         env = root / "check_env.json"
-        bench = [row for row in runs if row.get("stage") == "W"]
         return [
             (
                 "1b.1 environment",
@@ -302,13 +366,13 @@ def gate_rows(stage, root):
             (
                 "1b.2 throughput",
                 "all planned W/L/T shapes, 60 steps",
-                "PASS" if bench else "MISSING",
+                _throughput(runs),
             ),
             ("1b.3 requeue", "checkpoint, requeue, resume", _requeue(runs)),
             (
                 "1b.4 data order",
                 "rank hashes equal global slices",
-                "PASS" if bench else "MISSING",
+                _data_order(runs),
             ),
         ], failed
     if stage in ("2", "3"):

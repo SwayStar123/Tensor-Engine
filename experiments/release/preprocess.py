@@ -3,13 +3,19 @@
 from __future__ import annotations
 
 import argparse
+from itertools import islice
 import hashlib
 import json
 import multiprocessing as mp
 from pathlib import Path
+import time
 import zlib
 
 import numpy as np
+
+DATASET = "HuggingFaceFW/fineweb-edu"
+CONFIG = "sample-100BT"
+DATA_PREFIX = "sample/100BT/"
 
 
 def _sha256(path: Path) -> str:
@@ -20,57 +26,105 @@ def _sha256(path: Path) -> str:
     return h.hexdigest()
 
 
-def _bytes_encode(text: str) -> list[int]:
-    return list(text.encode("utf-8"))
+def _split(ident: str) -> str:
+    bucket = zlib.crc32(ident.encode("utf-8")) % 1000
+    return "test" if bucket == 0 else "val" if bucket == 1 else "train"
 
 
-_WORKER_ENCODER = None
+_WORKER_TOKENIZER = None
+_WORKER_KIND = None
+_WORKER_EOS = None
 
 
-def _init_worker(kind: str, tokenizer_path: str | None) -> None:
-    global _WORKER_ENCODER
-    if kind == "bytes":
-        _WORKER_ENCODER = _bytes_encode
-    else:
+def _init_worker(kind: str, tokenizer_path: str | None, eos: int) -> None:
+    global _WORKER_TOKENIZER, _WORKER_KIND, _WORKER_EOS
+    _WORKER_KIND = kind
+    _WORKER_EOS = eos
+    if kind == "gpt2":
         from tokenizers import Tokenizer
 
-        tokenizer = Tokenizer.from_file(tokenizer_path)
-
-        def encode(text):
-            return tokenizer.encode(text).ids
-
-        _WORKER_ENCODER = encode
+        _WORKER_TOKENIZER = Tokenizer.from_file(tokenizer_path)
 
 
-def _encode_doc(item: tuple[str, str]) -> tuple[str, list[int]]:
-    ident, value = item
-    return ident, _WORKER_ENCODER(value)
+def _encode_chunk(documents: list[tuple[str, str]]) -> list[tuple[str, np.ndarray]]:
+    texts = [text for _, text in documents]
+    if _WORKER_KIND == "bytes":
+        encoded = (text.encode("utf-8") for text in texts)
+    else:
+        encoded = (item.ids for item in _WORKER_TOKENIZER.encode_batch(texts))
+    result = []
+    for (ident, _), ids in zip(documents, encoded):
+        tokens = np.fromiter(ids, dtype="<u2")
+        tokens = np.append(tokens, np.uint16(_WORKER_EOS))
+        result.append((_split(ident), tokens))
+    return result
 
 
 class _ShardWriter:
     def __init__(self, root: Path, split: str, limit: int):
-        self.root, self.split, self.limit = root, split, limit
-        self.buffer: list[int] = []
+        if limit <= 0:
+            raise ValueError(f"shard_tokens must be positive, got {limit}")
+        self.root = root
+        self.split = split
+        self.limit = limit
         self.entries: list[dict] = []
+        self.tokens = 0
+        self.max_write_tokens = 0
+        self._file = None
+        self._hash = None
+        self._shard_tokens = 0
+        self._path = None
 
-    def add(self, tokens: list[int]) -> None:
-        while tokens:
-            take = min(self.limit - len(self.buffer), len(tokens))
-            self.buffer.extend(tokens[:take])
-            del tokens[:take]
-            if len(self.buffer) == self.limit:
+    def _open(self) -> None:
+        name = f"{self.split}_{len(self.entries):05d}.bin"
+        self._path = self.root / name
+        self._file = self._path.open("wb")
+        self._hash = hashlib.sha256()
+
+    def add(self, tokens: np.ndarray) -> None:
+        tokens = np.asarray(tokens, dtype="<u2")
+        offset = 0
+        while offset < len(tokens):
+            if self._file is None:
+                self._open()
+            count = min(self.limit - self._shard_tokens, len(tokens) - offset)
+            data = tokens[offset : offset + count].tobytes()
+            self._file.write(data)
+            self._hash.update(data)
+            self._shard_tokens += count
+            self.tokens += count
+            self.max_write_tokens = max(self.max_write_tokens, count)
+            offset += count
+            if self._shard_tokens == self.limit:
                 self.flush()
 
     def flush(self) -> None:
-        if not self.buffer:
+        if self._file is None:
             return
-        name = f"{self.split}_{len(self.entries):05d}.bin"
-        path = self.root / name
-        np.asarray(self.buffer, dtype="<u2").tofile(path)
+        self._file.close()
         self.entries.append(
-            {"file": name, "tokens": len(self.buffer), "sha256": _sha256(path)}
+            {
+                "file": self._path.name,
+                "tokens": self._shard_tokens,
+                "sha256": self._hash.hexdigest(),
+            }
         )
-        self.buffer.clear()
+        self._file = None
+        self._hash = None
+        self._path = None
+        self._shard_tokens = 0
+
+
+def _finish_manifest(writers, tokenizer: str, vocab: int, eos: int) -> dict:
+    for writer in writers.values():
+        writer.flush()
+    return {
+        "tokenizer": tokenizer,
+        "vocab": vocab,
+        "eos": eos,
+        "dtype": "uint16",
+        "splits": {key: writer.entries for key, writer in writers.items()},
+    }
 
 
 def encode_documents(
@@ -87,65 +141,111 @@ def encode_documents(
     out.mkdir(parents=True, exist_ok=True)
     writers = {s: _ShardWriter(out, s, shard_tokens) for s in ("train", "val", "test")}
     for ident, text in documents:
-        bucket = zlib.crc32(ident.encode("utf-8")) % 1000
-        split = "test" if bucket == 0 else "val" if bucket == 1 else "train"
-        writers[split].add([*encode(text), eos])
-    for writer in writers.values():
-        writer.flush()
-    return {
-        "tokenizer": tokenizer,
-        "vocab": vocab,
-        "eos": eos,
-        "dtype": "uint16",
-        "splits": {key: writer.entries for key, writer in writers.items()},
-    }
+        tokens = np.fromiter((*encode(text), eos), dtype="<u2")
+        writers[_split(ident)].add(tokens)
+    return _finish_manifest(writers, tokenizer, vocab, eos)
+
+
+def _text_documents(path: Path, separator: str):
+    if not separator:
+        raise ValueError("separator must not be empty")
+    pending = ""
+    index = 0
+    with path.open(encoding="utf-8") as source:
+        while block := source.read(1 << 20):
+            parts = (pending + block).split(separator)
+            pending = parts.pop()
+            for value in parts:
+                yield str(index), value
+                index += 1
+    yield str(index), pending
 
 
 def _source_documents(args):
     if args.text:
-        values = Path(args.text).read_text(encoding="utf-8").split(args.separator)
-        return [(str(i), value) for i, value in enumerate(values)]
+        yield from _text_documents(Path(args.text), args.separator)
+        return
     import pyarrow.parquet as pq
 
     sources = json.loads((Path(args.src) / "sources.json").read_text())
-    docs = []
-    for entry in sorted(sources["files"], key=lambda x: x["path"]):
-        table = pq.read_table(Path(args.src) / entry["path"], columns=["id", "text"])
-        docs.extend(zip(table["id"].to_pylist(), table["text"].to_pylist()))
-    return docs
+    for entry in sorted(sources["files"], key=lambda item: item["path"]):
+        parquet = pq.ParquetFile(Path(args.src) / entry["path"])
+        for batch in parquet.iter_batches(
+            columns=["id", "text"], batch_size=args.batch_documents
+        ):
+            yield from zip(
+                batch.column("id").to_pylist(), batch.column("text").to_pylist()
+            )
+
+
+def _chunks(documents, size: int):
+    if size <= 0:
+        raise ValueError(f"batch_documents must be positive, got {size}")
+    chunk = []
+    for document in documents:
+        chunk.append(document)
+        if len(chunk) == size:
+            yield chunk
+            chunk = []
+    if chunk:
+        yield chunk
+
+
+def _ordered_chunks(pool, chunks, pending: int):
+    """Run ordered imap while limiting queued input and completed output."""
+    while batch := list(islice(chunks, pending)):
+        yield from pool.imap(_encode_chunk, batch, chunksize=1)
 
 
 def tokenize(args) -> None:
     src, out = Path(args.src), Path(args.out)
+    out.mkdir(parents=True, exist_ok=True)
     tokenizer_path = src / "tokenizer.json" if args.tokenizer == "gpt2" else None
-    docs = _source_documents(args)
+    eos, vocab = (256, 256) if args.tokenizer == "bytes" else (50256, 50257)
+    writers = {
+        s: _ShardWriter(out, s, args.shard_tokens) for s in ("train", "val", "test")
+    }
+    started = time.perf_counter()
     with mp.Pool(
         args.workers,
         initializer=_init_worker,
-        initargs=(args.tokenizer, str(tokenizer_path) if tokenizer_path else None),
+        initargs=(args.tokenizer, str(tokenizer_path) if tokenizer_path else None, eos),
     ) as pool:
-        encoded = list(pool.imap(_encode_doc, docs))
-    eos, vocab = (256, 256) if args.tokenizer == "bytes" else (50256, 50257)
-    encoded_iter = ((ident, ids) for ident, ids in encoded)
-    manifest = encode_documents(
-        encoded_iter,
-        lambda ids: ids,
-        out,
-        tokenizer=args.tokenizer,
-        vocab=vocab,
-        eos=eos,
-        shard_tokens=args.shard_tokens,
-    )
-    source_files = []
+        chunks = _chunks(_source_documents(args), args.batch_documents)
+        for encoded_chunk in _ordered_chunks(pool, chunks, max(1, args.workers * 2)):
+            for split, tokens in encoded_chunk:
+                writers[split].add(tokens)
+    manifest = _finish_manifest(writers, args.tokenizer, vocab, eos)
     if args.text:
-        p = Path(args.text)
-        source_files.append({"path": str(p), "sha256": _sha256(p)})
+        path = Path(args.text)
+        source_files = [{"path": str(path), "sha256": _sha256(path)}]
         dataset, config = "text", None
     else:
         source_files = json.loads((src / "sources.json").read_text())["files"]
-        dataset, config = "HuggingFaceFW/fineweb-edu", "sample-100BT"
+        dataset, config = DATASET, CONFIG
     manifest["source"] = {"dataset": dataset, "config": config, "files": source_files}
     (out / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
+    counts = {split: writer.tokens for split, writer in writers.items()}
+    elapsed = time.perf_counter() - started
+    total = sum(counts.values())
+    print("tokens: " + ", ".join(f"{split}={count}" for split, count in counts.items()))
+    print(f"throughput: {total / elapsed:.0f} tokens/s")
+    print(f"train windows (1025 tokens): {max(0, counts['train'] - 1) // 1024}")
+
+
+def _select_data_files(paths, count: int) -> list[str]:
+    if count <= 0:
+        raise ValueError(f"files must be positive, got {count}")
+    matches = sorted(
+        path
+        for path in paths
+        if path.startswith(DATA_PREFIX) and path.endswith(".parquet")
+    )
+    if len(matches) < count:
+        raise ValueError(
+            f"requested {count} {CONFIG} files, but repository has {len(matches)}"
+        )
+    return matches[:count]
 
 
 def download(args) -> None:
@@ -153,31 +253,27 @@ def download(args) -> None:
 
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
-    api = HfApi()
-    paths = sorted(
-        p
-        for p in api.list_repo_files("HuggingFaceFW/fineweb-edu", repo_type="dataset")
-        if "sample-100BT" in p and p.endswith(".parquet")
-    )[: args.files]
+    paths = _select_data_files(
+        HfApi().list_repo_files(DATASET, repo_type="dataset"), args.files
+    )
     records = []
     for remote in paths:
-        cached = hf_hub_download(
-            "HuggingFaceFW/fineweb-edu", remote, repo_type="dataset"
+        path = Path(
+            hf_hub_download(DATASET, remote, repo_type="dataset", local_dir=out)
         )
-        target = out / Path(remote).name
-        target.write_bytes(Path(cached).read_bytes())
-        records.append({"path": target.name, "sha256": _sha256(target)})
-    tok = hf_hub_download("openai-community/gpt2", "tokenizer.json")
-    (out / "tokenizer.json").write_bytes(Path(tok).read_bytes())
+        records.append({"path": str(path.relative_to(out)), "sha256": _sha256(path)})
+    tokenizer = Path(
+        hf_hub_download("openai-community/gpt2", "tokenizer.json", local_dir=out)
+    )
     (out / "sources.json").write_text(
         json.dumps(
             {
-                "dataset": "HuggingFaceFW/fineweb-edu",
-                "config": "sample-100BT",
+                "dataset": DATASET,
+                "config": CONFIG,
                 "files": records,
                 "tokenizer": {
-                    "path": "tokenizer.json",
-                    "sha256": _sha256(out / "tokenizer.json"),
+                    "path": str(tokenizer.relative_to(out)),
+                    "sha256": _sha256(tokenizer),
                 },
             },
             indent=2,
@@ -212,6 +308,7 @@ def main(argv=None) -> int:
     p.add_argument("--tokenizer", choices=("gpt2", "bytes"), required=True)
     p.add_argument("--workers", type=int, required=True)
     p.add_argument("--shard-tokens", type=int, default=2**30)
+    p.add_argument("--batch-documents", type=int, default=1024)
     p.add_argument("--text")
     p.add_argument("--separator", default="\n\n")
     p = sub.add_parser("verify")

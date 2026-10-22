@@ -203,6 +203,35 @@ def target_sp_center(rows, arch):
     return round(2 * (slope * target_params + intercept)) / 2
 
 
+def fitted_role_lrs(rows, arch, gauge):
+    role_lrs = {}
+    for role in ("in", "hidden", "write", "out", "vector"):
+        candidates = [
+            row
+            for row in rows
+            if row.get("stage") == "X"
+            and row.get("arch") == arch
+            and row.get("gauge", "mup") == gauge
+            and row.get("scan_role") == role
+            and all(
+                row.get("role_lr", {}).get(done) == role_lrs[done] for done in role_lrs
+            )
+        ]
+        if not candidates:
+            break
+        by_multiplier = {}
+        for row in candidates:
+            multiplier = row["role_lr"][role]
+            by_multiplier.setdefault(multiplier, []).append(
+                math.inf if row.get("val_loss") is None else row["val_loss"]
+            )
+        xs = sorted(math.log2(value) for value in by_multiplier)
+        ys = [sum(by_multiplier[2**x]) / len(by_multiplier[2**x]) for x in xs]
+        best = xs[min(range(len(ys)), key=ys.__getitem__)]
+        role_lrs[role] = 2 ** (round(2 * best) / 2)
+    return role_lrs
+
+
 def proxy_lr(rows, arch, arm="engine", gauge="mup"):
     candidates = [
         row
@@ -324,9 +353,7 @@ def generate(variant, stage, phase, results):
                 (
                     [lrs[0] - 1, lrs[0] - 0.5]
                     if optimum == lrs[0]
-                    else [lrs[-1] + 0.5, lrs[-1] + 1]
-                    if optimum == lrs[-1]
-                    else []
+                    else [lrs[-1] + 0.5, lrs[-1] + 1] if optimum == lrs[-1] else []
                 )
                 if phase == "extend"
                 else [optimum - 0.5, optimum, optimum + 0.5]
@@ -435,11 +462,16 @@ def generate(variant, stage, phase, results):
             w, d = PROTOCOL["proxy"][arch]
             for gauge in ("mup", "unit"):
                 lr = proxy_lr(rows, arch, gauge=gauge)
-                for role in ("in", "hidden", "write", "out", "vector"):
-                    for octave in (-2, -1, 0, 1, 2):
-                        c = base_config(variant, "X", arch, "engine", w, d, lr, 1)
-                        c.update(gauge=gauge, role_lr={role: 2**octave}, scan_role=role)
-                        configs.append(c)
+                fixed = fitted_role_lrs(rows, arch, gauge)
+                roles = ("in", "hidden", "write", "out", "vector")
+                if len(fixed) == len(roles):
+                    continue
+                role = roles[len(fixed)]
+                for octave in (-2, -1, 0, 1, 2):
+                    c = base_config(variant, "X", arch, "engine", w, d, lr, 1)
+                    role_lr = {**fixed, role: 2**octave}
+                    c.update(gauge=gauge, role_lr=role_lr, scan_role=role)
+                    configs.append(c)
     elif phase == "xfinal":
         for arch in ("llama", "deepseek"):
             w, d = PROTOCOL["proxy"][arch]
@@ -455,7 +487,10 @@ def generate(variant, stage, phase, results):
                         proxy_lr(rows, arch, gauge=gauge),
                         seed,
                     )
-                    c.update(gauge=gauge, transfer_source="own")
+                    role_lr = fitted_role_lrs(rows, arch, gauge)
+                    if len(role_lr) != 5:
+                        raise ValueError(f"missing {arch} {gauge} role scans")
+                    c.update(gauge=gauge, role_lr=role_lr, transfer_source="own")
                     configs.append(c)
     elif phase == "xtransfer":
         w, d = PROTOCOL["proxy"]["deepseek"]

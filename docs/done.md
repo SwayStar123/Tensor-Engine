@@ -1,4 +1,7 @@
 # Done
+- **Release gate and analysis dry run (2026-10-22).** Synthetic boundary fixtures cover every go/no-go gate, exact
+  SMALL/MEDIUM matrices, ordered exploratory phases, planted optima and drift, divergence, and generated reports.
+
 - **Release-run harness (2026-10-22).** Added deterministic preprocessing, DCP resume, validation-stage packing and
   collection, sweep analysis, and JUPITER launch tooling; it is unvalidated until the ladder's Stage 1.
 

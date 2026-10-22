@@ -59,7 +59,7 @@ def plot_landscapes(rows, output):
         found = False
         for arm in ("sp", "mup", "engine"):
             points = [
-                (row["log2_lr"], row["val_loss"])
+                (row["log2_lr"], measured_loss(row))
                 for row in rows
                 if row.get("arch") == arch
                 and row.get("arm") == arm
@@ -133,9 +133,7 @@ def main(argv=None):
     for key, points in curves.items():
         xs = sorted(points)
         ys = [
-            float(
-                np.mean([math.inf if value is None else value for value in points[x]])
-            )
+            float(np.mean([measured_loss({"val_loss": value}) for value in points[x]]))
             for x in xs
         ]
         optimum = (
