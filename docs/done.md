@@ -1,4 +1,8 @@
 # Done
+- **P0.9 centered backward for affine primitives (2026-10-22).** Fixed linear maps and parameter-affine maps now pass
+  the centered cotangent (plus a per-copy parameter deviation where applicable); a multi-width RoPE VJP probe
+  distinguishes the tightened n^-1/2 centered scale from the former constant whole-gradient bound.
+
 - **P0.5 mHC executed Sinkhorn bounds (2026-10-15, PR #22).** The engine carries simultaneous-axis Sinkhorn copy
   symmetry, derives and exports its inverse-composed-depth epsilon, and uses either that exponent or the
   width-constant positive-epsilon exponent in fixed-size copy propagation while rejecting conflicting consumers. Lean

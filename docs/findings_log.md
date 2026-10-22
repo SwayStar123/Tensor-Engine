@@ -3,6 +3,14 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-22 — Shared affine Jacobians preserve centered-gradient scaling
+
+For RoPE and the other fixed or parameter-affine primitives, copy centering commutes with the input VJP; a per-copy
+parameter deviation supplies the only additional first-order term. The engine now uses that rule instead of the whole
+gradient bound. A CPU probe over copy widths 16--256 measures RoPE's centered VJP at n^-1/2 while its whole VJP stays
+constant. Random or input-dependent Jacobians remain conservative (`dropout`, `delta_rule`, `route`, `pool`,
+`depth_read`).
+
 ## 2026-10-16 — mHC Sinkhorn reads are unknown under the copy-deviation rules
 
 With the mixing contracting the streams' deviation, the mixing-logit gate and bias carry no depth exponent, so the

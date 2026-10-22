@@ -15,6 +15,7 @@ def rotary(x, inverse: bool = False, position_scale: float = 1):
 
 class Rope(Primitive):
     kind = "rope"
+    affine = True
 
     claims = ("ROPE_ROTATION",)
 

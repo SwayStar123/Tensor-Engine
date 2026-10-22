@@ -14,6 +14,7 @@ from .base import Primitive
 
 class Lerp(Primitive):
     kind = "lerp"
+    affine = True
     sums_operands = True
 
     claims = ("LERP_FORWARD", "LERP_DELTA", "LERP_BACKWARD", "GAIN_PARAM_GRADIENT")
