@@ -19,6 +19,7 @@
      propagation_gain   fi fo share (opt)      -> [rules.propagation_gain(fi, fo, share)]
      effective_count    size how diluted       -> [rules._effective_count(size, how, diluted)]
      init_gain          size                   -> [rules.init_gain(size)]
+     eval_regime        xs saturates           -> evaluate Regime with xs[0] as operand and xs[1] as gain
      prune              terms                  -> rules._prune(terms)
      sweep              n_in strict ops        -> solve.evaluate's propagation (`Sweep.lean`): `ops` is the ops'
                                                   field strings (the keys above plus `in`: input tensor indices
@@ -311,6 +312,9 @@ def answer (fn : String) (f : Fields) : Except String String := do
     return runRule ((fun e => [some e]) <$> effectiveCount (← mono f "size") (str f "how") (← mono f "diluted"))
   if fn == "init_gain" then
     return runRule (pure [some (initGain (← mono f "size"))])
+  if fn == "eval_regime" then
+    let env : Env := { op := ← opInfo f, xs := ← list f "xs", p := none, ctx := ← context f }
+    return runRule (some' (eval env (.regime (.input 0) (.input 1) (bool f "saturates"))))
   if fn == "sweep" || fn == "sweep_builtin" then
     return ← answerSweep f
   if fn == "prune" then

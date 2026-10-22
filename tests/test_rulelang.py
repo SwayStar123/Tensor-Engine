@@ -10,7 +10,7 @@ from tensor_engine import Mono, rules
 from tensor_engine.assumptions import Assumptions
 from tensor_engine.exponents import Affine, Var as LPVar, mono_max
 from tensor_engine.rulelang import (NOTHING, ONE_, Absent, Case, Cat, Change, Do, Emit, If, Input, IsMono, Let, MaxOf,
-                                    Ref, Require, RuleSet, Str, Sub, Sum, Term, claim, present)
+                                    Ref, Regime, Require, RuleSet, Str, Sub, Sum, Term, claim, present)
 from tensor_engine.rulelang.lean import TARGET, arms, camel, dispatch, render
 from tensor_engine.rulelang.semantics import delta as run_delta
 from tensor_engine.rulelang.semantics import forward as run_forward
@@ -148,6 +148,22 @@ def test_effects_run_in_evaluation_order_and_have_no_terms():
     out = _forward(Do(Cat(Require(Input(0), "{kind} {name}"), Emit("local", Input(1))), Input(1)), [W, L], ctx)
     assert out == [L]
     assert ctx.calls == [("require", W, "test y"), ("emit", rules.Channel.LOCAL, L)]
+
+
+@pytest.mark.parametrize("saturates", (False, True))
+def test_regime_records_its_gain_and_only_a_saturating_read_requires_the_gained_operand(saturates):
+    ctx = _Ctx()
+    gain = L * 2
+    assert _forward(Regime(0, "scaled input", saturates, Input(1)), [W, gain], ctx) == []
+    expected = [("regime", 0, "scaled input", saturates, gain)]
+    if saturates:
+        expected.append(("require", W + gain, "scaled input of test y must be O(1)"))
+    assert ctx.calls == expected
+
+
+def test_regime_rejects_an_absent_gain():
+    with pytest.raises(ValueError, match="regime gain: expected one term, got 0"):
+        _forward(Regime(0, "input", True, NOTHING), [W])
 
 
 def test_term_checks_its_count_and_sub_needs_one_term():

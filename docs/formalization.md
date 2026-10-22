@@ -392,8 +392,8 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   `Primitive.rule_set`) generated into `Rules/Gen.lean` (`python -m tensor_engine.rulelang --write`) and run by
   `Rules/Lang.lean`'s `eval`; `Proofs/RuleCheck/GenRules.lean` evaluates their named parts for the per-op proofs.
   The evaluator, vocabulary and shared gains remain two implementations (Python / Lean), tied by the differential test.
-  Symbolic affine `Minimum` evaluation, including its LP rows and disjunction, is Python-only and is not covered by
-  `LangSound`; Lean models only its conservative monomial semantics.
+  The symbolic affine branch of `Saturate` (`_LPContext.minimum`), including its LP rows and disjunction, is Python-only
+  and is not covered by `LangSound`; Lean models only its conservative monomial semantics.
 - [x] Differential test (`tests/test_rulecheck_differential_*.py`): the model equals rules.py exactly on every rule call of
   the behaviour-dump derivations plus randomly shifted copies; it catches both historical
   bugs (attention backward's sum over keys, sigmoid) and a swapped contract backward when re-introduced (45,517 queries

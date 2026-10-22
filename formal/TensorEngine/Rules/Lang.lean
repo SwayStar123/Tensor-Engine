@@ -235,7 +235,8 @@ def eval (env : Env) : Expr → RuleM (List Exp)
   | .require e => do requireAll (← eval env e); return []
   | .regime operand gain saturates => do
     let x ← oneTerm (← eval env operand)
-    if saturates then requireLe x Exp.one
+    let g ← oneTerm (← eval env gain)
+    if saturates then requireLe (x.add g) Exp.one
     return []
   | .emit channel e => do emitAll channel (← eval env e); return []
   | .seq effect next => do

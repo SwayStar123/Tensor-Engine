@@ -303,6 +303,7 @@ theorem ke_eval (env : Env) : ∀ e : Expr, e.emitFree = true → KE (eval env e
   | .regime operand gain saturates, h => by
     simp only [Expr.emitFree, Bool.and_eq_true] at h
     have := ke_eval env operand h.1
+    have := ke_eval env gain h.2
     simp only [eval]; ke_tac
   | .emit channel e, h => by simp [Expr.emitFree] at h
   | .seq effect next, h => by
@@ -400,6 +401,11 @@ theorem ke_runDelta (op : OpInfo) (hl : op.kind ≠ "linear") (hg : op.kind ≠ 
     (ctx : Ctx) : KE (rs.runDelta op xs ds p ctx) :=
   ke_eval _ _ (delta_emitFree op.kind hl hg rs hrs)
 
+theorem ke_hyperMixed (op : OpInfo) (dMixing : Option Exp) (deviations means : List Exp) (sources : Exp) :
+    KE (hyperMixed op dMixing deviations means sources) := by
+  unfold hyperMixed
+  ke_tac
+
 /-- The delta rule of every op kind but `linear` and `grouped` emits nothing. -/
 theorem ke_delta (op : OpInfo) (hl : op.kind ≠ "linear") (hg : op.kind ≠ "grouped")
     (xs : List Exp) (ds : List (Option Exp))
@@ -422,6 +428,7 @@ theorem ke_delta (op : OpInfo) (hl : op.kind ≠ "linear") (hg : op.kind ≠ "gr
   all_goals first
     | exact h1 _ _ _ | exact h2 _ _ _ | exact h3 _ _ | exact h4 _ _ | exact h5 _ _ | exact h6 _ _ _ _ _
     | exact h7 _ _ _ | exact h8 _ _ _ | exact h9 _ _ _ | exact h10 _ | exact h11 _ | exact h12 _ _ _ _
+    | exact h13 _ _ _ _ _
     | exact ke_runDelta op hl hg _ ‹_› _ _ _ _
 
 end TensorEngine.Rules

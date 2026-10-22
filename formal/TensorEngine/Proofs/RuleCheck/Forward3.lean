@@ -86,7 +86,8 @@ theorem forward_softmax_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kin
     (qz n : ℝ → ℝ) (hn : ∀ N : ℝ, 1 ≤ N → n N = N ^ val A r kx) (K : ℝ)
     (hid : ∀ N : ℝ, 1 ≤ N → qz N * n N ^ 2 ≤ K) : ∃ m, maxList ts = some m ∧ Upper A r qz m := by
   have heq : (forwardPrim op (x :: rest) p ctx).run s
-      = (requireLe x Exp.one >>= fun _ => SOFTMAX_UNIFORM_INIT.exponent [("keys", kx)]).run s := by
+      = (requireLe (x.add Exp.one) Exp.one >>= fun _ =>
+          SOFTMAX_UNIFORM_INIT.exponent [("keys", kx)]).run s := by
     simp [forwardPrim, hk, hkeys, nth, need, bounded]
   rw [heq] at h
   obtain ⟨_, s1, h1⟩ := run_bind_ok _ _ _ _ _ h

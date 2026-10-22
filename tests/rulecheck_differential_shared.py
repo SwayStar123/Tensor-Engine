@@ -77,7 +77,7 @@ from tensor_engine.primitives.hyper_residual import conformance_graph as hyper_r
 from tensor_engine.primitives.position_mean import conformance_graph as position_mean_graph
 from tensor_engine.primitives.spatial_transform import conformance_graph as spatial_transform_graph, inserts_constant
 from tensor_engine.primitives.spatial_pool import conformance_graph as spatial_pool_graph
-from tensor_engine.rulelang import semantics, vocabulary
+from tensor_engine.rulelang import NOTHING, Input, Regime, RuleSet, semantics, vocabulary
 from tests.lean_runner import build_exe, requires_lean, run_exe
 from tests.patching import patch_everywhere
 
@@ -128,6 +128,19 @@ def growing_mix_graph() -> Graph:
     weights = g.input("weights", n, encoding="dense")
     values = g.input("values", (n, d), encoding="dense")
     g.loss(g.mix(weights, values, n, "mix"))
+    return g
+
+
+def growing_hyper_residual_graph() -> Graph:
+    g = Graph()
+    n, d = g.dim("streams", heads=1), g.dim("features", width=1)
+    stream = g.stream(g.input("stream_input", (n, d), encoding="dense"), "stream",
+                      depth=Mono.of(depth=1))
+    logits = g.input("logits", (n, n), encoding="dense")
+    mixing = g.sinkhorn(logits, n, n, "mixing")
+    write = g.input("write", n, encoding="dense")
+    branch = g.input("branch", d, encoding="dense")
+    g.loss(g.hyper_residual(stream, mixing, write, branch, "residual", scale=Mono()))
     return g
 
 
@@ -1136,6 +1149,34 @@ def _mismatches(queries: dict) -> list[str]:
                 else not ans.startswith("ok ") or _parse_answer(ans) != queries[q])]
 
 
+def _regime_evaluator_query(xs, saturates: bool):
+    graph = Graph()
+    dim = graph.dim("hidden", width=1)
+    op = graph.act(graph.input("x", dim), "relu").producer
+    fields = {**_op_fields(op), **_assumption_fields(Assumptions()), "xs": _l(xs),
+              "saturates": "1" if saturates else "0"}
+    ctx = _Context(Assumptions())
+    rule_set = RuleSet("regime_probe", Regime(0, "input", saturates, Input(1)), NOTHING, ())
+    try:
+        expected = _expected(semantics.forward(rule_set, op, xs, None, ctx), ctx.requires, ctx.emits)
+    except Exception:  # noqa: BLE001  (the Lean evaluator must reject the same missing gain)
+        expected = ERROR
+    return _query("eval_regime", fields), expected
+
+
+@requires_lean
+def test_regime_evaluators_agree_on_nonzero_gain_and_missing_gain():
+    operand = Mono.of(width=Fraction(-2, 3))
+    gain = Mono.of(depth=Fraction(3, 5))
+    saturating = _regime_evaluator_query([operand, gain], True)
+    nonsaturating = _regime_evaluator_query([operand, gain], False)
+    missing_gain = _regime_evaluator_query([operand], True)
+    assert saturating[1] == ((), ((operand + gain, Mono()),), ())
+    assert nonsaturating[1] == ((), (), ())
+    assert missing_gain[1] == ERROR
+    assert not _mismatches(dict((saturating, nonsaturating, missing_gain)))
+
+
 @requires_lean
 def test_lean_rule_model_equals_rules_py():
     queries, failed, _ = collected()
@@ -1492,6 +1533,21 @@ def _frontier_variant_queries() -> dict:
     # a lerp's step gradient at init (no derivation evaluates a lerp graph at that gradient scale)
     queries.update(_direct_query(M.hdit_graph(), "lerp", "param_activation",
                                  [Mono.of(width=Fraction(1, 3)), Mono.of(width=Fraction(1, 5))], assumptions=init))
+    return queries
+
+
+def _hyper_branch_gradient_queries():
+    graph = growing_hyper_residual_graph()
+    xs = [Mono.of(width=Fraction(i, 8)) for i in range(1, 5)]
+    queries = {}
+    for mode, stream_gain in (("init", "1/2"), ("training", 1)):
+        result = _direct_query(graph, "hyper_residual", "backward", xs,
+                               assumptions=Assumptions(gradient_scale=mode))
+        query, answer = next(iter(result.items()))
+        assert " stream_size=heads:1 " in query
+        assert answer[0][3] == Mono.of(width="3/8", batch=Fraction(-1, 7),
+                                       depth=Fraction(-1, 11), heads=stream_gain)
+        queries.update(result)
     return queries
 
 

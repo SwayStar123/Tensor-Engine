@@ -375,9 +375,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
         attribute reads need `OpInfo` to carry an attribute map (a protocol change);
       - the shared gains (`update_gains`, `sum_gains`, `propagation_gain`, `_prune`, `_effective_count`) and the
         evaluator itself remain two implementations (Python / Lean), tied by the differential test only;
-      - the solver's symbolic (`Affine`) pass is not modelled in Lean (`IsMono` is true there): symbolic `Minimum`, its
-        auxiliary variable, LP rows and disjunction are Python-only, tested there, and outside `LangSound`;
-      - soundness (`LangSound.lean`): executable `Minimum` is covered; `reads_sound` is instantiated for every
+      - the solver's symbolic (`Affine`) pass is not modelled in Lean (`IsMono` is true there): the symbolic affine
+        branch of `Saturate` (`_LPContext.minimum`), its auxiliary variable, LP rows and disjunction are Python-only,
+        tested there, and outside `LangSound`;
+      - soundness (`LangSound.lean`): executable `Saturate` is covered; `reads_sound` is instantiated for every
         activation, identity rules and the linear op at init; the other ported forward rules, and every ported delta /
         backward rule, are covered by their per-op theorems (which run the generated rules), not by `Reads`
         derivations; multi-term claim arguments (update gains) are read only through a leaf; the leaves are the claims'

@@ -2,8 +2,9 @@
 - **P0.8.2 one source for the rules, first fragment (2026-10-14).** 22 of 40 kinds write their exponent rules once in a
   rule language (`tensor_engine/rulelang`, `Primitive.rule_set`), evaluated in Python and generated into
   `Rules/Gen.lean` (`python -m tensor_engine.rulelang --write`); their hand-written Python and Lean rules are deleted,
-  and position_mean / spatial_pool / spatial_transform enter the Lean model. `Minimum` has one conservative monomial
-  semantics in Python and Lean; its symbolic affine LP rows and disjunction remain Python-only and outside `LangSound`.
+  and position_mean / spatial_pool / spatial_transform enter the Lean model. `Saturate` has matching conservative
+  monomial semantics in Python and Lean; its symbolic affine branch (`_LPContext.minimum`), including the LP rows and
+  disjunction, remains Python-only and outside `LangSound`.
   Soundness once for the language (`LangSound.lean`, including a `minimum` case no derivation uses yet), with
   `GenFwdHyp` for every activation and every identity rule.
   Remaining: todo P0.8.2.
