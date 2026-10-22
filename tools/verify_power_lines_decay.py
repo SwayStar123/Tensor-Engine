@@ -26,12 +26,21 @@ def _parameters(eta, decay):
     return np.array([np.log(fraction / (1 - fraction)), np.log(decay)])
 
 
+def _modes(modes, steps):
+    """The truncation: an explicit positive count, or the default for this duration."""
+    if modes is None:
+        return max(128, int(4 * np.sqrt(steps)))
+    if not isinstance(modes, int) or modes < 1:
+        raise ValueError(f"modes must be a positive integer, got {modes!r}")
+    return modes
+
+
 def final_loss(parameters, steps, target_power, *, finite_target=False,
                spectrum_power=2.0, initial_power=4.0, noise_power=0.0,
                modes=None):
     """Exact mean/variance recursion for scheduled SGD on diagonal quadratics."""
     eta, decay = _rates(parameters)
-    modes = modes or max(128, int(4 * np.sqrt(steps)))
+    modes = _modes(modes, steps)
     index = np.arange(1, modes + 1, dtype=float)
     hessian = index ** -spectrum_power
     initial_error_sq = 2 * index ** -initial_power / hessian
@@ -84,11 +93,13 @@ def stable_optimum(steps, target_power, *, finite_target=False,
                    spectrum_power=2.0, initial_power=4.0, noise_power=0.0,
                    modes=None, starts=None):
     """Find a bounded stable optimum and diagnose local and tail convergence."""
-    modes = modes or max(128, int(4 * np.sqrt(steps)))
+    modes = _modes(modes, steps)
     kwargs = dict(steps=steps, target_power=target_power,
                   finite_target=finite_target, spectrum_power=spectrum_power,
                   initial_power=initial_power, noise_power=noise_power, modes=modes)
-    starts = starts or ((-2, -8), (0, -3), (2, -3))
+    starts = ((-2, -8), (0, -3), (2, -3)) if starts is None else starts
+    if not starts:
+        raise ValueError("starts must be nonempty")
     results = _optimize_joint(kwargs, starts)
     best = min(results, key=lambda result: result.fun)
     eta, decay = _rates(best.x)
@@ -155,7 +166,7 @@ def fixed_eta_horizons(*, durations=(2048, 4096, 8192, 16384), eta=1.0,
     horizons = []
     truncation_errors = []
     for duration in durations:
-        count = modes or max(128, int(4 * np.sqrt(duration)))
+        count = _modes(modes, duration)
         optimum = _optimize_fixed_eta(duration, eta, count)
         if min(optimum.x - LOG_DECAY_BOUNDS[0], LOG_DECAY_BOUNDS[1] - optimum.x) < 2e-3:
             raise AssertionError(f"fixed-eta optimum reached a boundary at D={duration}")

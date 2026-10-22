@@ -54,3 +54,12 @@ def test_fixed_eta_truncation_check_reoptimizes_each_mode_count(monkeypatch):
     monkeypatch.setattr(verify_power_lines_decay, "_optimize_fixed_eta", optimize)
     verify_power_lines_decay.fixed_eta_horizons(durations=(16,), modes=32)
     assert mode_counts == [32, 64]
+
+
+def test_invalid_truncation_and_starts_are_rejected():
+    with pytest.raises(ValueError, match="modes"):
+        verify_power_lines_decay.final_loss((0.0, -3.0), 64, 4, modes=0)
+    with pytest.raises(ValueError, match="modes"):
+        fixed_eta_horizons(durations=(64,), modes=0)
+    with pytest.raises(ValueError, match="starts"):
+        verify_power_lines_decay.stable_optimum(64, 4, starts=())
