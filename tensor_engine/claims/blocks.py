@@ -21,7 +21,7 @@ AREA = "Blocks"
 LEAN_IMPORTS = ("Mathlib.Probability.Distributions.Gaussian.Multivariate", "TensorEngine.Proofs.Blocks.Moe", "TensorEngine.Proofs.Blocks.AttnWitness",
                 "TensorEngine.Proofs.Blocks.FixedKV", "TensorEngine.Proofs.Blocks.Backward",
                 "TensorEngine.Proofs.Blocks.TrainWit", "TensorEngine.Proofs.Blocks.MoeGroup",
-                "TensorEngine.Proofs.Blocks.ClassExp", "TensorEngine.Proofs.Blocks.GqaWit",
+                "TensorEngine.Proofs.Blocks.ClassExp", "TensorEngine.Proofs.Blocks.ClassZdotRect", "TensorEngine.Proofs.Blocks.GqaWit",
                 "TensorEngine.Proofs.Blocks.MqaG", "TensorEngine.Proofs.Blocks.RandStream",
                 "TensorEngine.Proofs.Blocks.TrainExec", "TensorEngine.Proofs.Blocks.TrainWit2",
                 "TensorEngine.Proofs.Blocks.TrainAllExec", "TensorEngine.Proofs.Blocks.TrainGrad",
@@ -1010,6 +1010,70 @@ BLOCK_CLASS_ZDOT = Claim(
 """,
 )
 
+
+BLOCK_CLASS_ZDOT_RECURSION = Claim(
+    name="block_class_zdot_recursion",
+    used_by=("the rectangular restatement of `propagation_zdot`: the built component is the class-filtered Gaussian "
+             "projection, with the adjoint aspect ratio made explicit"),
+    statement=("Limit-level class-normalised Gram--Schmidt step for any finite set T of earlier uses. The covariance "
+               "of an innovation f with Gaussian coordinate xi_t is multiplied by rhoOut/rhoIn, the aspect ratio of "
+               "a matrix normalised by its input width. The projection plus its residual reconstructs f exactly. For "
+               "positive rhoIn and rhoOut, the rho-weighted squared coefficients are bounded by E[f^2] (Bessel); if "
+               "f is unchanged when xi_t is varied, that coefficient is zero (GIA). This is a theorem about the "
+               "master-theorem limit residual; the arbitrary-size executed-program convergence remains open."),
+    terms=(),
+    lean_identity="""
+(∀ {k : ℕ} (T : Finset (Fin k)) (f : (Fin k → ℝ) → ℝ) (ξ : Fin k → ℝ),
+  (∑ t ∈ T, Blocks.ClassZdotRect.covariance f t * ξ t) +
+    Blocks.ClassZdotRect.projectionResidual T f ξ = f ξ) ∧
+(∀ {k : ℕ} (T : Finset (Fin k)) {f : (Fin k → ℝ) → ℝ} {L : ℝ} {p : ℕ},
+  Limits.PseudoLipschitz f L p → ∀ {rhoIn rhoOut : ℝ}, 0 < rhoIn → 0 < rhoOut →
+  ∑ t ∈ T, ((rhoIn / rhoOut) * Blocks.ClassZdotRect.zdotCoeff rhoIn rhoOut f t) ^ 2
+    ≤ ∫ ξ, f ξ * f ξ ∂(Programs.stdPi k)) ∧
+(∀ {k : ℕ} (t : Fin k) {f : (Fin k → ℝ) → ℝ} {L : ℝ} {p : ℕ},
+  Limits.PseudoLipschitz f L p →
+  (∀ ξ x, f (Function.update ξ t x) = f ξ) → ∀ rhoIn rhoOut : ℝ,
+  Blocks.ClassZdotRect.zdotCoeff rhoIn rhoOut f t = 0)
+""",
+)
+
+BLOCK_CLASS_ZDOT_RAY = Claim(
+    name="block_class_zdot_ray",
+    used_by="rectangular Z-dot coefficients on arbitrary positive, possibly irrational or inexact, class-size rays",
+    statement=("Growing-ray transfer. For arbitrary integer sizes nIn(i), nOut(i), if their normalisations by a common "
+               "positive scale converge to rhoIn > 0 and rhoOut, and the program covariance q(i) converges to q*, then "
+               "(nOut/nIn)q converges to (rhoOut/rhoIn)q*. No exact multiples, rational ratios, or selected subsequence "
+               "are assumed. Conditional on covariance convergence: an arbitrary-class master theorem proving that "
+               "premise for executed block programs is not yet proved."),
+    terms=(),
+    lean_identity="""
+∀ {ι : Type} [Preorder ι] (l : Filter ι) (nIn nOut : ι → ℕ) (base q : ι → ℝ)
+  (rhoIn rhoOut qStar : ℝ),
+  Filter.Tendsto (fun i => (nIn i : ℝ) / base i) l (nhds rhoIn) →
+  Filter.Tendsto (fun i => (nOut i : ℝ) / base i) l (nhds rhoOut) →
+  Filter.Tendsto q l (nhds qStar) → (∀ᶠ i in l, base i ≠ 0) → (∀ᶠ i in l, nIn i ≠ 0) → 0 < rhoIn →
+  Filter.Tendsto (fun i => ((nOut i : ℝ) / nIn i) * q i) l
+    (nhds ((rhoOut / rhoIn) * qStar))
+""",
+)
+
+BLOCK_CLASS_ZDOT_RAY_WITNESS = Claim(
+    name="block_class_zdot_ray_witness",
+    used_by="nonvacuity of `block_class_zdot_ray` for unequal classes and a nonzero Gaussian covariance",
+    statement=("Nonzero two-class witness. The input class has ratio 1 and the output class follows the inexact ray "
+               "ceil(sqrt(2) x), whose ratio tends to the positive irrational sqrt(2). With a genuine standard Gaussian "
+               "coordinate, E[z^2] = 1 and the rectangular coefficient sqrt(2) E[z^2] is nonzero. This witnesses the "
+               "coefficient transfer, not convergence of a complete arbitrary-size executed program."),
+    terms=(),
+    lean_identity="""
+(0 : ℝ) < Real.sqrt 2 ∧
+Filter.Tendsto (fun x : ℝ => (Blocks.ClassZdotRect.irrationalSize x : ℝ) / x)
+  Filter.atTop (nhds (Real.sqrt 2)) ∧
+(∫ z, z * z ∂(ProbabilityTheory.gaussianReal 0 1)) = 1 ∧
+(Real.sqrt 2 / 1) * (∫ z, z * z ∂(ProbabilityTheory.gaussianReal 0 1)) ≠ 0
+""",
+)
+
 BLOCK_CLASS_ZDOT_EXPANSION = Claim(
     name="block_class_zdot_expansion",
     used_by=("validation (tests/test_claims_blocks.py::test_class_zdot_expansion_activation, "
@@ -1423,7 +1487,7 @@ CLAIMS: tuple[Claim, ...] = (BLOCK_EMBEDDING_EXACT, BLOCK_RESAMPLE_LAW, BLOCK_MA
                              BLOCK_MASTER_FREE, BLOCK_SQUARE_CASE, BLOCK_ZDOT_RATIO, BLOCK_ATTENTION_HEADS,
                              BLOCK_MOE_EXPERTS, BLOCK_ATTENTION_WITNESS, BLOCK_MQA,
                              BLOCK_ATTENTION_BACKWARD, BLOCK_ZDOT_STEIN, BLOCK_TRAIN_EXEC, BLOCK_TRAIN_LIMIT, BLOCK_TRAIN_ALL_ONE, BLOCK_TRAIN_GRAD, BLOCK_TRAIN_WITNESS,
-                             BLOCK_MOE_GROUP, BLOCK_MOE_NORM, BLOCK_CLASS_ZDOT, BLOCK_CLASS_ZDOT_EXPANSION, BLOCK_GQA_WITNESS, BLOCK_GQA_GROUPS, BLOCK_MQA_KEY_GROUPS, BLOCK_RANDOM_STREAM,
+                             BLOCK_MOE_GROUP, BLOCK_MOE_NORM, BLOCK_CLASS_ZDOT, BLOCK_CLASS_ZDOT_RECURSION, BLOCK_CLASS_ZDOT_RAY, BLOCK_CLASS_ZDOT_RAY_WITNESS, BLOCK_CLASS_ZDOT_EXPANSION, BLOCK_GQA_WITNESS, BLOCK_GQA_GROUPS, BLOCK_MQA_KEY_GROUPS, BLOCK_RANDOM_STREAM,
                              BLOCK_RANDOM_STREAM_GENERAL, BLOCK_RANDOM_KERNEL, BLOCK_RANDOM_OUT,
                              BLOCK_MASTER_PIECEWISE, BLOCK_SINGLE_USE, BLOCK_TOPK_GATES, BLOCK_MOE_TOPK,
                              BLOCK_MOE_TOPK_WITNESS, BLOCK_MOE_SHARED_ROUTER, BLOCK_MOE_EXPERT_WITNESS,
@@ -1444,7 +1508,7 @@ EXTRA_THEOREMS: tuple[str, ...] = (
     "Blocks.plx_trPsi", "Blocks.twRows_law", "Blocks.twit_blockLimit", "Blocks.twStat_at", "Blocks.map_sel_sum_var", "Blocks.condMean_pos", "Blocks.mqaLaw_lim_set",
     "Blocks.cond_gauss", "Blocks.rs_joint_law", "Blocks.rs_block_limit", "Blocks.gram_cvp", "Blocks.map_orth_family",
     "Blocks.pi_map_inj", "Blocks.int_pair", "Blocks.hq_not_ae_const", "Blocks.hq_sq_gt", "Blocks.mqaG_keys_law", "Blocks.group_bound",
-    "Blocks.class_adjoint", "Blocks.class_zdot_limit", "Blocks.ea_blockLimit_zRight", "Blocks.eaRows_law", "Blocks.stdG_coord_mul",
+    "Blocks.class_adjoint", "Blocks.class_zdot_limit", "Blocks.ClassZdotRect.size_ratio_tendsto", "Blocks.ea_blockLimit_zRight", "Blocks.eaRows_law", "Blocks.stdG_coord_mul",
     "Blocks.train_limit", "Blocks.exec_state", "Blocks.exec_moments", "Blocks.eF_eq", "Blocks.lin_step", "Blocks.eU_step",
     "Blocks.headDQ_smul", "Blocks.ts_row_x", "Blocks.ts_row_proj", "Blocks.ts_row_u", "Blocks.train_exec_limit",
     "Blocks.integral_odd_zero", "Blocks.twMom1_f0", "Blocks.twAttnStat_at", "Blocks.twit_attn_positive",

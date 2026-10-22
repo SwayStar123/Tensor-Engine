@@ -9,6 +9,7 @@ import TensorEngine.Proofs.TrainedRules.Witness
 import TensorEngine.Proofs.TrainedRules.InProbMlp
 import TensorEngine.Proofs.TrainedRules.SplitWitness
 import TensorEngine.Proofs.TrainedRules.ZdotBound
+import TensorEngine.Proofs.Blocks.ClassZdotRect
 import TensorEngine.Proofs.TrainedRules.SplitTight
 import TensorEngine.Proofs.TrainedRules.SplitNode
 import TensorEngine.Proofs.TrainedRules.SplitNodeB
@@ -78,19 +79,17 @@ def propagation_split_nonvacuous_identity : Prop :=
     (∀ j, ∫ ω, (b j ω) ^ 2 = k ^ 2 * p) ∧ (∀ j, ∫ ω, (e j ω) ^ 2 = 1) ∧
     (∀ j (i : Fin p), ¬ IndepFun (Z i j) (b j))
 
-/-- The limit (one dimension class, square matrices) of a NETSOR⊤+ program, instruction k and the earlier uses t of the class opposite to k (the transposed uses, for a forward k). The coherent part of W x (x the input of k) is Σ_t c*_tk dir_t with c*_tk = `zdotC` = E[ξ_t res_k(ξ)] (`zdotStar_eq_cov`: the coefficient of the input's Gram-Schmidt residual along the Gaussian ξ_t of the use t, i.e. the coefficients of the L²-projection of res_k on the span of the opposite class's Gaussians: the part of the input built through W^T). (1) Bessel: Σ_t (c*_tk)² <= E res_k² (= L*_kk², `pivot_sq_eq`): the built part is never larger than the input's innovation, whatever its dependence on W (φ jointly pseudo-Lipschitz; no nondegeneracy). (2) GIA: when every φ is differentiable and res_k does not depend on ξ_t, c*_tk = 0 (`zdotGM_eq_zero_of_indep`): a change independent of the earlier transposed uses' Gaussians has nothing built through W^T, so W acts on it with the CLT gain alone (the engine's built share `none`, e.g. a stop-gradient input). Only ONE dimension class n (square matrices) and the limit: there the coherent and CLT gains coincide (fan_in = fan_out), so this theorem fixes the structure (built part = projection, size <= the input's, zero iff independent) but not the exponent claim for a rectangular W (claims.PROPAGATION_SPLIT, proved at finite width from the operator norm and independence); extending the master theorem to rectangular dimension classes (todo P0.7.2) would give the exponent claim from this theorem. The size of the built part of a TRAINED network's change is not computed here (the engine derives it from the gradient flow, `provenance.built_parts`).
-    Used by: `provenance.built_parts`: what the Z-dot theorem (`netsor_moment_zdot_stein`, `netsor_yang_zdot`) says about the part of an input built through W^T: its size is at most the input's, and it is zero for a change independent of the opposite class's Gaussians (the share `none`). -/
+/-- Rectangular limit-level Z-dot structure, restated from `block_class_zdot_recursion`. For an input-class ratio rhoIn > 0 and output-class ratio rhoOut > 0, the coefficient of an earlier opposite-class Gaussian direction is (rhoOut/rhoIn) E[xi_t f]. After undoing that adjoint factor, Bessel bounds the sum of squared coefficients by E[f^2]. If f is unchanged when xi_t varies, GIA makes the coefficient zero. This covers arbitrary real class ratios and reduces to the old square statement at equal ratios. The growing-ray coefficient transfer is `block_class_zdot_ray`. Not proved: the arbitrary-size master theorem that supplies covariance convergence for an executed program, or the size of a trained network's built share; therefore the generic engine decomposition remains conditional on that premise.
+    Used by: `provenance.built_parts`: the Z-dot part is a class-normalised Gaussian projection; its aspect-ratio weight supplies the rectangular fan_out/fan_in constant while the share magnitude remains an engine input. -/
 def propagation_zdot_identity : Prop :=
-  ∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ)
-    (φ ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ), Programs.GenX.JointPL φ → ∀ {K k : ℕ},
-    (∑ t ∈ Finset.univ.filter (fun t : Fin k => Programs.cls mat tr t = Programs.oppClass mat tr k),
-        (Programs.GenX.pg (Programs.GenX.thetaStarG mat tr σ φ ψ K (k + 1)) 2 k t) ^ 2
-      ≤ ∫ ξ, Programs.GenX.resStar mat tr σ φ ψ K k ξ * Programs.GenX.resStar mat tr σ φ ψ K k ξ ∂(Programs.stdPi k)) ∧
-    ((∀ a (v : Fin a → ℝ), Differentiable ℝ (φ a v)) → ∀ t (htk : t < k),
-      Programs.cls mat tr t = Programs.oppClass mat tr k →
-      (∀ ξ (x : ℝ), Programs.GenX.resStar mat tr σ φ ψ K k (Function.update ξ ⟨t, htk⟩ x)
-        = Programs.GenX.resStar mat tr σ φ ψ K k ξ) →
-      Programs.GenX.pg (Programs.GenX.thetaStarG mat tr σ φ ψ K (k + 1)) 2 k t = 0)
+  (∀ {k : ℕ} (T : Finset (Fin k)) {f : (Fin k → ℝ) → ℝ} {L : ℝ} {p : ℕ},
+    Limits.PseudoLipschitz f L p → ∀ {rhoIn rhoOut : ℝ}, 0 < rhoIn → 0 < rhoOut →
+    ∑ t ∈ T, ((rhoIn / rhoOut) * Blocks.ClassZdotRect.zdotCoeff rhoIn rhoOut f t) ^ 2
+      ≤ ∫ ξ, f ξ * f ξ ∂(Programs.stdPi k)) ∧
+  (∀ {k : ℕ} (t : Fin k) {f : (Fin k → ℝ) → ℝ} {L : ℝ} {p : ℕ},
+    Limits.PseudoLipschitz f L p →
+    (∀ ξ x, f (Function.update ξ t x) = f ξ) → ∀ rhoIn rhoOut : ℝ,
+    Blocks.ClassZdotRect.zdotCoeff rhoIn rhoOut f t = 0)
 
 /-- For any exponent vectors fi (fan-in) and fo (fan-out) and any share s (the exponent of the built part of the change relative to the change, or none: nothing is built through W): if the Lean model of `rules.propagation_gain` returns pg, then pg >= fi/2 on every axis, and, when the share is s, pg >= fi - fo/2 + s on every axis (it is their componentwise maximum; claims.PROPAGATION_SPLIT's two terms); with no built part pg = fi/2 exactly. With the whole change built (share 0: the operator-norm bound, `trained_opnorm_gain`) this is the old 'spectral' value max(fi/2, fi - fo/2), an upper bound for the action of the init matrix on every input change, for every shape. A share below 0 (only part of the change is built through W) lowers the coherent term by exactly that share: it is sound only if the built part's size is, which is the hypothesis `nodeHyp_linear_split` takes and the engine derives (`provenance.derive_propagation`); no share is claimed for a change in general.
     Used by: `rules.propagation_gain`: the exponent the model returns dominates both terms of `propagation_split` (the CLT gain of the independent part and the coherent gain of the built part), for every fan-in, fan-out and share. -/

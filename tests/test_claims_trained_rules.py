@@ -59,6 +59,9 @@ def test_claims_registered():
     assert len({c.name for c in claims}) == len(claims)
     for c in claims:
         assert c.lean_identity.strip() and len(c.statement) > 200
+    assert "rhoOut/rhoIn" in PROPAGATION_ZDOT.statement
+    assert "one dimension class" not in PROPAGATION_ZDOT.statement
+    assert "conditional" in PROPAGATION_ZDOT.statement
 
 
 def test_spectral_gain_is_the_model_value():

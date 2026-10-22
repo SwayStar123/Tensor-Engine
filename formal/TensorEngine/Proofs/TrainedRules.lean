@@ -65,9 +65,11 @@ theorem propagation_split_scaling_holds : propagation_split_scaling := by
       mul_nonneg hA0.le (mul_nonneg hF0.le hC0)]
 
 theorem propagation_zdot_identity_holds : propagation_zdot_identity := by
-  intro M mat tr σ φ ψ hφ K k
-  exact ⟨Programs.GenX.zdot_bessel mat tr σ φ ψ hφ, fun hφd t htk hc hind =>
-    Programs.GenX.zdotGM_eq_zero_of_indep mat tr σ ψ hφ hφd htk hc hind⟩
+  refine ⟨?_, ?_⟩
+  · intro k T f L p hf rhoIn rhoOut hIn hOut
+    exact Blocks.ClassZdotRect.zdot_bessel T hf hIn hOut
+  · intro k t f L p hf hind rhoIn rhoOut
+    exact Blocks.ClassZdotRect.zdot_eq_zero_of_independent t hf hind rhoIn rhoOut
 
 theorem propagation_split_nonvacuous_identity_holds : propagation_split_nonvacuous_identity := by
   intro m p hm hp k hk

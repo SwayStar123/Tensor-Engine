@@ -3,6 +3,10 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-22 — Rectangular Z-dot transfer isolates the missing master-theorem premise
+
+The class-normalised Gaussian projection has adjoint coefficient `(rho_out / rho_in) E[xi f]`; undoing that ratio gives the Bessel contraction, and coordinate independence makes the coefficient zero. These statements transfer along arbitrary inexact class-size rays once the program covariance converges. The engine's rectangular `fan_in` / `fan_out` reading is therefore conditional on that covariance convergence; an arbitrary-size executed-program master theorem remains open.
+
 ## 2026-10-16 — mHC Sinkhorn reads are unknown under the copy-deviation rules
 
 With the mixing contracting the streams' deviation, the mixing-logit gate and bias carry no depth exponent, so the

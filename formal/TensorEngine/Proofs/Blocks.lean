@@ -144,6 +144,20 @@ theorem block_class_zdot_identity_holds : block_class_zdot_identity := by
   exact ⟨Blocks.class_adjoint m W htK hkK hmat htf hkt,
     fun hPL hMF => Blocks.class_zdot_limit hPL hMF htK hkK hmat htf hkt⟩
 
+theorem block_class_zdot_recursion_identity_holds : block_class_zdot_recursion_identity := by
+  refine ⟨Blocks.ClassZdotRect.projection_add_residual, ?_, ?_⟩
+  · intro k T f L p hf rhoIn rhoOut hIn hOut
+    exact Blocks.ClassZdotRect.zdot_bessel T hf hIn hOut
+  · intro k t f L p hf hind rhoIn rhoOut
+    exact Blocks.ClassZdotRect.zdot_eq_zero_of_independent t hf hind rhoIn rhoOut
+
+theorem block_class_zdot_ray_identity_holds : block_class_zdot_ray_identity := by
+  intro ι _ l nIn nOut base q rhoIn rhoOut qStar hIn hOut hq hbase hnIn hp
+  exact Blocks.ClassZdotRect.coefficient_tendsto l nIn nOut base q rhoIn rhoOut qStar hIn hOut hq hbase hnIn hp
+
+theorem block_class_zdot_ray_witness_identity_holds : block_class_zdot_ray_witness_identity :=
+  Blocks.ClassZdotRect.two_class_gaussian_witness
+
 theorem block_class_zdot_expansion_identity_holds : block_class_zdot_expansion_identity := by
   intro d hd act Ca hCa ha
   exact ⟨Blocks.class_exp_zdot d hd act Ca hCa ha,

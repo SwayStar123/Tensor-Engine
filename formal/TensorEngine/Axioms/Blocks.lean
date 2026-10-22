@@ -27,6 +27,9 @@ namespace TensorEngine
 #print axioms block_moe_group_softmax_identity_holds
 #print axioms block_moe_normalised_gate_identity_holds
 #print axioms block_class_zdot_identity_holds
+#print axioms block_class_zdot_recursion_identity_holds
+#print axioms block_class_zdot_ray_identity_holds
+#print axioms block_class_zdot_ray_witness_identity_holds
 #print axioms block_class_zdot_expansion_identity_holds
 #print axioms block_gqa_witness_identity_holds
 #print axioms block_gqa_groups_identity_holds
@@ -105,6 +108,7 @@ namespace TensorEngine
 #print axioms Blocks.group_bound
 #print axioms Blocks.class_adjoint
 #print axioms Blocks.class_zdot_limit
+#print axioms Blocks.ClassZdotRect.size_ratio_tendsto
 #print axioms Blocks.ea_blockLimit_zRight
 #print axioms Blocks.eaRows_law
 #print axioms Blocks.stdG_coord_mul

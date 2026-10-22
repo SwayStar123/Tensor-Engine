@@ -9,6 +9,7 @@ import TensorEngine.Proofs.Blocks.Backward
 import TensorEngine.Proofs.Blocks.TrainWit
 import TensorEngine.Proofs.Blocks.MoeGroup
 import TensorEngine.Proofs.Blocks.ClassExp
+import TensorEngine.Proofs.Blocks.ClassZdotRect
 import TensorEngine.Proofs.Blocks.GqaWit
 import TensorEngine.Proofs.Blocks.MqaG
 import TensorEngine.Proofs.Blocks.RandStream
@@ -289,6 +290,41 @@ def block_class_zdot_identity : Prop :=
     (Blocks.BlockPL S → Blocks.BlockMomentFree S →
       Blocks.blockLimit S K (Blocks.zLeft (S := S) t k htK.le hkK)
         = Blocks.blockLimit S K (Blocks.zRight (S := S) t k htK hkK.le))
+
+/-- Limit-level class-normalised Gram--Schmidt step for any finite set T of earlier uses. The covariance of an innovation f with Gaussian coordinate xi_t is multiplied by rhoOut/rhoIn, the aspect ratio of a matrix normalised by its input width. The projection plus its residual reconstructs f exactly. For positive rhoIn and rhoOut, the rho-weighted squared coefficients are bounded by E[f^2] (Bessel); if f is unchanged when xi_t is varied, that coefficient is zero (GIA). This is a theorem about the master-theorem limit residual; the arbitrary-size executed-program convergence remains open.
+    Used by: the rectangular restatement of `propagation_zdot`: the built component is the class-filtered Gaussian projection, with the adjoint aspect ratio made explicit. -/
+def block_class_zdot_recursion_identity : Prop :=
+  (∀ {k : ℕ} (T : Finset (Fin k)) (f : (Fin k → ℝ) → ℝ) (ξ : Fin k → ℝ),
+    (∑ t ∈ T, Blocks.ClassZdotRect.covariance f t * ξ t) +
+      Blocks.ClassZdotRect.projectionResidual T f ξ = f ξ) ∧
+  (∀ {k : ℕ} (T : Finset (Fin k)) {f : (Fin k → ℝ) → ℝ} {L : ℝ} {p : ℕ},
+    Limits.PseudoLipschitz f L p → ∀ {rhoIn rhoOut : ℝ}, 0 < rhoIn → 0 < rhoOut →
+    ∑ t ∈ T, ((rhoIn / rhoOut) * Blocks.ClassZdotRect.zdotCoeff rhoIn rhoOut f t) ^ 2
+      ≤ ∫ ξ, f ξ * f ξ ∂(Programs.stdPi k)) ∧
+  (∀ {k : ℕ} (t : Fin k) {f : (Fin k → ℝ) → ℝ} {L : ℝ} {p : ℕ},
+    Limits.PseudoLipschitz f L p →
+    (∀ ξ x, f (Function.update ξ t x) = f ξ) → ∀ rhoIn rhoOut : ℝ,
+    Blocks.ClassZdotRect.zdotCoeff rhoIn rhoOut f t = 0)
+
+/-- Growing-ray transfer. For arbitrary integer sizes nIn(i), nOut(i), if their normalisations by a common positive scale converge to rhoIn > 0 and rhoOut, and the program covariance q(i) converges to q*, then (nOut/nIn)q converges to (rhoOut/rhoIn)q*. No exact multiples, rational ratios, or selected subsequence are assumed. Conditional on covariance convergence: an arbitrary-class master theorem proving that premise for executed block programs is not yet proved.
+    Used by: rectangular Z-dot coefficients on arbitrary positive, possibly irrational or inexact, class-size rays. -/
+def block_class_zdot_ray_identity : Prop :=
+  ∀ {ι : Type} [Preorder ι] (l : Filter ι) (nIn nOut : ι → ℕ) (base q : ι → ℝ)
+    (rhoIn rhoOut qStar : ℝ),
+    Filter.Tendsto (fun i => (nIn i : ℝ) / base i) l (nhds rhoIn) →
+    Filter.Tendsto (fun i => (nOut i : ℝ) / base i) l (nhds rhoOut) →
+    Filter.Tendsto q l (nhds qStar) → (∀ᶠ i in l, base i ≠ 0) → (∀ᶠ i in l, nIn i ≠ 0) → 0 < rhoIn →
+    Filter.Tendsto (fun i => ((nOut i : ℝ) / nIn i) * q i) l
+      (nhds ((rhoOut / rhoIn) * qStar))
+
+/-- Nonzero two-class witness. The input class has ratio 1 and the output class follows the inexact ray ceil(sqrt(2) x), whose ratio tends to the positive irrational sqrt(2). With a genuine standard Gaussian coordinate, E[z^2] = 1 and the rectangular coefficient sqrt(2) E[z^2] is nonzero. This witnesses the coefficient transfer, not convergence of a complete arbitrary-size executed program.
+    Used by: nonvacuity of `block_class_zdot_ray` for unequal classes and a nonzero Gaussian covariance. -/
+def block_class_zdot_ray_witness_identity : Prop :=
+  (0 : ℝ) < Real.sqrt 2 ∧
+  Filter.Tendsto (fun x : ℝ => (Blocks.ClassZdotRect.irrationalSize x : ℝ) / x)
+    Filter.atTop (nhds (Real.sqrt 2)) ∧
+  (∫ z, z * z ∂(ProbabilityTheory.gaussianReal 0 1)) = 1 ∧
+  (Real.sqrt 2 / 1) * (∫ z, z * z ∂(ProbabilityTheory.gaussianReal 0 1)) ≠ 0
 
 /-- The explicit class-level Ż coefficient with the dimension ratio (`Blocks.expActSpec`): one dense matrix U ((m d) x m, iid N(0, 1)) used forward on the constant 1 (hidden layer g1 = U 1/√m, whose entries are EXACTLY iid N(0, 1): normalised sums of disjoint sets of m iid weights, `Blocks.eaRows_law`), the activation act (Lipschitz) applied channelwise, and U used TRANSPOSED on act(g1) (the backward pass through the up projection, dI = 1, dO = d). The limit of the head average of the transposed output g2 (`Blocks.zLeft`) is d E[ξ act(ξ)] (ξ ~ N(0, 1)): the class-level adjoint identity (`block_class_zdot`) moves it to sum_a act(g1_a) g1_a, whose block average is a row average of an exactly iid array (law of large numbers, `Blocks.ea_cvp`). By Stein's lemma (act differentiable, derivative bounded) it is d E[act'(ξ)] = (dO / dI) E[act']: the Ż coefficient is the ratio times the Stein coefficient. For the identity activation it is d, and then the program is exactly the engine's pattern z = k² W W^T dy of `transpose_reuse_action` with W = U^T (fan_in m d, fan_out m, k = 1/√m, dy = 1): the mean of g2 is, at EVERY width, k² fan_in s² dy = (1/m)(m d) = d (`transpose_reuse_mean` at the dense weights), so the engine's coherent coefficient is the class-level one with ρ = dO / dI read as fan_in(W) k² (in the unnormalised engine form the ratio is m²/p for the squared RMS gain, `transpose_reuse_rectangular`). NOT covered: a general (non-exchangeable) program in closed form, several transposed uses, or an activation that is not Lipschitz.
     Used by: validation (tests/test_claims_blocks.py::test_class_zdot_expansion_activation, test_transpose_reuse_rectangular): the class-level Ż / Stein coefficient d E[act'] in closed form, and its identity with the engine's coherent term (`transpose_reuse_action`: E[z_i] = k² fan_in s² dy_i). -/

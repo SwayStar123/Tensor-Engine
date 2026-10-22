@@ -1,4 +1,5 @@
 # Done
+- **P0.7.1 rectangular Z-dot projection (2026-10-22).** Proved the class-normalised projection recursion, rho-weighted Bessel and GIA, conditional transfer along arbitrary inexact rays, and a nonzero unequal-class Gaussian witness; executed arbitrary-size covariance convergence remains open.
 - **P0.5 mHC executed Sinkhorn bounds (2026-10-15, PR #22).** The engine carries simultaneous-axis Sinkhorn copy
   symmetry, derives and exports its inverse-composed-depth epsilon, and uses either that exponent or the
   width-constant positive-epsilon exponent in fixed-size copy propagation while rejecting conflicting consumers. Lean

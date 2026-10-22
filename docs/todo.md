@@ -214,12 +214,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
         (`rules._pick`): their common part comes from the data's mean (a head bias: the class prior), not from structure;
       - the share's constants (coherent coefficient b ~ 1e-3 .. 1e-2 in GQA's K / V and tied heads) are not predicted: only
         the exponent is derived (item 6);
-      - the Z-dot theorem for rectangular classes: T10's `block_class_zdot` proves only the exact adjoint identity and
-        equality of its two block limits, while `block_class_zdot_expansion` treats only the fixed-natural-ratio family
-        `dI = 1`, `dO = d`. A general result needs a class-normalised Gram--Schmidt recursion, its rho-weighted Bessel and
-        GIA statements, and a growing-ray transfer from arbitrary positive sequences `n_a(n) / n -> rho_a` (including
-        inexact ratios), with a nonzero multi-class witness. Only then can `propagation_zdot` replace its square-class
-        statement and justify the generic `fan_in` / `fan_out` engine decomposition (item 2.4);
+      - the rectangular Z-dot remainder: prove `arbitrary_class_master_covariance_convergence`, connecting executed
+        block programs with arbitrary positive size sequences `n_a(n) / n -> rho_a` to the proved class-normalised
+        recursion and conditional growing-ray transfer. Until then the generic `fan_in` / `fan_out` decomposition remains
+        conditional on covariance convergence;
       - uniqueness of the share fixed point beyond the contraction class (consumers coupled through one tensor's total);
    2. **Rectangular weights and per-head blocks in the master theorem** (done 2026-10-04/05, T10, area `Blocks`, `docs/done.md`).
       Open:
