@@ -113,7 +113,7 @@ class Lerp(Primitive):
 
         def gradient(g):
             rows = ctx.numel(op.param.shape)
-            n = sc.uses(op) * ctx.numel(op.output.dims) / rows
+            n = sc.uses(op, xs[0]) * ctx.numel(op.output.dims) / rows
             # the population gradient (`step_constants.population_gradient`): the output y = a + w (b - a) has
             # d Sum |y|^2 / dw / 2 = Sum <a, b - a> + w Sum |b - a|^2, i.e. per output coordinate and use it scales -ms(a) + w (ms(a)
             # + ms(b)) (a, b independent): the skip path's own energy, summed coherently over the n terms of the weight, and a
