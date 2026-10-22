@@ -1,24 +1,7 @@
-"""Coordinate check of the traced LoRA GPT (experiments/models/lora.py through the frontend) on CPU: per-step change of
-the logits and of every adapter's output against width, for the engine's rules with a fresh-frozen and with a
-pretrained-frozen base (validation only).
-
-Arms (Adam, muP gauge, AdamW with the rules' per-group lr / eps; base lr 2^-8, no schedule):
-
-  pretrained     `trace(pretrained=True)`: the base's init and grown part from the plain GPT's derivation; loads the
-                 muP-pretrained bases of `xarch_pretrain` (results/xarch_bases, widths 128 .. 1024);
-  upstream-first the same with every adapter A's init pinned at its CLT n^-1/2 (`derive(init=...)`): reproduces the
-                 solver's order inside a representative block before 2026-10-02 (a lazy stack, docs/findings.md);
-  fresh base     the rules for a fresh-frozen base, on a fresh base initialised by them;
-  full           the null: everything trained under the plain muP rules (`trace` of the unfrozen model), pretrained
-                 base; every slope should be ~0.
-
-Per arm, width and seed: ``--steps`` steps on Python-source batches (the xarch LoRA task's data), and after each step
-the RMS change of every leaf module's output on a fixed probe batch since the previous step. Prints the slope of
-log2(change) against log2(width) (mean and spread over seeds) for the logits, the stream (ln_f), and the adapters of
-the first and the last block, next to the engine's exponent.
-
-    python -m experiments.lora_coord_check --widths 128,256,512,1024 --seeds 0,1,2
-"""
+"""Coordinate decomposition for fresh and pretrained LoRA bases through the shipped engine path.  Adapter-output
+coordinate-median slopes must match the corresponding engine delta exponent within 0.25 in every seed; an RMS-only
+discrepancy is outlier-confined only when the median passes and the max/RMS slope accounts for the excess RMS error.
+Expected GPU runtime is 2--4 hours."""
 from __future__ import annotations
 
 import argparse
@@ -32,6 +15,7 @@ import torch
 from experiments.models.lora import load_base, lora_gpt
 from tensor_engine import ADAM, Mono, derive_for, parameterize
 from tensor_engine.frontend import trace
+from tensor_engine.torch_optim import EngineOptimizer
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "results" / "lora_coord_check"
@@ -89,16 +73,17 @@ def bases_dir(path: str | None) -> Path:
     raise FileNotFoundError("results/xarch_bases: pretrain the bases first (python -m experiments.xarch_pretrain)")
 
 
-def run(arm: str, setup, width: int, seed: int, steps: int, data, bases: Path, batch: int) -> list[dict]:
+def run(arm: str, setup, width: int, seed: int, steps: int, data, bases: Path | None, batch: int) -> list[dict]:
     traced, d, rules = setup
     torch.manual_seed(seed)
     model = build(width, DEPTH, arm == "full")
     depths = {"depth": DEPTH}
     traced.init_(model, rules, width, depths)
-    if arm != "fresh base":
+    if arm != "fresh base" and bases is not None:
         load_base(model, torch.load(bases / f"gpt_w{width}_d{DEPTH}.pt", map_location="cpu"))
-    groups = [g for g in traced.param_groups(model, rules, width, LR, EPS, depths) if g["params"][0].requires_grad]
-    opt = torch.optim.AdamW(groups, betas=(0.9, 0.99), weight_decay=0.0)
+    groups = [g for g in traced.param_groups(model, rules, width, LR, EPS, depths, optimizer=ADAM)
+              if g["params"][0].requires_grad]
+    opt = EngineOptimizer(groups)
     outputs = {}
     hooks = [m.register_forward_hook(lambda mod, inp, out, name=name: outputs.__setitem__(name, out.detach()))
              for name, m in model.named_modules() if name and not list(m.children())]
@@ -118,8 +103,16 @@ def run(arm: str, setup, width: int, seed: int, steps: int, data, bases: Path, b
         loss.backward()
         opt.step()
         cur = snapshot()
-        changes.append({k: (cur[k] - prev[k]).double().pow(2).mean().sqrt().item() for k in cur
-                        if cur[k].is_floating_point()})
+        record = {k: (cur[k] - prev[k]).double().pow(2).mean().sqrt().item() for k in cur
+                  if cur[k].is_floating_point()}
+        for k in cur:
+            if cur[k].is_floating_point() and (k.startswith(f"h.{DEPTH - 1}.") or k == "ln_f"):
+                delta = (cur[k] - prev[k]).double().flatten(0, -2)
+                coordinate = delta.pow(2).mean(0).sqrt()
+                record[f"coord-median {k}"] = coordinate.median().item()
+                record[f"coord-max/rms {k}"] = (coordinate.max() / coordinate.pow(2).mean().sqrt()).item()
+                record[f"scale {k}"] = cur[k].double().pow(2).mean().sqrt().item()
+        changes.append(record)
         prev = cur
     for h in hooks:
         h.remove()
@@ -136,7 +129,74 @@ def engine_name(module: str) -> str:
     return "h.0." + module.split(".", 2)[2] + ".weight" if module.startswith("h.") else module + ".weight"
 
 
+def metric_module(metric: str) -> str:
+    """Return the producing module recorded by a raw or derived output metric."""
+    for prefix in ("coord-median ", "coord-max/rms ", "scale "):
+        if metric.startswith(prefix):
+            return metric[len(prefix):]
+    return metric
+
+
+def expected_exponent(derivation, metric: str):
+    module = metric_module(metric)
+    parameter = derivation.params.get(engine_name(module))
+    if parameter is None:
+        return None
+    output = next((op.output.name for op in derivation.graph.ops if op.param is parameter.param), None)
+    table = derivation.forward if metric.startswith("scale ") else derivation.delta
+    exponent = None if output is None else table.get(output)
+    return None if exponent is None else float(exponent.get("width"))
+
+
+def analyse_metric(values, widths, seeds, expected):
+    slopes = []
+    for seed in seeds:
+        ys = [values[seed][width] for width in widths]
+        slopes.append(float(np.polyfit(np.log2(widths), np.log2(ys), 1)[0])
+                      if min(ys) > 0 else math.nan)
+    return {"expected": expected, "slopes": slopes,
+            "accept": expected is not None and all(math.isfinite(x) and abs(x - expected) <= 0.25 for x in slopes)}
+
+
+def analyse_concentration(values, widths, seeds, rms, expected):
+    """Check whether max/RMS tail concentration accounts for each RMS slope error."""
+    slopes = analyse_metric(values, widths, seeds, None)["slopes"]
+    supports = expected is not None and all(
+        math.isfinite(tail)
+        and math.isfinite(rms_slope)
+        and tail * (rms_slope - expected) > 0
+        and abs(tail) >= abs(rms_slope - expected) - 0.25
+        for tail, rms_slope in zip(slopes, rms["slopes"])
+    )
+    return {"slopes": slopes, "supports_rms_error": supports}
+
+
+def decision(res, derivation, widths, seeds, step):
+    """Evaluate coordinate and RMS slopes, mapping derived metrics to their producing engine tensor."""
+    metrics = set.intersection(*(set(res[s][w][step]) for s in seeds for w in widths))
+    report = {}
+    for module in sorted({metric_module(k) for k in metrics if k.startswith("coord-median ")}):
+        expected = expected_exponent(derivation, f"coord-median {module}")
+        median = analyse_metric({s: {w: res[s][w][step][f"coord-median {module}"] for w in widths}
+                                 for s in seeds}, widths, seeds, expected)
+        rms = analyse_metric({s: {w: res[s][w][step][module] for w in widths}
+                              for s in seeds}, widths, seeds, expected)
+        concentration = analyse_concentration(
+            {s: {w: res[s][w][step][f"coord-max/rms {module}"] for w in widths} for s in seeds},
+            widths, seeds, rms, expected,
+        )
+        report[module] = {
+            "median": median,
+            "rms": rms,
+            "concentration": concentration,
+            "outlier_confined": median["accept"] and not rms["accept"]
+            and concentration["supports_rms_error"],
+        }
+    return report
+
+
 def main():
+    global OUT
     ap = argparse.ArgumentParser()
     ap.add_argument("--widths", default="128,256,512,1024")
     ap.add_argument("--seeds", default="0,1,2")
@@ -145,10 +205,20 @@ def main():
     ap.add_argument("--report", default="1,2,5,10")
     ap.add_argument("--batch", type=int, default=8)
     ap.add_argument("--bases", default=None)
+    ap.add_argument("--out", default=str(OUT))
+    ap.add_argument("--smoke", action="store_true", help="tiny CPU run with freshly initialized bases")
     args = ap.parse_args()
+    OUT = Path(args.out)
+    if args.smoke:
+        args.widths = "32,64"
+        args.seeds = "0"
+        args.arms = "fresh base"
+        args.steps = 1
+        args.report = "1"
+        args.batch = 1
     torch.set_num_threads(4)
     data = CodeBytes()
-    bases = bases_dir(args.bases)
+    bases = None if args.smoke else bases_dir(args.bases)
     widths = [int(w) for w in args.widths.split(",")]
     seeds = [int(s) for s in args.seeds.split(",")]
     report = [int(t) for t in args.report.split(",") if int(t) <= args.steps]
@@ -160,14 +230,15 @@ def main():
         res = {s: {w: run(arm, setup, w, s, args.steps, data, bases, args.batch) for w in widths} for s in seeds}
         (OUT / f"{arm.replace(' ', '_')}.json").write_text(json.dumps({str(s): {str(w): v for w, v in r.items()}
                                                                        for s, r in res.items()}))
+        decisions = {str(t): decision(res, d, widths, seeds, t - 1) for t in report}
+        (OUT / f"{arm.replace(' ', '_')}_report.json").write_text(json.dumps(decisions, indent=2))
         print(f"\n=== {arm}: engine issues {d.issues or 'none'}; lazy {sorted(d.lazy()) or 'none'}")
         print(f"  {'module':18s} {'engine':>7s}  " + "  ".join(f"slope s{t:<5d}" for t in report)
               + f"   RMS change at step {report[-1]}, per width", flush=True)
-        names = [k for k in res[seeds[0]][widths[0]][0] if watched(k)]
+        names = [k for k in res[seeds[0]][widths[0]][0] if watched(k) or k.startswith(("coord-", "scale "))]
         for k in names:
-            p = d.params.get(engine_name(k))           # the engine tensor this module outputs: its parameter's op's
-            e = None if p is None else d.delta.get(next(op.output.name for op in d.graph.ops if op.param is p.param))
-            claim = "-" if e is None else f"{float(e.get('width')):+.2f}"
+            expected = expected_exponent(d, k)
+            claim = "-" if expected is None else f"{expected:+.2f}"
             cells = []
             for t in report:
                 per_seed = []

@@ -12,6 +12,10 @@ def test_paired_calibration_removes_null_bias_and_computes_interval():
     assert half_width == pytest.approx(4.303 * 0.3 / 3 ** 0.5)
     assert not fired
 
+    mean, half_width, fired = calibrated_changes({"change": [2.0, 2.0, 2.0]},
+                                                  {"change": [0.0, 0.0, 0.0]})["change"]
+    assert (mean, half_width, fired) == (2.0, 0.0, True)
+
 
 def test_paired_calibration_requires_matching_three_seed_controls():
     with pytest.raises(ValueError, match="same changes"):

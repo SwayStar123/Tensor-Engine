@@ -1,4 +1,8 @@
 # Done
+- **P0.9 GPU harness analysis (2026-10-22).** Added executable three-seed decisions for LoRA coordinates, dropout
+  transfer, tuned-LR frontier module changes, and paired AttnRes calibration, plus bounded Muon/HyperP CPU smokes;
+  GPU results remain unverified (todo P0.9).
+
 - **P0.5 mHC executed Sinkhorn bounds (2026-10-15, PR #22).** The engine carries simultaneous-axis Sinkhorn copy
   symmetry, derives and exports its inverse-composed-depth epsilon, and uses either that exponent or the
   width-constant positive-epsilon exponent in fixed-size copy propagation while rejecting conflicting consumers. Lean
