@@ -2190,6 +2190,82 @@ def test_param_groups_and_init_apply_to_a_real_model():
 LLAMA_TOKENS = lambda m: (torch.randint(0, 64, (2, 32)),)  # noqa: E731
 
 
+@pytest.mark.parametrize(("query_heads", "kv_heads"), [(4, 1), (8, 2)])
+def test_sdpa_enable_gqa_executes_and_matches_explicit_repeat_interleave(query_heads, kv_heads):
+    class Block(nn.Module):
+        def __init__(self, width, explicit):
+            super().__init__()
+            self.query_heads = query_heads
+            self.kv_heads = kv_heads
+            self.head_dim = width // query_heads
+            self.explicit = explicit
+            self.q = nn.Linear(width, width, bias=False)
+            self.k = nn.Linear(width, kv_heads * self.head_dim, bias=False)
+            self.v = nn.Linear(width, kv_heads * self.head_dim, bias=False)
+            self.out = nn.Linear(width, width, bias=False)
+
+        def forward(self, x):
+            batch, positions, _ = x.shape
+            q = self.q(x).view(batch, positions, self.query_heads, self.head_dim).transpose(1, 2)
+            k = self.k(x).view(batch, positions, self.kv_heads, self.head_dim)
+            v = self.v(x).view(batch, positions, self.kv_heads, self.head_dim)
+            if self.explicit:
+                copies = self.query_heads // self.kv_heads
+                k = k.repeat_interleave(copies, dim=2)
+                v = v.repeat_interleave(copies, dim=2)
+            k = k.transpose(1, 2)
+            v = v.transpose(1, 2)
+            y = F.scaled_dot_product_attention(q, k, v, enable_gqa=not self.explicit)
+            return x + self.out(y.transpose(1, 2).reshape(batch, positions, -1))
+
+    class Model(nn.Module):
+        def __init__(self, width, depth, explicit):
+            super().__init__()
+            self.blocks = nn.ModuleList(Block(width, explicit) for _ in range(depth))
+
+        def forward(self, x):
+            for block in self.blocks:
+                x = block(x)
+            return x
+
+    example = lambda model: (torch.randn(2, 5, model.blocks[0].q.in_features),)  # noqa: E731
+    kwargs = {"widths": None, "layouts": {"x": "BTF"},
+              "axes": {"width": (256, 512), "depth": (1, 2)}}
+    fused = trace(lambda width, depth: Model(width, depth, False), example, **kwargs)
+    explicit = trace(lambda width, depth: Model(width, depth, True), example, **kwargs)
+    fused_rules = parameterize(derive(fused.graph), ADAM)
+    explicit_rules = parameterize(derive(explicit.graph), ADAM)
+    same_rules(fused_rules, explicit_rules)
+
+
+def test_sdpa_enable_gqa_rejects_nondivisible_heads_with_named_error():
+    class Invalid(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+
+        def forward(self, q, k, v):
+            return F.scaled_dot_product_attention(q, k, v, enable_gqa=True)
+
+    example = lambda model: (torch.randn(2, 6, 5, 8), torch.randn(2, 4, 5, 8),  # noqa: E731
+                             torch.randn(2, 4, 5, 8))
+    with pytest.raises(FrontendError, match=r"scaled_dot_product_attention.*heads.*divide"):
+        trace(Invalid, example, (8, 16), {name: "BFTF" for name in ("q", "k", "v")})
+
+
+def test_graph_dimension_errors_name_the_traced_node():
+    class Mismatch(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+
+        def forward(self, q, k, v):
+            return F.scaled_dot_product_attention(q, k, v)
+
+    example = lambda model: (torch.randn(2, 4, 5, 8), torch.randn(2, 1, 5, 8),  # noqa: E731
+                             torch.randn(2, 1, 5, 8))
+    with pytest.raises(FrontendError, match=r"scaled_dot_product_attention: dims differ"):
+        trace(Mismatch, example, (8, 16), {name: "BFTF" for name in ("q", "k", "v")})
+
+
 def test_llama_with_fixed_gqa_ratio_is_mup():
     """RMSNorm, RoPE (buffers, feature slicing, concatenation), SwiGLU, GQA with a fixed
     repetition factor: every projection gets the hidden rules. (GQA-muP's (1+sqrt r)/2 lr factor

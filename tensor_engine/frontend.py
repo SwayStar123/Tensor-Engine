@@ -232,7 +232,11 @@ class _Recorder(fx.Interpreter):
         self.values: dict[str, Any] = {}
 
     def run_node(self, n):
-        out = super().run_node(n)
+        try:
+            out = super().run_node(n)
+        except RuntimeError as exc:
+            target = getattr(n.target, "__name__", str(n.target))
+            raise FrontendError(f"{n.name}: operation {target} failed: {exc}") from exc
         self.values[n.name] = out
         return out
 
@@ -1522,7 +1526,10 @@ class _Builder:
         return self.is_zero(name) and self.frozen(name) and not self.pretrained
 
     def visit(self, n1):
-        return self.visit_materialized(n1)
+        try:
+            return self.visit_materialized(n1)
+        except ValueError as exc:
+            raise FrontendError(f"{n1.name}: {exc}") from exc
 
     def visit_materialized(self, n1):
         if n1.target in TRANSPOSED_CONVOLUTION_FUNCTIONS or n1.op == "call_module" and isinstance(
@@ -2978,11 +2985,55 @@ class _Builder:
 
     def sdpa(self, n, args) -> Value:
         """Lower scaled dot-product attention to a contraction, masked softmax, and attend."""
-        q, k, v = [self.canonical_operand(n, value, f"_operand{i}_canonical")
-                   for i, value in enumerate(args[:3])]
-
         def arg(name, index, default=None):
             return n.kwargs.get(name, n.args[index] if len(n.args) > index else default)
+
+        enable_gqa = self.literal(n, 7, "enable_gqa", False)
+        if len(set(enable_gqa)) != 1 or not all(type(value) is bool for value in enable_gqa):
+            raise FrontendError(f"{n.name}: scaled_dot_product_attention enable_gqa must be one fixed boolean")
+
+        def remove_singleton_head(value, source, suffix):
+            head = len(value.axes) - 3
+            if not enable_gqa[0] or value.axes[head].role != "pos":
+                return value
+            if any(size != 1 for size in self.sizes(source, head)):
+                raise FrontendError(f"{n.name}: scaled_dot_product_attention enable_gqa cannot execute the "
+                                    "traced key/value head layout")
+            kept = [k for k in range(len(value.axes)) if k != head]
+            tensor = self.g.reshape(value.tensor, self.feat_dims([value.axes[k] for k in kept]), n.name + suffix)
+            tensor.producer.attrs["source_batch_axis"] = value.storage_axes.index("batch")
+            tensor.producer.attrs["physical_shape"] = tuple(self.physical_shape(source, value.axes, kept))
+            return Value(tensor, [value.axes[k] for k in kept],
+                         physical_axes=[value.axes[k].role for k in kept])
+
+        q = self.canonical_operand(n, args[0], "_operand0_canonical")
+        k_value = remove_singleton_head(args[1], n.args[1], "_key_singleton")
+        v_value = remove_singleton_head(args[2], n.args[2], "_value_singleton")
+        k = self.canonical_operand(n, k_value, "_operand1_canonical")
+        v = self.canonical_operand(n, v_value, "_operand2_canonical")
+        if enable_gqa[0]:
+            q_heads = self.sizes(n.args[0], -3)
+            k_heads = self.sizes(n.args[1], -3)
+            v_heads = self.sizes(n.args[2], -3)
+            if any(kh != vh for kh, vh in zip(k_heads, v_heads)):
+                raise FrontendError(f"{n.name}: scaled_dot_product_attention enable_gqa requires equal key and "
+                                    f"value head counts, got {k_heads} and {v_heads}")
+            if any(kh <= 0 or qh % kh for qh, kh in zip(q_heads, k_heads)):
+                raise FrontendError(f"{n.name}: scaled_dot_product_attention enable_gqa requires query heads "
+                                    f"divisible by key/value heads, got {q_heads} and {k_heads}")
+            q_dims = self.feat_dims(q.axes)
+            k_dims = self.feat_dims(k.axes)
+            v_dims = self.feat_dims(v.axes)
+            if (len(q_dims) != 2 or len(k_dims) not in (1, 2) or len(v_dims) not in (1, 2)
+                    or q_dims[-1] != k_dims[-1]):
+                raise FrontendError(f"{n.name}: scaled_dot_product_attention enable_gqa cannot execute the "
+                                    "traced feature layout")
+            k = replace(k, tensor=self.g.expand(k.tensor, q_dims[:-1] + k_dims[-1:],
+                                                n.name + "_shared_keys"),
+                        axes=q.axes[:-1] + [k.axes[-1]])
+            v = replace(v, tensor=self.g.expand(v.tensor, q_dims[:-1] + v_dims[-1:],
+                                                n.name + "_shared_values"),
+                        axes=q.axes[:-1] + [v.axes[-1]])
 
         query_sizes = self.sizes(n.args[0], -2)
         key_sizes = self.sizes(n.args[1], -2)
