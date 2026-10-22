@@ -36,6 +36,15 @@ inherits the averaged value law under its stated score law. Thus a diffuse value
 with KDA's measured rank-capped fresh-capture slope -0.89 (descriptive, not a proof). Routing, learned pooling and
 products preserve a law only under the explicit joint-independence premise; without it they remain unknown.
 
+## 2026-10-22 — Copy-invariant Jacobians preserve centered-gradient scaling
+
+For a Jacobian shared by the slices of a copy axis, copy centering commutes with the input VJP; a per-copy parameter
+deviation supplies the additional first-order term. CPU probes over copy widths 16--256 measure this n^-1/2 centered
+VJP for RoPE on an axis distinct from its rotary dimension and for lerp with n^-1/2 copy-indexed weights, while the
+corresponding whole VJP stays constant. On the rotary axis the rotations vary between coordinates, so RoPE retains
+the whole-gradient bound. Random or input-dependent Jacobians remain conservative (`dropout`, `delta_rule`, `route`,
+`pool`, `depth_read`).
+
 ## 2026-10-16 — mHC Sinkhorn reads are unknown under the copy-deviation rules
 
 With the mixing contracting the streams' deviation, the mixing-logit gate and bias carry no depth exponent, so the
