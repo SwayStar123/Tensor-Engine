@@ -736,8 +736,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     - **SDE limit for transforms that normalise after the momentum filter.** Derive a joint lr / β diffusion
       limit; the implemented rules explicitly assume fixed β on the batch / duration axes.
 
-12. **Test runtime follow-up.** Reduce the uncached rulecheck corpus build and witness replay further, then re-measure
-    Windows `pytest -n 4` (no caching of mutable objects). Lean incremental cost is structural (parked 2026-10-13, branch
+12. **Test runtime follow-up.** The immutable witness replay is shared, but the uncached corpus remains ~690 s and the
+    Linux `-n 4 --dist loadfile` measurement exceeded 20 minutes; profile and reduce corpus query construction, then
+    re-measure Windows `pytest -n 4`. Lean incremental cost is structural (parked 2026-10-13, branch
     `impl3-leanimp-1629b`): ~230 proofs import the whole rule model; a real reduction needs proofs to depend only on
     the claims they use.
 

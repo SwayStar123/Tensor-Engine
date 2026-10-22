@@ -1,4 +1,10 @@
 # Done
+- **P0.12 witness replay reuse (2026-10-22).** Attribute access instrumentation is installed once per replay,
+  immutable pickled witnesses are copied per consumer, injected-read regressions replay only their relevant primitive
+  kind, and sweep serialization reuses the propagation already recorded by the corpus evaluation. On this CPU the
+  uncached corpus phase measured 688.81 s before and 690.28 s after (unchanged within run noise); an uncached full
+  witness replay measured 186.73 s before and 186.07 s after, while repeated unmodified consumers now deserialize.
+
 - **P0.5 mHC executed Sinkhorn bounds (2026-10-15, PR #22).** The engine carries simultaneous-axis Sinkhorn copy
   symmetry, derives and exports its inverse-composed-depth epsilon, and uses either that exponent or the
   width-constant positive-epsilon exponent in fixed-size copy propagation while rejecting conflicting consumers. Lean
