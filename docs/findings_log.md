@@ -22,6 +22,19 @@ endpoints' 95% Monte Carlo brackets were [+0.257, +0.330] and [+0.251, +0.299], 
 run: Adam is consistent with the null, while Muon and therefore
 the general aligned-premise question remain open at this calibration resolution.
 
+## 2026-10-22 — Delta-rule capture law requires joint score/value independence
+
+Correction to the entry below: a delta-rule read inherits the averaged value law only under the explicit joint
+score/value-independence premise. Without it the capture law is unknown; the measured rank-capped slope is descriptive,
+not a derivation of that premise.
+
+## 2026-10-22 — Capture laws distinguish executed identities from joint data dependence
+
+Key masking preserves the visible scores' law, bounded-logit Sinkhorn has a leading mean, and a delta-rule read
+inherits the averaged value law under its stated score law. Thus a diffuse value stream remains diffuse, consistent
+with KDA's measured rank-capped fresh-capture slope -0.89 (descriptive, not a proof). Routing, learned pooling and
+products preserve a law only under the explicit joint-independence premise; without it they remain unknown.
+
 ## 2026-10-16 — mHC Sinkhorn reads are unknown under the copy-deviation rules
 
 With the mixing contracting the streams' deviation, the mixing-logit gate and bias carry no depth exponent, so the
