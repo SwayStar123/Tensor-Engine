@@ -34,6 +34,9 @@ def chName : Fin 3 → String
   | 1 => "local"
   | 2 => "prop"
 
+theorem chName_ne_grown (c : Fin 3) : chName c ≠ "prop_grown" := by
+  fin_cases c <;> decide
+
 def chParam (p : Option ParamScales) : Fin 3 → Option ParamScales
   | 0 => p
   | _ => p.map fun q => ({ q with mu := none } : ParamScales)
@@ -587,7 +590,7 @@ theorem deltaHyp_sound (hr : ∀ a, 0 ≤ r a) {op : OpInfo} {p : Option ParamSc
     simp only [List.map_cons] at h
     rw [chParam_none] at h
     exact delta_residual_sound op hk hn { ctx with channel := chName c } _ _ one hf hd _
-      (by fin_cases c <;> first | decide | simp [chName]) (chHow_spec op ctx c) _
+      (chName_ne_grown c) (chHow_spec op ctx c) _
       (hsg c) _ _ _ _ _ _ s ts s' h _ _ _ _ _ (h1.ch c) (h2.ch c) hkk (hD c)
       ⟨(h0.2 c).2.1, (h0.2 c).2.2, h0.1, (h0.2 c).1⟩ K (hid c)
   | residualNormalized hk hn hf hd hsg hmu hkk hqa hD h0 K hid =>

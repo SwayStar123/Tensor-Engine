@@ -287,7 +287,7 @@ FORCED_RESPONSE_EXACT = Claim(
 
 FORCED_RESPONSE_NEAR_IDENTITY = Claim(
     name="forced_response_near_identity",
-    used_by="solve._build (the relative PROP_GROWN response accumulated through a stream)",
+    used_by="rules.grown_response (the relative PROP_GROWN response accumulated through a stream)",
     statement=("If ||A_l^(L) - I|| <= K L^p with fixed K >= 0 and p <= -1, the forced response is bounded by "
                "sqrt(2) exp(K), uniformly in L, and has relative depth exponent zero."),
     terms=((),),

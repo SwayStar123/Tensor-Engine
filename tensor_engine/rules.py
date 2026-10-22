@@ -176,7 +176,8 @@ def depth_coherence(channel: Channel, tied: bool = False) -> Coherence:
 
 def grown_response(depth: Mono, per_block, stream, ctx: RuleContext, op: Op) -> list:
     """Bound a coherently accumulated grown-map action: the near-identity response (claims.FORCED_RESPONSE_NEAR_IDENTITY)
-    and the coherent depth sum of the per-block actions (claims.RESIDUAL_DEPTH_SUMS), both upper bounds."""
+    and the coherent depth sum of the per-block actions (claims.RESIDUAL_DEPTH_SUMS); the latter is dominated while the
+    near-identity row holds and keeps the bound sound where it is violated."""
     relative = per_block - stream
     ctx.require_le(
         per_block + depth,

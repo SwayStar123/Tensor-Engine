@@ -153,7 +153,10 @@ def _residual_grown_response(alpha):
     stream = graph.stream(x, "stream", depth=Mono.of(depth=1))
     op = graph.residual(stream, x, "res", scale=Mono.of(depth=-alpha)).producer
     ctx = _DeltaContext(rules.Channel.PROP_GROWN, Mono.of(depth=-alpha))
-    return rules.delta(op, [Mono(), Mono()], [Mono(), Mono()], None, ctx)
+    terms = rules.delta(op, [Mono(), Mono()], [Mono(), Mono()], None, ctx)
+    (expr, bound, _), = ctx.requirements           # the near-identity row: per_block + depth <= stream
+    assert (expr, bound) == (Mono.of(depth=1 - alpha), Mono())
+    return terms
 
 
 def test_residual_grown_response_reads_near_identity_exponent(monkeypatch):
@@ -461,3 +464,14 @@ def test_depth_read_logit_change_has_a_term_per_changed_source():
 
     assert depth_read._logit_change(op, [Mono.of(width="-1/2"), big], scales, ctx) == [Mono.of(width=1) + Mono.of(width="-1/2"), Mono.of(width=1) + big]
     assert depth_read._logit_change(op, [None, None], scales, ctx) == []
+
+
+def test_residual_grown_branch_without_a_stream_change_reads_the_coherent_sum():
+    graph = Graph()
+    feature = graph.dim("feature")
+    x = graph.input("x", feature, encoding="dense")
+    stream = graph.stream(x, "stream", depth=Mono.of(depth=1))
+    op = graph.residual(stream, x, "res", scale=Mono.of(depth=-1)).producer
+    ctx = _DeltaContext(rules.Channel.PROP_GROWN, Mono.of(depth=-1))
+    assert rules.delta(op, [Mono(), Mono()], [None, Mono()], None, ctx) == [Mono()]
+    assert ctx.requirements == []
