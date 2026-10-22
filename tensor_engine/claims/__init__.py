@@ -164,7 +164,9 @@ def axioms_lean(area: str) -> str:
              "   depends on. A proof is accepted iff every theorem uses only the three standard axioms (`propext`,",
              "   `Classical.choice`, `Quot.sound`): no `sorryAx`, no `Lean.ofReduceBool` (`native_decide`) and no",
              "   declared axiom; `tests/test_claims.py` checks this. -/",
-             f"import TensorEngine.Proofs.{area}", "", "namespace TensorEngine", ""]
+             f"import TensorEngine.Proofs.{area}"]
+    lines += [f"import {module}" for module in getattr(AREAS[area], "AXIOM_IMPORTS", ())]
+    lines += ["", "namespace TensorEngine", ""]
     lines += [f"#print axioms {t}" for t in theorems(area)]
     return "\n".join(lines + ["", "end TensorEngine", ""])
 
@@ -184,6 +186,7 @@ def generated_files() -> dict[Path, str]:
     for area in AREAS:
         files[GENERATED_DIR / f"{area}.lean"] = generated_lean(area)
         files[AXIOMS_DIR / f"{area}.lean"] = axioms_lean(area)
+        files.update(getattr(AREAS[area], "extra_generated_files", lambda: {})())
     return files
 
 
