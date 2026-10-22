@@ -745,7 +745,14 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   Σ_t c*_tk dir_t = Σ_j a_j x̃^j(Z) pointwise, a_j = E[∂res_k/∂Ẑ_j] (`netsor_yang_zdot`)
 - [ ] Open: products of two unbounded G-vars in NETSOR⊤+ without rank stability; TailUI (below) for programs that are
   not rank stable (degree ≥ 2 tests of h2_t, δh2_t in Adam; round 4, `stable_degree`); the initial-weight law in network form (U, v from the program's arrays have iid N(0, 1) entries) is
-  not restated for any MLP instance (SGD, Adam, Muon, relu); almost-sure convergence; non-Gaussian weights
+  not restated for any MLP instance (SGD, Adam, Muon, relu); almost-sure convergence; non-Gaussian weights. A bounded
+  scalar times a TailUI row and fixed finite sums are now closed (`tailui_algebra`), but bounded in probability is
+  insufficient for the requested route: it leaves a fixed exceptional probability rather than convergence to zero. The
+  fixed-threshold scalar lemma now assumes one C with `P(|a_n| > C) → 0`; output convergence to an unbounded limit
+  does not discharge that premise. Nor can the blocking matrix lemma assume only bounded coordinates: for Gaussian W,
+  choosing x aligned with the sum of `m=o(n)` rows makes those m outputs order `√(n/m)`, so their empirical q-th
+  moment grows as `(n/m)^(q-1)`. The remaining lemma must use the finite executed Adam dataflow (or conditional Gaussian
+  decomposition), not an arbitrary matrix-dependent input.
 - [x] Stage 4 (training), one-hidden-layer network, fixed input dimension d (`claims/programs.py` training_*): exact
   finite-n steps on the executed ops; one μP SGD step: output and feature change converge in probability to the TP4
   limit (Gaussian (Z^h, Z^h̄) with the input Gram, Z^v independent; also for any Gaussian law with that mean and
@@ -782,7 +789,10 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   is automatic for p ≤ 1 and, for rank-stable programs, at every order (`stable_master_degree`); `mlp_t_steps_degree`;
   Adam: `adam_net_avg_degree` (⇔ TailUI), `adam_net_avg_degree_free` (h1_t, act(h1_t), v_t at every degree under Reg +
   pivots; only the step-0 part unconditional). Muon already covered every degree. Open: TailUI for programs that are
-  not rank stable (h2_t, δh2_t: ℓ'(f_t) is an unbounded random scalar)
+  not rank stable (h2_t, δh2_t: ℓ'(f_t) is an unbounded random scalar). `tailui_algebra` proves closure under uniformly
+  bounded random scalars, fixed-threshold scalars with vanishing exceptional probability, and fixed finite sums. The
+  remaining step is a structure-sensitive joint moment theorem for the dependent executed Gaussian matrix action and
+  loss coefficient; neither bounded inputs nor output convergence alone imply the premises of the closure lemmas.
 
 ## L4 — non-smooth activations (relu; `claims/nonsmooth.py`)
 - [x] No atoms by Fubini over one Gaussian coordinate: a G-var with a nonzero limit pivot is affine in its own ξ_j, so

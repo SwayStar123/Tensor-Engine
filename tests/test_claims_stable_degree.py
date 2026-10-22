@@ -25,14 +25,31 @@ import torch
 
 from tensor_engine import ADAM, derive_for, parameterize
 from tensor_engine.claims import (ADAM_NET_AVG_DEGREE, ADAM_NET_AVG_DEGREE_FREE, DEGREE_TRANSFER, DEGREE_UPGRADE, MLP_T_STEPS_DEGREE,
-                                  STABLE_MASTER_DEGREE)
+                                  STABLE_MASTER_DEGREE, TAILUI_ALGEBRA)
 
 from tensor_engine.model_zoo.models import mlp
 from .test_claims_adam_limit import _prog, _run_exec, _steps, T
 from .tp_helpers import _limit_m
 
 CLAIMS = (DEGREE_TRANSFER, DEGREE_UPGRADE, STABLE_MASTER_DEGREE, MLP_T_STEPS_DEGREE, ADAM_NET_AVG_DEGREE,
-          ADAM_NET_AVG_DEGREE_FREE)
+          ADAM_NET_AVG_DEGREE_FREE, TAILUI_ALGEBRA)
+
+
+def test_tailui_algebra_deterministic_bounds():
+    """The pointwise domination used by `tailui_algebra` holds for bounded products and finite sums."""
+    rng = np.random.default_rng(41)
+    h = rng.standard_normal((97, 4))
+    a = -2.3
+    product = a * h
+    np.testing.assert_allclose(np.abs(product).max(axis=1), 2.3 * np.abs(h).max(axis=1))
+
+    ca, cb = 1.7, 0.8
+    direction_a = rng.uniform(-1, 1, h.shape)
+    direction_b = rng.uniform(-1, 1, h.shape)
+    scale = 1 + np.abs(h).max(axis=1, keepdims=True)
+    left = ca * scale * direction_a
+    right = cb * scale * direction_b
+    assert np.all(np.abs(left + right).max(axis=1) <= (ca + cb + 1) * scale[:, 0])
 
 
 def test_claims_have_no_exponent_reading():

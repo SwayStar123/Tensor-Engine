@@ -301,7 +301,41 @@ ADAM_NET_AVG_DEGREE_FREE = Claim(
 """,
 )
 
+TAILUI_ALGEBRA = Claim(
+    name="tailui_algebra",
+    used_by=("finite executed-row expansions whose random scalar coefficients have a deterministic uniform bound or "
+             "exceed one fixed threshold only with vanishing probability"),
+    statement=(_DEFS + " Let H be a width-indexed array with TailUI q. (1) If a scalar a_n(W) may depend on all "
+               "Gaussian matrices but satisfies the deterministic uniform bound |a_n(W)| <= C for every n and W, "
+               "where C > 0, then the row array a_n(W) H is TailUI q. (2) If A and B are each bounded rowwise by "
+               "C_A(1+|H|) and C_B(1+|H|), with nonnegative constants, then A+B is TailUI q. Iteration gives any "
+               "fixed finite sum. Both conclusions are deterministic domination consequences. Tightness (boundedness "
+               "in probability) of a alone is deliberately not asserted: it only gives a fixed small exceptional "
+               "probability, whereas TailUI requires the bad-event probability to converge to zero at one fixed "
+               "truncation level. (3) The product conclusion does hold if there is one C > 0 for which "
+               "P(|a_n(W)| > C) tends to zero."),
+    terms=(),
+    lean_identity="""
+(∀ {M k q : ℕ} (H : (n : ℕ) → (Programs.Idx M n → ℝ) → Fin n → Fin k → ℝ)
+    (a : (n : ℕ) → (Programs.Idx M n → ℝ) → ℝ) (C : ℝ), 0 < C →
+    (∀ n Ws, |a n Ws| ≤ C) → Programs.StableDeg.TailUI q H →
+      Programs.StableDeg.TailUI q (fun n Ws i s => a n Ws * H n Ws i s)) ∧
+(∀ {M k k' q : ℕ}
+    (A B : (n : ℕ) → (Programs.Idx M n → ℝ) → Fin n → Fin k → ℝ)
+    (H : (n : ℕ) → (Programs.Idx M n → ℝ) → Fin n → Fin k' → ℝ) (CA CB : ℝ),
+    0 ≤ CA → 0 ≤ CB →
+    (∀ n Ws i, ‖A n Ws i‖ ≤ CA * (1 + ‖H n Ws i‖)) →
+    (∀ n Ws i, ‖B n Ws i‖ ≤ CB * (1 + ‖H n Ws i‖)) → Programs.StableDeg.TailUI q H →
+      Programs.StableDeg.TailUI q (fun n Ws i s => A n Ws i s + B n Ws i s)) ∧
+(∀ {M k q : ℕ} (H : (n : ℕ) → (Programs.Idx M n → ℝ) → Fin n → Fin k → ℝ)
+    (a : (n : ℕ) → (Programs.Idx M n → ℝ) → ℝ) (C : ℝ), 0 < C →
+    Filter.Tendsto (fun n => Programs.matsLaw M n {Ws | C < |a n Ws|}) Filter.atTop (nhds 0) →
+    Programs.StableDeg.TailUI q H →
+      Programs.StableDeg.TailUI q (fun n Ws i s => a n Ws * H n Ws i s))
+""",
+)
+
 CLAIMS: tuple[Claim, ...] = (DEGREE_TRANSFER, DEGREE_UPGRADE, STABLE_MASTER_DEGREE, MLP_T_STEPS_DEGREE,
-                             ADAM_NET_AVG_DEGREE, ADAM_NET_AVG_DEGREE_FREE)
+                             ADAM_NET_AVG_DEGREE, ADAM_NET_AVG_DEGREE_FREE, TAILUI_ALGEBRA)
 
 __all__ = claim_exports(globals())
