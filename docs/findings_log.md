@@ -3,6 +3,16 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-22 — Broadcast parameter sums use per-use stated means
+
+HEAD~1 selected the coherent broadcast sum in training and its square-root noise at init without inspecting loss
+lineage. The new per-use rule makes a primitive loss invariance an exact-zero mean; otherwise it states that the
+loss/data mean is Theta(1), which a user can override. The coherent term with that exponent competes with noise before
+shared-parameter uses are aggregated. Against HEAD~1, the regenerated 30,985-line derivation golden has 86 removed
+and 86 added normalized lines, all in `init_grads`: those rows now use the same stated nonzero means as training rather
+than the old global init noise choice. The covered graphs produced no golden-line changes from structural invariance;
+focused tests cover its exact-zero, noise-only rule. No missing-mean derivation errors remain.
+
 ## 2026-10-16 — mHC Sinkhorn reads are unknown under the copy-deviation rules
 
 With the mixing contracting the streams' deviation, the mixing-logit gate and bias carry no depth exponent, so the

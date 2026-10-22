@@ -1,4 +1,7 @@
 # Done
+- **P0.7.1 broadcast parameter sums (2026-10-22).** Broadcast gradients combine each use's structurally zero or
+  stated or overridden loss/data mean with its noise term; shared parameters aggregate only after per-use analysis.
+
 - **P0.5 mHC executed Sinkhorn bounds (2026-10-15, PR #22).** The engine carries simultaneous-axis Sinkhorn copy
   symmetry, derives and exports its inverse-composed-depth epsilon, and uses either that exponent or the
   width-constant positive-epsilon exponent in fixed-size copy propagation while rejecting conflicting consumers. Lean

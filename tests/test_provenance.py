@@ -4,11 +4,12 @@ import sys
 
 import pytest
 
-from tensor_engine import ADAM, MUON, SGD, Graph, Mono, derive_for
+from tensor_engine import ADAM, MUON, SGD, Assumptions, DerivationError, Graph, Mono, derive_for
+from tensor_engine.assumptions import BroadcastMean
 from tensor_engine.geometry import HYPERP
 from tensor_engine.onset import onset, orders
 from tensor_engine.provenance import (change_coherence, coherence_disagreements, first_steps, init_coherence,
-                                      init_provenance,
+                                      init_provenance, broadcast_parameter_means,
                                       odd_product, par_merge, par_mul, update_structures)
 
 from tensor_engine.model_zoo.models import deep_transformer, mlp, transformer
@@ -31,6 +32,81 @@ def test_standard_graphs_match_the_engine():
         assert all(c.derived == c.configured for c in change_coherence(g))
         for opt in (SGD, ADAM):
             assert all(u.agrees for u in update_structures(g, opt))
+
+
+def test_broadcast_parameter_means_are_per_use_data_statistics():
+    graph = Graph()
+    copies, features = graph.dim("copies", width=1), graph.dim("features")
+    output = graph.bias(graph.input("x", (copies, features), encoding="dense"), "shifted", dims=(features,))
+    graph.loss(output)
+    means = dict(broadcast_parameter_means(graph))
+    bias = output.producer
+    mean = means[bias.output.name]
+    assert mean.exponent == Mono()
+    assert mean.statistic == f"mean loss-gradient contribution over copies at {bias.output.name}"
+
+
+def test_shared_parameter_means_are_per_use_before_aggregation():
+    graph = Graph()
+    copies, features = graph.dim("copies", width=1), graph.dim("features")
+    scores = graph.input("scores", (copies, features), encoding="dense")
+    centred = graph.bias(scores, "centred", dims=(features,), param_name="shared")
+    direct = graph.bias(scores, "direct", dims=(features,), param_name="shared")
+    graph.loss(graph.softmax(centred, "probabilities"))
+    graph.loss(direct)
+
+    means = dict(broadcast_parameter_means(graph))
+    assert means[centred.name] == BroadcastMean(None)
+    assert means[direct.name].exponent == Mono()
+    assert means[direct.name].statistic is not None
+
+    override = ((direct.name, BroadcastMean(Mono.of(width=-1), "class prior")),)
+    derivation = derive_for(graph, ADAM, Assumptions(broadcast_means=override))
+    assert derivation.params["shared"].grad == Mono.of(width="1/2")
+    stated = [item for item in derivation.param_stated["shared"]
+              if item.name.startswith("broadcast gradient mean at ")]
+    assert [(item.name, item.statement) for item in stated] == [
+        (f"broadcast gradient mean at {direct.name}",
+         "class prior is Theta(n^-1); this loss/data statistic is not forced by graph structure")]
+
+
+def test_broadcast_mean_override_inherits_the_named_statistic():
+    graph = Graph()
+    copies, features = graph.dim("copies", width=1), graph.dim("features")
+    output = graph.bias(graph.input("x", (copies, features), encoding="dense"), "shifted", dims=(features,))
+    graph.loss(output)
+    bias = output.producer
+    assumptions = Assumptions(broadcast_means=((bias.output.name, BroadcastMean(Mono.of(width=-1))),))
+    derivation = derive_for(graph, ADAM, assumptions)
+    stated = next(item for item in derivation.param_stated[bias.param.name]
+                  if item.name == f"broadcast gradient mean at {bias.output.name}")
+    assert "mean loss-gradient contribution" in stated.statement
+    assert "Theta(n^-1)" in stated.statement
+
+
+def test_unknown_broadcast_mean_use_is_an_error():
+    with pytest.raises(DerivationError, match="broadcast_means names no broadcast parameter use.*missing"):
+        derive_for(mlp(depth=2), ADAM,
+                   Assumptions(broadcast_means=(("missing", BroadcastMean(Mono())),)))
+
+
+def test_nonbroadcast_bias_needs_no_mean_assumption():
+    derivation = derive_for(mlp(depth=2), ADAM)
+    assert not any(item.name.startswith("broadcast gradient mean at ") for item in derivation.stated)
+
+
+def test_softmax_shift_forces_zero_broadcast_mean():
+    graph = Graph()
+    features = graph.dim("features")
+    heads = graph.dim("heads", width=1)
+    head_dim = graph.dim("head_dim")
+    hidden = graph.linear(graph.input("x", features, encoding="dense"), (heads, head_dim), "hidden")
+    scores = graph.contract(hidden, hidden, over=head_dim, name="scores")
+    shifted = graph.bias(scores, "score_shift", dims=(heads,))
+    graph.loss(graph.softmax(shifted, "probabilities"))
+    means = dict(broadcast_parameter_means(graph))
+    assert means[shifted.name].exponent is None
+    assert means[shifted.name].statistic is None
 
 
 def test_mup_head_is_independent_of_its_input_at_init():
@@ -108,7 +184,8 @@ def test_rank_bottleneck_onset_from_the_graph():
 def test_orders_reach_the_derivation_without_a_deficit(build, opt, damping):
     """At the derivation's own scales a state is the derivation (`solve.state`), and without a zero-init bottleneck
     every order reaches it at a fixed step."""
-    d = derive_for(build(), opt)
+    graph = build()
+    d = derive_for(graph, opt)
     o = orders(d, opt, damping=damping)
     assert o.steady["delta"] == d.delta and o.steady["tensor_grad"] == d.grad
     assert o.steady["grad"] == {p: r.grad for p, r in d.params.items() if r.param.trainable}

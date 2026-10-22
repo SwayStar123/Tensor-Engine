@@ -390,7 +390,8 @@ def test_transforms_state_their_assumptions_and_derive_for_reports_them():
         d = derive_for(mlp(), optimizer)
         capture = {s for c in d.capture.values() for s in c.stated}
         assert capture <= set(d.stated)
-        return tuple(s for s in d.stated if s not in primitive | capture)
+        return tuple(s for s in d.stated
+                     if s not in primitive | capture and not s.name.startswith("broadcast gradient mean at "))
 
     assert transforms(MUON) == (
         *orthogonal, POST_FILTER_NORMALISATION_MEMORY, CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE)
