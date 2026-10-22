@@ -17,6 +17,8 @@ HAS_GAIN, L2 = Flag("has_param"), str_eq(Str("norm_kind"), "l2")
 GAIN = If(HAS_GAIN, Need(Var("sigma"), "the norm gain's sigma"), ONE_)
 # a unit-L2 norm over D entries makes each entry D^-1/2 (unit-RMS: 1) (claims.L2_NORM_OUTPUT)
 L2_SHIFT = If(L2, Term(claim("L2_NORM_OUTPUT", gain=ONE_, size=Var("over_size")), 0, 1), ONE_)
+# the length of a unit-L2 norm's output vector: size / 2 (unit-RMS: 1)
+L2_LENGTH = Sub(ONE_, L2_SHIFT)
 # its gain's (claims.RMS_NORM_OUTPUT, for any input), then the unit-L2 conversion
 OUTPUT = Sum(Term(claim("RMS_NORM_OUTPUT", gain=GAIN), 0, 1), L2_SHIFT)
 
@@ -39,7 +41,7 @@ class Norm(Primitive):
 
     rule_set = rulelang.RuleSet(
         "norm",
-        forward=rulelang.Do(rulelang.Regime(0, "input", False, L2_SHIFT), OUTPUT),
+        forward=rulelang.Do(rulelang.Regime(0, "input", False, L2_LENGTH), OUTPUT),
         # A norm divides by its input's scale, so it passes on the *relative* change: that needs the input scale
         # exactly, not just an upper bound. Its output lies on a sphere, so the change saturates at a full rotation (the
         # output bounds any change of it): the relative change where it is below that on every axis, else the

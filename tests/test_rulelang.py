@@ -246,7 +246,7 @@ def test_the_norm_delta_uses_the_solvers_saturation():
     dx = Affine.var(LPVar("mu", "W"))
 
     rs = Norm().rule_set
-    assert rule_delta(rs, op, [W], [L], None, _Ctx()) == [Mono()]              # unordered: conservative cap
+    assert rule_delta(rs, op, [W], [L], None, _Ctx()) == [(L - W).min(Mono())]   # unordered: the context's piecewise minimum
     assert rule_delta(rs, op, [W], [W * -1], None, _Ctx()) == [W * -2]         # ordered relative change
 
     from tensor_engine import solve

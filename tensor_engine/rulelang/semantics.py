@@ -9,7 +9,7 @@ from typing import Any, Callable
 from .. import claims as claims_package
 from .. import rules
 from ..exponents import ONE, Mono, mono_max
-from . import (Absent, And, Attr, Case, Cat, Change, Claim, Cond, Do, Else, Emit, Expr, Flag, If, Input, IsMono,
+from . import (walk, Absent, And, Attr, Case, Cat, Change, Claim, Cond, Do, Else, Emit, Expr, Flag, If, Input, IsMono,
                IsOne, Le, Let, MaxOf, Need, Not, Or, PropagationGain, Ref, Regime, Require, RuleSet, Saturate, Scale, Str, StrIn,
                Sub, Sum, SumGains, Term, Unit, UpdateGains, Var)
 from .vocabulary import FLAGS, STRS, VARS
@@ -42,6 +42,7 @@ class _Env:
     assumptions: Callable       # read only by the rules that need them (as is the factor)
     factor: Callable
     bound: dict = field(default_factory=dict)
+    regimes: bool = True        # whether a `Regime` effect is applied (`rules.forward` applies the declared reads itself)
 
     @property
     def a(self):
@@ -149,8 +150,6 @@ def evaluate(node: Expr, env) -> list:
     if isinstance(node, Saturate):
         a = _one(evaluate(node.a, env), "saturate")
         b = _one(evaluate(node.b, env), "saturate")
-        if isinstance(a, Mono) and isinstance(b, Mono):
-            return [a if a.le(b) else b]
         return [env.ctx.saturate(env.op, a, b)]
     if isinstance(node, Else):
         return evaluate(node.a, env) or evaluate(node.b, env)
@@ -192,14 +191,14 @@ def evaluate(node: Expr, env) -> list:
             env.ctx.require_le(t, ONE, why)
         return []
     if isinstance(node, Regime):
+        if not env.regimes:
+            return []
         gain = _one(evaluate(node.gain, env), "regime gain")
         if node.input_index is None and env.p is None:
             raise AttributeError(f"{env.op.kind} {env.op.output.name}: no parameter regime operand")
         operand = env.p.grown if node.input_index is None and env.p.sigma is None else (
             env.p.sigma if node.input_index is None else env.xs[node.input_index])
-        env.ctx.regime(node.input_index, node.what, node.saturates, gain)
-        if node.saturates:
-            env.ctx.require_le(operand + gain, ONE, f"{node.what} of {env.op.kind} {env.op.output.name} must be O(1)")
+        rules._regime(env.ctx, env.op, operand, node.input_index, node.what, node.saturates, gain)
         return []
     if isinstance(node, Emit):
         for t in evaluate(node.e, env):
@@ -228,8 +227,29 @@ def quantity(e: Expr, op):
     return _one(evaluate(e, _Env(None, "", op, [], [], None, None, None, lambda: None, lambda: None)), "quantity")
 
 
-def forward(rs: RuleSet, op, xs: list, p, ctx) -> list:
-    env = _Env(rs, "forward", op, xs, [], None, p, ctx, lambda: ctx.assumptions, lambda: ctx.factor(op))
+def regime_reads(rs: RuleSet, op) -> tuple:
+    """The operand reads (`RegimeRead`) the forward rule declares for ``op``: its taken `Regime` effects, in order."""
+    from ..primitives.base import RegimeRead
+    env = _Env(rs, "forward", op, [], [], None, None, None, lambda: None, lambda: None)
+    reads: list = []
+
+    def walk_regimes(node):
+        if isinstance(node, Do):
+            walk_regimes(node.effect)
+            walk_regimes(node.then)
+        elif isinstance(node, If):
+            walk_regimes(node.then if holds(node.cond, env) else node.orelse)
+        elif isinstance(node, Regime):
+            reads.append(RegimeRead(node.input_index, node.what, node.saturates,
+                                    _one(evaluate(node.gain, env), "regime gain")))
+
+    if any(isinstance(n, Regime) for n in walk(rs.forward)):      # the conditions on the way read only the op
+        walk_regimes(rs.forward)
+    return tuple(reads)
+
+
+def forward(rs: RuleSet, op, xs: list, p, ctx, regimes: bool = True) -> list:
+    env = _Env(rs, "forward", op, xs, [], None, p, ctx, lambda: ctx.assumptions, lambda: ctx.factor(op), regimes=regimes)
     return evaluate(rs.forward, env)
 
 

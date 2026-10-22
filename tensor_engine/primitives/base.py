@@ -118,8 +118,9 @@ class Primitive:
         return None
 
     def regime_reads(self, op) -> tuple[RegimeRead, ...]:
-        """Operand reads declared by this primitive variant."""
-        return ()
+        """Operand reads declared by this primitive variant: its rule set's `Regime` effects (applied by evaluating
+        them), else the reads `rules.forward` applies before its own forward."""
+        return () if self.rule_set is None else semantics.regime_reads(self.rule_set, op)
 
     def unattained_inputs(self, op, claim, graph) -> frozenset[int]:
         """The inputs whose results (their gradient, and the op's output) rest on ``claim`` (`Claim.unattained`) as an
@@ -186,8 +187,9 @@ class Primitive:
     # ----- theory (`rules`): exponents are `Mono`, or `Affine` while the solver builds its linear program ----------
     def forward(self, op: Op, xs: list, p, ctx) -> list:
         """Terms (their max) of the output's scale at init, from the inputs' scales ``xs`` and the parameter's
-        `rules.ParamScales` ``p`` (None without one); constraints and assumptions go through ``ctx``."""
-        return semantics.forward(self._rules(), op, xs, p, ctx)
+        `rules.ParamScales` ``p`` (None without one); constraints and assumptions go through ``ctx``. A rule set's
+        `Regime` reads are applied by `rules.forward` (from `regime_reads`), not here."""
+        return semantics.forward(self._rules(), op, xs, p, ctx, regimes=False)
 
     def delta(self, op: Op, xs: list, dxs: list, p, ctx) -> list:
         """Terms of the output's change per step in the channel ``ctx.channel`` (`rules.delta`), from the inputs'

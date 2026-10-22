@@ -115,6 +115,10 @@ def normGain : Expr :=
 def normL2Shift : Expr :=
   (.ite (.strIn (.var .normKind) ["l2"]) (.term (.claim Claims.L2_NORM_OUTPUT (.cons "gain" .unit (.cons "size" (.var .overSize) .nil)) false) 0 (some 1)) .unit)
 
+/-- `primitives.norm.L2_LENGTH` -/
+def normL2Length : Expr :=
+  (.sub .unit normL2Shift)
+
 /-- `primitives.norm.OUTPUT` -/
 def normOutput : Expr :=
   (.sum (.term (.claim Claims.RMS_NORM_OUTPUT (.cons "gain" normGain .nil) false) 0 (some 1)) normL2Shift)
@@ -199,7 +203,7 @@ def softmaxVisible : Expr :=
 
 /-- `norm` -/
 @[simp] def norm : RuleSet where
-  forward := (.seq (.regime (.input 0) normL2Shift false) normOutput)
+  forward := (.seq (.regime (.input 0) normL2Length false) normOutput)
   delta := (.letE "gain" normOutput (.cat (.ite (.absent (.change 0)) .none (.saturate (.sub (.sum (.ref "gain") (.change 0)) (.input 0)) (.ref "gain"))) (.ite (.flag .hasParam) (.var .mu) .none)))
   backward := [(.ite (.strIn (.var .normKind) ["l2"]) (.claim Claims.L2_NORM_BACKWARD (.cons "g" (.var .grad) (.cons "gain" normGain (.cons "size" (.var .overSize) (.cons "x" (.input 0) .nil)))) false) (.claim Claims.RMS_NORM_BACKWARD (.cons "g" (.var .grad) (.cons "gain" normGain (.cons "x" (.input 0) .nil))) false))]
   paramActivation := some (.ite (.strIn (.var .gradientScale) ["training"]) (.term (.claim Claims.GAIN_PARAM_GRADIENT (.cons "copies" (.sub (.var .outputSize) (.var .paramFanOut)) (.cons "x" normL2Shift (.cons "mean" .unit (.cons "noise" .unit .nil)))) false) 0 none) (.term (.claim Claims.GAIN_PARAM_GRADIENT (.cons "copies" (.sub (.var .outputSize) (.var .paramFanOut)) (.cons "x" normL2Shift (.cons "mean" .unit (.cons "noise" .unit .nil)))) false) 1 none))
