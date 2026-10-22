@@ -178,6 +178,8 @@ def test_linearised_growth_factor_is_range_safe_before_cancellation():
     assert huge == pytest.approx(2 * math.log(1e200))
     with pytest.raises(ValueError, match="underflows"):
         linearized_log_growth_factor(1e-200, 1e-200, 1e-200, 1e-200)
+    with pytest.raises(ValueError, match="coefficient is not representable"):
+        linearized_logarithmic_onset(0.5, 1e-160, 1e-160, 1e-160, 1e-160)
 
 
 def test_linearised_product_onset_predicts_recurrence_log_width_slope():

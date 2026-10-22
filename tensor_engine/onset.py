@@ -67,7 +67,10 @@ def linearized_logarithmic_onset(deficit: float, left_learning_rate: float, righ
         raise ValueError("linearised onset requires a positive finite width deficit")
     log_growth = linearized_log_growth_factor(
         left_learning_rate, right_learning_rate, left_cross_gradient, right_cross_gradient)
-    return LogarithmicOnset(deficit, log_growth, deficit / log_growth)
+    coefficient = deficit / log_growth
+    if not math.isfinite(coefficient):
+        raise ValueError("linearised onset log-width coefficient is not representable as a finite float")
+    return LogarithmicOnset(deficit, log_growth, coefficient)
 
 
 def _linearized_log_increment(left_learning_rate: float, right_learning_rate: float,
