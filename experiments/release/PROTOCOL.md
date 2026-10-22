@@ -22,6 +22,13 @@ tuned at the target size, on (1) a Llama-style transformer and (2) the DeepSeek-
   - The frontend's graph check ties the dense module to the traced graph. Every run then checks, before step 0,
     that each MoE module's sparse forward output and parameter gradients equal its dense ones on that run's
     weights (float64, max abs difference ≤ 1e-10 × output scale). The run refuses to start otherwise.
+  - The lightning indexer is trained as DeepSeek-V3.2 describes (`docs/papers/deepseek_v32.md` §3). Its loss is the
+    KL divergence from the main attention's distribution over the selected compressed keys (summed over heads,
+    renormalised, detached) to the softmax of the index scores restricted to the same keys. It is added to the LM
+    loss. The indexer's inputs are detached, so the indexer receives only this signal and the rest of the model only
+    the LM loss. This is the auxiliary objective the traced graph declares (`keymask.objective`).
+  - Deviation from V3.2: there is no dense warm-up phase; the indexer trains jointly from step 0.
+  - Training sets `indexer_loss=True`. The trace runs without it, and the logits are identical either way.
 - Both models: vocabulary 50304 (GPT-2 BPE, 50257, padded), sequence 1024, bf16 autocast, fp32 master weights and
   optimizer states.
 
