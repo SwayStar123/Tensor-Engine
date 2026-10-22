@@ -18,7 +18,8 @@ Theory (claims in `claims/routing.py`):
   the selected set is held fixed over a step (stated);
 * backward: the values' gradient is c w_e g for the selected members and 0 for the others, so its RMS over the
   members carries their exposure k / N (claims.ROUTE_BACKWARD_VALUES): this is where each member's data exposure
-  B k / N enters the members' parameter gradients, Adam's eps and SGD's lr, with no rule of its own; the scores'
+  B k / N enters the members' parameter gradients, Adam's eps and SGD's lr; for sign-like update coherence, a
+  separately declared iid-selection and uniform independent-gradient law gives max(1, P k / N) positions; the scores'
   gradient is c <g, v_e - u> / S over the value coordinates (CLT at init, aligned in training) on the selected members
   (claims.SPARSE_RMS over the N members).
 
@@ -63,8 +64,7 @@ BALANCED_EXPOSURE = Stated(
     "each member is selected at a fraction k / N of the positions (a load-balanced router; a balancing bias or "
     "quantile balancing enforces it): the values' gradient RMS over the members then gives each member's gradient "
     "with exposure k / N. Unbalanced routing gives members different exposures (each its own lr / eps requirement), "
-    "not modelled; nor is the per-member dilution of sign-like updates: a member's gradient sums P k / N positions, "
-    "while its update structure reads the graph's P_eff")
+    "not modelled; marginal balance alone does not determine selection counts or weighted-gradient coherence.")
 
 
 class Route(Primitive):
@@ -84,7 +84,8 @@ class Route(Primitive):
     @staticmethod
     def route(graph: Graph, scores: Tensor, values: Tensor, over: Dim, top: Dim | Mono, name: str,
               normalize: bool = True, scale: Mono | None = ONE, base_scale: float = 1.0,
-              free_axes: tuple[str, ...] | None = None) -> Tensor:
+              free_axes: tuple[str, ...] | None = None, *, selection_counts: str | None = None,
+              gradient_weights: str | None = None, score_gradient_weights: str | None = None) -> Tensor:
         """Top-k routing: c sum over the ``top`` members of ``over`` with the largest scores of w_e values_e.
 
         ``top``: the number k of selected members, a `Dim` (its size at the shape is the executed k; e.g.
@@ -99,8 +100,19 @@ class Route(Primitive):
         k = top.size if isinstance(top, Dim) else top
         if not k.le(over.size):
             raise ValueError(f"route {name}: k = {k} may outgrow the group {over} = {over.size}")
-        mark_active(values, over, k)
-        mark_active(scores, over, k)
+        if selection_counts not in (None, "independent"):
+            raise ValueError(f"route {name}: unsupported selection-count law {selection_counts!r}")
+        if gradient_weights not in (None, "uniform_independent"):
+            raise ValueError(f"route {name}: unsupported value-gradient weight law {gradient_weights!r}")
+        if score_gradient_weights not in (None, "uniform_independent"):
+            raise ValueError(f"route {name}: unsupported score-gradient weight law {score_gradient_weights!r}")
+        if selection_counts is None and (gradient_weights is not None or score_gradient_weights is not None):
+            raise ValueError(
+                f"route {name}: gradient-weight laws require selection_counts='independent'")
+        value_law = selection_counts == "independent" and gradient_weights == "uniform_independent"
+        score_law = selection_counts == "independent" and score_gradient_weights == "uniform_independent"
+        mark_active(values, over, k, "iid_uniform" if value_law else None)
+        mark_active(scores, over, k, "iid_uniform_scores" if score_law else None)
         return graph._op(Route.kind, (scores, values), values.dims[1:], name, top=k, top_dim=top_dim,
                          normalize=normalize, factor=scale, base_scale=base_scale, free_axes=free_axes)
 
@@ -231,7 +243,10 @@ class Route(Primitive):
     def conformance_case(self):
         from ..validate import ConformanceCase
         return ConformanceCase(
-            graph=lambda: moe_block("sqrt_softplus", shared_act="softplus"), axes=("width", "experts"),
+            graph=lambda: moe_block(
+                "sqrt_softplus", shared_act="softplus", selection_counts="independent",
+                gradient_weights="uniform_independent", score_gradient_weights="uniform_independent"),
+            axes=("width", "experts"),
             optimizers=("adam", "muon"), tol=0.25,
             kwargs=(("ratios", (1, 2, 4)), ("base", MOE_BASE), ("batch", 2), ("seq", 16), ("seeds", 3),
                     ("gradient_scale", "init")),
@@ -239,7 +254,7 @@ class Route(Primitive):
 
 
 
-def mark_active(t: Tensor, over: Dim, k: Mono) -> None:
+def mark_active(t: Tensor, over: Dim, k: Mono, sign_coherence: str | None = None) -> None:
     """Mark the ops upstream of ``t`` whose outputs carry ``over`` and that sum their output gradient over it in their
     backward (a matrix parameter: a broadcast `grouped` member sum, a linear map's fan-out) with ``support_over`` =
     over and ``support`` = k:
@@ -256,6 +271,10 @@ def mark_active(t: Tensor, over: Dim, k: Mono) -> None:
             if op.attrs.get("support_over", over) != over or op.attrs.get("support", k) != k:
                 raise ValueError(f"{op.output.name} is routed twice with different supports")
             op.attrs["support_over"], op.attrs["support"] = over, k     # a Mono attr: `Graph.along` maps it
+            op.attrs["routed_positions_over"] = over
+            op.attrs["routed_positions_top"] = k
+            previous = op.attrs.get("routed_sign_coherence", sign_coherence)
+            op.attrs["routed_sign_coherence"] = sign_coherence if previous == sign_coherence else None
         stack.extend(op.inputs)
 
 
@@ -327,7 +346,7 @@ MOE_EXPECTED: tuple = (
     (("delta", "W_down"),
      "a member's change is coherent only at the positions routed to it (its update is built from them): the RMS over "
      "all members and positions mixes in the incoherent change at the others, whose share 1 - k / N grows with N "
-     "(Muon -0.31, Adam -0.15); stated: balanced exposure, the per-member P_eff is not modelled"),
+     "(Muon -0.31, Adam -0.15); stated: balanced exposure and the declared routed-coherence laws"),
     (("delta", "glu"), "as delta W_down: the members' hidden change, averaged over the positions not routed to them"),
     (("delta", "W_router"),
      "Muon at 32 positions per step: the router's gradient has rank <= 32 = d_model, at the edge of the flat-spectrum "
@@ -336,7 +355,9 @@ MOE_EXPECTED: tuple = (
 )
 
 
-def moe_block(router: str = "sigmoid", shared_act: str = "silu", normalize: bool = True):
+def moe_block(router: str = "sigmoid", shared_act: str = "silu", normalize: bool = True, *,
+              selection_counts: str | None = None, gradient_weights: str | None = None,
+              score_gradient_weights: str | None = None):
     """A pre-norm MoE block on a token embedding: router linear -> ``router`` activation -> top-k route over SwiGLU
     experts (`grouped`: gate and up broadcast, down batched), plus a shared expert (``shared_act``), into a residual add
     and an unembedding. Axes: width (d_model, expert hidden), experts (N grows, k fixed), granularity (N and k grow,
@@ -353,7 +374,9 @@ def moe_block(router: str = "sigmoid", shared_act: str = "silu", normalize: bool
     gate = g.act(g.grouped(x, experts, ff, "W_gate"), "silu", "gate")
     up = g.grouped(x, experts, ff, "W_up")
     y = g.grouped(g.mul(gate, up, "glu"), experts, d, "W_down")
-    routed = g.route(scores, y, experts, topk, "routed", normalize=normalize)
+    routed = g.route(scores, y, experts, topk, "routed", normalize=normalize,
+                     selection_counts=selection_counts, gradient_weights=gradient_weights,
+                     score_gradient_weights=score_gradient_weights)
     shared = g.linear(g.act(g.linear(x, shared_ff, "W_shared_up"), shared_act, "shared_h"), d, "W_shared_down")
     h = g.add(h, g.add(routed, shared, "moe"), "res")
     g.loss(g.linear(g.norm(h, "ln_f"), vocab, "unembed"))

@@ -324,7 +324,9 @@ def test_gradients_match_finite_width(case):
     elif case == "moe":
         from tensor_engine.primitives.route import moe_block
         tokens, targets, _ = data(positions=8)
-        graph = moe_block("sqrt_softplus", shared_act="softplus")
+        graph = moe_block(
+            "sqrt_softplus", shared_act="softplus", selection_counts="independent",
+            gradient_weights="uniform_independent", score_gradient_weights="uniform_independent")
         base, extra = {"vocab": 16, "d_model": 16, "ff": 16, "experts": 4, "topk": 2, "shared_ff": 16}, {}
     else:
         from tensor_engine.primitives.delta_rule import conformance_graph
@@ -370,7 +372,10 @@ def test_moe_limit(optimizer):
     from tensor_engine.primitives.route import moe_block
     tokens, targets, _ = data(positions=8)
     base = {"vocab": 16, "d_model": 16, "ff": 16, "experts": 4, "topk": 2, "shared_ff": 16}
-    cmp = limit_vs_finite(moe_block("sqrt_softplus", shared_act="softplus"), optimizer, base, tokens, targets, 2)
+    graph = moe_block(
+        "sqrt_softplus", shared_act="softplus", selection_counts="independent",
+        gradient_weights="uniform_independent", score_gradient_weights="uniform_independent")
+    cmp = limit_vs_finite(graph, optimizer, base, tokens, targets, 2)
     # the routed sum picks k of N members per position: its sampling error is that of a few independent positions
     assert_matches(cmp, 32, names={"scores", "gate", "glu", "W_down", "routed", "moe", "res"}, at_least=8, slack=0.08)
     assert_converges(cmp)

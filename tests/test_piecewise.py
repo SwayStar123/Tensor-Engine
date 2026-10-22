@@ -216,7 +216,9 @@ def _routed_block(score_scale: Mono) -> Graph:
     x = g.norm(h, "ln")
     s = g.scale(g.act(g.linear(x, experts, "W_router"), "sigmoid", "gate"), score_scale, "scores")
     y = g.grouped(g.act(g.grouped(x, experts, ff, "W_up"), "relu", "hid"), experts, d, "W_down")
-    h = g.add(h, g.route(s, y, experts, topk, "routed"), "res")
+    routed = g.route(s, y, experts, topk, "routed", selection_counts="independent",
+                     gradient_weights="uniform_independent", score_gradient_weights="uniform_independent")
+    h = g.add(h, routed, "res")
     g.loss(g.linear(g.norm(h, "ln_f"), vocab, "unembed"))
     return g
 
