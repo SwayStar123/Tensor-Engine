@@ -100,6 +100,7 @@ ASSUMPTION_DISPOSITIONS = {
     "LayerNorm iid coordinates": "conditional modelling assumption: LayerNorm's centring correction assumes iid zero-mean coordinates; moment propagation remains open (P0.10.1)",
     "Simple GIA Check": "conditional modelling assumption — gradient independence depends on the program's weight-reuse pattern",
     "adam_eps_above_noise": "conditional numerical regime — finite-width gradient noise can exceed Adam's damping",
+    "target-varying Sinkhorn cotangent": "conditional modelling assumption — the cross-target variation of a copied-stream cotangent is stated, not derived from a training law (P0.10.1)",
     "aligned members": "conditional modelling assumption — routed members' update directions depend on training data and state",
     "balanced exposure": "conditional modelling assumption — token-to-expert traffic need not be balanced for an arbitrary router",
     "balanced_flat_spectrum": "conditional modelling assumption — a preconditioned update's singular values depend on its observed gradient",
