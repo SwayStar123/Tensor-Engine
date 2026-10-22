@@ -9,6 +9,10 @@ Circular interpolation aliased omitted nonpolynomial coefficients into the retai
 fallback were removed. Smooth maps now use exact Taylor jets through degree 12 at a cost of 2^degree evaluations;
 denser maps reject with the operation, degree, gap, window and budget.
 
+## 2026-10-22 — A depth supremum is not a uniform lower coefficient
+
+For conditionally orthogonal gradient branches of unequal depth order, the uniform lower mean-square coefficient keeps
+only the dominant branch. The depth-one lift of a decaying branch is an upper bound, not an exact lower coefficient.
 ## 2026-10-22 — Norm epsilon is exact; frontier fill remains diagnostic
 
 For fixed-output norms, every epsilon radial term is retained at the order given by its series exponents, independent
