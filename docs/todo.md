@@ -592,6 +592,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     graph equal the model?) and the application (do `init_` / `param_groups` / `apply_multipliers` realise the rules
     on the user's module?). `validate.conformance` measures the engine's own `GraphModel`, not the user's module, and
     the coordinate checks on traced models are scripts (`experiments/coord_check_frontend.py`), not library code.
+    Structural role keys and trainable multiplicative factor groups are exported (done); exposure, shared-output
+    groups, MLA's one-to-many conversion policy and numeric path constants remain open; role keys do not tell heads
+    from experts axes of equal exponent, and `s` vs `o` axes follow the user's declared base-size scalings.
     1. **Graph equals model.** The default trace-time differential check is done (P0.10.1; `docs/done.md`). Open:
        exact feature slices and indexed parameter views. Unsupported physical
        operations reject regardless of `check`; supported exponent-only channel operations require `check=False` until executable.

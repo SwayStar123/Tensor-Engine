@@ -13,6 +13,7 @@ from .base import SHIFTS, Primitive, passes, visible_keys
 class Concat(Primitive):
     kind = "concat"
     affine = True
+    joins_operands = True
     first_step_excluded = (
         "feature axis: needs size-weighted forward marginal statistics and sliced backward statistics; "
         "position axis: needs the joint cross-part-use law and the changed position count"

@@ -24,6 +24,9 @@ class Attend(Primitive):
 
     builders = ("attend",)
 
+    def multiplicative_inputs(self, op):
+        return ((1, 0),)
+
     def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
         from ..copies import bilinear_centered
         return bilinear_centered(self, op, xs, g, p, factor, a, sym)

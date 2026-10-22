@@ -9,7 +9,16 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from .graph import Graph, Op, Tensor
+from .param_geometry import param_geometry
 from .primitives import of
+
+
+@dataclass(frozen=True)
+class ParamRole:
+    """A parameter group's name-independent structural key and the groups that multiply its output."""
+
+    role_key: tuple[str, ...]
+    gates: tuple[str, ...] = ()
 
 
 def carried(op: Op) -> tuple:
@@ -37,7 +46,8 @@ def blocks(graph: Graph) -> dict[str, Block]:
     out = {}
     for start in [op for op in graph.ops if of(op).stream_role == "start"]:
         name = start.output.name
-        residuals = [op for op in graph.ops if of(op).stream_role == "update" and graph.stream_of(op.output) is start.output]
+        residuals = [op for op in graph.ops
+                     if of(op).stream_role == "update" and graph.stream_of(op.output) is start.output]
         if not residuals:
             continue                    # a stream nothing updates has no repeated block
         first, last = graph.ops.index(start), graph.ops.index(residuals[-1])
@@ -61,10 +71,10 @@ def blocks(graph: Graph) -> dict[str, Block]:
 def depth_tied_streams(graph: Graph) -> list[str]:
     """The streams whose repeated block has the SAME weights at every layer: every parameter used in the block is shared
     across depth (`Graph.tie_depth`), and there is one. The layers' Jacobians then coincide, J_l = J, so what the blocks
-    propagate of an upstream change adds coherently (L J v, not sqrt(L) of independent contributions); one weight that is
-    independent per layer makes the cross terms <J_l v, J_l' v> vanish in expectation (claims.RESIDUAL_DEPTH_SUMS). A
-    parameter read outside the block is one copy read by every layer, so it is the same at every layer by construction
-    (not part of the block's ops)."""
+    propagate of an upstream change adds coherently (L J v, not sqrt(L) of independent contributions); one weight
+    that is independent per layer makes the cross terms <J_l v, J_l' v> vanish in expectation
+    (claims.RESIDUAL_DEPTH_SUMS). A parameter read outside the block is one copy read by every layer, so it is the same
+    at every layer by construction (not part of the block's ops)."""
     out = []
     for name, block in blocks(graph).items():
         params = {op.param.name for op in block.ops if op.param is not None}
@@ -74,8 +84,8 @@ def depth_tied_streams(graph: Graph) -> list[str]:
 
 
 def depth_tied_residuals(graph: Graph) -> list[str]:
-    """The output names of the residual ops of every depth-tied stream (`depth_tied_streams`): the ops that sum the layers'
-    branches, whose forward sum, propagated changes and tied weights' gradients are coherent over depth."""
+    """The output names of the residual ops of every depth-tied stream (`depth_tied_streams`): the ops that sum the
+    layers' branches, whose forward sum, propagated changes and tied weights' gradients are coherent over depth."""
     tied = depth_tied_streams(graph)
     return [op.output.name for name, block in blocks(graph).items() if name in tied for op in block.ops
             if of(op).stream_role == "update"]
@@ -101,27 +111,38 @@ def _depends_on(t: Tensor, source: Tensor) -> bool:
     return False
 
 
+def _skip_branch(op: Op) -> tuple[Tensor, Tensor] | None:
+    """``(skip, branch)`` when ``op`` writes a branch into a stream: a declared update, or an op summing operands one
+    of which is used to compute the other (the skip); else ``None``."""
+    if of(op).stream_role == "update":
+        return op.inputs[0], op.inputs[1]
+    if of(op).sums_operands:
+        a, b = op.inputs
+        for skip, branch in ((a, b), (b, a)):
+            if skip is not branch and _depends_on(branch, skip):
+                return skip, branch
+    return None
+
+
 def stream_tensors(graph: Graph) -> set[int]:
     """ids of the residual-stream tensors: the skip input and the output of every residual add, i.e. of
     a stream op (`Primitive.stream_role`), or of an op summing its operands (add, lerp: ``x + f(x)``) one of whose
     operands is used to compute the other (the skip; the other is the branch written into the stream)."""
     out: set[int] = set()
     for op in graph.ops:
+        split = _skip_branch(op)
         if of(op).stream_role is not None:
             out |= {id(op.inputs[0]), id(op.output)}
-        elif of(op).sums_operands:
-            a, b = op.inputs
-            for skip, branch in ((a, b), (b, a)):
-                if skip is not branch and _depends_on(branch, skip):
-                    out |= {id(skip), id(op.output)}
+        elif split is not None:
+            out |= {id(split[0]), id(op.output)}
     return out
 
 
 def stream_sides(graph: Graph) -> dict[str, str]:
     """For each weight matrix, which of its vectors run along the residual stream: "in" (fan-in vectors)
-    for a weight that reads the stream, "out" (fan-out vectors) for one that writes it. The engine interprets nGPT embedding-axis normalization as normalising
-    these (the fan-in of W_q / W_up / the head, the fan-out of W_o / W_down / the input embedding), so
-    they are a per-row sphere's side.
+    for a weight that reads the stream, "out" (fan-out vectors) for one that writes it. The engine interprets nGPT
+    embedding-axis normalization as normalising these (the fan-in of W_q / W_up / the head, the fan-out of W_o /
+    W_down / the input embedding), so they are a per-row sphere's side.
 
     Read from the graph's structure, not from dim names (a traced d -> d weight has the same dim on both
     sides): a use reads the stream when its input is a stream tensor (`stream_tensors`) carried through
@@ -172,4 +193,183 @@ def stream_sides(graph: Graph) -> dict[str, str]:
             result[name] = next(iter(sides))
         else:
             result[name] = "out" if set(p.out_dims) <= stream_dims and not set(p.in_dims) <= stream_dims else "in"
+    return result
+
+
+class _RoleStructure:
+    """The stream writes, stream starts and consumers of a graph that role keys are read from."""
+
+    def __init__(self, graph: Graph):
+        self.graph = graph
+        self.streams = stream_tensors(graph)
+        self.writes = {id(op): split for op in graph.ops if (split := _skip_branch(op)) is not None}
+        self.consumers: dict[int, list[tuple[Op, int]]] = {}
+        for op in graph.ops:
+            for index, value in enumerate(op.inputs):
+                self.consumers.setdefault(id(value), []).append((op, index))
+        self.starts = [op.output for op in graph.ops if of(op).stream_role == "start"]
+        for op in graph.ops:
+            if id(op) in self.writes and all(self.write_stream(op) is not item for item in self.starts):
+                self.starts.append(self.write_stream(op))
+        self.returned = {id(value) for value in graph.return_inputs}
+        self.terminals = self.returned | {id(op.output) for op in graph.ops if id(op) in self.writes}
+        self.tails: dict[int, str] = {}
+        self.identities: dict[int, str] = {}
+        self.stream_axes = {axis for start in self.starts for dim in start.dims for axis in dim.size.axes}
+        self.reaching = self._reaching_terminals()
+
+    def powers(self, value) -> str:
+        """A scaling monomial by exponent, the axes that scale a stream's dims marked ``s`` (the model width) and
+        the others ``o``: spelling-free, but heads and experts are not told apart."""
+        return ",".join(sorted(f"{'s' if axis in self.stream_axes else 'o'}^{power}"
+                               for axis, power in value.powers)) or "const"
+
+    def _reaching_terminals(self) -> set[int]:
+        """ids of the tensors from which a stream write or a graph output is reachable (one reverse sweep)."""
+        reaching = set(self.terminals)
+        for op in reversed(self.graph.ops):         # Graph appends an op after its inputs: topological order
+            if id(op.output) in reaching:
+                reaching.update(id(value) for value in op.inputs)
+        return reaching
+
+    def write_stream(self, op: Op) -> Tensor:
+        if of(op).stream_role == "update":
+            return self.graph.stream_of(op.output)
+        skip = self.writes[id(op)][0]
+        if skip.producer is not None and id(skip.producer) in self.writes:
+            return self.write_stream(skip.producer)
+        return skip
+
+    def stream_identity(self, stream: Tensor) -> str:
+        """A stream's identity from its connectivity to other streams and to the number of graph outputs."""
+        if id(stream) not in self.identities:
+            ancestors = sorted(self.stream_identity(other) for other in self.starts
+                               if other is not stream and _depends_on(stream, other))
+            outputs = sum(_depends_on(value, stream) for value in self.graph.return_inputs)
+            self.identities[id(stream)] = f"ancestors:{'|'.join(ancestors) or '-'};outputs:{outputs}"
+        return self.identities[id(stream)]
+
+    def tail(self, tensor: Tensor) -> str:
+        """What produces ``tensor``, looking back through transparent ops (`Primitive.role_path`, parameter ops
+        included) to the nearest structural primitive, a stream or an input (a sum lists its operands')."""
+        if id(tensor) in self.streams:
+            return "stream"
+        op = tensor.producer
+        if op is None:
+            return f"input:{tensor.encoding}"
+        if id(tensor) not in self.tails:
+            label = of(op).role_path(op, 0)
+            if label is None:
+                label = "+".join(sorted({self.tail(value) for value in op.inputs}))
+            self.tails[id(tensor)] = label
+        return self.tails[id(tensor)]
+
+    def destinations(self, op: Op) -> tuple[str, ...]:
+        """The stream writes and graph outputs ``op``'s output reaches, each with the primitives passed on the way
+        and, for a write, the structure feeding the last parameter op on the path."""
+        found: set[str] = set()
+        completed: set[tuple[int, tuple[str, ...], int]] = set()
+
+        def visit(value: Tensor, path: tuple[str, ...], last: Op, active: frozenset[int]) -> None:
+            state = (id(value), path, id(last))
+            if state in completed:
+                return
+            if id(value) in active:
+                producer = "input" if value.producer is None else value.producer.kind
+                raise ValueError(f"structural role cycle at {producer} output {value.name!r}")
+            active = active | {id(value)}
+            if value.producer is not None and id(value.producer) in self.writes:
+                identity = self.stream_identity(self.write_stream(value.producer))
+                found.add(f"stream:{identity}:write:{self.tail(last.inputs[0])}:" + "/".join(path))
+            elif id(value) in self.returned:
+                found.add("output:" + "/".join(path))
+            else:
+                for consumer, input_index in self.consumers.get(id(value), ()):
+                    label = None if id(consumer) in self.writes else of(consumer).role_path(consumer, input_index)
+                    visit(consumer.output, path if label is None else path + (label,),
+                          consumer if consumer.param is not None else last, active)
+            completed.add(state)
+
+        visit(op.output, (), op, frozenset())
+        return tuple(sorted(found))
+
+    def upstream_params(self, tensor: Tensor, *, nearest: bool, trainable_only: bool = False) -> set[str]:
+        """Parameter groups feeding ``tensor`` without crossing a stream: every one, or the nearest on each path."""
+        found: set[str] = set()
+        seen: set[int] = set()
+        pending = [tensor]
+        while pending:
+            value = pending.pop()
+            if id(value) in seen or id(value) in self.streams or value.producer is None:
+                seen.add(id(value))
+                continue
+            seen.add(id(value))
+            op = value.producer
+            if op.param is not None:
+                if not trainable_only or op.param.trainable:
+                    found.add(op.param.name)
+                if nearest:
+                    continue
+            pending.extend(op.inputs)
+        return found
+
+    def gates(self) -> dict[str, set[str]]:
+        gates: dict[str, set[str]] = {name: set() for name in self.graph.params}
+        for op in self.graph.ops:
+            if id(op.output) not in self.reaching:
+                continue
+            pairs = [(self.upstream_params(op.inputs[value], nearest=False),
+                      self.upstream_params(op.inputs[factor], nearest=True, trainable_only=True))
+                     for value, factor in of(op).multiplicative_inputs(op)]
+            if op.param is not None and op.param.trainable:       # the op's own parameter multiplies these inputs
+                pairs += [(self.upstream_params(op.inputs[value], nearest=False), {op.param.name})
+                          for value in of(op).parameter_multiplied_inputs(op)]
+            for values, factors in pairs:
+                for name in values:
+                    gates[name] |= factors - {name}
+        return gates
+
+
+def parameter_roles(graph: Graph) -> dict[str, ParamRole]:
+    """Derive transfer roles and gates from graph structure; names are never read, only reported as gates.
+
+    A key is the group's geometry, stream side and either its input (encoding and stream started) or the stream
+    writes and outputs it reaches, each with the primitives passed on the way and, for a write, the structure
+    feeding the last parameter op before the stream (so attention's output projection differs from an MLP's).
+    Scaling axes enter by exponent, a stream's axes apart from the others (`powers`), and outputs without index, so
+    models match whatever their spelling; two non-stream axes (heads, experts) with equal exponents are not told apart.
+    Gates: trainable groups feeding the factor operand of a multiplicative primitive (`multiplicative_inputs`), and
+    the trainable parameter of an op that scales its own inputs (`parameter_multiplied_inputs`: a norm weight, a
+    gain, a lerp weight, a normalised residual's step), for every group upstream of the scaled operand (nearest
+    factor on each path) that reaches a stream write or output. A frozen factor is no gate; a plain linear / conv
+    weight is a path, not a gate; a depth read's query weights stream tensors (the depth stack, the partial sum), which
+    the upstream search does not cross, so it gates nothing.
+    """
+    structure = _RoleStructure(graph)
+    geometry = param_geometry(graph)
+    sides = stream_sides(graph)
+    gates = structure.gates()
+    uses: dict[str, list[Op]] = {name: [] for name in graph.params}
+    for op in graph.ops:
+        if op.param is not None:
+            uses[op.param.name].append(op)
+    result = {}
+    for name, param in graph.params.items():
+        g = geometry[name]
+        encodings = sorted({t.encoding for op in uses[name] for t in op.inputs
+                            if t.producer is None and t.encoding in ("one_hot", "position_index")})
+        if encodings:
+            reached = [start for start in structure.starts
+                       if any(_depends_on(start, op.output) for op in uses[name])]
+            started = sorted({structure.stream_identity(start) for start in reached
+                              if not any(other is not start and _depends_on(start, other) for other in reached)})
+            where = (f"input:{','.join(encodings)}", f"starts:{'|'.join(started) or '-'}")
+        else:
+            where = tuple(sorted({path for op in uses[name] for path in structure.destinations(op)}))
+        position = "input" if encodings else "output" if where and all(p.startswith("output:") for p in where) \
+            else "hidden"
+        key = (f"position:{position}", f"side:{sides.get(name, 'none')}",
+               f"fan_in:{structure.powers(g.fan_in)}", f"fan_out:{structure.powers(g.fan_out)}",
+               f"vector:{str(g.vector).lower()}", f"group:{structure.powers(param.group)}", *where)
+        result[name] = ParamRole(key, tuple(sorted(gates[name])))
     return result

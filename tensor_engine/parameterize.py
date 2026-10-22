@@ -19,6 +19,7 @@ from .exponents import ONE, Envelope, Mono
 from .sde import (CertificateStatus, CorrectorStatus, Exposure, TrainingScale, Undetermined,
                   parameter_exposures, schedule)
 from .solve import Derivation, ParamResult
+from .roles import ParamRole, parameter_roles
 
 
 # ----- gauges ----------------------------------------------------------------------------------
@@ -69,6 +70,7 @@ class Rule:
     memory_class: str | None = field(default=None, kw_only=True)
     response_source: str | None = field(default=None, kw_only=True)
     capture: Capture | None = field(default=None, kw_only=True)    # its input-capture certificate (`capture`)
+    role: ParamRole = field(kw_only=True)
     # A plain per-parameter step (entrywise transform, no manifold): what a torch optimizer
     # given these lr / eps / wd groups executes (codegen). Frozen parameters have no step.
     plain_step: bool = field(kw_only=True)
@@ -99,13 +101,14 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
     """
     rules = {}
     exposures = parameter_exposures(d.graph)
+    roles = parameter_roles(d.graph)
     for name, r in d.params.items():
         alpha = gauge.multiplier(r)
         shape = " x ".join(dim.name for dim in r.param.shape)
         init = None if r.sigma is None else r.sigma - alpha
         if not r.param.trainable:
             rules[name] = Rule(name, shape, alpha, init, None, None, None, None, None,
-                               exposure=exposures[name], plain_step=False)
+                               exposure=exposures[name], role=roles[name], plain_step=False)
             continue
         extra = None
         group_training = training
@@ -144,7 +147,7 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
                            augmented_state=None if extra is None else extra.augmented_state,
                            memory_class=None if extra is None else memory.value,
                            response_source=None if extra is None else extra.response_source,
-                           capture=capture, exposure=exposures[name], plain_step=plain)
+                           capture=capture, exposure=exposures[name], role=roles[name], plain_step=plain)
     return rules
 
 

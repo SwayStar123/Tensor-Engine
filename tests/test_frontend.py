@@ -1325,7 +1325,8 @@ def test_graph_check_compares_every_returned_tensor_and_gradient():
     assert len(traced.graph.loss_inputs) == 1
     rules = parameterize(derive(traced.graph), ADAM)
     single = trace(lambda width: MultipleOutputs(width, "single"), example, (16, 32), {"x": "BF"})
-    assert rules == parameterize(derive(single.graph), ADAM)
+    single_rules = parameterize(derive(single.graph), ADAM)
+    assert rules == single_rules
     assert rules["o.weight"].init_std == n(-1)
     assert rules["fc.weight"].eps == n(-1)
     reversed_trace = trace(lambda width: MultipleOutputs(width, "reversed"), example, (16, 32), {"x": "BF"})

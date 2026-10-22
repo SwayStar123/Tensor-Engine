@@ -2,6 +2,16 @@
 - **P0.10.4 rule exposure (2026-10-23).** `Rule.exposure` and JSON export expose each parameter clock's exact
   graph-derived exposure (1 dense, $k/N$ routed).
 
+- **P0.10 structural parameter roles (2026-10-23).** `Rule.role` (also in the JSON): a key from graph structure alone
+  (geometry, stream side, primitive paths to each stream write or output, the structure feeding the last projection
+  before a write; embeddings keep their input encoding; stream axes apart from other axes, heads and experts not told
+  apart) and the trainable groups gating a group's output: factor operands of multiplicative primitives and the own
+  parameter of norms, gains, lerps, a normalised residual (`parameter_multiplied_inputs`), transitive
+  to the stream; a plain linear / conv weight is a path, not a gate, and a depth read's query
+  (weights over stream tensors) gates nothing.
+  Stream axes are `s` (decided by the base-size scalings the user declares), other axes `o`.
+
+
 - **P0.4 fixed-rank LoRA onset, partial (2026-10-22).** Lean proves structural two-step onset under displayed gradient formulas, a closed-form two-step fixed-gradient recurrence, and the Gaussian squared-norm pushforward.
 
 - **P0.4 attention Adam, partial (2026-10-22).** Proved rank-S gradient formulas, finite-width Adam weight-history identities, and positive-epsilon entrywise regularity; GenX packaging, execution, consistency, limits, and pivots remain open.
