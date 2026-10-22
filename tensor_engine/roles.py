@@ -195,11 +195,6 @@ def stream_sides(graph: Graph) -> dict[str, str]:
     return result
 
 
-def _powers(value) -> str:
-    """A scaling-axis monomial by its exponents alone (axis spelling is the user's)."""
-    return ",".join(str(power) for _, power in sorted(value.powers, key=lambda item: item[1])) or "const"
-
-
 class _RoleStructure:
     """The stream writes, stream starts and consumers of a graph that role keys are read from."""
 
@@ -218,6 +213,23 @@ class _RoleStructure:
         self.returned = {id(value) for value in graph.return_inputs}
         self.terminals = self.returned | {id(op.output) for op in graph.ops if id(op) in self.writes}
         self.tails: dict[int, str] = {}
+        self.identities: dict[int, str] = {}
+        self.stream_axes = {axis for start in self.starts for dim in start.dims for axis in dim.size.axes}
+        self.reaching = self._reaching_terminals()
+
+    def powers(self, value) -> str:
+        """A scaling monomial by exponent, the axes that scale a stream's dims marked ``s`` (the model width) and
+        the others ``o``: spelling-free, but heads and experts are not told apart."""
+        return ",".join(sorted(f"{'s' if axis in self.stream_axes else 'o'}^{power}"
+                               for axis, power in value.powers)) or "const"
+
+    def _reaching_terminals(self) -> set[int]:
+        """ids of the tensors from which a stream write or a graph output is reachable (one reverse sweep)."""
+        reaching = set(self.terminals)
+        for op in reversed(self.graph.ops):
+            if id(op.output) in reaching:
+                reaching.update(id(value) for value in op.inputs)
+        return reaching
 
     def write_stream(self, op: Op) -> Tensor:
         if of(op).stream_role == "update":
@@ -229,10 +241,12 @@ class _RoleStructure:
 
     def stream_identity(self, stream: Tensor) -> str:
         """A stream's identity from its connectivity to other streams and to the number of graph outputs."""
-        ancestors = sorted(self.stream_identity(other) for other in self.starts
-                           if other is not stream and _depends_on(stream, other))
-        outputs = sum(_depends_on(value, stream) for value in self.graph.return_inputs)
-        return f"ancestors:{'|'.join(ancestors) or '-'};outputs:{outputs}"
+        if id(stream) not in self.identities:
+            ancestors = sorted(self.stream_identity(other) for other in self.starts
+                               if other is not stream and _depends_on(stream, other))
+            outputs = sum(_depends_on(value, stream) for value in self.graph.return_inputs)
+            self.identities[id(stream)] = f"ancestors:{'|'.join(ancestors) or '-'};outputs:{outputs}"
+        return self.identities[id(stream)]
 
     def tail(self, tensor: Tensor) -> str:
         """What produces ``tensor``, looking back through transparent ops (`Primitive.role_path`, parameter ops
@@ -244,7 +258,9 @@ class _RoleStructure:
             return f"input:{tensor.encoding}"
         if id(tensor) not in self.tails:
             label = of(op).role_path(op, 0)
-            self.tails[id(tensor)] = label if label is not None else                 "+".join(sorted({self.tail(value) for value in op.inputs}))
+            if label is None:
+                label = "+".join(sorted({self.tail(value) for value in op.inputs}))
+            self.tails[id(tensor)] = label
         return self.tails[id(tensor)]
 
     def destinations(self, op: Op) -> tuple[str, ...]:
@@ -276,17 +292,6 @@ class _RoleStructure:
         visit(op.output, (), op, frozenset())
         return tuple(sorted(found))
 
-    def reaches_terminal(self, tensor: Tensor) -> bool:
-        seen, pending = set(), [tensor]
-        while pending:
-            value = pending.pop()
-            if id(value) in self.terminals:
-                return True
-            if id(value) not in seen:
-                seen.add(id(value))
-                pending.extend(op.output for op, _ in self.consumers.get(id(value), ()))
-        return False
-
     def upstream_params(self, tensor: Tensor, *, nearest: bool, trainable_only: bool = False) -> set[str]:
         """Parameter groups feeding ``tensor`` without crossing a stream: every one, or the nearest on each path."""
         found: set[str] = set()
@@ -310,11 +315,16 @@ class _RoleStructure:
     def gates(self) -> dict[str, set[str]]:
         gates: dict[str, set[str]] = {name: set() for name in self.graph.params}
         for op in self.graph.ops:
-            if not self.reaches_terminal(op.output):
+            if id(op.output) not in self.reaching:
                 continue
-            for value_index, factor_index in of(op).multiplicative_inputs(op):
-                factors = self.upstream_params(op.inputs[factor_index], nearest=True, trainable_only=True)
-                for name in self.upstream_params(op.inputs[value_index], nearest=False):
+            pairs = [(self.upstream_params(op.inputs[value], nearest=False),
+                      self.upstream_params(op.inputs[factor], nearest=True, trainable_only=True))
+                     for value, factor in of(op).multiplicative_inputs(op)]
+            if op.param is not None and op.param.trainable:       # the op's own parameter multiplies these inputs
+                pairs += [(self.upstream_params(op.inputs[value], nearest=False), {op.param.name})
+                          for value in of(op).parameter_scaled_inputs(op)]
+            for values, factors in pairs:
+                for name in values:
                     gates[name] |= factors - {name}
         return gates
 
@@ -325,10 +335,12 @@ def parameter_roles(graph: Graph) -> dict[str, ParamRole]:
     A key is the group's geometry, stream side and either its input (encoding and stream started) or the stream
     writes and outputs it reaches, each with the primitives passed on the way and, for a write, the structure
     feeding the last parameter op before the stream (so attention's output projection differs from an MLP's).
-    Scaling axes enter by exponent only and outputs without index, so models match whatever their spelling.
-    Gates: trainable groups feeding the factor operand of a multiplicative primitive (`multiplicative_inputs`),
-    nearest on each path, for every group upstream of that primitive's value operand that reaches a stream write
-    or output. A frozen factor is no gate.
+    Scaling axes enter by exponent, a stream's axes apart from the others (`powers`), and outputs without index, so
+    models match whatever their spelling; two non-stream axes (heads, experts) with equal exponents are not told apart.
+    Gates: trainable groups feeding the factor operand of a multiplicative primitive (`multiplicative_inputs`), and
+    the trainable parameter of an op that scales its own inputs (`parameter_scaled_inputs`: a gain, a lerp weight),
+    for every group upstream of the scaled operand (nearest factor on each path) that reaches a stream write or
+    output. A frozen factor is no gate.
     """
     structure = _RoleStructure(graph)
     geometry = param_geometry(graph)
@@ -354,7 +366,7 @@ def parameter_roles(graph: Graph) -> dict[str, ParamRole]:
         position = "input" if encodings else "output" if where and all(p.startswith("output:") for p in where) \
             else "hidden"
         key = (f"position:{position}", f"side:{sides.get(name, 'none')}",
-               f"fan_in:{_powers(g.fan_in)}", f"fan_out:{_powers(g.fan_out)}",
-               f"vector:{str(g.vector).lower()}", f"group:{_powers(param.group)}", *where)
+               f"fan_in:{structure.powers(g.fan_in)}", f"fan_out:{structure.powers(g.fan_out)}",
+               f"vector:{str(g.vector).lower()}", f"group:{structure.powers(param.group)}", *where)
         result[name] = ParamRole(key, tuple(sorted(gates[name])))
     return result

@@ -44,6 +44,9 @@ class Gain(Primitive):
     def capture_law(self, op, laws, scales):
         return laws[0]
 
+    def parameter_scaled_inputs(self, op):
+        return (0,)
+
     # ----- theory --------------------------------------------------------------------------------------------------
     def forward(self, op, xs, p, ctx):
         return GAIN_FORWARD.exponent(sigma=p.sigma, x=xs[0])

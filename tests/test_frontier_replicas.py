@@ -453,22 +453,22 @@ def test_llama_and_v41_corresponding_parameter_groups_have_the_same_structural_r
     v41_roles = parameter_roles(traced("deepseek_v41").graph)
     block = "blocks.0."
     assert llama_roles[block + "wq.weight"].role_key == _key(
-        side="in", fan_in="1", fan_out="1", tail="attend[0]", paths=("contract[0]/attend[0]",))
+        side="in", fan_in="s^1", fan_out="s^1", tail="attend[0]", paths=("contract[0]/attend[0]",))
     assert llama_roles[block + "wk.weight"].role_key == _key(
-        side="in", fan_in="1", fan_out="const", tail="attend[0]", paths=("contract[1]/attend[0]",))
+        side="in", fan_in="s^1", fan_out="const", tail="attend[0]", paths=("contract[1]/attend[0]",))
     assert llama_roles[block + "wv.weight"].role_key == _key(
-        side="in", fan_in="1", fan_out="const", tail="attend[0]", paths=("attend[1]",))
-    assert llama_roles[block + "wo.weight"].role_key == _key(side="out", fan_in="1", fan_out="1", tail="attend[0]")
+        side="in", fan_in="s^1", fan_out="const", tail="attend[0]", paths=("attend[1]",))
+    assert llama_roles[block + "wo.weight"].role_key == _key(side="out", fan_in="s^1", fan_out="s^1", tail="attend[0]")
     assert llama_roles[block + "w1.weight"].role_key == _key(
-        side="in", fan_in="1", fan_out="1", tail="mul[0]", paths=("act[0]=silu/mul[0]",))
+        side="in", fan_in="s^1", fan_out="s^1", tail="mul[0]", paths=("act[0]=silu/mul[0]",))
     assert llama_roles[block + "w3.weight"].role_key == _key(
-        side="in", fan_in="1", fan_out="1", tail="mul[0]", paths=("mul[1]",))
-    assert llama_roles[block + "w2.weight"].role_key == _key(side="out", fan_in="1", fan_out="1", tail="mul[0]")
+        side="in", fan_in="s^1", fan_out="s^1", tail="mul[0]", paths=("mul[1]",))
+    assert llama_roles[block + "w2.weight"].role_key == _key(side="out", fan_in="s^1", fan_out="s^1", tail="mul[0]")
     assert llama_roles["tok.weight"].role_key == (
-        "position:input", "side:out", "fan_in:const", "fan_out:1", "vector:false", "group:const",
+        "position:input", "side:out", "fan_in:const", "fan_out:s^1", "vector:false", "group:const",
         "input:one_hot", "starts:ancestors:-;outputs:1")
     assert llama_roles["out.weight"].role_key == (
-        "position:output", "side:in", "fan_in:1", "fan_out:const", "vector:false", "group:const", "output:")
+        "position:output", "side:in", "fan_in:s^1", "fan_out:const", "vector:false", "group:const", "output:")
 
     moe = "enc.0.moe.body."
     attn = "enc.0.attn.body."
@@ -630,3 +630,75 @@ def test_structural_role_cycle_is_an_explicit_error():
     graph.return_inputs = []
     with pytest.raises(ValueError, match="structural role cycle.*product"):
         parameter_roles(graph)
+
+
+def test_v41_block_groups_are_equal_by_design_or_distinct():
+    roles = parameter_roles(traced("deepseek_v41").graph)
+    classes = {}
+    for name, role in roles.items():
+        if name.startswith("enc.0."):
+            classes.setdefault(role.role_key, []).append(name.removeprefix("enc.0."))
+    expected = [
+        ["attn.hc.fn.weight"], ["moe.hc.fn.weight"],
+        ["attn.hc.alpha_pre", "attn.hc.base_pre"], ["moe.hc.alpha_pre", "moe.hc.base_pre"],
+        ["attn.hc.alpha_post", "attn.hc.base_post", "moe.hc.alpha_post", "moe.hc.base_post"],
+        ["attn.hc.alpha_res", "attn.hc.base_res", "moe.hc.alpha_res", "moe.hc.base_res"],
+        ["attn.norm.weight"], ["moe.norm.weight"],
+        *([f"attn.body.{name}"] for name in (
+            "wq_a.weight", "q_norm.weight", "wq_b.weight", "wkv.weight", "kv_norm.weight", "wkv_c.weight",
+            "wgate_c.weight", "c_norm.weight", "indexer.wq.weight", "indexer.wk.weight", "indexer.weights.weight",
+            "sink", "out.wo_a", "out.wo_b.weight")),
+        *([f"moe.body.{name}"] for name in (
+            "router.weight", "w_gate", "w_up", "w_down", "shared_gate.weight", "shared_up.weight",
+            "shared_down.weight")),
+    ]
+    assert sorted(sorted(group) for group in classes.values()) == sorted(sorted(group) for group in expected)
+
+
+class _LayerScale(nn.Module):
+    """``x + g * b(silu(a(norm(x))))`` with a per-feature trainable (or frozen) scale g."""
+
+    def __init__(self, width, scaled=True, trainable=True):
+        super().__init__()
+        self.tokens, self.norm = nn.Embedding(32, width), nn.RMSNorm(width)
+        self.a, self.b = nn.Linear(width, width, bias=False), nn.Linear(width, width, bias=False)
+        self.head = nn.Linear(width, 32, bias=False)
+        self.scaled = scaled
+        self.g = nn.Parameter(torch.ones(width), requires_grad=trainable)
+
+    def forward(self, idx):
+        x = self.tokens(idx)
+        branch = self.b(torch_f.silu(self.a(self.norm(x))))
+        return self.head(x + (branch * self.g if self.scaled else branch))
+
+
+def _layer_scale_roles(**kwargs):
+    model = trace(lambda width: _LayerScale(width, **kwargs), lambda m: (torch.randint(0, 32, (2, 4)),), None,
+                  {"idx": "BT"}, axes={"width": (16, 32)})
+    return parameter_roles(model.graph)
+
+
+def test_a_trainable_scale_on_the_branch_is_a_gate_of_the_groups_behind_it():
+    scaled = _layer_scale_roles()
+    assert scaled["b.weight"].gates == ("g",)
+    assert scaled["a.weight"].gates == ("g",)
+    assert scaled["g"].gates == ()
+    assert _layer_scale_roles(scaled=False)["b.weight"].gates == ()
+    assert _layer_scale_roles(trainable=False)["b.weight"].gates == ()
+
+
+def test_stream_axes_are_told_from_other_axes_but_other_axes_are_not_told_apart():
+    def roles(other):
+        graph = Graph()
+        width = graph.dim("hidden", width=1)
+        slots = graph.dim("slots", **{other: 1})
+        stream = graph.stream(graph.input("x", width, encoding="dense"), "stream", Mono.of(depth=1))
+        extra = graph.linear(graph.input("y", slots, encoding="dense"), width, "from_slots")
+        write = graph.residual(stream, graph.add(graph.linear(stream, width, "from_width"), extra, "sum"), "write")
+        graph.return_inputs = [write]
+        return parameter_roles(graph)
+
+    heads, experts = roles("heads"), roles("experts")
+    assert heads["from_width"].role_key[2] == "fan_in:s^1"
+    assert heads["from_slots"].role_key[2] == "fan_in:o^1"
+    assert heads["from_slots"].role_key == experts["from_slots"].role_key

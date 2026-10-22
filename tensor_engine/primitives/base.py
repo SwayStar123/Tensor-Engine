@@ -250,7 +250,8 @@ class Primitive:
         return ()
 
     def parameter_scaled_inputs(self, op: Op) -> tuple[int, ...]:
-        """Inputs whose contribution is multiplied by this op's parameter; default: none."""
+        """Inputs whose contribution is multiplied by this op's parameter (also the gate of the groups feeding them,
+        `roles`); default: none."""
         return ()
 
     def multiplicative_inputs(self, op: Op) -> tuple[tuple[int, int], ...]:
@@ -260,7 +261,8 @@ class Primitive:
     def role_path(self, op: Op, input_index: int) -> str | None:
         """This operand's structural path contribution, or ``None`` when transparent."""
         variant = self.variant(op)
-        # A variant-free unary op (linear, reshape, norm), a sum or a concatenation keeps the path's structure.
+        # A variant-free unary op (linear, reshape, norm, gain), a sum or a concatenation adds no structure to the path
+        # (a parameter's multiplication of the path is a gate, `parameter_scaled_inputs`, not a path label).
         if (len(op.inputs) == 1 and variant is None) or self.sums_operands or self.joins_operands:
             return None
         label = f"{self.kind}[{input_index}]"
