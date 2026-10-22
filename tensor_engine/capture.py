@@ -33,12 +33,21 @@ def join(*laws: Law) -> Law:
     return Law.DIFFUSE
 
 
-def join_scaled(laws, exponents) -> Law:
-    """Ignore dominated summands; an unorderable exponent is co-leading."""
+def _leading(values, exponents):
+    """Retain values whose exponents are not strictly dominated."""
     def dominated(e):
         return any(isinstance(e, Mono) and isinstance(f, Mono) and e.le(f) and e != f for f in exponents)
-    top = [law for law, e in zip(laws, exponents) if not dominated(e)]
-    return join(*top)
+    return [value for value, exponent in zip(values, exponents) if not dominated(exponent)]
+
+
+def leading_indices(exponents) -> tuple[int, ...]:
+    """Indices of summands that are not strictly dominated."""
+    return tuple(_leading(range(len(exponents)), exponents))
+
+
+def join_scaled(laws, exponents) -> Law:
+    """Ignore dominated summands; an unorderable exponent is co-leading."""
+    return join(*_leading(laws, exponents))
 
 
 def factor_scale(scales, op) -> Mono:
@@ -93,6 +102,7 @@ class Capture:
     population: Obligation
     persistence: Obligation
     depth: Obligation | None          # None: not in a block repeated along a growing depth
+    law_stated: tuple[Stated, ...] = ()
 
     @property
     def obligations(self) -> tuple[tuple[str, Obligation], ...]:
@@ -103,8 +113,8 @@ class Capture:
     @property
     def stated(self) -> tuple[Stated, ...]:
         return tuple(dict.fromkeys(
-            s for _, part in self.obligations
-            if part.outcome in (Outcome.DERIVED, Outcome.CONDITIONAL) for s in part.stated))
+            (*self.law_stated, *(s for _, part in self.obligations
+              if part.outcome in (Outcome.DERIVED, Outcome.CONDITIONAL) for s in part.stated))))
 
 
 OWN_FRAME_GAP = Stated(
@@ -143,7 +153,8 @@ DEPTH_CONE_GEOMETRY = Stated(
 
 
 def input_laws(graph: Graph, scales: dict[str, Mono], factors: dict[str, Mono] | None = None,
-               param_scales: dict[str, Mono] | None = None) -> dict[str, Law]:
+               param_scales: dict[str, Mono] | None = None, assumptions=None,
+               stated: dict[str, tuple[Stated, ...]] | None = None) -> dict[str, Law]:
     """Propagate input laws through the graph and join a typical stream layer's writes."""
     from .onset import forward_sweep
     from .param_geometry import is_lookup_input
@@ -156,23 +167,48 @@ def input_laws(graph: Graph, scales: dict[str, Mono], factors: dict[str, Mono] |
     class CaptureScales(dict):
         pass
 
+    @dataclass(frozen=True)
+    class Result:
+        law: Law
+        stated: tuple[Stated, ...] = ()
+
+    def derive_result(op, laws, *, write=False):
+        primitive = of(op)
+        input_laws = [laws[t.name].law for t in op.inputs]
+        law = (primitive.capture_write_law if write else primitive.capture_law)(op, input_laws, capture_scales)
+        if law is Law.UNKNOWN:
+            return Result(law)
+        inputs = (primitive.capture_write_inputs if write else primitive.capture_inputs)(
+            op, input_laws, capture_scales)
+        premises = tuple(dict.fromkeys((*(s for i in inputs for s in laws[op.inputs[i].name].stated),
+                                         *primitive.capture_stated(op, input_laws, capture_scales))))
+        return Result(law, premises)
+
     capture_scales = CaptureScales(scales)
     capture_scales.factors = factors
     capture_scales.params = param_scales
+    if assumptions is None:
+        from .assumptions import Assumptions
+        assumptions = Assumptions()
+    capture_scales.assumptions = assumptions
 
-    def combine(law, previous, start_op, ops):
+    def combine(result, previous, start_op, ops):
         exponents = [capture_scales[start_op.output.name],
                      *(of(op).capture_write_scale(op, capture_scales) for op in ops)]
-        write_laws = [of(op).capture_write_law(op, [previous[t.name] for t in op.inputs], capture_scales)
-                      for op in ops]
-        return join_scaled([law, *write_laws], exponents)
+        writes = [derive_result(op, previous, write=True) for op in ops]
+        leading = _leading([result, *writes], exponents)
+        premises = tuple(dict.fromkeys(s for term in leading for s in term.stated))
+        return Result(join(*(term.law for term in leading)), premises)
 
-    return forward_sweep(
+    results = forward_sweep(
         graph,
-        lambda op, laws: of(op).capture_law(op, [laws[t.name] for t in op.inputs], capture_scales),
-        start,
+        lambda op, laws: derive_result(op, laws),
+        lambda name: Result(start(name)),
         combine,
     )
+    if stated is not None:
+        stated.update({name: result.stated for name, result in results.items()})
+    return {name: result.law for name, result in results.items()}
 
 
 def _trained_param_scales(d) -> dict[str, Mono]:
@@ -266,7 +302,8 @@ def certificates(d, optimizer, contract: Stated, updates: dict[str, int | None])
     graph = d.graph
     geometry = param_geometry(graph)
     trained = {t: d.trained(t) for t in graph.tensors}
-    laws = input_laws(graph, trained, d.evaluated_factors, _trained_param_scales(d))
+    law_stated = {}
+    laws = input_laws(graph, trained, d.evaluated_factors, _trained_param_scales(d), d.assumptions, law_stated)
     kinds, _ = invariances(graph)
     depth = _depth_axes(graph)
     axes = set().union(*(t.size.axes for t in graph.tensors.values()), *(m.axes for m in depth.values()))
@@ -279,8 +316,10 @@ def certificates(d, optimizer, contract: Stated, updates: dict[str, int | None])
         if contract not in stated:
             continue
         uses = [op for op in graph.ops if op.param is p]
-        law = join_scaled([laws[op.inputs[0].name] for op in uses],
-                          [trained[op.inputs[0].name] for op in uses])
+        leading = _leading([(laws[op.inputs[0].name], law_stated[op.inputs[0].name]) for op in uses],
+                           [trained[op.inputs[0].name] for op in uses])
+        law = join(*(term[0] for term in leading))
+        premises = tuple(dict.fromkeys(s for _, stated in leading for s in stated))
         null = all(kinds[op.output.name] & {ANY, POSITION} for op in uses)
         drifts = {_drift(d, op.inputs[0].name, axes) for op in uses}
         drift = next(k for k in ("order-one", "vanishing", "none") if k in drifts)
@@ -318,5 +357,5 @@ def certificates(d, optimizer, contract: Stated, updates: dict[str, int | None])
                                      (DEPTH_RESIDUAL_SHARE, DEPTH_CONE_GEOMETRY))
         out[name] = Capture(
             law, null, updates[name], own, population, persistence,
-            depth_obligation)
+            depth_obligation, premises)
     return out

@@ -8,6 +8,25 @@
   (2701 → 434 s), `Forward` 74, `Delta` 84, `Backward` 15; `Ops.Norm` 432 → 143. `rulecheck` links without Mathlib.
   Statements unchanged modulo proof irrelevance (26 carry a different proof of ContinuousSMul ℝ ℝ).
 
+- **P0.10.8 capture laws and routed expert probes (2026-10-22).** Capture propagation now follows Sinkhorn and
+  key-mask execution and conditionally follows delta-rule reads, routing, learned pooling and products under one
+  explicit joint-independence law. Muon capture probes measure each expert only on its executed routed tokens.
+
+- **P0.10.10 concrete CompleteP comparison (2026-10-22).** Checked concrete-shape traces compare α = ½ and α = 1
+  coefficients with fixed $d_\text{head}=64$, growing head count, FFN width $4N$, and executable $L^{-\alpha}$
+  residual factors; lowering the width-varying per-head ALiBi table remains open.
+
+- **P0.10.1(e) router-gradient measurement (2026-10-22).** The traced `EngineOptimizer` joint ray has a
+  same-estimator shuffled-coordinate calibration and an aligned control that fires; Adam is consistent with the null,
+  while Muon is unresolved at the empirical interval boundary.
+
+- **P0.9 UD9 shared TinyStories loader (2026-10-22).** TinyStories experiments share shard discovery, byte loading and
+  contiguous splits; NumPy consumers share seeded window sampling, while the distinct torch protocol is preserved.
+  CPU equivalence tests cover both sampling protocols.
+
+- **TP represented-prefix truncation (2026-10-22).** Relative n^-1/2 CLT truncations retain every larger represented
+  correction, and optimizer transforms preserve the shift provenance they consume; unrepresented terms remain open.
+
 - **P0.5 mHC executed Sinkhorn bounds (2026-10-15, PR #22).** The engine carries simultaneous-axis Sinkhorn copy
   symmetry, derives and exports its inverse-composed-depth epsilon, and uses either that exponent or the
   width-constant positive-epsilon exponent in fixed-size copy propagation while rejecting conflicting consumers. Lean
@@ -219,7 +238,7 @@
   three-seed finite-depth null. The calibrated runs remain open because they exceed the available CPU budget; the
   earlier uncalibrated counts are not conclusions and the detector lacks a measured power control.
 
-- **P0.5 TP follow-ups (2026-10-12).** Added asymptotic eps-dominated Adam steps and explicit sphere rejection.
+- **P0.5 TP follow-ups (2026-10-12).** Added asymptotic eps-dominated Adam steps; the TP limit rejects every sphere mode explicitly.
 
 
 - **P0.7.3 AdamPositions linear theorem** (2026-10-11): proved exact Gaussian first and second moments for the
@@ -512,6 +531,9 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 
 ## Verification and theory
 
+- **All-orders gauge-cone implication refuted in general** (P0.7.5, 2026-10-22).  An exact three-variable LP has a
+  finite lexicographic maximum outside the engine solution's certified one-sided gauge cone.  Shipped solves remain open.
+
 - **Cloud wave 2, theory and formalization results** (2026-10-04/05; findings entries "cloud task T8" ... "T12"):
   - **T8, uniqueness part 2** (P0.7.5; follow-ups remain in todo):
     - both anomalies explained and pinned by interventions (`tests/test_uniqueness_anomalies.py`): grouped K/V removes the
@@ -522,9 +544,9 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
     - the two implicit desiderata are constraints (`Assumptions.desiderata`, `tensor_engine/desiderata.py`; nondegenerate
       reads, non-lazy tensors; attainment read from `Claim.unattained`); `derive` reports undetermined objectives,
       gauge directions, degenerate, lazy and unmet tensors;
-    - Lean: x* is the lexicographic maximum over the rows plus desiderata for 11 certified derivations / 51 solves, every solve
-      order independent up to a certified gauge (58 directions), `pivots_first`, the orbit (`Uniqueness.Sound`,
-      `Solver.<Name>.unique`); the full quotient claim is NOT proved and its two-sided form is false;
+    - Lean: x* is the engine-order lexicographic maximum over the rows plus desiderata for 11 certified derivations / 51
+      solves; `pivots_first` and 58 one-sided gauge directions are certified (`Uniqueness.Sound`,
+      `Solver.<Name>.unique`); the all-orders claim remains open for shipped derivations;
     - alpha = 1 follows from non-laziness given the stated depth alignment (incoherent alignment gives 1/2);
     - the highspy port of `uniqueness.py`.
   - **T9, the propagation reading derived** (P0.7.1; remainders in todo):
