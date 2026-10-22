@@ -769,10 +769,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     Done in a separate session (2026-10-06; findings): the weight-decay equilibrium under momentum (claim part (d), the
     correlation factor K), the Malladi / Complete(d)P attributions, and CLAUDE.md's ε ∝ B^-1/2. Still open from it:
     - **Power Lines decay conflict.** The external power-law quadratic argument remains unverified: its asserted
-      reduced risk and global-optimum exclusions still need a complete derivation, while exact recursions provide only
-      exploratory finite-range measurements, with no convergence to the predicted shrinking-exposure exponent over the
-      computable range. Only a complete result can justify a model-scoped final-loss qualification;
-      generic schedules currently report trajectory matching only. Then run GPU arm D and merge GPU arm N with the
+      reduced risk and global-optimum exclusions need a complete derivation; the exact-recursion numerics are
+      exploratory, with no conclusion (findings 2026-10-22). Only a complete result can justify a model-scoped
+      final-loss qualification; generic schedules report trajectory matching only. Then run GPU arm D and merge GPU arm N with the
       P2.16 wd-transfer sweep; both require a JUPITER Slurm bundle.
     - **SDE limit for transforms that normalise after the momentum filter.** Gaussian scalar sign has the exact local
       susceptibility and integrated-covariance scaling, yielding the weak-force response exponent only for

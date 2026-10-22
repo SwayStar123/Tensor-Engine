@@ -9,7 +9,7 @@ Exponents are in width n (as Mono). Keys: (param_role, quantity).
 from fractions import Fraction
 from typing import NamedTuple
 
-from tensor_engine import Mono
+from tensor_engine import Mono, Undetermined
 
 n = lambda p: Mono.of(width=p)  # noqa: E731
 ONE = Mono()
@@ -182,9 +182,16 @@ POWER_LINES_ADAMW = {
     "weight_decay_at_fixed_n_b_eta": Mono.of(tokens="-0.473"),
 }
 
+
 def engine_iso_horizon_adamw(schedule):
-    """Read the comparable fixed-eta quantities from an engine schedule."""
+    """Comparable quantities of an engine schedule, read under the fixed-eta counterfactual.
+
+    The engine's weight_decay_decoupled is H, the exponent of eta*lambda; it equals lambda's exponent only if eta is
+    held fixed, which the engine's own lr exponent does not do.
+    """
     per_step_decay = schedule.weight_decay_decoupled
+    if isinstance(per_step_decay, Undetermined):
+        raise ValueError(f"engine schedule has no decoupled decay to compare: {per_step_decay}")
     return {
         "timescale_tpp": -(per_step_decay + schedule.steps),
         "weight_decay_at_fixed_n_b_eta": per_step_decay,

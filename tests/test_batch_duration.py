@@ -59,12 +59,19 @@ def test_every_decay_schedule_states_the_iso_horizon_choice(transform):
 
 def test_power_lines_claim_is_separate_from_computed_engine_exponents():
     engine = ref.engine_iso_horizon_adamw(schedule(Elementwise(), ranged()))
+    assert ref.POWER_LINES_ADAMW == {
+        "timescale_tpp": Mono.of(tokens="-0.527", parameters="0.527"),
+        "weight_decay_at_fixed_n_b_eta": Mono.of(tokens="-0.473"),
+    }
     assert engine == {
         "timescale_tpp": ONE,
         "weight_decay_at_fixed_n_b_eta": Mono.of(batch=1, tokens=-1),
     }
-    assert ref.POWER_LINES_ADAMW["timescale_tpp"] != engine["timescale_tpp"]
-    assert ref.POWER_LINES_ADAMW["weight_decay_at_fixed_n_b_eta"] != engine["weight_decay_at_fixed_n_b_eta"]
+
+
+def test_power_lines_engine_reading_rejects_undetermined_decay():
+    with pytest.raises(ValueError, match="no decoupled decay"):
+        ref.engine_iso_horizon_adamw(schedule(Elementwise(), TrainingScale(Mono(), Mono())))
 
 
 def test_crossing_and_missing_ranges_are_undetermined():

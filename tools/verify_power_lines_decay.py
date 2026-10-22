@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from numbers import Integral
+from numbers import Integral, Real
 
 import numpy as np
 from scipy.optimize import minimize, minimize_scalar
@@ -48,6 +48,47 @@ def _modes(modes, steps):
     return int(modes)
 
 
+def _finite(name, value):
+    if isinstance(value, bool) or not isinstance(value, (Real, np.number)) or not np.isfinite(value):
+        raise ValueError(f"{name} must be a finite number, got {value!r}")
+    return float(value)
+
+
+def _target_power(target_power, finite_target):
+    if finite_target:
+        if target_power is not None:
+            raise ValueError("target_power must be None when finite_target is set")
+        return None
+    if target_power is None:
+        raise ValueError("target_power is required unless finite_target is set")
+    return _finite("target_power", target_power)
+
+
+def _starts(starts):
+    if starts is None:
+        return ((-2.0, -8.0), (0.0, -3.0), (2.0, -3.0))
+    checked = []
+    for start in starts:
+        if np.ndim(start) != 1 or len(start) != 2:
+            raise ValueError(f"start must have length 2, got {start!r}")
+        logit_rate, log_decay = (_finite("start", value) for value in start)
+        if not (LOGIT_RATE_BOUNDS[0] <= logit_rate <= LOGIT_RATE_BOUNDS[1]
+                and LOG_DECAY_BOUNDS[0] <= log_decay <= LOG_DECAY_BOUNDS[1]):
+            raise ValueError(
+                f"start {start!r} lies outside the bounds {LOGIT_RATE_BOUNDS} x {LOG_DECAY_BOUNDS}"
+            )
+        checked.append((logit_rate, log_decay))
+    if not checked:
+        raise ValueError("starts must be nonempty")
+    return tuple(checked)
+
+
+def _on_boundary(x):
+    lower = (LOGIT_RATE_BOUNDS[0], LOG_DECAY_BOUNDS[0])
+    upper = (LOGIT_RATE_BOUNDS[1], LOG_DECAY_BOUNDS[1])
+    return bool(np.any(np.isclose(x, lower, atol=2e-3)) or np.any(np.isclose(x, upper, atol=2e-3)))
+
+
 def _final_state(eta, decay, steps, hessian, target, noise_variance):
     initial_gain = np.ones_like(hessian)
     decay_bias = np.zeros_like(hessian)
@@ -61,11 +102,15 @@ def _final_state(eta, decay, steps, hessian, target, noise_variance):
     return initial_gain, decay_bias, variance
 
 
-def final_loss(parameters, steps, target_power, *, finite_target=False,
+def final_loss(parameters, steps, target_power=None, *, finite_target=False,
                spectrum_power=2.0, initial_power=4.0, noise_power=0.0,
                modes=None):
     """Exact mean/variance recursion for scheduled SGD on diagonal quadratics."""
     steps = _steps(steps)
+    target_power = _target_power(target_power, finite_target)
+    spectrum_power = _finite("spectrum_power", spectrum_power)
+    initial_power = _finite("initial_power", initial_power)
+    noise_power = _finite("noise_power", noise_power)
     eta, decay = _rates(parameters)
     modes = _modes(modes, steps)
     index = np.arange(1, modes + 1, dtype=float)
@@ -110,7 +155,7 @@ def _optimize_joint(kwargs, starts):
     return results
 
 
-def stable_optimum(steps, target_power, *, finite_target=False,
+def stable_optimum(steps, target_power=None, *, finite_target=False,
                    spectrum_power=2.0, initial_power=4.0, noise_power=0.0,
                    modes=None, starts=None):
     """Find a bounded stable optimum and diagnose local and tail convergence."""
@@ -119,9 +164,7 @@ def stable_optimum(steps, target_power, *, finite_target=False,
     kwargs = dict(steps=steps, target_power=target_power,
                   finite_target=finite_target, spectrum_power=spectrum_power,
                   initial_power=initial_power, noise_power=noise_power, modes=modes)
-    starts = ((-2, -8), (0, -3), (2, -3)) if starts is None else tuple(starts)
-    if not starts:
-        raise ValueError("starts must be nonempty")
+    starts = _starts(starts)
     results = _optimize_joint(kwargs, starts)
     best = min(results, key=lambda result: result.fun)
     eta, decay = _rates(best.x)
@@ -136,11 +179,10 @@ def stable_optimum(steps, target_power, *, finite_target=False,
     larger_exposure = larger_eta * larger_decay * steps
     truncation_exposure_error = abs(larger_exposure / exposure - 1)
     truncation_rate_error = abs(larger_eta / eta - 1)
-    if eta * (1 + decay) >= 2:
-        raise AssertionError(f"unstable optimum at D={steps}")
-    if np.any(np.isclose(best.x, (LOGIT_RATE_BOUNDS[0], LOG_DECAY_BOUNDS[0]), atol=2e-3)) or np.any(
-            np.isclose(best.x, (LOGIT_RATE_BOUNDS[1], LOG_DECAY_BOUNDS[1]), atol=2e-3)):
-        raise AssertionError(f"optimum reached a search boundary at D={steps}: {best.x}")
+    if _on_boundary(best.x) or _on_boundary(larger_best.x):
+        raise AssertionError(
+            f"optimum reached a search boundary at D={steps}: {best.x}, {larger_best.x}"
+        )
     if spread > 0.03 or loss_spread > 2e-5:
         raise AssertionError(
             f"multi-start optima disagree at D={steps}: exposure spread {spread:.3g}, "
@@ -157,7 +199,7 @@ def stable_optimum(steps, target_power, *, finite_target=False,
     )
 
 
-def joint_exposures(target_power, *, durations=(256, 512, 1024, 2048), **kwargs):
+def joint_exposures(target_power=None, *, durations=(256, 512, 1024, 2048), **kwargs):
     durations = _durations(durations)
     optima = [stable_optimum(duration, target_power, **kwargs) for duration in durations]
     return np.asarray(durations), np.array([optimum.exposure for optimum in optima]), optima
@@ -212,7 +254,7 @@ def slope(x, y):
 
 
 def main():
-    growing_d, growing_u, _ = joint_exposures(99, finite_target=True)
+    growing_d, growing_u, _ = joint_exposures(finite_target=True)
     matched_d, matched_u, _ = joint_exposures(4)
     shrinking_d, shrinking_u, _ = joint_exposures(3.5)
     fixed_d, fixed_tau, _ = fixed_eta_horizons()

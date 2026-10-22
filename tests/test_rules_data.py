@@ -5,7 +5,7 @@ from dataclasses import replace
 import pytest
 import torch
 
-from tensor_engine import (ADAM, LION, MUON, Assignment, Assumptions, Graph, Mono, Propagation, Sphere, Structure, UnitInit,
+from tensor_engine import (ADAM, LION, MUON, Assignment, Assumptions, Graph, Mono, Propagation, Structure, UnitInit,
                            Undetermined, derive, derive_for, export_rules, load_rules, parameterize)
 from tensor_engine.frontend import trace
 from tensor_engine.errors import CertificateValidationError, DerivationError
@@ -55,7 +55,7 @@ def test_training_assumptions_reach_rules_export():
     rules = parameterize(derivation, ADAM, training=training)
     assumptions = next(iter(rules.values())).assumes
     assert assumptions[0] == ISO_HORIZON
-    assert "two-moment dominance" in {assumption.name for assumption in assumptions}
+    assert assumptions[1].name == "two-moment dominance"
     data = export_rules(derivation, rules, optimizer=ADAM, training=training,
                         base_sizes={"width": 32, "batch": 8, "tokens": 1024})
     loaded = load_rules(json.loads(json.dumps(data)))

@@ -33,7 +33,7 @@ engine's SDE factors fix noise and memory clocks but not the rescaled force (fin
   treated as two independent regimes (nor without a state reset).
 - **Weight decay:** a fixed retention clock T η_peak λ ∫ρ gives λ ∝ 1/(T η_peak) (algebraic matching, not
   optimality). The external, unverified `external/2026-10-16b:staged/results/qJ_decay_horizon.txt` says this is
-  final-loss optimal only at α = min(β0, 2), where α = (q − 1)/p and β0 = (s − 1)/p (q = 2p + 1 for a smooth target);
+  final-loss optimal only at spectral matching α = β = min(β0, 2), where α = (q − 1)/p and β0 = (s − 1)/p (q = 2p + 1 for a smooth target);
   otherwise exposure grows as log D or decays as D^−c. It also says joint η/λ optimisation cannot yield Power Lines'
   polynomial horizon, while fixed-η fits can; Power Lines fits λ at a per-model lr.
 - **Duration exponent (P1.7):** for a frozen-denominator short-memory quadratic with residual-weighted spectrum
@@ -470,8 +470,7 @@ optimum. In the literal model $\|x^*\|$ does not fix the target spectrum or alig
 (finite-time bias cancellation). A quadratic-model result, not an LLM measurement.
 
 **Numerical probe (exploratory, finite-range only).** `tools/verify_power_lines_decay.py` uses the
-exact per-mode mean/variance recursion, not a fitted engine rule. It measures finite-duration behaviour for the three
-claimed joint-optimization regimes and the fixed-$\eta$ example, with bounded multi-start optimization and independent
-optimization at two truncations. The shrinking-exposure interval slopes do not converge to the predicted exponent over
-the computable range, and the probe does not distinguish logarithmic from nearby slow growth. It therefore establishes
-none of the claimed asymptotics; the original four-duration, single-start run did not establish them either.
+exact per-mode mean/variance recursion, not a fitted engine rule, with bounded multi-start optimization and independent
+optimization at two truncations. Measured interval slopes over four durations (D = 256..2048): exposure $+0.103$
+($\alpha<\beta$), $-0.009$ ($\alpha=\beta$), $-0.062$ ($\alpha>\beta$); fixed-$\eta$ horizon $-0.5274$ (D = 2048..16384),
+in agreement with $-0.527$. No conclusion about the claimed asymptotics follows.

@@ -5,19 +5,17 @@ The full dated entries, newest first; kept verbatim. The summary of current beli
 
 ## 2026-10-22 — Power-law decay asymptotics remain unverified
 
-Bounded multi-start exact-recursion optimization supplies exploratory finite-range measurements for the external
-power-law quadratic claims, including independent optimization at larger mode truncations. The measured
-shrinking-exposure slopes do not converge to the predicted value over the computable range. The probe does not derive
-the asserted reduced risk, establish a global optimum, or exclude stable-rate boundaries. The three exposure regimes
-and the exclusion of a joint-optimal Power Lines exponent therefore remain external, conditional, and unverified. The
-engine reports its trajectory-matching decay rule without a generic final-loss-optimality qualification. GPU arms D
-and N require a JUPITER Slurm bundle.
+Exploratory exact-recursion numerics (`tools/verify_power_lines_decay.py`, bounded multi-start, two mode truncations)
+measured exposure slopes over D = 256..2048 of +0.103 (alpha<beta), -0.009 (alpha=beta) and -0.062 (alpha>beta), and a
+fixed-eta horizon slope of -0.527 (D = 2048..16384; -0.5274 vs the quoted -0.527). Each is one interval slope over four
+durations: no conclusion about the asymptotics. The external power-law quadratic claims and the exclusion of a
+joint-optimal Power Lines exponent remain unverified. The engine reports its trajectory-matching decay rule without a
+final-loss-optimality qualification. GPU arms D and N require a JUPITER Slurm bundle.
 
 ## 2026-10-22 — A depth supremum is not a uniform lower coefficient
 
 For conditionally orthogonal gradient branches of unequal depth order, the uniform lower mean-square coefficient keeps
 only the dominant branch. The depth-one lift of a decaying branch is an upper bound, not an exact lower coefficient.
-
 ## 2026-10-22 — Norm epsilon is exact; frontier fill remains diagnostic
 
 For fixed-output norms, every epsilon radial term is retained at the order given by its series exponents, independent
@@ -74,7 +72,6 @@ $\sigma^{-1}(1-\beta)^{-1/2}$ and integrated covariance proportional to $(1-\bet
 this proves the conjectured mean-response exponent for $0\leq\kappa<1$. The $\kappa=1$ response is instead an order-one
 nonlinear Gaussian CDF expression. RMS and matrix maps still need uniform denominator or spectral control, so this
 instance does not justify inferring a response law from homogeneity.
-
 ## 2026-10-22 — Same-estimator calibration leaves the Muon router contrast unresolved
 
 The calibration uses 512 independent ensembles per measurement: one shuffled numerator divided by an

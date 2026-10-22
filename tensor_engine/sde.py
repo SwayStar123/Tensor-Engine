@@ -364,8 +364,7 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale = Tr
         decoupled = H
     return ScheduleExponents(steps=steps, lr=lr, eps=eps, weight_decay=decay,
                              weight_decay_decoupled=decoupled, one_minus_beta1=beta1, one_minus_beta2=beta2,
-                             assumes=tuple(assumptions),
-                             response_source=response_source,
+                             assumes=tuple(assumptions), response_source=response_source,
                              corrector_status=scale.corrector_status,
                              offset_certificate_status=offset_certificate_status, biased_drift=biased_drift,
                              augmented_state="integrated Ornstein-Uhlenbeck first moment"
