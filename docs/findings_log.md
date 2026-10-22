@@ -38,6 +38,12 @@ At ε = 0 the cross-ratio oscillation of the response is therefore invariant, an
 `sinkhorn_executed` this gives the iteration-uniform pointwise lower bound ‖dM_K‖_∞ ≥ (f/(4n))·Δ(dZ) on the forward
 Jacobian (`docs/research/spectral_view.md` §1, S1 and S4; `tests/test_spectral_view.py`).
 
+## 2026-10-22 — Fading fixed-batch dropout has a typical correction at twice the noise exponent
+
+For fixed-batch per-example dropout with noise ratio `rho = c r^e`, `e < 0`, the typical mask is `1 + rho^2`; the TP
+limit retains that `r^(2e)` term, through reverse mode, for `-1/2 <= e < 0` (reverse mode now keeps the forward series
+window). More negative exponents exceed the series window and reject; fading coordinate masks need an aggregate limit.
+
 ## 2026-10-22 — Same-estimator calibration leaves the Muon router contrast unresolved
 
 The calibration uses 512 independent ensembles per measurement: one shuffled numerator divided by an
