@@ -2030,13 +2030,13 @@ def test_attribute_witness_diagnostic_gap_is_scoped(monkeypatch, dependency):
         return terms
 
     if dependency == "upstream":
-        gap = delta_rule._has_contraction_gap
+        certificate = delta_rule._contraction_certificate
 
-        def contraction_gap(tensor):
+        def contraction_certificate(tensor):
             tensor.producer.attrs.get("unencoded_diagnostic", Mono())
-            return gap(tensor)
+            return certificate(tensor)
 
-        monkeypatch.setattr(delta_rule, "_has_contraction_gap", contraction_gap)
+        monkeypatch.setattr(delta_rule, "_contraction_certificate", contraction_certificate)
     args = next(_attribute_rule_args({"forward": forward}, op))
     reads = {}
     _instrument_attribute_call(args, reads)
