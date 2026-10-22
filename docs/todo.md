@@ -514,8 +514,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
         (`sinkhorn_column_defect_sensitivity`) carries an iters-dependent constant 4^iters;
       - the DeepSeek P3.2 damping case now derives, but its damping step hits `ScaleTooComplex` (33 > 32 monomials in
         `route.delta` via `_product_delta`); `tests/test_damping_regime.py` pins it;
-      - ops without a centered-backward rule bound centered gradients by the whole gradient (`rope`, attention, ...):
-        derive their own rules where the copies' symmetry tightens them;
+      - centered backward remains conservative for input-dependent or random Jacobians (`dropout`, `delta_rule`,
+        `route`, `pool`, `depth_read`); each can tighten only with an additional law for its masks, selections, winners,
+        state, or mixing weights. RoPE remains conservative when its rotary dimension is the copy axis because its
+        coordinate-dependent rotations do not preserve copy-constant cotangents;
       - copy onset: the onset analysis (`copies.onset`, `Transform.copy_power`) was removed until a derived result
         consumes it; optimizer state beyond the first sign / Adam step stays undetermined (both replicas refute the
         init-scale closure); unify `onset._copies` with `copies.flows`;
@@ -552,7 +554,6 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
   - **Open, calculus:**
     - K3's per-head UnitRMS constant (block versus full-matrix maximum fan, a factor of 1.31 in K3) and a geometry
       preset that applies it to per-head blocks via an assignment predicate on `Param.group_dims`;
-    - QK-Clip's rule for MLA's decoupled rope parts in the replicas (K3 is NoPE).
   - **Open, all new primitives:**
     - Tensor Programs limits: done (T12, every registered primitive has one; `tests/test_tp_primitives.py`);
     - Lean rule-model constructors and the rulecheck differential for the new kinds;
