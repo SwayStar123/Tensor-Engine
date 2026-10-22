@@ -178,8 +178,8 @@ Padding and nearest interpolation change coordinate provenance: they are spatial
 reshapes. Their fixed coordinate maps have exact Tensor Programs semantics; moment, first-step and TP fluctuation
 rules remain open and reject explicitly.
 
-The TP limit computes smooth-map coefficients with exact Taylor jets through degree 12, at a cost of 2^degree
-evaluations; denser general maps reject explicitly. For fixed-output norms, it expands every radial-VJP combination retained in `WINDOW` and retains every
+The TP limit computes smooth-map coefficients with exact Taylor jets through degree 12, at a cost exponential
+in the degree; denser general maps reject explicitly. For fixed-output norms, it expands every radial-VJP combination retained in `WINDOW` and retains every
 epsilon radial term exactly at the order given by its series exponents. The crossover of the leading radial and ordinary
 monomials is a diagnostic (the minimum over slices), not a deletion rule. Growing-dimension L2 and other zero means
 parity cannot prove remain on the executed or null-tested paths.

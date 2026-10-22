@@ -97,8 +97,10 @@ def _product(*series):
     return out
 
 
-def test_a_shifted_multi_input_linear_vjp_keeps_every_retained_polynomial_order():
-    """A multi-input polynomial VJP retains coefficients and metadata above the enumerated degree."""
+@pytest.mark.parametrize("exponent", [6, 10])
+def test_a_shifted_multi_input_linear_vjp_keeps_every_retained_polynomial_order(exponent):
+    """A multi-input polynomial VJP retains coefficients and metadata on the enumerated (6) and the directional-JVP
+    (10) path."""
     graph = Graph()
     d = graph.dim("d")
     tape = Tape(Layout(graph, {"d": 3}, 1))
@@ -112,12 +114,12 @@ def test_a_shifted_multi_input_linear_vjp_keeps_every_retained_polynomial_order(
     x = Node(x_value, axes, shape, "x")
     z = Node(z_value, axes, shape, "z")
     g = _orders(shape, 40, (0, Fraction(-1, 6)))
-    out = tape.smooth(lambda a, b: a * b ** 10, [x, z], [1, 10], axes,
+    out = tape.smooth(lambda a, b: a * b ** exponent, [x, z], [1, exponent], axes,
                       shift=Fraction(-1, 3), linear=0, name="polynomial")
     tape.backward([(out, g)])
     gx, gz = x.grad, z.grad
-    expected_x = _product(*([z.value] * 10), g)
-    expected_z = {e: 10 * c for e, c in _product(x.value, *([z.value] * 9), g).items()}
+    expected_x = _product(*([z.value] * exponent), g)
+    expected_z = {e: exponent * c for e, c in _product(x.value, *([z.value] * (exponent - 1)), g).items()}
     for actual, expected in ((gx, expected_x), (gz, expected_z)):
         top = max(expected) - Fraction(1, 3)
         expected = {e - Fraction(1, 3): c for e, c in expected.items() if e - Fraction(1, 3) >= top - WINDOW}
@@ -128,6 +130,42 @@ def test_a_shifted_multi_input_linear_vjp_keeps_every_retained_polynomial_order(
     assert gx.terms[Fraction(-5, 6)].parity == {"Z": 0, "Z~": 0}
 
 
+def test_the_directional_jvp_path_matches_the_enumerated_path(monkeypatch):
+    """Coefficients, parity and origin agree between the two regimes on a two-input map with mixed roles."""
+    from tensor_engine.tp import series
+    from tensor_engine.tp.series import smooth
+
+    def inputs():
+        x = Series({Fraction(0): Term(torch.tensor(0.3, dtype=torch.float64), source("A")),
+                    Fraction(-1, 4): Term(torch.tensor(0.5, dtype=torch.float64), source("X")),
+                    Fraction(-1, 2): Term(torch.tensor(0.2, dtype=torch.float64), source("Y"))})
+        z = Series({Fraction(0): Term(torch.tensor(0.4, dtype=torch.float64), source("B")),
+                    Fraction(-3, 4): Term(torch.tensor(-0.6, dtype=torch.float64), source("Z"))})
+        x.terms[Fraction(-1, 4)].origin = Origin.CLT
+        z.terms[Fraction(-3, 4)].origin = Origin.CLT
+        return [x, z]
+
+    def generic(a, b):
+        return torch.tanh(a) * torch.exp(b) + a * b
+
+    def linear_in_first(a, b):
+        return a * torch.exp(b)
+
+    cases = ((generic, ["odd", "even"], [None, None]), (generic, [None, None], [1, 2]),
+             (linear_in_first, ["linear", None], [None, None]))
+    for fn, roles, degrees in cases:
+        enumerated = smooth(fn, inputs(), degrees, all_orders=True, roles=roles)
+        monkeypatch.setattr(series, "ENUMERATED_DEGREE", 1)
+        directional = smooth(fn, inputs(), degrees, all_orders=True, roles=roles)
+        monkeypatch.undo()
+        assert directional.terms.keys() == enumerated.terms.keys()
+        assert len(enumerated.terms) > 3
+        for e, term in enumerated.terms.items():
+            torch.testing.assert_close(directional.terms[e].coef, term.coef, rtol=1e-10, atol=1e-13)
+            assert directional.terms[e].parity == term.parity
+            assert directional.terms[e].origin is term.origin
+
+
 def test_a_fine_gap_sigmoid_names_the_exact_degree_limit():
     """A fine grid rejects explicitly rather than using aliased interpolation or a hidden fallback."""
     from tensor_engine.tp.series import smooth
@@ -136,8 +174,8 @@ def test_a_fine_gap_sigmoid_names_the_exact_degree_limit():
     tangent = torch.tensor(0.2, dtype=torch.float64)
     x = Series({Fraction(0): Term(base, {}), Fraction(-1, 50): Term(tangent, {})})
     with pytest.raises(NotImplementedError, match=(
-            r"exact Taylor degree 50 for window 1 and gap 1/50 exceeds the directional-JVP budget 12 "
-            r"\(cost is 2\^degree evaluations; budget 4096\)")):
+            r"exact Taylor degree 50 for window 1 and gap 1/50 exceeds the directional-JVP budget degree 12 "
+            r"with 1 corrections \(cost is exponential in the degree\)")):
         smooth(torch.sigmoid, [x], [None], all_orders=True)
 
 

@@ -174,7 +174,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        graph-input and Stein zeros need a symbolic dependency DAG (and Gaussian integration by parts for Stein);
        deviation and broadcast moments need copy covariance; Sinkhorn projection cancellation needs symbolic projected
        cotangents; scalable exact multi-input smooth-map VJPs beyond degree 12 remain open (the exact path costs
-       2^degree evaluations);
+       exponentially many evaluations in the degree);
      - value symmetry of copies, the rest of class A: the exact first-block zeros are derived (`onset.first_block_null`);
        derive the streams' deviation from copies (init: the per-stream gates' fluctuation, r^-1/2; after an update O(1)) by
        propagating it through the delta rules from the stream-indexed parameters, and that a coefficient gradient is first

@@ -109,7 +109,8 @@ def test_sigmoid_vjp_degree_fifty_error_names_the_op_degree_gap_and_budget():
     out = tape.smooth(torch.sigmoid, [x], [None], ("B",), name="sigmoid")
     with pytest.raises(NotImplementedError, match=(
             r"sigmoid VJP input 0: exact Taylor degree 50 for window 1 and gap 1/50 exceeds "
-            r"the directional-JVP budget 12 .*budget 4096")):
+            r"the directional-JVP budget degree 12 "
+            r"with 1 corrections \(cost is exponential in the degree\)")):
         tape.backward([(out, Series.of(torch.ones_like(base)))])
 
 
