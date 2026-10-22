@@ -92,6 +92,17 @@ def original_parameter_name(name: str) -> str:
     return f"{match.group(1)}.{match.group(2)}" if match.group(1) else match.group(2)
 
 
+def _canonical_state_name(name: str, stacks: Mapping[str, str],
+                          members: Mapping[str, tuple[str, ...]]) -> str:
+    """Canonical module-state name shared by all traced builds."""
+    name = original_parameter_name(name)
+    for prefix in stacks:
+        match = re.match(rf"^{re.escape(prefix)}\.([^.]+)\.(.*)$", name)
+        if match and _indexed_part(match.group(1)) is not None:
+            name = f"{prefix}.{members[prefix][0]}.{match.group(2)}"
+    return name
+
+
 class _Scale(nn.Module):
     def __init__(self, value: float):
         super().__init__()
@@ -277,14 +288,31 @@ class Traced:
     generated_inputs: dict[str, tuple[str, tuple[int, ...]]] = field(default_factory=dict)
 
     def engine_name(self, torch_name: str) -> str:
-        torch_name = original_parameter_name(torch_name)
-        for prefix in self.stacks:
-            m = re.match(rf"^{re.escape(prefix)}\.([^.]+)\.(.*)$", torch_name)
-            if m:
-                indexed = _indexed_part(m.group(1))
-                if indexed is not None:
-                    torch_name = f"{prefix}.{self.stack_members[prefix][0]}.{m.group(2)}"
+        torch_name = _canonical_state_name(torch_name, self.stacks, self.stack_members)
         return self.aliases.get(torch_name, torch_name)
+
+    def graph_model(self, model: nn.Module, derivation, rules, shape, **kwargs):
+        """Build an executable ``GraphModel`` and load the traced module's parameters and buffers."""
+        from .torch_model import GraphModel
+
+        engine = GraphModel(self.graph, derivation, rules, shape,
+                            fixed_buffers=self.fixed_buffers(model), **kwargs)
+        _load_graph_model_parameters(self, model, engine)
+        return engine
+
+    def fixed_buffers(self, model: nn.Module) -> dict[tuple[str, int], torch.Tensor]:
+        """Extract the source module buffers referenced by the executable graph."""
+        required = {op.attrs["buffer"] for op in self.graph.ops if "buffer" in op.attrs}
+        result: dict[tuple[str, int], torch.Tensor] = {}
+        for name, value in model.named_buffers(remove_duplicate=False):
+            graph_name = self.engine_name(name)
+            if graph_name not in required:
+                continue
+            key = graph_name, _stack_layer(self, name)
+            if key in result and not torch.equal(value, result[key]):
+                raise FrontendError(f"aliases for buffer {graph_name!r} at layer {key[1]} do not hold equal values")
+            result[key] = value.detach().clone()
+        return result
 
     def ratios(self, width: float | Mapping[str, float], depths: Mapping[str, float] | None = None) -> dict[str, float]:
         """Axis ratios for a model of this width (or these values of several width axes) and these
@@ -594,8 +622,8 @@ def _concrete_stack_members(traced: Traced, gm: fx.GraphModule) -> dict[str, tup
     return {prefix: tuple(members) for prefix, members in order.items()}
 
 
-def _load_check_parameters(traced: Traced, model: nn.Module, engine,
-                           members: Mapping[str, tuple[str, ...]] | None = None) -> dict[str, torch.Tensor]:
+def _load_graph_model_parameters(traced: Traced, model: nn.Module, engine,
+                                 members: Mapping[str, tuple[str, ...]] | None = None) -> dict[str, torch.Tensor]:
     """Copy module leaves into their engine copies, including repeated and aliased parameters."""
     parameters = {original_parameter_name(name): value
                   for name, value in model.named_parameters(remove_duplicate=False)}
@@ -638,8 +666,8 @@ def _load_check_parameters(traced: Traced, model: nn.Module, engine,
     return parameters
 
 
-def _load_check_buffers(traced: Traced, model: nn.Module, engine,
-                        members: Mapping[str, tuple[str, ...]] | None = None) -> None:
+def _load_graph_model_buffers(traced: Traced, model: nn.Module, engine,
+                              members: Mapping[str, tuple[str, ...]] | None = None) -> None:
     buffers = dict(model.named_buffers(remove_duplicate=False))
     with torch.no_grad():
         for (graph_name, layer), storage in engine._fixed_buffer_names.items():
@@ -653,6 +681,13 @@ def _load_check_buffers(traced: Traced, model: nn.Module, engine,
                                     "do not hold equal values")
             value = values[0]
             setattr(engine, storage, value.detach().clone())
+
+
+def _load_graph_model_state(traced: Traced, model: nn.Module, engine,
+                            members: Mapping[str, tuple[str, ...]] | None = None) -> None:
+    """Load the source module state into its traced executable graph."""
+    _load_graph_model_parameters(traced, model, engine, members)
+    _load_graph_model_buffers(traced, model, engine, members)
 
 
 def _build_check_graph(traced: Traced, model: nn.Module, ratios: Mapping[str, float] | None = None,
@@ -670,8 +705,10 @@ def _build_check_graph(traced: Traced, model: nn.Module, ratios: Mapping[str, fl
     engine = GraphModel(traced.graph, None, rules, Shape(base, ratios, blocks)).double()
     engine.factors = {op.output.name: 1.0 for op in traced.graph.free_scales}
     members = _concrete_stack_members(traced, gm) if gm is not None and traced.stacks else None
-    _load_check_buffers(traced, model, engine, members)
-    return engine, _load_check_parameters(traced, model, engine, members)
+    _load_graph_model_state(traced, model, engine, members)
+    parameters = {original_parameter_name(name): value
+                  for name, value in model.named_parameters(remove_duplicate=False)}
+    return engine, parameters
 
 
 def _run_check_graph(traced: Traced, model: nn.Module, engine, inputs: tuple, gm: fx.GraphModule,
@@ -726,6 +763,28 @@ def _compare_check_outputs(module_outputs, engine_outputs) -> None:
     global_scale = max((float(output.detach().abs().max()) for output in module_outputs), default=0.0)
     for module_output, engine_output in zip(module_outputs, engine_outputs):
         _compare_check_tensor(module_output, engine_output, "output", global_scale)
+
+
+def _compare_check_buffers(traced: Traced, model: nn.Module, engine,
+                           members: Mapping[str, tuple[str, ...]] | None = None) -> None:
+    """Compare registered module state with each graph buffer after execution."""
+    buffers = dict(model.named_buffers(remove_duplicate=False))
+    compared: set[tuple[str, int]] = set()
+    for name, expected in buffers.items():
+        graph_name = traced.engine_name(name)
+        layer = _stack_layer(traced, name, members)
+        identity = graph_name, layer
+        if identity in compared or identity not in engine._fixed_buffer_names:
+            continue
+        compared.add(identity)
+        storage = engine._fixed_buffer_names[identity]
+        actual = getattr(engine, storage)
+        _compare_check_tensor(expected, actual, f"buffer {name!r}",
+                              max(1.0, float(expected.detach().abs().max())))
+    missing = set(engine._fixed_buffer_names) - compared
+    if missing:
+        graph_name, layer = sorted(missing)[0]
+        raise FrontendError(f"graph check: no module buffer maps to {graph_name!r} at layer {layer}")
 
 
 def _compare_check_gradients(traced: Traced, parameters, engine, module_outputs, engine_outputs,
@@ -859,6 +918,7 @@ def _check_graph(traced: Traced, model: nn.Module, inputs: tuple, gm: fx.GraphMo
             module_outputs, engine_outputs = _run_check_graph(
                 traced, check_model, engine, check_inputs, gm, check_recorded)
             _compare_check_outputs(module_outputs, engine_outputs)
+            _compare_check_buffers(traced, check_model, engine, members)
             _compare_check_gradients(traced, parameters, engine, module_outputs, engine_outputs, members, check_inputs)
 
 
@@ -1221,21 +1281,29 @@ def _block_graph(module: nn.Module) -> tuple:
 
     result = []
     parameters = dict(gm.named_parameters(remove_duplicate=False))
+    buffers = dict(gm.named_buffers(remove_duplicate=False))
     owners = {}
     bindings = {name: owners.setdefault((parameter.device, parameter.data_ptr()), name) for name, parameter in parameters.items()}
+
+    def attribute(target):
+        value = gm
+        for part in target.split("."):
+            value = getattr(value, part)
+        return ("module", type(value)) if isinstance(value, nn.Module) else encode(value)
+
     for node in gm.graph.nodes:
         target = node.target
         if node.op == "get_attr":
             target = ("parameter", target, bindings[target], tuple(parameters[target].shape), parameters[target].stride(),
                       str(parameters[target].dtype),
-                      parameters[target].requires_grad) if target in parameters else encode(
-                gm.get_buffer(target))
+                      parameters[target].requires_grad) if target in parameters else \
+                encode(buffers[target]) if target in buffers else attribute(target)
         elif node.op == "call_module":
             child = gm.get_submodule(target)
-            buffers = tuple((name, tuple(value.shape), str(value.dtype))
-                            for name, value in child.named_buffers())
+            child_buffers = tuple((name, tuple(value.shape), str(value.dtype))
+                                  for name, value in child.named_buffers())
             target = (target, type(child), encode({key: value for key, value in vars(child).items()
-                                          if not key.startswith("_")}), buffers,
+                                          if not key.startswith("_")}), child_buffers,
                       tuple((name, bindings[f"{node.target}.{name}"], tuple(parameter.shape), parameter.stride(), str(parameter.dtype),
                              parameter.requires_grad) for name, parameter in child.named_parameters(remove_duplicate=False)))
         result.append((node.op, target, encode(node.args), encode(node.kwargs)))
@@ -1259,6 +1327,27 @@ class _Builder:
         self.traced = Traced(self.g, {a: v[0] for a, v in axes.items()}, stacks=dict(stacks))
         self.modules = [dict(m.named_modules()) for m in models]
         self.params = [dict(m.named_parameters(remove_duplicate=False)) for m in models]
+        self.buffers = [dict(m.named_buffers(remove_duplicate=False)) for m in models]
+
+    def buffer_name(self, values, what: str) -> str:
+        """Canonical name of a buffer shared by all traced builds."""
+        members = {prefix: (next(iter(self.modules[0][prefix]._modules)),) for prefix in self.stacks}
+        aliases = []
+        for value, buffers in zip(values, self.buffers):
+            matches = [name for name, buffer in buffers.items() if buffer is value]
+            if not matches:
+                raise FrontendError(f"{what}: routing state must be a registered module buffer")
+            aliases.append(tuple(dict.fromkeys(
+                _canonical_state_name(name, self.stacks, members) for name in matches)))
+        if any(names != aliases[0] for names in aliases[1:]):
+            raise FrontendError(f"{what}: routing state maps to different buffer aliases across builds: {aliases}")
+        owner = aliases[0][0]
+        for alias in aliases[0][1:]:
+            existing = self.traced.aliases.get(alias)
+            if existing is not None and existing != owner:
+                raise FrontendError(f"{what}: buffer alias {alias!r} maps to both {existing!r} and {owner!r}")
+            self.traced.aliases[alias] = owner
+        return owner
 
     @property
     def result(self) -> Traced:

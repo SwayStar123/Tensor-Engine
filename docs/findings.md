@@ -4,6 +4,7 @@ Results the engine and its validation produced beyond reproducing published rule
 index of the dated entries. **The full entries are in [`findings_log.md`](findings_log.md)**, newest first and kept
 verbatim. When code, docs or todo items cite "findings <date> '<title>'", that title is listed in the index below.
 
+- [A balanced hash table does not prove balanced runtime exposure](findings_log.md#2026-10-22--a-balanced-hash-table-does-not-prove-balanced-runtime-exposure)
 - [Smooth-map VJPs explicitly reject windows requiring degree above eight](findings_log.md#2026-10-22--smooth-map-vjps-explicitly-reject-windows-requiring-degree-above-eight)
 
 - [QK-Clip decomposes paired contracted concatenations](findings_log.md#2026-10-22--qk-clip-decomposes-paired-contracted-concatenations)
@@ -369,6 +370,8 @@ before they are relied on.
   - Normalised top-k routing shrinks the MoE output by k^-½ at init. DeepSeek's route_scale and K3's norm compensate
     for it.
   - A Muon bug that grew stream gradients with the number of experts was found and fixed.
+- **MoE exposure.** A balanced frozen hash table still requires a matching token-frequency distribution to justify
+  `k/N` exposure; without it, balance remains stated.
 - **LoRA.**
   - The engine's A init n^-1 is maximal in the limit (cloud task T5).
   - With SGD at lr 0.5, the three observed crossing-time trajectories at widths 64--1024 are 7/8/9/10/11,

@@ -1,4 +1,7 @@
 # Done
+- **P0.9 configured MoE routing (2026-10-22).** Trace and execute hash, quantile, and aux-free routing state; model V4's
+  three hash layers and aux-routed suffix.
+
 - **P0.5 bounded smooth-map backward series** (2026-10-22): smooth primitive VJPs expand through Taylor degree eight;
   larger required degrees fail explicitly, and the normaliser radial path retains its closed-form identity.
 

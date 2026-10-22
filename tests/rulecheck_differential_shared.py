@@ -210,7 +210,7 @@ def growing_sink_softmax_graph(*, zero_init: bool = False) -> Graph:
     return g
 
 
-def route_graph(*, normalize: bool = True) -> Graph:
+def route_graph(*, normalize: bool = True, configured: bool = False) -> Graph:
     g = Graph()
     members = g.dim("members", experts=1)
     top = Mono.of(experts=Fraction(1, 2))
@@ -220,6 +220,9 @@ def route_graph(*, normalize: bool = True) -> Graph:
     values = g.linear(source, (members, hidden), "W_values")
     routed = g.route(scores, values, members, top, "routed", normalize=normalize,
                      scale=Mono.of(experts=Fraction(-1, 3)))
+    if configured:
+        selector = g.input("selector", hidden, encoding="dense")
+        routed.producer.inputs += (selector,)
     g.loss(g.linear(routed, g.dim("classes"), "W_out"))
     return g
 
@@ -281,6 +284,7 @@ GRAPHS = {
     # copies (`copies`): the deviation channel, a residual and a stream on a copy axis
     "frontier_gated_broadcast": lambda: M.gated_residual(broadcast=True),
     "frontier_route": route_graph,
+    "frontier_route_configured": lambda: route_graph(configured=True),
     "frontier_route_unnormalized": lambda: route_graph(normalize=False),
     "frontier_sinkhorn": sinkhorn_graph,
     "frontier_delta_rule": delta_rule_graph,
