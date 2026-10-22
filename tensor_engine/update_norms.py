@@ -117,7 +117,7 @@ class UnitRMS(Transform):
 
     def entry(self, g, fi, fo):
         inner = self.inner.entry(g, fi, fo)
-        ratio = ONE if self.by == "actual" else inner - self.inner.full_rank().entry(g, fi, fo)
+        ratio = ONE if self.by == "actual" else inner - self.inner.shape_rms_entry(g, fi, fo)
         (out,) = UNIT_RMS_RESCALE.exponent(gamma=ONE, ratio=ratio)     # gamma: a constant
         return out
 

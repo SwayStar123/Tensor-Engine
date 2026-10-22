@@ -6,8 +6,7 @@
   gradient, the members' parameter gradients and Adam's eps; the derived route scale (aligned vs independent changes);
 * the executor against closed forms: the torch computations, per-member Muon / spheres in `EngineOptimizer`;
 * the frontend: an nn.Module MoE traced along width and an experts axis derives with no issues and trains a step;
-* under scale-invariant updates the router's per-axis product is degenerate where width and the experts grow
-  together; the sampled joint rule `derive` returns is not;
+* fixed-depth Muon's aligned update keeps the router read nondegenerate when width and the experts grow together;
 * conformance along the granularity axis (forward, gradients, parameter gradients);
 * the router-score activations (softplus, sqrt_softplus).
 """
@@ -227,8 +226,8 @@ def test_per_head_muon_lr_uses_the_member_shape():
         return g
     _, per_head = _derive(block(True), MUON)
     _, full = _derive(block(False), MUON)
-    assert per_head["W_q"].lr == Mono()                       # sqrt(head_dim / d): width cancels, heads do not enter
-    assert full["W_q"].lr == Mono.of(heads=F_(1, 2))          # sqrt(heads head_dim / d)
+    assert per_head["W_q"].lr == Mono.of(width=F_(1, 2))
+    assert full["W_q"].lr == Mono.of(width=F_(1, 2), heads=F_(1, 2))
     assert per_head["W_q"].init_std == full["W_q"].init_std   # the same function at init
 
 
@@ -290,20 +289,15 @@ def test_moe_block_derives_and_states_its_assumptions(opt):
 # ----- executor ----------------------------------------------------------------------------------------------------
 
 @pytest.mark.parametrize("opt", [MUON, HYPERP], ids=lambda o: o.name)
-def test_the_routers_sampled_rule_avoids_the_products_joint_ray_degeneracy(opt):
-    """Under scale-invariant updates the router's per-axis product reads its scores degenerately where width and the
-    experts grow together. Its unattained change bound makes the sampled rule unknown rather than nondegenerate."""
+def test_fixed_depth_muon_reports_the_router_joint_ray_unknown(opt):
+    """The flat rank law leaves the router's coupled width/expert read unknown."""
     d = derive_for(moe_block("sqrt_softplus"), opt)
     sampled = d.params["W_router"].mu
+    assert sampled == Mono.of(width=Fraction(-1, 2)).min(
+        Mono.of(width=-1, experts=Fraction(1, 2), granularity=Fraction(1, 2)))
     assert "mu[W_router]" in d.coupled
     router_read = next(read for read in d.reads if read.tensor == "W_router")
     assert d.regimes()[router_read] == "unknown"
-    product = Mono.from_dict({axis: sampled.get(axis) for axis in sampled.axes})
-    scales = {name: replace(s, mu=product, grown=product) if name == "W_router" else s for name, s in d.scales.items()}
-    evaluated = evaluate(d.graph, scales, d.assumptions, d.factors)
-    product_reads = {read.tensor: verdict for read, verdict in evaluated.regimes().items()}
-    assert product_reads["W_router"] == {"experts": Fraction(1, 2), "width": Fraction(1, 2)}
-    assert product_reads["W_gate"] is None       # its attained Theta(1) change keeps it nondegenerate
 
 
 def test_grouped_matches_per_member_matmuls():

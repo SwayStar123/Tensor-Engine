@@ -3,6 +3,21 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-22 — Effective Muon rank selects its premise and capture
+
+Muon selects its branch per parameter from effective rank min(cap, fan-in, fan-out), so a fixed input or output fan
+records the finite-rank polar premise under a full cap, while growing effective rank records the flat-spectrum premise.
+Capture reads `Structure.FLAT` from the executed branch: saturation gives the row-space certificate, while a
+rank-deficient update retains the dictionary-gap obligation. Executed growing-rank conformance remains open because
+the fixed-depth Newton–Schulz crossover lies beyond feasible dense widths.
+
+## 2026-10-22 — Fixed-depth Newton–Schulz rank structure
+
+Fixed finite rank uses a separately stated per-direction polar-like condition. Under the flat growing-rank condition—
+every Frobenius-normalised singular value is Θ(r^-1/2), where `r` is rank—the fixed-depth linear branch retains
+`Structure.FLAT` and its rank cap. Gaussian action scaling over widths 32–256 and rank exponents 0, 1/2 and 1 agrees
+with its predicted width orders within a seed-calibrated tolerance; default and non-flat rank laws remain open.
+
 ## 2026-10-16 — mHC Sinkhorn reads are unknown under the copy-deviation rules
 
 With the mixing contracting the streams' deviation, the mixing-logit gate and bias carry no depth exponent, so the
