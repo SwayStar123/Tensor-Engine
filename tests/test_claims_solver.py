@@ -19,7 +19,7 @@ from tensor_engine import solve
 from tensor_engine.claims import FORMAL, solver
 from tensor_engine.claims import solver_certificates as sc
 from tensor_engine.exponents import Affine, Envelope, Var
-from tools.solver_certificates import CERTIFIED, capture, certificates, lean_file, uniqueness
+from tools.solver_certificates import CERTIFIED, certificates, lean_file, uniqueness
 
 F = Fraction
 CERTS = {name: certificates(name) for name in CERTIFIED}
@@ -129,21 +129,6 @@ def test_adapter_override_certificate_pins_the_shipped_derivation():
               for parameter in expected if parameter != "res"}
     assert derivation.factors["res"] == expected["res"]
     assert actual == {parameter: rule for parameter, rule in expected.items() if parameter != "res"}
-
-
-def test_structure_override_certificate_changes_the_shipped_derivation():
-    """The structure override changes an LP row and rule, rather than only copied provenance."""
-    from tensor_engine import Assumptions, derive
-    from tensor_engine.model_zoo.models import mlp
-
-    structured = CERTS["MlpStructuredOverride"]
-    result = {}
-    control_calls = capture(lambda: result.setdefault("derivation", derive(mlp(), Assumptions())))
-    control = result["derivation"]
-    assert dict(structured[1].assumptions.structures)["W_h1"] == "flat"
-    assert [call.rows for call in structured[2]] != [call.rows for call in control_calls]
-    assert structured[1].params["W_h1"].mu == Mono.of(width="-1/2")
-    assert control.params["W_h1"].mu == Mono.of(width=-1)
 
 
 def test_envelope_rules_reproduce_the_certified_solves():

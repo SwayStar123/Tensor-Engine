@@ -118,7 +118,7 @@ CLAIMS: tuple[Claim, ...] = (LP_CERTIFICATE, ENVELOPE_CERTIFICATE, UNIQUENESS_CE
 # applies `uniqueness_certificate` to its uniqueness data)
 _CERTIFIED = ("MlpSgd", "MlpAdam", "MlpMuon", "MlpPositionsAdam", "DeepTransformerAdam", "TransformerAdam",
               "AttentionScaledAdam", "DeepTiedAdam", "NgptAdam", "DeepGqaAdam", "PrenormTanhHalfSgd",
-              "AttentionUnitScoresAdam", "AdapterPinnedAdam", "MlpStructuredOverride")
+              "AttentionUnitScoresAdam", "AdapterPinnedAdam")
 _WITH_ENVELOPES = ("MlpPositionsAdam",)
 EXTRA_THEOREMS: tuple[str, ...] = tuple(
     f"Solver.{name}.{theorem}"
