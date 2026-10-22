@@ -1,6 +1,6 @@
 # Findings log
 
-The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
+The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
 ## 2026-10-23 — Sinkhorn's copied-stream cotangent is a contracting defect, exact zero only at epsilon zero
@@ -58,6 +58,17 @@ No theory-derived bound connects `Trace.fill` to exponent or comparison error, s
 with the complete run configuration but make no validity verdict from it. The P=64 K3/Adam attempt exceeded 40 CPU
 minutes; P=32 completed with fill 1.0, but neither run established a result and no frontier result was preserved.
 
+## 2026-10-22 — Correction: the LoRA law is only identified as a squared-norm pushforward
+
+The formal result identifies the first change in the closed-form fixed-gradient recurrence with the squared-norm pushforward of the product Gaussian row law. It does not derive the gradients from a loss or prove a named chi-square law, connected moments, nondegeneracy, or an Adam history; those claims remain open.
+
+## 2026-10-22 — Fixed-rank LoRA's first fixed-gradient change has squared-norm form
+
+For a fixed input and upstream gradient, the assumed-gradient zero-init recurrence gives the first adapter-output change as a
+constant times `sum_k (A_k x)^2`. With `r` independent Gaussian rows this is a scaled chi-square-`r` variable, so at
+fixed `r` the requested Gaussian law is false (except degenerate zero scales). Lean proves the two-step algebra and
+Gaussian squared-norm pushforward. Identifying its moments or named chi-square law, deriving the displayed gradients
+from a loss, and proving changing-loss or Adam histories remain open.
 ## 2026-10-22 — Smooth-map VJPs explicitly reject windows requiring degree above eight
 
 The general pullback still enumerates Taylor combinations and is therefore supported only through degree eight. It
