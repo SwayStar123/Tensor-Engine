@@ -153,7 +153,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      - zero means the limit still resolves statistically. Exact now (findings 2026-10-14 "A normaliser's radial
        identity makes weighted reads of its input exact"): a weighted sum's (mix, gain) weights against a normaliser of
        its output, with every radial-VJP combination retained in `WINDOW` for fixed-output norms. Epsilon radial terms
-       are retained regardless of their diagnostic crossover. Open: growing L2's width-dependent true-sum epsilon;
+       are retained if any coefficient entry reaches the ordinary term within `REACH`, including where the ordinary
+       term is zero. Open: growing L2's width-dependent true-sum epsilon;
        graph-input gradients (`tokens`, dense `x`;
        124000 of 316520 tested entries in the TP tests, read only by grad rows); Stein-type zeros (a gradient against
        the activation it is a function of, E[g x] = sigma^2 E[g']); deviation moments of non-copies and the
@@ -168,16 +169,12 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        z = 5.04, so it cannot run at V = 8; needs a finite-sample bound for skewed terms (2026-10-12 attempt reverted);
      - explain the measured four-step depth slopes through L = 16: `res_attn` -0.14 and `res_mlp` -0.30 against the
        engine's 0 (three-seed measurements in findings 2026-10-12);
-     - run the frontier replicas at P >= 64, V >= 8 and two or more training steps; Muon damping that wins only beyond
-       `updates.REACH` (r = 1e6) is still dropped with a note: treat it exactly, as Adam's and norm eps now are; a TP check of Muon's rank
-       structure against `Structure.FLAT` (class D is a documented convention); `offset` with a table has no limit;
-
-     - frontier replicas: P positions add columns, so fill saturates at V = 8 already for P = 8 (findings 2026-10-14
-       'Frontier TP runs saturate the fill; replica table stale'); give the limit an explicit norm-eps rule (a
-       crossover like `updates.REACH`) instead of `smooth`'s homogeneity tolerance (findings 2026-10-14 'K3's step-0 TP
-       rows are a fixed norm eps; ...'); K3's 14 first-step Adam-eps rows are the retained-lower-order damping item;
-       export `Derivation.assumed` in `rules_data` (a schema bump, with the frozen `execution_rules.json`);
-       re-measure the DeepSeek replicas; Muon damping that wins only beyond `updates.REACH` (r = 1e6) is still dropped
+     - frontier replicas: run and report fill-acceptable K3 and DeepSeek replicas at P >= 64, V >= 8 and at least two
+       steps, preserving model variant, optimizer, steps, positions, virtual/sample sizes, batch, depth ratio, LR, seed,
+       flags, measured fill and the actual K3 epsilon rows. The attempted runs cannot satisfy this: P = 64 K3 exceeded
+       40 CPU minutes, and P = 32, V = 8 had fill 1.0; their other effective settings and rows were not preserved
+       (findings 2026-10-22). Muon damping that
+       wins only beyond `updates.REACH` (r = 1e6) is still dropped
        with a note: treat it exactly, as Adam's eps now is; a TP check of Muon's rank structure against
        `Structure.FLAT` (class D is a documented convention); `offset` with a table has no limit;
      - SGD sized by the largest gradient of the run is done (`ParamResult.grad_peak`, stated `SGD_PEAK`); open: the *tail*

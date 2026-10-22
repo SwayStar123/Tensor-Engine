@@ -10,7 +10,8 @@ from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.primitives.norm import radial_share
 from tensor_engine.tp.program import LimitModel
 from tensor_engine.tp.series import Series, Term
-from tensor_engine.tp.tape import Layout, Node, Pull, Tape
+from tensor_engine.tp.tape import Layout, Node, Pull, Tape, _leading_crossover, _retain_radial
+from tensor_engine.tp.updates import REACH
 
 from .tp_checks import limit_vs_finite
 
@@ -199,9 +200,8 @@ def test_the_weights_gradient_from_the_radial_moment_is_the_executed_one(radial)
     torch.testing.assert_close(grads[0], grads[1], rtol=1e-10, atol=1e-13)
 
 
-def test_a_zero_weight_leaves_the_normaliser_on_the_executed_path():
-    """A single weight that is exactly zero makes its slice of the normaliser's input zero, where eps is the scale: the
-    radial moment is not taken and the weight's gradient is the executed one, nonzero."""
+def test_a_zero_weight_uses_the_exact_norm_rule_and_keeps_its_executed_slice():
+    """A zero-weight slice is evaluated directly while the other slices use the exact radial identity."""
     graph, d, op = _norm("rms", 1e-6)
     tape = Tape(Layout(graph, {"d": 8}, 1))
     v = Node(Series.of(_random((2, 3, 8), 0)), ("B", "P", d), (2, 3, 8), "v")
@@ -211,7 +211,8 @@ def test_a_zero_weight_leaves_the_normaliser_on_the_executed_path():
     y = tape.smooth(lambda a: of(op).run(op, [a], None, None), [x], [0], ("B", "P", d), odd=True,
                     radial=(lambda a: radial_share(op, a, None), (2,)))
     tape.backward([(y, Series.of(_random((2, 3, 8), 1)))])
-    assert x.cov is None and float(w.grad.terms[0].coef[0, 1].abs()) > 1.0
+    assert x.cov is not None
+    assert float(w.grad.terms[0].coef[0, 1].abs()) > 1.0
 
 
 def _copies_case(eps, values, growing=False):
@@ -239,19 +240,54 @@ def test_a_scale_between_the_weighted_sum_and_the_norm_keeps_the_radial_moment()
     assert w.grad is not None and "w" not in tape.resolution.floors and "x" in tape.resolution.floors
 
 
-@pytest.mark.parametrize("eps, reported", [(1e-12, True), (1e-2, False)])
-def test_an_eps_term_beyond_reach_is_retained_and_reported(eps, reported):
+@pytest.mark.parametrize("eps, retained, reported", [(1e-12, False, True), (1e-2, True, False)])
+def test_norm_eps_is_retained_only_when_its_crossover_is_reachable(eps, retained, reported):
     """Copies at order 0 and distinct values at r^-1/2: the deviation moment carries the weights' gradient at r^-1/2 and
-    the eps term R / S sits at r^0. It is always retained; a crossover beyond `updates.REACH` is only reported."""
+    the eps term R / S sits at r^0. The exponent-derived crossover decides whether that term is retained."""
     from tensor_engine.tp.updates import take_unreached
     take_unreached()
     copies = _random((2, 3, 1, 8), 0).expand(2, 3, 3, 8).clone()
     tape, w = _copies_case(eps, Series({Fraction(0): Term(copies, {}),
                                         Fraction(-1, 2): Term(_random((2, 3, 3, 8), 5), {})}))
     unreached = take_unreached()
-    assert w.grad.lead == 0
-    assert float(w.grad.terms[0].coef.abs().max()) > 0
+    assert w.grad.lead == (0 if retained else Fraction(-1, 2))
+    assert (0 in w.grad.terms) == retained
     assert bool(unreached) == reported and all(r > 1e6 for r in unreached)
+
+
+@pytest.mark.parametrize("crossover, retained", [(REACH - 1, True), (REACH, True), (REACH + 1, False)])
+def test_norm_eps_crossover_reach_boundary(crossover, retained):
+    """A half-order gap makes the coefficient ratio's square the crossover, pinning the inclusive REACH boundary."""
+    radial = Series({Fraction(1, 3): Term(torch.ones(2), {})})
+    rest = Series({Fraction(-1, 6): Term(torch.full((2,), crossover ** 0.5), {})})
+    assert _leading_crossover(radial, rest) == pytest.approx(crossover)
+    assert _retain_radial(radial, rest) is retained
+
+
+@pytest.mark.parametrize("crossover, retained", [(REACH - 1, True), (REACH, True), (REACH + 1, False)])
+def test_norm_eps_crossover_reach_boundary_for_two_thirds_gap(crossover, retained):
+    """A two-thirds-order gap raises the coefficient ratio to 3/2 at the inclusive REACH boundary."""
+    radial = Series({Fraction(2, 3): Term(torch.ones(2), {})})
+    rest = Series({Fraction(0): Term(torch.full((2,), crossover ** (2 / 3)), {})})
+    assert _leading_crossover(radial, rest) == pytest.approx(crossover)
+    assert _retain_radial(radial, rest) is retained
+
+
+def test_norm_eps_crossover_handles_zero_series():
+    radial = Series({Fraction(2, 3): Term(torch.ones(2), {})})
+    assert _leading_crossover(Series(), radial) == float("inf")
+    assert _leading_crossover(radial, Series()) == 0.0
+    assert not _retain_radial(Series(), radial)
+    assert _retain_radial(radial, Series())
+
+
+def test_norm_eps_crossover_retains_a_disjoint_radial_support():
+    """An entry with no ordinary contribution keeps its sole radial contribution at every reach."""
+    radial = Series({Fraction(1): Term(torch.tensor([1e-9, 0.0]), {})})
+    rest = Series({Fraction(0): Term(torch.tensor([0.0, 1.0]), {})})
+    assert _leading_crossover(radial, rest) == 0.0
+    retained = rest + radial if _retain_radial(radial, rest) else rest
+    assert retained.terms[1].coef[0] == 1e-9
 
 
 def test_a_second_normaliser_over_other_axes_is_an_ordinary_contribution():
