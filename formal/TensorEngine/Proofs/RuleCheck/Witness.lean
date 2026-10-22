@@ -38,10 +38,6 @@ theorem integral_sgn_rad : ∫ b, sgn b ∂rad = 0 := by
   rw [PMF.integral_eq_sum]
   simp [sgn, PMF.uniformOfFintype_apply, Fintype.sum_bool]
 
-theorem integral_sgn_sq_rad : ∫ b, sgn b ^ 2 ∂rad = 1 := by
-  simp only [sgn_sq, integral_const, smul_eq_mul, mul_one]
-  exact probReal_univ
-
 section Product
 
 variable {ι : Type} [Fintype ι]
