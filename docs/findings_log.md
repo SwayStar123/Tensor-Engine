@@ -3,6 +3,16 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-22 — Smooth-map VJPs explicitly reject windows requiring degree above eight
+
+The general pullback still enumerates Taylor combinations and is therefore supported only through degree eight. It
+rejects finer exponent spacing before derivative work; polynomial-cost Taylor-mode propagation remains open.
+
+## 2026-10-22 — QK-Clip decomposes paired contracted concatenations
+
+QK-Clip decomposes only paired concatenations on the contracted feature axis; malformed or conflicting decompositions
+reject, and identical parameter actions coalesce.
+
 ## 2026-10-22 — Base constants do not transfer across architectures by gauge; gates and exposure break even the one-scalar form
 
 In the fixed-preconditioner additive-noise quadratic the terminal risk is a sum of per-group functionals of each group's
@@ -33,6 +43,28 @@ had contrasts +0.508 and +0.555 against control-null intervals [-0.279, +0.279] 
 endpoints' 95% Monte Carlo brackets were [+0.257, +0.330] and [+0.251, +0.299], so the detector fires. This
 run: Adam is consistent with the null, while Muon and therefore
 the general aligned-premise question remain open at this calibration resolution.
+
+## 2026-10-22 — Delta-rule capture law requires joint score/value independence
+
+Correction to the entry below: a delta-rule read inherits the averaged value law only under the explicit joint
+score/value-independence premise. Without it the capture law is unknown; the measured rank-capped slope is descriptive,
+not a derivation of that premise.
+
+## 2026-10-22 — Capture laws distinguish executed identities from joint data dependence
+
+Key masking preserves the visible scores' law, bounded-logit Sinkhorn has a leading mean, and a delta-rule read
+inherits the averaged value law under its stated score law. Thus a diffuse value stream remains diffuse, consistent
+with KDA's measured rank-capped fresh-capture slope -0.89 (descriptive, not a proof). Routing, learned pooling and
+products preserve a law only under the explicit joint-independence premise; without it they remain unknown.
+
+## 2026-10-22 — Copy-invariant Jacobians preserve centered-gradient scaling
+
+For a Jacobian shared by the slices of a copy axis, copy centering commutes with the input VJP; a per-copy parameter
+deviation supplies the additional first-order term. CPU probes over copy widths 16--256 measure this n^-1/2 centered
+VJP for RoPE on an axis distinct from its rotary dimension and for lerp with n^-1/2 copy-indexed weights, while the
+corresponding whole VJP stays constant. On the rotary axis the rotations vary between coordinates, so RoPE retains
+the whole-gradient bound. Random or input-dependent Jacobians remain conservative (`dropout`, `delta_rule`, `route`,
+`pool`, `depth_read`).
 
 ## 2026-10-16 — mHC Sinkhorn reads are unknown under the copy-deviation rules
 
@@ -4027,6 +4059,7 @@ each with a test:
 - `validate.measure` draws every graph input from its encoding and the targets from the loss input
   (`positions=` for a growing sequence), so dense-input graphs can be measured; the existing callers draw
   the same random numbers as before.
+
 ## 2026-10-02 — SOAP's rank-one conformance failure is floating-point noise above a too-small damping
 
 The SOAP conformance failure (refactor entry below: every per-step change ~ width^1.5-2.1 at batch 1 x 1 position)

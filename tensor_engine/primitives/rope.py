@@ -74,6 +74,21 @@ class Rope(Primitive):
     def backward(self, op, xs, g, p, factor, a):
         return [g]
 
+    def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
+        from .. import rules
+
+        grads = rules.backward(op, xs, g, p, factor, a)
+        centered = [{}]
+        rotary_axis = op.attrs["over"].name
+        for axis in sym.axes[0]:
+            if axis == rotary_axis or axis not in sym.out_axes:
+                centered[0][axis] = grads[0]
+            else:
+                part = sym.centered.get(axis)
+                centered[0][axis] = None if part is None else rules.backward(
+                    op, xs, part, p, factor, a)[0]
+        return grads, centered
+
     def homogeneous(self, op):
         return (0,)  # a rotation
 
