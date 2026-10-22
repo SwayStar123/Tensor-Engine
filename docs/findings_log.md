@@ -3,6 +3,13 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-22 — Per-block UnitRMS reads the transform domain's fans
+
+For a full-rank orthogonal block with `r` rows and `c` columns, RMS is `1 / sqrt(max(r, c))`, so UnitRMS multiplies
+each block by `gamma sqrt(max(r, c))`. K3 states per-head orthogonalisation but not which fans its RMS multiplier uses;
+the engine's transform-domain rule uses each head block. Its published 96 by 128 by 7168 projection dimensions make
+the alternative full-matrix coefficient larger by `sqrt(12288 / 7168) = sqrt(12 / 7)`, about 1.31.
+
 ## 2026-10-16 — mHC Sinkhorn reads are unknown under the copy-deviation rules
 
 With the mixing contracting the streams' deviation, the mixing-logit gate and bias carry no depth exponent, so the

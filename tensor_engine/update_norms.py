@@ -39,6 +39,21 @@ BALANCED_FLAT_SPECTRUM = Stated(
     "(claims.BALANCED_RANK_ONE_SIGN: a sign outer product); comparable singular values for R > 1 require comparable, "
     "nearly orthogonal terms, as for Muon's flat spectrum.")
 
+
+def unit_rms_constant(rows: int, cols: int, gamma: float = 0.2) -> float:
+    """Closed-form coefficient gamma / RMS(Q) for a full-rank orthogonal (rows x cols) update."""
+    if rows < 1 or cols < 1:
+        raise ValueError(f"UnitRMS matrix shape ({rows}, {cols}): dimensions must be positive")
+    return gamma * math.sqrt(max(rows, cols))
+
+
+def block_vs_full_unit_rms_factor(block_rows: int, cols: int, blocks: int) -> float:
+    """Ratio between full-matrix and per-block UnitRMS coefficients for stacked row blocks."""
+    if blocks < 1:
+        raise ValueError(f"UnitRMS block count {blocks}: must be positive")
+    return unit_rms_constant(blocks * block_rows, cols, 1.0) / unit_rms_constant(block_rows, cols, 1.0)
+
+
 CLIP_AS_MULTIPLIER = Stated(
     "clip_as_multiplier",
     "QK-Clip's repeated rescaling of a score's two factors acts on training like a fixed score multiplier of the "

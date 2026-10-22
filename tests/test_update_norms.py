@@ -12,10 +12,11 @@ import torch
 from tensor_engine import Mono, derive_for, parameterize
 from tensor_engine.assumptions import USES_RANK, Assumptions
 from tensor_engine.calculus import ADAM, MUON, Chain, Elementwise, Orthogonal, executed_transforms, transform_named
-from tensor_engine.geometry import DEEPSEEK_V41, MOONLIGHT
+from tensor_engine.geometry import DEEPSEEK_V41, MOONLIGHT, PRESETS
 from tensor_engine.graph import Graph
+from tensor_engine.param_geometry import param_geometry
 from tensor_engine.update_norms import (BALANCED_FLAT_SPECTRUM, CLIP_AS_MULTIPLIER, Balanced, UnitRMS, clip_factor,
-                                        score_clip_factors)
+                                        block_vs_full_unit_rms_factor, score_clip_factors, unit_rms_constant)
 
 from tensor_engine.model_zoo.models import deep_transformer
 
@@ -97,6 +98,41 @@ def test_executed_rms_matching_is_the_published_formula():
             assert torch.allclose(u, ref, atol=1e-6)
         # a full-rank gradient: entry RMS gamma, up to Newton-Schulz's approximate unit singular values
         assert 0.6 * gamma < u.pow(2).mean().sqrt().item() < 1.25 * gamma
+
+
+def test_unit_rms_block_constant_matches_exact_random_orthogonal_updates():
+    """The closed form gamma sqrt(max(rows, cols)) gives RMS gamma on every full-rank orthogonal block."""
+    gen = torch.Generator().manual_seed(17)
+    blocks, rows, cols, gamma = 5, 7, 11, 0.2
+    updates = []
+    for _ in range(blocks):
+        q, _ = torch.linalg.qr(torch.randn(cols, rows, generator=gen))
+        updates.append(q.T)
+    normalised = torch.stack(updates) * unit_rms_constant(rows, cols, gamma)
+    assert normalised.square().mean(dim=(-2, -1)).sqrt().tolist() == pytest.approx([gamma] * blocks, rel=1e-6)
+
+
+def test_block_unit_rms_assignment_selects_group_dims_only():
+    g = Graph()
+    d = g.dim("d", width=1)
+    heads = g.dim("heads", width=1)
+    head_dim = g.dim("head_dim")
+    x = g.input("x", d)
+    g.grouped(x, heads, head_dim, "blocks")
+    g.linear(x, d, "matrix")
+    geometry = param_geometry(g)
+    optimizer = PRESETS["block_unit_rms"].optimizer
+    assert isinstance(optimizer.transform_for(g.params["blocks"], geometry["blocks"]), UnitRMS)
+    assert isinstance(optimizer.transform_for(g.params["matrix"], geometry["matrix"]), Elementwise)
+
+
+def test_kimi_k3_block_vs_full_unit_rms_factor():
+    """K3's published dimensions make a full-projection maximum fan sqrt(12/7) larger than a head block's."""
+    from tests.references import KIMI_K3_PER_HEAD_MUON
+    shape = KIMI_K3_PER_HEAD_MUON
+    factor = block_vs_full_unit_rms_factor(shape["head_dim"], shape["model_dim"], shape["heads"])
+    assert factor == pytest.approx(math.sqrt(12 / 7))
+    assert factor == pytest.approx(1.31, rel=5e-3)
 
 
 def test_rms_matching_uses_each_stacked_members_shape():
