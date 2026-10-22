@@ -4,10 +4,8 @@ Every value is a `Node` holding a `Series` and the axes of its arrays: "B" (batc
 also the query positions of attention scores), "K" (key positions), or a graph `Dim`. A width-growing
 dim (exponent 1 in width) has a *virtual* size (its particles); fixed dims keep their size.
 
-Backward passes use each op's derivative at its leading-order inputs (the Master Theorem limit of
-the gradient), applied to every order of the incoming gradient; a normaliser's is its exact derivative at the input's full
-series, with the radial moment that makes a weighted sum producing its input exact (`Tape.smooth`'s ``radial``,
-`Tape._weighted`). Exponent bookkeeping:
+Smooth-map VJPs are expanded over retained input orders; normalisers additionally have a closed-form radial-moment path.
+Exponent bookkeeping:
 * a sum over a width-growing dim of true size base * r is ``base * mean`` over its particles, one
   more power of r (moments, see `bilinear(..., moment=...)`);
 * the derivative of such a sum with respect to one coordinate has no such factor;
@@ -22,8 +20,8 @@ from fractions import Fraction
 
 import torch
 
-from .series import (Saturated, Scalar, Series, Term, WINDOW, base_points, bilinear as series_bilinear, odd_product,
-                     par_even, par_generic, par_mul, smooth as series_smooth)
+from .series import (Saturated, Scalar, Series, Term, WINDOW, bilinear as series_bilinear, odd_product, par_mul,
+                     smooth as series_smooth)
 from .nulltest import Resolution
 from .updates import REACH, UNREACHED
 from .claim_bridge import sum_power
@@ -394,7 +392,8 @@ class Tape:
         if not rad.is_zero:
             def first(c):           # (R and S are constant along the covered axes)
                 return _at(c, out.over, (0,) * len(out.over))
-            moment = series_smooth(_ratio, [rad.map(lambda c: c * first(good)), s_out.map(first)], [1, -1], linear=0)
+            moment = series_smooth(_ratio, [rad.map(lambda c: c * first(good)), s_out.map(first)], [1, -1],
+                                   roles=["linear", None])
             dropped = [d for d in out.axes if d not in w.axes and d not in covered]
             radial = self._summed_map(moment, lambda c: _into(c, out.axes, w.axes, w.shape), dropped, w.name)
             _report_unreached(radial, sum((series for series, _ in terms), Series()))
@@ -446,12 +445,18 @@ class Tape:
 
     def smooth(self, fn, inputs: list[Node], degrees: list, axes: tuple, shift=0, odd: bool = False,
                name: str = "", linear: int | None = None, radial: tuple | None = None) -> Node:
-        """A smooth (or positively homogeneous) nonlinear map, expanded in the width (`series.smooth`); ``linear``:
+        """A smooth (or positively homogeneous) nonlinear map and its VJP, expanded at the inputs' full retained series
+        (`series.smooth`); ``linear``:
         the input fn is linear in (parities). ``radial`` = (share, over): fn normalises its single input x over the
         array axes ``over``, f(x) = x / sqrt(ms(x) + eps) (a fixed gain or centring aside), and share(x) = eps / (ms + eps)
         (kept along ``over``) is its closed form of x . J^T g = share(x) f(x) . g (`_radial`)."""
         likes = [x.zeros(self.dtype) for x in inputs]
-        value = series_smooth(fn, [x.value for x in inputs], degrees, shift=shift, odd=odd, like=likes, linear=linear,
+        roles = [None] * len(inputs)
+        if odd:
+            roles[0] = "odd"
+        if linear is not None:
+            roles[linear] = "linear"
+        value = series_smooth(fn, [x.value for x in inputs], degrees, shift=shift, like=likes, roles=roles,
                               all_orders=radial is not None)
         shape = tuple(fn(*likes).shape)
         node = Node(value, axes, shape, name)
@@ -459,25 +464,33 @@ class Tape:
             raise ValueError(f"{name}: a normaliser's radial identity is for an unshifted map")
         if radial is not None and self._radial_holds(inputs[0], radial[0]):
             return self.record(node, list(inputs), lambda out: self._radial(fn, inputs[0], out, *radial), exact=True)
-        bases = base_points([x.value for x in inputs], degrees)
-        arrays = [t.coef.contiguous() if t is not None else z for (_, t), z in zip(bases, likes)]
-        pars = [t.parity if t is not None else {} for _, t in bases]
-        out_e = Fraction(shift) + sum((Fraction(d) * b for (b, _), d in zip(bases, degrees) if d is not None),
-                                      Fraction(0))
-        if linear is None:
-            jac_pars = [par_even(pars[0]) if (odd and len(inputs) == 1) else par_generic(*pars)] * len(inputs)
-        else:       # d fn / d (the linear input) has no part in it; the others' derivatives are linear in it
-            rest = par_generic(*(p for j, p in enumerate(pars) if j != linear))
-            jac_pars = [rest if i == linear else par_mul(pars[linear], rest) for i in range(len(inputs))]
-
         def vjp(g: Series):
-            _, back = torch.func.vjp(fn, *arrays)
             outs = [Series() for _ in inputs]
-            for eg, tg in g.terms.items():
-                for cg, pg in tg.parts():
-                    for i, gi in enumerate(back(cg)):
-                        outs[i].add_term(eg + out_e - bases[i][0], gi, par_mul(pg, jac_pars[i]))
-            return [self._rescale_broadcast(o.prune(), node, x) for o, x in zip(outs, inputs)]
+            parts = [(e, c, p) for e, t in g.terms.items() for c, p in t.parts()]
+            stacked = Series.of(torch.stack([c for _, c, _ in parts]))
+            for i in range(len(inputs)):
+                def pull(*args):
+                    xs, gs = args[:-1], args[-1]
+                    _, back = torch.func.vjp(fn, *xs)
+                    return torch.func.vmap(back)(gs)[i]
+
+                derivative_degrees = list(degrees)
+                if derivative_degrees[i] is not None:
+                    derivative_degrees[i] -= 1
+                derivative_roles = [None] * len(inputs) + ["linear"]
+                if odd and len(inputs) == 1:
+                    derivative_roles[0] = "even"
+                if linear is not None:
+                    derivative_roles[linear] = "independent" if i == linear else "linear"
+                batch = series_smooth(pull, [x.value for x in inputs] + [stacked],
+                                      derivative_degrees + [1], shift=shift, roles=derivative_roles,
+                                      window=BACKWARD_WINDOW, all_orders=True,
+                                      like=likes + [stacked.terms[0].coef])
+                for k, (eg, _, pg) in enumerate(parts):
+                    for e, term in batch.terms.items():
+                        outs[i].add_parts(eg + e, [(c[k], par_mul(p, pg)) for c, p in term.parts()])
+            # Keep each cotangent part's retained window here; Node.accept combines and prunes the total gradient.
+            return [self._rescale_broadcast(o, node, x) for o, x in zip(outs, inputs)]
         return self.record(node, list(inputs), vjp)
 
     @staticmethod
@@ -497,15 +510,15 @@ class Tape:
             return torch.func.vjp(fn, xs)[1](gs)[0]
         # every (order, part) of g at once: the expansion in x is shared, g enters linearly (its parity a factor)
         stacked = Series.of(torch.stack([c for _, c, _ in parts]))
-        batch = series_smooth(torch.func.vmap(back, in_dims=(None, 0)), [x.value, stacked], [None, 1], linear=1, even=0,
-                              all_orders=True)
+        batch = series_smooth(torch.func.vmap(back, in_dims=(None, 0)), [x.value, stacked], [None, 1],
+                              roles=["even", "linear"], all_orders=True)
         cov = Series()
         for i, (e, _, p) in enumerate(parts):
             for d, t in batch.terms.items():
                 cov.add_parts(e + d, [(c[i], par_mul(q, p)) for c, q in t.parts()])
 
         def radial() -> Series:
-            rho = series_smooth(share, [x.value], [None], even=0, all_orders=True)
+            rho = series_smooth(share, [x.value], [None], roles=["even"], all_orders=True)
             if rho.is_zero:
                 return rho
             moment, dims = Series(), [out.axes[i] for i in over]

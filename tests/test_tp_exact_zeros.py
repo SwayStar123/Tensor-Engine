@@ -55,8 +55,8 @@ def _moment(cov: Series, x: Series, e) -> torch.Tensor:
 @pytest.mark.parametrize("kind", ["rms", "layer", "l2"])
 def test_the_full_series_vjp_keeps_the_radial_identity_at_every_order(kind):
     """With dense independent orders in the normaliser's input, the input gradient expanded at the full series satisfies
-    sum_{e + f = E} x_f . (J^T g)_e = R_E (the closed-form radial moment) at every order E; the derivative at the leading
-    order alone (the executed path) breaks it below the leading order."""
+    sum_{e + f = E} x_f . (J^T g)_e = R_E (the closed-form radial moment) at every order E, both on the specialised
+    radial path and on the general smooth-map path."""
     graph, d, op = _norm(kind, 1e-3)
     layout = Layout(graph, {"d": 8}, 1)
     axes, shape = ("B", "P", d), (2, 3, 8)
@@ -64,7 +64,7 @@ def test_the_full_series_vjp_keeps_the_radial_identity_at_every_order(kind):
     def normalise(a):
         return of(op).run(op, [a], None, None)
     x = Node(_orders(shape, 0, (0, Fraction(-1, 6), Fraction(-1, 3), Fraction(-1, 2))), axes, shape, "x")
-    g = _orders(shape, 10, (0, Fraction(-1, 6)))
+    g = _orders(shape, 10, (Fraction(-1, 6),))
     tape = Tape(layout)
     out = tape.smooth(normalise, [x], [0], axes, odd=True, radial=(lambda a: radial_share(op, a, None), (2,)))
     out.accept(Pull([(g, None)]))
@@ -77,9 +77,46 @@ def test_the_full_series_vjp_keeps_the_radial_identity_at_every_order(kind):
     leading = Tape(layout)
     plain = leading.smooth(normalise, [x], [0], axes, odd=True)
     (gx,) = leading.entries[-1].vjp(g)
-    below = _moment(gx, x.value, Fraction(-1, 2)) - radial.terms[Fraction(-1, 2)].coef
     assert plain.value.terms.keys() == out.value.terms.keys()
-    assert float(below.abs().max()) > 0.1                       # the identity broken at the next order
+    represented = {e for e in gx.terms if e >= gx.lead - Fraction(1, 2)}
+    for e, term in radial.terms.items():
+        if e in represented:
+            torch.testing.assert_close(_moment(gx, x.value, e), term.coef, rtol=1e-8, atol=1e-14)
+    assert Fraction(-2, 3) in represented
+
+
+def _product(*series):
+    out = {Fraction(0): torch.ones_like(next(iter(series[0].terms.values())).coef)}
+    for value in series:
+        product = {}
+        for a, ca in out.items():
+            for b, tb in value.terms.items():
+                product[a + b] = product.get(a + b, 0) + ca * tb.coef
+        out = product
+    return out
+
+
+def test_a_shifted_multi_input_linear_vjp_keeps_every_retained_polynomial_order():
+    """The general VJP of r^-1/3 x z^6, homogeneous in both inputs and linear in x, retains Taylor degrees through
+    six in z and combines them with every retained cotangent order."""
+    graph = Graph()
+    d = graph.dim("d")
+    tape = Tape(Layout(graph, {"d": 3}, 1))
+    shape, axes = (2, 3), ("B", d)
+    x = Node(_orders(shape, 20, (Fraction(1, 3), Fraction(1, 6))), axes, shape, "x")
+    z = Node(_orders(shape, 30, (0, Fraction(-1, 12))), axes, shape, "z")
+    g = _orders(shape, 40, (0, Fraction(-1, 6)))
+    out = tape.smooth(lambda a, b: a * b ** 6, [x, z], [1, 6], axes, shift=Fraction(-1, 3), linear=0)
+    tape.backward([(out, g)])
+    gx, gz = x.grad, z.grad
+    expected_x = _product(*([z.value] * 6), g)
+    expected_z = {e: 6 * c for e, c in _product(x.value, *([z.value] * 5), g).items()}
+    for actual, expected in ((gx, expected_x), (gz, expected_z)):
+        top = max(expected) - Fraction(1, 3)
+        expected = {e - Fraction(1, 3): c for e, c in expected.items() if e - Fraction(1, 3) >= top - Fraction(1, 2)}
+        assert actual.terms.keys() == expected.keys()
+        for e, coefficient in expected.items():
+            torch.testing.assert_close(actual.terms[e].coef, coefficient, rtol=1e-10, atol=1e-12)
 
 
 def _mhc(eps: float):
