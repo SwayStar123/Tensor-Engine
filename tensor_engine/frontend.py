@@ -49,6 +49,7 @@ import math
 import numbers
 import operator
 import re
+from collections import Counter
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
 from typing import Any, Callable, Mapping
@@ -283,8 +284,8 @@ class Traced:
     base_sizes: dict[str, int] = field(default_factory=dict)   # dim name -> its size in the base build
     constant_parameter_maps: set[str] = field(default_factory=set)
     tensor_nodes: dict[str, str] = field(default_factory=dict)  # engine tensor -> base-build FX node
-    layout_nodes: dict[str, str] = field(default_factory=dict)  # engine tensor reshaping a node's value -> that node
-    unobservable: dict[str, str] = field(default_factory=dict)  # engine tensor inside a fused op, no FX node -> why
+    layout_nodes: dict[str, str] = field(default_factory=dict)  # engine tensor holding a node's entries -> that node
+    unobservable: dict[tuple[str, str], str] = field(default_factory=dict)   # (quantity, engine tensor) no FX node has
     # output -> executed (input, output) nodes and whether the use is transposed in parameter storage
     linear_nodes: dict[str, tuple[str, str, bool]] = field(default_factory=dict)
     storage_member_dims: dict[str, tuple[Dim, Dim]] = field(default_factory=dict)
@@ -1649,21 +1650,56 @@ class _Builder:
             value = self.visit(n1)
             self.values[n1.name] = value
             for op in self.g.ops[first_op:]:
-                # a layout step (reshape) keeps its input's entries, so the input's node measures it too (module
-                # conformance; not a node of its own, so not a `tensor_nodes` entry the P_eff probe reads)
-                source = (self.traced.tensor_nodes.get(op.inputs[0].name)
-                          or self.traced.layout_nodes.get(op.inputs[0].name)) if op.inputs else None
-                if op.kind == "reshape" and source is not None:
-                    self.traced.layout_nodes[op.output.name] = source
+                self.alias_layout(op)
             if isinstance(value, Value) and value.tensor is not None:
-                self.traced.tensor_nodes[value.tensor.name] = n1.name
+                name = value.tensor.name
+                self.traced.tensor_nodes[name] = n1.name
+                self.traced.layout_nodes.pop(name, None)
+                for quantity in ("forward", "grad", "delta"):
+                    self.traced.unobservable.pop((quantity, name), None)
         self.current_stack = None
+        self.hide_shared_layout_grads()
         uses = {name: [op for op in self.g.ops if op.param is param]
                 for name, param in self.g.params.items()}
         detached_only = {name for name, ops in uses.items()
                          if ops and all(op.attrs.get("parameter_detached") for op in ops)}
         self.g.freeze(*(name for name in self.g.params if self.frozen(name) or name in detached_only),
                       pretrained=self.pretrained)
+
+    def hide(self, name: str, reason: str, quantities=("forward", "grad", "delta")) -> None:
+        """Record that no FX node observes these quantities of the engine tensor ``name``."""
+        for quantity in quantities:
+            self.traced.unobservable[(quantity, name)] = reason
+
+    def alias_layout(self, op: Op) -> None:
+        """A step that keeps its input's entries, or repeats them equally, is measured through the node holding its
+        input (module conformance). Repeats sum their gradient over the copies, so that is not the node's."""
+        primitive = of(op)
+        source = (self.traced.tensor_nodes.get(op.inputs[0].name)
+                  or self.traced.layout_nodes.get(op.inputs[0].name)) if op.inputs else None
+        keeps = primitive.keeps_entries(op)
+        if source is None or not (keeps or primitive.copy_axes(op, repeated=True)):
+            return
+        self.traced.layout_nodes[op.output.name] = source
+        if not keeps:
+            self.hide(op.output.name, "repeated entries: the gradient sums over the copies", ("grad",))
+
+    def shared_source(self, name: str, consumers: Counter) -> str | None:
+        """The tensor along ``name``'s layout chain whose node gradient is not ``name``'s own because it sums several
+        consumers (graph or traced module), if any."""
+        source = self.g.tensors[name].producer.inputs[0]
+        while source.name in self.traced.layout_nodes:
+            if consumers[source.name] != 1 or ("grad", source.name) in self.traced.unobservable:
+                return source.name
+            source = self.g.tensors[source.name].producer.inputs[0]
+        node = self.groups[self.traced.tensor_nodes[source.name]][0]
+        return None if consumers[source.name] == 1 and len(node.users) == 1 else source.name
+
+    def hide_shared_layout_grads(self) -> None:
+        consumers = Counter(t.name for op in self.g.ops for t in op.inputs)
+        for name in self.traced.layout_nodes:
+            if ("grad", name) not in self.traced.unobservable and (shared := self.shared_source(name, consumers)):
+                self.hide(name, f"the node gradient of {shared} sums several consumers", ("grad",))
 
     def frozen(self, name: str) -> bool:
         """A torch parameter that is not trained (requires_grad=False)."""
@@ -2088,7 +2124,7 @@ class _Builder:
         if attention_layout and any(rate != 0 for rate in dropout):
             probs.producer.attrs["attention_layout"] = True
         for op in self.g.ops[first_op:]:
-            self.traced.unobservable[op.output.name] = f"internal to the fused attention {n.name}"
+            self.hide(op.output.name, f"internal to the fused attention {n.name}")
         return Value(self.g.attend(probs, v, output_name, key_count=count), axes), probs
 
     def attention_mask(self, n, value, query_sizes, key_sizes, *, true_means_visible, is_causal):
@@ -3106,7 +3142,6 @@ class _Builder:
                         inserted = True
             x = replace(x, tensor=self.g.expand(x.tensor, self.feat_dims(axes), n.name + suffix + "_shared"),
                         axes=axes)
-            self.traced.unobservable[x.tensor.name] = f"shared heads broadcast inside the attention {n.name}"
         return x
 
     def matmul(self, n, args) -> Value:

@@ -29,7 +29,7 @@ from .assumptions import GradientScale
 from .exponents import ONE, Mono
 from .onset import forward_sweep, onset
 from .primitives import of
-from .primitives.keymask import HeldSelection, objective
+from .primitives.keymask import objective, topk_chooser
 from .solve import Derivation, derive_for
 from .torch_model import GraphModel, Shape, param_groups
 from .torch_optim import EngineOptimizer
@@ -48,6 +48,41 @@ class Unobservable:
     name: str
     op: str              # the engine op producing the tensor
     reason: str
+
+
+class HeldSelection:
+    """While active, the i-th top-k `keymask` call of a pass reuses the selection the first pass drew for it (call
+    order), so the measured passes hold the selection fixed as `keymask.SELECTION_FIXED` assumes. `rewind` ends a pass,
+    as does leaving the block; a pass whose call count differs from the first pass's (data-dependent control flow,
+    recomputation) raises."""
+
+    def __init__(self):
+        self.masks, self.calls, self.first_pass, self.scope = [], 0, None, None
+
+    def __enter__(self):
+        self.scope = topk_chooser(self.mask)
+        self.scope.__enter__()
+        return self
+
+    def __exit__(self, *exc):
+        self.scope.__exit__(*exc)
+        if exc[0] is None:
+            self.rewind()
+
+    def rewind(self):
+        if self.first_pass is None:
+            self.first_pass = self.calls
+        elif self.calls != self.first_pass:
+            raise RuntimeError(f"a pass made {self.calls} top-k keymask calls, the first pass {self.first_pass}")
+        self.calls = 0
+
+    def mask(self, draw):
+        if self.calls == len(self.masks):
+            if self.first_pass is not None:
+                raise RuntimeError("a pass made more top-k keymask calls than the first pass")
+            self.masks.append(draw())
+        self.calls += 1
+        return self.masks[self.calls - 1]
 
 
 class ModuleConformance(dict):
@@ -480,7 +515,7 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                         xs = _recorded_values(recorder, name, position)
                         recorded[name] = xs
                         acc.setdefault(("forward", name), []).append(_rms(xs))
-                        if all(x.grad is not None for x in xs):
+                        if ("grad", name) not in traced.unobservable and all(x.grad is not None for x in xs):
                             acc.setdefault(("grad", name), []).append(_rms([x.grad for x in xs], xs))
                     before = {name: [x.detach().clone() for x in xs] for name, xs in recorded.items()}
                     groups = traced.param_groups(model, rules, scale, base_lr, base_eps, optimizer=optimizer)
@@ -525,7 +560,7 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
 
     Probes run in eval mode; steps run in training mode. With multiple steps, delta is cumulative and
     comparison uses a one-step prediction. A top-k key selection is held fixed through the measured passes
-    (`keymask.SELECTION_FIXED`). A fused op's internal tensors (``Traced.unobservable``, e.g.
+    (`keymask.SELECTION_FIXED`). Quantities no FX node observes (``Traced.unobservable``: a fused op's internals, e.g.
     ``F.scaled_dot_product_attention``'s scores) fail explicitly, or with ``allow_unobservable`` are listed in the
     result's ``unobservable``; any other missing quantity always fails.
     """
@@ -554,11 +589,12 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
                                init_independent_of=("depth",), positions=ONE, seq=16)
         got, expected = measured(result[axis]), expected_quantities(traced.graph)
         missing = expected - got
-        hidden = {key for key in missing if key[1] in traced.unobservable}
+        hidden = missing & set(traced.unobservable)
         if missing - hidden or (hidden and not allow_unobservable):
             raise UnsupportedMeasurementError(f"{axis}: module measurement missing {sorted(missing)}")
         result.unobservable += [
-            Unobservable(axis, quantity, name, traced.graph.tensors[name].producer.kind, traced.unobservable[name])
+            Unobservable(axis, quantity, name, traced.graph.tensors[name].producer.kind,
+                         traced.unobservable[quantity, name])
             for quantity, name in sorted(hidden)]
         if not result[axis]:
             raise ValueError(f"{axis}: module conformance produced no checks")

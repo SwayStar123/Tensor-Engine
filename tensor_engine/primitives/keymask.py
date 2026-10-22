@@ -26,6 +26,8 @@ Layouts: executed scores are (batch, queries, keys, *dims); the torch-level `key
 """
 from __future__ import annotations
 
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 
 from .. import provenance
@@ -262,35 +264,17 @@ def _argument(builder, node, args, index: int, key: str):
 
 # ----- the torch computation (layout: (batch, *dims, queries, keys)) ---------------------------------------------------
 
-class HeldSelection:
-    """While active, the i-th top-k `keymask` call of a pass reuses the selection the first pass drew for it (call
-    order), so a measured step holds the selection fixed as `SELECTION_FIXED` assumes. `rewind` starts the next pass."""
-    active: "HeldSelection | None" = None
+_choose_topk: ContextVar = ContextVar("choose_topk", default=None)
 
-    def __init__(self):
-        self.masks, self.calls, self.first_pass = [], 0, None
 
-    def __enter__(self):
-        HeldSelection.active = self
-        return self
-
-    def __exit__(self, *exc):
-        HeldSelection.active = None
-
-    def rewind(self):
-        if self.first_pass is None:
-            self.first_pass = self.calls
-        elif self.calls != self.first_pass:
-            raise RuntimeError(f"a pass made {self.calls} top-k keymask calls, the first pass {self.first_pass}")
-        self.calls = 0
-
-    def mask(self, draw):
-        if self.calls == len(self.masks):
-            if self.first_pass is not None:
-                raise RuntimeError("a pass made more top-k keymask calls than the first pass")
-            self.masks.append(draw())
-        self.calls += 1
-        return self.masks[self.calls - 1]
+@contextmanager
+def topk_chooser(choose):
+    """Within the block a top-k selection is ``choose(draw)`` (``draw()`` ranks the selector afresh), e.g. a cache."""
+    token = _choose_topk.set(choose)
+    try:
+        yield
+    finally:
+        _choose_topk.reset(token)
 
 
 def visible(mode: str, Tq: int, Tk: int, count: int | None = None, block: int | None = None, selector=None,
@@ -308,7 +292,8 @@ def visible(mode: str, Tq: int, Tk: int, count: int | None = None, block: int | 
             finite = torch.isfinite(selector)
             top = selector.detach().topk(min(count, Tk), dim=-1).indices
             return torch.zeros_like(finite).scatter(-1, top, True) & finite
-        return draw() if HeldSelection.active is None else HeldSelection.active.mask(draw)
+        choose = _choose_topk.get()
+        return draw() if choose is None else choose(draw)
     raise ValueError(f"unknown keymask mode {mode!r}")
 
 
