@@ -3,8 +3,9 @@ import pytest
 
 from experiments.cross_arch_toys import exposure_law, exposure_ratio, gate_toy, phi, regret_ratio
 
-# Gate toy (section C2'): refining the search from 6 to 12 points per decade moved losses by < 3e-5 and the argmins
-# by < 5% (one refined grid step is 4.9%), so losses are held to 1e-4 and constants to 6%.
+# Gate toy (section C2'): `test_gate_search_converges` checks that refining the search from 6 to 12 points per decade
+# moves every loss by < 3e-5 and every constant by < 6% (one refined step at 12 points per decade is 4.9%); the pins
+# below are held to 1e-4 on losses and 6% on constants.
 GATE = {0.1: dict(zero_shot=0.02086, scalar=0.876, scalar_loss=0.02038, c1=0.00205, pergroup_loss=0.00816),
         0.3: dict(zero_shot=0.02679, scalar=0.835, scalar_loss=0.02508, c1=0.00068, pergroup_loss=0.00813)}
 C_A, LOSS_A = 0.0707, 0.00918
@@ -24,9 +25,20 @@ def test_regret_law(alpha):
 
 
 @pytest.mark.parametrize("c_g", [0.1, 0.3])
+def test_gate_search_converges(c_g):
+    coarse, fine = gate_toy(c_g, per_decade=6), gate_toy(c_g)
+    assert all(coarse["bracketed"]) and all(fine["bracketed"])
+    for key in ("lossA", "zero_shot", "scalar_loss", "pergroup_loss"):
+        assert abs(coarse[key] - fine[key]) < 3e-5
+    for key in ("cA", "scalar"):
+        assert coarse[key] == pytest.approx(fine[key], rel=0.06)
+    assert coarse["pergroup"][0] == pytest.approx(fine["pergroup"][0], rel=0.06)
+
+
+@pytest.mark.parametrize("c_g", [0.1, 0.3])
 def test_gate_toy(c_g):
     r, want = gate_toy(c_g), GATE[c_g]
-    assert all(r["interior"])                                       # every optimum bracketed, not a grid edge
+    assert all(r["bracketed"])                                      # every optimum bracketed, not a grid edge
     assert r["cA"] == pytest.approx(C_A, rel=0.06) and r["lossA"] == pytest.approx(LOSS_A, abs=1e-4)
     assert r["pergroup"][1] == r["cA"]
     assert r["pergroup"][0] == pytest.approx(want["c1"], rel=0.06)
