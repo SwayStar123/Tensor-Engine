@@ -606,11 +606,12 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        they could order parts by it.
        **Regime reads:** enforce norm init reads; represent composite residual and `depth_read` gains; improve
        attained-change provenance; certify non-vanishing verdicts against C0-C7 (unverified external note
-       external/2026-10-16b). The four mHC Sinkhorn reads per DeepSeek V4 / V4.1 replica are conditionally
-       nondegenerate for executed `eps > 0`, under the stated bounded-logit and projected-cotangent assumptions;
-       `eps = 0` remains upper-only because exact column normalization kills the copied-stream cotangent. Open:
-       derive the axis-independent projected-cotangent constant `rho > 0` from a training law, rather than state it
-       (the forward side has the iteration-uniform bound of `docs/research/spectral_view.md` §1, S4).
+       external/2026-10-16b). For executed Sinkhorn, Lean proves the finite cross-ratio identity (S1) and the
+       output-floor pointwise tangent bound max|dM| >= (f/(4n)) Delta(W0) (S4's algebraic step); `sinkhorn_executed`
+       supplies f under bounded logits. The four mHC reads are CONDITIONAL on the stated first-update premise
+       Delta(W0) >= rho ||dZ||_inf with axis-independent rho; the training law does not derive it. Open: prove the
+       executed derivative link that instantiates S4, derive that premise, and prove an executed backward/VJP lower
+       bound; backward remains upper-only.
     2. **Conformance on the user's module: done.** See `docs/done.md`; fused attention intermediates remain
        unobservable, while depth is numerically covered by an observable residual stack.
     3. **Frontend reach.** The community-model corpus records trace outcomes.

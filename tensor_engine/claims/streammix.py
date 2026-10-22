@@ -136,14 +136,8 @@ SINKHORN_STEP_DERIVATIVE = Claim(
                "(`sinkhorn_executed`) each step's relative-change map has l2 gain at most sqrt(2 (1 + kappa^2)), "
                "independent of n; composing the 2 T steps of T iterations (a fixed count) and dP = P (x) w with "
                "P <= kappa^2 / n gives |dP| <= C(kappa, T) |dlogits| / n, and the backward map (its adjoint) the "
-               "same: exponent v - size, an upper bound (the composition's constant is not optimised, and the "
-               "composite lower bound is not proved). For one positive-epsilon normalization, if every normalized "
-               "entry is at least ymin and its sum is at most 1 - delta, the symmetric relative-coordinate VJP has "
-               "norm at least ymin * delta times the cotangent norm (`sinkhorn_normalization_vjp_lower`); here "
-               "delta = eps / (sum(x) + eps). The first step's softmax is the same map with x = exp(logits). "
-               "For |Z| <= H and 4 exp(8H) eps <= 1, `sinkhorn_internal_row_state_bounds` and "
-               "`sinkhorn_intermediate_state_bounds` supply these hypotheses at every executed row and column "
-               "state; the remaining projection is exactly the row-centred cotangent left by softmax."),
+               "same: exponent v - size, an upper bound (the composition's constant is not optimised and no "
+               "executed VJP lower bound is proved)."),
     terms=((("v", F(1)), ("size", F(-1))),),
     unattained=("the lower bound is not proved in general, so the bound is not known to be attained; one known failure is "
                 "streams that are copies: the executed map factors through the column sums s_k / (s_k + eps), so its "
@@ -374,14 +368,9 @@ CLAIMS = (WEIGHTED_SUM_COHERENT, WEIGHTED_SUM_ORTHOGONAL, COEFFICIENT_GRADIENT, 
 
 # further Lean theorems whose axioms the tests check
 EXTRA_THEOREMS: tuple[str, ...] = (
-    "sinkhorn_normalization_derivative_lower",
-    "sinkhorn_normalization_derivative_lower_witness",
-    "sinkhorn_normalization_vjp_lower",
-    "sinkhorn_normalization_vjp_lower_witness",
-    "iterate_lower_bound",
-    "sinkhorn_composed_vjp_lower",
-    "sinkhorn_composed_vjp_kernel",
-    "sinkhorn_composed_vjp_closed",
+    "sinkhorn_cross_ratio_invariant",
+    "sinkhorn_cross_ratio_tangent_lower",
+    "sinkhorn_cross_ratio_tangent_lower_witness",
     "sinkhorn_intermediate_state_bounds",
     "sinkhorn_internal_row_state_bounds",
 )
@@ -393,9 +382,8 @@ _ALIGNED = "upper_only: assumed alignment (activation_alignment aligned)"
 _DEPTH_COHERENT = "upper_only: coherent depth sum of the blocks' changes (the stated depth-coherence policy)"
 _DEPTH_CLT = ("upper_only: the CLT part of the depth sum is attained for orthogonal block changes (noncancel_sum), "
               "which holds for the 'prop' / 'local' channels at the first step but is not proved for later steps")
-_SINKHORN = ("upper_only: the executed state bounds make sinkhorn_composed_vjp_closed unconditional on the "
-             "row-centred cotangent for bounded logits and positive epsilon, but this rule term measures the full "
-             "cotangent; a row-constant cotangent has a zero projection")
+_SINKHORN = ("upper_only: the forward cross-ratio lower bound is conditional on a direction premise and does not "
+             "prove an executed backward/VJP lower bound")
 _HYPER_DELTA = {
     "dx0+dx1+gain+gain": ("the mixing's change on the stream's change, its deviation (fixed_sum_annihilation) and, "
                           "with a column defect, its mean (hyper_stream_deviation): bounded by the change; "),

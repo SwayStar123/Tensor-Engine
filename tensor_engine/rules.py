@@ -261,9 +261,9 @@ def _bounded(ctx: Context, op: Op, x, what: str) -> None:
 
 
 def _regime(ctx: Context, op: Op, x, input_index: int | None, what: str, saturates: bool = True,
-            gain: Mono = ONE) -> None:
+            gain: Mono = ONE, conditional=None) -> None:
     """Declare an O(1)-referenced operand read and impose its upper bound when saturating."""
-    ctx.regime(input_index, what, saturates, gain)
+    ctx.regime(input_index, what, saturates, gain, conditional)
     if saturates:
         _bounded(ctx, op, x + gain, what)
 
@@ -334,7 +334,7 @@ def forward(op: Op, xs: list, p: ParamScales | None, ctx: Context) -> list:
                                   f"but the op has {len(xs)} inputs")
         else:
             operand = xs[read.input_index]
-        _regime(ctx, op, operand, read.input_index, read.what, read.saturates, read.gain)
+        _regime(ctx, op, operand, read.input_index, read.what, read.saturates, read.gain, read.conditional)
     terms = primitive.forward(op, xs, p, ctx)
     if p is not None and p.sigma is not None and p.mu is None and p.grown is not None:
         channel, ctx.channel = ctx.channel, Channel.SHARED

@@ -26,14 +26,9 @@ namespace TensorEngine
 #print axioms column_substochastic_transport_scaling_holds
 #print axioms hyper_depth_bound_identity_holds
 #print axioms hyper_depth_bound_scaling_holds
-#print axioms sinkhorn_normalization_derivative_lower
-#print axioms sinkhorn_normalization_derivative_lower_witness
-#print axioms sinkhorn_normalization_vjp_lower
-#print axioms sinkhorn_normalization_vjp_lower_witness
-#print axioms iterate_lower_bound
-#print axioms sinkhorn_composed_vjp_lower
-#print axioms sinkhorn_composed_vjp_kernel
-#print axioms sinkhorn_composed_vjp_closed
+#print axioms sinkhorn_cross_ratio_invariant
+#print axioms sinkhorn_cross_ratio_tangent_lower
+#print axioms sinkhorn_cross_ratio_tangent_lower_witness
 #print axioms sinkhorn_intermediate_state_bounds
 #print axioms sinkhorn_internal_row_state_bounds
 

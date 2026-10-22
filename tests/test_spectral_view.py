@@ -2,6 +2,9 @@
 import math
 
 import pytest
+import torch
+
+from tensor_engine.torch_ops import sinkhorn as executed_sinkhorn
 
 from experiments import spectral_view as experiment
 
@@ -68,6 +71,14 @@ def test_eps_1e_minus_6_matches_eps_zero(sinkhorn, seed):
 def test_checkerboard_direction_attains_the_pointwise_lower_bound(sinkhorn, seed):
     assert pinned(sinkhorn[seed]["lower_bound_ratio"], LOWER_BOUND_RATIO[seed], 3)
     assert abs(sinkhorn[seed]["lower_bound_crossosc"] - 1) <= 1e-15    # crossosc(d log M) = crossosc(dZ) at eps = 0
+
+
+def test_row_gauge_logit_change_has_zero_forward_response():
+    torch.manual_seed(0)
+    z = torch.randn(4, 4, dtype=torch.float64)
+    u = torch.randn(4, 1, dtype=torch.float64)
+    _, response = torch.func.jvp(lambda x: executed_sinkhorn(x, iters=7, eps=1e-3), (z,), (u.expand_as(z),))
+    assert response.abs().max().item() <= 1e-15
 
 
 @pytest.mark.parametrize("seed", SEEDS)

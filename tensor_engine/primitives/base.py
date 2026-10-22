@@ -63,6 +63,13 @@ Moments = tuple[float, float]       # (RMS, cross-position correlation rho) of a
 
 
 @dataclass(frozen=True)
+class ConditionalAttainment:
+    """A stated premise and formal results that make one regime-read alternative attained."""
+    premise: Stated
+    theorems: tuple[str, ...]
+
+
+@dataclass(frozen=True)
 class RegimeRead:
     """A primitive operand read against an O(1) reference scale: an input, or (``input_index`` None) the op's own
     parameter, read at its init scale (its grown size if zero-init)."""
@@ -70,6 +77,7 @@ class RegimeRead:
     what: str
     saturates: bool = True
     gain: Mono = ONE
+    conditional: ConditionalAttainment | None = None
 
 
 class UnsupportedFirstStepError(NotImplementedError):

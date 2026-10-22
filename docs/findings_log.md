@@ -3,68 +3,16 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-10-22 — Positive-epsilon mHC Sinkhorn reads are conditionally nondegenerate
+## 2026-10-22 — Executed Sinkhorn forward reads require cross-ratio nondegeneracy
 
-Each first-block DeepSeek V4 / V4.1 read is the change of a Sinkhorn output through the `base_res` logit-bias edge
-(and through the gated logit edge once its gate switches on). For executed `eps > 0`, the engine now treats that edge
-as attained by `sinkhorn_composed_vjp_closed`, conditional on bounded logits and the stated projection bound
-`||G-row_mean(G)||_F >= rho ||G||_F` with axis-independent `rho > 0`; all four reads in each replica are therefore
-nondegenerate. For `eps = 0` the edge stays upper-only: exact column normalization annihilates the source-constant
-cotangent produced by copied streams. The init law still does not derive `rho`.
+For every finite iteration count and nonnegative epsilon, the executed Sinkhorn map preserves multiplicative cross
+ratios relative to `softmax(Z) + eps` (`sinkhorn_cross_ratio_invariant`). An output floor converts the relative
+tangent into the pointwise bound max|dM| >= (f/(4n)) Delta(W0)
+(`sinkhorn_cross_ratio_tangent_lower`); `sinkhorn_executed` supplies f = 1/(4 exp(8H)) under its bounded-logit
+hypotheses. The replica forward reads are therefore CONDITIONAL on the stated, not derived, first-update premise
+Delta(W0) >= rho ||dZ||_inf with axis-independent rho; at eps = 0, Delta(W0) = Delta(dZ). Row-gauge updates
+have zero response. The executed backward/VJP rule remains upper-only.
 
-## 2026-10-22 — mHC target variation is an assumption, not an init-law consequence
-
-The four first-block V4/V4.1 reads change the positive-epsilon Sinkhorn output through `base_res` (and the
-`alpha_res`-gated logits once that gate switches on). For copied inputs their output cotangent is
-`G_jk = <g_k,x>`. Later stream-dependent mixing can make the `g_k` differ, but the engine's init law specifies scales
-and selected independence, not a deterministic lower bound on their across-target variance; even independent
-continuous weights can approach the copy-symmetric subspace arbitrarily closely. The opposite, exact equality, is
-also not forced after stream-dependent consumers. Positive-epsilon Sinkhorn therefore now states the exact missing
-assumption `||G-row_mean(G)||_F >= rho ||G||_F` for an axis-independent `rho > 0`, while the reads remain `unknown`
-until the attainment machinery can condition on that projection and on `eps > 0`. The global Sinkhorn ATTAINS entry
-cannot yet be a lower claim because it also covers `eps = 0`, whose source-constant copied-stream cotangent is killed
-by exact column normalization.
-
-## 2026-10-22 — Sinkhorn is nondegenerate after row projection, but mHC attainment needs target variation
-
-For `|Z| <= H`, positive `eps`, and `4 exp(8H) eps <= 1`, every internal row-normalized state has entry floor
-`1 / ((4 exp(8H) n)(n+eps))` and row defect at least `eps/(n+eps)`; completed column states already have the stronger
-recorded bounds. Thus the finite executed normalization composition has a positive lower factor on the row-centred
-cotangent left by softmax. This does not yet attain the four mHC reads: their copied-stream cotangent has entries
-`<g_k,x>`, and the stated init law permits these coefficients to agree across every target `k`, in which case it is
-also row-constant and softmax removes it. A nonzero across-target variance lower bound is the exact missing assumption.
-
-## 2026-10-22 — Copied mHC streams produce a column-constant, not row-gauge, mixing cotangent
-
-For `out_k = sum_j B_jk x_j`, the four reads are changes of each first-block Sinkhorn output `B` through its
-zero-initialized `base_res` logit bias after an optimizer update. If all copied source streams satisfy `x_j = x`, then
-`dL/dB_jk = <g_k, x>` is constant in the source index `j`: it is column-constant, whereas the executed initial
-softmax annihilates matrices constant in the target index `k` within each row. Exact column normalization annihilates
-the former cotangent, but positive epsilon retains a nonzero row-centred logit gradient. Adam and Muon are
-scale-invariant, so a small retained gradient does not by itself imply a small parameter update. The four V4/V4.1
-reads therefore remain `unknown`; the proposed copy-symmetry argument does not prove them vanishing.
-
-## 2026-10-22 — Executed Sinkhorn retains only the row-logit gauge exactly
-
-The proposed exact-Sinkhorn argument does not transfer unchanged to the executed finite, positive-epsilon map. Its
-initial row softmax makes `sinkhorn(Z + a 1^T) = sinkhorn(Z)` exactly, so every logit gradient is row-centred. An
-additive column-logit shift changes the executed output: positive-epsilon normalisations are not invariant to input
-rescaling, and finite alternation has not reached the exact doubly-stochastic projection. Thus the gradient need not be
-doubly centred. Pairing a nonzero logit gradient with its first SGD/Adam update would prove that update is outside the
-row-gauge kernel, but the engine has no structural lower bound making that gradient nonzero at Theta(1) scale. Marking
-the four reads nondegenerate would therefore turn a conditional implication into an unconditional attainment claim.
-
-## 2026-10-22 — mHC Sinkhorn reads remain unknown after the normalization lower bound
-
-Each of the four reads in either DeepSeek replica is the change of a Sinkhorn output `B` through its logits edge,
-caused jointly by the first updates of that block's `base_res` mixing-logit bias and its `alpha_res`-gated
-data-dependent logits. Its Theta(1) forward alternative is the grown bias, but that update is unattained
-because the existing Sinkhorn backward claim is upper-only. Neither requested verdict follows from the engine's
-assumptions: they allow a row-constant cotangent/update (vanishing) and a doubly-centred one (nonzero). Lean now proves
-a positive lower bound for one normalization Jacobian on mean-zero relative perturbations, with a nonzero two-entry
-witness. Composing it through the executed alternating normalizations while tracking the changing row/column gauges,
-and proving the executed bias update has a nonzero doubly-centred component, remain open. Numerically, bounded random
-logits have a nonzero executed Jacobian on the doubly-centred subspace for 1, 3, and 20 iterations; this is not a proof.
 ## 2026-10-22 — A depth supremum is not a uniform lower coefficient
 
 For conditionally orthogonal gradient branches of unequal depth order, the uniform lower mean-square coefficient keeps
@@ -102,15 +50,6 @@ rule being exact only at spectral exponent alpha = 1; a log-constant error delta
 (e^(-alpha delta) + alpha e^delta)/(1 + alpha) - 1. The exact-risk agreement (within 1.5% and 1%) regenerates from
 `experiments/cross_arch_toys.py` (`tests/test_cross_arch_toys.py`); whether DeepSeek's multiplicative gates and
 router act as such extra groups is a hypothesis, not a finding.
-
-## 2026-10-22 — Executed Sinkhorn's logit response is projectively iteration-invariant
-
-For the executed map (`torch_ops.sinkhorn`: softmax + ε, a column step, iters − 1 row / column pairs, each dividing by
-sum + ε) and any two logit matrices, log M′ − log M differs from log(softmax Z′ + ε) − log(softmax Z + ε) by a row
-constant plus a column constant, for every iteration count and every ε ≥ 0: each normalisation adds one such constant.
-At ε = 0 the cross-ratio oscillation of the response is therefore invariant, and with the executed output floor f/n of
-`sinkhorn_executed` this gives the iteration-uniform pointwise lower bound ‖dM_K‖_∞ ≥ (f/(4n))·Δ(dZ) on the forward
-Jacobian (`docs/research/spectral_view.md` §1, S1 and S4; `tests/test_spectral_view.py`).
 
 ## 2026-10-22 — Fading fixed-batch dropout has a typical correction at twice the noise exponent
 

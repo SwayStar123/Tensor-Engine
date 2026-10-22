@@ -296,7 +296,7 @@ def test_identical_operand_scales_keep_the_declared_input():
     ctx = _LPContext(Assumptions(), {})
     ctx.operands = op.inputs
     rules._regime(ctx, op, scales[0], 0, "first")
-    assert ctx.reads == [(first, "first", True, ONE)]
+    assert ctx.reads == [(first, "first", True, ONE, None)]
 
 
 def test_duplicate_tensor_reads_keep_each_op_identity():
@@ -358,20 +358,18 @@ def test_a_grown_bias_behind_an_unattained_gradient_does_not_attain_its_read():
                         ("ln_f", "collapse"): True}
 
 
-@pytest.mark.parametrize("eps, expected", [(1e-6, True), (0.0, False)])
-def test_sinkhorn_attainment_requires_positive_epsilon(eps, expected):
-    """The positive-epsilon lower bound and its projected-cotangent assumption attain the logits edge; exact column
-    normalization does not, because it annihilates the copied-stream cotangent."""
+@pytest.mark.parametrize("eps", [1e-6, 0.0])
+def test_sinkhorn_backward_remains_upper_only(eps):
+    """The forward cross-ratio result does not attain the executed Sinkhorn backward edge."""
     g = Graph()
     vocab, d, n, m = g.dim("vocab"), g.dim("d", width=1), g.dim("n"), g.dim("m", width=1)
     x = g.norm(g.linear(g.input("tokens", vocab), d, "embed"), "ln0", gain=False)
     logits = g.bias(g.linear(x, (n, n), "W_res"), "S_res")
     weights = g.sinkhorn(logits, n, n, "B", eps=eps)
     g.loss(g.linear(g.norm(g.mix(weights, g.linear(x, (n, n, m), "W_x"), (n, n), "read"), "ln"), vocab, "head"))
-    weak = (set(), set()) if expected else ({"S_res", "W_res"}, {"S_res", "W_res"})
-    assert _weak(g) == weak
+    assert _weak(g) == ({"S_res", "W_res"}, {"S_res", "W_res"})
     (read,) = [read for read in derive_for(g, ADAM).reads if read.kind == "sinkhorn"]
-    assert read.attained is expected
+    assert not read.attained
 
 
 def _two_branches() -> Graph:

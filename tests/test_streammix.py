@@ -9,6 +9,8 @@
 """
 from __future__ import annotations
 
+from dataclasses import replace
+
 import pytest
 import torch
 import torch.nn as nn
@@ -24,7 +26,8 @@ from tensor_engine.primitives import of
 from tensor_engine.primitives.expand import copy_map, expand_copies
 from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.primitives.mix import mix, mix_values
-from tensor_engine.primitives.sinkhorn import Sinkhorn, TARGET_COTANGENT_VARIATION
+from tensor_engine.desiderata import ConditionalVerdict
+from tensor_engine.primitives.sinkhorn import Sinkhorn, LOGIT_CROSS_RATIO_NONDEGENERACY
 from tensor_engine.torch_ops import hyper_residual, hyper_update, mix_streams, sinkhorn
 from tensor_engine.solve import derive, derive_for
 from tensor_engine.torch_model import GraphModel, Shape
@@ -119,8 +122,8 @@ def test_positive_eps_sinkhorn_states_target_cotangent_variation_only_when_neede
     exact = g.sinkhorn(logits, n, n, "exact", eps=0).producer
     regularised = g.sinkhorn(logits, n, n, "regularised", eps=1e-6).producer
     primitive = Sinkhorn()
-    assert TARGET_COTANGENT_VARIATION not in primitive.stated(exact)
-    assert TARGET_COTANGENT_VARIATION in primitive.stated(regularised)
+    assert LOGIT_CROSS_RATIO_NONDEGENERACY not in primitive.stated(exact)
+    assert LOGIT_CROSS_RATIO_NONDEGENERACY in primitive.stated(regularised)
 
 
 def test_hyper_residual_needs_a_substochastic_product_bound():
@@ -645,8 +648,12 @@ def test_mhc_derives_without_issues_and_makes_positive_eps_mixing_reads_nondegen
     t = traced_mhc()
     d = derive_for(t.graph, opt)
     reads = [read for read in d.reads if read.kind == "sinkhorn"]
-    assert reads and {d.regimes()[read] for read in reads} == {None}
-    assert all(read.attained for read in reads)
+    verdicts = [d.regimes()[read] for read in reads]
+    assert reads and all(isinstance(verdict, ConditionalVerdict) for verdict in verdicts)
+    assert all(verdict.premise == LOGIT_CROSS_RATIO_NONDEGENERACY for verdict in verdicts)
+    assert all(verdict.theorems == ("sinkhorn_cross_ratio_invariant", "sinkhorn_cross_ratio_tangent_lower")
+               for verdict in verdicts)
+    assert not any(read.attained for read in reads)
     r = parameterize(d, opt)
     n = lambda p: Mono.of(width=p)      # noqa: E731
     # the code's residual adds carry no multiplier (DeepSeek: none): the branches' out-projections take the depth
@@ -660,6 +667,21 @@ def test_mhc_derives_without_issues_and_makes_positive_eps_mixing_reads_nondegen
     assert d.params["h.0.hc_attn.alpha_res"].sigma == Mono() and d.params["h.0.hc_attn.alpha_res"].mu == Mono()
     assert d.params["h.0.hc_mlp.base_res"].mu == Mono()
     assert d.params["h.0.hc_attn.alpha_post"].mu == Mono() and d.params["h.0.hc_attn.alpha_pre"].mu == Mono()
+
+
+@pytest.mark.parametrize("mutation", ("premise", "theorems"))
+def test_sinkhorn_conditional_verdict_requires_premise_and_formal_basis(monkeypatch, mutation):
+    original = Sinkhorn.regime_reads
+
+    def mutated(self, op):
+        read, = original(self, op)
+        conditional = None if mutation == "premise" else replace(read.conditional, theorems=())
+        return (replace(read, conditional=conditional),)
+
+    monkeypatch.setattr(Sinkhorn, "regime_reads", mutated)
+    d = derive_for(traced_mhc().graph, ADAM)
+    verdicts = [verdict for read, verdict in d.regimes().items() if read.kind == "sinkhorn"]
+    assert verdicts and all(verdict == "unknown" for verdict in verdicts)
 
 
 class MLAKey(nn.Module):

@@ -4,13 +4,13 @@ Results the engine and its validation produced beyond reproducing published rule
 index of the dated entries. **The full entries are in [`findings_log.md`](findings_log.md)**, newest first and kept
 verbatim. When code, docs or todo items cite "findings <date> '<title>'", that title is listed in the index below.
 
+- [Executed Sinkhorn forward reads require cross-ratio nondegeneracy](findings_log.md#2026-10-22--executed-sinkhorn-forward-reads-require-cross-ratio-nondegeneracy)
 - [A depth supremum is not a uniform lower coefficient](findings_log.md#2026-10-22--a-depth-supremum-is-not-a-uniform-lower-coefficient)
 - [Norm epsilon is exact; frontier fill remains diagnostic](findings_log.md#2026-10-22--norm-epsilon-is-exact-frontier-fill-remains-diagnostic)
 - [Per-block UnitRMS reads the transform domain's fans](findings_log.md#2026-10-22--per-block-unitrms-reads-the-transform-domains-fans)
 - [Smooth-map VJPs explicitly reject windows requiring degree above eight](findings_log.md#2026-10-22--smooth-map-vjps-explicitly-reject-windows-requiring-degree-above-eight)
 - [QK-Clip decomposes paired contracted concatenations](findings_log.md#2026-10-22--qk-clip-decomposes-paired-contracted-concatenations)
 - [Base constants do not transfer across architectures by gauge; gates and exposure break even the one-scalar form](findings_log.md#2026-10-22--base-constants-do-not-transfer-across-architectures-by-gauge-gates-and-exposure-break-even-the-one-scalar-form)
-- [Executed Sinkhorn's logit response is projectively iteration-invariant](findings_log.md#2026-10-22--executed-sinkhorns-logit-response-is-projectively-iteration-invariant)
 - [Fading fixed-batch dropout has a typical correction at twice the noise exponent](findings_log.md#2026-10-22--fading-fixed-batch-dropout-has-a-typical-correction-at-twice-the-noise-exponent)
 - [Gaussian sign post-filter exponents follow its EMA clock](findings_log.md#2026-10-22--gaussian-sign-post-filter-exponents-follow-its-ema-clock)
 - [Same-estimator calibration leaves the Muon router contrast unresolved](findings_log.md#2026-10-22--same-estimator-calibration-leaves-the-muon-router-contrast-unresolved)
@@ -29,12 +29,6 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
-- [Positive-epsilon mHC Sinkhorn reads are conditionally nondegenerate](findings_log.md#2026-10-22--positive-epsilon-mhc-sinkhorn-reads-are-conditionally-nondegenerate)
-- [mHC target variation is an assumption, not an init-law consequence](findings_log.md#2026-10-22--mhc-target-variation-is-an-assumption-not-an-init-law-consequence)
-- [Sinkhorn is nondegenerate after row projection, but mHC attainment needs target variation](findings_log.md#2026-10-22--sinkhorn-is-nondegenerate-after-row-projection-but-mhc-attainment-needs-target-variation)
-- [Copied mHC streams produce a column-constant, not row-gauge, mixing cotangent](findings_log.md#2026-10-22--copied-mhc-streams-produce-a-column-constant-not-row-gauge-mixing-cotangent)
-- [Executed Sinkhorn retains only the row-logit gauge exactly](findings_log.md#2026-10-22--executed-sinkhorn-retains-only-the-row-logit-gauge-exactly)
-- [mHC Sinkhorn reads remain unknown after the normalization lower bound](findings_log.md#2026-10-22--mhc-sinkhorn-reads-remain-unknown-after-the-normalization-lower-bound)
 - [mHC Sinkhorn reads are unknown under the copy-deviation rules](findings_log.md#2026-10-16--mhc-sinkhorn-reads-are-unknown-under-the-copy-deviation-rules)
 - [DeepSeek V4 / V4.1 predictions under the executed-Sinkhorn copy rules](findings_log.md#2026-10-16--deepseek-v4--v41-predictions-under-the-executed-sinkhorn-copy-rules)
 - [Executed positive-epsilon Sinkhorn has bounded entries and fixed-size defect
