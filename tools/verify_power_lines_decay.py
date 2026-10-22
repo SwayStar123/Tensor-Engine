@@ -18,6 +18,13 @@ def _steps(steps):
     return int(steps)
 
 
+def _durations(durations):
+    durations = tuple(durations)
+    if not durations:
+        raise ValueError("durations must be nonempty")
+    return tuple(_steps(duration) for duration in durations)
+
+
 def _rates(parameters):
     logit_fraction, log_decay = parameters
     decay = np.exp(log_decay)
@@ -34,12 +41,24 @@ def _parameters(eta, decay):
 
 
 def _modes(modes, steps):
-    """The truncation: an explicit positive count, or the default for this duration."""
     if modes is None:
         return max(128, int(4 * np.sqrt(steps)))
     if isinstance(modes, bool) or not isinstance(modes, Integral) or modes < 1:
         raise ValueError(f"modes must be a positive integer, got {modes!r}")
     return int(modes)
+
+
+def _final_state(eta, decay, steps, hessian, target, noise_variance):
+    initial_gain = np.ones_like(hessian)
+    decay_bias = np.zeros_like(hessian)
+    variance = np.zeros_like(hessian)
+    for step in range(steps):
+        learning_rate = eta * (1 - step / steps)
+        contraction = 1 - learning_rate * (hessian + decay)
+        initial_gain *= contraction
+        decay_bias = contraction * decay_bias - learning_rate * decay * target
+        variance = contraction**2 * variance + learning_rate**2 * noise_variance
+    return initial_gain, decay_bias, variance
 
 
 def final_loss(parameters, steps, target_power, *, finite_target=False,
@@ -57,15 +76,9 @@ def final_loss(parameters, steps, target_power, *, finite_target=False,
         target_sq[0] = 2 / hessian[0]
     target = np.sqrt(target_sq)
     noise_variance = index ** -noise_power
-    initial_gain = np.ones(modes)
-    decay_bias = np.zeros(modes)
-    variance = np.zeros(modes)
-    for step in range(steps):
-        learning_rate = eta * (1 - step / steps)
-        contraction = 1 - learning_rate * (hessian + decay)
-        initial_gain *= contraction
-        decay_bias = contraction * decay_bias - learning_rate * decay * target
-        variance = contraction**2 * variance + learning_rate**2 * noise_variance
+    initial_gain, decay_bias, variance = _final_state(
+        eta, decay, steps, hessian, target, noise_variance
+    )
     error_sq = initial_gain**2 * initial_error_sq + decay_bias**2 + variance
     return 0.5 * np.sum(hessian * error_sq)
 
@@ -145,7 +158,7 @@ def stable_optimum(steps, target_power, *, finite_target=False,
 
 
 def joint_exposures(target_power, *, durations=(256, 512, 1024, 2048), **kwargs):
-    durations = tuple(_steps(duration) for duration in durations)
+    durations = _durations(durations)
     optima = [stable_optimum(duration, target_power, **kwargs) for duration in durations]
     return np.asarray(durations), np.array([optimum.exposure for optimum in optima]), optima
 
@@ -175,7 +188,7 @@ def fixed_eta_horizons(*, durations=(2048, 4096, 8192, 16384), eta=1.0,
     """Optimize decay at fixed eta, with boundary and truncation diagnostics."""
     horizons = []
     truncation_errors = []
-    durations = tuple(_steps(duration) for duration in durations)
+    durations = _durations(durations)
     for duration in durations:
         count = _modes(modes, duration)
         optimum = _optimize_fixed_eta(duration, eta, count)

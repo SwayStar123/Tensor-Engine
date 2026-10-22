@@ -66,6 +66,13 @@ def test_invalid_truncation_and_starts_are_rejected():
         verify_power_lines_decay.stable_optimum(64, 4, starts=())
 
 
+def test_empty_duration_sequences_are_rejected():
+    with pytest.raises(ValueError, match="durations must be nonempty"):
+        joint_exposures(4, durations=())
+    with pytest.raises(ValueError, match="durations must be nonempty"):
+        fixed_eta_horizons(durations=())
+
+
 @pytest.mark.parametrize("steps", [0, -2, 1.5, True])
 def test_invalid_durations_are_rejected(steps):
     with pytest.raises(ValueError, match="steps must be a positive integer"):
@@ -93,6 +100,15 @@ def test_final_loss_matches_one_mode_closed_form(steps):
         variance = second_contraction**2 * variance + second_rate**2
     expected = 0.5 * (2 * gain**2 + bias**2 + variance)
 
+    actual_gain, actual_bias, actual_variance = verify_power_lines_decay._final_state(
+        eta,
+        decay,
+        steps,
+        np.array([1.0]),
+        np.array([target]),
+        np.array([1.0]),
+    )
+
     actual = verify_power_lines_decay.final_loss(
         verify_power_lines_decay._parameters(eta, decay),
         steps,
@@ -104,4 +120,7 @@ def test_final_loss_matches_one_mode_closed_form(steps):
         modes=1,
     )
 
+    assert actual_gain[0] == pytest.approx(gain)
+    assert actual_bias[0] == pytest.approx(bias)
+    assert actual_variance[0] == pytest.approx(variance)
     assert actual == pytest.approx(expected)
