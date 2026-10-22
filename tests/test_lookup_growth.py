@@ -61,7 +61,7 @@ def test_lookup_only_geometry_reads_one_column():
     for grows in (True, False):
         geo = param_geometry(lookup_mlp(vocab_grows=grows, positions=True))
         for name in ("embed", "pos_embed"):
-            assert geo[name].lookup_only and geo[name].read_fan_in == ONE and fixed_fan_in(geo[name])
+            assert geo[name].lookup_only and geo[name].read_fan_in == ONE and fixed_fan_in(None, geo[name])
             assert geo[name].fan_in == (n if grows or name == "pos_embed" else ONE)
         graph = lookup_mlp(vocab_grows=grows)
         assert HYPERP.manifold_for(graph.params["embed"], param_geometry(graph)["embed"]) is None
