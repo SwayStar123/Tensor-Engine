@@ -91,6 +91,7 @@ INTENTIONAL_RULE_GAPS = {
 
 # Audited dispositions keyed by assumption name; tests require complete coverage.
 ASSUMPTION_DISPOSITIONS = {
+    "aligned head change": "conditional modelling assumption — the trained head-specific score change depends on the O(1) learning-rate constants",
     "centred fixed-memory response law": "conditional transfer regime — the degree-q fixed-memory response and matching laws are stated, not proved",
     "centred response with nonzero susceptibility": "conditional transfer regime — the transform's stationary response must react linearly to a weak force",
     "hybrid two-moment limit": "conditional transfer regime — hybrid memory requires a joint limit of the fixed first-moment filter and the B/D second-moment clock",

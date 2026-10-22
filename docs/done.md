@@ -239,8 +239,8 @@
 - **P0.10.1 (2026-10-12).** Coefficient-certificate diagnostics distinguish LayerNorm from L2 normalisation.
 
 - **Desiderata conflict at attention (2026-10-12).** Nondegeneracy is asked of the trained scale, not init. Under the
-  aligned-change assumption the symbolic exponent is zero; SGD and Muon support it, while Adam remains open in
-  `todo.md` (findings 2026-10-12).
+  aligned-change assumption the symbolic exponent is zero. Finite-step classification remains open because it depends
+  on the O(1) base learning-rate constant.
 
 - **P0.7.6.5 first-step diagnostics (2026-10-12).** Restricted visibility, sink attention, concat and pool now state
   their missing laws and position-count gaps explicitly.
@@ -825,3 +825,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **P0.8.1 partial (2026-10-09): rule-model coverage batch.** Modelled depth_push, depth_read and mix, with differential and mutation tests; fixed depth-read's per-use rank resolution.
 
 - **Finite-horizon trained Adam bounds** (2026-10-15): trained-stack matrix and gain paths and trained-attention entry bounds use the finite-horizon Cauchy–Schwarz maximum for `0 ≤ β₁ < 1` and `0 < β₂ < 1`.
+
+- **P0.9 growing-head collapse (2026-10-22).** With fixed head count, `attend` reports a vanishing head-specific score
+  part in the diagnostic channel as head dimension grows; this unenforced read is conditional on the stated
+  aligned-change regime.
