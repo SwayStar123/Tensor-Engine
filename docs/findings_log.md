@@ -3,6 +3,13 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-22 — Half-depth normalised attention is genuinely linearised
+
+At branch scale L^-1/2, the exact LP gives Q/K-gain product L^-1/2; its upstream-first order leaves Q at 1 and assigns
+L^-1/2 to K. Forcing unit gains keeps scores Theta(1) but makes their own change L^-1/2, and the checked infeasibility
+witness shows stability and all stated desiderata cannot hold together. The same checked tradeoff occurs in pre-norm
+and gain-free graphs; `experiments/half_depth_scores.py` measures the two parameterisations on the shipped path.
+
 ## 2026-10-16 — mHC Sinkhorn reads are unknown under the copy-deviation rules
 
 With the mixing contracting the streams' deviation, the mixing-logit gate and bias carry no depth exponent, so the

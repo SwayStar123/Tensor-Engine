@@ -57,7 +57,9 @@ def test_at_branch_multiplier_one_over_L_tied_and_untied_agree_and_at_one_over_s
     tied1 = derive_for(M.deep_transformer(branch_scale=Mono.of(depth=-1), tied_depth=True), ADAM, init_independent_of=("depth",))
     untied1 = derive_for(M.deep_transformer(branch_scale=Mono.of(depth=-1)), ADAM, init_independent_of=("depth",))
     assert {n: (r.sigma, r.mu) for n, r in tied1.params.items()} == {n: (r.sigma, r.mu) for n, r in untied1.params.items()}
-    assert derive_for(M.deep_transformer(branch_scale=HALF), ADAM, init_independent_of=("depth",)).issues == []
+    half = derive_for(M.deep_transformer(branch_scale=HALF), ADAM, init_independent_of=("depth",))
+    assert half.issues == ["unmet stated desiderata on depth=1: the stated desiderata conflict with stability "
+                           "(no stable parameterization exists: HiGHS Infeasible; stability and desiderata constraints are infeasible)"]
     with pytest.raises(DerivationError, match="no stable parameterization"):
         derive_for(M.deep_transformer(branch_scale=HALF, tied_depth=True), ADAM, init_independent_of=("depth",))
 

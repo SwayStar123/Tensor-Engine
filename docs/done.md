@@ -1,4 +1,9 @@
 # Done
+- **P0.1 normalised-stream half-depth scores (2026-10-22).** The L^-1/2 score is a real linearised-softmax tradeoff,
+  not a gain gauge: unit q/k gains are stable but leave the attention path lazy. Failed desideratum solves now retain
+  and report their stability conflict even without a degenerate read; behaviour goldens should gain that issue wherever
+  a pure conflict was previously reported as clean.
+
 - **P0.5 mHC executed Sinkhorn bounds (2026-10-15, PR #22).** The engine carries simultaneous-axis Sinkhorn copy
   symmetry, derives and exports its inverse-composed-depth epsilon, and uses either that exponent or the
   width-constant positive-epsilon exponent in fixed-size copy propagation while rejecting conflicting consumers. Lean
