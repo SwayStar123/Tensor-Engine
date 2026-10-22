@@ -3,6 +3,15 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-22 — Fixed tables preserve use covariance
+
+For a recorded table $t$ and an exchangeable-coordinate input $x$, the shipped rules now use the exact finite sums
+$E[(tx)^2]=E[t^2]E[x^2]$, $E|tx|=E|t|E|x|$, and the covariance action
+$C_{tx}=\operatorname{diag}(t)C_x\operatorname{diag}(t)$. The same diagonal action is used backward, so first-step
+coefficients retain the table's position correlation instead of rejecting the graph. Division uses the reciprocal
+table. Products of branches carrying coordinate permutations of one Gaussian source use Wick's identity and the exact
+coordinate coincidences; correlations outside that stated law remain unverified.
+
 ## 2026-10-16 — mHC Sinkhorn reads are unknown under the copy-deviation rules
 
 With the mixing contracting the streams' deviation, the mixing-logit gate and bias carry no depth exponent, so the

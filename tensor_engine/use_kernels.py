@@ -42,9 +42,9 @@ class Uses:
     one-hot index have correlation 1, two that do not, 0, so the mean P (the chance of the same index) has variance P - P^2.
     The coherence of a step reads the second moment of the correlations, not only their mean."""
     within: np.ndarray
-    across: float
+    across: float | np.ndarray
     spread_within: np.ndarray | None = None
-    spread_across: float = 0.0
+    spread_across: float | np.ndarray = 0.0
 
     @property
     def seq(self) -> int:
@@ -72,8 +72,8 @@ class Block:
 
     @classmethod
     def of(cls, u: Uses, batch: int) -> "Block":
-        one = np.ones((u.seq, u.seq))
-        return cls(u.within - u.across * one, u.across * one, batch)
+        across = across_matrix(u)
+        return cls(u.within - across, across, batch)
 
     def __matmul__(self, other: "Block") -> "Block":
         return Block(self.e @ other.e, self.e @ other.f + self.f @ other.e + self.batch * self.f @ other.f, self.batch)
@@ -88,11 +88,12 @@ def _spread_terms(s: Uses, m: Uses, g: Uses, batch: int) -> tuple[float, float]:
     Sum_{a != b} Var(S_ab) (1 + M_ab G_ab)."""
     if s.spread_within is None:
         return 0.0, 0.0
-    t = s.seq
-    pairs = batch * (batch - 1) * t * t
-    yy = (batch * float((s.spread_within * (1.0 + m.within ** 2)).sum()) + pairs * s.spread_across * (1.0 + m.across ** 2))
+    between = across_matrix(s, spread=True)
+    ma, ga = across_matrix(m), across_matrix(g)
+    yy = (batch * float((s.spread_within * (1.0 + m.within ** 2)).sum())
+          + batch * (batch - 1) * float((between * (1.0 + ma ** 2)).sum()))
     ysy = (batch * float((s.spread_within * (1.0 + m.within * g.within)).sum())
-           + pairs * s.spread_across * (1.0 + m.across * g.across))
+           + batch * (batch - 1) * float((between * (1.0 + ma * ga)).sum()))
     return yy, ysy
 
 
@@ -128,7 +129,8 @@ def finite_width(s: Uses, n: float) -> Uses:
     spread = off * (1.0 + s.within ** 2) / n
     if s.spread_within is not None:
         spread = spread + s.spread_within
-    return Uses(s.within, s.across, spread, (1.0 + s.across ** 2) / n + s.spread_across)
+    across = across_matrix(s)
+    return Uses(s.within, s.across, spread, (1.0 + across ** 2) / n + across_matrix(s, spread=True))
 
 
 def coherence(s: Uses, g: Uses, batch: int, mixing: Uses | None = None, inputs: float | None = None,
@@ -193,9 +195,25 @@ def draw(u: Uses, batch: int, rows: int, rng: np.random.Generator, spectrum: np.
     rows' variances, the eigenvalues of the feature covariance in its own basis (None: independent unit-variance rows).
     Correlated draws materialize all K uses: O(rows * K) memory, with no large-K independence fallback."""
     t = u.seq
+    if np.ndim(u.across):
+        covariance = dense(u, batch)
+        w, v = np.linalg.eigh((covariance + covariance.T) / 2)
+        out = rng.standard_normal((rows, batch * t)) @ (v * np.sqrt(np.clip(w, 0.0, None))).T
+        return out if spectrum is None else np.sqrt(spectrum)[:, None] * out
     inner = u.within - u.across * np.ones((t, t))
     w, v = np.linalg.eigh((inner + inner.T) / 2)
     colour = v * np.sqrt(np.clip(w, 0.0, None))
     shared = rng.standard_normal((rows, 1)) * np.sqrt(max(u.across, 0.0))
     out = np.concatenate([shared + rng.standard_normal((rows, t)) @ colour.T for _ in range(batch)], axis=1)
     return out if spectrum is None else np.sqrt(spectrum)[:, None] * out
+
+
+def across_matrix(u: Uses, spread: bool = False) -> np.ndarray:
+    """Return the between-sequence kernel as a position-by-position matrix."""
+    value = u.spread_across if spread else u.across
+    return np.broadcast_to(np.asarray(value, dtype=float), (u.seq, u.seq))
+
+
+def across_mean(u: Uses, spread: bool = False) -> float:
+    """Mean of the between-sequence kernel over both positions."""
+    return float(np.mean(across_matrix(u, spread)))

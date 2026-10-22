@@ -164,7 +164,18 @@ class Reshape(Primitive):
             raise NotImplementedError(
                 f"{op.output.name}: non-bijective selection requires first-step gradient statistics")
         from ..step_constants import StepRule
-        return StepRule(lambda g: (g,), abs_mean=xs[0].abs, kurt=xs[0].kurt, inherit=True)     # a regrouping keeps every entry
+        lineage = xs[0].lineage
+        if lineage is not None and "order" in op.attrs:
+            order = op.attrs["order"]
+            if tuple(order[:2]) != (0, 1):
+                raise NotImplementedError(f"{op.output.name}: first-step position/batch permutation is not represented")
+            shape = tuple(sc.ctx.size(d) for d in op.inputs[0].dims)
+            feature_order = tuple(axis - 2 for axis in order[2:])
+            coordinates = lineage[1].reshape((sc.seq_len, *shape))
+            coordinates = coordinates.transpose((0, *(axis + 1 for axis in feature_order))).reshape(sc.seq_len, -1)
+            lineage = (lineage[0], coordinates)
+        return StepRule(lambda g: (g,), abs_mean=xs[0].abs, kurt=xs[0].kurt, inherit=True,
+                        lineage=lineage)     # a regrouping keeps every entry
 
     def limit(self, op, model, xs, layer, name):
         if "physical_shape" in op.attrs:
