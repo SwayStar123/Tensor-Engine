@@ -63,13 +63,14 @@ def _reads(d) -> list[tuple[str, str]]:
 
 def test_reads_are_found_from_the_rules_not_from_names():
     """An input an op's rule reads against an O(1) scale of its own (`rules._regime`): the pre-activation of a bounded
-    activation (not a relu's) and the scores of a softmax, which saturate above it, and a norm's input, scale-free
-    above its eps."""
+    activation (not a relu's), the scores of a softmax, which saturate above it, a norm's input, scale-free above its
+    eps. The attention graphs here grow their head count, so the fixed-head score distinction does not apply."""
     assert _reads(derive_for(mlp(act="relu"), ADAM)) == []
     assert _reads(derive_for(mlp(act="tanh"), ADAM)) == [("act", "b_in"), ("act", "b_h1")]
     d = derive_for(attention_block("scaled"), ADAM)
     assert [(r.kind, r.op, r.tensor, r.saturates) for r in d.reads] == [
-        ("norm", "ln", "embed", False), ("softmax", "probs", "scores", True), ("norm", "ln_f", "res", False)]
+        ("norm", "ln", "embed", False), ("softmax", "probs", "scores", True),
+        ("norm", "ln_f", "res", False)]
 
 
 def test_nondegeneracy_removes_the_gauge_a_bounded_activation_breaks():

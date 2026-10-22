@@ -3,6 +3,22 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-22 — Step-4 trained-logit slope depends on the base learning rate
+
+On the shipped SGD path at step 4 over head dimensions 8--128, the descriptive three-seed mean fitted slopes are
+-0.392, -0.189 and +1.097 at base learning rates 0.05, 0.5 and 5.0. These measurements are uncalibrated. Theory does
+not fix this O(1) constant, so structure alone does not determine the finite-step aligned regime. Selecting justified
+constants, calibration through `finite_trace`, optimizer classification and later-step onset remain open.
+
+## 2026-10-22 — Growing head dimension collapses the attend score distinction
+
+For muP's `1 / head_dim` score scale, when head dimension grows while head count is fixed, the head-specific
+initialization part is `head_dim^-1/2` relative to the Theta(1) aligned trained part. `attend` now reports that vanishing
+distinction as an unenforced nondegeneracy read. This is the engine's conditional aligned-change prediction, not an
+empirical optimizer classification. Uncalibrated learning-rate-dependent SGD measurements are recorded above. Only
+its SGD specialization corresponds to Bordelon et al.
+Result 1, which treats transformer SGD (`docs/papers/multihead_limits.md` [N:289-305, N:1708-1765]).
+
 ## 2026-10-16 — mHC Sinkhorn reads are unknown under the copy-deviation rules
 
 With the mixing contracting the streams' deviation, the mixing-logit gate and bias carry no depth exponent, so the
