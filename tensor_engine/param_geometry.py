@@ -25,6 +25,22 @@ from .graph import Graph
 LOOKUP_ENCODINGS = ("one_hot", "position_index")     # inputs a matrix reads by column lookup (`Graph.input`)
 
 
+@dataclass(frozen=True)
+class RowNormBall:
+    """Project selected parameter rows onto an ℓp ball before their forward read."""
+    base_radius: float
+    radius: Mono = ONE
+    norm_type: float = 2.0
+
+@dataclass(frozen=True)
+class RowProjection:
+    """The input and stored-parameter axis selecting rows for one parameter use."""
+    constraint: RowNormBall
+    input_index: int
+    parameter_axis: int
+    encoding: str
+
+
 def is_lookup_input(t) -> bool:
     """Whether tensor ``t`` is a one-hot / position-index graph input: a linear map of it reads one column
     (`claims.LINEAR_LOOKUP`). Torch-free; `torch_ops.ENCODINGS` flags the same encodings for the executor."""

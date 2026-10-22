@@ -1478,6 +1478,23 @@ class _Builder:
             op.attrs["parameter_map"] = value.parameter_map
         return tensor
 
+    def row_norm_ball(self, tensor: Tensor, radii: tuple[float, ...], norm_type: float) -> None:
+        """Attach a general selected-row norm-ball projection to a parameter use."""
+        from .param_geometry import RowNormBall, RowProjection
+        op = tensor.producer
+        if all(radius == radii[0] for radius in radii):
+            scale = ONE
+        elif any(not math.isfinite(radius) or radius == 0 for radius in radii):
+            raise FrontendError(f"{op.output.name}: non-finite or zero max_norm cannot vary with a scaling axis")
+        else:
+            scale = self.factor(*radii)
+        constraint = RowNormBall(radii[0], scale, norm_type)
+        if not op.inputs or op.inputs[0].encoding not in ("one_hot", "position_index"):
+            raise FrontendError(f"{op.output.name}: row projection selector must be an encoded index input")
+        op.attrs["row_projection"] = RowProjection(
+            constraint, input_index=0, parameter_axis=len(op.param.shape) - 1,
+            encoding=op.inputs[0].encoding)
+
     def preserve_scalar_storage(self, op: Op, name: str) -> None:
         """Keep the concrete rank of a semantically scalar parameter in executable graphs."""
         shapes = {tuple(parameters[name].shape) for parameters in self.params}
@@ -1728,10 +1745,9 @@ class _Builder:
         s1 = self.shapes(n)[0]
         if isinstance(mod, nn.Embedding):
             builds = [m[n.target] for m in self.modules]
-            if any(b.max_norm is not None for b in builds):
-                raise FrontendError(f"{path}: nn.Embedding max_norm requires a general row-wise weight-manifold "
-                                    "projection rule with forward-time parameter mutation")
-            if len({(b.padding_idx, b.scale_grad_by_freq, b.sparse) for b in builds}) != 1:
+            if any(b.max_norm is None for b in builds) != all(b.max_norm is None for b in builds):
+                raise FrontendError(f"{path}: nn.Embedding max_norm presence varies with a scaling axis")
+            if len({(b.padding_idx, b.norm_type, b.scale_grad_by_freq, b.sparse) for b in builds}) != 1:
                 raise FrontendError(f"{path}: nn.Embedding options must not vary with a scaling axis")
             if mod.sparse and mod.scale_grad_by_freq:
                 raise FrontendError(f"{path}: nn.Embedding scale_grad_by_freq is not supported with sparse gradients")
@@ -1740,6 +1756,8 @@ class _Builder:
             self.traced.integer_inputs[ids.name] = n.args[0].name
             out = self.dim(*self.sizes(n, -1))
             y = self.param_linear(ids, out, f"{path}.weight", mod.weight, n.name, transpose_storage=True)
+            if mod.max_norm is not None:
+                self.row_norm_ball(y, tuple(float(b.max_norm) for b in builds), float(mod.norm_type))
             embedding = {}
             if mod.padding_idx is not None:
                 embedding["padding_idx"] = mod.padding_idx
@@ -2296,12 +2314,10 @@ class _Builder:
                 self.literal(n1, 2, "padding_idx"), self.literal(n1, 3, "max_norm"),
                 self.literal(n1, 4, "norm_type", 2.0), self.literal(n1, 5, "scale_grad_by_freq", False),
                 self.literal(n1, 6, "sparse", False))
-            if any(value is not None for value in max_norm):
-                raise FrontendError(f"{n1.name}: F.embedding max_norm requires a general row-wise weight-manifold "
-                                    "projection rule with forward-time parameter mutation")
-            if len(set(norm_type)) != 1 or norm_type[0] != 2.0:
-                raise FrontendError(f"{n1.name}: F.embedding norm_type is only meaningful with unsupported max_norm")
-            if len(set(padding_idx)) != 1 or len(set(scale_by_freq)) != 1 or len(set(sparse)) != 1:
+            if any(value is None for value in max_norm) != all(value is None for value in max_norm):
+                raise FrontendError(f"{n1.name}: F.embedding max_norm presence varies with a scaling axis")
+            if (len(set(norm_type)) != 1 or len(set(padding_idx)) != 1
+                    or len(set(scale_by_freq)) != 1 or len(set(sparse)) != 1):
                 raise FrontendError(f"{n1.name}: F.embedding options must not vary with a scaling axis")
             if sparse[0] and scale_by_freq[0]:
                 raise FrontendError(f"{n1.name}: F.embedding scale_grad_by_freq is not supported with sparse gradients")
@@ -2312,6 +2328,8 @@ class _Builder:
             y = self.param_linear(encoded, out, weight.param, self.params[0][weight.param], n1.name,
                                   transpose_storage=True)
             self.parameter_use(y, weight)
+            if max_norm[0] is not None:
+                self.row_norm_ball(y, tuple(float(value) for value in max_norm), float(norm_type[0]))
             embedding = {}
             if padding_idx[0] is not None:
                 embedding["padding_idx"] = padding_idx[0]

@@ -324,6 +324,12 @@ class Encoding:
     # sequence length): a token id repeats with chance 1/size, a position index at the same position of two sequences
     identical_across: Callable[[int, int], float] = lambda size, seq_len: 0.0
 
+    def indices(self, value: torch.Tensor) -> torch.Tensor:
+        """Decode a selecting encoding to its integer coordinates."""
+        if not self.selects:
+            raise ValueError("encoding does not select parameter coordinates")
+        return value.argmax(dim=-1)
+
 
 def _position_ids(tokens: torch.Tensor, size: int) -> torch.Tensor:
     ids = torch.arange(tokens.shape[1], device=tokens.device).expand_as(tokens)

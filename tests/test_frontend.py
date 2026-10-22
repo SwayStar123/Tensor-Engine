@@ -3372,23 +3372,93 @@ def test_semantically_unequal_repeated_blocks_are_rejected_without_check():
               axes={"width": (4, 8), "depth": (1, 2)}, check=False)
 
 
-def test_functional_embedding_rejects_max_norm_without_projection_rule():
+@pytest.mark.parametrize("norm_type", [0.5, 1.5, 2.0, float("inf")])
+def test_functional_embedding_max_norm_traces_and_checks(norm_type):
     class Lookup(nn.Module):
         def __init__(self, width):
             super().__init__()
             self.weight = nn.Parameter(torch.randn(7, width))
 
         def forward(self, tokens):
-            return F.embedding(tokens, self.weight, max_norm=1.0)
+            return F.embedding(tokens, self.weight, max_norm=1.0, norm_type=norm_type)
 
-    with pytest.raises(FrontendError, match="max_norm requires a general row-wise weight-manifold projection rule"):
-        trace(Lookup, lambda _m: (torch.tensor([[1, 2]]),), (4, 8), {"tokens": "BT"})
+    traced = trace(Lookup, lambda _m: (torch.tensor([[1, 2, 2]]),), (4, 8), {"tokens": "BT"})
+    constraint = next(op for op in traced.graph.ops if op.param is not None).attrs["row_projection"].constraint
+    assert constraint.norm_type == norm_type
+    assert constraint.radius == Mono()
+    assert constraint.base_radius == 1.0
 
 
-def test_module_embedding_rejects_max_norm_without_projection_rule():
-    with pytest.raises(FrontendError, match="max_norm requires a general row-wise weight-manifold projection rule"):
-        trace(lambda width: nn.Embedding(7, width, max_norm=1.0),
-              lambda _m: (torch.tensor([[1, 2]]),), (4, 8), {"input_1": "BT"}, check=False)
+def test_module_embedding_max_norm_traces_and_checks_when_projection_does_not_bind():
+    def build(width):
+        module = nn.Embedding(7, width, max_norm=10.0)
+        with torch.no_grad():
+            module.weight.fill_(0.01)
+        return module
+
+    traced = trace(build, lambda _m: (torch.tensor([[1, 2]]),), (4, 8), {"input_1": "BT"})
+    constraint = next(op for op in traced.graph.ops if op.param is not None).attrs["row_projection"].constraint
+    assert constraint.radius == Mono()
+    assert constraint.base_radius == 10.0
+
+
+@pytest.mark.parametrize(("max_norm", "norm_type"), [(0.0, 2.0), (0.5, 0.5), (float("inf"), 2.0)])
+def test_embedding_max_norm_standalone_graph_matches_mutation_output_and_gradient(max_norm, norm_type):
+    class Lookup(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.weight = nn.Parameter(torch.empty(3, width))
+
+        def forward(self, tokens):
+            return F.embedding(tokens, self.weight, max_norm=max_norm, norm_type=norm_type)
+
+    traced = trace(Lookup, lambda _m: (torch.tensor([[0, 0, 1]]),), (2, 4), {"tokens": "BT"}, check=False)
+    reference = Lookup(2).double()
+    initial = torch.tensor([[3.0, 4.0], [1.0, 2.0], [9.0, 12.0]], dtype=torch.float64)
+    with torch.no_grad():
+        reference.weight.copy_(initial)
+    engine, _ = _build_check_graph(traced, reference)
+    tokens = torch.tensor([[0, 0, 1]])
+
+    expected = reference(tokens)
+    actual = engine(tokens)[0][0]
+    expected.sum().backward()
+    actual.sum().backward()
+    engine_weight = engine.params["weight__0"].t()
+
+    torch.testing.assert_close(actual, expected)
+    torch.testing.assert_close(engine_weight, reference.weight)
+    torch.testing.assert_close(engine.params["weight__0"].grad.t(), reference.weight.grad)
+    assert torch.equal(reference.weight[2], initial[2])
+    assert torch.equal(engine_weight[2], initial[2])
+
+
+def test_tied_embedding_executes_distinct_row_projections_in_order():
+    class Lookup(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.weight = nn.Parameter(torch.empty(3, width))
+
+        def forward(self, tokens):
+            first = F.embedding(tokens, self.weight, max_norm=2.0, norm_type=2.0)
+            second = F.embedding(tokens, self.weight, max_norm=0.5, norm_type=1.0)
+            final = F.embedding(tokens, self.weight)
+            return first, second, final
+
+    traced = trace(Lookup, lambda _m: (torch.tensor([[0, 1]]),), (2, 4), {"tokens": "BT"}, check=False)
+    reference = Lookup(2).double()
+    with torch.no_grad():
+        reference.weight.copy_(torch.tensor([[3.0, 4.0], [1.0, 2.0], [9.0, 12.0]]))
+    engine, _ = _build_check_graph(traced, reference)
+    tokens = torch.tensor([[0, 1]])
+
+    expected = reference(tokens)
+    actual, _ = engine(tokens, record=True)
+
+    for got, want in zip(actual, expected):
+        torch.testing.assert_close(got, want)
+    torch.testing.assert_close(engine.params["weight__0"].t(), reference.weight)
+    assert not torch.equal(expected[0], expected[1])
 
 
 @pytest.mark.parametrize("functional", [False, True])

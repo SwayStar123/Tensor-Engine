@@ -342,7 +342,40 @@ class GraphModel(torch.nn.Module):
         xs = [values[t] for t in op.inputs]
         w = None
         if op.param is not None:
-            w = self.params[self._key(op, layer)] * self.use_multiplier(op)
+            leaf = self.params[self._key(op, layer)]
+            projection = op.attrs.get("row_projection")
+            if projection is not None:
+                from .param_geometry import RowProjection
+                if not isinstance(projection, RowProjection):
+                    raise ValueError(f"{op.output.name}: invalid row projection {projection!r}")
+                if op.param.group_dims:
+                    raise ValueError(f"{op.output.name}: parameter {op.param.name!r} row projection requires "
+                                     "group coordinates for grouped storage")
+                if not 0 <= projection.input_index < len(xs):
+                    raise ValueError(f"{op.output.name}: parameter {op.param.name!r} row projection input "
+                                     f"{projection.input_index} is out of range")
+                multiplier = self.use_multiplier(op)
+                if multiplier == 0:
+                    raise ValueError(f"{op.output.name}: cannot project through a zero weight multiplier")
+                selector = xs[projection.input_index]
+                if projection.encoding not in ops.ENCODINGS:
+                    raise ValueError(f"{op.output.name}: row projection encoding {projection.encoding!r} does not select")
+                try:
+                    indices = ops.ENCODINGS[projection.encoding].indices(selector).reshape(-1)
+                except ValueError as error:
+                    raise ValueError(f"{op.output.name}: parameter {op.param.name!r}: {error}") from error
+                constraint = projection.constraint
+                radius = constraint.base_radius * constraint.radius.value(self.shape.ratios) / abs(multiplier)
+                axis = projection.parameter_axis % leaf.dim()
+                if selector.shape[-1] != leaf.shape[axis]:
+                    raise ValueError(f"{op.output.name}: parameter {op.param.name!r} selector extent "
+                                     f"{selector.shape[-1]} does not match projected axis {leaf.shape[axis]}")
+                with torch.no_grad():
+                    rows = leaf.movedim(axis, 0).contiguous()
+                    matrix = rows.reshape(rows.shape[0], -1)
+                    torch.embedding_renorm_(matrix, indices, radius, constraint.norm_type)
+                    leaf.copy_(rows.movedim(0, axis))
+            w = leaf * self.use_multiplier(op)
             if op.attrs.get("parameter_detached"):
                 w = w.detach()
             if "parameter_map" in op.attrs:
