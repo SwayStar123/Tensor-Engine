@@ -13,7 +13,7 @@ import re
 import pytest
 import torch
 
-from tensor_engine import ADAM, MUON, SGD, derive_for, parameterize
+from tensor_engine import ADAM, MUON, SGD, DerivationError, derive_for, parameterize
 
 from .tp_checks import limit_vs_finite
 from tensor_engine.model_zoo.models import dropout_mlp
@@ -331,6 +331,11 @@ def test_gradients_match_finite_width(case):
         tokens, targets, inputs = data(positions=6, dense=8)
         graph, extra = conformance_graph(), {"inputs": inputs}
         base = {"in": 16, "d": 16, "heads": 2, "dk": 8, "dv": 8, "hv": 16, "out": 8}
+    if case == "moe":
+        with pytest.raises(DerivationError, match="W_router.*routed sign coherence"):
+            limit_vs_finite(graph, ADAM, base, tokens, targets, 1, ratios=(16,), virtual=8, limit_seeds=3,
+                            finite_seeds=4, gradients=True, **extra)
+        return
     cmp = limit_vs_finite(graph, ADAM, base, tokens, targets, 1, ratios=(16,), virtual=8, limit_seeds=3, finite_seeds=4,
                           gradients=True, **extra)
     errors = [(k[1][0], round(e, 3), round(t + 0.1, 3)) for k, e, t in cmp.errors(16)
@@ -370,6 +375,10 @@ def test_moe_limit(optimizer):
     from tensor_engine.primitives.route import moe_block
     tokens, targets, _ = data(positions=8)
     base = {"vocab": 16, "d_model": 16, "ff": 16, "experts": 4, "topk": 2, "shared_ff": 16}
+    if optimizer is ADAM:
+        with pytest.raises(DerivationError, match="W_router.*routed sign coherence"):
+            limit_vs_finite(moe_block("sqrt_softplus", shared_act="softplus"), optimizer, base, tokens, targets, 2)
+        return
     cmp = limit_vs_finite(moe_block("sqrt_softplus", shared_act="softplus"), optimizer, base, tokens, targets, 2)
     # the routed sum picks k of N members per position: its sampling error is that of a few independent positions
     assert_matches(cmp, 32, names={"scores", "gate", "glu", "W_down", "routed", "moe", "res"}, at_least=8, slack=0.08)
