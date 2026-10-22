@@ -1,4 +1,6 @@
 # Done
+- **P0.4 fixed-rank LoRA onset, partial (2026-10-22).** Lean proves the exact zero-B gradient identity and the two hand-derived width-exponent identities; CPU tests tie the single-block structural onset and SGD/Adam transient rows to the shipped engine. Finite-width moments, distributional limits, optimizer execution, stack dataflow, and the propagation-share approximation remain open.
+
 - **P0.5 mHC executed Sinkhorn bounds (2026-10-15, PR #22).** The engine carries simultaneous-axis Sinkhorn copy
   symmetry, derives and exports its inverse-composed-depth epsilon, and uses either that exponent or the
   width-constant positive-epsilon exponent in fixed-size copy propagation while rejecting conflicting consumers. Lean
