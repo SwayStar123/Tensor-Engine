@@ -15,9 +15,6 @@ def OptScale (A : Finset String) (r : String → ℝ) (q : ℝ → ℝ) : Option
   | some e => Upper A r q e
   | none => ∀ N : ℝ, 1 ≤ N → q N = 0
 
-theorem upperSum_nil_of_zero {q : ℝ → ℝ} (h : ∀ N : ℝ, 1 ≤ N → q N ≤ 0) : UpperSum A r q [] :=
-  ⟨0, fun N hN => by simpa using h N hN⟩
-
 theorem lookupE_mem {inputs : List (String × Option Exp)} {n : String} {v : Exp}
     (h : lookupE (inputs.filterMap fun (n, v) => v.map fun x => (n, x)) n = some v) : (n, some v) ∈ inputs := by
   unfold lookupE at h

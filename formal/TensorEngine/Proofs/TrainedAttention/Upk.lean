@@ -15,10 +15,6 @@ open Exp TensorEngine.Rules
 
 variable {A : Finset String} {r : String → ℝ}
 
-theorem upper_of_val {q : ℝ → ℝ} {e e' : Exp} (h : Upper A r q e) (hv : val A r e = val A r e') : Upper A r q e' := by
-  obtain ⟨C, hC⟩ := h
-  exact ⟨C, fun N hN => by rw [← hv]; exact hC N hN⟩
-
 theorem upper_of_le {q q' : ℝ → ℝ} {e : Exp} (h : Upper A r q' e) (hle : ∀ N : ℝ, 1 ≤ N → q N ≤ q' N) :
     Upper A r q e := by
   obtain ⟨C, hC⟩ := h
@@ -70,14 +66,6 @@ theorem size_le {n : ℝ → ℕ} {e : Exp} (h : SizeTheta A r n e) : ∃ c, 0 <
 theorem size_ge {n : ℝ → ℕ} {e : Exp} (h : SizeTheta A r n e) : ∃ c, 0 < c ∧ ∀ N : ℝ, 1 ≤ N → c * N ^ val A r e ≤ (n N : ℝ) :=
   let ⟨c1, _, hc1, _, h⟩ := h
   ⟨c1, hc1, fun N hN => (h N hN).1⟩
-
-/-- The count N^(val e) as a quantity of scale e/2. -/
-theorem upper_rpow (e : Exp) : Upper A r (fun N => N ^ val A r e) (e.smul (1 / 2)) :=
-  ⟨1, fun N hN => by simp only [val_smul]; push_cast; ring_nf; exact le_refl _⟩
-
-theorem upper_size {n : ℝ → ℕ} {e : Exp} (h : SizeTheta A r n e) : Upper A r (fun N => (n N : ℝ)) (e.smul (1 / 2)) := by
-  obtain ⟨c, hc, hn⟩ := size_le h
-  exact ⟨c, fun N hN => by simp only [val_smul]; push_cast; ring_nf; ring_nf at hn; exact hn N hN⟩
 
 theorem upper_size_sq {n : ℝ → ℕ} {e : Exp} (h : SizeTheta A r n e) : Upper A r (fun N => (n N : ℝ) ^ 2) e := by
   obtain ⟨c, hc, hn⟩ := size_le h

@@ -116,8 +116,4 @@ theorem rope_right {h : ℕ} (base : ℝ) (t : ℕ) (x : Fin (h + h) → ℝ) (i
         + x (Fin.natAdd h i) * Real.cos (ropeAngle base t h i) := by
   simp only [rope, Fin.addCases_right, cos_real, sin_real]
 
-theorem ropeAngle_eq (base : ℝ) (t h : ℕ) (i : Fin h) :
-    ropeAngle base t h i = t * base ^ (-((2 * i.val : ℕ) : ℝ) / ((h + h : ℕ) : ℝ)) := by
-  simp [ropeAngle, ropeInvFreq]
-
 end TensorEngine.Ops

@@ -69,14 +69,4 @@ def addOK : List Exp → Bool
   | x :: y :: _ => y.le x
   | _ => true
 
-/-! ### through the sweep -/
-
-theorem mapM_getElem_lower (env : List ChangeVal) (qF : Nat → ℝ → ℝ)
-    (henv : ∀ i (hi : i < env.length), Lower A r (qF i) env[i].1) :
-    ∀ (ins : List Nat) (vs : List ChangeVal), ins.mapM (env[·]?) = some vs →
-      List.Forall₂ (fun q e => Lower A r q e) (ins.map qF) (vs.map (·.1)) := by
-  intro ins vs h
-  exact List.forall₂_map_right_iff.mpr
-    (mapM_getElem_forall₂V (fun (q : ℝ → ℝ) (v : ChangeVal) => Lower A r q v.1) env qF henv ins vs h)
-
 end TensorEngine.Rules

@@ -56,7 +56,4 @@ theorem memLp_of_zero {n : ℕ} (N : ℝ) (X : Om N → Fin n → ℝ) (h : ∀ 
   have : (fun ω => X ω j) = fun _ => 0 := funext fun ω => by simp [h ω]
   rw [this]; exact MemLp.zero
 
-theorem upper_one_const (c : ℝ) (hc : 0 ≤ c) (q : ℝ → ℝ) (h : ∀ N, q N ≤ c) : Upper A r q Exp.one :=
-  ⟨c, fun N _ => by simpa [val_one] using h N⟩
-
 end TensorEngine.Rules.Trained.Witness

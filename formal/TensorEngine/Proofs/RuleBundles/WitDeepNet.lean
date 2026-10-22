@@ -204,9 +204,6 @@ noncomputable def dq : Nat → ChangeQ
   | 18 => st d1
   | _ => st d1
 
-theorem d4_eq (N : ℝ) (hN : 1 ≤ N) : d4 N = 1 := by
-  unfold d4; rw [dlin_width _ N hN]; rfl
-
 theorem d_nonneg_14 : Nonneg d14 := EQ_nonneg dnn dnR1.out
 theorem d_nonneg_19 : Nonneg d19 := EQ_nonneg dnn dnR2.out
 theorem d_nonneg_1 : Nonneg d1 := fun _ _ => zero_le_one

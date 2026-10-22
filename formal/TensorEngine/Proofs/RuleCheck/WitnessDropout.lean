@@ -80,9 +80,6 @@ noncomputable instance (N : ℝ) : MeasureSpace (DΩ N) := ⟨Measure.pi fun _ =
 instance (N : ℝ) : IsProbabilityMeasure (volume : Measure (DΩ N)) :=
   inferInstanceAs (IsProbabilityMeasure (Measure.pi fun _ : Fin (nw N) => bern N))
 
-theorem volume_DΩ (N : ℝ) : (volume : Measure (DΩ N)) = Measure.pi fun _ => bern N := rfl
-
-/-- The masks: coordinate j of the coins, as 0 or 1. -/
 def dmask (N : ℝ) (j : Fin (nw N)) (ω : DΩ N) : ℝ := ind (ω j)
 
 /-- The input: the constant vector 1. -/
