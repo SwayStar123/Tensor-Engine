@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 
 from .. import provenance, rules
-from ..capture import join_scaled
+from ..capture import join_scaled, leading_indices
 from ..claims import GAIN_PARAM_GRADIENT, LERP_BACKWARD, LERP_DELTA, LERP_FORWARD
 from ..exponents import ONE, mono_max
 from ..graph import Dim, Graph, Tensor
@@ -14,6 +14,7 @@ from .base import Primitive
 
 class Lerp(Primitive):
     kind = "lerp"
+    affine = True
     sums_operands = True
 
     claims = ("LERP_FORWARD", "LERP_DELTA", "LERP_BACKWARD", "GAIN_PARAM_GRADIENT")
@@ -31,6 +32,9 @@ class Lerp(Primitive):
     def capture_law(self, op, laws, scales):
         return join_scaled(laws, [scales[t.name] for t in op.inputs])
 
+    def capture_inputs(self, op, laws, scales):
+        return leading_indices([scales[t.name] for t in op.inputs])
+
     # ----- theory --------------------------------------------------------------------------------------------------
     def forward(self, op, xs, p, ctx):
         return LERP_FORWARD.exponent(a=xs[0], b=xs[1], sigma=p.sigma)
@@ -44,6 +48,25 @@ class Lerp(Primitive):
         # to the end: claims.LERP_BACKWARD (g + sigma); to the start: dy (1 - w), at most max(g, g + sigma)
         (to_end,) = LERP_BACKWARD.exponent(g=g, sigma=p.sigma)
         return [g.max(to_end), to_end]
+
+    def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
+        """Centre ``(1 - w) g`` and ``w g`` without losing the cancellation in the first Jacobian."""
+        from .. import rules
+
+        grads = rules.backward(op, xs, g, p, factor, a)
+        centered = [{}, {}]
+        for i in range(2):
+            for axis in sym.axes[i]:
+                if axis not in sym.out_axes:
+                    centered[i][axis] = grads[i]
+                    continue
+                part = sym.centered.get(axis)
+                terms = [] if part is None else [rules.backward(op, xs, part, p, factor, a)[i]]
+                relative = sym.param_relative.get(axis)
+                if relative is not None:
+                    terms.append(grads[1] + relative)
+                centered[i][axis] = mono_max(terms) if terms else None
+        return grads, centered
 
     def param_activation(self, op, xs, a, factor=ONE):
         return rules._pick(GAIN_PARAM_GRADIENT.exponent(copies=rules._broadcast(op), x=xs[0].max(xs[1]), mean=ONE,
@@ -110,7 +133,7 @@ class Lerp(Primitive):
 
         def gradient(g):
             rows = ctx.numel(op.param.shape)
-            n = sc.uses(op) * ctx.numel(op.output.dims) / rows
+            n = sc.uses(op, xs[0]) * ctx.numel(op.output.dims) / rows
             # the population gradient (`step_constants.population_gradient`): the output y = a + w (b - a) has
             # d Sum |y|^2 / dw / 2 = Sum <a, b - a> + w Sum |b - a|^2, i.e. per output coordinate and use it scales -ms(a) + w (ms(a)
             # + ms(b)) (a, b independent): the skip path's own energy, summed coherently over the n terms of the weight, and a

@@ -295,3 +295,27 @@ No file in `docs/research/` mentions this paper (grep for `2605.14200`, "MSSP", 
 6. **Depth/Adam ε.** MSSP's table has $L^{-1}$ in the Adam $\epsilon$ of Pre-LN, hidden, router and expert rows with $L^{-1}$ residual multiplier, with no $L$-dependence in LR; complete_mue.md:51 (depth row) defers to CompleteP's per-group factors. Not compared further here.
 7. **$\mu$P for MoE (Małaśnicki et al.), `docs/papers/mup_moe.md`.** This paper says they apply the shape-based $\mu$P heuristic to MoEs and treat the router as output-like in Regime I [app:467] and that it coincides with its $\mu$P only in Regime I [app:453, 467]. The Małaśnicki table row for the router is init var $1.0$, multiplier $1/d_{\rm input}$, LR (Adam) $1.0$ [docs/papers/mup_moe.md:60]; in multiplier-free form (standard $abc$ equivalence: effective init std $=a\sigma$, effective Adam LR $=a\eta$ for multiplier $a$) that is router init std $N^{-1}$ and Adam LR $N^{-1}$, which matches the Regime I $\mu$P column of Table 1 [main:692, 698]; for Regimes II and III the paper's router init std is $N^{-1/2}$ and $\epsilon$ is $M^{-1}L^{-1}$ [main:692, 701], which the Małaśnicki rule (derived for fixed number of experts, [docs/papers/mup_moe.md:10, 38]) does not cover. The conversion is checked against the Małaśnicki TeX: `references/papers/mup_moe/iclr2026_conference.tex:204` (init var 1, multiplier $1/d$, Adam LR 1) and `:322-326` (TP5 output weight: init var $1/d^2$, Adam LR $1/d$; the router uses "the same variance and scaling factor as the output layer in TP5") give effective std $N^{-1}$ and Adam LR $N^{-1}$, matching Table 1's Regime I $\mu$P column [main:692, 698]. `docs/research/lr_large_scale.md:33` only records that paper's MoE init as used by another work.
 8. **`docs/findings.md`.** findings.md:68 reports "Along the experts axis the lr does not move"; MSSP's Adam LRs are likewise independent of $M$ (router, expert layers $N^{-1}$ / $N_e^{-1}$, [main:698, 712, 726]) but its SGD LRs and all expert/router $\epsilon$ depend on $M$ in Regimes II and III [main:695-730]. findings.md:83 says normalised top-$k$ routing shrinks the MoE output by $k^{-1/2}$ at init; MSSP does not use normalised gates in its table (sigmoid with $K^{-1}$, or softmax without multiplier [app:83]) and its init aggregate is $\Theta(1/\sqrt M)$ under $\mu$P by the same CLT effect, fixed by the Regime II init boost or the Regime III tie [main:905, 973-987].
+
+## Literal TeX excerpts
+
+Verbatim lines of the TeX source (runs of spaces collapsed, blank and rule lines omitted); `% [prefix:N]` is the source line number, not TeX. Cells are `&`-separated. `tests/references.py` points every sourced value here.
+
+`moe_mss/arxiv_v1.tex`:
+
+```tex
+\textbf{Parameterization} & % [main:631]
+\textbf{Regime I} & % [main:632]
+\textbf{Regime II} & % [main:633]
+\textbf{Regime III} \\ % [main:634]
+& \makecell[c]{\scriptsize $N,N_e\to\infty$\\[-1pt]\scriptsize $M,K$ fixed} % [main:636]
+& \makecell[c]{\scriptsize $N,M,K\to\infty$\\[-1pt]\scriptsize $N_e$ fixed} % [main:637]
+& \makecell[c]{\scriptsize $N,M,K,N_e\to\infty$} \\ % [main:638]
+\textbf{Router (gating) Init. Std.} & % [main:692]
+$N^{-1}$ | {\color{darkforestgreen}$\mathbf{0}$} & $N^{-1/2}$ & $N^{-1/2}$ \\ % [main:693]
+\textbf{Router (gating) SGD LR} & % [main:695]
+$N^{-1}$ & $MN^{-1}$ & $1$ \\ % [main:696]
+\textbf{Router (gating) Adam LR} & % [main:698]
+$N^{-1}$ & $N^{-1}$ & $N^{-1}$ \\ % [main:699]
+\textbf{Router Adam $\epsilon$} & % [main:701]
+$L^{-1}$ & $M^{-1}L^{-1}$ & $M^{-1}L^{-1}$ \\ % [main:702]
+```
