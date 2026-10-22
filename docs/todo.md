@@ -149,10 +149,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
    - Damped first steps (`damping`, findings 2026-10-12; reporting the generic first-order assumption and structural
      unknowns is done).
      Open:
-     - preregister prospective damping criteria in reachable history before treating later measurements as
-       confirmatory; the current criteria are post-hoc and the measurements are descriptive;
-     - systematically record `sqrt(v_hat) / eps` for every Adam parameter group before treating any earlier
-       base-eps-1 validation as normalized-Adam evidence;
+     - wire the opt-in observer (`experiments/damping_observation.py`) into both preregistered runners, then execute
+       and report the committed damping-history protocol; no result is claimed;
      - the tied head's `k_norm` step-1 update falls as r^-0.35 +- 0.06 (10 seeds; untied -0.49 as derived): find the
        init-gradient part the INIT reading misses;
      - explain PR #5's damped mHC recovery; the Sinkhorn gate's structurally vanishing first derivative leaves its
@@ -173,7 +171,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        diagnostics. Open: growing L2's width-dependent true-sum epsilon;
        graph-input and Stein zeros need a symbolic dependency DAG (and Gaussian integration by parts for Stein);
        deviation and broadcast moments need copy covariance; Sinkhorn projection cancellation needs symbolic projected
-       cotangents; smooth-map VJPs need polynomial-cost Taylor-mode propagation beyond degree eight;
+       cotangents; scalable exact multi-input smooth-map VJPs beyond degree 12 remain open (the exact path costs
+       exponentially many evaluations in the degree);
      - value symmetry of copies, the rest of class A: the exact first-block zeros are derived (`onset.first_block_null`);
        derive the streams' deviation from copies (init: the per-stream gates' fluctuation, r^-1/2; after an update O(1)) by
        propagating it through the delta rules from the stream-indexed parameters, and that a coefficient gradient is first
@@ -181,6 +180,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        gates' onset from update 2, and retires `DISTINCT_STREAMS`;
      - certified null test remains open: tape conditioning can couple particle rows and the carried global parity proves
        neither row independence nor conditional sign symmetry, while a first-order Edgeworth bound is invalid at V = 8;
+     - the robust rerun's "noise (shrinks like N^-1/2)" verdict in `tp/compare.py` uses an uncalibrated 1.4x
+       coefficient cutoff; it needs a null-calibrated test at the operating point;
      - run the frontier replicas at P >= 64, V >= 8 and two or more training steps after deriving a fill-to-error bound;
        re-measure the DeepSeek replicas; treat Muon damping exactly when it wins only beyond `updates.REACH`; check
        Muon's rank structure against `Structure.FLAT` (class D is a documented convention); `offset` with a table has

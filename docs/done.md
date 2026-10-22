@@ -1,5 +1,8 @@
 # Done
 - **P0.10.1 Sinkhorn forward response (2026-10-22).** Lean proves the executed cross-ratio identity and output-floor pointwise lower bound; replica forward reads remain conditional on stated first-update cross-ratio nondegeneracy. The executed backward/VJP lower bound remains open.
+- **P0.5 damping observation and preregistration (2026-10-22).** An opt-in observer records each active Adam group's
+  `sqrt(v_hat) / eps` from executed state (zero epsilon: not evaluated) with a history validator; the
+  damping-history protocol is committed. Runner wiring and execution remain open.
 - **P0.3 depth-uniform certificates (2026-10-22).** Retained depth-decaying terms uniformly, recorded finite-depth
   dominance thresholds, and added conditional-centering provenance under its stated moment and symmetry assumption.
   DeepTransformerAdam now certifies 19/29 targets; `mu[W_o]` fails its Adam-epsilon bracket at an allowed box corner.
@@ -11,8 +14,7 @@
   coherence (`mhc_grown_coherence`) runs as sharded, resumable task lists for the release harness; collect validates
   shards and evaluates the pre-registered criteria (commits 27da0da4, 47a65256). Not yet run.
 
-- **P0.5 bounded smooth-map backward series** (2026-10-22): smooth primitive VJPs expand through Taylor degree eight;
-  larger required degrees fail explicitly, and the normaliser radial path retains its closed-form identity.
+- **P0.5 exact smooth-map coefficients (2026-10-22):** removed circular interpolation and its fallback; exact jets are used through degree 12 at exponential derivative cost.
 
 - **P0.9 MLA QK-Clip (2026-10-22).** A minimal decoupled-RoPE replica executes QK-Clip through `EngineOptimizer`: the
   graph-derived plan applies sqrt(eta) to the per-head NoPE query/key, eta to the RoPE query, and leaves the shared

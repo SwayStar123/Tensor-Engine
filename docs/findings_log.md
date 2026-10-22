@@ -12,6 +12,11 @@ tangent into the pointwise bound max|dM| >= (f/(4n)) Delta(W0)
 hypotheses. The replica forward reads are therefore CONDITIONAL on the stated, not derived, first-update premise
 Delta(W0) >= rho ||dZ||_inf with axis-independent rho; at eps = 0, Delta(W0) = Delta(dZ). Row-gauge updates
 have zero response. The executed backward/VJP rule remains upper-only.
+## 2026-10-22 — Smooth-map series use exact jets within an explicit budget
+
+Circular interpolation aliased omitted nonpolynomial coefficients into the retained window, so it and its
+fallback were removed. Smooth maps now use exact Taylor jets through degree 12 at a cost exponential in the degree;
+denser maps reject with the operation, degree, gap, window, budget degree and number of corrections.
 
 ## 2026-10-22 — A depth supremum is not a uniform lower coefficient
 
