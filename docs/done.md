@@ -1,4 +1,6 @@
 # Done
+- **P0.3 W_q final assembly (2026-10-22).** Proved the explicit-product conditional-small-ball integration with closed `T_q` and `pi_q`; its positivity is conditional on the stated large-radius inequality.
+
 - **P0.3 W_k constants, partial (2026-10-22).** Proved positivity of the proposed explicit A5 constants under the required large-R condition; the Gaussian angle-spread and executed-W_k inequalities remain open.
 
 - **P0.3 W_q constants, partial (2026-10-22).** Proved finite reverse Markov and positivity of the proposed explicit A4 constants under the required large-R condition; the Gaussian spread-to-executed-W_q inequality remains open.

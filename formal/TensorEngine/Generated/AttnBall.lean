@@ -188,6 +188,29 @@ def attention_query_constants_positive_identity : Prop :=
         (((K - 1 : ℕ) : ℝ) * ((d - 1 : ℕ) : ℝ) /
           (2 * K * d - ((K - 1 : ℕ) : ℝ) * ((d - 1 : ℕ) : ℝ)) - s ^ 2 / R ^ 2)
 
+/-- Let the first factor carry the Gaussian q and K keys from `attention_init_law`, and let the second factor carry the independent standard Gaussian contrast a/sigma.  Write M(q,k) for the matrix of the executed score backward, contraction backward, and scalar-gain epsilon-zero query RMS VJP.  On the spread-and-radius event E, the preceding trace and spread lemmas give ||M||_F^2 >= L_q, where L_q=f^2*sigma^2*(exp(-2B)/K)^2*g_lo^4*(K-1)*(d-1)/(2R^2), and reverse Markov plus Markov give P(E)>=beta_q-s^2/R^2, beta_q=(K-1)(d-1)/(2Kd-(K-1)(d-1)).  The theorem below performs the remaining product-space integration: for 0<theta<1, P(||delta^q||^2>=T_q)>=pi_q, with T_q=theta*L_q and pi_q=(1-theta)^2/3*(beta_q-s^2/R^2)>0.  Its hypotheses are precisely the measurable event and matrix inequalities supplied by those earlier ingredients, rather than the conclusion. Thus this is the final A4 assembly on the explicit independent (q,k) x a product; the identification of the first factor with finite product Gaussians and M with the executed ops is the proved preceding chain. The intended `attention_init_law` is: q, k_0, ..., k_(K-1) are independent N(0,s^2 I_d), s>0; a is N(0,sigma^2 I_K) and independent of (q,k); and, for W_v, u is N(0,sigma_u^2 I_d) and independent of (q,k). At network initialisation q=W_q x_K and k_j=W_k x_j is exact conditional on orthonormal token inputs when the projection matrices have independent Gaussian rows. Treating distinct finite-width learned token vectors as orthonormal is only the width-limit reading. The identification a_j=<dO_h,v_j> has the stated independent Gaussian law only as a width-limit reading using W_v and W_o independent of W_q and W_k; it is not an exact finite-width consequence.
+    Used by: P0.3 A4 final explicit-product W_q small-ball assembly. -/
+def attention_query_final_small_ball_identity : Prop :=
+  ∀ {OmegaQ OmegaA : Type*} [MeasureSpace OmegaQ] [MeasureSpace OmegaA]
+    [IsProbabilityMeasure (volume : Measure OmegaQ)] [IsProbabilityMeasure (volume : Measure OmegaA)]
+    (out Knoise d K : ℕ) (M : OmegaQ → Fin out → Fin Knoise → ℝ)
+    (g : Fin Knoise → OmegaA → ℝ) (E : Set OmegaQ)
+    (B f sigma glo s theta R : ℝ),
+    (∀ i j, StronglyMeasurable (fun w ↦ M w i j)) →
+    AdamPositions.StdNoise g → (∀ j, StronglyMeasurable (g j)) → MeasurableSet E →
+    2 ≤ d → 2 ≤ K → 0 < f → 0 < sigma → 0 < glo → 0 < s → 0 < R →
+    0 < theta → theta < 1 →
+    let beta := ((K - 1 : ℕ) : ℝ) * ((d - 1 : ℕ) : ℝ) /
+      (2 * K * d - ((K - 1 : ℕ) : ℝ) * ((d - 1 : ℕ) : ℝ))
+    let L := f ^ 2 * sigma ^ 2 * (Real.exp (-2 * B) / K) ^ 2 * glo ^ 4 *
+      ((K - 1 : ℕ) : ℝ) * ((d - 1 : ℕ) : ℝ) / (2 * R ^ 2)
+    s ^ 2 / R ^ 2 < beta →
+    ENNReal.ofReal (beta - s ^ 2 / R ^ 2) ≤ volume E →
+    (∀ w ∈ E, L ≤ ∑ i, ∑ j, M w i j ^ 2) →
+    ENNReal.ofReal ((1 - theta) ^ 2 / 3 * (beta - s ^ 2 / R ^ 2)) ≤
+      ((volume : Measure OmegaQ).prod (volume : Measure OmegaA))
+        {w | theta * L ≤ ∑ i, (AdamPositions.lin (M w.1 i) g w.2) ^ 2}
+
 /-- Put beta_k=(d-1)/(d+1), m=exp(-2B)/K, T_k=theta*f^2*sigma^2*m^2*(1-1/K)*g_lo^4*K*(d-1)/(2R^2), and pi_k=(1-theta)^2/3*(beta_k-K*s^2/R^2). For d>=2, K>=2 and positive f, sigma, g_lo, R with 0<theta<1, T_k>0; pi_k>0 requires K*s^2/R^2<beta_k because the suggested union bound uses Markov on the maximum of K key radii. The Gaussian angle-spread, `(C^2)_jj` and executed W_k inequality remain open and are not claimed by this algebraic lemma. The intended `attention_init_law` is: q, k_0, ..., k_(K-1) are independent N(0,s^2 I_d), s>0; a is N(0,sigma^2 I_K) and independent of (q,k); and, for W_v, u is N(0,sigma_u^2 I_d) and independent of (q,k). At network initialisation q=W_q x_K and k_j=W_k x_j is exact conditional on orthonormal token inputs when the projection matrices have independent Gaussian rows. Treating distinct finite-width learned token vectors as orthonormal is only the width-limit reading. The identification a_j=<dO_h,v_j> has the stated independent Gaussian law only as a width-limit reading using W_v and W_o independent of W_q and W_k; it is not an exact finite-width consequence.
     Used by: P0.3 A5 explicit W_k threshold and probability constants. -/
 def attention_key_constants_positive_identity : Prop :=

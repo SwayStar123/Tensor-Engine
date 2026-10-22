@@ -581,6 +581,46 @@ theorem attention_query_constants_positive_identity_holds :
   · have hsq : 0 < (1 - theta) ^ 2 := sq_pos_of_pos (by linarith)
     positivity
 
+theorem attention_query_final_small_ball_identity_holds :
+    attention_query_final_small_ball_identity := by
+  intro OmegaQ OmegaA _ _ _ _ out Knoise d K M g E B f sigma glo s theta R
+    hMmeas hg hgmeas hE hd hK hf hsigma hglo hs hR htheta htheta1
+  dsimp
+  intro hroute hEprob hML
+  let beta : ℝ := ((K - 1 : ℕ) : ℝ) * ((d - 1 : ℕ) : ℝ) /
+    (2 * K * d - ((K - 1 : ℕ) : ℝ) * ((d - 1 : ℕ) : ℝ))
+  let L : ℝ := f ^ 2 * sigma ^ 2 * (Real.exp (-2 * B) / K) ^ 2 * glo ^ 4 *
+    ((K - 1 : ℕ) : ℝ) * ((d - 1 : ℕ) : ℝ) / (2 * R ^ 2)
+  have hL : 0 < L := by
+    simp only [L]
+    have hd1 : 0 < ((d - 1 : ℕ) : ℝ) := by exact_mod_cast (show 0 < d - 1 by omega)
+    have hK1 : 0 < ((K - 1 : ℕ) : ℝ) := by exact_mod_cast (show 0 < K - 1 by omega)
+    have hKr : (0 : ℝ) < K := by exact_mod_cast (show 0 < K by omega)
+    positivity
+  let S : Set (OmegaQ × OmegaA) := {w | w.1 ∈ E ∧
+    theta * (∑ i, ∑ j, M w.1 i j ^ 2) ≤ ∑ i, (lin (M w.1 i) g w.2) ^ 2}
+  let F : Set (OmegaQ × OmegaA) :=
+    {w | theta * L ≤ ∑ i, (lin (M w.1 i) g w.2) ^ 2}
+  have hconditional := conditional_gaussian_matrix_small_ball_identity_holds
+    out Knoise M g E theta hMmeas hg hgmeas hE
+    (fun w hw ↦ lt_of_lt_of_le hL (hML w hw)) htheta.le htheta1
+  have hsubset : S ⊆ F := by
+    intro w hw
+    exact le_trans (mul_le_mul_of_nonneg_left (hML w.1 hw.1) htheta.le) hw.2
+  have hmass : ((volume : Measure OmegaQ).prod (volume : Measure OmegaA)) S ≤
+      ((volume : Measure OmegaQ).prod (volume : Measure OmegaA)) F :=
+    measure_mono hsubset
+  have hdiff : 0 ≤ beta - s ^ 2 / R ^ 2 := by simpa [beta] using hroute.le
+  calc
+    ENNReal.ofReal ((1 - theta) ^ 2 / 3 * (beta - s ^ 2 / R ^ 2)) =
+        ENNReal.ofReal ((1 - theta) ^ 2 / 3) * ENNReal.ofReal (beta - s ^ 2 / R ^ 2) := by
+          rw [ENNReal.ofReal_mul (by positivity : 0 ≤ (1 - theta) ^ 2 / 3)]
+    _ ≤ ENNReal.ofReal ((1 - theta) ^ 2 / 3) * volume E := by gcongr
+    _ ≤ ((volume : Measure OmegaQ).prod (volume : Measure OmegaA)) S := by
+      simpa [S] using hconditional
+    _ ≤ ((volume : Measure OmegaQ).prod (volume : Measure OmegaA)) F := hmass
+    _ = _ := by rfl
+
 theorem attention_key_constants_positive_identity_holds :
     attention_key_constants_positive_identity := by
   intro d K B f sigma glo s theta R hd hK hf hsigma hglo hR htheta htheta1 hpi
