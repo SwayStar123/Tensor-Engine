@@ -1,5 +1,4 @@
 from tests.rulecheck_differential_shared import (
-    test_lean_rule_model_equals_rules_py,
     test_comparison_sees_a_wiring_bug,
     test_comparison_sees_the_tied_and_copy_sum_readings,
     test_comparison_sees_a_dropout_wiring_bug,

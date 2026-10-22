@@ -1,7 +1,7 @@
 /- Adam with decoupled weight decay (AdamW), as `torch_optim.EngineOptimizer` executes it: every entry decays, then
    steps, x_s = (1 − η_s λ_s) x_(s−1) − η_s adamDir_s(g) (`awSeq`; λ = 0 is Adam). Unrolled, x_s = P_s x_0 + E_s with the
    decay product P_s and the history E_s from 0 (`awSeq_decomp`); for 0 ≤ η λ ≤ 2 and |η| ≤ m, |P_s| ≤ 1 and
-   |E_s| ≤ s m adamBound (`aw_bounds`). A layer's grown part and step are then a scalar times its init matrix plus a
+   |E_s| ≤ s m adamCSMax (`aw_bounds`). A layer's grown part and step are then a scalar times its init matrix plus a
    matrix of bounded entries, whose gains are the init matrix's operator-norm gain and the entries' gain (`lay_gains_aw`).
    Adam's ε may depend on the width (the engine's ε scales with width and depth); only ε ≥ 0 is used. -/
 import TensorEngine.Proofs.TrainedStack.Gain
@@ -35,11 +35,12 @@ theorem awSeq_decomp (b1 b2 ε : ℝ) (η wd : ℕ → ℝ) (g : ℕ → ℝ) (w
 def Sched (η wd : ℕ → ℝ → ℝ) (t : ℕ) (mm : ℝ → ℝ) : Prop :=
   ∀ s, 1 ≤ s → s ≤ t → ∀ N, |η s N| ≤ mm N ∧ 0 ≤ η s N * wd s N ∧ η s N * wd s N ≤ 2
 
-/-- For 0 ≤ η_s λ_s ≤ 2 and |η_s| ≤ m on the steps 1 … t: |P_s| ≤ 1 and |E_s| ≤ s m adamBound for s ≤ t. -/
-theorem aw_bounds {b1 b2 ε : ℝ} (hb1 : 0 ≤ b1) (hb : b1 ^ 2 < b2) (hb2 : b2 < 1) (hε : 0 ≤ ε) {η wd : ℕ → ℝ}
+/-- For 0 ≤ η_s λ_s ≤ 2 and |η_s| ≤ m on the steps 1 … t: |P_s| ≤ 1 and |E_s| ≤ s m adamCSMax for s ≤ t. -/
+theorem aw_bounds {b1 b2 ε : ℝ} (hb1 : 0 ≤ b1) (hb1' : b1 < 1) (hb2 : 0 < b2) (hb2' : b2 < 1) (hε : 0 ≤ ε) {η wd : ℕ → ℝ}
     (g : ℕ → ℝ) {t : ℕ} {m : ℝ} (hη : ∀ s, 1 ≤ s → s ≤ t → |η s| ≤ m ∧ 0 ≤ η s * wd s ∧ η s * wd s ≤ 2) :
-    ∀ s ≤ t, |awP η wd s| ≤ 1 ∧ |awSeq b1 b2 ε η wd g 0 s| ≤ s * m * Actions.adamBound b1 b2 := by
-  have hB := Actions.adamBound_nonneg hb1 hb hb2
+    ∀ s ≤ t, |awP η wd s| ≤ 1 ∧ |awSeq b1 b2 ε η wd g 0 s| ≤ s * m * Actions.adamCSMax b1 b2 t := by
+  have hB : 0 ≤ Actions.adamCSMax b1 b2 t :=
+    (Real.sqrt_nonneg _).trans (Actions.adamCS_le_adamCSMax le_rfl)
   intro s
   induction s with
   | zero => intro _; simp [awP, awSeq]
@@ -48,18 +49,19 @@ theorem aw_bounds {b1 b2 ε : ℝ} (hb1 : 0 ≤ b1) (hb : b1 ^ 2 < b2) (hb2 : b2
     obtain ⟨h1, h2⟩ := ih (by omega)
     obtain ⟨hm, hl0, hl2⟩ := hη (s + 1) (by omega) hs
     have hd : |1 - η (s + 1) * wd (s + 1)| ≤ 1 := abs_le.2 ⟨by linarith, by linarith⟩
-    have ha := Actions.abs_adamDir_le hb1 hb hb2 hε g (s + 1)
+    have ha := (Actions.abs_adamDir_le_cs hb1 hb1' hb2 hb2' hε g (by omega)).trans
+      (Actions.adamCS_le_adamCSMax hs)
     refine ⟨?_, ?_⟩
     · simp only [awP, abs_mul]
       nlinarith [abs_nonneg (awP η wd s), abs_nonneg (1 - η (s + 1) * wd (s + 1))]
     · simp only [awSeq]
-      have e1 : |(1 - η (s + 1) * wd (s + 1)) * awSeq b1 b2 ε η wd g 0 s| ≤ s * m * Actions.adamBound b1 b2 := by
+      have e1 : |(1 - η (s + 1) * wd (s + 1)) * awSeq b1 b2 ε η wd g 0 s| ≤ s * m * Actions.adamCSMax b1 b2 t := by
         rw [abs_mul]
         nlinarith [abs_nonneg (awSeq b1 b2 ε η wd g 0 s), abs_nonneg (1 - η (s + 1) * wd (s + 1))]
-      have e2 : |η (s + 1) * Actions.adamDir b1 b2 ε g (s + 1)| ≤ m * Actions.adamBound b1 b2 := by
+      have e2 : |η (s + 1) * Actions.adamDir b1 b2 ε g (s + 1)| ≤ m * Actions.adamCSMax b1 b2 t := by
         rw [abs_mul]; exact mul_le_mul hm ha (abs_nonneg _) ((abs_nonneg _).trans hm)
       calc _ ≤ _ := abs_sub _ _
-        _ ≤ s * m * Actions.adamBound b1 b2 + m * Actions.adamBound b1 b2 := add_le_add e1 e2
+        _ ≤ s * m * Actions.adamCSMax b1 b2 t + m * Actions.adamCSMax b1 b2 t := add_le_add e1 e2
         _ = _ := by push_cast; ring
 
 variable {Ω : ℝ → Type}
@@ -102,20 +104,21 @@ theorem ms_lin_aw {m nn : ℕ} (hm : 0 < m) {k : ℝ} {W0 X E : Fin m → Fin nn
 variable [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
 
 /-- **One layer trained by AdamW**, at a draw where its init matrix has its operator-norm bound: the gains gOp (init),
-    8 gOp + 2 gEnt of the step's history bound 2 t m adamBound, and 8 gOp + 2 gEnt of the grown part's t m adamBound. -/
+    8 gOp + 2 gEnt of the step's history bound 2 t m adamCSMax, and 8 gOp + 2 gEnt of the grown part's t m adamCSMax. -/
 theorem lay_gains_aw {m' nn : ℝ → ℕ} {L : LinLayer Ω m' nn} {b1 b2 : ℝ} {ε : ℝ → ℝ} {t : ℕ} {η wd : ℕ → ℝ → ℝ}
-    (ha : AdamWStep L b1 b2 ε t η wd) (hb1 : 0 ≤ b1) (hb : b1 ^ 2 < b2) (hb2 : b2 < 1) (hε : ∀ N, 0 ≤ ε N)
+    (ha : AdamWStep L b1 b2 ε t η wd) (hb1 : 0 ≤ b1) (hb1' : b1 < 1) (hb2 : 0 < b2) (hb2' : b2 < 1) (hε : ∀ N, 0 ≤ ε N)
     (ht : 1 ≤ t) (mm : ℝ → ℝ) (hη : Sched η wd t mm) {N : ℝ}
     (ω : Ω N) (hm : 0 < m' N) (hn : 0 < nn N) (hop : Trained.OpBound (m' N) (nn N) (64 * L.sd N ^ 2) (L.W0' N ω)) :
     Gains (L.kf N) (L.W0' N ω) (L.G N ω) (L.ΔW N ω) (gOp L N)
-      (8 * gOp L N + 2 * gEnt L (fun N => 2 * t * mm N * Actions.adamBound b1 b2) N)
-      (8 * gOp L N + 2 * gEnt L (fun N => t * mm N * Actions.adamBound b1 b2) N) := by
+      (8 * gOp L N + 2 * gEnt L (fun N => 2 * t * mm N * Actions.adamCSMax b1 b2 t) N)
+      (8 * gOp L N + 2 * gEnt L (fun N => t * mm N * Actions.adamCSMax b1 b2 t) N) := by
   obtain ⟨g, hg⟩ := ha
   have h0 : ∀ v, ms (m' N) (Ops.linear (L.kf N) (L.W0' N ω) v) ≤ gOp L N * ms (nn N) v :=
     fun v => Trained.ms_linear_le_of_opBound hm hn _ _ _ hop v
-  have hB := Actions.adamBound_nonneg hb1 hb hb2
-  have bd := fun i j => aw_bounds hb1 hb hb2 (hε N) (g N ω i j) (t := t) (m := mm N) fun s h1 h2 => hη s h1 h2 N
-  have bP := aw_bounds hb1 hb hb2 (hε N) (fun _ => 0) (t := t) (m := mm N) fun s h1 h2 => hη s h1 h2 N
+  have hB : 0 ≤ Actions.adamCSMax b1 b2 t :=
+    (Real.sqrt_nonneg _).trans (Actions.adamCS_le_adamCSMax le_rfl)
+  have bd := fun i j => aw_bounds hb1 hb1' hb2 hb2' (hε N) (g N ω i j) (t := t) (m := mm N) fun s h1 h2 => hη s h1 h2 N
+  have bP := aw_bounds hb1 hb1' hb2 hb2' (hε N) (fun _ => 0) (t := t) (m := mm N) fun s h1 h2 => hη s h1 h2 N
   have hmm : 0 ≤ mm N := (abs_nonneg _).trans (hη t ht le_rfl N).1
   have hT : ((t - 1 : ℕ) : ℝ) ≤ t := by exact_mod_cast Nat.sub_le t 1
   set P := fun s => awP (η · N) (wd · N) s
@@ -133,7 +136,7 @@ theorem lay_gains_aw {m' nn : ℝ → ℕ} {L : LinLayer Ω m' nn} {b1 b2 : ℝ}
       have b := (bd i j (t - 1) (Nat.sub_le t 1)).2
       have := mul_le_mul_of_nonneg_right (mul_le_mul_of_nonneg_right hT hmm) hB
       refine (abs_sub _ _).trans ?_
-      show _ ≤ 2 * t * mm N * Actions.adamBound b1 b2
+      show _ ≤ 2 * t * mm N * Actions.adamCSMax b1 b2 t
       nlinarith
   · refine ms_lin_aw hm h0 (c := P (t - 1) - 1) (E := fun i j => E i j (t - 1)) (fun i j => ?_) ?_
       (fun i j => ?_) v
@@ -142,19 +145,20 @@ theorem lay_gains_aw {m' nn : ℝ → ℕ} {L : LinLayer Ω m' nn} {b1 b2 : ℝ}
       exact (abs_sub _ _).trans (by rw [abs_one]; linarith)
     · have b := (bd i j (t - 1) (Nat.sub_le t 1)).2
       have := mul_le_mul_of_nonneg_right (mul_le_mul_of_nonneg_right hT hmm) hB
-      show _ ≤ t * mm N * Actions.adamBound b1 b2
+      show _ ≤ t * mm N * Actions.adamCSMax b1 b2 t
       linarith
 
-/-- A gain vector trained by AdamW: its grown part and step have entries |G| + |Δ| ≤ 4 + 3 t m adamBound. -/
+/-- A gain vector trained by AdamW: its grown part and step have entries |G| + |Δ| ≤ 4 + 3 t m adamCSMax. -/
 theorem awVec_entries {nn : ℝ → ℕ} {g : GainVec Ω nn} {b1 b2 : ℝ} {ε : ℝ → ℝ} {t : ℕ} {η wd : ℕ → ℝ → ℝ}
-    (ha : AdamWVec g b1 b2 ε t η wd) (hb1 : 0 ≤ b1) (hb : b1 ^ 2 < b2) (hb2 : b2 < 1) (hε : ∀ N, 0 ≤ ε N)
+    (ha : AdamWVec g b1 b2 ε t η wd) (hb1 : 0 ≤ b1) (hb1' : b1 < 1) (hb2 : 0 < b2) (hb2' : b2 < 1) (hε : ∀ N, 0 ≤ ε N)
     (ht : 1 ≤ t) (mm : ℝ → ℝ) (hη : Sched η wd t mm) (N : ℝ)
-    (ω : Ω N) (j : Fin (nn N)) : |g.G N ω j| + |g.Δ N ω j| ≤ 4 + 3 * t * mm N * Actions.adamBound b1 b2 := by
+    (ω : Ω N) (j : Fin (nn N)) : |g.G N ω j| + |g.Δ N ω j| ≤ 4 + 3 * t * mm N * Actions.adamCSMax b1 b2 t := by
   obtain ⟨gr, hg⟩ := ha
-  have hB := Actions.adamBound_nonneg hb1 hb hb2
+  have hB : 0 ≤ Actions.adamCSMax b1 b2 t :=
+    (Real.sqrt_nonneg _).trans (Actions.adamCS_le_adamCSMax le_rfl)
   have hmm : 0 ≤ mm N := (abs_nonneg _).trans (hη t ht le_rfl N).1
   have hT : ((t - 1 : ℕ) : ℝ) ≤ t := by exact_mod_cast Nat.sub_le t 1
-  have bd := aw_bounds hb1 hb hb2 (hε N) (gr N ω j) (t := t) (m := mm N) fun s h1 h2 => hη s h1 h2 N
+  have bd := aw_bounds hb1 hb1' hb2 hb2' (hε N) (gr N ω j) (t := t) (m := mm N) fun s h1 h2 => hη s h1 h2 N
   have dec := awSeq_decomp b1 b2 (ε N) (η · N) (wd · N) (gr N ω j) 1
   obtain ⟨p1, e1⟩ := bd t le_rfl
   obtain ⟨p0, e0⟩ := bd (t - 1) (Nat.sub_le t 1)
@@ -201,24 +205,24 @@ theorem awT_nonneg {m' nn : ℝ → ℕ} (L : LinLayer Ω m' nn) (β : ℝ) (t :
 /-- **Block l's layer trained by AdamW**, its multiplier and init scale those of block 0: at a draw where its init
     matrix has its operator-norm bound, its gains are block 0's gOp, awS and awT. -/
 theorem awLay_gains {m' nn : ℝ → ℕ} {Wx : ℕ → LinLayer Ω m' nn} {b1 b2 : ℝ} {t : ℕ} {mm : ℝ → ℝ} {l : ℕ}
-    (ha : AWLay (Wx l) b1 b2 t mm) (hb1 : 0 ≤ b1) (hb : b1 ^ 2 < b2) (hb2 : b2 < 1) (ht : 1 ≤ t)
+    (ha : AWLay (Wx l) b1 b2 t mm) (hb1 : 0 ≤ b1) (hb1' : b1 < 1) (hb2 : 0 < b2) (hb2' : b2 < 1) (ht : 1 ≤ t)
     (hblk : (Wx l).kf = (Wx 0).kf ∧ (Wx l).sd = (Wx 0).sd) {N : ℝ} (ω : Ω N) (hm : 0 < m' N) (hn : 0 < nn N)
     (hop : Trained.OpBound (m' N) (nn N) (64 * (Wx l).sd N ^ 2) ((Wx l).W0' N ω)) :
     Gains ((Wx l).kf N) ((Wx l).W0' N ω) ((Wx l).G N ω) ((Wx l).ΔW N ω) (gOp (Wx 0) N)
-      (awS (Wx 0) (Actions.adamBound b1 b2) t mm N) (awT (Wx 0) (Actions.adamBound b1 b2) t mm N) := by
+      (awS (Wx 0) (Actions.adamCSMax b1 b2 t) t mm N) (awT (Wx 0) (Actions.adamCSMax b1 b2 t) t mm N) := by
   obtain ⟨η, wd, ε, hη, hε, hs⟩ := ha
-  have h := lay_gains_aw hs hb1 hb hb2 (fun N => (hε N).le) ht mm hη ω hm hn hop
+  have h := lay_gains_aw hs hb1 hb1' hb2 hb2' (fun N => (hε N).le) ht mm hη ω hm hn hop
   unfold awS awT
   rwa [gOp_congr (Wx l) (Wx 0) hblk.1 hblk.2, gEnt_congr (Wx l) (Wx 0) _ hblk.1, gEnt_congr (Wx l) (Wx 0) _ hblk.1] at h
 
 variable {A : Finset String} {r : String → ℝ}
 
-/-- A gain vector trained by AdamW: its changes' entries |G| + |Δ| ≤ 4 + 3 t m adamBound, and m ≥ 0. -/
+/-- A gain vector trained by AdamW: its changes' entries |G| + |Δ| ≤ 4 + 3 t m adamCSMax, and m ≥ 0. -/
 theorem awVec_bound {nn : ℝ → ℕ} {g : GainVec Ω nn} {b1 b2 : ℝ} {t : ℕ} {mm : ℝ → ℝ} (ha : AWVec g b1 b2 t mm)
-    (hb1 : 0 ≤ b1) (hb : b1 ^ 2 < b2) (hb2 : b2 < 1) (ht : 1 ≤ t) (N : ℝ) :
-    (∀ ω j, |g.G N ω j| + |g.Δ N ω j| ≤ 4 + 3 * t * mm N * Actions.adamBound b1 b2) ∧ 0 ≤ mm N := by
+    (hb1 : 0 ≤ b1) (hb1' : b1 < 1) (hb2 : 0 < b2) (hb2' : b2 < 1) (ht : 1 ≤ t) (N : ℝ) :
+    (∀ ω j, |g.G N ω j| + |g.Δ N ω j| ≤ 4 + 3 * t * mm N * Actions.adamCSMax b1 b2 t) ∧ 0 ≤ mm N := by
   obtain ⟨η, wd, ε, hη, hε, hs⟩ := ha
-  exact ⟨fun ω j => awVec_entries hs hb1 hb hb2 (fun N => (hε N).le) ht mm hη N ω j,
+  exact ⟨fun ω j => awVec_entries hs hb1 hb1' hb2 hb2' (fun N => (hε N).le) ht mm hη N ω j,
     (abs_nonneg _).trans (hη t ht le_rfl N).1⟩
 
 /-- The AdamW gains' exponents: with gOp O(1) and the entries' gains O(N^u), awS and awT are O(N^max(0, u)). -/
@@ -240,7 +244,7 @@ theorem ub_hidden_aw {m' nn : ℝ → ℕ} {L : LinLayer Ω m' nn} (hm : SizeThe
   have u := ub_aw (t := t) (h 1 β).1 fun c => (h c β).2.2
   ⟨(h 1 β).1, u.1, u.2⟩
 
-/-- A gain vector's change bound 4 + 3 t m adamBound squared: O(N^max(0, uG)) when m² is O(N^uG). -/
+/-- A gain vector's change bound 4 + 3 t m adamCSMax squared: O(N^max(0, uG)) when m² is O(N^uG). -/
 theorem ub_awVec {mm : ℝ → ℝ} {uG : ℝ} (h : UB (fun N => mm N ^ 2) uG) (t : ℕ) (β : ℝ) :
     UB (fun N => (4 + 3 * t * mm N * β) ^ 2) (max 0 uG) := by
   refine ((UB.const 32 (le_max_left 0 uG)).add (((h.const_mul (2 * (3 * t * β) ^ 2) (by positivity)).mono

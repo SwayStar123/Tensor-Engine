@@ -1,22 +1,25 @@
-"""Symbolic scale exponents.
+"""Symbolic scaling exponents.
 
-A scale such as ``width^(-1/2) * depth^(-1)`` is a `Mono`: a map from scaling axis
-to an exact rational exponent. Unknown per-parameter exponents are `Var`s, and an
-`Affine` is a constant `Mono` plus a rational combination of `Var`s. Every scaling
-rule in the engine is written in terms of `+`, `-`, scalar `*` and `max`, so the
-same rule code runs on `Affine` (to build the linear program) and on `Mono` (to
-evaluate a solved parameterization).
+``Envelope`` represents max-of-min piecewise exponents on nonnegative scaling
+rays; arithmetic and comparisons preserve that representation.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass
 from fractions import Fraction
+from functools import lru_cache, reduce
+from math import gcd, lcm
 from typing import Iterable, Mapping, Union
+
+from .errors import ScaleTooComplex
 
 Number = Union[int, Fraction, str]
 
 # Short names used when printing exponents.
 AXIS_SYMBOLS = {"width": "n", "depth": "L", "batch": "B", "tokens": "D"}
+
+
+ZERO = Fraction(0)
 
 
 def frac(x: Number) -> Fraction:
@@ -39,44 +42,62 @@ class Mono:
         return Mono(tuple(sorted((a, p) for a, p in items if p != 0)))
 
     def get(self, axis: str) -> Fraction:
-        return dict(self.powers).get(axis, Fraction(0))
+        return next((p for a, p in self.powers if a == axis), ZERO)
+
+    def at(self, rates: Mapping[str, Fraction]) -> Fraction:
+        """The exponent along the ray on which each given axis's log-size grows at its rate (the others fixed)."""
+        return sum((p * rates[a] for a, p in self.powers if a in rates), ZERO)
 
     @property
     def axes(self) -> set[str]:
         return {a for a, _ in self.powers}
 
     def _combine(self, other: "Mono", op) -> "Mono":
-        axes = self.axes | other.axes
-        return Mono.from_dict({a: op(self.get(a), other.get(a)) for a in axes})
+        """``op`` (a sum or a difference) per axis."""
+        out = dict(self.powers)
+        for a, p in other.powers:
+            out[a] = op(out.get(a, ZERO), p)
+        return Mono(tuple(sorted((a, p) for a, p in out.items() if p)))
 
     def __add__(self, other):
+        if isinstance(other, Envelope):
+            return other + self
         if not isinstance(other, Mono):
             return NotImplemented
         return self._combine(other, lambda x, y: x + y)
 
     def __sub__(self, other):
+        if isinstance(other, Envelope):
+            return -other + self
         if not isinstance(other, Mono):
             return NotImplemented
         return self._combine(other, lambda x, y: x - y)
 
     def __neg__(self) -> "Mono":
-        return Mono.from_dict({a: -p for a, p in self.powers})
+        return Mono(tuple((a, -p) for a, p in self.powers))
 
     def __mul__(self, k: Number) -> "Mono":
         k = frac(k)
-        return Mono.from_dict({a: p * k for a, p in self.powers})
+        return Mono(tuple((a, p * k) for a, p in self.powers)) if k else ONE
 
     __rmul__ = __mul__
 
     def __truediv__(self, k: Number) -> "Mono":
         return self * (1 / frac(k))
 
-    def max(self, other: "Mono") -> "Mono":
-        """Componentwise max: an upper bound on a sum of the two scales when every axis grows."""
-        return self._combine(other, max)
+    def max(self, other: "Scale") -> "Scale":
+        """The scale of a sum of the two: their max on every ray."""
+        return mono_max((self, other))
 
-    def min(self, other: "Mono") -> "Mono":
-        return self._combine(other, min)
+    def min(self, other: "Scale") -> "Scale":
+        return mono_min((self, other))
+
+    def le(self, other: "Scale") -> bool:
+        """At most ``other`` on every ray."""
+        if isinstance(other, Envelope):
+            return _violation(_groups(self), other.groups) is None
+        mine, theirs = dict(self.powers), dict(other.powers)
+        return all(mine.get(a, ZERO) <= theirs.get(a, ZERO) for a in mine.keys() | theirs.keys())
 
     def value(self, ratios: Mapping[str, float]) -> float:
         """Numerical factor for concrete axis ratios, e.g. ``{"width": 4096 / 256}``."""
@@ -84,9 +105,6 @@ class Mono:
         for axis, p in self.powers:
             result *= ratios[axis] ** float(p)
         return result
-
-    def le(self, other: "Mono") -> bool:
-        return all(self.get(a) <= other.get(a) for a in self.axes | other.axes)
 
     def __str__(self) -> str:
         if not self.powers:
@@ -103,58 +121,303 @@ class Mono:
 ONE = Mono()
 
 
-def mono_max(items: Iterable[Mono]) -> Mono | None:
-    result = None
-    for m in items:
-        result = m if result is None else result.max(m)
-    return result
-
-
-@dataclass(frozen=True)
+@dataclass(frozen=True, eq=False)
 class Envelope:
-    """The min (or max) of monomials: a rule that is not a single power law, e.g. a learning rate
-    ~ min(L_outer^-1/2, L_mid^-1/2) for a quantity feeding two residual stacks of independent depth.
-    Supports adding/subtracting monomials, negation (min <-> max) and scaling by a nonzero number."""
+    """A piecewise exponent represented as a max of minima of monomials."""
 
-    kind: str                     # "min" or "max"
-    terms: tuple[Mono, ...]
+    groups: tuple[tuple[Mono, ...], ...]
 
-    def value(self, ratios: Mapping[str, float]) -> float:
-        values = [t.value(ratios) for t in self.terms]
-        return min(values) if self.kind == "min" else max(values)
+    def at(self, rates: Mapping[str, Fraction]) -> Fraction:
+        return max(min(m.at(rates) for m in g) for g in self.groups)
+
+    def get(self, axis: str) -> Fraction:
+        """The exponent along ``axis`` alone."""
+        return self.at({axis: Fraction(1)})
+
+    @property
+    def axes(self) -> set[str]:
+        return {a for g in self.groups for m in g for a in m.axes}
+
+    @property
+    def kind(self) -> str:
+        """"min" or "max" for a min or a max of monomials (`terms`); other envelopes have neither."""
+        if len(self.groups) == 1:
+            return "min"
+        if all(len(g) == 1 for g in self.groups):
+            return "max"
+        raise ValueError(f"{self} is neither a min nor a max of power laws")
+
+    @property
+    def terms(self) -> tuple[Mono, ...]:
+        return self.groups[0] if self.kind == "min" else tuple(g[0] for g in self.groups)
 
     def __add__(self, other):
         if isinstance(other, Mono):
-            return Envelope(self.kind, tuple(t + other for t in self.terms))
+            return Envelope(_sorted([[m + other for m in g] for g in self.groups]))
+        if isinstance(other, Envelope):
+            return _normal([[a + b for a in g for b in h] for g, h in _summands(self.groups, other.groups)])
         return NotImplemented
 
     __radd__ = __add__
 
+    def __neg__(self) -> "Scale":
+        # -max_i min G_i = min_i max(-G_i)
+        return mono_min(mono_max(-m for m in g) for g in self.groups)
+
     def __sub__(self, other):
-        if isinstance(other, Mono):
+        if isinstance(other, (Mono, Envelope)):
             return self + (-other)
         return NotImplemented
 
-    def __rsub__(self, other):
-        return (-self) + other
-
-    def __neg__(self) -> "Envelope":
-        return Envelope("max" if self.kind == "min" else "min", tuple(-t for t in self.terms))
-
-    def __mul__(self, k: Number) -> "Envelope":
-        """k * min(t) = min(k t) for k > 0 (max for k < 0)."""
+    def __mul__(self, k: Number) -> "Scale":
         k = frac(k)
+        if k < 0:
+            return (-self) * -k
         if k == 0:
-            raise ValueError("an envelope times 0 is the monomial 1, not an envelope")
-        kind = self.kind if k > 0 else ("max" if self.kind == "min" else "min")
-        return Envelope(kind, tuple(t * k for t in self.terms))
+            return ONE
+        return Envelope(_sorted([[m * k for m in g] for g in self.groups]))
 
     __rmul__ = __mul__
 
+    def __truediv__(self, k: Number) -> "Scale":
+        return self * (1 / frac(k))
+
+    def max(self, other: "Scale") -> "Scale":
+        return mono_max((self, other))
+
+    def min(self, other: "Scale") -> "Scale":
+        return mono_min((self, other))
+
+    def le(self, other: "Scale") -> bool:
+        return _violation(self.groups, _groups(other)) is None
+
+    def __eq__(self, other) -> bool:
+        return isinstance(other, Envelope) and (self.groups == other.groups or self.le(other) and other.le(self))
+
+    def __hash__(self) -> int:
+        # the nonzero values on the coordinate rays: a zero one's axis can be absent from an equal envelope
+        return hash(tuple(sorted((a, v) for a in self.axes if (v := self.get(a)) != 0)))
+
+    def value(self, ratios: Mapping[str, float]) -> float:
+        return max(min(m.value(ratios) for m in g) for g in self.groups)
+
     def __str__(self) -> str:
-        return f"{self.kind}({', '.join(str(t) for t in self.terms)})"
+        if len(self.groups) == 1:
+            return f"min({', '.join(map(str, self.groups[0]))})"
+        parts = [str(g[0]) if len(g) == 1 else f"min({', '.join(map(str, g))})" for g in self.groups]
+        return f"max({', '.join(parts)})"
 
     __repr__ = __str__
+
+
+Scale = Union[Mono, Envelope]
+
+
+def mono_max(items: Iterable[Scale]) -> Scale | None:
+    """The max of scales on every ray (None for no scales)."""
+    groups = [g for x in items for g in _groups(x)]
+    return _normal(groups) if groups else None
+
+
+def mono_min(items: Iterable[Scale]) -> Scale | None:
+    """The min of scales on every ray (None for no scales): distributed into the max-of-mins form one scale at a time,
+    each partial result in normal form. The form can need exponentially many groups (a min of k two-term maxes: up
+    to 2^k); the engine's scales have a few."""
+    items = list(items)
+    if not items:
+        return None
+    return reduce(lambda x, y: _normal([[*g, *h] for g in _groups(x) for h in _groups(y)]), items[1:],
+                  _normal([list(g) for g in _groups(items[0])]))
+
+
+def ray_label(rates: Mapping[str, Fraction]) -> str:
+    """A ray by its integer rates, e.g. "width=1, depth=2"."""
+    scale = lcm(*(r.denominator for r in rates.values()))
+    ints = {a: int(r * scale) for a, r in rates.items() if r}
+    common = gcd(*ints.values())
+    return ", ".join(f"{a}={x // common}" for a, x in sorted(ints.items()))
+
+
+def witness(x: Scale, y: Scale) -> dict[str, Fraction] | None:
+    """A ray on which ``x`` exceeds ``y`` (None: x <= y on every ray)."""
+    ray = _violation(_groups(x), _groups(y))
+    return None if ray is None else dict(ray)
+
+
+def _groups(x: Scale) -> tuple[tuple[Mono, ...], ...]:
+    return x.groups if isinstance(x, Envelope) else ((x,),)
+
+
+def _sorted(groups) -> tuple[tuple[Mono, ...], ...]:
+    """Each group's distinct monomials sorted, and the distinct groups sorted: a form independent of input order."""
+    return tuple(sorted({tuple(sorted(set(g), key=_key)) for g in groups}, key=lambda g: [_key(m) for m in g]))
+
+
+def _key(m: Mono):
+    return m.powers
+
+
+
+# Every derivation of the behaviour dump, routed blocks and frontier replicas needs at most 10 monomials.
+MAX_MONOMIALS = 32
+
+
+def _normal(groups) -> Scale:
+    """The max over ``groups`` of their mins, without redundant monomials or groups, as a `Mono` where it is one."""
+    return _reduced(_sorted(groups))
+
+
+@lru_cache(maxsize=1 << 16)
+def _reduced(groups: tuple[tuple[Mono, ...], ...]) -> Scale:
+    groups = tuple(tuple(m for m in g if not any(o.le(m) and o != m for o in g)) for g in groups)
+    groups = _sorted(groups)
+    singles = [g[0] for g in groups if len(g) == 1]
+    groups = tuple(g for g in groups if not any(m.le(h) and g != (h,) for m in g for h in singles))
+    result = _normal_form(groups)
+    reduced_size = sum(map(len, _groups(result)))
+    if reduced_size > MAX_MONOMIALS:
+        raise ScaleTooComplex(f"a reduced scale of {reduced_size} monomials (more than {MAX_MONOMIALS})")
+    return result
+
+
+@lru_cache(maxsize=1 << 16)
+def _normal_form(groups: tuple[tuple[Mono, ...], ...]) -> Scale:
+    """Return an irredundant sorted form; the representation is not proven unique. Every group or monomial dropped is
+    one whose removal `_violation` proves leaves the max unchanged on every ray, so the value is exact."""
+    reduced = []
+    for g in groups:
+        g = [m for m in g if not any(o.le(m) and o != m for o in g)]
+        for m in list(g):                     # one at a time: two terms can each be redundant given the other
+            rest = [o for o in g if o != m]
+            if rest and _violation((tuple(rest),), ((m,),)) is None:
+                g = rest
+        reduced.append(g)
+    kept = []
+    for g in sorted(_sorted(reduced), key=len):
+        # insertion: kept stays irredundant with the max of the groups seen, so each check is against the kept groups
+        # only, not all of them
+        if kept and _violation((g,), tuple(kept)) is None:
+            continue
+        for h in list(kept):
+            if _violation((h,), tuple(o for o in kept + [g] if o != h)) is None:
+                kept.remove(h)
+        kept.append(g)
+    kept = list(_sorted(kept))
+    changed = True
+    while changed:                            # drop monomials whose removal leaves the max unchanged, then groups
+        changed = False
+        for i, g in enumerate(kept):
+            for m in g:
+                fewer = tuple(o for o in g if o != m)
+                if fewer and _violation((fewer,), tuple(kept)) is None:
+                    kept[i] = g = fewer
+                    changed = True
+        for g in list(kept) if changed else ():
+            rest = tuple(h for h in kept if h != g)
+            if rest and _violation((g,), rest) is None:
+                kept.remove(g)
+        kept = list(_sorted(kept))
+    if len(kept) == 1 and len(kept[0]) == 1:
+        return kept[0][0]
+    envelope = Envelope(tuple(kept))
+    linear = Mono.from_dict({a: envelope.get(a) for a in envelope.axes})
+    if _same(envelope.groups, ((linear,),)):
+        return linear
+    if len(kept) > 1 and any(len(g) > 1 for g in kept):
+        # its pieces are among its monomials: a concave one is the min of those above it, a convex one the max of
+        # those below
+        monos = list(dict.fromkeys(m for g in kept for m in g))
+        above = tuple(m for m in monos if _violation(envelope.groups, ((m,),)) is None)
+        if above and _same(envelope.groups, (above,)):
+            return _normal([list(above)])
+        below = [(m,) for m in monos if _violation(((m,),), envelope.groups) is None]
+        if below and _same(envelope.groups, tuple(below)):
+            return _normal([list(g) for g in below])
+    return envelope
+
+
+def _same(f, g) -> bool:
+    return _violation(f, g) is None and _violation(g, f) is None
+
+
+@lru_cache(maxsize=1 << 16)       # results are shared: callers copy a ray before handing it out
+def _violation(f, g) -> dict[str, Fraction] | None:
+    """Return a nonnegative ray where f > g, or None."""
+    for group in f:
+        # an h that some m of F lies below on every ray is never below min F
+        options = [(group, [h for h in hs if not any(m.le(h) for m in group)]) for hs in g]
+        w = _search(options)
+        if w is not None:
+            return w
+    return None
+
+
+@lru_cache(maxsize=1 << 16)
+def _summands(f, g) -> list[tuple[tuple[Mono, ...], tuple[Mono, ...]]]:
+    """Return group pairs that attain f + g on an open set of rays."""
+    def options(groups):
+        return {group: [(group, [h for h in hs if not any(m.le(h) and m != h for m in group)])
+                        for hs in groups if hs != group] for group in groups}
+    first, second = options(f), options(g)
+    return [(a, b) for a in f for b in g if _search(first[a] + second[b]) is not None]
+
+
+def _search(options: list[tuple[tuple[Mono, ...], list[Mono]]]) -> dict[str, Fraction] | None:
+    """A ray where every (F, H) of ``options`` has a strict minimiser h of H with h < m (or h = m) for each m of F."""
+    if not all(hs for _, hs in options):
+        return None
+    return _choose(sorted(options, key=lambda o: len(o[1])), [], None) if options else {}
+
+
+def _choose(options, rows: list[Mono], ray) -> dict[str, Fraction] | None:
+    (group, first), rest = options[0], options[1:]
+    for h in first:
+        new = [m - h for m in group if m != h] + [o - h for o in first if o != h]
+        # the parent's ray serves where it already lies in this cone
+        w = ray if ray is not None and all(r.at(ray) > 0 for r in new) else _positive_ray(rows + new)
+        if w is not None and rest:
+            w = _choose(rest, rows + new, w)
+        if w is not None:
+            return w
+    return None
+
+
+def _positive_ray(rows: list[Mono]) -> dict[str, Fraction] | None:
+    """Return a nonnegative ray positive on every row, or None."""
+    if any(not r.powers for r in rows):
+        return None
+    if not rows:
+        return {}
+    axes = sorted({a for r in rows for a in r.axes})
+    n, m = len(axes), len(rows)
+    scale = lcm(*(p.denominator for r in rows for _, p in r.powers))
+    ints = [[int(r.get(a) * scale) for a in axes] for r in rows]
+    shift = max(1, 1 - min(map(min, ints)))
+    table = [[ints[i][j] + shift for i in range(m)] + [int(k == j) for k in range(n)] + [1] for j in range(n)]
+    table.append([-1] * m + [0] * (n + 1))                                    # the objective row
+    basis = list(range(m, m + n))
+    divisor = 1                                                               # the entries are over the last pivot
+    while True:
+        enter = next((j for j in range(m + n) if table[n][j] < 0), None)      # Bland's rule: no cycling
+        if enter is None:
+            break
+        leave = min((i for i in range(n) if table[i][enter] > 0),
+                    key=lambda i: (Fraction(table[i][-1], table[i][enter]), basis[i]))
+        pivot_row, pivot = table[leave], table[leave][enter]
+        for i, row in enumerate(table):
+            if i != leave:
+                factor = row[enter]
+                table[i] = [(x * pivot - factor * y) // divisor for x, y in zip(row, pivot_row)]
+        divisor = pivot
+        basis[leave] = enter
+    duals = table[n][m:m + n]
+    w = {a: Fraction(x, sum(duals)) for a, x in zip(axes, duals) if x}
+    if all(r.at(w) > 0 for r in rows):
+        return w
+    y = {basis[i]: table[i][-1] for i in range(n) if basis[i] < m}
+    if not y or any(sum(ints[i][j] * v for i, v in y.items()) > 0 for j in range(n)):
+        raise ArithmeticError(f"the ray search over {rows} found neither a ray nor a certificate")
+    return None
 
 
 @dataclass(frozen=True)
@@ -172,9 +435,9 @@ class Var:
 
 @dataclass(frozen=True)
 class Affine:
-    """``const + sum(coeff * var)``, with exponent-valued (Mono) constant and variables."""
+    """``const + sum(coeff * var)``, with a scale-valued (`Mono` or `Envelope`) constant and variables."""
 
-    const: Mono = ONE
+    const: Scale = ONE
     coeffs: tuple[tuple[Var, Fraction], ...] = ()
 
     @staticmethod
@@ -182,12 +445,12 @@ class Affine:
         return Affine(ONE, ((v, Fraction(1)),))
 
     @staticmethod
-    def _make(const: Mono, coeffs: Mapping[Var, Fraction]) -> "Affine":
+    def _make(const: Scale, coeffs: Mapping[Var, Fraction]) -> "Affine":
         items = tuple(sorted(((v, c) for v, c in coeffs.items() if c != 0), key=lambda vc: (vc[0].kind, vc[0].owner)))
         return Affine(const, items)
 
     def __add__(self, other):
-        if isinstance(other, Mono):
+        if isinstance(other, (Mono, Envelope)):
             return Affine(self.const + other, self.coeffs)
         if isinstance(other, Affine):
             coeffs = dict(self.coeffs)
@@ -217,7 +480,7 @@ class Affine:
         return self * (1 / frac(k))
 
     def __str__(self) -> str:
-        terms = [str(self.const)] if self.const.powers or not self.coeffs else []
+        terms = [str(self.const)] if self.const != ONE or not self.coeffs else []
         terms += [(str(v) if c == 1 else f"{c}*{v}") for v, c in self.coeffs]
         return " + ".join(terms)
 

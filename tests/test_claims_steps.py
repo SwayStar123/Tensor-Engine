@@ -238,6 +238,9 @@ def test_delta_rule_random_part_uses_spectral_gain():
         def require_le(self, *args):
             pass
 
+        def regime(self, *args):
+            pass
+
     sigma, x, dx = Mono.of(width=F(-1, 2)), ONE, Mono.of(width=F(-1, 3))
     for op in [o for o in transformer(n_layers=1).ops if o.kind == "linear"]:
         fi, fo = Graph.fans(op)

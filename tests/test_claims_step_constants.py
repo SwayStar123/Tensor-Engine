@@ -243,9 +243,10 @@ def test_the_softmax_backward_energy_reads_the_claims_formula(monkeypatch):
     class Context:
         class ctx:
             notes = {"out": (1.0, "causal")}
+            position_extents = None
         seq_len = 8
 
-    op = type("Op", (), {"output": "out"})()
+    op = type("Op", (), {"output": "out", "attrs": {}})()
     before = softmax_module.Softmax().first_step(op, [], None, Context).backward(Stat(1.0))[0].rms
     doubled = ConstClaim(**{**SOFTMAX_BACKWARD_SECOND_MOMENT.__dict__, "formula": lambda p: 4 * SOFTMAX_BACKWARD_SECOND_MOMENT.formula(p)})
     patch_claim(monkeypatch, claims_package, "SOFTMAX_BACKWARD_SECOND_MOMENT", doubled)

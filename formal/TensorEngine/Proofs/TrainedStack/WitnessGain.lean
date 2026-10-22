@@ -49,8 +49,10 @@ theorem pngain_gainHist {b1 b2 ε : ℝ} (hb1 : 0 ≤ b1) (hb : b1 ^ 2 < b2) (hb
     PNGainAdam (fun _ => gainHist b1 b2 ε t c a) (gainHist b1 b2 ε t c 0) uS := by
   have hup : UB (fun N => |c * N ^ a| ^ 2) uS := by rw [h]; exact ub_abs_rpow_sq c a
   have hupF : UB (fun N => |c * N ^ (0 : ℝ)| ^ 2) 0 := by simpa using ub_abs_rpow_sq c 0
+  have hb1' : b1 < 1 := by nlinarith [sq_nonneg b1]
+  have hb2' : 0 < b2 := lt_of_le_of_lt (sq_nonneg b1) hb
   exact ⟨b1, b2, ε, t, fun _ N => c * N ^ a, fun _ N => c * N ^ (0 : ℝ), fun N => |c * N ^ a|,
-    fun N => |c * N ^ (0 : ℝ)|, hb1, hb, hb2, hε, ht, fun s _ _ N => ⟨le_rfl, le_rfl⟩,
+    fun N => |c * N ^ (0 : ℝ)|, hb1, hb1', hb2', hb2, hε, ht, fun s _ _ N => ⟨le_rfl, le_rfl⟩,
     fun l => ⟨fun _ _ _ _ => 1, fun N ω j => rfl, fun N ω j => rfl⟩,
     ⟨fun _ _ _ _ => 1, fun N ω j => rfl, fun N ω j => rfl⟩, hup, hupF⟩
 
@@ -64,14 +66,17 @@ theorem gainHist_fix (b1 b2 ε : ℝ) (t : ℕ) (c a : ℝ) (N : ℝ) (τ : Om N
 theorem gain_nonzero {b1 b2 ε : ℝ} (hb1 : 0 ≤ b1) (hb : b1 ^ 2 < b2) (hb2 : b2 < 1) (hε : 0 ≤ ε) {t : ℕ}
     (ht : 1 ≤ t) {c : ℝ} (hc : c ≠ 0) (a : ℝ) {N : ℝ} (hN : 0 < N) :
     gstep b1 b2 ε t c a N ≠ 0 ∧ (2 ≤ t → ggrown b1 b2 ε t c a N ≠ 0) := by
+  have hb1' : b1 < 1 := by nlinarith [sq_nonneg b1]
+  have hb2' : 0 < b2 := lt_of_le_of_lt (sq_nonneg b1) hb
   have hd1 : 0 < 1 / (1 + ε) := by positivity
   have hp : 0 < N ^ a := Real.rpow_pos_of_pos hN _
   have hc' : c * N ^ a ≠ 0 := mul_ne_zero hc hp.ne'
   refine ⟨?_, fun h2 => ?_⟩
   · show -(c * N ^ a) * hd b1 b2 ε t ≠ 0
-    rw [hd_eq hb1 hb hb2 hε ht]; exact mul_ne_zero (neg_ne_zero.2 hc') hd1.ne'
+    rw [hd_eq hb1 hb1' hb2' hb2 hε ht]
+    exact mul_ne_zero (neg_ne_zero.2 hc') hd1.ne'
   · show -∑ s ∈ Finset.Ico 1 t, c * N ^ a * hd b1 b2 ε s ≠ 0
-    rw [Finset.sum_congr rfl fun s hs => by rw [hd_eq hb1 hb hb2 hε (Finset.mem_Ico.1 hs).1]]
+    rw [Finset.sum_congr rfl fun s hs => by rw [hd_eq hb1 hb1' hb2' hb2 hε (Finset.mem_Ico.1 hs).1]]
     simp only [Finset.sum_const, Nat.card_Ico, nsmul_eq_mul]
     have : (0 : ℝ) < (t - 1 : ℕ) := by exact_mod_cast (by omega : 0 < t - 1)
     have : (t - 1 : ℕ) * (c * N ^ a * (1 / (1 + ε))) ≠ 0 := mul_ne_zero this.ne' (mul_ne_zero hc' hd1.ne')
@@ -85,8 +90,10 @@ theorem witness_one_gain {b1 b2 ε : ℝ} (hb1 : 0 ≤ b1) (hb : b1 ^ 2 < b2) (h
         (PNEvent Lb Ze Za Zb Zo) Lb i) PreNorm.vals[i]) ∧
     (∀ N : ℝ, volume (PNEvent Lb Ze Za Zb Zo N)ᶜ ≤ ENNReal.ofReal ((9 * Real.exp (-8)) ^ (d0 N + n N))
       + (Lb N : ENNReal) * (2 * ENNReal.ofReal ((9 * Real.exp (-8)) ^ (n N + m N)))
-      + ENNReal.ofReal ((9 * Real.exp (-8)) ^ (n N + d3 N))) :=
-  prenorm_trained_one_gain_natural r_nonneg (histNet_base0 hb1 hb hb2 hε ht c)
+      + ENNReal.ofReal ((9 * Real.exp (-8)) ^ (n N + d3 N))) := by
+  have hb1' : b1 < 1 := by nlinarith [sq_nonneg b1]
+  have hb2' : 0 < b2 := lt_of_le_of_lt (sq_nonneg b1) hb
+  exact prenorm_trained_one_gain_natural r_nonneg (histNet_base0 hb1 hb1' hb2' hb2 hε ht c)
     (pngain_gainHist hb1 hb hb2 hε ht c 0 (uS := 0) (by ring)) (wnet_isGauss _ _) indep_Ze hasLaw_Ze
     (fun N l hl => indep_Za hl) (fun N l hl => hasLaw_Za hl) (fun N l hl => indep_Zb hl)
     (fun N l hl => hasLaw_Zb hl) indep_Zo hasLaw_Zo
@@ -99,8 +106,10 @@ theorem witness_half_gain {b1 b2 ε : ℝ} (hb1 : 0 ≤ b1) (hb : b1 ^ 2 < b2) (
         (PNEvent Lb Ze Za Zb Zo) Lb i) PreNorm.valsHalf[i]) ∧
     (∀ N : ℝ, volume (PNEvent Lb Ze Za Zb Zo N)ᶜ ≤ ENNReal.ofReal ((9 * Real.exp (-8)) ^ (d0 N + n N))
       + (Lb N : ENNReal) * (2 * ENNReal.ofReal ((9 * Real.exp (-8)) ^ (n N + m N)))
-      + ENNReal.ofReal ((9 * Real.exp (-8)) ^ (n N + d3 N))) :=
-  prenorm_trained_half_sym_gain_natural r_nonneg (histNetH_base0 hb1 hb hb2 hε ht c)
+      + ENNReal.ofReal ((9 * Real.exp (-8)) ^ (n N + d3 N))) := by
+  have hb1' : b1 < 1 := by nlinarith [sq_nonneg b1]
+  have hb2' : 0 < b2 := lt_of_le_of_lt (sq_nonneg b1) hb
+  exact prenorm_trained_half_sym_gain_natural r_nonneg (histNetH_base0 hb1 hb1' hb2' hb2 hε ht c)
     (pngain_gainHist hb1 hb hb2 hε ht c (-(1 / 2)) (by rw [val_depth]; push_cast; ring)) (wnet_isGauss _ _)
     measurable_Ze (fun N l hl => measurable_Za l N) (fun N l hl => measurable_Zb l N) measurable_Zo indep_Ze hasLaw_Ze
     (fun N l hl => indep_Za hl) (fun N l hl => hasLaw_Za hl) (fun N l hl => indep_Zb hl) (fun N l hl => hasLaw_Zb hl)

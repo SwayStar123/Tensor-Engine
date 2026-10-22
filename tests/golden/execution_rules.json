@@ -3,6 +3,7 @@
   "factors": {
    "scores": {}
   },
+  "numeric_scales": [],
   "rules": {
    "W_k": {"eps": {"width": "-2"}, "init_std": {"width": "-1/2"}, "lr": {"width": "-1"}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "heads x head_dim x d_model", "weight_decay": {"width": "1"}},
    "W_o": {"eps": {"width": "-2"}, "init_std": {"width": "-1/2"}, "lr": {"width": "-1"}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_model x d_model", "weight_decay": {"width": "1"}},
@@ -18,6 +19,7 @@
   "factors": {
    "scores": {}
   },
+  "numeric_scales": [],
   "rules": {
    "W_k": {"eps": {"width": "-3"}, "init_std": {}, "lr": {"width": "-1/2"}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "heads x head_dim x d_model", "weight_decay": {"width": "1/2"}},
    "W_o": {"eps": {"width": "-3"}, "init_std": {}, "lr": {"width": "-1/2"}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_model x d_model", "weight_decay": {"width": "1/2"}},
@@ -33,6 +35,7 @@
   "factors": {
    "scores": {}
   },
+  "numeric_scales": [],
   "rules": {
    "W_k": {"eps": {"width": "-1"}, "init_std": {"width": "-1/2"}, "lr": {"width": "-1"}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": true, "shape": "heads x head_dim x d_model", "weight_decay": {"width": "1"}},
    "W_o": {"eps": {"width": "-1"}, "init_std": {"width": "-1/2"}, "lr": {"width": "-1"}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": true, "shape": "d_model x d_model", "weight_decay": {"width": "1"}},
@@ -48,6 +51,7 @@
   "factors": {
    "scores": {}
   },
+  "numeric_scales": [],
   "rules": {
    "W_k": {"eps": {"width": "-3/2"}, "init_std": {}, "lr": {"width": "-1/2"}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": true, "shape": "heads x head_dim x d_model", "weight_decay": {"width": "1/2"}},
    "W_o": {"eps": {"width": "-3/2"}, "init_std": {}, "lr": {"width": "-1/2"}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": true, "shape": "d_model x d_model", "weight_decay": {"width": "1/2"}},
@@ -63,6 +67,7 @@
   "factors": {
    "scores": {}
   },
+  "numeric_scales": [],
   "rules": {
    "W_k": {"eps": {}, "init_std": {"width": "-1/2"}, "lr": {}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "heads x head_dim x d_model", "weight_decay": null},
    "W_o": {"eps": {}, "init_std": {"width": "-1/2"}, "lr": {}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_model x d_model", "weight_decay": null},
@@ -78,6 +83,7 @@
   "factors": {
    "scores": {}
   },
+  "numeric_scales": [],
   "rules": {
    "W_k": {"eps": {"width": "-1/2"}, "init_std": {}, "lr": {}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "heads x head_dim x d_model", "weight_decay": null},
    "W_o": {"eps": {"width": "-1/2"}, "init_std": {}, "lr": {}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_model x d_model", "weight_decay": null},
@@ -93,6 +99,7 @@
   "factors": {
    "scores": {}
   },
+  "numeric_scales": [],
   "rules": {
    "W_k": {"eps": null, "init_std": {"width": "-1/2"}, "lr": {"width": "-1"}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": true, "shape": "heads x head_dim x d_model", "weight_decay": {"width": "1"}},
    "W_o": {"eps": null, "init_std": {"width": "-1/2"}, "lr": {"width": "-1"}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": true, "shape": "d_model x d_model", "weight_decay": {"width": "1"}},
@@ -108,6 +115,7 @@
   "factors": {
    "scores": {}
   },
+  "numeric_scales": [],
   "rules": {
    "W_k": {"eps": null, "init_std": {}, "lr": {"width": "-1/2"}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": true, "shape": "heads x head_dim x d_model", "weight_decay": {"width": "1/2"}},
    "W_o": {"eps": null, "init_std": {}, "lr": {"width": "-1/2"}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": true, "shape": "d_model x d_model", "weight_decay": {"width": "1/2"}},
@@ -123,6 +131,7 @@
   "factors": {
    "scores": {}
   },
+  "numeric_scales": [],
   "rules": {
    "W_k": {"eps": {}, "init_std": {"width": "-1/2"}, "lr": {}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "heads x head_dim x d_model", "weight_decay": {}},
    "W_o": {"eps": {}, "init_std": {"width": "-1/2"}, "lr": {}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_model x d_model", "weight_decay": {}},
@@ -138,6 +147,7 @@
   "factors": {
    "scores": {}
   },
+  "numeric_scales": [],
   "rules": {
    "W_k": {"eps": {"width": "-1/2"}, "init_std": {}, "lr": {"width": "1/2"}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "heads x head_dim x d_model", "weight_decay": {"width": "-1/2"}},
    "W_o": {"eps": {"width": "-1/2"}, "init_std": {}, "lr": {"width": "1/2"}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_model x d_model", "weight_decay": {"width": "-1/2"}},
@@ -153,6 +163,7 @@
   "factors": {
    "scores": {}
   },
+  "numeric_scales": [],
   "rules": {
    "W_k": {"eps": {"width": "-1"}, "init_std": {"width": "-1/2"}, "lr": {"width": "-1"}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "heads x head_dim x d_model", "weight_decay": null},
    "W_o": {"eps": {"width": "-1"}, "init_std": {"width": "-1/2"}, "lr": {"width": "-1"}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_model x d_model", "weight_decay": null},
@@ -168,6 +179,7 @@
   "factors": {
    "scores": {}
   },
+  "numeric_scales": [],
   "rules": {
    "W_k": {"eps": {"width": "-3/2"}, "init_std": {}, "lr": {"width": "-1/2"}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "heads x head_dim x d_model", "weight_decay": null},
    "W_o": {"eps": {"width": "-3/2"}, "init_std": {}, "lr": {"width": "-1/2"}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_model x d_model", "weight_decay": null},
@@ -183,6 +195,7 @@
   "factors": {
    "scores": {}
   },
+  "numeric_scales": [],
   "rules": {
    "W_k": {"eps": null, "init_std": {"width": "-1/2"}, "lr": {}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": true, "shape": "heads x head_dim x d_model", "weight_decay": {}},
    "W_o": {"eps": null, "init_std": {"width": "-1/2"}, "lr": {}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": true, "shape": "d_model x d_model", "weight_decay": {}},
@@ -198,6 +211,7 @@
   "factors": {
    "scores": {}
   },
+  "numeric_scales": [],
   "rules": {
    "W_k": {"eps": null, "init_std": {}, "lr": {"width": "1"}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": true, "shape": "heads x head_dim x d_model", "weight_decay": {"width": "-1"}},
    "W_o": {"eps": null, "init_std": {}, "lr": {"width": "1"}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": true, "shape": "d_model x d_model", "weight_decay": {"width": "-1"}},
@@ -213,6 +227,7 @@
   "factors": {
    "scores": {}
   },
+  "numeric_scales": [],
   "rules": {
    "W_k": {"eps": {}, "init_std": {"width": "-1/2"}, "lr": {}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "heads x head_dim x d_model", "weight_decay": {}},
    "W_o": {"eps": {}, "init_std": {"width": "-1/2"}, "lr": {}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_model x d_model", "weight_decay": {}},
@@ -228,6 +243,7 @@
   "factors": {
    "scores": {}
   },
+  "numeric_scales": [],
   "rules": {
    "W_k": {"eps": {"width": "-1"}, "init_std": {}, "lr": {"width": "1/2"}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "heads x head_dim x d_model", "weight_decay": {"width": "-1/2"}},
    "W_o": {"eps": {"width": "-1"}, "init_std": {}, "lr": {"width": "1/2"}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_model x d_model", "weight_decay": {"width": "-1/2"}},
@@ -243,6 +259,7 @@
   "factors": {
    "scores": {}
   },
+  "numeric_scales": [],
   "rules": {
    "W_k": {"eps": {}, "init_std": {"width": "-1/2"}, "lr": {}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "heads x head_dim x d_model", "weight_decay": {}},
    "W_o": {"eps": {}, "init_std": {"width": "-1/2"}, "lr": {}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_model x d_model", "weight_decay": {}},
@@ -258,6 +275,7 @@
   "factors": {
    "scores": {}
   },
+  "numeric_scales": [],
   "rules": {
    "W_k": {"eps": {"width": "-1"}, "init_std": {}, "lr": {}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "heads x head_dim x d_model", "weight_decay": {}},
    "W_o": {"eps": {"width": "-1"}, "init_std": {}, "lr": {}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_model x d_model", "weight_decay": {}},
@@ -273,6 +291,7 @@
   "factors": {
    "scores": {}
   },
+  "numeric_scales": [],
   "rules": {
    "W_k": {"eps": {}, "init_std": {"width": "-1/2"}, "lr": {}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "heads x head_dim x d_model", "weight_decay": {}},
    "W_o": {"eps": {}, "init_std": {"width": "-1/2"}, "lr": {}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_model x d_model", "weight_decay": {}},
@@ -288,6 +307,7 @@
   "factors": {
    "scores": {}
   },
+  "numeric_scales": [],
   "rules": {
    "W_k": {"eps": {"width": "-1"}, "init_std": {}, "lr": {"width": "1/4"}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "heads x head_dim x d_model", "weight_decay": {"width": "-1/4"}},
    "W_o": {"eps": {"width": "-1"}, "init_std": {}, "lr": {"width": "1/4"}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_model x d_model", "weight_decay": {"width": "-1/4"}},
@@ -303,6 +323,7 @@
   "factors": {
    "scores": {}
   },
+  "numeric_scales": [],
   "rules": {
    "W_k": {"eps": {}, "init_std": {"width": "-1/2"}, "lr": {}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "heads x head_dim x d_model", "weight_decay": {}},
    "W_o": {"eps": {}, "init_std": {"width": "-1/2"}, "lr": {}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_model x d_model", "weight_decay": {}},
@@ -318,6 +339,7 @@
   "factors": {
    "scores": {}
   },
+  "numeric_scales": [],
   "rules": {
    "W_k": {"eps": {"width": "-1/2"}, "init_std": {}, "lr": {"width": "1/2"}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "heads x head_dim x d_model", "weight_decay": {"width": "-1/2"}},
    "W_o": {"eps": {"width": "-1/2"}, "init_std": {}, "lr": {"width": "1/2"}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_model x d_model", "weight_decay": {"width": "-1/2"}},
@@ -333,6 +355,7 @@
   "factors": {
    "scores": {}
   },
+  "numeric_scales": [],
   "rules": {
    "W_k": {"eps": null, "init_std": {"width": "-1/2"}, "lr": {"width": "-1/2"}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "heads x head_dim x d_model", "weight_decay": null},
    "W_o": {"eps": null, "init_std": {"width": "-1/2"}, "lr": {"width": "-1/2"}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_model x d_model", "weight_decay": null},
@@ -348,6 +371,7 @@
   "factors": {
    "scores": {}
   },
+  "numeric_scales": [],
   "rules": {
    "W_k": {"eps": null, "init_std": {}, "lr": {"width": "-1/2"}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "heads x head_dim x d_model", "weight_decay": null},
    "W_o": {"eps": null, "init_std": {}, "lr": {"width": "-1/2"}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_model x d_model", "weight_decay": null},
@@ -363,6 +387,7 @@
   "factors": {
    "scores": {}
   },
+  "numeric_scales": [],
   "rules": {
    "W_k": {"eps": {}, "init_std": {"width": "-1/2"}, "lr": {"width": "-1/2"}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "heads x head_dim x d_model", "weight_decay": null},
    "W_o": {"eps": {}, "init_std": {"width": "-1/2"}, "lr": {"width": "-1/2"}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_model x d_model", "weight_decay": null},
@@ -378,6 +403,7 @@
   "factors": {
    "scores": {}
   },
+  "numeric_scales": [],
   "rules": {
    "W_k": {"eps": {"width": "-1"}, "init_std": {}, "lr": {"width": "-1/2"}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "heads x head_dim x d_model", "weight_decay": null},
    "W_o": {"eps": {"width": "-1"}, "init_std": {}, "lr": {"width": "-1/2"}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_model x d_model", "weight_decay": null},
@@ -393,6 +419,7 @@
   "factors": {
    "scores": {}
   },
+  "numeric_scales": [],
   "rules": {
    "W_k": {"eps": {}, "init_std": {"width": "-1/2"}, "lr": {}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "heads x head_dim x d_model", "weight_decay": null},
    "W_o": {"eps": {}, "init_std": {"width": "-1/2"}, "lr": {}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_model x d_model", "weight_decay": null},
@@ -408,6 +435,7 @@
   "factors": {
    "scores": {}
   },
+  "numeric_scales": [],
   "rules": {
    "W_k": {"eps": {"width": "-1/2"}, "init_std": {}, "lr": {}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "heads x head_dim x d_model", "weight_decay": null},
    "W_o": {"eps": {"width": "-1/2"}, "init_std": {}, "lr": {}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_model x d_model", "weight_decay": null},
@@ -429,6 +457,7 @@
    },
    "scores": {}
   },
+  "numeric_scales": [],
   "rules": {
    "W_down": {"eps": {"depth": "-2", "width": "-2"}, "init_std": {"width": "-1/2"}, "lr": {"width": "-1"}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_model x d_ff", "weight_decay": {"width": "1"}},
    "W_gate": {"eps": {"depth": "-2", "width": "-2"}, "init_std": {"width": "-1/2"}, "lr": {"width": "-1"}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_ff x d_model", "weight_decay": {"width": "1"}},
@@ -456,6 +485,7 @@
    },
    "scores": {}
   },
+  "numeric_scales": [],
   "rules": {
    "W_down": {"eps": {"depth": "-2", "width": "-3"}, "init_std": {}, "lr": {"width": "-1/2"}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_model x d_ff", "weight_decay": {"width": "1/2"}},
    "W_gate": {"eps": {"depth": "-2", "width": "-3"}, "init_std": {}, "lr": {"width": "-1/2"}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_ff x d_model", "weight_decay": {"width": "1/2"}},
@@ -483,6 +513,7 @@
    },
    "scores": {}
   },
+  "numeric_scales": [],
   "rules": {
    "W_down": {"eps": {"depth": "-1", "width": "-1"}, "init_std": {"width": "-1/2"}, "lr": {"width": "-1"}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": true, "shape": "d_model x d_ff", "weight_decay": {"width": "1"}},
    "W_gate": {"eps": {"depth": "-1", "width": "-1"}, "init_std": {"width": "-1/2"}, "lr": {"width": "-1"}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": true, "shape": "d_ff x d_model", "weight_decay": {"width": "1"}},
@@ -510,6 +541,7 @@
    },
    "scores": {}
   },
+  "numeric_scales": [],
   "rules": {
    "W_down": {"eps": {"depth": "-1", "width": "-3/2"}, "init_std": {}, "lr": {"width": "-1/2"}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": true, "shape": "d_model x d_ff", "weight_decay": {"width": "1/2"}},
    "W_gate": {"eps": {"depth": "-1", "width": "-3/2"}, "init_std": {}, "lr": {"width": "-1/2"}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": true, "shape": "d_ff x d_model", "weight_decay": {"width": "1/2"}},
@@ -537,6 +569,7 @@
    },
    "scores": {}
   },
+  "numeric_scales": [],
   "rules": {
    "W_down": {"eps": {"depth": "-1"}, "init_std": {"width": "-1/2"}, "lr": {}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_model x d_ff", "weight_decay": null},
    "W_gate": {"eps": {"depth": "-1"}, "init_std": {"width": "-1/2"}, "lr": {}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_ff x d_model", "weight_decay": null},
@@ -564,6 +597,7 @@
    },
    "scores": {}
   },
+  "numeric_scales": [],
   "rules": {
    "W_down": {"eps": {"depth": "-1", "width": "-1/2"}, "init_std": {}, "lr": {}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_model x d_ff", "weight_decay": null},
    "W_gate": {"eps": {"depth": "-1", "width": "-1/2"}, "init_std": {}, "lr": {}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_ff x d_model", "weight_decay": null},
@@ -591,6 +625,7 @@
    },
    "scores": {}
   },
+  "numeric_scales": [],
   "rules": {
    "W_down": {"eps": null, "init_std": {"width": "-1/2"}, "lr": {"width": "-1"}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": true, "shape": "d_model x d_ff", "weight_decay": {"width": "1"}},
    "W_gate": {"eps": null, "init_std": {"width": "-1/2"}, "lr": {"width": "-1"}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": true, "shape": "d_ff x d_model", "weight_decay": {"width": "1"}},
@@ -618,6 +653,7 @@
    },
    "scores": {}
   },
+  "numeric_scales": [],
   "rules": {
    "W_down": {"eps": null, "init_std": {}, "lr": {"width": "-1/2"}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": true, "shape": "d_model x d_ff", "weight_decay": {"width": "1/2"}},
    "W_gate": {"eps": null, "init_std": {}, "lr": {"width": "-1/2"}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": true, "shape": "d_ff x d_model", "weight_decay": {"width": "1/2"}},
@@ -645,6 +681,7 @@
    },
    "scores": {}
   },
+  "numeric_scales": [],
   "rules": {
    "W_down": {"eps": {"depth": "-1"}, "init_std": {"width": "-1/2"}, "lr": {}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_model x d_ff", "weight_decay": {}},
    "W_gate": {"eps": {"depth": "-1"}, "init_std": {"width": "-1/2"}, "lr": {}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_ff x d_model", "weight_decay": {}},
@@ -672,6 +709,7 @@
    },
    "scores": {}
   },
+  "numeric_scales": [],
   "rules": {
    "W_down": {"eps": {"depth": "-1", "width": "-1/2"}, "init_std": {}, "lr": {"width": "1/2"}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_model x d_ff", "weight_decay": {"width": "-1/2"}},
    "W_gate": {"eps": {"depth": "-1", "width": "-1/2"}, "init_std": {}, "lr": {"width": "1/2"}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_ff x d_model", "weight_decay": {"width": "-1/2"}},
@@ -699,6 +737,7 @@
    },
    "scores": {}
   },
+  "numeric_scales": [],
   "rules": {
    "W_down": {"eps": {"depth": "-1", "width": "-1"}, "init_std": {"width": "-1/2"}, "lr": {"width": "-1"}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_model x d_ff", "weight_decay": null},
    "W_gate": {"eps": {"depth": "-1", "width": "-1"}, "init_std": {"width": "-1/2"}, "lr": {"width": "-1"}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_ff x d_model", "weight_decay": null},
@@ -726,6 +765,7 @@
    },
    "scores": {}
   },
+  "numeric_scales": [],
   "rules": {
    "W_down": {"eps": {"depth": "-1", "width": "-3/2"}, "init_std": {}, "lr": {"width": "-1/2"}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_model x d_ff", "weight_decay": null},
    "W_gate": {"eps": {"depth": "-1", "width": "-3/2"}, "init_std": {}, "lr": {"width": "-1/2"}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_ff x d_model", "weight_decay": null},
@@ -753,6 +793,7 @@
    },
    "scores": {}
   },
+  "numeric_scales": [],
   "rules": {
    "W_down": {"eps": null, "init_std": {"width": "-1/2"}, "lr": {"depth": "1"}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": true, "shape": "d_model x d_ff", "weight_decay": {"depth": "-1"}},
    "W_gate": {"eps": null, "init_std": {"width": "-1/2"}, "lr": {"depth": "1"}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": true, "shape": "d_ff x d_model", "weight_decay": {"depth": "-1"}},
@@ -780,6 +821,7 @@
    },
    "scores": {}
   },
+  "numeric_scales": [],
   "rules": {
    "W_down": {"eps": null, "init_std": {}, "lr": {"depth": "1", "width": "1"}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": true, "shape": "d_model x d_ff", "weight_decay": {"depth": "-1", "width": "-1"}},
    "W_gate": {"eps": null, "init_std": {}, "lr": {"depth": "1", "width": "1"}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": true, "shape": "d_ff x d_model", "weight_decay": {"depth": "-1", "width": "-1"}},
@@ -807,6 +849,7 @@
    },
    "scores": {}
   },
+  "numeric_scales": [],
   "rules": {
    "W_down": {"eps": {"depth": "-2"}, "init_std": {"width": "-1/2"}, "lr": {}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_model x d_ff", "weight_decay": {}},
    "W_gate": {"eps": {"depth": "-2"}, "init_std": {"width": "-1/2"}, "lr": {}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_ff x d_model", "weight_decay": {}},
@@ -834,6 +877,7 @@
    },
    "scores": {}
   },
+  "numeric_scales": [],
   "rules": {
    "W_down": {"eps": {"depth": "-2", "width": "-1"}, "init_std": {}, "lr": {"width": "1/2"}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_model x d_ff", "weight_decay": {"width": "-1/2"}},
    "W_gate": {"eps": {"depth": "-2", "width": "-1"}, "init_std": {}, "lr": {"width": "1/2"}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_ff x d_model", "weight_decay": {"width": "-1/2"}},
@@ -861,6 +905,7 @@
    },
    "scores": {}
   },
+  "numeric_scales": [],
   "rules": {
    "W_down": {"eps": {"depth": "-2"}, "init_std": {"width": "-1/2"}, "lr": {"depth": "-1"}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_model x d_ff", "weight_decay": {"depth": "1"}},
    "W_gate": {"eps": {"depth": "-2"}, "init_std": {"width": "-1/2"}, "lr": {"depth": "-1"}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_ff x d_model", "weight_decay": {"depth": "1"}},
@@ -888,6 +933,7 @@
    },
    "scores": {}
   },
+  "numeric_scales": [],
   "rules": {
    "W_down": {"eps": {"depth": "-2", "width": "-1"}, "init_std": {}, "lr": {"depth": "-1"}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_model x d_ff", "weight_decay": {"depth": "1"}},
    "W_gate": {"eps": {"depth": "-2", "width": "-1"}, "init_std": {}, "lr": {"depth": "-1"}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_ff x d_model", "weight_decay": {"depth": "1"}},
@@ -915,6 +961,7 @@
    },
    "scores": {}
   },
+  "numeric_scales": [],
   "rules": {
    "W_down": {"eps": {"depth": "-2"}, "init_std": {"width": "-1/2"}, "lr": {"depth": "-1/2"}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_model x d_ff", "weight_decay": {"depth": "1/2"}},
    "W_gate": {"eps": {"depth": "-2"}, "init_std": {"width": "-1/2"}, "lr": {"depth": "-1/2"}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_ff x d_model", "weight_decay": {"depth": "1/2"}},
@@ -942,6 +989,7 @@
    },
    "scores": {}
   },
+  "numeric_scales": [],
   "rules": {
    "W_down": {"eps": {"depth": "-2", "width": "-1"}, "init_std": {}, "lr": {"depth": "-1/2", "width": "1/4"}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_model x d_ff", "weight_decay": {"depth": "1/2", "width": "-1/4"}},
    "W_gate": {"eps": {"depth": "-2", "width": "-1"}, "init_std": {}, "lr": {"depth": "-1/2", "width": "1/4"}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_ff x d_model", "weight_decay": {"depth": "1/2", "width": "-1/4"}},
@@ -969,6 +1017,7 @@
    },
    "scores": {}
   },
+  "numeric_scales": [],
   "rules": {
    "W_down": {"eps": {"depth": "-1"}, "init_std": {"width": "-1/2"}, "lr": {}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_model x d_ff", "weight_decay": {}},
    "W_gate": {"eps": {"depth": "-1"}, "init_std": {"width": "-1/2"}, "lr": {}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_ff x d_model", "weight_decay": {}},
@@ -996,6 +1045,7 @@
    },
    "scores": {}
   },
+  "numeric_scales": [],
   "rules": {
    "W_down": {"eps": {"depth": "-1", "width": "-1/2"}, "init_std": {}, "lr": {"width": "1/2"}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_model x d_ff", "weight_decay": {"width": "-1/2"}},
    "W_gate": {"eps": {"depth": "-1", "width": "-1/2"}, "init_std": {}, "lr": {"width": "1/2"}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_ff x d_model", "weight_decay": {"width": "-1/2"}},
@@ -1023,6 +1073,7 @@
    },
    "scores": {}
   },
+  "numeric_scales": [],
   "rules": {
    "W_down": {"eps": null, "init_std": {"width": "-1/2"}, "lr": {"width": "-1/2"}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_model x d_ff", "weight_decay": null},
    "W_gate": {"eps": null, "init_std": {"width": "-1/2"}, "lr": {"width": "-1/2"}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_ff x d_model", "weight_decay": null},
@@ -1050,6 +1101,7 @@
    },
    "scores": {}
   },
+  "numeric_scales": [],
   "rules": {
    "W_down": {"eps": null, "init_std": {}, "lr": {"width": "-1/2"}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_model x d_ff", "weight_decay": null},
    "W_gate": {"eps": null, "init_std": {}, "lr": {"width": "-1/2"}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_ff x d_model", "weight_decay": null},
@@ -1077,6 +1129,7 @@
    },
    "scores": {}
   },
+  "numeric_scales": [],
   "rules": {
    "W_down": {"eps": {"depth": "-2"}, "init_std": {"width": "-1/2"}, "lr": {"width": "-1/2"}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_model x d_ff", "weight_decay": null},
    "W_gate": {"eps": {"depth": "-2"}, "init_std": {"width": "-1/2"}, "lr": {"width": "-1/2"}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_ff x d_model", "weight_decay": null},
@@ -1104,6 +1157,7 @@
    },
    "scores": {}
   },
+  "numeric_scales": [],
   "rules": {
    "W_down": {"eps": {"depth": "-2", "width": "-1"}, "init_std": {}, "lr": {"width": "-1/2"}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_model x d_ff", "weight_decay": null},
    "W_gate": {"eps": {"depth": "-2", "width": "-1"}, "init_std": {}, "lr": {"width": "-1/2"}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_ff x d_model", "weight_decay": null},
@@ -1131,6 +1185,7 @@
    },
    "scores": {}
   },
+  "numeric_scales": [],
   "rules": {
    "W_down": {"eps": {"depth": "-1"}, "init_std": {"width": "-1/2"}, "lr": {}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_model x d_ff", "weight_decay": null},
    "W_gate": {"eps": {"depth": "-1"}, "init_std": {"width": "-1/2"}, "lr": {}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_ff x d_model", "weight_decay": null},
@@ -1158,6 +1213,7 @@
    },
    "scores": {}
   },
+  "numeric_scales": [],
   "rules": {
    "W_down": {"eps": {"depth": "-1", "width": "-1/2"}, "init_std": {}, "lr": {}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_model x d_ff", "weight_decay": null},
    "W_gate": {"eps": {"depth": "-1", "width": "-1/2"}, "init_std": {}, "lr": {}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_ff x d_model", "weight_decay": null},
@@ -1179,6 +1235,7 @@
   "factors": {
    "scores": {}
   },
+  "numeric_scales": [],
   "rules": {
    "W_down": {"eps": {"depth": "-2", "width": "-2"}, "init_std": {"width": "-1/2"}, "lr": {"width": "-1"}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_model x d_ff", "weight_decay": {"width": "1"}},
    "W_gate": {"eps": {"depth": "-2", "width": "-2"}, "init_std": {"width": "-1/2"}, "lr": {"width": "-1"}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_ff x d_model", "weight_decay": {"width": "1"}},
@@ -1200,6 +1257,7 @@
   "factors": {
    "scores": {}
   },
+  "numeric_scales": [],
   "rules": {
    "W_down": {"eps": {"depth": "-2", "width": "-3"}, "init_std": {}, "lr": {"width": "-1/2"}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_model x d_ff", "weight_decay": {"width": "1/2"}},
    "W_gate": {"eps": {"depth": "-2", "width": "-3"}, "init_std": {}, "lr": {"width": "-1/2"}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_ff x d_model", "weight_decay": {"width": "1/2"}},
@@ -1221,6 +1279,7 @@
   "factors": {
    "scores": {}
   },
+  "numeric_scales": [],
   "rules": {
    "W_down": {"eps": {"depth": "-1", "width": "-1"}, "init_std": {"width": "-1/2"}, "lr": {"width": "-1"}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": true, "shape": "d_model x d_ff", "weight_decay": {"width": "1"}},
    "W_gate": {"eps": {"depth": "-1", "width": "-1"}, "init_std": {"width": "-1/2"}, "lr": {"width": "-1"}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": true, "shape": "d_ff x d_model", "weight_decay": {"width": "1"}},
@@ -1242,6 +1301,7 @@
   "factors": {
    "scores": {}
   },
+  "numeric_scales": [],
   "rules": {
    "W_down": {"eps": {"depth": "-1", "width": "-3/2"}, "init_std": {}, "lr": {"width": "-1/2"}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": true, "shape": "d_model x d_ff", "weight_decay": {"width": "1/2"}},
    "W_gate": {"eps": {"depth": "-1", "width": "-3/2"}, "init_std": {}, "lr": {"width": "-1/2"}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": true, "shape": "d_ff x d_model", "weight_decay": {"width": "1/2"}},
@@ -1263,6 +1323,7 @@
   "factors": {
    "scores": {}
   },
+  "numeric_scales": [],
   "rules": {
    "W_down": {"eps": {"depth": "-1"}, "init_std": {"width": "-1/2"}, "lr": {}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_model x d_ff", "weight_decay": null},
    "W_gate": {"eps": {"depth": "-1"}, "init_std": {"width": "-1/2"}, "lr": {}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_ff x d_model", "weight_decay": null},
@@ -1284,6 +1345,7 @@
   "factors": {
    "scores": {}
   },
+  "numeric_scales": [],
   "rules": {
    "W_down": {"eps": {"depth": "-1", "width": "-1/2"}, "init_std": {}, "lr": {}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_model x d_ff", "weight_decay": null},
    "W_gate": {"eps": {"depth": "-1", "width": "-1/2"}, "init_std": {}, "lr": {}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_ff x d_model", "weight_decay": null},
@@ -1305,6 +1367,7 @@
   "factors": {
    "scores": {}
   },
+  "numeric_scales": [],
   "rules": {
    "W_down": {"eps": null, "init_std": {"width": "-1/2"}, "lr": {"width": "-1"}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": true, "shape": "d_model x d_ff", "weight_decay": {"width": "1"}},
    "W_gate": {"eps": null, "init_std": {"width": "-1/2"}, "lr": {"width": "-1"}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": true, "shape": "d_ff x d_model", "weight_decay": {"width": "1"}},
@@ -1326,6 +1389,7 @@
   "factors": {
    "scores": {}
   },
+  "numeric_scales": [],
   "rules": {
    "W_down": {"eps": null, "init_std": {}, "lr": {"width": "-1/2"}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": true, "shape": "d_model x d_ff", "weight_decay": {"width": "1/2"}},
    "W_gate": {"eps": null, "init_std": {}, "lr": {"width": "-1/2"}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": true, "shape": "d_ff x d_model", "weight_decay": {"width": "1/2"}},
@@ -1347,6 +1411,7 @@
   "factors": {
    "scores": {}
   },
+  "numeric_scales": [],
   "rules": {
    "W_down": {"eps": {"depth": "-1"}, "init_std": {"width": "-1/2"}, "lr": {}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_model x d_ff", "weight_decay": {}},
    "W_gate": {"eps": {"depth": "-1"}, "init_std": {"width": "-1/2"}, "lr": {}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_ff x d_model", "weight_decay": {}},
@@ -1368,6 +1433,7 @@
   "factors": {
    "scores": {}
   },
+  "numeric_scales": [],
   "rules": {
    "W_down": {"eps": {"depth": "-1", "width": "-1/2"}, "init_std": {}, "lr": {"width": "1/2"}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_model x d_ff", "weight_decay": {"width": "-1/2"}},
    "W_gate": {"eps": {"depth": "-1", "width": "-1/2"}, "init_std": {}, "lr": {"width": "1/2"}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_ff x d_model", "weight_decay": {"width": "-1/2"}},
@@ -1389,6 +1455,7 @@
   "factors": {
    "scores": {}
   },
+  "numeric_scales": [],
   "rules": {
    "W_down": {"eps": {"depth": "-1", "width": "-1"}, "init_std": {"width": "-1/2"}, "lr": {"width": "-1"}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_model x d_ff", "weight_decay": null},
    "W_gate": {"eps": {"depth": "-1", "width": "-1"}, "init_std": {"width": "-1/2"}, "lr": {"width": "-1"}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_ff x d_model", "weight_decay": null},
@@ -1410,6 +1477,7 @@
   "factors": {
    "scores": {}
   },
+  "numeric_scales": [],
   "rules": {
    "W_down": {"eps": {"depth": "-1", "width": "-3/2"}, "init_std": {}, "lr": {"width": "-1/2"}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_model x d_ff", "weight_decay": null},
    "W_gate": {"eps": {"depth": "-1", "width": "-3/2"}, "init_std": {}, "lr": {"width": "-1/2"}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_ff x d_model", "weight_decay": null},
@@ -1431,6 +1499,7 @@
   "factors": {
    "scores": {}
   },
+  "numeric_scales": [],
   "rules": {
    "W_down": {"eps": null, "init_std": {"width": "-1/2"}, "lr": {"depth": "1"}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": true, "shape": "d_model x d_ff", "weight_decay": {"depth": "-1"}},
    "W_gate": {"eps": null, "init_std": {"width": "-1/2"}, "lr": {"depth": "1"}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": true, "shape": "d_ff x d_model", "weight_decay": {"depth": "-1"}},
@@ -1452,6 +1521,7 @@
   "factors": {
    "scores": {}
   },
+  "numeric_scales": [],
   "rules": {
    "W_down": {"eps": null, "init_std": {}, "lr": {"depth": "1", "width": "1"}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": true, "shape": "d_model x d_ff", "weight_decay": {"depth": "-1", "width": "-1"}},
    "W_gate": {"eps": null, "init_std": {}, "lr": {"depth": "1", "width": "1"}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": true, "shape": "d_ff x d_model", "weight_decay": {"depth": "-1", "width": "-1"}},
@@ -1473,6 +1543,7 @@
   "factors": {
    "scores": {}
   },
+  "numeric_scales": [],
   "rules": {
    "W_down": {"eps": {"depth": "-2"}, "init_std": {"width": "-1/2"}, "lr": {}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_model x d_ff", "weight_decay": {}},
    "W_gate": {"eps": {"depth": "-2"}, "init_std": {"width": "-1/2"}, "lr": {}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_ff x d_model", "weight_decay": {}},
@@ -1494,6 +1565,7 @@
   "factors": {
    "scores": {}
   },
+  "numeric_scales": [],
   "rules": {
    "W_down": {"eps": {"depth": "-2", "width": "-1"}, "init_std": {}, "lr": {"width": "1/2"}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_model x d_ff", "weight_decay": {"width": "-1/2"}},
    "W_gate": {"eps": {"depth": "-2", "width": "-1"}, "init_std": {}, "lr": {"width": "1/2"}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_ff x d_model", "weight_decay": {"width": "-1/2"}},
@@ -1515,6 +1587,7 @@
   "factors": {
    "scores": {}
   },
+  "numeric_scales": [],
   "rules": {
    "W_down": {"eps": {"depth": "-2"}, "init_std": {"width": "-1/2"}, "lr": {"depth": "-1"}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_model x d_ff", "weight_decay": {"depth": "1"}},
    "W_gate": {"eps": {"depth": "-2"}, "init_std": {"width": "-1/2"}, "lr": {"depth": "-1"}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_ff x d_model", "weight_decay": {"depth": "1"}},
@@ -1536,6 +1609,7 @@
   "factors": {
    "scores": {}
   },
+  "numeric_scales": [],
   "rules": {
    "W_down": {"eps": {"depth": "-2", "width": "-1"}, "init_std": {}, "lr": {"depth": "-1"}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_model x d_ff", "weight_decay": {"depth": "1"}},
    "W_gate": {"eps": {"depth": "-2", "width": "-1"}, "init_std": {}, "lr": {"depth": "-1"}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_ff x d_model", "weight_decay": {"depth": "1"}},
@@ -1557,6 +1631,7 @@
   "factors": {
    "scores": {}
   },
+  "numeric_scales": [],
   "rules": {
    "W_down": {"eps": {"depth": "-2"}, "init_std": {"width": "-1/2"}, "lr": {"depth": "-1/2"}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_model x d_ff", "weight_decay": {"depth": "1/2"}},
    "W_gate": {"eps": {"depth": "-2"}, "init_std": {"width": "-1/2"}, "lr": {"depth": "-1/2"}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_ff x d_model", "weight_decay": {"depth": "1/2"}},
@@ -1578,6 +1653,7 @@
   "factors": {
    "scores": {}
   },
+  "numeric_scales": [],
   "rules": {
    "W_down": {"eps": {"depth": "-2", "width": "-1"}, "init_std": {}, "lr": {"depth": "-1/2", "width": "1/4"}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_model x d_ff", "weight_decay": {"depth": "1/2", "width": "-1/4"}},
    "W_gate": {"eps": {"depth": "-2", "width": "-1"}, "init_std": {}, "lr": {"depth": "-1/2", "width": "1/4"}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_ff x d_model", "weight_decay": {"depth": "1/2", "width": "-1/4"}},
@@ -1599,6 +1675,7 @@
   "factors": {
    "scores": {}
   },
+  "numeric_scales": [],
   "rules": {
    "W_down": {"eps": {"depth": "-1"}, "init_std": {"width": "-1/2"}, "lr": {}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_model x d_ff", "weight_decay": {}},
    "W_gate": {"eps": {"depth": "-1"}, "init_std": {"width": "-1/2"}, "lr": {}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_ff x d_model", "weight_decay": {}},
@@ -1620,6 +1697,7 @@
   "factors": {
    "scores": {}
   },
+  "numeric_scales": [],
   "rules": {
    "W_down": {"eps": {"depth": "-1", "width": "-1/2"}, "init_std": {}, "lr": {"width": "1/2"}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_model x d_ff", "weight_decay": {"width": "-1/2"}},
    "W_gate": {"eps": {"depth": "-1", "width": "-1/2"}, "init_std": {}, "lr": {"width": "1/2"}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_ff x d_model", "weight_decay": {"width": "-1/2"}},
@@ -1641,6 +1719,7 @@
   "factors": {
    "scores": {}
   },
+  "numeric_scales": [],
   "rules": {
    "W_down": {"eps": null, "init_std": {"width": "-1/2"}, "lr": {"width": "-1/2"}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_model x d_ff", "weight_decay": null},
    "W_gate": {"eps": null, "init_std": {"width": "-1/2"}, "lr": {"width": "-1/2"}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_ff x d_model", "weight_decay": null},
@@ -1662,6 +1741,7 @@
   "factors": {
    "scores": {}
   },
+  "numeric_scales": [],
   "rules": {
    "W_down": {"eps": null, "init_std": {}, "lr": {"width": "-1/2"}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_model x d_ff", "weight_decay": null},
    "W_gate": {"eps": null, "init_std": {}, "lr": {"width": "-1/2"}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_ff x d_model", "weight_decay": null},
@@ -1683,6 +1763,7 @@
   "factors": {
    "scores": {}
   },
+  "numeric_scales": [],
   "rules": {
    "W_down": {"eps": {"depth": "-2"}, "init_std": {"width": "-1/2"}, "lr": {"width": "-1/2"}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_model x d_ff", "weight_decay": null},
    "W_gate": {"eps": {"depth": "-2"}, "init_std": {"width": "-1/2"}, "lr": {"width": "-1/2"}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_ff x d_model", "weight_decay": null},
@@ -1704,6 +1785,7 @@
   "factors": {
    "scores": {}
   },
+  "numeric_scales": [],
   "rules": {
    "W_down": {"eps": {"depth": "-2", "width": "-1"}, "init_std": {}, "lr": {"width": "-1/2"}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_model x d_ff", "weight_decay": null},
    "W_gate": {"eps": {"depth": "-2", "width": "-1"}, "init_std": {}, "lr": {"width": "-1/2"}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_ff x d_model", "weight_decay": null},
@@ -1725,6 +1807,7 @@
   "factors": {
    "scores": {}
   },
+  "numeric_scales": [],
   "rules": {
    "W_down": {"eps": {"depth": "-1"}, "init_std": {"width": "-1/2"}, "lr": {}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_model x d_ff", "weight_decay": null},
    "W_gate": {"eps": {"depth": "-1"}, "init_std": {"width": "-1/2"}, "lr": {}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_ff x d_model", "weight_decay": null},
@@ -1746,6 +1829,7 @@
   "factors": {
    "scores": {}
   },
+  "numeric_scales": [],
   "rules": {
    "W_down": {"eps": {"depth": "-1", "width": "-1/2"}, "init_std": {}, "lr": {}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_model x d_ff", "weight_decay": null},
    "W_gate": {"eps": {"depth": "-1", "width": "-1/2"}, "init_std": {}, "lr": {}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_ff x d_model", "weight_decay": null},
@@ -1775,6 +1859,7 @@
     "width": "-1"
    }
   },
+  "numeric_scales": [],
   "rules": {
    "W_down": {"eps": {"depth": "-2", "width": "-2"}, "init_std": {"width": "-1/2"}, "lr": {"width": "-1"}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_model x d_ff", "weight_decay": {"width": "1"}},
    "W_k": {"eps": {"depth": "-2", "width": "-2"}, "init_std": {"width": "-1/2"}, "lr": {"width": "-1"}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "heads x head_dim x d_model", "weight_decay": {"width": "1"}},
@@ -1808,6 +1893,7 @@
     "width": "-1"
    }
   },
+  "numeric_scales": [],
   "rules": {
    "W_down": {"eps": {"depth": "-2", "width": "-3"}, "init_std": {}, "lr": {"width": "-1/2"}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_model x d_ff", "weight_decay": {"width": "1/2"}},
    "W_k": {"eps": {"depth": "-2", "width": "-3"}, "init_std": {}, "lr": {"width": "-1/2"}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "heads x head_dim x d_model", "weight_decay": {"width": "1/2"}},
@@ -1841,6 +1927,7 @@
     "width": "-1"
    }
   },
+  "numeric_scales": [],
   "rules": {
    "W_down": {"eps": {"depth": "-1", "width": "-1"}, "init_std": {"width": "-1/2"}, "lr": {"width": "-1"}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": true, "shape": "d_model x d_ff", "weight_decay": {"width": "1"}},
    "W_k": {"eps": {"depth": "-1", "width": "-1"}, "init_std": {"width": "-1/2"}, "lr": {"width": "-1"}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": true, "shape": "heads x head_dim x d_model", "weight_decay": {"width": "1"}},
@@ -1874,6 +1961,7 @@
     "width": "-1"
    }
   },
+  "numeric_scales": [],
   "rules": {
    "W_down": {"eps": {"depth": "-1", "width": "-3/2"}, "init_std": {}, "lr": {"width": "-1/2"}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": true, "shape": "d_model x d_ff", "weight_decay": {"width": "1/2"}},
    "W_k": {"eps": {"depth": "-1", "width": "-3/2"}, "init_std": {}, "lr": {"width": "-1/2"}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": true, "shape": "heads x head_dim x d_model", "weight_decay": {"width": "1/2"}},
@@ -1907,6 +1995,7 @@
     "width": "-1"
    }
   },
+  "numeric_scales": [],
   "rules": {
    "W_down": {"eps": {"depth": "-1"}, "init_std": {"width": "-1/2"}, "lr": {}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_model x d_ff", "weight_decay": null},
    "W_k": {"eps": {"depth": "-1"}, "init_std": {"width": "-1/2"}, "lr": {}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "heads x head_dim x d_model", "weight_decay": null},
@@ -1940,6 +2029,7 @@
     "width": "-1"
    }
   },
+  "numeric_scales": [],
   "rules": {
    "W_down": {"eps": {"depth": "-1", "width": "-1/2"}, "init_std": {}, "lr": {}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_model x d_ff", "weight_decay": null},
    "W_k": {"eps": {"depth": "-1", "width": "-1/2"}, "init_std": {}, "lr": {}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "heads x head_dim x d_model", "weight_decay": null},
@@ -1973,6 +2063,7 @@
     "width": "-1"
    }
   },
+  "numeric_scales": [],
   "rules": {
    "W_down": {"eps": null, "init_std": {"width": "-1/2"}, "lr": {"width": "-1"}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": true, "shape": "d_model x d_ff", "weight_decay": {"width": "1"}},
    "W_k": {"eps": null, "init_std": {"width": "-1/2"}, "lr": {"width": "-1"}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": true, "shape": "heads x head_dim x d_model", "weight_decay": {"width": "1"}},
@@ -2006,6 +2097,7 @@
     "width": "-1"
    }
   },
+  "numeric_scales": [],
   "rules": {
    "W_down": {"eps": null, "init_std": {}, "lr": {"width": "-1/2"}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": true, "shape": "d_model x d_ff", "weight_decay": {"width": "1/2"}},
    "W_k": {"eps": null, "init_std": {}, "lr": {"width": "-1/2"}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": true, "shape": "heads x head_dim x d_model", "weight_decay": {"width": "1/2"}},
@@ -2039,6 +2131,7 @@
     "width": "-1"
    }
   },
+  "numeric_scales": [],
   "rules": {
    "W_down": {"eps": {"depth": "-1"}, "init_std": {"width": "-1/2"}, "lr": {}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_model x d_ff", "weight_decay": {}},
    "W_k": {"eps": {"depth": "-1"}, "init_std": {"width": "-1/2"}, "lr": {}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "heads x head_dim x d_model", "weight_decay": {}},
@@ -2072,6 +2165,7 @@
     "width": "-1"
    }
   },
+  "numeric_scales": [],
   "rules": {
    "W_down": {"eps": {"depth": "-1", "width": "-1/2"}, "init_std": {}, "lr": {"width": "1/2"}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_model x d_ff", "weight_decay": {"width": "-1/2"}},
    "W_k": {"eps": {"depth": "-1", "width": "-1/2"}, "init_std": {}, "lr": {"width": "1/2"}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "heads x head_dim x d_model", "weight_decay": {"width": "-1/2"}},
@@ -2105,6 +2199,7 @@
     "width": "-1"
    }
   },
+  "numeric_scales": [],
   "rules": {
    "W_down": {"eps": {"depth": "-1", "width": "-1"}, "init_std": {"width": "-1/2"}, "lr": {"width": "-1"}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_model x d_ff", "weight_decay": null},
    "W_k": {"eps": {"depth": "-1", "width": "-1"}, "init_std": {"width": "-1/2"}, "lr": {"width": "-1"}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "heads x head_dim x d_model", "weight_decay": null},
@@ -2138,6 +2233,7 @@
     "width": "-1"
    }
   },
+  "numeric_scales": [],
   "rules": {
    "W_down": {"eps": {"depth": "-1", "width": "-3/2"}, "init_std": {}, "lr": {"width": "-1/2"}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_model x d_ff", "weight_decay": null},
    "W_k": {"eps": {"depth": "-1", "width": "-3/2"}, "init_std": {}, "lr": {"width": "-1/2"}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "heads x head_dim x d_model", "weight_decay": null},
@@ -2171,6 +2267,7 @@
     "width": "-1"
    }
   },
+  "numeric_scales": [],
   "rules": {
    "W_down": {"eps": null, "init_std": {"width": "-1/2"}, "lr": {"depth": "1"}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": true, "shape": "d_model x d_ff", "weight_decay": {"depth": "-1"}},
    "W_k": {"eps": null, "init_std": {"width": "-1/2"}, "lr": {"depth": "1"}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": true, "shape": "heads x head_dim x d_model", "weight_decay": {"depth": "-1"}},
@@ -2204,6 +2301,7 @@
     "width": "-1"
    }
   },
+  "numeric_scales": [],
   "rules": {
    "W_down": {"eps": null, "init_std": {}, "lr": {"depth": "1", "width": "1"}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": true, "shape": "d_model x d_ff", "weight_decay": {"depth": "-1", "width": "-1"}},
    "W_k": {"eps": null, "init_std": {}, "lr": {"depth": "1", "width": "1"}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": true, "shape": "heads x head_dim x d_model", "weight_decay": {"depth": "-1", "width": "-1"}},
@@ -2237,6 +2335,7 @@
     "width": "-1"
    }
   },
+  "numeric_scales": [],
   "rules": {
    "W_down": {"eps": {"depth": "-2"}, "init_std": {"width": "-1/2"}, "lr": {}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_model x d_ff", "weight_decay": {}},
    "W_k": {"eps": {"depth": "-2"}, "init_std": {"width": "-1/2"}, "lr": {}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "heads x head_dim x d_model", "weight_decay": {}},
@@ -2270,6 +2369,7 @@
     "width": "-1"
    }
   },
+  "numeric_scales": [],
   "rules": {
    "W_down": {"eps": {"depth": "-2", "width": "-1"}, "init_std": {}, "lr": {"width": "1/2"}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_model x d_ff", "weight_decay": {"width": "-1/2"}},
    "W_k": {"eps": {"depth": "-2", "width": "-1"}, "init_std": {}, "lr": {"width": "1/2"}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "heads x head_dim x d_model", "weight_decay": {"width": "-1/2"}},
@@ -2303,6 +2403,7 @@
     "width": "-1"
    }
   },
+  "numeric_scales": [],
   "rules": {
    "W_down": {"eps": {"depth": "-2"}, "init_std": {"width": "-1/2"}, "lr": {"depth": "-1"}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_model x d_ff", "weight_decay": {"depth": "1"}},
    "W_k": {"eps": {"depth": "-2"}, "init_std": {"width": "-1/2"}, "lr": {"depth": "-1"}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "heads x head_dim x d_model", "weight_decay": {"depth": "1"}},
@@ -2336,6 +2437,7 @@
     "width": "-1"
    }
   },
+  "numeric_scales": [],
   "rules": {
    "W_down": {"eps": {"depth": "-2", "width": "-1"}, "init_std": {}, "lr": {"depth": "-1"}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_model x d_ff", "weight_decay": {"depth": "1"}},
    "W_k": {"eps": {"depth": "-2", "width": "-1"}, "init_std": {}, "lr": {"depth": "-1"}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "heads x head_dim x d_model", "weight_decay": {"depth": "1"}},
@@ -2369,6 +2471,7 @@
     "width": "-1"
    }
   },
+  "numeric_scales": [],
   "rules": {
    "W_down": {"eps": {"depth": "-2"}, "init_std": {"width": "-1/2"}, "lr": {"depth": "-1/2"}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_model x d_ff", "weight_decay": {"depth": "1/2"}},
    "W_k": {"eps": {"depth": "-2"}, "init_std": {"width": "-1/2"}, "lr": {"depth": "-1/2"}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "heads x head_dim x d_model", "weight_decay": {"depth": "1/2"}},
@@ -2402,6 +2505,7 @@
     "width": "-1"
    }
   },
+  "numeric_scales": [],
   "rules": {
    "W_down": {"eps": {"depth": "-2", "width": "-1"}, "init_std": {}, "lr": {"depth": "-1/2", "width": "1/4"}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_model x d_ff", "weight_decay": {"depth": "1/2", "width": "-1/4"}},
    "W_k": {"eps": {"depth": "-2", "width": "-1"}, "init_std": {}, "lr": {"depth": "-1/2", "width": "1/4"}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "heads x head_dim x d_model", "weight_decay": {"depth": "1/2", "width": "-1/4"}},
@@ -2435,6 +2539,7 @@
     "width": "-1"
    }
   },
+  "numeric_scales": [],
   "rules": {
    "W_down": {"eps": {"depth": "-1"}, "init_std": {"width": "-1/2"}, "lr": {}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_model x d_ff", "weight_decay": {}},
    "W_k": {"eps": {"depth": "-1"}, "init_std": {"width": "-1/2"}, "lr": {}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "heads x head_dim x d_model", "weight_decay": {}},
@@ -2468,6 +2573,7 @@
     "width": "-1"
    }
   },
+  "numeric_scales": [],
   "rules": {
    "W_down": {"eps": {"depth": "-1", "width": "-1/2"}, "init_std": {}, "lr": {"width": "1/2"}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_model x d_ff", "weight_decay": {"width": "-1/2"}},
    "W_k": {"eps": {"depth": "-1", "width": "-1/2"}, "init_std": {}, "lr": {"width": "1/2"}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "heads x head_dim x d_model", "weight_decay": {"width": "-1/2"}},
@@ -2501,6 +2607,7 @@
     "width": "-1"
    }
   },
+  "numeric_scales": [],
   "rules": {
    "W_down": {"eps": null, "init_std": {"width": "-1/2"}, "lr": {"width": "-1/2"}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_model x d_ff", "weight_decay": null},
    "W_k": {"eps": null, "init_std": {"width": "-1/2"}, "lr": {"width": "-1/2"}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "heads x head_dim x d_model", "weight_decay": null},
@@ -2534,6 +2641,7 @@
     "width": "-1"
    }
   },
+  "numeric_scales": [],
   "rules": {
    "W_down": {"eps": null, "init_std": {}, "lr": {"width": "-1/2"}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_model x d_ff", "weight_decay": null},
    "W_k": {"eps": null, "init_std": {}, "lr": {"width": "-1/2"}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "heads x head_dim x d_model", "weight_decay": null},
@@ -2567,6 +2675,7 @@
     "width": "-1"
    }
   },
+  "numeric_scales": [],
   "rules": {
    "W_down": {"eps": {"depth": "-2"}, "init_std": {"width": "-1/2"}, "lr": {"width": "-1/2"}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_model x d_ff", "weight_decay": null},
    "W_k": {"eps": {"depth": "-2"}, "init_std": {"width": "-1/2"}, "lr": {"width": "-1/2"}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "heads x head_dim x d_model", "weight_decay": null},
@@ -2600,6 +2709,7 @@
     "width": "-1"
    }
   },
+  "numeric_scales": [],
   "rules": {
    "W_down": {"eps": {"depth": "-2", "width": "-1"}, "init_std": {}, "lr": {"width": "-1/2"}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_model x d_ff", "weight_decay": null},
    "W_k": {"eps": {"depth": "-2", "width": "-1"}, "init_std": {}, "lr": {"width": "-1/2"}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "heads x head_dim x d_model", "weight_decay": null},
@@ -2633,6 +2743,7 @@
     "width": "-1"
    }
   },
+  "numeric_scales": [],
   "rules": {
    "W_down": {"eps": {"depth": "-1"}, "init_std": {"width": "-1/2"}, "lr": {}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_model x d_ff", "weight_decay": null},
    "W_k": {"eps": {"depth": "-1"}, "init_std": {"width": "-1/2"}, "lr": {}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "heads x head_dim x d_model", "weight_decay": null},
@@ -2666,6 +2777,7 @@
     "width": "-1"
    }
   },
+  "numeric_scales": [],
   "rules": {
    "W_down": {"eps": {"depth": "-1", "width": "-1/2"}, "init_std": {}, "lr": {}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_model x d_ff", "weight_decay": null},
    "W_k": {"eps": {"depth": "-1", "width": "-1/2"}, "init_std": {}, "lr": {}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "heads x head_dim x d_model", "weight_decay": null},
@@ -2700,6 +2812,7 @@
     "width": "-1"
    }
   },
+  "numeric_scales": [],
   "rules": {
    "W_down": {"eps": {"depth": "-2", "width": "-2"}, "init_std": {"width": "-1/2"}, "lr": {"width": "-1"}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_model x d_ff", "weight_decay": {"width": "1"}},
    "W_k": {"eps": {"depth": "-2", "width": "-2"}, "init_std": {"width": "-1/2"}, "lr": {"width": "-1"}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "heads x head_dim x d_model", "weight_decay": {"width": "1"}},
@@ -2728,6 +2841,7 @@
     "width": "-1"
    }
   },
+  "numeric_scales": [],
   "rules": {
    "W_down": {"eps": {"depth": "-2", "width": "-3"}, "init_std": {}, "lr": {"width": "-1/2"}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_model x d_ff", "weight_decay": {"width": "1/2"}},
    "W_k": {"eps": {"depth": "-2", "width": "-3"}, "init_std": {}, "lr": {"width": "-1/2"}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "heads x head_dim x d_model", "weight_decay": {"width": "1/2"}},
@@ -2756,6 +2870,7 @@
     "width": "-1"
    }
   },
+  "numeric_scales": [],
   "rules": {
    "W_down": {"eps": {"depth": "-1", "width": "-1"}, "init_std": {"width": "-1/2"}, "lr": {"width": "-1"}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": true, "shape": "d_model x d_ff", "weight_decay": {"width": "1"}},
    "W_k": {"eps": {"depth": "-1", "width": "-1"}, "init_std": {"width": "-1/2"}, "lr": {"width": "-1"}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": true, "shape": "heads x head_dim x d_model", "weight_decay": {"width": "1"}},
@@ -2784,6 +2899,7 @@
     "width": "-1"
    }
   },
+  "numeric_scales": [],
   "rules": {
    "W_down": {"eps": {"depth": "-1", "width": "-3/2"}, "init_std": {}, "lr": {"width": "-1/2"}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": true, "shape": "d_model x d_ff", "weight_decay": {"width": "1/2"}},
    "W_k": {"eps": {"depth": "-1", "width": "-3/2"}, "init_std": {}, "lr": {"width": "-1/2"}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": true, "shape": "heads x head_dim x d_model", "weight_decay": {"width": "1/2"}},
@@ -2812,6 +2928,7 @@
     "width": "-1"
    }
   },
+  "numeric_scales": [],
   "rules": {
    "W_down": {"eps": {"depth": "-1"}, "init_std": {"width": "-1/2"}, "lr": {}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_model x d_ff", "weight_decay": null},
    "W_k": {"eps": {"depth": "-1"}, "init_std": {"width": "-1/2"}, "lr": {}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "heads x head_dim x d_model", "weight_decay": null},
@@ -2840,6 +2957,7 @@
     "width": "-1"
    }
   },
+  "numeric_scales": [],
   "rules": {
    "W_down": {"eps": {"depth": "-1", "width": "-1/2"}, "init_std": {}, "lr": {}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_model x d_ff", "weight_decay": null},
    "W_k": {"eps": {"depth": "-1", "width": "-1/2"}, "init_std": {}, "lr": {}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "heads x head_dim x d_model", "weight_decay": null},
@@ -2868,6 +2986,7 @@
     "width": "-1"
    }
   },
+  "numeric_scales": [],
   "rules": {
    "W_down": {"eps": null, "init_std": {"width": "-1/2"}, "lr": {"width": "-1"}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": true, "shape": "d_model x d_ff", "weight_decay": {"width": "1"}},
    "W_k": {"eps": null, "init_std": {"width": "-1/2"}, "lr": {"width": "-1"}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": true, "shape": "heads x head_dim x d_model", "weight_decay": {"width": "1"}},
@@ -2896,6 +3015,7 @@
     "width": "-1"
    }
   },
+  "numeric_scales": [],
   "rules": {
    "W_down": {"eps": null, "init_std": {}, "lr": {"width": "-1/2"}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": true, "shape": "d_model x d_ff", "weight_decay": {"width": "1/2"}},
    "W_k": {"eps": null, "init_std": {}, "lr": {"width": "-1/2"}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": true, "shape": "heads x head_dim x d_model", "weight_decay": {"width": "1/2"}},
@@ -2924,6 +3044,7 @@
     "width": "-1"
    }
   },
+  "numeric_scales": [],
   "rules": {
    "W_down": {"eps": {"depth": "-1"}, "init_std": {"width": "-1/2"}, "lr": {}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_model x d_ff", "weight_decay": {}},
    "W_k": {"eps": {"depth": "-1"}, "init_std": {"width": "-1/2"}, "lr": {}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "heads x head_dim x d_model", "weight_decay": {}},
@@ -2952,6 +3073,7 @@
     "width": "-1"
    }
   },
+  "numeric_scales": [],
   "rules": {
    "W_down": {"eps": {"depth": "-1", "width": "-1/2"}, "init_std": {}, "lr": {"width": "1/2"}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_model x d_ff", "weight_decay": {"width": "-1/2"}},
    "W_k": {"eps": {"depth": "-1", "width": "-1/2"}, "init_std": {}, "lr": {"width": "1/2"}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "heads x head_dim x d_model", "weight_decay": {"width": "-1/2"}},
@@ -2980,6 +3102,7 @@
     "width": "-1"
    }
   },
+  "numeric_scales": [],
   "rules": {
    "W_down": {"eps": {"depth": "-1", "width": "-1"}, "init_std": {"width": "-1/2"}, "lr": {"width": "-1"}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_model x d_ff", "weight_decay": null},
    "W_k": {"eps": {"depth": "-1", "width": "-1"}, "init_std": {"width": "-1/2"}, "lr": {"width": "-1"}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "heads x head_dim x d_model", "weight_decay": null},
@@ -3008,6 +3131,7 @@
     "width": "-1"
    }
   },
+  "numeric_scales": [],
   "rules": {
    "W_down": {"eps": {"depth": "-1", "width": "-3/2"}, "init_std": {}, "lr": {"width": "-1/2"}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_model x d_ff", "weight_decay": null},
    "W_k": {"eps": {"depth": "-1", "width": "-3/2"}, "init_std": {}, "lr": {"width": "-1/2"}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "heads x head_dim x d_model", "weight_decay": null},
@@ -3036,6 +3160,7 @@
     "width": "-1"
    }
   },
+  "numeric_scales": [],
   "rules": {
    "W_down": {"eps": null, "init_std": {"width": "-1/2"}, "lr": {"depth": "1"}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": true, "shape": "d_model x d_ff", "weight_decay": {"depth": "-1"}},
    "W_k": {"eps": null, "init_std": {"width": "-1/2"}, "lr": {"depth": "1"}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": true, "shape": "heads x head_dim x d_model", "weight_decay": {"depth": "-1"}},
@@ -3064,6 +3189,7 @@
     "width": "-1"
    }
   },
+  "numeric_scales": [],
   "rules": {
    "W_down": {"eps": null, "init_std": {}, "lr": {"depth": "1", "width": "1"}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": true, "shape": "d_model x d_ff", "weight_decay": {"depth": "-1", "width": "-1"}},
    "W_k": {"eps": null, "init_std": {}, "lr": {"depth": "1", "width": "1"}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": true, "shape": "heads x head_dim x d_model", "weight_decay": {"depth": "-1", "width": "-1"}},
@@ -3092,6 +3218,7 @@
     "width": "-1"
    }
   },
+  "numeric_scales": [],
   "rules": {
    "W_down": {"eps": {"depth": "-2"}, "init_std": {"width": "-1/2"}, "lr": {}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_model x d_ff", "weight_decay": {}},
    "W_k": {"eps": {"depth": "-2"}, "init_std": {"width": "-1/2"}, "lr": {}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "heads x head_dim x d_model", "weight_decay": {}},
@@ -3120,6 +3247,7 @@
     "width": "-1"
    }
   },
+  "numeric_scales": [],
   "rules": {
    "W_down": {"eps": {"depth": "-2", "width": "-1"}, "init_std": {}, "lr": {"width": "1/2"}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_model x d_ff", "weight_decay": {"width": "-1/2"}},
    "W_k": {"eps": {"depth": "-2", "width": "-1"}, "init_std": {}, "lr": {"width": "1/2"}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "heads x head_dim x d_model", "weight_decay": {"width": "-1/2"}},
@@ -3148,6 +3276,7 @@
     "width": "-1"
    }
   },
+  "numeric_scales": [],
   "rules": {
    "W_down": {"eps": {"depth": "-2"}, "init_std": {"width": "-1/2"}, "lr": {"depth": "-1"}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_model x d_ff", "weight_decay": {"depth": "1"}},
    "W_k": {"eps": {"depth": "-2"}, "init_std": {"width": "-1/2"}, "lr": {"depth": "-1"}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "heads x head_dim x d_model", "weight_decay": {"depth": "1"}},
@@ -3176,6 +3305,7 @@
     "width": "-1"
    }
   },
+  "numeric_scales": [],
   "rules": {
    "W_down": {"eps": {"depth": "-2", "width": "-1"}, "init_std": {}, "lr": {"depth": "-1"}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_model x d_ff", "weight_decay": {"depth": "1"}},
    "W_k": {"eps": {"depth": "-2", "width": "-1"}, "init_std": {}, "lr": {"depth": "-1"}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "heads x head_dim x d_model", "weight_decay": {"depth": "1"}},
@@ -3204,6 +3334,7 @@
     "width": "-1"
    }
   },
+  "numeric_scales": [],
   "rules": {
    "W_down": {"eps": {"depth": "-2"}, "init_std": {"width": "-1/2"}, "lr": {"depth": "-1/2"}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_model x d_ff", "weight_decay": {"depth": "1/2"}},
    "W_k": {"eps": {"depth": "-2"}, "init_std": {"width": "-1/2"}, "lr": {"depth": "-1/2"}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "heads x head_dim x d_model", "weight_decay": {"depth": "1/2"}},
@@ -3232,6 +3363,7 @@
     "width": "-1"
    }
   },
+  "numeric_scales": [],
   "rules": {
    "W_down": {"eps": {"depth": "-2", "width": "-1"}, "init_std": {}, "lr": {"depth": "-1/2", "width": "1/4"}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_model x d_ff", "weight_decay": {"depth": "1/2", "width": "-1/4"}},
    "W_k": {"eps": {"depth": "-2", "width": "-1"}, "init_std": {}, "lr": {"depth": "-1/2", "width": "1/4"}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "heads x head_dim x d_model", "weight_decay": {"depth": "1/2", "width": "-1/4"}},
@@ -3260,6 +3392,7 @@
     "width": "-1"
    }
   },
+  "numeric_scales": [],
   "rules": {
    "W_down": {"eps": {"depth": "-1"}, "init_std": {"width": "-1/2"}, "lr": {}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_model x d_ff", "weight_decay": {}},
    "W_k": {"eps": {"depth": "-1"}, "init_std": {"width": "-1/2"}, "lr": {}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "heads x head_dim x d_model", "weight_decay": {}},
@@ -3288,6 +3421,7 @@
     "width": "-1"
    }
   },
+  "numeric_scales": [],
   "rules": {
    "W_down": {"eps": {"depth": "-1", "width": "-1/2"}, "init_std": {}, "lr": {"width": "1/2"}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_model x d_ff", "weight_decay": {"width": "-1/2"}},
    "W_k": {"eps": {"depth": "-1", "width": "-1/2"}, "init_std": {}, "lr": {"width": "1/2"}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "heads x head_dim x d_model", "weight_decay": {"width": "-1/2"}},
@@ -3316,6 +3450,7 @@
     "width": "-1"
    }
   },
+  "numeric_scales": [],
   "rules": {
    "W_down": {"eps": null, "init_std": {"width": "-1/2"}, "lr": {"width": "-1/2"}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_model x d_ff", "weight_decay": null},
    "W_k": {"eps": null, "init_std": {"width": "-1/2"}, "lr": {"width": "-1/2"}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "heads x head_dim x d_model", "weight_decay": null},
@@ -3344,6 +3479,7 @@
     "width": "-1"
    }
   },
+  "numeric_scales": [],
   "rules": {
    "W_down": {"eps": null, "init_std": {}, "lr": {"width": "-1/2"}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_model x d_ff", "weight_decay": null},
    "W_k": {"eps": null, "init_std": {}, "lr": {"width": "-1/2"}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "heads x head_dim x d_model", "weight_decay": null},
@@ -3372,6 +3508,7 @@
     "width": "-1"
    }
   },
+  "numeric_scales": [],
   "rules": {
    "W_down": {"eps": {"depth": "-2"}, "init_std": {"width": "-1/2"}, "lr": {"width": "-1/2"}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_model x d_ff", "weight_decay": null},
    "W_k": {"eps": {"depth": "-2"}, "init_std": {"width": "-1/2"}, "lr": {"width": "-1/2"}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "heads x head_dim x d_model", "weight_decay": null},
@@ -3400,6 +3537,7 @@
     "width": "-1"
    }
   },
+  "numeric_scales": [],
   "rules": {
    "W_down": {"eps": {"depth": "-2", "width": "-1"}, "init_std": {}, "lr": {"width": "-1/2"}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_model x d_ff", "weight_decay": null},
    "W_k": {"eps": {"depth": "-2", "width": "-1"}, "init_std": {}, "lr": {"width": "-1/2"}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "heads x head_dim x d_model", "weight_decay": null},
@@ -3428,6 +3566,7 @@
     "width": "-1"
    }
   },
+  "numeric_scales": [],
   "rules": {
    "W_down": {"eps": {"depth": "-1"}, "init_std": {"width": "-1/2"}, "lr": {}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_model x d_ff", "weight_decay": null},
    "W_k": {"eps": {"depth": "-1"}, "init_std": {"width": "-1/2"}, "lr": {}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "heads x head_dim x d_model", "weight_decay": null},
@@ -3456,6 +3595,7 @@
     "width": "-1"
    }
   },
+  "numeric_scales": [],
   "rules": {
    "W_down": {"eps": {"depth": "-1", "width": "-1/2"}, "init_std": {}, "lr": {}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "d_model x d_ff", "weight_decay": null},
    "W_k": {"eps": {"depth": "-1", "width": "-1/2"}, "init_std": {}, "lr": {}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "heads x head_dim x d_model", "weight_decay": null},
@@ -3473,6 +3613,7 @@
  },
  "mlp/adafactor/mup": {
   "factors": {},
+  "numeric_scales": [],
   "rules": {
    "W_h1": {"eps": {"width": "-2"}, "init_std": {"width": "-1/2"}, "lr": {"width": "-1"}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "hidden x hidden", "weight_decay": {"width": "1"}},
    "W_in": {"eps": {"width": "-2"}, "init_std": {}, "lr": {}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "hidden x in", "weight_decay": {}},
@@ -3484,6 +3625,7 @@
  },
  "mlp/adafactor/unit": {
   "factors": {},
+  "numeric_scales": [],
   "rules": {
    "W_h1": {"eps": {"width": "-3"}, "init_std": {}, "lr": {"width": "-1/2"}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "hidden x hidden", "weight_decay": {"width": "1/2"}},
    "W_in": {"eps": {"width": "-2"}, "init_std": {}, "lr": {}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "hidden x in", "weight_decay": {}},
@@ -3495,6 +3637,7 @@
  },
  "mlp/adam/mup": {
   "factors": {},
+  "numeric_scales": [],
   "rules": {
    "W_h1": {"eps": {"width": "-1"}, "init_std": {"width": "-1/2"}, "lr": {"width": "-1"}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": true, "shape": "hidden x hidden", "weight_decay": {"width": "1"}},
    "W_in": {"eps": {"width": "-1"}, "init_std": {}, "lr": {}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": true, "shape": "hidden x in", "weight_decay": {}},
@@ -3506,6 +3649,7 @@
  },
  "mlp/adam/unit": {
   "factors": {},
+  "numeric_scales": [],
   "rules": {
    "W_h1": {"eps": {"width": "-3/2"}, "init_std": {}, "lr": {"width": "-1/2"}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": true, "shape": "hidden x hidden", "weight_decay": {"width": "1/2"}},
    "W_in": {"eps": {"width": "-1"}, "init_std": {}, "lr": {}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": true, "shape": "hidden x in", "weight_decay": {}},
@@ -3517,6 +3661,7 @@
  },
  "mlp/hyperp/mup": {
   "factors": {},
+  "numeric_scales": [],
   "rules": {
    "W_h1": {"eps": {}, "init_std": {"width": "-1/2"}, "lr": {}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "hidden x hidden", "weight_decay": null},
    "W_in": {"eps": {"width": "-1"}, "init_std": {}, "lr": {}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": true, "shape": "hidden x in", "weight_decay": {}},
@@ -3528,6 +3673,7 @@
  },
  "mlp/hyperp/unit": {
   "factors": {},
+  "numeric_scales": [],
   "rules": {
    "W_h1": {"eps": {"width": "-1/2"}, "init_std": {}, "lr": {}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "hidden x hidden", "weight_decay": null},
    "W_in": {"eps": {"width": "-1"}, "init_std": {}, "lr": {}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": true, "shape": "hidden x in", "weight_decay": {}},
@@ -3539,6 +3685,7 @@
  },
  "mlp/lion/mup": {
   "factors": {},
+  "numeric_scales": [],
   "rules": {
    "W_h1": {"eps": null, "init_std": {"width": "-1/2"}, "lr": {"width": "-1"}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": true, "shape": "hidden x hidden", "weight_decay": {"width": "1"}},
    "W_in": {"eps": null, "init_std": {}, "lr": {}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": true, "shape": "hidden x in", "weight_decay": {}},
@@ -3550,6 +3697,7 @@
  },
  "mlp/lion/unit": {
   "factors": {},
+  "numeric_scales": [],
   "rules": {
    "W_h1": {"eps": null, "init_std": {}, "lr": {"width": "-1/2"}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": true, "shape": "hidden x hidden", "weight_decay": {"width": "1/2"}},
    "W_in": {"eps": null, "init_std": {}, "lr": {}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": true, "shape": "hidden x in", "weight_decay": {}},
@@ -3561,6 +3709,7 @@
  },
  "mlp/muon/mup": {
   "factors": {},
+  "numeric_scales": [],
   "rules": {
    "W_h1": {"eps": {}, "init_std": {"width": "-1/2"}, "lr": {}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "hidden x hidden", "weight_decay": {}},
    "W_in": {"eps": {"width": "-1/2"}, "init_std": {}, "lr": {"width": "1/2"}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "hidden x in", "weight_decay": {"width": "-1/2"}},
@@ -3572,6 +3721,7 @@
  },
  "mlp/muon/unit": {
   "factors": {},
+  "numeric_scales": [],
   "rules": {
    "W_h1": {"eps": {"width": "-1/2"}, "init_std": {}, "lr": {"width": "1/2"}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "hidden x hidden", "weight_decay": {"width": "-1/2"}},
    "W_in": {"eps": {"width": "-1/2"}, "init_std": {}, "lr": {"width": "1/2"}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "hidden x in", "weight_decay": {"width": "-1/2"}},
@@ -3583,6 +3733,7 @@
  },
  "mlp/ngpt/mup": {
   "factors": {},
+  "numeric_scales": [],
   "rules": {
    "W_h1": {"eps": {"width": "-1"}, "init_std": {"width": "-1/2"}, "lr": {"width": "-1"}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "hidden x hidden", "weight_decay": null},
    "W_in": {"eps": {"width": "-1"}, "init_std": {}, "lr": {}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "hidden x in", "weight_decay": null},
@@ -3594,6 +3745,7 @@
  },
  "mlp/ngpt/unit": {
   "factors": {},
+  "numeric_scales": [],
   "rules": {
    "W_h1": {"eps": {"width": "-3/2"}, "init_std": {}, "lr": {"width": "-1/2"}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "hidden x hidden", "weight_decay": null},
    "W_in": {"eps": {"width": "-1"}, "init_std": {}, "lr": {}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "hidden x in", "weight_decay": null},
@@ -3605,6 +3757,7 @@
  },
  "mlp/sgd/mup": {
   "factors": {},
+  "numeric_scales": [],
   "rules": {
    "W_h1": {"eps": null, "init_std": {"width": "-1/2"}, "lr": {}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": true, "shape": "hidden x hidden", "weight_decay": {}},
    "W_in": {"eps": null, "init_std": {}, "lr": {"width": "1"}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": true, "shape": "hidden x in", "weight_decay": {"width": "-1"}},
@@ -3616,6 +3769,7 @@
  },
  "mlp/sgd/unit": {
   "factors": {},
+  "numeric_scales": [],
   "rules": {
    "W_h1": {"eps": null, "init_std": {}, "lr": {"width": "1"}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": true, "shape": "hidden x hidden", "weight_decay": {"width": "-1"}},
    "W_in": {"eps": null, "init_std": {}, "lr": {"width": "1"}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": true, "shape": "hidden x in", "weight_decay": {"width": "-1"}},
@@ -3627,6 +3781,7 @@
  },
  "mlp/shampoo/mup": {
   "factors": {},
+  "numeric_scales": [],
   "rules": {
    "W_h1": {"eps": {}, "init_std": {"width": "-1/2"}, "lr": {}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "hidden x hidden", "weight_decay": {}},
    "W_in": {"eps": {"width": "-1"}, "init_std": {}, "lr": {"width": "1/2"}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "hidden x in", "weight_decay": {"width": "-1/2"}},
@@ -3638,6 +3793,7 @@
  },
  "mlp/shampoo/unit": {
   "factors": {},
+  "numeric_scales": [],
   "rules": {
    "W_h1": {"eps": {"width": "-1"}, "init_std": {}, "lr": {"width": "1/2"}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "hidden x hidden", "weight_decay": {"width": "-1/2"}},
    "W_in": {"eps": {"width": "-1"}, "init_std": {}, "lr": {"width": "1/2"}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "hidden x in", "weight_decay": {"width": "-1/2"}},
@@ -3649,6 +3805,7 @@
  },
  "mlp/shampoo2/mup": {
   "factors": {},
+  "numeric_scales": [],
   "rules": {
    "W_h1": {"eps": {}, "init_std": {"width": "-1/2"}, "lr": {}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "hidden x hidden", "weight_decay": {}},
    "W_in": {"eps": {"width": "-1"}, "init_std": {}, "lr": {}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "hidden x in", "weight_decay": {}},
@@ -3660,6 +3817,7 @@
  },
  "mlp/shampoo2/unit": {
   "factors": {},
+  "numeric_scales": [],
   "rules": {
    "W_h1": {"eps": {"width": "-1"}, "init_std": {}, "lr": {}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "hidden x hidden", "weight_decay": {}},
    "W_in": {"eps": {"width": "-1"}, "init_std": {}, "lr": {}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "hidden x in", "weight_decay": {}},
@@ -3671,6 +3829,7 @@
  },
  "mlp/shampoo_asym/mup": {
   "factors": {},
+  "numeric_scales": [],
   "rules": {
    "W_h1": {"eps": {}, "init_std": {"width": "-1/2"}, "lr": {}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "hidden x hidden", "weight_decay": {}},
    "W_in": {"eps": {"width": "-1"}, "init_std": {}, "lr": {"width": "1/4"}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "hidden x in", "weight_decay": {"width": "-1/4"}},
@@ -3682,6 +3841,7 @@
  },
  "mlp/shampoo_asym/unit": {
   "factors": {},
+  "numeric_scales": [],
   "rules": {
    "W_h1": {"eps": {"width": "-1"}, "init_std": {}, "lr": {"width": "1/4"}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "hidden x hidden", "weight_decay": {"width": "-1/4"}},
    "W_in": {"eps": {"width": "-1"}, "init_std": {}, "lr": {"width": "1/4"}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "hidden x in", "weight_decay": {"width": "-1/4"}},
@@ -3693,6 +3853,7 @@
  },
  "mlp/soap/mup": {
   "factors": {},
+  "numeric_scales": [],
   "rules": {
    "W_h1": {"eps": {}, "init_std": {"width": "-1/2"}, "lr": {}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "hidden x hidden", "weight_decay": {}},
    "W_in": {"eps": {"width": "-1/2"}, "init_std": {}, "lr": {"width": "1/2"}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "hidden x in", "weight_decay": {"width": "-1/2"}},
@@ -3704,6 +3865,7 @@
  },
  "mlp/soap/unit": {
   "factors": {},
+  "numeric_scales": [],
   "rules": {
    "W_h1": {"eps": {"width": "-1/2"}, "init_std": {}, "lr": {"width": "1/2"}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "hidden x hidden", "weight_decay": {"width": "-1/2"}},
    "W_in": {"eps": {"width": "-1/2"}, "init_std": {}, "lr": {"width": "1/2"}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "hidden x in", "weight_decay": {"width": "-1/2"}},
@@ -3715,6 +3877,7 @@
  },
  "mlp/sphere_lion_rows/mup": {
   "factors": {},
+  "numeric_scales": [],
   "rules": {
    "W_h1": {"eps": null, "init_std": {"width": "-1/2"}, "lr": {"width": "-1/2"}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "hidden x hidden", "weight_decay": null},
    "W_in": {"eps": null, "init_std": {}, "lr": {}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "hidden x in", "weight_decay": null},
@@ -3726,6 +3889,7 @@
  },
  "mlp/sphere_lion_rows/unit": {
   "factors": {},
+  "numeric_scales": [],
   "rules": {
    "W_h1": {"eps": null, "init_std": {}, "lr": {"width": "-1/2"}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "hidden x hidden", "weight_decay": null},
    "W_in": {"eps": null, "init_std": {}, "lr": {}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "hidden x in", "weight_decay": null},
@@ -3737,6 +3901,7 @@
  },
  "mlp/sphere_shampoo/mup": {
   "factors": {},
+  "numeric_scales": [],
   "rules": {
    "W_h1": {"eps": {}, "init_std": {"width": "-1/2"}, "lr": {"width": "-1/2"}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "hidden x hidden", "weight_decay": null},
    "W_in": {"eps": {"width": "-1"}, "init_std": {}, "lr": {}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "hidden x in", "weight_decay": null},
@@ -3748,6 +3913,7 @@
  },
  "mlp/sphere_shampoo/unit": {
   "factors": {},
+  "numeric_scales": [],
   "rules": {
    "W_h1": {"eps": {"width": "-1"}, "init_std": {}, "lr": {"width": "-1/2"}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "hidden x hidden", "weight_decay": null},
    "W_in": {"eps": {"width": "-1"}, "init_std": {}, "lr": {}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "hidden x in", "weight_decay": null},
@@ -3759,6 +3925,7 @@
  },
  "mlp/synthesis/mup": {
   "factors": {},
+  "numeric_scales": [],
   "rules": {
    "W_h1": {"eps": {}, "init_std": {"width": "-1/2"}, "lr": {}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "hidden x hidden", "weight_decay": null},
    "W_in": {"eps": {"width": "-1"}, "init_std": {}, "lr": {}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "hidden x in", "weight_decay": null},
@@ -3770,6 +3937,7 @@
  },
  "mlp/synthesis/unit": {
   "factors": {},
+  "numeric_scales": [],
   "rules": {
    "W_h1": {"eps": {"width": "-1/2"}, "init_std": {}, "lr": {}, "multiplier": {"width": "-1/2"}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "hidden x hidden", "weight_decay": null},
    "W_in": {"eps": {"width": "-1"}, "init_std": {}, "lr": {}, "multiplier": {}, "one_minus_beta1": {}, "one_minus_beta2": {}, "plain_step": false, "shape": "hidden x in", "weight_decay": null},

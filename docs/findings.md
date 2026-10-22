@@ -4,6 +4,12 @@ Results the engine and its validation produced beyond reproducing published rule
 index of the dated entries. **The full entries are in [`findings_log.md`](findings_log.md)**, newest first and kept
 verbatim. When code, docs or todo items cite "findings <date> '<title>'", that title is listed in the index below.
 
+- [Moment-candidate boundaries and transform-declared laws remain undetermined](findings_log.md#2026-10-15--moment-candidate-boundaries-and-transform-declared-laws-remain-undetermined)
+- [Constant decay horizon is conditionally final-loss optimal only at spectral matching](findings_log.md#2026-10-15--constant-decay-horizon-is-conditionally-final-loss-optimal-only-at-spectral-matching)
+- [Fixed-filter response remains a stated law](findings_log.md#2026-10-15--fixed-filter-response-remains-a-stated-law)
+- [Moment dominance requires a relative base scale](findings_log.md#2026-10-15--moment-dominance-requires-a-relative-base-scale)
+- [Two-moment schedules derive their regimes](findings_log.md#2026-10-15--two-moment-schedules-derive-their-regimes)
+
 **Adding a finding:**
 1. Put the dated entry at the top of `findings_log.md`.
 2. Add one line to the index here.
@@ -11,6 +17,36 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 
 - [The smooth SGD readout bracket is uniform in the shift](findings_log.md#2026-10-15--the-smooth-sgd-readout-bracket-is-uniform-in-the-shift)
 
+- [mHC Sinkhorn reads are unknown under the copy-deviation rules](findings_log.md#2026-10-16--mhc-sinkhorn-reads-are-unknown-under-the-copy-deviation-rules)
+- [DeepSeek V4 / V4.1 predictions under the executed-Sinkhorn copy rules](findings_log.md#2026-10-16--deepseek-v4--v41-predictions-under-the-executed-sinkhorn-copy-rules)
+- [Executed positive-epsilon Sinkhorn has bounded entries and fixed-size defect
+  sensitivity](findings_log.md#2026-10-15--executed-positive-epsilon-sinkhorn-has-bounded-entries-and-fixed-size-defect-sensitivity)
+- [Width-constant positive epsilon retains Sinkhorn's source-constant cotangent](findings_log.md#2026-10-15--width-constant-positive-epsilon-retains-sinkhorns-source-constant-cotangent)
+- [Executed Sinkhorn copy semantics distinguish exact and regularised
+  columns](findings_log.md#2026-10-14--executed-sinkhorn-copy-semantics-distinguish-exact-and-regularised-columns)
+- [Read bounds distinguish vanishing, nondegenerate and unknown](findings_log.md#2026-10-15--read-bounds-distinguish-vanishing-nondegenerate-and-unknown)
+- [Post-filter joint clock is conditional algebra](findings_log.md#2026-10-15--post-filter-joint-clock-is-conditional-algebra)
+
+- [Fixed-window attention scales with visible keys, not stored keys](findings_log.md#2026-10-15--fixed-window-attention-scales-with-visible-keys-not-stored-keys)
+
+- [Mixed coupling certificates compose](findings_log.md#2026-10-15--mixed-coupling-certificates-compose)
+- [Regional coupling certificates are conditional on the encoded family](findings_log.md#2026-10-15--regional-coupling-certificates-are-conditional-on-the-encoded-family)
+- [The exact norm minimum works with piecewise scales](findings_log.md#2026-10-15--the-exact-norm-minimum-works-with-piecewise-scales)
+- [Router nondegeneracy is not coordinatewise](findings_log.md#2026-10-14--router-nondegeneracy-is-not-coordinatewise)
+- [Built shares can jump inside the cone](findings_log.md#2026-10-14--built-shares-can-jump-inside-the-cone)
+- [Normal form without a Cartesian search](findings_log.md#2026-10-14--normal-form-without-a-cartesian-search)
+- [Coupled rules are sampled, not exact](findings_log.md#2026-10-14--coupled-rules-are-sampled-not-exact)
+- [Joint symmetry preserves diffuse capture under RMS renormalisation](findings_log.md#2026-10-15--joint-symmetry-preserves-diffuse-capture-under-rms-renormalisation)
+
+- [Sample-wise RMS renormalisation does not preserve diffuse capture](findings_log.md#2026-10-15--sample-wise-rms-renormalisation-does-not-preserve-diffuse-capture)
+
+- [Normalised residual capture depends on alpha and subtraction](findings_log.md#2026-10-15--normalised-residual-capture-depends-on-alpha-and-subtraction)
+
+- [Feature reductions inherit fixed-linear-map scaling](findings_log.md#2026-10-15--feature-reductions-inherit-fixed-linear-map-scaling)
+
+- [Cross-entropy gain-lr correction leaves trained weights open](findings_log.md#2026-10-15--cross-entropy-gain-lr-correction-leaves-trained-weights-open)
+
+- [Depth-tied capture needs a shared-update cone](findings_log.md#2026-10-15--depth-tied-capture-needs-a-shared-update-cone)
 - [Conditional capture alternatives do not change coefficients](findings_log.md#2026-10-14--conditional-capture-alternatives-do-not-change-coefficients)
 
 - [Obstructed capture does not determine an lr](findings_log.md#2026-10-14--obstructed-capture-does-not-determine-an-lr)
@@ -61,6 +97,8 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 
 - [External one-step support for the full untied PROP channel](findings_log.md#2026-10-12--external-one-step-support-for-the-full-untied-prop-channel)
 - [Depth coherence validation rejects the unsplit channel model](findings_log.md#2026-10-12--depth-coherence-validation-rejects-the-unsplit-channel-model)
+
+- [Scales are piecewise monomials](findings_log.md#2026-10-12--scales-are-piecewise-monomials)
 - [Batch / duration rules depend on the optimizer's memory class; fixed-β transforms need a response law](findings_log.md#2026-10-12--batch--duration-rules-depend-on-the-optimizers-memory-class-fixed-β-transforms-need-a-response-law)
 - [Adam's batch / duration rule is a two-moment normalisation with three regimes](findings_log.md#2026-10-12--adams-batch--duration-rule-is-a-two-moment-normalisation-with-three-regimes)
 
@@ -140,6 +178,23 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 For executed SiLU and exact GELU, the reflected Gaussian derivative bracket theorem is at least 1/16 for every real
 shift coefficient. The shipped SiLU/SGD certificate covers eta in [1e-4, 10]; it does not certify every base learning
 rate. The exact-GELU Adam certificate remains conditional on eta at most 1/4.
+Direct operand reads are classified from attained forward and change alternatives; mHC's Sinkhorn read is unknown
+(neither vanishing nor attained) under the copy-deviation rules ([findings_log](findings_log.md#2026-10-16--mhc-sinkhorn-reads-are-unknown-under-the-copy-deviation-rules)).
+
+
+A fixed sliding-window attention mask scales by the number of unmasked keys per query, not the stored key extent;
+fixed masks without a derivable visibility law reject.
+
+
+
+Feature means and sums are fixed linear maps with fan-in equal to the product of reduced feature extents. Under the
+coordinate-independence reading, a mean's forward scale is fan-in^-1/2 and its per-coordinate VJP is fan-in^-1; a
+sum's are fan-in^1/2 and one. `keepdim` changes only the physical size-one axes.
+
+Under Muon or HyperP, a router at its per-axis rule has a vanishing trained score scale where its expert count and
+input width grow together, although either coordinate axis alone is nondegenerate. The sampled joint rule avoids it and
+is returned where its evaluation settles (the MoE block), not in the frontier replicas (their residual streams do not
+settle at it). Whether real MoE gradients realize the assumed alignment is unverified.
 
 Padding and nearest interpolation change coordinate provenance: they are spatial transforms, not value-preserving
 reshapes. Their fixed coordinate maps have exact Tensor Programs semantics; moment, first-step and TP fluctuation
@@ -157,10 +212,22 @@ The α = ½ trained-transformer theorem is conditional on prefix and own-channel
 gradient histories. Measurements through depth 128 are finite-range evidence, not a depth-uniform result; the formal
 witness establishes only a conditional bound and nonzero parameter steps, not positive transformer-stream displacement.
 
-Fixed-filter transfer is conditional on user-stated stationary mean-response and integrated-covariance scalings;
-centring alone supplies neither, and missing or incompatible matching data are undetermined.
-When fixed damping dominates, its response and covariance scalings are distinct inputs to the same matching equations;
-co-scaled response data do not determine them.
+Post-filter transfer is conditional on user-stated stationary mean-response and integrated-covariance scalings;
+centring alone supplies neither, and missing or incompatible matching data are undetermined. For one degree-zero
+normaliser after a filter with $1-\mu\asymp h^\kappa$, conditional algebra gives lr
+$h^{(1+\kappa)/2}$ and coupled decay $h^{(1-\kappa)/2}$ if the conjectured response exponents hold. The product limit
+needed to select a decoupled-decay exponent over $D=B/h$ updates is open. The nonlinear
+response scaling, functional limit, and corrector remain unproved. When fixed damping dominates, its response and
+covariance scalings are distinct inputs to the same
+matching equations; co-scaled response data do not determine them.
+
+Two-moment dominance follows from the mean-gradient and token-noise monomials only after their positive relative
+constant is stated at the base point. Different exponents without that statement are undetermined; stated axis ranges
+then decide dominance or expose a crossover.
+
+Two-moment dominance follows from the mean-gradient and token-noise monomials only after their positive relative
+constant is stated at the base point. Different exponents without that statement are undetermined; stated axis ranges
+then decide dominance or expose a crossover.
 
 Normalised updates are diagnosed by their actual-transform response, with all uses summed before the transform and
 an explicit conditional-state average that retains intercepts. Covariance overlap is only a conditionally Gaussian
@@ -169,6 +236,12 @@ covariance but incoherent sign action. A checked conditional claim tied to the p
 
 Every component whose state a composite advances with shared betas must use the same memory class; incompatible
 compositions are errors rather than a clock inferred from only one component.
+
+Envelope algebra and comparisons are exact over nonnegative scaling rays. A polynomial bound for a fixed number of
+axes is argued, not proved. Coupled rules use verified regional atlases for encoded fixed-support components when
+exploration completes; exact and sampled components compose per variable. Budget exhaustion, support changes, and
+unrepresentable maps retain distinct sampled diagnostics. A residual stream's fixed point can jump inside the cone (a block gain crossing 1 at n = L); such built shares are read
+per axis.
 
 Stacked optimizer transforms use each independent matrix block's geometry. Score clipping is per score coordinate
 when those coordinates retain independent parameter slices through reshapes, but not when an expand copies one slice.
@@ -194,6 +267,11 @@ the discrepancy is unexplained.
 The six-input batch construction has exact population first-step orthogonality; every-step cancellation remains a
 conjecture, and the nonzero finite-width residual has no established rate ([log](findings_log.md#2026-10-12--batch-adam-cancellation-is-a-width-limit-prediction-not-a-finite-width-property)).
 A generic sufficient batch criterion and every-finite-step `B = 1` positivity are externally reported, not engine theorems.
+
+The constant Adam gain lr survives initialized cross-entropy: the proved sign-flip bound is $O_p(n^{-1/3})$ and the
+induced hidden/logit/linearization error is $O_p(\eta n^{-1/6}\sqrt{\log n})$.  The trained-weight case remains open;
+finite-step operator and rank bounds do not control the adaptive cotangent alignment needed for its sign pattern.
+Three reset-moment Adam steps are finite-width evidence only.
 
 
 First-step coefficients reject reshape selections until sparse gradient moments are supported.
@@ -246,12 +324,10 @@ before they are relied on.
   - **CompleteP attention:** imposing the paper's literal $1/N$ score factor with fixed head dimension makes the
     engine's query/key rows differ from its shared hidden-weight row. Adding ALiBi as a fixed-table offset does not
     change those exponents; its numerical slopes and the paper's constant dimensions remain unverified.
-  - **Duration-dependent decay:** the SDE coefficients fix noise and decay horizons, but do not prove that this
-    preserves the loss process or final-loss-optimal decay. For Adam at a fixed task they need not: counterexamples
-    have a diverging rescaled force and nonconvergent optimal base constants (external, unverified; findings
-    2026-10-12). Power Lines fits
-    $\tau_{opt}\propto\mathrm{TPP}^{-0.527}$; equivalence requires an extra, unproved assumption. Arm-D / arm-N GPU
-    validation remains open (findings 2026-10-10).
+  - **Duration-dependent decay:** the SDE coefficients fix a trajectory-matching decay horizon; an external,
+    unverified noisy power-law result makes it final-loss optimal only at $\alpha=\min(\beta_0,2)$, and says joint
+    optimisation cannot yield Power Lines' polynomial horizon (fixed-$\eta$ fits can). Verify this result and run
+    arm-D / arm-N GPU validation.
   - **The rule model:** a Lean model of the rules is tied to `rules.py` by a differential test. That test covers 30 op
     kinds in about 159k queries. A coverage gate lists the 4 frontier kinds and 6 activations that are not modelled
     yet. The pretrained-weight drift from cloud
@@ -301,7 +377,9 @@ before they are relied on.
   - A co-leading unknown or second mean-carrying summand makes the propagated capture law unknown unless a
     non-cancellation premise is stated; dominated summands do not affect the leading law.
   - A diffuse obstruction is an undetermined conditional alternative under the diffuse-law premise. It neither changes
-    the parameter's lr nor removes the stated capture contract; normalised residual writes have unknown capture law.
+    the parameter's lr nor removes the stated capture contract. Normalised residuals join the learned-step-scaled
+    branch-minus-stream write before renormalisation. Under the diffuse premise's joint sign symmetry and
+    width-uniform lower sample-energy bound, RMS renormalisation preserves `DIFFUSE`; it maps `MEAN` to `UNKNOWN`.
   - Executed Muon satisfies proved rule-A and descent bounds. Measurements support row-space capture, while rule B is
     architecture/input dependent and correlated routing, products and several KDA operations remain unknown.
   - The sign-coherence law fan_in / √P_eff holds exactly, constant included, in the Gaussian model (cloud task T3).
@@ -360,6 +438,11 @@ before they are relied on.
     measured); stated incoherent it gives alpha = 1/2. The desideratum alone does not decide between them.
   - The master theorem covers rectangular weights, per-head blocks (fixed head_dim, H ~ n), GQA / MQA, MoE experts and
     top-k at init, and trained limits for one attention layer (T steps, frozen stream) and one all-parameter step (T10).
+- **mHC copy flow:** simultaneous row/column permutations flow through executed Sinkhorn (including a repeated matrix
+  axis); a one-axis permutation is not claimed. Under bounded logits and small positive epsilon, Lean proves
+  iteration-uniform entries and a Theta(epsilon) column-defect band. Its defect sensitivity gives an epsilon-scaled
+  source-constant rule only at fixed matrix size; growing size uses the whole bound. The full logit-Jacobian and Lean
+  `mix` / `copy_backward` combination semantics remain open.
 
 **Likely, not established** (single seed and/or pre-fix):
 - **Post-filter-normalised momentum may keep β fixed under batch/duration transfer.** Scaling 1 − β with SDE time has
@@ -383,8 +466,8 @@ before they are relied on.
   DoG's, the opposite of the model's reading; P1 and P4 held qualitatively, P3 not confirmed; the measured local γ falls
   with T where the model has it rise.
 - **mHC under DeepSeek's constant gate:** the engine's `hyper_stream_deviation` reading is an upper bound
-  (`upper_only`); in the replica at base_res = 0 it is not attained, so the mixing's L^-½ is safe but lazy. Whether the
-  bound is attained for a near-identity mixing is untested (inconclusive run).
+  (`upper_only`), not shown attained for a near-identity mixing (inconclusive run); the predictions it feeds changed
+  with the executed-Sinkhorn copy rules (findings 2026-10-16 "DeepSeek V4 / V4.1 predictions ...").
 - **Gradient noise scale as the lr-free input (P1.9a):** it does not set the switch time or the level and does not
   explain per-group constants (Euclidean metric; Muon proxied).
 - **HyperP's lr optimum** drifts slightly negative on every vision task (-0.18 to -0.28 octaves per doubling) for an

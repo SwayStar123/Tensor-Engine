@@ -27,6 +27,7 @@ import hashlib
 import json
 import math
 import sys
+from dataclasses import replace
 from fractions import Fraction
 from pathlib import Path
 from types import SimpleNamespace
@@ -62,7 +63,8 @@ def derivation() -> str:
         if d.assumed:
             out.append(f"  assumed={d.assumed}")
         out.append(f"  factors={dict(d.factors)}")
-        out.append(f"  coupled={d.coupled}")
+        out.append(f"  coupled={list(d.coupled.values())}")
+        out.append(f"  joint_optimality_unchecked={d.joint_optimality_unchecked}")
         return "\n".join(out)
 
     buf = []
@@ -79,8 +81,11 @@ def derivation() -> str:
                     continue
                 buf.append(head + "\n" + show(d))
                 for gauge in (MultiplierFree(), UnitInit()):
-                    for ts in (None, TrainingScale(stationary_response="centred"),
-                               TrainingScale(first_moment="signal", second_moment="signal")):
+                    # weak force (noise denominator), its centred fixed-memory statement, and signal denominator
+                    for ts in (None, TrainingScale.weak_force(),
+                               replace(TrainingScale.weak_force(), stationary_response="centred"),
+                               TrainingScale(axis_ranges=(("batch", 1, 2), ("tokens", 1, 2)),
+                                             mean_noise_ratio=4)):
                         try:
                             t = format_table(parameterize(d, opt, gauge, ts))
                         except Exception as e:
@@ -98,15 +103,12 @@ def derivation() -> str:
                   "graft": Grafted(Elementwise(), Elementwise())}
     for n, t in transforms.items():
         buf.append(f"calc {n}: entry={t.entry(g, fi, fo)} eps={t.eps(g, fi, fo)} struct={t.structure}")
-    for e in (0, 1, -1):
-        for p in (None, 1, 2):
-            for label, scale in (("noise", TrainingScale()),
-                                 ("signal", TrainingScale(first_moment="signal", second_moment="signal"))):
-                damping = None if p is None else (0, p)
-                rendered = sde.schedule(scale=scale, update_power=e, damping_homogeneity=damping)
-                buf.append(f"sde e={e} p={p} {label}: {rendered}")
-    buf.append(f"sde legacy: {sde.schedule(True)} {sde.schedule(False)}")
-    buf.append(f"anytime: {sde.anytime(sde.schedule(True), 4e9, 1e9)}")
+    schedule_scale = TrainingScale(Mono.of(tokens=-1), axis_ranges=(("batch", 16, 64),
+                                                                    ("tokens", 4096, 16384)),
+                                   mean_noise_ratio=1)
+    for label, transform in transforms.items():
+        buf.append(f"sde {label}: {sde.schedule(transform, schedule_scale)}")
+    buf.append(f"anytime: {sde.anytime(sde.schedule(Elementwise(), schedule_scale), 4e9, 1e9)}")
     n = Mono.of(width=1)
     P = Mono.of(positions=1)
     for how in ("aligned", "independent", "1/2", "1/3"):
@@ -209,6 +211,8 @@ def freeze_rules() -> None:
                     continue
                 frozen[key] = {
                     "factors": {n: _mono_json(m) for n, m in d.factors.items()},
+                    "numeric_scales": [[op, attribute, _mono_json(scale), reason]
+                                       for (op, attribute), (scale, reason) in sorted(d.numeric_scales.items())],
                     "rules": {n: {"shape": r.shape, "plain_step": r.plain_step,
                                   **{f: _mono_json(getattr(r, f)) for f in RULE_FIELDS}}
                               for n, r in rules.items()},
@@ -231,7 +235,9 @@ def _load_frozen():
             continue
         rules = {n: Rule(n, r["shape"], plain_step=r["plain_step"], **{f: _mono(r[f]) for f in RULE_FIELDS})
                  for n, r in entry["rules"].items()}
-        out[key] = (SimpleNamespace(factors={n: _mono(m) for n, m in entry["factors"].items()}), rules)
+        scales = {(op, attribute): (_mono(scale), reason) for op, attribute, scale, reason in entry["numeric_scales"]}
+        out[key] = (SimpleNamespace(factors={n: _mono(m) for n, m in entry["factors"].items()},
+                                    numeric_scales=scales), rules)
     return out
 
 

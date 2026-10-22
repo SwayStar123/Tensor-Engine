@@ -5,6 +5,7 @@ through that layer's own weight transpose, and what the engine does with its siz
 (`rules.propagation_gain`, claims.PROPAGATION_SPLIT) and the solver's fixed point (`solve._derived_propagation`).
 `tests/test_propagation_prereg.py` compares the derived reading with the engine's pre-registered predictions.
 """
+from dataclasses import replace
 from fractions import Fraction
 from types import SimpleNamespace
 
@@ -87,6 +88,23 @@ def test_a_consumer_much_weaker_than_the_other_builds_a_vanishing_part_of_the_ch
     assert rules.propagation_gain(W, ONE, ONE) == W
 
 
+def test_a_share_that_does_not_settle_inside_the_cone_is_read_on_each_axis(monkeypatch):
+    """A built change whose fixed point jumps inside the cone (`solve._sweep`) has no envelope: its share is read on each
+    axis alone (exact there) and the product kept, named in `joint_optimality_unchecked`."""
+    _, d = audited(W * F(-3, 2))
+    real = provenance.built_parts
+
+    def unsettled(derivation):
+        found = real(derivation)
+        return found if isinstance(derivation, provenance._Along) else [replace(p, settled=False) for p in found]
+
+    monkeypatch.setattr(provenance, "built_parts", unsettled)
+    assert derive_propagation(d) == Propagation((("W_side", W * F(-1, 2)),))
+    assert [n for n in d.joint_optimality_unchecked if n.startswith("built share of W_side:")] == [
+        "built share of W_side: its evaluation does not settle inside the cone; the per-axis share n^(-1/2) is kept, "
+        "joint optimality is not checked"]
+
+
 def test_the_derived_share_changes_the_audited_change_only_for_the_weak_consumer():
     """With a small update on the weak head (n^-2 per entry, so its own update term is n^-1) the init part's action on
     the change decides its output's change: the operator-norm bound reads sigma + fi - fo/2 = -3/2 + 1 = -1/2, the
@@ -146,7 +164,7 @@ def _step(maps):
 
     def step(a):
         calls.append(a.propagation)
-        return SimpleNamespace(assumptions=a, issues=[])
+        return SimpleNamespace(assumptions=a, issues=[], settled=True)
     return step, calls
 
 
@@ -201,7 +219,7 @@ def test_the_forward_pass_through_the_opposite_orientation_builds_the_change_a_d
 
 
 def test_without_the_opposite_orientation_source_the_roundtrip_reads_as_independent(monkeypatch):
-    monkeypatch.setattr(provenance, "_built_through_opposite_uses", lambda *args: None)
+    monkeypatch.setattr(provenance, "_built_through_opposite_uses", lambda *args: (None, True))
     assert parts(derive_for(M.tied_roundtrip(), ADAM))["Wf"].share is None
 
 

@@ -24,6 +24,8 @@ def aligned(op, w):
 class Gain(Primitive):
     kind = "gain"
     equivariant = True
+    affine = True
+    constant_param = True                   # starts at ones
 
     claims = ("GAIN_FORWARD", "GAIN_DELTA", "GAIN_BACKWARD", "GAIN_PARAM_GRADIENT")
 

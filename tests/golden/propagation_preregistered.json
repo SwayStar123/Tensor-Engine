@@ -77,8 +77,8 @@
       "1"
      ],
      "blocks.0.csa.hc.alpha_res": [
-      "L^(-1/2)",
-      "L^(-1/2)"
+      "1",
+      "1"
      ],
      "blocks.0.csa.hc.base_post": [
       null,
@@ -90,7 +90,7 @@
      ],
      "blocks.0.csa.hc.base_res": [
       null,
-      "L^(-1/2)"
+      "1"
      ],
      "blocks.0.csa.hc.fn.weight": [
       "n^-1",
@@ -157,8 +157,8 @@
       "1"
      ],
      "blocks.0.hca.hc.alpha_res": [
-      "L^(-1/2)",
-      "L^(-1/2)"
+      "1",
+      "1"
      ],
      "blocks.0.hca.hc.base_post": [
       null,
@@ -170,7 +170,7 @@
      ],
      "blocks.0.hca.hc.base_res": [
       null,
-      "L^(-1/2)"
+      "1"
      ],
      "blocks.0.hca.hc.fn.weight": [
       "n^-1",
@@ -201,11 +201,11 @@
       "min(L^-1 granularity^(1/2) n^(-1/2), L^-1 granularity n^-1)"
      ],
      "blocks.0.moe1.body.w_gate": [
-      "granularity^(-1/2) n^(-1/2)",
+      "n^(-1/2)",
       "n^-1"
      ],
      "blocks.0.moe1.body.w_up": [
-      "granularity^(-1/2) n^(-1/2)",
+      "n^(-1/2)",
       "n^-1"
      ],
      "blocks.0.moe1.hc.alpha_post": [
@@ -217,8 +217,8 @@
       "1"
      ],
      "blocks.0.moe1.hc.alpha_res": [
-      "L^(-1/2)",
-      "L^(-1/2)"
+      "1",
+      "1"
      ],
      "blocks.0.moe1.hc.base_post": [
       null,
@@ -230,7 +230,7 @@
      ],
      "blocks.0.moe1.hc.base_res": [
       null,
-      "L^(-1/2)"
+      "1"
      ],
      "blocks.0.moe1.hc.fn.weight": [
       "n^-1",
@@ -261,11 +261,11 @@
       "min(L^-1 granularity^(1/2) n^(-1/2), L^-1 granularity n^-1)"
      ],
      "blocks.0.moe2.body.w_gate": [
-      "granularity^(-1/2) n^(-1/2)",
+      "n^(-1/2)",
       "n^-1"
      ],
      "blocks.0.moe2.body.w_up": [
-      "granularity^(-1/2) n^(-1/2)",
+      "n^(-1/2)",
       "n^-1"
      ],
      "blocks.0.moe2.hc.alpha_post": [
@@ -277,8 +277,8 @@
       "1"
      ],
      "blocks.0.moe2.hc.alpha_res": [
-      "L^(-1/2)",
-      "L^(-1/2)"
+      "1",
+      "1"
      ],
      "blocks.0.moe2.hc.base_post": [
       null,
@@ -290,7 +290,7 @@
      ],
      "blocks.0.moe2.hc.base_res": [
       null,
-      "L^(-1/2)"
+      "1"
      ],
      "blocks.0.moe2.hc.fn.weight": [
       "n^-1",
@@ -406,7 +406,7 @@
      "blocks.0.csa.hc.fn.weight": {
       "fan_in": "n",
       "fan_out": "1",
-      "grad": "L^(-1/2)",
+      "grad": "1",
       "input": "rms_norm",
       "input_delta": "1",
       "mu": "n^-1",
@@ -450,7 +450,7 @@
      "blocks.0.hca.hc.fn.weight": {
       "fan_in": "n",
       "fan_out": "1",
-      "grad": "L^(-1/2)",
+      "grad": "1",
       "input": "rms_norm_5",
       "input_delta": "1",
       "mu": "n^-1",
@@ -478,7 +478,7 @@
       "mu": "n^-1",
       "output_delta": "1",
       "param": "blocks.0.moe1.body.w_gate",
-      "sigma": "granularity^(-1/2) n^(-1/2)"
+      "sigma": "n^(-1/2)"
      },
      "blocks.0.moe1.body.w_up": {
       "fan_in": "n",
@@ -489,12 +489,12 @@
       "mu": "n^-1",
       "output_delta": "1",
       "param": "blocks.0.moe1.body.w_up",
-      "sigma": "granularity^(-1/2) n^(-1/2)"
+      "sigma": "n^(-1/2)"
      },
      "blocks.0.moe1.hc.fn.weight": {
       "fan_in": "n",
       "fan_out": "1",
-      "grad": "L^(-1/2)",
+      "grad": "1",
       "input": "rms_norm_4",
       "input_delta": "1",
       "mu": "n^-1",
@@ -522,7 +522,7 @@
       "mu": "n^-1",
       "output_delta": "1",
       "param": "blocks.0.moe2.body.w_gate",
-      "sigma": "granularity^(-1/2) n^(-1/2)"
+      "sigma": "n^(-1/2)"
      },
      "blocks.0.moe2.body.w_up": {
       "fan_in": "n",
@@ -533,12 +533,12 @@
       "mu": "n^-1",
       "output_delta": "1",
       "param": "blocks.0.moe2.body.w_up",
-      "sigma": "granularity^(-1/2) n^(-1/2)"
+      "sigma": "n^(-1/2)"
      },
      "blocks.0.moe2.hc.fn.weight": {
       "fan_in": "n",
       "fan_out": "1",
-      "grad": "L^(-1/2)",
+      "grad": "1",
       "input": "rms_norm_7",
       "input_delta": "1",
       "mu": "n^-1",
@@ -549,7 +549,7 @@
      "collapse.fn.weight": {
       "fan_in": "n",
       "fan_out": "1",
-      "grad": "1",
+      "grad": "L^-1",
       "input": "rms_norm_8",
       "input_delta": "1",
       "mu": "n^-1",
@@ -573,7 +573,10 @@
   },
   "deepseek_v4/muon": {
    "engine": {
-    "issues": [],
+    "issues": [
+     "degenerate: act sqrt_softplus reads its input blocks.0.moe1.body.router.weight below its own O(1) scale on the ray experts=1, width=1: the read (trained: init scale or change) max(experts^(-1/2) granularity^(-1/2), n^(-1/2)) vanishes there",
+     "degenerate: act sqrt_softplus_1 reads its input blocks.0.moe2.body.router.weight below its own O(1) scale on the ray experts=1, width=1: the read (trained: init scale or change) max(experts^(-1/2) granularity^(-1/2), n^(-1/2)) vanishes there"
+    ],
     "params": {
      "blocks.0.csa.body.ape": [
       null,
@@ -648,8 +651,8 @@
       "1"
      ],
      "blocks.0.csa.hc.alpha_res": [
-      "L^(-1/2)",
-      "L^(-1/2)"
+      "1",
+      "1"
      ],
      "blocks.0.csa.hc.base_post": [
       null,
@@ -661,7 +664,7 @@
      ],
      "blocks.0.csa.hc.base_res": [
       null,
-      "L^(-1/2)"
+      "1"
      ],
      "blocks.0.csa.hc.fn.weight": [
       "n^-1",
@@ -728,8 +731,8 @@
       "1"
      ],
      "blocks.0.hca.hc.alpha_res": [
-      "L^(-1/2)",
-      "L^(-1/2)"
+      "1",
+      "1"
      ],
      "blocks.0.hca.hc.base_post": [
       null,
@@ -741,7 +744,7 @@
      ],
      "blocks.0.hca.hc.base_res": [
       null,
-      "L^(-1/2)"
+      "1"
      ],
      "blocks.0.hca.hc.fn.weight": [
       "n^-1",
@@ -772,11 +775,11 @@
       "L^-1 granularity^(1/2) n^(-1/2)"
      ],
      "blocks.0.moe1.body.w_gate": [
-      "granularity^(-1/2) n^(-1/2)",
+      "granularity^(-1/4) n^(-1/2)",
       "granularity^(-1/2) n^(-1/2)"
      ],
      "blocks.0.moe1.body.w_up": [
-      "granularity^(-1/2) n^(-1/2)",
+      "granularity^(-1/4) n^(-1/2)",
       "granularity^(-1/2) n^(-1/2)"
      ],
      "blocks.0.moe1.hc.alpha_post": [
@@ -788,8 +791,8 @@
       "1"
      ],
      "blocks.0.moe1.hc.alpha_res": [
-      "L^(-1/2)",
-      "L^(-1/2)"
+      "1",
+      "1"
      ],
      "blocks.0.moe1.hc.base_post": [
       null,
@@ -801,7 +804,7 @@
      ],
      "blocks.0.moe1.hc.base_res": [
       null,
-      "L^(-1/2)"
+      "1"
      ],
      "blocks.0.moe1.hc.fn.weight": [
       "n^-1",
@@ -832,11 +835,11 @@
       "L^-1 granularity^(1/2) n^(-1/2)"
      ],
      "blocks.0.moe2.body.w_gate": [
-      "granularity^(-1/2) n^(-1/2)",
+      "granularity^(-1/4) n^(-1/2)",
       "granularity^(-1/2) n^(-1/2)"
      ],
      "blocks.0.moe2.body.w_up": [
-      "granularity^(-1/2) n^(-1/2)",
+      "granularity^(-1/4) n^(-1/2)",
       "granularity^(-1/2) n^(-1/2)"
      ],
      "blocks.0.moe2.hc.alpha_post": [
@@ -848,8 +851,8 @@
       "1"
      ],
      "blocks.0.moe2.hc.alpha_res": [
-      "L^(-1/2)",
-      "L^(-1/2)"
+      "1",
+      "1"
      ],
      "blocks.0.moe2.hc.base_post": [
       null,
@@ -861,7 +864,7 @@
      ],
      "blocks.0.moe2.hc.base_res": [
       null,
-      "L^(-1/2)"
+      "1"
      ],
      "blocks.0.moe2.hc.fn.weight": [
       "n^-1",
@@ -977,7 +980,7 @@
      "blocks.0.csa.hc.fn.weight": {
       "fan_in": "n",
       "fan_out": "1",
-      "grad": "L^(-1/2)",
+      "grad": "1",
       "input": "rms_norm",
       "input_delta": "1",
       "mu": "n^-1",
@@ -1021,7 +1024,7 @@
      "blocks.0.hca.hc.fn.weight": {
       "fan_in": "n",
       "fan_out": "1",
-      "grad": "L^(-1/2)",
+      "grad": "1",
       "input": "rms_norm_5",
       "input_delta": "1",
       "mu": "n^-1",
@@ -1036,7 +1039,7 @@
       "input": "blocks.0.moe1.norm.weight",
       "input_delta": "1",
       "mu": "n^-1",
-      "output_delta": "1",
+      "output_delta": "max(experts^(-1/2) granularity^(-1/2), n^(-1/2))",
       "param": "blocks.0.moe1.body.router.weight",
       "sigma": "n^-1"
      },
@@ -1049,7 +1052,7 @@
       "mu": "granularity^(-1/2) n^(-1/2)",
       "output_delta": "1",
       "param": "blocks.0.moe1.body.w_gate",
-      "sigma": "granularity^(-1/2) n^(-1/2)"
+      "sigma": "granularity^(-1/4) n^(-1/2)"
      },
      "blocks.0.moe1.body.w_up": {
       "fan_in": "n",
@@ -1060,12 +1063,12 @@
       "mu": "granularity^(-1/2) n^(-1/2)",
       "output_delta": "1",
       "param": "blocks.0.moe1.body.w_up",
-      "sigma": "granularity^(-1/2) n^(-1/2)"
+      "sigma": "granularity^(-1/4) n^(-1/2)"
      },
      "blocks.0.moe1.hc.fn.weight": {
       "fan_in": "n",
       "fan_out": "1",
-      "grad": "L^(-1/2)",
+      "grad": "1",
       "input": "rms_norm_4",
       "input_delta": "1",
       "mu": "n^-1",
@@ -1080,7 +1083,7 @@
       "input": "blocks.0.moe2.norm.weight",
       "input_delta": "1",
       "mu": "n^-1",
-      "output_delta": "1",
+      "output_delta": "max(experts^(-1/2) granularity^(-1/2), n^(-1/2))",
       "param": "blocks.0.moe2.body.router.weight",
       "sigma": "n^-1"
      },
@@ -1093,7 +1096,7 @@
       "mu": "granularity^(-1/2) n^(-1/2)",
       "output_delta": "1",
       "param": "blocks.0.moe2.body.w_gate",
-      "sigma": "granularity^(-1/2) n^(-1/2)"
+      "sigma": "granularity^(-1/4) n^(-1/2)"
      },
      "blocks.0.moe2.body.w_up": {
       "fan_in": "n",
@@ -1104,12 +1107,12 @@
       "mu": "granularity^(-1/2) n^(-1/2)",
       "output_delta": "1",
       "param": "blocks.0.moe2.body.w_up",
-      "sigma": "granularity^(-1/2) n^(-1/2)"
+      "sigma": "granularity^(-1/4) n^(-1/2)"
      },
      "blocks.0.moe2.hc.fn.weight": {
       "fan_in": "n",
       "fan_out": "1",
-      "grad": "L^(-1/2)",
+      "grad": "1",
       "input": "rms_norm_7",
       "input_delta": "1",
       "mu": "n^-1",
@@ -1120,7 +1123,7 @@
      "collapse.fn.weight": {
       "fan_in": "n",
       "fan_out": "1",
-      "grad": "1",
+      "grad": "L^-1",
       "input": "rms_norm_8",
       "input_delta": "1",
       "mu": "n^-1",
@@ -1211,8 +1214,8 @@
       "1"
      ],
      "dec.0.attn.hc.alpha_res": [
-      "L^-1",
-      "L^-1"
+      "1",
+      "1"
      ],
      "dec.0.attn.hc.base_post": [
       null,
@@ -1224,7 +1227,7 @@
      ],
      "dec.0.attn.hc.base_res": [
       null,
-      "L^-1"
+      "1"
      ],
      "dec.0.attn.hc.fn.weight": [
       "n^-1",
@@ -1255,11 +1258,11 @@
       "min(L^-1 granularity^(1/2) n^(-1/2), L^-1 granularity n^-1)"
      ],
      "dec.0.moe.body.w_gate": [
-      "granularity^(-1/2) n^(-1/2)",
+      "n^(-1/2)",
       "n^-1"
      ],
      "dec.0.moe.body.w_up": [
-      "granularity^(-1/2) n^(-1/2)",
+      "n^(-1/2)",
       "n^-1"
      ],
      "dec.0.moe.hc.alpha_post": [
@@ -1271,8 +1274,8 @@
       "1"
      ],
      "dec.0.moe.hc.alpha_res": [
-      "L^-1",
-      "L^-1"
+      "1",
+      "1"
      ],
      "dec.0.moe.hc.base_post": [
       null,
@@ -1284,7 +1287,7 @@
      ],
      "dec.0.moe.hc.base_res": [
       null,
-      "L^-1"
+      "1"
      ],
      "dec.0.moe.hc.fn.weight": [
       "n^-1",
@@ -1363,8 +1366,8 @@
       "1"
      ],
      "enc.0.attn.hc.alpha_res": [
-      "L^(-1/2)",
-      "L^(-1/2)"
+      "1",
+      "1"
      ],
      "enc.0.attn.hc.base_post": [
       null,
@@ -1376,7 +1379,7 @@
      ],
      "enc.0.attn.hc.base_res": [
       null,
-      "L^(-1/2)"
+      "1"
      ],
      "enc.0.attn.hc.fn.weight": [
       "n^-1",
@@ -1407,11 +1410,11 @@
       "min(L^-1 granularity^(1/2) n^(-1/2), L^-1 granularity n^-1)"
      ],
      "enc.0.moe.body.w_gate": [
-      "granularity^(-1/2) n^(-1/2)",
+      "n^(-1/2)",
       "n^-1"
      ],
      "enc.0.moe.body.w_up": [
-      "granularity^(-1/2) n^(-1/2)",
+      "n^(-1/2)",
       "n^-1"
      ],
      "enc.0.moe.hc.alpha_post": [
@@ -1423,8 +1426,8 @@
       "1"
      ],
      "enc.0.moe.hc.alpha_res": [
-      "L^(-1/2)",
-      "L^(-1/2)"
+      "1",
+      "1"
      ],
      "enc.0.moe.hc.base_post": [
       null,
@@ -1436,7 +1439,7 @@
      ],
      "enc.0.moe.hc.base_res": [
       null,
-      "L^(-1/2)"
+      "1"
      ],
      "enc.0.moe.hc.fn.weight": [
       "n^-1",
@@ -1483,7 +1486,7 @@
      "collapse.fn.weight": {
       "fan_in": "n",
       "fan_out": "1",
-      "grad": "1",
+      "grad": "L^-1",
       "input": "rms_norm_11",
       "input_delta": "1",
       "mu": "n^-1",
@@ -1527,7 +1530,7 @@
      "dec.0.attn.hc.fn.weight": {
       "fan_in": "n",
       "fan_out": "1",
-      "grad": "L^-1",
+      "grad": "1",
       "input": "rms_norm_6",
       "input_delta": "1",
       "mu": "n^-1",
@@ -1555,7 +1558,7 @@
       "mu": "n^-1",
       "output_delta": "1",
       "param": "dec.0.moe.body.w_gate",
-      "sigma": "granularity^(-1/2) n^(-1/2)"
+      "sigma": "n^(-1/2)"
      },
      "dec.0.moe.body.w_up": {
       "fan_in": "n",
@@ -1566,12 +1569,12 @@
       "mu": "n^-1",
       "output_delta": "1",
       "param": "dec.0.moe.body.w_up",
-      "sigma": "granularity^(-1/2) n^(-1/2)"
+      "sigma": "n^(-1/2)"
      },
      "dec.0.moe.hc.fn.weight": {
       "fan_in": "n",
       "fan_out": "1",
-      "grad": "L^-1",
+      "grad": "1",
       "input": "rms_norm_10",
       "input_delta": "1",
       "mu": "n^-1",
@@ -1637,7 +1640,7 @@
      "enc.0.attn.hc.fn.weight": {
       "fan_in": "n",
       "fan_out": "1",
-      "grad": "L^(-1/2)",
+      "grad": "1",
       "input": "rms_norm",
       "input_delta": "1",
       "mu": "n^-1",
@@ -1665,7 +1668,7 @@
       "mu": "n^-1",
       "output_delta": "1",
       "param": "enc.0.moe.body.w_gate",
-      "sigma": "granularity^(-1/2) n^(-1/2)"
+      "sigma": "n^(-1/2)"
      },
      "enc.0.moe.body.w_up": {
       "fan_in": "n",
@@ -1676,12 +1679,12 @@
       "mu": "n^-1",
       "output_delta": "1",
       "param": "enc.0.moe.body.w_up",
-      "sigma": "granularity^(-1/2) n^(-1/2)"
+      "sigma": "n^(-1/2)"
      },
      "enc.0.moe.hc.fn.weight": {
       "fan_in": "n",
       "fan_out": "1",
-      "grad": "L^(-1/2)",
+      "grad": "1",
       "input": "rms_norm_4",
       "input_delta": "1",
       "mu": "n^-1",
@@ -1692,7 +1695,7 @@
      "enc_collapse.fn.weight": {
       "fan_in": "n",
       "fan_out": "1",
-      "grad": "1",
+      "grad": "L^-1",
       "input": "rms_norm_5",
       "input_delta": "1",
       "mu": "n^-1",
@@ -1727,7 +1730,10 @@
   },
   "deepseek_v41/muon": {
    "engine": {
-    "issues": [],
+    "issues": [
+     "degenerate: act sqrt_softplus reads its input enc.0.moe.body.router.weight below its own O(1) scale on the ray experts=1, width=1: the read (trained: init scale or change) max(experts^(-1/2) granularity^(-1/2), n^(-1/2)) vanishes there",
+     "degenerate: act sqrt_softplus_1 reads its input dec.0.moe.body.router.weight below its own O(1) scale on the ray experts=1, width=1: the read (trained: init scale or change) max(experts^(-1/2) granularity^(-1/2), n^(-1/2)) vanishes there"
+    ],
     "params": {
      "collapse.alpha": [
       "1",
@@ -1794,8 +1800,8 @@
       "1"
      ],
      "dec.0.attn.hc.alpha_res": [
-      "L^-1",
-      "L^-1"
+      "1",
+      "1"
      ],
      "dec.0.attn.hc.base_post": [
       null,
@@ -1807,7 +1813,7 @@
      ],
      "dec.0.attn.hc.base_res": [
       null,
-      "L^-1"
+      "1"
      ],
      "dec.0.attn.hc.fn.weight": [
       "n^-1",
@@ -1838,11 +1844,11 @@
       "L^-1 granularity^(1/2) n^(-1/2)"
      ],
      "dec.0.moe.body.w_gate": [
-      "granularity^(-1/2) n^(-1/2)",
+      "granularity^(-1/4) n^(-1/2)",
       "granularity^(-1/2) n^(-1/2)"
      ],
      "dec.0.moe.body.w_up": [
-      "granularity^(-1/2) n^(-1/2)",
+      "granularity^(-1/4) n^(-1/2)",
       "granularity^(-1/2) n^(-1/2)"
      ],
      "dec.0.moe.hc.alpha_post": [
@@ -1854,8 +1860,8 @@
       "1"
      ],
      "dec.0.moe.hc.alpha_res": [
-      "L^-1",
-      "L^-1"
+      "1",
+      "1"
      ],
      "dec.0.moe.hc.base_post": [
       null,
@@ -1867,7 +1873,7 @@
      ],
      "dec.0.moe.hc.base_res": [
       null,
-      "L^-1"
+      "1"
      ],
      "dec.0.moe.hc.fn.weight": [
       "n^-1",
@@ -1946,8 +1952,8 @@
       "1"
      ],
      "enc.0.attn.hc.alpha_res": [
-      "L^(-1/2)",
-      "L^(-1/2)"
+      "1",
+      "1"
      ],
      "enc.0.attn.hc.base_post": [
       null,
@@ -1959,7 +1965,7 @@
      ],
      "enc.0.attn.hc.base_res": [
       null,
-      "L^(-1/2)"
+      "1"
      ],
      "enc.0.attn.hc.fn.weight": [
       "n^-1",
@@ -1990,11 +1996,11 @@
       "L^-1 granularity^(1/2) n^(-1/2)"
      ],
      "enc.0.moe.body.w_gate": [
-      "granularity^(-1/2) n^(-1/2)",
+      "granularity^(-1/4) n^(-1/2)",
       "granularity^(-1/2) n^(-1/2)"
      ],
      "enc.0.moe.body.w_up": [
-      "granularity^(-1/2) n^(-1/2)",
+      "granularity^(-1/4) n^(-1/2)",
       "granularity^(-1/2) n^(-1/2)"
      ],
      "enc.0.moe.hc.alpha_post": [
@@ -2006,8 +2012,8 @@
       "1"
      ],
      "enc.0.moe.hc.alpha_res": [
-      "L^(-1/2)",
-      "L^(-1/2)"
+      "1",
+      "1"
      ],
      "enc.0.moe.hc.base_post": [
       null,
@@ -2019,7 +2025,7 @@
      ],
      "enc.0.moe.hc.base_res": [
       null,
-      "L^(-1/2)"
+      "1"
      ],
      "enc.0.moe.hc.fn.weight": [
       "n^-1",
@@ -2066,7 +2072,7 @@
      "collapse.fn.weight": {
       "fan_in": "n",
       "fan_out": "1",
-      "grad": "1",
+      "grad": "L^-1",
       "input": "rms_norm_11",
       "input_delta": "1",
       "mu": "n^-1",
@@ -2110,7 +2116,7 @@
      "dec.0.attn.hc.fn.weight": {
       "fan_in": "n",
       "fan_out": "1",
-      "grad": "L^-1",
+      "grad": "1",
       "input": "rms_norm_6",
       "input_delta": "1",
       "mu": "n^-1",
@@ -2125,7 +2131,7 @@
       "input": "dec.0.moe.norm.weight",
       "input_delta": "1",
       "mu": "n^-1",
-      "output_delta": "1",
+      "output_delta": "max(experts^(-1/2) granularity^(-1/2), n^(-1/2))",
       "param": "dec.0.moe.body.router.weight",
       "sigma": "n^-1"
      },
@@ -2138,7 +2144,7 @@
       "mu": "granularity^(-1/2) n^(-1/2)",
       "output_delta": "1",
       "param": "dec.0.moe.body.w_gate",
-      "sigma": "granularity^(-1/2) n^(-1/2)"
+      "sigma": "granularity^(-1/4) n^(-1/2)"
      },
      "dec.0.moe.body.w_up": {
       "fan_in": "n",
@@ -2149,12 +2155,12 @@
       "mu": "granularity^(-1/2) n^(-1/2)",
       "output_delta": "1",
       "param": "dec.0.moe.body.w_up",
-      "sigma": "granularity^(-1/2) n^(-1/2)"
+      "sigma": "granularity^(-1/4) n^(-1/2)"
      },
      "dec.0.moe.hc.fn.weight": {
       "fan_in": "n",
       "fan_out": "1",
-      "grad": "L^-1",
+      "grad": "1",
       "input": "rms_norm_10",
       "input_delta": "1",
       "mu": "n^-1",
@@ -2220,7 +2226,7 @@
      "enc.0.attn.hc.fn.weight": {
       "fan_in": "n",
       "fan_out": "1",
-      "grad": "L^(-1/2)",
+      "grad": "1",
       "input": "rms_norm",
       "input_delta": "1",
       "mu": "n^-1",
@@ -2235,7 +2241,7 @@
       "input": "enc.0.moe.norm.weight",
       "input_delta": "1",
       "mu": "n^-1",
-      "output_delta": "1",
+      "output_delta": "max(experts^(-1/2) granularity^(-1/2), n^(-1/2))",
       "param": "enc.0.moe.body.router.weight",
       "sigma": "n^-1"
      },
@@ -2248,7 +2254,7 @@
       "mu": "granularity^(-1/2) n^(-1/2)",
       "output_delta": "1",
       "param": "enc.0.moe.body.w_gate",
-      "sigma": "granularity^(-1/2) n^(-1/2)"
+      "sigma": "granularity^(-1/4) n^(-1/2)"
      },
      "enc.0.moe.body.w_up": {
       "fan_in": "n",
@@ -2259,12 +2265,12 @@
       "mu": "granularity^(-1/2) n^(-1/2)",
       "output_delta": "1",
       "param": "enc.0.moe.body.w_up",
-      "sigma": "granularity^(-1/2) n^(-1/2)"
+      "sigma": "granularity^(-1/4) n^(-1/2)"
      },
      "enc.0.moe.hc.fn.weight": {
       "fan_in": "n",
       "fan_out": "1",
-      "grad": "L^(-1/2)",
+      "grad": "1",
       "input": "rms_norm_4",
       "input_delta": "1",
       "mu": "n^-1",
@@ -2275,7 +2281,7 @@
      "enc_collapse.fn.weight": {
       "fan_in": "n",
       "fan_out": "1",
-      "grad": "1",
+      "grad": "L^-1",
       "input": "rms_norm_5",
       "input_delta": "1",
       "mu": "n^-1",
@@ -3692,7 +3698,12 @@
   },
   "kimi_k3/muon": {
    "engine": {
-    "issues": [],
+    "issues": [
+     "degenerate: act sigmoid_2 reads its input blocks.0.layers.0.moe.router.weight below its own O(1) scale on the ray experts=1, width=1: the read (trained: init scale or change) max(experts^(-1/2) granularity^(-1/2), n^(-1/2)) vanishes there",
+     "degenerate: act sigmoid_8 reads its input blocks.0.layers.1.moe.router.weight below its own O(1) scale on the ray experts=1, width=1: the read (trained: init scale or change) max(experts^(-1/2) granularity^(-1/2), n^(-1/2)) vanishes there",
+     "degenerate: act sigmoid_14 reads its input blocks.0.layers.2.moe.router.weight below its own O(1) scale on the ray experts=1, width=1: the read (trained: init scale or change) max(experts^(-1/2) granularity^(-1/2), n^(-1/2)) vanishes there",
+     "degenerate: act sigmoid_19 reads its input blocks.0.layers.3.moe.router.weight below its own O(1) scale on the ray experts=1, width=1: the read (trained: init scale or change) max(experts^(-1/2) granularity^(-1/2), n^(-1/2)) vanishes there"
+    ],
     "params": {
      "blocks.0.layers.0.mixer.A": [
       "1",
@@ -4227,7 +4238,7 @@
       "input": "blocks.0.layers.0.norm2.weight",
       "input_delta": "1",
       "mu": "n^-1",
-      "output_delta": "1",
+      "output_delta": "max(experts^(-1/2) granularity^(-1/2), n^(-1/2))",
       "param": "blocks.0.layers.0.moe.router.weight",
       "sigma": "n^-1"
      },
@@ -4304,7 +4315,7 @@
       "input": "blocks.0.layers.1.norm2.weight",
       "input_delta": "1",
       "mu": "n^-1",
-      "output_delta": "1",
+      "output_delta": "max(experts^(-1/2) granularity^(-1/2), n^(-1/2))",
       "param": "blocks.0.layers.1.moe.router.weight",
       "sigma": "n^-1"
      },
@@ -4381,7 +4392,7 @@
       "input": "blocks.0.layers.2.norm2.weight",
       "input_delta": "1",
       "mu": "n^-1",
-      "output_delta": "1",
+      "output_delta": "max(experts^(-1/2) granularity^(-1/2), n^(-1/2))",
       "param": "blocks.0.layers.2.moe.router.weight",
       "sigma": "n^-1"
      },
@@ -4436,7 +4447,7 @@
       "input": "blocks.0.layers.3.norm2.weight",
       "input_delta": "1",
       "mu": "n^-1",
-      "output_delta": "1",
+      "output_delta": "max(experts^(-1/2) granularity^(-1/2), n^(-1/2))",
       "param": "blocks.0.layers.3.moe.router.weight",
       "sigma": "n^-1"
      },
@@ -5228,7 +5239,12 @@
   },
   "kimi_k3_residual/muon": {
    "engine": {
-    "issues": [],
+    "issues": [
+     "degenerate: act sigmoid_2 reads its input blocks.0.layers.0.moe.router.weight below its own O(1) scale on the ray experts=1, width=1: the read (trained: init scale or change) max(experts^(-1/2) granularity^(-1/2), n^(-1/2)) vanishes there",
+     "degenerate: act sigmoid_8 reads its input blocks.0.layers.1.moe.router.weight below its own O(1) scale on the ray experts=1, width=1: the read (trained: init scale or change) max(experts^(-1/2) granularity^(-1/2), n^(-1/2)) vanishes there",
+     "degenerate: act sigmoid_14 reads its input blocks.0.layers.2.moe.router.weight below its own O(1) scale on the ray experts=1, width=1: the read (trained: init scale or change) max(experts^(-1/2) granularity^(-1/2), n^(-1/2)) vanishes there",
+     "degenerate: act sigmoid_19 reads its input blocks.0.layers.3.moe.router.weight below its own O(1) scale on the ray experts=1, width=1: the read (trained: init scale or change) max(experts^(-1/2) granularity^(-1/2), n^(-1/2)) vanishes there"
+    ],
     "params": {
      "blocks.0.layers.0.mixer.A": [
       "1",
@@ -5727,7 +5743,7 @@
       "input": "blocks.0.layers.0.norm2.weight",
       "input_delta": "1",
       "mu": "n^-1",
-      "output_delta": "1",
+      "output_delta": "max(experts^(-1/2) granularity^(-1/2), n^(-1/2))",
       "param": "blocks.0.layers.0.moe.router.weight",
       "sigma": "n^-1"
      },
@@ -5804,7 +5820,7 @@
       "input": "blocks.0.layers.1.norm2.weight",
       "input_delta": "1",
       "mu": "n^-1",
-      "output_delta": "1",
+      "output_delta": "max(experts^(-1/2) granularity^(-1/2), n^(-1/2))",
       "param": "blocks.0.layers.1.moe.router.weight",
       "sigma": "n^-1"
      },
@@ -5881,7 +5897,7 @@
       "input": "blocks.0.layers.2.norm2.weight",
       "input_delta": "1",
       "mu": "n^-1",
-      "output_delta": "1",
+      "output_delta": "max(experts^(-1/2) granularity^(-1/2), n^(-1/2))",
       "param": "blocks.0.layers.2.moe.router.weight",
       "sigma": "n^-1"
      },
@@ -5936,7 +5952,7 @@
       "input": "blocks.0.layers.3.norm2.weight",
       "input_delta": "1",
       "mu": "n^-1",
-      "output_delta": "1",
+      "output_delta": "max(experts^(-1/2) granularity^(-1/2), n^(-1/2))",
       "param": "blocks.0.layers.3.moe.router.weight",
       "sigma": "n^-1"
      },
@@ -10600,11 +10616,11 @@
      ],
      "embed": [
       "1",
-      "1"
+      "max(granularity^(-1/2), n^(-1/2))"
      ],
      "ln": [
       "1",
-      "1"
+      "max(granularity^(-1/2), n^(-1/2))"
      ],
      "ln_f": [
       "1",
@@ -10621,7 +10637,7 @@
       "fan_out": "granularity^-1 n",
       "grad": "min(experts^(-1/2) granularity^(-1/2) n^(-1/2), experts^(-1/2) n^-1)",
       "input": "ln",
-      "input_delta": "1",
+      "input_delta": "max(granularity^(-1/2), n^(-1/2))",
       "mu": "n^-1",
       "output_delta": "1",
       "param": "W_gate",
@@ -10632,7 +10648,7 @@
       "fan_out": "experts granularity",
       "grad": "experts^(-1/2) granularity^-1",
       "input": "ln",
-      "input_delta": "1",
+      "input_delta": "max(granularity^(-1/2), n^(-1/2))",
       "mu": "n^-1",
       "output_delta": "1",
       "param": "W_router",
@@ -10643,7 +10659,7 @@
       "fan_out": "granularity^-1 n",
       "grad": "min(experts^(-1/2) granularity^(-1/2) n^(-1/2), experts^(-1/2) n^-1)",
       "input": "ln",
-      "input_delta": "1",
+      "input_delta": "max(granularity^(-1/2), n^(-1/2))",
       "mu": "n^-1",
       "output_delta": "1",
       "param": "W_up",
@@ -10677,7 +10693,7 @@
      ],
      "W_router": [
       "n^-1",
-      "n^-1"
+      "min(experts^(1/2) granularity^(1/2) n^-1, n^(-1/2))"
      ],
      "W_shared_down": [
       "n^(-1/2)",
@@ -10726,7 +10742,7 @@
       "grad": "experts^(-1/2) granularity^-1",
       "input": "ln",
       "input_delta": "1",
-      "mu": "n^-1",
+      "mu": "min(experts^(1/2) granularity^(1/2) n^-1, n^(-1/2))",
       "output_delta": "1",
       "param": "W_router",
       "sigma": "n^-1"
