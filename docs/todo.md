@@ -47,9 +47,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
    - rule model (T14 E): lower bounds for pretrained weights; a witness with a trained, non-aligned grown part;
    - the trained-stack leftovers (HDEPTH for gradient-based histories, attention with growing heads or at α = ½,
      mixed optimizers, a nonzero Muon-history witness; the finite-horizon Adam restriction is done): P0.7.4;
-   - pinned multipliers and per-parameter structures of a pretrained derivation (`derive`'s overrides) are
-     solver-level, Python only: certify the pinned LP sequences (`claims/solver_certificates.py`) for the adapter stack
-     with the residual multiplier frozen.
+   - extend pinned-override certificates beyond the adapter residual/init: certify the per-parameter structures of a
+     pretrained derivation on the adapter stack and a case where an override changes a rule;
    Coverage of new primitives: P0.8.
 3. **Nondegeneracy through primitives** (workstream F):
    - remaining positivity lemmas that compose at init (survey: `python tools/positivity_init_survey.py --no-frontier
