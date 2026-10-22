@@ -123,6 +123,7 @@ class Axis:
     # Execution lineage is not part of structural axis equality (e.g. token and position embeddings align).
     runtime_position: tuple | None = field(default=None, compare=False)
     source_extent: tuple | None = field(default=None, compare=False)
+    identity: object = field(default_factory=object, compare=False, repr=False)
 
 
 def position_axis(n, value: "Value") -> Axis:
@@ -185,12 +186,17 @@ class Value:
     detached: bool = False
     physical_axes: list[str] | None = None  # recorded executor order
     storage_axes: tuple[str, ...] | None = None
+    storage_axis_ids: tuple[object, ...] | None = None
 
     def __post_init__(self):
         if self.storage_axes is None and self.tensor is not None:
             self.storage_axes = (tuple(self.physical_axes) if self.physical_axes is not None else
                                  tuple(axis.role for role in ("batch", "pos", "feat")
                                        for axis in self.axes if axis.role == role))
+        if self.storage_axis_ids is None and self.tensor is not None:
+            by_role = {role: [axis.identity for axis in self.axes if axis.role == role]
+                       for role in ("batch", "pos", "feat")}
+            self.storage_axis_ids = tuple(by_role[role].pop(0) for role in self.storage_axes)
 
 
 @dataclass(frozen=True)
@@ -1758,7 +1764,8 @@ class _Builder:
             y = self.param_linear(x.tensor, out, f"{path}.weight", mod.weight, n.name)
             if mod.bias is not None:
                 y = self.param_bias(y, f"{path}.bias", mod.bias)
-            return replace(x, tensor=y, axes=x.axes[:-1] + [Axis("feat", out)])
+            return replace(x, tensor=y,
+                           axes=x.axes[:-1] + [Axis("feat", out, identity=x.axes[-1].identity)])
         if isinstance(mod, nn.Unfold):
             builds = [modules[path] for modules in self.modules]
             configs = [{"kernel_size": _spatial_tuple(module.kernel_size, 2),
@@ -2339,16 +2346,37 @@ class _Builder:
                 if bias.kind != "param":
                     raise FrontendError(f"{n1.name}: F.linear bias must be a parameter")
                 y = self.parameter_bias(y, bias, dims=(out,))
-            return replace(x, tensor=y, axes=x.axes[:-1] + [Axis("feat", out)])
+            return replace(x, tensor=y,
+                           axes=x.axes[:-1] + [Axis("feat", out, identity=x.axes[-1].identity)])
         if t is F.normalize:
             x = args[0]
             p = n1.kwargs.get("p", n1.args[1] if len(n1.args) > 1 else 2.0)
             if p != 2:
                 raise FrontendError(f"{n1.name}: F.normalize supports only p=2, not p={p!r}")
             dim = n1.kwargs.get("dim", n1.args[2] if len(n1.args) > 2 else 1) % len(x.axes)
-            if x.axes[dim].role != "feat" or dim != len(x.axes) - 1:
-                raise FrontendError(f"{n1.name}: F.normalize only over the last feature axis")
-            return replace(x, tensor=self.g.norm(x.tensor, n1.name, gain=False, over=(x.axes[dim].dim,), kind="l2"))
+            epses = self.literal(n1, 3, "eps", 1e-12)
+            if len(set(epses)) != 1:
+                raise FrontendError(f"{n1.name}: F.normalize epsilon differs between builds")
+            input_shape = tuple("batch" if axis.role == "batch" else
+                                self.dim(*self.sizes(n1.args[0], k)).size if axis.role == "pos" else axis.dim
+                                for k, axis in enumerate(x.axes))
+            x.tensor.layout = input_shape
+            over = (x.axes[dim].dim,) if x.axes[dim].role == "feat" else x.tensor.dims
+            logical_axes = {axis.identity: k for k, axis in enumerate(x.axes)}
+            if any(identity not in logical_axes for identity in x.storage_axis_ids):
+                raise FrontendError(f"{n1.name}: executed layout has no exact logical-axis correspondence")
+            execute_layout = tuple(logical_axes[identity] for identity in x.storage_axis_ids)
+            identity = x.axes[dim].identity
+            if identity not in x.storage_axis_ids:
+                raise FrontendError(f"{n1.name}: reduced axis {dim} has no executed storage axis")
+            execute_axis = x.storage_axis_ids.index(identity)
+            try:
+                output = self.g.norm(x.tensor, n1.name, gain=False, over=over, kind="l2", reduce_axes=(dim,),
+                                     execute_axes=(execute_axis,), execute_layout=execute_layout,
+                                     eps=float(epses[0]), clamp_eps=True)
+            except ValueError as exc:
+                raise FrontendError(str(exc)) from exc
+            return replace(x, tensor=output)
         if _is_pad_target(t):
             return self.spatial_pad(n1, args[0])
         if _is_interpolate_target(t):
@@ -2727,7 +2755,8 @@ class _Builder:
                                     order=tuple(order.index(k) for k in range(len(order))))
         return replace(x, tensor=output,
                        physical_axes=[axis.role for axis in x.axes],
-                       storage_axes=tuple(axis.role for axis in x.axes))
+                       storage_axes=tuple(axis.role for axis in x.axes),
+                       storage_axis_ids=tuple(axis.identity for axis in x.axes))
 
     def physical_shape(self, node, axes, indices=None):
         """Physical shape with input position extents read from their runtime source axes."""
@@ -2902,11 +2931,13 @@ class _Builder:
             if order == list(range(len(order))):
                 return x
             tensor = self.g.reshape(x.tensor, self.feat_dims(x.axes), n.name + suffix, order=order)
-            return replace(x, tensor=tensor, storage_axes=tuple(x.axes[k].role for k in order))
+            return replace(x, tensor=tensor, storage_axes=tuple(x.axes[k].role for k in order),
+                           storage_axis_ids=tuple(x.axes[k].identity for k in order))
         order = self.physical_token_order(n, x, positions)
         tensor = self.g.reshape(x.tensor, self.feat_dims(x.axes), n.name + suffix, order=order)
         return replace(x, tensor=tensor, physical_axes=None,
-                       storage_axes=tuple(x.axes[k].role for k in order))
+                       storage_axes=tuple(x.axes[k].role for k in order),
+                       storage_axis_ids=tuple(x.axes[k].identity for k in order))
 
     def matmul(self, n, args) -> Value:
         a, b = args
@@ -3712,7 +3743,8 @@ class _Builder:
             output = self.g.slice(src.tensor, self.feat_dims(axes), n.name, select)
             if container[0] == "unbind":
                 output.producer.attrs["physical_index"] = physical_index
-            result = replace(src, tensor=output, axes=axes, storage_axes=tuple(axis.role for axis in axes))
+            result = replace(src, tensor=output, axes=axes, storage_axes=tuple(axis.role for axis in axes),
+                             storage_axis_ids=tuple(axis.identity for axis in axes))
             if result.physical_axes is not None and container[0] == "unbind":
                 result.physical_axes = result.physical_axes[:dim] + result.physical_axes[dim + 1:]
             return result

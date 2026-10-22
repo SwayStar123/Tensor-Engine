@@ -3,6 +3,12 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-22 — Physical-axis L2 follows its reduced count
+
+The exponent IR maps a reduced batch axis to B and a reduced position axis to its traced extent. On the tested iid
+linear projection, shipped-path measurements give the predicted per-entry B^-1/2 or T^-1/2 scale as that count grows;
+this does not establish covariance laws for other reductions.
+
 ## 2026-10-16 — mHC Sinkhorn reads are unknown under the copy-deviation rules
 
 With the mixing contracting the streams' deviation, the mixing-logit gate and bias carry no depth exponent, so the
