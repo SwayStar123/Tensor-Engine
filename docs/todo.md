@@ -316,7 +316,6 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
           recursion at each L only;
         - forced response (`Proofs/HDepth/ForcedResponse.lean`, not yet built or claimed): wire the near-identity
           theorem to the engine's coherent depth read (`prop_grown`, α = 1);
-        - drop `b1^2 < b2` from the `PNAdam` trained-stack path (it still uses `adamBound`; `adamCS` needs none);
         - external Theorem 4's new parts (general φ, learned gain Γ, explicit F_T / U_T; unverified source);
         - engine (P0.7.4 partial): initialization-map and grown-map routing, its differential protocol, and its
           positivity inventory are implemented and regression-tested. Open:
