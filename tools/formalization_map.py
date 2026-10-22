@@ -120,6 +120,7 @@ ASSUMPTION_DISPOSITIONS = {
     "fresh masks": "conditional modelling assumption — mask resampling is an executor/data-stream choice",
     "gaussian_rotated_gradient": "conditional modelling assumption — Gaussianity after rotation is a distributional approximation",
     "gradient independence": "conditional modelling assumption — activation and backward-gradient independence is data- and state-dependent",
+    "grown-map coherent reading": "stated note — the coherent grown-map depth sum is the Cauchy-Schwarz worst case; the looser independent reading is unproved",
     "grown-map attainment": "conditional modelling assumption — attainment of the coherent grown-map depth sum is not derived",
     "integrable normalised read": "conditional modelling assumption — inverse normalisers can have non-integrable tails under some input laws",
     "iso-horizon training dynamics": "conditional modelling assumption — changing TPP can change the finite-horizon loss trajectory rather than preserve SDE-time dynamics",
