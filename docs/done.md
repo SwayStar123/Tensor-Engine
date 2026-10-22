@@ -1,4 +1,8 @@
 # Done
+- **P0.10.1 indexed parameter views (2026-10-22).** Trace checks execute tensor table lookup, including from-end row
+  indices, and ratio-aware parameter slices, with shared embedding/view uses, composed layouts, regular value maps,
+  and owner-defined storage orientation preserved through optimizer configuration.
+
 - **P0.5 mHC executed Sinkhorn bounds (2026-10-15, PR #22).** The engine carries simultaneous-axis Sinkhorn copy
   symmetry, derives and exports its inverse-composed-depth epsilon, and uses either that exponent or the
   width-constant positive-epsilon exponent in fixed-size copy propagation while rejecting conflicting consumers. Lean

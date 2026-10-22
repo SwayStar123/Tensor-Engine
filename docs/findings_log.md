@@ -3,6 +3,12 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-22 — Shared parameter use order does not determine stored optimizer axes
+
+A shared parameter's first graph use determines the graph's semantic matrix orientation, but its raw PyTorch storage
+does not change when a later use views it as an embedding or linear map. Optimizer side and sided transforms therefore
+map from the owner's semantic axes to raw storage once; later uses do not change that mapping.
+
 ## 2026-10-16 — mHC Sinkhorn reads are unknown under the copy-deviation rules
 
 With the mixing contracting the streams' deviation, the mixing-logit gate and bias carry no depth exponent, so the
