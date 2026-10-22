@@ -3,6 +3,14 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-22 — Balanced exposure does not determine routed sign coherence
+
+For `P` positions selecting `k` of `N` members, independent selections give the conditional count
+`M = 1 + Binomial(P - 1, k/N)`. With uniform, input-independent gradient weights, the effective position count
+`P_eff` tends to one when `P k/N` tends to zero and to `P k/N` when that quantity grows. Thus if `p`, `k`, and `n`
+are the respective scaling exponents, `P_eff` has exponent `max(0, p + k - n)`. Balanced exposure alone is
+insufficient; other selection or gradient-weight laws remain undetermined.
+
 ## 2026-10-16 — mHC Sinkhorn reads are unknown under the copy-deviation rules
 
 With the mixing contracting the streams' deviation, the mixing-logit gate and bias carry no depth exponent, so the

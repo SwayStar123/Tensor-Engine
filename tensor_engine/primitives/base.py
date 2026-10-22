@@ -147,7 +147,7 @@ class Primitive:
         """The repetition depth over which an input's executed effect composes, when declared by this primitive."""
         return None
 
-    def param_stated(self, op: Op) -> tuple[Stated, ...]:
+    def param_stated(self, op: Op, assumptions=None, param=None) -> tuple[Stated, ...]:
         """Assumptions used by parameters in the repeated block containing this op."""
         return ()
 

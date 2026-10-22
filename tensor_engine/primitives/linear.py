@@ -5,13 +5,20 @@ import math
 
 from .. import provenance, rules
 from ..assumptions import (USES_RANK, SIMPLE_GIA_CHECK, TESTED_USE_NONCANCELLATION, VANISHING_Z_DOT,
-                           GradientScale, Structure)
+                           GradientScale, Stated, Structure)
 from ..claims import (LINEAR_BACKWARD_ALIGNED, LINEAR_BACKWARD_RANDOM, LINEAR_INIT_COHERENT, LINEAR_INIT_FORWARD,
                       LINEAR_LOOKUP, LINEAR_ZERO_INIT_GROWN, SPARSE_ALIGNED_SUM)
 from ..exponents import ONE, Mono, mono_max
+from ..errors import DerivationError
 from ..graph import Dim, Graph, Tensor, as_dims
 from ..param_geometry import is_lookup_input
 from .base import POSITION, Primitive, base_std, passes, weight_std
+
+IID_UNIFORM_ROUTED_SIGN_COHERENCE = Stated(
+    "iid uniform routed sign coherence",
+    "selections are independent across positions, and selected route weights are uniform and independent of the "
+    "position outer products; conditional M=1+Binomial(P-1,k/N), so the effective-position exponent is "
+    "max(0,p+k-n)")
 
 
 def read_fans(op) -> tuple:
@@ -52,11 +59,20 @@ class Linear(Primitive):
         """Conditions behind the random-matrix readings and sign-update gains."""
         update = ((TESTED_USE_NONCANCELLATION,)
                   if assumptions is not None and _structure(op, assumptions) == Structure.SIGN else ())
+        if update and op.attrs.get("routed_sign_coherence") in {"iid_uniform", "iid_uniform_scores"}:
+            update += (IID_UNIFORM_ROUTED_SIGN_COHERENCE,)
         if op.param.zero_init:
             return self.assumes + update
         coherent = assumptions is not None and rules.init_coherent(op, assumptions)
         forward = () if _selects(op) or coherent else (VANISHING_Z_DOT,)
         return self.assumes + forward + (SIMPLE_GIA_CHECK,) + update
+
+    def param_stated(self, op, assumptions=None, param=None):
+        param = op.param if param is None else param
+        return ((IID_UNIFORM_ROUTED_SIGN_COHERENCE,)
+                if assumptions is not None and dict(assumptions.structures).get(
+                    param.name, assumptions.update_alignment) == Structure.SIGN
+                and op.attrs.get("routed_sign_coherence") in {"iid_uniform", "iid_uniform_scores"} else ())
 
     # ----- builders (`Graph` methods) ------------------------------------------------------------------------------
     @staticmethod
@@ -117,7 +133,7 @@ class Linear(Primitive):
         k, a = ctx.factor(op), ctx.assumptions
         if p.sigma is None:
             # zero init: exactly zero at init; downstream ops see the size it grows to (claims.LINEAR_ZERO_INIT_GROWN)
-            return [term for gain in rules.update_gains(fi, fo, _structure(op, a), _positions(op), _rank(op, a))
+            return [term for gain in rules.update_gains(fi, fo, _structure(op, a), _positions(op, a), _rank(op, a))
                     for term in LINEAR_ZERO_INIT_GROWN.exponent(grown=p.grown, gain=gain, x=x, factor=k)]
         if rules.init_coherent(op, a):
             # the input carries this weight's own row (weight reuse): a coherent sum (claims.LINEAR_INIT_COHERENT)
@@ -130,7 +146,7 @@ class Linear(Primitive):
         mu = p.mu if p else None
         fi, fo = read_fans(op)
         k = ctx.factor(op)                                                    # fused multiplier of this use
-        updates = [gain + k for gain in rules.update_gains(fi, fo, _structure(op, a), _positions(op), _rank(op, a))]
+        updates = [gain + k for gain in rules.update_gains(fi, fo, _structure(op, a), _positions(op, a), _rank(op, a))]
         random = rules._sum(p.sigma, rules.propagation_gain(fi, fo, rules.built_share(a, op)), dx, k)   # random part of W @ dx
         if ctx.channel == rules.Channel.SHARED and random is not None:
             ctx.emit(rules.Channel.LOCAL, random)    # a random W rotates a shared change into a local one
@@ -160,7 +176,7 @@ class Linear(Primitive):
                 terms += LINEAR_BACKWARD_ALIGNED.exponent(grown=p.grown, fan_out=fo, g=g, factor=factor)
             else:
                 terms += [g + factor + p.grown + gain
-                          for gain in rules.update_gains(fo, fi, structure, _backward_positions(op), _rank(op, a))]
+                          for gain in rules.update_gains(fo, fi, structure, _backward_positions(op, a), _rank(op, a))]
         return [mono_max(terms)]
 
     def param_activation(self, op, xs, a, factor=ONE):
@@ -297,7 +313,7 @@ def sparse_grown(op, g, p, factor, a, fi, block_fo, blocks, active) -> list:
     contributions add aligned over the active ones only (claims.SPARSE_ALIGNED_SUM): (active + blocks) / 2, not
     blocks, over g's RMS."""
     summed = SPARSE_ALIGNED_SUM.exponent(active=active, total=blocks, x=g)
-    gains = rules.update_gains(block_fo, fi, _structure(op, a), _backward_positions(op), _rank(op, a))
+    gains = rules.update_gains(block_fo, fi, _structure(op, a), _backward_positions(op, a), _rank(op, a))
     return [s + p.grown + factor + gain for s in summed for gain in gains]
 
 
@@ -334,14 +350,30 @@ def _structure(op, a):
     return dict(a.structures).get(op.param.name, a.update_alignment)
 
 
-def _positions(op):
+def _positions(op, assumptions=None):
     """P_eff, the independent positions the weight gradient sums over per step (dilutes sign-like updates)."""
-    return op.attrs.get("action_positions", op.attrs.get("positions", ONE))
+    if "action_positions" in op.attrs:
+        return op.attrs["action_positions"]
+    positions = op.attrs.get("positions", ONE)
+    routed_over = op.attrs.get("routed_positions_over")
+    if routed_over is None:
+        return positions
+    law = op.attrs.get("routed_sign_coherence")
+    if law not in {"iid_uniform", "iid_uniform_scores"}:
+        if assumptions is not None and _structure(op, assumptions) == Structure.SIGN:
+            raise DerivationError(
+                f"{op.output.name} (parameter {op.param.name}): routed sign coherence needs a declared "
+                "selection-count law and weighted-gradient law, or an explicit action_positions measurement")
+        return positions
+    # Conditional count: 1 + Binomial(P - 1, k/N).
+    return (positions + op.attrs["routed_positions_top"] - routed_over.size).max(ONE)
 
 
-def _backward_positions(op):
+def _backward_positions(op, assumptions=None):
     """Declared P_eff for the transposed action."""
-    return op.attrs.get("backward_action_positions", _positions(op))
+    if "backward_action_positions" in op.attrs:
+        return op.attrs["backward_action_positions"]
+    return _positions(op, assumptions)
 
 
 def _rank(op, a):

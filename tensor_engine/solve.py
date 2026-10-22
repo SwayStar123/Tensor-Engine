@@ -1206,7 +1206,7 @@ def derive_for(graph: Graph, optimizer, assumptions: Assumptions = Assumptions()
     updates = onset(graph, zero).update
     by_param = {name: optimizer.assumptions_for(p, geometry[name], updates[name])
                 for name, p in graph.params.items() if p.trainable}
-    for name, assumptions in _primitive_param_stated(graph).items():
+    for name, assumptions in _primitive_param_stated(graph, d.assumptions).items():
         if name in by_param:
             by_param[name] = tuple(dict.fromkeys(by_param[name] + assumptions))
     from .calculus import ORTHOGONAL_INPUT_CAPTURE
@@ -1219,18 +1219,18 @@ def derive_for(graph: Graph, optimizer, assumptions: Assumptions = Assumptions()
     return d
 
 
-def _primitive_param_stated(graph: Graph) -> dict[str, tuple[Stated, ...]]:
+def _primitive_param_stated(graph: Graph, assumptions: Assumptions) -> dict[str, tuple[Stated, ...]]:
     """Primitive assumptions attached to parameters in the repeated block containing that primitive."""
     from .roles import blocks
     result: dict[str, tuple[Stated, ...]] = {}
     for block in blocks(graph).values():
-        assumptions = tuple(dict.fromkeys(
-            assumption for op in block.ops for assumption in primitives.of(op).param_stated(op)))
-        if not assumptions:
-            continue
         names = dict.fromkeys(op.param.name for op in block.ops if op.param is not None)
         for name in names:
-            result[name] = tuple(dict.fromkeys(result.get(name, ()) + assumptions))
+            param = graph.params[name]
+            stated = tuple(dict.fromkeys(
+                item for op in block.ops for item in primitives.of(op).param_stated(op, assumptions, param)))
+            if stated:
+                result[name] = tuple(dict.fromkeys(result.get(name, ()) + stated))
     return result
 
 

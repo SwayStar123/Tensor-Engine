@@ -46,6 +46,15 @@ class UnitInit(Gauge):
         return ONE if r.sigma is None else r.sigma
 
 
+def _schedule_factor(base, factor):
+    """Compose a coefficient with its schedule without hiding an undetermined premise."""
+    if base is None or isinstance(base, Undetermined):
+        return base
+    if isinstance(factor, Undetermined):
+        return factor
+    return base + factor
+
+
 # ----- rendering -------------------------------------------------------------------------------
 
 @dataclass
@@ -118,14 +127,13 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
             except ValueError as error:
                 raise ValueError(f"{name}: transform {transform}: {error}") from error
         lr, eps = optimizer.lr(r, alpha), optimizer.eps(r, alpha)
-        wd, beta1, beta2 = optimizer.weight_decay(r, lr, DecayRadius(decay_radius).value), ONE, ONE
+        wd = optimizer.weight_decay(r, lr, DecayRadius(decay_radius).value)
+        beta1, beta2 = ONE, ONE
         if extra:
-            lr = extra.lr if isinstance(extra.lr, Undetermined) else lr + extra.lr
+            lr = _schedule_factor(lr, extra.lr)
             beta1, beta2 = extra.one_minus_beta1, extra.one_minus_beta2
-            wd = (None if wd is None else extra.weight_decay if isinstance(extra.weight_decay, Undetermined)
-                  else wd + extra.weight_decay)
-            eps = (None if eps is None else extra.eps if isinstance(extra.eps, Undetermined)
-                   else eps + extra.eps)
+            wd = _schedule_factor(wd, extra.weight_decay)
+            eps = _schedule_factor(eps, extra.eps)
         capture = d.capture.get(name)
         transform = optimizer.transform_for(r.param, r.geometry)
         plain = (optimizer.manifold_for(r.param, r.geometry) is None
