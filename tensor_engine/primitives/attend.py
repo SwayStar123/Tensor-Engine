@@ -60,6 +60,9 @@ class Attend(Primitive):
     def capture_law(self, op, laws, scales):
         return averaged(laws[1])             # an average of the values over the keys
 
+    def capture_inputs(self, op, laws, scales):
+        return (1,)
+
     # ----- theory --------------------------------------------------------------------------------------------------
     def forward(self, op, xs, p, ctx):
         # At init the weights (scale xs[0]) are spread over the T keys; how much the average shrinks
