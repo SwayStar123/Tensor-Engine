@@ -127,9 +127,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      (c) the momentum horizon multiplies R by at most 1/(1 - momentum), an O(1) factor, not modelled;
      (d) at K ~ n, singular values below 0.0028 after normalisation are not lifted (the lifted fraction is 0.94, 0.91,
      0.89 of n at n = 64, 128, 256): a constant-factor correction that grows with width;
-   - r^-1/2 fluctuation corrections after init: partly done (2026-10-03, T5) for fixed-dimension outputs whose LLN
-     limit is exactly zero (`LimitModel(fluctuations=True)`, kept as a sampled CLT term). Open: growing-output moments,
-     and the own relative r^-1/2 correction of a nonzero LLN moment (dropped);
+   - r^-1/2 fluctuation corrections after init: zero-LLN moments are done for fixed and growing outputs. Open: the own
+     relative r^-1/2 correction of a nonzero LLN moment, including cancellation between distinct moment outputs;
    - Damped first steps (`damping`, findings 2026-10-12; reporting the generic first-order assumption and structural
      unknowns is done).
      Open:
