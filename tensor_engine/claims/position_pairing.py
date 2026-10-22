@@ -1,9 +1,4 @@
-"""First-step tested-use pairing for a linear weight used at several positions.
-
-The deterministic claims replace the rank-one reading by the actual gradient
-``G = sum_k delta_k x_k^T``.  They are coefficient foundations, not yet routed
-into the certificate generator.
-"""
+"""First-step pairing bounds for a linear weight reused across positions."""
 from __future__ import annotations
 
 from .core import Claim, claim_exports
@@ -15,8 +10,8 @@ LEAN_IMPORTS = (
 )
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 
-_USE = ("first-step coefficient of a linear op whose gradient sums over K positions, tested at its own "
-        "inputs averaged over positions; not routed into coefficient certificates in this round")
+_USE = ("Foundation for a future first-step linear-op coefficient; not yet linked to the engine or "
+        "certificate generator")
 
 POSITION_BLOCK_PAIRING = Claim(
     name="position_block_pairing",
@@ -86,7 +81,7 @@ GAUSSIAN_ROW_ABS_SUM = Claim(
 
 POSITIVE_PART_SQUARE_JENSEN = Claim(
     name="positive_part_square_jensen",
-    used_by=_USE,
+    used_by="gaussian_fixed_delta_pairing",
     statement=("Jensen's inequality for the squared positive part used after deterministic position pairing. "
                "Both the random variable and its squared positive part are integrable; mere first-moment "
                "integrability would not make the right-hand expectation finite."),

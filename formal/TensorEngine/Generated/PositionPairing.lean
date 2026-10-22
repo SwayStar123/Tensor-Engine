@@ -9,7 +9,7 @@ open ProbabilityTheory
 namespace TensorEngine
 
 /-- For the first damped-Adam direction of the genuine multi-position gradient, the squared aggregate gradient pairing is bounded by backward-signal energy times the sum of squared actions. This is deterministic and makes no rank-one, architecture, or distributional assumption.
-    Used by: first-step coefficient of a linear op whose gradient sums over K positions, tested at its own inputs averaged over positions; not routed into coefficient certificates in this round. -/
+    Used by: Foundation for a future first-step linear-op coefficient; not yet linked to the engine or certificate generator. -/
 def position_block_pairing_identity : Prop :=
   ∀ (m n K : ℕ) (δ : Fin K → Fin m → ℝ) (x : Fin K → Fin n → ℝ) (ε : ℝ), 0 ≤ ε →
     ∀ (G U : Fin m → Fin n → ℝ),
@@ -20,7 +20,7 @@ def position_block_pairing_identity : Prop :=
       (∑ k, ∑ i, δ k i ^ 2) * ∑ k, ∑ i, (∑ r, U i r * x k r) ^ 2
 
 /-- The sharper deterministic form charges epsilon only for nonzero entries of the summed gradient. Its m*n corollary is `position_block_pairing`.
-    Used by: first-step coefficient of a linear op whose gradient sums over K positions, tested at its own inputs averaged over positions; not routed into coefficient certificates in this round. -/
+    Used by: Foundation for a future first-step linear-op coefficient; not yet linked to the engine or certificate generator. -/
 def position_block_pairing_nnz_identity : Prop :=
   ∀ (m n K : ℕ) (δ : Fin K → Fin m → ℝ) (x : Fin K → Fin n → ℝ) (ε : ℝ), 0 ≤ ε →
     ∀ (G U : Fin m → Fin n → ℝ),
@@ -38,7 +38,7 @@ def adam_gain_on_large_sum_identity : Prop :=
     (1 / 4 : ℝ) ≤ (S / (|S| + eps)) ^ 2
 
 /-- For a fixed nonzero backward-signal row and independent standard-Gaussian position inputs, the expected l1 norm of the summed gradient row is exactly n sqrt(2/pi) times the input scale and the row's Euclidean norm. Independence between input coordinates is not needed for this mean.
-    Used by: first-step coefficient of a linear op whose gradient sums over K positions, tested at its own inputs averaged over positions; not routed into coefficient certificates in this round. -/
+    Used by: Foundation for a future first-step linear-op coefficient; not yet linked to the engine or certificate generator. -/
 def gaussian_row_abs_sum_identity : Prop :=
   ∀ {Omega : Type} [MeasureSpace Omega] [IsProbabilityMeasure (volume : Measure Omega)]
     (n K : ℕ) (c : Fin K → ℝ) (Z : Fin n → Fin K → Omega → ℝ) (s : ℝ),
@@ -47,7 +47,7 @@ def gaussian_row_abs_sum_identity : Prop :=
       n * Real.sqrt (2 / Real.pi) * s * Real.sqrt (∑ k, c k * c k)
 
 /-- Jensen's inequality for the squared positive part used after deterministic position pairing. Both the random variable and its squared positive part are integrable; mere first-moment integrability would not make the right-hand expectation finite.
-    Used by: first-step coefficient of a linear op whose gradient sums over K positions, tested at its own inputs averaged over positions; not routed into coefficient certificates in this round. -/
+    Used by: gaussian_fixed_delta_pairing. -/
 def positive_part_square_jensen_identity : Prop :=
   ∀ {Omega : Type} [MeasureSpace Omega] [IsProbabilityMeasure (volume : Measure Omega)]
     (Y : Omega → ℝ) (C : ℝ), Integrable Y →
@@ -56,7 +56,7 @@ def positive_part_square_jensen_identity : Prop :=
       ∫ omega, (max 0 (Y omega - C)) ^ 2
 
 /-- For one fixed nonzero backward-signal row and Gaussian position inputs, deterministic pairing and conditional Jensen give the damped first-step action lower bound. The action is integrable because every update entry has magnitude at most one.
-    Used by: first-step coefficient of a linear op whose gradient sums over K positions, tested at its own inputs averaged over positions; not routed into coefficient certificates in this round. -/
+    Used by: Foundation for a future first-step linear-op coefficient; not yet linked to the engine or certificate generator. -/
 def gaussian_fixed_delta_pairing_identity : Prop :=
   ∀ {Omega : Type} [MeasureSpace Omega] [IsProbabilityMeasure (volume : Measure Omega)]
     (n K : ℕ) (c : Fin K → ℝ) (Z : Fin n → Fin K → Omega → ℝ) (s eps : ℝ),
@@ -66,7 +66,7 @@ def gaussian_fixed_delta_pairing_identity : Prop :=
         (|∑ q, c q * (s * Z r q omega)| + eps)) * (s * Z r k omega)) ^ 2
 
 /-- At zero damping, every fixed nonzero backward-signal row has the same positive Gaussian coherence lower bound; its magnitude cancels exactly.
-    Used by: first-step coefficient of a linear op whose gradient sums over K positions, tested at its own inputs averaged over positions; not routed into coefficient certificates in this round. -/
+    Used by: Foundation for a future first-step linear-op coefficient; not yet linked to the engine or certificate generator. -/
 def gaussian_fixed_delta_pairing_zero_identity : Prop :=
   ∀ {Omega : Type} [MeasureSpace Omega] [IsProbabilityMeasure (volume : Measure Omega)]
     (n K : ℕ) (c : Fin K → ℝ) (Z : Fin n → Fin K → Omega → ℝ) (s : ℝ),
@@ -76,7 +76,7 @@ def gaussian_fixed_delta_pairing_zero_identity : Prop :=
         |∑ q, c q * (s * Z r q omega)|) * (s * Z r k omega)) ^ 2
 
 /-- A deterministic nonzero backward signal on the explicit product-Gaussian noise space satisfies the zero-damping bound with a strictly positive left side whenever the tested width and input scale are positive. Thus the fixed-delta P2 hypotheses and conclusion are non-vacuous.
-    Used by: first-step coefficient of a linear op whose gradient sums over K positions, tested at its own inputs averaged over positions; not routed into coefficient certificates in this round. -/
+    Used by: Foundation for a future first-step linear-op coefficient; not yet linked to the engine or certificate generator. -/
 def gaussian_fixed_delta_witness_identity : Prop :=
   ∀ (n : ℕ) (s : ℝ), 0 < n → 0 < s →
     0 < n ^ 2 * (2 / Real.pi) * s ^ 2 ∧

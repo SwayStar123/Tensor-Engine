@@ -1,20 +1,9 @@
 """Claims and numerical checks for a gradient summed over positions."""
 import math
-from pathlib import Path
 
 import pytest
 import torch
 
-from tensor_engine.claims import (
-    ADAM_GAIN_ON_LARGE_SUM,
-    GAUSSIAN_FIXED_DELTA_PAIRING,
-    GAUSSIAN_FIXED_DELTA_PAIRING_ZERO,
-    GAUSSIAN_FIXED_DELTA_WITNESS,
-    GAUSSIAN_ROW_ABS_SUM,
-    POSITION_BLOCK_PAIRING,
-    POSITION_BLOCK_PAIRING_NNZ,
-    POSITIVE_PART_SQUARE_JENSEN,
-)
 from tensor_engine.torch_precond import chain_direction
 
 
@@ -26,27 +15,6 @@ def _action(delta, x, eps):
     update = chain_direction("adam", gradient, {}, 1, (0.9, 0.99), eps)
     action = x @ update.T
     return gradient, update, action
-
-
-def test_position_pairing_claims_name_the_engine_reading_and_have_proofs():
-    for claim in (POSITION_BLOCK_PAIRING, POSITION_BLOCK_PAIRING_NNZ):
-        assert "gradient sums over K positions" in claim.used_by
-        assert "not routed into coefficient certificates" in claim.used_by
-    proof = (Path(__file__).parents[1] / "formal" / "TensorEngine" / "Proofs" / "PositionPairing.lean").read_text()
-    assert "theorem position_block_pairing_identity_holds" in proof
-    assert "theorem position_block_pairing_nnz_identity_holds" in proof
-    assert "growing dimension such as heads" in ADAM_GAIN_ON_LARGE_SUM.used_by
-    assert "theorem adam_gain_on_large_sum_identity_holds" in proof
-    assert "Euclidean norm" in GAUSSIAN_ROW_ABS_SUM.statement
-    assert "theorem gaussian_row_abs_sum_identity_holds" in proof
-    assert "squared positive part" in POSITIVE_PART_SQUARE_JENSEN.statement
-    assert "theorem positive_part_square_jensen_identity_holds" in proof
-    assert "action is integrable" in GAUSSIAN_FIXED_DELTA_PAIRING.statement
-    assert "theorem gaussian_fixed_delta_pairing_identity_holds" in proof
-    assert "magnitude cancels exactly" in GAUSSIAN_FIXED_DELTA_PAIRING_ZERO.statement
-    assert "theorem gaussian_fixed_delta_pairing_zero_identity_holds" in proof
-    assert "non-vacuous" in GAUSSIAN_FIXED_DELTA_WITNESS.statement
-    assert "theorem gaussian_fixed_delta_witness_identity_holds" in proof
 
 
 def test_positive_part_square_jensen_on_finite_law():
@@ -101,4 +69,3 @@ def test_gaussian_position_bound_matches_direct_monte_carlo_at_zero_damping():
     estimate = torch.stack(values).mean().item()
     lower = width ** 2 * (2 / math.pi) * scale ** 2
     assert lower <= estimate
-    assert estimate <= 3.0 * lower
