@@ -204,12 +204,14 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 - effective memory — conditional modelling assumption — the scan's memory length depends on its gates and input sequence: `primitives.delta_rule.EFFECTIVE_MEMORY`, `primitives.delta_rule.DeltaRule.assumes`
 - first-moment forgetting condition — conditional regime-change assumption — enough post-transition relaxation is required to erase the old first moment: `sde.FORGETTING_CONDITION`
 - first-order change — conditional modelling assumption — neglecting higher-order update products requires a small-step regime: `primitives.delta_rule.FIRST_ORDER_CHANGE`, `primitives.delta_rule.DeltaRule.assumes`
+- feature-reduction coordinate independence — conditional modelling assumption, not proved: init forward assumes independent coordinates (sqrt count), the update rule assumes trained changes add fully coherently (count): `primitives.feature_reduce.INDEPENDENT_COORDINATES`, `primitives.feature_reduce.FeatureReduce.assumes`
 - fixed-memory stationary response — conditional transfer regime — fixed-memory factors require a stationary averaged response and integrated covariance: `sde.FIXED_MEMORY_RESPONSE`
 - flat_gradient_spectrum — conditional modelling assumption — gradient singular values depend on data and training state: `calculus.FLAT_GRADIENT_SPECTRUM`
 - fresh masks — conditional modelling assumption — mask resampling is an executor/data-stream choice: `primitives.dropout.MASK_INDEPENDENCE`, `primitives.dropout.Dropout.assumes`
 - gaussian_rotated_gradient — conditional modelling assumption — Gaussianity after rotation is a distributional approximation: `calculus.GAUSSIAN_GRADIENT`, `gradient_spectrum.GAUSSIAN_GRADIENT`
 - gradient independence — conditional modelling assumption — activation and backward-gradient independence is data- and state-dependent: `primitives.contract.Contract.assumes`
 - integrable normalised read — conditional modelling assumption — inverse normalisers can have non-integrable tails under some input laws: `primitives.delta_rule.INTEGRABLE_READ`, `primitives.delta_rule.DeltaRule.assumes`
+- position-reduction initialization independence and trained-change coherence — conditional modelling assumption, not proved: initial positions use a square-root count and aligned trained changes use the full count: `primitives.position_reduce.INDEPENDENT_POSITIONS`, `primitives.position_reduce.PositionReduce.assumes`
 - iso-horizon training dynamics — conditional modelling assumption — changing TPP can change the finite-horizon loss trajectory rather than preserve SDE-time dynamics: `sde.ISO_HORIZON`
 - gradient mean share — conditional modelling assumption — the input mean-energy bound, cotangent share and centred-cross-term remainder bound are data-dependent: `capture.GRADIENT_MEAN_SHARE`
 - key-contrast witness — conditional modelling assumption — per-position factors need not vary the shared mean's projection: `capture.KEY_CONTRAST`
@@ -250,7 +252,6 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 
 **Rule code intentionally requiring no claim:**
 
-- primitive `position_mean` (primitives.position_mean) — a fixed-count linear reduction; its exponent rule is the identity
 - primitive `spatial_pool` (primitives.spatial_pool) — a fixed-count reduction; its exponent rule is the identity
 - primitive `spatial_transform` (primitives.spatial_transform) — fixed padding, cropping, and nearest-neighbour replication; its exponent rule follows directly from fixed-count coordinate selection and constants
 - primitive `stop_gradient` (primitives.stop_gradient) — a structural gradient cut; its zero backward is definitional and needs no asymptotic claim
