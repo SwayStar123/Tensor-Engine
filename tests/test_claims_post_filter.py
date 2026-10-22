@@ -30,7 +30,6 @@ def _gaussian_sign_mean(shift: float, scale: float) -> float:
 
 
 def _sign_integrated_covariance(delta: float) -> float:
-    """Numerically integrate conditional bivariate-normal sign moments."""
     beta = 1 - delta
     cutoff = math.ceil(math.log(1e-10) / math.log(beta))
     nodes, weights = leggauss(256)
@@ -46,7 +45,6 @@ def _sign_integrated_covariance(delta: float) -> float:
 
 
 def test_gaussian_sign_response_and_covariance_exponents():
-    """Gaussian quadrature gives delta^-1/2 response and delta^-1 covariance."""
     deltas = np.array([2.0**-k for k in range(6, 11)])
     scales = np.sqrt(deltas / (2 - deltas))
     shifts = scales * 1e-3
