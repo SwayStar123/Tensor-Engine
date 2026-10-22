@@ -10,10 +10,11 @@ from tensor_engine.damping import Estimate, _built_deficit, damping
 from tensor_engine.assumptions import BUILT_DERIVATIVE_ORDER, MOMENTUM_NONCANCELLATION
 from tensor_engine.exponents import ONE, Mono
 from tensor_engine.param_geometry import param_geometry
+from tensor_engine.onset import orders
 from tensor_engine.update_norms import Balanced, UnitRMS
 
 from tensor_engine.model_zoo.models import deep_transformer, gpt
-from .tp_models import attention_graph, mlp_zero_readout
+from .tp_models import attention_graph, mlp_zero_readout, unit
 from tensor_engine.primitives.sinkhorn import _conformance_graph as sinkhorn_graph
 
 HALF = Mono.of(width=Fraction(1, 2))
@@ -34,6 +35,19 @@ def test_retained_attention_gradient_damps_the_first_step_only(optimizer):
         assert (second.grad, second.built, second.deficit) == (Mono.of(width=-1), True, ONE)
         assert r.update(p, 1).value == r.derivation.params[p].mu - HALF
         assert r.update(p, 1).status == "exact"
+
+
+def test_unit_scores_retained_lower_order_gradient_uses_damped_homogeneity():
+    graph = unit(lambda: attention_graph(scale_heads=False), "scores")()
+    derivation = derive_for(graph, ADAM)
+    result = orders(derivation, ADAM)
+
+    for parameter in ("W_q", "W_k"):
+        first = result.grad[0][parameter]
+        training = result.steady["grad"][parameter]
+        assert first.le(training)
+        assert first != training
+        assert result.update[0][parameter] == derivation.params[parameter].mu + (first - training)
 
 
 def test_an_undamped_normaliser_takes_the_full_step():
