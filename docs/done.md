@@ -1,7 +1,22 @@
 # Done
-
 - **P0.5 bounded smooth-map backward series** (2026-10-22): smooth primitive VJPs expand through Taylor degree eight;
   larger required degrees fail explicitly, and the normaliser radial path retains its closed-form identity.
+
+- **P0.10.10 concrete CompleteP comparison (2026-10-22).** Checked concrete-shape traces compare α = ½ and α = 1
+  coefficients with fixed $d_\text{head}=64$, growing head count, FFN width $4N$, and executable $L^{-\alpha}$
+  residual factors; lowering the width-varying per-head ALiBi table remains open.
+
+- **P0.10.1(e) router-gradient measurement (2026-10-22).** The traced `EngineOptimizer` joint ray has a
+  same-estimator shuffled-coordinate calibration and an aligned control that fires; Adam is consistent with the null,
+  while Muon is unresolved at the empirical interval boundary.
+
+- **P0.9 UD9 shared TinyStories loader (2026-10-22).** TinyStories experiments share shard discovery, byte loading and
+  contiguous splits; NumPy consumers share seeded window sampling, while the distinct torch protocol is preserved.
+  CPU equivalence tests cover both sampling protocols.
+
+- **TP represented-prefix truncation (2026-10-22).** Relative n^-1/2 CLT truncations retain every larger represented
+  correction, and optimizer transforms preserve the shift provenance they consume; unrepresented terms remain open.
+
 - **P0.5 mHC executed Sinkhorn bounds (2026-10-15, PR #22).** The engine carries simultaneous-axis Sinkhorn copy
   symmetry, derives and exports its inverse-composed-depth epsilon, and uses either that exponent or the
   width-constant positive-epsilon exponent in fixed-size copy propagation while rejecting conflicting consumers. Lean
