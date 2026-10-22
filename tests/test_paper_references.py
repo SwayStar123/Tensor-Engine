@@ -56,10 +56,26 @@ def test_paper_claim_evidence_detects_changed_source_value(tmp_path):
         _check_paper_evidence(tmp_path, evidence)
 
 
-def test_repaired_shallow_horizon_reference_names_its_target_content():
-    citation = "`docs/research/completep.md`, content \"Theory at fixed tokens; no batch/horizon parameterization\""
-    paper = (ROOT / "docs/papers/shallow_horizons.md").read_text(encoding="utf-8")
-    target = (ROOT / "docs/research/completep.md").read_text(encoding="utf-8")
-    assert citation in paper
-    assert target.count("Theory at fixed tokens; no batch/horizon parameterization") == 1
-    assert "`docs/research/completep.md:162`" not in paper
+CONTENT_CITATIONS = (
+    ("docs/papers/shallow_horizons.md", "docs/research/completep.md", "Theory at fixed tokens; no batch/horizon parameterization"),
+    ("docs/papers/complete_d_p.md", "docs/research/complete_d_p.md", "Hidden biases / norms (incl. QK-norm)"),
+    ("docs/papers/complete_d_p.md", "docs/research/complete_d_p.md", "This is Euler–Maruyama for dΘ_t = −(1/(ησ))"),
+    ("docs/papers/complete_d_p.md", "docs/research/complete_d_p.md", "From Malladi et al.: 1−β ∝ κ, and ε ∝ σ ∝ κ^{-1/2}"),
+    ("docs/papers/complete_d_p.md", "docs/research/complete_d_p.md", "init variance × c², LR × c, ε × c"),
+    ("docs/papers/completep.md", "docs/research/completep.md", "arXiv:2505.01618 (pinned v4"),
+    ("docs/papers/completep.md", "docs/research/completep.md", "Table 1 and Eq. 40 both give ε_emb, ε_unemb ∝ N^{-1}"),
+    ("docs/papers/completep.md", "docs/research/completep.md", "the appendix and table agree on λ = Θ_{N,L}(N)"),
+    ("docs/papers/completep.md", "docs/research/completep.md", "Alternative: reparameterize read-in/readout so one global ε ∝ L^{-α}N^{-1} suffices"),
+    ("docs/papers/completep.md", "docs/research/completep.md", "Attention logits use QKᵀ/d_head (1/d, not 1/√d)"),
+    ("docs/papers/completep.md", "docs/research/completep.md", "The paper writes −ηλW but does not name a coupled/decoupled implementation"),
+    ("docs/papers/completep.md", "docs/research/completep.md", "how width is scaled is not"),
+)
+
+
+def test_paper_audit_content_citations_name_unique_target_content():
+    for paper_path, target_path, fragment in CONTENT_CITATIONS:
+        paper = (ROOT / paper_path).read_text(encoding="utf-8")
+        target = (ROOT / target_path).read_text(encoding="utf-8")
+        citation = f'`{target_path}`, content "{fragment}"'
+        assert citation in paper, f"missing content citation in {paper_path}: {fragment}"
+        assert target.count(fragment) == 1, f"target fragment is not unique in {target_path}: {fragment}"
