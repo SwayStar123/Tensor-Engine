@@ -75,8 +75,7 @@ def test_pairwise_key_concat_fails_before_using_query_positions_as_key_positions
         predict(g, ADAM, {"source": 4, "head": 4, "classes": 3}, {}, 2, 3)
 
 
-@pytest.mark.parametrize("mode", ["window", "topk"])
-def test_restricted_visibility_rejects_missing_joint_attention_mass_law(mode):
+def test_restricted_visibility_rejects_missing_joint_attention_mass_law():
     g = Graph()
     positions = g.dim("positions")
     width = g.dim("width", width=1)
@@ -86,16 +85,43 @@ def test_restricted_visibility_rejects_missing_joint_attention_mass_law(mode):
     query = g.linear(h, head_dim, "W_q")
     key = g.linear(h, head_dim, "W_k")
     score = g.contract(query, key, over=head_dim, name="score")
-    selector = g.contract(h, h, over=width, name="selector") if mode == "topk" else None
-    masked = g.keymask(score, "masked", mode, count=2, selector=selector)
+    selector = g.contract(h, h, over=width, name="selector")
+    masked = g.keymask(score, "masked", "topk", count=2, selector=selector)
     probs = g.softmax(masked, "probs", mask="none")
     attended = g.attend(probs, g.linear(h, head_dim, "W_v"), "attended")
     g.loss(g.linear(attended, classes, "W_out"))
 
-    with pytest.raises(NotImplementedError, match=r"keymask.*joint per-key attention-mass moments"):
+    with pytest.raises(NotImplementedError, match=r"top-k needs the selector-covariance law"):
         predict(g, ADAM,
                 {"positions": 4, "width": 8, "head_dim": 4, "classes": 3},
                 {"width": 1}, 2, 4)
+
+
+def test_window_visibility_first_step_rejects_missing_source_covariance():
+    g = Graph()
+    positions = g.dim("positions")
+    width = g.dim("width", width=1)
+    classes = g.dim("classes")
+    x = g.linear(g.input("x", positions, encoding="dense"), width, "W_in")
+    scores = g.contract(x, x, over=width, name="scores")
+    masked = g.keymask(scores, "masked", "window", count=2)
+    values = g.linear(x, width, "W_v")
+    attended = g.attend(g.softmax(masked, "probs", mask="none"), values, "attended")
+    g.loss(g.linear(attended, classes, "W_out"))
+
+    with pytest.raises(NotImplementedError, match="cross-position between-sequence covariance"):
+        predict(g, ADAM, {"positions": 4, "width": 8, "classes": 3}, {"width": 1}, 2, 4)
+
+
+def test_pair_correlation_uses_the_tensor_position_extent():
+    from types import SimpleNamespace
+
+    from tensor_engine.step_constants import Stat, StepContext
+    from tensor_engine.use_kernels import Uses, equicorrelated
+
+    sc = StepContext(SimpleNamespace(), batch=2, seq_len=3)
+    x = Stat(1.0, uses=Uses(equicorrelated(5, 0.4), 0.1), positions=5)
+    assert sc.pair_correlation(x) == pytest.approx((4 * 0.4 + 5 * 0.1) / 9)
 
 
 def test_sink_attention_rejects_missing_joint_attention_mass_law():
@@ -416,7 +442,7 @@ def test_constant_norm_gain_scales_learned_gain_gradient_law():
     op = output.producer
     ctx = SimpleNamespace(numel=lambda dims: 8, multiplier=lambda operation: 1.0,
                           init_scale=lambda operation: 1.0)
-    sc = SimpleNamespace(ctx=ctx, uses=lambda operation: 1.0, pair_correlation=lambda x: 0.0,
+    sc = SimpleNamespace(ctx=ctx, uses=lambda operation, x=None: 1.0, pair_correlation=lambda x: 0.0,
                          coherence=lambda x, g: None)
     x = torch.randn(8, dtype=torch.float64, generator=torch.Generator().manual_seed(7))
     x = x / x.square().mean().sqrt()
