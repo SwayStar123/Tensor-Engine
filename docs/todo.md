@@ -164,10 +164,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        propagating it through the delta rules from the stream-indexed parameters, and that a coefficient gradient is first
        order in it (read gates, collapse) or second order (Sinkhorn gate): that gives the later blocks' r^-1 and the mixing
        gates' onset from update 2, and retires `DISTINCT_STREAMS`;
-     - skew-corrected null test: a first-order Edgeworth threshold needs > 2.6e5 particles to be valid at the family-wise
-       z = 5.04, so it cannot run at V = 8; needs a finite-sample bound for skewed terms (2026-10-12 attempt reverted);
-     - explain the measured four-step depth slopes through L = 16: `res_attn` -0.14 and `res_mlp` -0.30 against the
-       engine's 0 (three-seed measurements in findings 2026-10-12);
+     - certified null test remains open: tape conditioning can couple particle rows and the carried global parity proves
+       neither row independence nor conditional sign symmetry, while a first-order Edgeworth bound is invalid at V = 8;
      - run the frontier replicas at P >= 64, V >= 8 and two or more training steps; Muon damping that wins only beyond
        `updates.REACH` (r = 1e6) is still dropped with a note: treat it exactly, as Adam's and norm eps now are; a TP check of Muon's rank
        structure against `Structure.FLAT` (class D is a documented convention); `offset` with a table has no limit;
@@ -188,7 +186,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        (`Trace.fill`, reported, not corrected: at fill 0.75 four Adam steps doubled per-step changes, findings 2026-10-13
        'Four-step TP depth slopes were a particle artifact and a layer-average transient'; 488 steps need n ~ 10^4-10^5 for an MLP, far more for a GPT), so a DMFT-type kernel recursion with exact response
        functions, or truncation with a proved bound on the dropped energy; then the horizon experiment on the sweep's data
-       (TinyStories) instead of a bigram chain.
+       (TinyStories) instead of a bigram chain. Parked 2026-10-22; the missing piece is the self-consistent
+       single-site sampling of the two-time covariances and responses over the engine graph.
 6. **Cross-architecture validation** (first pass done, `docs/done.md`; the project's end goal). Open:
    - LoRA: anytime trails tuned SP by ~0.21; not the frozen base, and not A's init (2026-10-03, T5). Cause found at
      width 256 (2026-10-06): A's sphere radius, a gauge for B's lr (radius x8 recovers μP; lr-free B x8 + level x2:
@@ -576,7 +575,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        they could order parts by it.
        **Regime reads:** enforce norm init reads; represent composite residual and `depth_read` gains; improve
        attained-change provenance; certify non-vanishing verdicts against C0-C7 (unverified external note
-       external/2026-10-16b).
+       external/2026-10-16b). Resolve the reads left `unknown`: the four mHC Sinkhorn reads per
+       DeepSeek V4 / V4.1 replica (PR #22: the copy-deviation envelope is Θ(1), no attained contribution) need an
+       attained lower bound on the Sinkhorn logit-Jacobian to become nondegenerate (or a proof they vanish).
     2. **Conformance on the user's module: done.** See `docs/done.md`; fused attention intermediates remain
        unobservable, while depth is numerically covered by an observable residual stack.
     3. **Frontend reach.** The community-model corpus records trace outcomes.
@@ -726,12 +727,6 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       algebra are proved. Open: derive the nonlinear response and integrated-covariance exponents; prove the functional
       diffusion for kappa < 1 and integrated-OU endpoint for kappa = 1, including the nonlinear homogenisation corrector;
       then consume stated response data in the engine (the implemented rules still assume fixed beta).
-
-    - **Power Lines decay conflict.** Conditionally answered by an external, unverified result: the constant horizon
-      is final-loss optimal only at spectral matching. Open: verify that result, run arm D, and merge arm N with the
-      P2.16 wd-transfer sweep.
-    - **SDE limit for transforms that normalise after the momentum filter.** Derive a joint lr / β diffusion
-      limit; the implemented rules explicitly assume fixed β on the batch / duration axes.
 
 12. **Test runtime follow-up.** Reduce the uncached rulecheck corpus build and witness replay further, then re-measure
     Windows `pytest -n 4` (no caching of mutable objects). Lean incremental cost is structural (parked 2026-10-13, branch
