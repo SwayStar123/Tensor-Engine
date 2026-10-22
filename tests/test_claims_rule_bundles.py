@@ -23,7 +23,6 @@ from tensor_engine.primitives.attend import attend as primitive_attend
 
 import math
 import re
-from dataclasses import replace
 from fractions import Fraction
 from pathlib import Path
 
@@ -34,8 +33,8 @@ from tensor_engine import Mono, rules, torch_ops
 from tensor_engine.assumptions import Coherence
 from tensor_engine.claims import (ATTEND_CLAIMS_REAL, ATTEND_COHERENT_BOUND, ATTEND_RANDOM_WEIGHTS,
                                   ATTEND_SPREAD_PRODUCT, RESIDUAL_BRANCH_ORTHOGONAL, RESIDUAL_CLAIMS_REAL,
-                                  RESIDUAL_DEPTH_SUMS, RESIDUAL_STACK_FORWARD_REAL, FORCED_RESPONSE_NORM)
-from tests.patching import patch_claim
+                                  RESIDUAL_DEPTH_SUMS, RESIDUAL_STACK_FORWARD_REAL, FORCED_RESPONSE_EXACT,
+                                  FORCED_RESPONSE_NEAR_IDENTITY)
 
 D = torch.float64
 ROOT = Path(__file__).resolve().parent.parent
@@ -72,10 +71,15 @@ def softmax_jvp(p: torch.Tensor, ds: torch.Tensor) -> torch.Tensor:
 
 def test_claims_registered():
     for claim in (ATTEND_COHERENT_BOUND, ATTEND_RANDOM_WEIGHTS, ATTEND_SPREAD_PRODUCT, ATTEND_CLAIMS_REAL,
-                  RESIDUAL_DEPTH_SUMS, FORCED_RESPONSE_NORM, RESIDUAL_BRANCH_ORTHOGONAL, RESIDUAL_STACK_FORWARD_REAL,
+                  RESIDUAL_DEPTH_SUMS, FORCED_RESPONSE_EXACT,
+                  RESIDUAL_BRANCH_ORTHOGONAL, RESIDUAL_STACK_FORWARD_REAL,
                   RESIDUAL_CLAIMS_REAL):
         assert claim.theorems() == [f"{claim.name}_identity_holds"]
         assert claim.statement and claim.used_by
+    assert FORCED_RESPONSE_NEAR_IDENTITY.theorems() == [
+        "forced_response_near_identity_identity_holds",
+        "forced_response_near_identity_scaling_holds",
+    ]
 
 
 # ----- attention: deterministic bounds on every draw -----------------------------------------------------------------
@@ -488,10 +492,3 @@ def test_engine_depth_readings_match_lean_ods():
         Coherence.ALIGNED, Coherence.ALIGNED, Coherence.ALIGNED, Coherence.INDEPENDENT, Coherence.INDEPENDENT]
     assert rules.depth_coherence(C.PROP, tied=True) == Coherence.ALIGNED
     assert rules.depth_coherence(C.EXAMPLE_NOISE, tied=True) == Coherence.INDEPENDENT
-
-
-def test_grown_depth_reading_requires_forced_response_certificate(monkeypatch):
-    assert rules.depth_coherence(rules.Channel.PROP_GROWN) == Coherence.ALIGNED
-    patch_claim(monkeypatch, rules, "FORCED_RESPONSE_NORM", replace(FORCED_RESPONSE_NORM, facts=frozenset()))
-    with pytest.raises(RuntimeError, match="prop_grown depth coherence requires claim forced_response_norm"):
-        rules.depth_coherence(rules.Channel.PROP_GROWN)

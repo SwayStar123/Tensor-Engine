@@ -175,7 +175,9 @@ GROWN_MAP_ATTAINMENT = Stated(
 
 GROWN_MAP_COHERENT_READING = Stated(
     "grown-map coherent reading",
-    "Grown-map propagation (PROP_GROWN) is summed coherently over depth; proved certificate: forced_response_norm. "
+    "A PROP_GROWN map action of relative per-block scale at most L^-1 has a depth-uniform response by the "
+    "near-identity certificate; above that regime the split recurrence uses the coherent depth sum. The separate "
+    "PROP channel carries the init-map action. "
     "If it were incoherent across layers (stated, unproved), rules for writers acting on it could be looser "
     "(e.g. L^-1/2 instead of L^-1).",
 )

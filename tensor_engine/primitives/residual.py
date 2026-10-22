@@ -139,7 +139,13 @@ class Residual(Primitive):
         k = _branch_factor(op, p, ctx.factor(op))
         own = [] if mu is None else [rules._sum(ctx.factor(op), mu, gain, x)
                                      for gain in over_depth for x in xs]
-        return rules._keep(stream_change, *(rules._sum(k, gain, branch_change) for gain in over_depth), *own)
+        if ctx.channel == rules.Channel.PROP_GROWN and branch_change is not None:
+            if stream_change is None:
+                raise ValueError(f"residual op {op.output.name!r}: grown-map response has no incoming stream change")
+            acted = rules.grown_response(op.attrs["depth"], rules._sum(k, branch_change), stream_change)
+        else:
+            acted = [rules._sum(k, gain, branch_change) for gain in over_depth]
+        return rules._keep(stream_change, *acted, *own)
 
     def backward(self, op, xs, g, p, factor, a):
         claim = NORMALIZED_RESIDUAL_BACKWARD if _normalized(op) else RESIDUAL_BACKWARD

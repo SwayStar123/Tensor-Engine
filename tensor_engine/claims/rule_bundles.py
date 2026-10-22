@@ -13,6 +13,8 @@ the change of the executed op when its inputs move by their channel-c changes. `
 """
 from __future__ import annotations
 
+from fractions import Fraction
+
 from .core import Claim, PROBABILITY, claim_exports
 
 AREA = "RuleBundles"
@@ -268,29 +270,43 @@ RESIDUAL_DEPTH_SUMS = Claim(
 """,
 )
 
-FORCED_RESPONSE_NORM = Claim(
-    name="forced_response_norm",
-    used_by="rules.depth_coherence (certificate for the coherent PROP_GROWN reading)",
+FORCED_RESPONSE_EXACT = Claim(
+    name="forced_response_exact",
+    used_by="formal statement only (the engine does not read the finite-dimensional attainment result)",
     statement=("The least forced-response constant for a finite-dimensional linear recurrence is the square root "
-               "of its response Gram norm, with a nonzero attaining forcing; if every map is I + C_l/L and "
-               "||C_l|| <= K, the response is at most sqrt(2) exp(K), uniformly through depth L."),
+               "of its response Gram norm, with a nonzero attaining forcing."),
     terms=(),
     lean_identity="""
-(∀ {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E] [FiniteDimensional ℝ E] [Nontrivial E]
+∀ {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E] [FiniteDimensional ℝ E] [Nontrivial E]
     (A : ℕ → E →L[ℝ] E) {L : ℕ}, 1 ≤ L → ∀ {m : ℕ}, m ≤ L →
     (∀ d u : ℕ → E, (∀ l < L, u (l + 1) = A l (u l) + d l) →
       ‖u m‖ ^ 2 ≤ ‖HDepth.gram A L m‖ * HDepth.forcingSq L (u 0) d) ∧
     ∃ d u : ℕ → E, (∀ l < L, u (l + 1) = A l (u l) + d l) ∧
       0 < HDepth.forcingSq L (u 0) d ∧
-      ‖u m‖ ^ 2 = ‖HDepth.gram A L m‖ * HDepth.forcingSq L (u 0) d) ∧
-  ∀ {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E]
+      ‖u m‖ ^ 2 = ‖HDepth.gram A L m‖ * HDepth.forcingSq L (u 0) d
+""",
+)
+
+FORCED_RESPONSE_NEAR_IDENTITY = Claim(
+    name="forced_response_near_identity",
+    used_by="solve._build (the relative PROP_GROWN response accumulated through a stream)",
+    statement=("If every recurrence map is I + C_l/L with ||C_l|| <= K, the forced response is uniformly bounded "
+               "through depth. Its relative depth exponent is zero when the per-block grown-map action is at most "
+               "L^-1, and otherwise is its coherent depth sum."),
+    terms=((), (("depth", Fraction(1)), ("per_block", Fraction(1)))),
+    lean_identity="""
+(∀ {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E]
     (A : ℕ → E →L[ℝ] E) {K : ℝ}, 0 ≤ K → ∀ {L : ℕ}, 1 ≤ L →
     (∀ l < L, ∃ C : E →L[ℝ] E, ‖C‖ ≤ K ∧ A l = 1 + (1 / (L : ℝ)) • C) →
     ∀ d u : ℕ → E, (∀ l < L, u (l + 1) = A l (u l) + d l) →
     ∀ {m : ℕ}, m ≤ L →
-      ‖u m‖ ≤ Real.sqrt 2 * Real.exp K * Real.sqrt (HDepth.forcingSq L (u 0) d)
+      ‖u m‖ ≤ Real.sqrt 2 * Real.exp K * Real.sqrt (HDepth.forcingSq L (u 0) d)) ∧
+  ∀ p : ℝ, HDepth.responseDepthGain p = max 0 (1 + p)
 """,
-    facts=frozenset({"prop_grown_depth_uniform"}),
+    lean_scaling="""
+∀ p depth : ℝ, depth = 1 →
+  HDepth.responseDepthGain p = max 0 ({c1_depth} * depth + {c1_per_block} * p)
+""",
 )
 
 RESIDUAL_BRANCH_ORTHOGONAL = Claim(
@@ -396,7 +412,8 @@ RESIDUAL_CLAIMS_REAL = Claim(
 
 CLAIMS: tuple[Claim, ...] = (ATTEND_COHERENT_BOUND, ATTEND_RANDOM_WEIGHTS, ATTEND_LINEAR_VALUES,
                              ATTEND_SPREAD_PRODUCT, ATTEND_CLAIMS_REAL,
-                             RESIDUAL_DEPTH_SUMS, FORCED_RESPONSE_NORM, RESIDUAL_BRANCH_ORTHOGONAL,
+                             RESIDUAL_DEPTH_SUMS, FORCED_RESPONSE_EXACT, FORCED_RESPONSE_NEAR_IDENTITY,
+                             RESIDUAL_BRANCH_ORTHOGONAL,
                              RESIDUAL_STACK_FORWARD_REAL,
                              RESIDUAL_CLAIMS_REAL)
 

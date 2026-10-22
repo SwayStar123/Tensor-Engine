@@ -94,23 +94,33 @@ def residual_depth_sums_identity : Prop :=
       ∫ ω, Ops.meanSquare n (fun i => ∑ m, y m i ω)
         ≤ (∑ m, ∫ ω, Ops.meanSquare n (fun i => y m i ω)) + (M : ℝ) * ((M : ℝ) - 1) * c
 
-/-- The least forced-response constant for a finite-dimensional linear recurrence is the square root of its response Gram norm, with a nonzero attaining forcing; if every map is I + C_l/L and ||C_l|| <= K, the response is at most sqrt(2) exp(K), uniformly through depth L.
-    Used by: rules.depth_coherence (certificate for the coherent PROP_GROWN reading).
-    Read by (generated): rules.depth_coherence. -/
-def forced_response_norm_identity : Prop :=
-  (∀ {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E] [FiniteDimensional ℝ E] [Nontrivial E]
+/-- The least forced-response constant for a finite-dimensional linear recurrence is the square root of its response Gram norm, with a nonzero attaining forcing.
+    Used by: formal statement only (the engine does not read the finite-dimensional attainment result). -/
+def forced_response_exact_identity : Prop :=
+  ∀ {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E] [FiniteDimensional ℝ E] [Nontrivial E]
       (A : ℕ → E →L[ℝ] E) {L : ℕ}, 1 ≤ L → ∀ {m : ℕ}, m ≤ L →
       (∀ d u : ℕ → E, (∀ l < L, u (l + 1) = A l (u l) + d l) →
         ‖u m‖ ^ 2 ≤ ‖HDepth.gram A L m‖ * HDepth.forcingSq L (u 0) d) ∧
       ∃ d u : ℕ → E, (∀ l < L, u (l + 1) = A l (u l) + d l) ∧
         0 < HDepth.forcingSq L (u 0) d ∧
-        ‖u m‖ ^ 2 = ‖HDepth.gram A L m‖ * HDepth.forcingSq L (u 0) d) ∧
-    ∀ {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E]
+        ‖u m‖ ^ 2 = ‖HDepth.gram A L m‖ * HDepth.forcingSq L (u 0) d
+
+/-- If every recurrence map is I + C_l/L with ||C_l|| <= K, the forced response is uniformly bounded through depth. Its relative depth exponent is zero when the per-block grown-map action is at most L^-1, and otherwise is its coherent depth sum.
+    Used by: solve._build (the relative PROP_GROWN response accumulated through a stream).
+    Read by (generated): rules.grown_response. -/
+def forced_response_near_identity_identity : Prop :=
+  (∀ {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E]
       (A : ℕ → E →L[ℝ] E) {K : ℝ}, 0 ≤ K → ∀ {L : ℕ}, 1 ≤ L →
       (∀ l < L, ∃ C : E →L[ℝ] E, ‖C‖ ≤ K ∧ A l = 1 + (1 / (L : ℝ)) • C) →
       ∀ d u : ℕ → E, (∀ l < L, u (l + 1) = A l (u l) + d l) →
       ∀ {m : ℕ}, m ≤ L →
-        ‖u m‖ ≤ Real.sqrt 2 * Real.exp K * Real.sqrt (HDepth.forcingSq L (u 0) d)
+        ‖u m‖ ≤ Real.sqrt 2 * Real.exp K * Real.sqrt (HDepth.forcingSq L (u 0) d)) ∧
+    ∀ p : ℝ, HDepth.responseDepthGain p = max 0 (1 + p)
+
+/-- Exponent reading of `forced_response_near_identity_identity` (coefficients generated from the engine). -/
+def forced_response_near_identity_scaling : Prop :=
+  ∀ p depth : ℝ, depth = 1 →
+    HDepth.responseDepthGain p = max 0 ((1 : ℝ) * depth + (1 : ℝ) * p)
 
 /-- A branch whose last op is a random matrix, b_i = (sum_c W_ic w_c) kf, with the entries of W in L^2 and mean zero and the matrix W INDEPENDENT of the pair (a, w) (`IndepFun` of W and the pair of vectors), a and w with L^2 entries: E cross(a, b) = 0 exactly, where cross(u, w) = (sum_i u_i w_i)/n. Taking a = the stream's start, an earlier block's branch, or an earlier block's change gives the orthogonality hypotheses of `ResidualReal` (forward identity claims.RESIDUAL_FORWARD, and the orthogonal depth-sum reading `residual_depth_sums`) whenever the later block's last matrix is independent of everything earlier. These are statements about INIT weights (or the hybrid base point where the changes are independent of them: the gradient-independence assumption); a trained block's matrix depends on later blocks' weights through the backward pass, so the independence fails and with it, in general, the orthogonality. Not covered: the independence of the matrix from the pair in a trained network.
     Used by: `ResidualClaims` (its orthogonality hypotheses: branch vs start, branch vs earlier branch, propagated change vs earlier change); claims.RESIDUAL_FORWARD's remark on branches ending in a random matrix. -/

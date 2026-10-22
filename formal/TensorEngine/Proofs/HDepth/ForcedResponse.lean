@@ -10,6 +10,23 @@ open Finset
 
 namespace TensorEngine.HDepth
 
+/-- Depth exponent of a forced response: a depth-uniform response in the near-identity regime,
+and the coherent depth sum otherwise. -/
+def responseDepthGain (perBlock : ℝ) : ℝ := max 0 (1 + perBlock)
+
+/-- The forced response is depth-uniform exactly on the side used by the near-identity bound;
+outside it, the rule retains the coherent depth sum. -/
+theorem responseDepthGain_rule (perBlock : ℝ) :
+    (perBlock ≤ -1 → responseDepthGain perBlock = 0) ∧
+    (-1 < perBlock → responseDepthGain perBlock = 1 + perBlock) := by
+  constructor
+  · intro h
+    rw [responseDepthGain, max_eq_left]
+    linarith
+  · intro h
+    rw [responseDepthGain, max_eq_right]
+    linarith
+
 section Recurrence
 variable {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E]
 

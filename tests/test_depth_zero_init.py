@@ -1,4 +1,5 @@
 from fractions import Fraction
+from dataclasses import replace
 
 import pytest
 
@@ -7,6 +8,7 @@ from tensor_engine.assumptions import DEPTH_COHERENCE, GROWN_MAP_ATTAINMENT, GRO
 from tensor_engine.model_zoo.models import prenorm_mlp_stack
 from tensor_engine.primitives import depth_read
 from tensor_engine.primitives.hyper_residual import conformance_graph
+from tests.patching import patch_claim
 
 
 @pytest.mark.parametrize("alpha", [Fraction(1, 2), Fraction(1)])
@@ -104,18 +106,41 @@ def test_grown_map_attainment_is_stated_only_for_nondegeneracy():
 class _DeltaContext:
     assumptions = Assumptions()
 
-    def __init__(self, channel):
+    def __init__(self, channel, factor=Mono()):
         self.channel = channel
+        self._factor = factor
         self.emitted = []
 
     def factor(self, op):
-        return Mono()
+        return self._factor
 
     def emit(self, channel, term):
         self.emitted.append((channel, term))
 
     def require_le(self, expr, bound, why):
         pass
+
+
+def _residual_grown_response(alpha):
+    graph = Graph()
+    feature = graph.dim("feature")
+    x = graph.input("x", feature, encoding="dense")
+    stream = graph.stream(x, "stream", depth=Mono.of(depth=1))
+    op = graph.residual(stream, x, "res", scale=Mono.of(depth=-alpha)).producer
+    ctx = _DeltaContext(rules.Channel.PROP_GROWN, Mono.of(depth=-alpha))
+    return rules.delta(op, [Mono(), Mono()], [Mono(), Mono()], None, ctx)
+
+
+def test_residual_grown_response_reads_near_identity_exponent(monkeypatch):
+    assert _residual_grown_response(Fraction(1)) == [Mono(), Mono(), Mono()]
+    assert _residual_grown_response(Fraction(1, 2)) == [Mono(), Mono(), Mono.of(depth=Fraction(1, 2))]
+
+    changed = replace(
+        rules.FORCED_RESPONSE_NEAR_IDENTITY,
+        terms=((), (("depth", Fraction(1, 2)), ("per_block", Fraction(1)))),
+    )
+    patch_claim(monkeypatch, rules, "FORCED_RESPONSE_NEAR_IDENTITY", changed)
+    assert _residual_grown_response(Fraction(1, 2)) == [Mono(), Mono(), Mono()]
 
 
 @pytest.mark.parametrize(
