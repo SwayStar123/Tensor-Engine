@@ -34,6 +34,7 @@ from .series import Series
 
 
 ZERO_TOL = 1e-9
+RELATIVE_TOLERANCE = 0.4
 
 
 @dataclass
@@ -160,7 +161,7 @@ def verdicts(rows, engine: dict, noise: dict | None = None, shifts: dict | None 
         row = Row(quantity, name, step, claim, e, c)
         if noise is not None and (quantity, name, step) in noise and e is not None:
             e2, c2 = noise[(quantity, name, step)]
-            if e2 == e and c2 > 1.4 * c and c2 > 0:
+            if e2 == e and c2 > (1 + RELATIVE_TOLERANCE) * c and c2 > 0:
                 row.verdict = "noise (shrinks like N^-1/2)"
                 out.append(row)
                 continue
@@ -272,12 +273,11 @@ def compare(graph, derivation, rules, optimizer, base: dict, tokens, targets, st
                 if r.quantity == "grad" else None
     if trace.crossover is not None:
         out.append(Row("limit", "crossover", 0, None, None, 0.0, "agree",
-                       f"the smallest reported regime crossover is beyond r ~ {trace.crossover:.0e}; norm radial terms "
-                       "remain retained (`updates.take_unreached`)"))
-    if trace.fill:
-        out.append(Row("limit", "fill", 0, None, None, trace.fill, "agree",
-                       f"Gaussian bases span up to {trace.fill:.2f} of a side's particles: products carry an "
-                       "in-sample error that grows with it (`GaussianMatrix.fill`)"))
+                       f"the smallest neglected damping regime starts beyond r ~ {trace.crossover:.0e} "
+                       "(`updates.take_unreached`)"))
+    out.append(Row("limit", "fill", 0, None, None, trace.fill, "agree",
+                   f"Gaussian bases span up to {trace.fill:.2f} of a side's particles "
+                   "(`GaussianMatrix.fill`)"))
     if trace.saturated is not None:      # the engine's rules take the run out of the limit's domain: a finding
         out.append(Row("limit", "saturation", trace.saturated, None, None, 0.0, "LIMIT SATURATES: " + trace.issues[-1]))
     return out

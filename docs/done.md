@@ -806,3 +806,10 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **P0.8.1 partial (2026-10-09): rule-model coverage batch.** Modelled depth_push, depth_read and mix, with differential and mutation tests; fixed depth-read's per-use rank resolution.
 
 - **Finite-horizon trained Adam bounds** (2026-10-15): trained-stack matrix and gain paths and trained-attention entry bounds use the finite-horizon Cauchy–Schwarz maximum for `0 ≤ β₁ < 1` and `0 < β₂ < 1`.
+
+- **P0.5 norm epsilon and assumptions export (2026-10-22):** norm-epsilon radial terms use entrywise exponent-derived
+  `REACH` crossovers and retain disjoint-support entries; rules schema 11 exports strictly validated
+  `Derivation.assumed` values. Frontier replicas remain open.
+
+- **P0.5 frontier diagnostics (2026-10-22):** frontier reports preserve the complete execution configuration and
+  always include the measured Gaussian-basis fill, without assigning it a validity threshold.
