@@ -14,3 +14,11 @@ def test_shift_exp_claim_is_registered_with_executed_ops():
     }
     for derivative, constant in expected.items():
         assert f"|{derivative}| ≤ {constant}" in claim.lean_identity
+
+
+def test_shift_gaussian_moments_are_exact_and_nondegenerate():
+    claim = CLAIMS["shift_gaussian_moments"]
+    assert "τ ≠ 0" in claim.lean_identity
+    assert "u ^ 2" in claim.lean_identity
+    assert "|u| ^ 3" in claim.lean_identity
+    assert "2 * Real.sqrt (2 / Real.pi)" in claim.lean_identity

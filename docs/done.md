@@ -1,4 +1,7 @@
 # Done
+- **P0.3 smooth-shift Gaussian moments (2026-10-22).** `shift_gaussian_moments` proves
+  `E[u²] = τ²` and `E[|u|³] = 2 sqrt(2/π) τ³` for `u ~ N(0, τ²)` and `τ > 0`; product-law integration remains open.
+
 - **P0.3 executed smooth-shift hypotheses (2026-10-22).** `shift_activation_lipschitz` records that the executed tanh,
   sigmoid, SiLU, and exact GELU satisfy the derivative and Lipschitz hypotheses of the pointwise Taylor lemmas. The
   Gaussian expectation inequalities and their non-vacuity remain open.

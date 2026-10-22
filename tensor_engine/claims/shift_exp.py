@@ -4,7 +4,7 @@ from __future__ import annotations
 from .core import Claim, claim_exports
 
 AREA = "ShiftExp"
-LEAN_IMPORTS = ("TensorEngine.Proofs.Coefficients",)
+LEAN_IMPORTS = ("Mathlib.Probability.Distributions.Gaussian.Real", "TensorEngine.Proofs.Coefficients")
 
 SHIFT_ACTIVATION_LIPSCHITZ = Claim(
     name="shift_activation_lipschitz",
@@ -26,6 +26,20 @@ SHIFT_ACTIVATION_LIPSCHITZ = Claim(
 """,
 )
 
-CLAIMS = (SHIFT_ACTIVATION_LIPSCHITZ,)
+SHIFT_GAUSSIAN_MOMENTS = Claim(
+    name="shift_gaussian_moments",
+    used_by="smooth-shift expectation bounds: the quadratic and absolute cubic gradient moments",
+    statement=("For tau > 0 and u distributed as N(0, tau^2), E[u^2] = tau^2 and "
+               "E[|u|^3] = 2 sqrt(2/pi) tau^3. Exact and non-vacuous for every positive tau."),
+    terms=(),
+    lean_identity="""
+∀ τ : NNReal, τ ≠ 0 →
+  (∫ u, u ^ 2 ∂(ProbabilityTheory.gaussianReal 0 (τ ^ 2))) = (τ : ℝ) ^ 2 ∧
+  (∫ u, |u| ^ 3 ∂(ProbabilityTheory.gaussianReal 0 (τ ^ 2))) =
+    2 * Real.sqrt (2 / Real.pi) * (τ : ℝ) ^ 3
+""",
+)
+
+CLAIMS = (SHIFT_ACTIVATION_LIPSCHITZ, SHIFT_GAUSSIAN_MOMENTS)
 EXTRA_THEOREMS: tuple[str, ...] = ()
 __all__ = claim_exports(globals())
