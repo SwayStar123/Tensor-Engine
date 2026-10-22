@@ -50,6 +50,21 @@ def test_moe_replica_runs_and_traces_along_each_axis(model):
     assert {op.kind for op in t.graph.ops} >= {"route", "grouped"}
 
 
+def test_deepseek_v4_hash_boundary_and_score_routing_state():
+    model = REPLICAS["deepseek_v4"].build(width=64, depth=4, experts=4, granularity=1)
+    selections = [model.hash_block_a.moe1.body.configuration, model.hash_block_a.moe2.body.configuration,
+                  model.hash_block_b.moe1.body.configuration, model.hash_block_b.moe2.body.configuration,
+                  *(moe.body.configuration for block in model.blocks for moe in (block.moe1, block.moe2))]
+    assert all(type(configuration) is deepseek.HashRouting for configuration in selections[:3])
+    assert all(type(configuration) is deepseek.AuxFreeBias for configuration in selections[3:])
+    table = selections[0].table
+    assert all(torch.equal(configuration.table, table) for configuration in selections[:3])
+    assert torch.equal(table, torch.arange(256)[:, None].mul(2).add(torch.arange(2)).remainder(4))
+    routes = [op for op in traced("deepseek_v4").graph.ops if op.kind == "route"]
+    assert [op.attrs["selection"] for op in routes] == ["hash", "hash", "hash", "aux_free", "aux_free", "aux_free"]
+    assert all(op.attrs["buffer"].endswith("configuration.table") for op in routes[:3])
+
+
 def test_the_delta_rule_only_replica_runs_and_traces():
     """`kimi_kda` (K3's delta-rule layers alone, the class-C diagnostic of `docs/findings_log.md`) has no experts and no routing."""
     rep = REPLICAS["kimi_kda"]

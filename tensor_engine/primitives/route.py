@@ -30,6 +30,8 @@ from __future__ import annotations
 
 import math
 
+import torch
+
 from .. import provenance, rules
 from ..assumptions import Coherence, GradientScale, Stated
 from ..capture import Law
@@ -61,7 +63,9 @@ FIXED_SELECTION = Stated(
 BALANCED_EXPOSURE = Stated(
     "balanced exposure",
     "each member is selected at a fraction k / N of the positions (a load-balanced router; a balancing bias or "
-    "quantile balancing enforces it): the values' gradient RMS over the members then gives each member's gradient "
+    "quantile balancing enforces it, or a frozen table is sampled with the required token frequencies; a balanced "
+    "hash table alone does not constrain the runtime token distribution): the values' gradient RMS over the members "
+    "then gives each member's gradient "
     "with exposure k / N. Unbalanced routing gives members different exposures (each its own lr / eps requirement), "
     "not modelled; nor is the per-member dilution of sign-like updates: a member's gradient sums P k / N positions, "
     "while its update structure reads the graph's P_eff")
@@ -123,7 +127,7 @@ class Route(Primitive):
 
     def delta(self, op, xs, dxs, p, ctx):
         weight, normaliser = self.weights(op, xs[0])
-        dscore, dvalue = dxs
+        dscore, dvalue = dxs[:2]
         dweight = dscore
         if dscore is not None and normaliser is not None:
             (dweight,) = ROUTE_WEIGHT_CHANGE.exponent(dscore=dscore, normalizer=normaliser)
@@ -142,17 +146,17 @@ class Route(Primitive):
         if normaliser is not None:
             per_member = [t for m in per_member for t in ROUTE_WEIGHT_CHANGE.exponent(dscore=m, normalizer=normaliser)]
         d_scores = [t for m in per_member for t in SPARSE_RMS.exponent(x=m, active=top, total=over)]
-        return [mono_max(d_scores), mono_max(d_values)]
+        return [mono_max(d_scores), mono_max(d_values), *([None] if len(op.inputs) == 3 else [])]
 
     def carried(self, op):
-        return op.inputs[1:]                # a weighted sum of the members' output coordinates
+        return (op.inputs[1],)              # a weighted sum of the members' output coordinates
 
     # ----- structural zeros: c sum w v; positive weights (normalised: never zero) ----------------------------------
     def forward_zero(self, op, z, pz):
         return z[1] or (not op.attrs["normalize"] and z[0])
 
     def backward_zero(self, op, z, pz):
-        return [z[1], not op.attrs["normalize"] and z[0]], None
+        return [z[1], not op.attrs["normalize"] and z[0], *([True] if len(op.inputs) == 3 else [])], None
 
     def changes(self, op, d, z0, z1, dp, pz0):
         return (d[0] and not z1[1]) or d[1]                     # dw v1 + w0 dv
@@ -164,10 +168,36 @@ class Route(Primitive):
     # ----- execution -----------------------------------------------------------------------------------------------
     def run(self, op, xs, w, ctx):
         from .. import torch_ops
-        return torch_ops.route(xs[0], xs[1], executed_k(op, ctx), op.attrs["normalize"], executed_scale(op, ctx))
+        k = executed_k(op, ctx)
+        selection = op.attrs.get("selection")
+        index = None
+        bias = None
+        if selection == "hash":
+            table = ctx.buffer(op.attrs["buffer"])
+            token_ids = xs[2] if len(xs) == 3 else torch.as_tensor(
+                op.attrs["token_ids"], device=xs[0].device)
+            if token_ids.is_floating_point():
+                token_ids = token_ids.argmax(dim=-1)
+            index = table.to(xs[0].device)[token_ids.long()]
+        elif selection in ("aux_free", "quantile"):
+            bias = ctx.buffer(op.attrs["buffer"]).to(xs[0])
+            index = (xs[0].detach() + bias).topk(k, dim=-1).indices
+        out = torch_ops.route(xs[0], xs[1], k, op.attrs["normalize"], executed_scale(op, ctx),
+                              bias=bias, index=index)
+        if op.attrs.get("update_state"):
+            with torch.no_grad():
+                if selection == "aux_free":
+                    counts = torch.bincount(index.reshape(-1).cpu(), minlength=xs[0].shape[-1]).to(bias)
+                    bias.add_(op.attrs["state_step"] * torch.sign(index.numel() / xs[0].shape[-1] - counts))
+                elif selection == "quantile":
+                    flat = xs[0].detach().reshape(-1, xs[0].shape[-1])
+                    cutoff = (flat + bias).topk(k + 1, dim=-1).values[:, -1]
+                    updated = -torch.quantile(flat - cutoff[:, None], 1 - k / flat.shape[-1], dim=0)
+                    bias.copy_((updated - updated.mean()).to(bias))
+        return out
 
     def predict(self, op, xs, ctx):
-        (s, _), (v, rho) = xs
+        (s, _), (v, rho) = xs[:2]
         k = executed_k(op, ctx)
         # spread weights: normalised ~1/k each (uniform: the stated assumption), unnormalised ~ the scores' RMS
         weights = math.sqrt(1 / k) if op.attrs["normalize"] else math.sqrt(k) * s
@@ -183,7 +213,7 @@ class Route(Primitive):
         route scale."""
         from ..tp.select import topk_mask
         from ..tp.series import Scalar
-        scores, values = xs
+        scores, values = xs[:2]
         tape = model.tape
         keep, ties = topk_mask(scores.value, executed_k(op, model.ctx), -1, scores.shape)
         if ties:
@@ -204,13 +234,8 @@ class Route(Primitive):
 
     def trace(self, builder, node, args):
         from ..frontend import FrontendError, Value
+        from ..torch_routing import AuxFreeBias, HashRouting, QuantileBalancing
         configurations = builder.literal(node, 6, "configuration")
-        if any(configuration is not None for configuration in configurations):
-            names = sorted({type(configuration).__name__ for configuration in configurations
-                            if configuration is not None})
-            raise FrontendError(
-                f"{node.name}: route configuration {', '.join(names)} cannot be lowered exactly; "
-                "configured routing selection and state transitions are not represented in the engine graph")
         scores, values = args[0], args[1]
         if len(scores.axes) < 1 or scores.axes[-1].role != "feat":
             raise FrontendError(f"{node.name}: route's scores must end with the group axis")
@@ -223,8 +248,53 @@ class Route(Primitive):
         if len(set(normalize)) != 1:
             raise FrontendError(f"{node.name}: normalize differs between builds")
         scales = builder.literal(node, 4, "scale", 1.0)
+        token_node = node.kwargs.get("token_ids") if "token_ids" in node.kwargs else \
+            (node.args[7] if len(node.args) > 7 else None)
+        token_arg = builder.val(token_node) if token_node is not None else None
+        selector = token_arg.tensor if isinstance(token_arg, Value) and token_arg.tensor is not None else None
+        if selector is None and hasattr(token_node, "name"):
+            encoded = [name for name, source in builder.traced.integer_inputs.items()
+                       if source == token_node.name]
+            if encoded:
+                selector = builder.g.tensors[encoded[0]]
         y = builder.g.route(scores.tensor, values.tensor, over, top, node.name, normalize=bool(normalize[0]),
                             scale=builder.factor(*(float(c) for c in scales)), base_scale=float(scales[0]))
+        if selector is not None:
+            y.producer.inputs += (selector,)
+        configured = [configuration for configuration in configurations if configuration is not None]
+        if configured:
+            if len(configured) != len(configurations) or len({type(c) for c in configured}) != 1:
+                raise FrontendError(f"{node.name}: route configuration differs between builds")
+            configuration = configured[0]
+            update = builder.literal(node, 8, "update_state", False)
+            if len(set(update)) != 1:
+                raise FrontendError(f"{node.name}: route state update differs between builds")
+            attrs = y.producer.attrs
+            attrs["update_state"] = bool(update[0])
+            if type(configuration) is HashRouting:
+                tables = [c.table for c in configured]
+                buffer = builder.buffer_name(tables, node.name)
+                attrs.update(selection="hash", buffer=buffer)
+                if selector is None:
+                    token_ids = builder.literal(node, 7, "token_ids")
+                    if any(not isinstance(ids, torch.Tensor) for ids in token_ids):
+                        raise FrontendError(f"{node.name}: HashRouting token_ids cannot be lowered exactly")
+                    if any(not torch.equal(ids, token_ids[0]) for ids in token_ids[1:]):
+                        raise FrontendError(f"{node.name}: HashRouting token_ids differ between builds")
+                    attrs["token_ids"] = token_ids[0].tolist()
+            elif type(configuration) in (AuxFreeBias, QuantileBalancing):
+                biases = [c.bias for c in configured]
+                buffer = builder.buffer_name(biases, node.name)
+                attrs.update(selection="aux_free" if type(configuration) is AuxFreeBias else "quantile",
+                             buffer=buffer)
+                if type(configuration) is AuxFreeBias:
+                    steps = [c.step for c in configured]
+                    if len(set(steps)) != 1:
+                        raise FrontendError(f"{node.name}: aux-free update step differs between builds")
+                    attrs["state_step"] = steps[0]
+            else:
+                raise FrontendError(
+                    f"{node.name}: route configuration {type(configuration).__name__} cannot be lowered exactly")
         return Value(y, values.axes[:-2] + values.axes[-1:])
 
     # ----- validation ----------------------------------------------------------------------------------------------

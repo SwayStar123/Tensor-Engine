@@ -1,6 +1,8 @@
 """The frontier replicas (`experiments.frontier_check`'s registry): DeepSeek-V4, DeepSeek-V4.1-Flash, Kimi K3."""
 from __future__ import annotations
 
+import torch
+
 from experiments.frontier_check import Replica
 from experiments.models.deepseek import DeepSeekV4, DeepSeekV41
 from experiments.models.kimi import KDAOnly, KimiK3
@@ -10,9 +12,18 @@ MOE_DEFAULTS = {"width": 64, "depth": 2, "experts": 4, "granularity": 1}
 KDA_AXES = {"width": (64, 128), "depth": (1, 2)}
 KDA_DEFAULTS = {"width": 64, "depth": 2}
 
+
+def synthetic_v4_hash_table(experts: int, granularity: int, vocab: int = 256) -> torch.Tensor:
+    """Bundled balanced schedule; V4's actual frozen table construction is not published."""
+    count, top = experts * granularity, 2 * granularity
+    entries = torch.arange(vocab)[:, None] * top + torch.arange(top)
+    return entries.remainder(count)
+
+
 REPLICAS = {
-    "deepseek_v4": Replica(lambda width, depth, experts, granularity:
-                           DeepSeekV4(width, depth, experts, granularity), 64, MOE_AXES, MOE_DEFAULTS),
+    "deepseek_v4": Replica(lambda width, depth, experts, granularity: DeepSeekV4(
+        width, depth, experts, granularity, synthetic_v4_hash_table(experts, granularity)),
+        64, MOE_AXES, MOE_DEFAULTS),
     "deepseek_v41": Replica(lambda width, depth, experts, granularity:
                             DeepSeekV41(width, depth, experts, granularity), 64, MOE_AXES, MOE_DEFAULTS),
     "kimi_k3": Replica(lambda width, depth, experts, granularity:

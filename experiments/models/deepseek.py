@@ -21,7 +21,7 @@ single shared K = V head, compression ratios, window, top-k counts, n = 4 stream
   a Sinkhorn matrix B (`sinkhorn`, `hyper_residual`); A, B, C from one projection of RMSNorm(vec X) with gates alpha
   (0.01) and static biases; the streams collapsed by a sigmoid-weighted mix before the final norm and the head.
 
-Left out: the SwiGLU clamp at +-10, hash routing, MTP / DSpark, Engram, vision, FP4/FP8, anticipatory routing, and
+Left out: the SwiGLU clamp at +-10, MTP / DSpark, Engram, vision, FP4/FP8, anticipatory routing, and
 single-pass mHC.
 """
 from __future__ import annotations
@@ -36,6 +36,7 @@ from tensor_engine.primitives.keymask import keymask, objective
 from tensor_engine.primitives.mix import mix
 from tensor_engine.primitives.pool import pool
 from tensor_engine.primitives.route import route
+from tensor_engine.torch_routing import AuxFreeBias, HashRouting
 from tensor_engine.primitives.sink_softmax import sink_softmax
 from tensor_engine.primitives.rope import rotary
 from tensor_engine.torch_ops import hyper_residual, sinkhorn
@@ -72,7 +73,8 @@ class HyperConnection(nn.Module):
 class MoE(nn.Module):
     """DeepSeekMoE: sqrt(softplus) router, top-k normalised x route_scale, SwiGLU experts, one shared expert."""
 
-    def __init__(self, d: int, experts: int, granularity: int = 1, k: int = 2, scale: float = 1.5):
+    def __init__(self, d: int, experts: int, granularity: int = 1, k: int = 2, scale: float = 1.5,
+                 hash_table: torch.Tensor | None = None):
         super().__init__()
         active_width = d // 2
         if isinstance(granularity, bool) or not isinstance(granularity, int) or granularity <= 0:
@@ -87,17 +89,18 @@ class MoE(nn.Module):
         self.w_gate = nn.Parameter(torch.randn(experts, routed_ff, d) / d ** 0.5)
         self.w_up = nn.Parameter(torch.randn(experts, routed_ff, d) / d ** 0.5)
         self.w_down = nn.Parameter(torch.randn(experts, d, routed_ff) / routed_ff ** 0.5)
-        self.register_buffer("balance", torch.zeros(experts))
+        self.configuration = AuxFreeBias(experts, step=0.001) if hash_table is None else HashRouting(hash_table)
         self.shared_gate = nn.Linear(d, shared_ff, bias=False)
         self.shared_up = nn.Linear(d, shared_ff, bias=False)
         self.shared_down = nn.Linear(shared_ff, d, bias=False)
         self.k, self.scale = k, scale
 
-    def forward(self, x):
+    def forward(self, x, token_ids=None):
         scores = sqrt_softplus(self.router(x))
         hidden = F.silu(grouped_linear(x, self.w_gate)) * grouped_linear(x, self.w_up)
-        routed = route(scores, grouped_linear(hidden, self.w_down, batched=True), self.k, normalize=True,
-                       scale=self.scale, bias=self.balance)
+        values = grouped_linear(hidden, self.w_down, batched=True)
+        routed = route(scores, values, self.k, normalize=True, scale=self.scale,
+                       configuration=self.configuration, token_ids=token_ids, update_state=self.training)
         return routed + self.shared_down(F.silu(self.shared_gate(x)) * self.shared_up(x))
 
 
@@ -220,15 +223,19 @@ class Sublayer(nn.Module):
 class V4Block(nn.Module):
     """A CSA layer and an HCA layer (V4 alternates them), each an attention and a MoE mHC sublayer."""
 
-    def __init__(self, d: int, experts: int, granularity: int):
+    def __init__(self, d: int, experts: int, granularity: int,
+                 hash_tables: tuple[torch.Tensor | None, torch.Tensor | None] = (None, None)):
         super().__init__()
         self.csa = Sublayer(d, CompressedAttention(d, ratio=4, topk=2, overlap=True, bias=True))
-        self.moe1 = Sublayer(d, MoE(d, experts, granularity))
+        self.moe1 = Sublayer(d, MoE(d, experts, granularity, hash_table=hash_tables[0]))
         self.hca = Sublayer(d, CompressedAttention(d, ratio=16, topk=None, bias=True))
-        self.moe2 = Sublayer(d, MoE(d, experts, granularity))
+        self.moe2 = Sublayer(d, MoE(d, experts, granularity, hash_table=hash_tables[1]))
 
-    def forward(self, X):
-        return self.moe2(self.hca(self.moe1(self.csa(X))))
+    def forward(self, X, token_ids=None):
+        X = self.csa(X)
+        X = self.moe1(X, token_ids)
+        X = self.hca(X)
+        return self.moe2(X, token_ids)
 
 
 class Collapse(nn.Module):
@@ -247,17 +254,22 @@ class Collapse(nn.Module):
 
 
 class DeepSeekV4(nn.Module):
-    def __init__(self, width: int = 64, depth: int = 1, experts: int = 4, granularity: int = 1, vocab: int = 256):
+    def __init__(self, width: int, depth: int, experts: int, granularity: int, hash_table: torch.Tensor,
+                 vocab: int = 256):
         super().__init__()
         self.embed = nn.Embedding(vocab, width)
+        self.hash_block_a = V4Block(width, experts, granularity, (hash_table, hash_table))
+        self.hash_block_b = V4Block(width, experts, granularity, (hash_table, None))
         self.blocks = nn.ModuleList([V4Block(width, experts, granularity) for _ in range(depth)])
         self.collapse, self.norm = Collapse(width), nn.RMSNorm(width)
         self.head = nn.Linear(width, vocab, bias=False)
 
     def forward(self, idx):
         X = self.embed(idx).unsqueeze(2).expand(-1, -1, STREAMS, -1)
+        X = self.hash_block_a(X, idx)
+        X = self.hash_block_b(X, idx)
         for block in self.blocks:
-            X = block(X)
+            X = block(X, idx)
         return self.head(self.norm(self.collapse(X)))
 
 

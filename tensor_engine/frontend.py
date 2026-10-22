@@ -92,6 +92,17 @@ def original_parameter_name(name: str) -> str:
     return f"{match.group(1)}.{match.group(2)}" if match.group(1) else match.group(2)
 
 
+def _canonical_state_name(name: str, stacks: Mapping[str, str],
+                          members: Mapping[str, tuple[str, ...]]) -> str:
+    """Canonical module-state name shared by all traced builds."""
+    name = original_parameter_name(name)
+    for prefix in stacks:
+        match = re.match(rf"^{re.escape(prefix)}\.([^.]+)\.(.*)$", name)
+        if match and _indexed_part(match.group(1)) is not None:
+            name = f"{prefix}.{members[prefix][0]}.{match.group(2)}"
+    return name
+
+
 class _Scale(nn.Module):
     def __init__(self, value: float):
         super().__init__()
@@ -259,13 +270,7 @@ class Traced:
     generated_inputs: dict[str, tuple[str, tuple[int, ...]]] = field(default_factory=dict)
 
     def engine_name(self, torch_name: str) -> str:
-        torch_name = original_parameter_name(torch_name)
-        for prefix in self.stacks:
-            m = re.match(rf"^{re.escape(prefix)}\.([^.]+)\.(.*)$", torch_name)
-            if m:
-                indexed = _indexed_part(m.group(1))
-                if indexed is not None:
-                    torch_name = f"{prefix}.{self.stack_members[prefix][0]}.{m.group(2)}"
+        torch_name = _canonical_state_name(torch_name, self.stacks, self.stack_members)
         return self.aliases.get(torch_name, torch_name)
 
     def ratios(self, width: float | Mapping[str, float], depths: Mapping[str, float] | None = None) -> dict[str, float]:
@@ -710,6 +715,28 @@ def _compare_check_outputs(module_outputs, engine_outputs) -> None:
         _compare_check_tensor(module_output, engine_output, "output", global_scale)
 
 
+def _compare_check_buffers(traced: Traced, model: nn.Module, engine,
+                           members: Mapping[str, tuple[str, ...]] | None = None) -> None:
+    """Compare registered module state with each graph buffer after execution."""
+    buffers = dict(model.named_buffers(remove_duplicate=False))
+    compared: set[tuple[str, int]] = set()
+    for name, expected in buffers.items():
+        graph_name = traced.engine_name(name)
+        layer = _stack_layer(traced, name, members)
+        identity = graph_name, layer
+        if identity in compared or identity not in engine._fixed_buffer_names:
+            continue
+        compared.add(identity)
+        storage = engine._fixed_buffer_names[identity]
+        actual = getattr(engine, storage)
+        _compare_check_tensor(expected, actual, f"buffer {name!r}",
+                              max(1.0, float(expected.detach().abs().max())))
+    missing = set(engine._fixed_buffer_names) - compared
+    if missing:
+        graph_name, layer = sorted(missing)[0]
+        raise FrontendError(f"graph check: no module buffer maps to {graph_name!r} at layer {layer}")
+
+
 def _compare_check_gradients(traced: Traced, parameters, engine, module_outputs, engine_outputs,
                              members: Mapping[str, tuple[str, ...]] | None = None,
                              inputs: tuple = ()) -> None:
@@ -841,6 +868,7 @@ def _check_graph(traced: Traced, model: nn.Module, inputs: tuple, gm: fx.GraphMo
             module_outputs, engine_outputs = _run_check_graph(
                 traced, check_model, engine, check_inputs, gm, check_recorded)
             _compare_check_outputs(module_outputs, engine_outputs)
+            _compare_check_buffers(traced, check_model, engine, members)
             _compare_check_gradients(traced, parameters, engine, module_outputs, engine_outputs, members, check_inputs)
 
 
@@ -1203,15 +1231,23 @@ def _block_graph(module: nn.Module) -> tuple:
 
     result = []
     parameters = dict(gm.named_parameters(remove_duplicate=False))
+    buffers = dict(gm.named_buffers(remove_duplicate=False))
     owners = {}
     bindings = {name: owners.setdefault((parameter.device, parameter.data_ptr()), name) for name, parameter in parameters.items()}
+
+    def attribute(target):
+        value = gm
+        for part in target.split("."):
+            value = getattr(value, part)
+        return ("module", type(value)) if isinstance(value, nn.Module) else encode(value)
+
     for node in gm.graph.nodes:
         target = node.target
         if node.op == "get_attr":
             target = ("parameter", target, bindings[target], tuple(parameters[target].shape), parameters[target].stride(),
                       str(parameters[target].dtype),
-                      parameters[target].requires_grad) if target in parameters else encode(
-                gm.get_buffer(target))
+                      parameters[target].requires_grad) if target in parameters else \
+                encode(buffers[target]) if target in buffers else attribute(target)
         elif node.op == "call_module":
             child = gm.get_submodule(target)
             buffers = tuple((name, tuple(value.shape), str(value.dtype))
@@ -1241,6 +1277,20 @@ class _Builder:
         self.traced = Traced(self.g, {a: v[0] for a, v in axes.items()}, stacks=dict(stacks))
         self.modules = [dict(m.named_modules()) for m in models]
         self.params = [dict(m.named_parameters(remove_duplicate=False)) for m in models]
+        self.buffers = [dict(m.named_buffers(remove_duplicate=False)) for m in models]
+
+    def buffer_name(self, values, what: str) -> str:
+        """Canonical name of a buffer shared by all traced builds."""
+        members = {prefix: (next(iter(self.modules[0][prefix]._modules)),) for prefix in self.stacks}
+        names = []
+        for value, buffers in zip(values, self.buffers):
+            matches = [name for name, buffer in buffers.items() if buffer is value]
+            if len(matches) != 1:
+                raise FrontendError(f"{what}: routing state must be a uniquely registered module buffer")
+            names.append(_canonical_state_name(matches[0], self.stacks, members))
+        if len(set(names)) != 1:
+            raise FrontendError(f"{what}: routing state maps to different buffers across builds: {names}")
+        return names[0]
 
     @property
     def result(self) -> Traced:
