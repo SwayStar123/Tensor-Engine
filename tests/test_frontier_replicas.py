@@ -17,7 +17,7 @@ from tensor_engine.geometry import PRESETS
 from tensor_engine.parameterize import parameterize
 
 from experiments.frontier_rules import OPTIMIZERS
-from experiments.models.frontier import REPLICAS
+from experiments.models.frontier import REPLICAS, synthetic_v4_hash_table
 from experiments.models import deepseek, kimi
 
 F = Mono.of
@@ -46,8 +46,43 @@ def test_moe_replica_runs_and_traces_along_each_axis(model):
     y = net(torch.randint(0, 256, (2, rep.seq)))
     assert y.shape == (2, rep.seq, 256) and torch.isfinite(y).all()
     t = traced(model)
-    assert set(t.bases) == {"width", "experts", "granularity"} and set(t.stacks.values()) == {"depth"}
+    stack_axes = set(rep.trace_axes) - {"width", "experts", "granularity"}
+    assert set(t.bases) == {"width", "experts", "granularity"} and set(t.stacks.values()) == stack_axes
     assert {op.kind for op in t.graph.ops} >= {"route", "grouped"}
+
+
+def test_deepseek_v4_hash_boundary_and_score_routing_state():
+    model = REPLICAS["deepseek_v4"].build(width=64, suffix_depth=4, experts=4, granularity=1)
+    selections = [model.hash_block_a.moe1.body.configuration, model.hash_block_a.moe2.body.configuration,
+                  model.hash_block_b.moe1.body.configuration, model.hash_block_b.moe2.body.configuration,
+                  *(moe.body.configuration for block in model.blocks for moe in (block.moe1, block.moe2))]
+    assert all(type(configuration) is deepseek.HashRouting for configuration in selections[:3])
+    assert all(type(configuration) is deepseek.AuxFreeBias for configuration in selections[3:])
+    table = selections[0].table
+    assert all(torch.equal(configuration.table, table) for configuration in selections[:3])
+    routes = [op for op in traced("deepseek_v4").graph.ops if op.kind == "route"]
+    assert [op.attrs["selection"] for op in routes] == ["hash", "hash", "hash", "aux_free", "aux_free", "aux_free"]
+    assert all(op.attrs["buffer"].endswith("configuration.table") for op in routes[:3])
+
+
+def test_deepseek_v4_declared_suffix_depth_scales_only_the_suffix():
+    shallow = REPLICAS["deepseek_v4"].build(width=64, suffix_depth=1, experts=4, granularity=1)
+    deep = REPLICAS["deepseek_v4"].build(width=64, suffix_depth=4, experts=4, granularity=1)
+    assert len(deep.blocks) == 4 * len(shallow.blocks)
+    assert all(isinstance(block, deepseek.V4Block) for block in (*shallow.blocks, *deep.blocks))
+    assert type(shallow.hash_block_a.moe1.body.configuration) is deepseek.HashRouting
+    assert type(deep.hash_block_b.moe2.body.configuration) is deepseek.AuxFreeBias
+
+
+@pytest.mark.parametrize("experts, granularity", [(4, 1), (8, 2)])
+def test_synthetic_v4_hash_table_is_balanced(experts, granularity):
+    table = synthetic_v4_hash_table(experts, granularity)
+    count, top = experts * granularity, 2 * granularity
+    assert table.shape == (256, top)
+    assert torch.all((0 <= table) & (table < count))
+    assert all(row.unique().numel() == top for row in table)
+    expected = torch.full((count,), table.numel() // count)
+    assert torch.equal(torch.bincount(table.flatten(), minlength=count), expected)
 
 
 def test_the_delta_rule_only_replica_runs_and_traces():
@@ -193,7 +228,7 @@ def test_attnres_rules_carry_no_depth_factor_in_lr():
 
 
 def test_replica_granularity_trades_expert_width_for_count_and_keeps_exposure():
-    model = REPLICAS["deepseek_v4"].build(width=64, depth=1, experts=4, granularity=2)
+    model = REPLICAS["deepseek_v4"].build(width=64, suffix_depth=1, experts=4, granularity=2)
     moe = model.blocks[0].moe1.body
     assert moe.w_gate.shape == (8, 16, 64)
     assert moe.shared_gate.weight.shape == (32, 64)

@@ -3,6 +3,12 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-22 — A balanced hash table does not prove balanced runtime exposure
+
+A frozen table with equal expert counts has exposure `k/N` only under a matching token-frequency distribution.
+Repeated occurrences of one token may route every position to the same expert, so hash routing retains the engine's
+balanced-exposure assumption.
+
 ## 2026-10-16 — mHC Sinkhorn reads are unknown under the copy-deviation rules
 
 With the mixing contracting the streams' deviation, the mixing-logit gate and bias carry no depth exponent, so the

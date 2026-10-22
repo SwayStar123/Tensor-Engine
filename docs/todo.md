@@ -476,9 +476,6 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
   - **Open, MoE:**
     - per-expert P_eff (k/N of the positions) for Adam's sign coherence; it must stay ≥ 1, so it is kept at the
       graph's positions for now;
-    - frontend lowering for frozen-table hash, Quantile Balancing and aux-free bias routing selection and state;
-      configured eager routes reject until the graph represents them exactly;
-    - hash routing (selection by a frozen token table) in the frontier replicas;
   - **Open, mHC:**
     - when the depth-audit routing of parameter changes (`decorrelates=True` for `HyperResidual`, branch of the
       depth-audit lead) lands: a mixing initialised near the identity (Sinkhorn of near-uniform logits plus a
