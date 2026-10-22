@@ -464,7 +464,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
   - per-term claim attainment: needs, per claim term, a configuration-specific attainment argument (not a random witness:
     Sinkhorn's bounded-logit regime and null cotangents show a witness is not sufficient), terms ineligible for lower
     bounds unless witnessed (a 2026-10-12 attempt was reverted);
-  - the dropout MLP with a pinned SP init still has a choice (sigma[W_in] against mu[W_h1]): find what orders it;
+  - the pinned-SP dropout MLP choice is exactly an unbounded ray: lowering sigma[W_in] lowers the first hidden signal,
+    its dropout noise and mu[W_in], raises mu[W_h1] equally, and leaves the trained second-hidden change fixed; it is
+    not a gauge because the loss's init-scale read moves. Open: justify a general desideratum that orders this ray;
   - desiderata priority / minimum-violation optimization is unimplemented: enforcement is all-or-nothing and reports the
     fallback (PR #4 review, 2026-10-06).
   - derive the depth alignments from structure (they decide α = 1 against ½ given non-laziness): P0.7.4;

@@ -94,6 +94,7 @@ class Tradeoff:
     comoving: dict[Var, Fraction]          # objectives that rise, with their change
     effects: dict[str, Fraction] | None = None        # change on this axis of forward / delta / grad exponents
     exact: bool | None = None              # the witness is stable and meets the desiderata exactly (`exact_at`), not only in S
+    symmetry_obstructions: list[str] | None = None    # tensors / non-homogeneous ops preventing this move being a gauge
 
     def __str__(self) -> str:
         how = "unbounded" if self.gain is None else f"up to {self.gain}"
@@ -497,7 +498,8 @@ def effects_at(derivation, call: sc.LexSolve, point: dict[Var, Fraction]) -> dic
     except (solve.DerivationError, KeyError):
         return None
     effects = {}
-    for kind, before, after in (("forward", base.forward, alt.forward), ("delta", base.delta, alt.delta)):
+    for kind, before, after in (("forward", base.forward, alt.forward), ("delta", base.delta, alt.delta),
+                                ("noise", base.noise, alt.noise)):
         for name in before:
             if before[name] is not None and after[name] is not None:
                 effects[f"{kind}[{name}]"] = after[name].get("t") - before[name].get("t")
@@ -573,6 +575,8 @@ def report(derivation) -> UniquenessReport:
         for t in s.tradeoffs:
             t.effects = effects_at(derivation, s.call, t.alternative)
             t.exact = exact_at(derivation, s.call, t.alternative)
+            direction = {v: value - s.call.solution[v] for v, value in t.alternative.items()}
+            t.symmetry_obstructions = symmetry_problems(derivation, s.call, direction)
     return UniquenessReport(solves)
 
 
