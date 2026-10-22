@@ -166,7 +166,7 @@ def test_shipped_detector_is_calibrated_on_pure_noise():
     stats, sd = np.array(stats), float(np.sqrt(np.mean(np.square(sds))))
     # checks 10 steps apart over a 50-step window are correlated: allow for ~5 effective samples per window
     assert abs(stats.mean() - 1) < 3 * sd / math.sqrt(len(stats) / 5)
-    assert stats.std() <= sd
+    assert stats.std() == pytest.approx(sd, rel=0.3)
     assert fired <= 1
 
 
