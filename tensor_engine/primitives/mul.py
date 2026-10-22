@@ -93,7 +93,7 @@ class Mul(Primitive):
         a, b = xs
         ua, ub = sc.uses_of(a), sc.uses_of(b)
         # independent factors: the correlation of the product across uses is the product of the factors' (claims.MUL_FORWARD)
-        out = Uses(ua.within * ub.within, ua.across * ub.across)
+        out = Uses(ua.within * ub.within, ua.across_matrix * ub.across_matrix)
         # claims.MUL_FORWARD / MUL_BACKWARD: independent factors; E|ab| = E|a| E|b|; the gradient of one factor is g times the other
         return StepRule(lambda g: (product_stat(sc, g, b), product_stat(sc, g, a)), abs_mean=a.abs * b.abs,
                         kurt=a.kurt * b.kurt, uses=out)
