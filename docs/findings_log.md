@@ -61,6 +61,7 @@ $\sigma^{-1}(1-\beta)^{-1/2}$ and integrated covariance proportional to $(1-\bet
 this proves the conjectured mean-response exponent for $0\leq\kappa<1$. The $\kappa=1$ response is instead an order-one
 nonlinear Gaussian CDF expression. RMS and matrix maps still need uniform denominator or spectral control, so this
 instance does not justify inferring a response law from homogeneity.
+
 ## 2026-10-22 — Same-estimator calibration leaves the Muon router contrast unresolved
 
 The calibration uses 512 independent ensembles per measurement: one shuffled numerator divided by an
