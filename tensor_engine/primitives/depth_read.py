@@ -33,7 +33,7 @@ import math
 
 from .. import provenance, rules
 from ..assumptions import NORM_EPS_DOMINANCE, TESTED_USE_NONCANCELLATION, Coherence, Stated, Structure
-from ..capture import join_scaled
+from ..capture import join_scaled, leading_indices
 from ..claims import DEPTHMIX_CONVEX_BOUND, DEPTHMIX_MEAN, DEPTHMIX_SPREAD_WEIGHTS, DEPTHMIX_UNIFORM_WEIGHTS
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Tensor
@@ -111,6 +111,9 @@ class DepthRead(Primitive):
 
     def capture_law(self, op, laws, scales):
         return join_scaled(laws, [scales[t.name] for t in op.inputs])  # a mixture of the stack's sources
+
+    def capture_inputs(self, op, laws, scales):
+        return leading_indices([scales[t.name] for t in op.inputs])
 
     # ----- theory ----------------------------------------------------------------------------------------------------
     def forward(self, op, xs, p, ctx):

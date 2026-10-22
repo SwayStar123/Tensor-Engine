@@ -4,12 +4,13 @@ from fractions import Fraction
 
 import pytest
 
-from tensor_engine import Assumptions, Beta, Coherence, GradientScale, Mono, Propagation, Structure, TrainingScale
-from tensor_engine import BroadcastMean
+from tensor_engine import (Assumptions, Beta, BroadcastMean, Coherence, GradientScale, JointLaw, Mono, Propagation,
+                           Structure, TrainingScale)
 from tensor_engine import rules
 from tensor_engine.solve import CHANNELS
 
-STRING_FIELDS = ("update_alignment", "activation_alignment", "gradient_scale", "value_independence")
+STRING_FIELDS = ("update_alignment", "activation_alignment", "gradient_scale", "value_independence",
+                 "capture_joint_law")
 
 
 def test_rules_still_exports_assumptions():
@@ -42,7 +43,8 @@ def test_fields_format_as_the_old_strings(field):
     values = {"update_alignment": ["aligned", "flat", "sign", "independent", "1/2"],
               "activation_alignment": ["aligned", "independent"],
               "gradient_scale": ["init", "training"],
-              "value_independence": ["1", "1/2", "13/20"]}[field]
+              "value_independence": ["1", "1/2", "13/20"],
+              "capture_joint_law": ["unknown", "independent"]}[field]
     for text in values:
         value = getattr(Assumptions(**{field: text}), field)
         assert value == text and hash(value) == hash(text)
@@ -57,7 +59,7 @@ def test_fields_format_as_the_old_strings(field):
                                     {"value_independence": "independent"}, {"value_independence": "3/2"},
                                     {"value_independence": "-1/2"},
                                     {"structures": (("W", "flt"),)}, {"value_independence": 0.5},
-                                    {"gradient_scale": None}])
+                                    {"gradient_scale": None}, {"capture_joint_law": "marginal"}])
 def test_unknown_values_raise(kwargs):
     with pytest.raises(ValueError):
         Assumptions(**kwargs)
