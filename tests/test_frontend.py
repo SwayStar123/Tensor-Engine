@@ -24,6 +24,7 @@ from tensor_engine.param_geometry import param_geometry
 from tensor_engine.primitives import of
 from tensor_engine.primitives.base import evaluate_position_count
 from tensor_engine.primitives.grouped import grouped_linear
+from tensor_engine.primitives.norm import norm_reduction_size
 
 n = lambda p: Mono.of(width=p)  # noqa: E731
 TOKENS = lambda m: (torch.randint(0, 64, (2, 16)),)  # noqa: E731
@@ -1781,6 +1782,88 @@ def test_functional_norm_arguments_are_not_silently_changed():
     traced = trace(lambda width: FunctionalNorms(width, weighted=True), example, (16, 32), {"x": "BF"})
     norm = next(op for op in traced.graph.ops if op.kind == "norm" and op.param is not None)
     assert norm.param.name == "weight"
+
+
+@pytest.mark.parametrize("layout", ["BF", "BTF"])
+@pytest.mark.parametrize("kind", ["layer", "rms", "l2"])
+def test_trailing_norm_executes_over_features_with_implicit_ir_positions(layout, kind):
+    class Norm(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.width = width
+
+        def forward(self, x):
+            if kind == "layer":
+                return F.layer_norm(x, (self.width,))
+            if kind == "rms":
+                return F.rms_norm(x, (self.width,))
+            return F.normalize(x, dim=-1)
+
+    def example(model):
+        shape = (3, model.width) if layout == "BF" else (3, 4, model.width)
+        return (torch.randn(*shape),)
+
+    trace(Norm, example, (5, 9), {"x": layout}, check=True)
+
+
+@pytest.mark.parametrize("dim", [1, 2])
+def test_l2_selects_each_of_multiple_position_axes(dim):
+    class SpatialL2(nn.Module):
+        def __init__(self, height, width):
+            super().__init__()
+            self.height = height
+            self.width = width
+
+        def forward(self, x):
+            return F.normalize(x, dim=dim)
+
+    def example(model):
+        values = torch.linspace(-1, 1, 2 * model.height * model.width * 3)
+        return (values.reshape(2, model.height, model.width, 3),)
+
+    traced = trace(SpatialL2, example, None, {"x": "BHHF"},
+                   axes={"height": (3, 5), "width": (4, 7)}, check=True)
+    norm = next(op for op in traced.graph.ops if op.kind == "norm")
+    assert norm.attrs["execute_axes"] == (dim,)
+    expected = Mono.of(height=1) if dim == 1 else Mono.of(width=1)
+    assert norm_reduction_size(norm) == expected
+
+
+def test_l2_aliased_views_keep_per_use_reduction_layouts():
+    class AliasedL2(nn.Module):
+        def __init__(self, batch=3, position=5):
+            super().__init__()
+            self.batch = batch
+            self.position = position
+
+        def forward(self, x):
+            return F.normalize(x, dim=0), F.normalize(x.transpose(0, 1), dim=0)
+
+    def example(model):
+        return (torch.randn(model.batch, model.position, 7),)
+
+    traced = trace(AliasedL2, example, None, {"x": "BTF"},
+                   axes={"batch": (3, 6), "position": (5, 10)}, check=True)
+    norms = [op for op in traced.graph.ops if op.kind == "norm"]
+    assert norms[0].inputs[0] is norms[1].inputs[0]
+    assert norm_reduction_size(norms[0]) == Mono.of(batch=1)
+    assert norm_reduction_size(norms[1]) == Mono.of(position=1)
+
+
+def test_l2_materializes_an_inserted_physical_position_axis():
+    class InsertedPositionL2(nn.Module):
+        def __init__(self, position=3):
+            super().__init__()
+            self.position = position
+
+        def forward(self, x):
+            return F.normalize(x.unsqueeze(1), dim=1)
+
+    traced = trace(InsertedPositionL2, lambda m: (torch.randn(2, m.position, 4),), None, {"x": "BTF"},
+                   axes={"position": (3, 6)}, check=True)
+    norm = next(op for op in traced.graph.ops if op.kind == "norm")
+    assert norm.attrs["execute_axes"] == (1,)
+    assert norm_reduction_size(norm) == Mono.of()
 
 
 def test_functional_rms_norm_accepts_a_constant_gain():
