@@ -10,11 +10,19 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
+import numpy as np
+from scipy.stats import t
+
 from experiments.reporting import bootstrap_optimum, drift, quadratic_optimum  # shared release statistics
 
 SEEDS = range(5)
 EXPERIMENTS = ("lora", "hyperp", "rank", "frontier", "mhc")
-RUN_HOURS = {"lora": 0.8, "hyperp": 0.7, "rank": 0.7, "frontier": 0.5, "mhc": 0.6}
+# Placeholder estimates, replaced by measured shard timings after the first collection.
+RUN_HOURS = {("lora", 256): 0.4, ("lora", 512): 0.8, ("lora", 1024): 1.6,
+             ("hyperp", "width"): 0.7, ("hyperp", "depth"): 0.7,
+             ("rank", "width"): 0.7, ("rank", "depth"): 0.7,
+             ("frontier", 600): 0.5, ("frontier", 2000): 1.5,
+             ("mhc", 600): 0.6, ("mhc", 2000): 1.8}
 
 
 @dataclass(frozen=True)
@@ -42,8 +50,9 @@ def _matrix() -> dict[str, tuple[Task, ...]]:
         for method in ("hyperp", "hyperp_spectral", "mup"):
             for value in values:
                 for seed in SEEDS:
-                    common = ("--task", task, "--axis", axis, "--values", value, "--width", width,
-                              "--depth", depth, "--steps", 2000, "--seeds", seed)
+                    fixed = ("--depth", depth) if axis == "width" else ("--width", width)
+                    common = ("--task", task, "--axis", axis, "--values", value, *fixed,
+                              "--steps", 2000, "--seeds", seed)
                     out["hyperp"].append(_task("xarch_transfer", *common, "--methods", method, "--spacing", 0.5))
                     out["rank"].append(_task("sphere_step_rank", *common, "--methods", method))
     for value in (64, 128, 256, 512, 1024):
@@ -100,15 +109,30 @@ def write_tasks(out_dir: Path, names: tuple[str, ...]) -> None:
         lines = [f"python -m experiments.p06_jupiter run {name} {task_id(i)}" for i in range(len(MATRIX[name]))]
         path.write_text("\n".join(lines) + "\n", encoding="utf-8")
         nodes = math.ceil(len(lines) / 4)
-        print(f"{path}: {len(lines)} tasks; estimated {len(lines) * RUN_HOURS[name]:.1f} GPU-hours")
+        estimate = sum(_run_hours(name, task) for task in MATRIX[name])
+        print(f"{path}: {len(lines)} tasks; estimated {estimate:.1f} GPU-hours (placeholder)")
         print(f"sbatch --account=$ACCOUNT --nodes=1 --array=0-{nodes - 1}%M experiments/release/slurm/pack.sbatch {path}")
         total += len(lines)
     print(f"total: {total} tasks")
 
 
+def _arg(task, name):
+    return task.args[task.args.index(name) + 1]
+
+
+def _run_hours(name, task):
+    if name == "lora":
+        size = int(_arg(task, "--width"))
+    elif name in ("hyperp", "rank"):
+        size = _arg(task, "--axis")
+    else:
+        size = int(_arg(task, "--steps"))
+    return RUN_HOURS[(name, size)]
+
+
 def run_task(name: str, identifier: str) -> int:
     index = int(identifier)
-    if identifier != task_id(index) or index >= len(MATRIX[name]):
+    if identifier != task_id(index) or index < 0 or index >= len(MATRIX[name]):
         raise ValueError(f"unknown {name} task id {identifier}")
     root = release_root() / "p06" / name
     root.mkdir(parents=True, exist_ok=True)
@@ -129,42 +153,204 @@ def _load(path: Path) -> list[dict]:
         return [json.loads(line) for line in source if line.strip()]
 
 
-def evaluate_criteria(records: dict[str, list[dict]], missing: dict[str, list[str]]) -> list[str]:
-    """Evaluate registered claims, making absent experiment cells explicit rather than skipping them."""
+def _interval(values):
+    mean = float(np.mean(values))
+    if len(values) < 2:
+        return mean, (mean, mean)
+    radius = float(t.ppf(0.975, len(values) - 1) * np.std(values, ddof=1) / math.sqrt(len(values)))
+    return mean, (mean - radius, mean + radius)
+
+
+def _status(ok):
+    return "PASS" if ok else "FAIL"
+
+
+def _lora(rows):
+    by_width = {}
     lines = []
-    # Direct bootstrap grids are used by focused collector tests and by repaired shards.
-    for row in records.get("statistics", []):
-        if row.get("kind") == "bootstrap_optimum":
-            intervals, interval = bootstrap_optimum(row["seed_grids"])
-            lines.append(f"{row['claim']} {intervals} drift={interval}")
-        elif row.get("kind") == "drift":
-            value = drift(row["xs"], [quadratic_optimum(*cell) for cell in row["cells"]])
-            lines.append(f"{row['claim']} drift={value}")
-    families = {"lora": ("L1", "L2", "L3"), "hyperp": ("H1", "H3", "H4"),
-                "rank": ("H2",), "frontier": ("F1", "F2"), "mhc": ("M1",)}
-    for experiment, claims in families.items():
-        if missing.get(experiment) or not records.get(experiment):
-            detail = ",".join(missing.get(experiment, [])) or "all task ids"
-            lines.extend(f"{claim} INCOMPLETE missing {detail}" for claim in claims)
-            continue
-        # The experiment reports remain the authoritative detailed fits. These compact checks accept
-        # synthetic/direct claim rows too, which also makes the release collector independently testable.
-        direct = {row["claim"]: row for row in records[experiment] if "claim" in row}
-        for claim in claims:
-            row = direct.get(claim)
-            if row is None:
-                lines.append(f"{claim} INCOMPLETE missing fitted statistic records")
-            else:
-                if "grid" in row:
-                    xs = sorted(float(x) for x in row["grid"])
-                    optimum = quadratic_optimum(xs, [row["grid"][str(x)] for x in xs])
-                    value = optimum.fit if optimum.fit is not None else optimum.grid
-                else:
-                    value = float(row["value"])
-                limit = float(row["limit"])
-                passed = abs(value) <= limit if row.get("comparison", "abs") == "abs" else value >= limit
-                lines.append(f"{claim} {'PASS' if passed else 'FAIL'} value={value:.6g} limit={limit:.6g}")
+    for width in sorted({r["width"] for r in rows}):
+        selected = [r for r in rows if r["width"] == width]
+        radius = [r for r in selected if r["method"] == "hyperp" and not r.get("spec", {}).get("free_A", False)]
+        mup = [r for r in selected if r["method"] == "mup"]
+        sp = [r for r in selected if r["method"] == "sp"]
+        if not radius or not mup or not sp:
+            return [f"L1 INCOMPLETE width={width} missing radius/mup/sp cells",
+                    f"L2 INCOMPLETE width={width} missing radius/mup/sp cells",
+                    f"L3 INCOMPLETE width={width} missing radius/mup/sp cells"]
+        losses = {}
+        for k in sorted({float(r.get("spec", {}).get("init_A", 1)) for r in radius}):
+            arm = [r for r in radius if float(r.get("spec", {}).get("init_A", 1)) == k]
+            lrs = sorted({r["lr"] for r in arm})
+            losses[k] = min(float(np.mean([r["val_loss"] for r in arm if r["lr"] == lr])) for lr in lrs)
+        ks = sorted(losses)
+        fit = quadratic_optimum([math.log2(k) for k in ks], [losses[k] for k in ks])
+        logk = fit.fit if fit.fit is not None else fit.grid
+        best_mup_lr = min({r["lr"] for r in mup}, key=lambda lr: np.mean([r["val_loss"] for r in mup if r["lr"] == lr]))
+        tuned_mup = [r for r in mup if r["lr"] == best_mup_lr]
+        growth = float(np.mean([r["diag"]["A_growth"]["all"] for r in tuned_mup]))
+        by_width[width] = (logk, growth, radius, tuned_mup, sp)
+        delta = abs(logk - math.log2(growth))
+        lines.append(f"L1 {_status(delta <= 1)} width={width} log2_k={logk:.3f} log2_g={math.log2(growth):.3f} delta={delta:.3f} limit=1 cells={len(selected)}")
+    slope = float(np.polyfit(np.log2(list(by_width)), [x[0] for x in by_width.values()], 1)[0])
+    lines.append(f"L2 {_status(abs(slope) <= .25)} slope={slope:.3f} limit=0.25 widths={list(by_width)}")
+    for width, (logk, _, radius, mup, sp) in by_width.items():
+        k = min({float(r.get("spec", {}).get("init_A", 1)) for r in radius}, key=lambda x: abs(math.log2(x) - logk))
+        arm = [r for r in radius if float(r.get("spec", {}).get("init_A", 1)) == k]
+        lr = min({r["lr"] for r in arm}, key=lambda x: np.mean([r["val_loss"] for r in arm if r["lr"] == x]))
+        hyper = [r["test_loss"] for r in arm if r["lr"] == lr]
+        mtests = [r["test_loss"] for r in mup]
+        best_sp_lr = min({r["lr"] for r in sp}, key=lambda x: np.mean([r["val_loss"] for r in sp if r["lr"] == x]))
+        sptests = [r["test_loss"] for r in sp if r["lr"] == best_sp_lr]
+        gap = float(np.mean(hyper) - np.mean(mtests))
+        limit = max(np.ptp(hyper), np.ptp(mtests))
+        lines.append(f"L3 {_status(gap <= limit)} width={width} gap_mup={gap:.4f} gap_sp={np.mean(hyper)-np.mean(sptests):.4f} limit={limit:.4f} k={k:g} cells={len(arm)+len(mup)+len(sp)}")
     return lines
+
+
+def _hyper(rows):
+    from experiments.xarch_transfer import per_seed_drifts
+    lines, h1_pass = [], set()
+    groups = sorted({(r["task"], r["axis"], r["method"], r["steps"]) for r in rows})
+    for task, axis, method, steps in groups:
+        if steps != 2000:
+            continue
+        selected = [r for r in rows if (r["task"], r["axis"], r["method"], r["steps"]) == (task, axis, method, steps)]
+        ds = list(per_seed_drifts(selected, axis).values())
+        if not ds:
+            continue
+        mean, ci = _interval(ds)
+        key = f"{task}/{axis}"
+        if method == "hyperp":
+            result = "PASS" if all(d < 0 for d in ds) and mean <= -.1 else ("REFUTED" if ci[0] <= 0 <= ci[1] else "INCONCLUSIVE")
+            if result == "PASS": h1_pass.add((task, axis))
+            lines.append(f"H1 {result} {key} mean={mean:.3f} ci95=[{ci[0]:.3f},{ci[1]:.3f}] drifts={ds} cells={len(selected)}")
+        elif method == "hyperp_spectral" and (task, axis) in h1_pass:
+            lines.append(f"H3 {_status(ci[0] <= 0 <= ci[1] or abs(mean) <= .1)} {key} mean={mean:.3f} ci95=[{ci[0]:.3f},{ci[1]:.3f}] limit=0.1 cells={len(selected)}")
+        elif method == "mup" and task == "vit" and axis == "width":
+            lines.append(f"H4 {_status(abs(mean) <= .1)} vit/width mean={mean:.3f} ci95=[{ci[0]:.3f},{ci[1]:.3f}] limit=0.1 cells={len(selected)}")
+    return lines
+
+
+def _frontier(rows):
+    from experiments.frontier_transfer_report import cells, optimum
+    lines = []
+    for axis in ("width", "depth"):
+        for steps in sorted({r["steps"] for r in rows if r["axis"] == axis}):
+            stats = {}
+            for arm in ("engine", "published"):
+                chosen = [r for r in rows if r["axis"] == axis and r["steps"] == steps and r["arm"] == arm]
+                values = sorted({r["value"] for r in chosen})
+                grids = {v: cells([r for r in chosen if r["value"] == v]) for v in values}
+                opts = {v: optimum(grids[v]) for v in values}
+                seed_grids = {v: {s: {r["log2_lr"]: r["val"] for r in chosen if r["value"] == v and r["seed"] == s}
+                                  for s in {r["seed"] for r in chosen}} for v in values}
+                _, ci = bootstrap_optimum(seed_grids)
+                d = drift(values, [quadratic_optimum(list(grids[v]), [grids[v][e]["val"] for e in grids[v]]) for v in values])
+                base_lr = opts[values[0]]["best"]
+                regrets = [grids[v][base_lr]["val"] - opts[v]["val"] for v in values]
+                stats[arm] = (d, ci, regrets, len(chosen))
+            d, ci, regrets, count = stats["engine"]
+            pub = stats["published"][0]
+            ok = abs(d) <= .25 and (axis == "depth" or max(regrets) <= .01)
+            claim = "F1" if axis == "width" else "F2"
+            lines.append(f"{claim} {_status(ok)} steps={steps} engine_drift={d:.3f} bootstrap_interval={ci} published_drift={pub:.3f} regrets={regrets} limits=0.25/0.01 cells={count+stats['published'][3]}")
+    return lines
+
+
+def _rank(rows, hyper_rows):
+    from experiments.sphere_step_rank import hidden_families
+    from experiments.xarch_transfer import per_seed_drifts
+    lines = []
+    groups = sorted({(r["task"], r["axis"], r["method"]) for r in rows})
+    for task, axis, method in groups:
+        if method != "hyperp":
+            continue
+        selected = [r for r in rows if (r["task"], r["axis"], r["method"]) == (task, axis, method)]
+        hidden = hidden_families(selected)
+        gap, rho = {}, {}
+        for record in selected:
+            measured = [m for m in record["measurements"] if m["parameter"] in hidden and m["step"] >= 100]
+            if measured:
+                key = (record["value"], record["seed"])
+                gap[key] = float(np.median([math.log2(min(m["fan_in"], m["fan_out"]) / m["r_eff"]) for m in measured]))
+                rho[key] = float(np.median([math.log2(m["rho"]) for m in measured]))
+        values = sorted({v for v, _ in gap})
+        seeds = sorted({s for _, s in gap})
+        gap_slopes = [float(np.polyfit(np.log2(values), [gap[(v, s)] for v in values], 1)[0])
+                      for s in seeds if all((v, s) in gap for v in values)]
+        rho_slopes = [float(np.polyfit(np.log2(values), [rho[(v, s)] for v in values], 1)[0])
+                      for s in seeds if all((v, s) in rho for v in values)]
+        hrows = [r for r in hyper_rows if r["task"] == task and r["axis"] == axis
+                 and r["method"] == "hyperp" and r["steps"] == 2000]
+        measured = float(np.mean(list(per_seed_drifts(hrows, axis).values())))
+        predicted = -.5 * float(np.mean(gap_slopes))
+        delta = abs(predicted - measured)
+        status = _status(delta <= .1) if axis == "width" else "READING"
+        lines.append(f"H2 {status} {task}/{axis} predicted={predicted:.3f} measured={measured:.3f} delta={delta:.3f} rho_slope={np.mean(rho_slopes):.3f} limit=0.1 cells={len(selected)} families={sorted(hidden)}")
+    return lines
+
+
+def _mhc(rows):
+    from experiments.mhc_grown_coherence import kappa_slopes
+    lines = []
+    for arm, steps in sorted({(r["arm"], r["steps"]) for r in rows}):
+        selected = [r for r in rows if r["arm"] == arm and r["steps"] == steps]
+        for statistic in ("dA", "dC", "dB", "stream", "logits"):
+            slopes = kappa_slopes(selected, statistic)
+            random = kappa_slopes(selected, statistic, "random_control")
+            mean, ci = _interval(slopes)
+            _, random_ci = _interval(random)
+            reading = "coherent" if mean >= .75 and ci[0] > .5 else "independent" if mean <= .25 and ci[1] < .5 else "partial"
+            valid = random_ci[0] >= -.15 and random_ci[1] <= .15
+            lines.append(f"M1 {'VALID' if valid else 'INVALID'} arm={arm} steps={steps} statistic={statistic} reading={reading} mean={mean:.3f} ci95=[{ci[0]:.3f},{ci[1]:.3f}] random_ci95=[{random_ci[0]:.3f},{random_ci[1]:.3f}] cells={len(selected)}")
+    return lines
+
+
+def evaluate_criteria(records: dict[str, list[dict]], missing: dict[str, list[str]]) -> list[str]:
+    evaluators = (("lora", ("L1", "L2", "L3"), _lora), ("hyperp", ("H1", "H3", "H4"), _hyper),
+                  ("frontier", ("F1", "F2"), _frontier), ("mhc", ("M1",), _mhc))
+    lines = []
+    for experiment, claims, evaluator in evaluators:
+        if not records.get(experiment):
+            lines.extend(f"{claim} INCOMPLETE missing all task ids" for claim in claims)
+            continue
+        absent_by_claim = {claim: _missing_for(experiment, claim, missing.get(experiment, [])) for claim in claims}
+        evaluated = [] if all(absent_by_claim.values()) else evaluator(records[experiment])
+        for claim in claims:
+            absent = absent_by_claim[claim]
+            if absent:
+                lines.append(f"{claim} INCOMPLETE missing {','.join(absent)}")
+            else:
+                lines.extend(line for line in evaluated if line.startswith(claim + " "))
+    # H2 consumes both experiment families and is never inferred from a report string.
+    rank_missing = _missing_for("rank", "H1", missing.get("rank", []))
+    hyper_missing = _missing_for("hyperp", "H1", missing.get("hyperp", []))
+    if not records.get("rank") or not records.get("hyperp") or rank_missing or hyper_missing:
+        detail = [*(f"rank/{x}" for x in rank_missing), *(f"hyperp/{x}" for x in hyper_missing)]
+        lines.append(f"H2 INCOMPLETE missing {','.join(detail) or 'rank/hyperp task ids'}")
+    else:
+        lines.extend(_rank(records["rank"], records["hyperp"]))
+    return lines
+
+
+def _missing_for(experiment, claim, identifiers):
+    selected_ids = []
+    for identifier in identifiers:
+        task = MATRIX[experiment][int(identifier)]
+        args = task.args
+        method = _arg(task, "--methods") if "--methods" in args else None
+        axis = _arg(task, "--axis") if "--axis" in args else None
+        task_name = _arg(task, "--task") if "--task" in args else None
+        steps = int(_arg(task, "--steps")) if "--steps" in args else None
+        relevant = (claim.startswith("L") or claim == "M1"
+                    or claim == "H1" and method == "hyperp" and steps == 2000
+                    or claim == "H3" and method == "hyperp_spectral"
+                    or claim == "H4" and method == "mup" and task_name == "vit" and axis == "width"
+                    or claim == "F1" and axis == "width"
+                    or claim == "F2" and axis == "depth")
+        if relevant:
+            selected_ids.append(identifier)
+    return selected_ids
 
 
 def _report_command(name: str, merged: Path) -> list[str]:
@@ -205,6 +391,9 @@ def collect(names: tuple[str, ...]) -> None:
         missing[name] = absent + failed
         records[name] = rows
         print(f"{name}: missing={','.join(absent) or '-'} failed={','.join(failed) or '-'}")
+        timings = [r["seconds"] for r in rows if isinstance(r.get("seconds"), (int, float))]
+        if timings:
+            print(f"{name}: measured mean seconds per run={np.mean(timings):.1f}")
         with (summary / f"{name}.txt").open("w", encoding="utf-8") as output:
             subprocess.run(_report_command(name, merged), stdout=output, stderr=subprocess.STDOUT, check=False)
     (summary / "criteria.txt").write_text("\n".join(evaluate_criteria(records, missing)) + "\n", encoding="utf-8")

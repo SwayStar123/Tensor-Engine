@@ -1,4 +1,5 @@
 import json
+import math
 import pytest
 
 from experiments import p06_jupiter as p06
@@ -14,6 +15,12 @@ def test_task_lists_are_deterministic_and_unique(tmp_path):
         assert a == b
         assert len(a) == len(set(a)) == len(p06.MATRIX[name])
         assert a[0].endswith(f"run {name} 0000")
+
+    for name in ("hyperp", "rank"):
+        for task in p06.MATRIX[name]:
+            axis = task.args[task.args.index("--axis") + 1]
+            assert ("--width" in task.args) == (axis == "depth")
+            assert ("--depth" in task.args) == (axis == "width")
 
 
 def test_run_uses_own_shard_and_done_is_an_idempotence_marker(tmp_path, monkeypatch):
@@ -38,33 +45,110 @@ def test_collect_merges_completed_shards_and_records_missing(tmp_path, monkeypat
     monkeypatch.setenv("RELEASE_ROOT", str(tmp_path))
     folder = tmp_path / "p06/lora"
     folder.mkdir(parents=True)
-    (folder / "0000.jsonl").write_text(json.dumps({"claim": "L1", "value": 0, "limit": 1}) + "\n")
+    record = _lora_rows()[0]
+    (folder / "0000.jsonl").write_text(json.dumps(record) + "\n")
     (folder / "0000.done").touch()
     monkeypatch.setattr(p06, "MATRIX", {**p06.MATRIX, "lora": p06.MATRIX["lora"][:2]})
     monkeypatch.setattr(p06.subprocess, "run", lambda *args, **kwargs: type("R", (), {"returncode": 0})())
     p06.collect(("lora",))
-    assert json.loads((tmp_path / "p06/summary/lora.jsonl").read_text()) == {
-        "claim": "L1", "value": 0, "limit": 1}
+    assert json.loads((tmp_path / "p06/summary/lora.jsonl").read_text()) == record
     assert "L1 INCOMPLETE missing 0001" in (tmp_path / "p06/summary/criteria.txt").read_text()
 
 
-@pytest.mark.parametrize("experiment,claims", [
-    ("lora", ("L1", "L2", "L3")),
-    ("hyperp", ("H1", "H3", "H4")),
-    ("rank", ("H2",)),
-    ("frontier", ("F1", "F2")),
-    ("mhc", ("M1",)),
-])
-def test_each_criteria_family_has_pass_and_fail(experiment, claims):
-    rows = [{"claim": claim, "value": 0.5 if i % 2 == 0 else 2.0, "limit": 1.0}
-            for i, claim in enumerate(claims)]
-    if len(rows) == 1:
-        rows.append({"claim": claims[0], "value": 2.0, "limit": 1.0})
-    output = p06.evaluate_criteria({experiment: rows}, {experiment: []})
-    relevant = [line for line in output if line.startswith(claims[0] + " ")]
-    assert relevant[0].split()[1] in {"PASS", "FAIL"}
-    mutated = [{**row, "value": 2.0 if row["value"] <= 1 else 0.5} for row in rows]
-    assert p06.evaluate_criteria({experiment: mutated}, {experiment: []}) != output
+def _lora_rows(growth=2):
+    rows = []
+    for width in (256, 512, 1024):
+        for seed in (0, 1):
+            for k, val in ((1, 2), (2, 1), (4, 2)):
+                rows.append({"width": width, "method": "hyperp", "spec": {"init_A": k}, "lr": .1,
+                             "seed": seed, "val_loss": val, "test_loss": val, "diag": {"A_growth": {"all": 1}}})
+            for method, val in (("mup", 1), ("sp", 1.5)):
+                rows.append({"width": width, "method": method, "spec": {}, "lr": .1, "seed": seed,
+                             "val_loss": val, "test_loss": val, "diag": {"A_growth": {"all": growth}}})
+    return rows
+
+
+def test_lora_criteria_use_real_losses_and_growth():
+    passed = p06._lora(_lora_rows())
+    assert any(line.startswith("L1 PASS") and "log2_k=1.000" in line for line in passed)
+    failed = p06._lora(_lora_rows(16))
+    assert any(line.startswith("L1 FAIL") and "log2_g=4.000" in line for line in failed)
+
+
+def _transfer_rows(method, slope):
+    rows = []
+    for size in (64, 128):
+        centre = -4 + slope * (0 if size == 64 else 1)
+        for seed in range(5):
+            for exponent in (-5, -4, -3, -2):
+                rows.append({"task": "vit", "axis": "width", "method": method, "steps": 2000,
+                             "width": size, "seed": seed, "lr": 2 ** exponent,
+                             "val_loss": 1 + (exponent - centre) ** 2, "test_loss": 1})
+    return rows
+
+
+def test_hyperp_criteria_use_per_seed_fits():
+    passed = p06._hyper(_transfer_rows("hyperp", -.2) + _transfer_rows("hyperp_spectral", 0)
+                        + _transfer_rows("mup", 0))
+    assert any(line.startswith("H1 PASS") and "mean=-0.274" in line for line in passed)
+    failed = p06._hyper(_transfer_rows("hyperp", .2))
+    assert any(line.startswith("H1 INCONCLUSIVE") and "mean=0.193" in line for line in failed)
+
+
+def _frontier_rows(engine_slope):
+    rows = []
+    for axis in ("width", "depth"):
+        for arm in ("engine", "published"):
+            slope = engine_slope if arm == "engine" else -1
+            for value in (1, 2):
+                centre = -4 + slope * math.log2(value)
+                for seed in range(5):
+                    for exponent in (-6, -5, -4, -3, -2):
+                        loss = 1 + .01 * (exponent - centre) ** 2
+                        rows.append({"axis": axis, "steps": 600, "arm": arm, "value": value,
+                                     "seed": seed, "log2_lr": exponent, "val": loss, "test": loss})
+    return rows
+
+
+def test_frontier_criteria_use_fits_and_regret():
+    assert any(line.startswith("F1 PASS") and "engine_drift=0.000" in line
+               for line in p06._frontier(_frontier_rows(0)))
+    assert any(line.startswith("F1 FAIL") and "engine_drift=1.000" in line
+               for line in p06._frontier(_frontier_rows(1)))
+
+
+def _rank_rows(gap_slope):
+    rows = []
+    for value in (64, 128):
+        for seed in range(5):
+            gap = gap_slope * math.log2(value / 64)
+            rows.append({"task": "vit", "axis": "width", "method": "hyperp", "value": value,
+                         "seed": seed, "measurements": [{"parameter": "w", "step": 100,
+                         "fan_in_grows": True, "fan_out_grows": True, "fan_in": value,
+                         "fan_out": value, "r_eff": value / 2 ** gap, "rho": 2.0}]})
+    return rows
+
+
+def test_rank_criterion_uses_measurement_window():
+    hyper = _transfer_rows("hyperp", -.2)
+    assert p06._rank(_rank_rows(.4), hyper)[0].startswith("H2 PASS")
+    assert p06._rank(_rank_rows(2), hyper)[0].startswith("H2 FAIL")
+
+
+def _mhc_rows(power, random_power=0):
+    rows = []
+    for depth in (1, 2):
+        for seed in range(5):
+            statistic = {name: {"kappa": depth ** power} for name in ("dA", "dC", "dB", "stream", "logits")}
+            control = {name: {"kappa": depth ** random_power} for name in statistic}
+            rows.append({"arm": "engine", "steps": 600, "depth": depth, "sublayers": depth,
+                         "seed": seed, "trained": statistic, "random_control": control})
+    return rows
+
+
+def test_mhc_criterion_uses_kappa_slopes_and_control():
+    assert p06._mhc(_mhc_rows(1))[0].startswith("M1 VALID")
+    assert p06._mhc(_mhc_rows(1, 1))[0].startswith("M1 INVALID")
 
 
 def test_environment_data_roots(monkeypatch, tmp_path):

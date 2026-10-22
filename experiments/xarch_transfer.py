@@ -55,6 +55,26 @@ def mean_val(records, log2_lr):
     return float(np.mean(vals)) if vals and all(np.isfinite(vals)) else float("inf")
 
 
+def per_seed_drifts(records, axis):
+    """Fitted optimum drift for seeds having a bracketed fit at every size."""
+    sizes = sorted({r[axis] for r in records})
+    seeds = sorted({r["seed"] for r in records})
+    out = {}
+    for seed in seeds:
+        fits = []
+        for size in sizes:
+            selected = [r for r in records if r[axis] == size and r["seed"] == seed]
+            per = {round(math.log2(r["lr"]), 3): r["val_loss"] for r in selected}
+            xs = sorted(per)
+            fit = fit_optimum(xs, [per[x] for x in xs])
+            if fit is None:
+                break
+            fits.append(fit)
+        if len(fits) == len(sizes) and len(sizes) >= 2:
+            out[seed] = float(np.polyfit(np.log2(sizes), fits, 1)[0])
+    return out
+
+
 def sweep(path, task, method, width, depth, steps, seeds, centre, spacing=1.0, max_extend=3):
     """Grid of ``spacing`` octaves around ``centre``, extended at an edge while the best mean val loss is there."""
     _validate_grid_coordinate("spacing", spacing, positive=True)
@@ -93,7 +113,7 @@ def report(path, axis):
         print(f"\n{method}: mean val loss over seeds (log2 lr columns); best on val; test at best (mean +- sd);"
               f" fitted optimum per seed (median [min, max])")
         print(f"{axis:>6} " + " ".join(f"{e:>7g}" for e in lrs) + "   best   test at best        fit")
-        best_lr, test_at, optima, seed_fits = {}, {}, {}, defaultdict(dict)
+        best_lr, test_at, optima = {}, {}, {}
         for v in sizes:
             recs = rows[(method, v)]
             means = [mean_val(recs, e) for e in lrs]
@@ -109,7 +129,6 @@ def report(path, axis):
                 f = fit_optimum(xs, [per[e] for e in xs])
                 if f is not None:
                     fits.append(f)
-                    seed_fits[s][v] = f
             optima[v] = float(np.median(fits)) if len(fits) == len(seeds) else None
             fit = (f"{np.median(fits):+.2f} [{min(fits):+.2f}, {max(fits):+.2f}]" if len(fits) == len(seeds)
                    else f"edge for {len(seeds) - len(fits)} seed(s)")
@@ -122,8 +141,8 @@ def report(path, axis):
             slope = np.polyfit(np.log2([v for v, _ in fitted]), [o for _, o in fitted], 1)[0]
             print(f"  drift of the fitted optimum: {slope:+.2f} octaves per doubling of {axis}"
                   f" (0 = perfect transfer; sp under muP theory: about -1 for hidden-dominated width)")
-            per_seed = {s: np.polyfit(np.log2(list(f)), list(f.values()), 1)[0]
-                        for s, f in sorted(seed_fits.items()) if len(f) == len(sizes)}
+            method_records = [r for v in sizes for r in rows[(method, v)]]
+            per_seed = per_seed_drifts(method_records, axis)
             if per_seed:
                 print(f"  per-seed drift (seeds fitted at every {axis}): "
                       + ", ".join(f"seed {s} {d:+.2f}" for s, d in per_seed.items()))

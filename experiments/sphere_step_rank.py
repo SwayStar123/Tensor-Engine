@@ -397,8 +397,8 @@ def main(argv=None):
         report(args.out)
         return
     values = [int(value) for value in args.values.split(",")]
-    if len(set(values)) < 2 or any(value <= 0 for value in values):
-        raise ValueError("values must contain at least two distinct positive integers")
+    if len(set(values)) != len(values) or any(value <= 0 for value in values):
+        raise ValueError("values must contain distinct positive integers")
     seeds = [int(seed) for seed in args.seeds.split(",")]
     log_steps = default_log_steps(args.steps) if args.log_steps is None else [int(x) for x in args.log_steps.split(",")]
     invalid = sorted(set(log_steps) - set(range(1, args.steps + 1)))

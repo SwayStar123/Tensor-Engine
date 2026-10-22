@@ -179,6 +179,18 @@ def require_finite_measurements(value, path="measurement"):
         raise RuntimeError(f"non-finite {path}: {value}")
 
 
+def kappa_slopes(rows, statistic, source="trained", field="kappa"):
+    """Per-seed log-log slopes used by both the report and release criteria."""
+    slopes = []
+    for seed in sorted({row["seed"] for row in rows}):
+        per = sorted((row["sublayers"], row[source][statistic][field])
+                     for row in rows if row["seed"] == seed)
+        if len(per) >= 2 and all(value > 0 for _, value in per):
+            slopes.append(float(np.polyfit(np.log2([x for x, _ in per]),
+                                           np.log2([y for _, y in per]), 1)[0]))
+    return slopes
+
+
 def report(rows, rules_by_model):
     for row in rows:
         _key(row)
@@ -206,19 +218,9 @@ def report(rows, rules_by_model):
                               f"[{np.mean([x['q025'] for x in null]):.3g}, "
                               f"{np.mean([x['q975'] for x in null]):.3g}], random {np.mean(random):.3g}")
 
-            def fitted(source, field):
-                slopes = []
-                for seed in sorted({row["seed"] for row in selected}):
-                    per = sorted((row["sublayers"], row[source][statistic][field])
-                                 for row in selected if row["seed"] == seed)
-                    if len(per) >= 2 and all(value > 0 for _, value in per):
-                        slopes.append(float(np.polyfit(np.log2([x for x, _ in per]),
-                                                       np.log2([y for _, y in per]), 1)[0]))
-                return slopes
-
-            slopes = fitted("trained", "kappa")
+            slopes = kappa_slopes(selected, statistic)
             slope_text = "n/a" if not slopes else f"{np.mean(slopes):+.3g} +- {np.std(slopes):.3g} ({slopes})"
-            random_slopes = fitted("random_control", "kappa")
+            random_slopes = kappa_slopes(selected, statistic, "random_control")
             random_slope = "n/a" if not random_slopes else f"{np.mean(random_slopes):+.3g} +- {np.std(random_slopes):.3g}"
             null_slopes = []
             for seed in sorted({row["seed"] for row in selected}):
