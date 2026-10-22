@@ -3,6 +3,12 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-22 — Unequal-length attention K/V constants fail executed calibration
+
+For rectangular causal attention at width 16, batch 32 and 12 seeds, predicted/measured first-step gain ratios for
+(Q, K) = (3, 5) were 0.70 (key) and 0.77 (value), and for (5, 3) were 0.38 and 0.69. The relative estimator standard
+errors were at most 0.11, so source-axis covariance and composed-kernel transport are not yet a calibrated derivation.
+
 ## 2026-10-16 — mHC Sinkhorn reads are unknown under the copy-deviation rules
 
 With the mixing contracting the streams' deviation, the mixing-logit gate and bias carry no depth exponent, so the

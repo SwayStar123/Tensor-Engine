@@ -583,10 +583,12 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     3. **Frontend reach.** The community-model corpus records trace outcomes.
        Keyword tuple inputs, canonical ID reshapes/views, encoded integer-input and block-pooled extent lineage through
        reshapes, recorded reduction-layout guards, and finite appended-attention position metadata are done
-       (P0.10.3; `docs/done.md`). Open: first-step constants of unequal-length cross-attention (the k/v projections'
-       gradients carry the source's use counts, but the statistics are tracked over the query positions; raises ValueError in `uses_of`), of appended key/value positions (position selection; raises), of
-       rectangular causal attention (keys beyond the queries; rejects) and of sliding-window (keymask) attention
-       (rejects), and a static key axis of unknown size against a position-varying query;
+       (P0.10.3; `docs/done.md`). Open: first-step constants for unequal-length, rectangular-causal, and sliding-window
+       attention have source-position covariance and composed loss/Jacobian transport, and appended key/value positions
+       return constants. Open: correct and calibrate the K/V projection constants for unequal-length rectangular causal
+       attention (the 2026-10-22 executed probe is inaccurate, especially for queries > keys), add wrong-count detectors,
+       and calibrate sliding-window attention; top-k selector covariance and a static key axis of unknown size against a
+       position-varying query;
        position sums and maxima, feature maxima (winner-dependent backward and TP rules are missing),
        growing-count scaling rules outside feature reductions,
        exact tied-leading max-pool TP expansions, position-mean, spatial-pool and spatial-transform covariance-aware
