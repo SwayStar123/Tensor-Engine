@@ -16,8 +16,7 @@ from .assumptions import Stated
 from .capture import Capture
 from .calculus import DecayRadius, Optimizer
 from .exponents import ONE, Envelope, Mono
-from .sde import (DECAY_SPECTRAL_MATCHING, CertificateStatus, CorrectorStatus, TrainingScale, Undetermined,
-                  schedule)
+from .sde import CertificateStatus, CorrectorStatus, TrainingScale, Undetermined, schedule
 from .solve import Derivation, ParamResult
 
 
@@ -61,6 +60,7 @@ class Rule:
     one_minus_beta1: Mono | Envelope | None = ONE
     one_minus_beta2: Mono | Envelope | None = ONE
     assumes: tuple[Stated, ...] = field(default=(), kw_only=True)
+    final_loss_qualifications: tuple[Stated, ...] = field(default=(), kw_only=True)
     corrector_status: CorrectorStatus | None = field(default=None, kw_only=True)
     offset_certificate_status: CertificateStatus | None = field(default=None, kw_only=True)
     biased_drift: str | None = field(default=None, kw_only=True)
@@ -132,12 +132,12 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
         plain = (optimizer.manifold_for(r.param, r.geometry) is None
                  and transform.executable and transform.entrywise)
         stated = d.param_stated.get(name, ())
-        scheduled = () if extra is None else tuple(
-            assumption for assumption in extra.assumes
-            if wd is not None or assumption != DECAY_SPECTRAL_MATCHING
-        )
+        scheduled = () if extra is None else extra.assumes
+        final_loss_qualifications = (() if extra is None or wd is None or isinstance(wd, Undetermined)
+                                     else extra.final_loss_qualifications)
         rules[name] = Rule(name, shape, alpha, init, lr, eps, wd, beta1, beta2,
                            assumes=tuple(dict.fromkeys(scheduled + stated)),
+                           final_loss_qualifications=final_loss_qualifications,
                            corrector_status=None if extra is None else extra.corrector_status,
                            offset_certificate_status=None if extra is None else extra.offset_certificate_status,
                            biased_drift=None if extra is None else extra.biased_drift,

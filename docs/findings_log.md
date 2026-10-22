@@ -3,6 +3,13 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-22 — Power-law decay optimum remains unverified
+
+Correction to the entry below: the displayed balance assumes, rather than derives, the reduced asymptotic risk and
+does not establish a global optimum or exclude stable-rate boundaries. Finite exact-recursion optimizations can
+corroborate regimes but cannot prove them. The three exposure regimes and the exclusion of a joint-optimal Power Lines
+exponent therefore remain external, conditional, and unverified; GPU arms D and N require a JUPITER Slurm bundle.
+
 ## 2026-10-22 — Power-law quadratic decay exposes the spectral-matching condition
 
 In the stated power-law quadratic approximation, joint learning-rate/decay optimization gives optimal exposure

@@ -31,8 +31,8 @@ ISO_HORIZON = Stated(
 DECAY_SPECTRAL_MATCHING = Stated(
     "spectral matching for final-loss-optimal decay",
     "Interpreting the constant decay horizon as final-loss optimal assumes alpha=beta, where alpha is the "
-    "initial-error spectral exponent and beta=min(beta0, 2) is the target/bias exponent. This condition is "
-    "verified only in the stated power-law quadratic model; trajectory matching does not require it.",
+    "initial-error spectral exponent and beta=min(beta0, 2) is the target/bias exponent. This condition is an "
+    "external, unverified claim in the stated power-law quadratic model; trajectory matching does not require it.",
 )
 FIXED_MEMORY_RESPONSE = Stated(
     "fixed-memory stationary response",
@@ -189,6 +189,7 @@ class ScheduleExponents:
     one_minus_beta1: Mono
     one_minus_beta2: Mono
     assumes: tuple[Stated, ...] = field(repr=False)
+    final_loss_qualifications: tuple[Stated, ...] = field(default=(), repr=False)
     response_source: str = "transform"
     corrector_status: CorrectorStatus = field(default=CorrectorStatus.NOT_CERTIFIED, repr=False)
     offset_certificate_status: CertificateStatus = field(default=CertificateStatus.UNCHECKED, repr=False)
@@ -257,7 +258,7 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale = Tr
         raise ValueError(f"second_moment_normalised: transform {transform} has no running second moment")
     steps = SDE_STEPS.exponent(tokens=D, batch=B)[0]
     a, b, dominance, moment_error = scale.moments(require_first=memory is not MemoryClass.FIXED)
-    assumptions = [ISO_HORIZON, DECAY_SPECTRAL_MATCHING, dominance,
+    assumptions = [ISO_HORIZON, dominance,
                    Stated("optimizer memory class", f"The transform declares {memory.value} memory.")]
     if scale.regime_change:
         assumptions.append(FORGETTING_CONDITION)
@@ -370,7 +371,10 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale = Tr
         decoupled = H
     return ScheduleExponents(steps=steps, lr=lr, eps=eps, weight_decay=decay,
                              weight_decay_decoupled=decoupled, one_minus_beta1=beta1, one_minus_beta2=beta2,
-                             assumes=tuple(assumptions), response_source=response_source,
+                             assumes=tuple(assumptions),
+                             final_loss_qualifications=(() if isinstance(decay, Undetermined)
+                                                        else (DECAY_SPECTRAL_MATCHING,)),
+                             response_source=response_source,
                              corrector_status=scale.corrector_status,
                              offset_certificate_status=offset_certificate_status, biased_drift=biased_drift,
                              augmented_state="integrated Ornstein-Uhlenbeck first moment"

@@ -4,6 +4,7 @@ Results the engine and its validation produced beyond reproducing published rule
 index of the dated entries. **The full entries are in [`findings_log.md`](findings_log.md)**, newest first and kept
 verbatim. When code, docs or todo items cite "findings <date> '<title>'", that title is listed in the index below.
 
+- [Power-law decay optimum remains unverified](findings_log.md#2026-10-22--power-law-decay-optimum-remains-unverified)
 - [Moment-candidate boundaries and transform-declared laws remain undetermined](findings_log.md#2026-10-15--moment-candidate-boundaries-and-transform-declared-laws-remain-undetermined)
 - [Power-law quadratic decay exposes the spectral-matching condition](findings_log.md#2026-10-22--power-law-quadratic-decay-exposes-the-spectral-matching-condition)
 - [Constant decay horizon is conditionally final-loss optimal only at spectral matching](findings_log.md#2026-10-15--constant-decay-horizon-is-conditionally-final-loss-optimal-only-at-spectral-matching)
@@ -320,10 +321,11 @@ before they are relied on.
   - **CompleteP attention:** imposing the paper's literal $1/N$ score factor with fixed head dimension makes the
     engine's query/key rows differ from its shared hidden-weight row. Adding ALiBi as a fixed-table offset does not
     change those exponents; its numerical slopes and the paper's constant dimensions remain unverified.
-  - **Duration-dependent decay:** the SDE coefficients fix a trajectory-matching decay horizon. In the verified
-    power-law quadratic approximation it is final-loss optimal only at spectral matching
-    $\alpha=\beta=\min(\beta_0,2)$; joint optimisation cannot yield Power Lines' polynomial horizon, although a
-    fixed-$\eta$ fit can. This is not an LLM result; arm-D / arm-N GPU validation remains open.
+  - **Duration-dependent decay:** the SDE coefficients fix a trajectory-matching decay horizon. An external,
+    unverified power-law quadratic argument says it is final-loss optimal only at spectral matching
+    $\alpha=\beta=\min(\beta_0,2)$ and that joint optimisation cannot yield Power Lines' polynomial horizon, although
+    a fixed-$\eta$ fit can. The global asymptotics still need proof; arm-D / arm-N validation needs a JUPITER Slurm
+    bundle.
   - **The rule model:** a Lean model of the rules is tied to `rules.py` by a differential test. That test covers 30 op
     kinds in about 159k queries. A coverage gate lists the 4 frontier kinds and 6 activations that are not modelled
     yet. The pretrained-weight drift from cloud

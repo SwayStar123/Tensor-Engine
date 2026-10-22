@@ -6,6 +6,7 @@ import torch
 from tensor_engine import (ADAM, LION, MUON, EngineOptimizer, Mono, NO_JOINT_DRIFT_DIFFUSION_SCALING, Sphere,
                            TrainingScale, derive_for, parameterize)
 from tensor_engine.calculus import Chain, Elementwise, Identity, MemoryClass, Orthogonal, TransformRuleData
+from tensor_engine.exponents import ONE
 from tensor_engine.model_zoo.models import mlp
 from tensor_engine.sde import (DECAY_SPECTRAL_MATCHING, FORGETTING_CONDITION, HYBRID_LIMIT, ISO_HORIZON, Undetermined,
                                momentum_filter_tau, schedule)
@@ -36,12 +37,18 @@ def test_every_decay_schedule_states_the_iso_horizon_choice(transform):
     assert result.weight_decay is not None
     assert ISO_HORIZON in result.assumes
     assert "trajectory-matching choice" in ISO_HORIZON.statement
-    assert DECAY_SPECTRAL_MATCHING in result.assumes
+    assert DECAY_SPECTRAL_MATCHING not in result.assumes
+    expected = () if isinstance(result.weight_decay, Undetermined) else (DECAY_SPECTRAL_MATCHING,)
+    assert result.final_loss_qualifications == expected
     assert "alpha=beta" in DECAY_SPECTRAL_MATCHING.statement
 
 
 def test_power_lines_claim_is_separate_from_computed_engine_exponents():
     engine = engine_iso_horizon_adamw(schedule(Elementwise(), ranged()))
+    assert engine == {
+        "timescale_tpp": ONE,
+        "weight_decay_at_fixed_n_b_eta": Mono.of(batch=1, tokens=-1),
+    }
     assert POWER_LINES_ADAMW["timescale_tpp"] != engine["timescale_tpp"]
     assert POWER_LINES_ADAMW["weight_decay_at_fixed_n_b_eta"] != engine["weight_decay_at_fixed_n_b_eta"]
 
