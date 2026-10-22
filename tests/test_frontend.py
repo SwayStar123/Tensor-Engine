@@ -2018,16 +2018,17 @@ class MeanPooled(nn.Module):
         return self.head(self.fc(x).mean(dim=1))
 
 
-def test_pooling_needs_a_fixed_number_of_pooled_positions():
-    """Average / max pooling and means over positions are the identity on exponents only for a fixed pooled
-    count; images (or sequences) whose size changes between builds are refused."""
+def test_spatial_pooling_rejects_growing_windows_and_position_reduce_records_inferred_count():
+    """Spatial pools require fixed windows; position reductions record their inferred power-law count."""
     with pytest.raises(FrontendError, match="pools over positions"):
         trace(CNN, lambda m: (torch.randn(2, 3, m.conv1.out_channels // 4, m.conv1.out_channels // 4),), (32, 64),
               {"x": "BCHW"})
     # A fixed position mean is represented and checked in GraphModel, including parameter gradients.
     trace(MeanPooled, lambda m: (torch.randn(2, 8, 3),), (32, 64), {"x": "BTF"})
-    with pytest.raises(FrontendError, match="differs between builds"):
-        trace(MeanPooled, lambda m: (torch.randn(2, m.fc.out_features, 3),), (32, 64), {"x": "BTF"})
+    traced = trace(MeanPooled, lambda m: (torch.randn(2, m.fc.out_features, 3),), (32, 64), {"x": "BTF"})
+    op = next(op for op in traced.graph.ops if op.kind == "position_reduce")
+    assert op.attrs["reduced_dims"] == (Mono.of(width=1),)
+    assert op.attrs["factor"] == Mono.of(width=-1)
 
 
 IMAGES = lambda m: (torch.randn(2, 3, 32, 32),)  # noqa: E731
@@ -4110,12 +4111,12 @@ def test_generated_embedding_position_inputs_execute(functional, expanded):
 
 
 @pytest.mark.slow
-def test_golden_vit_position_mean_executes_with_matching_values_and_gradients():
+def test_golden_vit_position_reduce_executes_with_matching_values_and_gradients():
     build = lambda width: ViT(width, n_layer=1)
     traced = trace(build, IMAGES, (64, 128), {"x": "BCHW"}, stacks={"blocks": "depth"})
     assert "pos_embed_ids" in traced.integer_inputs
     mean = next(op for op in traced.graph.ops if op.output.name == "mean")
-    assert mean.attrs["mean_axes"] == (1,)
+    assert mean.attrs["reduce_axes"] == (1,)
 
 
 @pytest.mark.parametrize("check", [False, True])
@@ -5494,7 +5495,7 @@ def test_handlers_materialize_metadata_only_layout_inserted_position_selection(l
 
     inputs = (torch.randn(*shape),)
     if layout == "BTF" and operation in {"mean", "select", "slice_flatten"}:
-        error = "mean: mean requires all position axes" if operation == "mean" \
+        error = "mean: position_reduce unverified reduction layout" if operation == "mean" \
             else "getitem: position selection requires a canonical token layout"
         with pytest.raises(FrontendError, match=error):
             trace(Model, lambda _: inputs, (4, 8), {"x": layout}, check=check)
@@ -5556,7 +5557,7 @@ def test_getitem_none_combined_selection_values_shapes_gradients(selector, featu
 
     inputs = (torch.randn(2, 3, 4),)
     if reduce and not isinstance(selector, int):
-        with pytest.raises(FrontendError, match="mean: mean requires all position axes"):
+        with pytest.raises(FrontendError, match="mean: position_reduce unverified reduction layout"):
             trace(Model, lambda _: inputs, (4, 8), {"x": "BTF"}, check=False)
         return
     traced = trace(Model, lambda _: inputs, (4, 8), {"x": "BTF"}, check=False)
@@ -5580,7 +5581,7 @@ def test_mean_multiple_position_axes_executes(keep):
 @pytest.mark.parametrize("keepdim", [False, True])
 @pytest.mark.parametrize("intervening", [False, True])
 @pytest.mark.parametrize("check", [False, True])
-def test_mean_chained_reduction_rejects_before_downstream_linear(keepdim, intervening, check):
+def test_mean_sequential_singleton_reduction_executes(keepdim, intervening, check):
     class Model(nn.Module):
         def __init__(self, width):
             super().__init__()
@@ -5595,8 +5596,8 @@ def test_mean_chained_reduction_rejects_before_downstream_linear(keepdim, interv
             return self.linear(y.mean(1))
 
     inputs = (torch.randn(2, 3, 4),)
-    with pytest.raises(FrontendError, match="mean_1:.*chained reduction"):
-        trace(Model, lambda _: inputs, (4, 8), {"x": "BTF"}, check=check)
+    traced = trace(Model, lambda _: inputs, (4, 8), {"x": "BTF"}, check=check)
+    _assert_traced_input_gradient(traced, Model(8), inputs)
 
 
 @pytest.mark.parametrize("operation", ["add", "mul", "lerp"])
@@ -5631,7 +5632,7 @@ def test_mean_equal_shape_broadcast_layout_values_and_both_gradients(operation, 
         torch.testing.assert_close(got, want)
 
 
-def test_position_mean_owns_reduction_and_statistical_rejection():
+def test_position_reduce_owns_reduction_and_statistical_rejection():
     from tensor_engine.primitives import of
 
     class Model(nn.Module):
@@ -5643,7 +5644,7 @@ def test_position_mean_owns_reduction_and_statistical_rejection():
 
     traced = trace(Model, lambda _: (torch.randn(2, 3, 4),), (4, 8), {"x": "BTF"}, check=False)
     op = next(op for op in traced.graph.ops if op.output.name == "mean")
-    assert op.kind == "position_mean"
+    assert op.kind == "position_reduce"
     primitive = of(op)
     assert primitive.value_preserving_inputs(op) == ()
     with pytest.raises(NotImplementedError, match="mean.*position covariance"):
@@ -5668,19 +5669,15 @@ def test_cat_multiple_position_axes_records_physical_axis(axis, check):
     assert concat.attrs["physical_axis"] == axis % x.ndim
 
 
-@pytest.mark.parametrize("physical", [False, True])
 @pytest.mark.parametrize("axis", [2, -1])
-def test_graph_position_mean_rejects_actual_growing_dimension(physical, axis):
+def test_graph_position_reduce_rejects_feature_dimension_even_when_it_grows(axis):
     from tensor_engine.graph import Graph
 
     graph = Graph()
     width = graph.dim("width", width=1)
     x = graph.input("x", width, encoding="dense")
-    if physical:
-        x = graph.reshape(x, x.dims, "spatial")
-        x.producer.attrs.update(physical_shape=("batch", 1, width), source_batch_axis=0)
-    with pytest.raises(ValueError, match="mean.*fixed pooled count.*width"):
-        graph.position_mean(x, "mean", axes=(axis,), keepdim=True)
+    with pytest.raises(ValueError, match="mean.*feature-axis reduction"):
+        graph.position_reduce(x, "mean", axes=(axis,), keepdim=True)
 
 
 @pytest.mark.parametrize("kind", ["adaptive_avg", "adaptive_max", "avg", "max"])
@@ -5698,26 +5695,26 @@ def test_graph_pool_rejects_actual_growing_spatial_dimension(kind):
         graph.spatial_pool(spatial, "pool", config)
 
 
-def test_graph_position_mean_rejects_unverified_reshape():
+def test_graph_position_reduce_rejects_unverified_reshape():
     from tensor_engine.graph import Graph
 
     graph = Graph()
     x = graph.input("x", graph.dim("fixed"), encoding="dense")
     x = graph.reshape(x, x.dims, "unknown")
     with pytest.raises(ValueError, match="mean.*unverified reduction layout"):
-        graph.position_mean(x, "mean")
+        graph.position_reduce(x, "mean")
 
 
-def test_graph_position_mean_empty_axes_rejects_unverified_batch_reduction():
+def test_graph_position_reduce_empty_axes_rejects_unverified_batch_reduction():
     from tensor_engine.graph import Graph
 
     graph = Graph()
     x = graph.input("x", graph.dim("width", width=1), encoding="dense")
     with pytest.raises(ValueError, match="mean.*unverified reduction dimension batch"):
-        graph.position_mean(x, "mean", axes=())
+        graph.position_reduce(x, "mean", axes=())
 
 
-def test_graph_position_mean_rejects_layout_lost_through_entrywise_op():
+def test_graph_position_reduce_rejects_layout_lost_through_entrywise_op():
     from tensor_engine.graph import Graph
 
     graph = Graph()
@@ -5727,7 +5724,7 @@ def test_graph_position_mean_rejects_layout_lost_through_entrywise_op():
     x.producer.attrs.update(physical_shape=("batch", width, 1), source_batch_axis=0)
     x = graph.add(x, x, "add")
     with pytest.raises(ValueError, match="mean.*unverified reduction layout"):
-        graph.position_mean(x, "mean")
+        graph.position_reduce(x, "mean")
 
 
 @pytest.mark.parametrize("check", [False, True])
@@ -5772,7 +5769,7 @@ def test_batch_position_transpose_values_shapes_input_gradients(check):
 @pytest.mark.parametrize("keepdim", [False, True])
 @pytest.mark.parametrize("axis", [2, -1])
 @pytest.mark.parametrize("physical", [False, True])
-def test_graph_position_mean_fixed_feature_rejects_before_downstream_execution(keepdim, axis, physical):
+def test_graph_position_reduce_fixed_feature_rejects_before_downstream_execution(keepdim, axis, physical):
     from tensor_engine import Graph
 
     graph = Graph()
@@ -5782,12 +5779,12 @@ def test_graph_position_mean_fixed_feature_rejects_before_downstream_execution(k
         x = graph.reshape(x, x.dims, "physical")
         x.producer.attrs["physical_shape"] = ("batch", 3, feature)
     with pytest.raises(ValueError, match="mean.*feature-axis reduction.*output dimensions"):
-        reduced = graph.position_mean(x, "mean", axes=(axis,), keepdim=keepdim)
+        reduced = graph.position_reduce(x, "mean", axes=(axis,), keepdim=keepdim)
         graph.linear(reduced, graph.dim("out"), "downstream")
 
 
 @pytest.mark.parametrize("keepdim", [False, True])
-def test_position_mean_equal_fixed_position_feature_sizes(keepdim):
+def test_position_reduce_equal_fixed_position_feature_sizes(keepdim):
     class Model(nn.Module):
         def __init__(self, width):
             super().__init__()
@@ -5850,7 +5847,7 @@ def test_permuted_feature_reduction_executes_values_and_gradients(operation, kee
     assert op.output.physical_layout == tuple(expected_layout)
 
 
-def test_noncanonical_position_mean_and_exact_dtype_execute():
+def test_noncanonical_position_reduce_and_exact_dtype_execute():
     class Model(nn.Module):
         def __init__(self, width):
             super().__init__()
@@ -5863,8 +5860,28 @@ def test_noncanonical_position_mean_and_exact_dtype_execute():
     inputs = (torch.randn(5, 2, 7, 3),)
     traced = trace(Model, lambda _: inputs, (4, 8), {"x": "TBTF"}, check=True)
     _assert_traced_input_gradient(traced, Model(8), inputs, width=8)
-    op = next(op for op in traced.graph.ops if op.kind == "position_mean")
-    assert op.attrs["mean_axes"] == (0, 2)
+    op = next(op for op in traced.graph.ops if op.kind == "position_reduce")
+    assert op.attrs["reduce_axes"] == (0, 2)
+
+
+@pytest.mark.parametrize("functional", [False, True])
+@pytest.mark.parametrize("keepdim", [False, True])
+def test_position_sum_executes_values_and_gradients(functional, keepdim):
+    class Model(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+
+        def forward(self, x):
+            if functional:
+                return torch.sum(x, dim=1, keepdim=keepdim)
+            return x.sum(1, keepdim=keepdim)
+
+    inputs = (torch.randn(2, 3, 4),)
+    traced = trace(Model, lambda _: inputs, (4, 8), {"x": "BTF"}, check=True)
+    _assert_traced_input_gradient(traced, Model(8), inputs)
+    op = next(op for op in traced.graph.ops if op.kind == "position_reduce")
+    assert op.attrs["operation"] == "sum"
+    assert op.attrs["factor"] == Mono()
 
 
 def test_reduction_missing_rules_reject_precisely():
@@ -5886,6 +5903,22 @@ def test_reduction_missing_rules_reject_precisely():
         trace(DtypeChange, lambda _: (torch.randn(2, 3, 4),), (4, 8), {"x": "BTF"})
     with pytest.raises(FrontendError, match="amax.*winner-dependent reduction and backward rule"):
         trace(Maximum, lambda _: (torch.randn(2, 3, 4),), (4, 8), {"x": "BFT"})
+
+
+def test_growing_maximum_rejects_non_power_law_scale():
+    class Maximum(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.width = width
+
+        def forward(self, x):
+            return x.amax(1)
+
+    def inputs(model):
+        return (torch.randn(2, model.width, 3),)
+
+    with pytest.raises(FrontendError, match=r"amax.*sqrt\(log n\).*power-law exponent IR"):
+        trace(Maximum, inputs, (4, 8), {"x": "BTF"})
 
 
 @pytest.mark.parametrize(("module", "function", "argument"), [

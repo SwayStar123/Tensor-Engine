@@ -2,7 +2,7 @@
 from .. import provenance, rules
 from .base import passes
 from .reshape import Reshape
-from .position_mean import fixed_reduction_dims, reduction_shape
+from .position_reduce import fixed_reduction_dims, reduction_shape
 
 
 def _pair(value):
