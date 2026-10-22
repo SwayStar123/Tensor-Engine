@@ -115,6 +115,27 @@ def test_certified_optima_are_the_engines(name):
             assert rule.at(weights) == x, (call.axis, v, rule)
 
 
+def test_adapter_override_certificates_pin_the_shipped_derivation():
+    """The generated data fixes both override paths to the rules returned by the engine."""
+    expected = {
+        "res": Mono.of(depth=-1),
+        "W_up_A": (Mono.of(width="-1/2"), Mono.of(width=-1)),
+        "W_up_B": (None, Mono.of(width="-1/2")),
+        "W_down_A": (Mono.of(width="-1/2"), Mono.of(width=-1)),
+        "W_down_B": (None, Mono.of(width="-1/2")),
+    }
+    for name in ("AdapterPinnedAdam", "AdapterPinnedStructuredAdam"):
+        _, derivation, calls, certs = CERTS[name]
+        actual = {parameter: (derivation.params[parameter].sigma, derivation.params[parameter].mu)
+                  for parameter in expected if parameter != "res"}
+        assert derivation.factors["res"] == expected["res"]
+        assert actual == {parameter: rule for parameter, rule in expected.items() if parameter != "res"}
+        assert all(sc.certified_values(call, cert) == {variable: call.solution[variable]
+                                                      for variable in sc.certified_values(call, cert)}
+                   for call, cert in zip(calls, certs))
+    assert dict(CERTS["AdapterPinnedStructuredAdam"][1].assumptions.structures)["W_up_A"] == "flat"
+
+
 def test_envelope_rules_reproduce_the_certified_solves():
     """MlpPositionsAdam is the coupled case (Adam's coherence law min(n^-1/2, sqrt(P)/n) for mu[W_h], mu[W_out]):
     its exact regional envelopes match every retained axis solve (also checked by Lean's `envelopes_check`)."""
