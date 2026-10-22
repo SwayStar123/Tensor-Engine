@@ -3,6 +3,12 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-22 — Confinement aggregation requires an independence assumption
+
+Correction to “Confinement aggregation must allow correlated matrices” below: its arbitrary-covariance bound prevents
+the shipped anytime detector from firing. The detector retains inverse-variance aggregation under an explicit
+zero-cross-matrix-covariance null assumption; shared-minibatch gradients can violate it.
+
 ## 2026-10-22 — Same-estimator calibration leaves the Muon router contrast unresolved
 
 The calibration uses 512 independent ensembles per measurement: one shuffled numerator divided by an
@@ -30,6 +36,11 @@ Key masking preserves the visible scores' law, bounded-logit Sinkhorn has a lead
 inherits the averaged value law under its stated score law. Thus a diffuse value stream remains diffuse, consistent
 with KDA's measured rank-capped fresh-capture slope -0.89 (descriptive, not a proof). Routing, learned pooling and
 products preserve a law only under the explicit joint-independence premise; without it they remain unknown.
+
+## 2026-10-22 — Confinement aggregation must allow correlated matrices
+
+Shared gradients can correlate matrices' confinement ratios. The detector now bounds arbitrary cross-matrix
+covariance instead of shrinking its reported null spread as if the ratios were independent.
 
 ## 2026-10-16 — mHC Sinkhorn reads are unknown under the copy-deviation rules
 
