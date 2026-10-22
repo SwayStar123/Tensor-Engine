@@ -300,7 +300,7 @@ def envelopeOk (cs : List Certificate) (e : EnvelopeRule) : Bool :=
     | some c => c.order.contains s.2.1 && envValue e s.2.2 == c.at s.2.1
     | none => false
 
-/-! ### Uniqueness (`claims.solver_certificates`: order independence up to gauge, face uniqueness)
+/-! ### Uniqueness (`claims.solver_certificates`: fixed-pivot bounds, gauges, choices, face uniqueness)
 
 The engine's priority order picks `x*` among the points of one solve (`lp`), a feasible set `S` that is the rows and
 the desiderata (`disjunctions`: at least one alternative of each holds; the single-alternative desiderata are rows).
@@ -311,8 +311,8 @@ every other objective is at its maximum (`bounds` with `extra = pivots`), and ea
 pivots before it. A pivot is *moved by a symmetry* (`gauge`: a direction that lowers it, keeps every row, every row of
 two or more variables exactly, and the desiderata), or is *determined both ways* by the earlier pivots (a lower bound),
 or is a *trade-off* (`tradeoffs`: lowering it lets a later objective rise, a point of `S` shows it): the order decides
-those. No trade-off: order independent up to the gauge. `face`: bounds on linear forms over the lexicographic optimal
-face (the pins and every objective fixed at `x*`), two per reported quantity (its form and the negation): min = max
+those. No all-orders conclusion follows from the absence of a reported trade-off. `face`: bounds on linear forms over
+the lexicographic optimal face (the pins and every objective fixed at `x*`), two per reported quantity (its form and the negation): min = max
 there. Soundness: `uniqueness_certificate_identity_holds` (Proofs/Solver.lean). -/
 
 /-- An upper bound on a linear form, certified by dual multipliers (row index, `y_r ≥ 0`). -/
@@ -515,7 +515,7 @@ def Uniqueness.Sound (u : Uniqueness) : Prop :=
   -- each face bound holds over the lexicographic optimal face
   (∀ b ∈ u.face, ∀ x : Nat → ℝ, Feasible u.lp.rows x → (∀ j ∈ u.lp.pins ++ u.lp.order, x j = xs j) →
       evalR b.form x ≤ evalR b.form xs) ∧
-  -- gauge-fixed order independence: with the pivots fixed at x*, every priority order over the other objectives has x*
+  -- fixed-pivot corollary: every priority order over the other objectives has x*
   -- as its lexicographic maximum over S, and every lexicographic maximum agreeing with x* there has x*'s values
   (∀ order : List Nat, (∀ t ∈ order, t ∈ u.lp.order ∧ t ∉ u.pivots) →
       LexMaxS u (u.lp.pins ++ u.pivots) order xs ∧
