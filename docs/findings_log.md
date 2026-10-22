@@ -16,6 +16,24 @@ k + 1. After that alignment, the engine predicts the residual gate `S_res` at n^
 exactly zero at gradient step 0, then predicts n^0 on onset step 2 while TP reports n^-1 at gradient step 1. The
 reported fixed-point centered copy deviations agree. The transient disagreement is unresolved; optimizer state beyond
 the first Adam step and the copy-flow/onset unification remain open.
+## 2026-10-22 — Smooth-map series use exact jets within an explicit budget
+
+Circular interpolation aliased omitted nonpolynomial coefficients into the retained window, so it and its
+fallback were removed. Smooth maps now use exact Taylor jets through degree 12 at a cost exponential in the degree;
+denser maps reject with the operation, degree, gap, window, budget degree and number of corrections.
+
+## 2026-10-22 — A depth supremum is not a uniform lower coefficient
+
+For conditionally orthogonal gradient branches of unequal depth order, the uniform lower mean-square coefficient keeps
+only the dominant branch. The depth-one lift of a decaying branch is an upper bound, not an exact lower coefficient.
+## 2026-10-22 — Norm epsilon is exact; frontier fill remains diagnostic
+
+For fixed-output norms, every epsilon radial term is retained at the order given by its series exponents, independent
+of practical reach; the crossover of the leading radial and ordinary monomials is computed per slice and its minimum reported as a diagnostic.
+No theory-derived bound connects `Trace.fill` to exponent or comparison error, so frontier reports emit one fill row
+with the complete run configuration but make no validity verdict from it. The P=64 K3/Adam attempt exceeded 40 CPU
+minutes; P=32 completed with fill 1.0, but neither run established a result and no frontier result was preserved.
+
 ## 2026-10-22 — Smooth-map VJPs explicitly reject windows requiring degree above eight
 
 The general pullback still enumerates Taylor combinations and is therefore supported only through degree eight. It
@@ -78,6 +96,13 @@ had contrasts +0.508 and +0.555 against control-null intervals [-0.279, +0.279] 
 endpoints' 95% Monte Carlo brackets were [+0.257, +0.330] and [+0.251, +0.299], so the detector fires. This
 run: Adam is consistent with the null, while Muon and therefore
 the general aligned-premise question remain open at this calibration resolution.
+
+## 2026-10-22 — Per-block UnitRMS reads the transform domain's fans
+
+For a full-rank orthogonal block with `r` rows and `c` columns, RMS is `1 / sqrt(max(r, c))`, so UnitRMS multiplies
+each block by `gamma sqrt(max(r, c))`. K3 states per-head orthogonalisation but not which fans its RMS multiplier uses;
+the engine's transform-domain rule uses each head block. Its released 96 by 128 by 7168 projection shape makes
+the alternative full-matrix coefficient larger by `sqrt(12288 / 7168) = sqrt(12 / 7)`, about 1.31.
 
 ## 2026-10-22 — Delta-rule capture law requires joint score/value independence
 
