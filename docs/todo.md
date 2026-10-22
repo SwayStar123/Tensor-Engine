@@ -113,7 +113,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      checked against every parameter and non-stream tensor row);
      the representative-stream mismatch remains under P0.5.24. A Lean claim would
      need the step dataflow over the engine's rules, or the two-step LoRA limit tied to it;
-   - TailUI for non-rank-stable programs; the initial-weight law in network form.
+   - TailUI for non-rank-stable programs; the initial-weight law in network form: the full iid-Gaussian SGD corollary is proved for every finite step. Adam, Muon, relu SGD, and Adam+relu momentum still need their optimizer-specific run-state identities and corollaries.
    (ε = 0 and α ∈ [½, 1) depth-uniformity for pre-norm: done under stated conditions, remainders under P0.7.4.
    Dimension classes and per-head blocks: done by cloud wave 2 (T10), remainders under P0.7.2.)
 5. **TP limit calculator follow-ups** (the calculator is done: `tensor_engine/tp/`, `provenance.py`). Open:
