@@ -33,7 +33,7 @@ from .assumptions import Assumptions, Choice, Coherence, GradientScale, Propagat
 from . import claims
 from .claims import (ALIGNED_UPDATE_ACTION, EQUICORRELATED_SUM, FLAT_UPDATE_ACTION, INDEPENDENT_UPDATE_ACTION,
                      LINEAR_INIT_FORWARD, MUL_DELTA, SIGN_UPDATE_COHERENCE, SUM_OF_MEAN_PLUS_NOISE,
-                     PROPAGATION_SPLIT)
+                     PROPAGATION_SPLIT, FORCED_RESPONSE_NORM)
 from .exponents import ONE, Affine, Envelope, Mono, frac, mono_max
 from .errors import DerivationError
 from .graph import Op
@@ -168,7 +168,11 @@ def depth_coherence(channel: Channel, tied: bool = False) -> Coherence:
     propagated from the stream ("prop") passes each block's independent mean-zero init Jacobian (independent) unless the
     blocks share their weights (``tied``); the copies' deviations the updates cause ("deviation") add as the updates
     do; a noise drawn per block is independent."""
-    if channel in (Channel.SHARED, Channel.LOCAL, Channel.PROP_GROWN, Channel.DEVIATION) or (
+    if channel == Channel.PROP_GROWN:
+        if "prop_grown_depth_uniform" not in FORCED_RESPONSE_NORM.facts:
+            raise DerivationError("prop_grown depth coherence requires claim forced_response_norm")
+        return Coherence.ALIGNED
+    if channel in (Channel.SHARED, Channel.LOCAL, Channel.DEVIATION) or (
             tied and channel == Channel.PROP):
         return Coherence.ALIGNED
     return Coherence.INDEPENDENT

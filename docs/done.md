@@ -1,4 +1,7 @@
 # Done
+- **P0.7.4 forced-response certificate (2026-10-22).** The exact and near-identity recurrence theorems are registered
+  as `forced_response_norm`; the engine requires that certificate for its coherent grown-map depth reading.
+
 - **P0.7.4 propagation split, partial (2026-10-15).** Zero-init residual branches derive at alpha = 1/2;
   parameter-on-change terms route by the executed init map (decorrelating init actions separate from grown actions), and
   each reading states its own assumption. The differential protocol and positivity inventory cover both channels;

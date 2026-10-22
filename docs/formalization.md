@@ -7,6 +7,8 @@ says what the proofs are for.
 
 Goal: what the engine implements is what is formally verified. Mechanism (CLAUDE.md, "Reference
 material"):
+- [x] The forced-response norm and its near-identity uniform bound certify the coherent `PROP_GROWN` depth reading
+  (`forced_response_norm`, `rules.depth_coherence`); whole-block near identity applies only at alpha = 1.
 - `tensor_engine/claims/` is the single source, one module per area (sums, linear, norm, attention,
   elementwise, updates, calculus, schedules, solver, composition, steps, gaussian, limits, programs, stability,
   nonsmooth, adam_limit, muon_limit, rates, rulecheck, positivity, act_lower, pairing, coefficients, dropout; round 4:

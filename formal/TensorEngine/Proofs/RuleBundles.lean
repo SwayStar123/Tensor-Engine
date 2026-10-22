@@ -4,6 +4,7 @@ import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Generated.RuleBundles
 import TensorEngine.Proofs.Common
+import TensorEngine.Proofs.HDepth.ForcedResponse
 import TensorEngine.Proofs.RuleBundles.Attained
 import TensorEngine.Proofs.RuleBundles.Orth
 import TensorEngine.Proofs.RuleBundles.Spread
@@ -49,6 +50,10 @@ theorem residual_depth_sums_identity_holds : residual_depth_sums_identity := by
   refine ⟨Rules.Bundles.ms_sum_integral y hy, fun ω => Rules.Bundles.ms_sum_le (fun m i => y m i ω),
     fun x => Rules.Bundles.ms_sum_attained x, fun horth => Rules.Bundles.ms_sum_orth y hy horth,
     fun c hc => Rules.Bundles.ms_sum_corr y hy c hc⟩
+
+theorem forced_response_norm_identity_holds : forced_response_norm_identity :=
+  ⟨fun A hL hm => HDepth.forced_response_exact A hL hm,
+    fun A hK hL hA d u hu hm => HDepth.forced_response_near_identity A hK hL hA d u hu hm⟩
 
 theorem residual_branch_orthogonal_identity_holds : residual_branch_orthogonal_identity := by
   intro Ω _ _ n m a w W ha hw hW hind hmean kf

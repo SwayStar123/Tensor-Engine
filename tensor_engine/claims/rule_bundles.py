@@ -18,7 +18,8 @@ from .core import Claim, PROBABILITY, claim_exports
 AREA = "RuleBundles"
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.MeasureTheory.Measure.MeasureSpaceDef",
-                                 "Mathlib.Probability.Independence.Basic", "TensorEngine.Proofs.RuleBundles.Real")
+                                 "Mathlib.Probability.Independence.Basic", "TensorEngine.Proofs.RuleBundles.Real",
+                                 "TensorEngine.Proofs.HDepth.ForcedResponse")
 
 # further Lean theorems whose axioms the tests check: the three depth-sum providers of `ResidualReal.hDsum` and their
 # scales, the expected coherent bound, the rule-level corollaries restated with the derived bundles, and the
@@ -267,6 +268,31 @@ RESIDUAL_DEPTH_SUMS = Claim(
 """,
 )
 
+FORCED_RESPONSE_NORM = Claim(
+    name="forced_response_norm",
+    used_by="rules.depth_coherence (certificate for the coherent PROP_GROWN reading)",
+    statement=("The least forced-response constant for a finite-dimensional linear recurrence is the square root "
+               "of its response Gram norm, with a nonzero attaining forcing; if every map is I + C_l/L and "
+               "||C_l|| <= K, the response is at most sqrt(2) exp(K), uniformly through depth L."),
+    terms=(),
+    lean_identity="""
+(∀ {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E] [FiniteDimensional ℝ E] [Nontrivial E]
+    (A : ℕ → E →L[ℝ] E) {L : ℕ}, 1 ≤ L → ∀ {m : ℕ}, m ≤ L →
+    (∀ d u : ℕ → E, (∀ l < L, u (l + 1) = A l (u l) + d l) →
+      ‖u m‖ ^ 2 ≤ ‖HDepth.gram A L m‖ * HDepth.forcingSq L (u 0) d) ∧
+    ∃ d u : ℕ → E, (∀ l < L, u (l + 1) = A l (u l) + d l) ∧
+      0 < HDepth.forcingSq L (u 0) d ∧
+      ‖u m‖ ^ 2 = ‖HDepth.gram A L m‖ * HDepth.forcingSq L (u 0) d) ∧
+  ∀ {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E]
+    (A : ℕ → E →L[ℝ] E) {K : ℝ}, 0 ≤ K → ∀ {L : ℕ}, 1 ≤ L →
+    (∀ l < L, ∃ C : E →L[ℝ] E, ‖C‖ ≤ K ∧ A l = 1 + (1 / (L : ℝ)) • C) →
+    ∀ d u : ℕ → E, (∀ l < L, u (l + 1) = A l (u l) + d l) →
+    ∀ {m : ℕ}, m ≤ L →
+      ‖u m‖ ≤ Real.sqrt 2 * Real.exp K * Real.sqrt (HDepth.forcingSq L (u 0) d)
+""",
+    facts=frozenset({"prop_grown_depth_uniform"}),
+)
+
 RESIDUAL_BRANCH_ORTHOGONAL = Claim(
     name="residual_branch_orthogonal",
     used_by=("`ResidualClaims` (its orthogonality hypotheses: branch vs start, branch vs earlier branch, propagated "
@@ -370,7 +396,8 @@ RESIDUAL_CLAIMS_REAL = Claim(
 
 CLAIMS: tuple[Claim, ...] = (ATTEND_COHERENT_BOUND, ATTEND_RANDOM_WEIGHTS, ATTEND_LINEAR_VALUES,
                              ATTEND_SPREAD_PRODUCT, ATTEND_CLAIMS_REAL,
-                             RESIDUAL_DEPTH_SUMS, RESIDUAL_BRANCH_ORTHOGONAL, RESIDUAL_STACK_FORWARD_REAL,
+                             RESIDUAL_DEPTH_SUMS, FORCED_RESPONSE_NORM, RESIDUAL_BRANCH_ORTHOGONAL,
+                             RESIDUAL_STACK_FORWARD_REAL,
                              RESIDUAL_CLAIMS_REAL)
 
 # the claims, exported by name from `tensor_engine.claims`

@@ -175,7 +175,7 @@ GROWN_MAP_ATTAINMENT = Stated(
 
 GROWN_MAP_COHERENT_READING = Stated(
     "grown-map coherent reading",
-    "Grown-map propagation (PROP_GROWN) is summed coherently over depth (Cauchy-Schwarz worst case, no assumption). "
+    "Grown-map propagation (PROP_GROWN) is summed coherently over depth; proved certificate: forced_response_norm. "
     "If it were incoherent across layers (stated, unproved), rules for writers acting on it could be looser "
     "(e.g. L^-1/2 instead of L^-1).",
 )
