@@ -1,4 +1,7 @@
 # Done
+- **P0.6 JUPITER bundle (2026-10-22).** Deterministic sharded task lists, resumable runs, collection, reports and
+  pre-registered criteria are packaged in `experiments/p06_jupiter.py`; no cluster results yet.
+
 - **P0.6 validation scripts (2026-10-22).** `experiments/sphere_step_rank.py` (HyperP step stable rank, layer / logit
   change, matched nulls, a spectral-normalisation counterfactual arm) and `experiments/mhc_grown_coherence.py`
   (cross-layer coherence of trained mHC gate changes, with sign, random-direction and aligned controls); not yet run.

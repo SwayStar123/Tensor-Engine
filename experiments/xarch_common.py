@@ -63,11 +63,19 @@ from experiments.xarch_adamg import AdamG
 from tensor_engine.model_zoo.torch_models import GPT
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "references" / "prodigy"))
-from prodigyopt import Prodigy  # noqa: E402  (the reference implementation)
+
+def data_root() -> Path:
+    return Path(os.environ.get("TE_DATA", ROOT / "data")).expanduser()
+
+def hf_hub_root() -> Path:
+    home = Path(os.environ.get("HF_HOME", Path.home() / ".cache" / "huggingface")).expanduser()
+    return home / "hub"
+
+def bases_root() -> Path:
+    return Path(os.environ.get("TE_BASES", ROOT / "results" / "xarch_bases")).expanduser()
 
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
-BASES = ROOT / "results" / "xarch_bases"      # pretrained GPT bases for the LoRA task
+BASES = bases_root()      # pretrained GPT bases for the LoRA task
 PRETRAINING = "mup"                           # the preset the bases are pretrained with (`xarch_pretrain`)
 TUNED = ("sp", "mup", "hyperp", "hyperp_spectral")
 LR_FREE = ("anytime", "dog", "dog-cos", "prodigy", "prodigy-cos", "eprodigy-cos", "adamg-cos", "adamg")
@@ -86,7 +94,8 @@ if DEVICE == "cuda":
 class Images:
     """CIFAR-10 on the device, uint8. Splits: train (45000), val (5000, from the training set), test."""
 
-    def __init__(self, root=ROOT / "data", limit: int | None = None):
+    def __init__(self, root=None, limit: int | None = None):
+        root = data_root() if root is None else root
         folder = Path(root) / "cifar-10-batches-py"
         load = lambda f: pickle.load(open(folder / f, "rb"), encoding="bytes")  # noqa: E731
         parts = [load(f"data_batch_{i}") for i in range(1, 6)]
@@ -155,8 +164,7 @@ class Text:
 
 def stories() -> Text:
     """TinyStories (the GPT4 valid file, as every GPT experiment here): 90 / 5 / 5 contiguous split."""
-    path = glob.glob(os.path.expanduser(
-        "~/.cache/huggingface/hub/datasets--roneneldan--TinyStories/snapshots/*/TinyStoriesV2-GPT4-valid.txt"))[0]
+    path = glob.glob(str(hf_hub_root() / "datasets--roneneldan--TinyStories/snapshots/*/TinyStoriesV2-GPT4-valid.txt"))[0]
     raw = np.frombuffer(open(path, "rb").read(), dtype=np.uint8)
     a, b = int(len(raw) * 0.9), int(len(raw) * 0.95)
     return Text({"train": raw[:a], "val": raw[a:b], "test": raw[b:]})
@@ -294,7 +302,7 @@ class Arm:
         out = {}
         if isinstance(o, EngineOptimizer) and o.lr_free:
             out.update(angle=o.angle, t0=getattr(o, "t0", None), eta0=getattr(o, "eta0", None))
-        if isinstance(o, (Prodigy,)):
+        if o.__class__.__module__.split(".")[0] == "prodigyopt":
             out["d"] = o.param_groups[0]["d"]
         if isinstance(o, ScaledProdigy):
             out["d"] = o.d
@@ -363,6 +371,13 @@ def make_arm(task: Task, method: str, width: int, depth: int, seed: int, lr: flo
         opt = ScaledProdigy(groups, lr=1.0)
         return Arm(model, opt, scaled_schedule(opt, lambda t, s: cosine(t, s, warmup=0)))
     if method in ("prodigy", "prodigy-cos"):
+        reference = ROOT / "references" / "prodigy"
+        if str(reference) not in sys.path:
+            sys.path.insert(0, str(reference))
+        try:
+            from prodigyopt import Prodigy
+        except ImportError as error:
+            raise ImportError(f"{method} requires references/prodigy (prodigyopt)") from error
         opt = Prodigy(params, lr=1.0, weight_decay=wd)
         factor = (lambda t, s: cosine(t, s, warmup=0)) if method == "prodigy-cos" else (lambda t, s: 1.0)
         return Arm(model, opt, scaled_schedule(opt, factor))

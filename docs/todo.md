@@ -190,6 +190,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        functions, or truncation with a proved bound on the dropped energy; then the horizon experiment on the sweep's data
        (TinyStories) instead of a bigram chain.
 6. **Cross-architecture validation** (first pass done, `docs/done.md`; the project's end goal). Open:
+   JUPITER runs are packaged by `experiments/p06_jupiter.py`; results remain unverified.
    - LoRA: anytime trails tuned SP by ~0.21; not the frozen base, and not A's init (2026-10-03, T5). Cause found at
      width 256 (2026-10-06): A's sphere radius, a gauge for B's lr (radius x8 recovers μP; lr-free B x8 + level x2:
      +0.031). Open: the width dependence (1024 untuned) and a derivation of the constant (P2.17a);

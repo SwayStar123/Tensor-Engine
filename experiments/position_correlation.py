@@ -22,8 +22,6 @@ trained on that corpus, measured at init and after training.
 """
 from __future__ import annotations
 
-import glob
-import os
 import re
 from collections import Counter
 
@@ -34,9 +32,10 @@ from tensor_engine import ADAM, derive, parameterize
 from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
 from tensor_engine.model_zoo.models import deep_transformer
 from experiments.depth_alignment import BASE, BASE_DEPTH
+from experiments.xarch_common import hf_hub_root
 
-DATA = glob.glob(os.path.expanduser(
-    "~/.cache/huggingface/hub/datasets--roneneldan--TinyStories/snapshots/*/TinyStoriesV2-GPT4-valid.txt"))[0]
+DATA = next((hf_hub_root() / "datasets--roneneldan--TinyStories" / "snapshots").glob(
+    "*/TinyStoriesV2-GPT4-valid.txt"))
 TS = [16, 32, 64, 128, 256]
 CHECKPOINTS = (0, 300, 1500)
 

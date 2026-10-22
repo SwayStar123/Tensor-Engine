@@ -171,7 +171,7 @@ def main():
     ap.add_argument("--experts", type=int, default=None,
                     help="experts when not the swept axis (default: the replica's)")
     ap.add_argument("--lrs", default="-10,-9,-8,-7,-6,-5,-4")
-    ap.add_argument("--seeds", type=int, default=3)
+    ap.add_argument("--seeds", default="0,1,2", help="comma list of seed values")
     ap.add_argument("--steps", type=int, default=400)
     ap.add_argument("--batch", type=int, default=16)
     ap.add_argument("--out", required=True)
@@ -198,7 +198,7 @@ def main():
             print(f"{args.model} engine, sizes {sizes}, swept {args.axis}", flush=True)
             describe(traced, rules, rep, sizes, args.axis)
         for e in [float(v) for v in args.lrs.split(",")]:
-            for seed in range(args.seeds):
+            for seed in [int(seed) for seed in args.seeds.split(",")]:
                 rec = {"model": args.model, "arm": args.arm, "axis": args.axis, "value": value, **sizes,
                        "log2_lr": e, "seed": seed, "steps": args.steps, "batch": args.batch}
                 if cell_key(rec) in done:

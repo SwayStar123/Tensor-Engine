@@ -73,7 +73,7 @@ def group_mults():
     return out
 
 
-RADII = (1, 4, 8, 16, 32)
+RADII = (1, 4, 8, 16, 32, 64)
 
 
 def radius_grid():
