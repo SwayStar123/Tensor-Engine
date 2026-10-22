@@ -1,4 +1,8 @@
 # Done
+- **P0.3 position pairing, partial (2026-10-22).** Proved the deterministic dense/nnz block bounds, fixed-row Gaussian
+  l1 mean, positive-part-square Jensen step, fixed-delta damped and zero-damping bounds with a product-Gaussian witness,
+  and the pointwise 1/4 gain lemma. Random-delta/product-law and Paley–Zygmund bounds remain open; none is wired into
+  certificates.
 - **P0.10.8 capture laws and routed expert probes (2026-10-22).** Capture propagation now follows Sinkhorn and
   key-mask execution and conditionally follows delta-rule reads, routing, learned pooling and products under one
   explicit joint-independence law. Muon capture probes measure each expert only on its executed routed tokens.

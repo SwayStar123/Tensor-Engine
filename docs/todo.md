@@ -77,10 +77,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        explicit nondegenerate residual hypothesis; then cover changing inputs, multiple queries and coupled training.
        Calibrate checkpoint `f_hat` against its null on three seeds;
 
-     - attention backward at init: the gradient of the values (p_k·do), of the scores and through the softmax with Θ(1)
-       scores, plus the sum over K attended positions (replace "first-step pairing for a rank-one G" by a bound for
-       G = Σ_k δ_k x_kᵀ). Unlocks the 7. Needs the P_eff coherence assumption stated and ideally derived (P0.7.3);
-       external, unverified Gaussian-regime coefficients via σ_K, τ_K in `adam_feature_learning.md` (2026-10-16 section);
+     - Random-delta/product-law reduction and its small-ball expectation bound (parked after round 7: the Fubini proof
+       needs additional assumptions).
+     - Paley–Zygmund probability/moment bound, including θ = 0, and a witness.
      - certify the silu / gelu readouts for ALL base lr (the Taylor derivation stops at η ≤ 1/4). SGD target: prove
        B(c) = E[F'(s)F'(s − cF'(s)u)] ≥ 1/16 for all c > 0 on the full product measure (pairing s with −s; pointwise
        reflection / half-line / 5/4 facts and the zero-variance case are known, the conditional-average step is the

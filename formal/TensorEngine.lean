@@ -56,5 +56,6 @@ import TensorEngine.Axioms.Compression
 import TensorEngine.Axioms.DepthMix
 import TensorEngine.Axioms.Blocks
 import TensorEngine.Axioms.StepConstants
+import TensorEngine.Axioms.PositionPairing
 import TensorEngine.Axioms.Capture
 import TensorEngine.Axioms.PostFilter
