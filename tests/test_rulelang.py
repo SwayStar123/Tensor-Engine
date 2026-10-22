@@ -300,3 +300,18 @@ def test_the_shipped_forward_applies_the_reads_the_rule_set_lists(build):
     applied = [(c[1], c[2], c[3], c[4]) for c in ctx.calls if c[0] == "regime"]
     listed = [(r.input_index, r.what, r.saturates, r.gain) for r in PRIMITIVES[op.kind].regime_reads(op)]
     assert applied == listed
+
+
+def test_an_activation_registered_at_run_time_has_its_own_rules(monkeypatch):
+    """The act rule set follows the activation registry: a registered activation (tanh's definition but for its forward
+    claim: the sigmoid's, a bounded output) is evaluated by its own claims in every direction."""
+    from dataclasses import replace
+    from tensor_engine.activations import ACTIVATIONS
+    from tensor_engine.primitives import PRIMITIVES
+    monkeypatch.setitem(ACTIVATIONS, "probe", replace(ACTIVATIONS["tanh"], forward_claim="ACT_SIGMOID_FORWARD"))
+    act = PRIMITIVES["act"]
+    probe, tanh = (_unary(lambda g, x, fn=fn: g.act(x, fn, "y")) for fn in ("probe", "tanh"))
+    assert act.forward(probe, [W], None, _Ctx()) == [Mono()]
+    assert act.forward(tanh, [W], None, _Ctx()) == [W]
+    assert act.delta(probe, [W], [L], None, _Ctx()) == act.delta(tanh, [W], [L], None, _Ctx())
+    assert act.backward(probe, [W], L, None, None, rules.Assumptions()) ==         act.backward(tanh, [W], L, None, None, rules.Assumptions())

@@ -1944,9 +1944,10 @@ def _attribute_corpus():
 @pytest.mark.slow
 def test_attribute_discovery_query_paths_cover_corpus_assumptions():
     queries, _, _, calls, _ = _attribute_corpus()
-    assert _attribute_corpus() is _attribute_corpus()
-    assert collected()[0] is queries
-    assumptions = [args[-2] for args, _ in calls]
+    assert _attribute_corpus_payload() is _attribute_corpus_payload()
+    again = _attribute_corpus()[0]
+    assert again == queries and again is not queries
+    assumptions = [args[9] for args, _ in calls]            # `_call`'s positional assumptions and channel
     assert {a.gradient_scale for a in assumptions} >= {"init", "training"}
     assert any(rank != USES_RANK for a in assumptions for _, rank in a.update_ranks)
     assert any(rank == USES_RANK for a in assumptions for _, rank in a.update_ranks)
