@@ -53,8 +53,11 @@ def linearized_log_growth_factor(left_learning_rate: float, right_learning_rate:
 
     The two signed cross-gradient derivatives must have equal signs.
     """
-    return math.log1p(_linearized_growth_increment(
-        left_learning_rate, right_learning_rate, left_cross_gradient, right_cross_gradient))
+    x = _linearized_log_increment(left_learning_rate, right_learning_rate, left_cross_gradient, right_cross_gradient)
+    log_growth = max(x, 0.0) + math.log1p(math.exp(-abs(x)))  # log(1 + e^x) without overflow
+    if log_growth == 0:
+        raise ValueError("linearised onset growth increment underflows: no representable growth")
+    return log_growth
 
 
 def linearized_logarithmic_onset(deficit: float, left_learning_rate: float, right_learning_rate: float,
@@ -67,8 +70,8 @@ def linearized_logarithmic_onset(deficit: float, left_learning_rate: float, righ
     return LogarithmicOnset(deficit, log_growth, deficit / log_growth)
 
 
-def _linearized_growth_increment(left_learning_rate: float, right_learning_rate: float,
-                                 left_cross_gradient: float, right_cross_gradient: float) -> float:
+def _linearized_log_increment(left_learning_rate: float, right_learning_rate: float,
+                               left_cross_gradient: float, right_cross_gradient: float) -> float:
     rates = (left_learning_rate, right_learning_rate)
     derivatives = (left_cross_gradient, right_cross_gradient)
     if not all(math.isfinite(value) and value > 0 for value in rates):
@@ -77,15 +80,7 @@ def _linearized_growth_increment(left_learning_rate: float, right_learning_rate:
         raise ValueError("linearised onset requires two finite nonzero cross-gradient derivatives")
     if math.copysign(1.0, derivatives[0]) != math.copysign(1.0, derivatives[1]):
         raise ValueError("linearised onset requires aligned cross-gradient derivatives with equal signs")
-    log_increment = 0.5 * math.fsum(math.log(value) for value in (*rates, *map(abs, derivatives)))
-    try:
-        increment = math.exp(log_increment)
-    except OverflowError as error:
-        raise ValueError(
-            "linearised onset growth increment is not representable as a positive finite float") from error
-    if not math.isfinite(increment) or increment == 0:
-        raise ValueError("linearised onset growth increment is not representable as a positive finite float")
-    return increment
+    return 0.5 * math.fsum(math.log(value) for value in (*rates, *map(abs, derivatives)))
 
 
 def _stream_ops(graph: Graph) -> dict[str, list[Op]]:
