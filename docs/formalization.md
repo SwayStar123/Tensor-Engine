@@ -745,7 +745,8 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   Σ_t c*_tk dir_t = Σ_j a_j x̃^j(Z) pointwise, a_j = E[∂res_k/∂Ẑ_j] (`netsor_yang_zdot`)
 - [ ] Open: products of two unbounded G-vars in NETSOR⊤+ without rank stability; TailUI (below) for programs that are
   not rank stable (degree ≥ 2 tests of h2_t, δh2_t in Adam; round 4, `stable_degree`); the initial-weight law in network form (U, v from the program's arrays have iid N(0, 1) entries) is
-  not restated for any MLP instance (SGD, Adam, Muon, relu); almost-sure convergence; non-Gaussian weights
+  not restated for any MLP instance (SGD, Adam, Muon, relu); almost-sure convergence; non-Gaussian weights. TailUI for
+  non-rank-stable Adam remains parked; see L4 — stability below.
 - [x] Stage 4 (training), one-hidden-layer network, fixed input dimension d (`claims/programs.py` training_*): exact
   finite-n steps on the executed ops; one μP SGD step: output and feature change converge in probability to the TP4
   limit (Gaussian (Z^h, Z^h̄) with the input Gram, Z^v independent; also for any Gaussian law with that mean and
@@ -782,7 +783,13 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   is automatic for p ≤ 1 and, for rank-stable programs, at every order (`stable_master_degree`); `mlp_t_steps_degree`;
   Adam: `adam_net_avg_degree` (⇔ TailUI), `adam_net_avg_degree_free` (h1_t, act(h1_t), v_t at every degree under Reg +
   pivots; only the step-0 part unconditional). Muon already covered every degree. Open: TailUI for programs that are
-  not rank stable (h2_t, δh2_t: ℓ'(f_t) is an unbounded random scalar)
+  not rank stable (h2_t, δh2_t: ℓ'(f_t) is an unbounded random scalar). `tailui_algebra` proves closure under uniformly
+  bounded random scalars, fixed-threshold scalars with vanishing exceptional probability, and fixed finite sums. The
+  loss-scalar premise is now discharged (`adam_loss_scalar_bound`). The exact remaining lemma is
+  `theorem tailUI_adam_executed_gvars (hc : AdamMlp.Reg c) (hRS : GenX.RankStableG ... (AdamMlp.K T))
+  (q : ℕ) : TailUI q (fun n Ws => GenX.gvarsT (AdamMlp.aMat T) AdamMlp.aTr (AdamMlp.Xexec c) n
+  (AdamMlp.K T) Ws)`. It requires a finite-n `zG_decomp`/conditional-Gaussian all-moment bound for the correction
+  directions; mean-square closeness to the ideal rows does not supply it.
 
 ## L4 — non-smooth activations (relu; `claims/nonsmooth.py`)
 - [x] No atoms by Fubini over one Gaussian coordinate: a G-var with a nonzero limit pivot is affine in its own ξ_j, so

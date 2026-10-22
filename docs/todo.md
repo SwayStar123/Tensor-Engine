@@ -113,7 +113,14 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      checked against every parameter and non-stream tensor row);
      the representative-stream mismatch remains under P0.5.24. A Lean claim would
      need the step dataflow over the engine's rules, or the two-step LoRA limit tied to it;
-   - TailUI for non-rank-stable programs; the initial-weight law in network form.
+   - **Parked 2026-10-22:** TailUI for non-rank-stable Adam. Partial results: fixed-threshold scalar products and
+     finite sums are done, and the loss coefficient's fixed-threshold premise is proved (`adam_loss_scalar_bound`).
+     h2_t and δh2_t still
+     need a structure-sensitive moment bound for their dependent executed actions `W x/√n`; bounded coordinates of an
+     arbitrary matrix-dependent `x` do not suffice (aligning `x` with `m=o(n)` row sums makes the empirical q-th moment
+     grow as `(n/m)^(q-1)`). Mean-square closeness likewise does not transfer higher-order TailUI. Blocking lemma:
+     `tailUI_adam_executed_gvars` needs the finite-width conditional-Gaussian/correction-direction moment bound for
+     `gvarsT ... (AdamMlp.Xexec c)`. Also open: the initial-weight law in network form.
    (ε = 0 and α ∈ [½, 1) depth-uniformity for pre-norm: done under stated conditions, remainders under P0.7.4.
    Dimension classes and per-head blocks: done by cloud wave 2 (T10), remainders under P0.7.2.)
 5. **TP limit calculator follow-ups** (the calculator is done: `tensor_engine/tp/`, `provenance.py`). Open:
