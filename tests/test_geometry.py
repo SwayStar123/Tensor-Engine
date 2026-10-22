@@ -1,4 +1,6 @@
 """Geometry presets: unit scaling, HyperP, nGPT and their synthesis, each derived by the engine."""
+from fractions import Fraction
+
 import pytest
 import torch
 
@@ -46,14 +48,17 @@ def test_normalized_stream_capture_uses_derived_steps_and_reports_obligations():
 
 
 def test_hyperp_mixes_structures_per_parameter():
-    """HyperP: MuonH (flat updates) for hidden matrices, AdamH (sign-like) for the head, the token
+    """HyperP: fixed-step MuonH (aligned under its flat-spectrum assumption) for hidden matrices,
+    AdamH (sign-like) for the head, the token
     embedding off the sphere with plain Adam (so it keeps an eps and a weight decay)."""
     _, d, rules = derived("hyperp")
-    assert all(d.params[w].structure == "flat" for w in HIDDEN)
+    assert all(d.params[w].structure == "aligned" for w in HIDDEN)
     assert d.params["unembed"].structure == "sign"
-    # relative steps are width-independent; the damping inside each direction (Muon's ||G||, Adam's
-    # sqrt(v)) still needs an eps, which tracks the stored gradient: width-independent here
-    assert all(rules[w].lr.get("width") == 0 and rules[w].eps.get("width") == 0 for w in HIDDEN + ["unembed"])
+    # Fixed-step MuonH needs n^-1/2 lr for aligned hidden updates. Damping inside each direction still tracks the
+    # stored gradient and is width-independent here, as are the head's AdamH steps.
+    assert all(rules[w].lr.get("width") == Fraction(-1, 2) for w in HIDDEN)
+    assert rules["unembed"].lr.get("width") == 0
+    assert all(rules[w].eps.get("width") == 0 for w in HIDDEN + ["unembed"])
     assert rules["embed"].eps is not None and rules["embed"].weight_decay is not None
 
 

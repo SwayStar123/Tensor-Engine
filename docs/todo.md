@@ -117,16 +117,13 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
    (ε = 0 and α ∈ [½, 1) depth-uniformity for pre-norm: done under stated conditions, remainders under P0.7.4.
    Dimension classes and per-head blocks: done by cloud wave 2 (T10), remainders under P0.7.2.)
 5. **TP limit calculator follow-ups** (the calculator is done: `tensor_engine/tp/`, `provenance.py`). Open:
-   - Muon's rank regime (flat vs `rank="one"`): the engine side is done as an option (2026-10-03, T3):
-     `Orthogonal(rank="auto")` reads R from `ParamGeometry.uses` (the componentwise max of its ops' hard use counts) and
-     the regime follows from min(R, fan_in, fan_out), with no threshold. `Orthogonal()`'s default stays "full".
-     Open:
+   - Muon's rank law remains open:
      (a) decide whether the default becomes "auto". Flipping it turns every graph that does not declare `uses`
      (default ONE, the TP limit) into rank one, the opposite of real training (batch x sequence >> width), and
      changes the behaviour dump;
-     (c) the momentum horizon multiplies R by at most 1/(1 - momentum), an O(1) factor, not modelled;
-     (d) at K ~ n, singular values below 0.0028 after normalisation are not lifted (the lifted fraction is 0.94, 0.91,
-     0.89 of n at n = 64, 128, 256): a constant-factor correction that grows with width;
+     (b) characterize non-flat growing spectra, including spiked spectra;
+     (c) define effective rank and a truncation-error bound for momentum-weighted histories. Algebraic rank after `t`
+     steps with batch size `B` and positions `P` is already bounded by `t * B * P`;
    - r^-1/2 fluctuation corrections after init: partly done (2026-10-03, T5) for fixed-dimension outputs whose LLN
      limit is exactly zero (`LimitModel(fluctuations=True)`, kept as a sampled CLT term). Open: growing-output moments,
      and the own relative r^-1/2 correction of a nonzero LLN moment (dropped);
@@ -168,18 +165,14 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        z = 5.04, so it cannot run at V = 8; needs a finite-sample bound for skewed terms (2026-10-12 attempt reverted);
      - explain the measured four-step depth slopes through L = 16: `res_attn` -0.14 and `res_mlp` -0.30 against the
        engine's 0 (three-seed measurements in findings 2026-10-12);
-     - run the frontier replicas at P >= 64, V >= 8 and two or more training steps; Muon damping that wins only beyond
-       `updates.REACH` (r = 1e6) is still dropped with a note: treat it exactly, as Adam's and norm eps now are; a TP check of Muon's rank
-       structure against `Structure.FLAT` (class D is a documented convention); `offset` with a table has no limit;
+     - run the frontier replicas at P >= 64, V >= 8 and two or more training steps;
 
      - frontier replicas: P positions add columns, so fill saturates at V = 8 already for P = 8 (findings 2026-10-14
        'Frontier TP runs saturate the fill; replica table stale'); give the limit an explicit norm-eps rule (a
        crossover like `updates.REACH`) instead of `smooth`'s homogeneity tolerance (findings 2026-10-14 'K3's step-0 TP
        rows are a fixed norm eps; ...'); K3's 14 first-step Adam-eps rows are the retained-lower-order damping item;
        export `Derivation.assumed` in `rules_data` (a schema bump, with the frozen `execution_rules.json`);
-       re-measure the DeepSeek replicas; Muon damping that wins only beyond `updates.REACH` (r = 1e6) is still dropped
-       with a note: treat it exactly, as Adam's eps now is; a TP check of Muon's rank structure against
-       `Structure.FLAT` (class D is a documented convention); `offset` with a table has no limit;
+       re-measure the DeepSeek replicas;
      - SGD sized by the largest gradient of the run is done (`ParamResult.grad_peak`, stated `SGD_PEAK`); open: the *tail*
        (a normalised scalar-times-vector read at the first position has E[1 / |o|^2] = infinity and the RMS of the delta
        rule's output gradient over n heads grows like n^1/2) is not an engine quantity; it matters for RMS-based comparisons

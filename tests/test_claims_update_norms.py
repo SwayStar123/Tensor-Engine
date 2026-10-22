@@ -45,7 +45,7 @@ def test_lean_templates_fill():
 
 def test_unit_rms_entry_reads_its_claim(monkeypatch):
     t, fi, fo = UnitRMS(), n, n
-    assert t.entry(Mono.of(gradient=1), fi, fo) == Mono()
+    assert t.entry(Mono.of(gradient=1), fi, fo) == n * F(-1, 2)
     rank_one = UnitRMS(Orthogonal(rank="one"))
     assert rank_one.entry(Mono(), fi, fo) == n * F(-1, 2)        # -min(fan_in, fan_out) / 2: the published rule
     assert UnitRMS(Orthogonal(rank="one"), by="actual").entry(Mono(), fi, fo) == Mono()

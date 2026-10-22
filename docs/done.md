@@ -1,4 +1,8 @@
 # Done
+- **P0.5 Muon fixed-step rank structure (2026-10-22).** Fixed-rank and conditional flat-spectrum growing-rank
+  structure are done; see findings 2026-10-22 "Fixed-depth Newton–Schulz rank structure".
+- **P0.5 TP table offsets (2026-10-22).** Every fixed-table offset is rejected with an explicit unsupported-operation error.
+
 - **P0.5 mHC executed Sinkhorn bounds (2026-10-15, PR #22).** The engine carries simultaneous-axis Sinkhorn copy
   symmetry, derives and exports its inverse-composed-depth epsilon, and uses either that exponent or the
   width-constant positive-epsilon exponent in fixed-size copy propagation while rejecting conflicting consumers. Lean
