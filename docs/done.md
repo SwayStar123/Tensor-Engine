@@ -1,4 +1,8 @@
 # Done
+- **P0.10.9 CPU fixed-filter validation (2026-10-22).** Calibrated estimators measure split-batch skew, stationary
+  response and integrated covariance on traced Adam and Muon EngineOptimizer paths over four batch sizes and three
+  seeds; the finite grid supports the stated B^-1/2, B^1/2 and B^0 laws.
+
 - **P0.10.8 capture laws and routed expert probes (2026-10-22).** Capture propagation now follows Sinkhorn and
   key-mask execution and conditionally follows delta-rule reads, routing, learned pooling and products under one
   explicit joint-independence law. Muon capture probes measure each expert only on its executed routed tokens.

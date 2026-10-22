@@ -70,15 +70,16 @@ def summarize_slopes(paired_slopes: torch.Tensor) -> SlopeReport:
 def shipped_path(batch: int, duration: int,
                  training: TrainingScale | Mapping[str, TrainingScale] | None = None,
                  reference: tuple[int, int] = (DEFAULT_BATCHES[0], DEFAULT_DURATIONS[0]),
+                 optimizer=ADAM,
                  ) -> tuple[GraphModel, EngineOptimizer]:
     graph = mlp(depth=1, biases=False)
-    derivation = derive_for(graph, ADAM)
-    rules = parameterize(derivation, ADAM,
+    derivation = derive_for(graph, optimizer)
+    rules = parameterize(derivation, optimizer,
                          training=TrainingScale.weak_force() if training is None else training)
     ratios = {"width": 1.0, "batch": batch / reference[0],
               "tokens": duration / reference[1]}
     model = GraphModel(graph, derivation, rules, Shape({"in": 3, "hidden": 4, "out": 2}, ratios, {})).double()
-    return model, EngineOptimizer(param_groups(model, 1e-2, 1e-8, optimizer=ADAM))
+    return model, EngineOptimizer(param_groups(model, 1e-2, 1e-8, optimizer=optimizer))
 
 
 def _gradients(model: GraphModel, optimizer: EngineOptimizer, x: torch.Tensor,

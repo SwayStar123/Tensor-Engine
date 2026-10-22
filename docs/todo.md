@@ -678,10 +678,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        joint sign symmetry and the width-uniform lower sample-energy bound used to preserve diffuse capture through
        normalised-residual RMS rescaling from supported input and primitive laws.
     9. **Fixed-filter and asymmetric-noise validation.** Conditional outputs are in `docs/done.md`. Open: prove the
-       stated centred response law, or derive or
-       measure stationary mean-response and integrated-covariance scalings; measure the skew statistic
-       E[d²(m − m′)]/s_B³; on GPU test the B^0.64 / B^0.28
-       signatures required by a true 0.36 batch exponent.
+       stated centred response law (P0.11's post-filter item); on GPU test the B^0.64 / B^0.28 signatures required by
+       a true 0.36 batch exponent. CPU shipped-path measurements support the fixed-filter B^1/2 / B^0 response and
+       the B^-1/2 split-batch skew law over B = 4..32, but are finite-grid evidence, not a proof.
     10. **CompleteP α = ½ comparison (partial).** Checked concrete-shape traces compare the paper's α = ½ and α = 1
         coefficients with fixed $d_\text{head}=64$, growing head count, FFN width $4N$, and executable
         $L^{-\alpha}$ residual factors. Open: lower and execute the paper's width-varying per-head ALiBi table through
