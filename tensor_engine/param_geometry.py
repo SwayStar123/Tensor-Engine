@@ -97,21 +97,25 @@ def param_geometry(graph: Graph) -> dict[str, ParamGeometry]:
 
 # ----- predicates on geometry (what presets assign by) ----------------------------------------------------------
 
-def is_vector(g: ParamGeometry) -> bool:
+def is_vector(param, g: ParamGeometry) -> bool:
     return g.vector
 
 
-def is_matrix(g: ParamGeometry) -> bool:
+def is_matrix(param, g: ParamGeometry) -> bool:
     return not g.vector
 
 
-def both_fans_grow(g: ParamGeometry) -> bool:
+def both_fans_grow(param, g: ParamGeometry) -> bool:
     return not g.vector and g.fan_in_grows and g.fan_out_grows
 
 
-def fixed_fan_in(g: ParamGeometry) -> bool:
+def fixed_fan_in(param, g: ParamGeometry) -> bool:
     return not g.vector and not g.fan_in_grows
 
 
-def fixed_fan_out(g: ParamGeometry) -> bool:
+def fixed_fan_out(param, g: ParamGeometry) -> bool:
     return not g.vector and not g.fan_out_grows
+
+
+def has_group_dims(param, g: ParamGeometry) -> bool:
+    return bool(param.group_dims)

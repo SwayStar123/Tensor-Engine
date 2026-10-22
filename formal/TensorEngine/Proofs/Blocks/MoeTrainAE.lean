@@ -106,16 +106,6 @@ lemma ix1_ne_row {a a' : Fin (m * N)} (hne : a ≠ a') (i i' : Fin (m * ds)) :
   simp only [ix1, Sigma.mk.inj_iff, heq_eq_eq, true_and] at h
   exact hne (Prod.ext_iff.1 h).1
 
-lemma ix0_ne_ix1 (p l a i) : ix0 (df := df) (N := N) (m := m) hds p l ≠ ix1 hds a i := by
-  intro h
-  have := congrArg (fun s : DIdx (mtSpec ds df N hds) m => s.1.val) h
-  simp [ix0, ix1] at this
-
-lemma ix0_ne_ix2 (p l a i) : ix0 (df := df) (N := N) (m := m) hds p l ≠ ix2 hds a i := by
-  intro h
-  have := congrArg (fun s : DIdx (mtSpec ds df N hds) m => s.1.val) h
-  simp [ix0, ix2] at this
-
 lemma mtX_apply (W : DIdx (mtSpec ds df N hds) m → ℝ) (p : Fin (m * ds)) :
     mtX hds W p = (∑ l : Fin (m * 1), W (ix0 hds p l) * 1) * cs m 1 := by
   exact Ops.linear_apply _ _ _ _

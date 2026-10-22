@@ -212,12 +212,6 @@ lemma jr_limit (μv : Fin 2 → ℝ) (ξ : Fin (4 * ((ds + N * df + N) * (ds + N
   · rw [blockZ_singleUse (mt_singleUse hds) (mt_psi hds)]
   · rfl
 
-lemma measurable_rowF {n : ℕ} (ℓ : ℕ → ℝ) (t ch : ℕ) : Measurable fun ξ : Fin n → ℝ => rowF (D := D) ℓ ξ t ch := by
-  unfold rowF
-  split_ifs with hch
-  · exact ((measurable_pi_apply _).comp (measurable_asmRow (D := D) t)).comp (measurable_diagRow ℓ)
-  · exact measurable_const
-
 lemma measurable_blockZ_mt : Measurable (blockZ (mtSpec ds df N hds) 4) := by
   have e : blockZ (mtSpec ds df N hds) 4
       = fun ξ (t : Fin 4) => asmRow (ds + N * df + N) (diagRow (bell (mtSpec ds df N hds)) ξ) (t : ℕ) :=
@@ -322,7 +316,6 @@ lemma upd_readings (μv : Fin 2 → ℝ) (a : Fin N) (ξ : Fin (4 * ((ds + N * d
         rw [h1, zero_add] at h'
         exact hch (Nat.eq_of_mul_eq_mul_left (by omega) h')
       rw [add_zero, key, key]
-
 
 lemma measurable_jr_limit (μv : Fin 2 → ℝ) (t ch : ℕ) :
     Measurable fun ξ : Fin (4 * ((ds + N * df + N) * (ds + N * df + N))) → ℝ =>

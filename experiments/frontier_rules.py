@@ -20,6 +20,17 @@ from tensor_engine.parameterize import format_table, parameterize
 OPTIMIZERS = {"adam": ADAM, "muon": MUON, "hyperp": HYPERP, "moonlight": MOONLIGHT, "deepseek_v41": DEEPSEEK_V41}
 
 
+def cases():
+    """Model/optimizer pairs exercised by the frontier derivation suite."""
+    from experiments.models.frontier import REPLICAS
+    return [(model, optimizer) for model in sorted(REPLICAS) for optimizer in ("adam", "muon")] + [
+        ("deepseek_v4", "hyperp"),
+        ("deepseek_v41", "deepseek_v41"),
+        ("kimi_k3", "hyperp"),
+        ("kimi_k3", "moonlight"),
+    ]
+
+
 def derive(model: str, optimizer: str):
     from experiments.models.frontier import REPLICAS
     rep = REPLICAS[model]
