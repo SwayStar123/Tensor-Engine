@@ -645,20 +645,15 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        unobservable, while depth is numerically covered by an observable residual stack.
     3. **Frontend reach.** The community-model corpus records trace outcomes.
        Keyword tuple inputs, canonical ID reshapes/views, encoded integer-input and block-pooled extent lineage through
-       reshapes, recorded reduction-layout guards, and finite appended-attention position metadata are done
-       (P0.10.3; `docs/done.md`). Open: first-step constants for unequal-length, rectangular-causal, sliding-window and
+       reshapes, recorded reduction-layout guards, finite appended-attention position metadata, and SDPA grouped-query
+       key/value broadcasting are done (P0.10.3; `docs/done.md`). Open: first-step constants for unequal-length, rectangular-causal, sliding-window and
        appended key/value attention reject (`require_square_first_step`): they need the cross-position between-sequence
        covariance of the k/v projections' gradients and the source-axis Jacobian transport, followed by executed
        calibration and wrong-count detectors; top-k selector covariance, and a static key axis of unknown size against a
        position-varying query. Square causal attention: W_q's signal covariance (the query axis, independent rows) misses
-       the executed one by about half (the first row has no score gradient; findings 2026-10-23);
-
-       reshapes, recorded reduction-layout guards, finite appended-attention position metadata, and SDPA
-       grouped-query key/value broadcasting are done
-       (P0.10.3; `docs/done.md`). Open: first-step constants of unequal-length cross-attention (the k/v projections'
-       gradients carry the source's use counts, but the statistics are tracked over the query positions; raises ValueError in `uses_of`), of appended key/value positions (position selection; raises), of
-       rectangular causal attention (keys beyond the queries; rejects) and of sliding-window (keymask) attention
-       (rejects), and a static key axis of unknown size against a position-varying query;
+       the executed one by about half (the first row has no score gradient; findings 2026-10-23); W_v's kernel is 10%
+       off at the i.i.d. law and its step coherence 6-7% low (unexplained); `use_kernels.coherence`'s formula is
+       checked only on executed covariances, not against measured first-step gains of these projections;
        position sums and maxima, feature maxima (winner-dependent backward and TP rules are missing),
        growing-count scaling rules outside feature reductions,
        exact tied-leading max-pool TP expansions, position-mean, spatial-pool and spatial-transform covariance-aware

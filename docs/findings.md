@@ -180,10 +180,8 @@ Direct operand reads are classified from attained forward and change alternative
 
 A fixed sliding-window attention mask scales by the number of unmasked keys per query, not the stored key extent;
 fixed masks without a derivable visibility law reject. First-step constants of unequal-length and windowed attention
-reject: their source-axis covariance is not derived. In square attention the key gradient is the softmax rows' sum-zero
-blocks over the visible keys; the query-axis loss kernel does not describe it. W_q's own covariance (independent query
-rows) misses the executed one by about half at T = 4 under either target law: causal attention's first row carries no
-score gradient; open.
+reject. In square attention the key gradient is the softmax rows' sum-zero blocks over the visible keys, not the
+query-axis loss kernel; W_q's covariance (independent query rows) misses the executed one by about half; open.
 Every auxiliary first-step statistic inherits its tensor's position extent; the loss/query length is not a default for
 source-axis offset, interpolation, normalization, or exact-zero paths.
 
