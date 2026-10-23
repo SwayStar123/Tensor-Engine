@@ -6,6 +6,10 @@
   finite-duration behaviour and truncation sensitivity; the measurements are exploratory, the claimed asymptotics
   remain unverified, and GPU arms D and N require a JUPITER Slurm bundle (todo P0.11).
 
+- **P0.12 rulecheck replay reuse (2026-10-22).** Sweep queries reuse `_record`'s `_propagate` calls; attribute reads are
+  recorded once under one class patch; witness replay skips recorded corpus reads. Payload hashes (after a pickle round trip) matched the merge base
+  (`tools/rulecheck_payload_hash.py`); corpus -4%, witness search 108 s to 76 s (one concurrent run).
+
 - **P0.4 fixed-rank LoRA onset, partial (2026-10-22).** Lean proves structural two-step onset under displayed gradient formulas, a closed-form two-step fixed-gradient recurrence, and the Gaussian squared-norm pushforward.
 - **P0.4 attention Adam, partial (2026-10-22).** Proved rank-S gradient formulas, finite-width Adam weight-history identities, and positive-epsilon entrywise regularity; GenX packaging, execution, consistency, limits, and pivots remain open.
 - **P0.5 fixed-point copy-deviation TP check (2026-10-23).** The default TP report compares each reported
