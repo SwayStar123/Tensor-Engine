@@ -43,6 +43,7 @@ docs or todo items cite "findings <date> '<title>'", that title is listed in the
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [A symmetric Adam shift does not by itself give the readout coefficient](findings_log.md#2026-10-15--a-symmetric-adam-shift-does-not-by-itself-give-the-readout-coefficient)
 - [The smooth SGD readout bracket is uniform in the shift](findings_log.md#2026-10-15--the-smooth-sgd-readout-bracket-is-uniform-in-the-shift)
 
 - [mHC Sinkhorn reads are unknown under the copy-deviation rules](findings_log.md#2026-10-16--mhc-sinkhorn-reads-are-unknown-under-the-copy-deviation-rules)

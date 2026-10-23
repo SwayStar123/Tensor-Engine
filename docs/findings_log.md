@@ -43,6 +43,14 @@ random per-copy linear) are not symmetric anyway. Without a declared iteration g
 spectral_view.md 1.5) and keeps the gradient scale as the upper bound; the declaration contracts it by the stated
 exponents. The reads stay `unknown`; a conditional nondegenerate reading (cross-ratio premise) was considered and never shipped.
 
+## 2026-10-15 — A symmetric Adam shift does not by itself give the readout coefficient
+
+For damping `rho > 0`, Gaussian integration by parts gives the Adam readout coefficient
+`a tau^2 E[f(s) f(s + Y) rho / (|f(s)u| + rho)^2]`; the weight, even in `u`, depends on `s` through `|f(s)|`, so the
+unweighted bracket `E[f(S) f(S + Y)] >= 1/16` cannot be paired at `s` and `-s`. At `rho = 0` the coefficient is
+`(E|u|/2) E[sign(f(s)) (F(s + a) - F(s - a))]`. Positivity needs a direct reflected inequality (unequal radii for
+`rho > 0`; mismatched signs `sign(f)`, `sign(1 - f)` at `rho = 0`), not the 1/16 bound.
+
 ## 2026-10-15 — The smooth SGD readout bracket is uniform in the shift
 
 For executed SiLU and exact GELU, `E[F'(s) F'(s - c F'(s)u)] >= 1/16` for every real `c` and all centred Gaussian
