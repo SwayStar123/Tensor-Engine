@@ -67,7 +67,8 @@ class NormBall:
 
     @property
     def exponent(self) -> Fraction:
-        """How a column's norm grows with its length n when its entries are Theta(1): n^(1/p)."""
+        """How a column's norm grows with its length n when its entries are Theta(1): n^(1/p), up to logarithmic factors
+        (the sup norm of Gaussian entries grows like sqrt(log n))."""
         return Fraction(0) if self.p == float("inf") else 1 / Fraction(self.p)
 
 
@@ -295,16 +296,16 @@ class Graph:
                 multipliers[n].attrs["pretrained"] = pretrained
 
     def limit_columns(self, y: Tensor, ball: NormBall) -> None:
-        """The linear use ``y`` renormalises the columns it reads into ``ball`` before reading them, in place on the
-        parameter (a column lookup reads the selected columns only; a dense read, all of them)."""
+        """The column lookup ``y`` renormalises the columns it reads into ``ball`` before reading them, in place on
+        the parameter (`Primitive.constrain`); the parameter's other uses read the clipped table."""
+        from .param_geometry import is_lookup_input
         op = y.producer
-        if op is None or op.kind != "linear" or op.param.group_dims or len(op.param.in_dims) != 1 or op.attrs["transpose"]:
-            raise ValueError(f"{y.name}: a norm ball constrains the columns of an untransposed use of a matrix with "
-                             "one fan-in dim")
+        if op is None or op.kind != "linear" or op.param.group_dims or len(op.param.in_dims) != 1                 or op.attrs["transpose"] or not is_lookup_input(op.inputs[0]):
+            raise ValueError(f"{y.name}: a norm ball constrains the columns of an untransposed lookup (one-hot or "
+                             "position-index input) of a matrix with one fan-in dim")
         if op.param.ball not in (None, ball):
             raise ValueError(f"parameter {op.param.name!r} already has the norm ball {op.param.ball}, not {ball}")
         op.param.ball = ball
-        op.attrs["renorm"] = True
 
     def loss(self, logits: Tensor) -> None:
         """Mark a tensor as feeding a loss (e.g. cross-entropy) with O(1) sensitivity."""

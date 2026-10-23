@@ -2332,7 +2332,7 @@ def _evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
                       grad={t.name: v for t, v in grad.items()},
                       issues=ctx.issues, assumed=_eps_notes(graph, fwd), factors=factors,
                       numeric_scales=ctx.numeric_records,
-                      stated=_stated(graph, assumptions) + _tied_stated(graph, assumptions) + _copy_stated(assumptions),
+                      stated=_stated(graph, assumptions, scales) + _tied_stated(graph, assumptions) + _copy_stated(assumptions),
                       noise={t.name: mono_max(v for by in noise.values() if (v := by[t]) is not None)
                              for t in graph.tensors.values()} if noise else {},
                       deviation={} if symmetry is None else {(t.name, a): v for (t, a), v in symmetry.deviations.items()},
@@ -2447,39 +2447,44 @@ def _copy_stated(a: Assumptions) -> tuple:
                    "gradients and updates smaller than this reading; the part's size is not derived"),)
 
 
-def _stated(graph: Graph, assumptions: Assumptions) -> tuple:
+def _stated(graph: Graph, assumptions: Assumptions, scales: dict[str, ParamScales]) -> tuple:
     """The stated assumptions of the graph (`Graph.stated`) and of its ops (`Primitive.stated`), each once, in graph
     order."""
     copied = (copies.COPY_DEVIATION,) if copies.flows(graph) else ()
-    return tuple(dict.fromkeys([*graph.stated, *copied, *_ball_stated(graph),
+    return tuple(dict.fromkeys([*graph.stated, *copied, *_ball_stated(graph, scales),
                                 *(s for op in graph.ops for s in primitives.of(op).stated(op, assumptions))]))
 
 
+def _ball_norm(param, scales: ParamScales):
+    """The p-norm scale of a ball-bearing parameter's columns, up to logarithmic factors (entries of scale e over n
+    coordinates: e + n^(1/p)), and the axes along which it grows against the ball's fixed radius."""
+    entries = [v for v in (scales.sigma, scales.mu, scales.grown) if v is not None]
+    if not entries:
+        return None, []
+    norm = mono_max(entries) + param.fan_out * param.ball.exponent
+    return norm, sorted(a for a in norm.axes if norm.get(a) > 0)
+
+
 def _ball_issues(graph: Graph, scales: dict[str, ParamScales]) -> list[str]:
-    """A column norm ball (`Graph.limit_columns`) has a fixed radius, so a column of n entries of scale e has p-norm
-    scale e + n^(1/p): the ball binds along every axis where that grows. The rules read the table as unclipped; a clipped
-    one rescales the columns it reads by a data-dependent factor (the ball keeps entries at radius n^-1/p, against the
-    Theta(1) the stability desiderata fix), which the rules cannot represent, so a binding ball is reported."""
+    """A ball of fixed radius binds along an axis where the columns' norm scale grows; its coefficients are not
+    derived (the rules read the table as unclipped)."""
     issues = []
     for name, param in graph.params.items():
-        entries = [v for v in (scales[name].sigma, scales[name].mu, scales[name].grown) if v is not None]
-        if param.ball is None or not entries:
-            continue
-        norm = mono_max(entries) + param.fan_out * param.ball.exponent
-        binding = sorted(a for a in norm.axes if norm.get(a) > 0)
+        norm, binding = _ball_norm(param, scales[name]) if param.ball is not None else (None, [])
         if binding:
-            issues.append(f"violated: {name}'s columns have {param.ball.p:g}-norm scale {norm} against the fixed radius "
-                          f"{param.ball.radius:g} of their norm ball, which binds along {', '.join(binding)}")
+            issues.append(f"coefficients not derived: {name}'s columns have {param.ball.p:g}-norm scale {norm} against "
+                          f"the fixed radius {param.ball.radius:g} of their norm ball, which binds along "
+                          f"{', '.join(binding)}; the rules read the table as unclipped")
     return issues
 
 
-def _ball_stated(graph: Graph) -> tuple:
-    """The reading under which a norm ball leaves the coefficients unchanged, for each ball (`_ball_issues`)."""
-    return tuple(Stated("norm ball inactive", f"{name}: the columns' {param.ball.p:g}-norm stays below the radius "
-                        f"{param.ball.radius:g}, so the ball clips nothing and the rules are those of the unconstrained "
-                        "weight; with a column norm of O(1) scale this holds when the radius exceeds its base constant, "
-                        "which the engine does not determine; with a shrinking one, beyond a crossover")
-                 for name, param in graph.params.items() if param.ball is not None)
+def _ball_stated(graph: Graph, scales: dict[str, ParamScales]) -> tuple:
+    """Each non-binding ball (`_ball_issues`) is read as clipping nothing."""
+    return tuple(Stated("norm ball inactive", f"{name}: the columns' {param.ball.p:g}-norm (up to logarithmic factors) "
+                        f"stays below the radius {param.ball.radius:g}, which needs the radius to exceed a base constant "
+                        "the engine does not determine")
+                 for name, param in graph.params.items()
+                 if param.ball is not None and not _ball_norm(param, scales[name])[1])
 
 
 def _eps_notes(graph: Graph, fwd: dict[Tensor, Mono]) -> list[str]:

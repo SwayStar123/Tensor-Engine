@@ -37,7 +37,8 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
     nn.Embedding's (vocab, d) weight, whose engine shape is (d, vocab). ``base_weight_decay``: also give each group a
     ``weight_decay``, the base value times the rule's (`Rule.weight_decay`; 0 where the rule has none, e.g. on a
     sphere): decay as torch.optim.AdamW and `EngineOptimizer` apply it, theta <- theta (1 - lr wd), as `codegen` renders.
-    ``base_betas`` are rendered by scaling each complement, ``1 - beta``, by its rule.
+    ``base_betas`` are rendered by scaling each complement, ``1 - beta``, by its rule. A parameter with a norm ball
+    (`Param.ball`) gets the unconstrained coefficients, which `Derivation.issues` flags where the ball binds.
     """
     if optimizer is not None and graph is None:
         raise ValueError("an optimizer descriptor needs the engine graph (parameter dims, stream sides)")

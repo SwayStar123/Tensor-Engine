@@ -2,8 +2,9 @@
 - **P0.10.3 embedding `max_norm` as a column norm ball (2026-10-23).** `Param.ball` (`graph.NormBall`) is executed
   exactly by `GraphModel` (torch's in-place renorm of the looked-up rows only, any norm type, on the effective weight;
   tracing no longer mutates the caller's module and the check compares the weights after the forward pass). `derive`
-  reports a ball that binds (column norm scale `e + n^(1/p)` grows along an axis, as for any width-growing table) and
-  states the inactive reading otherwise.
+  reports a ball that binds (column norm scale `e + n^(1/p)` grows along an axis, as for any width-growing table;
+  coefficients not derived) and states the inactive reading otherwise (up to log factors). Only column lookups
+  constrain; tied heads read the clipped table; the Tensor Programs limit rejects a ball.
 - **P0.1 normalised-stream half-depth scores (2026-10-22).** At branch scale L^-1/2, unit Q/K gains are stable but
   leave the attention path lazy, so the linearised score is not a gain gauge; failed desideratum solves now report their
   stability conflict in `unmet()["conflict"]`.

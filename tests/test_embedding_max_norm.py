@@ -1,11 +1,16 @@
 """Embedding ``max_norm`` as a column norm ball: exact forward-time execution and the rule for when it binds."""
+import copy
+import dataclasses
+
 import pytest
 import torch
 import torch.nn.functional as F
 from torch import nn
 
 from tensor_engine import derive, torch_ops
-from tensor_engine.frontend import FrontendError, trace
+from tensor_engine.exponents import Mono
+from tensor_engine.frontend import FrontendError, _build_check_graph, _module_state_preserved, trace
+from tensor_engine.graph import Graph, NormBall
 
 TOKENS = torch.tensor([[0, 1, 1, 2], [1, 3, 0, 2]])      # rows 4..6 are never looked up
 
@@ -38,17 +43,76 @@ def _trace(functional=True, **options):
     return trace(build, lambda _m: (TOKENS,), (4, 8), {"tokens": "BT"}), built[0]
 
 
+def _engine_table_around_forward(traced, module, multiplier=1.0):
+    """The engine's stored table (vocab x width) before and after one forward pass, at the effective multiplier."""
+    ratios = {**traced.ratios({"width": 4}), "scale": multiplier}
+    engine, _ = _build_check_graph(traced, copy.deepcopy(module).double(), ratios)
+    key = engine.key("embed.weight", 0)
+    engine.rules["embed.weight"] = dataclasses.replace(engine.rules["embed.weight"], multiplier=Mono.of(scale=1))
+    before = engine.params[key].detach().clone()
+    engine(TOKENS)
+    return before.t(), engine.params[key].detach().t()
+
+
 @pytest.mark.parametrize("functional", [False, True])
 @pytest.mark.parametrize("norm_type", [1.0, 2.0, 3.0, float("inf")])
 @pytest.mark.parametrize("max_norm", [0.5, 1e6], ids=["binds", "inactive"])
 def test_max_norm_traces_and_checks_binding_and_inactive_tables(functional, norm_type, max_norm):
     """The default trace-time check runs the module and the graph from the same weights and compares the outputs, the
-    gradients and the weights after the forward pass."""
+    gradients and the weights after the forward pass; the engine changes exactly the looked-up rows, and only if the
+    ball binds."""
     torch.manual_seed(0)
     traced, module = _trace(functional, max_norm=max_norm, norm_type=norm_type)
-    assert next(op for op in traced.graph.ops if "renorm" in op.attrs).param.ball.radius == max_norm
-    norms = torch.linalg.vector_norm(module.embed.weight.detach(), norm_type, dim=1)
-    assert bool((norms > max_norm).any()) == (max_norm < 1)      # the table did or did not exceed the radius
+    assert traced.graph.params["embed.weight"].ball == NormBall(max_norm, norm_type)
+    before, after = _engine_table_around_forward(traced, module)
+    looked_up = torch.zeros(7, dtype=torch.bool)
+    looked_up[TOKENS.flatten()] = True
+    assert torch.equal(after[~looked_up], before[~looked_up])
+    changed = (after != before).any(1)
+    assert torch.equal(changed, looked_up if max_norm < 1 else torch.zeros_like(looked_up))
+
+
+@pytest.mark.parametrize("norm_type", [2.0, float("inf")])
+def test_the_engine_renormalises_the_effective_weight_under_a_multiplier(norm_type):
+    """With a rule multiplier of 3 the ball constrains 3 x stored, as torch constrains the weight it reads."""
+    torch.manual_seed(0)
+    traced, module = _trace(max_norm=0.5, norm_type=norm_type)
+    before, after = _engine_table_around_forward(traced, module, multiplier=3.0)
+    expected = 3.0 * before
+    torch.embedding_renorm_(expected, TOKENS.flatten(), 0.5, norm_type)
+    assert torch.allclose(3.0 * after, expected, rtol=1e-12, atol=0)
+    assert not torch.equal(after, before)
+
+
+class TiedHead(nn.Module):
+    """A table whose weight also is the output head (a transposed read of the clipped table)."""
+
+    def __init__(self, width, max_norm=0.5):
+        super().__init__()
+        self.embed = nn.Embedding(7, width, max_norm=max_norm)
+        self.head = nn.Linear(width, 7, bias=False)
+        self.head.weight = self.embed.weight
+
+    def forward(self, tokens):
+        return self.head(self.embed(tokens))
+
+
+def test_a_tied_head_reads_the_clipped_table():
+    """The trace-time check compares the logits, the gradients and the weights after the forward pass with the head
+    reading the table the lookup clipped; the engine changes exactly the looked-up rows."""
+    torch.manual_seed(0)
+    module = []
+
+    def build(width):
+        module.append(TiedHead(width))
+        return module[-1]
+
+    traced = trace(build, lambda _m: (TOKENS,), (4, 8), {"tokens": "BT"})
+    assert traced.graph.params["embed.weight"].ball is not None
+    before, after = _engine_table_around_forward(traced, module[0])
+    looked_up = torch.zeros(7, dtype=torch.bool)
+    looked_up[TOKENS.flatten()] = True
+    assert torch.equal((after != before).any(1), looked_up)
 
 
 def test_tracing_does_not_renormalise_the_callers_module():
@@ -86,9 +150,41 @@ def test_renorm_columns_matches_torch_embedding_renorm(norm_type, multiplier):
     assert torch.equal(stored.t()[~columns], table[~columns])
 
 
+def test_module_state_is_restored_when_the_run_raises():
+    """Parameters, buffers and gradients return to the caller's state on the exception path too."""
+    model = nn.Sequential(nn.Linear(3, 3), nn.BatchNorm1d(3))
+    model[0].weight.grad = torch.ones(3, 3)
+    expected = copy.deepcopy(model.state_dict())
+    with pytest.raises(RuntimeError, match="boom"):
+        with _module_state_preserved([model]):
+            model.train()
+            model(torch.randn(5, 3)).sum().backward()
+            model[0].weight.data.mul_(7)
+            raise RuntimeError("boom")
+    assert all(torch.equal(v, expected[k]) for k, v in model.state_dict().items())
+    assert torch.equal(model[0].weight.grad, torch.ones(3, 3))
+    assert model[0].bias.grad is None
+
+
+def test_a_norm_ball_needs_a_column_lookup():
+    g = Graph()
+    x = g.input("x", g.dim("in"), encoding="dense")
+    y = g.linear(x, g.dim("hidden", width=1), "W")
+    with pytest.raises(ValueError, match="lookup"):
+        g.limit_columns(y, NormBall(1.0))
+
+
+def test_the_limit_calculator_rejects_a_parameter_with_a_norm_ball():
+    from tensor_engine.tp.program import LimitModel
+    torch.manual_seed(0)
+    graph = _trace(max_norm=1.0)[0].graph
+    with pytest.raises(NotImplementedError, match="norm ball"):
+        LimitModel(graph, None, {}, None, {})
+
+
 def test_renorming_every_row_instead_of_the_looked_up_ones_fails_the_check(monkeypatch):
     original = torch_ops.renorm_columns_
-    monkeypatch.setattr(torch_ops, "renorm_columns_", lambda stored, columns, *rest: original(stored, None, *rest))
+    monkeypatch.setattr(torch_ops, "renorm_columns_", lambda stored, columns, *rest: original(stored, torch.ones_like(columns), *rest))
     torch.manual_seed(0)
     with pytest.raises(FrontendError, match="constrained parameter .* after the forward pass differs"):
         _trace(max_norm=0.5)
@@ -137,8 +233,11 @@ def _ball_issues(derivation):
 def test_a_table_with_a_growing_fan_out_hits_a_fixed_radius_along_width():
     """Theta(1) entries over width coordinates have 2-norm scale width^(1/2), so a fixed radius binds."""
     torch.manual_seed(0)
-    (issue,) = _ball_issues(derive(_trace(max_norm=1e6)[0].graph))
+    derivation = derive(_trace(max_norm=1e6)[0].graph)
+    (issue,) = _ball_issues(derivation)
+    assert not any(s.name == "norm ball inactive" for s in derivation.stated)
     assert "embed.weight" in issue and "2-norm scale n^(1/2)" in issue and "binds along width" in issue
+    assert "coefficients not derived" in issue
 
 
 def test_the_binding_exponent_follows_the_norm_type():
@@ -147,11 +246,12 @@ def test_the_binding_exponent_follows_the_norm_type():
     assert "1-norm scale n against" in issue
 
 
-def test_the_sup_norm_of_theta_one_entries_is_theta_one_so_the_ball_is_inactive_at_every_width():
+def test_the_sup_norm_of_theta_one_entries_is_theta_one_up_to_logs_so_the_ball_is_read_as_inactive():
     torch.manual_seed(0)
     derivation = derive(_trace(max_norm=1e6, norm_type=float("inf"))[0].graph)
     assert not _ball_issues(derivation)
-    assert any(s.name == "norm ball inactive" for s in derivation.stated)
+    (stated,) = [s for s in derivation.stated if s.name == "norm ball inactive"]
+    assert "logarithmic" in stated.statement
 
 
 def test_a_fixed_width_table_is_inactive_and_leaves_every_coefficient_unchanged():

@@ -239,6 +239,9 @@ class LimitModel:
                  ratios: dict | None = None, *, base_lr: float = 1e-2, base_eps: float | None = BASE_EPS,
                  betas=(0.9, 0.99), momentum: float | None = None, virtual: int = 64, sample: int = 1024, seed: int = 0,
                  dtype=torch.float64, fluctuations: bool = True, training: bool = True, test_updates: bool = False):
+        if any(p.ball is not None for p in graph.params.values()):
+            raise NotImplementedError("a parameter with a norm ball: the limit does not execute the forward-time "
+                                      "renormalisation")
         self.graph, self.rules, self.optimizer = graph, rules, optimizer
         self.layout = Layout(graph, base, virtual)
         self.resolution = Resolution()          # the run's null tests, of the tape's sums and the update rules' (`nulltest`)

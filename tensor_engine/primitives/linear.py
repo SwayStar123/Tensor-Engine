@@ -241,6 +241,14 @@ class Linear(Primitive):
         return torch_ops.linear(xs[0], w, len(op.param.out_dims), len(op.param.in_dims), ctx.factor(op),
                                 transpose=bool(op.attrs.get("transpose")))
 
+    def constrain(self, op, xs, stored, multiplier):
+        """A column lookup of a table with a norm ball renormalises the columns it reads (torch's ``max_norm``)."""
+        ball = op.param.ball
+        if ball is not None and is_lookup_input(op.inputs[0]):
+            from .. import torch_ops
+            columns = xs[0].reshape(-1, xs[0].shape[-1]).ne(0).any(0)
+            torch_ops.renorm_columns_(stored, columns, multiplier, ball.radius, ball.p)
+
     def predict(self, op, xs, ctx):
         x, rho = xs[0]
         fan_in = ctx.numel(summed_side(op))

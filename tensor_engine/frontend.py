@@ -531,7 +531,7 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
                 if any(type(amount) is bool for amount in amounts):
                     raise FrontendError(f"{node.name}: F.pad requires integer padding")
     records = []
-    with _parameters_preserved(models):
+    with _module_state_preserved(models):
         for gm, inputs in zip(gms, examples):
             rec = _Recorder(gm)
             with torch.no_grad():
@@ -541,7 +541,7 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
     builder.result.build_axes = tuple(base)
     builder.run()
     if probe_loss is not None:
-        with _parameters_preserved(models):
+        with _module_state_preserved(models):
             _probe_effective_positions(builder, examples, probe_loss)
     for prefix in stacks:
         if prefix not in stack_members:
@@ -571,16 +571,18 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
 
 
 @contextlib.contextmanager
-def _parameters_preserved(models: list[nn.Module]):
-    """Run the modules without keeping their forward-time parameter mutations (``max_norm``'s in-place renormalisation),
-    so the graph check starts from the weights the caller built."""
-    saved = [(p, p.detach().clone()) for model in models for p in model.parameters()]
+def _module_state_preserved(models: list[nn.Module]):
+    """Run the modules without keeping their forward-time mutations: parameters (``max_norm``'s in-place
+    renormalisation), buffers (running statistics) and gradients; the graph check starts from the caller's state."""
+    tensors = [t for model in models for t in (*model.parameters(), *model.buffers())]
+    saved = [(t, t.detach().clone(), None if t.grad is None else t.grad.clone()) for t in tensors]
     try:
         yield
     finally:
         with torch.no_grad():
-            for parameter, value in saved:
-                parameter.copy_(value)
+            for t, value, grad in saved:
+                t.copy_(value)
+                t.grad = grad
 
 
 def _probe_effective_positions(builder, examples, loss_fn) -> None:
@@ -1013,7 +1015,7 @@ def _compare_check_constrained_parameters(traced: Traced, parameters, engine,
         if engine_name not in traced.graph.params or traced.graph.params[engine_name].ball is None:
             continue
         stored = engine.params[engine.key(engine_name, _stack_layer(traced, name, members))].detach()
-        stored = stored.t() if name in traced.transposed else stored.reshape_as(parameter)
+        stored = stored.t() if {name, engine_name} & traced.transposed else stored.reshape_as(parameter)
         _compare_check_tensor(parameter.detach(), stored, f"constrained parameter {name!r} after the forward pass",
                               max(1.0, float(parameter.detach().abs().max())))
 
