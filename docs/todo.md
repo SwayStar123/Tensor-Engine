@@ -784,7 +784,20 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       with the plain derived exponents as the expert mode;
     - a release README section in the style of Modula's "golden rules": the assumptions in plain language, then
       what they imply for width, depth and attention;
-    - a Stiefel parameter manifold next to `Sphere` (later).
+    - a Stiefel parameter manifold next to `Sphere` (later), plus norm-ball projections (Modula's `project`, e.g. a
+      spectral-norm ball);
+    - **superset of Modula (2026-10-23).** Missing today:
+      - *Automatic duality-based optimizer.* Derive each parameter's norm from graph structure (which axes grow,
+        input / output norm types): spectral for matrices whose two axes both grow, column-wise for one-hot inputs,
+        sign for vectors. Execute steepest descent under that norm in `EngineOptimizer`, with engine-derived per-group
+        scales in place of Modula's mass and sensitivity. Any architecture, no per-layer choice.
+      - *Lipschitz certificates.* Per-primitive sensitivity bounds composed over the graph give input- and
+        weight-Lipschitz constants under the derived norms. They are exact under projected weights, and a stated
+        function of the weight norms otherwise. The composition is Lean-checked.
+      - *Modula as a reference.* Record Modula's mass / sensitivity update scales in `tests/references.py` and explain
+        every mismatch with the engine. Its masses are tuned O(1) constants, so they correspond to our base constants.
+      - Already covered or exceeded: width / depth transfer (plus batch, duration, heads, experts, ε, wd), numerical
+        soundness (unit-scaling gauge; precision-range lint pending).
 
 11. **Paper-reference follow-ups.** The shallow-horizon and audited CompleteP/Complete(d)P 9b references use
     checked content citations (the whole target sentence or row); 163 of the 188 `PAPER_CLAIM_RECORDS` fields have
