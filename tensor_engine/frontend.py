@@ -79,6 +79,7 @@ from .activations import traced_functions, traced_methods, traced_modules, trace
 from .assumptions import Stated
 from .exponents import ONE, Mono
 from .graph import Dim, Graph, Op, Tensor
+from .init_law import InitLaw, orthogonal_
 from .parameterize import Rule
 from .primitives import PRIMITIVES, of
 from .torch_bridge import param_groups
@@ -333,47 +334,65 @@ class Traced:
         """`torch_bridge.param_groups` for the traced module: one group per torch parameter, with its
         engine-scaled lr, betas (and eps, and weight decay if ``base_weight_decay``); with an engine ``optimizer``
         descriptor (e.g. a `Sphere`), also how it is updated, for `torch_optim.EngineOptimizer`."""
-        required = self._axes(rules, ("lr", "eps", "weight_decay", "one_minus_beta1", "one_minus_beta2"))
-        required.update(axis for dims in self.storage_member_dims.values() for dim in dims for axis in dim.size.axes)
-        ratios = self.ratios(scale, required)
-        member_shapes = {}
-        params = dict(model.named_parameters())
-        for name, (members_dim, rows_dim) in self.storage_member_dims.items():
-            members = round(self.base_sizes[members_dim.name] * members_dim.size.value(ratios))
-            rows = round(self.base_sizes[rows_dim.name] * rows_dim.size.value(ratios))
-            member_shapes[name] = (members, rows)
-        groups = param_groups(params, rules, ratios, base_lr, base_eps,
+        ratios = self.ratios(scale, self._axes(rules, ("lr", "eps", "weight_decay", "one_minus_beta1",
+                                                       "one_minus_beta2")) | self._member_axes())
+        groups = param_groups(dict(model.named_parameters()), rules, ratios, base_lr, base_eps,
                               optimizer=optimizer, graph=self.graph, engine_name=self.engine_name,
                               transposed=self.transposed, base_weight_decay=base_weight_decay,
                               base_betas=base_betas,
-                              member_shapes=member_shapes)
+                              member_shapes=self._member_shapes(ratios))
         for group in groups:
             group["name"] = original_parameter_name(group["name"])
         return groups
 
+    def _member_axes(self) -> set[str]:
+        return {axis for dims in self.storage_member_dims.values() for dim in dims for axis in dim.size.axes}
+
+    def _member_shapes(self, ratios: Mapping[str, float]) -> dict[str, tuple[int, int]]:
+        """(members, rows) of each parameter whose storage stacks grouped matrices (`storage_member_dims`)."""
+        return {name: tuple(round(self.base_sizes[dim.name] * dim.size.value(ratios)) for dim in dims)
+                for name, dims in self.storage_member_dims.items()}
+
+    def _matrices(self, name: str, shape, member_shapes) -> tuple[int, int]:
+        """A stored parameter as (members, rows): stacked matrices (`Param.shape`: group + out + in; stored
+        transposed, the rows are its fan-in; extra leading size-1 dims count as members)."""
+        if name in member_shapes:
+            return member_shapes[name]
+        param = self.graph.params[name]
+        lead = len(shape) - len(param.out_dims) - len(param.in_dims)
+        side = len(param.in_dims if name in self.transposed else param.out_dims)
+        return math.prod(shape[:lead]), math.prod(shape[lead:lead + side])
+
     @torch.no_grad()
-    def init_(self, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping[str, float]) -> None:
-        """Re-initialise fresh parameters with the scaled base-model init.
+    def init_(self, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping[str, float],
+              law: InitLaw | str = InitLaw.GAUSSIAN) -> None:
+        """Re-initialise fresh parameters with the scaled base-model init, random ones drawn from ``law``
+        (`init_law`).
 
         Parameters declared ``pretrained=True`` are checkpoint state and are deliberately left untouched. Fresh
         frozen parameters are still initialised.
         """
         params = {original_parameter_name(name): p for name, p in model.named_parameters()}
-        for name, kind, value in self.init_plan(model, rules, scale):
+        for name, kind, value in self.init_plan(model, rules, scale, law):
             p = params[name]
             if kind == "zero":
                 p.zero_()
             elif kind == "const":
                 p.fill_(value)
+            elif kind == "orthogonal":
+                orthogonal_(p, *value)
             else:
                 p.normal_(0.0, value)
 
-    def init_plan(self, model: nn.Module, rules: Mapping[str, Rule],
-                  scale: Mapping[str, float]) -> list[tuple[str, str, float]]:
-        """Concrete ``(name, kind, value)`` initialization operations, shared with code generation."""
-        ratios = self.ratios(scale, self._axes(rules, ("init_std",)))
+    def init_plan(self, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping[str, float],
+                  law: InitLaw | str = InitLaw.GAUSSIAN) -> list[tuple[str, str, float | tuple[float, int, int]]]:
+        """Concrete ``(name, kind, value)`` initialization operations, shared with code generation: ``orthogonal``
+        ones carry (std, members, rows) (`init_law.orthogonal_`)."""
+        law = InitLaw(law)
+        ratios = self.ratios(scale, self._axes(rules, ("init_std",)) | self._member_axes())
+        member_shapes = self._member_shapes(ratios)
         plan = []
-        for stored_name, _ in model.named_parameters():
+        for stored_name, p in model.named_parameters():
             name = original_parameter_name(stored_name)
             graph_param = self.graph.params.get(self.engine_name(name))
             if graph_param is not None and graph_param.pretrained:
@@ -386,8 +405,12 @@ class Traced:
             if rule.init_std is None:
                 plan.append((name, "zero", 0.0))
                 continue
-            scale = rule.init_std.value(ratios)
-            plan.append((name, kind, value * scale))
+            scaled = value * rule.init_std.value(ratios)
+            if kind == "normal" and law == InitLaw.ORTHOGONAL:
+                plan.append((name, "orthogonal", (scaled, *self._matrices(self.engine_name(name), p.shape,
+                                                                          member_shapes))))
+            else:
+                plan.append((name, kind, scaled))
         return plan
 
     def apply_multipliers(self, model: nn.Module, rules: Mapping[str, Rule],

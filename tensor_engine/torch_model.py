@@ -27,6 +27,7 @@ import torch
 import torch.nn.functional as F
 
 from .graph import Graph, Op, Tensor
+from .init_law import InitLaw
 from .parameterize import Rule
 from . import roles
 from . import torch_ops as ops
@@ -80,8 +81,9 @@ class _Params(torch.nn.ParameterDict):
 
 class GraphModel(torch.nn.Module):
     def __init__(self, graph: Graph, derivation: Derivation | None, rules: Mapping[str, Rule], shape: Shape,
-                 base_std: Mapping[str, float] | None = None, unit: bool = False, seq_len: int | None = None):
-        """``unit``: unit scaling. Stored matrices start with unit entries and a forward multiplier
+                 base_std: Mapping[str, float] | None = None, unit: bool = False, seq_len: int | None = None,
+                 init_law: InitLaw | str = InitLaw.GAUSSIAN):
+        """``init_law``: how random parameters are drawn (`init_law`). ``unit``: unit scaling. Stored matrices start with unit entries and a forward multiplier
         carries their base gain, 1/sqrt(base fan-in) (use with the `UnitInit` gauge, whose rules move the
         width dependence into the multiplier too); with ``seq_len``, the ops with a unit-scaling constant
         (activations, attention's average) are also divided by their theoretical init RMS for unit inputs
@@ -89,6 +91,7 @@ class GraphModel(torch.nn.Module):
         super().__init__()
         self.register_buffer("_dtype_anchor", torch.empty(0), persistent=False)
         self.graph, self.shape, self.rules, self.unit = graph, shape, rules, unit
+        self.init_law = InitLaw(init_law)
         graph_inputs = {tensor.name for tensor in graph.tensors.values() if tensor.producer is None}
 
         def validate_lineage(value, op):
@@ -160,7 +163,7 @@ class GraphModel(torch.nn.Module):
                            init_op=self._init_op, training=self.training,
                            dtype=self._dtype_anchor.dtype, runtime_size=self._runtime_size,
                            position_extents=self.graph.position_extents, constant=self.numeric_constant,
-                           buffer=lambda name: self.fixed_buffer(name, 0))
+                           buffer=lambda name: self.fixed_buffer(name, 0), init_law=self.init_law)
 
     def fixed_buffer(self, name: str, layer: int) -> torch.Tensor:
         key = name, layer

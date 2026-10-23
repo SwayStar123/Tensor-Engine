@@ -37,7 +37,7 @@ from ..capture import join_scaled, leading_indices
 from ..claims import DEPTHMIX_CONVEX_BOUND, DEPTHMIX_MEAN, DEPTHMIX_SPREAD_WEIGHTS, DEPTHMIX_UNIFORM_WEIGHTS
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Tensor
-from .base import Primitive, base_std
+from .base import Primitive
 from .depth_stack import DepthStack, _count_key, stack_depth, stack_start
 
 UNCORRELATED = Stated(
@@ -199,10 +199,6 @@ class DepthRead(Primitive):
     def base_gain(self, op, ctx):
         """1/sqrt(base features): a random query's logits w . u then start O(1)."""
         return 1 / math.sqrt(math.prod(ctx.base_size(dim) for dim in op.output.dims))
-
-    def init(self, op, shape, scale, ctx):
-        import torch
-        return torch.randn(shape) * base_std(op, ctx) * scale
 
     def limit(self, op, model, xs, layer, name):
         """The executed mixture as series operations: the sources (the stack's entries and the partial sum) side by side,

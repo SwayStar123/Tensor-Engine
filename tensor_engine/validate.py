@@ -27,6 +27,7 @@ import torch.nn.functional as F
 
 from .assumptions import GradientScale
 from .exponents import ONE, Mono
+from .init_law import InitLaw
 from .onset import forward_sweep, onset
 from .primitives import of
 from .solve import Derivation, derive_for
@@ -170,7 +171,7 @@ def _objective(t, y, targets, batch: int):
 def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *, seq: int = 16, batch: int = 4,
             base_lr: float = 1e-3, base_eps: float = BASE_EPS, seeds: int = 3, assumptions=None,
             init_independent_of=("depth",), derivation: Derivation | None = None, positions: Mono = ONE,
-            rules: dict | None = None, step: int = 1, seed_offset: int = 0):
+            rules: dict | None = None, step: int = 1, seed_offset: int = 0, init_law: InitLaw | str = InitLaw.GAUSSIAN):
     """Per ratio along ``axis``: RMS of every quantity, averaged over seeds. Returns
     (derivation, rules, {ratio: {(quantity, name): value}}).
 
@@ -182,7 +183,8 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
     (`_inputs`) and the loss is cross-entropy against uniform random classes of the loss input (`_classes`); with
     several loss inputs (an auxiliary objective, `Graph.loss`), the sum of each one's (`_objective`). ``step`` selects
     the optimizer update to measure: preceding updates use deterministic fresh batches, and the reported forward,
-    gradients and delta use one fresh batch immediately before and after the selected update."""
+    gradients and delta use one fresh batch immediately before and after the selected update. ``init_law``: how the
+    random parameters are drawn (`init_law`)."""
     if isinstance(step, bool) or not isinstance(step, int) or step < 1:
         raise ValueError("measurement requires a positive integer selected step")
     from .parameterize import parameterize
@@ -196,7 +198,7 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
         acc: dict[tuple[str, str], list[float]] = {}
         for seed in range(seed_offset, seed_offset + seeds):
             torch.manual_seed(seed)
-            model = GraphModel(graph, d, rules, shape)
+            model = GraphModel(graph, d, rules, shape, init_law=init_law)
             single = len(graph.loss_inputs) == 1 and len(graph.loss_inputs[0].dims) == 1
             opt = EngineOptimizer(param_groups(model, base_lr, base_eps, optimizer=optimizer))
 
@@ -397,7 +399,7 @@ def _recorded_values(recorder, name, position):
 
 
 def _module_measure(build: Callable, example: Callable, traced, d: Derivation, rules, optimizer, axis: str,
-                    ratios, *, base_lr: float, base_eps: float, seeds: int, steps: int, device):
+                    ratios, *, base_lr: float, base_eps: float, seeds: int, steps: int, device, init_law):
     """Measure one scaling axis on fresh instances of the user's module."""
     base = {name: traced.bases[name] for name in traced.build_axes}
     fixed_scale = {name: value for name, value in traced.bases.items() if name not in traced.build_axes}
@@ -430,7 +432,7 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                 marker_ratios = traced.ratios(scale)
                 set_multiplier_values({name: d.factors[name].value(marker_ratios)
                                        for name in traced.multiplier_names})
-                traced.init_(model, rules, scale)
+                traced.init_(model, rules, scale, law=init_law)
                 traced.apply_multipliers(model, rules, scale, d.factors)
                 inputs = tuple(x.to(device) if isinstance(x, torch.Tensor) else x for x in example(model))
                 model.eval()
@@ -482,12 +484,13 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
 def module_conformance(build: Callable, example: Callable, traced, derivation: Derivation, rules: Mapping,
                        optimizer, ratios=(1, 2, 4), *, base_lr: float = 1e-3, base_eps: float = BASE_EPS,
                        seeds: int = 3, steps: int = 1, device="cpu",
-                       gradient_scale: GradientScale | str = GradientScale.TRAINING
-                       ) -> dict[str, list[Check]]:
+                       gradient_scale: GradientScale | str = GradientScale.TRAINING,
+                       init_law: InitLaw | str = InitLaw.GAUSSIAN) -> dict[str, list[Check]]:
     """Measure forward, gradient, and update slopes across traced axes.
 
     Probes run in eval mode; steps run in training mode. With multiple steps, delta is cumulative and
-    comparison uses a one-step prediction. Unsupported traced intermediates fail explicitly.
+    comparison uses a one-step prediction. Unsupported traced intermediates fail explicitly. ``init_law``: how
+    `TracedModel.init_` draws the random parameters.
     """
     if len(ratios) < 3:
         raise ValueError("module conformance requires at least three size ratios")
@@ -509,7 +512,8 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
             raise ValueError(f"{axis}: ratios produce fractional dimensions {sizes}")
         executed = tuple(size / base_size for size in rounded)
         data = _module_measure(build, example, traced, derivation, rules, optimizer, axis, executed,
-                               base_lr=base_lr, base_eps=base_eps, seeds=seeds, steps=steps, device=device)
+                               base_lr=base_lr, base_eps=base_eps, seeds=seeds, steps=steps, device=device,
+                               init_law=init_law)
         result[axis] = _checks(traced.graph, derivation, rules, optimizer, axis, executed, data, gradient_scale,
                                init_independent_of=("depth",), positions=ONE, seq=16)
         got, expected = measured(result[axis]), expected_quantities(traced.graph)
