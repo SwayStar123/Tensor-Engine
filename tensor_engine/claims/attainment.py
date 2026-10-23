@@ -95,7 +95,10 @@ def forward_upper_only(op: Op, term: Affine, role_term: Affine,
 
     A term is cited to the claim outputs it equals. One that equals none (a pretrained weight's grown part acting as
     an update, whose gain a claim returns alone) is classified by the unique table entry of a claim the rule read
-    whose role it has; with no such entry it is the table's "passthrough" (no claim outputs it)."""
+    whose role it has (the role identifies the claim term, so a claim that did not output the term can be credited; more
+    than one such claim raises); with no such entry it is the table's "passthrough" (no claim outputs it). Unlike
+    `nondegeneracy._pseudo_source` the fallback needs no single-input guard: the row must still match a passthrough
+    entry by role, and an unlisted role raises."""
     term = term if isinstance(term, Affine) else Affine(term)
     refs = []
     for claim, outputs in records:

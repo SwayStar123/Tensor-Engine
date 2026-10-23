@@ -540,6 +540,24 @@ def test_ambiguous_forward_positivity_classification_is_an_error(monkeypatch):
         forward_upper_only(z.producer, symbolic, symbolic, [], attains_table())
 
 
+def test_no_forward_role_is_listed_both_as_passthrough_and_under_a_claim():
+    from tensor_engine.claims.attainment import attains_table
+    roles: dict[tuple[str, str], set[str]] = {}
+    for key in attains_table():
+        if key[1] == "forward":
+            roles.setdefault((key[0], key[4]), set()).add("passthrough" if key[2] == "passthrough" else "claim")
+    mixed = sorted(role for role, sources in roles.items() if len(sources) > 1)
+    assert not mixed, f"forward roles classified both as passthrough and by a claim: {mixed}"
+
+
+def test_the_passthrough_check_fires_on_a_mixed_role(monkeypatch):
+    from tensor_engine.claims import positivity
+    monkeypatch.setitem(positivity.ATTAINS, ("relu_probe", "forward", "passthrough", 0, "x0"), "exact")
+    monkeypatch.setitem(positivity.ATTAINS, ("relu_probe", "forward", "some_claim", 0, "x0"), "exact")
+    with pytest.raises(AssertionError, match="relu_probe"):
+        test_no_forward_role_is_listed_both_as_passthrough_and_under_a_claim()
+
+
 def test_dividing_only_by_attained_forward_terms_is_not_stated(monkeypatch):
     g = Graph()
     x = g.input("x", g.dim("fixed"))
