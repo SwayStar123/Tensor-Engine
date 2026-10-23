@@ -883,7 +883,9 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   times converges for every T, m, although the repeated batch's Gram matrix is singular for m ≥ 2. The five selectable
   finite-width quantities agree coordinatewise under deduplication (`adam_batch_dedup_quantities`), and their mixed-time
   degree-one empirical averages converge to the distinct-batch expectation (`adam_batch_tanh_repeated_avg`). Unequal
-  weights, dependent distinct inputs and B > d remain open.
+  multiplicities now have an exact every-width weighted-Adam run identity (`adam_batch_tanh_weighted`); the weighted
+  limit/pivot discharge (expected but unproved: nonzero pivots of the weighted configuration under a nonsingular
+  distinct-input Gram and positive multiplicities), dependent distinct inputs and B > d remain open.
 - [x] Round 4, relu with Adam: `claims/adam_relu.py` (L4 — non-smooth activations, above)
 - Open: iid-network-law corollary; ε → 0; that the limit moves
   (checked numerically)

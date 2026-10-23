@@ -250,6 +250,17 @@ def adam_batch_dedup_quantities_identity : Prop :=
       Programs.AdamBatch.bH2 c.act S.W S.U (c.xs b) i, S.v i,
       Programs.AdamBatch.bDelta2 c.act c.dact (c.dl b) S.W S.U S.v (c.xs b) i] k
 
+/-- Exact at every width and for every number of steps: if σ maps each example in an expanded batch to one of B' distinct inputs and the fiber over u has multiplicity m_u, Adam on the expanded batch equals Adam on the distinct inputs with logistic loss derivative weighted by B' m_u / B. Thus the effective mean-loss weight is m_u / B. This finite-width statement has no Gram, regularity, or Gaussian hypothesis; its fiber hypotheses are satisfiable (e.g. B = 3, fibers 2 and 1). A limit conclusion remains conditional on proving the weighted configuration's pivot hypotheses.
+    Used by: unequal-multiplicity batches trained by Adam. -/
+def adam_batch_tanh_weighted_identity : Prop :=
+  ∀ {d : ℕ} (B B' : ℕ) (hB : 0 < B) (hB' : 0 < B') (σ mult : ℕ → ℕ)
+    (ys : ℕ → ℝ) (xs : ℕ → Fin d → ℝ) (η β₁ β₂ e0 : ℝ),
+    (∀ b < B, σ b < B') →
+    (∀ u < B', ((Finset.range B).filter fun b => σ b = u).card = mult u) →
+    ∀ {n : ℕ} (S : Programs.AdamBatch.Net n d) (t : ℕ),
+      Programs.AdamBatch.run (Programs.AdamBatch.weightedTanhCfg B' hB' ys xs (fun u => (B' : ℝ) * mult u / B) η β₁ β₂ e0) S t =
+        Programs.AdamBatch.run (Programs.AdamBatch.tanhCfg B hB (fun b => ys (σ b)) (fun b => xs (σ b)) η β₁ β₂ e0) S t
+
 /-- Configuration: B' ≥ 1 distinct samples (inputs x_u ∈ ℝ^d with a NONSINGULAR Gram matrix, labels y_u ≠ 0) each repeated m ≥ 1 times, i.e. the batch of m B' samples b < m B' with input x_(b/m) and label y_(b/m) (`tanhCfg (m B')`; for m ≥ 2 its input Gram matrix is singular and `adam_batch_gram_pivots` does not apply to it), tanh with the logistic loss, η ≠ 0, 0 ≤ β₁ < 1, 0 < β₂ < 1, ε > 0. The deduplication along b ↦ b/m is the batch of the B' distinct samples itself (`dedup_tanh_repeat`: B'/(m B') · m = 1, so the aggregated loss derivative is the sample's own), whose limit exists under the Gram condition (`adam_batch_tanh_gram`); by `adam_batch_dedup` the executed output of the repeated batch on x_b after t ≤ T μP Adam steps converges in probability to the limit E[v*_t tanh(h2*_(t, b/m))] of the distinct batch at the class b/m, for every T and every m. Non-vacuity: `gram_witness_det` (the standard basis of ℝ^B' for every B' ≥ 1; the second conjunct). Covers: repeated inputs of equal label sign multiplicity. Not covered: unequal multiplicities with the logistic loss (the aggregated loss is a weighted logistic loss, `adam_batch_dedup` applies but `tanhCfg` does not), batches of dependent distinct inputs, and B' > d (the Gram matrix of the distinct inputs must be nonsingular).
     Used by: non-vacuity of `adam_batch_limit` for a SINGULAR input Gram matrix: a batch in which every sample is repeated m times. -/
 def adam_batch_tanh_repeated_identity : Prop :=
