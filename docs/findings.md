@@ -107,7 +107,6 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 
 - [SDE factors fix noise and memory clocks, not the mean force](findings_log.md#2026-10-12--sde-factors-fix-noise-and-memory-clocks-not-the-mean-force)
 
-
 - [SGD adapter onset and fixed-beta transfer: descriptive measurements](findings_log.md#2026-10-12--sgd-adapter-onset-and-fixed-beta-transfer-descriptive-measurements)
 
 - [The AttnRes later-step detector lacks a power control](findings_log.md#2026-10-12--the-attnres-later-step-detector-lacks-a-power-control)
@@ -178,19 +177,14 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 
 ## Current beliefs (summary; updated 2026-10-22)
 
-
-
 Capture follows executed key masking and bounded-logit Sinkhorn. Delta-rule reads, routing, learned pooling and
 products preserve a capture law only under the explicit joint-independence premise; otherwise they remain unknown.
 
 Direct operand reads are classified from attained forward and change alternatives; mHC's Sinkhorn read is unknown
 (neither vanishing nor attained) under the copy-deviation rules ([findings_log](findings_log.md#2026-10-16--mhc-sinkhorn-reads-are-unknown-under-the-copy-deviation-rules)).
 
-
 A fixed sliding-window attention mask scales by the number of unmasked keys per query, not the stored key extent;
 fixed masks without a derivable visibility law reject.
-
-
 
 Feature means and sums are fixed linear maps with fan-in equal to the product of reduced feature extents. Under the
 coordinate-independence reading, a mean's forward scale is fan-in^-1/2 and its per-coordinate VJP is fan-in^-1; a
@@ -275,7 +269,6 @@ The constant Adam gain lr survives initialized cross-entropy: the proved sign-fl
 induced hidden/logit/linearization error is $O_p(\eta n^{-1/6}\sqrt{\log n})$.  The trained-weight case remains open;
 finite-step operator and rank bounds do not control the adaptive cotangent alignment needed for its sign pattern.
 Three reset-moment Adam steps are finite-width evidence only.
-
 
 First-step coefficients reject reshape selections until sparse gradient moments are supported.
 

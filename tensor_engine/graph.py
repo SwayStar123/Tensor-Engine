@@ -28,9 +28,16 @@ from .exponents import ONE, Mono, Number
 class Dim:
     name: str
     size: Mono  # how the dimension grows, e.g. Mono.of(width=1)
+    extent: int | None = None  # exact physical extent when it is invariant across shapes
 
     def __str__(self) -> str:
         return self.name
+
+    def validate_extent(self, value: int) -> None:
+        if self.extent is not None and value != self.extent:
+            raise ValueError(
+                f"dimension {self.name!r} has exact extent {self.extent}, not base size {value}"
+            )
 
 
 def total_size(dims: tuple[Dim, ...]) -> Mono:
@@ -199,11 +206,13 @@ class Graph:
         self.position_extents: dict[tuple[str, int], int] = {}   # (graph input, axis) -> its traced position count
 
     # ----- declarations -------------------------------------------------------------
-    def dim(self, name: str, **axes: Number) -> Dim:
+    def dim(self, name: str, *, extent: int | None = None, **axes: Number) -> Dim:
         """A feature dimension; ``dim("hidden", width=1)`` grows with width, ``dim("vocab")`` is fixed."""
         if name in self.dims:
             raise ValueError(f"duplicate dim {name!r}")
-        d = Dim(name, Mono.from_dict(axes))
+        if extent is not None and (not isinstance(extent, int) or isinstance(extent, bool) or extent < 1 or axes):
+            raise ValueError(f"dim {name!r}: exact extent requires a positive fixed dimension")
+        d = Dim(name, Mono.from_dict(axes), extent)
         self.dims[name] = d
         return d
 

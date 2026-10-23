@@ -24,6 +24,7 @@ def _eps(op, ctx):
 
 class Norm(Primitive):
     kind = "norm"
+    layout_preserving = True
     equivariant = True
     constant_param = True                   # starts at ones
     assumes = (NORM_EPS_DOMINANCE,       # every norm variant (rms, l2, with or without a gain)
@@ -227,7 +228,7 @@ class Norm(Primitive):
     def limit(self, op, model, xs, layer, name):
         """The normalisation (the executor's, without its gain), then the gain as a product. An L2 norm over growing
         dims divides by a sum over them: true sum = r^power x coef x the particles' sum."""
-        axes = model.act_axes(op.output.dims)
+        axes = model.act_axes(op.output)
 
         def normalise(a):
             return self.run(op, [a], None, model.ctx)

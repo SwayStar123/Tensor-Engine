@@ -47,6 +47,7 @@ class Layout:
         self.graph, self.base, self.virtual = graph, dict(base), virtual
         self.sources: dict[str, frozenset[str]] = {}    # parity source -> the growing dims its random entries vary along
         for d in graph.dims.values():
+            d.validate_extent(self.base[d.name])
             w = d.size.get("width")
             if w not in (0, 1):
                 raise NotImplementedError(f"dim {d.name} grows like width^{w}; only fixed or linear dims are supported")
@@ -101,7 +102,11 @@ class Node:
     __slots__ = ("value", "axes", "shape", "grad", "cov", "rad", "over", "name", "mask")
 
     def __init__(self, value: Series, axes: tuple, shape: tuple, name: str = "", mask: torch.Tensor | None = None):
-        self.value, self.axes, self.shape, self.name, self.mask = value, tuple(axes), tuple(shape), name, mask
+        axes, shape = tuple(axes), tuple(shape)
+        if len(axes) != len(shape):
+            label = f"{name}: " if name else ""
+            raise ValueError(f"{label}TP physical rank {len(shape)} does not match axes {axes}")
+        self.value, self.axes, self.shape, self.name, self.mask = value, axes, shape, name, mask
         self.clear()
 
     def clear(self) -> None:
@@ -279,8 +284,6 @@ class Tape:
         """A fixed linear map of the arrays (reshape, rope, ...). ``sums``: the dims whose coordinates the map copies x
         into (new axes of copies), which its gradient sums over (`_summed`)."""
         shape = tuple(fn(x.zeros(self.dtype)).shape)
-        if len(shape) != len(axes):
-            raise NotImplementedError(f"{name}: TP physical rank {len(shape)} does not match axes {axes}")
         out = x.value.map(fn)
         node = Node(out, axes, shape, name)
 
