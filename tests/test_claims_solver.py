@@ -178,15 +178,11 @@ def test_every_advertised_search_collection_is_nondegenerate():
         assert searches, name
         assert all(search.objectives for search in searches), name
         assert any(any(len(alternatives) >= 2 for alternatives in search.disjunctions) for search in searches), name
-        # an accepted search, or a rejected one whose tree certifies an infeasible branch
-        assert any(search.result is not None or any(leaf.infeasible for leaf in leaves(search.tree))
-                   for search in searches), name
-
-    rejected = [search for search in CERTS["AttentionUnitScoresAdam"][1].certificates
-                if isinstance(search, sc.SearchCertificate) and search.result is None]
-    assert rejected
-    assert any(leaf.infeasible for search in rejected for leaf in leaves(search.tree))
-    assert all(sc.verify(search) == [] and sc.search_check(search) for search in rejected)
+        assert all(sc.verify(search) == [] and sc.search_check(search) for search in searches), name
+        # a rejected search is the emptiness case of `SearchSound`: every leaf of its tree is infeasible
+        assert all(leaf.infeasible for search in searches if search.result is None for leaf in leaves(search.tree)), name
+    assert any(search.result is None for name in advertised for search in CERTS[name][1].certificates
+               if isinstance(search, sc.SearchCertificate))
 
 
 @pytest.mark.parametrize("name", CERTIFIED)
