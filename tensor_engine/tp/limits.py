@@ -13,7 +13,7 @@ from fractions import Fraction
 
 import torch
 
-from .series import Scalar, Series, par_merge, product_origin, sum_origin
+from .series import Scalar, Series, par_merge, sum_origin
 from .updates import AdamPairs, AdamRunning, FiniteRank, leading_common, muon_core
 
 
@@ -107,18 +107,20 @@ class Orthogonal(LimitRule):
         coefs = torch.cat([torch.full((f[0].shape[1],), filter_weight(filt, t - s), dtype=ds.dtype) for s, f in live])
         e_d, e_x = live[0][1][2], live[0][1][3]
         pd, px = live[0][1][4], live[0][1][5]
-        origin = sum_origin(*(f[6] for _, f in live))
+        dd = frozenset().union(*(f[6] for _, f in live))
+        dx = frozenset().union(*(f[7] for _, f in live))
+        origin = sum_origin(*(f[8] for _, f in live))
         if m.members > 1:        # a stack whose members grow in number: each member's matrix is orthogonalised on its own
-            return self.per_member(m, h, ds, xs, coefs, e_d, e_x, pd, px, origin)
+            return self.per_member(m, h, ds, xs, coefs, e_d, e_x, pd, px, dd, dx, origin)
         cores = muon_core(ds, xs, e_d, e_x, coefs, m.base_in, m.base_out, 1, 1, _stored_eps(h))
-        return [FiniteRank(Series.of(ds, e_d, pd, origin), Series.of(xs, e_x, px),
+        return [FiniteRank(Series.of(ds, e_d, pd, origin, dependencies=dd), Series.of(xs, e_x, px, dependencies=dx),
                            -h.lr.coef * h.mult.coef * k,
                            h.lr.exp + h.mult.exp + shift,
                            m.base_in, m.base_out, m.resolution, m.key, m.along)
                 for shift, k in cores]
 
     @staticmethod
-    def per_member(m, h, ds, xs, coefs, e_d, e_x, pd, px, origin):
+    def per_member(m, h, ds, xs, coefs, e_d, e_x, pd, px, dd, dx, origin):
         """Per-member Muon on a stack of ``m.members`` matrices (a growing group, every member reading the same input) with
         a fixed number of rows each and a growing input: member i's gradient is D_i diag(coefs) X^T, so its quintic acts on
         the core through the Gram matrices A_i = D_i^T D_i (a plain sum over its fixed rows) and B = X^T X (a moment over
@@ -132,7 +134,8 @@ class Orthogonal(LimitRule):
         for index, (shift, _) in enumerate(blocks[0][1]):      # every member has the same exponents
             d_new = torch.cat([block @ cores[index][1] for block, cores in blocks], 0)
             eye = torch.eye(d_new.shape[1], dtype=d_new.dtype) * (-h.lr.coef * h.mult.coef)
-            updates.append(FiniteRank(Series.of(d_new, e_d, pd, origin), Series.of(xs, e_x, px), eye,
+            updates.append(FiniteRank(Series.of(d_new, e_d, pd, origin, dependencies=dd),
+                                      Series.of(xs, e_x, px, dependencies=dx), eye,
                                       h.lr.exp + h.mult.exp + shift,
                                       m.base_in, m.base_out, m.resolution, m.key, m.along))
         return updates
@@ -172,7 +175,8 @@ class Orthogonal(LimitRule):
         for index, (shift, _) in enumerate(done[0]):      # every member has the same exponents
             orth = torch.stack([cores[index][1] for cores in done])
             out.add_term(h.lr.exp + h.mult.exp + e + shift,
-                         orth.reshape(term.coef.shape) * (-h.lr.coef * h.mult.coef), term.parity, term.origin)
+                         orth.reshape(term.coef.shape) * (-h.lr.coef * h.mult.coef), term.parity, term.origin,
+                         dependencies=term.dependencies)
         return out.prune()
 
 
@@ -192,25 +196,28 @@ class AdamEntrywise(LimitRule):
         return m.own.step_rms()
 
     def new_state(self):
-        return {"adam": None, "par": None, "origin": None, "top": None}
+        return {"adam": None, "par": None, "dependencies": frozenset(), "origin": None, "top": None}
 
     def explicit_step(self, model, key, node, g, t, h, state):
         lead = g.lead
         if state["adam"] is None:
             state["adam"] = AdamRunning(h.betas, _stored_eps(h))
         if lead is not None:
-            par = g.terms[lead].parity
-            state["par"] = par if state["par"] is None else par_merge(state["par"], par)
-            origin = g.terms[lead].origin
+            term = g.terms[lead]
             if state["top"] is None or lead > state["top"]:
-                state["top"], state["origin"] = lead, origin
+                state["top"] = lead
+                state["par"] = term.parity
+                state["dependencies"] = term.dependencies
+                state["origin"] = term.origin
             elif lead == state["top"]:
-                state["origin"] = sum_origin(state["origin"], origin)
+                state["par"] = par_merge(state["par"], term.parity)
+                state["dependencies"] |= term.dependencies
+                state["origin"] = sum_origin(state["origin"], term.origin)
         steps = state["adam"].push(None if lead is None else g.terms[lead].coef, lead)
         out = Series()
         for shift, psi in (steps or {}).items():
             out.add_term(h.lr.exp + h.mult.exp + shift, psi * (-h.lr.coef * h.mult.coef), state["par"] or {},
-                         state["origin"])
+                         state["origin"], dependencies=state["dependencies"])
         return out.prune()
 
 

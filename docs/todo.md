@@ -480,6 +480,11 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     remove the term where parity / independence says it is exactly zero (an unfrozen base's W x at a repeated input);
   - pretrained structure: the grown part now acts with its pretraining structure; run the Muon / HyperP-to-Adam
     coordinate check in `experiments/pretrained_base_coord.py`;
+
+  - the pretrained lazy LoRA arm's unembed r^-1/2 change remains under a retained, structurally dependent order-0 Z-dot
+    estimate: identify independent particle groups for its uncertainty or adapt V before claiming that effect resolved;
+  - pretrained structure: the grown part now acts with its pretraining structure; add a coordinate check of a Muon /
+    HyperP-pretrained base fine-tuned with Adam;
   - sphere TP dynamics remain unsupported: construction rejects every sphere parameter with its name and mode.
     Enabling them requires independent TP-limit / shipped `EngineOptimizer` replicas at several widths and at least
     three seeds, a predeclared statistic and replicate-spread acceptance region, plus power controls for an incorrect

@@ -101,6 +101,12 @@ distinction as an unenforced nondegeneracy read. This is the engine's conditiona
 empirical optimizer classification. Only its SGD specialization corresponds to the head-collapse argument of Bordelon
 et al., which treats transformer SGD at infinite head dimension (`docs/papers/multihead_limits.md` [N:1708-1765]).
 
+## 2026-10-22 — Structural Gaussian independence removes exact Z-dot terms
+
+Z-dot is omitted exactly when an input order is structurally independent of the opposite Gaussian family; mixed-dependency
+orders remain conservative, and pretrained lazy LoRA remains unresolved because structured samples lack an uncertainty
+estimate.
+
 ## 2026-10-23 — mHC first-step copy deviations and residual-gate transient orders
 
 In the zero-epsilon two-step hyper-residual TP fixture the reported copy deviations agree with the engine at the steady
