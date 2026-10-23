@@ -240,7 +240,7 @@ def routed_linear_graph(*, transpose: bool = False) -> Graph:
 
 
 def delta_rule_variant(*, decay: str = "channel", erase: bool = True, same_qk: bool = False,
-                       gap: bool = False, value_preserving: bool = False) -> Graph:
+                       gap: bool = False, transform: str | None = None) -> Graph:
     """A small scan graph for structural branches the end-to-end conformance case does not select."""
     g = Graph()
     heads, key, value = g.dim("heads"), g.dim("key", width=1), g.dim("value", width=1)
@@ -253,8 +253,8 @@ def delta_rule_variant(*, decay: str = "channel", erase: bool = True, same_qk: b
         dims = heads if decay == "scalar" else (heads, key)
         raw = g.input("decay_raw", dims, encoding="dense")
         gate = g.act(raw, "bounded_decay", "decay") if gap else raw
-        if value_preserving:
-            gate = g.act(gate, "identity", "decay_identity")
+        if transform is not None:
+            gate = g.act(gate, transform, "decay_transform")
     out = g.delta_rule(q, k, v, gate, beta, "scan", memory=Mono.of(width=1), erase=erase)
     g.loss(out)
     return g
@@ -1388,7 +1388,8 @@ def _frontier_variant_queries() -> dict:
         (delta_rule_variant(decay="absent", erase=False), Assumptions()),
         (delta_rule_variant(same_qk=True), Assumptions()),
         (delta_rule_variant(gap=True), Assumptions()),
-        (delta_rule_variant(value_preserving=True), Assumptions()),
+        (delta_rule_variant(transform="identity"), Assumptions()),
+        (delta_rule_variant(transform="relu"), Assumptions()),
     )
     for graph, assumptions in delta_cases:
         op = next(op for op in graph.ops if op.kind == "delta_rule")
@@ -2032,13 +2033,13 @@ def test_attribute_witness_diagnostic_gap_is_scoped(monkeypatch, dependency):
         return terms
 
     if dependency == "upstream":
-        gap = delta_rule._has_contraction_gap
+        certificate = delta_rule._contraction_certificate
 
-        def contraction_gap(tensor):
+        def contraction_certificate(tensor):
             tensor.producer.attrs.get("unencoded_diagnostic", Mono())
-            return gap(tensor)
+            return certificate(tensor)
 
-        monkeypatch.setattr(delta_rule, "_has_contraction_gap", contraction_gap)
+        monkeypatch.setattr(delta_rule, "_contraction_certificate", contraction_certificate)
     args = next(_attribute_rule_args({"forward": forward}, op))
     reads = {}
     _instrument_attribute_call(args, reads)
