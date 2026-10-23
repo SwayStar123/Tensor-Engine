@@ -518,10 +518,11 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
   - **Open, AttnRes (DepthMix):**
     - calibrate selected per-step depth changes at steps 5/20/50 for Adam and Muon with the paired three-seed
       finite-depth null harness, including a known violation injected into the executed model as a power control at
-      every operating point, firing on a strict majority of changes (`experiments/attnres_depth_steps.py`; the earlier all-change rule failed under real seed variance at reduced shape); open: the depth^-1 control sharing the target's
-      finite-depth slope bias is an unverified assumption. The earlier 41/40/29 counts are uncalibrated and
-      have no power control; only after this run may an optimizer-dependent conclusion be drawn or the trained-depth
-      changes be derived;
+      every operating point. The earlier 41/40/29 counts are uncalibrated and have no power control; only after this
+      run may an optimizer-dependent conclusion be drawn or the trained-depth changes be derived. A CPU-scale
+      three-seed attempt (2026-10-23) found the injected-violation power control does not fire at every operating
+      point under seed variance (reduced shape), so the harness needs a derived power criterion or a larger operating
+      point before it can be pre-registered;
     - derive the gradients' layer profile (~l^-1/2);
     - per-source-group scales in a depth read (with a 1/L branch multiplier the embedding entry dominates);
     - a primitive-independent conformance case for tensors read by every block remains open; the existing numerical

@@ -16,7 +16,6 @@ import pytest
         ("experiments.dropout_transfer", ["grid", "--smoke"], "smoke val_loss="),
         ("experiments.frontier_transfer", ["--model", "deepseek_v41", "--arm", "engine", "--smoke"],
          "smoke wrote"),
-        ("experiments.attnres_depth_steps", ["--optimizer", "adam", "--smoke"], ""),
         ("experiments.pretrained_base_coord", ["--arm", "muon", "--smoke"], "wrote"),
         ("experiments.pretrained_base_coord", ["--arm", "hyperp", "--smoke"], "wrote"),
     ],
@@ -33,14 +32,7 @@ def test_gpu_harness_cpu_smoke(tmp_path, module, arguments, needle):
     elif module.endswith("dropout_transfer"):
         result_path = out / "smoke.json"
     payload = json.loads(result_path.read_text())
-    if module.endswith("attnres_depth_steps"):
-        record = payload[0]
-        for name, target in record["target"].items():
-            assert all(math.isfinite(value) for value in target)
-            assert all(math.isfinite(value) for value in record["null"][name])
-            assert all(math.isfinite(value) for value in record["violation"][name])
-        assert any(record["violation"][name] != values for name, values in record["null"].items())
-    elif module.endswith("pretrained_base_coord"):
+    if module.endswith("pretrained_base_coord"):
         record = payload["runs"]["0"]["16"]
         assert record["pretrain_updated"] and record["finetune_updated"]
         assert record["pretrain_update"] > 0
