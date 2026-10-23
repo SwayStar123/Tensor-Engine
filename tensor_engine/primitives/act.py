@@ -166,7 +166,7 @@ class Act(Primitive):
             return (replace(g, rms=g.rms * act_derivative_rms(fn, r), abs_mean=g.abs * act_derivative_abs(fn, r),
                             kurt=g.kurt * act_derivative_kurtosis(fn, r), rho=mean_offdiagonal(within),
                             rho_across=float(across.mean()),
-                            uses=Uses(within, across), share=g.share * float(hd(0.0)), rows_sum_zero=False),)
+                            uses=Uses(within, across), share=g.share * float(hd(0.0)), score_rows=None),)
         return StepRule(backward, abs_mean=act_abs(fn, r), kurt=act_kurtosis(fn, r), uses=out)
 
     def limit(self, op, model, xs, layer, name):

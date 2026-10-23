@@ -1,14 +1,12 @@
 # Done
-- **P0.10.3 query-side score rows (2026-10-23).** The query and key gradients of a softmax score contraction take their
-  position covariance from the score rows' second moments (`softmax.ScoreRows`: centring projectors on each row's visible
-  keys, the dO row correlation, the other operand's covariance); W_q's covariance error 53% -> 7-9%, its step coherence
-  12-13% low -> 1-2%. First-step rules state their assumptions (`Primitive.first_step_assumes`, `StepConstants.stated`).
-- **P0.10.3 attention source axis (2026-10-23).** First-step statistics carry their tensor's position extent (merges
-  validate it; offset, interpolation, normalization and zero paths keep it; traced inputs draw at their extent), between-
-  sequence covariances are position matrices, and loss/Jacobian kernels travel on every gradient path (transported by
-  attention and position selection, energy-weighted at merges). The key gradient's source-axis covariance is derived from
-  the softmax rows' sum-zero blocks, not the query kernel; checked against executed backward signals
-  (`validate.measure_signals`) with a mutation that fails. Unequal-length, windowed and appended-key/value attention reject.
+- **P0.10.3 query-side score rows (2026-10-23).** A score contraction's query and key gradients take their position
+  covariance from the softmax rows' second moments (`softmax.ScoreRows`; findings 2026-10-23); the first-step rule states
+  its assumptions (`StepRule.stated`, `StepConstants.stated`).
+- **P0.10.3 attention source axis (2026-10-23).** First-step statistics carry their tensor's position extent, between-
+  sequence covariances are position matrices, and loss kernels travel on every gradient path (transported by attention
+  and position selection, merged by energy; a gradient without one is refused). The key gradient's covariance is the
+  softmax rows' sum-zero blocks; checked against executed backward signals with failing mutants. Unequal-length,
+  windowed and appended-key/value attention reject.
 - **P0.1 normalised-stream half-depth scores (2026-10-22).** At branch scale L^-1/2, unit Q/K gains are stable but
   leave the attention path lazy, so the linearised score is not a gain gauge; failed desideratum solves now report their
   stability conflict in `unmet()["conflict"]`.

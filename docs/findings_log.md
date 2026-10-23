@@ -5,8 +5,8 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 
 ## 2026-10-23 — The query gradient's position covariance is the score rows' second moments
 
-Setup of the two entries below. dq_t = f Sum_s dS_ts k_s, dS_t = P_t (dP_t - <P_t, dP_t>), dP_ts = dO_t . v_s. For score
-rows independent across queries and exchangeable over their n_t visible keys (values exchangeable over positions), with
+Square causal attention, T = 4, batch 4, width 8, Adam, 600 executed passes (as in the next two entries).
+dq_t = f Sum_s dS_ts k_s, dS_t = P_t (dP_t - <P_t, dP_t>), dP_ts = dO_t . v_s. For score rows independent across queries and exchangeable over their n_t visible keys (values exchangeable over positions), with
 Lambda the correlation of dO over the query rows and Pi_t the centring projector on row t's visible keys:
 E[dS_t dS_t'^T] = Lambda_tt' D_tt', D_tt = beta_t Pi_t (beta_t = row energy / (n_t - 1)), D_tt' = gamma_t gamma_t' Pi_t Pi_t'
 (gamma_t = (1 - E Sum p^2) / (n_t - 1)). So Cov(dq_t, dq_t') = Lambda_tt' tr(D_tt' K) and Cov(dk_s, dk_s') =
@@ -20,16 +20,13 @@ the self-attended score q_t . k_t, which is not exchangeable with the others.
 
 ## 2026-10-23 — The query projection's first-step signal covariance misses causal attention's first row
 
-Setup of the key-gradient entry below (square causal attention, T = 4, batch 4, width 8, Adam, 600 executed passes; reproduce both laws with
+Setup of the key-gradient entry below (square causal attention, T = 4, batch 4, width 8, Adam, 600 executed passes;
 `_executed_signal_kernels("W_q", data)` in `tests/step_constants_cases.py`). The engine gives W_q's signal covariance as the
-identity over query positions (independent rows). Executed, the first position has no signal (one visible key, so its
-score gradient is zero) and the diagonal grows with the visible-key count (0, 1.0, 1.5, 1.5). Relative Frobenius error of
-the within/between matrices (jackknife SE of each error about 1%): uses 53% at the i.i.d. target law and 54% at the skewed one; the
-query-axis loss kernel W_q carries, 53% and 83% (its cross-row part, 0.35 within and 0.31 between, against executed
-<= 0.19 and <= 0.06). So the miss is not caused by the skewed law; the law only enlarges the kernel's error. The step's
-coherence R is 2.88 against 3.27-3.30 (+- 0.02) from the executed covariance, 12-13% low. An O(1) first-step constant,
-not an exponent; measured only at this point (other lengths, masks and downstream constants not checked). Open (todo
-P0.10.3).
+identity over query positions. Executed, the first position has no signal (one visible key) and the diagonal grows with
+the visible-key count (0, 1.0, 1.5, 1.5). Relative Frobenius error: uses 53% (i.i.d. target law) and 54% (skewed); the
+query-axis loss kernel W_q carries, 53% and 83% (cross-row part 0.35 within and 0.31 between, executed <= 0.19 and
+<= 0.06). The step's coherence R is 2.88 against 3.27-3.30 (+- 0.02), 12-13% low. Measured only at this point. Open
+(todo P0.10.3).
 
 ## 2026-10-23 — The key gradient's source-axis covariance is the softmax rows' sum-zero blocks
 
@@ -38,10 +35,10 @@ shipped model (`validate.measure_signals`, jackknife errors; `tests/step_constan
 Sum_t dS_ts q_t has, for independent query rows, the covariance of the rows' sum-zero blocks over their visible keys
 (`softmax.softmax_source_uses`), with no between-sequence part: within 4% of the executed matrix (Frobenius norm), and the
 step's coherence R = 3.66 against 3.70 +- 0.06 from the executed covariance. Carrying W_q's query-axis kernel instead (the
-earlier rule) gives R = 2.47 and a matrix off by 100%. The value gradient P^T Lambda P matches within 8% (including its
-between-sequence matrix); its step coherence is 6-7% below the executed reference (Gram from the i.i.d. law, kernel from the
-data law) at both laws (3.70 against 3.97 +- 0.06 skewed, 3.56 against 3.78 +- 0.03 i.i.d.): within the model-error budget,
-unexplained. W_q's own covariance does not (entry above).
+earlier rule) gives R = 2.47 and a matrix off by 100%. The value gradient P^T Lambda P matches within 8% at the skewed law
+and 10% +- 3% at the i.i.d. law (including its between-sequence matrix); its step coherence is 6-7% below the executed
+reference (Gram from the i.i.d. law, kernel from the data law) at both laws (3.70 against 3.97 +- 0.06 skewed, 3.56 against
+3.78 +- 0.03 i.i.d.), unexplained (todo P0.10.3). W_q's own covariance does not match (entry above).
 
 ## 2026-10-22 — Auxiliary first-step statistics require tensor-local extents
 

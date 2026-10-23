@@ -158,9 +158,6 @@ class Contract(Primitive):
         keys = finite_keys(op, sc.ctx, queries)
         query_independent = Uses(equicorrelated(queries, 0.0), 0.0)
         key_independent = Uses(equicorrelated(keys, 0.0), 0.0)
-        # the gradient of the keys sums to zero over the positions when the score gradient's rows sum to zero along the keys:
-        # Sum_s dk_s = f Sum_t (Sum_s dS_ts) q_t = 0, i.e. pair correlation -1 / (T - 1) between two keys' gradients
-        summed_to_zero = Uses(equicorrelated(keys, -1.0 / (keys - 1) if keys > 1 else 0.0), 0.0)
 
         # the other operand acts on each operand as a random map, block-diagonal over the free dims (heads): the Jacobian's
         # anisotropy adds the total fan-in, the operand's own size (a head's bottleneck is averaged over the heads)
@@ -169,7 +166,7 @@ class Contract(Primitive):
         def passed(g, other, uses, fan_in):
             return replace(g, rms=abs(f) * other.rms * g.rms, abs_mean=None, kurt=3.0, rho=uses.mean,
                            rho_across=uses.across_mean,
-                           uses=uses, mixed=True, rows_sum_zero=False, inv_width=wishart_inv_width(g.inv_width, fan_in),
+                           uses=uses, mixed=True, inv_width=wishart_inv_width(g.inv_width, fan_in),
                            positions=uses.seq, score_rows=None)
 
         def through_rows(g, other, transport, fan_in):
@@ -177,8 +174,8 @@ class Contract(Primitive):
             # Gram) to an operand's gradient; its mean variance relative to the rows' energy, which g.rms holds, rescales it
             raw = transport(sc.uses_of(g).within)
             scale = float(np.diag(raw).mean())
-            if scale <= 1e-12:
-                return replace(passed(g, other, Uses(np.eye(len(raw)), 0.0), fan_in), rms=0.0, gram=None, loss_kernel=None)
+            if scale <= 0:
+                raise ValueError(f"{op.output.name}: a score gradient with energy carries no covariance to its operand")
 
             def carried(m, s):
                 return None if m is None else Uses(transport(m.within) / s, 0.0)
@@ -189,10 +186,9 @@ class Contract(Primitive):
 
         def backward(g):
             rows = g.score_rows
-            if rows is None:
-                key = summed_to_zero if g.rows_sum_zero else key_independent
-                return passed(g, b, query_independent, sizes[0]), replace(passed(g, a, key, sizes[1]), gram=None,
-                                                                          loss_kernel=key)
+            if rows is None:            # not a softmax's score gradient (e.g. a soft-capped one): independent rows
+                return (passed(g, b, query_independent, sizes[0]),
+                        replace(passed(g, a, key_independent, sizes[1]), gram=None, loss_kernel=key_independent))
             # dq_t = f Sum_s dS_ts k_s and dk_s = f Sum_t dS_ts q_t: the rows' second moments against the other operand's
             # position covariance (keys K, queries Q); no between-sequence part
             k, q = sc.uses_of(b).within, sc.uses_of(a).within

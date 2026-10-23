@@ -12,7 +12,7 @@ from ..capture import averaged
 from ..claims import ATTEND_BACKWARD_PROBS, ATTEND_BACKWARD_VALUES, ATTEND_MEAN_PLUS_NOISE
 from ..exponents import Mono, mono_max
 from ..graph import Graph, Tensor
-from .base import Primitive, UnsupportedFirstStepError, count_attrs, finite_keys, require_square_first_step, visible_keys
+from .base import Primitive, count_attrs, finite_keys, require_square_first_step, visible_keys
 
 
 class Attend(Primitive):
@@ -114,9 +114,6 @@ class Attend(Primitive):
         score_rms, mask = sc.ctx.notes[op.inputs[0]]
         t = sc.seq_len
         require_square_first_step(op, finite_keys(op, sc.ctx, t), t)
-        if not isinstance(mask, str):
-            raise UnsupportedFirstStepError(op.kind, op, "restricted visibility needs the joint per-key attention-mass "
-                                                         "moments of its source-axis covariance")
         value = xs[1].rho if xs[1].rho_across is None else xs[1].rho_across
         across = attend_across(t, score_rms, value, mask)
         probs, v = op.inputs
@@ -130,12 +127,13 @@ class Attend(Primitive):
         def backward(g):
             # dv_s = Sum_t p_ts g_t: its covariance is P^T G P on the source axis, and so is that of the Jacobian Gram and
             # of the loss kernel; dprobs_ts = g_t . v_s keeps g's correlation over the query rows (times the values'
-            # between sequences), which `softmax.ScoreRows` carries to the query and key gradients
+            # between sequences, which `softmax.ScoreRows` does not read: it has no between-sequence part), carried by
+            # the softmax's rows to the query and key gradients
             gu = sc.uses_of(g)
             rows = Uses(gu.within, gu.across_matrix * value_across)
             dprobs = replace(
                 mixed_gaussian(g, d * g.rms ** 2 * ms_v, t * sc.ctx.numel(probs.dims)),
-                uses=rows, rho=rows.mean, rho_across=rows.across_mean, share=g.share * overlap, rows_sum_zero=False)
+                uses=rows, rho=rows.mean, rho_across=rows.across_mean, share=g.share * overlap)
             raw = attend_value_covariance(t, score_rms, gu.within, mask)
             scale = float(np.diag(raw).mean())
             values = Uses(raw / max(scale, 1e-12),
@@ -143,8 +141,7 @@ class Attend(Primitive):
             return (dprobs, replace(
                 mixed_gaussian(g, scale * g.rms ** 2), rho=values.mean, rho_across=values.across_mean, uses=values,
                 gram=None if g.gram is None else _transport_uses(g.gram, t, score_rms, mask),
-                loss_kernel=None if g.loss_kernel is None else _transport_uses(g.loss_kernel, t, score_rms, mask, scale),
-                rows_sum_zero=False))
+                loss_kernel=_transport_uses(g.loss_kernel, t, score_rms, mask, scale)))
         return StepRule(backward, rho_across=across, uses=out, positions=t)
 
     def limit(self, op, model, xs, layer, name):
@@ -217,6 +214,8 @@ def attend_between_sequence_covariance(seq_len, query_corr, mask="causal"):
 def _transport_uses(uses, seq_len, score_rms, mask, scale=None):
     """Push a query-axis covariance through the attention Jacobian and normalize its mean source variance."""
     from ..use_kernels import Uses
+    if uses is None:
+        raise ValueError("attend: the incoming gradient carries no loss kernel to transport")
     within = attend_value_covariance(seq_len, score_rms, uses.within, mask)
     scale = max(float(np.diag(within).mean()) if scale is None else scale, 1e-12)
     across = attend_between_sequence_covariance(seq_len, uses.across_matrix, mask)

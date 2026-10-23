@@ -1064,9 +1064,8 @@ def test_multihead_attention_appended_key_value_positions_execute(option, append
             return stat.uses or Uses(equicorrelated(positions, stat.rho), stat.rho_across or stat.rho)
 
     _, key_grad = of(contract_op).first_step(
-        contract_op, [Stat(1.0), Stat(1.0)], None, StepContext).backward(Stat(1.0, rows_sum_zero=True))
-    assert key_grad.uses.within.shape == (keys, keys)
-    assert key_grad.uses.mean == pytest.approx(-1 / (keys - 1))
+        contract_op, [Stat(1.0), Stat(1.0)], None, StepContext).backward(Stat(1.0))
+    assert key_grad.uses.within.tolist() == torch.eye(keys).tolist()        # on the source axis, not the queries
     with _rejects_unequal_extents(3, keys):
         of(softmax_op).first_step(softmax_op, [], None, StepContext)
     with _rejects_unequal_extents(3, keys):

@@ -11,7 +11,8 @@ from ..assumptions import SPREAD_ATTENTION, Stated
 from ..claims import SOFTMAX_DERIVATIVE, SOFTMAX_UNIFORM_INIT
 from ..exponents import Mono, mono_max
 from ..graph import Graph, Tensor
-from .base import KEYS, Primitive, RegimeRead, count_attrs, finite_keys, passes, require_square_first_step, visible_keys
+from .base import (KEYS, Primitive, RegimeRead, UnsupportedFirstStepError, count_attrs, finite_keys, passes,
+                   require_square_first_step, visible_keys)
 
 MASKS = ("causal", "none")      # which keys a query sees (`Graph.softmax`)
 
@@ -20,14 +21,15 @@ SCORE_ROWS = Stated(
     "independent score rows",
     "first-step covariances of a softmax score gradient's operand gradients (`ScoreRows`): each row's scores i.i.d. "
     "Gaussian at the predicted score RMS, rows independent across queries and sequences (the self-attended score q_t . k_t "
-    "is not exchangeable with the others), values exchangeable over positions (equicorrelated within a sequence, constant "
-    "between sequences), and the gradient independent of the queries and keys it multiplies")
+    "is not exchangeable with the others); the output gradient dO independent of the values and the weights (a random "
+    "readout at the first step); values exchangeable over positions (equicorrelated within a sequence, constant between "
+    "sequences); features i.i.d. with a position covariance only, the queries' and keys' being their stored uses; and the "
+    "score gradient independent of the queries and keys it multiplies")
 
 
 class Softmax(Primitive):
     kind = "softmax"
     assumes = (SPREAD_ATTENTION,)
-    first_step_assumes = (SCORE_ROWS,)
 
     claims = ("SOFTMAX_UNIFORM_INIT", "SOFTMAX_DERIVATIVE")
 
@@ -121,6 +123,9 @@ class Softmax(Primitive):
         score_rms, mask = sc.ctx.notes[op.output]
         keys = finite_keys(op, sc.ctx, sc.seq_len)
         require_square_first_step(op, keys, sc.seq_len)
+        if not isinstance(mask, str):           # a key restriction upstream (`Primitive.visible_keys`), not a declared mask
+            raise UnsupportedFirstStepError(op.kind, op, "restricted visibility needs the joint per-key attention-mass "
+                                                         "moments of its source-axis covariance")
         back = softmax_backward_energy(sc.seq_len, score_rms, SOFTMAX_BACKWARD_SECOND_MOMENT.formula, mask)
         rows = score_rows(sc.seq_len, score_rms, SOFTMAX_BACKWARD_SECOND_MOMENT.formula, mask)
 
@@ -128,8 +133,8 @@ class Softmax(Primitive):
             # the weight gradient's mean square per entry -> the score gradient's row-summed mean square (claim
             # SOFTMAX_BACKWARD_SECOND_MOMENT, averaged over i.i.d. Gaussian scores); every row of it sums to zero along
             # the keys (dS = p (dP - <p, dP>): shifting all of a query's scores leaves the softmax unchanged)
-            return (replace(mixed_gaussian(gp, gp.rms ** 2 * back), rows_sum_zero=True, score_rows=rows),)
-        return StepRule(backward)
+            return (replace(mixed_gaussian(gp, gp.rms ** 2 * back), score_rows=rows),)
+        return StepRule(backward, stated=() if rows is None else (SCORE_ROWS,))
 
     limit_masked = True
 
@@ -192,17 +197,8 @@ def mean_sum_p2(keys: int, score_rms: float, samples: int = 20000) -> float:
     return float((softmax_draws(keys, score_rms, samples) ** 2).sum(axis=1).mean())
 
 
-def _row_mean(per_row, seq_len: int, mask) -> float:
-    if not isinstance(mask, str):
-        visible = mask.mask(seq_len).sum(axis=1)
-        if np.any(visible == 0):
-            raise ValueError("attention visibility has a query row with no visible keys")
-        return float(np.mean([per_row(int(k)) for k in visible]))
-    if mask == "none":
-        return per_row(seq_len)
-    if mask != "causal":
-        raise ValueError(f"unknown softmax mask {mask!r}")
-    return float(np.mean([per_row(k + 1) for k in range(seq_len)]))
+def _row_mean(per_row, seq_len: int, mask: str) -> float:
+    return float(np.mean([per_row(int(n)) for n in _visible(seq_len, mask).sum(axis=1)]))
 
 
 def _forward_row_energy(keys: int, score_rms: float) -> float:
@@ -237,13 +233,10 @@ def softmax_backward_energy(seq_len: int, score_rms: float, row_energy, mask="ca
 
 @dataclass(frozen=True)
 class ScoreRows:
-    """Second moments of a score gradient dS_t = P_t (dP_t - <P_t, dP_t>) for weight gradients dP_ts = dO_t . v_s with values
-    exchangeable over positions (their common part cancels): E[dS_t dS_t'^T] = Lambda_tt' D_tt' (Lambda: the correlation of dO
-    over the query rows). Rows are independent across queries and sequences and exchangeable over their visible keys A_t (n_t of
-    them), with Pi_t the centring projector on A_t: D_tt = beta_t Pi_t, beta_t = (row energy) / (n_t - 1) (claim
-    SOFTMAX_BACKWARD_SECOND_MOMENT averaged over the score law), and D_tt' = gamma_t gamma_t' Pi_t Pi_t' (t != t'), from
-    E[diag(p)(I - 1 p^T)] = gamma_t Pi_t, gamma_t = (1 - E Sum p^2) / (n_t - 1). Between sequences D vanishes (values constant
-    across sequences cancel in Pi)."""
+    """Second moments of a score gradient dS_t = P_t (dP_t - <P_t, dP_t>): E[dS_t dS_t'^T] = Lambda_tt' D_tt' with
+    D_tt = beta_t Pi_t and D_tt' = gamma_t gamma_t' Pi_t Pi_t' (Pi_t: the centring projector on row t's visible keys; the
+    derivation and its assumptions: findings 2026-10-23 'The query gradient's position covariance is the score rows'
+    second moments', `SCORE_ROWS`). `query` and `source` cost O(T^3) per call."""
     visible: np.ndarray                 # (queries, keys)
     beta: np.ndarray
     gamma: np.ndarray
@@ -291,9 +284,7 @@ def score_rows(seq_len: int, score_rms: float, row_energy, mask="causal") -> Sco
     return ScoreRows(visible, beta, gamma)
 
 
-def _visible(seq_len: int, mask) -> np.ndarray:
-    if not isinstance(mask, str):
-        return mask.mask(seq_len)
+def _visible(seq_len: int, mask: str) -> np.ndarray:
     if mask == "none":
         return np.ones((seq_len, seq_len), dtype=bool)
     if mask != "causal":
