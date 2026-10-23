@@ -226,7 +226,7 @@ def _capture(run) -> tuple[list[sc.LexSolve], dict[int, tuple]]:
             built = build(*args, **kwargs)
         finally:
             rec.building = False
-        rows = built[0]
+        rows = built.rows
         rec.builds[id(rows)] = (rows, list(rec.row_ops), dict(rec.calls), dict(rec.emitted))
         return built
 

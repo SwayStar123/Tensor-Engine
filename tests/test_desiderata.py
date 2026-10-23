@@ -5,6 +5,7 @@ pure upstream-first order violates one, by case split, and keeps a solution only
 import copy
 import dataclasses
 import re
+from dataclasses import replace
 from fractions import Fraction
 from unittest import mock
 
@@ -209,8 +210,33 @@ def test_pruning_drops_only_what_changes_no_feasible_point():
     first = solve.Desideratum("non_lazy", (mu, weaker, sigma), "first")
     always = solve.Desideratum("non_lazy", (sigma, change - Mono.of(width=1)), "always")
     implied = solve.Desideratum("non_lazy", (weaker, sigma, mu + sigma), "implied by first")
-    kept = _pruned([first, always, implied])
-    assert kept == (solve.Desideratum("non_lazy", (weaker, sigma), "first"),)
+    pruning = _pruned([first, always, implied])
+    assert pruning.after == (solve.Desideratum("non_lazy", (weaker, sigma), "first"),)
+    assert [step.kind for step in pruning.steps] == ["alternative", "always", "desideratum"]
+
+
+def test_duplicate_pruning_is_an_ordered_replay_of_single_removals():
+    """Adjacent and interleaved duplicates are each removed by one indexed rewrite."""
+    from tensor_engine.solve import _pruned
+    mu, sigma = (Affine.var(Var(k, "p")) for k in ("mu", "sigma"))
+    alternatives = (mu, mu, mu, sigma, mu, sigma)
+    item = solve.Desideratum("non_lazy", alternatives, "duplicates")
+    pruning = _pruned([item])
+    expected = (
+        (mu, mu, sigma, mu, sigma),
+        (mu, sigma, mu, sigma),
+        (mu, sigma, sigma),
+        (mu, sigma),
+    )
+    state = list(pruning.before)
+    for step, remaining in zip(pruning.steps, expected, strict=True):
+        assert step.kind == "duplicate"
+        assert step.position == 0
+        assert step.source == state[step.position]
+        assert step.target == replace(step.source, alternatives=remaining)
+        assert step.target != step.source
+        state[step.position] = step.target
+    assert tuple(state) == pruning.after == (replace(item, alternatives=(mu, sigma)),)
 
 
 def test_a_case_split_abandoned_at_its_limit_keeps_the_order_and_says_so(monkeypatch):
@@ -721,7 +747,8 @@ def test_exact_input_minimum_reuses_identical_pieces_and_constraints():
 def test_build_shares_each_norm_minimum_between_the_lp_and_exact_input_passes():
     from tensor_engine.model_zoo.models import deep_transformer
     graph = deep_transformer(stream="normalized", branch_scale=Mono.of(depth="-1/2"))
-    rows, stability, *_ = solve._build(graph, Assumptions(), {}, set(), {}, True)
+    built = solve._build(graph, Assumptions(), {}, set(), {}, True)
+    rows, stability = built.rows, built.stability
     owners = [{v.owner for a in d.alternatives for v, _ in a.coeffs if v.kind == "M"} for d in stability]
     assert all(len(o) == 1 for o in owners)
     minimums = [next(iter(o)) for o in owners]

@@ -19,6 +19,7 @@ from tensor_engine import solve
 from tensor_engine.claims import FORMAL, solver
 from tensor_engine.claims import solver_certificates as sc
 from tensor_engine.exponents import Affine, Envelope, Var
+from tests.lean_runner import failure, lake, lean_file as check_lean_file, requires_lean
 from tools.solver_certificates import CERTIFIED, certificates, lean_file, uniqueness
 
 F = Fraction
@@ -33,7 +34,7 @@ def test_certificate_files_are_current(name):
 
 
 def test_no_stale_certificate_files():
-    expected = {"Check.lean"} | {f"{name}.lean" for name in CERTIFIED}
+    expected = {"Check.lean", "Pruning.lean"} | {f"{name}.lean" for name in CERTIFIED}
     assert {p.name for p in sc.CERT_DIR.glob("*.lean")} == expected
 
 
@@ -41,9 +42,14 @@ def test_every_certified_derivation_is_proved_in_lean():
     """Proofs/Solver.lean imports each certificate file and applies the claim to it; the axiom check covers it."""
     proofs = (FORMAL / "TensorEngine" / "Proofs" / "Solver.lean").read_text(encoding="utf-8")
     with_envelopes = tuple(name for name in CERTIFIED if "def envelopes :" in lean_file(name))
-    expected = tuple(f"Solver.{name}.{theorem}" for name in CERTIFIED for theorem in ("lex_max", "unique"))
+    expected = tuple(f"Solver.{name}.{theorem}" for name in CERTIFIED
+                     for theorem in ("lex_max", "unique", "pruning_checks"))
     expected += tuple(f"Solver.{name}.sampled_envelopes_match" for name in with_envelopes)
     expected += ("Solver.PrenormTanhHalfSgd.search_checks", "Solver.AttentionUnitScoresAdam.search_checks")
+    expected += tuple(f"Solver.Controls.{name}" for name in (
+        "accepts_pruning_trace", "rejects_pruning_omitted_step", "rejects_pruning_wrong_position",
+        "rejects_pruning_retargeted", "rejects_pruning_foreign_lp", "rejects_pruning_enlarged_base_prefix",
+        "rejects_pruning_wrong_dual", "rejects_pruning_wrong_final_state"))
     assert solver.EXTRA_THEOREMS == expected
     for name in CERTIFIED:
         assert f"import TensorEngine.Proofs.Solver.{name}\n" in proofs
@@ -93,6 +99,135 @@ def test_certificates_verify_exactly(name):
     assert calls and len(calls) == len(certs)
     for cert, union in zip(certs, uniqueness(name)):
         assert sc.verify(cert, union) == [], cert.label
+
+
+def test_every_pruning_step_has_an_independent_certificate():
+    """Every implication has an exact witness and the rendered typed trace replays the complete pruning."""
+    for name in CERTIFIED:
+        for call in CERTS[name][2]:
+            assert call.pruning is not None
+            assert call.pruning.after == CERTS[name][1].desiderata
+            witnesses = sc.pruning_witnesses(call)
+            assert len(witnesses) == sum(len(step.implications) for step in call.pruning.steps
+                                         if step.kind != "duplicate")
+            for witness in witnesses:
+                assumptions = sc._exact_rows(call, {v: i for i, v in enumerate(call.variables)})
+                if witness.source is not None:
+                    assumptions.append(witness.source)
+                combination = {i: value for i, value in sc._combination(assumptions, witness.dual).items() if value}
+                assert combination == witness.target[0]
+                assert all(value >= 0 for value in witness.dual.values())
+                assert sum(value * assumptions[row][1] for row, value in witness.dual.items()) <= witness.target[1]
+        generated = lean_file(name)
+        assert "def prunings : List (List Row × Certificate × PruningTrace)" in generated
+        assert "PruningEquivalent p.1 p.2.2.before p.2.2.after" in generated
+
+
+def test_pruning_checker_has_adversarial_controls():
+    """The axiom-audited typed controls reject each adversarial trace (the claims test builds these theorems)."""
+    checker = (sc.CERT_DIR / "Check.lean").read_text(encoding="utf-8")
+    expected = {
+        "accepts_pruning_trace": "true",
+        "rejects_pruning_omitted_step": "false",
+        "rejects_pruning_retargeted": "false",
+        "rejects_pruning_enlarged_base_prefix": "false",
+        "rejects_pruning_wrong_dual": "false",
+    }
+    for theorem, result in expected.items():
+        assert re.search(rf"theorem {theorem}\b[\s\S]*?pruningCheck[\s\S]*?= {result} := by", checker)
+        assert f"Solver.Controls.{theorem}" in solver.EXTRA_THEOREMS
+    block = checker.split("theorem rejects_pruning_enlarged_base_prefix :", 1)[1].split("\ntheorem ", 1)[0]
+    statement = " ".join(block.split())
+    assert statement == (
+        "selectedRowLp.rows.length = 2 ∧ selectedRowLp.baseRowCount = 2 ∧ pruningBaseRows.length = 1 ∧ "
+        "pruningCheck pruningBaseRows selectedRowLp selectedRowTrace = false := by decide +kernel"
+    )
+
+
+@requires_lean
+def test_pruning_enlarged_prefix_control_is_kernel_checked(tmp_path):
+    build = lake("build", "TensorEngine.Proofs.Solver.Check")
+    assert build.returncode == 0, failure(build)
+    control = tmp_path / "PruningBoundaryControl.lean"
+    control.write_text("""import TensorEngine.Proofs.Solver.Check
+
+open TensorEngine.Solver TensorEngine.Solver.Controls
+
+example : selectedRowLp.rows.length = 2 := by decide
+example : selectedRowLp.baseRowCount = 2 := by decide
+example : pruningBaseRows.length = 1 := by decide
+example : selectedRowLp.rows.take pruningBaseRows.length = pruningBaseRows := by decide
+example : pruningCheck pruningBaseRows selectedRowLp selectedRowTrace = false := by decide +kernel
+""", encoding="utf-8")
+    result = check_lean_file(control)
+    assert result.returncode == 0, failure(result)
+
+
+def test_pruning_renderer_rejects_a_broken_ordered_trace():
+    """Omitted, mispositioned, or genuinely retargeted generated rewrites cannot render a certificate."""
+    call = next(call for call in CERTS["MlpSgd"][2] if call.pruning and call.pruning.steps)
+    pruning = call.pruning
+    assert pruning is not None
+    omitted = dataclasses.replace(pruning, steps=pruning.steps[:-1])
+    with pytest.raises(ValueError, match="final state"):
+        sc._lean_pruning(0, dataclasses.replace(call, pruning=omitted))
+    first = pruning.steps[0]
+    misplaced = dataclasses.replace(first, position=len(pruning.before))
+    with pytest.raises(ValueError, match="current state"):
+        sc._lean_pruning(0, dataclasses.replace(call, pruning=dataclasses.replace(
+            pruning, steps=(misplaced, *pruning.steps[1:]))))
+
+    call = next(call for call in CERTS["DeepTransformerAdam"][2]
+                if call.pruning and any(step.kind == "alternative" for step in call.pruning.steps))
+    pruning = call.pruning
+    assert pruning is not None
+    k, alternative = next((k, step) for k, step in enumerate(pruning.steps) if step.kind == "alternative")
+    removed, target = alternative.implications[0]
+    assert removed is not None
+    different_source = next(value for value in alternative.source.alternatives if value not in (removed, target))
+    changed_source = dataclasses.replace(alternative, implications=((different_source, target),))
+    with pytest.raises(ValueError, match="witness"):
+        sc._lean_pruning(0, dataclasses.replace(call, pruning=dataclasses.replace(
+            pruning, steps=pruning.steps[:k] + (changed_source,) + pruning.steps[k + 1:])))
+    changed_target = dataclasses.replace(alternative, implications=((removed, removed),))
+    with pytest.raises(ValueError, match="target the removed row"):
+        sc._lean_pruning(0, dataclasses.replace(call, pruning=dataclasses.replace(
+            pruning, steps=pruning.steps[:k] + (changed_target,) + pruning.steps[k + 1:])))
+
+
+@requires_lean
+@pytest.mark.slow
+def test_equal_desiderata_render_distinct_positions_and_replay(tmp_path):
+    """A value-equal witness is addressed at its other position, and Lean accepts the resulting indexed replay."""
+    variable = Var("mu", "x")
+    first = solve.Desideratum("non_lazy", (Affine.var(variable),), "same")
+    second = solve.Desideratum("non_lazy", (Affine.var(variable),), "same")
+    pruning = solve._pruned([first, second])
+    assert first is not second and first == second
+    assert pruning.steps[0].target is second
+    assert pruning.after == (second,)
+    call = sc.LexSolve([], [variable], [variable], "width", {}, {variable: F(0)}, pruning=pruning)
+    rendered = sc._lean_pruning(0, call)
+    assert "PruningStep.desideratum 0 1 [0]" in rendered
+
+    build = lake("build", "TensorEngine.Proofs.Solver.Pruning")
+    assert build.returncode == 0, failure(build)
+    control = tmp_path / "EqualDesiderataPruning.lean"
+    control.write_text("""import TensorEngine.Proofs.Solver.Pruning
+
+namespace TensorEngine.Solver
+
+def lp0 : Certificate where
+  names := ["mu[x]"]
+  rows := []
+  baseRowCount := 0
+  pins := []
+  point := [0]
+  steps := []
+
+""" + rendered + "\nend TensorEngine.Solver\n", encoding="utf-8")
+    result = check_lean_file(control)
+    assert result.returncode == 0, failure(result)
 
 
 @pytest.mark.parametrize("name", CERTIFIED)
@@ -192,7 +327,8 @@ def test_capture_rejects_a_desideratum_with_an_absent_variable(monkeypatch):
 
     def fake_solve(*args, couplings=False, **kwargs):
         solve._solve_axis([], [x], [x], "width", {})
-        return SimpleNamespace(desiderata=(item,), graph=SimpleNamespace(loss_inputs=()), reads=())
+        pruning = solve.Pruning((item,), (item,), ())
+        return SimpleNamespace(desiderata=(item,), pruning=pruning, graph=SimpleNamespace(loss_inputs=()), reads=())
 
     monkeypatch.setattr(solve, "_solve", fake_solve)
     with pytest.raises(ValueError, match=r"variables absent.*mu\[absent\]"):

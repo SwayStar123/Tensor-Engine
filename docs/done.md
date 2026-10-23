@@ -42,13 +42,20 @@
   (2701 → 434 s), `Forward` 74, `Delta` 84, `Backward` 15; `Ops.Norm` 432 → 143. `rulecheck` links without Mathlib.
   Statements unchanged modulo proof irrelevance (26 carry a different proof of ContinuousSMul ℝ ℝ).
 
+- **P0.10.1(d) desiderata pruning certificates (2026-10-22).** Generated certificates replay every indexed rewrite
+  against separately supplied generated base rows; Lean checks exact prefix equality and derives semantic equivalence
+  of the complete pre-state and solver post-state from an accepted replay.
+
 - **P0.4 fixed-rank LoRA onset, partial (2026-10-22).** Lean proves structural two-step onset under displayed gradient formulas, a closed-form two-step fixed-gradient recurrence, and the Gaussian squared-norm pushforward.
+
 - **P0.4 attention Adam, partial (2026-10-22).** Proved rank-S gradient formulas, finite-width Adam weight-history identities, and positive-epsilon entrywise regularity; GenX packaging, execution, consistency, limits, and pivots remain open.
+
 - **P0.5 fixed-point copy-deviation TP check (2026-10-23).** The default TP report compares each reported
   non-conventional hyper-residual copy deviation once its changing tensors and trained parameter updates reach their
   fixed points, or reports it unavailable with the missing dependency; frozen parameters contribute only their init
   deviation. The hyper-residual fixture agrees on all reported copy deviations except `xh` at step 1, and reports the
   residual-gate gradient disagreement.
+
 - **P0.5 damping observation and preregistration (2026-10-22).** An opt-in observer records each active Adam group's
   `sqrt(v_hat) / eps` from executed state (zero epsilon: not evaluated) with a history validator; the
   damping-history protocol is committed. Runner wiring and execution remain open. The validator also rejects negative
@@ -60,6 +67,7 @@
   steps are not a general requirement.
 
 - **P0.7.5 executed decay gap (2026-10-22).** Done; see [findings](findings_log.md#2026-10-22--executed-bounded-decay-has-a-float32-contraction-gap).
+
 
 - **P0.3 depth-uniform certificates (2026-10-22).** Retained depth-decaying terms uniformly, recorded finite-depth
   dominance thresholds, and added conditional-centering provenance under its stated moment and symmetry assumption.
