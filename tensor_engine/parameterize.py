@@ -114,7 +114,7 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
         if coupled_l2 and not group_training:
             raise ValueError(f"{name}: gradient-coupled L2 requires batch/duration training assumptions")
         if coupled_l2 and r.sigma is None:
-            raise ValueError(f"{name}: gradient-coupled L2 requires a derived nonzero parameter scale")
+            raise ValueError(f"{name}: gradient-coupled L2 requires a derived parameter scale")
         if group_training:
             transform = optimizer.transform_for(r.param, r.geometry)
             rule_data = optimizer.rule_data_for(r.param, r.geometry)

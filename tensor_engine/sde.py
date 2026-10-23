@@ -36,6 +36,10 @@ DECLARED_RESPONSE = Stated(
     "declared transform response",
     "The stationary mean response and integrated covariance are stated for the declared memory clocks.",
 )
+COUPLED_L2_BALANCE = Stated(
+    "coupled L2 force balance",
+    "Gradient-coupled L2 balances the mean force at the stationary parameter scale, so lambda * theta scales as the first-moment scale.",
+)
 SLOW_MEMORY_RESPONSE = Stated(
     "slow-memory OU limit",
     "The filter relaxation clock scales with the training horizon and its state converges jointly with the parameters.",
@@ -253,20 +257,22 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale = Tr
     """
     data = _rule_data(transform)
     memory = data.memory_class
-    custom_clocks = data.memory_clocks is not None
     default_clocks = MemoryClocks(H if memory is MemoryClass.SLOW else Mono(),
                                   Mono() if memory is MemoryClass.FIXED else H)
     clocks = data.memory_clocks or default_clocks
+    custom_clocks = clocks != default_clocks
+    declared_response = scale.stationary_mean_response is not None or scale.integrated_covariance is not None
     for moment, declared, default in (("first", clocks.first, default_clocks.first),
                                       ("second", clocks.second, default_clocks.second)):
+        if declared.axes - {"batch", "tokens"}:
+            raise ValueError(f"memory_clocks: {moment}-moment clock {declared} may scale only with batch and tokens")
         if (declared == Mono()) != (default == Mono()):
             raise ValueError(f"memory_clocks: {moment}-moment clock {declared} contradicts {memory.value} memory "
                              f"(a fixed clock is exactly O(1), a slow or hybrid one scales)")
     if memory is MemoryClass.HYBRID and not data.second_moment_normalised:
         raise ValueError(f"second_moment_normalised: transform {transform} has no running second moment")
     steps = SDE_STEPS.exponent(tokens=D, batch=B)[0]
-    a, b, dominance, moment_error = scale.moments(
-        require_first=memory is not MemoryClass.FIXED or parameter_scale is not None)
+    a, b, dominance, moment_error = scale.moments(require_first=memory is not MemoryClass.FIXED)
     assumptions = [ISO_HORIZON, dominance,
                    Stated("optimizer memory class", f"The transform declares {memory.value} memory.")]
     if scale.regime_change:
@@ -274,7 +280,7 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale = Tr
     eps_response = scale.epsilon_response or EpsilonResponse.CO_SCALED
     if eps_response is EpsilonResponse.UNDETERMINED:
         moment_error = "J/sqrt(Gamma) response ratio is not fixed"
-    if custom_clocks and scale.stationary_mean_response is None and scale.integrated_covariance is None:
+    if custom_clocks and not declared_response and not moment_error:
         moment_error = f"transform {transform}: nonstandard memory clocks require a declared response and covariance"
     biased_drift = None
     explicitly_undetermined = (memory is MemoryClass.FIXED and
@@ -325,7 +331,6 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale = Tr
                                             first_contribution=damping[0] * filter_a,
                                             second_contribution=damping[1] * filter_b)[0])
 
-    declared_response = scale.stationary_mean_response is not None or scale.integrated_covariance is not None
     if memory is MemoryClass.FIXED or declared_response:
         assumptions.append(FIXED_MEMORY_RESPONSE if memory is MemoryClass.FIXED else DECLARED_RESPONSE)
         if declared_response:
@@ -382,8 +387,14 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale = Tr
         coupled_l2 = unknown if parameter_scale is not None else None
     else:
         decoupled = H
-        # lambda * theta must track the mean force a (first-moment scale): lambda ~ a / parameter scale
-        coupled_l2 = a - parameter_scale if parameter_scale is not None else None
+        coupled_l2 = None
+        if parameter_scale is not None:
+            if memory is MemoryClass.FIXED or declared_response:
+                coupled_l2 = Undetermined("gradient-coupled L2: the force balance is stated for slow and hybrid "
+                                          "memory, not for a fixed or declared response")
+            else:
+                assumptions.append(COUPLED_L2_BALANCE)
+                coupled_l2 = a - parameter_scale
     return ScheduleExponents(steps=steps, lr=lr, eps=eps, weight_decay=decay,
                              weight_decay_decoupled=decoupled, weight_decay_gradient_coupled=coupled_l2,
                              one_minus_beta1=beta1, one_minus_beta2=beta2,

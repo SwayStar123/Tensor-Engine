@@ -5,7 +5,7 @@ from fractions import Fraction
 import pytest
 import torch
 
-from tensor_engine import (ADAM, LION, MUON, EngineOptimizer, Mono, NO_JOINT_DRIFT_DIFFUSION_SCALING, Sphere,
+from tensor_engine import (ADAM, LION, EpsilonResponse, MUON, EngineOptimizer, Mono, NO_JOINT_DRIFT_DIFFUSION_SCALING, Sphere,
                            MultiplierFree, TrainingScale, UnitInit, derive_for, parameterize)
 from tensor_engine.calculus import (Chain, Elementwise, Identity, MemoryClass, MemoryClocks, Orthogonal,
                                     TransformRuleData)
@@ -127,22 +127,22 @@ def test_memory_clocks_and_hybrid_all_regimes():
     assert (fixed.one_minus_beta1, fixed.one_minus_beta2) == (Mono(), Mono())
 
 
-def test_declared_sub_horizon_clock_passes_through_and_lr_follows_declared_response():
+def _clock_data(base, memory, clocks):
+    return TransformRuleData(base, memory, base.output_homogeneity, base.damping_homogeneity, True,
+                             base.stationary_response_degree, True, clocks)
+
+
+def test_declared_clocks_pass_through_and_lr_matches_declared_response():
     h = Mono.of(batch=1, tokens=-1)
     delta = h * Fraction(1, 2)
-    base = Elementwise()
-    data = TransformRuleData(base, MemoryClass.SLOW, base.output_homogeneity,
-                             base.damping_homogeneity, True, base.stationary_response_degree, True,
-                             MemoryClocks(delta, delta))
-    result = schedule(data, ranged(Mono.of(tokens="-1/2"),
-                                   stationary_mean_response=h * Fraction(1, 2),
-                                   integrated_covariance=Mono()))
-    assert result.lr == Mono.of(batch="1/2", tokens="-1/2")
-    assert result.eps == Mono.of(batch="-1/2")
-    assert result.weight_decay == Mono.of(batch="1/2", tokens="-1/2")
+    m = h * Fraction(1, 4)
+    result = schedule(_clock_data(Elementwise(), MemoryClass.SLOW, MemoryClocks(delta, delta)),
+                      ranged(Mono.of(tokens="-1/2"), stationary_mean_response=m,
+                             integrated_covariance=m * 2 - h))
+    assert result.lr == h - m
+    assert result.weight_decay == m
     assert result.weight_decay_decoupled == h
-    assert result.one_minus_beta1 == delta
-    assert result.one_minus_beta2 == delta
+    assert (result.one_minus_beta1, result.one_minus_beta2) == (delta, delta)
 
 
 def test_declared_post_filter_response_gives_middle_memory_closed_form():
@@ -160,23 +160,42 @@ def test_declared_post_filter_response_gives_middle_memory_closed_form():
     assert result.one_minus_beta1 == delta
 
 
-def test_longer_than_horizon_clock_needs_a_declared_response():
+def test_nonstandard_clocks_need_a_declared_response():
     h = Mono.of(batch=1, tokens=-1)
     delta = h * 2
     base = Elementwise()
-    data = TransformRuleData(base, MemoryClass.SLOW, base.output_homogeneity,
-                             base.damping_homogeneity, True, base.stationary_response_degree, True,
-                             MemoryClocks(delta, delta))
+    data = _clock_data(base, MemoryClass.SLOW, MemoryClocks(delta, delta))
     missing = schedule(data, ranged(Mono.of(tokens="-1/2")))
     assert missing.one_minus_beta1 == delta
     assert isinstance(missing.lr, Undetermined)
     assert str(base) in missing.lr.reason
-    conditional = schedule(data, ranged(Mono.of(tokens="-1/2"),
-                                         stationary_mean_response=h * Fraction(1, 2),
-                                         integrated_covariance=Mono()))
-    assert conditional.lr == h * Fraction(1, 2)
-    assert conditional.weight_decay == h * Fraction(1, 2)
-    assert conditional.one_minus_beta2 == delta
+    m = h * Fraction(1, 4)
+    declared = schedule(data, ranged(Mono.of(tokens="-1/2"), stationary_mean_response=m,
+                                     integrated_covariance=m * 2 - h))
+    assert declared.lr == h - m
+    assert declared.one_minus_beta2 == delta
+
+
+def test_default_clocks_do_not_force_a_declared_response():
+    default = MemoryClocks(Mono.of(batch=1, tokens=-1), Mono.of(batch=1, tokens=-1))
+    scale = ranged(Mono.of(tokens="-1/2"))
+    declared = schedule(_clock_data(Elementwise(), MemoryClass.SLOW, default), scale)
+    assert declared == schedule(Elementwise(), scale)
+    assert not isinstance(declared.lr, Undetermined)
+
+
+def test_nonstandard_clocks_keep_an_earlier_moment_error():
+    h = Mono.of(batch=1, tokens=-1)
+    data = _clock_data(Elementwise(), MemoryClass.SLOW, MemoryClocks(h * 2, h * 2))
+    result = schedule(data, ranged(Mono.of(tokens="-1/2"), epsilon_response=EpsilonResponse.UNDETERMINED))
+    assert "J/sqrt(Gamma)" in result.lr.reason
+
+
+def test_declared_clocks_scale_only_with_batch_and_tokens():
+    width = Mono.of(width=1)
+    with pytest.raises(ValueError, match="only with batch and tokens"):
+        schedule(_clock_data(Elementwise(), MemoryClass.SLOW, MemoryClocks(width, width)),
+                 ranged(stationary_mean_response=Mono(), integrated_covariance=Mono()))
 
 
 @pytest.mark.parametrize("memory, clocks", [
@@ -198,6 +217,7 @@ def test_gradient_coupled_l2_tracks_force_over_parameter_scale():
     result = schedule(Elementwise(), ranged(Mono.of(tokens="-1/2")),
                       parameter_scale=Mono.of(width="-1/2"))
     assert result.weight_decay_gradient_coupled == Mono.of(tokens="-1/2", width="1/2")
+    assert any(item.name == "coupled L2 force balance" for item in result.assumes)
 
 
 @pytest.mark.parametrize("mean, ratio, expected", [
@@ -211,31 +231,50 @@ def test_gradient_coupled_l2_uses_resolved_first_moment(mean, ratio, expected):
     assert result.weight_decay_gradient_coupled == expected
 
 
-def test_declared_clocks_and_coupled_l2_reach_parameterized_rule():
+def test_gradient_coupled_l2_is_undetermined_for_fixed_or_declared_response():
+    # the response m differs from the force scale a: the a-based balance does not apply
+    h = Mono.of(batch=1, tokens=-1)
+    a = Mono.of(tokens="-1/2")
+    m = h * Fraction(1, 4)
+    scale = ranged(a, stationary_mean_response=m, integrated_covariance=m * 2 - h)
+    for transform in (Elementwise(), Identity(memory_class="fixed")):
+        result = schedule(transform, scale, parameter_scale=Mono())
+        assert isinstance(result.weight_decay_gradient_coupled, Undetermined)
+        assert result.weight_decay == m
+    assert schedule(Elementwise(), ranged(a), parameter_scale=Mono()).weight_decay_gradient_coupled == a
+
+
+def test_declared_clocks_reach_parameterized_rule():
     h = Mono.of(batch=1, tokens=-1)
     clocks = MemoryClocks(h * Fraction(1, 2), h * 2)
-    optimizer = Chain(Elementwise(), memory_clocks=clocks, gradient_coupled_l2=True)
+    optimizer = Chain(Elementwise(), memory_clocks=clocks)
     derivation = derive_for(mlp(biases=False), optimizer)
-    training = ranged(Mono.of(tokens=-1), stationary_mean_response=Mono(),
-                      integrated_covariance=-h)
+    training = ranged(Mono.of(tokens=-1), stationary_mean_response=Mono(), integrated_covariance=-h)
+    rule = parameterize(derivation, optimizer, training=training)["W_h1"]
+    assert (rule.one_minus_beta1, rule.one_minus_beta2) == (clocks.first, clocks.second)
+    assert not rule.gradient_coupled_l2
 
+
+def test_gradient_coupled_l2_reaches_parameterized_rule_and_groups():
+    optimizer = Chain(Elementwise(), gradient_coupled_l2=True)
+    graph = mlp(biases=False)
+    derivation = derive_for(graph, optimizer)
+    training = ranged(Mono.of(tokens=-1))
     mup = parameterize(derivation, optimizer, training=training)["W_h1"]
     unit = parameterize(derivation, optimizer, gauge=UnitInit(), training=training)["W_h1"]
-
-    assert (mup.one_minus_beta1, mup.one_minus_beta2) == (clocks.first, clocks.second)
     assert mup.gradient_coupled_l2
     assert mup.weight_decay == Mono.of(tokens="-1/2", width="-1/2")
     assert unit.weight_decay == Mono.of(tokens="-1/2", width="-3/2")
     groups = param_groups({"W_h1": torch.nn.Parameter(torch.ones(2, 2))}, {"W_h1": mup},
                           {"width": 2, "batch": 16, "tokens": 4096}, 0.1,
-                          optimizer=optimizer, graph=mlp(biases=False), base_weight_decay=0.01)
+                          optimizer=optimizer, graph=graph, base_weight_decay=0.01)
     assert groups[0]["gradient_coupled_l2"] is True
 
 
 def test_declared_clocks_reach_anytime_beta_updates():
     h = Mono.of(batch=1, tokens=-1)
     clocks = MemoryClocks(h * Fraction(1, 2), h * 2)
-    optimizer = Chain(Elementwise(), memory_clocks=clocks, gradient_coupled_l2=True)
+    optimizer = Chain(Elementwise(), memory_clocks=clocks)
     graph = mlp(biases=False)
     training = ranged(Mono.of(tokens=-1), stationary_mean_response=Mono(), integrated_covariance=-h)
     rules = parameterize(derive_for(graph, optimizer), optimizer, training=training)
@@ -281,7 +320,7 @@ def test_gradient_coupled_l2_one_step_is_gauge_invariant():
         EngineOptimizer(groups, momentum=None).step()
         results.append(parameter.detach() * multiplier)
 
-    expected = effective - 0.0025 * (effective_grad + 0.000390625 * effective)
+    expected = effective - 0.0025 * (effective_grad + 0.1 * 4096**-0.5 * 16**-0.5 * effective)
     torch.testing.assert_close(results[0], expected, rtol=0, atol=1e-7)
     torch.testing.assert_close(results[0], results[1], rtol=0, atol=1e-7)
 

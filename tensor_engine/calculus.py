@@ -1501,7 +1501,7 @@ class Assignment(Optimizer):
 
     def gradient_coupled_l2_for(self, param, geometry):
         optimizer, manifold = self._update(param, geometry)
-        # a manifold has no L2: the radius replaces decay
+        # a manifold has no L2 (the radius replaces decay), and `parameterize` then runs no plain step
         return manifold is None and optimizer.gradient_coupled_l2_for(param, geometry)
 
     def output_homogeneity_for(self, param, geometry):

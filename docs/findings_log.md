@@ -5,11 +5,12 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 
 ## 2026-10-22 — Memory clocks do not determine response laws
 
-A sub-horizon clock gives $\eta\sim\sqrt{h\delta}$ to a degree-zero post-filter normaliser only under its declared
-mean-response and integrated-covariance law. Adam normalised by raw-gradient second moments instead retains its
-two-moment coefficient rows through correlation-time cancellation. Longer-than-horizon clocks likewise require
-zero-state bias-correction or another explicit response law; the engine rejects an unstated extrapolation and clocks that contradict the memory class.
-Gradient-coupled L2 has coefficient scale $a/r$ (mean force over parameter scale), distinct from AdamW product decay.
+Declared per-moment clocks pass through to 1-beta (checked only against the memory class); lr and decay follow the
+declared mean-response and integrated-covariance law, so the engine derives no clock-to-response map. External,
+unverified (`docs/research/adam_clock_rule.md`): a sub-horizon clock giving $\eta\sim\sqrt{h\delta}$, raw-second-moment
+Adam keeping its two-moment rows by correlation-time cancellation, and zero-state bias correction for longer-than-horizon
+clocks. Gradient-coupled L2 has coefficient scale $a/r$ (mean force over parameter scale) under a stated force balance,
+slow and hybrid memory only; distinct from AdamW product decay.
 
 ## 2026-10-22 — Post-filter transfer residuals remain descriptive
 
@@ -829,6 +830,7 @@ but leave a rescaled force √D·G. Counterexamples show fixed-task duration tra
 further D^−½ rate scaling gives an ODE limit on the analysed constant domain. Sufficient for process transfer: convergence of the rescaled drift
 and the effective batch covariance; for optimal-constant transfer, in addition uniform objective / argmin control. `ISO_HORIZON` narrowed; shipped-path validation remains open.
 
+
 ## 2026-10-12 — SGD adapter onset and fixed-beta transfer: descriptive measurements
 
 Shipped `GraphModel` / `EngineOptimizer` path, three seeds, uncalibrated (no inference is claimed):
@@ -1162,6 +1164,7 @@ A fixed RMSNorm gain multiplies both the predicted forward RMS and its first-ste
 when a learned gain is present. The executor already applied both gains; prediction now uses their product rather
 than choosing the learned gain and silently discarding the fixed one.
 
+
 ## 2026-10-07 — A scalar on one use of a shared tensor must not be fused into its producer
 
 Fuse a scalar only when its tensor's complete alias closure has one external consumer. Shared-use scalars remain separate.
@@ -1171,6 +1174,7 @@ Fuse a scalar only when its tensor's complete alias closure has one external con
 **Prediction:** Structural lookup preserves coherent unit-gauge rules: tied embedding init/multiplier 1, head multiplier n⁻¹; shared-QK projection multiplier n⁻¹/², score multiplier n⁻¹. Both outputs have exponent zero.
 
 **Result:** Across widths 32/64/128 and three seeds, shipped-path slopes were −0.277 (logits) and −0.228 (scores). Forced CLT scores gave +0.272, the predicted ½ difference. Propagation exponents are unchanged.
+
 
 ## 2026-10-07 — A norm gain's first Adam step has stable logits, not only stable hidden RMS
 
@@ -1205,6 +1209,7 @@ orthogonal to the cotangent. The engine rule is unchanged; no gain special case 
 open; finite-width, multi-step and shared-base-LR effects are untested. Cross-entropy is also open: its cotangent
 determines the initialized softmax probabilities, so the conditional Gaussian argument above does not apply.
 
+
 ## 2026-10-07 — Depthwise convolution is vector-like along channel width
 
 **Finding.** A grouped convolution is a stack of independent maps. Each output channel contracts only
@@ -1218,6 +1223,7 @@ MobileNet or layer-role special case; the frontend test checks the fixed fan-in 
 ## 2026-10-07 — Pure-noise walk predictions are functions of shape, not cache history
 
 **Finding.** Confirmed that pure-noise walks are bitwise invariant under shape order and intervening map refinement.
+
 
 ## 2026-10-07 — Router scaling is a fan geometry question; fixed and growing expert counts select different rules
 
@@ -1237,6 +1243,7 @@ dimension's monomial changes the generic linear-map derivation.
 engine, but gives SGD LR $1$ and Adam epsilon $M^{-1}$, rather than the engine's $n^{-1/2}$ for each when $M\asymp n$.
 This is not yet evidence that either derivation is wrong: MSSP Regime III jointly grows $M,K,N,N_e$, whereas this
 comparison grows the expert count and widths but holds top-k fixed. Compare the full joint-scaling graph in P0.11.4.
+
 
 ## 2026-10-06 — Weight-decay equilibrium with momentum: the per-step reading undercounts the radius by the steps' correlation sum
 
@@ -1309,6 +1316,7 @@ describe these transforms on the batch / duration axes. Width and depth, where �
 `tests/test_weight_decay.py::test_sde_weight_decay_is_the_same_principle` checks the exponent arithmetic only, not
 this premise. Next: derive the SDE limit of normalised momentum (the injected noise per unit SDE time with β
 scaled), or state "β fixed" as the assumption for such transforms. No rule changed.
+
 
 ## 2026-10-06 — Open conflict: Power Lines' AdamW timescale shrinks with tokens per parameter; the engine holds it fixed
 
@@ -4032,6 +4040,7 @@ noise / signal ratio.
     the two agree.
 - **Undetermined by the theory:** the O(1) base rate, and its dependence on data repetition.
 
+
 ## 2026-10-03 — Correction: the rule-level theorems with growing sizes were vacuous (size convention)
 
 Found by a round-4 reviewer and machine-checked (`size_unsat`): the rule-level Lean layer (round 3's
@@ -4369,6 +4378,7 @@ represent the fixed-rank CLT intermediate A x (its LLN limit is 0, so in the lim
 evaluation now says "did not reach a fixed point within 20 sweeps" instead of "grows without bound"; a contrived
 graph needing ~40 sweeps (`tests/test_stream_sweeps.py`) gives a stream change short by n^5/2 at 20.
 
+
 ## 2026-10-02 — Pretrained frozen parameters; upstream-first order inside a representative block
 
 **Change.** `Graph.freeze(*names, pretrained=True)` (or `pretrained=<optimizer>`, the optimizer it was trained
@@ -4471,6 +4481,7 @@ fresh-frozen rules (`xarch_common.engine` traces without `pretrained`); free mul
 fine-tuning graph although for a pretrained network they are part of its function (none occur in the traced models);
 `rules.forward` ignores a pretrained random-init weight's grown part, so the pretrained head's init logits are reported
 n^-1/2 (they are O(1)).
+
 
 ## 2026-10-02 — Frozen parameters
 
@@ -5697,6 +5708,7 @@ then t* every 100 steps, smoothed in log space; 2000 steps, seed 0):
   factored into `EngineOptimizer._direction`, bit-identical to before (max |diff| 0 on HyperP and muP,
   momentum and schedule-free).
 
+
 **The recipe is in the engine**: `EngineOptimizer(schedule_free=True, lr_free=True)` reproduces the
 experiment's estimator exactly (identical angle trajectory and eval loss, 100-step check).
 
@@ -5908,6 +5920,7 @@ shipped `EngineOptimizer` instead of a private optimizer (see "Hypersphere optim
 for the re-run: HyperP at x1, width 128, 1.4159 old script / 1.4142 new). Only that configuration was re-run; the ArchScale-init,
 zero-embedding and width-512 rows were not.
 
+
 ## 2026-09-30 — Equal per-step relative change does not set the constants, on the sphere either
 
 `experiments/sphere_relative.py` (HyperP, engine init) measures each group's relative output
@@ -5985,6 +5998,7 @@ Re-run, width 128, 2 seeds, old script vs new script:
 
 The table reproduces on the shipped path within seed noise (2 seeds, so the same caveat as above).
 The MuonH row and the engine-Adam row were not re-run.
+
 
 ## 2026-09-30 — Per-group lr constants matter (~0.05 nats) and transfer across width
 

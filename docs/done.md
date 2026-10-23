@@ -2,7 +2,8 @@
 - **P0.10.6 memory and decay laws (partial, 2026-10-22).** The general schedule takes user-declared per-moment clocks
   (checked against the memory class, passed through to 1-beta) and a user-declared response/covariance law (checked for
   joint matching); lr / weight decay follow the declared response, so the clock-to-response map is not derived.
-  Gradient-coupled L2 follows the force-over-parameter scale.
+  Gradient-coupled L2 (slow / hybrid memory) follows the force-over-parameter scale under a stated force balance;
+  fixed memory or a declared response leaves it undetermined.
 - **P0.11 post-filter transfer validation (partial, 2026-10-22).** Filter/map/decay tail-energy prediction with its
   map-error band and three-block batch / duration (to 16x) measurements; a valid cross-condition null and verdict remain open.
 

@@ -353,8 +353,13 @@ Raw source `external/2026-10-15e:staged/results/qC_batch_duration_theory.txt`, s
 `lambda ~ h/lr`; Lion needs joint, not marginal, covariance data and therefore remains underived.
 Declared clocks require stated response exponents satisfying $2m-\Gamma=h$. Under the stated post-filter laws,
 sub-horizon memory gives $\eta\sim\sqrt{h\delta}$ and external decay $\sqrt{h/\delta}$; longer-than-horizon
-bias-corrected memory retains $\eta=h b/a$. Adam's raw-second-moment cancellation is separate. Coupled L2 scales as
-force/parameter.
+bias-corrected memory retains $\eta=h b/a$. Adam's raw-second-moment cancellation is separate.
+
+Gradient-coupled L2 (derived here from a stated force balance; not verified externally or by experiment). Decoupled
+decay $\lambda_d=c\,a/b$ over $\mathrm{lr}=c\,h\,b/a$ gives product $h$. A coupled term adds $\lambda\theta$ to the
+gradient, so it enters the update as $\mathrm{lr}\,\lambda\theta/b$; balancing the mean force $a$ at the stationary
+parameter scale $r$ needs $\lambda\theta\sim a$, i.e. $\lambda\sim a/r$. Engine scope: slow and hybrid memory without
+a declared response; fixed memory or a declared response is undetermined.
 
 ## The 0.36 duration exponent: third follow-up (external, gpt-pro 2026-10-15, unverified)
 Raw text `external/2026-10-15c:staged/results/q6_duration_exponent.txt` (hypotheses and discriminating measurements
@@ -379,7 +384,9 @@ zero at the origin. It does not identify the Gaussian expression with a probabil
 **Algebraic consequence.** Conditional on $m=(1-\kappa)/2$ and $g=-\kappa$,
 `post_filter_joint_clock_algebra_identity_holds` substitutes these values into
 $\eta+m-1=0$ and $2\eta+g-1=0$. It gives $\eta=(1+\kappa)/2$ and external-decay coefficient exponent
-$(1-\kappa)/2$. More generally,
+$(1-\kappa)/2$. It makes no claim about decoupled decay: that needs the product of
+$\theta^+=(1-c h^{d_d}\rho)\theta$ over $D=B/h$ updates under explicit assumptions on $c$ and the schedule mass,
+and that limit theorem remains open. More generally,
 `post_filter_response_exponent_algebra_identity_holds` proves the same matching arithmetic from $2m-g=1$.
 
 **Conjecture.** An executed nonlinear degree-zero post-filter normaliser has the response exponents above. The
