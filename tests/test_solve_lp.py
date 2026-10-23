@@ -414,14 +414,15 @@ def _certifying(call):
         solve._solve_certificates.reset(token)
 
 
-def test_infeasible_rows_with_nothing_to_maximise_are_infeasible_not_a_certificate_failure():
-    """With every variable pinned or none ordered no solve ran, so infeasibility used to surface from the exact primal
-    reconstruction as a `CertificateValidationError`; it is `Infeasible`, naming the conflicting rows."""
-    rows = _rows([({A: 1}, -1), ({A: -1}, -1), ({B: 1}, 5)])        # a <= -1 and a >= 1; b <= 5 is not involved
-    for order in ([], [A]):
-        with pytest.raises(solve.Infeasible, match=r"stability constraints are infeasible \(conflicting rows: row 0; row 1\)"):
-            _certifying(lambda: solve._solve_axis(rows, [A, B], order, "width", {}))
+CONFLICT_0_1 = r"stability constraints are infeasible \(conflicting rows: row 0; row 1\)"
 
+
+def test_infeasible_rows_with_nothing_to_maximise_are_infeasible_not_a_certificate_failure():
+    """With no variable ordered no solve ran, so infeasibility used to surface from the exact primal reconstruction as
+    a `CertificateValidationError`; it is `Infeasible`, naming the conflicting rows."""
+    rows = _rows([({A: 1}, -1), ({A: -1}, -1), ({B: 1}, 5)])        # a <= -1 and a >= 1; b <= 5 is not involved
+    with pytest.raises(solve.Infeasible, match=CONFLICT_0_1):
+        _certifying(lambda: solve._solve_axis(rows, [A, B], [], "width", {}))
 
 
 @pytest.mark.parametrize("order", [[], [A], [B]])
@@ -429,8 +430,9 @@ def test_rows_infeasible_only_under_the_pins_are_infeasible_with_a_witness_over_
     """a + b <= 0, b >= 0, a >= -1 are feasible; pinning a = 1 is not, so the witness must use the pinned value."""
     rows = _rows([({A: 1, B: 1}, 0), ({B: -1}, 0), ({A: -1}, 1)])
     assert solve._solve_axis(rows, [A, B], [B], "width", {})[B] == 1
-    with pytest.raises(solve.Infeasible, match=r"stability constraints are infeasible \(conflicting rows: row 0; row 1\)"):
+    with pytest.raises(solve.Infeasible, match=CONFLICT_0_1):
         _certifying(lambda: solve._solve_axis(rows, [A, B], order, "width", {A: F(1)}))
+
 
 def test_a_failed_exact_reconstruction_of_a_feasible_lp_is_a_certificate_error(monkeypatch):
     rows = _rows([({A: 1}, 1), ({A: -1}, 0)])
@@ -444,7 +446,8 @@ def test_a_failed_exact_reconstruction_of_a_feasible_lp_is_a_certificate_error(m
 
 
 def test_a_parameter_free_growing_sum_has_no_stable_parameterization():
-    """A feature sum over the width grows like n^(1/2) and no scale restores it: `derive_for` says so and names the op."""
+    """A feature sum over the width grows like n^(1/2) and no scale restores it: `derive_for` says so and names
+    the op."""
     def graph(operation):
         g = Graph()
         n, out = g.dim("hidden", width=1), g.dim("out")
