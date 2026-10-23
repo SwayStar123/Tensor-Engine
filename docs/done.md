@@ -13,6 +13,12 @@
 - **P0.10.1 Sinkhorn copied-stream defect (2026-10-23).** The
   copy rule states the fixed-K defect eps C rho^(K-1) (C, rho unproved; gradient scale as the bound) and contracts it under the declared
   `Assumptions.sinkhorn_defect_decay`; exact zero only at eps = 0 (symmetric logits with eps > 0 keep the defect).
+
+- **Release-run harness (2026-10-22).** `experiments/release/`: the pre-registered protocol and validation ladder,
+  Llama / DeepSeek-V4.1 models (sparse MoE checked against the traced dense module), sp / μP / engine arms,
+  resumable DDP / FSDP2 trainer, streaming preprocessing, sweeps, gates, and JUPITER Slurm bundles; unvalidated
+  until Stage 1 runs on JUPITER.
+
 - **P0.4 fixed-rank LoRA onset, partial (2026-10-22).** Lean proves structural two-step onset under displayed gradient formulas, a closed-form two-step fixed-gradient recurrence, and the Gaussian squared-norm pushforward.
 - **P0.4 attention Adam, partial (2026-10-22).** Proved rank-S gradient formulas, finite-width Adam weight-history identities, and positive-epsilon entrywise regularity; GenX packaging, execution, consistency, limits, and pivots remain open.
 - **P0.5 fixed-point copy-deviation TP check (2026-10-23).** The default TP report compares each reported
@@ -38,6 +44,7 @@
 
 - **P0.3 init-positivity survey tool (2026-10-22).** The direction-aware survey shares the report classifier and the
   frontier suite's case matrix; it fails on unknown, excluded, or issue-bearing cases. The full audit remains open.
+
 
 - **P0.7.3 shared-weight diagnostic (2026-10-15).** Shared dense and lookup uses report joint and per-use P_eff with a
   gradient-energy decomposition including κ_G, checked against autograd and a dense one-hot oracle.

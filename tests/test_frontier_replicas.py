@@ -292,24 +292,24 @@ def test_deepseek_attention_partial_rope_logits_and_output_match_reference(monke
 
     B, T = x.shape[:2]
     qr = attn.q_norm(attn.wq_a(x))
-    q_raw = torch_f.rms_norm(attn.wq_b(qr).view(B, T, attn.heads, deepseek.HEAD_DIM),
-                             (deepseek.HEAD_DIM,))
-    q = torch.cat((q_raw[..., :-deepseek.ROTARY_DIM], reference_rope(q_raw[..., -deepseek.ROTARY_DIM:])),
+    q_raw = torch_f.rms_norm(attn.wq_b(qr).view(B, T, attn.heads, attn.dims.head_dim),
+                             (attn.dims.head_dim,))
+    q = torch.cat((q_raw[..., :-attn.dims.rotary_dim], reference_rope(q_raw[..., -attn.dims.rotary_dim:])),
                   dim=-1).transpose(1, 2)
     kv_raw = attn.kv_norm(attn.wkv(x))
-    kv = torch.cat((kv_raw[..., :-deepseek.ROTARY_DIM], reference_rope(kv_raw[..., -deepseek.ROTARY_DIM:])), dim=-1)
+    kv = torch.cat((kv_raw[..., :-attn.dims.rotary_dim], reference_rope(kv_raw[..., -attn.dims.rotary_dim:])), dim=-1)
     compressed_raw = attn.c_norm(deepseek.pool(attn.wkv_c(x), attn.wgate_c(x), 2))
-    compressed = torch.cat((compressed_raw[..., :-deepseek.ROTARY_DIM],
-                            reference_rope(compressed_raw[..., -deepseek.ROTARY_DIM:], scale=2)), dim=-1)
-    near = deepseek.keymask(q @ kv[:, None].transpose(-1, -2) * deepseek.HEAD_DIM ** -0.5,
-                            "window", count=deepseek.WINDOW)
-    far = deepseek.keymask(q @ compressed[:, None].transpose(-1, -2) * deepseek.HEAD_DIM ** -0.5,
+    compressed = torch.cat((compressed_raw[..., :-attn.dims.rotary_dim],
+                            reference_rope(compressed_raw[..., -attn.dims.rotary_dim:], scale=2)), dim=-1)
+    near = deepseek.keymask(q @ kv[:, None].transpose(-1, -2) * attn.dims.head_dim ** -0.5,
+                            "window", count=attn.dims.window)
+    far = deepseek.keymask(q @ compressed[:, None].transpose(-1, -2) * attn.dims.head_dim ** -0.5,
                            "blocks", block=2)
     logits = torch.cat((near, far), dim=-1)
     probs = original_sink(logits, attn.sink)
     mixed = (probs @ torch.cat((kv, compressed), dim=1)[:, None]).transpose(1, 2)
-    expected_output = torch.cat((mixed[..., :-deepseek.ROTARY_DIM],
-                                 reference_rope(mixed[..., -deepseek.ROTARY_DIM:], inverse=True)), dim=-1)
+    expected_output = torch.cat((mixed[..., :-attn.dims.rotary_dim],
+                                 reference_rope(mixed[..., -attn.dims.rotary_dim:], inverse=True)), dim=-1)
     torch.testing.assert_close(captured["logits"], logits)
     torch.testing.assert_close(captured["output"], expected_output.reshape(B, T, -1))
     torch.testing.assert_close(actual, attn.out(expected_output.reshape(B, T, -1)))
@@ -347,7 +347,7 @@ def test_deepseek_attention_traces_partial_rope_on_every_kv_path_and_output():
                                      if graph.ops[i].kind == "rope" and not graph.ops[i].attrs.get("inverse"))
         assert q_projection_index < q_rope_index < k_projection_index < k_rope_index
         q_rope, k_rope = graph.ops[q_rope_index], graph.ops[k_rope_index]
-        rotary_dim = f"f{deepseek.ROTARY_DIM}"
+        rotary_dim = f"f{deepseek.Dims().rotary_dim}"
         assert q_rope.output.dims[-1].name == rotary_dim
         assert k_rope.output.dims[-1].name == rotary_dim
         assert graph.ops[compressed_rope_index].output.dims[-1].name == rotary_dim
@@ -379,7 +379,7 @@ def test_deepseek_attention_traces_partial_rope_on_every_kv_path_and_output():
     projection = next(op for op in v41.ops if op.param is not None and op.param.name == "wkv_global.weight")
     global_rope = next(v41.ops[i] for i in v41_descendants(projection.output)
                        if v41.ops[i].kind == "rope" and not v41.ops[i].attrs.get("inverse"))
-    assert global_rope.output.dims[-1].name == f"f{deepseek.ROTARY_DIM}"
+    assert global_rope.output.dims[-1].name == f"f{deepseek.Dims().rotary_dim}"
     decoder_projection = next(op for op in v41.ops if op.param is not None
                               and op.param.name == "dec.0.attn.body.out.wo_b.weight")
     assert v41.ops.index(global_rope) < v41.ops.index(decoder_projection)

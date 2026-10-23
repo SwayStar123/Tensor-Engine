@@ -1047,6 +1047,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     sampled-map transforms across seeds (it should be calibrated to its nominal level).
 26. The execution golden is platform-sensitive (float round-off on another OS / torch changes thousands of rows), so
     cloud workers cannot validate it. Consider tolerance-based comparison for float rows.
+27. Release-run harness: run the real GPU validation ladder; Stage 1 artifact/schema hardening, synthetic analysis,
+    gate boundaries, one-command Stage 2/3 advancement and preprocessing are covered, but hardware and training
+    outcomes remain unverified.
 
 ## Open questions (not tasks yet)
 
