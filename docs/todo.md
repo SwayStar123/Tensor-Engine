@@ -346,8 +346,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
         - the double limit n, L → ∞ at α = ½ (Euler-scheme ODE q' = c0² F(q)): the forward statement is for the n → ∞
           recursion at each L only;
         - engine (P0.7.4 partial): initialization-map and grown-map routing and its positivity inventory are
-          implemented and regression-tested; Lean's `prop` is the merged channel max(PROP, PROP_GROWN) (the differential
-          test compares `merged_prop`), so the routing is verified in Python only (follow-up (A), P0.8). Open:
+          implemented and regression-tested; Lean's `prop` is the merged channel max(PROP, PROP_GROWN) read
+          independently over depth: the routing is verified in Python only, and on residual, depth_push, hyper_residual
+          and depth_read Lean under-reads the engine's coherent PROP_GROWN read (follow-up (A), P0.8). Open:
           establish the propagated-channel policy for general gradient histories beyond the finite one-step check.
           Attainment of the coherent grown-map sum, including momentum, decoupled decay, stale state, and later
           histories, remains a stated assumption; its stability upper bound is unconditional.
@@ -421,8 +422,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       - **(A)** (rules lead) a 4-channel Lean rule model (PROP, PROP_GROWN): `ChangeR`'s prop as an upper sum over
         [prop, grown], pair-valued soundness and sweep, and a stated assumption that the prop x grown cross terms
         dropped by mul / contract / attend are dominated. Today Lean's `prop` is the merged channel max(PROP,
-        PROP_GROWN) and the init-map / grown-map routing is verified in Python only (P0.7.4). Partial uncompiled
-        attempt: `hdzero_lean_partial.patch` (scratchpad `p074/`), a starting point only.
+        PROP_GROWN) and the init-map / grown-map routing is verified in Python only (P0.7.4).
    5. **P0.8.5 completed; see `done.md`.**
 
    P0.8.6 remainder: prove that `searchCheck` acceptance and rejection imply real feasibility/infeasibility and

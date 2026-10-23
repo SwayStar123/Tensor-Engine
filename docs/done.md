@@ -45,7 +45,8 @@
 - **P0.7.4 propagation split, partial (2026-10-15).** Zero-init residual branches derive at alpha = 1/2;
   parameter-on-change terms route by the executed init map (decorrelating init actions separate from grown actions), and
   each reading states its own assumption. The positivity inventory covers both channels; the differential protocol compares Lean's
-  merged `prop` (max of the two, `merged_prop`), so the routing is verified in Python only; evidence and limitations:
+  merged `prop` (max of the two, read independently over depth: below the engine on residual, depth_push, hyper_residual
+  and depth_read), so the routing is verified in Python only; evidence and limitations:
   findings 2026-10-15.
 
 - **P0.4 fixed-rank LoRA onset, partial (2026-10-22).** Lean proves structural two-step onset under displayed gradient formulas, a closed-form two-step fixed-gradient recurrence, and the Gaussian squared-norm pushforward.
