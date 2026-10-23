@@ -653,7 +653,7 @@ def _declares_own_parameter_regime_read(op) -> bool:
     return op.param is not None and any(read.input_index is None for read in primitives.of(op).regime_reads(op))
 
 
-def _record(args, queries: dict, variants: int = VARIANTS) -> None:
+def _record(args, queries: dict, variants: int = VARIANTS) -> list:
     """Re-run the evaluation `args` with the four rules wrapped; add each call (and `variants` copies with every input
     scale shifted at random) to ``queries`` (query -> expected answer). A call with a piecewise scale among its inputs
     or results is added along rays (`_rays`): made again on the graph grown along each (`Graph.along`)."""
@@ -729,6 +729,14 @@ def _record(args, queries: dict, variants: int = VARIANTS) -> None:
         return real["param_activation"](op, xs, a, factor)
 
     real_terms = solve._delta_terms
+    real_propagate = solve._propagate
+    propagation_calls = []
+
+    def propagate(*propagate_args):
+        out = real_propagate(*propagate_args)
+        _, scales, ctx, streams, *_ = propagate_args
+        propagation_calls.append((scales, ctx, dict(streams), out))
+        return out
 
     def delta_terms_query(graph, op, xs, change, live, frozen, a, factors):
         # replay on a fresh evaluation context (the same multipliers and assumptions)
@@ -766,35 +774,41 @@ def _record(args, queries: dict, variants: int = VARIANTS) -> None:
         for name, fn in wrapped.items():
             setattr(rules, name, fn)
         solve._delta_terms = delta_terms
+        solve._propagate = propagate
         solve._evaluated(*args)
     finally:
         for name, fn in real.items():
             setattr(rules, name, fn)
         solve._delta_terms = real_terms
+        solve._propagate = real_propagate
+    return propagation_calls
 
 
-def _sweep_query(args, values_only: bool = False) -> tuple[str, tuple]:
+def _sweep_query(args, values_only: bool = False, calls=None) -> tuple[str, tuple]:
     """The `sweep` query of the evaluation `args` and its expected answer: solve's own run of `_propagate` (every
     call recorded; the last one is the result), its convergence and the streams it ends with. ``values_only``: every
     tensor's forward scale and change per channel instead."""
     graph = args[0]
+    assert calls is None or args[2].propagation is not None, "recorded calls are of the pinned evaluation"
     if args[2].propagation is None:      # the evaluation derives the shares; pin the ones it ends with, so that one
         derived = solve._evaluated(*args)  # evaluation (not the fixed-point iteration around it) is what the query is of
         args = (graph, args[1], replace(solve.resolve_assumptions(graph, args[2]),
                                         propagation=provenance.derive_propagation(derived)), *args[3:])
-    calls = []
+    captured = []
     real = solve._propagate
 
     def spy(g, scales, ctx, streams, *rest):
         out = real(g, scales, ctx, streams, *rest)
-        calls.append((scales, ctx, dict(streams), out))
+        captured.append((scales, ctx, dict(streams), out))
         return out
 
-    solve._propagate = spy
-    try:
-        solve._evaluated(*args)
-    finally:
-        solve._propagate = real
+    if calls is None:
+        solve._propagate = spy
+        try:
+            solve._evaluated(*args)
+        finally:
+            solve._propagate = real
+        calls = captured
     # the last round of `solve._sweep`: the changes' convergence at the copies' final deviations
     calls = [c for c in calls if c[1].deviations is calls[-1][1].deviations]
     scales, ctx, streams_in, (fwd, change, updated) = calls[-1]
@@ -822,15 +836,24 @@ def _sweep_query(args, values_only: bool = False) -> tuple[str, tuple]:
     return query, ("sweep", f"ok iters={len(calls)} conv={int(converged)} vals={vals} streams={streams}")
 
 
-def _sweep_queries(args) -> list[tuple[str, tuple]]:
+def _sweep_queries(args, calls=None) -> list[tuple[str, tuple]]:
     """Query an evaluation directly or along the finite ray sample returned by `_rays`."""
     try:
-        return [_sweep_query(args)]
+        return [_sweep_query(args, calls=calls)]
     except _Piecewise:
         d = solve._evaluated(*args)
         axes = sorted({a for kind in (d.forward, d.delta) for v in kind.values() if isinstance(v, Envelope)
                        for a in v.axes})
         return [_sweep_query(_along_args(args, rates)) for rates in _rays(axes)]
+
+
+def test_sweep_query_reuses_recorded_propagation(monkeypatch):
+    graph = M.mlp(1, "relu")
+    args = _final_evaluation(graph, ADAM, Assumptions())
+    expected = _sweep_query(args)
+    calls = _record(args, {})
+    monkeypatch.setattr(solve, "_evaluated", lambda *unused: pytest.fail("recomputed the recorded sweep"))
+    assert _sweep_query(args, calls=calls) == expected
 
 
 def _final_evaluation(graph: Graph, optimizer, assumptions: Assumptions, init_independent_of: tuple = ()):
@@ -938,8 +961,8 @@ def collect(graphs=None, builtin: bool = True) -> tuple[dict, list[str]]:
                 except solve.DerivationError as e:
                     failed.append(f"{gname}/{oname}/{aname}: {type(e).__name__}")
                     continue
-                _record(args, queries)
-                for q, expected in _sweep_queries(args):
+                propagation_calls = _record(args, queries)
+                for q, expected in _sweep_queries(args, propagation_calls):
                     assert queries.setdefault(q, expected) == expected, q
     if graphs is None or "frontier_mix" in graphs:
         graph = mix_graph()
@@ -1860,25 +1883,41 @@ def _attribute_rule_args(impl, op):
                                channel)
 
 
-def _instrument_attribute_call(args, reads):
-    impl, fn, *_ = args
+@contextlib.contextmanager
+def _attribute_accesses(active_reads):
     graph_module = importlib.import_module("tensor_engine.graph")
+    with pytest.MonkeyPatch.context() as patch:
+        for cls in vars(graph_module).values():
+            if not isinstance(cls, type) or cls.__module__ != graph_module.__name__:
+                continue
+            original = cls.__getattribute__
+
+            def access(owner, name, original=original):
+                value = original(owner, name)
+                reads = active_reads[0]
+                if name == "attrs" and reads is not None:
+                    return _AttributeReads(value, reads.setdefault(owner, set()))
+                return value
+
+            patch.setattr(cls, "__getattribute__", access)
+        yield
+
+
+def _instrument_attribute_call(args, reads):
+    active_reads = [None]
+    with _attribute_accesses(active_reads):
+        return _call_with_attribute_reads(args, reads, active_reads)
+
+
+def _call_with_attribute_reads(args, reads, active_reads):
+    impl, fn, *_ = args
 
     def instrument(*rule_args):
-        with pytest.MonkeyPatch.context() as patch:
-            for cls in vars(graph_module).values():
-                if not isinstance(cls, type) or cls.__module__ != graph_module.__name__:
-                    continue
-                original = cls.__getattribute__
-
-                def access(owner, name, original=original):
-                    value = original(owner, name)
-                    if name == "attrs":
-                        return _AttributeReads(value, reads.setdefault(owner, set()))
-                    return value
-
-                patch.setattr(cls, "__getattribute__", access)
+        active_reads[0] = reads
+        try:
             return impl[fn](*rule_args)
+        finally:
+            active_reads[0] = None
 
     return _call({**impl, fn: instrument}, *args[1:])
 
@@ -1888,13 +1927,13 @@ def _build_attribute_corpus():
     snapshots = {}
     real = _call
     module = importlib.import_module(__name__)
+    active_reads = [None]
 
     def record(*args):
         reads = {}
-        # Instrument only the rule, excluding serialization's own attribute accesses.
-        module._call = real
+        module._call = real       # instrument only the rule, excluding serialization's own attribute accesses
         try:
-            result = _instrument_attribute_call(args, reads)
+            result = _call_with_attribute_reads(args, reads, active_reads)
         finally:
             module._call = record
         original = args[2]
@@ -1919,14 +1958,15 @@ def _build_attribute_corpus():
     rule_arms: set = set()
     _RULE_ARMS.append(rule_arms)
     try:
-        if HAVE_MONITORING:
-            modules, functions = recorder_scope()
-            with BranchRecorder(modules, functions) as recorder:
+        with _attribute_accesses(active_reads):
+            if HAVE_MONITORING:
+                modules, functions = recorder_scope()
+                with BranchRecorder(modules, functions) as recorder:
+                    queries, failed = collect()
+                arms = recorder.arms()
+            else:
                 queries, failed = collect()
-            arms = recorder.arms()
-        else:
-            queries, failed = collect()
-            arms = None
+                arms = None
     finally:
         module._call = real
         _RULE_ARMS.remove(rule_arms)
@@ -1976,7 +2016,7 @@ def _attribute_supplemental_calls():
     return candidates, tuple(args for _, op in candidates for args in _attribute_rule_args(impl, op))
 
 
-def _attribute_encoding_witnesses():
+def _build_attribute_encoding_witnesses(*, trust_recorded_reads=False):
     from tests.test_rulecheck import MODELLED_KINDS, NOT_MODELLED_UPSTREAM_ATTRIBUTES
 
     reads = {kind: set() for kind in MODELLED_KINDS}
@@ -1991,24 +2031,29 @@ def _attribute_encoding_witnesses():
     witnesses = {}
     _, supplemental = _attribute_supplemental_calls()
     contexts = {}
-    for args, recorded_reads in (*_attribute_corpus()[3], *((args, {}) for args in supplemental)):
-        op = args[2]
-        if op.kind not in reads:
-            continue
-        actual_reads = {owner: set(attrs) for owner, attrs in recorded_reads.items()}
-        # Replay cached contexts so injected helper reads are discovered too (a piecewise answer raises only when it
-        # is encoded, after the rule made its reads).
-        try:
-            _instrument_attribute_call(args, actual_reads)
-        except _Piecewise:
-            pass
-        for owner, attrs in actual_reads.items():
-            for attr in attrs:
-                upstream = (op.kind, getattr(owner, "kind", None), attr)
-                if owner is not op and upstream in NOT_MODELLED_UPSTREAM_ATTRIBUTES:
-                    continue
-                reads[op.kind].add(attr)
-                contexts.setdefault((op.kind, attr), []).append((args, owner))
+    active_reads = [None]
+    with _attribute_accesses(active_reads):
+        corpus = ((args, recorded_reads, not trust_recorded_reads) for args, recorded_reads in _attribute_corpus()[3])
+        extra = ((args, {}, True) for args in supplemental)
+        for args, recorded_reads, replay in (*corpus, *extra):
+            op = args[2]
+            if op.kind not in reads:
+                continue
+            actual_reads = {owner: set(attrs) for owner, attrs in recorded_reads.items()}
+            # Trusting recorded reads is equivalent to replaying only while rules are deterministic and the recorded
+            # contexts are not mutated after recording; a piecewise answer raises only when encoded, after the reads.
+            if replay:
+                try:
+                    _call_with_attribute_reads(args, actual_reads, active_reads)
+                except _Piecewise:
+                    pass
+            for owner, attrs in actual_reads.items():
+                for attr in attrs:
+                    upstream = (op.kind, getattr(owner, "kind", None), attr)
+                    if owner is not op and upstream in NOT_MODELLED_UPSTREAM_ATTRIBUTES:
+                        continue
+                    reads[op.kind].add(attr)
+                    contexts.setdefault((op.kind, attr), []).append((args, owner))
     for key, owner_contexts in contexts.items():
         _, attr = key
         for args, owner in owner_contexts:
@@ -2071,6 +2116,15 @@ def _attribute_encoding_witnesses():
     return witnesses
 
 
+@functools.cache
+def _attribute_witness_payload():
+    return pickle.dumps(_build_attribute_encoding_witnesses(trust_recorded_reads=True))
+
+
+def _attribute_encoding_witnesses():
+    return pickle.loads(_attribute_witness_payload())
+
+
 def _attribute_witness_calls(witnesses):
     for key, (args, owner, attrs, attr, pair, field, encoded) in witnesses.items():
         saved = owner.attrs.copy()
@@ -2115,7 +2169,7 @@ def test_slots_attribute_witness_encoding(monkeypatch):
     args = next(_attribute_rule_args(impl, op))
     monkeypatch.setattr(module, "_attribute_corpus", lambda: ({}, [], None, ((args, {}),)))
     monkeypatch.setattr(module, "_attribute_supplemental_calls", lambda: ([], ()))
-    witnesses = _attribute_encoding_witnesses()
+    witnesses = _build_attribute_encoding_witnesses()
     key = ("delta_rule", "slots")
     witness = witnesses[key]
     assert witness[-1] == ["q|k|v|beta|decay", "q|k|v|decay|beta"]
@@ -2165,9 +2219,9 @@ def test_attribute_witness_diagnostic_gap_is_scoped(monkeypatch, dependency):
     monkeypatch.setattr(module, "_attribute_supplemental_calls", lambda: ([], ()))
     if dependency == "upstream":
         with pytest.raises(AssertionError, match="unencoded_diagnostic"):
-            _attribute_encoding_witnesses()
+            _build_attribute_encoding_witnesses()
     else:
-        witnesses = _attribute_encoding_witnesses()
+        witnesses = _build_attribute_encoding_witnesses()
         if dependency == "current":
             assert witnesses[("delta_rule", "fn")][1] is op
         else:
@@ -2213,7 +2267,7 @@ def test_other_owner_helper_attribute_read_fails_encoding_coverage(monkeypatch, 
         return real(op) + stack_start(op.inputs[0]).attrs.get("helper_stack_depth", Mono())
 
     monkeypatch.setattr(depth_read, "sources", sources)
-    witnesses = _attribute_encoding_witnesses()
+    witnesses = _build_attribute_encoding_witnesses()
     key = ("depth_read", "helper_stack_depth")
     assert key in witnesses
     args, owner, *_ = witnesses[key]
@@ -2300,7 +2354,7 @@ def test_attribute_snapshots_reuse_owners_across_read_sets(monkeypatch):
 def test_attribute_witness_search_restores_owner_attributes():
     candidates, _ = _attribute_supplemental_calls()
     owners = {op: op.attrs.copy() for _, op in candidates}
-    _attribute_encoding_witnesses()
+    _build_attribute_encoding_witnesses(trust_recorded_reads=True)
     for owner, attrs in owners.items():
         assert owner.attrs == attrs
 
@@ -2316,7 +2370,7 @@ def test_finite_rank_helper_attribute_read_fails_encoding_coverage(monkeypatch, 
         return cap
 
     monkeypatch.setattr(rules, "update_rank", rank)
-    witnesses = _attribute_encoding_witnesses()
+    witnesses = _build_attribute_encoding_witnesses()
     key = ("linear", "helper_finite_rank")
     assert key in witnesses
     args = witnesses[key][0]
@@ -2336,7 +2390,7 @@ def test_init_only_helper_attribute_read_fails_encoding_coverage(monkeypatch, is
         return real(op, assumptions)
 
     monkeypatch.setattr(rules, "param_structure", structure)
-    witnesses = _attribute_encoding_witnesses()
+    witnesses = _build_attribute_encoding_witnesses()
     key = ("linear", "helper_init_structure")
     assert key in witnesses
     assert witnesses[key][0][-2].gradient_scale == "init"
@@ -2365,9 +2419,9 @@ def test_helper_only_attribute_read_fails_encoding_coverage(monkeypatch, access,
     monkeypatch.setitem(vocabulary.VARS, "param_fan_in", fan_in)
     if access == "contains":
         with pytest.raises(AssertionError, match="helper_only"):
-            _attribute_encoding_witnesses()
+            _build_attribute_encoding_witnesses()
     else:
-        witnesses = _attribute_encoding_witnesses()
+        witnesses = _build_attribute_encoding_witnesses()
         assert ("linear", "helper_only") in witnesses
         with pytest.raises(AssertionError, match="helper_only"):
             _assert_attribute_encoding(witnesses)
