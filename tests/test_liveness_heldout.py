@@ -1,0 +1,292 @@
+"""Held-out liveness checks on real architecture patterns, written as ``nn.Module`` and traced as a user would.
+
+Each expectation is stated from the architecture alone, and the same traced graph also runs through the autograd
+harness of tests/test_liveness.py (`check`), so what liveness says is confirmed numerically. The graph executes at its
+traced base sizes (a trace names each dim by its base size) with 5 positions per input."""
+import os
+
+os.environ.setdefault("CUDA_VISIBLE_DEVICES", "-1")
+
+import re
+
+import pytest
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+
+from tensor_engine import trace
+from tensor_engine.primitives.route import route
+from tensor_engine.primitives.grouped import grouped_linear
+
+from tensor_engine.liveness import liveness
+from tests.test_liveness import SEQ, autograd_support, check, generic_model, random_roots
+
+SEEDS = [0, 1]
+HEADS = 2
+
+
+class Block(nn.Module):
+    """A pre-norm transformer block: q / k / v / out projections, softmax attention, GELU MLP."""
+
+    def __init__(self, width, causal=False):
+        super().__init__()
+        self.n1, self.n2 = nn.LayerNorm(width), nn.LayerNorm(width)
+        self.q, self.k, self.v, self.o = (nn.Linear(width, width, bias=False) for _ in range(4))
+        self.f1, self.f2 = nn.Linear(width, 2 * width, bias=False), nn.Linear(2 * width, width, bias=False)
+        self.causal = causal
+
+    def forward(self, x):
+        B, T, C = x.shape
+        y = self.n1(x)
+        heads = lambda t: t.view(B, T, HEADS, C // HEADS).transpose(1, 2)  # noqa: E731
+        a = F.scaled_dot_product_attention(heads(self.q(y)), heads(self.k(y)), heads(self.v(y)),
+                                           is_causal=self.causal)
+        x = x + self.o(a.transpose(1, 2).reshape(B, T, C))
+        return x + self.f2(F.gelu(self.f1(self.n2(x))))
+
+
+def analyse(build, example, layouts, seed, exact=True, points=24):
+    """Trace ``build(width)`` at widths (8, 16) and return the liveness of the loss reading every entry, and
+    ``confirm()``: the harness checks the rules under random roots, and this liveness against the autograd support of
+    that loss (a union over ``points`` generic points unless ``exact``: a selection by value)."""
+    graph = trace(build, example, (8, 16), layouts).graph
+    sizes = {name: int(re.sub(r"\D", "", name)) for name in graph.dims}
+    model, inputs = generic_model(graph, seed, sizes)
+    live = liveness(model, inputs=inputs)
+    roots = {name: torch.ones_like(mask) for name, mask in random_roots(model, inputs, seed).items()}
+
+    def confirm():
+        check(graph, seed, exact, sizes=sizes)
+        support, nonzero = {}, {}
+        for point in range(1 if exact else points):
+            model, inputs = generic_model(graph, seed + 100 * point, sizes)
+            more, grads = autograd_support(model, inputs, roots, seed + 100 * point)
+            support = {k: m | support.get(k, m) for k, m in more.items()}
+            nonzero = {k: (g != 0) | nonzero.get(k, g != 0) for k, g in grads.items()}
+        for key, seen in support.items():
+            assert torch.equal(live.tensors[key], seen), key
+        for key, seen in nonzero.items():
+            assert torch.equal(live.params[key], seen), key
+
+    return live, confirm
+
+
+def tokens(live, name):
+    """The (batch, positions) mask of a tensor's demanded entries (any feature)."""
+    mask = live.tensors[(name, 0)]
+    return mask.flatten(2).any(-1) if mask.dim() > 2 else mask
+
+
+def positions(live, name):
+    """The positions at which a tensor is demanded for some batch row, and that every row agrees on it."""
+    mask = tokens(live, name)
+    assert (mask == mask[:1]).all(), name
+    return mask[0].nonzero().flatten().tolist()
+
+
+def every(live, name, count):
+    return positions(live, name) == list(range(count))
+
+
+# ----- 1. MMDiT: joint attention, image-only readout ----------------------------------------------------------------
+
+class JointBlock(nn.Module):
+    """SD3's joint block: per-stream norm, q / k / v, out projection and MLP; one attention over [text, image]."""
+
+    def __init__(self, width):
+        super().__init__()
+        self.streams = nn.ModuleDict({s: nn.ModuleDict({
+            "n1": nn.LayerNorm(width), "n2": nn.LayerNorm(width),
+            "q": nn.Linear(width, width, bias=False), "k": nn.Linear(width, width, bias=False),
+            "v": nn.Linear(width, width, bias=False), "o": nn.Linear(width, width, bias=False),
+            "f1": nn.Linear(width, 2 * width, bias=False), "f2": nn.Linear(2 * width, width, bias=False)})
+            for s in ("text", "image")})
+
+    def forward(self, text, image):
+        B, T, C = text.shape
+        n = {"text": text, "image": image}
+        y = {s: m["n1"](n[s]) for s, m in self.streams.items()}
+        joint = {p: torch.cat([self.streams[s][p](y[s]) for s in ("text", "image")], dim=1) for p in "qkv"}
+        heads = lambda t: t.view(B, 2 * T, HEADS, C // HEADS).transpose(1, 2)  # noqa: E731
+        a = F.scaled_dot_product_attention(heads(joint["q"]), heads(joint["k"]), heads(joint["v"]))
+        a = a.transpose(1, 2).reshape(B, 2 * T, C)
+        out = {}
+        for s, part in (("text", a[:, :SEQ]), ("image", a[:, SEQ:])):
+            m = self.streams[s]
+            x = n[s] + m["o"](part)
+            out[s] = x + m["f2"](F.gelu(m["f1"](m["n2"](x))))
+        return out["text"], out["image"]
+
+
+class MMDiT(nn.Module):
+    def __init__(self, width):
+        super().__init__()
+        self.blocks = nn.ModuleList([JointBlock(width), JointBlock(width)])
+        self.head = nn.Linear(width, 3, bias=False)
+
+    def forward(self, text, image):
+        for block in self.blocks:
+            text, image = block(text, image)
+        return self.head(image)
+
+
+@pytest.mark.parametrize("seed", SEEDS)
+def test_mmdit_last_block_text_queries_dead(seed):
+    """Only image tokens are read out of the last block: the text queries, out projection and MLP there are dead;
+    the text keys and values (read by the image queries) are live, and so is everything in the first block."""
+    ex = lambda m: (torch.randn(2, SEQ, m.head.in_features), torch.randn(2, SEQ, m.head.in_features))  # noqa: E731
+    live, confirm = analyse(MMDiT, ex, {"text": "BTF", "image": "BTF"}, seed)
+    last = {k for k in live.params if ".1." in k}
+    dead_text = {k for k in last if "text" in k and any(f".{p}." in k for p in ("q", "o", "f1", "f2", "n2"))}
+    assert set(live.dead) == dead_text
+    assert {"blocks.1.streams.text.q.weight__0", "blocks.1.streams.text.o.weight__0",
+            "blocks.1.streams.text.f1.weight__0", "blocks.1.streams.text.f2.weight__0"} <= dead_text
+    for p in ("k", "v", "n1"):
+        assert live.params[f"blocks.1.streams.text.{p}.weight__0"].all()
+    assert all(live.params[k].all() for k in live.params if ".0." in k or "image" in k or k.startswith("head"))
+    confirm()
+
+
+# ----- 2. ViT with a CLS token ------------------------------------------------------------------------------------
+
+class ViT(nn.Module):
+    """A learned CLS token prepended along positions; the readout is the CLS position (or the mean over positions)."""
+
+    def __init__(self, width, pool="cls"):
+        super().__init__()
+        self.cls = nn.Parameter(torch.randn(1, 1, width))
+        self.blocks = nn.ModuleList([Block(width), Block(width)])
+        self.head = nn.Linear(width, 3, bias=False)
+        self.pool = pool
+
+    def forward(self, x):
+        x = torch.cat([self.cls.expand(x.shape[0], -1, -1), x], dim=1)
+        for block in self.blocks:
+            x = block(x)
+        return self.head(x[:, 0] if self.pool == "cls" else x.mean(dim=1))
+
+
+def vit_example(m):
+    return (torch.randn(2, SEQ, m.cls.shape[-1]),)
+
+
+@pytest.mark.parametrize("seed", SEEDS)
+def test_vit_cls_readout_demands_only_the_cls_position_after_attention(seed):
+    """The final block's attention keys and values are read at every position, everything after it (and the final
+    queries) only at the CLS position; the CLS token and every weight are live."""
+    live, confirm = analyse(ViT, vit_example, {"x": "BTF"}, seed)
+    total = 2 * SEQ         # the traced CLS ids input also executes with 5 positions
+    assert live.dead == []
+    for name in ("blocks.1.k.weight", "blocks.1.v.weight", "blocks.0.q.weight", "blocks.0.f2.weight"):
+        assert every(live, name, total), name
+    for name in ("blocks.1.q.weight", "blocks.1.f1.weight", "gelu_1", "blocks.1.f2.weight", "add_2", "add_3"):
+        assert positions(live, name) == [0], name
+    confirm()
+
+
+@pytest.mark.parametrize("seed", SEEDS)
+def test_vit_mean_pool_readout_demands_every_position(seed):
+    live, confirm = analyse(lambda w: ViT(w, "mean"), vit_example, {"x": "BTF"}, seed)
+    assert live.dead == []
+    for name in ("blocks.1.q.weight", "blocks.1.k.weight", "blocks.1.f1.weight", "add_3"):
+        assert every(live, name, 2 * SEQ), name
+    confirm()
+
+
+# ----- 3. causal LM, last-position readout -------------------------------------------------------------------------
+
+class CausalLM(nn.Module):
+    def __init__(self, width, vocab=16):
+        super().__init__()
+        self.embed = nn.Embedding(vocab, width)
+        self.blocks = nn.ModuleList([Block(width, causal=True), Block(width, causal=True)])
+        self.head = nn.Linear(width, vocab, bias=False)
+
+    def forward(self, idx):
+        x = self.embed(idx)
+        for block in self.blocks:
+            x = block(x)
+        return self.head(x[:, -1])
+
+
+@pytest.mark.parametrize("seed", SEEDS)
+def test_causal_lm_last_position_readout(seed):
+    """Reading the last position of a causal LM: the final block's queries and everything after attention are needed
+    at the last position only, its keys and values (and the first block's) at every position."""
+    live, confirm = analyse(CausalLM, lambda m: (torch.randint(0, 16, (2, SEQ)),), {"idx": "BT"}, seed)
+    assert live.dead == []
+    for name in ("blocks.1.k.weight", "blocks.1.v.weight", "blocks.0.f2.weight"):
+        assert every(live, name, SEQ), name
+    for name in ("blocks.1.q.weight", "blocks.1.f1.weight", "gelu_1", "blocks.1.f2.weight", "add_2", "add_3"):
+        assert positions(live, name) == [SEQ - 1], name
+    # the first position attends to itself alone, so its output is its value whatever its query is
+    assert positions(live, "blocks.0.q.weight") == list(range(1, SEQ))
+    confirm()
+
+
+# ----- 4. register tokens -----------------------------------------------------------------------------------------
+
+class RegisterViT(nn.Module):
+    """Learned registers appended along positions, dropped before a per-token readout (Darcet et al.)."""
+
+    def __init__(self, width):
+        super().__init__()
+        self.registers = nn.Parameter(torch.randn(1, 4, width))
+        self.blocks = nn.ModuleList([Block(width), Block(width)])
+        self.head = nn.Linear(width, 3, bias=False)
+
+    def forward(self, x):
+        x = torch.cat([x, self.registers.expand(x.shape[0], -1, -1)], dim=1)
+        for block in self.blocks:
+            x = block(x)
+        return self.head(x[:, :SEQ])
+
+
+@pytest.mark.parametrize("seed", SEEDS)
+def test_registers_are_read_as_keys_but_not_read_out(seed):
+    """The registers' parameter is live (they are keys and values); in the final block their own post-attention
+    tensors are undemanded, while keys and values cover every position."""
+    live, confirm = analyse(RegisterViT, lambda m: (torch.randn(2, SEQ, m.registers.shape[-1]),), {"x": "BTF"}, seed)
+    assert live.dead == [] and live.params["registers__0"].all()
+    for name in ("blocks.1.k.weight", "blocks.1.v.weight", "blocks.0.f2.weight", "blocks.0.q.weight"):
+        assert every(live, name, 2 * SEQ), name
+    for name in ("blocks.1.q.weight", "blocks.1.f1.weight", "gelu_1", "blocks.1.f2.weight", "add_2", "add_3"):
+        assert positions(live, name) == list(range(SEQ)), name
+    confirm()
+
+
+# ----- 5. an expert no token can be routed to ----------------------------------------------------------------------
+
+class MoE(nn.Module):
+    """A top-k MoE over a grouped expert bank whose router score is multiplied by a fixed availability mask that
+    switches the last expert off. (A router with fewer outputs than the bank, padded with constant zeros, does not
+    trace: torch.zeros / zeros_like / new_zeros / expand / F.pad on features and an identically zero buffer product
+    are all refused by the frontend.)"""
+
+    def __init__(self, width, experts=4, k=2):
+        super().__init__()
+        self.router = nn.Linear(width, experts, bias=False)
+        self.w_up = nn.Parameter(torch.randn(experts, width, width))
+        self.w_down = nn.Parameter(torch.randn(experts, width, width))
+        self.head = nn.Linear(width, 3, bias=False)
+        self.register_buffer("available", torch.tensor([1.0] * (experts - 1) + [0.0]))
+        self.k = k
+
+    def forward(self, x):
+        scores = torch.sigmoid(self.router(x)) * self.available
+        values = grouped_linear(F.gelu(grouped_linear(x, self.w_up)), self.w_down, batched=True)
+        return self.head(x + route(scores, values, self.k))
+
+
+@pytest.mark.parametrize("seed", SEEDS)
+def test_unrouted_expert_slice_dead(seed):
+    """The expert whose score is a constant zero never receives weight: its members of both grouped weights are dead
+    and so is its router row, the others live (a selection by value: the autograd confirmation is a union over
+    generic points)."""
+    live, confirm = analyse(MoE, lambda m: (torch.randn(2, SEQ, m.head.in_features),), {"x": "BTF"}, seed, exact=False)
+    assert live.dead == []
+    for name in ("w_up__0", "w_down__0"):
+        experts = live.dims[name][0]                    # the group dim (a trace names dims by their size)
+        assert live.dead_slices(name) == {experts: [3]}, name
+    assert list(live.dead_slices("router.weight__0").values()) == [[3]]
+    confirm()

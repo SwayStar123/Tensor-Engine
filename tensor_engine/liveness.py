@@ -12,7 +12,7 @@ structure.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Mapping
 
 import torch
@@ -77,15 +77,16 @@ def liveness(model, tokens=None, inputs=None, roots: Mapping[str, object] | None
     for i, (op, layer, xs, out) in enumerate(tape):
         sources.append([producer.get(id(x)) for x in xs])
         producer[id(out)] = i
-    graph, ctx = model.graph, model.ctx
+    graph = model.graph
     steps: list[Step] = []
     constants: list[torch.Tensor] = []      # per tape entry: its output's structural constants
     for (op, layer, xs, out), srcs in zip(tape, sources):
         key = None if op.param is None else model._key(op, layer)
         w_shape = None if key is None else tuple(model.params[key].shape)
+        ctx = replace(model.ctx, buffer=lambda name, layer=layer: model.fixed_buffer(name, layer))    # as `_run`
         step = Step(op, ctx, [tuple(x.shape) for x in xs], tuple(out.shape), w_shape,
                     [varying(x.shape) if src is None else constants[src] for x, src in zip(xs, srcs)],
-                    lambda values, w, op=op: of(op).run(op, values, w, ctx))
+                    lambda values, w, op=op, ctx=ctx: of(op).run(op, values, w, ctx))
         steps.append(step)
         known = of(op).constants(op, step)
         constants.append(varying(out.shape) if known is None else known)

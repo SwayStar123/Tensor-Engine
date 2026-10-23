@@ -1,4 +1,11 @@
 # Done
+- **Architecture lint, part 1 (2026-10-23).** `liveness` now covers every executed axis (features, heads, groups,
+  experts) and every parameter entry, with one declared index-dependence rule per primitive (all 40) and a forward
+  pass of structural constants (exact zeros, masked scores, fixed-table zeros); the WIP's all-ones VJP probe is gone.
+  Checked against autograd exactly (per rule, randomised graphs, held-out MMDiT / CLS / causal / register / masked
+  expert models). `lint()` ranks dead parameters, desideratum conflicts, vanishing reads, lazy tensors and
+  undetermined coefficients.
+
 - **P0.1 normalised-stream half-depth scores (2026-10-22).** At branch scale L^-1/2, unit Q/K gains are stable but
   leave the attention path lazy, so the linearised score is not a gain gauge; failed desideratum solves now report their
   stability conflict in `unmet()["conflict"]`.

@@ -9,6 +9,12 @@ from .base import POSITION, Primitive, passes
 from .dependence import pointwise
 
 
+def _multiplier(primitive, op, step):
+    """The fixed multiplier of every input entry (the factor times a recorded table's entry), broadcast to the output."""
+    import torch
+    return primitive.run(op, [torch.ones(step.shapes[0], dtype=torch.float64)], None, step.ctx).expand(step.out_shape)
+
+
 class Scale(Primitive):
     kind = "scale"
     equivariant = True
@@ -74,10 +80,12 @@ class Scale(Primitive):
 
     def constants(self, op, step):
         c = step.constants[0]
-        return self.run(op, [c.nan_to_num(0.0)], None, step.ctx).where(c.isfinite(), float("nan"))
+        out = self.run(op, [c.nan_to_num(0.0)], None, step.ctx).where(c.isfinite(), float("nan"))
+        return out.where(_multiplier(self, op, step) != 0, 0.0)
 
     def demand(self, op, step, out):
-        return pointwise(step, out), None
+        # an entry is read where its fixed multiplier (a recorded table: e.g. a 0/1 mask) is not zero
+        return pointwise(step, out & (_multiplier(self, op, step) != 0)), None
 
     def run(self, op, xs, w, ctx):
         if "buffer" in op.attrs:
