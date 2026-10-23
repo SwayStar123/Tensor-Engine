@@ -315,11 +315,18 @@ class Primitive:
         raise NotImplementedError(f"onset: no forward-zero rule for op kind {self.kind!r}")
 
     # ----- index-level liveness (`liveness`) -----------------------------------------------------------------------
-    def demand(self, op: Op, out, shapes: list, ctx) -> tuple[list, bool | None]:
+    def support(self, op: Op, ins: list, shapes: list, ctx):
+        """The output's entries (a bool tensor of its `lead_shape`) that are not structurally constant (a masked score,
+        a zero attention weight), given the inputs' (``ins``, same form) and their executed ``shapes``; None: all of
+        them may depend on the inputs. Shapes and attributes only."""
+        return None
+
+    def demand(self, op: Op, out, shapes: list, ctx, support: list) -> tuple[list, bool | None]:
         """Which non-feature indices (`lead_shape`) of each input some demanded output index depends on at a generic
         point, and whether one depends on the parameter (None without one). ``out``: the output's demanded indices (a
-        bool tensor of its lead shape); ``shapes``: the inputs' executed shapes; ``ctx``: the execution context. Reads
-        shapes and attributes only, never values."""
+        bool tensor of its lead shape); ``shapes``: the inputs' executed shapes; ``support``: their structurally
+        nonconstant entries (`support`); ``ctx``: the execution context. Reads shapes and attributes only, never
+        values."""
         raise NotImplementedError(f"liveness: no demand rule for op kind {self.kind!r}")
 
     # ----- symmetries: identical copies and the loss's invariances (`onset.invariant_params`) ------------------------
@@ -500,6 +507,28 @@ def reduce_to(out, lead: tuple[int, ...]):
 def pointwise_demand(op, out, shapes) -> tuple[list, bool | None]:
     """Each output index reads only the same index of every input (broadcast over size-1 axes)."""
     ins = [reduce_to(out, lead_shape(t, s)) for t, s in zip(op.inputs, shapes)]
+    return ins, None if op.param is None else bool(out.any())
+
+
+def positive_demand(op, out, shapes, ctx, run=None) -> tuple[list, bool | None]:
+    """Demand of an op that is a nonnegative linear map of its inputs (a gather, regrouping, sum, mean or
+    interpolation: no cancellation hides a dependence): one backward pass of its executed function (``run`` on the
+    input list, default the op's own) on all-ones probes with the demanded output entries as cotangent. A probe
+    carries shapes only, never the model's values."""
+    import torch
+    from . import of
+    run = run or (lambda xs: of(op).run(op, xs, None, ctx))
+    with torch.enable_grad():
+        xs = [torch.ones(s, dtype=torch.float64, requires_grad=True) for s in shapes]
+        y = run(xs)
+        grads = [None] * len(xs)
+        if y.requires_grad:
+            cotangent = out.reshape(out.shape + (1,) * (y.dim() - out.dim())).expand(y.shape).to(y.dtype)
+            grads = torch.autograd.grad(y, xs, cotangent, allow_unused=True)
+    ins = []
+    for t, s, g in zip(op.inputs, shapes, grads):
+        lead = lead_shape(t, s)
+        ins.append(torch.zeros(lead, dtype=torch.bool) if g is None else (g != 0).reshape(*lead, -1).any(-1))
     return ins, None if op.param is None else bool(out.any())
 
 

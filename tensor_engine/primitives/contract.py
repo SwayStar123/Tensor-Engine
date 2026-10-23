@@ -129,6 +129,9 @@ class Contract(Primitive):
         return provenance.ChangeCoherence(op.output.name, "activation_alignment", derived,
                                           assumptions.activation_alignment, reason)
 
+    def demand(self, op, out, shapes, ctx, support):
+        return [out.any(2), out.any(1)], None         # scores (batch, queries, keys): a query reads every key and v.v.
+
     # ----- execution -----------------------------------------------------------------------------------------------
     def run(self, op, xs, w, ctx):
         from .. import torch_ops

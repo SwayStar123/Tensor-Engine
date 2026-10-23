@@ -7,7 +7,7 @@ from .. import rules
 from ..capture import Law
 from ..claims import RESHAPE_FORWARD
 from ..graph import Dim, Graph, Tensor, total_size
-from .base import POSITION, Primitive, passes
+from .base import POSITION, Primitive, passes, positive_demand
 
 
 class Reshape(Primitive):
@@ -80,6 +80,9 @@ class Reshape(Primitive):
 
     def init_parity(self, op, xs, sweep):
         return xs[0]
+
+    def demand(self, op, out, shapes, ctx, support):
+        return positive_demand(op, out, shapes, ctx)         # a gather of the input's entries
 
     def run(self, op, xs, w, ctx):
         if op.attrs.get("physical_identity"):

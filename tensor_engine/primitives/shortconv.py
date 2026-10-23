@@ -110,6 +110,13 @@ class ShortConv(Primitive):
             return xs[0]
         return provenance.par_mul(xs[0], provenance.source(op.param.name))   # odd in x and in the random taps
 
+    def demand(self, op, out, shapes, ctx, support):
+        # position s feeds the outputs s .. s + K - 1; the taps are read wherever an output is
+        reach = out.clone()
+        for j in range(1, ctx.size(op.attrs["kernel"])):
+            reach[:, :-j] |= out[:, j:]
+        return [reach], bool(out.any())
+
     # ----- execution -----------------------------------------------------------------------------------------------
     def run(self, op, xs, w, ctx):
         return short_conv(xs[0], w)

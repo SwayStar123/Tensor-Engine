@@ -258,6 +258,13 @@ class DeltaRule(Primitive):
         return provenance.ChangeCoherence(op.output.name, "activation_alignment", derived,
                                           assumptions.activation_alignment, reason)
 
+    def demand(self, op, out, shapes, ctx, support):
+        # o_t = S_t q_t: the state S_t holds every write s <= t, and a decay at s acts on S_{s-1} (zero at s = 0)
+        import torch
+        later = out.flip(1).cummax(1).values.flip(1)
+        reads = {"q": out, "decay": torch.cat([torch.zeros_like(later[:, :1]), later[:, 1:]], 1)}
+        return [reads.get(slot, later) for slot in op.attrs["slots"]], None
+
     # ----- execution -----------------------------------------------------------------------------------------------
     def run(self, op, xs, w, ctx):
         from ..torch_ops import delta_rule

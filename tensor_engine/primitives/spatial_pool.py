@@ -1,6 +1,6 @@
 """Fixed-count spatial pooling: scale-preserving, with nonlinear max provenance."""
 from .. import provenance, rules
-from .base import passes
+from .base import passes, positive_demand
 from .reshape import Reshape
 from .position_mean import fixed_reduction_dims, reduction_shape
 
@@ -61,6 +61,14 @@ def _max_pool_unique_winners(value, config, adaptive):
     return (runner_up != maxima.flatten(2)).reshape_as(maxima)
 
 
+def _pool(kind, value, config):
+    import torch.nn.functional as F
+
+    functions = {"adaptive_avg": F.adaptive_avg_pool2d, "adaptive_max": F.adaptive_max_pool2d,
+                 "avg": F.avg_pool2d, "max": F.max_pool2d}
+    return functions[kind](value, **config)
+
+
 class SpatialPool(Reshape):
     kind = "spatial_pool"
     builders = ("spatial_pool",)
@@ -98,14 +106,19 @@ class SpatialPool(Reshape):
     def init_parity(self, op, xs, sweep):
         return provenance.par_generic(xs[0]) if "max" in op.attrs["spatial_pool"]["kind"] else xs[0]
 
-    def run(self, op, xs, w, ctx):
-        import torch.nn.functional as F
-
+    def demand(self, op, out, shapes, ctx, support):
         config = dict(op.attrs["spatial_pool"])
         kind = config.pop("kind")
-        functions = {"adaptive_avg": F.adaptive_avg_pool2d, "adaptive_max": F.adaptive_max_pool2d,
-                     "avg": F.avg_pool2d, "max": F.max_pool2d}
-        return functions[kind](xs[0], **config)
+        if "max" in kind:       # the winner is value dependent: any entry of a window may be it (the average's windows)
+            if _pair(config.pop("dilation", 1)) != (1, 1):
+                raise NotImplementedError(f"liveness: dilated max pooling {op.output.name!r}")
+            config.pop("return_indices", None)
+            kind = kind.replace("max", "avg")
+        return positive_demand(op, out, shapes, ctx, run=lambda xs: _pool(kind, xs[0], config))
+
+    def run(self, op, xs, w, ctx):
+        config = dict(op.attrs["spatial_pool"])
+        return _pool(config.pop("kind"), xs[0], config)
 
     def predict(self, op, xs, ctx):
         raise NotImplementedError(f"{op.output.name}: spatial pooling moment statistics are not implemented")

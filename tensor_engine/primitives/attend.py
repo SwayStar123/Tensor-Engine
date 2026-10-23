@@ -12,7 +12,7 @@ from ..capture import averaged
 from ..claims import ATTEND_BACKWARD_PROBS, ATTEND_BACKWARD_VALUES, ATTEND_MEAN_PLUS_NOISE
 from ..exponents import Mono, mono_max
 from ..graph import Graph, Tensor
-from .base import Primitive, count_attrs, finite_keys, visible_keys
+from .base import Primitive, count_attrs, finite_keys, lead_shape, visible_keys
 
 
 class Attend(Primitive):
@@ -96,6 +96,11 @@ class Attend(Primitive):
 
     def init_parity(self, op, xs, sweep):
         return provenance.par_mul(xs[0], xs[1])
+
+    def demand(self, op, out, shapes, ctx, support):
+        # a value is read by the queries to which its key has a nonzero weight (a masked key's is exactly zero)
+        lead = lead_shape(op.inputs[0], shapes[0])
+        return [out[:, :, None].expand(lead), (out[:, :, None] & support[0]).any(1)], None
 
     def run(self, op, xs, w, ctx):
         return attend(*xs)

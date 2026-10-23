@@ -9,7 +9,7 @@ from __future__ import annotations
 from .. import rules
 from ..claims import BROADCAST_BACKWARD_SUM, EXPAND_FORWARD
 from ..graph import Dim, Graph, Tensor
-from .base import Primitive
+from .base import Primitive, pointwise_demand
 
 
 class Expand(Primitive):
@@ -71,6 +71,9 @@ class Expand(Primitive):
         ins, outs = op.inputs[0].dims, op.output.dims
         return tuple(j for j, src in enumerate(copy_map(ins, outs))
                      if src is None or (repeated and outs[j] is not ins[src]))
+
+    def demand(self, op, out, shapes, ctx, support):
+        return pointwise_demand(op, out, shapes)             # copies features only
 
     def run(self, op, xs, w, ctx):
         return expand_copies(xs[0], op.inputs[0].dims, op.output.dims, ctx.size)

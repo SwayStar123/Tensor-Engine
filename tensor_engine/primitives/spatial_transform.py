@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from .. import provenance, rules
 from ..exponents import ONE
-from .base import Primitive, passes
+from .base import Primitive, passes, positive_demand
 
 
 def _inserts_constant(transform) -> bool:
@@ -56,6 +56,9 @@ class SpatialTransform(Primitive):
 
     def init_parity(self, op, xs, sweep):
         return provenance.par_generic(xs[0]) if _inserts_constant(op.attrs["transform"]) else xs[0]
+
+    def demand(self, op, out, shapes, ctx, support):
+        return positive_demand(op, out, shapes, ctx)         # pad (crop) and nearest-neighbour resize gather entries
 
     def run(self, op, xs, w, ctx):
         import torch.nn.functional as F

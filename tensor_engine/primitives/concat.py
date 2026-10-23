@@ -7,7 +7,7 @@ from ..capture import join_scaled, leading_indices
 from ..claims import CONCAT_FORWARD, RESHAPE_FORWARD
 from ..exponents import Mono, mono_max
 from ..graph import Dim, Graph, Tensor
-from .base import SHIFTS, Primitive, passes, visible_keys
+from .base import SHIFTS, Primitive, passes, positive_demand, visible_keys
 
 
 class Concat(Primitive):
@@ -118,6 +118,16 @@ class Concat(Primitive):
         for p in xs[1:]:
             out = provenance.par_merge(out, p)
         return out
+
+    def support(self, op, ins, shapes, ctx):
+        if op.attrs.get("along") != "positions":
+            return None
+        import torch
+        axis = op.attrs.get("physical_axis", 2 if len(shapes[0]) == 3 + len(op.output.dims) else 1) % len(shapes[0])
+        return torch.cat(ins, axis) if axis < ins[0].dim() else None
+
+    def demand(self, op, out, shapes, ctx, support):
+        return positive_demand(op, out, shapes, ctx)
 
     # ----- execution -------------------------------------------------------------------------------------------------
     def run(self, op, xs, w, ctx):

@@ -4,7 +4,7 @@ from __future__ import annotations
 from .. import rules
 from ..exponents import Mono
 from ..graph import Graph, Tensor
-from .base import Primitive
+from .base import Primitive, pointwise_demand
 
 
 class Stream(Primitive):
@@ -60,6 +60,9 @@ class Stream(Primitive):
 
     def init_parity(self, op, xs, sweep):
         return xs[0]
+
+    def demand(self, op, out, shapes, ctx, support):
+        return pointwise_demand(op, out, shapes)
 
     def run(self, op, xs, w, ctx):
         return xs[0]

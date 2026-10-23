@@ -148,6 +148,22 @@ class Pool(Primitive):
     def init_parity(self, op, xs, sweep):
         return provenance.par_mul(xs[0], provenance.par_generic(xs[1]))
 
+    def demand(self, op, out, shapes, ctx, support):
+        import torch
+        ratio, overlap = ctx.size(op.attrs["block"]), op.attrs["overlap"]
+        batch, length = shapes[0][:2]
+
+        def positions(blocks):      # each block's flag at its positions (the tail of an incomplete block: none)
+            spread = blocks.repeat_interleave(ratio, dim=1)
+            return torch.cat([spread, spread.new_zeros(batch, length - spread.shape[1])], 1)
+
+        # a position is read by its own block's output and, with overlap, by the next block's (its previous entries);
+        # a softmax over one finite entry (a block of one, or the first block with no previous) is a constant 1
+        following = torch.cat([out[:, 1:], out.new_zeros(batch, 1)], 1) if overlap else torch.zeros_like(out)
+        full = (ratio > 1) | (overlap & (torch.arange(out.shape[1]) > 0))
+        logits = positions(out & full) | positions(following)
+        return [positions(out) | positions(following), logits], None if op.param is None else bool(logits.any())
+
     # ----- execution -------------------------------------------------------------------------------------------------
     def run(self, op, xs, w, ctx):
         return pool(xs[0], xs[1], ctx.size(op.attrs["block"]), w, op.attrs["overlap"])

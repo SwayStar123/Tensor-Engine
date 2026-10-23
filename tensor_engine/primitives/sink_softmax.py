@@ -27,6 +27,7 @@ from ..claims import BLOCK_SOFTMAX_DERIVATIVE, CONVEX_MEAN_PLUS_NOISE, SINK_SOFT
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Tensor
 from .base import Primitive, RegimeRead
+from .softmax import readable
 from .softmax import MASKS, softmax_keys
 
 
@@ -122,6 +123,15 @@ class SinkSoftmax(Primitive):
 
     def init_parity(self, op, xs, sweep):
         return provenance.par_generic(xs[0])
+
+    def support(self, op, ins, shapes, ctx):
+        return readable(op.attrs["mask"], ins[0])
+
+    def demand(self, op, out, shapes, ctx, support):
+        # the sink logit in the denominator keeps a lone readable key from being a constant 1
+        seen = readable(op.attrs["mask"], support[0])
+        rows = (out & seen).any(2, keepdim=True)
+        return [seen & rows], bool(rows.any())
 
     # ----- execution -------------------------------------------------------------------------------------------------
     def run(self, op, xs, w, ctx):

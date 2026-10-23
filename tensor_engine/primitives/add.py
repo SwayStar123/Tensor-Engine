@@ -61,7 +61,7 @@ class Add(Primitive):
     def init_parity(self, op, xs, sweep):
         return provenance.par_merge(xs[0], xs[1])
 
-    def demand(self, op, out, shapes, ctx):
+    def demand(self, op, out, shapes, ctx, support):
         return pointwise_demand(op, out, shapes)
 
     def run(self, op, xs, w, ctx):

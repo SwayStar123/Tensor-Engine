@@ -14,7 +14,7 @@ from ..claims import (ADD_BACKWARD, GAIN_PARAM_GRADIENT, NORMALIZED_RESIDUAL_BAC
                       RESIDUAL_BACKWARD, RESIDUAL_DEPTH_BOUND, RESIDUAL_FORWARD)
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Op, Tensor
-from .base import POSITION, Primitive, mix, passes
+from .base import POSITION, Primitive, mix, passes, pointwise_demand
 
 
 def _normalized(op) -> bool:
@@ -196,6 +196,9 @@ class Residual(Primitive):
     def init_parity(self, op, xs, sweep):
         y = provenance.par_merge(xs[0], xs[1])
         return provenance.par_merge(y, xs[0]) if _normalized(op) else y
+
+    def demand(self, op, out, shapes, ctx, support):
+        return pointwise_demand(op, out, shapes)
 
     # ----- execution -----------------------------------------------------------------------------------------------
     def run(self, op, xs, w, ctx):

@@ -11,7 +11,7 @@ from ..claims import (LINEAR_BACKWARD_ALIGNED, LINEAR_BACKWARD_RANDOM, LINEAR_IN
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Dim, Graph, Tensor, as_dims
 from ..param_geometry import is_lookup_input
-from .base import POSITION, Primitive, base_std, passes, pointwise_demand, weight_std
+from .base import POSITION, Primitive, base_std, passes, pointwise_demand, positive_demand, weight_std
 
 
 def read_fans(op) -> tuple:
@@ -227,10 +227,14 @@ class Linear(Primitive):
         configured = "independent" if rules.built_share(assumptions, op) is None else "built"
         return provenance.ChangeCoherence(op.output.name, "propagation", derived, configured, reason)
 
-    def demand(self, op, out, shapes, ctx):
-        if op.attrs.get("kernel") is not None or "embedding" in op.attrs:
-            raise NotImplementedError(f"liveness: no demand rule for a convolution or embedding {op.output.name!r}")
-        return pointwise_demand(op, out, shapes)
+    def demand(self, op, out, shapes, ctx, support):
+        if op.attrs.get("kernel") is None:      # a map within each position; an embedding reads the one-hot input
+            return pointwise_demand(op, out, shapes)
+        # a convolution gathers each output from its window: the all-ones kernel has the signed one's support
+        import torch
+        kernel = torch.ones([ctx.size(d) for d in op.param.shape], dtype=torch.float64)
+        ins, _ = positive_demand(op, out, shapes, ctx, run=lambda xs: self.run(op, xs, kernel, ctx))
+        return ins, bool(out.any())
 
     # ----- execution -----------------------------------------------------------------------------------------------
     def run(self, op, xs, w, ctx):

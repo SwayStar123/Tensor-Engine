@@ -101,7 +101,7 @@ class Bias(Primitive):
         return xs[0]                        # b is deterministic at init
 
     # ----- execution -----------------------------------------------------------------------------------------------
-    def demand(self, op, out, shapes, ctx):
+    def demand(self, op, out, shapes, ctx, support):
         return pointwise_demand(op, out, shapes)
 
     def run(self, op, xs, w, ctx):

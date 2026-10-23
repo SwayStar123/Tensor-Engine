@@ -124,7 +124,7 @@ class Act(Primitive):
         return xs[0] if ACTIVATIONS[op.attrs["fn"]].odd else provenance.par_generic(xs[0])
 
     # ----- execution -----------------------------------------------------------------------------------------------
-    def demand(self, op, out, shapes, ctx):
+    def demand(self, op, out, shapes, ctx, support):
         return pointwise_demand(op, out, shapes)
 
     def run(self, op, xs, w, ctx):

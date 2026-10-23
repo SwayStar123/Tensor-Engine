@@ -10,7 +10,7 @@ from ..capture import Law
 from ..claims import GAIN_PARAM_GRADIENT, L2_NORM_BACKWARD, L2_NORM_OUTPUT, RMS_NORM_BACKWARD, RMS_NORM_OUTPUT
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Dim, Graph, Tensor, total_size
-from .base import SCALE, Primitive, RegimeRead, mapped_parameter, passes
+from .base import SCALE, Primitive, RegimeRead, mapped_parameter, passes, pointwise_demand
 
 STATS = ("features", "batch_positions")     # what a statistic is computed over (`Graph.norm`)
 
@@ -152,6 +152,11 @@ class Norm(Primitive):
 
     def init_parity(self, op, xs, sweep):
         return xs[0]                        # x / rms(x) is odd; gains are deterministic
+
+    def demand(self, op, out, shapes, ctx, support):
+        if op.attrs.get("stats") == "batch_positions":
+            raise NotImplementedError(f"liveness: batch statistics {op.output.name!r}")
+        return pointwise_demand(op, out, shapes)     # statistics over the features of each position
 
     # ----- execution -----------------------------------------------------------------------------------------------
     def run(self, op, xs, w, ctx):
