@@ -995,8 +995,7 @@ Width-only limits as in round 4 (Gaussian initialization and executed ops; iid-n
   y0 ≠ 0. `gramEntry_sound` equates the evaluator `gramEntry` consumed by `Chain` with the limit Gram `Ch.GT`;
   `GramEval` has one kernel-evaluated Rat example (no Rat-to-Real cast lemma). The executed score converges in probability.
   `attention_step2_closed_form` is now only the polynomial algebra.
-  Statement review: it bounds the limit Gram and executed score; y0 ≠ 0 can fail, the stated witness is nondegenerate,
-  and the prose keeps the fixed-size, frozen-input, SGD restrictions explicit.
+  Statement review: nondegenerate witness; fixed size, frozen input, SGD.
 - [x] General-S step-2 polynomial calculus (`attention_step2_general_closed_form`, `Step2G.lean`): hand-derived candidate score,
   nonzero factor condition, specialization to S = 2, and the S = 2 polynomial witness embedded at every S ≥ 2 (positions ≥ 2 not exercised). The
   numbering's general `fo`/`bo` same/opposite-before families are symbolic (`Pos.lean`); the general-S Gram table,

@@ -734,7 +734,7 @@ def test_rowmap_oracle_gram_table_and_step2():
                 assert abs(gt(("bo", 1, p), ("bo", 0, q)) - dl0[q] * dl1[p]) < 1e-12
 
 
-def gram_entry_mirror(eta, y, family, *args):
+def gram_entry_mirror(eta, y, family, *args):  # keep in sync with `Chain.gramEntry`
     """Python mirror of `Programs.AttnNet.Ch.gramEntry` (Chain.lean), returning the (tag, tag) pair of `queryTags` and the entry."""
     pe = np.array([[1.0, 0.0], [0.5, 0.5]])         # pEntry: 1 / (p + 1) for q <= p
     me = pe @ pe.T
