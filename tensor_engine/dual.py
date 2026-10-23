@@ -10,8 +10,8 @@ import dataclasses
 from dataclasses import dataclass
 
 from .assumptions import Structure
-from .calculus import (FLAT_SPECTRUM, ORTHOGONAL_INPUT_CAPTURE, ORTHOGONAL_SATURATED_BRANCH, Chain, MemoryClass,
-                       Orthogonal, Transform, _frobenius, _spectral_entry)
+from .calculus import (FLAT_SPECTRUM, ORTHOGONAL_INPUT_CAPTURE, ORTHOGONAL_SATURATED_BRANCH, Chain, Elementwise,
+                       MemoryClass, Orthogonal, Transform, _frobenius, _spectral_entry)
 from .claims import DUAL_STEP, ORTHOGONAL_DAMPING
 from .errors import DerivationError
 from .exponents import ONE, Mono
@@ -147,13 +147,12 @@ class Dual(Transform):
         scale = length ** 0.5 if out_side else length ** -0.5
         return u * (scale / (u.norm(dim=axis, keepdim=True) + eps))
 
-    def action_ratio(self, law):
-        return self._orthogonal.action_ratio(law) if self.kind == "spectral" else 1.0
-
     def momentum_filter(self, betas):
         return self._orthogonal.momentum_filter(betas)
 
     def correlation_map(self, rows, cols):
+        if self.kind == "sign":
+            return Elementwise(damped=False).correlation_map(rows, cols)      # the sign's arcsine law, exact
         if self.kind != "spectral":
             raise NotImplementedError(f"transform {self}: no pure-noise correlation map of a {self.kind} block")
         return self._orthogonal.correlation_map(rows, cols)

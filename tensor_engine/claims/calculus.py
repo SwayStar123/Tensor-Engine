@@ -138,9 +138,12 @@ DUAL_STEP = Claim(
                "V^T (U, V orthonormal columns, s >= 0) and D = sqrt(m / n) U V^T. Exact: (a) RMS(D x) <= RMS(x) for every "
                "x, with equality on V's column span, so D has unit RMS→RMS norm; (b) <G, D>_F = sqrt(m / n) sum_k s_k; "
                "(c) every D' with RMS(D' x) <= RMS(x) for all x has <G, D'>_F <= sqrt(m / n) sum_k s_k: D is the "
-               "steepest-descent direction at unit norm. Exponent reading: its singular values are sqrt(m / n), with "
-               "m = N^fan_out, n = N^fan_in sing = (fan_out - fan_in) / 2. The vector blocks of a `ParamNorm` are this "
-               "formula at r = 1: a unit-RMS column (n = 1), a row against an RMS input (m = 1), a sign (m = n = 1). "
+               "steepest-descent direction at unit norm. Exponent reading: its singular values are sqrt(m / n); with "
+               "m = N^fan_out and n = N^fan_in, sing = (fan_out - fan_in) / 2. The vector blocks of a `ParamNorm` are "
+               "this formula at r = 1: a unit-RMS column (n = 1), a row against an RMS input (m = 1), a sign (m = n = 1). "
+               "Stated, not proved here: a norm that is the max over independent blocks (diag indices, a stack's "
+               "members, a lookup's columns, whose ℓ1→RMS operator norm is the largest column's RMS) has its dual "
+               "block by block. "
                "About the mathematical step; the executed `dual.Dual` reaches a matrix block's polar factor by "
                "Newton-Schulz (`spectral_entry_scale`'s band) and normalises vector blocks exactly."),
     terms=((("fan_out", F(1, 2)), ("fan_in", F(-1, 2))),),

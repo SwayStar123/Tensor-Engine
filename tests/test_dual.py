@@ -92,6 +92,8 @@ def test_modula_reference():
     assert {name: rules[name].lr for name in roles} == {name: ref.MODULA_GPT[(role, "dual_step")]
                                                         for name, role in roles.items()}
     assert d.factors["res_attn"] == d.factors["res_mlp"] == ref.MODULA_GPT[("branch", "multiplier")]
+    engine = {rule.lr for rule in parameterize(derive_for(M.mlp(depth=4), DUAL), DUAL).values()}
+    assert engine == {ONE}           # no depth exponent: a plain MLP has no depth axis
     for role in ("input", "hidden", "output"):
         assert ref.MODULA_MLP[(role, "dual_step")] != ONE and ("MODULA_MLP", role, "dual_step") in ref.KNOWN_DISAGREEMENTS
 
@@ -121,7 +123,7 @@ def test_each_kind_is_degree_zero_with_its_declared_damping(kind):
                                transform.execute(g, {}, 1, (0.9, 0.99), 1e-6))
 
 
-def _step(kind, g, flipped=False, eps=0.0):
+def _step(kind, g, flipped=False, eps=1e-12):
     return Dual(kind=kind, flipped=flipped, momentum=0.0).execute(g, {}, 1, (0.9, 0.99), eps)
 
 
@@ -170,7 +172,8 @@ def test_the_shipped_path_lays_every_kind_out_and_steps_it():
             torch.testing.assert_close(step.square().mean(dim=0), (p.grad.abs().sum(dim=0) > 0).double())
         elif kind == "columns":                     # a bias: one unit-RMS column
             torch.testing.assert_close(step.square().mean(), torch.tensor(1.0, dtype=torch.double))
-        else:                                       # the matrix view the group's rows give, orthogonalised and scaled
+        else:                                       # the matrix view of its out dims, orthogonalised and scaled
+            assert group["out_ndim"] == len(graph.params[group["name"].rsplit("__", 1)[0]].out_dims)
             rows = p.shape[:group["out_ndim"]].numel()
             grad = p.grad.reshape(rows, -1)
             expected = orthogonalise(grad, eps=group["eps"]) * (rows / grad.shape[1]) ** 0.5
@@ -227,4 +230,6 @@ def test_dual_conformance_on_the_vector_and_stacked_parameter_cases(kind):
     case = conformance_cases()[kind]
     for axis in case.axes:
         known = [prefix for (name, on, prefix) in DUAL_EXPECTED if (name, on) == (kind, axis)]
-        assert [check for check in case.run(axis, DUAL) if not any(check.startswith(p) for p in known)] == []
+        off = case.run(axis, DUAL)
+        assert all(any(check.startswith(p) for check in off) for p in known), (axis, off)     # still observed
+        assert [check for check in off if not any(check.startswith(p) for p in known)] == []
