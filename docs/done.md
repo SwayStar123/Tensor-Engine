@@ -1,22 +1,5 @@
-- **P0.3 W_q spread/radius event (2026-10-23).** Proved the continuous reverse-Markov plus radius-Markov intersection bound from the exact spread and radius moments; explicit Gaussian-law instantiation remains open.
-
 # Done
-- **P0.3 W_q final assembly (2026-10-22).** Proved the explicit-product conditional-small-ball integration with closed `T_q` and `pi_q`; its positivity is conditional on the stated large-radius inequality.
-
-- **P0.3 W_k constants, partial (2026-10-22).** Proved positivity of the proposed explicit A5 constants under the required large-R condition; the Gaussian angle-spread and executed-W_k inequalities remain open.
-
-- **P0.3 W_q constants, partial (2026-10-22).** Proved finite reverse Markov and positivity of the proposed explicit A4 constants under the required large-R condition; the Gaussian spread-to-executed-W_q inequality remains open.
-
-- **P0.3 conditional Gaussian small ball (2026-10-22).** Proved the fixed-matrix bound conditionally on an explicit product space and any measurable positive-matrix event; the W_q/W_k spread events remain open.
-
-- **P0.3 finite Paley--Zygmund (2026-10-22).** Proved the distribution-free inequality for finite probability
-  masses by an event split and Cauchy--Schwarz; the general measure-space and conditional forms remain open.
-
-- **P0.3 Gaussian attention moments, partial (2026-10-22).** Proved the fixed-matrix standard-Gaussian bound
-  `E||Mg||^4 <= 3||M||_F^4` and the exact `E||g||^2=d`, `E||g||^4=d(d+2)` identities. Conditional
-  Paley--Zygmund probabilities and the score/q/k/gain bounds remain open.
-
-- **P0.3 attention-init groundwork, partial (2026-10-22).** Proved the executed one-row W_v energy bound and the K=1 softmax / d=1 zero-epsilon RMSNorm degeneracies (`AttnBall`); numerically checked loose A3--A6 bounds. Gaussian small-ball lemmas, q/k bounds, gain moments, non-vacuity, and certificate wiring remain open.
+- **P0.3 attention-init groundwork, partial (2026-10-23).** `AttnBall` proves, over the executed ops, the W_v row-energy bound, K=1 / d=1 zero witnesses, the scalar-gain RMS VJP projection, a non-uniform-gain counterexample, Gaussian moments, Paley--Zygmund, fixed and conditional matrix small ball, the score bound, the softmax-backward trace inequality, the spread decomposition and the reverse-Markov/radius-Markov event; not wired to the certificates (todo P0.3 lists the missing lemmas).
 - **P0.4 fixed-rank LoRA onset, partial (2026-10-22).** Lean proves structural two-step onset under displayed gradient formulas, a closed-form two-step fixed-gradient recurrence, and the Gaussian squared-norm pushforward.
 - **P0.4 attention Adam, partial (2026-10-22).** Proved rank-S gradient formulas, finite-width Adam weight-history identities, and positive-epsilon entrywise regularity; GenX packaging, execution, consistency, limits, and pivots remain open.
 - **P0.5 fixed-point copy-deviation TP check (2026-10-23).** The default TP report compares each reported
@@ -902,16 +885,6 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   Gaussian measure. The pre-activation pushforward law composes kernel-checked Gaussian moments into positive SGD feature-change
   corollaries for ReLU (nonzero input) and GELU/SiLU (every input). This verifies the engine's width-zero feature-change computation for its independent-row one-step SGD
   training model; Adam's coupled training recursion remains open.
-- **P0.3 attention score bound (2026-10-22):** proved the executed RMSNorm/contract bound
-  `|z| ≤ f d g_hi²`; the conditional small-ball and centred-gradient steps remain open.
-- **P0.3 A4 statement audit (2026-10-22):** proved an executed two-dimensional counterexample to the proposed
-  unweighted projection bound for non-uniform RMS gains; A4 remains open under the corrected hypothesis.
-- **P0.3 A4 scalar norm step (2026-10-22):** proved the exact epsilon-zero executed RMSNorm VJP projection identity
-  for the scalar gain used at initialization.
-- **P0.3 A4 conditional step (2026-10-22):** proved the executed softmax conditional-trace lower bound, centred-spread algebra and union-bound assembly.
-- **P0.3 Gaussian direction bridge (2026-10-22):** proved the exact second-moment matrix of epsilon-zero scalar-gain RMS-normalised nondegenerate product Gaussians; the projected `(d-1) gamma²` moment follows by contraction.
-- **P0.3 attention small balls (2026-10-22):** proved probability-space Paley--Zygmund and its fixed-matrix Gaussian
-  and fixed-dimensional Gaussian-norm corollaries; random-matrix conditioning remains open.
 - **P0.8.1 partial (2026-10-08): rule-model frontier coverage.** Modelled every rule direction for the parameter-free
   `depth_stack` primitive and added it to the differential-query coverage gate.
 - **P0.8.1 partial (2026-10-08): rule-model coverage batch.** Modelled every rule direction of `stop_gradient`,

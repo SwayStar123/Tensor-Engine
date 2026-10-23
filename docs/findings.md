@@ -4,9 +4,8 @@ Results the engine and its validation produced beyond reproducing published rule
 index of the dated entries. **The full entries are in [`findings_log.md`](findings_log.md)**, newest first. When code,
 docs or todo items cite "findings <date> '<title>'", that title is listed in the index below.
 
-- [Non-uniform RMS gains invalidate the proposed unweighted attention spread bound](findings_log.md#2026-10-22--non-uniform-rms-gains-invalidate-the-proposed-unweighted-attention-spread-bound)
-
 - [mHC first-step copy deviations and residual-gate transient orders](findings_log.md#2026-10-23--mhc-first-step-copy-deviations-and-residual-gate-transient-orders)
+- [Non-uniform RMS gains invalidate the proposed unweighted attention spread bound](findings_log.md#2026-10-22--non-uniform-rms-gains-invalidate-the-proposed-unweighted-attention-spread-bound)
 - [Product-onset coefficient is conditional](findings_log.md#2026-10-22--product-onset-coefficient-is-conditional)
 - [Smooth-map series use exact jets within an explicit budget](findings_log.md#2026-10-22--smooth-map-series-use-exact-jets-within-an-explicit-budget)
 

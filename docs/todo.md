@@ -72,17 +72,20 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      - prove the product-space conditioning lemma that a sole-occurrence sign-symmetric Gaussian weight independent of
        the other contribution and multiplier implies the two hypotheses of `centred_sum_noncancel`; the shipped rule
        cites that theorem and states this bridge as `conditional_weight_independence`;
-     - attention backward at init: all 7 coefficient rows remain open. The executed one-row W_v energy bound and the
-       K=1/d=1 necessity witnesses, probability-space Paley--Zygmund, and fixed-matrix/fixed-dimensional Gaussian
-       small-ball corollaries and the explicit-product random-matrix conditional form are now proved (`AttnBall`), but are not wired to the certificate. External, unverified (`external/2026-10-16b:staged/results/qI_attention_init_coefficients.txt`, qB §1): mean-square tested-use
+     - attention backward at init: all 7 remain open. External, unverified (`external/2026-10-16b:staged/results/qI_attention_init_coefficients.txt`, qB §1): mean-square tested-use
        coefficients via σ_K = E Σp², τ_K = E tr C², exact sign constants. Fit to `deep_transformer` (2026-10-16 map): its
        regime is H ∝ width at fixed head_dim, i.e. qI §6 (non-Gaussian scores, d ≥ 3), not the fixed-H Gaussian headline;
        needs a stated attention joint-law assumption (A ⊥ Z), K ≥ 2 (box allows keys = 1), the ε > 0 term (qB m(r)) and a
        stated tested position. Candidates: W_v, W_q, W_k; q/k_norm lack a shared-gain Adam constant; ln_attn is a
        three-branch sum (cancellation witness); embed uncovered. Aggregate damped-Adam pairing is now proved insufficient by an
-       exact cancellation witness. Missing per row: the value
-       gradient's connection to the generic tested-use pairing; A1's executed score bound is proved, while its centred score-gradient bound (W_q/W_k) remains; those bounds plus fixed-dimensional
-       norm backward (q_norm/k_norm); A4's final explicit-product integration and the continuous reverse-Markov/radius-Markov event inequality are proved, with closed positive constants under its recorded large-R condition. The exact missing A4 lemma is the single explicit-product-law instantiation that derives the spread and radius moments and feeds them to that event theorem. A5 still lacks the Gaussian angle-spread and executed-W_k inequalities. The trained non-uniform-gain case stays excluded by the proved counterexample. Also open: a quantitative q/k/v branch-cancellation bound (ln_attn/embed).  One-key
+       exact cancellation witness. `AttnBall` is not wired to the certificates. Proved over the executed ops: W_v row
+       energy >= ||u||^2/K; K=1 and d=1 zero witnesses; scalar-gain RMS VJP projection; non-uniform-gain
+       counterexample; Gaussian moments, Paley-Zygmund, fixed and conditional matrix small ball; score bound;
+       softmax-backward trace inequality; spread decomposition; reverse-Markov/radius-Markov event; conditional small
+       ball on a fixed event. Missing: W_q: the explicit product-law instantiation of the spread and radius moments
+       into the event theorem, and the rms-norm VJP + covariance link from the trace inequality to the executed
+       delta^q; W_k: angle spread and the executed W_k inequality; q/k-norm gains: fixed-dimensional norm
+       backward; ln_attn/embed: quantitative branch cancellation. One-key
        centred-softmax rows are exactly zero and must remain excluded.  Prove these for attention's actual
        softmax-dependent joint law before certifying a row. See `adam_feature_learning.md` (unverified). Parked 2026-10-10 after four gpt-6-astra rounds
        (groundwork merged). Prove a conditional second-moment claim for the optimizer-response probe under an

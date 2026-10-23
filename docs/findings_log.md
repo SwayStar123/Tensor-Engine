@@ -3,12 +3,6 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-10-22 — Non-uniform RMS gains invalidate the proposed unweighted attention spread bound
-
-For `q=(1,1)`, gain `(1,2)`, and incoming cotangent `(1,1/2)`, the executed zero-epsilon RMSNorm VJP is zero while
-the cotangent's unweighted projection orthogonal to `q` has squared norm `1/8`.  Thus coordinatewise positive gain
-bounds do not imply the proposed A4 lower bound using `(I-P_q)y`.  The attention-init proof must use the
-gain-weighted projection or explicitly use the scalar gain at initialization.
 ## 2026-10-23 — mHC first-step copy deviations and residual-gate transient orders
 
 In the zero-epsilon two-step hyper-residual TP fixture the reported copy deviations agree with the engine at the steady
@@ -20,6 +14,13 @@ gradient is now n^-3/2 at gradient step 0 against the engine's n^-1/2 at onset s
 (TP's side) and r^-0.6 at step 1; the step-1 `W_res` deviation plateaus (slope 0.00), supporting n^0. The finite `xh`
 deviation is r^-0.5 at steps 0, 1 and 2, so TP's step-1 order is reproduced but the n^0 at step 2 is not at these
 widths. The gate-gradient transient and `xh` orders remain open.
+
+## 2026-10-22 — Non-uniform RMS gains invalidate the proposed unweighted attention spread bound
+
+For `q=(1,1)`, gain `(1,2)` and cotangent `(1,1/2)` the executed zero-epsilon RMSNorm VJP is zero while the
+cotangent's projection orthogonal to `q` has squared norm `1/8`, so coordinatewise gain bounds do not imply the
+unweighted `(I-P_q)y` lower bound; use the gain-weighted projection or the scalar initial gain.
+
 ## 2026-10-22 — Product-onset coefficient is conditional
 
 For a verified scalar product saddle, the supplied constant Jacobian gives `ln(λ)` and leading crossing coefficient

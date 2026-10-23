@@ -534,14 +534,6 @@ theorem gaussian_rms_direction_moment_identity_holds :
     field_simp
   · rfl
 
-theorem attention_query_probability_assembly_identity_holds :
-    attention_query_probability_assembly_identity := by
-  intro spread bad good joint beta eta c hspread hbad hgood hjoint hc
-  calc
-    c * (beta - eta) ≤ c * (spread - bad) := by gcongr
-    _ ≤ c * good := mul_le_mul_of_nonneg_left hgood hc
-    _ ≤ joint := hjoint
-
 theorem attention_reverse_markov_identity_holds : attention_reverse_markov_identity := by
   intro n h X M mu alpha hmass hX0 hXM hmean hmu halpha halpha1 hden
   let A : Finset (Fin n) := Finset.univ.filter fun i => alpha * mu ≤ X i
@@ -644,21 +636,8 @@ theorem attention_spread_radius_event_identity_holds :
   change _ ≤ volume.real G
   linarith
 
-theorem attention_query_constants_positive_identity_holds :
-    attention_query_constants_positive_identity := by
-  intro d K B f sigma glo s theta R hd hK hf hsigma hglo hR htheta htheta1 hpi
-  have hd1n : 0 < d - 1 := by omega
-  have hK1n : 0 < K - 1 := by omega
-  have hd1 : 0 < ((d - 1 : ℕ) : ℝ) := by exact_mod_cast hd1n
-  have hK1 : 0 < ((K - 1 : ℕ) : ℝ) := by exact_mod_cast hK1n
-  have hKr : (0 : ℝ) < K := by exact_mod_cast (show 0 < K by omega)
-  constructor
-  · positivity
-  · have hsq : 0 < (1 - theta) ^ 2 := sq_pos_of_pos (by linarith)
-    positivity
-
-theorem attention_query_final_small_ball_identity_holds :
-    attention_query_final_small_ball_identity := by
+theorem conditional_event_small_ball_identity_holds :
+    conditional_event_small_ball_identity := by
   intro OmegaQ OmegaA _ _ _ _ out Knoise d K M g E B f sigma glo s theta R
     hMmeas hg hgmeas hE hd hK hf hsigma hglo hs hR htheta htheta1
   dsimp
@@ -696,19 +675,5 @@ theorem attention_query_final_small_ball_identity_holds :
       simpa [S] using hconditional
     _ ≤ ((volume : Measure OmegaQ).prod (volume : Measure OmegaA)) F := hmass
     _ = _ := by rfl
-
-theorem attention_key_constants_positive_identity_holds :
-    attention_key_constants_positive_identity := by
-  intro d K B f sigma glo s theta R hd hK hf hsigma hglo hR htheta htheta1 hpi
-  have hd1n : 0 < d - 1 := by omega
-  have hd1 : 0 < ((d - 1 : ℕ) : ℝ) := by exact_mod_cast hd1n
-  have hKr : (1 : ℝ) < K := by exact_mod_cast (show 1 < K by omega)
-  have hfactor : 0 < 1 - 1 / (K : ℝ) := by
-    rw [sub_pos, div_lt_one (by positivity)]
-    exact hKr
-  constructor
-  · positivity
-  · have hsq : 0 < (1 - theta) ^ 2 := sq_pos_of_pos (by linarith)
-    positivity
 
 end TensorEngine
