@@ -171,6 +171,7 @@ RESEARCH_AREA_REASONS = {
     "RuleCheck": "model metatheory counts only when its statement calls a model function",
     "Positivity": "nondegeneracy research, not an exponent computation",
     "ActLower": "activation lower-bound research, not an exponent computation",
+    "AttnBall": "attention backward small-ball research for the coefficient certificates; not yet consumed by them (P0.3)",
     "Pairing": "update-pairing research, not a shipped rule",
     "Coefficients": "certificate metatheory; certificate-to-runtime attribution is tracked separately in P0.8.4(c)",
     "Stability": "program-stability research, not a shipped rule",
