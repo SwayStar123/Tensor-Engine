@@ -45,7 +45,17 @@ as that check.
 
 ## Train 2 (Lean rule model): task 6
 - **PR #16:** branch `claude/brave-tesla-r7mtkz`, head f8e424f1.
-- **w-hdzero:** bb4fb032 is WIP. A local agent may have pushed further.
+- **w-hdzero:** e9db2f8f is WIP, with the review fixes unverified.
+  - **The flagged-query check:** on flagged queries the test now requires Lean to EQUAL `.lean` exactly.
+  - **How `.lean` is defined:** not as the PROP-only run, which measured differently on depth_read because routing
+    emits raw logit-change terms. It is a `_lean_reading()` context, which patches `parameter_dx_terms` to
+    init + grown and reads PROP_GROWN as PROP. Judge whether this faithfully models what Lean computes, or is fitted
+    to make the test pass.
+  - **hyper_residual** is added to `LEAN_BELOW_MERGED`, with its own direct queries.
+  - **Sweeps** on flagged graphs are also compared under the Lean reading.
+  - **Test status:** the last `attributes_core` run had 7 failed and 6 errors, from a `_sweep_query` unpacking bug.
+    The bug is fixed but has not been re-run. Never run: the lean tests and the lake build. The flagged set (so far
+    residual, depth_push, depth_read, hyper_residual) must be re-measured.
 - **w-hdlean:** 9f37675c, still on the old 4-channel model.
 - **w-moeroute:** 10ad2cdf.
 
