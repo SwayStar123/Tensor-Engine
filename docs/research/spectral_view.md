@@ -117,7 +117,7 @@ replica's defect is below fp64 resolution (the gradient floors at round-off, ~1e
 stays conjectured). Notation: X_t post-column states, Y_t = rows(X_t), m = 1/(4e^{8H}), ω_s = 1/(8e^{16H}n); the proved
 floors give r_t, s_t ≥ m ≥ ε and X_ij/r_i ≥ ω_s; θ(u) = log(max u/min u) over all comps.
 1. *Exact pair recursion.* With X_t = x_t A y_t, N_t = (x_t/x′_t ; y′_t/y_t) obeys N_{t+1} = F_t(N_t), each new comp a
-   mediant of the old comp (weight ν ≤ 1/2, the ε leak) and a kernel average; F_t is monotone, 1-homogeneous. The
+   mediant of the old comp (weight at most w̄ = e^Θ/(e^{−2v} + e^Θ) < 1, the ε leak) and a kernel average; F_t is monotone, 1-homogeneous. The
    increments are φ_i = log((r′_i+ε)/(r_i+ε)), ψ_j = log((s′_j+ε)/(s_j+ε)), and c′ − c = (ε/σ)(1 − e^{−ψ}), σ ≥ m.
 2. *Lemma J.* If θ(N_b) ≤ Θ: θ(F N_a/F N_b) ≤ θ₀ − log(1 + γ(1 − e^{−θ₀})), θ₀ = θ(N_a/N_b), γ = (1−w̄)(1−w̄′)ω₀ with
    w̄ = e^Θ/(e^{−2v}+e^Θ), w̄′ = 1/(e^{−Θ−4v}+1), ω₀ = e^{−4v−Θ}ω_s (top/bottom shrink of the ratio hull; Doeblin in step 1).
@@ -129,7 +129,7 @@ floors give r_t, s_t ≥ m ≥ ε and X_ij/r_i ≥ ω_s; θ(u) = log(max u/min u
 6. *Level lemma.* Σ_j σ_j(e^{ψ_j} − 1) = ε Σ_i ς_i^{−1}(1 − e^{−φ_i}) (total mass of Y) forces |ψ_j| ≤ ϑ_t by signs.
 7. *Rate.* ϑ_t ≤ C₁ v (t+1) max(1−g₁, μ)^t, so any ρ > max(1−g₁, μ); larger v by subdividing the segment. The explicit v₀
    and "all ϑ_t ≤ 1" are not derived.
-The proved ρ ≈ 1 − g₁ (≈ 1 − 4e-5 at n = 2, H = 0.2) is uninformative at K = 20; the measured ρ is 0.03–0.1.
+The proved ρ ≈ 1 − g₁ (g₁ ≈ 1e-5 at n = 2, H = 0.2) is uninformative at K = 20; the measured ρ is 0.03–0.1.
 `experiments/spectral_view.py::column_sum_checks` (pinned in `tests/test_spectral_view.py`): the unrolled iteration equals
 `torch_ops.sinkhorn`, the recursion of step 1 and the level lemma hold to 1e-14, and |Δc|/(ε v), computed from the
 defects, is the same at ε = m/2, 1e-3, 1e-6 and falls by more than 5× per iteration. Lemma J and the constant 8 of
@@ -141,7 +141,8 @@ row softmax does not annihilate and ε > 0 has no column gauge for (S1). Zero co
 first-block logits (α_res · random per-copy linear `fn` + base_res) are not symmetric at init anyway
 (`tests/test_frontier_replicas.py`).
 
-**Engine.** ε = 0: exactly zero, structural. ε > 0: the copy rule states the formula ε C ρ^(K−1) (C, ρ unproved; S5b is an outline, not a bound on the engine formula) and keeps
+**Engine.** ε = 0: exactly zero, structural. ε > 0: the copy rule states the formula ε C ρ^(K−1)
+(C, ρ unproved; S5b is an outline, not a bound on the engine formula) and keeps
 the gradient scale as the upper bound for a fixed K; under the declared iteration growth
 `Assumptions.sinkhorn_defect_decay` it takes the ε scale minus γ (γ only matters as a boolean on the reachable fixed-size
 path, where the centered part dominates).

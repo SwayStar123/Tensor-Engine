@@ -528,7 +528,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
         row-normalised states, the weighted-L2 bound needs the marginal-oscillation summability (H_osc); Lean targets
         listed there, ε > 0 sup bound conjectured;
       - S5b (copied-stream column sums, ε > 0; distinct from the S3 sup-bound above): conjectured, with a proof outline
-        in `spectral_view.md` §1.5 (steps 1-4, 6 written, 5 and 7 sketched); no Lean;
+        in `spectral_view.md` §1.5 (steps 1 and 6 written, 2-4 stated, 5 and 7 sketched); no Lean;
       - the DeepSeek P3.2 damping case now derives, but its damping step hits `ScaleTooComplex` (33 > 32 monomials in
         `route.delta` via `_product_delta`); `tests/test_damping_regime.py` pins it;
       - centered backward remains conservative for input-dependent or random Jacobians (`dropout`, `delta_rule`,
