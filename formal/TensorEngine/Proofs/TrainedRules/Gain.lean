@@ -3,7 +3,8 @@
    every axis (it is their componentwise max); with share 0 (the whole change built) this is the operator-norm gain's
    exponent (`OpNorm.lean`: an upper bound for the action of a random init matrix on any vector, however it was built,
    e.g. by backpropagation through the matrix itself); with no built part it is fi/2 exactly. -/
-import TensorEngine.Proofs.RuleCheck.LinkMlp2
+import TensorEngine.Proofs.RuleCheck.Exp
+import TensorEngine.Rules.Gains
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false

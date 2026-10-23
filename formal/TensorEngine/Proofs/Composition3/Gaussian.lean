@@ -1,20 +1,10 @@
 /- Round 3, composition: non-vacuity. Gaussian init on concrete infinite product spaces satisfies every hypothesis of
    the deep MLP theorem (`deep_mlp_init`) and of the MLP-branch residual stream (`mlp_stream_init`). -/
-import Mathlib.Analysis.Real.Sqrt
-import Mathlib.MeasureTheory.Integral.Bochner.Basic
-import Mathlib.Probability.Independence.Basic
 import Mathlib.Probability.Independence.InfinitePi
-import Mathlib.Probability.Moments.Basic
-import Mathlib.Algebra.BigOperators.Ring.Finset
-import Mathlib.Data.Finset.Basic
-import Mathlib.MeasureTheory.Measure.MeasureSpaceDef
 import Mathlib.Probability.Distributions.Gaussian.Real
-import Mathlib.Basic.Real.Basic
-import Mathlib.Tactic.Ring
-import Mathlib.Tactic.FunProp
+import TensorEngine.Proofs.Composition.Gaussian
 import TensorEngine.Proofs.Composition3.DeepMlp
 import TensorEngine.Proofs.Composition3.MlpStream
-import TensorEngine.Proofs.Composition.Gaussian
 
 open MeasureTheory ProbabilityTheory
 

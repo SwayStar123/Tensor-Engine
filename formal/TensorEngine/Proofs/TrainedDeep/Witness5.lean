@@ -6,10 +6,8 @@
    does not depend on the init weights, unlike `trained_nonvacuous_history` of the MLP), which is all the alpha = 1
    base hypotheses need: they involve no integrability, and the readout's row stays independent of the stream. The
    conclusions of `prenorm_adam_trained_alpha_one` hold for it. -/
-import Mathlib.Analysis.Real.Sqrt
 import Mathlib.Probability.Moments.Basic
-import Mathlib.Algebra.BigOperators.Ring.Finset
-import TensorEngine.Proofs.TrainedDeep.Witness4
+import TensorEngine.Proofs.TrainedDeep.Witness3
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false

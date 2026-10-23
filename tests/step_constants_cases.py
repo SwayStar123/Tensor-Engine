@@ -5,6 +5,7 @@ the shipped path (`GraphModel`, `EngineOptimizer`) in float64 at the same shape 
 explicit approximation-error budgets, not claims of a few-percent guarantee: the MLP gain tests allow 15% for Adam/Muon
 and 30% for SGD, plus three standard errors from their finite seed sample. Other fixtures state their bands locally.
 """
+import functools
 import math
 
 import numpy as np
@@ -13,6 +14,7 @@ import torch
 import torch.nn.functional as F
 
 from tensor_engine import ADAM, MUON, SGD, Graph, Mono, derive_for, parameterize
+from tensor_engine.assumptions import DataLaw
 from tensor_engine.geometry import HYPERP
 from tensor_engine.primitives import PRIMITIVES
 from tensor_engine.step_constants import step_constants
@@ -48,7 +50,7 @@ def test_measure_first_step_draws_each_input_at_its_traced_position_extent():
     traced = trace(Projection, lambda model: (torch.randn(2, model.linear.in_features, 5),),
                    (4, 8), {"source": "BFT"})
     assert traced.graph.position_extents == {("source", 2): 5}
-    shape = Shape(traced.base_sizes, traced.ratios(4), {})
+    shape = Shape(traced.base_sizes, traced.ratios({"width": 4}), {})
     inputs = _draw_inputs(traced.graph, shape, batch=2, T=3)
     assert inputs["source"].shape == (2, 5, 4)
     traced.graph.position_extents[("source", 1)] = 3
@@ -126,7 +128,7 @@ def test_position_selection_normalizes_the_jacobian_gram_independently():
     assert actual.shared == pytest.approx(expected_shared)
 
     zero_gram = Stat(1.0, uses=output_uses, gram=Uses(np.zeros((2, 2)), 0.0), positions=2)
-    with pytest.raises(ValueError, match="selected: selected Jacobian Gram has non-positive mean diagonal"):
+    with pytest.raises(ValueError, match="selected: restricted Jacobian Gram has non-positive mean diagonal"):
         rule.backward(zero_gram)
 
 
@@ -196,45 +198,148 @@ def test_restricted_visibility_rejects_missing_joint_attention_mass_law():
                 {"width": 1}, 2, 4)
 
 
-@pytest.mark.parametrize("mask,keys,expected", [
-    ("causal", 2, [[1.75, 0.75], [0.75, 0.75]]),
-    ("window", 4, [[1.25, 0.25, 0.0, 0.0],
-                   [0.25, 0.5, 0.25, 0.0],
-                   [0.0, 0.25, 0.5, 0.25],
-                   [0.0, 0.0, 0.25, 0.25]]),
-])
-def test_attention_value_gradient_covariance_is_over_source_positions(mask, keys, expected):
-    """At uniform attention and independent query gradients, Cov(dV) = P^T P on the source-key axis."""
-    from tensor_engine.primitives.attend import attend_between_sequence_covariance, attend_value_covariance
-    from tensor_engine.primitives.keymask import Visibility
+@pytest.mark.parametrize("mask", ["causal", "none"])
+def test_attention_transports_a_query_covariance_as_p_t_lambda_p(mask):
+    """Dense reference: with uniform weights P (score RMS 0) the source-key covariance of dV = P^T g is P^T Lambda P, within a
+    sequence and between two; the transported kernel is it over the mean source variance."""
+    from tensor_engine.primitives.attend import _transport_uses
+    from tensor_engine.use_kernels import Uses
 
-    visibility = Visibility("window", count=2) if mask == "window" else mask
-    actual = attend_value_covariance(4, 0.0, np.eye(4), visibility, keys)
-    np.testing.assert_allclose(actual, expected, rtol=0.0, atol=1e-12)
-    between = attend_between_sequence_covariance(4, np.eye(4), visibility, keys)
-    np.testing.assert_allclose(between, expected, rtol=0.0, atol=1e-12)
+    t = 4
+    visible = np.tril(np.ones((t, t))) if mask == "causal" else np.ones((t, t))
+    p = visible / visible.sum(axis=1, keepdims=True)
+    within = np.array([[1.0, 0.5, 0.2, 0.0], [0.5, 1.0, 0.1, 0.3], [0.2, 0.1, 1.0, 0.4], [0.0, 0.3, 0.4, 1.0]])
+    across = np.array([[0.3, 0.1, 0.0, 0.2], [0.1, 0.2, 0.1, 0.0], [0.0, 0.1, 0.4, 0.1], [0.2, 0.0, 0.1, 0.1]])
+    scale = np.diag(p.T @ within @ p).mean()
+    kernel = _transport_uses(Uses(within, across), t, 0.0, mask)
+    np.testing.assert_allclose(kernel.within, p.T @ within @ p / scale, rtol=0.0, atol=1e-12)
+    np.testing.assert_allclose(kernel.across_matrix, p.T @ across @ p / scale, rtol=0.0, atol=1e-12)
 
 
-def test_square_attention_value_parameter_uses_the_transported_loss_kernel():
-    """The shipped parameter law must not reapply the query loss after attention transported it to values."""
-    from tensor_engine.use_kernels import coherence
+def test_softmax_source_uses_sums_the_sum_zero_row_blocks_over_the_visible_keys():
+    """Dense reference at uniform weights: a row of n visible keys contributes a (I - (11^T - I) / (n - 1)) with
+    a = (n - 1) / n^3 (claim SOFTMAX_BACKWARD_SECOND_MOMENT at P = 1/n: E dS_k^2 = P^2 (1 - 2 P + n P^2))."""
+    from tensor_engine.claims import SOFTMAX_BACKWARD_SECOND_MOMENT
+    from tensor_engine.primitives.softmax import softmax_source_uses
+    from tensor_engine.use_kernels import equicorrelated
 
+    t = 4
+    expected = np.zeros((t, t))
+    for n in range(2, t + 1):
+        expected[:n, :n] += (n - 1) / n ** 3 * (np.eye(n) - (np.ones((n, n)) - np.eye(n)) / (n - 1))
+    formula = SOFTMAX_BACKWARD_SECOND_MOMENT.formula
+    causal = softmax_source_uses(t, 0.0, formula, "causal")
+    np.testing.assert_allclose(causal.within, expected / np.diag(expected).mean(), rtol=0.0, atol=1e-12)
+    np.testing.assert_allclose(softmax_source_uses(t, 0.0, formula, "none").within, equicorrelated(t, -1 / (t - 1)),
+                               rtol=0.0, atol=1e-12)
+    assert softmax_source_uses(1, 0.0, formula, "causal") is None        # one key per row: nothing flows back
+
+
+ATTENTION_BASE = {"width": 8, "head": 8, "classes": 4}
+SKEWED_TARGETS = DataLaw(targets=(0.7, 0.1, 0.1, 0.1))     # a shared loss gradient: the loss kernel is not the identity
+# Budget for the model error of the signal covariance (assumption 4, i.i.d. Gaussian scores; the self-attended key's score
+# q_t . k_t is not exchangeable with the others): measured 3-8% of the matrix's norm here.
+SIGNAL_MODEL_ERROR = 0.10
+
+
+def _causal_attention_graph():
     g = Graph()
     width, head, classes = g.dim("width"), g.dim("head"), g.dim("classes")
     x = g.input("x", width, encoding="dense")
-    q = g.linear(x, head, "W_q")
-    k = g.linear(x, head, "W_k")
-    v = g.linear(x, head, "W_v")
-    scores = g.contract(q, k, over=head, name="scores")
-    probs = g.softmax(scores, "probs", mask="causal")
-    attended = g.attend(probs, v, "attended")
-    g.loss(g.linear(attended, classes, "W_out"))
-    result = predict(g, ADAM, {"width": 4, "head": 4, "classes": 3}, {}, 2, 3)
-    law = result.params[("W_v", 0)].law
-    actual = law.coherence
-    expected = coherence(actual.inputs, actual.signals, actual.batch, law.delta.gram,
-                         kernel=law.delta.loss_kernel)
-    assert actual.shared == pytest.approx(expected.shared, rel=1e-12)
+    q, k, v = (g.linear(x, head, name) for name in ("W_q", "W_k", "W_v"))
+    probs = g.softmax(g.contract(q, k, over=head, name="scores"), "probs", mask="causal")
+    g.loss(g.linear(g.attend(probs, v, "attended"), classes, "W_out"))
+    return g
+
+
+@functools.cache
+def _executed_signal_kernels(name, batch=4, seq=4, seeds=600):
+    """The normalised covariance over positions of the executed backward signal at ``name``'s output, within a sequence and
+    between two, from ``seeds`` independent passes of the shipped model, with the jackknife standard error of each entry
+    (and, through ``stat``, of any function of the pooled matrices)."""
+    from tensor_engine.validate import measure_signals
+
+    graph = _causal_attention_graph()
+    derivation = derive_for(graph, ADAM, init_independent_of=("depth",))
+    signals = np.stack([measure_signals(graph, ADAM, ATTENTION_BASE, {}, batch=batch, seq=seq, seed=s,
+                                        data=SKEWED_TARGETS, derivation=derivation)[name][0]
+                        for s in range(seeds)])                                 # (seed, batch, seq, feature)
+    gram = np.einsum("sbth,scuh->sbctu", signals, signals) / signals.shape[-1]
+    same = np.eye(batch, dtype=bool)
+    within = gram[:, same].mean(axis=1)                                   # (seed, seq, seq)
+    across = gram[:, ~same].mean(axis=1)
+
+    def pooled(keep):
+        w, a = within[keep].mean(axis=0), across[keep].mean(axis=0)
+        scale = np.diag(w).mean()
+        return w / scale, a / scale
+
+    def jackknife(stat):
+        groups = np.array_split(np.arange(seeds), 50)
+        leave_out = np.array([stat(*pooled(np.setdiff1d(np.arange(seeds), g))) for g in groups])
+        return stat(*pooled(np.arange(seeds))), leave_out.std(axis=0) * np.sqrt(len(groups) - 1)
+    return jackknife
+
+
+def _assert_matches_executed(engine, jackknife):
+    """The engine's normalised covariance (within and between sequences) against the executed one: its distance in the
+    Frobenius norm is within the model-error budget plus three standard errors."""
+    measured, error = jackknife(lambda within, across: np.stack([within, across]))
+    predicted = np.stack([engine.within, engine.across_matrix])
+    budget = SIGNAL_MODEL_ERROR * np.linalg.norm(measured) + 3 * np.linalg.norm(error)
+    distance = np.linalg.norm(predicted - measured)
+    assert distance <= budget, (distance, budget, predicted, measured)
+
+
+@pytest.mark.parametrize("name,field", [("W_v", "uses"), ("W_v", "loss_kernel"), ("W_k", "uses"), ("W_k", "loss_kernel")])
+def test_square_attention_signal_kernels_match_the_executed_backward_signals(name, field):
+    """The value gradient is Sum_t p_ts g_t (the query signals transported by P), the key gradient Sum_t dS_ts q_t (the
+    softmax rows' sum-zero blocks over the visible keys): the engine's kernels on the source axis against the executed
+    covariance, at a skewed target law (a shared loss gradient) where the query-axis kernel is far from either."""
+    result = predict(_causal_attention_graph(), ADAM, ATTENTION_BASE, {}, 4, 4, data=SKEWED_TARGETS)
+    delta = result.params[(name, 0)].law.delta
+    _assert_matches_executed(getattr(delta, field), _executed_signal_kernels(name))
+
+
+def _assert_shared_matches_executed(shared, jackknife):
+    """The coherent energy of a step over its aligned one (`Coherence.shared`, what the first-step update adds to the
+    logits' change beyond the aligned part) against the claim's formula evaluated on the executed covariance."""
+    from tensor_engine.use_kernels import Uses, coherence
+
+    def formula(within, across):
+        u = Uses(within, across)
+        return coherence(Uses(np.eye(4), 0.0), u, 4, inputs=ATTENTION_BASE["width"], kernel=u).shared
+    measured, error = jackknife(formula)
+    assert abs(shared - measured) <= SIGNAL_MODEL_ERROR * measured + 3 * error, (shared, measured, error)
+
+
+def test_square_attention_key_step_coherence_matches_the_executed_signals():
+    result = predict(_causal_attention_graph(), ADAM, ATTENTION_BASE, {}, 4, 4, data=SKEWED_TARGETS)
+    _assert_shared_matches_executed(result.params[("W_k", 0)].law.coherence.shared, _executed_signal_kernels("W_k"))
+
+
+def test_the_key_gradient_must_not_carry_the_query_axis_loss_kernel(monkeypatch):
+    """Mutation: W_k keeping W_q's query-axis kernel, as before the source-axis transport, fails the executed comparison of
+    its kernel and of its step's coherence."""
+    from dataclasses import replace
+
+    from tensor_engine.primitives.contract import Contract
+
+    original = Contract.first_step
+
+    def key_keeps_the_query_kernel(self, op, xs, y, sc):
+        rule = original(self, op, xs, y, sc)
+
+        def backward(g):
+            query, key = rule.backward(g)
+            return query, replace(key, loss_kernel=g.loss_kernel)
+        return replace(rule, backward=backward)
+    monkeypatch.setattr(Contract, "first_step", key_keeps_the_query_kernel)
+    law = predict(_causal_attention_graph(), ADAM, ATTENTION_BASE, {}, 4, 4, data=SKEWED_TARGETS).params[("W_k", 0)].law
+    with pytest.raises(AssertionError):
+        _assert_matches_executed(law.delta.loss_kernel, _executed_signal_kernels("W_k"))
+    with pytest.raises(AssertionError):
+        _assert_shared_matches_executed(law.coherence.shared, _executed_signal_kernels("W_k"))
 
 
 def test_pair_correlation_uses_the_tensor_position_extent():
@@ -513,7 +618,7 @@ def test_function_space_groups_aligned_part_matches_measurement():
     groups = {}
     for name, geometry in param_geometry(graph).items():
         for cls, predicate in classes:
-            if predicate(geometry):
+            if predicate(graph.params[name], geometry):
                 groups.setdefault(cls, []).append(name)
                 break
     sc = predict(graph, ADAM, base, {"width": 1.0}, 8, 16)

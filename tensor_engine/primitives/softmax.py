@@ -10,7 +10,7 @@ from ..assumptions import SPREAD_ATTENTION
 from ..claims import SOFTMAX_DERIVATIVE, SOFTMAX_UNIFORM_INIT
 from ..exponents import Mono, mono_max
 from ..graph import Graph, Tensor
-from .base import KEYS, Primitive, RegimeRead, count_attrs, finite_keys, passes, visible_keys
+from .base import KEYS, Primitive, RegimeRead, count_attrs, finite_keys, passes, require_square_first_step, visible_keys
 
 MASKS = ("causal", "none")      # which keys a query sees (`Graph.softmax`)
 
@@ -110,13 +110,15 @@ class Softmax(Primitive):
         from ..step_constants import StepRule, mixed_gaussian
         score_rms, mask = sc.ctx.notes[op.output]
         keys = finite_keys(op, sc.ctx, sc.seq_len)
+        require_square_first_step(op, keys, sc.seq_len)
         back = softmax_backward_energy(sc.seq_len, score_rms, SOFTMAX_BACKWARD_SECOND_MOMENT.formula, mask, keys)
+        source = softmax_source_uses(sc.seq_len, score_rms, SOFTMAX_BACKWARD_SECOND_MOMENT.formula, mask, keys)
 
         def backward(gp):
             # the weight gradient's mean square per entry -> the score gradient's row-summed mean square (claim
             # SOFTMAX_BACKWARD_SECOND_MOMENT, averaged over i.i.d. Gaussian scores); every row of it sums to zero along
             # the keys (dS = p (dP - <p, dP>): shifting all of a query's scores leaves the softmax unchanged)
-            return (replace(mixed_gaussian(gp, gp.rms ** 2 * back), rows_sum_zero=True),)
+            return (replace(mixed_gaussian(gp, gp.rms ** 2 * back), rows_sum_zero=True, source_uses=source),)
         return StepRule(backward)
 
     limit_masked = True
@@ -208,15 +210,47 @@ def softmax_forward_energy(seq_len: int, score_rms: float, mask="causal", key_co
     return _row_mean(row, seq_len, mask, key_count)
 
 
+def _backward_row_energy(keys: int, score_rms: float, row_energy) -> float:
+    """Score-gradient energy of one Gaussian-score softmax row of ``keys`` keys."""
+    if keys == 1:
+        return 0.0
+    if score_rms < 1e-6:
+        return float(row_energy(np.full(keys, 1.0 / keys)))
+    return float(row_energy(softmax_draws(keys, score_rms)).mean())
+
+
 def softmax_backward_energy(seq_len: int, score_rms: float, row_energy, mask="causal",
                             key_count: int | None = None) -> float:
     """Position-averaged score-gradient energy of Gaussian-score softmax rows."""
     score_rms = round(score_rms, 3)
+    return _row_mean(lambda keys: _backward_row_energy(keys, score_rms, row_energy), seq_len, mask, key_count)
 
-    def row(keys: int) -> float:
-        if keys == 1:
-            return 0.0
-        if score_rms < 1e-6:
-            return float(row_energy(np.full(keys, 1.0 / keys)))
-        return float(row_energy(softmax_draws(keys, score_rms)).mean())
-    return _row_mean(row, seq_len, mask, key_count)
+
+def softmax_source_uses(seq_len: int, score_rms: float, row_energy, mask="causal", key_count: int | None = None):
+    """The covariance across keys of the gradient the scores' queries send to a key, Sum_t dS_ts q_t, normalised to unit mean
+    variance (`use_kernels.Uses`), for independent query rows: row t's n_t visible keys are exchangeable with the sum-zero
+    block a_t (I - (11^T - I) / (n_t - 1)), a_t = (row energy) / n_t (claim SOFTMAX_BACKWARD_SECOND_MOMENT, averaged over the
+    score law); None if no row has two visible keys."""
+    from ..use_kernels import Uses
+    score_rms = round(score_rms, 3)
+    visible = _visible(seq_len, mask, key_count)
+    counts = visible.sum(axis=1)
+    energy = {int(n): _backward_row_energy(int(n), score_rms, row_energy) for n in set(counts) if n > 1}
+    rows = counts > 1
+    n = counts[rows]
+    energies = np.array([energy[int(k)] for k in n])
+    v = visible[rows].astype(float)
+    cov = np.diag(v.T @ (energies / (n - 1))) - v.T @ (v * (energies / (n * (n - 1)))[:, None])
+    scale = float(np.diag(cov).mean()) if rows.any() else 0.0
+    return Uses(cov / scale, 0.0) if scale > 0 else None
+
+
+def _visible(seq_len: int, mask, key_count: int | None) -> np.ndarray:
+    if not isinstance(mask, str):
+        return mask.mask(seq_len, key_count)
+    keys = seq_len if key_count is None else key_count
+    if mask == "none":
+        return np.ones((seq_len, keys), dtype=bool)
+    if mask != "causal":
+        raise ValueError(f"unknown softmax mask {mask!r}")
+    return np.arange(keys)[None, :] <= np.arange(seq_len)[:, None]

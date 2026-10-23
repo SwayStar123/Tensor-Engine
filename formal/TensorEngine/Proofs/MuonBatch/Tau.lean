@@ -9,6 +9,7 @@
    m_last,last)² > 0 (c_last = (1 + μ)/B ≠ 0). -/
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.MuonBatch.Gram
+import TensorEngine.Proofs.MuonBatch.Pivots
 
 set_option linter.deprecated false
 

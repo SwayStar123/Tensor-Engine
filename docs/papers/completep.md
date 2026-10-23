@@ -206,12 +206,74 @@ Claims:
 
 ### 9b. Discrepancies between this paper and our files
 
-Compared with `docs/research/completep.md` (note) and `tests/references.py`. The latter now records both CompleteP alpha columns directly from Table 1 and classifies rather than erasing disagreements with the engine.
+Compared with `docs/research/completep.md` (note) and `tests/references.py`. Stable note fragments below are checked by `tests/test_paper_references.py`.
 
-1. **Version.** Note line 6 says "arXiv:2505.01618 (v2, 14 May 2025)"; the pinned source is v4. The $\epsilon$ rows of Table 1 changed between versions (next item).
-2. **Emb./Unemb. $\epsilon$ in Table 1.** Note lines 43 and 91-93 and 152-153 say Table 1 has $\epsilon_\text{base}$ (no width scaling) for Emb. & Unemb. in the $\alpha$ column. In v4, [main:237-239] has $\epsilon_\text{base}\cdot m_N^{-1}$ in the $\mu$P and $\alpha$ columns (SP stays $\epsilon_\text{base}$), and the footnote [main:166] says this is the correction prompted by Complete(d)P. The note's "Table 1 contradicts Eq. 40" describes the earlier version, not v4. (The note's table at line 43 also lists only $\epsilon_\text{base}$ in the $\mu$P column; v4 has $m_N^{-1}$ there.)
-3. **Weight-decay statement.** Note line 80 says the appendix gives "$\lambda=\Theta_{N,L}(1)$"; [app:184] says "$\lambda=\Theta_{N,L}(N)$". The note's following claim (line 80-83: table lists $\lambda_\text{base}m_N$ and the appendix is loose) is therefore based on a misreading: the appendix and the table agree on $\propto N$.
-4. **Reparameterization alternative.** Note line 95 says Eqs. 41-45 "appear to specialize $\alpha=1$" with "$\eta_{0,L}\propto L$ and hidden $\eta\propto L^{-1}N^{-1}$". The paper keeps general $\alpha$: [app:240-242] $\eta^\ell=\eta_0L^\alpha$ ($\ell\in\{0,L\}$) and $\eta_0L^{\alpha-1}N^{-1}$ (hidden), $\epsilon=\epsilon_0L^{-\alpha}N^{-1}$ [app:236]; they reduce to the note's forms at $\alpha=1$ only.
-8. **Attention scaling.** Note line 48 says "QKᵀ/d_head (1/d, not 1/√d)"; the paper prints $\mathbf Q^\top\mathbf K/N$ [main:156-157] (with "$N$"; only $d_\text{head}=64$ is stated as the per-head size [main:156]). The note's reading is plausible but not what the TeX literally says.
-10. The paper only lists $\epsilon$ for "Residual blocks" and "Emb. & Unemb." and has no row for the Final-LN gain; accordingly the reference tables do not invent a Final-LN $\epsilon$ claim.
-11. **WD "PyTorch coupled" and heads.** `docs/research/completep.md:35, 51, 118` call the weight decay "PyTorch coupled", which the paper never states (it only writes $-\eta\lambda\mathbf W$ at [app:143]). Note line 119 ("heads scaled at fixed $d_\text{head}$") is likewise unsupported: $d_\text{head}=64$ appears only at [main:156] and the paper does not say how width is scaled.
+1. **Version and Emb./Unemb. $\epsilon$.** The note now says `docs/research/completep.md`, content "arXiv:2505.01618 (pinned v4; `docs/papers/completep.md:208`)" and `docs/research/completep.md`, content "In pinned v4, Table 1 and Eq. 40 both give ε_emb, ε_unemb ∝ N^{-1}; earlier versions differed", agreeing with [main:166, 237-239].
+2. **Weight decay.** The note says `docs/research/completep.md`, content "the appendix and table agree on λ = Θ_{N,L}(N), with no depth correction", agreeing with [app:184].
+3. **Reparameterization alternative.** The note says `docs/research/completep.md`, content "Alternative: reparameterize read-in/readout so one global ε ∝ L^{-α}N^{-1} suffices" and retains general $\alpha$, agreeing with [app:236, 240-242].
+4. **Attention scaling.** The note says `docs/research/completep.md`, content "Attention logits use QKᵀ/d_head (1/d, not 1/√d) for all parameterizations (μP convention for correlated Q,K).". The paper literally prints $\mathbf Q^\top\mathbf K/N$ [main:156-157], so this reading remains plausible but is not verbatim.
+5. The paper has no Final-LN $\epsilon$ row; `COMPLETEP_ALPHA_HALF` and `COMPLETEP_ALPHA_ONE` therefore make no such claim.
+6. **WD convention and heads.** The note now says `docs/research/completep.md`, content "The paper writes −ηλW but does not name a coupled/decoupled implementation" and `docs/research/completep.md`, content "d_head = 64 is stated, but how width is scaled is not". Both correctly mark what the paper leaves unstated [app:143, main:156].
+
+## Literal TeX excerpts
+
+Verbatim lines of the TeX source (runs of spaces collapsed, blank and rule lines omitted); `% [prefix:N]` is the source line number, not TeX. Cells are `&`-separated. `tests/references.py` points every sourced value here.
+
+`completep/main.tex`:
+
+```tex
+Parameterization & SP % [main:179]
+& \textmu P % [main:180]
+& $\alpha \in \{0.5, 1\}$ \\ % [main:181]
+Emb. Init. Var. & $\begingroup\color{blue}\sigma_{\text{base}}^2\endgroup$ % [main:183]
+& $\begingroup\color{blue}\sigma_{\text{base}}^2\endgroup$ % [main:184]
+& $\begingroup\color{blue}\sigma_{\text{base}}^2\endgroup$ \\ % [main:185]
+Emb. LR (AdamW) & $\begingroup\color{blue}\eta_{\text{base}}\endgroup$ % [main:186]
+& $\begingroup\color{blue}\eta_{\text{base}}\endgroup$ % [main:187]
+& $\begingroup\color{blue}\eta_{\text{base}}\endgroup$\\ % [main:188]
+Pre-LN Init. Var. & $\begingroup\color{blue}\sigma_{\text{base}}^2\endgroup$ % [main:190]
+& $\begingroup\color{blue}\sigma_{\text{base}}^2\endgroup$ % [main:191]
+& $\begingroup\color{blue}\sigma_{\text{base}}^2\endgroup$ \\ % [main:192]
+Pre-LN LR (AdamW) & $\begingroup\color{blue}\eta_{\text{base}}\endgroup$ % [main:193]
+& $\begingroup\color{blue}\eta_{\text{base}}\endgroup$ % [main:194]
+& $\begingroup\color{blue}\eta_{\text{base}}\endgroup\begingroup\color{ForestGreen}{m_L}^{\alpha-1}\endgroup$ \\ % [main:195]
+Hidden Init. Var. & $\begingroup\color{blue}\sigma_{\text{base}}^2\endgroup$ % [main:197]
+& $\begingroup\color{blue}\sigma_{\text{base}}^2\endgroup \cdot \begingroup\color{orange}m_N^{-1}\endgroup$ % [main:198]
+& $\begingroup\color{blue}\sigma_{\text{base}}^2\endgroup \cdot \begingroup\color{orange}m_N^{-1}\endgroup$ \\ % [main:199]
+Hidden LR (AdamW) & $\begingroup\color{blue}\eta_{\text{base}}\endgroup$ % [main:200]
+& $\begingroup\color{blue}\eta_{\text{base}}\endgroup \cdot \begingroup\color{orange}m_N^{-1}\endgroup$ % [main:201]
+& $\begingroup\color{blue}\eta_{\text{base}}\endgroup \cdot \begingroup\color{orange}m_N^{-1}\endgroup \cdot \begingroup\color{ForestGreen}{m_L}^{\alpha-1}\endgroup$ \\ % [main:202]
+Hidden Bias LR (AdamW) & $\begingroup\color{blue}\eta_{\text{base}}\endgroup$ % [main:203]
+& $\begingroup\color{blue}\eta_{\text{base}}\endgroup$ % [main:204]
+& $\begingroup\color{blue}\eta_{\text{base}}\endgroup\begingroup\color{ForestGreen}{m_L}^{\alpha-1}\endgroup$ \\ % [main:205]
+Hidden WD (AdamW) & $\begingroup\color{blue}\lambda_{\text{base}}\endgroup$ % [main:206]
+& $\begingroup\color{blue}\lambda_{\text{base}}\endgroup \cdot \begingroup\color{orange}m_N \endgroup$ % [main:207]
+& $\begingroup\color{blue}\lambda_{\text{base}} \cdot \endgroup\begingroup\color{orange}m_N \endgroup$ \\ % [main:208]
+MHA Residual & $\XB^l + \text{MHA}(\text{LN}(\XB^l))$ % [main:210]
+& $\XB^l + \text{MHA}(\text{LN}(\XB^l))$ % [main:211]
+& $\XB^l + \begingroup\color{ForestGreen}{m_L}^{-\alpha}\endgroup \cdot \text{MHA}(\text{LN}(\XB^l))$ \\ % [main:212]
+MLP Residual & $\ZB^l + \text{MLP}(\text{LN}(\ZB^l))$ % [main:213]
+& $\ZB^l + \text{MLP}(\text{LN}(\ZB^l))$ % [main:214]
+& $\ZB^l + \begingroup\color{ForestGreen}{m_L}^{-\alpha}\endgroup \cdot \text{MLP}(\text{LN}(\ZB^l))$ \\ % [main:215]
+Final-LN Init. Var. & $\begingroup\color{blue}\sigma_{\text{base}}^2\endgroup$ % [main:217]
+& $\begingroup\color{blue}\sigma_{\text{base}}^2\endgroup$ % [main:218]
+& $\begingroup\color{blue}\sigma_{\text{base}}^2\endgroup$ \\ % [main:219]
+Final-LN LR (AdamW) & $\begingroup\color{blue}\eta_{\text{base}}\endgroup$ % [main:220]
+& $\begingroup\color{blue}\eta_{\text{base}}\endgroup$ % [main:221]
+& $\begingroup\color{blue}\eta_{\text{base}}\endgroup$ \\ % [main:222]
+Unemb. Init. Var. & $\begingroup\color{blue}\sigma_{\text{base}}^2\endgroup$ % [main:224]
+& $\begingroup\color{blue}\sigma_{\text{base}}^2\endgroup$ % [main:225]
+& $\begingroup\color{blue}\sigma_{\text{base}}^2\endgroup$ \\ % [main:226]
+Unemb. LR (AdamW) & $\begingroup\color{blue}\eta_{\text{base}}\endgroup$ % [main:227]
+& $\begingroup\color{blue}\eta_{\text{base}}\endgroup$ % [main:228]
+& $\begingroup\color{blue}\eta_{\text{base}}\endgroup$\\ % [main:229]
+Unemb. Fwd. & $\XB^{L} \WB^\top_{\text{unemb}}$ % [main:230]
+& $\XB^{L} \WB^\top_{\text{unemb}} \cdot \begingroup\color{orange}m_N^{-1}\endgroup$ % [main:231]
+& $\XB^{L} \WB^\top_{\text{unemb}} \cdot \begingroup\color{orange}m_N^{-1}\endgroup$ \\ % [main:232]
+AdamW $\epsilon$ (Residual blocks) & $\begingroup\color{blue}\epsilon_{\text{base}}\endgroup$ % [main:234]
+& $\begingroup\color{blue}\epsilon_{\text{base}}\endgroup \cdot \begingroup\color{orange}m_N^{-1}\endgroup$ % [main:235]
+& $\begingroup\color{blue}\epsilon_{\text{base}}\endgroup \cdot \begingroup\color{orange}m_N^{-1}\endgroup \cdot \begingroup\color{ForestGreen}{m_L}^{-\alpha}\endgroup$ \\ % [main:236]
+AdamW $\epsilon$ (Emb. \& Unemb.) & $\begingroup\color{blue}\epsilon_{\text{base}}\endgroup$ % [main:237]
+& $\begingroup\color{blue}\epsilon_{\text{base}}\endgroup \cdot \begingroup\color{orange}m_N^{-1}\endgroup$ % [main:238]
+& $\begingroup\color{blue}\epsilon_{\text{base}}\endgroup \cdot \begingroup\color{orange}m_N^{-1}\endgroup$ \\ % [main:239]
+```

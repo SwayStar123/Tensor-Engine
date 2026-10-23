@@ -13,7 +13,7 @@ import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Independence.Basic
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
-import TensorEngine.Proofs.RuleCheck.LinkBundles
+import TensorEngine.OpsReal
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false
@@ -21,8 +21,6 @@ set_option linter.deprecated false
 open MeasureTheory ProbabilityTheory
 
 namespace TensorEngine.Rules.Bundles
-
-open Exp Claims
 
 /-- The average over the T keys of the per-key mean squares (over the d features) of the value rows. -/
 noncomputable def avgMs {T d : ℕ} (v : Fin T → Fin d → ℝ) : ℝ := (∑ k, Ops.meanSquare d (v k)) / T

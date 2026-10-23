@@ -1,7 +1,6 @@
 /- Sizes as Θ-bounds. A size is an `ℝ → ℕ`, so it cannot equal c N^v on every real N ≥ 1 unless v = 0; the hypotheses
    here read a size n(N) with exponent e as c1 N^(val e) <= n(N) <= c2 N^(val e) for N >= 1 (`ThetaSize`). A witness for
    any v >= 0 is n(N) = ⌈N^v⌉ (`thetaSize_ceil`). -/
-import TensorEngine.Proofs.RuleCheck.LinkMlp2
 import TensorEngine.Proofs.RuleCheck.Sizes
 
 set_option linter.unusedSimpArgs false
@@ -10,7 +9,7 @@ set_option linter.unusedSectionVars false
 
 namespace TensorEngine.Rules.Trained
 
-open Exp Claims TensorEngine.Rules
+open Exp TensorEngine.Rules
 
 variable {A : Finset String} {r : String → ℝ}
 
@@ -21,9 +20,6 @@ abbrev ThetaSize (A : Finset String) (r : String → ℝ) (n : ℝ → ℕ) (e :
 theorem ThetaSize.pos {n : ℝ → ℕ} {e : Exp} (h : ThetaSize A r n e) {N : ℝ} (hN : 1 ≤ N) : (0 : ℝ) < n N := by
   obtain ⟨c1, c2, hc1, hc2, h⟩ := h
   exact lt_of_lt_of_le (mul_pos hc1 (Real.rpow_pos_of_pos (by linarith) _)) (h N hN).1
-
-theorem ThetaSize.pos_nat {n : ℝ → ℕ} {e : Exp} (h : ThetaSize A r n e) {N : ℝ} (hN : 1 ≤ N) : 0 < n N := by
-  exact_mod_cast h.pos hN
 
 theorem ThetaSize.upper {n : ℝ → ℕ} {e : Exp} (h : ThetaSize A r n e) :
     ∃ c2 : ℝ, 0 < c2 ∧ ∀ N : ℝ, 1 ≤ N → (n N : ℝ) ≤ c2 * N ^ val A r e := by

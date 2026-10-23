@@ -1,0 +1,168 @@
+"""Measure pathwise tangent transport in the shipped normalised MLP stack."""
+from __future__ import annotations
+
+import argparse
+import copy
+import math
+from dataclasses import dataclass
+
+import torch
+
+from experiments.normalized_stream_depth import D, _block_values, _forward, _states, build_case
+from tensor_engine.torch_optim import EngineOptimizer
+
+
+def _rms(x: torch.Tensor) -> float:
+    return float(x.square().mean().sqrt().detach())
+
+
+def _project(x: torch.Tensor, h: torch.Tensor) -> torch.Tensor:
+    return x - h * (x * h).mean() / h.square().mean()
+
+
+def _flat_block(model, layer: int, shape):
+    def function(x):
+        return _block_values(model, layer, x.reshape(shape))["res"].reshape(-1)
+
+    return function
+
+
+def block_tangent_jacobians(model, states):
+    """Compute each shipped block's Jacobian once, restricted to stream tangents.
+
+    The tangent projection acts on the flattened state, which is exact only because the probe uses a single sample
+    (one normalised stream vector); with a batch each sample has its own sphere."""
+    matrices = []
+    for layer, (left, right) in enumerate(zip(states[:-1], states[1:], strict=True)):
+        flat_left = left.reshape(-1)
+        jacobian = torch.func.jacfwd(_flat_block(model, layer, left.shape))(flat_left)
+        left_tangent = torch.eye(flat_left.numel(), dtype=left.dtype, device=left.device)
+        left_tangent -= torch.outer(flat_left, flat_left) / flat_left.square().sum()
+        flat_right = right.reshape(-1)
+        right_tangent = torch.eye(flat_right.numel(), dtype=right.dtype, device=right.device)
+        right_tangent -= torch.outer(flat_right, flat_right) / flat_right.square().sum()
+        matrices.append(right_tangent @ jacobian @ left_tangent)
+    return matrices
+
+
+@dataclass(frozen=True)
+class TransportMeasurement:
+    maximum: float
+    full_suffix_median: float
+    full_suffix_maximum: float
+    worst_log_growth: float
+    branch_rms: float
+    pre_rms: float
+
+
+def _residual_factor(model) -> float:
+    block, = model.blocks.values()
+    residual, = (op for op in block.ops if op.kind == "residual")
+    return model.factor(residual)
+
+
+def pre_normalisation(model, layer: int, state: torch.Tensor) -> torch.Tensor:
+    """The block's pre-normalisation sum state + factor * step * (branch - state)."""
+    values = _block_values(model, layer, state)
+    step = model.params[f"step__{layer}"]
+    return state + _residual_factor(model) * step * (values["branch_norm"] - state)
+
+
+def _transport_statistics(jacobians):
+    suffixes = []
+    full_suffixes = []
+    worst_norm = -1.0
+    worst_length = 0
+    for start in range(len(jacobians)):
+        product = torch.eye(jacobians[0].shape[0], dtype=jacobians[0].dtype,
+                            device=jacobians[0].device)
+        for stop in range(start, len(jacobians)):
+            product = jacobians[stop] @ product
+            norm = torch.linalg.matrix_norm(product, ord=2).detach()
+            suffixes.append(norm)
+            if norm > worst_norm:
+                worst_norm = float(norm)
+                worst_length = stop - start + 1
+        full_suffixes.append(suffixes[-1])
+    full = torch.stack(full_suffixes)
+    return (worst_norm, float(full.median()), float(full.max()),
+            math.log(worst_norm) / worst_length)
+
+
+def measure_model(model, x):
+    _, recorded = _forward(model, x, record=True)
+    states = _states(recorded)
+    maximum, median, full_maximum, log_growth = _transport_statistics(
+        block_tangent_jacobians(model, states))
+    branch_rms = min(_rms(value) for value in recorded["W_b"])
+    factor = _residual_factor(model)
+    assert math.isclose(factor, len(recorded["res"]) ** -0.5), factor
+    pre_rms = [_rms(pre_normalisation(model, layer, state)) for layer, state in enumerate(states[:-1])]
+    return TransportMeasurement(maximum, median, full_maximum, log_growth, branch_rms, min(pre_rms))
+
+
+def _interpolate(before, after, t: float):
+    model = copy.deepcopy(before)
+    with torch.no_grad():
+        for target, left, right in zip(model.parameters(), before.parameters(), after.parameters(), strict=True):
+            target.copy_(torch.lerp(left, right, t))
+    return model
+
+
+def run_case(width: int, depth: int, seed: int, base_lr: float):
+    model, x, groups, _ = build_case(width, depth, seed, "alpha_half", base_lr)
+    optimizer = EngineOptimizer(groups, betas=(0.9, 0.99))
+    snapshots = [copy.deepcopy(model)]
+    for _ in range(2):
+        objective, _ = _forward(model, x)
+        optimizer.zero_grad()
+        objective.backward()
+        optimizer.step()
+        snapshots.append(copy.deepcopy(model))
+    rows = []
+    for step in range(3):
+        path = ((step, 0.0, snapshots[step]),) if step == 0 else tuple(
+            (step, t, _interpolate(snapshots[step - 1], snapshots[step], t)) for t in (0.0, 0.5, 1.0))
+        for step_number, t, point in path:
+            result = measure_model(point, x)
+            rows.append((step_number, t, result.maximum, result.full_suffix_median,
+                         result.full_suffix_maximum, result.worst_log_growth,
+                         result.branch_rms, result.pre_rms))
+    return rows
+
+
+def measurement(widths=(32, 64, 128), depths=(16, 64, 256), seeds=3,
+                base_lrs=(0.05, 0.5)):
+    rows = []
+    for width in widths:
+        for depth in depths:
+            for base_lr in base_lrs:
+                for seed in range(seeds):
+                    for row in run_case(width, depth, seed, base_lr):
+                        rows.append((width, depth, base_lr, seed, *row))
+    return rows
+
+
+def print_measurement(rows):
+    print("width depth lr seed step t max_tangent_suffix median_full_suffix max_full_suffix "
+          "worst_log_growth_per_block min_branch_rms min_pre_norm_rms")
+    for row in rows:
+        print(" ".join(str(value) if isinstance(value, int) else f"{value:.8g}" for value in row))
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--widths", type=int, nargs="+", default=[32, 64, 128])
+    parser.add_argument("--depths", type=int, nargs="+", default=[16, 64, 256])
+    parser.add_argument("--seeds", type=int, default=3)
+    parser.add_argument("--base-lrs", type=float, nargs="+", default=[0.05, 0.5])
+    args = parser.parse_args()
+    if min(args.widths) < 2 or min(args.depths) < 1 or args.seeds < 1:
+        parser.error("widths >= 2, depths >= 1, and seeds >= 1 are required")
+    if any(not math.isfinite(lr) or lr <= 0 for lr in args.base_lrs):
+        parser.error("base learning rates must be finite and positive")
+    print_measurement(measurement(args.widths, args.depths, args.seeds, args.base_lrs))
+
+
+if __name__ == "__main__":
+    main()

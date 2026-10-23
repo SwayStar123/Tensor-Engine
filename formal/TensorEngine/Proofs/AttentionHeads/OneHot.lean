@@ -3,7 +3,7 @@
    the token, the embedding column of a token moves by the sum over the positions holding it of the scaled backward
    vectors at those positions, and the columns of tokens that do not occur do not move. -/
 import Mathlib.Algebra.BigOperators.Ring.Finset
-import TensorEngine.Proofs.AttentionHeads.Exec4
+import TensorEngine.Proofs.AttentionHeads.Exec2
 
 open Finset
 

@@ -1,11 +1,9 @@
 /- Non-vacuity witness, part 5: integrability of the witness network's forward values, and the generic Gaussian
    constructor of a layer's base claims. -/
-import Mathlib.MeasureTheory.Integral.Bochner.Basic
-import Mathlib.Probability.Independence.Basic
 import Mathlib.Probability.Moments.Basic
-import Mathlib.Algebra.BigOperators.Ring.Finset
-import TensorEngine.Proofs.TrainedRules.WitnessNet3
+import TensorEngine.Proofs.TrainedRules.AdamMlp
 import TensorEngine.Proofs.TrainedRules.GaussFields
+import TensorEngine.Proofs.TrainedRules.WitnessNet3
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false
@@ -16,7 +14,7 @@ open MeasureTheory ProbabilityTheory
 
 namespace TensorEngine.Rules.Trained
 
-open Exp Claims TensorEngine.Rules
+open Exp TensorEngine.Rules
 
 /-- The base claims of a layer with Gaussian init W0 = sd Z (independent standard Gaussian entries): the moment
     fields (L² entries, orthogonal entries, second moment sd²) are derived. -/

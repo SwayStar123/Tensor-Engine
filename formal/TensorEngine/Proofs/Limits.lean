@@ -12,7 +12,6 @@
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Generated.Limits
-import TensorEngine.Proofs.Common
 import TensorEngine.Proofs.Limits.Netsor
 
 open MeasureTheory ProbabilityTheory

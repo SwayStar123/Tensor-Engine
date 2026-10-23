@@ -15,7 +15,7 @@ from tensor_engine.calculus import Orthogonal
 from experiments.models.vit import ViT
 from tensor_engine.frontend import (FrontendError, _Recorder, _build_check_graph, _check_graph,
                                     _is_interpolate_target, _is_pad_target, _parameter_operation, _symbolic_trace,
-                                    trace)
+                                    _validate_gqa_heads, trace)
 from tensor_engine.primitives.rope import rotary
 
 from tensor_engine.model_zoo.hdit import HDiT
@@ -433,17 +433,17 @@ def test_probe_reports_effective_positions_without_fitting_an_exponent():
 
     traced = trace(RepeatedPositions, example, (4, 8), {"x": "BTF"}, probe_loss=loss)
     op = next(op for op in traced.graph.ops if op.kind == "linear")
-    assert op.attrs["probed_effective_positions"][0] == pytest.approx((1.0, 1.0))
-    assert op.attrs["probed_effective_positions"][1] == pytest.approx((4.0, 8.0))
+    assert op.attrs["probed_effective_positions"].joint[0] == pytest.approx((1.0, 1.0))
+    assert op.attrs["probed_effective_positions"].joint[1] == pytest.approx((4.0, 8.0))
     assert op.attrs["positions"] == Mono()
     assert "action_positions" not in op.attrs
     assert "backward_action_positions" not in op.attrs
-    assert op.attrs["probed_effective_positions"][0][0] != example(RepeatedPositions(4))[0].shape[1]
+    assert op.attrs["probed_effective_positions"].joint[0][0] != example(RepeatedPositions(4))[0].shape[1]
     before = parameterize(derive_for(traced.graph, ADAM), ADAM)["proj.weight"]
     op.attrs["probed_effective_positions"] = ((1000.0, 0.01), (7.0, 19.0))
     after = parameterize(derive_for(traced.graph, ADAM), ADAM)["proj.weight"]
     assert before == after
-    assert any("Finite-size P_eff diagnostics" in stated.statement for stated in derive_for(traced.graph, ADAM).stated)
+    assert any("Finite-size joint-gradient P_eff diagnostics" in stated.statement for stated in derive_for(traced.graph, ADAM).stated)
 
     assert before.lr == Mono.of(width=-1)
 
@@ -569,7 +569,7 @@ def test_probe_handles_a_biased_linear_executed_output():
     traced = trace(Biased, lambda m: (torch.ones(2, 3, m.proj.in_features),), (4, 8), {"x": "BTF"},
                    probe_loss=lambda y: y.sum())
     op = next(op for op in traced.graph.ops if op.kind == "linear")
-    assert op.attrs["probed_effective_positions"][0] == pytest.approx((1.0, 1.0))
+    assert op.attrs["probed_effective_positions"].joint[0] == pytest.approx((1.0, 1.0))
 
 
 def test_probe_accepts_finite_non_power_law_diagnostics():
@@ -585,11 +585,11 @@ def test_probe_accepts_finite_non_power_law_diagnostics():
     traced = trace(Projection, lambda m: (torch.randn(2, 5, m.proj.in_features),), (8, 16), {"x": "BTF"},
                    probe_loss=lambda y: y.square().sum())
     measured = next(op for op in traced.graph.ops if op.kind == "linear").attrs["probed_effective_positions"]
-    assert all(math.isfinite(value) for action in measured for value in action)
+    assert all(math.isfinite(value) for action in measured.joint for value in action)
 
 
 @pytest.mark.parametrize("sign", [-1, 1])
-def test_probe_rejects_shared_parameters_until_it_uses_the_joint_gradient(sign):
+def test_probe_sums_shared_parameter_uses_before_measuring(sign):
     class Shared(nn.Module):
         def __init__(self, width):
             super().__init__()
@@ -598,8 +598,274 @@ def test_probe_rejects_shared_parameters_until_it_uses_the_joint_gradient(sign):
         def forward(self, x):
             return self.proj(x) + sign * self.proj(x)
 
-    with pytest.raises(FrontendError, match=r"shared parameters without joint gradients: proj\.weight \(2 uses\)"):
-        trace(Shared, lambda m: (torch.ones(2, 3, m.proj.in_features),), (4, 8), {"x": "BTF"},
+    traced = trace(Shared, lambda m: (torch.ones(2, 3, m.proj.in_features),), (4, 8), {"x": "BTF"},
+                   probe_loss=lambda y: y.sum())
+    report = next(op for op in traced.graph.ops if op.kind == "linear").attrs["probed_effective_positions"]
+    for first, second in zip(report.uses[0], report.uses[1]):
+        assert first == pytest.approx(second)
+    if sign < 0:
+        assert all(math.isinf(value) for action in report.joint for value in action)
+        assert all(value < 0 for value in report.cross_use_gradient_energy)
+        assert report.gradient_coherence == pytest.approx((0.0, 0.0))
+    else:
+        assert all(math.isfinite(value) for action in report.joint for value in action)
+        assert all(value > 0 for value in report.cross_use_gradient_energy)
+        assert report.gradient_coherence == pytest.approx((12.0, 12.0))
+    assert report.diagonal_gradient_energy == pytest.approx((192.0, 768.0))
+
+
+@pytest.mark.parametrize("case, expected", [("orthogonal", 1.0), ("coherent", 2.0), ("cancelling", 0.0)])
+def test_probe_reports_hand_computed_shared_gradient_coherence(case, expected):
+    class Shared(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.proj = nn.Linear(width, width, bias=False)
+
+        def forward(self, first, second):
+            sign = -1 if case == "cancelling" else 1
+            return self.proj(first) + sign * self.proj(second)
+
+    def example(model):
+        first = torch.zeros(1, 1, model.proj.in_features)
+        first[..., 0] = 1
+        second = first.clone()
+        if case == "orthogonal":
+            second.zero_()
+            second[..., 1] = 1
+        return first, second
+
+    traced = trace(Shared, example, (4, 8), {"first": "BTF", "second": "BTF"},
+                   probe_loss=lambda output: output.sum())
+    report = next(op for op in traced.graph.ops if op.kind == "linear").attrs["probed_effective_positions"]
+    assert report.gradient_coherence == pytest.approx((expected, expected))
+    expected_energy = tuple(expected * value for value in report.diagonal_gradient_energy)
+    assert report.joint_gradient_energy == pytest.approx(expected_energy)
+
+
+@pytest.mark.parametrize("dtype", [torch.int32, torch.int64])
+@pytest.mark.parametrize("options, expected", [({}, 5 / 3), ({"padding_idx": 0}, 1.0),
+                                                 ({"scale_grad_by_freq": True}, 4 / 3)])
+def test_probe_lookup_options_match_autograd(dtype, options, expected):
+    class Lookup(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.embedding = nn.Embedding(4, width, **options)
+
+        def forward(self, ids):
+            return self.embedding(ids)
+
+    ids = torch.tensor([[0, 1, 0]], dtype=dtype)
+    traced = trace(Lookup, lambda _model: (ids,), (4, 8), {"ids": "BT"},
+                   probe_loss=lambda output: output.sum())
+    report = next(op for op in traced.graph.ops if op.kind == "linear").attrs["probed_effective_positions"]
+    assert report.gradient_coherence == pytest.approx((expected, expected))
+
+
+def test_probe_combines_tied_embedding_and_linear_head():
+    class Tied(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.embedding = nn.Embedding(7, width)
+
+        def forward(self, tokens):
+            hidden = self.embedding(tokens)
+            return F.linear(hidden, self.embedding.weight)
+
+    traced = trace(Tied, lambda _m: (torch.tensor([[0, 1, 0], [2, 1, 3]]),), (4, 8), {"tokens": "BT"},
+                   probe_loss=lambda logits: logits.square().sum())
+    uses = [op for op in traced.graph.ops if op.kind == "linear"]
+    report = uses[0].attrs["probed_effective_positions"]
+    assert uses[1].attrs["probed_effective_positions"] == report
+    assert all(math.isfinite(value) for action in report.joint for value in action)
+    assert report.cross_use_gradient_energy[0] != pytest.approx(0.0)
+
+
+def test_probe_preserves_exact_tied_lookup_read_cancellation():
+    vocab = 7
+
+    class Tied(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.embedding = nn.Embedding(vocab, width)
+            nn.init.ones_(self.embedding.weight)
+
+        def forward(self, tokens):
+            hidden = self.embedding(tokens)
+            return hidden, F.linear(hidden, self.embedding.weight)
+
+    tokens = torch.arange(vocab)[None]
+    traced = trace(Tied, lambda _m: (tokens,), (4, 8), {"tokens": "BT"},
+                   probe_loss=lambda output: output[1].sum() - 2 * vocab * output[0].sum())
+    report = next(op for op in traced.graph.ops if op.kind == "linear").attrs["probed_effective_positions"]
+    measured_uses = [value for use in report.uses for state in use for value in state]
+    assert measured_uses == pytest.approx([vocab, 1.0, vocab, 1.0, 1.0, 1.0, 1.0, 1.0])
+    assert all(math.isinf(value) for action in report.joint for value in action)
+    assert report.joint_gradient_energy == pytest.approx((0.0, 0.0))
+    measured_energies = [value for state in report.use_gradient_energies for value in state]
+    assert measured_energies == pytest.approx(
+        [vocab ** 3 * 4, vocab ** 3 * 4, vocab ** 3 * 8, vocab ** 3 * 8]
+    )
+    assert report.cross_use_gradient_energy == pytest.approx(
+        (-2 * vocab ** 3 * 4, -2 * vocab ** 3 * 8)
+    )
+
+
+def test_probe_combines_a_reused_block_parameter():
+    class SharedBlock(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.block = nn.Linear(width, width, bias=False)
+            with torch.no_grad():
+                values = torch.arange(1, width**2 + 1, dtype=self.block.weight.dtype).reshape(width, width)
+                self.block.weight.copy_(values / width**2)
+
+        def forward(self, x):
+            return self.block(self.block(x))
+
+    def example(model):
+        width = model.block.in_features
+        return (torch.arange(1, 2 * 2 * width + 1, dtype=torch.float32).reshape(2, 2, width) / width,)
+
+    expected = []
+    for width in (2, 3):
+        model = SharedBlock(width)
+        x = example(model)[0]
+        first = model.block(x)
+        first.retain_grad()
+        output = model.block(first)
+        output.square().sum().backward()
+        uses = ((x, first.grad), (first.detach(), 2 * output.detach()))
+        contributions = tuple(signal.reshape(-1, width).T @ value.reshape(-1, width) for value, signal in uses)
+        joint = contributions[0] + contributions[1]
+        torch.testing.assert_close(joint, model.block.weight.grad, rtol=0, atol=0)
+
+        coherences = []
+        per_use = []
+        for values, signals in uses:
+            flat_values = values.detach().double().reshape(-1, width)
+            flat_signals = signals.detach().double().reshape(-1, width)
+            forward = (flat_values @ joint.double().T / width).square()
+            forward /= flat_values.square().mean(1)[:, None] * joint.double().square().mean(1)[None, :]
+            backward = (flat_signals @ joint.double() / width).square()
+            backward /= flat_signals.square().mean(1)[:, None] * joint.double().T.square().mean(1)[None, :]
+            coherences.append((forward, backward))
+
+            own = flat_signals.T @ flat_values
+            own_forward = (flat_values @ own.T / width).square()
+            own_forward /= flat_values.square().mean(1)[:, None] * own.square().mean(1)[None, :]
+            own_backward = (flat_signals @ own / width).square()
+            own_backward /= flat_signals.square().mean(1)[:, None] * own.T.square().mean(1)[None, :]
+            per_use.append((1 / own_forward.mean().item(), 1 / own_backward.mean().item()))
+
+        expected.append({
+            "joint": (
+                1 / torch.cat([value[0].reshape(-1) for value in coherences]).mean().item(),
+                1 / torch.cat([value[1].reshape(-1) for value in coherences]).mean().item(),
+            ),
+            "uses": tuple(per_use),
+            "joint_gradient_energy": joint.double().square().sum().item(),
+            "use_gradient_energies": tuple(value.double().square().sum().item() for value in contributions),
+            "cross_use_gradient_energy": (
+                joint.double().square().sum() - sum(value.double().square().sum() for value in contributions)
+            ).item(),
+        })
+
+    traced = trace(SharedBlock, example, (2, 3), {"x": "BTF"},
+                   probe_loss=lambda y: y.square().sum())
+    report = next(op for op in traced.graph.ops if op.kind == "linear").attrs["probed_effective_positions"]
+    assert report.joint[0] == pytest.approx(tuple(value["joint"][0] for value in expected))
+    assert report.joint[1] == pytest.approx(tuple(value["joint"][1] for value in expected))
+    for use_index in range(2):
+        for orientation in range(2):
+            assert tuple(state[orientation] for state in report.uses[use_index]) == pytest.approx(
+                tuple(value["uses"][use_index][orientation] for value in expected)
+            )
+    assert report.joint_gradient_energy == pytest.approx(
+        tuple(value["joint_gradient_energy"] for value in expected)
+    )
+    for use_index in range(2):
+        assert tuple(state[use_index] for state in report.use_gradient_energies) == pytest.approx(
+            tuple(value["use_gradient_energies"][use_index] for value in expected)
+        )
+    assert report.cross_use_gradient_energy == pytest.approx(
+        tuple(value["cross_use_gradient_energy"] for value in expected)
+    )
+
+
+def test_probe_checks_joint_gradient_against_autograd(monkeypatch):
+    import tensor_engine.probes as probes
+
+    original = probes.linear_effective_positions
+
+    def corrupt(states):
+        first, second = states[0]
+        values, signals = first
+        return original([[(values, 2 * signals), second]])
+
+    monkeypatch.setattr(probes, "linear_effective_positions", corrupt)
+
+    class Projection(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.proj = nn.Linear(width, width, bias=False)
+
+        def forward(self, x):
+            return self.proj(x) + self.proj(x)
+
+    with pytest.raises(FrontendError, match=r"proj\.weight.*joint use gradient differs from autograd"):
+        trace(Projection, lambda m: (torch.ones(2, 3, m.proj.in_features),), (4, 8), {"x": "BTF"},
+              probe_loss=lambda y: 1e-7 * y.sum())
+
+
+def test_probe_rejects_nonfinite_derived_diagnostic(monkeypatch):
+    import tensor_engine.probes as probes
+
+    original = probes.linear_effective_positions
+
+    def corrupt(states):
+        return replace(original(states), cross_use=torch.tensor(torch.inf))
+
+    monkeypatch.setattr(probes, "linear_effective_positions", corrupt)
+
+    class Projection(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.proj = nn.Linear(width, width, bias=False)
+
+        def forward(self, x):
+            return self.proj(x)
+
+    with pytest.raises(FrontendError, match=r"proj\.weight.*derived gradient diagnostic is non-finite"):
+        trace(Projection, lambda m: (torch.ones(2, 3, m.proj.in_features),), (4, 8), {"x": "BTF"},
+              probe_loss=lambda y: y.sum())
+
+
+def test_probe_rejects_large_finite_values_that_overflow_a_reduction():
+    class Projection(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.proj = nn.Linear(width, width, bias=False, dtype=torch.float64)
+            nn.init.zeros_(self.proj.weight)
+
+        def forward(self, x):
+            return self.proj(x)
+
+    with pytest.raises(FrontendError, match=r"proj\.weight.*diagonal gradient energy is non-finite"):
+        trace(Projection, lambda m: (torch.full((1, 1, m.proj.in_features), 1e308, dtype=torch.float64),),
+              (1, 2), {"x": "BTF"}, probe_loss=lambda y: y.sum())
+
+
+def test_probe_rejects_a_nondense_layout_with_the_missing_rule():
+    class Convolution(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.conv = nn.Conv2d(width, width, 3)
+
+        def forward(self, x):
+            return self.conv(x)
+
+    with pytest.raises(FrontendError, match=r"conv.*weight.*missing joint-gradient rule.*non-dense"):
+        trace(Convolution, lambda m: (torch.ones(2, m.conv.in_channels, 5, 5),), (4, 8), {"x": "BCSS"},
               probe_loss=lambda y: y.sum())
 
 
@@ -701,10 +967,10 @@ def test_multihead_cross_attention_returns_per_head_weights(batch_first):
             gm = _symbolic_trace(model, inputs)
             recorder = _Recorder(gm)
             recorder.run(*inputs)
-            _check_graph(traced, model, inputs, gm, recorder.values, traced.ratios(width))
+            _check_graph(traced, model, inputs, gm, recorder.values, traced.ratios({"width": width}))
 
             check_model = copy.deepcopy(model).double()
-            engine, _ = _build_check_graph(traced, check_model, traced.ratios(width), gm)
+            engine, _ = _build_check_graph(traced, check_model, traced.ratios({"width": width}), gm)
             expected_inputs = tuple(value.double().requires_grad_() for value in inputs)
             actual_inputs = tuple(value.detach().clone().requires_grad_() for value in expected_inputs)
             expected = check_model(*expected_inputs)
@@ -769,7 +1035,7 @@ def test_multihead_attention_appended_key_value_positions_execute(option, append
         gm = _symbolic_trace(model, inputs)
         recorder = _Recorder(gm)
         recorder.run(*inputs)
-        _check_graph(traced, model, inputs, gm, recorder.values, traced.ratios(width))
+        _check_graph(traced, model, inputs, gm, recorder.values, traced.ratios({"width": width}))
     attention_ops = [op for op in traced.graph.ops if op.kind in ("contract", "softmax", "attend")]
     extents = {("q", 1 if batch_first else 0): 3, ("source", 1 if batch_first else 0): 5}
     keys = 5 + appended
@@ -797,17 +1063,14 @@ def test_multihead_attention_appended_key_value_positions_execute(option, append
         def uses_of(stat, positions=3):
             return stat.uses or Uses(equicorrelated(positions, stat.rho), stat.rho_across or stat.rho)
 
-    score_grad = of(softmax_op).first_step(softmax_op, [], None, StepContext).backward(Stat(1.0))[0]
-    assert score_grad.rms ** 2 == pytest.approx((keys - 1) / keys ** 2)
     _, key_grad = of(contract_op).first_step(
         contract_op, [Stat(1.0), Stat(1.0)], None, StepContext).backward(Stat(1.0, rows_sum_zero=True))
     assert key_grad.uses.within.shape == (keys, keys)
     assert key_grad.uses.mean == pytest.approx(-1 / (keys - 1))
-    query_uses = Uses(equicorrelated(3, 0.0), 0.0)
-    with pytest.raises(NotImplementedError,
-                       match=rf"unequal query/source extents \(3 queries, {keys} keys\) are not calibrated"):
-        of(attend_op).first_step(
-            attend_op, [Stat(1 / keys), Stat(1.0)], None, StepContext).backward(Stat(1.0, uses=query_uses))
+    with _rejects_unequal_extents(3, keys):
+        of(softmax_op).first_step(softmax_op, [], None, StepContext)
+    with _rejects_unequal_extents(3, keys):
+        of(attend_op).first_step(attend_op, [Stat(1 / keys), Stat(1.0)], None, StepContext)
     if option in ("bias", "both"):
         token_biases = [op for op in traced.graph.ops
                         if op.kind == "bias" and op.param.name in ("attn.bias_k", "attn.bias_v")]
@@ -849,7 +1112,7 @@ def test_multihead_attention_returned_weights_preserve_appended_key_axis_when_sl
     gm = _symbolic_trace(model, inputs)
     recorder = _Recorder(gm)
     recorder.run(*inputs)
-    _check_graph(traced, model, inputs, gm, recorder.values, traced.ratios(8))
+    _check_graph(traced, model, inputs, gm, recorder.values, traced.ratios({"width": 8}))
 
 
 @pytest.mark.parametrize("batch_first", [True, False])
@@ -893,7 +1156,7 @@ def test_multihead_attention_separate_projections_execute_with_packed_bias(batch
         gm = _symbolic_trace(model, inputs)
         recorder = _Recorder(gm)
         recorder.run(*inputs)
-        _check_graph(traced, model, inputs, gm, recorder.values, traced.ratios(width))
+        _check_graph(traced, model, inputs, gm, recorder.values, traced.ratios({"width": width}))
 
 
 def test_multihead_attention_rejects_key_padding_mask_precisely():
@@ -1278,7 +1541,7 @@ def test_learned_scalar_skip_uses_gain_and_preserves_parameter_storage(stored_sh
     assert tuple(gradient.shape) == stored_shape
 
     rules = parameterize(derive(traced.graph), ADAM)
-    group = next(group for group in traced.param_groups(model, rules, 4, 1e-3, 1e-8)
+    group = next(group for group in traced.param_groups(model, rules, {"width": 4}, 1e-3, 1e-8)
                  if group["name"] == "alpha")
     assert group["params"][0] is model.alpha
     assert tuple(group["params"][0].shape) == stored_shape
@@ -1316,7 +1579,7 @@ def test_scalar_lerp_executes_with_outputs_gradients_and_generated_group(stored_
         torch.testing.assert_close(actual_gradient, expected_gradient)
 
     rules = parameterize(derive(traced.graph), ADAM)
-    runtime = generate(traced, model, rules, 4, 1e-3, 1e-8, numeric_scales={}).load()
+    runtime = generate(traced, model, rules, {"width": 4}, 1e-3, 1e-8, numeric_scales={}).load()
     group = next(group for group in runtime["param_groups"](model) if group["name"] == "weight")
     assert group["params"][0] is model.weight
     assert tuple(group["params"][0].shape) == stored_shape
@@ -1657,7 +1920,7 @@ def test_parameter_operations_are_classified_structurally(operation):
         rules = parameterize(derive(traced.graph), ADAM, gauge=UnitInit())
         rules["weight"] = replace(rules["weight"], multiplier=Mono.of(width=-1))
         with pytest.raises(ValueError, match="value-changing map.*unit multiplier"):
-            traced.apply_multipliers(ParameterOperation(64, operation), rules, 64)
+            traced.apply_multipliers(ParameterOperation(64, operation), rules, {"width": 64})
     else:
         assert not traced.constant_parameter_maps
 
@@ -1880,7 +2143,7 @@ def test_grouped_convolution_dimensions_fans_and_adam_rules(groups, multiplier, 
     assert tuple(dim.size for dim in param.group_dims) == (group_scale,)
     assert tuple(traced.base_sizes[dim.name] for dim in param.shape) == dimensions
     assert (rules["conv.weight"].init_std, rules["conv.weight"].lr) == exponents
-    group = traced.param_groups(build(8), rules, 8, 0.01, optimizer=ADAM)[0]
+    group = traced.param_groups(build(8), rules, {"width": 8}, 0.01, optimizer=ADAM)[0]
     assert group["member_shape"] == member_shape
 
 
@@ -1899,7 +2162,7 @@ def test_grouped_convolution_optimizer_matches_independent_member_updates(groups
     traced = trace(build, images, (8, 16), {"x": "BCHW"}, check=False)
     rules = parameterize(derive(traced.graph), descriptor)
     model = build(8)
-    group = traced.param_groups(model, rules, 8, 0.1, optimizer=descriptor)[0]
+    group = traced.param_groups(model, rules, {"width": 8}, 0.1, optimizer=descriptor)[0]
     assert group["member_shape"] == member_shape[:2]
     expected = torch.linspace(-0.4, 0.7, model.conv.weight.numel()).reshape(member_shape)
     with torch.no_grad():
@@ -2180,8 +2443,8 @@ def test_sqrt_d_attention_with_growing_head_dim_shrinks_q_and_k():
 def test_param_groups_and_init_apply_to_a_real_model():
     t, d, r = rules_for(GPT, TOKENS, {"idx": "BT"})
     model = GPT(128)
-    t.init_(model, r, 128)
-    groups = {g["name"]: g for g in t.param_groups(model, r, 128, base_lr=1e-2)}
+    t.init_(model, r, {"width": 128})
+    groups = {g["name"]: g for g in t.param_groups(model, r, {"width": 128}, base_lr=1e-2)}
     assert abs(groups["h.0.c_fc.weight"]["lr"] - 1e-2 / 4) < 1e-12     # width 128 = 4x base 32
     assert groups["wte.weight"]["lr"] == 1e-2
     base_std = t.base_init["h.0.c_fc.weight"][1]
@@ -2189,6 +2452,115 @@ def test_param_groups_and_init_apply_to_a_real_model():
 
 
 LLAMA_TOKENS = lambda m: (torch.randint(0, 64, (2, 32)),)  # noqa: E731
+
+
+@pytest.mark.parametrize(("query_heads", "kv_heads"), [(4, 1), (8, 2)])
+def test_sdpa_enable_gqa_executes_and_matches_explicit_repeat_interleave(query_heads, kv_heads):
+    class Block(nn.Module):
+        def __init__(self, width, explicit):
+            super().__init__()
+            self.query_heads = query_heads
+            self.kv_heads = kv_heads
+            self.head_dim = width // query_heads
+            self.explicit = explicit
+            self.q = nn.Linear(width, width, bias=False)
+            self.k = nn.Linear(width, kv_heads * self.head_dim, bias=False)
+            self.v = nn.Linear(width, kv_heads * self.head_dim, bias=False)
+            self.out = nn.Linear(width, width, bias=False)
+
+        def forward(self, x):
+            batch, positions, _ = x.shape
+            q = self.q(x).view(batch, positions, self.query_heads, self.head_dim).transpose(1, 2)
+            k = self.k(x).view(batch, positions, self.kv_heads, self.head_dim)
+            v = self.v(x).view(batch, positions, self.kv_heads, self.head_dim)
+            if self.explicit:
+                copies = self.query_heads // self.kv_heads
+                k = k.repeat_interleave(copies, dim=2)
+                v = v.repeat_interleave(copies, dim=2)
+            k = k.transpose(1, 2)
+            v = v.transpose(1, 2)
+            y = F.scaled_dot_product_attention(q, k, v, enable_gqa=not self.explicit)
+            return x + self.out(y.transpose(1, 2).reshape(batch, positions, -1))
+
+    class Model(nn.Module):
+        def __init__(self, width, depth, explicit):
+            super().__init__()
+            self.blocks = nn.ModuleList(Block(width, explicit) for _ in range(depth))
+
+        def forward(self, x):
+            for block in self.blocks:
+                x = block(x)
+            return x
+
+    example = lambda model: (torch.randn(2, 5, model.blocks[0].q.in_features),)  # noqa: E731
+    kwargs = {"widths": None, "layouts": {"x": "BTF"},
+              "axes": {"width": (256, 512), "depth": (1, 2)}}
+    fused = trace(lambda width, depth: Model(width, depth, False), example, **kwargs)
+    explicit = trace(lambda width, depth: Model(width, depth, True), example, **kwargs)
+    fused_rules = parameterize(derive(fused.graph), ADAM)
+    explicit_rules = parameterize(derive(explicit.graph), ADAM)
+    same_rules(fused_rules, explicit_rules)
+
+
+def test_sdpa_enable_gqa_broadcasts_unequal_key_value_ranks():
+    class Attention(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.width = width
+            self.gain = nn.Parameter(torch.ones(()))
+
+        def forward(self, q, k, v):
+            return F.scaled_dot_product_attention(q, k, v, enable_gqa=True) * self.gain
+
+    example = lambda model: (torch.randn(2, 4, 5, model.width),  # noqa: E731
+                             torch.randn(2, 1, 5, model.width),
+                             torch.randn(1, 5, model.width))
+    kwargs = {"widths": (8, 16), "layouts": {"q": "BFTF", "k": "BFTF", "v": "FTF"}}
+    trace(Attention, example, **kwargs)
+
+    q, k, v = example(Attention(8))
+    actual = F.scaled_dot_product_attention(q, k, v, enable_gqa=True)
+    expected = F.scaled_dot_product_attention(q, k.repeat_interleave(4, dim=-3),
+                                              v.repeat_interleave(4, dim=-3))
+    torch.testing.assert_close(actual, expected)
+
+
+def test_sdpa_enable_gqa_rejects_nondivisible_heads_with_named_error():
+    class Invalid(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+
+        def forward(self, q, k, v):
+            return F.scaled_dot_product_attention(q, k, v, enable_gqa=True)
+
+    example = lambda model: (torch.randn(2, 6, 5, 8), torch.randn(2, 4, 5, 8),  # noqa: E731
+                             torch.randn(2, 4, 5, 8))
+    with pytest.raises(FrontendError, match=(r"^scaled_dot_product_attention: scaled_dot_product_attention "
+                                             r"enable_gqa requires query heads divisible by key/value heads, "
+                                             r"got 6 and 4")):
+        trace(Invalid, example, (8, 16), {name: "BFTF" for name in ("q", "k", "v")})
+
+
+def test_gqa_head_validation_rejects_nondivisible_counts():
+    with pytest.raises(FrontendError) as error:
+        _validate_gqa_heads("fused_attention_1", 6, 4, 4)
+    assert str(error.value) == ("fused_attention_1: scaled_dot_product_attention enable_gqa requires query heads "
+                                "divisible by key/value heads, got 6 and 4")
+
+
+def test_graph_dimension_errors_name_the_traced_node():
+    class Mismatch(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.width = width
+
+        def forward(self, a, b, singleton):
+            return (a * b) * singleton
+
+    example = lambda model: (torch.randn(2, model.width), torch.randn(2, model.width),  # noqa: E731
+                             torch.randn(2, 1))
+    with pytest.raises(FrontendError, match=r"^mul_1: dims differ:"):
+        trace(Mismatch, example, (8, 16), {name: "BF" for name in ("a", "b", "singleton")})
 
 
 def test_llama_with_fixed_gqa_ratio_is_mup():
@@ -2236,7 +2608,7 @@ def test_depth_stacks_found_by_building_two_depths():
     declared = trace(lambda w: GPT(w, n_layer=1), TOKENS, (32, 64), {"idx": "BT"}, stacks={"h": "depth"})
     found = trace(lambda width, depth: GPT(width, n_layer=depth), TOKENS, None, {"idx": "BT"},
                   axes={"width": (32, 64), "depth": (1, 2)})
-    assert found.stacks == {"h": "depth"} and found.bases == {"width": 32}
+    assert found.stacks == {"h": "depth"} and found.bases == {"width": 32, "depth": 1}
     assert found.engine_name("h.7.c_fc.weight") == "h.0.c_fc.weight"
     rules = [parameterize(derive(t.graph), ADAM) for t in (declared, found)]
     assert rules[0].keys() == rules[1].keys()
@@ -2250,7 +2622,7 @@ def test_param_groups_cover_every_block_of_a_deeper_model():
     t = trace(lambda w: GPT(w, n_layer=1), TOKENS, (32, 64), {"idx": "BT"}, stacks={"h": "depth"})
     r = parameterize(derive(t.graph), ADAM)
     model = GPT(32, n_layer=4)
-    groups = {g["name"]: g for g in t.param_groups(model, r, 32, base_lr=1e-2, depths={"depth": 4})}
+    groups = {g["name"]: g for g in t.param_groups(model, r, {"width": 32, "depth": 4}, base_lr=1e-2)}
     assert abs(groups["h.3.c_proj.weight"]["lr"] - 1e-2 / 4) < 1e-12
     assert groups["h.3.c_fc.weight"]["lr"] == 1e-2
 
@@ -2538,13 +2910,16 @@ def _projected_causal_model(query, key):
     return GraphModel(traced.graph, derivation, parameterize(derivation, ADAM), shape)
 
 
+def _rejects_unequal_extents(queries, keys):
+    """The one rejection of attention over a source axis of another extent than its queries (`require_square_first_step`)."""
+    return pytest.raises(NotImplementedError, match=rf"unequal query/source extents \({queries} queries, {keys} keys\)")
+
+
 @pytest.mark.parametrize("queries,keys", [(3, 5), (5, 3)])
-def test_rectangular_causal_attention_first_step_rejects_uncalibrated_constants(queries, keys):
+def test_rectangular_causal_attention_first_step_is_rejected(queries, keys):
     from tensor_engine.step_constants import step_constants
 
-    message = (rf"first-step attention .*: unequal query/source extents "
-               rf"\({queries} queries, {keys} keys\) are not calibrated")
-    with pytest.raises(NotImplementedError, match=message):
+    with _rejects_unequal_extents(queries, keys):
         step_constants(_projected_causal_model(queries, keys), ADAM, batch=2, seq_len=queries)
 
 
@@ -2611,7 +2986,7 @@ def test_window_cross_attention_prediction_is_driven_by_the_keymask_count():
     assert narrower["attend"][0][0] != pytest.approx(cross["attend"][0][0])
 
 
-def test_window_attention_first_step_rejects_uncalibrated_visibility():
+def test_window_attention_first_step_is_rejected():
     from tensor_engine.step_constants import step_constants
     from tensor_engine.torch_model import GraphModel, Shape
 
@@ -2621,7 +2996,7 @@ def test_window_attention_first_step_rejects_uncalibrated_visibility():
     model = GraphModel(traced.graph, derivation, parameterize(derivation, ADAM),
                        Shape(base, traced.ratios({"width": 8, "length": 1}), {}))
     with pytest.raises(NotImplementedError,
-                       match=r"first-step attention .*: visibility pattern Visibility is not calibrated"):
+                       match="restricted visibility needs the joint per-key attention-mass"):
         step_constants(model, ADAM, batch=2, seq_len=3)
 
 
@@ -4852,7 +5227,7 @@ def test_affine_free_layer_norm_cancellation_check(seed):
 
 def _assert_traced_input_gradient(traced, model, inputs, width=None):
     model = model.double()
-    engine, _ = _build_check_graph(traced, model, ratios=None if width is None else traced.ratios(width))
+    engine, _ = _build_check_graph(traced, model, ratios=None if width is None else traced.ratios({"width": width}))
     expected_input = inputs[0].double().clone().requires_grad_()
     actual_input = expected_input.detach().clone().requires_grad_()
     expected = model(expected_input)
@@ -5984,7 +6359,7 @@ def test_runtime_ids_embedding_physical_reshape_uses_graph_input_lineage(functio
         def __init__(self, width):
             super().__init__()
             if functional:
-                self.weight = nn.Parameter(torch.empty(7, width))
+                self.weight = nn.Parameter(torch.randn(7, width))
             else:
                 self.embedding = nn.Embedding(7, width)
 
@@ -6082,9 +6457,9 @@ def test_spatial_extent_transform_executes_at_changed_size_with_gradients(operat
     gm = _symbolic_trace(model, inputs)
     recorder = _Recorder(gm)
     recorder.run(*inputs)
-    _check_graph(traced, model, inputs, gm, recorder.values, traced.ratios(5))
+    _check_graph(traced, model, inputs, gm, recorder.values, traced.ratios({"width": 5}))
 
-    engine, _ = _build_check_graph(traced, model, traced.ratios(5), gm)
+    engine, _ = _build_check_graph(traced, model, traced.ratios({"width": 5}), gm)
     module_input = inputs[0].detach().clone().requires_grad_()
     graph_input = inputs[0].detach().clone().requires_grad_()
     expected = model(module_input)
@@ -6132,9 +6507,9 @@ def test_exported_spatial_extent_transform_executes_with_gradients(operation, tr
         assert spatial_node.target is torch._C._nn.pad
     recorder = _Recorder(gm)
     recorder.run(*inputs)
-    _check_graph(traced, model, inputs, gm, recorder.values, traced.ratios(5))
+    _check_graph(traced, model, inputs, gm, recorder.values, traced.ratios({"width": 5}))
 
-    engine, _ = _build_check_graph(traced, model, traced.ratios(5), gm)
+    engine, _ = _build_check_graph(traced, model, traced.ratios({"width": 5}), gm)
     expected = model(module_input)
     _, values = engine(None, inputs={"x": graph_input}, record=True, retain_grad=True)
     actual = values[traced.graph.return_inputs[0].name][-1]
@@ -6278,10 +6653,8 @@ def test_cross_attention_key_count_is_the_source_extent_without_appended_positio
         seq_len = 3
         ctx = type("Context", (), {"notes": {softmax_op.output: (0.0, "none")}, "position_extents": extents})()
 
-    from tensor_engine.step_constants import Stat
-
-    score_grad = of(softmax_op).first_step(softmax_op, [], None, StepContext).backward(Stat(1.0))[0]
-    assert score_grad.rms ** 2 == pytest.approx(4 / 25)
+    with _rejects_unequal_extents(3, 5):
+        of(softmax_op).first_step(softmax_op, [], None, StepContext)
 
 
 def test_matmul_cross_attention_key_count_is_the_source_extent():
@@ -6348,15 +6721,14 @@ def test_traced_input_extents_reach_attention_predictions_and_first_step():
         derivation = derive_for(traced.graph, ADAM)
         base = {name: size for name, size in traced.base_sizes.items() if name in traced.graph.dims}
         return traced, GraphModel(traced.graph, derivation, parameterize(derivation, ADAM),
-                                  Shape(base, traced.ratios(8), {}))
+                                  Shape(base, traced.ratios({"width": 8}), {}))
 
     traced, model = model_of(True, 3, 5)
     predicted = model.predicted_rms(3, with_rho=True)
     value_rms, value_rho = predicted["attn_v_append"][0]
     assert predicted["attn_attended"][0][0] == pytest.approx(
         attend_out(3, predicted["attn_scores"][0][0], value_rms, value_rho, "none", 6)[0])
-    with pytest.raises(NotImplementedError,
-                       match=r"first-step attention .*: unequal query/source extents \(3 queries, 6 keys\)"):
+    with _rejects_unequal_extents(3, 6):
         step_constants(model, ADAM, batch=2, seq_len=3)
     traced.graph.position_extents.clear()
     with pytest.raises(ValueError, match="concrete extent for input 'source' axis"):
@@ -6364,8 +6736,7 @@ def test_traced_input_extents_reach_attention_predictions_and_first_step():
     traced, model = model_of(False, 3, 3)
     assert step_constants(model, ADAM, batch=2, seq_len=3).params
     traced, model = model_of(False, 3, 5)
-    with pytest.raises(NotImplementedError,
-                       match=r"first-step attention .*: unequal query/source extents \(3 queries, 5 keys\)"):
+    with _rejects_unequal_extents(3, 5):
         step_constants(model, ADAM, batch=2, seq_len=3)
 
 
@@ -6448,35 +6819,9 @@ def test_shared_key_projection_merge_keeps_unequal_source_extent():
                    (8, 16), {"x": "BTF", "source": "BTF"})
     derivation = derive_for(traced.graph, ADAM)
     model = GraphModel(traced.graph, derivation, parameterize(derivation, ADAM),
-                       Shape(traced.base_sizes, traced.ratios(8), {}))
-    with pytest.raises(NotImplementedError,
-                       match=r"first-step attention .*: unequal query/source extents \(5 queries, 3 keys\)"):
+                       Shape(traced.base_sizes, traced.ratios({"width": 8}), {}))
+    with _rejects_unequal_extents(5, 3):
         step_constants(model, ADAM, batch=2, seq_len=5)
-
-
-def test_attend_first_step_rejects_unequal_source_extent():
-    from tensor_engine.step_constants import Stat
-
-    class Attention(nn.Module):
-        def __init__(self, width):
-            super().__init__()
-            self.attn = nn.MultiheadAttention(width, 2, batch_first=True)
-
-        def forward(self, q, source):
-            return self.attn(q, source, source, need_weights=False)[0]
-
-    traced = trace(Attention, lambda model: (torch.randn(2, 3, model.attn.embed_dim),
-                                             torch.randn(2, 5, model.attn.embed_dim)),
-                   (8, 16), {"q": "BTF", "source": "BTF"})
-    attend_op = next(op for op in traced.graph.ops if op.kind == "attend")
-    context = type("StepContext", (), {
-        "seq_len": 3,
-        "ctx": type("Context", (), {"notes": {attend_op.inputs[0]: (0.0, "none")},
-                                      "position_extents": traced.graph.position_extents})(),
-    })()
-    with pytest.raises(NotImplementedError,
-                       match=r"unequal query/source extents \(3 queries, 5 keys\) are not calibrated"):
-        of(attend_op).first_step(attend_op, [Stat(0.2), Stat(1.0)], None, context)
 
 
 def test_coordinate_dropout_first_step_uses_unequal_source_extent():

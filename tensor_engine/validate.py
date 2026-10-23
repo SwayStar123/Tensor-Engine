@@ -400,8 +400,8 @@ def _recorded_values(recorder, name, position):
 def _module_measure(build: Callable, example: Callable, traced, d: Derivation, rules, optimizer, axis: str,
                     ratios, *, base_lr: float, base_eps: float, seeds: int, steps: int, device):
     """Measure one scaling axis on fresh instances of the user's module."""
-    base = dict(traced.bases)
-    base.update({depth_axis: 1 for depth_axis in traced.stacks.values()})
+    base = {name: traced.bases[name] for name in traced.build_axes}
+    fixed_scale = {name: value for name, value in traced.bases.items() if name not in traced.build_axes}
 
     def build_at(values):
         return build(**values) if traced.build_with_keywords else build(values["width"])
@@ -427,14 +427,12 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
             for seed in range(seeds):
                 torch.manual_seed(seed)
                 model = build_at(values).to(device)
-                widths = {name: value for name, value in values.items() if name in traced.bases}
-                width = widths["width"] if set(widths) == {"width"} else widths
-                depths = {name: value for name, value in values.items() if name not in traced.bases}
-                marker_ratios = traced.ratios(width, depths)
+                scale = {**fixed_scale, **values}
+                marker_ratios = traced.ratios(scale)
                 set_multiplier_values({name: d.factors[name].value(marker_ratios)
                                        for name in traced.multiplier_names})
-                traced.init_(model, rules, width, depths)
-                traced.apply_multipliers(model, rules, width, depths, d.factors)
+                traced.init_(model, rules, scale)
+                traced.apply_multipliers(model, rules, scale, d.factors)
                 inputs = tuple(x.to(device) if isinstance(x, torch.Tensor) else x for x in example(model))
                 model.eval()
                 recorder = _ModuleRecorder(model, traced.stacks)
@@ -451,7 +449,7 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                     if all(x.grad is not None for x in xs):
                         acc.setdefault(("grad", name), []).append(_rms([x.grad for x in xs], xs))
                 before = {name: [x.detach().clone() for x in xs] for name, xs in recorded.items()}
-                groups = traced.param_groups(model, rules, width, base_lr, base_eps, depths, optimizer=optimizer)
+                groups = traced.param_groups(model, rules, scale, base_lr, base_eps, optimizer=optimizer)
                 opt = EngineOptimizer(groups)
                 for step in range(steps):
                     opt.zero_grad()
@@ -498,12 +496,12 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
         raise ValueError("module conformance requires at least one optimizer step")
     if isinstance(seeds, bool) or not isinstance(seeds, int) or seeds < 1:
         raise ValueError("module conformance requires a positive integer seed count")
-    axes = list(dict.fromkeys(traced.stacks.values())) + list(traced.bases)
+    axes = list(traced.build_axes)
     if not axes:
         raise ValueError("the trace has no scaling axes")
     result = {}
     for axis in axes:
-        base_size = (traced.bases | {name: 1 for name in traced.stacks.values()})[axis]
+        base_size = traced.bases[axis]
         sizes = [base_size * ratio for ratio in ratios]
         if any(not math.isfinite(size) or size <= 0 for size in sizes):
             raise ValueError(f"{axis}: ratios produce non-finite or non-positive dimensions {sizes}")
@@ -648,14 +646,11 @@ def _draw_inputs(graph, shape, batch: int, T: int, data=None) -> dict:
     return inputs
 
 
-def measure_spectra(graph, optimizer, base: dict, ratios: Mapping, *, batch: int, seq: int, seed: int = 0,
-                    base_depth: dict | None = None, data=None, derivation: Derivation | None = None,
-                    init_independent_of=("depth",)):
-    """The probe of `assumptions.SpectralProbe`: one forward and backward pass of the shipped model (`GraphModel`, float64, the
-    loss of `measure_first_step`), recording for every tensor with a position axis the eigenvalues of the second-moment matrix
-    of its feature vectors over the batch's uses (activations, and loss gradients with respect to them), for the tensors with
-    at most as many features as the batch has uses."""
-    from .assumptions import SpectralProbe
+def _backward_pass(graph, optimizer, base: dict, ratios: Mapping, *, batch: int, seq: int, seed: int,
+                   base_depth: dict | None, data, derivation: Derivation | None, init_independent_of):
+    """One forward and backward pass of the shipped model (`GraphModel`, float64) on a random batch against random targets
+    (``data``'s laws; the loss of `_objective`): (model, inputs, logits, recording, loss input), the recording holding every
+    activation with its gradient."""
     from .parameterize import parameterize
     d = derivation or derive_for(graph, optimizer, init_independent_of=init_independent_of)
     shape = Shape(base, _ratios_of(ratios), base_depth or {})
@@ -669,6 +664,32 @@ def measure_spectra(graph, optimizer, base: dict, ratios: Mapping, *, batch: int
     else:
         targets = torch.multinomial(torch.as_tensor(data.targets, dtype=torch.float64), batch * seq, True).view(batch, seq)
     _objective(t_out, logits, targets, batch).backward()
+    return model, inputs, logits, rec, t_out
+
+
+def measure_signals(graph, optimizer, base: dict, ratios: Mapping, *, batch: int, seq: int, seed: int = 0,
+                    base_depth: dict | None = None, data=None, derivation: Derivation | None = None,
+                    init_independent_of=("depth",)) -> dict[str, list[np.ndarray]]:
+    """The backward signals of one pass (`_backward_pass`): for every tensor with a position axis, per layer, the loss
+    gradient with respect to it as a (batch, positions, features) array."""
+    _, _, _, rec, _ = _backward_pass(graph, optimizer, base, ratios, batch=batch, seq=seq, seed=seed,
+                                     base_depth=base_depth, data=data, derivation=derivation,
+                                     init_independent_of=init_independent_of)
+    return {name: [x.grad.detach().numpy() for x in values if x.grad is not None and x.dim() == 2 + len(graph.tensors[name].dims)]
+            for name, values in rec.items()}
+
+
+def measure_spectra(graph, optimizer, base: dict, ratios: Mapping, *, batch: int, seq: int, seed: int = 0,
+                    base_depth: dict | None = None, data=None, derivation: Derivation | None = None,
+                    init_independent_of=("depth",)):
+    """The probe of `assumptions.SpectralProbe`: one forward and backward pass of the shipped model (`GraphModel`, float64, the
+    loss of `measure_first_step`), recording for every tensor with a position axis the eigenvalues of the second-moment matrix
+    of its feature vectors over the batch's uses (activations, and loss gradients with respect to them), for the tensors with
+    at most as many features as the batch has uses."""
+    from .assumptions import SpectralProbe
+    _, _, _, rec, _ = _backward_pass(graph, optimizer, base, ratios, batch=batch, seq=seq, seed=seed,
+                                     base_depth=base_depth, data=data, derivation=derivation,
+                                     init_independent_of=init_independent_of)
 
     def eigenvalues(x):
         """None when the batch has fewer uses than features: the sample covariance then has zero eigenvalues that the
@@ -699,22 +720,9 @@ def measure_first_step(graph, optimizer, base: dict, ratios: Mapping, *, batch: 
     (`assumptions.DataLaw`: the tokens' unigram law and the targets' law, default uniform); ``groups``: group name -> engine parameter names, whose
     function-space steps are measured (one group stepped at a time). ``eta``: the base lr of the measured steps, small
     enough that the loss is linear in it (the gains are then its first-order coefficients)."""
-    from .parameterize import parameterize
-    d = derivation or derive_for(graph, optimizer, init_independent_of=init_independent_of)
-    rules = parameterize(d, optimizer)
-    shape = Shape(base, _ratios_of(ratios), base_depth or {})
-    torch.manual_seed(seed)
-    model = GraphModel(graph, d, rules, shape).double()
-    T = seq
-    inputs = _draw_inputs(graph, shape, batch, T, data)
-    (logits,), rec = model(None, record=True, retain_grad=True, inputs=inputs)
-    (t_out,) = graph.loss_inputs
-    if data is None or data.targets is None:
-        targets = torch.randint(0, logits.shape[-1], (batch, T))
-    else:
-        targets = torch.multinomial(torch.as_tensor(data.targets, dtype=torch.float64), batch * T, True).view(batch, T)
-    loss = _objective(t_out, logits, targets, batch)
-    loss.backward()
+    model, inputs, logits, rec, t_out = _backward_pass(
+        graph, optimizer, base, ratios, batch=batch, seq=seq, seed=seed, base_depth=base_depth, data=data,
+        derivation=derivation, init_independent_of=init_independent_of)
     dl = rec[t_out.name][0].grad.detach()
     keys = {key: p for key, p in model.params.items() if p.grad is not None}
     grads = {key: p.grad.detach().clone() for key, p in keys.items()}

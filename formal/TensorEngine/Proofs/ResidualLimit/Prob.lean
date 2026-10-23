@@ -3,8 +3,8 @@
 import Mathlib.Analysis.Real.Sqrt
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
-import TensorEngine.Proofs.ResidualLimit.ExecProg
 import TensorEngine.Proofs.Programs.Stability.OpNorm
+import TensorEngine.Proofs.ResidualLimit.ExecProg
 
 open MeasureTheory ProbabilityTheory Filter Topology
 

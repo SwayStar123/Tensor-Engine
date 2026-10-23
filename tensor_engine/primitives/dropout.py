@@ -162,7 +162,9 @@ class Dropout(Primitive):
         q = 1.0 - rate(op, sc.ctx)
 
         def masked(stat):
-            # Apply the coordinate-mask moment and covariance transform.
+            """m x / q with independent per-coordinate masks (claim DROPOUT_FORWARD): the second moment is divided by q, the
+            fourth by q^3 (kurtosis / q), E|y| = E|x|; the covariance of two uses is unchanged, so their correlation is
+            multiplied by q (the diagonal stays 1)."""
             u = sc.uses_of(stat)
             within = q * u.within + (1.0 - q) * np.eye(u.seq)
             across = q * u.across_matrix
@@ -173,24 +175,30 @@ class Dropout(Primitive):
         return StepRule(lambda g: (masked(g),), abs_mean=out.abs_mean, kurt=out.kurt, uses=out.uses)
 
     def limit(self, op, model, xs, layer, name):
-        """The mask is a fresh i.i.d. random vector of the program at every forward pass (Tensor Programs allow initial
-        vectors with i.i.d. coordinates; independent of every Gaussian matrix, so even under every parity flip), and the
-        op multiplies by it: m / q = 1 + rho xi with xi of mean 0 and variance 1 and the noise ratio rho = rho_0 c r^e
-        (the op's factor c r^e). A constant ratio (e = 0) is the mask itself. A fading ratio has rare dropped entries:
-        its standardized mask does not converge to a nondegenerate coordinate law, so it cannot be represented by
-        scaling a fixed Bernoulli coefficient in this series calculator. A per-example mask is one value per example, a global random variable of the limit, not
-        averaged by a law of large numbers; a per-coordinate one is drawn per particle, which is the exact law of
-        large numbers over coordinates."""
+        """For fixed-batch per-example dropout with ``e < 0``, the no-drop path has mask ``1 + rho^2``; retain its
+        ``r^(2e)`` correction. Reject coordinate masks because their growing trial count needs a separate aggregate
+        limit."""
         import torch
-        from ..tp.series import Series
+        from ..tp.series import Series, WINDOW
         from ..tp.tape import Node
         x, f = xs[0], model.factor(op)
         rho = math.sqrt(op.attrs["p"] / (1 - op.attrs["p"])) * f.coef
         if not model.ctx.training or rho == 0:
             return x
+        if f.exp < 0 and op.attrs["per"] == "example":
+            if 2 * f.exp < -WINDOW:
+                raise NotImplementedError(
+                    f"dropout {op.output.name}: fading per-example correction r^{2 * f.exp} exceeds the "
+                    f"series window r^-{WINDOW}"
+                )
+            shape = (x.shape[0],) + (1,) * (len(x.shape) - 1)
+            ones = torch.ones(shape, dtype=model.dtype)
+            mask = Series.of(ones) + Series.of(ones).scale(rho * rho, 2 * f.exp)
+            return model.tape.bilinear(lambda a, m: a * m, x, Node(mask, x.axes, shape), x.axes, name=name)
         if f.exp != 0:
+            case = "coordinate rare events" if f.exp < 0 else "a growing noise ratio"
             raise NotImplementedError(f"dropout {op.output.name}: width-varying noise ratio r^{f.exp} has no supported "
-                                      "fixed-particle series limit")
+                                      f"fixed-particle series limit for {case}")
         keep = 1 / (1 + rho * rho)                       # q = 1 - p, with p = rho^2 / (1 + rho^2)
         shape = x.shape if op.attrs["per"] == "coordinate" else (x.shape[0],) + (1,) * (len(x.shape) - 1)
         drawn = (torch.rand(shape, generator=model.gen, dtype=model.dtype) < keep).to(model.dtype)

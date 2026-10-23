@@ -22,9 +22,8 @@ from __future__ import annotations
 from .core import Claim, claim_exports
 
 AREA = "MuonBatch"
-LEAN_IMPORTS = ("TensorEngine.Proofs.MuonBatch.Grad", "TensorEngine.Proofs.MuonBatch.FinalLimit",
-                "TensorEngine.Proofs.MuonBatch.ExecFinal", "TensorEngine.Proofs.MuonBatch.Witness",
-                "TensorEngine.Proofs.MuonBatch.RankCap", "TensorEngine.Proofs.MuonBatch.DedupThm")
+LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.MuonBatch.Dedup", "TensorEngine.Proofs.MuonBatch.RankCap",
+                                 "TensorEngine.Proofs.MuonBatch.Witness")
 EXTRA_THEOREMS: tuple[str, ...] = ("Rules.Actions.RankCap.nsIter_frobenius_eq", "Rules.Actions.RankCap.card_nonzero_le_rank")
 
 

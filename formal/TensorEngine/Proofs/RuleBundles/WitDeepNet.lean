@@ -8,10 +8,10 @@
    product bounds, the coherent / orthogonal depth-sum readings with the engine's `Deep.ods`) are satisfiable together
    on a growing depth ray. Zero training history: it does not show that a trained network meets the independence or
    orthogonality hypotheses. -/
-import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
-import Mathlib.Algebra.BigOperators.Ring.Finset
+import TensorEngine.Proofs.RuleBundles.Restate
 import TensorEngine.Proofs.RuleBundles.WitDeepData
+import TensorEngine.Proofs.RuleBundles.WitStatic
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false
@@ -203,9 +203,6 @@ noncomputable def dq : Nat → ChangeQ
   | 13 => st d1
   | 18 => st d1
   | _ => st d1
-
-theorem d4_eq (N : ℝ) (hN : 1 ≤ N) : d4 N = 1 := by
-  unfold d4; rw [dlin_width _ N hN]; rfl
 
 theorem d_nonneg_14 : Nonneg d14 := EQ_nonneg dnn dnR1.out
 theorem d_nonneg_19 : Nonneg d19 := EQ_nonneg dnn dnR2.out

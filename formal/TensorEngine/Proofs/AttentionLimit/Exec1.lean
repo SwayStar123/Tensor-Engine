@@ -3,9 +3,7 @@
    `m_gh`, `m_sc`, `m_aa`, `m_fm`, `m_yy`, `m_dp` (the moment of a tag is the average of the product of its two
    forms). Consequence of `attn_wellOrdered` and `gvar_use` / `mom_eq`. -/
 import Mathlib.Analysis.Real.Sqrt
-import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.AttentionLimit.FormsOrder2
-import TensorEngine.Proofs.AttentionLimit.Net
 
 open Finset
 

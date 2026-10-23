@@ -6,7 +6,10 @@ import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Independence.Basic
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
-import TensorEngine.Proofs.RuleCheck.Link7
+import TensorEngine.Proofs.Linear
+import TensorEngine.Proofs.RuleCheck.Bridge3Rule
+import TensorEngine.Proofs.RuleCheck.Link4Basic
+import TensorEngine.Proofs.RuleCheck.Link6
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false

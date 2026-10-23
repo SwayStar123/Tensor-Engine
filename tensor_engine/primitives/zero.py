@@ -9,6 +9,7 @@ from .base import Primitive
 
 class Zero(Primitive):
     kind = "zero"
+    affine = True
     builders = ("zero",)
 
     @staticmethod

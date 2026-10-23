@@ -11,9 +11,7 @@
        derivative dS_0 vanishes, so in the frozen program the input of the backward uses of W_Q^h and W_K^h at step 0 is
        the zero vector (their G-vars vanish) and the input H_1p reaches W_Q^h, W_K^h only through bz^V, which does not
        involve them: the frozen average of ⟨fz^Q_1p, fz^K_1q⟩ is ODD under W_Q^h ↦ −W_Q^h. -/
-import Mathlib.Analysis.Real.Sqrt
 import Mathlib.Probability.Moments.Basic
-import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.AttentionHeads.FrozenEval
 import TensorEngine.Proofs.AttentionHeads.Limit
 
@@ -38,11 +36,6 @@ abbrev rwF {n : ℕ} (Ws : Idx (nMat (numbering H S d T) (4 * H)) n → ℝ) (i 
 /-- A linear form evaluated at coordinate i of the frozen program. -/
 abbrev evF {n : ℕ} (Ws : Idx (nMat (numbering H S d T) (4 * H)) n → ℝ) (c : Tag H S d T → ℝ) (i : Fin n) : ℝ :=
   Fz.evF (numbering H S d T) (attnSpec x η dl) Ws c i
-
-lemma msT_eq (a : Tag H S d T) :
-    msT H T x η dl a = hdMomStar H T x η dl ((numbering H S d T).idx a) := rfl
-
-/-! ### The forms of a block without history -/
 
 section Block0
 
@@ -145,7 +138,6 @@ lemma sdF1_Z (ht : t.val = 1) (ht' : t'.val = 0) (k : Fin 3) (hd : Fin H) (p : F
   rw [stp_one t t' ht ht']
 
 end Block1
-
 
 /-! ### The frozen program's G-vars at the tags -/
 

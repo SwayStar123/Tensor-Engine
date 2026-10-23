@@ -16,8 +16,12 @@ import Mathlib.Analysis.Real.Sqrt
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
-import TensorEngine.Proofs.PreNormLimit.Prog
 import TensorEngine.Proofs.PreNormLimit.Depth
+import TensorEngine.Proofs.PreNormLimit.Order
+import TensorEngine.Proofs.PreNormLimit.Prog
+import TensorEngine.Proofs.Programs.Degenerate.FrozenDefs
+import TensorEngine.Proofs.Programs.General.Algebra
+import TensorEngine.Proofs.Programs.General.X.MlpStep
 import TensorEngine.Proofs.Programs.Stability.Tail
 
 open MeasureTheory ProbabilityTheory

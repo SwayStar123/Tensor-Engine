@@ -53,7 +53,7 @@ class Uses:
 
     @property
     def across_matrix(self) -> np.ndarray:
-        """Return between-sequence covariance as a position-by-position matrix."""
+        """The between-sequence covariance as a position-by-position matrix."""
         if np.ndim(self.across) == 0:
             return np.full((self.seq, self.seq), float(self.across))
         across = np.asarray(self.across, dtype=float)
@@ -63,10 +63,12 @@ class Uses:
 
     @property
     def across_mean(self) -> float:
+        """The mean of the between-sequence covariance over position pairs."""
         return float(self.across_matrix.mean())
 
     @property
     def spread_across_matrix(self) -> np.ndarray:
+        """The spread of the between-sequence covariance as a position-by-position matrix."""
         if np.ndim(self.spread_across) == 0:
             return np.full((self.seq, self.seq), float(self.spread_across))
         spread = np.asarray(self.spread_across, dtype=float)

@@ -4,7 +4,7 @@
    grown parts, steps, bias steps) and everything computed from them enter only through the actions hypotheses and
    the vanishing off E, never through an independence from the init weights (no gradient independence). -/
 import Mathlib.Probability.Moments.Basic
-import TensorEngine.Proofs.TrainedRules.Node
+import TensorEngine.Proofs.RuleCheck.LinkMlp2Basic
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false
@@ -14,7 +14,7 @@ open MeasureTheory ProbabilityTheory
 
 namespace TensorEngine.Rules.Trained
 
-open Exp Claims TensorEngine.Rules
+open Exp TensorEngine.Rules
 
 variable {A : Finset String} {r : String → ℝ}
 

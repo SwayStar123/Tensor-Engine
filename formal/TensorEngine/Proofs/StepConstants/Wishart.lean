@@ -9,8 +9,6 @@ import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Independence.Basic
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
-import TensorEngine.Proofs.AdamPositions.Defs
-import TensorEngine.Proofs.AdamPositions.Pair
 import TensorEngine.Proofs.StepConstants.Chi
 
 open MeasureTheory ProbabilityTheory

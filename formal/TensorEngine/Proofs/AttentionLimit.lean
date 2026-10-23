@@ -9,13 +9,9 @@
    from the table), `Step2Forms`, `Step2Limit` (step 2 as a theorem about `attnMomStar`), `AdamFirst` (Adam's first update on a zero-limit gradient). -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Generated.AttentionLimit
-import TensorEngine.Proofs.Common
-import TensorEngine.Proofs.AttentionLimit.Limit
-import TensorEngine.Proofs.AttentionLimit.Grad
-import TensorEngine.Proofs.AttentionLimit.Step2
 import TensorEngine.Proofs.AttentionLimit.AdamFirst
-import TensorEngine.Proofs.AttentionLimit.Step2Limit
 import TensorEngine.Proofs.AttentionLimit.NetGenEq
+import TensorEngine.Proofs.AttentionLimit.Step2Limit
 
 open MeasureTheory ProbabilityTheory
 
@@ -59,6 +55,11 @@ theorem attention_step2_limit_identity_holds : attention_step2_limit_identity :=
     fun hη hc => Programs.AttnNet.Step2L.attnMomStar_step2_ne_zero η y hy hη hc, ?_⟩
   rw [Programs.AttnNet.Step2L.attnMomStar_step2 (1 / 2 : ℝ) ![1, 1] (by simp) 1 0]
   exact Programs.AttnNet.Step2.score2_example
+
+theorem attention_step2_general_closed_form_identity_holds :
+    attention_step2_general_closed_form_identity := by
+  exact ⟨Programs.AttnNet.Step2G.score2_eq, Programs.AttnNet.Step2G.score2_two,
+    Programs.AttnNet.Step2G.score2_ne_zero, Programs.AttnNet.Step2G.score2_witness⟩
 
 theorem attention_adam_first_step_identity_holds : attention_adam_first_step_identity := by
   intro b1 b2 hb1 hb2 ε g

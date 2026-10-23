@@ -5,7 +5,6 @@
    history for `net1` / `netH` (every grown part and step is zero: Adam with learning rate 0; `Hist` allows others). The branch multiplier is a parameter:
    depth^-1 (alpha = 1) or depth^-1/2 (alpha = 1/2). The probability space of width N is the product of one standard
    Gaussian per entry of the 2 L(N) + 2 matrices. -/
-import Mathlib.Probability.Independence.Basic
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.TrainedDeep.Gauss
 import TensorEngine.Proofs.TrainedRules.WitnessSpace

@@ -3,7 +3,8 @@
    mean-zero coordinate). Then the program's G-var of the transposed use is its pivot times its own fresh coordinate, which is
    independent of act(h1_0). -/
 import Mathlib.Probability.Moments.Basic
-import TensorEngine.Proofs.NormLimit.Tau0A
+import TensorEngine.Proofs.NormLimit.Idx
+import TensorEngine.Proofs.Programs.General.X.Algebra
 
 open MeasureTheory ProbabilityTheory Finset
 

@@ -2,7 +2,8 @@
    theorem has instances on a growing ray (Θ(N) hidden widths, independent Gaussian init at the engine's scales,
    trivial training history: every step is zero). -/
 import Mathlib.Probability.Moments.Basic
-import TensorEngine.Proofs.TrainedRules.WitnessNet4
+import TensorEngine.Proofs.TrainedRules.Trunc
+import TensorEngine.Proofs.TrainedRules.WitnessNet2
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false
@@ -13,7 +14,7 @@ open MeasureTheory ProbabilityTheory
 
 namespace TensorEngine.Rules.Trained.Witness
 
-open Exp Claims TensorEngine.Rules
+open Exp TensorEngine.Rules
 
 /-- The witness truncated to the operator-norm event (the trained quantities are zero anyway). -/
 noncomputable def Tn : Mlp2Net Om d0 n1 n2 n3 := mlp2Trunc (Mlp2Event Z1 Z2 Z3) net
@@ -54,8 +55,5 @@ theorem memLp_of_zero {n : ℕ} (N : ℝ) (X : Om N → Fin n → ℝ) (h : ∀ 
     MemLp (fun ω => X ω j) 2 := by
   have : (fun ω => X ω j) = fun _ => 0 := funext fun ω => by simp [h ω]
   rw [this]; exact MemLp.zero
-
-theorem upper_one_const (c : ℝ) (hc : 0 ≤ c) (q : ℝ → ℝ) (h : ∀ N, q N ≤ c) : Upper A r q Exp.one :=
-  ⟨c, fun N _ => by simpa [val_one] using h N⟩
 
 end TensorEngine.Rules.Trained.Witness

@@ -2,8 +2,8 @@
    the fourth-moment hypothesis for a trained change is additional information: arbitrary Adam histories do not imply
    it (the counterexample in `Finding` remains). -/
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
-import Mathlib.Algebra.BigOperators.Ring.Finset
-import TensorEngine.Proofs.TrainedAttention.GaussRes
+import Mathlib.Analysis.InnerProductSpace.Basic
+import TensorEngine.Proofs.TrainedAttention.Det
 
 open Finset MeasureTheory
 
@@ -43,22 +43,6 @@ theorem head_energy_concentration {Ω α : Type*} [MeasurableSpace Ω] [Fintype 
       simp only [Finset.sum_const, Finset.card_univ, nsmul_eq_mul]
       field_simp
 
-/-- For `H = k⁴`, the threshold `k³ * B` has exceptional measure at most `1 / k²`. -/
-theorem head_energy_concentration_power_law {Ω α : Type*} [MeasurableSpace Ω] [Fintype α] {μ : Measure Ω}
-    (f : α → Ω → ℝ) (B : ℝ) (k : ℕ) (hB : 0 < B) (hk : 0 < k)
-    (hcard : Fintype.card α = k ^ 4)
-    (hfI : ∀ a, Integrable (fun ω => (f a ω) ^ 2) μ)
-    (hf2 : ∀ a, ∫ ω, (f a ω) ^ 2 ∂μ ≤ B ^ 2) :
-    μ.real {ω | ∃ a, (k : ℝ) ^ 3 * B < f a ω} ≤ 1 / (k : ℝ) ^ 2 := by
-  have hkR : (0 : ℝ) < k := by exact_mod_cast hk
-  have h := head_energy_concentration f B ((k : ℝ) ^ 3) hB (pow_pos hkR 3) hfI hf2
-  rw [hcard, Nat.cast_pow] at h
-  calc
-    μ.real {ω | ∃ a, (k : ℝ) ^ 3 * B < f a ω} ≤ (k : ℝ) ^ 4 / ((k : ℝ) ^ 3) ^ 2 := h
-    _ = 1 / (k : ℝ) ^ 2 := by field_simp
-
-/-- The engine-linked form: `headSq` is exactly the per-head energy used by `HeadSup`.  Thus a fourth-moment bound
-    for any executed projection or channel change gives a simultaneous bound over its growing set of heads. -/
 theorem headSq_concentration {Ω : Type*} [MeasurableSpace Ω] {μ : Measure Ω} (H D : ℕ)
     (x : Ω → Fin (H * D) → ℝ) (B β : ℝ) (hB : 0 < B) (hβ : 0 < β)
     (hI : ∀ hd, Integrable (fun ω => (headSq (x ω) hd) ^ 2) μ)

@@ -4,8 +4,8 @@
    of the loss (`TrainGrad.lean`). Built on the generic adjoint lemmas of round 4 (`Programs.AttnNet.back_symm`,
    `contract_adj`, `attend_adj`) and the softmax derivative `softmaxRow_hasDerivAt_curve`. -/
 import Mathlib.Algebra.BigOperators.Ring.Finset
-import TensorEngine.Proofs.Blocks.Backward
 import TensorEngine.Proofs.AttentionLimit.Grad
+import TensorEngine.Proofs.Blocks.Backward
 
 open Finset
 

@@ -16,9 +16,6 @@ import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Independence.Basic
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
-import TensorEngine.Generated.Composition
-import TensorEngine.Proofs.Composition.Gaussian
-import TensorEngine.Proofs.Composition3.Claims
 import TensorEngine.Proofs.Composition3.GaussianAttn
 import TensorEngine.Proofs.Composition3.GaussianExact
 

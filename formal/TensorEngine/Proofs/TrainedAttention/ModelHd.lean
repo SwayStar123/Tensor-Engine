@@ -5,6 +5,8 @@
    which coincide) as its own evaluation (`attn_prefix_bounds`): the trained theorems use it to obtain uniform bounds on
    the q, k, v quantities before defining the attention ops' quantities. -/
 import TensorEngine.Proofs.RuleCheck.ConcreteAttn
+import TensorEngine.Proofs.TrainedAttention.ModelHdBasic
+import TensorEngine.Proofs.TrainedAttention.ModelHdRule
 import TensorEngine.Rules.AttnHeadDim
 
 set_option linter.unusedSimpArgs false
@@ -16,18 +18,6 @@ namespace TensorEngine.Rules
 open Exp Claims
 
 variable {A : Finset String} {r : String → ℝ}
-
-/-- What the evaluator computes for `AttnHd.ops`: `Attn.vals` with the scores at width^-1/2 at init. -/
-def AttnHd.vals : List ChangeVal :=
-  [(one, none, none, none),
-   (one, some one, none, none), (one, some one, none, none),
-   (one, some one, some one, none), (one, some one, some one, none), (one, some one, some one, none),
-   (Attn.width (-1/2), some one, some one, none),
-   (Attn.seq (-1), some (Attn.seq (-1)), some (Attn.seq (-1)), none),
-   (Attn.seq (-1/2), some one, some one, none), (Attn.seq (-1/2), some one, some one, none),
-   (Attn.seq (-1/2), some one, some one, none),
-   (one, some one, some one, none), (one, some one, some one, none),
-   (Attn.width (-1/2), some one, some one, none)]
 
 theorem AttnHd.evaluate_eq :
     evaluateStreams true AttnHd.ops (inputVals 1) MAX_STREAM_ITERATIONS [] 0 = some (AttnHd.vals, [], true, 1) := by
@@ -173,12 +163,6 @@ theorem attnHd_adam_bounds (hr : ∀ a, 0 ≤ r a) (q : Nat → ChangeQ)
     | n + 13, h => exact absurd h (by omega)
 
 /-! ### the shared prefix: embed, ln, W_q, W_k, W_v -/
-
-/-- The first five ops of `Attn.ops` (equal to those of `AttnHd.ops`). -/
-def AttnPre.ops : List GOp := Attn.ops.take 5
-
-/-- Its evaluation: the first six values of `Attn.vals` (and of `AttnHd.vals`). -/
-def AttnPre.vals : List ChangeVal := Attn.vals.take 6
 
 theorem AttnPre.evaluate_eq :
     evaluateStreams true AttnPre.ops (inputVals 1) MAX_STREAM_ITERATIONS [] 0 = some (AttnPre.vals, [], true, 1) := by

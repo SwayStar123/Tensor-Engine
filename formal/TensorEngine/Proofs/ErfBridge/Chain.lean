@@ -8,7 +8,7 @@
    (`cfFrom_rho`), and the algorithm starts at q = t, so with 0 ≤ ρ_N ≤ (N+1)/(2t) the algorithm's value V satisfies
      |t + ρ_0 − V| ≤ ((N+1)/2) Π_{i<N} c_i / D_N(1)²                           (`cf_error`),
    D_N(1) the sequence at t = p = 1 (`Eseq`). -/
-import TensorEngine.Proofs.ErfBridge.Loops
+import TensorEngine.Proofs.ErfBridge.Alg
 import TensorEngine.Proofs.ErfBridge.Moments
 
 namespace TensorEngine.ErfBridge

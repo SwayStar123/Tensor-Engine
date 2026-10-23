@@ -48,9 +48,8 @@ import numpy as np
 from .core import PROBABILITY, Claim, claim_exports
 
 AREA = "StepConstants"
-LEAN_IMPORTS = ("Mathlib.Probability.Distributions.Gaussian.Real", "Mathlib.MeasureTheory.Measure.MeasureSpaceDef",
-                "TensorEngine.OpsReal.Updates", "TensorEngine.OpsReal.Attention", "TensorEngine.Proofs.AdamPositions.Defs",
-                "TensorEngine.Proofs.AdamPositions.General", "TensorEngine.Proofs.AdamPositions.Structure")
+LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Probability.Distributions.Gaussian.Real", "TensorEngine.Ops.Attention",
+                                 "TensorEngine.Proofs.AdamPositions.General")
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 
 # Muon's executed quintic (`torch_optim.orthogonalise`), the coefficients of claims.NEWTON_SCHULZ_SPECTRAL (the Lean text

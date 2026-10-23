@@ -19,7 +19,9 @@
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
+import TensorEngine.Proofs.RuleCheck.ConcreteRule
 import TensorEngine.Proofs.RuleCheck.GrownBridge
+import TensorEngine.Proofs.RuleCheck.Link4
 import TensorEngine.Proofs.RuleCheck.WitnessNet
 
 set_option linter.unusedSimpArgs false
@@ -78,8 +80,6 @@ theorem head_forward_exponent :
   decide +kernel
 
 /-! ### The executed network -/
-
-theorem wn2_eq : wn2 = wn1 := rfl
 
 theorem X_ms (N : ℝ) (hN : 1 ≤ N) : EQ WΩ wn2 X N = 1 := by
   have hn : (0 : ℝ) < wn2 N := by exact_mod_cast wn1_pos N
@@ -166,9 +166,6 @@ noncomputable abbrev qb : ℝ → ℝ := EQ WΩ wn3 (fun N ω => Ops.linear ((fu
 noncomputable abbrev qg : ℝ → ℝ := EQ WΩ wn3 (linRV wn3 wn2 (fun _ => 1) Gm X)
 noncomputable abbrev qy : ℝ → ℝ := EQ WΩ wn3 (linRV wn3 wn2 (fun _ => 1) Wfull X)
 
-theorem msInt_head {n : ℝ → ℕ} (Y : ∀ N, WΩ N → Fin (n N) → ℝ) : MsInt WΩ n Y := msInt_finite Y
-
-/-- **Every hypothesis of `FwdHyp.grown` holds** for the executed pretrained head. -/
 theorem headFwdHyp : FwdHyp wA wr headOp headP headCtx [EQ WΩ wn2 X] qy := by
   have hb : FwdHypPrim wA wr headOp headP headCtx [EQ WΩ wn2 X] qb := by
     have := fwdHyp_linearInit_of_claim (A := wA) (r := wr) (op := headOp) (σ := Mlp2.width (-1)) (k := Exp.one)

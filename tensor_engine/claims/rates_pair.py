@@ -32,8 +32,7 @@ from __future__ import annotations
 from .core import Claim, claim_exports
 
 AREA = "RatesPair"
-LEAN_IMPORTS = ("TensorEngine.Proofs.RatesPair.Defs", "TensorEngine.Proofs.Rates.PairDefs",
-                "TensorEngine.Proofs.RatesPair.TrainDefs")
+LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.RatesPair.Defs", "TensorEngine.Proofs.RatesPair.TrainDefs")
 
 _SETTING = ("Setting: the MLP of `Limits.pre` / `Limits.law` (`mlp_gaussian_process_limit`, `mlp_init_rate`): K "
             "FIXED inputs x_1, ..., x_K in R^d0 (d0 arbitrary, fixed as n grows) pushed through the SAME weights, "

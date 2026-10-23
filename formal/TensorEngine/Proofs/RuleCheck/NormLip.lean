@@ -5,7 +5,7 @@
    delta takes (`delta`, kind norm: relative unless above the saturated bound). -/
 import Mathlib.Analysis.Real.Sqrt
 import Mathlib.Algebra.BigOperators.Ring.Finset
-import TensorEngine.Proofs.RuleCheck.LinkNode
+import TensorEngine.Proofs.Norm
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false

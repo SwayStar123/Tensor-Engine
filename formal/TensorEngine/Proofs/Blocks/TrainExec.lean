@@ -11,9 +11,7 @@
    `train_exec`: for every width m > 0, every weight value and every step t ≤ T + 1, the executed per-head queries,
    keys, values and the readout adjoint W_O,tᵀ r/√n at step t ARE `stateAt` evaluated at the block rows of head j and
    the block program's moments (`momSeq`), and the executed outputs f_t ARE the moments of `momSeq`. -/
-import Mathlib.Analysis.Real.Sqrt
 import Mathlib.Probability.Moments.Basic
-import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Blocks.TrainWit
 
 open MeasureTheory ProbabilityTheory Filter Topology
@@ -249,12 +247,6 @@ def sqW (Wd : DIdx (trainSpec S dh hdh) m → ℝ) (w : Fin (S + 4)) (hw : S ≤
     Fin (m * dh) → Fin (m * dh) → ℝ :=
   fun i i' => Wd ⟨w, i, Fin.cast (by rw [ts_dI_ge hdh hw]) i'⟩
 
-lemma sqW_congr (Wd : DIdx (trainSpec S dh hdh) m → ℝ) {w w' : Fin (S + 4)} (h : w = w') (hw : S ≤ w.val)
-    (hw' : S ≤ w'.val) : sqW hdh Wd w hw = sqW hdh Wd w' hw' := by
-  subst h
-  rfl
-
-/-- The embedding matrix E_p ((m dh) x m) of the dense weights. -/
 def sqE (Wd : DIdx (trainSpec S dh hdh) m → ℝ) (p : Fin S) : Fin (m * dh) → Fin m → ℝ :=
   fun i j' => Wd ⟨(⟨p, by omega⟩ : Fin (S + 4)), i,
     Fin.cast (by rw [ts_dI_lt hdh (w := (⟨p, by omega⟩ : Fin (S + 4))) p.isLt, mul_one]) j'⟩
@@ -316,9 +308,6 @@ variable (Wd : DIdx (trainSpec S dh hdh) m → ℝ)
 
 lemma ts_tr (t : ℕ) : (trainSpec S dh hdh).tr t = decide (t = 4 * S) := rfl
 
-lemma ts_mat (t : ℕ) : (trainSpec S dh hdh).mat t = hMat S t := rfl
-
-/-- Row p < S: the executed stream. -/
 lemma ts_row_x (p : Fin S) (j : Fin m) (c : Fin dh) :
     bvars (trainSpec S dh hdh) m Wd (4 * S + 1) j ⟨p, by omega⟩ c = exX hdh Wd p (finProdFinEquiv (j, c)) := by
   rw [bvars_col _ m Wd (by omega : (p : ℕ) < 4 * S + 1) j]

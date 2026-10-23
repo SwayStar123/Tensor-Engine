@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from .. import provenance, rules
 from ..assumptions import GradientScale
-from ..capture import join_scaled
+from ..capture import join_scaled, leading_indices
 from ..claims import CONCAT_FORWARD, RESHAPE_FORWARD
 from ..exponents import Mono, mono_max
 from ..graph import Dim, Graph, Tensor
@@ -37,7 +37,13 @@ class Concat(Primitive):
             if source_extent is not None:
                 attrs["source_extent"] = source_extent
             return graph._op(Concat.kind, tuple(xs), dims, name, **attrs)
-        return graph._op(Concat.kind, tuple(xs), dims, name)
+        axes = [axis for axis in range(len(dims))
+                if all(len(x.dims) == len(dims)
+                       and all(i == axis or x.dims[i] == dims[i] for i in range(len(dims)))
+                       and x.dims[axis] != dims[axis] for x in xs)]
+        if len(axes) != 1:
+            raise ValueError(f"concat {name}: cannot identify one feature axis from the symbolic dimensions")
+        return graph._op(Concat.kind, tuple(xs), dims, name, along="features", axis=dims[axes[0]])
 
     def invariance(self, op, out, copies):
         # along features a shift of one part, the same at every position, is one of the output; along positions not
@@ -47,6 +53,11 @@ class Concat(Primitive):
         # a part's share of the energy: its size times its squared scale (an envelope scale stays unordered)
         return join_scaled(laws, [t.size + scales[t.name] * 2 if isinstance(scales[t.name], Mono) else scales[t.name]
                                   for t in op.inputs])
+
+    def capture_inputs(self, op, laws, scales):
+        exponents = [t.size + scales[t.name] * 2 if isinstance(scales[t.name], Mono) else scales[t.name]
+                     for t in op.inputs]
+        return leading_indices(exponents)
 
     # ----- theory --------------------------------------------------------------------------------------------------
     def forward(self, op, xs, p, ctx):
@@ -78,6 +89,18 @@ class Concat(Primitive):
     def carried(self, op):
         return op.inputs
 
+    def validate_shape(self, op, ctx) -> None:
+        if op.attrs.get("along") == "positions":
+            return
+        axis = op.output.dims.index(op.attrs["axis"])
+        output_extent = ctx.size(op.output.dims[axis])
+        input_extent = sum(ctx.size(x.dims[axis]) for x in op.inputs)
+        if output_extent != input_extent:
+            raise ValueError(
+                f"concat {op.output.name}: output feature extent {output_extent} does not equal "
+                f"the sum of input extents {input_extent}"
+            )
+
     def own_through(self, op, ins, fwd, scales, ctx):
         return mono_max([v for v in ins if v is not None])
 
@@ -105,11 +128,7 @@ class Concat(Primitive):
             # an activation is (batch, positions, *dims), a pairwise tensor (batch, queries, keys, *dims): its keys
             return torch.cat(xs, dim=2 if _pairwise(op, xs[0]) else 1)
         lead = xs[0].dim() - len(op.inputs[0].dims)
-        candidates = [i for i, out_dim in enumerate(op.output.dims)
-                      if ctx.size(out_dim) == sum(ctx.size(inp.dims[i]) for inp in op.inputs)]
-        if len(candidates) != 1:
-            raise ValueError(f"concat {op.output.name} cannot identify its feature axis")
-        return torch.cat(xs, dim=lead + candidates[0])
+        return torch.cat(xs, dim=lead + op.output.dims.index(op.attrs["axis"]))
 
     def predict(self, op, xs, ctx):
         # key restrictions of pairwise parts join (`keymask.Visibility.join`), for the softmax over the whole
@@ -124,10 +143,9 @@ class Concat(Primitive):
     def first_step(self, op, xs, y, sc):
         if op is None or op.attrs.get("along") != "positions":
             return super().first_step(op, xs, y, sc)
-        from dataclasses import replace
         import numpy as np
-        from ..step_constants import StepRule
-        from ..use_kernels import Uses, mean_offdiagonal
+        from ..step_constants import StepRule, restrict_gradient
+        from ..use_kernels import Uses
         extents = [x.positions for x in xs]
         if any(n is None for n in extents):
             raise ValueError(f"{op.output.name}: position concat needs every input extent")
@@ -148,31 +166,10 @@ class Concat(Primitive):
             offset += n
         uses = Uses(within, across)
 
-        def sliced(g, start, n):
-            u = sc.uses_of(g)
-            block = u.within[start:start + n, start:start + n]
-            factor = float(np.diag(block).mean())
-            if factor <= 1e-12:
-                return replace(g, rms=0.0, uses=None, gram=None, loss_kernel=None, positions=n)
-            part = Uses(block / factor, u.across_matrix[start:start + n, start:start + n] / factor)
-            gram = None
-            if g.gram is not None:
-                gram_block = g.gram.within[start:start + n, start:start + n]
-                gram_factor = float(np.diag(gram_block).mean())
-                gram = Uses(gram_block / gram_factor,
-                            g.gram.across_matrix[start:start + n, start:start + n] / gram_factor)
-            loss_kernel = None
-            if g.loss_kernel is not None:
-                kernel_block = g.loss_kernel.within[start:start + n, start:start + n]
-                loss_kernel = Uses(kernel_block / factor,
-                                   g.loss_kernel.across_matrix[start:start + n, start:start + n] / factor)
-            return replace(g, rms=g.rms * factor ** 0.5, rho=mean_offdiagonal(part.within),
-                           rho_across=float(part.across_matrix.mean()), uses=part, gram=gram,
-                           loss_kernel=loss_kernel, positions=n)
-
         def backward(g):
             starts = np.cumsum([0, *extents[:-1]])
-            return tuple(sliced(g, int(start), n) for start, n in zip(starts, extents))
+            return tuple(restrict_gradient(sc, g, lambda m, s=int(start), n=n: m[s:s + n, s:s + n], n, op.output.name)
+                         for start, n in zip(starts, extents))
         rms = (sum(energy) / total) ** 0.5
         return StepRule(backward, uses=uses, positions=total, rms=rms)
 

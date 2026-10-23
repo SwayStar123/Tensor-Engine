@@ -5,7 +5,6 @@
 import Mathlib.Analysis.Real.Sqrt
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
-import TensorEngine.Proofs.ActLower.Gaussian
 import TensorEngine.Proofs.ActLower.Check
 import TensorEngine.Proofs.Gelu.Gaussian
 

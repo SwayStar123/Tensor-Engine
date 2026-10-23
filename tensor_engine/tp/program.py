@@ -18,8 +18,8 @@ function.
 
 Scope and approximations (each one says where a mismatch with finite width could come from):
 * width -> infinity at fixed batch, positions, depth and number of steps (TP's limit);
-* backward passes and updates use leading orders (the limit of the gradient and of the update), except a normaliser's
-  input gradient, its exact derivative at the full series (`Tape.smooth`'s ``radial``);
+* backward passes retain the represented series window; a normaliser uses its exact derivative at the full series
+  (`Tape.smooth`'s ``radial``);
 * moments are their LLN limits; their r^-1/2 fluctuations are dropped, except that a moment whose LLN limit is
   exactly zero and whose output has fixed dimension (the logits of a muP head, a LoRA's A x with the rank fixed) is
   kept as its fluctuation: a sampled Gaussian term of the series (`series.bilinear`), shared by every later use.
@@ -126,8 +126,16 @@ class Trace:
     masks: list = field(default_factory=list)      # masks[t][(tensor, layer)]: entries that are exactly -inf, if any
     saturated: int | None = None                   # the step whose forward pass met a bounded map's input growing with r
     resolution: Resolution | None = None           # the run's null tests of law-of-large-numbers sums (`nulltest`)
-    crossover: float | None = None                 # smallest reported impractical crossover; norm radial terms remain retained
+    crossover: float | None = None                 # smallest reported impractical optimizer or norm-eps crossover
     fill: float = 0.0                              # the largest `GaussianMatrix.fill` of the run
+
+    def movement_rms(self, key: tuple[str, int], start: int, end: int, width_ratio: float = 1.0) -> float:
+        """RMS of a tensor's change between two recorded forward passes."""
+        if not 0 <= start < end < len(self.values):
+            raise ValueError(f"movement needs 0 <= start < end < {len(self.values)}, got {start}, {end}")
+        if key not in self.values[start] or key not in self.values[end]:
+            raise KeyError(f"tensor {key!r} was not recorded at both movement endpoints")
+        return (self.values[end][key] - self.values[start][key]).value_rms(width_ratio)
 
 
 class GrownMatrix:
@@ -163,7 +171,8 @@ class GrownMatrix:
         if self.gauss is not None:
             for e, t in x.terms.items():
                 out.add_parts(e + self.scale.exp, [(z * self.scale.coef, par)
-                                                   for z, par in self.gauss.parts(t.coef, t.parity, transpose)])
+                                                   for z, par in self.gauss.parts(t.coef, t.parity, transpose)],
+                              t.origin)
         for u in self.updates:
             out = out + u.apply(x, transpose)
         return out.prune()
@@ -556,8 +565,10 @@ class LimitModel:
         return self.tape.record(node, [x], vjp)
 
     # ----- loss, backward, update ----------------------------------------------------------------
-    def backward(self, targets: torch.Tensor, weights: torch.Tensor | None = None) -> None:
-        """Seed every loss input and differentiate the tape once. A loss input is the cross-entropy over its classes
+    def backward(self, targets: torch.Tensor, weights: torch.Tensor | None = None,
+                 loss_grads: dict[str, torch.Tensor] | None = None) -> None:
+        """Seed every loss input and differentiate the tape once. Explicit ``loss_grads`` (fixed cotangents per loss
+        input, the same at every step) replace the cross-entropy seed; otherwise a loss input is the cross-entropy over its classes
         against ``targets`` (the first positions if it has fewer, e.g. after a pooling), or, for a pairwise (batch,
         queries, keys, *dims) tensor (an auxiliary objective such as a top-k selector's, `keymask.objective`), the
         cross-entropy over its visible keys against a uniformly random visible key per row, summed over positions and
@@ -565,6 +576,9 @@ class LimitModel:
         single one is the mean over positions (`torch_model.loss_fn`). ``weights`` (batch, positions), summing to 1: the loss is
         instead the weighted sum of the positions' cross-entropies, and ``targets`` may then be target distributions (batch,
         positions, classes): a batch of repeated examples given by their counts, at the cost of its distinct ones."""
+        expected_losses = {t.name for t in self.graph.loss_inputs}
+        if loss_grads is not None and set(loss_grads) != expected_losses:
+            raise ValueError(f"loss gradients name {set(loss_grads)}, expected {expected_losses}")
         seeds = []
         for t in self.graph.loss_inputs:
             node = self.values[(t.name, self._final_layer(t))]
@@ -574,7 +588,11 @@ class LimitModel:
             base = node.value.coef(0)
             base = node.zeros(self.dtype) if base is None else base
             par = node.value.terms[Fraction(0)].parity if Fraction(0) in node.value.terms else {}
-            if len(node.shape) == 3 + len(t.dims):
+            if loss_grads is not None:
+                grad = loss_grads[t.name].to(self.dtype)
+                if grad.shape != base.shape:
+                    raise ValueError(f"loss gradient for {t.name!r} has shape {tuple(grad.shape)}, expected {tuple(base.shape)}")
+            elif len(node.shape) == 3 + len(t.dims):
                 grad = self._objective_seed(node, base)
             elif weights is not None:
                 goal = targets[:, :node.shape[1]]
@@ -643,7 +661,8 @@ class LimitModel:
         return {k: (first[k] - second[k]).scale(2 ** -0.5) for k in first}
 
     # ----- training --------------------------------------------------------------------------------
-    def train(self, tokens: torch.Tensor, targets: torch.Tensor, steps: int, inputs: dict | None = None) -> Trace:
+    def train(self, tokens: torch.Tensor, targets: torch.Tensor, steps: int, inputs: dict | None = None,
+              loss_grads: dict[str, torch.Tensor] | None = None) -> Trace:
         trace = Trace()
         take_unreached()
         self.fluctuations = trace.fluctuations
@@ -659,7 +678,7 @@ class LimitModel:
             trace.masks.append({k: v.mask for k, v in values.items() if v.mask is not None})
             if t == steps:
                 break
-            self.backward(targets)
+            self.backward(targets, loss_grads=loss_grads)
             trace.grads.append({k: v.cotangent() for k, v in values.items() if v.cotangent() is not None})
             trace.updates.append(self.step(t + 1))
             for v in values.values():

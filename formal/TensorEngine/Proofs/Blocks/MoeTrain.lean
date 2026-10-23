@@ -13,13 +13,10 @@
    The base program (`mtSpec`) is single use (W_down transposed on the readout), so the step-1 statistics are piecewise
    statistics with moment-dependent kinks (the step-1 selection), and `block_master_stat_pw` gives their limit once the
    step-1 logits are shown to have no ties in the limit (`r1_noTie`). -/
-import Mathlib.Analysis.Real.Sqrt
-import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
-import Mathlib.Algebra.BigOperators.Ring.Finset
+import TensorEngine.Proofs.Blocks.MoeWit
 import TensorEngine.Proofs.Blocks.StatPw
 import TensorEngine.Proofs.Blocks.TopKExpr
-import TensorEngine.Proofs.Blocks.MoeWit
 import TensorEngine.Proofs.Blocks.TrainExec
 
 open MeasureTheory ProbabilityTheory Filter Topology
@@ -113,8 +110,6 @@ def jm (v : Fin (2 + 4 * D) → ℝ) (i : Fin 2) : ℝ := v (Fin.castAdd _ i)
 /-- Row t, channel c of the joint vector (0 outside). -/
 def jr (v : Fin (2 + 4 * D) → ℝ) (t c : ℕ) : ℝ :=
   rdc (fun (t' : Fin 4) (c' : Fin D) => v (Fin.natAdd 2 (finProdFinEquiv (t', c')))) t c
-
-lemma plx_jm (i : Fin 2) : PLx (fun v : Fin (2 + 4 * D) → ℝ => jm v i) := PLx.coord _
 
 lemma plx_jr (t c : ℕ) : PLx (fun v : Fin (2 + 4 * D) → ℝ => jr v t c) := by
   unfold jr rdc

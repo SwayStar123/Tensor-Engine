@@ -9,27 +9,6 @@
    iid family), `Block` (the resampling law, the master theorem and the moments). -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Generated.Blocks
-import TensorEngine.Proofs.Common
-import TensorEngine.Proofs.Blocks.Witness
-import TensorEngine.Proofs.Blocks.Moe
-import TensorEngine.Proofs.Blocks.AttnWitness
-import TensorEngine.Proofs.Blocks.FixedKV
-import TensorEngine.Proofs.Blocks.Backward
-import TensorEngine.Proofs.Blocks.TrainWit
-import TensorEngine.Proofs.Blocks.MoeGroup
-import TensorEngine.Proofs.Blocks.ClassExp
-import TensorEngine.Proofs.Blocks.GqaWit
-import TensorEngine.Proofs.Blocks.MqaG
-import TensorEngine.Proofs.Blocks.RandStream
-import TensorEngine.Proofs.Blocks.TrainExec
-import TensorEngine.Proofs.Blocks.TrainWit2
-import TensorEngine.Proofs.Blocks.TrainAllExec
-import TensorEngine.Proofs.Blocks.TrainGrad
-import TensorEngine.Proofs.Blocks.RandOut
-import TensorEngine.Proofs.Blocks.GqaG
-import TensorEngine.Proofs.Blocks.MoeShared
-import TensorEngine.Proofs.Blocks.MoeWit
-import TensorEngine.Proofs.Blocks.StatPw
 import TensorEngine.Proofs.Blocks.MoeTrainAE
 
 open MeasureTheory ProbabilityTheory

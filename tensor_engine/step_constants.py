@@ -105,6 +105,9 @@ class Stat:
     positions: int | None = None
     # The loss-weighted Jacobian kernel on this tensor's position axis.
     loss_kernel: Uses | None = field(default=None, compare=False, repr=False)
+    # A score gradient's: what its independent query rows send to the source (key) axis, the covariance of the column sums
+    # (`softmax.softmax_source_uses`); the query-axis ``uses``, ``gram`` and ``loss_kernel`` are not the source axis's
+    source_uses: Uses | None = field(default=None, compare=False, repr=False)
 
     @property
     def abs(self) -> float:
@@ -135,6 +138,29 @@ def mixed_gaussian(g: Stat, ms: float, fan_in: float | None = None) -> Stat:
     input size, which it adds to the Jacobian's anisotropy (`inv_width`, the recursion of claim `readout_coherence`)."""
     out = replace(g, rms=math.sqrt(max(ms, 0.0)), abs_mean=None, kurt=3.0, mixed=True)
     return out if fan_in is None else replace(out, inv_width=wishart_inv_width(g.inv_width, fan_in))
+
+
+def restrict_gradient(sc: "StepContext", g: Stat, f: Callable[[np.ndarray], np.ndarray], positions: int, label: str) -> Stat:
+    """``g`` after a linear map ``f`` of its position axis onto ``positions`` positions (a slice or a scatter of the
+    covariances), renormalised to unit mean variance; the Jacobian Gram on its own, the loss kernel by the signals' factor.
+    A gradient the map leaves no energy stays zero."""
+    u = sc.uses_of(g)
+    within, across = f(u.within), f(u.across_matrix)
+    scale = float(np.diag(within).mean())
+    if g.rms == 0 or scale <= 1e-12:
+        return replace(g, rms=0.0, uses=None, gram=None, loss_kernel=None, positions=positions)
+
+    def restricted(m: Uses, factor: float) -> Uses:
+        return Uses(f(m.within) / factor, f(m.across_matrix) / factor)
+    gram = None
+    if g.gram is not None:
+        gram_scale = float(np.diag(f(g.gram.within)).mean())
+        if gram_scale <= 0:
+            raise ValueError(f"{label}: restricted Jacobian Gram has non-positive mean diagonal")
+        gram = restricted(g.gram, gram_scale)
+    part = Uses(within / scale, across / scale)
+    return replace(g, rms=g.rms * math.sqrt(scale), rho=part.mean, rho_across=part.across_mean, uses=part, gram=gram,
+                   loss_kernel=None if g.loss_kernel is None else restricted(g.loss_kernel, scale), positions=positions)
 
 
 def wishart_inv_width(w: float, fan_in: float) -> float:

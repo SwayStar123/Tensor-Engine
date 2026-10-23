@@ -3,6 +3,7 @@
    theorem `netsorGenM_master_frozen`). Port of `Degenerate/FrozenMlp.lean` (T-step, one input). -/
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.BatchLimit.PL
+import TensorEngine.Proofs.Programs.Degenerate.FrozenMlp
 
 noncomputable section
 

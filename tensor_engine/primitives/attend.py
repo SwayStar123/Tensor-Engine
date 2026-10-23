@@ -12,7 +12,7 @@ from ..capture import averaged
 from ..claims import ATTEND_BACKWARD_PROBS, ATTEND_BACKWARD_VALUES, ATTEND_MEAN_PLUS_NOISE
 from ..exponents import Mono, mono_max
 from ..graph import Graph, Tensor
-from .base import Primitive, count_attrs, finite_keys, visible_keys
+from .base import Primitive, UnsupportedFirstStepError, count_attrs, finite_keys, require_square_first_step, visible_keys
 
 
 class Attend(Primitive):
@@ -43,6 +43,9 @@ class Attend(Primitive):
 
     def capture_law(self, op, laws, scales):
         return averaged(laws[1])             # an average of the values over the keys
+
+    def capture_inputs(self, op, laws, scales):
+        return (1,)
 
     # ----- theory --------------------------------------------------------------------------------------------------
     def forward(self, op, xs, p, ctx):
@@ -106,51 +109,39 @@ class Attend(Primitive):
     def first_step(self, op, xs, y, sc):
         from dataclasses import replace
 
-        from .softmax import softmax_forward_energy
         from ..step_constants import StepRule, mixed_gaussian
         from ..use_kernels import Uses, equicorrelated
         score_rms, mask = sc.ctx.notes[op.inputs[0]]
         t = sc.seq_len
-        keys = finite_keys(op, sc.ctx, t)
-        if keys != t:
-            raise NotImplementedError(
-                f"first-step attention {op.output.name}: unequal query/source extents "
-                f"({t} queries, {keys} keys) are not calibrated")
+        require_square_first_step(op, finite_keys(op, sc.ctx, t), t)
         if not isinstance(mask, str):
-            raise NotImplementedError(
-                f"first-step attention {op.output.name}: visibility pattern {type(mask).__name__} is not calibrated")
-        energy = softmax_forward_energy(t, score_rms, mask, keys)
+            raise UnsupportedFirstStepError(op.kind, op, "restricted visibility needs the joint per-key attention-mass "
+                                                         "moments of its source-axis covariance")
         value = xs[1].rho if xs[1].rho_across is None else xs[1].rho_across
-        across = attend_across(t, score_rms, value, mask, keys)
+        across = attend_across(t, score_rms, value, mask)
         probs, v = op.inputs
         d = sc.ctx.numel(v.dims[len(probs.dims):])                   # the value dims dp sums over
         ms_v = xs[1].rms ** 2
-        graded = isinstance(mask, str) or hasattr(mask, "mask")
-        overlap = attend_overlap(t, score_rms, mask, keys) if graded and t > 1 else 0.0
-        out = Uses(attend_output_correlation(t, score_rms, sc.uses_of(xs[1], keys).within, mask, keys),
-                   across) if graded else None
+        overlap = attend_overlap(t, score_rms, mask) if t > 1 else 0.0
+        out = Uses(attend_output_correlation(t, score_rms, sc.uses_of(xs[1]).within, mask), across)
 
         def backward(g):
-            # dv covariance is P^T G P on the source-key axis; dprobs preserves query rows.
+            # dv_s = Sum_t p_ts g_t: its covariance is P^T G P on the source axis, and so is that of the Jacobian Gram and
+            # of the loss kernel; dprobs keeps the query rows (independent: the key side's covariance is `softmax`'s)
             dprobs = replace(
-                mixed_gaussian(g, d * g.rms ** 2 * ms_v, keys * sc.ctx.numel(probs.dims)),
+                mixed_gaussian(g, d * g.rms ** 2 * ms_v, t * sc.ctx.numel(probs.dims)),
                 uses=Uses(equicorrelated(t, 0.0), 0.0), rho=0.0, rho_across=0.0,
                 share=g.share * overlap, rows_sum_zero=False)
-            if not graded:
-                raise NotImplementedError(f"first-step attention {op.output.name}: visibility has no covariance law")
-            gu = sc.uses_of(g, t)
-            cov = attend_value_covariance(t, score_rms, gu.within, mask, keys)
-            mean_diag = float(np.diag(cov).mean())
-            within = cov / max(mean_diag, 1e-12)
-            across_v = attend_between_sequence_covariance(t, gu.across_matrix, mask, keys) / max(mean_diag, 1e-12)
-            gram = None if g.gram is None else _transport_uses(g.gram, t, score_rms, mask, keys)
-            loss_kernel = (None if g.loss_kernel is None else
-                           _transport_uses(g.loss_kernel, t, score_rms, mask, keys, mean_diag))
-            return (dprobs, replace(mixed_gaussian(g, mean_diag * g.rms ** 2), rho=float(
-                (within.sum() - np.trace(within)) / (keys * (keys - 1)) if keys > 1 else 0.0),
-                rho_across=float(across_v.mean()),
-                uses=Uses(within, across_v), gram=gram, rows_sum_zero=False, positions=keys,
-                loss_kernel=loss_kernel))
+            gu = sc.uses_of(g)
+            raw = attend_value_covariance(t, score_rms, gu.within, mask)
+            scale = float(np.diag(raw).mean())
+            values = Uses(raw / max(scale, 1e-12),
+                          attend_between_sequence_covariance(t, gu.across_matrix, mask) / max(scale, 1e-12))
+            return (dprobs, replace(
+                mixed_gaussian(g, scale * g.rms ** 2), rho=values.mean, rho_across=values.across_mean, uses=values,
+                gram=None if g.gram is None else _transport_uses(g.gram, t, score_rms, mask),
+                loss_kernel=None if g.loss_kernel is None else _transport_uses(g.loss_kernel, t, score_rms, mask, scale),
+                rows_sum_zero=False))
         return StepRule(backward, rho_across=across, uses=out, positions=t)
 
     def limit(self, op, model, xs, layer, name):
@@ -183,59 +174,54 @@ def attend_moments(seq_len: int, score_rms: float, mask="causal",
             1.0 / np.minimum(np.maximum(t[:, None], t[None, :]) + 1, key_count))
 
 
-def _rows(seq_len: int, score_rms: float, mask, key_count: int | None = None):
-    key_count = seq_len if key_count is None else key_count
-    energy, _ = attend_moments(seq_len, round(score_rms, 3), mask, key_count)
-    visibility = None if isinstance(mask, str) else mask.mask(seq_len, key_count)
-    rows = []
-    for t in range(seq_len):
-        allowed = (visibility[t] if visibility is not None else
-                   np.arange(key_count) <= t if mask == "causal" else np.ones(key_count, dtype=bool))
-        keys = int(allowed.sum())
-        rows.append((allowed, energy[t] / keys,
-                     (1.0 - energy[t]) / (keys * (keys - 1)) if keys > 1 else 0.0, keys))
-    return rows
+def _rows(seq_len: int, score_rms: float, mask: str):
+    """(visible keys, E p^2 and E p p' of a visible pair) of each query row, and the matrix of visible keys."""
+    energy, _ = attend_moments(seq_len, round(score_rms, 3), mask)
+    allowed = np.tri(seq_len, dtype=bool) if mask == "causal" else np.ones((seq_len, seq_len), dtype=bool)
+    keys = allowed.sum(axis=1)
+    e11 = np.divide(1.0 - energy, keys * (keys - 1), out=np.zeros(seq_len), where=keys > 1)
+    return allowed.astype(float), energy / keys, e11, keys
 
 
-def attend_output_correlation(seq_len, score_rms, value_corr, mask="causal", key_count=None):
-    rows = _rows(seq_len, score_rms, mask, key_count)
-    pbar = np.array([allowed / keys for allowed, _, _, keys in rows], dtype=float)
+def attend_output_correlation(seq_len, score_rms, value_corr, mask="causal"):
+    allowed, e2, e11, keys = _rows(seq_len, score_rms, mask)
+    pbar = allowed / keys[:, None]
     cov = pbar @ value_corr @ pbar.T
-    for t, (allowed, e2, e11, _) in enumerate(rows):
-        c = value_corr[np.ix_(allowed, allowed)]
-        cov[t, t] = e2 * np.trace(c) + e11 * (c.sum() - np.trace(c))
+    for t in range(seq_len):
+        c = value_corr[np.ix_(allowed[t] > 0, allowed[t] > 0)]
+        cov[t, t] = e2[t] * np.trace(c) + e11[t] * (c.sum() - np.trace(c))
     d = np.sqrt(np.diag(cov))
     return cov / d[:, None] / d[None, :]
 
 
-def attend_value_covariance(seq_len, score_rms, query_corr, mask="causal", key_count=None):
-    rows = _rows(seq_len, score_rms, mask, key_count)
-    pbar = np.array([allowed / keys for allowed, _, _, keys in rows], dtype=float)
-    cov = pbar.T @ (query_corr - np.diag(np.diag(query_corr))) @ pbar
-    for t, (allowed, e2, e11, _) in enumerate(rows):
-        block = np.outer(allowed, allowed).astype(float)
-        cov += (e2 - e11) * np.diag(allowed.astype(float)) * query_corr[t, t] + e11 * block * query_corr[t, t]
-    return cov
+def attend_value_covariance(seq_len, score_rms, query_corr, mask="causal"):
+    """Covariance on the source keys of Sum_t p_ts g_t for query signals g with correlation ``query_corr``: the rows' mean
+    weights carry the cross-row terms, a row's own second moments (E p^2, E p p') its variance."""
+    allowed, e2, e11, keys = _rows(seq_len, score_rms, mask)
+    pbar = allowed / keys[:, None]
+    variance = np.diag(query_corr)
+    return (pbar.T @ (query_corr - np.diag(variance)) @ pbar + np.diag(((e2 - e11) * variance) @ allowed)
+            + allowed.T @ (allowed * (e11 * variance)[:, None]))
 
 
-def attend_between_sequence_covariance(seq_len, query_corr, mask="causal", key_count=None):
+def attend_between_sequence_covariance(seq_len, query_corr, mask="causal"):
     """Covariance on source positions for two sequences, whose independently drawn weights have their row means."""
-    rows = _rows(seq_len, score_rms=0.0, mask=mask, key_count=key_count)
-    pbar = np.array([allowed / keys for allowed, _, _, keys in rows], dtype=float)
+    allowed, _, _, keys = _rows(seq_len, 0.0, mask)
+    pbar = allowed / keys[:, None]
     return pbar.T @ np.asarray(query_corr) @ pbar
 
 
-def _transport_uses(uses, seq_len, score_rms, mask, key_count, scale=None):
+def _transport_uses(uses, seq_len, score_rms, mask, scale=None):
     """Push a query-axis covariance through the attention Jacobian and normalize its mean source variance."""
     from ..use_kernels import Uses
-    within = attend_value_covariance(seq_len, score_rms, uses.within, mask, key_count)
+    within = attend_value_covariance(seq_len, score_rms, uses.within, mask)
     scale = max(float(np.diag(within).mean()) if scale is None else scale, 1e-12)
-    across = attend_between_sequence_covariance(seq_len, uses.across_matrix, mask, key_count)
+    across = attend_between_sequence_covariance(seq_len, uses.across_matrix, mask)
     return Uses(within / scale, across / scale)
 
 
-def attend_overlap(seq_len, score_rms, mask="causal", key_count=None):
-    energy, overlap = attend_moments(seq_len, round(score_rms, 3), mask, key_count)
+def attend_overlap(seq_len, score_rms, mask="causal"):
+    energy, overlap = attend_moments(seq_len, round(score_rms, 3), mask)
     cos = overlap / np.sqrt(energy[:, None] * energy[None, :])
     return float((cos.sum() - np.trace(cos)) / (seq_len * (seq_len - 1))) if seq_len > 1 else 0.0
 
@@ -248,7 +234,7 @@ def attend_out(seq_len, score_rms, value_rms, value_rho, mask="causal", key_coun
     return value_rms * math.sqrt(float(power.mean())), rho
 
 
-def attend_across(seq_len, score_rms, value_rho, mask="causal", key_count=None):
-    energy, _ = attend_moments(seq_len, round(score_rms, 3), mask, key_count)
+def attend_across(seq_len, score_rms, value_rho, mask="causal"):
+    energy, _ = attend_moments(seq_len, round(score_rms, 3), mask)
     power = (1 - value_rho) * energy + value_rho
     return float((value_rho / np.sqrt(power[:, None] * power[None, :])).mean())

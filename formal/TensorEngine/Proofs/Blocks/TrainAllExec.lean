@@ -8,9 +8,7 @@
    maps (∂L/∂y_p = (f_p − y*_p) r/n, ∂L/∂r = Σ_p (f_p − y*_p) y_p/n, ∂L/∂o_p = `Ops.linearT` (1/√n) W_O ∂L/∂y_p, the per-head
    backward ops, ∂L/∂x_p = Σ_Z `Ops.linearT` (1/√n) Z ∂L/∂z_p), weight gradients (∂L/∂x_p) bᵀ/√n, (∂L/∂r) bᵀ/√n,
    Σ_p (∂L/∂z_p) x_pᵀ/√n, Σ_p (∂L/∂y_p) o_pᵀ/√n, SGD with learning rate η n on every parameter. -/
-import Mathlib.Analysis.Real.Sqrt
 import Mathlib.Probability.Moments.Basic
-import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Blocks.TrainAll
 
 open MeasureTheory ProbabilityTheory Filter Topology
@@ -168,7 +166,6 @@ def aL (S dh m : ℕ) (τ : ℝ) (ys : Fin S → ℝ) (W : TWA S (m * dh)) (p : 
 section Alg
 
 variable {S dh m : ℕ} {τ η : ℝ} {ys : Fin S → ℝ} (W : TWA S (m * dh))
-
 
 lemma aBA_eq (p : Fin S) (i : Fin (m * dh)) :
     aBA S dh m τ ys W p i = aL S dh m τ ys W p / ((m * dh : ℕ) : ℝ) * aU S dh m W i := by
@@ -635,8 +632,6 @@ lemma rdc_bv {t r : ℕ} (hr : r < t) (ht : t ≤ aK S) (j' : Fin m) (c : Fin dh
 section MatTr
 
 variable {S : ℕ}
-
-lemma aMat_eq {t w : ℕ} (hw : w < S + 5) (h : aMat S t = ⟨w, hw⟩) : aMat S t = ⟨w, hw⟩ := h
 
 lemma aTr_false {t : ℕ} (h1 : t ≠ 4 * S + 1) (h2 : t < 5 * S + 2 ∨ 6 * S + 2 + aNZ S ≤ t) : aTr S t = false := by
   unfold aTr

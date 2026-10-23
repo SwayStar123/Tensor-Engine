@@ -2,7 +2,7 @@
    the G-vars of the transposed uses of one step (resp. of the forward use of one column) shifts h1 of the next step
    (resp. h2 of that column). -/
 import Mathlib.Algebra.BigOperators.Ring.Finset
-import TensorEngine.Proofs.MuonBatch.Limit
+import TensorEngine.Proofs.MuonBatch.Cols
 
 set_option linter.deprecated false
 

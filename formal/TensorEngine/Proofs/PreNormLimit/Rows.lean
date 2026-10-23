@@ -13,7 +13,7 @@
    Q = ⟨δ_(l+1)^r, δ_(l+1)^t⟩_n) and τ(l,t) = ⟨w_l^t, x_l^t⟩_n: the executed norm backward `Ops.rmsnormGainVjp`,
    v_t = v_0 − η_v Σ_(r<t) ℓ'(f_r) x_L^r. -/
 import Mathlib.Algebra.BigOperators.Ring.Finset
-import TensorEngine.Proofs.PreNormLimit.Order
+import TensorEngine.Proofs.PreNormLimit.Layout
 
 noncomputable section
 

@@ -16,6 +16,7 @@ import Mathlib.Tactic.FunProp
 import Mathlib.Tactic.Push
 import Mathlib.Tactic.Measurability
 import TensorEngine.Proofs.Composition3.AttnStream
+import TensorEngine.Proofs.Composition3.Layer
 
 open MeasureTheory ProbabilityTheory
 

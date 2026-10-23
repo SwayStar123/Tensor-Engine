@@ -4,9 +4,10 @@
    Muon's" (the truncated step is the same direction of the zero sequence off E, which is zero), so the hypotheses on
    the truncated network follow from those on M. -/
 import Mathlib.Probability.Moments.Basic
-import Mathlib.Algebra.BigOperators.Ring.Finset
-import TensorEngine.Proofs.TrainedRules.MuonThm
-import TensorEngine.OpsReal.Updates
+import TensorEngine.Proofs.TrainedRules.AdamMlp
+import TensorEngine.Proofs.TrainedRules.Gauss
+import TensorEngine.Proofs.TrainedRules.MuonMlpBasic
+import TensorEngine.Proofs.TrainedRules.Trunc
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false
@@ -16,7 +17,7 @@ open MeasureTheory ProbabilityTheory
 
 namespace TensorEngine.Rules.Trained
 
-open Exp Claims TensorEngine.Rules
+open Exp TensorEngine.Rules
 
 variable {A : Finset String} {r : String → ℝ}
 
@@ -51,11 +52,6 @@ theorem mom1_zero (b : ℝ) (t : ℕ) : Actions.mom1 b (fun _ => 0) t = 0 := by
   | zero => rfl
   | succ t ih => simp [Actions.mom1, ih]
 
-theorem mom2_zero (b : ℝ) (t : ℕ) : Actions.mom2 b (fun _ => 0) t = 0 := by
-  induction t with
-  | zero => rfl
-  | succ t ih => simp [Actions.mom2, ih]
-
 theorem adamDir_zero (b1 b2 ε : ℝ) (t : ℕ) : Actions.adamDir b1 b2 ε (fun _ => 0) t = 0 := by
   simp [Actions.adamDir, mom1_zero]
 
@@ -80,14 +76,6 @@ theorem orthogonalise_zero {m n : ℕ} (ks : ℕ) (eps : ℝ) :
 section Trunc
 
 variable {m nn : ℝ → ℕ}
-
-open Classical in
-theorem trLayer_ΔW_apply (E : ∀ N, Set (Ω N)) (L : LinLayer Ω m nn) (N : ℝ) (ω : Ω N) :
-    (trLayer E L).ΔW N ω = fun i j => if ω ∈ E N then L.ΔW N ω i j else 0 := rfl
-
-open Classical in
-theorem trLayer_G_apply (E : ∀ N, Set (Ω N)) (L : LinLayer Ω m nn) (N : ℝ) (ω : Ω N) :
-    (trLayer E L).G N ω = fun i j => if ω ∈ E N then L.G N ω i j else 0 := rfl
 
 open Classical in
 theorem aesm_trunc (E : ∀ N, Set (Ω N)) (N : ℝ) (hE : MeasurableSet (E N)) {F : Ω N → ℝ}

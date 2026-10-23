@@ -12,11 +12,8 @@
    `linprog_limit`: if every coefficient is pseudo-Lipschitz in the moments (`PlT`), the program is mean-square
    stable and `netsorGenM_master_frozen` applies: every degree-1 average and every moment converges in probability
    (no rank, pivot or nondegeneracy hypothesis). -/
-import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
-import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Programs.Degenerate.Frozen
-import TensorEngine.Proofs.Programs.General.X.MlpNet
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology
 
@@ -49,19 +46,6 @@ lemma Numbering.lab_idx (N : Numbering Tag) (a : Tag) : N.lab (N.idx a) = some a
   have h : ∃ b, N.idx b = N.idx a := ⟨a, rfl⟩
   rw [dif_pos h]
   exact congrArg some (N.inj h.choose_spec)
-
-lemma Numbering.lab_eq_some (N : Numbering Tag) {k : ℕ} {a : Tag} (h : N.lab k = some a) : N.idx a = k := by
-  classical
-  unfold Numbering.lab at h
-  by_cases hk : ∃ b, N.idx b = k
-  · rw [dif_pos hk] at h
-    have := Option.some_injective _ h
-    rw [← this]
-    exact hk.choose_spec
-  · rw [dif_neg hk] at h
-    exact absurd h (by simp)
-
-/-! ### Linear forms -/
 
 variable (N : Numbering Tag)
 

@@ -151,9 +151,9 @@ class Primitive:
         """Assumptions used by parameters in the repeated block containing this op."""
         return ()
 
-    def contraction_gap(self, op: Op) -> bool:
-        """Whether this op's rule bounds its output below one by a positive constant."""
-        return False
+    def contraction_certificate(self, op: Op):
+        """A certificate bounding this op's output in a named execution dtype."""
+        return None
 
     def capture_write_scale(self, op: Op, scales: dict[str, Mono]) -> Mono:
         """Scale of this stream op's contribution to its stream fixed point."""
@@ -162,6 +162,18 @@ class Primitive:
     def capture_write_law(self, op: Op, laws: list, scales: dict) -> Law:
         """Law of the quantity this stream op writes, before it is combined with the carried stream."""
         return self.capture_law(op, laws, scales)
+
+    def capture_inputs(self, op: Op, laws: list, scales: dict) -> tuple[int, ...]:
+        """Operands whose established laws are used to establish this op's capture law."""
+        return tuple(range(len(laws)))
+
+    def capture_write_inputs(self, op: Op, laws: list, scales: dict) -> tuple[int, ...]:
+        """Operands whose established laws are used to establish this stream write's law."""
+        return self.capture_inputs(op, laws, scales)
+
+    def capture_stated(self, op: Op, laws: list, scales: dict) -> tuple[Stated, ...]:
+        """Premises used by this op's capture-law result, apart from those carried by its inputs."""
+        return ()
 
     def value_preserving_inputs(self, op: Op) -> tuple[int, ...]:
         """Inputs whose values this op returns unchanged, for following structural facts upstream."""
@@ -494,6 +506,15 @@ def count_attrs(key_count) -> dict:
 def finite_keys(op, ctx, seq_len: int) -> int:
     """The number of key positions an attention op mixes over: its finite count at the context's input extents."""
     return evaluate_position_count(op.attrs.get("position_count"), seq_len, ctx.position_extents)
+
+
+def require_square_first_step(op, keys: int, seq_len: int) -> None:
+    """Reject attention whose source axis has a different extent than its queries: the per-key query mass, the cross-position
+    between-sequence covariance and the source-axis Jacobian transport that its first-step constants need are not derived
+    (the attempted constants failed the executed calibration, docs/findings_log.md)."""
+    if keys != seq_len:
+        raise UnsupportedFirstStepError(
+            op.kind, op, f"unequal query/source extents ({seq_len} queries, {keys} keys) have no derived first-step constants")
 
 
 def evaluate_position_count(expr, seq_len: int, extents=None) -> int:

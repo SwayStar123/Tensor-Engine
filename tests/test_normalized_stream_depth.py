@@ -1,6 +1,7 @@
 import math
 from types import SimpleNamespace
 
+import numpy as np
 import pytest
 import torch
 
@@ -94,3 +95,111 @@ def test_output_identifies_base_learning_rate(capsys):
     summaries = [line for line in lines if line.startswith("SUMMARY ")]
     assert rules and summaries
     assert all("base_lr=0.0123" in line for line in rules + summaries)
+
+
+def test_movement_fits_distinguishes_finite_correction_from_power_law():
+    depths = [16, 32, 64, 128, 256]
+    finite = [0.8 + 0.4 / math.sqrt(depth) for depth in depths]
+    power = [1.2 * depth ** -0.08 for depth in depths]
+    finite_fit = experiment.movement_fits(depths, finite)
+    power_fit = experiment.movement_fits(depths, power)
+    assert finite_fit["finite_holdout_error"] < finite_fit["power_holdout_error"] * 0.01
+    assert finite_fit["finite_limit"] == pytest.approx(0.8)
+    assert power_fit["power_holdout_error"] < power_fit["finite_holdout_error"] * 0.01
+    assert power_fit["power_exponent"] == pytest.approx(-0.08)
+
+
+def test_bootstrap_fits_resamples_seed_trajectories():
+    depths = [16, 32, 64, 128, 256]
+    rows = []
+    for depth in depths:
+        center = 0.8 + 0.4 / math.sqrt(depth)
+        samples = [center - 0.002, center, center + 0.002]
+        rows.append({"depth": depth, "samples": {"movement_1": samples}})
+    result = experiment.bootstrap_fits(rows, resamples=100, seed=4)
+    assert result["finite_win_fraction"] == 1.0
+    assert result["power_win_fraction"] == 0.0
+
+
+def test_drift_measurement_prints_fits_after_the_summaries(capsys):
+    results = [{"width": 64, "arm": "alpha_half", "base_lr": 0.05, "movement_ratio": 0.8,
+                "rows": [{"depth": 16, "means": {"movement_1": 0.2}, "sds": {"movement_1": 0.01}},
+                         {"depth": 64, "means": {"movement_1": 0.16}, "sds": {"movement_1": 0.02}}],
+                "fits": {"finite_limit": 0.125, "finite_holdout_error": 0.003}}]
+    experiment.print_measurement(results)
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[-2] == "SUMMARY arm=alpha_half n=64 base_lr=0.05 movement_ratio_64_16=0.8"
+    assert lines[-1] == "FIT arm=alpha_half n=64 base_lr=0.05 finite_limit=0.125 finite_holdout_error=0.003"
+
+
+def _record(width, depths, means, spread=0.001, base_lr=0.05, seed=0):
+    """Measurement record whose per-depth seed samples average to `means` with independent zero-mean noise."""
+    rng = np.random.default_rng(seed)
+    rows = []
+    for depth, mean in zip(depths, means, strict=True):
+        samples = (mean + spread * rng.permutation([-2.0, -1.0, 0.0, 1.0, 2.0])).tolist()
+        rows.append({"depth": depth, "means": {"movement_1": float(np.mean(samples))},
+                     "samples": {"movement_1": samples}})
+    return {"width": width, "base_lr": base_lr, "rows": rows}
+
+
+DEPTHS = [16, 32, 64, 128, 256]
+
+
+def test_analyse_drift_declares_a_finite_correction_across_two_widths():
+    means = [0.8 + 0.4 / math.sqrt(depth) for depth in DEPTHS]
+    verdicts = experiment.analyse_drift([_record(64, DEPTHS, means, seed=1), _record(512, DEPTHS, means, seed=2)],
+                                        resamples=100, seed=3)
+    assert [verdict["verdict"] for verdict in verdicts] == ["finite-depth correction"] * 2
+    assert all(verdict["bootstrap"]["finite_win_fraction"] >= 0.9 for verdict in verdicts)
+
+
+def test_analyse_drift_rejects_a_finite_win_that_the_bootstrap_cannot_support():
+    means = [0.8 + 0.4 / math.sqrt(depth) for depth in DEPTHS]
+    verdicts = experiment.analyse_drift([_record(64, DEPTHS, means, 0.15, seed=1),
+                                         _record(512, DEPTHS, means, 0.15, seed=2)], resamples=200, seed=3)
+    for verdict in verdicts:
+        assert verdict["fits"]["finite_holdout_error"] <= 0.5 * verdict["fits"]["power_holdout_error"]
+        assert verdict["bootstrap"]["finite_win_fraction"] < 0.9
+        assert verdict["verdict"] == "inconclusive"
+
+
+def test_analyse_drift_reports_a_width_effect():
+    means = [0.8 + 0.4 / math.sqrt(depth) for depth in DEPTHS]
+    verdicts = experiment.analyse_drift([_record(64, DEPTHS, means),
+                                         _record(512, DEPTHS, [m + 0.2 for m in means])], resamples=50)
+    assert [verdict["verdict"] for verdict in verdicts] == ["width effect"] * 2
+
+
+def test_analyse_drift_reports_genuine_depth_dependence():
+    means = [0.9 * depth ** -0.2 for depth in DEPTHS]
+    [verdict] = experiment.analyse_drift([_record(64, DEPTHS, means)], resamples=100)
+    assert verdict["fits"]["power_exponent"] == pytest.approx(-0.2, abs=0.01)
+    assert verdict["bootstrap"]["power_win_fraction"] >= 0.9
+    assert verdict["verdict"] == "genuine depth dependence"
+
+
+def test_analyse_drift_needs_two_widths_to_declare_a_finite_correction():
+    means = [0.8 + 0.4 / math.sqrt(depth) for depth in DEPTHS]
+    [verdict] = experiment.analyse_drift([_record(64, DEPTHS, means)], resamples=100)
+    assert verdict["bootstrap"]["finite_win_fraction"] == 1
+    assert verdict["verdict"] == "inconclusive"
+
+
+def test_width_limit_movement_requires_and_uses_base_lr():
+    with pytest.raises(TypeError):
+        experiment.width_limit_movement(4)
+    small = experiment.width_limit_movement(4, 0.05, virtual=32, sample=64)
+    large = experiment.width_limit_movement(4, 0.5, virtual=32, sample=64)
+    assert large > 3 * small
+
+
+def test_width_limit_comparison_uses_the_measured_series_lr(monkeypatch):
+    calls = []
+    monkeypatch.setattr(experiment, "width_limit_movement",
+                        lambda depth, base_lr, seed: calls.append((depth, base_lr, seed)) or 0.1 * (seed + 1))
+    record = {"base_lr": 0.05, "rows": [{"depth": 16, "means": {"movement_1": 0.15}},
+                                        {"depth": 32, "means": {"movement_1": 0.14}}]}
+    comparison = experiment.compare_width_limit(record, seeds=2)
+    assert calls == [(16, 0.05, 0), (16, 0.05, 1), (32, 0.05, 0), (32, 0.05, 1)]
+    assert comparison[0] == pytest.approx({"depth": 16, "measured": 0.15, "tp_mean": 0.15, "tp_sd": 0.1 * 2 ** 0.5 / 2})

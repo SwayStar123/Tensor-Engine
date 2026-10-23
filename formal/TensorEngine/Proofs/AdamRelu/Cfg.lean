@@ -4,9 +4,6 @@
    The executed identities of `Programs/Adam/Exec.lean` hold for every configuration (`AdamMlp.run_identity`), so
    they apply to `rcfg` as they are; what changes for relu is the limit: relu' is a unit step, so the row functions
    of the ideal program are piecewise (`NonSmooth.PExpr`), not pseudo-Lipschitz, and act is unbounded. -/
-import TensorEngine.Proofs.Programs.Adam.Defs
-import TensorEngine.Proofs.Programs.Adam.AdamMap
-import TensorEngine.Proofs.Programs.Adam.OuterClose
 import TensorEngine.Proofs.Programs.Adam.TanhAdam
 import TensorEngine.Proofs.Programs.NonSmooth.Defs
 import TensorEngine.OpsReal.Elementwise
