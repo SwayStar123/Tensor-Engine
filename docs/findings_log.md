@@ -5,11 +5,11 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 
 ## 2026-10-23 — The query projection's first-step signal covariance misses causal attention's first row
 
-Setup of the next entry (square causal attention, T = 4, batch 4, width 8, Adam, 600 executed passes; reproduce both laws with
+Setup of the key-gradient entry below (square causal attention, T = 4, batch 4, width 8, Adam, 600 executed passes; reproduce both laws with
 `_executed_signal_kernels("W_q", data)` in `tests/step_constants_cases.py`). The engine gives W_q's signal covariance as the
 identity over query positions (independent rows). Executed, the first position has no signal (one visible key, so its
 score gradient is zero) and the diagonal grows with the visible-key count (0, 1.0, 1.5, 1.5). Relative Frobenius error of
-the within/between matrices (jackknife SE 7-8%): uses 53% at the i.i.d. target law and 54% at the skewed one; the
+the within/between matrices (jackknife SE of each error about 1%): uses 53% at the i.i.d. target law and 54% at the skewed one; the
 query-axis loss kernel W_q carries, 53% and 83% (its cross-row part, 0.35 within and 0.31 between, against executed
 <= 0.19 and <= 0.06). So the miss is not caused by the skewed law; the law only enlarges the kernel's error. The step's
 coherence R is 2.88 against 3.27-3.30 (+- 0.02) from the executed covariance, 12-13% low. An O(1) first-step constant,
