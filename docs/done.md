@@ -1018,6 +1018,12 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   part in the diagnostic channel as head dimension grows; this unenforced read is conditional on the stated
   aligned-change regime.
 
+- **P0.11.6 partial (2026-10-22): Adam scalar moment histories.** For `B = d = 1`, a constant input and any gradient
+  sequence θ, the `rsA` first moment and N² (N the square-root accumulator) are finite EMA sums with nonnegative
+  coefficients. L1 telescopes the pre-activation displacement with both histories substituted and the denominator
+  rewritten as the nonnegative square root of the second-moment history; all executed denominators are positive.
+  The item is parked; the drift bound remains open.
+
 - **P0.5 norm epsilon, assumptions and diagnostics (2026-10-22):** fixed-output norms retain epsilon radial terms
   exactly and report the smallest leading-monomial crossover (computed per slice); rules schema 11 exports validated `Derivation.assumed`
   values; frontier reports preserve the run configuration and measured fill without treating fill as a validity gate.
