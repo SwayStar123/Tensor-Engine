@@ -54,7 +54,7 @@ class Norm(Primitive):
             over = graph._suffix(x, over)
             layout = x.physical_layout or ("batch", graph.seq, *x.dims)
             extents = over if stats == "features" else layout[:len(layout) - len(over)]
-            reduction = Reduction.of(graph, extents, f"norm {name}") if kind == "l2" else Reduction(())
+            reduction = Reduction.of(graph, extents, f"norm {name}")
         else:
             over = ()
         if reduction.clamp and kind != "l2":

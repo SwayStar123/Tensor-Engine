@@ -118,6 +118,16 @@ def test_a_reduction_extent_of_unknown_type_has_no_size():
         Reduction((Mono.of(width=1),)).size
 
 
+@pytest.mark.parametrize("kind", ["rms", "layer", "l2"])
+def test_batch_position_norms_validate_their_reduced_extents(kind):
+    graph = Graph(seq=Mono.of(tokens=1))
+    feature = graph.dim("feature")
+    x = graph.input("x", feature, encoding="dense")
+    x.layout = ("batch", Mono.of(width=1), feature)      # a position scale that is not the sequence
+    with pytest.raises(ValueError, match="norm bp.*a position with a known count"):
+        graph.norm(x, "bp", gain=False, kind=kind, stats="batch_positions")
+
+
 def test_l2_over_batch_positions_rejects_a_channel_axis():
     graph = Graph()
     x = graph.input("x", graph.dim("feature"), encoding="dense")
