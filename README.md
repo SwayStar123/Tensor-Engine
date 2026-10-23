@@ -35,7 +35,7 @@ What the engine assumes (modelling choices are `Assumptions` fields; the stated 
 2. **Training aligns.** A gradient is a sum of outer products of the backward signal with the layer's inputs, so an
    update acts on later inputs like n aligned terms and grows like n (LLN). This is the largest action any update of
    a given entry size can have (Cauchy–Schwarz). Declaring weaker coherence, such as an effective position count
-   `Graph(positions=...)`, gives larger rates that hold only if the declaration is true.
+   `Graph(positions=...)`, gives larger rates under `derive_for` (e.g. Adam's sign reading) that hold only if the declaration is true.
 3. **A change of a weight's input built through its own transpose acts coherently with the weight.**
    Backpropagation builds such changes along the weight's rows, so a weight is sized for that coherent action, not
    only for its variance at init (`Assumptions.propagation`).
@@ -153,8 +153,8 @@ assert not failures, "\n".join(map(str, failures))
 trace bases. Required axes (including stack, heads/groups/experts, batch, or tokens axes) must be present, and unknown
 axes raise. Pass non-architecture base values when tracing, for example `scale_bases={"batch": 8, "tokens": 1e9}`.
 
-`init_(..., law="orthogonal")` draws each matrix orthogonal at the rule's entry scale instead of Gaussian
-(`InitLaw`); the derived rules are the same for both laws (`tests/test_init_law.py`).
+`init_(..., law="orthogonal")` draws each random parameter orthogonal at the rule's entry scale instead of Gaussian
+(`InitLaw`; a vector as one column, so a random direction at its exact norm); the derived rules are the same for both laws (`tests/test_init_law.py`).
 `init_`, `param_groups`, and `apply_multipliers` may be called in any order, but multipliers may be applied only
 once. PyTorch parametrization changes state-dict keys (for example, `fc.weight` becomes
 `fc.parametrizations.weight.original`), so save and load checkpoints in the same parametrization state. A pretrained

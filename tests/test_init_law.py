@@ -35,15 +35,15 @@ def test_orthogonal_draw_has_the_entry_scale_and_an_exact_gram_matrix(members, r
         orthogonal_(torch.empty(3, 4), std, 2, 5)
 
 
-def _assert_orthogonal(w, members, rows, std=None):
+def _assert_orthogonal(w, members, rows, std=None, tol=1e-5):
     """Each of ``members`` stacked matrices of ``rows`` rows in ``w`` has every singular value equal to its entry RMS
-    times sqrt(max(rows, cols))."""
+    times sqrt(max(rows, cols)) (``tol``: the storage precision's; a Gaussian draw is off by O(1))."""
     for member in w.detach().double().reshape(members, rows, -1):
         rms = member.pow(2).mean().sqrt()
         values = torch.linalg.svdvals(member) / (rms * max(member.shape) ** 0.5)
-        assert torch.allclose(values, torch.ones_like(values), atol=1e-5), values
+        assert torch.allclose(values, torch.ones_like(values), atol=tol), values
         if std is not None:
-            assert rms.item() == pytest.approx(std, rel=1e-5)
+            assert rms.item() == pytest.approx(std, rel=tol)
 
 
 class Convolutions(nn.Module):
@@ -71,8 +71,7 @@ def test_traced_init_draws_each_stored_layout_orthogonal(dtype):
     for name, p in model.named_parameters():
         std, members, rows = plan[name]
         assert (members, rows) == ((4, 8) if name == "c2.weight" else (1, p.shape[0])), name
-        if dtype == torch.float32:
-            _assert_orthogonal(p, members, rows, std)
+        _assert_orthogonal(p, members, rows, std, 1e-5 if dtype == torch.float32 else 1e-2)
 
 
 def test_traced_init_draws_a_transposed_embedding_orthogonal():
@@ -133,7 +132,7 @@ def test_operator_norm_constant_is_what_changes():
 
 @pytest.mark.parametrize("opt", [ADAM, MUON], ids=lambda o: o.name)
 def test_mlp_exponents_hold_under_orthogonal_init(opt):
-    """`test_conformance.test_mlp_width`'s check, executed with orthogonal matrices (and biases)."""
+    """`test_conformance.test_mlp_width`'s check, executed with orthogonal matrices."""
     checks = conformance(mlp(), opt, "width", ratios=(2, 8, 32), base={"in": 32, "hidden": 32, "out": 32},
                          batch=1, seq=1, seeds=4, init_law="orthogonal")
     assert measured(checks) == expected_quantities(mlp())

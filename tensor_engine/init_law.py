@@ -1,14 +1,10 @@
 """Init laws: how a random parameter's entries are drawn at its rule's entry std.
 
 ``GAUSSIAN``: i.i.d. N(0, std^2), the law the engine's init claims are proved for.
-``ORTHOGONAL`` (Modula's matrix init, `docs/papers/modular_norm.md` 4.6): each member matrix (rows x cols) is a Haar
-semi-orthogonal Q times std sqrt(max(rows, cols)). Its entry RMS is exactly std and its operator norm exactly
-std sqrt(max(rows, cols)); a Gaussian's is std (sqrt(rows) + sqrt(cols)) to leading order (Bai-Yin). Both laws give
-E|W x|^2 = std^2 rows |x|^2 for x independent of W (rotation invariance; for rows >= cols, |W x| = std sqrt(rows) |x|
-for every x) and the same order of operator norm, the two things the rules read, so every derived exponent is the same
-under both. Only O(1) constants differ: the operator-norm constant (1 instead of 1 + sqrt(min / max)) and the spread of
-the forward RMS. The laws' claims assume independent Gaussian entries; orthogonal entries are dependent, so for this law
-the equivalence is checked by tests (`tests/test_init_law.py`), not proved.
+``ORTHOGONAL`` (Modula's matrix init, `docs/papers/modular_norm.md` 4.6): each member matrix (rows x cols; a vector is
+one column) is a Haar semi-orthogonal Q times std sqrt(max(rows, cols)): entry RMS std, operator norm exactly
+std sqrt(max(rows, cols)). No derived exponent changes; why, and which constants do: findings 2026-10-23 "Orthogonal
+init changes constants, not exponents" (tested, not proved).
 """
 from __future__ import annotations
 
@@ -22,7 +18,7 @@ class InitLaw(Choice):
 
 def orthogonal_(p, std: float, members: int, rows: int):
     """Fill ``p`` in place: ``members`` stacked (rows x numel / (members rows)) matrices, each ``ORTHOGONAL``, drawn at
-    float32 or wider (torch's QR has no half-precision CPU kernel)."""
+    float32 or wider (torch's QR has no half-precision CPU kernel). `codegen._RUNTIME` mirrors this loop."""
     import torch
 
     if p.numel() % (members * rows):

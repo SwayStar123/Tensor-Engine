@@ -490,7 +490,7 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
 
     Probes run in eval mode; steps run in training mode. With multiple steps, delta is cumulative and
     comparison uses a one-step prediction. Unsupported traced intermediates fail explicitly. ``init_law``: how
-    `TracedModel.init_` draws the random parameters.
+    `Traced.init_` draws the random parameters.
     """
     if len(ratios) < 3:
         raise ValueError("module conformance requires at least three size ratios")
