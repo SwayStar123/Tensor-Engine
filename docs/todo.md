@@ -527,6 +527,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
         ε), the ε = 0 sup bound is iteration-uniform by a Dobrushin recursion conditional on kernel floors (F) for the
         row-normalised states, the weighted-L2 bound needs the marginal-oscillation summability (H_osc); Lean targets
         listed there, ε > 0 sup bound conjectured;
+      - S5b (copied-stream column sums, ε > 0): ε C ρ^K Lipschitz proved on paper (`spectral_view.md` §1.5, R-block estimate of step 5 only
+        sketched, ρ far from sharp); Lean attempt unbuilt (`Proofs/StreamMix/ColumnSensitivity.lean`), steps 1–7 unformalised
+        (hypothesis `PrefinalColumnDecay`);
       - the DeepSeek P3.2 damping case now derives, but its damping step hits `ScaleTooComplex` (33 > 32 monomials in
         `route.delta` via `_product_delta`); `tests/test_damping_regime.py` pins it;
       - centered backward remains conservative for input-dependent or random Jacobians (`dropout`, `delta_rule`,
