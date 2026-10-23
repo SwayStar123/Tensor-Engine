@@ -361,6 +361,42 @@ def test_limit_detached_parameter_use_has_no_tape_gradient():
     torch.testing.assert_close(model.params["gain__0"].grad.coef(0), torch.full((3,), 4.0, dtype=torch.float64))
 
 
+@pytest.mark.slow
+def test_sigmoid_vjp_fills_a_degree_twelve_window_with_exact_derivatives():
+    """The Tape pullback uses sigmoid's Taylor recurrence through degrees 9--12."""
+    graph = Graph()
+    tape = Tape(Layout(graph, {}, 1))
+    base = torch.tensor([0.3], dtype=torch.float64)
+    tangent = torch.tensor([1.0], dtype=torch.float64)
+    x = Node(Series({Fraction(0): Term(base, {}), Fraction(-1, 12): Term(tangent, {})}),
+             ("B",), (1,), "x")
+    out = tape.smooth(torch.sigmoid, [x], [None], ("B",), name="sigmoid")
+    tape.backward([(out, Series.of(torch.ones_like(base)))])
+
+    sigmoid_coefficients = [torch.sigmoid(base)]
+    for degree in range(13):
+        convolution = sum(sigmoid_coefficients[k] * sigmoid_coefficients[degree - k]
+                          for k in range(degree + 1))
+        sigmoid_coefficients.append((sigmoid_coefficients[degree] - convolution) / (degree + 1))
+    for degree in range(13):
+        expected = (degree + 1) * sigmoid_coefficients[degree + 1] * tangent.pow(degree)
+        torch.testing.assert_close(x.grad.coef(-Fraction(degree, 12)), expected, rtol=1e-11, atol=1e-14)
+
+
+def test_sigmoid_vjp_degree_fifty_error_names_the_op_degree_gap_and_budget():
+    graph = Graph()
+    tape = Tape(Layout(graph, {}, 1))
+    base = torch.tensor([0.3], dtype=torch.float64)
+    x = Node(Series({Fraction(0): Term(base, {}), Fraction(-1, 50): Term(torch.ones_like(base), {})}),
+             ("B",), (1,), "x")
+    out = tape.smooth(torch.sigmoid, [x], [None], ("B",), name="sigmoid")
+    with pytest.raises(NotImplementedError, match=(
+            r"sigmoid VJP input 0: exact Taylor degree 50 for window 1 and gap 1/50 exceeds "
+            r"the directional-JVP budget degree 12 "
+            r"with 1 corrections \(cost is exponential in the degree\)")):
+        tape.backward([(out, Series.of(torch.ones_like(base)))])
+
+
 def test_depth_tied_parameters_share_one_update_state():
     graph = prenorm_mlp_stack(gain=True)
     graph.tie_depth("W_a", "W_b", "ln")
@@ -392,21 +428,6 @@ def test_unsupported_width_varying_dropout_names_the_case(per, exponent):
     with pytest.raises(NotImplementedError, match=case):
         model.forward(torch.zeros(2, 1, dtype=torch.long),
                       inputs={"x": torch.ones(2, 1, 4, dtype=torch.float64)})
-
-
-def test_sigmoid_vjp_rejects_fine_gap_before_derivative_work():
-    graph = Graph()
-    tape = Tape(Layout(graph, {}, 1))
-    base = torch.tensor([0.7], dtype=torch.float64)
-    correction = torch.tensor([1.0], dtype=torch.float64)
-    x = Node(Series({Fraction(0): Term(base, {}), Fraction(-1, 50): Term(correction, {})}),
-             ("B",), (1,), "x")
-    out = tape.smooth(torch.sigmoid, [x], [None], ("B",), name="sigmoid")
-    with pytest.raises(
-        NotImplementedError,
-        match=r"pull: full Taylor expansion requires degree 25 .* maximum supported degree is 8",
-    ):
-        tape.backward([(out, Series.of(torch.ones_like(base)))])
 
 
 def test_fading_dropout_in_eval_mode_is_identity():
