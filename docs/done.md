@@ -20,6 +20,8 @@
   validate the coefficient and detector. Epsilon remains at the training-gradient scale because sign-like transient
   steps are not a general requirement.
 
+- **P0.7.5 executed decay gap (2026-10-22).** Done; see [findings](findings_log.md#2026-10-22--executed-bounded-decay-has-a-float32-contraction-gap).
+
 - **P0.3 depth-uniform certificates (2026-10-22).** Retained depth-decaying terms uniformly, recorded finite-depth
   dominance thresholds, and added conditional-centering provenance under its stated moment and symmetry assumption.
   DeepTransformerAdam now certifies 19/29 targets; `mu[W_o]` fails its Adam-epsilon bracket at an allowed box corner.
@@ -29,6 +31,10 @@
 
 - **P0.7.3 shared-weight diagnostic (2026-10-15).** Shared dense and lookup uses report joint and per-use P_eff with a
   gradient-energy decomposition including κ_G, checked against autograd and a dense one-hot oracle.
+
+- **Pinned residual/init certificates (2026-10-22).** Exact generated Python and Lean certificates cover the
+  pretrained adapter stack with its residual multiplier frozen and adapter init overrides.
+
 - **P0.6 JUPITER bundle (2026-10-22).** `experiments/p06_jupiter.py` packages the LoRA radius, HyperP drift (with
   the `sphere_step_rank` probe and a spectral-normalisation counterfactual), DeepSeek-V4 transfer and mHC grown-gate
   coherence (`mhc_grown_coherence`) runs as sharded, resumable task lists for the release harness; collect validates
