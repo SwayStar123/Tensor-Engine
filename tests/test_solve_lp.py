@@ -404,3 +404,44 @@ def test_polyhedron_equality_dual_certifies_objective(coefficient):
     assert sum(y * form.get(0, 0) for y, (form, _) in zip(result.dual, rows + equalities)) == pytest.approx(coefficient)
     assert result.value == pytest.approx(coefficient)
     assert sum(y * bound for y, (_, bound) in zip(result.dual, rows + equalities)) == pytest.approx(result.value)
+
+
+def _certifying(call):
+    token = solve._solve_certificates.set([])
+    try:
+        return call()
+    finally:
+        solve._solve_certificates.reset(token)
+
+
+def test_infeasible_rows_with_nothing_to_maximise_are_infeasible_not_a_certificate_failure():
+    """With every variable pinned or none ordered no solve ran, so infeasibility used to surface from the exact primal
+    reconstruction as a `CertificateValidationError`; it is `Infeasible`, naming the conflicting rows."""
+    rows = _rows([({A: 1}, -1), ({A: -1}, -1), ({B: 1}, 5)])        # a <= -1 and a >= 1; b <= 5 is not involved
+    for order in ([], [A]):
+        with pytest.raises(solve.Infeasible, match=r"stability constraints are infeasible \(conflicting rows: row 0; row 1\)"):
+            _certifying(lambda: solve._solve_axis(rows, [A, B], order, "width", {}))
+
+
+def test_a_failed_exact_reconstruction_of_a_feasible_lp_is_a_certificate_error(monkeypatch):
+    rows = _rows([({A: 1}, 1), ({A: -1}, 0)])
+
+    def broken(*args):
+        raise ValueError("reconstructed primal point is infeasible")
+
+    monkeypatch.setattr(solve, "rational_point", broken)
+    with pytest.raises(solve.CertificateValidationError, match="certificate primal"):
+        _certifying(lambda: solve._solve_axis(rows, [A], [], "width", {}))
+
+
+def test_a_parameter_free_growing_sum_has_no_stable_parameterization():
+    """A feature sum over the width grows like n^(1/2) and no scale restores it: `derive_for` says so and names the op."""
+    def graph(operation):
+        g = Graph()
+        n, out = g.dim("hidden", width=1), g.dim("out")
+        g.loss(g.feature_reduce(g.input("x", n), n, out, "total", operation, (0,), False))
+        return g
+
+    with pytest.raises(solve.Infeasible, match=r"\[width\] .*conflicting rows: .*total"):
+        derive_for(graph("sum"), ADAM)
+    assert derive_for(graph("mean"), ADAM).unmet() == {}
