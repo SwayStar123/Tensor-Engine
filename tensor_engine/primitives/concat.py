@@ -8,10 +8,10 @@ from ..claims import CONCAT_FORWARD, RESHAPE_FORWARD
 from ..exponents import Mono, mono_max
 from ..graph import Dim, Graph, Tensor
 from .base import SHIFTS, Primitive, passes, visible_keys
-from .dependence import gather, gathered_constants
+from .dependence import Gather
 
 
-class Concat(Primitive):
+class Concat(Gather, Primitive):
     kind = "concat"
     affine = True
     first_step_excluded = (
@@ -119,12 +119,6 @@ class Concat(Primitive):
         for p in xs[1:]:
             out = provenance.par_merge(out, p)
         return out
-
-    def constants(self, op, step):
-        return gathered_constants(step)
-
-    def demand(self, op, step, out):
-        return gather(step, out)
 
     # ----- execution -------------------------------------------------------------------------------------------------
     def run(self, op, xs, w, ctx):

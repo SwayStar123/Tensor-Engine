@@ -148,16 +148,18 @@ class Pool(Primitive):
     def init_parity(self, op, xs, sweep):
         return provenance.par_mul(xs[0], provenance.par_generic(xs[1]))
 
+    def constants(self, op, step):
+        from .dependence import zero_unless
+        _, values, _, finite = _slots(op, step)
+        return zero_unless((values & finite).any(2), step.out_shape)
+
     def demand(self, op, step, out):
         # the block gather (`blocks`) places each value and logit in a slot of its block; each output is the softmax
         # mixture over its block's slots (`dependence.softmax_rows`); the bias is added to the gathered logits
         import torch
-        from .dependence import copies, gather_constants, gather_demand, softmax_rows
+        from .dependence import copies, gather_demand, softmax_rows
         ratio, overlap = step.ctx.size(op.attrs["block"]), op.attrs["overlap"]
-        (value_index, _), inserted = copies(lambda xs: blocks(*xs, ratio, None, overlap)[0], step.shapes)
-        values = gather_constants([value_index], inserted, step.constants[:1]) != 0
-        (_, logit_index), inserted = copies(lambda xs: blocks(*xs, ratio, None, overlap)[1], step.shapes)
-        finite = gather_constants([logit_index], inserted, step.constants[1:]) != float("-inf")
+        value_index, values, logit_index, finite = _slots(op, step)
         slots = out.unsqueeze(2)
         read_values = slots & finite
         read_logits = softmax_rows(slots.expand(finite.shape), finite, 2, read=values)
@@ -256,6 +258,18 @@ def conformance_graph() -> Graph:
                         overlap=True, out=(d,))
     g.loss(g.linear(g.add(plain, overlapped, "pooled_sum"), g.dim("classes"), "W_out"))
     return g
+
+
+def _slots(op, step):
+    """Each output's pool slots (`blocks`): which value and logit entry each slot copies, which values are not exact
+    zeros and which logits are not -inf."""
+    from .dependence import copies, gather_constants
+    ratio, overlap = step.ctx.size(op.attrs["block"]), op.attrs["overlap"]
+    (value_index, _), inserted = copies(lambda xs: blocks(*xs, ratio, None, overlap)[0], step.shapes)
+    values = gather_constants([value_index], inserted, step.constants[:1]) != 0
+    (_, logit_index), inserted = copies(lambda xs: blocks(*xs, ratio, None, overlap)[1], step.shapes)
+    finite = gather_constants([logit_index], inserted, step.constants[1:]) != float("-inf")
+    return value_index, values, logit_index, finite
 
 
 def _size(op) -> Mono:

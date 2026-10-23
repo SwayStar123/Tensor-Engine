@@ -23,7 +23,11 @@ class Step:
     w_shape: tuple | None   # the parameter's stored shape (None: no parameter)
     constants: list         # the inputs' structural constants (float64 tensors of their shapes; NaN: varies)
     run: Callable           # (inputs, parameter) -> the op's output, the executor's own function
+    sources: tuple          # per input: the tape entry that computed its executed tensor (None: a graph input)
 
+    def same(self, i: int, j: int) -> bool:
+        """Whether inputs ``i`` and ``j`` are one executed tensor (so their difference is an exact zero)."""
+        return self.sources[i] == self.sources[j] and self.sources[i] is not None
     def nonzero(self, slot: int) -> torch.Tensor:
         """Input ``slot``'s entries that are not an exact structural zero."""
         return self.constants[slot] != 0
@@ -66,8 +70,10 @@ def copies(fn: Callable, shapes: list) -> tuple[list, torch.Tensor]:
         labels.append(torch.arange(start, start + n, dtype=torch.float64).reshape(shape))
         start += n
     out = fn(labels)
-    index, offset = [], LABEL
     is_label = out >= LABEL
+    if not (out[is_label] == out[is_label].round()).all() or (out[is_label] >= start).any():
+        raise ValueError("liveness: a gather rule's op does not copy its entries (it combines them)")
+    index, offset = [], LABEL
     for shape in shapes:
         n = int(torch.Size(shape).numel())
         hit = is_label & (out < offset + n)
@@ -96,16 +102,17 @@ def gather_constants(index: list, inserted: torch.Tensor, constants: list) -> to
     return out
 
 
-def gather(step: Step, out: torch.Tensor) -> tuple[list, None]:
-    """`Primitive.demand` of an op without a parameter whose executed function is a gather (`copies`)."""
-    index, _ = copies(lambda xs: step.run(xs, None), step.shapes)
-    return gather_demand(index, out, step.shapes), None
+class Gather:
+    """The liveness rules of an op without a parameter whose executed function is a gather (`copies`); a mixin listed
+    before `Primitive`."""
 
+    def constants(self, op, step):
+        index, inserted = copies(lambda xs: step.run(xs, None), step.shapes)
+        return gather_constants(index, inserted, step.constants)
 
-def gathered_constants(step: Step) -> torch.Tensor:
-    """`Primitive.constants` of an op without a parameter whose executed function is a gather."""
-    index, inserted = copies(lambda xs: step.run(xs, None), step.shapes)
-    return gather_constants(index, inserted, step.constants)
+    def demand(self, op, step, out):
+        index, _ = copies(lambda xs: step.run(xs, None), step.shapes)
+        return gather_demand(index, out, step.shapes), None
 
 
 def windows(n_in: int, n_out: int, kernel: int = 1, stride: int = 1, padding: int = 0, dilation: int = 1,
@@ -205,6 +212,13 @@ def convolution(step: Step, out: torch.Tensor, kernel_size, stride=(1, 1), paddi
     return x, w
 
 
+def reduced_constants(step: Step, axes, keepdim: bool) -> torch.Tensor:
+    """A reduction's output is an exact zero where every reduced entry is."""
+    n = len(step.shapes[0])
+    axes = tuple(a % n for a in ((axes,) if isinstance(axes, int) else axes))
+    return zero_unless((step.constants[0] != 0).any(axes, keepdim=keepdim), step.out_shape)
+
+
 def reduction(step: Step, out: torch.Tensor, axes, keepdim: bool) -> list:
     """A reduction (sum, mean) over ``axes``: every reduced entry is read by its output entry."""
     n = len(step.shapes[0])
@@ -213,3 +227,8 @@ def reduction(step: Step, out: torch.Tensor, axes, keepdim: bool) -> list:
         for a in axes:
             out = out.unsqueeze(a)
     return [out.expand(step.shapes[0]).clone()]
+
+
+def zero_unless(reached: torch.Tensor, shape) -> torch.Tensor:
+    """Structural constants of an output that is an exact zero where no term reaches it (``reached`` False)."""
+    return torch.where(reached, float("nan"), 0.0).to(torch.float64).expand(tuple(shape))

@@ -168,6 +168,13 @@ class Route(Primitive):
         # the selection and the weights are a generic (non-odd) function of the scores
         return provenance.par_mul(provenance.par_generic(xs[0]), xs[1])
 
+    def constants(self, op, step):
+        from .dependence import zero_unless
+        scores, values = step.nonzero(0), step.nonzero(1)
+        lead = scores.dim() - 1
+        terms = scores.reshape(*scores.shape, *[1] * (values.dim() - lead - 1)) & values
+        return zero_unless(terms.any(lead), step.out_shape)
+
     def demand(self, op, step, out):
         # out = c sum over the selected members of w_e v_e (`torch_ops.route`); which k members are selected is value
         # dependent, so any may be. A value is read where its score is not an exact zero (its weight is then zero); a

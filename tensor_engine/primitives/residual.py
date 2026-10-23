@@ -208,7 +208,7 @@ class Residual(Primitive):
         # the renormalisation over the stream's features makes each output read the whole position
         features = tuple(range(-len(op.output.dims), 0))
         position = out.any(features, keepdim=True).expand(out.shape)
-        moved = step.constants[1] - step.constants[0] != 0      # the step multiplies branch - x
+        moved = (step.constants[1] - step.constants[0] != 0) & (not step.same(0, 1))   # the step multiplies branch - x
         return pointwise(step, position), reduce_to(position & moved, step.w_shape)
 
     # ----- execution -----------------------------------------------------------------------------------------------

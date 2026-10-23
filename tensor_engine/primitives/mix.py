@@ -42,6 +42,18 @@ GRADIENT_INDEPENDENCE = Stated(
     "the two are correlated, which the aligned (training) reading takes as complete alignment")
 
 
+def _laid_out(op, step):
+    """The weights' and values' nonzero masks laid out as `mix_values` multiplies them, and the summed axes."""
+    pairs, order = op.attrs.get("keys") is not None, op.attrs.get("values_order")
+    n_over, n_targets = len(op.attrs["over"]), len(op.attrs.get("targets", ()))
+    w = step.nonzero(0).unsqueeze(2) if pairs else step.nonzero(0)
+    x = step.nonzero(1) if order is None else step.nonzero(1).permute(order)
+    lead = w.dim() - n_targets - n_over
+    laid_w = w.reshape(*w.shape, *[1] * (x.dim() - lead - n_over))
+    laid_x = x.reshape(*x.shape[:lead + n_over], *[1] * n_targets, *x.shape[lead + n_over:])
+    return laid_w, laid_x, tuple(range(lead, lead + n_over))
+
+
 def mix_values(w, x, n_over: int, factor: float = 1.0, pairs: bool = False, n_targets: int = 0):
     """The executed weighted sum: w (B, T, *over, *targets), x (B, T, *over, *rest) or, with ``pairs``, x (B, Tq, Tk,
     *over, *rest) with w broadcast over the keys -> (B, T[, Tk], *targets, *rest)."""
@@ -216,24 +228,23 @@ class Mix(Primitive):
         return provenance.ChangeCoherence(op.output.name, "activation_alignment", derived,
                                           assumptions.activation_alignment, reason)
 
+    def constants(self, op, step):
+        from .dependence import zero_unless
+        w, x, axes = _laid_out(op, step)
+        return zero_unless((w & x).any(axes), step.out_shape)
+
     def demand(self, op, step, out):
         # out = sum over the mixed dims of w x, laid out as `mix_values`: each factor is read where the other is not an
         # exact zero
         import torch
         from .dependence import summed_product
-        pairs = op.attrs.get("keys") is not None
-        n_over, n_targets = len(op.attrs["over"]), len(op.attrs.get("targets", ()))
-        w = step.nonzero(0).unsqueeze(2) if pairs else step.nonzero(0)
+        laid_w, laid_x, axes = _laid_out(op, step)
+        dw, dx = summed_product(out, laid_w, laid_x, axes)
         order = op.attrs.get("values_order")
-        x = step.nonzero(1) if order is None else step.nonzero(1).permute(order)
-        lead = w.dim() - n_targets - n_over
-        laid_w = w.reshape(*w.shape, *[1] * (x.dim() - lead - n_over))
-        laid_x = x.reshape(*x.shape[:lead + n_over], *[1] * n_targets, *x.shape[lead + n_over:])
-        dw, dx = summed_product(out, laid_w, laid_x, tuple(range(lead, lead + n_over)))
-        dw, dx = dw.reshape(w.shape), dx.reshape(x.shape)
+        dw = dw.reshape(step.shapes[0][:2] + (1,) * (op.attrs.get("keys") is not None) + step.shapes[0][2:])
         if order is not None:
-            dx = dx.permute(tuple(torch.tensor(order).argsort().tolist()))
-        return [dw.squeeze(2) if pairs else dw, dx], None
+            dx = dx.reshape([step.shapes[1][i] for i in order]).permute(torch.tensor(order).argsort().tolist())
+        return [dw.reshape(step.shapes[0]), dx.reshape(step.shapes[1])], None
 
     # ----- execution -----------------------------------------------------------------------------------------------
     def run(self, op, xs, w, ctx):

@@ -91,6 +91,21 @@ class Grouped(Linear):
     def carried(self, op):
         return ()                           # a new coordinate space per member
 
+    def constants(self, op, step):
+        if "kernel" in op.attrs:
+            return None
+        import math
+        from .dependence import zero_unless
+        n_group, n_out, n_in = (len(d) for d in (op.param.group_dims, op.param.out_dims, op.param.in_dims))
+        G = math.prod(step.w_shape[:n_group])
+        x = step.nonzero(0)
+        lead = step.out_shape[:len(step.out_shape) - n_group - n_out]
+        if op.attrs["batched"]:     # a member's outputs are zero where its own input is
+            reached = x.reshape(*lead, G, -1).any(-1)
+        else:
+            reached = x.reshape(*lead, -1).any(-1, keepdim=True).expand(*lead, G)
+        return zero_unless(reached.reshape(*lead, *step.w_shape[:n_group], *[1] * n_out), step.out_shape)
+
     def demand(self, op, step, out):
         from .dependence import convolution, einsum
         if "kernel" in op.attrs:

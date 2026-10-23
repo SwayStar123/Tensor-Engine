@@ -113,6 +113,13 @@ class Rope(Primitive):
     def init_parity(self, op, xs, sweep):
         return xs[0]
 
+    def constants(self, op, step):
+        import torch
+        from .dependence import zero_unless
+        first, second = (step.constants[0] != 0).chunk(2, -1)
+        pair = first | second
+        return zero_unless(torch.cat([pair, pair], -1), step.out_shape)
+
     def demand(self, op, step, out):
         # each pair (i, i + d/2) is rotated: a coordinate reads its partner where the angle's sine is not zero
         import torch

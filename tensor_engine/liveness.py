@@ -5,7 +5,9 @@ which op instance reads which). Every entry of a loss or returned tensor is dema
 primitive maps its output's demanded entries to its inputs' and its parameter's (`Primitive.demand`), given which
 input entries are structural constants (a forward pass of `Primitive.constants`: an exact zero, a masked score). An
 entry is demanded iff some demanded output entry depends on it at a generic point (inputs and parameters in general
-position, no exact cancellation), so an undemanded entry has an identically zero gradient by structure. Granularity:
+position, no exact cancellation), so an undemanded entry has an identically zero gradient by structure. An op without
+a constants rule is taken to vary everywhere (the delta-rule scan, convolutions, the sinkhorn): conservative, it can
+only call live an entry an exact zero upstream makes dead. Granularity:
 every executed axis (batch, positions, keys, entries, features, heads, groups, experts) and every parameter entry. A
 parameter is also dead when the loss is invariant to it (`onset.invariant_params`), a cancellation rather than an index
 structure.
@@ -17,10 +19,15 @@ from typing import Mapping
 
 import torch
 
+from . import roles
 from .assumptions import Stated
+from .exponents import ONE
+from .graph import Dim
 from .onset import invariant_params
+from .parameterize import Rule
 from .primitives import of
 from .primitives.dependence import Step, varying
+from .torch_model import GraphModel, Shape
 
 LOSS_READS_ALL = Stated(
     "loss reads every output entry",
@@ -33,6 +40,7 @@ class Liveness:
     params: dict[str, torch.Tensor]                 # parameter copy (`GraphModel` key) -> its live entries
     dims: dict[str, tuple[str, ...]]                # parameter copy -> its stored axes' dim names
     reasons: dict[str, tuple[str, ...]]             # parameter copy with a dead entry -> why
+    invariant: frozenset[str]                       # parameter copies dead because the loss is invariant to them
 
     @property
     def dead(self) -> list[str]:
@@ -86,7 +94,7 @@ def liveness(model, tokens=None, inputs=None, roots: Mapping[str, object] | None
         ctx = replace(model.ctx, buffer=lambda name, layer=layer: model.fixed_buffer(name, layer))    # as `_run`
         step = Step(op, ctx, [tuple(x.shape) for x in xs], tuple(out.shape), w_shape,
                     [varying(x.shape) if src is None else constants[src] for x, src in zip(xs, srcs)],
-                    lambda values, w, op=op, ctx=ctx: of(op).run(op, values, w, ctx))
+                    lambda values, w, op=op, ctx=ctx: of(op).run(op, values, w, ctx), tuple(srcs))
         steps.append(step)
         known = of(op).constants(op, step)
         constants.append(varying(out.shape) if known is None else known)
@@ -164,24 +172,24 @@ def liveness(model, tokens=None, inputs=None, roots: Mapping[str, object] | None
             found = set().union(*(narrowed(i, seen) for i in uses[key]))
             found |= {f"{_name(*tape[i][:2])} reads only part of its parameter" for i in uses[key]
                       if not reads_all(i)[1].all()}
+            found |= {f"{_name(*tape[i][:2])} uses it detached" for i in uses[key]
+                      if tape[i][0].attrs.get("parameter_detached")}
             reasons[key] = tuple(sorted(found))
     tensors = {}
     for i, (op, layer, _, _) in enumerate(tape):
         key = (op.output.name, layer)
         tensors[key] = demand[i] if key not in tensors else tensors[key] | demand[i]
-    return Liveness(tensors, params, dims, reasons)
+    return Liveness(tensors, params, dims, reasons, frozenset(k for k, p in params.items()
+                                                              if tape[uses[k][0]][0].param.name in invariant))
 
 
 def executed(graph, sizes: Mapping[str, int] | None = None, size: int = 4, depth: int = 2, batch: int = 2,
-             seq: int = 5):
+             seq: int | None = None):
     """A float64 `GraphModel` of ``graph`` and a batch of its inputs (dense, standard normal: a generic point of every
     input encoding, one-hot ones included) laid out as each input's executed layout, for `liveness`: every dim ``size``
     (``sizes``: per-dim overrides, e.g. a trace's `Traced.base_sizes`), each stream ``depth`` blocks, ``seq`` positions
-    where the trace recorded no count. Structure only: plain unit rules, multipliers 1."""
-    from .exponents import ONE
-    from .parameterize import Rule
-    from .torch_model import GraphModel, Shape
-    from . import roles
+    where the trace recorded no count (default: more than twice every dim, so a block, window or kernel of positions
+    fits twice with an incomplete tail). Structure only: plain unit rules, multipliers 1."""
     rules = {name: Rule(name, "liveness", ONE, ONE, ONE if p.trainable else None, ONE if p.trainable else None,
                         plain_step=True) for name, p in graph.params.items()}
     sizes = dict(sizes or {})
@@ -189,7 +197,7 @@ def executed(graph, sizes: Mapping[str, int] | None = None, size: int = 4, depth
                   {s: depth for s in roles.blocks(graph)})
     model = GraphModel(graph, None, rules, shape).double()
     model.factors = {op.output.name: 1.0 for op in graph.free_scales}
-    from .graph import Dim
+    seq = seq or 2 * max((shape.size(graph, d) for d in graph.dims), default=2) + 1
 
     def extent(t, axis: int, entry) -> int:
         if entry == "batch":

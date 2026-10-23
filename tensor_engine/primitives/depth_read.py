@@ -181,6 +181,10 @@ class DepthRead(Primitive):
             return out
         return provenance.par_generic(*xs)
 
+    def constants(self, op, step):
+        from .dependence import zero_unless
+        return zero_unless((sources(*step.constants) != 0).any(2), step.out_shape)     # every source zero there
+
     def demand(self, op, step, out):
         # h = sum_s alpha_s v_s, alpha = softmax_s(w . RMSNorm(v_s)) over the sources (the stack's entries, then the
         # partial sum): every source's features are read through its key (a norm over them) and its value

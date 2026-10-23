@@ -317,7 +317,7 @@ class Primitive:
     # ----- index-level liveness (`liveness`, helpers in `dependence`) ------------------------------------------------
     def constants(self, op: Op, step):
         """The output's structural constants (a float64 tensor of its executed shape: an entry's constant value, NaN
-        where it varies) given the inputs' (`dependence.Step`); None: every entry varies."""
+        where it varies) given the inputs' (`dependence.Step`); None: every entry varies (conservative)."""
         return None
 
     def demand(self, op: Op, step, out) -> tuple[list, Any]:

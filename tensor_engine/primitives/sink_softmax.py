@@ -27,8 +27,7 @@ from ..claims import BLOCK_SOFTMAX_DERIVATIVE, CONVEX_MEAN_PLUS_NOISE, SINK_SOFT
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Tensor
 from .base import Primitive, RegimeRead
-from .softmax import readable
-from .softmax import MASKS, softmax_keys
+from .softmax import MASKS, readable, softmax_keys
 
 
 class SinkSoftmax(Primitive):

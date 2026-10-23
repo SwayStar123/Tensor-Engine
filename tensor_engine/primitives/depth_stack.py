@@ -24,7 +24,7 @@ from ..claims import DEPTHMIX_UNIFORM_WEIGHTS
 from ..exponents import ONE, Mono
 from ..graph import Graph, Tensor
 from .base import Primitive
-from .dependence import gather, gathered_constants
+from .dependence import Gather
 
 
 def stack_start(t: Tensor):
@@ -37,7 +37,7 @@ def stack_depth(t: Tensor) -> Mono:
     return stack_start(t).attrs["depth"]
 
 
-class DepthStack(Primitive):
+class DepthStack(Gather, Primitive):
     kind = "depth_stack"
     affine = True
     first_step_excluded = (
@@ -96,12 +96,6 @@ class DepthStack(Primitive):
 
     def init_parity(self, op, xs, sweep):
         return xs[0]
-
-    def constants(self, op, step):
-        return gathered_constants(step)
-
-    def demand(self, op, step, out):
-        return gather(step, out)
 
     # ----- execution -------------------------------------------------------------------------------------------------
     def run(self, op, xs, w, ctx):

@@ -8,10 +8,10 @@ from ..capture import Law
 from ..claims import RESHAPE_FORWARD
 from ..graph import Dim, Graph, Tensor, total_size
 from .base import POSITION, Primitive, passes
-from .dependence import gather, gathered_constants
+from .dependence import Gather
 
 
-class Reshape(Primitive):
+class Reshape(Gather, Primitive):
     kind = "reshape"
     affine = True
 
@@ -81,12 +81,6 @@ class Reshape(Primitive):
 
     def init_parity(self, op, xs, sweep):
         return xs[0]
-
-    def constants(self, op, step):
-        return gathered_constants(step)
-
-    def demand(self, op, step, out):
-        return gather(step, out)
 
     def run(self, op, xs, w, ctx):
         if op.attrs.get("physical_identity"):

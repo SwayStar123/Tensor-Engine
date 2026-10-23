@@ -73,9 +73,9 @@ def autograd_support(model, inputs, roots, seed: int):
         loss = loss + (out.nan_to_num(neginf=0.0) * weights * mask).sum()       # 0 * -inf of an undemanded masked score
     loss.backward()
     support = {}
-    for op, layer, _, out in tape:
-        if not out.requires_grad:
-            continue                # a constant (an exact zero, a detached copy): no gradient to observe
+    for op, layer, xs, out in tape:
+        if not out.requires_grad or any(out is x for x in xs):
+            continue                # a constant, or its input itself (identity): no gradient of its own to observe
         nonzero = torch.zeros(out.shape, dtype=torch.bool) if out.grad is None else out.grad != 0
         key = (op.output.name, layer)
         support[key] = nonzero if key not in support else support[key] | nonzero
@@ -93,16 +93,14 @@ def check(graph, seed: int = 0, exact: bool = True, points: int = 24, **kwargs):
     top = max(g.abs().max() for g in grads.values())
     nonzero = {k: g != 0 for k, g in grads.items()}
     for key, grad in grads.items():
-        invariant = live.reasons.get(key) == ("the loss is invariant to it (onset.invariant_params)",)
-        if invariant:
+        if key in live.invariant:
             assert grad.abs().max() <= CANCELLED * top, (key, grad.abs().max(), top)
             nonzero[key] = torch.zeros_like(nonzero[key])
     for other in range(1, 1 if exact else points):
         model, inputs = generic_model(graph, seed + 100 * other, **kwargs)
         more, grads = autograd_support(model, inputs, roots, seed + 100 * other)
         support = {k: m | more[k] for k, m in support.items()}
-        nonzero = {k: m | (grads[k] != 0) if live.params[k].any() or k not in live.reasons else m
-                   for k, m in nonzero.items()}
+        nonzero = {k: m if k in live.invariant else m | (grads[k] != 0) for k, m in nonzero.items()}
     for key, grad in support.items():
         predicted = live.tensors[key]
         assert torch.equal(predicted, grad), (key, (predicted & ~grad).sum(), (grad & ~predicted).sum())
@@ -278,6 +276,15 @@ def elementwise_graph():
     return g
 
 
+def same_operands_graph():
+    """lerp and a normalised residual of a tensor with itself: the weight multiplies x - x, an exact zero."""
+    g = Graph()
+    h, d = dense(g)
+    stream = g.residual(g.stream(h, "stream", Mono.of(depth=1)), h, "res", normalized="step")
+    g.loss(g.linear(g.lerp(stream, stream, "lerp", "lerp_w", dims=(d,)), g.dim("out"), "W_out"))
+    return g
+
+
 def unrouted_graph():
     """Routing over four experts whose last score is the constant zero: that expert's weight is zero."""
     g = Graph()
@@ -297,7 +304,7 @@ def case(kind):
 
 
 INEXACT = {"keymask", "spatial_pool", "route", "unrouted",            # a top-k, a max: selections by value
-           "stop_gradient", "hyper_residual", "mlp_relu"}               # relu's active set
+           "stop_gradient", "hyper_residual", "mlp_relu"}               # these use relu: its active set
 GRAPHS = {      # name -> (graph builder, generic_model kwargs)
     **{f"case_{kind}": case(kind) for kind in conformance_cases()},
     "mlp_gelu": (lambda: models.mlp(act="gelu"), {}),
@@ -321,6 +328,7 @@ GRAPHS = {      # name -> (graph builder, generic_model kwargs)
     "conv_reflect": (lambda: conv_graph(padding_mode="reflect"), {"seq": 9}),
     "embedding": (embedding_graph, {}),
     "elementwise": (elementwise_graph, {"sizes": {"d": 16}}),
+    "same_operands": (same_operands_graph, {}),
     "unrouted": (unrouted_graph, {"sizes": {"live": 3, "one": 1, "experts": 4, "top": 2}}),
 }
 

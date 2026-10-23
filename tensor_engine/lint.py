@@ -31,10 +31,11 @@ class Finding:
 
 
 def lint(model, optimizer=ADAM, assumptions: Assumptions = Assumptions(), training=None, sizes=None,
-         seq: int = 5) -> list[Finding]:
+         seq: int | None = None) -> list[Finding]:
     """Ranked findings for ``model`` (a `Graph`, or a `Traced` from `trace`) under ``optimizer``. Liveness runs the
-    graph once at small executed sizes: a trace's base sizes, else every dim 4 (``sizes``: per-dim overrides, which
-    a hand-built graph with reshapes needs), ``seq`` positions, two blocks per stream."""
+    graph once at small executed sizes (`liveness.executed`: a trace's base sizes, else every dim 4, ``sizes`` per-dim
+    overrides, which a hand-built graph with reshapes needs; ``seq`` positions; two blocks per stream); its dead
+    findings hold at those sizes."""
     from .parameterize import parameterize
     from .solve import derive_for
     graph = getattr(model, "graph", model)
@@ -46,7 +47,7 @@ def lint(model, optimizer=ADAM, assumptions: Assumptions = Assumptions(), traini
     return sorted(found, key=lambda f: (KINDS.index(f.kind), f.params, f.reason))
 
 
-def _dead(graph, sizes, seq: int) -> list[Finding]:
+def _dead(graph, sizes, seq: int | None) -> list[Finding]:
     from .liveness import executed, liveness
     model, inputs = executed(graph, sizes, seq=seq)
     live = liveness(model, inputs=inputs)
@@ -66,12 +67,10 @@ def _dead(graph, sizes, seq: int) -> list[Finding]:
     for name, dead in layers.items():
         where = (next(iter(dead.values())) if copies[name] == 1 else
                  ", ".join(f"layer {layer}: {what}" for layer, what in sorted(dead.items())))
-        why = sorted(reasons[name])
-        found.append(Finding("dead", (name,), f"never reaches the loss ({where}): {'; '.join(why)}",
-                             "an exact zero gradient at every size (structural)",
-                             "remove the dead part, or make the reads that drop its entries use them" if not
-                             why[0].startswith("the loss is invariant") else
-                             "remove it: the loss is invariant to it whatever its value"))
+        invariant = any(key.rsplit("__", 1)[0] == name for key in live.invariant)
+        found.append(Finding("dead", (name,), f"never reaches the loss ({where}): {'; '.join(sorted(reasons[name]))}",
+                             "an exact zero gradient by structure at the executed sizes", "remove it: the loss is invariant to it whatever its value" if invariant
+                             else "remove the dead part, or make the reads that drop its entries use them"))
     return found
 
 

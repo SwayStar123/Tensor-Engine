@@ -10,10 +10,10 @@ from .. import rules
 from ..claims import BROADCAST_BACKWARD_SUM, EXPAND_FORWARD
 from ..graph import Dim, Graph, Tensor
 from .base import Primitive
-from .dependence import gather, gathered_constants
+from .dependence import Gather
 
 
-class Expand(Primitive):
+class Expand(Gather, Primitive):
     kind = "expand"
     equivariant = True
     affine = True
@@ -72,12 +72,6 @@ class Expand(Primitive):
         ins, outs = op.inputs[0].dims, op.output.dims
         return tuple(j for j, src in enumerate(copy_map(ins, outs))
                      if src is None or (repeated and outs[j] is not ins[src]))
-
-    def constants(self, op, step):
-        return gathered_constants(step)
-
-    def demand(self, op, step, out):
-        return gather(step, out)
 
     def run(self, op, xs, w, ctx):
         return expand_copies(xs[0], op.inputs[0].dims, op.output.dims, ctx.size)

@@ -80,6 +80,10 @@ class FeatureReduce(Primitive):
     def init_parity(self, op, xs, sweep):
         return xs[0]
 
+    def constants(self, op, step):
+        from .dependence import reduced_constants
+        return reduced_constants(step, op.attrs["reduce_axes"], op.attrs["keepdim"])
+
     def demand(self, op, step, out):
         from .dependence import reduction
         return reduction(step, out, op.attrs["reduce_axes"], op.attrs["keepdim"]), None

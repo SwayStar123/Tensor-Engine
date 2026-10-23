@@ -100,6 +100,7 @@ class Lerp(Primitive):
         import torch
         zeros, ones = (torch.full(s, v, dtype=torch.float64) for s, v in zip(step.shapes, (0.0, 1.0)))
         moved = step.constants[1] - step.constants[0] != 0          # the weight multiplies b - a
+        moved &= not step.same(0, 1)
         return pointwise(step, out), param_copies(step, out, [zeros, ones], guard=moved)
 
     # ----- execution -------------------------------------------------------------------------------------------------

@@ -4,7 +4,7 @@ from __future__ import annotations
 from .. import provenance, rules
 from ..exponents import ONE
 from .base import Primitive, passes
-from .dependence import gather, gathered_constants
+from .dependence import Gather
 
 
 def _inserts_constant(transform) -> bool:
@@ -12,7 +12,7 @@ def _inserts_constant(transform) -> bool:
     return transform[0] == "pad" and transform[2] not in (None, 0) and any(amount > 0 for amount in transform[1])
 
 
-class SpatialTransform(Primitive):
+class SpatialTransform(Gather, Primitive):
     kind = "spatial_transform"
     affine = True
     builders = ("spatial_transform",)
@@ -57,12 +57,6 @@ class SpatialTransform(Primitive):
 
     def init_parity(self, op, xs, sweep):
         return provenance.par_generic(xs[0]) if _inserts_constant(op.attrs["transform"]) else xs[0]
-
-    def constants(self, op, step):
-        return gathered_constants(step)
-
-    def demand(self, op, step, out):
-        return gather(step, out)
 
     def run(self, op, xs, w, ctx):
         import torch.nn.functional as F

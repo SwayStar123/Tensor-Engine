@@ -37,7 +37,7 @@ def test_dead_slices_are_reported_per_dim():
     cat = g.concat([g.linear(h, d, "W_a"), g.act(g.linear(h, d, "W_b"), "gelu")], (wide,), "cat")
     g.loss(g.linear(g.slice(cat, (half,), "back", select={0: (0.5, 1.0)}), g.dim("out"), "W_out"))
     (dead,) = [f for f in lint(g, sizes={"wide": 8}) if f.kind == "dead"]
-    assert dead.params == ("W_a",) and dead.scaling == "an exact zero gradient at every size (structural)"
+    assert dead.params == ("W_a",) and dead.scaling == "an exact zero gradient by structure at the executed sizes"
     assert dead.reason == "never reaches the loss (all of it): reshape 'back'@0 reads only wide [4, 5, 6, 7] of 8 of input 0"
 
 

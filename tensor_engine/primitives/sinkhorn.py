@@ -216,8 +216,10 @@ class Sinkhorn(Primitive):
         return provenance.par_generic(xs[0])
 
     def demand(self, op, step, out):
-        # every entry of the matrix (the last two dims) moves every entry through the normalisations
-        return [out.any((-2, -1), keepdim=True).expand(step.shapes[0])], None
+        # every entry of the matrix (the last two dims) moves every entry through the normalisations, unless a row
+        # has one entry: its softmax is the constant 1, and so is all that follows
+        read = out.any((-2, -1), keepdim=True) & (step.shapes[0][-1] > 1)
+        return [read.expand(step.shapes[0]).clone()], None
 
     # ----- execution -----------------------------------------------------------------------------------------------
     def run(self, op, xs, w, ctx):

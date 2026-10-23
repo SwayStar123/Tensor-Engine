@@ -780,7 +780,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
         duplicate each op's executor); a module's parameters that the trace never reaches (an unused submodule) are
         outside the graph, so `lint` cannot see them; the frontend refuses runtime position extents
         (`x[:, t.shape[1]:]`) and constant-zero padding (`torch.zeros`, `F.pad` on features), which limits the
-        traced held-out cases.
+        traced held-out cases; ops without a `constants` rule (delta rule, convolutions) are taken to vary, so an exact
+        zero through them is missed (conservative: reported live); deadness is checked at one executed size; a
+        normalised route over scores all but one of which are constant zeros is not recognised as a constant weight.
 
     **Prior-art follow-ups from Modula** (`references/modula`, `docs/papers/modular_norm.md`; 2026-10-23):
     - orthogonal init as an init law (exact top singular value instead of a Gaussian's expected one);
