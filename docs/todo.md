@@ -485,8 +485,6 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     (Bordelon et al. Result 1), a degeneracy no desideratum states; establish or reject the aligned-change regime for
     every optimizer with a calibrated acceptance test of the trained-logit slope (predeclared step, width range, null,
     threshold shown to reject a wrong exponent; Adam's slope is clearly negative at 4-10 steps, the damped regime).
-  - certify a contraction gap for a shipped decay gate in the executed dtype (e.g. a provable range <= 1 - delta);
-    every shipped gate currently leaves growing memory an explicit unresolved assumption under float32;
   - determine whether every finite lexicographic maximum lies in the certified gauge cone for each shipped derivation;
     this needs a certified Pareto frontier (the general implication is false, `docs/done.md`);
   - certify the symmetry of the derivation's tensors in Lean (`uniqueness.symmetry_problems` is Python): a rule-level
