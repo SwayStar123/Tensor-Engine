@@ -110,7 +110,7 @@ class Attend(Primitive):
         from dataclasses import replace
 
         from ..step_constants import StepRule, mixed_gaussian
-        from ..use_kernels import Uses, equicorrelated
+        from ..use_kernels import Uses
         score_rms, mask = sc.ctx.notes[op.inputs[0]]
         t = sc.seq_len
         require_square_first_step(op, finite_keys(op, sc.ctx, t), t)
@@ -125,14 +125,17 @@ class Attend(Primitive):
         overlap = attend_overlap(t, score_rms, mask) if t > 1 else 0.0
         out = Uses(attend_output_correlation(t, score_rms, sc.uses_of(xs[1]).within, mask), across)
 
+        value_across = float(np.diag(sc.uses_of(xs[1]).across_matrix).mean())
+
         def backward(g):
             # dv_s = Sum_t p_ts g_t: its covariance is P^T G P on the source axis, and so is that of the Jacobian Gram and
-            # of the loss kernel; dprobs keeps the query rows (independent: the key side's covariance is `softmax`'s)
+            # of the loss kernel; dprobs_ts = g_t . v_s keeps g's correlation over the query rows (times the values'
+            # between sequences), which `softmax.ScoreRows` carries to the query and key gradients
+            gu = sc.uses_of(g)
+            rows = Uses(gu.within, gu.across_matrix * value_across)
             dprobs = replace(
                 mixed_gaussian(g, d * g.rms ** 2 * ms_v, t * sc.ctx.numel(probs.dims)),
-                uses=Uses(equicorrelated(t, 0.0), 0.0), rho=0.0, rho_across=0.0,
-                share=g.share * overlap, rows_sum_zero=False)
-            gu = sc.uses_of(g)
+                uses=rows, rho=rows.mean, rho_across=rows.across_mean, share=g.share * overlap, rows_sum_zero=False)
             raw = attend_value_covariance(t, score_rms, gu.within, mask)
             scale = float(np.diag(raw).mean())
             values = Uses(raw / max(scale, 1e-12),

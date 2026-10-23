@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import math
 
+import numpy as np
+
 from .. import provenance, rules
 from ..assumptions import Coherence, GradientScale, Stated
 from ..claims import CONTRACT_BACKWARD_KEYS, CONTRACT_BACKWARD_QUERIES, CONTRACT_INIT_FORWARD, CONTRACT_SELF_DIAGONAL
@@ -168,14 +170,35 @@ class Contract(Primitive):
             return replace(g, rms=abs(f) * other.rms * g.rms, abs_mean=None, kurt=3.0, rho=uses.mean,
                            rho_across=uses.across_mean,
                            uses=uses, mixed=True, rows_sum_zero=False, inv_width=wishart_inv_width(g.inv_width, fan_in),
-                           positions=uses.seq, source_uses=None)
+                           positions=uses.seq, score_rows=None)
 
-        def key_gradient(g):
-            # dk_s = f Sum_t dS_ts q_t sums the query rows into the source axis: the query axis's Jacobian Gram and loss
-            # kernel do not describe it, its own covariance (independent rows) is both
-            uses = g.source_uses or (summed_to_zero if g.rows_sum_zero else key_independent)
-            return replace(passed(g, a, uses, sizes[1]), gram=None, loss_kernel=uses)
-        return StepRule(lambda g: (passed(g, b, query_independent, sizes[0]), key_gradient(g)), positions=queries)
+        def through_rows(g, other, transport, fan_in):
+            # a score gradient's rows (`softmax.ScoreRows`) carry its query-row correlations (signals, loss kernel, Jacobian
+            # Gram) to an operand's gradient; its mean variance relative to the rows' energy, which g.rms holds, rescales it
+            raw = transport(sc.uses_of(g).within)
+            scale = float(np.diag(raw).mean())
+            if scale <= 1e-12:
+                return replace(passed(g, other, Uses(np.eye(len(raw)), 0.0), fan_in), rms=0.0, gram=None, loss_kernel=None)
+
+            def carried(m, s):
+                return None if m is None else Uses(transport(m.within) / s, 0.0)
+            gram = None if g.gram is None else carried(g.gram, float(np.diag(transport(g.gram.within)).mean()))
+            out = passed(g, other, Uses(raw / scale, 0.0), fan_in)
+            return replace(out, rms=out.rms * math.sqrt(scale / g.score_rows.energy), gram=gram,
+                           loss_kernel=carried(g.loss_kernel, scale))
+
+        def backward(g):
+            rows = g.score_rows
+            if rows is None:
+                key = summed_to_zero if g.rows_sum_zero else key_independent
+                return passed(g, b, query_independent, sizes[0]), replace(passed(g, a, key, sizes[1]), gram=None,
+                                                                          loss_kernel=key)
+            # dq_t = f Sum_s dS_ts k_s and dk_s = f Sum_t dS_ts q_t: the rows' second moments against the other operand's
+            # position covariance (keys K, queries Q); no between-sequence part
+            k, q = sc.uses_of(b).within, sc.uses_of(a).within
+            return (through_rows(g, b, lambda lam: rows.query(lam, k), sizes[0]),
+                    through_rows(g, a, lambda lam: rows.source(lam * q), sizes[1]))
+        return StepRule(backward, positions=queries)
 
     def limit(self, op, model, xs, layer, name):
         a, b = xs

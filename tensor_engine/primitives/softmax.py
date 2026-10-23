@@ -1,12 +1,13 @@
 """softmax: attention weights over the implicit key positions (``keys`` of them), with a ``mask``."""
 from __future__ import annotations
 
+from dataclasses import dataclass
 from functools import lru_cache
 
 import numpy as np
 
 from .. import provenance, rules
-from ..assumptions import SPREAD_ATTENTION
+from ..assumptions import SPREAD_ATTENTION, Stated
 from ..claims import SOFTMAX_DERIVATIVE, SOFTMAX_UNIFORM_INIT
 from ..exponents import Mono, mono_max
 from ..graph import Graph, Tensor
@@ -15,9 +16,18 @@ from .base import KEYS, Primitive, RegimeRead, count_attrs, finite_keys, passes,
 MASKS = ("causal", "none")      # which keys a query sees (`Graph.softmax`)
 
 
+SCORE_ROWS = Stated(
+    "independent score rows",
+    "first-step covariances of a softmax score gradient's operand gradients (`ScoreRows`): each row's scores i.i.d. "
+    "Gaussian at the predicted score RMS, rows independent across queries and sequences (the self-attended score q_t . k_t "
+    "is not exchangeable with the others), values exchangeable over positions (equicorrelated within a sequence, constant "
+    "between sequences), and the gradient independent of the queries and keys it multiplies")
+
+
 class Softmax(Primitive):
     kind = "softmax"
     assumes = (SPREAD_ATTENTION,)
+    first_step_assumes = (SCORE_ROWS,)
 
     claims = ("SOFTMAX_UNIFORM_INIT", "SOFTMAX_DERIVATIVE")
 
@@ -112,13 +122,13 @@ class Softmax(Primitive):
         keys = finite_keys(op, sc.ctx, sc.seq_len)
         require_square_first_step(op, keys, sc.seq_len)
         back = softmax_backward_energy(sc.seq_len, score_rms, SOFTMAX_BACKWARD_SECOND_MOMENT.formula, mask)
-        source = softmax_source_uses(sc.seq_len, score_rms, SOFTMAX_BACKWARD_SECOND_MOMENT.formula, mask)
+        rows = score_rows(sc.seq_len, score_rms, SOFTMAX_BACKWARD_SECOND_MOMENT.formula, mask)
 
         def backward(gp):
             # the weight gradient's mean square per entry -> the score gradient's row-summed mean square (claim
             # SOFTMAX_BACKWARD_SECOND_MOMENT, averaged over i.i.d. Gaussian scores); every row of it sums to zero along
             # the keys (dS = p (dP - <p, dP>): shifting all of a query's scores leaves the softmax unchanged)
-            return (replace(mixed_gaussian(gp, gp.rms ** 2 * back), rows_sum_zero=True, source_uses=source),)
+            return (replace(mixed_gaussian(gp, gp.rms ** 2 * back), rows_sum_zero=True, score_rows=rows),)
         return StepRule(backward)
 
     limit_masked = True
@@ -195,17 +205,19 @@ def _row_mean(per_row, seq_len: int, mask) -> float:
     return float(np.mean([per_row(k + 1) for k in range(seq_len)]))
 
 
+def _forward_row_energy(keys: int, score_rms: float) -> float:
+    """E Sum p^2 of one Gaussian-score softmax row of ``keys`` keys."""
+    if keys == 1:
+        return 1.0
+    if score_rms < 1e-6:
+        return 1.0 / keys
+    return mean_sum_p2(keys, score_rms)
+
+
 def softmax_forward_energy(seq_len: int, score_rms: float, mask="causal") -> float:
     """Position-averaged squared-weight energy of Gaussian-score softmax rows."""
     score_rms = round(score_rms, 3)
-
-    def row(keys: int) -> float:
-        if keys == 1:
-            return 1.0
-        if score_rms < 1e-6:
-            return 1.0 / keys
-        return mean_sum_p2(keys, score_rms)
-    return _row_mean(row, seq_len, mask)
+    return _row_mean(lambda keys: _forward_row_energy(keys, score_rms), seq_len, mask)
 
 
 def _backward_row_energy(keys: int, score_rms: float, row_energy) -> float:
@@ -223,23 +235,60 @@ def softmax_backward_energy(seq_len: int, score_rms: float, row_energy, mask="ca
     return _row_mean(lambda keys: _backward_row_energy(keys, score_rms, row_energy), seq_len, mask)
 
 
-def softmax_source_uses(seq_len: int, score_rms: float, row_energy, mask="causal"):
-    """The covariance across keys of the gradient the scores' queries send to a key, Sum_t dS_ts q_t, normalised to unit mean
-    variance (`use_kernels.Uses`), for independent query rows: row t's n_t visible keys are exchangeable with the sum-zero
-    block a_t (I - (11^T - I) / (n_t - 1)), a_t = (row energy) / n_t (claim SOFTMAX_BACKWARD_SECOND_MOMENT, averaged over the
-    score law); None if no row has two visible keys."""
-    from ..use_kernels import Uses
+@dataclass(frozen=True)
+class ScoreRows:
+    """Second moments of a score gradient dS_t = P_t (dP_t - <P_t, dP_t>) for weight gradients dP_ts = dO_t . v_s with values
+    exchangeable over positions (their common part cancels): E[dS_t dS_t'^T] = Lambda_tt' D_tt' (Lambda: the correlation of dO
+    over the query rows). Rows are independent across queries and sequences and exchangeable over their visible keys A_t (n_t of
+    them), with Pi_t the centring projector on A_t: D_tt = beta_t Pi_t, beta_t = (row energy) / (n_t - 1) (claim
+    SOFTMAX_BACKWARD_SECOND_MOMENT averaged over the score law), and D_tt' = gamma_t gamma_t' Pi_t Pi_t' (t != t'), from
+    E[diag(p)(I - 1 p^T)] = gamma_t Pi_t, gamma_t = (1 - E Sum p^2) / (n_t - 1). Between sequences D vanishes (values constant
+    across sequences cancel in Pi)."""
+    visible: np.ndarray                 # (queries, keys)
+    beta: np.ndarray
+    gamma: np.ndarray
+
+    @property
+    def energy(self) -> float:
+        """The position-averaged row energy (`softmax_backward_energy`): the scale of `query` and `source` at Lambda = I."""
+        return float((self.beta * (self.visible.sum(axis=1) - 1)).mean())
+
+    def _coefficients(self) -> np.ndarray:
+        c = np.outer(self.gamma, self.gamma)
+        np.fill_diagonal(c, self.beta)
+        return c
+
+    def query(self, weights: np.ndarray, keys: np.ndarray) -> np.ndarray:
+        """Cov(Sum_s dS_ts k_s, Sum_s dS_t's k_s) = weights_tt' tr(D_tt' K): the query-axis covariance of a contraction's
+        query gradient, for query-row correlation ``weights`` and the keys' position covariance K = ``keys``."""
+        m = self.visible.astype(float)
+        n = m.sum(axis=1)
+        mixed = m @ (m.T * (keys @ m.T)) / n[None, :]           # 1_{A cap B}^T K 1_B / n_B
+        trace = ((m * np.diag(keys)) @ m.T - mixed - mixed.T
+                 + (m @ m.T) * (m @ keys @ m.T) / np.outer(n, n))  # tr(Pi_t Pi_t' K)
+        return weights * self._coefficients() * trace
+
+    def source(self, weights: np.ndarray) -> np.ndarray:
+        """Sum_tt' weights_tt' D_tt': the key-axis covariance of Sum_t dS_ts q_t for weights Lambda o Q (Q: the queries'
+        position covariance)."""
+        m = self.visible.astype(float)
+        mean = m / m.sum(axis=1)[:, None]
+        w = weights * self._coefficients()
+        mixed = ((m.T @ w) * mean.T) @ m                        # Sum w_tt' 1_{A_t}(s) 1_{A_t'}(s) 1_{A_t'}(s') / n_t'
+        return np.diag(np.diag(m.T @ w @ m)) - mixed - mixed.T + mean.T @ (w * (m @ m.T)) @ mean
+
+
+def score_rows(seq_len: int, score_rms: float, row_energy, mask="causal") -> ScoreRows | None:
+    """The `ScoreRows` of Gaussian-score softmax rows over ``mask``'s visible keys; None if no row has two visible keys."""
     score_rms = round(score_rms, 3)
     visible = _visible(seq_len, mask)
     counts = visible.sum(axis=1)
-    energy = {int(n): _backward_row_energy(int(n), score_rms, row_energy) for n in set(counts) if n > 1}
-    rows = counts > 1
-    n = counts[rows]
-    energies = np.array([energy[int(k)] for k in n])
-    v = visible[rows].astype(float)
-    cov = np.diag(v.T @ (energies / (n - 1))) - v.T @ (v * (energies / (n * (n - 1)))[:, None])
-    scale = float(np.diag(cov).mean()) if rows.any() else 0.0
-    return Uses(cov / scale, 0.0) if scale > 0 else None
+    if not (counts > 1).any():
+        return None
+    rank = np.maximum(counts - 1, 1)
+    beta = np.array([_backward_row_energy(int(n), score_rms, row_energy) for n in counts]) / rank
+    gamma = np.array([1.0 - _forward_row_energy(int(n), score_rms) for n in counts]) / rank
+    return ScoreRows(visible, beta, gamma)
 
 
 def _visible(seq_len: int, mask) -> np.ndarray:

@@ -216,30 +216,80 @@ def test_attention_transports_a_query_covariance_as_p_t_lambda_p(mask):
     np.testing.assert_allclose(kernel.across_matrix, p.T @ across @ p / scale, rtol=0.0, atol=1e-12)
 
 
-def test_softmax_source_uses_sums_the_sum_zero_row_blocks_over_the_visible_keys():
-    """Dense reference at uniform weights: a row of n visible keys contributes a (I - (11^T - I) / (n - 1)) with
-    a = (n - 1) / n^3 (claim SOFTMAX_BACKWARD_SECOND_MOMENT at P = 1/n: E dS_k^2 = P^2 (1 - 2 P + n P^2))."""
-    from tensor_engine.claims import SOFTMAX_BACKWARD_SECOND_MOMENT
-    from tensor_engine.primitives.softmax import softmax_source_uses
-    from tensor_engine.use_kernels import equicorrelated
+def _centring(visible):
+    """The centring projector Pi_t on each row's visible keys: (rows, keys, keys)."""
+    m = visible.astype(float)
+    return np.stack([np.diag(r) - np.outer(r, r) / r.sum() for r in m])
 
-    t = 4
-    expected = np.zeros((t, t))
-    for n in range(2, t + 1):
-        expected[:n, :n] += (n - 1) / n ** 3 * (np.eye(n) - (np.ones((n, n)) - np.eye(n)) / (n - 1))
+
+def test_score_rows_are_the_centring_projectors_of_the_visible_keys():
+    """Dense reference: D_tt = beta_t Pi_t and D_tt' = gamma_t gamma_t' Pi_t Pi_t' (explicit projectors) for a random row
+    correlation, key and query covariance, causal and unmasked; at uniform weights a row of n keys gives the sum-zero block
+    (n - 1) / n^3 (I - (11^T - I) / (n - 1)) (claim SOFTMAX_BACKWARD_SECOND_MOMENT at P = 1/n) and gamma = 1 / n."""
+    from tensor_engine.claims import SOFTMAX_BACKWARD_SECOND_MOMENT
+    from tensor_engine.primitives.softmax import score_rows
+
+    t = 5
+    rng = np.random.default_rng(0)
+
+    def covariance():
+        a = rng.standard_normal((t, t))
+        return a @ a.T / t + np.eye(t)
+    weights, keys, queries = covariance(), covariance(), covariance()
     formula = SOFTMAX_BACKWARD_SECOND_MOMENT.formula
-    causal = softmax_source_uses(t, 0.0, formula, "causal")
-    np.testing.assert_allclose(causal.within, expected / np.diag(expected).mean(), rtol=0.0, atol=1e-12)
-    np.testing.assert_allclose(softmax_source_uses(t, 0.0, formula, "none").within, equicorrelated(t, -1 / (t - 1)),
-                               rtol=0.0, atol=1e-12)
-    assert softmax_source_uses(1, 0.0, formula, "causal") is None        # one key per row: nothing flows back
+    for mask in ("causal", "none"):
+        rows = score_rows(t, 1.5, formula, mask)
+        pi = _centring(rows.visible)
+        pair = np.einsum("t,u,tab,ubc->tuac", rows.gamma, rows.gamma, pi, pi)
+        pair[np.arange(t), np.arange(t)] = rows.beta[:, None, None] * pi
+        np.testing.assert_allclose(rows.query(weights, keys), weights * np.einsum("tuac,ca->tu", pair, keys), atol=1e-12)
+        np.testing.assert_allclose(rows.source(weights * queries), np.einsum("tu,tuac->ac", weights * queries, pair),
+                                   atol=1e-12)
+    uniform = score_rows(t, 0.0, formula, "causal")
+    n = np.arange(1, t + 1)
+    np.testing.assert_allclose(uniform.gamma[1:], 1 / n[1:], atol=1e-12)
+    expected = sum((k - 1) / k ** 3 * np.pad(np.eye(k) - (np.ones((k, k)) - np.eye(k)) / (k - 1), (0, t - k))
+                   for k in range(2, t + 1))
+    np.testing.assert_allclose(uniform.source(np.eye(t)), expected, atol=1e-12)
+    np.testing.assert_allclose(np.diag(uniform.query(np.eye(t), np.eye(t))), (n - 1) / n ** 2, atol=1e-12)
+    assert score_rows(1, 0.0, formula, "causal") is None        # one key per row: nothing flows back
+
+
+def test_score_rows_match_the_executed_softmax_backward():
+    """Monte Carlo of the shipped softmax's backward (autograd through `softmax.softmax`) at Gaussian scores of RMS 2,
+    independent across query rows, weight gradients dP_ts = dO_t . v_s with dO correlated over the rows, and correlated keys
+    and queries: the query gradient Sum_s dS_ts k_s and the key gradient Sum_t dS_ts q_t have the covariances of
+    `ScoreRows.query` and `ScoreRows.source` (relative Frobenius error 3%: Monte Carlo and the 20000-draw row moments)."""
+    from tensor_engine.claims import SOFTMAX_BACKWARD_SECOND_MOMENT
+    from tensor_engine.primitives.softmax import score_rows, softmax
+
+    t, n, d, c = 4, 100000, 8, 4
+    gen = torch.Generator().manual_seed(0)
+    weights = 0.5 * np.eye(t) + 0.5
+    keys = np.eye(t) + 0.3 * np.ones((t, t)) + np.diag([0.5, 0.0, 0.2, 0.0])
+    queries = 0.7 * np.eye(t) + 0.3
+
+    def correlated(cov, *shape):
+        z = torch.randn(n, t, *shape, generator=gen, dtype=torch.float64)
+        return torch.einsum("tu,nu...->nt...", torch.tensor(np.linalg.cholesky(cov)), z)
+    scores = (2.0 * torch.randn(n, t, t, generator=gen, dtype=torch.float64)).requires_grad_()
+    d_probs = torch.einsum("ntd,nsd->nts", correlated(weights, d), torch.randn(n, t, d, generator=gen,
+                                                                                dtype=torch.float64)) / d ** 0.5
+    (softmax(scores.unsqueeze(-1), "causal").squeeze(-1) * d_probs).sum().backward()
+    d_scores = scores.grad
+    dq = torch.einsum("nts,nsc->ntc", d_scores, correlated(keys, c))
+    dk = torch.einsum("nts,ntc->nsc", d_scores, correlated(queries, c))
+    rows = score_rows(t, 2.0, SOFTMAX_BACKWARD_SECOND_MOMENT.formula, "causal")
+    for executed, predicted in ((dq, rows.query(weights, keys)), (dk, rows.source(weights * queries))):
+        measured = (torch.einsum("ntc,nuc->tu", executed, executed) / (n * c)).numpy()
+        assert np.linalg.norm(predicted - measured) <= 0.03 * np.linalg.norm(measured), (predicted, measured)
 
 
 ATTENTION_BASE = {"width": 8, "head": 8, "classes": 4}
 SKEWED_TARGETS = DataLaw(targets=(0.7, 0.1, 0.1, 0.1))     # a shared loss gradient: the loss kernel is not the identity
 # Budget for the model error of the signal covariance (assumption 4, i.i.d. Gaussian scores; the self-attended key's score
-# q_t . k_t is not exchangeable with the others): measured kernel errors W_k 4-5%, W_v 8% (skewed law) and 10% +- 3%
-# (i.i.d. law); step coherence W_k 1%, W_v 6-7% (unexplained).
+# q_t . k_t is not exchangeable with the others): measured kernel errors W_q 7% (i.i.d. law) and 9% (skewed law), W_k 4-5%,
+# W_v 8% (skewed law) and 10% +- 3% (i.i.d. law); step coherence W_q 1-2%, W_k 1%, W_v 6-7% (unexplained).
 SIGNAL_MODEL_ERROR = 0.10
 
 
@@ -305,12 +355,13 @@ def _assert_matches_executed(engine, jackknife):
 
 @pytest.mark.parametrize("name,field,data", [("W_v", "uses", SKEWED_TARGETS), ("W_v", "loss_kernel", SKEWED_TARGETS),
                                              ("W_v", "uses", None), ("W_k", "uses", SKEWED_TARGETS),
-                                             ("W_k", "loss_kernel", SKEWED_TARGETS)])
+                                             ("W_k", "loss_kernel", SKEWED_TARGETS), ("W_q", "uses", SKEWED_TARGETS),
+                                             ("W_q", "loss_kernel", SKEWED_TARGETS), ("W_q", "uses", None)])
 def test_square_attention_signal_kernels_match_the_executed_backward_signals(name, field, data):
-    """The value gradient is Sum_t p_ts g_t (the query signals transported by P), the key gradient Sum_t dS_ts q_t (the
-    softmax rows' sum-zero blocks over the visible keys): the engine's kernels on the source axis against the executed
-    covariance, at a skewed target law (a shared loss gradient) where the query-axis kernel is far from either, and for
-    W_v also at the i.i.d. law (where its uses and loss kernel coincide)."""
+    """The value gradient is Sum_t p_ts g_t (the query signals transported by P), the key and query gradients Sum_t dS_ts q_t
+    and Sum_s dS_ts k_s (the softmax rows' second moments, `softmax.ScoreRows`): the engine's kernels against the executed
+    covariance, at a skewed target law (a shared loss gradient) where the attention output's kernel is far from any of them,
+    and at the i.i.d. law (where uses and loss kernel coincide)."""
     result = predict(_causal_attention_graph(), ADAM, ATTENTION_BASE, {}, 4, 4, data=data)
     delta = result.params[(name, 0)].law.delta
     _assert_matches_executed(getattr(delta, field), _executed_signal_kernels(name, data))
@@ -318,7 +369,7 @@ def test_square_attention_signal_kernels_match_the_executed_backward_signals(nam
 
 def _assert_shared_matches_executed(shared, name, data, iid_mixing):
     """`Coherence.shared` against its formula on the executed covariances at ``data``; the Jacobian's Gram matrix is the
-    i.i.d. law's when ``iid_mixing`` (W_v reads the Jacobian through P), else the loss kernel (W_k)."""
+    i.i.d. law's when ``iid_mixing`` (W_v, W_q: their Jacobians read the attention output's), else the loss kernel (W_k)."""
     from tensor_engine.use_kernels import Uses, coherence
 
     def formula(within, across, *iid):
@@ -335,10 +386,42 @@ def test_square_attention_key_step_coherence_matches_the_executed_signals():
     _assert_shared_matches_executed(result.params[("W_k", 0)].law.coherence.shared, "W_k", SKEWED_TARGETS, False)
 
 
+@pytest.mark.parametrize("name", ["W_v", "W_q"])
 @pytest.mark.parametrize("data", [SKEWED_TARGETS, None], ids=["skewed", "iid"])
-def test_square_attention_value_step_coherence_matches_the_executed_signals(data):
+def test_square_attention_value_and_query_step_coherence_match_the_executed_signals(name, data):
     result = predict(_causal_attention_graph(), ADAM, ATTENTION_BASE, {}, 4, 4, data=data)
-    _assert_shared_matches_executed(result.params[("W_v", 0)].law.coherence.shared, "W_v", data, True)
+    _assert_shared_matches_executed(result.params[(name, 0)].law.coherence.shared, name, data, True)
+
+
+def test_attention_first_step_states_its_score_row_law():
+    from tensor_engine.primitives.softmax import SCORE_ROWS
+    assert SCORE_ROWS in predict(_causal_attention_graph(), ADAM, ATTENTION_BASE, {}, 2, 4).stated
+    assert SCORE_ROWS not in predict(mlp(), ADAM, {"in": 8, "hidden": 8, "out": 4}, {"width": 1.0}, 2, 1).stated
+
+
+@pytest.mark.parametrize("data", [SKEWED_TARGETS, None], ids=["skewed", "iid"])
+def test_the_query_gradient_must_not_have_independent_rows(monkeypatch, data):
+    """Mutation: W_q's gradient with independent, equal query rows and the attention output's loss kernel (the rule before
+    `ScoreRows.query`) fails the executed comparison of its covariance (the first row, one visible key, has none)."""
+    from dataclasses import replace
+
+    from tensor_engine.primitives.contract import Contract
+    from tensor_engine.use_kernels import Uses
+
+    original = Contract.first_step
+
+    def independent_query_rows(self, op, xs, y, sc):
+        rule = original(self, op, xs, y, sc)
+
+        def backward(g):
+            query, key = rule.backward(g)
+            return replace(query, uses=Uses(np.eye(query.uses.seq), 0.0), loss_kernel=g.loss_kernel), key
+        return replace(rule, backward=backward)
+    monkeypatch.setattr(Contract, "first_step", independent_query_rows)
+    law = predict(_causal_attention_graph(), ADAM, ATTENTION_BASE, {}, 4, 4, data=data).params[("W_q", 0)].law
+    for field in ("uses", "loss_kernel"):
+        with pytest.raises(AssertionError):
+            _assert_matches_executed(getattr(law.delta, field), _executed_signal_kernels("W_q", data))
 
 
 def test_the_key_gradient_must_not_carry_the_query_axis_loss_kernel(monkeypatch):
