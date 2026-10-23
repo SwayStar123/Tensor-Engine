@@ -8,6 +8,7 @@ from ..capture import shifted
 from ..claims import ADD_BACKWARD, ADD_BOUND, ADD_FORWARD, BROADCAST_BACKWARD_SUM
 from ..exponents import ONE
 from ..graph import Dim, Graph, Tensor
+from ..lipschitz import OpBound, const, no_rule
 from .base import ALL, POSITION, SHIFTS, Primitive, passes
 
 
@@ -101,6 +102,18 @@ class Bias(Primitive):
         return xs[0]                        # b is deterministic at init
 
     # ----- execution -----------------------------------------------------------------------------------------------
+    def lipschitz(self, op, xs, weight, ctx):
+        if op.attrs.get("channel_axis") is not None:
+            return no_rule(op, "a channel-axis layout")
+        # every entry of the (sliced) bias is repeated equally often over a slot, so the slot RMS is the bias's RMS
+        return OpBound(("rms",), (const(1.0),), xs[0].size_in("rms") + weight, weight=const(1.0))
+
+    def weight_norm(self, op, w, ctx):
+        if op.attrs.get("param_slice") is not None:
+            lo, hi = self._slice_bounds(op, len(w), ctx.size(op.attrs["bias_dims"][0]))
+            w = w[lo:hi]
+        return w.pow(2).mean().sqrt().item()
+
     def run(self, op, xs, w, ctx):
         from .. import torch_ops
         if op.attrs.get("param_slice") is not None:

@@ -21,6 +21,8 @@ Each `Activation` says, for one activation name (what `Graph.act` records as ``f
   constants of a degenerate zero-RMS Gaussian rather than a symmetric finite-difference convention.
 * ``second_moment_claim``: for a homogeneous activation, the claim whose constant ``second_moment`` is
   E[phi(z)^2] for z ~ N(0, 1), so its unit-scaling constant is exact (`constants.act_rms`; else quadrature).
+* ``lipschitz`` / ``magnitude``: sup |phi'| (rounded up) and (a, b, cap) with |phi(x)| <= min(a + b |x|, cap) (cap None:
+  none), what the Lipschitz certificate's rule reads (`lipschitz`; checked on a grid by `tests/test_lipschitz.py`).
 * ``lipschitz_claim`` / ``backward_claim``: the claims bounding its output's change by its input's and its derivative
   (the act rule's delta and backward); None reads the shared claims ACT_LIPSCHITZ / ACT_BACKWARD, which cover the first
   activations (relu, tanh, sigmoid, silu, gelu); an activation they do not mention names its own.
@@ -176,9 +178,13 @@ class Activation:
     preserves_values: bool = False           # the executed activation returns its input unchanged
     strictly_positive: bool = False          # every finite executed output is positive
     gaussian_mean_nonzero: bool | None = None # exact property under a nondegenerate centred Gaussian
+    lipschitz: float | None = None           # sup |phi'|, rounded up (required)
+    magnitude: tuple | None = None           # (a, b, cap): |phi(x)| <= min(a + b |x|, cap) (required)
     _float32_contraction: Float32Contraction | None = field(init=False, repr=False, default=None)
 
     def __post_init__(self):
+        if self.lipschitz is None or self.magnitude is None:
+            raise ValueError("an activation states its Lipschitz constant and magnitude bound")
         contraction = getattr(self.torch, "float32_contraction", None)
         if contraction is not None and type(self.torch) is not _CertifiedFloat32Contraction:
             raise TypeError("activation contraction certificates must be created by Float32Contraction.wrap")
@@ -190,62 +196,73 @@ class Activation:
         return self._float32_contraction
 
 
+# sup GELU' = GELU'(sqrt 2) = Phi(sqrt 2) + sqrt 2 phi(sqrt 2)
+GELU_LIPSCHITZ = 0.5 * (1 + math.erf(1)) + math.exp(-1) / math.sqrt(math.pi)
+
 ACTIVATIONS: dict[str, Activation] = {
     "identity": Activation("homogeneous", _identity, _identity, modules=("torch.nn.Identity",), odd=True,
-                           preserves_values=True),
+                           preserves_values=True, lipschitz=1.0, magnitude=(0.0, 1.0, None)),
     "relu": Activation("homogeneous", "torch.nn.functional.relu", lambda x: np.maximum(x, 0.0),
                        modules=("torch.nn.ReLU",), functions=("torch.nn.functional.relu", "torch.relu"),
                        methods=("relu",), forward_claim="ACT_RELU_FORWARD", flat_at_zero=True, derivative_at_zero=0.0,
-                       second_moment_claim="ACT_RELU_FORWARD", breakpoints=(0.0,), gaussian_mean_nonzero=True),
+                       second_moment_claim="ACT_RELU_FORWARD", breakpoints=(0.0,), gaussian_mean_nonzero=True,
+                       lipschitz=1.0, magnitude=(0.0, 1.0, None)),
     "relu6": Activation("bounded_input", "torch.nn.functional.relu6", _relu6,
                         modules=("torch.nn.ReLU6",), functions=("torch.nn.functional.relu6",),
                         forward_claim="ACT_BOUNDED_FORWARD", flat_at_zero=True, derivative_at_zero=0.0,
-                        breakpoints=(0.0, 6.0), gaussian_mean_nonzero=True),
+                        breakpoints=(0.0, 6.0), gaussian_mean_nonzero=True, lipschitz=1.0, magnitude=(0.0, 1.0, 6.0)),
     "hardsigmoid": Activation("bounded_input", "torch.nn.functional.hardsigmoid", _hardsigmoid,
                               modules=("torch.nn.Hardsigmoid",), functions=("torch.nn.functional.hardsigmoid",),
                               forward_claim="ACT_HARDSIGMOID_FORWARD", zero_at_zero=False,
-                              derivative_at_zero=1 / 6, breakpoints=(-3.0, 3.0), gaussian_mean_nonzero=True),
+                              derivative_at_zero=1 / 6, breakpoints=(-3.0, 3.0), gaussian_mean_nonzero=True,
+                              lipschitz=1 / 6, magnitude=(0.5, 1 / 6, 1.0)),
     "hardswish": Activation("bounded_input", "torch.nn.functional.hardswish", _hardswish,
                             modules=("torch.nn.Hardswish",), functions=("torch.nn.functional.hardswish",),
                             forward_claim="ACT_BOUNDED_FORWARD", derivative_at_zero=0.5, breakpoints=(-3.0, 3.0),
-                            gaussian_mean_nonzero=True),
+                            gaussian_mean_nonzero=True, lipschitz=1.5, magnitude=(0.0, 1.0, None)),
     "tanh": Activation("bounded_input", "torch.tanh", np.tanh, modules=("torch.nn.Tanh",),
                        functions=("torch.tanh", "torch.nn.functional.tanh"), methods=("tanh",), odd=True,
-                       forward_claim="ACT_BOUNDED_FORWARD"),
+                       forward_claim="ACT_BOUNDED_FORWARD", lipschitz=1.0, magnitude=(0.0, 1.0, 1.0)),
     "gelu": Activation("bounded_input", "torch.nn.functional.gelu",
                        lambda x: 0.5 * x * (1.0 + _erf(x / math.sqrt(2.0))),
                        modules=("torch.nn.GELU",), functions=("torch.nn.functional.gelu",),
-                       forward_claim="ACT_BOUNDED_FORWARD", derivative_at_zero=0.5, gaussian_mean_nonzero=True),
+                       forward_claim="ACT_BOUNDED_FORWARD", derivative_at_zero=0.5, gaussian_mean_nonzero=True,
+                       lipschitz=GELU_LIPSCHITZ, magnitude=(0.0, 1.0, None)),
     "silu": Activation("bounded_input", "torch.nn.functional.silu", lambda x: x / (1.0 + np.exp(-x)),
                        modules=("torch.nn.SiLU",), functions=("torch.nn.functional.silu",),
-                       forward_claim="ACT_BOUNDED_FORWARD", derivative_at_zero=0.5, gaussian_mean_nonzero=True),
+                       forward_claim="ACT_BOUNDED_FORWARD", derivative_at_zero=0.5, gaussian_mean_nonzero=True,
+                       lipschitz=1.09984, magnitude=(0.0, 1.0, None)),
     "sigmoid": Activation("bounded_input", "torch.sigmoid", lambda x: 1.0 / (1.0 + np.exp(-x)),
                           modules=("torch.nn.Sigmoid",), functions=("torch.sigmoid", "torch.nn.functional.sigmoid"),
                           methods=("sigmoid",), forward_claim="ACT_SIGMOID_FORWARD", zero_at_zero=False,
-                          derivative_at_zero=0.25, strictly_positive=True, gaussian_mean_nonzero=True),
+                          derivative_at_zero=0.25, strictly_positive=True, gaussian_mean_nonzero=True,
+                          lipschitz=0.25, magnitude=(0.5, 0.25, 1.0)),
     # |sin z| <= min(|z|, 1), |sin z| >= (2/pi)|z| for |z| <= pi/2, |sin'| <= 1: the bounds the bounded-input
     # rules use for tanh (output ~ input for an O(1) input, 1-Lipschitz, derivative O(1)); for a large input it
     # is not even monotone, hence the O(1)-input requirement. Like GELU it has no Lean claim of its own.
-    "sin": Activation("bounded_input", "torch.sin", np.sin, functions=("torch.sin",), methods=("sin",), odd=True),
+    "sin": Activation("bounded_input", "torch.sin", np.sin, functions=("torch.sin",), methods=("sin",), odd=True,
+                      lipschitz=1.0, magnitude=(0.0, 1.0, 1.0)),
     # exp(g_min sigmoid(x)) in [e^g_min, 1] (claims.BOUNDED_DECAY_FORWARD): O(1) whatever its input, like sigmoid
     "bounded_decay": Activation("bounded_input", _BOUNDED_DECAY_EXECUTOR, _bounded_decay_numpy,
                                 functions=("tensor_engine.activations.bounded_decay",),
                                 forward_claim="BOUNDED_DECAY_FORWARD", zero_at_zero=False,
                                 derivative_at_zero=-1.25 * math.exp(-2.5),
-                                gaussian_mean_nonzero=True),
+                                gaussian_mean_nonzero=True, lipschitz=0.30197, magnitude=(1.0, 0.0, 1.0)),
     # router scores: positive, O(1) for an O(1) input (softplus 0 = log 2), Lipschitz 1 and 1/2; for a large input
     # softplus is linear and for a very negative one exponentially small, hence the O(1)-input requirement. Executed as
     # F.softplus (beta 1; x itself above its threshold 20, within e^-20 of log(1 + e^x))
     "softplus": Activation("bounded_input", "torch.nn.functional.softplus", _softplus,
                            functions=("torch.nn.functional.softplus",), forward_claim="ACT_SOFTPLUS_FORWARD",
                            zero_at_zero=False, derivative_at_zero=0.5, lipschitz_claim="ACT_SOFTPLUS_LIPSCHITZ",
-                           backward_claim="ACT_SOFTPLUS_BACKWARD", gaussian_mean_nonzero=True),
+                           backward_claim="ACT_SOFTPLUS_BACKWARD", gaussian_mean_nonzero=True,
+                           lipschitz=1.0, magnitude=(math.log(2), 1.0, None)),
     "sqrt_softplus": Activation("bounded_input", sqrt_softplus, lambda x: np.sqrt(_softplus(x)),
                                 functions=("tensor_engine.activations.sqrt_softplus",),
                                 forward_claim="ACT_SOFTPLUS_FORWARD", zero_at_zero=False,
                                 derivative_at_zero=0.25 / math.sqrt(math.log(2)),
                                 lipschitz_claim="ACT_SOFTPLUS_LIPSCHITZ", backward_claim="ACT_SOFTPLUS_BACKWARD",
-                                gaussian_mean_nonzero=True),
+                                gaussian_mean_nonzero=True, lipschitz=0.31909,
+                                magnitude=(math.sqrt(math.log(2)), 0.5 / math.sqrt(math.log(2)), None)),
 }
 
 

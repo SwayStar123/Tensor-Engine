@@ -10,6 +10,7 @@ from ..capture import Law
 from ..claims import GAIN_PARAM_GRADIENT, L2_NORM_BACKWARD, L2_NORM_OUTPUT, RMS_NORM_BACKWARD, RMS_NORM_OUTPUT
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Dim, Graph, Tensor, total_size
+from ..lipschitz import OpBound, const, no_rule
 from .base import SCALE, Primitive, RegimeRead, mapped_parameter, passes
 
 STATS = ("features", "batch_positions")     # what a statistic is computed over (`Graph.norm`)
@@ -154,6 +155,23 @@ class Norm(Primitive):
         return xs[0]                        # x / rms(x) is odd; gains are deterministic
 
     # ----- execution -----------------------------------------------------------------------------------------------
+    def lipschitz(self, op, xs, weight, ctx):
+        if op.attrs.get("stats") == "batch_positions":
+            return no_rule(op, "batch statistics couple the slots")
+        eps = _eps(op, ctx)
+        if eps <= 0:
+            return no_rule(op, "eps = 0: x / |x| is not Lipschitz at 0")
+        # x -> x / sqrt(ms(x) + eps) per normalised group (l2: sum, after mean removal for layer): Jacobian at most
+        # 1 / sqrt(eps) in RMS, output RMS at most 1 (l2: n^-1/2); the gain then multiplies entrywise
+        c = abs(op.attrs.get("constant_gain", 1.0))
+        unit = 1 / math.sqrt(ctx.numel(op.attrs["over"])) if op.attrs["norm_kind"] == "l2" else 1.0
+        g = const(1.0) if weight is None else weight
+        return OpBound(("rms",), (c * g * (1 / math.sqrt(eps)),), c * g * unit,
+                       weight=None if weight is None else const(c * unit))
+
+    def weight_norm(self, op, w, ctx):
+        return w.abs().max().item()
+
     def run(self, op, xs, w, ctx):
         from .. import torch_ops
         return torch_ops.norm(xs[0], len(op.attrs["over"]), w, eps=_eps(op, ctx),

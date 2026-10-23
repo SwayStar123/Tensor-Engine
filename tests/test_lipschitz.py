@@ -1,0 +1,217 @@
+"""Lipschitz certificates (`tensor_engine.lipschitz`): the bound algebra, the norm conversions, every primitive's rule
+checked numerically (random points and a gradient ascent on the ratio), and composed certificates of whole models."""
+from __future__ import annotations
+
+import math
+
+import numpy as np
+import pytest
+import torch
+
+from tensor_engine import ADAM, derive, lipschitz as L, parameterize
+from tensor_engine.activations import ACTIVATIONS, numpy_functions
+from tensor_engine.claims import lipschitz as lipschitz_claims
+from tensor_engine.model_zoo import models
+from tensor_engine.primitives import PRIMITIVES, of
+from tensor_engine.primitives.base import Primitive
+from tensor_engine.torch_model import GraphModel, Shape
+from tensor_engine.validate import _draw_inputs
+
+from .lipschitz_harness import OpCheck, norm_of
+from .patching import patch_claim
+
+TOL = 1 + 1e-9
+SEQ = 5
+
+
+# ----- the bound algebra ------------------------------------------------------------------------------------------
+
+def test_bounds_simplify_and_evaluate():
+    a, b = L.symbol("a"), L.symbol("b")
+    expr = L.least(a * 2 + b, 3.0) * a
+    assert expr.evaluate({"a": 1.0, "b": 0.5}) == 2.5
+    assert expr.evaluate({"a": 2.0, "b": 0.5}) == 6.0
+    assert expr.symbols() == {"a", "b"}
+    assert (L.const(2) + 3).kind == "const" and (L.const(2) * 3).value == 6
+    infinite = L.unbounded("why")
+    assert not (a + infinite).bounded and (a + infinite).reasons == {"why"}
+    assert L.least(infinite, a) is a                          # a bound that holds makes the min finite
+    assert (L.ZERO * infinite).value == 0                     # the output does not depend on that factor
+    assert L.least(infinite, L.unbounded("other")).reasons == {"why", "other"}
+    with pytest.raises(ValueError):
+        L.const(-1.0)
+
+
+def test_deep_bounds_evaluate_without_recursion():
+    x = L.symbol("x")
+    for _ in range(20000):
+        x = x * 1.0001 + L.symbol("y")
+    assert math.isfinite(x.evaluate({"x": 1.0, "y": 1e-6}))
+
+
+@pytest.mark.parametrize("source", L.NORMS)
+@pytest.mark.parametrize("target", L.NORMS)
+def test_conversions_hold_and_are_attained(source, target):
+    """||x||_target <= c ||x||_source on random and extreme slots, with equality reached by one of them."""
+    n, keys = 6, 4
+    gen = torch.Generator().manual_seed(0)
+    xs = [torch.randn(3, 2, keys, n, generator=gen, dtype=torch.float64) for _ in range(20)]
+    spike = torch.zeros(1, 1, keys, n, dtype=torch.float64)
+    spike[..., 0, 0] = 1.0
+    xs += [torch.ones(1, 1, keys, n, dtype=torch.float64), spike]
+    c = L.convert(source, target, n, keys)
+    ratios = [L.measure(x, target, 1, 2) / L.measure(x, source, 1, 2) for x in xs]
+    assert max(ratios) <= c * TOL
+    if source != "keys_l1" and target != "keys_l1":
+        assert max(ratios) == pytest.approx(c)
+
+
+# ----- activations' constants ------------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("name", list(ACTIVATIONS))
+def test_activation_constants_hold_on_a_grid(name):
+    """sup |phi'| (by divided differences on a fine grid) is at most the declared constant and within 1e-4 of it; the
+    magnitude bound holds."""
+    act, phi = ACTIVATIONS[name], numpy_functions()[name]
+    x = np.linspace(-40, 40, 800001)
+    y = phi(x)
+    slopes = np.abs(np.diff(y) / np.diff(x))
+    assert slopes.max() <= act.lipschitz * TOL
+    assert slopes.max() >= act.lipschitz - 1e-4
+    a, b, cap = act.magnitude
+    assert np.all(np.abs(y) <= a + b * np.abs(x) + 1e-12)
+    if cap is not None:
+        assert np.abs(y).max() <= cap * TOL
+
+
+# ----- every primitive has a rule, checked numerically --------------------------------------------------------------
+
+def test_every_primitive_states_a_rule():
+    missing = [kind for kind, p in PRIMITIVES.items() if type(p).lipschitz is Primitive.lipschitz]
+    assert not missing, f"primitives without a Lipschitz rule: {missing}"
+
+
+def build(graph, base=None, base_depth=None, seed: int = 0):
+    """A float64 `GraphModel` at its base shape (every dim 6 unless given, one block per stream), derived under Adam."""
+    d = derive(graph)
+    streams = {op.output.name for op in graph.ops if of(op).stream_role == "start"}
+    shape = Shape({name: 6 for name in graph.dims} | dict(base or {}), {axis: 1.0 for axis in graph.scaling_axes},
+                  {s: 1 for s in streams} | dict(base_depth or {}))
+    torch.manual_seed(seed)
+    return GraphModel(graph, d, parameterize(d, ADAM), shape).double()
+
+
+def corpus():
+    """(name, graph builder, base sizes) of the models every primitive's rule is checked on: each primitive's
+    conformance graph and the model zoo."""
+    cases = [(f"conformance:{kind}", case.graph, dict(case.kwargs).get("base"))
+             for kind, p in PRIMITIVES.items() if (case := p.conformance_case()) is not None]
+    zoo = [("mlp", models.mlp, None), ("transformer", models.transformer, None),
+           ("deep_transformer", models.deep_transformer, None), ("gpt", models.gpt, None),
+           ("lookup_mlp", lambda: models.lookup_mlp(tied=True), None), ("multi_stream", models.multi_stream, None),
+           ("gated_residual", models.gated_residual, None), ("dropout_attention", models.dropout_attention, None),
+           ("cat_norm", models.cat_norm, None)]
+    return cases + zoo
+
+
+CORPUS = corpus()
+
+
+def _values(model, seq: int = SEQ, seed: int = 0):
+    torch.manual_seed(seed)
+    inputs = _draw_inputs(model.graph, model.shape, 2, seq)
+    _, recorded = model(None, record=True, inputs=inputs)
+    return {**inputs, **{name: per_layer[0] for name, per_layer in recorded.items()}}
+
+
+@pytest.mark.parametrize("name, graph, base", CORPUS, ids=[c[0] for c in CORPUS])
+def test_primitive_bounds_hold(name, graph, base):
+    """Every op's bound holds between its executed inputs and perturbed ones (inputs and weight), at random points
+    and at the worst points a gradient ascent on the ratio finds; its magnitude bound holds at both."""
+    model = build(graph(), base)
+    certificate = L.certify(model, SEQ)
+    values = _values(model)
+    failures = []
+    for op in model.graph.ops:
+        state = certificate.tensors[op.output.name]
+        if not state.size.bounded and all(not s.bounded for s in state.sources.values()):
+            continue                                   # reported unbounded (its reason is checked separately)
+        change, magnitude = OpCheck(model, op, values, certificate, SEQ).worst(trials=6, steps=25)
+        if change > TOL or magnitude > TOL:
+            failures.append(f"{op.kind} {op.output.name}: change ratio {change:.6g}, magnitude ratio {magnitude:.6g}")
+    assert not failures, "\n".join(failures)
+
+
+def test_corpus_covers_every_primitive():
+    kinds = {op.kind for _, graph, _ in CORPUS for op in graph().ops}
+    assert set(PRIMITIVES) <= kinds, f"primitives no corpus model uses: {sorted(set(PRIMITIVES) - kinds)}"
+
+
+# ----- composed certificates ----------------------------------------------------------------------------------------
+
+def _logits(model, inputs):
+    torch.manual_seed(0)
+    (y,), _ = model(None, inputs=inputs)
+    return y
+
+
+COMPOSED = [("mlp", lambda: models.mlp(depth=3, act="tanh")), ("prenorm_stack", models.prenorm_mlp_stack),
+            ("gpt", models.gpt)]
+
+
+@pytest.mark.parametrize("name, graph", COMPOSED, ids=[c[0] for c in COMPOSED])
+def test_composed_certificate_holds(name, graph):
+    """The certified input- and weight-Lipschitz constants and output magnitude of a whole model hold between random
+    and adversarially searched points (inputs perturbed; weights perturbed, the bound read at the larger norms)."""
+    model = build(graph(), base_depth=None)
+    certificate = L.certify(model, SEQ)
+    ((name_out, out),) = certificate.outputs.items()
+    torch.manual_seed(1)
+    inputs = _draw_inputs(model.graph, model.shape, 2, SEQ)
+    dense = [k for k, t in model.graph.tensors.items() if t.producer is None and t.encoding == "dense"]
+    norms = L.weight_norms(certificate, model)
+    worst = 0.0
+    for trial in range(8):
+        scale = 10.0 ** (-3 + trial / 2)
+        moved = {k: v + scale * torch.randn_like(v) if k in dense else v for k, v in inputs.items()}
+        radii = {f"|{k}|": max(L.measure(inputs[k], "rms", 1), L.measure(moved[k], "rms", 1)) for k in dense}
+        y, y2 = _logits(model, inputs), _logits(model, moved)
+        allowed = sum(certificate.input_lipschitz(name_out)[k].evaluate(norms | radii)
+                      * L.measure(inputs[k] - moved[k], "rms", 1) for k in dense)
+        if allowed:
+            worst = max(worst, L.measure(y - y2, "rms", 1) / allowed)
+        assert L.measure(y, "rms", 1) <= out.size.evaluate(norms | radii) * TOL
+        # one weight at a time: the change is at most its certified constant times the weight's change
+        for symbol, (key, op) in certificate.weights.items():
+            if symbol not in norms:
+                continue
+            p = model.params[key]
+            saved = p.detach().clone()
+            with torch.no_grad():
+                p.add_(scale * saved.abs().mean().clamp_min(1e-3) * torch.randn_like(p))
+            moved_norms = L.weight_norms(certificate, model)
+            delta = (p.detach().double() - saved) * model.use_multiplier(op)
+            change = L.measure(_logits(model, inputs) - y, "rms", 1)
+            with torch.no_grad():
+                p.copy_(saved)
+            at = {k: max(norms[k], moved_norms[k]) for k in norms} | radii
+            lip = sum(c.evaluate(at) * of(certificate.weights[s][1]).weight_norm(certificate.weights[s][1], delta,
+                                                                                  model.ctx)
+                      for s, c in certificate.weight_lipschitz(name_out).items() if certificate.weights[s][0] == key)
+            assert change <= lip * TOL + 1e-12, (symbol, change, lip)
+    assert worst <= TOL
+
+
+def test_certify_composes_by_the_claim(monkeypatch):
+    """The composition reads `claims.LIPSCHITZ_COMPOSITION`: doubling its combination doubles every constant."""
+    model = build(models.mlp(depth=2))
+    before = L.certify(model, SEQ)
+    claim = lipschitz_claims.LIPSCHITZ_COMPOSITION
+    doubled = claim.__class__(**{**claim.__dict__, "formula": lambda terms: {k: v * 2 for k, v in
+                                                                              claim.formula(terms).items()}})
+    patch_claim(monkeypatch, lipschitz_claims, "LIPSCHITZ_COMPOSITION", doubled)
+    after = L.certify(model, SEQ)
+    (name,) = before.outputs
+    norms = L.weight_norms(before, model)
+    for source, bound in before.outputs[name].sources.items():
+        assert after.outputs[name].sources[source].evaluate(norms) >= 2 * bound.evaluate(norms) * (1 - 1e-12)

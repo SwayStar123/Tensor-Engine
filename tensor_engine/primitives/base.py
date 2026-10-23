@@ -453,6 +453,18 @@ class Primitive:
         states why in ``first_step_excluded``."""
         raise UnsupportedFirstStepError(self.kind, op, self.first_step_excluded)
 
+    # ----- Lipschitz certificates (`lipschitz.certify`) -----------------------------------------------------------
+    def lipschitz(self, op: Op, xs: list, weight, ctx):
+        """The op's `lipschitz.OpBound` on the balls of its inputs' magnitude bounds, from the inputs'
+        `lipschitz.Measured` ``xs`` and its parameter's norm symbol ``weight`` (a `lipschitz.Bound`, None without one;
+        the norm `weight_norm` measures). ``ctx``: the execution context at the shape (with ``seq_len``). A variant
+        without a finite bound returns `lipschitz.no_rule` with its reason."""
+        raise NotImplementedError(f"{self.kind}: no Lipschitz rule")
+
+    def weight_norm(self, op: Op, w, ctx) -> float:
+        """The norm, in which `lipschitz` bounds the op, of its parameter ``w`` as used (torch, float64)."""
+        raise NotImplementedError(f"{self.kind} has no parameter")
+
     # ----- the torch frontend (`frontend.trace`) -----------------------------------------------------------------
     def traced(self) -> tuple:
         """The torch-level functions that trace to this primitive: plain functions a model calls (defined with the

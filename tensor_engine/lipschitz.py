@@ -1,0 +1,306 @@
+"""Lipschitz certificates: per-primitive bounds composed over a model's executed (unrolled) graph.
+
+A tensor is measured per slot (one example at one position; a (query, key) pair for a pairwise tensor) over its
+feature coordinates, then maximised over the slots, in one of ``NORMS``:
+
+* "rms": the RMS of the slot's features (activations);
+* "max": the largest absolute entry (scores, which softmax reads entrywise);
+* "l1": the l1 norm of the slot's features (one-hot inputs, read by a lookup);
+* "keys_l1": the l1 norm over the key positions of each (query, feature) entry (attention probabilities).
+
+`convert` gives the exact factor between them. Each primitive's rule (`Primitive.lipschitz`) returns an `OpBound`:
+the norms it reads its inputs in, its output's norm and magnitude bound, and constants L_i (and L_W for its
+parameter) with ||f(x) - f(x')|| <= sum_i L_i ||x_i - x'_i|| + L_W ||W - W'|| for inputs in the balls of their
+magnitude bounds. A parameter is measured as the op uses it (multiplier x stored, after any parameter map) in the norm
+its primitive names (`Primitive.weight_norm`). `certify` composes the rules over the graph by
+`claims.LIPSCHITZ_COMPOSITION` (sequential composition multiplies, parallel branches add), giving each loss input's
+magnitude and its Lipschitz constant in every graph input and every parameter. Constants are `Bound`s: nonnegative
+expressions monotone in the weight-norm symbols and dense inputs' magnitudes, so evaluating them at upper bounds
+of the norms (a projected weight's radius, `projected_norms`) is again a certificate. A rule with no finite bound
+returns `unbounded(reason)`, which propagates with its reason. Bounds are for exact real arithmetic, not rounding.
+"""
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass, field, replace
+from typing import Mapping
+
+from .claims import LIPSCHITZ_COMPOSITION
+
+NORMS = ("rms", "max", "l1", "keys_l1")
+
+
+# ----- bounds: nonnegative expressions, monotone in their symbols -----------------------------------------------------
+
+@dataclass(frozen=True, eq=False)
+class Bound:
+    """A node: "const" (``value``), "symbol" (``name``), "sum" / "product" / "min" of ``args``, or "unbounded"
+    (``reasons``). Build with `const`, `symbol`, `unbounded`, ``+``, ``*`` and `least`; they simplify, so a bound is
+    either one unbounded node or has none inside."""
+    kind: str
+    value: float = 0.0
+    name: str = ""
+    args: tuple = ()
+    reasons: frozenset = frozenset()
+
+    def __add__(self, other):
+        return total(self, other)
+
+    __radd__ = __add__
+
+    def __mul__(self, other):
+        return product(self, other)
+
+    __rmul__ = __mul__
+
+    @property
+    def bounded(self) -> bool:
+        return self.kind != "unbounded"
+
+    def symbols(self) -> set[str]:
+        return {node.name for node in _postorder(self) if node.kind == "symbol"}
+
+    def evaluate(self, values: Mapping[str, float]) -> float:
+        """The bound at these symbol values (inf if unbounded)."""
+        out: dict[int, float] = {}
+        for node in _postorder(self):
+            args = [out[id(a)] for a in node.args]
+            out[id(node)] = {"const": lambda: node.value, "symbol": lambda: float(values[node.name]),
+                             "sum": lambda: math.fsum(args), "product": lambda: math.prod(args),
+                             "min": lambda: min(args), "unbounded": lambda: math.inf}[node.kind]()
+        return out[id(self)]
+
+    def __repr__(self) -> str:
+        if self.kind == "const":
+            return f"{self.value:g}"
+        if self.kind == "symbol":
+            return self.name
+        if self.kind == "unbounded":
+            return f"unbounded({'; '.join(sorted(self.reasons))})"
+        return f"{self.kind}({', '.join(map(repr, self.args))})" if len(_postorder(self)) < 40 else \
+            f"<{self.kind} bound in {len(self.symbols())} symbols>"
+
+
+def _postorder(root: Bound) -> list[Bound]:
+    """The DAG's distinct nodes, children first (iterative: an unrolled network's bounds are deep)."""
+    seen, order, stack = set(), [], [(root, False)]
+    while stack:
+        node, done = stack.pop()
+        if done:
+            order.append(node)
+            continue
+        if id(node) in seen:
+            continue
+        seen.add(id(node))
+        stack.append((node, True))
+        stack.extend((a, False) for a in node.args)
+    return order
+
+
+def _bound(x) -> Bound:
+    return x if isinstance(x, Bound) else const(x)
+
+
+def const(value: float) -> Bound:
+    if not value >= 0:
+        raise ValueError(f"a bound is nonnegative, got {value}")
+    return Bound("unbounded", reasons=frozenset({"infinite constant"})) if math.isinf(value) else \
+        Bound("const", value=float(value))
+
+
+def symbol(name: str) -> Bound:
+    return Bound("symbol", name=name)
+
+
+def unbounded(reason: str) -> Bound:
+    return Bound("unbounded", reasons=frozenset({reason}))
+
+
+ZERO, ONE = const(0.0), const(1.0)
+
+
+def total(*xs) -> Bound:
+    xs = [_bound(x) for x in xs]
+    infinite = [x for x in xs if not x.bounded]
+    if infinite:
+        return Bound("unbounded", reasons=frozenset().union(*(x.reasons for x in infinite)))
+    c = math.fsum(x.value for x in xs if x.kind == "const")
+    rest = [x for x in xs if x.kind != "const"]
+    if c:
+        rest.append(const(c))
+    return ZERO if not rest else rest[0] if len(rest) == 1 else Bound("sum", args=tuple(rest))
+
+
+def product(*xs) -> Bound:
+    xs = [_bound(x) for x in xs]
+    if any(x.kind == "const" and x.value == 0 for x in xs):
+        return ZERO                               # the output does not depend on the factor that is unbounded
+    infinite = [x for x in xs if not x.bounded]
+    if infinite:
+        return Bound("unbounded", reasons=frozenset().union(*(x.reasons for x in infinite)))
+    c = math.prod(x.value for x in xs if x.kind == "const")
+    rest = [x for x in xs if x.kind != "const"]
+    if c != 1:
+        rest.append(const(c))
+    return ONE if not rest else rest[0] if len(rest) == 1 else Bound("product", args=tuple(rest))
+
+
+def least(*xs) -> Bound:
+    """The minimum of bounds that each hold: an unbounded one drops out."""
+    xs = [_bound(x) for x in xs]
+    finite = [x for x in xs if x.bounded]
+    if not finite:
+        return Bound("unbounded", reasons=frozenset().union(*(x.reasons for x in xs)))
+    consts = [x.value for x in finite if x.kind == "const"]
+    rest = [x for x in finite if x.kind != "const"] + ([const(min(consts))] if consts else [])
+    return rest[0] if len(rest) == 1 else Bound("min", args=tuple(rest))
+
+
+# ----- norms ------------------------------------------------------------------------------------------------------
+
+def convert(source: str, target: str, numel: int, keys: int | None = None) -> float:
+    """c with ||x||_target <= c ||x||_source, for ``numel`` features per slot and ``keys`` key positions."""
+    if source == target:
+        return 1.0
+    direct = {("rms", "max"): math.sqrt(numel), ("max", "rms"): 1.0, ("l1", "rms"): 1 / math.sqrt(numel),
+              ("rms", "l1"): float(numel), ("l1", "max"): 1.0, ("max", "l1"): float(numel), ("keys_l1", "max"): 1.0,
+              ("keys_l1", "rms"): 1.0, ("keys_l1", "l1"): float(numel)}
+    if (source, target) in direct:
+        return direct[source, target]
+    if target == "keys_l1":
+        if keys is None:
+            raise ValueError("converting to keys_l1 needs the key count")
+        return convert(source, "max", numel) * keys
+    raise ValueError(f"unknown norms {source!r} -> {target!r}")
+
+
+def measure(x, norm: str, n_features: int, key_axis: int | None = None) -> float:
+    """``x`` (torch, (slots..., *features) with ``n_features`` trailing feature axes) in ``norm``; ``key_axis``: the
+    key-position axis "keys_l1" sums over."""
+    flat = x.double().flatten(x.dim() - n_features) if n_features else x.double().unsqueeze(-1)
+    if norm == "rms":
+        return flat.pow(2).mean(-1).sqrt().max().item()
+    if norm == "max":
+        return flat.abs().max().item()
+    if norm == "l1":
+        return flat.abs().sum(-1).max().item()
+    if norm == "keys_l1":
+        return x.double().abs().sum(key_axis).max().item()
+    raise ValueError(f"unknown norm {norm!r}")
+
+
+# ----- per-op bounds and their composition -------------------------------------------------------------------------
+
+@dataclass(frozen=True)
+class Measured:
+    """A tensor's state in the certificate: its ``norm``, magnitude bound ``size`` (and ``also``: bounds in other
+    norms), features per slot ``numel``, key count ``keys`` (pairwise tensors), and its Lipschitz constant in every
+    perturbation source it depends on."""
+    norm: str
+    size: Bound
+    numel: int
+    keys: int | None = None
+    sources: Mapping[str, Bound] = field(default_factory=dict)
+    also: Mapping[str, Bound] = field(default_factory=dict)
+
+    def size_in(self, norm: str) -> Bound:
+        """The tightest magnitude bound in ``norm`` the tensor's bounds give."""
+        return least(*(size * convert(own, norm, self.numel, self.keys)
+                       for own, size in ((self.norm, self.size), *self.also.items())))
+
+
+@dataclass(frozen=True)
+class OpBound:
+    """A rule's result: ``reads`` (the norm of each input its constants are in), ``inputs`` (L_i), ``weight`` (L_W, None
+    without a parameter), ``norm`` / ``size`` (the output's norm and magnitude bound), ``also`` (magnitude bounds in
+    other norms) and ``keys`` (a pairwise output's key count)."""
+    reads: tuple[str, ...]
+    inputs: tuple[Bound, ...]
+    size: Bound
+    norm: str = "rms"
+    weight: Bound | None = None
+    keys: int | None = None
+    also: Mapping[str, Bound] = field(default_factory=dict)
+
+
+def no_rule(op, reason: str) -> OpBound:
+    """The bound of a variant without a finite rule: every constant unbounded, with the reason."""
+    infinite = unbounded(f"{op.kind} {op.output.name}: {reason}")
+    return OpBound(("rms",) * len(op.inputs), (infinite,) * len(op.inputs), infinite,
+                   weight=None if op.param is None else infinite)
+
+
+def weight_symbol(key: str, op) -> str:
+    """The symbol of a parameter as one op uses it (a tied parameter's uses may measure it in different norms)."""
+    return f"{key}|{op.output.name}"
+
+
+@dataclass(frozen=True)
+class Certificate:
+    """``outputs``: each loss input (by tensor name) in "rms"; ``tensors``: every tensor's state (a block tensor's at
+    the last layer); ``weights``: symbol -> (parameter key, op) of every parameter use, for `weight_norms`."""
+    outputs: Mapping[str, Measured]
+    tensors: Mapping[str, Measured]
+    weights: Mapping[str, tuple]
+
+    def input_lipschitz(self, output: str) -> dict[str, Bound]:
+        return {k[len("input:"):]: v for k, v in self.outputs[output].sources.items() if k.startswith("input:")}
+
+    def weight_lipschitz(self, output: str) -> dict[str, Bound]:
+        return {k: v for k, v in self.outputs[output].sources.items() if not k.startswith("input:")}
+
+
+def certify(model, seq_len: int, inputs: Mapping[str, float] | None = None) -> Certificate:
+    """The certificate of a `torch_model.GraphModel` at its shape, for ``seq_len`` positions. ``inputs``: magnitude
+    bounds of dense graph inputs (in "rms"); a dense input not given is the symbol ``|name|``. One-hot and
+    position-index inputs have l1 norm 1."""
+    from .primitives import of
+    ctx = replace(model.ctx, seq_len=seq_len)
+    given = dict(inputs or {})
+    states, weights = {}, {}
+    for t in model.graph.tensors.values():
+        if t.producer is not None:
+            continue
+        dense = t.encoding == "dense"
+        size = (const(given[t.name]) if t.name in given else symbol(f"|{t.name}|")) if dense else ONE
+        states[t] = Measured("rms" if dense else "l1", size, ctx.numel(t.dims), sources={f"input:{t.name}": ONE})
+
+    def run(op, layer):
+        operands = [states[t] for t in op.inputs]
+        weight = None
+        if op.param is not None:
+            name = weight_symbol(model._key(op, layer), op)
+            weights[name] = (model._key(op, layer), op)
+            weight = symbol(name)
+        bound = of(op).lipschitz(op, operands, weight, ctx)
+        scale = model.op_scale.get((op, layer), 1.0)
+        terms = [(lip * convert(x.norm, read, x.numel, x.keys) * scale, x.sources)
+                 for x, read, lip in zip(operands, bound.reads, bound.inputs)]
+        if weight is not None:
+            terms.append((bound.weight * scale, {weight.name: ONE}))
+        states[op.output] = Measured(bound.norm, bound.size * scale, ctx.numel(op.output.dims), bound.keys,
+                                     LIPSCHITZ_COMPOSITION.formula(terms), {n: b * scale for n, b in bound.also.items()})
+
+    model._walk(run, states)
+    outputs = {}
+    for t in model.graph.loss_inputs:
+        s = states[t]
+        c = convert(s.norm, "rms", s.numel, s.keys)
+        outputs[t.name] = Measured("rms", s.size * c, s.numel, sources={k: v * c for k, v in s.sources.items()})
+    return Certificate(outputs, {t.name: m for t, m in states.items()}, weights)
+
+
+def weight_norms(certificate: Certificate, model) -> dict[str, float]:
+    """Every weight symbol the outputs' bounds read, measured at the model's current parameters as the ops use them."""
+    from .primitives import of
+    ctx = model.ctx
+    used = set().union(*(b.symbols() for m in certificate.outputs.values() for b in (m.size, *m.sources.values())))
+    out = {}
+    for name, (key, op) in certificate.weights.items():
+        if name not in used:
+            continue
+        w = model.params[key].detach().double() * model.use_multiplier(op)
+        if "parameter_map" in op.attrs:
+            w = op.attrs["parameter_map"].apply(w)
+        out[name] = of(op).weight_norm(op, w, ctx)
+    return out

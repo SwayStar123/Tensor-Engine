@@ -62,3 +62,4 @@ import TensorEngine.Axioms.Capture
 import TensorEngine.Axioms.PostFilter
 import TensorEngine.Axioms.NetLaw
 import TensorEngine.Axioms.LoraOnset
+import TensorEngine.Axioms.Lipschitz

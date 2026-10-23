@@ -5,6 +5,7 @@ from .. import rules
 from ..claims import GAIN_BACKWARD, GAIN_FORWARD
 from ..exponents import Mono
 from ..graph import Graph, Tensor
+from ..lipschitz import OpBound, const, no_rule
 from .base import POSITION, Primitive, passes
 
 
@@ -70,6 +71,14 @@ class Scale(Primitive):
 
     def init_parity(self, op, xs, sweep):
         return xs[0]
+
+    def lipschitz(self, op, xs, weight, ctx):
+        if "buffer" in op.attrs or "table_value" in op.attrs:
+            return no_rule(op, "a fixed-table scale")
+        (x,) = xs
+        k = abs(ctx.factor(op))
+        return OpBound((x.norm,), (const(k),), k * x.size, x.norm, keys=x.keys,
+                       also={n: k * b for n, b in x.also.items()})
 
     def run(self, op, xs, w, ctx):
         if "buffer" in op.attrs:

@@ -1,0 +1,101 @@
+"""Numerical checks of Lipschitz certificates (`tensor_engine.lipschitz`): a primitive's `OpBound` and a composed
+certificate must hold at random points and at the worst points a gradient ascent on the ratio finds.
+
+A bound holds on the balls of its magnitude bounds, so every check evaluates the bound at the radii the two points
+actually reach (each input's and the weight's larger norm), which needs no projection onto a ball."""
+from __future__ import annotations
+
+from dataclasses import replace
+
+import torch
+
+from tensor_engine import lipschitz as L
+from tensor_engine.primitives import of
+
+KEY_AXIS = 2           # pairwise tensors are (batch, query, key, *features)
+
+
+def norm_of(x: torch.Tensor, norm: str, n_features: int) -> torch.Tensor:
+    """`lipschitz.measure`, differentiable."""
+    if norm == "keys_l1":
+        return x.abs().sum(KEY_AXIS).max()
+    flat = x.flatten(x.dim() - n_features) if n_features else x.unsqueeze(-1)
+    return {"rms": lambda: flat.pow(2).mean(-1).sqrt().max(), "max": lambda: flat.abs().max(),
+            "l1": lambda: flat.abs().sum(-1).max()}[norm]()
+
+
+class OpCheck:
+    """One op of a `GraphModel` at layer 0: its function of (inputs, effective weight), its rule, and the worst ratio
+    of the actual change (and magnitude) to the bound."""
+
+    def __init__(self, model, op, values: dict, certificate, seq_len: int):
+        self.model, self.op, self.cert = model, op, certificate
+        self.ctx = replace(model.ctx, seq_len=seq_len, buffer=lambda name: model.fixed_buffer(name, 0))
+        self.x0 = [values[t.name].detach().double() for t in op.inputs]
+        self.w0 = None
+        if op.param is not None:
+            w = model.params[model._key(op, 0)].detach().double() * model.use_multiplier(op)
+            self.w0 = op.attrs["parameter_map"].apply(w) if "parameter_map" in op.attrs else w
+        self.states = [certificate.tensors[t.name] for t in op.inputs]
+
+    def run(self, xs, w):
+        torch.manual_seed(0)                    # a random op (dropout) draws the same mask at both points
+        return of(self.op).run(self.op, xs, w, self.ctx)
+
+    def bound(self, xs, xs2, w, w2):
+        """The rule at the radii both points reach."""
+        operands = [L.Measured(s.norm, L.const(max(L.measure(a, s.norm, len(t.dims), KEY_AXIS),
+                                                   L.measure(b, s.norm, len(t.dims), KEY_AXIS))),
+                               s.numel, s.keys)
+                    for s, t, a, b in zip(self.states, self.op.inputs, xs, xs2)]
+        values = {}
+        if w is not None:
+            values["w"] = max(of(self.op).weight_norm(self.op, w.detach(), self.ctx),
+                              of(self.op).weight_norm(self.op, w2.detach(), self.ctx))
+        return of(self.op).lipschitz(self.op, operands, None if w is None else L.symbol("w"), self.ctx), values
+
+    def ratio(self, xs, xs2, w, w2, differentiable: bool = False):
+        """(change / its bound, magnitude / its bound) at two points."""
+        b, values = self.bound([x.detach() for x in xs], [x.detach() for x in xs2], w, w2)
+        y, y2 = self.run(xs, w), self.run(xs2, w2)
+        dims = len(self.op.output.dims)
+        change = norm_of(y - y2, b.norm, dims)
+        allowed = sum(lip.evaluate(values) * norm_of(a - c, read, len(t.dims))
+                      for lip, read, a, c, t in zip(b.inputs, b.reads, xs, xs2, self.op.inputs))
+        if w is not None:
+            allowed = allowed + b.weight.evaluate(values) * of(self.op).weight_norm(self.op, (w - w2).detach(), self.ctx)
+        size = max(norm_of(y.detach(), b.norm, dims).item(), norm_of(y2.detach(), b.norm, dims).item())
+        magnitude = size / b.size.evaluate(values) if b.size.bounded else 0.0
+        r = change / allowed if differentiable else (change / allowed).item()
+        return r, magnitude
+
+    def worst(self, trials: int = 20, steps: int = 60, seed: int = 0) -> tuple[float, float]:
+        """The largest ratios over random perturbations at several scales and a gradient ascent on the change ratio."""
+        gen = torch.Generator().manual_seed(seed)
+        worst = (0.0, 0.0)
+        for trial in range(trials):
+            scale = 10.0 ** (-3 + 3 * trial / max(trials - 1, 1))
+            xs = [x + scale * x.abs().mean().clamp_min(1e-3) * torch.randn(x.shape, generator=gen, dtype=x.dtype)
+                  for x in self.x0]
+            w = None if self.w0 is None else self.w0 + scale * self.w0.abs().mean().clamp_min(1e-3) * torch.randn(
+                self.w0.shape, generator=gen, dtype=self.w0.dtype)
+            worst = tuple(map(max, worst, self.ratio(self.x0, xs, self.w0, w)))
+            worst = tuple(map(max, worst, self.ascend(xs, w, steps)))
+        return worst
+
+    def ascend(self, xs2, w2, steps: int) -> tuple[float, float]:
+        free = [x.clone().requires_grad_() for x in self.x0] + [x.clone().requires_grad_() for x in xs2]
+        n = len(self.x0)
+        ws = [] if self.w0 is None else [self.w0.clone().requires_grad_(), w2.clone().requires_grad_()]
+        opt = torch.optim.Adam(free + ws, lr=1e-2)
+        worst = (0.0, 0.0)
+        for _ in range(steps):
+            w, w_2 = (None, None) if not ws else ws
+            r, m = self.ratio(free[:n], free[n:], w, w_2, differentiable=True)
+            worst = tuple(map(max, worst, (r.item(), m)))
+            if not r.requires_grad or not torch.isfinite(r):
+                break
+            opt.zero_grad()
+            (-r).backward()
+            opt.step()
+        return worst

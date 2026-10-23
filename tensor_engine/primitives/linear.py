@@ -11,6 +11,7 @@ from ..claims import (LINEAR_BACKWARD_ALIGNED, LINEAR_BACKWARD_RANDOM, LINEAR_IN
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Dim, Graph, Tensor, as_dims
 from ..param_geometry import is_lookup_input
+from ..lipschitz import OpBound, no_rule
 from .base import POSITION, Primitive, base_std, passes, weight_std
 
 
@@ -226,6 +227,25 @@ class Linear(Primitive):
         reason = ("input changes by updates whose gradient passed through W^T" if trained[x] else "input not trained")
         configured = "independent" if rules.built_share(assumptions, op) is None else "built"
         return provenance.ChangeCoherence(op.output.name, "propagation", derived, configured, reason)
+
+    # ----- Lipschitz certificate: ||k M x|| <= |k| ||M|| ||x|| in RMS -> RMS (a lookup: l1 -> RMS, a column's RMS) ------
+    def lipschitz(self, op, xs, weight, ctx):
+        if op.attrs.get("kernel") is not None or op.param.group_dims:
+            return no_rule(op, "convolution and stacked matrices have no rule")
+        k, read = abs(ctx.factor(op)), "l1" if _selects(op) else "rms"
+        x = xs[0].size_in(read)
+        return OpBound((read,), (k * weight,), k * weight * x, weight=k * x)
+
+    def weight_norm(self, op, w, ctx):
+        import torch
+        n_out = len(op.param.out_dims)
+        matrix = w.flatten(n_out).flatten(0, n_out - 1) if n_out > 1 else w.flatten(1)   # (out, in), as stored
+        if op.attrs.get("transpose"):
+            matrix = matrix.T
+        if _selects(op):
+            return matrix.pow(2).mean(0).sqrt().max().item()
+        rows, cols = matrix.shape
+        return math.sqrt(cols / rows) * torch.linalg.matrix_norm(matrix, ord=2).item()
 
     # ----- execution -----------------------------------------------------------------------------------------------
     def run(self, op, xs, w, ctx):

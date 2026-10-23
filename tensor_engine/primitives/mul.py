@@ -7,6 +7,7 @@ from ..capture import Law
 from ..claims import MUL_BACKWARD, MUL_FORWARD
 from ..exponents import ONE, mono_max
 from ..graph import Graph, Tensor
+from ..lipschitz import OpBound, least
 from .base import Primitive
 
 
@@ -82,6 +83,12 @@ class Mul(Primitive):
 
     def init_parity(self, op, xs, sweep):
         return provenance.par_mul(xs[0], xs[1])
+
+    def lipschitz(self, op, xs, weight, ctx):
+        # |ab - a'b'| <= |a - a'| |b| + |a'| |b - b'| entrywise: each RMS change times the other's largest entry
+        a, b = xs
+        size = least(a.size_in("rms") * b.size_in("max"), a.size_in("max") * b.size_in("rms"))
+        return OpBound(("rms", "rms"), (b.size_in("max"), a.size_in("max")), size)
 
     def run(self, op, xs, w, ctx):
         return xs[0] * xs[1]
