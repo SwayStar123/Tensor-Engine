@@ -124,14 +124,16 @@ class SinkSoftmax(Primitive):
     def init_parity(self, op, xs, sweep):
         return provenance.par_generic(xs[0])
 
-    def support(self, op, ins, shapes, ctx):
-        return readable(op.attrs["mask"], ins[0])
+    def constants(self, op, step):
+        from .dependence import softmax_constants
+        return softmax_constants(readable(op.attrs["mask"], step.constants[0]), 2, sink=True)
 
-    def demand(self, op, out, shapes, ctx, support):
-        # the sink logit in the denominator keeps a lone readable key from being a constant 1
-        seen = readable(op.attrs["mask"], support[0])
-        rows = (out & seen).any(2, keepdim=True)
-        return [seen & rows], bool(rows.any())
+    def demand(self, op, step, out):
+        # the sink logit (one per lead index) in the denominator keeps a lone readable key from being a constant 1
+        from .dependence import reduce_to, softmax_rows
+        finite = readable(op.attrs["mask"], step.constants[0])
+        rows = (out & finite).any(2)
+        return [softmax_rows(out, finite, 2, sink=True)], reduce_to(rows, step.w_shape)
 
     # ----- execution -------------------------------------------------------------------------------------------------
     def run(self, op, xs, w, ctx):

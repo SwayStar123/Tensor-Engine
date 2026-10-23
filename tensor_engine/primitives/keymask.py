@@ -33,7 +33,7 @@ from ..assumptions import Stated
 from ..claims import KEYMASK_RESTRICTION, KEYMASK_VISIBLE_COUNTS
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor
-from .base import Primitive, lead_shape
+from .base import Primitive
 
 MODES = ("window", "blocks", "topk")
 
@@ -128,14 +128,16 @@ class Keymask(Primitive):
     def init_parity(self, op, xs, sweep):
         return provenance.par_generic(*xs)
 
-    def support(self, op, ins, shapes, ctx):
-        return ins[0] & _visible(op, shapes[0], ctx)
+    def constants(self, op, step):
+        c = step.constants[0]
+        shown = _visible(op, step)
+        if op.attrs["mode"] == "topk":          # which selectable entries are masked is value dependent
+            return c.where(~shown | (c == float("-inf")), float("nan")).where(shown, float("-inf"))
+        return c.where(shown, float("-inf"))
 
-    def demand(self, op, out, shapes, ctx, support):
+    def demand(self, op, step, out):
         # masked scores are the constant -inf; the selector gets no gradient through the selection
-        import torch
-        selector = [torch.zeros(lead_shape(t, s), dtype=torch.bool) for t, s in zip(op.inputs[1:], shapes[1:])]
-        return [out & _visible(op, shapes[0], ctx), *selector], None
+        return [out & _visible(op, step), *map(step.none, range(1, len(step.shapes)))], None
 
     # ----- execution -------------------------------------------------------------------------------------------------
     def run(self, op, xs, w, ctx):
@@ -375,11 +377,14 @@ class Visibility:
         return S, (V @ V.T) * np.outer(mean, mean)
 
 
-def _visible(op, shape, ctx):
-    """The (queries, keys) a keymask shows. A top-k selection is value dependent: every key may be selected."""
-    import torch
+def _visible(op, step):
+    """The scores (batch, queries, keys, *lead) a keymask may show: a top-k selection is value dependent, so any key
+    whose selector entry is not -inf."""
     mode, count, block = op.attrs["mode"], op.attrs["count"], op.attrs["block"]
+    shape = step.shapes[0]
     if mode == "topk":
-        return torch.ones(shape[1:3], dtype=torch.bool)
-    return visible(mode, shape[1], shape[2], ctx.size(count) if isinstance(count, Dim) else count,
-                   None if block is None else ctx.size(block))
+        selectable = step.constants[1] != float("-inf")
+        return selectable.reshape(*selectable.shape, *[1] * (len(shape) - selectable.dim()))
+    shown = visible(mode, shape[1], shape[2], step.ctx.size(count) if isinstance(count, Dim) else count,
+                    None if block is None else step.ctx.size(block))
+    return shown.reshape(1, *shape[1:3], *[1] * (len(shape) - 3))

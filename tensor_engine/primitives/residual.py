@@ -14,7 +14,7 @@ from ..claims import (ADD_BACKWARD, GAIN_PARAM_GRADIENT, NORMALIZED_RESIDUAL_BAC
                       RESIDUAL_BACKWARD, RESIDUAL_DEPTH_BOUND, RESIDUAL_FORWARD)
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Op, Tensor
-from .base import POSITION, Primitive, mix, passes, pointwise_demand
+from .base import POSITION, Primitive, mix, passes
 
 
 def _normalized(op) -> bool:
@@ -197,8 +197,19 @@ class Residual(Primitive):
         y = provenance.par_merge(xs[0], xs[1])
         return provenance.par_merge(y, xs[0]) if _normalized(op) else y
 
-    def demand(self, op, out, shapes, ctx, support):
-        return pointwise_demand(op, out, shapes)
+    def constants(self, op, step):
+        x, branch = step.constants
+        return None if _normalized(op) else x.where((x == 0) & (branch == 0), float("nan"))
+
+    def demand(self, op, step, out):
+        from .dependence import pointwise, reduce_to
+        if not _normalized(op):
+            return pointwise(step, out), None
+        # the renormalisation over the stream's features makes each output read the whole position
+        features = tuple(range(-len(op.output.dims), 0))
+        position = out.any(features, keepdim=True).expand(out.shape)
+        moved = step.constants[1] - step.constants[0] != 0      # the step multiplies branch - x
+        return pointwise(step, position), reduce_to(position & moved, step.w_shape)
 
     # ----- execution -----------------------------------------------------------------------------------------------
     def run(self, op, xs, w, ctx):

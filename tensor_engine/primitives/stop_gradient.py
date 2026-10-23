@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from .. import rules
 from ..graph import Graph, Tensor
-from .base import Primitive, lead_shape
+from .base import Primitive
 
 
 class StopGradient(Primitive):
@@ -65,9 +65,11 @@ class StopGradient(Primitive):
     def init_parity(self, op, xs, sweep):
         return xs[0]
 
-    def demand(self, op, out, shapes, ctx, support):
-        import torch
-        return [torch.zeros(lead_shape(op.inputs[0], shapes[0]), dtype=torch.bool)], None     # detached
+    def constants(self, op, step):
+        return step.constants[0]
+
+    def demand(self, op, step, out):
+        return [step.none(0)], None         # detached
 
     # ----- execution -------------------------------------------------------------------------------------------------
     def run(self, op, xs, w, ctx):

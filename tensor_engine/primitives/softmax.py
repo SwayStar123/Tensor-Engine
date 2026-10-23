@@ -92,14 +92,13 @@ class Softmax(Primitive):
     def init_parity(self, op, xs, sweep):
         return provenance.par_generic(xs[0])
 
-    def support(self, op, ins, shapes, ctx):
-        return readable(_mask(op), ins[0])
+    def constants(self, op, step):
+        from .dependence import softmax_constants
+        return softmax_constants(readable(_mask(op), step.constants[0]), 2)
 
-    def demand(self, op, out, shapes, ctx, support):
-        # a score moves the row's weights unless the row has one readable key (a constant 1)
-        seen = readable(_mask(op), support[0])
-        rows = (out & seen).any(2, keepdim=True)
-        return [seen & rows & (seen.sum(2, keepdim=True) > 1)], None
+    def demand(self, op, step, out):
+        from .dependence import softmax_rows
+        return [softmax_rows(out, readable(_mask(op), step.constants[0]), 2)], None
 
     def run(self, op, xs, w, ctx):
         return softmax(xs[0], _mask(op))
@@ -231,12 +230,14 @@ def softmax_backward_energy(seq_len: int, score_rms: float, row_energy, mask="ca
     return _row_mean(row, seq_len, mask, key_count)
 
 
-def readable(mask: str, support):
-    """The scores (batch, queries, keys) a softmax row can read: the input's ``support`` under the causal mask (key
-    <= query) or none."""
+def readable(mask: str, constants):
+    """The scores (batch, queries, keys, *lead) a softmax row reads (not -inf), from the scores' structural
+    ``constants``, under the causal mask (key <= query) or none."""
     import torch
     if mask not in ("causal", "none"):
         raise ValueError(f"unknown softmax mask {mask!r}")
+    finite = constants != float("-inf")
     if mask == "none":
-        return support
-    return support & torch.ones(*support.shape[1:], dtype=torch.bool).tril()
+        return finite
+    queries, keys = constants.shape[1:3]
+    return finite & torch.ones(queries, keys, dtype=torch.bool).tril().reshape(1, queries, keys, *[1] * (finite.dim() - 3))

@@ -26,6 +26,7 @@ from ..capture import averaged
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Tensor
 from .base import Primitive
+from .dependence import pointwise
 
 PER = ("coordinate", "example")
 
@@ -116,6 +117,12 @@ class Dropout(Primitive):
 
     def init_parity(self, op, xs, sweep):
         return xs[0]                        # odd in x; the mask is independent of every source
+
+    def constants(self, op, step):
+        return step.constants[0].where(step.constants[0] == 0, float("nan"))     # a random mask keeps zeros only
+
+    def demand(self, op, step, out):
+        return pointwise(step, out), None     # a kept entry's mask is not structural: any entry may be kept
 
     # ----- execution -----------------------------------------------------------------------------------------------
     def run(self, op, xs, w, ctx):

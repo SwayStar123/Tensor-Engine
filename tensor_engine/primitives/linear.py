@@ -11,7 +11,7 @@ from ..claims import (LINEAR_BACKWARD_ALIGNED, LINEAR_BACKWARD_RANDOM, LINEAR_IN
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Dim, Graph, Tensor, as_dims
 from ..param_geometry import is_lookup_input
-from .base import POSITION, Primitive, base_std, passes, pointwise_demand, positive_demand, weight_std
+from .base import POSITION, Primitive, base_std, passes, weight_std
 
 
 def read_fans(op) -> tuple:
@@ -227,14 +227,32 @@ class Linear(Primitive):
         configured = "independent" if rules.built_share(assumptions, op) is None else "built"
         return provenance.ChangeCoherence(op.output.name, "propagation", derived, configured, reason)
 
-    def demand(self, op, out, shapes, ctx, support):
-        if op.attrs.get("kernel") is None:      # a map within each position; an embedding reads the one-hot input
-            return pointwise_demand(op, out, shapes)
-        # a convolution gathers each output from its window: the all-ones kernel has the signed one's support
+    def constants(self, op, step):
+        if op.attrs.get("kernel") is not None:
+            return None
         import torch
-        kernel = torch.ones([ctx.size(d) for d in op.param.shape], dtype=torch.float64)
-        ins, _ = positive_demand(op, out, shapes, ctx, run=lambda xs: self.run(op, xs, kernel, ctx))
-        return ins, bool(out.any())
+        cols = len(op.param.out_dims) if op.attrs.get("transpose") else len(op.param.in_dims)
+        silent = (step.constants[0] == 0).flatten(-cols).all(-1)       # every input feature an exact zero
+        silent = silent.reshape(*silent.shape, *[1] * (len(step.out_shape) - silent.dim()))
+        return torch.where(silent, 0.0, float("nan")).expand(step.out_shape).to(torch.float64)
+
+    def demand(self, op, step, out):
+        from .dependence import convolution, einsum
+        if op.attrs.get("kernel") is not None:
+            x, w = convolution(step, out, **op.attrs["spatial"])
+            return [x], w.reshape(step.w_shape)
+        # y = W x within each position (``transpose``: W^T x): every output reads every input feature, and W's
+        # entry (o, i) is read where a demanded output o meets an input feature i that is not an exact zero
+        n_out, n_in = len(op.param.out_dims), len(op.param.in_dims)
+        transpose = bool(op.attrs.get("transpose"))
+        rows, cols = (n_in, n_out) if transpose else (n_out, n_in)      # the output's and the input's feature dims
+        y, x = out.flatten(-rows), step.nonzero(0).flatten(-cols)
+        read = y.any(-1, keepdim=True).expand(x.shape).reshape(step.shapes[0])
+        w = einsum("...i,...o->oi", x, y) if transpose else einsum("...o,...i->oi", y, x)
+        padding = op.attrs.get("embedding", {}).get("padding_idx")
+        if padding is not None:             # the padding entry's gradient is zeroed (`torch_ops.embedding`)
+            w[:, padding] = False
+        return [read], (w.T if transpose else w).reshape(step.w_shape)
 
     # ----- execution -----------------------------------------------------------------------------------------------
     def run(self, op, xs, w, ctx):

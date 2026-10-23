@@ -4,7 +4,7 @@ from __future__ import annotations
 from ..capture import Law
 from ..claims import ROPE_ROTATION
 from ..graph import Dim, Graph, Tensor
-from .base import Primitive, pointwise_demand
+from .base import Primitive
 
 
 def rotary(x, inverse: bool = False, position_scale: float = 1):
@@ -113,8 +113,16 @@ class Rope(Primitive):
     def init_parity(self, op, xs, sweep):
         return xs[0]
 
-    def demand(self, op, out, shapes, ctx, support):
-        return pointwise_demand(op, out, shapes)             # a rotation of each position's features
+    def demand(self, op, step, out):
+        # each pair (i, i + d/2) is rotated: a coordinate reads its partner where the angle's sine is not zero
+        import torch
+        from ..torch_ops import rope_angles
+        shape = step.shapes[0]
+        lead = len(shape) - 3
+        angles = rope_angles(shape[1], shape[-1], position_scale=op.attrs.get("position_scale", 1))
+        cos, sin = (f.reshape(1, shape[1], *[1] * lead, -1) != 0 for f in (angles.cos(), angles.sin()))
+        first, second = out.chunk(2, -1)
+        return [torch.cat([first & cos | second & sin, first & sin | second & cos], -1)], None
 
     def run(self, op, xs, w, ctx):
         from .. import torch_ops

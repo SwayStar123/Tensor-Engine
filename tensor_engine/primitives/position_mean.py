@@ -1,7 +1,7 @@
 """Fixed-count position means: scale-preserving linear reductions."""
 from .. import rules
 from ..capture import averaged
-from .base import POSITION, Primitive, passes, positive_demand
+from .base import POSITION, Primitive, passes
 
 
 class PositionMean(Primitive):
@@ -75,8 +75,9 @@ class PositionMean(Primitive):
     def init_parity(self, op, xs, sweep):
         return xs[0]
 
-    def demand(self, op, out, shapes, ctx, support):
-        return positive_demand(op, out, shapes, ctx)
+    def demand(self, op, step, out):
+        from .dependence import reduction
+        return reduction(step, out, op.attrs["mean_axes"], op.attrs["keepdim"]), None
 
     def run(self, op, xs, w, ctx):
         return xs[0].mean(op.attrs["mean_axes"], keepdim=op.attrs["keepdim"])

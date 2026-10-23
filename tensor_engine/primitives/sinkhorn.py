@@ -215,6 +215,10 @@ class Sinkhorn(Primitive):
     def init_parity(self, op, xs, sweep):
         return provenance.par_generic(xs[0])
 
+    def demand(self, op, step, out):
+        # every entry of the matrix (the last two dims) moves every entry through the normalisations
+        return [out.any((-2, -1), keepdim=True).expand(step.shapes[0])], None
+
     # ----- execution -----------------------------------------------------------------------------------------------
     def run(self, op, xs, w, ctx):
         from .. import torch_ops

@@ -110,12 +110,17 @@ class ShortConv(Primitive):
             return xs[0]
         return provenance.par_mul(xs[0], provenance.source(op.param.name))   # odd in x and in the random taps
 
-    def demand(self, op, out, shapes, ctx, support):
-        # position s feeds the outputs s .. s + K - 1; the taps are read wherever an output is
-        reach = out.clone()
-        for j in range(1, ctx.size(op.attrs["kernel"])):
-            reach[:, :-j] |= out[:, j:]
-        return [reach], bool(out.any())
+    def demand(self, op, step, out):
+        # y_t = sum_j w_j x_{t-j} per channel: position s feeds the outputs s .. s + K - 1, tap j is read where a
+        # demanded output meets a not-exactly-zero input j positions back
+        import torch
+        reach, nonzero = out.clone(), step.nonzero(0)
+        taps = []
+        for j in range(step.w_shape[-1]):
+            if j:
+                reach[:, :-j] |= out[:, j:]
+            taps.append((out[:, j:] & nonzero[:, :nonzero.shape[1] - j]).flatten(0, 1).any(0))
+        return [reach], torch.stack(taps, -1)
 
     # ----- execution -----------------------------------------------------------------------------------------------
     def run(self, op, xs, w, ctx):

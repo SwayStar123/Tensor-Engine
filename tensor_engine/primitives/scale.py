@@ -5,7 +5,8 @@ from .. import rules
 from ..claims import GAIN_BACKWARD, GAIN_FORWARD
 from ..exponents import Mono
 from ..graph import Graph, Tensor
-from .base import POSITION, Primitive, passes, pointwise_demand
+from .base import POSITION, Primitive, passes
+from .dependence import pointwise
 
 
 class Scale(Primitive):
@@ -71,8 +72,12 @@ class Scale(Primitive):
     def init_parity(self, op, xs, sweep):
         return xs[0]
 
-    def demand(self, op, out, shapes, ctx, support):
-        return pointwise_demand(op, out, shapes)
+    def constants(self, op, step):
+        c = step.constants[0]
+        return self.run(op, [c.nan_to_num(0.0)], None, step.ctx).where(c.isfinite(), float("nan"))
+
+    def demand(self, op, step, out):
+        return pointwise(step, out), None
 
     def run(self, op, xs, w, ctx):
         if "buffer" in op.attrs:

@@ -1,6 +1,6 @@
 """Fixed-count spatial pooling: scale-preserving, with nonlinear max provenance."""
 from .. import provenance, rules
-from .base import passes, positive_demand
+from .base import passes
 from .reshape import Reshape
 from .position_mean import fixed_reduction_dims, reduction_shape
 
@@ -106,15 +106,22 @@ class SpatialPool(Reshape):
     def init_parity(self, op, xs, sweep):
         return provenance.par_generic(xs[0]) if "max" in op.attrs["spatial_pool"]["kind"] else xs[0]
 
-    def demand(self, op, out, shapes, ctx, support):
-        config = dict(op.attrs["spatial_pool"])
-        kind = config.pop("kind")
-        if "max" in kind:       # the winner is value dependent: any entry of a window may be it (the average's windows)
-            if _pair(config.pop("dilation", 1)) != (1, 1):
-                raise NotImplementedError(f"liveness: dilated max pooling {op.output.name!r}")
-            config.pop("return_indices", None)
-            kind = kind.replace("max", "avg")
-        return positive_demand(op, out, shapes, ctx, run=lambda xs: _pool(kind, xs[0], config))
+    def constants(self, op, step):
+        return None             # not a gather (`Reshape.constants`)
+
+    def demand(self, op, step, out):
+        # each output reads its window along each of the two spatial axes (a max's winner is value dependent: any entry
+        # of its window may be it)
+        from .dependence import einsum, windows
+        config = op.attrs["spatial_pool"]
+        adaptive = config["kind"].startswith("adaptive")
+        shape = step.shapes[0]
+        kernel, padding, dilation = (_pair(config.get(key, default)) for key, default in
+                                     (("kernel_size", 1), ("padding", 0), ("dilation", 1)))
+        stride = _pair(config.get("stride") or kernel)
+        a, b = (windows(shape[i - 2], out.shape[i - 2], kernel[i], stride[i], padding[i], dilation[i], adaptive).any(1)
+                for i in range(2))
+        return [einsum("...pq,pi,qj->...ij", out, a, b)], None
 
     def run(self, op, xs, w, ctx):
         config = dict(op.attrs["spatial_pool"])

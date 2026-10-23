@@ -148,21 +148,26 @@ class Pool(Primitive):
     def init_parity(self, op, xs, sweep):
         return provenance.par_mul(xs[0], provenance.par_generic(xs[1]))
 
-    def demand(self, op, out, shapes, ctx, support):
+    def demand(self, op, step, out):
+        # the block gather (`blocks`) places each value and logit in a slot of its block; each output is the softmax
+        # mixture over its block's slots (`dependence.softmax_rows`); the bias is added to the gathered logits
         import torch
-        ratio, overlap = ctx.size(op.attrs["block"]), op.attrs["overlap"]
-        batch, length = shapes[0][:2]
-
-        def positions(blocks):      # each block's flag at its positions (the tail of an incomplete block: none)
-            spread = blocks.repeat_interleave(ratio, dim=1)
-            return torch.cat([spread, spread.new_zeros(batch, length - spread.shape[1])], 1)
-
-        # a position is read by its own block's output and, with overlap, by the next block's (its previous entries);
-        # a softmax over one finite entry (a block of one, or the first block with no previous) is a constant 1
-        following = torch.cat([out[:, 1:], out.new_zeros(batch, 1)], 1) if overlap else torch.zeros_like(out)
-        full = (ratio > 1) | (overlap & (torch.arange(out.shape[1]) > 0))
-        logits = positions(out & full) | positions(following)
-        return [positions(out) | positions(following), logits], None if op.param is None else bool(logits.any())
+        from .dependence import copies, gather_constants, gather_demand, softmax_rows
+        ratio, overlap = step.ctx.size(op.attrs["block"]), op.attrs["overlap"]
+        (value_index, _), inserted = copies(lambda xs: blocks(*xs, ratio, None, overlap)[0], step.shapes)
+        values = gather_constants([value_index], inserted, step.constants[:1]) != 0
+        (_, logit_index), inserted = copies(lambda xs: blocks(*xs, ratio, None, overlap)[1], step.shapes)
+        finite = gather_constants([logit_index], inserted, step.constants[1:]) != float("-inf")
+        slots = out.unsqueeze(2)
+        read_values = slots & finite
+        read_logits = softmax_rows(slots.expand(finite.shape), finite, 2, read=values)
+        ins = [gather_demand([value_index], read_values, step.shapes[:1])[0],
+               gather_demand([logit_index], read_logits, step.shapes[1:])[0]]
+        if op.param is None:
+            return ins, None
+        zeros = [torch.zeros(s, dtype=torch.float64) for s in step.shapes]
+        (bias_index,), _ = copies(lambda ws: blocks(*zeros, ratio, ws[0], overlap)[1], [step.w_shape])
+        return ins, gather_demand([bias_index], read_logits, [step.w_shape])[0]
 
     # ----- execution -------------------------------------------------------------------------------------------------
     def run(self, op, xs, w, ctx):
@@ -263,6 +268,14 @@ def pool(values, logits, ratio: int, bias=None, overlap: bool = False):
     (batch, T // ratio, *d) (the last dim halved with ``overlap``); ``bias``: (ratio, *d) added to the logits. Trailing
     positions of an incomplete block are dropped."""
     import torch
+    v, z = blocks(values, logits, ratio, bias, overlap)
+    return (torch.softmax(z, dim=2) * v).sum(dim=2)
+
+
+def blocks(values, logits, ratio: int, bias=None, overlap: bool = False):
+    """The values and (biased) logits of each output's pool, (batch, T // ratio, slots, *d): its block's positions,
+    with ``overlap`` the previous block's first half-channels (none before the first: values 0, logits -inf)."""
+    import torch
     B, T = values.shape[:2]
     blocks = T // ratio
     shape = (B, blocks, ratio) + tuple(values.shape[2:])
@@ -276,4 +289,4 @@ def pool(values, logits, ratio: int, bias=None, overlap: bool = False):
         prev_z = torch.cat([torch.full_like(z[:, :1, ..., :half], float("-inf")), z[:, :-1, ..., :half]], dim=1)
         v = torch.cat([prev_v, v[..., half:]], dim=2)
         z = torch.cat([prev_z, z[..., half:]], dim=2)
-    return (torch.softmax(z, dim=2) * v).sum(dim=2)
+    return v, z

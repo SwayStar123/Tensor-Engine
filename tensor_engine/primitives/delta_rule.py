@@ -258,12 +258,20 @@ class DeltaRule(Primitive):
         return provenance.ChangeCoherence(op.output.name, "activation_alignment", derived,
                                           assumptions.activation_alignment, reason)
 
-    def demand(self, op, out, shapes, ctx, support):
-        # o_t = S_t q_t: the state S_t holds every write s <= t, and a decay at s acts on S_{s-1} (zero at s = 0)
-        import torch
-        later = out.flip(1).cummax(1).values.flip(1)
-        reads = {"q": out, "decay": torch.cat([torch.zeros_like(later[:, :1]), later[:, 1:]], 1)}
-        return [reads.get(slot, later) for slot in op.attrs["slots"]], None
+    def demand(self, op, step, out):
+        # o_t[v] = q_t . S_t[:, v] per head: the state's column v holds the writes of v_s[v] (s <= t), erased and
+        # decayed along every key channel, so q_t, k_s, beta_s and the decay are read over all their channels; a decay
+        # at s acts on S_{s-1}, zero at s = 0
+        later = out.flip(1).cummax(1).values.flip(1)            # some output at t >= s is demanded
+        head = later.any(-1)                                    # (batch, positions, *lead)
+        decayed = head.clone()
+        decayed[:, 0] = False
+        reads = {"q": out.any(-1), "k": head, "beta": head, "decay": decayed}
+        ins = []
+        for slot, shape in zip(op.attrs["slots"], step.shapes):
+            m = later if slot == "v" else reads[slot]
+            ins.append(m.clone() if m.dim() == len(shape) else m[..., None].expand(shape).clone())
+        return ins, None
 
     # ----- execution -----------------------------------------------------------------------------------------------
     def run(self, op, xs, w, ctx):

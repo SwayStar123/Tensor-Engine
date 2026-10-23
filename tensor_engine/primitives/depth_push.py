@@ -19,6 +19,7 @@ from ..claims import DEPTHMIX_UNIFORM_WEIGHTS
 from ..exponents import ONE, mono_max
 from ..graph import Graph, Tensor
 from .base import Primitive
+from .dependence import gather, gathered_constants
 from .depth_stack import DepthStack, _count_key, stack_start
 
 
@@ -97,6 +98,12 @@ class DepthPush(Primitive):
 
     def init_parity(self, op, xs, sweep):
         return provenance.par_merge(xs[0], xs[1])
+
+    def constants(self, op, step):
+        return gathered_constants(step)
+
+    def demand(self, op, step, out):
+        return gather(step, out)
 
     # ----- execution -------------------------------------------------------------------------------------------------
     def run(self, op, xs, w, ctx):

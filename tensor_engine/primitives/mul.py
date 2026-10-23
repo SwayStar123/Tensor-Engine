@@ -7,7 +7,8 @@ from ..capture import Law
 from ..claims import MUL_BACKWARD, MUL_FORWARD
 from ..exponents import ONE, mono_max
 from ..graph import Graph, Tensor
-from .base import Primitive, pointwise_demand
+from .base import Primitive
+from .dependence import pointwise
 
 
 class Mul(Primitive):
@@ -83,8 +84,12 @@ class Mul(Primitive):
     def init_parity(self, op, xs, sweep):
         return provenance.par_mul(xs[0], xs[1])
 
-    def demand(self, op, out, shapes, ctx, support):
-        return pointwise_demand(op, out, shapes)
+    def constants(self, op, step):
+        a, b = step.constants
+        return (a * b).where((a != 0) & (b != 0), 0.0)
+
+    def demand(self, op, step, out):
+        return pointwise(step, out, product=(0, 1)), None
 
     def run(self, op, xs, w, ctx):
         return xs[0] * xs[1]

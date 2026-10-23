@@ -12,7 +12,7 @@ from ..capture import averaged
 from ..claims import ATTEND_BACKWARD_PROBS, ATTEND_BACKWARD_VALUES, ATTEND_MEAN_PLUS_NOISE
 from ..exponents import Mono, mono_max
 from ..graph import Graph, Tensor
-from .base import Primitive, count_attrs, finite_keys, lead_shape, visible_keys
+from .base import Primitive, count_attrs, finite_keys, visible_keys
 
 
 class Attend(Primitive):
@@ -97,10 +97,17 @@ class Attend(Primitive):
     def init_parity(self, op, xs, sweep):
         return provenance.par_mul(xs[0], xs[1])
 
-    def demand(self, op, out, shapes, ctx, support):
-        # a value is read by the queries to which its key has a nonzero weight (a masked key's is exactly zero)
-        lead = lead_shape(op.inputs[0], shapes[0])
-        return [out[:, :, None].expand(lead), (out[:, :, None] & support[0]).any(1)], None
+    def constants(self, op, step):
+        import torch
+        p, v = _factors(step)
+        return torch.where((p & v).any(2), float("nan"), 0.0).to(torch.float64)
+
+    def demand(self, op, step, out):
+        # out = sum over keys of p v: a weight is read where its value is not an exact zero and v.v. (a masked key's
+        # weight is exactly zero)
+        from .dependence import summed_product
+        dp, dv = summed_product(out, *_factors(step), (2,))
+        return [dp.reshape(step.shapes[0]), dv.squeeze(1)], None
 
     def run(self, op, xs, w, ctx):
         return attend(*xs)
@@ -153,6 +160,12 @@ class Attend(Primitive):
 
     def limit(self, op, model, xs, layer, name):
         return model.tape.bilinear(model.fn(op), xs[0], xs[1], model.act_axes(op.output.dims), name=name)
+
+
+def _factors(step):
+    """The nonzero masks of the weights and values laid out as `attend` multiplies them."""
+    p, v = step.nonzero(0), step.nonzero(1)
+    return p.reshape(*p.shape, *[1] * (v.dim() - (p.dim() - 1))), v.unsqueeze(1)
 
 
 def attend(p, v):

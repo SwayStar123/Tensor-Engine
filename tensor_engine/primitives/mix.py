@@ -216,6 +216,24 @@ class Mix(Primitive):
         return provenance.ChangeCoherence(op.output.name, "activation_alignment", derived,
                                           assumptions.activation_alignment, reason)
 
+    def demand(self, op, step, out):
+        # out = sum over the mixed dims of w x, laid out as `mix_values`: each factor is read where the other is not an
+        # exact zero
+        import torch
+        from .dependence import summed_product
+        pairs, n_over, n_targets = op.attrs.get("keys") is not None, len(op.attrs["over"]), len(op.attrs.get("targets", ()))
+        w = step.nonzero(0).unsqueeze(2) if pairs else step.nonzero(0)
+        order = op.attrs.get("values_order")
+        x = step.nonzero(1) if order is None else step.nonzero(1).permute(order)
+        lead = w.dim() - n_targets - n_over
+        laid_w = w.reshape(*w.shape, *[1] * (x.dim() - lead - n_over))
+        laid_x = x.reshape(*x.shape[:lead + n_over], *[1] * n_targets, *x.shape[lead + n_over:])
+        dw, dx = summed_product(out, laid_w, laid_x, tuple(range(lead, lead + n_over)))
+        dw, dx = dw.reshape(w.shape), dx.reshape(x.shape)
+        if order is not None:
+            dx = dx.permute(tuple(torch.tensor(order).argsort().tolist()))
+        return [dw.squeeze(2) if pairs else dw, dx], None
+
     # ----- execution -----------------------------------------------------------------------------------------------
     def run(self, op, xs, w, ctx):
         values = xs[1]

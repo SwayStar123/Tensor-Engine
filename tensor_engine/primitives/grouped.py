@@ -91,6 +91,27 @@ class Grouped(Linear):
     def carried(self, op):
         return ()                           # a new coordinate space per member
 
+    def demand(self, op, step, out):
+        from .dependence import convolution, einsum
+        if "kernel" in op.attrs:
+            spatial = {k: step.ctx.size(v) if isinstance(v, Dim) else v for k, v in op.attrs["spatial"].items()}
+            x, w = convolution(step, out, **spatial)
+            return [x], w.reshape(step.w_shape)
+        # y[..., g, o] = sum_i W[g, o, i] x[..., (g,) i] (`torch_ops.grouped`): every output of a member reads every
+        # input feature it multiplies; W[g, o, i] is read where a demanded output meets an input not an exact zero
+        import math
+        n_group, n_out, n_in = (len(d) for d in (op.param.group_dims, op.param.out_dims, op.param.in_dims))
+        G, O = math.prod(step.w_shape[:n_group]), math.prod(step.w_shape[n_group:n_group + n_out])
+        y = out.reshape(*out.shape[:out.dim() - n_group - n_out], G, O)
+        x = step.nonzero(0)
+        if op.attrs["batched"]:
+            x = x.reshape(*x.shape[:x.dim() - n_group - n_in], G, -1)
+            read, w = y.any(-1, keepdim=True).expand(x.shape), einsum("...go,...gi->goi", y, x)
+        else:
+            x = x.reshape(*x.shape[:x.dim() - n_in], -1)
+            read, w = y.any((-2, -1))[..., None].expand(x.shape), einsum("...go,...i->goi", y, x)
+        return [read.reshape(step.shapes[0])], w.reshape(step.w_shape)
+
     # ----- execution -----------------------------------------------------------------------------------------------
     def run(self, op, xs, w, ctx):
         if "kernel" in op.attrs:
