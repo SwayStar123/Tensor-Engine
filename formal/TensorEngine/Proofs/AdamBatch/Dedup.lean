@@ -5,8 +5,7 @@
    input, ℓ̃'_u = (B'/B) Σ_(b ∈ class u) ℓ'_b. The Adam run (a function of the gradients) is therefore the same at every
    width, and every statement about the executed network of the distinct batch is one about the repeated batch. -/
 import Mathlib.Probability.Moments.Basic
-import TensorEngine.Proofs.AdamBatch.Exec
-import TensorEngine.Proofs.Programs.InProb.Prob
+import TensorEngine.Proofs.AdamBatch.Limit
 import TensorEngine.Proofs.Programs.Restrict
 
 set_option linter.deprecated false

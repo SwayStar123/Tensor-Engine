@@ -3,8 +3,8 @@
    This module deliberately uses `NormNet.netGradUN/WN/VN`: the gradients are therefore the
    already-proved derivatives through the executed RMS normalisation, rather than a second
    transcription of its backward pass.  The scalar gain is frozen. -/
-import TensorEngine.Proofs.NormLimit.NetGradU
-import TensorEngine.Proofs.Programs.Adam.Exec
+import TensorEngine.Proofs.NormLimit.NetDefs
+import TensorEngine.Proofs.Programs.Adam.Defs
 
 noncomputable section
 

@@ -2,6 +2,7 @@
    of H are empirically uniformly integrable, so are those of A (`tailUI_of_dom`); and the first G-vars of a program
    that read only constants do not depend on the input map beyond its first instructions (`gvarsT_congr_X`). -/
 import TensorEngine.Proofs.Programs.InProb.Prob
+import TensorEngine.Proofs.Programs.General.X.MlpDefs
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.Programs.Stability.Inputs
 import TensorEngine.Proofs.StableDegree.Clip

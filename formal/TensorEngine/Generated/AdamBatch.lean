@@ -3,7 +3,6 @@
 import TensorEngine.Proofs.AdamBatch.Dedup
 import TensorEngine.Proofs.AdamBatch.Grad
 import TensorEngine.Proofs.AdamBatch.GramThm
-import TensorEngine.Proofs.AdamBatch.Limit
 
 namespace TensorEngine
 

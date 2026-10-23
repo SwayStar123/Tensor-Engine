@@ -2,11 +2,6 @@
    Do not edit: change the claim in Python and regenerate. Proofs live in Proofs/AttentionLimit.lean. -/
 import TensorEngine.Proofs.AttentionLimit.Chain
 import TensorEngine.Proofs.UpdateActions.Adam
-import TensorEngine.Proofs.AttentionLimit.Limit
-import TensorEngine.Proofs.AttentionLimit.Grad
-import TensorEngine.Proofs.AttentionLimit.Step2
-import TensorEngine.Proofs.AttentionLimit.AdamFirst
-import TensorEngine.Proofs.AttentionLimit.Step2Limit
 import TensorEngine.Proofs.AttentionLimit.Step2G
 
 namespace TensorEngine

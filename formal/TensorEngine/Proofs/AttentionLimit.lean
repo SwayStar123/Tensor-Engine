@@ -10,8 +10,8 @@
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Generated.AttentionLimit
 import TensorEngine.Proofs.AttentionLimit.AdamFirst
-import TensorEngine.Proofs.AttentionLimit.Step2Limit
 import TensorEngine.Proofs.AttentionLimit.NetGenEq
+import TensorEngine.Proofs.AttentionLimit.Step2Limit
 
 open MeasureTheory ProbabilityTheory
 

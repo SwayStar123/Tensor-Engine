@@ -3,7 +3,6 @@
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Generated.StableDegree
 import TensorEngine.Proofs.StableDegree.AdamFree
-import TensorEngine.Proofs.StableDegree.Domination
 
 open MeasureTheory ProbabilityTheory
 
