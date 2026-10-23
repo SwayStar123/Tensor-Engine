@@ -75,6 +75,39 @@ def inputs(graph: Graph, flow: Flow) -> list[Tensor]:
     return [t for t in graph.tensors.values() if t.producer is None and t.name in flow.tensors]
 
 
+def stream_updates(graph: Graph) -> dict[str, list[Tensor]]:
+    """The residual-update outputs added to each stream."""
+    residuals: dict[str, list[Tensor]] = {}
+    for op in graph.ops:
+        if of(op).stream_role == "update":
+            residuals.setdefault(Graph.stream_of(op.output).name, []).append(op.output)
+    return residuals
+
+
+def deviation_dependencies(graph: Graph, flow: Flow, name: str,
+                           residuals: dict[str, list[Tensor]]) -> tuple[frozenset[str], frozenset[str]]:
+    """Trained tensor values and parameter updates read to establish one deviation in ``flow`` (``residuals``:
+    `stream_updates`)."""
+    values, params = set(), set()
+    seen = set()
+    pending = [graph.tensors[name]]
+    while pending:
+        tensor = pending.pop()
+        if tensor.name in seen:
+            continue
+        seen.add(tensor.name)
+        values.add(tensor.name)
+        if tensor.name not in flow.derived or tensor.producer is None:
+            continue
+        op = tensor.producer
+        values.update(t.name for t in op.inputs)
+        pending.extend(t for t in op.inputs if t.name in flow.tensors)
+        pending.extend(residuals.get(tensor.name, ()))
+        if op.param is not None and op.param.name in flow.per_copy:
+            params.add(op.param.name)
+    return frozenset(values), frozenset(params)
+
+
 def deviation_terms(op: Op, xs: list, devs: list, p: ParamScales | None, update, ctx, flow: Flow) -> list:
     """Return primitive deviation terms for one copy flow."""
     per_copy = op.param is not None and op.param.name in flow.per_copy

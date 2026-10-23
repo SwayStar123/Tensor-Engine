@@ -25,9 +25,9 @@ import torch
 
 from tensor_engine import ADAM, derive_for, parameterize, torch_ops
 from tensor_engine.claims import (ADAM_BATCH_EXECUTED, ADAM_BATCH_GRADIENT, ADAM_BATCH_LIMIT,
-                                  ADAM_BATCH_DIAG_PIVOTS, ADAM_BATCH_GRAM_PIVOTS, ADAM_BATCH_OUTER_CONSISTENT,
+                                  ADAM_BATCH_DEDUP_QUANTITIES, ADAM_BATCH_DIAG_PIVOTS, ADAM_BATCH_GRAM_PIVOTS, ADAM_BATCH_OUTER_CONSISTENT,
                                   ADAM_BATCH_PIVOTS, ADAM_BATCH_TANH_DIAG, ADAM_BATCH_TANH_GRAM,
-                                  ADAM_BATCH_TANH_LOGISTIC)
+                                  ADAM_BATCH_TANH_LOGISTIC, ADAM_BATCH_TANH_REPEATED_AVG)
 from tensor_engine.torch_optim import EngineOptimizer
 
 from .adam_programs import BETAS, D, EPS0, ETA, T, adam_hist, groups, outer_avg, outer_avg_T
@@ -190,9 +190,23 @@ def _train(U, W, v, group_list):
 
 def test_claims_have_no_exponent_reading():
     for claim in (ADAM_BATCH_GRADIENT, ADAM_BATCH_EXECUTED, ADAM_BATCH_OUTER_CONSISTENT, ADAM_BATCH_LIMIT,
-                  ADAM_BATCH_PIVOTS, ADAM_BATCH_TANH_LOGISTIC, ADAM_BATCH_DIAG_PIVOTS, ADAM_BATCH_TANH_DIAG,
-                  ADAM_BATCH_GRAM_PIVOTS, ADAM_BATCH_TANH_GRAM):
+                  ADAM_BATCH_PIVOTS, ADAM_BATCH_TANH_LOGISTIC, ADAM_BATCH_DEDUP_QUANTITIES, ADAM_BATCH_DIAG_PIVOTS, ADAM_BATCH_TANH_DIAG,
+                  ADAM_BATCH_GRAM_PIVOTS, ADAM_BATCH_TANH_GRAM, ADAM_BATCH_TANH_REPEATED_AVG):
         assert claim.terms == () and claim.lean_scaling is None
+
+
+def test_repeated_average_claim_selects_executed_representatives():
+    identity = ADAM_BATCH_TANH_REPEATED_AVG.lean_identity
+    assert "netQ (Programs.AdamBatch.tanhCfg (m * B')" in identity
+    assert "(m * (sel e).2.2)" in identity
+    assert "trainQ (Programs.AdamBatch.tanhCfg B'" in identity
+
+
+def test_dedup_quantities_includes_loss_dependent_backward_signal():
+    """The exact deduplication claim includes δh2, rather than only the loss-independent forward quantities."""
+    identity = ADAM_BATCH_DEDUP_QUANTITIES.lean_identity
+    assert "bDelta2 c'.act c'.dact (c'.dl (σ b))" in identity
+    assert "c'.dl (σ b) = c.dl b" in identity
 
 
 def test_executed_program_is_the_shipped_adam_run():

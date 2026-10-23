@@ -23,6 +23,7 @@ flip; absent means even. A moment E[a b] whose integrand is odd under some sourc
 """
 from __future__ import annotations
 
+import functools
 import itertools
 import math
 from dataclasses import dataclass
@@ -33,7 +34,8 @@ import torch
 
 WINDOW = Fraction(1)
 MAX_PARTS = 6         # parts of different parity kept apart in one order (`Term.of`)
-MAX_TAYLOR_DEGREE = 8
+ENUMERATED_DEGREE = 8  # Explicit mixed-direction combinations are manageable through this degree.
+DIRECTIONAL_JVP_DEGREE = 12  # Nested directional JVPs cost exponentially many evaluations in the degree.
 
 
 # ----- parity (shared with the symbolic bookkeeping) ---------------------------------------------
@@ -312,9 +314,48 @@ def base_points(xs: list[Series], degrees: list) -> list[tuple[Fraction, Term | 
     return out
 
 
+def _directional_coefficients(fn, arrays, corrections, powers, roles, max_degree, name):
+    """Taylor coefficients and contributing tangent metadata along the correction curve."""
+    def curve(t):
+        arguments = list(arrays)
+        for power, (_, i, tangent, _, _) in zip(powers, corrections):
+            arguments[i] = arguments[i] + tangent * t.pow(power)
+        return fn(*arguments)
+
+    derivative = curve
+    zero = arrays[0].new_zeros(())
+    one = arrays[0].new_ones(())
+    metadata = [{(tuple(() for _ in arrays), Origin.ALGEBRAIC)}] + [set() for _ in range(max_degree)]
+    result = []
+    for degree in range(1, max_degree + 1):
+        previous = derivative
+
+        def derivative(t, _previous=previous):
+            return torch.autograd.functional.jvp(_previous, (t,), (one,), create_graph=True)[1]
+
+        try:
+            coefficient = derivative(zero).detach() / math.factorial(degree)
+        except RuntimeError as error:
+            raise RuntimeError(f"{name}: exact Taylor coefficient degree {degree} failed: {error}") from error
+        for power, (_, i, _, part, tangent_origin) in zip(powers, corrections):
+            if power > degree:
+                continue
+            for tangent_groups, origin in metadata[degree - power]:
+                if roles[i] == "linear" and tangent_groups[i]:
+                    continue
+                groups = [list(group) for group in tangent_groups]
+                groups[i].append(frozenset(part.items()))
+                metadata[degree].add((tuple(tuple(group) for group in groups),
+                                      product_origin(origin, tangent_origin)))
+        result.append((degree, coefficient, metadata[degree]))
+    return result
+
+
 def smooth(fn, xs: list[Series], degrees: list, shift=0, like: list | None = None,
-           window: Fraction = WINDOW, roles: list[str | None] | None = None, all_orders: bool = False) -> Series:
-    """Expand a smooth map around its width-leading inputs; optionally retain the full requested window."""
+           window: Fraction = WINDOW, roles: list[str | None] | None = None, all_orders: bool = False,
+           name: str | None = None) -> Series:
+    """Expand a smooth map around its width-leading inputs; ``all_orders`` retains the full window (enumerated
+    combinations through ENUMERATED_DEGREE, nested directional JVPs beyond); ``name`` labels the op in errors."""
     bases = base_points(xs, degrees)
     like = like or [None] * len(xs)
     arrays = [t.coef.contiguous() if t is not None else torch.zeros_like(_shape_of(x, z)) for (b, t), x, z in zip(bases, xs, like)]
@@ -353,21 +394,48 @@ def smooth(fn, xs: list[Series], degrees: list, shift=0, like: list | None = Non
             if e < b and e - b >= -window:
                 corrections.append((e - b, i, t.coef, t.parity, t.origin))
     max_degree = None
+    gap = None
     if all_orders and corrections:
         min_gap = min(-d for d, *_ in corrections)
         if min_gap <= 0:
             exponents = [d for d, *_ in corrections]
             raise ValueError(f"{getattr(fn, '__name__', 'smooth map')}: non-decreasing correction exponents {exponents}")
-        max_degree = int(window / min_gap)
-        if max_degree > MAX_TAYLOR_DEGREE:
-            raise NotImplementedError(
-                f"{getattr(fn, '__name__', 'smooth map')}: full Taylor expansion requires degree {max_degree} "
-                f"for minimum relative order gap {min_gap}; maximum supported degree is {MAX_TAYLOR_DEGREE}"
-            )
+        numerators = [int((-delta / min_gap).numerator) for delta, *_ in corrections]
+        denominators = [int((-delta / min_gap).denominator) for delta, *_ in corrections]
+        scale = math.lcm(*denominators)
+        steps = [numerator * scale // denominator for numerator, denominator in zip(numerators, denominators)]
+        divisor = math.gcd(*steps)
+        gap = min_gap * Fraction(divisor, scale)
+        max_degree = int(window / gap)
+        varying = {i for _, i, *_ in corrections}
+        if all(degrees[i] is not None and degrees[i] > 0 for i in varying):
+            input_powers = {i: max(int(-delta / gap) for delta, j, *_ in corrections if j == i)
+                            for i in varying}
+            max_degree = min(max_degree, sum(max(0, int(degrees[i])) * input_powers[i] for i in varying))
 
+    operation = name or getattr(fn, "__name__", "smooth map")
     out = Series()
     base_origin = product_origin(*(t.origin for _, t in bases if t is not None))
     out.add_term(out_e, fn(*arrays), parity({}), base_origin)
+    if all_orders and corrections and max_degree > ENUMERATED_DEGREE:
+        powers = [int(-delta / gap) for delta, *_ in corrections]
+        if max_degree > DIRECTIONAL_JVP_DEGREE:
+            raise NotImplementedError(
+                f"{operation}: exact Taylor degree {max_degree} for window {window} and gap {gap} exceeds "
+                f"the directional-JVP budget degree {DIRECTIONAL_JVP_DEGREE} with {len(corrections)} corrections "
+                f"(cost is exponential in the degree)"
+            )
+        for degree, coefficient, degree_metadata in _directional_coefficients(
+                fn, arrays, corrections, powers, roles, max_degree, operation):
+            if not degree_metadata:
+                continue
+            parities = [parity({i: [dict(item) for item in group] for i, group in enumerate(groups) if group})
+                        for groups, _ in degree_metadata]
+            combined_parity = functools.reduce(par_merge, parities)
+            origins = [origin for _, origin in degree_metadata]
+            out.add_term(out_e - degree * gap, coefficient, combined_parity, sum_origin(*origins))
+        return out.prune(window)
+
     for delta, i, tan, par, origin in corrections:
         tangents = [torch.zeros_like(a) for a in arrays]
         tangents[i] = tan.contiguous()
@@ -394,7 +462,6 @@ def smooth(fn, xs: list[Series], degrees: list, shift=0, like: list | None = Non
                 return torch.autograd.functional.jvp(function, args, directions, create_graph=True)[1]
             return derivative
 
-        assert max_degree is not None
         for degree in range(3, max_degree + 1):
             for chosen in itertools.combinations_with_replacement(range(len(corrections)), degree):
                 selected = [corrections[k] for k in chosen]
