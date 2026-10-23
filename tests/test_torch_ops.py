@@ -5,6 +5,7 @@ from torch import nn
 
 from tensor_engine import Assumptions, Graph, Mono
 from tensor_engine.parameterize import Rule
+from tensor_engine.primitives.norm import norm_reduction_size
 from tensor_engine.solve import _EvalContext
 from tensor_engine.torch_model import GraphModel, Shape
 
@@ -54,18 +55,121 @@ def test_batch_position_norm_multidimensional_features(kind, gain):
 
 
 @pytest.mark.parametrize("gain", [False, True])
-@pytest.mark.parametrize("width", [8, 16])
-def test_batch_position_l2_rejects_unrepresented_reduction_size(gain, width):
+def test_batch_position_l2_uses_batch_and_position_reduction_size(gain):
     from tensor_engine import torch_ops
 
-    x = torch.ones(2, 4, width, dtype=torch.float64)
+    x = torch.ones(2, 4, 8, dtype=torch.float64)
     actual = torch_ops.norm(x, 1, kind="l2", batch_positions=True)
     torch.testing.assert_close(actual, torch.full_like(x, 8 ** -0.5))
-    graph = Graph(positions=Mono.of(tokens=1))
+    graph = Graph(seq=Mono.of(tokens=1))
     h = graph.input("x", graph.dim("features", width=1), encoding="dense")
-    with pytest.raises(NotImplementedError, match="norm unsupported_l2.*batch_positions.*L2"):
-        graph.norm(h, "unsupported_l2", gain=gain, kind="l2", stats="batch_positions")
-    assert not graph.params
+    output = graph.norm(h, "l2", gain=gain, kind="l2", stats="batch_positions")
+    assert norm_reduction_size(output.producer) == Mono.of(batch=1, tokens=1)
+
+
+def test_graph_l2_executes_over_the_batch_axis():
+    graph = Graph()
+    x = graph.input("x", graph.dim("feature"), encoding="dense")
+    y = graph.norm(x, "batch_l2", gain=False, kind="l2", eps=0.0, reduce_axes=(0,))
+    assert norm_reduction_size(y.producer) == Mono.of(batch=1)
+    engine = GraphModel(graph, None, {}, Shape({"feature": 5}, {}, {})).double()
+    inputs = torch.arange(1, 31, dtype=torch.float64).reshape(2, 3, 5)
+    _, values = engine(None, inputs={"x": inputs}, record=True)
+    torch.testing.assert_close(values[y.name][0], inputs / torch.linalg.vector_norm(inputs, dim=0, keepdim=True))
+
+
+def test_graph_norm_rejects_inconsistent_reductions():
+    graph = Graph()
+    x = graph.input("x", graph.dim("feature"), encoding="dense")
+    for name, kwargs, message in (
+            ("outside", {"reduce_axes": (3,)}, "outside input rank"),
+            ("repeated", {"reduce_axes": (0, -3)}, "duplicate reduction axes"),
+            ("shuffle", {"execute_layout": (0, 0, 2)}, "not a permutation"),
+            ("batch_stats", {"stats": "batch_positions", "reduce_axes": (0,)}, "no explicit reduction axes")):
+        with pytest.raises(ValueError, match=f"norm {name}.*{message}"):
+            graph.norm(x, name, gain=False, kind="l2", **kwargs)
+    with pytest.raises(ValueError, match="norm clamped.*l2 norms only"):
+        graph.norm(x, "clamped", gain=False, kind="rms", clamp_eps=True)
+
+
+def test_l2_executed_axes_follow_the_execution_layout():
+    graph = Graph()
+    feature = graph.dim("feature")
+    height, width = Mono.of(height=1), Mono.of(width=1)
+    x = graph.input("x", feature, encoding="dense")
+    x.layout = ("batch", height, width, feature)
+    y = graph.norm(x, "height_l2", gain=False, kind="l2", eps=0.0, reduce_axes=(1,), execute_layout=(0, 2, 3, 1))
+    assert norm_reduction_size(y.producer) == height
+    assert y.producer.attrs["execute_axes"] == (3,)
+    engine = GraphModel(graph, None, {}, Shape({"feature": 3}, {"height": 2, "width": 5}, {})).double()
+    logical = torch.arange(1, 61, dtype=torch.float64).reshape(2, 2, 5, 3)
+    stored = logical.permute(0, 2, 3, 1)              # execute_layout: the height axis is stored last
+    _, values = engine(None, inputs={"x": stored}, record=True)
+    expected = logical / torch.linalg.vector_norm(logical, dim=1, keepdim=True)
+    torch.testing.assert_close(values[y.name][0], expected.permute(0, 2, 3, 1))
+
+
+@pytest.mark.parametrize(("axis", "count"), (("batch", 8), ("position", 6)))
+def test_l2_init_prediction_uses_the_reduced_count_not_the_feature_dims(axis, count):
+    """Feature size 5 differs from the batch (8) and position (6) counts: the predicted RMS is count^-1/2, which is
+    what executes (the old prediction read the feature dims)."""
+    graph = Graph(seq=Mono.of(tokens=1))
+    x = graph.input("x", graph.dim("feature"), encoding="dense")
+    y = graph.norm(x, "l2", gain=False, kind="l2", eps=0.0, reduce_axes=(0 if axis == "batch" else 1,))
+    batch, positions = (8, 3) if axis == "batch" else (2, 6)
+    engine = GraphModel(graph, None, {}, Shape({"feature": 5}, {}, {})).double()
+    # many independent slices of the other axis make the executed mean square close to its expectation
+    shape = (batch, positions * 20000, 5) if axis == "batch" else (batch * 20000, positions, 5)
+    sample = torch.randn(shape, dtype=torch.float64, generator=torch.Generator().manual_seed(0))
+    _, values = engine(None, inputs={"x": sample}, record=True)
+    executed = values[y.name][0].pow(2).mean().sqrt().item()
+    predicted = engine.predicted_rms(positions, batch=batch)["l2"][0]
+    assert predicted == pytest.approx(count ** -0.5)
+    assert executed == pytest.approx(predicted, rel=0.03)
+    assert norm_reduction_size(y.producer) == (Mono.of(batch=1) if axis == "batch" else Mono.of(tokens=1))
+
+
+def test_batch_l2_init_prediction_needs_the_batch_size():
+    graph = Graph()
+    x = graph.input("x", graph.dim("feature"), encoding="dense")
+    graph.norm(x, "l2", gain=False, kind="l2", reduce_axes=(0,))
+    engine = GraphModel(graph, None, {}, Shape({"feature": 5}, {}, {})).double()
+    with pytest.raises(ValueError, match="needs the batch size"):
+        engine.predicted_rms(3)
+
+
+def test_clamped_l2_prediction_is_the_executed_clamp_not_an_added_eps():
+    """F.normalize divides by max(||x||, eps): constant unit inputs over 4 features (norm 2) clamped at eps=3 give
+    entries 1/3; an eps added to the squared norm would give 4+3 or 4+9 under the root."""
+    graph = Graph()
+    x = graph.input("x", graph.dim("feature"), encoding="dense")
+    y = graph.norm(x, "l2", gain=False, kind="l2", eps=3.0, clamp_eps=True)
+    engine = GraphModel(graph, None, {}, Shape({"feature": 4}, {}, {})).double()
+    _, values = engine(None, inputs={"x": torch.ones(2, 3, 4, dtype=torch.float64)}, record=True)
+    torch.testing.assert_close(values[y.name][0], torch.full((2, 3, 4), 1 / 3, dtype=torch.float64))
+    assert engine.predicted_rms(3)["l2"][0] == pytest.approx(1 / 3)
+    big = graph.norm(x, "unclamped", gain=False, kind="l2", eps=0.0, clamp_eps=True)
+    assert GraphModel(graph, None, {}, Shape({"feature": 4}, {}, {})).double().predicted_rms(3)["unclamped"][0] \
+        == pytest.approx(0.5)
+    assert big.producer.attrs["clamp_eps"]
+
+
+def test_rules_reading_the_feature_dims_reject_other_reductions():
+    from tensor_engine.primitives import of
+    from tensor_engine.primitives.norm import radial_share
+
+    graph = Graph()
+    x = graph.input("x", graph.dim("feature"), encoding="dense")
+    over_batch = graph.norm(x, "batch_l2", gain=False, kind="l2", reduce_axes=(0,)).producer
+    clamped = graph.norm(x, "clamped", gain=False, kind="l2", eps=1e-3, clamp_eps=True).producer
+    rms_batch = graph.norm(x, "batch_rms", gain=False, kind="rms", reduce_axes=(0,)).producer
+    sample = torch.ones(2, 3, 4)
+    with pytest.raises(NotImplementedError, match="batch_l2 reduces axes"):
+        radial_share(over_batch, sample, None)
+    with pytest.raises(NotImplementedError, match="clamped l2 norm"):
+        radial_share(clamped, sample, None)
+    with pytest.raises(NotImplementedError, match="batch_rms reduces axes"):
+        of(rms_batch).predict(rms_batch, [(1.0, 0.0)], None)
 
 
 @pytest.mark.parametrize("over_count", [1, 2])

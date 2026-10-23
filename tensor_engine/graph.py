@@ -40,6 +40,33 @@ def total_size(dims: tuple[Dim, ...]) -> Mono:
     return result
 
 
+def extent_size(extent, name: str) -> Mono:
+    """Scaling of one physical axis's extent: batch grows with B, a feature dim with its width, a position extent as
+    traced, a fixed integer not at all."""
+    if extent == "batch":
+        return Mono.of(batch=1)
+    if isinstance(extent, Dim):
+        return extent.size
+    if isinstance(extent, Mono):
+        return extent
+    if isinstance(extent, int) and not isinstance(extent, bool):
+        return ONE
+    raise ValueError(f"{name}: unverified reduction extent {extent!r}")
+
+
+def reduction_size(layout: tuple, axes: tuple[int, ...], name: str) -> Mono:
+    """Scaling of the number of entries reduced over ``axes`` (negative allowed) of a physical ``layout``."""
+    size, seen = ONE, set()
+    for raw in axes:
+        if not -len(layout) <= raw < len(layout):
+            raise ValueError(f"{name}: reduction axis {raw} outside input rank {len(layout)}")
+        if raw % len(layout) in seen:
+            raise ValueError(f"{name}: duplicate reduction axes {axes}")
+        seen.add(raw % len(layout))
+        size += extent_size(layout[raw], name)
+    return size
+
+
 def parameter_axes(x_dims: tuple[Dim, ...], dims: tuple[Dim, ...], name: str) -> tuple[int, ...]:
     """Match parameter dimensions to input axes from the right, consuming each occurrence."""
     cursor = len(x_dims)

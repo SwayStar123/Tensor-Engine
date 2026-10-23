@@ -18,6 +18,7 @@ import torch
 import torch.nn.functional as F
 
 from .activations import torch_functions
+from .exponents import ONE, Mono
 from .graph import Dim, Op
 from .primitives.base import Moments
 
@@ -191,9 +192,13 @@ def act(x: torch.Tensor, fn: str) -> torch.Tensor:
 
 
 def norm(x: torch.Tensor, n_over: int, gain: torch.Tensor | None = None, eps: float = 1e-12,
-         kind: str = "rms", batch_positions: bool = False, feature_axis: int | None = None) -> torch.Tensor:
+         kind: str = "rms", batch_positions: bool = False, feature_axis: int | None = None,
+         reduce_axes: tuple[int, ...] | None = None, clamp_eps: bool = False) -> torch.Tensor:
     """Normalise over the trailing ``n_over`` dims, optionally times a gain: "rms" (RMSNorm, entries of
-    size 1) or "l2" (unit L2 norm, entries of size D^-1/2, as ``F.normalize``)."""
+    size 1) or "l2" (unit L2 norm, entries of size D^-1/2). ``reduce_axes`` (of ``x``) replace the trailing dims;
+    ``clamp_eps``: the l2 norm is clamped below at ``eps`` (``F.normalize``) instead of ``eps`` added to its square."""
+    if batch_positions and reduce_axes is not None:
+        raise ValueError("batch-position statistics have no explicit reduction axes")
     dims = tuple(range(x.dim() - n_over, x.dim()))
     if batch_positions and kind == "layer" and feature_axis is not None:
         axis = feature_axis % x.dim()
@@ -203,10 +208,13 @@ def norm(x: torch.Tensor, n_over: int, gain: torch.Tensor | None = None, eps: fl
     if batch_positions:
         features = dims if feature_axis is None else (feature_axis % x.dim(),)
         dims = tuple(k for k in range(x.dim()) if k not in features)
+    if reduce_axes is not None:
+        dims = tuple(axis % x.dim() for axis in reduce_axes)
     if kind == "layer":
         x = x - x.mean(dims, keepdim=True)
     if kind == "l2":
-        out = x * torch.rsqrt(x.pow(2).sum(dims, keepdim=True) + eps)
+        squared_norm = x.pow(2).sum(dims, keepdim=True)
+        out = x / squared_norm.sqrt().clamp_min(eps) if clamp_eps else x * torch.rsqrt(squared_norm + eps)
     else:
         out = x * torch.rsqrt(x.pow(2).mean(dims, keepdim=True) + eps)
     if gain is None:
@@ -291,6 +299,8 @@ class Context:
     base_std: Mapping[str, float]                 # per-parameter base init std overrides
     unit: bool = False                            # unit scaling: stored weights start at unit entries
     seq_len: int | None = None                    # positions (init-RMS prediction)
+    seq: Mono = ONE                               # the graph's sequence extent (`Graph.seq`), which seq_len sizes
+    batch: int | None = None                      # sequences (init-RMS prediction of a batch reduction)
     position_extents: Mapping[tuple[str, int], int] | None = None  # concrete graph-input position sizes for predictions
     notes: dict = field(default_factory=dict)     # what an op hands its consumers in one prediction pass
     init_op: Callable[[Op], Op] | None = None     # the use a parameter is initialised at (None: the op itself)
@@ -302,6 +312,21 @@ class Context:
 
     def numel(self, dims) -> int:
         return math.prod(self.size(d) for d in dims)
+
+    def extent(self, extent) -> int:
+        """The count of one physical axis (`graph.extent_size`): known for batch (``batch``), a feature dim, the
+        graph's sequence (``seq_len``) and a fixed integer; any other position extent is not known here."""
+        if extent == "batch":
+            if self.batch is None:
+                raise ValueError("a reduction over the batch axis needs the batch size")
+            return self.batch
+        if isinstance(extent, Dim):
+            return self.size(extent)
+        if isinstance(extent, int):
+            return extent
+        if extent == self.seq and self.seq_len is not None:
+            return self.seq_len
+        raise NotImplementedError(f"position extent {extent} has no concrete size in this context")
 
     def numeric(self, op: Op, attribute: str) -> float:
         return op.attrs[attribute] if self.constant is None else self.constant(op, attribute)

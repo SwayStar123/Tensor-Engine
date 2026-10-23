@@ -67,6 +67,7 @@ from tensor_engine.primitives.stop_gradient import conformance_graph as stop_gra
 from tensor_engine.primitives.depth_read import attnres_graph
 from tensor_engine.primitives.depth_stack import stack_start, stack_depth
 from tensor_engine.primitives.mix import _conformance_graph as mix_graph, _summed as mix_summed
+from tensor_engine.primitives.norm import norm_reduction_size
 from tensor_engine.primitives.grouped import grouped_block
 from tensor_engine.primitives.shortconv import conformance_graph as shortconv_graph
 from tensor_engine.primitives.sink_softmax import conformance_graph as sink_softmax_graph
@@ -406,7 +407,8 @@ def _op_fields(op) -> dict:
     f = {"kind": op.kind, "fn": at.get("fn", "-"), "pname": _name(p.name) if p else "_",
          "pin": _m(p.fan_in) if p else "1", "pout": _m(p.fan_out) if p else "1",
          "transpose": "1" if at.get("transpose") else "0", "norm_kind": at.get("norm_kind") or "-",
-         "over": _m(total_size(_dims(at["over"]))) if "over" in at else "_",
+         "over": _m(norm_reduction_size(op) if op.kind == "norm" else total_size(_dims(at["over"])))
+         if "over" in at else "_",
          "normalized": "1" if at.get("normalized") else "0",
          "normalize": "1" if at.get("normalize") else "0",
          "same": "1" if len(op.inputs) >= 2 and op.inputs[0] is op.inputs[1] else "0",
@@ -1867,9 +1869,11 @@ def _attribute_encoding_witnesses():
         "per": ("coordinate", "example"), "normalized": (False, True), "normalize": (False, True),
         "fn": ("identity", "sigmoid"), "norm_kind": ("rms", "l2"),
         "batched": (False, True), "transpose": (False, True), "erase": (False, True),
+        "reduce_axes": ((0,), (-1,)),
         "slots": (("q", "k", "v", "beta", "decay"), ("q", "k", "v", "decay", "beta")),
     }
-    fields = {"support_over": "routed_output", "over": "over"}
+    fields = {"support_over": "routed_output", "over": "over", "reduce_axes": "over",
+              "reduction_layout": "over"}
     witnesses = {}
     _, supplemental = _attribute_supplemental_calls()
     contexts = {}
@@ -1908,6 +1912,12 @@ def _attribute_encoding_witnesses():
                 elif attr in {"over", "kernel", "block", "rows", "targets"}:
                     pair = (graph.dim(f"encoding_a_{len(graph.dims)}", width=1),
                             graph.dim(f"encoding_b_{len(graph.dims)}", width=3))
+                elif attr == "reduction_layout":
+                    layout = saved[attr]
+                    reduced_axis = op.attrs["reduce_axes"][0] % len(layout)
+                    pair = tuple(tuple(Mono.of(width=power) if axis == reduced_axis else extent
+                                       for axis, extent in enumerate(layout))
+                                 for power in (1, 3))
                 else:
                     pair = values.get(attr, (Mono(), Mono.of(width=1)))
                 if attr in {"over", "targets"}:
@@ -1938,6 +1948,9 @@ def _attribute_encoding_witnesses():
                         encoded.append(str(int(value)))
                     elif isinstance(value, Mono):
                         encoded.append(_m(value))
+                    elif attr in {"reduce_axes", "reduction_layout"}:
+                        owner.attrs[attr] = value
+                        encoded.append(_m(norm_reduction_size(op)))
                     elif isinstance(value, tuple):
                         encoded.append("|".join(value))
                     else:
