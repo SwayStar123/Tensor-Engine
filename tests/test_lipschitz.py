@@ -215,3 +215,35 @@ def test_certify_composes_by_the_claim(monkeypatch):
     norms = L.weight_norms(before, model)
     for source, bound in before.outputs[name].sources.items():
         assert after.outputs[name].sources[source].evaluate(norms) >= 2 * bound.evaluate(norms) * (1 - 1e-12)
+
+
+def test_certify_module_bounds_the_torch_module():
+    """A traced module's certificate (on its graph check) bounds the module's own outputs and input changes."""
+    from torch import nn
+
+    from tensor_engine import trace
+
+    class MLP(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.fc1, self.fc2 = nn.Linear(8, width), nn.Linear(width, width, bias=False)
+            self.head = nn.Linear(width, 2, bias=False)
+
+        def forward(self, x):
+            return self.head(torch.tanh(self.fc2(torch.relu(self.fc1(x)))))
+
+    traced = trace(MLP, lambda m: (torch.randn(2, 8),), widths=(4, 8), layouts={"x": "BF"})
+    torch.manual_seed(0)
+    module = MLP(16).double()
+    certificate, engine = L.certify_module(traced, module, {"width": 16}, 1)
+    ((name, out),) = certificate.outputs.items()
+    norms = L.weight_norms(certificate, engine)
+    assert set(norms) == {f"{p}__0|{p}" for p, _ in module.named_parameters()}
+    (lip,) = certificate.input_lipschitz(name).values()
+    for trial in range(20):
+        x = torch.randn(64, 8, dtype=torch.float64) * (trial + 1) / 10
+        x2 = x + 1e-2 * torch.randn_like(x)
+        radius = {"|x|": max(L.measure(x, "rms", 1), L.measure(x2, "rms", 1))}
+        assert L.measure(module(x), "rms", 1) <= out.size.evaluate(norms | radius) * TOL
+        change = (module(x) - module(x2)).pow(2).mean(-1).sqrt() / (x - x2).pow(2).mean(-1).sqrt()
+        assert change.max().item() <= lip.evaluate(norms | radius) * TOL

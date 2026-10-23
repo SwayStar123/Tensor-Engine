@@ -290,6 +290,16 @@ def certify(model, seq_len: int, inputs: Mapping[str, float] | None = None) -> C
     return Certificate(outputs, {t.name: m for t, m in states.items()}, weights)
 
 
+def certify_module(traced, model, scale: Mapping[str, float], seq_len: int,
+                   inputs: Mapping[str, float] | None = None) -> tuple[Certificate, object]:
+    """`certify` for a traced torch module (`frontend.trace`) at ``scale``: on the graph model the trace's graph check
+    builds from the module's current parameters (float64), which executes the module. Returns it with the certificate,
+    for `weight_norms`; weight symbols are named by the module's parameter names."""
+    from .frontend import _build_check_graph
+    engine, _ = _build_check_graph(traced, model, traced.ratios(scale))
+    return certify(engine, seq_len, inputs), engine
+
+
 def weight_norms(certificate: Certificate, model) -> dict[str, float]:
     """Every weight symbol the outputs' bounds read, measured at the model's current parameters as the ops use them."""
     from .primitives import of
