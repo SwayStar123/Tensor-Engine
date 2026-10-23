@@ -1,5 +1,5 @@
 /- The part of `Proofs/RuleCheck/Lower.lean` with the lemmas that use neither the proven claims nor the rule model. -/
-import TensorEngine.Proofs.RuleCheck.ChannelGraphBasic
+import TensorEngine.Proofs.RuleCheck.Scale
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false

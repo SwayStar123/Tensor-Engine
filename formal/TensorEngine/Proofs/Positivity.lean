@@ -50,6 +50,56 @@ theorem noncancel_sum_identity_holds : noncancel_sum_identity := by
   exact Finset.single_le_sum (f := fun j => ∫ ω, (X j ω) ^ 2) (fun j _ => integral_nonneg fun ω => sq_nonneg _)
     (Finset.mem_univ i)
 
+theorem centred_sum_noncancel_identity_holds : centred_sum_noncancel_identity := by
+  intro Ω _ _ A B hA hB hcross hsymm
+  constructor
+  · simp only [biasAdd]
+    rw [Positivity.integral_add_sq A B hA hB, hcross]
+    ring
+  · simp only [biasAdd]
+    have hab : Integrable (fun ω => |A ω + B ω|) :=
+      (hA.add hB).integrable (by norm_num) |>.norm
+    have hdiff : Integrable (fun ω => |A ω - B ω|) :=
+      (hA.sub hB).integrable (by norm_num) |>.norm
+    have hpoint : ∀ ω, 2 * |A ω| ≤ |A ω + B ω| + |A ω - B ω| := by
+      intro ω
+      calc
+        2 * |A ω| = |(A ω + B ω) + (A ω - B ω)| := by
+          rw [show (A ω + B ω) + (A ω - B ω) = 2 * A ω by ring, abs_mul]
+          norm_num
+        _ ≤ _ := abs_add_le _ _
+    have hint := integral_mono ((hA.integrable (by norm_num)).norm.const_mul 2) (hab.add hdiff) hpoint
+    rw [integral_const_mul] at hint
+    change 2 * ∫ ω, |A ω| ≤ ∫ ω, |A ω + B ω| + |A ω - B ω| at hint
+    rw [integral_add hab hdiff, hsymm] at hint
+    linarith
+
+/-- Constant `A = a` and nonzero Rademacher `B = ±b` on the uniform two-point
+probability space satisfy exactly the claim's hypotheses and conclusions. -/
+theorem centred_sum_noncancel_rademacher (a b : ℝ) (hb : b ≠ 0) :
+    ∃ (μ : Measure (Fin 2)) (A B : Fin 2 → ℝ),
+      IsProbabilityMeasure μ ∧
+      (∫ i, A i * B i ∂μ) = 0 ∧
+      (∫ i, |A i + B i| ∂μ) = ∫ i, |A i - B i| ∂μ ∧
+      (∫ i, (A i + B i) ^ 2 ∂μ) = (∫ i, (A i) ^ 2 ∂μ) + ∫ i, (B i) ^ 2 ∂μ ∧
+      (∫ i, |A i| ∂μ) ≤ ∫ i, |A i + B i| ∂μ ∧
+      ∃ i, B i ≠ 0 := by
+  let μ : Measure (Fin 2) := (2 : ENNReal)⁻¹ • Measure.count
+  let A : Fin 2 → ℝ := fun _ => a
+  let B : Fin 2 → ℝ := fun i => if i = 0 then b else -b
+  refine ⟨μ, A, B, ?_, ?_, ?_, ?_, ?_, ⟨0, by simp [B, hb]⟩⟩
+  · constructor
+    simp [μ, Measure.smul_apply, Measure.count_apply_finite]
+    exact ENNReal.inv_mul_cancel (by norm_num) (by norm_num)
+  all_goals simp [μ, A, B, integral_smul_measure, integral_count, Fin.sum_univ_two]
+  · ring
+  · ring
+  · have h := abs_add_le (a + b) (a - b)
+    rw [show a + b + (a - b) = 2 * a by ring, abs_mul] at h
+    norm_num at h ⊢
+    rw [show a + -b = a - b by ring]
+    linarith
+
 theorem noncancel_strict_dominance_identity_holds : noncancel_strict_dominance_identity := by
   intro Ω _ _
   refine ⟨fun X Y hX hY hdom => ?_, fun n x y hdom => ?_⟩

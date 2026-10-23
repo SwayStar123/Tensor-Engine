@@ -85,6 +85,23 @@ NONCANCEL_SUM = Claim(
 """,
 )
 
+CENTRED_SUM_NONCANCEL = Claim(
+    name="centred_sum_noncancel",
+    used_by="coefficient certificate fresh-weight backward sums (`_combine_uses`)",
+    statement=("For square-integrable A and B, E[AB] = 0 and E|A+B| = E|A-B| imply "
+               "E(A+B)^2 = EA^2 + EB^2 and E|A+B| >= E|A|. "
+               "`centred_sum_noncancel_rademacher` gives a nonzero two-point witness."),
+    terms=(),
+    lean_identity=PROBABILITY + """
+  (A B : Ω → ℝ),
+  MemLp A 2 → MemLp B 2 →
+  (∫ ω, A ω * B ω) = 0 →
+  (∫ ω, |A ω + B ω|) = ∫ ω, |A ω - B ω| →
+  (∫ ω, (Ops.biasAdd (A ω) (B ω)) ^ 2) = (∫ ω, (A ω) ^ 2) + ∫ ω, (B ω) ^ 2 ∧
+  (∫ ω, |A ω|) ≤ ∫ ω, |Ops.biasAdd (A ω) (B ω)|
+""",
+)
+
 NONCANCEL_STRICT_DOMINANCE = Claim(
     name="noncancel_strict_dominance",
     used_by=("ATTAINS (any sum whose attained term strictly dominates the others in exponent: add / bias / "
@@ -447,7 +464,7 @@ GAUSSIAN_LAYER_KURTOSIS = Claim(
 )
 
 CLAIMS: tuple[Claim, ...] = (
-    NONCANCEL_CORRELATED, NONCANCEL_SUM, NONCANCEL_STRICT_DOMINANCE,
+    NONCANCEL_CORRELATED, NONCANCEL_SUM, CENTRED_SUM_NONCANCEL, NONCANCEL_STRICT_DOMINANCE,
     RMS_NORM_OUTPUT_LOWER, L2_NORM_OUTPUT_LOWER, RMS_NORM_BACKWARD_LOWER_INIT, L2_NORM_BACKWARD_LOWER_INIT,
     SOFTMAX_SPREAD_LOWER, ATTEND_NOISE_LOWER, SOFTMAX_BACKWARD_LOWER_INIT, CONTRACT_SELF_LOWER,
     LERP_LOWER, OFFSET_LOWER, MUL_LOWER_GLU,
@@ -456,7 +473,8 @@ CLAIMS: tuple[Claim, ...] = (
 
 # further Lean theorems whose axioms the tests check: non-vacuity corollaries (independent, mean-zero entries, e.g.
 # Gaussian init, satisfy the uncorrelatedness hypotheses)
-EXTRA_THEOREMS: tuple[str, ...] = ("rms_norm_backward_lower_init_independent", "l2_norm_backward_lower_init_independent",
+EXTRA_THEOREMS: tuple[str, ...] = ("centred_sum_noncancel_rademacher",
+                                  "rms_norm_backward_lower_init_independent", "l2_norm_backward_lower_init_independent",
                                    "softmax_backward_lower_init_independent", "attend_noise_lower_independent",
                                    "mul_lower_glu_gaussian",
                                    # the helper lemmas the claims are assembled from (generic, reusable)
@@ -538,7 +556,7 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('add', 'backward', 'add_backward', 0, 'in1: g'): 'exact',
     # ----- attend -----
     ('attend', 'forward', 'attend_mean_plus_noise', 0, 'x0+x1'):
-        'upper_only: the mean term rests on value_independence beta (an assumption)',
+        'upper_only: value_independence specifies a scale but does not establish a nonzero common component',
     ('attend', 'forward', 'attend_mean_plus_noise', 1, 'x0+x1'): 'lower: attend_noise_lower',
     ('attend', 'delta', 'equicorrelated_sum', 0, 'dx0+dx1+gain'):
         'upper_only: assumed alignment (activation_alignment aligned)',
@@ -585,17 +603,13 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('concat', 'backward', 'concat_forward', 0, 'in1: g-x0+x1'):
         'upper_only: training term (a downstream grown weight adds a part proportional to the activation)',
     ('concat', 'backward', 'reshape_forward', 0, 'in0: g'):
-        ("upper_only: a slice of g has g's scale only if g's entries are alike over the parts (at init: g "
-         '= W^T delta)'),
+        'upper_only: equal slice moments or exchangeable gradient coordinates are not structurally established',
     ('concat', 'backward', 'reshape_forward', 0, 'in0: g+x0-x1'):
-        ("upper_only: a slice of g has g's scale only if g's entries are alike over the parts (at init: g "
-         '= W^T delta)'),
+        'upper_only: equal slice moments or exchangeable gradient coordinates are not structurally established',
     ('concat', 'backward', 'reshape_forward', 0, 'in1: g'):
-        ("upper_only: a slice of g has g's scale only if g's entries are alike over the parts (at init: g "
-         '= W^T delta)'),
+        'upper_only: equal slice moments or exchangeable gradient coordinates are not structurally established',
     ('concat', 'backward', 'reshape_forward', 0, 'in1: g-x0+x1'):
-        ("upper_only: a slice of g has g's scale only if g's entries are alike over the parts (at init: g "
-         '= W^T delta)'),
+        'upper_only: equal slice moments or exchangeable gradient coordinates are not structurally established',
     # ----- contract -----
     # The two-sided reading is conditional on per-input bounds for sa^2 and sb^2; the rule-model link still only
     # instantiates the unconditional claim and therefore does not cover the self score.
@@ -909,8 +923,8 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('feature_reduce', 'backward', 'passthrough', 0, 'in0: factor+g'): 'exact',
     # ----- residual -----
     ('residual', 'forward', 'normalized_residual_forward', 0, '1'):
-        ('upper_only: ms(out) = ms(h)/(ms(h) + eps) needs ms(h) >= eps: h = (1 - c) x + c b is orthogonal '
-         'at init (so ms(h) >= (1 - c)^2 ms(x)), but h cancels for c = 1/2, b = -x in training'),
+        ('upper_only: ms(out) = ms(h)/(ms(h) + eps) needs ms(h) >= eps and coordinatewise stream/branch '
+         'orthogonality is not stated or derived; h can cancel for c = 1/2, b = -x'),
     ('residual', 'forward', 'residual_forward', 0, 'x0'): 'exact',
     ('residual', 'delta', 'equicorrelated_sum', 0, 'dx1+factor+gain'):
         "upper_only: coherent depth sum of the blocks' changes (the stated depth-coherence policy)",

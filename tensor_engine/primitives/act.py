@@ -113,8 +113,8 @@ class Act(Primitive):
     def variant(self, op):
         return op.attrs["fn"]
 
-    def contraction_gap(self, op):
-        return ACTIVATIONS[op.attrs["fn"]].contraction_gap
+    def contraction_certificate(self, op):
+        return ACTIVATIONS[op.attrs["fn"]].float32_contraction
 
     def value_preserving_inputs(self, op):
         return (0,) if ACTIVATIONS[op.attrs["fn"]].preserves_values else ()
