@@ -54,6 +54,13 @@ gradient is now n^-3/2 at gradient step 0 against the engine's n^-1/2 at onset s
 (TP's side) and r^-0.6 at step 1; the step-1 `W_res` deviation plateaus (slope 0.00), supporting n^0. The finite `xh`
 deviation is r^-0.5 at steps 0, 1 and 2, so TP's step-1 order is reproduced but the n^0 at step 2 is not at these
 widths. The gate-gradient transient and `xh` orders remain open.
+
+## 2026-10-22 — Half-depth normalised attention trades linearised scores for laziness
+
+At branch scale $L^{-1/2}$, the exact LP gives Q/K-gain product $L^{-1/2}$; forcing unit gains keeps scores $\Theta(1)$
+but makes their change $L^{-1/2}$, and the checked infeasibility witness shows stability and the stated desiderata
+cannot all hold (`experiments/half_depth_scores.py`).
+
 ## 2026-10-22 — Product-onset coefficient is conditional
 
 For a verified scalar product saddle, the supplied constant Jacobian gives `ln(λ)` and leading crossing coefficient

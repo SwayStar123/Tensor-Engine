@@ -1,4 +1,8 @@
 # Done
+- **P0.1 normalised-stream half-depth scores (2026-10-22).** At branch scale L^-1/2, unit Q/K gains are stable but
+  leave the attention path lazy, so the linearised score is not a gain gauge; failed desideratum solves now report their
+  stability conflict in `unmet()["conflict"]`.
+
 - **P0.11 post-filter transfer validation (partial, 2026-10-22).** Filter/map/decay tail-energy prediction with its
   map-error band and three-block batch / duration (to 16x) measurements; a valid cross-condition null and verdict remain open.
 
