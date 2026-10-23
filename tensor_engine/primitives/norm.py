@@ -43,7 +43,7 @@ class Norm(Primitive):
              gain_dims: tuple[Dim, ...] | None = None, kind: str = "rms", stats: str = "features",
              eps: float = 1e-12, constant_gain: float = 1.0, default_eps: bool = False,
              reduction: Reduction | None = None) -> Tensor:
-        """Normalise over a verified physical-axis reduction."""
+        """Normalise over a feature suffix or an explicit reduction."""
         if kind not in ("rms", "l2", "layer"):
             raise ValueError(f"unknown norm kind {kind!r}")
         if stats not in STATS:
@@ -60,7 +60,9 @@ class Norm(Primitive):
             over = ()
         if reduction.clamp and kind != "l2":
             raise ValueError(f"norm {name}: a clamped epsilon is defined for l2 norms only")
-        p = graph._param(name, graph._suffix(x, gain_dims)) if gain else None
+        if reduction.execute_axes is not None and kind != "l2":
+            raise ValueError(f"norm {name}: an explicit physical-axis reduction is defined for l2 norms only")
+        p =graph._param(name, graph._suffix(x, gain_dims)) if gain else None
         attrs = {} if stats == "features" else {"stats": stats}
         if default_eps:
             attrs["default_eps"] = True
@@ -155,7 +157,7 @@ class Norm(Primitive):
         return z[0]
 
     def eps_moment(self, op, ins):
-        # a clamped l2 norm switches at ||x|| = eps, the same squared-norm moment an added eps competes with
+        # a clamped l2 norm switches at ||x|| = eps, the same moment an added eps competes with, eps^2 in place of eps
         if not op.attrs.get("default_eps") and op.attrs.get("eps", 1e-12) == 0:
             return None
         moment = ins[0] * 2                 # the second moment; an L2 norm sums it over its dims

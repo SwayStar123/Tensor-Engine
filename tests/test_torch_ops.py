@@ -216,7 +216,6 @@ def test_clamped_l2_prediction_is_the_executed_clamp_not_an_added_eps():
 
 
 def test_rules_reading_the_feature_dims_reject_other_reductions():
-    from tensor_engine.primitives import of
     from tensor_engine.primitives.norm import radial_share
 
     graph = Graph()
@@ -224,14 +223,19 @@ def test_rules_reading_the_feature_dims_reject_other_reductions():
     over_batch = graph.norm(x, "batch_l2", gain=False, kind="l2", reduction=_reduce(graph, x, "n", (0,))).producer
     clamped = graph.norm(x, "clamped", gain=False, kind="l2", eps=1e-3,
                          reduction=_reduce(graph, x, "n", (2,), clamp=True)).producer
-    rms_batch = graph.norm(x, "batch_rms", gain=False, kind="rms", reduction=_reduce(graph, x, "n", (0,))).producer
     sample = torch.ones(2, 3, 4)
     with pytest.raises(NotImplementedError, match="batch_l2 reduces physical axes"):
         radial_share(over_batch, sample, None)
     with pytest.raises(NotImplementedError, match="clamped l2 norm"):
         radial_share(clamped, sample, None)
-    with pytest.raises(NotImplementedError, match="batch_rms reduces physical axes"):
-        of(rms_batch).predict(rms_batch, [(1.0, 0.0)], None)
+
+
+@pytest.mark.parametrize("kind", ["rms", "layer"])
+def test_explicit_physical_reduction_is_l2_only(kind):
+    graph = Graph()
+    x = graph.input("x", graph.dim("feature"), encoding="dense")
+    with pytest.raises(ValueError, match="explicit physical-axis reduction is defined for l2 norms only"):
+        graph.norm(x, "batch", gain=False, kind=kind, reduction=_reduce(graph, x, "n", (0,)))
 
 
 @pytest.mark.parametrize("over_count", [1, 2])
