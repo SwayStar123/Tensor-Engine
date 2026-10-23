@@ -3,6 +3,19 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-23 — The query projection's first-step signal covariance misses causal attention's first row
+
+Setup of the next entry (square causal attention, T = 4, batch 4, width 8, Adam, 600 executed passes; reproduce with
+`_executed_signal_kernels("W_q")` in `tests/step_constants_cases.py`). The engine gives W_q's signal covariance as the
+identity over query positions (independent rows). Executed, the first position has no signal (one visible key, so its
+score gradient is zero) and the diagonal grows with the visible-key count (0, 1.0, 1.5, 1.5). Relative Frobenius error of
+the within/between matrices (jackknife SE 7-8%): uses 53% at the i.i.d. target law and 54% at the skewed one; the
+query-axis loss kernel W_q carries, 53% and 83% (its cross-row part, 0.35 within and 0.31 between, against executed
+<= 0.19 and <= 0.06). So the miss is not caused by the skewed law; the law only enlarges the kernel's error. The step's
+coherence R is 2.88 against 3.27-3.30 (+- 0.02) from the executed covariance, 12-13% low. An O(1) first-step constant,
+not an exponent; measured only at this point (other lengths, masks and downstream constants not checked). Open (todo
+P0.10.3).
+
 ## 2026-10-23 — The key gradient's source-axis covariance is the softmax rows' sum-zero blocks
 
 Square causal attention, T = 4, batch 4, width 8, a skewed target law (a shared loss gradient), 600 executed passes of the
@@ -11,8 +24,7 @@ Sum_t dS_ts q_t has, for independent query rows, the covariance of the rows' sum
 (`softmax.softmax_source_uses`), with no between-sequence part: within 4% of the executed matrix (Frobenius norm), and the
 step's coherence R = 3.66 against 3.70 +- 0.06 from the executed covariance. Carrying W_q's query-axis kernel instead (the
 earlier rule) gives R = 2.47 and a matrix off by 100%. The value gradient P^T Lambda P matches within 8% (including its
-between-sequence matrix). W_q's own covariance does not: its independent-row identity and the query kernel are 54% / 83%
-off (the executed one has the shared loss gradient's cross-row part and no signal at the first row). Open (todo P0.10.3).
+between-sequence matrix). W_q's own covariance does not (entry above).
 
 ## 2026-10-22 — Auxiliary first-step statistics require tensor-local extents
 

@@ -651,7 +651,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        covariance of the k/v projections' gradients and the source-axis Jacobian transport, followed by executed
        calibration and wrong-count detectors; top-k selector covariance, and a static key axis of unknown size against a
        position-varying query. Square causal attention: W_q's signal covariance (the query axis, independent rows) misses
-       the executed one at a skewed target law (findings 2026-10-23);
+       the executed one by about half (the first row has no score gradient; findings 2026-10-23);
 
        reshapes, recorded reduction-layout guards, finite appended-attention position metadata, and SDPA
        grouped-query key/value broadcasting are done
