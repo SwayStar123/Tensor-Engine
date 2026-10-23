@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from .. import rules
 from ..graph import Graph, Tensor
-from .base import Primitive
+from .base import Primitive, forward_homogeneous
 
 
 class StopGradient(Primitive):
@@ -32,6 +32,7 @@ class StopGradient(Primitive):
         return laws[0]
 
     # ----- theory: the identity forward, nothing backward ------------------------------------------------------------
+    @forward_homogeneous("forwardPrim_stopGradient_homogeneous")
     def forward(self, op, xs, p, ctx):
         return [xs[0]]
 

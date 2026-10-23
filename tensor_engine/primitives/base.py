@@ -32,6 +32,13 @@ module globals (``from ..claims import X``; ``rules.helper(...)``) so tests can 
 from __future__ import annotations
 
 
+def forward_homogeneous(theorem: str):
+    def decorate(rule):
+        rule.forward_homogeneity_theorem = theorem
+        return rule
+    return decorate
+
+
 def mapped_parameter(map_, value: float | None) -> tuple[float, float]:
     """A retained parameter map's value and derivative at the effective engine initialization."""
     import torch

@@ -43,6 +43,7 @@ import TensorEngine.Proofs.RuleCheck.Backward3Model
 import TensorEngine.Proofs.RuleCheck.Bridge3
 import TensorEngine.Proofs.RuleCheck.ConcreteCatNorm
 import TensorEngine.Proofs.RuleCheck.ConcreteMuon
+import TensorEngine.Proofs.RuleCheck.Homogeneity
 import TensorEngine.Proofs.RuleCheck.Link
 import TensorEngine.Proofs.RuleCheck.Link2
 import TensorEngine.Proofs.RuleCheck.Link8

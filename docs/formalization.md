@@ -369,14 +369,15 @@ Not done:
   exact set; a witness is a point of S and `Tradeoff.exact` says whether it is exact); the certificates contain 0 choices
   and 58 one-sided gauge directions. Statement review: the headline theorems bound the engine's LP (captured rows), not
   the executed network; the symmetry of a gauge direction is an LP symmetry up to `Frozen` rows, and that it is a symmetry of the
-  derivation's tensors is checked by `solve.evaluate` in Python (`uniqueness.symmetry_problems`), not Lean; the corresponding
+  derivation's tensors is checked by `solve.evaluate` in Python (`uniqueness.symmetry_problems`); Lean proves relational
+  forward homogeneity only for the shipped `stream`, `depth_stack`, and `stop_gradient` rules; the corresponding
   conjunct is a one-sided cone (moving the pivots down only), not a quotient claim; the all-orders implication is false for a
   three-objective polyhedron (`test_an_orders_lexicographic_maximum_can_be_off_the_certified_gauge_cone`), while each
   shipped derivation still needs a certified Pareto frontier;
   the case-split proof is exercised by a synthetic union and Lean's control, since no real enforced solve branched; the fixed-point
   iteration over `known` scales is not covered.
-- Still open: the per-shipped-derivation all-orders claim; symmetry of the derivation's tensors in Lean (a rule-level homogeneity
-  theorem per primitive); a real branched enforcement. Todo P0.7.5 follow-ups.
+- Still open: the per-shipped-derivation all-orders claim; forward homogeneity for the other rule-model primitives and delta and
+  backward homogeneity for every primitive; a real branched enforcement. Todo P0.7.5 follow-ups.
 
 ## Rule fixes from the Tensor Programs limit (round 2)
 - [x] Init coherence under weight reuse: `Assumptions.init_coherent` defaults to `provenance.init_coherence` (derived

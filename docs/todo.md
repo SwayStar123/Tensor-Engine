@@ -514,8 +514,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     step-4 slopes depend on the base constant (findings 2026-10-22).
   - determine whether every finite lexicographic maximum lies in the certified gauge cone for each shipped derivation;
     this needs a certified Pareto frontier (the general implication is false, `docs/done.md`);
-  - certify the symmetry of the derivation's tensors in Lean (`uniqueness.symmetry_problems` is Python): a rule-level
-    homogeneity theorem per primitive;
+  - certify the symmetry of the derivation's tensors in Lean (`uniqueness.symmetry_problems` is Python). Partial:
+    relational forward homogeneity for `stream`, `depth_stack`, and `stop_gradient`, with a generated shipped-rule
+    inventory and runtime consistency check. Open: forward homogeneity for the remaining rule-model primitives; delta
+    and backward homogeneity for every primitive (their shifts depend on parameters, factors, sizes, and channels).
   - find a real derivation whose enforcement needs a case split and certify it; the branched proof is exercised by a
     synthetic union and a Lean control, but the repository-wide scan remains incomplete as above;
   - per-term claim attainment: needs, per claim term, a configuration-specific attainment argument (not a random witness:

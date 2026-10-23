@@ -28,6 +28,11 @@
 - **P0.9 GPU experiment preparation (2026-10-22).** Added shipped-path, three-seed GPU harnesses with CPU smoke modes
   for LoRA and pretrained-base coordinates, dropout and frontier transfer; runs remain open.
 
+- **P0.7.5 forward symmetry, partial (2026-10-22).** Lean proves relational forward homogeneity for the shipped
+  `stream`, `depth_stack`, and `stop_gradient` rules; generated metadata links those proofs to runtime identity-rule
+  checks, including their absence of regime reads and context effects. The remaining forward rules and all delta and
+  backward rules remain open.
+
 - **P0.11 post-filter transfer validation (partial, 2026-10-22).** Filter/map/decay tail-energy prediction with its
   map-error band and three-block batch / duration (to 16x) measurements; a valid cross-condition null and verdict remain open.
 
