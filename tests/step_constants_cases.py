@@ -238,8 +238,8 @@ def test_softmax_source_uses_sums_the_sum_zero_row_blocks_over_the_visible_keys(
 ATTENTION_BASE = {"width": 8, "head": 8, "classes": 4}
 SKEWED_TARGETS = DataLaw(targets=(0.7, 0.1, 0.1, 0.1))     # a shared loss gradient: the loss kernel is not the identity
 # Budget for the model error of the signal covariance (assumption 4, i.i.d. Gaussian scores; the self-attended key's score
-# q_t . k_t is not exchangeable with the others): measured kernel errors W_k 4-5%, W_v 8% (skewed law) and 10% (i.i.d.
-# law, at the cap); step coherence W_k 1%, W_v 6-7% (unexplained).
+# q_t . k_t is not exchangeable with the others): measured kernel errors W_k 4-5%, W_v 8% (skewed law) and 10% +- 3%
+# (i.i.d. law); step coherence W_k 1%, W_v 6-7% (unexplained).
 SIGNAL_MODEL_ERROR = 0.10
 
 
@@ -303,22 +303,22 @@ def _assert_matches_executed(engine, jackknife):
     assert distance <= budget, (distance, budget, predicted, measured)
 
 
-@pytest.mark.parametrize("name,field", [("W_v", "uses"), ("W_v", "loss_kernel"), ("W_k", "uses"), ("W_k", "loss_kernel")])
-def test_square_attention_signal_kernels_match_the_executed_backward_signals(name, field):
+@pytest.mark.parametrize("name,field,data", [("W_v", "uses", SKEWED_TARGETS), ("W_v", "loss_kernel", SKEWED_TARGETS),
+                                             ("W_v", "uses", None), ("W_k", "uses", SKEWED_TARGETS),
+                                             ("W_k", "loss_kernel", SKEWED_TARGETS)])
+def test_square_attention_signal_kernels_match_the_executed_backward_signals(name, field, data):
     """The value gradient is Sum_t p_ts g_t (the query signals transported by P), the key gradient Sum_t dS_ts q_t (the
     softmax rows' sum-zero blocks over the visible keys): the engine's kernels on the source axis against the executed
-    covariance, at a skewed target law (a shared loss gradient) where the query-axis kernel is far from either."""
-    result = predict(_causal_attention_graph(), ADAM, ATTENTION_BASE, {}, 4, 4, data=SKEWED_TARGETS)
+    covariance, at a skewed target law (a shared loss gradient) where the query-axis kernel is far from either, and for
+    W_v also at the i.i.d. law (where its uses and loss kernel coincide)."""
+    result = predict(_causal_attention_graph(), ADAM, ATTENTION_BASE, {}, 4, 4, data=data)
     delta = result.params[(name, 0)].law.delta
-    _assert_matches_executed(getattr(delta, field), _executed_signal_kernels(name))
+    _assert_matches_executed(getattr(delta, field), _executed_signal_kernels(name, data))
 
 
 def _assert_shared_matches_executed(shared, name, data, iid_mixing):
-    """The coherent energy of a step over its aligned one (`Coherence.shared`, what the first-step update adds to the
-    logits' change beyond the aligned part) against the claim's formula evaluated on the executed covariances, as
-    `StepContext.coherence` does: the backward signals and the loss kernel K are those at ``data``; the Jacobian's Gram
-    matrix M is that of the i.i.d. target law when ``iid_mixing`` (a gradient that reads the Jacobian through P, W_v), else K
-    (the key gradient, whose Jacobian is loss-weighted)."""
+    """`Coherence.shared` against its formula on the executed covariances at ``data``; the Jacobian's Gram matrix is the
+    i.i.d. law's when ``iid_mixing`` (W_v reads the Jacobian through P), else the loss kernel (W_k)."""
     from tensor_engine.use_kernels import Uses, coherence
 
     def formula(within, across, *iid):
