@@ -107,58 +107,33 @@ column sums, with cotangent G_jk = h_k (column-constant; h_k := ⟨u_k, x⟩ fro
 **S5a (proved; ε = 0, every K, Z).** The last step is a column normalisation, so c ≡ 1 and ∇_Z L = 0 identically (the
 engine: `Sinkhorn.fixed_sums`, `FIXED_SUM_ANNIHILATION`, `onset.first_block_null`; no symmetry used).
 
-**S5b (proved on paper, modulo the R-block estimate of step 5 which is only sketched; ε > 0, finite differences).** For n ≥ 1, ε > 0, 4e^{8H}ε ≤ 1, |Z|, |Z′| ≤ H, |Z′ − Z| ≤ v:
-|c_k(Z′) − c_k(Z)| ≤ ε C ρ^K v, with c_k := Σ_i `Ops.sinkhorn (K+1) ε Z` _{ik}, ρ < 1 and C depending on (n, H) only
-(not on ε, K). Notation: X_t the post-column states (X_0 = cols(softmax + ε), X_{t+1} = cols(Y_t), Y_t := rows(X_t));
-X_K = `Ops.sinkhorn (K+1)`; r_t, s_t the row sums of X_t and column sums of Y_t; m := 1/(4e^{8H}), ω_s := 1/(8e^{16H}n).
-Proved facts used (`sinkhorn_entries_uniform`, `sinkhorn_prefinal_floor`, PostColumnInvariant): r_t, s_t ≥ m ≥ ε and
-X_ij/r_i ≥ ω_s. θ(u) := log(max u/min u) over all comps of a positive vector; log-spreads add under products.
+**S5b (conjectured; ε > 0).** c_k = s_k/(s_k + ε) at the last step and the earlier steps contract the dependence on Z:
+‖∇_Z c‖ ≤ ε C ρ^(K−1), ρ < 1 from the entry floor of `sinkhorn_executed`. Checked (`tests/test_streammix.py`, K = 1..5):
+nonzero and falling by more than 10× per iteration at uniform logits (×ε) and at diagonal logits. ρ depends on the logit
+scale: ≈ 0.06 at scale 0.1 (the replicas' init), ≈ 0.3 at scale 1, → 1 as the range grows. At the executed K = 20 the
+replica's defect is below fp64 resolution (the gradient floors at round-off, ~1e-22, from K ≈ 5).
 
-1. *Exact pair recursion.* X_t = x_t A y_t (x_0 = 1, y_0 = 1/(col A + ε), x_{t+1} = x_t/(r_t + ε), y_{t+1} = y_t/(s_t + ε));
-   primed likewise with A′; α := A′/A ∈ e^{±2v} (`ratio_softmax`). From 1/x_{t+1} = A y_t + ε/x_t and
-   1/y_{t+1} = Aᵀx_{t+1} + ε/y_t, the vector N_t := (x_t/x′_t ; y′_t/y_t) obeys N_{t+1} = F_t(N_t) with
-   P⁺_i = Σ_j Y_ij α_ij R_j + (1 − g_i) P_i, R⁺_j = 1/(Σ_i X⁺_ij α_ij / P⁺_i + (1 − c_j)/R_j)
-   (Y = Y_t, X⁺ = X_{t+1}, g, c its row, column sums). Each new comp is a mediant of the old comp (weight ν, the ε leak)
-   and a kernel average; F_t is monotone and 1-homogeneous. Increments: N_{t+1}/N_t = (e^φ ; e^{−ψ}) with
-   e^{φ_i} = (r′_i + ε)/(r_i + ε), e^{ψ_j} = (s′_j + ε)/(s_j + ε), and c_j(X_K) = s_j/(s_j + ε) at s = s_{K−1}, so
-   c′ − c = (ε/σ)(1 − e^{−ψ}) with σ = s_{K−1} + ε ≥ m. (K = 0: `ratio_softmax` directly.) Checked to 1e-16.
-2. *Lemma J (one round contracts).* If θ(N_b) ≤ Θ then θ(F N_a/F N_b) ≤ θ₀ − log(1 + γ(1 − e^{−θ₀})), θ₀ := θ(N_a/N_b),
-   γ := (1 − w̄)(1 − w̄′)ω₀, w̄ = e^Θ/(e^{−2v} + e^Θ), w̄′ = 1/(e^{−Θ−4v} + 1), ω₀ = e^{−4v−Θ}ω_s. Proof: scale so the
-   ratios N_a/N_b have min 1, max b = e^{θ₀}; s_*, S := min, max of the R-block ratios. Step 1: the P⁺ ratio is
-   ν_i p_i + (1 − ν_i) κ_i, κ_i = Σ_j ω^i_j (R-ratio_j), ω^i_j ∝ Y_ij α_ij R_{b,j} ≥ ω₀, ν_i ≤ w̄ (d_i = 1 − g_i ≤ g_i as
-   ε ≤ m). So κ_i ∈ [s_* + ω₀(S − s_*), S − ω₀(S − s_*)] and every P⁺ ratio lies in [ã, b̃], b̃ = b − (1 − w̄)ω₀(b − s_*),
-   ã = 1 + (1 − w̄)ω₀(S − 1). Step 2 (inverse variables): 1/(R⁺ ratio) = ν′_j/s_j + (1 − ν′_j)κ′_j, κ′_j a mean of 1/ρ_i
-   ∈ [1/b̃, 1/ã], ν′ ≤ w̄′, whence every R⁺ ratio lies in [1 + γ(S − 1)/b, b − γ(b − s_*)]. The new ratio is ≤
-   b/(1 + γ(b − 1)/b) (use (1 − x)/(1 + y) ≤ 1/(1 + x + y) and (b − s_*) + (S − 1) ≥ b − 1). g(θ) := log(1 + γ(1 − e^{−θ}))
-   is concave, so g(θ) ≥ θ g(Θ′)/Θ′ for θ ≤ Θ′.
-3. *Single trajectory (v = 0).* The pair (X_t, X_{t+1}) has α ≡ 1 and F_t(1) = 1 for every kernel, so J with reference 1
-   gives θ^s_{t+1} ≤ θ^s_t − g_s(θ^s_t) for N^s_t := (r_t + ε ; 1/(s_t + ε)), γ_s = ω_s/4, hence θ^s_t ≤ Θ_s μ^t, Θ_s = 2 log
-   max(n + 1, 4e^{8H}), μ < 1. Total mass of Y gives Σ_j(σ_j − 1) = −ε Σ_i(1/ς_i − 1) (σ_j = s_j + ε, ς_i = r_i + ε); if
-   all N^s comps exceeded 1 (or all fell below 1) the two sides would have opposite signs, so 1 lies inside their range:
-   |log ς_i|, |log σ_j| ≤ θ^s_t, and X_{t+1}/X_t, Y_{t+1}/Y_t ∈ e^{±2θ^s_t}.
-4. *A priori bound.* Let g_1(θ) := log(1 + γ_1(1 − e^{−θ})), γ_1 := γ at Θ = 1, v = 1/8 (γ decreases in v), g_1 := g_1(1).
-   θ(N_0, 1) ≤ 2v and θ(F_t 1) ≤ 8v, so J (reference 1) gives θ(N_{t+1}, 1) ≤ θ(N_t, 1) − g_1(θ(N_t, 1)) + 8v, hence
-   θ(N_t, 1) ≤ Θ_v := 9v/g_1 ≤ 1 for v ≤ v₀.
-5. *Increments.* ϑ_t := θ(N_{t+1}/N_t) ≤ 16v at t = 0, and N_{t+2}/N_{t+1} = [F_{t+1}N_{t+1}/F_{t+1}N_t]·[F_{t+1}N_t/F_tN_t]:
-   ϑ_{t+1} ≤ ϑ_t − g_1(ϑ_t) + ζ_t. The kernel change gives ζ_t ≤ 8(e^{2θ^s_t} − 1)(e^{4v+Θ_v} − 1): the P-block ratio is
-   1 + Σ_j Δ_ij(α_ij R_j − P_i)/den_i with Δ = Y_{t+1} − Y_t, Σ_j Δ_ij = −(d_i^{t+1} − d_i^t) (the ε leak is exactly
-   compensated), Σ_j|Δ_ij| ≤ g_i(e^{2θ^s_t} − 1) by step 3 and |αR − P| ≤ c(e^{2v+Θ_v} − 1) by step 4; the R block
-   and the propagated P⁺ change are the same computation. The product with v is the cancellation that is exact at
-   v = 0 (all kernels share the fixed point 1).
-6. *Level.* Total mass of Y, primed minus unprimed, is exactly Σ_j σ_j(e^{ψ_j} − 1) = ε Σ_i ς_i^{−1}(1 − e^{−φ_i}). If
-   all φ_i > 0 and all ψ_j < 0 (or the reverse) the signs disagree, so the interval of length ϑ_t containing every φ_i and
-   −ψ_j contains 0: |ψ_j| ≤ ϑ_t. Hence |c′_k − c_k| ≤ (ε/m)(e^{ϑ_{K−1}} − 1).
-7. *Rate.* With ϑ_t ≤ 1: ϑ_t ≤ (1 − g_1)ϑ_{t−1} + ζ_{t−1}, so ϑ_t ≤ C₁ v (t + 1) max(1 − g_1, μ)^t, and any
-   ρ ∈ (max(1 − g_1, μ), 1) works after absorbing (t + 1). Requirements on v ≤ v₀ (v₀ = min(g_1/9, 1/(16 + 16(4 + 9/g_1)Σ_s(e^{2Θ_sμ^s} − 1)))) make
-   all ϑ_t ≤ 1. For larger v subdivide the segment Z + (k/N)(Z′ − Z) (inside the box): the bound is additive in v.
-
-*Numerics* (`experiments/spectral_view.py`, fp64 CPU, `column_sum_checks`; the same checks on 300 random instances with
-n ≤ 7, H ≤ 2, ε ≤ m, v ≤ 0.3 were run once with a scratch variant): the recursion residual is 7e-16, J holds with positive
-slack, the level lemma and the ζ bound with constant 8 hold in every instance. End to end the proved bound is valid but
-very loose: at K = 1 it is 1e4–1e6 times the measured sup-Jacobian norm /ε, at K = 2..8 it is 1e15–1e42 times (n = 2..8,
-H = 0.2..1.0, ε = m/2, v → 0 constants), and its rate is ρ ≈ 1 − g_1 ≈ 1 − 4e-5 (H = 0.2, n = 2) against measured
-per-iteration ratios 0.03–0.1. The slack is the worst-case Doeblin constant ω_s in γ and the 1/g_1 in Θ_v; the shape
-ε · v · ρ^K is the measured one.
+*Proof outline* (finite differences, |Z′ − Z| ≤ v; no step found false, but steps 5 and 7 are not written out, so this
+stays conjectured). Notation: X_t post-column states, Y_t = rows(X_t), m = 1/(4e^{8H}), ω_s = 1/(8e^{16H}n); the proved
+floors give r_t, s_t ≥ m ≥ ε and X_ij/r_i ≥ ω_s; θ(u) = log(max u/min u) over all comps.
+1. *Exact pair recursion.* With X_t = x_t A y_t, N_t = (x_t/x′_t ; y′_t/y_t) obeys N_{t+1} = F_t(N_t), each new comp a
+   mediant of the old comp (weight ν ≤ 1/2, the ε leak) and a kernel average; F_t is monotone, 1-homogeneous. The
+   increments are φ_i = log((r′_i+ε)/(r_i+ε)), ψ_j = log((s′_j+ε)/(s_j+ε)), and c′ − c = (ε/σ)(1 − e^{−ψ}), σ ≥ m.
+2. *Lemma J.* If θ(N_b) ≤ Θ: θ(F N_a/F N_b) ≤ θ₀ − log(1 + γ(1 − e^{−θ₀})), θ₀ = θ(N_a/N_b), γ = (1−w̄)(1−w̄′)ω₀ with
+   w̄ = e^Θ/(e^{−2v}+e^Θ), w̄′ = 1/(e^{−Θ−4v}+1), ω₀ = e^{−4v−Θ}ω_s (top/bottom shrink of the ratio hull; Doeblin in step 1).
+3. *Single trajectory.* The pair (X_t, X_{t+1}) has α = 1 and fixed point 1 of every F_t, so its defects decay
+   geometrically; the total-mass identity plus a sign argument gives |log(r_t+ε)|, |log(s_t+ε)| ≤ θ.
+4. *A priori:* θ(N_t, 1) ≤ 9v/g₁ for v ≤ v₀ (J with reference 1).  5. *Increments:* ϑ_t = θ(N_{t+1}/N_t) obeys
+   ϑ_{t+1} ≤ ϑ_t − g(ϑ_t) + ζ_t, ζ_t ≲ (e^{2θ^s_t} − 1)(e^{4v+Θ_v} − 1): the ε leak cancels exactly in the kernel change,
+   leaving the factor v. Written out for the P block only; the R block and the constant 8 are not derived.
+6. *Level lemma.* Σ_j σ_j(e^{ψ_j} − 1) = ε Σ_i ς_i^{−1}(1 − e^{−φ_i}) (total mass of Y) forces |ψ_j| ≤ ϑ_t by signs.
+7. *Rate.* ϑ_t ≤ C₁ v (t+1) max(1−g₁, μ)^t, so any ρ > max(1−g₁, μ); larger v by subdividing the segment. The explicit v₀
+   and "all ϑ_t ≤ 1" are not derived.
+The proved ρ ≈ 1 − g₁ (≈ 1 − 4e-5 at n = 2, H = 0.2) is uninformative at K = 20; the measured ρ is 0.03–0.1.
+`experiments/spectral_view.py::column_sum_checks` (pinned in `tests/test_spectral_view.py`): the unrolled iteration equals
+`torch_ops.sinkhorn`, the recursion of step 1 and the level lemma hold to 1e-14, and |Δc|/(ε v), computed from the
+defects, is the same at ε = m/2, 1e-3, 1e-6 and falls by more than 5× per iteration. Lemma J and the constant 8 of
+step 5 were probed on random states only (not pinned).
 
 **Permutation symmetry does not give exact zero for ε > 0.** The loss is symmetric under row permutations only (identical
 sources; the h_k differ per output), so at symmetric Z the gradient is only constrained to be column-constant, which the
@@ -166,22 +141,20 @@ row softmax does not annihilate and ε > 0 has no column gauge for (S1). Zero co
 first-block logits (α_res · random per-copy linear `fn` + base_res) are not symmetric at init anyway
 (`tests/test_frontier_replicas.py`).
 
-**Engine.** ε = 0: exactly zero, structural. ε > 0: the copy rule states the formula ε C ρ^(K−1) (C, ρ from S5b; far from sharp) and keeps
+**Engine.** ε = 0: exactly zero, structural. ε > 0: the copy rule states the formula ε C ρ^(K−1) (C, ρ unproved; S5b is an outline, not a bound on the engine formula) and keeps
 the gradient scale as the upper bound for a fixed K; under the declared iteration growth
 `Assumptions.sinkhorn_defect_decay` it takes the ε scale minus γ (γ only matters as a boolean on the reachable fixed-size
 path, where the centered part dominates).
 
-**Lean** (`formal/TensorEngine/Proofs/StreamMix/ColumnSensitivity.lean`; unbuilt, not a claim). The target with the supremum
-replaced by an explicit bound `v` (equivalent), proved from the single named hypothesis `PrefinalColumnDecay` (steps 1–7
-for K ≥ 1, local in v: |Δ s_{K−1}| ≤ C ρ^{K−1} v for v ≤ v₀) by the scalar map s ↦ s/(s + ε) (ε/m² Lipschitz,
-`sinkhorn_prefinal_floor`), the K = 0 case (`ratio_softmax`) and subdivision of the segment. Steps 1–7 are not formalised.
+**Lean target** (statement only; open, finite-difference form like `sinkhorn_column_defect_sensitivity`; C, ρ before ε):
 ```
-theorem sinkhorn_column_sum_sensitivity {n : ℕ} (hn : 1 ≤ n) (H ε : ℝ) (hε : 0 < ε) (hεH : 4 * Real.exp (8 * H) * ε ≤ 1)
-    (hdecay : PrefinalColumnDecay n H ε) :
-  ∃ C ρ : ℝ, 0 ≤ C ∧ ρ < 1 ∧ ∀ (K : ℕ) (Z Z' : Fin n → Fin n → ℝ), (∀ i j, |Z i j| ≤ H) → (∀ i j, |Z' i j| ≤ H) →
-    ∀ v, 0 ≤ v → (∀ i j, |Z' i j - Z i j| ≤ v) → ∀ k,
+theorem sinkhorn_column_sum_sensitivity {n : ℕ} (hn : 1 ≤ n) (H : ℝ) :
+  ∃ C ρ : ℝ, 0 ≤ C ∧ 0 ≤ ρ ∧ ρ < 1 ∧ ∀ ε : ℝ, 0 < ε → 4 * Real.exp (8 * H) * ε ≤ 1 → ∀ (K : ℕ) (Z Z' : Fin n → Fin n → ℝ),
+    (∀ i j, |Z i j| ≤ H) → (∀ i j, |Z' i j| ≤ H) → ∀ v, 0 ≤ v → (∀ i j, |Z' i j - Z i j| ≤ v) → ∀ k,
       |∑ i, Ops.sinkhorn (K + 1) ε Z' i k - ∑ i, Ops.sinkhorn (K + 1) ε Z i k| ≤ ε * C * ρ ^ K * v
 ```
+(`v` replaces the supremum of the sup-norm distance, equivalent for n ≥ 1. Reductions that would feed it: the ε/m²
+Lipschitz bound of s ↦ s/(s + ε), K = 0 from `ratio_softmax`, subdivision of the segment.)
 
 ## 2. Normalised stream: a pathwise operator-norm reduction of the transport hypothesis
 

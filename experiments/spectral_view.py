@@ -116,7 +116,7 @@ def suffix_transport(seed: int, n: int, L: int, a: float = 1.0) -> dict:
     return {"actual": _opnorm(T), "log_product": log_prod}
 
 
-# ----- S5b: the column-sum contraction (pair recursion, round contraction J, level lemma) ---------------------------
+# ----- S5b: the column-sum contraction (pair recursion, level lemma) ---------------------------
 
 def _spread(u: torch.Tensor) -> float:
     return math.log((u.max() / u.min()).item())
@@ -131,7 +131,8 @@ def _round(N: torch.Tensor, Y: torch.Tensor, Xp: torch.Tensor, alpha: torch.Tens
 
 
 def column_sum_checks(seed: int, n: int = 6, H: float = 1.0, v: float = 1e-3, T: int = 8, eps_frac: float = 0.5) -> dict:
-    """Checks the S5b lemmas on the unrolled executed iteration: recursion residual, J slack, level lemma, rate."""
+    """S5b lemmas on the unrolled executed iteration (eps = eps_frac * m, m = 1/(4 e^{8H})): the unrolling equals
+    `torch_ops.sinkhorn`, the pair recursion residual, the level lemma, and |dc|/(eps v) from the defects."""
     g = torch.Generator().manual_seed(seed)
     eps = eps_frac / (4 * math.exp(8 * H))
     Z = (torch.rand(n, n, generator=g, device=CPU, dtype=F64) * 2 - 1) * (H - v)
@@ -146,29 +147,24 @@ def column_sum_checks(seed: int, n: int = 6, H: float = 1.0, v: float = 1e-3, T:
             r = X.sum(1)
             Y = X / (r[:, None] + eps)
             s = Y.sum(0)
-            out.append(dict(x=x, y=y, r=r, s=s, Y=Y, Xp=Y / (s[None, :] + eps)))
+            out.append(dict(x=x, y=y, X=X, r=r, s=s, Y=Y, Xp=Y / (s[None, :] + eps)))
             x, y = x / (r + eps), y / (s + eps)
         return out
 
     a, b = run(A), run(A2)
     N = [torch.cat([a[t]["x"] / b[t]["x"], b[t]["y"] / a[t]["y"]]) for t in range(T + 2)]
-    ws = 1 / (8 * math.exp(16 * H) * n)
-    recursion, slack, level = 0.0, math.inf, 0.0
+    unrolled = max((a[t]["X"] - sinkhorn(Z, t + 1, eps)).abs().max().item() for t in range(T))
+    recursion, level, dc = 0.0, 0.0, []
     for t in range(T):
         recursion = max(recursion, (_round(N[t], a[t]["Y"], a[t]["Xp"], alpha) / N[t + 1] - 1).abs().max().item())
-        th0 = _spread(N[t + 1] / N[t])
-        va, thb = alpha.log().abs().max().item() / 2, _spread(N[t])
-        w1, w2 = math.exp(thb) / (math.exp(-2 * va) + math.exp(thb)), 1 / (math.exp(-thb - 4 * va) + 1)
-        gamma = (1 - w1) * (1 - w2) * math.exp(-4 * va - thb) * ws
-        Y1, X1 = a[t + 1]["Y"], a[t + 1]["Xp"]
-        th1 = _spread(_round(N[t + 1], Y1, X1, alpha) / _round(N[t], Y1, X1, alpha))
-        slack = min(slack, th0 - math.log(1 + gamma * (1 - math.exp(-th0))) - th1)
         phi = ((b[t]["r"] + eps) / (a[t]["r"] + eps)).log()
         psi = ((b[t]["s"] + eps) / (a[t]["s"] + eps)).log()
-        level = max(level, max(phi.abs().max().item(), psi.abs().max().item()) - th0)
-    dc = [((b[t]["s"] / (b[t]["s"] + eps)) - (a[t]["s"] / (a[t]["s"] + eps))).abs().max().item() / (eps * v)
-          for t in range(T)]
-    return {"recursion_residual": recursion, "J_min_slack": slack, "level_excess": level, "dc_over_eps_v": dc}
+        level = max(level, max(phi.abs().max().item(), psi.abs().max().item()) - _spread(N[t + 1] / N[t]))
+        # c' - c = eps (s' - s) / ((s + eps)(s' + eps)): no cancellation between the two column sums
+        dcol = eps * (b[t]["s"] - a[t]["s"]) / ((a[t]["s"] + eps) * (b[t]["s"] + eps))
+        dc.append(dcol.abs().max().item() / (eps * v))
+    return {"unrolled_vs_shipped": unrolled, "recursion_residual": recursion, "level_excess": level,
+            "dc_over_eps_v": dc}
 
 
 def main() -> None:
@@ -185,8 +181,8 @@ def main() -> None:
         print(f"seed {seed}: lower-bound ratio {s['lower_bound_ratio']:.3f}, "
               f"crossosc ratio {s['lower_bound_crossosc']:.12f}")
         c = column_sum_checks(seed)
-        print(f"seed {seed} S5b: recursion {c['recursion_residual']:.1e}, J slack >= {c['J_min_slack']:.1e}, "
-              f"level excess <= {c['level_excess']:.1e}, |dc|/(eps v) " + " ".join(f"{d:.1e}" for d in c["dc_over_eps_v"]))
+        print(f"seed {seed} S5b: unrolled vs shipped {c['unrolled_vs_shipped']:.1e}, recursion {c['recursion_residual']:.1e}, "
+              f"level excess {c['level_excess']:.1e}, |dc|/(eps v) " + " ".join(f"{d:.1e}" for d in c["dc_over_eps_v"]))
         for L in (16, 64):
             b, t = block_factor(seed, 64, L), suffix_transport(seed, 64, L)
             bc = block_factor(seed, 64, L, channelwise=True)
