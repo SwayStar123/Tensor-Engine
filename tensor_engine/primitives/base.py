@@ -58,19 +58,22 @@ from ..capture import Law
 from ..exponents import ONE, Mono
 
 if TYPE_CHECKING:
-    from ..graph import Op
+    from ..graph import Op, Tensor
 
 Moments = tuple[float, float]       # (RMS, cross-position correlation rho) of a tensor at init (`constants.py`)
 
 
 @dataclass(frozen=True)
 class RegimeRead:
-    """A primitive operand read against an O(1) reference scale: an input, or (``input_index`` None) the op's own
-    parameter, read at its init scale (its grown size if zero-init)."""
+    """A structural read of an input, or (``input_index`` None) the op's own parameter. With ``ratio_of`` set, the read
+    is that tensor's init scale relative to its trained scale, reported apart from derivation failures if ``diagnostic``."""
     input_index: int | None
     what: str
     saturates: bool = True
     gain: Mono = ONE
+    assumes: tuple[Stated, ...] = ()
+    ratio_of: Tensor | None = None
+    diagnostic: bool = False
 
 
 class UnsupportedFirstStepError(NotImplementedError):

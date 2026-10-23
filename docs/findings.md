@@ -18,6 +18,8 @@ docs or todo items cite "findings <date> '<title>'", that title is listed in the
 
 - [Broadcast parameter sums use per-use stated means](findings_log.md#2026-10-22--broadcast-parameter-sums-use-per-use-stated-means)
 
+- [Step-4 trained-logit slope depends on the base learning rate](findings_log.md#2026-10-22--step-4-trained-logit-slope-depends-on-the-base-learning-rate)
+- [Growing head dimension collapses the attend score distinction](findings_log.md#2026-10-22--growing-head-dimension-collapses-the-attend-score-distinction)
 - [mHC first-step copy deviations and residual-gate transient orders](findings_log.md#2026-10-23--mhc-first-step-copy-deviations-and-residual-gate-transient-orders)
 - [Half-depth normalised attention trades linearised scores for laziness](findings_log.md#2026-10-22--half-depth-normalised-attention-trades-linearised-scores-for-laziness)
 
@@ -389,8 +391,10 @@ before they are relied on.
   derivations are order independent up to a certified gauge. The full quotient claim remains open. Nondegeneracy is
   asked of the trained scale: at init it conflicts with non-laziness for growing head_dim (unit init logits make the
   stream into attention lazy). Under the aligned-change assumption, muP's 1/d attention has a zero trained-change
-  exponent. Measured slopes are near 0 for SGD and Muon and below 0 for Adam, without a calibrated acceptance test
-  (unresolved for every optimizer). Growing-head collapse is outside the desideratum (2026-10-12).
+  exponent. For a fixed head count, its head-specific initialization part is now an unenforced `attend` read and
+  vanishes relative to the trained part as head dimension grows. The aligned-change regime remains stated: theory does
+  not fix the O(1) base learning-rate constant, and uncalibrated SGD measurements depend on it. Calibrated finite-step
+  classification remains open (findings 2026-10-22).
   A conditionally orthogonal depth-decaying branch contributes to a uniform upper bound but not to the lower
   coefficient unless represented at finite depth (2026-10-22).
   - **Attention:** nondegeneracy is asked of the trained scale: at init it conflicts with non-laziness for growing

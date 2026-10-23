@@ -500,13 +500,6 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
 - **P0.7.5 follow-ups** (uniqueness part 2 and conditional delta-rule diagnostics are done, `docs/done.md`; T8: both anomalies
   explained, the two desiderata are constraints, `derive` reports undetermined objectives, and the engine-order maxima
   and one-sided gauge cones are certified for the 12 certified derivations):
-  - desiderata priority / minimum-violation enforcement: the attention conflict that motivated it was a mis-stated
-    nondegeneracy (now on the trained scale, findings 2026-10-12); no shipped derivation is known to need a priority.
-    If one does: (a) decide which desideratum wins, (b) exact post-checked violation levels with per-stage certificates
-    (a 2026-10-11 attempt minimised LP relaxations only). Open: growing head_dim collapses the heads in the muP limit
-
-  explained, the two desiderata are constraints, `derive` reports undetermined objectives, order independence up to a
-  certified gauge for the 12 certified derivations):
   - desiderata priority / minimum-violation enforcement: the reusable scan now preserves enforced axes and coupled
     fallback reasons and expands its explicit model-zoo manifest to include `multi_stream`, GQA, tied-depth, lookup,
     detached-head, frozen-copy and dropout variants; it also covers four checked frontend models and five geometry
@@ -514,10 +507,11 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     remaining model configurations, shipped optimizers and frontend configurations before claiming
     repository-wide coverage. Then, if a real derivation needs priority, decide which desideratum wins and
     implement exact rational, post-checked violation levels with per-stage certificates (the 2026-10-11 attempt
-    minimised LP relaxations only). Open: growing head_dim collapses the heads in the muP limit
-    (Bordelon et al. Result 1), a degeneracy no desideratum states; establish or reject the aligned-change regime for
-    every optimizer with a calibrated acceptance test of the trained-logit slope (predeclared step, width range, null,
-    threshold shown to reject a wrong exponent; Adam's slope is clearly negative at 4-10 steps, the damped regime).
+    minimised LP relaxations only). Growing-head-dimension collapse is now an unenforced
+    `attend` nondegeneracy read for fixed head count (`docs/done.md`; findings 2026-10-22). Open: select justified O(1)
+    base learning-rate constants on held-out data; build and calibrate the `finite_trace` score-change test with
+    disjoint null/alternative seeds; then classify every optimizer and determine later-step onset. Uncalibrated SGD
+    step-4 slopes depend on the base constant (findings 2026-10-22).
   - determine whether every finite lexicographic maximum lies in the certified gauge cone for each shipped derivation;
     this needs a certified Pareto frontier (the general implication is false, `docs/done.md`);
   - certify the symmetry of the derivation's tensors in Lean (`uniqueness.symmetry_problems` is Python): a rule-level

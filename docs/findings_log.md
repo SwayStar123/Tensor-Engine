@@ -86,6 +86,21 @@ statement, so `init_grads` reads the noise term alone unless the user supplies a
 Feedback reachability selects DeepSeek-V4's four in-block mHC projections, but no theorem yet connects that property
 to rule-B failure. The model-zoo graph currently gives them and the controls the same conditional `FRAME` capture.
 
+## 2026-10-22 — Step-4 trained-logit slope depends on the base learning rate
+
+Uncalibrated step-4 SGD measurements of the trained-logit slope over head dimension changed with the base learning
+rate (no reproducing artifact is kept, so no numbers are recorded). Theory does not fix this O(1) constant, so structure
+alone does not determine the finite-step aligned regime. Selecting justified constants, calibration through
+`finite_trace`, optimizer classification and later-step onset remain open.
+
+## 2026-10-22 — Growing head dimension collapses the attend score distinction
+
+For muP's `1 / head_dim` score scale, when head dimension grows while head count is fixed, the head-specific
+initialization part is `head_dim^-1/2` relative to the Theta(1) aligned trained part. `attend` now reports that vanishing
+distinction as an unenforced nondegeneracy read. This is the engine's conditional aligned-change prediction, not an
+empirical optimizer classification. Only its SGD specialization corresponds to the head-collapse argument of Bordelon
+et al., which treats transformer SGD at infinite head dimension (`docs/papers/multihead_limits.md` [N:1708-1765]).
+
 ## 2026-10-23 — mHC first-step copy deviations and residual-gate transient orders
 
 In the zero-epsilon two-step hyper-residual TP fixture the reported copy deviations agree with the engine at the steady

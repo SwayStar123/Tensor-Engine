@@ -331,6 +331,8 @@ def forward(op: Op, xs: list, p: ParamScales | None, ctx: Context) -> list:
     with the channel's coherence, so the term depended on the order the ops were evaluated in)."""
     primitive = primitives.of(op)
     for read in primitive.regime_reads(op):
+        if read.ratio_of is not None:
+            continue
         if read.input_index is None:
             if p is None:
                 raise DerivationError(f"{op.kind} op {op.output.name!r} declares its parameter as a regime read, "
