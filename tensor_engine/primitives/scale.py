@@ -72,6 +72,9 @@ class Scale(Primitive):
     def init_parity(self, op, xs, sweep):
         return xs[0]
 
+    def lipschitz_layouts(self, op):
+        return True                    # entrywise
+
     def lipschitz(self, op, xs, weight, ctx):
         k = abs(ctx.factor(op))
         if "buffer" in op.attrs or "table_value" in op.attrs:

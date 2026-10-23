@@ -100,10 +100,10 @@ class Attend(Primitive):
 
     def lipschitz(self, op, xs, weight, ctx):
         # per query and head h, ||sum_k p_kh u_kh|| <= ||p_.h||_1 max_k ||u_kh|| (u: a value or its change), and
-        # sum_h max_k ||u_kh||^2 <= min(H, keys) max_k ||u_k||^2: RMS at most sqrt(min(H, keys)) ||p|| RMS(u); entrywise
-        # at most ||p|| max |u|. dout = dp v + p' dv
+        # sum_h max_k ||u_kh||^2 <= H max_k ||u_k||^2: RMS at most sqrt(H) ||p|| RMS(u); entrywise at most ||p|| max |u|.
+        # dout = dp v + p' dv
         p, v = xs
-        heads = min(ctx.numel(op.inputs[0].dims), finite_keys(op, ctx, ctx.seq_len))
+        heads = ctx.numel(op.inputs[0].dims)
         mass, values = p.size_in("keys_l1"), least(math.sqrt(heads) * v.size_in("rms"), v.size_in("max"))
         return OpBound(("keys_l1", "rms"), (values, math.sqrt(heads) * mass), mass * values,
                        also={"max": mass * v.size_in("max")})

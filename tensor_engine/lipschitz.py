@@ -18,7 +18,9 @@ its primitive names (`Primitive.weight_norm`). `certify` composes the rules over
 magnitude and its Lipschitz constant in every graph input and every parameter. Constants are `Bound`s: nonnegative
 expressions monotone in the weight-norm symbols and dense inputs' magnitudes, so evaluating them at upper bounds
 of the norms (a projected weight's radius, `projected_norms`) is again a certificate. A rule with no finite bound
-returns `unbounded(reason)`, which propagates with its reason. Bounds are for exact real arithmetic, not rounding.
+returns `unbounded(reason)`, which propagates with its reason. Bounds are for exact real arithmetic, not rounding, and
+for the model's mode (in training, dropout's 1/(1 - p)). Global constants can be vacuous: a normalisation's is
+1/sqrt(eps), attained near a zero input.
 """
 from __future__ import annotations
 
@@ -78,8 +80,10 @@ class Bound:
             return self.name
         if self.kind == "unbounded":
             return f"unbounded({'; '.join(sorted(self.reasons))})"
-        return f"{self.kind}({', '.join(map(repr, self.args))})" if len(_postorder(self)) < 40 else \
-            f"<{self.kind} bound in {len(self.symbols())} symbols>"
+        nodes = _postorder(self)
+        if len(nodes) < 40:
+            return f"{self.kind}({', '.join(map(repr, self.args))})"
+        return f"<{self.kind} bound in {sum(n.kind == 'symbol' for n in nodes)} symbols>"
 
 
 def _postorder(root: Bound) -> list[Bound]:
@@ -186,9 +190,12 @@ def convert(source: str, target: str, numel: int, keys: int | None = None) -> fl
 
 
 def layout_of(tensor) -> tuple | None:
-    """A tensor's physical layout: its own, or the one a producer recording none keeps from its first input when it
-    keeps the number of feature dims; None for the default one (batch, positions, *features)."""
+    """A tensor's physical layout: its own, or, for a producer recording none that handles layouts
+    (`Primitive.lipschitz_layouts`) and keeps the number of feature dims, its first input's; None for the default one
+    (batch, positions, *features)."""
+    from .primitives import of
     while ((layout := tensor.physical_layout) is None and tensor.producer is not None and tensor.producer.inputs
+           and of(tensor.producer).lipschitz_layouts(tensor.producer)
            and len(tensor.producer.inputs[0].dims) == len(tensor.dims)):
         tensor = tensor.producer.inputs[0]
     return layout
@@ -317,9 +324,13 @@ def certify(model, seq_len: int, inputs: Mapping[str, float] | None = None) -> C
     for t in model.graph.tensors.values():
         if t.producer is not None:
             continue
-        dense = t.encoding == "dense"
-        size = (const(given[t.name]) if t.name in given else symbol(f"|{t.name}|")) if dense else ONE
-        states[t] = Measured("rms" if dense else "l1", size, ctx.numel(t.dims), sources={f"input:{t.name}": ONE})
+        if t.encoding == "dense":
+            norm, size = "rms", const(given[t.name]) if t.name in given else symbol(f"|{t.name}|")
+        elif t.encoding in ("one_hot", "position_index"):
+            norm, size = "l1", ONE
+        else:
+            raise ValueError(f"input {t.name}: no magnitude bound for encoding {t.encoding!r}")
+        states[t] = Measured(norm, size, ctx.numel(t.dims), sources={f"input:{t.name}": ONE})
 
     def run(op, layer):
         operands = [states[t] for t in op.inputs]
@@ -329,7 +340,9 @@ def certify(model, seq_len: int, inputs: Mapping[str, float] | None = None) -> C
             weights[name] = (model._key(op, layer), op)
             weight = symbol(name)
         layer_ctx = replace(ctx, buffer=lambda name: model.fixed_buffer(name, layer))     # fixed tables are per layer
-        bound = of(op).lipschitz(op, operands, weight, layer_ctx)
+        laid_out = all(feature_axes(t) == trailing(t) for t in (*op.inputs, op.output))
+        bound = (of(op).lipschitz(op, operands, weight, layer_ctx) if laid_out or of(op).lipschitz_layouts(op)
+                 else no_rule(op, "no bound derived: its rule reads features on the trailing axes"))
         scale = model.op_scale.get((op, layer), 1.0)
         terms = [(lip * convert(x.norm, read, x.numel, x.keys) * scale, x.sources)
                  for x, read, lip in zip(operands, bound.reads, bound.inputs)]
@@ -376,8 +389,9 @@ def weight_norms(certificate: Certificate, model) -> dict[str, float]:
 def projected_norms(certificate: Certificate, model, optimizer) -> dict[str, float]:
     """`weight_norms` with every matrix an `torch_optim.EngineOptimizer` keeps on a sphere, Stiefel manifold or spectral
     ball bounded from its constraint's radius (`Primitive.spectral_factor`) instead of measured: a bound that holds at
-    every step of training (exact for a Stiefel matrix measured in RMS -> RMS). Parameters it has not stepped yet, and
-    mapped parameters, stay measured."""
+    every step of training (exact for a Stiefel matrix measured in RMS -> RMS, unless a score clip rescales it after
+    the retraction). Parameters it has not stepped yet, frozen and mapped parameters stay measured. A `certify_module`
+    certificate's model holds copies of the module's parameters, so an optimizer of the module does not apply."""
     from .primitives import of
     ctx = model.ctx
     groups = {id(p): g for g in optimizer.param_groups for p in g["params"]}
@@ -386,6 +400,8 @@ def projected_norms(certificate: Certificate, model, optimizer) -> dict[str, flo
         key, op = certificate.weights[name]
         p = model.params[key]
         group, state = groups.get(id(p)), optimizer.state.get(p)
+        if group is None and p.requires_grad:
+            raise ValueError(f"parameter {key} is trained but not by this optimizer")
         factor = of(op).spectral_factor(op, ctx)
         if (group is None or not state or factor is None or "parameter_map" in op.attrs
                 or not (group["sphere"] or group.get("constraint"))):

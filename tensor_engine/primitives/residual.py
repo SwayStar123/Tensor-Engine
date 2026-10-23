@@ -201,6 +201,9 @@ class Residual(Primitive):
         return provenance.par_merge(y, xs[0]) if _normalized(op) else y
 
     # ----- execution -----------------------------------------------------------------------------------------------
+    def lipschitz_layouts(self, op):
+        return not _normalized(op)     # entrywise; the normalised variant normalises the trailing axes
+
     def lipschitz(self, op, xs, weight, ctx):
         x, b = (t.size_in("rms") for t in xs)
         k = abs(ctx.factor(op))

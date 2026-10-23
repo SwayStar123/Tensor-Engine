@@ -47,6 +47,9 @@ class Zero(Primitive):
     def init_parity(self, op, xs, sweep):
         return xs[0]
 
+    def lipschitz_layouts(self, op):
+        return True                    # entrywise
+
     def lipschitz(self, op, xs, weight, ctx):
         return scaled(xs[0], 0.0)                     # a constant output
 

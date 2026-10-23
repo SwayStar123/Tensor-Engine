@@ -589,7 +589,11 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
                 if p.grad is None:
                     continue
                 if group["weight_decay"]:
-                    p.mul_(1 - group["lr"] * group["weight_decay"])
+                    keep = 1 - group["lr"] * group["weight_decay"]
+                    if keep <= 0 and group["constraint"] == "spectral_ball" and not self.state[p]:
+                        raise ValueError(f"param group {group.get('name', '')!r}: lr * weight_decay >= 1 erases the "
+                                         "init, whose spectral norm is the ball's radius")
+                    p.mul_(keep)
                 members, rows = self._members(group, p)
                 if group.get("group_ndim", 0) == 0 and "member_shape" not in group:
                     self._step_matrix(group, p.view(rows, -1), p.grad, self.state[p])

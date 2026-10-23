@@ -1419,18 +1419,18 @@ class Manifold:
 
 def _check_spectral_cap(r, rank: Mono | None) -> None:
     """A constraint at the init's spectral norm leaves the derived exponents alone only if one step's spectral norm
-    cannot outgrow the init's (Gaussian: std (sqrt(fan_in) + sqrt(fan_out))): update <= sigma + max(fan_in, fan_out) / 2.
-    The step's spectral norm is its Frobenius norm (`_frobenius`) for an aligned update and that over sqrt(R) for a flat
-    one (R = min(fans, ``rank`` cap), unit singular values spread over R directions); other structures take the bound."""
-    if r.sigma is None:
-        raise ValueError(f"{r.param.name}: a zero-initialised matrix has no radius to stay within")
+    cannot outgrow the init's. The init's is at least its singular values' RMS, ||W||_F spread over min(fans)
+    (`_singular`, exact for a Stiefel matrix); the step's is at most its Frobenius norm (`_frobenius`), and for a flat
+    update that spread over R = min(fans, ``rank`` cap) (claims.FLAT_SINGULAR_VALUE); other structures take the
+    Frobenius bound."""
     if r.mu is None:
         return
     g = r.geometry
     update = _frobenius(r.mu, g.read_fan_in, g.fan_out)
     if r.structure == Structure.FLAT:
-        update = update - (g.read_fan_in.min(g.fan_out) if rank is None else g.read_fan_in.min(g.fan_out).min(rank)) / 2
-    init = r.sigma + g.fan_in.max(g.fan_out) / 2
+        spread = g.read_fan_in.min(g.fan_out) if rank is None else g.read_fan_in.min(g.fan_out).min(rank)
+        (update,) = FLAT_SINGULAR_VALUE.exponent(frob=update, rank=spread)
+    init = _singular(r.sigma, g.fan_in, g.fan_out)
     if not update.le(init):
         raise DerivationError(f"the constraint binds at scale: {r.param.name}'s step has spectral norm {update}, "
                               f"above its init's {init}")

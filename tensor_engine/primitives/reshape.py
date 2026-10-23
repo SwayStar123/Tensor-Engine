@@ -88,12 +88,20 @@ class Reshape(Primitive):
     def init_parity(self, op, xs, sweep):
         return xs[0]
 
+    def lipschitz_layouts(self, op):
+        return True                    # reads its layouts
+
     def lipschitz(self, op, xs, weight, ctx):
         x = xs[0]
         n_in, n_out = ctx.numel(op.inputs[0].dims), ctx.numel(op.output.dims)
         touched = _touched(op, n_in, n_out)
+        order = op.attrs.get("order")
+        if x.norm == "keys_l1" and order is not None and any(
+                order[i] != i for i in range(len(order)) if i - len(order) not in feature_axes(op.output)):
+            touched = None                            # the key axis may move: its row sums are not kept
         if touched is None:
-            # entries moved across slots (or selected): each is one of the example's, so the largest is kept
+            # entries moved across slots (or selected), or the slots permuted: each is one of the example's, so the
+            # largest is kept
             return OpBound(("max",), (const(1.0),), x.size_in("max"), "max", keys=x.keys)
         if touched == 1 and n_in == n_out:
             return scaled(x)                          # a slot's entries regrouped

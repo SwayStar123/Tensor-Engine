@@ -259,7 +259,7 @@ class HyperResidual(Primitive):
         r = 1 / math.sqrt(stream.numel)
         column = least(mixing.size_in("l1"), write.numel * mixing.size_in("max"))
         return OpBound(("rms",) * 4,
-                       (r * math.sqrt(stream.numel) * mixing.l2(), r * math.sqrt(mixing.numel) * stream.l2(),
+                       (mixing.l2(), r * math.sqrt(mixing.numel) * stream.l2(),
                         c * r * math.sqrt(write.numel) * branch.l2(), c * r * math.sqrt(branch.numel) * write.l2()),
                        r * (mixing.l2() * stream.l2() + c * write.l2() * branch.l2()),
                        also={"max": column * stream.size_in("max") + c * write.size_in("max") * branch.size_in("max")})

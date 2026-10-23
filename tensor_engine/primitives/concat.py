@@ -123,6 +123,9 @@ class Concat(Primitive):
         return out
 
     # ----- execution -------------------------------------------------------------------------------------------------
+    def lipschitz_layouts(self, op):
+        return True                    # checks its axes
+
     def lipschitz(self, op, xs, weight, ctx):
         norms = {x.norm for x in xs}
         if op.attrs.get("along") == "positions":

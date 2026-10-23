@@ -125,6 +125,9 @@ class Act(Primitive):
         return xs[0] if ACTIVATIONS[op.attrs["fn"]].odd else provenance.par_generic(xs[0])
 
     # ----- Lipschitz certificate: entrywise |phi(x) - phi(x')| <= L |x - x'|, |phi(x)| <= min(a + b |x|, cap) ------
+    def lipschitz_layouts(self, op):
+        return True                    # entrywise
+
     def lipschitz(self, op, xs, weight, ctx):
         act, (x,) = ACTIVATIONS[op.attrs["fn"]], xs
         norm = "max" if x.norm == "max" else "rms"        # an entrywise bound holds in either; l1 is read as rms

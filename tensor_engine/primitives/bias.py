@@ -102,6 +102,9 @@ class Bias(Primitive):
         return xs[0]                        # b is deterministic at init
 
     # ----- execution -----------------------------------------------------------------------------------------------
+    def lipschitz_layouts(self, op):
+        return True                    # entrywise, or a channel axis it checks
+
     def lipschitz(self, op, xs, weight, ctx):
         axis, layout = op.attrs.get("channel_axis"), layout_of(op.inputs[0])
         if axis is not None and (layout is None or feature_axes(op.inputs[0]) != (axis % len(layout) - len(layout),)):

@@ -67,6 +67,9 @@ class StopGradient(Primitive):
         return xs[0]
 
     # ----- execution -------------------------------------------------------------------------------------------------
+    def lipschitz_layouts(self, op):
+        return True                    # entrywise
+
     def lipschitz(self, op, xs, weight, ctx):
         return scaled(xs[0])                          # the identity forward
 

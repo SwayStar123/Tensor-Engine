@@ -72,6 +72,9 @@ class Offset(Primitive):
         return provenance.par_merge(xs[0], {})
 
     # ----- execution -------------------------------------------------------------------------------------------------
+    def lipschitz_layouts(self, op):
+        return True                    # entrywise
+
     def lipschitz(self, op, xs, weight, ctx):
         # x + c: a shift, 1-Lipschitz in every norm; a slot of c has RMS and largest entry at most max |c|
         import torch

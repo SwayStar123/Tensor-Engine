@@ -1,7 +1,7 @@
 """Fixed-count position means: scale-preserving linear reductions."""
 from .. import rules
 from ..capture import averaged
-from ..lipschitz import OpBound, const
+from ..lipschitz import OpBound, const, feature_axes, layout_of, no_rule
 from .base import POSITION, Primitive, passes
 
 
@@ -76,9 +76,15 @@ class PositionMean(Primitive):
     def init_parity(self, op, xs, sweep):
         return xs[0]
 
+    def lipschitz_layouts(self, op):
+        return True                    # checks that it reduces no feature axis
+
     def lipschitz(self, op, xs, weight, ctx):
-        # a mean over slots (the reduced axes are never features): a per-slot norm is at most the slots' largest
-        # ("keys_l1" is not per slot: a pairwise input is read entrywise)
+        # a mean over slots: a per-slot norm is at most the slots' largest ("keys_l1" is not per slot: a pairwise
+        # input is read entrywise)
+        rank = len(layout_of(op.inputs[0]) or ("batch", "seq", *op.inputs[0].dims))
+        if {a % rank - rank for a in op.attrs["mean_axes"]} & set(feature_axes(op.inputs[0])):
+            return no_rule(op, "no bound derived: it averages a feature axis")
         x = xs[0]
         norm = "max" if x.norm == "keys_l1" else x.norm
         also = {n: x.size_in(n) for n in ("rms", "max") if n != norm}

@@ -85,6 +85,9 @@ class Gain(Primitive):
         return xs[0]                        # w is deterministic at init
 
     # ----- execution -----------------------------------------------------------------------------------------------
+    def lipschitz_layouts(self, op):
+        return True                    # entrywise
+
     def lipschitz(self, op, xs, weight, ctx):
         (x,) = xs
         norm = "max" if x.norm == "max" else "rms"            # entrywise products hold in either

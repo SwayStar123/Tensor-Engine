@@ -465,6 +465,11 @@ class Primitive:
         """The norm, in which `lipschitz` bounds the op, of its parameter ``w`` as used (torch, float64)."""
         raise NotImplementedError(f"{self.kind} has no parameter")
 
+    def lipschitz_layouts(self, op: Op) -> bool:
+        """Whether `lipschitz` holds whatever executed axes its tensors' features sit on (an entrywise op), or checks
+        them itself (`lipschitz.feature_axes`); otherwise `lipschitz.certify` gives a non-trailing layout no bound."""
+        return False
+
     def spectral_factor(self, op: Op, ctx) -> float | None:
         """c with `weight_norm` <= c times the largest spectral norm of the parameter's (out, in) member matrices, as
         stored (`lipschitz.projected_norms`); None: not a matrix norm."""

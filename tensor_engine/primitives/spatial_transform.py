@@ -58,6 +58,9 @@ class SpatialTransform(Primitive):
     def init_parity(self, op, xs, sweep):
         return provenance.par_generic(xs[0]) if _inserts_constant(op.attrs["transform"]) else xs[0]
 
+    def lipschitz_layouts(self, op):
+        return True                    # checks its channel axis
+
     def lipschitz(self, op, xs, weight, ctx):
         transform, shape = op.attrs["transform"], op.attrs["input_shape"]
         if not shape or feature_axes(op.inputs[0]) != (1 - len(shape),):

@@ -101,6 +101,9 @@ class SpatialPool(Reshape):
     def init_parity(self, op, xs, sweep):
         return provenance.par_generic(xs[0]) if "max" in op.attrs["spatial_pool"]["kind"] else xs[0]
 
+    def lipschitz_layouts(self, op):
+        return True                    # checks its channel axis
+
     def lipschitz(self, op, xs, weight, ctx):
         if feature_axes(op.inputs[0]) != (1 - len(op.attrs["input_shape"]),):
             return no_rule(op, "no bound derived: no layout places its input's channels on the axis it pools")

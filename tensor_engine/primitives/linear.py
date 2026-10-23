@@ -11,7 +11,7 @@ from ..claims import (LINEAR_BACKWARD_ALIGNED, LINEAR_BACKWARD_RANDOM, LINEAR_IN
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Dim, Graph, Tensor, as_dims
 from ..param_geometry import is_lookup_input
-from ..lipschitz import OpBound, feature_axes, no_rule
+from ..lipschitz import OpBound, feature_axes, no_rule, trailing
 from .base import POSITION, Primitive, base_std, passes, weight_std
 
 
@@ -229,6 +229,9 @@ class Linear(Primitive):
         return provenance.ChangeCoherence(op.output.name, "propagation", derived, configured, reason)
 
     # ----- Lipschitz certificate: ||k M u|| <= |k| ||M|| ||u|| in RMS -> RMS (a lookup: l1 -> RMS, a column's RMS) ------
+    def lipschitz_layouts(self, op):
+        return True                    # checks a convolution's channel axis
+
     def lipschitz(self, op, xs, weight, ctx):
         # u: x, or a convolution's patch of K slots (zero padded), RMS(u) <= RMS(x); stacked matrices: each member's
         if op.attrs.get("kernel") is not None:
@@ -237,6 +240,8 @@ class Linear(Primitive):
                                    "one channel axis, which no layout places")
             if feature_axes(op.inputs[0]) != (-3,) or feature_axes(op.output) != (-3,):
                 return no_rule(op, "no bound derived: no layout places its channels on the axis conv2d reads")
+        elif any(feature_axes(t) != trailing(t) for t in (op.inputs[0], op.output)):
+            return no_rule(op, "no bound derived: its rule reads features on the trailing axes")
         k, read = abs(ctx.factor(op)), "l1" if _selects(op) else "rms"
         x = xs[0].size_in(read)
         return OpBound((read,), (k * weight,), k * weight * x, weight=k * x)

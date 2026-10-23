@@ -119,6 +119,9 @@ class Dropout(Primitive):
         return xs[0]                        # odd in x; the mask is independent of every source
 
     # ----- execution -----------------------------------------------------------------------------------------------
+    def lipschitz_layouts(self, op):
+        return True                    # entrywise
+
     def lipschitz(self, op, xs, weight, ctx):
         # for one mask (the same draw at both points) m x / q scales each entry by 0 or 1 / q; eval mode: the identity
         return scaled(xs[0], 1 / (1 - rate(op, ctx)) if ctx.training else 1.0)

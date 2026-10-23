@@ -135,6 +135,14 @@ def test_ball_radius_is_the_init_spectral_norm_and_weight_decay_applies():
     assert torch.allclose(p.detach(), p0 * (1 - 0.1 * 0.5), rtol=1e-12)
 
 
+def test_ball_refuses_a_first_step_that_decays_the_init_away():
+    p = _param(6, 4)
+    optimizer = EngineOptimizer([_group(p, "spectral_ball", lr=0.5, weight_decay=2.0)])
+    p.grad = torch.zeros_like(p)
+    with pytest.raises(ValueError, match="erases the init"):
+        optimizer.step()
+
+
 def test_ball_stacked_members_are_clipped_separately():
     p = _param(3, 5, 4)
     radii = _singular_values(p)[:, 0]
