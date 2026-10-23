@@ -31,6 +31,8 @@ from typing import Callable
 
 import numpy as np
 
+from .claims.schedules import CONFINEMENT_NULL_SPREAD
+
 from .calculus import group_transform
 
 
@@ -236,12 +238,12 @@ def sphere_walk_null(gram: np.ndarray, angles, window: int, dim: int, numel: int
     m = m_g.copy()
     np.fill_diagonal(m, -0.5 * ((m_g + m_g.T) * a).sum(axis=1))
     m = 0.5 * (m + m.T)
-    ma = m @ a
-    var = 2.0 / (numel or dim) * float(np.sum(ma * ma.T))
+    size = dim if numel is None else numel
+    rel_var = CONFINEMENT_NULL_SPREAD.evaluate(a=a, derivative=m, numel=size, mean=theta * theta)
     # an error e(rho) in the correlation map shifts the steps' Gram by e at every pair: |d theta^2| <=
     # max|e| sum_{i != j} |dtheta^2 / dG_ij|
     sensitivity = float(np.abs(m_g[1:, 1:]).sum()) / theta ** 2
-    return theta * theta, var / theta ** 4, sensitivity
+    return theta * theta, rel_var, sensitivity
 
 
 def confinement_schedule(r: float) -> tuple[int, int]:

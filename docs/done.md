@@ -153,6 +153,10 @@
 - **TP represented-prefix truncation (2026-10-22).** Relative n^-1/2 CLT truncations retain every larger represented
   correction, and optimizer transforms preserve the shift provenance they consume; unrepresented terms remain open.
 
+- **P0.9 D6 confinement spread execution (2026-10-22).** The detector reads the claim-owned per-matrix first-order
+  Wishart spread. Positive spreads use inverse-variance aggregation under stated zero cross-matrix covariance;
+  degenerate spreads are rejected pending a higher-order bound. The stale aggregate `null_spread` path is removed.
+
 - **P0.9 centered backward rules (2026-10-22).** Fixed affine Jacobians pass the centered cotangent; parameter-affine
   rules also include their parameter deviation, with lerp preserving the cancellation in `(1 - w)g`. Feature
   reductions annihilate a reduced copy axis; RoPE tightens only axes distinct from its rotary dimension.

@@ -62,6 +62,12 @@ at every base lr; the shipped SiLU/SGD certificate covers its box eta in [1e-4, 
 The spectral divergence used zero for a repeated positive singular value because both sides of its divided difference
 vanished. Its continuous Daleckii--Krein value is `(f(s) + s f'(s)) / (2s)`; using it agrees with autograd on a
 full-rank matrix with a repeated spectrum. The matrix derivative and Stein bridge remain unproved.
+
+## 2026-10-22 — Confinement aggregation requires an independence assumption
+
+An arbitrary-covariance bound prevents the shipped anytime detector from firing. The detector retains inverse-variance
+aggregation under an explicit zero-cross-matrix-covariance null assumption; shared-minibatch gradients can violate it.
+
 ## 2026-10-23 — mHC first-step copy deviations and residual-gate transient orders
 
 In the zero-epsilon two-step hyper-residual TP fixture the reported copy deviations agree with the engine at the steady
@@ -145,6 +151,7 @@ constant times `sum_k (A_k x)^2`. With `r` independent Gaussian rows this is a s
 fixed `r` the requested Gaussian law is false (except degenerate zero scales). Lean proves the two-step algebra and
 Gaussian squared-norm pushforward. Identifying its moments or named chi-square law, deriving the displayed gradients
 from a loss, and proving changing-loss or Adam histories remain open.
+
 ## 2026-10-22 — Smooth-map VJPs explicitly reject windows requiring degree above eight
 
 The general pullback still enumerates Taylor combinations and is therefore supported only through degree eight. It
