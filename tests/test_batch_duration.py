@@ -6,6 +6,7 @@ import torch
 from tensor_engine import (ADAM, LION, MUON, EngineOptimizer, Mono, NO_JOINT_DRIFT_DIFFUSION_SCALING, Sphere,
                            TrainingScale, derive_for, parameterize)
 from tensor_engine.calculus import Chain, Elementwise, Identity, MemoryClass, Orthogonal, TransformRuleData
+from tensor_engine.exponents import ONE
 from tensor_engine.model_zoo.models import mlp
 from tensor_engine.sde import (FORGETTING_CONDITION, HYBRID_LIMIT, ISO_HORIZON, Undetermined,
                                momentum_filter_tau, schedule)
@@ -54,7 +55,23 @@ def test_every_decay_schedule_states_the_iso_horizon_choice(transform):
     assert result.weight_decay is not None
     assert ISO_HORIZON in result.assumes
     assert "trajectory-matching choice" in ISO_HORIZON.statement
-    assert "alpha=min(beta0, 2)" in ISO_HORIZON.statement
+
+
+def test_power_lines_claim_is_separate_from_computed_engine_exponents():
+    engine = ref.engine_iso_horizon_adamw(schedule(Elementwise(), ranged()))
+    assert ref.POWER_LINES_ADAMW == {
+        "timescale_tpp": Mono.of(tokens="-0.527", parameters="0.527"),
+        "weight_decay_at_fixed_n_b_eta": Mono.of(tokens="-0.473"),
+    }
+    assert engine == {
+        "timescale_tpp": ONE,
+        "weight_decay_at_fixed_n_b_eta": Mono.of(batch=1, tokens=-1),
+    }
+
+
+def test_power_lines_engine_reading_rejects_undetermined_decay():
+    with pytest.raises(ValueError, match="no decoupled decay"):
+        ref.engine_iso_horizon_adamw(schedule(Elementwise(), TrainingScale(Mono(), Mono())))
 
 
 def test_crossing_and_missing_ranges_are_undetermined():

@@ -399,3 +399,55 @@ def test_sinkhorn_reads_are_unknown_not_vanishing_or_nondegenerate(model, optimi
     d, _ = rules(model, optimizer)
     sinkhorn = sorted((read.op, read.tensor, verdict) for read, verdict in d.regimes().items() if read.kind == "sinkhorn")
     assert sinkhorn == sorted((op, tensor, "unknown") for op, tensor in SINKHORN_READS.get(model, []))
+
+
+@pytest.mark.parametrize("model, prefix", [("deepseek_v4", "blocks.0.csa.hc"), ("deepseek_v41", "enc.0.attn.hc")])
+def test_mhc_replicas_first_block_mixing_logits_are_not_copy_symmetric(model, prefix):
+    """The mixing logits are a random per-copy linear of the flattened copies, so they are not permutation-symmetric
+    (exact only in the copy flow `copies.exact_axes`) and the exact-zero response of symmetric logits does not apply: the
+    first block's mixing gates stay outside `first_block_null` and receive the contracting copy-defect gradient
+    (docs/research/spectral_view.md 1.5)."""
+    from tensor_engine import copies
+    graph = traced(model).graph
+    first = next(op for op in graph.ops if op.kind == "sinkhorn" and op.inputs[0].name.startswith(prefix))
+    assert copies.exact_axes(graph)[first.inputs[0].name] == frozenset()
+    assert first.attrs["eps"] > 0
+
+
+def test_hyper_connection_logits_of_identical_copies_are_symmetric_only_without_the_random_projection():
+    torch.manual_seed(0)
+    n, d = 4, 8
+    copies_ = torch.randn(1, 3, 1, d, dtype=torch.float64).expand(1, 3, n, d)
+    connection = deepseek.HyperConnection(n, d).double()
+    swap = [1, 0, 2, 3]
+
+    def logits():
+        mixes = connection.fn(torch_f.rms_norm(copies_.flatten(-2), (n * d,)))
+        res = mixes[..., 2 * n:].reshape(1, 3, n, n) * connection.alpha_res + connection.base_res
+        return res, res[..., swap, :][..., swap]
+
+    res, swapped = logits()
+    assert (res - swapped).abs().max().item() > 1e-4
+    connection.fn.weight.data.zero_()
+    res, swapped = logits()
+    assert torch.equal(res, swapped)
+
+
+def test_hyper_connection_first_block_mixing_gradient_contracts_per_iteration():
+    """The response of identical copies' column sums to the replica's logits falls geometrically in K (eps C rho^(K-1)),
+    far above fp64 round-off at K = 1..3. At the executed K = 20 it is below fp64 resolution (the gradient there is
+    round-off, not the defect), so only the small-K sweep is asserted."""
+    torch.manual_seed(1)
+    n, d = 4, 8
+    copies_ = torch.randn(2, 3, 1, d, dtype=torch.float64).expand(2, 3, n, d)
+    connection = deepseek.HyperConnection(n, d).double()
+    upstream = torch.randn(2, 3, n, d, dtype=torch.float64)
+    mixes = connection.fn(torch_f.rms_norm(copies_.flatten(-2), (n * d,)))
+    res = mixes[..., 2 * n:].reshape(2, 3, n, n) * connection.alpha_res + connection.base_res
+    response = []
+    for iters in (1, 2, 3):
+        connection.base_res.grad = None
+        (torch_ops.mix_streams(torch_ops.sinkhorn(res, iters, 1e-6), copies_) * upstream).sum().backward(retain_graph=True)
+        response.append(connection.base_res.grad.abs().max().item())
+    assert response[0] > 1e-8 and all(later < 1e-2 * earlier for earlier, later in zip(response, response[1:]))
+    assert response[-1] > 1e-18
