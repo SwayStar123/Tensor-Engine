@@ -115,6 +115,22 @@ def test_certified_optima_are_the_engines(name):
             assert rule.at(weights) == x, (call.axis, v, rule)
 
 
+def test_adapter_override_certificate_pins_the_shipped_derivation():
+    """The generated data fixes the pinned multiplier and imposed init rules returned by the engine."""
+    expected = {
+        "res": Mono.of(depth=-1),
+        "W_up_A": (Mono.of(width="-1/2"), Mono.of(width=-1)),
+        "W_up_B": (None, Mono.of(width="-1/2")),
+        "W_down_A": (Mono.of(width="-1/2"), Mono.of(width=-1)),
+        "W_down_B": (None, Mono.of(width="-1/2")),
+    }
+    derivation = CERTS["AdapterPinnedAdam"][1]
+    actual = {parameter: (derivation.params[parameter].sigma, derivation.params[parameter].mu)
+              for parameter in expected if parameter != "res"}
+    assert derivation.factors["res"] == expected["res"]
+    assert actual == {parameter: rule for parameter, rule in expected.items() if parameter != "res"}
+
+
 def test_envelope_rules_reproduce_the_certified_solves():
     """MlpPositionsAdam is the coupled case (Adam's coherence law min(n^-1/2, sqrt(P)/n) for mu[W_h], mu[W_out]):
     its exact regional envelopes match every retained axis solve (also checked by Lean's `envelopes_check`)."""

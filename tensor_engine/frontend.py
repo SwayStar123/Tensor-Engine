@@ -46,6 +46,7 @@ from __future__ import annotations
 import copy
 import inspect
 import math
+import numbers
 import operator
 import re
 from dataclasses import dataclass, field, replace
@@ -59,6 +60,19 @@ import torch.nn.functional as F
 from torch.nn.attention import SDPBackend, sdpa_kernel
 from torch.nn.modules.batchnorm import _BatchNorm
 from torch.nn.utils import parametrize
+
+
+@dataclass(frozen=True)
+class ProbedEffectivePositions:
+    """Per-build joint/use P_eff and energy decomposition, including κ_G."""
+
+    joint: tuple[tuple[float, ...], tuple[float, ...]]
+    uses: tuple[tuple[tuple[float, float], ...], ...]
+    joint_gradient_energy: tuple[float, ...]
+    diagonal_gradient_energy: tuple[float, ...]
+    gradient_coherence: tuple[float, ...]
+    use_gradient_energies: tuple[tuple[float, ...], ...]
+    cross_use_gradient_energy: tuple[float, ...]
 
 from . import torch_ops as ops
 from .activations import traced_functions, traced_methods, traced_modules, traced_shifted
@@ -280,9 +294,11 @@ class Traced:
     base_sizes: dict[str, int] = field(default_factory=dict)   # dim name -> its size in the base build
     constant_parameter_maps: set[str] = field(default_factory=set)
     tensor_nodes: dict[str, str] = field(default_factory=dict)  # engine tensor -> base-build FX node
-    linear_nodes: dict[str, tuple[str, str]] = field(default_factory=dict)  # output -> executed (input, output) nodes
+    # output -> executed (input, output) nodes and whether the use is transposed in parameter storage
+    linear_nodes: dict[str, tuple[str, str, bool]] = field(default_factory=dict)
     storage_member_dims: dict[str, tuple[Dim, Dim]] = field(default_factory=dict)
     build_with_keywords: bool = False
+    build_axes: tuple[str, ...] = ()             # axes passed to the model builder
     integer_inputs: dict[str, str] = field(default_factory=dict)  # graph input -> FX ids node
     parameter_layouts: dict[str, str] = field(default_factory=dict)
     generated_inputs: dict[str, tuple[str, tuple[int, ...]]] = field(default_factory=dict)
@@ -314,20 +330,40 @@ class Traced:
             result[key] = value.detach().clone()
         return result
 
-    def ratios(self, width: float | Mapping[str, float], depths: Mapping[str, float] | None = None) -> dict[str, float]:
-        """Axis ratios for a model of this width (or these values of several width axes) and these
-        depths (blocks per stack axis; base 1)."""
-        values = width if isinstance(width, Mapping) else {"width": width}
-        return {**{a: values[a] / self.bases[a] for a in self.bases}, **dict(depths or {})}
+    def ratios(self, scale: Mapping[str, float], required: set[str] | None = None) -> dict[str, float]:
+        """Ratios for absolute target ``scale`` values against the trace's recorded axis bases."""
+        invalid = next((axis for axis, value in scale.items()
+                        if isinstance(value, bool) or not isinstance(value, numbers.Real)
+                        or not math.isfinite(value) or value <= 0), None)
+        if invalid is not None:
+            raise ValueError(f"scaling axis {invalid!r} must have a finite positive target value")
+        unknown = sorted(set(scale) - set(self.bases))
+        if unknown:
+            raise ValueError(f"unknown scaling axis {unknown[0]!r}: no base value was recorded by the trace")
+        required = set(self.bases) if required is None else required
+        missing = sorted(required - set(scale))
+        if missing:
+            raise ValueError(f"missing scaling axis {missing[0]!r}")
+        unavailable = sorted(required - set(self.bases))
+        if unavailable:
+            raise ValueError(f"scaling axis {unavailable[0]!r} has no base value recorded by the trace")
+        return {axis: value / self.bases[axis] for axis, value in scale.items()}
 
-    def param_groups(self, model: nn.Module, rules: Mapping[str, Rule], width: float | Mapping[str, float], base_lr: float,
-                     base_eps: float | None = None, depths: Mapping[str, float] | None = None,
+    @staticmethod
+    def _axes(rules: Mapping[str, Rule], attributes: tuple[str, ...]) -> set[str]:
+        return {axis for rule in rules.values() for attribute in attributes
+                if hasattr((value := getattr(rule, attribute)), "axes") for axis in value.axes}
+
+    def param_groups(self, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping[str, float], base_lr: float,
+                     base_eps: float | None = None,
                      optimizer=None, base_weight_decay: float | None = None,
                      base_betas: tuple[float, float] = (0.9, 0.99)) -> list[dict]:
         """`torch_bridge.param_groups` for the traced module: one group per torch parameter, with its
         engine-scaled lr, betas (and eps, and weight decay if ``base_weight_decay``); with an engine ``optimizer``
         descriptor (e.g. a `Sphere`), also how it is updated, for `torch_optim.EngineOptimizer`."""
-        ratios = self.ratios(width, depths)
+        required = self._axes(rules, ("lr", "eps", "weight_decay", "one_minus_beta1", "one_minus_beta2"))
+        required.update(axis for dims in self.storage_member_dims.values() for dim in dims for axis in dim.size.axes)
+        ratios = self.ratios(scale, required)
         member_shapes = {}
         params = dict(model.named_parameters())
         for name, (members_dim, rows_dim) in self.storage_member_dims.items():
@@ -344,15 +380,14 @@ class Traced:
         return groups
 
     @torch.no_grad()
-    def init_(self, model: nn.Module, rules: Mapping[str, Rule], width: float | Mapping[str, float],
-              depths: Mapping[str, float] | None = None) -> None:
+    def init_(self, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping[str, float]) -> None:
         """Re-initialise fresh parameters with the scaled base-model init.
 
         Parameters declared ``pretrained=True`` are checkpoint state and are deliberately left untouched. Fresh
         frozen parameters are still initialised.
         """
         params = {original_parameter_name(name): p for name, p in model.named_parameters()}
-        for name, kind, value in self.init_plan(model, rules, width, depths):
+        for name, kind, value in self.init_plan(model, rules, scale):
             p = params[name]
             if kind == "zero":
                 p.zero_()
@@ -361,10 +396,10 @@ class Traced:
             else:
                 p.normal_(0.0, value)
 
-    def init_plan(self, model: nn.Module, rules: Mapping[str, Rule], width: float | Mapping[str, float],
-                  depths: Mapping[str, float] | None = None) -> list[tuple[str, str, float]]:
+    def init_plan(self, model: nn.Module, rules: Mapping[str, Rule],
+                  scale: Mapping[str, float]) -> list[tuple[str, str, float]]:
         """Concrete ``(name, kind, value)`` initialization operations, shared with code generation."""
-        ratios = self.ratios(width, depths)
+        ratios = self.ratios(scale, self._axes(rules, ("init_std",)))
         plan = []
         for stored_name, _ in model.named_parameters():
             name = original_parameter_name(stored_name)
@@ -384,7 +419,7 @@ class Traced:
         return plan
 
     def apply_multipliers(self, model: nn.Module, rules: Mapping[str, Rule],
-                          width: float | Mapping[str, float], depths: Mapping[str, float] | None = None,
+                          scale: Mapping[str, float],
                           factors: Mapping[str, Mono] | None = None) -> list:
         """Apply gauge multipliers to every parameter use and derived ``free`` module factors.
 
@@ -395,7 +430,10 @@ class Traced:
         checkpoints in the same parametrization state. The returned handles are the forward-hook handles for free
         module factors (parameterizations live with ``model``).
         """
-        ratios = self.ratios(width, depths)
+        factors = dict(factors or {})
+        required = self._axes(rules, ("multiplier",))
+        required.update(axis for factor in factors.values() for axis in factor.axes)
+        ratios = self.ratios(scale, required)
 
         registrations = []
         for name, _ in list(model.named_parameters(remove_duplicate=False)):
@@ -415,7 +453,6 @@ class Traced:
                 raise ValueError(f"{original}: a parameterization is already registered; apply multipliers only once")
             registrations.append((module, attribute, value))
 
-        factors = dict(factors or {})
         missing = [name for name in self.free_modules if name not in factors]
         if missing:
             raise ValueError(f"the model has free modules {missing}: pass the derivation's factors")
@@ -432,15 +469,20 @@ class Traced:
             lambda module, args, output, value=factors[name].value(ratios): output * value)
                 for name in free_names]
 
-    def set_multipliers(self, factors: Mapping[str, Mono], width: float | Mapping[str, float]) -> None:
-        """Set derived multipliers (from `multiplier(x, name)` markers) for a model of this width."""
-        ratios = self.ratios(width)
+    def set_multipliers(self, factors: Mapping[str, Mono], scale: Mapping[str, float]) -> None:
+        """Set derived multipliers (from `multiplier(x, name)` markers) at an absolute target scale."""
+        missing = [name for name in self.multiplier_names if name not in factors]
+        if missing:
+            raise ValueError(f"derived factors are missing marker multipliers: {missing}")
+        required = {axis for name in self.multiplier_names for axis in factors[name].axes}
+        ratios = self.ratios(scale, required)
         set_multiplier_values({name: factors[name].value(ratios) for name in self.multiplier_names})
 
 
 def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple], widths: tuple[float, float] | None,
           layouts: Mapping[str, str], free: Mapping[str, tuple[str, ...]] | None = None,
           stacks: Mapping[str, str] | None = None, *, axes: Mapping[str, tuple[float, float]] | None = None,
+          scale_bases: Mapping[str, float] | None = None,
           pretrained: object = None, check: bool = True, use_export: bool = False,
           probe_loss: Callable[[Any], torch.Tensor] | None = None) -> Traced:
     """Trace ``build(width)`` at two widths into an engine graph.
@@ -449,6 +491,9 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
     (and ``widths=None``); ``build`` is then called with keyword arguments. The model is built at the
     base values and once more per axis with only that axis changed, so each tensor dimension gets an
     exponent along every axis.
+
+    ``scale_bases`` records absolute base values for training axes that tracing cannot infer, such as effective
+    ``batch`` and total ``tokens``. Stack-axis bases are recorded as one.
 
     ``example(model)`` returns example inputs; ``layouts`` gives each input's axis roles as a
     string: B = batch, T/H/W/S = position, F/C = feature, e.g. {"idx": "BT"} for token ids or
@@ -519,6 +564,7 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
             rec.run(*inputs)
         records.append(rec.values)
     builder = _Builder(dict(axes), models, gms, records, layouts, free or {}, dict(stacks or {}), pretrained)
+    builder.result.build_axes = tuple(base)
     builder.run()
     if probe_loss is not None:
         _probe_effective_positions(builder, examples, probe_loss)
@@ -531,6 +577,18 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
         if not stack_members[prefix]:
             raise FrontendError(f"stack {prefix!r}: no parameterized sibling blocks found")
     builder.result.stack_members = stack_members
+    stack_bases = {axis: 1 for axis in stacks.values()}
+    extra_bases = dict(scale_bases or {})
+    overlap = set(extra_bases) & (set(builder.result.bases) | set(stack_bases))
+    if overlap:
+        raise ValueError(f"scaling axis {sorted(overlap)[0]!r} already has a base value from the trace")
+    recorded_bases = {**stack_bases, **extra_bases}
+    invalid = next((axis for axis, value in recorded_bases.items()
+                    if isinstance(value, bool) or not isinstance(value, numbers.Real)
+                    or not math.isfinite(value) or value <= 0), None)
+    if invalid is not None:
+        raise ValueError(f"scaling axis {invalid!r} must have a finite positive base value")
+    builder.result.bases.update(recorded_bases)
     builder.result.build_with_keywords = build_with_keywords
     if check:
         _check_graph(builder.result, models[0], examples[0], gms[0], records[0])
@@ -538,8 +596,20 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
 
 
 def _probe_effective_positions(builder, examples, loss_fn) -> None:
-    """Attach diagnostic forward and roles-swapped P_eff measurements to dense linear uses."""
-    from .probes import linear_effective_positions
+    """Attach finite-example joint-gradient diagnostics to supported linear uses."""
+    from .probes import linear_effective_positions, linear_lookup_use
+
+    linear_uses = {}
+    for op in builder.g.ops:
+        if op.kind == "linear":
+            linear_uses.setdefault(op.param.name, []).append(op)
+    for name, uses in linear_uses.items():
+        for op in uses:
+            if op.attrs.get("kernel") is not None or len(op.inputs[0].dims) != 1:
+                raise FrontendError(f"P_eff probe {op.output.name} ({name}): missing joint-gradient rule for "
+                                    "this non-dense linear layout")
+            if op.output.name not in builder.traced.linear_nodes:
+                raise FrontendError(f"P_eff probe {op.output.name} ({name}): missing traced activation rule")
 
     measured = []
     for gm, inputs in zip(builder.gms, examples):
@@ -553,40 +623,95 @@ def _probe_effective_positions(builder, examples, loss_fn) -> None:
             if not isinstance(loss, torch.Tensor) or loss.numel() != 1 or not loss.requires_grad:
                 raise FrontendError("P_eff probe loss must be one differentiable scalar tensor")
             loss.backward()
-        measured.append(recorder.values)
+        measured.append((gm, recorder.values))
 
-    linear_uses = {}
-    for op in builder.g.ops:
-        if op.kind == "linear":
-            linear_uses.setdefault(op.param.name, []).append(op)
-    shared = {name: uses for name, uses in linear_uses.items() if len(uses) > 1}
-    if shared:
-        names = ", ".join(f"{name} ({len(uses)} uses)" for name, uses in shared.items())
-        raise FrontendError(f"P_eff probe does not support shared parameters without joint gradients: {names}")
-
-    for op in builder.g.ops:
-        if op.kind != "linear":
-            continue
-        if op.attrs.get("kernel") is not None or len(op.inputs[0].dims) != 1 or "embedding" in op.attrs:
-            raise FrontendError(f"P_eff probe {op.output.name} ({op.param.name}): this linear layout is unsupported")
-        nodes = builder.traced.linear_nodes.get(op.output.name)
-        if nodes is None:
-            raise FrontendError(f"P_eff probe {op.output.name} ({op.param.name}): no traced activation node")
-        input_node, output_node = nodes
-        forward, backward = [], []
-        for values in measured:
-            x, y = values[input_node], values[output_node]
-            if not isinstance(x, torch.Tensor) or not isinstance(y, torch.Tensor) or y.grad is None:
-                raise FrontendError(f"P_eff probe {op.output.name} ({op.param.name}): missing activation or gradient")
+    for name, uses in linear_uses.items():
+        joint_forward, joint_backward, joint_energy = [], [], []
+        diagonal_energy, gradient_coherence, use_energies, cross = [], [], [], []
+        per_use = [[] for _ in uses]
+        for gm, values in measured:
+            candidates = {id(parameter): parameter for parameter_name, parameter in
+                          gm.named_parameters(remove_duplicate=False)
+                          if builder.traced.engine_name(parameter_name) == name}
+            if len(candidates) != 1:
+                raise FrontendError(f"P_eff probe {uses[0].output.name} ({name}): expected one shared module parameter, "
+                                    f"found {len(candidates)}")
+            parameter = next(iter(candidates.values()))
+            state = []
+            for op in uses:
+                input_node, output_node, transposed = builder.traced.linear_nodes[op.output.name]
+                x, y = values[input_node], values[output_node]
+                if not isinstance(x, torch.Tensor) or not isinstance(y, torch.Tensor) or y.grad is None:
+                    raise FrontendError(f"P_eff probe {op.output.name} ({name}): missing activation or output gradient")
+                signal = y.grad
+                if transposed:
+                    if x.is_floating_point():
+                        raise FrontendError(f"P_eff probe {op.output.name} ({name}): missing one-hot lookup rule for "
+                                            "a floating-point transposed use")
+                    embedding = op.attrs.get("embedding", {})
+                    state.append(linear_lookup_use(
+                        x,
+                        signal,
+                        parameter.shape[0],
+                        padding_idx=embedding.get("padding_idx"),
+                        scale_grad_by_freq=embedding.get("scale_grad_by_freq", False),
+                    ))
+                else:
+                    state.append((x, signal))
             try:
-                forward.append(float(linear_effective_positions([(x, y.grad)])))
-                backward.append(float(linear_effective_positions([(y.grad, x)])))
+                diagnostic = linear_effective_positions([state])
             except ValueError as exc:
-                raise FrontendError(f"P_eff probe {op.output.name} ({op.param.name}): {exc}") from exc
-        op.attrs["probed_effective_positions"] = (tuple(forward), tuple(backward))
+                raise FrontendError(f"P_eff probe {uses[0].output.name} ({name}): {exc}") from exc
+            if parameter.grad is None:
+                raise FrontendError(f"P_eff probe {uses[0].output.name} ({name}): missing parameter gradient")
+            assembled = diagnostic.gradients[0].double()
+            autograd = parameter.grad.detach().double()
+            if assembled.shape != parameter.shape:
+                raise FrontendError(f"P_eff probe {uses[0].output.name} ({name}): joint gradient shape "
+                                    f"{tuple(assembled.shape)} differs from parameter shape {tuple(parameter.shape)}")
+            difference = torch.linalg.vector_norm(assembled - autograd)
+            scale = max(torch.linalg.vector_norm(assembled), torch.linalg.vector_norm(autograd))
+            equal = bool(difference == 0) if bool(scale == 0) else bool(difference <= 1e-5 * scale)
+            if not equal or not bool(torch.isfinite(torch.stack((difference, scale))).all()):
+                raise FrontendError(f"P_eff probe {uses[0].output.name} ({name}): joint use gradient differs from "
+                                    "autograd parameter gradient")
+            joint_forward.append(float(diagnostic.forward))
+            joint_backward.append(float(diagnostic.backward))
+            joint_energy.append(float(diagnostic.gradient_energy))
+            diagonal = diagnostic.diagonal_gradient_energy
+            diagnostic_values = torch.stack((
+                diagnostic.gradient_energy,
+                diagonal,
+                diagnostic.gradient_coherence,
+                *diagnostic.use_energies,
+                diagnostic.cross_use,
+            ))
+            if not bool(torch.isfinite(diagnostic_values).all()):
+                raise FrontendError(f"P_eff probe {uses[0].output.name} ({name}): "
+                                    "derived gradient diagnostic is non-finite")
+            if not bool(diagonal > 0):
+                raise FrontendError(f"P_eff probe {uses[0].output.name} ({name}): "
+                                    "gradient diagonal energy is not positive")
+            diagonal_energy.append(float(diagonal))
+            gradient_coherence.append(float(diagnostic.gradient_coherence))
+            use_energies.append(tuple(float(value) for value in diagnostic.use_energies))
+            cross.append(float(diagnostic.cross_use))
+            for destination, value in zip(per_use, diagnostic.uses):
+                destination.append((float(value[0]), float(value[1])))
+        report = ProbedEffectivePositions(
+            (tuple(joint_forward), tuple(joint_backward)),
+            tuple(tuple(values) for values in per_use),
+            tuple(joint_energy),
+            tuple(diagonal_energy),
+            tuple(gradient_coherence),
+            tuple(use_energies),
+            tuple(cross),
+        )
+        for op in uses:
+            op.attrs["probed_effective_positions"] = report
         assumption = Stated(
             "probed effective positions",
-            "Finite-size P_eff diagnostics for the supplied examples and loss.",
+            "Finite-size joint-gradient P_eff diagnostics for the supplied examples and loss.",
         )
         if assumption not in builder.g.stated:
             builder.g.stated.append(assumption)
@@ -719,7 +844,7 @@ def _run_check_graph(traced: Traced, model: nn.Module, engine, inputs: tuple, gm
         graph_input = traced.graph.tensors[graph_name]
         ids = given[node_name] if node_name in given else recorded[node_name]
         size = engine.shape.size(traced.graph, graph_input.dims[0].name)
-        given[graph_name] = torch.nn.functional.one_hot(ids, size).to(torch.float64)
+        given[graph_name] = torch.nn.functional.one_hot(ids.long(), size).to(torch.float64)
     given.update({tensor.name: recorded[tensor.name] for tensor in traced.graph.tensors.values()
                   if tensor.producer is None and tensor.name not in given and tensor.name in recorded})
     cpu_rng = torch.random.get_rng_state()
@@ -2261,9 +2386,9 @@ class _Builder:
             if transpose_storage:
                 self.traced.transposed.add(name)
             y = self.g.linear(x, out, name, zero_init=self.is_zero(name), uses=uses, over=over)
-            input_node = self.traced.tensor_nodes.get(x.name)
+            input_node = self.traced.tensor_nodes.get(x.name) or self.traced.integer_inputs.get(x.name)
             if input_node is not None:
-                self.traced.linear_nodes[y.name] = (input_node, node)
+                self.traced.linear_nodes[y.name] = (input_node, node, transpose_storage)
             return y
         # tied weight: the same tensor used again (e.g. output head = input embedding)
         alias = f"{module}.{name.rsplit('.', 1)[-1]}" if use_module is not None else name
@@ -2272,9 +2397,9 @@ class _Builder:
             self.traced.free_modules.append(module)
         y = self.g.linear(x, out, node, shared=owner, scale=None if free is not None else ONE,
                           free_axes=free, uses=uses, over=over)
-        input_node = self.traced.tensor_nodes.get(x.name)
+        input_node = self.traced.tensor_nodes.get(x.name) or self.traced.integer_inputs.get(x.name)
         if input_node is not None:
-            self.traced.linear_nodes[y.name] = (input_node, node)
+            self.traced.linear_nodes[y.name] = (input_node, node, transpose_storage)
         return y
 
     def parameter_uses(self, node: str, feature_axis: int | tuple[int, ...] = -1) -> Mono:
