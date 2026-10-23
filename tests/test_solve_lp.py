@@ -1,4 +1,5 @@
 """The LP loop of `solve._solve_axis` (sparse matrix, `scipy.optimize.milp`) and its per-`derive` memo."""
+import traceback
 from fractions import Fraction
 
 import numpy as np
@@ -415,8 +416,8 @@ def _certifying(call):
         solve._solve_certificates.reset(token)
 
 
-CONFLICT_0_1 = r"stability constraints are infeasible \(conflicting rows: row 0; row 1\)"
-CONFLICT_0_1_PINNED = r"\(conflicting rows: row 0; row 1, under the pinned values of mu\[a\]\)"
+CONFLICT_0_1 = r"stability constraints are infeasible; conflicting rows: row 0; row 1$"
+CONFLICT_0_1_PINNED = r"; conflicting rows: row 0; row 1, under the pinned values of mu\[a\]$"
 
 
 def test_nothing_to_maximise_infeasible():
@@ -437,31 +438,55 @@ def test_infeasible_only_under_pins_names_the_pins(order):
         _certifying(lambda: solve._solve_axis(rows, [A, B], order, "width", {A: F(1)}))
 
 
+def _feasible(exact_rows, n):
+    forms = [[form.get(i, 0) for i in range(n)] for form, _ in exact_rows]
+    result = linprog(np.zeros(n), A_ub=np.array(forms, dtype=float), b_ub=[float(b) for _, b in exact_rows],
+                     bounds=(None, None), method="highs")
+    return result.status == 0
+
+
 def test_conflict_rows_are_minimal():
-    """Rows 0 and 2 alone, and rows 1 and 2 alone, are infeasible; the named set drops every redundant row."""
+    """Rows 0 and 2, and rows 1 and 2, are each infeasible; the named set is the first by row order and every
+    named row is needed."""
     rows = _rows([({A: 1}, -1), ({A: 1}, -2), ({A: -1}, -1), ({B: 1}, 5)])
     exact = [({0: F(1)}, F(-1)), ({0: F(1)}, F(-2)), ({0: F(-1)}, F(-1)), ({1: F(1)}, F(5))]
-    named = solve._minimal_conflict(exact, 2, {})
-    assert len(named) == 2 and 2 in named and 3 not in named
+    named = sorted(solve._minimal_conflict(exact, 2, {}))
+    assert named == [1, 2]
+    assert not _feasible([exact[r] for r in named], 2)
     for dropped in named:
-        with pytest.raises(ValueError):
-            infeasibility_witness([row for r, row in enumerate(exact) if r in named and r != dropped], 2, {})
-    with pytest.raises(solve.Infeasible, match=r"conflicting rows: row \d; row 2\)"):
+        assert _feasible([exact[r] for r in named if r != dropped], 2)
+    with pytest.raises(solve.Infeasible, match=r"; conflicting rows: row 1; row 2$"):
         solve._solve_axis(rows, [A, B], [B], "width", {})
 
 
-def test_conflict_is_computed_only_when_read(monkeypatch):
-    """A pruned branch pays nothing for its witness; a missing witness fails where the message is read."""
+def _broken_witness(monkeypatch):
     def broken(*args):
         raise ValueError("could not construct an infeasibility witness")
 
     monkeypatch.setattr(solve, "infeasibility_witness", broken)
-    rows = _rows([({A: 1}, -1), ({A: -1}, -1)])
+    return _rows([({A: 1}, -1), ({A: -1}, -1)])
+
+
+def test_conflict_is_computed_only_when_read(monkeypatch):
+    """A pruned branch pays nothing for its witness; `reason` raises where a missing witness is read."""
+    rows = _broken_witness(monkeypatch)
     for order in ([A], []):
         with pytest.raises(solve.Infeasible) as raised:
             solve._solve_axis(rows, [A], order, "width", {})
         with pytest.raises(solve.CertificateValidationError, match="no witness exists: could not construct"):
-            str(raised.value)
+            raised.value.reason
+        with pytest.raises(solve.CertificateValidationError, match="no witness exists"):
+            solve._conflict(raised.value)
+
+
+def test_a_missing_witness_is_visible_in_tracebacks(monkeypatch):
+    rows = _broken_witness(monkeypatch)
+    with pytest.raises(solve.Infeasible) as raised:
+        solve._solve_axis(rows, [A], [A], "width", {})
+    text = "".join(traceback.format_exception(raised.value))
+    assert "stability constraints are infeasible (conflict witness failed: " in text
+    assert "no witness exists: could not construct" in text
+    assert "str() failed" not in text
 
 
 def test_a_failed_exact_reconstruction_of_a_feasible_lp_is_a_certificate_error(monkeypatch):
@@ -484,6 +509,6 @@ def test_a_parameter_free_growing_sum_has_no_stable_parameterization():
         g.loss(g.feature_reduce(g.input("x", n), n, out, "total", operation, (0,), False))
         return g
 
-    with pytest.raises(solve.Infeasible, match=r"\[width\] .*conflicting rows: .*total"):
+    with pytest.raises(solve.Infeasible, match=r"conflicting rows: term of F\[total\]; total is O\(1\) at init$"):
         derive_for(graph("sum"), ADAM)
     assert derive_for(graph("mean"), ADAM).unmet() == {}

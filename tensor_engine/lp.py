@@ -167,6 +167,10 @@ def rational_point(rows: Sequence[Row], fixed: dict[int, Fraction], values: Sequ
     return point
 
 
+class FeasibleRows(ValueError):
+    """The rows (with the fixed coordinates) have a point, so there is no infeasibility witness."""
+
+
 def infeasibility_witness(rows: Sequence[Row], n: int,
                           fixed: dict[int, Fraction]) -> dict[int, Fraction]:
     """Return an exact Farkas witness that ``rows`` are infeasible with ``fixed`` coordinates."""
@@ -179,6 +183,8 @@ def infeasibility_witness(rows: Sequence[Row], n: int,
     equalities.append([float(value) for value in adjusted])
     result = linprog([0.0] * len(rows), A_eq=equalities,
                      b_eq=[0.0] * len(free) + [-1.0], bounds=(0, None), method="highs")
+    if result.status == 2:      # the Farkas system is infeasible exactly when the rows are feasible
+        raise FeasibleRows("the rows are feasible")
     if not result.success:
         raise ValueError("could not construct an infeasibility witness")
     support = [r for r, value in enumerate(result.x) if value > TOL]

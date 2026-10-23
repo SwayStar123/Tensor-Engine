@@ -73,7 +73,7 @@ from .exponents import ONE, Affine, Envelope, Mono, Var, mono_max, mono_min, ray
 from .graph import Graph, Op, Param, Tensor, along_scale
 from .lp import Certificate as SolveCertificate
 from .lp import SearchCertificate, SearchNode, highs_status
-from .lp import exact_dual, infeasibility_witness, rational_point, verify as verify_certificate
+from .lp import FeasibleRows, exact_dual, infeasibility_witness, rational_point, verify as verify_certificate
 from .param_geometry import ParamGeometry, param_geometry
 from .parametric import ParametricBranch, ParametricFamily, ParametricPin, ParametricRow
 from ._parametric_affine import WorkBudgetExceeded
@@ -97,12 +97,16 @@ class Infeasible(DerivationError):
     @property
     def reason(self) -> str:
         if self._conflict is not None:
-            self._reason += f" (conflicting rows: {self._conflict()})"
+            self._reason += f"; conflicting rows: {self._conflict()}"
             self._conflict = None
         return self._reason
 
     def __str__(self) -> str:
-        return self.reason if self._axis is None else f"[{self._axis}] {self.reason}"
+        try:
+            reason = self.reason
+        except CertificateValidationError as error:      # `str` must not fail: tracebacks and logs would hide it
+            reason = f"{self._reason} (conflict witness failed: {error})"
+        return reason if self._axis is None else f"[{self._axis}] {reason}"
 
 
 class Unbounded(DerivationError):
@@ -1073,18 +1077,18 @@ def _certify_branches(rows, variables, order, axis, pinned, desiderata, result, 
 
 
 def _minimal_conflict(exact_rows, n: int, pins: dict[int, Fraction]) -> dict[int, Fraction]:
-    """An exact Farkas witness over a minimal infeasible subset of the rows (deletion filter in row order)."""
-    witness = infeasibility_witness(exact_rows, n, pins)
-    for r in sorted(witness):
-        if r not in witness:
-            continue
-        rest = sorted(set(witness) - {r})
+    """An exact Farkas witness over a minimal infeasible subset of the rows: the deletion filter over all rows in row
+    order, so the subset depends only on the rows."""
+    kept = list(range(len(exact_rows)))
+    for r in range(len(exact_rows)):
+        rest = [i for i in kept if i != r]
         try:
-            smaller = infeasibility_witness([exact_rows[i] for i in rest], n, pins)
-        except ValueError:                      # the remaining rows are feasible: r is needed
+            infeasibility_witness([exact_rows[i] for i in rest], n, pins)
+        except FeasibleRows:                    # r is needed; any other failure is a bug and propagates
             continue
-        witness = {rest[i]: y for i, y in smaller.items()}
-    return witness
+        kept = rest
+    witness = infeasibility_witness([exact_rows[i] for i in kept], n, pins)
+    return {kept[i]: y for i, y in witness.items()}
 
 
 def _infeasible(constraint_set: str, rows, exact_rows, variables: list[Var], pins: dict[int, Fraction], axis,
@@ -1828,7 +1832,7 @@ PRODUCT_KEPT = "per-axis product kept, joint optimality is not checked"
 
 
 def _reason(error) -> str:
-    return getattr(error, "reason", str(error))
+    return error.reason if isinstance(error, (Infeasible, Unbounded)) else str(error)
 
 
 def _conflict(error: Infeasible) -> str:
