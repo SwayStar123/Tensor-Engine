@@ -379,9 +379,11 @@ def _renamed(value, names):
     return value
 
 
-def _rule_renamed(rule, tensors):
-    """``rule`` with the tensor named by its broadcast-mean assumption renamed (the other statements name no tensor)."""
-    return dataclasses.replace(rule, assumes=tuple(
+def _rule_renamed(rule, tensors, params):
+    """``rule`` with the tensor named by its broadcast-mean assumption (the other statements name no tensor) and its
+    gating parameters renamed."""
+    gates = tuple(sorted(params[gate] for gate in rule.role.gates))
+    return dataclasses.replace(rule, role=dataclasses.replace(rule.role, gates=gates), assumes=tuple(
         _renamed(s, tensors) if s.name.startswith("broadcast gradient mean at") else s for s in rule.assumes))
 
 
@@ -402,7 +404,7 @@ def test_half_depth_attention_result_does_not_depend_on_names():
         assert _renamed(found, tensors) == actual.unmet()[family], family
     assert expected.unmet()["conflict"]
     rules, rules_renamed = parameterize(expected, ADAM), parameterize(actual, ADAM)
-    assert {params[n]: _rule_renamed(dataclasses.replace(r, param=params[n]), tensors)
+    assert {params[n]: _rule_renamed(dataclasses.replace(r, param=params[n]), tensors, params)
             for n, r in rules.items()} == rules_renamed
 
 

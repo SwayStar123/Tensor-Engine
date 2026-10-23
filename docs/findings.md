@@ -51,7 +51,6 @@ docs or todo items cite "findings <date> '<title>'", that title is listed in the
 - [Gaussian sign post-filter exponents follow its EMA clock](findings_log.md#2026-10-22--gaussian-sign-post-filter-exponents-follow-its-ema-clock)
 - [Same-estimator calibration leaves the Muon router contrast unresolved](findings_log.md#2026-10-22--same-estimator-calibration-leaves-the-muon-router-contrast-unresolved)
 - [Copy-invariant Jacobians preserve centered-gradient scaling](findings_log.md#2026-10-22--copy-invariant-jacobians-preserve-centered-gradient-scaling)
-- [Same-estimator calibration leaves the Muon router contrast unresolved](findings_log.md#2026-10-22--same-estimator-calibration-leaves-the-muon-router-contrast-unresolved)
 - [Delta-rule capture law requires joint score/value independence](findings_log.md#2026-10-22--delta-rule-capture-law-requires-joint-scorevalue-independence)
 - [Capture laws distinguish executed identities from joint data dependence](findings_log.md#2026-10-22--capture-laws-distinguish-executed-identities-from-joint-data-dependence)
 - [Moment-candidate boundaries and transform-declared laws remain undetermined](findings_log.md#2026-10-15--moment-candidate-boundaries-and-transform-declared-laws-remain-undetermined)
@@ -249,10 +248,6 @@ needed to select a decoupled-decay exponent over $D=B/h$ updates is open. The ge
 response scaling, functional limit, and corrector remain unproved. When fixed damping dominates, its response and
 covariance scalings are distinct inputs to the same
 matching equations; co-scaled response data do not determine them.
-
-Two-moment dominance follows from the mean-gradient and token-noise monomials only after their positive relative
-constant is stated at the base point. Different exponents without that statement are undetermined; stated axis ranges
-then decide dominance or expose a crossover.
 
 Two-moment dominance follows from the mean-gradient and token-noise monomials only after their positive relative
 constant is stated at the base point. Different exponents without that statement are undetermined; stated axis ranges
