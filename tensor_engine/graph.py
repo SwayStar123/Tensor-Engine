@@ -22,7 +22,7 @@ from fractions import Fraction
 from .assumptions import Stated
 from .activations import of_scale
 from .exponents import ONE, Mono, Number
-from .norm_ball import NormBall
+from .norm_ball import NormBall, is_column_lookup
 
 
 @dataclass(frozen=True)
@@ -281,10 +281,8 @@ class Graph:
         """The column lookup ``y`` renormalises the columns it reads into ``ball`` before reading them, in place on
         the parameter (`Primitive.constrain`); the parameter's other uses read the clipped table. A column is a row of
         torch's ``(vocab, dim)`` embedding table."""
-        from .param_geometry import is_lookup_input
         op = y.producer
-        if (op is None or op.kind != "linear" or op.param.group_dims or len(op.param.in_dims) != 1
-                or op.attrs["transpose"] or not is_lookup_input(op.inputs[0])):
+        if op is None or not is_column_lookup(op):
             raise ValueError(f"{y.name}: a norm ball constrains the columns of an untransposed lookup (one-hot or "
                              "position-index input) of a matrix with one fan-in dim")
         if op.param.ball not in (None, ball):

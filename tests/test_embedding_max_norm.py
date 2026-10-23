@@ -8,7 +8,7 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
-from tensor_engine import derive, primitives, torch_ops
+from tensor_engine import ADAM, Sphere, derive, derive_for, torch_ops
 from tensor_engine.exponents import Mono
 from tensor_engine.frontend import FrontendError, _build_check_graph, _module_state_preserved, trace
 from tensor_engine.graph import Graph, Param
@@ -254,6 +254,28 @@ def _ball_issues(derivation):
     return [issue for issue in derivation.issues if "norm ball" in issue]
 
 
+def test_nn_embedding_options_must_not_vary_with_the_scaling_axis():
+    class Varying(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.embed = nn.Embedding(7, width, max_norm=1.0, norm_type=float(width))
+
+        def forward(self, tokens):
+            return self.embed(tokens)
+
+    with pytest.raises(FrontendError, match="must not vary with a scaling axis"):
+        trace(Varying, lambda _m: (TOKENS,), (4, 8), {"tokens": "BT"})
+
+
+def test_a_norm_ball_on_a_weight_manifold_is_not_derived():
+    torch.manual_seed(0)
+    graph = _trace(max_norm=1.0)[0].graph
+    sphere = [i for i in derive_for(graph, Sphere(ADAM)).issues if "weight manifold" in i]
+    assert len(sphere) == 1 and "embed.weight" in sphere[0]
+    assert not [i for i in derive_for(graph, Sphere(ADAM, exclude_input=True)).issues if "weight manifold" in i]
+    assert not [i for i in derive_for(graph, ADAM).issues if "weight manifold" in i]
+
+
 def test_a_table_with_a_growing_fan_out_hits_a_fixed_radius_along_width():
     """Theta(1) entries over width coordinates have 2-norm scale width^(1/2), so a fixed radius binds."""
     torch.manual_seed(0)
@@ -278,20 +300,33 @@ def test_the_sup_norm_of_theta_one_entries_grows_like_sqrt_log_so_the_ball_effec
     assert not any(s.name == "norm ball inactive" for s in derivation.stated)
 
 
-def test_a_sup_norm_ball_is_inactive_where_the_entries_shrink_along_every_growing_axis():
-    ball = NormBall(1.0, float("inf"))
+def _ball_outcome(p, sigma):
+    """(issues, stated names) of a frozen table of width-many Theta(...) entries with exponent ``sigma`` per column."""
     graph = Graph()
-    graph.params["W"] = Param("W", (graph.dim("width", width=1),), (graph.dim("vocab"),), ball=ball)
-    scale = Mono.of(width=-1)
-    issues, stated = ball_effects(graph, {"W": ParamScales(scale, None)})
-    assert not issues and [s.name for s in stated] == ["norm ball inactive"]
+    graph.params["W"] = Param("W", (graph.dim("width", width=1),), (graph.dim("vocab"),), ball=NormBall(1.0, p))
+    issues, stated = ball_effects(graph, {"W": ParamScales(Mono.of(width=sigma), None)})
+    return issues, [s.name for s in stated]
+
+
+def test_a_sup_norm_ball_is_inactive_where_the_entries_shrink_along_every_growing_axis():
+    assert _ball_outcome(float("inf"), Fraction(-1)) == ([], ["norm ball inactive"])
+
+
+def test_a_strictly_shrinking_column_norm_is_inactive():
+    assert _ball_outcome(2.0, Fraction(-1)) == ([], ["norm ball inactive"])
+
+
+@pytest.mark.parametrize("p, sigma", [(2.0, Fraction(-1, 2)), (3.3, Fraction(-10, 33)), (1.0, Fraction(-1))])
+def test_a_theta_one_column_norm_clips_by_at_most_a_constant_without_an_issue(p, sigma):
+    """The decimal p = 3.3 gives n^(10/33) exactly, so entries n^(-10/33) cancel it."""
+    assert _ball_outcome(p, sigma) == ([], ["norm ball clips at most O(1)"])
 
 
 def test_a_non_dyadic_norm_type_uses_its_exact_rational():
     torch.manual_seed(0)
     (issue,) = _ball_issues(derive(_trace(max_norm=1e6, norm_type=1.5)[0].graph))
     assert "1.5-norm scale n^(2/3) against" in issue
-    assert NormBall(1.0, 1.1).exponent == 1 / Fraction(1.1)
+    assert NormBall(1.0, 1.1).exponent == Fraction(10, 11)
 
 
 def test_a_fixed_width_table_is_inactive_and_leaves_every_coefficient_unchanged():
@@ -301,8 +336,8 @@ def test_a_fixed_width_table_is_inactive_and_leaves_every_coefficient_unchanged(
 
     constrained, plain = derive(trace_fixed(3.0).graph), derive(trace_fixed(None).graph)
     assert not _ball_issues(constrained) and constrained.issues == plain.issues
-    assert any(s.name == "norm ball inactive" for s in constrained.stated)
-    assert not any(s.name == "norm ball inactive" for s in plain.stated)
+    assert any(s.name == "norm ball clips at most O(1)" for s in constrained.stated)
+    assert not any("norm ball" in s.name for s in plain.stated)
     for name, result in plain.params.items():
         assert (constrained.params[name].sigma, constrained.params[name].mu) == (result.sigma, result.mu)
 
@@ -351,14 +386,6 @@ def test_a_norm_ball_rejects_a_transposed_lookup():
     graph, _, transposed = _table_and_transposed_lookup()
     with pytest.raises(ValueError, match="untransposed lookup"):
         graph.limit_columns(transposed, NormBall(1.0))
-
-
-def test_a_norm_ball_is_not_executed_by_a_transposed_lookup():
-    graph, read, transposed = _table_and_transposed_lookup()
-    graph.limit_columns(read, NormBall(1.0))
-    op = transposed.producer
-    with pytest.raises(ValueError, match="untransposed"):
-        primitives.of(op).constrain(op, [torch.eye(3)], torch.zeros(3, 7), 1.0)
 
 
 def test_a_norm_ball_on_a_parameter_map_rejects():

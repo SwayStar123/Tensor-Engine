@@ -79,7 +79,8 @@ from . import torch_ops as ops
 from .activations import traced_functions, traced_methods, traced_modules, traced_shifted
 from .assumptions import Stated
 from .exponents import ONE, Mono
-from .graph import Dim, Graph, NormBall, Op, Tensor
+from .graph import Dim, Graph, Op, Tensor
+from .norm_ball import NormBall
 from .parameterize import Rule
 from .primitives import PRIMITIVES, of
 from .torch_bridge import param_groups
@@ -1009,9 +1010,10 @@ def _compare_check_constrained_parameters(traced: Traced, parameters, engine,
                                           members: Mapping[str, tuple[str, ...]] | None) -> None:
     """After the forward pass, a parameter with a norm ball holds exactly the module's renormalised values (so rows the
     module did not look up are untouched in both)."""
+    balled = {name for name, param in traced.graph.params.items() if param.ball is not None}
     for name, parameter in parameters.items():
         engine_name = traced.engine_name(name)
-        if engine_name not in traced.graph.params or traced.graph.params[engine_name].ball is None:
+        if engine_name not in balled:
             continue
         stored = engine.params[engine.key(engine_name, _stack_layer(traced, name, members))].detach()
         stored = stored.t() if {name, engine_name} & traced.transposed else stored.reshape_as(parameter)
@@ -2493,6 +2495,9 @@ class _Builder:
                 raise FrontendError(f"{n1.name}: F.embedding options must not vary with a scaling axis")
             if sparse[0] and scale_by_freq[0]:
                 raise FrontendError(f"{n1.name}: F.embedding scale_grad_by_freq is not supported with sparse gradients")
+            if weight.parameter_map is not None and max_norm[0] is not None:
+                raise FrontendError(f"{n1.name}: F.embedding max_norm renormalises the stored weight in place; "
+                                    "a parameter map makes it a temporary")
             vocab = self.dim(*(self.params[i][weight.param].shape[0] for i in range(len(self.params))))
             encoded = self.g.input(n1.name + "_ids", vocab, encoding=ids.encoding)
             self.traced.integer_inputs[encoded.name] = n1.args[0].name
@@ -2507,9 +2512,6 @@ class _Builder:
                 embedding["scale_grad_by_freq"] = True
             if embedding:
                 y.producer.attrs["embedding"] = embedding
-            if weight.parameter_map is not None and max_norm[0] is not None:
-                raise FrontendError(f"{n1.name}: F.embedding max_norm renormalises the stored weight in place; "
-                                    "a parameter map makes it a temporary")
             self.limit_lookup_rows(y, max_norm[0], norm_type[0])
             axes = self.rebase_position_lineage(ids.axes, encoded, n1.args[0])
             return Value(y, axes + [Axis("feat", out)])
