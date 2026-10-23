@@ -11,9 +11,11 @@ already carries the sqrt(fan_out / fan_in) Muon's lr holds, so the lr's exponent
 duration, stated alignment). This matches Modula's GPT (per-atom targets width- and depth-independent, branch 1/(2L));
 Modula's plain MLP gives each layer 1/L (masses split a fixed budget), a Modula choice the engine does not share
 (`tests/references.py`). CPU conformance under DUAL holds on the transformer and the depth_read, shortconv, pool, sink
-and grouped cases, except grouped W_o along the heads axis: its fixed fan-out (32) caps the step's rank while its fan-in
-grows, and its output change decays (-0.26; Muon -0.15) on the conditional capture premises (own-frame, dictionary
-gaps), unchanged at 32 positions per step instead of 128. Whether it settles at larger widths is open.
+and grouped cases, except grouped W_o along the heads axis: its output change decays (-0.26; Muon -0.15, inside the
+tolerance), unchanged at 32 positions per step instead of 128. Muon everywhere but the embedding's unit-RMS-column
+step reproduces it (-0.23; q_act -0.11 vs -0.05), so DUAL's extra decay enters through the change propagated from the
+lookup into the per-head group (a broadcast group's propagation of a change built from all its members is the
+suspect). Root cause open.
 
 ## 2026-10-22 — Post-filter transfer residuals remain descriptive
 

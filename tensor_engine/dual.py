@@ -1,18 +1,8 @@
-"""Steepest descent in each parameter's derived norm: Modula's dualisation, read off the graph.
-
-`Dual` is one optimizer transform whose step is the unit-norm direction of steepest descent in the parameter's norm
-(`param_geometry.ParamNorm`, derived from how its uses apply it: `Primitive.param_roles`), after Nesterov momentum:
-
-* "spectral" (an RMS→RMS operator): sqrt(fan_out / fan_in) U V^T, Muon's orthogonalisation (`newton_schulz`) scaled;
-* "columns" (an added vector, a lookup's columns): every column scaled to unit RMS;
-* "rows" (a vector summed against an RMS input): every row scaled to norm 1 / sqrt(its length);
-* "sign" (an entrywise multiplier): the sign.
-
-Each is the scaled polar factor of its block (claim `dual_step`), so the exponents are one formula: entries
-`spectral_entry_scale` with singular values `dual_step`'s. The step moves its block's output by O(1) per unit lr
-whatever the widths, so what is left for the learning rate is the engine's derived coefficient (depth, batch, duration,
-the stated alignment), in place of Modula's masses and sensitivities. Imported by `calculus` (which the transform
-registers with); torch-free (torch is imported by `execute`).
+"""Steepest descent in each parameter's derived norm (`param_geometry.ParamNorm`): Modula's dualisation, read off the
+graph. Each kind's unit-norm step is its block's scaled polar factor (claim `dual_step`): sqrt(fan_out / fan_in) U V^T
+("spectral", Muon's Newton-Schulz scaled), unit-RMS columns ("columns"), rows of norm 1 / sqrt(length) ("rows"), the
+sign ("sign"). The step moves its block's output by O(1) per unit lr, so the lr keeps only the engine's derived
+coefficients (depth, batch, duration), in place of Modula's masses and sensitivities. Registered with `calculus`.
 """
 from __future__ import annotations
 
@@ -21,7 +11,7 @@ from dataclasses import dataclass
 
 from .assumptions import Structure
 from .calculus import (FLAT_SPECTRUM, ORTHOGONAL_INPUT_CAPTURE, ORTHOGONAL_SATURATED_BRANCH, Chain, MemoryClass,
-                       Transform, _frobenius, _spectral_entry)
+                       Orthogonal, Transform, _frobenius, _spectral_entry)
 from .claims import DUAL_STEP, ORTHOGONAL_DAMPING
 from .errors import DerivationError
 from .exponents import ONE, Mono
@@ -32,22 +22,17 @@ KINDS = ("auto", "spectral", "columns", "rows", "sign")
 
 @dataclass(frozen=True)
 class Dual(Transform):
-    """Steepest descent in the parameter's `ParamNorm` (module docstring). ``kind`` "auto" (the default) is read off
-    each parameter by `resolved`, with its block's fans (``fan_in`` / ``fan_out``), the stored rows of the executed
-    view (``rows``, `Transform.stored_rows`) and whether the view holds the block flipped (``flipped``,
-    `ParamNorm.flipped`; `transposed` toggles it for a matrix stored transposed); a bare "auto" (no parameter) reads its
-    (rows, cols) matrix as one RMS→RMS block. ``rank``: R of a spectral block's gradient, as for `Orthogonal`
-    ("auto": the parameter's hard uses, `ParamGeometry.uses`). ``momentum``: Nesterov's, as Muon's. A parameter whose
-    norm has no closed-form dual (`ParamNorm.kind` None) is refused."""
+    """``kind`` "auto" is a descriptor: `resolved` gives each parameter its norm's kind, block fans, stored ``rows`` and
+    ``flipped`` layout (an explicit kind must match the derived one), and only a resolved step executes. ``rank``,
+    ``momentum``: as `Orthogonal`'s (Muon's defaults)."""
     kind: str = "auto"
     fan_in: Mono | None = None
     fan_out: Mono | None = None
     rows: int | None = None
     flipped: bool = False
-    rank: str | Mono = "auto"
+    rank: str | Mono = "full"
     momentum: float = 0.95
     memory_class = MemoryClass.FIXED
-    executable = True
     null_from_start = True      # stateless given the momentum filter
     normalises_after_filter = True
     output_homogeneity = (0, 0)
@@ -55,27 +40,28 @@ class Dual(Transform):
     def __post_init__(self):
         if self.kind not in KINDS:
             raise ValueError(f"Dual kind {self.kind!r}: one of {KINDS}")
-        if isinstance(self.rank, Mono):
-            if not ONE.le(self.rank):
-                raise ValueError(f"Dual rank {self.rank}: a rank cannot shrink along an axis (exponents >= 0)")
-        elif self.rank not in ("full", "one", "auto"):
-            raise ValueError(f"Dual rank {self.rank!r}: 'full', 'one', 'auto' or a Mono")
+        Orthogonal(rank=self.rank)      # validates the rank
 
     @property
     def name(self):
         return "dual"
 
-    @classmethod
-    def variants(cls):
-        return (cls(),)
+    @property
+    def executable(self):
+        return self.kind != "auto"
 
     @property
     def _matrix(self) -> bool:
+        """A spectral block (an unresolved descriptor reads its exponents as one)."""
         return self.kind in ("auto", "spectral")
 
     @property
     def spectral(self):
         return self._matrix
+
+    @property
+    def _orthogonal(self) -> Orthogonal:
+        return Orthogonal(rank=self.rank, momentum=self.momentum)
 
     @property
     def damping_homogeneity(self):
@@ -86,10 +72,7 @@ class Dual(Transform):
 
     @property
     def cap(self) -> Mono | None:
-        """A spectral block's R as an exponent (as `Orthogonal.cap`); a vector block has rank one."""
-        if not self._matrix:
-            return ONE
-        return None if self.rank in ("full", "auto") else ONE if self.rank == "one" else self.rank
+        return self._orthogonal.cap if self._matrix else ONE     # a vector block has rank one
 
     @property
     def structure(self):
@@ -105,25 +88,26 @@ class Dual(Transform):
         return common if self.rank == "one" else (FLAT_SPECTRUM, *common)
 
     def resolved(self, geometry: ParamGeometry) -> Transform:
-        if self.kind != "auto":
-            return self
         norm = geometry.norm
         if norm is None or norm.kind is None:
             raise DerivationError(f"dual: no steepest-descent step for this parameter: "
                                   f"{'no derived norm' if norm is None else norm.reason}")
-        uses = ONE.max(geometry.uses)          # a rank is at least 1
-        rank = self.rank if self.rank != "auto" else "one" if uses == ONE else uses
+        if self.kind not in ("auto", norm.kind):
+            raise DerivationError(f"dual {self.kind}: the parameter's norm is {norm.reason}")
+        rank = self._orthogonal.resolved(geometry).rank
         return dataclasses.replace(self, kind=norm.kind, fan_in=norm.fan_in, fan_out=norm.fan_out, rows=norm.rows,
                                    flipped=norm.flipped, rank=rank)
 
-    def stored_rows(self, param) -> int:
-        return len(param.out_dims) if self.rows is None else self.rows
+    def stored_rows(self, param, transposed: bool = False) -> int:
+        if self.rows is None:
+            return super().stored_rows(param, transposed)
+        return len(param.shape) - self.rows if transposed else self.rows     # stored (in, out): the other run
 
     def transposed(self) -> Transform:
         return dataclasses.replace(self, flipped=not self.flipped)
 
     def _block(self, fi: Mono, fo: Mono) -> tuple[Mono, Mono]:
-        """One block's fans: the norm's, or (bare) the fans the rule is given."""
+        """One block's fans: the norm's, or (unresolved) the fans the rule is given."""
         return (fi, fo) if self.fan_in is None else (self.fan_in, self.fan_out)
 
     def entry(self, g, fi, fo):
@@ -142,6 +126,7 @@ class Dual(Transform):
         return self
 
     def execute(self, g, state, t, betas, eps):
+        self._executed()
         import torch
 
         from .newton_schulz import orthogonalise
@@ -152,25 +137,30 @@ class Dual(Transform):
         rows, cols = u.shape
         if self.kind == "sign":
             return torch.sign(u)
-        if self._matrix:
+        if self.kind == "spectral":
             return orthogonalise(u, eps=eps) * ((cols / rows) if self.flipped else (rows / cols)) ** 0.5
-        # each vector runs along the view's axis 0 (a column) unless flipped for columns, or not flipped for rows; its
-        # unit-norm step is sqrt(length) u / |u| (a column of the block's out side) or u / (sqrt(length) |u|) (a row)
+        # one vector per column (axis 0) or row; sqrt(length) u / |u| for the block's out side, u / (sqrt(length) |u|)
+        # for its in side
         out_side = self.kind == "columns"
         axis = 0 if out_side != self.flipped else 1
         length = u.shape[axis]
         scale = length ** 0.5 if out_side else length ** -0.5
         return u * (scale / (u.norm(dim=axis, keepdim=True) + eps))
 
+    def action_ratio(self, law):
+        return self._orthogonal.action_ratio(law) if self.kind == "spectral" else 1.0
+
     def momentum_filter(self, betas):
-        mu = self.momentum
-        return 1 + mu, mu, mu            # Nesterov on the gradient sequence
+        return self._orthogonal.momentum_filter(betas)
 
     def correlation_map(self, rows, cols):
-        if not self._matrix:
-            raise NotImplementedError(f"transform {self}: the pure-noise correlation map of a {self.kind} block")
-        from .newton_schulz import correlation_map
-        return correlation_map(rows, cols)
+        if self.kind != "spectral":
+            raise NotImplementedError(f"transform {self}: no pure-noise correlation map of a {self.kind} block")
+        return self._orthogonal.correlation_map(rows, cols)
+
+    def null_map_sampler(self):
+        # the walk takes unit steps, so the block's scale sqrt(fan_out / fan_in) is invisible: Muon's sampler
+        return self._orthogonal.null_map_sampler() if self.kind == "spectral" else None
 
 
 DUAL = Chain(Dual(), "dual")

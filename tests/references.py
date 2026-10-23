@@ -105,8 +105,8 @@ KIMI_K2_MLA_QK_CLIP = {
 # times the polar factor; Embed: unit-RMS token vectors), target = lr * mass_k / M / (the downstream sensitivities). Its
 # targets, measured by running that recursion on `compound.GPT` (widths 64, 256; blocks 2, 8: embed and head 1/7, block
 # atoms 5/21 and 5/7) and `compound.MLP` (1/L per atom), are the per-atom step sizes the engine's DUAL lr gives (its
-# step has unit norm, `dual.Dual`). Exponents in width n and depth: the GPT's block count, the MLP's layer count. The
-# masses and sensitivities are tuned O(1) constants, the engine's base constants.
+# step has unit norm, `dual.Dual`). Exponents in width n and depth: the GPT's block count, the MLP's layer count (its
+# input layer is a dense Linear). At a fixed architecture the masses are O(1) constants, the engine's base constants.
 MODULA_GPT = {("embed", "dual_step"): ONE, ("hidden", "dual_step"): ONE, ("output", "dual_step"): ONE,
               ("branch", "multiplier"): Mono.of(depth=-1)}       # (1 - 1/2L) x + (1/2L) block
 MODULA_MLP = {(role, "dual_step"): Mono.of(depth=-1) for role in ("input", "hidden", "output")}
@@ -118,10 +118,10 @@ KNOWN_DISAGREEMENTS = {
         "stream, which should move by O(1)); muS also uses a constant. Settle empirically."
     ),
     **{("MODULA_MLP", role, "dual_step"): (
-        "a Modula choice: masses split a fixed feature-learning budget over the atoms (mass_k / M), so in a plain MLP "
-        "each layer moves the output by 1/L and their sum by O(1); the engine asks every layer for its own maximal "
-        "update, and a plain MLP's layer count is not a residual stack (no depth axis, no 1/L). The GPT's residual "
-        "branches agree: Modula's 1/(2L) and the engine's L^-1.") for role in ("input", "hidden", "output")},
+        "a differing assumption: Modula keeps the network's total output change O(1) by splitting a fixed mass over the "
+        "atoms (each layer of a plain MLP moves the output by 1/L); the engine has no depth axis for a non-residual "
+        "stack and asks each layer for its own maximal update. On residual stacks they agree: Modula's 1/(2L) branch "
+        "and the engine's L^-1 multiplier (MODULA_GPT).") for role in ("input", "hidden", "output")},
 }
 
 _COMPLETEP_OUTPUT_GAUGE = (

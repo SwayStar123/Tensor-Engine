@@ -3,12 +3,14 @@ import pytest
 import torch
 
 from tensor_engine import MUON, Mono, derive_for, parameterize
+from tensor_engine.calculus import executed_transforms
 from tensor_engine.dual import DUAL, Dual
 from tensor_engine.errors import DerivationError
 from tensor_engine.model_zoo import models as M
 from tensor_engine.newton_schulz import orthogonalise
 from tensor_engine.param_geometry import param_geometry
 from tensor_engine.primitives import conformance_cases
+from tensor_engine.torch_bridge import param_groups as bridge_param_groups
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_optim import EngineOptimizer
 from tests import references as ref
@@ -82,19 +84,41 @@ def test_derived_lrs_carry_no_width_or_depth_exponent():
 
 def test_modula_reference():
     """Modula's per-atom step sizes (`tests/references.py`): its GPT's embed, block and head steps and residual branch
-    agree with DUAL's derived lrs and multiplier in width and depth; its plain MLP's 1/L per layer is a recorded Modula
-    choice (`KNOWN_DISAGREEMENTS`), while the engine gives every layer of mlp(depth) a depth-independent lr."""
+    agree with DUAL's derived lrs and multiplier in width and depth; its plain MLP's 1/L per layer is a recorded
+    differing assumption (`KNOWN_DISAGREEMENTS`: the engine has no depth axis for a non-residual stack)."""
     d = derive_for(M.deep_transformer(), DUAL)
     rules = parameterize(d, DUAL)
     roles = {"embed": "embed", "unembed": "output", **{f"W_{s}": "hidden" for s in ("q", "k", "v", "o", "up", "down")}}
     assert {name: rules[name].lr for name in roles} == {name: ref.MODULA_GPT[(role, "dual_step")]
                                                         for name, role in roles.items()}
     assert d.factors["res_attn"] == d.factors["res_mlp"] == ref.MODULA_GPT[("branch", "multiplier")]
-    for depth in (2, 6):
-        graph = M.mlp(depth=depth)
-        assert all(rule.lr == ONE for rule in parameterize(derive_for(graph, DUAL), DUAL).values())
     for role in ("input", "hidden", "output"):
         assert ref.MODULA_MLP[(role, "dual_step")] != ONE and ("MODULA_MLP", role, "dual_step") in ref.KNOWN_DISAGREEMENTS
+
+
+def test_only_a_resolved_step_executes():
+    """The descriptor's kind "auto" knows no norm, so it does not execute (a group built by name would otherwise guess);
+    an explicit kind is checked against the parameter's derived one, whose fans and layout it takes."""
+    assert not Dual().executable and "dual" not in [t.name for t in executed_transforms()]
+    with pytest.raises(NotImplementedError):
+        Dual().execute(torch.ones(2, 2), {}, 1, (0.9, 0.99), 1e-8)
+    geometry = param_geometry(M.mlp())
+    with pytest.raises(DerivationError, match="dual columns"):
+        Dual(kind="columns").resolved(geometry["W_h1"])
+    assert Dual(kind="columns").resolved(geometry["W_in"]) == Dual().resolved(geometry["W_in"])
+
+
+@pytest.mark.parametrize("kind", ["spectral", "columns", "rows", "sign"])
+def test_each_kind_is_degree_zero_with_its_declared_damping(kind):
+    """Scaling the gradient (and eps by its declared damping degree) leaves the step unchanged; the step is a
+    normalised one (`normalises_after_filter`)."""
+    torch.manual_seed(2)
+    g = torch.randn(5, 7, dtype=torch.double)
+    transform = Dual(kind=kind)
+    damping = 0 if transform.damping_homogeneity is None else sum(transform.damping_homogeneity)
+    assert transform.output_homogeneity == (0, 0) and transform.normalises_after_filter
+    torch.testing.assert_close(transform.execute(7.0 * g, {}, 1, (0.9, 0.99), 1e-6 * 7.0 ** damping),
+                               transform.execute(g, {}, 1, (0.9, 0.99), 1e-6))
 
 
 def _step(kind, g, flipped=False, eps=0.0):
@@ -153,13 +177,44 @@ def test_the_shipped_path_lays_every_kind_out_and_steps_it():
             torch.testing.assert_close(step.reshape(rows, -1), expected)
 
 
-# (case, axis, check prefix) -> why the deviation is known, not a wrong rule
+def _unit_step(groups):
+    """Each group's single parameter: its update per unit lr after one momentum-free step on a random gradient."""
+    torch.manual_seed(3)
+    before = []
+    for group in groups:
+        (p,) = group["params"]
+        p.grad = torch.randn_like(p)
+        before.append(p.detach().clone())
+    EngineOptimizer(groups, momentum=0.0).step()
+    return [(b - group["params"][0].detach()) / group["lr"] for b, group in zip(before, groups)]
+
+
+def test_the_shipped_path_steps_rows_and_a_transposed_lookup():
+    """A shortconv's taps (rows: per channel, norm 1 / sqrt(taps)) and an embedding stored (vocab, d) as nn.Embedding
+    does (a flipped lookup: every token's row unit RMS)."""
+    graph = conformance_cases()["shortconv"].graph()
+    d = derive_for(graph, DUAL)
+    model = GraphModel(graph, d, parameterize(d, DUAL), Shape({"d": 8, "in": 4, "out": 3, "kernel": 4},
+                                                              {"width": 1.0}, {})).double()
+    groups = [g for g in param_groups(model, 1e-3, 1e-12, optimizer=DUAL) if g["name"].startswith("conv")]
+    (taps,) = _unit_step(groups)
+    torch.testing.assert_close(taps.norm(dim=1) * taps.shape[1] ** 0.5, torch.ones(taps.shape[0], dtype=torch.double))
+    graph = M.deep_transformer()
+    rules = parameterize(derive_for(graph, DUAL), DUAL)
+    table = torch.nn.Parameter(torch.randn(64, 16, dtype=torch.double))
+    groups = bridge_param_groups({"embed": table}, rules, {"width": 1.0, "depth": 1.0}, 1e-3, 1e-12, optimizer=DUAL,
+                                 graph=graph, transposed={"embed"})
+    (rows,) = _unit_step(groups)
+    torch.testing.assert_close(rows.square().mean(dim=1), torch.ones(64, dtype=torch.double))
+
+
+# (case, axis, check prefix) -> why the deviation is known; its cause is open (docs/todo.md)
 DUAL_EXPECTED = {
     ("grouped", "groups", "delta   W_o "): (
-        "W_o's fan-out is fixed (32) while its fan-in grows with the heads: its rank-32 step acts on a fresh input only "
-        "through the conditional capture premises (`Derivation.capture`: own-frame and dictionary frame gaps), which "
-        "the sweep's 64-256 fan-ins do not meet; Muon's W_o decays the same way (-0.15, inside the case's tolerance), "
-        "DUAL's -0.26 just outside (docs/findings.md)"),
+        "W_o's output change decays with the number of heads under Muon too (-0.15, inside the case's tolerance); DUAL's "
+        "extra decay (-0.26) comes from the embedding's unit-RMS-column step: Muon everywhere but that step reads "
+        "-0.23 (q_act -0.11 vs -0.05), so it enters through the change propagated into the per-head group "
+        "(docs/findings.md, 2026-10-23)"),
 }
 
 

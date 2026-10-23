@@ -134,27 +134,30 @@ DUAL_STEP = Claim(
     name="dual_step",
     used_by=("dual.Dual.entry (steepest descent in each parameter's derived norm, `param_geometry.ParamNorm`: the "
              "singular values of its unit-norm step, which `spectral_entry_scale` turns into the entry scale)"),
-    statement=("A block W from R^n with the RMS norm to R^m with the RMS norm has operator norm "
-               "sqrt(n / m) ||W||_*. For orthonormal-column U (m x r), V (n x r), the step D = sqrt(m / n) U V^T "
-               "(the polar factor of G = U diag(s) V^T, scaled) (a) moves every input of V's column span by its own RMS: "
-               "RMS(D x) = RMS(x) for x = V y (exact), so its operator norm is 1, attained on the gradient's row "
-               "space; (b) pairs with G as <G, D>_F = sqrt(m / n) sum_k s_k, the dual (nuclear) norm, >= 0 for "
-               "s >= 0 (exact): the steepest-descent direction at unit norm. Exponent reading: its singular values "
-               "are sqrt(m / n), with m = N^fan_out and n = N^fan_in sing = (fan_out - fan_in) / 2. The other "
-               "blocks of a `ParamNorm` are the same formula on their own fans: a unit-RMS column (an added vector, a "
-               "one-hot input's selected column: n = 1, r = 1, D = sqrt(m) g / ||g||_2), a row against an RMS input "
-               "(m = 1: D = g / (sqrt(n) ||g||_2)) and an entrywise multiplier (m = n = r = 1: D = sign g). About the "
-               "mathematical step; the executed `dual.Dual` reaches the polar factor of a matrix block by Newton-Schulz "
-               "(`spectral_entry_scale`'s band) and normalises vector blocks exactly."),
+    statement=("A block from R^n (RMS norm) to R^m (RMS norm) has operator norm sqrt(n / m) ||W||_op. Let G = U diag(s) "
+               "V^T (U, V orthonormal columns, s >= 0) and D = sqrt(m / n) U V^T. Exact: (a) RMS(D x) <= RMS(x) for every "
+               "x, with equality on V's column span, so D has unit RMS→RMS norm; (b) <G, D>_F = sqrt(m / n) sum_k s_k; "
+               "(c) every D' with RMS(D' x) <= RMS(x) for all x has <G, D'>_F <= sqrt(m / n) sum_k s_k: D is the "
+               "steepest-descent direction at unit norm. Exponent reading: its singular values are sqrt(m / n), with "
+               "m = N^fan_out, n = N^fan_in sing = (fan_out - fan_in) / 2. The vector blocks of a `ParamNorm` are this "
+               "formula at r = 1: a unit-RMS column (n = 1), a row against an RMS input (m = 1), a sign (m = n = 1). "
+               "About the mathematical step; the executed `dual.Dual` reaches a matrix block's polar factor by "
+               "Newton-Schulz (`spectral_entry_scale`'s band) and normalises vector blocks exactly."),
     terms=((("fan_out", F(1, 2)), ("fan_in", F(-1, 2))),),
     lean_identity="""
-∀ (m n r : ℕ) (U : Matrix (Fin m) (Fin r) ℝ) (V : Matrix (Fin n) (Fin r) ℝ) (s y : Fin r → ℝ),
+∀ (m n r : ℕ) (U : Matrix (Fin m) (Fin r) ℝ) (V : Matrix (Fin n) (Fin r) ℝ) (s : Fin r → ℝ),
   0 < m → 0 < n → Matrix.transpose U * U = 1 → Matrix.transpose V * V = 1 →
-  (∑ i, ((Real.sqrt ((m : ℝ) / n) • (U * Matrix.transpose V)).mulVec (V.mulVec y) i) ^ 2) / m
-      = (∑ j, (V.mulVec y j) ^ 2) / n ∧
+  (∀ x : Fin n → ℝ,
+    (∑ i, ((Real.sqrt ((m : ℝ) / n) • (U * Matrix.transpose V)).mulVec x i) ^ 2) / m ≤ (∑ j, x j ^ 2) / n) ∧
+  (∀ y : Fin r → ℝ,
+    (∑ i, ((Real.sqrt ((m : ℝ) / n) • (U * Matrix.transpose V)).mulVec (V.mulVec y) i) ^ 2) / m
+      = (∑ j, (V.mulVec y j) ^ 2) / n) ∧
   ∑ i, ∑ j, (U * Matrix.diagonal s * Matrix.transpose V) i j
       * (Real.sqrt ((m : ℝ) / n) • (U * Matrix.transpose V)) i j
-    = Real.sqrt ((m : ℝ) / n) * ∑ k, s k
+    = Real.sqrt ((m : ℝ) / n) * ∑ k, s k ∧
+  ∀ D : Matrix (Fin m) (Fin n) ℝ, (∀ k, 0 ≤ s k) →
+    (∀ x : Fin n → ℝ, (∑ i, (D.mulVec x i) ^ 2) / m ≤ (∑ j, x j ^ 2) / n) →
+    ∑ i, ∑ j, (U * Matrix.diagonal s * Matrix.transpose V) i j * D i j ≤ Real.sqrt ((m : ℝ) / n) * ∑ k, s k
 """,
     lean_scaling="""
 ∀ (N fo fi : ℝ), 0 < N →

@@ -788,7 +788,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       - *Automatic duality-based optimizer: open parts* (`dual.DUAL` landed, done.md). A tied parameter's norm is the
         max of its uses' (lookup and RMS→RMS operator), whose dual has no closed form: DUAL refuses it. Vector kinds
         (columns, rows) have no stated pure-noise correlation map, so DUAL cannot run lr-free on a sphere yet. Width
-        transfer of one base lr under DUAL is validated only by CPU conformance; a GPU lr sweep is not packaged.
+        transfer of one base lr under DUAL is validated only by CPU conformance; a GPU lr sweep is not packaged. A
+        packed bias with sliced uses is refused (each slice is its own block). Grouped W_o's output change decays along
+        heads, more under DUAL than Muon, through the embedding's step propagated into the group: root cause open
+        (findings 2026-10-23).
       - *Lipschitz certificates.* Per-primitive sensitivity bounds composed over the graph give input- and
         weight-Lipschitz constants under the derived norms. They are exact under projected weights, and a stated
         function of the weight norms otherwise. The composition is Lean-checked.

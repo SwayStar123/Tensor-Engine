@@ -186,16 +186,43 @@ lemma sum_sq_mulVec_semi {m r : ℕ} (A : Matrix (Fin m) (Fin r) ℝ) (hA : Aᵀ
   rw [h, h2, Matrix.dotProduct_mulVec, ← Matrix.mulVec_transpose, Matrix.mulVec_mulVec, hA,
     Matrix.one_mulVec]
 
+/-- Bessel: `‖Vᵀ x‖² ≤ ‖x‖²` for `V` with orthonormal columns. -/
+lemma sum_sq_transpose_mulVec_le {n r : ℕ} (V : Matrix (Fin n) (Fin r) ℝ) (hV : Vᵀ * V = 1)
+    (x : Fin n → ℝ) : ∑ k, (Vᵀ.mulVec x k) ^ 2 ≤ ∑ j, x j ^ 2 := by
+  set z := Vᵀ.mulVec x with hz
+  have h1 : ∑ j, x j * (V.mulVec z j) = ∑ k, z k ^ 2 := by
+    have : x ⬝ᵥ V.mulVec z = z ⬝ᵥ z := by
+      rw [Matrix.dotProduct_mulVec, ← Matrix.mulVec_transpose]
+    simpa [dotProduct, sq] using this
+  have h2 := sum_sq_mulVec_semi V hV z
+  have h3 : 0 ≤ ∑ j, (x j - V.mulVec z j) ^ 2 := Finset.sum_nonneg fun j _ => sq_nonneg _
+  have h4 : ∑ j, (x j - V.mulVec z j) ^ 2
+      = ∑ j, x j ^ 2 - 2 * ∑ j, x j * (V.mulVec z j) + ∑ j, (V.mulVec z j) ^ 2 := by
+    rw [Finset.mul_sum, ← Finset.sum_sub_distrib, ← Finset.sum_add_distrib]
+    exact Finset.sum_congr rfl fun j _ => by ring
+  linarith
+
 theorem dual_step_identity_holds : dual_step_identity := by
-  intro m n r U V s y hm hn hU hV
+  intro m n r U V s hm hn hU hV
   have hc : Real.sqrt ((m : ℝ) / n) ^ 2 = (m : ℝ) / n := Real.sq_sqrt (by positivity)
+  have hcpos : 0 < Real.sqrt ((m : ℝ) / n) := Real.sqrt_pos.2 (by positivity)
   have hm' : (m : ℝ) ≠ 0 := by exact_mod_cast hm.ne'
   have hn' : (n : ℝ) ≠ 0 := by exact_mod_cast hn.ne'
-  constructor
-  · have hv : (U * Vᵀ).mulVec (V.mulVec y) = U.mulVec y := by
-      have h : Vᵀ.mulVec (V.mulVec y) = y := by rw [Matrix.mulVec_mulVec, hV, Matrix.one_mulVec]
-      rw [← Matrix.mulVec_mulVec, h]
-    simp only [Matrix.smul_mulVec, hv, Pi.smul_apply, smul_eq_mul, mul_pow]
+  have hmpos : (0 : ℝ) < m := by exact_mod_cast hm
+  have hnpos : (0 : ℝ) < n := by exact_mod_cast hn
+  have hvec : ∀ y : Fin r → ℝ, (U * Vᵀ).mulVec (V.mulVec y) = U.mulVec y := fun y => by
+    have h : Vᵀ.mulVec (V.mulVec y) = y := by rw [Matrix.mulVec_mulVec, hV, Matrix.one_mulVec]
+    rw [← Matrix.mulVec_mulVec, h]
+  refine ⟨fun x => ?_, fun y => ?_, ?_, fun D hs hD => ?_⟩
+  · simp only [Matrix.smul_mulVec, ← Matrix.mulVec_mulVec, Pi.smul_apply, smul_eq_mul, mul_pow]
+    rw [← Finset.mul_sum, hc, sum_sq_mulVec_semi U hU]
+    have := sum_sq_transpose_mulVec_le V hV x
+    rw [div_le_div_iff₀ hmpos hnpos]
+    generalize ∑ k, (Vᵀ.mulVec x k) ^ 2 = S at this ⊢
+    have e : (m : ℝ) / n * S * n = m * S := by field_simp
+    rw [e]
+    nlinarith
+  · simp only [Matrix.smul_mulVec, hvec, Pi.smul_apply, smul_eq_mul, mul_pow]
     rw [← Finset.mul_sum, hc, sum_sq_mulVec_semi U hU, sum_sq_mulVec_semi V hV]
     field_simp
   · simp only [Matrix.smul_apply, smul_eq_mul]
@@ -215,6 +242,48 @@ theorem dual_step_identity_holds : dual_step_identity := by
         _ = _ := by rw [hV, Matrix.mul_one]
     rw [h1, h2, h3, Matrix.mul_assoc, Matrix.trace_mul_comm, Matrix.mul_assoc, hU, Matrix.mul_one,
       Matrix.trace_diagonal]
+  · set c := Real.sqrt ((m : ℝ) / n) with hcdef
+    have hent : ∀ i j, (U * diagonal s * Vᵀ) i j = ∑ k, s k * (U i k * V j k) := fun i j => by
+      rw [Matrix.mul_apply]
+      refine Finset.sum_congr rfl fun k _ => ?_
+      simp [Matrix.mul_diagonal]
+      ring
+    have hcol : ∀ (A : Matrix (Fin m) (Fin r) ℝ) (k : Fin r), Aᵀ * A = 1 → ∑ i, A i k ^ 2 = 1 := by
+      intro A k hA
+      have := congrFun (congrFun hA k) k
+      simpa [Matrix.mul_apply, sq] using this
+    have hcolV : ∀ k, ∑ j, V j k ^ 2 = 1 := fun k => by
+      have := congrFun (congrFun hV k) k
+      simpa [Matrix.mul_apply, sq] using this
+    have key : ∀ k, ∑ i, U i k * (D.mulVec (fun j => V j k)) i ≤ c := by
+      intro k
+      have hw := hD (fun j => V j k)
+      rw [hcolV k, div_le_div_iff₀ hmpos hnpos, one_mul] at hw
+      have hw' : ∑ i, (D.mulVec (fun j => V j k) i) ^ 2 ≤ c ^ 2 := by
+        rw [hc]
+        calc _ ≤ (m : ℝ) / n := by rw [le_div_iff₀ hnpos]; linarith
+          _ = _ := rfl
+      have hpt : ∀ i, 2 * c * (U i k * D.mulVec (fun j => V j k) i)
+          ≤ c ^ 2 * U i k ^ 2 + D.mulVec (fun j => V j k) i ^ 2 := fun i => by
+        nlinarith [sq_nonneg (c * U i k - D.mulVec (fun j => V j k) i)]
+      have hsum := Finset.sum_le_sum fun i (_ : i ∈ Finset.univ) => hpt i
+      rw [Finset.sum_add_distrib, ← Finset.mul_sum, ← Finset.mul_sum, hcol U k hU] at hsum
+      nlinarith
+    calc ∑ i, ∑ j, (U * diagonal s * Vᵀ) i j * D i j
+        = ∑ k, s k * ∑ i, U i k * (D.mulVec (fun j => V j k)) i := by
+          simp only [hent, Finset.sum_mul]
+          calc ∑ i, ∑ j, ∑ k, s k * (U i k * V j k) * D i j
+              = ∑ i, ∑ k, ∑ j, s k * (U i k * V j k) * D i j :=
+                Finset.sum_congr rfl fun i _ => Finset.sum_comm
+            _ = ∑ k, ∑ i, ∑ j, s k * (U i k * V j k) * D i j := Finset.sum_comm
+            _ = _ := by
+              refine Finset.sum_congr rfl fun k _ => ?_
+              rw [Finset.mul_sum]
+              refine Finset.sum_congr rfl fun i _ => ?_
+              simp only [Matrix.mulVec, dotProduct, Finset.mul_sum]
+              exact Finset.sum_congr rfl fun j _ => by ring
+      _ ≤ ∑ k, s k * c := Finset.sum_le_sum fun k _ => mul_le_mul_of_nonneg_left (key k) (hs k)
+      _ = c * ∑ k, s k := by rw [← Finset.sum_mul, mul_comm]
 
 theorem dual_step_scaling_holds : dual_step_scaling := by
   intro N fo fi hN

@@ -94,10 +94,11 @@ def _stored_update_config(optimizer, param: Param, geometry: ParamGeometry, side
     (`calculus.Transform.transposed`, e.g. Shampoo's left / right exponents)."""
     from .torch_optim import update_config     # (imports the claims package; only needed here)
     config = {**update_config(optimizer, param, geometry, side), "group_ndim": len(param.group_dims)}
+    rows = config["transform"].stored_rows(param, transposed)
     if not transposed:
-        return {**config, "out_ndim": config["transform"].stored_rows(param)}
+        return {**config, "out_ndim": rows}
     if param.group_dims:
         raise NotImplementedError(f"{param.name}: a stack of matrices stored transposed")
     side = {"in": "out", "out": "in"}[config["side"]]
     transform = config["transform"].transposed()
-    return {**config, "transform": transform, "direction": transform.name, "side": side, "out_ndim": len(param.in_dims)}
+    return {**config, "transform": transform, "direction": transform.name, "side": side, "out_ndim": rows}
