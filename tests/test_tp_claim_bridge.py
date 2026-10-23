@@ -78,15 +78,15 @@ def test_bilinear_fluctuation_reads_both_sum_channels(monkeypatch):
     a = Node(Series.of(torch.ones(2), parity={"s": -1}), ("width",), (2,), "a")
     b = Node(Series.of(torch.ones(2)), ("width",), (2,), "b")
     fn = lambda x, y: (x * y).sum().reshape(1)
-    before = tape.bilinear(fn, a, b, (), moment=("width",)).value
+    before = tape.bilinear(fn, a, b, ("fixed",), moment=("width",)).value
     assert (before.lead, before.coef(Fraction(1, 2)).item()) == (Fraction(1, 2), 4.0)
 
     monkeypatch.setattr(claim_bridge, "SUM_OF_MEAN_PLUS_NOISE", _sum_claim())
-    after = tape.bilinear(fn, a, b, (), moment=("width",)).value
+    after = tape.bilinear(fn, a, b, ("fixed",), moment=("width",)).value
     assert (after.lead, after.coef(Fraction(1, 3)).item()) == (Fraction(1, 3), 4.0)
 
     even = Node(Series.of(torch.ones(2)), ("width",), (2,), "even")
-    mean = tape.bilinear(fn, even, b, (), moment=("width",)).value
+    mean = tape.bilinear(fn, even, b, ("fixed",), moment=("width",)).value
     assert (mean.lead, mean.coef(2).item()) == (2, 8.0)
 
 

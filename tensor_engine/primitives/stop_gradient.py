@@ -17,6 +17,7 @@ from .base import Primitive, forward_homogeneous
 
 class StopGradient(Primitive):
     kind = "stop_gradient"
+    layout_preserving = True
     affine = True
 
     claims = ()

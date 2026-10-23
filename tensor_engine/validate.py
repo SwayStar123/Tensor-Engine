@@ -224,8 +224,11 @@ def _objective(t, y, targets, batch: int):
         raise NotImplementedError(f"cross-entropy over {t.name}'s {len(t.dims)} feature dims")
     if targets is None:
         targets = torch.randint(0, y.shape[-1], y.shape[:2])
-    targets = targets[:, :y.shape[1]]
-    return F.cross_entropy(y.flatten(0, 1), targets.flatten(), reduction="sum") / batch
+    expected = y.shape[:-1]
+    if targets.ndim != len(expected) or any(have < want for have, want in zip(targets.shape, expected)):
+        raise ValueError(f"targets shape {tuple(targets.shape)} cannot label logits prefix {tuple(expected)}")
+    targets = targets[tuple(slice(0, size) for size in expected)]
+    return F.cross_entropy(y.reshape(-1, y.shape[-1]), targets.reshape(-1), reduction="sum") / batch
 
 
 def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *, seq: int = 16, batch: int = 4,

@@ -69,27 +69,55 @@ def test_position_mean_downstream_growing_matrix_forward_backward(keepdim):
                        {"in": 4, "width": 4, "out": 3}, virtual=4, sample=16, seed=0)
     tokens = torch.zeros(2, 3, dtype=torch.long)
     inputs = {"x": torch.randn(2, 3, 4, generator=torch.Generator().manual_seed(0))}
-    if not keepdim:
-        with pytest.raises(NotImplementedError, match="mean.*keepdim=False"):
-            model.forward(tokens, inputs=inputs)
-        return
     values = model.forward(tokens, inputs=inputs)
     mean = values[("mean", 0)]
-    assert mean.axes == ("B", "P", width)
-    assert mean.shape == (2, 1, 16)
+    expected_axes = ("B", "P", width) if keepdim else ("B", width)
+    expected_shape = (2, 1, 16) if keepdim else (2, 16)
+    assert mean.axes == expected_axes
+    assert mean.shape == expected_shape
     source = values[("W_in", 0)]
     assert mean.value.terms.keys() == source.value.terms.keys()
     for exponent, term in source.value.terms.items():
-        torch.testing.assert_close(mean.value.coef(exponent), term.coef.mean(1, keepdim=True))
-    model.backward(tokens)
-    for name in ("mean", "W_hidden", "W_in"):
+        torch.testing.assert_close(mean.value.coef(exponent), term.coef.mean(1, keepdim=keepdim))
+    targets = torch.tensor([[0], [1]]) if keepdim else torch.tensor([0, 1])
+    model.backward(targets)
+    for name in ("mean", "W_hidden", "W_out", "W_in"):
         node = values[(name, 0)]
         assert node.grad is not None
         assert all(term.coef.shape == node.shape for term in node.grad.terms.values())
         assert any(term.coef.abs().sum() > 0 for term in node.grad.terms.values())
-    assert source.grad.terms.keys() == mean.grad.terms.keys()
-    for exponent, term in mean.grad.terms.items():
-        torch.testing.assert_close(source.grad.coef(exponent), term.coef.expand(source.shape) / source.shape[1])
+    updates = model.step(1)
+    assert updates["W_hidden__0"] is not None
+    assert updates["W_hidden__0"][1] > 0
+    assert updates["W_out__0"] is not None
+    assert updates["W_out__0"][1] > 0
+
+
+def test_position_mean_removed_axis_limit_matches_finite_width():
+    from tensor_engine import Graph
+    from tensor_engine.exponents import Mono
+
+    g = Graph()
+    input_dim = g.dim("in")
+    source = g.input("x", input_dim, encoding="dense")
+    source.layout = (Mono(), "batch", Mono(), input_dim)
+    width = g.dim("width", width=1)
+    h = g.linear(source, width, "W_in")
+    averaged = g.position_mean(h, "mean", axes=(0, 2), keepdim=False)
+    hidden = g.linear(averaged, width, "W_hidden")
+    activated = g.act(hidden, "relu", "relu")
+    g.loss(g.linear(activated, g.dim("out"), "W_out"))
+    tokens = torch.zeros(2, 1, dtype=torch.long)
+    targets = torch.tensor([0, 1])
+    inputs = {"x": torch.randn(5, 2, 7, 4, generator=torch.Generator().manual_seed(0))}
+    cmp = limit_vs_finite(g, SGD, {"in": 4, "width": 16, "out": 3}, tokens, targets, 1, inputs=inputs,
+                          gradients=True)
+    expected = {(0, "mean"), (0, "W_hidden"), (0, "grad mean"),
+                (0, "grad W_hidden"), (0, "grad W_out"), (1, "W_hidden")}
+    errors = cmp.errors(32)
+    for step, name in expected:
+        _, error, tolerance = next(row for row in errors if (row[0][0], row[0][1][0]) == (step, name))
+        assert abs(error) <= tolerance
 
 
 def test_zero_limit_has_exact_values_and_backward_runs():
@@ -144,7 +172,13 @@ def test_bias_shared_storage_slices_match_run_and_limit_with_gradients(width):
     x_node = Node(Series.of(x.detach()), ("B", "P", feature), x.shape, "x")
     parameter = Node(Series.of(stored.detach()), (packed,), stored.shape, "packed_bias")
     shape = Shape({"feature": width, "packed": 3 * width}, {"width": 1.0}, {})
-    model = SimpleNamespace(param=lambda op, layer: parameter, shape=shape, graph=g, tape=tape)
+    model = SimpleNamespace(
+        param=lambda op, layer: parameter,
+        shape=shape,
+        graph=g,
+        tape=tape,
+        fixed_map=lambda node, fn, axes, name="", sums=(): tape.linear_map(node, fn, axes, name, sums),
+    )
     limit = [of(op).limit(op, model, [x_node], 0, f"limit_{i}") for i, op in enumerate(ops)]
     for i, output in enumerate(limit):
         torch.testing.assert_close(output.value.coef(0),
@@ -155,8 +189,197 @@ def test_bias_shared_storage_slices_match_run_and_limit_with_gradients(width):
                                torch.cat([torch.full((width,), i + 1, dtype=torch.float64) for i in range(3)]))
 
 
-@pytest.mark.parametrize("operation", ["mean", "pool_layout"])
-def test_mean_pool_linear_map_rejects_incorrect_axis_count(operation):
+@pytest.mark.parametrize("kind", ["linear", "position_mean", "expand", "feature_reduce", "reshape",
+                                  "physical_reshape", "rope"])
+def test_fixed_linear_map_rejects_mismatched_axis_order(kind):
+    from tensor_engine import Graph, derive_for, parameterize
+    from tensor_engine.primitives import of
+    from tensor_engine.tp.program import LimitModel
+    from tensor_engine.tp.series import Series
+    from tensor_engine.tp.tape import Node
+
+    graph = Graph()
+    source_dim = graph.dim("in")
+    source = graph.input("x", source_dim, encoding="dense")
+    if kind == "linear":
+        output = graph.linear(source, graph.dim("out"), "mapped")
+    elif kind == "position_mean":
+        output = graph.position_mean(source, "mapped", keepdim=True)
+    elif kind == "expand":
+        output = graph.expand(source, (graph.dim("copies"), source_dim), "mapped")
+    elif kind == "feature_reduce":
+        output = graph.feature_reduce(
+            source, source_dim, graph.dim("one", extent=1), "mapped", "mean", (2,), True
+        )
+    elif kind in ("reshape", "physical_reshape"):
+        output = graph.reshape(source, source.dims, "mapped")
+        if kind == "physical_reshape":
+            output.producer.attrs.update(physical_shape=("batch", graph.seq, source_dim), source_batch_axis=0)
+    else:
+        output = graph.rope(source, "mapped", over=source_dim)
+    graph.loss(output)
+    op = output.producer
+    derivation = derive_for(graph, SGD)
+    model = LimitModel(graph, derivation, parameterize(derivation, SGD), SGD,
+                       {"in": 4, "out": 2, "copies": 2, "one": 1}, virtual=2, sample=8)
+    value = torch.randn(2, 4, 3, dtype=torch.float64)
+    node = Node(Series.of(value), ("B", source_dim, "P"), value.shape, "x")
+    with pytest.raises(ValueError, match=rf"{op.kind} mapped@0.*axis order.*input 'x'"):
+        of(op).limit(op, model, [node], 0, "mapped@0")
+
+
+@pytest.mark.parametrize("kind", ["position_mean", "expand", "feature_reduce", "reshape",
+                                  "physical_identity", "physical_shape", "rope"])
+def test_fixed_linear_map_preserves_noncanonical_layout_and_vjp(kind):
+    from tensor_engine import Graph
+    from tensor_engine.exponents import ONE
+    from tensor_engine.primitives import of
+    from tensor_engine.tp.program import LimitModel
+    from tensor_engine.tp.series import Series
+    from tensor_engine.tp.tape import Node
+
+    graph = Graph()
+    feature = graph.dim("feature")
+    source = graph.input("x", feature, encoding="dense")
+    source.layout = (ONE, "batch", feature) if kind == "rope" else (ONE, "batch", ONE, feature)
+    if kind == "position_mean":
+        output = graph.position_mean(source, "mapped", axes=(2,), keepdim=False)
+    elif kind == "expand":
+        output = graph.expand(source, (graph.dim("copies"), feature), "mapped")
+    elif kind == "feature_reduce":
+        output = graph.feature_reduce(
+            source, feature, graph.dim("one", extent=1), "mapped", "mean", (3,), True
+        )
+    elif kind in ("reshape", "physical_identity", "physical_shape"):
+        dims = (graph.dim("left"), graph.dim("right")) if kind == "reshape" else source.dims
+        output = graph.reshape(source, dims, "mapped")
+        if kind == "physical_identity":
+            output.producer.attrs["physical_identity"] = True
+        elif kind == "physical_shape":
+            output.producer.attrs.update(
+                physical_shape=(("input", "x", 2), "batch", 1, feature), source_batch_axis=1)
+    else:
+        output = graph.rope(source, "mapped", over=feature)
+    consumer = graph.linear(output, graph.dim("out"), "consumer")
+    graph.loss(consumer)
+    derivation = derive_for(graph, SGD)
+    sizes = {"feature": 4, "copies": 2, "one": 1, "left": 2, "right": 2, "out": 2}
+    model = LimitModel(graph, derivation, parameterize(derivation, SGD), SGD, sizes, virtual=2, sample=8)
+    shape = (3, 2, 4) if kind == "rope" else (1, 2, 3, 4)
+    value = torch.arange(24, dtype=torch.float64).reshape(shape).requires_grad_()
+    model._runtime_shapes = {"x": shape}
+    axes = (("P", 0), "B", feature) if kind == "rope" else (("P", 0), "B", ("P", 2), feature)
+    node = Node(Series.of(value.detach()), axes, value.shape, "x")
+    op = output.producer
+    mapped = of(op).limit(op, model, [node], 0, "mapped@0")
+    expected_axes = model.act_axes(output)
+    assert mapped.axes == expected_axes
+    model.validate_axes(mapped, consumer.producer.inputs[0], consumer.producer, "consumer@0")
+
+    expected = of(op).run(op, [value], None, model.ctx)
+    torch.testing.assert_close(mapped.value.coef(0), expected.detach())
+    seed = torch.arange(expected.numel(), dtype=torch.float64).reshape(expected.shape) + 1
+    model.tape.backward([(mapped, Series.of(seed))])
+    (expected * seed).sum().backward()
+    torch.testing.assert_close(node.grad.coef(0), value.grad)
+
+
+@pytest.mark.parametrize("kind", ["expand", "reshape"])
+def test_zero_feature_layout_transform_value_and_vjp(kind):
+    from tensor_engine import Graph
+    from tensor_engine.exponents import ONE
+    from tensor_engine.primitives import of
+    from tensor_engine.tp.program import LimitModel
+    from tensor_engine.tp.series import Series
+    from tensor_engine.tp.tape import Node
+
+    graph = Graph()
+    source = graph.input("x", (), encoding="dense")
+    source.layout = ("batch", ONE)
+    if kind == "expand":
+        output = graph.expand(source, (graph.dim("copies"),), "mapped")
+    else:
+        output = graph.reshape(source, (), "mapped")
+    graph.loss(output)
+    derivation = derive_for(graph, SGD)
+    model = LimitModel(graph, derivation, parameterize(derivation, SGD), SGD,
+                       {"copies": 3}, virtual=2, sample=8)
+    value = torch.arange(6, dtype=torch.float64).reshape(2, 3).requires_grad_()
+    model._runtime_shapes = {"x": tuple(value.shape)}
+    node = Node(Series.of(value.detach()), ("B", "P"), value.shape, "x")
+    mapped = of(output.producer).limit(output.producer, model, [node], 0, "mapped@0")
+    expected = of(output.producer).run(output.producer, [value], None, model.ctx)
+    assert mapped.axes == model.act_axes(output)
+    torch.testing.assert_close(mapped.value.coef(0), expected.detach())
+    seed = torch.arange(expected.numel(), dtype=torch.float64).reshape(expected.shape) + 1
+    model.tape.backward([(mapped, Series.of(seed))])
+    (expected * seed).sum().backward()
+    torch.testing.assert_close(node.grad.coef(0), value.grad)
+
+
+def test_layout_preserving_chain_keeps_noncanonical_axes_and_vjp():
+    from tensor_engine import Graph
+    from tensor_engine.exponents import ONE
+    from tensor_engine.tp.program import LimitModel
+
+    graph = Graph()
+    feature = graph.dim("feature")
+    source = graph.input("x", feature, encoding="dense")
+    source.layout = (ONE, "batch", feature)
+    stream = graph.stream(source, "stream", ONE)
+    normalised = graph.norm(stream, "norm", gain=False)
+    gained = graph.gain(normalised, "gain", (feature,))
+    activated = graph.act(gained, "relu", "activated")
+    product = graph.mul(gained, activated, "product")
+    summed = graph.add(product, gained, "summed")
+    scaled = graph.scale(summed, ONE, "scaled")
+    stopped = graph.stop_gradient(scaled, "stopped")
+    residual = graph.residual(stream, scaled, "residual", scale=ONE)
+    output = graph.linear(residual, graph.dim("classes"), "head")
+    graph.loss(output)
+    for tensor in (stream, normalised, gained, activated, product, summed, scaled, stopped, residual):
+        assert tensor.physical_layout == source.physical_layout
+    derivation = derive_for(graph, SGD)
+    model = LimitModel(graph, derivation, parameterize(derivation, SGD), SGD,
+                       {"feature": 4, "classes": 3}, {"stream": 1}, virtual=2, sample=8, seed=0)
+    value = torch.randn(3, 2, 4, generator=torch.Generator().manual_seed(0))
+    values = model.forward(torch.zeros(2, 1, dtype=torch.long), inputs={"x": value})
+    expected_axes = (("P", 0), "B", feature)
+    for tensor in (stream, normalised, gained, activated, product, summed, scaled, stopped, residual):
+        assert values[(tensor.name, 0)].axes == expected_axes
+    model.backward(torch.randint(0, 3, (3, 2), generator=torch.Generator().manual_seed(1)))
+    assert values[("norm", 0)].grad is not None
+    assert values[("gain", 0)].grad is not None
+    assert values[("product", 0)].grad is not None
+
+
+def test_layout_validation_checks_every_operand():
+    from tensor_engine import Graph
+    from tensor_engine.exponents import ONE
+    from tensor_engine.tp.program import LimitModel
+    from tensor_engine.tp.series import Series
+    from tensor_engine.tp.tape import Node
+
+    graph = Graph()
+    feature = graph.dim("feature")
+    left = graph.input("left", feature, encoding="dense")
+    right = graph.input("right", feature, encoding="dense")
+    left.layout = right.layout = (ONE, "batch", feature)
+    output = graph.mul(left, right, "product")
+    graph.loss(output)
+    derivation = derive_for(graph, SGD)
+    model = LimitModel(graph, derivation, parameterize(derivation, SGD), SGD,
+                       {"feature": 4}, virtual=2, sample=8)
+    value = torch.randn(3, 2, 4, dtype=torch.float64)
+    values = {
+        ("left", 0): Node(Series.of(value), (("P", 0), "B", feature), value.shape, "left"),
+        ("right", 0): Node(Series.of(value), ("B", ("P", 1), feature), value.shape, "right"),
+    }
+    with pytest.raises(ValueError, match=r"mul product@0.*input 'right'.*expected"):
+        model._run(output.producer, values, 0, None)
+
+
+def test_pool_linear_map_rejects_incorrect_axis_count():
     from tensor_engine import Graph
     from tensor_engine.tp.series import Series
     from tensor_engine.tp.tape import Layout, Node, Tape
@@ -164,9 +387,8 @@ def test_mean_pool_linear_map_rejects_incorrect_axis_count(operation):
     tape = Tape(Layout(Graph(), {}, 4), torch.float64)
     x = torch.randn(2, 4, 3, dtype=torch.float64)
     node = Node(Series.of(x), ("B", "P", "F"), tuple(x.shape), "x")
-    fn = (lambda x: x.mean(1)) if operation == "mean" else (lambda x: x.reshape(2, 3, 2, 2))
-    with pytest.raises(NotImplementedError, match=rf"{operation}.*physical rank"):
-        tape.linear_map(node, fn, node.axes, operation)
+    with pytest.raises(ValueError, match=r"pool_layout.*physical rank"):
+        tape.linear_map(node, lambda value: value.reshape(2, 3, 2, 2), node.axes, "pool_layout")
 
 
 def test_sink_softmax_limit():
@@ -627,7 +849,7 @@ def test_feature_reduce_limit(operation):
     from tensor_engine.tp.program import LimitModel
 
     g = Graph()
-    width, one = g.dim("width", width=1), g.dim("one")
+    width, one = g.dim("width", width=1), g.dim("one", extent=1)
     source = g.linear(g.input("x", g.dim("in"), encoding="dense"), width, "W_in")
     reduced = g.feature_reduce(source, width, one, operation, operation, (2,), True)
     g.loss(g.linear(reduced, g.dim("out"), "W_out"))
@@ -639,6 +861,8 @@ def test_feature_reduce_limit(operation):
     values = model.forward(tokens, inputs=inputs)
     actual, expected = values[(operation, 0)], values[("W_in", 0)]
     assert actual.shape == (2, 3, 1)
+    factor = model.factor(reduced.producer)
+    assert (factor.coef, factor.exp) == (1.0, -1.0 if operation == "mean" else 0.0)
     for exponent, term in expected.value.terms.items():
         reduced_value = getattr(term.coef, operation)(-1, keepdim=True)
         torch.testing.assert_close(actual.value.coef(exponent), reduced_value)
@@ -647,6 +871,97 @@ def test_feature_reduce_limit(operation):
     for exponent, term in actual.grad.terms.items():
         scale = expected.shape[-1] if operation == "mean" else 1
         torch.testing.assert_close(expected.grad.coef(exponent), term.coef.expand(expected.shape) / scale)
+
+
+@pytest.mark.parametrize("axis", [0, 1])
+def test_feature_reduce_rejects_nonfeature_physical_axis(axis):
+    from tensor_engine import Graph
+    from tensor_engine.exponents import ONE
+
+    graph = Graph()
+    feature = graph.dim("feature")
+    source = graph.input("x", feature, encoding="dense")
+    source.layout = (ONE, "batch", ONE, feature)
+    with pytest.raises(ValueError, match=rf"reduced: feature reduction axes \({axis},\).*not declared"):
+        graph.feature_reduce(
+            source, feature, graph.dim("one", extent=1), "reduced", "mean", (axis,), True
+        )
+
+
+def test_feature_reduce_rejects_output_that_misstates_retained_layout():
+    from tensor_engine import Graph
+
+    graph = Graph()
+    left, right = graph.dim("left"), graph.dim("right")
+    source = graph.input("x", (left, right), encoding="dense")
+    source.layout = (left, "batch", right)
+    with pytest.raises(ValueError, match="reduced: feature reduction output.*retained dimensions"):
+        graph.feature_reduce(source, right, right, "reduced", "sum", (2,), False)
+
+
+def test_feature_reduce_keepdim_rejects_non_singleton_output_extent():
+    from tensor_engine import Graph
+
+    graph = Graph()
+    feature = graph.dim("feature")
+    source = graph.input("x", feature, encoding="dense")
+    with pytest.raises(ValueError, match="reduced: feature reduction output.*retained dimensions"):
+        graph.feature_reduce(
+            source, feature, graph.dim("seven"), "reduced", "mean", (2,), True
+        )
+
+
+@pytest.mark.parametrize("operation", ["mean", "sum"])
+def test_feature_reduce_keepdim_executes_singleton_at_declared_layout(operation):
+    from tensor_engine import Graph
+    from tensor_engine.exponents import ONE
+    from tensor_engine.primitives import of
+    from tensor_engine.tp.program import LimitModel
+
+    graph = Graph()
+    feature = graph.dim("feature")
+    one = graph.dim("one", extent=1)
+    source = graph.input("x", feature, encoding="dense")
+    source.layout = (ONE, "batch", ONE, feature)
+    output = graph.feature_reduce(source, feature, one, "reduced", operation, (3,), True)
+    graph.loss(output)
+    derivation = derive_for(graph, SGD)
+    model = LimitModel(graph, derivation, parameterize(derivation, SGD), SGD,
+                       {"feature": 4, "one": 1}, virtual=2, sample=8)
+    op = output.producer
+    value = torch.arange(24, dtype=torch.float64).reshape(1, 2, 3, 4)
+    executed = of(op).run(op, [value], None, model.ctx)
+    assert output.layout == (ONE, "batch", ONE, one)
+    assert executed.shape == (1, 2, 3, 1)
+    assert executed.shape[output.layout.index(one)] == one.extent
+
+
+def test_exact_dimension_extent_rejects_mismatched_tp_base_size():
+    from tensor_engine import Graph
+    from tensor_engine.tp.tape import Layout
+
+    graph = Graph()
+    graph.dim("singleton", extent=1)
+    with pytest.raises(ValueError, match="'singleton' has exact extent 1, not base size 7"):
+        Layout(graph, {"singleton": 7}, virtual=1)
+
+
+def test_exact_dimension_extent_rejects_mismatched_executor_base_size():
+    from tensor_engine import Graph
+    from tensor_engine.torch_model import GraphModel, Shape
+
+    graph = Graph()
+    singleton = graph.dim("singleton", extent=1)
+    graph.loss(graph.input("x", singleton, encoding="dense"))
+    with pytest.raises(ValueError, match="'singleton' has exact extent 1, not base size 7"):
+        GraphModel(graph, None, {}, Shape({"singleton": 7}, {}, {}))
+
+
+def test_exact_dimension_extent_rejects_a_mismatched_declared_base_size():
+    from tensor_engine import Graph
+
+    with pytest.raises(ValueError, match="'singleton' has exact extent 1, not base size 7"):
+        Graph().dim("singleton", base_size=7, extent=1)
 
 
 # ----- coverage: every registered primitive has a limit, and a value check against finite width ---------------------
@@ -794,10 +1109,7 @@ def test_spatial_pool_tp_physical_layout_matches_torch(kind, config):
         "adaptive_max": torch.nn.functional.adaptive_max_pool2d,
     }
     for exponent, term in source.value.terms.items():
-        batch, positions, features_size = term.coef.shape
-        assert positions == height * width
-        physical = term.coef.reshape(batch, height, width, features_size).permute(0, 3, 1, 2)
-        expected = functions[kind](physical, **config).permute(0, 2, 3, 1).reshape(batch, -1, features_size)
+        expected = functions[kind](term.coef, **config).flatten(2).transpose(1, 2)
         torch.testing.assert_close(actual.value.coef(exponent), expected)
 
 
@@ -829,7 +1141,7 @@ def test_spatial_transform_tp_physical_layout_matches_torch(transform):
     node = Node(value, ("B", "P", feature), tuple(leading.shape), "x")
     tape = Tape(Layout(graph, {"feature": 2}, 1), torch.float64)
     model = SimpleNamespace(
-        act_axes=lambda dims: ("B", "P") + tuple(dims),
+        act_axes=lambda tensor: ("B", "P") + tuple(tensor.dims),
         ctx=None,
         smooth=lambda fn, op, source, axes, name: tape.smooth(fn, [source], [1], axes, name=name),
     )
@@ -884,7 +1196,7 @@ def test_spatial_max_pool_tp_rejects_tied_leading_winner(kind):
     node = Node(value, ("B", "P", feature), tuple(leading.shape), "x")
     tape = Tape(Layout(graph, {"feature": 1}, 1), torch.float64)
     model = SimpleNamespace(
-        act_axes=lambda dims: ("B", "P") + tuple(dims),
+        act_axes=lambda tensor: ("B", "P") + tuple(tensor.dims),
         ctx=None,
         smooth=lambda fn, op, source, axes, name: tape.smooth(
             fn, [source], [1], axes, name=name),
@@ -978,7 +1290,7 @@ def test_spatial_max_pool_tp_unique_winner_forward_and_backward_oracle(kind):
     node = Node(value, ("B", "P", feature), tuple(leading.shape), "x")
     tape = Tape(Layout(graph, {"feature": 1}, 1), torch.float64)
     model = SimpleNamespace(
-        act_axes=lambda dims: ("B", "P") + tuple(dims),
+        act_axes=lambda tensor: ("B", "P") + tuple(tensor.dims),
         ctx=None,
         smooth=lambda fn, op, source, axes, name: tape.smooth(
             fn, [source], [1], axes, name=name),

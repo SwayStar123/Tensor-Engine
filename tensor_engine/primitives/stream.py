@@ -9,6 +9,7 @@ from .base import Primitive, forward_homogeneous
 
 class Stream(Primitive):
     kind = "stream"
+    layout_preserving = True
     equivariant = True
     affine = True
     stream_role = "start"

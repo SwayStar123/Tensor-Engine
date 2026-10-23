@@ -6141,7 +6141,7 @@ def test_graph_position_mean_rejects_unverified_reshape():
 
     graph = Graph()
     x = graph.input("x", graph.dim("fixed"), encoding="dense")
-    x = graph.reshape(x, x.dims, "unknown")
+    x = graph.reshape(x, x.dims, "unknown", order=(0,))
     with pytest.raises(ValueError, match="mean.*unverified reduction layout"):
         graph.position_mean(x, "mean")
 
@@ -6155,17 +6155,19 @@ def test_graph_position_mean_empty_axes_rejects_unverified_batch_reduction():
         graph.position_mean(x, "mean", axes=())
 
 
-def test_graph_position_mean_rejects_layout_lost_through_entrywise_op():
+def test_graph_position_mean_keeps_layout_through_entrywise_op():
     from tensor_engine.graph import Graph
+    from tensor_engine.exponents import ONE
 
     graph = Graph()
     width = graph.dim("width", width=1)
     x = graph.input("x", width, encoding="dense")
     x = graph.reshape(x, x.dims, "spatial")
-    x.producer.attrs.update(physical_shape=("batch", width, 1), source_batch_axis=0)
+    x.producer.attrs.update(physical_shape=("batch", ONE, width), source_batch_axis=0)
     x = graph.add(x, x, "add")
-    with pytest.raises(ValueError, match="mean.*unverified reduction layout"):
-        graph.position_mean(x, "mean")
+    mean = graph.position_mean(x, "mean")
+    assert x.physical_layout == ("batch", ONE, width)
+    assert mean.physical_layout == ("batch", width)
 
 
 @pytest.mark.parametrize("check", [False, True])

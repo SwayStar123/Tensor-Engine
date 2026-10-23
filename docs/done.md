@@ -244,6 +244,10 @@
   and memory, with log-space dominance boundaries and explicit provenance for stated, transform-declared and
   underived fixed-memory responses; formal claims cover exponent readings and the AdamW change of variables only.
 
+- **P0.10.3 TP physical layouts (2026-10-22).** TP primitives validate and preserve traced physical axis order;
+  noncanonical value/VJP tests cover layout-preserving and layout-transforming operations, and exact feature extents
+  distinguish retained singleton reduction axes from arbitrary fixed-size dimensions.
+
 - **P0.11 Power Lines decay assumption (2026-10-15).** Stated the constant horizon as trajectory matching; external,
   unverified theory makes final-loss optimality conditional on spectral matching.
 

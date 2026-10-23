@@ -23,6 +23,7 @@ def aligned(op, w):
 
 class Gain(Primitive):
     kind = "gain"
+    layout_preserving = True
     equivariant = True
     affine = True
     constant_param = True                   # starts at ones
@@ -125,7 +126,7 @@ class Gain(Primitive):
         return StepRule(lambda g: (scaled(g, abs(w)),), gradient=gradient, kurt=x.kurt, inherit=True)    # claims.GAIN_BACKWARD
 
     def limit(self, op, model, xs, layer, name):
-        return model.tape.bilinear(model.fn(op), xs[0], model.param(op, layer), model.act_axes(op.output.dims),
+        return model.tape.bilinear(model.fn(op), xs[0], model.param(op, layer), model.act_axes(op.output),
                                    name=name, weighted=1)       # one weight per output entry
 
     def limit_fluctuation(self, op, model, layer, exponent, coef):

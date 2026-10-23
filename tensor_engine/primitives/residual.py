@@ -23,6 +23,7 @@ def _normalized(op) -> bool:
 
 class Residual(Primitive):
     kind = "residual"
+    layout_preserving = True
     equivariant = True
     constant_param = True                   # starts at ones
     stream_role = "update"
@@ -241,7 +242,7 @@ class Residual(Primitive):
         import torch
 
         from .. import torch_ops
-        axes = model.act_axes(op.output.dims)
+        axes = model.act_axes(op.output)
         diff = tape.add(branch, tape.scale(x, Scalar(-1.0)))
         moved = tape.scale(tape.bilinear(torch_ops.gain, diff, model.param(op, layer), axes), f)
         h = tape.add(x, moved)

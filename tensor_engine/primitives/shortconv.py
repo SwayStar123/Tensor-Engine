@@ -150,7 +150,7 @@ class ShortConv(Primitive):
 
     def limit(self, op, model, xs, layer, name):
         """Bilinear in the input and the taps (a window sum over the fixed kernel, no growing dim summed)."""
-        return model.tape.bilinear(model.fn(op), xs[0], model.param(op, layer), model.act_axes(op.output.dims),
+        return model.tape.bilinear(model.fn(op), xs[0], model.param(op, layer), model.act_axes(op.output),
                                    name=name)
 
     def base_gain(self, op, ctx):

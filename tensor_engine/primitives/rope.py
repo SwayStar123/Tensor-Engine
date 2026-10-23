@@ -20,6 +20,9 @@ class Rope(Primitive):
 
     builders = ("rope",)
 
+    def output_layout(self, op):
+        return op.inputs[0].physical_layout
+
     @staticmethod
     def rope(graph: Graph, x: Tensor, name: str, over: Dim, inverse: bool = False,
              position_scale: float = 1) -> Tensor:
@@ -28,6 +31,12 @@ class Rope(Primitive):
         pass through unchanged."""
         graph._suffix(x, (over,))
         attrs = {"over": over}
+        if x.physical_layout is not None:
+            positions = [index for index, axis in enumerate(x.physical_layout)
+                         if axis != "batch" and not isinstance(axis, Dim)]
+            if len(positions) != 1:
+                raise ValueError(f"{name}: rope requires exactly one verified position axis, got {positions}")
+            attrs["position_axis"] = positions[0]
         if inverse:
             attrs["inverse"] = True
         if position_scale != 1:
@@ -115,8 +124,11 @@ class Rope(Primitive):
 
     def run(self, op, xs, w, ctx):
         from .. import torch_ops
-        return torch_ops.rope(xs[0], len(op.output.dims) - 1, inverse=op.attrs.get("inverse", False),
-                              position_scale=op.attrs.get("position_scale", 1))
+        position_axis = op.attrs.get("position_axis", 1)
+        value = xs[0].movedim(position_axis, 1)
+        value = torch_ops.rope(value, value.dim() - 3, inverse=op.attrs.get("inverse", False),
+                               position_scale=op.attrs.get("position_scale", 1))
+        return value.movedim(1, position_axis)
 
     def predict(self, op, xs, ctx):
         return xs[0][0], 0.0                # a different rotation at every position
@@ -130,7 +142,7 @@ class Rope(Primitive):
         return StepRule(lambda g: (replace(g, abs_mean=None, kurt=3.0, share=0.0),))
 
     def limit(self, op, model, xs, layer, name):
-        return model.tape.linear_map(xs[0], model.fn(op), model.act_axes(op.output.dims), name)   # a fixed linear map
+        return model.linear_map(op, xs[0], model.fn(op), name)
 
     def limit_fluctuation(self, op, model, layer, exponent, coef):
         return exponent, coef

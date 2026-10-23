@@ -681,14 +681,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        unobservable (listed via `allow_unobservable`), while depth is covered by an observable residual stack.
     3. **Frontend reach.** The community-model corpus records trace outcomes.
        Keyword tuple inputs, canonical ID reshapes/views, encoded integer-input and block-pooled extent lineage through
-       reshapes, recorded reduction-layout guards, and finite appended-attention position metadata are done
-       (P0.10.3; `docs/done.md`). Open: first-step constants for unequal-length, rectangular-causal, and sliding-window
-       attention need cross-position between-sequence covariance and source-axis loss/Jacobian transport, followed by
-       executed numerical calibration and wrong-count detectors; appended key/value positions (position selection still
-       raises), top-k selector covariance, and a static key axis of unknown size against a position-varying query;
-
-       reshapes, recorded reduction-layout guards, finite appended-attention position metadata, and SDPA
-       grouped-query key/value broadcasting are done
+       reshapes, recorded reduction-layout guards, fixed-map and layout-preserving TP physical-layout propagation,
+       finite appended-attention position metadata, and SDPA grouped-query key/value broadcasting are done
        (P0.10.3; `docs/done.md`). Open: first-step constants of unequal-length cross-attention (the k/v projections'
        gradients carry the source's use counts, but the statistics are tracked over the query positions; raises ValueError in `uses_of`), of appended key/value positions (position selection; raises), of
        rectangular causal attention (keys beyond the queries; rejects) and of sliding-window (keymask) attention
@@ -697,9 +691,6 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        growing-count scaling rules outside feature reductions,
        exact tied-leading max-pool TP expansions, position-mean, spatial-pool and spatial-transform covariance-aware
        TP fluctuation transforms/moment/first-step statistics;
-       TP position_mean with keepdim=False
-       and fixed linear maps with noncanonical output rank reject pending physical-layout tracking;
-       fixed TP linear-map axis-order validation remains open;
        unfold moment, first-step and TP covariance statistics remain unavailable;
        transposed convolution rejects: needs rule-model encoding plus differential witnesses for the effective input
        and output tap-count fans (attrs); depends on PR #15/#16 (formal/TensorEngine/Rules/, rule language), do after

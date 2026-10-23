@@ -1869,8 +1869,8 @@
   op linear (ln_attn) -> W_v[heads,head_dim] param=W_v factor=1 free_axes=None positions=1 transpose=False uses=1
   op norm (W_q) -> q_norm[heads,head_dim] param=q_norm eps=1e-12 norm_kind=rms over=(head_dim) uses=n
   op norm (W_k) -> k_norm[heads,head_dim] param=k_norm eps=1e-12 norm_kind=rms over=(head_dim) uses=n
-  op rope (q_norm) -> q_rope[heads,head_dim] param=None over=head_dim
-  op rope (k_norm) -> k_rope[heads,head_dim] param=None over=head_dim
+  op rope (q_norm) -> q_rope[heads,head_dim] param=None over=head_dim position_axis=1
+  op rope (k_norm) -> k_rope[heads,head_dim] param=None over=head_dim position_axis=1
   op contract (q_rope, k_rope) -> scores[heads] param=None factor=None free_axes=('width',) keys=1 over=(head_dim)
   op softmax (scores) -> probs[heads] param=None keys=1 mask=causal
   op attend (probs, W_v) -> attn[heads,head_dim] param=None keys=1
@@ -4943,8 +4943,8 @@
   op linear (stream) -> W_v[heads,head_dim] param=W_v factor=1 free_axes=None positions=1 transpose=False uses=1
   op norm (W_q) -> q_norm[heads,head_dim] param=q_norm eps=1e-12 norm_kind=rms over=(head_dim) uses=n
   op norm (W_k) -> k_norm[heads,head_dim] param=k_norm eps=1e-12 norm_kind=rms over=(head_dim) uses=n
-  op rope (q_norm) -> q_rope[heads,head_dim] param=None over=head_dim
-  op rope (k_norm) -> k_rope[heads,head_dim] param=None over=head_dim
+  op rope (q_norm) -> q_rope[heads,head_dim] param=None over=head_dim position_axis=1
+  op rope (k_norm) -> k_rope[heads,head_dim] param=None over=head_dim position_axis=1
   op contract (q_rope, k_rope) -> scores[heads] param=None factor=None free_axes=('width',) keys=1 over=(head_dim)
   op softmax (scores) -> probs[heads] param=None keys=1 mask=causal
   op attend (probs, W_v) -> attn[heads,head_dim] param=None keys=1
