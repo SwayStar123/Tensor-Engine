@@ -31,7 +31,7 @@ from __future__ import annotations
 
 import dataclasses
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import StrEnum
 from fractions import Fraction
 from typing import TYPE_CHECKING, Callable
@@ -1378,6 +1378,9 @@ class Manifold:
     ||G|| + eps) still tracks the stored gradient, so eps is the transform's."""
     per: ManifoldPer = ManifoldPer.MATRIX
     step: ManifoldStep = ManifoldStep.NORMALIZED
+    constraint = None           # `EngineOptimizer`'s group key: how the retraction goes beyond the sphere's
+    fixed_radius = True         # the radius replaces weight decay and the second-moment normalisation
+    caps_spectral_norm = False  # `Assignment.lr` checks the derived step fits under the init's spectral norm
 
     def __post_init__(self):
         try:
@@ -1385,6 +1388,10 @@ class Manifold:
             object.__setattr__(self, "step", ManifoldStep(self.step))
         except ValueError as error:
             raise ValueError(f"unknown sphere per={self.per!r} / step={self.step!r}") from error
+
+    @property
+    def description(self) -> str:
+        return f"{self.per} sphere with {self.step} steps"
 
     @staticmethod
     def holds(param) -> bool:
@@ -1410,6 +1417,64 @@ class Manifold:
         return None if self.step == "normalized" else inner
 
 
+def _check_spectral_cap(r, rank: Mono | None) -> None:
+    """A constraint at the init's spectral norm leaves the derived exponents alone only if one step's spectral norm
+    cannot outgrow the init's (Gaussian: std (sqrt(fan_in) + sqrt(fan_out))): update <= sigma + max(fan_in, fan_out) / 2.
+    The step's spectral norm is its Frobenius norm (`_frobenius`) for an aligned update and that over sqrt(R) for a flat
+    one (R = min(fans, ``rank`` cap), unit singular values spread over R directions); other structures take the bound."""
+    if r.sigma is None:
+        raise ValueError(f"{r.param.name}: a zero-initialised matrix has no radius to stay within")
+    if r.mu is None:
+        return
+    g = r.geometry
+    update = _frobenius(r.mu, g.read_fan_in, g.fan_out)
+    if r.structure == Structure.FLAT:
+        update = update - (g.read_fan_in.min(g.fan_out) if rank is None else g.read_fan_in.min(g.fan_out).min(rank)) / 2
+    init = r.sigma + g.fan_in.max(g.fan_out) / 2
+    if not update.le(init):
+        raise DerivationError(f"the constraint binds at scale: {r.param.name}'s step has spectral norm {update}, "
+                              f"above its init's {init}")
+
+
+@dataclass(frozen=True)
+class Stiefel(Manifold):
+    """A matrix whose singular values all equal s = ||W0||_F / sqrt(min(rows, cols)) from its init, retracted to
+    s * polar(W) (U V^T of the SVD) after every step. A fixed-Frobenius-radius sphere further restricted, so rules
+    are the per-matrix sphere's; the init is projected onto it when `EngineOptimizer` adds the group."""
+    per: ManifoldPer = field(init=False, default=ManifoldPer.MATRIX)
+    constraint = "stiefel"
+    caps_spectral_norm = True
+
+    @property
+    def description(self) -> str:
+        return f"stiefel manifold with {self.step} steps"
+
+
+@dataclass(frozen=True)
+class SpectralBall:
+    """The ball ||W||_2 <= r of the matrix's init spectral norm, projected onto (singular values clipped at r) after
+    every raw step. An inequality, not a radius: lr, noise powers, damping and weight decay are the inner optimizer's."""
+    per = ManifoldPer.MATRIX
+    step = ManifoldStep.RAW
+    constraint = "spectral_ball"
+    fixed_radius = False
+    caps_spectral_norm = True
+    description = "spectral-norm ball with raw steps"
+    holds = staticmethod(Manifold.holds)
+
+    def lr(self, r, inner_lr: Callable[[], Mono]) -> Mono:
+        return inner_lr()
+
+    def noise_powers(self, e, p) -> tuple:
+        return e, p
+
+    def normalises_after_filter(self, inner: bool) -> bool:
+        return inner
+
+    def below_damping_degree(self, inner: int | None) -> int | None:
+        return inner
+
+
 class Assignment(Optimizer):
     """Which update each parameter gets, as data: an ordered list of (predicate on its `Param` and `ParamGeometry`, optimizer,
     manifold or None); the first match wins. The optimizer is an unconstrained descriptor (a `Chain`; its vector
@@ -1423,7 +1488,7 @@ class Assignment(Optimizer):
     def _update(self, param, geometry: ParamGeometry) -> tuple[Optimizer, Manifold | None]:
         for applies, optimizer, manifold in self.rules:
             if applies(param, geometry):
-                return optimizer, (manifold if manifold is not None and Manifold.holds(param) else None)
+                return optimizer, (manifold if manifold is not None and manifold.holds(param) else None)
         raise ValueError(f"assignment {self.name!r} has no rule for {param.name} ({geometry})")
 
     def transform_for(self, param, geometry):
@@ -1442,6 +1507,8 @@ class Assignment(Optimizer):
         optimizer, manifold = self._update(r.param, r.geometry)
         if manifold is None:
             return optimizer.lr(r, alpha)
+        if manifold.caps_spectral_norm:
+            _check_spectral_cap(r, optimizer.rank_for(r.param, r.geometry))
         return manifold.lr(r, lambda: optimizer.lr(r, alpha))
 
     def eps(self, r, alpha):
@@ -1459,7 +1526,7 @@ class Assignment(Optimizer):
 
     def second_moment_normalised(self, param, geometry):
         optimizer, manifold = self._update(param, geometry)
-        return manifold is None and optimizer.second_moment_normalised(param, geometry)
+        return (manifold is None or not manifold.fixed_radius) and optimizer.second_moment_normalised(param, geometry)
 
     def memory_class_for(self, param, geometry):
         optimizer, manifold = self._update(param, geometry)
@@ -1486,10 +1553,10 @@ class Assignment(Optimizer):
         return inner if manifold is None else manifold.below_damping_degree(inner)
 
     def weight_decay(self, r, lr, radius: str = "update"):
-        """None on the sphere: the radius replaces weight decay (claim `weight_decay_equilibrium` (c): there coupled
-        decay is a pure lr rescaling)."""
+        """None on a fixed-radius manifold: the radius replaces weight decay (claim `weight_decay_equilibrium` (c): there
+        coupled decay is a pure lr rescaling). A spectral ball is no radius: decay stays the optimizer's."""
         optimizer, manifold = self._update(r.param, r.geometry)
-        return optimizer.weight_decay(r, lr, radius) if manifold is None else None
+        return optimizer.weight_decay(r, lr, radius) if manifold is None or not manifold.fixed_radius else None
 
 
 class Sphere(Assignment):
