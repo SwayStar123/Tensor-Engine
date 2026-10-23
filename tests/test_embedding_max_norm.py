@@ -1,16 +1,19 @@
 """Embedding ``max_norm`` as a column norm ball: exact forward-time execution and the rule for when it binds."""
 import copy
 import dataclasses
+from fractions import Fraction
 
 import pytest
 import torch
 import torch.nn.functional as F
 from torch import nn
 
-from tensor_engine import derive, torch_ops
+from tensor_engine import derive, primitives, torch_ops
 from tensor_engine.exponents import Mono
 from tensor_engine.frontend import FrontendError, _build_check_graph, _module_state_preserved, trace
-from tensor_engine.graph import Graph, NormBall
+from tensor_engine.graph import Graph, Param
+from tensor_engine.rules import ParamScales
+from tensor_engine.norm_ball import NormBall, ball_effects
 
 TOKENS = torch.tensor([[0, 1, 1, 2], [1, 3, 0, 2]])      # rows 4..6 are never looked up
 
@@ -18,16 +21,16 @@ TOKENS = torch.tensor([[0, 1, 1, 2], [1, 3, 0, 2]])      # rows 4..6 are never l
 class Table(nn.Module):
     """A vocabulary table (7 rows) of width ``dim`` read by ``F.embedding`` or ``nn.Embedding``, then a linear map."""
 
-    def __init__(self, width, dim=None, max_norm=None, norm_type=2.0, functional=True):
+    def __init__(self, width, dim=None, max_norm=None, norm_type=2.0, functional=True, padding_idx=None):
         super().__init__()
-        self.max_norm, self.norm_type, self.functional = max_norm, norm_type, functional
+        self.max_norm, self.norm_type, self.functional, self.padding_idx = max_norm, norm_type, functional, padding_idx
         dim = width if dim is None else dim
-        self.embed = nn.Embedding(7, dim, max_norm=max_norm, norm_type=norm_type)
+        self.embed = nn.Embedding(7, dim, max_norm=max_norm, norm_type=norm_type, padding_idx=padding_idx)
         self.head = nn.Linear(dim, width, bias=False)
 
     def forward(self, tokens):
         if self.functional:
-            h = F.embedding(tokens, self.embed.weight, max_norm=self.max_norm, norm_type=self.norm_type)
+            h = F.embedding(tokens, self.embed.weight, self.padding_idx, self.max_norm, self.norm_type)
         else:
             h = self.embed(tokens)
         return self.head(h)
@@ -267,12 +270,28 @@ def test_the_binding_exponent_follows_the_norm_type():
     assert "1-norm scale n against" in issue
 
 
-def test_the_sup_norm_of_theta_one_entries_is_theta_one_up_to_logs_so_the_ball_is_read_as_inactive():
+def test_the_sup_norm_of_theta_one_entries_grows_like_sqrt_log_so_the_ball_effect_is_not_derived():
     torch.manual_seed(0)
     derivation = derive(_trace(max_norm=1e6, norm_type=float("inf"))[0].graph)
-    assert not _ball_issues(derivation)
-    (stated,) = [s for s in derivation.stated if s.name == "norm ball inactive"]
-    assert "logarithmic" in stated.statement
+    (issue,) = _ball_issues(derivation)
+    assert "coefficients not derived" in issue and "sqrt(log n) along width" in issue
+    assert not any(s.name == "norm ball inactive" for s in derivation.stated)
+
+
+def test_a_sup_norm_ball_is_inactive_where_the_entries_shrink_along_every_growing_axis():
+    ball = NormBall(1.0, float("inf"))
+    graph = Graph()
+    graph.params["W"] = Param("W", (graph.dim("width", width=1),), (graph.dim("vocab"),), ball=ball)
+    scale = Mono.of(width=-1)
+    issues, stated = ball_effects(graph, {"W": ParamScales(scale, None)})
+    assert not issues and [s.name for s in stated] == ["norm ball inactive"]
+
+
+def test_a_non_dyadic_norm_type_uses_its_exact_rational():
+    torch.manual_seed(0)
+    (issue,) = _ball_issues(derive(_trace(max_norm=1e6, norm_type=1.5)[0].graph))
+    assert "1.5-norm scale n^(2/3) against" in issue
+    assert NormBall(1.0, 1.1).exponent == 1 / Fraction(1.1)
 
 
 def test_a_fixed_width_table_is_inactive_and_leaves_every_coefficient_unchanged():
@@ -286,3 +305,70 @@ def test_a_fixed_width_table_is_inactive_and_leaves_every_coefficient_unchanged(
     assert not any(s.name == "norm ball inactive" for s in plain.stated)
     for name, result in plain.params.items():
         assert (constrained.params[name].sigma, constrained.params[name].mu) == (result.sigma, result.mu)
+
+
+def test_padding_idx_row_is_renormalised_like_any_looked_up_row():
+    """torch clips the padding row too when it is looked up; the engine equals torch, and the check passes."""
+    torch.manual_seed(0)
+    built = []
+
+    def build(width):
+        built.append(Table(width, max_norm=0.5, padding_idx=0))
+        built[-1].embed.weight.data[0] = 1.0                 # nn.Embedding zeroes the padding row
+        return built[-1]
+
+    traced = trace(build, lambda _m: (TOKENS,), (4, 8), {"tokens": "BT"})
+    module = built[0]
+    before, after = _engine_table_around_forward(traced, module)
+    expected = before.clone()
+    torch.embedding_renorm_(expected, TOKENS.flatten(), 0.5, 2.0)
+    assert torch.allclose(after, expected, rtol=1e-12, atol=0)
+    assert not torch.equal(after[0], before[0])
+
+
+def test_a_column_is_clipped_only_when_its_norm_strictly_exceeds_the_radius():
+    radius = 0.3
+    columns = torch.ones(2, dtype=torch.bool)
+    for norm, clipped in ((radius * (1 - 1e-9), False), (radius * (1 + 1e-9), True)):
+        stored = torch.tensor([[norm, norm], [0.0, 0.0]], dtype=torch.float64)
+        reference = stored.t().clone()
+        torch.embedding_renorm_(reference, torch.tensor([0, 1]), radius, 2.0)
+        torch_ops.renorm_columns_(stored, columns, 1.0, radius, 2.0)
+        assert torch.equal(stored.t(), reference)
+        assert (not torch.equal(stored[0], torch.full((2,), norm, dtype=torch.float64))) is clipped
+
+
+def _table_and_transposed_lookup():
+    """A table W (hidden x vocab) read by a lookup of ids, and its tied transpose reading one-hot ids over hidden."""
+    graph = Graph()
+    vocab, hidden = graph.dim("vocab"), graph.dim("hidden", width=1)
+    read = graph.linear(graph.input("ids", vocab), hidden, "W")
+    transposed = graph.linear(graph.input("hidden_ids", hidden), vocab, "W2", shared="W")
+    return graph, read, transposed
+
+
+def test_a_norm_ball_rejects_a_transposed_lookup():
+    graph, _, transposed = _table_and_transposed_lookup()
+    with pytest.raises(ValueError, match="untransposed lookup"):
+        graph.limit_columns(transposed, NormBall(1.0))
+
+
+def test_a_norm_ball_is_not_executed_by_a_transposed_lookup():
+    graph, read, transposed = _table_and_transposed_lookup()
+    graph.limit_columns(read, NormBall(1.0))
+    op = transposed.producer
+    with pytest.raises(ValueError, match="untransposed"):
+        primitives.of(op).constrain(op, [torch.eye(3)], torch.zeros(3, 7), 1.0)
+
+
+def test_a_norm_ball_on_a_parameter_map_rejects():
+    class Mapped(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.weight = nn.Parameter(torch.ones(7, width))
+
+        def forward(self, tokens):
+            return F.embedding(tokens, 2 * self.weight, max_norm=1.0)
+
+    with pytest.raises(FrontendError, match="parameter map"):
+        trace(Mapped, lambda _m: (TOKENS,), (4, 8), {"tokens": "BT"})
