@@ -93,8 +93,8 @@ def test_unbind_last_feature_axis_executes_exactly(dim):
     trace(LastAxis, lambda _: (torch.randn(2, 4, 3),), (8, 16), {"x": "BTF"})
 
 
-@pytest.mark.parametrize("operation", ["unbind", "split", "chunk", "tensor_split", "feature", "position"])
-def test_selection_first_step_rejects_sparse_executor_gradients(operation):
+@pytest.mark.parametrize("operation", ["unbind", "split", "chunk", "tensor_split", "feature"])
+def test_feature_selection_executes_sparse_gradient_and_rejects_first_step(operation):
     from types import SimpleNamespace
     from tensor_engine.primitives.reshape import Reshape
     from tensor_engine.step_constants import Stat
@@ -114,7 +114,7 @@ def test_selection_first_step_rejects_sparse_executor_gradients(operation):
                 return x.tensor_split(3, -1)[0]
             if operation == "feature":
                 return x[..., :1]
-            return x[:, :1, :]
+            raise AssertionError(operation)
 
     traced = trace(Selection, lambda _: (torch.ones(2, 3, 3),), (8, 16), {"x": "BTF"})
     op = next(op for op in traced.graph.ops if op.attrs.get("slice"))
@@ -124,6 +124,54 @@ def test_selection_first_step_rejects_sparse_executor_gradients(operation):
     assert gradient.square().mean().sqrt().item() == pytest.approx(3 ** -0.5)
     with pytest.raises(NotImplementedError, match=rf"{op.output.name}.*selection.*first-step"):
         Reshape().first_step(op, [Stat(1.0)], (1.0, 0.0), None)
+
+
+@pytest.mark.parametrize("positions", [[0, 2], [0, 0, 2]])
+def test_position_index_table_first_step_rejects_joint_gradient_moments(positions):
+    from tensor_engine.step_constants import step_constants
+    from tensor_engine.torch_model import GraphModel, Shape
+
+    class Selection(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.output = nn.Linear(width, 3, bias=False)
+
+        def forward(self, x):
+            return self.output(x[:, positions, :])
+
+    traced = trace(Selection, lambda m: (torch.ones(2, 4, m.output.in_features),),
+                   (8, 16), {"x": "BTF"})
+    derivation = derive_for(traced.graph, ADAM)
+    base = {name: size for name, size in traced.base_sizes.items() if name in traced.graph.dims}
+    model = GraphModel(traced.graph, derivation, parameterize(derivation, ADAM),
+                       Shape(base, traced.ratios({"width": 8}), {}))
+    with pytest.raises(NotImplementedError, match=r"getitem.*selection.*joint gradient moments"):
+        step_constants(model, ADAM, batch=2, seq_len=4)
+
+
+def test_traced_selection_and_direct_consumer_rejects_selection_first_step():
+    from tensor_engine.step_constants import step_constants
+    from tensor_engine.torch_model import GraphModel, Shape
+
+    class Reconverged(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.hidden = nn.Linear(width, 4, bias=False)
+            self.direct = nn.Linear(4, 3, bias=False)
+            self.selected = nn.Linear(1, 3, bias=False)
+
+        def forward(self, x):
+            hidden = self.hidden(x)
+            return self.direct(hidden) + self.selected(hidden[..., :1])
+
+    traced = trace(Reconverged, lambda m: (torch.randn(2, 4, m.hidden.in_features),),
+                   (8, 16), {"x": "BTF"})
+    derivation = derive_for(traced.graph, ADAM)
+    base = {name: size for name, size in traced.base_sizes.items() if name in traced.graph.dims}
+    model = GraphModel(traced.graph, derivation, parameterize(derivation, ADAM),
+                       Shape(base, traced.ratios({"width": 8}), {}))
+    with pytest.raises(NotImplementedError, match=r"getitem.*selection.*first-step"):
+        step_constants(model, ADAM, batch=2, seq_len=4)
 
 
 @pytest.mark.parametrize("operation", ["unbind", "split", "chunk", "tensor_split"])
@@ -191,7 +239,7 @@ def test_tuple_slice_varying_arguments_are_rejected(operation, vary):
 
 @pytest.mark.parametrize("dim", [2, -1])
 @pytest.mark.parametrize("check", [False, True])
-def test_unbind_growing_axis_gradient_scaling_is_rejected(dim, check):
+def test_unbind_growing_axis_gradient_scaling_is_supported(dim, check):
     class Selection(nn.Module):
         def __init__(self, width):
             super().__init__()
@@ -208,8 +256,9 @@ def test_unbind_growing_axis_gradient_scaling_is_rejected(dim, check):
     torch.testing.assert_close(torch.stack(gradients), torch.tensor(
         [8 ** -0.5, 16 ** -0.5], dtype=torch.float64))
     example = lambda m: (torch.ones(2, 4, m.width, dtype=torch.float64),)
-    with pytest.raises(FrontendError, match="getitem.*unbind selection from a growing axis"):
-        trace(Selection, example, (8, 16), {"x": "BTF"}, check=check)
+    traced = trace(Selection, example, (8, 16), {"x": "BTF"}, check=check)
+    op = next(op for op in traced.graph.ops if "physical_index" in op.attrs)
+    assert of(op).backward(op, [n(0)], n(0), None, None, None) == [n(Fraction(-1, 2))]
 
 
 @pytest.mark.parametrize("selection", [0, [0], slice(0, 1)])
@@ -6447,7 +6496,7 @@ def test_traced_input_extents_reach_attention_predictions_and_first_step():
     value_rms, value_rho = predicted["attn_v_append"][0]
     assert predicted["attn_attended"][0][0] == pytest.approx(
         attend_out(3, predicted["attn_scores"][0][0], value_rms, value_rho, "none", 6)[0])
-    with pytest.raises(NotImplementedError, match="non-bijective selection"):
+    with pytest.raises(NotImplementedError, match="attn_k_token_source.*selection.*joint gradient moments"):
         step_constants(model, ADAM, batch=2, seq_len=3)
     traced.graph.position_extents.clear()
     with pytest.raises(ValueError, match="concrete extent for input 'source' axis"):

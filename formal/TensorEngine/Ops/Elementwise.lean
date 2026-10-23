@@ -138,6 +138,10 @@ def normResidualVjpStep [Zero α] [One α] [Add α] [Sub α] [Mul α] [Div α] [
     entry i of the result is entry `σ i` of the input. -/
 def reindex {m n : Nat} (σ : Fin m → Fin n) (x : Fin n → α) : Fin m → α := fun i => x (σ i)
 
+/-- Scatter into the selected coordinates, summing if an index is repeated. -/
+def scatter [Zero α] [Add α] {m n : Nat} (σ : Fin m → Fin n) (x : Fin m → α) : Fin n → α :=
+  fun j => sumFin m fun i => if σ i = j then x i else 0
+
 /-- `torch.cat` of two vectors along the feature axis. -/
 def concat2 {m n : Nat} (a : Fin m → α) (b : Fin n → α) : Fin (m + n) → α :=
   Fin.addCases (motive := fun _ => α) a b

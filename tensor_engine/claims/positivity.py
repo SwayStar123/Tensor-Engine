@@ -908,7 +908,7 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     # ----- reshape -----
     ('reshape', 'forward', 'reshape_forward', 0, 'x0'): 'exact',
     ('reshape', 'delta', 'reshape_forward', 0, 'dx0'): 'exact',
-    ('reshape', 'backward', 'reshape_forward', 0, 'in0: g'): 'exact',
+    ('reshape', 'backward', 'reshape_backward_scatter', 0, 'in0: g'): 'exact',
     # ----- position mean -----
     ('position_mean', 'forward', 'passthrough', 0, 'x0'): 'exact',
     ('position_mean', 'delta', 'passthrough', 0, 'dx0'): 'exact',
