@@ -8,6 +8,9 @@
   until parameter-gradient count lineage is tracked, and the reference execution golden records the new primitive.
   P0.10.3 remains open for maxima and trained-change validation.
 
+- **P0.10.1 parameter views, partial (2026-10-22).** Execute indexed and axis-preserving views, including composed
+  singleton reshapes at new scaling sizes, exactly; reject matrix views whose raw-axis lineage is unknown.
+
 - **P0.1 normalised-stream half-depth scores (2026-10-22).** At branch scale L^-1/2, unit Q/K gains are stable but
   leave the attention path lazy, so the linearised score is not a gain gauge; failed desideratum solves now report their
   stability conflict in `unmet()["conflict"]`.

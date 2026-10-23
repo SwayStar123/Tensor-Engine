@@ -641,10 +641,16 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     Structural role keys and trainable multiplicative factor groups are exported (done); exposure, shared-output
     groups, MLA's one-to-many conversion policy and numeric path constants remain open; role keys do not tell heads
     from experts axes of equal exponent, and `s` vs `o` axes follow the user's declared base-size scalings.
-    1. **Graph equals model.** The default trace-time differential check is done (P0.10.1; `docs/done.md`). Open:
-       exact feature slices and indexed parameter views. Unsupported physical
-       operations reject regardless of `check`; supported exponent-only channel operations require `check=False` until executable.
-       P0.10.1 covariance constants remain open. Fixed-table (`table_value`) moment, first-step and TP statistics reject
+    1. **Graph equals model.** The default trace-time differential check, ordinary feature slices, indexed parameter
+       views, and axis-preserving parameter layouts are supported. Open: structural lineage through parameter
+       reshapes/flattening that merge or split non-singleton axes; these views currently reject at matrix use. Also
+       open: HDiT's sliced-feature physical reshape, frontier
+       hyper-connection gradients, and stateful buffer mutation remain non-executable. Unsupported physical
+       operations must reject regardless of `check`; these supported cases still require documented `check=False`: HDiT's sliced-feature physical reshape
+       (`tests/test_hdit.py`, `tests/test_frontend.py` mask test, `tools/behaviour_dump.py`), frontier hyper-connections
+       (`tests/propagation_cases.py`), stateful buffer mutation (`tests/test_frontend.py`).
+       Derive covariance constants for correlated permutations and table multipliers.
+       Fixed-table (`table_value`) moment, first-step and TP statistics reject
        explicitly; `buffer` scale statistics ignore the table values (open). Products and sums of operands sharing a
        source (correlated permutations, residual branches) are silently treated as independent, with no rejection;
        a lineage-overlap detector that rejects them is the small next step. Exact treatment needs stochastic source

@@ -30,8 +30,9 @@ def test_hdit_traces_and_gets_consistent_width_rules():
     """Token merge/split, AdaRMSNorm from a mapping network, cosine attention with per-head
     scales, lerp skips, GEGLU, zero-init projections: traced from ordinary PyTorch code.
 
-    Full execution still rejects physical feature slices; its diagnostic is tested below.
+    Execution rejects sliced-feature reshapes.
     """
+    # check=False: missing executable rule for HDiT's sliced-feature physical reshape (todo P0.10.1).
     t = trace(HDiT, lambda m: (torch.randn(2, 3, 32, 32), torch.randn(2, 1)), (32, 64), {"x": "BCHW", "c_noise": "BF"}, check=False)
     d = derive(t.graph)
     r = parameterize(d, ADAM)
@@ -81,6 +82,7 @@ def test_shared_conditioning_couples_stack_depths(hdit_half_derivation):
 def test_hdit_depth_from_code_gives_each_stack_its_own_axis():
     """From ordinary code with the stacks declared: each stack's zero-initialised output projections
     get lr ~ 1/L of that stack's own depth; nothing else carries a depth factor in its lr."""
+    # check=False: missing executable rule for HDiT's sliced-feature physical reshape (todo P0.10.1).
     t = trace(HDiT, lambda m: (torch.randn(2, 3, 32, 32), torch.randn(2, 1)), (32, 64), {"x": "BCHW", "c_noise": "BF"},
               stacks={"down": "depth_outer", "up": "depth_outer", "mid": "depth_mid"}, check=False)
     d = derive(t.graph)
@@ -100,8 +102,10 @@ def test_hdit_stacks_found_by_building_two_depths():
     the stacks found are the ones declared above, with the same rules."""
     images = lambda m: (torch.randn(2, 3, 32, 32), torch.randn(2, 1))  # noqa: E731
     layouts = {"x": "BCHW", "c_noise": "BF"}
+    # check=False: missing executable rule for HDiT's sliced-feature physical reshape (todo P0.10.1).
     declared = trace(HDiT, images, (32, 64), layouts,
                      stacks={"down": "depth_outer", "up": "depth_outer", "mid": "depth_mid"}, check=False)
+    # check=False: same missing HDiT sliced-feature physical reshape rule (todo P0.10.1).
     found = trace(lambda width, depth_outer, depth_mid: HDiT(width, depth_outer=depth_outer, depth_mid=depth_mid),
                   images, None, layouts, axes={"width": (32, 64), "depth_outer": (1, 2), "depth_mid": (1, 2)},
                   check=False)
@@ -133,6 +137,7 @@ def test_independent_level_widths_derive_cross_level_rules():
     """width_outer and width_mid as separate axes: merge (outer -> middle) is a readout along the
     outer axis and an input layer along the middle axis, so init and lr ~ 1/width_outer; split is the
     mirror image; each level's own weights see only their own axis; nothing couples."""
+    # check=False: missing executable rule for HDiT's sliced-feature physical reshape (todo P0.10.1).
     t = trace(HDiT, lambda m: (torch.randn(2, 3, 32, 32), torch.randn(2, 1)), None, {"x": "BCHW", "c_noise": "BF"},
               axes={"width_outer": (32, 64), "width_mid": (64, 128)}, check=False)
     d = derive(t.graph)

@@ -336,15 +336,15 @@ def traced_section() -> list[str]:
         "llama_gqa": lambda: trace(lambda w: Llama(w, kv_heads=max(1, w // 32)), llama_tokens, (32, 64),
                                     {"idx": "BT"}),
         "llama": lambda: trace(Llama, llama_tokens, (32, 64), {"idx": "BT"}),
+        # check=False (all three hdit entries): HDiT's sliced-feature physical reshape has no executable rule (todo P0.10.1).
         "hdit": lambda: trace(HDiT, images, (32, 64), {"x": "BCHW", "c_noise": "BF"}, check=False),
         "hdit_stacks": lambda: trace(HDiT, images, (32, 64), {"x": "BCHW", "c_noise": "BF"},
                                      stacks={"down": "depth_outer", "up": "depth_outer", "mid": "depth_mid"}, check=False),
         "hdit_axes": lambda: trace(HDiT, images, None, {"x": "BCHW", "c_noise": "BF"},
                                    axes={"width_outer": (32, 64), "width_mid": (64, 128)}, check=False),
         # the cross-architecture suite's models (experiments/models), one block per stack
-        # ViT requires mean-pool execution.
         "vit": lambda: trace(lambda w: ViT(w, n_layer=1), cifar, (64, 128), {"x": "BCHW"},
-                             stacks={"blocks": "depth"}, check=False),
+                             stacks={"blocks": "depth"}),
         "resnet": lambda: trace(lambda w: ResNet(w, n_layer=1), cifar, (16, 32), {"x": "BCHW"},
                                 stacks={"blocks": "depth"}),
         "lora": lambda: trace(lambda w: lora_gpt(w, 8, n_layer=1, block_size=32, head_dim=32), lora_tokens, (64, 128),
