@@ -17,7 +17,7 @@ from .sde import CertificateStatus, CorrectorStatus, TrainingScale, Undetermined
 from .errors import CertificateValidationError, DerivationError
 from .solve import Derivation, derive, resolve_assumptions
 
-SCHEMA_VERSION = 10
+SCHEMA_VERSION = 11
 COEFFICIENTS = ("init_std", "multiplier", "lr", "eps", "weight_decay",
                 "one_minus_beta1", "one_minus_beta2")
 
@@ -29,6 +29,7 @@ class LoadedRules:
     rules: dict[str, Rule]
     base_sizes: dict[str, int | float]
     derivation_rests_on: tuple[Stated, ...]
+    derivation_assumed: tuple[str, ...]
     provenance: dict[str, dict[str, tuple[str, ...]]]
     provenance_computed: bool
     provenance_requires: dict[str, tuple[str, ...]]
@@ -305,7 +306,8 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
             "provenance": {"computed": include_provenance, "method": "single-toggle ablation",
                            "stated_items": "global (not toggleable)",
                            "requires": requires},
-            "derivation_rests_on": rests_on, "numeric_scales": numeric_scales, "parameters": parameters}
+            "derivation_rests_on": rests_on, "derivation_assumed": list(derivation.assumed),
+            "numeric_scales": numeric_scales, "parameters": parameters}
 
 
 def _capture(c: Capture) -> dict:
@@ -314,7 +316,9 @@ def _capture(c: Capture) -> dict:
             "outcome": o.outcome.value, "reason": o.reason,
             "rests_on": [{"name": item.name, "statement": item.statement} for item in o.stated],
             "correction": None if o.correction is None else _expression(o.correction)}
-    return {"law": c.law.value, "position_null": c.position_null, "first_update": c.first_update,
+    return {"law": c.law.value,
+            "law_rests_on": [{"name": item.name, "statement": item.statement} for item in c.law_stated],
+            "position_null": c.position_null, "first_update": c.first_update,
             **{part: obligation(getattr(c, part)) for part in ("own", "population", "persistence", "depth")}}
 
 
@@ -352,9 +356,17 @@ def _load_capture(data, name: str) -> Capture | None:
             raise ValueError(f"{where}: first_update must be a non-boolean int")
         if data["first_update"] < 1:
             raise ValueError(f"{where}: first_update must be positive")
+        if not isinstance(data["law_rests_on"], list):
+            raise ValueError(f"{where}: law_rests_on must be a list")
+        law_stated = []
+        for item in data["law_rests_on"]:
+            if (not isinstance(item, Mapping) or not isinstance(item.get("name"), str)
+                    or not isinstance(item.get("statement"), str)):
+                raise ValueError(f"{where}: each law premise must contain string name and statement")
+            law_stated.append(Stated(item["name"], item["statement"]))
         return Capture(Law(data["law"]), data["position_null"], data["first_update"],
                        *(obligation(data[part], part) for part in ("own", "population", "persistence")),
-                       obligation(data["depth"], "depth", optional=True))
+                       obligation(data["depth"], "depth", optional=True), tuple(law_stated))
     except (KeyError, TypeError) as error:
         raise ValueError(f"{where}: malformed certificate ({error!r})") from None
 
@@ -433,6 +445,11 @@ def load_rules(data: Mapping) -> LoadedRules:
     used |= {axis for scale, _ in numeric_scales.values() for axis in scale.axes}
     sizes = _validate_base_sizes(data["base_sizes"], used)
     assumptions = tuple(Stated(item["name"], item["statement"]) for item in data["derivation_rests_on"])
+    raw_assumed = data["derivation_assumed"]
+    if (not isinstance(raw_assumed, list)
+            or any(not isinstance(item, str) or not item for item in raw_assumed)):
+        raise ValueError("derivation_assumed: expected a list of nonempty strings")
+    assumed = tuple(raw_assumed)
     metadata = data["provenance"]
     requires = {label: tuple(items) for label, items in metadata["requires"].items()}
-    return LoadedRules(result, sizes, assumptions, provenance, metadata["computed"], requires, numeric_scales)
+    return LoadedRules(result, sizes, assumptions, assumed, provenance, metadata["computed"], requires, numeric_scales)

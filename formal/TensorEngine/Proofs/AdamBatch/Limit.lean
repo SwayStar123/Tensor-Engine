@@ -32,13 +32,15 @@ def trainQ (c : Cfg d) (k : Fin 5) (t b : ℕ) : (ℕ → ℝ) → (ℕ → ℝ)
   ![fun u z => h1 c u z t b, fun u z => x1 c u z t b, fun u z => h2 c u z t b, fun u z => vv c u z t,
     fun u z => dd c u z t b] k
 
+/-- A selectable trained quantity of a network state on sample `b`. -/
+def netQState (c : Cfg d) {n : ℕ} (S : Net n d) (k : Fin 5) (b : ℕ) (i : Fin n) : ℝ :=
+  ![bH1 S.U (c.xs b) i, c.act (bH1 S.U (c.xs b) i), bH2 c.act S.W S.U (c.xs b) i, S.v i,
+    bDelta2 c.act c.dact (c.dl b) S.W S.U S.v (c.xs b) i] k
+
 /-- The executed network's trained quantities after t steps on x_b, at neuron i: 0 = h1_(t,b) = bH1,
     1 = act(h1), 2 = h2 = bH2, 3 = the readout weight v_t, 4 = the backprop signal δh2 = bDelta2. -/
 def netQ (c : Cfg d) (T : ℕ) {n : ℕ} (Ws : Idx (K c.B d T + 1) n → ℝ) (k : Fin 5) (t b : ℕ) (i : Fin n) : ℝ :=
-  ![bH1 (run c (init c T Ws) t).U (c.xs b) i, c.act (bH1 (run c (init c T Ws) t).U (c.xs b) i),
-    bH2 c.act (run c (init c T Ws) t).W (run c (init c T Ws) t).U (c.xs b) i, (run c (init c T Ws) t).v i,
-    bDelta2 c.act c.dact (c.dl b) (run c (init c T Ws) t).W (run c (init c T Ws) t).U (run c (init c T Ws) t).v
-      (c.xs b) i] k
+  netQState c (run c (init c T Ws) t) k b i
 
 variable {c : Cfg d} {T : ℕ}
 

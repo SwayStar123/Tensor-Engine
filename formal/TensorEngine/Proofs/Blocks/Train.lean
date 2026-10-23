@@ -182,10 +182,6 @@ def trMom0 (G : Fin S → Fin S → ℝ) : Fin (momN S T) → ℝ :=
   Fin.addCases (motive := fun _ => ℝ) (fun j => G (finProdFinEquiv.symm j).1 (finProdFinEquiv.symm j).2)
     (fun _ => 0)
 
-lemma trMom0_G (G : Fin S → Fin S → ℝ) (p p' : Fin S) : trMom0 S T G (idxG p p') = G p p' := by
-  simp only [trMom0, idxG, Fin.addCases_left, Equiv.symm_apply_apply]
-
-/-- The statistic updating the moment i at step t: the output f_(t, p) = <u_t, o_t,p>_n (all other moments are kept). -/
 def trPsi (t : ℕ) (i : Fin (momN S T)) (v : JV S dh T) : ℝ :=
   Fin.addCases (motive := fun _ => ℝ) (fun _ => v (Fin.castAdd _ i))
     (fun j => if (finProdFinEquiv.symm j).1.val = t then
