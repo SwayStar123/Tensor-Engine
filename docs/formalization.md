@@ -869,7 +869,7 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   degree-one empirical averages converge to the distinct-batch expectation (`adam_batch_tanh_repeated_avg`). Unequal
   weights, dependent distinct inputs and B > d remain open.
 - [x] Round 4, relu with Adam: `claims/adam_relu.py` (L4 — non-smooth activations, above)
-- Open: iid-network-law corollary; ε → 0; that the limit moves
+- Open: iid-network-law corollary (the exact Adam unused-column run-state identity is proved; initial-column identification, measurability, and transport remain); ε → 0; that the limit moves
   (checked numerically)
 
 ## L4 — Muon (`claims/muon_limit.py`)
