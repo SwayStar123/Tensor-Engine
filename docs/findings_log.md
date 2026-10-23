@@ -17,9 +17,7 @@ widths. The gate-gradient transient and `xh` orders remain open.
 
 ## 2026-10-22 — Non-uniform RMS gains invalidate the proposed unweighted attention spread bound
 
-For `q=(1,1)`, gain `(1,2)` and cotangent `(1,1/2)` the executed zero-epsilon RMSNorm VJP is zero while the
-cotangent's projection orthogonal to `q` has squared norm `1/8`, so coordinatewise gain bounds do not imply the
-unweighted `(I-P_q)y` lower bound; use the gain-weighted projection or the scalar initial gain.
+With `q=(1,1)`, gain `(1,2)` and cotangent `(1,1/2)` the executed zero-epsilon RMSNorm VJP is zero while the unweighted tangent projection has squared norm `1/8`, so coordinatewise gain bounds do not give the proposed A4 bound.
 
 ## 2026-10-22 — Product-onset coefficient is conditional
 

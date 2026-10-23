@@ -27,9 +27,9 @@ ATTENTION_VALUE_BACKWARD_ENERGY = Claim(
     name="attention_value_backward_energy",
     used_by="P0.3 W_v initial Adam-step nondegeneracy; generic tested-use pairing consumes this row-energy bound",
     statement=(
-        "For any causal row q (K=q+1 visible keys), `Ops.attendBackV` applied to one output cotangent u gives"
-        "delta^v_j=p_j u. Consequently sum_(j,c) (delta^v_jc)^2 >= ||u||^2/K. This is deterministic,"
-        "uses the executed causal softmax and attend VJP, and has no independence approximation. The"
+        "For any causal row q (K=q+1 visible keys), `Ops.attendBackV` applied to one output cotangent u gives "
+        "delta^v_j=p_j u. Consequently sum_(j,c) (delta^v_jc)^2 >= ||u||^2/K. This is deterministic, "
+        "uses the executed causal softmax and attend VJP, and has no independence approximation. The "
         "probability statement for ||u||^2 under the law is `gaussian_norm_small_ball`. " + _LAW
     ),
     terms=(),
@@ -44,8 +44,8 @@ ATTENTION_SINGLE_KEY_ZERO = Claim(
     name="attention_single_key_zero",
     used_by="P0.3 necessity witness for K >= 2",
     statement=(
-        "For K=1 the executed causal softmax backward row is identically zero, for every score and contrast."
-        "Thus the score-mediated W_q/W_k and q_norm/k_norm gradients vanish. This is a non-vacuity guard, not"
+        "For K=1 the executed causal softmax backward row is identically zero, for every score and contrast. "
+        "Thus the score-mediated W_q/W_k and q_norm/k_norm gradients vanish. This is a non-vacuity guard, not "
         "a hypothesis that restates a positive conclusion."
     ),
     terms=(),
@@ -58,8 +58,8 @@ ATTENTION_ONE_DIM_NORM_VJP_ZERO = Claim(
     name="attention_one_dim_norm_vjp_zero",
     used_by="P0.3 necessity witness for d >= 2 when RMSNorm epsilon is zero",
     statement=(
-        "In dimension d=1 with eps_norm=0 and a nonzero input, the executed `Ops.rmsnormGainVjp` is zero for every"
-        "gain and output cotangent. Hence the W_q/W_k input-side gradients vanish after q/k norm. This proves"
+        "In dimension d=1 with eps_norm=0 and a nonzero input, the executed `Ops.rmsnormGainVjp` is zero for every "
+        "gain and output cotangent. Hence the W_q/W_k input-side gradients vanish after q/k norm. This proves "
         "that d>=2 is necessary rather than convenient."
     ),
     terms=(),
@@ -72,13 +72,13 @@ ATTENTION_NONUNIFORM_GAIN_PROJECTION_COUNTEREXAMPLE = Claim(
     name="attention_nonuniform_gain_projection_counterexample",
     used_by="P0.3 A4: rules out the proposed unweighted P_q spread bound for non-uniform RMSNorm gains",
     statement=(
-        "The proposed A4 deterministic step is false for merely coordinatewise-bounded gains. In d=2, take"
-        "q=(1,1), gain=(1,2), eps_norm=0, and incoming cotangent y=(1,1/2). The executed"
-        "`Ops.rmsnormGainVjp` is zero because gain*y=q is radial, although the unweighted tangent projection"
-        "y-<y,q>/<q,q>q=(1/4,-1/4) has squared norm 1/8. Thus no positive lower bound proportional to"
-        "(g_lo/rho_q)^2 ||(I-P_q)y||^2 follows from g_lo<=gain_c<=g_hi. A valid A4 must either assume the"
-        "initial gain is scalar (as in the executed deep_transformer initialization) or use the gain-weighted"
-        "projection `P_q diag(gain) y`; the requested covariance trace and assembled probability cannot be"
+        "The proposed A4 deterministic step is false for merely coordinatewise-bounded gains. In d=2, take "
+        "q=(1,1), gain=(1,2), eps_norm=0, and incoming cotangent y=(1,1/2). The executed "
+        "`Ops.rmsnormGainVjp` is zero because gain*y=q is radial, although the unweighted tangent projection "
+        "y-<y,q>/<q,q>q=(1/4,-1/4) has squared norm 1/8. Thus no positive lower bound proportional to "
+        "(g_lo/rho_q)^2 ||(I-P_q)y||^2 follows from g_lo<=gain_c<=g_hi. A valid A4 must either assume the "
+        "initial gain is scalar (as in the executed deep_transformer initialization) or use the gain-weighted "
+        "projection `P_q diag(gain) y`; the requested covariance trace and assembled probability cannot be "
         "claimed for non-uniform gains."
     ),
     terms=(),
@@ -95,11 +95,11 @@ ATTENTION_SCALAR_GAIN_NORM_VJP = Claim(
     name="attention_scalar_gain_norm_vjp",
     used_by="P0.3 A4 conditional-trace bound at the executed scalar q-norm initialization",
     statement=(
-        "For eps_norm=0, a nonzero q in dimension d>0, and the scalar gain vector gamma*1, the executed"
-        "`Ops.rmsnormGainVjp` is exactly gamma/rho_q times the Euclidean projection of its incoming"
-        "cotangent y onto q-perp: delta_i=(gamma/rho_q)(y_i-<y,q>/<q,q> q_i), where"
-        "rho_q=sqrt(meanSquare(q)). This is the deterministic projection identity needed by A4. It applies"
-        "at initialization, where the executed q/k-norm gain is scalar; the trained non-uniform-gain case is"
+        "For eps_norm=0, a nonzero q in dimension d>0, and the scalar gain vector gamma*1, the executed "
+        "`Ops.rmsnormGainVjp` is exactly gamma/rho_q times the Euclidean projection of its incoming "
+        "cotangent y onto q-perp: delta_i=(gamma/rho_q)(y_i-<y,q>/<q,q> q_i), where "
+        "rho_q=sqrt(meanSquare(q)). This is the deterministic projection identity needed by A4. It applies "
+        "at initialization, where the executed q/k-norm gain is scalar; the trained non-uniform-gain case is "
         "excluded by `attention_nonuniform_gain_projection_counterexample`."
     ),
     terms=(),
@@ -115,8 +115,8 @@ GAUSSIAN_MATRIX_FOURTH = Claim(
     name="gaussian_matrix_fourth",
     used_by="P0.3 conditional Gaussian small-ball bounds for attention backward",
     statement=(
-        "For a fixed real matrix M and standard independent Gaussian coordinates g, the executed finite sums satisfy"
-        "E||Mg||^4 <= 3||M||_F^4. This is A2's fourth-moment input; M is deterministic here, so the conditional"
+        "For a fixed real matrix M and standard independent Gaussian coordinates g, the executed finite sums satisfy "
+        "E||Mg||^4 <= 3||M||_F^4. This is A2's fourth-moment input; M is deterministic here, so the conditional "
         "extension requires applying this theorem to each value of an independent measurable random M."
     ),
     terms=(),
@@ -133,8 +133,8 @@ GAUSSIAN_NORM_MOMENTS = Claim(
     name="gaussian_norm_moments",
     used_by="P0.3 sharpened W_v Paley-Zygmund probability bound",
     statement=(
-        "For d independent standard Gaussian coordinates, E||g||^2=d and E||g||^4=d(d+2). These are the exact"
-        "A3 moments which give P(||sigma_u g||^2 >= theta d sigma_u^2) >= (1-theta)^2 d/(d+2) by"
+        "For d independent standard Gaussian coordinates, E||g||^2=d and E||g||^4=d(d+2). These are the exact "
+        "A3 moments which give P(||sigma_u g||^2 >= theta d sigma_u^2) >= (1-theta)^2 d/(d+2) by "
         "Paley-Zygmund. The probability inequality is `gaussian_norm_small_ball`."
     ),
     terms=(),
@@ -150,9 +150,9 @@ PALEY_ZYGMUND_FINITE = Claim(
     name="paley_zygmund_finite",
     used_by="P0.3 distribution-free small-ball step on finite probability spaces",
     statement=(
-        "Mathlib-free Paley--Zygmund: represent a finite probability mass by squared amplitudes h_i^2 with"
-        "sum h_i^2=1. For nonnegative Y with mean mu>0, second moment nu>0, and 0<=theta<1, the mass of"
-        "{Y>=theta mu} is at least (1-theta)^2 mu^2/nu. The proof is the indicator-event split followed by"
+        "Mathlib-free Paley--Zygmund: represent a finite probability mass by squared amplitudes h_i^2 with "
+        "sum h_i^2=1. For nonnegative Y with mean mu>0, second moment nu>0, and 0<=theta<1, the mass of "
+        "{Y>=theta mu} is at least (1-theta)^2 mu^2/nu. The proof is the indicator-event split followed by "
         "finite Cauchy--Schwarz; no probabilistic theorem is assumed."
     ),
     terms=(),
@@ -171,8 +171,8 @@ PALEY_ZYGMUND = Claim(
     name="paley_zygmund",
     used_by="P0.3 probability-space small-ball step for attention backward",
     statement=(
-        "On a probability space, if a strongly measurable nonnegative real random variable Y is in L2 and has"
-        "positive mean, then P(Y >= theta E[Y]) >= (1-theta)^2 E[Y]^2/E[Y^2] for 0<=theta<1."
+        "On a probability space, if a strongly measurable nonnegative real random variable Y is in L2 and has "
+        "positive mean, then P(Y >= theta E[Y]) >= (1-theta)^2 E[Y]^2/E[Y^2] for 0<=theta<1. "
         "The event uses the non-strict inequality, exactly as required by the attention small-ball bounds."
     ),
     terms=(),
@@ -189,8 +189,8 @@ GAUSSIAN_NORM_SMALL_BALL = Claim(
     name="gaussian_norm_small_ball",
     used_by="P0.3 W_v initial backward small-ball probability",
     statement=(
-        "For d>0 independent standard Gaussian coordinates with measurable representatives and 0<=theta<1,"
-        "P(||g||^2 >= theta*d) >= (1-theta)^2*d/(d+2). Scaling g by sigma_u gives the stated A3 threshold"
+        "For d>0 independent standard Gaussian coordinates with measurable representatives and 0<=theta<1, "
+        "P(||g||^2 >= theta*d) >= (1-theta)^2*d/(d+2). Scaling g by sigma_u gives the stated A3 threshold "
         "theta*d*sigma_u^2 whenever sigma_u is nonzero (the zero scale is intentionally excluded)."
     ),
     terms=(),
@@ -207,9 +207,9 @@ GAUSSIAN_MATRIX_SMALL_BALL = Claim(
     name="gaussian_matrix_small_ball",
     used_by="P0.3 conditional W_q/W_k Gaussian small-ball step",
     statement=(
-        "For a fixed nonzero real matrix M, standard independent Gaussian coordinates with measurable"
-        "representatives, and 0<=theta<1, P(||Mg||^2 >= theta||M||_F^2) >= (1-theta)^2/3."
-        "This is the fixed-conditioning-value A2 corollary; the random-M form is"
+        "For a fixed nonzero real matrix M, standard independent Gaussian coordinates with measurable "
+        "representatives, and 0<=theta<1, P(||Mg||^2 >= theta||M||_F^2) >= (1-theta)^2/3. "
+        "This is the fixed-conditioning-value A2 corollary; the random-M form is "
         "`conditional_gaussian_matrix_small_ball`."
     ),
     terms=(),
@@ -228,11 +228,11 @@ CONDITIONAL_GAUSSIAN_MATRIX_SMALL_BALL = Claim(
     name="conditional_gaussian_matrix_small_ball",
     used_by="P0.3 W_q/W_k conditional Gaussian small-ball step on the explicit product law",
     statement=(
-        "On the explicit product probability space Omega1 x Omega2, let M be a measurable matrix-valued"
-        "function of Omega1, let g on Omega2 have independent standard Gaussian coordinates, and let E be a"
-        "measurable Omega1-event on which ||M||_F^2>0. For 0<=theta<1, the product probability of"
-        "{w1 in E and theta||M(w1)||_F^2<=||M(w1)g(w2)||^2} is at least"
-        "ofReal((1-theta)^2/3) times the probability of E. This is A2 without an abstract independence"
+        "On the explicit product probability space Omega1 x Omega2, let M be a measurable matrix-valued "
+        "function of Omega1, let g on Omega2 have independent standard Gaussian coordinates, and let E be a "
+        "measurable Omega1-event on which ||M||_F^2>0. For 0<=theta<1, the product probability of "
+        "{w1 in E and theta||M(w1)||_F^2<=||M(w1)g(w2)||^2} is at least "
+        "ofReal((1-theta)^2/3) times the probability of E. This is A2 without an abstract independence "
         "hypothesis: Fubini and the fixed-matrix small-ball theorem apply to every w1 in E."
     ),
     terms=(),
@@ -255,10 +255,10 @@ ATTENTION_SCORE_BOUND = Claim(
     name="attention_score_bound",
     used_by="P0.3 deterministic bounded-score and softmax-mass step",
     statement=(
-        "For the executed RMS-normalisation and contraction, gains bounded in absolute value by g_hi and"
-        "eps_norm>=0 give |z|<=f*d*g_hi^2 when 0<=f. Therefore every unmasked executed causal-softmax"
-        "entry is at least exp(-2*f*d*g_hi^2)/K. The Lean identity proves only the score bound"
-        "|z|<=f*d*g_hi^2; the entry bound is the pre-existing `Positivity.softmax_entry_lower`. The centred"
+        "For the executed RMS-normalisation and contraction, gains bounded in absolute value by g_hi and "
+        "eps_norm>=0 give |z|<=f*d*g_hi^2 when 0<=f. Therefore every unmasked executed causal-softmax "
+        "entry is at least exp(-2*f*d*g_hi^2)/K. The Lean identity proves only the score bound "
+        "|z|<=f*d*g_hi^2; the entry bound is the pre-existing `Positivity.softmax_entry_lower`. The centred "
         "score-gradient energy bound is open."
     ),
     terms=(),
@@ -274,11 +274,11 @@ ATTENTION_QUERY_CONDITIONAL_TRACE = Claim(
     name="attention_query_conditional_trace",
     used_by="P0.3 A4 conditional covariance of the scalar-gain query backward signal",
     statement=(
-        "Fix K keys and let v_j be their projections onto q-perp, with S_q=sum_j ||v_j-mean(v)||^2 and"
-        "m=exp(-2B)/K. The Lean identity is only the finite-matrix inequality: for any reals gamma, rho>0, f,"
-        "sigma and scores with |z_j|<=B, (gamma/rho*f)^2*sigma^2*||Ops.causalSoftmaxBackRow(z)(v)||_F^2 >="
-        "(gamma/rho)^2*f^2*sigma^2*m^2*S_q. It does NOT contain the scalar-gain RMS VJP, the contract backward or"
-        "the Gaussian covariance, so the identification of the left side with the conditional covariance trace of"
+        "Fix K keys and let v_j be their projections onto q-perp, with S_q=sum_j ||v_j-mean(v)||^2 and "
+        "m=exp(-2B)/K. The Lean identity is only the finite-matrix inequality: for any reals gamma, rho>0, f, "
+        "sigma and scores with |z_j|<=B, (gamma/rho*f)^2*sigma^2*||Ops.causalSoftmaxBackRow(z)(v)||_F^2 >= "
+        "(gamma/rho)^2*f^2*sigma^2*m^2*S_q. It does NOT contain the scalar-gain RMS VJP, the contract backward or "
+        "the Gaussian covariance, so the identification of the left side with the conditional covariance trace of "
         "delta^q is open. " + _LAW
     ),
     terms=(),
@@ -299,9 +299,9 @@ ATTENTION_QUERY_SPREAD = Claim(
     name="attention_query_spread",
     used_by="P0.3 A4 Gaussian projected-key spread",
     statement=(
-        "For K>0, the centred projected-key spread has the exact deterministic decomposition"
-        "S_q=sum_j||v_j||^2-||sum_j v_j||^2/K and hence 0<=S_q<=sum_j||v_j||^2; this is all the Lean identity"
-        "proves. NOT proved here (open): the evaluation E[S_q]=(K-1)(d-1)gamma^2 from"
+        "For K>0, the centred projected-key spread has the exact deterministic decomposition "
+        "S_q=sum_j||v_j||^2-||sum_j v_j||^2/K and hence 0<=S_q<=sum_j||v_j||^2; this is all the Lean identity "
+        "proves. NOT proved here (open): the evaluation E[S_q]=(K-1)(d-1)gamma^2 from "
         "`gaussian_rms_direction_moment` and independence of the keys, and the pointwise bound S_q<=K d gamma^2."
     ),
     terms=(),
@@ -317,12 +317,11 @@ GAUSSIAN_RMS_DIRECTION_MOMENT = Claim(
     name="gaussian_rms_direction_moment",
     used_by="P0.3 A4/A5 rotational-invariance moment for epsilon-zero scalar q/k norm",
     statement=(
-        "Let z have the explicit product law of d independent N(0,v) coordinates, with d>0 and v>0."
-        "For the executed epsilon-zero RMS norm with scalar gain gamma,"
-        "E[k_hat_c k_hat_c']=gamma^2 delta_cc'. Equivalently,"
-        "E[k k^T/(||k||^2/d)]=I_d before applying the gain. This is the missing L1 rotational-invariance"
-        "bridge: the proof uses the already-proved sign/permutation symmetry of Mathlib's product Gaussian,"
-        "the pointwise RMS trace off the Gaussian-null origin, and no assumed moment conclusion."
+        "Let z have the explicit product law of d independent N(0,v) coordinates, with d>0 and v>0. "
+        "For the executed epsilon-zero RMS norm with scalar gain gamma, "
+        "E[k_hat_c k_hat_c']=gamma^2 delta_cc'. Equivalently, "
+        "E[k k^T/(||k||^2/d)]=I_d before applying the gain. The proof uses the sign/permutation symmetry of Mathlib's product Gaussian "
+        "and the pointwise RMS trace off the Gaussian-null origin."
     ),
     terms=(),
     lean_identity="""
@@ -338,9 +337,9 @@ ATTENTION_REVERSE_MARKOV = Claim(
     name="attention_reverse_markov",
     used_by="P0.3 key-spread events in the W_q/W_k attention backward bounds",
     statement=(
-        "For a finite probability mass, if 0<=X<=M, E[X]>=mu>0, and 0<=alpha<1, then"
-        "P(X>=alpha*mu)>=(1-alpha)*mu/(M-alpha*mu), provided M>alpha*mu."
-        "This is the bounded-variable reverse-Markov step needed for A4/A5; it does not by itself establish"
+        "For a finite probability mass, if 0<=X<=M, E[X]>=mu>0, and 0<=alpha<1, then "
+        "P(X>=alpha*mu)>=(1-alpha)*mu/(M-alpha*mu), provided M>alpha*mu. "
+        "This is the bounded-variable reverse-Markov step needed for A4/A5; it does not by itself establish "
         "the Gaussian key-spread moment."
     ),
     terms=(),
@@ -357,11 +356,11 @@ ATTENTION_SPREAD_RADIUS_EVENT = Claim(
     name="attention_spread_radius_event",
     used_by="P0.3 A4 Gaussian spread/radius event under the explicit product law",
     statement=(
-        "On a probability space, let S be the projected-key spread and rho2 the squared query RMS."
-        "If 0<=S<=M, E[S]=mu>0, E[rho2]=s^2, and 0<=alpha<1 with alpha*mu<M, then"
-        "P(S>=alpha*mu and rho2<=R^2)>=(1-alpha)*mu/(M-alpha*mu)-s^2/R^2 (reverse Markov plus Markov)."
-        "NOT proved here (open): the instantiation of mu, M and E[rho2] with the explicit L1 product Gaussian"
-        "law (mu=(K-1)(d-1)gamma^2, M=K*d*gamma^2, E[rho2]=s^2); only the second-moment matrix of"
+        "On a probability space, let S be the projected-key spread and rho2 the squared query RMS. "
+        "If 0<=S<=M, E[S]=mu>0, E[rho2]=s^2, and 0<=alpha<1 with alpha*mu<M, then "
+        "P(S>=alpha*mu and rho2<=R^2)>=(1-alpha)*mu/(M-alpha*mu)-s^2/R^2 (reverse Markov plus Markov). "
+        "NOT proved here (open): the instantiation of mu, M and E[rho2] with the explicit L1 product Gaussian "
+        "law (mu=(K-1)(d-1)gamma^2, M=K*d*gamma^2, E[rho2]=s^2); only the second-moment matrix of "
         "`gaussian_rms_direction_moment` is proved. " + _LAW
     ),
     terms=(),
@@ -381,12 +380,12 @@ CONDITIONAL_EVENT_SMALL_BALL = Claim(
     name="conditional_event_small_ball",
     used_by="P0.3 conditional small ball on a fixed event, for the W_q route (not wired to the executed ops)",
     statement=(
-        "Pure measure theory on OmegaQ x OmegaA. M is an arbitrary measurable matrix-valued function; B, f,"
-        "sigma, glo, s, R, K, d only enter the constants beta and L. If E is measurable with"
-        "P(E)>=beta-s^2/R^2>0 and ||M(w)||_F^2>=L on E, then for 0<theta<1"
-        "P(sum_i lin(M_i,g)^2 >= theta*L) >= (1-theta)^2/3*(beta-s^2/R^2). This is"
-        "`conditional_gaussian_matrix_small_ball` plus monotonicity in the threshold. It is NOT the final W_q"
-        "assembly: nothing ties M to `Ops.causalSoftmaxBackRow`, `Ops.contract` or `Ops.rmsnormGainVjp`, the"
+        "Pure measure theory on OmegaQ x OmegaA. M is an arbitrary measurable matrix-valued function; B, f, "
+        "sigma, glo, s, R, K, d only enter the constants beta and L. If E is measurable with "
+        "P(E)>=beta-s^2/R^2>0 and ||M(w)||_F^2>=L on E, then for 0<theta<1 "
+        "P(sum_i lin(M_i,g)^2 >= theta*L) >= (1-theta)^2/3*(beta-s^2/R^2). This is "
+        "`conditional_gaussian_matrix_small_ball` plus monotonicity in the threshold. It is NOT the final W_q "
+        "assembly: nothing ties M to `Ops.causalSoftmaxBackRow`, `Ops.contract` or `Ops.rmsnormGainVjp`, the "
         "event E is not shown to have the stated measure, and the conclusion is not about delta^q. " + _LAW
     ),
     terms=(),
