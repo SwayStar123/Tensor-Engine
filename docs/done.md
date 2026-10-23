@@ -9,6 +9,10 @@
   operator-norm and denominator bounds; the float64 probe now caches exact block Jacobians and reports exact all-suffix
   SVD norms (finite grid, n <= 64 at L = 64). Trained Gaussian MLP and attention transport remains open.
 
+- **P0.1 skew-orthogonal Adam, numerical check (2026-10-23).** `normalized_stream_depth.py --structured` checks the
+  source's (11)/(12) on the shipped normalised residual (max ratios 0.1930 / 0.001897 on a finite grid); the Lean
+  formalization is parked because the per-block estimate (16) was not proved.
+
 - **P0.11 post-filter transfer validation (partial, 2026-10-22).** Filter/map/decay tail-energy prediction with its
   map-error band and three-block batch / duration (to 16x) measurements; a valid cross-condition null and verdict remain open.
 

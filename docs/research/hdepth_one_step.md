@@ -230,7 +230,13 @@ h_{l+1} = Norm(h_l + c a_l ⊙ (Norm(F_l(h_l)) − h_l)), c = L^−α, a_l a lea
   vs e^−½ = 0.607); (2) has an O(s³) remainder (n = 4096); C2, d* and the λ bound reproduce. With δ_F ~ nη_W per block
   and a coherent own channel, a bounded, lr-linear stream response needs Lc(a0 nη_W + η_a) = Θ(1): the α = ½ rates;
   matched ε is the gradient size c/n of both groups; a0 ~ L^−½ gives Θ(1) own change. Imposed α = 1 reproduces the
-  α = 1 column. Not checked: the structured-block theorem and the MLP transport bound (now an engine assumption).
+  α = 1 column. **Structured numerical check (2026-10-23):**
+  `experiments/normalized_stream_depth.py --structured` hand-codes the first Adam direction g/(|g|+ε) with the source's
+  rates (λ k_L/n, λ k_L, ε = e c/n; same exponents as the engine's α = ½ / α = 1 rules) on skew-orthogonal blocks
+  through the shipped `torch_ops.normalized_residual` (float64; L ∈ {4,16,64}, n ∈ {16,64}, both α, seed 0, λ = 0.01):
+  max ratios 0.1930 to (11), 0.001897 to (12). Evidence, not a proof. Lean parked 2026-10-23 after three rounds;
+  missing: the parameter-to-block estimate (16): for W = R + ΔW, a = a0 + Δa with ‖ΔW‖_op ≤ λ k_L, ‖Δa‖_∞ ≤ λ k_L,
+  ‖Φ(h) − Q h‖ ≤ C c k_L λ uniformly on the unit sphere. The MLP transport bound is unchecked (an engine assumption).
 - **Shipped path** (`experiments/normalized_stream_depth.py`, MLP stack, n = 64 / 128, L = 16 / 64 / 256, three
   seeds): the α = ½ rules give own-change slopes −0.49 / −0.50 and depth-stable movement. At base lr 0.5 the
   preregistered lr-linearity (halving ratio ≥ 1.8) failed in every arm (α = ½: 1.37–1.56, α = 1: 1.56–1.60; movement
