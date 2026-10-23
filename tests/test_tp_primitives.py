@@ -14,7 +14,7 @@ from fractions import Fraction
 import pytest
 import torch
 
-from tensor_engine import ADAM, MUON, SGD, derive_for, parameterize
+from tensor_engine import ADAM, MUON, SGD, Undetermined, derive_for, parameterize
 
 from .tp_checks import limit_vs_finite
 from tensor_engine.model_zoo.models import dropout_mlp
@@ -486,8 +486,9 @@ def test_gradients_match_finite_width(case):
         tokens, targets, inputs = data(positions=6, dense=8)
         graph, extra = conformance_graph(), {"inputs": inputs}
         base = {"in": 16, "d": 16, "heads": 2, "dk": 8, "dv": 8, "hv": 16, "out": 8}
-    cmp = limit_vs_finite(graph, ADAM, base, tokens, targets, 1, ratios=(16,), virtual=8, limit_seeds=3, finite_seeds=4,
-                          gradients=True, **extra)
+    optimizer = MUON if case == "moe" else ADAM     # the routed block's Adam lr is undetermined
+    cmp = limit_vs_finite(graph, optimizer, base, tokens, targets, 1, ratios=(16,), virtual=8, limit_seeds=3,
+                          finite_seeds=4, gradients=True, **extra)
     errors = [(k[1][0], round(e, 3), round(t + 0.1, 3)) for k, e, t in cmp.errors(16)
               if k[1][0].startswith("grad") and abs(e) > t + 0.1]
     assert errors == []
@@ -574,7 +575,7 @@ def test_dropout_limit(per):
 
 # ----- routing and stacks of matrices -----------------------------------------------------------------------------------
 
-@pytest.mark.parametrize("optimizer", [ADAM, MUON], ids=["adam", "muon"])
+@pytest.mark.parametrize("optimizer", [MUON], ids=["muon"])
 def test_moe_limit(optimizer):
     """Top-k routing over grouped experts (a broadcast group, a batched group), a shared expert: the selection is made
     by the router's r^-1/2 fluctuation at init (every score ties to leading order)."""
@@ -585,6 +586,16 @@ def test_moe_limit(optimizer):
     # the routed sum picks k of N members per position: its sampling error is that of a few independent positions
     assert_matches(cmp, 32, names={"scores", "gate", "glu", "W_down", "routed", "moe", "res"}, at_least=8, slack=0.08)
     assert_converges(cmp)
+
+
+def test_moe_adam_limit_rejects_undetermined_sign_coherence():
+    """The real MoE has no declared score/value gradient law, so its Adam lr cannot seed a TP limit."""
+    from tensor_engine.primitives.route import moe_block
+    rules = parameterize(derive_for(moe_block("sqrt_softplus", shared_act="softplus"), ADAM), ADAM)
+    for name in ("W_router", "W_gate", "W_up", "W_down"):
+        assert isinstance(rules[name].lr, Undetermined)
+        assert not isinstance(rules[name].eps, Undetermined)
+        assert "routed sign coherence" in rules[name].lr.reason
 
 
 @pytest.mark.parametrize("optimizer", [SGD, ADAM, MUON], ids=["sgd", "adam", "muon"])

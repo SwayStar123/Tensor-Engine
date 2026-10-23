@@ -4,6 +4,8 @@ Results the engine and its validation produced beyond reproducing published rule
 index of the dated entries. **The full entries are in [`findings_log.md`](findings_log.md)**, newest first. When code,
 docs or todo items cite "findings <date> '<title>'", that title is listed in the index below.
 
+- [Routed sign coherence is a conditional-count law whose premises the shipped MoE does not meet](findings_log.md#2026-10-22--routed-sign-coherence-is-a-conditional-count-law-whose-premises-the-shipped-moe-does-not-meet)
+
 - [Routed exposure changes each parameter's SDE moment clock](findings_log.md#2026-10-22--routed-exposure-changes-each-parameters-sde-moment-clock)
 
 - [Memory clocks do not determine response laws](findings_log.md#2026-10-22--memory-clocks-do-not-determine-response-laws)

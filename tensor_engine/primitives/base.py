@@ -165,6 +165,10 @@ class Primitive:
         """Assumptions used by parameters in the repeated block containing this op."""
         return ()
 
+    def coefficient_issue(self, op: Op, structure) -> str | None:
+        """Why this op's parameter has undetermined lr (and so weight decay) under this update structure, if so."""
+        return None
+
     def contraction_certificate(self, op: Op):
         """A certificate bounding this op's output in a named execution dtype."""
         return None

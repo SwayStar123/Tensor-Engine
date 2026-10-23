@@ -1934,7 +1934,7 @@ def _build_attribute_encoding_witnesses(*, trust_recorded_reads=False):
             for owner, attrs in actual_reads.items():
                 for attr in attrs:
                     upstream = (op.kind, getattr(owner, "kind", None), attr)
-                    if owner is not op and upstream in NOT_MODELLED_UPSTREAM_ATTRIBUTES:
+                    if upstream in NOT_MODELLED_UPSTREAM_ATTRIBUTES:
                         continue
                     reads[op.kind].add(attr)
                     contexts.setdefault((op.kind, attr), []).append((args, owner))

@@ -3,6 +3,15 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-22 — Routed sign coherence is a conditional-count law whose premises the shipped MoE does not meet
+
+For `P` positions selecting `k` of `N` members independently and uniformly, a member's gradient sums over
+`M = 1 + Binomial(P - 1, k/N)` positions, so with uniform, input-independent cotangent weights its effective position
+count has exponent `max(0, p + k - n)` (`P_eff` -> 1 when `P k/N` -> 0, -> `P k/N` when it grows); balanced exposure
+alone does not give this. The engine applies it only when the law is declared on the route and the route operand is the
+parameter's matrix action itself. The shipped `moe_block` declares nothing (its routing weights depend on the router
+input), so its Adam lr (and the weight decay derived from it) is undetermined; eps does not depend on `P_eff`.
+
 ## 2026-10-22 — Routed exposure changes each parameter's SDE moment clock
 
 Moment averaging uses each parameter's effective batch and duration $B+e$, $D+e$; the horizons and step count cancel

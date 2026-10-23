@@ -10,11 +10,9 @@ def test_trained_router_score_sum_calibration_and_regression():
     """Regress the slopes and resolve contrasts only beyond calibrated endpoint uncertainty."""
     results = run(widths=(8, 12, 16, 24), seeds=(0, 1, 2), backward_steps=8, batch=4)
     expected = {
-        "adam": (-0.154, -0.182, 0.028, 0.508),
         "muon": (-0.209, -0.386, 0.177, 0.555),
     }
     expected_calibration = {
-        "adam": (-0.151, 0.185, -0.179, -0.142, 0.162, 0.236, -0.279, 0.279, 0.257, 0.330),
         "muon": (-0.153, 0.166, -0.172, -0.138, 0.153, 0.197, -0.236, 0.268, 0.251, 0.299),
     }
     for name, measured in results.items():
