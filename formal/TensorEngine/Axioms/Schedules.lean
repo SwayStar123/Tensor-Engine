@@ -22,7 +22,6 @@ namespace TensorEngine
 #print axioms sde_fixed_matching_scaling_holds
 #print axioms sde_horizon_response_identity_holds
 #print axioms sde_horizon_response_scaling_holds
-#print axioms decoupled_decay_product_limit_identity_holds
 #print axioms anytime_rule_identity_holds
 #print axioms anytime_rule_scaling_holds
 #print axioms anytime_injected_noise_identity_holds

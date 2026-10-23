@@ -92,3 +92,16 @@ def test_product_bound_against_actual_transport_at_the_tested_depths(seed, L):
     actual, (product, half_unit) = DEPTH[(seed, L)][4:]
     assert pinned(r["actual"], actual, 4)
     assert abs(math.exp(r["log_product"]) - product) <= half_unit + NOISE * product
+
+
+# ----- S5b: the unrolled iteration, the pair recursion and the level lemma (eps-uniform decay of dc / (eps v)) ----------
+
+@pytest.mark.parametrize("seed", SEEDS)
+def test_column_sum_pair_recursion_level_lemma_and_eps_uniform_decay(seed):
+    runs = {frac: experiment.column_sum_checks(seed, eps_frac=frac) for frac in (0.5, 1e-3, 1e-6)}
+    for r in runs.values():
+        assert r["unrolled_vs_shipped"] < 1e-14 and r["recursion_residual"] < 1e-14 and r["level_excess"] <= 1e-15
+        d = r["dc_over_eps_v"]
+        assert all(d[t + 1] < 0.2 * d[t] for t in range(3))      # measured ratios 0.02-0.09 over the first steps
+    first = [r["dc_over_eps_v"][0] for r in runs.values()]
+    assert max(first) < 1.01 * min(first)                        # dc / (eps v) does not depend on eps

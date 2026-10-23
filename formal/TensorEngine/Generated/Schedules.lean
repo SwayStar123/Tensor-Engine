@@ -6,7 +6,6 @@ import Mathlib.MeasureTheory.Measure.MeasureSpaceDef
 import Mathlib.Probability.Distributions.Gaussian.Real
 open MeasureTheory
 open ProbabilityTheory
-open Filter
 
 namespace TensorEngine
 
@@ -98,20 +97,6 @@ def sde_horizon_response_identity : Prop :=
 /-- Exponent reading of `sde_horizon_response_identity` (coefficients generated from the engine). -/
 def sde_horizon_response_scaling : Prop :=
   ∀ (N h r : ℝ), 0 < N → N ^ h / N ^ r = N ^ ((1 : ℝ) * h + (-1 : ℝ) * r)
-
-/-- For positive shrink factors, exact negative-log mass determines cumulative shrinkage; masses tending to 0, L > 0, or infinity give limits 1, exp(-L), or 0.
-    Used by: theory-only exact-log identity in docs/research/adam_clock_rule.md. -/
-def decoupled_decay_product_limit_identity : Prop :=
-  ∀ (c : ℝ) (K : ℕ → ℕ) (a : ℕ → ℕ → ℝ),
-    0 < c →
-    (∀ n k, k < K n → 0 ≤ a n k ∧ c * a n k < 1) →
-    let mass := fun n ↦ ∑ k ∈ Finset.range (K n), -Real.log (1 - c * a n k)
-    let shrink := fun n ↦ ∏ k ∈ Finset.range (K n), (1 - c * a n k)
-    (∀ n, shrink n = Real.exp (-mass n)) ∧
-    (Tendsto mass atTop (nhds 0) → Tendsto shrink atTop (nhds 1)) ∧
-    (∀ L, 0 < L → Tendsto mass atTop (nhds L) →
-      Tendsto shrink atTop (nhds (Real.exp (-L))) ∧ 0 < Real.exp (-L) ∧ Real.exp (-L) < 1) ∧
-    (Tendsto mass atTop atTop → Tendsto shrink atTop (nhds 0))
 
 /-- Anchored rendering: h(t)=h(t0)(t/t0)^p, where p is the rule's tokens exponent; this assumes adiabatic tracking and is not an optimal-prefix claim.
     Used by: sde.anytime (factor = (t / t0)^p with p the rule's tokens exponent: a run stopped at t uses the hyperparameters of a planned run of length t, anchored at the value h(t0)).

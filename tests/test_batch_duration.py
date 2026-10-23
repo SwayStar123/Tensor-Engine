@@ -9,10 +9,12 @@ from tensor_engine import (ADAM, LION, MUON, EngineOptimizer, Mono, NO_JOINT_DRI
                            MultiplierFree, TrainingScale, UnitInit, derive_for, parameterize)
 from tensor_engine.calculus import (Chain, Elementwise, Identity, MemoryClass, MemoryClocks, Orthogonal,
                                     TransformRuleData)
+from tensor_engine.exponents import ONE
 from tensor_engine.model_zoo.models import mlp
 from tensor_engine.sde import (FORGETTING_CONDITION, HYBRID_LIMIT, ISO_HORIZON, Undetermined,
                                momentum_filter_tau, schedule)
 from tensor_engine.torch_bridge import param_groups
+from tests import references as ref
 
 
 def ranged(A=Mono(), sigma=Mono(), **kwargs):
@@ -32,6 +34,24 @@ def test_adam_regime_rows_are_derived(scale, expected):
     assert (result.lr, result.eps, result.weight_decay) == expected
 
 
+def test_complete_d_p_schedule_keeps_paper_claim_separate_from_engine_result():
+    result = schedule(Elementwise(), ranged(Mono.of(tokens=-1)))
+    engine = {
+        "lr": result.lr,
+        "weight_decay": result.weight_decay,
+        "one_minus_beta1": result.one_minus_beta1,
+        "one_minus_beta2": result.one_minus_beta2,
+        "eps": result.eps,
+        "steps": result.steps,
+    }
+    for quantity, paper_claim in ref.COMPLETE_D_P_SCHEDULE.items():
+        key = ("COMPLETE_D_P_SCHEDULE", quantity)
+        if key in ref.KNOWN_DISAGREEMENTS:
+            assert engine[quantity] != paper_claim
+        else:
+            assert engine[quantity] == paper_claim
+
+
 @pytest.mark.parametrize("transform", [Elementwise(), Elementwise(memory_class="hybrid"),
                                         Identity(memory_class="fixed")])
 def test_every_decay_schedule_states_the_iso_horizon_choice(transform):
@@ -39,7 +59,23 @@ def test_every_decay_schedule_states_the_iso_horizon_choice(transform):
     assert result.weight_decay is not None
     assert ISO_HORIZON in result.assumes
     assert "trajectory-matching choice" in ISO_HORIZON.statement
-    assert "alpha=min(beta0, 2)" in ISO_HORIZON.statement
+
+
+def test_power_lines_claim_is_separate_from_computed_engine_exponents():
+    engine = ref.engine_iso_horizon_adamw(schedule(Elementwise(), ranged()))
+    assert ref.POWER_LINES_ADAMW == {
+        "timescale_tpp": Mono.of(tokens="-0.527", parameters="0.527"),
+        "weight_decay_at_fixed_n_b_eta": Mono.of(tokens="-0.473"),
+    }
+    assert engine == {
+        "timescale_tpp": ONE,
+        "weight_decay_at_fixed_n_b_eta": Mono.of(batch=1, tokens=-1),
+    }
+
+
+def test_power_lines_engine_reading_rejects_undetermined_decay():
+    with pytest.raises(ValueError, match="no decoupled decay"):
+        ref.engine_iso_horizon_adamw(schedule(Elementwise(), TrainingScale(Mono(), Mono())))
 
 
 def test_crossing_and_missing_ranges_are_undetermined():
@@ -91,7 +127,7 @@ def test_memory_clocks_and_hybrid_all_regimes():
     assert (fixed.one_minus_beta1, fixed.one_minus_beta2) == (Mono(), Mono())
 
 
-def test_declared_sub_horizon_clock_uses_response_law_not_a_regime_switch():
+def test_declared_sub_horizon_clock_passes_through_and_lr_follows_declared_response():
     h = Mono.of(batch=1, tokens=-1)
     delta = h * Fraction(1, 2)
     base = Elementwise()
@@ -109,7 +145,7 @@ def test_declared_sub_horizon_clock_uses_response_law_not_a_regime_switch():
     assert result.one_minus_beta2 == delta
 
 
-def test_declared_post_filter_response_derives_middle_memory_closed_form():
+def test_declared_post_filter_response_gives_middle_memory_closed_form():
     h = Mono.of(batch=1, tokens=-1)
     delta = h * Fraction(1, 2)
     mean_response = (h - delta) * Fraction(1, 2)
@@ -124,7 +160,7 @@ def test_declared_post_filter_response_derives_middle_memory_closed_form():
     assert result.one_minus_beta1 == delta
 
 
-def test_longer_than_horizon_clock_is_conditional_on_declared_response():
+def test_longer_than_horizon_clock_needs_a_declared_response():
     h = Mono.of(batch=1, tokens=-1)
     delta = h * 2
     base = Elementwise()
@@ -141,6 +177,21 @@ def test_longer_than_horizon_clock_is_conditional_on_declared_response():
     assert conditional.lr == h * Fraction(1, 2)
     assert conditional.weight_decay == h * Fraction(1, 2)
     assert conditional.one_minus_beta2 == delta
+
+
+@pytest.mark.parametrize("memory, clocks", [
+    (MemoryClass.FIXED, lambda h: MemoryClocks(h, h)),
+    (MemoryClass.SLOW, lambda h: MemoryClocks(Mono(), h)),
+    (MemoryClass.HYBRID, lambda h: MemoryClocks(h, h)),
+    (MemoryClass.HYBRID, lambda h: MemoryClocks(Mono(), Mono())),
+])
+def test_declared_clocks_must_match_memory_class(memory, clocks):
+    h = Mono.of(batch=1, tokens=-1)
+    base = Elementwise()
+    data = TransformRuleData(base, memory, base.output_homogeneity, base.damping_homogeneity, True,
+                             base.stationary_response_degree, True, clocks(h))
+    with pytest.raises(ValueError, match="contradicts"):
+        schedule(data, ranged(stationary_mean_response=Mono(), integrated_covariance=Mono()))
 
 
 def test_gradient_coupled_l2_tracks_force_over_parameter_scale():

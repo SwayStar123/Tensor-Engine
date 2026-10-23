@@ -20,8 +20,7 @@ MODELS = (
 )
 OPTIMIZERS = ("adam", "muon", "sgd")
 FRONTEND = ("cnn", "gpt", "llama", "mlp")
-# Block UnitRMS changes a finite coefficient; its delegated orthogonal scaling constraints leave this outcome clean.
-GEOMETRIES = ("mup", "unit", "block_unit_rms", "hyperp", "ngpt", "synthesis")
+GEOMETRIES = ("mup", "unit", "hyperp", "ngpt", "synthesis", "block_unit_rms")
 EXPECTED_LABELS = (
     {f"model_zoo/{model}/{optimizer}" for model in MODELS for optimizer in OPTIMIZERS}
     | {f"frontend/{model}/{optimizer}" for model in FRONTEND for optimizer in OPTIMIZERS}

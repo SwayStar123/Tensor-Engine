@@ -1,10 +1,21 @@
 # Findings
 
 Results the engine and its validation produced beyond reproducing published rules: what is believed now, and an
-index of the dated entries. **The full entries are in [`findings_log.md`](findings_log.md)**, newest first and kept
-verbatim. When code, docs or todo items cite "findings <date> '<title>'", that title is listed in the index below.
+index of the dated entries. **The full entries are in [`findings_log.md`](findings_log.md)**, newest first. When code,
+docs or todo items cite "findings <date> '<title>'", that title is listed in the index below.
 
 - [Memory clocks do not determine response laws](findings_log.md#2026-10-22--memory-clocks-do-not-determine-response-laws)
+- [Post-filter transfer residuals remain descriptive](findings_log.md#2026-10-22--post-filter-transfer-residuals-remain-descriptive)
+
+- [Power-law decay asymptotics remain unverified](findings_log.md#2026-10-22--power-law-decay-asymptotics-remain-unverified)
+
+- [Sinkhorn's copied-stream cotangent is a contracting defect, exact zero only at epsilon zero](findings_log.md#2026-10-23--sinkhorns-copied-stream-cotangent-is-a-contracting-defect-exact-zero-only-at-epsilon-zero)
+- [mHC first-step copy deviations and residual-gate transient orders](findings_log.md#2026-10-23--mhc-first-step-copy-deviations-and-residual-gate-transient-orders)
+- [Product-onset coefficient is conditional](findings_log.md#2026-10-22--product-onset-coefficient-is-conditional)
+- [Smooth-map series use exact jets within an explicit budget](findings_log.md#2026-10-22--smooth-map-series-use-exact-jets-within-an-explicit-budget)
+
+- [Executed bounded decay has a float32 contraction gap](findings_log.md#2026-10-22--executed-bounded-decay-has-a-float32-contraction-gap)
+- [A depth supremum is not a uniform lower coefficient](findings_log.md#2026-10-22--a-depth-supremum-is-not-a-uniform-lower-coefficient)
 - [Norm epsilon is exact; frontier fill remains diagnostic](findings_log.md#2026-10-22--norm-epsilon-is-exact-frontier-fill-remains-diagnostic)
 - [Per-block UnitRMS reads the transform domain's fans](findings_log.md#2026-10-22--per-block-unitrms-reads-the-transform-domains-fans)
 - [Smooth-map VJPs explicitly reject windows requiring degree above eight](findings_log.md#2026-10-22--smooth-map-vjps-explicitly-reject-windows-requiring-degree-above-eight)
@@ -141,6 +152,7 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 
 ## Current beliefs (summary; updated 2026-10-22)
 
+At fixed LoRA rank, under the displayed fixed-gradient update formulas, the first zero-init adapter-output change is proportional to a squared-norm pushforward of independent Gaussian row projections ([findings log](findings_log.md#2026-10-22--correction-the-lora-law-is-only-identified-as-a-squared-norm-pushforward)).
 For decoupled MLA, paired contracted feature concatenations derive sqrt(eta) for the per-head NoPE query and key, eta
 for the per-head RoPE query, and no action for the shared RoPE key ([finding](findings_log.md#2026-10-22--qk-clip-decomposes-paired-contracted-concatenations)).
 
@@ -153,8 +165,10 @@ under a common rescale of every role's functional, the gauge cannot change them 
 extra group on a role's output mode or an expert's exposure k/N shifts that role's optimum by a predicted amount
 ([findings_log](findings_log.md#2026-10-22--base-constants-do-not-transfer-across-architectures-by-gauge-gates-and-exposure-break-even-the-one-scalar-form)).
 
-Direct operand reads are classified from attained forward and change alternatives; mHC's Sinkhorn read is unknown
-(neither vanishing nor attained) under the copy-deviation rules ([findings_log](findings_log.md#2026-10-16--mhc-sinkhorn-reads-are-unknown-under-the-copy-deviation-rules)).
+Direct operand reads are classified from attained forward and change alternatives; mHC's Sinkhorn reads stay `unknown`
+(neither vanishing nor attained): the copied-stream gradient is a contracting defect eps C rho^(K-1), exactly zero only at
+`eps = 0`, and the engine states the formula (gradient scale as the bound) unless the iteration growth is declared
+([findings_log](findings_log.md#2026-10-23--sinkhorns-copied-stream-cotangent-is-a-contracting-defect-exact-zero-only-at-epsilon-zero); [findings_log](findings_log.md#2026-10-16--mhc-sinkhorn-reads-are-unknown-under-the-copy-deviation-rules)).
 
 A fixed sliding-window attention mask scales by the number of unmasked keys per query, not the stored key extent;
 fixed masks without a derivable visibility law reject.
@@ -173,9 +187,9 @@ Padding and nearest interpolation change coordinate provenance: they are spatial
 reshapes. Their fixed coordinate maps have exact Tensor Programs semantics; moment, first-step and TP fluctuation
 rules remain open and reject explicitly.
 
-The TP limit expands smooth-map VJPs through Taylor degree eight and explicitly rejects a requested window requiring
-more. For fixed-output norms, it expands every radial-VJP combination retained in `WINDOW` and retains every epsilon
-radial term exactly at the order given by its series exponents. The crossover of the leading radial and ordinary
+The TP limit computes smooth-map coefficients with exact Taylor jets through degree 12, at a cost exponential
+in the degree; denser general maps reject explicitly. For fixed-output norms, it expands every radial-VJP combination retained in `WINDOW` and retains every
+epsilon radial term exactly at the order given by its series exponents. The crossover of the leading radial and ordinary
 monomials is a diagnostic (the minimum over slices), not a deletion rule. Growing-dimension L2 and other zero means
 parity cannot prove remain on the executed or null-tested paths.
 
@@ -305,10 +319,11 @@ before they are relied on.
   - **CompleteP attention:** imposing the paper's literal $1/N$ score factor with fixed head dimension makes the
     engine's query/key rows differ from its shared hidden-weight row. Adding ALiBi as a fixed-table offset does not
     change those exponents; its numerical slopes and the paper's constant dimensions remain unverified.
-  - **Duration-dependent decay:** the SDE coefficients fix a trajectory-matching decay horizon; an external,
-    unverified noisy power-law result makes it final-loss optimal only at $\alpha=\min(\beta_0,2)$, and says joint
-    optimisation cannot yield Power Lines' polynomial horizon (fixed-$\eta$ fits can). Verify this result and run
-    arm-D / arm-N GPU validation.
+  - **Duration-dependent decay:** the SDE coefficients fix a trajectory-matching decay horizon. An external,
+    unverified power-law quadratic argument says it is final-loss optimal only at spectral matching
+    $\alpha=\beta=\min(\beta_0,2)$ and that joint optimisation cannot yield Power Lines' polynomial horizon, although
+    a fixed-$\eta$ fit can. The global asymptotics still need proof; arm-D / arm-N validation needs a JUPITER Slurm
+    bundle.
   - **The rule model:** a Lean model of the rules is tied to `rules.py` by a differential test. That test covers 30 op
     kinds in about 159k queries. A coverage gate lists the 4 frontier kinds and 6 activations that are not modelled
     yet. The pretrained-weight drift from cloud
@@ -342,6 +357,14 @@ before they are relied on.
     order-one gain lr instead reproduces an external one-step Θ(L) instance (findings 2026-10-12, 2026-10-13).
   - With the stated non-laziness desideratum, coherent own updates imply α = 1 and incoherent own updates imply
     α = ½ (T8). CompleteP vs Complete(d)P comes down to the stated coherence and the desideratum.
+- **The derived parameterization:** the two implicit desiderata are now constraints (T8); the 12 certified
+  derivations are order independent up to a certified gauge. The full quotient claim remains open. Nondegeneracy is
+  asked of the trained scale: at init it conflicts with non-laziness for growing head_dim (unit init logits make the
+  stream into attention lazy). Under the aligned-change assumption, muP's 1/d attention has a zero trained-change
+  exponent. Measured slopes are near 0 for SGD and Muon and below 0 for Adam, without a calibrated acceptance test
+  (unresolved for every optimizer). Growing-head collapse is outside the desideratum (2026-10-12).
+  A conditionally orthogonal depth-decaying branch contributes to a uniform upper bound but not to the lower
+  coefficient unless represented at finite depth (2026-10-22).
   - **Attention:** nondegeneracy is asked of the trained scale: at init it conflicts with non-laziness for growing
     head_dim (unit init logits make the stream into attention lazy). Under the aligned-change assumption, muP's 1/d
     attention has a zero trained-change exponent. Measured slopes are near 0 for SGD and Muon and below 0 for Adam,
@@ -399,7 +422,9 @@ before they are relied on.
     is the frozen layer-0 embedding and its pinned zero changes are not the predicted typical-layer stream. At finite
     width step 1 and the SGD deficit hold, while
     steps 2-4 carry an n^-1/2 transient (pre-registered slopes failed there; post hoc two-term fits place the onset at
-    step 2). The ~ln n onset for gradient-linear steps additionally uses a stated linearisation with undetermined λ.
+    step 2). For a verified scalar product saddle, a caller-supplied constant Jacobian conditionally gives the leading
+    crossing coefficient `d / ln(λ)`; amplitude and threshold leave an unknown O(1) intercept. The graph prerequisite
+    and Jacobian remain underived (2026-10-22).
   - The lr-free gap (+0.21 on 2026-10-03; +0.24 against tuned SP in the 2026-10-06 runs) is caused neither by the
     frozen base nor by A's init.
   - On the sphere, A's radius is a gauge for B's lr (exact symmetry, verified), and the sphere executor is not the
@@ -422,14 +447,16 @@ before they are relied on.
   axis); a one-axis permutation is not claimed. Under bounded logits and small positive epsilon, Lean proves
   iteration-uniform entries and a Theta(epsilon) column-defect band. Its defect sensitivity gives an epsilon-scaled
   source-constant rule only at fixed matrix size; growing size uses the whole bound. The full logit-Jacobian and Lean
-  `mix` / `copy_backward` combination semantics remain open. Copy-invariant Jacobians pass centered cotangents;
+  `mix` / `copy_backward` combination semantics remain open. At zero epsilon the two-step TP fixture agrees on the
+  reported copy deviations (only `xh` differs at step 1), but the residual gate's first two transient gradient orders
+  are smaller in TP than in `onset.orders` (findings 2026-10-23 "mHC first-step copy deviations and residual-gate
+  transient orders"; finite width supports TP at step 0). Copy-invariant Jacobians pass centered cotangents;
   Jacobians varying along the copy axis, including RoPE on its rotary dimension, retain the whole-gradient bound.
 
 **Likely, not established** (single seed and/or pre-fix):
-- **Post-filter-normalised momentum may keep β fixed under batch/duration transfer.** Scaling 1 − β with SDE time has
-  no diffusive limit. At width 16, the uncalibrated descriptive energy ratios are 0.680 for batch 4 to 16 and 1.054
-  for duration 512 to 2048 tokens. Detector calibration, a prospectively frozen margin, and longer horizons remain
-  open.
+- **Post-filter-normalised fixed-β transfer remains unsettled in the tested width-16 pure-noise fixture.** Three
+  12-pair blocks: batch 4→16 within 1% of the approximate finite-horizon recursion; duration through 16x tokens falls
+  0.4-7.2% short, neither explained nor excluded by the map-error band. No valid null for cross-condition residuals yet (findings 2026-10-22).
 - (α ⅔, level 2), chosen at d_model 128, also beats tuned cosine at d_model 512 / 8 blocks (2k-4k, 3 seeds; 8k, one
   seed): one configuration, not a default yet;
 - the LoRA lr-free fix B lr x8 with level x2 (gap +0.242 → +0.031 at width 256); its width dependence;
@@ -489,6 +516,8 @@ Schedule-free on the sphere and `CurvatureFeedback` were superseded by the anyti
 
 ## Index of entries (newest first; full text in `findings_log.md`)
 
+- [Correction: the LoRA law is only identified as a squared-norm pushforward](findings_log.md#2026-10-22--correction-the-lora-law-is-only-identified-as-a-squared-norm-pushforward)
+- [Fixed-rank LoRA's first fixed-gradient change has squared-norm form](findings_log.md#2026-10-22--fixed-rank-loras-first-fixed-gradient-change-has-squared-norm-form)
 - [Depthwise convolution is vector-like along channel width](findings_log.md#2026-10-07--depthwise-convolution-is-vector-like-along-channel-width)
 
 **2026-10-08**

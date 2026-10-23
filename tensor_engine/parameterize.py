@@ -113,14 +113,14 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
         coupled_l2 = optimizer.gradient_coupled_l2_for(r.param, r.geometry)
         if coupled_l2 and not group_training:
             raise ValueError(f"{name}: gradient-coupled L2 requires batch/duration training assumptions")
+        if coupled_l2 and r.sigma is None:
+            raise ValueError(f"{name}: gradient-coupled L2 requires a derived nonzero parameter scale")
         if group_training:
             transform = optimizer.transform_for(r.param, r.geometry)
             rule_data = optimizer.rule_data_for(r.param, r.geometry)
             memory = rule_data.memory_class
             try:
-                parameter_scale = r.sigma - alpha if coupled_l2 and r.sigma is not None else None
-                if coupled_l2 and parameter_scale is None:
-                    raise ValueError(f"{name}: gradient-coupled L2 requires a derived nonzero parameter scale")
+                parameter_scale = r.sigma - alpha if coupled_l2 else None
                 extra = schedule(rule_data, group_training, parameter_scale=parameter_scale)
             except ValueError as error:
                 raise ValueError(f"{name}: transform {transform}: {error}") from error
@@ -133,7 +133,7 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
                   else wd + extra.weight_decay)
             eps = (None if eps is None else extra.eps if isinstance(extra.eps, Undetermined)
                    else eps + extra.eps)
-            if optimizer.gradient_coupled_l2_for(r.param, r.geometry):
+            if coupled_l2:
                 wd = (extra.weight_decay_gradient_coupled if isinstance(extra.weight_decay_gradient_coupled, Undetermined)
                       else alpha + r.grad + extra.weight_decay_gradient_coupled)
         capture = d.capture.get(name)
@@ -150,8 +150,8 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
                            augmented_state=None if extra is None else extra.augmented_state,
                            memory_class=None if extra is None else memory.value,
                            response_source=None if extra is None else extra.response_source,
-                           gradient_coupled_l2=optimizer.gradient_coupled_l2_for(r.param, r.geometry),
-                           capture=capture, plain_step=plain and not optimizer.gradient_coupled_l2_for(r.param, r.geometry))
+                           gradient_coupled_l2=coupled_l2,
+                           capture=capture, plain_step=plain and not coupled_l2)
     return rules
 
 

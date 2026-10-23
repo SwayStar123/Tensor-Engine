@@ -175,11 +175,6 @@ class MemoryClocks:
     second: Mono
 
 
-def gradient_coupled_l2(first_moment_scale: Mono, parameter_scale: Mono) -> Mono:
-    """Scale of L2 added to the gradient: ``lambda * theta`` must track its mean force."""
-    return first_moment_scale - parameter_scale
-
-
 def _composed_memory_class(owner: str, *parts) -> MemoryClass:
     """The common memory class of the components whose EMA state determines an update."""
     classes = tuple(dict.fromkeys(
@@ -1506,6 +1501,7 @@ class Assignment(Optimizer):
 
     def gradient_coupled_l2_for(self, param, geometry):
         optimizer, manifold = self._update(param, geometry)
+        # a manifold has no L2: the radius replaces decay
         return manifold is None and optimizer.gradient_coupled_l2_for(param, geometry)
 
     def output_homogeneity_for(self, param, geometry):

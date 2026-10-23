@@ -157,6 +157,10 @@ def _ablations(derivation: Derivation):
                     yield f"assumption:structures:{parameter}:{alternative}", replace(
                         assumptions, structures=_set_entry(value, parameter, alternative))
             continue
+        if name == "sinkhorn_defect_decay":
+            if value.powers:
+                yield f"assumption:{name}:remove", replace(assumptions, **{name: Mono()})
+            continue
         if name == "update_ranks":
             selected = dict(value)
             for parameter in parameters:

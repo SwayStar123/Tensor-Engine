@@ -33,7 +33,7 @@ engine's SDE factors fix noise and memory clocks but not the rescaled force (fin
   treated as two independent regimes (nor without a state reset).
 - **Weight decay:** a fixed retention clock T η_peak λ ∫ρ gives λ ∝ 1/(T η_peak) (algebraic matching, not
   optimality). The external, unverified `external/2026-10-16b:staged/results/qJ_decay_horizon.txt` says this is
-  final-loss optimal only at α = min(β0, 2), where α = (q − 1)/p and β0 = (s − 1)/p (q = 2p + 1 for a smooth target);
+  final-loss optimal only at spectral matching α = β = min(β0, 2), where α = (q − 1)/p and β0 = (s − 1)/p (q = 2p + 1 for a smooth target);
   otherwise exposure grows as log D or decays as D^−c. It also says joint η/λ optimisation cannot yield Power Lines'
   polynomial horizon, while fixed-η fits can; Power Lines fits λ at a per-model lr.
 - **Duration exponent (P1.7):** for a frozen-denominator short-memory quadratic with residual-weighted spectrum
@@ -382,11 +382,6 @@ $\eta+m-1=0$ and $2\eta+g-1=0$. It gives $\eta=(1+\kappa)/2$ and external-decay 
 $(1-\kappa)/2$. More generally,
 `post_filter_response_exponent_algebra_identity_holds` proves the same matching arithmetic from $2m-g=1$.
 
-**Verified exact-log identity (2026-10-22).** For positive shrink factors, define the exact negative-log mass
-$M_n=\sum_k-\log(1-c a_{n,k})$. The product is $e^{-M_n}$, so $M_n$ tending to zero, a positive finite limit,
-or infinity gives retention tending to $1$, a value strictly between zero and one, or zero. Relating $M_n$ to the
-ordinary exposure $\sum_k c a_{n,k}$ under a vanishing-maximum hypothesis remains open.
-
 **Conjecture.** An executed nonlinear degree-zero post-filter normaliser has the response exponents above. The
 fast-mixing diffusion for $\kappa<1$, integrated-OU endpoint for $\kappa=1$, sufficient offset and skew
 conditions, and nonlinear homogenisation corrector are also conjectural. The formal results do not prove nonlinear
@@ -438,25 +433,44 @@ equal to horizon-aware trajectories.
 **Validation.** Replay the executed optimizer to estimate drift, response and HAC covariance, and emit
 `NO_JOINT_DRIFT_DIFFUSION_SCALING` when the matching equations fail.
 
-## Is a constant decay horizon final-loss optimal? (external, gpt-pro 2026-10-16, unverified)
-External, unverified (gpt-pro 2026-10-16; raw text `external/2026-10-16b:staged/results/qJ_decay_horizon.txt`). Bears on the todo P0.11
+## Is a constant decay horizon final-loss optimal? (external, unverified)
+External derivation (gpt-pro 2026-10-16; raw text
+`external/2026-10-16b:staged/results/qJ_decay_horizon.txt`). This bears on todo P0.11
 "Power Lines decay conflict" ([Power Lines](../papers/power_lines.md), $\tau_{\rm opt}\propto{\rm TPP}^{-0.527}$). Notation: $u=\eta\lambda N$
 (decay exposure; here $\lambda$ is the decay coefficient $\lambda_{\rm wd}$), $\tau=1/u$.
 
-**Proved (the source's theorem, fixed $B$, $D\to\infty$).** Hypotheses: SGD on a quadratic with weight decay $\rho=\lambda_{\rm wd}$, step $\eta$ and
+**Claimed, conditional on the model (fixed $B$, $D\to\infty$; unverified).** Hypotheses: SGD on a quadratic with weight decay $\rho=\lambda_{\rm wd}$, step $\eta$ and
 martingale-difference noise of variance $\sigma_i^2/B$; power-law Hessian spectrum $\lambda_i=\lambda_0i^{-p}$, initial error energy $\tfrac12\lambda e_0^2=Ai^{-q}$
 with random signs (no cross term with the target), $\sigma_i^2\sim s_0^2i^{-r}$ with $r>1-p$, target energy $\tfrac12\lambda(x^*)^2\sim Ci^{-s}$ with $s>p+1$,
 stable steps, a decay schedule with $f(1-t)\sim at^m$, $b=1/(m+1)$. Write $\alpha=(q-1)/p$, $\beta=\min((s-1)/p,2)$, $\nu=(p+r-1)/p$, $v=\max(b,2-\nu)$.
+
+The proposed argument takes the mode cutoff as $i_D\asymp(\eta D)^{1/p}$. It asserts that, after optimizing the stable
+step size at fixed exposure, the two terms that decide exposure have the asymptotic balance
+$D^{-\alpha}u^{-\alpha}$ (unlearned initial tail) against $D^{-\beta}u^v$ (decay bias/noise), up to positive
+constants and boundary logarithms. For $u\downarrow0$, equating them gives
+$u^{\alpha+v}\asymp D^{-(\alpha-\beta)}$. This is an interior small-$u$ balance only for $\alpha>\beta$.
+For $\alpha=\beta$ the powers of $D$ cancel and the limiting risk is a nonconstant function of $u$, whose interior
+minimum is $\Theta(1)$. For $\alpha<\beta$, the optimum is in the large-$u$ region: the resolved initial component
+is exponentially suppressed, so balancing $e^{-c u}$ with the $D^{-(\beta-\alpha)}$ advantage of the smoother
+target gives $u=(\beta-\alpha)c^{-1}\log D+O(\log\log D)$. These steps do not yet derive the reduced risk uniformly,
+check every stability boundary, or prove that the stationary balance is the global optimum. Subject to those gaps, the
+claimed regimes are
 - $\alpha<\beta$: optimal exposure $u^*\sim c\log D$; $\alpha=\beta$: $u^*=\Theta(1)$; $\alpha>\beta$: $u^*\sim D^{-(\alpha-\beta)/(\alpha+v)}$. So a constant horizon is optimal only at spectral matching. Example $p=2,q=4,r=0$: a finite-support
   target gives $\tau^*\sim1/\log D$, an $i^{-4}$ target $\Theta(1)$, an $i^{-3.5}$ target $\sim D^{1/12}$.
 - Other regimes (source statements, narrower hypotheses). Smooth target, white noise, $p>1$: constant horizon optimal exactly at $q=2p+1$ (distributed target $p+1<s<2p+1$: at $q=s$; boundaries add logs, e.g. $s=2p+1$, $q=s$ gives $\tau^*\sim\log D$).
 - A zero power exponent is not a constant horizon (the $\log$ changes the loss exponent). Zero-ending schedules do not remove decay
   bias. With a fixed parameter count (spectral gap), $\tau^*\sim D/(\log D)^{b+1}$ grows.
 
-**Refuted in the source's power-law quadratic model: the Power Lines exponent as a joint optimum.** $-0.527$ is not a joint-optimal horizon exponent for any $(p,q)$: it needs polynomially growing exposure,
+**Claimed exclusion within this model (unverified).** The argument says $-0.527$ is not a joint-optimal horizon exponent for any $(p,q)$: it needs polynomially growing exposure,
 which the large-exposure first-order conditions exclude. Holding $\eta$ fixed, $\tau^*\sim D^{-1+(1-b)/(\beta+\kappa)}$ ($\kappa=v-b$) can equal $D^{-0.527}$ (linear schedule,
 $p=2$, $q=s=3.02$, $r=1.9058\ldots$), but optimising $\eta$ jointly in the same example gives $\tau^*=\Theta(1)$.
 
 **Conditional / caveats.** The source reads Power Lines as fitting $\lambda$ at a per-model lr (AdamW, linear schedule with warmup), not a joint
 optimum. In the literal model $\|x^*\|$ does not fix the target spectrum or alignment, and the joint infimum can be zero without a minimizer
 (finite-time bias cancellation). A quadratic-model result, not an LLM measurement.
+
+**Numerical probe (exploratory, finite-range only).** `tools/verify_power_lines_decay.py` uses the
+exact per-mode mean/variance recursion, not a fitted engine rule, with bounded multi-start optimization and independent
+optimization at two truncations. Measured interval slopes over four durations (D = 256..2048): exposure $+0.103$
+($\alpha<\beta$), $-0.009$ ($\alpha=\beta$), $-0.062$ ($\alpha>\beta$); fixed-$\eta$ horizon $-0.5274$ (D = 2048..16384),
+in agreement with $-0.527$. No conclusion about the claimed asymptotics follows.

@@ -6,8 +6,7 @@ import math
 from dataclasses import dataclass, field
 
 from .assumptions import Choice, Stated
-from .calculus import (MemoryClass, MemoryClocks, Transform, TransformRuleData, gradient_coupled_l2,
-                       transform_rule_data)
+from .calculus import MemoryClass, MemoryClocks, Transform, TransformRuleData, transform_rule_data
 from .claims import (ANYTIME_RULE, SDE_FIXED_INTEGRATED_COVARIANCE, SDE_FIXED_MATCHING,
                      SDE_FIXED_MEAN_RESPONSE, SDE_HORIZON_RESPONSE, SDE_MOMENT_CANDIDATE,
                      SDE_STEPS, SDE_TRANSFORM_RESPONSE)
@@ -27,7 +26,7 @@ ISO_HORIZON = Stated(
     "iso-horizon training dynamics",
     "The normalised force, joint noise covariance and second-moment forcing converge on the visited states; "
     "relaxation clocks and decay are fixed in normalised time. The constant decay horizon is a trajectory-matching "
-    "choice, final-loss optimal only when alpha=min(beta0, 2) (external, unverified).",
+    "choice; it is not by itself a claim of final-loss optimality.",
 )
 FIXED_MEMORY_RESPONSE = Stated(
     "fixed-memory stationary response",
@@ -255,10 +254,14 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale = Tr
     data = _rule_data(transform)
     memory = data.memory_class
     custom_clocks = data.memory_clocks is not None
-    clocks = data.memory_clocks or MemoryClocks(
-        H if memory is MemoryClass.SLOW else Mono(),
-        Mono() if memory is MemoryClass.FIXED else H,
-    )
+    default_clocks = MemoryClocks(H if memory is MemoryClass.SLOW else Mono(),
+                                  Mono() if memory is MemoryClass.FIXED else H)
+    clocks = data.memory_clocks or default_clocks
+    for moment, declared, default in (("first", clocks.first, default_clocks.first),
+                                      ("second", clocks.second, default_clocks.second)):
+        if (declared == Mono()) != (default == Mono()):
+            raise ValueError(f"memory_clocks: {moment}-moment clock {declared} contradicts {memory.value} memory "
+                             f"(a fixed clock is exactly O(1), a slow or hybrid one scales)")
     if memory is MemoryClass.HYBRID and not data.second_moment_normalised:
         raise ValueError(f"second_moment_normalised: transform {transform} has no running second moment")
     steps = SDE_STEPS.exponent(tokens=D, batch=B)[0]
@@ -379,8 +382,8 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale = Tr
         coupled_l2 = unknown if parameter_scale is not None else None
     else:
         decoupled = H
-        coupled_l2 = (gradient_coupled_l2(a, parameter_scale)
-                      if parameter_scale is not None else None)
+        # lambda * theta must track the mean force a (first-moment scale): lambda ~ a / parameter scale
+        coupled_l2 = a - parameter_scale if parameter_scale is not None else None
     return ScheduleExponents(steps=steps, lr=lr, eps=eps, weight_decay=decay,
                              weight_decay_decoupled=decoupled, weight_decay_gradient_coupled=coupled_l2,
                              one_minus_beta1=beta1, one_minus_beta2=beta2,

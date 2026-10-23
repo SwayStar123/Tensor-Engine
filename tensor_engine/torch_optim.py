@@ -137,7 +137,7 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
         self.score_clip = score_clip
         defaults = dict(betas=betas, momentum=momentum, eps=eps, sphere=False,
                         per="matrix", step="normalized", out_ndim=1, side="in", weight_decay=0.0,
-                        memory_clocks=None)
+                        memory_clocks=None, gradient_coupled_l2=False)
         super().__init__(groups, defaults)
         execution_scale = TrainingScale.weak_force()
         self.beta_duration_rules = []
@@ -550,11 +550,12 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
             for p in group["params"]:
                 if p.grad is None:
                     continue
-                if group["weight_decay"] and not group.get("gradient_coupled_l2", False):
-                    p.mul_(1 - group["lr"] * group["weight_decay"])
                 grad = p.grad
-                if group["weight_decay"] and group.get("gradient_coupled_l2", False):
-                    grad = grad.add(p, alpha=group["weight_decay"])
+                if group["weight_decay"]:
+                    if group["gradient_coupled_l2"]:
+                        grad = grad.add(p, alpha=group["weight_decay"])
+                    else:
+                        p.mul_(1 - group["lr"] * group["weight_decay"])
                 members, rows = self._members(group, p)
                 if group.get("group_ndim", 0) == 0 and "member_shape" not in group:
                     self._step_matrix(group, p.view(rows, -1), grad, self.state[p])
