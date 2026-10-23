@@ -870,12 +870,14 @@ def _sweep_values(answer: str) -> list:
         [_parse_opt(t.split(">")[1])] for t in fields["streams"].split("|") if t != "-"]
 
 
-def _sweep_query(args, values_only: bool = False, calls=None) -> tuple[str, tuple]:
+def _sweep_query(args, values_only: bool = False, calls=None):
     """The `sweep` query of the evaluation `args` and the Lean model's answer. A graph with an op kind of
     `LEAN_BELOW_MERGED` is also swept in `_lean_reading` (Lean's own); that answer must not be above the merged one
     and is the expected one, so that a sweep is never compared looser than the deltas it is made of."""
-    query, answer = _sweep_answer(args, values_only, calls)
-    if values_only or not any(op.kind in LEAN_BELOW_MERGED for op in args[0].ops):
+    if values_only:
+        return _sweep_answer(args, True, calls)
+    query, answer = _sweep_answer(args, False, calls)
+    if not any(op.kind in LEAN_BELOW_MERGED for op in args[0].ops):
         return query, answer
     with _lean_reading():
         _, lean = _sweep_answer(_pinned(args), False, None)
