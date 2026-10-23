@@ -1,7 +1,7 @@
 # Done
-- **Attention step-2 Gram evaluator** (2026-10-22): the consumed table is executable, kernel-checkable per rational
-  instance, and proved equal to the limit Gram; general S / T / x, y0 = 0, Adam, and a finite-width rate remain open.
-
+- **Attention step-2 Gram evaluator** (2026-10-22): `Chain` consumes the evaluator `gramEntry`, proved equal to the limit
+  Gram `Ch.GT` (`gramEntry_sound`); one `decide +kernel` example over Rat, no Rat-to-Real cast lemma. General S / T / x,
+  y0 = 0, Adam, and a finite-width rate remain open.
 - **P0.5 mHC executed Sinkhorn bounds (2026-10-15, PR #22).** The engine carries simultaneous-axis Sinkhorn copy
   symmetry, derives and exports its inverse-composed-depth epsilon, and uses either that exponent or the
   width-constant positive-epsilon exponent in fixed-size copy propagation while rejecting conflicting consumers. Lean

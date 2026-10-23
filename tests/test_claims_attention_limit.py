@@ -709,6 +709,45 @@ def test_rowmap_oracle_gram_table_and_step2():
                 assert abs(gt(("bo", 1, p), ("bo", 0, q)) - dl0[q] * dl1[p]) < 1e-12
 
 
+def gram_entry_mirror(eta, y, family, *args):
+    """Python mirror of `Programs.AttnNet.Ch.gramEntry` (Chain.lean), returning the (tag, tag) pair of `queryTags` and the entry."""
+    pe = np.array([[1.0, 0.0], [0.5, 0.5]])         # pEntry: 1 / (p + 1) for q <= p
+    me = pe @ pe.T
+    f1 = [-3 * eta * sum(-y[q] * me[q, p] for q in range(2)) for p in range(2)]
+    delta = lambda a, b: 1.0 if a == b else 0.0     # noqa: E731
+    p, q = args if args else (None, None)
+    return {
+        "emb": ((("emb", p), ("emb", q)), delta(p, q)),
+        "rd": ((("rd",), ("rd",)), 1.0),
+        "qq": ((("fq", p), ("fq", q)), delta(p, q)),
+        "kk": ((("fk", p), ("fk", q)), delta(p, q)),
+        "vv": ((("fv", p), ("fv", q)), delta(p, q)),
+        "qk": ((("fq", p), ("fk", q)), 0.0),
+        "rf0": ((("rd",), ("fo", 0, p)), 0.0),
+        "b0v": ((("bo", 0, p), ("fv", q)), 0.0),
+        "rf1": ((("rd",), ("fo", 1, p)), -eta * sum(me[p, r] * -y[r] for r in range(2))),
+        "f0f1": ((("fo", 0, p), ("fo", 1, q)), me[p, q]),
+        "b1v": ((("bo", 1, p), ("fv", q)), -eta * (f1[p] - y[p]) * sum(-y[r] * pe[r, q] for r in range(2))),
+        "b1b0": ((("bo", 1, p), ("bo", 0, q)), -y[q] * (f1[p] - y[p])),
+    }[family]
+
+
+def test_rowmap_oracle_matches_gram_entry_mirror():
+    """Every `GramQuery` family of `Chain.gramEntry` (mirrored in Python) equals the Gram of the oracle's limit row map."""
+    from experiments.attn_rowmap_oracle import run
+    families = ("emb", "rd", "qq", "kk", "vv", "qk", "rf0", "b0v", "rf1", "f0f1", "b1v", "b1b0")
+    for eta, y in ((0.37, (0.8, -0.55)), (1.0, (0.7, -0.4))):
+        prog, _, z, _, _ = run(eta=eta, y=y)
+        for family in families:
+            for p in range(2):
+                for q in range(2):
+                    (a, b), expected = gram_entry_mirror(eta, y, family, p, q)
+                    assert abs(float(z[prog.idx[a]] @ z[prog.idx[b]]) - expected) < 1e-12, (eta, family, p, q)
+    # the oracle can disagree: a perturbed mirror entry is caught
+    (a, b), expected = gram_entry_mirror(1.0, (0.7, -0.4), "b1b0", 1, 0)
+    assert abs(float(z[prog.idx[a]] @ z[prog.idx[b]]) - (expected + 1e-3)) > 1e-4
+
+
 def test_round6_claims_say_what_they_do_not_prove():
     from tensor_engine.claims import attention_limit
     assert set(attention_limit.CLAIMS) >= {ATTENTION_STEP2_CLOSED_FORM, ATTENTION_ADAM_FIRST_STEP}

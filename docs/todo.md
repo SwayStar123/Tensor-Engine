@@ -39,9 +39,12 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      H-free K_Z; conditional network-output checks done, `docs/done.md`). Open: exponential tails for the residual /
      score terms; a draw-dependent Adam history; T growing with N (a growing vocabulary); non-uniform attention
      proved, not only measured;
-   - attention step 2 (T14 A: a limit theorem for S = d = T = 2; its consumed Gram table now has a sound executable
-     evaluator checked by kernel reduction). Open: y0 = 0, general S / T / x, Adam, and a finite-width rate (the
-     O(1/n) bias is measured);
+   - attention step 2 (T14 A: a limit theorem for S = d = T = 2; its consumed Gram table is the evaluator `gramEntry`,
+     proved equal to `Ch.GT`). Open: y0 = 0, general S / T / x, Adam, and a finite-width rate (the O(1/n) bias is
+     measured). Gram2 cleanup (Lean, not yet done): the private Stage0/1/2Facts still restate the old table (prove the
+     stages directly in `gramEntry` form and drop them); the `mm_*_tbl` proofs duplicate Chain's early lemmas (restate
+     those over a partial table); `gramEntry_sound` should reuse `Ch.pEntry_eq_P` / `mEntry_eq_M` / `f1Entry_eq_f1`;
+     a Rat-to-Real cast lemma plus kernel examples per constructor family;
    - link the conditional `contract_init_forward` (T14 C) into the Lean rule model: its contract link still takes
      the unconditional form, so it cannot be instantiated for the self score;
    - rule model (T14 E): lower bounds for pretrained weights; a witness with a trained, non-aligned grown part;
