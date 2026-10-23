@@ -756,6 +756,14 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
         $L^{-\alpha}$ residual factors. Open: lower and execute the paper's width-varying per-head ALiBi table through
         `frontend.trace(check=True)`; that lowering is not implemented.
 
+    **Architecture lint (release item, 2026-10-23).** One call (`lint(model)`) turning what the engine already derives
+    into a ranked report: per finding the affected parameters, the structural reason, the scaling (e.g. dies like L^-1/2)
+    and the design changes that remove it. Sources today: `lazy()`, `degenerate()`, `unmet()['conflict']`, the
+    head-collapse diagnostic, Undetermined coefficients. New checks: dead parameters (exact-zero gradients), gauge
+    directions needing decay or a manifold, expert starvation (k/N exposure), depth-vanishing blocks, precision range.
+    Demo: run it over popular HF architectures and the frontier replicas; claims about real models only after checking
+    the actual architecture, not the replica.
+
     **Prior-art follow-ups from Modula** (`references/modula`, `docs/papers/modular_norm.md`; 2026-10-23):
     - orthogonal init as an init law (exact top singular value instead of a Gaussian's expected one);
     - a normalised-update gauge as the safe default (robust when the stated alignment / coherence assumptions fail),
