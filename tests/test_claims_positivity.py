@@ -486,6 +486,15 @@ def test_forward_attainment_classifies_supported_graphs_during_derivation():
         derive_for(graph, ADAM)
 
 
+@pytest.mark.parametrize("optimizer", ["SGD", "ADAM", "MUON"])
+@pytest.mark.parametrize("graph", [pretrained_mlp, pretrained_deep, pretrained_ngpt])
+def test_forward_attainment_classifies_pretrained_grown_terms(graph, optimizer):
+    """A frozen trained weight's grown part acts through its update rule, whose claims (also read by `Claim.coef`)
+    classify the term; derivation used to fail with an unclassified passthrough term."""
+    import tensor_engine
+    tensor_engine.derive_for(graph(), getattr(tensor_engine, optimizer))
+
+
 def op_signature(op) -> tuple:
     """Everything the rules can see of an op but its names: kind, wiring (which inputs are the same tensor), parameter
     flags, sizes and attributes. Ops with equal signatures return the same keys (checked on the whole GRAPHS set:
