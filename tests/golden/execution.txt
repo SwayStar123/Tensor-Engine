@@ -1614,7 +1614,7 @@
   op residual (add_1, blocks.0.fc2.bias) -> add_2[n64] param=None depth=L factor=1 free_axes=None normalized=False stream=blocks.stream uses=None
   op norm (add_2) -> ln_f.weight[n64] param=ln_f.weight eps=1e-05 norm_kind=layer over=(n64) uses=1
   op bias (ln_f.weight) -> ln_f.bias[n64] param=ln_f.bias param_slice=None uses=1
-  op position_mean (ln_f.bias) -> mean[n64] param=None keepdim=False mean_axes=(1,) reduced_dims=(1,)
+  op position_reduce (ln_f.bias) -> mean[n64] param=None factor=1 keepdim=False operation=mean reduce_axes=(1,) reduced_dims=(1,) size=1 untracked_position_count=1
   op linear (mean) -> head.weight[f10] param=head.weight factor=1 free_axes=None positions=1 transpose=False uses=1
   op bias (head.weight) -> head.bias[f10] param=head.bias param_slice=None uses=1
   loss ['head.bias'] unit []
