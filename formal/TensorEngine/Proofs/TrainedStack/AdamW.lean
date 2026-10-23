@@ -5,7 +5,6 @@
    matrix of bounded entries, whose gains are the init matrix's operator-norm gain and the entries' gain (`lay_gains_aw`).
    Adam's ε may depend on the width (the engine's ε scales with width and depth); only ε ≥ 0 is used. -/
 import TensorEngine.Proofs.TrainedStack.Gain
-import TensorEngine.Proofs.TrainedDeep.GainsRay
 
 set_option linter.unusedSectionVars false
 

@@ -17,8 +17,8 @@ from __future__ import annotations
 from .core import Claim
 
 AREA = "NormLimit"
-LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Probability.Distributions.Gaussian.Real",
-                                 "TensorEngine.Proofs.NormLimit.Tau0D", "TensorEngine.Proofs.NormLimit.L2")
+LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Probability.Distributions.Gaussian.Real", "TensorEngine.Proofs.NormLimit.L2",
+                                 "TensorEngine.Proofs.NormLimit.Limits")
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 EXTRA_THEOREMS: tuple[str, ...] = ()
 

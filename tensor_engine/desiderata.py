@@ -69,8 +69,8 @@ class Desideratum:
 
 
 class DesiderataReport:
-    """Mixin of `solve.Derivation` (fields `reads`, `exempt`, `enforced`, `desiderata_builder`, `desiderata_built`,
-    `uniqueness_report` are declared there): what the derivation says about the desiderata."""
+    """Mixin of `solve.Derivation` (fields `reads`, `exempt`, `enforced`, `desiderata_conflicts`, `desiderata_builder`,
+    `desiderata_built`, `uniqueness_report` are declared there): what the derivation says about the desiderata."""
 
     @property
     def desiderata(self) -> tuple[Desideratum, ...]:
@@ -143,13 +143,16 @@ class DesiderataReport:
         ``{"nondegenerate": degenerate(), "non_lazy": lazy()}`` restricted to the enabled ones and to the violated.
         ``"coupled"`` records the rays where enforcement fell back to the order's solution, with the reason: sampled
         rays (these can be unmet even when each axis alone satisfies the requirements) and axes whose case split was
-        abandoned at its limit."""
+        abandoned at its limit. ``"conflict"`` records the rays where stability proves the stated desiderata infeasible
+        (a forced tradeoff, not a failed derivation), with the infeasibility reason."""
         self._structure()
         found = {"nondegenerate": self._nondegenerate_violations(),
                  "non_lazy": {t: c for t, c in self.lazy().items() if t not in self.exempt}}
         result = {name: bad for name, bad in found.items() if name in self.assumptions.desiderata and bad}
         if self.coupled_unmet:
             result["coupled"] = dict(self.coupled_unmet)
+        if self.desiderata_conflicts:
+            result["conflict"] = dict(self.desiderata_conflicts)
         return result
 
 
@@ -229,7 +232,8 @@ def split(rows, variables, order, axis, pinned, pending: list[Desideratum], budg
             best = (key, result)
     if best is None:
         what = "stability case split" if chosen.family == "stability" else "desideratum"
-        raise solve.Infeasible(f"[{axis}] no alternative of the {what} '{chosen.why}' is attainable")
+        ray = axis if isinstance(axis, str) else ray_label(axis)
+        raise solve.Infeasible(f"[{ray}] no alternative of the {what} '{chosen.why}' is attainable")
     return best[1]
 
 

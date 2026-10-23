@@ -1,7 +1,8 @@
 /- The Gaussian attention witness, part 8: the trained attention theorem's instance with Gaussian init and nonzero attention
    weights, and the probability of its event. -/
 import Mathlib.Probability.Moments.Basic
-import TensorEngine.Proofs.TrainedAttention.GaussFwd
+import TensorEngine.Proofs.TrainedAttention.GaussFwdModelClaims
+import TensorEngine.Proofs.TrainedAttention.NaturalModelClaims
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false

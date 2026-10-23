@@ -2,9 +2,7 @@
    (`LocPL`), their calculus, and the law of large numbers with a parameter converging in probability
    (`lln_param`): the analytic engine of part (II) for programs with transposes, where a coordinate of the
    resampled program is a NONLINEAR function of the row and of random scalar parameters. -/
-import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
-import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Programs.Master
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology

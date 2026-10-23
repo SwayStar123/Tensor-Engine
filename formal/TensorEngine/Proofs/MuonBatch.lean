@@ -13,13 +13,8 @@
    with the clip internal). They generalize `Proofs/Programs/Muon/` (batch 1) to B inputs per step. -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Generated.MuonBatch
-import TensorEngine.Proofs.Common
-import TensorEngine.Proofs.MuonBatch.Grad
-import TensorEngine.Proofs.MuonBatch.ExecFinal
-import TensorEngine.Proofs.MuonBatch.FinalLimit
-import TensorEngine.Proofs.MuonBatch.Witness
-import TensorEngine.Proofs.MuonBatch.RankCap
 import TensorEngine.Proofs.MuonBatch.DedupThm
+import TensorEngine.Proofs.MuonBatch.Grad
 
 set_option linter.deprecated false
 

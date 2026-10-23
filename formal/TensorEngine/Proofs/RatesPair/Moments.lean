@@ -5,7 +5,8 @@ import Mathlib.Analysis.Real.Sqrt
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
-import TensorEngine.Proofs.RatesPair.Sqrt
+import TensorEngine.Proofs.Rates.Gaussian
+import TensorEngine.Proofs.RatesPair.Row
 
 open MeasureTheory ProbabilityTheory
 

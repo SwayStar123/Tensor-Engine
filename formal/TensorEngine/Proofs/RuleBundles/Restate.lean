@@ -12,10 +12,9 @@
    * residual: the branches orthogonal to the start and to each other (the forward identity), and per channel the
      depth sum bound `hDsum`: coherent L² (unconditional) for shared / local, orthogonal L (needs
      E⟨ΔB_l, ΔB_l'⟩ = 0) for the prop channel as the engine reads it. -/
-import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
-import TensorEngine.Proofs.RuleBundles.Real
 import TensorEngine.Proofs.RuleBundles.Deep
+import TensorEngine.Proofs.RuleCheck.ConcreteDeep
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false

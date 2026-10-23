@@ -7,7 +7,7 @@
    real change carried in the prop channel, at most the sum of its own channels), the norms' deltas by the lower
    bounds of their inputs, propagated from the embedding through the stream and the residual sums. -/
 import TensorEngine.Proofs.RuleCheck.ConcreteAttn
-import TensorEngine.Proofs.RuleCheck.Lower2
+import TensorEngine.Proofs.RuleCheck.ConcreteDeepRule
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false
@@ -18,35 +18,6 @@ namespace TensorEngine.Rules
 open Exp Claims
 
 variable {A : Finset String} {r : String → ℝ}
-
-/-! ### per op kind: the claims on the real quantities -/
-
-/-- The stream's start: the input as is (forward), its change is the stream's accumulated change, all of it in the
-    prop channel, at most a constant times the start's own channels (`qv`, each at most the input's). -/
-def StreamClaims (A : Finset String) (r : String → ℝ) (qx qy : ChangeQ) : Prop :=
-  ∃ (qv : ChangeQ) (K : ℝ), (∀ N : ℝ, 1 ≤ N → qy.1 N = qx.1 N) ∧ (∀ c (N : ℝ), 1 ≤ N → chq qv c N ≤ chq qx c N) ∧
-    (Nonneg qv.2.1 ∧ Nonneg qv.2.2.1 ∧ Nonneg qv.2.2.2 ∧ Nonneg qy.2.2.2) ∧
-    (∀ N : ℝ, 1 ≤ N → qy.2.1 N = 0 ∧ qy.2.2.1 N = 0) ∧
-    ∀ N : ℝ, 1 ≤ N → qy.2.2.2 N ≤ K * (qv.2.1 N + qv.2.2.1 N + qv.2.2.2 N)
-
-/-- A pre-norm residual over L = N^d blocks with branch multiplier k: claims.RESIDUAL_FORWARD (forward: the stream's
-    second moment plus the L uncorrelated branches'), the change of the L blocks per channel summed with the
-    channel's depth coherence (`D c`, the scale of the depth sums `ods c`, claims.EQUICORRELATED_SUM), and the
-    stream's real change in the prop channel, at most a constant times the sum of those channels. -/
-def ResidualClaims (A : Finset String) (r : String → ℝ) (qx qb qz : ChangeQ) (k d : Exp) (ods : Fin 3 → List Exp) :
-    Prop :=
-  ∃ (qv : ChangeQ) (kk L : ℝ → ℝ) (D : Fin 3 → ℝ → ℝ) (Kv K : ℝ), Upper A r kk k ∧
-    (∀ N : ℝ, 1 ≤ N → L N = N ^ val A r d) ∧ (∀ c, UpperSum A r (D c) (ods c)) ∧
-    (Nonneg kk ∧ Nonneg qx.1 ∧ Nonneg qb.1 ∧ ∀ c, Nonneg (D c) ∧ Nonneg (chq qx c) ∧ Nonneg (chq qb c)) ∧
-    (∀ N : ℝ, 1 ≤ N → qz.1 N = qx.1 N + L N * kk N * qb.1 N) ∧
-    (∀ c (N : ℝ), 1 ≤ N → chq qv c N ≤ Kv * (chq qx c N + kk N * D c N * chq qb c N)) ∧
-    (Nonneg qv.2.1 ∧ Nonneg qv.2.2.1 ∧ Nonneg qv.2.2.2 ∧ Nonneg qz.2.2.2) ∧
-    (∀ N : ℝ, 1 ≤ N → qz.2.1 N = 0 ∧ qz.2.2.1 N = 0) ∧
-    ∀ N : ℝ, 1 ≤ N → qz.2.2.2 N ≤ K * (qv.2.1 N + qv.2.2.1 N + qv.2.2.2 N)
-
-/-- A norm's output scale σ from below: claims.rms_norm_output_lower with the gain bounded below. -/
-def NormLower (A : Finset String) (r : String → ℝ) (qy : ChangeQ) (σ : Exp) : Prop :=
-  ∃ (qg : ℝ → ℝ) (c : ℝ), Lower A r qg σ ∧ 0 < c ∧ ∀ N : ℝ, 1 ≤ N → c * qg N ≤ qy.1 N
 
 /-! ### node hypotheses -/
 
@@ -83,61 +54,13 @@ theorem nodeHyp_actBounded {op : OpInfo} {i : Nat} {p : Option ParamScales} {ctx
     | 1 => exact hL N hN
     | 2 => exact hP N hN
 
-theorem lowerOK_of_kind {op : OpInfo} {p : Option ParamScales} {xs : List Exp} (h1 : (op.kind == "add") = false)
-    (h2 : (op.kind == "bias") = false) (h3 : pretrainedShape p = false) : lowerOK op p xs = true := by
-  simp [lowerOK, lowerOKPrim, h1, h2, h3]
-
 /-! ### the deep transformer -/
-
-/-- What the evaluator computes for `Deep.ops` (tensors tokens, embed, stream, ln_attn, W_q, W_k, W_v, q_norm,
-    k_norm, scores, probs, attn, merge, W_o, res_attn, ln_mlp, W_up, act, W_down, res_mlp, ln_f, unembed): every
-    activation Θ(1) with Θ(1) changes, the stream's accumulated change Θ(1), the logits width^-1/2 at init. -/
-def Deep.vals : List ChangeVal :=
-  [(one, none, none, none), (one, some one, none, none), (one, none, none, some one),
-   (one, some one, none, some one), (one, some one, some one, some one), (one, some one, some one, some one),
-   (one, some one, some one, some one), (one, some one, some one, some one), (one, some one, some one, some one),
-   (one, some one, some one, some one), (one, some one, some one, some one), (one, some one, some one, some one),
-   (one, some one, some one, some one), (one, some one, some one, some one), (one, none, none, some one),
-   (one, some one, none, some one), (one, some one, some one, some one), (one, some one, some one, some one),
-   (one, some one, some one, some one), (one, none, none, some one), (one, some one, none, some one),
-   (Deep.width (-1/2), some one, some one, some one)]
 
 /-- The evaluator's run, computed by the kernel: the stream's change found in the first sweep and confirmed in the
     second (the fixed point). -/
 theorem Deep.evaluate_eq :
     evaluateStreams true Deep.ops (inputVals 1) MAX_STREAM_ITERATIONS [] 0
       = some (Deep.vals, [("stream", some one)], true, 2) := by
-  decide +kernel
-
-/-- The depth sums per channel: shared and local diluted (one coherent block per position, depth), prop
-    independent (depth/2). -/
-def Deep.ods : Fin 3 → List Exp
-  | 0 => [Deep.depth 1]
-  | 1 => [Deep.depth 1]
-  | 2 => [Deep.depth (1/2)]
-
-/-- The norms' inputs (stream 2, W_q 4, W_k 5, res_attn 14, res_mlp 19) closed under first inputs. -/
-def Deep.lowerSet (i : Nat) : Bool := [0, 1, 2, 3, 4, 5, 14, 19].contains i
-
-theorem Deep.hsg13 : ∀ c, sumGains (Deep.depth 1) (chHow (Deep.ops[13]'(by decide)).op (Deep.ops[13]'(by decide)).ctx.assumptions c)
-    one = pure (Deep.ods c) := by
-  intro c
-  match c with
-  | 0 => exact eq_pure_of_run (pureLike_sumGains _ _ _) (by decide +kernel)
-  | 1 => exact eq_pure_of_run (pureLike_sumGains _ _ _) (by decide +kernel)
-  | 2 => exact eq_pure_of_run (pureLike_sumGains _ _ _) (by decide +kernel)
-
-theorem Deep.hsg18 : ∀ c, sumGains (Deep.depth 1) (chHow (Deep.ops[18]'(by decide)).op (Deep.ops[18]'(by decide)).ctx.assumptions c)
-    one = pure (Deep.ods c) := by
-  intro c
-  match c with
-  | 0 => exact eq_pure_of_run (pureLike_sumGains _ _ _) (by decide +kernel)
-  | 1 => exact eq_pure_of_run (pureLike_sumGains _ _ _) (by decide +kernel)
-  | 2 => exact eq_pure_of_run (pureLike_sumGains _ _ _) (by decide +kernel)
-
-theorem Deep.kinds : ∀ k (hk : k < Deep.ops.length),
-    ((Deep.ops[k]).op.kind == "add") = false ∧ ((Deep.ops[k]).op.kind == "bias") = false ∧
-      pretrainedShape (Deep.ops[k]).p = false := by
   decide +kernel
 
 /-- **The engine's derived scales are upper bounds for the derived deep pre-norm transformer** (Adam,

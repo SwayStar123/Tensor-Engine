@@ -12,18 +12,18 @@
    reported quantities' bounds on the lexicographic optimal face (`uniqueness_certificate_identity_holds`). -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Generated.Solver
-import TensorEngine.Proofs.Common
-import TensorEngine.Proofs.Solver.MlpSgd
+import TensorEngine.Proofs.Solver.AttentionScaledAdam
+import TensorEngine.Proofs.Solver.AttentionUnitScoresAdam
+import TensorEngine.Proofs.Solver.DeepGqaAdam
+import TensorEngine.Proofs.Solver.DeepTiedAdam
+import TensorEngine.Proofs.Solver.DeepTransformerAdam
 import TensorEngine.Proofs.Solver.MlpAdam
 import TensorEngine.Proofs.Solver.MlpMuon
 import TensorEngine.Proofs.Solver.MlpPositionsAdam
-import TensorEngine.Proofs.Solver.DeepTransformerAdam
-import TensorEngine.Proofs.Solver.TransformerAdam
-import TensorEngine.Proofs.Solver.AttentionScaledAdam
-import TensorEngine.Proofs.Solver.DeepTiedAdam
+import TensorEngine.Proofs.Solver.MlpSgd
 import TensorEngine.Proofs.Solver.NgptAdam
-import TensorEngine.Proofs.Solver.DeepGqaAdam
 import TensorEngine.Proofs.Solver.PrenormTanhHalfSgd
+import TensorEngine.Proofs.Solver.TransformerAdam
 import TensorEngine.Proofs.Solver.AttentionUnitScoresAdam
 import TensorEngine.Proofs.Solver.AdapterPinnedAdam
 

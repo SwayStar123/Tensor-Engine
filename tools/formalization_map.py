@@ -31,7 +31,7 @@ A declaration's lines count for the best bridge among the roots that reach it, i
 9. ``unreached``: declarations no root uses.
 
 Run: ``python -m tools.formalization_map --write`` (runs Lean, ~20 min; ``--deps FILE`` reuses a dump). Needs the
-built formal/ tree. Generated Lean (the claims' statements and axiom checks, `Rules/Claims.lean`, and the generated
+built formal/ tree. Generated Lean (the claims' statements and axiom checks, `Rules/Claims/`, and the generated
 certificate proofs) is reported in its own column, never in the headline's hand-written volume.
 """
 from __future__ import annotations
@@ -128,7 +128,8 @@ ASSUMPTION_DISPOSITIONS = {
     "mixing independent of the writes": "conditional modelling assumption — learned mixing can correlate with the values it combines",
     "non-lazy tensors": "solver obligation checked post-solve at tensor_engine/solve.py:189 via Derivation.lazy",
     "nondegenerate reads": "solver obligation checked post-solve at tensor_engine/desiderata.py:80 via Derivation.regimes",
-    "normalised-stream transport": "unproved transport hypothesis — intentionally unconnected: depth accumulation through repeated normalised retractions is not derived",
+    "normalised-stream transport": ("conditional pathwise hypothesis — Gaussian trained MLP and attention operator-norm "
+                                    "bounds remain unproved"),
     "norm eps dominance": "conditional modelling assumption — the input mean square need not dominate the executor epsilon",
     "orthogonal input-covariance capture": "conditional modelling assumption — the update need not capture a Θ(1) share of the evaluated input covariance",
     "own-frame gap": "conditional modelling assumption — the conditioning of the update's own inputs depends on the batch and the weights",

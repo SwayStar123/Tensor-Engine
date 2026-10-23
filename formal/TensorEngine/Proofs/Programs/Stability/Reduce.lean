@@ -4,7 +4,6 @@
    then ‖A‖ ≤ t / (1 − 2ε) (on the unit sphere, ‖A v‖ = ⟨u, A v⟩ for u = A v / ‖A v‖, and moving u, v to the
    net costs at most 2ε ‖A‖). Deterministic. -/
 import Mathlib.Analysis.InnerProductSpace.Basic
-import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Programs.Stability.Defs
 
 open Finset

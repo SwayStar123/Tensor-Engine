@@ -26,7 +26,7 @@ ISO_HORIZON = Stated(
     "iso-horizon training dynamics",
     "The normalised force, joint noise covariance and second-moment forcing converge on the visited states; "
     "relaxation clocks and decay are fixed in normalised time. The constant decay horizon is a trajectory-matching "
-    "choice, final-loss optimal only when alpha=min(beta0, 2) (external, unverified).",
+    "choice; it is not by itself a claim of final-loss optimality.",
 )
 FIXED_MEMORY_RESPONSE = Stated(
     "fixed-memory stationary response",

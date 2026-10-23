@@ -5,10 +5,19 @@ index of the dated entries. **The full entries are in [`findings_log.md`](findin
 docs or todo items cite "findings <date> '<title>'", that title is listed in the index below.
 
 - [Routed sign coherence is a conditional-count law whose premises the shipped MoE does not meet](findings_log.md#2026-10-22--routed-sign-coherence-is-a-conditional-count-law-whose-premises-the-shipped-moe-does-not-meet)
+- [Post-filter transfer residuals remain descriptive](findings_log.md#2026-10-22--post-filter-transfer-residuals-remain-descriptive)
+
+- [Power-law decay asymptotics remain unverified](findings_log.md#2026-10-22--power-law-decay-asymptotics-remain-unverified)
+
+- [Sinkhorn's copied-stream cotangent is a contracting defect, exact zero only at epsilon zero](findings_log.md#2026-10-23--sinkhorns-copied-stream-cotangent-is-a-contracting-defect-exact-zero-only-at-epsilon-zero)
 - [mHC first-step copy deviations and residual-gate transient orders](findings_log.md#2026-10-23--mhc-first-step-copy-deviations-and-residual-gate-transient-orders)
+- [Half-depth normalised attention trades linearised scores for laziness](findings_log.md#2026-10-22--half-depth-normalised-attention-trades-linearised-scores-for-laziness)
+
+- [Alpha-half drift is not a width effect; the bootstrap is inconclusive](findings_log.md#2026-10-22--alpha-half-drift-is-not-a-width-effect-the-bootstrap-is-inconclusive)
+
+- [Normalised-stream transport remains conditional](findings_log.md#2026-10-23--normalised-stream-transport-remains-conditional)
 - [Product-onset coefficient is conditional](findings_log.md#2026-10-22--product-onset-coefficient-is-conditional)
 - [Smooth-map series use exact jets within an explicit budget](findings_log.md#2026-10-22--smooth-map-series-use-exact-jets-within-an-explicit-budget)
-
 - [Executed bounded decay has a float32 contraction gap](findings_log.md#2026-10-22--executed-bounded-decay-has-a-float32-contraction-gap)
 - [A depth supremum is not a uniform lower coefficient](findings_log.md#2026-10-22--a-depth-supremum-is-not-a-uniform-lower-coefficient)
 - [Norm epsilon is exact; frontier fill remains diagnostic](findings_log.md#2026-10-22--norm-epsilon-is-exact-frontier-fill-remains-diagnostic)
@@ -147,10 +156,6 @@ docs or todo items cite "findings <date> '<title>'", that title is listed in the
 
 ## Current beliefs (summary; updated 2026-10-22)
 
-Independent uniform k-subset selection with uniform, input-independent cotangent weights gives routed sign coherence
-exponent `max(0, p + k - n)`. The shipped `moe_block` does not meet those premises, so its Adam lr (and weight decay)
-is undetermined.
-
 At fixed LoRA rank, under the displayed fixed-gradient update formulas, the first zero-init adapter-output change is proportional to a squared-norm pushforward of independent Gaussian row projections ([findings log](findings_log.md#2026-10-22--correction-the-lora-law-is-only-identified-as-a-squared-norm-pushforward)).
 For decoupled MLA, paired contracted feature concatenations derive sqrt(eta) for the per-head NoPE query and key, eta
 for the per-head RoPE query, and no action for the shared RoPE key ([finding](findings_log.md#2026-10-22--qk-clip-decomposes-paired-contracted-concatenations)).
@@ -165,8 +170,10 @@ under a common rescale of every role's functional, the gauge cannot change them 
 extra group on a role's output mode or an expert's exposure k/N shifts that role's optimum by a predicted amount
 ([findings_log](findings_log.md#2026-10-22--base-constants-do-not-transfer-across-architectures-by-gauge-gates-and-exposure-break-even-the-one-scalar-form)).
 
-Direct operand reads are classified from attained forward and change alternatives; mHC's Sinkhorn read is unknown
-(neither vanishing nor attained) under the copy-deviation rules ([findings_log](findings_log.md#2026-10-16--mhc-sinkhorn-reads-are-unknown-under-the-copy-deviation-rules)).
+Direct operand reads are classified from attained forward and change alternatives; mHC's Sinkhorn reads stay `unknown`
+(neither vanishing nor attained): the copied-stream gradient is a contracting defect eps C rho^(K-1), exactly zero only at
+`eps = 0`, and the engine states the formula (gradient scale as the bound) unless the iteration growth is declared
+([findings_log](findings_log.md#2026-10-23--sinkhorns-copied-stream-cotangent-is-a-contracting-defect-exact-zero-only-at-epsilon-zero); [findings_log](findings_log.md#2026-10-16--mhc-sinkhorn-reads-are-unknown-under-the-copy-deviation-rules)).
 
 
 A fixed sliding-window attention mask scales by the number of unmasked keys per query, not the stored key extent;
@@ -252,7 +259,9 @@ Replica runs report `Trace.fill`, but no bound yet connects it to verdict error
 Axis-dependent op multipliers marked as imposed constrain the maximum over the marked input's forward alternatives.
 Subdominant initialization exponents remain free, while an alternative that raises the maximum rejects. A norm's
 change is min(relative, saturated), solved exactly; a normalised residual with imposed α = ½ derives a
-depth-independent step (lr L^−½), resting on the stated, unproved normalised-stream transport hypothesis.
+depth-independent step (lr L^−½), resting on a stated pathwise tangent operator-norm hypothesis: measured exact
+suffix norms do not grow from L = 16 to 64 at init or after two Adam steps on the finite grid (n <= 64 at L = 64;
+n = 128 only at L = 16; L = 256 unrun); the trained Gaussian lemma is open.
 
 The six-input batch construction has exact population first-step orthogonality; every-step cancellation remains a
 conjecture, and the nonzero finite-width residual has no established rate ([log](findings_log.md#2026-10-12--batch-adam-cancellation-is-a-width-limit-prediction-not-a-finite-width-property)).
@@ -314,10 +323,11 @@ before they are relied on.
   - **CompleteP attention:** imposing the paper's literal $1/N$ score factor with fixed head dimension makes the
     engine's query/key rows differ from its shared hidden-weight row. Adding ALiBi as a fixed-table offset does not
     change those exponents; its numerical slopes and the paper's constant dimensions remain unverified.
-  - **Duration-dependent decay:** the SDE coefficients fix a trajectory-matching decay horizon; an external,
-    unverified noisy power-law result makes it final-loss optimal only at $\alpha=\min(\beta_0,2)$, and says joint
-    optimisation cannot yield Power Lines' polynomial horizon (fixed-$\eta$ fits can). Verify this result and run
-    arm-D / arm-N GPU validation.
+  - **Duration-dependent decay:** the SDE coefficients fix a trajectory-matching decay horizon. An external,
+    unverified power-law quadratic argument says it is final-loss optimal only at spectral matching
+    $\alpha=\beta=\min(\beta_0,2)$ and that joint optimisation cannot yield Power Lines' polynomial horizon, although
+    a fixed-$\eta$ fit can. The global asymptotics still need proof; arm-D / arm-N validation needs a JUPITER Slurm
+    bundle.
   - **The rule model:** a Lean model of the rules is tied to `rules.py` by a differential test. That test covers 30 op
     kinds in about 159k queries. A coverage gate lists the 4 frontier kinds and 6 activations that are not modelled
     yet. The pretrained-weight drift from cloud
@@ -448,10 +458,9 @@ before they are relied on.
   Jacobians varying along the copy axis, including RoPE on its rotary dimension, retain the whole-gradient bound.
 
 **Likely, not established** (single seed and/or pre-fix):
-- **Post-filter-normalised momentum may keep β fixed under batch/duration transfer.** Scaling 1 − β with SDE time has
-  no diffusive limit. At width 16, the uncalibrated descriptive energy ratios are 0.680 for batch 4 to 16 and 1.054
-  for duration 512 to 2048 tokens. Detector calibration, a prospectively frozen margin, and longer horizons remain
-  open.
+- **Post-filter-normalised fixed-β transfer remains unsettled in the tested width-16 pure-noise fixture.** Three
+  12-pair blocks: batch 4→16 within 1% of the approximate finite-horizon recursion; duration through 16x tokens falls
+  0.4-7.2% short, neither explained nor excluded by the map-error band. No valid null for cross-condition residuals yet (findings 2026-10-22).
 - (α ⅔, level 2), chosen at d_model 128, also beats tuned cosine at d_model 512 / 8 blocks (2k-4k, 3 seeds; 8k, one
   seed): one configuration, not a default yet;
 - the LoRA lr-free fix B lr x8 with level x2 (gap +0.242 → +0.031 at width 256); its width dependence;

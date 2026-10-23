@@ -7,7 +7,7 @@
    (`outIdx`), the moments ⟨δ_r, δ_p⟩ at S + 2 + r, and W transposed on δ_p at 2S + 2 (`bIdx`, only for p < S).
    S is the number of training columns (T steps of B samples: S = T B), nb = S + B blocks (the last B blocks are
    evaluation forward uses only). Every instruction that is not a use of W has its own fresh matrix. -/
-import TensorEngine.Proofs.Programs.General.X.MlpTDefs
+import TensorEngine.Proofs.Programs.General.X.Algebra
 
 set_option linter.deprecated false
 

@@ -14,10 +14,9 @@ import Mathlib.Analysis.Real.Sqrt
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
-import TensorEngine.Proofs.Programs.Training.Step
-import TensorEngine.Proofs.Programs.Training.ParamLLN
-import TensorEngine.Proofs.ActLower.Gaussian
 import TensorEngine.Proofs.Gelu.Gaussian
+import TensorEngine.Proofs.Programs.Training.ParamLLN
+import TensorEngine.Proofs.Programs.Training.Step
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology
 

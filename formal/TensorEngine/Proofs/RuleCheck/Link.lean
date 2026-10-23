@@ -7,8 +7,8 @@ import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Independence.Basic
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
-import TensorEngine.Proofs.RuleCheck.Graph
 import TensorEngine.Proofs.Linear
+import TensorEngine.Proofs.RuleCheck.Forward
 import TensorEngine.Proofs.RuleCheck.Sizes
 
 set_option linter.unusedSimpArgs false

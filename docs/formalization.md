@@ -22,6 +22,18 @@ material"):
 - proofs live in `formal/TensorEngine/Proofs/<Area>.lean` (shared lemmas: `Proofs/Common.lean`); area ops
   in `formal/TensorEngine/Ops/<Area>.lean` (bridged to ℝ in `OpsReal/<Area>.lean`, evaluated by the
   `primcheck_<area>` exe, `formal/PrimCheck/<Area>.lean`);
+- the import checker derives project imports from declaration dependencies, named simp/unfold arguments and theorems
+  named by axiom prints; declaration-free modules require none (`python tools/lean_imports.py --write` after moving
+  declarations; a Lean test checks it). It also reports a direct Mathlib import when removing it preserves access to
+  every external constant used by the module's declarations (report only, never rewritten). A change therefore
+  rebuilds only its users (`python tools/lean_import_graph.py --changed <module>`;
+  `tests/test_lean_import_graph.py` budgets the claims', the rule model's and `Ops.Norm`'s). A
+  proof file that would mix lemmas of different dependence is split: `<File>Basic` (no proven claim, no rule model),
+  `<File>Claims` (proven claims), `<File>Rule` (the rule model's records and helpers), `<File>Model` (evaluates
+  `forwardPrim`, `delta` or `backward`), combined as `RuleClaims` / `ModelClaims`, or by rule (`PerOp6Delta`). An
+  axiom-check module reaches the modules holding the theorems it prints. Mathlib imports are focused (no umbrellas).
+  A by-name comparison against `76f4e068` found zero statement-type changes modulo proof irrelevance; 26 raw terms
+  differed only in the proof chosen for the proposition-valued instance `ContinuousSMul ℝ ℝ`;
 - `tests/test_claims.py` fails on a stale generated file, a claim without a proof, or a proof depending on any axiom
   other than propext / Classical.choice / Quot.sound (so also `sorryAx` and `Lean.ofReduceBool` from `native_decide`;
   per area: `pytest tests/test_claims.py -k <Area>`). The scan is one batched `lake build` of every
@@ -373,9 +385,10 @@ Not done:
 
 ## Rule-level verification (`claims/rulecheck.py`, `formal/TensorEngine/Rules/`)
 Both real engine bugs so far were rules.py applying a correct fact wrongly; the claims layer cannot catch that.
-- [x] Executable Lean model of the rules (`Rules/Model.lean`: forward, delta in all three channels with requirements and
-  emits, backward, param_activation and their helpers, 30 modelled kinds; claims' coefficients generated from the
-  Python claims by `tests/gen_rulecheck_claims.py`), evaluated by the `rulecheck` exe
+- [x] Executable Lean model of the rules (`Rules/Model.lean` and the modules it names: forward, delta in all three
+  channels with requirements and emits, backward, param_activation and their helpers, 30 modelled kinds; claims'
+  coefficients generated from the Python claims by `tests/gen_rulecheck_claims.py`, one module per claim), evaluated
+  by the `rulecheck` exe
 - [x] Differential test (`tests/test_rulecheck_differential_*.py`): the model equals rules.py exactly on every rule call of
   the behaviour-dump derivations plus randomly shifted copies; it catches both historical
   bugs (attention backward's sum over keys, sigmoid) and a swapped contract backward when re-introduced (45,517 queries

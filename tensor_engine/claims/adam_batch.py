@@ -16,8 +16,8 @@ from __future__ import annotations
 from .core import Claim, claim_exports
 
 AREA = "AdamBatch"
-LEAN_IMPORTS = ("TensorEngine.Proofs.AdamBatch.DiagThm", "TensorEngine.Proofs.AdamBatch.GramThm",
-                "TensorEngine.Proofs.AdamBatch.Grad", "TensorEngine.Proofs.AdamBatch.DedupThm")
+LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.AdamBatch.Dedup", "TensorEngine.Proofs.AdamBatch.Grad",
+                                 "TensorEngine.Proofs.AdamBatch.GramThm")
 EXTRA_THEOREMS: tuple[str, ...] = ("Programs.AdamBatch.gram_witness_det",)
 
 

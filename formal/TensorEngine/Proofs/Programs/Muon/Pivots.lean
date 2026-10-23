@@ -5,8 +5,7 @@
    (act' not constant, v_t ≠ 0 at a row with ξ_1 large, act bounded). Muon's correction terms in h1 and h2 involve only
    earlier G-vars and the moments, so the shifts are those of SGD. -/
 import Mathlib.Analysis.Real.Sqrt
-import Mathlib.Algebra.BigOperators.Ring.Finset
-import TensorEngine.Proofs.Programs.Muon.PL
+import TensorEngine.Proofs.Programs.Muon.Rows
 
 open MeasureTheory Finset
 

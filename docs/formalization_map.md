@@ -33,7 +33,7 @@ on the built `formal/` tree). Regenerate after adding claims, proofs or readers.
 - **Attribution:** a declaration's lines count once, for the best bridge among the roots that use it. A lemma shared
   by an engine-read claim and a research claim counts as engine.
 - **Volume:** the hand-written declaration lines. Not counted:
-  - generated Lean: the claims' statements and axiom checks, `Rules/Claims.lean`, and the generated certificate
+  - generated Lean: the claims' statements and axiom checks, `Rules/Claims/`, and the generated certificate
     proofs (reported in their own column);
   - files that nothing imports: `AttentionLimit/NetFloat.lean`, which a test runs, and the known orphan
     `AttentionLimit/NetGenEq.lean`.
@@ -228,7 +228,7 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 - non-lazy tensors — solver obligation checked post-solve at tensor_engine/solve.py:189 via Derivation.lazy: `assumptions.NON_LAZY`
 - nondegenerate reads — solver obligation checked post-solve at tensor_engine/desiderata.py:80 via Derivation.regimes: `assumptions.NONDEGENERATE`
 - norm eps dominance — conditional modelling assumption — the input mean square need not dominate the executor epsilon: `assumptions.NORM_EPS_DOMINANCE`, `primitives.depth_read.NORM_EPS_DOMINANCE`, `primitives.depth_read.DepthRead.assumes`, `primitives.norm.NORM_EPS_DOMINANCE`, `primitives.norm.Norm.assumes`, `primitives.residual.NORM_EPS_DOMINANCE`
-- normalised-stream transport — unproved transport hypothesis — intentionally unconnected: depth accumulation through repeated normalised retractions is not derived: `assumptions.NORMALIZED_STREAM_TRANSPORT`, `primitives.residual.NORMALIZED_STREAM_TRANSPORT`
+- normalised-stream transport — conditional pathwise hypothesis — Gaussian trained MLP and attention operator-norm bounds remain unproved: `assumptions.NORMALIZED_STREAM_TRANSPORT`, `primitives.residual.NORMALIZED_STREAM_TRANSPORT`
 - orthogonal input-covariance capture — conditional modelling assumption — the update need not capture a Θ(1) share of the evaluated input covariance: `calculus.ORTHOGONAL_INPUT_CAPTURE`
 - orthogonal mixed terms — conditional modelling assumption — cross-term cancellation depends on the joint input law: `primitives.mix.ORTHOGONAL_TERMS`, `primitives.mix.Mix.assumes`
 - orthogonal saturated Newton-Schulz branch — conditional modelling assumption — a fixed-step quintic is linear on singular directions below its crossover: `calculus.ORTHOGONAL_SATURATED_BRANCH`
@@ -318,7 +318,7 @@ Areas none of whose claims verifies an engine computation (rule, executor or rul
   Ops declarations used by those claims count as rule, so the ops bridge shows almost nothing of its own.
 - **The rule-model share counts proof length, and the statement test is generous.** A theorem counts when its
   statement mentions any constant of the model's modules, including the model's data types (`Exp`) and the generated
-  claim table (`Rules/Claims.lean`). It says what the theorem is about, not that the model is complete: the model
+  claim table (`Rules/Claims/`). It says what the theorem is about, not that the model is complete: the model
   covers `Mono` evaluation, not the `Affine` linear-program pass.
 - **3% is cited only.** The trained-network theorems whose statements are not about the model, and the claims whose
   `used_by` names live code but which no code reads.

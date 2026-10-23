@@ -1,8 +1,7 @@
 /- Part (I), the induction: measurability of the program maps, the fibre step (rank-one conditioning given
    the past), and the exact resampling law `resample_law` at every width n. -/
-import Mathlib.Analysis.Real.Sqrt
 import Mathlib.Probability.Moments.Basic
-import Mathlib.Algebra.BigOperators.Ring.Finset
+import TensorEngine.Proofs.Limits.Gaussian
 import TensorEngine.Proofs.Programs.Resample
 
 open MeasureTheory ProbabilityTheory Finset

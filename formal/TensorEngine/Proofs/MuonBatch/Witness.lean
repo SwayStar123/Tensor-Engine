@@ -2,7 +2,6 @@
    (the B standard basis vectors of ℝ^B as inputs: Gram matrix = identity) whose Gram matrix is nonsingular, and tanh
    with the logistic loss satisfies the activation hypotheses (round 2's `tanh_logistic_hyps`, `tanh_logistic_T_hyps`). -/
 import TensorEngine.Proofs.MuonBatch.Defs
-import TensorEngine.Proofs.Programs.General.X.MlpTanh
 
 set_option linter.deprecated false
 

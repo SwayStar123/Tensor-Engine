@@ -5,13 +5,10 @@
    zero (`zeroInit`: the independence is then trivial) they give every other conjunct (they do not mention W0), and
    `iPA` is supplied here from the operator-norm event instead (`msInt_init_of_event`). So the actions of the
    trained layer come with no independence at all. -/
-import Mathlib.Probability.Independence.Basic
 import Mathlib.Probability.Moments.Basic
-import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.TrainedRules.Node
-import TensorEngine.Proofs.UpdateActions.Adam
-import TensorEngine.Proofs.UpdateActions.AdamSharp
-import TensorEngine.Proofs.UpdateActions.Muon
+import TensorEngine.Proofs.TrainedRules.OpNorm
+import TensorEngine.Proofs.UpdateActions.Actions
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false
@@ -21,7 +18,7 @@ open MeasureTheory ProbabilityTheory
 
 namespace TensorEngine.Rules.Trained
 
-open Exp Claims TensorEngine.Rules
+open Exp TensorEngine.Rules
 
 variable {A : Finset String} {r : String → ℝ}
 

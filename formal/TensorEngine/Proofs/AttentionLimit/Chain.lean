@@ -7,10 +7,9 @@
    only involve the tags below); they are proved from the row map in `Gram.lean`. This file derives, tag by tag in the
    order of the program, the limit moments of the first two blocks and the step-2 score. -/
 import Mathlib.Algebra.BigOperators.Ring.Finset
+import TensorEngine.Proofs.AttentionLimit.Limit
 import TensorEngine.Proofs.AttentionLimit.RowEval
 import TensorEngine.Proofs.AttentionLimit.Step2
-import TensorEngine.Proofs.AttentionLimit.Limit
-import TensorEngine.Proofs.AttentionLimit.FormsOrder2
 import TensorEngine.Proofs.AttentionLimit.Step2Forms
 
 open Finset

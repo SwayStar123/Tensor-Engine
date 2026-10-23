@@ -3,8 +3,8 @@
    the lower bounds of the two norm inputs), `Struct`, `AdamNet` (nonzero history of every matrix and gain) and
    `GaussInit` (the init matrices are the scaled Gaussian arrays). -/
 import Mathlib.Probability.Moments.Basic
-import TensorEngine.Proofs.TrainedAttention.GaussMeas
 import TensorEngine.Proofs.TrainedAttention.Witness
+import TensorEngine.Proofs.TrainedAttention.GaussMeas
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false
@@ -15,7 +15,7 @@ open MeasureTheory ProbabilityTheory
 
 namespace TensorEngine.Rules.TrainedAttn.Gw
 
-open Exp Claims TensorEngine.Rules Ops Trained.Witness
+open Exp TensorEngine.Rules Ops Trained.Witness
 
 variable [Cfg]
 

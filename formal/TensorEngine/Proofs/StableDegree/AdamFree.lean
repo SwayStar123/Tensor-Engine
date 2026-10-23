@@ -11,9 +11,8 @@
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.StableDegree.Adam
-import TensorEngine.Proofs.StableDegree.Stable
 import TensorEngine.Proofs.StableDegree.Domination
-import TensorEngine.Proofs.Programs.Degenerate.Rank
+import TensorEngine.Proofs.StableDegree.Stable
 
 open MeasureTheory ProbabilityTheory Filter Topology Finset
 

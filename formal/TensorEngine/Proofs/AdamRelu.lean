@@ -5,8 +5,6 @@
    `NullMom`, `Momentum`). -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Generated.AdamRelu
-import TensorEngine.Proofs.Common
-import TensorEngine.Proofs.AdamRelu.Final
 import TensorEngine.Proofs.AdamRelu.Momentum
 
 open MeasureTheory ProbabilityTheory

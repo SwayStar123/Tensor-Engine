@@ -2,8 +2,8 @@
    the fourth-moment hypothesis for a trained change is additional information: arbitrary Adam histories do not imply
    it (the counterexample in `Finding` remains). -/
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
-import Mathlib.Algebra.BigOperators.Ring.Finset
-import TensorEngine.Proofs.TrainedAttention.GaussRes
+import Mathlib.Analysis.InnerProductSpace.Basic
+import TensorEngine.Proofs.TrainedAttention.Det
 
 open Finset MeasureTheory
 

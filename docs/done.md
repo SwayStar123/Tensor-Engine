@@ -3,6 +3,49 @@
   uniform input-independent cotangent weights derives the conditional-count exponent at its direct matrix operand;
   elsewhere, including the shipped `moe_block`, Adam lr and weight decay are undetermined.
 
+- **P0.1 normalised-stream half-depth scores (2026-10-22).** At branch scale L^-1/2, unit Q/K gains are stable but
+  leave the attention path lazy, so the linearised score is not a gain gauge; failed desideratum solves now report their
+  stability conflict in `unmet()["conflict"]`.
+
+- **P0.1 alpha-half drift grid (2026-10-22).** Applied the preregistered held-out, width and seed-bootstrap rule to the completed five-seed grid; every series is inconclusive, while the width-effect threshold is rejected. The drift is not a width effect (<0.006 change from n=64 to 512). Added a JSON analyser and a general TP movement observable; TP at the measured base lr is consistent with the measurements (through L = 256; ≈ 2.5 SE low at L = 512) (the earlier "discrepancy" was a base-lr mismatch).
+
+- **P0.1 transport statement and probe (2026-10-23).** Sharpened the engine's α = ½ assumption to pathwise tangent
+  operator-norm and denominator bounds; the float64 probe now caches exact block Jacobians and reports exact all-suffix
+  SVD norms (finite grid, n <= 64 at L = 64). Trained Gaussian MLP and attention transport remains open.
+
+- **P0.1 skew-orthogonal Adam, numerical check (2026-10-23).** `normalized_stream_depth.py --structured` checks the
+  source's (11)/(12) on the shipped normalised residual (max ratios 0.1930 / 0.001897 on a finite grid); the Lean
+  formalization is parked because the per-block estimate (16) was not proved.
+
+- **P0.11 post-filter transfer validation (partial, 2026-10-22).** Filter/map/decay tail-energy prediction with its
+  map-error band and three-block batch / duration (to 16x) measurements; a valid cross-condition null and verdict remain open.
+
+- **P0.11 Power Lines numerical probe (2026-10-22).** Added bounded multi-start exact-recursion checks of
+  finite-duration behaviour and truncation sensitivity; the measurements are exploratory, the claimed asymptotics
+  remain unverified, and GPU arms D and N require a JUPITER Slurm bundle (todo P0.11).
+
+- **P0.12 rulecheck replay reuse (2026-10-22).** Sweep queries reuse `_record`'s `_propagate` calls; attribute reads are
+  recorded once under one class patch; witness replay skips recorded corpus reads. Payload hashes (after a pickle round trip) matched the merge base
+  (`tools/rulecheck_payload_hash.py`); corpus -4%, witness search 108 s to 76 s (one concurrent run).
+
+- **P0.10.1 Sinkhorn copied-stream defect (2026-10-23).** The
+  copy rule states the fixed-K defect eps C rho^(K-1) (C, rho unproved; gradient scale as the bound) and contracts it under the declared
+  `Assumptions.sinkhorn_defect_decay`; exact zero only at eps = 0 (symmetric logits with eps > 0 keep the defect).
+
+- **Release-run harness (2026-10-22).** `experiments/release/`: the pre-registered protocol and validation ladder,
+  Llama / DeepSeek-V4.1 models (sparse MoE checked against the traced dense module), sp / μP / engine arms,
+  resumable DDP / FSDP2 trainer, streaming preprocessing, sweeps, gates, and JUPITER Slurm bundles; unvalidated
+  until Stage 1 runs on JUPITER.
+
+- **Lean incremental rebuilds (2026-10-14, P0.12).** The import checker derives project imports from declaration and
+  axiom-print dependencies, requires declaration-free modules to have none, and reports redundant direct Mathlib
+  imports only when another direct external import reaches the same module; the full built tree passes it. The rule
+  model is split by rule with one generated coefficient module per claim; 64 mixed proof files are split by dependence
+  (`docs/formalization.md`). Rebuild sizes, modules
+  (CPU s): generated area max 347 → 114, mean per claim 46 → 12 (468 → 98 s); `Rules/Model.lean` 228 → 63
+  (2701 → 434 s), `Forward` 74, `Delta` 84, `Backward` 15; `Ops.Norm` 432 → 143. `rulecheck` links without Mathlib.
+  Statements unchanged modulo proof irrelevance (26 carry a different proof of ContinuousSMul ℝ ℝ).
+
 - **P0.4 fixed-rank LoRA onset, partial (2026-10-22).** Lean proves structural two-step onset under displayed gradient formulas, a closed-form two-step fixed-gradient recurrence, and the Gaussian squared-norm pushforward.
 - **P0.4 attention Adam, partial (2026-10-22).** Proved rank-S gradient formulas, finite-width Adam weight-history identities, and positive-epsilon entrywise regularity; GenX packaging, execution, consistency, limits, and pivots remain open.
 - **P0.5 fixed-point copy-deviation TP check (2026-10-23).** The default TP report compares each reported
@@ -28,6 +71,7 @@
 
 - **P0.3 init-positivity survey tool (2026-10-22).** The direction-aware survey shares the report classifier and the
   frontier suite's case matrix; it fails on unknown, excluded, or issue-bearing cases. The full audit remains open.
+
 
 - **P0.7.3 shared-weight diagnostic (2026-10-15).** Shared dense and lookup uses report joint and per-use P_eff with a
   gradient-energy decomposition including κ_G, checked against autograd and a dense one-hot oracle.

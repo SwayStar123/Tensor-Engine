@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from tools.lean_import_closure import imports
+from tools.lean_import_closure import LeanImport, import_commands, imports
 
 
 ROOT = Path(__file__).resolve().parents[1] / "formal" / "TensorEngine"
@@ -81,3 +81,9 @@ def test_direct_mathlib_import_ceiling_is_rejected(tmp_path, monkeypatch):
     (tmp_path / "Crowded.lean").write_text(f"import {modules}\n", encoding="utf-8")
     with pytest.raises(AssertionError, match="too many direct Mathlib imports"):
         test_lean_files_limit_direct_mathlib_imports()
+
+
+def test_import_commands_report_public_flag_and_skip_modifiers():
+    source = "module\npublic import A -- c\nmeta import B\nimport all C D\n/- import E -/\ndef x := 1\nimport F\n"
+    assert import_commands(source) == (LeanImport("A", True), LeanImport("B", False), LeanImport("C", False),
+                                       LeanImport("D", False))

@@ -3,9 +3,7 @@
    is a measure-preserving flip of the product Gaussian space that fixes the operator-norm event (its tail condition
    depends on the matrix through sums of squares), fixes the stream x_l (which reads only the blocks before l), and
    negates the branch b_l = k_B B_l (...) (B_l enters linearly). Then the alpha = 1/2 witness. -/
-import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
-import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.TrainedDeep.Witness3
 
 set_option linter.unusedSimpArgs false

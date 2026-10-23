@@ -7,7 +7,7 @@
    stops unconverged (`slowStream_unconverged_20`), which solve reports as "residual stream change grows without bound
    over depth" although the iterates converge (`slowStream_converges_40`; the differential test checks solve's run of
    the same parameterization equals the model's 20-sweep run). -/
-import TensorEngine.Proofs.RuleCheck.SweepConv
+import TensorEngine.Proofs.RuleCheck.Sweep
 import TensorEngine.Rules.ExamplesMore
 
 set_option maxHeartbeats 4000000

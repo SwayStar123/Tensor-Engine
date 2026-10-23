@@ -5,8 +5,8 @@
    depth exponents, so their conclusions are instantiated (the hypotheses are jointly satisfiable on a growing ray with
    Gaussian init; a nonzero Muon history is not constructed here). -/
 import Mathlib.Probability.Moments.Basic
-import TensorEngine.Proofs.TrainedStack.CoreC
 import TensorEngine.Proofs.TrainedDeep.Witness6
+import TensorEngine.Proofs.TrainedStack.CoreC
 
 set_option linter.unusedVariables false
 set_option linter.unusedSimpArgs false

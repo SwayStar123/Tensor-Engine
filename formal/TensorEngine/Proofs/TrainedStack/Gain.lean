@@ -12,7 +12,8 @@
    optimizer statement for the Muon case. -/
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
-import TensorEngine.Proofs.TrainedStack.CoreC
+import TensorEngine.Proofs.TrainedDeep.Gauss
+import TensorEngine.Proofs.TrainedStack.Muon
 
 set_option linter.unusedVariables false
 set_option linter.unusedSimpArgs false

@@ -4,7 +4,7 @@
    propagation reading max(fan_in - fan_out/2, fan_in/2) (squared: n + n^2/m). -/
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
-import TensorEngine.Proofs.RuleCheck.LinkMlp2
+import TensorEngine.OpsReal
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false
@@ -13,7 +13,7 @@ open MeasureTheory ProbabilityTheory
 
 namespace TensorEngine.Rules.Trained
 
-open Exp Claims TensorEngine.Rules
+open TensorEngine.Rules
 
 variable {A : Finset String} {r : String → ℝ}
 

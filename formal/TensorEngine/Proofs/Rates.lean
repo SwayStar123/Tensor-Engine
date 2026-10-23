@@ -10,7 +10,6 @@
    (Gaussian pair averages), `Rates/PairLayer.lean` (one layer), `Rates/Pair.lean` (depth). -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Generated.Rates
-import TensorEngine.Proofs.Common
 import TensorEngine.Proofs.Rates.Pair
 
 open MeasureTheory ProbabilityTheory

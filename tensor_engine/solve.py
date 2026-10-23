@@ -183,6 +183,7 @@ class Derivation(DesiderataReport):
     exempt: tuple[str, ...] | None = None    # outputs of ops whose bounds are not attained: no desideratum applies
     enforced: tuple[str, ...] = ()       # axes whose solution came from a case split over the desiderata (`_solve`)
     coupled_unmet: dict[str, str] = field(default_factory=dict)  # ray (an axis or sampled) -> why enforcement failed
+    desiderata_conflicts: dict[str, str] = field(default_factory=dict)  # rays where stability proves them infeasible
     desiderata_builder: Callable[[], tuple] | None = field(default=None, repr=False, compare=False)
     desiderata_built: tuple[Desideratum, ...] | None = field(default=None, repr=False, compare=False)
     uniqueness_report: object = field(default=None, repr=False, compare=False)
@@ -1553,6 +1554,13 @@ def resolve_assumptions(graph: Graph, assumptions: Assumptions) -> Assumptions:
 
     from . import roles
     from .provenance import copy_common, init_coherence
+    decay = assumptions.sinkhorn_defect_decay
+    if decay.powers:
+        if decay.axes - graph.scaling_axes:
+            raise DerivationError(f"sinkhorn_defect_decay {decay} names {sorted(decay.axes - graph.scaling_axes)}, "
+                                  f"not a scaling axis of the graph ({sorted(graph.scaling_axes)})")
+        if not any(op.kind == "sinkhorn" and op.attrs["eps"] > 0 for op in graph.ops):
+            raise DerivationError(f"sinkhorn_defect_decay {decay} is declared but the graph has no Sinkhorn with eps > 0")
     if assumptions.depth_tied is None:
         assumptions = replace(assumptions, depth_tied=tuple(roles.depth_tied_residuals(graph)))
     if assumptions.copy_common is None:
@@ -1589,7 +1597,8 @@ def _along_assumptions(assumptions: Assumptions, rates: dict[str, Fraction],
         coherent = tuple(outputs[t.source] for t in coherent)
     return replace(assumptions, propagation=prop, init_coherent=coherent,
                    update_ranks=tuple((name, m if isinstance(m, str) else along_scale(m, rates))
-                                      for name, m in assumptions.update_ranks))   # `USES_RANK` as is
+                                      for name, m in assumptions.update_ranks),   # `USES_RANK` as is
+                   sinkhorn_defect_decay=along_scale(assumptions.sinkhorn_defect_decay, rates))
 
 
 def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, zero, fixed, grown, streams,
@@ -1665,6 +1674,7 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
         return wanted[0]
 
     abandoned: dict[str, str] = {}
+    conflicts: dict[str, str] = {}
 
     def attempt(axis) -> dict[Var, Fraction]:
         try:
@@ -1679,12 +1689,13 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
                 required = mandatory(axis)
                 if required:
                     why = next(item.why for item in required)
-                    reason = getattr(error, "reason", str(error))
-                    raise DerivationError(f"{why}: imposed scale cannot be honoured ({reason})") from error
+                    raise DerivationError(f"{why}: imposed scale cannot be honoured ({_reason(error)})") from error
                 raise
             mode[axis] = "rejected"
-            if isinstance(error, CaseSplitLimitError):
+            if isinstance(error, (CaseSplitLimitError, Unbounded)):
                 abandoned[axis] = f"order solution kept: {error} (the desiderata are not shown unattainable)"
+            else:
+                conflicts[axis] = _conflict(error)
             return _solve_axis(rows, variables, order, axis, pins(axis), stability + mandatory(axis))
 
     # a stream's maximised change (`_objective_order`) is an upper bound its own update terms need not attain (e.g.
@@ -1719,6 +1730,7 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
         derivation.stated += (attained_divisors(divided),)
     derivation.enforced = tuple(axis for axis, how in mode.items() if how == "enforced")
     derivation.coupled_unmet.update({ray_label({axis: Fraction(1)}): why for axis, why in abandoned.items()})
+    derivation.desiderata_conflicts.update({ray_label({axis: Fraction(1)}): why for axis, why in conflicts.items()})
     derivation.desiderata_builder = desiderata
     if not couplings:
         return derivation
@@ -1740,7 +1752,7 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
         request.append(_gradient_sampler(graph, variables, evaluate_at, weights, solution, evaluated))
     envelopes, sampled, unchecked = _couplings(graph, rows, stability, variables, order, axes, values, pins,
                                                evaluate_at, desiderata if assumptions.desiderata else None, violated,
-                                               unmet=derivation.coupled_unmet)
+                                               unmet=derivation.coupled_unmet, conflicts=derivation.desiderata_conflicts)
     for (kind, name), envelope in envelopes.items():
         if kind == "alpha":
             derivation.factors[name] = envelope
@@ -1768,8 +1780,16 @@ def _rays(k: int, levels: tuple[int, ...]) -> list[tuple[int, ...]]:
 PRODUCT_KEPT = "per-axis product kept, joint optimality is not checked"
 
 
+def _reason(error) -> str:
+    return getattr(error, "reason", str(error))
+
+
+def _conflict(error: Infeasible) -> str:
+    return f"the stated desiderata conflict with stability ({_reason(error)})"
+
+
 def _couplings(graph, rows, stability, variables, order, axes, values, pins, evaluate_at,
-               desiderata=None, violated=None, unmet=None):
+               desiderata=None, violated=None, unmet=None, conflicts=None):
     """Return coupled envelopes, their certification notes, and product rules left unchecked.
 
     Fixed-support component atlases are exact; all fallback and cross-component compositions are labelled with the
@@ -1788,11 +1808,12 @@ def _couplings(graph, rows, stability, variables, order, axes, values, pins, eva
             solution = _solve_axis(rows, variables, order, w, pins(w), stability)
         except (Infeasible, Unbounded) as error:
             failed.setdefault(frozenset(a for a, x in w.items() if x),
-                              f"{ray_label(w)} ({getattr(error, 'reason', str(error))})")
+                              f"{ray_label(w)} ({_reason(error)})")
             return None
         d = evaluate_at({v: {"t": x} for v, x in solution.items()}, w)
         if desiderata and violated(d, {"t": Fraction(1)}):      # along the ray, as along the axes
             fallback = None
+            ray = ", ".join(f"{axis}={rate}" for axis, rate in sorted(w.items()))
             try:
                 enforced = _solve_axis(rows, variables, order, w, pins(w), stability + desiderata())
                 e = evaluate_at({v: {"t": x} for v, x in enforced.items()}, w)
@@ -1803,9 +1824,12 @@ def _couplings(graph, rows, stability, variables, order, axes, values, pins, eva
             except CertificateValidationError:
                 raise
             except (CaseSplitLimitError, Infeasible, Unbounded) as error:
-                fallback = getattr(error, "reason", str(error))
+                if isinstance(error, Infeasible):
+                    if conflicts is not None:
+                        conflicts[ray] = _conflict(error)
+                else:
+                    fallback = f"{_reason(error)} (the desiderata are not shown unattainable)"
             if fallback is not None and unmet is not None:
-                ray = ", ".join(f"{axis}={rate}" for axis, rate in sorted(w.items()))
                 unmet[ray] = f"order solution kept: {fallback}"
         labels, sample = _gradient_sampler(graph, variables, evaluate_at, w, solution, d)
         if certificate_list is not None:

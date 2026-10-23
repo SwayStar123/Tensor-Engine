@@ -1,5 +1,5 @@
 /- Exact parameter unrolling for `NormAdam.run`; moments are handled in `Moments.lean`. -/
-import TensorEngine.Proofs.NormAdam.Moments
+import TensorEngine.Proofs.NormAdam.Defs
 
 noncomputable section
 

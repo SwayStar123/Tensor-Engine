@@ -6,10 +6,7 @@
    (U = [g0, 0], W = W_0, v = g1), after t ≤ T executed steps (`tState`): the first layer is h1_t (`h1F`), the
    readout weights are v_t (`vF`), W_t acts as W_0 − η Σ_(s<t) δh2_s act(h1_s)ᵀ/√n, the second layer is h2_t (`h2F`)
    and the output is the program moment f_t (`tState_out`). Every width, every weight value. -/
-import Mathlib.Analysis.Real.Sqrt
-import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
-import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Programs.General.X.MlpT
 
 open MeasureTheory ProbabilityTheory Finset
