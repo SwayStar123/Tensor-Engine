@@ -8,7 +8,7 @@ docs or todo items cite "findings <date> '<title>'", that title is listed in the
 
 - [Power-law decay asymptotics remain unverified](findings_log.md#2026-10-22--power-law-decay-asymptotics-remain-unverified)
 
-
+- [Sinkhorn's copied-stream cotangent is a contracting defect, exact zero only at epsilon zero](findings_log.md#2026-10-23--sinkhorns-copied-stream-cotangent-is-a-contracting-defect-exact-zero-only-at-epsilon-zero)
 - [mHC first-step copy deviations and residual-gate transient orders](findings_log.md#2026-10-23--mhc-first-step-copy-deviations-and-residual-gate-transient-orders)
 - [Product-onset coefficient is conditional](findings_log.md#2026-10-22--product-onset-coefficient-is-conditional)
 - [Smooth-map series use exact jets within an explicit budget](findings_log.md#2026-10-22--smooth-map-series-use-exact-jets-within-an-explicit-budget)
@@ -165,8 +165,10 @@ under a common rescale of every role's functional, the gauge cannot change them 
 extra group on a role's output mode or an expert's exposure k/N shifts that role's optimum by a predicted amount
 ([findings_log](findings_log.md#2026-10-22--base-constants-do-not-transfer-across-architectures-by-gauge-gates-and-exposure-break-even-the-one-scalar-form)).
 
-Direct operand reads are classified from attained forward and change alternatives; mHC's Sinkhorn read is unknown
-(neither vanishing nor attained) under the copy-deviation rules ([findings_log](findings_log.md#2026-10-16--mhc-sinkhorn-reads-are-unknown-under-the-copy-deviation-rules)).
+Direct operand reads are classified from attained forward and change alternatives; mHC's Sinkhorn reads stay `unknown`
+(neither vanishing nor attained): the copied-stream gradient is a contracting defect eps C rho^(K-1), exactly zero only at
+`eps = 0`, and the engine states the formula (gradient scale as the bound) unless the iteration growth is declared
+([findings_log](findings_log.md#2026-10-23--sinkhorns-copied-stream-cotangent-is-a-contracting-defect-exact-zero-only-at-epsilon-zero); [findings_log](findings_log.md#2026-10-16--mhc-sinkhorn-reads-are-unknown-under-the-copy-deviation-rules)).
 
 
 A fixed sliding-window attention mask scales by the number of unmasked keys per query, not the stored key extent;

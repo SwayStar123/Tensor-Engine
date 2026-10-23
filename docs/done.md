@@ -10,6 +10,9 @@
   recorded once under one class patch; witness replay skips recorded corpus reads. Payload hashes (after a pickle round trip) matched the merge base
   (`tools/rulecheck_payload_hash.py`); corpus -4%, witness search 108 s to 76 s (one concurrent run).
 
+- **P0.10.1 Sinkhorn copied-stream defect (2026-10-23).** The
+  copy rule states the fixed-K defect eps C rho^(K-1) (C, rho unproved; gradient scale as the bound) and contracts it under the declared
+  `Assumptions.sinkhorn_defect_decay`; exact zero only at eps = 0 (symmetric logits with eps > 0 keep the defect).
 - **P0.4 fixed-rank LoRA onset, partial (2026-10-22).** Lean proves structural two-step onset under displayed gradient formulas, a closed-form two-step fixed-gradient recurrence, and the Gaussian squared-norm pushforward.
 - **P0.4 attention Adam, partial (2026-10-22).** Proved rank-S gradient formulas, finite-width Adam weight-history identities, and positive-epsilon entrywise regularity; GenX packaging, execution, consistency, limits, and pivots remain open.
 - **P0.5 fixed-point copy-deviation TP check (2026-10-23).** The default TP report compares each reported

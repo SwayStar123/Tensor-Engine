@@ -1552,6 +1552,13 @@ def resolve_assumptions(graph: Graph, assumptions: Assumptions) -> Assumptions:
 
     from . import roles
     from .provenance import copy_common, init_coherence
+    decay = assumptions.sinkhorn_defect_decay
+    if decay.powers:
+        if decay.axes - graph.scaling_axes:
+            raise DerivationError(f"sinkhorn_defect_decay {decay} names {sorted(decay.axes - graph.scaling_axes)}, "
+                                  f"not a scaling axis of the graph ({sorted(graph.scaling_axes)})")
+        if not any(op.kind == "sinkhorn" and op.attrs["eps"] > 0 for op in graph.ops):
+            raise DerivationError(f"sinkhorn_defect_decay {decay} is declared but the graph has no Sinkhorn with eps > 0")
     if assumptions.depth_tied is None:
         assumptions = replace(assumptions, depth_tied=tuple(roles.depth_tied_residuals(graph)))
     if assumptions.copy_common is None:
@@ -1588,7 +1595,8 @@ def _along_assumptions(assumptions: Assumptions, rates: dict[str, Fraction],
         coherent = tuple(outputs[t.source] for t in coherent)
     return replace(assumptions, propagation=prop, init_coherent=coherent,
                    update_ranks=tuple((name, m if isinstance(m, str) else along_scale(m, rates))
-                                      for name, m in assumptions.update_ranks))   # `USES_RANK` as is
+                                      for name, m in assumptions.update_ranks),   # `USES_RANK` as is
+                   sinkhorn_defect_decay=along_scale(assumptions.sinkhorn_defect_decay, rates))
 
 
 def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, zero, fixed, grown, streams,
