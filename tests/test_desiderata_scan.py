@@ -33,32 +33,38 @@ COUPLED_REASONS = {f"model_zoo/completep_transformer/{optimizer}": UNSATISFIED f
 # Witness rows of each stability conflict (the same under every optimizer)
 CONFLICT_ROWS = {
     "deep_transformer_alpha_half": {
-        "depth=1": ("change of stream stream; ln_mlp's own change is not below its init scale; "
-                    "residual op 'res_mlp' has imposed scale on input 1 (parameters 'W_down', 'W_up', 'ln_mlp'); "
-                    "stream stream changes by O(1) per step; term of Dlocal[W_down]; term of Dlocal[W_up]; "
-                    "term of Dlocal[act]; term of Dshared[ln_mlp]"),
-        "depth=1, width=1": ("change of stream stream; ln_attn's own change is not below its init scale; "
-                             "stream stream changes by O(1) per step; term of Dlocal[W_o]; term of Dlocal[W_v]; "
-                             "term of Dlocal[attn]; term of Dlocal[merge]; term of Dshared[ln_attn]; "
-                             "term of F[probs], under the pinned values of sigma[W_o], sigma[W_v], sigma[ln_attn]"),
+        "depth=1": (
+            'stream stream changes by O(1) per step; term of Dshared[ln_mlp]; term of '
+            'Dlocal[W_up]; term of Dlocal[act]; term of Dlocal[W_down]; change of stream '
+            "stream; residual op 'res_mlp' has imposed scale on input 1 (parameters 'W_down',"
+            " 'W_up', 'ln_mlp'); ln_mlp's own change is not below its init scale"),
+        "depth=1, width=1": (
+            'stream stream changes by O(1) per step; term of Dshared[ln_attn]; term of '
+            'Dlocal[W_v]; term of F[probs]; term of Dlocal[attn]; term of Dlocal[merge]; term'
+            " of Dlocal[W_o]; change of stream stream; ln_attn's own change is not below its "
+            'init scale, under the pinned values of sigma[W_o], sigma[W_v], sigma[ln_attn]'),
     },
     "dropout_stack_alpha_half": {
-        "depth=1": ("change of stream stream; ln's own change is not below its init scale; "
-                    "residual op 'res' has imposed scale on input 1 (parameters 'W_down', 'W_up', 'ln'); "
-                    "stream stream changes by O(1) per step; term of Dlocal[W_down]; term of Dlocal[W_up]; "
-                    "term of Dlocal[drop]; term of Dlocal[u]; term of Dshared[ln]"),
-        "depth=1, width=1": ("change of stream stream; ln's own change is not below its init scale; "
-                             "stream stream changes by O(1) per step; term of Dlocal[W_down]; term of Dlocal[W_up]; "
-                             "term of Dlocal[drop]; term of Dlocal[u]; "
-                             "term of Dshared[ln], under the pinned values of sigma[W_down], sigma[W_up], sigma[ln]"),
+        "depth=1": (
+            'stream stream changes by O(1) per step; term of Dshared[ln]; term of '
+            'Dlocal[W_up]; term of Dlocal[u]; term of Dlocal[W_down]; term of Dlocal[drop]; '
+            "change of stream stream; residual op 'res' has imposed scale on input 1 "
+            "(parameters 'W_down', 'W_up', 'ln'); ln's own change is not below its init scale"),
+        "depth=1, width=1": (
+            'stream stream changes by O(1) per step; term of Dshared[ln]; term of '
+            'Dlocal[W_up]; term of Dlocal[u]; term of Dlocal[W_down]; term of Dlocal[drop]; '
+            "change of stream stream; ln's own change is not below its init scale, under the "
+            'pinned values of sigma[W_down], sigma[W_up], sigma[ln]'),
     },
     "prenorm_tanh_stack": {
-        "depth=1": ("W's own change is not below its init scale; change of stream stream; "
-                    "residual op 'res' has imposed scale on input 1 (parameter 'W'); "
-                    "stream stream changes by O(1) per step; term of Dshared[W]; term of F[a]; term of F[ln]"),
-        "depth=1, width=1": ("W's own change is not below its init scale; change of stream stream; "
-                             "stream stream changes by O(1) per step; term of Dshared[W]; term of F[a]; "
-                             "term of F[ln], under the pinned values of sigma[W]"),
+        "depth=1": (
+            'stream stream changes by O(1) per step; term of F[ln]; term of F[a]; term of '
+            "Dshared[W]; change of stream stream; residual op 'res' has imposed scale on "
+            "input 1 (parameter 'W'); W's own change is not below its init scale"),
+        "depth=1, width=1": (
+            'stream stream changes by O(1) per step; term of F[ln]; term of F[a]; term of '
+            "Dshared[W]; change of stream stream; W's own change is not below its init scale,"
+            ' under the pinned values of sigma[W]'),
     },
 }
 CONFLICTS = {f"model_zoo/{model}/{optimizer}": {ray: CONFLICT.format(witness) for ray, witness in rays.items()}

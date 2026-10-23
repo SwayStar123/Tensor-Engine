@@ -1,6 +1,6 @@
 # Done
-- **P0.10 infeasible stability without a solve (2026-10-23).** An LP with nothing to maximise was never checked for
-  feasibility and failed as `CertificateValidationError`; it is `Infeasible` naming the conflicting LP rows (Farkas witness).
+- **P0.10 infeasible stability without a solve (2026-10-23).** LP infeasibility raises `Infeasible` naming a minimal set
+  of conflicting rows and the pins it uses (computed when read); a missing witness is a `CertificateValidationError`.
 
 - **P0.1 normalised-stream half-depth scores (2026-10-22).** At branch scale L^-1/2, unit Q/K gains are stable but
   leave the attention path lazy, so the linearised score is not a gain gauge; failed desideratum solves now report their

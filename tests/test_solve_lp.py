@@ -7,6 +7,7 @@ from scipy.optimize import linprog
 
 from tensor_engine import ADAM, Graph, Mono, derive, derive_for, solve
 from tensor_engine.exponents import Affine, Var
+from tensor_engine.lp import infeasibility_witness
 from tensor_engine.model_zoo.models import mlp, transformer
 
 F = Fraction
@@ -418,38 +419,49 @@ CONFLICT_0_1 = r"stability constraints are infeasible \(conflicting rows: row 0;
 CONFLICT_0_1_PINNED = r"\(conflicting rows: row 0; row 1, under the pinned values of mu\[a\]\)"
 
 
-def test_infeasible_rows_with_nothing_to_maximise_are_infeasible_not_a_certificate_failure():
-    """With no variable ordered no solve ran, so infeasibility used to surface from the exact primal reconstruction as
-    a `CertificateValidationError`; it is `Infeasible`, naming the conflicting rows."""
+def test_nothing_to_maximise_infeasible():
+    """With no variable ordered, the rows alone are checked and named, with or without certificates."""
     rows = _rows([({A: 1}, -1), ({A: -1}, -1), ({B: 1}, 5)])        # a <= -1 and a >= 1; b <= 5 is not involved
     with pytest.raises(solve.Infeasible, match=CONFLICT_0_1):
         _certifying(lambda: solve._solve_axis(rows, [A, B], [], "width", {}))
+    with pytest.raises(solve.Infeasible, match=CONFLICT_0_1):
+        solve._solve_axis(rows, [A, B], [], "width", {})
 
 
 @pytest.mark.parametrize("order", [[], [A], [B]])
-def test_rows_infeasible_only_under_the_pins_are_infeasible_with_a_witness_over_the_pins(order):
-    """a + b <= 0, b >= 0, a >= -1 are feasible; pinning a = 1 is not, so the witness must use the pinned value."""
+def test_infeasible_only_under_pins_names_the_pins(order):
+    """a + b <= 0, b >= 0, a >= -1 are feasible; pinning a = 1 is not, so the witness uses the pinned value."""
     rows = _rows([({A: 1, B: 1}, 0), ({B: -1}, 0), ({A: -1}, 1)])
     assert solve._solve_axis(rows, [A, B], [B], "width", {})[B] == 1
     with pytest.raises(solve.Infeasible, match=CONFLICT_0_1_PINNED):
         _certifying(lambda: solve._solve_axis(rows, [A, B], order, "width", {A: F(1)}))
 
 
-def test_a_missing_witness_for_an_infeasible_lp_is_a_certificate_error_not_infeasibility(monkeypatch):
+def test_conflict_rows_are_minimal():
+    """Rows 0 and 2 alone, and rows 1 and 2 alone, are infeasible; the named set drops every redundant row."""
+    rows = _rows([({A: 1}, -1), ({A: 1}, -2), ({A: -1}, -1), ({B: 1}, 5)])
+    exact = [({0: F(1)}, F(-1)), ({0: F(1)}, F(-2)), ({0: F(-1)}, F(-1)), ({1: F(1)}, F(5))]
+    named = solve._minimal_conflict(exact, 2, {})
+    assert len(named) == 2 and 2 in named and 3 not in named
+    for dropped in named:
+        with pytest.raises(ValueError):
+            infeasibility_witness([row for r, row in enumerate(exact) if r in named and r != dropped], 2, {})
+    with pytest.raises(solve.Infeasible, match=r"conflicting rows: row \d; row 2\)"):
+        solve._solve_axis(rows, [A, B], [B], "width", {})
+
+
+def test_conflict_is_computed_only_when_read(monkeypatch):
+    """A pruned branch pays nothing for its witness; a missing witness fails where the message is read."""
     def broken(*args):
         raise ValueError("could not construct an infeasibility witness")
 
     monkeypatch.setattr(solve, "infeasibility_witness", broken)
     rows = _rows([({A: 1}, -1), ({A: -1}, -1)])
     for order in ([A], []):
-        with pytest.raises(solve.CertificateValidationError, match="no witness exists: could not construct"):
+        with pytest.raises(solve.Infeasible) as raised:
             solve._solve_axis(rows, [A], order, "width", {})
-
-
-def test_infeasible_rows_with_nothing_to_maximise_are_infeasible_without_certificates():
-    rows = _rows([({A: 1}, -1), ({A: -1}, -1)])
-    with pytest.raises(solve.Infeasible, match=r"are infeasible \(conflicting rows: row 0; row 1\)"):
-        solve._solve_axis(rows, [A], [], "width", {})
+        with pytest.raises(solve.CertificateValidationError, match="no witness exists: could not construct"):
+            str(raised.value)
 
 
 def test_a_failed_exact_reconstruction_of_a_feasible_lp_is_a_certificate_error(monkeypatch):

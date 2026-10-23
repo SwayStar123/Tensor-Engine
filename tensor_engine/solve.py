@@ -87,11 +87,22 @@ NO_CHANGE = {c: None for c in CHANNELS}
 
 
 class Infeasible(DerivationError):
-    """No point satisfies the rows (with the pins)."""
+    """No point satisfies the rows (with the pins). Pruned branches raise it routinely, so ``conflict`` (a callable
+    returning the conflicting rows' description) runs only when the message is read."""
 
-    def __init__(self, reason: str, axis=None):
+    def __init__(self, reason: str, axis=None, conflict=None):
         super().__init__(reason if axis is None else f"[{axis}] {reason}")
-        self.reason = reason
+        self._reason, self._axis, self._conflict = reason, axis, conflict
+
+    @property
+    def reason(self) -> str:
+        if self._conflict is not None:
+            self._reason += f" (conflicting rows: {self._conflict()})"
+            self._conflict = None
+        return self._reason
+
+    def __str__(self) -> str:
+        return self.reason if self._axis is None else f"[{self._axis}] {self.reason}"
 
 
 class Unbounded(DerivationError):
@@ -1061,22 +1072,39 @@ def _certify_branches(rows, variables, order, axis, pinned, desiderata, result, 
     return search
 
 
+def _minimal_conflict(exact_rows, n: int, pins: dict[int, Fraction]) -> dict[int, Fraction]:
+    """An exact Farkas witness over a minimal infeasible subset of the rows (deletion filter in row order)."""
+    witness = infeasibility_witness(exact_rows, n, pins)
+    for r in sorted(witness):
+        if r not in witness:
+            continue
+        rest = sorted(set(witness) - {r})
+        try:
+            smaller = infeasibility_witness([exact_rows[i] for i in rest], n, pins)
+        except ValueError:                      # the remaining rows are feasible: r is needed
+            continue
+        witness = {rest[i]: y for i, y in smaller.items()}
+    return witness
+
+
 def _infeasible(constraint_set: str, rows, exact_rows, variables: list[Var], pins: dict[int, Fraction], axis,
-                status: str | None = None) -> Infeasible:
-    """The error of an infeasible LP, naming the rows (their tensors and ops) of an exact Farkas witness and the pinned
-    variables it uses. A witness that cannot be built is a solver or certificate bug, not an infeasibility."""
-    where = f"HiGHS {status}" if status else "the exact check"
-    try:
-        support = infeasibility_witness(exact_rows, len(variables), pins)
-    except ValueError as error:
-        raise CertificateValidationError(
-            f"[{axis}] {where}: {constraint_set} reported infeasible but no witness exists: {error}") from error
-    named = "; ".join(sorted({str(rows[r][1]) for r in support}))
-    used = sorted(str(variables[i]) for i in pins if any(i in exact_rows[r][0] for r in support))
-    under = f", under the pinned values of {', '.join(used)}" if used else ""
-    prefix = f"HiGHS {status}; " if status else ""
-    return Infeasible(f"no stable parameterization exists: {prefix}{constraint_set} are infeasible "
-                      f"(conflicting rows: {named}{under})", axis=axis)
+                status: str) -> Infeasible:
+    """The error of an infeasible LP; its message names a minimal set of conflicting rows (their tensors and ops) and
+    the pinned variables the conflict uses. A witness that cannot be built is a solver or certificate bug."""
+    def conflict() -> str:
+        try:
+            witness = _minimal_conflict(exact_rows, len(variables), pins)
+        except ValueError as error:
+            raise CertificateValidationError(
+                f"[{axis}] HiGHS {status}: {constraint_set} reported infeasible but no witness exists: {error}"
+            ) from error
+        named = list(dict.fromkeys(str(rows[r][1]) for r in sorted(witness)))
+        used = [str(variables[i]) for i in sorted(pins)
+                if sum(y * exact_rows[r][0].get(i, 0) for r, y in witness.items())]
+        return "; ".join(named) + (f", under the pinned values of {', '.join(used)}" if used else "")
+
+    return Infeasible(f"no stable parameterization exists: HiGHS {status}; {constraint_set} are infeasible",
+                      axis=axis, conflict=conflict)
 
 
 def _lexicographic_max(rows, variables: list[Var], order: list[Var], axis: str | dict[str, Fraction],
@@ -1151,8 +1179,10 @@ def _lexicographic_max(rows, variables: list[Var], order: list[Var], axis: str |
         if point is not None:
             point[:] = list(model.getSolution().col_value)
         model.changeColBounds(i, float(value), float(value))
-    if previous is None and highs_status(model) != highspy.HighsModelStatus.kOptimal:   # nothing was maximised
-        raise _infeasible(constraint_set, rows, exact_rows, variables, requested_pins, axis)
+    status = highs_status(model) if previous is None else None    # nothing was maximised (or all pinned)
+    if status is not None and status != highspy.HighsModelStatus.kOptimal:
+        raise _infeasible(constraint_set, rows, exact_rows, variables, requested_pins, axis,
+                          model.modelStatusToString(status))
     certificates = _solve_certificates.get()
     if certificates is not None:
         try:
