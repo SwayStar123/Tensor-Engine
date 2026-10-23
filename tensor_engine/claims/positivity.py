@@ -747,6 +747,7 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('linear', 'forward', 'independent_update_action', 0, 'factor+gain+grown+x0'):
         ('upper_only: zero init: exactly 0 at init; '
          + _GROWN),
+    ('linear', 'forward', 'linear_init_coherent', 0, 'factor+sigma+x0'): 'lower: linear_init_coherent',
     ('linear', 'forward', 'linear_init_forward', 0, 'factor+sigma+x0'): 'exact',
     ('linear', 'forward', 'linear_zero_init_grown', 0, 'factor+gain+grown+x0'):
         ('upper_only: zero init: exactly 0 at init; '

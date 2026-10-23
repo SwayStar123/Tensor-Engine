@@ -17,6 +17,7 @@ from tensor_engine.claims import compression as C
 from tensor_engine.claims.compression import (AREA, BLOCK_SOFTMAX_DERIVATIVE, BLOCK_SOFTMAX_WEIGHTS, CLAIMS,
                                               CONVEX_MEAN_PLUS_NOISE, KEYMASK_RESTRICTION, KEYMASK_VISIBLE_COUNTS,
                                               SINK_SOFTMAX_NORMALISATION)
+from tensor_engine.solve import resolve_assumptions
 
 from .patching import patch_claim
 
@@ -178,7 +179,7 @@ def _sink_op():
     g = Graph(seq=Mono.of(seq=1))
     heads, hd = g.dim("heads", width=1), g.dim("hd")
     x = g.input("x", (heads, hd), encoding="dense")
-    return g.sink_softmax(g.contract(x, x, over=hd, name="s"), "p").producer
+    return g, g.sink_softmax(g.contract(x, x, over=hd, name="s"), "p").producer
 
 
 def test_pool_rules_read_their_claims(monkeypatch):
@@ -199,14 +200,14 @@ def test_pool_rules_read_their_claims(monkeypatch):
 
 
 def test_sink_rules_read_their_claims(monkeypatch):
-    op = _sink_op()
+    graph, op = _sink_op()
     keys = Mono.of(seq=1)
     p = rules.ParamScales(None, Mono(), Mono())
     assert rules.forward(op, [Mono()], p, _Ctx()) == [-keys]
     patch_claim(monkeypatch, C, "SINK_SOFTMAX_NORMALISATION",
                 _with_terms(SINK_SOFTMAX_NORMALISATION, ((("keys", F(-2)),),)))
     assert rules.forward(op, [Mono()], p, _Ctx()) == [-2 * keys]
-    assert rules.param_activation(op, [Mono()], Assumptions()) == -2 * keys
+    assert rules.param_activation(op, [Mono()], resolve_assumptions(graph, Assumptions())) == -2 * keys
     assert rules.delta(op, [Mono()], [None], p, _Ctx()) == [-4 * keys]
 
 

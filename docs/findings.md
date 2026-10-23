@@ -13,6 +13,9 @@ docs or todo items cite "findings <date> '<title>'", that title is listed in the
 - [Repeated singular values require the continuous divergence weight](findings_log.md#2026-10-22--repeated-singular-values-require-the-continuous-divergence-weight)
 
 - [Confinement aggregation requires an independence assumption](findings_log.md#2026-10-22--confinement-aggregation-requires-an-independence-assumption)
+
+- [Broadcast parameter sums use per-use stated means](findings_log.md#2026-10-22--broadcast-parameter-sums-use-per-use-stated-means)
+
 - [mHC first-step copy deviations and residual-gate transient orders](findings_log.md#2026-10-23--mhc-first-step-copy-deviations-and-residual-gate-transient-orders)
 - [Half-depth normalised attention trades linearised scores for laziness](findings_log.md#2026-10-22--half-depth-normalised-attention-trades-linearised-scores-for-laziness)
 
@@ -167,6 +170,9 @@ docs or todo items cite "findings <date> '<title>'", that title is listed in the
 The anytime detector's inverse-variance aggregation assumes zero covariance between matrices' null ratios; correlated
 shared-minibatch gradients can make its reported aggregate spread too small.
 
+Broadcast parameter gradients use a per-use exact-zero mean when an axis-compatible loss invariance makes that use
+invisible and otherwise a stated, user-overridable Theta(1) loss/data mean; deriving generic nonzero means from loss
+contracts remains open.
 At fixed LoRA rank, under the displayed fixed-gradient update formulas, the first zero-init adapter-output change is proportional to a squared-norm pushforward of independent Gaussian row projections ([findings log](findings_log.md#2026-10-22--correction-the-lora-law-is-only-identified-as-a-squared-norm-pushforward)).
 For decoupled MLA, paired contracted feature concatenations derive sqrt(eta) for the per-head NoPE query and key, eta
 for the per-head RoPE query, and no action for the shared RoPE key ([finding](findings_log.md#2026-10-22--qk-clip-decomposes-paired-contracted-concatenations)).

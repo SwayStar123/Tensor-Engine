@@ -133,6 +133,14 @@ class Op:
     param: Param | None = None
     attrs: dict = field(default_factory=dict)
 
+    @property
+    def has_copies(self) -> bool:
+        """A parameter use whose output is larger than the extent of the parameter it uses (a bias slice is only
+        part of it), so its gradient sums over broadcast copies."""
+        if self.param is None:
+            return False
+        return self.output.size != total_size(self.attrs.get("bias_dims", self.param.out_dims))
+
     # The multiplier convention (the ``factor`` / ``free_axes`` attrs): an op has it only if its builder set
     # ``factor``; a Mono is a fixed multiplier, None one the engine derives (`Graph.free_scales`).
     @property

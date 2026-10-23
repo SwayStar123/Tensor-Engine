@@ -450,7 +450,7 @@ def test_dividing_by_an_exact_unattained_scale_is_stated(monkeypatch):
         exact_reads.extend(v.owner in self.divisors for v, c in expr.coeffs if c < 0 and v == Var("F", "n1"))
         return real(self, expr)
     monkeypatch.setattr(_LPContext, "_known_reads", spy)
-    divided = solve._build(graph(), Assumptions(), {}, set(), {}).divided
+    divided = solve._build(graph(), solve.resolve_assumptions(graph(), Assumptions()), {}, set(), {}).divided
     assert exact_reads and all(exact_reads) and "n1" in divided
     (stated,) = [s for s in derive_for(graph(), ADAM).stated if s.name == "attained divisors"]
     assert "n1" in stated.statement

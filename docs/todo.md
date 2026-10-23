@@ -257,8 +257,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
         stated entry) is unconfirmed there: refine it (which consumers build a common part) or derive the common part's size;
       - the tied blocks' near-identical-inputs assumption and the partial coherence of the tied gradient at branch L^-1/2
         (measured L^0.38-0.71 against the coherent L);
-      - broadcast PARAMETER sums (bias, gain, norm gain, step, depth read) are still read by the global `gradient_scale` pick
-        (`rules._pick`): their common part comes from the data's mean (a head bias: the class prior), not from structure;
+      - broadcast parameter sums combine per-use axis-sensitive structural zeros or stated, user-overridable mean
+        exponents with noise before shared uses are aggregated; open: derive nonzero means from explicit loss-gradient
+        contracts (including cross-entropy) instead of stating them (a bias constant along a non-last keys axis is
+        conservatively not seen as invariant);
       - the share's constants (coherent coefficient b ~ 1e-3 .. 1e-2 in GQA's K / V and tied heads) are not predicted: only
         the exponent is derived (item 6);
       - the Z-dot theorem for rectangular classes: T10's `block_class_zdot` proves only the exact adjoint identity and

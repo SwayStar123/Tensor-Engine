@@ -304,7 +304,7 @@ def certificates(d, optimizer, contract: Stated, updates: dict[str, int | None])
     trained = {t: d.trained(t) for t in graph.tensors}
     law_stated = {}
     laws = input_laws(graph, trained, d.evaluated_factors, _trained_param_scales(d), d.assumptions, law_stated)
-    kinds, _ = invariances(graph)
+    kinds, _, _ = invariances(graph)
     depth = _depth_axes(graph)
     axes = set().union(*(t.size.axes for t in graph.tensors.values()), *(m.axes for m in depth.values()))
     out = {}

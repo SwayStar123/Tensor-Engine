@@ -8,7 +8,7 @@ from ..capture import shifted
 from ..claims import ADD_BACKWARD, ADD_BOUND, ADD_FORWARD, BROADCAST_BACKWARD_SUM
 from ..exponents import ONE
 from ..graph import Dim, Graph, Tensor
-from .base import ALL, POSITION, SHIFTS, Primitive, passes
+from .base import ALL, KEYS, POSITION, SHIFTS, Primitive, passes
 
 
 class Bias(Primitive):
@@ -75,7 +75,7 @@ class Bias(Primitive):
         return ADD_BACKWARD.exponent(g=g)
 
     def param_activation(self, op, xs, a, factor=ONE):      # claims.BROADCAST_BACKWARD_SUM over its copies
-        return rules._pick(BROADCAST_BACKWARD_SUM.exponent(copies=rules._broadcast(op), mean=ONE, noise=ONE), a)
+        return rules._pick(BROADCAST_BACKWARD_SUM.exponent(copies=rules._broadcast(op), mean=ONE, noise=ONE), a, op)
 
     def carried(self, op):
         return op.inputs
@@ -86,7 +86,14 @@ class Bias(Primitive):
     # ----- structural zeros: x + b ---------------------------------------------------------------------------------
     def invariance(self, op, out, copies):
         # a shift of x is a shift of x + b of the same kind; a change of b is a shift the same at every position
-        return [passes(out, SHIFTS), ALL if POSITION in out else passes(out)]
+        from . import of                  # cycle: primitives imports bias
+        producer = op.inputs[0].producer
+        implicit_keys = producer is not None and of(producer).bilinear_score
+        # an implicit-keys producer has no key axis to index; an explicit one is the output's last axis, which a
+        # bias (indexed by a suffix of the output's dims) covers exactly when it has dims
+        key_constant = implicit_keys or not op.attrs.get("bias_dims", op.param.out_dims)
+        invisible = POSITION in out or (KEYS in out and key_constant)
+        return [passes(out, SHIFTS), ALL if invisible else passes(out)]
 
     def forward_zero(self, op, z, pz):
         return z[0] and pz

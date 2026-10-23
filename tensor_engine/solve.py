@@ -1274,6 +1274,9 @@ def derive_for(graph: Graph, optimizer, assumptions: Assumptions = Assumptions()
     for name, assumptions in _primitive_param_stated(graph).items():
         if name in by_param:
             by_param[name] = tuple(dict.fromkeys(by_param[name] + assumptions))
+    for name, assumptions in _broadcast_param_stated(graph, d.assumptions).items():
+        if name in by_param:
+            by_param[name] = tuple(dict.fromkeys(by_param[name] + assumptions))
     from .calculus import ORTHOGONAL_INPUT_CAPTURE
     from .capture import certificates
     d.capture = certificates(d, optimizer, ORTHOGONAL_INPUT_CAPTURE, updates)
@@ -1296,6 +1299,26 @@ def _primitive_param_stated(graph: Graph) -> dict[str, tuple[Stated, ...]]:
         names = dict.fromkeys(op.param.name for op in block.ops if op.param is not None)
         for name in names:
             result[name] = tuple(dict.fromkeys(result.get(name, ()) + assumptions))
+    return result
+
+
+BROADCAST_MEAN_PREFIX = "broadcast gradient mean at "
+
+
+def _broadcast_param_stated(graph: Graph, assumptions: Assumptions) -> dict[str, tuple[Stated, ...]]:
+    """Data statistics read by broadcast parameter sums, grouped by parameter."""
+    means = dict(assumptions.broadcast_means or ())
+    result: dict[str, tuple[Stated, ...]] = {}
+    for op in graph.ops:
+        mean = means.get(op.output.name)
+        if (not op.has_copies or mean is None or mean.statistic is None
+                or (mean.training_only and assumptions.gradient_scale == GradientScale.INIT)):
+            continue
+        value = "exactly zero" if mean.exponent is None else f"Theta({mean.exponent})"
+        stated = Stated(f"{BROADCAST_MEAN_PREFIX}{op.output.name}",
+                        f"{mean.statistic} is {value}; this loss/data statistic is not forced by graph "
+                        "structure")
+        result[op.param.name] = tuple(dict.fromkeys(result.get(op.param.name, ()) + (stated,)))
     return result
 
 
@@ -1418,6 +1441,7 @@ def _derive(graph: Graph, assumptions: Assumptions, init_independent_of: tuple[s
             init: dict[str, Mono | str] | None) -> Derivation:
     """`_derive_with` with `Assumptions.propagation` derived when it is None: each derivation fixes the shares the next one
     is solved with (`_derived_propagation`)."""
+    _check_broadcast_means(graph, assumptions)
     assumptions = resolve_assumptions(graph, assumptions)
     pretrained = {}             # the frozen weights' pretraining derivations, which no share changes: derived once
     return _derived_propagation(
@@ -1608,6 +1632,18 @@ def _pretraining(graph: Graph, assumptions: Assumptions, init_independent_of, in
     return result
 
 
+def _check_broadcast_means(graph: Graph, assumptions: Assumptions) -> None:
+    """Reject a supplied mean on a use without copies (the user's graph only: a resolved default re-enters equal)."""
+    from .provenance import broadcast_parameter_means     # cycle: provenance imports solve
+    inferred = dict(broadcast_parameter_means(graph))
+    supplied = dict(assumptions.broadcast_means or ())
+    for op in graph.ops:
+        name = op.output.name
+        if name in supplied and name in inferred and not op.has_copies and supplied[name] != inferred[name]:
+            raise ValueError(f"broadcast_means at {name}: the use has no broadcast copies, so there is "
+                             "no sum for a mean to enter")
+
+
 def resolve_assumptions(graph: Graph, assumptions: Assumptions) -> Assumptions:
     """Fill in the assumptions derived from the graph's structure (used by `derive` and `evaluate` alike):
     ``init_coherent`` None -> the growing contractions coherent at init (weight reuse, `provenance.init_coherence`);
@@ -1616,7 +1652,7 @@ def resolve_assumptions(graph: Graph, assumptions: Assumptions) -> Assumptions:
     (`provenance.copy_common`)."""
 
     from . import roles
-    from .provenance import copy_common, init_coherence
+    from .provenance import broadcast_parameter_means, copy_common, init_coherence     # cycle: provenance imports solve
     decay = assumptions.sinkhorn_defect_decay
     if decay.powers:
         if decay.axes - graph.scaling_axes:
@@ -1628,6 +1664,20 @@ def resolve_assumptions(graph: Graph, assumptions: Assumptions) -> Assumptions:
         assumptions = replace(assumptions, depth_tied=tuple(roles.depth_tied_residuals(graph)))
     if assumptions.copy_common is None:
         assumptions = replace(assumptions, copy_common=tuple(copy_common(graph)))
+    inferred_means = dict(broadcast_parameter_means(graph))
+    supplied_means = dict(assumptions.broadcast_means or ())
+    unknown_means = sorted(supplied_means.keys() - inferred_means.keys())
+    if unknown_means:
+        raise DerivationError(f"broadcast_means names no broadcast parameter use: {unknown_means}")
+    for name, mean in supplied_means.items():
+        inferred = inferred_means[name]
+        if mean != inferred:                                  # (a resolved default re-enters unchanged)
+            if mean.statistic is None:
+                default = f"user-supplied broadcast mean at {name}"
+                mean = replace(mean, statistic=default if mean.exponent is None else inferred.statistic or default)
+            mean = replace(mean, training_only=False)
+        inferred_means[name] = mean
+    assumptions = replace(assumptions, broadcast_means=tuple(inferred_means.items()))
     if assumptions.init_coherent is None:
         contractions = init_coherence(graph)
         assumptions = replace(assumptions,
@@ -2175,6 +2225,7 @@ def evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpti
     weight's transpose, `provenance.derive_propagation`) are derived for this parameterization unless given. Degenerate
     reads (`Derivation.degenerate`) are reported among its issues.
     """
+    _check_broadcast_means(graph, assumptions)
     derivation = _evaluated(graph, scales, assumptions, factors)
     derivation.issues.extend(derivation.degenerate_issues())
     return derivation
@@ -2415,7 +2466,7 @@ def _copy_symmetry(graph: Graph, ctx: _EvalContext, fwd: dict, scales: dict[str,
     deviations at the gradient scale (at the init scales; the trained ones at training scale) of the per-copy parameters'
     random parts and updates (none at init, their updates at training scale, the sweep's own) and the loss's
     invariances of every tensor (`onset.invariances`)."""
-    from .onset import invariances
+    from .onset import invariances            # cycle: onset imports solve
     flows = copies.flows(graph)
     if not flows:
         return None

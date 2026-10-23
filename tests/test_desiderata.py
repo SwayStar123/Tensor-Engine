@@ -379,6 +379,12 @@ def _renamed(value, names):
     return value
 
 
+def _rule_renamed(rule, tensors):
+    """``rule`` with the tensor named by its broadcast-mean assumption renamed (the other statements name no tensor)."""
+    return dataclasses.replace(rule, assumes=tuple(
+        _renamed(s, tensors) if s.name.startswith("broadcast gradient mean at") else s for s in rule.assumes))
+
+
 def test_half_depth_attention_result_does_not_depend_on_names():
     original = deep_transformer(stream="normalized", branch_scale=Mono.of(depth=F(-1, 2)))
     renamed, tensors, params = _renamed_graph(original)
@@ -396,7 +402,8 @@ def test_half_depth_attention_result_does_not_depend_on_names():
         assert _renamed(found, tensors) == actual.unmet()[family], family
     assert expected.unmet()["conflict"]
     rules, rules_renamed = parameterize(expected, ADAM), parameterize(actual, ADAM)
-    assert {params[n]: dataclasses.replace(r, param=params[n]) for n, r in rules.items()} == rules_renamed
+    assert {params[n]: _rule_renamed(dataclasses.replace(r, param=params[n]), tensors)
+            for n, r in rules.items()} == rules_renamed
 
 
 # ----- the case split ------------------------------------------------------------------------------------
@@ -747,7 +754,8 @@ def test_exact_input_minimum_reuses_identical_pieces_and_constraints():
 def test_build_shares_each_norm_minimum_between_the_lp_and_exact_input_passes():
     from tensor_engine.model_zoo.models import deep_transformer
     graph = deep_transformer(stream="normalized", branch_scale=Mono.of(depth="-1/2"))
-    built = solve._build(graph, Assumptions(), {}, set(), {}, True)
+    assumptions = solve.resolve_assumptions(graph, Assumptions())
+    built = solve._build(graph, assumptions, {}, set(), {}, True)
     rows, stability = built.rows, built.stability
     owners = [{v.owner for a in d.alternatives for v, _ in a.coeffs if v.kind == "M"} for d in stability]
     assert all(len(o) == 1 for o in owners)

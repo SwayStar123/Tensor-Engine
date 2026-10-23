@@ -70,7 +70,7 @@ class Lerp(Primitive):
 
     def param_activation(self, op, xs, a, factor=ONE):
         return rules._pick(GAIN_PARAM_GRADIENT.exponent(copies=rules._broadcast(op), x=xs[0].max(xs[1]), mean=ONE,
-                                                        noise=ONE), a)
+                                                        noise=ONE), a, op)
 
     def carried(self, op):
         return op.inputs

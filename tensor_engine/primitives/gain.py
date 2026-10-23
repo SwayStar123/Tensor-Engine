@@ -55,7 +55,7 @@ class Gain(Primitive):
         return GAIN_BACKWARD.exponent(g=g, sigma=p.sigma)
 
     def param_activation(self, op, xs, a, factor=ONE):
-        return rules._pick(GAIN_PARAM_GRADIENT.exponent(copies=rules._broadcast(op), x=xs[0], mean=ONE, noise=ONE), a)
+        return rules._pick(GAIN_PARAM_GRADIENT.exponent(copies=rules._broadcast(op), x=xs[0], mean=ONE, noise=ONE), a, op)
 
     def homogeneous(self, op):
         return (0, "param")  # x * w

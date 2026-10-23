@@ -68,6 +68,12 @@ full-rank matrix with a repeated spectrum. The matrix derivative and Stein bridg
 An arbitrary-covariance bound prevents the shipped anytime detector from firing. The detector retains inverse-variance
 aggregation under an explicit zero-cross-matrix-covariance null assumption; shared-minibatch gradients can violate it.
 
+## 2026-10-22 — Broadcast parameter sums use per-use stated means
+
+Broadcast gradients combine a per-use structural-zero or stated mean with their noise term before shared uses are
+aggregated, and the summed gradient is the larger of the mean and noise terms (the old training reading kept the mean
+term alone). Nonzero means remain explicit loss/data assumptions; the default Theta(1) mean is a training-time
+statement, so `init_grads` reads the noise term alone unless the user supplies a mean. No golden row changes.
 ## 2026-10-23 — mHC first-step copy deviations and residual-gate transient orders
 
 In the zero-epsilon two-step hyper-residual TP fixture the reported copy deviations agree with the engine at the steady
