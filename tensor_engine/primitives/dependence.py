@@ -7,9 +7,10 @@ masked score, NaN for an entry that varies). It never reads the model's values.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Callable
+from typing import TYPE_CHECKING, Callable
 
-import torch
+if TYPE_CHECKING:
+    import torch
 
 LABEL = 2.0 ** 32       # copy labels start here: exact in float64, far from any constant an op inserts
 
@@ -34,16 +35,19 @@ class Step:
 
     def none(self, slot: int) -> torch.Tensor:
         """No entry of input ``slot`` demanded."""
+        import torch
         return torch.zeros(self.shapes[slot], dtype=torch.bool)
 
 
 def varying(shape) -> torch.Tensor:
     """Structural constants of a tensor none of whose entries is one."""
+    import torch
     return torch.full(tuple(shape), float("nan"), dtype=torch.float64)
 
 
 def einsum(spec: str, *masks) -> torch.Tensor:
     """The boolean einsum: an output entry is set iff some term of the sum has every factor set (exact counts)."""
+    import torch
     return torch.einsum(spec, *(m.to(torch.float64) for m in masks)) > 0
 
 
@@ -65,6 +69,7 @@ def copies(fn: Callable, shapes: list) -> tuple[list, torch.Tensor]:
     distinct integer labels. Returns per input the flat index of the entry each output entry copies (-1: another
     input's or none) and the output's inserted constants (NaN where an entry is a copy). A second run on permuted
     labels must decode to the same copies, which rejects a map that combines entries (a mean, a difference)."""
+    import torch
     sizes = [int(torch.Size(shape).numel()) for shape in shapes]
     order = torch.arange(sum(sizes))
     first = _decode(fn(_labels(order, shapes)), sizes)
@@ -78,6 +83,7 @@ def copies(fn: Callable, shapes: list) -> tuple[list, torch.Tensor]:
 
 def _labels(order: torch.Tensor, shapes: list) -> list:
     """Each input's entries labelled LABEL + their position in ``order`` (all inputs' entries numbered in turn)."""
+    import torch
     labels, start = [], 0
     for shape in shapes:
         n = int(torch.Size(shape).numel())
@@ -88,6 +94,7 @@ def _labels(order: torch.Tensor, shapes: list) -> list:
 
 def _decode(out: torch.Tensor, sizes: list, order: torch.Tensor | None = None) -> tuple[list, torch.Tensor]:
     """Per input, the flat index each output entry copies (-1: none), and the inserted constants (`copies`)."""
+    import torch
     is_label = out >= LABEL
     number = out[is_label] - LABEL
     if not (number == number.round()).all() or (number >= sum(sizes)).any():
@@ -103,6 +110,7 @@ def _decode(out: torch.Tensor, sizes: list, order: torch.Tensor | None = None) -
 
 def gather_demand(index: list, out: torch.Tensor, shapes: list) -> list:
     """Each input's entries some demanded output entry copies (`copies`)."""
+    import torch
     ins = []
     for idx, shape in zip(index, shapes):
         mask = torch.zeros(int(torch.Size(shape).numel()), dtype=torch.bool)
@@ -137,6 +145,7 @@ def windows(n_in: int, n_out: int, kernel: int = 1, stride: int = 1, padding: in
             adaptive: bool = False) -> torch.Tensor:
     """Along one spatial axis: which input index each output index's window reads at each tap, (n_out, taps, n_in)
     (an adaptive window, PyTorch's [floor(o n_in / n_out), ceil((o + 1) n_in / n_out)), is its own taps)."""
+    import torch
     o = torch.arange(n_out)[:, None]
     if adaptive:
         start, stop = (o * n_in) // n_out, -((-(o + 1) * n_in) // n_out)
@@ -150,6 +159,7 @@ def windows(n_in: int, n_out: int, kernel: int = 1, stride: int = 1, padding: in
 def pointwise(step: Step, out: torch.Tensor, product: tuple[int, ...] = ()) -> list:
     """Each output entry reads the same (broadcast) entry of every input; the inputs in ``product`` are factors of one
     product, so one is read only where the other factors are not exact zeros."""
+    import torch
     ins = []
     for slot, shape in enumerate(step.shapes):
         m = out
@@ -171,6 +181,7 @@ def param_copies(step: Step, out: torch.Tensor, inputs: list, guard: torch.Tenso
 def summed_product(out: torch.Tensor, a: torch.Tensor, b: torch.Tensor, axes) -> tuple:
     """For ``(a * b).sum(axes)`` with a, b broadcast-compatible nonzero masks: which entries of each factor some
     demanded output entry reads (a term counts where the other factor is not an exact zero)."""
+    import torch
     full = torch.broadcast_shapes(a.shape, b.shape)
     wide = out
     for axis in sorted(ax % len(full) for ax in axes):
@@ -193,6 +204,7 @@ def softmax_rows(out: torch.Tensor, finite: torch.Tensor, axis: int, read: torch
 
 def softmax_constants(finite: torch.Tensor, axis: int, sink: bool = False) -> torch.Tensor:
     """Structural constants of a softmax's weights: 0 at a -inf logit, 1 at a row's lone finite logit (no sink)."""
+    import torch
     out = torch.where(finite, float("nan"), 0.0).to(torch.float64)
     if not sink:
         out[finite & (finite.sum(axis, keepdim=True) == 1).expand_as(finite)] = 1.0
@@ -203,6 +215,7 @@ def convolution(step: Step, out: torch.Tensor, kernel_size, stride=(1, 1), paddi
                 groups: int = 1, padding_mode: str = "zeros", pre_padding=None) -> tuple[torch.Tensor, torch.Tensor]:
     """`torch_ops.convolution`'s demand: each output pixel reads, at each tap, the input pixel its window places there
     (`windows`), over the input channels of its group. Returns the input's and the (out, in / groups, taps) kernel's."""
+    import torch
     import torch.nn.functional as F
     shape = step.shapes[0]
     nonzero = step.nonzero(0)
@@ -249,4 +262,5 @@ def reduction(step: Step, out: torch.Tensor, axes, keepdim: bool) -> list:
 
 def zero_unless(reached: torch.Tensor, shape) -> torch.Tensor:
     """Structural constants of an output that is an exact zero where no term reaches it (``reached`` False)."""
+    import torch
     return torch.where(reached, float("nan"), 0.0).to(torch.float64).expand(tuple(shape))
