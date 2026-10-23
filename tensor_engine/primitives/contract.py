@@ -9,6 +9,7 @@ from ..assumptions import Coherence, GradientScale, Stated
 from ..claims import CONTRACT_BACKWARD_KEYS, CONTRACT_BACKWARD_QUERIES, CONTRACT_INIT_FORWARD, CONTRACT_SELF_DIAGONAL
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Dim, Graph, Tensor, as_dims, total_size
+from ..lipschitz import OpBound, least
 from .base import KEYS, POSITION, Primitive, count_attrs, finite_keys, passes
 
 
@@ -128,6 +129,15 @@ class Contract(Primitive):
         reason = "dq ~ sum_k dS k, dk ~ sum_q dS q" if derived == Coherence.ALIGNED else "operands not trained"
         return provenance.ChangeCoherence(op.output.name, "activation_alignment", derived,
                                           assumptions.activation_alignment, reason)
+
+    def lipschitz(self, op, xs, weight, ctx):
+        # per score entry |c a_h . b_h| <= |c| ||a_h|| ||b_h|| (Cauchy-Schwarz over the n contracted features; a head's
+        # l2 norm is at most the slot's, sqrt(N) RMS, or sqrt(n) max); a_h . b_h - a'_h . b'_h = da_h . b_h + a'_h db_h
+        c, n = abs(ctx.factor(op)), math.sqrt(ctx.numel(op.attrs["over"]))
+        n_slot = math.sqrt(ctx.numel(op.inputs[0].dims))
+        a, b =(least(n_slot * x.size_in("rms"), n * x.size_in("max")) for x in xs)
+        return OpBound(("rms", "rms"), (c * n_slot * b, c * n_slot * a), c * a * b, "max",
+                       keys=finite_keys(op, ctx, ctx.seq_len))
 
     # ----- execution -----------------------------------------------------------------------------------------------
     def run(self, op, xs, w, ctx):

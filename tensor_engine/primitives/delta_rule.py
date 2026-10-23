@@ -33,6 +33,7 @@ from ..claims import (DELTA_RULE_BACKWARD_BETA, DELTA_RULE_BACKWARD_DECAY, DELTA
                       DELTA_RULE_READOUT_MOMENT, DELTA_RULE_STATE_BOUND, DELTA_RULE_UNROLL)
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Tensor
+from ..lipschitz import OpBound, const, least
 from .base import Primitive, RegimeRead
 
 UNCORRELATED_SCORES = Stated(
@@ -257,6 +258,34 @@ class DeltaRule(Primitive):
             else "q and k not trained"
         return provenance.ChangeCoherence(op.output.name, "activation_alignment", derived,
                                           assumptions.activation_alignment, reason)
+
+    def lipschitz(self, op, xs, weight, ctx):
+        # Per head, in l2 / spectral norms, with |q|, |k|, |v| <= Q, K, V, |beta| <= b, |decay| <= a, e the erasure:
+        # A_t = (I - e beta k k^T) Diag(decay) has ||A_t|| <= rho = a (1 + e b K^2), so ||S_t|| <= sigma = b K V G with
+        # G = sum_{i<T} rho^i. dS_t = A_t dS_{t-1} + dA_t S'_{t-1} + d(beta k v^T)_t, with ||dA|| <= (1 + e b K^2)
+        # |d decay| + e a (K^2 |dbeta| + 2 b K |dk|) and ||d(beta k v^T)|| <= K V |dbeta| + b V |dk| + b K |dv|, gives
+        # ||dS_t|| <= G x (those terms), and do_t = S_t^T dq + dS_t^T q'. A head's l2 norm is at most the slot's
+        # (sqrt(numel) RMS); the output's RMS over H dv features is at most a head's l2 norm / sqrt(dv).
+        slots = op.attrs["slots"]
+        s, dims = dict(zip(slots, xs)), dict(zip(slots, (t.dims for t in op.inputs)))
+        root = {name: math.sqrt(ctx.numel(dims[name])) for name in ("q", "k", "v")}
+        q, k, v = (least(root[n] * s[n].size_in("rms"), math.sqrt(ctx.size(dims[n][-1])) * s[n].size_in("max"))
+                   for n in ("q", "k", "v"))
+        b = s["beta"].size_in("max") if "beta" in s else const(1.0)
+        a = s["decay"].size_in("max") if "decay" in s else const(1.0)
+        e = 1.0 if op.attrs["erase"] else 0.0
+        rho = a * (1 + e * b * k * k)
+        g = const(1.0)
+        for _ in range(ctx.seq_len - 1):
+            g = 1 + rho * g
+        sigma = b * k * v * g
+        out = 1 / math.sqrt(ctx.size(dims["v"][-1]))
+        reads = q * g * out
+        lips = {"q": sigma * root["q"] * out, "k": reads * (2 * e * a * b * k * sigma + b * v) * root["k"],
+                "v": reads * b * k * root["v"], "beta": reads * (e * a * k * k * sigma + k * v),
+                "decay": reads * sigma * (1 + e * b * k * k)}
+        return OpBound(tuple("max" if name in ("beta", "decay") else "rms" for name in slots),
+                       tuple(lips[name] for name in slots), q * sigma * out)
 
     # ----- execution -----------------------------------------------------------------------------------------------
     def run(self, op, xs, w, ctx):
