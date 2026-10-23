@@ -583,3 +583,12 @@ def test_exposure_constant_must_be_integer_rational(bad):
     data["parameters"]["out"]["exposure"]["constant"]["numerator"] = bad
     with pytest.raises(ValueError, match=r"out\.exposure\.constant: malformed rational"):
         load_rules(data)
+
+
+def test_export_never_serializes_a_rule_without_a_derived_role():
+    d = derive(_hand_graph())
+    rules = parameterize(d, ADAM)
+    name = next(iter(rules))
+    rules = {**rules, name: replace(rules[name], role=None)}
+    with pytest.raises(ValueError, match="do not match the derivation"):
+        export_rules(d, rules, optimizer=ADAM, base_sizes={"width": 32})

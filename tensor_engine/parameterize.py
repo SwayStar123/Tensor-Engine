@@ -70,7 +70,7 @@ class Rule:
     memory_class: str | None = field(default=None, kw_only=True)
     response_source: str | None = field(default=None, kw_only=True)
     capture: Capture | None = field(default=None, kw_only=True)    # its input-capture certificate (`capture`)
-    role: ParamRole = field(kw_only=True)
+    role: ParamRole | None = field(kw_only=True)    # None: not derived (the multi-axis check graph)
     # A plain per-parameter step (entrywise transform, no manifold): what a torch optimizer
     # given these lr / eps / wd groups executes (codegen). Frozen parameters have no step.
     plain_step: bool = field(kw_only=True)

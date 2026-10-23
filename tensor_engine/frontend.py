@@ -790,9 +790,9 @@ def _build_check_graph(traced: Traced, model: nn.Module, ratios: Mapping[str, fl
     from .torch_model import GraphModel, Shape
     from . import roles
 
-    check_role = roles.ParamRole(("check",))      # the check executes the graph; it transfers nothing
+    # Roles are not derived: the check graph is multi-axis and a projection's roles are not its roles.
     rules = {name: Rule(name, "check", ONE, ONE, ONE if param.trainable else None,
-                        ONE if param.trainable else None, role=check_role, plain_step=True)
+                        ONE if param.trainable else None, role=None, plain_step=True)
              for name, param in traced.graph.params.items()}
     base = {name: size for name, size in traced.base_sizes.items() if name in traced.graph.dims}
     blocks = {stream: 1 for stream in roles.blocks(traced.graph)}
