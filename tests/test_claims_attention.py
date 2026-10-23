@@ -13,6 +13,7 @@ from tensor_engine.primitives.attend import attend
 from fractions import Fraction as F
 
 import pytest
+import numpy as np
 
 from tensor_engine import Mono, rules
 from tensor_engine.claims import (ATTEND_BACKWARD_PROBS, ATTEND_BACKWARD_VALUES, CONTRACT_BACKWARD_KEYS,
@@ -571,3 +572,16 @@ def test_contract_init_forward_statement_is_conditional():
         assert name in attention.EXTRA_THEOREMS
     # the exponent reading is unchanged by the restatement
     assert CONTRACT_INIT_FORWARD.terms == ((("a", F(1)), ("b", F(1)), ("size", F(1, 2)), ("factor", F(1))),)
+
+
+def test_attention_loss_kernel_uses_the_signal_transport_normalization():
+    from tensor_engine.primitives.attend import _transport_uses, attend_value_covariance
+    from tensor_engine.use_kernels import Uses
+
+    signal = Uses(np.eye(2), 0.0)
+    kernel = Uses(np.ones((2, 2)), 0.0)
+    signal_cov = attend_value_covariance(2, 0.0, signal.within, "causal", 2)
+    scale = float(np.diag(signal_cov).mean())
+    transported = _transport_uses(kernel, 2, 0.0, "causal", 2, scale)
+    raw = attend_value_covariance(2, 0.0, kernel.within, "causal", 2)
+    np.testing.assert_allclose(transported.within, raw / scale)

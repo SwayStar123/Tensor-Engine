@@ -31,6 +31,105 @@ def measure(graph, optimizer, base, ratios, batch, seq, seeds, **kw):
     return [measure_first_step(graph, optimizer, base, ratios, batch=batch, seq=seq, seed=s, **kw) for s in range(seeds)]
 
 
+def test_measure_first_step_draws_each_input_at_its_traced_position_extent():
+    from torch import nn
+
+    from tensor_engine.frontend import trace
+    from tensor_engine.validate import _draw_inputs
+
+    class Projection(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.linear = nn.Linear(width, width)
+
+        def forward(self, source):
+            return self.linear(source.transpose(1, 2))
+
+    traced = trace(Projection, lambda model: (torch.randn(2, model.linear.in_features, 5),),
+                   (4, 8), {"source": "BFT"})
+    assert traced.graph.position_extents == {("source", 2): 5}
+    shape = Shape(traced.base_sizes, traced.ratios(4), {})
+    inputs = _draw_inputs(traced.graph, shape, batch=2, T=3)
+    assert inputs["source"].shape == (2, 5, 4)
+    traced.graph.position_extents[("source", 1)] = 3
+    with pytest.raises(ValueError, match=r"source: several position axes have different extents \[5, 3\]"):
+        _draw_inputs(traced.graph, shape, batch=2, T=3)
+
+
+def test_source_position_index_uses_its_own_extent_for_correlation_and_lookup_columns():
+    from types import SimpleNamespace
+
+    from tensor_engine.step_constants import Stat, StepContext, _input_stat
+    from tensor_engine.use_kernels import Uses
+
+    graph = Graph()
+    vocabulary = graph.dim("vocabulary")
+    source = graph.input("source_positions", vocabulary, encoding="position_index")
+    context = SimpleNamespace(
+        numel=lambda dims: 10,
+        position_extents={(source.name, 2): 5},
+    )
+    sc = StepContext(context, batch=2, seq_len=3)
+    input_stat = _input_stat(source, sc)
+    assert input_stat.rho_across == pytest.approx(1 / 5)
+    columns = sc.lookup_columns(source, uses=10, delta=Stat(1.0, uses=Uses(np.eye(5), 0.0), positions=5))
+    assert columns[0].count == 5
+    assert columns[1].count == 5
+    with pytest.raises(ValueError, match="source_positions: position-index input has 5 positions but its gradient has 3"):
+        sc.lookup_columns(source, uses=6, delta=Stat(1.0, uses=Uses(np.eye(3), 0.0), positions=3))
+
+
+@pytest.mark.parametrize(("correlation", "expected_variance"), [(0.0, 2.0), (0.5, 3.0)])
+def test_repeated_position_selection_accumulates_independent_and_correlated_gradients(
+        correlation, expected_variance):
+    from types import SimpleNamespace
+
+    from tensor_engine.primitives.reshape import Reshape
+    from tensor_engine.step_constants import Stat
+    from tensor_engine.use_kernels import Uses
+
+    source = Stat(1.0, uses=Uses(np.eye(3), 0.0), positions=3)
+    op = SimpleNamespace(attrs={"position_index": (1, [0, 0])}, output=SimpleNamespace(name="selected"))
+    sc = SimpleNamespace(uses_of=lambda stat: stat.uses)
+    rule = Reshape().first_step(op, [source], None, sc)
+    output_covariance = np.array([[1.0, correlation], [correlation, 1.0]])
+    gradient = rule.backward(Stat(1.0, uses=Uses(output_covariance, 0.0), positions=2))[0]
+    transported_covariance = gradient.rms ** 2 * gradient.uses.within
+    assert transported_covariance[0, 0] == pytest.approx(expected_variance)
+    np.testing.assert_allclose(transported_covariance[1:, 1:], np.zeros((2, 2)))
+    assert gradient.rms ** 2 == pytest.approx(expected_variance / 3)
+
+
+def test_position_selection_normalizes_the_jacobian_gram_independently():
+    from types import SimpleNamespace
+
+    from tensor_engine.primitives.reshape import Reshape
+    from tensor_engine.step_constants import Stat
+    from tensor_engine.use_kernels import Uses, coherence, dense
+
+    source = Stat(1.0, uses=Uses(np.eye(3), 0.0), positions=3)
+    op = SimpleNamespace(attrs={"position_index": (1, [0, 2])}, output=SimpleNamespace(name="selected"))
+    rule = Reshape().first_step(op, [source], None, SimpleNamespace(uses_of=lambda stat: stat.uses))
+    output_uses = Uses(np.diag([2.0, 4.0]), 0.0)
+    output_gram = Uses(np.diag([5.0, 15.0]), 0.0)
+    gradient = rule.backward(Stat(1.0, uses=output_uses, gram=output_gram, positions=2))[0]
+
+    assert np.trace(gradient.uses.within) / 3 == pytest.approx(1.0)
+    assert np.trace(gradient.gram.within) / 3 == pytest.approx(1.0)
+    actual = coherence(source.uses, gradient.uses, 2, mixing=gradient.gram)
+    inputs = dense(source.uses, 2)
+    signals = dense(gradient.uses, 2)
+    gram = dense(gradient.gram, 2)
+    expected_uses = float(np.trace(signals @ inputs))
+    expected_shared = 6 * float(np.trace((inputs @ gram) @ (inputs @ gram))) / float(np.trace(inputs @ gram)) ** 2
+    assert actual.effective_uses == pytest.approx(expected_uses)
+    assert actual.shared == pytest.approx(expected_shared)
+
+    zero_gram = Stat(1.0, uses=output_uses, gram=Uses(np.zeros((2, 2)), 0.0), positions=2)
+    with pytest.raises(ValueError, match="selected: selected Jacobian Gram has non-positive mean diagonal"):
+        rule.backward(zero_gram)
+
+
 def ratios_of_gain(sc, ms):
     out = {}
     for key, p in sc.params.items():
@@ -75,8 +174,7 @@ def test_pairwise_key_concat_fails_before_using_query_positions_as_key_positions
         predict(g, ADAM, {"source": 4, "head": 4, "classes": 3}, {}, 2, 3)
 
 
-@pytest.mark.parametrize("mode", ["window", "topk"])
-def test_restricted_visibility_rejects_missing_joint_attention_mass_law(mode):
+def test_restricted_visibility_rejects_missing_joint_attention_mass_law():
     g = Graph()
     positions = g.dim("positions")
     width = g.dim("width", width=1)
@@ -86,16 +184,163 @@ def test_restricted_visibility_rejects_missing_joint_attention_mass_law(mode):
     query = g.linear(h, head_dim, "W_q")
     key = g.linear(h, head_dim, "W_k")
     score = g.contract(query, key, over=head_dim, name="score")
-    selector = g.contract(h, h, over=width, name="selector") if mode == "topk" else None
-    masked = g.keymask(score, "masked", mode, count=2, selector=selector)
+    selector = g.contract(h, h, over=width, name="selector")
+    masked = g.keymask(score, "masked", "topk", count=2, selector=selector)
     probs = g.softmax(masked, "probs", mask="none")
     attended = g.attend(probs, g.linear(h, head_dim, "W_v"), "attended")
     g.loss(g.linear(attended, classes, "W_out"))
 
-    with pytest.raises(NotImplementedError, match=r"keymask.*joint per-key attention-mass moments"):
+    with pytest.raises(NotImplementedError, match=r"top-k needs the selector-covariance law"):
         predict(g, ADAM,
                 {"positions": 4, "width": 8, "head_dim": 4, "classes": 3},
                 {"width": 1}, 2, 4)
+
+
+@pytest.mark.parametrize("mask,keys,expected", [
+    ("causal", 2, [[1.75, 0.75], [0.75, 0.75]]),
+    ("window", 4, [[1.25, 0.25, 0.0, 0.0],
+                   [0.25, 0.5, 0.25, 0.0],
+                   [0.0, 0.25, 0.5, 0.25],
+                   [0.0, 0.0, 0.25, 0.25]]),
+])
+def test_attention_value_gradient_covariance_is_over_source_positions(mask, keys, expected):
+    """At uniform attention and independent query gradients, Cov(dV) = P^T P on the source-key axis."""
+    from tensor_engine.primitives.attend import attend_between_sequence_covariance, attend_value_covariance
+    from tensor_engine.primitives.keymask import Visibility
+
+    visibility = Visibility("window", count=2) if mask == "window" else mask
+    actual = attend_value_covariance(4, 0.0, np.eye(4), visibility, keys)
+    np.testing.assert_allclose(actual, expected, rtol=0.0, atol=1e-12)
+    between = attend_between_sequence_covariance(4, np.eye(4), visibility, keys)
+    np.testing.assert_allclose(between, expected, rtol=0.0, atol=1e-12)
+
+
+def test_square_attention_value_parameter_uses_the_transported_loss_kernel():
+    """The shipped parameter law must not reapply the query loss after attention transported it to values."""
+    from tensor_engine.use_kernels import coherence
+
+    g = Graph()
+    width, head, classes = g.dim("width"), g.dim("head"), g.dim("classes")
+    x = g.input("x", width, encoding="dense")
+    q = g.linear(x, head, "W_q")
+    k = g.linear(x, head, "W_k")
+    v = g.linear(x, head, "W_v")
+    scores = g.contract(q, k, over=head, name="scores")
+    probs = g.softmax(scores, "probs", mask="causal")
+    attended = g.attend(probs, v, "attended")
+    g.loss(g.linear(attended, classes, "W_out"))
+    result = predict(g, ADAM, {"width": 4, "head": 4, "classes": 3}, {}, 2, 3)
+    law = result.params[("W_v", 0)].law
+    actual = law.coherence
+    expected = coherence(actual.inputs, actual.signals, actual.batch, law.delta.gram,
+                         kernel=law.delta.loss_kernel)
+    assert actual.shared == pytest.approx(expected.shared, rel=1e-12)
+
+
+def test_pair_correlation_uses_the_tensor_position_extent():
+    from types import SimpleNamespace
+
+    from tensor_engine.step_constants import Stat, StepContext
+    from tensor_engine.use_kernels import Uses, equicorrelated
+
+    sc = StepContext(SimpleNamespace(), batch=2, seq_len=3)
+    x = Stat(1.0, uses=Uses(equicorrelated(5, 0.4), 0.1), positions=5)
+    assert sc.pair_correlation(x) == pytest.approx((4 * 0.4 + 5 * 0.1) / 9)
+
+
+def test_add_mixes_source_axis_spreads_at_the_source_extent():
+    from types import SimpleNamespace
+
+    from tensor_engine.step_constants import Stat, StepContext
+    from tensor_engine.use_kernels import Uses
+
+    sc = StepContext(SimpleNamespace(), batch=2, seq_len=3)
+    source_spread = np.diag([1.0, 2.0, 3.0, 4.0, 5.0])
+    a = Stat(1.0, uses=Uses(np.eye(5), 0.0), positions=5)
+    b = Stat(1.0, uses=Uses(np.eye(5), 0.0, source_spread), positions=5)
+    rule = PRIMITIVES["add"].first_step(None, [a, b], None, sc)
+    np.testing.assert_allclose(rule.uses.spread_within, source_spread / 4, rtol=0.0, atol=0.0)
+    other_extent = Stat(1.0, uses=Uses(np.eye(4), 0.0), positions=4)
+    with pytest.raises(ValueError, match=r"different position extents \[4, 5\]"):
+        PRIMITIVES["add"].first_step(None, [a, other_extent], None, sc)
+
+
+def test_auxiliary_stats_keep_the_source_position_extent():
+    """Offset, lerp, and norm must derive their synthetic inputs on the source axis, not the query/loss axis."""
+    from types import SimpleNamespace
+
+    from tensor_engine.step_constants import Stat, StepContext
+    from tensor_engine.use_kernels import Uses, equicorrelated
+
+    graph = Graph()
+    width = graph.dim("width")
+    a = graph.input("a", width, encoding="dense")
+    b = graph.input("b", width, encoding="dense")
+    offset = graph.offset(a, "offset", value=1.0).producer
+    lerp = graph.lerp(a, b, "interpolated", "weight").producer
+    norm = graph.norm(a, "gain").producer
+    ctx = SimpleNamespace(
+        size=lambda dim: 4,
+        numel=lambda dims: 4 ** len(dims),
+        init_scale=lambda op: 1.0,
+        multiplier=lambda op: 1.0,
+        init_op=None,
+        base_std={},
+        unit=True,
+    )
+    sc = StepContext(ctx, batch=2, seq_len=3)
+    within = equicorrelated(5, 0.25)
+    across = np.full((5, 5), 0.1)
+    source_uses = Uses(within, across)
+    source = Stat(1.0, rho=0.25, rho_across=0.1, uses=source_uses, positions=5)
+    gradient = Stat(1.0, uses=Uses(np.eye(5), 0.0), positions=5)
+
+    offset_rule = PRIMITIVES["offset"].first_step(offset, [source], None, sc)
+    np.testing.assert_allclose(offset_rule.uses.within, (within + np.ones((5, 5))) / 2)
+    np.testing.assert_allclose(offset_rule.uses.across_matrix, (across + np.ones((5, 5))) / 2)
+
+    lerp_law = PRIMITIVES["lerp"].first_step(lerp, [source, source], None, sc).gradient(gradient)
+    assert lerp_law.x.positions == 5
+    assert lerp_law.uses == 40
+    assert lerp_law.corr == pytest.approx((4 * 0.25 + 5 * 0.1) / 9)
+
+    norm_law = PRIMITIVES["norm"].first_step(norm, [source], None, sc).gradient(gradient)
+    assert norm_law.x.positions == 5
+    assert norm_law.uses == 10
+    assert norm_law.corr == pytest.approx((4 * 0.25 + 5 * 0.1) / 9)
+    np.testing.assert_allclose(norm_law.coherence.inputs.within, within)
+
+
+def test_zero_backward_stats_keep_the_source_position_extent():
+    """Exact-zero backward rules retain the tensor axis so a later gradient merge cannot substitute query length."""
+    from types import SimpleNamespace
+
+    from tensor_engine.step_constants import Stat, StepContext
+    from tensor_engine.use_kernels import Uses
+
+    sc = StepContext(SimpleNamespace(), batch=2, seq_len=3)
+    gradient = Stat(1.0, uses=Uses(np.eye(5), 0.0), positions=5)
+    for kind in ("zero", "stop_gradient"):
+        rule = PRIMITIVES[kind].first_step(None, [gradient], None, sc)
+        zero = rule.backward(gradient)[0]
+        assert zero.rms == 0.0
+        assert zero.positions == 5
+        assert zero.uses is gradient.uses
+
+
+def test_merged_gradients_preserve_and_validate_the_position_extent():
+    from tensor_engine.step_constants import Stat, _total
+    from tensor_engine.use_kernels import Uses
+
+    source = Stat(1.0, uses=Uses(np.eye(5), 0.0), positions=5)
+    merged = _total([source, source])
+    assert merged.positions == 5
+    assert np.array_equal(merged.uses.within, np.eye(5))
+    with pytest.raises(ValueError, match=r"different position extents \[3, 5\]"):
+        _total([source, Stat(1.0, uses=Uses(np.eye(3), 0.0), positions=3)])
+    zero = Stat(0.0, uses=Uses(np.eye(3), 0.0), positions=3)
+    assert _total([source, zero]) == source
+    assert _total([Stat(0.0, positions=5), Stat(0.0, positions=5)]).positions == 5
 
 
 def test_sink_attention_rejects_missing_joint_attention_mass_law():
@@ -219,6 +464,26 @@ def test_group_constants_equalise_the_group_gains():
 
 
 # ----- GPT-like graph ----------------------------------------------------------------------------------------------------
+
+def test_gpt_residual_merge_retains_the_loss_kernel_for_value_projection():
+    from tensor_engine.use_kernels import dense
+
+    graph, base = gpt(1), {"vocab": 8, "ctx": 2, "d_model": 4, "heads": 1, "head_dim": 4, "d_ff": 8}
+    result = predict(graph, ADAM, base, {"width": 1.0}, 1, 2)
+    law = result.params[("W_v0", 0)].law
+    assert law.delta.loss_kernel is not None
+    inputs = dense(law.coherence.inputs, 1)
+    signals = dense(law.coherence.signals, 1)
+    gram = dense(law.delta.gram, 1)
+    kernel = dense(law.delta.loss_kernel, 1)
+    uses = inputs.shape[0]
+    expected_effective_uses = float(np.trace(signals @ inputs))
+    spread = law.coherence.inputs.spread_within
+    spread_term = float((spread * (1.0 + law.delta.gram.within * law.delta.loss_kernel.within)).sum())
+    expected_shared = uses * (float(np.trace(gram @ inputs @ kernel @ inputs)) + spread_term)
+    expected_shared /= float(np.trace(inputs @ kernel)) ** 2
+    assert law.coherence.effective_uses == pytest.approx(expected_effective_uses, rel=1e-12)
+    assert law.coherence.shared == pytest.approx(expected_shared, rel=1e-12)
 
 @pytest.mark.slow
 def test_gpt_matrix_gains_match_the_measured_first_step_for_adam():
@@ -416,7 +681,7 @@ def test_constant_norm_gain_scales_learned_gain_gradient_law():
     op = output.producer
     ctx = SimpleNamespace(numel=lambda dims: 8, multiplier=lambda operation: 1.0,
                           init_scale=lambda operation: 1.0)
-    sc = SimpleNamespace(ctx=ctx, uses=lambda operation: 1.0, pair_correlation=lambda x: 0.0,
+    sc = SimpleNamespace(ctx=ctx, uses=lambda operation, x=None: 1.0, pair_correlation=lambda x: 0.0,
                          coherence=lambda x, g: None)
     x = torch.randn(8, dtype=torch.float64, generator=torch.Generator().manual_seed(7))
     x = x / x.square().mean().sqrt()
@@ -688,6 +953,8 @@ def test_input_override_names_must_be_graph_inputs():
 
 @pytest.mark.parametrize("name", ["tokens", "positions"])
 def test_selecting_input_overrides_are_reported(name):
+    from dataclasses import replace
+
     from tensor_engine.step_constants import Stat
     graph = gpt(n_layers=1)
     d = derive_for(graph, ADAM)
@@ -696,7 +963,7 @@ def test_selecting_input_overrides_are_reported(name):
                               "head_dim": 8, "d_ff": 32}, {"width": 1}, {}))
     law = Stat(1, rho=0.5, kurt=1)
     result = step_constants(model, ADAM, seq_len=4, input_stats={name: law})
-    assert result.input_laws[name] == law
+    assert result.input_laws[name] == replace(law, positions=4)
     assert any(name + ":" in s.statement and "overridden" in s.statement for s in result.stated)
 
 

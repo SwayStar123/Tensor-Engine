@@ -40,6 +40,14 @@ def total_size(dims: tuple[Dim, ...]) -> Mono:
     return result
 
 
+def input_position_extent(position_extents: dict[tuple[str, int], int], name: str, default: int) -> int:
+    """Resolve an input's unique recorded position extent."""
+    extents = [extent for (input_name, _), extent in position_extents.items() if input_name == name]
+    if len(set(extents)) > 1:
+        raise ValueError(f"{name}: several position axes have different extents {extents}")
+    return extents[0] if extents else default
+
+
 def parameter_axes(x_dims: tuple[Dim, ...], dims: tuple[Dim, ...], name: str) -> tuple[int, ...]:
     """Match parameter dimensions to input axes from the right, consuming each occurrence."""
     cursor = len(x_dims)

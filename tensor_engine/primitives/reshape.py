@@ -160,7 +160,63 @@ class Reshape(Primitive):
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
-        if op.attrs.get("slice") or "physical_index" in op.attrs or "position_index" in op.attrs:
+        if "position_index" in op.attrs:
+            from dataclasses import replace
+            import numpy as np
+            from ..step_constants import StepRule
+            from ..use_kernels import Uses, mean_offdiagonal
+            source = xs[0]
+            axis, index = op.attrs["position_index"]
+            if source.positions is None:
+                raise NotImplementedError(
+                    f"{op.output.name}: position selection requires first-step gradient statistics with a concrete extent")
+            if axis not in (0, 1):
+                raise NotImplementedError(f"{op.output.name}: selection on non-position axis {axis}")
+            selected = np.arange(source.positions)[index]
+            selected = np.atleast_1d(selected)
+            uses = sc.uses_of(source)
+
+            def subset(u):
+                return Uses(u.within[np.ix_(selected, selected)], u.across_matrix[np.ix_(selected, selected)])
+
+            out_uses = subset(uses)
+
+            def backward(g):
+                if g.rms == 0:
+                    return (replace(g, positions=source.positions),)
+                chosen = sc.uses_of(g)
+                selection = np.zeros((len(selected), source.positions))
+                selection[np.arange(len(selected)), selected] = 1.0
+                raw_within = selection.T @ chosen.within @ selection
+                raw_across = selection.T @ chosen.across_matrix @ selection
+                mean_square = float(np.trace(raw_within)) / source.positions
+                if mean_square <= 0:
+                    raise ValueError(f"{op.output.name}: selected gradient has non-positive mean square")
+                scale = 1 / mean_square
+                within = scale * raw_within
+                across = scale * raw_across
+                gram = None
+                if g.gram is not None:
+                    gram_within = selection.T @ g.gram.within @ selection
+                    gram_across = selection.T @ g.gram.across_matrix @ selection
+                    gram_factor = float(np.trace(gram_within)) / source.positions
+                    if gram_factor <= 0:
+                        raise ValueError(f"{op.output.name}: selected Jacobian Gram has non-positive mean diagonal")
+                    gram_within = gram_within / gram_factor
+                    gram_across = gram_across / gram_factor
+                    gram = Uses(gram_within, gram_across)
+                loss_kernel = None
+                if g.loss_kernel is not None:
+                    kernel_within = scale * selection.T @ g.loss_kernel.within @ selection
+                    kernel_across = scale * selection.T @ g.loss_kernel.across_matrix @ selection
+                    loss_kernel = Uses(kernel_within, kernel_across)
+                u = Uses(within, across)
+                return (replace(g, rms=g.rms * mean_square ** 0.5, rho=mean_offdiagonal(within),
+                                rho_across=float(across.mean()), uses=u, gram=gram, loss_kernel=loss_kernel,
+                                positions=source.positions),)
+            return StepRule(backward, abs_mean=source.abs, kurt=source.kurt, uses=out_uses,
+                            positions=len(selected))
+        if op.attrs.get("slice") or "physical_index" in op.attrs:
             raise NotImplementedError(
                 f"{op.output.name}: non-bijective selection requires first-step gradient statistics")
         from ..step_constants import StepRule

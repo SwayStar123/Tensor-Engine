@@ -121,6 +121,61 @@ class Concat(Primitive):
         rho = sum(r * r * c for r, c in xs) / len(xs) / power if power > 0 else 0.0
         return power ** 0.5, rho
 
+    def first_step(self, op, xs, y, sc):
+        if op is None or op.attrs.get("along") != "positions":
+            return super().first_step(op, xs, y, sc)
+        from dataclasses import replace
+        import numpy as np
+        from ..step_constants import StepRule
+        from ..use_kernels import Uses, mean_offdiagonal
+        extents = [x.positions for x in xs]
+        if any(n is None for n in extents):
+            raise ValueError(f"{op.output.name}: position concat needs every input extent")
+        total = sum(extents)
+        energy = [n * x.rms ** 2 for n, x in zip(extents, xs)]
+        if sum(e > 1e-12 for e in energy) > 1:
+            raise NotImplementedError(
+                f"concat {op.output.name}: position axis needs the joint cross-part-use law and the changed position count")
+        within = np.zeros((total, total))
+        across = np.zeros_like(within)
+        offset = 0
+        for x, n, e in zip(xs, extents, energy):
+            if e > 1e-12:
+                u = sc.uses_of(x)
+                factor = total / n
+                within[offset:offset + n, offset:offset + n] = factor * u.within
+                across[offset:offset + n, offset:offset + n] = factor * u.across_matrix
+            offset += n
+        uses = Uses(within, across)
+
+        def sliced(g, start, n):
+            u = sc.uses_of(g)
+            block = u.within[start:start + n, start:start + n]
+            factor = float(np.diag(block).mean())
+            if factor <= 1e-12:
+                return replace(g, rms=0.0, uses=None, gram=None, loss_kernel=None, positions=n)
+            part = Uses(block / factor, u.across_matrix[start:start + n, start:start + n] / factor)
+            gram = None
+            if g.gram is not None:
+                gram_block = g.gram.within[start:start + n, start:start + n]
+                gram_factor = float(np.diag(gram_block).mean())
+                gram = Uses(gram_block / gram_factor,
+                            g.gram.across_matrix[start:start + n, start:start + n] / gram_factor)
+            loss_kernel = None
+            if g.loss_kernel is not None:
+                kernel_block = g.loss_kernel.within[start:start + n, start:start + n]
+                loss_kernel = Uses(kernel_block / factor,
+                                   g.loss_kernel.across_matrix[start:start + n, start:start + n] / factor)
+            return replace(g, rms=g.rms * factor ** 0.5, rho=mean_offdiagonal(part.within),
+                           rho_across=float(part.across_matrix.mean()), uses=part, gram=gram,
+                           loss_kernel=loss_kernel, positions=n)
+
+        def backward(g):
+            starts = np.cumsum([0, *extents[:-1]])
+            return tuple(sliced(g, int(start), n) for start, n in zip(starts, extents))
+        rms = (sum(energy) / total) ** 0.5
+        return StepRule(backward, uses=uses, positions=total, rms=rms)
+
     limit_masked = True
 
     def limit(self, op, model, xs, layer, name):
