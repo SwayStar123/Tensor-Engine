@@ -756,9 +756,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        coupled-minus-reference remainder; prove the $R_{ij}=\Theta(n^{-1/2})$ premise; state the positive-epsilon and
        accumulated-moment conditions Adam needs; an engine-checkable form needs the graph IR to identify the reference
        cotangent. The gain-only GPU transfer sweep needs a JUPITER Slurm bundle.
-    - **Post-filter SDE transfer validation.** Width-16 shipped-path ratios are descriptive only (findings 2026-10-11).
-      Calibrate `_paired_log_effect` through enough complete independent 12-pair `_noise_with_decay_run` null
-      experiments, freeze a justified margin before new seeds, and check longer common horizons.
+    - **Post-filter SDE transfer validation.** Open: calibrate each batch/duration residual with a condition-matched,
+      defensibly exchangeable known null, then settle fixed-beta transfer. The three-block batch and duration-through-16x
+      measurements are descriptive, and the duration residual remains unexplained (findings 2026-10-22).
 
     6. **Adam feature learning (formalization).** The independent-row SGD support condition, its ReLU/GELU/SiLU
        corollaries, and shipped bias-corrected Adam first-step positivity on the training input are proved
@@ -781,8 +781,6 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        (`docs/papers/tp4b.md` 9a). See `adam_feature_learning.md`, transformer section (unverified: no uniform temporal floor). For the six-input batch counterexample, prove the conjectured population cancellation
        as an exact every-step width-limit invariant; the finite-width regression reports only four-width fitted slopes and
        proves neither a rate nor that invariant.
-    - **Post-filter SDE transfer validation.** Validate a justified transfer null for fixed β at the operating point, with held-out power controls (a held-out fixed-β batch check exceeded the current regression tolerance:
-      noise or a real failure of the rule; settle which).
     Done in a separate session (2026-10-06; findings): the weight-decay equilibrium under momentum (claim part (d), the
     correlation factor K), the Malladi / Complete(d)P attributions, and CLAUDE.md's ε ∝ B^-1/2. Still open from it:
     - **Power Lines decay conflict.** The engine's constant decay horizon is derived, but its equivalence to

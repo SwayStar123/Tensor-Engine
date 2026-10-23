@@ -3,6 +3,24 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-22 — Post-filter transfer residuals remain descriptive
+
+Width-16 pure-noise fixture. The exact filter and coupled-decay recursion with Muon's sampled Newton-Schulz map
+predicts tail-energy ratios (three 12-pair blocks measured):
+
+- batch 4 to 16: 0.686 (0.680-0.683), within 1%, log residual -0.004 to -0.008;
+- 4x tokens: 1.091 (1.054-1.086);
+- 16x tokens: 1.113 (1.033-1.080).
+
+Duration falls 0.4-7.2% short (log residual -0.004 to -0.075). The prediction's own error band, every step correlation
+shifted coherently by the map's standard error plus interpolation estimate, is a first-order worst case, too wide at
+16x (+-30%) to separate map error from a real shortfall: the duration shortfall is neither explained nor excluded.
+In one 12-pair block the earlier scaling of 1 - beta1 with SDE time measured 0.193 (batch) and 5.02 (4x tokens), over
+10x further from the prediction in log than the fixed rule. A 299-block base/base log-effect maximum (0.093) was not
+used: those independent pairs are not an exchangeable null for the paired, prefix-sharing cross-condition residuals, so
+no acceptance verdict is drawn.
+
+
 ## 2026-10-23 — mHC first-step copy deviations and residual-gate transient orders
 
 In the zero-epsilon two-step hyper-residual TP fixture the reported copy deviations agree with the engine at the steady
