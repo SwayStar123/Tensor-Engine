@@ -765,6 +765,18 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     directions needing decay or a manifold, expert starvation (k/N exposure), depth-vanishing blocks, precision range.
     Demo: run it over popular HF architectures and the frontier replicas; claims about real models only after checking
     the actual architecture, not the replica.
+    - **Index-level liveness** (the dead-parameter check, generalised). Each primitive states, per axis (position,
+      feature, head, group, expert), which input indices each output index depends on: identity, all-to-all,
+      mask-shaped, or a shifted / restricted range for concat, slice and reshape. A backward pass from the loss then
+      gives the demanded index set of every tensor; a parameter (or the rows / columns / heads of one) feeding only
+      undemanded indices is dead by structure.
+      - Validation is general, not fitted to any example:
+        - every rule gets a conformance test against autograd: predicted-dead entries have exactly zero gradient, and
+          predicted-live ones are nonzero at a generic point;
+        - a randomised test over generated graphs made from all primitives.
+      - Real architectures are held-out checks, run unchanged after the analysis is built: MMDiT's last joint block
+        (text queries dead, text keys and values live), CLS / pooled readouts, causal last-position readouts, register
+        tokens, unrouted experts.
 
     **Prior-art follow-ups from Modula** (`references/modula`, `docs/papers/modular_norm.md`; 2026-10-23):
     - orthogonal init as an init law (exact top singular value instead of a Gaussian's expected one);
