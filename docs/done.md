@@ -100,6 +100,11 @@
   non-convolutional linear VJP is split exactly into its position-mean rank-one term and centred remainder for one
   parameter use; other matrix operations, shared-parameter sums and the two quantitative bounds remain open.
 
+- **P0.8.6 search soundness (2026-10-22).** `searchCheck` now proves real feasibility and lexicographic maximality, or
+  real infeasibility, for the complete disjunctive LP; every advertised search collection is nondegenerate, and a
+  boundary-capture test matches each retained certificate to the solver request. Statement review: it concerns the
+  solver model and has no probabilistic hypotheses.
+
 - **P0.4 fixed-rank LoRA onset, partial (2026-10-22).** Lean proves structural two-step onset under displayed gradient formulas, a closed-form two-step fixed-gradient recurrence, and the Gaussian squared-norm pushforward.
 
 - **P0.4 attention Adam, partial (2026-10-22).** Proved rank-S gradient formulas, finite-width Adam weight-history identities, and positive-epsilon entrywise regularity; GenX packaging, execution, consistency, limits, and pivots remain open.

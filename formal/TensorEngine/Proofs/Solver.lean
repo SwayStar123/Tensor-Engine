@@ -87,6 +87,77 @@ theorem lp_certificate_identity_holds : lp_certificate_identity := by
 
 namespace Solver
 
+/-! ### Retained disjunctive searches -/
+
+lemma lexLEReal_refl (order : List ℕ) (x : ℕ → ℝ) : LexLEReal order x x := by
+  induction order with
+  | nil => trivial
+  | cons i order ih => exact Or.inr ⟨rfl, ih⟩
+
+lemma lexLEReal_trans {order : List ℕ} {x y z : ℕ → ℝ} :
+    LexLEReal order x y → LexLEReal order y z → LexLEReal order x z := by
+  induction order with
+  | nil => simp [LexLEReal]
+  | cons i order ih =>
+    simp only [LexLEReal]
+    rintro (hxy | ⟨hxy, htxy⟩) (hyz | ⟨hyz, htyz⟩)
+    · exact Or.inl (lt_trans hxy hyz)
+    · exact Or.inl (hyz ▸ hxy)
+    · exact Or.inl (hxy ▸ hyz)
+    · exact Or.inr ⟨hxy.trans hyz, ih htxy htyz⟩
+
+lemma lexLEReal_cast (order : List ℕ) (q r : ℕ → ℚ) :
+    lexLE order q r = true → LexLEReal order (fun i => (q i : ℝ)) (fun i => (r i : ℝ)) := by
+  induction order with
+  | nil => simp [LexLEReal]
+  | cons i order ih =>
+    intro h
+    by_cases hlt : q i < r i
+    · left
+      change (q i : ℝ) < (r i : ℝ)
+      exact_mod_cast hlt
+    · have heq : q i = r i := by
+        simp [lexLE, hlt] at h
+        exact h.1
+      right
+      constructor
+      · change (q i : ℝ) = (r i : ℝ)
+        exact_mod_cast heq
+      · exact ih (by simpa [lexLE, hlt, heq] using h)
+
+lemma lexMax_lexLE_aux (rows : List Row) (pins pre rest : List ℕ) (q : ℕ → ℚ)
+    (hmax : LexMax rows pins (pre ++ rest) (fun i => (q i : ℝ)))
+    (x : ℕ → ℝ) (hx : Feasible rows x)
+    (hfix : ∀ j ∈ pins ++ pre, x j = (q j : ℝ)) : LexLEReal rest x (fun i => (q i : ℝ)) := by
+  induction rest generalizing pre with
+  | nil => trivial
+  | cons i rest ih =>
+    have hk : pre.length < (pre ++ i :: rest).length := by simp
+    have hb := hmax.2 pre.length hk x hx
+    have hfix' : ∀ j ∈ pins ++ (pre ++ i :: rest).take pre.length, x j = (q j : ℝ) := by
+      simpa using hfix
+    have hle : x i ≤ (q i : ℝ) := by simpa using hb hfix'
+    rcases hle.lt_or_eq with hlt | heq
+    · exact Or.inl hlt
+    · refine Or.inr ⟨heq, ?_⟩
+      apply ih (pre ++ [i])
+      · simpa [List.append_assoc] using hmax
+      · intro j hj
+        rw [List.mem_append] at hj
+        rcases hj with hj | hj
+        · exact hfix j (List.mem_append_left _ hj)
+        · rw [List.mem_append, List.mem_singleton] at hj
+          rcases hj with hj | rfl
+          · exact hfix j (List.mem_append_right _ hj)
+          · exact heq
+
+lemma lexMax_lexLE (c : Certificate) (hc : check c = true) (x : ℕ → ℝ)
+    (hx : Feasible c.rows x) (hpins : ∀ j ∈ c.pins, x j = (c.at j : ℝ)) :
+    LexLEReal c.order x (fun i => (c.at i : ℝ)) := by
+  apply lexMax_lexLE_aux c.rows c.pins [] c.order c.at (lp_certificate_identity_holds c hc) x hx
+  simpa using hpins
+
+
 /-! ### Uniqueness certificates (`uniqueness_certificate_identity_holds`)
 
 Soundness of `Solver.uniqueOk`. The independent steps and the face bounds are weak duality
@@ -154,6 +225,151 @@ lemma emptyOk_sound (rows : List Row) (fixed : List ℕ) (q : ℕ → ℚ) (dual
   have h4 : ((dualBound rows dual - eval f q : ℚ) : ℝ) < 0 := by exact_mod_cast hb
   push_cast at h4
   linarith
+
+lemma infeasibleOk_sound (rows : List Row) (pins : List ℕ) (q : ℕ → ℚ) (dual : List (ℕ × ℚ))
+    (h : infeasibleOk rows pins q dual = true) (x : ℕ → ℝ) (hx : Feasible rows x)
+    (hfix : ∀ j ∈ pins, x j = (q j : ℝ)) : False := by
+  exact emptyOk_sound rows pins q dual h x hx hfix
+
+lemma pin_map_fixed (pins : List ℕ) (pinValues : List (ℕ × ℚ)) (q : ℕ → ℚ) (x : ℕ → ℝ)
+    (hpinmap : pins = pinValues.map (·.1)) (hpvals : pinValues.all (fun p => q p.1 == p.2) = true)
+    (hp : ∀ p ∈ pinValues, x p.1 = (p.2 : ℝ)) : ∀ j ∈ pins, x j = (q j : ℝ) := by
+  intro j hj
+  rw [hpinmap] at hj
+  obtain ⟨p, hpmem, rfl⟩ := List.mem_map.mp hj
+  rw [hp p hpmem]
+  have heq : q p.1 = p.2 := beq_iff_eq.mp (List.all_eq_true.mp hpvals p hpmem)
+  exact_mod_cast heq.symm
+
+/-- Every feasible point of the full union reaches a feasible leaf whose certified optimum is above it. -/
+lemma searchTree_bound (ds : List (List Row)) (pins : List ℕ) (pinValues : List (ℕ × ℚ))
+    (objectives : List ℕ) (result : ℕ → ℚ) (baseRowCount : ℕ) :
+    ∀ fuel remaining rows tree, searchTreeOk ds pins pinValues objectives fuel baseRowCount remaining rows tree = true →
+      leavesLE objectives result fuel tree = true → ∀ x : ℕ → ℝ, Feasible rows x → DisjOk ds x →
+      (∀ p ∈ pinValues, x p.1 = (p.2 : ℝ)) → LexLEReal objectives x (fun i => (result i : ℝ)) := by
+  intro fuel
+  induction fuel with
+  | zero => intro remaining rows tree ht; simp [searchTreeOk] at ht
+  | succ fuel ih =>
+    intro remaining rows tree ht hl x hx hd hp
+    cases tree with
+    | leaf c =>
+      simp only [searchTreeOk, Bool.and_eq_true, beq_iff_eq] at ht
+      obtain ⟨⟨⟨⟨⟨hrows, -⟩, hpins⟩, hpinmap⟩, hpvals⟩, hc⟩ := ht
+      have hrows' : c.rows = rows := hrows
+      have hfix := pin_map_fixed c.pins pinValues c.at x hpinmap hpvals hp
+      simp only [leavesLE, Bool.or_eq_true] at hl
+      split at hc
+      next hempty =>
+        simp only [Bool.and_eq_true] at hc
+        obtain ⟨horder, hcheck⟩ := hc
+        have hq := lexMax_lexLE c hcheck x (hrows' ▸ hx)
+        have hl' : lexLE objectives c.at result = true := by simpa [hempty] using hl
+        rw [beq_iff_eq.mp horder] at hq
+        exact lexLEReal_trans (hq hfix) (lexLEReal_cast objectives c.at result hl')
+      next hnonempty =>
+        simp only [Bool.and_eq_true] at hc
+        exact (infeasibleOk_sound rows pins c.at c.infeasible hc.2 x hx
+          (fun j hj => hfix j (hpins ▸ hj))).elim
+    | split d children =>
+      simp only [searchTreeOk] at ht
+      split at ht
+      next hnone => simp at ht
+      next alts hds =>
+        simp only [Bool.and_eq_true, beq_iff_eq, List.all_eq_true, List.mem_range] at ht
+        obtain ⟨_, hchildren⟩ := ht.2
+        simp only [leavesLE, List.all_eq_true] at hl
+        obtain ⟨r, hr, hrx⟩ := hd alts (List.mem_of_getElem? hds)
+        obtain ⟨i, hi, rfl⟩ := List.mem_iff_getElem.mp hr
+        have hic : i < children.length := ht.2.1 ▸ hi
+        have htree := hchildren i hi
+        rw [List.getElem?_eq_getElem hi, List.getElem?_eq_getElem hic] at htree
+        apply ih (remaining.erase d) (rows ++ [alts[i]]) children[i] htree (hl children[i] (List.getElem_mem hic)) x
+        · intro row hrow
+          rcases List.mem_append.mp hrow with hrow | hrow
+          · exact hx row hrow
+          · rw [List.mem_singleton.mp hrow]
+            exact hrx
+        · exact hd
+        · exact hp
+
+/-- If every leaf is certified infeasible, the complete disjunctive LP has no real point. -/
+lemma searchTree_empty (ds : List (List Row)) (pins : List ℕ) (pinValues : List (ℕ × ℚ))
+    (objectives : List ℕ) (baseRowCount : ℕ) :
+    ∀ fuel remaining rows tree, searchTreeOk ds pins pinValues objectives fuel baseRowCount remaining rows tree = true →
+      noFeasibleLeaves fuel tree = true → ∀ x : ℕ → ℝ, Feasible rows x → DisjOk ds x →
+      (∀ p ∈ pinValues, x p.1 = (p.2 : ℝ)) → False := by
+  intro fuel
+  induction fuel with
+  | zero => intro remaining rows tree ht; simp [searchTreeOk] at ht
+  | succ fuel ih =>
+    intro remaining rows tree ht hn x hx hd hp
+    cases tree with
+    | leaf c =>
+      simp only [searchTreeOk, Bool.and_eq_true, beq_iff_eq] at ht
+      obtain ⟨⟨⟨⟨⟨hrows, -⟩, hpins⟩, hpinmap⟩, hpvals⟩, hc⟩ := ht
+      have hrows' : c.rows = rows := hrows
+      have hfix := pin_map_fixed c.pins pinValues c.at x hpinmap hpvals hp
+      simp only [noFeasibleLeaves] at hn
+      split at hc
+      next hempty => simp [hempty] at hn
+      next hnonempty =>
+        simp only [Bool.and_eq_true] at hc
+        exact infeasibleOk_sound rows pins c.at c.infeasible hc.2 x hx
+          (fun j hj => hfix j (hpins ▸ hj))
+    | split d children =>
+      simp only [searchTreeOk] at ht
+      split at ht
+      next hnone => simp at ht
+      next alts hds =>
+        simp only [Bool.and_eq_true, beq_iff_eq, List.all_eq_true, List.mem_range] at ht
+        simp only [noFeasibleLeaves, List.all_eq_true] at hn
+        obtain ⟨r, hr, hrx⟩ := hd alts (List.mem_of_getElem? hds)
+        obtain ⟨i, hi, rfl⟩ := List.mem_iff_getElem.mp hr
+        have hic : i < children.length := ht.2.1 ▸ hi
+        have htree := ht.2.2 i hi
+        rw [List.getElem?_eq_getElem hi, List.getElem?_eq_getElem hic] at htree
+        apply ih (remaining.erase d) (rows ++ [alts[i]]) children[i] htree
+          (hn children[i] (List.getElem_mem hic)) x
+        · intro row hrow
+          rcases List.mem_append.mp hrow with hrow | hrow
+          · exact hx row hrow
+          · rw [List.mem_singleton.mp hrow]
+            exact hrx
+        · exact hd
+        · exact hp
+
+/-- Soundness of any certificate the generator can emit, over the real semantics of the complete union. -/
+theorem searchCheck_sound (s : SearchCertificate) (h : searchCheck s = true) : SearchSound s := by
+  simp only [searchCheck, Bool.and_eq_true, beq_iff_eq] at h
+  obtain ⟨⟨hpins, htree⟩, hresult⟩ := h
+  cases hs : s.result with
+  | none =>
+    simp [SearchSound, hs]
+    rw [hs] at hresult
+    intro x hx
+    exact searchTree_empty s.disjunctions s.pins s.pinValues s.objectives s.rows.length 1000
+      (List.range s.disjunctions.length) s.rows s.tree htree hresult x hx.1 hx.2.1 hx.2.2
+  | some result =>
+    simp [SearchSound, hs]
+    rw [hs] at hresult
+    simp only [Bool.and_eq_true, List.all_eq_true] at hresult
+    obtain ⟨⟨⟨hrows, hdisj⟩, hpvals⟩, hleaves⟩ := hresult
+    refine ⟨⟨?_, ?_, ?_⟩, ?_⟩
+    · intro r hr
+      have hr' := hrows r hr
+      simp only [searchHoldsAt, decide_eq_true_eq] at hr'
+      rw [evalR_cast]
+      exact_mod_cast hr'
+    · exact disjOk_sound s.disjunctions (result.getD · 0) hdisj
+    · intro p hp
+      have hp' := hpvals p hp
+      simp only [beq_iff_eq] at hp'
+      change (result.getD p.1 0 : ℝ) = (p.2 : ℝ)
+      exact_mod_cast hp'
+    · intro x hx
+      exact searchTree_bound s.disjunctions s.pins s.pinValues s.objectives (result.getD · 0) s.rows.length 1000
+        (List.range s.disjunctions.length) s.rows s.tree htree hleaves x hx.1 hx.2.1 hx.2.2
 
 /-- A bound proof is sound: the form is at most its value at `q` over the real points of the rows and the
 disjunctions that agree with `q` on `fixed`. -/
@@ -668,6 +884,35 @@ theorem Solver.AttentionUnitScoresAdam.lex_max : ∀ u ∈ Solver.AttentionUnitS
 
 theorem Solver.AttentionUnitScoresAdam.unique : ∀ u ∈ Solver.AttentionUnitScoresAdam.uniqueness, u.Sound :=
   fun u hu => uniqueness_certificate_identity_holds u (List.all_eq_true.mp Solver.AttentionUnitScoresAdam.unique_checks u hu)
+
+/-! Soundness for generated search collections. -/
+
+theorem Solver.DeepTransformerAdam.searches_sound : ∀ s ∈ Solver.DeepTransformerAdam.searches, Solver.SearchSound s :=
+  fun s hs => Solver.searchCheck_sound s (List.all_eq_true.mp Solver.DeepTransformerAdam.search_checks s hs)
+
+theorem Solver.TransformerAdam.searches_sound : ∀ s ∈ Solver.TransformerAdam.searches, Solver.SearchSound s :=
+  fun s hs => Solver.searchCheck_sound s (List.all_eq_true.mp Solver.TransformerAdam.search_checks s hs)
+
+theorem Solver.AttentionScaledAdam.searches_sound : ∀ s ∈ Solver.AttentionScaledAdam.searches, Solver.SearchSound s :=
+  fun s hs => Solver.searchCheck_sound s (List.all_eq_true.mp Solver.AttentionScaledAdam.search_checks s hs)
+
+theorem Solver.DeepTiedAdam.searches_sound : ∀ s ∈ Solver.DeepTiedAdam.searches, Solver.SearchSound s :=
+  fun s hs => Solver.searchCheck_sound s (List.all_eq_true.mp Solver.DeepTiedAdam.search_checks s hs)
+
+theorem Solver.NgptAdam.searches_sound : ∀ s ∈ Solver.NgptAdam.searches, Solver.SearchSound s :=
+  fun s hs => Solver.searchCheck_sound s (List.all_eq_true.mp Solver.NgptAdam.search_checks s hs)
+
+theorem Solver.DeepGqaAdam.searches_sound : ∀ s ∈ Solver.DeepGqaAdam.searches, Solver.SearchSound s :=
+  fun s hs => Solver.searchCheck_sound s (List.all_eq_true.mp Solver.DeepGqaAdam.search_checks s hs)
+
+theorem Solver.PrenormTanhHalfSgd.searches_sound : ∀ s ∈ Solver.PrenormTanhHalfSgd.searches, Solver.SearchSound s :=
+  fun s hs => Solver.searchCheck_sound s (List.all_eq_true.mp Solver.PrenormTanhHalfSgd.search_checks s hs)
+
+theorem Solver.AttentionUnitScoresAdam.searches_sound : ∀ s ∈ Solver.AttentionUnitScoresAdam.searches, Solver.SearchSound s :=
+  fun s hs => Solver.searchCheck_sound s (List.all_eq_true.mp Solver.AttentionUnitScoresAdam.search_checks s hs)
+
+theorem Solver.AdapterPinnedAdam.searches_sound : ∀ s ∈ Solver.AdapterPinnedAdam.searches, Solver.SearchSound s :=
+  fun s hs => Solver.searchCheck_sound s (List.all_eq_true.mp Solver.AdapterPinnedAdam.search_checks s hs)
 
 theorem Solver.AdapterPinnedAdam.lex_max : ∀ u ∈ Solver.AdapterPinnedAdam.uniqueness,
     Solver.LexMaxS u u.lp.pins u.lp.order (fun i => ((u.lp.at i : ℚ) : ℝ)) :=

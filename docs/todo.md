@@ -435,9 +435,6 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       - **(c)** regenerate the map after a complete Lean build.
    5. **P0.8.5 completed; see `done.md`.**
 
-   P0.8.6 remainder: prove that `searchCheck` acceptance and rejection imply real feasibility/infeasibility and
-   lexicographic maximality over the complete disjunctive LP, rather than only kernel-checking the certificate data.
-
       Full-map regeneration after the completed (d)/(e) review is pending: the clean three-core Lean build did not
       finish in the available run, so `docs/formalization_map.md` retains the honest pre-change baseline.
 9. **Maintenance pass: deferred items** (the pass itself is done, 2026-10-04: `docs/done.md`). Each item says why it

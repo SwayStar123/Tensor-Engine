@@ -119,14 +119,14 @@ _CERTIFIED = ("MlpSgd", "MlpAdam", "MlpMuon", "MlpPositionsAdam", "DeepTransform
               "AttentionScaledAdam", "DeepTiedAdam", "NgptAdam", "DeepGqaAdam", "PrenormTanhHalfSgd",
               "AttentionUnitScoresAdam", "AdapterPinnedAdam")
 _WITH_ENVELOPES = ("MlpPositionsAdam",)
+_WITH_SEARCHES = _CERTIFIED[4:]
 EXTRA_THEOREMS: tuple[str, ...] = tuple(
     f"Solver.{name}.{theorem}"
     for name in _CERTIFIED
     for theorem in ("lex_max", "unique", "pruning_checks")) + tuple(
         f"Solver.{name}.sampled_envelopes_match" for name in _WITH_ENVELOPES) + (
-        "Solver.PrenormTanhHalfSgd.search_checks",
-        "Solver.AttentionUnitScoresAdam.search_checks",
-    ) + (
+        "Solver.searchCheck_sound",
+    ) + tuple(f"Solver.{name}.searches_sound" for name in _WITH_SEARCHES) + (
         "Solver.Controls.accepts_pruning_trace",
         "Solver.Controls.rejects_pruning_omitted_step",
         "Solver.Controls.rejects_pruning_wrong_position",
