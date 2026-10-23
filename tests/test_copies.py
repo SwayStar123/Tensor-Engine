@@ -415,7 +415,7 @@ def test_stream_change_nonconvergence_is_reported(monkeypatch):
     graph = multi_stream()
     monkeypatch.setattr(solve, "MAX_STREAM_ITERATIONS", 1)
     monkeypatch.setattr(solve, "_propagate", lambda *args: ({}, {}, {"stream": ONE}))
-    ctx = solve._sweep_changes(graph, {}, solve.Assumptions(), {}, None, {})[0]
+    ctx = solve._sweep_changes(graph, {}, solve.resolve_assumptions(graph, solve.Assumptions()), {}, None, {})[0]
     assert any("stream changes did not reach a fixed point" in issue and "last state:" in issue for issue in ctx.issues)
 
 

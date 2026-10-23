@@ -30,6 +30,7 @@ from tensor_engine.claims.positivity import (ATTAIN_KINDS, ATTAINS, ATTEND_NOISE
                                              RMS_NORM_BACKWARD_LOWER_INIT, RMS_NORM_OUTPUT_LOWER,
                                              SOFTMAX_BACKWARD_LOWER_INIT, SOFTMAX_SPREAD_LOWER, attains)
 from tensor_engine.graph import total_size
+from tensor_engine.solve import resolve_assumptions
 from tensor_engine.primitives.hyper_residual import conformance_graph as hyper_residual_graph
 from tensor_engine.model_zoo import models as M
 from tests.patching import patch_everywhere
@@ -382,12 +383,13 @@ def _calls(op):
 
 
 def rule_keys(ops) -> dict:
-    """Every (op kind, direction, source, term index, role) the rules return on these ops, with an example op."""
+    """Every (op kind, direction, source, term index, role) the rules return on these (op, graph) pairs, with an example op;
+    the assumptions resolve on the op's graph."""
     keys = {}
-    for op in ops:
+    for op, graph in ops:
         n = len(op.inputs)
         xs, g = [_sym(f"x{i}") for i in range(n)], _sym("g")
-        for a in SYM_ASSUMPTIONS:
+        for a in (resolve_assumptions(graph, a) for a in SYM_ASSUMPTIONS):
             for params in _param_variants(op):
                 for direction, channel, sign, present in _calls(op):
                     dxs = [_sym(f"dx{i}", sign) if present[i] else None for i in range(n)]
@@ -475,16 +477,16 @@ def op_signature(op) -> tuple:
 
 
 def distinct_ops(ops) -> list:
-    """The first op of each signature, in order."""
+    """The first (op, graph) pair of each op signature, in order."""
     first = {}
-    for op in ops:
-        first.setdefault(op_signature(op), op)
+    for op, graph in ops:
+        first.setdefault(op_signature(op), (op, graph))
     return list(first.values())
 
 
 @pytest.fixture(scope="module")
 def returned():
-    return rule_keys(distinct_ops(op for make in GRAPHS for op in make().ops))
+    return rule_keys(distinct_ops((op, graph) for graph in (make() for make in GRAPHS) for op in graph.ops))
 
 
 def test_every_returned_term_is_attributed(returned):

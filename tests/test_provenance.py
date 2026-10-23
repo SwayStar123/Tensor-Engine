@@ -7,7 +7,7 @@ import sys
 
 import pytest
 
-from tensor_engine import ADAM, MUON, SGD, Assumptions, DerivationError, Graph, Mono, derive_for
+from tensor_engine import ADAM, MUON, SGD, Assumptions, DerivationError, Graph, Mono, derive_for, rules
 from tensor_engine.assumptions import BroadcastMean, GradientScale
 from tensor_engine.geometry import HYPERP
 from tensor_engine.solve import BROADCAST_MEAN_PREFIX, _evaluate
@@ -125,6 +125,13 @@ def test_unknown_broadcast_mean_use_is_an_error():
     with pytest.raises(DerivationError, match="broadcast_means names no broadcast parameter use.*missing"):
         derive_for(mlp(depth=2), ADAM,
                    Assumptions(broadcast_means=(("missing", BroadcastMean(Mono())),)))
+
+
+def test_rules_refuse_unresolved_broadcast_means():
+    graph = mlp(depth=2)
+    op = next(o for o in graph.ops if o.kind == "bias")
+    with pytest.raises(DerivationError, match="broadcast gradient mean was not resolved"):
+        rules.param_activation(op, [Mono()], Assumptions())
 
 
 def test_nonbroadcast_bias_needs_no_mean_assumption():
