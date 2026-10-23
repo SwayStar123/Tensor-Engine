@@ -15,10 +15,12 @@ from tensor_engine import torch_ops
 from tensor_engine.frontend import trace
 from tensor_engine.geometry import PRESETS
 from tensor_engine.parameterize import parameterize
+from tensor_engine.primitives import of
 
-from experiments.frontier_rules import OPTIMIZERS
+from experiments.frontier_rules import OPTIMIZERS, cases
 from experiments.models.frontier import REPLICAS
 from experiments.models import deepseek, kimi
+from tests.references import KIMI_K2_MLA_QK_CLIP
 
 F = Mono.of
 
@@ -46,7 +48,7 @@ def test_moe_replica_runs_and_traces_along_each_axis(model):
     y = net(torch.randint(0, 256, (2, rep.seq)))
     assert y.shape == (2, rep.seq, 256) and torch.isfinite(y).all()
     t = traced(model)
-    assert set(t.bases) == {"width", "experts", "granularity"} and set(t.stacks.values()) == {"depth"}
+    assert set(t.bases) == {"width", "experts", "granularity", "depth"} and set(t.stacks.values()) == {"depth"}
     assert {op.kind for op in t.graph.ops} >= {"route", "grouped"}
 
 
@@ -57,9 +59,48 @@ def test_the_delta_rule_only_replica_runs_and_traces():
     assert y.shape == (2, rep.seq, 256) and torch.isfinite(y).all()
     t = traced("kimi_kda")
     assert set(rep.trace_axes) == {"width", "depth"}
-    assert set(t.bases) == {"width"} and set(t.stacks.values()) == {"depth"}
+    assert set(t.bases) == {"width", "depth"} and set(t.stacks.values()) == {"depth"}
     assert {op.kind for op in t.graph.ops} >= {"grouped", "delta_rule"} and "route" not in {op.kind for op in t.graph.ops}
 
+
+def test_kimi_k2_mla_qk_clip_follows_the_decoupled_split():
+    """The shipped optimizer clips a full MLA logit through its additive NoPE/RoPE structure."""
+    from tensor_engine.frontend import _build_check_graph
+    from tensor_engine.score_clip import ScoreClip, clip_plan
+    from tensor_engine.torch_optim import EngineOptimizer
+
+    torch.manual_seed(4)
+    replica = kimi.KimiK2MLA()
+    traced = trace(lambda width: kimi.KimiK2MLA(width), lambda model: (torch.randint(0, 64, (2, 8)),),
+                   (32, 64), {"idx": "BT"})
+    model, _ = _build_check_graph(traced, replica)
+    score = next(op for op in traced.graph.ops if of(op).bilinear_score)
+    plan = clip_plan(traced.graph, score)
+    shares = {name.removesuffix(".weight"): share for name, _, share, _ in plan.entries}
+    assert shares == {name: float(share) for name, share in KIMI_K2_MLA_QK_CLIP.items() if share}
+
+    tokens = torch.randint(0, 64, (3, 8), generator=torch.Generator().manual_seed(7))
+    _, recorded = model(tokens, record=True)
+    before_logits = recorded[score.output.name][0]
+    before_max = before_logits.abs().amax(dim=(0, 1, 2))
+    tau = 0.7 * before_max.max().item()
+    clip = ScoreClip(model, tau=tau)
+    before = {name: model.params[model.key(f"{name}.weight", 0)].clone()
+              for name in KIMI_K2_MLA_QK_CLIP}
+    model(tokens)[0][0].sum().backward()
+    optimizer = EngineOptimizer([{"params": list(model.parameters()), "lr": 0.0, "direction": "sgd"}],
+                                score_clip=clip)
+    optimizer.step()
+
+    eta = (tau / before_max).clamp(max=1.0)
+    for name, share in KIMI_K2_MLA_QK_CLIP.items():
+        parameter = model.params[model.key(f"{name}.weight", 0)]
+        expected = before[name] if not share else before[name].view(4, -1, 32) * eta.pow(float(share))[:, None, None]
+        assert torch.allclose(parameter.view_as(expected), expected)
+    _, recorded = model(tokens, record=True)
+    after_max = recorded[score.output.name][0].abs().amax(dim=(0, 1, 2))
+    assert torch.allclose(after_max, before_max.clamp(max=tau), rtol=1e-6, atol=1e-8)
+    assert after_max.max().item() == pytest.approx(tau, rel=1e-6)
 
 @pytest.mark.parametrize("model", sorted(REPLICAS))
 def test_every_advertised_replica_axis_changes_the_model(model):
@@ -74,9 +115,7 @@ def test_every_advertised_replica_axis_changes_the_model(model):
 
 # every replica under Adam and Muon; HyperP and each model's own published optimizer assignment where it applies (all
 # combinations: `python -m experiments.frontier_rules`)
-CASES = [(m, o) for m in sorted(REPLICAS) for o in ("adam", "muon")] + [
-    ("deepseek_v4", "hyperp"), ("deepseek_v41", "deepseek_v41"),
-    ("kimi_k3", "hyperp"), ("kimi_k3", "moonlight")]
+CASES = cases()
 
 
 # Under orthogonalised updates the routers' joint rule is not returned (evaluated at it, the residual streams do
@@ -360,3 +399,55 @@ def test_sinkhorn_reads_are_unknown_not_vanishing_or_nondegenerate(model, optimi
     d, _ = rules(model, optimizer)
     sinkhorn = sorted((read.op, read.tensor, verdict) for read, verdict in d.regimes().items() if read.kind == "sinkhorn")
     assert sinkhorn == sorted((op, tensor, "unknown") for op, tensor in SINKHORN_READS.get(model, []))
+
+
+@pytest.mark.parametrize("model, prefix", [("deepseek_v4", "blocks.0.csa.hc"), ("deepseek_v41", "enc.0.attn.hc")])
+def test_mhc_replicas_first_block_mixing_logits_are_not_copy_symmetric(model, prefix):
+    """The mixing logits are a random per-copy linear of the flattened copies, so they are not permutation-symmetric
+    (exact only in the copy flow `copies.exact_axes`) and the exact-zero response of symmetric logits does not apply: the
+    first block's mixing gates stay outside `first_block_null` and receive the contracting copy-defect gradient
+    (docs/research/spectral_view.md 1.5)."""
+    from tensor_engine import copies
+    graph = traced(model).graph
+    first = next(op for op in graph.ops if op.kind == "sinkhorn" and op.inputs[0].name.startswith(prefix))
+    assert copies.exact_axes(graph)[first.inputs[0].name] == frozenset()
+    assert first.attrs["eps"] > 0
+
+
+def test_hyper_connection_logits_of_identical_copies_are_symmetric_only_without_the_random_projection():
+    torch.manual_seed(0)
+    n, d = 4, 8
+    copies_ = torch.randn(1, 3, 1, d, dtype=torch.float64).expand(1, 3, n, d)
+    connection = deepseek.HyperConnection(n, d).double()
+    swap = [1, 0, 2, 3]
+
+    def logits():
+        mixes = connection.fn(torch_f.rms_norm(copies_.flatten(-2), (n * d,)))
+        res = mixes[..., 2 * n:].reshape(1, 3, n, n) * connection.alpha_res + connection.base_res
+        return res, res[..., swap, :][..., swap]
+
+    res, swapped = logits()
+    assert (res - swapped).abs().max().item() > 1e-4
+    connection.fn.weight.data.zero_()
+    res, swapped = logits()
+    assert torch.equal(res, swapped)
+
+
+def test_hyper_connection_first_block_mixing_gradient_contracts_per_iteration():
+    """The response of identical copies' column sums to the replica's logits falls geometrically in K (eps C rho^(K-1)),
+    far above fp64 round-off at K = 1..3. At the executed K = 20 it is below fp64 resolution (the gradient there is
+    round-off, not the defect), so only the small-K sweep is asserted."""
+    torch.manual_seed(1)
+    n, d = 4, 8
+    copies_ = torch.randn(2, 3, 1, d, dtype=torch.float64).expand(2, 3, n, d)
+    connection = deepseek.HyperConnection(n, d).double()
+    upstream = torch.randn(2, 3, n, d, dtype=torch.float64)
+    mixes = connection.fn(torch_f.rms_norm(copies_.flatten(-2), (n * d,)))
+    res = mixes[..., 2 * n:].reshape(2, 3, n, n) * connection.alpha_res + connection.base_res
+    response = []
+    for iters in (1, 2, 3):
+        connection.base_res.grad = None
+        (torch_ops.mix_streams(torch_ops.sinkhorn(res, iters, 1e-6), copies_) * upstream).sum().backward(retain_graph=True)
+        response.append(connection.base_res.grad.abs().max().item())
+    assert response[0] > 1e-8 and all(later < 1e-2 * earlier for earlier, later in zip(response, response[1:]))
+    assert response[-1] > 1e-18

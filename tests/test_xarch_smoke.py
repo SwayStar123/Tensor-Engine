@@ -8,6 +8,7 @@ import pytest
 import torch
 
 from experiments import xarch_common as X
+from experiments import xarch_transfer
 from experiments.models.lora import add_lora, load_base
 from experiments.xarch_adamg import AdamG
 from tensor_engine.torch_optim import EngineOptimizer
@@ -32,7 +33,7 @@ def test_traces_and_groups_cover_trainable_parameters(task, preset):
     width, depth = SIZES[task]
     model = X.TASKS[task].build(width, depth)
     optimizer = geometry.optimizer if preset == "hyperp" else None
-    groups = traced.param_groups(model, rules, width, 1e-3, 1e-8, depths={"depth": depth}, optimizer=optimizer)
+    groups = traced.param_groups(model, rules, {"width": width, "depth": depth}, 1e-3, 1e-8, optimizer=optimizer)
     assert {g["name"] for g in groups} == {n for n, p in model.named_parameters() if p.requires_grad}
     assert all(math.isfinite(g["lr"]) and g["lr"] > 0 for g in groups)
     if preset == "hyperp":
@@ -112,3 +113,44 @@ def test_cosine_schedule_warms_up_and_reaches_zero():
     f = [X.cosine(t, steps) for t in range(steps)]
     assert f[0] == pytest.approx(1 / 5) and max(f) == pytest.approx(1.0) and f[-1] < 1e-2
     assert X.cosine(0, steps, warmup=0) == 1.0
+
+
+@pytest.mark.parametrize("spacing", [0.0, -1.0, float("inf"), float("nan")])
+def test_transfer_sweep_rejects_nonpositive_or_nonfinite_spacing(spacing, tmp_path):
+    with pytest.raises(ValueError, match="spacing must be positive and finite"):
+        xarch_transfer.sweep(tmp_path / "unused.jsonl", "vit", "sp", 2, 1, 1, [], -4.0, spacing, max_extend=0)
+
+
+@pytest.mark.parametrize("centre", [float("inf"), float("nan")])
+def test_transfer_sweep_rejects_nonfinite_centre(centre, tmp_path):
+    with pytest.raises(ValueError, match="centre must be finite"):
+        xarch_transfer.sweep(tmp_path / "unused.jsonl", "vit", "sp", 2, 1, 1, [], centre, max_extend=0)
+
+
+def test_transfer_fine_grid_remains_distinct_and_extends_by_spacing(monkeypatch, tmp_path):
+    def fake_cached_run(path, **kwargs):
+        exponent = math.log2(kwargs["lr"])
+        optimum = -3.99981 + 0.00002 * math.log2(kwargs["width"] / 2)
+        loss = math.exp(((exponent - optimum) / 0.0001) ** 2)
+        return {**kwargs, "val_loss": loss, "test_loss": 1.0}
+
+    monkeypatch.setattr(xarch_transfer, "cached_run", fake_cached_run)
+    identity = dict(task="vit", method="sp", width=2, depth=1, seed=0, steps=1, wd=0.0)
+    assert X.key({**identity, "lr": 2.0 ** -4.0}) != X.key({**identity, "lr": 2.0 ** -3.9999})
+    records = xarch_transfer.sweep(
+        tmp_path / "unused.jsonl", "vit", "sp", 2, 1, 1, [0, 1], -4.0, spacing=0.0001, max_extend=1
+    )
+    for seed in (0, 1):
+        seed_records = [record for record in records if record["seed"] == seed]
+        points = sorted(math.log2(record["lr"]) for record in seed_records)
+        assert points == pytest.approx([-4.0003, -4.0002, -4.0001, -4.0, -3.9999, -3.9998, -3.9997])
+        assert len(set(points)) == len(points)
+        assert points[-1] - points[-2] == pytest.approx(0.0001)
+        losses = [next(record["val_loss"] for record in seed_records if math.log2(record["lr"]) == point)
+                  for point in points]
+        assert xarch_transfer.fit_optimum(points, losses) == pytest.approx(-3.99981, abs=0.00001)
+
+    wider = xarch_transfer.sweep(
+        tmp_path / "unused.jsonl", "vit", "sp", 4, 1, 1, [0, 1], -4.0, spacing=0.0001, max_extend=1
+    )
+    assert xarch_transfer.per_seed_drifts(records + wider, "width") == pytest.approx({0: 0.00002, 1: 0.00002})

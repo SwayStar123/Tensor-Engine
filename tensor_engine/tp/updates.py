@@ -29,7 +29,8 @@ from ..calculus import Transform
 from ..newton_schulz import NEWTON_SCHULZ, NEWTON_SCHULZ_STEPS     # Muon's quintic, as executed
 from .nulltest import Resolution
 from .claim_bridge import sum_power
-from .series import Scalar, Series, WINDOW, odd_product, par_merge
+from .series import (Origin, Scalar, Series, WINDOW, derivation_origin, odd_product, par_merge, product_origin,
+                     sum_origin)
 
 
 @dataclass
@@ -45,7 +46,7 @@ class Hyper:
 
 def leading_common(pairs: list[tuple[Series, Series]]):
     """The outer-product factors (D, X) whose product has the largest exponent, as leading-order arrays.
-    Returns (D (c_out, k), X (c_in, k), e_D, e_X, parity_D, parity_X) or None if every product is zero."""
+    Returns arrays, exponents, parities and their shift origin, or None if every product is zero."""
     best = None
     for d, x in pairs:
         if d.is_zero or x.is_zero:
@@ -54,7 +55,7 @@ def leading_common(pairs: list[tuple[Series, Series]]):
         best = e if best is None else max(best, e)
     if best is None:
         return None
-    ds, xs, pd, px = [], [], None, None
+    ds, xs, pd, px, origins = [], [], None, None, []
     for d, x in pairs:
         if d.is_zero or x.is_zero or d.lead + x.lead != best:
             continue
@@ -63,9 +64,10 @@ def leading_common(pairs: list[tuple[Series, Series]]):
         xs.append(tx.coef)
         pd = td.parity if pd is None else par_merge(pd, td.parity)
         px = tx.parity if px is None else par_merge(px, tx.parity)
+        origins.append(product_origin(td.origin, tx.origin))
     # only the products' order matters (uses may scale their two factors differently, e.g. W and W^T):
     # put it all on D
-    return torch.cat(ds, 1), torch.cat(xs, 1), best, Fraction(0), pd, px
+    return torch.cat(ds, 1), torch.cat(xs, 1), best, Fraction(0), pd, px, sum_origin(*origins)
 
 
 PARALLEL = 1e-6        # 1 - cos^2 below which two columns are proportional (the series' rounding is ~1e-10)
@@ -124,11 +126,12 @@ class FiniteRank:
                     continue
                 inner, fluctuation = moment(tr.coef, ty.coef, base, self.resolution, self.name, squares=True)
                 for el, tl in left.terms.items():
+                    origin = derivation_origin((el, left, tl), (er, right, tr), (ey, y, ty))
                     out.add_term(el + self.exp + er + ey + sum_power(1, zero_mean=False),
-                                 tl.coef @ (k @ inner), tl.parity)
+                                 tl.coef @ (k @ inner), tl.parity, origin)
                     if fluctuation is not None:
                         out.add_term(el + self.exp + er + ey + sum_power(1, zero_mean=True),
-                                     tl.coef @ (k @ fluctuation), {})
+                                     tl.coef @ (k @ fluctuation), {}, Origin.CLT)
         return out.prune()
 
     def entry_rms(self) -> tuple[Fraction, float] | None:
@@ -185,7 +188,7 @@ def muon_core(d: torch.Tensor, x: torch.Tensor, e_d: Fraction, e_x: Fraction, co
 # ----- entrywise updates (Adam) --------------------------------------------------------------------
 
 def take_unreached() -> list[float]:
-    """Impractical crossover ratios since the last call (Muon damping is neglected; norm radial terms are retained)."""
+    """Impractical crossover ratios since the last call (norm-eps terms are retained as exact radial terms)."""
     out = list(UNREACHED)
     UNREACHED.clear()
     return out
@@ -278,6 +281,9 @@ class AdamPairs:
         self.total_cols: dict = {}
         self.total_rows: dict = {}
         self.last_rows: dict | None = None
+        self.origins: dict = {}
+        self.gradient_origin = None
+        self.gradient_top = None
         self.live = False
 
     def add_step(self, factors) -> None:
@@ -285,15 +291,22 @@ class AdamPairs:
         if factors is None:
             g_cols = g_rows = e = None
         else:
-            d, x, e_d, e_x, pd, px = factors
+            d, x, e_d, e_x, pd, px, origin = factors
             e = e_d + e_x
             g_cols, g_rows = d @ x[self.cols].T, d[self.rows] @ x.T
             self.par_d = pd if self.par_d is None else par_merge(self.par_d, pd)
             self.par_x = px if self.par_x is None else par_merge(self.par_x, px)
+            if self.gradient_top is None or e > self.gradient_top:
+                self.gradient_top, self.gradient_origin = e, origin
+            elif e == self.gradient_top:
+                self.gradient_origin = sum_origin(self.gradient_origin, origin)
             self.live = True
         _add_into(self.total_cols, self.on_cols.push(g_cols, e), scale)
         self.last_rows = self.on_rows.push(g_rows, e)
         _add_into(self.total_rows, self.last_rows, scale)
+        for shift in self.last_rows or {}:
+            current = self.gradient_origin
+            self.origins[shift] = sum_origin(self.origins[shift], current) if shift in self.origins else current
 
     @property
     def exp(self) -> Fraction:
@@ -326,9 +339,10 @@ class AdamPairs:
                         for s, blk in self.total_cols.items()}
                 par = self.par_d
             for shift, (mean, fluctuation) in sums.items():
-                out.add_term(self.exp + shift + ey + sum_power(1, zero_mean=False), mean, par)
+                out.add_term(self.exp + shift + ey + sum_power(1, zero_mean=False), mean, par,
+                             product_origin(self.origins[shift], ty.origin))
                 if fluctuation is not None:
-                    out.add_term(self.exp + shift + ey + sum_power(1, zero_mean=True), fluctuation, {})
+                    out.add_term(self.exp + shift + ey + sum_power(1, zero_mean=True), fluctuation, {}, Origin.CLT)
         return out.prune()
 
     def _corner(self, blocks: dict) -> dict:

@@ -85,10 +85,11 @@ def run(arm: str, setup, width: int, seed: int, steps: int, data, bases: Path | 
     torch.manual_seed(seed)
     model = build(width, DEPTH, arm == "full")
     depths = {"depth": DEPTH}
-    traced.init_(model, rules, width, depths)
+    scale = {"width": width, **depths}
+    traced.init_(model, rules, scale)
     if arm != "fresh base" and bases is not None:
         load_base(model, torch.load(bases / f"gpt_w{width}_d{DEPTH}.pt", map_location="cpu"))
-    groups = [g for g in traced.param_groups(model, rules, width, LR, EPS, depths, optimizer=ADAM)
+    groups = [g for g in traced.param_groups(model, rules, scale, LR, EPS, optimizer=ADAM)
               if g["params"][0].requires_grad]
     opt = EngineOptimizer(groups)
     outputs = {}

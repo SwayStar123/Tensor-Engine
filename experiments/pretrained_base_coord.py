@@ -74,8 +74,13 @@ def setup(optimizer, gauge, smoke=False, adapters=True):
     return traced, derivation, parameterize(derivation, optimizer, gauge)
 
 
+def scale_of(traced, width, depth):
+    """Absolute targets; depth only when the trace recorded it as a stack."""
+    return {axis: size for axis, size in (("width", width), ("depth", depth)) if axis in traced.bases}
+
+
 def groups(traced, rules, model, width, optimizer, lr, depth=DEPTH):
-    result = traced.param_groups(model, rules, width, lr, EPS, {"depth": depth}, optimizer=optimizer)
+    result = traced.param_groups(model, rules, scale_of(traced, width, depth), lr, EPS, optimizer=optimizer)
     return [group for group in result if group["params"][0].requires_grad]
 
 
@@ -179,7 +184,7 @@ def run(arm, width, seed, pretrain_steps, finetune_steps, batch, depth=DEPTH, sm
     pre_traced, _, pre_rules = setup(pre_optimizer, pre_gauge, smoke, adapters=False)
     torch.manual_seed(seed)
     base = pretrain_build(width, depth, smoke)
-    pre_traced.init_(base, pre_rules, width, {"depth": depth})
+    pre_traced.init_(base, pre_rules, scale_of(pre_traced, width, depth))
     data = SmokeData() if smoke else CodeBytes()
     pre_groups = groups(pre_traced, pre_rules, base, width, pre_optimizer, 2.0 ** -7, depth)
     pre_directions = sorted({group["direction"] for group in pre_groups})
@@ -196,7 +201,7 @@ def run(arm, width, seed, pretrain_steps, finetune_steps, batch, depth=DEPTH, sm
         raise RuntimeError(f"Adam derivation issues: {adam_derivation.issues}")
     adam_rules = parameterize(adam_derivation, ADAM, PRESETS["mup"].gauge)
     model = finetune_build(width, depth, smoke)
-    adam_traced.init_(model, adam_rules, width, {"depth": depth})
+    adam_traced.init_(model, adam_rules, scale_of(adam_traced, width, depth))
     load_base(model, base.state_dict())
     opt = EngineOptimizer(groups(adam_traced, adam_rules, model, width, ADAM, LR, depth))
     before = {name: value.detach().clone() for name, value in model.named_parameters()}

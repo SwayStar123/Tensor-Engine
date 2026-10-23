@@ -64,7 +64,7 @@ ENVELOPE_CERTIFICATE = Claim(
 
 UNIQUENESS_CERTIFICATE = Claim(
     name="uniqueness_certificate",
-    used_by=("uniqueness.analyse (order independence up to gauge, trade-offs and face bounds of each lexicographic "
+    used_by=("uniqueness.analyse (determined objectives, gauges, trade-offs and face bounds of each lexicographic "
              "solve), certified per derivation by claims.solver_certificates"),
     statement=("What `Solver.uniqueOk` (exact `Rat` arithmetic) certifies about one lexicographic solve u.lp, whose "
                "pins are fixed throughout and whose engine point is x*, over the feasible set S: the rows, and the "
@@ -83,20 +83,19 @@ UNIQUENESS_CERTIFICATE = Claim(
                "every alternative that holds at x* is kept, and every row of two or more variables not built from "
                "the previous solve's exact scales (`frozen`) keeps its slack exactly: only the bounds on single "
                "tensors' scales move. So x* plus nonnegative multiples of all the directions together stays in S "
-               "(the gauge orbit), with the pins and the loss's tensors fixed and those rows' slacks unchanged. "
+               "(the certified one-sided gauge cone), with the pins and the loss's tensors fixed and those rows' slacks unchanged. "
                "(vi) A trade-off: a point of S agreeing with x* on the pins and the other pivots that raises its "
                "partner objective and lowers its pivot; every priority order that maximises the partner first (only "
                "the pins fixed) ends above x* on it. (vii) Each `face` bound (multipliers, checked with the pins and "
                "every objective fixed) bounds a linear form over the lexicographic optimal face by its value at x*; "
-               "two per reported quantity pin it to one value. Corollaries (order independence given the gauge): "
+               "two per reported quantity pin it to one value. Conditional corollaries: "
                "with the pivots fixed at x*, every priority order over the other objectives has x* as its "
                "lexicographic maximum over S, and every lexicographic maximum agreeing with x* there has x*'s values; "
                "and any priority order that lists the pivots first, in the engine's relative order, and then every "
                "other objective in any order (the pivots maximised, not fixed) has x* as its lexicographic maximum "
-               "over S and no other values on the objectives. A solve with no trade-off is order independent up to "
-               "its gauge in this sense. Certified per derivation: every `_solve_axis` call of `derive`'s final "
+               "over S and no other values on the objectives. Certified per derivation: every `_solve_axis` call of `derive`'s final "
                "`_solve`, enforced ones included. Not covered: that every lexicographic maximum of every order "
-               "lies on the orbit (the Pareto frontier of S need not be, see docs/findings.md: with a pivot lowered "
+               "lies in the cone (the Pareto frontier of S need not be, see docs/findings.md: with a pivot lowered "
                "the other objectives are not simultaneously maximal), that a symmetry is a symmetry of the "
                "derivation's tensors (it is of the LP; `uniqueness.symmetry_problems`, by `solve.evaluate`, checks it "
                "for the certified ones, not in Lean), the fixed-point iteration over `known` forward scales, the "
@@ -118,7 +117,7 @@ CLAIMS: tuple[Claim, ...] = (LP_CERTIFICATE, ENVELOPE_CERTIFICATE, UNIQUENESS_CE
 # applies `uniqueness_certificate` to its uniqueness data)
 _CERTIFIED = ("MlpSgd", "MlpAdam", "MlpMuon", "MlpPositionsAdam", "DeepTransformerAdam", "TransformerAdam",
               "AttentionScaledAdam", "DeepTiedAdam", "NgptAdam", "DeepGqaAdam", "PrenormTanhHalfSgd",
-              "AttentionUnitScoresAdam")
+              "AttentionUnitScoresAdam", "AdapterPinnedAdam")
 _WITH_ENVELOPES = ("MlpPositionsAdam",)
 EXTRA_THEOREMS: tuple[str, ...] = tuple(
     f"Solver.{name}.{theorem}"

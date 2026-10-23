@@ -22,6 +22,7 @@ EPS = 1e-8
 WARMUP = 0.05
 SIZE_AXES = ("width", "depth", "experts")
 _DERIVATIONS = {}
+DEFAULT_BATCH = 16
 
 
 def engine(model: str):
@@ -36,11 +37,9 @@ def engine(model: str):
     return traced, parameterize(d, MOONLIGHT, PRESETS["mup"].gauge)
 
 
-def split_sizes(rep, sizes: dict, traced) -> tuple[dict, dict]:
-    """Split sizes into width-like and depth-like trace axes."""
-    widths = {a: sizes[a] for a in traced.bases}
-    depths = {a: sizes[a] for a in rep.trace_axes if a not in traced.bases}
-    return widths, depths
+def scale_of(sizes: dict, traced) -> dict:
+    """Absolute targets of the axes the trace recorded bases for."""
+    return {a: sizes[a] for a in traced.bases}
 
 
 def build(model: str, arm: str, sizes: dict, seed: int, lr: float, traced, rules):
@@ -48,11 +47,11 @@ def build(model: str, arm: str, sizes: dict, seed: int, lr: float, traced, rules
     rep = REPLICAS[model]
     torch.manual_seed(seed)
     net = rep.build(**sizes)
-    widths, depths = split_sizes(rep, sizes, traced)
+    scale = scale_of(sizes, traced)
     if arm == "engine":
-        traced.init_(net, rules, widths, depths)
+        traced.init_(net, rules, scale)
     net = net.to(DEVICE)
-    groups = traced.param_groups(net, rules, widths, lr, EPS, depths, optimizer=MOONLIGHT)
+    groups = traced.param_groups(net, rules, scale, lr, EPS, optimizer=MOONLIGHT)
     if arm == "published":
         for g in groups:
             g["lr"], g["eps"] = lr, EPS
@@ -78,6 +77,37 @@ def evaluate(net, data, split: str, windows: int = 256) -> float:
     return total / count
 
 
+def require_finite_parameters(net, context: str) -> None:
+    """Raise with the parameter name when a model contains a non-finite value."""
+    for name, parameter in net.named_parameters():
+        if not torch.isfinite(parameter).all():
+            raise RuntimeError(f"non-finite parameter {name} {context}")
+
+
+def fit(net, opt, base, seed: int, steps: int, batch: int, data) -> float:
+    """Train with the warmup-cosine schedule; the final loss, or inf on divergence."""
+    gen = torch.Generator().manual_seed(1000 + seed)
+    loss = float("nan")
+    for t in range(steps):
+        f = schedule(t, steps)
+        for g, b in zip(opt.param_groups, base):
+            g["lr"] = b * f
+        (x,), y = data.batch(gen, batch)
+        loss = F.cross_entropy(net(x).flatten(0, 1), y.flatten())
+        if not torch.isfinite(loss):
+            return float("inf")
+        opt.zero_grad()
+        loss.backward()
+        opt.step()
+        require_finite_parameters(net, f"after training step {t + 1}")
+    return loss.item()
+
+
+def train(model, arm, sizes, lr, seed, steps, batch, data, traced, rules):
+    net, opt, base = build(model, arm, sizes, seed, lr, traced, rules)
+    return net, fit(net, opt, base, seed, steps, batch, data)
+
+
 def run_one(model, arm, sizes, lr, seed, steps, batch, data, traced, rules, axis="width") -> dict:
     net, opt, base = build(model, arm, sizes, seed, lr, traced, rules)
     outputs = {}
@@ -90,22 +120,12 @@ def run_one(model, arm, sizes, lr, seed, steps, batch, data, traced, rules, axis
         net(probe)
     before_outputs = dict(outputs)
     before_params = {name: param.detach().clone() for name, param in net.named_parameters() if param.requires_grad}
-    gen = torch.Generator().manual_seed(1000 + seed)
-    loss = float("nan")
-    for t in range(steps):
-        f = schedule(t, steps)
-        for g, b in zip(opt.param_groups, base):
-            g["lr"] = b * f
-        (x,), y = data.batch(gen, batch)
-        loss = F.cross_entropy(net(x).flatten(0, 1), y.flatten())
-        if not torch.isfinite(loss):
-            for hook in hooks:
-                hook.remove()
-            return {"status": "diverged", "val": float("inf"), "test": float("inf"), "train": float("inf"),
-                    "module_changes": {}, "parameter_update": float("nan"), "optimizer_groups": []}
-        opt.zero_grad()
-        loss.backward()
-        opt.step()
+    loss = fit(net, opt, base, seed, steps, batch, data)
+    if not math.isfinite(loss):
+        for hook in hooks:
+            hook.remove()
+        return {"status": "diverged", "val": float("inf"), "test": float("inf"), "train": float("inf"),
+                "module_changes": {}, "parameter_update": float("nan"), "optimizer_groups": []}
     with torch.no_grad():
         net(probe)
     for hook in hooks:
@@ -123,7 +143,7 @@ def run_one(model, arm, sizes, lr, seed, steps, batch, data, traced, rules, axis
     expected = {name: prediction["delta"] for name in changes
                 if "delta" in (prediction := _predicted(traced, derivation, name, axis))}
     return {"status": "complete", "val": evaluate(net, data, "val"), "test": evaluate(net, data, "test"),
-            "train": loss.item(),
+            "train": loss,
             "module_changes": changes, "module_expected": expected, "parameter_update": parameter_update,
             "optimizer_groups": group_behavior}
 
@@ -272,10 +292,9 @@ def done_cells(path: str) -> set:
         return set()
 
 
-def describe(traced, rules, rep, sizes: dict, axis: str, top: int = 6) -> None:
+def describe(traced, rules, sizes: dict, axis: str, top: int = 6) -> None:
     """Print parameter multipliers at ``sizes``."""
-    widths, depths = split_sizes(rep, sizes, traced)
-    ratios = traced.ratios(widths, depths)
+    ratios = traced.ratios(scale_of(sizes, traced))
     print("  rules at ratios [" + ", ".join(f"{k}={v:.4g}" for k, v in ratios.items()) + "]", flush=True)
     for what in ("lr", "init_std", "eps"):
         values = [(name, getattr(rule, what).value(ratios)) for name, rule in rules.items()
@@ -286,14 +305,23 @@ def describe(traced, rules, rep, sizes: dict, axis: str, top: int = 6) -> None:
               flush=True)
 
 
-def validate_sweep(ap: argparse.ArgumentParser, args) -> tuple[list[int], list[float]]:
-    """Parse and validate a production sweep before any work or output creation."""
+def validate_sweep(ap: argparse.ArgumentParser, args) -> tuple[list[int], list[float], list[int]]:
+    """Parse and validate a production sweep before any work or output creation.
+
+    A ``--shard`` is one slice of a larger sweep (merged and reported by `frontier_transfer_report`), so the
+    three-seed and two-size requirements of the preregistered per-run report do not apply to it."""
     if args.steps <= 0:
         ap.error("--steps must be positive")
     if args.batch <= 0:
         ap.error("--batch must be positive")
-    if args.seeds != 3:
-        ap.error("--seeds must be 3 for the preregistered three-seed report")
+    try:
+        seeds = [int(seed) for seed in args.seeds.split(",")]
+    except ValueError:
+        ap.error("--seeds must be a comma-separated list of integers")
+    if len(set(seeds)) != len(seeds):
+        ap.error("--seeds must not contain duplicate seeds")
+    if not args.shard and seeds != [0, 1, 2]:
+        ap.error("--seeds must be 3 seeds, 0,1,2, for the preregistered three-seed report")
     for axis in SIZE_AXES:
         size = getattr(args, axis)
         if size is not None and size <= 0:
@@ -308,7 +336,7 @@ def validate_sweep(ap: argparse.ArgumentParser, args) -> tuple[list[int], list[f
         ap.error("--values must be a comma-separated list of integers")
     if any(value <= 0 for value in values):
         ap.error("--values must contain only positive sizes")
-    if len(values) < 2:
+    if len(values) < 2 and not args.shard:
         ap.error("--values must contain at least two sizes")
     if len(set(values)) != len(values):
         ap.error("--values must not contain duplicate sizes")
@@ -320,7 +348,7 @@ def validate_sweep(ap: argparse.ArgumentParser, args) -> tuple[list[int], list[f
         ap.error("--lrs must contain only finite exponents")
     if len(set(lrs)) != len(lrs):
         ap.error("--lrs must not contain duplicate exponents")
-    return values, lrs
+    return values, lrs, seeds
 
 
 def write_report(report: dict, path: str) -> None:
@@ -344,18 +372,20 @@ def main():
     ap.add_argument("--experts", type=int, default=None,
                     help="experts when not the swept axis (default: the replica's)")
     ap.add_argument("--lrs", default="-10,-9,-8,-7,-6,-5,-4")
-    ap.add_argument("--seeds", type=int, default=3)
+    ap.add_argument("--seeds", default="0,1,2", help="comma list of seed values")
     ap.add_argument("--steps", type=int, default=400)
-    ap.add_argument("--batch", type=int, default=16)
+    ap.add_argument("--batch", type=int, default=DEFAULT_BATCH)
     ap.add_argument("--out", required=True)
     ap.add_argument("--report", default=None, help="module-change decision JSON (default: OUT.modules.json)")
     ap.add_argument("--peff-width", action="store_true",
                     help="scale the batch so effective training positions are proportional to swept width")
+    ap.add_argument("--shard", action="store_true",
+                    help="run one slice of a larger sweep: any seeds and sizes, no per-run report")
     ap.add_argument("--smoke", action="store_true", help="run one tiny CPU cell")
     args = ap.parse_args()
     if args.peff_width and args.axis != "width":
         ap.error("--peff-width requires --axis width")
-    values, lrs = validate_sweep(ap, args)
+    values, lrs, seeds = validate_sweep(ap, args)
     if args.smoke:
         result = {"smoke": smoke(args.model, args.arm), "model": args.model, "arm": args.arm}
         from pathlib import Path
@@ -376,10 +406,10 @@ def main():
         sizes[args.axis] = value
         if args.arm == "engine":
             print(f"{args.model} engine, sizes {sizes}, swept {args.axis}", flush=True)
-            describe(traced, rules, rep, sizes, args.axis)
+            describe(traced, rules, sizes, args.axis)
         cell_batch = max(1, round(args.batch * value / values[0])) if args.peff_width else args.batch
         for e in lrs:
-            for seed in range(args.seeds):
+            for seed in seeds:
                 rec = {"model": args.model, "arm": args.arm, "axis": args.axis, "value": value, **sizes,
                        "log2_lr": e, "seed": seed, "steps": args.steps, "batch": cell_batch,
                        "peff_width": args.peff_width}
@@ -398,10 +428,11 @@ def main():
                 with open(args.out, "a", encoding="utf-8") as f:
                     f.write(json.dumps(rec) + "\n")
                 done.add(cell_key(rec))
+    if args.shard:
+        return
     with open(args.out, encoding="utf-8") as f:
         rows = [json.loads(line) for line in f if line.strip()]
-    report = transfer_report(rows, args.model, args.arm, args.axis, values,
-                             lrs, args.seeds)
+    report = transfer_report(rows, args.model, args.arm, args.axis, values, lrs, len(seeds))
     report_path = args.report or args.out + ".modules.json"
     write_report(report, report_path)
     print(f"optimum movement: {report['movement_grid_intervals']} grid intervals; "
