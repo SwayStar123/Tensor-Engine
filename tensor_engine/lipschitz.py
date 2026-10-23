@@ -293,6 +293,15 @@ def no_rule(op, reason: str) -> OpBound:
                    weight=None if op.param is None else infinite)
 
 
+def op_bound(op, xs: list, weight, ctx) -> OpBound:
+    """The op's rule (`Primitive.lipschitz`), or no bound where one of its tensors has its features off the trailing
+    axes and the rule does not handle layouts (`Primitive.lipschitz_layouts`)."""
+    from .primitives import of
+    if of(op).lipschitz_layouts(op) or all(feature_axes(t) == trailing(t) for t in (*op.inputs, op.output)):
+        return of(op).lipschitz(op, xs, weight, ctx)
+    return no_rule(op, "no bound derived: its rule reads features on the trailing axes")
+
+
 def weight_symbol(key: str, op) -> str:
     """The symbol of a parameter as one op uses it (a tied parameter's uses may measure it in different norms)."""
     return f"{key}|{op.output.name}"
@@ -340,9 +349,7 @@ def certify(model, seq_len: int, inputs: Mapping[str, float] | None = None) -> C
             weights[name] = (model._key(op, layer), op)
             weight = symbol(name)
         layer_ctx = replace(ctx, buffer=lambda name: model.fixed_buffer(name, layer))     # fixed tables are per layer
-        laid_out = all(feature_axes(t) == trailing(t) for t in (*op.inputs, op.output))
-        bound = (of(op).lipschitz(op, operands, weight, layer_ctx) if laid_out or of(op).lipschitz_layouts(op)
-                 else no_rule(op, "no bound derived: its rule reads features on the trailing axes"))
+        bound = op_bound(op, operands, weight, layer_ctx)
         scale = model.op_scale.get((op, layer), 1.0)
         terms = [(lip * convert(x.norm, read, x.numel, x.keys) * scale, x.sources)
                  for x, read, lip in zip(operands, bound.reads, bound.inputs)]

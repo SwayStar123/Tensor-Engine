@@ -76,7 +76,7 @@ class OpCheck:
         if w is not None:
             values["w"] = max(of(self.op).weight_norm(self.op, w.detach(), self.ctx),
                               of(self.op).weight_norm(self.op, w2.detach(), self.ctx))
-        return of(self.op).lipschitz(self.op, operands, None if w is None else L.symbol("w"), self.ctx), values
+        return L.op_bound(self.op, operands, None if w is None else L.symbol("w"), self.ctx), values
 
     def unbounded(self) -> frozenset[str]:
         """The reasons the op's own rule, at the sizes of its executed inputs, returns an unbounded constant."""

@@ -462,7 +462,7 @@ UNBOUNDED = {
     "traced_batch_norm": {"norm bn.weight: no bound derived: batch statistics couple the slots, whose count is not in the "
                           "shape"},
     "traced_grouped_convolution": {
-        "bias conv.bias: no bound derived: no layout shows its channel axis is the feature axis",
+        "bias conv.bias: no bound derived: no layout shows the axes it adds along are the feature axes",
         "grouped conv.weight: no bound derived: a grouped convolution's output holds its (group, out) dims in one "
         "channel axis, which no layout places"},
 }
@@ -712,3 +712,22 @@ def test_projected_norms_hold_through_training(constraint):
                 assert value == pytest.approx(projected[name], rel=1e-9)
         projected_any |= measured != projected
     assert projected_any
+
+
+def test_rules_reading_trailing_features_refuse_another_layout():
+    """An op whose rule reads features on the trailing axes gets no bound when its input's layout puts them elsewhere
+    (here channel-first), with the reason; an entrywise op keeps its bound."""
+    from tensor_engine import Graph
+    graph = Graph()
+    channels, out = graph.dim("c", width=1), graph.dim("out")
+    x = graph.input("x", channels, encoding="dense")
+    x.layout = ("batch", channels, 4, 4)
+    ops = [graph.rope(x, "rot", over=channels), graph.linear(x, out, "W"), graph.norm(x, "ln"),
+           graph.bias(x, "b")]
+    for t in (*ops, graph.act(x, "tanh", name="y")):
+        graph.loss(t)
+    tensors = L.certify(build(graph, {"c": 4}), SEQ).tensors
+    for t in ops:
+        assert not tensors[t.name].size.bounded
+        assert any("trailing" in r or "feature axes" in r for r in tensors[t.name].size.reasons), t.name
+    assert tensors["y"].size.bounded
