@@ -887,7 +887,7 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   limit/pivot discharge (expected but unproved: nonzero pivots of the weighted configuration under a nonsingular
   distinct-input Gram and positive multiplicities), dependent distinct inputs and B > d remain open.
 - [x] Round 4, relu with Adam: `claims/adam_relu.py` (L4 — non-smooth activations, above)
-- Open: iid-network-law corollary; ε → 0; that the limit moves
+- Open: iid-network-law corollary (the exact Adam unused-column run-state identity is proved; initial-column identification, measurability, and transport remain); ε → 0; that the limit moves
   (checked numerically)
 
 ## L4 — Muon (`claims/muon_limit.py`)

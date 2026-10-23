@@ -153,8 +153,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      grow as `(n/m)^(q-1)`). Mean-square closeness likewise does not transfer higher-order TailUI. Blocking lemma:
      `tailUI_adam_executed_gvars` needs the finite-width conditional-Gaussian/correction-direction moment bound for
      `gvarsT ... (AdamMlp.Xexec c)`.
-   - iid-network-law corollaries for Adam, Muon, ReLU SGD, and Adam+ReLU momentum
-     still need their optimizer-specific run-state identities (the finite-step SGD corollary is proved).
+   - iid-network-law corollaries for Adam, Muon, ReLU SGD, and Adam+ReLU momentum remain open. Adam now has the exact unused-column run-state identity; its initial Gaussian-column identification, event measurability, and measure transport are next. Muon and ReLU SGD still need their optimizer-specific run-state identities (the smooth finite-step SGD corollary is proved).
    (ε = 0 and α ∈ [½, 1) depth-uniformity for pre-norm: done under stated conditions, remainders under P0.7.4.
    Dimension classes and per-head blocks: done by cloud wave 2 (T10), remainders under P0.7.2.)
 5. **TP limit calculator follow-ups** (the calculator is done: `tensor_engine/tp/`, `provenance.py`). Open:
