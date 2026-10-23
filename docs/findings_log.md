@@ -35,13 +35,13 @@ with the duality-based optimizer (todo 10).
 `InitLaw.ORTHOGONAL` draws each member matrix as a Haar semi-orthogonal Q times std sqrt(max(rows, cols)). The rules
 read two things of an init matrix: second moments (E|W x|^2 = std^2 rows |x|^2 for x independent of W under both laws,
 by rotation invariance; for orthogonal rows >= cols, exactly for every x) and the order of the operator norm (exactly
-std sqrt(max) against a Gaussian's std (sqrt(rows) + sqrt(cols)), Bai-Yin). Both agree in exponent, so no rule changes, and the
-unit-scaling constants hold to the same order (their Gaussian pre-activation law is the fan-out -> infinity marginal of
-an orthogonal W x, as of a Gaussian one). The O(1) constants that do: the operator norm's (1 instead of 1 + sqrt(min / max)), the
-coherent action on a change built through W^T (1 instead of sqrt((m + p + 1) / m) at fan-in m > fan-out p), and the
-forward RMS's spread. The init claims assume independent Gaussian entries, which orthogonal entries are not, so the
-equivalence is tested (`tests/test_init_law.py`, `test_constants.py`, `test_codegen.py`), not proved. A fused stored
-matrix (one QKV) is one orthogonal draw; its slices are not orthogonal.
+std sqrt(max) against a Gaussian's std (sqrt(rows) + sqrt(cols)), Bai-Yin). Both agree in exponent, so no rule changes;
+the unit-scaling constants hold asymptotically (their Gaussian pre-activation law is the fan-out -> infinity marginal of
+an orthogonal W x). The O(1) constants that do: the operator norm's (1 instead of 1 + sqrt(min / max)), the coherent
+action on a change built through W^T (1 instead of sqrt((m + p + 1) / m) at fan-in m > fan-out p), and the forward RMS's
+spread. The init claims assume independent Gaussian entries, which orthogonal entries are not, so the equivalence is
+tested (`tests/test_init_law.py`, `test_constants.py`, `test_codegen.py`), not proved. A fused stored matrix (one QKV)
+is one orthogonal draw; its slices are not orthogonal.
 
 ## 2026-10-22 — Post-filter transfer residuals remain descriptive
 

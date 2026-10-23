@@ -71,7 +71,7 @@ def test_traced_init_draws_each_stored_layout_orthogonal(dtype):
     for name, p in model.named_parameters():
         std, members, rows = plan[name]
         assert (members, rows) == ((4, 8) if name == "c2.weight" else (1, p.shape[0])), name
-        _assert_orthogonal(p, members, rows, std, 1e-5 if dtype == torch.float32 else 1e-2)
+        _assert_orthogonal(p, members, rows, std, 1e-5 if dtype == torch.float32 else 5e-3)
 
 
 def test_traced_init_draws_a_transposed_embedding_orthogonal():
