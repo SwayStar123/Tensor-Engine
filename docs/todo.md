@@ -551,11 +551,11 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     1. **Graph equals model.** The default trace-time differential check is done (P0.10.1; `docs/done.md`). Open:
        exact feature slices and indexed parameter views. Unsupported physical
        operations reject regardless of `check`; supported exponent-only channel operations require `check=False` until executable.
-       P0.10.1 covariance constants remain open. Fixed-table moment, first-step and TP statistics reject explicitly.
-       Correlated permutations, products and residual/sums of operands sharing a source are not supported, and shared
-       provenance is not reliably detected through intervening primitives. Required theory includes stochastic source
-       correlations, position-dependent variance and nonmatching coordinate maps; until then, do not interpret meetings
-       of correlated branches as derived statistics.
+       P0.10.1 covariance constants remain open. Fixed-table (`table_value`) moment, first-step and TP statistics reject
+       explicitly; `buffer` scale statistics ignore the table values (open). Products and sums of operands sharing a
+       source (correlated permutations, residual branches) are silently treated as independent, with no rejection;
+       a lineage-overlap detector that rejects them is the small next step. Exact treatment needs stochastic source
+       correlations, position-dependent variance and nonmatching coordinate maps.
        Remove opt-outs after exact execution is supported.
        Batch-position L2 is explicitly rejected; support requires batch/position reduction-size rules in the IR.
        Selection first-step coefficients explicitly reject; support requires sparse gradient moments.
