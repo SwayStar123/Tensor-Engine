@@ -413,6 +413,16 @@ def test_update_rank_collection_provenance(cap):
         assert "assumption:update_ranks" in data["parameters"]["hidden"]["entries"][coefficient]["depends_on"]
 
 
+def test_declared_sinkhorn_iteration_growth_is_ablated_to_the_fixed_count():
+    from tensor_engine.primitives.hyper_residual import conformance_graph
+    graph = conformance_graph(eps=1e-6)
+    labels = lambda a: [label for label, _ in _ablations(derive(graph, a))]        # noqa: E731
+    assert "assumption:sinkhorn_defect_decay:remove" not in labels(Assumptions())
+    declared = Assumptions(sinkhorn_defect_decay=Mono.of(width="1/2"))
+    ablated = dict(_ablations(derive(graph, declared)))["assumption:sinkhorn_defect_decay:remove"]
+    assert ablated.sinkhorn_defect_decay == Mono()
+
+
 def test_explicit_depth_tied_member_is_ablated_on_untied_graph(monkeypatch):
     patch_depth_coherence(monkeypatch, shared="independent", local="independent")      # so that the tie moves the rules
     graph = Graph()
