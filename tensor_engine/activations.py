@@ -34,7 +34,7 @@ from __future__ import annotations
 
 import importlib
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import lru_cache
 from typing import Any, Callable
 
@@ -53,16 +53,89 @@ def _erf(x):
 
 # Kimi K3 Eq. 5: per-step retention is at least e^-5.
 DECAY_LOG_FLOOR = -5.0
+DECAY_FLOAT32_GAP = 2.0 ** -24
 
 
-def bounded_decay(x):
-    """Retention gate in [exp(DECAY_LOG_FLOOR), 1]."""
+@dataclass(frozen=True)
+class Float32Contraction:
+    """An executed cap whose non-NaN outputs retain a gap after conversion to float32."""
+    gap: float
+    _consumer_bound: float = field(init=False, repr=False)
+    execution_dtype = "float32"
+
+    def __post_init__(self):
+        if not 0.0 < self.gap < 1.0:
+            raise ValueError(f"float32 contraction gap must be between zero and one, got {self.gap}")
+        exact_bound = 1.0 - self.gap
+        if exact_bound == 1.0:
+            raise ValueError(f"float32 contraction gap is too small to represent, got {self.gap}")
+        consumer_bound = np.float32(exact_bound)
+        if float(consumer_bound) > exact_bound:
+            consumer_bound = np.nextafter(consumer_bound, np.float32(0.0))
+        object.__setattr__(self, "_consumer_bound", float(consumer_bound))
+
+    def wrap(self, fn):
+        """Make the certificate part of execution rather than unchecked activation metadata."""
+        if type(self) is not Float32Contraction:
+            raise TypeError("Float32Contraction cannot be subclassed when creating an executor")
+        return _CertifiedFloat32Contraction(fn, self, _CERTIFICATE_FACTORY_TOKEN)
+
+
+_CERTIFICATE_FACTORY_TOKEN = object()
+
+
+def _cap_for_float32(value, consumer_bound_value):
+    import torch
+    consumer_bound = torch.tensor(consumer_bound_value, dtype=torch.float32, device=value.device)
+    source_bound = consumer_bound.to(dtype=value.dtype)
+    source_bound = torch.where(source_bound.float() <= consumer_bound, source_bound,
+                               torch.nextafter(source_bound, torch.zeros_like(source_bound)))
+    return torch.minimum(value, source_bound)
+
+
+@dataclass(frozen=True)
+class _CertifiedFloat32Contraction:
+    """Callable whose immutable certificate is inseparable from its executed cap."""
+    fn: Callable
+    float32_contraction: Float32Contraction
+    _factory_token: object
+
+    def __post_init__(self):
+        if type(self) is not _CertifiedFloat32Contraction:
+            raise TypeError("certified contraction executors cannot be subclassed")
+        if self._factory_token is not _CERTIFICATE_FACTORY_TOKEN:
+            raise TypeError("certified contraction callables must be created by Float32Contraction.wrap")
+        if type(self.float32_contraction) is not Float32Contraction:
+            raise TypeError("certified contraction executors require an exact Float32Contraction")
+
+    def __call__(self, x):
+        return _cap_for_float32(self.fn(x), self.float32_contraction._consumer_bound)
+
+
+DECAY_CONTRACTION = Float32Contraction(DECAY_FLOAT32_GAP)
+
+
+def _bounded_decay_core(x):
     import torch
     return torch.exp(DECAY_LOG_FLOOR * torch.sigmoid(x))
 
 
+_BOUNDED_DECAY_EXECUTOR = DECAY_CONTRACTION.wrap(_bounded_decay_core)
+
+
+def bounded_decay(x):
+    """Retention gate whose conversion to float32 remains below one."""
+    return _BOUNDED_DECAY_EXECUTOR(x)
+
+
 def _bounded_decay_numpy(x):
-    return np.exp(DECAY_LOG_FLOOR / (1.0 + np.exp(-x)))
+    decay = np.exp(DECAY_LOG_FLOOR / (1.0 + np.exp(-x)))
+    one = np.ones((), dtype=decay.dtype)
+    source_predecessor = np.nextafter(one, np.zeros_like(one))
+    consumer_bound = np.asarray(1.0 - DECAY_FLOAT32_GAP, dtype=decay.dtype)
+    return np.minimum(decay, np.minimum(source_predecessor, consumer_bound))
+
+
 def sqrt_softplus(x):
     """sqrt(softplus(x)) = sqrt(log(1 + e^x)): DeepSeek-V4's router score (torch)."""
     import torch.nn.functional as F
@@ -113,10 +186,21 @@ class Activation:
     backward_claim: str | None = None       # None: the shared ACT_BACKWARD
     readout_bracket: ReadoutBracketFacts | None = None
     breakpoints: tuple[float, ...] = ()      # non-smooth input locations, for Gaussian quadrature
-    contraction_gap: bool = False            # bounded-input rule implies output <= 1 - c for some c > 0
     preserves_values: bool = False           # the executed activation returns its input unchanged
     strictly_positive: bool = False          # every finite executed output is positive
     gaussian_mean_nonzero: bool | None = None # exact property under a nondegenerate centred Gaussian
+    _float32_contraction: Float32Contraction | None = field(init=False, repr=False, default=None)
+
+    def __post_init__(self):
+        contraction = getattr(self.torch, "float32_contraction", None)
+        if contraction is not None and type(self.torch) is not _CertifiedFloat32Contraction:
+            raise TypeError("activation contraction certificates must be created by Float32Contraction.wrap")
+        if type(self.torch) is _CertifiedFloat32Contraction:
+            object.__setattr__(self, "_float32_contraction", contraction)
+
+    @property
+    def float32_contraction(self) -> Float32Contraction | None:
+        return self._float32_contraction
 
 
 ACTIVATIONS: dict[str, Activation] = {
@@ -165,10 +249,11 @@ ACTIVATIONS: dict[str, Activation] = {
     # is not even monotone, hence the O(1)-input requirement. Like GELU it has no Lean claim of its own.
     "sin": Activation("bounded_input", "torch.sin", np.sin, functions=("torch.sin",), methods=("sin",), odd=True),
     # exp(g_min sigmoid(x)) in [e^g_min, 1] (claims.BOUNDED_DECAY_FORWARD): O(1) whatever its input, like sigmoid
-    "bounded_decay": Activation("bounded_input", bounded_decay, _bounded_decay_numpy,
+    "bounded_decay": Activation("bounded_input", _BOUNDED_DECAY_EXECUTOR, _bounded_decay_numpy,
                                 functions=("tensor_engine.activations.bounded_decay",),
                                 forward_claim="BOUNDED_DECAY_FORWARD", zero_at_zero=False,
-                                derivative_at_zero=-1.25 * math.exp(-2.5), gaussian_mean_nonzero=True),
+                                derivative_at_zero=-1.25 * math.exp(-2.5),
+                                gaussian_mean_nonzero=True),
     # router scores: positive, O(1) for an O(1) input (softplus 0 = log 2), Lipschitz 1 and 1/2; for a large input
     # softplus is linear and for a very negative one exponentially small, hence the O(1)-input requirement. Executed as
     # F.softplus (beta 1; x itself above its threshold 20, within e^-20 of log(1 + e^x))
