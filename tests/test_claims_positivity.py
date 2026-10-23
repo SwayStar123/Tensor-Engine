@@ -153,6 +153,12 @@ def test_lerp_and_mul_lower_claims_match_the_rules():
     assert MUL_LOWER_GLU.exponent(a=A, b=B) == rules.forward(ops["prod"], [A, B], None, _Ctx())
 
 
+def test_attention_common_value_term_stays_upper_only():
+    key = ("attend", "forward", "attend_mean_plus_noise", 0, "x0+x1")
+    assert attains(*key) == (
+        "upper_only", "value_independence specifies a scale but does not establish a nonzero common component")
+
+
 # ----- ATTAINS: complete and well formed --------------------------------------------------------------------------
 #
 # The keys are derived, not listed: every rule is run on symbolic inputs (one fresh axis per input: x0, x1, dx0, dx1,
@@ -587,7 +593,6 @@ def test_known_cancellation_cases_are_upper_only():
                 ("lerp", "backward", "lerp_backward", 0, "in0: g+sigma"),
                 ("lerp", "backward", "lerp_backward", 0, "in1: g+sigma"), ("lerp", "backward", "passthrough", 0, "in0: g"),
                 ("softmax", "backward", "softmax_derivative", 0, "in0: g"),
-                ("attend", "forward", "attend_mean_plus_noise", 0, "x0+x1"),
                 ("residual", "delta", "equicorrelated_sum", 0, "dx1+factor+gain")]:
         assert attains(*key)[0] == "upper_only", key
     assert attains("act", "forward", "act_bounded_forward", 0, "tanh: x0") == ("lower", "act_tanh_lower")

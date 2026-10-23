@@ -126,6 +126,14 @@ def test_unknown_zero_parameter():
         nd.onset(mlp(), zero=["nope"])
 
 
+def test_concat_gradient_slices_are_upper_only_without_exchangeability():
+    table = nd.attains_table()
+    for part in ("in0: g", "in1: g"):
+        status, reason = table[("concat", "backward", "reshape_forward", 0, part)]
+        assert status == "upper_only"
+        assert "exchangeable gradient coordinates are not structurally established" in reason
+
+
 # ----- witness paths -----------------------------------------------------------------------------------------
 
 RUNS = {
