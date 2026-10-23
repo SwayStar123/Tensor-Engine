@@ -221,7 +221,8 @@ class Mix(Primitive):
         # exact zero
         import torch
         from .dependence import summed_product
-        pairs, n_over, n_targets = op.attrs.get("keys") is not None, len(op.attrs["over"]), len(op.attrs.get("targets", ()))
+        pairs = op.attrs.get("keys") is not None
+        n_over, n_targets = len(op.attrs["over"]), len(op.attrs.get("targets", ()))
         w = step.nonzero(0).unsqueeze(2) if pairs else step.nonzero(0)
         order = op.attrs.get("values_order")
         x = step.nonzero(1) if order is None else step.nonzero(1).permute(order)

@@ -240,4 +240,5 @@ def readable(mask: str, constants):
     if mask == "none":
         return finite
     queries, keys = constants.shape[1:3]
-    return finite & torch.ones(queries, keys, dtype=torch.bool).tril().reshape(1, queries, keys, *[1] * (finite.dim() - 3))
+    causal = torch.ones(queries, keys, dtype=torch.bool).tril()
+    return finite & causal.reshape(1, queries, keys, *[1] * (finite.dim() - 3))

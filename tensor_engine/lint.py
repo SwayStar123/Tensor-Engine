@@ -1,0 +1,139 @@
+"""Architecture lint: what the engine derives about a model, as ranked findings (`lint`).
+
+Sources, most severe first: parameters (or slices of them) that never reach the loss (`liveness`), desiderata that
+stability makes infeasible (`Derivation.unmet()["conflict"]`), reads that vanish along a ray (`Derivation.regimes`: the
+degenerate reads and the diagnostic ones, e.g. head collapse), tensors that do not learn (`Derivation.lazy`), and
+coefficients the theory leaves undetermined (`parameterize`).
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, fields
+
+from .assumptions import Assumptions
+from .calculus import ADAM
+from .exponents import ray_label
+from .sde import Undetermined
+
+KINDS = ("dead", "conflict", "vanishing", "lazy", "undetermined")      # by severity
+
+
+@dataclass(frozen=True)
+class Finding:
+    kind: str                       # one of `KINDS`
+    params: tuple[str, ...]         # the affected parameters (engine names)
+    reason: str                     # the structural reason
+    scaling: str                    # how it behaves along the scaling axes
+    fix: str                        # the design change that removes it
+
+    def __str__(self) -> str:
+        return (f"[{self.kind}] {', '.join(self.params) or '-'}: {self.reason}; scaling: {self.scaling}; "
+                f"fix: {self.fix}")
+
+
+def lint(model, optimizer=ADAM, assumptions: Assumptions = Assumptions(), training=None, sizes=None,
+         seq: int = 5) -> list[Finding]:
+    """Ranked findings for ``model`` (a `Graph`, or a `Traced` from `trace`) under ``optimizer``. Liveness runs the
+    graph once at small executed sizes: a trace's base sizes, else every dim 4 (``sizes``: per-dim overrides, which
+    a hand-built graph with reshapes needs), ``seq`` positions, two blocks per stream."""
+    from .parameterize import parameterize
+    from .solve import derive_for
+    graph = getattr(model, "graph", model)
+    sizes = {**getattr(model, "base_sizes", {}), **(sizes or {})}
+    derivation = derive_for(graph, optimizer, assumptions)
+    rules = parameterize(derivation, optimizer, training=training)
+    found = [*_dead(graph, sizes, seq), *_conflicts(derivation), *_vanishing(graph, derivation),
+             *_lazy(graph, derivation), *_undetermined(rules)]
+    return sorted(found, key=lambda f: (KINDS.index(f.kind), f.params, f.reason))
+
+
+def _dead(graph, sizes, seq: int) -> list[Finding]:
+    from .liveness import executed, liveness
+    model, inputs = executed(graph, sizes, seq=seq)
+    live = liveness(model, inputs=inputs)
+    layers: dict[str, dict[int, str]] = {}          # parameter -> layer -> what of its copy is dead
+    reasons: dict[str, set[str]] = {}
+    copies: dict[str, int] = {}
+    for key, mask in live.params.items():
+        name, layer = key.rsplit("__", 1)
+        copies[name] = copies.get(name, 0) + 1
+        if mask.all():
+            continue
+        slices = "; ".join(f"{dim} {idx}" for dim, idx in live.dead_slices(key).items())
+        layers.setdefault(name, {})[int(layer)] = ("all of it" if not mask.any() else
+                                                   slices or f"{int((~mask).sum())} of {mask.numel()} entries")
+        reasons.setdefault(name, set()).update(live.reasons[key])
+    found = []
+    for name, dead in layers.items():
+        where = (next(iter(dead.values())) if copies[name] == 1 else
+                 ", ".join(f"layer {layer}: {what}" for layer, what in sorted(dead.items())))
+        why = sorted(reasons[name])
+        found.append(Finding("dead", (name,), f"never reaches the loss ({where}): {'; '.join(why)}",
+                             "an exact zero gradient at every size (structural)",
+                             "remove the dead part, or make the reads that drop its entries use them" if not
+                             why[0].startswith("the loss is invariant") else
+                             "remove it: the loss is invariant to it whatever its value"))
+    return found
+
+
+def _conflicts(derivation) -> list[Finding]:
+    rays: dict[str, list[str]] = {}
+    for ray, reason in derivation.unmet().get("conflict", {}).items():
+        rays.setdefault(reason, []).append(ray)
+    return [Finding("conflict", (), reason, f"on the rays {'; '.join(found)}",
+                    "change the structure (a multiplier, a norm or the depth scaling) so that stability and the stated "
+                    "desiderata agree, or drop a desideratum (`Assumptions.desiderata`)")
+            for reason, found in rays.items()]
+
+
+def _vanishing(graph, derivation) -> list[Finding]:
+    found = []
+    for read, ray in derivation.regimes().items():
+        if ray in (None, "unknown"):
+            continue
+        params = (read.tensor,) if read.parameter else _upstream_params(graph, read.tensor)
+        found.append(Finding("vanishing", params,
+                             f"{read.kind} {read.op!r} reads its {read.what} {read.tensor!r} below its own O(1) scale",
+                             f"the read is {read.scale(derivation)}, vanishing on the ray {ray_label(ray)}",
+                             f"keep {read.tensor!r} Theta(1) where {read.op!r} reads it: a norm or a derived "
+                             "multiplier (graph.scale) in front of it"))
+    return found
+
+
+def _lazy(graph, derivation) -> list[Finding]:
+    by_change: dict[str, list[str]] = {}
+    for tensor, change in derivation.lazy().items():
+        by_change.setdefault(str(change), []).append(tensor)
+    return [Finding("lazy", tuple(sorted(set().union(*(_upstream_params(graph, t) for t in tensors)))),
+                    f"{', '.join(sorted(tensors))} do not learn: their per-step change is below their scale "
+                    "(init, at most 1)",
+                    f"changes like {change} per step",
+                    "raise the change that reaches them (a derived multiplier on the branch, a depth scaling with "
+                    "alpha < 1) or accept the lazy regime")
+            for change, tensors in by_change.items()]
+
+
+def _undetermined(rules) -> list[Finding]:
+    by_reason: dict[tuple[str, str], list[str]] = {}
+    for name, rule in rules.items():
+        for f in fields(rule):
+            value = getattr(rule, f.name)
+            if isinstance(value, Undetermined):
+                by_reason.setdefault((f.name, value.reason), []).append(name)
+    return [Finding("undetermined", tuple(sorted(names)), f"{coefficient}: {reason}", "not determined by the theory",
+                    "state the assumption the reason names (`Assumptions`, `TrainingScale`)")
+            for (coefficient, reason), names in by_reason.items()]
+
+
+def _upstream_params(graph, tensor: str) -> tuple[str, ...]:
+    """The parameters of the nearest parameterised ops upstream of ``tensor`` (its own producer's, if it has one)."""
+    found, stack, seen = set(), [graph.tensors[tensor]], set()
+    while stack:
+        t = stack.pop()
+        if t.producer is None or t.name in seen:
+            continue
+        seen.add(t.name)
+        if t.producer.param is not None:
+            found.add(t.producer.param.name)
+        else:
+            stack.extend(t.producer.inputs)
+    return tuple(sorted(found))

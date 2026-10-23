@@ -50,6 +50,17 @@ def _name(op, layer: int) -> str:
     return f"{op.kind} {op.output.name!r}@{layer}"
 
 
+def _part(mask: torch.Tensor, tensor) -> str:
+    """The entries of an executed ``tensor`` that ``mask`` sets, per axis that it restricts (features by dim name)."""
+    names = [f"axis {a}" for a in range(mask.dim() - len(tensor.dims))] + [d.name for d in tensor.dims]
+    parts = []
+    for axis, name in enumerate(names):
+        kept = mask.movedim(axis, 0).reshape(mask.shape[axis], -1).any(1)
+        if not kept.all():
+            parts.append(f"{name} {kept.nonzero().flatten().tolist()} of {mask.shape[axis]}")
+    return "; ".join(parts) or f"{int(mask.sum())} of {mask.numel()} entries"
+
+
 def liveness(model, tokens=None, inputs=None, roots: Mapping[str, object] | None = None) -> Liveness:
     """Run ``model`` (a `GraphModel`) forward once on ``tokens`` / ``inputs`` and sweep its demand backward from
     ``roots`` (tensor name -> its demanded entries at its last instance, a bool tensor broadcast to its executed shape;
@@ -110,19 +121,31 @@ def liveness(model, tokens=None, inputs=None, roots: Mapping[str, object] | None
             if src is not None:
                 consumers.setdefault(src, []).append((i, slot))
 
+    full: dict[int, tuple] = {}
+
+    def reads_all(i: int) -> tuple:
+        """The demand tape entry ``i`` sends with every entry of its output demanded: what it reads at all."""
+        if i not in full:
+            op = tape[i][0]
+            full[i] = of(op).demand(op, steps[i], torch.ones(steps[i].out_shape, dtype=torch.bool))
+        return full[i]
+
     def narrowed(i: int, seen: set[int]) -> set[str]:
-        """Where the demand of tape entry ``i`` loses entries: the consumers reading part of it."""
+        """Why some entries of tape entry ``i``'s output are not demanded: the reads downstream that drop them."""
         if i in seen or bool(demand[i].all()):
             return set()
         seen.add(i)
+        op = tape[i][0]
         if not consumers.get(i):
-            return set() if demand[i].any() else {f"{_name(*tape[i][:2])} is never read"}
+            return ({f"{_name(*tape[i][:2])} is demanded at {_part(demand[i], op.output)}"} if demand[i].any()
+                    else {f"{_name(*tape[i][:2])} is never read"})
         found = set()
         for c, slot in consumers[i]:
-            if demand[c].all() or not demand[c].any() and not consumers.get(c):
-                if not reads[(c, slot)].all():
-                    found.add(f"{_name(*tape[c][:2])} reads {reads[(c, slot)].sum()} of "
-                              f"{reads[(c, slot)].numel()} entries of input {slot}")
+            own = reads_all(c)[0][slot]
+            if not own.any():
+                found.add(f"{_name(*tape[c][:2])} reads none of input {slot}")
+            elif not own.all():
+                found.add(f"{_name(*tape[c][:2])} reads only {_part(own, tape[c][0].inputs[slot])} of input {slot}")
             found |= narrowed(c, seen)
         return found
 
@@ -138,8 +161,8 @@ def liveness(model, tokens=None, inputs=None, roots: Mapping[str, object] | None
         elif not live.all():
             seen: set[int] = set()
             found = set().union(*(narrowed(i, seen) for i in uses[key]))
-            found |= {f"{_name(*tape[i][:2])} reads its parameter at {int(live.sum())} of {live.numel()} entries"
-                      for i in uses[key] if demand[i].all()}
+            found |= {f"{_name(*tape[i][:2])} reads only part of its parameter" for i in uses[key]
+                      if not reads_all(i)[1].all()}
             reasons[key] = tuple(sorted(found))
     tensors = {}
     for i, (op, layer, _, _) in enumerate(tape):
@@ -151,8 +174,9 @@ def liveness(model, tokens=None, inputs=None, roots: Mapping[str, object] | None
 def executed(graph, sizes: Mapping[str, int] | None = None, size: int = 4, depth: int = 2, batch: int = 2,
              seq: int = 5):
     """A float64 `GraphModel` of ``graph`` and a batch of its inputs (dense, standard normal: a generic point of every
-    input encoding, one-hot ones included), for `liveness`: every dim ``size`` (``sizes``: per-dim overrides), each
-    stream ``depth`` blocks, ``seq`` positions. Structure only: plain unit rules, multipliers 1."""
+    input encoding, one-hot ones included) laid out as each input's executed layout, for `liveness`: every dim ``size``
+    (``sizes``: per-dim overrides, e.g. a trace's `Traced.base_sizes`), each stream ``depth`` blocks, ``seq`` positions
+    where the trace recorded no count. Structure only: plain unit rules, multipliers 1."""
     from .exponents import ONE
     from .parameterize import Rule
     from .torch_model import GraphModel, Shape
@@ -164,6 +188,15 @@ def executed(graph, sizes: Mapping[str, int] | None = None, size: int = 4, depth
                   {s: depth for s in roles.blocks(graph)})
     model = GraphModel(graph, None, rules, shape).double()
     model.factors = {op.output.name: 1.0 for op in graph.free_scales}
-    inputs = {t.name: torch.randn(batch, seq, *(shape.size(graph, d.name) for d in t.dims), dtype=torch.float64)
+    from .graph import Dim
+
+    def extent(t, axis: int, entry) -> int:
+        if entry == "batch":
+            return batch
+        if isinstance(entry, Dim):
+            return shape.size(graph, entry.name)
+        return entry if isinstance(entry, int) else graph.position_extents.get((t.name, axis), seq)
+
+    inputs = {t.name: torch.randn([extent(t, a, e) for a, e in enumerate(t.physical_layout)], dtype=torch.float64)
               for t in graph.tensors.values() if t.producer is None}
     return model, inputs

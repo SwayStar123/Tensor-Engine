@@ -151,7 +151,8 @@ def summed_product(out: torch.Tensor, a: torch.Tensor, b: torch.Tensor, axes) ->
     for axis in sorted(ax % len(full) for ax in axes):
         wide = wide.unsqueeze(axis)
     wide = torch.broadcast_to(wide, full)
-    return reduce_to(wide & torch.broadcast_to(b, full), a.shape), reduce_to(wide & torch.broadcast_to(a, full), b.shape)
+    return (reduce_to(wide & torch.broadcast_to(b, full), a.shape),
+            reduce_to(wide & torch.broadcast_to(a, full), b.shape))
 
 
 def softmax_rows(out: torch.Tensor, finite: torch.Tensor, axis: int, read: torch.Tensor | None = None,

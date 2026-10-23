@@ -38,7 +38,7 @@ __all__ = [
     "Derivation", "DerivationError", "ParamResult", "Capture", "Obligation", "Outcome", "Law",
     "Rule", "LoadedRules", "Envelope", "Mono",
     "Graph", "export_rules", "load_rules", "linear_effective_positions", "optimizer_response_fraction",
-    "trace", "Traced", "FrontendError", "EngineOptimizer", "codegen", "validate",
+    "trace", "Traced", "FrontendError", "EngineOptimizer", "codegen", "validate", "lint", "Finding",
 ]
 
 # public name -> (module, attribute); attribute None means the module itself
@@ -47,7 +47,8 @@ _LAZY = {"trace": ("frontend", "trace"), "Traced": ("frontend", "Traced"),
          "EngineOptimizer": ("torch_optim", "EngineOptimizer"),
          "linear_effective_positions": ("probes", "linear_effective_positions"),
          "optimizer_response_fraction": ("probes", "optimizer_response_fraction"),
-         "codegen": ("codegen", None), "validate": ("validate", None)}
+         "codegen": ("codegen", None), "validate": ("validate", None),
+         "lint": ("lint", "lint"), "Finding": ("lint", "Finding")}
 
 
 def __getattr__(name):

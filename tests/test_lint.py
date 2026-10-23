@@ -1,0 +1,71 @@
+"""`lint`: the engine's derived diagnostics as ranked findings, each naming its parameters, reason, scaling and fix."""
+import os
+
+os.environ.setdefault("CUDA_VISIBLE_DEVICES", "-1")
+
+from fractions import Fraction
+
+import torch
+from torch import nn
+
+from tensor_engine import ADAM, Chain, Elementwise, Graph, Mono, TrainingScale, lint, trace
+from tensor_engine.lint import KINDS
+from tensor_engine.model_zoo.models import deep_transformer, mlp
+
+
+def test_imposed_depth_scaling_conflicts_and_is_lazy():
+    """alpha = 1/2 imposed on a deep transformer: stability makes non-laziness infeasible on the depth rays, so the
+    blocks do not learn (change L^-1/2 per step) and the softmax reads scores that vanish like L^-1/2; conflicts rank
+    above vanishing reads, which rank above lazy tensors."""
+    found = lint(deep_transformer(branch_scale=Mono.of(depth=Fraction(-1, 2))), ADAM, sizes={"d_model": 16})
+    kinds = [f.kind for f in found]
+    assert kinds == sorted(kinds, key=KINDS.index)
+    (conflict,) = [f for f in found if f.kind == "conflict"]
+    assert conflict.scaling == "on the rays depth=1; depth=1, width=1"
+    (vanishing,) = [f for f in found if f.kind == "vanishing"]
+    assert vanishing.reason == "softmax 'probs' reads its input 'scores' below its own O(1) scale"
+    assert vanishing.scaling == "the read is L^(-1/2), vanishing on the ray depth=1"
+    (lazy,) = [f for f in found if f.kind == "lazy"]
+    assert lazy.scaling == "changes like L^(-1/2) per step" and {"W_up", "W_down", "W_v"} <= set(lazy.params)
+
+
+def test_dead_slices_are_reported_per_dim():
+    """A readout of the second half of a feature concatenation: the first part's map is dead whole, the other live."""
+    g = Graph()
+    d, wide, half = g.dim("d", width=1), g.dim("wide", width=1), g.dim("half", width=1)
+    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "W_in")
+    cat = g.concat([g.linear(h, d, "W_a"), g.act(g.linear(h, d, "W_b"), "gelu")], (wide,), "cat")
+    g.loss(g.linear(g.slice(cat, (half,), "back", select={0: (0.5, 1.0)}), g.dim("out"), "W_out"))
+    (dead,) = [f for f in lint(g, sizes={"wide": 8}) if f.kind == "dead"]
+    assert dead.params == ("W_a",) and dead.scaling == "an exact zero gradient at every size (structural)"
+    assert dead.reason == "never reaches the loss (all of it): reshape 'back'@0 reads only wide [4, 5, 6, 7] of 8 of input 0"
+
+
+def test_traced_module_with_dropped_positions():
+    """A traced module mixing two token sets along positions, read out only at the second set's: the first set's own
+    projection never reaches the loss (no op mixes positions), the shared ones do."""
+    class TwoSets(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.txt, self.img = nn.Linear(8, width, bias=False), nn.Linear(8, width, bias=False)
+            self.mlp, self.head = nn.Linear(width, width, bias=False), nn.Linear(width, 2, bias=False)
+
+        def forward(self, t, x):
+            h = torch.cat([self.txt(t), self.img(x)], 1)
+            return self.head(torch.tanh(self.mlp(h))[:, 3:])
+
+    traced = trace(TwoSets, lambda model: (torch.randn(2, 3, 8), torch.randn(2, 4, 8)), widths=(4, 8),
+                   layouts={"t": "BTF", "x": "BTF"})
+    (dead,) = lint(traced)
+    assert dead.kind == "dead" and dead.params == ("txt.weight",)
+    assert dead.reason == "never reaches the loss (all of it): reshape 'getitem'@0 reads only axis 1 [3, 4, 5, 6] of 7 of input 0"
+
+
+def test_undetermined_coefficients():
+    """A fixed-memory elementwise optimizer under a skewed stationary response below the sqrt-duration batch regime:
+    lr, eps and weight decay are undetermined, one finding per coefficient naming every parameter it affects."""
+    training = TrainingScale(stationary_response="skewed", skew_batch_regime="below_sqrt_duration")
+    found = [f for f in lint(mlp(biases=False), Chain(Elementwise(memory_class="fixed")), training=training)
+             if f.kind == "undetermined"]
+    assert {f.reason.split(":")[0] for f in found} == {"lr", "eps", "weight_decay"}
+    assert all("W_h1" in f.params for f in found)
