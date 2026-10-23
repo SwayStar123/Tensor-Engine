@@ -46,6 +46,10 @@
   against separately supplied generated base rows; Lean checks exact prefix equality and derives semantic equivalence
   of the complete pre-state and solver post-state from an accepted replay.
 
+- **Attention step-2 Gram evaluator** (2026-10-22): `Chain` consumes the evaluator `gramEntry`, proved equal to the limit
+  Gram `Ch.GT` (`gramEntry_sound`); one `decide +kernel` example over Rat, no Rat-to-Real cast lemma. The limit theorem
+  and evaluator stay S = T = 2 (general S has only the closed form); y0 = 0, Adam and a rate remain open.
+
 - **P0.4 fixed-rank LoRA onset, partial (2026-10-22).** Lean proves structural two-step onset under displayed gradient formulas, a closed-form two-step fixed-gradient recurrence, and the Gaussian squared-norm pushforward.
 
 - **P0.4 attention Adam, partial (2026-10-22).** Proved rank-S gradient formulas, finite-width Adam weight-history identities, and positive-epsilon entrywise regularity; GenX packaging, execution, consistency, limits, and pivots remain open.
