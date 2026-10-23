@@ -102,9 +102,15 @@ def validate_damping_history(history, expected_groups, steps):
                 raise RuntimeError(f"damping history step {step}, parameter group {name!r}: {observation.status}")
             if observation.ratio is None or not math.isfinite(observation.ratio):
                 raise RuntimeError(f"damping history step {step}, parameter group {name!r}: non-finite ratio")
+            if observation.ratio < 0:
+                raise RuntimeError(f"damping history step {step}, parameter group {name!r}: negative ratio")
+            if type(observation.entries) is not int or observation.entries <= 0:
+                raise RuntimeError(f"damping history step {step}, parameter group {name!r}: "
+                                   f"entries {observation.entries!r} is not a positive integer")
 
 
 def damping_history_json(history):
-    return [{name: {"ratio": observation.ratio, "entries": observation.entries,
+    """Serialize every record with its explicit status, so unobserved states stay distinguishable."""
+    return [{name: {"status": observation.status, "ratio": observation.ratio, "entries": observation.entries,
                     "classification": observation.classification}
              for name, observation in step.items()} for step in history]

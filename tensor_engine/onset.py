@@ -18,6 +18,7 @@ Used by `solve.derive` (kept free of the LP / witness machinery, see `nondegener
 from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
+import math
 from typing import Callable, Iterable
 
 from .assumptions import GradientScale, Propagation, Stated
@@ -39,11 +40,50 @@ TRANSIENT_PROPAGATION = Stated(
     "structural zeros are computed exactly.",
 )
 
-LOGARITHMIC_ONSET = Stated(
-    "linearised logarithmic onset",
-    "An onset after a number of steps growing with width is inferred by linearising the near-saddle recurrence; "
-    "its growth factor is not derived.",
-)
+@dataclass(frozen=True)
+class LogarithmicOnset:
+    deficit: float
+    log_growth_factor: float
+    log_width_coefficient: float
+
+
+def linearized_log_growth_factor(left_learning_rate: float, right_learning_rate: float,
+                                 left_cross_gradient: float, right_cross_gradient: float) -> float:
+    """Return the log unstable eigenvalue of the constant two-factor GD Jacobian.
+
+    The two signed cross-gradient derivatives must have equal signs.
+    """
+    x = _linearized_log_increment(left_learning_rate, right_learning_rate, left_cross_gradient, right_cross_gradient)
+    log_growth = max(x, 0.0) + math.log1p(math.exp(-abs(x)))  # log(1 + e^x) without overflow
+    if log_growth == 0:
+        raise ValueError("linearised onset growth increment underflows: no representable growth")
+    return log_growth
+
+
+def linearized_logarithmic_onset(deficit: float, left_learning_rate: float, right_learning_rate: float,
+                                 left_cross_gradient: float, right_cross_gradient: float) -> LogarithmicOnset:
+    """Return the conditional log-width coefficient; the crossing intercept is undetermined."""
+    if not math.isfinite(deficit) or deficit <= 0:
+        raise ValueError("linearised onset requires a positive finite width deficit")
+    log_growth = linearized_log_growth_factor(
+        left_learning_rate, right_learning_rate, left_cross_gradient, right_cross_gradient)
+    coefficient = deficit / log_growth
+    if not math.isfinite(coefficient):
+        raise ValueError("linearised onset log-width coefficient is not representable as a finite float")
+    return LogarithmicOnset(deficit, log_growth, coefficient)
+
+
+def _linearized_log_increment(left_learning_rate: float, right_learning_rate: float,
+                               left_cross_gradient: float, right_cross_gradient: float) -> float:
+    rates = (left_learning_rate, right_learning_rate)
+    derivatives = (left_cross_gradient, right_cross_gradient)
+    if not all(math.isfinite(value) and value > 0 for value in rates):
+        raise ValueError("linearised onset requires two positive finite learning rates")
+    if not all(math.isfinite(value) and value != 0 for value in derivatives):
+        raise ValueError("linearised onset requires two finite nonzero cross-gradient derivatives")
+    if math.copysign(1.0, derivatives[0]) != math.copysign(1.0, derivatives[1]):
+        raise ValueError("linearised onset requires aligned cross-gradient derivatives with equal signs")
+    return 0.5 * math.fsum(math.log(value) for value in (*rates, *map(abs, derivatives)))
 
 
 def _stream_ops(graph: Graph) -> dict[str, list[Op]]:
@@ -291,7 +331,6 @@ class Orders:
             k -= 1
         return k
 
-
 def _step_order(optimizer, param, geometry, mu: Mono, g: Mono | None, training: Mono, peak: Mono,
                 damping: bool) -> Mono | None:
     if g is None:
@@ -352,15 +391,6 @@ def orders(derivation, optimizer, damping: bool = True) -> Orders:
                 )
         if k > fixed_start:
             if after == grown:                        # step k + 1 reads the state step k read
-                deficit = any(
-                    claim is not None and steps[-1][name] is not None
-                    and steps[-1][name].get("width") < claim.get("width")
-                    for quantity, claims in steady.items()
-                    for name, claim in claims.items()
-                    for steps in (getattr(out, quantity),)
-                )
-                if deficit:
-                    out.stated += (LOGARITHMIC_ONSET,)
                 return out
             # Bellman-Ford stabilises within one round per quantity unless the finite max-plus graph has a positive cycle.
             if k >= fixed_start + round_limit:
