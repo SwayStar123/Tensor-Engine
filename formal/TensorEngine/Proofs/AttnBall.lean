@@ -568,6 +568,82 @@ theorem attention_reverse_markov_identity_holds : attention_reverse_markov_ident
   rw [div_le_iff₀ (by linarith)]
   simpa [A, mul_comm] using hprod
 
+theorem attention_spread_radius_event_identity_holds :
+    attention_spread_radius_event_identity := by
+  intro Omega _ _ S rho2 M mu s alpha R hSm hrm hSi hri hS0 hSM hr0 hSE hrE
+    hmu ha ha1 hden hR
+  let A : Set Omega := {w | alpha * mu ≤ S w}
+  let D : Set Omega := {w | R ^ 2 < rho2 w}
+  have hA : MeasurableSet A := measurableSet_le measurable_const hSm.measurable
+  have hD : MeasurableSet D := measurableSet_lt measurable_const hrm.measurable
+  have hMc : 0 < M - alpha * mu := by linarith
+  have hcomp0 : ∀ w, 0 ≤ M - S w := fun w => sub_nonneg.mpr (hSM w)
+  have hcompI : Integrable (fun w => M - S w) := (integrable_const M).sub hSi
+  have hmarkS := mul_meas_ge_le_integral_of_nonneg
+    (ae_of_all _ hcomp0) hcompI (M - alpha * mu)
+  have hAc : Aᶜ = {w | M - alpha * mu < M - S w} := by
+    ext w
+    constructor
+    · intro hw
+      have hw' : ¬ alpha * mu ≤ S w := hw
+      exact sub_lt_sub_left (lt_of_not_ge hw') M
+    · intro hw hAw
+      exact (not_lt_of_ge (sub_le_sub_left hAw M)) hw
+  have hAcsub : {w | M - alpha * mu < M - S w} ⊆
+      {w | M - alpha * mu ≤ M - S w} := by
+    intro w hw
+    show M - alpha * mu ≤ M - S w
+    exact hw.le
+  have hAcbound : volume.real Aᶜ ≤ (M - mu) / (M - alpha * mu) := by
+    rw [hAc]
+    calc
+      volume.real {w | M - alpha * mu < M - S w} ≤
+          volume.real {w | M - alpha * mu ≤ M - S w} := by
+            exact ENNReal.toReal_mono (measure_ne_top _ _) (measure_mono hAcsub)
+      _ ≤ (∫ w, M - S w) / (M - alpha * mu) := by
+        rw [le_div_iff₀ hMc, mul_comm]
+        exact_mod_cast hmarkS
+      _ = _ := by
+        rw [integral_sub (integrable_const M) hSi, integral_const, hSE]
+        simp [Measure.real]
+  have hAbound : (1 - alpha) * mu / (M - alpha * mu) ≤ volume.real A := by
+    have hsum : volume.real A + volume.real Aᶜ = 1 := by
+      rw [Measure.real, Measure.real, ← ENNReal.toReal_add (measure_ne_top _ _) (measure_ne_top _ _),
+        measure_add_measure_compl hA]
+      simp
+    have hc := (le_div_iff₀ hMc).mp hAcbound
+    rw [div_le_iff₀ hMc]
+    nlinarith
+  have hR2 : 0 < R ^ 2 := sq_pos_of_pos hR
+  have hmarkR := mul_meas_ge_le_integral_of_nonneg (ae_of_all _ hr0) hri (R ^ 2)
+  have hDsub : D ⊆ {w | R ^ 2 ≤ rho2 w} := by
+    intro w hw
+    show R ^ 2 ≤ rho2 w
+    exact hw.le
+  have hDbound : volume.real D ≤ s ^ 2 / R ^ 2 := by
+    calc
+      volume.real D ≤ volume.real {w | R ^ 2 ≤ rho2 w} := by
+        exact ENNReal.toReal_mono (measure_ne_top _ _) (measure_mono hDsub)
+      _ ≤ (∫ w, rho2 w) / R ^ 2 := by
+        rw [le_div_iff₀ hR2, mul_comm]
+        exact_mod_cast hmarkR
+      _ = _ := by rw [hrE]
+  let G : Set Omega := {w | alpha * mu ≤ S w ∧ rho2 w ≤ R ^ 2}
+  have hAD : volume.real A ≤ volume.real G + volume.real D := by
+    have hsub : A ⊆ G ∪ D := by
+      intro w hw
+      by_cases hd : rho2 w ≤ R ^ 2
+      · exact Or.inl ⟨hw, hd⟩
+      · exact Or.inr (lt_of_not_ge hd)
+    calc
+      volume.real A ≤ volume.real (G ∪ D) := ENNReal.toReal_mono (measure_ne_top _ _) (measure_mono hsub)
+      _ ≤ volume.real G + volume.real D := by
+        rw [Measure.real, Measure.real, Measure.real,
+          ← ENNReal.toReal_add (measure_ne_top _ _) (measure_ne_top _ _)]
+        exact ENNReal.toReal_mono (by finiteness) (measure_union_le G D)
+  change _ ≤ volume.real G
+  linarith
+
 theorem attention_query_constants_positive_identity_holds :
     attention_query_constants_positive_identity := by
   intro d K B f sigma glo s theta R hd hK hf hsigma hglo hR htheta htheta1 hpi

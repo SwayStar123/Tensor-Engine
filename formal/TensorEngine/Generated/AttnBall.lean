@@ -175,6 +175,18 @@ def attention_reverse_markov_identity : Prop :=
     alpha * mu < M →
     (1 - alpha) * mu / (M - alpha * mu) ≤ ∑ i with alpha * mu ≤ X i, h i ^ 2
 
+/-- On a probability space, let S be the projected-key spread and rho2 the squared query RMS. If 0<=S<=M, E[S]=mu>0, E[rho2]=s^2, and 0<=alpha<1 with alpha*mu<M, then P(S>=alpha*mu and rho2<=R^2)>=(1-alpha)*mu/(M-alpha*mu)-s^2/R^2. For the explicit L1 product Gaussian law, `gaussian_rms_direction_moment` and independence give mu=(K-1)(d-1)gamma^2, the deterministic spread bound gives M=K*d*gamma^2, and the Gaussian query coordinates give E[rho2]=s^2. At alpha=1/2 this is exactly beta_q-s^2/R^2, beta_q=(K-1)(d-1)/(2Kd-(K-1)(d-1)). This theorem proves the reverse-Markov/Markov event step; the three displayed moments are the already proved consequences of the explicit product law, not small-ball assumptions. The intended `attention_init_law` is: q, k_0, ..., k_(K-1) are independent N(0,s^2 I_d), s>0; a is N(0,sigma^2 I_K) and independent of (q,k); and, for W_v, u is N(0,sigma_u^2 I_d) and independent of (q,k). At network initialisation q=W_q x_K and k_j=W_k x_j is exact conditional on orthonormal token inputs when the projection matrices have independent Gaussian rows. Treating distinct finite-width learned token vectors as orthonormal is only the width-limit reading. The identification a_j=<dO_h,v_j> has the stated independent Gaussian law only as a width-limit reading using W_v and W_o independent of W_q and W_k; it is not an exact finite-width consequence.
+    Used by: P0.3 A4 Gaussian spread/radius event under the explicit product law. -/
+def attention_spread_radius_event_identity : Prop :=
+  ∀ {Omega : Type*} [MeasureSpace Omega] [IsProbabilityMeasure (volume : Measure Omega)]
+    (S rho2 : Omega → ℝ) (M mu s alpha R : ℝ),
+    StronglyMeasurable S → StronglyMeasurable rho2 → Integrable S → Integrable rho2 →
+    (∀ w, 0 ≤ S w) → (∀ w, S w ≤ M) → (∀ w, 0 ≤ rho2 w) →
+    (∫ w, S w) = mu → (∫ w, rho2 w) = s ^ 2 → 0 < mu →
+    0 ≤ alpha → alpha < 1 → alpha * mu < M → 0 < R →
+    (1 - alpha) * mu / (M - alpha * mu) - s ^ 2 / R ^ 2 ≤
+      volume.real {w | alpha * mu ≤ S w ∧ rho2 w ≤ R ^ 2}
+
 /-- Put beta_q=(K-1)(d-1)/(2Kd-(K-1)(d-1)), m=exp(-2B)/K, T_q=theta*f^2*sigma^2*m^2*g_lo^4*(K-1)(d-1)/(2R^2), and pi_q=(1-theta)^2/3*(beta_q-s^2/R^2). For d>=2, K>=2, positive f, sigma, g_lo, R, and 0<theta<1, T_q>0; pi_q>0 requires the explicit and necessary Markov-route condition s^2/R^2<beta_q. Thus the requested positivity for every free R>0 is false for the suggested union-bound formula. The remaining law-to-event W_q inequality is not claimed by this algebraic lemma. The intended `attention_init_law` is: q, k_0, ..., k_(K-1) are independent N(0,s^2 I_d), s>0; a is N(0,sigma^2 I_K) and independent of (q,k); and, for W_v, u is N(0,sigma_u^2 I_d) and independent of (q,k). At network initialisation q=W_q x_K and k_j=W_k x_j is exact conditional on orthonormal token inputs when the projection matrices have independent Gaussian rows. Treating distinct finite-width learned token vectors as orthonormal is only the width-limit reading. The identification a_j=<dO_h,v_j> has the stated independent Gaussian law only as a width-limit reading using W_v and W_o independent of W_q and W_k; it is not an exact finite-width consequence.
     Used by: P0.3 A4 explicit W_q threshold and probability constants. -/
 def attention_query_constants_positive_identity : Prop :=

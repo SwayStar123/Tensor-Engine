@@ -383,6 +383,33 @@ ATTENTION_REVERSE_MARKOV = Claim(
 """,
 )
 
+ATTENTION_SPREAD_RADIUS_EVENT = Claim(
+    name="attention_spread_radius_event",
+    used_by="P0.3 A4 Gaussian spread/radius event under the explicit product law",
+    statement=(
+        "On a probability space, let S be the projected-key spread and rho2 the squared query RMS. "
+        "If 0<=S<=M, E[S]=mu>0, E[rho2]=s^2, and 0<=alpha<1 with alpha*mu<M, then "
+        "P(S>=alpha*mu and rho2<=R^2)>=(1-alpha)*mu/(M-alpha*mu)-s^2/R^2. "
+        "For the explicit L1 product Gaussian law, `gaussian_rms_direction_moment` and independence give "
+        "mu=(K-1)(d-1)gamma^2, the deterministic spread bound gives M=K*d*gamma^2, and the Gaussian "
+        "query coordinates give E[rho2]=s^2. At alpha=1/2 this is exactly "
+        "beta_q-s^2/R^2, beta_q=(K-1)(d-1)/(2Kd-(K-1)(d-1)). This theorem proves the "
+        "reverse-Markov/Markov event step; the three displayed moments are the already proved consequences "
+        "of the explicit product law, not small-ball assumptions. " + _LAW
+    ),
+    terms=(),
+    lean_identity="""
+∀ {Omega : Type*} [MeasureSpace Omega] [IsProbabilityMeasure (volume : Measure Omega)]
+  (S rho2 : Omega → ℝ) (M mu s alpha R : ℝ),
+  StronglyMeasurable S → StronglyMeasurable rho2 → Integrable S → Integrable rho2 →
+  (∀ w, 0 ≤ S w) → (∀ w, S w ≤ M) → (∀ w, 0 ≤ rho2 w) →
+  (∫ w, S w) = mu → (∫ w, rho2 w) = s ^ 2 → 0 < mu →
+  0 ≤ alpha → alpha < 1 → alpha * mu < M → 0 < R →
+  (1 - alpha) * mu / (M - alpha * mu) - s ^ 2 / R ^ 2 ≤
+    volume.real {w | alpha * mu ≤ S w ∧ rho2 w ≤ R ^ 2}
+""",
+)
+
 ATTENTION_QUERY_CONSTANTS_POSITIVE = Claim(
     name="attention_query_constants_positive",
     used_by="P0.3 A4 explicit W_q threshold and probability constants",
@@ -483,7 +510,7 @@ CLAIMS = (ATTENTION_VALUE_BACKWARD_ENERGY, ATTENTION_SINGLE_KEY_ZERO, ATTENTION_
           ATTENTION_QUERY_CONDITIONAL_TRACE, ATTENTION_QUERY_SPREAD,
           GAUSSIAN_RMS_DIRECTION_MOMENT,
           ATTENTION_QUERY_PROBABILITY_ASSEMBLY, ATTENTION_REVERSE_MARKOV,
-          ATTENTION_QUERY_CONSTANTS_POSITIVE, ATTENTION_QUERY_FINAL_SMALL_BALL,
+          ATTENTION_SPREAD_RADIUS_EVENT, ATTENTION_QUERY_CONSTANTS_POSITIVE, ATTENTION_QUERY_FINAL_SMALL_BALL,
           ATTENTION_KEY_CONSTANTS_POSITIVE)
 EXTRA_THEOREMS: tuple[str, ...] = ()
 __all__ = claim_exports(globals())

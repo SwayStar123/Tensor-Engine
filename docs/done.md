@@ -1,3 +1,5 @@
+- **P0.3 W_q spread/radius event (2026-10-23).** Proved the continuous reverse-Markov plus radius-Markov intersection bound from the exact spread and radius moments; explicit Gaussian-law instantiation remains open.
+
 # Done
 - **P0.3 W_q final assembly (2026-10-22).** Proved the explicit-product conditional-small-ball integration with closed `T_q` and `pi_q`; its positivity is conditional on the stated large-radius inequality.
 

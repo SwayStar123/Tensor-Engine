@@ -24,6 +24,7 @@ namespace TensorEngine
 #print axioms gaussian_rms_direction_moment_identity_holds
 #print axioms attention_query_probability_assembly_identity_holds
 #print axioms attention_reverse_markov_identity_holds
+#print axioms attention_spread_radius_event_identity_holds
 #print axioms attention_query_constants_positive_identity_holds
 #print axioms attention_query_final_small_ball_identity_holds
 #print axioms attention_key_constants_positive_identity_holds

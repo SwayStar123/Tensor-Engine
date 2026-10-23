@@ -15,6 +15,7 @@ from tensor_engine.claims import (
     ATTENTION_REVERSE_MARKOV,
     ATTENTION_SCALAR_GAIN_NORM_VJP,
     ATTENTION_SCORE_BOUND,
+    ATTENTION_SPREAD_RADIUS_EVENT,
     ATTENTION_SINGLE_KEY_ZERO,
     ATTENTION_VALUE_BACKWARD_ENERGY,
     CONDITIONAL_GAUSSIAN_MATRIX_SMALL_BALL,
@@ -46,6 +47,7 @@ def test_attention_ball_claims_name_executed_ops_and_law() -> None:
             PALEY_ZYGMUND_FINITE,
             CONDITIONAL_GAUSSIAN_MATRIX_SMALL_BALL,
             ATTENTION_REVERSE_MARKOV,
+            ATTENTION_SPREAD_RADIUS_EVENT,
             ATTENTION_SCALAR_GAIN_NORM_VJP,
             ATTENTION_QUERY_CONSTANTS_POSITIVE,
             ATTENTION_QUERY_CONDITIONAL_TRACE,
@@ -82,6 +84,8 @@ def test_attention_ball_claims_name_executed_ops_and_law() -> None:
     assert "E[S_q]=(K-1)(d-1)gamma^2" in ATTENTION_QUERY_SPREAD.statement
     assert "c*(beta-eta)" in ATTENTION_QUERY_PROBABILITY_ASSEMBLY.statement
     assert "E[k k^T/(||k||^2/d)]=I_d" in GAUSSIAN_RMS_DIRECTION_MOMENT.statement
+    assert "P(S>=alpha*mu and rho2<=R^2)>=" in ATTENTION_SPREAD_RADIUS_EVENT.statement
+    assert "beta_q-s^2/R^2" in ATTENTION_SPREAD_RADIUS_EVENT.statement
 
 
 def test_gaussian_rms_direction_and_projection_moments() -> None:
