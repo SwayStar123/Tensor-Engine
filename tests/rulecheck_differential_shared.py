@@ -68,7 +68,6 @@ from tensor_engine.primitives.stop_gradient import conformance_graph as stop_gra
 from tensor_engine.primitives.depth_read import attnres_graph
 from tensor_engine.primitives.depth_stack import stack_start, stack_depth
 from tensor_engine.primitives.mix import _conformance_graph as mix_graph, _summed as mix_summed
-from tensor_engine.primitives.norm import norm_reduction_size
 from tensor_engine.primitives.grouped import grouped_block
 from tensor_engine.primitives.shortconv import conformance_graph as shortconv_graph
 from tensor_engine.primitives.sink_softmax import conformance_graph as sink_softmax_graph
@@ -408,7 +407,7 @@ def _op_fields(op) -> dict:
     f = {"kind": op.kind, "fn": at.get("fn", "-"), "pname": _name(p.name) if p else "_",
          "pin": _m(p.fan_in) if p else "1", "pout": _m(p.fan_out) if p else "1",
          "transpose": "1" if at.get("transpose") else "0", "norm_kind": at.get("norm_kind") or "-",
-         "over": _m(norm_reduction_size(op) if op.kind == "norm" else total_size(_dims(at["over"])))
+         "over": _m(at["reduction"].size if op.kind == "norm" else total_size(_dims(at["over"])))
          if "over" in at else "_",
          "normalized": "1" if at.get("normalized") else "0",
          "normalize": "1" if at.get("normalize") else "0",

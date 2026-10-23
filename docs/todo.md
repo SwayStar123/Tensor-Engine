@@ -614,7 +614,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        operations reject regardless of `check`; supported exponent-only channel operations require `check=False` until executable.
        Derive covariance constants for correlated permutations and table multipliers.
        Remove opt-outs after exact execution is supported.
-       `F.normalize` over one of several position axes rejects; support requires the storage order of same-role axes.
+       `F.normalize` rejects an ambiguous executed layout (several same-role axes in a permuted storage order).
        Selection first-step coefficients explicitly reject; support requires sparse gradient moments.
        Moment propagation (means / covariances) through primitives is open; see `docs/research/moment_calculus.md` (unverified; its 2026-10-16 section: sufficient conditions C0–C7 for the iid exponent calculus and counterexamples); consecutive LayerNorms and nonzero-mean inputs violate the stated iid-coordinate assumption.
        Joint rules use verified regional atlases for encoded fixed-support component families and compose exact and

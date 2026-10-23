@@ -1,8 +1,6 @@
 # Done
-- **P0.10.1 physical-axis L2 reductions (2026-10-22).** A norm carries one `Reduction` (extents of the reduced axes,
-  their executed axes, clamp): its count scales with the axes' kinds in the scale rules and is evaluated, positions at
-  their exact traced count, in the init prediction (`predicted_rms(batch=)`); unknown position counts and several
-  position axes are rejected; `F.normalize`'s clamp is modelled as the clamp.
+- **P0.10.1 physical-axis L2 reductions (2026-10-22).** A norm carries one `Reduction` (extents, executed axes, clamp)
+  read by the scale rules and, at exact traced position counts, the init prediction; `F.normalize`'s eps is the clamp.
 
 - **P0.1 normalised-stream half-depth scores (2026-10-22).** At branch scale L^-1/2, unit Q/K gains are stable but
   leave the attention path lazy, so the linearised score is not a gain gauge; failed desideratum solves now report their

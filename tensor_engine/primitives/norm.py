@@ -54,8 +54,7 @@ class Norm(Primitive):
             over = graph._suffix(x, over)
             layout = x.physical_layout or ("batch", graph.seq, *x.dims)
             extents = over if stats == "features" else layout[:len(layout) - len(over)]
-            reduction = (Reduction.of(graph, extents, f"norm {name}", None) if kind == "l2"
-                         else Reduction(tuple(extents)))
+            reduction = Reduction.of(graph, extents, f"norm {name}") if kind == "l2" else Reduction(())
         else:
             over = ()
         if reduction.clamp and kind != "l2":
@@ -75,7 +74,7 @@ class Norm(Primitive):
 
     # ----- theory --------------------------------------------------------------------------------------------------
     def regime_reads(self, op):
-        length = norm_reduction_size(op) / 2 if op.attrs.get("norm_kind") == "l2" else ONE
+        length = op.attrs["reduction"].size / 2 if op.attrs.get("norm_kind") == "l2" else ONE
         return (RegimeRead(0, "input", False, length),)
 
     def forward(self, op, xs, p, ctx):
@@ -95,7 +94,7 @@ class Norm(Primitive):
         # exponent while the radial share cos^2(u, x) stays below a constant < 1 (assumed)
         gain = p.sigma if p else ONE
         if op.attrs.get("norm_kind") == "l2":
-            return L2_NORM_BACKWARD.exponent(g=g, gain=gain, size=norm_reduction_size(op), x=xs[0])
+            return L2_NORM_BACKWARD.exponent(g=g, gain=gain, size=op.attrs["reduction"].size, x=xs[0])
         return RMS_NORM_BACKWARD.exponent(g=g, gain=gain, x=xs[0])
 
     def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
@@ -157,11 +156,11 @@ class Norm(Primitive):
         return z[0]
 
     def eps_moment(self, op, ins):
-        # a clamped l2 norm switches at ||x|| = eps, the same moment an added eps competes with, eps^2 in place of eps
+        # a clamped l2 norm switches regime at ||x|| = eps: ||x||^2 against eps^2
         if not op.attrs.get("default_eps") and op.attrs.get("eps", 1e-12) == 0:
             return None
         moment = ins[0] * 2                 # the second moment; an L2 norm sums it over its dims
-        return moment + norm_reduction_size(op) if op.attrs.get("norm_kind", "rms") == "l2" else moment
+        return moment + op.attrs["reduction"].size if op.attrs.get("norm_kind", "rms") == "l2" else moment
 
     def init_parity(self, op, xs, sweep):
         return xs[0]                        # x / rms(x) is odd; gains are deterministic
@@ -172,6 +171,7 @@ class Norm(Primitive):
 
     def predict(self, op, xs, ctx):
         kind = op.attrs.get("norm_kind", "rms")
+        _reject_l2_channel_axis(op)
         if kind != "l2":
             _feature_statistics(op)
         n = reduction_count(op, ctx) if kind == "l2" else ctx.numel(op.attrs["over"])
@@ -242,8 +242,7 @@ class Norm(Primitive):
         dims divides by a sum over them: true sum = r^power x coef x the particles' sum."""
         axes = model.act_axes(op.output.dims)
 
-        if op.attrs["reduction"].clamp:
-            raise NotImplementedError(f"{name}: the TP limit of a clamped l2 norm (not smooth at its threshold)")
+        _reject_clamp(op, "the TP limit")
         if op.attrs.get("stats", "features") == "features":
             _feature_statistics(op)
         elif op.attrs.get("norm_kind") == "l2":
@@ -269,8 +268,7 @@ class Norm(Primitive):
 
 def radial_share(op, x, ctx):
     """share = eps / (ms + eps), kept over the normalised dims: x . J^T g = share f(x) . g (J x = share f(x))."""
-    if op.attrs["reduction"].clamp:
-        raise NotImplementedError(f"{op.output.name}: the radial share of a clamped l2 norm (not smooth)")
+    _reject_clamp(op, "the radial share")
     _feature_statistics(op)
     dims = tuple(range(x.dim() - len(op.attrs["over"]), x.dim()))
     kind = op.attrs.get("norm_kind", "rms")
@@ -290,9 +288,21 @@ def _feature_statistics(op) -> None:
         raise NotImplementedError(f"norm {op.output.name} reduces physical axes, not its feature dims")
 
 
+def _reject_l2_channel_axis(op) -> None:
+    """An l2 norm's batch-position extents come from the leading layout entries, not around a channel axis."""
+    if op.attrs.get("norm_kind") == "l2" and op.attrs.get("channel_axis") is not None:
+        raise NotImplementedError(f"norm {op.output.name}: an l2 norm over batch positions around a channel axis")
+
+
+def _reject_clamp(op, what: str) -> None:
+    if op.attrs["reduction"].clamp:
+        raise NotImplementedError(f"{op.output.name}: {what} of a clamped l2 norm (not smooth at its threshold)")
+
+
 def _normalise(op, x, w, ctx):
     """The executor's normalisation of ``x`` (without its gain unless ``w``)."""
     from .. import torch_ops
+    _reject_l2_channel_axis(op)
     reduction = op.attrs["reduction"]
     return torch_ops.norm(x, len(op.attrs["over"]), w, eps=_eps(op, ctx), kind=op.attrs.get("norm_kind", "rms"),
                           batch_positions=op.attrs.get("stats") == "batch_positions",
@@ -303,29 +313,9 @@ def _normalise(op, x, w, ctx):
 def l2_shift(op) -> Mono:
     """A unit-L2 norm over D entries makes each entry D^-1/2 (unit-RMS: 1). (Also read as `rules._l2_shift`.)"""
     if op.attrs.get("norm_kind") == "l2":       # claims.L2_NORM_OUTPUT
-        (shift,) = L2_NORM_OUTPUT.exponent(gain=ONE, size=norm_reduction_size(op))
+        (shift,) = L2_NORM_OUTPUT.exponent(gain=ONE, size=op.attrs["reduction"].size)
         return shift
     return ONE
-
-
-def physical_reduction(graph: Graph, layout: tuple, axes: tuple[int, ...], name: str,
-                       execute_axes: tuple[int, ...] | None = None, clamp: bool = False) -> Reduction:
-    """The reduction over ``axes`` (negative allowed) of a logical ``layout``; ``execute_axes``: where the executed
-    tensor stores them (default: the same axes)."""
-    rank = len(layout)
-    if any(not -rank <= axis < rank for axis in axes):
-        raise ValueError(f"norm {name}: reduction axes {axes} outside input rank {rank}")
-    axes = tuple(axis % rank for axis in axes)
-    if len(set(axes)) != len(axes):
-        raise ValueError(f"norm {name}: duplicate reduction axes {axes}")
-    execute = axes if execute_axes is None else tuple(execute_axes)
-    if len(set(execute)) != len(axes) or any(not 0 <= axis < rank for axis in execute):
-        raise ValueError(f"norm {name}: executed axes {execute} do not match the reduction axes {axes}")
-    return Reduction.of(graph, tuple(layout[axis] for axis in axes), f"norm {name}", execute, clamp)
-
-
-def norm_reduction_size(op) -> Mono:
-    return op.attrs["reduction"].size
 
 
 def reduction_count(op, ctx) -> int:

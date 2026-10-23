@@ -5,9 +5,9 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 
 ## 2026-10-22 — Physical-axis L2 follows its reduced count
 
-The exponent IR maps a reduced batch axis to B and a reduced position axis to its traced extent. Init prediction
-and execution agree on B^-1/2 or T^-1/2 for iid inputs. `F.normalize(eps)` clamps the norm at eps and is modelled as
-that clamp (prediction, dominance), not as an eps added to the squared norm; its radial share and TP limit are rejected.
+The exponent IR maps a reduced batch axis to B and a reduced position axis to its traced extent; init prediction and
+execution agree on B^-1/2 or T^-1/2 for iid inputs. `F.normalize(eps)` is modelled as the clamp at eps, not an eps
+added to the squared norm; its radial share and TP limit are rejected.
 
 ## 2026-10-22 — Post-filter transfer residuals remain descriptive
 

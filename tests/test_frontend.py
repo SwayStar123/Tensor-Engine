@@ -24,7 +24,6 @@ from tensor_engine.param_geometry import param_geometry
 from tensor_engine.primitives import of
 from tensor_engine.primitives.base import evaluate_position_count
 from tensor_engine.primitives.grouped import grouped_linear
-from tensor_engine.primitives.norm import norm_reduction_size
 
 n = lambda p: Mono.of(width=p)  # noqa: E731
 TOKENS = lambda m: (torch.randint(0, 64, (2, 16)),)  # noqa: E731
@@ -2072,7 +2071,9 @@ def test_trailing_norm_executes_over_features_with_implicit_ir_positions(layout,
     trace(Norm, example, (5, 9), {"x": layout}, check=True)
 
 
-def test_l2_over_one_of_several_position_axes_is_rejected():
+@pytest.mark.parametrize("dim", [1, 2])
+def test_l2_over_one_of_several_stored_position_axes_reduces_that_axis(dim):
+    """The natural layout is unambiguous: each position axis is reduced at its own stored axis and extent."""
     class SpatialL2(nn.Module):
         def __init__(self, height, width):
             super().__init__()
@@ -2080,13 +2081,31 @@ def test_l2_over_one_of_several_position_axes_is_rejected():
             self.width = width
 
         def forward(self, x):
-            return F.normalize(x, dim=1)
+            return F.normalize(x, dim=dim)
 
     def example(model):
         return (torch.randn(2, model.height, model.width, 3),)
 
-    with pytest.raises(FrontendError, match="one of several position axes"):
-        trace(SpatialL2, example, None, {"x": "BHHF"}, axes={"height": (3, 5), "width": (4, 7)}, check=True)
+    traced = trace(SpatialL2, example, None, {"x": "BHHF"}, axes={"height": (3, 5), "width": (4, 7)}, check=True)
+    norm = next(op for op in traced.graph.ops if op.kind == "norm")
+    assert norm.attrs["reduction"].execute_axes == (dim,)
+    assert norm.attrs["reduction"].extents[0].count[2] == dim
+
+
+def test_l2_over_a_materialized_position_axis_among_several():
+    class InsertedPositionL2(nn.Module):
+        def __init__(self, position=3):
+            super().__init__()
+            self.position = position
+
+        def forward(self, x):
+            return F.normalize(x.unsqueeze(1), dim=2)
+
+    traced = trace(InsertedPositionL2, lambda m: (torch.randn(2, m.position, 4),), None, {"x": "BTF"},
+                   axes={"position": (3, 6)}, check=True)
+    norm = next(op for op in traced.graph.ops if op.kind == "norm")
+    assert norm.attrs["reduction"].execute_axes == (2,)
+    assert norm.attrs["reduction"].size == Mono.of(position=1)
 
 
 @pytest.mark.parametrize(("dim", "count"), [(0, 2), (1, 4)])
@@ -2128,13 +2147,13 @@ def test_l2_over_views_of_one_tensor_reduces_each_views_axis():
     traced = trace(AliasedL2, example, None, {"x": "BTF"},
                    axes={"batch": (3, 6), "position": (5, 10)}, check=True)
     norms = [op for op in traced.graph.ops if op.kind == "norm"]
-    assert norm_reduction_size(norms[0]) == Mono.of(batch=1)
-    assert norm_reduction_size(norms[1]) == Mono.of(position=1)
+    assert norms[0].attrs["reduction"].size == Mono.of(batch=1)
+    assert norms[1].attrs["reduction"].size == Mono.of(position=1)
 
 
 def test_normalize_epsilon_is_the_executed_clamp():
-    """F.normalize(eps) clamps the norm at eps; the traced graph executes that clamp (the trace check compares it
-    with the module on inputs whose norm is below eps, where an added eps would differ)."""
+    """F.normalize(eps) clamps the norm at eps; the traced graph executes that clamp. The claim rests on check=True:
+    it compares the graph with the module on inputs whose norm is below eps, where an added eps would differ."""
     class Clamped(nn.Module):
         def __init__(self, width):
             super().__init__()
@@ -2161,7 +2180,7 @@ def test_l2_materializes_an_inserted_physical_position_axis():
                    axes={"position": (3, 6)}, check=True)
     norm = next(op for op in traced.graph.ops if op.kind == "norm")
     assert norm.attrs["reduction"].execute_axes == (1,)
-    assert norm_reduction_size(norm) == Mono.of()
+    assert norm.attrs["reduction"].size == Mono.of()
 
 
 def test_functional_rms_norm_accepts_a_constant_gain():

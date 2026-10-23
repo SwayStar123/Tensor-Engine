@@ -57,15 +57,17 @@ class Reduction:
     execute_axes: tuple[int, ...] | None = None
     clamp: bool = False
 
-    def __post_init__(self):
-        if self.execute_axes is not None and len(self.execute_axes) != len(self.extents):
-            raise ValueError(f"reduction of {len(self.extents)} axes executes over {self.execute_axes}")
-
     @staticmethod
-    def of(graph: "Graph", extents: tuple, name: str, execute_axes: tuple[int, ...] | None,
-           clamp: bool = False) -> "Reduction":
-        """A reduction whose every extent has a known count: the graph's sequence (``seq_len``) or exact `Positions`."""
+    def of(graph: "Graph", extents: tuple, name: str, execute_axes: tuple[int, ...] | None = None,
+           clamp: bool = False, rank: int | None = None) -> "Reduction":
+        """A reduction whose every extent has a known count: the graph's sequence (``seq_len``) or exact `Positions`.
+        ``execute_axes`` (one per extent, distinct, inside the executed tensor's ``rank``): where it stores them."""
         from .primitives.base import evaluate_position_count
+        if execute_axes is not None:
+            if rank is None or len(execute_axes) != len(extents) or len(set(execute_axes)) != len(execute_axes) \
+                    or any(not 0 <= axis < rank for axis in execute_axes):
+                raise ValueError(f"{name}: executed axes {execute_axes} of rank {rank} do not match the "
+                                 f"{len(extents)} reduced axes")
         checked = []
         for extent in extents:
             if isinstance(extent, Mono) and extent == graph.seq:
@@ -75,8 +77,8 @@ class Reduction:
                     evaluate_position_count(extent.count, 1, graph.position_extents)
                 except ValueError as error:
                     raise ValueError(f"{name}: {error}") from error
-            elif not (extent == "batch" or isinstance(extent, Dim) or isinstance(extent, int)
-                      and not isinstance(extent, bool)):
+            elif not (extent == "batch" or isinstance(extent, Dim) or (isinstance(extent, int)
+                                                                       and not isinstance(extent, bool))):
                 raise ValueError(f"{name}: reduction extent {extent!r} is neither the batch, a feature, a fixed "
                                  f"count nor a position with a known count (the graph's sequence is {graph.seq})")
             checked.append(extent)
@@ -86,8 +88,14 @@ class Reduction:
     def size(self) -> Mono:
         result = ONE
         for extent in self.extents:
-            result = result + (Mono.of(batch=1) if extent == "batch" else extent.size if isinstance(extent, Dim)
-                               else extent.scale if isinstance(extent, Positions) else ONE)
+            if extent == "batch":
+                result = result + Mono.of(batch=1)
+            elif isinstance(extent, Dim):
+                result = result + extent.size
+            elif isinstance(extent, Positions):
+                result = result + extent.scale
+            elif not isinstance(extent, int):
+                raise ValueError(f"reduction extent {extent!r} has no size")
         return result
 
     def mapped(self, scale) -> "Reduction":
