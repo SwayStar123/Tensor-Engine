@@ -186,6 +186,7 @@ RESEARCH_AREA_REASONS = {
     "Positivity": "nondegeneracy research, not an exponent computation",
     "ActLower": "activation lower-bound research, not an exponent computation",
     "AttnBall": "attention backward small-ball research for the coefficient certificates; not yet consumed by them",
+    "PositionPairing": "first-step pairing research for gradients summed over positions; not yet consumed by the certificates (P0.3)",
     "Pairing": "update-pairing research, not a shipped rule",
     "Coefficients": "certificate metatheory; the generated per-name modules are credited via CERTIFICATE_BRIDGES",
     "Stability": "program-stability research, not a shipped rule",

@@ -118,6 +118,15 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        shift does not by itself give the readout coefficient"). Missing lemma (conjectured, GELU and SiLU): a reflected
        comparison of s and −s (f(−s) = 1 − f(s)) with radii a|f|r/(|f|r+ρ), a|1−f|r/(|1−f|r+ρ) for ρ > 0, and with
        signs sign(f), sign(1−f) at ρ = 0. The certificate remains conditional on `η ≤ 1/4`;
+
+     - Random-delta/product-law reduction and its small-ball expectation bound (parked after round 7: the Fubini proof
+       needs additional assumptions).
+     - Paley–Zygmund probability/moment bound, including θ = 0, and a witness.
+     - certify the silu / gelu readouts for ALL base lr (the Taylor derivation stops at η ≤ 1/4). SGD target: prove
+       B(c) = E[F'(s)F'(s − cF'(s)u)] ≥ 1/16 for all c > 0 on the full product measure (pairing s with −s; pointwise
+       reflection / half-line / 5/4 facts and the zero-variance case are known, the conditional-average step is the
+       gap), with error-controlled quadrature past c = 10⁴. See `adam_feature_learning.md` (unverified analytic bracket). The Adam target is a different integral (findings
+       2026-10-10); state and prove it separately. Gpt-6.1 and gpt-6-astra rounds (2026-10-08/10) did not reach either;
      - the 13 open coefficients (8 need the attention joint-law lower bound above, 2 bind through depth coherence, and
        3 first-layer MLP Adam brackets are not uniformly positive on the constants box), and
        `monotone_shift_taylor` / `smooth_shift_taylor` (only their sup constants are proved; the elementary
