@@ -146,7 +146,7 @@ class FiniteRank:
 
 
 REACH = 1e6        # a width ratio no run reaches: a regime that starts beyond it is not the one a run sees
-UNREACHED: list[float] = []     # crossover ratios of damping regimes beyond REACH, neglected (`take_unreached`)
+UNREACHED: list[float] = []     # crossover ratios of retained damping regimes beyond REACH (`take_unreached`)
 
 
 def newton_schulz_core(k: torch.Tensor, a: torch.Tensor, b: torch.Tensor, eps: float = 0.0) -> torch.Tensor:
@@ -163,26 +163,67 @@ def newton_schulz_core(k: torch.Tensor, a: torch.Tensor, b: torch.Tensor, eps: f
 
 def muon_core(d: torch.Tensor, x: torch.Tensor, e_d: Fraction, e_x: Fraction, coefs: torch.Tensor,
               base_in: float, base_out: float, grow_in: int, grow_out: int, eps: Scalar | None):
-    """The Muon direction for G = D diag(coefs) X^T (leading orders): core K and exponent of D K X^T's
-    core, from the Gram matrices (moments over growing sides, plain sums over fixed ones)."""
+    """The Muon direction for G = D diag(coefs) X^T (leading orders) as a list of (total width exponent, core K)
+    for D K X^T, from the Gram matrices (moments over growing sides, plain sums over fixed ones)."""
     a = d.T @ d * (base_out / d.shape[0] if grow_out else 1.0)
     b = x.T @ x * (base_in / x.shape[0] if grow_in else 1.0)
     # ||G||_F is the square root of the sum of its squared entries.
     e_norm = e_d + e_x + sum_power(grow_in + grow_out, zero_mean=False) / 2
-    eps_c = 0.0
+    core = torch.diag(coefs)
     if eps is not None and eps.exp > e_norm and eps.coef > 0:
-        core = torch.diag(coefs)
         norm = torch.trace(core.T @ a @ core @ b).clamp_min(0).sqrt().item()       # the gradient norm's coefficient
         crossover = (norm / eps.coef) ** (1 / float(eps.exp - e_norm)) if norm > 0 else 0.0
-        if crossover > REACH:      # the damping wins only beyond any reachable width (`adam_direction`): undamped
+        if crossover > REACH:
             UNREACHED.append(crossover)
-            eps = None
-    if eps is not None and eps.exp >= e_norm:
-        if eps.exp > e_norm:
-            raise NotImplementedError("Muon damping dominates the gradient norm")
-        eps_c = eps.coef
-    k = newton_schulz_core(torch.diag(coefs), a, b, eps_c)
-    return k, -e_norm
+        return _damped_muon_core(core, a, b, norm, e_norm, eps)
+    eps_c = eps.coef if eps is not None and eps.exp == e_norm else 0.0
+    return [(-e_norm, newton_schulz_core(core, a, b, eps_c))]
+
+
+def _damped_muon_core(core: torch.Tensor, a: torch.Tensor, b: torch.Tensor, norm: float, e_norm: Fraction,
+                      eps: Scalar) -> list[tuple[Fraction, torch.Tensor]]:
+    """Newton--Schulz as a retained series when epsilon has the larger width exponent."""
+    gap = eps.exp - e_norm
+    ratio_exp = -gap
+    terms = {}
+    j = 0
+    while j == 0 or j * gap <= WINDOW:
+        terms[-eps.exp + j * ratio_exp] = core * ((-norm) ** j / eps.coef ** (j + 1))
+        j += 1
+
+    def add(*polys):
+        out = {}
+        for poly, scale in polys:
+            for exponent, coefficient in poly.items():
+                out[exponent] = out.get(exponent, 0) + scale * coefficient
+        lead = max(out)
+        return {e: c for e, c in out.items() if lead - e <= WINDOW}
+
+    def odd_power(poly, degree):
+        """The degree-fold alternating product K B K^T A K ...: each of its degree - 1 Gram factors is r^e_norm."""
+        paths = {Fraction(0): None}
+        for index in range(degree):
+            grown = {}
+            for total, product in paths.items():
+                for exponent, coefficient in poly.items():
+                    if product is None:
+                        value = coefficient
+                    elif index % 2:
+                        value = product @ b @ coefficient.T
+                    else:
+                        value = product @ a @ coefficient
+                    e = total + exponent
+                    grown[e] = grown.get(e, 0) + value
+            lead = max(grown)
+            paths = {e: c for e, c in grown.items() if lead - e <= WINDOW}
+        return {e + (degree - 1) * e_norm: c for e, c in paths.items()}
+
+    ca, cb, cc = NEWTON_SCHULZ
+    for _ in range(NEWTON_SCHULZ_STEPS):
+        third = odd_power(terms, 3)
+        fifth = odd_power(terms, 5)
+        terms = add((terms, ca), (third, cb), (fifth, cc))
+    return sorted(terms.items(), reverse=True)
 
 
 # ----- entrywise updates (Adam) --------------------------------------------------------------------

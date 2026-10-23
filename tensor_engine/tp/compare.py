@@ -337,8 +337,8 @@ def compare(graph, derivation, rules, optimizer, base: dict, tokens, targets, st
                 if r.quantity == "grad" else None
     if trace.crossover is not None:
         out.append(Row("limit", "crossover", 0, None, None, 0.0, "agree",
-                       f"the smallest reported regime crossover is beyond r ~ {trace.crossover:.0e}; norm radial terms "
-                       "remain retained (`updates.take_unreached`)"))
+                       f"the smallest reported regime crossover is beyond r ~ {trace.crossover:.0e}; the damped "
+                       "(epsilon-dominated) Muon / Adam regimes remain retained (`updates.take_unreached`)"))
     out.append(Row("limit", "fill", 0, None, None, trace.fill, "agree",
                    f"Gaussian bases span up to {trace.fill:.2f} of a side's particles "
                    "(`GaussianMatrix.fill`)"))

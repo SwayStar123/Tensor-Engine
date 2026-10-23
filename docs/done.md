@@ -900,6 +900,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **P0.5 norm epsilon, assumptions and diagnostics (2026-10-22):** fixed-output norms retain epsilon radial terms
   exactly and report the smallest leading-monomial crossover (computed per slice); rules schema 11 exports validated `Derivation.assumed`
   values; frontier reports preserve the run configuration and measured fill without treating fill as a validity gate.
+- **P0.5 TP frontier (2026-10-23):** fixed recorded offset tables have width-zero limits; Muon retains epsilon-dominated series beyond `updates.REACH` and reports their crossover.
 
 - **P0.11 paper-reference fixes (partial) (2026-10-22):** Content-checked the repaired note citations and
   parser-checked 163/188 paper-claim fields against anchored TeX excerpts; the remaining 25 unsourced fields are
