@@ -160,6 +160,9 @@ class Residual(Primitive):
             copies=rules._broadcast(op), x=xs[0].max(xs[1]), mean=ONE, noise=ONE), a)
         return rules._sum(factor, activation)
 
+    def param_roles(self, op):
+        return ("diag",) * len(op.param.shape)              # the step a multiplies (branch - stream) entrywise
+
     def carried(self, op):
         return op.inputs
 

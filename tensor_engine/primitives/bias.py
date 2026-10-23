@@ -77,6 +77,9 @@ class Bias(Primitive):
     def param_activation(self, op, xs, a, factor=ONE):      # claims.BROADCAST_BACKWARD_SUM over its copies
         return rules._pick(BROADCAST_BACKWARD_SUM.exponent(copies=rules._broadcast(op), mean=ONE, noise=ONE), a)
 
+    def param_roles(self, op):
+        return ("out",) * len(op.param.shape)               # added: it indexes the output only
+
     def carried(self, op):
         return op.inputs
 

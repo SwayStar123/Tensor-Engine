@@ -178,6 +178,50 @@ theorem spectral_entry_scale_scaling_holds : spectral_entry_scale_scaling := by
   congr 1
   ring
 
+/-- `‖A y‖² = ‖y‖²` for `A` with orthonormal columns. -/
+lemma sum_sq_mulVec_semi {m r : ℕ} (A : Matrix (Fin m) (Fin r) ℝ) (hA : Aᵀ * A = 1) (y : Fin r → ℝ) :
+    ∑ i, (A.mulVec y i) ^ 2 = ∑ k, y k ^ 2 := by
+  have h : ∑ i, (A.mulVec y i) ^ 2 = (A.mulVec y) ⬝ᵥ (A.mulVec y) := by simp [dotProduct, sq]
+  have h2 : ∑ k, y k ^ 2 = y ⬝ᵥ y := by simp [dotProduct, sq]
+  rw [h, h2, Matrix.dotProduct_mulVec, ← Matrix.mulVec_transpose, Matrix.mulVec_mulVec, hA,
+    Matrix.one_mulVec]
+
+theorem dual_step_identity_holds : dual_step_identity := by
+  intro m n r U V s y hm hn hU hV
+  have hc : Real.sqrt ((m : ℝ) / n) ^ 2 = (m : ℝ) / n := Real.sq_sqrt (by positivity)
+  have hm' : (m : ℝ) ≠ 0 := by exact_mod_cast hm.ne'
+  have hn' : (n : ℝ) ≠ 0 := by exact_mod_cast hn.ne'
+  constructor
+  · have hv : (U * Vᵀ).mulVec (V.mulVec y) = U.mulVec y := by
+      have h : Vᵀ.mulVec (V.mulVec y) = y := by rw [Matrix.mulVec_mulVec, hV, Matrix.one_mulVec]
+      rw [← Matrix.mulVec_mulVec, h]
+    simp only [Matrix.smul_mulVec, hv, Pi.smul_apply, smul_eq_mul, mul_pow]
+    rw [← Finset.mul_sum, hc, sum_sq_mulVec_semi U hU, sum_sq_mulVec_semi V hV]
+    field_simp
+  · simp only [Matrix.smul_apply, smul_eq_mul]
+    have h1 : ∑ i, ∑ j, (U * diagonal s * Vᵀ) i j * (Real.sqrt ((m : ℝ) / n) * (U * Vᵀ) i j)
+        = Real.sqrt ((m : ℝ) / n) * ∑ i, ∑ j, (U * diagonal s * Vᵀ) i j * (U * Vᵀ) i j := by
+      rw [Finset.mul_sum]
+      refine Finset.sum_congr rfl fun i _ => ?_
+      rw [Finset.mul_sum]
+      exact Finset.sum_congr rfl fun j _ => by ring
+    have h2 : ∑ i, ∑ j, (U * diagonal s * Vᵀ) i j * (U * Vᵀ) i j
+        = trace ((U * diagonal s * Vᵀ) * (U * Vᵀ)ᵀ) := by
+      simp only [Matrix.trace, Matrix.diag_apply, Matrix.mul_apply, Matrix.transpose_apply]
+    have h3 : (U * diagonal s * Vᵀ) * (U * Vᵀ)ᵀ = U * diagonal s * Uᵀ := by
+      rw [Matrix.transpose_mul, Matrix.transpose_transpose]
+      calc U * diagonal s * Vᵀ * (V * Uᵀ) = U * diagonal s * (Vᵀ * V) * Uᵀ := by
+            simp only [Matrix.mul_assoc]
+        _ = _ := by rw [hV, Matrix.mul_one]
+    rw [h1, h2, h3, Matrix.mul_assoc, Matrix.trace_mul_comm, Matrix.mul_assoc, hU, Matrix.mul_one,
+      Matrix.trace_diagonal]
+
+theorem dual_step_scaling_holds : dual_step_scaling := by
+  intro N fo fi hN
+  rw [← Real.rpow_sub hN, Real.sqrt_eq_rpow, ← Real.rpow_mul hN.le]
+  congr 1
+  ring
+
 theorem flat_singular_value_identity_holds : flat_singular_value_identity := by
   intro m n r U V s hr hU hV
   rw [frob_sq_semi U V _ hU hV]

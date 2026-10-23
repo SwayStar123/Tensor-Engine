@@ -88,6 +88,9 @@ class ShortConv(Primitive):
     def param_activation(self, op, xs, a, factor=ONE):
         return xs[0]               # dw[c, j] = g_t[c] x_{t-j}[c] per position
 
+    def param_roles(self, op):
+        return ("diag",) * (len(op.param.shape) - 1) + ("in",)      # per channel, its taps summed over the window
+
     def carried(self, op):
         return op.inputs           # per channel
 

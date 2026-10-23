@@ -60,6 +60,9 @@ class Gain(Primitive):
     def homogeneous(self, op):
         return (0, "param")  # x * w
 
+    def param_roles(self, op):
+        return ("diag",) * len(op.param.shape)              # x * w: one scalar map per entry
+
     def carried(self, op):
         return op.inputs
 

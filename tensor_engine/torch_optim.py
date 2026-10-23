@@ -533,7 +533,7 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
             return group["member_shape"]
         stacked = group.get("group_ndim", 0)
         members = p.shape[:stacked].numel() if stacked else 1
-        rows = p.shape[stacked:stacked + group["out_ndim"]].numel() if p.dim() > 1 else 1
+        rows = p.shape[stacked:stacked + group["out_ndim"]].numel()
         return members, rows
 
     @torch.no_grad()

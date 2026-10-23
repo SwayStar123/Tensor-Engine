@@ -95,7 +95,7 @@ def _stored_update_config(optimizer, param: Param, geometry: ParamGeometry, side
     from .torch_optim import update_config     # (imports the claims package; only needed here)
     config = {**update_config(optimizer, param, geometry, side), "group_ndim": len(param.group_dims)}
     if not transposed:
-        return {**config, "out_ndim": len(param.out_dims)}
+        return {**config, "out_ndim": config["transform"].stored_rows(param)}
     if param.group_dims:
         raise NotImplementedError(f"{param.name}: a stack of matrices stored transposed")
     side = {"in": "out", "out": "in"}[config["side"]]

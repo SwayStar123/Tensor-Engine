@@ -107,6 +107,9 @@ class SinkSoftmax(Primitive):
     def visible_keys(self, op):
         return op.attrs["keys"]
 
+    def param_roles(self, op):
+        return ("diag",) * len(op.param.shape)              # one sink logit per row's softmax
+
     def carried(self, op):
         return ()                           # weights over positions, not the scores' coordinates
 

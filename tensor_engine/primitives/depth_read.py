@@ -160,6 +160,9 @@ class DepthRead(Primitive):
         init = values + rules.aligned_gain(d, Coherence.INDEPENDENT) + rules.aligned_gain(n, Coherence.INDEPENDENT)
         return rules._pick([training + weight, init + weight], a)
 
+    def param_roles(self, op):
+        return ("in",) * len(op.param.shape)                # the query is summed against every source's unit key
+
     def carried(self, op):
         return op.inputs                    # mixes the sources' coordinates
 
