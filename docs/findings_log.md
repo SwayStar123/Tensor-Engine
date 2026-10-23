@@ -7,7 +7,17 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 
 Moment averaging uses each parameter's effective batch and duration $B+e$, $D+e$; the horizons and step count cancel
 $e$, so only the moments and hence lr, eps and weight decay move. The exact constant enters only the numeric
-fixed-offset certificate.
+fixed-offset certificate. Declared memory clocks are read at $B+e$, $D+e$ too, so only a clock that is not a power of
+the horizon moves.
+
+## 2026-10-22 — Memory clocks do not determine response laws
+
+Declared per-moment clocks pass through to 1-beta (checked only against the memory class); lr and decay follow the
+declared mean-response and integrated-covariance law, so the engine derives no clock-to-response map. External,
+unverified (`docs/research/adam_clock_rule.md`): a sub-horizon clock giving $\eta\sim\sqrt{h\delta}$, raw-second-moment
+Adam keeping its two-moment rows by correlation-time cancellation, and zero-state bias correction for longer-than-horizon
+clocks. Gradient-coupled L2 has coefficient scale $a/r$ (mean force over parameter scale) under a stated force balance,
+slow and hybrid memory only; distinct from AdamW product decay.
 
 ## 2026-10-22 — Post-filter transfer residuals remain descriptive
 

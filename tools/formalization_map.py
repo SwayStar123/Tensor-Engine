@@ -107,6 +107,8 @@ ASSUMPTION_DISPOSITIONS = {
     "aligned head change": "conditional modelling assumption — the trained head-specific score change depends on the O(1) learning-rate constants",
     "centred fixed-memory response law": "conditional transfer regime — the degree-q fixed-memory response and matching laws are stated, not proved",
     "centred response with nonzero susceptibility": "conditional transfer regime — the transform's stationary response must react linearly to a weak force",
+    "coupled L2 force balance": "conditional modelling assumption, not proved: gradient-coupled L2 balances the mean force at the init parameter scale, assumed independent of batch and duration (slow and hybrid memory)",
+    "declared transform response": "conditional transfer regime — the transform's linear susceptibility and covariance response are declared, not derived",
     "hybrid two-moment limit": "conditional transfer regime — hybrid memory requires a joint limit of the fixed first-moment filter and the B/D second-moment clock",
     "fixed-memory stationary response": "conditional transfer regime — fixed-memory factors require a stationary averaged response and integrated covariance",
     "feature-reduction coordinate independence": "conditional modelling assumption, not proved: init forward assumes independent coordinates (sqrt count), the update rule assumes trained changes add fully coherently (count); exercised by the width-scaling conformance case (tol 0.3, two documented slow-slope exceptions)",

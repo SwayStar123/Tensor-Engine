@@ -141,7 +141,8 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
                  window: int | None = None, check_every: int | None = None, score_clip=None):
         self.score_clip = score_clip
         defaults = dict(betas=betas, momentum=momentum, eps=eps, sphere=False,
-                        per="matrix", step="normalized", out_ndim=1, side="in", weight_decay=0.0)
+                        per="matrix", step="normalized", out_ndim=1, side="in", weight_decay=0.0,
+                        memory_clocks=None, gradient_coupled_l2=False)
         super().__init__(groups, defaults)
         execution_scale = TrainingScale.weak_force()
         self.beta_duration_rules = []
@@ -151,6 +152,7 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
             data = transform_rule_data(
                 transform, memory_class=group["memory_class"],
                 normalised_after_filter=normalised_sphere,
+                memory_clocks=group["memory_clocks"],
             )
             self.beta_duration_rules.append(schedule(data, execution_scale, betas=group["betas"]))
         self.lr_free = lr_free
@@ -219,6 +221,9 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
         if anytime:
             if not lr_free:
                 raise ValueError("anytime needs lr_free")
+            if any(g["gradient_coupled_l2"] for g in self.param_groups):
+                raise ValueError("anytime rescales decoupled decay only; gradient-coupled L2 follows a different "
+                                 "duration law (`weight_decay_gradient_coupled`), not rendered anytime")
             self.duration_rules = schedule(Elementwise(), execution_scale)
             self.base_betas = [tuple(group["betas"]) for group in self.param_groups]
             powers = tuple(average_power) if isinstance(average_power, (tuple, list)) else (average_power,)
@@ -266,6 +271,7 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
         betas = self.base_betas if self.anytime else [tuple(g["betas"]) for g in self.param_groups]
         config = {"ratios": list(self.ratios), "measure_every": self.measure_every, "anytime": self.anytime,
                   "groups": [{"betas": tuple(base), "transform": repr(g["transform"]),
+                              "memory_clocks": repr(g["memory_clocks"]),
                               "per": g["per"], "side": g["side"], "out_ndim": g["out_ndim"],
                               "eps": g["eps"], "sphere": g["sphere"], "step": g["step"],
                               "shapes": [tuple(p.shape) for p in g["params"]]}
@@ -565,13 +571,17 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
             for p in group["params"]:
                 if p.grad is None:
                     continue
+                grad = p.grad
                 if group["weight_decay"]:
-                    p.mul_(1 - group["lr"] * group["weight_decay"])
+                    if group["gradient_coupled_l2"]:
+                        grad = grad.add(p, alpha=group["weight_decay"])
+                    else:
+                        p.mul_(1 - group["lr"] * group["weight_decay"])
                 members, rows = self._members(group, p)
                 if group.get("group_ndim", 0) == 0 and "member_shape" not in group:
-                    self._step_matrix(group, p.view(rows, -1), p.grad, self.state[p])
+                    self._step_matrix(group, p.view(rows, -1), grad, self.state[p])
                     continue
-                views, grads = p.view(members, rows, -1), p.grad.reshape(members, rows, -1)
+                views, grads = p.view(members, rows, -1), grad.reshape(members, rows, -1)
                 states = self.state[p].setdefault("members", [{} for _ in range(members)])
                 for matrix, grad, state in zip(views, grads, states):
                     self._step_matrix(group, matrix, grad, state)
