@@ -72,8 +72,15 @@ BALANCED_EXPOSURE = Stated(
 
 TRAINING_STATE_UPDATE = Stated(
     "routing state updates in training mode",
-    "the selection state (a balancing bias) is updated in training mode only: a traced constant update flag cannot be "
-    "told from `module.training`, so a constant True in a train-mode trace is read as the module's training flag")
+    "the selection state (a balancing bias) is updated in training mode only; a constant True flag in a train-mode "
+    "trace is read as `module.training`")
+
+FROZEN_STATE = Stated(
+    "routing state frozen",
+    "the trace saw no state update (an eval-mode trace or a constant False flag), so the graph model never updates the "
+    "selection state; the module updates it when run in training mode")
+
+STATEFUL_SELECTIONS = ("aux_free", "quantile")
 
 
 class Route(Primitive):
@@ -91,7 +98,10 @@ class Route(Primitive):
     builders = ("route",)
 
     def stated(self, op, assumptions=None):
-        return (*self.assumes, *((TRAINING_STATE_UPDATE,) if op.attrs.get("update_state") == "training" else ()))
+        policy = op.attrs.get("update_state")
+        frozen = policy == "never" and op.attrs.get("selection") in STATEFUL_SELECTIONS
+        return (*self.assumes, *((TRAINING_STATE_UPDATE,) if policy == "training" else ()),
+                *((FROZEN_STATE,) if frozen else ()))
 
     @staticmethod
     def route(graph: Graph, scores: Tensor, values: Tensor, over: Dim, top: Dim | Mono, name: str,
@@ -105,10 +115,9 @@ class Route(Primitive):
         ``graph.dim("topk", granularity=1)``) or a `Mono` (how k grows; derivation only). ``normalize``: weights
         s_e / sum of the selected scores (else s_e). ``scale``: how the route scale c grows (fixed; None: derived by
         the engine, varying only along ``free_axes``); ``base_scale``: its base value (e.g. 1.5 or 2.5);
-        ``selector``: the token ids a hash selection reads. ``selection`` ("hash", "aux_free" or "quantile"), with the
-        selection state ``buffer`` (the table / bias), the aux-free ``state_step``, the ``update_state`` policy
-        ("never", "training" or "always") and constant hash ``token_ids`` (without a ``selector``), configures the
-        executed selection and its state; the limit calculator does not model them."""
+        ``selector``: the token ids a hash selection reads. ``selection`` ("hash", "aux_free" or "quantile") with its
+        state ``buffer``, the aux-free ``state_step``, the ``update_state`` policy ("never", "training" or "always")
+        and constant hash ``token_ids`` (without a ``selector``) configure the executed selection (not the limit)."""
         if scores.dims != (over,):
             raise ValueError(f"route {name}: scores must have dims ({over},), not {scores.dims}")
         if len(values.dims) < 2 or values.dims[0] != over:
@@ -279,8 +288,7 @@ class Route(Primitive):
         if len(set(normalize)) != 1:
             raise FrontendError(f"{node.name}: normalize differs between builds")
         scales = builder.literal(node, 4, "scale", 1.0)
-        token_node = node.kwargs.get("token_ids") if "token_ids" in node.kwargs else \
-            (node.args[7] if len(node.args) > 7 else None)
+        token_node = builder.argument(node, 7, "token_ids")
         token_arg = builder.val(token_node) if token_node is not None else None
         selector = token_arg.tensor if isinstance(token_arg, Value) and token_arg.tensor is not None else None
         if selector is None and hasattr(token_node, "name"):

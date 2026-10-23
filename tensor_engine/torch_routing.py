@@ -6,11 +6,8 @@ import torch
 
 def hash_selection(table, scores, k, token_ids):
     """The frozen table's experts for each token id."""
-    experts = int(table.max()) + 1
     if token_ids is None:
         raise ValueError("hash routing: token_ids are required")
-    if scores.shape[-1] != experts:
-        raise ValueError(f"hash routing: table has {experts} experts but scores have {scores.shape[-1]}")
     if k != table.shape[1]:
         raise ValueError(f"hash routing: requested k={k}, table selects {table.shape[1]}")
     if not isinstance(token_ids, torch.Tensor):
@@ -80,6 +77,8 @@ class HashRouting(torch.nn.Module):
         return int(self.table.max()) + 1
 
     def selection(self, scores, k, token_ids):
+        if scores.shape[-1] != self.experts:
+            raise ValueError(f"hash routing: table has {self.experts} experts but scores have {scores.shape[-1]}")
         return hash_selection(self.table, scores, k, token_ids)
 
     def observe(self, index, scores, k):

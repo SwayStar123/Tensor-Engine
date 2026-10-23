@@ -1471,18 +1471,22 @@ class _Builder:
         if self.depends_on_runtime_extent(value):
             raise FrontendError(f"{what}: resolving a runtime position extent to its traced value is not supported")
 
+    @staticmethod
+    def argument(node, index: int | None, key: str | None = None, default=None):
+        """Node ``node``'s argument at positional ``index`` or keyword ``key`` (``default`` if absent)."""
+        if key is not None and key in node.kwargs:
+            return node.kwargs[key]
+        if index is not None and len(node.args) > index:
+            return node.args[index]
+        return default
+
     def literal(self, n, index: int | None, key: str | None = None, default=None) -> tuple:
         """A python argument of node ``n`` (positional ``index`` or keyword ``key``) as each build traced it,
         base first. A scalar computed from a build's configuration (e.g. ``1 / width``, LoRA's ``alpha / r``, an
         sdpa ``scale=``) differs between builds; one computed from a traced shape is a node, read from each
         build's record."""
         def one(node, record):
-            if key is not None and key in node.kwargs:
-                arg = node.kwargs[key]
-            elif index is not None and len(node.args) > index:
-                arg = node.args[index]
-            else:
-                arg = default
+            arg = self.argument(node, index, key, default)
             self.reject_runtime_literal(arg, n.name)
             return record[arg.name] if isinstance(arg, fx.Node) else arg
         return tuple(one(node, record) for node, record in zip(self.groups[n.name], self.records))

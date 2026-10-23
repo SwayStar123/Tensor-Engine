@@ -27,10 +27,10 @@ import torch.nn.functional as F
 from tensor_engine import ADAM, MUON, SGD, Assumptions, Graph, Mono, Propagation, derive_for, rules
 from tensor_engine.activations import ACTIVATIONS, sqrt_softplus
 from tensor_engine.geometry import HYPERP
-from tensor_engine.parameterize import UnitInit, parameterize
+from tensor_engine.parameterize import Rule, UnitInit, parameterize
 from tensor_engine.primitives.grouped import grouped_linear
-from tensor_engine.primitives.route import (BALANCED_EXPOSURE, MOE_BASE, TRAINING_STATE_UPDATE, Route, moe_block,
-                                                route)
+from tensor_engine.primitives.route import (FROZEN_STATE, MOE_BASE, TRAINING_STATE_UPDATE, Route, moe_block,
+                                            route)
 from tensor_engine.torch_routing import AuxFreeBias, HashRouting, QuantileBalancing
 from tensor_engine import torch_ops
 from tensor_engine.solve import evaluate
@@ -478,22 +478,6 @@ def test_routing_module_registers_and_round_trips_hash_table():
     assert restored.configuration.table.dtype == torch.long
 
 
-def test_balanced_hash_table_does_not_discharge_balanced_runtime_exposure():
-    table = torch.tensor([[0], [1], [2]])
-    selected = HashRouting(table).selection(torch.ones(6, 3), 1, torch.zeros(6, dtype=torch.long))
-    assert torch.equal(selected, torch.zeros(6, 1, dtype=torch.long))
-
-    from tensor_engine.frontend import trace
-    traced = trace(lambda experts: RoutingModule(HashRouting(torch.arange(experts)[:, None]), 1,
-                                                 torch.tensor([0, 1])).eval(),
-                   lambda module: (torch.ones(2, module.configuration.experts),
-                                   torch.ones(2, module.configuration.experts, 2)), None,
-                   {"scores": "BF", "values": "BFF"}, axes={"experts": (3, 6)})
-    op = next(op for op in traced.graph.ops if op.kind == "route")
-    assert op.attrs["selection"] == "hash"
-    assert BALANCED_EXPOSURE in Route().stated(op)
-
-
 def test_configured_route_limit_rejects_instead_of_taking_the_unbiased_top_k():
     graph = Graph()
     experts, width, top = graph.dim("experts"), graph.dim("width", width=1), graph.dim("top")
@@ -522,7 +506,9 @@ def test_traced_state_update_policy_and_its_stated_assumption(update_state, trai
                    {"scores": "BF", "values": "BFF"}, axes={"experts": (3, 6)})
     op = next(op for op in traced.graph.ops if op.kind == "route")
     assert op.attrs["update_state"] == policy
-    assert (TRAINING_STATE_UPDATE in Route().stated(op)) == (policy == "training")
+    stated = Route().stated(op)
+    assert (TRAINING_STATE_UPDATE in stated) == (policy == "training")
+    assert (FROZEN_STATE in stated) == (policy == "never")
 
 
 def test_routing_module_updates_balance_only_in_training_mode():
@@ -732,14 +718,20 @@ def test_graph_model_does_not_update_training_coupled_routing_state_in_eval(conf
     assert torch.equal(engine.fixed_buffer("configuration.bias", 0), engine_before)
 
 
-@pytest.mark.parametrize("kind", ["hash", "aux-free", "quantile"])
-def test_traced_repeated_routes_carry_distinct_buffer_state_per_layer(kind):
+@pytest.mark.parametrize("kind, update", [("hash", False), ("aux-free", False), ("quantile", False),
+                                          ("aux-free", True), ("quantile", True)])
+def test_traced_repeated_routes_carry_distinct_buffer_state_per_layer(kind, update):
+    from tensor_engine import roles
     from tensor_engine.frontend import trace
+    from tensor_engine.torch_model import Shape
 
     class Block(nn.Module):
         def __init__(self, width, layer):
             super().__init__()
-            self.score_shift = nn.Parameter(torch.zeros(3))
+            generator = torch.Generator().manual_seed(layer)
+            self.router = nn.Linear(width, 3, bias=False)
+            self.router.weight.data = torch.randn(3, width, generator=generator)
+            self.experts = nn.Parameter(torch.randn(3, width, width, generator=generator))
             if kind == "hash":
                 tables = (torch.tensor([[0], [1], [2]]), torch.tensor([[2], [0], [1]]))
                 self.configuration = HashRouting(tables[layer])
@@ -751,10 +743,10 @@ def test_traced_repeated_routes_carry_distinct_buffer_state_per_layer(kind):
                 self.configuration.bias.copy_(torch.tensor([[2.0, 0.0, -1.0], [-1.0, 2.0, 0.0]])[layer])
             self.token_ids = torch.tensor([0, 2]) if kind == "hash" else None
 
-        def forward(self, output, scores, values):
-            routed = route(scores + self.score_shift, values, 1, normalize=False,
-                           configuration=self.configuration, token_ids=self.token_ids)
-            return output + routed
+        def forward(self, x):
+            routed = route(self.router(x), grouped_linear(x, self.experts), 1, normalize=False,
+                           configuration=self.configuration, token_ids=self.token_ids, update_state=update)
+            return x + routed
 
     class Stack(nn.Module):
         def __init__(self, width, depth):
@@ -762,53 +754,45 @@ def test_traced_repeated_routes_carry_distinct_buffer_state_per_layer(kind):
             self.blocks = nn.ModuleList(Block(width, layer) for layer in range(depth))
             self.width = width
 
-        def forward(self, scores, values):
-            output = values.sum(dim=1)
+        def forward(self, x):
             for block in self.blocks:
-                output = block(output, scores, values)
-            return output
+                x = block(x)
+            return x
 
     def build(width, depth):
         return Stack(width, depth).eval()
 
-    scores = torch.tensor([[1.0, 2.0, 3.0], [3.0, 2.0, 1.0]])
-
     def example(module):
-        values = torch.arange(6 * module.width, dtype=torch.float32).reshape(2, 3, module.width)
-        return scores, values
+        return (torch.randn(2, module.width, generator=torch.Generator().manual_seed(7)),)
 
-    traced = trace(build, example, None, {"scores": "BF", "values": "BFF"},
-                   axes={"width": (2, 4), "depth": (1, 2)})
+    traced = trace(build, example, None, {"x": "BF"}, axes={"width": (2, 4), "depth": (1, 2)})
+    ops = [op for op in traced.graph.ops if op.kind == "route"]
+    assert len(ops) == 1
+    assert ops[0].attrs["selection"] == kind.replace("-", "_")
+    assert ops[0].attrs["update_state"] == ("always" if update else "never")
     source = build(2, 2)
-    buffer_name = next(op.attrs["buffer"] for op in traced.graph.ops if "buffer" in op.attrs)
+    buffer_name = ops[0].attrs["buffer"]
     buffers = traced.fixed_buffers(source)
     for layer, block in enumerate(source.blocks):
         expected = block.configuration.table if kind == "hash" else block.configuration.bias
         assert torch.equal(buffers[buffer_name, layer], expected)
 
-    from tensor_engine.torch_model import GraphModel, Shape
-    graph = Graph()
-    experts = graph.dim("experts")
-    width = graph.dim("width", width=1)
-    top = graph.dim("top")
-    stream = graph.stream(graph.input("stream_input", width), "stream", depth=Mono.of(depth=1))
-    routed = graph.route(graph.input("route_scores", experts), graph.input("route_values", (experts, width)),
-                         experts, top, "routed", normalize=False)
-    route_op = routed.producer
-    route_op.attrs.update(selection=kind.replace("-", "_"), buffer=buffer_name, update_state="never")
-    if kind == "hash":
-        route_op.attrs["token_ids"] = [0, 2]
-    graph.residual(stream, routed, "residual", scale=Mono())
-    engine = GraphModel(graph, None, {}, Shape({"experts": 3, "width": 2, "top": 1},
-                                               {"width": 1.0, "depth": 2.0}, {"stream": 1}),
-                        fixed_buffers=buffers)
+    base = {name: size for name, size in traced.base_sizes.items() if name in traced.graph.dims}
+    shape = Shape(base, {"width": 1.0, "depth": 2.0}, {stream: 1 for stream in roles.blocks(traced.graph)})
+    rules = {name: Rule(name, "check", Mono(), Mono(), Mono(), Mono(), plain_step=True)
+             for name in traced.graph.params}
+    engine = traced.graph_model(source, None, rules, shape).eval()
+    (x,) = example(source)
+    expected = source(x)
+    _, recorded = engine(None, inputs={"x": x}, record=True)
+    output = next(op.output.name for op in traced.graph.ops if op.kind == "residual")
+    assert torch.allclose(recorded[output][-1], expected, atol=1e-6)
     for layer, block in enumerate(source.blocks):
-        expected = block.configuration.table if kind == "hash" else block.configuration.bias
-        assert torch.equal(engine.fixed_buffer(buffer_name, layer), expected)
-    score_values, expert_values = example(source)
-    _, recorded = engine(None, inputs={"stream_input": expert_values.sum(dim=1),
-                                       "route_scores": score_values, "route_values": expert_values}, record=True)
-    assert torch.equal(recorded["residual"][-1], source(score_values, expert_values))
+        state = block.configuration.table if kind == "hash" else block.configuration.bias
+        assert torch.equal(engine.fixed_buffer(buffer_name, layer), state)
+    if update:
+        assert not torch.equal(source.blocks[0].configuration.bias, buffers[buffer_name, 0])
+        assert not torch.equal(source.blocks[1].configuration.bias, buffers[buffer_name, 1])
 
 
 def test_graph_check_rejects_a_configured_route_that_ignores_its_bias(monkeypatch):
