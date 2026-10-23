@@ -159,8 +159,13 @@ def coherence(s: Uses, g: Uses, batch: int, mixing: Uses | None = None, inputs: 
     ``mixing``: the Gram matrix of the weight's Jacobian to the logits across uses, M = A^T A (the backward structure of an
     i.i.d. loss gradient: attention reads each value at many queries); None: ``g`` (an i.i.d. loss gradient).
     ``inputs``: the number n of the weight's dense input coordinates (None: a lookup, or the limit n -> infinity).
-    ``kernel`` is the loss-weighted Jacobian kernel on this position axis. The coherent energy over the aligned one is
-    K tr(S kernel S M) / tr(S kernel)^2; None denotes an independent loss and hence the Jacobian kernel ``M``."""
+    ``kernel`` (Gamma): the covariance of the weight's backward signals delta_u = Sum_v J_vu^T l_v at the data's loss law
+    (None: an i.i.d. loss, Gamma = M). Derivation: a step dW = -eta G, G = Sum_u delta_u x_u^T, changes the logits by
+    dz_v = Sum_u J_vu dW x_u; its aligned part <l, dz> = -eta |G|^2 has mean ~ tr(S Gamma), its energy |dz|^2 =
+    eta^2 Sum_uu' M_uu' x_u^T G^T G x_u' has mean ~ tr(M S Gamma S) (Gaussian factorisation of the inputs and signals, a
+    Jacobian isotropic over features, J_vu^T J_vu' = M_uu' I); so the coherent energy over the aligned one is
+    K tr(M S Gamma S) / tr(S Gamma)^2. It replaces tr(S M Lambda M S) / tr(S M Lambda)^2, which read Gamma off the loss
+    correlation Lambda on the loss's own position axis."""
     if inputs is not None:
         s = finite_width(s, inputs)
     t = s.seq

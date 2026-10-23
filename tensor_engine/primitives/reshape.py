@@ -3,11 +3,13 @@ from __future__ import annotations
 
 import math
 
+import numpy as np
+
 from .. import rules
 from ..capture import Law
 from ..claims import RESHAPE_FORWARD
 from ..graph import Dim, Graph, Tensor, total_size
-from .base import POSITION, Primitive, passes
+from .base import POSITION, Primitive, UnsupportedFirstStepError, passes
 
 
 class Reshape(Primitive):
@@ -159,34 +161,39 @@ class Reshape(Primitive):
         return xs[0]
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
+    def _unsupported(self, op, reason: str) -> UnsupportedFirstStepError:
+        return UnsupportedFirstStepError(self.kind, op, f"{op.output.name}: {reason}")
+
     def first_step(self, op, xs, y, sc):
         if "position_index" in op.attrs:
-            import numpy as np
             from ..step_constants import StepRule, restrict_gradient
             from ..use_kernels import Uses
             source = xs[0]
             axis, index = op.attrs["position_index"]
+            if axis != 1:
+                raise self._unsupported(op, f"selection on axis {axis}, not the position axis")
+            if isinstance(index, bool) or (isinstance(index, (list, tuple)) and any(isinstance(i, bool) for i in index)):
+                raise self._unsupported(op, "boolean position masks have no first-step law")
             if source.positions is None:
-                raise NotImplementedError(
-                    f"{op.output.name}: position selection requires first-step gradient statistics with a concrete extent")
-            if axis not in (0, 1):
-                raise NotImplementedError(f"{op.output.name}: selection on non-position axis {axis}")
-            selected = np.arange(source.positions)[index]
-            selected = np.atleast_1d(selected)
+                raise self._unsupported(op, "position selection needs first-step statistics with a concrete extent")
+            selected = np.atleast_1d(np.arange(source.positions)[index])
             selection = np.zeros((len(selected), source.positions))
             selection[np.arange(len(selected)), selected] = 1.0
             uses = sc.uses_of(source)
-            out_uses = Uses(uses.within[np.ix_(selected, selected)], uses.across_matrix[np.ix_(selected, selected)])
+            within = uses.within[np.ix_(selected, selected)]
+            scale = float(np.diag(within).mean())       # the selected positions' mean variance: renormalised to unit
+            if scale <= 0:
+                raise ValueError(f"{op.output.name}: selected positions carry no variance")
+            out_uses = Uses(within / scale, uses.across_matrix[np.ix_(selected, selected)] / scale)
 
             def backward(g):
                 # a scatter of the selected positions' signals onto the source axis (repeated indices accumulate)
                 return (restrict_gradient(sc, g, lambda m: selection.T @ m @ selection, source.positions,
                                           op.output.name),)
-            return StepRule(backward, abs_mean=source.abs, kurt=source.kurt, uses=out_uses,
-                            positions=len(selected))
+            return StepRule(backward, abs_mean=source.abs * math.sqrt(scale), kurt=source.kurt, uses=out_uses,
+                            positions=len(selected), rms=source.rms * math.sqrt(scale))
         if op.attrs.get("slice") or "physical_index" in op.attrs:
-            raise NotImplementedError(
-                f"{op.output.name}: non-bijective selection requires first-step gradient statistics")
+            raise self._unsupported(op, "non-bijective selection requires first-step gradient statistics")
         from ..step_constants import StepRule
         return StepRule(lambda g: (g,), abs_mean=xs[0].abs, kurt=xs[0].kurt, inherit=True)     # a regrouping keeps every entry
 

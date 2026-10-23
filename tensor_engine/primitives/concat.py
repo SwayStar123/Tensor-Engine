@@ -1,13 +1,15 @@
 """Concatenate feature axes, or concatenate a recorded physical batch, position, or spatial axis."""
 from __future__ import annotations
 
+import numpy as np
+
 from .. import provenance, rules
 from ..assumptions import GradientScale
 from ..capture import join_scaled, leading_indices
 from ..claims import CONCAT_FORWARD, RESHAPE_FORWARD
 from ..exponents import Mono, mono_max
 from ..graph import Dim, Graph, Tensor
-from .base import SHIFTS, Primitive, passes, visible_keys
+from .base import SHIFTS, Primitive, UnsupportedFirstStepError, passes, visible_keys
 
 
 class Concat(Primitive):
@@ -15,7 +17,7 @@ class Concat(Primitive):
     affine = True
     first_step_excluded = (
         "feature axis: needs size-weighted forward marginal statistics and sliced backward statistics; "
-        "position axis: needs the joint cross-part-use law and the changed position count"
+        "position axis with several parts carrying signal: needs the joint cross-part-use law and the changed position count"
     )
 
     claims = ("CONCAT_FORWARD", "RESHAPE_FORWARD")
@@ -141,19 +143,18 @@ class Concat(Primitive):
         return power ** 0.5, rho
 
     def first_step(self, op, xs, y, sc):
-        if op is None or op.attrs.get("along") != "positions":
+        if op.attrs.get("along") != "positions":
             return super().first_step(op, xs, y, sc)
-        import numpy as np
         from ..step_constants import StepRule, restrict_gradient
         from ..use_kernels import Uses
         extents = [x.positions for x in xs]
         if any(n is None for n in extents):
-            raise ValueError(f"{op.output.name}: position concat needs every input extent")
+            raise UnsupportedFirstStepError(self.kind, op, "position concat needs every input's position extent")
         total = sum(extents)
         energy = [n * x.rms ** 2 for n, x in zip(extents, xs)]
         if sum(e > 1e-12 for e in energy) > 1:
-            raise NotImplementedError(
-                f"concat {op.output.name}: position axis needs the joint cross-part-use law and the changed position count")
+            raise UnsupportedFirstStepError(
+                self.kind, op, "position axis needs the joint cross-part-use law and the changed position count")
         within = np.zeros((total, total))
         across = np.zeros_like(within)
         offset = 0

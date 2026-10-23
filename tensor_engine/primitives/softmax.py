@@ -10,7 +10,8 @@ from ..assumptions import SPREAD_ATTENTION
 from ..claims import SOFTMAX_DERIVATIVE, SOFTMAX_UNIFORM_INIT
 from ..exponents import Mono, mono_max
 from ..graph import Graph, Tensor
-from .base import KEYS, Primitive, RegimeRead, count_attrs, finite_keys, passes, require_square_first_step, visible_keys
+from .base import (KEYS, Primitive, RegimeRead, UnsupportedFirstStepError, count_attrs, finite_keys, passes,
+                   require_square_first_step, visible_keys)
 
 MASKS = ("causal", "none")      # which keys a query sees (`Graph.softmax`)
 
@@ -111,6 +112,9 @@ class Softmax(Primitive):
         score_rms, mask = sc.ctx.notes[op.output]
         keys = finite_keys(op, sc.ctx, sc.seq_len)
         require_square_first_step(op, keys, sc.seq_len)
+        if not isinstance(mask, str):           # a key restriction upstream (`Primitive.visible_keys`), not a declared mask
+            raise UnsupportedFirstStepError(op.kind, op, "restricted visibility needs the joint per-key attention-mass "
+                                                         "moments of its source-axis covariance")
         back = softmax_backward_energy(sc.seq_len, score_rms, SOFTMAX_BACKWARD_SECOND_MOMENT.formula, mask)
         source = softmax_source_uses(sc.seq_len, score_rms, SOFTMAX_BACKWARD_SECOND_MOMENT.formula, mask)
 
@@ -182,17 +186,8 @@ def mean_sum_p2(keys: int, score_rms: float, samples: int = 20000) -> float:
     return float((softmax_draws(keys, score_rms, samples) ** 2).sum(axis=1).mean())
 
 
-def _row_mean(per_row, seq_len: int, mask) -> float:
-    if not isinstance(mask, str):
-        visible = mask.mask(seq_len).sum(axis=1)
-        if np.any(visible == 0):
-            raise ValueError("attention visibility has a query row with no visible keys")
-        return float(np.mean([per_row(int(k)) for k in visible]))
-    if mask == "none":
-        return per_row(seq_len)
-    if mask != "causal":
-        raise ValueError(f"unknown softmax mask {mask!r}")
-    return float(np.mean([per_row(k + 1) for k in range(seq_len)]))
+def _row_mean(per_row, seq_len: int, mask: str) -> float:
+    return float(np.mean([per_row(int(n)) for n in _visible(seq_len, mask).sum(axis=1)]))
 
 
 def softmax_forward_energy(seq_len: int, score_rms: float, mask="causal") -> float:
@@ -242,9 +237,7 @@ def softmax_source_uses(seq_len: int, score_rms: float, row_energy, mask="causal
     return Uses(cov / scale, 0.0) if scale > 0 else None
 
 
-def _visible(seq_len: int, mask) -> np.ndarray:
-    if not isinstance(mask, str):
-        return mask.mask(seq_len)
+def _visible(seq_len: int, mask: str) -> np.ndarray:
     if mask == "none":
         return np.ones((seq_len, seq_len), dtype=bool)
     if mask != "causal":

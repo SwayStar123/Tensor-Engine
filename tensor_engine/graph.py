@@ -41,7 +41,8 @@ def total_size(dims: tuple[Dim, ...]) -> Mono:
 
 
 def input_position_extent(position_extents: dict[tuple[str, int], int], name: str, default: int) -> int:
-    """Resolve an input's unique recorded position extent."""
+    """An input's unique recorded position extent (traced inputs record one per position axis). An input with none recorded,
+    as every input of a hand-built graph, has the loss/query extent ``default``."""
     extents = [extent for (input_name, _), extent in position_extents.items() if input_name == name]
     if len(set(extents)) > 1:
         raise ValueError(f"{name}: several position axes have different extents {extents}")

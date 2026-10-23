@@ -80,7 +80,9 @@ def chi_mean(k: float) -> float:
 class Stat:
     """A tensor's statistics at init, over its entries and positions: RMS, cross-position correlation (as
     `Primitive.predict`: within one sequence; ``rho_across``: between two sequences, the shared-mean part only),
-    mean absolute value and kurtosis (fourth moment over squared second moment)."""
+    mean absolute value and kurtosis (fourth moment over squared second moment). Array-valued fields take no part in
+    equality or repr (numpy equality is elementwise). A score gradient's row structure (``rows_sum_zero``,
+    ``source_uses``) is dropped by every rule that changes its entries (`mixed_gaussian`, `product_stat`, act, dropout)."""
     rms: float
     rho: float = 0.0
     abs_mean: float | None = None
@@ -136,7 +138,7 @@ def mixed_gaussian(g: Stat, ms: float, fan_in: float | None = None) -> Stat:
     """The gradient after a random linear map (a sum over many independent terms): Gaussian of mean square ``ms``, the
     correlations of the uses kept (the same matrix acts on every use), and now a random Jacobian. ``fan_in``: the map's
     input size, which it adds to the Jacobian's anisotropy (`inv_width`, the recursion of claim `readout_coherence`)."""
-    out = replace(g, rms=math.sqrt(max(ms, 0.0)), abs_mean=None, kurt=3.0, mixed=True)
+    out = replace(g, rms=math.sqrt(max(ms, 0.0)), abs_mean=None, kurt=3.0, mixed=True, rows_sum_zero=False, source_uses=None)
     return out if fan_in is None else replace(out, inv_width=wishart_inv_width(g.inv_width, fan_in))
 
 
@@ -181,12 +183,16 @@ def product_stat(sc: "StepContext", g: Stat, x: Stat, count: float = 1.0) -> Sta
     """The statistics of g times an independent factor x per entry (the gradient of the other factor of a product), summed
     over ``count`` entries: the correlation of the uses is the Hadamard product of g's and x's, a shared gradient stays shared
     in proportion to x's pair correlation, E|g x| = E|g| E|x|, the kurtosis the product of the kurtoses; a sum of several
-    such terms is Gaussian (a random Jacobian)."""
+    such terms is Gaussian (a random Jacobian). The loss kernel and Jacobian Gram take the same Hadamard factor."""
     ug, ux = sc.uses_of(g), sc.uses_of(x)
-    within, across = ug.within * ux.within, ug.across_matrix * ux.across_matrix
+
+    def times_x(u: Uses | None) -> Uses | None:
+        return None if u is None else Uses(u.within * ux.within, u.across_matrix * ux.across_matrix)
+    uses = times_x(ug)
     out = replace(g, rms=g.rms * x.rms * math.sqrt(count), abs_mean=g.abs * x.abs, kurt=g.kurt * x.kurt,
-                  rho=mean_offdiagonal(within), rho_across=float(across.mean()), uses=Uses(within, across),
-                  share=g.share * sc.pair_correlation(x), rows_sum_zero=False)
+                  rho=uses.mean, rho_across=uses.across_mean, uses=uses, gram=times_x(g.gram),
+                  loss_kernel=times_x(g.loss_kernel), share=g.share * sc.pair_correlation(x), rows_sum_zero=False,
+                  source_uses=None)
     return out if count == 1 else replace(out, abs_mean=None, kurt=3.0, mixed=True)
 
 
@@ -486,7 +492,6 @@ class StepContext:
     batch: int
     seq_len: int
     token_probs: Sequence[float] | None = None          # unigram probabilities of a one-hot token input (None: uniform)
-    loss: Uses | None = None                            # the loss gradient's correlation across uses (`_loss_stat`)
     loss_energy: float = 0.0                            # E |p - onehot|^2 of one use (`_loss_stat`'s energy)
 
     def uses(self, op, x: Stat | None = None) -> float:
@@ -520,14 +525,9 @@ class StepContext:
         ux, ug = self.uses_of(x), self.uses_of(g)
         if ux.seq != ug.seq:
             raise ValueError(f"parameter input has {ux.seq} positions but its gradient has {ug.seq}")
-        kernel = g.loss_kernel
-        if kernel is None:
-            kernel = self.loss
-            if kernel is not None and kernel.seq != ux.seq:
-                raise NotImplementedError(
-                    f"first-step coherence on a {ux.seq}-position axis has no loss kernel transported from the loss's "
-                    f"{kernel.seq} positions")
-        return coherence(ux, ug, self.batch, g.gram, inputs, kernel)
+        if g.loss_kernel is None:       # the loss seeds one; every backward rule carries or transports it
+            raise NotImplementedError("first-step coherence of a gradient that carries no loss kernel to its position axis")
+        return coherence(ux, ug, self.batch, g.gram, inputs, g.loss_kernel)
 
     def constant_uses(self, positions: int | None = None) -> Uses:
         """The uses of the constant 1 (a bias's input): fully correlated."""
@@ -1020,7 +1020,6 @@ def step_constants(model, optimizer, *, batch: int = 1, seq_len: int = 1, data: 
     # claim `cross_entropy_uniform_gradient`: mean |p - onehot(y)| per class is 2 (V - 1) / V^2 whatever p (uniform y)
     logits = stats[state[t]]
     seed = _loss_stat(classes, loss_ms, batch, seq_len, data.targets, classes * raw, logits, sc.uses_of(logits))
-    sc.loss = seed.uses
     sc.loss_energy = classes * raw
 
     def sweep(seed_stat: Stat) -> list[Stat]:
@@ -1148,8 +1147,11 @@ def _total(parts: list[Stat]) -> Stat:
     if all(p.uses is not None for p in active_parts):
         uses = Uses(sum(wi * p.uses.within for wi, p in zip(w, active_parts)),
                     sum(wi * p.uses.across_matrix for wi, p in zip(w, active_parts)))
+    carried = [p.loss_kernel is not None for p in active_parts]
+    if any(carried) and not all(carried):
+        raise ValueError("merged gradient paths: some carry a loss kernel and some do not")
     loss_kernel = None
-    if all(p.loss_kernel is not None for p in active_parts):
+    if all(carried):
         loss_kernel = Uses(sum(wi * p.loss_kernel.within for wi, p in zip(w, active_parts)),
                            sum(wi * p.loss_kernel.across_matrix for wi, p in zip(w, active_parts)))
     return Stat(math.sqrt(total), sum(wi * p.rho for wi, p in zip(w, active_parts)), None, 3.0,
