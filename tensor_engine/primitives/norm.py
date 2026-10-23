@@ -10,7 +10,7 @@ from ..capture import Law
 from ..claims import GAIN_PARAM_GRADIENT, L2_NORM_BACKWARD, L2_NORM_OUTPUT, RMS_NORM_BACKWARD, RMS_NORM_OUTPUT
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Dim, Graph, Tensor, total_size
-from ..lipschitz import OpBound, const, no_rule
+from ..lipschitz import OpBound, const, feature_axes, no_rule, trailing
 from .base import SCALE, Primitive, RegimeRead, mapped_parameter, passes
 
 STATS = ("features", "batch_positions")     # what a statistic is computed over (`Graph.norm`)
@@ -155,9 +155,14 @@ class Norm(Primitive):
         return xs[0]                        # x / rms(x) is odd; gains are deterministic
 
     # ----- execution -----------------------------------------------------------------------------------------------
+    def lipschitz_layouts(self, op):
+        return True                    # checks its layout: it keeps its input's
+
     def lipschitz(self, op, xs, weight, ctx):
         if op.attrs.get("stats") == "batch_positions":
             return no_rule(op, "no bound derived: batch statistics couple the slots, whose count is not in the shape")
+        if feature_axes(op.inputs[0]) != trailing(op.inputs[0]):
+            return no_rule(op, "no bound derived: it normalises the trailing axes, which do not hold its features")
         eps = _eps(op, ctx)
         if eps <= 0:
             return no_rule(op, "eps = 0: x / |x| is not Lipschitz at 0")
