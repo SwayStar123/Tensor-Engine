@@ -1,0 +1,823 @@
+"""Generate the pre-registered release run matrix."""
+
+from __future__ import annotations
+
+import argparse
+from functools import cache
+import json
+import math
+import os
+from pathlib import Path
+from types import SimpleNamespace
+
+import torch
+
+from experiments.models.deepseek import DeepSeekV41, Dims
+from experiments.models.llama import Llama
+from . import arms
+
+# Single source of truth for protocol dimensions, grids, and compute accounting.
+PROTOCOL = {
+    "variants": {
+        "small": {
+            "D_W": 1_050_000_000,
+            "d_L": {"llama": 512, "deepseek": 512},
+            "targets": {"llama": (1024, 16), "deepseek": (1024, 4)},
+            "target_batch": 256,
+        },
+        "medium": {
+            "D_W": 2_100_000_000,
+            "d_L": {"llama": 1024, "deepseek": 512},
+            "targets": {"llama": (2048, 24), "deepseek": (1536, 6)},
+            "target_batch": 512,
+        },
+        "large": {
+            "D_W": 4_200_000_000,
+            "d_L": {"llama": 1024, "deepseek": 1024},
+            "targets": {"llama": (2560, 32), "deepseek": (2048, 8)},
+            "target_batch": 512,
+        },
+    },
+    "widths": [256, 512, 1024, 2048],
+    "depths": {"llama": [4, 8, 16, 32], "deepseek": [1, 2, 4, 8]},
+    "proxy": {"llama": (512, 8), "deepseek": (512, 2)},
+    "centres": {
+        "llama": {"sp": -10, "mup": -10, "engine": -8},
+        "deepseek": {"sp": -10, "mup": -10, "engine": -8},
+    },
+    "grid_points": {"W": 7, "L": 7, "D": 7, "P": 9},
+    "seeds": [1, 2, 3],
+    "peak_flops": 989e12,
+    # Stage 1b.3: a 2-node job of `minutes` limit with SIGUSR1 `lead_minutes` before the end; the run is sized to `slices`
+    # of the remaining time at the assumed MFU, so it must requeue at least once and must finish within three slices.
+    "requeue": {"nodes": 2, "minutes": 20, "lead_minutes": 5, "slices": 2, "batch_seqs": 256},
+    "budget_runs": {
+        "W": 4 * 3 * 7,
+        "L": 4 * 3 * 7,
+        "D": 3 * 2 * 7,
+        "P": 2 * 2 * 9 * 3,
+        "T": 3 + 7 + 1 + 1 + 1,
+    },
+}
+
+DEEPSEEK_DIMS = {
+    "head_dim": 64,
+    "rotary_dim": 16,
+    "index_dim": 32,
+    "index_heads": 4,
+    "window": 128,
+    "topk_encoder": 64,
+    "topk_decoder": 128,
+    "groups": 2,
+}
+
+CALIBRATED_STAGES = ("W", "L", "D", "P", "T", "X", "XT")    # the validation phases keep their own micro-batch
+
+SHAPE_FIELDS = (
+    "arch", "width", "depth", "experts", "batch_seqs", "nodes", "act_ckpt"
+)
+
+
+def shape_key(config):
+    return json.dumps([config[field] for field in SHAPE_FIELDS], separators=(",", ":"))
+
+
+def _calibration():
+    root = Path(
+        os.environ.get("RELEASE_ROOT", Path(__file__).parents[2] / "results/release")
+    )
+    path = root / "calibration" / "micro.json"
+    return path, json.loads(path.read_text()) if path.exists() else None
+
+
+def half_grid(center: float, points: int) -> list[float]:
+    return [center + 0.5 * (i - points // 2) for i in range(points)]
+
+
+def _shape(stage, arch, variant):
+    v = PROTOCOL["variants"][variant]
+    if stage == "W":
+        return [(w, 8 if arch == "llama" else 2) for w in PROTOCOL["widths"]]
+    if stage == "L":
+        return [(v["d_L"][arch], d) for d in PROTOCOL["depths"][arch]]
+    if stage in ("P", "D"):
+        return [PROTOCOL["proxy"][arch]]
+    return [v["targets"][arch]]
+
+
+@cache
+def _estimate_params(arch, width, depth, vocab=50304, experts=8):
+    with torch.device("meta"):
+        if arch == "llama":
+            model = Llama(width, depth, vocab, 1024)
+        elif arch == "deepseek":
+            model = DeepSeekV41(
+                width, depth, experts, vocab=vocab, dims=Dims(**DEEPSEEK_DIMS)
+            )
+        else:
+            raise ValueError(f"unknown architecture {arch!r}")
+    return sum(parameter.numel() for parameter in model.parameters())
+
+
+def _assumed_mfu(arch, width):
+    mfu = (0.25 if width <= 512 else 0.35 if width == 1024 else 0.40)
+    return mfu / 2 if arch == "deepseek" else mfu
+
+
+@cache
+def _flops_per_token(arch, width, depth, seq, vocab, experts):
+    # Match arms.flops_per_token without allocating storage.
+    with torch.device("meta"):
+        if arch == "llama":
+            model = Llama(width, depth, vocab, seq)
+        else:
+            model = DeepSeekV41(
+                width, depth, experts, vocab=vocab, dims=Dims(**DEEPSEEK_DIMS)
+            )
+    cfg = SimpleNamespace(
+        arch=arch, depth=depth, seq=seq, width=width,
+        vocab=vocab, experts=experts,
+    )
+    return arms.flops_per_token(cfg, model)
+
+
+@cache
+def _resources(arch, width, depth, params, tokens, batch_seqs, seq, vocab, experts, nodes=None):
+    if nodes is None:
+        work = _flops_per_token(arch, width, depth, seq, vocab, experts) * tokens
+        capacity_10h = 10 * 3600 * 4 * PROTOCOL["peak_flops"] * _assumed_mfu(arch, width)
+        nodes = min(8, max(1, math.ceil(work / capacity_10h)))
+    parallel = "fsdp" if params > 1.5e9 else "ddp"
+    state = 16 * params / (4 * nodes if parallel == "fsdp" else 1)
+    if arch == "llama":
+        activation = seq * width * depth * 34 * 2
+        act_ckpt = False
+    else:
+        heads = width // DEEPSEEK_DIMS["head_dim"]
+        block_inputs = 4 * depth * seq * width * 4 * 2
+        scores = heads * seq * (seq + seq / 2) * 12
+        activation = block_inputs + scores
+        act_ckpt = True
+    per_sequence = activation + seq * vocab * 6
+    capacity = batch_seqs // (4 * nodes)
+    micro = 1
+    while (
+        micro * 2 <= capacity
+        and capacity % (micro * 2) == 0
+        and state + micro * 2 * per_sequence <= 80 * 2**30
+    ):
+        micro *= 2
+    if state + micro * per_sequence > 80 * 2**30:
+        raise ValueError(
+            f"{arch} d{width} L{depth}: one sequence exceeds the 80 GiB memory budget"
+        )
+    return nodes, parallel, micro, act_ckpt
+
+
+def _requeue_tokens(seq):
+    spec = PROTOCOL["requeue"]
+    gpus = 4 * spec["nodes"]
+    seconds = spec["slices"] * (spec["minutes"] - spec["lead_minutes"]) * 60
+    rate = _assumed_mfu("llama", 1024) * PROTOCOL["peak_flops"] * gpus / _flops_per_token("llama", 1024, 8, seq, 50304, 0)
+    step_tokens = spec["batch_seqs"] * seq
+    return int(rate * seconds) // step_tokens * step_tokens
+
+
+def base_config(variant, stage, arch, arm, width, depth, lr, seed, *, nodes=None, tokens=None):
+    params = _estimate_params(arch, width, depth)
+    if tokens is None:
+        tokens = PROTOCOL["variants"][variant]["D_W"] if stage in ("W", "L") else 20 * params
+    # PROTOCOL: W / L at B 256, the proxy (P, D's durations and X) at B 128, T and XT at the variant's target batch
+    target_batch = PROTOCOL["variants"][variant]["target_batch"]
+    batch = {
+        "P": 128, "D": 128, "X": 128, "T": target_batch, "XT": target_batch,
+        "requeue": PROTOCOL["requeue"]["batch_seqs"],
+    }.get(stage, 256)
+    nodes, parallel, micro, act_ckpt = _resources(
+        arch, width, depth, params, tokens, batch, 1024, 50304,
+        8 if arch == "deepseek" else 0, nodes,
+    )
+    reference = {"batch_seqs": batch, "tokens": tokens}
+    proxy_w, proxy_d = PROTOCOL["proxy"][arch]
+    if stage == "T":
+        pp = _estimate_params(arch, proxy_w, proxy_d)
+        reference = {"batch_seqs": 128, "tokens": 20 * pp}
+    dims = dict(DEEPSEEK_DIMS) if arch == "deepseek" else {}
+    steps = max(1, tokens // (batch * 1024))
+    return {
+        "name": "",
+        "stage": stage,
+        "arch": arch,
+        "arm": arm,
+        "width": width,
+        "depth": depth,
+        "experts": 8 if arch == "deepseek" else 0,
+        "dims": dims,
+        "vocab": 50304,
+        "seq": 1024,
+        "head_dim": 64,
+        "qk_norm": arch == "llama",
+        "log2_lr": lr,
+        "seed": seed,
+        "batch_seqs": batch,
+        "tokens": tokens,
+        "micro_seqs": micro,
+        "warmup_frac": 0.02,
+        "final_lr_frac": 0.1,
+        "betas": [0.9, 0.95],
+        "eps": 1e-8,
+        "weight_decay": 0.1,
+        "clip": None if arm == "engine" else 1.0,
+        "sp_init_std": 0.02 if arch == "llama" else 0.006,
+        "mup_base_width": min(PROTOCOL["widths"]) if stage == "W" else proxy_w,
+        "trace_axes": {
+            "width": [256, 512],
+            "depth": [1, 2],
+            **({"experts": [4, 8]} if arch == "deepseek" else {}),
+        },
+        "reference": reference,
+        "eval_every": steps // 10,
+        "eval_tokens": 2**21,
+        "final_eval_tokens": 10 * 2**20,
+        "data_dir": "data",
+        "compile": True,
+        "act_ckpt": act_ckpt,
+        "parallel": parallel,
+        "ckpt_minutes": 30,
+        "deterministic": False,
+        "engine_hold_betas": False,
+        "gauge": "mup",
+        "role_lr": {},
+        "transfer_source": "",
+        "duration_factor": 1.0,
+        "nodes": nodes,
+    }
+
+
+def run_name(c):
+    suffix = "-beta" if c["engine_hold_betas"] else ""
+    if c.get("gauge", "mup") != "mup":
+        suffix += f"-{c['gauge']}"
+    if c.get("duration_factor", 1) != 1:
+        suffix += f"-Dx{c['duration_factor']:g}"
+    if c.get("scan_role"):
+        value = c["role_lr"][c["scan_role"]]
+        suffix += f"-{c['scan_role']}x{value:g}"
+    if c.get("transfer_source"):
+        suffix += f"-{c['transfer_source']}"
+    if c.get("bench"):
+        suffix += (
+            f"-e{c['experts']}-B{c['batch_seqs']}-n{c['nodes']}"
+            f"-ckpt{int(c['act_ckpt'])}-micro{c['micro_seqs']}"
+        )
+        if c.get("dense_moe_benchmark"):
+            suffix += "-dense"
+    return f"{c['stage']}-{c['arch']}-{c['arm']}-d{c['width']}-L{c['depth']}-lr{c['log2_lr']:.1f}-s{c['seed']}{suffix}"
+
+
+def _results(root):
+    ans = []
+    for path in Path(root).glob("*/final.json"):
+        try:
+            row = json.loads(path.read_text())
+            saved = json.loads((path.parent / "config.json").read_text())
+        except (OSError, json.JSONDecodeError):
+            continue
+        if row.get("config") != saved:
+            raise ValueError(f"final config does not match saved config: {path}")
+        mismatched = [key for key, value in saved.items() if row.get(key) != value]
+        if mismatched:
+            raise ValueError(
+                f"final identity differs from saved config for {path}: {mismatched}"
+            )
+        ans.append(row)
+    return ans
+
+
+def best_lr(rows):
+    if not rows:
+        return None
+
+    def loss(row):
+        value = row.get("val_loss")
+        return value if value is not None and math.isfinite(value) else math.inf
+
+    return min(rows, key=lambda row: (loss(row), row["log2_lr"]))["log2_lr"]
+
+
+def target_sp_center(rows, arch):
+    from .analyze import parabola_optimum
+    grouped = {}
+    for r in rows:
+        if (
+            r.get("stage") == "W"
+            and r.get("arch") == arch
+            and r.get("arm") == "sp"
+        ):
+            grouped.setdefault((r["arch"], r["width"]), []).append(r)
+    points = []
+    for (_, _), values in grouped.items():
+        by_lr = {}
+        for row in values:
+            by_lr.setdefault(row["log2_lr"], []).append(row.get("val_loss", math.inf))
+        xs = sorted(by_lr)
+        ys = [sum(by_lr[x]) / len(by_lr[x]) for x in xs]
+        best = min(range(len(ys)), key=ys.__getitem__)
+        if best in (0, len(xs) - 1) or not all(math.isfinite(ys[i]) for i in (best - 1, best, best + 1)):
+            raise ValueError(f"{arch} W curve lacks a finite interior optimum")
+        lr = parabola_optimum(xs, ys)
+        points.append((math.log2(values[0]["nonembedding_params"]), lr))
+    if len(points) < 2:
+        raise ValueError("target requires at least two W optima")
+    import numpy as np
+
+    slope, intercept = np.polyfit(*zip(*points), 1)
+    target_params = max(x for x, _ in points)
+    return round(2 * (slope * target_params + intercept)) / 2
+
+
+def fitted_role_lrs(rows, arch, gauge):
+    role_lrs = {}
+    for role in ("in", "hidden", "write", "out", "vector"):
+        candidates = [
+            row
+            for row in rows
+            if row.get("stage") == "X"
+            and row.get("arch") == arch
+            and row.get("gauge", "mup") == gauge
+            and row.get("scan_role") == role
+            and all(
+                row.get("role_lr", {}).get(done) == role_lrs[done] for done in role_lrs
+            )
+        ]
+        if not candidates:
+            break
+        by_multiplier = {}
+        for row in candidates:
+            multiplier = row["role_lr"][role]
+            by_multiplier.setdefault(multiplier, []).append(
+                math.inf if row.get("val_loss") is None else row["val_loss"]
+            )
+        xs = sorted(math.log2(value) for value in by_multiplier)
+        ys = [sum(by_multiplier[2**x]) / len(by_multiplier[2**x]) for x in xs]
+        best = xs[min(range(len(ys)), key=ys.__getitem__)]
+        role_lrs[role] = 2 ** (round(2 * best) / 2)
+    return role_lrs
+
+
+def proxy_lr(rows, arch, arm="engine", gauge="mup"):
+    candidates = [
+        row
+        for row in rows
+        if row.get("stage") in ("P", "X")
+        and row.get("arch") == arch
+        and row.get("arm") == arm
+        and row.get("gauge", "mup") == gauge
+        and row.get("seed") == 1
+    ]
+    optimum = best_lr(candidates)
+    if optimum is None:
+        raise ValueError(f"missing {arch} {arm} {gauge} proxy results")
+    return optimum
+
+
+def generate(variant, stage, phase, results):
+    arms = ["sp", "mup", "engine"] if stage != "D" else ["sp", "engine"]
+    rows = _results(results)
+    configs = []
+    if phase == "tiny":
+        for arch in ("llama", "deepseek"):
+            depth = 4 if arch == "llama" else 2
+            for arm in ("sp", "mup", "engine"):
+                for width in (128, 256, 512):
+                    for lr in half_grid(PROTOCOL["centres"][arch][arm], 7):
+                        config = base_config(
+                            variant, "smoke", arch, arm, width, depth, lr, 1
+                        )
+                        config.update(
+                            batch_seqs=64,
+                            tokens=2000 * 64 * 1024,
+                            compile=False,
+                            nodes=1,
+                            reference={"batch_seqs": 64, "tokens": 2000 * 64 * 1024},
+                            head_dim=32,
+                            micro_seqs=4,
+                            trace_axes={
+                                "width": [128, 256],
+                                "depth": [1, 2],
+                                **({"experts": [4, 8]} if arch == "deepseek" else {}),
+                            },
+                        )
+                        if arch == "deepseek":
+                            config["dims"].update(
+                                head_dim=32,
+                                rotary_dim=8,
+                                index_dim=16,
+                                index_heads=2,
+                                window=32,
+                                topk_encoder=16,
+                                topk_decoder=16,
+                            )
+                        configs.append(config)
+    elif phase == "gpuresume":
+        for arch in ("llama", "deepseek"):
+            width, depth = PROTOCOL["proxy"][arch]
+            for deterministic in (True, False):
+                for stopped in (False, True):
+                    config = base_config(
+                        variant,
+                        "smoke",
+                        arch,
+                        "engine",
+                        width,
+                        depth,
+                        PROTOCOL["centres"][arch]["engine"],
+                        1,
+                    )
+                    config.update(
+                        tokens=60 * config["batch_seqs"] * 1024,
+                        compile=False,
+                        deterministic=deterministic,
+                        stop_at_step=30 if stopped else None,
+                        nodes=1,
+                    )
+                    configs.append(config)
+    elif phase == "grid":
+        for arch in ("llama", "deepseek"):
+            for arm in arms:
+                for width, depth in _shape(stage, arch, variant):
+                    factors = (0.25, 1.0, 4.0) if stage == "D" else (1.0,)
+                    for factor in factors:
+                        for lr in half_grid(
+                            PROTOCOL["centres"][arch][arm],
+                            PROTOCOL["grid_points"][stage],
+                        ):
+                            config = base_config(
+                                variant, stage, arch, arm, width, depth, lr, 1
+                            )
+                            if stage == "D":    # every duration keeps the 1x proxy as its reference
+                                config["duration_factor"] = factor
+                                config["tokens"] = round(config["tokens"] * factor)
+                            configs.append(config)
+    elif phase in ("extend", "seeds"):
+        keys = {
+            (r["arch"], r["arm"], r["width"], r["depth"], r["tokens"], r.get("duration_factor", 1.0), json.dumps(r["reference"], sort_keys=True))
+            for r in rows
+            if r.get("stage") == stage
+        }
+        for key in keys:
+            curve = [
+                r
+                for r in rows
+                if (r.get("arch"), r.get("arm"), r.get("width"), r.get("depth"), r.get("tokens"), r.get("duration_factor", 1.0), json.dumps(r.get("reference"), sort_keys=True)) == key
+                and r.get("stage") == stage
+                and r.get("seed") == 1
+            ]
+            optimum = best_lr(curve)
+            if optimum is None:
+                continue
+            lrs = sorted(r["log2_lr"] for r in curve)
+            chosen = (
+                (
+                    [lrs[0] - 1, lrs[0] - 0.5]
+                    if optimum == lrs[0]
+                    else [lrs[-1] + 0.5, lrs[-1] + 1] if optimum == lrs[-1] else []
+                )
+                if phase == "extend"
+                else [optimum - 0.5, optimum, optimum + 0.5]
+            )
+            for lr in chosen:
+                for seed in [1] if phase == "extend" else [2, 3]:
+                    config = base_config(variant, stage, *key[:2], key[2], key[3], lr, seed)
+                    config.update(tokens=key[4], duration_factor=key[5], reference=json.loads(key[6]))
+                    configs.append(config)
+    elif phase == "target":
+        for arch in ("llama", "deepseek"):
+            center = target_sp_center(rows, arch)
+            w, d = _shape("T", arch, variant)[0]
+            for lr in half_grid(center, 5):
+                configs.append(base_config(variant, "T", arch, "sp", w, d, lr, 1))
+            engine_lr = proxy_lr(rows, arch)
+            for seed in (1, 2, 3):
+                configs.append(
+                    base_config(variant, "T", arch, "engine", w, d, engine_lr, seed)
+                )
+            beta = base_config(variant, "T", arch, "engine", w, d, engine_lr, 1)
+            beta["engine_hold_betas"] = True
+            configs.append(beta)
+            for arm in ("sp", "mup"):
+                transfer = base_config(
+                    variant, "T", arch, arm, w, d, proxy_lr(rows, arch, arm), 1
+                )
+                transfer["transfer_source"] = "proxy"
+                configs.append(transfer)
+    elif phase == "target-seeds":
+        for arch in ("llama", "deepseek"):
+            curve = [
+                row for row in rows
+                if row.get("stage") == "T"
+                and row.get("arch") == arch
+                and row.get("arm") == "sp"
+                and row.get("seed") == 1
+                and not row.get("transfer_source")
+            ]
+            optimum = best_lr(curve)
+            if optimum is None:
+                raise ValueError(f"missing {arch} target SP grid")
+            w, d = _shape("T", arch, variant)[0]
+            for seed in (2, 3):
+                configs.append(base_config(variant, "T", arch, "sp", w, d, optimum, seed))
+    elif phase == "parity":
+        c = base_config(variant, "parity", "llama", "sp", 768, 12, math.log2(6e-4), 1)
+        c.update(
+            batch_seqs=512,
+            tokens=10_000_000_000,
+            warmup_frac=715 / (10_000_000_000 / (512 * 1024)),
+            reference={"batch_seqs": 512, "tokens": 10_000_000_000},
+        )
+        configs.append(c)
+    elif phase == "requeue":
+        spec = PROTOCOL["requeue"]
+        c = base_config(
+            variant, "requeue", "llama", "engine", 1024, 8, -8, 1,
+            nodes=spec["nodes"], tokens=_requeue_tokens(1024),
+        )
+        c.update(name="requeue-llama", ckpt_minutes=5)
+        configs.append(c)
+    elif phase in ("smoke", "bench"):
+        for arch in ("llama", "deepseek"):
+            for arm in ["sp", "mup", "engine"] if phase == "smoke" else ["engine"]:
+                shapes = [(64, 2), (128, 2)] if phase == "smoke" else [
+                    (stage_name, w, d)
+                    for stage_name in ("W", "L", "P", "T")
+                    for w, d in _shape(stage_name, arch, variant)
+                ]
+                seen = set()
+                for shape in shapes:
+                    stage_name, w, d = ("smoke", *shape) if phase == "smoke" else shape
+                    c = base_config(
+                        variant,
+                        stage_name,
+                        arch,
+                        arm,
+                        w,
+                        d,
+                        PROTOCOL["centres"][arch][arm],
+                        1,
+                    )
+                    if phase == "smoke":
+                        c.update(
+                            seq=128,
+                            vocab=320,
+                            head_dim=16,
+                            batch_seqs=8,
+                            micro_seqs=4,
+                            tokens=60 * 8 * 128,
+                            compile=False,
+                            deterministic=True,
+                            ckpt_minutes=0.05,
+                            eval_every=0,
+                            final_eval_tokens=1024,
+                            data_dir="data/bytes",
+                            mup_base_width=64,
+                            trace_axes={
+                                "width": [64, 128],
+                                "depth": [1, 2],
+                                **({"experts": [4, 8]} if arch == "deepseek" else {}),
+                            },
+                            reference={"batch_seqs": 8, "tokens": 60 * 8 * 128},
+                        )
+                        if arch == "deepseek":
+                            c["experts"] = 4
+                            c["dims"] = {
+                                "head_dim": 16,
+                                "rotary_dim": 4,
+                                "index_dim": 8,
+                                "index_heads": 2,
+                                "window": 16,
+                                "topk_encoder": 8,
+                                "topk_decoder": 8,
+                                "groups": 2,
+                            }
+                    identity = shape_key(c)
+                    if identity not in seen:
+                        seen.add(identity)
+                        if phase == "bench":
+                            estimated = c["micro_seqs"]
+                            capacity = c["batch_seqs"] // (4 * c["nodes"])
+                            for micro in (estimated, estimated // 2, estimated // 4):
+                                if micro >= 1 and capacity % micro == 0:
+                                    candidate = dict(c)
+                                    candidate.update(
+                                        bench=True,
+                                        planned_stage=stage_name,
+                                        stage="bench",
+                                        micro_seqs=micro,
+                                        tokens=60 * c["batch_seqs"] * c["seq"],
+                                        eval_every=0,
+                                        final_eval_tokens=c["batch_seqs"] * c["seq"],
+                                    )
+                                    configs.append(candidate)
+                                    if c["arch"] == "deepseek":
+                                        dense = dict(candidate)
+                                        dense["dense_moe_benchmark"] = True
+                                        configs.append(dense)
+                        else:
+                            configs.append(c)
+    elif phase == "xglobal":
+        for arch in ("llama", "deepseek"):
+            w, d = PROTOCOL["proxy"][arch]
+            for gauge in ("mup", "unit"):
+                for lr in half_grid(PROTOCOL["centres"][arch]["engine"], 9):
+                    c = base_config(variant, "X", arch, "engine", w, d, lr, 1)
+                    c["gauge"] = gauge
+                    configs.append(c)
+    elif phase == "xroles":
+        for arch in ("llama", "deepseek"):
+            w, d = PROTOCOL["proxy"][arch]
+            for gauge in ("mup", "unit"):
+                lr = proxy_lr(rows, arch, gauge=gauge)
+                fixed = fitted_role_lrs(rows, arch, gauge)
+                roles = ("in", "hidden", "write", "out", "vector")
+                if len(fixed) == len(roles):
+                    continue
+                role = roles[len(fixed)]
+                for octave in (-2, -1, 0, 1, 2):
+                    c = base_config(variant, "X", arch, "engine", w, d, lr, 1)
+                    role_lr = {**fixed, role: 2**octave}
+                    c.update(gauge=gauge, role_lr=role_lr, scan_role=role)
+                    configs.append(c)
+    elif phase == "xfinal":
+        for arch in ("llama", "deepseek"):
+            w, d = PROTOCOL["proxy"][arch]
+            for gauge in ("mup", "unit"):
+                for seed in (1, 2, 3):
+                    c = base_config(
+                        variant,
+                        "X",
+                        arch,
+                        "engine",
+                        w,
+                        d,
+                        proxy_lr(rows, arch, gauge=gauge),
+                        seed,
+                    )
+                    role_lr = fitted_role_lrs(rows, arch, gauge)
+                    if len(role_lr) != 5:
+                        raise ValueError(f"missing {arch} {gauge} role scans")
+                    c.update(gauge=gauge, role_lr=role_lr, transfer_source="own")
+                    configs.append(c)
+    elif phase == "xtransfer":
+        w, d = PROTOCOL["proxy"]["deepseek"]
+        for gauge in ("mup", "unit"):
+            center = proxy_lr(rows, "llama", gauge=gauge)
+            for source, lrs in (
+                ("llama-zero", [center]),
+                ("llama-retuned", half_grid(center, 7)),
+            ):
+                for lr in lrs:
+                    for seed in (1, 2, 3) if source == "llama-zero" else (1,):
+                        c = base_config(
+                            variant, "X", "deepseek", "engine", w, d, lr, seed
+                        )
+                        c.update(
+                            gauge=gauge,
+                            role_lr={**fitted_role_lrs(rows, "llama", gauge), "other": 1.0},
+                            transfer_source=source,
+                        )
+                        configs.append(c)
+    elif phase == "xtransfer-seeds":
+        w, d = PROTOCOL["proxy"]["deepseek"]
+        for gauge in ("mup", "unit"):
+            candidates = [
+                row
+                for row in rows
+                if row.get("stage") == "X"
+                and row.get("arch") == "deepseek"
+                and row.get("gauge") == gauge
+                and row.get("transfer_source") == "llama-retuned"
+                and row.get("seed") == 1
+            ]
+            lr = best_lr(candidates)
+            if lr is None:
+                raise ValueError(f"missing {gauge} retuned transfer grid")
+            for seed in (2, 3):
+                c = base_config(
+                    variant, "X", "deepseek", "engine", w, d, lr, seed
+                )
+                c.update(
+                    gauge=gauge,
+                    role_lr={**fitted_role_lrs(rows, "llama", gauge), "other": 1.0},
+                    transfer_source="llama-retuned",
+                )
+                configs.append(c)
+    elif phase == "xtarget":
+        w, d = _shape("T", "deepseek", variant)[0]
+        for gauge in ("mup", "unit"):
+            candidates = [
+                row
+                for row in rows
+                if row.get("arch") == "deepseek"
+                and row.get("gauge") == gauge
+                and row.get("transfer_source") in ("llama-zero", "llama-retuned")
+            ]
+            if not candidates:
+                raise ValueError(f"missing conditional {gauge} transfer result")
+            chosen = min(
+                candidates,
+                key=lambda row: (
+                    math.inf if row.get("test_loss") is None else row["test_loss"]
+                ),
+            )
+            c = base_config(
+                variant, "XT", "deepseek", "engine", w, d, chosen["log2_lr"], 1
+            )
+            c.update(
+                gauge=gauge,
+                transfer_source=chosen["transfer_source"],
+                role_lr=chosen.get("role_lr", {}),
+            )
+            configs.append(c)
+    else:
+        raise ValueError(f"unsupported phase {phase}")
+    calibration_path, calibration = _calibration()
+    for c in configs:
+        if calibration is not None and c["stage"] in CALIBRATED_STAGES:
+            key = shape_key(c)
+            if key not in calibration:
+                raise ValueError(
+                    f"{calibration_path} lacks shape {key} required by {c['stage']} "
+                    f"{c['arch']} d{c['width']} L{c['depth']}"
+                )
+            c["micro_seqs"] = calibration[key]
+        c.setdefault("stop_at_step", None)
+        c.setdefault("gauge", "mup")
+        c.setdefault("role_lr", {})
+        if not c["name"]:
+            c["name"] = run_name(c)
+        if phase == "gpuresume":
+            mode = "det" if c["deterministic"] else "bf16"
+            kind = "stop" if c["stop_at_step"] else "full"
+            c["name"] = f"gpuresume-{c['arch']}-{mode}-{kind}"
+    names = [c["name"] for c in configs]
+    if len(names) != len(set(names)):
+        raise ValueError(f"duplicate run name in {phase}")
+    return configs
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser()
+    p.add_argument("--variant", choices=PROTOCOL["variants"], required=True)
+    p.add_argument("--stage", required=True)
+    p.add_argument(
+        "--phase",
+        choices=(
+            "grid",
+            "seeds",
+            "extend",
+            "target",
+            "target-seeds",
+            "smoke",
+            "bench",
+            "parity",
+            "tiny",
+            "gpuresume",
+            "requeue",
+            "xglobal",
+            "xroles",
+            "xfinal",
+            "xtransfer",
+            "xtransfer-seeds",
+            "xtarget",
+        ),
+        required=True,
+    )
+    p.add_argument("--results")
+    a = p.parse_args(argv)
+    root = Path(
+        os.environ.get("RELEASE_ROOT", Path(__file__).parents[2] / "results/release")
+    ).resolve()
+    configs = generate(a.variant, a.stage, a.phase, a.results or root / "runs")
+    calibration_path, calibration = _calibration()
+    for c in configs:
+        calibrated = calibration is not None and c["stage"] in CALIBRATED_STAGES
+        print(f"{c['name']}: micro_seqs={c['micro_seqs']} ({calibration_path if calibrated else 'estimate'})")
+    out = root / "configs" / a.variant / a.stage
+    out.mkdir(parents=True, exist_ok=True)
+    groups = {}
+    for c in configs:
+        path = out / f"{c['name']}.json"
+        content = json.dumps(c, indent=2) + "\n"
+        if path.exists() and path.read_text() != content:
+            raise RuntimeError(f"refusing to overwrite different config: {path}")
+        path.write_text(content)
+        groups.setdefault(c["nodes"], []).append(str(path.resolve()))
+    for nodes, paths in groups.items():
+        (out.parent / f"{a.stage}-{a.phase}-n{nodes}.list").write_text(
+            "\n".join(paths) + "\n"
+        )
+    print(f"wrote {len(configs)} runs")
+
+
+if __name__ == "__main__":
+    main()

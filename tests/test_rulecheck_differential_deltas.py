@@ -1,4 +1,6 @@
 from tests.rulecheck_differential_shared import (
+    test_merged_prop_is_the_distinct_union_of_both_runs,
+    test_merged_prop_keeps_a_value_only_the_grown_channel_has,
     test_pool_forward_sees_mean_term_and_value_independence,
     test_pool_delta_sees_independent_activation_gain,
     test_pool_delta_sees_logits_or_bias_change_without_values_change,

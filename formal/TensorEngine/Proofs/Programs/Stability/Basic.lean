@@ -3,6 +3,7 @@
 import Mathlib.Analysis.Real.Sqrt
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
+import TensorEngine.OpsReal
 import TensorEngine.Proofs.Programs.Stability.Defs
 
 open MeasureTheory ProbabilityTheory Filter Finset

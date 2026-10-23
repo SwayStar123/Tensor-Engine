@@ -8,10 +8,9 @@
    (all later uses of t's class, via the Cholesky coefficients, and every Ż term). After the triangular change of
    variables Ẑ_j = Σ_t L*_jt ξ_t within t's class, Σ_t c*_tk dir_t = Σ_j E[∂res_k/∂Ẑ_j] x̃^j: Yang's Ż summed over
    the correlated uses (that rewriting is linear algebra, not formalized). -/
-import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
-import Mathlib.Algebra.BigOperators.Ring.Finset
-import TensorEngine.Proofs.Programs.General.X.MRowCvp
+import TensorEngine.Proofs.Programs.General.X.MRowBasic
+import TensorEngine.Proofs.Programs.General.X.MRowLoc
 import TensorEngine.Proofs.Programs.Stein
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology

@@ -8,9 +8,11 @@ import Mathlib.Probability.Independence.Basic
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Generated.Steps
+import TensorEngine.Proofs.Composition3.Layer
+import TensorEngine.Proofs.Composition3.RectOpNorm
 import TensorEngine.Proofs.Composition3.ReuseMoments
 import TensorEngine.Proofs.Composition3.StepsBound
-import TensorEngine.Proofs.Composition3.RectOpNorm
+import TensorEngine.Proofs.Linear
 
 open MeasureTheory ProbabilityTheory
 

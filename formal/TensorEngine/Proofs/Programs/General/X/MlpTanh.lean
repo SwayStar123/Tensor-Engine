@@ -8,6 +8,7 @@ import Mathlib.Algebra.BigOperators.Ring.Finset
 import Mathlib.Analysis.SpecialFunctions.Trigonometric.DerivHyp
 import Mathlib.Analysis.SpecialFunctions.Artanh
 import TensorEngine.Proofs.Programs.General.X.MlpNet
+import TensorEngine.Proofs.Programs.General.X.MlpStep
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology
 

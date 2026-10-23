@@ -7,9 +7,8 @@
    δ_(l+1)^t⟩_n hosted before the use that reads them. Matrix l is W_l, matrices L and L + 1 produce u and v; every
    other instruction uses one shared dummy matrix (L + 2) on the constant input 1 (its G-var is unused). All inputs are functions (`val`, `Rows.lean`) of
    the G-vars and moments of earlier instructions. -/
-import TensorEngine.Proofs.ResidualLimit.RowsCongr
-import TensorEngine.Proofs.Programs.Degenerate.FrozenStab
-import TensorEngine.Proofs.Programs.General.X.MlpStep
+import TensorEngine.Proofs.Programs.General.Defs
+import TensorEngine.Proofs.ResidualLimit.Rows
 
 noncomputable section
 

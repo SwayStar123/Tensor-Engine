@@ -3,10 +3,9 @@
    relu (1-Lipschitz), a matrix with bounded entries (Adam's step and grown part) acting on any vector, and the discrete
    Gronwall inequality in sum form. -/
 import Mathlib.Algebra.Field.GeomSum
-import Mathlib.Algebra.BigOperators.Ring.Finset
 import Mathlib.Algebra.Order.Chebyshev
-import TensorEngine.Proofs.RuleCheck.LinkNorm
-import TensorEngine.Proofs.TrainedRules.OpNorm
+import TensorEngine.Ops.Elementwise
+import TensorEngine.OpsReal
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false
@@ -74,21 +73,6 @@ theorem ms_sum_range_le (n j : ℕ) (v : ℕ → Fin n → ℝ) :
         rw [← Finset.mul_sum, Finset.sum_comm, mul_div_assoc, Finset.sum_div]
 
 /-! ### the executed ops -/
-
-theorem ms_rmsnorm_le (n : ℕ) (eps : ℝ) (heps : 0 ≤ eps) (x : Fin n → ℝ) : ms n (Ops.rmsnorm eps x) ≤ 1 :=
-  ms_rmsnorm_le_one n eps heps x
-
-/-- The RMS norm's change under any input change d, for ε > 0: ms(N(x + d) - N(x)) ≤ (4/ε) ms d. -/
-theorem ms_rmsnorm_change (n : ℕ) (eps : ℝ) (heps : 0 < eps) (x d : Fin n → ℝ) :
-    ms n (fun i => Ops.rmsnorm eps (fun j => x j + d j) i - Ops.rmsnorm eps x i) ≤ 4 / eps * ms n d := by
-  have hx := Ops.meanSquare_nonneg n x
-  have h := rmsnorm_change_le n eps heps.le (fun j => x j + d j) x (by linarith)
-  have e : (fun i => (x i + d i) - x i) = d := by funext i; ring
-  simp only [e] at h
-  have hd := Ops.meanSquare_nonneg n d
-  calc _ ≤ 4 * Ops.meanSquare n d / (Ops.meanSquare n x + eps) := h
-    _ ≤ 4 * Ops.meanSquare n d / eps := div_le_div_of_nonneg_left (by linarith) heps (by linarith)
-    _ = _ := by simp only [ms]; ring
 
 theorem relu_sq_le (a : ℝ) : (Ops.relu a) ^ 2 ≤ a ^ 2 := by
   unfold Ops.relu

@@ -1,13 +1,9 @@
 /- Area Elementwise's executable ops (`TensorEngine/Ops/Elementwise.lean`) over ℝ: bridge lemmas from their
    definitions to Mathlib's functions (`Real.sigmoid`, `Real.tanh`, `Finset` sums), used by
    `TensorEngine/Proofs/Elementwise.lean`. -/
-import Mathlib.Algebra.BigOperators.Ring.Finset
-import Mathlib.Data.Finset.Basic
 import Mathlib.Analysis.SpecialFunctions.Sigmoid
-import Mathlib.Basic.Real.Basic
-import Mathlib.Tactic.Ring
-import TensorEngine.OpsReal
 import TensorEngine.Ops.Elementwise
+import TensorEngine.OpsReal
 
 open Finset
 

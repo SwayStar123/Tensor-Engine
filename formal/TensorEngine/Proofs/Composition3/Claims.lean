@@ -12,9 +12,9 @@ import Mathlib.Tactic.Positivity
 import Mathlib.Tactic.NormNum
 import Mathlib.Tactic.NormNum
 import TensorEngine.Generated.Composition
+import TensorEngine.Proofs.Composition3.AttnStreamInit
 import TensorEngine.Proofs.Composition3.DeepMlp
 import TensorEngine.Proofs.Composition3.MlpStream
-import TensorEngine.Proofs.Composition3.AttnStreamInit
 
 open MeasureTheory ProbabilityTheory
 

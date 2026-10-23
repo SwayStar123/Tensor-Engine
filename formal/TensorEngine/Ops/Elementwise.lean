@@ -15,8 +15,9 @@
      `residualStack` (L blocks' branches added one after the other), `lerpMix` (`torch.lerp`, as ATen
      computes it: start + w (end - start) for |w| < 1/2, end - (end - start)(1 - w) otherwise).
    * `normResidual` (`torch_ops.normalized_residual`, the nGPT step): h = x + factor * step * (branch - x),
-     then the RMS normalisation `rmsnorm eps h`; its backward maps `normResidualVjpX/Branch/Step` are the
-     RMS norm's backward (`rmsnormVjp`, `Ops/Norm.lean`) composed with the mix's partial derivatives.
+     then the RMS normalisation `rmsnorm eps h`; its backward maps `normResidualVjpX/Branch/Step`
+     (`Ops/NormResidual.lean`) are the RMS norm's backward (`rmsnormVjp`, `Ops/Norm.lean`) composed with the mix's
+     partial derivatives.
    * `reindex` (reshape / permute / slice of the flattened features: a gather), `concat2` (`torch.cat` of two vectors) and `expandCopies` (`torch.repeat_interleave`: every feature
      repeated K times; stored as `Fin n → Fin K → α`, flattened row-major = the repeat_interleave layout).
    * backward maps of the broadcast / copy ops (each is the sum over the K copies a parameter or feature is
@@ -24,7 +25,6 @@
    The reshapes torch does around these maps (broadcasting a suffix-shaped parameter, flattening) are tested,
    not proved: the differential tests pass flattened, row-major data with the parameter tiled. -/
 import TensorEngine.Ops
-import TensorEngine.Ops.Norm
 
 namespace TensorEngine.Ops
 
@@ -113,24 +113,6 @@ def normResidualMix [Add α] [Sub α] [Mul α] {n : Nat} (factor : α) (step x b
 def normResidual [Zero α] [One α] [Add α] [Sub α] [Mul α] [Div α] [Scalar α] {n : Nat}
     (eps factor : α) (step x branch : Fin n → α) : Fin n → α :=
   rmsnorm eps (normResidualMix factor step x branch)
-
-/-- Backward of `normResidual` w.r.t. the stream, for the gradient `dy` at its output: with h the pre-norm mix and
-    u = `rmsnormVjp eps dy h` the gradient at h (the RMS norm's backward, `TensorEngine/Ops/Norm.lean`),
-    dx_i = u_i (1 - factor step_i). -/
-def normResidualVjpX [Zero α] [One α] [Add α] [Sub α] [Mul α] [Div α] [Scalar α] {n : Nat}
-    (eps factor : α) (step x br dy : Fin n → α) : Fin n → α :=
-  fun i => rmsnormVjp eps dy (normResidualMix factor step x br) i * (1 - factor * step i)
-
-/-- Backward of `normResidual` w.r.t. the branch: dbranch_i = u_i (factor step_i). -/
-def normResidualVjpBranch [Zero α] [One α] [Add α] [Sub α] [Mul α] [Div α] [Scalar α] {n : Nat}
-    (eps factor : α) (step x br dy : Fin n → α) : Fin n → α :=
-  fun i => rmsnormVjp eps dy (normResidualMix factor step x br) i * (factor * step i)
-
-/-- Backward of `normResidual` w.r.t. one entry of the learned step (before summing over the entries it is
-    broadcast across): dstep_i = u_i (factor (branch_i - x_i)). -/
-def normResidualVjpStep [Zero α] [One α] [Add α] [Sub α] [Mul α] [Div α] [Scalar α] {n : Nat}
-    (eps factor : α) (step x br dy : Fin n → α) : Fin n → α :=
-  fun i => rmsnormVjp eps dy (normResidualMix factor step x br) i * (factor * (br i - x i))
 
 /-! ### Structural ops and the backward maps of broadcast / copy -/
 

@@ -6,7 +6,8 @@
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
-import TensorEngine.Proofs.RuleBundles.Real
+import TensorEngine.Proofs.RuleBundles.Attend
+import TensorEngine.Proofs.RuleCheck.Link4Claims
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false
@@ -17,7 +18,7 @@ open MeasureTheory ProbabilityTheory
 
 namespace TensorEngine.Rules.Bundles
 
-open Exp Claims
+open Exp
 
 /-- The causal softmax row, for any scores, is a probability row. -/
 theorem causalSoftmaxRow_prob {T : ℕ} (q : Fin T) (s : Fin T → ℝ) :

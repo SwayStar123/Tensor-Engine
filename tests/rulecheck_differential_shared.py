@@ -12,6 +12,11 @@ scales, context (channel, resolved multiplier, exact input scale, assumptions) b
 Equality is exact: the same list of monomials in the same order (rational exponents), the same checks, the same
 emitted terms. All queries go through one executable call. Protocol: formal/TensorEngine/Rules/Protocol.lean.
 
+The engine's propagated stream change has two channels (PROP through init maps, PROP_GROWN through grown maps); the Lean
+model has one, `prop`, the merged change. Every `prop` query is Python's `merged_prop` answer (both channels run, see its
+docstring), compared as distinct terms in one order. Where the merged answer is strictly above the init-map reading
+(the PROP run alone, which is the Lean model) it can only be bounded: `LEAN_BELOW_MERGED` names those op kinds.
+
 The whole propagation is compared too (`sweep`, formal/TensorEngine/Rules/Sweep.lean): for every derivation, the
 Lean model of `solve._propagate` iterated to the residual streams' fixed point (`evaluate`'s loop) must give every
 tensor's forward scale and change per channel, the streams' accumulated changes, the convergence and the number of
@@ -37,6 +42,7 @@ wiring of claims to op inputs, branches, effects and helpers.
 # Imported by topic modules so xdist can distribute the suite by file.
 from __future__ import annotations
 
+import contextlib
 import copy
 import functools
 import importlib
@@ -50,7 +56,7 @@ from fractions import Fraction
 import pytest
 
 from tensor_engine import Assumptions, Graph, Mono, Propagation, claims, primitives, provenance, rules, solve
-from tensor_engine.exponents import Envelope
+from tensor_engine.exponents import Envelope, mono_max
 from tensor_engine.assumptions import USES_RANK
 from tensor_engine.calculus import ADAM, MUON, SGD, Chain, Orthogonal, Sphere
 from tensor_engine.update_norms import Balanced, UnitRMS
@@ -506,6 +512,78 @@ def _expected(terms, requires=(), emits=()):
     return (tuple(terms), tuple(requires), tuple(emits))
 
 
+PROPAGATED = (rules.Channel.PROP, rules.Channel.PROP_GROWN)
+
+
+def _order_key(item) -> str:
+    """Sort key of a term, a check ``(expr, bound)`` or an emit ``(channel, term)`` (``str``, so that a piecewise scale
+    does not raise here)."""
+    return str(tuple(getattr(x, "value", x) for x in item) if isinstance(item, tuple) else item)
+
+
+def _distinct_sorted(items) -> list:
+    """The distinct items in one fixed order."""
+    kept = []
+    for item in items:
+        if item not in kept:
+            kept.append(item)
+    return sorted(kept, key=_order_key)
+
+
+def merged_prop(by_channel: dict) -> tuple:
+    """Python's answer to a query in the Lean model's `prop` channel, the one merged propagated change.
+
+    The engine splits the propagated stream change into PROP (through init maps, read independently over depth) and
+    PROP_GROWN (through grown maps, read coherently); the Lean model keeps one channel, `prop`, for their merged value
+    max(PROP, PROP_GROWN). The total propagated change is at most the sum of the two, within a factor 2 of their max,
+    so the merged value is an exponent-level bound on the same quantity. Correspondence:
+    * incoming: Lean's `dxs_p` (and a stream's `prop` value) is the merged change M; Python is run with M in BOTH
+      incoming channels (one `rules.delta` call per channel, or one `_delta_terms` with both set to M);
+    * outgoing: a term either run returns or emits into PROP or PROP_GROWN is a term of Lean's `prop` (a routing
+      emit moves a term between the two halves, never out of the sum); an emit into any other channel is kept;
+    * the answer is the distinct terms, checks and emits of the two runs in one fixed order: the consumers take a
+      maximum or a conjunction, and the two runs repeat every term that no routing separates.
+    ``by_channel`` maps each of `PROPAGATED` to that run's `_expected` triple (terms, requires, emits); `solve`'s
+    per-channel term lists (emits already folded in) are passed as ``(terms, (), ())``."""
+    terms, requires, emits = [], [], []
+    for channel in PROPAGATED:
+        returned, required, emitted = by_channel[channel]
+        terms += [*returned, *(term for c, term in emitted if c in PROPAGATED)]
+        requires += required
+        emits += [(c, term) for c, term in emitted if c not in PROPAGATED]
+    return _expected(_distinct_sorted(terms), _distinct_sorted(requires), _distinct_sorted(emits))
+
+
+class _AtLeast(tuple):
+    """An expected answer that the Lean model's answer only has to be dominated by (`LEAN_BELOW_MERGED`)."""
+
+
+# The op kinds whose merged `prop` answer can be strictly above the init-map reading, which is what the Lean model
+# computes (the PROP run alone: master's semantics), each with the reason. `_bounded` raises on any other kind, and
+# `test_lean_below_merged_kinds_are_exercised` on an entry no query needs.
+LEAN_BELOW_MERGED = {
+    "residual": "the PROP_GROWN run adds the blocks' changes coherently over depth, the PROP run independently",
+    "depth_push": "the PROP_GROWN run adds the pushed changes coherently over depth, the PROP run independently",
+    "depth_read": "the PROP_GROWN run adds the reads coherently, and routes a logit change out as a change term",
+}
+
+
+def _bounded(op, merged: tuple, init: tuple) -> tuple:
+    """``merged``, flagged `_AtLeast` where it strictly exceeds ``init``, the PROP run's answer alone."""
+    if merged == init:
+        return merged
+    assert all(t in merged[0] for t in init[0]) and all(c in merged[1] for c in init[1]) and init[2] == merged[2], (
+        "the merged answer must contain the init-map reading", init, merged)
+    assert op.kind in LEAN_BELOW_MERGED, f"{op.kind}: the merged answer is above the init-map reading; add a reason"
+    return _AtLeast(merged)
+
+
+def merged_change(by_channel: dict):
+    """A tensor's merged propagated change, the maximum of its PROP and PROP_GROWN values (None: neither changes)."""
+    return mono_max(merged_prop({c: ([by_channel[c]] if by_channel[c] is not None else [], (), ())
+                                 for c in PROPAGATED})[0])
+
+
 ERROR = "error"
 VARIANTS = 2       # perturbed copies of every recorded call
 
@@ -536,8 +614,10 @@ def _call(impl: dict, fn: str, op, xs, dxs, g, p, factor, exact, a, channel,
     piecewise scale among the inputs or the outputs raises `_Piecewise`."""
     has_factor = "factor" in op.attrs
     fields = {**_op_fields(op), **_assumption_fields(a), "xs": _l(xs)}
+    merged = fn == "delta" and channel in PROPAGATED         # Lean's one `prop` channel (`merged_prop`)
     if fn in ("forward", "delta"):
-        fields.update(_param_fields(p), channel=channel, factor=_o(factor if has_factor else None), exact=_o(exact),
+        fields.update(_param_fields(p), channel="prop" if merged else channel,
+                      factor=_o(factor if has_factor else None), exact=_o(exact),
                       deviation_axis=deviation_axis or "-", deviation=_o(deviation))
         if fn == "delta":
             fields.update(dxs=_l(dxs))
@@ -545,13 +625,22 @@ def _call(impl: dict, fn: str, op, xs, dxs, g, p, factor, exact, a, channel,
         fields.update(_param_fields(p), factor=_o(factor), g=_m(g))
     else:
         fields.update(factor=_m(factor))
+    init = None
     try:
         # the rule runs inside `window()`: the branches taken here are the ones the comparison exercises
         if fn in ("forward", "delta"):
-            ctx = _Context(a, channel, factor if has_factor else None, exact, deviation_axis, deviation)
-            with window():
+            def run(channel):
+                ctx = _Context(a, channel, factor if has_factor else None, exact, deviation_axis, deviation)
                 out = (impl["forward"](op, xs, p, ctx) if fn == "forward" else impl["delta"](op, xs, dxs, p, ctx))
-            expected = _expected(out, ctx.requires, ctx.emits)
+                return _expected(out, ctx.requires, ctx.emits)
+
+            with window():
+                if merged:
+                    runs = {c: run(c) for c in PROPAGATED}
+                    expected = merged_prop(runs)
+                    init = merged_prop({**runs, rules.Channel.PROP_GROWN: _expected(())})
+                else:
+                    expected = run(channel)
         elif fn == "backward":
             with window():
                 expected = _expected(impl["backward"](op, xs, g, p, factor, a))
@@ -563,6 +652,8 @@ def _call(impl: dict, fn: str, op, xs, dxs, g, p, factor, exact, a, channel,
     if expected != ERROR:
         terms, requires, emits = expected
         _l([*terms, *(m for pair in requires for m in pair), *(m for _, m in emits)])
+        if merged:
+            expected = _bounded(op, expected, init)
     return _query(fn, fields), expected
 
 
@@ -595,7 +686,7 @@ def _declares_own_parameter_regime_read(op) -> bool:
     return op.param is not None and any(read.input_index is None for read in primitives.of(op).regime_reads(op))
 
 
-def _record(args, queries: dict, variants: int = VARIANTS) -> None:
+def _record(args, queries: dict, variants: int = VARIANTS) -> list:
     """Re-run the evaluation `args` with the four rules wrapped; add each call (and `variants` copies with every input
     scale shifted at random) to ``queries`` (query -> expected answer). A call with a piecewise scale among its inputs
     or results is added along rays (`_rays`): made again on the graph grown along each (`Graph.along`)."""
@@ -657,9 +748,12 @@ def _record(args, queries: dict, variants: int = VARIANTS) -> None:
             channel=ctx.channel)
         return real["forward"](op, xs, p, ctx)
 
+    replaying = []      # while set, `delta` is not recorded: the replay of a `delta_terms` row without its grown channel
+
     def delta(op, xs, dxs, p, ctx):
-        add("delta", op, xs, dxs, p=p, factor=factor_of(op, ctx), exact=xs[0] if xs else None, a=ctx.assumptions,
-            channel=ctx.channel)
+        if not replaying:
+            add("delta", op, xs, dxs, p=p, factor=factor_of(op, ctx), exact=xs[0] if xs else None,
+                a=ctx.assumptions, channel=ctx.channel)
         return real["delta"](op, xs, dxs, p, ctx)
 
     def backward(op, xs, g, p, factor, a):
@@ -671,22 +765,40 @@ def _record(args, queries: dict, variants: int = VARIANTS) -> None:
         return real["param_activation"](op, xs, a, factor)
 
     real_terms = solve._delta_terms
+    real_propagate = solve._propagate
+    propagation_calls = []
+
+    def propagate(*propagate_args):
+        out = real_propagate(*propagate_args)
+        _, scales, ctx, streams, *_ = propagate_args
+        propagation_calls.append((scales, ctx, dict(streams), out))
+        return out
 
     def delta_terms_query(graph, op, xs, change, live, frozen, a, factors):
         # replay on a fresh evaluation context (the same multipliers and assumptions)
         replay = solve._EvalContext(graph, a, factors)
-        expected = real_terms(op, xs, change, live, frozen, replay)
+        merged = {t: {**change[t], **dict.fromkeys(PROPAGATED, merged_change(change[t]))} for t in op.inputs}
+        expected = real_terms(op, xs, merged, live, frozen, replay)
         fields = {**_op_fields(op), **_param_fields(live), **_assumption_fields(a),
                   "factor": _o(replay.factor(op)) if "factor" in op.attrs else "_", "exact": _o(xs[0] if xs else None),
                   "xs": _l(xs)}
-        for c, key in (("shared", "dxs_s"), ("local", "dxs_l"), ("prop", "dxs_p"),
-                       ("prop_grown", "dxs_g")):
-            fields[key] = _l([change[t][c] for t in op.inputs])
-        terms = (*expected["shared"], None, *expected["local"], None, *expected["prop"], None,
-                 *expected["prop_grown"])
+        for c, key in (("shared", "dxs_s"), ("local", "dxs_l"), ("prop", "dxs_p")):
+            fields[key] = _l([merged[t][c] for t in op.inputs])
+        prop, _, _ = merged_prop({c: (expected[c], (), ()) for c in PROPAGATED})
+        terms = (*expected["shared"], None, *expected["local"], None, *prop)
+        answer = (terms, (), ())
         _l([m for m in terms if m is not None])
+        no_grown = {t: {**merged[t], rules.Channel.PROP_GROWN: None} for t in op.inputs}
+        replaying.append(True)
+        try:
+            init_terms = real_terms(op, xs, no_grown, live, frozen, solve._EvalContext(graph, a, factors))
+        finally:
+            replaying.pop()
+        init, _, _ = merged_prop({c: (init_terms[c], (), ()) for c in PROPAGATED})
+        if isinstance(_bounded(op, _expected(prop), _expected(init)), _AtLeast):
+            answer = _AtLeast(answer)
         q = _query("delta_terms", fields)
-        assert queries.setdefault(q, (terms, (), ())) == (terms, (), ()), q
+        assert queries.setdefault(q, answer) == answer, q
 
     def delta_terms(op, xs, change, live, frozen, ctx):
         out = real_terms(op, xs, change, live, frozen, ctx)
@@ -710,41 +822,48 @@ def _record(args, queries: dict, variants: int = VARIANTS) -> None:
         for name, fn in wrapped.items():
             setattr(rules, name, fn)
         solve._delta_terms = delta_terms
+        solve._propagate = propagate
         solve._evaluated(*args)
     finally:
         for name, fn in real.items():
             setattr(rules, name, fn)
         solve._delta_terms = real_terms
+        solve._propagate = real_propagate
+    return propagation_calls
 
 
-def _sweep_query(args, values_only: bool = False) -> tuple[str, tuple]:
+def _sweep_query(args, values_only: bool = False, calls=None) -> tuple[str, tuple]:
     """The `sweep` query of the evaluation `args` and its expected answer: solve's own run of `_propagate` (every
     call recorded; the last one is the result), its convergence and the streams it ends with. ``values_only``: every
     tensor's forward scale and change per channel instead."""
     graph = args[0]
+    assert calls is None or args[2].propagation is not None, "recorded calls are of the pinned evaluation"
     if args[2].propagation is None:      # the evaluation derives the shares; pin the ones it ends with, so that one
         derived = solve._evaluated(*args)  # evaluation (not the fixed-point iteration around it) is what the query is of
         args = (graph, args[1], replace(solve.resolve_assumptions(graph, args[2]),
                                         propagation=provenance.derive_propagation(derived)), *args[3:])
-    calls = []
+    captured = []
     real = solve._propagate
 
     def spy(g, scales, ctx, streams, *rest):
         out = real(g, scales, ctx, streams, *rest)
-        calls.append((scales, ctx, dict(streams), out))
+        captured.append((scales, ctx, dict(streams), out))
         return out
 
-    solve._propagate = spy
-    try:
-        solve._evaluated(*args)
-    finally:
-        solve._propagate = real
+    if calls is None:
+        solve._propagate = spy
+        try:
+            solve._evaluated(*args)
+        finally:
+            solve._propagate = real
+        calls = captured
     # the last round of `solve._sweep`: the changes' convergence at the copies' final deviations
     calls = [c for c in calls if c[1].deviations is calls[-1][1].deviations]
     scales, ctx, streams_in, (fwd, change, updated) = calls[-1]
     inputs = [t for t in graph.tensors.values() if t.producer is None]
     if values_only:
-        return [[fwd[t]] + [change[t][c] for c in solve.CHANNELS] for t in inputs + [op.output for op in graph.ops]]
+        return [[fwd[t], change[t]["shared"], change[t]["local"], merged_change(change[t])]
+                for t in inputs + [op.output for op in graph.ops]]
     order = inputs + [op.output for op in graph.ops]
     assert len(order) == len(graph.tensors) == len(fwd), "every tensor is a graph input or one op's output"
     index = {t: i for i, t in enumerate(order)}
@@ -759,22 +878,35 @@ def _sweep_query(args, values_only: bool = False) -> tuple[str, tuple]:
         encoded.append(quote(" ".join(f"{k}={v}" for k, v in fields.items()), safe=""))
     query = _query("sweep", {"n_in": str(len(inputs)), "strict": "0", "cap": str(solve.MAX_STREAM_ITERATIONS),
                              "ops": ",".join(encoded) or "-"})
-    converged = updated == streams_in
+    def merged(streams):
+        return {k: merged_change(v) for k, v in streams.items()}
+
+    converged = merged(updated) == merged(streams_in)
     final = streams_in if converged else updated
-    vals = ";".join("~".join([_m(fwd[t])] + [_o(change[t][c]) for c in solve.CHANNELS]) for t in order) or "-"
-    streams = "|".join(f"{_name(k)}>{_o(v['prop'])}~{_o(v['prop_grown'])}" for k, v in final.items()) or "-"
+    vals = ";".join("~".join([_m(fwd[t]), _o(change[t]["shared"]), _o(change[t]["local"]),
+                              _o(merged_change(change[t]))]) for t in order) or "-"
+    streams = "|".join(f"{_name(k)}>{_o(merged_change(v))}" for k, v in final.items()) or "-"
     return query, ("sweep", f"ok iters={len(calls)} conv={int(converged)} vals={vals} streams={streams}")
 
 
-def _sweep_queries(args) -> list[tuple[str, tuple]]:
+def _sweep_queries(args, calls=None) -> list[tuple[str, tuple]]:
     """Query an evaluation directly or along the finite ray sample returned by `_rays`."""
     try:
-        return [_sweep_query(args)]
+        return [_sweep_query(args, calls=calls)]
     except _Piecewise:
         d = solve._evaluated(*args)
         axes = sorted({a for kind in (d.forward, d.delta) for v in kind.values() if isinstance(v, Envelope)
                        for a in v.axes})
         return [_sweep_query(_along_args(args, rates)) for rates in _rays(axes)]
+
+
+def test_sweep_query_reuses_recorded_propagation(monkeypatch):
+    graph = M.mlp(1, "relu")
+    args = _final_evaluation(graph, ADAM, Assumptions())
+    expected = _sweep_query(args)
+    calls = _record(args, {})
+    monkeypatch.setattr(solve, "_evaluated", lambda *unused: pytest.fail("recomputed the recorded sweep"))
+    assert _sweep_query(args, calls=calls) == expected
 
 
 def _final_evaluation(graph: Graph, optimizer, assumptions: Assumptions, init_independent_of: tuple = ()):
@@ -882,8 +1014,8 @@ def collect(graphs=None, builtin: bool = True) -> tuple[dict, list[str]]:
                 except solve.DerivationError as e:
                     failed.append(f"{gname}/{oname}/{aname}: {type(e).__name__}")
                     continue
-                _record(args, queries)
-                for q, expected in _sweep_queries(args):
+                propagation_calls = _record(args, queries)
+                for q, expected in _sweep_queries(args, propagation_calls):
                     assert queries.setdefault(q, expected) == expected, q
     if graphs is None or "frontier_mix" in graphs:
         graph = mix_graph()
@@ -1048,6 +1180,44 @@ def _bounds(answer: str, values: list) -> bool:
         for l, v in zip(lean, values))
 
 
+def _lean_form(q: str, answer: tuple) -> tuple:
+    """Lean's answer in the form of the merged one: its `prop` terms (and checks, emits) distinct and in one order."""
+    terms, requires, emits = answer
+    if q.startswith("delta_terms "):
+        end = max(i for i, t in enumerate(terms) if t is None) + 1
+        return (terms[:end] + tuple(_distinct_sorted(terms[end:])), requires, emits)
+    if q.startswith("delta ") and " channel=prop " in q:
+        return tuple(tuple(_distinct_sorted(part)) for part in answer)
+    return answer
+
+
+def _split(terms) -> list[list]:
+    parts = [[]]
+    for term in terms:
+        if term is None:
+            parts.append([])
+        else:
+            parts[-1].append(term)
+    return parts
+
+
+def _dominated(answer: tuple, bound: tuple) -> bool:
+    """Whether ``answer`` is below the merged ``bound``: the same shared and local terms, each `prop` term at most
+    some term of the bound, its checks among the bound's, the same emits."""
+    (terms, requires, emits), (bound_terms, bound_requires, bound_emits) = answer, bound
+    parts, bound_parts = _split(terms), _split(bound_terms)
+    return (len(parts) == len(bound_parts) and parts[:-1] == bound_parts[:-1]
+            and all(any(t.le(b) for b in bound_parts[-1]) for t in parts[-1])
+            and all(c in bound_requires for c in requires) and emits == bound_emits)
+
+
+def _agrees(q: str, expected: tuple, answer: str) -> bool:
+    if not answer.startswith("ok "):
+        return False
+    lean = _lean_form(q, _parse_answer(answer))
+    return _dominated(lean, expected) if isinstance(expected, _AtLeast) else lean == expected
+
+
 def _mismatches(queries: dict) -> list[str]:
     lines = list(queries)
     return [f"{q[:300]}\n  python: {str(queries[q])[:2000]}\n  lean:   {ans[:2000]}"
@@ -1055,7 +1225,15 @@ def _mismatches(queries: dict) -> list[str]:
             if (not ans.startswith("error") if queries[q] == ERROR
                 else ans != queries[q][1] if queries[q][0] == "sweep"
                 else not _bounds(ans, queries[q][1]) if queries[q][0] == "sweep_bound"
-                else not ans.startswith("ok ") or _parse_answer(ans) != queries[q])]
+                else not _agrees(q, queries[q], ans))]
+
+
+def test_lean_below_merged_kinds_are_exercised():
+    queries, _, _ = collected()
+    bounded = [q for q, expected in queries.items() if isinstance(expected, _AtLeast)]
+    kinds = {q.split(" kind=", 1)[1].split(" ", 1)[0] for q in bounded}
+    assert kinds == set(LEAN_BELOW_MERGED), kinds
+    assert all(LEAN_BELOW_MERGED.values())
 
 
 @requires_lean
@@ -1074,7 +1252,7 @@ def test_lean_rule_model_equals_rules_py():
     from tests.test_rulecheck import MODELLED_KINDS
     assert kinds >= MODELLED_KINDS, kinds
     assert all(any(q.startswith("delta ") and f" channel={c} " in q for q in lines)
-               for c in ("shared", "local", "prop", "prop_grown", "noise", "example_noise"))
+               for c in ("shared", "local", "prop", "noise", "example_noise"))
     # dropout in every rule direction, per coordinate and per example, and the noise channels' rules of other ops
     for fn in ("forward", "delta", "backward"):
         for per in ("coordinate", "example"):
@@ -1449,6 +1627,35 @@ def _hyper_residual_defect_queries(xs) -> dict:
     return queries
 
 
+def test_merged_prop_is_the_distinct_union_of_both_runs():
+    PROP, GROWN, LOCAL = rules.Channel.PROP, rules.Channel.PROP_GROWN, rules.Channel.LOCAL
+    a, b, c, d = Mono.of(width=1), Mono.of(depth=1), Mono.of(batch=1), Mono.of(positions=1)
+    check = (a, Mono())
+    runs = {PROP: ((a, b), (check,), ((GROWN, c), (LOCAL, a))), GROWN: ((b, d), (check,), ((PROP, a),))}
+    assert merged_prop(runs) == _expected(_distinct_sorted([a, b, c, d]), [check], [(LOCAL, a)])
+    assert merged_prop({PROP: runs[GROWN], GROWN: runs[PROP]}) == merged_prop(runs)
+    assert merged_change({PROP: a, GROWN: b}) == mono_max([a, b])
+
+
+def test_merged_prop_keeps_a_value_only_the_grown_channel_has():
+    PROP, GROWN = rules.Channel.PROP, rules.Channel.PROP_GROWN
+    grown = Mono.of(depth=Fraction(1, 2))
+    assert merged_change({PROP: None, GROWN: grown}) == grown
+    assert merged_change({PROP: None, GROWN: None}) is None
+    assert merged_prop({PROP: ((), (), ()), GROWN: ((grown,), (), ())})[0] == (grown,)
+    # through a rule: a random matrix's grown action is routed to PROP_GROWN, whichever channel the change arrives in
+    op = next(op for op in GRAPHS["mlp2_relu"]().ops if op.kind == "linear")
+    xs, dxs = [Mono()], [Mono.of(batch=1)]
+    p = rules.ParamScales(Mono.of(width=-1), None, Mono.of(depth=1))
+    run = lambda channel: rules.delta(op, xs, dxs, p, _Context(Assumptions(), channel, Mono()))       # noqa: E731
+    only_grown = [t for t in run(GROWN) if t not in run(PROP)]
+    assert only_grown, "the grown action is routed away from the PROP channel"
+    (query, expected), (same_query, same_expected) = (
+        _call({"delta": rules.delta}, "delta", op, xs, dxs, None, p, Mono(), None, Assumptions(), c) for c in (PROP, GROWN))
+    assert (query, expected) == (same_query, same_expected) and " channel=prop " in query
+    assert all(t in expected[0] for t in only_grown)
+
+
 @requires_lean
 def test_hyper_residual_delta_reads_the_deviation_and_the_defect(monkeypatch):
     """Lean's model matches the mixing change's action on the stream's deviation and, with a column defect, on its mean;
@@ -1751,25 +1958,41 @@ def _attribute_rule_args(impl, op):
                                channel)
 
 
-def _instrument_attribute_call(args, reads):
-    impl, fn, *_ = args
+@contextlib.contextmanager
+def _attribute_accesses(active_reads):
     graph_module = importlib.import_module("tensor_engine.graph")
+    with pytest.MonkeyPatch.context() as patch:
+        for cls in vars(graph_module).values():
+            if not isinstance(cls, type) or cls.__module__ != graph_module.__name__:
+                continue
+            original = cls.__getattribute__
+
+            def access(owner, name, original=original):
+                value = original(owner, name)
+                reads = active_reads[0]
+                if name == "attrs" and reads is not None:
+                    return _AttributeReads(value, reads.setdefault(owner, set()))
+                return value
+
+            patch.setattr(cls, "__getattribute__", access)
+        yield
+
+
+def _instrument_attribute_call(args, reads):
+    active_reads = [None]
+    with _attribute_accesses(active_reads):
+        return _call_with_attribute_reads(args, reads, active_reads)
+
+
+def _call_with_attribute_reads(args, reads, active_reads):
+    impl, fn, *_ = args
 
     def instrument(*rule_args):
-        with pytest.MonkeyPatch.context() as patch:
-            for cls in vars(graph_module).values():
-                if not isinstance(cls, type) or cls.__module__ != graph_module.__name__:
-                    continue
-                original = cls.__getattribute__
-
-                def access(owner, name, original=original):
-                    value = original(owner, name)
-                    if name == "attrs":
-                        return _AttributeReads(value, reads.setdefault(owner, set()))
-                    return value
-
-                patch.setattr(cls, "__getattribute__", access)
+        active_reads[0] = reads
+        try:
             return impl[fn](*rule_args)
+        finally:
+            active_reads[0] = None
 
     return _call({**impl, fn: instrument}, *args[1:])
 
@@ -1779,13 +2002,13 @@ def _build_attribute_corpus():
     snapshots = {}
     real = _call
     module = importlib.import_module(__name__)
+    active_reads = [None]
 
     def record(*args):
         reads = {}
-        # Instrument only the rule, excluding serialization's own attribute accesses.
-        module._call = real
+        module._call = real       # instrument only the rule, excluding serialization's own attribute accesses
         try:
-            result = _instrument_attribute_call(args, reads)
+            result = _call_with_attribute_reads(args, reads, active_reads)
         finally:
             module._call = record
         original = args[2]
@@ -1808,14 +2031,15 @@ def _build_attribute_corpus():
 
     module._call = record
     try:
-        if HAVE_MONITORING:
-            modules, functions = recorder_scope()
-            with BranchRecorder(modules, functions) as recorder:
+        with _attribute_accesses(active_reads):
+            if HAVE_MONITORING:
+                modules, functions = recorder_scope()
+                with BranchRecorder(modules, functions) as recorder:
+                    queries, failed = collect()
+                arms = recorder.arms()
+            else:
                 queries, failed = collect()
-            arms = recorder.arms()
-        else:
-            queries, failed = collect()
-            arms = None
+                arms = None
     finally:
         module._call = real
     return queries, failed, arms, tuple(calls.values())
@@ -1862,7 +2086,7 @@ def _attribute_supplemental_calls():
     return candidates, tuple(args for _, op in candidates for args in _attribute_rule_args(impl, op))
 
 
-def _attribute_encoding_witnesses():
+def _build_attribute_encoding_witnesses(*, trust_recorded_reads=False):
     from tests.test_rulecheck import MODELLED_KINDS, NOT_MODELLED_UPSTREAM_ATTRIBUTES
 
     reads = {kind: set() for kind in MODELLED_KINDS}
@@ -1876,24 +2100,29 @@ def _attribute_encoding_witnesses():
     witnesses = {}
     _, supplemental = _attribute_supplemental_calls()
     contexts = {}
-    for args, recorded_reads in (*_attribute_corpus()[3], *((args, {}) for args in supplemental)):
-        op = args[2]
-        if op.kind not in reads:
-            continue
-        actual_reads = {owner: set(attrs) for owner, attrs in recorded_reads.items()}
-        # Replay cached contexts so injected helper reads are discovered too (a piecewise answer raises only when it
-        # is encoded, after the rule made its reads).
-        try:
-            _instrument_attribute_call(args, actual_reads)
-        except _Piecewise:
-            pass
-        for owner, attrs in actual_reads.items():
-            for attr in attrs:
-                upstream = (op.kind, getattr(owner, "kind", None), attr)
-                if owner is not op and upstream in NOT_MODELLED_UPSTREAM_ATTRIBUTES:
-                    continue
-                reads[op.kind].add(attr)
-                contexts.setdefault((op.kind, attr), []).append((args, owner))
+    active_reads = [None]
+    with _attribute_accesses(active_reads):
+        corpus = ((args, recorded_reads, not trust_recorded_reads) for args, recorded_reads in _attribute_corpus()[3])
+        extra = ((args, {}, True) for args in supplemental)
+        for args, recorded_reads, replay in (*corpus, *extra):
+            op = args[2]
+            if op.kind not in reads:
+                continue
+            actual_reads = {owner: set(attrs) for owner, attrs in recorded_reads.items()}
+            # Trusting recorded reads is equivalent to replaying only while rules are deterministic and the recorded
+            # contexts are not mutated after recording; a piecewise answer raises only when encoded, after the reads.
+            if replay:
+                try:
+                    _call_with_attribute_reads(args, actual_reads, active_reads)
+                except _Piecewise:
+                    pass
+            for owner, attrs in actual_reads.items():
+                for attr in attrs:
+                    upstream = (op.kind, getattr(owner, "kind", None), attr)
+                    if owner is not op and upstream in NOT_MODELLED_UPSTREAM_ATTRIBUTES:
+                        continue
+                    reads[op.kind].add(attr)
+                    contexts.setdefault((op.kind, attr), []).append((args, owner))
     for key, owner_contexts in contexts.items():
         _, attr = key
         for args, owner in owner_contexts:
@@ -1954,6 +2183,15 @@ def _attribute_encoding_witnesses():
     return witnesses
 
 
+@functools.cache
+def _attribute_witness_payload():
+    return pickle.dumps(_build_attribute_encoding_witnesses(trust_recorded_reads=True))
+
+
+def _attribute_encoding_witnesses():
+    return pickle.loads(_attribute_witness_payload())
+
+
 def _attribute_witness_calls(witnesses):
     for key, (args, owner, attrs, attr, pair, field, encoded) in witnesses.items():
         saved = owner.attrs.copy()
@@ -1998,7 +2236,7 @@ def test_slots_attribute_witness_encoding(monkeypatch):
     args = next(_attribute_rule_args(impl, op))
     monkeypatch.setattr(module, "_attribute_corpus", lambda: ({}, [], None, ((args, {}),)))
     monkeypatch.setattr(module, "_attribute_supplemental_calls", lambda: ([], ()))
-    witnesses = _attribute_encoding_witnesses()
+    witnesses = _build_attribute_encoding_witnesses()
     key = ("delta_rule", "slots")
     witness = witnesses[key]
     assert witness[-1] == ["q|k|v|beta|decay", "q|k|v|decay|beta"]
@@ -2048,9 +2286,9 @@ def test_attribute_witness_diagnostic_gap_is_scoped(monkeypatch, dependency):
     monkeypatch.setattr(module, "_attribute_supplemental_calls", lambda: ([], ()))
     if dependency == "upstream":
         with pytest.raises(AssertionError, match="unencoded_diagnostic"):
-            _attribute_encoding_witnesses()
+            _build_attribute_encoding_witnesses()
     else:
-        witnesses = _attribute_encoding_witnesses()
+        witnesses = _build_attribute_encoding_witnesses()
         if dependency == "current":
             assert witnesses[("delta_rule", "fn")][1] is op
         else:
@@ -2096,7 +2334,7 @@ def test_other_owner_helper_attribute_read_fails_encoding_coverage(monkeypatch, 
         return real(op) + stack_start(op.inputs[0]).attrs.get("helper_stack_depth", Mono())
 
     monkeypatch.setattr(depth_read, "sources", sources)
-    witnesses = _attribute_encoding_witnesses()
+    witnesses = _build_attribute_encoding_witnesses()
     key = ("depth_read", "helper_stack_depth")
     assert key in witnesses
     args, owner, *_ = witnesses[key]
@@ -2183,7 +2421,7 @@ def test_attribute_snapshots_reuse_owners_across_read_sets(monkeypatch):
 def test_attribute_witness_search_restores_owner_attributes():
     candidates, _ = _attribute_supplemental_calls()
     owners = {op: op.attrs.copy() for _, op in candidates}
-    _attribute_encoding_witnesses()
+    _build_attribute_encoding_witnesses(trust_recorded_reads=True)
     for owner, attrs in owners.items():
         assert owner.attrs == attrs
 
@@ -2201,7 +2439,7 @@ def test_finite_rank_helper_attribute_read_fails_encoding_coverage(monkeypatch, 
         return cap
 
     monkeypatch.setattr(linear, "_rank", rank)
-    witnesses = _attribute_encoding_witnesses()
+    witnesses = _build_attribute_encoding_witnesses()
     key = ("linear", "helper_finite_rank")
     assert key in witnesses
     args = witnesses[key][0]
@@ -2223,7 +2461,7 @@ def test_init_only_helper_attribute_read_fails_encoding_coverage(monkeypatch, is
         return real(op, assumptions)
 
     monkeypatch.setattr(linear, "_structure", structure)
-    witnesses = _attribute_encoding_witnesses()
+    witnesses = _build_attribute_encoding_witnesses()
     key = ("linear", "helper_init_structure")
     assert key in witnesses
     assert witnesses[key][0][-2].gradient_scale == "init"
@@ -2253,9 +2491,9 @@ def test_helper_only_attribute_read_fails_encoding_coverage(monkeypatch, access,
     monkeypatch.setattr(linear, "_positions", positions)
     if access == "contains":
         with pytest.raises(AssertionError, match="helper_only"):
-            _attribute_encoding_witnesses()
+            _build_attribute_encoding_witnesses()
     else:
-        witnesses = _attribute_encoding_witnesses()
+        witnesses = _build_attribute_encoding_witnesses()
         assert ("linear", "helper_only") in witnesses
         with pytest.raises(AssertionError, match="helper_only"):
             _assert_attribute_encoding(witnesses)

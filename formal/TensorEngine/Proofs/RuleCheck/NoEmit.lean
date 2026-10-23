@@ -1,7 +1,9 @@
 /- Which rules emit: `KE m` says the computation leaves the emitted terms unchanged. Every helper and the delta rule of
    every op kind except `linear` and `grouped` (the kinds that call `emit`) keep them; so `deltaChannels` of any other op is
    just its three channels' delta terms. -/
-import TensorEngine.Proofs.RuleCheck.PerOp7
+import TensorEngine.Proofs.RuleCheck.BackwardBasic
+import TensorEngine.Proofs.RuleCheck.Forward3Basic
+import TensorEngine.Rules.Delta
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false
@@ -132,12 +134,16 @@ theorem ke_updateGains (fi fo : Exp) (how : String) (positions : Exp) (rank : Op
   unfold updateGains
   ke_tac
 
+theorem ke_propagationGain (fi fo : Exp) (s : Option Exp) : KE (propagationGain fi fo s) := by
+  unfold propagationGain; ke_tac
+
 theorem ke_depthReadLogitChanges (op : OpInfo) (ds : List (Option Exp)) (p : Option ParamScales) (a : Assumptions) :
     KE (depthReadLogitChanges op ds p a) := by
   unfold depthReadLogitChanges
   have := ke_structureOf
   have := ke_rankOf
   have := ke_updateGains
+  have := ke_propagationGain op.outputSize Exp.one (shareOf op a)
   ke_tac
 
 theorem ke_residualFactor (op : OpInfo) (p : Option ParamScales) (k : Exp) : KE (residualFactor op p k) := by

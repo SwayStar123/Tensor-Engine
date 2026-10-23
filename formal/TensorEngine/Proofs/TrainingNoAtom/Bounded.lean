@@ -3,7 +3,7 @@
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import Mathlib.Algebra.Order.Chebyshev
-import TensorEngine.Proofs.TrainingNoAtom.Limit
+import TensorEngine.Proofs.TrainingNoAtom.SGD
 
 open MeasureTheory ProbabilityTheory Finset
 

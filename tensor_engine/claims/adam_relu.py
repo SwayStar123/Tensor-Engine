@@ -18,7 +18,7 @@ from __future__ import annotations
 from .core import Claim, claim_exports
 
 AREA = "AdamRelu"
-LEAN_IMPORTS = ("TensorEngine.Proofs.AdamRelu.Momentum",)
+LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.AdamRelu.Cfg",)
 EXTRA_THEOREMS: tuple[str, ...] = ()
 
 AR = "Programs.AdamRelu"

@@ -1,7 +1,7 @@
 /- The claims' exponent readings as data: the Lean model of `tensor_engine/claims/core.py`'s `Claim.terms`,
-   `Claim.exponent`, `Claim.coef`, `Claim.value` and `rules._present`. The data itself
-   (`TensorEngine/Rules/Claims.lean`) is GENERATED from the Python claims by `tests/gen_rulecheck_claims.py`, so
-   the model and the engine read the same coefficients. Lean core only. -/
+   `Claim.exponent`, `Claim.coef`, `Claim.value` and `rules._present`. The data itself (`TensorEngine/Rules/Claims/`,
+   one module per claim) is GENERATED from the Python claims by `tests/gen_rulecheck_claims.py`, so the model and the
+   engine read the same coefficients. Lean core only. -/
 import TensorEngine.Rules.Exp
 
 namespace TensorEngine.Rules
@@ -51,20 +51,6 @@ def present (c : Claim) (inputs : List (String × Option Exp)) : RuleM (List Exp
   let env := inputs.filterMap fun (n, v) => v.map fun x => (n, x)
   let kept := c.terms.filter fun term => term.all fun (n, _) => env.any (·.1 == n)
   ({ c with terms := kept } : Claim).exponent env
-
-/-- `rules._present_terms`: selected terms whose inputs are all present. -/
-def presentTerms (c : Claim) (indices : List Nat) (inputs : List (String × Option Exp)) : RuleM (List Exp) := do
-  let env := inputs.filterMap fun (n, v) => v.map fun x => (n, x)
-  let selected ← indices.mapM fun i => match c.terms[i]? with
-    | some term => pure term
-    | none => throw s!"claim {c.name}: no term at index {i}"
-  let kept := selected.filter fun term => term.all fun (n, _) => env.any (·.1 == n)
-  ({ c with terms := kept } : Claim).exponent env
-
-example :
-    (({ name := "guard", terms := [[]] } : Claim).presentTerms [1] []).run {} =
-      .error "claim guard: no term at index 1" := by
-  rfl
 
 /-- `Claim.coef`: coefficient of an input in a term (0 if absent). -/
 def coef (c : Claim) (i : Nat) (name : String) : Rat :=

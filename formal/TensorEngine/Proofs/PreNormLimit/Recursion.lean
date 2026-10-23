@@ -4,7 +4,7 @@
    Pre-norm stream x_(l+1) = x_l + c W_l act(γ x_l / sqrt(ms(x_l) + ε))/√n with W_l iid N(0,1) (a block std σw is absorbed
    in c). If ms(x_l) → q_l then the branch input γ x_l/sqrt(ms(x_l) + ε) has mean square γ² q_l/(q_l + ε), so
    q_(l+1) = q_l + c² E act(γ sqrt(q_l/(q_l + ε)) Z)² = q_l + c² Fsq act (γ² q_l/(q_l + ε)). -/
-import TensorEngine.Proofs.ResidualLimit.Stage1
+import TensorEngine.Proofs.ResidualLimit.Init
 
 noncomputable section
 

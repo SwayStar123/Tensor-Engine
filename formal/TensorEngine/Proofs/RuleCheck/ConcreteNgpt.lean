@@ -14,6 +14,7 @@
    induction over the L blocks: the per-op relations are circular (each block's change contains the stream's own,
    and the stream's change sums the blocks'), and upper bounds of the form q ≤ K (a + b q) do not bound q. -/
 import TensorEngine.Proofs.RuleCheck.ConcreteDeep
+import TensorEngine.Proofs.RuleCheck.PerOp4
 import TensorEngine.Rules.ExamplesMore
 
 set_option linter.unusedSimpArgs false

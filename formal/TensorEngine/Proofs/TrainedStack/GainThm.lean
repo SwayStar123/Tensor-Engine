@@ -5,8 +5,8 @@
    like every other grown part and step). -/
 import Mathlib.Probability.Independence.Basic
 import Mathlib.Probability.Moments.Basic
+import TensorEngine.Proofs.TrainedStack.CoreC
 import TensorEngine.Proofs.TrainedStack.Gain
-import TensorEngine.Proofs.TrainedDeep.Uniform
 
 set_option linter.unusedVariables false
 set_option linter.unusedSimpArgs false

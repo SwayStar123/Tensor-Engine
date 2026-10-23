@@ -1,8 +1,7 @@
 /- The attention ops of one realisation, locally (see Local.lean): the score contraction per head, the softmax row of the
    query row per head, and the attention output, bounded from their inputs' bounds and per-head squared norms. -/
 import Mathlib.Analysis.Real.Sqrt
-import Mathlib.Algebra.BigOperators.Ring.Finset
-import TensorEngine.Proofs.TrainedAttention.Local
+import TensorEngine.Proofs.TrainedAttention.Net
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false

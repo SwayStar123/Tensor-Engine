@@ -20,8 +20,8 @@ import Mathlib.Analysis.Real.Sqrt
 import Mathlib.Algebra.Field.GeomSum
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import Mathlib.Algebra.Order.Chebyshev
-import TensorEngine.Proofs.PreNormLimit.OneStep
 import TensorEngine.Proofs.PreNormLimit.DepthTheta
+import TensorEngine.Proofs.PreNormLimit.OneStep
 import TensorEngine.Proofs.ResidualLimit.Witness
 
 open Finset

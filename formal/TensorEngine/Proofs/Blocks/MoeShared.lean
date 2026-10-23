@@ -15,8 +15,9 @@ import Mathlib.Analysis.Real.Sqrt
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
-import TensorEngine.Proofs.Blocks.MoeTopK
 import TensorEngine.Proofs.Blocks.FixedKV
+import TensorEngine.Proofs.Blocks.TopK
+import TensorEngine.Proofs.Programs.NonSmooth.MlpInit
 
 open MeasureTheory ProbabilityTheory Filter Topology
 

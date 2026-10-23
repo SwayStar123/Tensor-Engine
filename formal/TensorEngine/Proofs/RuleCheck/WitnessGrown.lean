@@ -19,7 +19,9 @@
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
+import TensorEngine.Proofs.RuleCheck.ConcreteRule
 import TensorEngine.Proofs.RuleCheck.GrownBridge
+import TensorEngine.Proofs.RuleCheck.Link4
 import TensorEngine.Proofs.RuleCheck.WitnessNet
 
 set_option linter.unusedSimpArgs false

@@ -3,12 +3,14 @@
 empty). They are lower bounds on a max of terms, so each is a disjunction over the terms; the solver binds them where the
 pure upstream-first order violates one, by case split, and keeps a solution only if it satisfies them exactly."""
 import copy
+import dataclasses
+import re
 from fractions import Fraction
 from unittest import mock
 
 import pytest
 
-from tensor_engine import ADAM, MUON, SGD, Assumptions, Graph, Mono, derive_for, solve
+from tensor_engine import ADAM, MUON, SGD, Assumptions, Graph, Mono, derive_for, parameterize, solve
 from tensor_engine.solve import evaluate
 from tensor_engine.assumptions import DESIDERATA, STATED_DESIDERATA, Coherence
 from tensor_engine.exponents import Affine, Var
@@ -20,6 +22,13 @@ from tests.patching import patch_depth_coherence
 
 F = Fraction
 OFF = Assumptions(desiderata=())
+CONFLICT = "the stated desiderata conflict with stability"   # prefix of `Derivation.unmet()["conflict"]` reasons
+NORMALIZED_DECISIVE = {
+    "stream stream changes by O(1) per step",
+    "residual op 'res_attn' has imposed scale on input 1 (parameter 'step_attn')",
+    "probs's own change is not below its init scale",
+    "saturated change of res_attn_norm",
+}
 
 
 def _same_rules(a, b) -> bool:
@@ -145,9 +154,12 @@ def test_a_forced_laziness_is_derived_and_reported():
     d = derive_for(deep_transformer(branch_scale=Mono.of(depth="-1/2")), ADAM, init_independent_of=("depth",))
     off = derive_for(deep_transformer(branch_scale=Mono.of(depth="-1/2")), ADAM, OFF, init_independent_of=("depth",))
     assert d.issues == [] and _same_rules(d, off)
-    assert "depth=1, width=1" in d.unmet()["coupled"]
-    assert set(d.unmet()) == {"non_lazy", "coupled"} and set(d.unmet()["non_lazy"]) >= {"W_q", "W_up", "act", "W_down", "attn"}
-    assert d.unmet()["non_lazy"] == d.lazy()
+    unmet = d.unmet()
+    assert set(unmet) == {"non_lazy", "conflict"}
+    assert set(unmet["conflict"]) == {"depth=1", "depth=1, width=1"}      # an axis ray and a sampled ray
+    assert all(reason.startswith(CONFLICT) for reason in unmet["conflict"].values())
+    assert set(unmet["non_lazy"]) >= {"W_q", "W_up", "act", "W_down", "attn"}
+    assert unmet["non_lazy"] == d.lazy()
 
 
 @pytest.mark.parametrize("optimizer", [SGD, ADAM, MUON])
@@ -169,7 +181,9 @@ def test_logits_unit_at_init_make_the_stream_into_attention_lazy(optimizer):
     d = derive_for(unit(lambda: attention_graph(scale_heads=False), "scores")(), optimizer)
     half = Mono.of(width=F(-1, 2))
     assert d.forward["scores"] == Mono() and d.factors["scores"] == half
-    assert d.unmet() == {"non_lazy": {t: half for t in ("embed", "ln_attn", "W_q", "W_k")}}
+    unmet = d.unmet()
+    assert set(unmet.pop("conflict")) == {"width=1"}
+    assert unmet == {"non_lazy": {t: half for t in ("embed", "ln_attn", "W_q", "W_k")}}
     assert d.params["embed"].mu == half and d.params["ln_attn"].mu == half
 
 
@@ -209,6 +223,154 @@ def test_a_case_split_abandoned_at_its_limit_keeps_the_order_and_says_so(monkeyp
     d = derive_for(dropout_mlp(p=0.2), ADAM, init=sp)
     assert d.enforced == () and set(d.lazy()) >= {"W_in", "h0", "W_h1", "h1"}
     assert d.unmet()["coupled"]["width=1"].startswith("order solution kept: the case split over the desiderata")
+
+
+def test_an_unbounded_desiderata_solve_is_not_reported_as_infeasible(monkeypatch):
+    from tensor_engine.model_zoo.models import dropout_mlp
+    graph = dropout_mlp(p=0.2)
+    init = {"W_out": Mono.of(width=F(-1, 2)), "W_h1": Mono.of(width=F(-1, 2))}
+    real = solve._solve_axis
+
+    def unbounded(*args, **kwargs):
+        desiderata = args[5] if len(args) > 5 else kwargs.get("desiderata", ())
+        if any(item.family in DESIDERATA for item in desiderata):
+            raise solve.Unbounded("test objective has a feasible unbounded ray")
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(solve, "_solve_axis", unbounded)
+    derived = derive_for(graph, ADAM, init=init)
+
+    assert "conflict" not in derived.unmet()
+    assert derived.issues == []
+    assert set(derived.lazy()) >= {"W_in", "h0", "W_h1", "h1"}
+    assert derived.unmet()["coupled"]["width=1"] == (
+        "order solution kept: test objective has a feasible unbounded ray "
+        "(the desiderata are not shown unattainable)"
+    )
+
+
+def test_normalized_half_depth_attention_reports_the_forced_tradeoff():
+    graph = deep_transformer(stream="normalized", branch_scale=Mono.of(depth=F(-1, 2)))
+    derived = derive_for(graph, ADAM)
+    assert derived.params["q_norm"].sigma == Mono.of()
+    assert derived.params["k_norm"].sigma == Mono.of(depth=F(-1, 2))
+    assert derived.forward["scores"] == Mono.of(depth=F(-1, 2))
+    rules = parameterize(derived, ADAM)
+    assert [(derived.params[name].mu, rules[name].eps) for name in ("W_q", "W_k")] == [
+        (Mono.of(width=-1), Mono.of(depth=-1, width=-1)),
+        (Mono.of(width=-1), Mono.of(depth=-1, width=-1)),
+    ]
+    assert any(issue.startswith("degenerate: softmax probs reads its input scores") for issue in derived.issues)
+    conflict = {"depth=1": f"{CONFLICT} ([depth] no alternative of the stability case split "
+                           "'saturated change of res_attn_norm' is attainable)"}
+    assert set(derived.unmet()["conflict"]) == {"depth=1", "depth=1, width=1"}
+    sampled = derived.unmet()["conflict"]["depth=1, width=1"]
+    assert sampled == (f"{CONFLICT} ([depth=1, width=1] no alternative of the stability case split "
+                       "'saturated change of res_attn_norm' is attainable)")
+    assert derived.unmet()["conflict"]["depth=1"] == conflict["depth=1"]
+    assert not any(CONFLICT in issue for issue in derived.issues)
+
+    depth = next(c for c in derived.certificates if c.label == "depth" and c.point)
+    q_sigma, k_sigma = (depth.names.index(f"sigma[{name}_norm]") for name in "qk")
+    q_mu, k_mu = (depth.names.index(f"mu[{name}_norm]") for name in "qk")
+    assert [depth.point[i] for i in (q_sigma, q_mu, k_sigma, k_mu)] == [F(0), F(0), F(-1, 2), F(-1, 2)]
+    assert [depth.objectives.index(i) for i in (q_sigma, q_mu, k_sigma, k_mu)] == [8, 9, 10, 11]
+
+    rejected = next(c for c in derived.certificates if c.label == "depth" and not c.point)
+    assert verify_certificate(rejected) == []
+    leaves = list(_search_leaves(rejected.tree))
+    assert any(NORMALIZED_DECISIVE <= {leaf.whys[row] for row in leaf.infeasible} for leaf in leaves)
+
+    unit_gains = derive_for(graph, ADAM, init={"q_norm": Mono.of(), "k_norm": Mono.of()})
+    assert unit_gains.forward["scores"] == Mono.of()
+    assert unit_gains.unmet()["conflict"]["depth=1"] == conflict["depth=1"]
+    assert unit_gains.unmet()["non_lazy"] == unit_gains.lazy()
+    assert not any(CONFLICT in issue for issue in unit_gains.issues)
+    half = Mono.of(depth=F(-1, 2))
+    assert unit_gains.lazy() == {name: half for name in (
+        "W_q", "W_k", "W_v", "q_norm", "k_norm", "scores", "probs", "attn", "merge", "W_o",
+        "res_attn_norm", "W_up", "act", "W_down", "res_mlp_norm",
+    )}
+
+
+def _search_leaves(node):
+    if node.leaf is not None:
+        yield node.leaf
+    for child in node.children:
+        yield from _search_leaves(child)
+
+
+@pytest.mark.parametrize("stream,qk_norm,decisive", [
+    ("normalized", True, NORMALIZED_DECISIVE),
+    ("normalized", False, NORMALIZED_DECISIVE),
+    ("prenorm", True, {
+        "stream stream changes by O(1) per step",
+        "residual op 'res_mlp' has imposed scale on input 1 (parameters 'W_down', 'W_up', 'ln_mlp')",
+        "ln_mlp's own change is not below its init scale",
+    }),
+])
+def test_half_depth_attention_tradeoff_is_structural(stream, qk_norm, decisive):
+    graph = deep_transformer(stream=stream, qk_norm=qk_norm, branch_scale=Mono.of(depth=F(-1, 2)))
+    derived = derive_for(graph, ADAM)
+    assert derived.forward["scores"] == Mono.of(depth=F(-1, 2))
+    assert derived.delta["scores"] == Mono.of(depth=F(-1, 2))
+    assert derived.unmet()["conflict"]["depth=1"].startswith(CONFLICT)
+    rejected = next(c for c in derived.certificates if c.label == "depth" and not c.point)
+    assert verify_certificate(rejected) == []
+    leaves = list(_search_leaves(rejected.tree))
+    assert all(leaf.infeasible for leaf in leaves)
+    assert any(decisive <= {leaf.whys[row] for row in leaf.infeasible} for leaf in leaves)
+
+
+def _renamed_graph(graph):
+    """A copy with every tensor (an op is named by its output) and parameter renamed positionally, and the name maps."""
+    renamed = copy.deepcopy(graph)
+    tensors = {name: f"value_{i}" for i, name in enumerate(graph.tensors)}
+    params = {name: f"parameter_{i}" for i, name in enumerate(graph.params)}
+    for name, tensor in renamed.tensors.items():
+        tensor.name = tensors[name]
+    for name, param in renamed.params.items():
+        param.name = params[name]
+    renamed.tensors = {tensors[name]: t for name, t in renamed.tensors.items()}
+    renamed.params = {params[name]: p for name, p in renamed.params.items()}
+    return renamed, tensors, params
+
+
+def _renamed(value, names):
+    """``value`` (a string, a dataclass of strings, or a list / dict of them) with every old tensor name replaced."""
+    if isinstance(value, str):
+        for old in sorted(names, key=len, reverse=True):
+            value = re.sub(rf"(?<!\w){re.escape(old)}(?!\w)", names[old], value)
+        return value
+    rename = lambda item: _renamed(item, names)
+    if isinstance(value, dict):
+        return {rename(k): rename(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [rename(v) for v in value]
+    if dataclasses.is_dataclass(value):
+        return dataclasses.replace(value, **{f.name: rename(getattr(value, f.name)) for f in dataclasses.fields(value)
+                                             if isinstance(getattr(value, f.name), str)})
+    return value
+
+
+def test_half_depth_attention_result_does_not_depend_on_names():
+    original = deep_transformer(stream="normalized", branch_scale=Mono.of(depth=F(-1, 2)))
+    renamed, tensors, params = _renamed_graph(original)
+    expected = derive_for(original, ADAM)
+    actual = derive_for(renamed, ADAM)
+    assert {params[n]: (r.sigma, r.mu) for n, r in expected.params.items()} == {
+        n: (r.sigma, r.mu) for n, r in actual.params.items()}
+    assert {tensors[n]: m for n, m in expected.forward.items()} == actual.forward
+    assert {tensors[n]: m for n, m in expected.delta.items()} == actual.delta
+    assert {tensors[n]: m for n, m in expected.lazy().items()} == actual.lazy()
+    assert _renamed(expected.factors, tensors) == actual.factors
+    assert _renamed(expected.issues, tensors) == actual.issues
+    assert expected.unmet().keys() == actual.unmet().keys()
+    for family, found in expected.unmet().items():
+        assert _renamed(found, tensors) == actual.unmet()[family], family
+    assert expected.unmet()["conflict"]
+    rules, rules_renamed = parameterize(expected, ADAM), parameterize(actual, ADAM)
+    assert {params[n]: dataclasses.replace(r, param=params[n]) for n, r in rules.items()} == rules_renamed
 
 
 # ----- the case split ------------------------------------------------------------------------------------

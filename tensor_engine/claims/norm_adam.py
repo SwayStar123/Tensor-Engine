@@ -4,7 +4,9 @@ from __future__ import annotations
 from .core import Claim, claim_exports
 
 AREA = "NormAdam"
-LEAN_IMPORTS = ("TensorEngine.Proofs.NormAdam.Backward",)
+LEAN_IMPORTS = ("TensorEngine.Proofs.NormAdam.Construction",
+                "TensorEngine.Proofs.NormAdam.Moments",
+                "TensorEngine.Proofs.NormAdam.Observables")
 EXTRA_THEOREMS: tuple[str, ...] = ()
 
 NORM_MLP_ADAM_MOMENTS_EXECUTED = Claim(

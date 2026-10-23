@@ -4,8 +4,8 @@
    (they depend on the inputs: e.g. repeated inputs give zero pivots), and the conclusions are those of
    `netsor_relu_mlp_t_steps` for the batch program: pseudo-Lipschitz averages of EVERY degree, every moment, and the
    executed outputs on every batch and evaluation input. -/
-import TensorEngine.Proofs.BatchLimit.ReluEval
 import TensorEngine.Proofs.BatchLimit.Limit
+import TensorEngine.Proofs.BatchLimit.ReluEval
 
 open Filter Topology
 

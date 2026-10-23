@@ -25,11 +25,11 @@ from .elementwise import ADD_FORWARD, LERP_FORWARD, MUL_FORWARD
 from .norm import L2_NORM_BACKWARD, L2_NORM_OUTPUT, RMS_NORM_BACKWARD, RMS_NORM_OUTPUT
 
 AREA = "Positivity"
-# Lean modules the generated statements import (besides Mathlib and TensorEngine.OpsReal): the executable ops of the
-# areas whose primitives are bounded here, and the Gaussian weight law of the Limits area (`Limits.weightLaw`)
-LEAN_IMPORTS = ("Mathlib.MeasureTheory.Measure.MeasureSpaceDef",
-                "TensorEngine.OpsReal.Norm", "TensorEngine.OpsReal.Attention", "TensorEngine.OpsReal.Elementwise",
-                "TensorEngine.Proofs.Limits.Defs")
+# Lean modules the generated statements import: the executable ops of the areas whose primitives are bounded here, and
+# the Gaussian weight law of the Limits area (`Limits.weightLaw`)
+LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.MeasureTheory.Measure.MeasureSpaceDef", "TensorEngine.Ops.Attention",
+                                 "TensorEngine.Ops.Elementwise", "TensorEngine.Ops.Norm", "TensorEngine.OpsReal",
+                                 "TensorEngine.Proofs.Limits.Defs")
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 
 # ----- generic composition (non-cancellation) -------------------------------------------------------------------

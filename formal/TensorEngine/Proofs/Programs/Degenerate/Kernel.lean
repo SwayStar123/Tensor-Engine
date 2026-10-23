@@ -8,8 +8,6 @@ import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Programs.Degenerate.Special
-import TensorEngine.Proofs.Programs.Degenerate.GS
-import TensorEngine.Proofs.Programs.General.X.MPivot
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology
 

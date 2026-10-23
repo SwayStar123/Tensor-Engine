@@ -9,7 +9,6 @@
    theorem (`NonSmooth.pivot_ne_pw`) applies (`Pivots.lean`). -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.AdamRelu.IdealSetup
-import TensorEngine.Proofs.Programs.Adam.Consistent
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology
 

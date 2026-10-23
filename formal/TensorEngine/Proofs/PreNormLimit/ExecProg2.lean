@@ -2,9 +2,7 @@
    step t the G-var is the executed `Ops.linear` / `Ops.linearT` of the initial matrix W_l on the input's row values, and
    the moments are the Gram averages (the norm moment M(l,t) = ms(x_l^t), the Gram moments P, Q, the output f_t and the
    radial moment τ(l,t) = ⟨w_l^t, x_l^t⟩_n). -/
-import Mathlib.Analysis.Real.Sqrt
 import Mathlib.Probability.Moments.Basic
-import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.PreNormLimit.ExecProg
 
 open MeasureTheory ProbabilityTheory Finset

@@ -15,9 +15,8 @@ from __future__ import annotations
 from .core import Claim
 
 AREA = "ResidualLimit"
-LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.ResidualLimit.Stage1", "TensorEngine.Proofs.ResidualLimit.ExecLimit",
-                                 "TensorEngine.Proofs.ResidualLimit.Grad", "TensorEngine.Proofs.ResidualLimit.OneStep",
-                                 "TensorEngine.Proofs.ResidualLimit.Prob", "TensorEngine.Proofs.ResidualLimit.Witness")
+LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.Programs.Degenerate.FrozenDefs",
+                                 "TensorEngine.Proofs.ResidualLimit.ExecInv", "TensorEngine.Proofs.ResidualLimit.Init")
 EXTRA_THEOREMS: tuple[str, ...] = ()
 
 _INIT_NET = (

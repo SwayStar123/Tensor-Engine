@@ -1,0 +1,1016 @@
+import csv
+import json
+import math
+import shutil
+
+import pytest
+import torch
+
+from experiments.models.deepseek import DeepSeekV41, Dims
+from experiments.models.llama import Llama
+from experiments.release import (
+    analyze,
+    check_env,
+    collect,
+    gpt2_reference,
+    pack,
+    preprocess,
+    sweep,
+)
+from experiments.release.data import Order
+from experiments.release.train import digest, main as train_main
+from tests.test_release_train import _tiny_config, _write_data
+
+
+@pytest.fixture
+def real_plots():
+    """Tests whose subject is the landscape PNGs; matplotlib is an optional extra."""
+    pytest.importorskip("matplotlib", reason="plot tests need the `experiments` extra")
+
+
+@pytest.fixture(autouse=True)
+def _no_plots(request, monkeypatch):
+    if "real_plots" not in request.fixturenames:
+        monkeypatch.setattr(analyze, "plot_landscapes", lambda _rows, _output: None)
+
+
+def test_preprocess_shards_and_verify(tmp_path):
+    docs = [("0", "abc"), ("1", "defgh")]
+    manifest = preprocess.encode_documents(
+        docs,
+        lambda text: list(text.encode()),
+        tmp_path,
+        tokenizer="bytes",
+        vocab=256,
+        eos=256,
+        shard_tokens=4,
+    )
+    manifest["source"] = {"dataset": "text", "config": None, "files": []}
+    (tmp_path / "manifest.json").write_text(json.dumps(manifest))
+    assert preprocess.verify(tmp_path)
+    shard = next(tmp_path.glob("*.bin"))
+    content = bytearray(shard.read_bytes())
+    content[0] ^= 1
+    shard.write_bytes(content)
+    assert not preprocess.verify(tmp_path)
+
+
+def test_sweep_grid_and_reference():
+    rows = sweep.generate("medium", "W", "grid", "/does/not/exist")
+    curve = [
+        r
+        for r in rows
+        if r["arch"] == "llama" and r["arm"] == "engine" and r["width"] == 256
+    ]
+    assert [r["log2_lr"] for r in curve] == [-9.5, -9, -8.5, -8, -7.5, -7, -6.5]
+    assert all(
+        r["reference"] == {"batch_seqs": 256, "tokens": 2_100_000_000} for r in curve
+    )
+
+
+def test_tiny_grid_and_pack_decision(tmp_path):
+    rows = sweep.generate("small", "smoke", "tiny", tmp_path)
+    assert len(rows) == 126
+    curve = [
+        row
+        for row in rows
+        if row["arch"] == "deepseek" and row["arm"] == "mup" and row["width"] == 512
+    ]
+    assert [row["log2_lr"] for row in curve] == [-11.5, -11, -10.5, -10, -9.5, -9, -8.5]
+    task_list = tmp_path / "tasks.list"
+    task_list.write_text("# note\nfirst\n\nsecond\nthird\n")
+    assert pack.commands(task_list, 1, 2) == [(5, "third")]
+    assert pack.outcome([0, 0]) == "done"
+    assert pack.outcome([0, 3]) == "requeue"
+    assert pack.outcome([0, 7]) == "failed"
+    assert pack.outcome([3, 7]) == "requeue"    # a failed sibling must not strand the task that asked for a requeue
+
+
+def test_collect_reports_pass_fail_and_missing(tmp_path):
+    (tmp_path / "coord").mkdir()
+    (tmp_path / "coord" / "llama.json").write_text(json.dumps({"passed": True}))
+    (tmp_path / "coord" / "deepseek.json").write_text(json.dumps({"passed": False}))
+    output = collect.collect("1a", tmp_path)
+    summary = (output / "summary.md").read_text()
+    assert "1a.1 coordinates" in summary and "**FAIL**" in summary
+    assert "1a.2 tiny landscape" in summary and "**MISSING**" in summary
+    assert (tmp_path / "collect" / "1a.tar.gz").exists()
+    (tmp_path / "check_env.json").write_text("{}")
+    assert _gate_status("1b", tmp_path, "1b.1") == "FAIL"
+
+
+def test_environment_gate_validates_payload(tmp_path):
+    (tmp_path / "check_env.json").write_text(json.dumps(_environment_payload()))
+    assert _gate_status("1b", tmp_path, "1b.1") == "PASS"
+    payload = _environment_payload()
+    payload["trace"]["deepseek"]["issues"] = ["unsupported op"]
+    (tmp_path / "check_env.json").write_text(json.dumps(payload))
+    assert _gate_status("1b", tmp_path, "1b.1") == "FAIL"
+
+
+def test_duration_parity_smoke_and_requeue_matrices(tmp_path):
+    duration = sweep.generate("small", "D", "grid", tmp_path)
+    llama_engine = [
+        row for row in duration if row["arch"] == "llama" and row["arm"] == "engine"
+    ]
+    proxy = next(row for row in llama_engine if row["duration_factor"] == 1.0)
+    assert proxy["reference"] == {"batch_seqs": 128, "tokens": proxy["tokens"]}
+    # every duration keeps the 1x proxy as its reference, so the engine's duration rule sees tokens / reference
+    assert {
+        (row["duration_factor"], row["tokens"] / row["reference"]["tokens"])
+        for row in llama_engine
+    } == {(0.25, 0.25), (1.0, 1.0), (4.0, 4.0)}
+    assert all(row["reference"] == proxy["reference"] for row in duration if row["arch"] == "llama")
+    parity = sweep.generate("small", "T", "parity", tmp_path)
+    assert [
+        (row["arch"], row["width"], row["depth"], row["batch_seqs"], row["tokens"])
+        for row in parity
+    ] == [("llama", 768, 12, 512, 10_000_000_000)]
+    smoke = sweep.generate("small", "smoke", "smoke", tmp_path)
+    assert all(
+        row["head_dim"] == 16 and row["batch_seqs"] == 8 and row["micro_seqs"] == 4
+        for row in smoke
+    )
+
+
+@pytest.mark.parametrize("arch", ["llama", "deepseek"])
+def test_parameter_estimate_is_exact_model_count(arch):
+    width, depth, vocab, experts = 128, 2, 320, 4
+    if arch == "llama":
+        model = Llama(width, depth, vocab, 128, head_dim=64)
+    else:
+        model = DeepSeekV41(
+            width, depth, experts, vocab=vocab,
+            dims=Dims(**sweep.DEEPSEEK_DIMS),
+        )
+    assert sweep._estimate_params(arch, width, depth, vocab, experts) == sum(
+        parameter.numel() for parameter in model.parameters()
+    )
+
+
+def test_medium_target_resources_follow_time_and_parallel_rules():
+    llama = sweep.base_config("medium", "T", "llama", "engine", 2048, 24, -8, 1)
+    deepseek = sweep.base_config("medium", "T", "deepseek", "engine", 1536, 6, -8, 1)
+    assert llama["nodes"] == 4
+    assert deepseek["nodes"] == 2
+    assert llama["parallel"] == "ddp"
+    assert deepseek["parallel"] == "ddp"
+
+
+def test_bench_has_three_micro_batches_per_release_shape(tmp_path):
+    rows = sweep.generate("medium", "1b", "bench", tmp_path)
+    identities = [
+        tuple(row.get(key) for key in (
+            "arch", "width", "depth", "experts", "batch_seqs", "nodes",
+            "parallel", "micro_seqs", "act_ckpt", "dense_moe_benchmark",
+        ))
+        for row in rows
+    ]
+    assert len(identities) == len(set(identities))
+    assert all(row["tokens"] == 60 * row["batch_seqs"] * row["seq"] for row in rows)
+    shape = next(row for row in rows if row["planned_stage"] == "P" and row["arch"] == "llama")
+    estimate = sweep.base_config("medium", "P", "llama", "engine", shape["width"], shape["depth"], -8, 1)["micro_seqs"]
+    assert sorted(
+        row["micro_seqs"] for row in rows
+        if sweep.shape_key(row) == sweep.shape_key(shape)
+    ) == sorted(value for value in (estimate, estimate // 2, estimate // 4) if value >= 1)
+    assert all(row["stage"] == "bench" and f"micro{row['micro_seqs']}" in row["name"] for row in rows)
+    targets = {(row["arch"], row["width"], row["depth"]) for row in rows if row["planned_stage"] == "T"}
+    assert targets == {("llama", 2048, 24), ("deepseek", 1536, 6)}
+    assert (
+        sweep.generate("small", "requeue", "requeue", tmp_path)[0]["name"]
+        == "requeue-llama"
+    )
+
+
+def test_target_center_is_architecture_specific():
+    rows = []
+    for arch, optima in (("llama", (-10.0, -9.0)), ("deepseek", (-9.0, -10.0))):
+        for width, optimum in zip((256, 512), optima):
+            for lr in (-10.5, -10.0, -9.5, -9.0, -8.5):
+                loss = (lr - optimum) ** 2
+                rows.append(
+                    {
+                        "stage": "W",
+                        "arch": arch,
+                        "arm": "sp",
+                        "seed": 1,
+                        "width": width,
+                        "log2_lr": lr,
+                        "val_loss": loss,
+                        "nonembedding_params": width * width,
+                    }
+                )
+    assert sweep.target_sp_center(rows, "llama") > sweep.target_sp_center(
+        rows, "deepseek"
+    )
+
+
+def test_extend_edge_and_seed_neighbours(tmp_path):
+    for i, lr in enumerate((-10, -9.5, -9)):
+        d = tmp_path / str(i)
+        d.mkdir()
+        config = sweep.base_config("small", "W", "llama", "sp", 256, 8, lr, 1)
+        (d / "final.json").write_text(
+            json.dumps(
+                {
+                    **config,
+                    "config": config,
+                    "val_loss": lr + 11,
+                }
+            )
+        )
+        (d / "config.json").write_text(json.dumps(config))
+    extended = sweep.generate("small", "W", "extend", tmp_path)
+    assert [x["log2_lr"] for x in extended] == [-11, -10.5]
+    seeds = sweep.generate("small", "W", "seeds", tmp_path)
+    assert {(x["seed"], x["log2_lr"]) for x in seeds} == {
+        (2, -10.5),
+        (2, -10),
+        (2, -9.5),
+        (3, -10.5),
+        (3, -10),
+        (3, -9.5),
+    }
+
+
+def test_duration_followups_preserve_each_curve_identity(tmp_path):
+    configs = sweep.generate("small", "D", "grid", tmp_path / "runs")
+    for config in configs:
+        optimum = -10.5 + 0.5 * math.log2(config["duration_factor"])
+        _write_run(tmp_path, {**config, "val_loss": (config["log2_lr"] - optimum) ** 2})
+    followups = sweep.generate("small", "D", "seeds", tmp_path / "runs")
+    llama_sp = [row for row in followups if row["arch"] == "llama" and row["arm"] == "sp"]
+    assert sorted({row["duration_factor"] for row in llama_sp}) == [0.25, 1.0, 4.0]
+    for row in llama_sp:
+        assert row["tokens"] == round(row["reference"]["tokens"] * row["duration_factor"])
+        center = -10.5 + 0.5 * math.log2(row["duration_factor"])
+        assert row["log2_lr"] in {center - 0.5, center, center + 0.5}
+
+
+def test_identity_requires_embedded_fields_and_distinguishes_beta_control():
+    config = sweep.base_config("small", "T", "llama", "engine", 1024, 16, -8, 1)
+    normal = analyze.ExperimentIdentity.from_row({**config, "config": config})
+    held = {**config, "engine_hold_betas": True}
+    assert analyze.ExperimentIdentity.from_row({**held, "config": held}) != normal
+    missing = dict(config)
+    missing.pop("duration_factor")
+    with pytest.raises(ValueError, match="duration_factor"):
+        analyze.ExperimentIdentity.from_row({**missing, "config": missing})
+    with pytest.raises(ValueError, match="disagrees"):
+        analyze.ExperimentIdentity.from_row({**config, "gauge": "unit", "config": config})
+
+
+def test_analysis_math_and_claim():
+    assert analyze.parabola_optimum([-1, 0, 1], [4, 1, 2]) == pytest.approx(0.25)
+    assert analyze.drift_slope([2, 4, 8], [1, 1.5, 2]) == pytest.approx(0.5)
+    assert analyze.claim_verdict([1, 1.2, 1.1], [1.1, 1.2, 1.15])["matches"]
+    assert not analyze.claim_verdict([2, 2.1, 2.05], [1, 1.1, 1.05])["matches"]
+
+
+def test_gpt2_zero_checkpoint_loss():
+    vocab, dim, seq = 7, 4, 3
+    state = {
+        "wte.weight": torch.zeros(vocab, dim),
+        "wpe.weight": torch.zeros(seq, dim),
+        "ln_f.weight": torch.ones(dim),
+        "ln_f.bias": torch.zeros(dim),
+    }
+    inputs = torch.zeros((2, seq), dtype=torch.long)
+    targets = torch.arange(6).reshape(2, seq) % vocab
+    assert gpt2_reference.loss(state, inputs, targets, n_head=2) == pytest.approx(
+        math.log(vocab)
+    )
+
+
+def _write_run(root, row, events=()):
+    config = {
+        "stage": row.get("stage", "smoke"),
+        "arch": row.get("arch", "llama"),
+        "arm": row.get("arm", "engine"),
+        "width": row.get("width", 64),
+        "depth": row.get("depth", 2),
+        "experts": row.get("experts", 0),
+        "tokens": row.get("tokens", 1),
+        "batch_seqs": row.get("batch_seqs", 1),
+        "gauge": row.get("gauge", "mup"),
+        "role_lr": row.get("role_lr", {}),
+        "engine_hold_betas": row.get("engine_hold_betas", False),
+        "transfer_source": row.get("transfer_source", ""),
+        "duration_factor": row.get("duration_factor", 1.0),
+        "reference": row.get("reference", {"batch_seqs": row.get("batch_seqs", 1), "tokens": row.get("tokens", 1)}),
+    }
+    row = {**row, "config": config}
+    path = root / "runs" / row["name"]
+    path.mkdir(parents=True, exist_ok=True)
+    (path / "final.json").write_text(json.dumps(row))
+    (path / "config.json").write_text(json.dumps(config))
+    (path / "log.jsonl").write_text(
+        "".join(json.dumps(event) + "\n" for event in events)
+    )
+
+
+def _gate_status(stage, root, number):
+    """The gate's status as `collect` reports it (it plots before gating)."""
+    summary = (collect.collect(stage, root) / "summary.md").read_text()
+    line = next(line for line in summary.splitlines() if line.startswith(f"| {number} "))
+    return line.split("**")[1]
+
+
+def test_gate_1a1_pass_fail_and_missing(tmp_path):
+    assert _gate_status("1a", tmp_path, "1a.1") == "MISSING"
+    for arch in ("llama", "deepseek"):
+        path = tmp_path / "coord" / f"{arch}.json"
+        path.parent.mkdir(exist_ok=True)
+        path.write_text(
+            json.dumps(
+                {
+                    "passed": True,
+                    "conformance_failures": [],
+                    "criteria": [{"passed": True}],
+                }
+            )
+        )
+    assert _gate_status("1a", tmp_path, "1a.1") == "PASS"
+    (tmp_path / "coord" / "llama.json").write_text(json.dumps({"passed": False}))
+    assert _gate_status("1a", tmp_path, "1a.1") == "FAIL"
+
+
+def _run_trainer(root, name, *, env=None, **changes):
+    """One real trainer invocation on the tiny CPU model; returns its exit code."""
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv("RELEASE_ROOT", str(root))
+        for key, value in (env or {}).items():
+            patch.setenv(key, value)
+        _, path = _tiny_config(root, name, **changes)
+        return train_main(path)
+
+
+def _edit_log(root, name, edit):
+    path = root / "runs" / name / "log.jsonl"
+    events = [json.loads(line) for line in path.read_text().splitlines()]
+    path.write_text("".join(json.dumps(event) + "\n" for event in edit(events)))
+
+
+def _copy_run(root, source, target):
+    shutil.copytree(root / "runs" / source, root / "runs" / target)
+    path = root / "runs" / target / "final.json"
+    row = json.loads(path.read_text())
+    row["name"] = row["config"]["name"] = target
+    path.write_text(json.dumps(row))
+
+
+@pytest.fixture(scope="module")
+def trained_resume_pairs(tmp_path_factory):
+    """Real llama trainer runs of the four gpuresume names: complete, and stopped at step 12 then resumed."""
+    root = tmp_path_factory.mktemp("gpuresume")
+    _write_data(root, windows=300)
+    for deterministic, mode in ((True, "det"), (False, "bf16")):
+        for kind in ("full", "stop"):
+            options = dict(
+                stage="smoke", tokens=30 * 8 * 128, deterministic=deterministic,
+                eval_every=6, eval_tokens=256, final_eval_tokens=256,
+                stop_at_step=12 if kind == "stop" else None,
+            )
+            name = f"gpuresume-llama-{mode}-{kind}"
+            if kind == "stop":
+                assert _run_trainer(root, name, **options) == 3
+            assert _run_trainer(root, name, **options) == 0
+    return root
+
+
+@pytest.fixture
+def resume_root(trained_resume_pairs, tmp_path):
+    shutil.copytree(trained_resume_pairs, tmp_path / "root", ignore=shutil.ignore_patterns("ckpt", "data"))
+    root = tmp_path / "root"
+    for mode in ("det", "bf16"):
+        for kind in ("full", "stop"):
+            _copy_run(root, f"gpuresume-llama-{mode}-{kind}", f"gpuresume-deepseek-{mode}-{kind}")
+    return root
+
+
+def test_gate_1a2_runs_the_real_collect_flow(tmp_path, real_plots):
+    assert _gate_status("1a", tmp_path, "1a.2") == "MISSING"
+    planned = sweep.generate("small", "smoke", "tiny", tmp_path / "absent")
+    for row in planned:
+        _write_run(tmp_path, {**row, "finished": True, "val_loss": 1.0 + (row["log2_lr"] + 8) ** 2})
+    # the gpuresume pairs share the smoke stage and the widths 128 / 256 / 512 but are not part of the landscape
+    for row in sweep.generate("small", "smoke", "gpuresume", tmp_path / "absent"):
+        _write_run(tmp_path, {**row, "finished": True, "val_loss": 1.0})
+    assert _gate_status("1a", tmp_path, "1a.2") == "PASS"
+    assert any((tmp_path / "collect" / "1a").glob("landscape-smoke-llama-*.png"))
+
+    victim = planned[0]
+    diverged = {**victim, "finished": False, "diverged": 5, "val_loss": None, "test_loss": None}
+    _write_run(tmp_path, diverged)
+    assert _gate_status("1a", tmp_path, "1a.2") == "PASS"    # a diverged run is a result
+    _write_run(tmp_path, {**victim, "finished": False, "val_loss": None})
+    assert _gate_status("1a", tmp_path, "1a.2") == "MISSING"    # an unfinished, undiverged one is not
+    _write_run(tmp_path, {**victim, "finished": True, "val_loss": 1.0})
+
+    duplicate = tmp_path / "runs" / "duplicate-directory"
+    shutil.copytree(tmp_path / "runs" / victim["name"], duplicate)
+    assert _gate_status("1a", tmp_path, "1a.2") == "FAIL"
+    shutil.rmtree(duplicate)
+    shutil.rmtree(tmp_path / "runs" / victim["name"])
+    assert _gate_status("1a", tmp_path, "1a.2") == "MISSING"
+
+
+def test_gate_1a3_ignores_wall_clock_fields_of_trainer_records(resume_root):
+    records = [
+        json.loads(line)
+        for line in (resume_root / "runs" / "gpuresume-llama-det-stop" / "log.jsonl").read_text().splitlines()
+    ]
+    full = [
+        json.loads(line)
+        for line in (resume_root / "runs" / "gpuresume-llama-det-full" / "log.jsonl").read_text().splitlines()
+    ]
+    timings = lambda events: [event["seconds"] for event in events if event["kind"] == "train"]
+    assert timings(records) != timings(full)    # the producer's timing fields differ between the two runs
+    assert _gate_status("1a", resume_root, "1a.3") == "PASS"
+
+
+def test_gate_1a3_exact_and_bf16_tolerances(resume_root):
+    def perturb(stopped, factor):
+        """The first train loss of ``stopped`` becomes ``factor`` times that of its complete counterpart."""
+        full = stopped.replace("-stop", "-full")
+        reference = next(
+            json.loads(line)["loss"]
+            for line in (resume_root / "runs" / full / "log.jsonl").read_text().splitlines()
+            if json.loads(line)["kind"] == "train"
+        )
+
+        def edit(events):
+            next(event for event in events if event["kind"] == "train")["loss"] = reference * factor
+            return events
+
+        _edit_log(resume_root, stopped, edit)
+
+    assert _gate_status("1a", resume_root, "1a.3") == "PASS"
+    perturb("gpuresume-llama-bf16-stop", 1 + 0.9e-3)
+    assert _gate_status("1a", resume_root, "1a.3") == "PASS"
+    perturb("gpuresume-llama-bf16-stop", 1 + 1.1e-3)
+    assert _gate_status("1a", resume_root, "1a.3") == "FAIL"
+    perturb("gpuresume-llama-bf16-stop", 1)
+    perturb("gpuresume-deepseek-det-stop", 1 + 1e-12)
+    assert _gate_status("1a", resume_root, "1a.3") == "FAIL"    # deterministic pairs must agree exactly
+
+
+def test_gate_1a3_missing_pair(tmp_path):
+    assert _gate_status("1a", tmp_path, "1a.3") == "MISSING"
+
+
+def _environment_payload():
+    versions = [
+        {"host": host, "gpus": 4, "torch": "2.9", "cuda": "13", "nccl": "2.27"}
+        for host in ("node-a", "node-b")
+        for _ in range(4)
+    ]
+    return check_env._artifact_payload(
+        versions,
+        8,
+        {"llama": True, "deepseek": True},
+        {arch: {"seconds": 1.0, "issues": []} for arch in ("llama", "deepseek")},
+    )
+
+
+def test_gate_1b1_pass_fail_and_missing(tmp_path):
+    assert _gate_status("1b", tmp_path, "1b.1") == "MISSING"
+    (tmp_path / "check_env.json").write_text(json.dumps(_environment_payload()))
+    assert _gate_status("1b", tmp_path, "1b.1") == "PASS"
+    payload = _environment_payload()
+    payload["gpus_per_node"] = [4, 3]
+    (tmp_path / "check_env.json").write_text(json.dumps(payload))
+    assert _gate_status("1b", tmp_path, "1b.1") == "FAIL"
+
+
+def _write_bench_matrix(root, variants=collect.BENCH_VARIANTS):
+    configs = {c["name"]: c for variant in variants for c in sweep.generate(variant, "1b", "bench", root / "absent")}
+    for config in configs.values():
+        row = {
+            **config,
+            "finished": True,
+            "steps": 60,
+            "tokens_per_s": 10.0,
+            "mfu": 0.2,
+            "max_mem_gb": 80.0,
+        }
+        if row["arch"] == "deepseek":
+            row.update(sparse_tokens_per_s=8.0, dense_tokens_per_s=2.0)
+        _write_run(root, row)
+
+
+def test_gate_1b2_pass_fail_and_missing(tmp_path):
+    assert _gate_status("1b", tmp_path, "1b.2") == "MISSING"
+    _write_bench_matrix(tmp_path, variants=("small",))
+    assert _gate_status("1b", tmp_path, "1b.2") == "FAIL"    # MEDIUM's shapes are calibrated in the same stage
+    _write_bench_matrix(tmp_path)
+    assert _gate_status("1b", tmp_path, "1b.2") == "PASS"
+    path = next(
+        path for path in (tmp_path / "runs").glob("*/final.json")
+        if json.loads(path.read_text()).get("bench")
+    )
+    victim = json.loads(path.read_text())
+    for candidate in (tmp_path / "runs").glob("*/final.json"):
+        row = json.loads(candidate.read_text())
+        if sweep.shape_key(row) == sweep.shape_key(victim):
+            row.update(finished=False, oom=True)
+            candidate.write_text(json.dumps(row))
+    assert _gate_status("1b", tmp_path, "1b.2") == "FAIL"
+
+
+def test_collect_picks_largest_safe_micro_and_writes_calibration(tmp_path):
+    _write_bench_matrix(tmp_path)
+    rows = list((tmp_path / "runs").glob("*/final.json"))
+    victim = next(row for row in map(lambda path: json.loads(path.read_text()), rows) if row["arch"] == "llama")
+    same_shape = []
+    for path in rows:
+        row = json.loads(path.read_text())
+        if sweep.shape_key(row) == sweep.shape_key(victim):
+            same_shape.append((path, row))
+    largest_path, largest = max(same_shape, key=lambda item: item[1]["micro_seqs"])
+    largest["max_mem_gb"] = 89.0
+    largest_path.write_text(json.dumps(largest))
+    collect.collect("1b", tmp_path)
+    calibration = json.loads((tmp_path / "calibration" / "micro.json").read_text())
+    expected = max(row["micro_seqs"] for _, row in same_shape if row is not largest)
+    assert calibration[sweep.shape_key(victim)] == expected
+
+
+def test_sweep_consumes_calibration_and_rejects_missing_shape(tmp_path, monkeypatch):
+    monkeypatch.setenv("RELEASE_ROOT", str(tmp_path))
+    config = sweep.base_config("small", "W", "llama", "engine", 256, 8, -8, 1)
+    path = tmp_path / "calibration" / "micro.json"
+    path.parent.mkdir()
+    path.write_text(json.dumps({sweep.shape_key(config): 1}))
+    with pytest.raises(ValueError, match="lacks shape"):
+        sweep.generate("small", "W", "grid", tmp_path / "results")
+    path.write_text(json.dumps({
+        sweep.shape_key(row): 1
+        for row in sweep.generate("small", "1b", "bench", tmp_path / "results")
+    }))
+    rows = sweep.generate("small", "W", "grid", tmp_path / "results")
+    assert all(row["micro_seqs"] == 1 for row in rows)
+
+
+@pytest.fixture(scope="module")
+def trained_requeue(tmp_path_factory):
+    """The real trainer's requeue-llama: stopped at step 15 of 40 (restart 0), then resumed by the same job (restart 1)."""
+    root = tmp_path_factory.mktemp("requeue")
+    _write_data(root, windows=400)
+    options = dict(
+        stage="requeue", tokens=40 * 8 * 128, eval_every=10, eval_tokens=256, final_eval_tokens=256,
+        stop_at_step=15, seed=3,
+    )
+    job = {"SLURM_JOB_ID": "77", "SLURM_ARRAY_JOB_ID": "70", "SLURM_ARRAY_TASK_ID": "2"}
+    assert _run_trainer(root, "requeue-llama", env={**job, "SLURM_RESTART_COUNT": "0"}, **options) == 3
+    assert _run_trainer(root, "requeue-llama", env={**job, "SLURM_RESTART_COUNT": "1"}, **options) == 0
+    return root
+
+
+@pytest.fixture
+def requeue_root(trained_requeue, tmp_path):
+    shutil.copytree(trained_requeue, tmp_path / "root", ignore=shutil.ignore_patterns("ckpt", "data"))
+    return tmp_path / "root"
+
+
+def _change(events, kind, **fields):
+    """Set ``fields`` on the last ``kind`` event of a list."""
+    next(event for event in reversed(events) if event["kind"] == kind).update(fields)
+    return events
+
+
+def test_gate_1b3_accepts_the_trainers_stop_and_resume(requeue_root):
+    assert _gate_status("1b", requeue_root, "1b.3") == "PASS"
+
+
+@pytest.mark.parametrize(
+    "edit",
+    [
+        pytest.param(lambda events: _change(events, "start", slurm_job_id="78"), id="another-job"),
+        pytest.param(lambda events: _change(events, "start", slurm_restart_count=0), id="restart-not-counted"),
+        pytest.param(lambda events: _change(events, "start", resumed_from=14), id="resumed-elsewhere"),
+        pytest.param(
+            lambda events: [event for event in events if not (event["kind"] == "train" and event["step"] == 21)],
+            id="first-step-after-resume-skipped",
+        ),
+        pytest.param(lambda events: _change(events, "train", step=11), id="steps-rewind"),
+        pytest.param(lambda events: _change(events, "train", tokens=1), id="token-counter-off"),
+        pytest.param(
+            lambda events: [event for event in events if event.get("reason") != "stop"], id="no-stop-checkpoint"
+        ),
+    ],
+)
+def test_gate_1b3_rejects_broken_resumes(requeue_root, edit):
+    _edit_log(requeue_root, "requeue-llama", edit)
+    assert _gate_status("1b", requeue_root, "1b.3") == "FAIL"
+
+
+def test_gate_1b3_requires_a_finished_run(requeue_root):
+    path = requeue_root / "runs" / "requeue-llama" / "final.json"
+    row = json.loads(path.read_text())
+    path.write_text(json.dumps({**row, "finished": False}))
+    assert _gate_status("1b", requeue_root, "1b.3") == "FAIL"
+    path.unlink()
+    assert _gate_status("1b", requeue_root, "1b.3") == "MISSING"
+
+
+def _data_records(seed, windows, batch_seqs, world=8):
+    """The data events the trainer logs for steps 0-2: its rank digests of the global batch and the batch itself."""
+    order = Order(windows, seed)
+    events = []
+    for step in range(3):
+        indices = order.global_batch(step, batch_seqs)
+        events.append({
+            "kind": "data",
+            "step": step,
+            "ranks": [digest(Order.rank_slice(indices, rank, world)) for rank in range(world)],
+            "indices": indices.tolist(),
+        })
+    return events
+
+
+def test_gate_1b4_rank_order_pass_fail_and_missing(tmp_path):
+    assert _gate_status("1b", tmp_path, "1b.4") == "MISSING"
+    row = {"name": "requeue-llama", "finished": True, "seed": 5, "batch_seqs": 16, "seq": 128}
+    start = {"kind": "start", "world": 8, "hosts": ["node-a", "node-b"], "order_windows": 500}
+    events = [start, *_data_records(5, 500, 16)]
+    _write_run(tmp_path, row, events)
+    assert _gate_status("1b", tmp_path, "1b.4") == "PASS"
+    wrong = [dict(event) for event in events]
+    wrong[2]["ranks"] = wrong[2]["ranks"][::-1]
+    _write_run(tmp_path, row, wrong)
+    assert _gate_status("1b", tmp_path, "1b.4") == "FAIL"
+    _write_run(tmp_path, row, [*events[:3]])    # step 2 never logged
+    assert _gate_status("1b", tmp_path, "1b.4") == "FAIL"
+    _write_run(tmp_path, row, [{**start, "hosts": ["node-a"]}, *events[1:]])
+    assert _gate_status("1b", tmp_path, "1b.4") == "FAIL"
+
+
+@pytest.mark.parametrize(
+    "variant,dw,target",
+    [
+        ("small", 1_050_000_000, (1024, 16)),
+        ("medium", 2_100_000_000, (2048, 24)),
+    ],
+)
+def test_exact_llama_grid_and_target_matrices(tmp_path, variant, dw, target):
+    grid = sweep.generate(variant, "W", "grid", tmp_path)
+    actual = {
+        (
+            r["stage"],
+            r["arch"],
+            r["arm"],
+            r["width"],
+            r["depth"],
+            r["tokens"],
+            r["log2_lr"],
+            r["seed"],
+        )
+        for r in grid
+        if r["arch"] == "llama"
+    }
+    expected = {
+        ("W", "llama", arm, width, 8, dw, center + offset, 1)
+        for arm, center in (("sp", -10), ("mup", -10), ("engine", -8))
+        for width in (256, 512, 1024, 2048)
+        for offset in (-1.5, -1, -0.5, 0, 0.5, 1, 1.5)
+    }
+    assert actual == expected
+    results = []
+    for arch in ("llama", "deepseek"):
+        depth = 8 if arch == "llama" else 2
+        for width in (256, 512, 1024, 2048):
+            for lr in (-12, -11.5, -11, -10.5, -10, -9.5):
+                config = sweep.base_config(variant, "W", arch, "sp", width, depth, lr, 1)
+                config["name"] = sweep.run_name(config)
+                results.append(
+                    {
+                        **config,
+                        "val_loss": (lr + 10 + 0.5 * math.log2(width / 256)) ** 2,
+                        "nonembedding_params": width * width,
+                        "finished": True,
+                    }
+                )
+        for arm, lr in (("sp", -10), ("mup", -10), ("engine", -8)):
+            config = sweep.base_config(variant, "P", arch, arm, 512, depth, lr, 1)
+            config["name"] = sweep.run_name(config)
+            results.append({**config, "val_loss": 1, "finished": True})
+    for row in results:
+        _write_run(tmp_path, row)
+    target_rows = [
+        r
+        for r in sweep.generate(variant, "T", "target", tmp_path / "runs")
+        if r["arch"] == "llama"
+    ]
+    target_tokens = 20 * sweep._estimate_params("llama", *target)
+    actual_target = {
+        (
+            r["stage"],
+            r["arch"],
+            r["arm"],
+            r["width"],
+            r["depth"],
+            r["tokens"],
+            r["log2_lr"],
+            r["seed"],
+        )
+        for r in target_rows
+    }
+    expected_target = {
+        ("T", "llama", "sp", *target, target_tokens, lr, 1)
+        for lr in (-12.5, -12, -11.5, -11, -10.5)
+    }
+    expected_target |= {
+        ("T", "llama", "engine", *target, target_tokens, -8, seed) for seed in (1, 2, 3)
+    }
+    expected_target |= {
+        ("T", "llama", "sp", *target, target_tokens, -10, 1),
+        ("T", "llama", "mup", *target, target_tokens, -10, 1),
+    }
+    assert actual_target == expected_target
+
+
+def _stage2_fixture(root, engine_drift=0.0):
+    for arch in ("llama", "deepseek"):
+        for arm in ("sp", "engine"):
+            for width in (256, 512, 1024, 2048):
+                optimum = (
+                    (-10 - 0.5 * math.log2(width / 256))
+                    if arm == "sp"
+                    else (-8 + engine_drift * math.log2(width / 256))
+                )
+                for seed in (1, 2, 3):
+                    for offset in (-0.5, 0, 0.5):
+                        lr = optimum + offset
+                        name = f"W-{arch}-{arm}-{width}-{lr}-{seed}"
+                        _write_run(
+                            root,
+                            {
+                                "name": name,
+                                "stage": "W",
+                                "arch": arch,
+                                "arm": arm,
+                                "width": width,
+                                "depth": 8 if arch == "llama" else 2,
+                                "tokens": 1_050_000_000,
+                                "batch_seqs": 256,
+                                "seed": seed,
+                                "log2_lr": lr,
+                                "val_loss": 1 + offset * offset,
+                                "finished": True,
+                            },
+                        )
+        for arm, base in (("engine", 1.0), ("sp", 1.001)):
+            for seed in (1, 2, 3):
+                _write_run(
+                    root,
+                    {
+                        "name": f"T-{arch}-{arm}-{seed}",
+                        "stage": "T",
+                        "arch": arch,
+                        "arm": arm,
+                        "width": 1024,
+                        "depth": 4,
+                        "tokens": 100,
+                        "batch_seqs": 256,
+                        "seed": seed,
+                        "log2_lr": -8,
+                        "test_loss": base + seed * 0.001,
+                        "finished": True,
+                    },
+                )
+        _write_run(
+            root,
+            {
+                "name": f"T-{arch}-beta",
+                "stage": "T",
+                "arch": arch,
+                "arm": "engine",
+                "width": 1024,
+                "depth": 4,
+                "tokens": 100,
+                "batch_seqs": 256,
+                "seed": 1,
+                "log2_lr": -8,
+                "test_loss": 1.0,
+                "engine_hold_betas": True,
+                "finished": True,
+            },
+        )
+    (root / "gpt2_reference.json").write_text(json.dumps({"test_loss": 2.0}))
+    _write_run(
+        root,
+        {
+            "name": "parity",
+            "stage": "parity",
+            "arch": "llama",
+            "arm": "sp",
+            "width": 768,
+            "depth": 12,
+            "tokens": 10_000,
+            "batch_seqs": 512,
+            "seed": 1,
+            "log2_lr": -10,
+            "test_loss": 1.5,
+            "finished": True,
+        },
+    )
+
+
+def test_stage2_gates_pass_fail_missing_duplicate_and_divergence(tmp_path):
+    assert [_gate_status("2", tmp_path, f"2.{i}") for i in range(1, 6)] == [
+        "MISSING"
+    ] * 5
+    _stage2_fixture(tmp_path)
+    assert [_gate_status("2", tmp_path, f"2.{i}") for i in range(1, 6)] == [
+        "PASS", "PASS", "PASS", "PASS", "MISSING"
+    ]
+    victim = tmp_path / "runs" / "W-llama-engine-256--8.0-1" / "final.json"
+    saved = victim.read_text()
+    victim.unlink()
+    assert _gate_status("2", tmp_path, "2.1") == "MISSING"
+    assert _gate_status("2", tmp_path, "2.5") == "MISSING"
+    victim.write_text(saved)
+    row = json.loads(victim.read_text())
+    row["name"] = "duplicate"
+    _write_run(tmp_path, row)
+    assert _gate_status("2", tmp_path, "2.1") == "FAIL"
+    assert _gate_status("2", tmp_path, "2.5") == "MISSING"
+
+    duplicate = tmp_path / "runs" / "duplicate"
+    for path in duplicate.iterdir():
+        path.unlink()
+    duplicate.rmdir()
+    neighbour = tmp_path / "runs" / "W-llama-engine-256--7.5-1" / "final.json"
+    row = json.loads(neighbour.read_text())
+    row["val_loss"] = None
+    neighbour.write_text(json.dumps(row))
+    assert _gate_status("2", tmp_path, "2.5") == "MISSING"
+    assert any(r.get("name") == row["name"] for r in analyze.load_runs(tmp_path))
+
+
+def _save_generated(root, configs, engine_drift=0.0):
+    for config in configs:
+        lr = config["log2_lr"]
+        if config["arm"] == "sp":
+            optimum = -10 - 0.5 * math.log2(config["width"] / 256)
+        else:
+            optimum = -8 + engine_drift * math.log2(config["width"] / 256)
+        row = {
+            **config,
+            "val_loss": 1 + 0.2 * (lr - optimum) ** 2 + (
+                math.log2(config["role_lr"][config["scan_role"]]) ** 2
+                if config.get("scan_role") else 0
+            ),
+            "test_loss": 1 + 0.2 * (lr - optimum) ** 2,
+            "finished": True,
+            "gpu_seconds": 3600.0 * config["nodes"] * 4,
+            "nonembedding_params": config["width"] ** 2 * config["depth"],
+        }
+        _write_run(root, row)
+
+
+def _synthetic_small_run(root, engine_drift=0.0):
+    for stage in ("W", "L", "D", "P"):
+        _save_generated(
+            root, sweep.generate("small", stage, "grid", root / "runs"), engine_drift
+        )
+        _save_generated(
+            root, sweep.generate("small", stage, "extend", root / "runs"), engine_drift
+        )
+        _save_generated(
+            root, sweep.generate("small", stage, "seeds", root / "runs"), engine_drift
+        )
+    _save_generated(
+        root, sweep.generate("small", "T", "target", root / "runs"), engine_drift
+    )
+    _save_generated(
+        root, sweep.generate("small", "T", "target-seeds", root / "runs"), engine_drift
+    )
+    _save_generated(
+        root, sweep.generate("small", "T", "parity", root / "runs"), engine_drift
+    )
+    _save_generated(
+        root, sweep.generate("small", "X", "xglobal", root / "runs"), engine_drift
+    )
+    for _ in range(5):
+        generated = sweep.generate("small", "X", "xroles", root / "runs")
+        assert {row["scan_role"] for row in generated} == {
+            ("in", "hidden", "write", "out", "vector")[_]
+        }
+        _save_generated(root, generated, engine_drift)
+    _save_generated(
+        root, sweep.generate("small", "X", "xfinal", root / "runs"), engine_drift
+    )
+    _save_generated(
+        root, sweep.generate("small", "X", "xtransfer", root / "runs"), engine_drift
+    )
+    _save_generated(
+        root, sweep.generate("small", "X", "xtransfer-seeds", root / "runs"), engine_drift
+    )
+    _save_generated(
+        root, sweep.generate("small", "XT", "xtarget", root / "runs"), engine_drift
+    )
+
+
+def test_stage2_analysis_dry_run_and_planted_drift(tmp_path, real_plots):
+    _synthetic_small_run(tmp_path)
+    analyze.main(["--root", str(tmp_path), "--variant", "small"])
+    output = collect.collect("2", tmp_path)
+    assert _gate_status("2", tmp_path, "2.1") == "PASS"
+    with (tmp_path / "analysis" / "small" / "optima.csv").open() as stream:
+        optima = list(csv.DictReader(stream))
+    width_rows = [
+        row for row in optima if row["stage"] == "W" and row["arch"] == "llama"
+    ]
+    engine = sorted(
+        (int(row["width"]), float(row["log2_lr_optimum"]))
+        for row in width_rows
+        if row["arm"] == "engine"
+    )
+    sp = sorted(
+        (int(row["width"]), float(row["log2_lr_optimum"]))
+        for row in width_rows
+        if row["arm"] == "sp"
+    )
+    assert [value for _, value in engine] == pytest.approx([-8, -8, -8, -8], abs=0.05)
+    assert analyze.drift_slope(*zip(*engine)) == pytest.approx(0, abs=0.05)
+    assert analyze.drift_slope(*zip(*sp)) == pytest.approx(-0.5, abs=0.05)
+    analysis = tmp_path / "analysis" / "small"
+    tuning = (analysis / "gates.md").read_text().split("Tuning GPU-hours:")[1]
+    assert float(next(line for line in tuning.splitlines() if line.startswith("- llama engine")).split(": ")[1]) > 0
+    assert (analysis / "transfer.md").read_text().startswith("# Transfer")
+    assert (analysis / "exploratory.md").read_text().startswith("# Exploratory")
+    for arch in ("llama", "deepseek"):
+        plots = list(output.glob(f"landscape-*-{arch}-*.png"))
+        assert plots and all(path.stat().st_size > 0 for path in plots)
+
+    drifting = tmp_path / "drifting"
+    _synthetic_small_run(drifting, engine_drift=0.3)
+    assert _gate_status("2", drifting, "2.1") == "FAIL"
+
+
+def test_calibration_applies_only_to_planned_stages(tmp_path, monkeypatch):
+    monkeypatch.setenv("RELEASE_ROOT", str(tmp_path))
+    validation = [
+        ("smoke", "tiny"), ("smoke", "gpuresume"), ("smoke", "smoke"), ("T", "parity"), ("requeue", "requeue"),
+    ]
+
+    def micros():
+        return {
+            phase: [(c["name"], c["micro_seqs"]) for c in sweep.generate("small", stage, phase, tmp_path / "absent")]
+            for stage, phase in validation
+        }
+
+    before = micros()
+    _write_bench_matrix(tmp_path)
+    shape = sweep.shape_key(sweep.base_config("small", "W", "llama", "engine", 256, 8, -8, 1))
+    benched = [
+        path for path in (tmp_path / "runs").glob("*/final.json")
+        if sweep.shape_key(json.loads(path.read_text())) == shape
+    ]
+    largest = max(benched, key=lambda path: json.loads(path.read_text())["micro_seqs"])
+    row = json.loads(largest.read_text())
+    largest.write_text(json.dumps({**row, "max_mem_gb": 89.0}))
+    collect.collect("1b", tmp_path)
+    calibrated = json.loads((tmp_path / "calibration" / "micro.json").read_text())[shape]
+    assert calibrated < row["micro_seqs"]
+    assert micros() == before    # tiny, gpuresume, smoke, parity and requeue keep the micro-batch they were sized with
+    grid = sweep.generate("small", "W", "grid", tmp_path / "absent")
+    assert {c["micro_seqs"] for c in grid if sweep.shape_key(c) == shape} == {calibrated}
+    collect.collect("1a", tmp_path)    # 1a after 1b must still gate
+
+
+def test_requeue_run_is_sized_to_two_signal_slices(tmp_path):
+    spec = sweep.PROTOCOL["requeue"]
+    config = sweep.generate("small", "requeue", "requeue", tmp_path)[0]
+    assert (config["nodes"], config["batch_seqs"]) == (2, 256)
+    assert config["batch_seqs"] % (4 * config["nodes"] * config["micro_seqs"]) == 0
+    rate = (
+        sweep._assumed_mfu("llama", 1024) * sweep.PROTOCOL["peak_flops"] * 4 * config["nodes"]
+        / sweep._flops_per_token("llama", 1024, 8, 1024, 50304, 0)
+    )
+    slice_seconds = (spec["minutes"] - spec["lead_minutes"]) * 60
+    assert config["tokens"] / rate == pytest.approx(spec["slices"] * slice_seconds, rel=1e-3)
+    assert config["tokens"] < 5_000_000_000    # was 20B: about ten requeue cycles and never finished
+
+
+def test_tuning_gpu_hours_follow_the_protocol_per_arm(tmp_path):
+    _write_data(tmp_path)
+    runs = [    # name, stage, arm, transfer_source
+        ("p-sp", "P", "sp", ""), ("p-mup", "P", "mup", ""), ("p-engine", "P", "engine", ""),
+        ("t-sp-grid", "T", "sp", ""), ("t-sp-seed", "T", "sp", ""), ("t-sp-transfer", "T", "sp", "proxy"),
+        ("t-engine", "T", "engine", ""), ("w-sp", "W", "sp", ""),
+    ]
+    for name, stage, arm, transfer in runs:
+        assert _run_trainer(tmp_path, name, stage=stage, arm=arm, transfer_source=transfer, tokens=3 * 8 * 128) == 0
+    rows = [json.loads(path.read_text()) for path in (tmp_path / "runs").glob("*/final.json")]
+    seconds = {row["name"]: row["gpu_seconds"] for row in rows}
+    assert all(value > 0 for value in seconds.values())
+    assert analyze.tuning_gpu_hours(rows) == pytest.approx({
+        ("llama", "sp"): seconds["p-sp"] / 3600,
+        ("llama", "mup"): seconds["p-mup"] / 3600,
+        ("llama", "engine"): seconds["p-engine"] / 3600,
+        ("llama", "sp-tuned"): (seconds["t-sp-grid"] + seconds["t-sp-seed"]) / 3600,
+    })

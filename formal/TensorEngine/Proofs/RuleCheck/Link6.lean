@@ -4,7 +4,11 @@
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
-import TensorEngine.Proofs.RuleCheck.Link5
+import TensorEngine.Proofs.Attention
+import TensorEngine.Proofs.Elementwise
+import TensorEngine.Proofs.RuleCheck.ChannelBridgeRule
+import TensorEngine.Proofs.RuleCheck.Link5Basic
+import TensorEngine.Proofs.RuleCheck.Sizes
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false

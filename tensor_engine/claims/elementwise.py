@@ -11,15 +11,11 @@ from ..assumptions import NORM_EPS_DOMINANCE
 from .core import F, Claim, PROBABILITY, claim_exports
 
 AREA = "Elementwise"
-# Lean modules the generated statements import (besides Mathlib and TensorEngine.OpsReal): the area's
-# executable ops over ℝ (formal/TensorEngine/OpsReal/Elementwise.lean; exact GELU: OpsReal/Gelu.lean)
-LEAN_IMPORTS = (
-    "Mathlib.MeasureTheory.Integral.Bochner.Basic",
-    "Mathlib.Probability.CDF",
-    "Mathlib.Probability.Distributions.Gaussian.Real",
-    "TensorEngine.OpsReal.Elementwise",
-    "TensorEngine.OpsReal.Gelu",
-)
+# Lean modules the generated statements import: the area's executable ops (`Ops/NormResidual.lean`; exact GELU:
+# `OpsReal/Gelu.lean`)
+LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Probability.CDF",
+                                 "Mathlib.Probability.Distributions.Gaussian.Real", "TensorEngine.Ops.NormResidual",
+                                 "TensorEngine.OpsReal.Gelu")
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 
 # ----- activations ---------------------------------------------------------------------------------------

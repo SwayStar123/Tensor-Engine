@@ -1,9 +1,7 @@
 /- The Cholesky / Gram-Schmidt coefficient map `cholRec`: unfolding equations, measurability in the Gram
    matrix, and continuity in probability at a Gram matrix whose relevant pivots are nonzero (the only place
    where the nondegeneracy hypothesis enters). -/
-import Mathlib.Analysis.Real.Sqrt
 import Mathlib.Probability.Moments.Basic
-import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Programs.Plumbing
 
 open MeasureTheory ProbabilityTheory Filter Topology

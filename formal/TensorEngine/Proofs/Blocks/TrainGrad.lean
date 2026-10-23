@@ -4,8 +4,8 @@
    executed gradient with D (`aStep_grad`, `eStep_grad`), by forward-mode differentiation through the executed ops
    (tangents) and the adjoint identities (`head_adj` per head, `AttnNet.lin_adj`, `AttnNet.sum_outer`). -/
 import Mathlib.Algebra.BigOperators.Ring.Finset
-import TensorEngine.Proofs.Blocks.TrainAllExec
 import TensorEngine.Proofs.Blocks.HeadGrad
+import TensorEngine.Proofs.Blocks.TrainAllExec
 
 open Finset
 

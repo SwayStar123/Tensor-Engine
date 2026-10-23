@@ -4,9 +4,7 @@ from __future__ import annotations
 from .core import Claim
 
 AREA = "AttentionAdam"
-LEAN_IMPORTS = ("TensorEngine.Proofs.AttentionAdam.MatrixInvariant",
-                "TensorEngine.Proofs.AttentionAdam.OuterRegular",
-                "TensorEngine.Proofs.AttentionAdam.Run",
+LEAN_IMPORTS = ("TensorEngine.Proofs.AttentionAdam.OuterRegular",
                 "TensorEngine.Proofs.AttentionAdam.Bridge")
 EXTRA_THEOREMS: tuple[str, ...] = ()
 

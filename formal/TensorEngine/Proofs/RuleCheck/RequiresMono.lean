@@ -2,7 +2,9 @@
    Every helper and the delta rule of every op kind keep them, so in `forward` (the primitive's forward terms, then
    the grown part's change terms) the checks of the first part are a prefix of the final ones: a per-op theorem
    about the first part that needs its own checks to hold (`forward_residual_sound`) gets them from the whole run's. -/
-import TensorEngine.Proofs.RuleCheck.PerOp7
+import TensorEngine.Proofs.RuleCheck.BackwardBasic
+import TensorEngine.Proofs.RuleCheck.Forward3Basic
+import TensorEngine.Rules.Delta
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false
@@ -153,6 +155,7 @@ theorem kr_depthReadLogitChanges (op : OpInfo) (ds : List (Option Exp)) (p : Opt
   have := kr_structureOf
   have := kr_rankOf
   have := kr_updateGains
+  have := kr_propagationGain op.outputSize Exp.one (shareOf op a)
   kr_tac
 
 /-- The delta rule of every op kind only appends `require_le` checks. -/

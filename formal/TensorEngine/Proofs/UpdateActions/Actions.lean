@@ -5,7 +5,8 @@
 import Mathlib.Probability.Independence.Basic
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
-import TensorEngine.Proofs.RuleCheck.LinkNode
+import TensorEngine.Proofs.RuleCheck.Link4Basic
+import TensorEngine.Proofs.RuleCheck.LinkNodeBasic
 import TensorEngine.Proofs.UpdateActions.Core
 
 set_option linter.unusedSimpArgs false
@@ -15,7 +16,7 @@ open MeasureTheory ProbabilityTheory
 
 namespace TensorEngine.Rules.Actions
 
-open Exp Claims
+open Exp
 
 variable {A : Finset String} {r : String → ℝ}
 variable {Ω : ℝ → Type} [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]

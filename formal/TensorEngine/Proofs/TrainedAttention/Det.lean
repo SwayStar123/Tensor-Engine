@@ -14,7 +14,6 @@
      4 e^{4M} p² |d|² where p bounds the base weights (elementary: no derivative);
    * attention: Cauchy–Schwarz over the keys, and Jensen for a probability row. -/
 import Mathlib.Analysis.Real.Sqrt
-import Mathlib.Algebra.BigOperators.Ring.Finset
 import Mathlib.Algebra.Order.Chebyshev
 import TensorEngine.OpsReal
 
