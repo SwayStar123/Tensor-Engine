@@ -256,7 +256,13 @@ def test_muon_updates_are_finite_rank_in_the_limit():
 
 def test_zero_init_readout_learns_features_from_step_two():
     bad = _bad(_verdicts(mlp_zero_readout(), SGD, MLP_BASE, lr=0.5))
-    assert bad and all(r.step == 1 and "from step 2" in r.verdict for r in bad)
+    assert {(r.quantity, r.name, r.step) for r in bad} == {
+        ("delta", "W_h1", 1), ("delta", "W_in", 1), ("delta", "h0", 1), ("delta", "h1", 1),
+        ("update", "W_h1", 1), ("update", "W_in", 1),
+        ("grad", "W_h1", 0), ("grad", "W_in", 0), ("grad", "h0", 0), ("grad", "h1", 0),
+    }
+    assert all("from step 2" in r.verdict for r in bad if r.step == 1)
+    assert all("from step 1" in r.verdict for r in bad if r.step == 0)
 
 
 def _tf_data():
