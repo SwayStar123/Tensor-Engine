@@ -1413,6 +1413,7 @@ class _Builder:
         self.dims: dict[tuple[int, ...], Dim] = {}
         self.values: dict[str, Any] = {}
         self.groups: dict[str, tuple] = {}         # node name -> the node in every build (base first)
+        self.lookup_balls: dict[str, set] = {}     # parameter -> the norm balls (None: none) of its untransposed lookups
         self.param_owner: dict[int, str] = {}      # data_ptr -> first parameter name (tied weights)
         self.traced = Traced(self.g, {a: v[0] for a, v in axes.items()}, stacks=dict(stacks))
         self.modules = [dict(m.named_modules()) for m in models]
@@ -2341,13 +2342,21 @@ class _Builder:
         return y
 
     def limit_lookup_rows(self, y: Tensor, max_norm: float | None, norm_type: float) -> None:
-        """torch's ``max_norm``: the looked-up rows are renormalised in place into the norm ball before the lookup."""
-        if max_norm is None:
-            return
+        """torch's ``max_norm``: the looked-up rows (the graph's columns) are renormalised in place into the norm ball
+        before the lookup. Every lookup of a table must carry the same ball, since the renormalisation edits the table."""
+        ball = None if max_norm is None else NormBall(float(max_norm), float(norm_type))
         try:
-            self.g.limit_columns(y, NormBall(float(max_norm), float(norm_type)))
+            if ball is not None:
+                self.g.limit_columns(y, ball)
         except ValueError as error:
             raise FrontendError(str(error)) from error
+        name = y.producer.param.name
+        balls = self.lookup_balls.setdefault(name, set())
+        balls.add(ball)
+        if len(balls) > 1:
+            raise FrontendError(f"parameter {name!r} is looked up both with and without max_norm; the in-place "
+                                "renormalisation would change the plain lookup too, so every lookup of a table "
+                                "must use the same max_norm and norm_type")
 
     def parameter_uses(self, node: str, feature_axis: int | tuple[int, ...] = -1) -> Mono:
         """Hard batch-times-position count for a traced parameter use."""

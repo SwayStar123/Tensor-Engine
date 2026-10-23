@@ -62,14 +62,14 @@ class NormBall:
     p: float = 2.0
 
     def __post_init__(self):
-        if not (self.radius > 0 and self.p > 0):
-            raise ValueError(f"a norm ball needs a positive radius and norm type, got {self}")
+        if not (self.radius > 0 and self.p >= 1):
+            raise ValueError(f"a norm ball needs a positive radius and a norm type p >= 1, got {self}")
 
     @property
     def exponent(self) -> Fraction:
         """How a column's norm grows with its length n when its entries are Theta(1): n^(1/p), up to logarithmic factors
         (the sup norm of Gaussian entries grows like sqrt(log n))."""
-        return Fraction(0) if self.p == float("inf") else 1 / Fraction(self.p)
+        return Fraction(0) if self.p == float("inf") else 1 / Fraction(self.p).limit_denominator(1000)
 
 
 @dataclass(eq=False)
@@ -297,10 +297,12 @@ class Graph:
 
     def limit_columns(self, y: Tensor, ball: NormBall) -> None:
         """The column lookup ``y`` renormalises the columns it reads into ``ball`` before reading them, in place on
-        the parameter (`Primitive.constrain`); the parameter's other uses read the clipped table."""
+        the parameter (`Primitive.constrain`); the parameter's other uses read the clipped table. A column is a row of
+        torch's ``(vocab, dim)`` embedding table."""
         from .param_geometry import is_lookup_input
         op = y.producer
-        if op is None or op.kind != "linear" or op.param.group_dims or len(op.param.in_dims) != 1                 or op.attrs["transpose"] or not is_lookup_input(op.inputs[0]):
+        if (op is None or op.kind != "linear" or op.param.group_dims or len(op.param.in_dims) != 1
+                or op.attrs["transpose"] or not is_lookup_input(op.inputs[0])):
             raise ValueError(f"{y.name}: a norm ball constrains the columns of an untransposed lookup (one-hot or "
                              "position-index input) of a matrix with one fan-in dim")
         if op.param.ball not in (None, ball):

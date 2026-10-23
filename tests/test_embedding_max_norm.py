@@ -210,6 +210,27 @@ def test_conflicting_balls_on_one_table_reject():
         trace(Twice, lambda _m: (TOKENS,), (4, 8), {"tokens": "BT"})
 
 
+@pytest.mark.parametrize("first", [True, False])
+def test_a_table_looked_up_with_and_without_max_norm_rejects(first):
+    class Mixed(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.weight = nn.Parameter(torch.randn(7, width))
+
+        def forward(self, tokens, other):
+            clipped = F.embedding(tokens, self.weight, max_norm=0.5)
+            plain = F.embedding(other, self.weight)
+            return clipped + plain if first else plain + clipped
+
+    with pytest.raises(FrontendError, match="both with and without max_norm"):
+        trace(Mixed, lambda _m: (TOKENS, TOKENS.flip(0)), (4, 8), {"tokens": "BT", "other": "BT"})
+
+
+def test_a_norm_ball_needs_a_norm_type_of_at_least_one():
+    with pytest.raises(ValueError, match="p >= 1"):
+        NormBall(1.0, 0.5)
+
+
 def test_embedding_options_must_not_vary_with_the_scaling_axis():
     class Varying(nn.Module):
         def __init__(self, width):
