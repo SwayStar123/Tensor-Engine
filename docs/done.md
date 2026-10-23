@@ -1,10 +1,16 @@
 # Done
+- **Growing position sum/mean forward rules (2026-10-22).** Reductions without reachable trainable parameters use the
+  stated CLT initialisation rule and analytic input-gradient factor. Graphs with reachable trainable parameters reject
+  until parameter-gradient count lineage is tracked, and the reference execution golden records the new primitive.
+  P0.10.3 remains open for maxima and trained-change validation.
+
 - **P0.3 depth-uniform certificates (2026-10-22).** Retained depth-decaying terms uniformly, recorded finite-depth
   dominance thresholds, and added conditional-centering provenance under its stated moment and symmetry assumption.
   DeepTransformerAdam now certifies 19/29 targets; `mu[W_o]` fails its Adam-epsilon bracket at an allowed box corner.
 
 - **P0.3 init-positivity survey tool (2026-10-22).** The direction-aware survey shares the report classifier and the
   frontier suite's case matrix; it fails on unknown, excluded, or issue-bearing cases. The full audit remains open.
+
 - **P0.6 JUPITER bundle (2026-10-22).** `experiments/p06_jupiter.py` packages the LoRA radius, HyperP drift (with
   the `sphere_step_rank` probe and a spectral-normalisation counterfactual), DeepSeek-V4 transfer and mHC grown-gate
   coherence (`mhc_grown_coherence`) runs as sharded, resumable task lists for the release harness; collect validates
@@ -49,6 +55,7 @@
 - **P0.9 centered backward rules (2026-10-22).** Fixed affine Jacobians pass the centered cotangent; parameter-affine
   rules also include their parameter deviation, with lerp preserving the cancellation in `(1 - w)g`. Feature
   reductions annihilate a reduced copy axis; RoPE tightens only axes distinct from its rotary dimension.
+
 
 - **P0.5 mHC executed Sinkhorn bounds (2026-10-15, PR #22).** The engine carries simultaneous-axis Sinkhorn copy
   symmetry, derives and exports its inverse-composed-depth epsilon, and uses either that exponent or the

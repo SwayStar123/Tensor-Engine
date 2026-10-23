@@ -312,11 +312,48 @@ class Graph:
             param: Param | None = None, **attrs) -> Tensor:
         from .primitives import of
 
+        reductions = self._untracked_position_reductions(inputs) if param is not None and param.trainable else ()
+        if reductions:
+            if not any(op.param is param for op in self.ops):
+                del self.params[param.name]
+            reduced = ", ".join(reductions)
+            raise ValueError(
+                f"{name}: parameter {param.name} follows growing position reduction {reduced}; "
+                "downstream parameter-gradient position counts are not represented"
+            )
         op = Op(kind, inputs, None, param, attrs)  # type: ignore[arg-type]
         op.output = self._tensor(name, dims, op)
         op.output.layout = of(op).output_layout(op)
         self.ops.append(op)
         return op.output
+
+    @staticmethod
+    def _untracked_position_reductions(inputs: tuple[Tensor, ...]) -> tuple[str, ...]:
+        """Growing position reductions upstream of inputs, whose remaining use count is not yet represented."""
+        reductions = [op.output.name for op in Graph._upstream_ops(inputs)
+                      if (count := op.attrs.get("untracked_position_count")) is not None and count.powers]
+        return tuple(sorted(reductions))
+
+    @staticmethod
+    def _upstream_ops(inputs: tuple[Tensor, ...]):
+        pending = list(inputs)
+        seen = set()
+        while pending:
+            tensor = pending.pop()
+            if tensor in seen:
+                continue
+            seen.add(tensor)
+            op = tensor.producer
+            if op is None:
+                continue
+            yield op
+            pending.extend(op.inputs)
+
+    @staticmethod
+    def _upstream_trainable_parameters(inputs: tuple[Tensor, ...]) -> tuple[str, ...]:
+        parameters = {op.param.name for op in Graph._upstream_ops(inputs)
+                      if op.param is not None and op.param.trainable}
+        return tuple(sorted(parameters))
 
     def _parameter_uses(self, x: Tensor, dims: tuple[Dim, ...], uses: Mono | None = None,
                         name: str | None = None) -> Mono:

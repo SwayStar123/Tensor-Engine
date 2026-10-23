@@ -3293,6 +3293,8 @@ class _Builder:
 
     def reduction(self, n, args, operation: str) -> Value:
         x = args[0]
+        if x.physical_axes is None and tuple(axis.role for axis in x.axes) != x.storage_axes:
+            x = self.materialize_layout(n, x, n.args[0], force=True, suffix="_source")
         dimensions = self.literal(n, 1, "dim")
         keeps = self.literal(n, 2, "keepdim", False)
         dtypes = self.literal(n, None, "dtype")
@@ -3315,6 +3317,12 @@ class _Builder:
         if len(roles) != 1:
             raise FrontendError(f"{n.name}: mixed position and feature {operation} needs a joint reduction rule")
         if operation == "amax":
+            reduced_sizes = (tuple(x.axes[d].dim.size for d in dims) if roles == {"feat"} else
+                             tuple(self.dim(*self.sizes(n.args[0], d)).size for d in dims))
+            if any(size.powers for size in reduced_sizes):
+                raise FrontendError(
+                    f"{n.name}: a Gaussian maximum over a growing count scales as sqrt(log n), which the "
+                    "power-law exponent IR cannot represent")
             raise FrontendError(f"{n.name}: amax needs a winner-dependent reduction and backward rule")
         keep = keeps[0]
         axes = [Axis(x.axes[k].role, self.dim(*(1 for _ in self.records)) if x.axes[k].role == "feat" else None)
@@ -3325,14 +3333,9 @@ class _Builder:
                             self.dim(*self.sizes(n.args[0], k)) for k, axis in enumerate(x.axes))
         x.tensor.layout = input_shape
         if roles == {"pos"}:
-            if operation != "mean":
-                raise FrontendError(f"{n.name}: {operation} over positions needs a position-scaling rule")
-            position_axes = {k for k, axis in enumerate(x.axes) if axis.role == "pos"}
-            if set(dims) != position_axes:
-                raise FrontendError(f"{n.name}: mean requires all position axes")
-            self.fixed_count(n.args[0], dims, n.name)
             try:
-                output = self.g.position_mean(x.tensor, n.name, dims, keepdim=keep, input_shape=input_shape)
+                output = self.g.position_reduce(x.tensor, n.name, dims, keepdim=keep, input_shape=input_shape,
+                                              operation=operation)
             except ValueError as exc:
                 raise FrontendError(str(exc)) from exc
         else:

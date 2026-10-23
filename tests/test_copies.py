@@ -181,7 +181,7 @@ def test_lerp_copy_indexed_weight_graph_derives_weight_scaled_centered_vjps(monk
     [
         pytest.param("depth_stack", 1, False, [None], [Mono.of(width=-1)], id="depth-stack"),
         pytest.param("depth_push", 2, False, [None, None], [Mono.of(width=-1)] * 2, id="depth-push"),
-        pytest.param("position_mean", 1, False, [None], [Mono.of(width=-1)], id="position-mean"),
+        pytest.param("position_reduce", 1, False, [None], [Mono.of(width=-1)], id="position-reduce"),
         pytest.param("spatial_transform", 1, False, [None], [Mono.of(width=-1)], id="spatial-transform"),
         pytest.param("stop_gradient", 1, False, [None], [None], id="stop-gradient"),
         pytest.param("zero", 1, False, [None], [None], id="zero"),
@@ -196,7 +196,10 @@ def test_new_affine_primitives_center_constant_and_varying_cotangents(
     tensors = tuple(graph.input(f"x{i}", copy_dim, encoding="dense") for i in range(inputs))
     attrs = {"kernel": graph.dim("kernel")} if kind == "shortconv" else {}
     param = graph._param("w", (copy_dim, attrs["kernel"])) if parameter else None
-    op = graph._op(kind, tensors, copy_dim, "y", param=param, **attrs).producer
+    if kind == "position_reduce":
+        op = graph.position_reduce(tensors[0], "y", operation="sum").producer
+    else:
+        op = graph._op(kind, tensors, copy_dim, "y", param=param, **attrs).producer
     weight = Mono.of(width=Fraction(-1, 2))
     scales = ParamScales(weight, None) if parameter else None
     axes = (frozenset({"n"}),) * inputs
