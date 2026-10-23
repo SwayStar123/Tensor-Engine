@@ -1,9 +1,14 @@
 # Findings
 
 Results the engine and its validation produced beyond reproducing published rules: what is believed now, and an
-index of the dated entries. **The full entries are in [`findings_log.md`](findings_log.md)**, newest first and kept
-verbatim. When code, docs or todo items cite "findings <date> '<title>'", that title is listed in the index below.
+index of the dated entries. **The full entries are in [`findings_log.md`](findings_log.md)**, newest first. When code,
+docs or todo items cite "findings <date> '<title>'", that title is listed in the index below.
 
+- [mHC first-step copy deviations and residual-gate transient orders](findings_log.md#2026-10-23--mhc-first-step-copy-deviations-and-residual-gate-transient-orders)
+- [Product-onset coefficient is conditional](findings_log.md#2026-10-22--product-onset-coefficient-is-conditional)
+- [Smooth-map series use exact jets within an explicit budget](findings_log.md#2026-10-22--smooth-map-series-use-exact-jets-within-an-explicit-budget)
+
+- [Executed bounded decay has a float32 contraction gap](findings_log.md#2026-10-22--executed-bounded-decay-has-a-float32-contraction-gap)
 - [A depth supremum is not a uniform lower coefficient](findings_log.md#2026-10-22--a-depth-supremum-is-not-a-uniform-lower-coefficient)
 - [Norm epsilon is exact; frontier fill remains diagnostic](findings_log.md#2026-10-22--norm-epsilon-is-exact-frontier-fill-remains-diagnostic)
 - [Per-block UnitRMS reads the transform domain's fans](findings_log.md#2026-10-22--per-block-unitrms-reads-the-transform-domains-fans)
@@ -142,6 +147,7 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 
 ## Current beliefs (summary; updated 2026-10-22)
 
+At fixed LoRA rank, under the displayed fixed-gradient update formulas, the first zero-init adapter-output change is proportional to a squared-norm pushforward of independent Gaussian row projections ([findings log](findings_log.md#2026-10-22--correction-the-lora-law-is-only-identified-as-a-squared-norm-pushforward)).
 For decoupled MLA, paired contracted feature concatenations derive sqrt(eta) for the per-head NoPE query and key, eta
 for the per-head RoPE query, and no action for the shared RoPE key ([finding](findings_log.md#2026-10-22--qk-clip-decomposes-paired-contracted-concatenations)).
 
@@ -178,9 +184,9 @@ Padding and nearest interpolation change coordinate provenance: they are spatial
 reshapes. Their fixed coordinate maps have exact Tensor Programs semantics; moment, first-step and TP fluctuation
 rules remain open and reject explicitly.
 
-The TP limit expands smooth-map VJPs through Taylor degree eight and explicitly rejects a requested window requiring
-more. For fixed-output norms, it expands every radial-VJP combination retained in `WINDOW` and retains every epsilon
-radial term exactly at the order given by its series exponents. The crossover of the leading radial and ordinary
+The TP limit computes smooth-map coefficients with exact Taylor jets through degree 12, at a cost exponential
+in the degree; denser general maps reject explicitly. For fixed-output norms, it expands every radial-VJP combination retained in `WINDOW` and retains every
+epsilon radial term exactly at the order given by its series exponents. The crossover of the leading radial and ordinary
 monomials is a diagnostic (the minimum over slices), not a deletion rule. Growing-dimension L2 and other zero means
 parity cannot prove remain on the executed or null-tested paths.
 
@@ -409,7 +415,9 @@ before they are relied on.
     is the frozen layer-0 embedding and its pinned zero changes are not the predicted typical-layer stream. At finite
     width step 1 and the SGD deficit hold, while
     steps 2-4 carry an n^-1/2 transient (pre-registered slopes failed there; post hoc two-term fits place the onset at
-    step 2). The ~ln n onset for gradient-linear steps additionally uses a stated linearisation with undetermined λ.
+    step 2). For a verified scalar product saddle, a caller-supplied constant Jacobian conditionally gives the leading
+    crossing coefficient `d / ln(λ)`; amplitude and threshold leave an unknown O(1) intercept. The graph prerequisite
+    and Jacobian remain underived (2026-10-22).
   - The lr-free gap (+0.21 on 2026-10-03; +0.24 against tuned SP in the 2026-10-06 runs) is caused neither by the
     frozen base nor by A's init.
   - On the sphere, A's radius is a gauge for B's lr (exact symmetry, verified), and the sphere executor is not the
@@ -432,7 +440,10 @@ before they are relied on.
   axis); a one-axis permutation is not claimed. Under bounded logits and small positive epsilon, Lean proves
   iteration-uniform entries and a Theta(epsilon) column-defect band. Its defect sensitivity gives an epsilon-scaled
   source-constant rule only at fixed matrix size; growing size uses the whole bound. The full logit-Jacobian and Lean
-  `mix` / `copy_backward` combination semantics remain open. Copy-invariant Jacobians pass centered cotangents;
+  `mix` / `copy_backward` combination semantics remain open. At zero epsilon the two-step TP fixture agrees on the
+  reported copy deviations (only `xh` differs at step 1), but the residual gate's first two transient gradient orders
+  are smaller in TP than in `onset.orders` (findings 2026-10-23 "mHC first-step copy deviations and residual-gate
+  transient orders"; finite width supports TP at step 0). Copy-invariant Jacobians pass centered cotangents;
   Jacobians varying along the copy axis, including RoPE on its rotary dimension, retain the whole-gradient bound.
 
 **Likely, not established** (single seed and/or pre-fix):
@@ -499,6 +510,8 @@ Schedule-free on the sphere and `CurvatureFeedback` were superseded by the anyti
 
 ## Index of entries (newest first; full text in `findings_log.md`)
 
+- [Correction: the LoRA law is only identified as a squared-norm pushforward](findings_log.md#2026-10-22--correction-the-lora-law-is-only-identified-as-a-squared-norm-pushforward)
+- [Fixed-rank LoRA's first fixed-gradient change has squared-norm form](findings_log.md#2026-10-22--fixed-rank-loras-first-fixed-gradient-change-has-squared-norm-form)
 - [Depthwise convolution is vector-like along channel width](findings_log.md#2026-10-07--depthwise-convolution-is-vector-like-along-channel-width)
 
 **2026-10-08**
