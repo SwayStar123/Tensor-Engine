@@ -27,6 +27,7 @@ def rendered_predictions(rules):
     alpha_rule = next(rule for name, rule in rules.items() if name.endswith("hc.alpha_res"))
     alpha = exponent(alpha_rule.lr)
     base_res = exponent(next(rule.lr for name, rule in rules.items() if name.endswith("hc.base_res")))
+    hc_fn = exponent(next(rule.lr for name, rule in rules.items() if name.endswith("hc.fn.weight")))
     depth_sum = 0.0
     sinkhorn = ATTAINS_ENTRIES[("sinkhorn", "delta", "sinkhorn_step_derivative", 0, "dx0")].split(":")[0]
     mixing_attainment = ATTAINS_ENTRIES[("hyper_residual", "delta", "mul_delta", 0, "dx1+factor+gain+gain+x2+x3")].split(":")[0]
@@ -41,6 +42,7 @@ def rendered_predictions(rules):
         "d_br_own": (branch, 0.0, "exact"), "mix_over_br": (mixing - branch, depth_sum, mixing_attainment),
         "a_res0": (exponent(alpha_rule.init_std), 0.0, "exact"), "d_a_res": (alpha, 0.0, "exact"),
         "d_base_res": (base_res, 0.0, "exact"),
+        "hc_fn": (hc_fn, 0.0, "exact"),
     }
 
 QUANTITIES = ("x_rms0", "dev0", "devt", "B0dev", "dB_tot", "dB_own", "mixX_tot", "mixX_own", "mixdev_own",

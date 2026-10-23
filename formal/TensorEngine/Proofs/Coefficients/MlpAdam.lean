@@ -17,9 +17,10 @@ open TensorEngine.Coefficients
     readout_term_noncancellation: the certified term is the source-only change (the bias / gain update alone) rotated through W(0), not the total change of the readout's input; its non-cancellation against the other changes (Dshared[h1], weight updates) is NOT certified
 -/
 /-- Not certified (reason), recorded for the report:
+    mu[W_in]: W_in: Adam pairing bracket is not positive over the constants box ((Fraction(-7536983277627, 3717105346150400000000), Fraction(999992371, 886226830)))
 -/
 def certificate : Certificate where
-  names := ["std[W_in]", "classes[out]", "eps", "size[hidden]", "std[W_h1]", "std[W_out]", "eta", "size[in]"]
+  names := ["std[W_in]", "classes[out]", "eps", "size[hidden]", "std[W_h1]", "std[W_out]", "eta"]
   box := [
     ⟨(1/2), 2⟩,  -- 0: std[W_in]
     ⟨2, 65536⟩,  -- 1: classes[out]
@@ -27,8 +28,7 @@ def certificate : Certificate where
     ⟨1, 65536⟩,  -- 3: size[hidden]
     ⟨(1/2), 2⟩,  -- 4: std[W_h1]
     ⟨(1/2), 2⟩,  -- 5: std[W_out]
-    ⟨(1/10000), 10⟩,  -- 6: eta
-    ⟨1, 65536⟩  -- 7: size[in]
+    ⟨(1/10000), 10⟩  -- 6: eta
   ]
   coefs := [
     -- sigma[W_in]: Theta(1) from step 0; witness rows 0: term of F[W_in], 1: W_in is O(1) at init
@@ -36,14 +36,6 @@ def certificate : Certificate where
     ⟨"sigma[W_in]: ms(W_in) at init, exact",
       (.mul (.theta 0) (.theta 0)),
       ⟨(1/4), 4⟩⟩,
-    -- mu[W_in]: Theta(1) from step 1; witness rows 2: term of Dshared[W_in], 3: W_in changes by O(1) per step
-    --   claims: cross_entropy_uniform_gradient, linear_backward_random, mlp_init_backward, first_step_descent, adam_first_step_pairing; assumptions: vanishing_logits, gradient_independence, one_sample_one_position
-    ⟨"mu[W_in]: ms(change of W_in = k dW x) at step 1, lower bound",
-      (.mul (.mul (.mul (.add (.lit 1) (.mul (.mul (.mul (.mul (.mul (.mul (.lit (-1)) (.inv (.atom .sqrt (.add (.lit 1) (.neg (.inv (.theta 1)))) ⟨(707106781/1000000000), (999992371/1000000000)⟩))) (.atom .sqrt .pi ⟨(88622683/50000000), (35449079/20000000)⟩)) (.theta 2)) (.atom .sqrt (.theta 3) ⟨1, 256⟩)) (.inv (.theta 4))) (.inv (.theta 5)))) (.add (.lit 1) (.mul (.mul (.mul (.mul (.mul (.mul (.lit (-1)) (.inv (.atom .sqrt (.add (.lit 1) (.neg (.inv (.theta 1)))) ⟨(707106781/1000000000), (999992371/1000000000)⟩))) (.atom .sqrt .pi ⟨(88622683/50000000), (35449079/20000000)⟩)) (.theta 2)) (.atom .sqrt (.theta 3) ⟨1, 256⟩)) (.inv (.theta 4))) (.inv (.theta 5))))) (.inv .pi)) (.mul (.theta 6) (.theta 6))),
-      ⟨(318293/100000000000000), (31831/1000)⟩⟩,
-    ⟨"mu[W_in] side: k E|delta| E|x| - nz eps > 0 (Adam step 1 pairing bound valid)",
-      (.mul (.mul (.mul (.mul (.mul (.mul (.mul (.lit (1/2)) (.add (.lit 1) (.mul (.mul (.mul (.mul (.mul (.mul (.lit (-1)) (.inv (.atom .sqrt (.add (.lit 1) (.neg (.inv (.theta 1)))) ⟨(707106781/1000000000), (999992371/1000000000)⟩))) (.atom .sqrt .pi ⟨(88622683/50000000), (35449079/20000000)⟩)) (.theta 2)) (.atom .sqrt (.theta 3) ⟨1, 256⟩)) (.inv (.theta 4))) (.inv (.theta 5))))) (.atom .sqrt (.add (.lit 1) (.neg (.inv (.theta 1)))) ⟨(707106781/1000000000), (999992371/1000000000)⟩)) (.inv (.atom .sqrt .pi ⟨(88622683/50000000), (35449079/20000000)⟩))) (.inv (.atom .sqrt (.theta 3) ⟨1, 256⟩))) (.inv (.theta 7))) (.theta 4)) (.theta 5)),
-      ⟨(297227/100000000000000), (56419/50000)⟩⟩,
     -- mu[b_in]: Theta(1) from step 1; witness rows 8: term of Dshared[b_in], 9: b_in changes by O(1) per step
     --   claims: cross_entropy_uniform_gradient, linear_backward_random, mlp_init_backward, first_step_descent, adam_first_step_pairing; assumptions: vanishing_logits, gradient_independence, one_sample_one_position
     ⟨"mu[b_in]: ms(change of b_in = k db) at step 1, lower bound",

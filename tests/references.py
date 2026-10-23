@@ -7,6 +7,7 @@ A mismatch is a finding, not a failing engine: known ones are listed in
 Exponents are in width n (as Mono). Keys: (param_role, quantity).
 """
 from fractions import Fraction
+from typing import NamedTuple
 
 from tensor_engine import Mono
 
@@ -14,7 +15,7 @@ n = lambda p: Mono.of(width=p)  # noqa: E731
 ONE = Mono()
 
 # Tensor Programs V (muTransfer), Table 3: muP with all multipliers 1
-# (`docs/papers/tp5.md:67-76`).
+# (`docs/papers/tp5.md`, §4.1, [tex: TP5.tex:427-458]).
 # Roles: input weights/all biases, hidden weights, output weights.
 TP5_TABLE3 = {
     ("input", "init_std"): ONE, ("hidden", "init_std"): n("-1/2"), ("output", "init_std"): n(-1),
@@ -24,14 +25,14 @@ TP5_TABLE3 = {
 }
 
 # Complete(d)P (Mlodozeniec et al. 2025), Table 1, width part of Adam epsilon
-# (`docs/papers/complete_d_p.md:72-79`).
+# (`docs/papers/complete_d_p.md`, §4.1, [tab:46-50]).
 # (It notes CompleteP's table had the input-embedding epsilon constant; it should be 1/n.)
 COMPLETE_D_P_EPS = {
     ("input", "adam_eps"): n(-1), ("hidden", "adam_eps"): n(-1), ("bias", "adam_eps"): n(-1),
     ("output", "adam_eps"): ONE,
 }
 
-# CompleteP v4, Table 1 alpha column (`docs/papers/completep.md:50-91`). These are the
+# CompleteP v4, Table 1 alpha column (`docs/papers/completep.md`, §4.1, [main:168-243]). These are the
 # paper's native output-multiplier-gauge claims, not an engine derivation. The table has no
 # QK-norm rows, no epsilon claim for norms/biases, and no weight-decay claim outside hidden
 # linear weights, so those cells are deliberately absent.
@@ -76,7 +77,7 @@ COMPLETEP_BRANCH_SCALE = {
 }
 
 # u-muP (Blake et al. 2024): unit-scale init, width in multipliers; Adam LR per role
-# (`docs/papers/u_mup.md:80-85`).
+# (`docs/papers/u_mup.md`, §4, [s4:45-56]).
 U_MUP = {
     ("input", "multiplier"): ONE, ("hidden", "multiplier"): n("-1/2"), ("output", "multiplier"): n(-1),
     ("hidden", "unit_adam_lr"): n("-1/2"), ("output", "unit_adam_lr"): ONE,
@@ -84,9 +85,19 @@ U_MUP = {
 }
 
 # All-Spectral Scion LMO scale ~ sqrt(fan_out / fan_in), interpreted here as the
-# orthogonal-step coefficient (`docs/papers/scion.md:101-110`), not a paper LR table.
+# orthogonal-step coefficient (`docs/papers/scion.md`, §4, [Method:121-127]), not a paper LR table.
 MUON_SPECTRAL = {
     ("input", "muon_lr"): n("1/2"), ("hidden", "muon_lr"): ONE, ("output", "muon_lr"): n("-1/2"),
+}
+
+# Kimi K3 dimensions and Per-Head Muon rule (`docs/papers/kimi_k3.md:36-43`): the report gives 96 heads and width
+# 7,168; the pinned released configuration gives KDA head dimension 128. Neither states which fans the RMS multiplier reads.
+KIMI_K3_PER_HEAD_MUON = {"heads": 96, "head_dim": 128, "model_dim": 7168}
+
+# Kimi K2, QK-Clip's MLA assignments (`docs/papers/kimi_k2.md:22-32`). Values are shares of
+# log(gamma_h); zero means the shared parameter is deliberately unchanged.
+KIMI_K2_MLA_QK_CLIP = {
+    "q_nope": Fraction(1, 2), "k_nope": Fraction(1, 2), "q_rope": Fraction(1), "k_rope": Fraction(0),
 }
 
 KNOWN_DISAGREEMENTS = {
@@ -149,11 +160,11 @@ KNOWN_DISAGREEMENTS[("COMPLETE_D_P_TRANSFORMER", "ln_f", "adam_eps")] = (
     "code is not public. Likely a table error in Complete(d)P."
 )
 
-# Complete(d)P Table 1 (`docs/papers/complete_d_p.md:62-89`), batch-size (m_B) and token (m_D)
+# Complete(d)P Table 1 (`docs/papers/complete_d_p.md`, §4.1, [tab:39-44]), batch-size (m_B) and token (m_D)
 # factors applied to every AdamW group. SGD's linear rule is prior work (Krizhevsky 2014;
 # Goyal et al. 2017; Jastrzebski et al. 2017; no reference files, not checked). Malladi et al.
-# give Adam's square-root rule at fixed data (`docs/papers/adaptive_sde.md:94-100`);
-# Complete(d)P gives AdamLH weight decay m_lambda = m_eta^2 (`docs/papers/complete_d_p.md:104`).
+# give Adam's square-root rule at fixed data (`docs/papers/adaptive_sde.md`, §4, [sqrt_scaling:9]);
+# Complete(d)P gives AdamLH weight decay m_lambda = m_eta^2 (`docs/papers/complete_d_p.md`, §4.3, [cdp:109]).
 COMPLETE_D_P_SCHEDULE = {
     "lr": Mono.of(batch="1/2", tokens="-1/2"),
     "weight_decay": Mono.of(batch="1/2", tokens="-1/2"),
@@ -214,20 +225,20 @@ KNOWN_DISAGREEMENTS[("GQA_MUP", "kv_projection", "growing_repetition")] = (
 
 # Router rules are deliberately separate: these papers make different scaling assumptions.
 # μP-for-MoE fixes the expert count and uses the output-weight gauge
-# (`docs/papers/mup_moe.md:38,51-62`): init variance 1, multiplier 1/n, Adam LR 1.
+# (`docs/papers/mup_moe.md`, §4, [L:192-211]): init variance 1, multiplier 1/n, Adam LR 1.
 MUP_MOE_ROUTER_FIXED = {
     "init_std": ONE, "multiplier": n(-1), "adam_lr": ONE,
 }
 
 # Complete-μE Table 2 calls the router ordinary backbone μP
-# (`docs/papers/complete_mue.md:101,115-123`): hidden-style std and Adam LR.
+# (`docs/papers/complete_mue.md`, §4, [L:1018-1024]): hidden-style std and Adam LR.
 COMPLETE_MUE_ROUTER = {
     "init_std": n("-1/2"), "multiplier": ONE, "adam_lr": n(-1),
 }
 
-# MSSP Table 1, weight-multiplier-free μP columns (`docs/papers/moe_mss.md:62-84`):
-# Regime I has fixed M and K; Regime III jointly grows M, K, N and N_e. The router
-# entries are sourced at `docs/papers/moe_mss.md:81-84`, including epsilon M^-1.
+# MSSP Table 1, weight-multiplier-free μP columns (`docs/papers/moe_mss.md`, §4.1, [main:692-701]), as width
+# exponents: Regime I has fixed M and K; Regime III grows M, K, N and N_e together (M ~ N), so its
+# epsilon M^-1 L^-1 is n(-1) and Regime I's L^-1 has no width part (depth is not a recorded axis).
 MSSP_ROUTER_REGIME_I = {
     "init_std": n(-1), "multiplier": ONE, "sgd_lr": n(-1), "adam_lr": n(-1), "adam_eps": ONE,
 }
@@ -263,14 +274,6 @@ DEPTH_COHERENCE_CLAIMS = {
     ("COMPLETE_D_P", "multiplier"): None,
 }
 
-DEPTH_COHERENCE_SOURCES = {
-    "COMPLETEP": ("docs/papers/completep.md:40", "docs/papers/completep.md:135-140"),
-    "DEPTH_MUP": ("docs/papers/tp6.md:98", "docs/papers/tp6.md:150-160"),
-    "BORDELON": ("docs/papers/depthwise.md:10", "docs/papers/depthwise.md:96-135"),
-    "YAO_NFD": ("docs/papers/infinite_depth_dynamics.md:10", "docs/papers/infinite_depth_dynamics.md:153"),
-    "COMPLETE_D_P": ("docs/papers/complete_d_p.md:67", "docs/papers/complete_d_p.md:112"),
-}
-
 _DEPTH_DESIDERATUM = (
     "Not a coherence disagreement: every paper that analyses it has own updates coherent and propagated changes "
     "independent, matching the engine's current whole-channel reading (`rules.depth_coherence`). The multiplier follows "
@@ -290,3 +293,220 @@ ATTENTION_LOGIT_SCALE = {"TP5": n(-1), "U_MUP": n(-1), "MULTIHEAD_LIMITS": n(-1)
 # With head_dim fixed and heads growing the multiplier is constant: TP5 (`docs/papers/tp5.md:129`), DiT-muP
 # (`docs/papers/dit_mup.md:32`).
 ATTENTION_LOGIT_SCALE_HEADS = {"TP5": ONE, "DIT_MUP": ONE}
+
+
+PAPER_CLAIM_RECORDS = {
+    name: globals()[name] for name in (
+        "TP5_TABLE3", "COMPLETE_D_P_EPS", "COMPLETEP_ALPHA_HALF", "COMPLETEP_ALPHA_ONE",
+        "COMPLETEP_BRANCH_SCALE", "U_MUP", "MUON_SPECTRAL", "COMPLETE_D_P_TRANSFORMER",
+        "COMPLETE_D_P_SCHEDULE", "POWER_LINES_ADAMW", "MUP_MOE_ROUTER_FIXED",
+        "COMPLETE_MUE_ROUTER", "MSSP_ROUTER_REGIME_I", "MSSP_ROUTER_REGIME_III",
+        "DEPTH_COHERENCE_CLAIMS", "ATTENTION_LOGIT_SCALE", "ATTENTION_LOGIT_SCALE_HEADS",
+    )
+}
+
+
+class Source(NamedTuple):
+    file: str  # the docs/papers file holding the excerpt
+    lines: str  # `prefix:N` or `prefix:first-last`, the `% [prefix:N]` anchors of its TeX lines
+    cell: int | None = None  # the `&`-separated column of the joined lines
+    variance: bool = False  # the excerpt states a variance, the record a standard deviation
+    term: str | None = None  # the value-bearing expression inside the cell
+    bind: tuple[tuple[str, str | Fraction | None], ...] = ()  # symbol -> axis, None (constant) or number
+
+
+_CP = "docs/papers/completep.md"
+_CDP = "docs/papers/complete_d_p.md"
+_TP5 = "docs/papers/tp5.md"
+_UMUP = "docs/papers/u_mup.md"
+_MOE = "docs/papers/mup_moe.md"
+_MUE = "docs/papers/complete_mue.md"
+_MSSP = "docs/papers/moe_mss.md"
+_TP6 = "docs/papers/tp6.md"
+
+# CompleteP Table 1 rows (three TeX lines each, first line given); cell 3 is the alpha column.
+_CP_ROWS = {
+    "emb_init": 183, "emb_lr": 186, "preln_init": 190, "preln_lr": 193, "hidden_init": 197, "hidden_lr": 200,
+    "bias_lr": 203, "hidden_wd": 206, "branch": 210, "final_init": 217, "final_lr": 220, "unemb_init": 224,
+    "unemb_lr": 227, "unemb_fwd": 230, "block_eps": 234, "emb_unemb_eps": 237,
+}
+# Complete(d)P table lines; cell 2 is mu-P, 3 Complete(d)P, 4 the batch/token factor.
+_CDP_ROWS = {
+    "emb_init": 33, "hidden_init": 34, "unemb_init": 37, "emb_lr": 40, "hidden_lr": 41, "norm_lr": 42,
+    "unemb_ln_lr": 43, "unemb_lr": 44, "hidden_eps": 47, "emb_eps": 49, "out_eps": 50, "wd": 53, "beta1": 58,
+    "beta2": 59, "steps": 61,
+}
+# TP5 Table 3 rows and the column of each role in them.
+_TP5_ROWS = {"init": "tex:449-450", "sgd": "tex:451-452", "adam": "tex:453-454"}
+_TP5_COLUMNS = {
+    "init": {"output": 3, "hidden": 6},
+    "sgd": {"input": 1, "bias": 1, "output": 4, "hidden": 7},
+    "adam": {"input": 1, "bias": 1, "output": 3, "hidden": 6},
+}
+_UMUP_ROWS = {"mult": "s4:52-53", "lr": "s4:56-57"}
+_MSSP_ROWS = {"init": "main:692-693", "sgd": "main:695-696", "adam": "main:698-699", "eps": "main:701-702"}
+_ETA = ((r"\eta", None),)  # the global learning rate of u-muP's and Depth-muP's tables
+
+
+def _completep_sources(alpha):
+    bind = ((r"\alpha", alpha),)
+
+    def cell(row, variance=False, term=None):
+        return Source(_CP, f"main:{_CP_ROWS[row]}-{_CP_ROWS[row] + 2}", 3, variance, term, bind)
+
+    sources = {}
+    for name in ("ln_f", "b_ln_f"):
+        sources[(name, "init_std")] = cell("final_init", True)
+        sources[(name, "lr")] = cell("final_lr")
+    sources.update({
+        ("embed", "init_std"): cell("emb_init", True), ("embed", "lr"): cell("emb_lr"),
+        ("embed", "eps"): cell("emb_unemb_eps"),
+        ("unembed", "init_std"): cell("unemb_init", True),
+        ("unembed", "multiplier"): cell("unemb_fwd", term="m_N^{-1}"),
+        ("unembed", "lr"): cell("unemb_lr"), ("unembed", "eps"): cell("emb_unemb_eps"),
+    })
+    for name in _COMPLETEP_PRE_LN:
+        sources[(name, "init_std")] = cell("preln_init", True)
+        sources[(name, "lr")] = cell("preln_lr")
+    for name in _COMPLETEP_HIDDEN:
+        sources[(name, "init_std")] = cell("hidden_init", True)
+        sources[(name, "lr")] = cell("hidden_lr")
+        sources[(name, "eps")] = cell("block_eps")
+        sources[(name, "weight_decay")] = cell("hidden_wd")
+    for name in _COMPLETEP_HIDDEN_BIASES:
+        sources[(name, "lr")] = cell("bias_lr")
+    return sources
+
+
+def _cdp(row, cell, variance=False, term=None):
+    return Source(_CDP, f"tab:{_CDP_ROWS[row]}", cell, variance, term)
+
+
+def _complete_d_p_transformer_sources():
+    # Parse width factors from the mu-P column; Complete(d)P adds only depth factors.
+    sources = {
+        ("embed", "adam_lr"): _cdp("emb_lr", 2), ("embed", "adam_eps"): _cdp("emb_eps", 2),
+        ("embed", "init_std"): _cdp("emb_init", 2, True),
+        ("W_q0", "init_std"): _cdp("hidden_init", 2, True),
+        ("ln_attn0", "adam_lr"): _cdp("norm_lr", 2), ("ln_attn0", "adam_eps"): _cdp("hidden_eps", 2),
+        ("ln_f", "adam_lr"): _cdp("unemb_ln_lr", 2), ("ln_f", "adam_eps"): _cdp("out_eps", 2),
+        ("unembed", "adam_lr"): _cdp("unemb_lr", 2), ("unembed", "adam_eps"): _cdp("out_eps", 2),
+        ("unembed", "init_std"): _cdp("unemb_init", 2, True),
+    }
+    for name in ("W_q0", "W_o0", "W_down0"):
+        sources[(name, "adam_lr")] = _cdp("hidden_lr", 2)
+        sources[(name, "adam_eps")] = _cdp("hidden_eps", 2)
+    return sources
+
+
+def _mssp_sources(column, bind, init_term=None):
+    # bind maps M and L onto recorded axes.
+    return {
+        quantity: Source(_MSSP, _MSSP_ROWS[row], column, term=term, bind=bind)
+        for quantity, row, term in (
+            ("init_std", "init", init_term), ("sgd_lr", "sgd", None), ("adam_lr", "adam", None), ("adam_eps", "eps", None))
+    }
+
+
+# Every record field is in exactly one of PAPER_CLAIM_EVIDENCE (a Source that states it) and UNSOURCED_PAPER_CLAIMS
+# (the reason it has none); tests/test_paper_references.py checks both against its pinned list of unsourced fields.
+PAPER_CLAIM_EVIDENCE = {
+    "TP5_TABLE3": {
+        (role, quantity): Source(_TP5, _TP5_ROWS[row], column, variance=row == "init")
+        for row, quantity in (("init", "init_std"), ("sgd", "sgd_lr"), ("adam", "adam_lr"))
+        for role, column in _TP5_COLUMNS[row].items()
+    },
+    "COMPLETE_D_P_EPS": {
+        ("input", "adam_eps"): _cdp("emb_eps", 2),
+        ("hidden", "adam_eps"): _cdp("hidden_eps", 2),
+        ("bias", "adam_eps"): _cdp("hidden_eps", 2),
+        ("output", "adam_eps"): _cdp("out_eps", 2),
+    },
+    "COMPLETEP_ALPHA_HALF": _completep_sources(Fraction(1, 2)),
+    "COMPLETEP_ALPHA_ONE": _completep_sources(Fraction(1)),
+    "COMPLETEP_BRANCH_SCALE": {
+        alpha: Source(_CP, f"main:{_CP_ROWS['branch']}-{_CP_ROWS['branch'] + 2}", 3, term=r"{m_L}^{-\alpha}",
+                      bind=((r"\alpha", alpha),))
+        for alpha in (Fraction(1, 2), Fraction(1))
+    },
+    "U_MUP": {
+        (role, quantity): Source(_UMUP, _UMUP_ROWS[row], column, bind=_ETA)
+        for role, column in (("input", 2), ("hidden", 3), ("output", 4))
+        for quantity, row in (("multiplier", "mult"), ("unit_adam_lr", "lr"))
+    },
+    "COMPLETE_D_P_TRANSFORMER": _complete_d_p_transformer_sources(),
+    "COMPLETE_D_P_SCHEDULE": {
+        "lr": _cdp("emb_lr", 4),
+        "weight_decay": _cdp("wd", 4),
+        "one_minus_beta1": _cdp("beta1", 3),
+        "one_minus_beta2": _cdp("beta2", 3),
+        "eps": _cdp("hidden_eps", 4),
+        "steps": _cdp("steps", None, term=r"\frac{\mDD}{\mBB}"),
+    },
+    "MUP_MOE_ROUTER_FIXED": {
+        "init_std": Source(_MOE, "L:204", 1, True, r"\textcolor{darkgreen}{$1.0$}"),
+        "multiplier": Source(_MOE, "L:204", 2, term=r"\textcolor{darkgreen}{$1/d_\text{input}$}"),
+        "adam_lr": Source(_MOE, "L:204", 3, term=r"\textcolor{gray}{$1.0$}"),
+    },
+    "COMPLETE_MUE_ROUTER": {
+        "init_std": Source(_MUE, "L:383-388", 4), "multiplier": Source(_MUE, "L:383-388", 2),
+        "adam_lr": Source(_MUE, "L:383-388", 5),
+    },
+    "MSSP_ROUTER_REGIME_I": _mssp_sources(1, (("M", None), ("L", None)), init_term="$N^{-1}$"),
+    "MSSP_ROUTER_REGIME_III": _mssp_sources(3, (("M", "width"), ("L", None))),
+    "DEPTH_COHERENCE_CLAIMS": {
+        ("COMPLETEP", "multiplier"): Source(
+            _CP, f"main:{_CP_ROWS['branch']}-{_CP_ROWS['branch'] + 2}", 3, term=r"{m_L}^{-\alpha}",
+            bind=((r"\alpha", Fraction(1)),)),
+        ("DEPTH_MUP", "multiplier"): Source(_TP6, "main:131", 1, bind=(("a", None),)),
+        ("BORDELON", "multiplier"): Source("docs/papers/depthwise.md", "L:453", term=r"1/\sqrt{L}"),
+        ("YAO_NFD", "multiplier"): Source("docs/papers/infinite_depth_dynamics.md", "prelim:19", term=r"1/\sqrt{L}"),
+    },
+    "ATTENTION_LOGIT_SCALE": {
+        "TP5": Source(_TP5, "tex:520", term="1/d"),
+        "U_MUP": Source(
+            _UMUP, "sB:25", term=r"\alpha_{\mathrm{attn}} \,d_{\mathrm{head}}^{-1}",
+            bind=((r"\alpha_{\mathrm{attn}}", None),)),
+    },
+}
+
+_COHERENCE_PROSE = "per-layer update coherence is argued in prose, not stated as an exponent in a cell"
+UNSOURCED_PAPER_CLAIMS = {
+    "TP5_TABLE3": {
+        (role, "init_std"): "Table 3 prints 1/fan_in; that an input weight's or bias's fan_in does not grow with width is "
+        "the caption's fan definition, not a cell value"
+        for role in ("input", "bias")
+    },
+    "MUON_SPECTRAL": {
+        (role, "muon_lr"): "an engine reading of Scion's LMO scale sqrt(fan_out / fan_in), not a paper learning-rate table"
+        for role in ("input", "hidden", "output")
+    },
+    "COMPLETE_D_P_TRANSFORMER": {
+        ("q_norm0", quantity): "the table has no QK-norm learning-rate row, and its QK-norm epsilon row has no mu-P cell (NA) "
+        "and a depth-only Complete(d)P cell"
+        for quantity in ("adam_lr", "adam_eps")
+    },
+    "POWER_LINES_ADAMW": {
+        "timescale_tpp": "the fitted exponent -0.527 is stated in tokens per parameter, which needs the tokens and "
+        "parameters axes",
+        "weight_decay_at_fixed_n_b_eta": "derived from the timescale law lambda = B / (eta D tau), not stated",
+    },
+    **{
+        regime: {"multiplier": "the table is multiplier-free; no router multiplier is stated and ONE is the gauge"}
+        for regime in ("MSSP_ROUTER_REGIME_I", "MSSP_ROUTER_REGIME_III")
+    },
+    "DEPTH_COHERENCE_CLAIMS": {
+        **{(paper, kind): _COHERENCE_PROSE
+           for paper in ("COMPLETEP", "DEPTH_MUP", "BORDELON", "YAO_NFD") for kind in ("own", "prop")},
+        ("COMPLETE_D_P", "own"): "records that the paper makes no depth-coherence claim",
+        ("COMPLETE_D_P", "prop"): "records that the paper makes no depth-coherence claim",
+        ("COMPLETE_D_P", "multiplier"): "records that the paper derives no multiplier, only the CompleteP family m_L^-alpha",
+    },
+    "ATTENTION_LOGIT_SCALE": {
+        "MULTIHEAD_LIMITS": "Result 1 states alpha_A = 1 in the paper's attention-exponent convention, not a width exponent"
+    },
+    "ATTENTION_LOGIT_SCALE_HEADS": {
+        paper: "a constant multiplier stated in prose (the rules 'already work', the 1/sqrt(d) logit kept), not a cell"
+        for paper in ("TP5", "DIT_MUP")
+    },
+}
