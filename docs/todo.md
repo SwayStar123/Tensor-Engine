@@ -756,6 +756,14 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
         $L^{-\alpha}$ residual factors. Open: lower and execute the paper's width-varying per-head ALiBi table through
         `frontend.trace(check=True)`; that lowering is not implemented.
 
+    **Prior-art follow-ups from Modula** (`references/modula`, `docs/papers/modular_norm.md`; 2026-10-23):
+    - orthogonal init as an init law (exact top singular value instead of a Gaussian's expected one);
+    - a normalised-update gauge as the safe default (robust when the stated alignment / coherence assumptions fail),
+      with the plain derived exponents as the expert mode;
+    - a release README section in the style of Modula's "golden rules": the assumptions in plain language, then
+      what they imply for width, depth and attention;
+    - a Stiefel parameter manifold next to `Sphere` (later).
+
 11. **Paper-reference follow-ups.** The shallow-horizon and audited CompleteP/Complete(d)P 9b references use
     checked content citations (the whole target sentence or row); 163 of the 188 `PAPER_CLAIM_RECORDS` fields have
     evidence parsed from literal TeX excerpts in `docs/papers` (strict parser: an undefined symbol is an error), the
