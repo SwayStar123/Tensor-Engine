@@ -579,10 +579,9 @@ def _module_state_preserved(models: list[nn.Module]):
     try:
         yield
     finally:
-        with torch.no_grad():
-            for t, value, grad in saved:
-                t.copy_(value)
-                t.grad = grad
+        for t, value, grad in saved:
+            t.data.copy_(value)          # .data: no version bump, so views recorded during the run stay usable
+            t.grad = grad
 
 
 def _probe_effective_positions(builder, examples, loss_fn) -> None:
