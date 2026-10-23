@@ -20,7 +20,8 @@ from .core import Claim
 AREA = "AttentionLimit"
 LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.AttentionLimit.Limit", "TensorEngine.Proofs.AttentionLimit.Grad",
                                  "TensorEngine.Proofs.AttentionLimit.Step2", "TensorEngine.Proofs.AttentionLimit.AdamFirst",
-                                 "TensorEngine.Proofs.AttentionLimit.Step2Limit")
+                                 "TensorEngine.Proofs.AttentionLimit.Step2Limit",
+                                 "TensorEngine.Proofs.AttentionLimit.Step2G")
 EXTRA_THEOREMS: tuple[str, ...] = (
     "Programs.AttnNet.Step2.score2_closed", "Programs.AttnNet.Step2.score2_ne_zero", "Programs.AttnNet.Step2.score2_leading",
     "Programs.AttnNet.Step2.score2_example", "Rules.Actions.adamDir_one_step", "Rules.Actions.row_sign",
@@ -336,6 +337,32 @@ ATTENTION_STEP2_LIMIT = Claim(
 """,
 )
 
+ATTENTION_STEP2_GENERAL_CLOSED_FORM = Claim(
+    name="attention_step2_general_closed_form",
+    used_by=("the general-S numerical check in tests/test_claims_attention_limit.py::"
+             "test_step2_general_s_closed_form and the remaining attention_step2_limit_general proof"),
+    statement=("For the hand-derived orthonormal-token, squared-loss, uniform-attention calculus, the candidate "
+               "general-S step-2 score has the displayed factorisation, agrees with `Step2.score2` at S=2, and has "
+               "a nonzero (1, 0) score for every S≥2 when the target is supported at position 0 (the S = 2 witness embedded; "
+               "witnesses exercising positions ≥ 2 are not proved). Identification with `attnMomStar` and executed convergence "
+               "remain open."),
+    terms=(),
+    lean_identity="""
+(∀ {S : ℕ} (η : ℝ) (y : Fin S → ℝ) (p q : Fin S),
+  Programs.AttnNet.Step2G.score2 η y p q =
+    6 * η ^ 2 * Programs.AttnNet.Step2G.c1 η y p * Programs.AttnNet.Step2G.P p q *
+      (Programs.AttnNet.Step2G.g y q - ∑ q', Programs.AttnNet.Step2G.g y q' * Programs.AttnNet.Step2G.P p q')) ∧
+(∀ (η : ℝ) (y : Fin 2 → ℝ) (p q : Fin 2),
+  Programs.AttnNet.Step2G.score2 η y p q = Programs.AttnNet.Step2.score2 η y p q) ∧
+(∀ {S : ℕ} (η : ℝ) (y : Fin S → ℝ) (p q : Fin S), η ≠ 0 →
+  Programs.AttnNet.Step2G.c1 η y p ≠ 0 → Programs.AttnNet.Step2G.P p q ≠ 0 →
+  Programs.AttnNet.Step2G.g y q ≠ ∑ q', Programs.AttnNet.Step2G.g y q' * Programs.AttnNet.Step2G.P p q' →
+  Programs.AttnNet.Step2G.score2 η y p q ≠ 0) ∧
+(∀ {S : ℕ} (hS : 2 ≤ S), Programs.AttnNet.Step2G.score2 (1 / 2)
+  (fun p : Fin S => if p.val = 0 then 1 else 0) ⟨1, hS⟩ ⟨0, by omega⟩ ≠ 0)
+""",
+)
+
 
 ATTENTION_ADAM_FIRST_STEP = Claim(
     name="attention_adam_first_step",
@@ -376,4 +403,4 @@ ATTENTION_ADAM_FIRST_STEP = Claim(
 
 CLAIMS: tuple[Claim, ...] = (ATTENTION_T_STEPS_EXECUTED, ATTENTION_BACKWARD_IS_GRADIENT, ATTENTION_LIMIT,
                              ATTENTION_T_STEPS_LIMIT, ATTENTION_INIT_UNIFORM, ATTENTION_STEP2_CLOSED_FORM,
-                             ATTENTION_STEP2_LIMIT, ATTENTION_ADAM_FIRST_STEP)
+                             ATTENTION_STEP2_LIMIT, ATTENTION_STEP2_GENERAL_CLOSED_FORM, ATTENTION_ADAM_FIRST_STEP)

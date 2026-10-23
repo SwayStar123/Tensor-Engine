@@ -12,8 +12,9 @@ import torch
 from tensor_engine import Mono, derive_for, parameterize
 from tensor_engine.assumptions import USES_RANK, Assumptions
 from tensor_engine.calculus import ADAM, MUON, Chain, Elementwise, Orthogonal, executed_transforms, transform_named
-from tensor_engine.geometry import DEEPSEEK_V41, MOONLIGHT
+from tensor_engine.geometry import DEEPSEEK_V41, MOONLIGHT, PRESETS
 from tensor_engine.graph import Graph
+from tensor_engine.param_geometry import param_geometry
 from tensor_engine.update_norms import (BALANCED_FLAT_SPECTRUM, CLIP_AS_MULTIPLIER, Balanced, UnitRMS, clip_factor,
                                         score_clip_factors)
 
@@ -99,6 +100,45 @@ def test_executed_rms_matching_is_the_published_formula():
         assert 0.6 * gamma < u.pow(2).mean().sqrt().item() < 1.25 * gamma
 
 
+def test_unit_rms_block_constant_matches_exact_random_orthogonal_updates():
+    """The closed form gamma sqrt(max(rows, cols)) gives RMS gamma on every full-rank orthogonal block."""
+    gen = torch.Generator().manual_seed(17)
+    blocks, rows, cols, gamma = 5, 7, 11, 0.2
+    updates = []
+    for _ in range(blocks):
+        q, _ = torch.linalg.qr(torch.randn(cols, rows, generator=gen))
+        updates.append(q.T)
+    coefficient = gamma / Orthogonal().full_rank_rms(rows, cols)
+    normalised = torch.stack(updates) * coefficient
+    assert normalised.square().mean(dim=(-2, -1)).sqrt().tolist() == pytest.approx([gamma] * blocks, rel=1e-6)
+
+
+def test_block_unit_rms_assignment_refines_moonlight_structurally():
+    g = Graph()
+    d = g.dim("d", width=1)
+    heads = g.dim("heads", width=1)
+    head_dim = g.dim("head_dim")
+    x = g.input("x", d)
+    g.grouped(x, heads, head_dim, "blocks")
+    hidden = g.act(g.linear(x, d, "input_matrix"), "relu")
+    g.linear(hidden, d, "matrix")
+    geometry = param_geometry(g)
+    optimizer = PRESETS["block_unit_rms"].optimizer
+    assert isinstance(optimizer.transform_for(g.params["blocks"], geometry["blocks"]), UnitRMS)
+    assert isinstance(optimizer.transform_for(g.params["matrix"], geometry["matrix"]), UnitRMS)
+
+
+def test_kimi_k3_block_vs_full_unit_rms_factor():
+    """K3's released dimensions make a full-projection maximum fan sqrt(12/7) larger than a head block's."""
+    from tests.references import KIMI_K3_PER_HEAD_MUON
+    shape = KIMI_K3_PER_HEAD_MUON
+    orthogonal = Orthogonal()
+    block_rms = orthogonal.full_rank_rms(shape["head_dim"], shape["model_dim"])
+    full_rms = orthogonal.full_rank_rms(shape["heads"] * shape["head_dim"], shape["model_dim"])
+    factor = block_rms / full_rms
+    assert factor == pytest.approx(math.sqrt(12 / 7))
+
+
 def test_rms_matching_uses_each_stacked_members_shape():
     """A stack is a collection of independent transform domains: each block is orthogonalised and multiplied by
     gamma sqrt(max(rows, cols)), rather than treating the members times rows as one full-matrix fan-out."""
@@ -122,6 +162,41 @@ def test_rms_matching_uses_each_stacked_members_shape():
     assert torch.allclose(-weight, expected, atol=1e-6)
     flattened_scale = gamma * math.sqrt(max(members * rows, cols))
     assert not torch.allclose(-weight, expected * flattened_scale / (gamma * math.sqrt(max(rows, cols))))
+
+
+def test_block_unit_rms_graph_groups_execute_each_member_separately():
+    """The graph bridge preserves `Param.group_dims`, so the optimizer transforms each member as its own matrix."""
+    from tensor_engine.torch_model import GraphModel, Shape, param_groups
+    from tensor_engine.torch_optim import EngineOptimizer
+
+    graph = Graph()
+    members = graph.dim("members", groups=1)
+    rows = graph.dim("rows")
+    cols = graph.dim("cols")
+    graph.loss(graph.grouped(graph.input("x", cols, encoding="dense"), members, rows, "W"))
+    optimizer = PRESETS["block_unit_rms"].optimizer
+    derivation = derive_for(graph, optimizer)
+    rules = parameterize(derivation, optimizer)
+    sizes = {"members": 3, "rows": 4, "cols": 5}
+    model = GraphModel(graph, derivation, rules, Shape(sizes, {"groups": 1.0}, {}))
+    weight = model.params["W__0"]
+    gradient = torch.randn(weight.shape, generator=torch.Generator().manual_seed(23))
+    weight.grad = gradient.clone()
+    groups = param_groups(model, 1.0, 1e-7, optimizer=optimizer)
+    group = next(group for group in groups if group["name"] == "W__0")
+    before = weight.detach().clone()
+    EngineOptimizer(groups).step()
+
+    expected = torch.stack([
+        0.2 / Orthogonal().full_rank_rms(sizes["rows"], sizes["cols"])
+        * Orthogonal().execute(member, {}, 1, (0.9, 0.99), 1e-7)
+        for member in gradient
+    ])
+    assert group["group_ndim"] == 1
+    assert torch.allclose(before - weight, expected, atol=1e-6)
+    flattened = 0.2 / Orthogonal().full_rank_rms(sizes["members"] * sizes["rows"], sizes["cols"])
+    assert not torch.allclose(before - weight, expected * flattened
+                              * Orthogonal().full_rank_rms(sizes["rows"], sizes["cols"]) / 0.2)
 
 
 def test_rank_one_gradient_rms_by_shape_and_by_actual():
@@ -265,6 +340,125 @@ def test_clip_plan_is_read_from_the_graph():
     g.loss(g.linear(g.reshape(g.attend(g.softmax(s, "p"), q, "o"), (d,), "m"), g.dims["vocab"], "head"))
     (op,) = [op for op in g.ops if op.kind == "contract"]
     assert [(name, share, per) for name, _, share, per in clip_plan(g, op).entries] == [("W_q", 1.0, True)]
+
+
+def _concatenated_score(*, one_sided=False, counts=(2, 2), retained=False, positions=False,
+                        incompatible=False, unscalable=False, shared_parts=False):
+    """A small contraction exposing concat structure without relying on a traced model."""
+    g = Graph()
+    source, heads = g.dim("source"), g.dim("heads")
+    first, second = g.dim("first"), g.dim("second")
+    if incompatible:
+        second_key = g.dim("second_key")
+    else:
+        second_key = second
+    combined = g.dim("combined")
+    x = g.input("x", source, encoding="dense")
+
+    def parts(side, number):
+        dims = [first, second_key if side == "k" else second]
+        if shared_parts:
+            value = g.linear(x, first, f"W_{side}")
+            return [value] * number
+        values = []
+        for index in range(number):
+            dim = dims[index]
+            value = g.linear(x, dim, f"W_{side}{index}")
+            values.append(g.norm(value, f"unit_{side}{index}", gain=False) if unscalable
+                          and index == 1 else value)
+        return values
+
+    q_parts, k_parts = parts("q", counts[0]), parts("k", counts[1])
+    if retained:
+        q_parts = [g.reshape(value, (first, first), f"qr{i}") for i, value in enumerate(q_parts)]
+        k_parts = [g.reshape(value, (first, first), f"kr{i}") for i, value in enumerate(k_parts)]
+        q = g.concat(q_parts, (combined, first), "q")
+        k = g.concat(k_parts, (combined, first), "k")
+        over = first
+    elif positions:
+        q_parts = [g.linear(x, first, f"W_q_position{i}") for i in range(counts[0])]
+        k_parts = [g.linear(x, first, f"W_k_position{i}") for i in range(counts[1])]
+        q = g.concat(q_parts, (first,), "q", along="positions")
+        k = g.concat(k_parts, (first,), "k", along="positions")
+        over = first
+    else:
+        q = g.concat(q_parts, (combined,), "q")
+        k = g.linear(x, combined, "W_k_whole") if one_sided else g.concat(k_parts, (combined,), "k")
+        over = combined
+    score = g.contract(q, k, over=over, name="score", scale=ONE)
+    g.loss(score)
+    return g, score.producer
+
+
+def test_score_clip_decomposes_only_paired_contracted_feature_concats():
+    """Position and retained-axis concats are not additive contraction decompositions."""
+    from tensor_engine.score_clip import clip_plan
+
+    for options in ({"positions": True}, {"retained": True}):
+        graph, score = _concatenated_score(**options)
+        assert clip_plan(graph, score).entries == ()
+
+    graph, score = _concatenated_score(one_sided=True)
+    with pytest.raises(ValueError, match="score: contracted feature concatenations must occur on both score operands"):
+        clip_plan(graph, score)
+
+
+def test_score_clip_rejects_invalid_component_decompositions():
+    from tensor_engine.score_clip import clip_plan
+
+    graph, score = _concatenated_score(counts=(2, 1))
+    with pytest.raises(ValueError, match="score: cannot pair concatenated score operands"):
+        clip_plan(graph, score)
+
+    graph, score = _concatenated_score(incompatible=True)
+    with pytest.raises(ValueError, match="score: concatenated score component contracted shapes do not match"):
+        clip_plan(graph, score)
+
+    graph, score = _concatenated_score(unscalable=True)
+    with pytest.raises(ValueError, match="score: no parameter scales score component"):
+        clip_plan(graph, score)
+
+
+def test_score_clip_coalesces_shared_component_parameters_and_clips_exactly():
+    """A whole projection feeding two equal components is scaled once, not once per component."""
+    from tensor_engine.score_clip import ScoreClip, clip_plan
+    from tensor_engine.torch_model import GraphModel, Shape
+
+    graph, score = _concatenated_score(shared_parts=True)
+    plan = clip_plan(graph, score)
+    assert [(name, share) for name, _, share, _ in plan.entries] == [("W_q", 0.5), ("W_k", 0.5)]
+    derivation = derive_for(graph, ADAM)
+    model = GraphModel(graph, derivation, parameterize(derivation, ADAM),
+                       Shape({"source": 3, "heads": 1, "first": 2, "second": 2, "combined": 4}, {}, {}))
+    values = torch.randn(2, 5, 3, generator=torch.Generator().manual_seed(18))
+    before = model(None, inputs={"x": values}, record=True)[1]["score"][0]
+    tau = 0.6 * before.abs().max().item()
+    clip = ScoreClip(model, tau=tau)
+    model(None, inputs={"x": values})
+    assert clip.apply() == {"score": 1}
+    after = model(None, inputs={"x": values}, record=True)[1]["score"][0]
+    assert torch.allclose(after, before * (tau / before.abs().max()), rtol=1e-5, atol=1e-8)
+
+
+def test_score_clip_rejects_conflicting_shared_component_actions():
+    """One projection cannot take both a half-share and a full-share from distinct score components."""
+    from tensor_engine.score_clip import clip_plan
+
+    graph = Graph()
+    source, heads = graph.dim("source"), graph.dim("heads")
+    feature, combined = graph.dim("feature"), graph.dim("combined")
+    x = graph.input("x", source, encoding="dense")
+    shared_q = graph.linear(x, (heads, feature), "W_q")
+    q_parts = [graph.rope(shared_q, f"q_part_{index}", over=feature) for index in range(2)]
+    per_head_k = graph.linear(x, (heads, feature), "W_k_nope")
+    shared_k = graph.expand(graph.linear(x, feature, "W_k_rope"), (heads, feature), "shared_k")
+    q = graph.concat(q_parts, (heads, combined), "q")
+    k = graph.concat([per_head_k, shared_k], (heads, combined), "k")
+    score = graph.contract(q, k, over=combined, name="score", scale=ONE)
+    graph.loss(score)
+
+    with pytest.raises(ValueError, match="score: score components overlap at parameter W_q"):
+        clip_plan(graph, score.producer)
 
 
 def test_score_clip_uses_each_primitives_coordinate_route():

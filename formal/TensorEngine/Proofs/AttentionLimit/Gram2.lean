@@ -182,7 +182,6 @@ lemma Z_fv : (∀ p ζ, ZZ (Tag.fv p) ζ = XX (Tag.fv p) ζ) := by
   · exact h.1
   · exact h.2
 
-
 /-! ### Linear forms in the coordinates -/
 
 /-- The linear form with coefficient vector α in the coordinates. -/
@@ -566,10 +565,6 @@ local macro "lsimp" : tactic =>
   `(tactic| simp only [lin_add, lin_sub, lin_smul, lin_sum, lin_bs])
 
 /-! ### The forward uses of block 1: Gram with block 0 and Cholesky entries -/
-
-lemma Gt_fv_bo0 (q p : Fin 2) : Ch.GT η y (Tag.fv q : Tag 2 2 2) (Tag.bo 0 p : Tag 2 2 2) = 0 := by
-  rw [Ch.GT_symm]
-  exact Gt_bo0_fv η y p q
 
 lemma Gam_fo1_fo0 (p p' : Fin 2) :
     GamN (Tag.fo 1 p : Tag 2 2 2) (Tag.fo 0 p' : Tag 2 2 2) = Step2.M p p' := by

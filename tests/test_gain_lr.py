@@ -26,6 +26,7 @@ def _draw(seed, widths=(64, 128, 256, 512), orthogonal_scale=1.0):
     graph, z_name = _graph()
     derivation = derive_for(graph, ADAM)
     rules = parameterize(derivation, ADAM)
+    readout_op = next(op for op in graph.ops if op.param is not None and op.param.name == "readout")
     names = (
         "rms", "aligned", "orthogonal", "linearization", "logit_norm",
         "exploding_logit_norm", "null_aligned", "null_linearization",
@@ -39,6 +40,7 @@ def _draw(seed, widths=(64, 128, 256, 512), orthogonal_scale=1.0):
         shape = Shape({"hidden": widths[0], "out": 4}, {"width": ratio}, {})
         torch.manual_seed(seed * 1009 + width)
         model = GraphModel(graph, derivation, rules, shape).double()
+        assert model.weight_std(readout_op) == widths[0] ** -0.5 / (width / widths[0])
         x = torch.randn(1, 1, width, generator=generator, dtype=torch.double)
         (before,), recorded = model(None, record=True, retain_grad=True, inputs={"x": x})
         # Keep the cotangent independent of the initialized weights.  Conditioning on a
