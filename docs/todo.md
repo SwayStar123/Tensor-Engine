@@ -650,8 +650,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        appended key/value attention reject (`require_square_first_step`): they need the cross-position between-sequence
        covariance of the k/v projections' gradients and the source-axis Jacobian transport, followed by executed
        calibration and wrong-count detectors; top-k selector covariance, and a static key axis of unknown size against a
-       position-varying query. Square causal attention: W_q's signal covariance (the query axis, independent rows) misses
-       the executed one by about half (the first row has no score gradient; findings 2026-10-23);
+       position-varying query. Square attention: W_v's step coherence is 6-7% below the executed reference (its kernel
+       8-10% off; unexplained), and `use_kernels.coherence`'s formula is checked only on executed covariances, not
+       against a measured function-space step of these projections;
 
        reshapes, recorded reduction-layout guards, finite appended-attention position metadata, and SDPA
        grouped-query key/value broadcasting are done

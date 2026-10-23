@@ -3,6 +3,21 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-23 — The query gradient's position covariance is the score rows' second moments
+
+Setup of the two entries below. dq_t = f Sum_s dS_ts k_s, dS_t = P_t (dP_t - <P_t, dP_t>), dP_ts = dO_t . v_s. For score
+rows independent across queries and exchangeable over their n_t visible keys (values exchangeable over positions), with
+Lambda the correlation of dO over the query rows and Pi_t the centring projector on row t's visible keys:
+E[dS_t dS_t'^T] = Lambda_tt' D_tt', D_tt = beta_t Pi_t (beta_t = row energy / (n_t - 1)), D_tt' = gamma_t gamma_t' Pi_t Pi_t'
+(gamma_t = (1 - E Sum p^2) / (n_t - 1)). So Cov(dq_t, dq_t') = Lambda_tt' tr(D_tt' K) and Cov(dk_s, dk_s') =
+Sum_tt' Lambda_tt' Q_tt' D_tt'[s, s'] (K, Q: the keys' and queries' position covariances); between sequences both vanish
+(`softmax.ScoreRows`; a Monte Carlo of the shipped softmax backward agrees within 3%). The diagonal growth recorded below
+is the row energy at this point's score RMS (about 3, sharp rows: (0, 1.03, 1.39, 1.59) normalised); at uniform weights
+it would fall ((n - 1) / n^2). The engine had the per-row energies but gave the query rows identity. Now W_q's uses and
+loss kernel are 7% (i.i.d. law) and 9% (skewed law) off (were 53%, and 53% / 83%) and R = 3.25 against 3.26-3.30
+(was 2.88); W_k is unchanged (4-5%, R 1%). The score-row law is stated (`softmax.SCORE_ROWS`); the residual includes
+the self-attended score q_t . k_t, which is not exchangeable with the others.
+
 ## 2026-10-23 — The query projection's first-step signal covariance misses causal attention's first row
 
 Setup of the key-gradient entry below (square causal attention, T = 4, batch 4, width 8, Adam, 600 executed passes; reproduce both laws with
