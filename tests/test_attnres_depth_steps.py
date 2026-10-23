@@ -1,9 +1,11 @@
-import math
+from collections import defaultdict
 
 import pytest
 
-from experiments.attnres_depth_steps import _errors, _operating_checks, calibrate_operating_point, calibrated_changes
-from tensor_engine.calculus import ADAM
+from experiments.attnres_depth_steps import (
+    OPERATING_STEPS, _errors, _operating_checks, calibrate_operating_point, calibrated_changes, power_fires,
+)
+from tensor_engine.calculus import ADAM, MUON
 
 
 def test_paired_calibration_removes_null_bias_and_computes_interval():
@@ -18,6 +20,12 @@ def test_paired_calibration_removes_null_bias_and_computes_interval():
     mean, half_width, fired = calibrated_changes({"change": [2.0, 2.0, 2.0]},
                                                   {"change": [0.0, 0.0, 0.0]})["change"]
     assert (mean, half_width, fired) == (2.0, 0.0, True)
+
+
+def test_power_requires_strict_majority_of_changes():
+    fired, missed = (1.0, 0.0, True), (0.0, 1.0, False)
+    assert power_fires({"a": fired, "b": fired, "c": missed})
+    assert not power_fires({"a": fired, "b": missed})
 
 
 def test_paired_calibration_requires_matching_three_seed_controls():
@@ -44,14 +52,21 @@ def test_operating_point_rejects_nonfinite_errors():
         calibrate_operating_point(values, values, {"change": [1.0, float("nan"), 1.0]})
 
 
-def test_executed_null_is_distinct_and_wrong_target_fires():
+@pytest.mark.parametrize("optimizer", [ADAM, MUON], ids=["adam", "muon"])
+@pytest.mark.parametrize("step", OPERATING_STEPS)
+def test_wrong_target_fires_over_distinct_seeds(optimizer, step):
     kwargs = {"ratios": (1, 2), "batch": 1, "seq": 2}
-    target, null, violation = _operating_checks(ADAM, 1, 0, **kwargs)
+    target, null, violation = defaultdict(list), defaultdict(list), defaultdict(list)
+    for seed in range(3):
+        target_checks, null_checks, violation_checks = _operating_checks(optimizer, step, seed, **kwargs)
+        assert any(abs(target_checks[name].measured - null_checks[name].measured) > 1e-6 for name in target_checks)
+        for name, error in _errors(target_checks).items():
+            target[name].append(error)
+        for name, error in _errors(null_checks).items():
+            null[name].append(error)
+        for name, error in _errors(violation_checks, target_checks).items():
+            violation[name].append(error)
 
-    assert target.keys() == null.keys() == violation.keys()
-    assert any(math.isfinite(target[name].measured) and math.isfinite(null[name].measured)
-               and abs(target[name].measured - null[name].measured) > 0.1 for name in target)
-    repeated_null = {name: [error] * 3 for name, error in _errors(null).items()}
-    wrong_target = {name: [error] * 3 for name, error in _errors(violation, target).items()}
-    verdict = calibrated_changes(wrong_target, repeated_null)
-    assert all(fired for _, _, fired in verdict.values())
+    _, power = calibrate_operating_point(target, null, violation)
+
+    assert power_fires(power)

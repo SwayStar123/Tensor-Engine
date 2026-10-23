@@ -1,7 +1,4 @@
-"""Measure per-coordinate LoRA output changes and final-MLP/hidden RMS after pretraining; the prediction is each
-engine-predicted width exponent, with max-to-RMS coordinate concentration reported alongside the derived slopes, and
-the null is rejected when a three-seed slope misses that exponent by more than 0.25 (one octave over the 16x width
-range); expected GPU runtime is about 4 hours for three seeds and four arms."""
+"""Measure width scaling of LoRA output changes after pretraining."""
 from __future__ import annotations
 
 import argparse
@@ -25,9 +22,7 @@ ARMS = ("pretrained", "upstream-first", "fresh base", "full")
 
 
 class CodeBytes:
-    """The xarch LoRA task's training data (`xarch_common.python_source`, train split: the interpreter's standard
-    library .py files with crc32(path) % 20 >= 2), as random byte windows. Kept here so this check does not import
-    the xarch arms (and their reference optimizers)."""
+    """Random byte windows from the Python standard library."""
 
     def __init__(self):
         import os
