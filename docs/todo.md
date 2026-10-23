@@ -777,11 +777,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
         tokens, unrouted experts.
 
     **Prior-art follow-ups from Modula** (`references/modula`, `docs/papers/modular_norm.md`; 2026-10-23):
-    - orthogonal init as an init law (exact top singular value instead of a Gaussian's expected one);
-    - a normalised-update gauge as the safe default (robust when the stated alignment / coherence assumptions fail),
-      with the plain derived exponents as the expert mode;
-    - a release README section in the style of Modula's "golden rules": the assumptions in plain language, then
-      what they imply for width, depth and attention;
+    - a normalised-update default: rejected on theory (findings 2026-10-23 "A normalised-update default buys
+      maximality, not safety"); an operator-norm-normalised step is an optimizer transform and belongs with the
+      duality-based optimizer below;
+    - per-slice orthogonal init of a fused matrix (one stored QKV is drawn as one orthogonal matrix, `init_law`);
     - a Stiefel parameter manifold next to `Sphere` (later), plus norm-ball projections (Modula's `project`, e.g. a
       spectral-norm ball);
     - **superset of Modula (2026-10-23).** Missing today:

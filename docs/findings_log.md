@@ -3,6 +3,36 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-23 — A normalised-update default buys maximality, not safety
+
+Should a step normalised in its parameter's operator norm (Modula's `normalize`, `docs/papers/modular_norm.md`) be
+the default, with the plain derived exponents as an expert mode? Not on the theory:
+
+- It is not a gauge. Gauges are abc-symmetric and leave the dynamics unchanged; normalising changes the update, so it is
+  an optimizer transform.
+- The plain default is already the safe reading. An update is read as aligned (gain fan_in), which by Cauchy-Schwarz is
+  the largest action any update of that entry RMS has; Muon's step is already normalised in operator norm (<= 1.21,
+  `UpdateActions`). Rates oversize a step only where the user declares a less coherent structure (an effective
+  position count: `Graph(positions=width)` moves the README MLP's Adam hidden rate from n^-1 to n^-1/2; a coherence
+  beta; `INDEPENDENT`), or where SGD's stated gradient scale is wrong.
+- What normalising adds: the per-step upper bound no longer depends on the declared structure or the gradient scale,
+  and a high-rank update keeps a Theta(1) action on generic inputs where the aligned reading under-learns. Its lower
+  bound still needs the input to overlap the update's row space, the same alignment premise.
+- Against P0.10 it is not a coefficient: a stock optimizer cannot apply it, and it needs `EngineOptimizer` and a
+  spectral norm per matrix per step.
+
+## 2026-10-23 — Orthogonal init changes constants, not exponents
+
+`InitLaw.ORTHOGONAL` draws each member matrix as a Haar semi-orthogonal Q times std sqrt(max(rows, cols)). The rules
+read two things of an init matrix: second moments (E|W x|^2 = std^2 cols |x|^2 for x independent of W under both laws,
+by rotation invariance; for orthogonal rows >= cols, exactly for every x) and the order of the operator norm (exactly
+std sqrt(max) against a Gaussian's std (sqrt(rows) + sqrt(cols)), Bai-Yin). Both agree in exponent, so no rule and no
+unit-scaling constant changes. The O(1) constants that do: the operator norm's (1 instead of 1 + sqrt(min / max)), the
+coherent action on a change built through W^T (1 instead of sqrt((m + p + 1) / m) at fan-in m > fan-out p), and the
+forward RMS's spread. The init claims assume independent Gaussian entries, which orthogonal entries are not, so the
+equivalence is tested (`tests/test_init_law.py`, `test_constants.py`, `test_codegen.py`), not proved. A fused stored
+matrix (one QKV) is one orthogonal draw; its slices are not orthogonal.
+
 ## 2026-10-22 — Post-filter transfer residuals remain descriptive
 
 Width-16 pure-noise fixture. The exact filter and coupled-decay recursion with Muon's sampled Newton-Schulz map
