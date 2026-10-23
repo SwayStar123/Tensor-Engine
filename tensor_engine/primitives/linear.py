@@ -68,7 +68,7 @@ class Linear(Primitive):
         return self.assumes + forward + (SIMPLE_GIA_CHECK,) + update
 
     def coefficient_issue(self, op, structure):
-        if (structure == Structure.SIGN and "routed_positions_over" in op.attrs
+        if (structure == Structure.SIGN and "support_over" in op.attrs
                 and op.attrs.get("routed_sign_coherence") not in ROUTED_LAWS):
             return ("routed sign coherence needs a declared selection-count law and a weighted-gradient law "
                     "preserved to the parameter action")
@@ -352,14 +352,13 @@ def _structure(op, a):
 
 def _positions(op):
     """P_eff, the independent positions the weight gradient sums over per step (dilutes sign-like updates)."""
-    if "action_positions" in op.attrs:
-        return op.attrs["action_positions"]
-    positions = op.attrs.get("positions", ONE)
-    routed_over = op.attrs.get("routed_positions_over")
-    if routed_over is None or op.attrs.get("routed_sign_coherence") not in ROUTED_LAWS:
+    positions = op.attrs.get("action_positions", op.attrs.get("positions", ONE))
+    routed_over = op.attrs.get("support_over")
+    law = op.attrs.get("routed_sign_coherence")
+    if "action_positions" in op.attrs or routed_over is None or law not in ROUTED_LAWS:
         return positions
     # Conditional count: 1 + Binomial(P - 1, k/N).
-    return (positions + op.attrs["routed_positions_top"] - routed_over.size).max(ONE)
+    return (positions + op.attrs["support"] - routed_over.size).max(ONE)
 
 
 def _backward_positions(op):

@@ -277,8 +277,6 @@ def mark_active(t: Tensor, over: Dim, k: Mono, sign_coherence: str | None = None
             if op.attrs.get("support_over", over) != over or op.attrs.get("support", k) != k:
                 raise ValueError(f"{op.output.name} is routed twice with different supports")
             op.attrs["support_over"], op.attrs["support"] = over, k     # a Mono attr: `Graph.along` maps it
-            op.attrs["routed_positions_over"] = over
-            op.attrs["routed_positions_top"] = k
             local_law = sign_coherence if op is law_producer else None
             previous = op.attrs.get("routed_sign_coherence", local_law)
             op.attrs["routed_sign_coherence"] = local_law if previous == local_law else None

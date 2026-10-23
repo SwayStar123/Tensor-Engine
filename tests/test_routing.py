@@ -303,8 +303,8 @@ def test_engine_effective_positions_follow_the_exact_conditional_law_asymptotica
     op = _expert_op(_minimal_routed_positions().along(rates))
     at = {}
     for t in (16.0, 64.0):
-        positions, k = round(op.attrs["positions"].value({"t": t})), op.attrs["routed_positions_top"].value({"t": t})
-        n = op.attrs["routed_positions_over"].size.value({"t": t})
+        positions, k = round(op.attrs["positions"].value({"t": t})), op.attrs["support"].value({"t": t})
+        n = op.attrs["support_over"].size.value({"t": t})
         at[t] = _positions(op).value({"t": t}), 2 / math.pi / _signed_mean(positions, k / n) ** 2
     slope = lambda i: math.log(at[64.0][i] / at[16.0][i]) / math.log(4)    # noqa: E731
     assert slope(1) == pytest.approx(slope(0), abs=0.1)
