@@ -229,3 +229,6 @@ theorem normalized_residual_block_bound_executed {n : ℕ} (hn : 0 < n) (ε ρ c
 ```
 (`Ops.normResidual ε c a x b = Ops.rmsnorm ε (Ops.normResidualMix c a x b)`; the mix is linear in x and b, so the
 derivative statement is the chain rule once `Ops.rmsnorm`'s derivative is `dRmsnorm`.)
+
+Exact all-suffix SVD norms of the shipped MLP/Adam path stay near 3 from L = 16 to 64 (`experiments/normalized_stream_transport.py`;
+table in `hdepth_one_step.md`); a finite-grid observation, not a proof.

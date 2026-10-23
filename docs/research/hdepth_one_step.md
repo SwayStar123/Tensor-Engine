@@ -230,13 +230,87 @@ h_{l+1} = Norm(h_l + c a_l ⊙ (Norm(F_l(h_l)) − h_l)), c = L^−α, a_l a lea
   vs e^−½ = 0.607); (2) has an O(s³) remainder (n = 4096); C2, d* and the λ bound reproduce. With δ_F ~ nη_W per block
   and a coherent own channel, a bounded, lr-linear stream response needs Lc(a0 nη_W + η_a) = Θ(1): the α = ½ rates;
   matched ε is the gradient size c/n of both groups; a0 ~ L^−½ gives Θ(1) own change. Imposed α = 1 reproduces the
-  α = 1 column. Not checked: the structured-block theorem and the MLP transport bound (now an engine assumption).
+  α = 1 column. **Structured numerical check (2026-10-23):**
+  `experiments/normalized_stream_depth.py --structured` hand-codes the first Adam direction g/(|g|+ε) with the source's
+  rates (λ k_L/n, λ k_L, ε = e c/n; same exponents as the engine's α = ½ / α = 1 rules) on skew-orthogonal blocks
+  through the shipped `torch_ops.normalized_residual` (float64; L ∈ {4,16,64}, n ∈ {16,64}, both α, seed 0, λ = 0.01):
+  max ratios 0.1930 to (11), 0.001897 to (12). Evidence, not a proof. Lean parked 2026-10-23 after three rounds;
+  missing: the parameter-to-block estimate (16): for W = R + ΔW, a = a0 + Δa with ‖ΔW‖_op ≤ λ k_L, ‖Δa‖_∞ ≤ λ k_L,
+  ‖Φ(h) − Q h‖ ≤ C c k_L λ uniformly on the unit sphere. The MLP transport bound is unchecked (an engine assumption).
 - **Shipped path** (`experiments/normalized_stream_depth.py`, MLP stack, n = 64 / 128, L = 16 / 64 / 256, three
   seeds): the α = ½ rules give own-change slopes −0.49 / −0.50 and depth-stable movement. At base lr 0.5 the
   preregistered lr-linearity (halving ratio ≥ 1.8) failed in every arm (α = ½: 1.37–1.56, α = 1: 1.56–1.60; movement
   ≈ 0.8 on the unit sphere); post hoc at base lr 0.05 (preregistered before that run): α = ½ 1.94–1.98 at every L,
   depth-independent rates 1.72 → 1.32 at L = 16 → 256 with movement 0.50 → 0.92 (saturation). α = ½ movement
   L = 256 / L = 16: 0.95 / 0.84 at base lr 0.5, 0.74 / 0.70 at 0.05 (inside [0.67, 1.5], but drifting down).
+
+
+### Alpha-half movement drift: finite-depth test (2026-10-22)
+
+For init, let `s=L^-1/2`, `rho²=(1-s)²+s²`, `A=(1-s)/rho`, and `B=s/rho`.  In the width-first law a coordinate obeys
+`H_{l+1}=A H_l+B Z_l`, where the ReLU-MLP Gaussian `Z_l` is obtained by two successive Gaussian covariance maps (the
+first followed by the exact ReLU kernel).  Thus the input overlap is exactly `A^L`; since
+`log A=-s²/2-s³+O(s⁴)`, it is `exp(-1/2-L^-1/2+O(L^-1))`.  The trained recursion is not a covariance recursion: a
+matrix-gradient coordinate is a product of its input and cotangent coordinates, and Adam applies `g/(|g|+epsilon)`
+before the updated matrix is reused, so the weight, input, and cotangent law is non-Gaussian (in engine units
+`epsilon=BASE_EPS L^-1/2/n`). The shipped TP calculator (`LimitModel`) is the width-first executor for this law; what
+is still missing is a closed-form prediction of `m(L)` (its limit `m∞` and coefficient `C`). The round-one claim that
+low-dimensional Gaussian quadrature was exact was incorrect.
+
+Measured first-step movement of the final stream (five seeds, mean±sd, `drift_measurement`):
+
+| base lr | n | 16 | 32 | 64 | 128 | 256 | 512 | 1024 |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 0.05 | 64 | .157±.011 | .143±.023 | .143±.027 | .136±.010 | .125±.024 | .129±.021 | .127±.006 |
+| 0.05 | 128 | .168±.020 | .138±.016 | .131±.013 | .138±.013 | .125±.011 | .123±.009 | .126±.013 |
+| 0.05 | 256 | .163±.019 | .158±.012 | .143±.013 | .137±.007 | .125±.004 | .124±.009 | — |
+| 0.05 | 512 | — | — | .143±.004 | — | .130±.005 | — | — |
+| 0.5 | 64 | .807±.050 | .805±.099 | .804±.061 | .794±.060 | .759±.036 | .819±.081 | .774±.028 |
+
+Preregistered analysis (`--analyse`; the per-seed samples are not committed, generated results being gitignored, so the bootstrap fractions are reproducible only by rerunning). The fits use all depths but the largest; `finite` and `power` are absolute errors
+at the held-out largest depth of `m∞+C/√L` and `a L^b`; `boot` is the fraction of 2000 seed bootstraps (seed indices
+resampled jointly across depths, the runs being independent) in which that fit has at most half the other's error.
+The width criterion compares, per base lr, the smallest and largest width present at L=64 and L=256 (here n=64 versus
+512, threshold 0.1) and requires the 256/16 ratios of the widths that have both to span less than 0.1.
+
+| base lr | n | held-out L | finite | power | finite boot | power boot | verdict |
+|---:|---:|---:|---:|---:|---:|---:|---|
+| 0.05 | 64 | 1024 | 0.00096 | 0.00680 | 0.426 | 0.153 | inconclusive |
+| 0.05 | 128 | 1024 | 0.00767 | 0.01310 | 0.277 | 0.035 | inconclusive |
+| 0.05 | 256 | 512 | 0.00286 | 0.00510 | 0.464 | 0.284 | inconclusive |
+| 0.05 | 512 | — | — | — | — | — | inconclusive (two depths) |
+| 0.5 | 64 | 1024 | 0.01653 | 0.01449 | 0.180 | 0.090 | inconclusive |
+
+From n=64 to n=512 the movement changes by 0.00006 at L=64 and 0.0054 (4%) at L=256 (an earlier 0.0004 was an extrapolation figure, not this difference), and the 256/16 ratios at n=64, 128,
+256 (0.79, 0.74, 0.77) span 0.055; the 0.1 threshold is loose against movements near 0.13, but the measured change is
+well inside it. A single width at a base lr (the 0.5 series) cannot satisfy the width criterion, so a finite correction
+is undeclarable there. No series meets the 90% bootstrap condition: the point estimates often favour a positive finite
+limit (0.11 to 0.12), which is not the registered verdict. More seeds at the fitted depths, especially held-out L=1024
+(n=64/128) and L=512 (n=256), would decide the noisy comparisons. Base lr 0.5 is saturated near 0.8 and flat in L
+(lr-linearity failure of 2026-10-14), so it is not evidence about a small-rate law.
+
+`Trace.movement_rms` exposes the general RMS change observable and the TP path accepts an explicit loss cotangent
+(`width_limit_movement(depth, base_lr)`; the rate is a required argument and `compare_width_limit` takes it from the
+measured record). TP at virtual width 128, Adam sample 512, three calculator seeds (mean±sd):
+
+| L | TP, base lr 0.05 | measured 0.05, n=64 / n=256 | TP, base lr 0.5 | measured 0.5, n=64 |
+|---:|---:|---:|---:|---:|
+| 16 | 0.160±0.029 | 0.157 / 0.163 | 0.8755±0.047 | 0.807 |
+| 32 | 0.131±0.020 | 0.143 / 0.158 | 0.7913±0.052 | 0.805 |
+| 64 | 0.132±0.009 | 0.143 / 0.143 | 0.8021±0.010 | 0.804 |
+| 128 | 0.142±0.020 | 0.136 / 0.137 | 0.807±0.084 | 0.794 |
+| 256 | 0.124±0.012 | 0.125 / 0.125 | 0.797±0.055 | 0.759 |
+| 512 | 0.108±0.011 | 0.129 / 0.124 | — | 0.819 |
+
+An earlier comparison set the base-lr-0.5 TP values against the 0.05 measurements and reported an order-one TP/finite
+discrepancy; that was a learning-rate mismatch. At the matching rate TP is consistent with the measurements through
+L=256 (no order-one discrepancy; differences at most 0.03, within the calculator's seed spread, though TP at L=32
+against n=256 and at L=64 sits about 2 standard errors (sd/√3) low). At L=512 TP is 0.016 to 0.021 below the
+measurements, about 2.5 standard errors, and keeps falling (0.160, 0.131, 0.132, 0.142, 0.124, 0.108; total fall about
+3 standard errors) while the measurements are flat from L=256: a small TP/finite difference at large L is not excluded,
+and three calculator seeds at virtual width 128 cannot separate it from noise or a calculator bias. They also cannot
+say whether TP flattens to `m∞+C/√L`. That the drift is not a finite-width effect rests on the measured n-independence
+above, not on TP. The preregistered bootstrap verdict stays inconclusive.
 
 ## Tenth follow-up: attention coherence at α = ½ (same source, unverified)
 
@@ -392,3 +466,62 @@ $O(\log^2n/n)$. Hence the universal constants $m_\gamma=m_A=m_B=0$, and a.s. non
 - The joint ray L ≍ n: a depth-uniform relative Gram error with a loss-modulus term (the 1/n route is false).
 - Transfer from the width-limit analogue to the engine's finite-width, event-truncated HDEPTH.
 - Verification of the argument; a Lean version would need the Gaussian-conditioning width limit.
+
+## Normalised-stream transport obstruction (2026-10-23)
+
+The α = ½ rule requires, for fixed Adam step count and every interpolation point, depth-uniform lower bounds on branch
+RMS and pre-normalisation RMS, plus `sup_{l<m} ||P_{h_m}(D h_m/D h_l)P_{h_l}||op = O(1)`. Here `P_h` is projection onto
+the sphere tangent space at stream state `h`; the probabilistic reading is width first, high probability, uniformly in
+depth and a stated small base-lr interval. An expected bound for one tangent vector is strictly weaker.
+
+The fixed-point example of the external source (ninth follow-up) explains why normalisation alone cannot prove this, but it is not tied to the
+engine's Gaussian initialization or Adam path and does not refute the trained Gaussian MLP or attention claim. The missing lemma must control coherent Jacobian changes after training:
+`D_h Phi_l` can move by `O(L^-1/2)` per block when the input moves by `O(1)`, so the linear skew-orthogonal `O(1/L)`
+perturbation argument does not transfer without width-limit cancellation or an `O(l lambda/L)` path estimate.
+
+### Perturbation reduction and executable probe (2026-10-23)
+
+Let `A_j` be the initial tangent map of block `j` and `A_j + E_j` its trained tangent map. These maps act between
+tangent spaces at different states, so any projection mismatch between the initial and trained states is absorbed into
+`E_j`. Suppose every contiguous initial product, including the empty one, has operator norm at most `K >= 1`.
+Expanding a trained suffix by the locations at which `E_j` is selected, each term with `r` selections has norm at most
+`K^(r+1)` times the corresponding product of `||E_j||`. Summing the elementary symmetric polynomials gives
+`||prod_j (A_j + E_j)|| <= K prod_j (1 + K ||E_j||) <= K exp(K sum_j ||E_j||)`.
+Thus the coherent route requires `sum_j ||E_j|| <= M`.
+
+Remark: an interval bound on an *unweighted* sum of perturbations does not imply an analogous product bound, since the
+expansion weights each perturbation by different initial prefixes and suffixes. The useful incoherent hypothesis must
+bound every interval sum of these prefix/suffix-weighted insertions and also control their higher-order iterated
+insertions. If the total norm of all ordered `r`-insertion terms is at most `B_r`, the product is at most
+`K + sum_(r>=1) B_r`; the desired square-root cancellation would require `B_r = O(lambda^r)`. This identifies, rather
+than proves, the missing trained Gaussian lemma.
+
+`experiments.normalized_stream_transport` measures the exact shipped alpha = 1/2 MLP/Adam path in float64 (single
+sample, so the tangent projection on the flattened state is exact). At init and at `t = 0, 1/2, 1` on each of two Adam
+steps it forms every block Jacobian once with `jacfwd`, restricts it to the stream tangent spaces, composes the products
+for every interval and takes their SVD operator norms; it also reports minimum raw branch RMS and minimum
+pre-normalisation RMS. Mean +- sample sd over three seeds on the completed part of the default grid (widths 32/64/128,
+depths 16/64/256, base lr 0.05/0.5; `max` over every interval, `med-full` and `max-full` over `||T_{L<-l}||`, `growth`
+= log(max norm)/(m - l) for its attaining interval):
+
+| n | L | lr | point | max | med-full | max-full | growth |
+|--:|--:|--:|:--|--:|--:|--:|--:|
+|32|16|.05|init|3.704 ± .797|2.013 ± .246|3.587 ± .954|.105 ± .024|
+|32|16|.05|step 1 / 2|3.497 ± .618 / 3.413 ± .451|2.014 ± .267 / 1.956 ± .204|3.368 ± .797 / 3.242 ± .645|.128 ± .031 / .107 ± .028|
+|32|16|.5|step 1 / 2|2.601 ± .380 / 2.334 ± .082|1.521 ± .176 / 1.273 ± .314|1.960 ± .293 / 1.780 ± .256|.396 ± .345 / .389 ± .364|
+|32|64|.05|init|3.318 ± .578|2.480 ± .403|3.152 ± .627|.027 ± .007|
+|32|64|.05|step 1 / 2|3.285 ± .806 / 3.140 ± .604|2.468 ± .421 / 2.374 ± .284|3.164 ± .814 / 3.025 ± .587|.032 ± .008 / .032 ± .008|
+|32|64|.5|step 1 / 2|2.348 ± .381 / 1.926 ± .074|1.659 ± .156 / 1.481 ± .168|2.097 ± .216 / 1.807 ± .024|.045 ± .025 / .028 ± .007|
+|64|16|.05|init|3.225 ± .521|2.304 ± .234|3.143 ± .653|.099 ± .036|
+|64|16|.05|step 1 / 2|3.111 ± .408 / 2.999 ± .444|2.199 ± .151 / 2.122 ± .131|2.993 ± .610 / 2.896 ± .587|.097 ± .037 / .098 ± .029|
+|64|16|.5|step 1 / 2|2.162 ± .250 / 1.855 ± .070|1.429 ± .093 / 1.227 ± .094|1.652 ± .068 / 1.552 ± .150|.113 ± .029 / .333 ± .208|
+|64|64|.05|init|3.408 ± .974|2.340 ± .585|3.291 ± 1.084|.025 ± .004|
+|64|64|.05|step 1 / 2|3.408 ± .964 / 3.361 ± .878|2.316 ± .562 / 2.317 ± .680|3.287 ± 1.090 / 3.221 ± 1.020|.023 ± .001 / .023 ± .001|
+|64|64|.5|step 1 / 2|2.225 ± .304 / 1.866 ± .187|1.628 ± .363 / 1.412 ± .240|1.923 ± .537 / 1.640 ± .242|.020 ± .004 / .024 ± .006|
+|128|16|.05|init|3.447 ± .110|2.619 ± .153|3.447 ± .110|.077 ± .002|
+|128|16|.05|step 1 / 2|3.371 ± .209 / 3.286 ± .192|2.617 ± .181 / 2.606 ± .187|3.364 ± .206 / 3.278 ± .186|.092 ± .019 / .087 ± .013|
+|128|16|.5|step 1 / 2|2.276 ± .129 / 1.926 ± .211|1.667 ± .108 / 1.508 ± .081|1.822 ± .075 / 1.640 ± .071|.095 ± .026 / .148 ± .076|
+
+On this finite grid (n <= 64 at L = 64; n = 128 only at L = 16; L = 256 unrun) the supremum does not grow from L = 16 to
+64 at widths 32 and 64. At lr .05 the trained endpoints stay within init seed variation; lr .5 reduces the norms. These
+are observations, not a proof; exact all-pairs SVD is quadratic in depth.
