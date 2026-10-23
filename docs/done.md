@@ -53,6 +53,10 @@
 - **P0.3 smooth SGD readout certificate (2026-10-15).** The executed SiLU and exact-GELU derivative bracket is at least
   1/16 for every shift and Gaussian variance; the shipped SiLU/SGD certificate covers its eta <= 10 box. GELU/Adam
   remains open.
+
+- **P0.7.6.7 spectral divergence, partial (2026-10-22).** The executed quintic's scalar divided differences use the
+  StepConstants claim, with distinct and repeated-positive formulas proved; the matrix derivative,
+  Stein bridge, population gradient, and invariance sweep remain open.
 - **P0.4 fixed-rank LoRA onset, partial (2026-10-22).** Lean proves structural two-step onset under displayed gradient formulas, a closed-form two-step fixed-gradient recurrence, and the Gaussian squared-norm pushforward.
 
 - **P0.4 attention Adam, partial (2026-10-22).** Proved rank-S gradient formulas, finite-width Adam weight-history identities, and positive-epsilon entrywise regularity; GenX packaging, execution, consistency, limits, and pivots remain open.

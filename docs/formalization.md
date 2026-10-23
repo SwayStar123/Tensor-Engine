@@ -205,7 +205,7 @@ Levels, after a sidechat's estimate; the first three level-2 claims took an agen
 
 ## L2 — first-step coefficients (wave 2, T11: `claims/step_constants.py`, `Primitive.first_step`, `Transform.first_step`, `step_constants.py`)
 New area `StepConstants` (`Proofs/StepConstants.lean`, `Proofs/StepConstants/{Gain,Expect,Chi,ChiMean,Coherent,Softmax,Wishart}.lean`, `Generated` /
-`Axioms/StepConstants.lean`); 8 claims, axioms propext / Classical.choice / Quot.sound only. The engine's `step_constants` functions read them.
+`Axioms/StepConstants.lean`); 9 claims, axioms propext / Classical.choice / Quot.sound only. The engine's `step_constants` functions read them.
 - [x] Gaussian atoms: E abs S = sqrt(2/pi) sqrt v, E S^2 = v, E S sign S, sign^2 = 1 a.s. (`step_gaussian_atoms`; `sign_mean` reads it)
 - [x] Exact first-order gain and step size of SGD / sign / Muon for a rank-one gradient, over the executed `Ops.orthogonalise` (`step_first_order_gain`); p^5(1) in [0.69643, 0.69644] by exact rational arithmetic
 - [x] Expected gains of Gaussian backward signals: E abs G_ij, E G_ij^2, E ||G||_1, E ||G||_F^2 (`step_gain_gaussian`; `expected_l1` reads it)
@@ -215,7 +215,8 @@ New area `StepConstants` (`Proofs/StepConstants.lean`, `Proofs/StepConstants/{Ga
 - [x] Softmax backward second moment on the executed `Ops.causalSoftmaxBackRow` (`softmax_backward_second_moment`; `Softmax.claims` names it)
 - [x] The readout's anisotropy (`readout_coherence`, `Wishart.lean`: `isserlis_four`, `quad_second`, `bilinear_second`, `wishart_moments`): E tr(W^T A W) = n tr A and E tr((W^T A W)^2) = n (n + 1) tr(A^2) + n tr(A)^2 for a Gaussian W and fixed symmetric A; `wishart_inv_width` and `logit_moment` read it
 - [x] The rank-capped Muon bracket (T3's `muon_rank_cap`) is read by the engine (`muon_rank_cap_range`) and checked against the engine's model and the measured step size
-- [ ] The partial divergence of spectral maps (Daleckii-Krein, `spectral_divergence`) and its Stein use (`stein_shared`): checked against autograd of the executed quintic (1e-14) and finite differences of a power map, not in Lean
+- [ ] The scalar quintic divided-difference identities (distinct and repeated-positive) are proved. The matrix
+  Daleckii--Krein derivative, normalisation and zero cases, composition proof, and Stein bridge remain open.
 - [ ] The population part of the loss gradient (`_loss_stat`, `population_gradient`): derived, measured, not in Lean
 - [ ] The Gamma-matched root for heavy-tailed entries, the scale-mixture kurtosis rule, Muon's spectrum for K > 1 uses, the cross-use factors (`pair_correlation`, `action_ratio`, the block algebra of `use_kernels`, `ParamStep.coupling`): derived and validated, not proved
 - [ ] First-step rules and claims for the 11 excluded primitive kinds and the 4 excluded transform cases (todo P0.7.6; reasons in `first_step_excluded`)

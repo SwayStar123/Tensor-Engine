@@ -56,6 +56,12 @@ unweighted bracket `E[f(S) f(S + Y)] >= 1/16` cannot be paired at `s` and `-s`. 
 For executed SiLU and exact GELU, `E[F'(s) F'(s - c F'(s)u)] >= 1/16` for every real `c` and all centred Gaussian
 variances (Dirac cases included). By Gaussian integration by parts the SGD hidden-update readout coefficient is positive
 at every base lr; the shipped SiLU/SGD certificate covers its box eta in [1e-4, 10] (was <= 1/4). Adam remains open.
+
+## 2026-10-22 — Repeated singular values require the continuous divergence weight
+
+The spectral divergence used zero for a repeated positive singular value because both sides of its divided difference
+vanished. Its continuous Daleckii--Krein value is `(f(s) + s f'(s)) / (2s)`; using it agrees with autograd on a
+full-rank matrix with a repeated spectrum. The matrix derivative and Stein bridge remain unproved.
 ## 2026-10-23 — mHC first-step copy deviations and residual-gate transient orders
 
 In the zero-epsilon two-step hyper-residual TP fixture the reported copy deviations agree with the engine at the steady

@@ -382,7 +382,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
            the builders and transforms, asserted equal to the registry, every case run through `first_step`, one exact
            exclusion set, and mutation tests (deleted case, unlisted variant, `None` return, conditional raise).
       6. the sweep's data law: only a unigram law is modelled, not the context dependence of the targets;
-      7. Lean: the Stein / Daleckii-Krein divergence weights (checked against autograd to 1e-14 only), the population gradient,
+      7. Lean: the proved quintic divided difference supplies the executed quintic's repeated-positive scalar formula.
+         Open: derive the matrix Daleckii-Krein derivative, its partial trace and normalisation chain rule (including
+         fivefold composition and zero singular values); Stein's identity for those weights; the population gradient;
          the invariance sweep (`Primitive.invariance`, `onset.invariant_params`);
       8. fallback if the engine cannot predict the constants: online estimation of a few per-class scalars (item 18).
 
