@@ -64,7 +64,7 @@ class Norm(Primitive):
     # ----- theory --------------------------------------------------------------------------------------------------
     def regime_reads(self, op):
         length = total_size(op.attrs["over"]) / 2 if op.attrs.get("norm_kind") == "l2" else ONE
-        return (RegimeRead(0, "input", False, length),)
+        return (RegimeRead(0, "input", False, length, divisor=True),)
 
     def forward(self, op, xs, p, ctx):
         # x / sqrt(ms + eps) (l2: n ms + eps): linear once eps dominates

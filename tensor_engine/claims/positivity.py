@@ -528,6 +528,8 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('act', 'forward', 'act_relu_forward', 0, 'relu: x0'): 'exact',
     ('act', 'forward', 'act_sigmoid_forward', 0, 'sigmoid: 1'): 'lower: act_sigmoid_forward',
     ('act', 'forward', 'passthrough', 0, 'identity: x0'): 'exact',
+    # sin has no claim: (2/pi)|z| <= |sin z| for |z| <= pi/2 (activations.py), attained at an O(1) input
+    ('act', 'forward', 'passthrough', 0, 'sin: x0'): 'exact',
     ('act', 'delta', 'act_lipschitz', 0, 'gelu: dx0'):
         "upper_only: Lipschitz bound; attained where act' is bounded below on the input's range",
     ('act', 'delta', 'act_lipschitz', 0, 'identity: dx0'): 'exact',
@@ -538,6 +540,8 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
         "upper_only: Lipschitz bound; attained where act' is bounded below on the input's range",
     ('act', 'delta', 'act_lipschitz', 0, 'silu: dx0'):
         "upper_only: Lipschitz bound; attained where act' is bounded below on the input's range",
+    ('act', 'delta', 'act_lipschitz', 0, 'sin: dx0'):
+        "upper_only: Lipschitz bound; attained where act' is bounded below on the input's range",
     ('act', 'delta', 'act_lipschitz', 0, 'tanh: dx0'):
         "upper_only: Lipschitz bound; attained where act' is bounded below on the input's range",
     ('act', 'backward', 'act_backward', 0, 'gelu: in0: g'): 'lower: act_gelu_backward_lower',
@@ -546,6 +550,8 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('act', 'backward', 'act_backward', 0, 'relu: in0: g'): 'lower: act_backward_lower',
     ('act', 'backward', 'act_backward', 0, 'sigmoid: in0: g'): 'lower: act_backward_lower',
     ('act', 'backward', 'act_backward', 0, 'silu: in0: g'): 'lower: act_backward_lower',
+    ('act', 'backward', 'act_backward', 0, 'sin: in0: g'):
+        "upper_only: sin' = cos vanishes on a set; act_backward_lower does not cover sin (no input-law statement)",
     ('act', 'backward', 'act_backward', 0, 'tanh: in0: g'): 'lower: act_backward_lower',
     # ----- add -----
     ('add', 'forward', 'add_forward', 0, 'x0'): 'exact',
@@ -749,6 +755,8 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
          + _GROWN),
     ('linear', 'forward', 'linear_init_coherent', 0, 'factor+sigma+x0'): 'lower: linear_init_coherent',
     ('linear', 'forward', 'linear_init_forward', 0, 'factor+sigma+x0'): 'exact',
+    ('linear', 'forward', 'linear_init_coherent', 0, 'factor+sigma+x0'):
+        'lower: linear_init_coherent',
     ('linear', 'forward', 'linear_zero_init_grown', 0, 'factor+gain+grown+x0'):
         ('upper_only: zero init: exactly 0 at init; '
          + _GROWN),

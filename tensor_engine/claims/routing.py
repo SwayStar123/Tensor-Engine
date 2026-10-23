@@ -264,6 +264,7 @@ ATTAINS_ENTRIES: dict[tuple[str, str, str, int, str], str] = {
     ("grouped", "backward", "aligned_update_action", 0, "in0: factor+g+gain+grown"): _SPARSE_GROWN,
     # ----- route -----
     ("route", "forward", "route_forward", 0, "factor+x1"): "exact",
+    ("route", "forward", "route_forward", 0, "factor+x0+x1"): "exact",
     ("route", "backward", "route_backward_values", 0, "in1: factor+g"): "exact",
     ("route", "backward", "equicorrelated_sum", 0, "in0: factor+g+gain-x0+x1"):
         "upper_only: the coherent term needs g aligned with the members' deviations v_e - u (training alignment)",
@@ -276,6 +277,18 @@ ATTAINS_ENTRIES: dict[tuple[str, str, str, int, str], str] = {
        for role in ("dx0+dx1+factor+gain-x0", "dx0+factor+gain-x0+x1", "dx1+factor+gain")},
     **{("route", "delta", "equicorrelated_sum", 1, role): "upper_only: product terms of a change can cancel (ties)"
        for role in ("dx0+dx1+factor+gain-x0", "dx0+factor+gain-x0+x1", "dx1+factor+gain")},
+    # unnormalised weights (the score itself): the same terms without the normaliser's -x0
+    ("route", "backward", "route_backward_values", 0, "in1: factor+g+x0"): "exact",
+    ("route", "backward", "equicorrelated_sum", 0, "in0: factor+g+gain+x1"):
+        "upper_only: the coherent term needs g aligned with the members' deviations v_e - u (training alignment)",
+    ("route", "backward", "equicorrelated_sum", 1, "in0: factor+g+gain+x1"):
+        "upper_only: |v_e - u| is bounded by the values' scale, not below (v_e = u cancels it)",
+    ("route", "backward", "sparse_rms", 0, "in0: factor+g+gain+x1"):
+        "upper_only: the selected member's term c <g, v_e - u> is an upper bound (v_e = u cancels it)",
+    **{("route", "delta", "equicorrelated_sum", 0, role): _ROUTE_ALIGNED
+       for role in ("dx0+dx1+factor+gain", "dx0+factor+gain+x1", "dx1+factor+gain+x0")},
+    **{("route", "delta", "equicorrelated_sum", 1, role): "upper_only: product terms of a change can cancel (ties)"
+       for role in ("dx0+dx1+factor+gain", "dx0+factor+gain+x1", "dx1+factor+gain+x0")},
 }
 
 

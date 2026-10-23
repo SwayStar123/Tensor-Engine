@@ -6,6 +6,7 @@ import pytest
 
 from tensor_engine import ADAM, MUON, SGD, Graph, Mono, derive, derive_for, primitives, rules, solve
 from tensor_engine import nondegeneracy as nd
+from tensor_engine.claims import attainment
 from tensor_engine.assumptions import DEPTH_COHERENCE
 from tensor_engine.claims import solver_certificates as sc
 
@@ -252,7 +253,7 @@ def test_row_status_reads_the_attains_table(results):
 def test_every_witness_row_is_in_the_positivity_table(results):
     """Integration with `claims.positivity.ATTAINS`: every claim term a witness path relies on has an entry, and the
     row's term picks exactly one role of it (its dependence on the op's inputs)."""
-    table = nd.attains_table()
+    table = attainment.attains_table()
     assert table
     upper_at_init = set()
     for name, (derivation, sets) in results.items():
@@ -267,7 +268,7 @@ def test_every_witness_row_is_in_the_positivity_table(results):
                     direction = "forward" if row.init else "delta"
                     for ref in row.cited:
                         roles = [k[4] for k in table if k[:4] == (row.op_kind, direction, ref.claim, ref.term)]
-                        assert len([x for x in roles if nd.role_matches(row, x)]) == 1, (name, row.why, roles)
+                        assert len([x for x in roles if attainment.role_matches(row, x)]) == 1, (name, row.why, roles)
                     if row.cls == "init" and status != "attained":
                         upper_at_init.add((row.op_kind, row.fn, row.why))
     # every init row is attained (GELU's too since exact GELU is formalized: act_gelu_lower)
@@ -277,15 +278,15 @@ def test_every_witness_row_is_in_the_positivity_table(results):
 def test_role_matching():
     row = nd.RowInfo(0, "term of Dshared[W]", "update", "Dshared", "W", "W", "linear", False,
                      symbols=(("mu", 1), ("x0", 1)))
-    assert nd.role_matches(row, "factor+gain+mu+x0")
-    assert not nd.role_matches(row, "dx0+factor+gain+grown")
-    assert not nd.role_matches(row, "emit local: dx0+factor+gain+sigma")
+    assert attainment.role_matches(row, "factor+gain+mu+x0")
+    assert not attainment.role_matches(row, "dx0+factor+gain+grown")
+    assert not attainment.role_matches(row, "emit local: dx0+factor+gain+sigma")
     norm = nd.RowInfo(0, "term of Dshared[n]", "update", "Dshared", "n", "n", "norm", False,
                       symbols=(("dx0", 1), ("sigma", 1)))
-    assert nd.role_matches(norm, "dx0+sigma-x0")             # the exactly known input scale is a constant in the LP
+    assert attainment.role_matches(norm, "dx0+sigma-x0")     # the exactly known input scale is a constant in the LP
     act = nd.RowInfo(0, "term of F[h]", "init", "F", "h", "h", "act", True, symbols=(("x0", 1),), fn="relu")
-    assert nd.role_matches(act, "relu: x0") and not nd.role_matches(act, "tanh: x0")
-    assert not nd.role_matches(act, "relu: in0: g")
+    assert attainment.role_matches(act, "relu: x0") and not attainment.role_matches(act, "tanh: x0")
+    assert not attainment.role_matches(act, "relu: in0: g")
 
 
 def test_report_joins_exponents_onset_and_witnesses():

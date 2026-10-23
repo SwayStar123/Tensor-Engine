@@ -285,8 +285,10 @@ def _keep(*terms) -> list:
 def _present(claim, **inputs) -> list:
     """The claim's exponent terms whose inputs are all present (None: no change in this channel)."""
     present = {name: value for name, value in inputs.items() if value is not None}
-    kept = tuple(term for term in claim.terms if all(name in present for name, _ in term))
-    return replace(claim, terms=kept).exponent(**present)
+    kept = tuple((index, term) for index, term in enumerate(claim.terms)
+                 if all(name in present for name, _ in term))
+    return replace(claim, terms=tuple(term for _, term in kept),
+                   term_indices=tuple(index for index, _ in kept)).exponent(**present)
 
 
 def _pick(terms: list, a: "Assumptions", op: Op):

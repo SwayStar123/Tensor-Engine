@@ -33,6 +33,7 @@ from tensor_engine.graph import total_size
 from tensor_engine.solve import resolve_assumptions
 from tensor_engine.primitives.hyper_residual import conformance_graph as hyper_residual_graph
 from tensor_engine.model_zoo import models as M
+from tensor_engine.primitives.route import moe_block
 from tests.patching import patch_everywhere
 
 F = Fraction
@@ -353,7 +354,7 @@ def _param_variants(op):
         return [None]
     s, m, gr = _sym("sigma"), _sym("mu"), _sym("grown")
     variants = [rules.ParamScales(s, m, gr), rules.ParamScales(s, m, None)]
-    if op.kind in ("linear", "bias"):
+    if op.kind in ("linear", "bias") or op.param.zero_init:
         variants.append(rules.ParamScales(None, m, gr))       # zero init
     return variants
 
@@ -389,7 +390,10 @@ def rule_keys(ops) -> dict:
     for op, graph in ops:
         n = len(op.inputs)
         xs, g = [_sym(f"x{i}") for i in range(n)], _sym("g")
-        for a in (resolve_assumptions(graph, a) for a in SYM_ASSUMPTIONS):
+        assumptions = [resolve_assumptions(graph, a) for a in SYM_ASSUMPTIONS]
+        if op.kind in ("linear", "mix"):
+            assumptions.append(resolve_assumptions(graph, Assumptions(init_coherent=(op.output,))))
+        for a in assumptions:
             for params in _param_variants(op):
                 for direction, channel, sign, present in _calls(op):
                     dxs = [_sym(f"dx{i}", sign) if present[i] else None for i in range(n)]
@@ -425,7 +429,7 @@ def rule_keys(ops) -> dict:
 
 def _structural() -> Graph:
     """Ops the reference models do not use: conv, sigmoid, tanh, identity, concat, expand, a zero-initialised matrix, a
-    fixed multiplier, offset, a broadcast gain."""
+    fixed multiplier, offset, a broadcast gain, sin."""
     g = Graph()
     d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
     kv, grp, kernel = g.dim("kv", width=1), g.dim("grp"), g.dim("kernel")
@@ -437,7 +441,7 @@ def _structural() -> Graph:
     flat = g.reshape(rep, (g.dim("flat", width=1),), "flat")
     z = g.scale(g.linear(flat, n, "Wz", zero_init=True), Mono.of(width="-1/2"), "z")
     gate = g.offset(g.act(g.linear(cat, n, "Wg"), "silu", "sg"), "gate")
-    y = g.gain(g.mul(z, gate, "zg"), "gain", (n,))
+    y = g.act(g.gain(g.mul(z, gate, "zg"), "gain", (n,)), "sin", "sn")
     g.loss(g.linear(g.act(g.add(y, h1, "sum"), "identity", "id"), d_out, "Wout"))
     return g
 
@@ -463,7 +467,19 @@ GRAPHS = [lambda: M.mlp(2), lambda: M.mlp(3, "tanh", biases=False), lambda: M.ml
           # positive-epsilon Sinkhorn mixing (the conformance cases use eps = 0)
           lambda: hyper_residual_graph(eps=1e-6)]
 # every primitive's conformance graph (`Primitive.conformance_case`): a new primitive's terms are instrumented
+GRAPHS.append(lambda: moe_block("sigmoid", normalize=False))     # unnormalised route weights
 GRAPHS += [case.graph for case in primitives.conformance_cases().values()]
+
+
+@pytest.mark.slow
+def test_forward_attainment_classifies_supported_graphs_during_derivation():
+    """Every supported primitive and representative shared parameter route is classified fail-closed."""
+    from tensor_engine import ADAM, derive_for
+
+    graphs = [case.graph() for case in primitives.conformance_cases().values()]
+    graphs += [M.deep_transformer(tied=True), M.deep_transformer(modern=True, tied=True)]
+    for graph in graphs:
+        derive_for(graph, ADAM)
 
 
 def op_signature(op) -> tuple:

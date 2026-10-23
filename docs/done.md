@@ -110,6 +110,11 @@
 - **P0.9 structural Z-dot zeros (2026-10-22).** Propagated Gaussian-family provenance, conservatively retained Z-dot
   for mixed-provenance same-order sums, and exposed raw-moment uncertainty; pretrained lazy LoRA remains open.
 
+- **P0.10.1 divisor and capture assumptions (2026-10-23).** `assumptions.attained_divisors` now classifies each
+  divisor by the positivity tables (`claims/attainment.py`): a division by a term whose maximal forward envelope has no
+  attained alternative, including `upper_only` terms such as `normalized_residual_forward`, is stated. Capture-law
+  joins order exactly comparable piecewise scales and keep genuinely crossing parts.
+
 - **P0.4 fixed-rank LoRA onset, partial (2026-10-22).** Lean proves structural two-step onset under displayed gradient formulas, a closed-form two-step fixed-gradient recurrence, and the Gaussian squared-norm pushforward.
 
 - **P0.4 attention Adam, partial (2026-10-22).** Proved rank-S gradient formulas, finite-width Adam weight-history identities, and positive-epsilon entrywise regularity; GenX packaging, execution, consistency, limits, and pivots remain open.
