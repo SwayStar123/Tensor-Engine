@@ -509,16 +509,16 @@ def test_mlp_coefficients_match_the_executed_first_step(name):
             assert ratio >= 0.95, (target, ratio)
 
 
-@pytest.mark.parametrize("depth", [1.0, 8.0])
-def test_transformer_coefficients_lower_bound_the_executed_model(depth):
+@pytest.mark.parametrize("name,depth", [("DeepTransformerAdam", 1.0), ("DeepTransformerAdam", 8.0)])
+def test_transformer_coefficients_lower_bound_the_executed_model(name, depth):
     """Deep transformer (Adam): 16 positions, loss at the last one, base width 64 (heads of size 1), 10 tokens, width
     ratio 4, depth ratio 1 (2 layers) and 8 (16 layers: the residual factor 1/8, the depth limit the stream's upper bound
     and the summed gradient are read in). Every certified coefficient is a lower bound (or exact) on the measured mean
     square of the LAST layer's step-1 change (its gradient is rank one)."""
     base = {"vocab": 10, "d_model": 64, "heads": 64, "head_dim": 1, "d_ff": 64}
-    measured = _measure("DeepTransformerAdam", seeds=4, base=base, ratios={"width": 4.0, "depth": depth},
+    measured = _measure(name, seeds=4, base=base, ratios={"width": 4.0, "depth": depth},
                         base_depth={"stream": 2}, loss_at_last=True, vocab_in=10, positions=16)
-    for target, (pred, exact) in _predicted("DeepTransformerAdam").items():
+    for target, (pred, exact) in _predicted(name).items():
         assert measured[target] / pred >= 0.95, (target, measured[target], pred)
 
 

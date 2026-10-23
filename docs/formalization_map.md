@@ -5,7 +5,7 @@ bridge. The checklist of what is proved is `formalization.md`; this file says wh
 
 ## Unconnected-item review
 
-Intentional gaps and their reasons are listed below. Solver and coefficient attribution remains under P0.8.4(c).
+Intentional gaps and their reasons are listed below. Generated certificates are credited via `CERTIFICATE_BRIDGES` (below).
 
 The generated figures below are the previous broad-test baseline (**23.3%, 30,138 / 129,521 rule-model lines**).
 Regeneration with the function-only test is pending because the clean three-core Lean build did not finish in the
@@ -345,13 +345,11 @@ Areas none of whose claims verifies an engine computation (rule, executor or rul
   These are what the Tensor Programs calculator (`tensor_engine/tp/`) implements. But `tp/` names no claim, so the
   TP-comparison bridge is empty (TP 0%): the link exists only in prose. Making `tp/` read its limit rules from these
   claims would move most of this volume to the TP bridge.
-- **Generated certificates are a bridge the scan does not count.**
-  - Solver's 7.9k generated lines certify the engine's LP optima: `tests/test_claims_solver.py` checks that the
-    certified optima are the engine's.
-  - Coefficients' generated lines certify nonzero limit coefficients, which is the nondegeneracy assumption the
-    derivation states.
-
-  Counted, the Solver certificates alone would add about 7% (7.9k against the 108k hand-written lines).
+- **Generated certificates are credited only via declared bridges (`CERTIFICATE_BRIDGES`).**
+  - Solver's generated lines certify the engine's LP optima, checked exactly against a fresh solve.
+  - Coefficients' generated lines certify nonzero limit coefficients, checked as a measured bound against the
+    executed first step (not step-1 sigma or alpha targets).
+  - The figures count after the next regeneration; hand-written modules the certificates import are not credited.
 - **Flags.**
   - 30 stated assumptions (`Stated`) carry the frontier primitives' and transforms' rules, and no theorem discharges
     any of them. The `Stated` mechanism already reports them with each derivation.

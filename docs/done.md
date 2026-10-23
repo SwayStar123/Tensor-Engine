@@ -57,6 +57,11 @@
 - **P0.7.6.7 spectral divergence, partial (2026-10-22).** The executed quintic's scalar divided differences use the
   StepConstants claim, with distinct and repeated-positive formulas proved; the matrix derivative,
   Stein bridge, population gradient, and invariance sweep remain open.
+
+- **P0.8.4(c) certificate bridges (2026-10-22).** `CERTIFICATE_BRIDGES` declares per generator the tests tying each
+  certified name to the engine (Solver: exact against a fresh solve; Coefficients: measured bound against the executed
+  first step); the map test fails on a missing test or uncovered name. Only generated per-name modules are credited.
+
 - **P0.4 fixed-rank LoRA onset, partial (2026-10-22).** Lean proves structural two-step onset under displayed gradient formulas, a closed-form two-step fixed-gradient recurrence, and the Gaussian squared-norm pushforward.
 
 - **P0.4 attention Adam, partial (2026-10-22).** Proved rank-S gradient formulas, finite-width Adam weight-history identities, and positive-epsilon entrywise regularity; GenX packaging, execution, consistency, limits, and pivots remain open.

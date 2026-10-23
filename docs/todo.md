@@ -418,8 +418,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       Open, from the map:
       - **(b)** route the cited trained-network theorems (3.4% cited only) through the rules they justify, or
         through the rule model;
-      - **(c)** count certificate bridges (Solver's 7.9k generated lines, Coefficients) in the map: tests already tie
-        them to engine outputs;
+      - **(c)** regenerate the map after a complete Lean build.
    5. **P0.8.5 completed; see `done.md`.**
 
    P0.8.6 remainder: prove that `searchCheck` acceptance and rejection imply real feasibility/infeasibility and
