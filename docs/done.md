@@ -3,6 +3,8 @@
   leave the attention path lazy, so the linearised score is not a gain gauge; failed desideratum solves now report their
   stability conflict in `unmet()["conflict"]`.
 
+- **P0.1 alpha-half drift grid (2026-10-22).** Applied the preregistered held-out, width and seed-bootstrap rule to the completed five-seed grid; every series is inconclusive, while the width-effect threshold is rejected. The drift is not a width effect (<0.006 change from n=64 to 512). Added a JSON analyser and a general TP movement observable; TP at the measured base lr is consistent with the measurements (through L = 256; ≈ 2.5 SE low at L = 512) (the earlier "discrepancy" was a base-lr mismatch).
+
 - **P0.11 post-filter transfer validation (partial, 2026-10-22).** Filter/map/decay tail-energy prediction with its
   map-error band and three-block batch / duration (to 16x) measurements; a valid cross-condition null and verdict remain open.
 

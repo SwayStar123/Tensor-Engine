@@ -61,6 +61,19 @@ At branch scale $L^{-1/2}$, the exact LP gives Q/K-gain product $L^{-1/2}$; forc
 but makes their change $L^{-1/2}$, and the checked infeasibility witness shows stability and the stated desiderata
 cannot all hold (`experiments/half_depth_scores.py`).
 
+## 2026-10-22 — Alpha-half drift is not a width effect; the bootstrap is inconclusive
+
+The completed five-seed grid changes by 0.00006 (L=64) and 0.0054 (L=256, 4%) from n=64 to n=512, well inside the
+preregistered width-effect threshold of 0.1 (itself loose), so the downward drift of the movement is not a
+finite-width effect. No depth series meets the preregistered 90% seed-bootstrap condition: finite-correction win
+fractions are 0.426, 0.277 and 0.464 at base lr 0.05 (n=64,128,256), while base lr 0.5 is saturated near 0.8; all
+series are inconclusive, so neither a finite-depth correction nor genuine depth dependence is licensed. The shipped TP
+width limit at the matching base lr gives 0.160, 0.131, 0.132, 0.142, 0.124, 0.108 at L=16..512 (3 calculator seeds, sd
+0.01-0.03): consistent with the measurements through L=256 (no order-one discrepancy; L=32 and 64 about 2 standard
+errors low) but about 2.5 standard errors below them at L=512, where they are flat. It is non-monotone and does not
+yet say whether it flattens to a limit. (An earlier comparison set base-lr-0.5 TP values, 0.88, 0.79, 0.80, against the 0.05 measurements; that
+rate mismatch was the apparent discrepancy.)
+
 ## 2026-10-22 — Product-onset coefficient is conditional
 
 For a verified scalar product saddle, the supplied constant Jacobian gives `ln(λ)` and leading crossing coefficient

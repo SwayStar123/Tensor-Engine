@@ -189,6 +189,48 @@ def test_finite_width_converges_to_the_limit(opt, lr):
         assert abs(fin / lim - 1) < 0.06, (key, fin, lim)
 
 
+def _sgd_limit(**kwargs):
+    g = mlp(depth=2)
+    d = derive_for(g, SGD)
+    return g, LimitModel(g, d, parameterize(d, SGD), SGD, MLP_BASE, base_lr=0.5, virtual=32, **kwargs)
+
+
+def test_default_cotangent_is_the_explicit_cross_entropy_seed():
+    g, model = _sgd_limit(seed=3)
+    name = g.loss_inputs[0].name
+    default = model.train(TOKENS, TARGETS, 1)
+    assert default.values[0][(name, 0)].coef(0) is None  # logits vanish at init: the seed is uniform minus one-hot
+    logits = torch.zeros(4, 1, 8, dtype=torch.float64)
+    seed = (torch.softmax(logits, -1) - torch.nn.functional.one_hot(TARGETS, 8).to(logits.dtype)) / TARGETS.numel()
+    key = ("h1", 0)
+    reference = default.movement_rms(key, 0, 1, 8)
+    assert reference > 0
+    explicit = _sgd_limit(seed=3)[1].train(TOKENS, TARGETS, 1, loss_grads={name: seed})
+    assert explicit.movement_rms(key, 0, 1, 8) == pytest.approx(reference, rel=1e-9)
+    other = _sgd_limit(seed=3)[1].train(TOKENS, TARGETS, 1, loss_grads={name: torch.ones_like(seed)})
+    assert other.movement_rms(key, 0, 1, 8) != pytest.approx(reference, rel=1e-3)
+
+
+def test_explicit_cotangent_must_match_the_loss_inputs():
+    g, model = _sgd_limit()
+    name = g.loss_inputs[0].name
+    with pytest.raises(ValueError, match="loss gradients name"):
+        model.train(TOKENS, TARGETS, 1, loss_grads={})
+    with pytest.raises(ValueError, match="has shape"):
+        model.train(TOKENS, TARGETS, 1, loss_grads={name: torch.ones(1, dtype=torch.float64)})
+
+
+def test_movement_rms_validates_its_endpoints():
+    g, model = _sgd_limit()
+    trace = model.train(TOKENS, TARGETS, 1)
+    with pytest.raises(ValueError, match="movement needs"):
+        trace.movement_rms(("h1", 0), 1, 0)
+    with pytest.raises(ValueError, match="movement needs"):
+        trace.movement_rms(("h1", 0), 0, 2)
+    with pytest.raises(KeyError, match="not recorded"):
+        trace.movement_rms(("missing", 0), 0, 1)
+
+
 def test_limit_runs_the_executors_network():
     """The limit takes blocks, encodings, masks and inits from the executor: a stream repeated along its own
     depth axis, a position-index input, an unmasked softmax and a random bias all match finite width."""

@@ -21,6 +21,11 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
    suffix transport O(1), branch outputs bounded away from zero); verify the external skew-orthogonal Adam theorem;
    explain the α = ½ movement drift (L = 256 / 16: 0.70–0.74 at base lr 0.05) with more depths and seeds.
 
+   the α = ½ movement drift's cause is open (not a width effect); deciders: TP at L=1024 with more calculator seeds
+   (L=512 gave 0.108±0.011, 2.5 SE below the measured 0.12-0.13) and more measured seeds at the held-out depths; at α = ½
+   the k-norm gain's init L^-1/2 leaves `scores` at L^-1/2 (nondegeneracy unmet, reported as a linearised softmax
+   read): decide whether that read is real or a gauge artifact of the gain.
+
 2. **Rule-level verification** (formalization lead, workstream E). A Lean model of the IR, each op's
    exponent rule as an executable Lean function proved sound from its claims, and a graph-level
    soundness theorem. Plus a differential test of `rules.py` against the Lean rules on the behaviour
