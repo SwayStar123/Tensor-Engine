@@ -4,6 +4,8 @@ Results the engine and its validation produced beyond reproducing published rule
 index of the dated entries. **The full entries are in [`findings_log.md`](findings_log.md)**, newest first. When code,
 docs or todo items cite "findings <date> '<title>'", that title is listed in the index below.
 
+- [Steepest descent in the derived norm leaves no width or depth in the lr](findings_log.md#2026-10-23--steepest-descent-in-the-derived-norm-leaves-no-width-or-depth-in-the-lr)
+
 - [Post-filter transfer residuals remain descriptive](findings_log.md#2026-10-22--post-filter-transfer-residuals-remain-descriptive)
 
 - [Power-law decay asymptotics remain unverified](findings_log.md#2026-10-22--power-law-decay-asymptotics-remain-unverified)

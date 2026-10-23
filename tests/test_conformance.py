@@ -14,6 +14,7 @@ from torch import nn
 from tensor_engine import Graph, Mono, derive, parameterize
 from tensor_engine import validate
 from tensor_engine.calculus import ADAM, MUON, Chain, executed_transforms
+from tensor_engine import DUAL
 from tensor_engine.validate import Check, conformance, expected_quantities, measured
 from tensor_engine.frontend import trace
 
@@ -47,7 +48,7 @@ def test_mlp_width_bounded_activation(activation):
     assert off(checks, 0.15) == []
 
 
-@pytest.mark.parametrize("opt", [ADAM, MUON], ids=lambda o: o.name)
+@pytest.mark.parametrize("opt", [ADAM, MUON, DUAL], ids=lambda o: o.name)
 def test_transformer_width(opt):
     checks = conformance(deep_transformer(modern=True), opt, "width", ratios=(1, 2, 4, 8), base=TRANSFORMER,
                          base_depth={"stream": 2}, batch=1, seq=4, seeds=3, gradient_scale="init")

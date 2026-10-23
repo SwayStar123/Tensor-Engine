@@ -1,4 +1,9 @@
 # Done
+- **Automatic duality-based optimizer (2026-10-23).** `ParamNorm` reads each parameter's norm off its uses
+  (`Primitive.param_roles`: in / out / diag axes, one-hot inputs as ℓ1): spectral, unit-RMS columns, rows or sign.
+  `dual.DUAL` steps in it (claim `dual_step`, Lean-proved); every derived width and depth lr exponent of the reference
+  transformer is 0. Modula's GPT / MLP step scales are recorded in `tests/references.py` (findings 2026-10-23).
+
 - **P0.1 normalised-stream half-depth scores (2026-10-22).** At branch scale L^-1/2, unit Q/K gains are stable but
   leave the attention path lazy, so the linearised score is not a gain gauge; failed desideratum solves now report their
   stability conflict in `unmet()["conflict"]`.

@@ -3,6 +3,18 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-23 — Steepest descent in the derived norm leaves no width or depth in the lr
+
+`dual.DUAL` steps every parameter by the unit-norm dual of its derived norm (`param_geometry.ParamNorm`). On the
+reference transformer and MLP every derived lr exponent is 0 in width and depth (residual multiplier L^-1): the step
+already carries the sqrt(fan_out / fan_in) Muon's lr holds, so the lr's exponents are only what the engine adds (batch,
+duration, stated alignment). This matches Modula's GPT (per-atom targets width- and depth-independent, branch 1/(2L));
+Modula's plain MLP gives each layer 1/L (masses split a fixed budget), a Modula choice the engine does not share
+(`tests/references.py`). CPU conformance under DUAL holds on the transformer and the depth_read, shortconv, pool, sink
+and grouped cases, except grouped W_o along the heads axis: its fixed fan-out (32) caps the step's rank while its fan-in
+grows, and its output change decays (-0.26; Muon -0.15) on the conditional capture premises (own-frame, dictionary
+gaps), unchanged at 32 positions per step instead of 128. Whether it settles at larger widths is open.
+
 ## 2026-10-22 — Post-filter transfer residuals remain descriptive
 
 Width-16 pure-noise fixture. The exact filter and coupled-decay recursion with Muon's sampled Newton-Schulz map
