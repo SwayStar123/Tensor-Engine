@@ -782,16 +782,20 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       with the plain derived exponents as the expert mode;
     - a release README section in the style of Modula's "golden rules": the assumptions in plain language, then
       what they imply for width, depth and attention;
-    - a Stiefel parameter manifold next to `Sphere` (later), plus norm-ball projections (Modula's `project`, e.g. a
-      spectral-norm ball);
+    - `Stiefel` / `SpectralBall` (done) project after the transform's step; steepest descent on the manifold
+      (Modula's manifold Muon, a tangent-space dual ascent) is open;
     - **superset of Modula (2026-10-23).** Missing today:
       - *Automatic duality-based optimizer.* Derive each parameter's norm from graph structure (which axes grow,
         input / output norm types): spectral for matrices whose two axes both grow, column-wise for one-hot inputs,
         sign for vectors. Execute steepest descent under that norm in `EngineOptimizer`, with engine-derived per-group
         scales in place of Modula's mass and sensitivity. Any architecture, no per-layer choice.
-      - *Lipschitz certificates.* Per-primitive sensitivity bounds composed over the graph give input- and
-        weight-Lipschitz constants under the derived norms. They are exact under projected weights, and a stated
-        function of the weight norms otherwise. The composition is Lean-checked.
+      - *Lipschitz certificates* (`lipschitz`, done). Open:
+        - per-head norms: slot-wide RMS costs sqrt(heads) in contract / attend / delta_rule / route;
+        - vacuous global constants: a norm's 1/sqrt(eps), Sinkhorn's 4^iters (a bound under a stated input-RMS floor,
+          or a contraction argument, needs more than the bound algebra's sums, products, min and max);
+        - no rule: grouped convolution and unsplit spatial unfold (two dims in one executed axis), batch-statistics
+          norms; no finite bound: top-k routing and key masks;
+        - the certificate's width / depth exponents (which constants stay Theta(1)) are not derived.
       - *Modula as a reference.* Record Modula's mass / sensitivity update scales in `tests/references.py` and explain
         every mismatch with the engine. Its masses are tuned O(1) constants, so they correspond to our base constants.
       - Already covered or exceeded: width / depth transfer (plus batch, duration, heads, experts, ε, wd), numerical

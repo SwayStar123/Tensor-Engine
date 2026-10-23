@@ -1,4 +1,10 @@
 # Done
+- **Lipschitz certificates and constraints (Modula superset part 2, 2026-10-23).** `lipschitz.certify` composes one rule
+  per primitive (input / weight constants and magnitude bounds, or unbounded with its reason) over the unrolled graph by
+  `claims.LIPSCHITZ_COMPOSITION` (Lean-proved), for graph models and traced modules; every rule is checked numerically
+  (random points and gradient ascent on the ratio). `Stiefel` and `SpectralBall` run in `EngineOptimizer`, with a
+  derived check that they do not bind at scale; `projected_norms` evaluates a certificate at their radii.
+
 - **P0.1 normalised-stream half-depth scores (2026-10-22).** At branch scale L^-1/2, unit Q/K gains are stable but
   leave the attention path lazy, so the linearised score is not a gain gauge; failed desideratum solves now report their
   stability conflict in `unmet()["conflict"]`.
