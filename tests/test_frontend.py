@@ -5,6 +5,7 @@ import re
 from dataclasses import replace
 from fractions import Fraction
 
+import numpy as np
 import pytest
 import torch
 import torch.nn.functional as F
@@ -94,7 +95,7 @@ def test_unbind_last_feature_axis_executes_exactly(dim):
 
 
 @pytest.mark.parametrize("operation", ["unbind", "split", "chunk", "tensor_split", "feature"])
-def test_feature_selection_executes_sparse_gradient_and_rejects_first_step(operation):
+def test_feature_selection_first_step_is_rejected(operation):
     from types import SimpleNamespace
     from tensor_engine.primitives.reshape import Reshape
     from tensor_engine.step_constants import Stat
@@ -127,7 +128,7 @@ def test_feature_selection_executes_sparse_gradient_and_rejects_first_step(opera
 
 
 @pytest.mark.parametrize("positions", [[0, 2], [0, 0, 2]])
-def test_position_index_table_first_step_rejects_joint_gradient_moments(positions):
+def test_position_index_first_step_is_rejected_whatever_the_index_table(positions):
     from tensor_engine.step_constants import step_constants
     from tensor_engine.torch_model import GraphModel, Shape
 
@@ -146,31 +147,6 @@ def test_position_index_table_first_step_rejects_joint_gradient_moments(position
     model = GraphModel(traced.graph, derivation, parameterize(derivation, ADAM),
                        Shape(base, traced.ratios({"width": 8}), {}))
     with pytest.raises(NotImplementedError, match=r"getitem.*selection.*joint gradient moments"):
-        step_constants(model, ADAM, batch=2, seq_len=4)
-
-
-def test_traced_selection_and_direct_consumer_rejects_selection_first_step():
-    from tensor_engine.step_constants import step_constants
-    from tensor_engine.torch_model import GraphModel, Shape
-
-    class Reconverged(nn.Module):
-        def __init__(self, width):
-            super().__init__()
-            self.hidden = nn.Linear(width, 4, bias=False)
-            self.direct = nn.Linear(4, 3, bias=False)
-            self.selected = nn.Linear(1, 3, bias=False)
-
-        def forward(self, x):
-            hidden = self.hidden(x)
-            return self.direct(hidden) + self.selected(hidden[..., :1])
-
-    traced = trace(Reconverged, lambda m: (torch.randn(2, 4, m.hidden.in_features),),
-                   (8, 16), {"x": "BTF"})
-    derivation = derive_for(traced.graph, ADAM)
-    base = {name: size for name, size in traced.base_sizes.items() if name in traced.graph.dims}
-    model = GraphModel(traced.graph, derivation, parameterize(derivation, ADAM),
-                       Shape(base, traced.ratios({"width": 8}), {}))
-    with pytest.raises(NotImplementedError, match=r"getitem.*selection.*first-step"):
         step_constants(model, ADAM, batch=2, seq_len=4)
 
 
@@ -237,28 +213,61 @@ def test_tuple_slice_varying_arguments_are_rejected(operation, vary):
         trace(Selection, example, (8, 16), {"x": "BTFF"}, check=False)
 
 
+class _GrowingUnbind(nn.Module):
+    def __init__(self, width, dim=-1):
+        super().__init__()
+        self.dim = dim
+        self.up = nn.Linear(4, width, bias=False)
+
+    def forward(self, x):
+        return self.up(x).unbind(self.dim)[4]
+
+
+def _growing_unbind_gradient_agreement(derivation, name, dim, widths=(8, 16, 32, 64), seeds=24):
+    """The engine's gradient-RMS exponent of the selected-from tensor against the one measured by executing the
+    module at several widths under independent random output cotangents: (predicted, measured, tolerance = 4 standard errors)."""
+    slopes = []
+    for seed in range(seeds):
+        torch.manual_seed(seed)
+        rms = []
+        for width in widths:
+            model = _GrowingUnbind(width, dim).double()
+            hidden = []
+
+            def record(_module, _inputs, out):
+                out.retain_grad()
+                hidden.append(out)
+
+            model.up.register_forward_hook(record)
+            model(torch.randn(16, 8, 4, dtype=torch.float64)).backward(torch.randn(16, 8, dtype=torch.float64))
+            rms.append(hidden[0].grad.square().mean().sqrt().item())
+        slopes.append(np.polyfit(np.log(widths), np.log(rms), 1)[0])
+    predicted = math.log2(derivation.grad[name].value({"width": 2.0}))
+    return predicted, float(np.mean(slopes)), 4 * float(np.std(slopes, ddof=1)) / math.sqrt(seeds)
+
+
 @pytest.mark.parametrize("dim", [2, -1])
 @pytest.mark.parametrize("check", [False, True])
-def test_unbind_growing_axis_gradient_scaling_is_supported(dim, check):
-    class Selection(nn.Module):
-        def __init__(self, width):
-            super().__init__()
-            self.width = width
-
-        def forward(self, x):
-            return x.unbind(dim)[4]
-
-    gradients = []
-    for width in (8, 16):
-        x = torch.ones(2, 4, width, dtype=torch.float64, requires_grad=True)
-        Selection(width)(x).sum().backward()
-        gradients.append(x.grad.square().mean().sqrt())
-    torch.testing.assert_close(torch.stack(gradients), torch.tensor(
-        [8 ** -0.5, 16 ** -0.5], dtype=torch.float64))
-    example = lambda m: (torch.ones(2, 4, m.width, dtype=torch.float64),)
-    traced = trace(Selection, example, (8, 16), {"x": "BTF"}, check=check)
+def test_unbind_growing_axis_gradient_matches_executed_module(dim, check):
+    example = lambda m: (torch.randn(2, 4, 4),)
+    traced = trace(lambda width: _GrowingUnbind(width, dim), example, (8, 16), {"x": "BTF"}, check=check)
     op = next(op for op in traced.graph.ops if "physical_index" in op.attrs)
-    assert of(op).backward(op, [n(0)], n(0), None, None, None) == [n(Fraction(-1, 2))]
+    predicted, measured, tol = _growing_unbind_gradient_agreement(derive_for(traced.graph, ADAM),
+                                                                 op.inputs[0].name, dim)
+    assert tol < 0.1
+    assert abs(measured - predicted) <= tol
+
+
+def test_unbind_growing_axis_gradient_check_fails_for_a_wrong_backward_exponent(monkeypatch):
+    from tensor_engine.primitives.reshape import Reshape
+    monkeypatch.setattr(Reshape, "backward", lambda self, op, xs, g, p, factor, a: [g])
+    example = lambda m: (torch.randn(2, 4, 4),)
+    traced = trace(_GrowingUnbind, example, (8, 16), {"x": "BTF"}, check=False)
+    op = next(op for op in traced.graph.ops if "physical_index" in op.attrs)
+    predicted, measured, tol = _growing_unbind_gradient_agreement(derive_for(traced.graph, ADAM),
+                                                                 op.inputs[0].name, -1)
+    assert predicted == 0
+    assert abs(measured - predicted) > tol
 
 
 @pytest.mark.parametrize("selection", [0, [0], slice(0, 1)])

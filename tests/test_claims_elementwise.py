@@ -466,6 +466,14 @@ def test_structural_claims_drive_the_rule(monkeypatch):
         G + selection.output.size - selection.inputs[0].size / 2]
 
 
+def test_reshape_backward_rejects_an_output_that_outgrows_its_input():
+    graph = Graph()
+    source = graph.input("source", graph.dim("source_width"))
+    grown = graph.slice(source, (graph.dim("grown_width", width=1),), "grown").producer
+    with pytest.raises(ValueError, match="injective selection"):
+        rules.backward(grown, [X], G, None, None, TRAINING)
+
+
 # needs rule integration
 def test_act_relu_constant_is_exact():
     """constants.act_rms('relu') is claims.ACT_RELU_FORWARD's exact sqrt(1/2) (it is Gauss-Hermite quadrature

@@ -233,7 +233,7 @@ theorem bwdHyp_reshape_of_claim {op : OpInfo} (hk : op.kind = "reshape") {xin : 
     intro ω
     beta_reduce
     have hid := reshape_backward_scatter_identity_holds (m N) (n N) (σ N) (Gy N ω) (hσ N)
-    rw [div_mul_eq_mul_div, eq_div_iff hn0.ne']
+    rw [div_mul_eq_mul_div (m N : ℝ) (n N : ℝ) _, eq_div_iff hn0.ne']
     linarith
   rw [heq]
   have hp : N ^ val A r (op.outputSize.sub xin) =
@@ -244,7 +244,7 @@ theorem bwdHyp_reshape_of_claim {op : OpInfo} (hk : op.kind = "reshape") {xin : 
   have hmN := hm N hN
   have hnN := hn N hN
   have hq := EQ_nonneg m Gy N hN
-  rw [div_mul_eq_mul_div, div_le_iff₀ hn0]
+  rw [div_mul_eq_mul_div (m N : ℝ) (n N : ℝ) _, div_le_iff₀ hn0]
   calc
     (m N : ℝ) * EQ Ω m Gy N ≤ cm * N ^ val A r op.outputSize * EQ Ω m Gy N :=
       mul_le_mul_of_nonneg_right hmN hq
@@ -253,23 +253,11 @@ theorem bwdHyp_reshape_of_claim {op : OpInfo} (hk : op.kind = "reshape") {xin : 
       calc
         cm * N ^ val A r op.outputSize * EQ Ω m Gy N
             = cm * (N ^ val A r op.outputSize / N ^ val A r xin * EQ Ω m Gy N) *
-                N ^ val A r xin := by field_simp
+                N ^ val A r xin := by field_simp <;> ring
         _ ≤ cm * (N ^ val A r op.outputSize / N ^ val A r xin * EQ Ω m Gy N) * (cn * n N) :=
           mul_le_mul_of_nonneg_left hnN (mul_nonneg hcm.le (mul_nonneg
             (div_nonneg (Real.rpow_nonneg hN0.le _) (Real.rpow_nonneg hN0.le _)) hq))
         _ = _ := by ring
-
-/-- A one-entry selection into a genuinely larger input uses the non-bijective claim link above. -/
-theorem bwdHyp_reshape_singleton_growing {op : OpInfo} (hk : op.kind = "reshape") {xin : Exp}
-    (hin : op.inputSizes = [xin]) (hout : op.outputSize = one) {a : Assumptions} {xs : List Exp}
-    {p : Option ParamScales} {f : Option Exp} (n : ℝ → ℕ) (hn0 : ∀ N, 0 < n N)
-    (hn : SizeTheta A r n xin) (Gy : ∀ N, Ω N → Fin 1 → ℝ) :
-    BwdHyp A r op xs p f a (EQ Ω (fun _ => 1) Gy)
-      [EQ Ω n fun N ω => Ops.scatter (fun _ : Fin 1 => ⟨0, hn0 N⟩) (Gy N ω)] := by
-  apply bwdHyp_reshape_of_claim hk hin (fun _ => 1) n
-    (fun N _ => ⟨0, hn0 N⟩) (fun _ _ _ _ => Subsingleton.elim _ _)
-  · simpa [hout] using (sizeTheta_const (A := A) (r := r) 1 Nat.zero_lt_one)
-  · exact hn
 
 /-- A product of two tensors with independent entries (every entry of the other factor with second moment so, every
     entry of dy with sg, and dy's entries independent of the other factor's), from claims.MUL_BACKWARD:

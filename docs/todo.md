@@ -584,8 +584,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        Derive covariance constants for correlated permutations and table multipliers.
        Remove opt-outs after exact execution is supported.
        Batch-position L2 is explicitly rejected; support requires batch/position reduction-size rules in the IR.
-       Selection coefficients reject pending calibrated sparse moments and selected-use covariance (duplicates and
-       reconvergence); sparse backward derives fixed-entry growing-feature support from the logical size ratio.
+       Selection first-step coefficients reject: the sparse gradient moments (a selection's gradient is zero off its
+       support) are not derived for index-table multiplicity (duplicate indices) or for a selection overlapping another
+       consumer of its source. Backward is derived (injective selections, from the logical size ratio).
        Moment propagation (means / covariances) through primitives is open; see `docs/research/moment_calculus.md` (unverified; its 2026-10-16 section: sufficient conditions C0–C7 for the iid exponent calculus and counterexamples); consecutive LayerNorms and nonzero-mean inputs violate the stated iid-coordinate assumption.
        Joint rules use verified regional atlases for encoded fixed-support component families and compose exact and
        sampled components. Certificate dimensions and split-tree values are validated before solving. Open: support-stratified

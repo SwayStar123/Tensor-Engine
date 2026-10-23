@@ -43,6 +43,10 @@ class Reshape(Primitive):
         return rules._present(RESHAPE_FORWARD, x=dxs[0])
 
     def backward(self, op, xs, g, p, factor, a):
+        out, inp = op.output.size, op.inputs[0].size
+        if any(out.get(axis) > inp.get(axis) for axis in out.axes | inp.axes):
+            raise ValueError(f"{op.output.name}: the scatter backward needs an injective selection, but the "
+                             f"output ({out}) outgrows the input ({inp})")
         return RESHAPE_BACKWARD_SCATTER.exponent(
             g=g, output_size=op.output.size, input_size=op.inputs[0].size)
 

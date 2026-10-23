@@ -1,6 +1,9 @@
 # Done
-- **Selection backward protocol (2026-10-22).** A proved injective-scatter claim now drives Python and Lean reshape
-  backward from logical input/output sizes, including the bijective and growing-support cases (Lean link unbuilt until the merge train's build).
+- **Sparse backward for selections (2026-10-22).** `reshape_backward_scatter` (injective selection: output gradient
+  scattered into the input, mean square diluted by m/n) drives `Reshape.backward` from the logical sizes, which
+  covers growing-axis unbind; the exponent is checked against executed module gradients. A non-injective
+  selection raises. The Lean link (`bwdHyp_reshape_of_claim`, `backward_reshape_sound`) is written but unbuilt
+  until the merge train. Selection first-step coefficients still reject (todo P0.10.1).
 
 - **P0.3 depth-uniform certificates (2026-10-22).** Retained depth-decaying terms uniformly, recorded finite-depth
   dominance thresholds, and added conditional-centering provenance under its stated moment and symmetry assumption.
@@ -8,7 +11,6 @@
 
 - **P0.3 init-positivity survey tool (2026-10-22).** The direction-aware survey shares the report classifier and the
   frontier suite's case matrix; it fails on unknown, excluded, or issue-bearing cases. The full audit remains open.
-
 - **P0.6 JUPITER bundle (2026-10-22).** `experiments/p06_jupiter.py` packages the LoRA radius, HyperP drift (with
   the `sphere_step_rank` probe and a spectral-normalisation counterfactual), DeepSeek-V4 transfer and mHC grown-gate
   coherence (`mhc_grown_coherence`) runs as sharded, resumable task lists for the release harness; collect validates
@@ -20,7 +22,6 @@
 - **P0.9 MLA QK-Clip (2026-10-22).** A minimal decoupled-RoPE replica executes QK-Clip through `EngineOptimizer`: the
   graph-derived plan applies sqrt(eta) to the per-head NoPE query/key, eta to the RoPE query, and leaves the shared
   RoPE key unchanged. Malformed or conflicting decompositions reject; identical parameter actions coalesce.
-
 
 - **P0.10.8 capture laws and routed expert probes (2026-10-22).** Capture propagation now follows Sinkhorn and
   key-mask execution and conditionally follows delta-rule reads, routing, learned pooling and products under one
@@ -306,10 +307,10 @@
 - **P0.11 SDE post-filter normalisation (partial, 2026-10-10).** Fixed-β coefficients implemented; calibrated transfer validation remains open.
 
 - **P0.10.1 selection constants review (2026-10-10):** First-step coefficients reject reshape selections
-  through the shipped constants path; sparse executor-gradient regressions cover feature selections.
+  through the shipped constants path; the executor-gradient regression covers feature selections.
 
-- **P0.10.1 / P0.10.3 selection review (2026-10-10):** Growing position indexing rejects; fixed-entry
-  growing-feature unbind has sparse-backward exponent coverage, while first-step coefficients reject.
+- **P0.10.1 / P0.10.3 selection review (2026-10-10):** Growing position indexing rejects; growing-axis
+  unbind is supported (sparse backward above), while first-step coefficients reject.
 
 - **P0.10.3 keyword tuple inputs (2026-10-10):** Fixed keyword-only unbind, chunk, and tensor_split
   source resolution; all four tuple operations have keyword-input execution coverage.
