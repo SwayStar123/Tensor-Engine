@@ -88,6 +88,9 @@
 - **P0.7.1 per-use broadcast-gradient aggregation (2026-10-22).** Axis-compatible structural zeros and stated means
   combine with noise per use before shared-use aggregation; deriving nonzero loss/data means remains open in todo P0.7.1.
 
+- **P0.10.8 rule-B single-use decomposition (2026-10-22).** The executed non-transposed, non-embedding,
+  non-convolutional linear VJP is split exactly into its position-mean rank-one term and centred remainder for one
+  parameter use; other matrix operations, shared-parameter sums and the two quantitative bounds remain open.
 
 - **P0.4 fixed-rank LoRA onset, partial (2026-10-22).** Lean proves structural two-step onset under displayed gradient formulas, a closed-form two-step fixed-gradient recurrence, and the Gaussian squared-norm pushforward.
 
@@ -178,6 +181,7 @@
 - **P0.9 centered backward rules (2026-10-22).** Fixed affine Jacobians pass the centered cotangent; parameter-affine
   rules also include their parameter deviation, with lerp preserving the cancellation in `(1 - w)g`. Feature
   reductions annihilate a reduced copy axis; RoPE tightens only axes distinct from its rotary dimension.
+
 
 - **P0.5 mHC executed Sinkhorn bounds (2026-10-15, PR #22).** The engine carries simultaneous-axis Sinkhorn copy
   symmetry, derives and exports its inverse-composed-depth epsilon, and uses either that exponent or the

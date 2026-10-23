@@ -57,6 +57,7 @@ docs or todo items cite "findings <date> '<title>'", that title is listed in the
 - [A symmetric Adam shift does not by itself give the readout coefficient](findings_log.md#2026-10-15--a-symmetric-adam-shift-does-not-by-itself-give-the-readout-coefficient)
 - [The smooth SGD readout bracket is uniform in the shift](findings_log.md#2026-10-15--the-smooth-sgd-readout-bracket-is-uniform-in-the-shift)
 
+- [Feedback reachability does not yet imply rule-B failure](findings_log.md#2026-10-22--feedback-reachability-does-not-yet-imply-rule-b-failure)
 - [mHC Sinkhorn reads are unknown under the copy-deviation rules](findings_log.md#2026-10-16--mhc-sinkhorn-reads-are-unknown-under-the-copy-deviation-rules)
 - [DeepSeek V4 / V4.1 predictions under the executed-Sinkhorn copy rules](findings_log.md#2026-10-16--deepseek-v4--v41-predictions-under-the-executed-sinkhorn-copy-rules)
 - [Executed positive-epsilon Sinkhorn has bounded entries and fixed-size defect
@@ -411,7 +412,10 @@ before they are relied on.
     branch-minus-stream write before renormalisation. Under the diffuse premise's joint sign symmetry and
     width-uniform lower sample-energy bound, RMS renormalisation preserves `DIFFUSE`; it maps `MEAN` to `UNKNOWN`.
   - Executed Muon satisfies proved rule-A and descent bounds. Measurements support row-space capture, while rule B is
+    architecture/input dependent and correlated routing, products and several KDA operations remain unknown. The
+    dense-linear identity does not cover convolutional or shared-use gradients.
     architecture/input dependent; correlated routing, learned pooling and products remain conditional.
+
   - The sign-coherence law fan_in / √P_eff holds exactly, constant included, in the Gaussian model (cloud task T3).
   - In the ε-dominant linear response, 1/P_eff describes only the relative coherent term: the action second moment
     additionally scales as w/ε². This factor has zero exponent when the engine-prescribed ε tracks the gradient.

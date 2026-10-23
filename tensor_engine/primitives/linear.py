@@ -28,6 +28,11 @@ def summed_side(op) -> tuple:
     return p.out_dims if op.attrs.get("transpose") else p.in_dims
 
 
+def executes_plain_linear(op) -> bool:
+    """Whether this primitive use takes the ``torch_ops.linear`` execution branch."""
+    return op.kind == Linear.kind and op.attrs.get("kernel") is None and "embedding" not in op.attrs
+
+
 class Linear(Primitive):
     kind = "linear"
     equivariant = True
@@ -238,6 +243,7 @@ class Linear(Primitive):
         if "embedding" in op.attrs:
             return torch_ops.embedding(xs[0], w, ctx.factor(op), transpose=bool(op.attrs.get("transpose")),
                                        **op.attrs.get("embedding", {}))
+        assert executes_plain_linear(op)
         return torch_ops.linear(xs[0], w, len(op.param.out_dims), len(op.param.in_dims), ctx.factor(op),
                                 transpose=bool(op.attrs.get("transpose")))
 

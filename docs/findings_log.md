@@ -81,6 +81,10 @@ aggregated, and the summed gradient is the larger of the mean and noise terms (t
 term alone). Nonzero means remain explicit loss/data assumptions; the default Theta(1) mean is a training-time
 statement, so `init_grads` reads the noise term alone unless the user supplies a mean. No golden row changes.
 
+## 2026-10-22 — Feedback reachability does not yet imply rule-B failure
+
+Feedback reachability selects DeepSeek-V4's four in-block mHC projections, but no theorem yet connects that property
+to rule-B failure. The model-zoo graph currently gives them and the controls the same conditional `FRAME` capture.
 
 ## 2026-10-23 — mHC first-step copy deviations and residual-gate transient orders
 
@@ -140,6 +144,7 @@ denser maps reject with the operation, degree, gap, window, budget degree and nu
 
 `bounded_decay` caps supported floating outputs so their float32 conversion is at most `1 - 2^-24`; execution tests
 cover saturation, infinities, and gradients.
+
 
 ## 2026-10-22 — A depth supremum is not a uniform lower coefficient
 
@@ -258,6 +263,7 @@ VJP for RoPE on an axis distinct from its rotary dimension and for lerp with n^-
 corresponding whole VJP stays constant. On the rotary axis the rotations vary between coordinates, so RoPE retains
 the whole-gradient bound. Random or input-dependent Jacobians remain conservative (`dropout`, `delta_rule`, `route`,
 `pool`, `depth_read`).
+
 
 ## 2026-10-16 — mHC Sinkhorn reads are unknown under the copy-deviation rules
 
