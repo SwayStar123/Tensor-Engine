@@ -369,7 +369,7 @@ def parameter_roles(graph: Graph) -> dict[str, ParamRole]:
         position = "input" if encodings else "output" if where and all(p.startswith("output:") for p in where) \
             else "hidden"
         key = (f"position:{position}", f"side:{sides.get(name, 'none')}",
-               f"fan_in:{structure.powers(g.fan_in)}", f"fan_out:{structure.powers(g.fan_out)}",
+               f"fan_in:{structure.powers(g.read_fan_in)}", f"fan_out:{structure.powers(g.fan_out)}",
                f"vector:{str(g.vector).lower()}", f"group:{structure.powers(param.group)}", *where)
         result[name] = ParamRole(key, tuple(sorted(gates[name])))
     return result

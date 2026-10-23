@@ -125,8 +125,7 @@ class Route(Primitive):
         mark_active(values, over, k, exposure)
         mark_active(scores, over, k, exposure)
         return graph._op(Route.kind, (scores, values), values.dims[1:], name, top=k, top_dim=top_dim,
-                         normalize=normalize, factor=scale, base_scale=base_scale, free_axes=free_axes,
-                         over=over.size)
+                         normalize=normalize, factor=scale, base_scale=base_scale, free_axes=free_axes)
 
     def capture_law(self, op, laws, scales):
         if scales.assumptions.capture_joint_law is JointLaw.UNKNOWN:
@@ -163,8 +162,7 @@ class Route(Primitive):
         return [t + ctx.factor(op) for t in rules._product_delta(weight, dweight, xs[1], dvalue, gain)]
 
     def backward(self, op, xs, g, p, factor, a):
-        top = op.attrs["top"]
-        over = op.attrs["over"]     # the size of inputs[0]'s only dim (checked in `route`): one source
+        top, over = op.attrs["top"], op.inputs[0].size     # inputs[0] has the one dim `over` (checked in `route`)
         weight, normaliser = self.weights(op, xs[0])
         d_values = ROUTE_BACKWARD_VALUES.exponent(scale=factor, weight=weight, g=g, top=top, over=over)
         # c <g, v_e - u> / S summed over the value coordinates: aligned in training, else independent terms
