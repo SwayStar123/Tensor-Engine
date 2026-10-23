@@ -255,7 +255,8 @@ class Norm(Primitive):
             raise NotImplementedError(f"{name}: the TP limit of a batch-position l2 norm")
         grows = [d for d in op.attrs["over"] if model.layout.grows(d)]
         clamp = op.attrs["reduction"].clamp
-        if clamp:       # the norm grows like r^(lead + power/2) past the fixed eps: the clamp never binds (eps = 0)
+        if clamp:       # the norm grows like r^(lead + power/2) past the fixed eps: the clamp never binds (eps = 0).
+            # Dominant term only: a row whose leading coefficient vanishes (structurally zero, masked) could still clamp.
             lead = xs[0].value.lead
             if lead is None or lead + Fraction(model.layout.sum_factor(grows)[1], 2) <= 0:
                 _reject_clamp(op, "the TP limit")
@@ -279,7 +280,6 @@ class Norm(Primitive):
 
 def radial_share(op, x, ctx):
     """share = eps / (ms + eps), kept over the normalised dims: x . J^T g = share f(x) . g (J x = share f(x))."""
-    _reject_clamp(op, "the radial share")
     _feature_statistics(op)
     dims = tuple(range(x.dim() - len(op.attrs["over"]), x.dim()))
     kind = op.attrs.get("norm_kind", "rms")

@@ -86,7 +86,7 @@ class Reduction:
 
     @property
     def size(self) -> Mono:
-        """The count's scaling (fixed counts are O(1)); the extents were checked by `of`."""
+        """The count's scaling (fixed counts are O(1)); construct via `of`, which checks the extents."""
         result = ONE
         for extent in self.extents:
             if extent == "batch":

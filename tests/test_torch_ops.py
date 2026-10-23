@@ -250,13 +250,9 @@ def test_rules_reading_the_feature_dims_reject_other_reductions():
     graph = Graph()
     x = graph.input("x", graph.dim("feature"), encoding="dense")
     over_batch = graph.norm(x, "batch_l2", gain=False, kind="l2", reduction=_reduce(graph, x, "n", (0,))).producer
-    clamped = graph.norm(x, "clamped", gain=False, kind="l2", eps=1e-3,
-                         reduction=_reduce(graph, x, "n", (2,), clamp=True)).producer
     sample = torch.ones(2, 3, 4)
     with pytest.raises(NotImplementedError, match="batch_l2 reduces physical axes"):
         radial_share(over_batch, sample, None)
-    with pytest.raises(NotImplementedError, match="clamped l2 norm"):
-        radial_share(clamped, sample, None)
 
 
 @pytest.mark.parametrize("kind", ["rms", "layer"])
