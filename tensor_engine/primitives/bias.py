@@ -8,7 +8,7 @@ from ..capture import shifted
 from ..claims import ADD_BACKWARD, ADD_BOUND, ADD_FORWARD, BROADCAST_BACKWARD_SUM
 from ..exponents import ONE
 from ..graph import Dim, Graph, Tensor
-from ..lipschitz import OpBound, const, no_rule
+from ..lipschitz import OpBound, const, feature_axes, layout_of, no_rule
 from .base import ALL, POSITION, SHIFTS, Primitive, passes
 
 
@@ -103,8 +103,9 @@ class Bias(Primitive):
 
     # ----- execution -----------------------------------------------------------------------------------------------
     def lipschitz(self, op, xs, weight, ctx):
-        if op.attrs.get("channel_axis") is not None:
-            return no_rule(op, "a channel-axis layout")
+        axis, layout = op.attrs.get("channel_axis"), layout_of(op.inputs[0])
+        if axis is not None and (layout is None or feature_axes(op.inputs[0]) != (axis % len(layout) - len(layout),)):
+            return no_rule(op, "no bound derived: no layout shows its channel axis is the feature axis")
         # every entry of the (sliced) bias is repeated equally often over a slot, so the slot RMS is the bias's RMS
         return OpBound(("rms",), (const(1.0),), xs[0].size_in("rms") + weight, weight=const(1.0))
 

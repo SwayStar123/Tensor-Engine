@@ -9,6 +9,8 @@ import pytest
 import torch
 
 from tensor_engine import ADAM, derive, lipschitz as L, parameterize
+from tensor_engine.exponents import ONE
+from tensor_engine.graph import Graph
 from tensor_engine.activations import ACTIVATIONS, numpy_functions
 from tensor_engine.claims import lipschitz as lipschitz_claims
 from tensor_engine.model_zoo import models
@@ -105,50 +107,127 @@ def build(graph, base=None, base_depth=None, seed: int = 0):
 HEADS = {"heads": 3, "head_dim": 2}           # merged heads fill d_model (6); rope needs an even head_dim
 
 
+def fixed_maps():
+    """The fixed entrywise maps (a scale, scalar and table multipliers and offsets), a learned gain and a lerp."""
+    g = Graph()
+    d = g.dim("d", width=1)
+    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "W_in")
+    table = [[[0.5, -2.0, 1.0, 3.0, -0.25, 1.5]]]          # broadcast over (batch, positions, d = 6)
+    y = g.scale(h, ONE, "scaled")
+    y = g.scale(y, ONE, "times_table")
+    y.producer.attrs["table_value"] = table
+    y = g.scale(y, ONE, "over_table")
+    y.producer.attrs.update(table_value=table, table_divide=True)
+    y = g.offset(g.offset(y, "shift", value=0.5), "shift_table", table="table")
+    y.producer.attrs["table_value"] = table
+    y = g.lerp(h, g.gain(y, "gain", (d,)), "skip", "fac", (d,))
+    g.loss(g.linear(y, g.dim("out"), "W_out"))
+    return g
+
+
+def conv_net():
+    """A 3x3 convolution over a recorded (batch, channel, height, width) layout, a channel-axis bias, max pooling."""
+    g = Graph()
+    c, out = g.dim("c", width=1), g.dim("out_c", width=1)
+    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), c, "W_in")
+    spatial = g.reshape(h, h.dims, "spatial")
+    spatial.producer.attrs.update(physical_shape=("batch", c, 2, 2), source_batch_axis=0)
+    y = g.conv(spatial, out, g.dim("kernel"), "conv")
+    y.producer.attrs["spatial"] = {"kernel_size": (3, 3), "padding": (1, 1)}
+    y = g.bias(y, "conv_b", zero_init=False)
+    y.producer.attrs["channel_axis"] = 1
+    pooled = g.spatial_pool(g.act(y, "relu", "relu"), "pool", {"kind": "max", "kernel_size": 2},
+                            input_shape=("batch", out, 2, 2))
+    tokens = g.reshape(pooled, pooled.dims, "tokens")
+    tokens.producer.attrs.update(physical_shape=("batch", 1, out), source_batch_axis=0)
+    g.loss(g.linear(tokens, g.dim("out"), "W_out"))
+    return g
+
+
 def corpus():
-    """(name, graph builder, base sizes) of the models every primitive's rule is checked on: each primitive's
-    conformance graph and the model zoo."""
-    cases = [(f"conformance:{kind}", case.graph, dict(case.kwargs).get("base"))
-             for kind, p in PRIMITIVES.items() if (case := p.conformance_case()) is not None]
+    """(name, graph builder, base sizes, positions) of the models every primitive's rule is checked on: each
+    primitive's conformance graph (at its own positions where fewer: physical shapes fix them) and the model zoo."""
+    cases = [(f"conformance:{kind}", case.graph, (kwargs := dict(case.kwargs)).get("base"),
+              min(kwargs.get("seq", SEQ), SEQ)) for kind, p in PRIMITIVES.items() if (case := p.conformance_case())]
     zoo = [("mlp", models.mlp, None), ("transformer", models.transformer, HEADS),
            ("deep_transformer", models.deep_transformer, HEADS),
            ("modern_transformer", lambda: models.deep_transformer(modern=True), HEADS), ("gpt", models.gpt, HEADS),
            ("lookup_mlp", lambda: models.lookup_mlp(tied=True), None), ("multi_stream", models.multi_stream, None),
            ("gated_residual", models.gated_residual, None), ("dropout_attention", models.dropout_attention, HEADS),
-           ("cat_norm", models.cat_norm, None)]
-    return cases + zoo
+           ("cat_norm", models.cat_norm, {"cat": 12}), ("fixed_maps", fixed_maps, None)]
+    return cases + [(name, graph, base, SEQ) for name, graph, base in zoo] + [("conv_net", conv_net, {"kernel": 9}, 4)]
 
 
 CORPUS = corpus()
 
 
-def _values(model, seq: int = SEQ, seed: int = 0):
+def _values(model, seq: int, seed: int = 0):
     torch.manual_seed(seed)
     inputs = _draw_inputs(model.graph, model.shape, 2, seq)
     _, recorded = model(None, record=True, inputs=inputs)
     return {**inputs, **{name: per_layer[0] for name, per_layer in recorded.items()}}
 
 
-@pytest.mark.parametrize("name, graph, base", CORPUS, ids=[c[0] for c in CORPUS])
-def test_primitive_bounds_hold(name, graph, base):
-    """Every op's bound holds between its executed inputs and perturbed ones (inputs and weight), at random points
-    and at the worst points a gradient ascent on the ratio finds; its magnitude bound holds at both."""
-    model = build(graph(), base)
-    certificate = L.certify(model, SEQ)
-    values = _values(model)
+def _broken(model, certificate, values, seq: int) -> list[str]:
+    """The ops whose bound fails between their executed inputs and perturbed ones (inputs and weight), at random points
+    or at the worst points a gradient ascent on the ratio finds, or whose magnitude bound fails at either."""
     failures = []
     for op in model.graph.ops:
         state = certificate.tensors[op.output.name]
         if not state.size.bounded and all(not s.bounded for s in state.sources.values()):
             continue                                   # reported unbounded (its reason is checked separately)
-        change, magnitude = OpCheck(model, op, values, certificate, SEQ).worst(trials=6, steps=25)
+        change, magnitude = OpCheck(model, op, values, certificate, seq).worst(trials=6, steps=25)
         if change > TOL or magnitude > TOL:
             failures.append(f"{op.kind} {op.output.name}: change ratio {change:.6g}, magnitude ratio {magnitude:.6g}")
+    return failures
+
+
+@pytest.mark.parametrize("name, graph, base, seq", CORPUS, ids=[c[0] for c in CORPUS])
+def test_primitive_bounds_hold(name, graph, base, seq):
+    model = build(graph(), base)
+    failures = _broken(model, L.certify(model, seq), _values(model, seq), seq)
     assert not failures, "\n".join(failures)
 
 
+class SmallCNN(torch.nn.Module):
+    def __init__(self, width):
+        super().__init__()
+        self.conv1 = torch.nn.Conv2d(3, width, 3, padding=1)
+        self.bn = torch.nn.BatchNorm2d(width)
+        self.conv2 = torch.nn.Conv2d(width, width, 3, padding=1, padding_mode="reflect")
+        self.pool = torch.nn.MaxPool2d(2)
+        self.fc = torch.nn.Linear(width, 4)
+
+    def forward(self, x):
+        x = torch.relu(self.bn(self.conv1(x)))
+        return self.fc(self.pool(torch.relu(self.conv2(x))).mean((2, 3)))
+
+
+def test_traced_convolution_bounds_hold():
+    """A traced CNN (its input's (batch, channel, height, width) layout recorded; eval-mode batch norm: fixed
+    per-channel tables) is certified, every op's bound holds on its executed values, and so does its output's."""
+    from tensor_engine import trace
+
+    traced = trace(lambda width: SmallCNN(width).eval(), lambda m: (torch.randn(2, 3, 4, 4),), (8, 16),
+                   {"x": "BCHW"})
+    torch.manual_seed(0)
+    module = SmallCNN(16).double().eval()
+    with torch.no_grad():
+        module.bn.running_mean.uniform_(-1, 1)
+        module.bn.running_var.uniform_(0.5, 2)
+    certificate, engine = L.certify_module(traced, module, {"width": 16}, 16)
+    ((name, out),) = certificate.outputs.items()
+    assert all(b.bounded for b in (out.size, *out.sources.values()))
+    x = torch.randn(2, 3, 4, 4, dtype=torch.float64)
+    _, recorded = engine(None, record=True, inputs={"x": x})
+    assert not _broken(engine, certificate, {"x": x, **{k: v[0] for k, v in recorded.items()}}, 16)
+    norms = L.weight_norms(certificate, engine) | {"|x|": L.measure(L.features_last(x, traced.graph.tensors["x"]),
+                                                                     "rms", 1)}
+    assert L.measure(module(x), "rms", 1) <= out.size.evaluate(norms) * TOL
+
+
 def test_corpus_covers_every_primitive():
-    kinds = {op.kind for _, graph, _ in CORPUS for op in graph().ops}
+    kinds = {op.kind for _, graph, _, _ in CORPUS for op in graph().ops}
     assert set(PRIMITIVES) <= kinds, f"primitives no corpus model uses: {sorted(set(PRIMITIVES) - kinds)}"
 
 

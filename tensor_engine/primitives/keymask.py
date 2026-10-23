@@ -33,7 +33,7 @@ from ..assumptions import Stated
 from ..claims import KEYMASK_RESTRICTION, KEYMASK_VISIBLE_COUNTS
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor
-from ..lipschitz import OpBound, const, no_rule
+from ..lipschitz import no_rule, scaled
 from .base import Primitive
 
 MODES = ("window", "blocks", "topk")
@@ -133,8 +133,7 @@ class Keymask(Primitive):
         if op.attrs["mode"] == "topk":
             return no_rule(op, "no finite bound: the top-k selection jumps where the selector's scores tie")
         # a fixed mask: the identity on the visible slots, the masked ones absent (-inf at every point)
-        x = xs[0]
-        return OpBound((x.norm,), (const(1.0),), x.size, x.norm, keys=x.keys, also=x.also)
+        return scaled(xs[0])
 
     # ----- execution -------------------------------------------------------------------------------------------------
     def run(self, op, xs, w, ctx):

@@ -7,6 +7,7 @@ from .. import rules
 from ..capture import Law
 from ..claims import RESHAPE_FORWARD
 from ..graph import Dim, Graph, Tensor, total_size
+from ..lipschitz import OpBound, const, feature_axes, least, scaled, trailing
 from .base import POSITION, Primitive, passes
 
 
@@ -34,6 +35,12 @@ class Reshape(Primitive):
         if position_index is not None:
             attrs["position_index"] = position_index
         return graph._op(Reshape.kind, (x,), dims, name, slice=True, **attrs)
+
+    def output_layout(self, op):
+        layout, order = op.inputs[0].physical_layout, op.attrs.get("order")
+        if order is not None and layout is not None and len(layout) == len(order):
+            return tuple(layout[k] for k in order)    # a permutation of verified axes
+        return None
 
     # ----- theory: the same entries, regrouped -----------------------------------------------------------------------
     def forward(self, op, xs, p, ctx):
@@ -80,6 +87,20 @@ class Reshape(Primitive):
 
     def init_parity(self, op, xs, sweep):
         return xs[0]
+
+    def lipschitz(self, op, xs, weight, ctx):
+        x = xs[0]
+        n_in, n_out = ctx.numel(op.inputs[0].dims), ctx.numel(op.output.dims)
+        touched = _touched(op, n_in, n_out)
+        if touched is None:
+            # entries moved across slots (or selected): each is one of the example's, so the largest is kept
+            return OpBound(("max",), (const(1.0),), x.size_in("max"), "max", keys=x.keys)
+        if touched == 1 and n_in == n_out:
+            return scaled(x)                          # a slot's entries regrouped
+        # an output slot holds entries of at most `touched` input slots: ms(y) <= touched n_in ms(x) / n_out
+        k = math.sqrt(touched * n_in / n_out)
+        return OpBound(("rms",), (const(k),), least(k * x.size_in("rms"), x.size_in("max")), keys=x.keys,
+                       also={"max": x.size_in("max")})
 
     def run(self, op, xs, w, ctx):
         if op.attrs.get("physical_identity"):
@@ -173,3 +194,27 @@ class Reshape(Primitive):
 
     def limit_fluctuation(self, op, model, layer, exponent, coef):
         return exponent, coef
+
+
+def _touched(op, n_in: int, n_out: int) -> int | None:
+    """The most input slots one output slot takes entries from (in `Reshape.run`'s order of variants), or None where
+    entries may cross slots untracked."""
+    x, y, attrs = op.inputs[0], op.output, op.attrs
+    fx, fy = feature_axes(x), feature_axes(y)
+    if attrs.get("physical_identity"):
+        return 1 if fx == fy else None                # the same executed tensor
+    if "order" in attrs:                              # a permutation of the axes
+        rank = len(attrs["order"])
+        return 1 if sorted(attrs["order"].index(rank + f) for f in fx) == [rank + f for f in fy] else None
+    if fx != trailing(x) or fy != trailing(y) or {"position_index", "physical_index"} & set(attrs):
+        return None
+    if "physical_shape" in attrs:
+        if attrs.get("source_batch_axis") != 0 or attrs["physical_shape"][0] != "batch":
+            return None
+        # per example the slots are consecutive blocks of n_in (n_out) entries: a block of n_out starting at a
+        # multiple of gcd(n_in, n_out) meets at most ceil((n_in - gcd + n_out) / n_in) blocks of n_in
+        g = math.gcd(n_in, n_out)
+        return -(-(n_in - g + n_out) // n_in)
+    if "select" in attrs and len(y.dims) > len(x.dims):
+        return None                                   # the regroup may fold positions in
+    return 1                                          # a regroup (or a feature selection) within the slot

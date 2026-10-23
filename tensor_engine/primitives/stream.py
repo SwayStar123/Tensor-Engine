@@ -4,7 +4,7 @@ from __future__ import annotations
 from .. import rules
 from ..exponents import Mono
 from ..graph import Graph, Tensor
-from ..lipschitz import OpBound, const
+from ..lipschitz import scaled
 from .base import Primitive
 
 
@@ -63,7 +63,7 @@ class Stream(Primitive):
         return xs[0]
 
     def lipschitz(self, op, xs, weight, ctx):
-        return OpBound((xs[0].norm,), (const(1.0),), xs[0].size, xs[0].norm, keys=xs[0].keys, also=xs[0].also)
+        return scaled(xs[0])
 
     def run(self, op, xs, w, ctx):
         return xs[0]

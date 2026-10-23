@@ -8,6 +8,7 @@ from ..capture import shifted
 from ..claims import ADD_BACKWARD, ADD_BOUND, ADD_FORWARD
 from ..exponents import ONE
 from ..graph import Graph, Tensor
+from ..lipschitz import OpBound, const, no_rule
 from .base import Primitive
 
 
@@ -71,6 +72,17 @@ class Offset(Primitive):
         return provenance.par_merge(xs[0], {})
 
     # ----- execution -------------------------------------------------------------------------------------------------
+    def lipschitz(self, op, xs, weight, ctx):
+        # x + c: a shift, 1-Lipschitz in every norm; a slot of c has RMS and largest entry at most max |c|
+        import torch
+        if not {"value", "table_value", "buffer"} & set(op.attrs):
+            return no_rule(op, "no bound derived: its fixed table is not recorded")
+        x = xs[0]
+        norm = x.norm if x.norm in ("rms", "max") else "rms"
+        c = torch.as_tensor(_constant(op, torch.zeros((), dtype=torch.float64), ctx)).abs().max().item()
+        return OpBound((norm,), (const(1.0),), x.size_in(norm) + c, norm, keys=x.keys,
+                       also={"max": x.size_in("max") + c})
+
     def run(self, op, xs, w, ctx):
         return xs[0] + _constant(op, xs[0], ctx)
 
