@@ -220,6 +220,9 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
         if anytime:
             if not lr_free:
                 raise ValueError("anytime needs lr_free")
+            if any(g["gradient_coupled_l2"] for g in self.param_groups):
+                raise ValueError("anytime rescales decoupled decay only; gradient-coupled L2 follows a different "
+                                 "duration law (`weight_decay_gradient_coupled`), not rendered anytime")
             self.duration_rules = schedule(Elementwise(), execution_scale)
             self.base_betas = [tuple(group["betas"]) for group in self.param_groups]
             powers = tuple(average_power) if isinstance(average_power, (tuple, list)) else (average_power,)

@@ -38,7 +38,7 @@ DECLARED_RESPONSE = Stated(
 )
 COUPLED_L2_BALANCE = Stated(
     "coupled L2 force balance",
-    "Gradient-coupled L2 balances the mean force at the stationary parameter scale, so lambda * theta scales as the first-moment scale.",
+    "Gradient-coupled L2 balances the mean force at the parameter scale, taken as the init scale (width only, no batch or duration dependence), so lambda * theta scales as the first-moment scale.",
 )
 SLOW_MEMORY_RESPONSE = Stated(
     "slow-memory OU limit",

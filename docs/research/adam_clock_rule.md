@@ -358,8 +358,10 @@ bias-corrected memory retains $\eta=h b/a$. Adam's raw-second-moment cancellatio
 Gradient-coupled L2 (derived here from a stated force balance; not verified externally or by experiment). Decoupled
 decay $\lambda_d=c\,a/b$ over $\mathrm{lr}=c\,h\,b/a$ gives product $h$. A coupled term adds $\lambda\theta$ to the
 gradient, so it enters the update as $\mathrm{lr}\,\lambda\theta/b$; balancing the mean force $a$ at the stationary
-parameter scale $r$ needs $\lambda\theta\sim a$, i.e. $\lambda\sim a/r$. Engine scope: slow and hybrid memory without
-a declared response; fixed memory or a declared response is undetermined.
+parameter scale $r$ needs $\lambda\theta\sim a$, i.e. $\lambda\sim a/r$; the engine takes $r$ as the init scale (an
+assumption: no batch or duration dependence). Engine scope: slow and hybrid memory without a declared response; the
+balance is stated only where the response is the engine's own, and a nonlinear fixed-memory or declared map may shift
+the zero of the mean update, so those are undetermined (conservative, not derived).
 
 ## The 0.36 duration exponent: third follow-up (external, gpt-pro 2026-10-15, unverified)
 Raw text `external/2026-10-15c:staged/results/q6_duration_exponent.txt` (hypotheses and discriminating measurements
