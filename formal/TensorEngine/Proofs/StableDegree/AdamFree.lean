@@ -161,6 +161,27 @@ lemma netQ_row_bound (hc : AdamMlp.Reg c) {k : Fin 5} (hk2 : k ≠ 2) (hk4 : k �
 
 end Rows
 
+/-! ### The loss scalar has the fixed-threshold property -/
+
+section LossScalar
+
+variable {c : AdamMlp.Cfg} {T t : ℕ}
+
+/-- Since the executed output converges to a deterministic limit, its Lipschitz loss derivative exceeds one fixed
+    threshold only on an event whose probability tends to zero. -/
+lemma adam_dl_eventual_bound (hc : AdamMlp.Reg c)
+    (hRS : GenX.RankStableG (AdamMlp.aMat T) AdamMlp.aTr (fun _ => 1)
+      (AdamMlp.idealPhi c (AdamMlp.Fstar c T) (AdamMlp.Gstar c T))
+      (AdamMlp.idealPsi c (AdamMlp.Fstar c T) (AdamMlp.Gstar c T)) (AdamMlp.K T))
+    (ht : t ≤ T) :
+    ∃ C : ℝ, 0 < C ∧ Tendsto (fun n => Programs.matsLaw (AdamMlp.K T + 1) n
+      {Ws | C < |c.dl (GenX.netOut c.act (AdamMlp.run c (AdamMlp.init c T Ws) t).W
+        (AdamMlp.run c (AdamMlp.init c T Ws) t).U (AdamMlp.run c (AdamMlp.init c T Ws) t).v AdamMlp.x0)|})
+      atTop (𝓝 0) :=
+  eventual_bound_of_toConst_lip (AdamMlp.adam_out_limit hc hRS ht) hc.dl
+
+end LossScalar
+
 section Main
 
 variable {c : AdamMlp.Cfg} {T : ℕ} (hc : AdamMlp.Reg c)

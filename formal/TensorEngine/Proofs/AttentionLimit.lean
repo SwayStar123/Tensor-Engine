@@ -56,6 +56,11 @@ theorem attention_step2_limit_identity_holds : attention_step2_limit_identity :=
   rw [Programs.AttnNet.Step2L.attnMomStar_step2 (1 / 2 : ℝ) ![1, 1] (by simp) 1 0]
   exact Programs.AttnNet.Step2.score2_example
 
+theorem attention_step2_general_closed_form_identity_holds :
+    attention_step2_general_closed_form_identity := by
+  exact ⟨Programs.AttnNet.Step2G.score2_eq, Programs.AttnNet.Step2G.score2_two,
+    Programs.AttnNet.Step2G.score2_ne_zero, Programs.AttnNet.Step2G.score2_witness⟩
+
 theorem attention_adam_first_step_identity_holds : attention_adam_first_step_identity := by
   intro b1 b2 hb1 hb2 ε g
   refine ⟨Rules.Actions.adamDir_one_step ε hb1 hb2 g, fun h => Rules.Actions.adamDir_one_sign hb1 hb2 g h,

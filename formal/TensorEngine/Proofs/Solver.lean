@@ -24,6 +24,8 @@ import TensorEngine.Proofs.Solver.MlpSgd
 import TensorEngine.Proofs.Solver.NgptAdam
 import TensorEngine.Proofs.Solver.PrenormTanhHalfSgd
 import TensorEngine.Proofs.Solver.TransformerAdam
+import TensorEngine.Proofs.Solver.AttentionUnitScoresAdam
+import TensorEngine.Proofs.Solver.AdapterPinnedAdam
 
 open MeasureTheory ProbabilityTheory
 
@@ -749,3 +751,12 @@ theorem Solver.AttentionUnitScoresAdam.lex_max : ∀ u ∈ Solver.AttentionUnitS
 
 theorem Solver.AttentionUnitScoresAdam.unique : ∀ u ∈ Solver.AttentionUnitScoresAdam.uniqueness, u.Sound :=
   fun u hu => uniqueness_certificate_identity_holds u (List.all_eq_true.mp Solver.AttentionUnitScoresAdam.unique_checks u hu)
+
+theorem Solver.AdapterPinnedAdam.lex_max : ∀ u ∈ Solver.AdapterPinnedAdam.uniqueness,
+    Solver.LexMaxS u u.lp.pins u.lp.order (fun i => ((u.lp.at i : ℚ) : ℝ)) :=
+  fun u hu => (uniqueness_certificate_identity_holds u
+    (List.all_eq_true.mp Solver.AdapterPinnedAdam.unique_checks u hu)).1
+
+theorem Solver.AdapterPinnedAdam.unique : ∀ u ∈ Solver.AdapterPinnedAdam.uniqueness, u.Sound :=
+  fun u hu => uniqueness_certificate_identity_holds u
+    (List.all_eq_true.mp Solver.AdapterPinnedAdam.unique_checks u hu)

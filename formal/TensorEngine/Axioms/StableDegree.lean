@@ -12,5 +12,7 @@ namespace TensorEngine
 #print axioms mlp_t_steps_degree_identity_holds
 #print axioms adam_net_avg_degree_identity_holds
 #print axioms adam_net_avg_degree_free_identity_holds
+#print axioms adam_loss_scalar_bound_identity_holds
+#print axioms tailui_algebra_identity_holds
 
 end TensorEngine

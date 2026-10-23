@@ -241,3 +241,14 @@ There is no `docs/research/` note for this paper and `tests/references.py` does 
 - Mean subtraction: TP VI's Depth-μP requires MS after the nonlinearity (or an odd/even nonlinearity) for relu [tex: main.tex:535-537]; no engine note mentions it. Also the paper notes that Abs (even activation) maximizes feature diversity, which is not in our notes.
 - Adam ε: TP VI has no depth rule for ε; any ε ∝ $L^{-\alpha}$-type rule in our notes (CLAUDE.md "Depth: residual multiplier $L^{-\alpha}$ and matching LR/ε factors"; `docs/research/complete_d_p.md:78` "ε ∝ m_L^{-α}, LR ∝ m_L^{α−1}") comes from CompleteP/Complete(d)P, not from this paper (the paper's Adam formula even adds ε inside the square root unsquared, tex:496, while TP IVb uses ε², tex:TP4b:483).
 - `tensor_engine/solve.py:632-636` (init variance independent of depth as a design choice; an imposed residual scale $L^{-1/2}$ gives Depth-μP / α=½) agrees with Definition 6.2(a) (hidden init fixed, $\mathcal N(0,n^{-1})$) and Claim 7.5. `docs/findings_log.md:2219` agrees. `docs/findings_log.md:609` ("imposed alpha<1: W init L^(alpha-1)") is a different gauge from TP VI's fixed init plus LR $L^{-\gamma}$.
+
+## Literal TeX excerpts
+
+Verbatim lines of the TeX source (runs of spaces collapsed, blank and rule lines omitted); `% [prefix:N]` is the source line number, not TeX. Cells are `&`-separated. `tests/references.py` points every sourced value here.
+
+`tp6/main.tex`:
+
+```tex
+& Branch Multiplier & Learning Rate \\ % [main:125]
+Depth-$\mu$P (SGD) & {\color{Maroon} $a/\sqrt{\textrm{depth}}$} & {\color{Maroon} $\eta$} \\ % [main:131]
+```
