@@ -775,6 +775,12 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       - Real architectures are held-out checks, run unchanged after the analysis is built: MMDiT's last joint block
         (text queries dead, text keys and values live), CLS / pooled readouts, causal last-position readouts, register
         tokens, unrouted experts.
+      - WIP (w-lintlive): `liveness.py` demand pass at non-feature (batch / position / key) granularity, whole
+        parameter copies; rules + autograd checks for attention, masks, reshapes, pooling, conv, scans and the
+        elementwise ops. Open: rules for depth_*, dropout, feature_reduce, grouped, hyper_residual, lerp, mix,
+        offset, route, sinkhorn, zero (they raise); coverage test over all kinds; randomised graphs; `lint()`
+        entry point; held-out cases; feature / head / expert axes; review (question `positive_demand`'s all-ones
+        probe VJP and the harness's 1e-9 rounding-zero threshold).
 
     **Prior-art follow-ups from Modula** (`references/modula`, `docs/papers/modular_norm.md`; 2026-10-23):
     - orthogonal init as an init law (exact top singular value instead of a Gaussian's expected one);
