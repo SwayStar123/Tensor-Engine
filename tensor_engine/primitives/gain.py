@@ -118,7 +118,7 @@ class Gain(Primitive):
             derivative = (mapped_parameter(op.attrs["parameter_map"], effective_init)[1]
                           if "parameter_map" in op.attrs else 1.0)
             return GradientLaw(rows, dense_columns(1, uses, x), ctx.multiplier(op) * derivative, g, uses, False, x,
-                               corr=sc.pair_correlation(x), coherence=sc.coherence(x, g))
+                               corr=sc.pair_correlation(x), coherence=sc.coherence(op, x, g))
         return StepRule(lambda g: (scaled(g, abs(w)),), gradient=gradient, kurt=x.kurt, inherit=True)    # claims.GAIN_BACKWARD
 
     def limit(self, op, model, xs, layer, name):

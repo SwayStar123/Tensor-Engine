@@ -164,7 +164,8 @@ def coherence(s: Uses, g: Uses, batch: int, mixing: Uses | None = None, inputs: 
     dz_v = Sum_u J_vu dW x_u; its aligned part <l, dz> = -eta |G|^2 has mean ~ tr(S Gamma), its energy |dz|^2 =
     eta^2 Sum_uu' M_uu' x_u^T G^T G x_u' has mean ~ tr(M S Gamma S) (Gaussian factorisation of the inputs and signals, a
     Jacobian isotropic over features, J_vu^T J_vu' = M_uu' I); so the coherent energy over the aligned one is
-    K tr(M S Gamma S) / tr(S Gamma)^2. It replaces tr(S M Lambda M S) / tr(S M Lambda)^2, which read Gamma off the loss
+    K tr(M S Gamma S) / tr(S Gamma)^2, invariant to the scale of M and Gamma (both carried at unit mean diagonal, as every
+    `Uses`). It replaces tr(S M Lambda M S) / tr(S M Lambda)^2, which read Gamma off the loss
     correlation Lambda on the loss's own position axis."""
     if inputs is not None:
         s = finite_width(s, inputs)
@@ -186,9 +187,10 @@ def coherence(s: Uses, g: Uses, batch: int, mixing: Uses | None = None, inputs: 
         bk = Block.of(kernel, batch)
         template = bs @ bk
         tr_t = template.trace()
-        if tr_t > 0:
-            _, kernel_extra = _spread_terms(s, m, kernel, batch)
-            shared = float(k * ((bm @ bs @ bk @ bs).trace() + kernel_extra) / tr_t ** 2)
+        _, kernel_extra = _spread_terms(s, m, kernel, batch)
+        # tr(S Gamma) = 0: the gradient has no aligned part against these inputs (e.g. sum-zero signals on a constant
+        # input), so no coherent excess over it is defined: 1, as for tr(S M) = 0 above
+        shared = float(k * ((bm @ bs @ bk @ bs).trace() + kernel_extra) / tr_t ** 2) if tr_t > 0 else 1.0
     return Coherence(float(effective), sign_action, max(shared, 1.0), mixed, s, g, batch, template, kernel, sm)
 
 

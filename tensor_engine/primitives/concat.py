@@ -169,7 +169,7 @@ class Concat(Primitive):
 
         def backward(g):
             starts = np.cumsum([0, *extents[:-1]])
-            return tuple(restrict_gradient(sc, g, lambda m, s=int(start), n=n: m[s:s + n, s:s + n], n, op.output.name)
+            return tuple(restrict_gradient(sc, g, lambda m, s=int(start), n=n: m[s:s + n, s:s + n], n)
                          for start, n in zip(starts, extents))
         rms = (sum(energy) / total) ** 0.5
         return StepRule(backward, uses=uses, positions=total, rms=rms)

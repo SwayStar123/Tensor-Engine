@@ -12,7 +12,7 @@ from ..capture import averaged
 from ..claims import ATTEND_BACKWARD_PROBS, ATTEND_BACKWARD_VALUES, ATTEND_MEAN_PLUS_NOISE
 from ..exponents import Mono, mono_max
 from ..graph import Graph, Tensor
-from .base import Primitive, count_attrs, finite_keys, require_square_first_step, visible_keys
+from .base import Primitive, UnsupportedFirstStepError, count_attrs, finite_keys, require_square_first_step, visible_keys
 
 
 class Attend(Primitive):
@@ -123,16 +123,19 @@ class Attend(Primitive):
         out = Uses(attend_output_correlation(t, score_rms, sc.uses_of(xs[1]).within, mask), across)
 
         value_across = float(np.diag(sc.uses_of(xs[1]).across_matrix).mean())
+        varying = varying_value_energy(sc.uses_of(xs[1]))
 
         def backward(g):
-            # dv_s = Sum_t p_ts g_t: its covariance is P^T G P on the source axis, and so is that of the Jacobian Gram and
-            # of the loss kernel; dprobs_ts = g_t . v_s keeps g's correlation over the query rows (times the values'
-            # between sequences, which `softmax.ScoreRows` does not read: it has no between-sequence part), carried by
-            # the softmax's rows to the query and key gradients
+            # dv_s = Sum_t p_ts g_t: its covariance is P^T G P on the source axis, and so is that of the loss kernel;
+            # dprobs_ts = g_t . v_s keeps g's correlation over the query rows (and the values' between sequences, which
+            # `softmax.ScoreRows` does not read); its energy is the part that varies along the keys, the only part the
+            # softmax's centring passes (its sole consumer)
+            if g.loss_kernel is None:
+                raise UnsupportedFirstStepError(op.kind, op, "its gradient carries no loss kernel to transport")
             gu = sc.uses_of(g)
             rows = Uses(gu.within, gu.across_matrix * value_across)
             dprobs = replace(
-                mixed_gaussian(g, d * g.rms ** 2 * ms_v, t * sc.ctx.numel(probs.dims)),
+                mixed_gaussian(g, d * g.rms ** 2 * ms_v * varying, t * sc.ctx.numel(probs.dims)),
                 uses=rows, rho=rows.mean, rho_across=rows.across_mean, share=g.share * overlap)
             raw = attend_value_covariance(t, score_rms, gu.within, mask)
             scale = float(np.diag(raw).mean())
@@ -140,12 +143,17 @@ class Attend(Primitive):
                           attend_between_sequence_covariance(t, gu.across_matrix, mask) / max(scale, 1e-12))
             return (dprobs, replace(
                 mixed_gaussian(g, scale * g.rms ** 2), rho=values.mean, rho_across=values.across_mean, uses=values,
-                gram=None if g.gram is None else _transport_uses(g.gram, t, score_rms, mask),
                 loss_kernel=_transport_uses(g.loss_kernel, t, score_rms, mask, scale)))
         return StepRule(backward, rho_across=across, uses=out, positions=t)
 
     def limit(self, op, model, xs, layer, name):
         return model.tape.bilinear(model.fn(op), xs[0], xs[1], model.act_axes(op.output.dims), name=name)
+
+
+def varying_value_energy(values) -> float:
+    """The fraction of dP_ts = dO_t . v_s's energy that varies along the keys for values exchangeable over positions:
+    1 - rho_v (their common part is constant along a row; `softmax.SCORE_ROWS`)."""
+    return 1.0 - values.mean
 
 
 def attend(p, v):
@@ -176,8 +184,9 @@ def attend_moments(seq_len: int, score_rms: float, mask="causal",
 
 def _rows(seq_len: int, score_rms: float, mask: str):
     """(visible keys, E p^2 and E p p' of a visible pair) of each query row, and the matrix of visible keys."""
+    from .softmax import _visible
     energy, _ = attend_moments(seq_len, round(score_rms, 3), mask)
-    allowed = np.tri(seq_len, dtype=bool) if mask == "causal" else np.ones((seq_len, seq_len), dtype=bool)
+    allowed = _visible(seq_len, mask)
     keys = allowed.sum(axis=1)
     e11 = np.divide(1.0 - energy, keys * (keys - 1), out=np.zeros(seq_len), where=keys > 1)
     return allowed.astype(float), energy / keys, e11, keys
@@ -211,13 +220,10 @@ def attend_between_sequence_covariance(seq_len, query_corr, mask="causal"):
     return pbar.T @ np.asarray(query_corr) @ pbar
 
 
-def _transport_uses(uses, seq_len, score_rms, mask, scale=None):
-    """Push a query-axis covariance through the attention Jacobian and normalize its mean source variance."""
+def _transport_uses(uses, seq_len, score_rms, mask, scale):
+    """Push a query-axis covariance through the attention Jacobian, over the signals' mean source variance ``scale``."""
     from ..use_kernels import Uses
-    if uses is None:
-        raise ValueError("attend: the incoming gradient carries no loss kernel to transport")
     within = attend_value_covariance(seq_len, score_rms, uses.within, mask)
-    scale = max(float(np.diag(within).mean()) if scale is None else scale, 1e-12)
     across = attend_between_sequence_covariance(seq_len, uses.across_matrix, mask)
     return Uses(within / scale, across / scale)
 

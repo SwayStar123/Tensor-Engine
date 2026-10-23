@@ -59,10 +59,11 @@ from .assumptions import DataLaw, SpectralProbe, Stated
 from .graph import input_position_extent
 from .use_kernels import (Coherence, Uses, coherence, cross_shared, dense, draw, equicorrelated, indicator_uses,
                           mean_offdiagonal, project)
-if TYPE_CHECKING:
-    from .primitives.softmax import ScoreRows
 from .claims import (STEP_FIRST_ORDER_GAIN, STEP_FUNCTION_SPACE_COHERENT, STEP_FUNCTION_SPACE_SIGN, STEP_GAIN_GAUSSIAN,
                      MUON_RANK_CAP, READOUT_COHERENCE, STEP_GAUSSIAN_ATOMS, STEP_NORM_MEAN)
+
+if TYPE_CHECKING:
+    from .primitives.softmax import ScoreRows
 
 
 def sign_mean() -> float:
@@ -100,7 +101,9 @@ class Stat:
     # backward signals only: Sum over the random linear maps between this tensor and the logits of 1 / (their fan-in), composed
     # as Wishart matrices (`logit_moment`): how far the Gram matrix of the Jacobian to the logits is from isotropic
     inv_width: float = 0.0
-    gram: Uses | None = field(default=None, compare=False, repr=False)   # the Jacobian's Gram matrix across uses, if not ``uses``
+    # a parameter's gradient only: the Jacobian's Gram matrix across uses, the i.i.d.-law sweep's signal covariance (None:
+    # ``uses``); intermediate gradients carry none, so merges and position maps need not combine it
+    gram: Uses | None = field(default=None, compare=False, repr=False)
     # the eigenvalues of the second-moment matrix of its feature vectors, descending (`assumptions.SpectralProbe`); None: flat
     spectrum: object = field(default=None, compare=False, repr=False)
     # Number of positions represented by ``uses``. This is distinct from the loss/query length for tensors on a
@@ -143,27 +146,19 @@ def mixed_gaussian(g: Stat, ms: float, fan_in: float | None = None) -> Stat:
     return out if fan_in is None else replace(out, inv_width=wishart_inv_width(g.inv_width, fan_in))
 
 
-def restrict_gradient(sc: "StepContext", g: Stat, f: Callable[[np.ndarray], np.ndarray], positions: int, label: str) -> Stat:
+def restrict_gradient(sc: "StepContext", g: Stat, f: Callable[[np.ndarray], np.ndarray], positions: int) -> Stat:
     """``g`` after a linear map ``f`` of its position axis onto ``positions`` positions (a slice or a scatter of the
-    covariances), renormalised to unit mean variance; the Jacobian Gram on its own, the loss kernel by the signals' factor.
-    A gradient the map leaves no energy stays zero."""
+    covariances), renormalised to unit mean variance, the loss kernel by the signals' factor. A gradient the map leaves no
+    energy stays zero."""
     u = sc.uses_of(g)
     within, across = f(u.within), f(u.across_matrix)
     scale = float(np.diag(within).mean())
     if g.rms == 0 or scale <= 1e-12:
-        return replace(g, rms=0.0, uses=None, gram=None, loss_kernel=None, positions=positions)
-
-    def restricted(m: Uses, factor: float) -> Uses:
-        return Uses(f(m.within) / factor, f(m.across_matrix) / factor)
-    gram = None
-    if g.gram is not None:
-        gram_scale = float(np.diag(f(g.gram.within)).mean())
-        if gram_scale <= 0:
-            raise ValueError(f"{label}: restricted Jacobian Gram has non-positive mean diagonal")
-        gram = restricted(g.gram, gram_scale)
+        return replace(g, rms=0.0, uses=None, loss_kernel=None, positions=positions, score_rows=None)
     part = Uses(within / scale, across / scale)
-    return replace(g, rms=g.rms * math.sqrt(scale), rho=part.mean, rho_across=part.across_mean, uses=part, gram=gram,
-                   loss_kernel=None if g.loss_kernel is None else restricted(g.loss_kernel, scale), positions=positions)
+    kernel = Uses(f(g.loss_kernel.within) / scale, f(g.loss_kernel.across_matrix) / scale) if g.loss_kernel else None
+    return replace(g, rms=g.rms * math.sqrt(scale), rho=part.mean, rho_across=part.across_mean, uses=part,
+                   loss_kernel=kernel, positions=positions, score_rows=None)
 
 
 def wishart_inv_width(w: float, fan_in: float) -> float:
@@ -184,14 +179,14 @@ def product_stat(sc: "StepContext", g: Stat, x: Stat, count: float = 1.0) -> Sta
     """The statistics of g times an independent factor x per entry (the gradient of the other factor of a product), summed
     over ``count`` entries: the correlation of the uses is the Hadamard product of g's and x's, a shared gradient stays shared
     in proportion to x's pair correlation, E|g x| = E|g| E|x|, the kurtosis the product of the kurtoses; a sum of several
-    such terms is Gaussian (a random Jacobian). The loss kernel and Jacobian Gram take the same Hadamard factor."""
+    such terms is Gaussian (a random Jacobian). The loss kernel takes the same Hadamard factor."""
     ug, ux = sc.uses_of(g), sc.uses_of(x)
 
     def times_x(u: Uses | None) -> Uses | None:
         return None if u is None else Uses(u.within * ux.within, u.across_matrix * ux.across_matrix)
     uses = times_x(ug)
     out = replace(g, rms=g.rms * x.rms * math.sqrt(count), abs_mean=g.abs * x.abs, kurt=g.kurt * x.kurt,
-                  rho=uses.mean, rho_across=uses.across_mean, uses=uses, gram=times_x(g.gram),
+                  rho=uses.mean, rho_across=uses.across_mean, uses=uses,
                   loss_kernel=times_x(g.loss_kernel), share=g.share * sc.pair_correlation(x), score_rows=None)
     return out if count == 1 else replace(out, abs_mean=None, kurt=3.0, mixed=True)
 
@@ -482,7 +477,6 @@ class StepRule:
     inherit: bool = False               # its output's uses are its first input's (a position-wise map keeping the correlation)
     positions: int | None = None        # output position extent when it is not the first input's
     rms: float | None = None            # output RMS where it depends on concrete position extents
-    stated: tuple[Stated, ...] = ()     # what the rule assumes (reported by `StepConstants.stated`)
 
 
 @dataclass
@@ -494,6 +488,11 @@ class StepContext:
     seq_len: int
     token_probs: Sequence[float] | None = None          # unigram probabilities of a one-hot token input (None: uniform)
     loss_energy: float = 0.0                            # E |p - onehot|^2 of one use (`_loss_stat`'s energy)
+    stated: dict = field(default_factory=dict)          # the assumptions the rules applied (`state`), in order
+
+    def state(self, assumption: Stated) -> None:
+        """Record an assumption a rule applied (reported by `StepConstants.stated`)."""
+        self.stated[assumption] = None
 
     def uses(self, op, x: Stat | None = None) -> float:
         """K: the independent uses of an op's parameter per step, batch x positions (every activation has a position axis)."""
@@ -520,14 +519,15 @@ class StepContext:
         within = (u.seq - 1) / (k - 1)
         return within * u.mean + (1 - within) * u.across_mean
 
-    def coherence(self, x: Stat, g: Stat, inputs: float | None = None) -> Coherence:
+    def coherence(self, op, x: Stat, g: Stat, inputs: float | None = None) -> Coherence:
         """The coherence of the uses of a weight with input ``x`` (``inputs`` dense coordinates; None: a one-hot lookup or a
         constant) and backward signals ``g`` (`use_kernels.coherence`)."""
         ux, ug = self.uses_of(x), self.uses_of(g)
         if ux.seq != ug.seq:
             raise ValueError(f"parameter input has {ux.seq} positions but its gradient has {ug.seq}")
         if g.loss_kernel is None:       # the loss seeds one; every backward rule carries or transports it
-            raise NotImplementedError("first-step coherence of a gradient that carries no loss kernel to its position axis")
+            from .primitives.base import UnsupportedFirstStepError
+            raise UnsupportedFirstStepError(op.kind, op, "its gradient carries no loss kernel to its position axis")
         return coherence(ux, ug, self.batch, g.gram, inputs, g.loss_kernel)
 
     def constant_uses(self, positions: int | None = None) -> Uses:
@@ -848,7 +848,7 @@ class StepConstants:
     validation_probe: bool = False
     theory: StepConstants | None = field(default=None, repr=False)
     overridden_inputs: frozenset[str] = field(default_factory=frozenset)
-    rules_stated: tuple[Stated, ...] = ()        # the first-step rules' assumptions (`StepRule.stated`)
+    rules_stated: tuple[Stated, ...] = ()        # the assumptions the first-step rules applied (`StepContext.state`)
 
     @property
     def stated(self) -> tuple[Stated, ...]:
@@ -1076,7 +1076,7 @@ def step_constants(model, optimizer, *, batch: int = 1, seq_len: int = 1, data: 
                                                        base_lr=base_lr, input_stats=input_stats)
     return StepConstants(out, forward, backward, loss_ms, batch, seq_len, classes, data, reported_inputs,
                          probe is not None, theory, overridden_inputs=frozenset(input_stats),
-                         rules_stated=tuple(dict.fromkeys(s for rule in rules_ for s in rule.stated)))
+                         rules_stated=tuple(sc.stated))
 
 
 def _loss_stat(classes: int, ms: float, batch: int, seq_len: int = 1, target_probs: Sequence[float] | None = None,

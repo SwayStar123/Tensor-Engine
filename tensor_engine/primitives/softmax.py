@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from functools import lru_cache
+from functools import cached_property, lru_cache
 
 import numpy as np
 
@@ -23,8 +23,8 @@ SCORE_ROWS = Stated(
     "Gaussian at the predicted score RMS, rows independent across queries and sequences (the self-attended score q_t . k_t "
     "is not exchangeable with the others); the output gradient dO independent of the values and the weights (a random "
     "readout at the first step); values exchangeable over positions (equicorrelated within a sequence, constant between "
-    "sequences); features i.i.d. with a position covariance only, the queries' and keys' being their stored uses; and the "
-    "score gradient independent of the queries and keys it multiplies")
+    "sequences); features i.i.d. with a position covariance only, the queries' and keys' being their stored uses; the "
+    "score gradient independent of the queries and keys it multiplies; and no between-sequence part")
 
 
 class Softmax(Primitive):
@@ -127,14 +127,14 @@ class Softmax(Primitive):
             raise UnsupportedFirstStepError(op.kind, op, "restricted visibility needs the joint per-key attention-mass "
                                                          "moments of its source-axis covariance")
         back = softmax_backward_energy(sc.seq_len, score_rms, SOFTMAX_BACKWARD_SECOND_MOMENT.formula, mask)
-        rows = score_rows(sc.seq_len, score_rms, SOFTMAX_BACKWARD_SECOND_MOMENT.formula, mask)
+        rows = build_score_rows(sc.seq_len, score_rms, SOFTMAX_BACKWARD_SECOND_MOMENT.formula, mask)
 
         def backward(gp):
             # the weight gradient's mean square per entry -> the score gradient's row-summed mean square (claim
             # SOFTMAX_BACKWARD_SECOND_MOMENT, averaged over i.i.d. Gaussian scores); every row of it sums to zero along
             # the keys (dS = p (dP - <p, dP>): shifting all of a query's scores leaves the softmax unchanged)
             return (replace(mixed_gaussian(gp, gp.rms ** 2 * back), score_rows=rows),)
-        return StepRule(backward, stated=() if rows is None else (SCORE_ROWS,))
+        return StepRule(backward)
 
     limit_masked = True
 
@@ -237,6 +237,7 @@ class ScoreRows:
     D_tt = beta_t Pi_t and D_tt' = gamma_t gamma_t' Pi_t Pi_t' (Pi_t: the centring projector on row t's visible keys; the
     derivation and its assumptions: findings 2026-10-23 'The query gradient's position covariance is the score rows'
     second moments', `SCORE_ROWS`). `query` and `source` cost O(T^3) per call."""
+    stated = SCORE_ROWS                 # the law it rests on (`StepContext.state`)
     visible: np.ndarray                 # (queries, keys)
     beta: np.ndarray
     gamma: np.ndarray
@@ -246,6 +247,7 @@ class ScoreRows:
         """The position-averaged row energy (`softmax_backward_energy`): the scale of `query` and `source` at Lambda = I."""
         return float((self.beta * (self.visible.sum(axis=1) - 1)).mean())
 
+    @cached_property
     def _coefficients(self) -> np.ndarray:
         c = np.outer(self.gamma, self.gamma)
         np.fill_diagonal(c, self.beta)
@@ -259,19 +261,19 @@ class ScoreRows:
         mixed = m @ (m.T * (keys @ m.T)) / n[None, :]           # 1_{A cap B}^T K 1_B / n_B
         trace = ((m * np.diag(keys)) @ m.T - mixed - mixed.T
                  + (m @ m.T) * (m @ keys @ m.T) / np.outer(n, n))  # tr(Pi_t Pi_t' K)
-        return weights * self._coefficients() * trace
+        return weights * self._coefficients * trace
 
     def source(self, weights: np.ndarray) -> np.ndarray:
         """Sum_tt' weights_tt' D_tt': the key-axis covariance of Sum_t dS_ts q_t for weights Lambda o Q (Q: the queries'
         position covariance)."""
         m = self.visible.astype(float)
         mean = m / m.sum(axis=1)[:, None]
-        w = weights * self._coefficients()
+        w = weights * self._coefficients
         mixed = ((m.T @ w) * mean.T) @ m                        # Sum w_tt' 1_{A_t}(s) 1_{A_t'}(s) 1_{A_t'}(s') / n_t'
         return np.diag(np.diag(m.T @ w @ m)) - mixed - mixed.T + mean.T @ (w * (m @ m.T)) @ mean
 
 
-def score_rows(seq_len: int, score_rms: float, row_energy, mask="causal") -> ScoreRows | None:
+def build_score_rows(seq_len: int, score_rms: float, row_energy, mask="causal") -> ScoreRows | None:
     """The `ScoreRows` of Gaussian-score softmax rows over ``mask``'s visible keys; None if no row has two visible keys."""
     score_rms = round(score_rms, 3)
     visible = _visible(seq_len, mask)

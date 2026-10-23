@@ -11,7 +11,14 @@ from ..assumptions import Coherence, GradientScale, Stated
 from ..claims import CONTRACT_BACKWARD_KEYS, CONTRACT_BACKWARD_QUERIES, CONTRACT_INIT_FORWARD, CONTRACT_SELF_DIAGONAL
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Dim, Graph, Tensor, as_dims, total_size
-from .base import KEYS, POSITION, Primitive, count_attrs, finite_keys, passes
+from .base import KEYS, POSITION, Primitive, UnsupportedFirstStepError, count_attrs, finite_keys, passes
+
+
+INDEPENDENT_ROWS = Stated(
+    "independent contraction rows",
+    "first-step covariances of a contraction's operand gradients when its gradient has no softmax row moments (linear "
+    "attention, a soft-capped score, a score read by several paths): rows independent on both operands' position axes, "
+    "the key side's loss kernel its own covariance")
 
 
 class Contract(Primitive):
@@ -170,27 +177,25 @@ class Contract(Primitive):
                            positions=uses.seq, score_rows=None)
 
         def through_rows(g, other, transport, fan_in):
-            # a score gradient's rows (`softmax.ScoreRows`) carry its query-row correlations (signals, loss kernel, Jacobian
-            # Gram) to an operand's gradient; its mean variance relative to the rows' energy, which g.rms holds, rescales it
+            # a score gradient's rows (`softmax.ScoreRows`) carry its query-row correlations (signals, loss kernel) to an
+            # operand's gradient; its mean variance relative to the rows' energy, which g.rms holds, rescales it
             raw = transport(sc.uses_of(g).within)
             scale = float(np.diag(raw).mean())
             if scale <= 0:
-                raise ValueError(f"{op.output.name}: a score gradient with energy carries no covariance to its operand")
-
-            def carried(m, s):
-                return None if m is None else Uses(transport(m.within) / s, 0.0)
-            gram = None if g.gram is None else carried(g.gram, float(np.diag(transport(g.gram.within)).mean()))
+                raise UnsupportedFirstStepError(op.kind, op, "a score gradient with energy carries no covariance to an operand")
+            kernel = None if g.loss_kernel is None else Uses(transport(g.loss_kernel.within) / scale, 0.0)
             out = passed(g, other, Uses(raw / scale, 0.0), fan_in)
-            return replace(out, rms=out.rms * math.sqrt(scale / g.score_rows.energy), gram=gram,
-                           loss_kernel=carried(g.loss_kernel, scale))
+            return replace(out, rms=out.rms * math.sqrt(scale / g.score_rows.energy), loss_kernel=kernel)
 
         def backward(g):
             rows = g.score_rows
-            if rows is None:            # not a softmax's score gradient (e.g. a soft-capped one): independent rows
+            if rows is None:            # no softmax row moments (linear attention, a soft-capped score, ...)
+                sc.state(INDEPENDENT_ROWS)
                 return (passed(g, b, query_independent, sizes[0]),
-                        replace(passed(g, a, key_independent, sizes[1]), gram=None, loss_kernel=key_independent))
+                        replace(passed(g, a, key_independent, sizes[1]), loss_kernel=key_independent))
             # dq_t = f Sum_s dS_ts k_s and dk_s = f Sum_t dS_ts q_t: the rows' second moments against the other operand's
             # position covariance (keys K, queries Q); no between-sequence part
+            sc.state(rows.stated)
             k, q = sc.uses_of(b).within, sc.uses_of(a).within
             return (through_rows(g, b, lambda lam: rows.query(lam, k), sizes[0]),
                     through_rows(g, a, lambda lam: rows.source(lam * q), sizes[1]))

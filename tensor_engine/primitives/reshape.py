@@ -172,7 +172,7 @@ class Reshape(Primitive):
             axis, index = op.attrs["position_index"]
             if axis != 1:
                 raise self._unsupported(op, f"selection on axis {axis}, not the position axis")
-            if isinstance(index, bool) or (isinstance(index, (list, tuple)) and any(isinstance(i, bool) for i in index)):
+            if np.asarray(index).dtype == bool:
                 raise self._unsupported(op, "boolean position masks have no first-step law")
             if source.positions is None:
                 raise self._unsupported(op, "position selection needs first-step statistics with a concrete extent")
@@ -188,8 +188,7 @@ class Reshape(Primitive):
 
             def backward(g):
                 # a scatter of the selected positions' signals onto the source axis (repeated indices accumulate)
-                return (restrict_gradient(sc, g, lambda m: selection.T @ m @ selection, source.positions,
-                                          op.output.name),)
+                return (restrict_gradient(sc, g, lambda m: selection.T @ m @ selection, source.positions),)
             return StepRule(backward, abs_mean=source.abs * math.sqrt(scale), kurt=source.kurt, uses=out_uses,
                             positions=len(selected), rms=source.rms * math.sqrt(scale))
         if op.attrs.get("slice") or "physical_index" in op.attrs:

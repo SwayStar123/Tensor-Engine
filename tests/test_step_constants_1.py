@@ -2,7 +2,7 @@ from tests.step_constants_cases import (
     test_measure_first_step_draws_each_input_at_its_traced_position_extent,
     test_source_position_index_uses_its_own_extent_for_correlation_and_lookup_columns,
     test_repeated_position_selection_accumulates_independent_and_correlated_gradients,
-    test_position_selection_normalizes_the_jacobian_gram_independently,
+    test_position_selection_scatters_the_signals_and_their_loss_kernel,
     test_concat_exclusion_states_each_axis_missing_law,
     test_pairwise_key_concat_fails_before_using_query_positions_as_key_positions,
     test_restricted_visibility_rejects_missing_joint_attention_mass_law,

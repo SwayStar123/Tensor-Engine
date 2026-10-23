@@ -102,34 +102,23 @@ def test_repeated_position_selection_accumulates_independent_and_correlated_grad
     assert gradient.rms ** 2 == pytest.approx(expected_variance / 3)
 
 
-def test_position_selection_normalizes_the_jacobian_gram_independently():
+def test_position_selection_scatters_the_signals_and_their_loss_kernel():
+    """The selected positions' signals and loss kernel scatter onto the source axis, both renormalised by the signals'
+    mean variance there (the kernel keeps its scale relative to the signals)."""
     from types import SimpleNamespace
 
     from tensor_engine.primitives.reshape import Reshape
     from tensor_engine.step_constants import Stat
-    from tensor_engine.use_kernels import Uses, coherence, dense
+    from tensor_engine.use_kernels import Uses
 
     source = Stat(1.0, uses=Uses(np.eye(3), 0.0), positions=3)
     op = SimpleNamespace(attrs={"position_index": (1, [0, 2])}, output=SimpleNamespace(name="selected"))
     rule = Reshape().first_step(op, [source], None, SimpleNamespace(uses_of=lambda stat: stat.uses))
-    output_uses = Uses(np.diag([2.0, 4.0]), 0.0)
-    output_gram = Uses(np.diag([5.0, 15.0]), 0.0)
-    gradient = rule.backward(Stat(1.0, uses=output_uses, gram=output_gram, positions=2))[0]
-
-    assert np.trace(gradient.uses.within) / 3 == pytest.approx(1.0)
-    assert np.trace(gradient.gram.within) / 3 == pytest.approx(1.0)
-    actual = coherence(source.uses, gradient.uses, 2, mixing=gradient.gram)
-    inputs = dense(source.uses, 2)
-    signals = dense(gradient.uses, 2)
-    gram = dense(gradient.gram, 2)
-    expected_uses = float(np.trace(signals @ inputs))
-    expected_shared = 6 * float(np.trace((inputs @ gram) @ (inputs @ gram))) / float(np.trace(inputs @ gram)) ** 2
-    assert actual.effective_uses == pytest.approx(expected_uses)
-    assert actual.shared == pytest.approx(expected_shared)
-
-    zero_gram = Stat(1.0, uses=output_uses, gram=Uses(np.zeros((2, 2)), 0.0), positions=2)
-    with pytest.raises(ValueError, match="selected: restricted Jacobian Gram has non-positive mean diagonal"):
-        rule.backward(zero_gram)
+    gradient = rule.backward(Stat(1.0, uses=Uses(np.diag([2.0, 4.0]), 0.0), positions=2,
+                                  loss_kernel=Uses(np.diag([1.0, 3.0]), 0.0)))[0]
+    np.testing.assert_allclose(gradient.uses.within, np.diag([1.0, 0.0, 2.0]))
+    np.testing.assert_allclose(gradient.loss_kernel.within, np.diag([0.5, 0.0, 1.5]))
+    assert gradient.rms == pytest.approx(2 ** 0.5)
 
 
 def ratios_of_gain(sc, ms):
@@ -216,7 +205,7 @@ def test_attention_transports_a_query_covariance_as_p_t_lambda_p(mask):
     within = np.array([[1.0, 0.5, 0.2, 0.0], [0.5, 1.0, 0.1, 0.3], [0.2, 0.1, 1.0, 0.4], [0.0, 0.3, 0.4, 1.0]])
     across = np.array([[0.3, 0.1, 0.0, 0.2], [0.1, 0.2, 0.1, 0.0], [0.0, 0.1, 0.4, 0.1], [0.2, 0.0, 0.1, 0.1]])
     scale = np.diag(p.T @ within @ p).mean()
-    kernel = _transport_uses(Uses(within, across), t, 0.0, mask)
+    kernel = _transport_uses(Uses(within, across), t, 0.0, mask, scale)
     np.testing.assert_allclose(kernel.within, p.T @ within @ p / scale, rtol=0.0, atol=1e-12)
     np.testing.assert_allclose(kernel.across_matrix, p.T @ across @ p / scale, rtol=0.0, atol=1e-12)
 
@@ -233,7 +222,7 @@ def test_score_rows_are_the_centring_projectors_of_the_visible_keys():
     causal and unmasked; at uniform weights a row of n keys gives the sum-zero block
     (n - 1) / n^3 (I - (11^T - I) / (n - 1)) (claim SOFTMAX_BACKWARD_SECOND_MOMENT at P = 1/n) and gamma = 1 / n."""
     from tensor_engine.claims import SOFTMAX_BACKWARD_SECOND_MOMENT
-    from tensor_engine.primitives.softmax import score_rows
+    from tensor_engine.primitives.softmax import build_score_rows
 
     t = 5
     rng = np.random.default_rng(0)
@@ -244,35 +233,38 @@ def test_score_rows_are_the_centring_projectors_of_the_visible_keys():
     weights, keys, queries = covariance(), covariance(), covariance()
     formula = SOFTMAX_BACKWARD_SECOND_MOMENT.formula
     for mask in ("causal", "none"):
-        rows = score_rows(t, 1.5, formula, mask)
+        rows = build_score_rows(t, 1.5, formula, mask)
         pi = _centring(rows.visible)
         pair = np.einsum("t,u,tab,ubc->tuac", rows.gamma, rows.gamma, pi, pi)
         pair[np.arange(t), np.arange(t)] = rows.beta[:, None, None] * pi
         np.testing.assert_allclose(rows.query(weights, keys), weights * np.einsum("tuac,ca->tu", pair, keys), atol=1e-12)
         np.testing.assert_allclose(rows.source(weights * queries), np.einsum("tu,tuac->ac", weights * queries, pair),
                                    atol=1e-12)
-    uniform = score_rows(t, 0.0, formula, "causal")
+    uniform = build_score_rows(t, 0.0, formula, "causal")
     n = np.arange(1, t + 1)
     np.testing.assert_allclose(uniform.gamma[1:], 1 / n[1:], atol=1e-12)
     expected = sum((k - 1) / k ** 3 * np.pad(np.eye(k) - (np.ones((k, k)) - np.eye(k)) / (k - 1), (0, t - k))
                    for k in range(2, t + 1))
     np.testing.assert_allclose(uniform.source(np.eye(t)), expected, atol=1e-12)
     np.testing.assert_allclose(np.diag(uniform.query(np.eye(t), np.eye(t))), (n - 1) / n ** 2, atol=1e-12)
-    assert score_rows(1, 0.0, formula, "causal") is None        # one key per row: nothing flows back
+    assert build_score_rows(1, 0.0, formula, "causal") is None        # one key per row: nothing flows back
 
 
 def test_score_rows_match_the_executed_softmax_backward():
     """Monte Carlo of the shipped softmax's backward (autograd through `softmax.softmax`) at Gaussian scores of RMS 2,
     independent across query rows; weight gradients dP_ts = dO_t . v_s with dO's rows correlated by a non-equicorrelated
-    Lambda and values with a common part (correlation rho_v, which cancels in the centring: the covariances are (1 - rho_v)
-    times those at independent values); correlated keys and queries. The query gradient Sum_s dS_ts k_s and the key
+    Lambda and values with a common part (correlation rho_v, which cancels in the centring: the engine scales the weight
+    gradient's energy by `attend.varying_value_energy`); correlated keys and queries. The query gradient Sum_s dS_ts k_s and the key
     gradient Sum_t dS_ts q_t have the covariances of `ScoreRows.query` and `ScoreRows.source`, diagonal and off-diagonal
     parts each within 3% of their own norm (Monte Carlo and the 20000-draw row moments). This is the guard of the
     cross-row term gamma: the executed-signal budget at T = 4 cannot resolve it."""
     from tensor_engine.claims import SOFTMAX_BACKWARD_SECOND_MOMENT
-    from tensor_engine.primitives.softmax import score_rows, softmax
+    from tensor_engine.primitives.attend import varying_value_energy
+    from tensor_engine.primitives.softmax import build_score_rows, softmax
+    from tensor_engine.use_kernels import Uses, equicorrelated
 
-    t, n, d, c, rho_v = 4, 200000, 8, 4, 0.36
+    t, n, d, c = 4, 200000, 8, 4
+    value_corr = equicorrelated(t, 0.36)
     gen = torch.Generator().manual_seed(0)
     weights = np.array([[1.0, 0.6, 0.3, 0.5], [0.6, 1.2, 0.4, 0.2], [0.3, 0.4, 0.9, 0.6], [0.5, 0.2, 0.6, 1.1]])
     keys = np.eye(t) + 0.3 * np.ones((t, t)) + np.diag([0.5, 0.0, 0.2, 0.0])
@@ -283,16 +275,16 @@ def test_score_rows_match_the_executed_softmax_backward():
         return torch.einsum("tu,nu...->nt...", torch.tensor(np.linalg.cholesky(cov)), z)
     scores = (2.0 * torch.randn(n, t, t, generator=gen, dtype=torch.float64)).requires_grad_()
     d_probs = torch.einsum("ntd,nsd->nts", correlated(weights, d),
-                           correlated((1 - rho_v) * np.eye(t) + rho_v * np.ones((t, t)), d)) / d ** 0.5
+                           correlated(value_corr, d)) / d ** 0.5
     (softmax(scores.unsqueeze(-1), "causal").squeeze(-1) * d_probs).sum().backward()
     d_scores = scores.grad
     dq = torch.einsum("nts,nsc->ntc", d_scores, correlated(keys, c))
     dk = torch.einsum("nts,ntc->nsc", d_scores, correlated(queries, c))
-    rows = score_rows(t, 2.0, SOFTMAX_BACKWARD_SECOND_MOMENT.formula, "causal")
+    rows = build_score_rows(t, 2.0, SOFTMAX_BACKWARD_SECOND_MOMENT.formula, "causal")
     off = ~np.eye(t, dtype=bool)
     for executed, predicted in ((dq, rows.query(weights, keys)), (dk, rows.source(weights * queries))):
         measured = (torch.einsum("ntc,nuc->tu", executed, executed) / (n * c)).numpy()
-        predicted = (1 - rho_v) * predicted
+        predicted = varying_value_energy(Uses(value_corr, 0.0)) * predicted
         for part in (~off, off):
             assert (np.linalg.norm(predicted[part] - measured[part]) <= 0.03 * np.linalg.norm(measured[part])), (
                 predicted, measured)
@@ -413,11 +405,14 @@ def test_square_attention_value_and_query_step_coherence_match_the_executed_sign
 
 def test_attention_first_step_states_its_score_row_law():
     from tensor_engine.primitives.softmax import SCORE_ROWS
-    assert SCORE_ROWS in predict(_causal_attention_graph(), ADAM, ATTENTION_BASE, {}, 2, 4).stated
+    from tensor_engine.primitives.contract import INDEPENDENT_ROWS
+    stated = predict(_causal_attention_graph(), ADAM, ATTENTION_BASE, {}, 2, 4).stated
+    assert SCORE_ROWS in stated and INDEPENDENT_ROWS not in stated
     assert SCORE_ROWS not in predict(_causal_attention_graph(), ADAM, ATTENTION_BASE, {}, 2, 1).stated   # no score rows
     assert SCORE_ROWS not in predict(mlp(), ADAM, {"in": 8, "hidden": 8, "out": 4}, {"width": 1.0}, 2, 1).stated
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("data", [SKEWED_TARGETS, None], ids=["skewed", "iid"])
 def test_the_query_gradient_must_not_have_independent_rows(monkeypatch, data):
     """Mutation: W_q's gradient with independent, equal query rows and the attention output's loss kernel (the rule before
@@ -509,9 +504,12 @@ def test_an_elementwise_map_of_the_scores_drops_the_softmax_row_structure():
     q, k, v = (g.linear(x, head, name) for name in ("W_q", "W_k", "W_v"))
     capped = g.act(g.contract(q, k, over=head, name="scores"), "tanh", "capped")
     g.loss(g.linear(g.attend(g.softmax(capped, "probs", mask="causal"), v, "attended"), classes, "W_out"))
-    params = predict(g, ADAM, ATTENTION_BASE, {}, 4, 4).params
+    from tensor_engine.primitives.contract import INDEPENDENT_ROWS
+    from tensor_engine.primitives.softmax import SCORE_ROWS
+    result = predict(g, ADAM, ATTENTION_BASE, {}, 4, 4)
     for name in ("W_q", "W_k"):
-        np.testing.assert_allclose(params[(name, 0)].law.delta.uses.within, np.eye(4), atol=1e-12)
+        np.testing.assert_allclose(result.params[(name, 0)].law.delta.uses.within, np.eye(4), atol=1e-12)
+    assert INDEPENDENT_ROWS in result.stated and SCORE_ROWS not in result.stated
 
 
 def test_pair_correlation_uses_the_tensor_position_extent():
@@ -530,14 +528,16 @@ def test_coherence_refuses_a_gradient_without_a_loss_kernel():
     from dataclasses import replace
     from types import SimpleNamespace
 
+    from tensor_engine.primitives.base import UnsupportedFirstStepError
     from tensor_engine.step_constants import Stat, StepContext
     from tensor_engine.use_kernels import Uses
 
     sc = StepContext(SimpleNamespace(), batch=2, seq_len=3)
+    op = SimpleNamespace(kind="linear", attrs={})
     x = Stat(1.0, uses=Uses(np.eye(5), 0.0), positions=5)
-    with pytest.raises(NotImplementedError, match="carries no loss kernel"):
-        sc.coherence(x, x, inputs=8)
-    sc.coherence(x, replace(x, loss_kernel=Uses(np.eye(5), 0.0)), inputs=8)         # its own kernel is used
+    with pytest.raises(UnsupportedFirstStepError, match="linear.*carries no loss kernel"):
+        sc.coherence(op, x, x, inputs=8)
+    sc.coherence(op, x, replace(x, loss_kernel=Uses(np.eye(5), 0.0)), inputs=8)         # its own kernel is used
 
 
 def test_add_mixes_source_axis_spreads_at_the_source_extent():
@@ -979,7 +979,7 @@ def test_constant_norm_gain_scales_learned_gain_gradient_law():
     ctx = SimpleNamespace(numel=lambda dims: 8, multiplier=lambda operation: 1.0,
                           init_scale=lambda operation: 1.0)
     sc = SimpleNamespace(ctx=ctx, uses=lambda operation, x=None: 1.0, pair_correlation=lambda x: 0.0,
-                         coherence=lambda x, g: None)
+                         coherence=lambda op, x, g: None)
     x = torch.randn(8, dtype=torch.float64, generator=torch.Generator().manual_seed(7))
     x = x / x.square().mean().sqrt()
     gain = torch.ones(8, dtype=torch.float64, requires_grad=True)
