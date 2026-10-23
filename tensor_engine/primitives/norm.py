@@ -9,7 +9,7 @@ from ..assumptions import LAYER_NORM_IID, NORM_EPS_DOMINANCE, Stated
 from ..capture import Law
 from ..claims import GAIN_PARAM_GRADIENT, L2_NORM_BACKWARD, L2_NORM_OUTPUT, RMS_NORM_BACKWARD, RMS_NORM_OUTPUT
 from ..exponents import ONE, Mono, mono_max
-from ..graph import Dim, Graph, Tensor, reduction_size
+from ..graph import Dim, Graph, Reduction, Tensor
 from .base import SCALE, Primitive, RegimeRead, mapped_parameter, passes
 
 STATS = ("features", "batch_positions")     # what a statistic is computed over (`Graph.norm`)
@@ -42,37 +42,24 @@ class Norm(Primitive):
     def norm(graph: Graph, x: Tensor, name: str, gain: bool = True, over: tuple[Dim, ...] | None = None,
              gain_dims: tuple[Dim, ...] | None = None, kind: str = "rms", stats: str = "features",
              eps: float = 1e-12, constant_gain: float = 1.0, default_eps: bool = False,
-             reduce_axes: tuple[int, ...] | None = None, execute_layout: tuple[int, ...] | None = None,
-             clamp_eps: bool = False, reduction_layout: tuple | None = None) -> Tensor:
-        """Normalise over a feature suffix (default) or over ``reduce_axes`` of the input's physical layout
-        (``reduction_layout``, else the producer's), optionally with a shared gain. ``execute_layout[k]``: the
-        logical axis the executed tensor stores at axis k (a permutation; default identity).
-        ``clamp_eps``: an l2 norm is clamped below at ``eps`` (``F.normalize``) rather than ``eps`` added to its
-        square."""
-        over = graph._suffix(x, over)
+             reduction: Reduction | None = None) -> Tensor:
+        """Normalise over a verified physical-axis reduction."""
         if kind not in ("rms", "l2", "layer"):
             raise ValueError(f"unknown norm kind {kind!r}")
         if stats not in STATS:
             raise ValueError(f"unknown norm statistics {stats!r}; one of {STATS}")
-        if clamp_eps and kind != "l2":
+        if reduction is not None and (stats == "batch_positions" or reduction.execute_axes is None):
+            raise ValueError(f"norm {name}: an explicit reduction names its executed axes and has feature statistics")
+        if reduction is None:
+            over = graph._suffix(x, over)
+            layout = x.physical_layout or ("batch", graph.seq, *x.dims)
+            extents = over if stats == "features" else layout[:len(layout) - len(over)]
+            reduction = (Reduction.of(graph, extents, f"norm {name}", None) if kind == "l2"
+                         else Reduction(tuple(extents)))
+        else:
+            over = ()
+        if reduction.clamp and kind != "l2":
             raise ValueError(f"norm {name}: a clamped epsilon is defined for l2 norms only")
-        explicit = reduce_axes is not None or execute_layout is not None
-        if explicit and stats == "batch_positions":
-            raise ValueError(f"norm {name}: batch-position statistics have no explicit reduction axes")
-        layout = reduction_layout or x.physical_layout or ("batch", graph.seq, *x.dims)
-        rank = len(layout)
-        trailing = tuple(range(rank - len(over), rank))
-        if reduce_axes is None:
-            reduce_axes = tuple(a for a in range(rank) if a not in trailing) if stats == "batch_positions"                 else trailing
-        reduction_size(layout, reduce_axes, f"norm {name}")      # rejects bad axes and unverified extents
-        reduce_axes = tuple(axis % rank for axis in reduce_axes)
-        execute_axes = None
-        if explicit:
-            execute_layout = tuple(range(rank)) if execute_layout is None else tuple(execute_layout)
-            if sorted(execute_layout) != list(range(rank)):
-                raise ValueError(f"norm {name}: executed layout {execute_layout} is not a permutation of the "
-                                 f"{rank} physical axes")
-            execute_axes = tuple(k for k, axis in enumerate(execute_layout) if axis in reduce_axes)
         p = graph._param(name, graph._suffix(x, gain_dims)) if gain else None
         attrs = {} if stats == "features" else {"stats": stats}
         if default_eps:
@@ -82,11 +69,7 @@ class Norm(Primitive):
         if p is not None:
             attrs["uses"] = graph._parameter_uses(x, p.out_dims, name=name)
         return graph._op(Norm.kind, (x,), x.dims, name, param=p, over=over, norm_kind=kind, eps=eps,
-                         reduce_axes=reduce_axes, execute_axes=execute_axes, reduction_layout=layout,
-                         clamp_eps=clamp_eps, **attrs)
-
-    def output_layout(self, op):
-        return op.attrs["reduction_layout"]
+                         reduction=reduction, **attrs)
 
     # ----- theory --------------------------------------------------------------------------------------------------
     def regime_reads(self, op):
@@ -183,7 +166,7 @@ class Norm(Primitive):
 
     # ----- execution -----------------------------------------------------------------------------------------------
     def run(self, op, xs, w, ctx):
-        return _normalise(op, xs[0], w, ctx, op.attrs["execute_axes"])
+        return _normalise(op, xs[0], w, ctx)
 
     def predict(self, op, xs, ctx):
         kind = op.attrs.get("norm_kind", "rms")
@@ -192,7 +175,7 @@ class Norm(Primitive):
         n = reduction_count(op, ctx) if kind == "l2" else ctx.numel(op.attrs["over"])
         ms = xs[0][0] ** 2 * (1 - 1 / n) if kind == "layer" else xs[0][0] ** 2
         eps = _eps(op, ctx)
-        if kind == "l2" and op.attrs["clamp_eps"]:      # x / max(||x||, eps): ||x||^2 = n ms
+        if kind == "l2" and op.attrs["reduction"].clamp:      # x / max(||x||, eps): ||x||^2 = n ms
             attenuation = math.sqrt(ms) / max(math.sqrt(n * ms), eps) if ms else 0.0
         else:
             denominator = n * ms + eps if kind == "l2" else ms + eps
@@ -257,7 +240,7 @@ class Norm(Primitive):
         dims divides by a sum over them: true sum = r^power x coef x the particles' sum."""
         axes = model.act_axes(op.output.dims)
 
-        if op.attrs["clamp_eps"]:
+        if op.attrs["reduction"].clamp:
             raise NotImplementedError(f"{name}: the TP limit of a clamped l2 norm (not smooth at its threshold)")
         if op.attrs.get("stats", "features") == "features":
             _feature_statistics(op)
@@ -265,7 +248,7 @@ class Norm(Primitive):
             raise NotImplementedError(f"{name}: the TP limit of a batch-position l2 norm")
 
         def normalise(a):
-            return _normalise(op, a, None, model.ctx, None)
+            return _normalise(op, a, None, model.ctx)
         grows = [d for d in op.attrs["over"] if model.layout.grows(d)]
         if op.attrs.get("norm_kind", "rms") == "l2" and grows:     # eps against the particles' sum, not the true one
             coef, power = model.layout.sum_factor(grows)
@@ -284,10 +267,10 @@ class Norm(Primitive):
 
 def radial_share(op, x, ctx):
     """share = eps / (ms + eps), kept over the normalised dims: x . J^T g = share f(x) . g (J x = share f(x))."""
-    if op.attrs["clamp_eps"]:
+    if op.attrs["reduction"].clamp:
         raise NotImplementedError(f"{op.output.name}: the radial share of a clamped l2 norm (not smooth)")
     _feature_statistics(op)
-    dims = tuple(range(x.dim() - len(op.attrs["reduce_axes"]), x.dim()))
+    dims = tuple(range(x.dim() - len(op.attrs["over"]), x.dim()))
     kind = op.attrs.get("norm_kind", "rms")
     if kind == "layer":
         x = x - x.mean(dims, keepdim=True)
@@ -301,18 +284,18 @@ def _feature_statistics(op) -> None:
     TP limit) need statistics over exactly the trailing feature dims."""
     if op.attrs.get("stats", "features") != "features":
         raise NotImplementedError(f"norm {op.output.name} with {op.attrs['stats']} statistics")
-    rank = len(op.attrs["reduction_layout"])
-    if sorted(axis % rank for axis in op.attrs["reduce_axes"]) != list(range(rank - len(op.attrs["over"]), rank)):
-        raise NotImplementedError(f"norm {op.output.name} reduces axes {op.attrs['reduce_axes']}, not its feature dims")
+    if op.attrs["reduction"].execute_axes is not None:
+        raise NotImplementedError(f"norm {op.output.name} reduces physical axes, not its feature dims")
 
 
-def _normalise(op, x, w, ctx, execute_axes):
-    """The executor's normalisation of ``x`` over ``execute_axes`` (None: the trailing dims, or batch positions)."""
+def _normalise(op, x, w, ctx):
+    """The executor's normalisation of ``x`` (without its gain unless ``w``)."""
     from .. import torch_ops
+    reduction = op.attrs["reduction"]
     return torch_ops.norm(x, len(op.attrs["over"]), w, eps=_eps(op, ctx), kind=op.attrs.get("norm_kind", "rms"),
                           batch_positions=op.attrs.get("stats") == "batch_positions",
-                          feature_axis=op.attrs.get("channel_axis"), reduce_axes=execute_axes,
-                          clamp_eps=op.attrs["clamp_eps"]) * op.attrs.get("constant_gain", 1.0)
+                          feature_axis=op.attrs.get("channel_axis"), reduce_axes=reduction.execute_axes,
+                          clamp_eps=reduction.clamp) * op.attrs.get("constant_gain", 1.0)
 
 
 def l2_shift(op) -> Mono:
@@ -323,16 +306,28 @@ def l2_shift(op) -> Mono:
     return ONE
 
 
+def physical_reduction(graph: Graph, layout: tuple, axes: tuple[int, ...], name: str,
+                       execute_axes: tuple[int, ...] | None = None, clamp: bool = False) -> Reduction:
+    """The reduction over ``axes`` (negative allowed) of a logical ``layout``; ``execute_axes``: where the executed
+    tensor stores them (default: the same axes)."""
+    rank = len(layout)
+    if any(not -rank <= axis < rank for axis in axes):
+        raise ValueError(f"norm {name}: reduction axes {axes} outside input rank {rank}")
+    axes = tuple(axis % rank for axis in axes)
+    if len(set(axes)) != len(axes):
+        raise ValueError(f"norm {name}: duplicate reduction axes {axes}")
+    execute = axes if execute_axes is None else tuple(execute_axes)
+    if len(set(execute)) != len(axes) or any(not 0 <= axis < rank for axis in execute):
+        raise ValueError(f"norm {name}: executed axes {execute} do not match the reduction axes {axes}")
+    return Reduction.of(graph, tuple(layout[axis] for axis in axes), f"norm {name}", execute, clamp)
+
+
 def norm_reduction_size(op) -> Mono:
-    """Derive a norm's reduction-count scale from its verified physical axes."""
-    layout = op.attrs["reduction_layout"]
-    return reduction_size(layout, op.attrs["reduce_axes"], f"norm {op.output.name}")
+    return op.attrs["reduction"].size
 
 
 def reduction_count(op, ctx) -> int:
-    """The number of entries a norm's statistic sums over at the context's shape (`norm_reduction_size`'s count)."""
-    layout = op.attrs["reduction_layout"]
-    return math.prod(ctx.extent(layout[axis]) for axis in op.attrs["reduce_axes"])
+    return math.prod(ctx.extent(extent) for extent in op.attrs["reduction"].extents)
 
 
 def _output(op, p):

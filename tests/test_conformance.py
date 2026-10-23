@@ -6,6 +6,7 @@ explained deviations are listed per case (EXPECTED) with the reason; anything el
 rule, a missing sum, or drift between the rules and the executor shows up here.
 """
 import math
+from dataclasses import replace
 
 import pytest
 import torch
@@ -16,6 +17,7 @@ from tensor_engine import validate
 from tensor_engine.calculus import ADAM, MUON, Chain, executed_transforms
 from tensor_engine.validate import Check, conformance, expected_quantities, measured
 from tensor_engine.frontend import trace
+from tensor_engine.graph import Positions
 from tensor_engine.primitives.norm import norm_reduction_size
 
 from tensor_engine.model_zoo.models import attention_block, deep_transformer, mlp
@@ -149,7 +151,8 @@ def test_frontend_l2_conformance_detects_wrong_reduction_count(axis, dim, wrong_
     normalized = _l2_norm(traced)
     correct_count = Mono.of(batch=1) if axis == "batch" else Mono.of(position=1)
     assert norm_reduction_size(normalized) == correct_count
-    normalized.attrs["reduce_axes"] = (1,) if dim == 0 else (0,)
+    wrong_extent = Positions(Mono.of(position=1)) if dim == 0 else "batch"
+    normalized.attrs["reduction"] = replace(normalized.attrs["reduction"], extents=(wrong_extent,))
     assert norm_reduction_size(normalized) == wrong_count
     assert _l2_checks(module, example, traced, axis)["forward", normalized.output.name].exceeds(0.15)
 

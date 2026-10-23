@@ -18,9 +18,8 @@ import torch
 import torch.nn.functional as F
 
 from .activations import torch_functions
-from .exponents import ONE, Mono
-from .graph import Dim, Op
-from .primitives.base import Moments
+from .graph import Dim, Op, Positions
+from .primitives.base import Moments, evaluate_position_count
 
 ACTIVATIONS = torch_functions()      # name -> executed function (`activations.ACTIVATIONS`)
 
@@ -299,7 +298,6 @@ class Context:
     base_std: Mapping[str, float]                 # per-parameter base init std overrides
     unit: bool = False                            # unit scaling: stored weights start at unit entries
     seq_len: int | None = None                    # positions (init-RMS prediction)
-    seq: Mono = ONE                               # the graph's sequence extent (`Graph.seq`), which seq_len sizes
     batch: int | None = None                      # sequences (init-RMS prediction of a batch reduction)
     position_extents: Mapping[tuple[str, int], int] | None = None  # concrete graph-input position sizes for predictions
     notes: dict = field(default_factory=dict)     # what an op hands its consumers in one prediction pass
@@ -314,19 +312,16 @@ class Context:
         return math.prod(self.size(d) for d in dims)
 
     def extent(self, extent) -> int:
-        """The count of one physical axis (`graph.extent_size`): known for batch (``batch``), a feature dim, the
-        graph's sequence (``seq_len``) and a fixed integer; any other position extent is not known here."""
+        """The count of one `Reduction` extent at this shape."""
         if extent == "batch":
             if self.batch is None:
                 raise ValueError("a reduction over the batch axis needs the batch size")
             return self.batch
         if isinstance(extent, Dim):
             return self.size(extent)
-        if isinstance(extent, int):
-            return extent
-        if extent == self.seq and self.seq_len is not None:
-            return self.seq_len
-        raise NotImplementedError(f"position extent {extent} has no concrete size in this context")
+        if isinstance(extent, Positions):
+            return evaluate_position_count(extent.count, self.seq_len, self.position_extents)
+        return extent
 
     def numeric(self, op: Op, attribute: str) -> float:
         return op.attrs[attribute] if self.constant is None else self.constant(op, attribute)

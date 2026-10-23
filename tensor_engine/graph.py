@@ -16,7 +16,7 @@ can be declared *free* with ``graph.scale(x)``; the engine then derives them.
 from __future__ import annotations
 
 import copy
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from fractions import Fraction
 
 from .assumptions import Stated
@@ -40,31 +40,59 @@ def total_size(dims: tuple[Dim, ...]) -> Mono:
     return result
 
 
-def extent_size(extent, name: str) -> Mono:
-    """Scaling of one physical axis's extent: batch grows with B, a feature dim with its width, a position extent as
-    traced, a fixed integer not at all."""
-    if extent == "batch":
-        return Mono.of(batch=1)
-    if isinstance(extent, Dim):
-        return extent.size
-    if isinstance(extent, Mono):
-        return extent
-    if isinstance(extent, int) and not isinstance(extent, bool):
-        return ONE
-    raise ValueError(f"{name}: unverified reduction extent {extent!r}")
+@dataclass(frozen=True)
+class Positions:
+    """A reduced position axis: how its count scales and the exact count at a shape (`evaluate_position_count`'s
+    expression; None: the sequence length)."""
+    scale: Mono
+    count: object = None
 
 
-def reduction_size(layout: tuple, axes: tuple[int, ...], name: str) -> Mono:
-    """Scaling of the number of entries reduced over ``axes`` (negative allowed) of a physical ``layout``."""
-    size, seen = ONE, set()
-    for raw in axes:
-        if not -len(layout) <= raw < len(layout):
-            raise ValueError(f"{name}: reduction axis {raw} outside input rank {len(layout)}")
-        if raw % len(layout) in seen:
-            raise ValueError(f"{name}: duplicate reduction axes {axes}")
-        seen.add(raw % len(layout))
-        size += extent_size(layout[raw], name)
-    return size
+@dataclass(frozen=True)
+class Reduction:
+    """The entries a statistic sums over: one extent per reduced axis ("batch", a `Dim`, `Positions`, the graph's
+    sequence `Mono` or a fixed count) and, for physical axes, the executed tensor's axes (None: its trailing dims or
+    batch positions). ``clamp``: an l2 norm clamped below at its eps instead of eps added to its square."""
+    extents: tuple
+    execute_axes: tuple[int, ...] | None = None
+    clamp: bool = False
+
+    def __post_init__(self):
+        if self.execute_axes is not None and len(self.execute_axes) != len(self.extents):
+            raise ValueError(f"reduction of {len(self.extents)} axes executes over {self.execute_axes}")
+
+    @staticmethod
+    def of(graph: "Graph", extents: tuple, name: str, execute_axes: tuple[int, ...] | None,
+           clamp: bool = False) -> "Reduction":
+        """A reduction whose every extent has a known count: the graph's sequence (``seq_len``) or exact `Positions`."""
+        from .primitives.base import evaluate_position_count
+        checked = []
+        for extent in extents:
+            if isinstance(extent, Mono) and extent == graph.seq:
+                extent = Positions(extent)
+            if isinstance(extent, Positions):
+                try:
+                    evaluate_position_count(extent.count, 1, graph.position_extents)
+                except ValueError as error:
+                    raise ValueError(f"{name}: {error}") from error
+            elif not (extent == "batch" or isinstance(extent, Dim) or isinstance(extent, int)
+                      and not isinstance(extent, bool)):
+                raise ValueError(f"{name}: reduction extent {extent!r} is neither the batch, a feature, a fixed "
+                                 f"count nor a position with a known count (the graph's sequence is {graph.seq})")
+            checked.append(extent)
+        return Reduction(tuple(checked), execute_axes, clamp)
+
+    @property
+    def size(self) -> Mono:
+        result = ONE
+        for extent in self.extents:
+            result = result + (Mono.of(batch=1) if extent == "batch" else extent.size if isinstance(extent, Dim)
+                               else extent.scale if isinstance(extent, Positions) else ONE)
+        return result
+
+    def mapped(self, scale) -> "Reduction":
+        return replace(self, extents=tuple(replace(e, scale=scale(e.scale)) if isinstance(e, Positions) else e
+                                           for e in self.extents))
 
 
 def parameter_axes(x_dims: tuple[Dim, ...], dims: tuple[Dim, ...], name: str) -> tuple[int, ...]:
@@ -380,6 +408,8 @@ class Graph:
             for key, value in op.attrs.items():
                 if isinstance(value, Mono):
                     op.attrs[key] = mapped(value)
+                elif isinstance(value, Reduction):
+                    op.attrs[key] = value.mapped(mapped)
             if op.free_axes is not None:
                 op.attrs["free_axes"] = (axis,) if set(rates) <= set(op.free_axes) else ()
         return g

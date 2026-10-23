@@ -1911,11 +1911,9 @@ def _build_attribute_encoding_witnesses(*, trust_recorded_reads=False):
         "per": ("coordinate", "example"), "normalized": (False, True), "normalize": (False, True),
         "fn": ("identity", "sigmoid"), "norm_kind": ("rms", "l2"),
         "batched": (False, True), "transpose": (False, True), "erase": (False, True),
-        "reduce_axes": ((0,), (-1,)),
         "slots": (("q", "k", "v", "beta", "decay"), ("q", "k", "v", "decay", "beta")),
     }
-    fields = {"support_over": "routed_output", "over": "over", "reduce_axes": "over",
-              "reduction_layout": "over"}
+    fields = {"support_over": "routed_output", "over": "over", "reduction": "over"}
     witnesses = {}
     _, supplemental = _attribute_supplemental_calls()
     contexts = {}
@@ -1959,12 +1957,8 @@ def _build_attribute_encoding_witnesses(*, trust_recorded_reads=False):
                 elif attr in {"over", "kernel", "block", "rows", "targets"}:
                     pair = (graph.dim(f"encoding_a_{len(graph.dims)}", width=1),
                             graph.dim(f"encoding_b_{len(graph.dims)}", width=3))
-                elif attr == "reduction_layout":
-                    layout = saved[attr]
-                    reduced_axis = op.attrs["reduce_axes"][0] % len(layout)
-                    pair = tuple(tuple(Mono.of(width=power) if axis == reduced_axis else extent
-                                       for axis, extent in enumerate(layout))
-                                 for power in (1, 3))
+                elif attr == "reduction":
+                    pair = tuple(replace(saved[attr], extents=(Mono.of(width=power),)) for power in (1, 3))
                 else:
                     pair = values.get(attr, (Mono(), Mono.of(width=1)))
                 if attr in {"over", "targets"}:
@@ -1995,9 +1989,8 @@ def _build_attribute_encoding_witnesses(*, trust_recorded_reads=False):
                         encoded.append(str(int(value)))
                     elif isinstance(value, Mono):
                         encoded.append(_m(value))
-                    elif attr in {"reduce_axes", "reduction_layout"}:
-                        owner.attrs[attr] = value
-                        encoded.append(_m(norm_reduction_size(op)))
+                    elif attr == "reduction":
+                        encoded.append(_m(value.size))
                     elif isinstance(value, tuple):
                         encoded.append("|".join(value))
                     else:

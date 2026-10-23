@@ -2072,8 +2072,7 @@ def test_trailing_norm_executes_over_features_with_implicit_ir_positions(layout,
     trace(Norm, example, (5, 9), {"x": layout}, check=True)
 
 
-@pytest.mark.parametrize("dim", [1, 2])
-def test_l2_selects_each_of_multiple_position_axes(dim):
+def test_l2_over_one_of_several_position_axes_is_rejected():
     class SpatialL2(nn.Module):
         def __init__(self, height, width):
             super().__init__()
@@ -2081,21 +2080,39 @@ def test_l2_selects_each_of_multiple_position_axes(dim):
             self.width = width
 
         def forward(self, x):
-            return F.normalize(x, dim=dim)
+            return F.normalize(x, dim=1)
 
     def example(model):
-        values = torch.linspace(-1, 1, 2 * model.height * model.width * 3)
-        return (values.reshape(2, model.height, model.width, 3),)
+        return (torch.randn(2, model.height, model.width, 3),)
 
-    traced = trace(SpatialL2, example, None, {"x": "BHHF"},
-                   axes={"height": (3, 5), "width": (4, 7)}, check=True)
+    with pytest.raises(FrontendError, match="one of several position axes"):
+        trace(SpatialL2, example, None, {"x": "BHHF"}, axes={"height": (3, 5), "width": (4, 7)}, check=True)
+
+
+@pytest.mark.parametrize(("dim", "count"), [(0, 2), (1, 4)])
+def test_traced_l2_init_prediction_reads_the_reduced_axis_count(dim, count):
+    class Projected(nn.Module):
+        def __init__(self, position=4):
+            super().__init__()
+            self.position = position
+            self.projection = nn.Linear(3, 5, bias=False)
+
+        def forward(self, x):
+            return F.normalize(self.projection(x), dim=dim)
+
+    traced = trace(Projected, lambda m: (torch.randn(2, m.position, 3),), None, {"x": "BTF"},
+                   axes={"position": (4, 8)}, check=True)
+    from tensor_engine.torch_model import GraphModel, Shape
+    derivation = derive_for(traced.graph, ADAM)
+    base = {name: size for name, size in traced.base_sizes.items() if name in traced.graph.dims}
+    model = GraphModel(traced.graph, derivation, parameterize(derivation, ADAM),
+                       Shape(base, traced.ratios({"position": 4}), {}))
     norm = next(op for op in traced.graph.ops if op.kind == "norm")
-    assert norm.attrs["execute_axes"] == (dim,)
-    expected = Mono.of(height=1) if dim == 1 else Mono.of(width=1)
-    assert norm_reduction_size(norm) == expected
+    predicted = model.predicted_rms(6, batch=2)      # the traced extent (4) is the count, not seq_len
+    assert predicted[norm.output.name][0] / predicted[norm.inputs[0].name][0] == pytest.approx(count ** -0.5)
 
 
-def test_l2_aliased_views_keep_per_use_reduction_layouts():
+def test_l2_over_views_of_one_tensor_reduces_each_views_axis():
     class AliasedL2(nn.Module):
         def __init__(self, batch=3, position=5):
             super().__init__()
@@ -2111,7 +2128,6 @@ def test_l2_aliased_views_keep_per_use_reduction_layouts():
     traced = trace(AliasedL2, example, None, {"x": "BTF"},
                    axes={"batch": (3, 6), "position": (5, 10)}, check=True)
     norms = [op for op in traced.graph.ops if op.kind == "norm"]
-    assert norms[0].inputs[0] is norms[1].inputs[0]
     assert norm_reduction_size(norms[0]) == Mono.of(batch=1)
     assert norm_reduction_size(norms[1]) == Mono.of(position=1)
 
@@ -2129,7 +2145,7 @@ def test_normalize_epsilon_is_the_executed_clamp():
 
     traced = trace(Clamped, lambda m: (torch.ones(2, 3, m.width),), (4, 8), {"x": "BTF"}, check=True)
     norm = next(op for op in traced.graph.ops if op.kind == "norm")
-    assert norm.attrs["clamp_eps"] and norm.attrs["eps"] == 50.0
+    assert norm.attrs["reduction"].clamp and norm.attrs["eps"] == 50.0
 
 
 def test_l2_materializes_an_inserted_physical_position_axis():
@@ -2144,7 +2160,7 @@ def test_l2_materializes_an_inserted_physical_position_axis():
     traced = trace(InsertedPositionL2, lambda m: (torch.randn(2, m.position, 4),), None, {"x": "BTF"},
                    axes={"position": (3, 6)}, check=True)
     norm = next(op for op in traced.graph.ops if op.kind == "norm")
-    assert norm.attrs["execute_axes"] == (1,)
+    assert norm.attrs["reduction"].execute_axes == (1,)
     assert norm_reduction_size(norm) == Mono.of()
 
 
