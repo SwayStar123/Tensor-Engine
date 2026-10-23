@@ -94,9 +94,14 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        needs a stated attention joint-law assumption (A ⊥ Z), K ≥ 2 (box allows keys = 1), the ε > 0 term (qB m(r)) and a
        stated tested position. Candidates: W_v, W_q, W_k; q/k_norm lack a shared-gain Adam constant; ln_attn is a
        three-branch sum (cancellation witness); embed uncovered. Aggregate damped-Adam pairing is now proved insufficient by an
-       exact cancellation witness. Missing per row: the value
-       gradient joint-law bound (W_v); the centred score-gradient bound (W_q/W_k); those bounds plus fixed-dimensional
-       norm backward (q_norm/k_norm); and a quantitative q/k/v branch-cancellation bound (ln_attn/embed).  One-key
+       exact cancellation witness. `AttnBall` is not wired to the certificates. Proved over the executed ops: W_v row
+       energy >= ||u||^2/K; K=1 and d=1 zero witnesses; scalar-gain RMS VJP projection; non-uniform-gain
+       counterexample; Gaussian moments, Paley-Zygmund, fixed and conditional matrix small ball; score bound;
+       softmax-backward trace inequality; spread decomposition; reverse-Markov/radius-Markov event; conditional small
+       ball on a fixed event. Missing: W_q: the explicit product-law instantiation of the spread and radius moments
+       into the event theorem, and the rms-norm VJP + covariance link from the trace inequality to the executed
+       delta^q; W_k: angle spread and the executed W_k inequality; q/k-norm gains: fixed-dimensional norm
+       backward; ln_attn/embed: quantitative branch cancellation. One-key
        centred-softmax rows are exactly zero and must remain excluded.  Prove these for attention's actual
        softmax-dependent joint law before certifying a row. See `adam_feature_learning.md` (unverified). Parked 2026-10-10 after four gpt-6-astra rounds
        (groundwork merged). Prove a conditional second-moment claim for the optimizer-response probe under an

@@ -65,6 +65,8 @@
 - **P0.4 unequal-multiplicity Adam, partial (2026-10-23).** The expanded tanh/logistic batch is proved exactly equal at every width and step to the distinct batch with normalized multiplicity-weighted loss; the weighted limit remains open.
 
 - **P0.4 Adam iid-network transport, partial (2026-10-23).** Proved that arbitrary replacement of the unused input column preserves the complete finite-step zero-moment Adam run state (apart from that column) and output.
+
+- **P0.3 attention-init groundwork, partial (2026-10-23).** `AttnBall` proves, over the executed ops, the W_v row-energy bound, K=1 / d=1 zero witnesses, the scalar-gain RMS VJP projection, a non-uniform-gain counterexample, Gaussian moments, Paley--Zygmund, fixed and conditional matrix small ball, the score bound, the softmax-backward trace inequality, the spread decomposition and the reverse-Markov/radius-Markov event; not wired to the certificates (todo P0.3 lists the missing lemmas).
 - **P0.4 fixed-rank LoRA onset, partial (2026-10-22).** Lean proves structural two-step onset under displayed gradient formulas, a closed-form two-step fixed-gradient recurrence, and the Gaussian squared-norm pushforward.
 
 - **P0.4 attention Adam, partial (2026-10-22).** Proved rank-S gradient formulas, finite-width Adam weight-history identities, and positive-epsilon entrywise regularity; GenX packaging, execution, consistency, limits, and pivots remain open.

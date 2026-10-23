@@ -101,6 +101,10 @@ number of optimizer steps, not merely bounded forward states or expected growth 
 engine-law Gaussian initialization or Adam-path counterexample and has no engine formal claim. The trained Gaussian
 MLP and attention width-first suffix-operator lemma remains open.
 
+## 2026-10-22 — Non-uniform RMS gains invalidate the proposed unweighted attention spread bound
+
+With `q=(1,1)`, gain `(1,2)` and cotangent `(1,1/2)` the executed zero-epsilon RMSNorm VJP is zero while the unweighted tangent projection has squared norm `1/8`, so coordinatewise gain bounds do not give the proposed A4 bound.
+
 ## 2026-10-22 — Product-onset coefficient is conditional
 
 For a verified scalar product saddle, the supplied constant Jacobian gives `ln(λ)` and leading crossing coefficient
