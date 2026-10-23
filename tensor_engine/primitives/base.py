@@ -155,9 +155,9 @@ class Primitive:
         """Why this op's parameter has undetermined lr (and so weight decay) under this update structure, if so."""
         return None
 
-    def contraction_gap(self, op: Op) -> bool:
-        """Whether this op's rule bounds its output below one by a positive constant."""
-        return False
+    def contraction_certificate(self, op: Op):
+        """A certificate bounding this op's output in a named execution dtype."""
+        return None
 
     def capture_write_scale(self, op: Op, scales: dict[str, Mono]) -> Mono:
         """Scale of this stream op's contribution to its stream fixed point."""
@@ -166,6 +166,18 @@ class Primitive:
     def capture_write_law(self, op: Op, laws: list, scales: dict) -> Law:
         """Law of the quantity this stream op writes, before it is combined with the carried stream."""
         return self.capture_law(op, laws, scales)
+
+    def capture_inputs(self, op: Op, laws: list, scales: dict) -> tuple[int, ...]:
+        """Operands whose established laws are used to establish this op's capture law."""
+        return tuple(range(len(laws)))
+
+    def capture_write_inputs(self, op: Op, laws: list, scales: dict) -> tuple[int, ...]:
+        """Operands whose established laws are used to establish this stream write's law."""
+        return self.capture_inputs(op, laws, scales)
+
+    def capture_stated(self, op: Op, laws: list, scales: dict) -> tuple[Stated, ...]:
+        """Premises used by this op's capture-law result, apart from those carried by its inputs."""
+        return ()
 
     def value_preserving_inputs(self, op: Op) -> tuple[int, ...]:
         """Inputs whose values this op returns unchanged, for following structural facts upstream."""
@@ -498,14 +510,6 @@ def count_attrs(key_count) -> dict:
 def finite_keys(op, ctx, seq_len: int) -> int:
     """The number of key positions an attention op mixes over: its finite count at the context's input extents."""
     return evaluate_position_count(op.attrs.get("position_count"), seq_len, ctx.position_extents)
-
-
-def require_square_first_step(op, mask, keys: int, seq_len: int) -> None:
-    """Reject a causal attention op over more keys than queries: the keys beyond the queries get zero gradient, which
-    the first-step use correlations (built for equal lengths) do not represent."""
-    if mask == "causal" and keys != seq_len:
-        raise UnsupportedFirstStepError(op.kind, op, "first-step constants of rectangular causal attention "
-                                                     "(keys beyond the queries) are not derived")
 
 
 def evaluate_position_count(expr, seq_len: int, extents=None) -> int:
