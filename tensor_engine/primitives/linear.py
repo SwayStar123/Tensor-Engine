@@ -11,7 +11,7 @@ from ..claims import (LINEAR_BACKWARD_ALIGNED, LINEAR_BACKWARD_RANDOM, LINEAR_IN
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Dim, Graph, Tensor, as_dims
 from ..param_geometry import is_lookup_input
-from .base import POSITION, Primitive, base_std, passes, weight_std
+from .base import POSITION, Primitive, base_std, passes, pointwise_demand, weight_std
 
 
 def read_fans(op) -> tuple:
@@ -226,6 +226,11 @@ class Linear(Primitive):
         reason = ("input changes by updates whose gradient passed through W^T" if trained[x] else "input not trained")
         configured = "independent" if rules.built_share(assumptions, op) is None else "built"
         return provenance.ChangeCoherence(op.output.name, "propagation", derived, configured, reason)
+
+    def demand(self, op, out, shapes, ctx):
+        if op.attrs.get("kernel") is not None or "embedding" in op.attrs:
+            raise NotImplementedError(f"liveness: no demand rule for a convolution or embedding {op.output.name!r}")
+        return pointwise_demand(op, out, shapes)
 
     # ----- execution -----------------------------------------------------------------------------------------------
     def run(self, op, xs, w, ctx):

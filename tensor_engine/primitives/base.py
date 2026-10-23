@@ -314,6 +314,14 @@ class Primitive:
         """Is the output identically zero? ``z``: the inputs' zero flags; ``pz``: the parameter's (None: none)."""
         raise NotImplementedError(f"onset: no forward-zero rule for op kind {self.kind!r}")
 
+    # ----- index-level liveness (`liveness`) -----------------------------------------------------------------------
+    def demand(self, op: Op, out, shapes: list, ctx) -> tuple[list, bool | None]:
+        """Which non-feature indices (`lead_shape`) of each input some demanded output index depends on at a generic
+        point, and whether one depends on the parameter (None without one). ``out``: the output's demanded indices (a
+        bool tensor of its lead shape); ``shapes``: the inputs' executed shapes; ``ctx``: the execution context. Reads
+        shapes and attributes only, never values."""
+        raise NotImplementedError(f"liveness: no demand rule for op kind {self.kind!r}")
+
     # ----- symmetries: identical copies and the loss's invariances (`onset.invariant_params`) ------------------------
     # whether the op treats every slice of each axis it does not mix alike (no axis is rolled, shifted or split), so slices
     # that are identical stay identical: `copy_flow`'s default
@@ -472,6 +480,27 @@ class Primitive:
         conformance test runs every primitive's case (a new primitive is measured automatically) and the
         positivity bookkeeping instruments its graph."""
         return None
+
+
+# ----- shared liveness helpers (`Primitive.demand`) ------------------------------------------------------------------
+
+def lead_shape(tensor, shape) -> tuple[int, ...]:
+    """The executed non-feature axes of ``tensor`` (batch, positions, keys, entries) at executed ``shape``."""
+    return tuple(shape[:len(shape) - len(tensor.dims)])
+
+
+def reduce_to(out, lead: tuple[int, ...]):
+    """``out`` folded onto an operand broadcast to it: an index is demanded where any output index it feeds is."""
+    if out.dim() != len(lead) or any(n not in (1, m) for n, m in zip(lead, out.shape)):
+        raise ValueError(f"liveness: lead shape {lead} does not broadcast to {tuple(out.shape)}")
+    axes = tuple(a for a, (n, m) in enumerate(zip(lead, out.shape)) if n != m)
+    return out.any(dim=axes, keepdim=True) if axes else out
+
+
+def pointwise_demand(op, out, shapes) -> tuple[list, bool | None]:
+    """Each output index reads only the same index of every input (broadcast over size-1 axes)."""
+    ins = [reduce_to(out, lead_shape(t, s)) for t, s in zip(op.inputs, shapes)]
+    return ins, None if op.param is None else bool(out.any())
 
 
 # ----- shared execution helpers -------------------------------------------------------------------------------------

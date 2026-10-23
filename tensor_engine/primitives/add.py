@@ -6,7 +6,7 @@ from ..capture import join_scaled, leading_indices
 from ..claims import ADD_BACKWARD, ADD_BOUND, ADD_FORWARD
 from ..exponents import mono_max
 from ..graph import Graph, Tensor
-from .base import SHIFTS, Primitive, mix, passes
+from .base import SHIFTS, Primitive, mix, passes, pointwise_demand
 
 
 class Add(Primitive):
@@ -60,6 +60,9 @@ class Add(Primitive):
 
     def init_parity(self, op, xs, sweep):
         return provenance.par_merge(xs[0], xs[1])
+
+    def demand(self, op, out, shapes, ctx):
+        return pointwise_demand(op, out, shapes)
 
     def run(self, op, xs, w, ctx):
         return xs[0] + xs[1]

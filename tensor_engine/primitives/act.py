@@ -10,7 +10,7 @@ from ..capture import Law
 from ..claims import ACT_BACKWARD, ACT_LIPSCHITZ
 from ..exponents import ONE, mono_max
 from ..graph import Graph, Tensor
-from .base import Primitive, RegimeRead
+from .base import Primitive, RegimeRead, pointwise_demand
 
 
 class Act(Primitive):
@@ -124,6 +124,9 @@ class Act(Primitive):
         return xs[0] if ACTIVATIONS[op.attrs["fn"]].odd else provenance.par_generic(xs[0])
 
     # ----- execution -----------------------------------------------------------------------------------------------
+    def demand(self, op, out, shapes, ctx):
+        return pointwise_demand(op, out, shapes)
+
     def run(self, op, xs, w, ctx):
         from .. import torch_ops
         return torch_ops.act(xs[0], op.attrs["fn"])

@@ -148,6 +148,7 @@ class GraphModel(torch.nn.Module):
         # ops whose largest |output| per feature coordinate (e.g. per head) training forwards record, (op, layer) ->
         # tensor over the output's feature dims (`score_clip.ScoreClip` adds its scores and reads them after a step)
         self.track: set[Op] = set()
+        self.tape: list | None = None       # a list: each executed (op, layer, inputs, output) is appended (`liveness`)
         self.output_max: dict[tuple[Op, int], torch.Tensor] = {}
 
     @property
@@ -352,6 +353,8 @@ class GraphModel(torch.nn.Module):
         if (op, layer) in self.op_scale:
             out = out * self.op_scale[(op, layer)]
         values[op.output] = out
+        if self.tape is not None:
+            self.tape.append((op, layer, xs, out))
         if op in self.track and self.training:
             lead = out.dim() - len(op.output.dims)       # batch and position dims (scores: batch, query, key)
             self.output_max[(op, layer)] = out.detach().abs().amax(dim=tuple(range(lead)))

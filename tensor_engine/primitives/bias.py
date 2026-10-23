@@ -8,7 +8,7 @@ from ..capture import shifted
 from ..claims import ADD_BACKWARD, ADD_BOUND, ADD_FORWARD, BROADCAST_BACKWARD_SUM
 from ..exponents import ONE
 from ..graph import Dim, Graph, Tensor
-from .base import ALL, POSITION, SHIFTS, Primitive, passes
+from .base import ALL, POSITION, SHIFTS, Primitive, passes, pointwise_demand
 
 
 class Bias(Primitive):
@@ -101,6 +101,9 @@ class Bias(Primitive):
         return xs[0]                        # b is deterministic at init
 
     # ----- execution -----------------------------------------------------------------------------------------------
+    def demand(self, op, out, shapes, ctx):
+        return pointwise_demand(op, out, shapes)
+
     def run(self, op, xs, w, ctx):
         from .. import torch_ops
         if op.attrs.get("param_slice") is not None:
