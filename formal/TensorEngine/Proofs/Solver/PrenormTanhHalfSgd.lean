@@ -7,7 +7,7 @@ namespace TensorEngine.Solver.PrenormTanhHalfSgd
 
 open TensorEngine.Solver
 
-/-- Selected piece; union maximality uses unique_checks. Axis depth: 69 rows, 28 variables, 6 steps. -/
+/-- Selected piece; union maximality uses unique_checks. Axis depth: 70 rows, 28 variables, 6 steps. -/
 def lp0 : Certificate where
   names := ["Dprop[W]", "Dprop[a]", "Dprop[ln]", "Dprop[v]", "Dprop_grown[W]", "Dprop_grown[a]", "Dprop_grown[ln]", "Dprop_grown[v]", "Dshared[U]", "Dshared[W]", "Dshared[v]", "F[U]", "F[W]", "F[a]", "F[ln]", "F[res]", "F[stream]", "F[v]", "M[ln:prop]", "M[ln:prop_grown]", "S[stream]", "Sprop[stream]", "mu[U]", "mu[W]", "mu[v]", "sigma[U]", "sigma[W]", "sigma[v]"]
   rows := [
@@ -59,41 +59,42 @@ def lp0 : Certificate where
     ⟨[(0, 1), (21, (-1))], 0⟩,  -- 45: init-map change of stream stream
     ⟨[], 0⟩,  -- 46: grown-map change of stream stream
     ⟨[], 0⟩,  -- 47: grown-map change of stream stream
-    ⟨[(9, 1), (20, (-1))], (-1/2)⟩,  -- 48: grown-map change of stream stream
-    ⟨[(21, 1)], 0⟩,  -- 49: stream stream's init-map change is O(1) per step
-    ⟨[(20, 1)], 0⟩,  -- 50: stream stream's grown-map change is O(1) per step
-    ⟨[(15, 1), (17, (-1)), (27, 1)], 0⟩,  -- 51: term of F[v]
-    ⟨[(17, 1)], 0⟩,  -- 52: v is O(1) at init
-    ⟨[(10, (-1)), (15, 1), (24, 1)], 0⟩,  -- 53: term of Dshared[v]
-    ⟨[(10, 1)], 0⟩,  -- 54: v changes by O(1) per step
-    ⟨[(3, (-1)), (21, 1), (27, 1)], 0⟩,  -- 55: term of Dprop[v]
-    ⟨[(3, (-1)), (20, 1), (27, 1)], 0⟩,  -- 56: term of Dprop[v]
-    ⟨[(3, 1)], 0⟩,  -- 57: v changes by O(1) per step
-    ⟨[(7, (-1)), (20, 1), (24, 1)], 0⟩,  -- 58: term of Dprop_grown[v]
-    ⟨[(7, (-1)), (21, 1), (24, 1)], 0⟩,  -- 59: term of Dprop_grown[v]
-    ⟨[(7, 1)], 0⟩,  -- 60: v changes by O(1) per step
-    ⟨[(26, (-1))], 0⟩,  -- 61: residual op 'res' has imposed scale on input 1 (parameter 'W')
-    ⟨[(22, (-1)), (25, 1)], 0⟩,  -- 62: U's own change is not below its init scale
-    ⟨[(18, (-1))], 0⟩,  -- 63: ln's own change is not below its init scale
-    ⟨[(2, (-1))], 0⟩,  -- 64: a's own change is not below its init scale
-    ⟨[(23, (-1)), (26, 1)], (1/2)⟩,  -- 65: W's own change is not below its init scale
-    ⟨[(24, (-1)), (27, 1)], 0⟩,  -- 66: v's own change is not below its init scale
-    ⟨[(18, (-1)), (21, 1), (25, (-1))], 0⟩,  -- 67: selected alternative: saturated change of ln
-    ⟨[(19, (-1)), (20, 1), (25, (-1))], 0⟩  -- 68: selected alternative: saturated change of ln
+    ⟨[(4, 1), (20, (-1))], (-1/2)⟩,  -- 48: grown-map change of stream stream
+    ⟨[(9, 1), (20, (-1))], (-1/2)⟩,  -- 49: grown-map change of stream stream
+    ⟨[(21, 1)], 0⟩,  -- 50: stream stream's init-map change is O(1) per step
+    ⟨[(20, 1)], 0⟩,  -- 51: stream stream's grown-map change is O(1) per step
+    ⟨[(15, 1), (17, (-1)), (27, 1)], 0⟩,  -- 52: term of F[v]
+    ⟨[(17, 1)], 0⟩,  -- 53: v is O(1) at init
+    ⟨[(10, (-1)), (15, 1), (24, 1)], 0⟩,  -- 54: term of Dshared[v]
+    ⟨[(10, 1)], 0⟩,  -- 55: v changes by O(1) per step
+    ⟨[(3, (-1)), (21, 1), (27, 1)], 0⟩,  -- 56: term of Dprop[v]
+    ⟨[(3, (-1)), (20, 1), (27, 1)], 0⟩,  -- 57: term of Dprop[v]
+    ⟨[(3, 1)], 0⟩,  -- 58: v changes by O(1) per step
+    ⟨[(7, (-1)), (20, 1), (24, 1)], 0⟩,  -- 59: term of Dprop_grown[v]
+    ⟨[(7, (-1)), (21, 1), (24, 1)], 0⟩,  -- 60: term of Dprop_grown[v]
+    ⟨[(7, 1)], 0⟩,  -- 61: v changes by O(1) per step
+    ⟨[(26, (-1))], 0⟩,  -- 62: residual op 'res' has imposed scale on input 1 (parameter 'W')
+    ⟨[(22, (-1)), (25, 1)], 0⟩,  -- 63: U's own change is not below its init scale
+    ⟨[(18, (-1))], 0⟩,  -- 64: ln's own change is not below its init scale
+    ⟨[(2, (-1))], 0⟩,  -- 65: a's own change is not below its init scale
+    ⟨[(23, (-1)), (26, 1)], (1/2)⟩,  -- 66: W's own change is not below its init scale
+    ⟨[(24, (-1)), (27, 1)], 0⟩,  -- 67: v's own change is not below its init scale
+    ⟨[(18, (-1)), (21, 1), (25, (-1))], 0⟩,  -- 68: selected alternative: saturated change of ln
+    ⟨[(19, (-1)), (20, 1), (25, (-1))], 0⟩  -- 69: selected alternative: saturated change of ln
   ]
   pins := []
   loss := [3, 7, 10, 17]
   point := [0, 0, 0, 0, (-1/2), 0, 0, 0, 0, (-1/2), 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-1/2), 0, 0, 0, 0]
   steps := [
-    ⟨25, [(7, 1), (11, 1), (63, 1)]⟩,  -- max sigma[U] = 0
+    ⟨25, [(7, 1), (11, 1), (64, 1)]⟩,  -- max sigma[U] = 0
     ⟨22, [(2, 1), (3, 1)]⟩,  -- max mu[U] = 0
     ⟨26, [(9, 1), (21, 1), (29, 1), (30, 1)]⟩,  -- max sigma[W] = 0
-    ⟨23, [(8, 1), (9, 1), (21, 1), (31, 1), (48, 1)]⟩,  -- max mu[W] = -1/2
-    ⟨27, [(11, 1), (55, 1), (57, 1), (63, 1)]⟩,  -- max sigma[v] = 0
-    ⟨24, [(11, 1), (59, 1), (60, 1), (63, 1)]⟩  -- max mu[v] = 0
+    ⟨23, [(8, 1), (9, 1), (21, 1), (31, 1), (49, 1)]⟩,  -- max mu[W] = -1/2
+    ⟨27, [(11, 1), (56, 1), (58, 1), (64, 1)]⟩,  -- max sigma[v] = 0
+    ⟨24, [(11, 1), (60, 1), (61, 1), (64, 1)]⟩  -- max mu[v] = 0
   ]
 
-/-- Selected piece; union maximality uses unique_checks. Axis width: 68 rows, 28 variables, 6 steps. -/
+/-- Selected piece; union maximality uses unique_checks. Axis width: 69 rows, 28 variables, 6 steps. -/
 def lp1 : Certificate where
   names := ["Dprop[W]", "Dprop[a]", "Dprop[ln]", "Dprop[v]", "Dprop_grown[W]", "Dprop_grown[a]", "Dprop_grown[ln]", "Dprop_grown[v]", "Dshared[U]", "Dshared[W]", "Dshared[v]", "F[U]", "F[W]", "F[a]", "F[ln]", "F[res]", "F[stream]", "F[v]", "M[ln:prop]", "M[ln:prop_grown]", "S[stream]", "Sprop[stream]", "mu[U]", "mu[W]", "mu[v]", "sigma[U]", "sigma[W]", "sigma[v]"]
   rows := [
@@ -145,26 +146,27 @@ def lp1 : Certificate where
     ⟨[(0, 1), (21, (-1))], 0⟩,  -- 45: init-map change of stream stream
     ⟨[], 0⟩,  -- 46: grown-map change of stream stream
     ⟨[], 0⟩,  -- 47: grown-map change of stream stream
-    ⟨[(9, 1), (20, (-1))], 0⟩,  -- 48: grown-map change of stream stream
-    ⟨[(21, 1)], 0⟩,  -- 49: stream stream's init-map change is O(1) per step
-    ⟨[(20, 1)], 0⟩,  -- 50: stream stream's grown-map change is O(1) per step
-    ⟨[(15, 1), (17, (-1)), (27, 1)], (-1/2)⟩,  -- 51: term of F[v]
-    ⟨[(17, 1)], 0⟩,  -- 52: v is O(1) at init
-    ⟨[(10, (-1)), (15, 1), (24, 1)], (-1)⟩,  -- 53: term of Dshared[v]
-    ⟨[(10, 1)], 0⟩,  -- 54: v changes by O(1) per step
-    ⟨[(3, (-1)), (21, 1), (27, 1)], (-1)⟩,  -- 55: term of Dprop[v]
-    ⟨[(3, (-1)), (20, 1), (27, 1)], (-1)⟩,  -- 56: term of Dprop[v]
-    ⟨[(3, 1)], 0⟩,  -- 57: v changes by O(1) per step
-    ⟨[(7, (-1)), (20, 1), (24, 1)], (-1)⟩,  -- 58: term of Dprop_grown[v]
-    ⟨[(7, (-1)), (21, 1), (24, 1)], (-1)⟩,  -- 59: term of Dprop_grown[v]
-    ⟨[(7, 1)], 0⟩,  -- 60: v changes by O(1) per step
-    ⟨[(22, (-1)), (25, 1)], 0⟩,  -- 61: U's own change is not below its init scale
-    ⟨[(18, (-1))], 0⟩,  -- 62: ln's own change is not below its init scale
-    ⟨[(2, (-1))], 0⟩,  -- 63: a's own change is not below its init scale
-    ⟨[(23, (-1)), (26, 1)], (1/2)⟩,  -- 64: W's own change is not below its init scale
-    ⟨[(24, (-1)), (27, 1)], (1/2)⟩,  -- 65: v's own change is not below its init scale
-    ⟨[(18, (-1)), (21, 1), (25, (-1))], 0⟩,  -- 66: selected alternative: saturated change of ln
-    ⟨[(19, (-1)), (20, 1), (25, (-1))], 0⟩  -- 67: selected alternative: saturated change of ln
+    ⟨[(4, 1), (20, (-1))], 0⟩,  -- 48: grown-map change of stream stream
+    ⟨[(9, 1), (20, (-1))], 0⟩,  -- 49: grown-map change of stream stream
+    ⟨[(21, 1)], 0⟩,  -- 50: stream stream's init-map change is O(1) per step
+    ⟨[(20, 1)], 0⟩,  -- 51: stream stream's grown-map change is O(1) per step
+    ⟨[(15, 1), (17, (-1)), (27, 1)], (-1/2)⟩,  -- 52: term of F[v]
+    ⟨[(17, 1)], 0⟩,  -- 53: v is O(1) at init
+    ⟨[(10, (-1)), (15, 1), (24, 1)], (-1)⟩,  -- 54: term of Dshared[v]
+    ⟨[(10, 1)], 0⟩,  -- 55: v changes by O(1) per step
+    ⟨[(3, (-1)), (21, 1), (27, 1)], (-1)⟩,  -- 56: term of Dprop[v]
+    ⟨[(3, (-1)), (20, 1), (27, 1)], (-1)⟩,  -- 57: term of Dprop[v]
+    ⟨[(3, 1)], 0⟩,  -- 58: v changes by O(1) per step
+    ⟨[(7, (-1)), (20, 1), (24, 1)], (-1)⟩,  -- 59: term of Dprop_grown[v]
+    ⟨[(7, (-1)), (21, 1), (24, 1)], (-1)⟩,  -- 60: term of Dprop_grown[v]
+    ⟨[(7, 1)], 0⟩,  -- 61: v changes by O(1) per step
+    ⟨[(22, (-1)), (25, 1)], 0⟩,  -- 62: U's own change is not below its init scale
+    ⟨[(18, (-1))], 0⟩,  -- 63: ln's own change is not below its init scale
+    ⟨[(2, (-1))], 0⟩,  -- 64: a's own change is not below its init scale
+    ⟨[(23, (-1)), (26, 1)], (1/2)⟩,  -- 65: W's own change is not below its init scale
+    ⟨[(24, (-1)), (27, 1)], (1/2)⟩,  -- 66: v's own change is not below its init scale
+    ⟨[(18, (-1)), (21, 1), (25, (-1))], 0⟩,  -- 67: selected alternative: saturated change of ln
+    ⟨[(19, (-1)), (20, 1), (25, (-1))], 0⟩  -- 68: selected alternative: saturated change of ln
   ]
   pins := []
   loss := [3, 7, 10, 17]
@@ -172,13 +174,13 @@ def lp1 : Certificate where
   steps := [
     ⟨25, [(0, 1), (1, 1)]⟩,  -- max sigma[U] = 0
     ⟨22, [(2, 1), (3, 1)]⟩,  -- max mu[U] = 0
-    ⟨26, [(9, 1), (21, 1), (31, 1), (32, 1), (64, 1)]⟩,  -- max sigma[W] = -1/2
+    ⟨26, [(9, 1), (21, 1), (31, 1), (32, 1), (65, 1)]⟩,  -- max sigma[W] = -1/2
     ⟨23, [(9, 1), (21, 1), (31, 1), (32, 1)]⟩,  -- max mu[W] = -1
-    ⟨27, [(11, 1), (55, 1), (57, 1), (62, 1)]⟩,  -- max sigma[v] = -1
-    ⟨24, [(11, 1), (59, 1), (60, 1), (62, 1)]⟩  -- max mu[v] = -1
+    ⟨27, [(11, 1), (56, 1), (58, 1), (63, 1)]⟩,  -- max sigma[v] = -1
+    ⟨24, [(11, 1), (60, 1), (61, 1), (63, 1)]⟩  -- max mu[v] = -1
   ]
 
-/-- Selected piece; union maximality uses unique_checks. Axis depth: 1, width: 1: 68 rows, 28 variables, 3 steps. -/
+/-- Selected piece; union maximality uses unique_checks. Axis depth: 1, width: 1: 69 rows, 28 variables, 3 steps. -/
 def lp2 : Certificate where
   names := ["Dprop[W]", "Dprop[a]", "Dprop[ln]", "Dprop[v]", "Dprop_grown[W]", "Dprop_grown[a]", "Dprop_grown[ln]", "Dprop_grown[v]", "Dshared[U]", "Dshared[W]", "Dshared[v]", "F[U]", "F[W]", "F[a]", "F[ln]", "F[res]", "F[stream]", "F[v]", "M[ln:prop]", "M[ln:prop_grown]", "S[stream]", "Sprop[stream]", "mu[U]", "mu[W]", "mu[v]", "sigma[U]", "sigma[W]", "sigma[v]"]
   rows := [
@@ -230,37 +232,38 @@ def lp2 : Certificate where
     ⟨[(0, 1), (21, (-1))], 0⟩,  -- 45: init-map change of stream stream
     ⟨[], 0⟩,  -- 46: grown-map change of stream stream
     ⟨[], 0⟩,  -- 47: grown-map change of stream stream
-    ⟨[(9, 1), (20, (-1))], (-1/2)⟩,  -- 48: grown-map change of stream stream
-    ⟨[(21, 1)], 0⟩,  -- 49: stream stream's init-map change is O(1) per step
-    ⟨[(20, 1)], 0⟩,  -- 50: stream stream's grown-map change is O(1) per step
-    ⟨[(15, 1), (17, (-1)), (27, 1)], (-1/2)⟩,  -- 51: term of F[v]
-    ⟨[(17, 1)], 0⟩,  -- 52: v is O(1) at init
-    ⟨[(10, (-1)), (15, 1), (24, 1)], (-1)⟩,  -- 53: term of Dshared[v]
-    ⟨[(10, 1)], 0⟩,  -- 54: v changes by O(1) per step
-    ⟨[(3, (-1)), (21, 1), (27, 1)], (-1)⟩,  -- 55: term of Dprop[v]
-    ⟨[(3, (-1)), (20, 1), (27, 1)], (-1)⟩,  -- 56: term of Dprop[v]
-    ⟨[(3, 1)], 0⟩,  -- 57: v changes by O(1) per step
-    ⟨[(7, (-1)), (20, 1), (24, 1)], (-1)⟩,  -- 58: term of Dprop_grown[v]
-    ⟨[(7, (-1)), (21, 1), (24, 1)], (-1)⟩,  -- 59: term of Dprop_grown[v]
-    ⟨[(7, 1)], 0⟩,  -- 60: v changes by O(1) per step
-    ⟨[(22, (-1)), (25, 1)], 0⟩,  -- 61: U's own change is not below its init scale
-    ⟨[(18, (-1))], 0⟩,  -- 62: ln's own change is not below its init scale
-    ⟨[(2, (-1))], 0⟩,  -- 63: a's own change is not below its init scale
-    ⟨[(23, (-1)), (26, 1)], 1⟩,  -- 64: W's own change is not below its init scale
-    ⟨[(24, (-1)), (27, 1)], (1/2)⟩,  -- 65: v's own change is not below its init scale
-    ⟨[(18, (-1)), (21, 1), (25, (-1))], 0⟩,  -- 66: selected alternative: saturated change of ln
-    ⟨[(19, (-1)), (20, 1), (25, (-1))], 0⟩  -- 67: selected alternative: saturated change of ln
+    ⟨[(4, 1), (20, (-1))], (-1/2)⟩,  -- 48: grown-map change of stream stream
+    ⟨[(9, 1), (20, (-1))], (-1/2)⟩,  -- 49: grown-map change of stream stream
+    ⟨[(21, 1)], 0⟩,  -- 50: stream stream's init-map change is O(1) per step
+    ⟨[(20, 1)], 0⟩,  -- 51: stream stream's grown-map change is O(1) per step
+    ⟨[(15, 1), (17, (-1)), (27, 1)], (-1/2)⟩,  -- 52: term of F[v]
+    ⟨[(17, 1)], 0⟩,  -- 53: v is O(1) at init
+    ⟨[(10, (-1)), (15, 1), (24, 1)], (-1)⟩,  -- 54: term of Dshared[v]
+    ⟨[(10, 1)], 0⟩,  -- 55: v changes by O(1) per step
+    ⟨[(3, (-1)), (21, 1), (27, 1)], (-1)⟩,  -- 56: term of Dprop[v]
+    ⟨[(3, (-1)), (20, 1), (27, 1)], (-1)⟩,  -- 57: term of Dprop[v]
+    ⟨[(3, 1)], 0⟩,  -- 58: v changes by O(1) per step
+    ⟨[(7, (-1)), (20, 1), (24, 1)], (-1)⟩,  -- 59: term of Dprop_grown[v]
+    ⟨[(7, (-1)), (21, 1), (24, 1)], (-1)⟩,  -- 60: term of Dprop_grown[v]
+    ⟨[(7, 1)], 0⟩,  -- 61: v changes by O(1) per step
+    ⟨[(22, (-1)), (25, 1)], 0⟩,  -- 62: U's own change is not below its init scale
+    ⟨[(18, (-1))], 0⟩,  -- 63: ln's own change is not below its init scale
+    ⟨[(2, (-1))], 0⟩,  -- 64: a's own change is not below its init scale
+    ⟨[(23, (-1)), (26, 1)], 1⟩,  -- 65: W's own change is not below its init scale
+    ⟨[(24, (-1)), (27, 1)], (1/2)⟩,  -- 66: v's own change is not below its init scale
+    ⟨[(18, (-1)), (21, 1), (25, (-1))], 0⟩,  -- 67: selected alternative: saturated change of ln
+    ⟨[(19, (-1)), (20, 1), (25, (-1))], 0⟩  -- 68: selected alternative: saturated change of ln
   ]
   pins := [25, 26, 27]
   loss := [3, 7, 10, 17]
   point := [0, 0, 0, 0, (-1/2), 0, 0, 0, 0, (-1/2), 0, 0, 0, 0, 0, 0, 0, (-1/2), 0, 0, 0, 0, 0, (-3/2), (-1), 0, (-1/2), (-1)]
   steps := [
     ⟨22, [(2, 1), (3, 1)]⟩,  -- max mu[U] = 0
-    ⟨23, [(8, 1), (9, 1), (21, 1), (31, 1), (48, 1)]⟩,  -- max mu[W] = -3/2
-    ⟨24, [(11, 1), (59, 1), (60, 1), (62, 1)]⟩  -- max mu[v] = -1
+    ⟨23, [(8, 1), (9, 1), (21, 1), (31, 1), (49, 1)]⟩,  -- max mu[W] = -3/2
+    ⟨24, [(11, 1), (60, 1), (61, 1), (63, 1)]⟩  -- max mu[v] = -1
   ]
 
-/-- LP over these rows. Axis search0Leaf0: 62 rows, 28 variables, 6 steps. -/
+/-- LP over these rows. Axis search0Leaf0: 63 rows, 28 variables, 6 steps. -/
 def search0Leaf0 : Certificate where
   names := ["Dprop[W]", "Dprop[a]", "Dprop[ln]", "Dprop[v]", "Dprop_grown[W]", "Dprop_grown[a]", "Dprop_grown[ln]", "Dprop_grown[v]", "Dshared[U]", "Dshared[W]", "Dshared[v]", "F[U]", "F[W]", "F[a]", "F[ln]", "F[res]", "F[stream]", "F[v]", "M[ln:prop]", "M[ln:prop_grown]", "S[stream]", "Sprop[stream]", "mu[U]", "mu[W]", "mu[v]", "sigma[U]", "sigma[W]", "sigma[v]"]
   rows := [
@@ -312,20 +315,21 @@ def search0Leaf0 : Certificate where
     ⟨[(0, 1), (21, (-1))], 0⟩,  -- 45: init-map change of stream stream
     ⟨[], 0⟩,  -- 46: grown-map change of stream stream
     ⟨[], 0⟩,  -- 47: grown-map change of stream stream
-    ⟨[(9, 1), (20, (-1))], (-1/2)⟩,  -- 48: grown-map change of stream stream
-    ⟨[(21, 1)], 0⟩,  -- 49: stream stream's init-map change is O(1) per step
-    ⟨[(20, 1)], 0⟩,  -- 50: stream stream's grown-map change is O(1) per step
-    ⟨[(15, 1), (17, (-1)), (27, 1)], 0⟩,  -- 51: term of F[v]
-    ⟨[(17, 1)], 0⟩,  -- 52: v is O(1) at init
-    ⟨[(10, (-1)), (15, 1), (24, 1)], 0⟩,  -- 53: term of Dshared[v]
-    ⟨[(10, 1)], 0⟩,  -- 54: v changes by O(1) per step
-    ⟨[(3, (-1)), (21, 1), (27, 1)], 0⟩,  -- 55: term of Dprop[v]
-    ⟨[(3, (-1)), (20, 1), (27, 1)], 0⟩,  -- 56: term of Dprop[v]
-    ⟨[(3, 1)], 0⟩,  -- 57: v changes by O(1) per step
-    ⟨[(7, (-1)), (20, 1), (24, 1)], 0⟩,  -- 58: term of Dprop_grown[v]
-    ⟨[(7, (-1)), (21, 1), (24, 1)], 0⟩,  -- 59: term of Dprop_grown[v]
-    ⟨[(7, 1)], 0⟩,  -- 60: v changes by O(1) per step
-    ⟨[(26, (-1))], 0⟩  -- 61: residual op 'res' has imposed scale on input 1 (parameter 'W')
+    ⟨[(4, 1), (20, (-1))], (-1/2)⟩,  -- 48: grown-map change of stream stream
+    ⟨[(9, 1), (20, (-1))], (-1/2)⟩,  -- 49: grown-map change of stream stream
+    ⟨[(21, 1)], 0⟩,  -- 50: stream stream's init-map change is O(1) per step
+    ⟨[(20, 1)], 0⟩,  -- 51: stream stream's grown-map change is O(1) per step
+    ⟨[(15, 1), (17, (-1)), (27, 1)], 0⟩,  -- 52: term of F[v]
+    ⟨[(17, 1)], 0⟩,  -- 53: v is O(1) at init
+    ⟨[(10, (-1)), (15, 1), (24, 1)], 0⟩,  -- 54: term of Dshared[v]
+    ⟨[(10, 1)], 0⟩,  -- 55: v changes by O(1) per step
+    ⟨[(3, (-1)), (21, 1), (27, 1)], 0⟩,  -- 56: term of Dprop[v]
+    ⟨[(3, (-1)), (20, 1), (27, 1)], 0⟩,  -- 57: term of Dprop[v]
+    ⟨[(3, 1)], 0⟩,  -- 58: v changes by O(1) per step
+    ⟨[(7, (-1)), (20, 1), (24, 1)], 0⟩,  -- 59: term of Dprop_grown[v]
+    ⟨[(7, (-1)), (21, 1), (24, 1)], 0⟩,  -- 60: term of Dprop_grown[v]
+    ⟨[(7, 1)], 0⟩,  -- 61: v changes by O(1) per step
+    ⟨[(26, (-1))], 0⟩  -- 62: residual op 'res' has imposed scale on input 1 (parameter 'W')
   ]
   pins := []
   point := [0, 0, 0, 0, (-1/2), 0, 0, 0, 0, (-1/2), 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-1/2), 0, 0, 0, 0]
@@ -333,13 +337,13 @@ def search0Leaf0 : Certificate where
     ⟨25, [(0, 1), (1, 1)]⟩,  -- max sigma[U] = 0
     ⟨22, [(2, 1), (3, 1)]⟩,  -- max mu[U] = 0
     ⟨26, [(0, 1), (1, 1), (40, 1)]⟩,  -- max sigma[W] = 0
-    ⟨23, [(8, 1), (9, 1), (21, 1), (31, 1), (48, 1)]⟩,  -- max mu[W] = -1/2
-    ⟨27, [(2, 1), (6, 1), (56, 1), (57, 1)]⟩,  -- max sigma[v] = 0
-    ⟨24, [(2, 1), (6, 1), (58, 1), (60, 1)]⟩  -- max mu[v] = 0
+    ⟨23, [(8, 1), (9, 1), (21, 1), (31, 1), (49, 1)]⟩,  -- max mu[W] = -1/2
+    ⟨27, [(2, 1), (6, 1), (57, 1), (58, 1)]⟩,  -- max sigma[v] = 0
+    ⟨24, [(2, 1), (6, 1), (59, 1), (61, 1)]⟩  -- max mu[v] = 0
   ]
 
 def search0 : SearchCertificate where
-  rows := [⟨[(11, (-1)), (25, 1)], 0⟩, ⟨[(11, 1)], 0⟩, ⟨[(8, (-1)), (22, 1)], 0⟩, ⟨[(8, 1)], 0⟩, ⟨[(11, 1), (16, (-1))], 0⟩, ⟨[(16, 1)], 0⟩, ⟨[(8, 1), (20, (-1))], 0⟩, ⟨[(21, 1)], 0⟩, ⟨[(20, 1)], 0⟩, ⟨[(14, (-1))], 0⟩, ⟨[(14, 1)], 0⟩, ⟨[(18, 1), (21, (-1)), (25, 1)], 0⟩, ⟨[(18, 1)], 0⟩, ⟨[(19, 1), (20, (-1)), (25, 1)], 0⟩, ⟨[(19, 1)], 0⟩, ⟨[(2, (-1)), (18, 1)], 0⟩, ⟨[(2, 1)], 0⟩, ⟨[(6, (-1)), (19, 1)], 0⟩, ⟨[(6, 1)], 0⟩, ⟨[(14, 1)], 0⟩, ⟨[], 0⟩, ⟨[(13, (-1)), (14, 1)], 0⟩, ⟨[(13, 1)], 0⟩, ⟨[(2, 1)], 0⟩, ⟨[(6, 1)], 0⟩, ⟨[(1, (-1)), (2, 1)], 0⟩, ⟨[(1, 1)], 0⟩, ⟨[(5, (-1)), (6, 1)], 0⟩, ⟨[(5, 1)], 0⟩, ⟨[(12, (-1)), (13, 1), (26, 1)], 0⟩, ⟨[(12, 1)], 0⟩, ⟨[(9, (-1)), (13, 1), (23, 1)], 0⟩, ⟨[(9, 1)], 0⟩, ⟨[(0, (-1)), (1, 1), (26, 1)], 0⟩, ⟨[(0, (-1)), (5, 1), (26, 1)], 0⟩, ⟨[(0, 1)], 0⟩, ⟨[(4, (-1)), (5, 1), (23, 1)], 0⟩, ⟨[(1, 1), (4, (-1)), (23, 1)], 0⟩, ⟨[(4, 1)], 0⟩, ⟨[(12, 1), (25, (-1))], 0⟩, ⟨[(25, (-1)), (26, 1)], 0⟩, ⟨[(15, (-1)), (16, 1)], 0⟩, ⟨[(15, 1)], 0⟩, ⟨[(4, 1), (20, (-1))], (-1/2)⟩, ⟨[], 0⟩, ⟨[(0, 1), (21, (-1))], 0⟩, ⟨[], 0⟩, ⟨[], 0⟩, ⟨[(9, 1), (20, (-1))], (-1/2)⟩, ⟨[(21, 1)], 0⟩, ⟨[(20, 1)], 0⟩, ⟨[(15, 1), (17, (-1)), (27, 1)], 0⟩, ⟨[(17, 1)], 0⟩, ⟨[(10, (-1)), (15, 1), (24, 1)], 0⟩, ⟨[(10, 1)], 0⟩, ⟨[(3, (-1)), (21, 1), (27, 1)], 0⟩, ⟨[(3, (-1)), (20, 1), (27, 1)], 0⟩, ⟨[(3, 1)], 0⟩, ⟨[(7, (-1)), (20, 1), (24, 1)], 0⟩, ⟨[(7, (-1)), (21, 1), (24, 1)], 0⟩, ⟨[(7, 1)], 0⟩, ⟨[(26, (-1))], 0⟩]
+  rows := [⟨[(11, (-1)), (25, 1)], 0⟩, ⟨[(11, 1)], 0⟩, ⟨[(8, (-1)), (22, 1)], 0⟩, ⟨[(8, 1)], 0⟩, ⟨[(11, 1), (16, (-1))], 0⟩, ⟨[(16, 1)], 0⟩, ⟨[(8, 1), (20, (-1))], 0⟩, ⟨[(21, 1)], 0⟩, ⟨[(20, 1)], 0⟩, ⟨[(14, (-1))], 0⟩, ⟨[(14, 1)], 0⟩, ⟨[(18, 1), (21, (-1)), (25, 1)], 0⟩, ⟨[(18, 1)], 0⟩, ⟨[(19, 1), (20, (-1)), (25, 1)], 0⟩, ⟨[(19, 1)], 0⟩, ⟨[(2, (-1)), (18, 1)], 0⟩, ⟨[(2, 1)], 0⟩, ⟨[(6, (-1)), (19, 1)], 0⟩, ⟨[(6, 1)], 0⟩, ⟨[(14, 1)], 0⟩, ⟨[], 0⟩, ⟨[(13, (-1)), (14, 1)], 0⟩, ⟨[(13, 1)], 0⟩, ⟨[(2, 1)], 0⟩, ⟨[(6, 1)], 0⟩, ⟨[(1, (-1)), (2, 1)], 0⟩, ⟨[(1, 1)], 0⟩, ⟨[(5, (-1)), (6, 1)], 0⟩, ⟨[(5, 1)], 0⟩, ⟨[(12, (-1)), (13, 1), (26, 1)], 0⟩, ⟨[(12, 1)], 0⟩, ⟨[(9, (-1)), (13, 1), (23, 1)], 0⟩, ⟨[(9, 1)], 0⟩, ⟨[(0, (-1)), (1, 1), (26, 1)], 0⟩, ⟨[(0, (-1)), (5, 1), (26, 1)], 0⟩, ⟨[(0, 1)], 0⟩, ⟨[(4, (-1)), (5, 1), (23, 1)], 0⟩, ⟨[(1, 1), (4, (-1)), (23, 1)], 0⟩, ⟨[(4, 1)], 0⟩, ⟨[(12, 1), (25, (-1))], 0⟩, ⟨[(25, (-1)), (26, 1)], 0⟩, ⟨[(15, (-1)), (16, 1)], 0⟩, ⟨[(15, 1)], 0⟩, ⟨[(4, 1), (20, (-1))], (-1/2)⟩, ⟨[], 0⟩, ⟨[(0, 1), (21, (-1))], 0⟩, ⟨[], 0⟩, ⟨[], 0⟩, ⟨[(4, 1), (20, (-1))], (-1/2)⟩, ⟨[(9, 1), (20, (-1))], (-1/2)⟩, ⟨[(21, 1)], 0⟩, ⟨[(20, 1)], 0⟩, ⟨[(15, 1), (17, (-1)), (27, 1)], 0⟩, ⟨[(17, 1)], 0⟩, ⟨[(10, (-1)), (15, 1), (24, 1)], 0⟩, ⟨[(10, 1)], 0⟩, ⟨[(3, (-1)), (21, 1), (27, 1)], 0⟩, ⟨[(3, (-1)), (20, 1), (27, 1)], 0⟩, ⟨[(3, 1)], 0⟩, ⟨[(7, (-1)), (20, 1), (24, 1)], 0⟩, ⟨[(7, (-1)), (21, 1), (24, 1)], 0⟩, ⟨[(7, 1)], 0⟩, ⟨[(26, (-1))], 0⟩]
   pins := []
   pinValues := []
   objectives := [25, 22, 26, 23, 27, 24]
@@ -347,7 +351,7 @@ def search0 : SearchCertificate where
   tree := SearchTree.leaf search0Leaf0
   result := some [0, 0, 0, 0, (-1/2), 0, 0, 0, 0, (-1/2), 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-1/2), 0, 0, 0, 0]
 
-/-- LP over these rows. Axis search1Leaf0: 61 rows, 28 variables, 6 steps. -/
+/-- LP over these rows. Axis search1Leaf0: 62 rows, 28 variables, 6 steps. -/
 def search1Leaf0 : Certificate where
   names := ["Dprop[W]", "Dprop[a]", "Dprop[ln]", "Dprop[v]", "Dprop_grown[W]", "Dprop_grown[a]", "Dprop_grown[ln]", "Dprop_grown[v]", "Dshared[U]", "Dshared[W]", "Dshared[v]", "F[U]", "F[W]", "F[a]", "F[ln]", "F[res]", "F[stream]", "F[v]", "M[ln:prop]", "M[ln:prop_grown]", "S[stream]", "Sprop[stream]", "mu[U]", "mu[W]", "mu[v]", "sigma[U]", "sigma[W]", "sigma[v]"]
   rows := [
@@ -399,19 +403,20 @@ def search1Leaf0 : Certificate where
     ⟨[(0, 1), (21, (-1))], 0⟩,  -- 45: init-map change of stream stream
     ⟨[], 0⟩,  -- 46: grown-map change of stream stream
     ⟨[], 0⟩,  -- 47: grown-map change of stream stream
-    ⟨[(9, 1), (20, (-1))], 0⟩,  -- 48: grown-map change of stream stream
-    ⟨[(21, 1)], 0⟩,  -- 49: stream stream's init-map change is O(1) per step
-    ⟨[(20, 1)], 0⟩,  -- 50: stream stream's grown-map change is O(1) per step
-    ⟨[(15, 1), (17, (-1)), (27, 1)], (-1/2)⟩,  -- 51: term of F[v]
-    ⟨[(17, 1)], 0⟩,  -- 52: v is O(1) at init
-    ⟨[(10, (-1)), (15, 1), (24, 1)], (-1)⟩,  -- 53: term of Dshared[v]
-    ⟨[(10, 1)], 0⟩,  -- 54: v changes by O(1) per step
-    ⟨[(3, (-1)), (21, 1), (27, 1)], (-1)⟩,  -- 55: term of Dprop[v]
-    ⟨[(3, (-1)), (20, 1), (27, 1)], (-1)⟩,  -- 56: term of Dprop[v]
-    ⟨[(3, 1)], 0⟩,  -- 57: v changes by O(1) per step
-    ⟨[(7, (-1)), (20, 1), (24, 1)], (-1)⟩,  -- 58: term of Dprop_grown[v]
-    ⟨[(7, (-1)), (21, 1), (24, 1)], (-1)⟩,  -- 59: term of Dprop_grown[v]
-    ⟨[(7, 1)], 0⟩  -- 60: v changes by O(1) per step
+    ⟨[(4, 1), (20, (-1))], 0⟩,  -- 48: grown-map change of stream stream
+    ⟨[(9, 1), (20, (-1))], 0⟩,  -- 49: grown-map change of stream stream
+    ⟨[(21, 1)], 0⟩,  -- 50: stream stream's init-map change is O(1) per step
+    ⟨[(20, 1)], 0⟩,  -- 51: stream stream's grown-map change is O(1) per step
+    ⟨[(15, 1), (17, (-1)), (27, 1)], (-1/2)⟩,  -- 52: term of F[v]
+    ⟨[(17, 1)], 0⟩,  -- 53: v is O(1) at init
+    ⟨[(10, (-1)), (15, 1), (24, 1)], (-1)⟩,  -- 54: term of Dshared[v]
+    ⟨[(10, 1)], 0⟩,  -- 55: v changes by O(1) per step
+    ⟨[(3, (-1)), (21, 1), (27, 1)], (-1)⟩,  -- 56: term of Dprop[v]
+    ⟨[(3, (-1)), (20, 1), (27, 1)], (-1)⟩,  -- 57: term of Dprop[v]
+    ⟨[(3, 1)], 0⟩,  -- 58: v changes by O(1) per step
+    ⟨[(7, (-1)), (20, 1), (24, 1)], (-1)⟩,  -- 59: term of Dprop_grown[v]
+    ⟨[(7, (-1)), (21, 1), (24, 1)], (-1)⟩,  -- 60: term of Dprop_grown[v]
+    ⟨[(7, 1)], 0⟩  -- 61: v changes by O(1) per step
   ]
   pins := []
   point := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-1), (-1), 0, (-1/2), (-1)]
@@ -420,12 +425,12 @@ def search1Leaf0 : Certificate where
     ⟨22, [(2, 1), (3, 1)]⟩,  -- max mu[U] = 0
     ⟨26, [(0, 1), (4, 1), (5, 1), (40, 1)]⟩,  -- max sigma[W] = -1/2
     ⟨23, [(9, 1), (21, 1), (31, 1), (32, 1)]⟩,  -- max mu[W] = -1
-    ⟨27, [(2, 1), (6, 1), (56, 1), (57, 1)]⟩,  -- max sigma[v] = -1
-    ⟨24, [(2, 1), (6, 1), (58, 1), (60, 1)]⟩  -- max mu[v] = -1
+    ⟨27, [(2, 1), (6, 1), (57, 1), (58, 1)]⟩,  -- max sigma[v] = -1
+    ⟨24, [(2, 1), (6, 1), (59, 1), (61, 1)]⟩  -- max mu[v] = -1
   ]
 
 def search1 : SearchCertificate where
-  rows := [⟨[(11, (-1)), (25, 1)], 0⟩, ⟨[(11, 1)], 0⟩, ⟨[(8, (-1)), (22, 1)], 0⟩, ⟨[(8, 1)], 0⟩, ⟨[(11, 1), (16, (-1))], 0⟩, ⟨[(16, 1)], 0⟩, ⟨[(8, 1), (20, (-1))], 0⟩, ⟨[(21, 1)], 0⟩, ⟨[(20, 1)], 0⟩, ⟨[(14, (-1))], 0⟩, ⟨[(14, 1)], 0⟩, ⟨[(18, 1), (21, (-1)), (25, 1)], 0⟩, ⟨[(18, 1)], 0⟩, ⟨[(19, 1), (20, (-1)), (25, 1)], 0⟩, ⟨[(19, 1)], 0⟩, ⟨[(2, (-1)), (18, 1)], 0⟩, ⟨[(2, 1)], 0⟩, ⟨[(6, (-1)), (19, 1)], 0⟩, ⟨[(6, 1)], 0⟩, ⟨[(14, 1)], 0⟩, ⟨[], 0⟩, ⟨[(13, (-1)), (14, 1)], 0⟩, ⟨[(13, 1)], 0⟩, ⟨[(2, 1)], 0⟩, ⟨[(6, 1)], 0⟩, ⟨[(1, (-1)), (2, 1)], 0⟩, ⟨[(1, 1)], 0⟩, ⟨[(5, (-1)), (6, 1)], 0⟩, ⟨[(5, 1)], 0⟩, ⟨[(12, (-1)), (13, 1), (26, 1)], (-1/2)⟩, ⟨[(12, 1)], 0⟩, ⟨[(9, (-1)), (13, 1), (23, 1)], (-1)⟩, ⟨[(9, 1)], 0⟩, ⟨[(0, (-1)), (1, 1), (26, 1)], (-1/2)⟩, ⟨[(0, (-1)), (5, 1), (26, 1)], (-1/2)⟩, ⟨[(0, 1)], 0⟩, ⟨[(4, (-1)), (5, 1), (23, 1)], (-1)⟩, ⟨[(1, 1), (4, (-1)), (23, 1)], (-1)⟩, ⟨[(4, 1)], 0⟩, ⟨[(12, 1), (25, (-1))], 0⟩, ⟨[(25, (-1)), (26, 1)], (-1/2)⟩, ⟨[(15, (-1)), (16, 1)], 0⟩, ⟨[(15, 1)], 0⟩, ⟨[(4, 1), (20, (-1))], 0⟩, ⟨[], 0⟩, ⟨[(0, 1), (21, (-1))], 0⟩, ⟨[], 0⟩, ⟨[], 0⟩, ⟨[(9, 1), (20, (-1))], 0⟩, ⟨[(21, 1)], 0⟩, ⟨[(20, 1)], 0⟩, ⟨[(15, 1), (17, (-1)), (27, 1)], (-1/2)⟩, ⟨[(17, 1)], 0⟩, ⟨[(10, (-1)), (15, 1), (24, 1)], (-1)⟩, ⟨[(10, 1)], 0⟩, ⟨[(3, (-1)), (21, 1), (27, 1)], (-1)⟩, ⟨[(3, (-1)), (20, 1), (27, 1)], (-1)⟩, ⟨[(3, 1)], 0⟩, ⟨[(7, (-1)), (20, 1), (24, 1)], (-1)⟩, ⟨[(7, (-1)), (21, 1), (24, 1)], (-1)⟩, ⟨[(7, 1)], 0⟩]
+  rows := [⟨[(11, (-1)), (25, 1)], 0⟩, ⟨[(11, 1)], 0⟩, ⟨[(8, (-1)), (22, 1)], 0⟩, ⟨[(8, 1)], 0⟩, ⟨[(11, 1), (16, (-1))], 0⟩, ⟨[(16, 1)], 0⟩, ⟨[(8, 1), (20, (-1))], 0⟩, ⟨[(21, 1)], 0⟩, ⟨[(20, 1)], 0⟩, ⟨[(14, (-1))], 0⟩, ⟨[(14, 1)], 0⟩, ⟨[(18, 1), (21, (-1)), (25, 1)], 0⟩, ⟨[(18, 1)], 0⟩, ⟨[(19, 1), (20, (-1)), (25, 1)], 0⟩, ⟨[(19, 1)], 0⟩, ⟨[(2, (-1)), (18, 1)], 0⟩, ⟨[(2, 1)], 0⟩, ⟨[(6, (-1)), (19, 1)], 0⟩, ⟨[(6, 1)], 0⟩, ⟨[(14, 1)], 0⟩, ⟨[], 0⟩, ⟨[(13, (-1)), (14, 1)], 0⟩, ⟨[(13, 1)], 0⟩, ⟨[(2, 1)], 0⟩, ⟨[(6, 1)], 0⟩, ⟨[(1, (-1)), (2, 1)], 0⟩, ⟨[(1, 1)], 0⟩, ⟨[(5, (-1)), (6, 1)], 0⟩, ⟨[(5, 1)], 0⟩, ⟨[(12, (-1)), (13, 1), (26, 1)], (-1/2)⟩, ⟨[(12, 1)], 0⟩, ⟨[(9, (-1)), (13, 1), (23, 1)], (-1)⟩, ⟨[(9, 1)], 0⟩, ⟨[(0, (-1)), (1, 1), (26, 1)], (-1/2)⟩, ⟨[(0, (-1)), (5, 1), (26, 1)], (-1/2)⟩, ⟨[(0, 1)], 0⟩, ⟨[(4, (-1)), (5, 1), (23, 1)], (-1)⟩, ⟨[(1, 1), (4, (-1)), (23, 1)], (-1)⟩, ⟨[(4, 1)], 0⟩, ⟨[(12, 1), (25, (-1))], 0⟩, ⟨[(25, (-1)), (26, 1)], (-1/2)⟩, ⟨[(15, (-1)), (16, 1)], 0⟩, ⟨[(15, 1)], 0⟩, ⟨[(4, 1), (20, (-1))], 0⟩, ⟨[], 0⟩, ⟨[(0, 1), (21, (-1))], 0⟩, ⟨[], 0⟩, ⟨[], 0⟩, ⟨[(4, 1), (20, (-1))], 0⟩, ⟨[(9, 1), (20, (-1))], 0⟩, ⟨[(21, 1)], 0⟩, ⟨[(20, 1)], 0⟩, ⟨[(15, 1), (17, (-1)), (27, 1)], (-1/2)⟩, ⟨[(17, 1)], 0⟩, ⟨[(10, (-1)), (15, 1), (24, 1)], (-1)⟩, ⟨[(10, 1)], 0⟩, ⟨[(3, (-1)), (21, 1), (27, 1)], (-1)⟩, ⟨[(3, (-1)), (20, 1), (27, 1)], (-1)⟩, ⟨[(3, 1)], 0⟩, ⟨[(7, (-1)), (20, 1), (24, 1)], (-1)⟩, ⟨[(7, (-1)), (21, 1), (24, 1)], (-1)⟩, ⟨[(7, 1)], 0⟩]
   pins := []
   pinValues := []
   objectives := [25, 22, 26, 23, 27, 24]
@@ -433,7 +438,7 @@ def search1 : SearchCertificate where
   tree := SearchTree.leaf search1Leaf0
   result := some [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-1), (-1), 0, (-1/2), (-1)]
 
-/-- LP over these rows. Axis search2Leaf0: 67 rows, 28 variables, 0 steps. -/
+/-- LP over these rows. Axis search2Leaf0: 68 rows, 28 variables, 0 steps. -/
 def search2Leaf0 : Certificate where
   names := ["Dprop[W]", "Dprop[a]", "Dprop[ln]", "Dprop[v]", "Dprop_grown[W]", "Dprop_grown[a]", "Dprop_grown[ln]", "Dprop_grown[v]", "Dshared[U]", "Dshared[W]", "Dshared[v]", "F[U]", "F[W]", "F[a]", "F[ln]", "F[res]", "F[stream]", "F[v]", "M[ln:prop]", "M[ln:prop_grown]", "S[stream]", "Sprop[stream]", "mu[U]", "mu[W]", "mu[v]", "sigma[U]", "sigma[W]", "sigma[v]"]
   rows := [
@@ -485,34 +490,35 @@ def search2Leaf0 : Certificate where
     ⟨[(0, 1), (21, (-1))], 0⟩,  -- 45: init-map change of stream stream
     ⟨[], 0⟩,  -- 46: grown-map change of stream stream
     ⟨[], 0⟩,  -- 47: grown-map change of stream stream
-    ⟨[(9, 1), (20, (-1))], (-1/2)⟩,  -- 48: grown-map change of stream stream
-    ⟨[(21, 1)], 0⟩,  -- 49: stream stream's init-map change is O(1) per step
-    ⟨[(20, 1)], 0⟩,  -- 50: stream stream's grown-map change is O(1) per step
-    ⟨[(15, 1), (17, (-1)), (27, 1)], 0⟩,  -- 51: term of F[v]
-    ⟨[(17, 1)], 0⟩,  -- 52: v is O(1) at init
-    ⟨[(10, (-1)), (15, 1), (24, 1)], 0⟩,  -- 53: term of Dshared[v]
-    ⟨[(10, 1)], 0⟩,  -- 54: v changes by O(1) per step
-    ⟨[(3, (-1)), (21, 1), (27, 1)], 0⟩,  -- 55: term of Dprop[v]
-    ⟨[(3, (-1)), (20, 1), (27, 1)], 0⟩,  -- 56: term of Dprop[v]
-    ⟨[(3, 1)], 0⟩,  -- 57: v changes by O(1) per step
-    ⟨[(7, (-1)), (20, 1), (24, 1)], 0⟩,  -- 58: term of Dprop_grown[v]
-    ⟨[(7, (-1)), (21, 1), (24, 1)], 0⟩,  -- 59: term of Dprop_grown[v]
-    ⟨[(7, 1)], 0⟩,  -- 60: v changes by O(1) per step
-    ⟨[(26, (-1))], 0⟩,  -- 61: residual op 'res' has imposed scale on input 1 (parameter 'W')
-    ⟨[(22, (-1)), (25, 1)], 0⟩,  -- 62: U's own change is not below its init scale
-    ⟨[(18, (-1))], 0⟩,  -- 63: ln's own change is not below its init scale
-    ⟨[(2, (-1))], 0⟩,  -- 64: a's own change is not below its init scale
-    ⟨[(23, (-1)), (26, 1)], 0⟩,  -- 65: W's own change is not below its init scale
-    ⟨[(24, (-1)), (27, 1)], 0⟩  -- 66: v's own change is not below its init scale
+    ⟨[(4, 1), (20, (-1))], (-1/2)⟩,  -- 48: grown-map change of stream stream
+    ⟨[(9, 1), (20, (-1))], (-1/2)⟩,  -- 49: grown-map change of stream stream
+    ⟨[(21, 1)], 0⟩,  -- 50: stream stream's init-map change is O(1) per step
+    ⟨[(20, 1)], 0⟩,  -- 51: stream stream's grown-map change is O(1) per step
+    ⟨[(15, 1), (17, (-1)), (27, 1)], 0⟩,  -- 52: term of F[v]
+    ⟨[(17, 1)], 0⟩,  -- 53: v is O(1) at init
+    ⟨[(10, (-1)), (15, 1), (24, 1)], 0⟩,  -- 54: term of Dshared[v]
+    ⟨[(10, 1)], 0⟩,  -- 55: v changes by O(1) per step
+    ⟨[(3, (-1)), (21, 1), (27, 1)], 0⟩,  -- 56: term of Dprop[v]
+    ⟨[(3, (-1)), (20, 1), (27, 1)], 0⟩,  -- 57: term of Dprop[v]
+    ⟨[(3, 1)], 0⟩,  -- 58: v changes by O(1) per step
+    ⟨[(7, (-1)), (20, 1), (24, 1)], 0⟩,  -- 59: term of Dprop_grown[v]
+    ⟨[(7, (-1)), (21, 1), (24, 1)], 0⟩,  -- 60: term of Dprop_grown[v]
+    ⟨[(7, 1)], 0⟩,  -- 61: v changes by O(1) per step
+    ⟨[(26, (-1))], 0⟩,  -- 62: residual op 'res' has imposed scale on input 1 (parameter 'W')
+    ⟨[(22, (-1)), (25, 1)], 0⟩,  -- 63: U's own change is not below its init scale
+    ⟨[(18, (-1))], 0⟩,  -- 64: ln's own change is not below its init scale
+    ⟨[(2, (-1))], 0⟩,  -- 65: a's own change is not below its init scale
+    ⟨[(23, (-1)), (26, 1)], 0⟩,  -- 66: W's own change is not below its init scale
+    ⟨[(24, (-1)), (27, 1)], 0⟩  -- 67: v's own change is not below its init scale
   ]
   pins := []
   point := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
   steps := [
   ]
-  infeasible := [(8, 2), (9, 2), (21, 2), (31, 2), (48, 2), (61, 2), (65, 2)]
+  infeasible := [(8, 2), (9, 2), (21, 2), (31, 2), (49, 2), (62, 2), (66, 2)]
 
 def search2 : SearchCertificate where
-  rows := [⟨[(11, (-1)), (25, 1)], 0⟩, ⟨[(11, 1)], 0⟩, ⟨[(8, (-1)), (22, 1)], 0⟩, ⟨[(8, 1)], 0⟩, ⟨[(11, 1), (16, (-1))], 0⟩, ⟨[(16, 1)], 0⟩, ⟨[(8, 1), (20, (-1))], 0⟩, ⟨[(21, 1)], 0⟩, ⟨[(20, 1)], 0⟩, ⟨[(14, (-1))], 0⟩, ⟨[(14, 1)], 0⟩, ⟨[(18, 1), (21, (-1)), (25, 1)], 0⟩, ⟨[(18, 1)], 0⟩, ⟨[(19, 1), (20, (-1)), (25, 1)], 0⟩, ⟨[(19, 1)], 0⟩, ⟨[(2, (-1)), (18, 1)], 0⟩, ⟨[(2, 1)], 0⟩, ⟨[(6, (-1)), (19, 1)], 0⟩, ⟨[(6, 1)], 0⟩, ⟨[(14, 1)], 0⟩, ⟨[], 0⟩, ⟨[(13, (-1)), (14, 1)], 0⟩, ⟨[(13, 1)], 0⟩, ⟨[(2, 1)], 0⟩, ⟨[(6, 1)], 0⟩, ⟨[(1, (-1)), (2, 1)], 0⟩, ⟨[(1, 1)], 0⟩, ⟨[(5, (-1)), (6, 1)], 0⟩, ⟨[(5, 1)], 0⟩, ⟨[(12, (-1)), (13, 1), (26, 1)], 0⟩, ⟨[(12, 1)], 0⟩, ⟨[(9, (-1)), (13, 1), (23, 1)], 0⟩, ⟨[(9, 1)], 0⟩, ⟨[(0, (-1)), (1, 1), (26, 1)], 0⟩, ⟨[(0, (-1)), (5, 1), (26, 1)], 0⟩, ⟨[(0, 1)], 0⟩, ⟨[(4, (-1)), (5, 1), (23, 1)], 0⟩, ⟨[(1, 1), (4, (-1)), (23, 1)], 0⟩, ⟨[(4, 1)], 0⟩, ⟨[(12, 1), (25, (-1))], 0⟩, ⟨[(25, (-1)), (26, 1)], 0⟩, ⟨[(15, (-1)), (16, 1)], 0⟩, ⟨[(15, 1)], 0⟩, ⟨[(4, 1), (20, (-1))], (-1/2)⟩, ⟨[], 0⟩, ⟨[(0, 1), (21, (-1))], 0⟩, ⟨[], 0⟩, ⟨[], 0⟩, ⟨[(9, 1), (20, (-1))], (-1/2)⟩, ⟨[(21, 1)], 0⟩, ⟨[(20, 1)], 0⟩, ⟨[(15, 1), (17, (-1)), (27, 1)], 0⟩, ⟨[(17, 1)], 0⟩, ⟨[(10, (-1)), (15, 1), (24, 1)], 0⟩, ⟨[(10, 1)], 0⟩, ⟨[(3, (-1)), (21, 1), (27, 1)], 0⟩, ⟨[(3, (-1)), (20, 1), (27, 1)], 0⟩, ⟨[(3, 1)], 0⟩, ⟨[(7, (-1)), (20, 1), (24, 1)], 0⟩, ⟨[(7, (-1)), (21, 1), (24, 1)], 0⟩, ⟨[(7, 1)], 0⟩, ⟨[(26, (-1))], 0⟩, ⟨[(22, (-1)), (25, 1)], 0⟩, ⟨[(18, (-1))], 0⟩, ⟨[(2, (-1))], 0⟩, ⟨[(23, (-1)), (26, 1)], 0⟩, ⟨[(24, (-1)), (27, 1)], 0⟩]
+  rows := [⟨[(11, (-1)), (25, 1)], 0⟩, ⟨[(11, 1)], 0⟩, ⟨[(8, (-1)), (22, 1)], 0⟩, ⟨[(8, 1)], 0⟩, ⟨[(11, 1), (16, (-1))], 0⟩, ⟨[(16, 1)], 0⟩, ⟨[(8, 1), (20, (-1))], 0⟩, ⟨[(21, 1)], 0⟩, ⟨[(20, 1)], 0⟩, ⟨[(14, (-1))], 0⟩, ⟨[(14, 1)], 0⟩, ⟨[(18, 1), (21, (-1)), (25, 1)], 0⟩, ⟨[(18, 1)], 0⟩, ⟨[(19, 1), (20, (-1)), (25, 1)], 0⟩, ⟨[(19, 1)], 0⟩, ⟨[(2, (-1)), (18, 1)], 0⟩, ⟨[(2, 1)], 0⟩, ⟨[(6, (-1)), (19, 1)], 0⟩, ⟨[(6, 1)], 0⟩, ⟨[(14, 1)], 0⟩, ⟨[], 0⟩, ⟨[(13, (-1)), (14, 1)], 0⟩, ⟨[(13, 1)], 0⟩, ⟨[(2, 1)], 0⟩, ⟨[(6, 1)], 0⟩, ⟨[(1, (-1)), (2, 1)], 0⟩, ⟨[(1, 1)], 0⟩, ⟨[(5, (-1)), (6, 1)], 0⟩, ⟨[(5, 1)], 0⟩, ⟨[(12, (-1)), (13, 1), (26, 1)], 0⟩, ⟨[(12, 1)], 0⟩, ⟨[(9, (-1)), (13, 1), (23, 1)], 0⟩, ⟨[(9, 1)], 0⟩, ⟨[(0, (-1)), (1, 1), (26, 1)], 0⟩, ⟨[(0, (-1)), (5, 1), (26, 1)], 0⟩, ⟨[(0, 1)], 0⟩, ⟨[(4, (-1)), (5, 1), (23, 1)], 0⟩, ⟨[(1, 1), (4, (-1)), (23, 1)], 0⟩, ⟨[(4, 1)], 0⟩, ⟨[(12, 1), (25, (-1))], 0⟩, ⟨[(25, (-1)), (26, 1)], 0⟩, ⟨[(15, (-1)), (16, 1)], 0⟩, ⟨[(15, 1)], 0⟩, ⟨[(4, 1), (20, (-1))], (-1/2)⟩, ⟨[], 0⟩, ⟨[(0, 1), (21, (-1))], 0⟩, ⟨[], 0⟩, ⟨[], 0⟩, ⟨[(4, 1), (20, (-1))], (-1/2)⟩, ⟨[(9, 1), (20, (-1))], (-1/2)⟩, ⟨[(21, 1)], 0⟩, ⟨[(20, 1)], 0⟩, ⟨[(15, 1), (17, (-1)), (27, 1)], 0⟩, ⟨[(17, 1)], 0⟩, ⟨[(10, (-1)), (15, 1), (24, 1)], 0⟩, ⟨[(10, 1)], 0⟩, ⟨[(3, (-1)), (21, 1), (27, 1)], 0⟩, ⟨[(3, (-1)), (20, 1), (27, 1)], 0⟩, ⟨[(3, 1)], 0⟩, ⟨[(7, (-1)), (20, 1), (24, 1)], 0⟩, ⟨[(7, (-1)), (21, 1), (24, 1)], 0⟩, ⟨[(7, 1)], 0⟩, ⟨[(26, (-1))], 0⟩, ⟨[(22, (-1)), (25, 1)], 0⟩, ⟨[(18, (-1))], 0⟩, ⟨[(2, (-1))], 0⟩, ⟨[(23, (-1)), (26, 1)], 0⟩, ⟨[(24, (-1)), (27, 1)], 0⟩]
   pins := []
   pinValues := []
   objectives := [25, 22, 26, 23, 27, 24]
@@ -520,7 +526,7 @@ def search2 : SearchCertificate where
   tree := SearchTree.leaf search2Leaf0
   result := none
 
-/-- LP over these rows. Axis search3Leaf0: 61 rows, 28 variables, 3 steps. -/
+/-- LP over these rows. Axis search3Leaf0: 62 rows, 28 variables, 3 steps. -/
 def search3Leaf0 : Certificate where
   names := ["Dprop[W]", "Dprop[a]", "Dprop[ln]", "Dprop[v]", "Dprop_grown[W]", "Dprop_grown[a]", "Dprop_grown[ln]", "Dprop_grown[v]", "Dshared[U]", "Dshared[W]", "Dshared[v]", "F[U]", "F[W]", "F[a]", "F[ln]", "F[res]", "F[stream]", "F[v]", "M[ln:prop]", "M[ln:prop_grown]", "S[stream]", "Sprop[stream]", "mu[U]", "mu[W]", "mu[v]", "sigma[U]", "sigma[W]", "sigma[v]"]
   rows := [
@@ -572,30 +578,31 @@ def search3Leaf0 : Certificate where
     ⟨[(0, 1), (21, (-1))], 0⟩,  -- 45: init-map change of stream stream
     ⟨[], 0⟩,  -- 46: grown-map change of stream stream
     ⟨[], 0⟩,  -- 47: grown-map change of stream stream
-    ⟨[(9, 1), (20, (-1))], (-1/2)⟩,  -- 48: grown-map change of stream stream
-    ⟨[(21, 1)], 0⟩,  -- 49: stream stream's init-map change is O(1) per step
-    ⟨[(20, 1)], 0⟩,  -- 50: stream stream's grown-map change is O(1) per step
-    ⟨[(15, 1), (17, (-1)), (27, 1)], (-1/2)⟩,  -- 51: term of F[v]
-    ⟨[(17, 1)], 0⟩,  -- 52: v is O(1) at init
-    ⟨[(10, (-1)), (15, 1), (24, 1)], (-1)⟩,  -- 53: term of Dshared[v]
-    ⟨[(10, 1)], 0⟩,  -- 54: v changes by O(1) per step
-    ⟨[(3, (-1)), (21, 1), (27, 1)], (-1)⟩,  -- 55: term of Dprop[v]
-    ⟨[(3, (-1)), (20, 1), (27, 1)], (-1)⟩,  -- 56: term of Dprop[v]
-    ⟨[(3, 1)], 0⟩,  -- 57: v changes by O(1) per step
-    ⟨[(7, (-1)), (20, 1), (24, 1)], (-1)⟩,  -- 58: term of Dprop_grown[v]
-    ⟨[(7, (-1)), (21, 1), (24, 1)], (-1)⟩,  -- 59: term of Dprop_grown[v]
-    ⟨[(7, 1)], 0⟩  -- 60: v changes by O(1) per step
+    ⟨[(4, 1), (20, (-1))], (-1/2)⟩,  -- 48: grown-map change of stream stream
+    ⟨[(9, 1), (20, (-1))], (-1/2)⟩,  -- 49: grown-map change of stream stream
+    ⟨[(21, 1)], 0⟩,  -- 50: stream stream's init-map change is O(1) per step
+    ⟨[(20, 1)], 0⟩,  -- 51: stream stream's grown-map change is O(1) per step
+    ⟨[(15, 1), (17, (-1)), (27, 1)], (-1/2)⟩,  -- 52: term of F[v]
+    ⟨[(17, 1)], 0⟩,  -- 53: v is O(1) at init
+    ⟨[(10, (-1)), (15, 1), (24, 1)], (-1)⟩,  -- 54: term of Dshared[v]
+    ⟨[(10, 1)], 0⟩,  -- 55: v changes by O(1) per step
+    ⟨[(3, (-1)), (21, 1), (27, 1)], (-1)⟩,  -- 56: term of Dprop[v]
+    ⟨[(3, (-1)), (20, 1), (27, 1)], (-1)⟩,  -- 57: term of Dprop[v]
+    ⟨[(3, 1)], 0⟩,  -- 58: v changes by O(1) per step
+    ⟨[(7, (-1)), (20, 1), (24, 1)], (-1)⟩,  -- 59: term of Dprop_grown[v]
+    ⟨[(7, (-1)), (21, 1), (24, 1)], (-1)⟩,  -- 60: term of Dprop_grown[v]
+    ⟨[(7, 1)], 0⟩  -- 61: v changes by O(1) per step
   ]
   pins := [25, 26, 27]
   point := [0, 0, 0, 0, (-1/2), 0, 0, 0, 0, (-1/2), 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-3/2), (-1), 0, (-1/2), (-1)]
   steps := [
     ⟨22, [(2, 1), (6, 1), (8, 1)]⟩,  -- max mu[U] = 0
-    ⟨23, [(8, 1), (9, 1), (21, 1), (31, 1), (48, 1)]⟩,  -- max mu[W] = -3/2
-    ⟨24, [(2, 1), (6, 1), (58, 1), (60, 1)]⟩  -- max mu[v] = -1
+    ⟨23, [(8, 1), (9, 1), (21, 1), (31, 1), (49, 1)]⟩,  -- max mu[W] = -3/2
+    ⟨24, [(2, 1), (6, 1), (59, 1), (61, 1)]⟩  -- max mu[v] = -1
   ]
 
 def search3 : SearchCertificate where
-  rows := [⟨[(11, (-1)), (25, 1)], 0⟩, ⟨[(11, 1)], 0⟩, ⟨[(8, (-1)), (22, 1)], 0⟩, ⟨[(8, 1)], 0⟩, ⟨[(11, 1), (16, (-1))], 0⟩, ⟨[(16, 1)], 0⟩, ⟨[(8, 1), (20, (-1))], 0⟩, ⟨[(21, 1)], 0⟩, ⟨[(20, 1)], 0⟩, ⟨[(14, (-1))], 0⟩, ⟨[(14, 1)], 0⟩, ⟨[(18, 1), (21, (-1)), (25, 1)], 0⟩, ⟨[(18, 1)], 0⟩, ⟨[(19, 1), (20, (-1)), (25, 1)], 0⟩, ⟨[(19, 1)], 0⟩, ⟨[(2, (-1)), (18, 1)], 0⟩, ⟨[(2, 1)], 0⟩, ⟨[(6, (-1)), (19, 1)], 0⟩, ⟨[(6, 1)], 0⟩, ⟨[(14, 1)], 0⟩, ⟨[], 0⟩, ⟨[(13, (-1)), (14, 1)], 0⟩, ⟨[(13, 1)], 0⟩, ⟨[(2, 1)], 0⟩, ⟨[(6, 1)], 0⟩, ⟨[(1, (-1)), (2, 1)], 0⟩, ⟨[(1, 1)], 0⟩, ⟨[(5, (-1)), (6, 1)], 0⟩, ⟨[(5, 1)], 0⟩, ⟨[(12, (-1)), (13, 1), (26, 1)], (-1/2)⟩, ⟨[(12, 1)], 0⟩, ⟨[(9, (-1)), (13, 1), (23, 1)], (-1)⟩, ⟨[(9, 1)], 0⟩, ⟨[(0, (-1)), (1, 1), (26, 1)], (-1/2)⟩, ⟨[(0, (-1)), (5, 1), (26, 1)], (-1/2)⟩, ⟨[(0, 1)], 0⟩, ⟨[(4, (-1)), (5, 1), (23, 1)], (-1)⟩, ⟨[(1, 1), (4, (-1)), (23, 1)], (-1)⟩, ⟨[(4, 1)], 0⟩, ⟨[(12, 1), (25, (-1))], 0⟩, ⟨[(25, (-1)), (26, 1)], (-1/2)⟩, ⟨[(15, (-1)), (16, 1)], 0⟩, ⟨[(15, 1)], 0⟩, ⟨[(4, 1), (20, (-1))], (-1/2)⟩, ⟨[], 0⟩, ⟨[(0, 1), (21, (-1))], 0⟩, ⟨[], 0⟩, ⟨[], 0⟩, ⟨[(9, 1), (20, (-1))], (-1/2)⟩, ⟨[(21, 1)], 0⟩, ⟨[(20, 1)], 0⟩, ⟨[(15, 1), (17, (-1)), (27, 1)], (-1/2)⟩, ⟨[(17, 1)], 0⟩, ⟨[(10, (-1)), (15, 1), (24, 1)], (-1)⟩, ⟨[(10, 1)], 0⟩, ⟨[(3, (-1)), (21, 1), (27, 1)], (-1)⟩, ⟨[(3, (-1)), (20, 1), (27, 1)], (-1)⟩, ⟨[(3, 1)], 0⟩, ⟨[(7, (-1)), (20, 1), (24, 1)], (-1)⟩, ⟨[(7, (-1)), (21, 1), (24, 1)], (-1)⟩, ⟨[(7, 1)], 0⟩]
+  rows := [⟨[(11, (-1)), (25, 1)], 0⟩, ⟨[(11, 1)], 0⟩, ⟨[(8, (-1)), (22, 1)], 0⟩, ⟨[(8, 1)], 0⟩, ⟨[(11, 1), (16, (-1))], 0⟩, ⟨[(16, 1)], 0⟩, ⟨[(8, 1), (20, (-1))], 0⟩, ⟨[(21, 1)], 0⟩, ⟨[(20, 1)], 0⟩, ⟨[(14, (-1))], 0⟩, ⟨[(14, 1)], 0⟩, ⟨[(18, 1), (21, (-1)), (25, 1)], 0⟩, ⟨[(18, 1)], 0⟩, ⟨[(19, 1), (20, (-1)), (25, 1)], 0⟩, ⟨[(19, 1)], 0⟩, ⟨[(2, (-1)), (18, 1)], 0⟩, ⟨[(2, 1)], 0⟩, ⟨[(6, (-1)), (19, 1)], 0⟩, ⟨[(6, 1)], 0⟩, ⟨[(14, 1)], 0⟩, ⟨[], 0⟩, ⟨[(13, (-1)), (14, 1)], 0⟩, ⟨[(13, 1)], 0⟩, ⟨[(2, 1)], 0⟩, ⟨[(6, 1)], 0⟩, ⟨[(1, (-1)), (2, 1)], 0⟩, ⟨[(1, 1)], 0⟩, ⟨[(5, (-1)), (6, 1)], 0⟩, ⟨[(5, 1)], 0⟩, ⟨[(12, (-1)), (13, 1), (26, 1)], (-1/2)⟩, ⟨[(12, 1)], 0⟩, ⟨[(9, (-1)), (13, 1), (23, 1)], (-1)⟩, ⟨[(9, 1)], 0⟩, ⟨[(0, (-1)), (1, 1), (26, 1)], (-1/2)⟩, ⟨[(0, (-1)), (5, 1), (26, 1)], (-1/2)⟩, ⟨[(0, 1)], 0⟩, ⟨[(4, (-1)), (5, 1), (23, 1)], (-1)⟩, ⟨[(1, 1), (4, (-1)), (23, 1)], (-1)⟩, ⟨[(4, 1)], 0⟩, ⟨[(12, 1), (25, (-1))], 0⟩, ⟨[(25, (-1)), (26, 1)], (-1/2)⟩, ⟨[(15, (-1)), (16, 1)], 0⟩, ⟨[(15, 1)], 0⟩, ⟨[(4, 1), (20, (-1))], (-1/2)⟩, ⟨[], 0⟩, ⟨[(0, 1), (21, (-1))], 0⟩, ⟨[], 0⟩, ⟨[], 0⟩, ⟨[(4, 1), (20, (-1))], (-1/2)⟩, ⟨[(9, 1), (20, (-1))], (-1/2)⟩, ⟨[(21, 1)], 0⟩, ⟨[(20, 1)], 0⟩, ⟨[(15, 1), (17, (-1)), (27, 1)], (-1/2)⟩, ⟨[(17, 1)], 0⟩, ⟨[(10, (-1)), (15, 1), (24, 1)], (-1)⟩, ⟨[(10, 1)], 0⟩, ⟨[(3, (-1)), (21, 1), (27, 1)], (-1)⟩, ⟨[(3, (-1)), (20, 1), (27, 1)], (-1)⟩, ⟨[(3, 1)], 0⟩, ⟨[(7, (-1)), (20, 1), (24, 1)], (-1)⟩, ⟨[(7, (-1)), (21, 1), (24, 1)], (-1)⟩, ⟨[(7, 1)], 0⟩]
   pins := [25, 26, 27]
   pinValues := [(25, 0), (26, (-1/2)), (27, (-1))]
   objectives := [22, 23, 24]
@@ -611,7 +618,7 @@ theorem search_checks : searches.all searchCheck = true := by decide +kernel
 
 def certificates : List Certificate := [lp0, lp1, lp2]
 
-def u0_lp : Certificate := {lp0 with rows := [⟨[(11, (-1)), (25, 1)], 0⟩, ⟨[(11, 1)], 0⟩, ⟨[(8, (-1)), (22, 1)], 0⟩, ⟨[(8, 1)], 0⟩, ⟨[(11, 1), (16, (-1))], 0⟩, ⟨[(16, 1)], 0⟩, ⟨[(8, 1), (20, (-1))], 0⟩, ⟨[(21, 1)], 0⟩, ⟨[(20, 1)], 0⟩, ⟨[(14, (-1))], 0⟩, ⟨[(14, 1)], 0⟩, ⟨[(18, 1), (21, (-1)), (25, 1)], 0⟩, ⟨[(18, 1)], 0⟩, ⟨[(19, 1), (20, (-1)), (25, 1)], 0⟩, ⟨[(19, 1)], 0⟩, ⟨[(2, (-1)), (18, 1)], 0⟩, ⟨[(2, 1)], 0⟩, ⟨[(6, (-1)), (19, 1)], 0⟩, ⟨[(6, 1)], 0⟩, ⟨[(14, 1)], 0⟩, ⟨[], 0⟩, ⟨[(13, (-1)), (14, 1)], 0⟩, ⟨[(13, 1)], 0⟩, ⟨[(2, 1)], 0⟩, ⟨[(6, 1)], 0⟩, ⟨[(1, (-1)), (2, 1)], 0⟩, ⟨[(1, 1)], 0⟩, ⟨[(5, (-1)), (6, 1)], 0⟩, ⟨[(5, 1)], 0⟩, ⟨[(12, (-1)), (13, 1), (26, 1)], 0⟩, ⟨[(12, 1)], 0⟩, ⟨[(9, (-1)), (13, 1), (23, 1)], 0⟩, ⟨[(9, 1)], 0⟩, ⟨[(0, (-1)), (1, 1), (26, 1)], 0⟩, ⟨[(0, (-1)), (5, 1), (26, 1)], 0⟩, ⟨[(0, 1)], 0⟩, ⟨[(4, (-1)), (5, 1), (23, 1)], 0⟩, ⟨[(1, 1), (4, (-1)), (23, 1)], 0⟩, ⟨[(4, 1)], 0⟩, ⟨[(12, 1), (25, (-1))], 0⟩, ⟨[(25, (-1)), (26, 1)], 0⟩, ⟨[(15, (-1)), (16, 1)], 0⟩, ⟨[(15, 1)], 0⟩, ⟨[(4, 1), (20, (-1))], (-1/2)⟩, ⟨[], 0⟩, ⟨[(0, 1), (21, (-1))], 0⟩, ⟨[], 0⟩, ⟨[], 0⟩, ⟨[(9, 1), (20, (-1))], (-1/2)⟩, ⟨[(21, 1)], 0⟩, ⟨[(20, 1)], 0⟩, ⟨[(15, 1), (17, (-1)), (27, 1)], 0⟩, ⟨[(17, 1)], 0⟩, ⟨[(10, (-1)), (15, 1), (24, 1)], 0⟩, ⟨[(10, 1)], 0⟩, ⟨[(3, (-1)), (21, 1), (27, 1)], 0⟩, ⟨[(3, (-1)), (20, 1), (27, 1)], 0⟩, ⟨[(3, 1)], 0⟩, ⟨[(7, (-1)), (20, 1), (24, 1)], 0⟩, ⟨[(7, (-1)), (21, 1), (24, 1)], 0⟩, ⟨[(7, 1)], 0⟩, ⟨[(26, (-1))], 0⟩, ⟨[(22, (-1)), (25, 1)], 0⟩, ⟨[(18, (-1))], 0⟩, ⟨[(2, (-1))], 0⟩, ⟨[(23, (-1)), (26, 1)], (1/2)⟩, ⟨[(24, (-1)), (27, 1)], 0⟩]}
+def u0_lp : Certificate := {lp0 with rows := [⟨[(11, (-1)), (25, 1)], 0⟩, ⟨[(11, 1)], 0⟩, ⟨[(8, (-1)), (22, 1)], 0⟩, ⟨[(8, 1)], 0⟩, ⟨[(11, 1), (16, (-1))], 0⟩, ⟨[(16, 1)], 0⟩, ⟨[(8, 1), (20, (-1))], 0⟩, ⟨[(21, 1)], 0⟩, ⟨[(20, 1)], 0⟩, ⟨[(14, (-1))], 0⟩, ⟨[(14, 1)], 0⟩, ⟨[(18, 1), (21, (-1)), (25, 1)], 0⟩, ⟨[(18, 1)], 0⟩, ⟨[(19, 1), (20, (-1)), (25, 1)], 0⟩, ⟨[(19, 1)], 0⟩, ⟨[(2, (-1)), (18, 1)], 0⟩, ⟨[(2, 1)], 0⟩, ⟨[(6, (-1)), (19, 1)], 0⟩, ⟨[(6, 1)], 0⟩, ⟨[(14, 1)], 0⟩, ⟨[], 0⟩, ⟨[(13, (-1)), (14, 1)], 0⟩, ⟨[(13, 1)], 0⟩, ⟨[(2, 1)], 0⟩, ⟨[(6, 1)], 0⟩, ⟨[(1, (-1)), (2, 1)], 0⟩, ⟨[(1, 1)], 0⟩, ⟨[(5, (-1)), (6, 1)], 0⟩, ⟨[(5, 1)], 0⟩, ⟨[(12, (-1)), (13, 1), (26, 1)], 0⟩, ⟨[(12, 1)], 0⟩, ⟨[(9, (-1)), (13, 1), (23, 1)], 0⟩, ⟨[(9, 1)], 0⟩, ⟨[(0, (-1)), (1, 1), (26, 1)], 0⟩, ⟨[(0, (-1)), (5, 1), (26, 1)], 0⟩, ⟨[(0, 1)], 0⟩, ⟨[(4, (-1)), (5, 1), (23, 1)], 0⟩, ⟨[(1, 1), (4, (-1)), (23, 1)], 0⟩, ⟨[(4, 1)], 0⟩, ⟨[(12, 1), (25, (-1))], 0⟩, ⟨[(25, (-1)), (26, 1)], 0⟩, ⟨[(15, (-1)), (16, 1)], 0⟩, ⟨[(15, 1)], 0⟩, ⟨[(4, 1), (20, (-1))], (-1/2)⟩, ⟨[], 0⟩, ⟨[(0, 1), (21, (-1))], 0⟩, ⟨[], 0⟩, ⟨[], 0⟩, ⟨[(4, 1), (20, (-1))], (-1/2)⟩, ⟨[(9, 1), (20, (-1))], (-1/2)⟩, ⟨[(21, 1)], 0⟩, ⟨[(20, 1)], 0⟩, ⟨[(15, 1), (17, (-1)), (27, 1)], 0⟩, ⟨[(17, 1)], 0⟩, ⟨[(10, (-1)), (15, 1), (24, 1)], 0⟩, ⟨[(10, 1)], 0⟩, ⟨[(3, (-1)), (21, 1), (27, 1)], 0⟩, ⟨[(3, (-1)), (20, 1), (27, 1)], 0⟩, ⟨[(3, 1)], 0⟩, ⟨[(7, (-1)), (20, 1), (24, 1)], 0⟩, ⟨[(7, (-1)), (21, 1), (24, 1)], 0⟩, ⟨[(7, 1)], 0⟩, ⟨[(26, (-1))], 0⟩, ⟨[(22, (-1)), (25, 1)], 0⟩, ⟨[(18, (-1))], 0⟩, ⟨[(2, (-1))], 0⟩, ⟨[(23, (-1)), (26, 1)], (1/2)⟩, ⟨[(24, (-1)), (27, 1)], 0⟩]}
 
 /-- The desiderata with several alternatives (one row each): `x*` satisfies one of each. -/
 def u0_disj : List (List Row) := [
@@ -620,7 +627,7 @@ def u0_disj : List (List Row) := [
 ]
 
 /-- Union max sigma[U] given the earlier objectives: at most 0 (leaf). -/
-def u0_l0 : Bnd := ⟨[(25, 1)], [], Proof.leaf [(7, 1), (11, 1), (63, 1)]⟩
+def u0_l0 : Bnd := ⟨[(25, 1)], [], Proof.leaf [(7, 1), (11, 1), (64, 1)]⟩
 
 /-- Union max mu[U] given the earlier objectives: at most 0 (leaf). -/
 def u0_l1 : Bnd := ⟨[(22, 1)], [25], Proof.leaf [(2, 1), (3, 1)]⟩
@@ -629,16 +636,16 @@ def u0_l1 : Bnd := ⟨[(22, 1)], [25], Proof.leaf [(2, 1), (3, 1)]⟩
 def u0_l2 : Bnd := ⟨[(26, 1)], [25, 22], Proof.leaf [(9, 1), (21, 1), (29, 1), (30, 1)]⟩
 
 /-- Union max mu[W] given the earlier objectives: at most -1/2 (leaf). -/
-def u0_l3 : Bnd := ⟨[(23, 1)], [25, 22, 26], Proof.leaf [(8, 1), (9, 1), (21, 1), (31, 1), (48, 1)]⟩
+def u0_l3 : Bnd := ⟨[(23, 1)], [25, 22, 26], Proof.leaf [(8, 1), (9, 1), (21, 1), (31, 1), (49, 1)]⟩
 
 /-- Union max sigma[v] given the earlier objectives: at most 0 (leaf). -/
-def u0_l4 : Bnd := ⟨[(27, 1)], [25, 22, 26, 23], Proof.leaf [(11, 1), (55, 1), (57, 1), (63, 1)]⟩
+def u0_l4 : Bnd := ⟨[(27, 1)], [25, 22, 26, 23], Proof.leaf [(11, 1), (56, 1), (58, 1), (64, 1)]⟩
 
 /-- Union max mu[v] given the earlier objectives: at most 0 (leaf). -/
-def u0_l5 : Bnd := ⟨[(24, 1)], [25, 22, 26, 23, 27], Proof.leaf [(11, 1), (59, 1), (60, 1), (63, 1)]⟩
+def u0_l5 : Bnd := ⟨[(24, 1)], [25, 22, 26, 23, 27], Proof.leaf [(11, 1), (60, 1), (61, 1), (64, 1)]⟩
 
 /-- sigma[U] given []: at most 0 (leaf). -/
-def u0_b0 : Bnd := ⟨[(25, 1)], [], Proof.leaf [(7, 1), (11, 1), (63, 1)]⟩
+def u0_b0 : Bnd := ⟨[(25, 1)], [], Proof.leaf [(7, 1), (11, 1), (64, 1)]⟩
 
 /-- mu[U] given []: at most 0 (leaf). -/
 def u0_b1 : Bnd := ⟨[(22, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
@@ -647,13 +654,13 @@ def u0_b1 : Bnd := ⟨[(22, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
 def u0_b2 : Bnd := ⟨[(26, 1)], [], Proof.leaf [(9, 1), (21, 1), (29, 1), (30, 1)]⟩
 
 /-- mu[W] given []: at most -1/2 (leaf). -/
-def u0_b3 : Bnd := ⟨[(23, 1)], [], Proof.leaf [(8, 1), (9, 1), (21, 1), (31, 1), (48, 1)]⟩
+def u0_b3 : Bnd := ⟨[(23, 1)], [], Proof.leaf [(8, 1), (9, 1), (21, 1), (31, 1), (49, 1)]⟩
 
 /-- sigma[v] given []: at most 0 (leaf). -/
-def u0_b4 : Bnd := ⟨[(27, 1)], [], Proof.leaf [(25, 1), (33, 1), (45, 1), (55, 1), (57, 1), (61, 1), (64, 1)]⟩
+def u0_b4 : Bnd := ⟨[(27, 1)], [], Proof.leaf [(25, 1), (33, 1), (45, 1), (56, 1), (58, 1), (62, 1), (65, 1)]⟩
 
 /-- mu[v] given []: at most 0 (leaf). -/
-def u0_b5 : Bnd := ⟨[(24, 1)], [], Proof.leaf [(25, 1), (33, 1), (45, 1), (59, 1), (60, 1), (61, 1), (64, 1)]⟩
+def u0_b5 : Bnd := ⟨[(24, 1)], [], Proof.leaf [(25, 1), (33, 1), (45, 1), (60, 1), (61, 1), (62, 1), (65, 1)]⟩
 
 /-- Uniqueness data of `lp0`: 0 pivots (0 moved by a symmetry, 0 trade-offs), 6 bounds, 12 face bounds. -/
 def u0 : Uniqueness where
@@ -693,7 +700,7 @@ def u0 : Uniqueness where
     ⟨[(27, (-1))], []⟩  -- (-1) sigma[v] <= 0
   ]
 
-def u1_lp : Certificate := {lp1 with rows := [⟨[(11, (-1)), (25, 1)], 0⟩, ⟨[(11, 1)], 0⟩, ⟨[(8, (-1)), (22, 1)], 0⟩, ⟨[(8, 1)], 0⟩, ⟨[(11, 1), (16, (-1))], 0⟩, ⟨[(16, 1)], 0⟩, ⟨[(8, 1), (20, (-1))], 0⟩, ⟨[(21, 1)], 0⟩, ⟨[(20, 1)], 0⟩, ⟨[(14, (-1))], 0⟩, ⟨[(14, 1)], 0⟩, ⟨[(18, 1), (21, (-1)), (25, 1)], 0⟩, ⟨[(18, 1)], 0⟩, ⟨[(19, 1), (20, (-1)), (25, 1)], 0⟩, ⟨[(19, 1)], 0⟩, ⟨[(2, (-1)), (18, 1)], 0⟩, ⟨[(2, 1)], 0⟩, ⟨[(6, (-1)), (19, 1)], 0⟩, ⟨[(6, 1)], 0⟩, ⟨[(14, 1)], 0⟩, ⟨[], 0⟩, ⟨[(13, (-1)), (14, 1)], 0⟩, ⟨[(13, 1)], 0⟩, ⟨[(2, 1)], 0⟩, ⟨[(6, 1)], 0⟩, ⟨[(1, (-1)), (2, 1)], 0⟩, ⟨[(1, 1)], 0⟩, ⟨[(5, (-1)), (6, 1)], 0⟩, ⟨[(5, 1)], 0⟩, ⟨[(12, (-1)), (13, 1), (26, 1)], (-1/2)⟩, ⟨[(12, 1)], 0⟩, ⟨[(9, (-1)), (13, 1), (23, 1)], (-1)⟩, ⟨[(9, 1)], 0⟩, ⟨[(0, (-1)), (1, 1), (26, 1)], (-1/2)⟩, ⟨[(0, (-1)), (5, 1), (26, 1)], (-1/2)⟩, ⟨[(0, 1)], 0⟩, ⟨[(4, (-1)), (5, 1), (23, 1)], (-1)⟩, ⟨[(1, 1), (4, (-1)), (23, 1)], (-1)⟩, ⟨[(4, 1)], 0⟩, ⟨[(12, 1), (25, (-1))], 0⟩, ⟨[(25, (-1)), (26, 1)], (-1/2)⟩, ⟨[(15, (-1)), (16, 1)], 0⟩, ⟨[(15, 1)], 0⟩, ⟨[(4, 1), (20, (-1))], 0⟩, ⟨[], 0⟩, ⟨[(0, 1), (21, (-1))], 0⟩, ⟨[], 0⟩, ⟨[], 0⟩, ⟨[(9, 1), (20, (-1))], 0⟩, ⟨[(21, 1)], 0⟩, ⟨[(20, 1)], 0⟩, ⟨[(15, 1), (17, (-1)), (27, 1)], (-1/2)⟩, ⟨[(17, 1)], 0⟩, ⟨[(10, (-1)), (15, 1), (24, 1)], (-1)⟩, ⟨[(10, 1)], 0⟩, ⟨[(3, (-1)), (21, 1), (27, 1)], (-1)⟩, ⟨[(3, (-1)), (20, 1), (27, 1)], (-1)⟩, ⟨[(3, 1)], 0⟩, ⟨[(7, (-1)), (20, 1), (24, 1)], (-1)⟩, ⟨[(7, (-1)), (21, 1), (24, 1)], (-1)⟩, ⟨[(7, 1)], 0⟩, ⟨[(22, (-1)), (25, 1)], 0⟩, ⟨[(18, (-1))], 0⟩, ⟨[(2, (-1))], 0⟩, ⟨[(23, (-1)), (26, 1)], (1/2)⟩, ⟨[(24, (-1)), (27, 1)], (1/2)⟩]}
+def u1_lp : Certificate := {lp1 with rows := [⟨[(11, (-1)), (25, 1)], 0⟩, ⟨[(11, 1)], 0⟩, ⟨[(8, (-1)), (22, 1)], 0⟩, ⟨[(8, 1)], 0⟩, ⟨[(11, 1), (16, (-1))], 0⟩, ⟨[(16, 1)], 0⟩, ⟨[(8, 1), (20, (-1))], 0⟩, ⟨[(21, 1)], 0⟩, ⟨[(20, 1)], 0⟩, ⟨[(14, (-1))], 0⟩, ⟨[(14, 1)], 0⟩, ⟨[(18, 1), (21, (-1)), (25, 1)], 0⟩, ⟨[(18, 1)], 0⟩, ⟨[(19, 1), (20, (-1)), (25, 1)], 0⟩, ⟨[(19, 1)], 0⟩, ⟨[(2, (-1)), (18, 1)], 0⟩, ⟨[(2, 1)], 0⟩, ⟨[(6, (-1)), (19, 1)], 0⟩, ⟨[(6, 1)], 0⟩, ⟨[(14, 1)], 0⟩, ⟨[], 0⟩, ⟨[(13, (-1)), (14, 1)], 0⟩, ⟨[(13, 1)], 0⟩, ⟨[(2, 1)], 0⟩, ⟨[(6, 1)], 0⟩, ⟨[(1, (-1)), (2, 1)], 0⟩, ⟨[(1, 1)], 0⟩, ⟨[(5, (-1)), (6, 1)], 0⟩, ⟨[(5, 1)], 0⟩, ⟨[(12, (-1)), (13, 1), (26, 1)], (-1/2)⟩, ⟨[(12, 1)], 0⟩, ⟨[(9, (-1)), (13, 1), (23, 1)], (-1)⟩, ⟨[(9, 1)], 0⟩, ⟨[(0, (-1)), (1, 1), (26, 1)], (-1/2)⟩, ⟨[(0, (-1)), (5, 1), (26, 1)], (-1/2)⟩, ⟨[(0, 1)], 0⟩, ⟨[(4, (-1)), (5, 1), (23, 1)], (-1)⟩, ⟨[(1, 1), (4, (-1)), (23, 1)], (-1)⟩, ⟨[(4, 1)], 0⟩, ⟨[(12, 1), (25, (-1))], 0⟩, ⟨[(25, (-1)), (26, 1)], (-1/2)⟩, ⟨[(15, (-1)), (16, 1)], 0⟩, ⟨[(15, 1)], 0⟩, ⟨[(4, 1), (20, (-1))], 0⟩, ⟨[], 0⟩, ⟨[(0, 1), (21, (-1))], 0⟩, ⟨[], 0⟩, ⟨[], 0⟩, ⟨[(4, 1), (20, (-1))], 0⟩, ⟨[(9, 1), (20, (-1))], 0⟩, ⟨[(21, 1)], 0⟩, ⟨[(20, 1)], 0⟩, ⟨[(15, 1), (17, (-1)), (27, 1)], (-1/2)⟩, ⟨[(17, 1)], 0⟩, ⟨[(10, (-1)), (15, 1), (24, 1)], (-1)⟩, ⟨[(10, 1)], 0⟩, ⟨[(3, (-1)), (21, 1), (27, 1)], (-1)⟩, ⟨[(3, (-1)), (20, 1), (27, 1)], (-1)⟩, ⟨[(3, 1)], 0⟩, ⟨[(7, (-1)), (20, 1), (24, 1)], (-1)⟩, ⟨[(7, (-1)), (21, 1), (24, 1)], (-1)⟩, ⟨[(7, 1)], 0⟩, ⟨[(22, (-1)), (25, 1)], 0⟩, ⟨[(18, (-1))], 0⟩, ⟨[(2, (-1))], 0⟩, ⟨[(23, (-1)), (26, 1)], (1/2)⟩, ⟨[(24, (-1)), (27, 1)], (1/2)⟩]}
 
 /-- The desiderata with several alternatives (one row each): `x*` satisfies one of each. -/
 def u1_disj : List (List Row) := [
@@ -702,25 +709,25 @@ def u1_disj : List (List Row) := [
 ]
 
 /-- Union max sigma[U] given the earlier objectives: at most 0 (leaf). -/
-def u1_l0 : Bnd := ⟨[(25, 1)], [], Proof.leaf [(7, 1), (11, 1), (62, 1)]⟩
+def u1_l0 : Bnd := ⟨[(25, 1)], [], Proof.leaf [(7, 1), (11, 1), (63, 1)]⟩
 
 /-- Union max mu[U] given the earlier objectives: at most 0 (leaf). -/
 def u1_l1 : Bnd := ⟨[(22, 1)], [25], Proof.leaf [(2, 1), (3, 1)]⟩
 
 /-- Union max sigma[W] given the earlier objectives: at most -1/2 (leaf). -/
-def u1_l2 : Bnd := ⟨[(26, 1)], [25, 22], Proof.leaf [(9, 1), (21, 1), (31, 1), (32, 1), (64, 1)]⟩
+def u1_l2 : Bnd := ⟨[(26, 1)], [25, 22], Proof.leaf [(9, 1), (21, 1), (31, 1), (32, 1), (65, 1)]⟩
 
 /-- Union max mu[W] given the earlier objectives: at most -1 (leaf). -/
 def u1_l3 : Bnd := ⟨[(23, 1)], [25, 22, 26], Proof.leaf [(9, 1), (21, 1), (31, 1), (32, 1)]⟩
 
 /-- Union max sigma[v] given the earlier objectives: at most -1 (leaf). -/
-def u1_l4 : Bnd := ⟨[(27, 1)], [25, 22, 26, 23], Proof.leaf [(11, 1), (55, 1), (57, 1), (62, 1)]⟩
+def u1_l4 : Bnd := ⟨[(27, 1)], [25, 22, 26, 23], Proof.leaf [(11, 1), (56, 1), (58, 1), (63, 1)]⟩
 
 /-- Union max mu[v] given the earlier objectives: at most -1 (leaf). -/
-def u1_l5 : Bnd := ⟨[(24, 1)], [25, 22, 26, 23, 27], Proof.leaf [(11, 1), (59, 1), (60, 1), (62, 1)]⟩
+def u1_l5 : Bnd := ⟨[(24, 1)], [25, 22, 26, 23, 27], Proof.leaf [(11, 1), (60, 1), (61, 1), (63, 1)]⟩
 
 /-- sigma[U] given []: at most 0 (leaf). -/
-def u1_b0 : Bnd := ⟨[(25, 1)], [], Proof.leaf [(7, 1), (11, 1), (62, 1)]⟩
+def u1_b0 : Bnd := ⟨[(25, 1)], [], Proof.leaf [(7, 1), (11, 1), (63, 1)]⟩
 
 /-- mu[U] given []: at most 0 (leaf). -/
 def u1_b1 : Bnd := ⟨[(22, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
@@ -729,13 +736,13 @@ def u1_b1 : Bnd := ⟨[(22, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
 def u1_b2 : Bnd := ⟨[(26, 1)], [], Proof.leaf [(9, 1), (21, 1), (29, 1), (30, 1)]⟩
 
 /-- mu[W] given []: at most -1 (leaf). -/
-def u1_b3 : Bnd := ⟨[(23, 1)], [], Proof.leaf [(25, 1), (37, 1), (38, 1), (63, 1)]⟩
+def u1_b3 : Bnd := ⟨[(23, 1)], [], Proof.leaf [(25, 1), (37, 1), (38, 1), (64, 1)]⟩
 
 /-- sigma[v] given ['sigma[U]']: at most -1 (leaf). -/
-def u1_b4 : Bnd := ⟨[(27, 1)], [25], Proof.leaf [(11, 1), (55, 1), (57, 1), (62, 1)]⟩
+def u1_b4 : Bnd := ⟨[(27, 1)], [25], Proof.leaf [(11, 1), (56, 1), (58, 1), (63, 1)]⟩
 
 /-- mu[v] given ['sigma[U]']: at most -1 (leaf). -/
-def u1_b5 : Bnd := ⟨[(24, 1)], [25], Proof.leaf [(11, 1), (59, 1), (60, 1), (62, 1)]⟩
+def u1_b5 : Bnd := ⟨[(24, 1)], [25], Proof.leaf [(11, 1), (60, 1), (61, 1), (63, 1)]⟩
 
 /-- Lowering sigma[U] lets sigma[v] rise. -/
 def u1_t0 : Tradeoff := ⟨25, 27, dense 28 [(0, -1), (4, -1), (7, -1/2), (8, -1), (9, -1), (10, -1/2), (11, -1), (12, -1), (15, -1), (16, -1), (17, -1/2), (20, -1), (21, -1), (22, -1), (23, -2), (24, -1/2), (25, -1), (26, -3/2)]⟩
@@ -780,7 +787,7 @@ def u1 : Uniqueness where
     ⟨[(27, (-1))], []⟩  -- (-1) sigma[v] <= 1
   ]
 
-def u2_lp : Certificate := {lp2 with rows := [⟨[(11, (-1)), (25, 1)], 0⟩, ⟨[(11, 1)], 0⟩, ⟨[(8, (-1)), (22, 1)], 0⟩, ⟨[(8, 1)], 0⟩, ⟨[(11, 1), (16, (-1))], 0⟩, ⟨[(16, 1)], 0⟩, ⟨[(8, 1), (20, (-1))], 0⟩, ⟨[(21, 1)], 0⟩, ⟨[(20, 1)], 0⟩, ⟨[(14, (-1))], 0⟩, ⟨[(14, 1)], 0⟩, ⟨[(18, 1), (21, (-1)), (25, 1)], 0⟩, ⟨[(18, 1)], 0⟩, ⟨[(19, 1), (20, (-1)), (25, 1)], 0⟩, ⟨[(19, 1)], 0⟩, ⟨[(2, (-1)), (18, 1)], 0⟩, ⟨[(2, 1)], 0⟩, ⟨[(6, (-1)), (19, 1)], 0⟩, ⟨[(6, 1)], 0⟩, ⟨[(14, 1)], 0⟩, ⟨[], 0⟩, ⟨[(13, (-1)), (14, 1)], 0⟩, ⟨[(13, 1)], 0⟩, ⟨[(2, 1)], 0⟩, ⟨[(6, 1)], 0⟩, ⟨[(1, (-1)), (2, 1)], 0⟩, ⟨[(1, 1)], 0⟩, ⟨[(5, (-1)), (6, 1)], 0⟩, ⟨[(5, 1)], 0⟩, ⟨[(12, (-1)), (13, 1), (26, 1)], (-1/2)⟩, ⟨[(12, 1)], 0⟩, ⟨[(9, (-1)), (13, 1), (23, 1)], (-1)⟩, ⟨[(9, 1)], 0⟩, ⟨[(0, (-1)), (1, 1), (26, 1)], (-1/2)⟩, ⟨[(0, (-1)), (5, 1), (26, 1)], (-1/2)⟩, ⟨[(0, 1)], 0⟩, ⟨[(4, (-1)), (5, 1), (23, 1)], (-1)⟩, ⟨[(1, 1), (4, (-1)), (23, 1)], (-1)⟩, ⟨[(4, 1)], 0⟩, ⟨[(12, 1), (25, (-1))], 0⟩, ⟨[(25, (-1)), (26, 1)], (-1/2)⟩, ⟨[(15, (-1)), (16, 1)], 0⟩, ⟨[(15, 1)], 0⟩, ⟨[(4, 1), (20, (-1))], (-1/2)⟩, ⟨[], 0⟩, ⟨[(0, 1), (21, (-1))], 0⟩, ⟨[], 0⟩, ⟨[], 0⟩, ⟨[(9, 1), (20, (-1))], (-1/2)⟩, ⟨[(21, 1)], 0⟩, ⟨[(20, 1)], 0⟩, ⟨[(15, 1), (17, (-1)), (27, 1)], (-1/2)⟩, ⟨[(17, 1)], 0⟩, ⟨[(10, (-1)), (15, 1), (24, 1)], (-1)⟩, ⟨[(10, 1)], 0⟩, ⟨[(3, (-1)), (21, 1), (27, 1)], (-1)⟩, ⟨[(3, (-1)), (20, 1), (27, 1)], (-1)⟩, ⟨[(3, 1)], 0⟩, ⟨[(7, (-1)), (20, 1), (24, 1)], (-1)⟩, ⟨[(7, (-1)), (21, 1), (24, 1)], (-1)⟩, ⟨[(7, 1)], 0⟩, ⟨[(22, (-1)), (25, 1)], 0⟩, ⟨[(18, (-1))], 0⟩, ⟨[(2, (-1))], 0⟩, ⟨[(23, (-1)), (26, 1)], 1⟩, ⟨[(24, (-1)), (27, 1)], (1/2)⟩]}
+def u2_lp : Certificate := {lp2 with rows := [⟨[(11, (-1)), (25, 1)], 0⟩, ⟨[(11, 1)], 0⟩, ⟨[(8, (-1)), (22, 1)], 0⟩, ⟨[(8, 1)], 0⟩, ⟨[(11, 1), (16, (-1))], 0⟩, ⟨[(16, 1)], 0⟩, ⟨[(8, 1), (20, (-1))], 0⟩, ⟨[(21, 1)], 0⟩, ⟨[(20, 1)], 0⟩, ⟨[(14, (-1))], 0⟩, ⟨[(14, 1)], 0⟩, ⟨[(18, 1), (21, (-1)), (25, 1)], 0⟩, ⟨[(18, 1)], 0⟩, ⟨[(19, 1), (20, (-1)), (25, 1)], 0⟩, ⟨[(19, 1)], 0⟩, ⟨[(2, (-1)), (18, 1)], 0⟩, ⟨[(2, 1)], 0⟩, ⟨[(6, (-1)), (19, 1)], 0⟩, ⟨[(6, 1)], 0⟩, ⟨[(14, 1)], 0⟩, ⟨[], 0⟩, ⟨[(13, (-1)), (14, 1)], 0⟩, ⟨[(13, 1)], 0⟩, ⟨[(2, 1)], 0⟩, ⟨[(6, 1)], 0⟩, ⟨[(1, (-1)), (2, 1)], 0⟩, ⟨[(1, 1)], 0⟩, ⟨[(5, (-1)), (6, 1)], 0⟩, ⟨[(5, 1)], 0⟩, ⟨[(12, (-1)), (13, 1), (26, 1)], (-1/2)⟩, ⟨[(12, 1)], 0⟩, ⟨[(9, (-1)), (13, 1), (23, 1)], (-1)⟩, ⟨[(9, 1)], 0⟩, ⟨[(0, (-1)), (1, 1), (26, 1)], (-1/2)⟩, ⟨[(0, (-1)), (5, 1), (26, 1)], (-1/2)⟩, ⟨[(0, 1)], 0⟩, ⟨[(4, (-1)), (5, 1), (23, 1)], (-1)⟩, ⟨[(1, 1), (4, (-1)), (23, 1)], (-1)⟩, ⟨[(4, 1)], 0⟩, ⟨[(12, 1), (25, (-1))], 0⟩, ⟨[(25, (-1)), (26, 1)], (-1/2)⟩, ⟨[(15, (-1)), (16, 1)], 0⟩, ⟨[(15, 1)], 0⟩, ⟨[(4, 1), (20, (-1))], (-1/2)⟩, ⟨[], 0⟩, ⟨[(0, 1), (21, (-1))], 0⟩, ⟨[], 0⟩, ⟨[], 0⟩, ⟨[(4, 1), (20, (-1))], (-1/2)⟩, ⟨[(9, 1), (20, (-1))], (-1/2)⟩, ⟨[(21, 1)], 0⟩, ⟨[(20, 1)], 0⟩, ⟨[(15, 1), (17, (-1)), (27, 1)], (-1/2)⟩, ⟨[(17, 1)], 0⟩, ⟨[(10, (-1)), (15, 1), (24, 1)], (-1)⟩, ⟨[(10, 1)], 0⟩, ⟨[(3, (-1)), (21, 1), (27, 1)], (-1)⟩, ⟨[(3, (-1)), (20, 1), (27, 1)], (-1)⟩, ⟨[(3, 1)], 0⟩, ⟨[(7, (-1)), (20, 1), (24, 1)], (-1)⟩, ⟨[(7, (-1)), (21, 1), (24, 1)], (-1)⟩, ⟨[(7, 1)], 0⟩, ⟨[(22, (-1)), (25, 1)], 0⟩, ⟨[(18, (-1))], 0⟩, ⟨[(2, (-1))], 0⟩, ⟨[(23, (-1)), (26, 1)], 1⟩, ⟨[(24, (-1)), (27, 1)], (1/2)⟩]}
 
 /-- The desiderata with several alternatives (one row each): `x*` satisfies one of each. -/
 def u2_disj : List (List Row) := [
@@ -792,19 +799,19 @@ def u2_disj : List (List Row) := [
 def u2_l0 : Bnd := ⟨[(22, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
 
 /-- Union max mu[W] given the earlier objectives: at most -3/2 (leaf). -/
-def u2_l1 : Bnd := ⟨[(23, 1)], [22], Proof.leaf [(8, 1), (9, 1), (21, 1), (31, 1), (48, 1)]⟩
+def u2_l1 : Bnd := ⟨[(23, 1)], [22], Proof.leaf [(8, 1), (9, 1), (21, 1), (31, 1), (49, 1)]⟩
 
 /-- Union max mu[v] given the earlier objectives: at most -1 (leaf). -/
-def u2_l2 : Bnd := ⟨[(24, 1)], [22, 23], Proof.leaf [(11, 1), (59, 1), (60, 1), (62, 1)]⟩
+def u2_l2 : Bnd := ⟨[(24, 1)], [22, 23], Proof.leaf [(11, 1), (60, 1), (61, 1), (63, 1)]⟩
 
 /-- mu[U] given []: at most 0 (leaf). -/
 def u2_b0 : Bnd := ⟨[(22, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
 
 /-- mu[W] given []: at most -3/2 (leaf). -/
-def u2_b1 : Bnd := ⟨[(23, 1)], [], Proof.leaf [(8, 1), (9, 1), (21, 1), (31, 1), (48, 1)]⟩
+def u2_b1 : Bnd := ⟨[(23, 1)], [], Proof.leaf [(8, 1), (9, 1), (21, 1), (31, 1), (49, 1)]⟩
 
 /-- mu[v] given []: at most -1 (leaf). -/
-def u2_b2 : Bnd := ⟨[(24, 1)], [], Proof.leaf [(11, 1), (59, 1), (60, 1), (62, 1)]⟩
+def u2_b2 : Bnd := ⟨[(24, 1)], [], Proof.leaf [(11, 1), (60, 1), (61, 1), (63, 1)]⟩
 
 /-- Uniqueness data of `lp2`: 0 pivots (0 moved by a symmetry, 0 trade-offs), 3 bounds, 12 face bounds. -/
 def u2 : Uniqueness where

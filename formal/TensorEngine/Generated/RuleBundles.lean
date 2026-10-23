@@ -106,7 +106,7 @@ def forced_response_exact_identity : Prop :=
         ‖u m‖ ^ 2 = ‖HDepth.gram A L m‖ * HDepth.forcingSq L (u 0) d
 
 /-- If ||A_l^(L) - I|| <= K L^p with fixed K >= 0 and p <= -1, the forced response is bounded by sqrt(2) exp(K), uniformly in L, and has relative depth exponent zero.
-    Used by: solve._build (the relative PROP_GROWN response accumulated through a stream).
+    Used by: rules.grown_response (the relative PROP_GROWN response accumulated through a stream).
     Read by (generated): rules.grown_response. -/
 def forced_response_near_identity_identity : Prop :=
   ∀ {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E]
