@@ -2493,9 +2493,9 @@ class _Builder:
             epses = self.literal(n1, 3, "eps", 1e-12)
             if len(set(epses)) != 1:
                 raise FrontendError(f"{n1.name}: F.normalize epsilon differs between builds")
-            x, reduction = self.normalize_reduction(n1, x, dim)
+            x, arguments = self.normalize_arguments(n1, x, dim)
             return replace(x, tensor=self.g.norm(x.tensor, n1.name, gain=False, kind="l2", eps=float(epses[0]),
-                                                 reduction=reduction))
+                                                 **arguments))
         if _is_pad_target(t):
             return self.spatial_pad(n1, args[0])
         if _is_interpolate_target(t):
@@ -2858,9 +2858,22 @@ class _Builder:
                                     order=[order.index(k) for k in range(len(order))])
         return replace(x, tensor=tensor, axes=axes)
 
-    def normalize_reduction(self, n, x: Value, dim: int) -> tuple[Value, Reduction]:
-        """``x`` stored as its axes and the clamped reduction over axis ``dim``, with the executed axis."""
+    def normalize_arguments(self, n, x: Value, dim: int) -> tuple[Value, dict]:
+        """``x`` stored as its axes and the clamped-l2 `Graph.norm` arguments over its axis ``dim``: the feature suffix
+        when that is the last axis as executed, else a reduction at the executed position of the axis."""
+        roles = [axis.role for axis in x.axes]
+        if x.physical_axes is None and tuple(roles) != x.storage_axes:
+            x = self.materialize_layout(n, x, n.args[0], force=True, suffix="_source")
+        stored = roles if x.physical_axes is None else x.physical_axes
         axis = x.axes[dim]
+        if axis.role == "feat" and dim == len(roles) - 1 and stored == roles:
+            return x, {"over": (axis.dim,), "clamp": True}
+        if stored == roles:
+            execute = dim
+        elif sorted(stored) == sorted(roles) and roles.count(axis.role) == 1:
+            execute = stored.index(axis.role)      # the role names the axis only if no other axis shares it
+        else:
+            raise FrontendError(f"{n.name}: the executed layout {stored} of axes {roles} is ambiguous")
         extent = "batch" if axis.role == "batch" else axis.dim
         if axis.role == "pos":
             sizes = self.sizes(n.args[0], dim)
@@ -2868,18 +2881,8 @@ class _Builder:
                 raise FrontendError(f"{n.name}: F.normalize over a position axis of unknown count")
             extent = Positions(self.factor(*sizes), sizes[0] if axis.runtime_position is None
                                else axis.runtime_position)
-        roles = [a.role for a in x.axes]
-        if x.physical_axes is None and tuple(roles) != x.storage_axes:
-            x = self.materialize_layout(n, x, n.args[0], force=True, suffix="_source")
-        stored = roles if x.physical_axes is None else x.physical_axes
-        if stored == roles:
-            execute = dim
-        elif sorted(stored) == sorted(roles) and roles.count(axis.role) == 1:
-            execute = stored.index(axis.role)
-        else:
-            raise FrontendError(f"{n.name}: the executed layout {stored} of axes {roles} is ambiguous")
         try:
-            return x, Reduction.of(self.g, (extent,), n.name, (execute,), clamp=True, rank=len(roles))
+            return x, {"reduction": Reduction.of(self.g, (extent,), n.name, (execute,), clamp=True, rank=len(roles))}
         except ValueError as exc:
             raise FrontendError(str(exc)) from exc
 

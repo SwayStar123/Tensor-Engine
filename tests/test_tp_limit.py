@@ -477,3 +477,36 @@ def test_update_null_tests_run_on_the_update_sums(opt):
     rows = compare(g, d, rules, opt, MLP_BASE, TOKENS, TARGETS, 2, base_lr=0.02, virtual=64, sample=256,
                    test_updates=True)
     assert [str(r) for r in _bad(rows)] == []
+
+
+def _clamped_l2_graph(over_width: bool) -> Graph:
+    """x -> W_in (width) -> l2 clamped at eps over the width dim (or, competing, over the fixed output dim) -> W_out."""
+    g = Graph()
+    d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
+    h = g.linear(g.input("x", d_in), n, "W_in")
+    if over_width:
+        h = g.norm(h, "nrm", gain=False, kind="l2", eps=1e-3, clamp=True)
+    y = g.linear(h, d_out, "W_out")
+    if not over_width:
+        y = g.norm(y, "nrm", gain=False, kind="l2", eps=1e-3, clamp=True)
+    g.loss(y)
+    return g
+
+
+def test_clamped_l2_limit_follows_the_unclamped_map_where_its_norm_grows():
+    """The norm of the width-dim entries grows like r^1/2, so the clamp at the fixed eps never binds: the limit is the
+    eps = 0 normaliser's (`F.normalize` over a feature axis)."""
+    g = _clamped_l2_graph(over_width=True)
+    d = derive_for(g, SGD)
+    model = LimitModel(g, d, parameterize(d, SGD), SGD, MLP_BASE, base_lr=0.5, virtual=32, seed=0)
+    trace = model.train(TOKENS, TARGETS, 1)
+    assert trace.movement_rms(("nrm", 0), 0, 1, 8) > 0
+
+
+def test_clamped_l2_limit_rejects_a_norm_of_order_one():
+    """Over the fixed output dim the norm is Theta(1): the clamp at eps competes with it."""
+    g = _clamped_l2_graph(over_width=False)
+    d = derive_for(g, SGD)
+    model = LimitModel(g, d, parameterize(d, SGD), SGD, MLP_BASE, base_lr=0.5, virtual=32, seed=0)
+    with pytest.raises(NotImplementedError, match="clamp may bind"):
+        model.train(TOKENS, TARGETS, 1)

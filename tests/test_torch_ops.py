@@ -3,6 +3,7 @@ from fractions import Fraction
 
 import pytest
 import torch
+import torch.nn.functional as F
 from torch import nn
 
 from tensor_engine import Assumptions, Graph, Mono
@@ -67,6 +68,9 @@ def test_batch_position_l2_uses_batch_and_position_reduction_size(gain):
     h = graph.input("x", graph.dim("features", width=1), encoding="dense")
     output = graph.norm(h, "l2", gain=gain, kind="l2", stats="batch_positions")
     assert output.producer.attrs["reduction"].size == Mono.of(batch=1, tokens=1)
+    if not gain:         # (a gain needs a rule)
+        engine = GraphModel(graph, None, {}, Shape({"features": 8}, {"width": 1.0}, {})).double()
+        assert engine.predicted_rms(4, batch=2)[output.name][0] == pytest.approx(8 ** -0.5)     # as executed above
 
 
 def _reduce(graph, x, name, axes, layout=None, execute_axes=None, **kwargs):
@@ -113,22 +117,20 @@ def test_a_bare_position_scale_other_than_the_sequence_is_rejected():
         _reduce(graph, None, "other", (2,), layout=layout)
 
 
-def test_a_reduction_extent_of_unknown_type_has_no_size():
-    with pytest.raises(ValueError, match="has no size"):
-        Reduction((Mono.of(width=1),)).size
-
-
-@pytest.mark.parametrize("kind", ["rms", "layer", "l2"])
-def test_batch_position_norms_validate_their_reduced_extents(kind):
+def test_batch_position_l2_validates_its_reduced_extents_and_rms_layer_store_none():
     graph = Graph(seq=Mono.of(tokens=1))
     feature = graph.dim("feature")
     x = graph.input("x", feature, encoding="dense")
     x.layout = ("batch", Mono.of(width=1), feature)      # a position scale that is not the sequence
     with pytest.raises(ValueError, match="norm bp.*a position with a known count"):
-        graph.norm(x, "bp", gain=False, kind=kind, stats="batch_positions")
+        graph.norm(x, "bp", gain=False, kind="l2", stats="batch_positions")
+    for kind in ("rms", "layer"):       # their rules read only the feature dims
+        y = graph.norm(x, kind, gain=False, kind=kind, stats="batch_positions")
+        assert y.producer.attrs["reduction"].extents == ()
 
 
 def test_l2_over_batch_positions_rejects_a_channel_axis():
+    """Detector test: the frontend sets channel_axis only on BatchNorm (layer), so the attr is set by hand."""
     graph = Graph()
     x = graph.input("x", graph.dim("feature"), encoding="dense")
     y = graph.norm(x, "l2", gain=False, kind="l2", stats="batch_positions")
@@ -293,3 +295,13 @@ def test_feature_l2_coefficients_match_output_and_backward_scaling(over_count):
     expected_gradient = torch.tensor(backward.value({"width": 2}), dtype=torch.float64)
     torch.testing.assert_close(outputs[1] / outputs[0], expected_output)
     torch.testing.assert_close(gradients[1] / gradients[0], expected_gradient)
+
+
+def test_clamped_l2_has_a_finite_gradient_at_zero_like_f_normalize():
+    from tensor_engine import torch_ops
+
+    x = torch.zeros(2, 3, dtype=torch.float64, requires_grad=True)
+    (actual,) = torch.autograd.grad(torch_ops.norm(x, 1, eps=1e-3, kind="l2", clamp_eps=True).sum(), x)
+    (expected,) = torch.autograd.grad(F.normalize(x, dim=-1, eps=1e-3).sum(), x)
+    assert torch.isfinite(actual).all()
+    torch.testing.assert_close(actual, expected)

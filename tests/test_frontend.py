@@ -2092,22 +2092,6 @@ def test_l2_over_one_of_several_stored_position_axes_reduces_that_axis(dim):
     assert norm.attrs["reduction"].extents[0].count[2] == dim
 
 
-def test_l2_over_a_materialized_position_axis_among_several():
-    class InsertedPositionL2(nn.Module):
-        def __init__(self, position=3):
-            super().__init__()
-            self.position = position
-
-        def forward(self, x):
-            return F.normalize(x.unsqueeze(1), dim=2)
-
-    traced = trace(InsertedPositionL2, lambda m: (torch.randn(2, m.position, 4),), None, {"x": "BTF"},
-                   axes={"position": (3, 6)}, check=True)
-    norm = next(op for op in traced.graph.ops if op.kind == "norm")
-    assert norm.attrs["reduction"].execute_axes == (2,)
-    assert norm.attrs["reduction"].size == Mono.of(position=1)
-
-
 @pytest.mark.parametrize(("dim", "count"), [(0, 2), (1, 4)])
 def test_traced_l2_init_prediction_reads_the_reduced_axis_count(dim, count):
     class Projected(nn.Module):
@@ -2167,20 +2151,49 @@ def test_normalize_epsilon_is_the_executed_clamp():
     assert norm.attrs["reduction"].clamp and norm.attrs["eps"] == 50.0
 
 
-def test_l2_materializes_an_inserted_physical_position_axis():
+@pytest.mark.parametrize(("dim", "size"), [(1, Mono.of()), (2, Mono.of(position=1))])
+def test_l2_materializes_a_position_axis_among_several(dim, size):
+    """An inserted size-1 axis and the real position axis are both position axes: each is reduced where it is stored."""
     class InsertedPositionL2(nn.Module):
         def __init__(self, position=3):
             super().__init__()
             self.position = position
 
         def forward(self, x):
-            return F.normalize(x.unsqueeze(1), dim=1)
+            return F.normalize(x.unsqueeze(1), dim=dim)
 
     traced = trace(InsertedPositionL2, lambda m: (torch.randn(2, m.position, 4),), None, {"x": "BTF"},
                    axes={"position": (3, 6)}, check=True)
     norm = next(op for op in traced.graph.ops if op.kind == "norm")
-    assert norm.attrs["reduction"].execute_axes == (1,)
-    assert norm.attrs["reduction"].size == Mono.of()
+    assert norm.attrs["reduction"].execute_axes == (dim,)
+    assert norm.attrs["reduction"].size == size
+
+
+def test_batch_norms_record_no_position_count():
+    """BatchNorm's rules read only its feature dims, so no count is stored: the spatial count (16 after a stride-2
+    conv of 8x8) and a 1d length are not the sequence length."""
+    class Conv2dBN(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.conv = nn.Conv2d(3, width, 3, stride=2, padding=1)
+            self.bn = nn.BatchNorm2d(width)
+
+        def forward(self, x):
+            return self.bn(self.conv(x))
+
+    class Conv1dBN(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.bn = nn.BatchNorm1d(width)
+            self.fc = nn.Linear(5, width)
+
+        def forward(self, x):
+            return self.bn(self.fc(x.transpose(1, 2)).transpose(1, 2))
+
+    for build, layout, shape in ((Conv2dBN, "BCHW", (2, 3, 8, 8)), (Conv1dBN, "BCT", (2, 5, 7))):
+        traced = trace(build, lambda _: (torch.randn(*shape),), (8, 16), {"x": layout}, check=True)
+        norm = next(op for op in traced.graph.ops if op.kind == "norm" and op.attrs.get("stats"))
+        assert norm.attrs["reduction"].extents == ()
 
 
 def test_functional_rms_norm_accepts_a_constant_gain():

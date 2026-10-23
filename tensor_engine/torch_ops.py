@@ -204,16 +204,18 @@ def norm(x: torch.Tensor, n_over: int, gain: torch.Tensor | None = None, eps: fl
         canonical = x.movedim(axis, 1)
         out = F.batch_norm(canonical, None, None, gain, None, True, 0.0, eps)
         return out.movedim(1, axis)
-    if batch_positions:
-        features = dims if feature_axis is None else (feature_axis % x.dim(),)
-        dims = tuple(k for k in range(x.dim()) if k not in features)
     if reduce_axes is not None:
         dims = tuple(axis % x.dim() for axis in reduce_axes)
+    elif batch_positions:
+        features = dims if feature_axis is None else (feature_axis % x.dim(),)
+        dims = tuple(k for k in range(x.dim()) if k not in features)
     if kind == "layer":
         x = x - x.mean(dims, keepdim=True)
     if kind == "l2":
-        squared_norm = x.pow(2).sum(dims, keepdim=True)
-        out = x / squared_norm.sqrt().clamp_min(eps) if clamp_eps else x * torch.rsqrt(squared_norm + eps)
+        if clamp_eps:       # `F.normalize`'s form: its norm has a finite gradient at zero
+            out = x / torch.linalg.vector_norm(x, dim=dims, keepdim=True).clamp_min(eps)
+        else:
+            out = x * torch.rsqrt(x.pow(2).sum(dims, keepdim=True) + eps)
     else:
         out = x * torch.rsqrt(x.pow(2).mean(dims, keepdim=True) + eps)
     if gain is None:

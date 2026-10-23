@@ -944,8 +944,7 @@ def step_constants(model, optimizer, *, batch: int = 1, seq_len: int = 1, data: 
                   if t.name in input_stats else _input_stat(t, sc))
               for t in graph.tensors.values() if t.producer is None}
     forward: dict[str, list[Stat]] = {}
-    # one position per sequence: the correlation between two sequences (a position reduction counts 1 there if its
-    # count is the sequence length, its traced extent otherwise)
+    # one position per sequence (a position reduction then counts 1 if it is the sequence, else its traced extent)
     ctx1 = replace(ctx, seq_len=1, notes={})
     for op, layer, ins in instances:
         xs = [inputs[t] if i is None else stats[i] for t, i in zip(op.inputs, ins)]

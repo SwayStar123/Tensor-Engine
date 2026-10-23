@@ -4,7 +4,7 @@ Results the engine and its validation produced beyond reproducing published rule
 index of the dated entries. **The full entries are in [`findings_log.md`](findings_log.md)**, newest first. When code,
 docs or todo items cite "findings <date> '<title>'", that title is listed in the index below.
 
-- [Physical-axis L2 follows its reduced count](findings_log.md#2026-10-22--physical-axis-l2-follows-its-reduced-count)
+- [Physical-axis L2 follows its reduced count](findings_log.md#2026-10-23--physical-axis-l2-follows-its-reduced-count)
 
 - [Post-filter transfer residuals remain descriptive](findings_log.md#2026-10-22--post-filter-transfer-residuals-remain-descriptive)
 

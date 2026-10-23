@@ -1,7 +1,6 @@
 # Done
-- **P0.10.1 physical-axis L2 reductions (2026-10-22).** A norm carries one `Reduction` (extents, executed axes, clamp)
+- **P0.10.1 physical-axis L2 reductions (2026-10-23).** A norm carries one `Reduction` (extents, executed axes, clamp)
   read by the scale rules and, at exact traced position counts, the init prediction; `F.normalize`'s eps is the clamp.
-
 - **P0.1 normalised-stream half-depth scores (2026-10-22).** At branch scale L^-1/2, unit Q/K gains are stable but
   leave the attention path lazy, so the linearised score is not a gain gauge; failed desideratum solves now report their
   stability conflict in `unmet()["conflict"]`.

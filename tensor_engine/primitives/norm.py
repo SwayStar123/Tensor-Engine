@@ -42,19 +42,26 @@ class Norm(Primitive):
     def norm(graph: Graph, x: Tensor, name: str, gain: bool = True, over: tuple[Dim, ...] | None = None,
              gain_dims: tuple[Dim, ...] | None = None, kind: str = "rms", stats: str = "features",
              eps: float = 1e-12, constant_gain: float = 1.0, default_eps: bool = False,
-             reduction: Reduction | None = None) -> Tensor:
-        """Normalise over a feature suffix or an explicit reduction."""
+             clamp: bool = False, reduction: Reduction | None = None) -> Tensor:
+        """Normalise over a feature suffix or an explicit physical-axis ``reduction``. ``clamp``: an l2 norm clamped
+        below at its eps (`F.normalize`) instead of eps added to its square."""
         if kind not in ("rms", "l2", "layer"):
             raise ValueError(f"unknown norm kind {kind!r}")
         if stats not in STATS:
             raise ValueError(f"unknown norm statistics {stats!r}; one of {STATS}")
-        if reduction is not None and (stats == "batch_positions" or reduction.execute_axes is None):
-            raise ValueError(f"norm {name}: an explicit reduction names its executed axes and has feature statistics")
+        if reduction is not None and (clamp or stats == "batch_positions" or reduction.execute_axes is None):
+            raise ValueError(f"norm {name}: an explicit reduction names its executed axes and clamp, with feature "
+                             "statistics")
         if reduction is None:
             over = graph._suffix(x, over)
             layout = x.physical_layout or ("batch", graph.seq, *x.dims)
-            extents = over if stats == "features" else layout[:len(layout) - len(over)]
-            reduction = Reduction.of(graph, extents, f"norm {name}")
+            if stats == "features":
+                extents = over
+            elif kind == "l2":
+                extents = layout[:len(layout) - len(over)]
+            else:
+                extents = ()            # rms / layer rules read only their feature dims
+            reduction = Reduction.of(graph, extents, f"norm {name}", clamp=clamp)
         else:
             over = ()
         if reduction.clamp and kind != "l2":
@@ -156,7 +163,7 @@ class Norm(Primitive):
         return z[0]
 
     def eps_moment(self, op, ins):
-        # a clamped l2 norm switches regime at ||x|| = eps: ||x||^2 against eps^2
+        # a clamp at eps binds where ||x||^2 ~ eps^2: the same exponent test as an added eps (both are constants)
         if not op.attrs.get("default_eps") and op.attrs.get("eps", 1e-12) == 0:
             return None
         moment = ins[0] * 2                 # the second moment; an L2 norm sums it over its dims
@@ -242,15 +249,19 @@ class Norm(Primitive):
         dims divides by a sum over them: true sum = r^power x coef x the particles' sum."""
         axes = model.act_axes(op.output.dims)
 
-        _reject_clamp(op, "the TP limit")
         if op.attrs.get("stats", "features") == "features":
             _feature_statistics(op)
         elif op.attrs.get("norm_kind") == "l2":
             raise NotImplementedError(f"{name}: the TP limit of a batch-position l2 norm")
+        grows = [d for d in op.attrs["over"] if model.layout.grows(d)]
+        clamp = op.attrs["reduction"].clamp
+        if clamp:       # the norm grows like r^(lead + power/2) past the fixed eps: the clamp never binds (eps = 0)
+            lead = xs[0].value.lead
+            if lead is None or lead + Fraction(model.layout.sum_factor(grows)[1], 2) <= 0:
+                _reject_clamp(op, "the TP limit")
 
         def normalise(a):
-            return _normalise(op, a, None, model.ctx)
-        grows = [d for d in op.attrs["over"] if model.layout.grows(d)]
+            return _normalise(op, a, None, model.ctx, eps=0.0 if clamp else None)
         if op.attrs.get("norm_kind", "rms") == "l2" and grows:     # eps against the particles' sum, not the true one
             coef, power = model.layout.sum_factor(grows)
             out = model.smooth(lambda a: normalise(a) / math.sqrt(coef), op, xs[0], axes, name,
@@ -289,22 +300,24 @@ def _feature_statistics(op) -> None:
 
 
 def _reject_l2_channel_axis(op) -> None:
-    """An l2 norm's batch-position extents come from the leading layout entries, not around a channel axis."""
+    """An l2 norm's batch-position extents are the leading layout entries, which a channel axis breaks."""
     if op.attrs.get("norm_kind") == "l2" and op.attrs.get("channel_axis") is not None:
         raise NotImplementedError(f"norm {op.output.name}: an l2 norm over batch positions around a channel axis")
 
 
 def _reject_clamp(op, what: str) -> None:
     if op.attrs["reduction"].clamp:
-        raise NotImplementedError(f"{op.output.name}: {what} of a clamped l2 norm (not smooth at its threshold)")
+        raise NotImplementedError(f"{op.output.name}: {what} of a clamped l2 norm whose clamp may bind "
+                                  "(the norm is Theta(1) or smaller: not smooth at its threshold)")
 
 
-def _normalise(op, x, w, ctx):
-    """The executor's normalisation of ``x`` (without its gain unless ``w``)."""
+def _normalise(op, x, w, ctx, eps=None):
+    """The executor's normalisation of ``x`` (without its gain unless ``w``); ``eps``: instead of the op's."""
     from .. import torch_ops
     _reject_l2_channel_axis(op)
     reduction = op.attrs["reduction"]
-    return torch_ops.norm(x, len(op.attrs["over"]), w, eps=_eps(op, ctx), kind=op.attrs.get("norm_kind", "rms"),
+    return torch_ops.norm(x, len(op.attrs["over"]), w, eps=_eps(op, ctx) if eps is None else eps,
+                          kind=op.attrs.get("norm_kind", "rms"),
                           batch_positions=op.attrs.get("stats") == "batch_positions",
                           feature_axis=op.attrs.get("channel_axis"), reduce_axes=reduction.execute_axes,
                           clamp_eps=reduction.clamp) * op.attrs.get("constant_gain", 1.0)
@@ -319,6 +332,7 @@ def l2_shift(op) -> Mono:
 
 
 def reduction_count(op, ctx) -> int:
+    """The number of entries the op's statistic sums over at ``ctx``'s shape (exact position counts)."""
     return math.prod(ctx.extent(extent) for extent in op.attrs["reduction"].extents)
 
 

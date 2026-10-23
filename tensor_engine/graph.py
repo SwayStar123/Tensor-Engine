@@ -86,6 +86,7 @@ class Reduction:
 
     @property
     def size(self) -> Mono:
+        """The count's scaling (fixed counts are O(1)); the extents were checked by `of`."""
         result = ONE
         for extent in self.extents:
             if extent == "batch":
@@ -94,8 +95,6 @@ class Reduction:
                 result = result + extent.size
             elif isinstance(extent, Positions):
                 result = result + extent.scale
-            elif not isinstance(extent, int):
-                raise ValueError(f"reduction extent {extent!r} has no size")
         return result
 
     def mapped(self, scale) -> "Reduction":
