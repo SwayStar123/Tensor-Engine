@@ -113,6 +113,30 @@ nonzero and falling by more than 10× per iteration at uniform logits (×ε) and
 scale: ≈ 0.06 at scale 0.1 (the replicas' init), ≈ 0.3 at scale 1, → 1 as the range grows. At the executed K = 20 the
 replica's defect is below fp64 resolution (the gradient floors at round-off, ~1e-22, from K ≈ 5).
 
+
+
+*Proof outline* (finite differences, |Z′ − Z| ≤ v; no step found false, but steps 5 and 7 are not written out, so this
+stays conjectured). Notation: X_t post-column states, Y_t = rows(X_t), m = 1/(4e^{8H}), ω_s = 1/(8e^{16H}n); the proved
+floors give r_t, s_t ≥ m ≥ ε and X_ij/r_i ≥ ω_s; θ(u) = log(max u/min u) over all comps.
+1. *Exact pair recursion.* With X_t = x_t A y_t, N_t = (x_t/x′_t ; y′_t/y_t) obeys N_{t+1} = F_t(N_t), each new comp a
+   mediant of the old comp (weight at most w̄ = e^Θ/(e^{−2v} + e^Θ) < 1, the ε leak) and a kernel average; F_t is monotone, 1-homogeneous. The
+   increments are φ_i = log((r′_i+ε)/(r_i+ε)), ψ_j = log((s′_j+ε)/(s_j+ε)), and c′ − c = (ε/σ)(1 − e^{−ψ}), σ ≥ m.
+2. *Lemma J.* If θ(N_b) ≤ Θ: θ(F N_a/F N_b) ≤ θ₀ − log(1 + γ(1 − e^{−θ₀})), θ₀ = θ(N_a/N_b), γ = (1−w̄)(1−w̄′)ω₀ with
+   w̄ = e^Θ/(e^{−2v}+e^Θ), w̄′ = 1/(e^{−Θ−4v}+1), ω₀ = e^{−4v−Θ}ω_s (top/bottom shrink of the ratio hull; Doeblin in step 1).
+3. *Single trajectory.* The pair (X_t, X_{t+1}) has α = 1 and fixed point 1 of every F_t, so its defects decay
+   geometrically; the total-mass identity plus a sign argument gives |log(r_t+ε)|, |log(s_t+ε)| ≤ θ.
+4. *A priori:* θ(N_t, 1) ≤ 9v/g₁ for v ≤ v₀ (J with reference 1).  5. *Increments:* ϑ_t = θ(N_{t+1}/N_t) obeys
+   ϑ_{t+1} ≤ ϑ_t − g(ϑ_t) + ζ_t, ζ_t ≲ (e^{2θ^s_t} − 1)(e^{4v+Θ_v} − 1): the ε leak cancels exactly in the kernel change,
+   leaving the factor v. Written out for the P block only; the R block and the constant 8 are not derived.
+6. *Level lemma.* Σ_j σ_j(e^{ψ_j} − 1) = ε Σ_i ς_i^{−1}(1 − e^{−φ_i}) (total mass of Y) forces |ψ_j| ≤ ϑ_t by signs.
+7. *Rate.* ϑ_t ≤ C₁ v (t+1) max(1−g₁, μ)^t, so any ρ > max(1−g₁, μ); larger v by subdividing the segment. The explicit v₀
+   and "all ϑ_t ≤ 1" are not derived.
+The proved ρ ≈ 1 − g₁ (g₁ ≈ 1e-5 at n = 2, H = 0.2) is uninformative at K = 20; the measured ρ is 0.03–0.1.
+`experiments/spectral_view.py::column_sum_checks` (pinned in `tests/test_spectral_view.py`): the unrolled iteration equals
+`torch_ops.sinkhorn`, the recursion of step 1 and the level lemma hold to 1e-14, and |Δc|/(ε v), computed from the
+defects, is the same at ε = m/2, 1e-3, 1e-6 and falls by more than 5× per iteration. Lemma J and the constant 8 of
+step 5 were probed on random states only (not pinned).
+
 **Permutation symmetry does not give exact zero for ε > 0.** The loss is symmetric under row permutations only (identical
 sources; the h_k differ per output), so at symmetric Z the gradient is only constrained to be column-constant, which the
 row softmax does not annihilate and ε > 0 has no column gauge for (S1). Zero comes from c ≡ 1 (S5a). The replicas'
@@ -120,6 +144,9 @@ first-block logits (α_res · random per-copy linear `fn` + base_res) are not sy
 (`tests/test_frontier_replicas.py`).
 
 **Engine.** ε = 0: exactly zero, structural. ε > 0: the copy rule states the formula ε C ρ^(K−1) (C, ρ unproved) and keeps
+
+**Engine.** ε = 0: exactly zero, structural. ε > 0: the copy rule states the formula ε C ρ^(K−1)
+(C, ρ unproved; S5b is an outline, not a bound on the engine formula) and keeps
 the gradient scale as the upper bound for a fixed K; under the declared iteration growth
 `Assumptions.sinkhorn_defect_decay` it takes the ε scale minus γ (γ only matters as a boolean on the reachable fixed-size
 path, where the centered part dominates).
@@ -132,6 +159,16 @@ theorem sinkhorn_column_sum_sensitivity {n : ℕ} (hn : 1 ≤ n) (H ε : ℝ) (h
           ≤ ε * C * ρ ^ K * ⨆ i, ⨆ j, |Z' i j - Z i j|
 ```
 (ρ, C independent of K, Z, Z'; n may enter C.)
+
+**Lean target** (statement only; open, finite-difference form like `sinkhorn_column_defect_sensitivity`; C, ρ before ε):
+```
+theorem sinkhorn_column_sum_sensitivity {n : ℕ} (hn : 1 ≤ n) (H : ℝ) :
+  ∃ C ρ : ℝ, 0 ≤ C ∧ 0 ≤ ρ ∧ ρ < 1 ∧ ∀ ε : ℝ, 0 < ε → 4 * Real.exp (8 * H) * ε ≤ 1 → ∀ (K : ℕ) (Z Z' : Fin n → Fin n → ℝ),
+    (∀ i j, |Z i j| ≤ H) → (∀ i j, |Z' i j| ≤ H) → ∀ v, 0 ≤ v → (∀ i j, |Z' i j - Z i j| ≤ v) → ∀ k,
+      |∑ i, Ops.sinkhorn (K + 1) ε Z' i k - ∑ i, Ops.sinkhorn (K + 1) ε Z i k| ≤ ε * C * ρ ^ K * v
+```
+(`v` replaces the supremum of the sup-norm distance, equivalent for n ≥ 1. Reductions that would feed it: the ε/m²
+Lipschitz bound of s ↦ s/(s + ε), K = 0 from `ratio_softmax`, subdivision of the segment.)
 
 ## 2. Normalised stream: a pathwise operator-norm reduction of the transport hypothesis
 
