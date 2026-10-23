@@ -38,9 +38,9 @@ from .claims import CLAIMS
 from .claims import core as claims_core
 from .claims import solver_certificates as sc
 from .claims import attainment
-from .claims.attainment import ClaimRef, MATCHES, attains_table, role_matches
+from .claims.attainment import ClaimRef, MATCHES, attains_table
 from .exponents import ONE, Affine, Var
-from .graph import Graph, Op
+from .graph import Op
 from .lp import Polyhedron
 from .onset import DegenerateInit, Onset, onset  # noqa: F401  (re-exported)
 
