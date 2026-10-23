@@ -39,7 +39,20 @@ The first four merge master 52f59706 and pass the execution golden locally; revi
 
 
 ## Lint: task 2
-`w-lintlive` may exist from a local lead (liveness work, unreviewed). Build on it if it's sound.
+`w-lintlive` @ af9525f5: WIP, unreviewed; `tests/test_liveness.py` gives 82 passed. Contents:
+- `tensor_engine/liveness.py`: a backward demand pass over batch / position / key axes. It treats each parameter as
+  a whole; there are no feature, head or expert axes yet.
+- `Primitive.demand` / `Primitive.support` rules for most primitives. Still missing (they raise): depth_*, dropout,
+  feature_reduce, grouped, hyper_residual, lerp, mix, offset, route, sinkhorn, zero.
+- An autograd check on 27 graphs × 3 seeds.
+
+Not done: the random-graph test, the coverage test, `lint()`, the held-out cases, the review.
+
+Points the review must judge:
+- `positive_demand` derives demand by running a primitive on all-ones probes and taking a VJP. That is a runtime
+  autograd call rather than a declared structural rule.
+- A 1e-9 relative zero-gradient tolerance in the harness.
+- Distinct tokens per sequence in the harness.
 
 ## Pending user decisions (don't act on them)
 - **"Beat Modula" release-protocol additions, not approved:** a Modula arm, a one-tune every-axis grid, AdamW at zero
