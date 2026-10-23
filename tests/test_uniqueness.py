@@ -17,6 +17,7 @@ import pytest
 
 from tensor_engine import ADAM, SGD, Assumptions, Graph, Mono, derive_for, solve
 from tensor_engine import primitives
+from tensor_engine.primitives.base import RegimeRead
 from tensor_engine import uniqueness as uq
 from tensor_engine.claims import solver_certificates as sc
 from tensor_engine.exponents import Affine, Var
@@ -250,6 +251,21 @@ def test_certified_forward_rule_mutation_fails_effect_check(monkeypatch):
             match="^stream out: forward rule accesses context, inconsistent with forwardPrim_stream_homogeneous$"):
         uq.rules.forward(output.producer, [Mono.of(width=2)], None, ctx)
     assert ctx.effects == []
+
+
+@pytest.mark.parametrize("kind,theorem", primitives.FORWARD_HOMOGENEITY_CERTIFICATES)
+def test_certified_forward_rule_declaring_a_regime_read_is_rejected(monkeypatch, kind, theorem):
+    graph = Graph()
+    d = graph.dim("d", width=1)
+    x = graph.input("x", d)
+    output = (graph.stream(x, "out", depth=Mono()) if kind == "stream" else
+              graph.depth_stack(x, "out", depth=Mono()) if kind == "depth_stack" else
+              graph.stop_gradient(x, "out"))
+    monkeypatch.setattr(primitives.PRIMITIVES[kind], "regime_reads",
+                        lambda op: (RegimeRead(0, "probe", False, Mono()),))
+    with pytest.raises(RuntimeError, match=rf"^{kind} out: certified forward rule declares regime reads, "
+                                           rf"inconsistent with {theorem}$"):
+        uq.rules.forward(output.producer, [Mono.of(width=1)], None, None)
 
 
 @pytest.mark.parametrize("kind,theorem", primitives.FORWARD_HOMOGENEITY_CERTIFICATES)

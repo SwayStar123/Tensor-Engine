@@ -81,7 +81,7 @@ def forward_homogeneity_certificates() -> tuple[tuple[str, str], ...]:
 
 
 def forward_homogeneity_theorem(op) -> str | None:
-    """Return and validate the Lean theorem attached to a shipped forward rule."""
+    """Return and validate the Lean theorem attached to a shipped forward rule (linked, and reading no regime)."""
     certificates = dict(forward_homogeneity_certificates())
     if op.kind not in certificates:
         return None
@@ -90,6 +90,9 @@ def forward_homogeneity_theorem(op) -> str | None:
         raise RuntimeError(
             f"{op.kind} {op.output.name}: forward homogeneity linkage is stale; "
             f"expected {certificates[op.kind]}, found {declared}")
+    if PRIMITIVES[op.kind].regime_reads(op):
+        raise RuntimeError(f"{op.kind} {op.output.name}: certified forward rule declares regime reads, "
+                           f"inconsistent with {declared}")
     return declared
 
 

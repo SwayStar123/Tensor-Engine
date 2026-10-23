@@ -354,13 +354,13 @@ def forward(op: Op, xs: list, p: ParamScales | None, ctx: Context) -> list:
         _regime(ctx, op, operand, read.input_index, read.what, read.saturates, read.gain)
     forward_ctx = _PureForwardContext(op, theorem) if theorem is not None else ctx
     terms = primitive.forward(op, xs, p, forward_ctx)
-    primitives.check_forward_homogeneity(op, xs, terms)
     if p is not None and p.sigma is not None and p.mu is None and p.grown is not None:
         channel, ctx.channel = ctx.channel, Channel.SHARED
         try:
             terms = terms + primitive.delta(op, xs, [None] * len(xs), ParamScales(p.sigma, p.grown, None), ctx)
         finally:
             ctx.channel = channel
+    primitives.check_forward_homogeneity(op, xs, terms)
     return terms
 
 
