@@ -9,6 +9,47 @@ Moment averaging uses each parameter's effective batch and duration $B+e$, $D+e$
 $e$, so only the moments and hence lr, eps and weight decay move. The exact constant enters only the numeric
 fixed-offset certificate.
 
+## 2026-10-22 — Post-filter transfer residuals remain descriptive
+
+Width-16 pure-noise fixture. The exact filter and coupled-decay recursion with Muon's sampled Newton-Schulz map
+predicts tail-energy ratios (three 12-pair blocks measured):
+
+- batch 4 to 16: 0.686 (0.680-0.683), within 1%, log residual -0.004 to -0.008;
+- 4x tokens: 1.091 (1.054-1.086);
+- 16x tokens: 1.113 (1.033-1.080).
+
+Duration falls 0.4-7.2% short (log residual -0.004 to -0.075). The prediction's own error band, every step correlation
+shifted coherently by the map's standard error plus interpolation estimate, is a first-order worst case, too wide at
+16x (+-30%) to separate map error from a real shortfall: the duration shortfall is neither explained nor excluded.
+In one 12-pair block the earlier scaling of 1 - beta1 with SDE time measured 0.193 (batch) and 5.02 (4x tokens), over
+10x further from the prediction in log than the fixed rule. A 299-block base/base log-effect maximum (0.093) was not
+used: those independent pairs are not an exchangeable null for the paired, prefix-sharing cross-condition residuals, so
+no acceptance verdict is drawn.
+
+## 2026-10-22 — Power-law decay asymptotics remain unverified
+
+Exploratory exact-recursion numerics (`tools/verify_power_lines_decay.py`, bounded multi-start, two mode truncations)
+measured exposure slopes over D = 256..2048 of +0.103 (alpha<beta), -0.009 (alpha=beta) and -0.062 (alpha>beta), and a
+fixed-eta horizon slope of -0.527 (D = 2048..16384; -0.5274 vs the quoted -0.527). Each is one interval slope over four
+durations: no conclusion about the asymptotics. The external power-law quadratic claims and the exclusion of a
+joint-optimal Power Lines exponent remain unverified. The engine reports its trajectory-matching decay rule without a
+final-loss-optimality qualification. GPU arms D and N require a JUPITER Slurm bundle.
+
+## 2026-10-23 — Sinkhorn's copied-stream cotangent is a contracting defect, exact zero only at epsilon zero
+
+Refines 2026-10-15 "Width-constant positive epsilon retains Sinkhorn's source-constant cotangent": that term was an
+upper bound. For identical stream copies the loss sees the mixing through its column sums only (cotangent
+column-constant); executed, the response contracts per iteration (checked at K = 1..5 in `tests/test_streammix.py`: by
+eps at uniform logits, by rho ~ 0.06 at logits of scale 0.1 (the replicas' init), ~0.3 at scale 1, rho -> 1 as the logit
+range grows). At the executed K = 20 the defect is below fp64 resolution on the replica, so it is not measurable there;
+the engine's mixing gates are in practice untrained. It is exactly zero only at eps = 0 (column sums identically one), not
+by permutation symmetry: symmetric logits with eps > 0 keep a nonzero defect, and the replicas' first-block logits (a
+random per-copy linear) are not symmetric anyway. Without a declared iteration growth
+(`Assumptions.sinkhorn_defect_decay`) the engine states the formula eps C rho^(K-1) (C, rho unproved; open Lean target,
+spectral_view.md 1.5) and keeps the gradient scale as the upper bound; the declaration contracts it by the stated
+exponents. The reads stay `unknown`; a conditional nondegenerate reading (cross-ratio premise) was considered and never shipped.
+
+
 ## 2026-10-23 — mHC first-step copy deviations and residual-gate transient orders
 
 In the zero-epsilon two-step hyper-residual TP fixture the reported copy deviations agree with the engine at the steady

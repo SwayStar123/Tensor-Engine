@@ -1,0 +1,24 @@
+"""Hashes of the rulecheck attribute corpus and witnesses as the suite consumes them, to compare checkouts.
+
+Run with PYTHONHASHSEED=0 from the repo root on each checkout: ``python -m tools.rulecheck_payload_hash``.
+"""
+import hashlib
+import pickle
+
+from tests import rulecheck_differential_shared as shared
+
+
+def digest(payload) -> str:
+    """Hash of the pickle round trip: equal hashes mean the same value and sharing, not equal raw bytes of a fresh build."""
+    return hashlib.sha256(pickle.dumps(pickle.loads(pickle.dumps(payload)))).hexdigest()[:24]
+
+
+def main() -> None:
+    corpus = shared._attribute_corpus()
+    for name, part in zip(("queries", "failed", "arms", "calls"), corpus):
+        print(name, digest(part))
+    print("witnesses", digest(shared._attribute_encoding_witnesses()))
+
+
+if __name__ == "__main__":
+    main()
