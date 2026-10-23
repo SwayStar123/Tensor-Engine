@@ -25,6 +25,9 @@
   (weights over stream tensors) gates nothing.
   Stream axes are `s` (decided by the base-size scalings the user declares), other axes `o`.
 
+- **P0.9 GPU experiment preparation (2026-10-22).** Added shipped-path, three-seed GPU harnesses with CPU smoke modes
+  for LoRA and pretrained-base coordinates, dropout and frontier transfer; runs remain open.
+
 - **P0.11 post-filter transfer validation (partial, 2026-10-22).** Filter/map/decay tail-energy prediction with its
   map-error band and three-block batch / duration (to 16x) measurements; a valid cross-condition null and verdict remain open.
 
