@@ -465,6 +465,11 @@ class Primitive:
         """The norm, in which `lipschitz` bounds the op, of its parameter ``w`` as used (torch, float64)."""
         raise NotImplementedError(f"{self.kind} has no parameter")
 
+    def spectral_factor(self, op: Op, ctx) -> float | None:
+        """c with `weight_norm` <= c times the largest spectral norm of the parameter's (out, in) member matrices, as
+        stored (`lipschitz.projected_norms`); None: not a matrix norm."""
+        return None
+
     # ----- the torch frontend (`frontend.trace`) -----------------------------------------------------------------
     def traced(self) -> tuple:
         """The torch-level functions that trace to this primitive: plain functions a model calls (defined with the

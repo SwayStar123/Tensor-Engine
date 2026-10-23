@@ -334,3 +334,35 @@ def test_certify_module_bounds_the_torch_module():
         assert L.measure(module(x), "rms", 1) <= out.size.evaluate(norms | radius) * TOL
         change = (module(x) - module(x2)).pow(2).mean(-1).sqrt() / (x - x2).pow(2).mean(-1).sqrt()
         assert change.max().item() <= lip.evaluate(norms | radius) * TOL
+
+
+@pytest.mark.parametrize("constraint", ["stiefel", "spectral_ball", "sphere"])
+def test_projected_norms_hold_through_training(constraint):
+    """Constrained matrices' norms read from their radius bound the measured ones at every step (equal for Stiefel), so
+    the certificate evaluated at them holds throughout training."""
+    from tensor_engine import Assignment, EngineOptimizer, Manifold, SpectralBall, Stiefel
+    from tensor_engine.param_geometry import is_matrix, is_vector
+    from tensor_engine.torch_model import param_groups
+
+    manifold = {"stiefel": Stiefel(step="raw"), "spectral_ball": SpectralBall(), "sphere": Manifold(step="raw")}
+    optimizer = Assignment([(is_vector, ADAM, None), (is_matrix, ADAM, manifold[constraint])], constraint)
+    graph = models.mlp(depth=3, act="tanh")
+    d = derive(graph)
+    model = GraphModel(graph, d, parameterize(d, optimizer), Shape({n: 6 for n in graph.dims}, {"width": 1.0}, {}))
+    model = model.double()
+    opt = EngineOptimizer(param_groups(model, 0.05, 1e-8, optimizer=optimizer))
+    certificate = L.certify(model, SEQ)
+    inputs = _draw_inputs(graph, model.shape, 4, SEQ)
+    projected_any = False
+    for _ in range(5):
+        opt.zero_grad()
+        (y,), _ = model(None, inputs=inputs)
+        y.pow(2).mean().backward()
+        opt.step()
+        measured, projected = L.weight_norms(certificate, model), L.projected_norms(certificate, model, opt)
+        for name, value in measured.items():
+            assert value <= projected[name] * TOL
+            if constraint == "stiefel" and projected[name] != value:
+                assert value == pytest.approx(projected[name], rel=1e-9)
+        projected_any |= measured != projected
+    assert projected_any

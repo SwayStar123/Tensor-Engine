@@ -371,3 +371,38 @@ def weight_norms(certificate: Certificate, model) -> dict[str, float]:
             w = op.attrs["parameter_map"].apply(w)
         out[name] = of(op).weight_norm(op, w, ctx)
     return out
+
+
+def projected_norms(certificate: Certificate, model, optimizer) -> dict[str, float]:
+    """`weight_norms` with every matrix an `torch_optim.EngineOptimizer` keeps on a sphere, Stiefel manifold or spectral
+    ball bounded from its constraint's radius (`Primitive.spectral_factor`) instead of measured: a bound that holds at
+    every step of training (exact for a Stiefel matrix measured in RMS -> RMS). Parameters it has not stepped yet, and
+    mapped parameters, stay measured."""
+    from .primitives import of
+    ctx = model.ctx
+    groups = {id(p): g for g in optimizer.param_groups for p in g["params"]}
+    norms = weight_norms(certificate, model)
+    for name in norms:
+        key, op = certificate.weights[name]
+        p = model.params[key]
+        group, state = groups.get(id(p)), optimizer.state.get(p)
+        factor = of(op).spectral_factor(op, ctx)
+        if (group is None or not state or factor is None or "parameter_map" in op.attrs
+                or not (group["sphere"] or group.get("constraint"))):
+            continue
+        members, rows = optimizer._members(group, p)
+        side = min(rows, p.numel() // (members * rows))
+        spectral = max(_spectral_radius(group, member, side) for member in state.get("members", [state]))
+        norms[name] = factor * abs(model.use_multiplier(op)) * spectral
+    return norms
+
+
+def _spectral_radius(group, state, side: int) -> float:
+    """An upper bound on the spectral norm a group's constraint keeps one member matrix (its smaller side ``side``)
+    within."""
+    radius = state["radius"]
+    if group.get("constraint") == "spectral_ball":
+        return float(radius)
+    if group.get("constraint") == "stiefel":
+        return float(radius) / math.sqrt(side)
+    return float(radius.pow(2).sum().sqrt())      # the Frobenius norm (a row sphere: of its row radii)

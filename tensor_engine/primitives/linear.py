@@ -253,6 +253,13 @@ class Linear(Primitive):
         rows, cols = matrices.shape[1:]
         return math.sqrt(cols / rows) * torch.linalg.matrix_norm(matrices, ord=2).max().item()
 
+    def spectral_factor(self, op, ctx):
+        rows, cols = ctx.numel(op.param.out_dims), ctx.numel(op.param.in_dims)
+        if op.attrs.get("transpose"):
+            rows, cols = cols, rows
+        # a column's l2 norm is at most the spectral norm
+        return 1 / math.sqrt(rows) if _selects(op) else math.sqrt(cols / rows)
+
     # ----- execution -----------------------------------------------------------------------------------------------
     def run(self, op, xs, w, ctx):
         from .. import torch_ops
