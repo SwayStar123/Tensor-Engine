@@ -47,9 +47,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
    - rule model (T14 E): lower bounds for pretrained weights; a witness with a trained, non-aligned grown part;
    - the trained-stack leftovers (HDEPTH for gradient-based histories, attention with growing heads or at α = ½,
      mixed optimizers, a nonzero Muon-history witness; the finite-horizon Adam restriction is done): P0.7.4;
-   - pinned multipliers and per-parameter structures of a pretrained derivation (`derive`'s overrides) are
-     solver-level, Python only: certify the pinned LP sequences (`claims/solver_certificates.py`) for the adapter stack
-     with the residual multiplier frozen.
+   - extend pinned-override certificates beyond the adapter residual/init: certify the per-parameter structures of a
+     pretrained derivation on the adapter stack and a case where an override changes a rule;
    Coverage of new primitives: P0.8.
 3. **Nondegeneracy through primitives** (workstream F):
    - remaining positivity lemmas that compose at init (survey: `python tools/positivity_init_survey.py --no-frontier
@@ -114,22 +113,30 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
    3. NETSOR⊤;
    4. training (TP4).
    Plus the remaining L2/L3 items in `docs/formalization.md`. Rounds 4-6 done (`docs/done.md`). Open:
-   - Adam in the attention program (the update calculus and the first step are done, `attention_adam_first_step`; the
-     program needs Tensor Programs IVb outer nonlinearities for a rank-S gradient, with `adam_limit` as the template,
-     ~3k lines) and in the norm programs;
-   - attention step 2 beyond the proved frozen, single-head S = 2 case: general S, multiple heads and a trained
-     embedding;
-   - singular-Gram batches: repeated-input outputs are done for Adam and Muon (T3); Adam has only a conditional transfer
-     for arbitrary trained-network observables, so its concrete repeated-tanh empirical-average corollary remains open.
-     Weighted SGD has an unequal-weight execution test. Also open: dependent distinct inputs, B > d with distinct inputs
-     (the forward pivots at later steps), and Muon with unequal multiplicities (needs sample-indexed losses throughout
-     MuonBatch). ReLU remains excluded: `KinksOK` fails for repeated inputs;
-   - a Lean statement of the rank-r onset (zero-init B behind A x, r fixed; NETSOR⊤ assumes growing dims). The exact
-     structural analysis and stated-approximation predictions are implemented (`onset.orders`, findings 2026-10-12,
-     checked against every parameter and non-stream tensor row);
-     the representative-stream mismatch remains under P0.5.24. A Lean claim would
-     need the step dataflow over the engine's rules, or the two-step LoRA limit tied to it;
-   - TailUI for non-rank-stable programs; the initial-weight law in network form.
+   - Adam in the attention program: the finite-width rank-S gradient and weight-history identities and positive-epsilon
+     regularity are done under valid optimizer hypotheses. Still open: `attention_adam_t_steps_executed`, with a concrete
+     `GenX.Program` / `InMap` and action/event execution induction, then outer consistency, convergence and a nonzero-pivot
+     witness;
+   - Adam in the norm programs: Norm-Adam finite-state and conditional row groundwork is done; the `NormAdam.Inv` step
+     induction, run identity, outer consistency, limit, and pivot discharge remain (`norm_mlp_adam_*`);
+   - attention step 2 beyond the proved frozen, single-head S = 2 case: derive the general-S Gram table from the now
+     proved symbolic `fo`/`bo` same/opposite-before families, identify the closed form with `attnMomStar`, then prove
+     the executed limit, multiple heads and a trained embedding;
+   - singular-Gram batches: repeated-input outputs are done for Adam and Muon (T3), and Adam's five selectable trained
+     quantities and mixed-time degree-one empirical averages now transfer (`adam_batch_dedup_quantities`,
+     `adam_batch_tanh_repeated_avg`). Still open: unequal-multiplicity weighted Adam/Muon and weighted SGD;
+     dependent distinct inputs and B > d (later forward pivots). ReLU remains excluded (`KinksOK` fails);
+   - fixed-rank LoRA onset: derive the displayed fixed-gradient recurrence from a scalar loss; identify the squared-norm pushforward with a named scaled chi-square law; connect its moments and a nondegenerate Gaussian witness to the recurrence; prove executed two-step Adam adapter updates and noncancellation; expose the engine's generic output-change decomposition and check its cross-term for nonzero update exponents; extend fixed upstream gradients to changing-loss histories and the adapter stack; formalize engine step-dataflow and transient propagation; the representative-stream mismatch remains under P0.5.24;
+   - **Parked 2026-10-22:** TailUI for non-rank-stable Adam. Partial results: fixed-threshold scalar products and
+     finite sums are done, and the loss coefficient's fixed-threshold premise is proved (`adam_loss_scalar_bound`).
+     h2_t and δh2_t still
+     need a structure-sensitive moment bound for their dependent executed actions `W x/√n`; bounded coordinates of an
+     arbitrary matrix-dependent `x` do not suffice (aligning `x` with `m=o(n)` row sums makes the empirical q-th moment
+     grow as `(n/m)^(q-1)`). Mean-square closeness likewise does not transfer higher-order TailUI. Blocking lemma:
+     `tailUI_adam_executed_gvars` needs the finite-width conditional-Gaussian/correction-direction moment bound for
+     `gvarsT ... (AdamMlp.Xexec c)`.
+   - iid-network-law corollaries for Adam, Muon, ReLU SGD, and Adam+ReLU momentum
+     still need their optimizer-specific run-state identities (the finite-step SGD corollary is proved).
    (ε = 0 and α ∈ [½, 1) depth-uniformity for pre-norm: done under stated conditions, remainders under P0.7.4.
    Dimension classes and per-head blocks: done by cloud wave 2 (T10), remainders under P0.7.2.)
 5. **TP limit calculator follow-ups** (the calculator is done: `tensor_engine/tp/`, `provenance.py`). Open:
@@ -179,11 +186,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        deviation and broadcast moments need copy covariance; Sinkhorn projection cancellation needs symbolic projected
        cotangents; scalable exact multi-input smooth-map VJPs beyond degree 12 remain open (the exact path costs
        exponentially many evaluations in the degree);
-     - value symmetry of copies, the rest of class A: the exact first-block zeros are derived (`onset.first_block_null`);
-       derive the streams' deviation from copies (init: the per-stream gates' fluctuation, r^-1/2; after an update O(1)) by
-       propagating it through the delta rules from the stream-indexed parameters, and that a coefficient gradient is first
-       order in it (read gates, collapse) or second order (Sinkhorn gate): that gives the later blocks' r^-1 and the mixing
-       gates' onset from update 2, and retires `DISTINCT_STREAMS`;
+     - value symmetry of copies, remaining class A: optimizer state beyond the first sign / Adam step is undetermined,
+       and the executed positive-epsilon row residual still needs a growing-axis scale;
      - certified null test remains open: tape conditioning can couple particle rows and the carried global parity proves
        neither row independence nor conditional sign symmetry, while a first-order Edgeworth bound is invalid at V = 8;
      - the robust rerun's "noise (shrinks like N^-1/2)" verdict in `tp/compare.py` uses an uncalibrated 1.4x
@@ -479,8 +483,6 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     (Bordelon et al. Result 1), a degeneracy no desideratum states; establish or reject the aligned-change regime for
     every optimizer with a calibrated acceptance test of the trained-logit slope (predeclared step, width range, null,
     threshold shown to reject a wrong exponent; Adam's slope is clearly negative at 4-10 steps, the damped regime).
-  - certify a contraction gap for a shipped decay gate in the executed dtype (e.g. a provable range <= 1 - delta);
-    every shipped gate currently leaves growing memory an explicit unresolved assumption under float32;
   - determine whether every finite lexicographic maximum lies in the certified gauge cone for each shipped derivation;
     this needs a certified Pareto frontier (the general implication is false, `docs/done.md`);
   - certify the symmetry of the derivation's tensors in Lean (`uniqueness.symmetry_problems` is Python): a rule-level
@@ -537,6 +539,12 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       - the measured copy-aware gradients (read gates n^-1, Sinkhorn gate n^-3/2, step-1 deficits) rest on near-unit
         row sums and a small eps: execute an iteration schedule growing logarithmically in the axes, state or derive its
         `C rho^K` contraction law, and retain both constants before using the residual scale in copy backpropagation;
+      - the eps=0 two-step TP fixture checks every reported copy deviation (only `xh` is n^-1/2 at step 1), but the
+        residual gate's transient gradient is smaller than `onset.orders`: TP n^-3/2 at gradient step 0 against n^-1/2
+        at onset step 1 (finite width follows TP), TP n^-1 at step 1 against n^0 (findings 2026-10-23 "mHC first-step
+        copy deviations and residual-gate transient orders"). Resolve the transient gate-gradient
+        derivation, and the `xh` deviation (TP n^-1/2 at step 1, engine n^0; finite width
+        n^-1/2 through step 2).
       - `mix`'s fixed-sum change path and the combination logic of `copy_backward` (which overwrites gradients:
         `sinkhorn`'s fixed-size eps-scaled bound, `mix`'s rescaling shortcut, the centered overrides) are not in the Lean
         rule model;
