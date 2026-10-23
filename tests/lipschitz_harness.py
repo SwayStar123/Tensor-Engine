@@ -32,6 +32,10 @@ def difference(a: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
     return torch.where(torch.isneginf(a) & torch.isneginf(b), 0.0, a - b)
 
 
+def _item(x) -> float:
+    return x.detach().item() if isinstance(x, torch.Tensor) else float(x)
+
+
 def _quotient(a: float, b: float) -> float:
     """a / b for a measured quantity a and its bound b: 0 when a is 0, inf when b is 0 or either is NaN (a NaN is never
     a pass)."""
@@ -55,7 +59,7 @@ class OpCheck:
         self.states = [certificate.tensors[t.name] for t in op.inputs]
 
     def run(self, xs, w):
-        torch.manual_seed(0)                    # a random op (dropout) draws the same mask at both points
+        torch.random.default_generator.manual_seed(0)    # a random op (dropout) draws the same mask at both points
         return of(self.op).run(self.op, xs, w, self.ctx)
 
     def bound(self, xs, xs2, w, w2):
@@ -82,9 +86,9 @@ class OpCheck:
             allowed = allowed + b.weight.evaluate(values) * of(self.op).weight_norm(self.op, (w - w2).detach(), self.ctx)
         size = max(norm_of(L.features_last(v.detach(), out), b.norm, len(out.dims)).item() for v in (y, y2))
         magnitude = _quotient(size, b.size.evaluate(values)) if b.size.bounded else 0.0
-        if differentiable and float(change) > 0 and float(allowed) > 0:
+        if differentiable and _item(change) > 0 and _item(allowed) > 0:
             return change / allowed, magnitude
-        return _quotient(float(change), float(allowed)), magnitude
+        return _quotient(_item(change), _item(allowed)), magnitude
 
     def worst(self, trials: int = 20, steps: int = 60, seed: int = 0) -> tuple[float, float]:
         """The largest ratios over random perturbations at several scales and a gradient ascent on the change ratio."""
@@ -109,7 +113,7 @@ class OpCheck:
         for _ in range(steps):
             w, w_2 = (None, None) if not ws else ws
             r, m = self.ratio(free[:n], free[n:], w, w_2, differentiable=True)
-            worst = tuple(map(max, worst, (float(r), m)))
+            worst = tuple(map(max, worst, (_item(r), m)))
             if not isinstance(r, torch.Tensor) or not r.requires_grad:
                 break
             opt.zero_grad()

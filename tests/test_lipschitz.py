@@ -182,6 +182,7 @@ def _broken(model, certificate, values, seq: int) -> list[str]:
     return failures
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("name, graph, base, seq", CORPUS, ids=[c[0] for c in CORPUS])
 def test_primitive_bounds_hold(name, graph, base, seq):
     model = build(graph(), base)
@@ -203,6 +204,7 @@ class SmallCNN(torch.nn.Module):
         return self.fc(self.pool(torch.relu(self.conv2(x))).mean((2, 3)))
 
 
+@pytest.mark.slow
 def test_traced_convolution_bounds_hold():
     """A traced CNN (its input's (batch, channel, height, width) layout recorded; eval-mode batch norm: fixed
     per-channel tables) is certified, every op's bound holds on its executed values, and so does its output's."""
@@ -243,6 +245,7 @@ COMPOSED = [("mlp", lambda: models.mlp(depth=3, act="tanh"), None),
             ("prenorm_stack", models.prenorm_mlp_stack, None), ("gpt", models.gpt, HEADS)]
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("name, graph, base", COMPOSED, ids=[c[0] for c in COMPOSED])
 def test_composed_certificate_holds(name, graph, base):
     """The certified input- and weight-Lipschitz constants and output magnitude of a whole model hold between random
