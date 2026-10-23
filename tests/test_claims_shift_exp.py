@@ -98,8 +98,8 @@ def _certificate_inputs(activation):
     return bound, moment, gaussian_abs, loss_ms, ms_u
 
 
+# SiLU under SGD is certified by its readout bracket claim, so no shipped certificate exercises the SGD bound
 @pytest.mark.parametrize("name,activation,builder", [
-    ("MlpSiluSgd", "silu", shift_exp.sgd_expectation_bound),
     ("MlpGeluAdam", "gelu", shift_exp.adam_expectation_bound),
     ("MlpTanhAdam", "tanh", shift_exp.monotone_expectation_bound),
     ("MlpSigmoidMuon", "sigmoid", shift_exp.monotone_expectation_bound),
@@ -108,9 +108,7 @@ def test_shift_claim_bound_matches_certified_coefficient(name, activation, build
     bound, moment, gaussian_abs, delta_ms, ms_u = _certificate_inputs(activation)
     common = dict(tau=ms_u.sqrt(), moment=cc.Q(moment),
                   derivative_lipschitz=cc.C(bound.derivative_lipschitz), gaussian_abs=gaussian_abs)
-    if builder is shift_exp.sgd_expectation_bound:
-        mean = builder(c=_theta("eta"), **common)
-    elif builder is shift_exp.adam_expectation_bound:
+    if builder is shift_exp.adam_expectation_bound:
         mean = builder(k=cc.C(1), eta=_theta("eta"), eps=_theta("eps"),
                        derivative_sup=cc.C(bound.derivative_sup), **common)
     else:
