@@ -11,7 +11,6 @@ import Mathlib.Probability.Independence.Basic
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.AdamPositions.General
-import TensorEngine.Proofs.AdamPositions.Structure
 
 open MeasureTheory ProbabilityTheory
 

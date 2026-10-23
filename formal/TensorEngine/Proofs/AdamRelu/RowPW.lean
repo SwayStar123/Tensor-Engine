@@ -8,9 +8,8 @@
    pre-activations it takes steps of are null (`NulAt`). Ideal part (stage a, variables v = (moments, row)): the
    row and moments are `rv v`, `mv v`, the ideal events `zv v`; the null condition `NullsAt` asks the
    pre-activations h1_r, h2_r with 3r + 3 ≤ a to have no atom at 0 along the point map. -/
-import TensorEngine.Proofs.AdamRelu.PW
 import TensorEngine.Proofs.AdamRelu.Cfg
-import TensorEngine.Proofs.Programs.Adam.Congr
+import TensorEngine.Proofs.AdamRelu.PW
 
 open MeasureTheory
 

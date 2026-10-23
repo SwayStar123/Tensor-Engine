@@ -2,7 +2,6 @@
    columns of all steps ≤ t, so Muon's direction is A (R_t/n) Bᵀ (`orthogonalise_core`, K = (t + 1) B columns), and
    the invariant `muInv` is preserved; after t ≤ T steps the executed network is the program (`muState_out`). -/
 import Mathlib.Analysis.Real.Sqrt
-import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.MuonBatch.Exec
 
 set_option linter.deprecated false
@@ -13,7 +12,7 @@ noncomputable section
 
 namespace TensorEngine.Programs.GenX.MuonBatch
 
-open TensorEngine.Programs.GenX.Muon (muonStep nzExec orthogonalise_core apply_core apply_coreT gramN)
+open TensorEngine.Programs.GenX.Muon (muonStep nzExec orthogonalise_core gramN)
 
 section Step
 

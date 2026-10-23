@@ -12,7 +12,7 @@
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
-import TensorEngine.Proofs.MuonBatch.Limit
+import TensorEngine.Proofs.Programs.General.X.MPivot
 
 set_option linter.deprecated false
 

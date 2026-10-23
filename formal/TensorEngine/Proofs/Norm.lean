@@ -9,6 +9,7 @@ import Mathlib.Analysis.Calculus.Deriv.Mul
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Generated.Norm
+import TensorEngine.OpsReal.Norm
 import TensorEngine.Proofs.Common
 
 open MeasureTheory ProbabilityTheory

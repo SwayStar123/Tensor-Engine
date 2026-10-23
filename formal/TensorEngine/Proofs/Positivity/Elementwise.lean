@@ -14,7 +14,6 @@ import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.Positivity
 import Mathlib.Tactic.FunProp
 import TensorEngine.Proofs.Elementwise
-import TensorEngine.Proofs.Limits.Gaussian
 import TensorEngine.Proofs.Positivity.NonCancel
 
 open MeasureTheory ProbabilityTheory

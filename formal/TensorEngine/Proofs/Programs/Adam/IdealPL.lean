@@ -6,8 +6,8 @@
    reads are (`plx_h1`, `plx_x1`, `plx_h2`, `plx_vv`, `plx_dd`, ...). Instances: v = (moments, row) for the program
    nonlinearities; v = ξ (the limit Gaussian row) for the limit row maps. -/
 import Mathlib.Algebra.BigOperators.Ring.Finset
-import TensorEngine.Proofs.Programs.Adam.Congr
 import TensorEngine.Proofs.Programs.Adam.AdamMap
+import TensorEngine.Proofs.Programs.Adam.Congr
 import TensorEngine.Proofs.Programs.General.X.MlpStep
 
 open Finset

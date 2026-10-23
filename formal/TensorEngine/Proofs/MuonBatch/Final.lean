@@ -5,7 +5,9 @@
    at the limit moments), it is nondegenerate (`mu_nonDegenerate`), and `muon_exec_limit` transfers its limit to the
    executed program. -/
 import Mathlib.Probability.Moments.Basic
-import TensorEngine.Proofs.MuonBatch.Tau
+import TensorEngine.Proofs.MuonBatch.Limit
+import TensorEngine.Proofs.MuonBatch.Pivots
+import TensorEngine.Proofs.Programs.Muon.LimCongr
 
 set_option linter.deprecated false
 
@@ -16,7 +18,7 @@ noncomputable section
 namespace TensorEngine.Programs.GenX.MuonBatch
 
 open Limits (PseudoLipschitz)
-open TensorEngine.Programs.GenX.Muon (exists_pos_lt nzExec nzClip lip_nzClip thetaStarG_congr)
+open TensorEngine.Programs.GenX.Muon (nzExec nzClip lip_nzClip thetaStarG_congr)
 
 section Nondeg
 

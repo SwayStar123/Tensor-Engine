@@ -1,7 +1,10 @@
 /- Soundness of the model's delta rules, continued: the linear map's shared channel (and the term it emits to the local
    channel), the depth sum (`sum_gains`) and the residual stream. -/
-import TensorEngine.Proofs.RuleCheck.Delta3
-import TensorEngine.Proofs.RuleCheck.Backward
+import TensorEngine.Proofs.RuleCheck.BackwardBasic
+import TensorEngine.Proofs.RuleCheck.Delta4Basic
+import TensorEngine.Proofs.RuleCheck.Forward2Basic
+import TensorEngine.Proofs.RuleCheck.Present
+import TensorEngine.Rules.Delta
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false
@@ -12,35 +15,6 @@ namespace TensorEngine.Rules
 open Exp Claims
 
 variable {A : Finset String} {r : String → ℝ}
-
-theorem upper_mul {q1 q2 : ℝ → ℝ} {e1 e2 : Exp} (h1 : Upper A r q1 e1) (h2 : Upper A r q2 e2) (n1 : Nonneg q1)
-    (n2 : Nonneg q2) : Upper A r (fun N => q1 N * q2 N) (e1.add e2) :=
-  upper_of_le_mul h1 h2 n1 n2 1 (fun N _ => by simp)
-
-theorem upper_const_mul {q : ℝ → ℝ} {e : Exp} (h : Upper A r q e) (c : ℝ) (n : Nonneg q) :
-    Upper A r (fun N => max c 0 * q N) e := by
-  obtain ⟨C, hC0, hC⟩ := upper_nonneg_const h
-  exact ⟨max c 0 * C, fun N hN => by
-    have := mul_le_mul_of_nonneg_left (hC N hN) (le_max_right c 0); simpa [mul_assoc] using this⟩
-
-theorem nonneg_mul {q1 q2 : ℝ → ℝ} (n1 : Nonneg q1) (n2 : Nonneg q2) : Nonneg (fun N => q1 N * q2 N) :=
-  fun N hN => mul_nonneg (n1 N hN) (n2 N hN)
-
-theorem nonneg_const_mul {q : ℝ → ℝ} (c : ℝ) (n : Nonneg q) : Nonneg (fun N => max c 0 * q N) :=
-  fun N hN => mul_nonneg (le_max_right c 0) (n N hN)
-
-/-- Terms with the same real exponents bound alike. -/
-theorem upperSum_congr {q : ℝ → ℝ} {ts ts' : List Exp} (h : UpperSum A r q ts)
-    (hv : ts.map (val A r) = ts'.map (val A r)) : UpperSum A r q ts' := by
-  obtain ⟨C, hC⟩ := h
-  refine ⟨C, fun N hN => ?_⟩
-  have : (ts'.map fun t => N ^ (2 * val A r t)) = (ts.map fun t => N ^ (2 * val A r t)) := by
-    have h1 : (ts.map fun t => N ^ (2 * val A r t)) = (ts.map (val A r)).map (fun v => N ^ (2 * v)) := by
-      simp [List.map_map, Function.comp_def]
-    have h2 : (ts'.map fun t => N ^ (2 * val A r t)) = (ts'.map (val A r)).map (fun v => N ^ (2 * v)) := by
-      simp [List.map_map, Function.comp_def]
-    rw [h1, h2, hv]
-  rw [this]; exact hC N hN
 
 /-- `delta` of a linear op in the shared channel, with aligned updates (claims.ALIGNED_UPDATE_ACTION): the change
     k (dW x + G dx) of y = k W x, W = W0 + G (init part, grown part) and dW the step, has the two terms
@@ -91,41 +65,6 @@ theorem delta_linear_shared_aligned_sound (op : OpInfo) (hk : op.kind = "linear"
     have hv : val A r (((σ.add pg).add d).add k) = val A r (((k.add σ).add pg).add d) := by simp; ring
     rw [hv]
     exact hle.trans (hC N hN)
-
-/-- `sum_gains` (claims.EQUICORRELATED_SUM): K = N^size unit terms with correlation c = 1/K_eff sum to
-    E[(Σ)²] ≤ K' (K²/K_eff + K) (`hid`; K_eff = N^eff the model's effective count, `heff`); the pruned terms bound it. -/
-theorem sumGains_sound (hr : ∀ a, 0 ≤ r a) (size eff dil : Exp) (how : String)
-    (heff : effectiveCount size how dil = pure eff) (s : Effects) (ts : List Exp) (s' : Effects)
-    (h : (sumGains size how dil).run s = .ok (ts, s')) (D L Ke : ℝ → ℝ)
-    (hL : ∀ N : ℝ, 1 ≤ N → L N = N ^ val A r size) (hKe : ∀ N : ℝ, 1 ≤ N → Ke N = N ^ val A r eff) (K : ℝ)
-    (hid : ∀ N : ℝ, 1 ≤ N → D N ≤ K * (L N ^ 2 / Ke N + L N)) : UpperSum A r D ts := by
-  have heq : (sumGains size how dil).run s
-      = (prune <$> EQUICORRELATED_SUM.exponent [("size", size), ("effective", eff)]).run s := by
-    simp [sumGains, heff]
-  rw [heq] at h
-  obtain ⟨ts0, h0', rfl⟩ := run_map_ok _ _ _ _ _ h
-  let Q : String → ℝ → ℝ := fun nm => if nm = "size" then (fun N => L N ^ 2) else (fun N => Ke N ^ 2)
-  refine upperSum_prune hr (exponent_sound _ _ ts0 s s' h0' Q ?_ ?_ D ⟨K, fun N hN => (hid N hN).trans_eq ?_⟩)
-  · intro _ _ p _ N _; simp only [Q]; split_ifs <;> exact sq_nonneg _
-  · simp only [EQUICORRELATED_SUM, List.mem_cons, List.mem_singleton, List.not_mem_nil, or_false, forall_eq_or_imp,
-      forall_eq, Scaled, List.forall_mem_cons, lookupE, Q]
-    simp
-    exact ⟨⟨upper_count hL, fun _ => lower_count hKe⟩, upper_count hL⟩
-  · have hL0 : 0 ≤ L N := by rw [hL N hN]; exact Real.rpow_nonneg (by linarith) _
-    have hK0 : 0 < Ke N := by rw [hKe N hN]; exact Real.rpow_pos_of_pos (by linarith) _
-    have hA : (Ke N ^ 2) ^ (-1 / 2 : ℝ) = (Ke N)⁻¹ := by
-      rw [← Real.rpow_natCast, ← Real.rpow_mul hK0.le]; norm_num; exact Real.rpow_neg_one _
-    have hB : (L N ^ 2) ^ (2⁻¹ : ℝ) = L N := by
-      rw [← Real.rpow_natCast, ← Real.rpow_mul hL0]; norm_num
-    congr 1
-    simp [claimSum, termProd, EQUICORRELATED_SUM, Q]
-    rw [hA, hB]
-    ring
-
-/-- The branch terms of the residual's delta: factor + depth gain + branch change, one per depth-sum term. -/
-def branchTerms (k : Exp) (ods : List Exp) : Option Exp → List Exp
-  | some b => ods.map fun g => (k.add g).add b
-  | none => []
 
 set_option maxHeartbeats 8000000 in
 /-- `delta` of a pre-norm residual (no learned step) in any channel: the stream's change plus the L blocks' branch

@@ -11,9 +11,7 @@
    `train_exec`: for every width m > 0, every weight value and every step t ≤ T + 1, the executed per-head queries,
    keys, values and the readout adjoint W_O,tᵀ r/√n at step t ARE `stateAt` evaluated at the block rows of head j and
    the block program's moments (`momSeq`), and the executed outputs f_t ARE the moments of `momSeq`. -/
-import Mathlib.Analysis.Real.Sqrt
 import Mathlib.Probability.Moments.Basic
-import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Blocks.TrainWit
 
 open MeasureTheory ProbabilityTheory Filter Topology

@@ -8,8 +8,6 @@ import Mathlib.Probability.Independence.Basic
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Generated.Dropout
-import TensorEngine.Proofs.Common
-import TensorEngine.Proofs.Dropout.Basic
 import TensorEngine.Proofs.Dropout.Pair
 
 open MeasureTheory ProbabilityTheory

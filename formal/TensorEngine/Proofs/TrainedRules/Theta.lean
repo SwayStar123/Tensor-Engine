@@ -1,7 +1,6 @@
 /- Sizes as Θ-bounds. A size is an `ℝ → ℕ`, so it cannot equal c N^v on every real N ≥ 1 unless v = 0; the hypotheses
    here read a size n(N) with exponent e as c1 N^(val e) <= n(N) <= c2 N^(val e) for N >= 1 (`ThetaSize`). A witness for
    any v >= 0 is n(N) = ⌈N^v⌉ (`thetaSize_ceil`). -/
-import TensorEngine.Proofs.RuleCheck.LinkMlp2
 import TensorEngine.Proofs.RuleCheck.Sizes
 
 set_option linter.unusedSimpArgs false
@@ -10,7 +9,7 @@ set_option linter.unusedSectionVars false
 
 namespace TensorEngine.Rules.Trained
 
-open Exp Claims TensorEngine.Rules
+open Exp TensorEngine.Rules
 
 variable {A : Finset String} {r : String → ℝ}
 

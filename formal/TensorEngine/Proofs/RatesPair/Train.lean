@@ -5,6 +5,8 @@ import Mathlib.Analysis.Real.Sqrt
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
+import TensorEngine.Proofs.Programs.Training.NTK
+import TensorEngine.Proofs.Rates.L1
 import TensorEngine.Proofs.RatesPair.TrainAux
 
 open MeasureTheory ProbabilityTheory Finset

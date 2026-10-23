@@ -9,7 +9,11 @@
    blocks (Cauchy-Schwarz gives K = 2 for ANY correlation of the branches: (sum_l b_l)^2 <= L sum_l b_l^2), with L =
    N^depth. Under the recorded requirements the stream's scale is the returned one. The near-identical inputs enter only
    as the model's choice of the aligned reading; the bound itself holds for every coherence. -/
-import TensorEngine.Proofs.RuleCheck.Delta4
+import TensorEngine.Proofs.RuleCheck.Delta4Basic
+import TensorEngine.Proofs.RuleCheck.Delta4Rule
+import TensorEngine.Proofs.RuleCheck.Forward2Basic
+import TensorEngine.Proofs.RuleCheck.Present
+import TensorEngine.Rules.Forward
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false

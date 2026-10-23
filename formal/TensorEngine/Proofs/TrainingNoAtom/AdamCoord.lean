@@ -4,15 +4,12 @@
    `rsA`): |a(m, N) − a(m', N')| ≤ (|m − m'| + K |N − N'|) / (c₁ ε). -/
 import Mathlib.Analysis.Real.Sqrt
 import Mathlib.Probability.Moments.Basic
-import TensorEngine.Proofs.Programs.Training.AdamT
 
 open MeasureTheory ProbabilityTheory Finset
 
 noncomputable section
 
 namespace TensorEngine.Programs.TrainNoAtom
-
-open Training
 
 /-- The Adam coordinate update at step count s + 1 from the moments (m, N): (m/(1 − β₁^(s+1)))/(N/√(1 − β₂^(s+1)) + ε). -/
 def adamCoord (β₁ β₂ ε : ℝ) (s : ℕ) (m N : ℝ) : ℝ :=

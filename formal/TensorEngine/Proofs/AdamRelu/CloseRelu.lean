@@ -10,8 +10,6 @@ import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.AdamRelu.ClosePW
-import TensorEngine.Proofs.Programs.Adam.CloseInd
-import TensorEngine.Proofs.Programs.Stability.Program
 
 open MeasureTheory ProbabilityTheory Filter Finset Topology
 

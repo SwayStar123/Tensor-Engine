@@ -16,8 +16,8 @@ from __future__ import annotations
 from .core import Claim, claim_exports
 
 AREA = "AdamBatch"
-LEAN_IMPORTS = ("TensorEngine.Proofs.AdamBatch.DiagThm", "TensorEngine.Proofs.AdamBatch.GramThm",
-                "TensorEngine.Proofs.AdamBatch.Grad", "TensorEngine.Proofs.AdamBatch.DedupThm")
+LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.AdamBatch.Dedup", "TensorEngine.Proofs.AdamBatch.Grad",
+                                 "TensorEngine.Proofs.AdamBatch.GramThm")
 EXTRA_THEOREMS: tuple[str, ...] = ("Programs.AdamBatch.gram_witness_det",)
 
 
@@ -394,6 +394,26 @@ ADAM_BATCH_DEDUP = Claim(
 """),
 )
 
+ADAM_BATCH_DEDUP_QUANTITIES = Claim(
+    name="adam_batch_dedup_quantities",
+    used_by="the repeated-batch empirical-average corollary `adam_batch_tanh_repeated_avg`",
+    statement=("Exact, every width and network state: under `Dedup c c' σ`, if a repeated sample's loss derivative "
+               "equals its distinct class loss derivative, all five quantities selected by `adam_batch_limit` "
+               "(h1, act(h1), h2, v and delta2) agree coordinatewise. This is the finite-width identification "
+               "behind empirical averages of the repeated batch."),
+    terms=(),
+    lean_identity=_l("""
+∀ {d n : ℕ} (c c' : §Cfg d) (σ : ℕ → ℕ), §Dedup c c' σ → ∀ (S : §Net n d) (b : ℕ), b < c.B →
+  c'.dl (σ b) = c.dl b → ∀ (k : Fin 5) (i : Fin n),
+  ![§bH1 S.U (c'.xs (σ b)) i, c'.act (§bH1 S.U (c'.xs (σ b)) i),
+    §bH2 c'.act S.W S.U (c'.xs (σ b)) i, S.v i,
+    §bDelta2 c'.act c'.dact (c'.dl (σ b)) S.W S.U S.v (c'.xs (σ b)) i] k =
+  ![§bH1 S.U (c.xs b) i, c.act (§bH1 S.U (c.xs b) i),
+    §bH2 c.act S.W S.U (c.xs b) i, S.v i,
+    §bDelta2 c.act c.dact (c.dl b) S.W S.U S.v (c.xs b) i] k
+"""),
+)
+
 _CP = "(§tanhCfg B' hB' ys xs η β₁ β₂ e0)"
 _CM = "(§tanhCfg (m * B') (Nat.mul_pos hm hB') (fun b => ys (b / m)) (fun b => xs (b / m)) η β₁ β₂ e0)"
 
@@ -433,8 +453,37 @@ ADAM_BATCH_TANH_REPEATED = Claim(
 """),
 )
 
+ADAM_BATCH_TANH_REPEATED_AVG = Claim(
+    name="adam_batch_tanh_repeated_avg",
+    used_by="degree-one empirical observables for singular-Gram repeated batches",
+    statement=("For an m-fold repetition of a nonsingular-Gram tanh/logistic batch, every degree-one "
+               "pseudo-Lipschitz empirical average of the executed network quantities h1, tanh(h1), h2, v, and "
+               "delta2, selected at arbitrary times t ≤ T and distinct samples u < B', converges in probability "
+               "to the distinct batch's limit expectation. The repeated selector uses representative m*u. The "
+               "result concerns the executed network at every width before taking n to infinity. Its hypotheses "
+               "can fail when labels or the learning rate vanish, Adam parameters leave their stated ranges, or "
+               "the distinct input Gram is singular; standard-basis inputs and nonzero labels are nondegenerate "
+               "witnesses. Unequal multiplicities remain open."),
+    terms=(),
+    lean_identity=_l("""
+∀ {d : ℕ} (B' m : ℕ) (hm : 0 < m) (hB' : 0 < B') (ys : ℕ → ℝ) (xs : ℕ → Fin d → ℝ)
+  (η β₁ β₂ e0 : ℝ) (T : ℕ), (∀ b < B', ys b ≠ 0) → 0 < β₂ → β₂ < 1 → 0 < e0 → η ≠ 0 →
+  0 ≤ β₁ → β₁ < 1 → (Matrix.of fun a b : Fin B' => ∑ j, xs a j * xs b j).det ≠ 0 →
+  ∀ {D : ℕ} (sel : Fin D → Fin 5 × ℕ × ℕ), (∀ e, (sel e).2.1 ≤ T) → (∀ e, (sel e).2.2 < B') →
+  ∀ (f : (Fin D → ℝ) → ℝ) (L : ℝ), Limits.PseudoLipschitz f L 1 →
+  Programs.InProb.ToConst (M := §K (m * B') d T + 1)
+    (fun n Ws => (∑ i, f fun e => §netQ """ + _CM + """ T Ws (sel e).1 (sel e).2.1 (m * (sel e).2.2) i) / n)
+    (∫ ξ, f (fun e => §trainQ """ + _CP + """ (sel e).1 (sel e).2.1 (sel e).2.2
+      (§uStar """ + _CP + """ T (§Fstar """ + _CP + """ T) (§Gstar """ + _CP + """ T) ξ)
+      (§zStar """ + _CP + """ T (§Fstar """ + _CP + """ T) (§Gstar """ + _CP + """ T) ξ))
+      ∂(Programs.stdPi (§K B' d T)))
+"""),
+)
+
 CLAIMS: tuple[Claim, ...] = (ADAM_BATCH_GRADIENT, ADAM_BATCH_EXECUTED, ADAM_BATCH_OUTER_CONSISTENT, ADAM_BATCH_LIMIT,
                              ADAM_BATCH_PIVOTS, ADAM_BATCH_TANH_LOGISTIC, ADAM_BATCH_DIAG_PIVOTS, ADAM_BATCH_TANH_DIAG,
-                             ADAM_BATCH_GRAM_PIVOTS, ADAM_BATCH_TANH_GRAM, ADAM_BATCH_DEDUP, ADAM_BATCH_TANH_REPEATED)
+                             ADAM_BATCH_GRAM_PIVOTS, ADAM_BATCH_TANH_GRAM, ADAM_BATCH_DEDUP,
+                             ADAM_BATCH_DEDUP_QUANTITIES, ADAM_BATCH_TANH_REPEATED,
+                             ADAM_BATCH_TANH_REPEATED_AVG)
 
 __all__ = claim_exports(globals())

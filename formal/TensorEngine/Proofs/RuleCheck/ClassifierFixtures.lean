@@ -1,5 +1,6 @@
 /- Regression fixtures for the statement classifier in `tools/lean_decl_deps.lean`. -/
-import TensorEngine.Rules.Model
+import TensorEngine.Rules.Claims.AddForward
+import TensorEngine.Rules.Gains
 
 namespace TensorEngine.Rules
 

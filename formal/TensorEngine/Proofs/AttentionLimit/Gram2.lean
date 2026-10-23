@@ -3,8 +3,8 @@
 import Mathlib.Analysis.Real.Sqrt
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
-import TensorEngine.Proofs.AttentionLimit.Gram
 import TensorEngine.Proofs.AttentionLimit.Chain
+import TensorEngine.Proofs.AttentionLimit.Gram
 
 set_option linter.deprecated false
 set_option linter.unusedVariables false

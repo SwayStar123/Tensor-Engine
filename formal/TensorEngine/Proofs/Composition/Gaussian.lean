@@ -15,7 +15,7 @@ import Mathlib.Tactic.Ring
 import Mathlib.Tactic.Positivity
 import Mathlib.Tactic.FunProp
 import Mathlib.Tactic.NormNum
-import TensorEngine.Proofs.Composition.Lemmas
+import TensorEngine.Proofs.Common
 
 open MeasureTheory ProbabilityTheory
 

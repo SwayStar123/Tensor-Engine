@@ -7,7 +7,7 @@
    * `dual_zero`: Σ_a y_a x_a = 0 implies y = 0 when K is nonsingular. -/
 import Mathlib.Analysis.Real.Sqrt
 import Mathlib.Algebra.BigOperators.Ring.Finset
-import TensorEngine.Proofs.AdamBatch.Pivots
+import TensorEngine.Proofs.AdamBatch.IdealPL
 import TensorEngine.Proofs.Programs.Adam.Pivots
 
 open MeasureTheory Finset

@@ -7,6 +7,7 @@ rule, a missing sum, or drift between the rules and the executor shows up here.
 """
 import math
 
+import numpy as np
 import pytest
 import torch
 from torch import nn
@@ -26,27 +27,67 @@ def off(checks, tol, expected=()):
     return [str(c) for c in checks if c.exceeds(tol) and (c.quantity, c.name) not in expected]
 
 
-def test_growing_position_reduction_forward_conformance():
-    from tensor_engine.primitives.feature_reduce import linear_reduction_forward
+class _FixedFactor:
+    def factor(self, op):
+        return op.factor
+
+
+def _reduction(operation):
+    from tensor_engine.primitives import of
 
     positions = Mono.of(seq=1)
-    for operation, forward_gain in (
-        ("mean", -0.5),
-        ("sum", 0.5),
-    ):
-        graph = Graph(seq=positions, positions=positions)
-        x = graph.input("x", graph.dim("feature"), encoding="dense")
-        reduced = graph.position_reduce(x, operation, keepdim=True, operation=operation)
-        op = reduced.producer
-        expected = Mono.of(seq=forward_gain)
-        assert linear_reduction_forward(Mono(), op.attrs["size"], op.attrs["factor"]) == [expected]
+    graph = Graph(seq=positions, positions=positions)
+    x = graph.input("x", graph.dim("feature"), encoding="dense")
+    op = graph.position_reduce(x, "pooled", keepdim=True, operation=operation).producer
+    return graph, op, of(op)
 
-        torch.manual_seed(0)
-        observed = []
-        for count in (8, 32):
-            inputs = torch.randn(2048, count, 4)
-            observed.append(getattr(inputs, operation)(1).square().mean().sqrt().item())
-        assert observed[1] / observed[0] == pytest.approx(4 ** forward_gain, rel=0.04)
+
+def _slope(measure, counts=(8, 32, 128)):
+    values = [measure(count) for count in counts]
+    return float(np.polyfit(np.log(counts), np.log(values), 1)[0])
+
+
+@pytest.mark.parametrize(("operation", "forward_gain"), [("mean", -0.5), ("sum", 0.5)])
+def test_growing_position_reduction_forward_conformance(operation, forward_gain):
+    """The registered forward rule (and, where the solver is feasible, the derivation) against the executed reduction
+    of positions that are independent at initialization."""
+    from tensor_engine import rules
+
+    graph, op, primitive = _reduction(operation)
+
+    def measure(count):
+        torch.manual_seed(count)
+        inputs = torch.randn(4096, count, 4)
+        return primitive.run(op, [inputs], None, None).square().mean().sqrt().item()
+
+    assert rules.forward(op, [Mono()], None, _FixedFactor()) == [Mono.of(seq=forward_gain)]
+    assert _slope(measure) == pytest.approx(forward_gain, abs=0.03)
+    if operation == "mean":     # the sum has no stable parameterization to derive without a free scale
+        graph.loss(graph.norm(op.output, "normalized", gain=False))
+        assert derive(graph).forward[op.output.name] == Mono.of(seq=forward_gain)
+
+
+@pytest.mark.parametrize(("operation", "delta_gain"), [("mean", 0.0), ("sum", 1.0)])
+def test_growing_position_reduction_coherent_change_conformance(operation, delta_gain):
+    """The registered trained-change rule against a perturbation that is the same at every position (the stated
+    coherent alignment): the sum's change grows like the count (LLN) and the mean's is order one, while a perturbation
+    independent across positions follows the CLT slopes instead."""
+    from tensor_engine import rules
+
+    _, op, primitive = _reduction(operation)
+
+    def change(count, coherent):
+        torch.manual_seed(count)
+        base = torch.randn(256, count, 4)
+        step = torch.randn(256, 1, 4) if coherent else torch.randn(256, count, 4)
+        step = step.expand(-1, count, -1) * 1e-3
+        moved = primitive.run(op, [base + step], None, None) - primitive.run(op, [base], None, None)
+        return moved.square().mean().sqrt().item()
+
+    assert rules.delta(op, [Mono()], [Mono()], None, _FixedFactor()) == [Mono.of(seq=delta_gain)]
+    assert _slope(lambda count: change(count, True)) == pytest.approx(delta_gain, abs=0.03)
+    clt_gain = 0.5 if operation == "sum" else -0.5
+    assert _slope(lambda count: change(count, False)) == pytest.approx(clt_gain, abs=0.05)
 
 
 @pytest.mark.parametrize(("operation", "factor"), [("mean", lambda count: 1 / count), ("sum", lambda count: 1)])
@@ -265,7 +306,7 @@ def test_primitive_case(kind, axis, opt):
     assert case.run(axis, _optimizer(opt)) == []
 
 
-# Kinds without an optimizer conformance case. Position reduction instead has direct forward and input-backward
+# Kinds without an optimizer conformance case. Position reduction instead has direct forward, coherent-change and input-backward
 # checks above because growing reductions reject reachable trainable parameters pending count-lineage tracking.
 WITHOUT_OWN_CASE = {
     "act", "add", "attend", "bias", "concat", "contract", "dropout", "expand", "gain", "lerp",

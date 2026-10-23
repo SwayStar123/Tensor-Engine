@@ -14,7 +14,7 @@ import Mathlib.Analysis.Calculus.Deriv.Mul
 import Mathlib.Analysis.SpecialFunctions.ExpDeriv
 import TensorEngine.Generated.Compression
 import TensorEngine.Proofs.Common
-import TensorEngine.Proofs.Sums
+import TensorEngine.Proofs.SumsBasic
 
 open MeasureTheory ProbabilityTheory Finset
 

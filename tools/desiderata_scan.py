@@ -87,6 +87,7 @@ def _outcome(derivation) -> dict:
     return {
         "enforced": tuple(derivation.enforced),
         "coupled_unmet": dict(derivation.coupled_unmet),
+        "conflicts": dict(derivation.desiderata_conflicts),
     }
 
 
@@ -146,7 +147,8 @@ def main():
     args = parser.parse_args()
     statuses = scan(not args.no_frontend, args.jobs)
     for label, outcome in statuses.items():
-        print(f"{label}: enforced={outcome['enforced']}; coupled_unmet={outcome['coupled_unmet']}")
+        print(f"{label}: enforced={outcome['enforced']}; coupled_unmet={outcome['coupled_unmet']}; "
+              f"conflicts={outcome['conflicts']}")
     print(f"total: {len(statuses)}")
 
 

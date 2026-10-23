@@ -2,8 +2,8 @@
    expressions (`Programs.GenX.NonSmooth.PExpr`): the expressions mirror `h1F`, `h2F`, `vF`, `d2F`, `tPhi`, `tPsi` term by
    term (round 3's `TrainDefs.lean` for the one-input program), so that `eval` of them IS the program's nonlinearities
    (`Eval.lean`: `pwFun c.tPhiE = c.tPhi` when act = relu, act' = heav). The kinks are the steps relu'(h1_s), relu'(h2_r). -/
-import TensorEngine.Proofs.BatchLimit.Idx
-import TensorEngine.Proofs.Programs.NonSmooth.TrainThm
+import TensorEngine.Proofs.BatchLimit.Defs
+import TensorEngine.Proofs.Programs.NonSmooth.TrainDefs
 
 noncomputable section
 

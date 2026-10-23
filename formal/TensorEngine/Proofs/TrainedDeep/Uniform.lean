@@ -5,6 +5,7 @@
    hypothesis), in the Gaussian natural form. -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.TrainedDeep.Gauss
+import TensorEngine.Proofs.TrainedDeep.ThmHalf
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false

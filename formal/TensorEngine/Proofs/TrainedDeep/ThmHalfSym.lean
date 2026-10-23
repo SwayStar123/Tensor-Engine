@@ -7,8 +7,8 @@ import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Independence.Basic
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
+import TensorEngine.Proofs.TrainedDeep.Gauss
 import TensorEngine.Proofs.TrainedDeep.Sym
-import TensorEngine.Proofs.TrainedDeep.Uniform
 
 set_option linter.unusedVariables false
 set_option linter.unusedSimpArgs false

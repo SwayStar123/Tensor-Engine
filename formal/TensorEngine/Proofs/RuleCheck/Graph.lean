@@ -6,6 +6,7 @@
    `solve.evaluate` reports "violated: ..."). The per-op theorems (`Forward*.lean`) give local soundness for each
    op kind under the op's claim; `graph_sound` composes them. -/
 import TensorEngine.Proofs.RuleCheck.Forward
+import TensorEngine.Rules.Model
 
 namespace TensorEngine.Rules
 

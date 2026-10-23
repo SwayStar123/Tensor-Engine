@@ -5,7 +5,7 @@
    the earlier columns. -/
 import Mathlib.Analysis.Real.Sqrt
 import TensorEngine.Proofs.MuonBatch.PivotGen
-import TensorEngine.Proofs.MuonBatch.Shift
+import TensorEngine.Proofs.MuonBatch.RowsProg
 
 set_option linter.deprecated false
 

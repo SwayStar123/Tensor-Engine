@@ -13,19 +13,19 @@ import pytest
 
 from tests import gen_rulecheck_claims as gen
 
-MODEL = gen.TARGET.parent / "Model.lean"
-RULECHECK_PROOFS = gen.TARGET.parent.parent / "Proofs" / "RuleCheck"
+RULECHECK_PROOFS = gen.RULES.parent / "Proofs" / "RuleCheck"
 
 
-def test_generated_claims_file_is_fresh():
-    assert gen.TARGET.read_text(encoding="utf-8") == gen.render(), \
-        "formal/TensorEngine/Rules/Claims.lean is stale: run python -m tests.gen_rulecheck_claims"
+def test_generated_claims_files_are_fresh():
+    stale = [path.name for path, text in gen.render().items()
+             if not path.exists() or path.read_text(encoding="utf-8") != text] + [path.name for path in gen.stale()]
+    assert not stale, f"formal/TensorEngine/Rules/Claims/ is stale ({stale}): run python -m tests.gen_rulecheck_claims"
 
 
 def test_backward_linear_soundness_tracks_model_positions_and_routing():
     """Grown-linear hypotheses must read the model's backward positions and exclude its sparse routed branch."""
     per_op = (RULECHECK_PROOFS / "PerOp6.lean").read_text(encoding="utf-8")
-    bridge = (RULECHECK_PROOFS / "Bridge3.lean").read_text(encoding="utf-8")
+    bridge = (RULECHECK_PROOFS / "Bridge3Rule.lean").read_text(encoding="utf-8")
     backward = (RULECHECK_PROOFS / "Backward.lean").read_text(encoding="utf-8")
 
     nonaligned = per_op.split("theorem backward_linear_nonaligned_sound", 1)[1].split(
@@ -83,9 +83,9 @@ def test_every_kind_is_modelled_or_listed():
         f"stale entries {sorted((MODELLED_KINDS | NOT_YET_MODELLED_KINDS) - kinds)}")
     assert acts == MODELLED_ACTIVATIONS | NOT_YET_MODELLED_ACTIVATIONS, (
         f"unlisted activations {sorted(acts - MODELLED_ACTIVATIONS - NOT_YET_MODELLED_ACTIVATIONS)}")
-    model = re.sub(r"/-.*?-/|--[^\n]*", "", MODEL.read_text(encoding="utf-8"), flags=re.DOTALL)
+    model = gen.model_source()
     for kind in MODELLED_KINDS:
-        assert re.search(rf"\b{kind}\b", model), f"{kind} is listed as modelled but Rules/Model.lean never names it"
+        assert re.search(rf"\b{kind}\b", model), f"{kind} is listed as modelled but the rule model never names it"
 
 
 def test_frontier_calculus_transform_outputs_are_checked_or_listed():
@@ -185,7 +185,7 @@ def test_model_reads_the_claims_rules_py_reads():
     imported = _modelled_claims()
     generated = {name for name, _ in gen.exported()}
     assert imported <= generated
-    model = re.sub(r"/-.*?-/|--[^\n]*", "", MODEL.read_text(encoding="utf-8"), flags=re.DOTALL)
+    model = gen.model_source()
     used = {name for name in generated if re.search(rf"\b{name}\b", model)}
     assert used == imported, (sorted(imported - used), sorted(used - imported))
 
@@ -200,7 +200,6 @@ _LP = ("todo P0.8.1: the solver's linear-program pass uses symbolic `Affine` exp
        "differential test) evaluates `Mono` exponents only (Rules/Model.lean header), and the same rule code runs on both")
 _ERROR = ("an error path (the rule raises: no part of a concatenation dominates the size); failing calls are not "
           "recorded as queries, and the model's `concatTotal` throws the same way")
-_NO_DECAY_GAP = "every shipped gate leaves growing memory unresolved"
 _BAD_DECLARATION = ("a primitive declaring a regime input its op lacks is a programming error, raised before any rule runs "
                     "(tests/test_regimes.py); no query is built from one")
 _MALFORMED_CALL = ("an op that owns a parameter its rule reads as a regime read, called without that parameter's scales, "
@@ -228,9 +227,6 @@ UNEXERCISED_BRANCHES = {
     ("tensor_engine/rules.py", "_prune.le", "if", "diff.coeffs", "false"): _LP,
     ("tensor_engine/primitives/dropout.py", "Dropout.forward", "if", "not isinstance(r, Mono)", "true"): _LP,
     ("tensor_engine/primitives/concat.py", "total", "if", "largest not in sizes", "true"): _ERROR,
-    ("tensor_engine/primitives/delta_rule.py", "_has_contraction_gap", "if",
-     "primitive.contraction_gap(producer)", "true"): _NO_DECAY_GAP,
-    ("tensor_engine/primitives/delta_rule.py", "DeltaRule.forward", "if", "gap", "true"): _NO_DECAY_GAP,
 }
 
 # the branch T5 added to `rules.forward` (a pretrained weight's grown part), which no query reached and the Lean model

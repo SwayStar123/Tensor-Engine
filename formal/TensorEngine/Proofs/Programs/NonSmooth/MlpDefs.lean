@@ -9,8 +9,8 @@
    with δ^D = v ⊙ relu'(h^D) and δ^(l-1) = (σw W_lᵀ δ^l / √n) ⊙ relu'(h^(l-1)): backpropagation of n·f through the
    network (relu = `Ops.relu`, relu' = 1[· > 0] = `Ops.reluVjp 1`). -/
 import Mathlib.Analysis.Real.Sqrt
+import TensorEngine.Ops.Elementwise
 import TensorEngine.Proofs.Programs.NonSmooth.Defs
-import TensorEngine.OpsReal.Elementwise
 
 noncomputable section
 

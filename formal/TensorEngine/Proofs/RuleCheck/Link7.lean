@@ -11,7 +11,7 @@
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Independence.Basic
 import Mathlib.Probability.Moments.Basic
-import TensorEngine.Proofs.RuleCheck.Link6
+import TensorEngine.Proofs.RuleCheck.Link3Basic
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false
@@ -20,7 +20,7 @@ open MeasureTheory ProbabilityTheory
 
 namespace TensorEngine.Rules
 
-open Exp Claims
+open Exp
 
 variable {A : Finset String} {r : String → ℝ}
 
@@ -132,54 +132,5 @@ theorem linearChange_bounds (m nn : ℝ → ℕ) (kf : ℝ → ℝ) (W0 G ΔW : 
             mul_nonneg (nGq N hN) (mul_nonneg (mul_nonneg (sq_nonneg _) (nG N hN)) (EQ_nonneg _ _ N hN))
           rw [hz] at h
           nlinarith [mul_nonneg hKa q1, mul_nonneg hKa q2]
-
-
-/-- **The linear op's change from its parts' actions** (`DeltaHyp.linear`). Hypotheses: the actions, each at most a
-    constant Ka times its model value (N ≥ 1): the step on the input (`hUA`: Gq kk qmu ms x) and on the shared change
-    (`hUA2`: the step no larger than the grown part, Gq kk qG ms dx_S), the grown part on each channel's change
-    (`hGA`: Gq kk qG ms dx_c), the init part on each channel's change (`hPA`: kk s2 P ms dx_c); the actions' mean
-    squares integrable; the model's side conditions (structure, update gains gs, propagation gain pg) as computed. -/
-theorem deltaHyp_linear_of_actions {op : OpInfo} (hk : op.kind = "linear") {σ : Exp} {mu gr : Option Exp}
-    {ctx : Ctx} {rest : List ChangeQ} {st : String} {rk : Option Exp} {gs : List Exp} {pg k : Exp}
-    (hst : structureOf op ctx.assumptions = pure st) (hrank : rankOf op ctx.assumptions = pure rk)
-    (hug : updateGains (fans op).1 (fans op).2 st (positionsOf op) rk = pure gs) (hf : ctx.factor = some k)
-    (hpg : propagationGain (fans op).1 (fans op).2 (shareOf op ctx.assumptions) = pure pg)
-    (m nn : ℝ → ℕ) (kf : ℝ → ℝ) (W0 G ΔW : ∀ N, Ω N → Fin (m N) → Fin (nn N) → ℝ)
-    (X : ∀ N, Ω N → Fin (nn N) → ℝ) (DX : Fin 3 → ∀ N, Ω N → Fin (nn N) → ℝ)
-    (qmu qG s2 P Gq : ℝ → ℝ) (hmu : OptScale A r qmu mu) (hG : OptScale A r qG gr) (hs2 : Upper A r s2 σ)
-    (hkk : Upper A r (fun N => kf N ^ 2) k) (hP : Upper A r P pg) (hGq : UpperSum A r Gq gs)
-    (h0 : Nonneg qmu ∧ Nonneg qG ∧ Nonneg s2 ∧ Nonneg Gq ∧ Nonneg P)
-    (iUA : MsInt Ω m (linRV m nn kf ΔW X)) (iUA2 : MsInt Ω m (linRV m nn kf ΔW (DX 0)))
-    (iGA : ∀ c, MsInt Ω m (linRV m nn kf G (DX c))) (iPA : ∀ c, MsInt Ω m (linRV m nn kf W0 (DX c)))
-    (Ka : ℝ) (hKa : 0 ≤ Ka)
-    (hUA : ∀ N : ℝ, 1 ≤ N → EQ Ω m (linRV m nn kf ΔW X) N ≤ Ka * (Gq N * (kf N ^ 2 * qmu N * EQ Ω nn X N)))
-    (hUA2 : ∀ N : ℝ, 1 ≤ N →
-      EQ Ω m (linRV m nn kf ΔW (DX 0)) N ≤ Ka * (Gq N * (kf N ^ 2 * qG N * EQ Ω nn (DX 0) N)))
-    (hGA : ∀ c (N : ℝ), 1 ≤ N →
-      EQ Ω m (linRV m nn kf G (DX c)) N ≤ Ka * (Gq N * (kf N ^ 2 * qG N * EQ Ω nn (DX c) N)))
-    (hPA : ∀ c (N : ℝ), 1 ≤ N →
-      EQ Ω m (linRV m nn kf W0 (DX c)) N ≤ Ka * (kf N ^ 2 * s2 N * P N * EQ Ω nn (DX c) N)) :
-    DeltaHyp A r op (some ⟨some σ, mu, gr⟩) ctx (CQ Ω nn X DX :: rest)
-      (CQ Ω m (linRV m nn kf W0 X) (linearChange m nn kf W0 G ΔW X DX)) := by
-  obtain ⟨hbS, hbL, hbP⟩ := linearChange_bounds m nn kf W0 G ΔW X DX qmu qG s2 P Gq h0 iUA iUA2 iGA iPA Ka hKa
-    hUA hUA2 hGA hPA
-  obtain ⟨nmu, nG, ns2, nGq, nP⟩ := h0
-  exact DeltaHyp.linear hk hst hrank hug hf hpg hmu hG hs2 hkk hP hGq
-    ⟨EQ_nonneg nn X, CQ_nonneg nn X DX 0, CQ_nonneg nn X DX 1, CQ_nonneg nn X DX 2, nmu, nG, ns2,
-      fun N _ => sq_nonneg _, nGq, nP⟩ (6 * Ka) hbS hbL hbP
-
-/-- The init part's propagation action, from claims.LINEAR_INIT_FORWARD: when the change v is independent of each row
-    of W0 (independent propagation; rows with orthogonal entries of second moment sd², in L²), E ms(k W0 v) =
-    k² sd² n E ms v, i.e. the action bound with P = n (fan_in) and Ka = 1. -/
-theorem propAction_of_claim [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))] (m nn : ℝ → ℕ) (kf sd : ℝ → ℝ)
-    (W0 : ∀ N, Fin (m N) → Fin (nn N) → Ω N → ℝ) (V : ∀ N, Ω N → Fin (nn N) → ℝ) (N : ℝ) (hm : (0 : ℝ) < m N)
-    (hn : (0 : ℝ) < nn N) (hW2 : ∀ i j, MemLp (W0 N i j) 2) (hV2 : ∀ j, MemLp (fun ω => V N ω j) 2)
-    (horth : ∀ i j j', j ≠ j' → ∫ ω, W0 N i j ω * W0 N i j' ω = 0) (hsd : ∀ i j, ∫ ω, (W0 N i j ω) ^ 2 = sd N ^ 2)
-    (hind : ∀ i, IndepFun (fun ω j => W0 N i j ω) (fun ω j => V N ω j)) :
-    EQ Ω m (linRV m nn kf (fun N ω i j => W0 N i j ω) V) N
-      ≤ 1 * (kf N ^ 2 * sd N ^ 2 * (nn N : ℝ) * EQ Ω nn V N) := by
-  have := EQ_linear_init m nn kf sd W0 V N hm hn hW2 hV2 horth hsd hind
-  unfold linRV
-  rw [this]; ring_nf; exact le_rfl
 
 end TensorEngine.Rules

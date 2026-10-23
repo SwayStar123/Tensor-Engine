@@ -5,7 +5,6 @@
    `GeluBridge` (GELU and its backward). -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Generated.ErfBridge
-import TensorEngine.Proofs.Common
 
 open MeasureTheory ProbabilityTheory
 

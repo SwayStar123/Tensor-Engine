@@ -1,15 +1,17 @@
 /- The per-op claims of the rule model (ConcreteAttn.lean's `LinearInitClaims`, `NormClaims`, ...) for the trained
    attention block's quantities (`qAll`): the prefix (tokens, embed, ln, W_q, W_k, W_v) from the parameters' scales. -/
+import TensorEngine.Proofs.RuleCheck.Concrete
+import TensorEngine.Proofs.TrainedAttention.Quant
 import TensorEngine.Proofs.TrainedAttention.Upk
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false
 
-open Finset MeasureTheory
+open Finset
 
 namespace TensorEngine.Rules.TrainedAttn
 
-open Exp Claims TensorEngine.Rules Ops
+open Exp TensorEngine.Rules Ops
 
 variable {A : Finset String} {r : String → ℝ}
 
@@ -89,7 +91,7 @@ end TensorEngine.Rules.TrainedAttn
 
 namespace TensorEngine.Rules.TrainedAttn
 
-open Exp Claims TensorEngine.Rules Ops
+open Exp TensorEngine.Rules Ops
 
 variable {A : Finset String} {r : String → ℝ}
 

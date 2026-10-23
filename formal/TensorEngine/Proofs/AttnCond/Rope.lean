@@ -7,9 +7,7 @@
      s² I after RoPE (R (s² I) Rᵀ = s² I);
    * `rope_trace`: the sum of the coordinates' second moments (the key row's hypothesis, Σ_c E b_c² = d sb²) is the
      same after RoPE (RoPE preserves the sum of squares pointwise: `rope_rotation`). -/
-import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
-import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.OpsReal
 
 set_option linter.unusedSimpArgs false

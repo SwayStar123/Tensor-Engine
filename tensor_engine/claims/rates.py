@@ -24,7 +24,7 @@ from __future__ import annotations
 from .core import Claim, claim_exports
 
 AREA = "Rates"
-LEAN_IMPORTS = ("TensorEngine.Proofs.Rates.Defs", "TensorEngine.Proofs.Rates.PairDefs")
+LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.Rates.Defs", "TensorEngine.Proofs.Rates.PairDefs")
 
 MLP_INIT_RATE = Claim(
     name="mlp_init_rate",

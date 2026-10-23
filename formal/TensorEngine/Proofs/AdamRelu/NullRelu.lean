@@ -13,7 +13,7 @@
 import Mathlib.Analysis.Real.Sqrt
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
-import TensorEngine.Proofs.AdamRelu.PivRelu
+import TensorEngine.Proofs.AdamRelu.PivPos
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology
 

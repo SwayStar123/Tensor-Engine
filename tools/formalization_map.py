@@ -31,7 +31,7 @@ A declaration's lines count for the best bridge among the roots that reach it, i
 9. ``unreached``: declarations no root uses.
 
 Run: ``python -m tools.formalization_map --write`` (runs Lean, ~20 min; ``--deps FILE`` reuses a dump). Needs the
-built formal/ tree. Generated Lean (the claims' statements and axiom checks, `Rules/Claims.lean`, and the generated
+built formal/ tree. Generated Lean (the claims' statements and axiom checks, `Rules/Claims/`, and the generated
 certificate proofs) is reported in its own column, never in the headline's hand-written volume.
 """
 from __future__ import annotations
@@ -124,12 +124,12 @@ ASSUMPTION_DISPOSITIONS = {
     "joint capture independence": "conditional modelling assumption — data-dependent weights, selections and product factors can correlate with the values they act on",
     "integrable normalised read": "conditional modelling assumption — inverse normalisers can have non-integrable tails under some input laws",
     "iso-horizon training dynamics": "conditional modelling assumption — changing TPP can change the finite-horizon loss trajectory rather than preserve SDE-time dynamics",
-    "linearised logarithmic onset": "conditional modelling approximation — the near-saddle growth factor and linear regime are not derived",
     "mask-independent gradient": "conditional modelling assumption — the output gradient depends on the current mask through downstream computation",
     "mixing independent of the writes": "conditional modelling assumption — learned mixing can correlate with the values it combines",
     "non-lazy tensors": "solver obligation checked post-solve at tensor_engine/solve.py:189 via Derivation.lazy",
     "nondegenerate reads": "solver obligation checked post-solve at tensor_engine/desiderata.py:80 via Derivation.regimes",
-    "normalised-stream transport": "unproved transport hypothesis — intentionally unconnected: depth accumulation through repeated normalised retractions is not derived",
+    "normalised-stream transport": ("conditional pathwise hypothesis — Gaussian trained MLP and attention operator-norm "
+                                    "bounds remain unproved"),
     "norm eps dominance": "conditional modelling assumption — the input mean square need not dominate the executor epsilon",
     "orthogonal input-covariance capture": "conditional modelling assumption — the update need not capture a Θ(1) share of the evaluated input covariance",
     "own-frame gap": "conditional modelling assumption — the conditioning of the update's own inputs depends on the batch and the weights",
@@ -177,6 +177,10 @@ RESEARCH_AREA_REASONS = {
     "Coefficients": "certificate metatheory; certificate-to-runtime attribution is tracked separately in P0.8.4(c)",
     "Stability": "program-stability research, not a shipped rule",
     "AdamLimit": "optimizer limit research, not a shipped rule",
+    "NetLaw": "initial-weight-law transport research, not a shipped rule",
+    "NormAdam": "optimizer limit research, not a shipped rule",
+    "LoraOnset": "fixed-rank onset research, not a shipped rule",
+    "AttentionAdam": "optimizer limit research, not a shipped rule",
     "MuonLimit": "optimizer limit research, not a shipped rule",
     "NonSmooth": "nonsmooth limit research, not a shipped rule",
     "Rates": "finite-width rate research, not a shipped rule",

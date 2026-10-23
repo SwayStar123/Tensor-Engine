@@ -9,7 +9,7 @@ Exponents are in width n (as Mono). Keys: (param_role, quantity).
 from fractions import Fraction
 from typing import NamedTuple
 
-from tensor_engine import Mono
+from tensor_engine import Mono, Undetermined
 
 n = lambda p: Mono.of(width=p)  # noqa: E731
 ONE = Mono()
@@ -182,19 +182,30 @@ POWER_LINES_ADAMW = {
     "weight_decay_at_fixed_n_b_eta": Mono.of(tokens="-0.473"),
 }
 
-ENGINE_ISO_HORIZON_ADAMW = {
-    "timescale_tpp": ONE,
-    "weight_decay_at_fixed_n_b_eta": Mono.of(tokens=-1),
-}
+
+def engine_iso_horizon_adamw(schedule):
+    """Comparable quantities of an engine schedule, read under the fixed-eta counterfactual.
+
+    The engine's weight_decay_decoupled is H, the exponent of eta*lambda; it equals lambda's exponent only if eta is
+    held fixed, which the engine's own lr exponent does not do.
+    """
+    per_step_decay = schedule.weight_decay_decoupled
+    if isinstance(per_step_decay, Undetermined):
+        raise ValueError(f"engine schedule has no decoupled decay to compare: {per_step_decay}")
+    return {
+        "timescale_tpp": -(per_step_decay + schedule.steps),
+        "weight_decay_at_fixed_n_b_eta": per_step_decay,
+    }
 
 KNOWN_DISAGREEMENTS[("POWER_LINES_ADAMW", "timescale_tpp")] = (
     "Power Lines minimizes final validation loss while TPP changes, so the loss trajectory and endpoint change. "
-    "An external, unverified quadratic result says joint eta/lambda optimisation never gives a polynomial decay "
-    "horizon, and makes a constant horizon final-loss optimal only at alpha=min(beta0, 2). It therefore does not "
-    "settle this conflict, but identifies the engine's constant horizon as a trajectory-matching assumption."
+    "An external, unverified power-law quadratic argument says joint eta/lambda optimisation never gives a "
+    "polynomial decay horizon and that a constant horizon is final-loss optimal only at alpha=beta. The argument "
+    "does not establish either its global optimum or the LLM optimum; the engine uses constant horizon for "
+    "trajectory matching."
 )
 KNOWN_DISAGREEMENTS[("POWER_LINES_ADAMW", "weight_decay_at_fixed_n_b_eta")] = (
-    "Power Lines' fitted timescale gives lambda ~ D^-0.473 at fixed N, B and eta. The external, unverified result "
+    "Power Lines' fitted timescale gives lambda ~ D^-0.473 at fixed N, B and eta. The unverified quadratic argument "
     "says fixed-eta fits can have a polynomial exposure, including D^-0.527, whereas joint optimisation cannot. "
     "The engine's iso-horizon assumption instead gives eta lambda ~ B/D and hence lambda ~ D^-1."
 )

@@ -13,8 +13,8 @@
      atom iff no ties) and the outer step, whose argument k - 1/2 - (integer) never vanishes. -/
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
-import TensorEngine.Proofs.Blocks.SingleUse
-import TensorEngine.Proofs.Blocks.MoeGroup
+import TensorEngine.Proofs.Blocks.PLx
+import TensorEngine.Proofs.Blocks.PwBlock
 
 open MeasureTheory ProbabilityTheory Filter Topology
 

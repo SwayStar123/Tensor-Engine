@@ -292,24 +292,24 @@ def test_deepseek_attention_partial_rope_logits_and_output_match_reference(monke
 
     B, T = x.shape[:2]
     qr = attn.q_norm(attn.wq_a(x))
-    q_raw = torch_f.rms_norm(attn.wq_b(qr).view(B, T, attn.heads, deepseek.HEAD_DIM),
-                             (deepseek.HEAD_DIM,))
-    q = torch.cat((q_raw[..., :-deepseek.ROTARY_DIM], reference_rope(q_raw[..., -deepseek.ROTARY_DIM:])),
+    q_raw = torch_f.rms_norm(attn.wq_b(qr).view(B, T, attn.heads, attn.dims.head_dim),
+                             (attn.dims.head_dim,))
+    q = torch.cat((q_raw[..., :-attn.dims.rotary_dim], reference_rope(q_raw[..., -attn.dims.rotary_dim:])),
                   dim=-1).transpose(1, 2)
     kv_raw = attn.kv_norm(attn.wkv(x))
-    kv = torch.cat((kv_raw[..., :-deepseek.ROTARY_DIM], reference_rope(kv_raw[..., -deepseek.ROTARY_DIM:])), dim=-1)
+    kv = torch.cat((kv_raw[..., :-attn.dims.rotary_dim], reference_rope(kv_raw[..., -attn.dims.rotary_dim:])), dim=-1)
     compressed_raw = attn.c_norm(deepseek.pool(attn.wkv_c(x), attn.wgate_c(x), 2))
-    compressed = torch.cat((compressed_raw[..., :-deepseek.ROTARY_DIM],
-                            reference_rope(compressed_raw[..., -deepseek.ROTARY_DIM:], scale=2)), dim=-1)
-    near = deepseek.keymask(q @ kv[:, None].transpose(-1, -2) * deepseek.HEAD_DIM ** -0.5,
-                            "window", count=deepseek.WINDOW)
-    far = deepseek.keymask(q @ compressed[:, None].transpose(-1, -2) * deepseek.HEAD_DIM ** -0.5,
+    compressed = torch.cat((compressed_raw[..., :-attn.dims.rotary_dim],
+                            reference_rope(compressed_raw[..., -attn.dims.rotary_dim:], scale=2)), dim=-1)
+    near = deepseek.keymask(q @ kv[:, None].transpose(-1, -2) * attn.dims.head_dim ** -0.5,
+                            "window", count=attn.dims.window)
+    far = deepseek.keymask(q @ compressed[:, None].transpose(-1, -2) * attn.dims.head_dim ** -0.5,
                            "blocks", block=2)
     logits = torch.cat((near, far), dim=-1)
     probs = original_sink(logits, attn.sink)
     mixed = (probs @ torch.cat((kv, compressed), dim=1)[:, None]).transpose(1, 2)
-    expected_output = torch.cat((mixed[..., :-deepseek.ROTARY_DIM],
-                                 reference_rope(mixed[..., -deepseek.ROTARY_DIM:], inverse=True)), dim=-1)
+    expected_output = torch.cat((mixed[..., :-attn.dims.rotary_dim],
+                                 reference_rope(mixed[..., -attn.dims.rotary_dim:], inverse=True)), dim=-1)
     torch.testing.assert_close(captured["logits"], logits)
     torch.testing.assert_close(captured["output"], expected_output.reshape(B, T, -1))
     torch.testing.assert_close(actual, attn.out(expected_output.reshape(B, T, -1)))
@@ -347,7 +347,7 @@ def test_deepseek_attention_traces_partial_rope_on_every_kv_path_and_output():
                                      if graph.ops[i].kind == "rope" and not graph.ops[i].attrs.get("inverse"))
         assert q_projection_index < q_rope_index < k_projection_index < k_rope_index
         q_rope, k_rope = graph.ops[q_rope_index], graph.ops[k_rope_index]
-        rotary_dim = f"f{deepseek.ROTARY_DIM}"
+        rotary_dim = f"f{deepseek.Dims().rotary_dim}"
         assert q_rope.output.dims[-1].name == rotary_dim
         assert k_rope.output.dims[-1].name == rotary_dim
         assert graph.ops[compressed_rope_index].output.dims[-1].name == rotary_dim
@@ -379,7 +379,7 @@ def test_deepseek_attention_traces_partial_rope_on_every_kv_path_and_output():
     projection = next(op for op in v41.ops if op.param is not None and op.param.name == "wkv_global.weight")
     global_rope = next(v41.ops[i] for i in v41_descendants(projection.output)
                        if v41.ops[i].kind == "rope" and not v41.ops[i].attrs.get("inverse"))
-    assert global_rope.output.dims[-1].name == f"f{deepseek.ROTARY_DIM}"
+    assert global_rope.output.dims[-1].name == f"f{deepseek.Dims().rotary_dim}"
     decoder_projection = next(op for op in v41.ops if op.param is not None
                               and op.param.name == "dec.0.attn.body.out.wo_b.weight")
     assert v41.ops.index(global_rope) < v41.ops.index(decoder_projection)
@@ -399,3 +399,55 @@ def test_sinkhorn_reads_are_unknown_not_vanishing_or_nondegenerate(model, optimi
     d, _ = rules(model, optimizer)
     sinkhorn = sorted((read.op, read.tensor, verdict) for read, verdict in d.regimes().items() if read.kind == "sinkhorn")
     assert sinkhorn == sorted((op, tensor, "unknown") for op, tensor in SINKHORN_READS.get(model, []))
+
+
+@pytest.mark.parametrize("model, prefix", [("deepseek_v4", "blocks.0.csa.hc"), ("deepseek_v41", "enc.0.attn.hc")])
+def test_mhc_replicas_first_block_mixing_logits_are_not_copy_symmetric(model, prefix):
+    """The mixing logits are a random per-copy linear of the flattened copies, so they are not permutation-symmetric
+    (exact only in the copy flow `copies.exact_axes`) and the exact-zero response of symmetric logits does not apply: the
+    first block's mixing gates stay outside `first_block_null` and receive the contracting copy-defect gradient
+    (docs/research/spectral_view.md 1.5)."""
+    from tensor_engine import copies
+    graph = traced(model).graph
+    first = next(op for op in graph.ops if op.kind == "sinkhorn" and op.inputs[0].name.startswith(prefix))
+    assert copies.exact_axes(graph)[first.inputs[0].name] == frozenset()
+    assert first.attrs["eps"] > 0
+
+
+def test_hyper_connection_logits_of_identical_copies_are_symmetric_only_without_the_random_projection():
+    torch.manual_seed(0)
+    n, d = 4, 8
+    copies_ = torch.randn(1, 3, 1, d, dtype=torch.float64).expand(1, 3, n, d)
+    connection = deepseek.HyperConnection(n, d).double()
+    swap = [1, 0, 2, 3]
+
+    def logits():
+        mixes = connection.fn(torch_f.rms_norm(copies_.flatten(-2), (n * d,)))
+        res = mixes[..., 2 * n:].reshape(1, 3, n, n) * connection.alpha_res + connection.base_res
+        return res, res[..., swap, :][..., swap]
+
+    res, swapped = logits()
+    assert (res - swapped).abs().max().item() > 1e-4
+    connection.fn.weight.data.zero_()
+    res, swapped = logits()
+    assert torch.equal(res, swapped)
+
+
+def test_hyper_connection_first_block_mixing_gradient_contracts_per_iteration():
+    """The response of identical copies' column sums to the replica's logits falls geometrically in K (eps C rho^(K-1)),
+    far above fp64 round-off at K = 1..3. At the executed K = 20 it is below fp64 resolution (the gradient there is
+    round-off, not the defect), so only the small-K sweep is asserted."""
+    torch.manual_seed(1)
+    n, d = 4, 8
+    copies_ = torch.randn(2, 3, 1, d, dtype=torch.float64).expand(2, 3, n, d)
+    connection = deepseek.HyperConnection(n, d).double()
+    upstream = torch.randn(2, 3, n, d, dtype=torch.float64)
+    mixes = connection.fn(torch_f.rms_norm(copies_.flatten(-2), (n * d,)))
+    res = mixes[..., 2 * n:].reshape(2, 3, n, n) * connection.alpha_res + connection.base_res
+    response = []
+    for iters in (1, 2, 3):
+        connection.base_res.grad = None
+        (torch_ops.mix_streams(torch_ops.sinkhorn(res, iters, 1e-6), copies_) * upstream).sum().backward(retain_graph=True)
+        response.append(connection.base_res.grad.abs().max().item())
+    assert response[0] > 1e-8 and all(later < 1e-2 * earlier for earlier, later in zip(response, response[1:]))
+    assert response[-1] > 1e-18

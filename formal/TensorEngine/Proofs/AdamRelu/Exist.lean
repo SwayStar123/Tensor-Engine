@@ -11,7 +11,6 @@
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.AdamRelu.Ideal0
 import TensorEngine.Proofs.AdamRelu.IdealLLN
-import TensorEngine.Proofs.Programs.Adam.OuterDefs
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology
 

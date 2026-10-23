@@ -6,7 +6,6 @@ import Mathlib.Basic.Real.Sign
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Generated.UpdateNorms
-import TensorEngine.Proofs.Common
 
 open MeasureTheory ProbabilityTheory
 

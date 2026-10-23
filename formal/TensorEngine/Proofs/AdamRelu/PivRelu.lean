@@ -14,6 +14,7 @@
      (v_t ≥ ξ_1 − |η| · bound). -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.AdamRelu.PivPos
+import TensorEngine.Proofs.Programs.NonSmooth.TrainPiv
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology
 

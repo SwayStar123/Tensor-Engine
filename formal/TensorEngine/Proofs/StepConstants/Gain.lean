@@ -3,9 +3,7 @@ import Mathlib.Analysis.Real.Sqrt
 import Mathlib.Basic.Real.Sign
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
-import TensorEngine.Generated.StepConstants
 import TensorEngine.Proofs.Updates
-import TensorEngine.Proofs.Pairing
 
 open MeasureTheory ProbabilityTheory
 
