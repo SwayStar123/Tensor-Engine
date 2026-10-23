@@ -53,6 +53,24 @@ def parameter_axes(x_dims: tuple[Dim, ...], dims: tuple[Dim, ...], name: str) ->
     return tuple(reversed(axes))
 
 
+@dataclass(frozen=True)
+class NormBall:
+    """Every column of a matrix parameter (its fan-out vector at one fan-in index) is kept in the ball
+    ``||column||_p <= radius`` of the effective weight, by rescaling the columns an op reads when it reads them
+    (torch's ``max_norm``: a forward-time in-place renormalisation of the looked-up rows, not an optimizer projection)."""
+    radius: float
+    p: float = 2.0
+
+    def __post_init__(self):
+        if not (self.radius > 0 and self.p > 0):
+            raise ValueError(f"a norm ball needs a positive radius and norm type, got {self}")
+
+    @property
+    def exponent(self) -> Fraction:
+        """How a column's norm grows with its length n when its entries are Theta(1): n^(1/p)."""
+        return Fraction(0) if self.p == float("inf") else 1 / Fraction(self.p)
+
+
 @dataclass(eq=False)
 class Param:
     name: str
@@ -64,6 +82,7 @@ class Param:
     # a stack of independent matrices (`Graph.grouped`): each member of the group is its own (out x in) matrix, so the
     # fans (and every per-matrix rule: init, update geometry, Muon's orthogonalisation, a sphere) are a member's
     group_dims: tuple[Dim, ...] = ()
+    ball: NormBall | None = None    # the columns' norm ball (`Graph.limit_columns`)
 
     @property
     def is_matrix(self) -> bool:
@@ -274,6 +293,18 @@ class Graph:
                 self.params[n].pretrained = pretrained or None
             if n in multipliers and pretrained:
                 multipliers[n].attrs["pretrained"] = pretrained
+
+    def limit_columns(self, y: Tensor, ball: NormBall) -> None:
+        """The linear use ``y`` renormalises the columns it reads into ``ball`` before reading them, in place on the
+        parameter (a column lookup reads the selected columns only; a dense read, all of them)."""
+        op = y.producer
+        if op is None or op.kind != "linear" or op.param.group_dims or len(op.param.in_dims) != 1 or op.attrs["transpose"]:
+            raise ValueError(f"{y.name}: a norm ball constrains the columns of an untransposed use of a matrix with "
+                             "one fan-in dim")
+        if op.param.ball not in (None, ball):
+            raise ValueError(f"parameter {op.param.name!r} already has the norm ball {op.param.ball}, not {ball}")
+        op.param.ball = ball
+        op.attrs["renorm"] = True
 
     def loss(self, logits: Tensor) -> None:
         """Mark a tensor as feeding a loss (e.g. cross-entropy) with O(1) sensitivity."""

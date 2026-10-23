@@ -3749,25 +3749,6 @@ def test_semantically_unequal_repeated_blocks_are_rejected_without_check():
               axes={"width": (4, 8), "depth": (1, 2)}, check=False)
 
 
-def test_functional_embedding_rejects_max_norm_without_projection_rule():
-    class Lookup(nn.Module):
-        def __init__(self, width):
-            super().__init__()
-            self.weight = nn.Parameter(torch.randn(7, width))
-
-        def forward(self, tokens):
-            return F.embedding(tokens, self.weight, max_norm=1.0)
-
-    with pytest.raises(FrontendError, match="max_norm requires a general row-wise weight-manifold projection rule"):
-        trace(Lookup, lambda _m: (torch.tensor([[1, 2]]),), (4, 8), {"tokens": "BT"})
-
-
-def test_module_embedding_rejects_max_norm_without_projection_rule():
-    with pytest.raises(FrontendError, match="max_norm requires a general row-wise weight-manifold projection rule"):
-        trace(lambda width: nn.Embedding(7, width, max_norm=1.0),
-              lambda _m: (torch.tensor([[1, 2]]),), (4, 8), {"input_1": "BT"}, check=False)
-
-
 @pytest.mark.parametrize("functional", [False, True])
 @pytest.mark.parametrize("check", [False, True])
 def test_sparse_embedding_rejects_scale_grad_by_freq(functional, check):

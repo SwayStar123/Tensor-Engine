@@ -117,6 +117,20 @@ def embedding(x: torch.Tensor, w: torch.Tensor, factor: float = 1.0, padding_idx
     return _Embedding.apply(x, w, factor, padding_idx, scale_grad_by_freq, transpose)
 
 
+def renorm_columns_(stored: torch.Tensor, columns: torch.Tensor | None, multiplier: float, radius: float,
+                    p: float) -> None:
+    """torch's ``embedding_renorm_`` on the effective weight ``multiplier * stored`` (a matrix whose columns are the
+    table rows), in place on ``stored``: each selected column (boolean mask; None: all) whose p-norm exceeds ``radius``
+    is scaled by ``radius / (norm + 1e-7)``. Outside autograd: the gradient sees the renormalised values, not the map."""
+    matrix = stored.view(-1, stored.shape[-1])
+    with torch.no_grad():
+        norms = abs(multiplier) * torch.linalg.vector_norm(matrix, p, dim=0)
+        scale = torch.where(norms > radius, radius / (norms + 1e-7), torch.ones_like(norms))
+        if columns is not None:
+            scale = torch.where(columns, scale, torch.ones_like(scale))
+        matrix.mul_(scale)
+
+
 def grouped(x: torch.Tensor, w: torch.Tensor, n_group: int, n_out: int, n_in: int, batched: bool,
             factor: float = 1.0) -> torch.Tensor:
     """A stack of independent matrices w (*group, *out, *in): y[..., g, o] = sum_i w[g, o, i] x[..., g, i] (batched:

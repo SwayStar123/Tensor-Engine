@@ -43,6 +43,7 @@ a CLS token) is an embedding of the ids indexing it. A parameter with requires_g
 """
 from __future__ import annotations
 
+import contextlib
 import copy
 import inspect
 import math
@@ -78,7 +79,7 @@ from . import torch_ops as ops
 from .activations import traced_functions, traced_methods, traced_modules, traced_shifted
 from .assumptions import Stated
 from .exponents import ONE, Mono
-from .graph import Dim, Graph, Op, Tensor
+from .graph import Dim, Graph, NormBall, Op, Tensor
 from .parameterize import Rule
 from .primitives import PRIMITIVES, of
 from .torch_bridge import param_groups
@@ -530,16 +531,18 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
                 if any(type(amount) is bool for amount in amounts):
                     raise FrontendError(f"{node.name}: F.pad requires integer padding")
     records = []
-    for gm, inputs in zip(gms, examples):
-        rec = _Recorder(gm)
-        with torch.no_grad():
-            rec.run(*inputs)
-        records.append(rec.values)
+    with _parameters_preserved(models):
+        for gm, inputs in zip(gms, examples):
+            rec = _Recorder(gm)
+            with torch.no_grad():
+                rec.run(*inputs)
+            records.append(rec.values)
     builder = _Builder(dict(axes), models, gms, records, layouts, free or {}, dict(stacks or {}), pretrained)
     builder.result.build_axes = tuple(base)
     builder.run()
     if probe_loss is not None:
-        _probe_effective_positions(builder, examples, probe_loss)
+        with _parameters_preserved(models):
+            _probe_effective_positions(builder, examples, probe_loss)
     for prefix in stacks:
         if prefix not in stack_members:
             members = dict.fromkeys(name[len(prefix) + 1:].split(".")[0]
@@ -565,6 +568,19 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
     if check:
         _check_graph(builder.result, models[0], examples[0], gms[0], records[0])
     return builder.result
+
+
+@contextlib.contextmanager
+def _parameters_preserved(models: list[nn.Module]):
+    """Run the modules without keeping their forward-time parameter mutations (``max_norm``'s in-place renormalisation),
+    so the graph check starts from the weights the caller built."""
+    saved = [(p, p.detach().clone()) for model in models for p in model.parameters()]
+    try:
+        yield
+    finally:
+        with torch.no_grad():
+            for parameter, value in saved:
+                parameter.copy_(value)
 
 
 def _probe_effective_positions(builder, examples, loss_fn) -> None:
@@ -984,7 +1000,22 @@ def _check_graph(traced: Traced, model: nn.Module, inputs: tuple, gm: fx.GraphMo
             module_outputs, engine_outputs = _run_check_graph(
                 traced, check_model, engine, check_inputs, gm, check_recorded)
             _compare_check_outputs(module_outputs, engine_outputs)
+            _compare_check_constrained_parameters(traced, parameters, engine, members)
             _compare_check_gradients(traced, parameters, engine, module_outputs, engine_outputs, members, check_inputs)
+
+
+def _compare_check_constrained_parameters(traced: Traced, parameters, engine,
+                                          members: Mapping[str, tuple[str, ...]] | None) -> None:
+    """After the forward pass, a parameter with a norm ball holds exactly the module's renormalised values (so rows the
+    module did not look up are untouched in both)."""
+    for name, parameter in parameters.items():
+        engine_name = traced.engine_name(name)
+        if engine_name not in traced.graph.params or traced.graph.params[engine_name].ball is None:
+            continue
+        stored = engine.params[engine.key(engine_name, _stack_layer(traced, name, members))].detach()
+        stored = stored.t() if name in traced.transposed else stored.reshape_as(parameter)
+        _compare_check_tensor(parameter.detach(), stored, f"constrained parameter {name!r} after the forward pass",
+                              max(1.0, float(parameter.detach().abs().max())))
 
 
 def _compare_check_tensor(module_value: torch.Tensor, graph_value: torch.Tensor, what: str,
@@ -1874,10 +1905,7 @@ class _Builder:
         s1 = self.shapes(n)[0]
         if isinstance(mod, nn.Embedding):
             builds = [m[n.target] for m in self.modules]
-            if any(b.max_norm is not None for b in builds):
-                raise FrontendError(f"{path}: nn.Embedding max_norm requires a general row-wise weight-manifold "
-                                    "projection rule with forward-time parameter mutation")
-            if len({(b.padding_idx, b.scale_grad_by_freq, b.sparse) for b in builds}) != 1:
+            if len({(b.padding_idx, b.scale_grad_by_freq, b.sparse, b.max_norm, b.norm_type) for b in builds}) != 1:
                 raise FrontendError(f"{path}: nn.Embedding options must not vary with a scaling axis")
             if mod.sparse and mod.scale_grad_by_freq:
                 raise FrontendError(f"{path}: nn.Embedding scale_grad_by_freq is not supported with sparse gradients")
@@ -1893,6 +1921,7 @@ class _Builder:
                 embedding["scale_grad_by_freq"] = True
             if embedding:
                 y.producer.attrs["embedding"] = embedding
+            self.limit_lookup_rows(y, mod.max_norm, mod.norm_type)
             axes = self.rebase_position_lineage(x.axes, ids, n.args[0])
             return Value(y, axes + [Axis("feat", out)])
         if isinstance(mod, nn.Linear):
@@ -2309,6 +2338,15 @@ class _Builder:
             self.traced.linear_nodes[y.name] = (input_node, node, transpose_storage)
         return y
 
+    def limit_lookup_rows(self, y: Tensor, max_norm: float | None, norm_type: float) -> None:
+        """torch's ``max_norm``: the looked-up rows are renormalised in place into the norm ball before the lookup."""
+        if max_norm is None:
+            return
+        try:
+            self.g.limit_columns(y, NormBall(float(max_norm), float(norm_type)))
+        except ValueError as error:
+            raise FrontendError(str(error)) from error
+
     def parameter_uses(self, node: str, feature_axis: int | tuple[int, ...] = -1) -> Mono:
         """Hard batch-times-position count for a traced parameter use."""
         fx_node = self.groups[node][0]
@@ -2440,12 +2478,8 @@ class _Builder:
                 self.literal(n1, 2, "padding_idx"), self.literal(n1, 3, "max_norm"),
                 self.literal(n1, 4, "norm_type", 2.0), self.literal(n1, 5, "scale_grad_by_freq", False),
                 self.literal(n1, 6, "sparse", False))
-            if any(value is not None for value in max_norm):
-                raise FrontendError(f"{n1.name}: F.embedding max_norm requires a general row-wise weight-manifold "
-                                    "projection rule with forward-time parameter mutation")
-            if len(set(norm_type)) != 1 or norm_type[0] != 2.0:
-                raise FrontendError(f"{n1.name}: F.embedding norm_type is only meaningful with unsupported max_norm")
-            if len(set(padding_idx)) != 1 or len(set(scale_by_freq)) != 1 or len(set(sparse)) != 1:
+            if (len(set(padding_idx)) != 1 or len(set(scale_by_freq)) != 1 or len(set(sparse)) != 1
+                    or len(set(max_norm)) != 1 or len(set(norm_type)) != 1):
                 raise FrontendError(f"{n1.name}: F.embedding options must not vary with a scaling axis")
             if sparse[0] and scale_by_freq[0]:
                 raise FrontendError(f"{n1.name}: F.embedding scale_grad_by_freq is not supported with sparse gradients")
@@ -2463,6 +2497,10 @@ class _Builder:
                 embedding["scale_grad_by_freq"] = True
             if embedding:
                 y.producer.attrs["embedding"] = embedding
+            if weight.parameter_map is not None and max_norm[0] is not None:
+                raise FrontendError(f"{n1.name}: F.embedding max_norm renormalises the stored weight in place; "
+                                    "a parameter map makes it a temporary")
+            self.limit_lookup_rows(y, max_norm[0], norm_type[0])
             axes = self.rebase_position_lineage(ids.axes, encoded, n1.args[0])
             return Value(y, axes + [Axis("feat", out)])
         if t is F.linear:
