@@ -3,7 +3,10 @@
    size-weighted mean, when one part's term dominates the others (a computable check); the flat update's rank and cap
    (`updateGains_flat_sound`'s `hrq`, `hRq`) from the sizes themselves: r = min(fan_in, fan_out) and the cap R are
    counts, exact powers of N. -/
-import TensorEngine.Proofs.RuleCheck.Lower
+import TensorEngine.Proofs.RuleCheck.Bridge3Rule
+import TensorEngine.Proofs.RuleCheck.Concat
+import TensorEngine.Proofs.RuleCheck.LowerBasic
+import TensorEngine.Proofs.RuleCheck.PerOp4
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false

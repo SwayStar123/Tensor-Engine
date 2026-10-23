@@ -7,9 +7,6 @@ import Mathlib.Basic.Real.Sign
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
-import TensorEngine.Generated.Steps
-import TensorEngine.Proofs.Common
-import TensorEngine.Proofs.Linear
 import TensorEngine.Proofs.Composition3.ReuseRound3
 
 open MeasureTheory ProbabilityTheory

@@ -2,9 +2,7 @@
    at every horizon. M = 1, σ = 1, x^0 = 1 (constant), x^(k+1) = g^k (instruction k + 1 multiplies W by the
    previous G-var: a linear recurrence g^(k+1) = W g^k / √n). The limit inputs are orthonormal (E 1·1 = 1,
    E ξ_i = 0, E ξ_i ξ_j = δ_ij), so the limit coefficient matrix is the identity and every pivot is 1. -/
-import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
-import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Programs.Kernel
 
 open MeasureTheory ProbabilityTheory Finset

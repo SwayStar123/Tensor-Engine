@@ -1,9 +1,37 @@
 # Findings
 
 Results the engine and its validation produced beyond reproducing published rules: what is believed now, and an
-index of the dated entries. **The full entries are in [`findings_log.md`](findings_log.md)**, newest first and kept
-verbatim. When code, docs or todo items cite "findings <date> '<title>'", that title is listed in the index below.
+index of the dated entries. **The full entries are in [`findings_log.md`](findings_log.md)**, newest first. When code,
+docs or todo items cite "findings <date> '<title>'", that title is listed in the index below.
 
+- [Post-filter transfer residuals remain descriptive](findings_log.md#2026-10-22--post-filter-transfer-residuals-remain-descriptive)
+
+- [Power-law decay asymptotics remain unverified](findings_log.md#2026-10-22--power-law-decay-asymptotics-remain-unverified)
+
+- [Sinkhorn's copied-stream cotangent is a contracting defect, exact zero only at epsilon zero](findings_log.md#2026-10-23--sinkhorns-copied-stream-cotangent-is-a-contracting-defect-exact-zero-only-at-epsilon-zero)
+- [mHC first-step copy deviations and residual-gate transient orders](findings_log.md#2026-10-23--mhc-first-step-copy-deviations-and-residual-gate-transient-orders)
+- [Half-depth normalised attention trades linearised scores for laziness](findings_log.md#2026-10-22--half-depth-normalised-attention-trades-linearised-scores-for-laziness)
+
+- [Alpha-half drift is not a width effect; the bootstrap is inconclusive](findings_log.md#2026-10-22--alpha-half-drift-is-not-a-width-effect-the-bootstrap-is-inconclusive)
+
+- [Normalised-stream transport remains conditional](findings_log.md#2026-10-23--normalised-stream-transport-remains-conditional)
+- [Product-onset coefficient is conditional](findings_log.md#2026-10-22--product-onset-coefficient-is-conditional)
+- [Smooth-map series use exact jets within an explicit budget](findings_log.md#2026-10-22--smooth-map-series-use-exact-jets-within-an-explicit-budget)
+- [Executed bounded decay has a float32 contraction gap](findings_log.md#2026-10-22--executed-bounded-decay-has-a-float32-contraction-gap)
+- [A depth supremum is not a uniform lower coefficient](findings_log.md#2026-10-22--a-depth-supremum-is-not-a-uniform-lower-coefficient)
+- [Norm epsilon is exact; frontier fill remains diagnostic](findings_log.md#2026-10-22--norm-epsilon-is-exact-frontier-fill-remains-diagnostic)
+- [Per-block UnitRMS reads the transform domain's fans](findings_log.md#2026-10-22--per-block-unitrms-reads-the-transform-domains-fans)
+- [Smooth-map VJPs explicitly reject windows requiring degree above eight](findings_log.md#2026-10-22--smooth-map-vjps-explicitly-reject-windows-requiring-degree-above-eight)
+- [QK-Clip decomposes paired contracted concatenations](findings_log.md#2026-10-22--qk-clip-decomposes-paired-contracted-concatenations)
+- [Base constants do not transfer across architectures by gauge; gates and exposure break even the one-scalar form](findings_log.md#2026-10-22--base-constants-do-not-transfer-across-architectures-by-gauge-gates-and-exposure-break-even-the-one-scalar-form)
+- [Executed Sinkhorn's logit response is projectively iteration-invariant](findings_log.md#2026-10-22--executed-sinkhorns-logit-response-is-projectively-iteration-invariant)
+- [Fading fixed-batch dropout has a typical correction at twice the noise exponent](findings_log.md#2026-10-22--fading-fixed-batch-dropout-has-a-typical-correction-at-twice-the-noise-exponent)
+- [Gaussian sign post-filter exponents follow its EMA clock](findings_log.md#2026-10-22--gaussian-sign-post-filter-exponents-follow-its-ema-clock)
+- [Same-estimator calibration leaves the Muon router contrast unresolved](findings_log.md#2026-10-22--same-estimator-calibration-leaves-the-muon-router-contrast-unresolved)
+- [Copy-invariant Jacobians preserve centered-gradient scaling](findings_log.md#2026-10-22--copy-invariant-jacobians-preserve-centered-gradient-scaling)
+- [Same-estimator calibration leaves the Muon router contrast unresolved](findings_log.md#2026-10-22--same-estimator-calibration-leaves-the-muon-router-contrast-unresolved)
+- [Delta-rule capture law requires joint score/value independence](findings_log.md#2026-10-22--delta-rule-capture-law-requires-joint-scorevalue-independence)
+- [Capture laws distinguish executed identities from joint data dependence](findings_log.md#2026-10-22--capture-laws-distinguish-executed-identities-from-joint-data-dependence)
 - [Moment-candidate boundaries and transform-declared laws remain undetermined](findings_log.md#2026-10-15--moment-candidate-boundaries-and-transform-declared-laws-remain-undetermined)
 - [Constant decay horizon is conditionally final-loss optimal only at spectral matching](findings_log.md#2026-10-15--constant-decay-horizon-is-conditionally-final-loss-optimal-only-at-spectral-matching)
 - [Fixed-filter response remains a stated law](findings_log.md#2026-10-15--fixed-filter-response-remains-a-stated-law)
@@ -24,9 +52,7 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
   columns](findings_log.md#2026-10-14--executed-sinkhorn-copy-semantics-distinguish-exact-and-regularised-columns)
 - [Read bounds distinguish vanishing, nondegenerate and unknown](findings_log.md#2026-10-15--read-bounds-distinguish-vanishing-nondegenerate-and-unknown)
 - [Post-filter joint clock is conditional algebra](findings_log.md#2026-10-15--post-filter-joint-clock-is-conditional-algebra)
-
 - [Fixed-window attention scales with visible keys, not stored keys](findings_log.md#2026-10-15--fixed-window-attention-scales-with-visible-keys-not-stored-keys)
-
 - [Mixed coupling certificates compose](findings_log.md#2026-10-15--mixed-coupling-certificates-compose)
 - [Regional coupling certificates are conditional on the encoded family](findings_log.md#2026-10-15--regional-coupling-certificates-are-conditional-on-the-encoded-family)
 - [The exact norm minimum works with piecewise scales](findings_log.md#2026-10-15--the-exact-norm-minimum-works-with-piecewise-scales)
@@ -35,133 +61,89 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 - [Normal form without a Cartesian search](findings_log.md#2026-10-14--normal-form-without-a-cartesian-search)
 - [Coupled rules are sampled, not exact](findings_log.md#2026-10-14--coupled-rules-are-sampled-not-exact)
 - [Joint symmetry preserves diffuse capture under RMS renormalisation](findings_log.md#2026-10-15--joint-symmetry-preserves-diffuse-capture-under-rms-renormalisation)
-
 - [Sample-wise RMS renormalisation does not preserve diffuse capture](findings_log.md#2026-10-15--sample-wise-rms-renormalisation-does-not-preserve-diffuse-capture)
-
 - [Normalised residual capture depends on alpha and subtraction](findings_log.md#2026-10-15--normalised-residual-capture-depends-on-alpha-and-subtraction)
-
 - [Feature reductions inherit fixed-linear-map scaling](findings_log.md#2026-10-15--feature-reductions-inherit-fixed-linear-map-scaling)
-
 - [Cross-entropy gain-lr correction leaves trained weights open](findings_log.md#2026-10-15--cross-entropy-gain-lr-correction-leaves-trained-weights-open)
-
 - [Depth-tied capture needs a shared-update cone](findings_log.md#2026-10-15--depth-tied-capture-needs-a-shared-update-cone)
 - [Conditional capture alternatives do not change coefficients](findings_log.md#2026-10-14--conditional-capture-alternatives-do-not-change-coefficients)
-
 - [Obstructed capture does not determine an lr](findings_log.md#2026-10-14--obstructed-capture-does-not-determine-an-lr)
 - [Capture-law sums require a non-cancellation premise](findings_log.md#2026-10-14--capture-law-sums-require-a-non-cancellation-premise)
 - [Shared depth parameters do not inherit per-layer Muon descent](findings_log.md#2026-10-14--shared-depth-parameters-do-not-inherit-per-layer-muon-descent)
 - [Muon capture is proved for rule A; rule B is input dependent](findings_log.md#2026-10-14--muon-capture-is-proved-for-rule-a-rule-b-is-input-dependent)
-
 - [α = ½ depth-coherence measurements are finite-range evidence](findings_log.md#2026-10-14--α--½-depth-coherence-measurements-are-finite-range-evidence)
-
 - [Fixed spatial maps have exact TP execution](findings_log.md#2026-10-14--fixed-spatial-maps-have-exact-tp-execution)
 - [Spatial extent changes are not reshapes](findings_log.md#2026-10-14--spatial-extent-changes-are-not-reshapes)
-
 - [A normalised residual's α = ½ step was infeasible through a stale norm scale](findings_log.md#2026-10-14--a-normalised-residuals-α--½-step-was-infeasible-through-a-stale-norm-scale)
-
 - [Full-order radial VJPs retain epsilon past diagnostic crossovers](findings_log.md#2026-10-14--full-order-radial-vjps-retain-epsilon-past-diagnostic-crossovers)
 - [A normaliser's radial identity makes weighted reads of its input exact](findings_log.md#2026-10-14--a-normalisers-radial-identity-makes-weighted-reads-of-its-input-exact)
-
 - [K3's step-0 TP rows are a fixed norm eps; the limit's eps handling hinges on a tolerance](findings_log.md#2026-10-14--k3s-step-0-tp-rows-are-a-fixed-norm-eps-the-limits-eps-handling-hinges-on-a-tolerance)
 - [Frontier TP runs saturate the fill; replica table stale](findings_log.md#2026-10-14--frontier-tp-runs-saturate-the-fill-replica-table-stale)
 - [Four-step TP depth slopes were a particle artifact and a layer-average transient](findings_log.md#2026-10-13--four-step-tp-depth-slopes-were-a-particle-artifact-and-a-layer-average-transient)
-
 - [Hard use counts cap Muon rank](findings_log.md#2026-10-14--hard-use-counts-cap-muon-rank)
-
 - [CompleteP literal score scaling changes the query/key rules](findings_log.md#2026-10-14--completep-literal-score-scaling-changes-the-querykey-rules)
 - [CompleteP and engine differ on α = ½ hidden decay](findings_log.md#2026-10-14--completep-and-engine-differ-on-α--½-hidden-decay)
 - [Expert granularity moves routed-expert initialization](findings_log.md#2026-10-13--expert-granularity-moves-routed-expert-initialization)
 - [Activation correlation quadrature must scale with the feature RMS](findings_log.md#2026-10-12--activation-correlation-quadrature-must-scale-with-the-feature-rms)
-
 - [Imposed scales respect additive forward maxima](findings_log.md#2026-10-13--imposed-scales-respect-additive-forward-maxima)
-
 - [Executed AdamW witnesses require positive epsilon](findings_log.md#2026-10-14--executed-adamw-witnesses-require-positive-epsilon)
-
 - [Fixed-dominant damping needs distinct response data](findings_log.md#2026-10-13--fixed-dominant-damping-needs-distinct-response-data)
 - [Fixed-filter transfer requires two response scalings](findings_log.md#2026-10-13--fixed-filter-transfer-requires-two-response-scalings)
 - [Composite transforms require one memory clock](findings_log.md#2026-10-12--composite-transforms-require-one-memory-clock)
 - [Optimizer memory is transform configuration](findings_log.md#2026-10-12--optimizer-memory-is-transform-configuration)
 - [Batch / duration transfer depends on transform memory and response](findings_log.md#2026-10-12--batch--duration-transfer-depends-on-transform-memory-and-response)
-
 - [The public bisection reproduces both engine depth-rule arms](findings_log.md#2026-10-13--the-public-bisection-reproduces-both-engine-depth-rule-arms)
 - [An imposed α = ½ residual scale derives an α = 1 network unless init is depth-independent](findings_log.md#2026-10-13--an-imposed-α--½-residual-scale-derives-an-α--1-network-unless-init-is-depth-independent)
 - [Damped first steps: review correction](findings_log.md#2026-10-12--damped-first-steps-review-correction)
-
 - [Optimizer response, not covariance, controls normalised updates](findings_log.md#2026-10-12--optimizer-response-not-covariance-controls-normalised-updates)
-
 - [Conditional squared coherence, not unconditional covariance, controls first-step Adam](findings_log.md#2026-10-12--conditional-squared-coherence-not-unconditional-covariance-controls-first-step-adam)
-
 - [Learned-gain coherence across measured depths](findings_log.md#2026-10-12--learned-gain-coherence-across-measured-depths)
-
 - [External one-step support for the full untied PROP channel](findings_log.md#2026-10-12--external-one-step-support-for-the-full-untied-prop-channel)
 - [Depth coherence validation rejects the unsplit channel model](findings_log.md#2026-10-12--depth-coherence-validation-rejects-the-unsplit-channel-model)
-
 - [Scales are piecewise monomials](findings_log.md#2026-10-12--scales-are-piecewise-monomials)
 - [Batch / duration rules depend on the optimizer's memory class; fixed-β transforms need a response law](findings_log.md#2026-10-12--batch--duration-rules-depend-on-the-optimizers-memory-class-fixed-β-transforms-need-a-response-law)
 - [Adam's batch / duration rule is a two-moment normalisation with three regimes](findings_log.md#2026-10-12--adams-batch--duration-rule-is-a-two-moment-normalisation-with-three-regimes)
-
 - [SDE factors fix noise and memory clocks, not the mean force](findings_log.md#2026-10-12--sde-factors-fix-noise-and-memory-clocks-not-the-mean-force)
 
 
 - [SGD adapter onset and fixed-beta transfer: descriptive measurements](findings_log.md#2026-10-12--sgd-adapter-onset-and-fixed-beta-transfer-descriptive-measurements)
-
 - [The AttnRes later-step detector lacks a power control](findings_log.md#2026-10-12--the-attnres-later-step-detector-lacks-a-power-control)
-
 - [Stacked transforms use block geometry; clipping follows retained score coordinates](findings_log.md#2026-10-11--stacked-transforms-use-block-geometry-clipping-follows-retained-score-coordinates)
-
 - [The AttnRes later-step counts are uncalibrated](findings_log.md#2026-10-11--the-attnres-later-step-counts-are-uncalibrated)
-
 - [AttnRes depth drift is optimizer-dependent, not solely an init transient](findings_log.md#2026-10-11--attnres-depth-drift-is-optimizer-dependent-not-solely-an-init-transient)
-
 - [Four-step TP residuals scale with depth](findings_log.md#2026-10-12--four-step-tp-residuals-scale-with-depth)
-
 - [TP adapter steps and unsupported dynamics](findings_log.md#2026-10-11--tp-adapter-steps-and-unsupported-dynamics)
-
 - [Adam's linear response has a scale absent from the sign regime](findings_log.md#2026-10-11--adams-linear-response-has-a-scale-absent-from-the-sign-regime)
-
 - [Attention logits: nondegeneracy belongs to the trained scale; at init it really conflicts with non-laziness](findings_log.md#2026-10-12--attention-logits-nondegeneracy-belongs-to-the-trained-scale-at-init-it-really-conflicts-with-non-laziness)
-
 - [Fixed-rank zero-init onset](findings_log.md#2026-10-12--fixed-rank-zero-init-onset)
-
 - [Batch Adam cancellation is a width-limit prediction, not a finite-width property](findings_log.md#2026-10-12--batch-adam-cancellation-is-a-width-limit-prediction-not-a-finite-width-property)
-
 - [Fixed-count reductions require verified physical axis roles](findings_log.md#2026-10-11--fixed-count-reductions-require-verified-physical-axis-roles)
 - [Post-filter normalisation requires fixed momentum for SDE transfer](findings_log.md#2026-10-10--post-filter-normalisation-requires-fixed-momentum-for-sde-transfer)
-
 - [Fixed-axis selections also require sparse first-step statistics](findings_log.md#2026-10-10--fixed-axis-selections-also-require-sparse-first-step-statistics)
 - [Growing-axis selection requires sparse backward rules](findings_log.md#2026-10-10--growing-axis-selection-requires-sparse-backward-rules)
 - [Constant folding must inspect keyword dependencies](findings_log.md#2026-10-10--constant-folding-must-inspect-keyword-dependencies)
 - [Batch-position L2 requires reduction-size rules](findings_log.md#2026-10-10--batch-position-l2-requires-reduction-size-rules)
 - [Cross-build selectors and batch-position feature axes](findings_log.md#2026-10-10--cross-build-selectors-and-batch-position-feature-axes)
-
 - [The engine fixes decay horizon; equivalence to final-loss-optimal decay is unproved](findings_log.md#2026-10-10--the-engine-fixes-decay-horizon-equivalence-to-final-loss-optimal-decay-is-unproved)
-
 - [HDEPTH shared-control correction](findings_log.md#2026-10-10--hdepth-shared-control-correction)
 - [Paired-null small-width search audit](findings_log.md#2026-10-09--paired-null-small-width-search-audit)
-
 - [A positions-derived update-rank cap is per parameter use](findings_log.md#2026-10-09--a-positions-derived-update-rank-cap-is-per-parameter-use)
-
 - [Finite and limit TP runs share engine-scale damping](findings_log.md#2026-10-10--finite-and-limit-tp-runs-share-engine-scale-damping)
 - [TP Adam checks now exercise engine-scaled damping](findings_log.md#2026-10-09--tp-adam-checks-now-exercise-engine-scaled-damping)
-
 - [Delta-rule contradiction requires a certified executed gap](findings_log.md#2026-10-10--delta-rule-contradiction-requires-a-certified-executed-gap)
 - [Aggregate Adam pairing does not imply a tested-use action](findings_log.md#2026-10-10--aggregate-adam-pairing-does-not-imply-a-tested-use-action)
 - [Float saturation defeats bounded decay's ideal contraction](findings_log.md#2026-10-09--float-saturation-defeats-bounded-decays-ideal-contraction)
 - [Contracting decay conflicts with growing delta-rule memory](findings_log.md#2026-10-09--contracting-decay-conflicts-with-growing-delta-rule-memory)
-
 - [MSSP Regime III's router rules require its growing active count](findings_log.md#2026-10-09--mssp-regime-iiis-router-rules-require-its-growing-active-count)
-
 - [DeepSeek-V4's finite mHC projection ends with row normalization](findings_log.md#2026-10-09--deepseek-v4s-finite-mhc-projection-ends-with-row-normalization)
 - [StreamingLLM's learned sink is a token, not a denominator logit](findings_log.md#2026-10-09--streamingllms-learned-sink-is-a-token-not-a-denominator-logit)
 - [McCandlish averages a varying noise scale over training](findings_log.md#2026-10-09--mccandlish-averages-a-varying-noise-scale-over-training)
-
 - [The reflected smooth-readout bracket is SGD-specific](findings_log.md#2026-10-10--the-reflected-smooth-readout-bracket-is-sgd-specific)
 - [Adam coherence laws remain declared; covariance probes are diagnostics](findings_log.md#2026-10-09--adam-coherence-laws-remain-declared-covariance-probes-are-diagnostics)
 - [Degenerate activation constants follow executed autograd](findings_log.md#2026-10-08--degenerate-activation-constants-follow-executed-autograd)
 - [Constant prediction follows rendered values and dtype](findings_log.md#2026-10-07--constant-prediction-follows-rendered-values-and-dtype)
 - [LayerNorm constant prediction assumes centred iid coordinates](findings_log.md#2026-10-07--layernorm-constant-prediction-assumes-centred-iid-coordinates)
 - [Recorded maps and norm epsilon are part of constant prediction](findings_log.md#2026-10-07--recorded-maps-and-norm-epsilon-are-part-of-constant-prediction)
-
 - [A norm gain's first Adam step has stable logits, not only stable hidden RMS](findings_log.md#2026-10-07--a-norm-gains-first-adam-step-has-stable-logits-not-only-stable-hidden-rms)
 - [Pure-noise walk predictions are functions of shape, not cache history](findings_log.md#2026-10-07--pure-noise-walk-predictions-are-functions-of-shape-not-cache-history)
 - [Router scaling is a fan geometry question; fixed and growing expert counts select different rules](findings_log.md#2026-10-07--router-scaling-is-a-fan-geometry-question-fixed-and-growing-expert-counts-select-different-rules)
@@ -171,10 +153,26 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 - [Open conflict: Power Lines' AdamW timescale shrinks with tokens per parameter; the engine holds it fixed](findings_log.md#2026-10-06--open-conflict-power-lines-adamw-timescale-shrinks-with-tokens-per-parameter-the-engine-holds-it-fixed)
 - [PR #4 review corrections: shared parameters, explicit laws and theory-only constants](findings_log.md#2026-10-06--pr-4-review-corrections-shared-parameters-explicit-laws-and-theory-only-constants)
 
-## Current beliefs (summary; updated 2026-10-15)
+## Current beliefs (summary; updated 2026-10-22)
 
-Direct operand reads are classified from attained forward and change alternatives; mHC's Sinkhorn read is unknown
-(neither vanishing nor attained) under the copy-deviation rules ([findings_log](findings_log.md#2026-10-16--mhc-sinkhorn-reads-are-unknown-under-the-copy-deviation-rules)).
+At fixed LoRA rank, under the displayed fixed-gradient update formulas, the first zero-init adapter-output change is proportional to a squared-norm pushforward of independent Gaussian row projections ([findings log](findings_log.md#2026-10-22--correction-the-lora-law-is-only-identified-as-a-squared-norm-pushforward)).
+For decoupled MLA, paired contracted feature concatenations derive sqrt(eta) for the per-head NoPE query and key, eta
+for the per-head RoPE query, and no action for the shared RoPE key ([finding](findings_log.md#2026-10-22--qk-clip-decomposes-paired-contracted-concatenations)).
+
+
+Capture follows executed key masking and bounded-logit Sinkhorn. Delta-rule reads, routing, learned pooling and
+products preserve a capture law only under the explicit joint-independence premise; otherwise they remain unknown.
+
+Per-group base constants are task statistics, not architecture constants: across architectures they transfer only
+when each transferred value minimises the role-matched group's risk functional, one global scalar repairs them only
+under a common rescale of every role's functional, the gauge cannot change them on the entrywise degree-0 path, and an
+extra group on a role's output mode or an expert's exposure k/N shifts that role's optimum by a predicted amount
+([findings_log](findings_log.md#2026-10-22--base-constants-do-not-transfer-across-architectures-by-gauge-gates-and-exposure-break-even-the-one-scalar-form)).
+
+Direct operand reads are classified from attained forward and change alternatives; mHC's Sinkhorn reads stay `unknown`
+(neither vanishing nor attained): the copied-stream gradient is a contracting defect eps C rho^(K-1), exactly zero only at
+`eps = 0`, and the engine states the formula (gradient scale as the bound) unless the iteration growth is declared
+([findings_log](findings_log.md#2026-10-23--sinkhorns-copied-stream-cotangent-is-a-contracting-defect-exact-zero-only-at-epsilon-zero); [findings_log](findings_log.md#2026-10-16--mhc-sinkhorn-reads-are-unknown-under-the-copy-deviation-rules)).
 
 
 A fixed sliding-window attention mask scales by the number of unmasked keys per query, not the stored key extent;
@@ -189,15 +187,18 @@ sum's are fan-in^1/2 and one. `keepdim` changes only the physical size-one axes.
 Under Muon or HyperP, a router at its per-axis rule has a vanishing trained score scale where its expert count and
 input width grow together, although either coordinate axis alone is nondegenerate. The sampled joint rule avoids it and
 is returned where its evaluation settles (the MoE block), not in the frontier replicas (their residual streams do not
-settle at it). Whether real MoE gradients realize the assumed alignment is unverified.
+settle at it). A finite-width shipped-path measurement leaves Adam consistent with its shuffled-alignment null; Muon's
+contrast lies at the empirical interval boundary and remains unresolved at the calibration's Monte Carlo resolution.
 
 Padding and nearest interpolation change coordinate provenance: they are spatial transforms, not value-preserving
 reshapes. Their fixed coordinate maps have exact Tensor Programs semantics; moment, first-step and TP fluctuation
 rules remain open and reject explicitly.
 
-For fixed-output norms, the TP limit expands every radial-VJP combination retained in `WINDOW` and always carries the
-epsilon term; crossovers beyond `updates.REACH` are diagnostic only. Growing-dimension L2 and other zero means parity
-cannot prove remain on the executed or null-tested paths.
+The TP limit computes smooth-map coefficients with exact Taylor jets through degree 12, at a cost exponential
+in the degree; denser general maps reject explicitly. For fixed-output norms, it expands every radial-VJP combination retained in `WINDOW` and retains every
+epsilon radial term exactly at the order given by its series exponents. The crossover of the leading radial and ordinary
+monomials is a diagnostic (the minimum over slices), not a deletion rule. Growing-dimension L2 and other zero means
+parity cannot prove remain on the executed or null-tested paths.
 
 Expert granularity changes routed input initialization by g^-1/2 and routed output
 initialization by g^1/2, where g is expert granularity; RoPE changes no exponent. Corrected replicas' derived rows are
@@ -208,10 +209,12 @@ gradient histories. Measurements through depth 128 are finite-range evidence, no
 witness establishes only a conditional bound and nonzero parameter steps, not positive transformer-stream displacement.
 
 Post-filter transfer is conditional on user-stated stationary mean-response and integrated-covariance scalings;
-centring alone supplies neither, and missing or incompatible matching data are undetermined. For one degree-zero
-normaliser after a filter with $1-\mu\asymp h^\kappa$, conditional algebra gives lr
-$h^{(1+\kappa)/2}$ and coupled decay $h^{(1-\kappa)/2}$ if the conjectured response exponents hold. The product limit
-needed to select a decoupled-decay exponent over $D=B/h$ updates is open. The nonlinear
+centring alone supplies neither, and missing or incompatible matching data are undetermined. Scalar sign with Gaussian
+innovations proves the response exponents for $0\leq\kappa<1$; RMS and matrix maps remain unresolved, so this instance
+does not establish a rule from degree-zero homogeneity. For a normaliser after a filter with
+$1-\mu\asymp h^\kappa$, conditional algebra gives lr $h^{(1+\kappa)/2}$ and coupled decay
+$h^{(1-\kappa)/2}$ when those response exponents hold. The product limit
+needed to select a decoupled-decay exponent over $D=B/h$ updates is open. The general nonlinear
 response scaling, functional limit, and corrector remain unproved. When fixed damping dominates, its response and
 covariance scalings are distinct inputs to the same
 matching equations; co-scaled response data do not determine them.
@@ -249,15 +252,15 @@ predicts. The earlier negative slopes were a TP particle artifact (`Trace.fill`)
 factor ([log](findings_log.md#2026-10-13--four-step-tp-depth-slopes-were-a-particle-artifact-and-a-layer-average-transient)).
 The 2026-10-05 frontier-replica table is stale. The trace fix of 2026-10-08 and engine-scale Adam ε add K3 TP-smaller
 rows: a fixed norm ε the limit resolves and the engine assumed away (now reported per op), plus 14 first-step Adam-ε
-rows ([log](findings_log.md#2026-10-14--k3s-step-0-tp-rows-are-a-fixed-norm-eps-the-limits-eps-handling-hinges-on-a-tolerance)). The replica runs saturate the fill, which moves only a few later-step verdicts
-([log](findings_log.md#2026-10-14--frontier-tp-runs-saturate-the-fill-replica-table-stale)).
+rows ([log](findings_log.md#2026-10-14--k3s-step-0-tp-rows-are-a-fixed-norm-eps-the-limits-eps-handling-hinges-on-a-tolerance)).
+Replica runs report `Trace.fill`, but no bound yet connects it to verdict error
+([log](findings_log.md#2026-10-22--norm-epsilon-is-exact-frontier-fill-remains-diagnostic)).
 Axis-dependent op multipliers marked as imposed constrain the maximum over the marked input's forward alternatives.
 Subdominant initialization exponents remain free, while an alternative that raises the maximum rejects. A norm's
 change is min(relative, saturated), solved exactly; a normalised residual with imposed α = ½ derives a
-depth-independent step (lr L^−½), resting on the stated, unproved normalised-stream transport hypothesis.
-
-The checked four-step attention and MLP residuals scale down with depth although the engine predicts depth order zero;
-the discrepancy is unexplained.
+depth-independent step (lr L^−½), resting on a stated pathwise tangent operator-norm hypothesis: measured exact
+suffix norms do not grow from L = 16 to 64 at init or after two Adam steps on the finite grid (n <= 64 at L = 64;
+n = 128 only at L = 16; L = 256 unrun); the trained Gaussian lemma is open.
 
 The six-input batch construction has exact population first-step orthogonality; every-step cancellation remains a
 conjecture, and the nonzero finite-width residual has no established rate ([log](findings_log.md#2026-10-12--batch-adam-cancellation-is-a-width-limit-prediction-not-a-finite-width-property)).
@@ -273,7 +276,7 @@ First-step coefficients reject reshape selections until sparse gradient moments 
 
 Frontend constant folding checks all positional and keyword dependencies; runtime-ID comparisons remain explicitly rejected.
 
-PR #4 review corrections: TP depth ties share parameters and summed gradients; first-step constants explicitly reject depth ties pending joint gradient laws. The TP training limit supports constant width dropout rates; fading rates are unsupported. Probe-conditioned constants are validation diagnostics, and group constants use unprobed theory. Dense input moments default to a stated Gaussian law. Desiderata enforcement is all-or-nothing, with unmet requirements and coupled-ray fallbacks reported.
+PR #4 review corrections: TP depth ties share parameters and summed gradients; first-step constants explicitly reject depth ties pending joint gradient laws. The TP training limit supports constant dropout rates and fixed-batch per-example fading masks only for `-1/2 <= e < 0`, retaining their corrections through reverse mode; more-negative exponents and fading coordinate masks are unsupported. Probe-conditioned constants are validation diagnostics, and group constants use unprobed theory. Dense input moments default to a stated Gaussian law. Desiderata enforcement is all-or-nothing, with unmet requirements and coupled-ray fallbacks reported.
 
 The dated log (`findings_log.md`) is the record; this section is what is currently believed, and how firmly.
 Where a log entry disagrees with this summary, the newer of the two wins. **Scale note:** experiments before commit dc7c72e
@@ -319,10 +322,11 @@ before they are relied on.
   - **CompleteP attention:** imposing the paper's literal $1/N$ score factor with fixed head dimension makes the
     engine's query/key rows differ from its shared hidden-weight row. Adding ALiBi as a fixed-table offset does not
     change those exponents; its numerical slopes and the paper's constant dimensions remain unverified.
-  - **Duration-dependent decay:** the SDE coefficients fix a trajectory-matching decay horizon; an external,
-    unverified noisy power-law result makes it final-loss optimal only at $\alpha=\min(\beta_0,2)$, and says joint
-    optimisation cannot yield Power Lines' polynomial horizon (fixed-$\eta$ fits can). Verify this result and run
-    arm-D / arm-N GPU validation.
+  - **Duration-dependent decay:** the SDE coefficients fix a trajectory-matching decay horizon. An external,
+    unverified power-law quadratic argument says it is final-loss optimal only at spectral matching
+    $\alpha=\beta=\min(\beta_0,2)$ and that joint optimisation cannot yield Power Lines' polynomial horizon, although
+    a fixed-$\eta$ fit can. The global asymptotics still need proof; arm-D / arm-N validation needs a JUPITER Slurm
+    bundle.
   - **The rule model:** a Lean model of the rules is tied to `rules.py` by a differential test. That test covers 30 op
     kinds in about 159k queries. A coverage gate lists the 4 frontier kinds and 6 activations that are not modelled
     yet. The pretrained-weight drift from cloud
@@ -344,8 +348,8 @@ before they are relied on.
     Theta(L)-coherent but is O(c²), so it changes only the constant. Multistep and joint width-depth limits remain open;
     coherence is explicitly assumed for momentum, decoupled decay, and stale state.
 
-- **The derived parameterization:** the two implicit desiderata are now constraints (T8); the 11 certified
-  derivations are order independent up to a certified gauge. The full quotient claim remains open.
+- **The derived parameterization:** the two implicit desiderata are now constraints (T8); 12 derivations have certified
+  engine-order maxima and one-sided gauge cones. Their all-orders claim remains open.
   - α = 1 holds for any training history.
   - α = ½ (depth-independent init; otherwise the derivation is α = 1, 2026-10-13) needs different blocks'
     propagated changes to add incoherently: a prefix bound on the executed prop channel (weaker than κ = O(1), λ_max(B)
@@ -362,6 +366,13 @@ before they are relied on.
   stream into attention lazy). Under the aligned-change assumption, muP's 1/d attention has a zero trained-change
   exponent. Measured slopes are near 0 for SGD and Muon and below 0 for Adam, without a calibrated acceptance test
   (unresolved for every optimizer). Growing-head collapse is outside the desideratum (2026-10-12).
+  A conditionally orthogonal depth-decaying branch contributes to a uniform upper bound but not to the lower
+  coefficient unless represented at finite depth (2026-10-22).
+  - **Attention:** nondegeneracy is asked of the trained scale: at init it conflicts with non-laziness for growing
+    head_dim (unit init logits make the stream into attention lazy). Under the aligned-change assumption, muP's 1/d
+    attention has a zero trained-change exponent. Measured slopes are near 0 for SGD and Muon and below 0 for Adam,
+    without a calibrated acceptance test (unresolved for every optimizer). Growing-head collapse is outside the
+    desideratum (2026-10-12).
 
 - **The optimizer calculus.**
   - Batch and duration exponents follow from each transform.
@@ -376,7 +387,7 @@ before they are relied on.
     branch-minus-stream write before renormalisation. Under the diffuse premise's joint sign symmetry and
     width-uniform lower sample-energy bound, RMS renormalisation preserves `DIFFUSE`; it maps `MEAN` to `UNKNOWN`.
   - Executed Muon satisfies proved rule-A and descent bounds. Measurements support row-space capture, while rule B is
-    architecture/input dependent and correlated routing, products and several KDA operations remain unknown.
+    architecture/input dependent; correlated routing, learned pooling and products remain conditional.
   - The sign-coherence law fan_in / √P_eff holds exactly, constant included, in the Gaussian model (cloud task T3).
   - In the ε-dominant linear response, 1/P_eff describes only the relative coherent term: the action second moment
     additionally scales as w/ε². This factor has zero exponent when the engine-prescribed ε tracks the gradient.
@@ -414,7 +425,9 @@ before they are relied on.
     is the frozen layer-0 embedding and its pinned zero changes are not the predicted typical-layer stream. At finite
     width step 1 and the SGD deficit hold, while
     steps 2-4 carry an n^-1/2 transient (pre-registered slopes failed there; post hoc two-term fits place the onset at
-    step 2). The ~ln n onset for gradient-linear steps additionally uses a stated linearisation with undetermined λ.
+    step 2). For a verified scalar product saddle, a caller-supplied constant Jacobian conditionally gives the leading
+    crossing coefficient `d / ln(λ)`; amplitude and threshold leave an unknown O(1) intercept. The graph prerequisite
+    and Jacobian remain underived (2026-10-22).
   - The lr-free gap (+0.21 on 2026-10-03; +0.24 against tuned SP in the 2026-10-06 runs) is caused neither by the
     frozen base nor by A's init.
   - On the sphere, A's radius is a gauge for B's lr (exact symmetry, verified), and the sphere executor is not the
@@ -429,7 +442,7 @@ before they are relied on.
     while the engine's n^-1 is stable. The shares' constants are not predicted (b ~ 1e-3 .. 1e-2).
   - "Hidden tensors are Theta(1) in training where a saturating op reads them" (at init until 2026-10-12) and
     "blocks are not lazy" are constraints (`Assumptions.desiderata`), not an order. For the 12 certified derivations
-    every solve is order independent up to a certified gauge. alpha = 1 follows from non-laziness given that blocks' own updates add coherently (the default,
+    every solve has a certified engine-order maximum and one-sided gauge cone. alpha = 1 follows from non-laziness given that blocks' own updates add coherently (the default,
     measured); stated incoherent it gives alpha = 1/2. The desideratum alone does not decide between them.
   - The master theorem covers rectangular weights, per-head blocks (fixed head_dim, H ~ n), GQA / MQA, MoE experts and
     top-k at init, and trained limits for one attention layer (T steps, frozen stream) and one all-parameter step (T10).
@@ -437,13 +450,16 @@ before they are relied on.
   axis); a one-axis permutation is not claimed. Under bounded logits and small positive epsilon, Lean proves
   iteration-uniform entries and a Theta(epsilon) column-defect band. Its defect sensitivity gives an epsilon-scaled
   source-constant rule only at fixed matrix size; growing size uses the whole bound. The full logit-Jacobian and Lean
-  `mix` / `copy_backward` combination semantics remain open.
+  `mix` / `copy_backward` combination semantics remain open. At zero epsilon the two-step TP fixture agrees on the
+  reported copy deviations (only `xh` differs at step 1), but the residual gate's first two transient gradient orders
+  are smaller in TP than in `onset.orders` (findings 2026-10-23 "mHC first-step copy deviations and residual-gate
+  transient orders"; finite width supports TP at step 0). Copy-invariant Jacobians pass centered cotangents;
+  Jacobians varying along the copy axis, including RoPE on its rotary dimension, retain the whole-gradient bound.
 
 **Likely, not established** (single seed and/or pre-fix):
-- **Post-filter-normalised momentum may keep β fixed under batch/duration transfer.** Scaling 1 − β with SDE time has
-  no diffusive limit. At width 16, the uncalibrated descriptive energy ratios are 0.680 for batch 4 to 16 and 1.054
-  for duration 512 to 2048 tokens. Detector calibration, a prospectively frozen margin, and longer horizons remain
-  open.
+- **Post-filter-normalised fixed-β transfer remains unsettled in the tested width-16 pure-noise fixture.** Three
+  12-pair blocks: batch 4→16 within 1% of the approximate finite-horizon recursion; duration through 16x tokens falls
+  0.4-7.2% short, neither explained nor excluded by the map-error band. No valid null for cross-condition residuals yet (findings 2026-10-22).
 - (α ⅔, level 2), chosen at d_model 128, also beats tuned cosine at d_model 512 / 8 blocks (2k-4k, 3 seeds; 8k, one
   seed): one configuration, not a default yet;
 - the LoRA lr-free fix B lr x8 with level x2 (gap +0.242 → +0.031 at width 256); its width dependence;
@@ -503,6 +519,8 @@ Schedule-free on the sphere and `CurvatureFeedback` were superseded by the anyti
 
 ## Index of entries (newest first; full text in `findings_log.md`)
 
+- [Correction: the LoRA law is only identified as a squared-norm pushforward](findings_log.md#2026-10-22--correction-the-lora-law-is-only-identified-as-a-squared-norm-pushforward)
+- [Fixed-rank LoRA's first fixed-gradient change has squared-norm form](findings_log.md#2026-10-22--fixed-rank-loras-first-fixed-gradient-change-has-squared-norm-form)
 - [Depthwise convolution is vector-like along channel width](findings_log.md#2026-10-07--depthwise-convolution-is-vector-like-along-channel-width)
 
 **2026-10-08**

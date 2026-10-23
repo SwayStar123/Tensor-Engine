@@ -11,9 +11,8 @@
    the high-degree part of a test function lives in the tail of ‖u‖^(p+1). -/
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
-import TensorEngine.Proofs.StableDegree.Defs
-import TensorEngine.Proofs.Programs.Stability.Transfer
 import TensorEngine.Proofs.Limits.Netsor
+import TensorEngine.Proofs.StableDegree.Defs
 
 open MeasureTheory ProbabilityTheory Filter Topology Finset
 

@@ -7,7 +7,6 @@
    its initial value minus η Σ_(r<t,p') g ⊗ in / √n with the scaled backward signal g and the input in of event
    (r, p') (`gQ`, `gK`, `gV` with the inputs H_p' for W_Q, W_K, W_V; `gy` with the inputs A_rp' for W_O). -/
 import Mathlib.Analysis.Real.Sqrt
-import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.AttentionLimit.Exec1
 
 open Finset

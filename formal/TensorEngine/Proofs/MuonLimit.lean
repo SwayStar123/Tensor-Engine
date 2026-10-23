@@ -8,7 +8,6 @@
    clipped program), `Pivots` (nondegeneracy), `LimCongr` (equal limits), `Final` (the clip internal), `TauGen` / `TauPos` (τ*_w > 0). -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Generated.MuonLimit
-import TensorEngine.Proofs.Common
 import TensorEngine.Proofs.Programs.Muon.TauPos
 
 open MeasureTheory ProbabilityTheory

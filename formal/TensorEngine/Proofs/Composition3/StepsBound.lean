@@ -16,14 +16,11 @@ import Mathlib.MeasureTheory.Measure.MeasureSpaceDef
 import Mathlib.Basic.Real.Basic
 import Mathlib.Tactic.Ring
 import Mathlib.Tactic.NormNum
-import TensorEngine.Proofs.Composition3.Layer
 
 open MeasureTheory ProbabilityTheory
 
 namespace TensorEngine
 namespace Comp3
-
-open Ops
 
 set_option linter.unusedSectionVars false
 

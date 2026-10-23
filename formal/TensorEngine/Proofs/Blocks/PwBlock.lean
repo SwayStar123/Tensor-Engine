@@ -12,11 +12,8 @@
    Result (`block_master_pw`): for a piecewise test expression f of the K block rows whose kinks have no atom under the
    limit law, (1/m) Σ_j f(block j) → E f(blockZ) in probability, under rank stability of the embedded program (which
    holds with no hypothesis when no matrix is used twice before the horizon: `SingleUse.lean`). -/
-import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
-import Mathlib.Algebra.BigOperators.Ring.Finset
-import TensorEngine.Proofs.Blocks.Block
-import TensorEngine.Proofs.Blocks.PLx
+import TensorEngine.Proofs.Blocks.Witness
 import TensorEngine.Proofs.Programs.NonSmooth.Thm
 
 open MeasureTheory ProbabilityTheory Filter Topology
@@ -287,9 +284,6 @@ lemma measurable_flatB {K : ℕ} : Measurable (flatB (D := D) (K := K)) :=
 lemma pl_asmMapT_coord (hD : 0 < D) (K : ℕ) (q : Fin (K * D)) :
     PseudoLipschitz (fun u => asmMapT (D := D) K u q) (|1| * (D : ℝ) ^ (0 + 1)) 0 :=
   pl_comp_lin (pl_coord q) (asmMapT (D := D) K) D (by exact_mod_cast hD) (asmMapT_zero K) (asmMapT_lip K)
-
-lemma asmMapT_eq (K : ℕ) (u : Fin (K * (D * D)) → ℝ) (q : Fin (K * D)) :
-    asmMapT (D := D) K u q = asmRow D u (finProdFinEquiv.symm q).1 (finProdFinEquiv.symm q).2 := rfl
 
 variable (S)
 

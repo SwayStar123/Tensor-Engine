@@ -16,7 +16,7 @@ open MeasureTheory ProbabilityTheory Finset
 
 namespace TensorEngine.Rules.TrainedAttn.Gw
 
-open Exp Claims TensorEngine.Rules Ops Trained.Witness
+open Exp TensorEngine.Rules Ops Trained.Witness
 
 variable [Cfg]
 
@@ -100,71 +100,6 @@ theorem nn_le (N : ℝ) (hN : 1 ≤ N) : (nn N : ℝ) ≤ 3 * Cfg.Hn * N := by
   have : (nn N : ℝ) = Cfg.Hn * (D N : ℝ) := by simp [nn, H]
   rw [this]
   nlinarith
-
-/-- **The scores' CLT bound** (`fS`, with K_S = 1: the engine's quantity q_q q_k is at least (128 d_model / N)²). -/
-theorem fS_ok (N : ℝ) (hN : 1 ≤ N) :
-    tE Ev (fun N ω => msHT (net N ω).S) N
-      ≤ 1 * p.κ N ^ 2 * D N * ((q3 A r p V H D).1 N * (q4 A r p V H D).1 N) := by
-  have hN0 : 0 < N := by linarith
-  set B : ℝ := (1 / (D N : ℝ)) ^ 2 * (D N : ℝ) * ((nn N : ℝ) ^ 2 / N ^ 2) with hB
-  have hHT : (0 : ℝ) < (H N : ℝ) * (T N : ℝ) := by
-    have := H_pos N
-    have := T_pos N
-    positivity
-  have hint : Integrable (fun ω : Om N => msHT (net N ω).S) (gaussPi (Idx N)) := by
-    unfold msHT
-    exact (integrable_finset_sum _ fun hd _ => integrable_finset_sum _ fun s _ => (S_sq N hN0 hd s).1).div_const _
-  have h1 := tE_le_integral (fun N ω => msHT (net N ω).S) N (fun ω => by
-    unfold msHT; positivity) hint
-  refine h1.trans ?_
-  have h2 : ∫ ω : Om N, msHT (net N ω).S ∂(gaussPi (Idx N)) ≤ B := by
-    unfold msHT
-    rw [integral_div, integral_finset_sum _ fun hd _ => integrable_finset_sum _ fun s _ => (S_sq N hN0 hd s).1]
-    simp_rw [integral_finset_sum _ fun s _ => (S_sq N hN0 _ s).1]
-    rw [div_le_iff₀ hHT]
-    calc ∑ hd : Fin (H N), ∑ s : Fin (T N), ∫ ω : Om N, ((net N ω).S hd s) ^ 2 ∂(gaussPi (Idx N))
-        ≤ ∑ _hd : Fin (H N), ∑ _s : Fin (T N), B :=
-          Finset.sum_le_sum fun hd _ => Finset.sum_le_sum fun s _ => (S_sq N hN0 hd s).2
-      _ = B * ((H N : ℝ) * (T N : ℝ)) := by
-          simp only [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul]; ring
-  refine h2.trans ?_
-  have hD0 : (0 : ℝ) < D N := by exact_mod_cast D_pos N
-  have hκD : 0 ≤ p.κ N ^ 2 * (D N : ℝ) := by positivity
-  have hn0 : (0 : ℝ) ≤ nn N := Nat.cast_nonneg _
-  have hq : ((nn N : ℝ) / N) ^ 2 ≤ (q3 A r p V H D).1 N * (q4 A r p V H D).1 N := by
-    have a := q3_ge N hN
-    have b := q4_ge N hN
-    have c : (nn N : ℝ) / N ≤ 128 * (nn N : ℝ) / N := by
-      rw [div_le_div_iff_of_pos_right hN0]; nlinarith
-    have c0 : 0 ≤ (nn N : ℝ) / N := by positivity
-    rw [sq]
-    exact mul_le_mul (c.trans a) (c.trans b) c0 ((c0.trans (c.trans a)))
-  have hκ : p.κ N = 1 / (D N : ℝ) := rfl
-  calc B = p.κ N ^ 2 * (D N : ℝ) * ((nn N : ℝ) ^ 2 / N ^ 2) := by rw [hB, hκ]
-    _ = p.κ N ^ 2 * (D N : ℝ) * ((nn N : ℝ) / N) ^ 2 := by rw [div_pow]
-    _ ≤ p.κ N ^ 2 * (D N : ℝ) * ((q3 A r p V H D).1 N * (q4 A r p V H D).1 N) :=
-        mul_le_mul_of_nonneg_left hq hκD
-    _ = 1 * p.κ N ^ 2 * D N * ((q3 A r p V H D).1 N * (q4 A r p V H D).1 N) := by ring
-
-/-- **The logits' CLT bound** (`fU`, with K_U = 1). -/
-theorem fU_ok (N : ℝ) (hN : 1 ≤ N) :
-    tE Ev (fun N ω => meanSquare (V N) (net N ω).lg) N
-      ≤ 1 * p.ku N ^ 2 * p.sU N ^ 2 * (nd H D N : ℝ) * p.γf N ^ 2 := by
-  have hN0 : 0 < N := by linarith
-  have hV : (0 : ℝ) < V N := by exact_mod_cast V_pos N
-  have hint : Integrable (fun ω : Om N => meanSquare (V N) (net N ω).lg) (gaussPi (Idx N)) := by
-    simp only [meanSquare_eq]
-    exact (integrable_finset_sum _ fun v _ => (lg_sq N hN0 v).1).div_const _
-  have h1 := tE_le_integral (fun N ω => meanSquare (V N) (net N ω).lg) N (fun ω => meanSquare_nonneg _ _) hint
-  refine h1.trans ?_
-  simp only [meanSquare_eq]
-  rw [integral_div, integral_finset_sum _ fun v _ => (lg_sq N hN0 v).1, div_le_iff₀ hV]
-  calc ∑ v : Fin (V N), ∫ ω : Om N, ((net N ω).lg v) ^ 2 ∂(gaussPi (Idx N))
-      ≤ ∑ _v : Fin (V N), (N ^ 2)⁻¹ * (nn N : ℝ) := Finset.sum_le_sum fun v _ => (lg_sq N hN0 v).2
-    _ = 1 * p.ku N ^ 2 * p.sU N ^ 2 * (nd H D N : ℝ) * p.γf N ^ 2 * (V N : ℝ) := by
-        simp only [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul, p, nd, inv_pow]
-        simp only [one_pow, mul_one, one_mul]
-        ring
 
 theorem exp_two_le : Real.exp 2 ≤ 8 := by
   have h1 : Real.exp 2 = Real.exp 1 ^ 2 := by rw [← Real.exp_nat_mul]; norm_num
@@ -288,34 +223,5 @@ theorem fZ_ok (N : ℝ) (hN : 1 ≤ N) :
     have hq := q5_nonneg' N hN
     have hT : (0 : ℝ) < T N := by exact_mod_cast T_pos N
     positivity
-
-/-- **`BaseOnly`**: the base point's forward claims and the integrability, for the Gaussian witness. -/
-theorem baseOnly : BaseOnly A r p V H D T net Ev (Cfg.Hn : ℝ) 1 8 1 := by
-  obtain ⟨M0, M1, hM⟩ := score_bounds_ex
-  have hH0 := hH_pos
-  refine ⟨fun N hN => fS_ok N hN, fun N hN => fZ_ok N hN, fun N hN => fU_ok N hN, ?_, ?_, ?_, ?_,
-    by positivity, by norm_num, by positivity, by norm_num⟩
-  · exact integrable_ev _ (fun N => meas_ms _ (meas_Z N)) (fun N ω => meanSquare_nonneg _ _) (fun N hN =>
-      ⟨1024 * (Cfg.Hn : ℝ) * (q5 A r p V H D).1 N / (T N : ℝ), fun ω hω => Z_ms_le N hN ω hω⟩)
-  · intro N c
-    refine integrable_ev (fun N ω => meanSquare (H N * D N) ((net N ω).dO c)) (fun N => meas_ms _ (meas_dO N c))
-      (fun N ω => meanSquare_nonneg _ _) (fun N hN => ?_) N
-    obtain ⟨CZ, C0, C1, C2, hW⟩ := attn_wo_bounds M0 M1 hM N hN
-    refine ⟨max C0 (max C1 C2), fun ω hω => ?_⟩
-    obtain ⟨-, h0, h1, h2⟩ := hW ω hω
-    fin_cases c
-    · exact h0.trans (le_max_left _ _)
-    · exact h1.trans ((le_max_left _ _).trans (le_max_right _ _))
-    · exact h2.trans ((le_max_right _ _).trans (le_max_right _ _))
-  · intro N c
-    refine integrable_ev (fun N ω => meanSquare (H N * D N) ((net N ω).dres c)) (fun N => meas_ms _ (meas_dres N c))
-      (fun N ω => meanSquare_nonneg _ _) (fun N hN => ?_) N
-    obtain ⟨Cr, Cy, hR⟩ := res_y_bounds M0 M1 hM N hN
-    exact ⟨Cr, fun ω hω => (hR ω hω).1 c⟩
-  · intro N c
-    refine integrable_ev (fun N ω => meanSquare (H N * D N) ((net N ω).dy c)) (fun N => meas_ms _ (meas_dy N c))
-      (fun N ω => meanSquare_nonneg _ _) (fun N hN => ?_) N
-    obtain ⟨Cr, Cy, hR⟩ := res_y_bounds M0 M1 hM N hN
-    exact ⟨Cy, fun ω hω => (hR ω hω).2 c⟩
 
 end TensorEngine.Rules.TrainedAttn.Gw

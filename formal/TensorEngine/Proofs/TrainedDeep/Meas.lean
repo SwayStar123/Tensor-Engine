@@ -2,9 +2,8 @@
    the input, the init matrices, the steps and the grown parts, so it is a.e.-strongly measurable when those are. Used
    for the integrability of the truncated quantities in the alpha = 1/2 argument (which integrates the change recursion)
    and in the witness. -/
-import Mathlib.Analysis.Real.Sqrt
 import Mathlib.Probability.Moments.Basic
-import TensorEngine.Proofs.TrainedDeep.ThmOne
+import TensorEngine.Proofs.TrainedDeep.Net
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false
@@ -235,10 +234,6 @@ theorem aesm_b (H : PNMeas M) (heps : 0 < M.eps) (N : ℝ) (l : ℕ) :
     AEStronglyMeasurable (fun ω => M.b N ω l) volume :=
   ((cont_blkB ((M.Wa l).kf N) ((M.Wb l).kf N) heps).comp_aestronglyMeasurable (M.aesm_blk H heps N l)).congr
     (ae_of_all _ fun ω => (M.b_eq N ω l).symm)
-
-theorem aesm_f (H : PNMeas M) (heps : 0 < M.eps) (L : ℕ) (N : ℝ) :
-    AEStronglyMeasurable (fun ω => M.f L N ω) volume :=
-  (cont_rmsnorm heps).comp_aestronglyMeasurable (M.aesm_xs H heps N L)
 
 end PNNet
 

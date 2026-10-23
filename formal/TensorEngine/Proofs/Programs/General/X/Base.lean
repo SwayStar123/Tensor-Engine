@@ -4,11 +4,8 @@
    the first a G-vars only, so it does not change when later G-vars are appended (`xin_snoc`); measurability
    (`Meas`) is the only assumption. This file: the input map, the Gram-Schmidt directions, the projections, the
    executed program. -/
-import Mathlib.Analysis.Real.Sqrt
 import Mathlib.Probability.Moments.Basic
-import Mathlib.Algebra.BigOperators.Ring.Finset
-import TensorEngine.Proofs.Programs.General.Answers
-import TensorEngine.Proofs.Programs.Transpose.ResampleTLaw
+import TensorEngine.Proofs.Programs.ResampleLaw
 
 open MeasureTheory ProbabilityTheory Finset
 

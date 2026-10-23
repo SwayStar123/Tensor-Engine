@@ -11,9 +11,9 @@ import Mathlib.Analysis.Real.Sqrt
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
-import TensorEngine.Proofs.ResidualLimit.Gauss
+import TensorEngine.Ops.Elementwise
 import TensorEngine.Proofs.ResidualLimit.Depth
-import TensorEngine.OpsReal.Elementwise
+import TensorEngine.Proofs.ResidualLimit.Gauss
 
 open MeasureTheory ProbabilityTheory Filter Topology
 

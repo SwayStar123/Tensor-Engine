@@ -8,6 +8,7 @@ import Mathlib.Analysis.Real.Sqrt
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
+import TensorEngine.Proofs.Limits.Defs
 import TensorEngine.Proofs.Rates.PairDefs
 
 open MeasureTheory ProbabilityTheory

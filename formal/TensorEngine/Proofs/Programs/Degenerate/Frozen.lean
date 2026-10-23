@@ -9,9 +9,7 @@
    stability theorem (`Stab.gvars_msClose'`, operator-norm bound discharged) keeps every G-var of P within o(1) of
    F's in mean square, by induction over instructions with the moments (`moments_close`); test averages of degree 1
    transfer (`Stab.avg_limit_transfer`). -/
-import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
-import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Programs.Degenerate.FrozenStab
 import TensorEngine.Proofs.Programs.Degenerate.Rank
 import TensorEngine.Proofs.Programs.Stability.Program

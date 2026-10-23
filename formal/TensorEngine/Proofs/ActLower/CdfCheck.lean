@@ -12,7 +12,6 @@
    the truncation) for |q| up to a few units when m is large enough (m = 30 covers |q| ≤ 4); for large |q| they are
    valid but loose. -/
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
-import Mathlib.Basic.Real.Basic
 
 namespace TensorEngine.ActLower
 

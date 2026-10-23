@@ -9,7 +9,6 @@
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.AdamBatch.IdealPL
 import TensorEngine.Proofs.Programs.Adam.OuterDefs
-import TensorEngine.Proofs.Programs.Outer.Basic
 import TensorEngine.Proofs.Programs.InProb.Outer
 
 open MeasureTheory Finset

@@ -16,7 +16,7 @@ open MeasureTheory ProbabilityTheory
 
 namespace TensorEngine.Rules.Bundles
 
-open Exp Claims
+open Exp
 
 variable {A : Finset String} {r : String → ℝ}
 

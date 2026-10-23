@@ -1,9 +1,7 @@
 /- ∂(ℓ ∘ f)/∂U_ij of the executed normalised network is act'(h1_i) dA_i x_j / n, dA = the executed norm backward
    `Ops.rmsnormGainVjp` of δx1 (`netGradUN_hasDerivAt`): the perturbation of U_ij moves a_i = act(h1_i) only, and the norm
    couples it to every coordinate of x1 (`hasDerivAt_rmsGain_path`). -/
-import Mathlib.Analysis.Real.Sqrt
 import Mathlib.Probability.Moments.Basic
-import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.NormLimit.NetGrad
 
 open MeasureTheory ProbabilityTheory Finset

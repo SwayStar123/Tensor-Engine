@@ -8,7 +8,6 @@
    Batch (`gradV_hasDerivAt`, `gradW_hasDerivAt`, `gradU_hasDerivAt`): the derivatives of the batch-mean loss
    (1/B) Σ_b ℓ_b(f(x_b)) are the batch means `gradV`, `gradW`, `gradU` used by the executed Adam step (`step`). -/
 import Mathlib.Analysis.Real.Sqrt
-import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.AdamBatch.Exec
 
 open Finset

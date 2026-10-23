@@ -9,7 +9,7 @@ import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.OpsReal
-import TensorEngine.Proofs.Sums
+import TensorEngine.Proofs.SumsBasic
 
 open Finset MeasureTheory ProbabilityTheory
 

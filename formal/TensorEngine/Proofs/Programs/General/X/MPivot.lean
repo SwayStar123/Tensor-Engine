@@ -12,7 +12,7 @@ import Mathlib.Analysis.Real.Sqrt
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
-import TensorEngine.Proofs.Programs.General.X.MlpTanh
+import TensorEngine.Proofs.Programs.General.X.MlpStep
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology
 

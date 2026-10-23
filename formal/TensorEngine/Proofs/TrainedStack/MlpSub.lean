@@ -3,8 +3,8 @@
    from θ to θ' (`mlpSub`): output f(x; θ) per token, its whole own change f(x; θ') − f(x; θ) in the shared channel, the
    prop channel f(x + s; θ') − f(x; θ'). Its four bounds hold for every stream and change (`mlpSub_bound`):
    F = aB² aA² G², U0 = 2 G² δB² aA² + 2 aB² Lφ² (2 G² δA² + 2 aA² δg²), U1 = 0, Λ = aB² Lφ² aA² G²/ε. -/
-import TensorEngine.Proofs.TrainedStack.AttnSub
 import TensorEngine.Proofs.Gelu.Pointwise
+import TensorEngine.Proofs.TrainedStack.AttnSub
 
 open Finset
 

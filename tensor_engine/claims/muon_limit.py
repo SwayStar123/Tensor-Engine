@@ -17,8 +17,7 @@ from __future__ import annotations
 from .core import Claim, claim_exports  # noqa: F401
 
 AREA = "MuonLimit"
-LEAN_IMPORTS = ("TensorEngine.Proofs.Programs.Stability.Defs", "TensorEngine.Proofs.Limits.Defs",
-                "TensorEngine.Proofs.Programs.General.X.MMom", "TensorEngine.Proofs.Programs.Muon.Defs")
+LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.Programs.Muon.Defs",)
 EXTRA_THEOREMS: tuple[str, ...] = ()
 
 _NETWORK = ("Network (`Programs.GenX.netOut`, as in `netsor_mlp_sgd_step_executed`): x ↦ f = ⟨v, act(W act(U x)/√n)⟩_n "

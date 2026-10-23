@@ -16,7 +16,7 @@ import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.Positivity
 import Mathlib.Tactic.FieldSimp
 import Mathlib.Tactic.NormNum
-import TensorEngine.Proofs.Elementwise
+import TensorEngine.Proofs.ElementwiseBasic
 import TensorEngine.Proofs.Gelu.Pointwise
 
 open Set

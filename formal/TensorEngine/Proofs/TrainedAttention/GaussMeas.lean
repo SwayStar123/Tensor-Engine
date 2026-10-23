@@ -1,9 +1,7 @@
 /- The Gaussian attention witness, part 2: measurability of the witness network's quantities (every coordinate of every
    tensor and every change is a measurable function of the draw), the mean squares used by the events and the
    integrability hypotheses. -/
-import Mathlib.Analysis.Real.Sqrt
 import Mathlib.Probability.Moments.Basic
-import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.TrainedAttention.GaussNet
 
 set_option linter.unusedSimpArgs false
@@ -15,7 +13,7 @@ open MeasureTheory ProbabilityTheory
 
 namespace TensorEngine.Rules.TrainedAttn.Gw
 
-open Exp Claims TensorEngine.Rules Ops Trained.Witness
+open Exp TensorEngine.Rules Ops Trained.Witness
 
 variable [Cfg]
 
@@ -201,10 +199,5 @@ theorem meas_ms {Ω : Type*} [MeasurableSpace Ω] {n : ℕ} (f : Ω → Fin n �
     Measurable fun ω => meanSquare n (f ω) := by
   simp only [meanSquare_eq]
   exact (Finset.measurable_sum _ fun i _ => (hf i).pow_const 2).div_const _
-
-theorem meas_msHT {Ω : Type*} [MeasurableSpace Ω] {H T : ℕ} (f : Ω → Fin H → Fin T → ℝ)
-    (hf : ∀ hd s, Measurable fun ω => f ω hd s) : Measurable fun ω => msHT (f ω) := by
-  unfold msHT
-  exact (Finset.measurable_sum _ fun hd _ => Finset.measurable_sum _ fun s _ => (hf hd s).pow_const 2).div_const _
 
 end TensorEngine.Rules.TrainedAttn.Gw

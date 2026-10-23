@@ -3,8 +3,8 @@
    parameters, so the nonlinearities must be jointly pseudo-Lipschitz in (moments, row) (`JointPL`). (Copy of
    `General/RowLoc.lean` for parameter arrays with a moment slot.) -/
 import Mathlib.Probability.Moments.Basic
-import TensorEngine.Proofs.Programs.General.X.MRowAlg
 import TensorEngine.Proofs.Programs.General.RowLoc
+import TensorEngine.Proofs.Programs.General.X.MMom
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology
 

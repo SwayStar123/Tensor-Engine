@@ -10,8 +10,12 @@
      op's own channel adds claims.DROPOUT_NOISE's r² E[x²] at the input's trained scale;
    * backward (claims.DROPOUT_FORWARD with g for x): the rule's one entry is the max of the claim's two terms
      (it once returned both terms as a list, which `solve._backward` read as two inputs' gradients and truncated). -/
-import TensorEngine.Proofs.RuleCheck.Backward3
-import TensorEngine.Proofs.RuleCheck.Delta3
+import TensorEngine.Proofs.RuleCheck.BackwardBasic
+import TensorEngine.Proofs.RuleCheck.Forward2Basic
+import TensorEngine.Proofs.RuleCheck.Present
+import TensorEngine.Rules.Backward
+import TensorEngine.Rules.Delta
+import TensorEngine.Rules.Forward
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false

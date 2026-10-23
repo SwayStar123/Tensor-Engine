@@ -18,13 +18,11 @@ from fractions import Fraction
 from .core import F, Claim, PROBABILITY, claim_exports  # noqa: F401
 
 AREA = "Calculus"
-# Lean modules the generated statements import (besides Mathlib and TensorEngine.OpsReal): Muon's executed
-# `Ops.orthogonalise` over ℝ (for the Newton-Schulz band of `spectral_entry_scale`)
-LEAN_IMPORTS = (
-    "Mathlib.Algebra.BigOperators.Ring.Finset",
-    "Mathlib.Analysis.Matrix.HermitianFunctionalCalculus",
-    "TensorEngine.OpsReal.Updates",
-)
+# Lean modules the generated statements import: Muon's executed `Ops.orthogonalise` over ℝ (for the Newton-Schulz band
+# of `spectral_entry_scale`)
+LEAN_IMPORTS: tuple[str, ...] = (
+                                 "Mathlib.Analysis.Matrix.HermitianFunctionalCalculus", "TensorEngine.Ops.Updates",
+                                 "TensorEngine.OpsReal")
 
 # Hypotheses and recursions shared by the statements about Adam's moments (executed in
 # `torch_optim.EngineOptimizer._direction` / `torch_precond.chain_direction`): zero-initialised EMAs

@@ -6,7 +6,7 @@
    norm. With a bounded number of heads (H ≤ β) the share is at most β times the average (`headSup_of_heads_le`), which
    is why the head_dim-growing block needs no hypothesis. -/
 import Mathlib.Algebra.BigOperators.Ring.Finset
-import TensorEngine.Proofs.TrainedAttention.Final
+import TensorEngine.Proofs.TrainedAttention.Local
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false

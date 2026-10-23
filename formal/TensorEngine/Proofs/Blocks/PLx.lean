@@ -2,7 +2,6 @@
    sums, composition with a Lipschitz outer function, coordinates. Used to show that per-block attention and gated
    expert nonlinearities are pseudo-Lipschitz (the hypothesis `Blocks.BlockPL`). -/
 import Mathlib.Probability.Moments.Basic
-import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Blocks.Witness
 
 open MeasureTheory ProbabilityTheory

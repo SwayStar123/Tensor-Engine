@@ -22,14 +22,8 @@ from .core import Claim, F, claim_exports
 
 AREA = "Coefficients"
 # Lean modules the generated statements import: the checker and the real semantics of its expressions
-LEAN_IMPORTS = (
-    "Mathlib.MeasureTheory.Integral.Bochner.Basic",
-    "Mathlib.Probability.CDF",
-    "Mathlib.Probability.Distributions.Gaussian.Real",
-    "Mathlib.Probability.Distributions.Gaussian.HasGaussianLaw.Independence",
-    "Mathlib.Probability.Moments.Covariance",
-    "TensorEngine.Proofs.Coefficients.Atoms",
-)
+LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Probability.CDF",
+                                 "Mathlib.Probability.Distributions.Gaussian.HasGaussianLaw.Independence", "TensorEngine.Proofs.Coefficients.Atoms")
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 
 _USED_BY = ("claims.coefficient_certificates (nondegeneracy: the limiting coefficient of each witness path's attained "

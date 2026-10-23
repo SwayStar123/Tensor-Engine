@@ -10,17 +10,11 @@
    * one-sided (left rotation only) on a rank-one G with the eigenbasis: S = (a/|a|) sign(b)ᵀ, ‖S‖_F² = #{b ≠ 0}. -/
 import Mathlib.Analysis.Real.Sqrt
 import Mathlib.Basic.Sign.Basic
-import Mathlib.Algebra.BigOperators.Ring.Finset
 import Mathlib.Algebra.BigOperators.Field
-import Mathlib.Data.Finset.Basic
 import Mathlib.LinearAlgebra.Matrix.BilinearForm
 import Mathlib.LinearAlgebra.Matrix.DotProduct
 import Mathlib.Basic.Real.Sign
-import Mathlib.Basic.Real.Basic
-import Mathlib.Tactic.Ring
-import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.Positivity
-import Mathlib.Tactic.FieldSimp
 
 open Finset Matrix
 

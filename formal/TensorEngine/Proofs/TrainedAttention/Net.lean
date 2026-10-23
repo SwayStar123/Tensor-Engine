@@ -11,7 +11,7 @@
    change in channel c is the op executed at its inputs moved by their channel-c changes minus the op at the base point
    (the norms' gains move by their step in the shared channel only). -/
 import Mathlib.Algebra.BigOperators.Ring.Finset
-import TensorEngine.Proofs.TrainedAttention.NormDet
+import TensorEngine.Proofs.TrainedAttention.Det
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false

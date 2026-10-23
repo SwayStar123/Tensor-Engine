@@ -9,8 +9,8 @@
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
-import TensorEngine.Proofs.Programs.ResampleLaw
 import TensorEngine.Proofs.Limits.Netsor
+import TensorEngine.Proofs.Programs.Plumbing
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology
 
@@ -85,10 +85,6 @@ lemma PseudoLipschitz.mul' {k : ℕ} {f g : (Fin k → ℝ) → ℝ} {Lf Lg : �
         gcongr
     _ = ((|f 0| + |Lf|) * |Lg| + (|g 0| + |Lg|) * |Lf|) * s ^ (pf + pg + 1) * ‖u - u'‖ := by
         ring
-
-lemma pseudoLipschitz_zero {k : ℕ} : PseudoLipschitz (fun _ : Fin k → ℝ => (0 : ℝ)) 0 0 := by
-  intro u u'
-  simp
 
 lemma norm_comp_castLE_le {k a : ℕ} (h : a ≤ k) (u : Fin k → ℝ) : ‖(fun i : Fin a => u (Fin.castLE h i))‖ ≤ ‖u‖ :=
   (pi_norm_le_iff_of_nonneg (norm_nonneg u)).2 fun i => norm_le_pi_norm u _

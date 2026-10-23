@@ -170,7 +170,7 @@ def test_coupled_ray_reports_desiderata_fallback(monkeypatch, infeasible):
 
     graph = SimpleNamespace(params={})
     variable = Var("mu", "weight")
-    unmet = {}
+    unmet, conflicts = {}, {}
 
     real_solver = solve._solve_axis
 
@@ -184,12 +184,17 @@ def test_coupled_ray_reports_desiderata_fallback(monkeypatch, infeasible):
     monkeypatch.setattr(solve, "_solve_axis", axis_solver)
     solve._couplings(graph, [], (), [variable], [variable], ["width", "depth"],
                      {variable: {}}, lambda w: {}, lambda values, w: object(),
-                     lambda: (object(),), lambda d, w: True, unmet=unmet)
-    assert set(unmet) == {"depth=1, width=1"}
-    assert ("HiGHS Infeasible; stability constraints are infeasible"
-            if infeasible else "still violates") in unmet["depth=1, width=1"]
-    assert "Fraction(" not in unmet["depth=1, width=1"]
-    assert "{'" not in unmet["depth=1, width=1"]
+                     lambda: (object(),), lambda d, w: True, unmet=unmet,
+                     conflicts=conflicts)
+    ray = "depth=1, width=1"
+    if infeasible:     # stability proves the desiderata infeasible on the ray: a conflict, not a kept fallback
+        assert unmet == {} and set(conflicts) == {ray}
+        assert "HiGHS Infeasible; stability constraints are infeasible" in conflicts[ray]
+    else:
+        assert conflicts == {} and set(unmet) == {ray}
+        assert "still violates" in unmet[ray]
+    assert "Fraction(" not in conflicts.get(ray, unmet.get(ray))
+    assert "{'" not in conflicts.get(ray, unmet.get(ray))
 
 
 def test_couplings_combine_independent_axis_groups(monkeypatch):

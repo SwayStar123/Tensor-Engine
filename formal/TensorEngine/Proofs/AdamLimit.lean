@@ -11,9 +11,7 @@
    pivots are nonzero), `TanhAdam` (tanh with the logistic loss). -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Generated.AdamLimit
-import TensorEngine.Proofs.Common
 import TensorEngine.Proofs.Programs.Adam.TanhAdam
-import TensorEngine.Proofs.Programs.InProb.Bridge
 
 open MeasureTheory ProbabilityTheory
 

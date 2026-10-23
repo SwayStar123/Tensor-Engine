@@ -16,9 +16,10 @@ import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Independence.Basic
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
-import TensorEngine.Proofs.TrainedRules.Split
-import TensorEngine.Proofs.TrainedRules.WitnessSpace
+import TensorEngine.Proofs.RuleCheck.ConcreteRule
 import TensorEngine.Proofs.TrainedRules.Mlp2
+import TensorEngine.Proofs.TrainedRules.SplitModelClaims
+import TensorEngine.Proofs.TrainedRules.WitnessSpace
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false

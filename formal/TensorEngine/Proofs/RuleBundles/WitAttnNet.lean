@@ -13,8 +13,9 @@
    show that a trained network meets the independence hypotheses. -/
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
-import TensorEngine.Proofs.RuleBundles.WitStatic
+import TensorEngine.Proofs.RuleBundles.Restate
 import TensorEngine.Proofs.RuleBundles.WitAttend
+import TensorEngine.Proofs.RuleBundles.WitStatic
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false
@@ -61,11 +62,6 @@ theorem linOut_width (fx : ℝ → ℝ) (N : ℝ) (hN : 1 ≤ N) :
   simp only [linOut, pw, val_aw, val_one, mul_zero, Real.rpow_zero, one_mul]
   rw [← mul_assoc, e, one_mul]
 
-theorem linOut_one (fx : ℝ → ℝ) (N : ℝ) : linOut one one one fx N = fx N := by
-  simp [linOut, pw]
-
-/-! ### the attention row's quantities are static -/
-
 theorem qP_static : atData.qP = st (EQ atΩ atT atData.P) := by
   have : ∀ c : Fin 3, EQ atΩ atT (atData.DP c) = fun _ => 0 := fun c => EQ_zero atT
   show (EQ atΩ atT atData.P, EQ atΩ atT (atData.DP 0), EQ atΩ atT (atData.DP 1), EQ atΩ atT (atData.DP 2)) = _
@@ -106,14 +102,7 @@ theorem EQ_atP (N : ℝ) : EQ atΩ atT atData.P N = 1 / (atT N : ℝ) ^ 2 := by
     field_simp
   simp [this]
 
-theorem EQ_atP_nonneg : Nonneg (EQ atΩ atT atData.P) := EQ_nonneg atT atData.P
 theorem EQ_atZ_nonneg : Nonneg (EQ atΩ atd atData.out) := EQ_nonneg atd atData.out
-theorem EQK_atV_nonneg : Nonneg (EQK atΩ atT atd atData.V) := EQK_nonneg atΩ atT atd atData.V
-
-/-! ### the network's tensors -/
-
-/-- Forward scales: 0 embed input, 1 embed, 2 norm, 3 q, 4 k, 5 values (tied), 6 scores, 7 weights (tied), 8 attention
-    output (tied), 9 merge, 10 W_o, 11 residual sum, 12 final norm, 13 logits. -/
 def af0 : ℝ → ℝ := fun _ => 1
 noncomputable def af1 : ℝ → ℝ := linOut one one one (fun _ => 1)
 def af2 : ℝ → ℝ := fun _ => 1

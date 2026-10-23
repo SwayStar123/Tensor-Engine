@@ -1,7 +1,7 @@
 /- The forms of blocks 0 and 1 of the attention program (S = d = T = 2), for an arbitrary moment array m:
    `sdF η dl m t` unfolded for t = 0 (no earlier block) and t = 1 (one earlier block, r = 0). -/
 import Mathlib.Algebra.BigOperators.Ring.Finset
-import TensorEngine.Proofs.AttentionLimit.FormsOrder2
+import TensorEngine.Proofs.AttentionLimit.Forms
 
 open Finset
 
@@ -148,8 +148,6 @@ lemma sd1_gA (p : Fin 2) :
     (sdF η dl m 1).gA p
       = bs (Tag.bo 1 p) - η • ∑ p', m (Tag.yy 1 0 p' p) • (sdF η dl m 0).A p' :=
   g1_gA η dl m 1 0 rfl rfl p
-lemma sd1_gV (q : Fin 2) : (sdF η dl m 1).gV q = ∑ p, pw m 1 p q • (sdF η dl m 1).gA p :=
-  g1_gV η dl m 1 0 rfl rfl q
 lemma sd1_gQ (p : Fin 2) : (sdF η dl m 1).gQ p = ∑ q, dSF m 1 p q • (sdF η dl m 1).K q :=
   g1_gQ η dl m 1 0 rfl rfl p
 lemma sd1_gK (q : Fin 2) : (sdF η dl m 1).gK q = ∑ p, dSF m 1 p q • (sdF η dl m 1).Q p :=

@@ -115,6 +115,9 @@ paper's rule from memory.
   generates `formal/TensorEngine/{Generated,Axioms}/`. Proofs in `Proofs/`, executable ops in `Ops/` (bridged in
   `OpsReal/`), checked against `torch_ops.py` by the `primcheck*` exes and `tests/test_lean_differential*.py`.
   `tests/test_claims*.py` fail on stale generated files, a rule not computing from its claim, or any `sorryAx`.
+  After moving Lean declarations, `python tools/lean_imports.py --write` checks and rewrites direct imports from
+  declaration dependencies and axiom-print obligations
+  (a test checks it; `tools/lean_import_graph.py --changed <module>` prints a change's rebuild size).
   Checklist: `docs/formalization.md`. Toolchain: `ELAN_HOME='D:\Lean\elan'`, PATH `/d/Lean/locked` then
   `/d/Lean/elan/bin`. Always go through `/d/Lean/locked/lake` (max 2 concurrent builds, `LEAN_NUM_THREADS=6`); never
   call `/d/Lean/elan/bin/lake` directly (parallel builds froze the PC on 2026-10-03).

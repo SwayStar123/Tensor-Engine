@@ -5,15 +5,9 @@
 
    The gap between the Float definitions (executed) and these ℝ ones is only the scalar instance:
    the same definition, with Float arithmetic rounded and ℝ arithmetic exact. -/
-import Mathlib.Analysis.Real.Sqrt
-import Mathlib.Algebra.BigOperators.Ring.Finset
 import Mathlib.Algebra.BigOperators.Field
-import Mathlib.Basic.Real.Basic
 import Mathlib.Analysis.SpecialFunctions.Exponential
 import Mathlib.Analysis.SpecialFunctions.Pow.Real
-import Mathlib.Analysis.SpecialFunctions.Trigonometric.Basic
-import Mathlib.Data.Finset.Basic
-import Mathlib.Tactic.Positivity
 import TensorEngine.Ops
 
 open Finset
@@ -121,9 +115,5 @@ theorem rope_right {h : ℕ} (base : ℝ) (t : ℕ) (x : Fin (h + h) → ℝ) (i
       = x (Fin.castAdd h i) * Real.sin (ropeAngle base t h i)
         + x (Fin.natAdd h i) * Real.cos (ropeAngle base t h i) := by
   simp only [rope, Fin.addCases_right, cos_real, sin_real]
-
-theorem ropeAngle_eq (base : ℝ) (t h : ℕ) (i : Fin h) :
-    ropeAngle base t h i = t * base ^ (-((2 * i.val : ℕ) : ℝ) / ((h + h : ℕ) : ℝ)) := by
-  simp [ropeAngle, ropeInvFreq]
 
 end TensorEngine.Ops

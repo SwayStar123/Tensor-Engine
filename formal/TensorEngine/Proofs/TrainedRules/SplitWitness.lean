@@ -12,7 +12,6 @@ import Mathlib.MeasureTheory.Measure.MeasureSpaceDef
 import Mathlib.Probability.Distributions.Gaussian.Real
 import Mathlib.Basic.Real.Basic
 import Mathlib.Tactic.Ring
-import TensorEngine.Proofs.TrainedRules.Split
 import TensorEngine.Proofs.TrainedRules.WitnessSpace
 
 set_option linter.unusedSimpArgs false

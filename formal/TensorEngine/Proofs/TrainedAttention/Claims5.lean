@@ -2,7 +2,10 @@
    the uniform constants of the prefix. The quantities of these four ops are the realisation's truncated expectations
    (`q10` … `q13`); each claim integrates the pointwise bound on the event E (`down_pointwise`, `norm_local`,
    `linQ_dominates`) with `tE_le1` / `tE_le2` / `tE_le_min`. -/
-import TensorEngine.Proofs.TrainedAttention.Claims4
+import TensorEngine.Proofs.TrainedAttention.Claims2
+import TensorEngine.Proofs.TrainedAttention.Claims3
+import TensorEngine.Proofs.TrainedAttention.Claims4Basic
+import TensorEngine.Proofs.TrainedAttention.ModelHd
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false
@@ -132,11 +135,6 @@ theorem chq_q12 (c : Fin 3) (N : ℝ) :
     chq (q12 p V H D T net E) c N = tE E (fun N ω => meanSquare (H N * D N) ((net N ω).dy c)) N := by
   fin_cases c <;> rfl
 
-theorem chq_q13 (KU : ℝ) (c : Fin 3) (N : ℝ) :
-    chq (q13 A r p V H D T net E KU) c N = tE E (fun N ω => meanSquare (V N) ((net N ω).dlg c)) N := by
-  fin_cases c <;> rfl
-
-/-- The scale-count algebra: sO² N^w is bounded when sO² has the scale width^(-1/2). -/
 theorem sq_scale_mul_NW_le (hr : ∀ a, 0 ≤ r a) {s2 : ℝ → ℝ} (h : Upper A r s2 (Attn.width (-1/2))) :
     ∃ C : ℝ, ∀ N : ℝ, 1 ≤ N → s2 N * NW A r N ≤ C := by
   obtain ⟨C, hC⟩ := h

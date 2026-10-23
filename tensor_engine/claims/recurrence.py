@@ -43,12 +43,7 @@ from __future__ import annotations
 from .core import F, Claim, PROBABILITY, claim_exports
 
 AREA = "Recurrence"
-LEAN_IMPORTS = (
-    "Mathlib.Algebra.BigOperators.Ring.Finset",
-    "Mathlib.MeasureTheory.Integral.Bochner.Basic",
-    "Mathlib.Probability.Independence.Basic",
-    "Mathlib.Probability.Moments.Basic",
-)
+LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Analysis.Calculus.Deriv.Basic", "Mathlib.Probability.Moments.Basic")
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 
 # the scan's step on one value column, x -> alpha (.) x - e beta k (k . (alpha (.) x)), written out in the statements
@@ -371,18 +366,11 @@ SHORTCONV_WINDOW = Claim(
 
 BOUNDED_DECAY_FORWARD = Claim(
     name="bounded_decay_forward",
-    used_by=("rules.forward (act, bounded_decay: the decay gate x -> exp(g_min sigmoid(x)), `activations`; its delta "
-             "and backward are the act primitive's Lipschitz / derivative readings, with the constant |g_min| / 4 "
-             "proved here)"),
-    statement=("The bounded decay gate as executed (`activations.bounded_decay`: f(x) = exp(g_min sigmoid(x)), "
-               "sigmoid(x) = 1 / (1 + exp(-x)), g_min = -5 (Kimi K3 Eq. 5)) "
-               "for any g_min <= 0: e^{g_min} <= f(x) <= 1 "
-               "for every x (a per-step retention bounded below: the forgetting rate is capped), f has derivative "
-               "f'(x) = g_min sigmoid(x) (1 - sigmoid(x)) f(x) and |f'(x)| <= |g_min| / 4. Deterministic. So the "
-               "output's scale is O(1) and bounded below whatever the input's (exponent 0, like sigmoid), its "
-               "change is at most |g_min| / 4 times the input's (the act rule's [dx]), its gradient at most |g_min| "
-               "/ 4 times the output's ([g]). Its O(1) input requirement (bounded_input) keeps the gate away from "
-               "its two saturated values."),
+    used_by=("rules.forward (act, bounded_decay: the capped decay gate in `activations`; the real-valued core below "
+             "supplies its scale and the |g_min| / 4 bound used by the act delta and backward readings)"),
+    statement=("For g_min <= 0, the uncapped core h(x) = exp(g_min sigmoid(x)) lies in [exp(g_min), 1] "
+               "and has derivative magnitude at most |g_min| / 4. The shipped g_min = -5 cap preserves these "
+               "bounds and enforces the float32 contraction gap."),
     terms=((),),
     lean_identity="""
 ∀ (gmin : ℝ), gmin ≤ 0 → ∀ x : ℝ,

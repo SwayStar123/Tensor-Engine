@@ -3,6 +3,7 @@
 import Mathlib.Analysis.Real.Sqrt
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
+import TensorEngine.OpsReal
 import TensorEngine.Proofs.Programs.Stability.Defs
 
 open MeasureTheory ProbabilityTheory Filter Finset
@@ -65,12 +66,6 @@ lemma opNormLe_transpose {n : ℕ} {A : Fin n → Fin n → ℝ} {C : ℝ} (h : 
   · have : S * S ≤ (C ^ 2 * ∑ j, v j ^ 2) * S := by nlinarith
     exact le_of_mul_le_mul_right this hpos
 
-lemma opNormLe_transpose_iff {n : ℕ} {A : Fin n → Fin n → ℝ} {C : ℝ} :
-    OpNormLe (fun i j => A j i) C ↔ OpNormLe A C :=
-  ⟨fun h => opNormLe_transpose h, fun h => opNormLe_transpose h⟩
-
-/-- ms((1/√n) W x − (1/√n) W x') ≤ C² ms(x − x') when ‖W/√n‖ ≤ C, for the forward (`Ops.linear`) and the
-    transposed (`Ops.linearT`) use. -/
 lemma ms_op_sub_le (b : Bool) {n : ℕ} (W : Fin n → Fin n → ℝ) (x x' : Fin n → ℝ) {C : ℝ}
     (h : OpNormLe (fun i j => W i j / Real.sqrt n) C) :
     ms (fun i => (if b then Ops.linearT (1 / Real.sqrt n) W x else Ops.linear (1 / Real.sqrt n) W x) i

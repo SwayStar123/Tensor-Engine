@@ -8,8 +8,10 @@
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Independence.Basic
 import Mathlib.Probability.Moments.Basic
+import TensorEngine.Proofs.RuleCheck.BridgeRule
+import TensorEngine.Proofs.RuleCheck.Link4Claims
+import TensorEngine.Proofs.RuleCheck.Link7
 import TensorEngine.Proofs.TrainedRules.OpNorm
-import TensorEngine.Proofs.TrainedRules.Gain
 import TensorEngine.Proofs.TrainedRules.Theta
 
 set_option linter.unusedSimpArgs false

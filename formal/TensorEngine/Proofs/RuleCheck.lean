@@ -39,34 +39,24 @@
      requirement (sound where no violation is upstream; not in general downstream). -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Generated.RuleCheck
-import TensorEngine.Proofs.Common
-import TensorEngine.Proofs.RuleCheck.ClassifierFixtures
-import TensorEngine.Proofs.RuleCheck.Backward
-import TensorEngine.Proofs.RuleCheck.Delta2
-import TensorEngine.Proofs.RuleCheck.Backward3
+import TensorEngine.Proofs.RuleCheck.Backward3Model
+import TensorEngine.Proofs.RuleCheck.Bridge3
+import TensorEngine.Proofs.RuleCheck.ConcreteCatNorm
+import TensorEngine.Proofs.RuleCheck.ConcreteMuon
 import TensorEngine.Proofs.RuleCheck.Link
 import TensorEngine.Proofs.RuleCheck.Link2
-import TensorEngine.Proofs.RuleCheck.ChannelGraph
-import TensorEngine.Proofs.RuleCheck.Graph
-import TensorEngine.Proofs.RuleCheck.Sweep
-import TensorEngine.Proofs.RuleCheck.ConcreteDeep
--- round 3, Half B: Muon and nGPT corollaries, the stream loop's convergence, concat in the lower propagation, runs
--- past a violated requirement
-import TensorEngine.Proofs.RuleCheck.ConcreteMuon
-import TensorEngine.Proofs.RuleCheck.ConcreteNgpt
+import TensorEngine.Proofs.RuleCheck.Link8
+import TensorEngine.Proofs.RuleCheck.Link9
+import TensorEngine.Proofs.RuleCheck.LinkActions
+import TensorEngine.Proofs.RuleCheck.LinkBundles
+import TensorEngine.Proofs.RuleCheck.LinkBundlesRuleClaims
+import TensorEngine.Proofs.RuleCheck.LinkContract
+import TensorEngine.Proofs.RuleCheck.LinkMlp2
+import TensorEngine.Proofs.RuleCheck.Param
+import TensorEngine.Proofs.RuleCheck.SweepConv
 import TensorEngine.Proofs.RuleCheck.SweepConvDepth
 import TensorEngine.Proofs.RuleCheck.SweepSlow
-import TensorEngine.Proofs.RuleCheck.ConcreteCatNorm
--- round 3, Half A: the per-op hypotheses derived from the proven claims, the MLP corollary with them
-import TensorEngine.Proofs.RuleCheck.LinkContract
--- round 4: sizes are integers (two-sided convention) and the non-vacuity witness of the MLP corollary
-import TensorEngine.Proofs.RuleCheck.Sizes
-import TensorEngine.Proofs.RuleCheck.WitnessNet
--- round 4: the dropout op in the model: per-op soundness, the link from the proven dropout claims, a witness
 import TensorEngine.Proofs.RuleCheck.WitnessDropout
--- T14 E: a pretrained weight's grown part in `forward`: the delta rule's soundness for it per kind, a pretrained head
-import TensorEngine.Proofs.RuleCheck.GrownBridge
-import TensorEngine.Proofs.RuleCheck.WitnessGrown
 
 open MeasureTheory ProbabilityTheory
 

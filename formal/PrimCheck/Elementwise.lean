@@ -23,6 +23,7 @@
 -/
 import PrimCheck.Parse
 import TensorEngine.Ops.Elementwise
+import TensorEngine.Ops.NormResidual
 import TensorEngine.Ops.Gelu
 
 open TensorEngine.Ops PrimCheck

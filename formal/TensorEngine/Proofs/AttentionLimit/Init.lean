@@ -3,10 +3,8 @@
    The score moment of block 0, ⟨Q_0p, K_0q⟩_n = (1/n) Σ_i g^(fq p)_i g^(fk q)_i, is ODD under W_Q ↦ −W_Q (the G-var of
    `fq p` flips sign, that of `fk q` and the token G-vars do not), and the Gaussian law of the matrices is invariant
    under that flip. A limit in probability of a sequence with a measure-preserving sign-reversing symmetry is 0. -/
-import Mathlib.Analysis.Real.Sqrt
 import Mathlib.Probability.Moments.Basic
-import Mathlib.Algebra.BigOperators.Ring.Finset
-import TensorEngine.Proofs.AttentionLimit.Exec5
+import TensorEngine.Proofs.AttentionLimit.Exec3
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology
 

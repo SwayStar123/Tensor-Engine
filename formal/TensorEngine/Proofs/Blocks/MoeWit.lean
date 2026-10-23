@@ -51,15 +51,6 @@ lemma integral_sq_pos {n : ℕ} {F : (Fin n → ℝ) → ℝ} (hF : PLx F) (ξ0 
   exact integral_pos_of_integrable_nonneg_nonzero (μ := stdPi n) (x := ξ0)
     (hpl.continuous.mul hpl.continuous) hint (fun ξ => mul_self_nonneg _) (mul_ne_zero h h)
 
-/-- rd of a diagonal row at a point supported on two coordinates. -/
-lemma rd_diag_two {n : ℕ} (ℓ : ℕ → ℝ) (j1 j2 : ℕ) (a c : ℝ) (i : ℕ) (hi : i < n) :
-    rd (diagRow ℓ (fun k : Fin n => if (k : ℕ) = j1 then a else if (k : ℕ) = j2 then c else 0)) i
-      = ℓ i * (if i = j1 then a else if i = j2 then c else 0) := by
-  unfold rd diagRow
-  rw [dif_pos hi]
-
-/-! ### The growing-expert MoE layer -/
-
 variable (ds df : ℕ) (act gate : ℝ → ℝ) (hds : 0 < ds) (hdf : 0 < df)
 
 lemma moe_singleUse : SingleUse (moeSpec ds df act gate hds hdf) 4 where

@@ -4,7 +4,7 @@
    (`rulecheck`'s `sweep_builtin`): the behaviour-dump graphs (`tests/models.py`) with the parameterization
    `solve.derive_for` finds under the default assumptions, and the hand-written ones (`tests/models.py`:
    `slow_stream`, `cat_norm`) with theirs. Lean core only. -/
-import TensorEngine.Rules.Examples
+import TensorEngine.Rules.Graph
 
 namespace TensorEngine.Rules
 
