@@ -98,6 +98,14 @@ class Optimizer:
     def memory_class_for(self, param, geometry: ParamGeometry) -> MemoryClass:
         return self.transform_for(param, geometry).memory_class
 
+    def memory_clocks_for(self, param, geometry: ParamGeometry) -> MemoryClocks | None:
+        """Declared scaling of this update's moment clocks, or its memory-class default."""
+        return None
+
+    def gradient_coupled_l2_for(self, param, geometry: ParamGeometry) -> bool:
+        """Whether L2 is added to the gradient before this update transform."""
+        return False
+
     def output_homogeneity_for(self, param, geometry: ParamGeometry) -> tuple[int, int]:
         return self.transform_for(param, geometry).output_homogeneity
 
@@ -112,6 +120,7 @@ class Optimizer:
             output_homogeneity=self.output_homogeneity_for(param, geometry),
             damping_homogeneity=self.damping_homogeneity_for(param, geometry),
             second_moment_normalised=self.second_moment_normalised(param, geometry),
+            memory_clocks=self.memory_clocks_for(param, geometry),
         )
 
     def below_damping_degree(self, param, geometry: ParamGeometry) -> int | None:
@@ -157,6 +166,18 @@ class MemoryClass(Choice):
     SLOW = "slow"
     HYBRID = "hybrid"
     FIXED = "fixed"
+
+
+@dataclass(frozen=True)
+class MemoryClocks:
+    """Exponents of the first- and second-moment update rates."""
+    first: Mono
+    second: Mono
+
+
+def gradient_coupled_l2(first_moment_scale: Mono, parameter_scale: Mono) -> Mono:
+    """Scale of L2 added to the gradient: ``lambda * theta`` must track its mean force."""
+    return first_moment_scale - parameter_scale
 
 
 def _composed_memory_class(owner: str, *parts) -> MemoryClass:
@@ -217,6 +238,7 @@ class TransformRuleData:
     second_moment_normalised: bool
     stationary_response_degree: int | None
     entrywise: bool
+    memory_clocks: MemoryClocks | None = None
 
     def momentum_filter(self, betas):
         return self.transform.momentum_filter(betas)
@@ -227,7 +249,8 @@ class TransformRuleData:
 
 def transform_rule_data(transform: "Transform", *, memory_class=None, output_homogeneity=None,
                         damping_homogeneity=..., second_moment_normalised=None,
-                        normalised_after_filter: bool = False) -> TransformRuleData:
+                        normalised_after_filter: bool = False,
+                        memory_clocks: MemoryClocks | None = None) -> TransformRuleData:
     """Resolve the duration-rule declaration for an executed transform."""
     return TransformRuleData(
         transform=transform,
@@ -239,6 +262,7 @@ def transform_rule_data(transform: "Transform", *, memory_class=None, output_hom
                                   second_moment_normalised) and not normalised_after_filter,
         stationary_response_degree=(None if normalised_after_filter else transform.stationary_response_degree),
         entrywise=transform.entrywise and not normalised_after_filter,
+        memory_clocks=memory_clocks,
     )
 
 
@@ -1279,10 +1303,13 @@ class Chain(Optimizer):
     eps from the transform, update structure per parameter. Vectors (biases, gains) run the transform's
     vector rule (`Transform.vectors`)."""
 
-    def __init__(self, transform: Transform, name: str | None = None):
+    def __init__(self, transform: Transform, name: str | None = None, *,
+                 memory_clocks: MemoryClocks | None = None, gradient_coupled_l2: bool = False):
         self.transform = transform
         self.vectors = transform.vectors()
         self.name = name or transform.name
+        self.memory_clocks = memory_clocks
+        self.gradient_coupled_l2 = gradient_coupled_l2
         self.update_structure = transform.structure
         probe = Mono.of(gradient=1)
         self.normalises_gradient = transform.entry(probe, ONE, ONE).get("gradient") == 0
@@ -1318,6 +1345,12 @@ class Chain(Optimizer):
 
     def memory_class_for(self, param, geometry: ParamGeometry) -> MemoryClass:
         return self._for(param, geometry).memory_class
+
+    def memory_clocks_for(self, param, geometry: ParamGeometry) -> MemoryClocks | None:
+        return self.memory_clocks
+
+    def gradient_coupled_l2_for(self, param, geometry: ParamGeometry) -> bool:
+        return self.gradient_coupled_l2
 
     def output_homogeneity_for(self, param, geometry: ParamGeometry) -> tuple[int, int]:
         return self._for(param, geometry).output_homogeneity
@@ -1466,6 +1499,14 @@ class Assignment(Optimizer):
         if manifold is not None and manifold.normalises_after_filter(False):
             return MemoryClass.FIXED
         return optimizer.memory_class_for(param, geometry)
+
+    def memory_clocks_for(self, param, geometry):
+        optimizer, _ = self._update(param, geometry)
+        return optimizer.memory_clocks_for(param, geometry)
+
+    def gradient_coupled_l2_for(self, param, geometry):
+        optimizer, manifold = self._update(param, geometry)
+        return manifold is None and optimizer.gradient_coupled_l2_for(param, geometry)
 
     def output_homogeneity_for(self, param, geometry):
         optimizer, manifold = self._update(param, geometry)

@@ -27,7 +27,7 @@ LEAN_IMPORTS = (
     "Mathlib.MeasureTheory.Measure.MeasureSpaceDef",
     "Mathlib.Probability.Distributions.Gaussian.Real",
 )
-LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
+LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory", "Filter")
 
 # ------------------------------------------------------------------------------------------------ sde.py
 
@@ -161,6 +161,26 @@ SDE_HORIZON_RESPONSE = Claim(
 """,
     lean_scaling="""
 ∀ (N h r : ℝ), 0 < N → N ^ h / N ^ r = N ^ ({c0_horizon} * h + {c0_response} * r)
+""",
+)
+
+DECOUPLED_DECAY_PRODUCT_LIMIT = Claim(
+    name="decoupled_decay_product_limit",
+    used_by=("theory-only exact-log identity in docs/research/adam_clock_rule.md"),
+    statement=("For positive shrink factors, exact negative-log mass determines cumulative shrinkage; masses "
+               "tending to 0, L > 0, or infinity give limits 1, exp(-L), or 0."),
+    terms=(),
+    lean_identity="""
+∀ (c : ℝ) (K : ℕ → ℕ) (a : ℕ → ℕ → ℝ),
+  0 < c →
+  (∀ n k, k < K n → 0 ≤ a n k ∧ c * a n k < 1) →
+  let mass := fun n ↦ ∑ k ∈ Finset.range (K n), -Real.log (1 - c * a n k)
+  let shrink := fun n ↦ ∏ k ∈ Finset.range (K n), (1 - c * a n k)
+  (∀ n, shrink n = Real.exp (-mass n)) ∧
+  (Tendsto mass atTop (nhds 0) → Tendsto shrink atTop (nhds 1)) ∧
+  (∀ L, 0 < L → Tendsto mass atTop (nhds L) →
+    Tendsto shrink atTop (nhds (Real.exp (-L))) ∧ 0 < Real.exp (-L) ∧ Real.exp (-L) < 1) ∧
+  (Tendsto mass atTop atTop → Tendsto shrink atTop (nhds 0))
 """,
 )
 
@@ -596,7 +616,7 @@ SPHERE_WALK_COSINE = Claim(
 CLAIMS: tuple[Claim, ...] = (
     SDE_STEPS, SDE_GRADIENT_NOISE, SDE_MOMENT_CANDIDATE, SDE_TRANSFORM_RESPONSE,
     SDE_FIXED_MEAN_RESPONSE, SDE_FIXED_INTEGRATED_COVARIANCE, SDE_FIXED_MATCHING,
-    SDE_HORIZON_RESPONSE, ANYTIME_RULE, ANYTIME_INJECTED_NOISE,
+    SDE_HORIZON_RESPONSE, DECOUPLED_DECAY_PRODUCT_LIMIT, ANYTIME_RULE, ANYTIME_INJECTED_NOISE,
     GRADIENT_NOISE_SCALE, WEIGHT_DECAY_EQUILIBRIUM, MOMENTUM_WALK_VARIANCE, MOMENTUM_WALK_EMA_COVARIANCE, POLYNOMIAL_AVERAGE_WEIGHTS,
     POLYNOMIAL_AVERAGE_POWER_LAW, CONFINEMENT_NULL_SPREAD, SPHERE_WALK_COSINE,
 )

@@ -4,6 +4,7 @@ Results the engine and its validation produced beyond reproducing published rule
 index of the dated entries. **The full entries are in [`findings_log.md`](findings_log.md)**, newest first and kept
 verbatim. When code, docs or todo items cite "findings <date> '<title>'", that title is listed in the index below.
 
+- [Memory clocks do not determine response laws](findings_log.md#2026-10-22--memory-clocks-do-not-determine-response-laws)
 - [Norm epsilon is exact; frontier fill remains diagnostic](findings_log.md#2026-10-22--norm-epsilon-is-exact-frontier-fill-remains-diagnostic)
 - [Per-block UnitRMS reads the transform domain's fans](findings_log.md#2026-10-22--per-block-unitrms-reads-the-transform-domains-fans)
 - [Smooth-map VJPs explicitly reject windows requiring degree above eight](findings_log.md#2026-10-22--smooth-map-vjps-explicitly-reject-windows-requiring-degree-above-eight)
@@ -12,6 +13,7 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 - [Executed Sinkhorn's logit response is projectively iteration-invariant](findings_log.md#2026-10-22--executed-sinkhorns-logit-response-is-projectively-iteration-invariant)
 - [Fading fixed-batch dropout has a typical correction at twice the noise exponent](findings_log.md#2026-10-22--fading-fixed-batch-dropout-has-a-typical-correction-at-twice-the-noise-exponent)
 - [Gaussian sign post-filter exponents follow its EMA clock](findings_log.md#2026-10-22--gaussian-sign-post-filter-exponents-follow-its-ema-clock)
+
 - [Same-estimator calibration leaves the Muon router contrast unresolved](findings_log.md#2026-10-22--same-estimator-calibration-leaves-the-muon-router-contrast-unresolved)
 - [Copy-invariant Jacobians preserve centered-gradient scaling](findings_log.md#2026-10-22--copy-invariant-jacobians-preserve-centered-gradient-scaling)
 - [Same-estimator calibration leaves the Muon router contrast unresolved](findings_log.md#2026-10-22--same-estimator-calibration-leaves-the-muon-router-contrast-unresolved)
@@ -90,7 +92,6 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 - [Adam's batch / duration rule is a two-moment normalisation with three regimes](findings_log.md#2026-10-12--adams-batch--duration-rule-is-a-two-moment-normalisation-with-three-regimes)
 - [SDE factors fix noise and memory clocks, not the mean force](findings_log.md#2026-10-12--sde-factors-fix-noise-and-memory-clocks-not-the-mean-force)
 
-
 - [SGD adapter onset and fixed-beta transfer: descriptive measurements](findings_log.md#2026-10-12--sgd-adapter-onset-and-fixed-beta-transfer-descriptive-measurements)
 - [The AttnRes later-step detector lacks a power control](findings_log.md#2026-10-12--the-attnres-later-step-detector-lacks-a-power-control)
 - [Stacked transforms use block geometry; clipping follows retained score coordinates](findings_log.md#2026-10-11--stacked-transforms-use-block-geometry-clipping-follows-retained-score-coordinates)
@@ -143,7 +144,6 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 For decoupled MLA, paired contracted feature concatenations derive sqrt(eta) for the per-head NoPE query and key, eta
 for the per-head RoPE query, and no action for the shared RoPE key ([finding](findings_log.md#2026-10-22--qk-clip-decomposes-paired-contracted-concatenations)).
 
-
 Capture follows executed key masking and bounded-logit Sinkhorn. Delta-rule reads, routing, learned pooling and
 products preserve a capture law only under the explicit joint-independence premise; otherwise they remain unknown.
 
@@ -156,11 +156,8 @@ extra group on a role's output mode or an expert's exposure k/N shifts that role
 Direct operand reads are classified from attained forward and change alternatives; mHC's Sinkhorn read is unknown
 (neither vanishing nor attained) under the copy-deviation rules ([findings_log](findings_log.md#2026-10-16--mhc-sinkhorn-reads-are-unknown-under-the-copy-deviation-rules)).
 
-
 A fixed sliding-window attention mask scales by the number of unmasked keys per query, not the stored key extent;
 fixed masks without a derivable visibility law reject.
-
-
 
 Feature means and sums are fixed linear maps with fan-in equal to the product of reduced feature extents. Under the
 coordinate-independence reading, a mean's forward scale is fan-in^-1/2 and its per-coordinate VJP is fan-in^-1; a
@@ -191,12 +188,19 @@ gradient histories. Measurements through depth 128 are finite-range evidence, no
 witness establishes only a conditional bound and nonzero parameter steps, not positive transformer-stream displacement.
 
 Post-filter transfer is conditional on user-stated stationary mean-response and integrated-covariance scalings;
+centring alone supplies neither, and missing or incompatible matching data are undetermined. For one degree-zero
+normaliser after a filter with $1-\mu\asymp h^\kappa$, conditional algebra gives lr
+$h^{(1+\kappa)/2}$ and external decay $h^{(1-\kappa)/2}$ if the conjectured response exponents hold. This clock law
+does not transfer to raw-second-moment Adam without its distinct correlation cancellation. For positive shrink
+factors, exact negative-log mass tending to zero, a positive finite limit, or infinity makes retention tend to one,
+an interior value, or zero. The nonlinear
 centring alone supplies neither, and missing or incompatible matching data are undetermined. Scalar sign with Gaussian
 innovations proves the response exponents for $0\leq\kappa<1$; RMS and matrix maps remain unresolved, so this instance
 does not establish a rule from degree-zero homogeneity. For a normaliser after a filter with
 $1-\mu\asymp h^\kappa$, conditional algebra gives lr $h^{(1+\kappa)/2}$ and coupled decay
 $h^{(1-\kappa)/2}$ when those response exponents hold. The product limit
 needed to select a decoupled-decay exponent over $D=B/h$ updates is open. The general nonlinear
+
 response scaling, functional limit, and corrector remain unproved. When fixed damping dominates, its response and
 covariance scalings are distinct inputs to the same
 matching equations; co-scaled response data do not determine them.
@@ -250,7 +254,6 @@ The constant Adam gain lr survives initialized cross-entropy: the proved sign-fl
 induced hidden/logit/linearization error is $O_p(\eta n^{-1/6}\sqrt{\log n})$.  The trained-weight case remains open;
 finite-step operator and rank bounds do not control the adaptive cotangent alignment needed for its sign pattern.
 Three reset-moment Adam steps are finite-width evidence only.
-
 
 First-step coefficients reject reshape selections until sparse gradient moments are supported.
 

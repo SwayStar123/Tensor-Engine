@@ -351,8 +351,10 @@ retraction terms remain undetermined where that response is not stated.
 Raw source `external/2026-10-15e:staged/results/qC_batch_duration_theory.txt`, section 3. The engine matches Adam's
 `lr = c h b/a`, `eps = e b`, fixed-memory normaliser `sqrt(h)`, horizon-memory normaliser `h`, and decoupled decay
 `lambda ~ h/lr`; Lion needs joint, not marginal, covariance data and therefore remains underived.
-Not implemented: sub-horizon memory (`delta -> 0`, `h/delta -> 0`, `lr ~ sqrt(h delta)`), longer-than-horizon memory,
-and gradient-coupled L2 decay.
+Declared clocks require stated response exponents satisfying $2m-\Gamma=h$. Under the stated post-filter laws,
+sub-horizon memory gives $\eta\sim\sqrt{h\delta}$ and external decay $\sqrt{h/\delta}$; longer-than-horizon
+bias-corrected memory retains $\eta=h b/a$. Adam's raw-second-moment cancellation is separate. Coupled L2 scales as
+force/parameter.
 
 ## The 0.36 duration exponent: third follow-up (external, gpt-pro 2026-10-15, unverified)
 Raw text `external/2026-10-15c:staged/results/q6_duration_exponent.txt` (hypotheses and discriminating measurements
@@ -376,11 +378,14 @@ zero at the origin. It does not identify the Gaussian expression with a probabil
 
 **Algebraic consequence.** Conditional on $m=(1-\kappa)/2$ and $g=-\kappa$,
 `post_filter_joint_clock_algebra_identity_holds` substitutes these values into
-$\eta+m-1=0$ and $2\eta+g-1=0$. It gives $\eta=(1+\kappa)/2$, coupled-decay exponent
-$(1-\kappa)/2$. It makes no claim about decoupled decay. A result there would need to analyse the product of
-$\theta^+=(1-c h^{d_d}\rho)\theta$ over $D=B/h$ updates under explicit assumptions on $c$ and the schedule mass;
-that limit theorem remains open. More generally,
+$\eta+m-1=0$ and $2\eta+g-1=0$. It gives $\eta=(1+\kappa)/2$ and external-decay coefficient exponent
+$(1-\kappa)/2$. More generally,
 `post_filter_response_exponent_algebra_identity_holds` proves the same matching arithmetic from $2m-g=1$.
+
+**Verified exact-log identity (2026-10-22).** For positive shrink factors, define the exact negative-log mass
+$M_n=\sum_k-\log(1-c a_{n,k})$. The product is $e^{-M_n}$, so $M_n$ tending to zero, a positive finite limit,
+or infinity gives retention tending to $1$, a value strictly between zero and one, or zero. Relating $M_n$ to the
+ordinary exposure $\sum_k c a_{n,k}$ under a vanishing-maximum hypothesis remains open.
 
 **Conjecture.** An executed nonlinear degree-zero post-filter normaliser has the response exponents above. The
 fast-mixing diffusion for $\kappa<1$, integrated-OU endpoint for $\kappa=1$, sufficient offset and skew

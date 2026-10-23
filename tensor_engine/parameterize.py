@@ -66,6 +66,7 @@ class Rule:
     augmented_state: str | None = field(default=None, kw_only=True)
     memory_class: str | None = field(default=None, kw_only=True)
     response_source: str | None = field(default=None, kw_only=True)
+    gradient_coupled_l2: bool = field(default=False, kw_only=True)
     capture: Capture | None = field(default=None, kw_only=True)    # its input-capture certificate (`capture`)
     # A plain per-parameter step (entrywise transform, no manifold): what a torch optimizer
     # given these lr / eps / wd groups executes (codegen). Frozen parameters have no step.
@@ -109,12 +110,18 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
             if name not in training:
                 raise ValueError(f"{name}: missing batch/duration assumptions")
             group_training = training[name]
+        coupled_l2 = optimizer.gradient_coupled_l2_for(r.param, r.geometry)
+        if coupled_l2 and not group_training:
+            raise ValueError(f"{name}: gradient-coupled L2 requires batch/duration training assumptions")
         if group_training:
             transform = optimizer.transform_for(r.param, r.geometry)
             rule_data = optimizer.rule_data_for(r.param, r.geometry)
             memory = rule_data.memory_class
             try:
-                extra = schedule(rule_data, group_training)
+                parameter_scale = r.sigma - alpha if coupled_l2 and r.sigma is not None else None
+                if coupled_l2 and parameter_scale is None:
+                    raise ValueError(f"{name}: gradient-coupled L2 requires a derived nonzero parameter scale")
+                extra = schedule(rule_data, group_training, parameter_scale=parameter_scale)
             except ValueError as error:
                 raise ValueError(f"{name}: transform {transform}: {error}") from error
         lr, eps = optimizer.lr(r, alpha), optimizer.eps(r, alpha)
@@ -126,6 +133,9 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
                   else wd + extra.weight_decay)
             eps = (None if eps is None else extra.eps if isinstance(extra.eps, Undetermined)
                    else eps + extra.eps)
+            if optimizer.gradient_coupled_l2_for(r.param, r.geometry):
+                wd = (extra.weight_decay_gradient_coupled if isinstance(extra.weight_decay_gradient_coupled, Undetermined)
+                      else alpha + r.grad + extra.weight_decay_gradient_coupled)
         capture = d.capture.get(name)
         transform = optimizer.transform_for(r.param, r.geometry)
         plain = (optimizer.manifold_for(r.param, r.geometry) is None
@@ -140,7 +150,8 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
                            augmented_state=None if extra is None else extra.augmented_state,
                            memory_class=None if extra is None else memory.value,
                            response_source=None if extra is None else extra.response_source,
-                           capture=capture, plain_step=plain)
+                           gradient_coupled_l2=optimizer.gradient_coupled_l2_for(r.param, r.geometry),
+                           capture=capture, plain_step=plain and not optimizer.gradient_coupled_l2_for(r.param, r.geometry))
     return rules
 
 

@@ -1,4 +1,9 @@
 # Done
+- **P0.10.6 memory and decay laws (2026-10-22).** The general schedule accepts declared per-moment clocks and
+  response/covariance laws, checks their joint matching, and reports conditional sub- and longer-than-horizon
+  coefficients without a regime switch. Gradient-coupled L2 follows the force-over-parameter scale; the external
+  exact-log product identity has explicit positivity and log-mass hypotheses.
+
 - **P0.6 JUPITER bundle (2026-10-22).** `experiments/p06_jupiter.py` packages the LoRA radius, HyperP drift (with
   the `sphere_step_rank` probe and a spectral-normalisation counterfactual), DeepSeek-V4 transfer and mHC grown-gate
   coherence (`mhc_grown_coherence`) runs as sharded, resumable task lists for the release harness; collect validates

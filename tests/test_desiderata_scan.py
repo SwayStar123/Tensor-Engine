@@ -20,7 +20,8 @@ MODELS = (
 )
 OPTIMIZERS = ("adam", "muon", "sgd")
 FRONTEND = ("cnn", "gpt", "llama", "mlp")
-GEOMETRIES = ("mup", "unit", "hyperp", "ngpt", "synthesis")
+# Block UnitRMS changes a finite coefficient; its delegated orthogonal scaling constraints leave this outcome clean.
+GEOMETRIES = ("mup", "unit", "block_unit_rms", "hyperp", "ngpt", "synthesis")
 EXPECTED_LABELS = (
     {f"model_zoo/{model}/{optimizer}" for model in MODELS for optimizer in OPTIMIZERS}
     | {f"frontend/{model}/{optimizer}" for model in FRONTEND for optimizer in OPTIMIZERS}
@@ -41,7 +42,7 @@ COUPLED_REASONS = {
 def test_shipped_derivation_desiderata_outcomes_are_stable():
     """Freeze the manifest, enforced axes, coupled rays, and fallback reasons."""
     outcomes = scan(jobs=3)
-    assert len(EXPECTED_LABELS) == 182
+    assert len(EXPECTED_LABELS) == 183
     assert set(outcomes) == EXPECTED_LABELS
     expected = {label: {"enforced": (), "coupled_unmet": {}} for label in EXPECTED_LABELS}
     for label, reason in COUPLED_REASONS.items():

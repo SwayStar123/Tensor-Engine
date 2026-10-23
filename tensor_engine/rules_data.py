@@ -284,6 +284,7 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
         parameters[name] = {
             "shape": rule.shape,
             "plain_step": rule.plain_step,
+            "gradient_coupled_l2": rule.gradient_coupled_l2,
             "rests_on": [{"name": item.name, "statement": item.statement} for item in rule.assumes],
             "diagnostics": {
                 "corrector_status": None if rule.corrector_status is None else rule.corrector_status.value,
@@ -428,6 +429,7 @@ def load_rules(data: Mapping) -> LoadedRules:
                             augmented_state=diagnostics["augmented_state"],
                             memory_class=diagnostics["memory_class"],
                             response_source=diagnostics["response_source"],
+                            gradient_coupled_l2=parameter["gradient_coupled_l2"],
                             capture=_load_capture(parameter["capture"], name),
                             plain_step=parameter["plain_step"])
     numeric_scales = {}
