@@ -510,6 +510,7 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('act', 'forward', 'act_relu_forward', 0, 'relu: x0'): 'exact',
     ('act', 'forward', 'act_sigmoid_forward', 0, 'sigmoid: 1'): 'lower: act_sigmoid_forward',
     ('act', 'forward', 'passthrough', 0, 'identity: x0'): 'exact',
+    ('act', 'forward', 'passthrough', 0, 'sin: x0'): 'exact',
     ('act', 'delta', 'act_lipschitz', 0, 'gelu: dx0'):
         "upper_only: Lipschitz bound; attained where act' is bounded below on the input's range",
     ('act', 'delta', 'act_lipschitz', 0, 'identity: dx0'): 'exact',
@@ -734,6 +735,8 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
         ('upper_only: zero init: exactly 0 at init; '
          + _GROWN),
     ('linear', 'forward', 'linear_init_forward', 0, 'factor+sigma+x0'): 'exact',
+    ('linear', 'forward', 'linear_init_coherent', 0, 'factor+sigma+x0'):
+        'lower: linear_init_coherent',
     ('linear', 'forward', 'linear_zero_init_grown', 0, 'factor+gain+grown+x0'):
         ('upper_only: zero init: exactly 0 at init; '
          + _GROWN),
@@ -904,6 +907,7 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     # attained (both terms of the sum model have size sqrt(n))
     ('feature_reduce', 'forward', 'equicorrelated_sum', 0, 'factor+gain+x0'): 'exact',
     ('feature_reduce', 'forward', 'equicorrelated_sum', 1, 'factor+gain+x0'): 'exact',
+    ('feature_reduce', 'forward', 'passthrough', 0, 'factor+x0'): 'exact',
     ('feature_reduce', 'delta', 'equicorrelated_sum', 0, 'dx0+factor+gain'):
         'upper_only: the coherent count n rests on trained changes aligning across the reduced coordinates',
     ('feature_reduce', 'backward', 'passthrough', 0, 'in0: factor+g'): 'exact',

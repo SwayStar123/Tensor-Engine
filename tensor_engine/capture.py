@@ -36,7 +36,7 @@ def join(*laws: Law) -> Law:
 def _leading(values, exponents):
     """Retain values whose exponents are not strictly dominated."""
     def dominated(e):
-        return any(isinstance(e, Mono) and isinstance(f, Mono) and e.le(f) and e != f for f in exponents)
+        return any(e.le(f) and not f.le(e) for f in exponents)
     return [value for value, exponent in zip(values, exponents) if not dominated(exponent)]
 
 

@@ -65,11 +65,13 @@ Moments = tuple[float, float]       # (RMS, cross-position correlation rho) of a
 @dataclass(frozen=True)
 class RegimeRead:
     """A primitive operand read against an O(1) reference scale: an input, or (``input_index`` None) the op's own
-    parameter, read at its init scale (its grown size if zero-init)."""
+    parameter, read at its init scale (its grown size if zero-init). ``divisor`` marks a reciprocal read even when
+    that rule's change term is inactive on the current graph."""
     input_index: int | None
     what: str
     saturates: bool = True
     gain: Mono = ONE
+    divisor: bool = False
 
 
 class UnsupportedFirstStepError(NotImplementedError):

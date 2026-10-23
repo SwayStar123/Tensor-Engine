@@ -269,6 +269,7 @@ ATTAINS_ENTRIES: dict[tuple[str, str, str, int, str], str] = {
     ("grouped", "backward", "aligned_update_action", 0, "in0: factor+g+gain+grown"): _SPARSE_GROWN,
     # ----- route -----
     ("route", "forward", "route_forward", 0, "factor+x1"): "exact",
+    ("route", "forward", "route_forward", 0, "factor+x0+x1"): "exact",
     ("route", "backward", "route_backward_values", 0, "in1: factor+g"): "exact",
     ("route", "backward", "equicorrelated_sum", 0, "in0: factor+g+gain-x0+x1"):
         "upper_only: the coherent term needs g aligned with the members' deviations v_e - u (training alignment)",
