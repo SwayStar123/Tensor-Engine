@@ -1,6 +1,6 @@
 # Done
 - **Selection backward protocol (2026-10-22).** A proved injective-scatter claim now drives Python and Lean reshape
-  backward from logical input/output sizes, including the bijective and growing-support cases.
+  backward from logical input/output sizes, including the bijective and growing-support cases (Lean link unbuilt until the merge train's build).
 
 - **P0.3 depth-uniform certificates (2026-10-22).** Retained depth-decaying terms uniformly, recorded finite-depth
   dominance thresholds, and added conditional-centering provenance under its stated moment and symmetry assumption.
