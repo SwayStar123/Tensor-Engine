@@ -313,7 +313,8 @@ before they are relied on.
 **Established** (Lean proof, conformance tests, or 3 seeds):
 - Parameter-free growing position sums and means use their stated CLT initialisation scales; graphs with reachable
   trainable parameters on either side reject pending parameter-gradient count lineage.
-- Growing-axis unbind and position indexing reject pending sparse backward rules.
+- Growing position indexing rejects pending sparse backward rules; growing-axis unbind uses the injective scatter
+  backward.
 - Base-build graph equality does not validate width-dependent selectors; tuple slicing checks arguments across builds.
   Batch-position RMS/LayerNorm execution preserves multidimensional feature axes and gains, with explicit channel
   placement for BatchNorm. Batch-position L2 rejects until reduction-size rules exist.

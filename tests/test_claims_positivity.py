@@ -487,12 +487,25 @@ def test_forward_attainment_classifies_supported_graphs_during_derivation():
 
 
 @pytest.mark.parametrize("optimizer", ["SGD", "ADAM", "MUON"])
-@pytest.mark.parametrize("graph", [pretrained_mlp, pretrained_deep, pretrained_ngpt])
-def test_forward_attainment_classifies_pretrained_grown_terms(graph, optimizer):
+@pytest.mark.parametrize("graph", [pretrained_deep, pretrained_ngpt])     # their norms divide by grown terms
+def test_forward_attainment_classifies_pretrained_grown_terms(graph, optimizer, monkeypatch):
     """A frozen trained weight's grown part acts through its update rule, whose claims (also read by `Claim.coef`)
-    classify the term; derivation used to fail with an unclassified passthrough term."""
+    classify the term as an upper bound (a training statement); derivation used to fail with an unclassified
+    passthrough term."""
     import tensor_engine
+    from tensor_engine import solve
+    from tensor_engine.claims.attainment import symbols
+    seen = []
+    classify = solve.forward_upper_only
+
+    def recorded(op, term, role_term, records, table):
+        upper = classify(op, term, role_term, records, table)
+        if any(name == "grown" for name, _ in symbols(role_term, op)):
+            seen.append((op.output.name, upper))
+        return upper
+    monkeypatch.setattr(solve, "forward_upper_only", recorded)
     tensor_engine.derive_for(graph(), getattr(tensor_engine, optimizer))
+    assert seen and all(upper for _, upper in seen), seen
 
 
 def op_signature(op) -> tuple:

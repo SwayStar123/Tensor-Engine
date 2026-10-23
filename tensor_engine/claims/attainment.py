@@ -94,9 +94,9 @@ def forward_upper_only(op: Op, term: Affine, role_term: Affine,
     """Whether a forward term is classified only as an upper bound by the positivity table.
 
     A term is cited to the claim outputs it equals. One that equals none (a pretrained weight's grown part acting as
-    an update, whose gain a claim returns alone) is classified by the unique table entry of a claim the rule read
-    whose role it has (the role identifies the claim term, so a claim that did not output the term can be credited; such
-    entries that disagree on attainment raise); with no such entry it is the table's "passthrough" (no claim outputs it). Unlike
+    an update, whose gain a claim returns alone) is classified by the table entries of the claims the rule read whose
+    role it has (the role identifies the claim term, so a claim that did not output the term can be credited; entries
+    that disagree on attainment raise); with no such entry it is the table's "passthrough" (no claim outputs it). Unlike
     `nondegeneracy._pseudo_source` the fallback needs no single-input guard: the row must still match a passthrough
     entry by role, and an unlisted role raises."""
     term = term if isinstance(term, Affine) else Affine(term)
@@ -115,7 +115,8 @@ def forward_upper_only(op: Op, term: Affine, role_term: Affine,
         if len({table[key][0] for key in keys}) > 1:
             raise DerivationError(f"{op.output.name}: {op.kind} forward term matches no claim output and the "
                                   f"claims it read classify its role {len(keys)} ways: {keys}")
-        cited = (ClaimRef(keys[0][2], keys[0][3], "term"),) if keys else (ClaimRef("passthrough", 0, "term"),)
+        cited = (tuple(ClaimRef(key[2], key[3], "term") for key in keys) if keys
+                 else (ClaimRef("passthrough", 0, "term"),))
     found = []
     for ref in cited:
         prefix = (row.op_kind, "forward", ref.claim, ref.term)

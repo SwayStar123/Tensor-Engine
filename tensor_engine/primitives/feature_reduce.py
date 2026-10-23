@@ -169,7 +169,7 @@ class FeatureReduce(Primitive):
 def conformance_graph():
     g = Graph()
     width = g.dim("width", width=1)
-    one = g.dim("one", extent=1)
+    one = g.dim("one", base_size=1)
     h = g.linear(g.input("x", g.dim("in"), encoding="dense"), width, "W_in")
     mean = g.feature_reduce(h, width, one, "mean", "mean", (2,), True)
     total = g.feature_reduce(h, width, one, "sum", "sum", (2,), True)

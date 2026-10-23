@@ -99,7 +99,8 @@ class Claim:
     def coef(self, term: int, name: str) -> Fraction:
         term_log = _TERMS_USED.get()
         if term_log is not None:
-            term_log.append((self.name, ((term, None),)))     # a read with no evaluated output
+            index = self.term_indices[term] if self.term_indices else term
+            term_log.append((self.name, ((index, None),)))    # a read with no evaluated output
         return dict(self.terms[term]).get(name, Fraction(0))
 
     def value(self, name: str) -> Fraction:

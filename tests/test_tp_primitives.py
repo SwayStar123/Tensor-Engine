@@ -209,7 +209,7 @@ def test_fixed_linear_map_rejects_mismatched_axis_order(kind):
         output = graph.expand(source, (graph.dim("copies"), source_dim), "mapped")
     elif kind == "feature_reduce":
         output = graph.feature_reduce(
-            source, source_dim, graph.dim("one", extent=1), "mapped", "mean", (2,), True
+            source, source_dim, graph.dim("one", base_size=1), "mapped", "mean", (2,), True
         )
     elif kind in ("reshape", "physical_reshape"):
         output = graph.reshape(source, source.dims, "mapped")
@@ -248,7 +248,7 @@ def test_fixed_linear_map_preserves_noncanonical_layout_and_vjp(kind):
         output = graph.expand(source, (graph.dim("copies"), feature), "mapped")
     elif kind == "feature_reduce":
         output = graph.feature_reduce(
-            source, feature, graph.dim("one", extent=1), "mapped", "mean", (3,), True
+            source, feature, graph.dim("one", base_size=1), "mapped", "mean", (3,), True
         )
     elif kind in ("reshape", "physical_identity", "physical_shape"):
         dims = (graph.dim("left"), graph.dim("right")) if kind == "reshape" else source.dims
@@ -849,7 +849,7 @@ def test_feature_reduce_limit(operation):
     from tensor_engine.tp.program import LimitModel
 
     g = Graph()
-    width, one = g.dim("width", width=1), g.dim("one", extent=1)
+    width, one = g.dim("width", width=1), g.dim("one", base_size=1)
     source = g.linear(g.input("x", g.dim("in"), encoding="dense"), width, "W_in")
     reduced = g.feature_reduce(source, width, one, operation, operation, (2,), True)
     g.loss(g.linear(reduced, g.dim("out"), "W_out"))
@@ -884,7 +884,7 @@ def test_feature_reduce_rejects_nonfeature_physical_axis(axis):
     source.layout = (ONE, "batch", ONE, feature)
     with pytest.raises(ValueError, match=rf"reduced: feature reduction axes \({axis},\).*not declared"):
         graph.feature_reduce(
-            source, feature, graph.dim("one", extent=1), "reduced", "mean", (axis,), True
+            source, feature, graph.dim("one", base_size=1), "reduced", "mean", (axis,), True
         )
 
 
@@ -920,7 +920,7 @@ def test_feature_reduce_keepdim_executes_singleton_at_declared_layout(operation)
 
     graph = Graph()
     feature = graph.dim("feature")
-    one = graph.dim("one", extent=1)
+    one = graph.dim("one", base_size=1)
     source = graph.input("x", feature, encoding="dense")
     source.layout = (ONE, "batch", ONE, feature)
     output = graph.feature_reduce(source, feature, one, "reduced", operation, (3,), True)
@@ -941,7 +941,7 @@ def test_exact_dimension_extent_rejects_mismatched_tp_base_size():
     from tensor_engine.tp.tape import Layout
 
     graph = Graph()
-    graph.dim("singleton", extent=1)
+    graph.dim("singleton", base_size=1)
     with pytest.raises(ValueError, match="'singleton' has exact extent 1, not base size 7"):
         Layout(graph, {"singleton": 7}, virtual=1)
 
@@ -951,17 +951,10 @@ def test_exact_dimension_extent_rejects_mismatched_executor_base_size():
     from tensor_engine.torch_model import GraphModel, Shape
 
     graph = Graph()
-    singleton = graph.dim("singleton", extent=1)
+    singleton = graph.dim("singleton", base_size=1)
     graph.loss(graph.input("x", singleton, encoding="dense"))
     with pytest.raises(ValueError, match="'singleton' has exact extent 1, not base size 7"):
         GraphModel(graph, None, {}, Shape({"singleton": 7}, {}, {}))
-
-
-def test_exact_dimension_extent_rejects_a_mismatched_declared_base_size():
-    from tensor_engine import Graph
-
-    with pytest.raises(ValueError, match="'singleton' has exact extent 1, not base size 7"):
-        Graph().dim("singleton", base_size=7, extent=1)
 
 
 # ----- coverage: every registered primitive has a limit, and a value check against finite width ---------------------

@@ -157,8 +157,8 @@
 - **Sparse backward for selections (2026-10-22).** `reshape_backward_scatter` (injective selection: output gradient
   scattered into the input, mean square diluted by m/n) drives `Reshape.backward` from the logical sizes, which
   covers growing-axis unbind; the exponent is checked against executed module gradients. A non-injective
-  selection raises. The Lean link (`bwdHyp_reshape_of_claim`, `backward_reshape_sound`) is written but unbuilt
-  until the merge train. Selection first-step coefficients still reject (todo P0.10.1).
+  selection raises. The Lean link (`bwdHyp_reshape_of_claim`, `backward_reshape_sound`) builds with the
+  merge train. Selection first-step coefficients still reject (todo P0.10.1).
 
 - **P0.3 depth-uniform certificates (2026-10-22).** Retained depth-decaying terms uniformly, recorded finite-depth
   dominance thresholds, and added conditional-centering provenance under its stated moment and symmetry assumption.
