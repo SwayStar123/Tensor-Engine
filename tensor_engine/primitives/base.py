@@ -13,7 +13,8 @@ primitive (`primitives.of(op)`), never the op's kind:
   `solve.Derivation.stated`);
 * structure: its place in a residual stream (``stream_role``), which inputs' coordinates its output carries
   (`carried`), whether its parameter is a multiplier, how an init-coherent own component passes through it
-  (`own_through`, `solve`), which inputs its own parameter scales (``parameter_scaled_inputs``), and the scale of
+  (`own_through`, `solve`), which inputs its own parameter scales (``parameter_scaled_inputs``) or multiplies
+  (``parameter_multiplied_inputs``), and the scale of
   what a fixed epsilon is added to (`eps_moment`, `solve`), the derived scale of an executed numeric attribute
   (`numeric_scales`) and how a stream mixing acts on copies (`mixing_bound`, `copy_backward`; `copies`);
 * analysis: structural zeros (`forward_zero`, `backward_zero`, `changes`, `eps_dominated`; `onset`), parities at
@@ -206,6 +207,7 @@ class Primitive:
     # The solver gives every stream op's output the stream's single accumulated change.
     stream_role: str | None = None
     first_step_excluded: str | None = None   # why the primitive has no `first_step` rule
+    joins_operands: bool = False            # concatenates its operands: no structure of its own in a role path
     sums_operands: bool = False             # adds its operands (possibly weighted): x + f(x) through it is a skip
     output_factor: bool = False             # its "factor" attr multiplies its whole output (a constant can fuse in)
     unit_constant: bool = False             # unit scaling divides its output by its predicted init RMS
@@ -249,8 +251,28 @@ class Primitive:
         return ()
 
     def parameter_scaled_inputs(self, op: Op) -> tuple[int, ...]:
-        """Inputs whose contribution is multiplied by this op's parameter; default: none."""
+        """Inputs whose contribution is multiplied by this op's parameter in the solver's imposed-scale sense
+        (`solve`); default: none."""
         return ()
+
+    def parameter_multiplied_inputs(self, op: Op) -> tuple[int, ...]:
+        """Inputs multiplied elementwise by this op's own trainable parameter (a gate of the groups feeding them,
+        `roles`); separate from `parameter_scaled_inputs`, which is the solver's imposed-scale meaning."""
+        return ()
+
+    def multiplicative_inputs(self, op: Op) -> tuple[tuple[int, int], ...]:
+        """Operand-index pairs ``(value, trainable_factor)``: operand ``value`` is multiplied by operand ``factor``."""
+        return ()
+
+    def role_path(self, op: Op, input_index: int) -> str | None:
+        """This operand's structural path contribution, or ``None`` when transparent."""
+        variant = self.variant(op)
+        # A variant-free unary op (linear, reshape, norm, gain), a sum or a concatenation adds no structure to the path
+        # (a parameter's multiplication of the path is a gate, `parameter_multiplied_inputs`, not a path label).
+        if (len(op.inputs) == 1 and variant is None) or self.sums_operands or self.joins_operands:
+            return None
+        label = f"{self.kind}[{input_index}]"
+        return label + (f"={variant}" if variant else "")
 
     def stream_depth(self, op: Op):
         """For a stream-starting op (``stream_role`` "start"): how its number of blocks grows (a `Mono`)."""
@@ -260,6 +282,11 @@ class Primitive:
         """Whether each output entry is the input entry at the same place, up to constants (the frontend's walk to
         a fixed table added upstream)."""
         return False
+
+    def exact_quantities(self, op: Op) -> tuple[str, ...]:
+        """Which of forward / grad / delta of the output equal those of the node holding the input, entry for entry
+        (a layout step the frontend measures through that node); default: none."""
+        return ()
 
     def copy_axes(self, op: Op, repeated: bool = False) -> tuple[int, ...]:
         """Positions of the output's dims along which it is an exact copy of one vector (a broadcast into new axes),

@@ -24,7 +24,8 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-from tensor_engine import ADAM, MUON, SGD, Assumptions, Graph, Mono, Propagation, derive_for, rules
+from tensor_engine import (ADAM, MUON, SGD, Assumptions, Exposure, Graph, Mono, Propagation, derive_for, export_rules,
+                           rules)
 from tensor_engine.activations import ACTIVATIONS, sqrt_softplus
 from tensor_engine.geometry import HYPERP
 from tensor_engine.parameterize import UnitInit, parameterize
@@ -101,9 +102,9 @@ def _router_rule_graph(growing_experts: bool, names=None, growing_topk: bool = F
     names = names or {name: name for name in ("embed", "gate", "expert_up", "expert_down", "head")}
     g = Graph()
     vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
-    experts = g.dim("experts", width=1) if growing_experts else g.dim("experts")
+    experts = g.dim("experts", base_size=1, width=1) if growing_experts else g.dim("experts", base_size=1)
     ff = g.dim("ff", width=1)
-    topk = g.dim("topk", width=1) if growing_topk else g.dim("topk")
+    topk = g.dim("topk", base_size=1, width=1) if growing_topk else g.dim("topk", base_size=1)
     h = g.linear(g.input("tokens", vocab), d, names["embed"])
     x = g.norm(h, "ln")
     scores = g.act(g.linear(x, experts, names["gate"]), "sigmoid", "scores")
@@ -244,6 +245,46 @@ def test_expert_exposure_enters_the_gradients_and_adams_eps():
     assert _along(d.forward["routed"], "experts") == 0 and _along(d.delta["routed"], "experts") == 0
 
 
+def test_mono_top_requires_and_uses_an_exact_reference_size():
+    def graph(top_base_size=None):
+        g = Graph()
+        experts = g.dim("experts", base_size=8)
+        width = g.dim("width")
+        x = g.input("x", width)
+        scores = g.input("scores", experts, encoding="dense")
+        values = g.grouped(x, experts, width, "W")
+        routed = g.route(scores, values, experts, Mono(), "routed", top_base_size=top_base_size)
+        g.loss(routed)
+        return g
+
+    with pytest.raises(ValueError, match="route routed: top_base_size must be a positive integer"):
+        graph()
+    derivation = derive_for(graph(2), ADAM)
+    rendered = parameterize(derivation, ADAM)
+    assert rendered["W"].exposure == Exposure(Mono(), Fraction(1, 4))
+    data = export_rules(derivation, rendered, optimizer=ADAM, base_sizes={})
+    assert data["parameters"]["W"]["exposure"]["constant"] == {"numerator": 1, "denominator": 4}
+
+
+def test_dim_top_requires_and_uses_exact_reference_sizes():
+    def graph(expert_base=8, top_base=2):
+        g = Graph()
+        experts = g.dim("experts", base_size=expert_base, experts=1)
+        top = g.dim("top", base_size=top_base)
+        width = g.dim("width")
+        values = g.grouped(g.input("x", width), experts, width, "W")
+        routed = g.route(g.input("scores", experts, encoding="dense"), values, experts, top, "routed")
+        g.loss(routed)
+        return g
+
+    rules = parameterize(derive_for(graph(), ADAM), ADAM)
+    assert rules["W"].exposure == Exposure(Mono.of(experts=-1), Fraction(1, 4))
+    with pytest.raises(ValueError, match="route routed: exact reference size.*experts"):
+        graph(expert_base=None)
+    with pytest.raises(ValueError, match="route routed: exact reference size.*top"):
+        graph(top_base=None)
+
+
 def test_normalised_routing_shrinks_the_routed_output_with_k():
     """Normalised weights are ~1/k each: the routed output at init is k^(-1/2) of a member's (claims.ROUTE_FORWARD)."""
     d, _ = _derive(moe_block())
@@ -267,7 +308,8 @@ def test_derived_route_scale(normalize, alignment, scale):
     the scale must grow like k^(1/2) (HyperP's SqrtGate, DeepSeek's route_scale ~ sqrt(k) are this choice)."""
     g = Graph()
     vocab, d, ff = g.dim("vocab"), g.dim("d_model", width=1), g.dim("ff", width=1)
-    experts, topk = g.dim("experts", topk=1, experts=1), g.dim("topk", topk=1)
+    experts = g.dim("experts", base_size=1, topk=1, experts=1)
+    topk = g.dim("topk", base_size=1, topk=1)
     h = g.linear(g.input("tokens", vocab), d, "embed")
     x = g.norm(h, "ln")
     s = g.act(g.linear(x, experts, "W_router"), "sigmoid", "scores")
@@ -715,3 +757,15 @@ def test_hash_routing_rejects_non_integer_token_ids(token_ids):
     config = HashRouting([[0], [1]])
     with pytest.raises(ValueError, match="token_ids must be integer"):
         config.selection(torch.zeros(1, 2, 2), 1, token_ids)
+
+
+def test_a_parameter_used_with_different_exposures_is_rejected():
+    g = Graph()
+    width = g.dim("width")
+    h = g.linear(g.input("x", width), width, "W")
+    g.loss(g.linear(h, width, "V", shared="W"))
+    op = g.ops[-2]
+    op.attrs.update(support_over=Mono.of(experts=1), exposure_scale=Mono.of(experts=-1),
+                    exposure_constant=Fraction(1, 2))
+    with pytest.raises(ValueError, match="W: parameter uses have different data exposures"):
+        parameterize(derive_for(g, ADAM), ADAM)

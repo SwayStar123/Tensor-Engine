@@ -630,6 +630,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     graph equal the model?) and the application (do `init_` / `param_groups` / `apply_multipliers` realise the rules
     on the user's module?). `validate.conformance` measures the engine's own `GraphModel`, not the user's module, and
     the coordinate checks on traced models are scripts (`experiments/coord_check_frontend.py`), not library code.
+    Structural role keys and trainable multiplicative factor groups are exported (done); exposure, shared-output
+    groups, MLA's one-to-many conversion policy and numeric path constants remain open; role keys do not tell heads
+    from experts axes of equal exponent, and `s` vs `o` axes follow the user's declared base-size scalings.
     1. **Graph equals model.** The default trace-time differential check is done (P0.10.1; `docs/done.md`). Open:
        exact feature slices and indexed parameter views. Unsupported physical
        operations reject regardless of `check`; supported exponent-only channel operations require `check=False` until executable.
@@ -665,7 +668,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        `docs/research/spectral_view.md` 1.5): executed Sinkhorn column-sum sensitivity <= eps C rho^(K-1), rho < 1 from
        the entry floor; then the engine can state a coefficient instead of the unproved C, rho.
     2. **Conformance on the user's module: done.** See `docs/done.md`; fused attention intermediates remain
-       unobservable, while depth is numerically covered by an observable residual stack.
+       unobservable (listed via `allow_unobservable`), while depth is covered by an observable residual stack.
     3. **Frontend reach.** The community-model corpus records trace outcomes.
        Keyword tuple inputs, canonical ID reshapes/views, encoded integer-input and block-pooled extent lineage through
        reshapes, recorded reduction-layout guards, and finite appended-attention position metadata are done
@@ -707,7 +710,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        irregular fixed masks lack a derivable visible-count law; general finite additive biases lack a fixed-table
        score rule and execution. Any attention mask (or `is_causal`) combined with MultiheadAttention appended
        key/value positions needs rectangular / padded mask semantics.
-    4. **Rules as data and single-toggle provenance: done.** See `docs/done.md`.
+    4. **Rules as data, per-parameter exposure and single-toggle provenance: done.** See `docs/done.md`.
     5. **Library hygiene.** Public API, lazy imports, README examples, inline API docs, and the non-uploading package
        check are done (`docs/done.md`). Open: an authorized versioned PyPI release, which needs a license and absolute
        README links.

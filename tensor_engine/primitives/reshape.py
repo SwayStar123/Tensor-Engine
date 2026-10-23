@@ -48,6 +48,9 @@ class Reshape(Primitive):
     def keeps_entries(self, op):
         return not op.attrs.get("slice")
 
+    def exact_quantities(self, op):
+        return ("forward", "grad", "delta") if self.keeps_entries(op) else ()
+
     def value_preserving_inputs(self, op):
         return (0,) if self.keeps_entries(op) else ()
 

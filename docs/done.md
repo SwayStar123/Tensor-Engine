@@ -13,6 +13,18 @@
   source's (11)/(12) on the shipped normalised residual (max ratios 0.1930 / 0.001897 on a finite grid); the Lean
   formalization is parked because the per-block estimate (16) was not proved.
 
+- **P0.10.4 rule exposure (2026-10-23).** `Rule.exposure` and JSON export expose each parameter clock's exact
+  graph-derived exposure (1 dense, $k/N$ routed).
+
+- **P0.10 structural parameter roles (2026-10-23).** `Rule.role` (also in the JSON): a key from graph structure alone
+  (geometry, stream side, primitive paths to each stream write or output, the structure feeding the last projection
+  before a write; embeddings keep their input encoding; stream axes apart from other axes, heads and experts not told
+  apart) and the trainable groups gating a group's output: factor operands of multiplicative primitives and the own
+  parameter of norms, gains, lerps, a normalised residual (`parameter_multiplied_inputs`), transitive
+  to the stream; a plain linear / conv weight is a path, not a gate, and a depth read's query
+  (weights over stream tensors) gates nothing.
+  Stream axes are `s` (decided by the base-size scalings the user declares), other axes `o`.
+
 - **P0.11 post-filter transfer validation (partial, 2026-10-22).** Filter/map/decay tail-energy prediction with its
   map-error band and three-block batch / duration (to 16x) measurements; a valid cross-condition null and verdict remain open.
 
@@ -75,6 +87,8 @@
 
 - **P0.7.1 per-use broadcast-gradient aggregation (2026-10-22).** Axis-compatible structural zeros and stated means
   combine with noise per use before shared-use aggregation; deriving nonzero loss/data means remains open in todo P0.7.1.
+
+
 - **P0.4 fixed-rank LoRA onset, partial (2026-10-22).** Lean proves structural two-step onset under displayed gradient formulas, a closed-form two-step fixed-gradient recurrence, and the Gaussian squared-norm pushforward.
 
 - **P0.4 attention Adam, partial (2026-10-22).** Proved rank-S gradient formulas, finite-width Adam weight-history identities, and positive-epsilon entrywise regularity; GenX packaging, execution, consistency, limits, and pivots remain open.
@@ -111,6 +125,7 @@
 
 - **Pinned residual/init certificates (2026-10-22).** Exact generated Python and Lean certificates cover the
   pretrained adapter stack with its residual multiplier frozen and adapter init overrides.
+
 
 - **P0.6 JUPITER bundle (2026-10-22).** `experiments/p06_jupiter.py` packages the LoRA radius, HyperP drift (with
   the `sphere_step_rank` probe and a spectral-normalisation counterfactual), DeepSeek-V4 transfer and mHC grown-gate
@@ -823,6 +838,11 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 
 - **P0.10.2:** module conformance checks width/depth coefficients and detects incorrect init and depth factors. Tests:
   `tests/test_module_conformance.py`.
+  Release-model features, tested on small modules (the DeepSeek / Llama replicas are only run by hand): masked `-inf`
+  scores leave the measured delta, top-k selections are held fixed through the measured passes, `objective` outputs
+  enter the loss, layout steps of fused attention are measured through their node only for the quantities they keep exactly
+  (a reshape: all; an expand: value and change; an offset: change and gradient; a scale or slice: not aliased), gradients
+  only where the node has one gradient-carrying consumer, and `allow_unobservable=True` lists the rest in `result.unobservable`.
 
 - **Cloud wave 2, engine results** (2026-10-04/05):
   - **T8:** the desiderata solver (`desiderata.enforce` / `split`, accepted only if exact, else the pure order is kept and

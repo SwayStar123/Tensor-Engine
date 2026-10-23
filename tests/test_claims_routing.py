@@ -56,8 +56,8 @@ def test_readings():
 
 def _route_op(normalize=True):
     g = Graph()
-    e, d = g.dim("experts", experts=1, k=1), g.dim("d", width=1)
-    k = g.dim("topk", k=1)                 # k may not outgrow the group (`Graph.route` checks)
+    e, d = g.dim("experts", base_size=1, experts=1, k=1), g.dim("d", width=1)
+    k = g.dim("topk", base_size=1, k=1)    # k may not outgrow the group (`Graph.route` checks)
     s = g.input("s", e, encoding="dense")
     v = g.input("v", (e, d), encoding="dense")
     return g.route(s, v, e, k, "out", normalize=normalize).producer

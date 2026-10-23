@@ -49,6 +49,9 @@ class Offset(Primitive):
     def keeps_entries(self, op):
         return True
 
+    def exact_quantities(self, op):
+        return ("grad", "delta")        # x + c: the same change and gradient, not the same value
+
     def added_table(self, op):
         return op.attrs.get("table")
 

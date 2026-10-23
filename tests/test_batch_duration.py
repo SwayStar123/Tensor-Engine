@@ -1,9 +1,11 @@
 """Two-moment batch/duration rule."""
 
+from fractions import Fraction
+
 import pytest
 import torch
 
-from tensor_engine import (ADAM, LION, MUON, EngineOptimizer, Mono, NO_JOINT_DRIFT_DIFFUSION_SCALING, Sphere,
+from tensor_engine import (ADAM, LION, MUON, EngineOptimizer, Exposure, Mono, NO_JOINT_DRIFT_DIFFUSION_SCALING, Sphere,
                            TrainingScale, derive_for, parameterize)
 from tensor_engine.calculus import Chain, Elementwise, Identity, MemoryClass, Orthogonal, TransformRuleData
 from tensor_engine.exponents import ONE
@@ -16,6 +18,56 @@ from tests import references as ref
 def ranged(A=Mono(), sigma=Mono(), **kwargs):
     return TrainingScale(A, sigma, axis_ranges=(("batch", 16, 64), ("tokens", 4096, 16384)),
                          mean_noise_ratio=1, **kwargs)
+
+
+def test_schedule_uses_parameter_exposure_scaling():
+    exposure = Exposure(Mono.of(experts=-1), Fraction(1, 4))
+    scale = TrainingScale(Mono.of(tokens=-1),
+                          axis_ranges=(("batch", 16, 64), ("tokens", 4096, 16384), ("experts", 1, 4)),
+                          mean_noise_ratio=1)
+    result = schedule(Elementwise(), scale, exposure=exposure)
+    assert result.exposure == exposure
+    assert result.eps == Mono.of(batch="-1/2", experts="1/2")
+
+
+def test_exposure_moves_sgd_lr_and_decay_but_not_the_betas():
+    # lr ~ B D^(-1/2) and decay ~ D^(-1/2) are not degree 0 under (B, D) -> (B + e, D + e), e = experts^-1: the shifts
+    # are e^(1/2) and e^(-1/2); the horizon B/D and the steps D/B cancel e, so the beta clocks stay put
+    scale = TrainingScale(Mono.of(tokens=-1),
+                          axis_ranges=(("batch", 16, 64), ("tokens", 4096, 16384), ("experts", 1, 4)),
+                          mean_noise_ratio=1)
+    exposure = Exposure(Mono.of(experts=-1), Fraction(1, 4))
+    unit = schedule(Identity(), scale, exposure=Exposure())
+    result = schedule(Identity(), scale, exposure=exposure)
+    assert result.lr == unit.lr + Mono.of(experts="-1/2")
+    assert result.weight_decay == unit.weight_decay + Mono.of(experts="1/2")
+    assert result.weight_decay_decoupled == unit.weight_decay_decoupled
+    assert (result.one_minus_beta1, result.one_minus_beta2, result.steps) == (
+        unit.one_minus_beta1, unit.one_minus_beta2, unit.steps)
+
+
+def test_fixed_offset_certificate_uses_exposure_scale_and_constant():
+    transform = Identity(memory_class="fixed")
+    exposure = Exposure(Mono.of(experts=-1), Fraction(1, 2))
+    ranged_experts = TrainingScale(
+        axis_ranges=(("batch", 100, 100), ("tokens", 100, 100), ("experts", 1, 100)),
+        rho3=1, eps_bias=0.3, mean_noise_ratio=0.001, stationary_response="centred")
+    base_experts = TrainingScale(
+        axis_ranges=(("batch", 100, 100), ("tokens", 100, 100), ("experts", 1, 1)),
+        rho3=1, eps_bias=0.3, mean_noise_ratio=0.001, stationary_response="centred")
+
+    assert schedule(transform, base_experts, betas=(0.9, 0.99),
+                    exposure=exposure).offset_certificate_status.value == "passed"
+    assert schedule(transform, ranged_experts, betas=(0.9, 0.99),
+                    exposure=exposure).offset_certificate_status.value == "failed"
+
+    constant_threshold = TrainingScale(
+        axis_ranges=ranged_experts.axis_ranges, rho3=1, eps_bias=0.7,
+        mean_noise_ratio=0.001, stationary_response="centred")
+    assert schedule(transform, constant_threshold, betas=(0.9, 0.99),
+                    exposure=Exposure(Mono.of(experts=-1), Fraction(1))).offset_certificate_status.value == "passed"
+    assert schedule(transform, constant_threshold, betas=(0.9, 0.99),
+                    exposure=exposure).offset_certificate_status.value == "failed"
 
 
 @pytest.mark.parametrize("scale, expected", [

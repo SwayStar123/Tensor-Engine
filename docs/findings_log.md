@@ -3,6 +3,12 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-22 — Routed exposure changes each parameter's SDE moment clock
+
+Moment averaging uses each parameter's effective batch and duration $B+e$, $D+e$; the horizons and step count cancel
+$e$, so only the moments and hence lr, eps and weight decay move. The exact constant enters only the numeric
+fixed-offset certificate.
+
 ## 2026-10-22 — Post-filter transfer residuals remain descriptive
 
 Width-16 pure-noise fixture. The exact filter and coupled-decay recursion with Muon's sampled Newton-Schulz map
@@ -74,6 +80,8 @@ Broadcast gradients combine a per-use structural-zero or stated mean with their 
 aggregated, and the summed gradient is the larger of the mean and noise terms (the old training reading kept the mean
 term alone). Nonzero means remain explicit loss/data assumptions; the default Theta(1) mean is a training-time
 statement, so `init_grads` reads the noise term alone unless the user supplies a mean. No golden row changes.
+
+
 ## 2026-10-23 — mHC first-step copy deviations and residual-gate transient orders
 
 In the zero-epsilon two-step hyper-residual TP fixture the reported copy deviations agree with the engine at the steady

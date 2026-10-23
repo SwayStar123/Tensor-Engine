@@ -49,6 +49,7 @@ import math
 import numbers
 import operator
 import re
+from collections import Counter
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
 from typing import Any, Callable, Mapping
@@ -81,6 +82,7 @@ from .exponents import ONE, Mono
 from .graph import Dim, Graph, Op, Tensor
 from .parameterize import Rule
 from .primitives import PRIMITIVES, of
+from .primitives.stop_gradient import StopGradient
 from .torch_bridge import param_groups
 
 _MULTIPLIERS: dict[str, float] = {}
@@ -283,6 +285,8 @@ class Traced:
     base_sizes: dict[str, int] = field(default_factory=dict)   # dim name -> its size in the base build
     constant_parameter_maps: set[str] = field(default_factory=set)
     tensor_nodes: dict[str, str] = field(default_factory=dict)  # engine tensor -> base-build FX node
+    layout_nodes: dict[str, str] = field(default_factory=dict)  # engine tensor holding a node's entries -> that node
+    unobservable: dict[tuple[str, str], str] = field(default_factory=dict)   # (quantity, engine tensor) no FX node has
     # output -> executed (input, output) nodes and whether the use is transposed in parameter storage
     linear_nodes: dict[str, tuple[str, str, bool]] = field(default_factory=dict)
     storage_member_dims: dict[str, tuple[Dim, Dim]] = field(default_factory=dict)
@@ -786,8 +790,9 @@ def _build_check_graph(traced: Traced, model: nn.Module, ratios: Mapping[str, fl
     from .torch_model import GraphModel, Shape
     from . import roles
 
+    # Roles are not derived: the check graph is multi-axis and a projection's roles are not its roles.
     rules = {name: Rule(name, "check", ONE, ONE, ONE if param.trainable else None,
-                        ONE if param.trainable else None, plain_step=True)
+                        ONE if param.trainable else None, role=None, plain_step=True)
              for name, param in traced.graph.params.items()}
     base = {name: size for name, size in traced.base_sizes.items() if name in traced.graph.dims}
     blocks = {stream: 1 for stream in roles.blocks(traced.graph)}
@@ -1413,7 +1418,7 @@ class _Builder:
         while name in self.g.dims:
             i += 1
             name = f"{stem}_{i}"
-        d = self.g.dim(name, **exps)
+        d = self.g.dim(name, base_size=sizes[0], **exps)
         self.dims[sizes] = d
         self.traced.base_sizes[name] = sizes[0]
         return d
@@ -1643,17 +1648,74 @@ class _Builder:
                 raise FrontendError(f"the builds trace differently at {n1.name}")
             self.current_stack = self.stack_of(n1)
             self.groups[n1.name] = group
+            first_op = len(self.g.ops)
             value = self.visit(n1)
             self.values[n1.name] = value
+            for op in self.g.ops[first_op:]:
+                self.alias_layout(op)
             if isinstance(value, Value) and value.tensor is not None:
-                self.traced.tensor_nodes[value.tensor.name] = n1.name
+                name = value.tensor.name
+                self.traced.tensor_nodes[name] = n1.name
+                self.traced.layout_nodes.pop(name, None)
+                for quantity in ("forward", "grad", "delta"):
+                    self.traced.unobservable.pop((quantity, name), None)
         self.current_stack = None
+        self.hide_shared_layout_grads()
         uses = {name: [op for op in self.g.ops if op.param is param]
                 for name, param in self.g.params.items()}
         detached_only = {name for name, ops in uses.items()
                          if ops and all(op.attrs.get("parameter_detached") for op in ops)}
         self.g.freeze(*(name for name in self.g.params if self.frozen(name) or name in detached_only),
                       pretrained=self.pretrained)
+
+    def hide(self, name: str, reason: str, quantities=("forward", "grad", "delta")) -> None:
+        """Record that no FX node observes these quantities of the engine tensor ``name``."""
+        for quantity in quantities:
+            self.traced.unobservable[(quantity, name)] = reason
+
+    def alias_layout(self, op: Op) -> None:
+        """A step whose output holds its input's entries, or repeats them equally, is measured through the node holding
+        its input (module conformance). Only the quantities it keeps exactly (`Primitive.exact_quantities`) are the
+        node's; the others, and what the input already hides, are hidden."""
+        primitive = of(op)
+        source = (self.traced.tensor_nodes.get(op.inputs[0].name)
+                  or self.traced.layout_nodes.get(op.inputs[0].name)) if op.inputs else None
+        exact = primitive.exact_quantities(op)
+        if source is None or not exact:
+            return
+        name = op.output.name
+        self.traced.layout_nodes[name] = source
+        for quantity in ("forward", "grad", "delta"):
+            if reason := self.traced.unobservable.get((quantity, op.inputs[0].name)):
+                self.hide(name, reason, (quantity,))
+            elif quantity not in exact:
+                self.hide(name, f"{primitive.kind}: its {quantity} is not the node's "
+                                "(an added constant, a factor, or a sum over copies)", (quantity,))
+
+    def carries_gradient(self, user) -> bool:
+        """Whether a traced node reads its input as a differentiable value (not a shape, an id or a detached copy)."""
+        value = self.values.get(user.name)
+        return user.op == "output" or (isinstance(value, Value) and value.kind == "float" and not value.detached
+                                       and (value.tensor.producer is None
+                                            or value.tensor.producer.kind != StopGradient.kind))
+
+    def shared_source(self, name: str, consumers: Counter) -> str | None:
+        """The tensor along ``name``'s layout chain whose node gradient is not ``name``'s own because it sums several
+        consumers (graph or traced module, counting those that carry gradient), if any."""
+        source = self.g.tensors[name].producer.inputs[0]
+        while source.name in self.traced.layout_nodes:
+            if consumers[source.name] != 1 or ("grad", source.name) in self.traced.unobservable:
+                return source.name
+            source = self.g.tensors[source.name].producer.inputs[0]
+        node = self.groups[self.traced.tensor_nodes[source.name]][0]
+        users = sum(self.carries_gradient(user) for user in node.users)
+        return None if consumers[source.name] == 1 and users == 1 else source.name
+
+    def hide_shared_layout_grads(self) -> None:
+        consumers = Counter(t.name for op in self.g.ops if op.kind != StopGradient.kind for t in op.inputs)
+        for name in self.traced.layout_nodes:
+            if ("grad", name) not in self.traced.unobservable and (shared := self.shared_source(name, consumers)):
+                self.hide(name, f"the node gradient of {shared} sums several consumers", ("grad",))
 
     def frozen(self, name: str) -> bool:
         """A torch parameter that is not trained (requires_grad=False)."""
@@ -2059,6 +2121,7 @@ class _Builder:
         """Compose attention once for module and functional frontends. A key position extent that differs from
         the query's (cross-attention, appended positions) is the finite key count."""
         count = checked_key_count(n, query_axis, key_axis, query_sizes, key_sizes)
+        first_op = len(self.g.ops)
         scores = self.g.contract(q, k, over=over, name=prefix + "_scores", scale=self.factor(*scales), keys=keys,
                                  key_count=count)
         if count is not None and mask == "window":
@@ -2076,6 +2139,8 @@ class _Builder:
             self, n, Value(probs, []), dropout, training, "coordinate", prefix + "_probs_drop").tensor
         if attention_layout and any(rate != 0 for rate in dropout):
             probs.producer.attrs["attention_layout"] = True
+        for op in self.g.ops[first_op:]:
+            self.hide(op.output.name, f"internal to the fused attention {n.name}")
         return Value(self.g.attend(probs, v, output_name, key_count=count), axes), probs
 
     def attention_mask(self, n, value, query_sizes, key_sizes, *, true_means_visible, is_causal):

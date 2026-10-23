@@ -16,8 +16,10 @@ from .assumptions import Stated
 from .capture import Capture
 from .calculus import DecayRadius, Optimizer
 from .exponents import ONE, Envelope, Mono
-from .sde import CertificateStatus, CorrectorStatus, TrainingScale, Undetermined, schedule
+from .sde import (CertificateStatus, CorrectorStatus, Exposure, TrainingScale, Undetermined,
+                  parameter_exposures, schedule)
 from .solve import Derivation, ParamResult
+from .roles import ParamRole, parameter_roles
 
 
 # ----- gauges ----------------------------------------------------------------------------------
@@ -59,6 +61,7 @@ class Rule:
     weight_decay: Mono | Envelope | Undetermined | None = ONE
     one_minus_beta1: Mono | Envelope | None = ONE
     one_minus_beta2: Mono | Envelope | None = ONE
+    exposure: Exposure = field(default_factory=Exposure, kw_only=True)
     assumes: tuple[Stated, ...] = field(default=(), kw_only=True)
     corrector_status: CorrectorStatus | None = field(default=None, kw_only=True)
     offset_certificate_status: CertificateStatus | None = field(default=None, kw_only=True)
@@ -67,6 +70,7 @@ class Rule:
     memory_class: str | None = field(default=None, kw_only=True)
     response_source: str | None = field(default=None, kw_only=True)
     capture: Capture | None = field(default=None, kw_only=True)    # its input-capture certificate (`capture`)
+    role: ParamRole | None = field(kw_only=True)    # None: not derived (the multi-axis check graph)
     # A plain per-parameter step (entrywise transform, no manifold): what a torch optimizer
     # given these lr / eps / wd groups executes (codegen). Frozen parameters have no step.
     plain_step: bool = field(kw_only=True)
@@ -96,12 +100,15 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
     A frozen parameter keeps its multiplier and init and gets no optimizer hyperparameters (all None).
     """
     rules = {}
+    exposures = parameter_exposures(d.graph)
+    roles = parameter_roles(d.graph)
     for name, r in d.params.items():
         alpha = gauge.multiplier(r)
         shape = " x ".join(dim.name for dim in r.param.shape)
         init = None if r.sigma is None else r.sigma - alpha
         if not r.param.trainable:
-            rules[name] = Rule(name, shape, alpha, init, None, None, None, None, None, plain_step=False)
+            rules[name] = Rule(name, shape, alpha, init, None, None, None, None, None,
+                               exposure=exposures[name], role=roles[name], plain_step=False)
             continue
         extra = None
         group_training = training
@@ -114,7 +121,7 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
             rule_data = optimizer.rule_data_for(r.param, r.geometry)
             memory = rule_data.memory_class
             try:
-                extra = schedule(rule_data, group_training)
+                extra = schedule(rule_data, group_training, exposure=exposures[name])
             except ValueError as error:
                 raise ValueError(f"{name}: transform {transform}: {error}") from error
         lr, eps = optimizer.lr(r, alpha), optimizer.eps(r, alpha)
@@ -140,7 +147,7 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
                            augmented_state=None if extra is None else extra.augmented_state,
                            memory_class=None if extra is None else memory.value,
                            response_source=None if extra is None else extra.response_source,
-                           capture=capture, plain_step=plain)
+                           capture=capture, exposure=exposures[name], role=roles[name], plain_step=plain)
     return rules
 
 
