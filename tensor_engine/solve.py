@@ -1061,16 +1061,22 @@ def _certify_branches(rows, variables, order, axis, pinned, desiderata, result, 
     return search
 
 
-def _infeasible(solver: str, constraint_set: str, rows, exact_rows, pins: dict[int, Fraction], n: int,
-                axis) -> Infeasible:
-    """The error of an infeasible LP, naming the rows (their tensors and ops) of an exact Farkas witness."""
+def _infeasible(constraint_set: str, rows, exact_rows, variables: list[Var], pins: dict[int, Fraction], axis,
+                status: str | None = None) -> Infeasible:
+    """The error of an infeasible LP, naming the rows (their tensors and ops) of an exact Farkas witness and the pinned
+    variables it uses. A witness that cannot be built is a solver or certificate bug, not an infeasibility."""
+    where = f"HiGHS {status}" if status else "the exact check"
     try:
-        support = infeasibility_witness(exact_rows, n, pins)
-        named = "; ".join(sorted({str(rows[r][1]) for r in support}))
+        support = infeasibility_witness(exact_rows, len(variables), pins)
     except ValueError as error:
-        named = f"no witness could be constructed: {error}"
-    return Infeasible(f"no stable parameterization exists: {solver}{constraint_set} are infeasible "
-                      f"(conflicting rows: {named})", axis=axis)
+        raise CertificateValidationError(
+            f"[{axis}] {where}: {constraint_set} reported infeasible but no witness exists: {error}") from error
+    named = "; ".join(sorted({str(rows[r][1]) for r in support}))
+    used = sorted(str(variables[i]) for i in pins if any(i in exact_rows[r][0] for r in support))
+    under = f", under the pinned values of {', '.join(used)}" if used else ""
+    prefix = f"HiGHS {status}; " if status else ""
+    return Infeasible(f"no stable parameterization exists: {prefix}{constraint_set} are infeasible "
+                      f"(conflicting rows: {named}{under})", axis=axis)
 
 
 def _lexicographic_max(rows, variables: list[Var], order: list[Var], axis: str | dict[str, Fraction],
@@ -1130,8 +1136,8 @@ def _lexicographic_max(rows, variables: list[Var], order: list[Var], axis: str |
             raise Unbounded(f"{v} is unbounded: it does not affect any constrained tensor",
                             _ray(model, variables), axis=axis)
         if status != highspy.HighsModelStatus.kOptimal:
-            raise _infeasible(f"HiGHS {model.modelStatusToString(status)}; ", constraint_set, rows, exact_rows,
-                              requested_pins, len(variables), axis)
+            raise _infeasible(constraint_set, rows, exact_rows, variables, requested_pins, axis,
+                              model.modelStatusToString(status))
         value = Fraction(float(model.getSolution().col_value[i])).limit_denominator(1000)
         solution[v] = value
         if certifying:
@@ -1146,7 +1152,7 @@ def _lexicographic_max(rows, variables: list[Var], order: list[Var], axis: str |
             point[:] = list(model.getSolution().col_value)
         model.changeColBounds(i, float(value), float(value))
     if previous is None and highs_status(model) != highspy.HighsModelStatus.kOptimal:   # nothing was maximised
-        raise _infeasible("", constraint_set, rows, exact_rows, requested_pins, len(variables), axis)
+        raise _infeasible(constraint_set, rows, exact_rows, variables, requested_pins, axis)
     certificates = _solve_certificates.get()
     if certificates is not None:
         try:
