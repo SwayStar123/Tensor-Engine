@@ -47,9 +47,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
    - rule model (T14 E): lower bounds for pretrained weights; a witness with a trained, non-aligned grown part;
    - the trained-stack leftovers (HDEPTH for gradient-based histories, attention with growing heads or at α = ½,
      mixed optimizers, a nonzero Muon-history witness; the finite-horizon Adam restriction is done): P0.7.4;
-   - pinned multipliers and per-parameter structures of a pretrained derivation (`derive`'s overrides) are
-     solver-level, Python only: certify the pinned LP sequences (`claims/solver_certificates.py`) for the adapter stack
-     with the residual multiplier frozen.
+   - extend pinned-override certificates beyond the adapter residual/init: certify the per-parameter structures of a
+     pretrained derivation on the adapter stack and a case where an override changes a rule;
    Coverage of new primitives: P0.8.
 3. **Nondegeneracy through primitives** (workstream F):
    - remaining positivity lemmas that compose at init (survey: `python tools/positivity_init_survey.py --no-frontier
@@ -484,8 +483,6 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     (Bordelon et al. Result 1), a degeneracy no desideratum states; establish or reject the aligned-change regime for
     every optimizer with a calibrated acceptance test of the trained-logit slope (predeclared step, width range, null,
     threshold shown to reject a wrong exponent; Adam's slope is clearly negative at 4-10 steps, the damped regime).
-  - certify a contraction gap for a shipped decay gate in the executed dtype (e.g. a provable range <= 1 - delta);
-    every shipped gate currently leaves growing memory an explicit unresolved assumption under float32;
   - determine whether every finite lexicographic maximum lies in the certified gauge cone for each shipped derivation;
     this needs a certified Pareto frontier (the general implication is false, `docs/done.md`);
   - certify the symmetry of the derivation's tensors in Lean (`uniqueness.symmetry_problems` is Python): a rule-level
