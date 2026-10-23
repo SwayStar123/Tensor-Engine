@@ -62,7 +62,7 @@ class Norm(Primitive):
             raise ValueError(f"norm {name}: a clamped epsilon is defined for l2 norms only")
         if reduction.execute_axes is not None and kind != "l2":
             raise ValueError(f"norm {name}: an explicit physical-axis reduction is defined for l2 norms only")
-        p =graph._param(name, graph._suffix(x, gain_dims)) if gain else None
+        p = graph._param(name, graph._suffix(x, gain_dims)) if gain else None
         attrs = {} if stats == "features" else {"stats": stats}
         if default_eps:
             attrs["default_eps"] = True
