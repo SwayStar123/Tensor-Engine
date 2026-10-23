@@ -189,6 +189,7 @@ RESEARCH_AREA_REASONS = {
     "ActLower": "activation lower-bound research, not an exponent computation",
     "AttnBall": "attention backward small-ball research for the coefficient certificates; not yet consumed by them",
     "PositionPairing": "first-step pairing research for gradients summed over positions; not yet consumed by the certificates (P0.3)",
+    "ShiftExp": "coefficient-certificate expectation lemmas; certificate-to-runtime attribution is tracked in P0.8.4(c)",
     "Pairing": "update-pairing research, not a shipped rule",
     "Coefficients": "certificate metatheory; the generated per-name modules are credited via CERTIFICATE_BRIDGES",
     "Stability": "program-stability research, not a shipped rule",

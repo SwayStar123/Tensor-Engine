@@ -60,6 +60,7 @@ from . import compression, routing, streammix, update_norms
 from . import capture
 from . import post_filter
 from . import attention_ball
+from . import shift_exp
 from . import net_law
 from . import lora_onset
 from .act_lower import *         # noqa: F401,F403
@@ -121,6 +122,7 @@ from .blocks import *  # noqa: F401,F403
 from .capture import *  # noqa: F401,F403
 from .post_filter import *  # noqa: F401,F403
 from .attention_ball import *  # noqa: F401,F403
+from .shift_exp import *  # noqa: F401,F403
 from .net_law import *  # noqa: F401,F403
 from .lora_onset import *  # noqa: F401,F403
 from .core import Claim           # noqa: F401  (after the star imports, which also bind these names)
@@ -133,7 +135,7 @@ AREAS = {m.AREA: m for m in (sums, linear, norm, attention, elementwise, updates
                              update_actions, trained_rules, rule_bundles,
                              trained_deep, trained_attention, prenorm_limit, attention_heads, trained_stack,
                              adam_positions, recurrence, streammix, routing, update_norms, compression, depthmix,
-                             blocks, step_constants, position_pairing, capture, post_filter, attention_ball, net_law, lora_onset)}
+                             blocks, step_constants, position_pairing, capture, post_filter, attention_ball, shift_exp, net_law, lora_onset)}
 CLAIMS = {c.name: c for m in AREAS.values() for c in m.CLAIMS}
 # an area may classify the terms its primitives' rules return (`positivity.ATTAINS`, the attainment bookkeeping)
 for _m in AREAS.values():

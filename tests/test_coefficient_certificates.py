@@ -993,3 +993,17 @@ def test_scores_reach_a_nonzero_theta_one_scale(head_dim):
         _, rec = model(torch.randint(0, 10, (8, 32)), record=True)
     measured = rec["scores"][0].pow(2).mean().item()
     assert 0.8 < predicted < 0.82 and predicted <= measured <= 1.15
+
+
+def test_readout_shift_bounds_are_claims_not_stated_assumptions():
+    expected = {
+        "MlpSiluSgd": "smooth_readout_bracket_silu",
+        "MlpGeluAdam": "shift_adam_expectation",
+        "MlpTanhAdam": "shift_monotone_expectation",
+        "MlpSigmoidMuon": "shift_monotone_expectation",
+    }
+    for name, claim in expected.items():
+        targets = CERTS[name][2]
+        target = next(t for t in targets if t.target == "sigma[W_out]")
+        assert claim in target.cites
+        assert not {"smooth_shift_taylor", "monotone_shift_taylor"} & set(target.assumptions)

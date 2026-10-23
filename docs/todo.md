@@ -128,9 +128,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        gap), with error-controlled quadrature past c = 10⁴. See `adam_feature_learning.md` (unverified analytic bracket). The Adam target is a different integral (findings
        2026-10-10); state and prove it separately. Gpt-6.1 and gpt-6-astra rounds (2026-10-08/10) did not reach either;
      - the 13 open coefficients (8 need the attention joint-law lower bound above, 2 bind through depth coherence, and
-       3 first-layer MLP Adam brackets are not uniformly positive on the constants box), and
-       `monotone_shift_taylor` / `smooth_shift_taylor` (only their sup constants are proved; the elementary
-       suprema and the `contract_init_forward` reconciliation are done, T14 C / D, `docs/done.md`);
+       3 first-layer MLP Adam brackets are not uniformly positive on the constants box);
+     - discharge the assumptions introduced specifically by readout composition: `init_independence`,
+       `readout_mean_lower_bound`, and `readout_term_noncancellation`; the shift claims themselves are now cited;
      - prove a damping-aware Adam update lower bound sufficient for `mu[W_o]`, or leave it unavailable. Its pairing
        bracket is -7.638912156e-9 at the allowed corner `eps=1e-8`, `blocks=1024`, vocab=2,
        width=keys=65536, `eps_norm=1e-12`, gains `(ln_attn,ln_f,ln_mlp)=(1/2,1/2,2)`, stds

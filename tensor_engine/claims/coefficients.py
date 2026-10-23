@@ -290,7 +290,7 @@ SMOOTH_SHIFT_LOWER = Claim(
                "F(s)) >= eta (|g| - eps) - |u| S2 (k eta)^2 / 2 (first order -u F'(s) d = eta g psi(g) >= eta (|g| - eps) "
                "by `adam_step_lower`; remainder |u| S2 d^2 / 2 with |psi| <= 1). Pointwise, exact, in (s, u). The "
                "certificate takes expectations over independent s ~ N(0, v) and u ~ N(0, tau^2) (E u^2 = tau^2, E|u|^3 = 2 "
-               "sqrt(2/pi) tau^3, E|g| = k E|F'(s)| E|u|, E|F'| >= E F'^2 / sup |F'|): assumption `smooth_shift_taylor`. "
+               "sqrt(2/pi) tau^3, E|g| = k E|F'(s)| E|u|, E|F'| >= E F'^2 / sup |F'|): proved by `shift_sgd_expectation` and `shift_adam_expectation`. "
                "Satisfiable (not vacuous): F = id, F' = 1, S2 = 0: (1) is 0 <= 0, (2) and (3) hold with equality up to the "
                "Adam remainder."),
     terms=(),

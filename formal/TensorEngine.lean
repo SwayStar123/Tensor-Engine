@@ -62,5 +62,6 @@ import TensorEngine.Axioms.PositionPairing
 import TensorEngine.Axioms.Capture
 import TensorEngine.Axioms.PostFilter
 import TensorEngine.Axioms.AttnBall
+import TensorEngine.Axioms.ShiftExp
 import TensorEngine.Axioms.NetLaw
 import TensorEngine.Axioms.LoraOnset
