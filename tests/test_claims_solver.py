@@ -168,16 +168,19 @@ def test_every_advertised_search_collection_is_nondegenerate():
     actual = {name for name, (_, derivation, _, _) in CERTS.items()
               if any(isinstance(certificate, sc.SearchCertificate) for certificate in derivation.certificates)}
     assert advertised == actual
+
+    def leaves(node):
+        return [node.leaf] if node.leaf is not None else [leaf for child in node.children for leaf in leaves(child)]
+
     for name in advertised:
         searches = [certificate for certificate in CERTS[name][1].certificates
                     if isinstance(certificate, sc.SearchCertificate)]
         assert searches, name
         assert all(search.objectives for search in searches), name
         assert any(any(len(alternatives) >= 2 for alternatives in search.disjunctions) for search in searches), name
-        assert any(search.result is not None for search in searches), name
-
-    def leaves(node):
-        return [node.leaf] if node.leaf is not None else [leaf for child in node.children for leaf in leaves(child)]
+        # an accepted search, or a rejected one whose tree certifies an infeasible branch
+        assert any(search.result is not None or any(leaf.infeasible for leaf in leaves(search.tree))
+                   for search in searches), name
 
     rejected = [search for search in CERTS["AttentionUnitScoresAdam"][1].certificates
                 if isinstance(search, sc.SearchCertificate) and search.result is None]

@@ -994,6 +994,9 @@ theorem Solver.PrenormTanhHalfSgd.searches_sound : ∀ s ∈ Solver.PrenormTanhH
 theorem Solver.AttentionUnitScoresAdam.searches_sound : ∀ s ∈ Solver.AttentionUnitScoresAdam.searches, Solver.SearchSound s :=
   fun s hs => Solver.searchCheck_sound s (List.all_eq_true.mp Solver.AttentionUnitScoresAdam.search_checks s hs)
 
+theorem Solver.AdapterPinnedAdam.searches_sound : ∀ s ∈ Solver.AdapterPinnedAdam.searches, Solver.SearchSound s :=
+  fun s hs => Solver.searchCheck_sound s (List.all_eq_true.mp Solver.AdapterPinnedAdam.search_checks s hs)
+
 theorem Solver.AdapterPinnedAdam.lex_max : ∀ u ∈ Solver.AdapterPinnedAdam.uniqueness,
     Solver.LexMaxS u u.lp.pins u.lp.order (fun i => ((u.lp.at i : ℚ) : ℝ)) :=
   fun u hu => (uniqueness_certificate_identity_holds u
