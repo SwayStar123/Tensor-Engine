@@ -141,7 +141,8 @@ class Lerp(Primitive):
             mean = population_gradient(sc, g, -n * ma, ctx.multiplier(op))
             spread = abs(population_gradient(sc, g, n * s * (ma + mb), ctx.multiplier(op)))
             return GradientLaw(rows, dense_columns(1, n, diff), ctx.multiplier(op), g, n, False, diff,
-                               corr=sc.pair_correlation(diff), coherence=sc.coherence(diff, g), mean=mean, mean_sd=spread)
+                               corr=sc.pair_correlation(diff), coherence=sc.coherence(op, diff, g), mean=mean,
+                               mean_sd=spread)
 
         def through(g, factor):
             """g times a factor f(w) of the Gaussian weight (the gradient to one end, claim LERP_BACKWARD): a scale mixture, with

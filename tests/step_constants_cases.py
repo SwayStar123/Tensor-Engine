@@ -102,34 +102,23 @@ def test_repeated_position_selection_accumulates_independent_and_correlated_grad
     assert gradient.rms ** 2 == pytest.approx(expected_variance / 3)
 
 
-def test_position_selection_normalizes_the_jacobian_gram_independently():
+def test_position_selection_scatters_the_signals_and_their_loss_kernel():
+    """The selected positions' signals and loss kernel scatter onto the source axis, both renormalised by the signals'
+    mean variance there (the kernel keeps its scale relative to the signals)."""
     from types import SimpleNamespace
 
     from tensor_engine.primitives.reshape import Reshape
     from tensor_engine.step_constants import Stat
-    from tensor_engine.use_kernels import Uses, coherence, dense
+    from tensor_engine.use_kernels import Uses
 
     source = Stat(1.0, uses=Uses(np.eye(3), 0.0), positions=3)
     op = SimpleNamespace(attrs={"position_index": (1, [0, 2])}, output=SimpleNamespace(name="selected"))
     rule = Reshape().first_step(op, [source], None, SimpleNamespace(uses_of=lambda stat: stat.uses))
-    output_uses = Uses(np.diag([2.0, 4.0]), 0.0)
-    output_gram = Uses(np.diag([5.0, 15.0]), 0.0)
-    gradient = rule.backward(Stat(1.0, uses=output_uses, gram=output_gram, positions=2))[0]
-
-    assert np.trace(gradient.uses.within) / 3 == pytest.approx(1.0)
-    assert np.trace(gradient.gram.within) / 3 == pytest.approx(1.0)
-    actual = coherence(source.uses, gradient.uses, 2, mixing=gradient.gram)
-    inputs = dense(source.uses, 2)
-    signals = dense(gradient.uses, 2)
-    gram = dense(gradient.gram, 2)
-    expected_uses = float(np.trace(signals @ inputs))
-    expected_shared = 6 * float(np.trace((inputs @ gram) @ (inputs @ gram))) / float(np.trace(inputs @ gram)) ** 2
-    assert actual.effective_uses == pytest.approx(expected_uses)
-    assert actual.shared == pytest.approx(expected_shared)
-
-    zero_gram = Stat(1.0, uses=output_uses, gram=Uses(np.zeros((2, 2)), 0.0), positions=2)
-    with pytest.raises(ValueError, match="selected: restricted Jacobian Gram has non-positive mean diagonal"):
-        rule.backward(zero_gram)
+    gradient = rule.backward(Stat(1.0, uses=Uses(np.diag([2.0, 4.0]), 0.0), positions=2,
+                                  loss_kernel=Uses(np.diag([1.0, 3.0]), 0.0)))[0]
+    np.testing.assert_allclose(gradient.uses.within, np.diag([1.0, 0.0, 2.0]))
+    np.testing.assert_allclose(gradient.loss_kernel.within, np.diag([0.5, 0.0, 1.5]))
+    assert gradient.rms == pytest.approx(2 ** 0.5)
 
 
 def ratios_of_gain(sc, ms):
@@ -216,7 +205,7 @@ def test_attention_transports_a_query_covariance_as_p_t_lambda_p(mask):
     within = np.array([[1.0, 0.5, 0.2, 0.0], [0.5, 1.0, 0.1, 0.3], [0.2, 0.1, 1.0, 0.4], [0.0, 0.3, 0.4, 1.0]])
     across = np.array([[0.3, 0.1, 0.0, 0.2], [0.1, 0.2, 0.1, 0.0], [0.0, 0.1, 0.4, 0.1], [0.2, 0.0, 0.1, 0.1]])
     scale = np.diag(p.T @ within @ p).mean()
-    kernel = _transport_uses(Uses(within, across), t, 0.0, mask)
+    kernel = _transport_uses(Uses(within, across), t, 0.0, mask, scale)
     np.testing.assert_allclose(kernel.within, p.T @ within @ p / scale, rtol=0.0, atol=1e-12)
     np.testing.assert_allclose(kernel.across_matrix, p.T @ across @ p / scale, rtol=0.0, atol=1e-12)
 
@@ -429,14 +418,16 @@ def test_coherence_refuses_a_gradient_without_a_loss_kernel():
     from dataclasses import replace
     from types import SimpleNamespace
 
+    from tensor_engine.primitives.base import UnsupportedFirstStepError
     from tensor_engine.step_constants import Stat, StepContext
     from tensor_engine.use_kernels import Uses
 
     sc = StepContext(SimpleNamespace(), batch=2, seq_len=3)
+    op = SimpleNamespace(kind="linear", attrs={})
     x = Stat(1.0, uses=Uses(np.eye(5), 0.0), positions=5)
-    with pytest.raises(NotImplementedError, match="carries no loss kernel"):
-        sc.coherence(x, x, inputs=8)
-    sc.coherence(x, replace(x, loss_kernel=Uses(np.eye(5), 0.0)), inputs=8)         # its own kernel is used
+    with pytest.raises(UnsupportedFirstStepError, match="linear.*carries no loss kernel"):
+        sc.coherence(op, x, x, inputs=8)
+    sc.coherence(op, x, replace(x, loss_kernel=Uses(np.eye(5), 0.0)), inputs=8)         # its own kernel is used
 
 
 def test_add_mixes_source_axis_spreads_at_the_source_extent():
@@ -878,7 +869,7 @@ def test_constant_norm_gain_scales_learned_gain_gradient_law():
     ctx = SimpleNamespace(numel=lambda dims: 8, multiplier=lambda operation: 1.0,
                           init_scale=lambda operation: 1.0)
     sc = SimpleNamespace(ctx=ctx, uses=lambda operation, x=None: 1.0, pair_correlation=lambda x: 0.0,
-                         coherence=lambda x, g: None)
+                         coherence=lambda op, x, g: None)
     x = torch.randn(8, dtype=torch.float64, generator=torch.Generator().manual_seed(7))
     x = x / x.square().mean().sqrt()
     gain = torch.ones(8, dtype=torch.float64, requires_grad=True)

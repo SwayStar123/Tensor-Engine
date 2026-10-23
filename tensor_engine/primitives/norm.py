@@ -222,7 +222,7 @@ class Norm(Primitive):
                         uses=x.uses, positions=x.positions)
             multiplier = ctx.multiplier(op) * fixed_gain * map_derivative
             return GradientLaw(rows, dense_columns(1, uses, xhat), multiplier, g, uses, False, xhat,
-                               corr=sc.pair_correlation(xhat), coherence=sc.coherence(xhat, g))
+                               corr=sc.pair_correlation(xhat), coherence=sc.coherence(op, xhat, g))
         return StepRule(backward, gradient=None if op.param is None else gradient, kurt=x.kurt, inherit=True)
 
     def limit(self, op, model, xs, layer, name):

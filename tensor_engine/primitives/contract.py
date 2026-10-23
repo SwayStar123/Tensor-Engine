@@ -174,7 +174,7 @@ class Contract(Primitive):
             # dk_s = f Sum_t dS_ts q_t sums the query rows into the source axis: the query axis's Jacobian Gram and loss
             # kernel do not describe it, its own covariance (independent rows) is both
             uses = g.source_uses or (summed_to_zero if g.rows_sum_zero else key_independent)
-            return replace(passed(g, a, uses, sizes[1]), gram=None, loss_kernel=uses)
+            return replace(passed(g, a, uses, sizes[1]), loss_kernel=uses)
         return StepRule(lambda g: (passed(g, b, query_independent, sizes[0]), key_gradient(g)), positions=queries)
 
     def limit(self, op, model, xs, layer, name):
