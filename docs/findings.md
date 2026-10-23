@@ -43,6 +43,8 @@ docs or todo items cite "findings <date> '<title>'", that title is listed in the
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [The smooth SGD readout bracket is uniform in the shift](findings_log.md#2026-10-15--the-smooth-sgd-readout-bracket-is-uniform-in-the-shift)
+
 - [mHC Sinkhorn reads are unknown under the copy-deviation rules](findings_log.md#2026-10-16--mhc-sinkhorn-reads-are-unknown-under-the-copy-deviation-rules)
 - [DeepSeek V4 / V4.1 predictions under the executed-Sinkhorn copy rules](findings_log.md#2026-10-16--deepseek-v4--v41-predictions-under-the-executed-sinkhorn-copy-rules)
 - [Executed positive-epsilon Sinkhorn has bounded entries and fixed-size defect
@@ -163,6 +165,9 @@ for the per-head RoPE query, and no action for the shared RoPE key ([finding](fi
 Capture follows executed key masking and bounded-logit Sinkhorn. Delta-rule reads, routing, learned pooling and
 products preserve a capture law only under the explicit joint-independence premise; otherwise they remain unknown.
 
+For executed SiLU and exact GELU, the reflected Gaussian derivative bracket theorem is at least 1/16 for every real
+shift coefficient. The shipped SiLU/SGD certificate covers eta in [1e-4, 10]; it does not certify every base learning
+rate. The exact-GELU Adam certificate remains conditional on eta at most 1/4.
 Per-group base constants are task statistics, not architecture constants: across architectures they transfer only
 when each transferred value minimises the role-matched group's risk functional, one global scalar repairs them only
 under a common rescale of every role's functional, the gauge cannot change them on the entrywise degree-0 path, and an

@@ -43,6 +43,11 @@ random per-copy linear) are not symmetric anyway. Without a declared iteration g
 spectral_view.md 1.5) and keeps the gradient scale as the upper bound; the declaration contracts it by the stated
 exponents. The reads stay `unknown`; a conditional nondegenerate reading (cross-ratio premise) was considered and never shipped.
 
+## 2026-10-15 — The smooth SGD readout bracket is uniform in the shift
+
+For executed SiLU and exact GELU, `E[F'(s) F'(s - c F'(s)u)] >= 1/16` for every real `c` and all centred Gaussian
+variances (Dirac cases included). By Gaussian integration by parts the SGD hidden-update readout coefficient is positive
+at every base lr; the shipped SiLU/SGD certificate covers its box eta in [1e-4, 10] (was <= 1/4). Adam remains open.
 ## 2026-10-23 — mHC first-step copy deviations and residual-gate transient orders
 
 In the zero-epsilon two-step hyper-residual TP fixture the reported copy deviations agree with the engine at the steady

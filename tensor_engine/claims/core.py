@@ -59,6 +59,7 @@ class Claim:
     constants: tuple[tuple[str, Fraction], ...] = ()
     unattained: str = ""
     regime: Stated | None = None
+    activation: str | None = None                    # executed activation instantiated by an activation-specific claim
     facts: frozenset[str] = frozenset()
 
     def exponent(self, **inputs: Mono) -> list[Mono]:

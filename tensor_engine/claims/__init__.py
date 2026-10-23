@@ -189,6 +189,7 @@ def generated_files() -> dict[Path, str]:
     for area in AREAS:
         files[GENERATED_DIR / f"{area}.lean"] = generated_lean(area)
         files[AXIOMS_DIR / f"{area}.lean"] = axioms_lean(area)
+    files[GENERATED_DIR / "CoefficientReadoutBrackets.lean"] = coefficients.readout_bracket_instances_lean()
     return files
 
 
