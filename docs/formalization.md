@@ -1086,8 +1086,11 @@ T2 (attention):
   Under `0 ≤ β₁ < 1`, `0 < β₂ < 1`, and supplied positive epsilon, `attention_adam_rank_s_outer`,
   `attention_adam_matrix_invariant`, `attention_adam_run_executed`, and `attention_adam_weights_rank_s` prove the
   finite-width matrix-action, recurrence, complete-history, and rank-S weight identities. The associated rank-S map is
-  bounded and Lipschitz for positive epsilon. Concrete `GenX.Program` / `InMap` packaging, its action/event execution
-  induction (`attention_adam_t_steps_executed`), outer consistency, limits, and pivots remain open.
+  bounded and Lipschitz for positive epsilon. The exact forward and transposed correction events are now named
+  (`AttentionAdam.Event.matrix`, `matrixT`) and identified with trained matrix actions. The next missing lemma is the
+  tag-action induction stating that each `fq`/`fk`/`fv`/`fo`/`bo` G-variable equals its initial action minus the matching
+  recursive event; concrete `GenX.InMap` packaging (`attention_adam_t_steps_executed`), outer consistency, limits, and
+  pivots remain open.
 
 T5 (LoRA and pretrained graphs; the two rule-level items are under Rule-level verification, above):
 - [ ] Fixed-rank LoRA (`LoraOnset`): the assumed-gradient two-step recurrence, its onset steps and the Gaussian squared-norm pushforward are proved; the rest is in `docs/todo.md` (P0.4).

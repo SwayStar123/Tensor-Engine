@@ -113,10 +113,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
    3. NETSOR⊤;
    4. training (TP4).
    Plus the remaining L2/L3 items in `docs/formalization.md`. Rounds 4-6 done (`docs/done.md`). Open:
-   - Adam in the attention program: the finite-width rank-S gradient and weight-history identities and positive-epsilon
-     regularity are done under valid optimizer hypotheses. Still open: `attention_adam_t_steps_executed`, with a concrete
-     `GenX.Program` / `InMap` and action/event execution induction, then outer consistency, convergence and a nonzero-pivot
-     witness;
+   - Adam in the attention program: the finite-width rank-S gradient and weight-history identities, explicit forward and
+     transposed matrix-correction events, and positive-epsilon regularity are done. Still open: define the attention-tag
+     `GenX.InMap` whose recursive events are `AttentionAdam.Event.matrix` / `matrixT`, and prove its tag-by-tag action
+     induction (`attention_adam_t_steps_executed`); then prove outer consistency, convergence and a nonzero-pivot witness;
    - Adam in the norm programs: Norm-Adam finite-state and conditional row groundwork is done; the `NormAdam.Inv` step
      induction, run identity, outer consistency, limit, and pivot discharge remain (`norm_mlp_adam_*`);
    - attention step 2 beyond the proved frozen, single-head S = 2 case: derive the general-S Gram table from the now
