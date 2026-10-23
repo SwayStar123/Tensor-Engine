@@ -28,14 +28,15 @@ as that check.
 ## P0.10 library branches: task 5
 | Branch | Head | State |
 |---|---|---|
-| w-libbpl2 | 75abd7b7 | ready, pending confirm review |
-| w-libmaxnorm | a489fb4b | needs confirm review |
-| w-libinfeas | abc6b6e5 | 2 SHOULD-FIX open |
-| w-libxattn2 | efad1acb | needs re-review; skewed-law covariance finding |
+| w-libbpl2 | fcc1d5a1 | review-clean; needs the full suite + rulecheck |
+| w-libmaxnorm | c025ef94 | review-clean; needs the full suite |
+| w-libinfeas | b2bb2b8d | review-clean; needs the full suite; expect a trivial done.md conflict with w-kngauge |
+| w-libxattn2 | e2c82613 | review-clean (2 nits open); needs the full suite; carries the W_q covariance finding |
 | w-libskew | e26f907a | Lean proofs to complete |
 | w-libsolve | d49a401d | parked, needs review |
 
-A local lead may have advanced these before stopping.
+The first four merge master 52f59706 and pass the execution golden locally; reviews were done by local Sonnet workers.
+
 
 ## Lint: task 2
 `w-lintlive` may exist from a local lead (liveness work, unreviewed). Build on it if it's sound.
