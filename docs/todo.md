@@ -783,10 +783,11 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        proves neither a rate nor that invariant.
     Done in a separate session (2026-10-06; findings): the weight-decay equilibrium under momentum (claim part (d), the
     correlation factor K), the Malladi / Complete(d)P attributions, and CLAUDE.md's ε ∝ B^-1/2. Still open from it:
-    - **Power Lines decay conflict.** The engine's constant decay horizon is derived, but its equivalence to
-      final-loss-optimal decay under horizon rescaling is unproved (findings 2026-10-10). Justify that bridge or keep
-      it as an explicit extra assumption; run arm D and merge arm N with the P2.16 wd-transfer sweep. External,
-      unverified (`adam_clock_rule.md`, 2026-10-16 section): in its power-law quadratic model a constant horizon is optimal only at spectral matching and −0.527 is not a joint optimum.
+    - **Power Lines decay conflict.** The external power-law quadratic argument remains unverified: its asserted
+      reduced risk and global-optimum exclusions need a complete derivation; the exact-recursion numerics are
+      exploratory, with no conclusion (findings 2026-10-22). Only a complete result can justify a model-scoped
+      final-loss qualification; generic schedules report trajectory matching only. Then run GPU arm D and merge GPU arm N with the
+      P2.16 wd-transfer sweep; both require a JUPITER Slurm bundle.
     - **SDE limit for transforms that normalise after the momentum filter.** Gaussian scalar sign has the exact local
       susceptibility and integrated-covariance scaling, yielding the weak-force response exponent only for
       $0\leq\kappa<1$. Open first: for coordinatewise $m/\sqrt{v+\epsilon}$ under Gaussian innovations, prove a

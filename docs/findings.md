@@ -6,6 +6,8 @@ docs or todo items cite "findings <date> '<title>'", that title is listed in the
 
 - [Post-filter transfer residuals remain descriptive](findings_log.md#2026-10-22--post-filter-transfer-residuals-remain-descriptive)
 
+- [Power-law decay asymptotics remain unverified](findings_log.md#2026-10-22--power-law-decay-asymptotics-remain-unverified)
+
 
 - [mHC first-step copy deviations and residual-gate transient orders](findings_log.md#2026-10-23--mhc-first-step-copy-deviations-and-residual-gate-transient-orders)
 - [Product-onset coefficient is conditional](findings_log.md#2026-10-22--product-onset-coefficient-is-conditional)
@@ -312,10 +314,11 @@ before they are relied on.
   - **CompleteP attention:** imposing the paper's literal $1/N$ score factor with fixed head dimension makes the
     engine's query/key rows differ from its shared hidden-weight row. Adding ALiBi as a fixed-table offset does not
     change those exponents; its numerical slopes and the paper's constant dimensions remain unverified.
-  - **Duration-dependent decay:** the SDE coefficients fix a trajectory-matching decay horizon; an external,
-    unverified noisy power-law result makes it final-loss optimal only at $\alpha=\min(\beta_0,2)$, and says joint
-    optimisation cannot yield Power Lines' polynomial horizon (fixed-$\eta$ fits can). Verify this result and run
-    arm-D / arm-N GPU validation.
+  - **Duration-dependent decay:** the SDE coefficients fix a trajectory-matching decay horizon. An external,
+    unverified power-law quadratic argument says it is final-loss optimal only at spectral matching
+    $\alpha=\beta=\min(\beta_0,2)$ and that joint optimisation cannot yield Power Lines' polynomial horizon, although
+    a fixed-$\eta$ fit can. The global asymptotics still need proof; arm-D / arm-N validation needs a JUPITER Slurm
+    bundle.
   - **The rule model:** a Lean model of the rules is tied to `rules.py` by a differential test. That test covers 30 op
     kinds in about 159k queries. A coverage gate lists the 4 frontier kinds and 6 activations that are not modelled
     yet. The pretrained-weight drift from cloud

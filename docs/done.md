@@ -2,6 +2,9 @@
 - **P0.11 post-filter transfer validation (partial, 2026-10-22).** Filter/map/decay tail-energy prediction with its
   map-error band and three-block batch / duration (to 16x) measurements; a valid cross-condition null and verdict remain open.
 
+- **P0.11 Power Lines numerical probe (2026-10-22).** Added bounded multi-start exact-recursion checks of
+  finite-duration behaviour and truncation sensitivity; the measurements are exploratory, the claimed asymptotics
+  remain unverified, and GPU arms D and N require a JUPITER Slurm bundle (todo P0.11).
 
 - **P0.4 fixed-rank LoRA onset, partial (2026-10-22).** Lean proves structural two-step onset under displayed gradient formulas, a closed-form two-step fixed-gradient recurrence, and the Gaussian squared-norm pushforward.
 - **P0.4 attention Adam, partial (2026-10-22).** Proved rank-S gradient formulas, finite-width Adam weight-history identities, and positive-epsilon entrywise regularity; GenX packaging, execution, consistency, limits, and pivots remain open.

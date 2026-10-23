@@ -20,6 +20,14 @@ In one 12-pair block the earlier scaling of 1 - beta1 with SDE time measured 0.1
 used: those independent pairs are not an exchangeable null for the paired, prefix-sharing cross-condition residuals, so
 no acceptance verdict is drawn.
 
+## 2026-10-22 — Power-law decay asymptotics remain unverified
+
+Exploratory exact-recursion numerics (`tools/verify_power_lines_decay.py`, bounded multi-start, two mode truncations)
+measured exposure slopes over D = 256..2048 of +0.103 (alpha<beta), -0.009 (alpha=beta) and -0.062 (alpha>beta), and a
+fixed-eta horizon slope of -0.527 (D = 2048..16384; -0.5274 vs the quoted -0.527). Each is one interval slope over four
+durations: no conclusion about the asymptotics. The external power-law quadratic claims and the exclusion of a
+joint-optimal Power Lines exponent remain unverified. The engine reports its trajectory-matching decay rule without a
+final-loss-optimality qualification. GPU arms D and N require a JUPITER Slurm bundle.
 
 ## 2026-10-23 — mHC first-step copy deviations and residual-gate transient orders
 
