@@ -92,7 +92,6 @@ BRIDGE_TEXT = {
 # These are review decisions, not suppressions: flags remain visible with why no engine bridge should be invented.
 INTENTIONAL_RULE_GAPS = {
     "feature_reduce": "a fixed-count linear reduction; CLT/LLN count factor, coordinate independence stated",
-    "position_mean": "a fixed-count linear reduction; its exponent rule is the identity",
     "spatial_pool": "a fixed-count reduction; its exponent rule is the identity",
     "spatial_transform": ("fixed padding, cropping, and nearest-neighbour replication; its exponent rule follows "
                           "directly from fixed-count coordinate selection and constants"),
@@ -112,6 +111,8 @@ ASSUMPTION_DISPOSITIONS = {
     "hybrid two-moment limit": "conditional transfer regime — hybrid memory requires a joint limit of the fixed first-moment filter and the B/D second-moment clock",
     "fixed-memory stationary response": "conditional transfer regime — fixed-memory factors require a stationary averaged response and integrated covariance",
     "feature-reduction coordinate independence": "conditional modelling assumption, not proved: init forward assumes independent coordinates (sqrt count), the update rule assumes trained changes add fully coherently (count); exercised by the width-scaling conformance case (tol 0.3, two documented slow-slope exceptions)",
+    "position-reduction initialization independence and trained-change coherence":
+        "conditional modelling assumption, not proved: initial positions use a square-root count and aligned trained changes use the full count",
     "first-moment forgetting condition": "conditional regime-change assumption — enough post-transition relaxation is required to erase the old first moment",
     "LayerNorm iid coordinates": "conditional modelling assumption: LayerNorm's centring correction assumes iid zero-mean coordinates; moment propagation remains open (P0.10.1)",
     "Simple GIA Check": "conditional modelling assumption — gradient independence depends on the program's weight-reuse pattern",

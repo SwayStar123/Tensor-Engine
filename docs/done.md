@@ -3,6 +3,11 @@
   uniform input-independent cotangent weights derives the conditional-count exponent at its direct matrix operand;
   elsewhere, including the shipped `moe_block`, Adam lr and weight decay are undetermined.
 
+- **Growing position sum/mean forward rules (2026-10-22).** Reductions without reachable trainable parameters use the
+  stated CLT initialisation rule and analytic input-gradient factor. Graphs with reachable trainable parameters reject
+  until parameter-gradient count lineage is tracked, and the reference execution golden records the new primitive.
+  P0.10.3 remains open for maxima and trained-change validation.
+
 - **P0.1 normalised-stream half-depth scores (2026-10-22).** At branch scale L^-1/2, unit Q/K gains are stable but
   leave the attention path lazy, so the linearised score is not a gain gauge; failed desideratum solves now report their
   stability conflict in `unmet()["conflict"]`.

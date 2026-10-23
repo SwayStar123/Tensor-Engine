@@ -223,6 +223,7 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 - dictionary frame gap — conditional modelling assumption — the dictionary's Gram gap at the parameter's input depends on the data and the weights: `capture.DICTIONARY_GAP`
 - diffuse input law — conditional modelling assumption — the population input covariance off its structural frames need not be spread: `capture.DIFFUSE_LAW`
 - effective memory — conditional modelling assumption — the scan's memory length depends on its gates and input sequence: `primitives.delta_rule.EFFECTIVE_MEMORY`, `primitives.delta_rule.DeltaRule.assumes`
+- feature-reduction coordinate independence — conditional modelling assumption, not proved: init forward assumes independent coordinates (sqrt count), the update rule assumes trained changes add fully coherently (count): `primitives.feature_reduce.INDEPENDENT_COORDINATES`, `primitives.feature_reduce.FeatureReduce.assumes`
 - feature-reduction coordinate independence — conditional modelling assumption, not proved: init forward assumes independent coordinates (sqrt count), the update rule assumes trained changes add fully coherently (count); exercised by the width-scaling conformance case (tol 0.3, two documented slow-slope exceptions): `primitives.feature_reduce.INDEPENDENT_COORDINATES`, `primitives.feature_reduce.FeatureReduce.assumes`
 - first-moment forgetting condition — conditional regime-change assumption — enough post-transition relaxation is required to erase the old first moment: `sde.FORGETTING_CONDITION`
 - first-order change — conditional modelling assumption — neglecting higher-order update products requires a small-step regime: `primitives.delta_rule.FIRST_ORDER_CHANGE`, `primitives.delta_rule.DeltaRule.assumes`
@@ -251,6 +252,7 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 - orthogonal saturated Newton-Schulz branch — conditional modelling assumption — a fixed-step quintic is linear on singular directions below its crossover: `calculus.ORTHOGONAL_SATURATED_BRANCH`
 - orthogonal_flat_spectrum — conditional modelling assumption — an orthogonalised update need not have a flat nonzero spectrum: `calculus.FLAT_SPECTRUM`
 - own-frame gap — conditional modelling assumption — the conditioning of the update's own inputs depends on the batch and the weights: `capture.OWN_FRAME_GAP`
+- position-reduction initialization independence and trained-change coherence — conditional modelling assumption, not proved: initial positions use a square-root count and aligned trained changes use the full count: `primitives.position_reduce.INDEPENDENT_POSITIONS`, `primitives.position_reduce.PositionReduce.assumes`
 - positive sinkhorn epsilon transfer — conditional modelling assumption — the epsilon * (composed depth) transfer is the numeric-scale record's choice, not derived beyond the mean-retention reading: `primitives.sinkhorn.POSITIVE_EPS_TRANSFER`
 - post-filter normalisation memory class — conditional transfer regime — a post-filter normaliser's centred stationary response and integrated covariance are not derived: `calculus.POST_FILTER_NORMALISATION_MEMORY`
 - query update as a readout — conditional modelling assumption — query updates behave as readouts only under the stated dependence structure: `primitives.depth_read.QUERY_UPDATE`, `primitives.depth_read.DepthRead.assumes`
@@ -274,7 +276,6 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 **Rule code intentionally requiring no claim:**
 
 - primitive `feature_reduce` (primitives.feature_reduce) — a fixed-count linear reduction; CLT/LLN count factor, coordinate independence stated
-- primitive `position_mean` (primitives.position_mean) — a fixed-count linear reduction; its exponent rule is the identity
 - primitive `spatial_pool` (primitives.spatial_pool) — a fixed-count reduction; its exponent rule is the identity
 - primitive `spatial_transform` (primitives.spatial_transform) — fixed padding, cropping, and nearest-neighbour replication; its exponent rule follows directly from fixed-count coordinate selection and constants
 - primitive `stop_gradient` (primitives.stop_gradient) — a structural gradient cut; its zero backward is definitional and needs no asymptotic claim

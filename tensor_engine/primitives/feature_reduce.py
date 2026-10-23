@@ -6,6 +6,7 @@ import math
 
 from .. import rules
 from ..assumptions import Stated
+from ..claims import EQUICORRELATED_SUM
 from ..exponents import ONE
 from ..graph import Dim, Graph, Tensor, as_dims, total_size
 from .base import Primitive, passes
@@ -17,8 +18,19 @@ INDEPENDENT_COORDINATES = Stated(
     "changes may align and therefore add coherently")
 
 
+def linear_reduction_forward(x, size, factor):
+    return rules._prune([x + gain + factor for gain in rules.sum_gains(size, "independent")])
+
+
+def linear_reduction_delta(dx, size, factor):
+    if dx is None:
+        return []
+    return rules._prune([dx + gain + factor for gain in rules.sum_gains(size, "aligned")])
+
+
 class FeatureReduce(Primitive):
     kind = "feature_reduce"
+    claims = ("EQUICORRELATED_SUM",)
     affine = True
     builders = ("feature_reduce",)
     output_factor = True
@@ -83,13 +95,11 @@ class FeatureReduce(Primitive):
 
     def forward(self, op, xs, p, ctx):
         size = total_size(op.attrs["over"])
-        return rules._prune([xs[0] + gain + ctx.factor(op) for gain in rules.sum_gains(size, "independent")])
+        return linear_reduction_forward(xs[0], size, ctx.factor(op))
 
     def delta(self, op, xs, dxs, p, ctx):
-        if dxs[0] is None:
-            return []
         size = total_size(op.attrs["over"])
-        return rules._prune([dxs[0] + gain + ctx.factor(op) for gain in rules.sum_gains(size, "aligned")])
+        return linear_reduction_delta(dxs[0], size, ctx.factor(op))
 
     def backward(self, op, xs, g, p, factor, a):
         return [g + factor]

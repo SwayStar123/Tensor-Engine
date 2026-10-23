@@ -14,7 +14,7 @@ from fractions import Fraction
 import pytest
 import torch
 
-from tensor_engine import ADAM, MUON, SGD, Undetermined, derive_for, parameterize
+from tensor_engine import ADAM, MUON, SGD, Graph, Mono, Undetermined, derive_for, parameterize
 
 from .tp_checks import limit_vs_finite
 from tensor_engine.model_zoo.models import dropout_mlp
@@ -54,14 +54,14 @@ def assert_converges(cmp, names=None):
 
 
 @pytest.mark.parametrize("keepdim", [False, True])
-def test_position_mean_downstream_growing_matrix_forward_backward(keepdim):
+def test_position_reduce_downstream_growing_matrix_forward_backward(keepdim):
     from tensor_engine import Graph
     from tensor_engine.tp.program import LimitModel
 
     g = Graph()
     width = g.dim("width", width=1)
     h = g.linear(g.input("x", g.dim("in"), encoding="dense"), width, "W_in")
-    averaged = g.position_mean(h, "mean", keepdim=keepdim)
+    averaged = g.position_reduce(h, "mean", keepdim=keepdim)
     h = g.linear(averaged, width, "W_hidden")
     g.loss(g.linear(h, g.dim("out"), "W_out"))
     derivation = derive_for(g, SGD)
@@ -93,7 +93,7 @@ def test_position_mean_downstream_growing_matrix_forward_backward(keepdim):
     assert updates["W_out__0"][1] > 0
 
 
-def test_position_mean_removed_axis_limit_matches_finite_width():
+def test_position_reduce_removed_axis_limit_matches_finite_width():
     from tensor_engine import Graph
     from tensor_engine.exponents import Mono
 
@@ -103,7 +103,7 @@ def test_position_mean_removed_axis_limit_matches_finite_width():
     source.layout = (Mono(), "batch", Mono(), input_dim)
     width = g.dim("width", width=1)
     h = g.linear(source, width, "W_in")
-    averaged = g.position_mean(h, "mean", axes=(0, 2), keepdim=False)
+    averaged = g.position_reduce(h, "mean", axes=(0, 2), keepdim=False)
     hidden = g.linear(averaged, width, "W_hidden")
     activated = g.act(hidden, "relu", "relu")
     g.loss(g.linear(activated, g.dim("out"), "W_out"))
@@ -189,7 +189,7 @@ def test_bias_shared_storage_slices_match_run_and_limit_with_gradients(width):
                                torch.cat([torch.full((width,), i + 1, dtype=torch.float64) for i in range(3)]))
 
 
-@pytest.mark.parametrize("kind", ["linear", "position_mean", "expand", "feature_reduce", "reshape",
+@pytest.mark.parametrize("kind", ["linear", "position_reduce", "expand", "feature_reduce", "reshape",
                                   "physical_reshape", "rope"])
 def test_fixed_linear_map_rejects_mismatched_axis_order(kind):
     from tensor_engine import Graph, derive_for, parameterize
@@ -203,8 +203,8 @@ def test_fixed_linear_map_rejects_mismatched_axis_order(kind):
     source = graph.input("x", source_dim, encoding="dense")
     if kind == "linear":
         output = graph.linear(source, graph.dim("out"), "mapped")
-    elif kind == "position_mean":
-        output = graph.position_mean(source, "mapped", keepdim=True)
+    elif kind == "position_reduce":
+        output = graph.position_reduce(source, "mapped", keepdim=True)
     elif kind == "expand":
         output = graph.expand(source, (graph.dim("copies"), source_dim), "mapped")
     elif kind == "feature_reduce":
@@ -228,7 +228,7 @@ def test_fixed_linear_map_rejects_mismatched_axis_order(kind):
         of(op).limit(op, model, [node], 0, "mapped@0")
 
 
-@pytest.mark.parametrize("kind", ["position_mean", "expand", "feature_reduce", "reshape",
+@pytest.mark.parametrize("kind", ["position_reduce", "expand", "feature_reduce", "reshape",
                                   "physical_identity", "physical_shape", "rope"])
 def test_fixed_linear_map_preserves_noncanonical_layout_and_vjp(kind):
     from tensor_engine import Graph
@@ -242,8 +242,8 @@ def test_fixed_linear_map_preserves_noncanonical_layout_and_vjp(kind):
     feature = graph.dim("feature")
     source = graph.input("x", feature, encoding="dense")
     source.layout = (ONE, "batch", feature) if kind == "rope" else (ONE, "batch", ONE, feature)
-    if kind == "position_mean":
-        output = graph.position_mean(source, "mapped", axes=(2,), keepdim=False)
+    if kind == "position_reduce":
+        output = graph.position_reduce(source, "mapped", axes=(2,), keepdim=False)
     elif kind == "expand":
         output = graph.expand(source, (graph.dim("copies"), feature), "mapped")
     elif kind == "feature_reduce":
@@ -970,7 +970,7 @@ def test_exact_dimension_extent_rejects_a_mismatched_declared_base_size():
 VALUE_CHECKED = {
     "feature_reduce": "test_feature_reduce_limit",
     "zero": "test_zero_limit_has_exact_values_and_backward_runs",
-    "position_mean": "test_position_mean_limit",
+    "position_reduce": "test_position_reduce_limit",
     "spatial_pool": "test_spatial_pool_tp_physical_layout_matches_torch",
     "spatial_transform": "test_spatial_transform_tp_physical_layout_matches_torch",
     "unfold": "test_unfold_limit_rejects",
@@ -1046,17 +1046,26 @@ def test_unfold_limit_rejects():
             call()
 
 
-def test_position_mean_limit():
-    from tensor_engine.primitives.position_mean import conformance_graph
+def test_position_reduce_limit():
+    positions = Mono()
+    graph = Graph(seq=positions, positions=positions)
+    width = graph.dim("width", width=1)
+    hidden = graph.linear(graph.input("x", graph.dim("in"), encoding="dense"), width, "W_in")
+    graph.freeze("W_in")
+    hidden = graph.bias(hidden, "b")
+    out = graph.dim("out")
+    for operation in ("mean", "sum"):
+        reduced = graph.position_reduce(hidden, operation, keepdim=True, operation=operation)
+        graph.loss(graph.linear(reduced, out, f"W_{operation}"))
 
     tokens, targets, inputs = data(positions=3, dense=8)
-    cmp = limit_vs_finite(conformance_graph(), SGD, {"in": 16, "width": 16, "out": 8},
+    cmp = limit_vs_finite(graph, SGD, {"in": 16, "width": 16, "out": 8},
                           tokens, targets[:, :1], 1, inputs=inputs, gradients=True)
-    for name in ("mean", "grad mean", "grad W_in"):
+    for name in ("mean", "sum", "grad mean", "grad sum", "grad b"):
         assert_matches(cmp, 32, names=[name], at_least=1)
 
 
-def test_position_mean_lln_only_limit_rejects_unknown_fluctuation_covariance():
+def test_position_reduce_lln_only_limit_rejects_unknown_fluctuation_covariance():
     """A zero LLN input reaches the mean's fluctuation hook; a fixed count alone does not determine its RMS."""
     from tensor_engine import Graph
     from tensor_engine.tp.program import LimitModel
@@ -1065,12 +1074,12 @@ def test_position_mean_lln_only_limit_rejects_unknown_fluctuation_covariance():
     hidden = graph.dim("hidden", width=1)
     h = graph.linear(graph.input("x", graph.dim("in"), encoding="dense"), hidden, "W_in")
     logits = graph.linear(h, graph.dim("out"), "W_out")
-    graph.loss(graph.position_mean(logits, "mean", keepdim=True))
+    graph.loss(graph.position_reduce(logits, "mean", keepdim=True))
     derivation = derive_for(graph, SGD)
     model = LimitModel(graph, derivation, parameterize(derivation, SGD), SGD,
                        {"in": 16, "hidden": 16, "out": 8}, virtual=16, fluctuations=False)
     tokens, _, inputs = data(positions=3, dense=8)
-    with pytest.raises(NotImplementedError, match="mean: position_mean fluctuation requires position covariance"):
+    with pytest.raises(NotImplementedError, match="mean: position_reduce fluctuation requires position covariance"):
         model.forward(tokens, inputs=inputs)
 
 
