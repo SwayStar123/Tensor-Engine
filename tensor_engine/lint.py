@@ -50,7 +50,12 @@ def lint(model, optimizer=ADAM, assumptions: Assumptions = Assumptions(), traini
 def _dead(graph, sizes, seq: int | None) -> list[Finding]:
     from .liveness import executed, liveness
     model, inputs = executed(graph, sizes, seq=seq)
-    live = liveness(model, inputs=inputs)
+    try:
+        live = liveness(model, inputs=inputs)
+    except NotImplementedError as unexecuted:        # e.g. a fixed table the hand-built graph names but does not hold
+        return [Finding("undetermined", (), f"liveness: the graph does not execute ({unexecuted})",
+                        "dead parameters not checked",
+                        "trace the module (its buffers are recorded), or execute the op")]
     layers: dict[str, dict[int, str]] = {}          # parameter -> layer -> what of its copy is dead
     reasons: dict[str, set[str]] = {}
     copies: dict[str, int] = {}
@@ -68,9 +73,10 @@ def _dead(graph, sizes, seq: int | None) -> list[Finding]:
         where = (next(iter(dead.values())) if copies[name] == 1 else
                  ", ".join(f"layer {layer}: {what}" for layer, what in sorted(dead.items())))
         invariant = any(key.rsplit("__", 1)[0] == name for key in live.invariant)
+        fix = ("remove it: the loss is invariant to it whatever its value" if invariant
+               else "remove the dead part, or make the reads that drop its entries use them")
         found.append(Finding("dead", (name,), f"never reaches the loss ({where}): {'; '.join(sorted(reasons[name]))}",
-                             "an exact zero gradient by structure at the executed sizes", "remove it: the loss is invariant to it whatever its value" if invariant
-                             else "remove the dead part, or make the reads that drop its entries use them"))
+                             "an exact zero gradient by structure at the executed sizes", fix))
     return found
 
 

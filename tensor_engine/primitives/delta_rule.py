@@ -92,6 +92,18 @@ def _contraction_certificate(tensor: Tensor):
                  if (certificate := _contraction_certificate(producer.inputs[index])) is not None), None)
 
 
+def _state(op, step):
+    """The inputs' nonzero masks by slot, which state columns hold a write by t (batch, positions, *lead, dv), and
+    which held one before t."""
+    import torch
+    nonzero = {slot: step.nonzero(i) for i, slot in enumerate(op.attrs["slots"])}
+    written = nonzero["v"] & nonzero["k"].any(-1, keepdim=True)
+    if "beta" in nonzero:
+        written = written & nonzero["beta"][..., None]
+    held = written.to(torch.uint8).cummax(1).values.bool()
+    return nonzero, held, torch.cat([torch.zeros_like(held[:, :1]), held[:, :-1]], 1)
+
+
 class DeltaRule(Primitive):
     kind = "delta_rule"
     first_step_excluded = (
@@ -258,20 +270,27 @@ class DeltaRule(Primitive):
         return provenance.ChangeCoherence(op.output.name, "activation_alignment", derived,
                                           assumptions.activation_alignment, reason)
 
+    def constants(self, op, step):
+        # o_t[v] is an exact zero when q_t is, or when no write s <= t has reached the state's column v
+        from .dependence import zero_unless
+        nonzero, held, _ = _state(op, step)
+        return zero_unless(held & nonzero["q"].any(-1, keepdim=True), step.out_shape)
+
     def demand(self, op, step, out):
-        # o_t[v] = q_t . S_t[:, v] per head: the state's column v holds the writes of v_s[v] (s <= t), erased and
-        # decayed along every key channel, so q_t, k_s, beta_s and the decay are read over all their channels; a decay
-        # at s acts on S_{s-1}, zero at s = 0
-        later = out.flip(1).cummax(1).values.flip(1)            # some output at t >= s is demanded
-        head = later.any(-1)                                    # (batch, positions, *lead)
-        decayed = head.clone()
-        decayed[:, 0] = False
-        reads = {"q": out.any(-1), "k": head, "beta": head, "decay": decayed}
-        ins = []
-        for slot, shape in zip(op.attrs["slots"], step.shapes):
-            m = later if slot == "v" else reads[slot]
-            ins.append(m.clone() if m.dim() == len(shape) else m[..., None].expand(shape).clone())
-        return ins, None
+        # o_t[v] = q_t . S_t[:, v] per head: the state's column v holds the writes beta_s k_s v_s[v] (s <= t), decayed
+        # and (with erasure) moved along every key channel by beta_s k_s (k_s . S_{s-1}); each factor is read where
+        # what it multiplies is not an exact zero
+        import torch
+        nonzero, held, before = _state(op, step)
+        q, k, v = (nonzero[c].any(-1, keepdim=True) if c != "v" else nonzero[c] for c in "qkv")
+        beta = nonzero["beta"][..., None] if "beta" in nonzero else torch.ones_like(k)
+        later = (out & q).flip(1).cummax(1).values.flip(1)       # read by a demanded output at t >= s
+        writes = (later & v).any(-1, keepdim=True)
+        erases = (later & before).any(-1, keepdim=True) & op.attrs["erase"]
+        reads = {"q": (out & held).any(-1, keepdim=True), "v": later & k & beta, "k": beta & (writes | erases),
+                 "beta": k & (writes | erases), "decay": (later & before).any(-1, keepdim=True)}
+        return [reads[slot].expand(shape).clone() if len(shape) == len(step.out_shape) else reads[slot][..., 0].clone()
+                for slot, shape in zip(op.attrs["slots"], step.shapes)], None
 
     # ----- execution -----------------------------------------------------------------------------------------------
     def run(self, op, xs, w, ctx):

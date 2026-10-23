@@ -6,7 +6,7 @@ primitive maps its output's demanded entries to its inputs' and its parameter's 
 input entries are structural constants (a forward pass of `Primitive.constants`: an exact zero, a masked score). An
 entry is demanded iff some demanded output entry depends on it at a generic point (inputs and parameters in general
 position, no exact cancellation), so an undemanded entry has an identically zero gradient by structure. An op without
-a constants rule is taken to vary everywhere (the delta-rule scan, convolutions, the sinkhorn): conservative, it can
+a constants rule is taken to vary everywhere (a convolution): conservative, it can
 only call live an entry an exact zero upstream makes dead. Granularity:
 every executed axis (batch, positions, keys, entries, features, heads, groups, experts) and every parameter entry. A
 parameter is also dead when the loss is invariant to it (`onset.invariant_params`), a cancellation rather than an index

@@ -10,7 +10,8 @@ from torch import nn
 
 from tensor_engine import ADAM, Chain, Elementwise, Graph, Mono, TrainingScale, lint, trace
 from tensor_engine.lint import KINDS
-from tensor_engine.model_zoo.models import deep_transformer, mlp
+from tensor_engine.model_zoo.models import completep_transformer, deep_transformer, mlp
+from tests.test_liveness import window_blocks_graph
 
 
 def test_imposed_depth_scaling_conflicts_and_is_lazy():
@@ -38,7 +39,8 @@ def test_dead_slices_are_reported_per_dim():
     g.loss(g.linear(g.slice(cat, (half,), "back", select={0: (0.5, 1.0)}), g.dim("out"), "W_out"))
     (dead,) = [f for f in lint(g, sizes={"wide": 8}) if f.kind == "dead"]
     assert dead.params == ("W_a",) and dead.scaling == "an exact zero gradient by structure at the executed sizes"
-    assert dead.reason == "never reaches the loss (all of it): reshape 'back'@0 reads only wide [4, 5, 6, 7] of 8 of input 0"
+    assert dead.reason == ("never reaches the loss (all of it): reshape 'back'@0 reads only wide [4, 5, 6, 7] of 8 "
+                           "of input 0")
 
 
 def test_traced_module_with_dropped_positions():
@@ -58,7 +60,8 @@ def test_traced_module_with_dropped_positions():
                    layouts={"t": "BTF", "x": "BTF"})
     (dead,) = lint(traced)
     assert dead.kind == "dead" and dead.params == ("txt.weight",)
-    assert dead.reason == "never reaches the loss (all of it): reshape 'getitem'@0 reads only axis 1 [3, 4, 5, 6] of 7 of input 0"
+    assert dead.reason == ("never reaches the loss (all of it): reshape 'getitem'@0 reads only axis 1 [3, 4, 5, 6] "
+                           "of 7 of input 0")
 
 
 def test_undetermined_coefficients():
@@ -69,3 +72,29 @@ def test_undetermined_coefficients():
              if f.kind == "undetermined"]
     assert {f.reason.split(":")[0] for f in found} == {"lr", "eps", "weight_decay"}
     assert all("W_h1" in f.params for f in found)
+
+
+def test_detached_parameter_is_dead():
+    """A traced module reading a weight only through ``.detach()``: that weight is dead, with the reason."""
+    class Detached(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.a, self.b = nn.Linear(8, width, bias=False), nn.Linear(width, 2, bias=False)
+
+        def forward(self, x):
+            return nn.functional.linear(torch.tanh(self.a(x)), self.b.weight.detach())
+
+    traced = trace(Detached, lambda model: (torch.randn(2, 8),), widths=(4, 8), layouts={"x": "BF"})
+    (dead,) = lint(traced)
+    assert dead.params == ("b.weight",) and dead.reason.endswith("uses it detached")
+
+
+def test_positions_exceed_every_block():
+    """Blocks of 16 positions are complete at the default executed length, so no pooled branch looks dead."""
+    assert [f for f in lint(window_blocks_graph(), sizes={"d": 16, "block": 16, "half": 2}) if f.kind == "dead"] == []
+
+
+def test_unexecutable_graph_is_reported():
+    """A hand-built graph naming a fixed table it does not hold: liveness is reported as not run, not skipped."""
+    (unrun,) = [f for f in lint(completep_transformer()) if f.reason.startswith("liveness")]
+    assert unrun.kind == "undetermined" and unrun.scaling == "dead parameters not checked"

@@ -63,24 +63,42 @@ def copies(fn: Callable, shapes: list) -> tuple[list, torch.Tensor]:
     """For a map each of whose output entries is a copy of one entry of its inputs or a constant it inserts (a gather:
     reshape, permute, select, concatenate, pad, crop, nearest resize, broadcast): run ``fn`` (inputs -> output) on
     distinct integer labels. Returns per input the flat index of the entry each output entry copies (-1: another
-    input's or none) and the output's inserted constants (NaN where an entry is a copy)."""
-    labels, start = [], LABEL
-    for shape in shapes:
-        n = int(torch.Size(shape).numel())
-        labels.append(torch.arange(start, start + n, dtype=torch.float64).reshape(shape))
-        start += n
-    out = fn(labels)
-    is_label = out >= LABEL
-    if not (out[is_label] == out[is_label].round()).all() or (out[is_label] >= start).any():
+    input's or none) and the output's inserted constants (NaN where an entry is a copy). A second run on permuted
+    labels must decode to the same copies, which rejects a map that combines entries (a mean, a difference)."""
+    sizes = [int(torch.Size(shape).numel()) for shape in shapes]
+    order = torch.arange(sum(sizes))
+    first = _decode(fn(_labels(order, shapes)), sizes)
+    shuffled = torch.randperm(len(order), generator=torch.Generator().manual_seed(0))
+    index, inserted = _decode(fn(_labels(shuffled, shapes)), sizes, shuffled)
+    same = torch.equal(inserted.nan_to_num(LABEL), first[1].nan_to_num(LABEL))
+    if not same or not all(torch.equal(a, b) for a, b in zip(first[0], index)):
         raise ValueError("liveness: a gather rule's op does not copy its entries (it combines them)")
-    index, offset = [], LABEL
+    return index, inserted
+
+
+def _labels(order: torch.Tensor, shapes: list) -> list:
+    """Each input's entries labelled LABEL + their position in ``order`` (all inputs' entries numbered in turn)."""
+    labels, start = [], 0
     for shape in shapes:
         n = int(torch.Size(shape).numel())
-        hit = is_label & (out < offset + n)
-        index.append(torch.where(hit, out - offset, -1.0).long())
-        is_label = is_label & ~hit
-        offset += n
-    return index, torch.where(out >= LABEL, float("nan"), out)
+        labels.append((order[start:start + n].to(torch.float64) + LABEL).reshape(shape))
+        start += n
+    return labels
+
+
+def _decode(out: torch.Tensor, sizes: list, order: torch.Tensor | None = None) -> tuple[list, torch.Tensor]:
+    """Per input, the flat index each output entry copies (-1: none), and the inserted constants (`copies`)."""
+    is_label = out >= LABEL
+    number = out[is_label] - LABEL
+    if not (number == number.round()).all() or (number >= sum(sizes)).any():
+        raise ValueError("liveness: a gather rule's op does not copy its entries (it combines them)")
+    flat = torch.full(out.shape, -1, dtype=torch.long)
+    flat[is_label] = number.long() if order is None else order.argsort()[number.long()]
+    index, start = [], 0
+    for n in sizes:
+        index.append(torch.where((flat >= start) & (flat < start + n), flat - start, -1))
+        start += n
+    return index, torch.where(is_label, float("nan"), out)
 
 
 def gather_demand(index: list, out: torch.Tensor, shapes: list) -> list:
