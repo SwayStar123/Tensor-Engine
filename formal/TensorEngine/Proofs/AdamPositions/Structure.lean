@@ -35,17 +35,6 @@ theorem posGamma_sq_le (A : Fin K → Fin R → ℝ) (g : Fin K → ℝ) (q : Fi
   have h := Finset.sum_mul_sq_le_sq_mul_sq Finset.univ (gradVec A g) (A q)
   simpa [sq, gram] using (by simpa [sq, mul_comm] using h : _) 
 
-/-- The covariance Gram of a positive semidefinite model is nonnegative on the diagonal and w is nonnegative. -/
-theorem posVar_nonneg (A : Fin K → Fin R → ℝ) (g : Fin K → ℝ) : 0 ≤ posVar A g := by
-  rw [← dot_gradVec_self]
-  exact Finset.sum_nonneg fun l _ => mul_self_nonneg _
-
-theorem gram_self_nonneg (A : Fin K → Fin R → ℝ) (q : Fin K) : 0 ≤ gram A q q :=
-  Finset.sum_nonneg fun _ _ => mul_self_nonneg _
-
-/-! ### Independent positions (A = identity) -/
-
-/-- The identity mixing: position k's input is Z_k, so the positions' inputs are independent. -/
 def idMat (K : ℕ) : Fin K → Fin K → ℝ := fun k l => if k = l then 1 else 0
 
 lemma gram_idMat (K : ℕ) (k k' : Fin K) : gram (idMat K) k k' = if k = k' then 1 else 0 := by
@@ -64,7 +53,6 @@ theorem posGamma_idMat (K : ℕ) (g : Fin K → ℝ) (q : Fin K) : posGamma (idM
 
 theorem posVar_idMat (K : ℕ) (g : Fin K → ℝ) : posVar (idMat K) g = ∑ k, g k ^ 2 := by
   simp [posVar, gram_idMat, sq]
-
 
 /-! ### Equally correlated positions -/
 
@@ -101,7 +89,6 @@ theorem posVar_equiMat (K : ℕ) {ρ : ℝ} (h0 : 0 ≤ ρ) (h1 : ρ ≤ 1) :
 theorem gram_equiMat_diag (K : ℕ) {ρ : ℝ} (h0 : 0 ≤ ρ) (h1 : ρ ≤ 1) (q : Fin K) :
     gram (equiMat K ρ) q q = 1 := by
   rw [gram_equiMat K h0 h1]; simp
-
 
 /-- Equal backward signals on independent positions: γ² K = S_qq w, i.e. P_eff = K. -/
 theorem idMat_equal_signals (K : ℕ) (c : ℝ) (q : Fin K) :

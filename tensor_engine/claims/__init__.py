@@ -40,7 +40,7 @@ from . import dropout
 from . import recurrence
 from . import depthmix
 # round 4
-from . import (adam_batch, adam_relu, attention_limit, batch_limit, erf_bridge, muon_batch, norm_limit,
+from . import (adam_batch, adam_relu, attention_adam, attention_limit, batch_limit, erf_bridge, muon_batch, norm_adam, norm_limit,
                rates_pair, residual_limit, stable_degree, training_noatom)
 from . import rule_bundles, trained_rules, update_actions
 # round 5
@@ -59,6 +59,8 @@ from . import compression, routing, streammix, update_norms
 from . import capture
 from . import post_filter
 from . import attention_ball
+from . import net_law
+from . import lora_onset
 from .act_lower import *         # noqa: F401,F403
 from .adam_limit import *        # noqa: F401,F403
 from .attention import *          # noqa: F401,F403  (the claims by name, e.g. ATTEND_MEAN_PLUS_NOISE)
@@ -88,11 +90,13 @@ from .recurrence import *  # noqa: F401,F403
 from .depthmix import *  # noqa: F401,F403
 from .adam_batch import *  # noqa: F401,F403
 from .adam_relu import *  # noqa: F401,F403
+from .attention_adam import *  # noqa: F401,F403
 from .attention_limit import *  # noqa: F401,F403
 from .batch_limit import *  # noqa: F401,F403
 from .erf_bridge import *  # noqa: F401,F403
 from .muon_batch import *  # noqa: F401,F403
 from .norm_limit import *  # noqa: F401,F403
+from .norm_adam import *  # noqa: F401,F403
 from .rates_pair import *  # noqa: F401,F403
 from .residual_limit import *  # noqa: F401,F403
 from .stable_degree import *  # noqa: F401,F403
@@ -115,17 +119,19 @@ from .blocks import *  # noqa: F401,F403
 from .capture import *  # noqa: F401,F403
 from .post_filter import *  # noqa: F401,F403
 from .attention_ball import *  # noqa: F401,F403
+from .net_law import *  # noqa: F401,F403
+from .lora_onset import *  # noqa: F401,F403
 from .core import Claim           # noqa: F401  (after the star imports, which also bind these names)
 
 AREAS = {m.AREA: m for m in (sums, linear, norm, attention, elementwise, updates, calculus, schedules, solver,
                              composition, steps, gaussian, limits, programs, rulecheck, positivity, act_lower, pairing,
                              coefficients, stability, adam_limit, muon_limit, nonsmooth, rates, dropout,
-                             batch_limit, adam_batch, muon_batch, adam_relu, norm_limit, residual_limit,
+                             batch_limit, adam_batch, muon_batch, adam_relu, attention_adam, norm_limit, norm_adam, residual_limit,
                              attention_limit, stable_degree, training_noatom, rates_pair, erf_bridge,
                              update_actions, trained_rules, rule_bundles,
                              trained_deep, trained_attention, prenorm_limit, attention_heads, trained_stack,
                              adam_positions, recurrence, streammix, routing, update_norms, compression, depthmix,
-                             blocks, step_constants, capture, post_filter, attention_ball)}
+                             blocks, step_constants, capture, post_filter, attention_ball, net_law, lora_onset)}
 CLAIMS = {c.name: c for m in AREAS.values() for c in m.CLAIMS}
 # an area may classify the terms its primitives' rules return (`positivity.ATTAINS`, the attainment bookkeeping)
 for _m in AREAS.values():

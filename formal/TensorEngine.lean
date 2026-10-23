@@ -32,7 +32,9 @@ import TensorEngine.Axioms.BatchLimit
 import TensorEngine.Axioms.AdamBatch
 import TensorEngine.Axioms.MuonBatch
 import TensorEngine.Axioms.AdamRelu
+import TensorEngine.Axioms.AttentionAdam
 import TensorEngine.Axioms.NormLimit
+import TensorEngine.Axioms.NormAdam
 import TensorEngine.Axioms.ResidualLimit
 import TensorEngine.Axioms.AttentionLimit
 import TensorEngine.Axioms.StableDegree
@@ -59,3 +61,5 @@ import TensorEngine.Axioms.StepConstants
 import TensorEngine.Axioms.Capture
 import TensorEngine.Axioms.PostFilter
 import TensorEngine.Axioms.AttnBall
+import TensorEngine.Axioms.NetLaw
+import TensorEngine.Axioms.LoraOnset

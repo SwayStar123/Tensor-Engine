@@ -4,16 +4,21 @@ A's init makes A x an O(1) Gaussian fluctuation whose LLN limit is 0. Dropping i
 freezes every adapter: B's first gradient and A's vanish. Keeping it (the default) makes the adapters train in the limit;
 the sampled fluctuation is checked against explicit finite-width computations, and the engine's rules against the limit."""
 from fractions import Fraction
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
 import torch
 
-from tensor_engine import ADAM, SGD, derive_for, parameterize
+from tensor_engine import ADAM, SGD, Graph, derive_for, parameterize
 from tensor_engine.onset import orders
 from tensor_engine.tp.compare import STEP_QUANTITIES, compare, width_exp
 from tensor_engine.tp.finite import finite_trace, rms
+from tensor_engine.tp.limits import ADAM_ENTRYWISE, LINEAR, ORTHOGONAL
 from tensor_engine.tp.program import LimitModel
+from tensor_engine.tp.subleading import SubleadingUndefined, rms_truncation
+from tensor_engine.tp.series import Origin, Series, bilinear, smooth
+from tensor_engine.tp.tape import Layout, Node, Tape
 
 from .tp_models import lora_block, lora_stack
 
@@ -45,6 +50,179 @@ def test_the_adapters_move_in_the_limit():
     assert trace.values[0][("A", 0)].lead == 0 and trace.values[1][("B", 0)].lead == 0
     assert trace.updates[0]["A__0"] is None and trace.updates[0]["B__0"][0] == 0
     assert trace.updates[1]["A__0"][0] == Fraction(-1) and trace.updates[1]["B__0"][0] == 0
+
+
+def test_subleading_truncation_requires_clt_provenance():
+    with pytest.raises(SubleadingUndefined, match=r"no n\^-1/2 correction"):
+        rms_truncation(Series.of(torch.ones(3), 0), (4, 16))
+    algebraic = Series.of(torch.ones(3), 0)
+    algebraic.add_term(Fraction(-1, 2), torch.ones(3), {})
+    with pytest.raises(SubleadingUndefined, match="algebraic origin"):
+        rms_truncation(algebraic, (4, 16))
+    clt = Series.of(torch.ones(3), 0)
+    clt.add_term(Fraction(-1, 2), torch.ones(3), {}, Origin.CLT)
+    mixed = clt + algebraic.scale(1)
+    assert mixed.terms[Fraction(-1, 2)].origin is Origin.MIXED
+    with pytest.raises(SubleadingUndefined, match="mixed algebraic and CLT"):
+        rms_truncation(mixed, (4, 16))
+
+
+@pytest.mark.parametrize("ratio", [0, -1, float("nan"), float("inf"), -float("inf")])
+def test_subleading_truncation_requires_positive_finite_width_ratios(ratio):
+    with pytest.raises(ValueError, match="finite and positive"):
+        rms_truncation(Series.of(torch.ones(3), 0), (ratio,), include_clt=False)
+
+
+def test_taylor_half_order_is_not_a_clt_correction():
+    x = Series.of(torch.ones(3), 0)
+    x.add_term(Fraction(-1, 2), torch.full((3,), 2.0), {})
+    expanded = smooth(lambda value: value.square(), [x], [None])
+    assert expanded.terms[Fraction(-1, 2)].origin is Origin.ALGEBRAIC
+    with pytest.raises(SubleadingUndefined, match="algebraic origin"):
+        rms_truncation(expanded, (4,))
+
+
+@pytest.mark.parametrize("operation", ["smooth", "bilinear", "two_input_taylor"])
+def test_algebraic_correction_below_clt_leading_value_is_not_a_clt_shift(operation):
+    x = Series.of(torch.ones(3), 0)
+    x.terms[x.lead].origin = Origin.CLT
+    x.add_term(Fraction(-1, 2), torch.full((3,), 2.0), {})
+    one = Series.of(torch.ones(3), 0)
+    if operation == "smooth":
+        expanded = smooth(lambda value: value.square(), [x], [None])
+    elif operation == "bilinear":
+        expanded = bilinear(lambda left, right: left * right, x, one)
+    else:
+        y = Series.of(torch.ones(3), 0)
+        y.add_term(Fraction(-1, 2), torch.full((3,), 3.0), {})
+        expanded = smooth(lambda left, right: left * right, [x, y], [1, 1])
+    assert expanded.terms[Fraction(-1, 2)].origin is Origin.ALGEBRAIC
+    with pytest.raises(SubleadingUndefined, match="algebraic origin"):
+        rms_truncation(expanded, (4,))
+
+
+def test_clt_derivation_survives_reverse_and_sum_paths():
+    graph = Graph()
+    width = graph.dim("width", width=1)
+    layout = Layout(graph, {"width": 1}, 8)
+    coefficient = torch.arange(1, 9, dtype=torch.float64)
+    incoming = Series.of(coefficient, Fraction(-1, 2))
+    incoming.terms[incoming.lead].origin = Origin.CLT
+    node = Node(Series.of(torch.ones(8, dtype=torch.float64)), (width,), (8,), "x")
+
+    tape = Tape(layout)
+    square = tape.smooth(lambda value: value.square(), [node], [None], (width,), name="square")
+    tape.backward([(square, incoming)])
+    assert node.grad.terms[node.grad.lead].origin is Origin.CLT
+
+    node.clear()
+    tape = Tape(layout)
+    other = Node(Series.of(torch.full((8,), 2.0, dtype=torch.float64)), (width,), (8,), "other")
+    product = tape.bilinear(lambda left, right: left * right, node, other, (width,), name="product")
+    tape.backward([(product, incoming)])
+    assert node.grad.terms[node.grad.lead].origin is Origin.CLT
+    assert other.grad.terms[other.grad.lead].origin is Origin.CLT
+
+    class Resolved:
+        @staticmethod
+        def resolved(name, total, second, terms):
+            return torch.ones_like(total, dtype=torch.bool)
+
+    scalar = Node(Series.of(torch.tensor(1.0, dtype=torch.float64)), (), (), "scalar")
+    tape = Tape(layout, resolution=Resolved())
+    added = tape.add(node, scalar, "broadcast")
+    tape.backward([(added, incoming)])
+    assert scalar.grad.terms[scalar.grad.lead].origin is Origin.CLT
+
+    class Unresolved:
+        @staticmethod
+        def resolved(name, total, second, terms):
+            return torch.zeros_like(total, dtype=torch.bool)
+
+    tape = Tape(layout, resolution=Unresolved())
+    split = Series()
+    tape._split_null(split, 0, coefficient.sum(), coefficient.square().sum(), 1.0, 1, {},
+                     Origin.ALGEBRAIC, "split", 8)
+    assert split.terms[Fraction(1, 2)].origin is Origin.CLT
+
+    node.clear()
+    tape = Tape(layout)
+    normalised = tape.smooth(lambda value: value / (value.square().mean().add(1).sqrt()), [node], [0],
+                             (width,), radial=(lambda value: 1 / (value.square().mean().add(1)), (0,)))
+    tape.backward([(normalised, incoming)])
+    assert node.cov.terms[node.cov.lead].origin is Origin.CLT
+
+
+def test_subleading_rms_uses_signed_coefficients_at_each_width():
+    series = Series.of(torch.tensor([3.0, 4.0]), 0)
+    series.add_term(Fraction(-1, 2), torch.tensor([-1.0, 2.0]), {}, Origin.CLT)
+    result = rms_truncation(series, (4, 16))
+    assert result.values == pytest.approx((((2.5 ** 2 + 5.0 ** 2) / 2) ** 0.5,
+                                           ((2.75 ** 2 + 4.5 ** 2) / 2) ** 0.5))
+
+
+def test_subleading_truncation_retains_the_whole_represented_prefix():
+    series = Series.of(torch.tensor([1.0]), 0)
+    series.add_term(Fraction(-1, 4), torch.tensor([8.0]), {}, Origin.ALGEBRAIC)
+    series.add_term(Fraction(-1, 2), torch.tensor([4.0]), {}, Origin.CLT)
+    series.add_term(Fraction(-3, 4), torch.tensor([16.0]), {}, Origin.ALGEBRAIC)
+
+    result = rms_truncation(series, (16,))
+
+    assert result.values == pytest.approx((6.0,))
+    assert result.retained_orders == (Fraction(0), Fraction(-1, 4), Fraction(-1, 2))
+    assert result.next_represented_omitted_order == Fraction(-3, 4)
+    assert result.next_represented_omitted_order < min(result.retained_orders)
+
+
+def test_clt_provenance_crosses_explicit_optimizer_transforms():
+    gradient = Series.of(torch.tensor([[2.0]]), Fraction(-1, 2), origin=Origin.CLT)
+    transform = SimpleNamespace(momentum_filter=lambda betas: (1.0, 0.0, 0.0))
+    hyper = SimpleNamespace(transform=transform, betas=(0.0, 0.0), eps=None,
+                            lr=SimpleNamespace(coef=1.0, exp=Fraction(0)),
+                            mult=SimpleNamespace(coef=1.0, exp=Fraction(0)))
+    parameter = SimpleNamespace(out_dims=(), in_dims=(), group_dims=())
+    model = SimpleNamespace(graph=SimpleNamespace(params={"weight": parameter}),
+                            layout=SimpleNamespace(vsize=lambda dim: 1, grows=lambda dim: False))
+
+    adam = ADAM_ENTRYWISE.explicit_step(model, "weight", None, gradient, 1, hyper,
+                                        ADAM_ENTRYWISE.new_state())
+    linear = LINEAR.explicit_step(model, "weight", None, gradient, 1, hyper, LINEAR.new_state())
+    muon = ORTHOGONAL.explicit_step(model, "weight", None, gradient, 1, hyper,
+                                    ORTHOGONAL.new_state())
+
+    assert adam.terms[adam.lead].origin is Origin.CLT
+    assert linear.terms[linear.lead].origin is Origin.CLT
+    assert muon.terms[muon.lead].origin is Origin.CLT
+
+    adam_state = ADAM_ENTRYWISE.new_state()
+    ADAM_ENTRYWISE.explicit_step(model, "weight", None, Series.of(torch.tensor([[1.0]])), 1, hyper, adam_state)
+    same_order_clt = Series.of(torch.tensor([[2.0]]), origin=Origin.CLT)
+    mixed = ADAM_ENTRYWISE.explicit_step(model, "weight", None, same_order_clt, 2, hyper, adam_state)
+    assert mixed.terms[mixed.lead].origin is Origin.MIXED
+
+
+def test_clt_provenance_survives_the_lora_program():
+    g, d, rules = _block()
+    trace = LimitModel(g, d, rules, ADAM, BASE, base_lr=0.02, base_eps=None, virtual=32, sample=64) \
+        .train(TOKENS[:4], TARGETS[:4], 1)
+    fluctuation = trace.values[0][("A", 0)]
+    assert fluctuation.terms[fluctuation.lead].origin is Origin.CLT
+    propagated = fluctuation.map(lambda value: 2 * value).scale(0.5, Fraction(-1, 2))
+    assert propagated.terms[propagated.lead].origin is Origin.CLT
+
+    series = Series.of(torch.ones_like(propagated.terms[propagated.lead].coef), 0) + propagated
+    result = rms_truncation(series, (4, 16))
+    assert result.retained_orders == (series.lead, propagated.lead)
+
+    stack = lora_stack()
+    stack_derivation = derive_for(stack, ADAM)
+    stack_trace = LimitModel(stack, stack_derivation, parameterize(stack_derivation, ADAM), ADAM,
+                             {"vocab": 8, "d_model": 16, "rank": 2}, {"stream": 2}, base_lr=0.02,
+                             base_eps=None, virtual=16, sample=32).train(TOKENS[:4], TARGETS[:4], 3)
+    delta = stack_trace.values[3][("W_up_B", 1)] - stack_trace.values[2][("W_up_B", 1)]
+    assert delta.terms[delta.lead - Fraction(1, 2)].origin is Origin.CLT
+    assert rms_truncation(delta, (4,)).retained_orders == (delta.lead, delta.lead - Fraction(1, 2))
 
 
 @pytest.mark.slow
@@ -123,7 +301,11 @@ def test_engine_agrees_with_the_limit_on_a_lora_stack():
     ahead, rows, excluded = _stack_rows(ADAM, 4, 0.02)
     _assert_representative_stream_exclusions(excluded)
     assert [str(r) for r, predicted in rows if r.tp != predicted] == []
-    assert {r.step for r, _ in rows if r.verdict != "agree"} == {1}
+    assert {(r.quantity, r.name, r.step) for r, _ in rows if r.verdict != "agree"} == {
+        *(("delta", name, 1) for name in ("W_down", "W_down_A", "W_down_B", "W_down_sum", "W_up", "W_up_A", "W_up_B",
+                                          "W_up_sum", "ln", "ln_f", "res", "u", "unembed")),
+        ("grad", "W_down_A", 0), ("grad", "W_up_A", 0), ("update", "W_down_A", 1), ("update", "W_up_A", 1),
+    }
     assert {ahead.first("delta", t) for t in ("W_up_B", "W_down_B", "W_up_A", "W_down_A", "unembed")} == {2}
     assert width_exp(ahead.at("delta", "unembed", 1)) == Fraction(-1, 2)
     assert width_exp(ahead.at("delta", "W_up_A", 1)) == -1

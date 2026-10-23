@@ -7,7 +7,7 @@ from fractions import Fraction
 import pytest
 import torch
 
-from tensor_engine import ADAM, MUON, SGD, derive_for, parameterize
+from tensor_engine import ADAM, MUON, SGD, Graph, derive_for, parameterize
 from tensor_engine.torch_optim import orthogonalise
 from tensor_engine.tp import BASE_EPS
 from tensor_engine.tp.compare import compare
@@ -256,7 +256,13 @@ def test_muon_updates_are_finite_rank_in_the_limit():
 
 def test_zero_init_readout_learns_features_from_step_two():
     bad = _bad(_verdicts(mlp_zero_readout(), SGD, MLP_BASE, lr=0.5))
-    assert bad and all(r.step == 1 and "from step 2" in r.verdict for r in bad)
+    assert {(r.quantity, r.name, r.step) for r in bad} == {
+        ("delta", "W_h1", 1), ("delta", "W_in", 1), ("delta", "h0", 1), ("delta", "h1", 1),
+        ("update", "W_h1", 1), ("update", "W_in", 1),
+        ("grad", "W_h1", 0), ("grad", "W_in", 0), ("grad", "h0", 0), ("grad", "h1", 0),
+    }
+    assert all("from step 2" in r.verdict for r in bad if r.step == 1)
+    assert all("from step 1" in r.verdict for r in bad if r.step == 0)
 
 
 def _tf_data():
@@ -398,6 +404,18 @@ def test_compare_reports_the_runs_fill():
         assert row.coef == trace.fill
         fills.append(row.coef)
     assert 0 < fills[0] < fills[1]
+
+
+def test_compare_reports_a_measured_zero_fill():
+    """A run without growing matrices still emits its measured zero fill."""
+    g = Graph()
+    d_in, d_out = g.dim("in"), g.dim("out")
+    g.loss(g.linear(g.input("x", d_in), d_out, "W"))
+    d = derive_for(g, ADAM)
+    rows = compare(g, d, parameterize(d, ADAM), ADAM, {"in": 4, "out": 4}, TOKENS[:2], TARGETS[:2], 0,
+                   virtual=8, sample=16, inputs={"x": torch.ones(2, 1, 4)})
+    (row,) = [r for r in rows if r.quantity == "limit" and r.name == "fill"]
+    assert (row.step, row.coef, row.verdict) == (0, 0.0, "agree")
 
 
 @pytest.mark.parametrize("opt", [SGD, ADAM], ids=["sgd", "adam"])
