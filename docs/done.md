@@ -146,6 +146,11 @@
 
 - **P0.7.5 executed decay gap (2026-10-22).** Done; see [findings](findings_log.md#2026-10-22--executed-bounded-decay-has-a-float32-contraction-gap).
 
+- **Sparse backward for selections (2026-10-22).** `reshape_backward_scatter` (injective selection: output gradient
+  scattered into the input, mean square diluted by m/n) drives `Reshape.backward` from the logical sizes, which
+  covers growing-axis unbind; the exponent is checked against executed module gradients. A non-injective
+  selection raises. The Lean link (`bwdHyp_reshape_of_claim`, `backward_reshape_sound`) is written but unbuilt
+  until the merge train. Selection first-step coefficients still reject (todo P0.10.1).
 
 - **P0.3 depth-uniform certificates (2026-10-22).** Retained depth-decaying terms uniformly, recorded finite-depth
   dominance thresholds, and added conditional-centering provenance under its stated moment and symmetry assumption.
@@ -466,10 +471,10 @@
 - **P0.11 SDE post-filter normalisation (partial, 2026-10-10).** Fixed-β coefficients implemented; calibrated transfer validation remains open.
 
 - **P0.10.1 selection constants review (2026-10-10):** First-step coefficients reject reshape selections
-  by op name; executor-gradient regressions cover unbind, tuple slices, feature and position indexing.
+  through the shipped constants path; the executor-gradient regression covers feature selections.
 
-- **P0.10.1 / P0.10.3 selection review (2026-10-10):** Reject growing-axis unbind and position
-  indexing; gradient dilution and rejection regressions added. Fixed-axis corpus selectors remain supported.
+- **P0.10.1 / P0.10.3 selection review (2026-10-10):** Growing position indexing rejects; growing-axis
+  unbind is supported (sparse backward above), while first-step coefficients reject.
 
 - **P0.10.3 keyword tuple inputs (2026-10-10):** Fixed keyword-only unbind, chunk, and tensor_split
   source resolution; all four tuple operations have keyword-input execution coverage.

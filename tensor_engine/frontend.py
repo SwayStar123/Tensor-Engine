@@ -3923,8 +3923,6 @@ class _Builder:
                 selectors = tuple(i % size for i, size in zip(indices, self.sizes(source, dim)))
                 if len(set(selectors)) != 1:
                     raise FrontendError(f"{n.name}: unbind selector varies across builds: {selectors}")
-                if len(set(self.sizes(source, dim))) != 1:
-                    raise FrontendError(f"{n.name}: unbind selection from a growing axis is not supported")
                 index = selectors[0]
             if container[0] == "unbind" and src.physical_axes is None and not self.standard_layout(src):
                 src = self.materialize_layout(n, src, source, force=True)

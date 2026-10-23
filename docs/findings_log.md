@@ -185,6 +185,12 @@ denser maps reject with the operation, degree, gap, window, budget degree and nu
 `bounded_decay` caps supported floating outputs so their float32 conversion is at most `1 - 2^-24`; execution tests
 cover saturation, infinities, and gradients.
 
+## 2026-10-22 — Injective feature selection dilutes backward moments by its support fraction
+
+For an injective selection of $m$ entries from an $n$-entry tensor, scatter backward is zero off the selected support
+and has mean square exactly $m/n$ times the selected gradient's mean square. Logical size exponents therefore supply
+the sparse backward exponent for fixed-entry growing-feature selections. Duplicate indices, reconvergence and
+growing-position selection need additional covariance rules and remain unsupported.
 
 ## 2026-10-22 — A depth supremum is not a uniform lower coefficient
 

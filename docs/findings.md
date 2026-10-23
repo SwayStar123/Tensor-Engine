@@ -37,6 +37,7 @@ docs or todo items cite "findings <date> '<title>'", that title is listed in the
 - [Product-onset coefficient is conditional](findings_log.md#2026-10-22--product-onset-coefficient-is-conditional)
 - [Smooth-map series use exact jets within an explicit budget](findings_log.md#2026-10-22--smooth-map-series-use-exact-jets-within-an-explicit-budget)
 - [Executed bounded decay has a float32 contraction gap](findings_log.md#2026-10-22--executed-bounded-decay-has-a-float32-contraction-gap)
+- [Injective feature selection dilutes backward moments by its support fraction](findings_log.md#2026-10-22--injective-feature-selection-dilutes-backward-moments-by-its-support-fraction)
 - [A depth supremum is not a uniform lower coefficient](findings_log.md#2026-10-22--a-depth-supremum-is-not-a-uniform-lower-coefficient)
 - [Norm epsilon is exact; frontier fill remains diagnostic](findings_log.md#2026-10-22--norm-epsilon-is-exact-frontier-fill-remains-diagnostic)
 - [Per-block UnitRMS reads the transform domain's fans](findings_log.md#2026-10-22--per-block-unitrms-reads-the-transform-domains-fans)
@@ -305,6 +306,8 @@ Three reset-moment Adam steps are finite-width evidence only.
 
 
 First-step coefficients reject reshape selections until sparse gradient moments are supported.
+Injective fixed-entry feature selection has backward moment exponent equal to its output/input logical-size ratio;
+duplicates, reconvergence and growing-position selection remain unsupported.
 
 Frontend constant folding checks all positional and keyword dependencies; runtime-ID comparisons remain explicitly rejected.
 

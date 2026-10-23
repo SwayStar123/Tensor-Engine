@@ -21,7 +21,8 @@ from tensor_engine.claims import (ACT_BACKWARD, ACT_BACKWARD_ADJOINT, ACT_BOUNDE
                                   BROADCAST_BACKWARD_ADJOINT, BROADCAST_BACKWARD_SUM, CONCAT_FORWARD, EXPAND_FORWARD,
                                   GAIN_BACKWARD, GAIN_DELTA, GAIN_FORWARD, GAIN_PARAM_GRADIENT, LERP_BACKWARD,
                                   LERP_DELTA, LERP_FORWARD, MUL_BACKWARD, MUL_BACKWARD_ADJOINT, MUL_DELTA, MUL_FORWARD,
-                                  NORMALIZED_RESIDUAL_BACKWARD, NORMALIZED_RESIDUAL_FORWARD, RESHAPE_FORWARD,
+                                  NORMALIZED_RESIDUAL_BACKWARD, NORMALIZED_RESIDUAL_FORWARD,
+                                  RESHAPE_BACKWARD_SCATTER, RESHAPE_FORWARD,
                                   RESIDUAL_BACKWARD, RESIDUAL_FORWARD,
                                   SUM_OF_MEAN_PLUS_NOISE)
 from tensor_engine.primitives.norm import l2_shift as _l2_shift
@@ -146,6 +147,8 @@ def test_elementwise_claims_exponent_readings():
                                                        {"b": 1, "size_b": half, "total": -half}]
     assert EXPAND_FORWARD.terms == ((("x", F(1)),),)
     assert RESHAPE_FORWARD.terms == ((("x", F(1)),),)
+    assert RESHAPE_BACKWARD_SCATTER.terms == (
+        (("g", F(1)), ("output_size", F(1, 2)), ("input_size", F(-1, 2))),)
     # the sums over copies carry the same coefficients as the generic sum (claims.SUM_OF_MEAN_PLUS_NOISE)
     assert BROADCAST_BACKWARD_SUM.coef(0, "copies") == SUM_OF_MEAN_PLUS_NOISE.coef(0, "size")
     assert BROADCAST_BACKWARD_SUM.coef(1, "copies") == SUM_OF_MEAN_PLUS_NOISE.coef(1, "size")
@@ -264,7 +267,8 @@ def test_claim_exponent_equals_rule_backward():
     assert rules.backward(NORMALIZED_OP, [X, Y], G, p, DY, A) == [
         *ADD_BACKWARD.exponent(g=G), *NORMALIZED_RESIDUAL_BACKWARD.exponent(g=G, factor=DY + SIGMA)]
     assert rules.backward(CONCAT_OP, [X, Y], G, None, None, A) == [G, G]
-    assert rules.backward(RESHAPE_OP, [X], G, None, None, A) == RESHAPE_FORWARD.exponent(x=G)
+    assert rules.backward(RESHAPE_OP, [X], G, None, None, A) == RESHAPE_BACKWARD_SCATTER.exponent(
+        g=G, output_size=RESHAPE_OP.output.size, input_size=RESHAPE_OP.inputs[0].size)
     copies = EXPAND_OP.output.size - EXPAND_OP.inputs[0].size
     for assumptions, index in ((TRAINING, 0), (INIT, 1)):
         (got,) = rules.backward(EXPAND_OP, [X], G, None, None, assumptions)
@@ -461,7 +465,24 @@ def test_structural_claims_drive_the_rule(monkeypatch):
     patch_claim(monkeypatch, rules, "RESHAPE_FORWARD", _scaled(RESHAPE_FORWARD, 0, "x", 2))
     assert rules.forward(RESHAPE_OP, [X], None, _Ctx()) == [X * 2]
     assert rules.delta(RESHAPE_OP, [X], [DX], None, _Ctx()) == [DX * 2]
+    patch_claim(monkeypatch, rules, "RESHAPE_BACKWARD_SCATTER",
+                _scaled(RESHAPE_BACKWARD_SCATTER, 0, "g", 2))
     assert rules.backward(RESHAPE_OP, [X], G, None, None, TRAINING) == [G * 2]
+    patch_claim(monkeypatch, rules, "RESHAPE_BACKWARD_SCATTER",
+                _scaled(RESHAPE_BACKWARD_SCATTER, 0, "output_size", 1))
+    graph = Graph()
+    source = graph.input("source", graph.dim("source_width", width=1))
+    selection = graph.slice(source, (graph.dim("selected"),), "selected").producer
+    assert rules.backward(selection, [X], G, None, None, TRAINING) == [
+        G + selection.output.size - selection.inputs[0].size / 2]
+
+
+def test_reshape_backward_rejects_an_output_that_outgrows_its_input():
+    graph = Graph()
+    source = graph.input("source", graph.dim("source_width"))
+    grown = graph.slice(source, (graph.dim("grown_width", width=1),), "grown").producer
+    with pytest.raises(ValueError, match="injective selection"):
+        rules.backward(grown, [X], G, None, None, TRAINING)
 
 
 # needs rule integration

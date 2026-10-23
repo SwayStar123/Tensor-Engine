@@ -118,7 +118,8 @@ namespace TensorEngine
 #print axioms Rules.backward_residual_normalized_sound
 #print axioms Rules.delta_residual_normalized_sound
 #print axioms Rules.delta_softmax_sound
-#print axioms Rules.backward_shape_sound
+#print axioms Rules.backward_reshape_sound
+#print axioms Rules.backward_shape_passthrough_sound
 #print axioms Rules.forward_contract_coherent_sound
 #print axioms Rules.forwardNode_localSound
 #print axioms Rules.forward_graph_sound_of_claims

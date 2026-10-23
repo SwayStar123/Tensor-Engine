@@ -34,6 +34,7 @@ from tensor_engine.solve import resolve_assumptions
 from tensor_engine.primitives.hyper_residual import conformance_graph as hyper_residual_graph
 from tensor_engine.model_zoo import models as M
 from tensor_engine.primitives.route import moe_block
+from tests.models_pretrained import pretrained_deep, pretrained_mlp, pretrained_ngpt
 from tests.patching import patch_everywhere
 
 F = Fraction
@@ -356,6 +357,8 @@ def _param_variants(op):
     variants = [rules.ParamScales(s, m, gr), rules.ParamScales(s, m, None)]
     if op.kind in ("linear", "bias") or op.param.zero_init:
         variants.append(rules.ParamScales(None, m, gr))       # zero init
+    if op.param.pretrained:
+        variants.append(rules.ParamScales(s, None, gr))       # frozen after training: its grown part acts as an update
     return variants
 
 
@@ -468,6 +471,7 @@ GRAPHS = [lambda: M.mlp(2), lambda: M.mlp(3, "tanh", biases=False), lambda: M.ml
           lambda: hyper_residual_graph(eps=1e-6)]
 # every primitive's conformance graph (`Primitive.conformance_case`): a new primitive's terms are instrumented
 GRAPHS.append(lambda: moe_block("sigmoid", normalize=False))     # unnormalised route weights
+GRAPHS += [pretrained_mlp, pretrained_deep, pretrained_ngpt]                # frozen trained weights
 GRAPHS += [case.graph for case in primitives.conformance_cases().values()]
 
 

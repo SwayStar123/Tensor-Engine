@@ -95,8 +95,8 @@ def forward_upper_only(op: Op, term: Affine, role_term: Affine,
 
     A term is cited to the claim outputs it equals. One that equals none (a pretrained weight's grown part acting as
     an update, whose gain a claim returns alone) is classified by the unique table entry of a claim the rule read
-    whose role it has (the role identifies the claim term, so a claim that did not output the term can be credited; more
-    than one such claim raises); with no such entry it is the table's "passthrough" (no claim outputs it). Unlike
+    whose role it has (the role identifies the claim term, so a claim that did not output the term can be credited; such
+    entries that disagree on attainment raise); with no such entry it is the table's "passthrough" (no claim outputs it). Unlike
     `nondegeneracy._pseudo_source` the fallback needs no single-input guard: the row must still match a passthrough
     entry by role, and an unlisted role raises."""
     term = term if isinstance(term, Affine) else Affine(term)
@@ -112,7 +112,7 @@ def forward_upper_only(op: Op, term: Affine, role_term: Affine,
         read = {claim for claim, _ in records}
         keys = [key for key in table if key[0] == row.op_kind and key[1] == "forward" and key[2] in read
                 and len(key) >= 5 and role_matches(row, key[4], folded_inputs=False)]
-        if len(keys) > 1:
+        if len({table[key][0] for key in keys}) > 1:
             raise DerivationError(f"{op.output.name}: {op.kind} forward term matches no claim output and the "
                                   f"claims it read classify its role {len(keys)} ways: {keys}")
         cited = (ClaimRef(keys[0][2], keys[0][3], "term"),) if keys else (ClaimRef("passthrough", 0, "term"),)

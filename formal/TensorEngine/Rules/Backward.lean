@@ -26,6 +26,7 @@ import TensorEngine.Rules.Claims.LinearBackwardAligned
 import TensorEngine.Rules.Claims.LinearBackwardRandom
 import TensorEngine.Rules.Claims.MulBackward
 import TensorEngine.Rules.Claims.NormalizedResidualBackward
+import TensorEngine.Rules.Claims.ReshapeBackwardScatter
 import TensorEngine.Rules.Claims.ReshapeForward
 import TensorEngine.Rules.Claims.ResidualBackward
 import TensorEngine.Rules.Claims.RmsNormBackward
@@ -101,7 +102,10 @@ def backward (op : OpInfo) (xs : List Exp) (g : Exp) (p : Option ParamScales) (f
   if kind == "act" then
     let claim := if ["softplus", "sqrt_softplus"].contains op.fn then ACT_SOFTPLUS_BACKWARD else ACT_BACKWARD
     return somes (← claim.exponent [("g", g)])
-  if kind == "reshape" then return somes (← RESHAPE_FORWARD.exponent [("x", g)])
+  if kind == "reshape" then
+    let inputSize ← nth op.inputSizes 0 "inputs[0]"
+    return somes (← RESHAPE_BACKWARD_SCATTER.exponent
+      [("g", g), ("output_size", op.outputSize), ("input_size", inputSize)])
   if kind == "stream" || kind == "rope" then return [some g]
   if kind == "concat" then
     let slices ← op.inputSizes.mapM fun _ => do maxOf (← RESHAPE_FORWARD.exponent [("x", g)])

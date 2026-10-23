@@ -1,6 +1,7 @@
 /- Soundness of the remaining per-op rules: the linear map's backward at init scale and for non-aligned update
    structures; the normalised (nGPT) residual's delta and backward; the softmax delta; the backward of reshape, rope
    and stream. -/
+import TensorEngine.Proofs.RuleCheck.Backward2Basic
 import TensorEngine.Proofs.RuleCheck.Forward3Basic
 import TensorEngine.Proofs.RuleCheck.PerOp6Basic
 import TensorEngine.Rules.Backward
@@ -124,14 +125,32 @@ theorem backward_residual_normalized_sound (op : OpInfo) (hk : op.kind = "residu
 
 /-! ### softmax delta; shape-op backward -/
 
-/-- `backward` of reshape / rope / stream: the gradient passes through (a gather, a rotation, the same tensor). -/
-theorem backward_shape_sound (op : OpInfo) (hk : op.kind = "reshape" ∨ op.kind = "rope" ∨ op.kind = "stream")
+/-- `backward` of an injective selection scatters into the input, diluting mean square by the support ratio;
+    `bwdHyp_reshape_of_claim` derives `hid` from the concrete scatter identity and cardinality scales. -/
+theorem backward_reshape_sound (op : OpInfo) (hk : op.kind = "reshape") (xin : Exp)
+    (hin : op.inputSizes = [xin])
+    (xs : List Exp) (g : Exp) (p : Option ParamScales) (f : Option Exp) (a : Assumptions) (s : Effects)
+    (out : List (Option Exp)) (s' : Effects) (h : (backward op xs g p f a).run s = .ok (out, s'))
+    (qgx qg ratio : ℝ → ℝ) (hg : Upper A r qg g)
+    (hratio : ∀ N : ℝ, 1 ≤ N → ratio N = N ^ val A r (op.outputSize.sub xin))
+    (h0 : Nonneg qg) (K : ℝ) (hid : ∀ N : ℝ, 1 ≤ N → qgx N ≤ K * (ratio N * qg N)) :
+    ∃ m, out = [some m] ∧ Upper A r qgx m := by
+  have nr : Nonneg ratio := count_nonneg hratio
+  simp [backward, hk, hin, nth, need, Claim.exponent, Claim.termValue, RESHAPE_BACKWARD_SCATTER] at h
+  obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
+  refine ⟨_, rfl, upper_of_val_eq (upper_of_single (upper_mul (upper_count_half hratio) hg nr h0) K hid
+    (nonneg_mul nr h0)) ?_⟩
+  simp only [val_add, val_smul]
+  norm_num <;> ring
+
+/-- `backward` of rope / stream preserves the gradient scale. -/
+theorem backward_shape_passthrough_sound (op : OpInfo) (hk : op.kind = "rope" ∨ op.kind = "stream")
     (xs : List Exp) (g : Exp) (p : Option ParamScales) (f : Option Exp) (a : Assumptions) (s : Effects)
     (out : List (Option Exp)) (s' : Effects) (h : (backward op xs g p f a).run s = .ok (out, s'))
     (qgx qg : ℝ → ℝ) (hg : Upper A r qg g) (h0 : Nonneg qg) (K : ℝ) (hid : ∀ N : ℝ, 1 ≤ N → qgx N ≤ K * qg N) :
     ∃ m, out = [some m] ∧ Upper A r qgx m := by
-  rcases hk with hk | hk | hk <;>
-  · simp [backward, hk, nth, need, Claim.exponent, Claim.termValue, RESHAPE_FORWARD] at h
+  rcases hk with hk | hk <;>
+  · simp [backward, hk] at h
     obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
     exact ⟨_, rfl, upper_of_val_eq (upper_of_single hg K hid h0) (by simp)⟩
 
