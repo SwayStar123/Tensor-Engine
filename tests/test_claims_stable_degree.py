@@ -24,15 +24,15 @@ import pytest
 import torch
 
 from tensor_engine import ADAM, derive_for, parameterize
-from tensor_engine.claims import (ADAM_NET_AVG_DEGREE, ADAM_NET_AVG_DEGREE_FREE, DEGREE_TRANSFER, DEGREE_UPGRADE, MLP_T_STEPS_DEGREE,
-                                  STABLE_MASTER_DEGREE)
+from tensor_engine.claims import (ADAM_LOSS_SCALAR_BOUND, ADAM_NET_AVG_DEGREE, ADAM_NET_AVG_DEGREE_FREE, DEGREE_TRANSFER, DEGREE_UPGRADE, MLP_T_STEPS_DEGREE,
+                                  STABLE_MASTER_DEGREE, TAILUI_ALGEBRA)
 
 from tensor_engine.model_zoo.models import mlp
 from .test_claims_adam_limit import _prog, _run_exec, _steps, T
 from .tp_helpers import _limit_m
 
 CLAIMS = (DEGREE_TRANSFER, DEGREE_UPGRADE, STABLE_MASTER_DEGREE, MLP_T_STEPS_DEGREE, ADAM_NET_AVG_DEGREE,
-          ADAM_NET_AVG_DEGREE_FREE)
+          ADAM_NET_AVG_DEGREE_FREE, ADAM_LOSS_SCALAR_BOUND, TAILUI_ALGEBRA)
 
 
 def test_claims_have_no_exponent_reading():
