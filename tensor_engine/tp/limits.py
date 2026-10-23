@@ -109,10 +109,13 @@ class Orthogonal(LimitRule):
         pd, px = live[0][1][4], live[0][1][5]
         origin = sum_origin(*(f[6] for _, f in live))
         if m.members > 1:        # a stack whose members grow in number: each member's matrix is orthogonalised on its own
-            return [self.per_member(m, h, ds, xs, coefs, e_d, e_x, pd, px, origin)]
-        k, k_exp = muon_core(ds, xs, e_d, e_x, coefs, m.base_in, m.base_out, 1, 1, _stored_eps(h))
-        return [FiniteRank(Series.of(ds, e_d, pd, origin), Series.of(xs, e_x, px), -h.lr.coef * h.mult.coef * k,
-                           h.lr.exp + h.mult.exp + k_exp, m.base_in, m.base_out, m.resolution, m.key, m.along)]
+            return self.per_member(m, h, ds, xs, coefs, e_d, e_x, pd, px, origin)
+        cores = muon_core(ds, xs, e_d, e_x, coefs, m.base_in, m.base_out, 1, 1, _stored_eps(h))
+        return [FiniteRank(Series.of(ds, e_d, pd, origin), Series.of(xs, e_x, px),
+                           -h.lr.coef * h.mult.coef * k,
+                           h.lr.exp + h.mult.exp + shift,
+                           m.base_in, m.base_out, m.resolution, m.key, m.along)
+                for shift, k in cores]
 
     @staticmethod
     def per_member(m, h, ds, xs, coefs, e_d, e_x, pd, px, origin):
@@ -122,15 +125,17 @@ class Orthogonal(LimitRule):
         the input), and its update is D_i K_i X^T. The members' D_i K_i are stacked into one factor, the core the identity."""
         rows = ds.shape[0] // m.members
         eps = _stored_eps(h)
-        blocks, k_exp = [], None
+        blocks = []
         for block in ds.reshape(m.members, rows, -1):
-            k, k_exp = muon_core(block, xs, e_d, e_x, coefs, m.base_in, 1.0, 1, 0, eps)
-            blocks.append(block @ k)
-        d_new = torch.cat(blocks, 0)
-        eye = torch.eye(d_new.shape[1], dtype=d_new.dtype) * (-h.lr.coef * h.mult.coef)
-        return FiniteRank(Series.of(d_new, e_d, pd, origin), Series.of(xs, e_x, px), eye,
-                          h.lr.exp + h.mult.exp + k_exp,
-                          m.base_in, m.base_out, m.resolution, m.key, m.along)
+            blocks.append((block, muon_core(block, xs, e_d, e_x, coefs, m.base_in, 1.0, 1, 0, eps)))
+        updates = []
+        for index, (shift, _) in enumerate(blocks[0][1]):      # every member has the same exponents
+            d_new = torch.cat([block @ cores[index][1] for block, cores in blocks], 0)
+            eye = torch.eye(d_new.shape[1], dtype=d_new.dtype) * (-h.lr.coef * h.mult.coef)
+            updates.append(FiniteRank(Series.of(d_new, e_d, pd, origin), Series.of(xs, e_x, px), eye,
+                                      h.lr.exp + h.mult.exp + shift,
+                                      m.base_in, m.base_out, m.resolution, m.key, m.along))
+        return updates
 
     def explicit_step(self, model, key, node, g, t, h, state):
         """On a weight with at most one growing side: the quintic through the Gram matrix of the fixed side (a
@@ -150,23 +155,25 @@ class Orthogonal(LimitRule):
             if any(model.layout.grows(d) for d in p.out_dims):
                 _, base_out, _ = model.layout.space(p.out_dims)
                 eye = torch.eye(mat.shape[1], dtype=mat.dtype)
-                k, k_exp = muon_core(mat, eye, e, Fraction(0), torch.ones(mat.shape[1], dtype=mat.dtype), 1.0, base_out,
-                                     0, 1, eps)
-                return mat @ k, k_exp
+                cores = muon_core(mat, eye, e, Fraction(0), torch.ones(mat.shape[1], dtype=mat.dtype),
+                                              1.0, base_out, 0, 1, eps)
+                return [(shift, mat @ k) for shift, k in cores]
             if any(model.layout.grows(d) for d in p.in_dims):
                 _, base_in, _ = model.layout.space(p.in_dims)
                 eye = torch.eye(mat.shape[0], dtype=mat.dtype)
-                k, k_exp = muon_core(eye, mat.T, Fraction(0), e, torch.ones(mat.shape[0], dtype=mat.dtype), base_in, 1.0,
-                                     1, 0, eps)
-                return k @ mat, k_exp
+                cores = muon_core(eye, mat.T, Fraction(0), e,
+                                              torch.ones(mat.shape[0], dtype=mat.dtype), base_in, 1.0, 1, 0, eps)
+                return [(shift, k @ mat) for shift, k in cores]
             from ..newton_schulz import orthogonalise
-            return orthogonalise(mat, eps=0.0 if eps is None else eps.coef), -e
+            return [(-e, orthogonalise(mat, eps=0.0 if eps is None else eps.coef))]
 
         done = [member(mat) for mat in term.coef.reshape(members, rows, -1)]
-        k_exp = done[0][1]
-        orth = torch.stack([o for o, _ in done])
-        return Series.of(orth.reshape(term.coef.shape) * (-h.lr.coef * h.mult.coef),
-                         h.lr.exp + h.mult.exp + e + k_exp, term.parity, term.origin)
+        out = Series()
+        for index, (shift, _) in enumerate(done[0]):      # every member has the same exponents
+            orth = torch.stack([cores[index][1] for cores in done])
+            out.add_term(h.lr.exp + h.mult.exp + e + shift,
+                         orth.reshape(term.coef.shape) * (-h.lr.coef * h.mult.coef), term.parity, term.origin)
+        return out.prune()
 
 
 class AdamEntrywise(LimitRule):

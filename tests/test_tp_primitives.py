@@ -502,6 +502,62 @@ def test_lerp_and_offset_limits():
     assert_matches(cmp, 32, names={"skip", "shifted", "ln_f", "u"}, at_least=4, slack=0.05)
 
 
+def test_offset_table_is_a_fixed_width_zero_series_at_three_widths():
+    from tensor_engine import Graph
+    from tensor_engine.primitives.offset import Offset
+    from tensor_engine.tp.series import Series
+    from tensor_engine.tp.tape import Layout, Node, Tape
+
+    graph = Graph()
+    width, fixed = graph.dim("width", width=1), graph.dim("fixed")
+    x = graph.input("x", (width, fixed), encoding="dense")
+    y = graph.offset(x, "shifted", table="fixed_table")
+    y.producer.attrs["table_value"] = [1.0, -2.0, 3.0]
+    table = torch.tensor([1.0, -2.0, 3.0], dtype=torch.float64)
+
+    for ratio in (1, 2, 4):
+        tape = Tape(Layout(graph, {"width": 2, "fixed": 3}, ratio))
+        values = torch.arange(2 * ratio * 3, dtype=torch.float64).reshape(2 * ratio, 3)
+        node = Node(Series.of(values), (width, fixed), values.shape)
+        model = type("Limit", (), {"dtype": torch.float64, "tape": tape})()
+        out = Offset().limit(y.producer, model, [node], 0, "shifted")
+        assert out.axes == (width, fixed)
+        assert out.value.lead == 0
+        torch.testing.assert_close(out.value.terms[0].coef, values + table)
+
+
+@pytest.mark.parametrize("optimizer", [SGD, ADAM], ids=["sgd", "adam"])
+def test_traced_position_table_offset_limit(optimizer):
+    """A traced module adding a fixed (positions, vocab) table to its logits: the frontend records it in
+    (batch, position, feature) order, which the limit aligns with the tape's axes, and it matches finite width."""
+    from torch import nn
+    from tensor_engine.frontend import trace
+    from tensor_engine.tp.program import LimitModel
+
+    class Biased(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.embed = nn.Embedding(16, width)
+            self.out = nn.Linear(width, 16, bias=False)
+            self.register_buffer("table", 2 * torch.randn(8, 16, generator=torch.Generator().manual_seed(1)))
+
+        def forward(self, tokens):
+            return self.out(self.embed(tokens)) + self.table
+
+    traced = trace(Biased, lambda _m: (torch.randint(0, 16, (2, 8)),), (8, 16), {"tokens": "BT"})
+    (offset,) = [op for op in traced.graph.ops if op.kind == "offset"]
+    assert torch.tensor(offset.attrs["table_value"]).shape == (1, 8, 16)
+    tokens, targets, _ = data(positions=8)
+    derivation = derive_for(traced.graph, optimizer)
+    model = LimitModel(traced.graph, derivation, parameterize(derivation, optimizer), optimizer,
+                       dict(traced.base_sizes), virtual=4, sample=16, seed=0)
+    logits = model.forward(tokens)[("add", 0)]
+    expected = torch.tensor(offset.attrs["table_value"], dtype=logits.value.terms[0].coef.dtype).expand(2, 8, 16)
+    torch.testing.assert_close(logits.value.terms[0].coef, expected)      # entry (b, t, v) adds table[t, v]
+    cmp = limit_vs_finite(traced.graph, optimizer, dict(traced.base_sizes), tokens, targets, 2, lr=0.1)
+    assert_matches(cmp, 32, names={"add"}, at_least=2)
+
+
 @pytest.mark.parametrize("per", ["coordinate", "example"])
 def test_dropout_limit(per):
     """The mask is a fresh i.i.d. vector of the program every pass (per-example: one value per example): the

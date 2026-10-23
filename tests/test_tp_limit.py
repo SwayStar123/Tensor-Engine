@@ -3,6 +3,7 @@ computations, its limit against finite-width training, and its verdicts on the e
 import inspect
 import math
 from fractions import Fraction
+from types import SimpleNamespace
 
 import pytest
 import torch
@@ -11,11 +12,14 @@ from tensor_engine import ADAM, MUON, SGD, Graph, derive_for, parameterize
 from tensor_engine.torch_optim import orthogonalise
 from tensor_engine.tp import BASE_EPS
 from tensor_engine.tp.compare import compare
+from tensor_engine.tp.limits import ORTHOGONAL
 from tensor_engine.tp.finite import finite_trace, rms
 from tensor_engine.tp.gaussian import GaussianMatrix
 from tensor_engine.tp.program import LimitModel
-from tensor_engine.tp.series import Scalar
-from tensor_engine.tp.updates import adam_direction, newton_schulz_core
+from tensor_engine.tp.series import Scalar, Series
+from tensor_engine.tp.series import WINDOW
+from tensor_engine.tp.updates import (REACH, adam_direction, muon_core, newton_schulz_core, sum_power,
+                                      take_unreached)
 
 from tensor_engine.model_zoo.models import deep_transformer, mlp
 from .tp_models import attention_graph, executor_features, mlp_zero_readout, unit
@@ -31,6 +35,123 @@ def test_adam_direction_keeps_the_eps_dominated_limit_with_a_distant_crossover()
     step = adam_direction([g], [Fraction(-1)], (0.9, 0.99), Scalar(1e-12))[0]
     assert max(step) == Fraction(-1)
     assert torch.equal(step[Fraction(-1)], g / 1e-12)
+
+
+def test_muon_keeps_damping_that_wins_beyond_reach():
+    """A remote crossover is diagnostic: the retained series still has Muon's epsilon-dominated leading order."""
+    take_unreached()
+    d = x = torch.ones(2, 1, dtype=torch.float64)
+    norm = 2.0
+    eps = Scalar(norm / (REACH + 1), Fraction(1))
+    cores = muon_core(d, x, Fraction(0), Fraction(0), torch.ones(1, dtype=torch.float64), 1, 1, 0, 0, eps)
+    assert cores[0][0] == -eps.exp
+    assert cores[0][1].abs().item() > 0
+    assert take_unreached() == pytest.approx([REACH + 1])
+
+
+def _damped_error(cores, true_at, ratios):
+    """Relative error of the retained series sum_s r^s K_s against the true-scale Newton-Schulz core at each ratio."""
+    errors = []
+    for r in ratios:
+        truth = true_at(r)
+        approx = sum(r ** float(shift) * k for shift, k in cores)
+        errors.append(float((truth - approx).norm() / truth.norm()))
+    return errors
+
+
+def _assert_series_converges(errors, ratios, gap):
+    """The window keeps terms to r^-WINDOW below the leading one, so the truncation error falls like r^-(WINDOW + gap)
+    (a dropped cubic term, or a Gram matrix without its scale, falls only like r^-2 gap)."""
+    slope = math.log(errors[1] / errors[0]) / math.log(ratios[1] / ratios[0])
+    assert slope < -0.9 * float(WINDOW + gap), (errors, slope)
+
+
+@pytest.mark.parametrize("grow, gap", [((1, 1), Fraction(1, 4)), ((1, 1), Fraction(1, 2)), ((0, 0), Fraction(1, 2)),
+                                       ((1, 0), Fraction(1, 2))],
+                         ids=["both-quarter", "both-half", "fixed-half", "input-half"])
+def test_damped_muon_series_is_newton_schulz_at_true_scale(grow, gap):
+    """With epsilon's width exponent above the gradient norm's, the retained series is the Newton-Schulz core at the
+    scale of the Gram matrices (each carries r^e_norm, the norm's exponent), not at unit scale."""
+    torch.manual_seed(0)
+    dt = torch.float64
+    d, x = torch.randn(5, 2, dtype=dt), torch.randn(7, 2, dtype=dt)
+    coefs = torch.tensor([1.0, 0.5], dtype=dt)
+    e_norm = sum_power(sum(grow), zero_mean=False) / 2
+    eps = Scalar(20.0, e_norm + gap)
+    cores = muon_core(d, x, Fraction(0), Fraction(0), coefs, 3.0, 2.0, grow[0], grow[1], eps)
+    a = d.T @ d * (2.0 / 5 if grow[1] else 1.0)
+    b = x.T @ x * (3.0 / 7 if grow[0] else 1.0)
+
+    def true_at(r):
+        scale = r ** float(e_norm)
+        return newton_schulz_core(torch.diag(coefs), a * scale, b * scale, eps.coef * r ** float(eps.exp))
+
+    ratios = (1e4, 1e8)
+    _assert_series_converges(_damped_error(cores, true_at, ratios), ratios, gap)
+
+
+def _damped_hyper(eps):
+    transform = SimpleNamespace(momentum_filter=lambda betas: (1.0, 0.0, 0.0))
+    return SimpleNamespace(transform=transform, betas=(0.0, 0.0), eps=eps, lr=Scalar(0.1, Fraction(0)),
+                           mult=Scalar(1.0, Fraction(0)))
+
+
+def _evaluate(series, r):
+    return sum(term.coef * r ** float(e) for e, term in series.terms.items())
+
+
+@pytest.mark.parametrize("growing", ["out", "in"])
+def test_damped_muon_explicit_step_is_orthogonalise_at_true_scale(growing):
+    """A weight with one growing side: the epsilon-dominated explicit step, tiled to r times the base particles, is
+    ``orthogonalise`` of the true gradient (epsilon at its own width exponent) up to the window's truncation."""
+    torch.manual_seed(0)
+    dt = torch.float64
+    mat = torch.randn(3, 2, dtype=dt) if growing == "out" else torch.randn(2, 3, dtype=dt)
+    e = Fraction(1)
+    gap = Fraction(1, 2)
+    eps = Scalar(2000.0, e + sum_power(1, zero_mean=False) / 2 + gap)
+    hyper = _damped_hyper(eps)
+    size = {"o": mat.shape[0], "i": mat.shape[1]}
+    model = SimpleNamespace(
+        graph=SimpleNamespace(params={"weight": SimpleNamespace(out_dims=("o",), in_dims=("i",), group_dims=())}),
+        layout=SimpleNamespace(vsize=size.get, grows=lambda dim: dim == ("o" if growing == "out" else "i"),
+                               space=lambda dims: (None, float(size[dims[0]]), None)))
+    step = ORTHOGONAL.explicit_step(model, "weight", None, Series.of(mat, e), 1, hyper, ORTHOGONAL.new_state())
+
+    errors = []
+    ratios = (1000, 8000)
+    for r in ratios:
+        big = (mat.repeat(r, 1) if growing == "out" else mat.repeat(1, r)) * float(r) ** float(e)
+        truth = -0.1 * orthogonalise(big, eps=eps.coef * float(r) ** float(eps.exp))
+        truth = truth[:3] if growing == "out" else truth[:, :3]
+        errors.append(float((truth - _evaluate(step, r)).norm() / truth.norm()))
+    _assert_series_converges(errors, ratios, gap)
+
+
+def test_damped_muon_per_member_is_orthogonalise_at_true_scale():
+    """Per-member Muon on a stack with a growing input: each member's damped series is ``orthogonalise`` of that member's
+    own true gradient."""
+    torch.manual_seed(0)
+    dt = torch.float64
+    members, rows, k, cols = 2, 3, 2, 4
+    ds, xs = torch.randn(members * rows, k, dtype=dt), torch.randn(cols, k, dtype=dt)
+    coefs = torch.tensor([1.0, 0.5], dtype=dt)
+    gap = Fraction(1, 2)
+    eps = Scalar(2000.0, sum_power(1, zero_mean=False) / 2 + gap)
+    hyper = _damped_hyper(eps)
+    m = SimpleNamespace(members=members, key="w", base_in=float(cols), base_out=1.0, resolution=None, along=None)
+    updates = ORTHOGONAL.per_member(m, hyper, ds, xs, coefs, Fraction(0), Fraction(0), None, None, None)
+
+    errors = []
+    ratios = (1000, 8000)
+    for r in ratios:
+        approx = sum(float(r) ** float(u.exp) * u.d.terms[u.d.lead].coef @ u.k @ u.x.terms[u.x.lead].coef.T
+                     for u in updates)
+        damping = eps.coef * float(r) ** float(eps.exp)
+        truth = torch.cat([-0.1 * orthogonalise(block @ torch.diag(coefs) @ xs.repeat(r, 1).T, eps=damping)[:, :cols]
+                           for block in ds.reshape(members, rows, k)], 0)
+        errors.append(float((truth - approx).norm() / truth.norm()))
+    _assert_series_converges(errors, ratios, gap)
 
 
 def _moments(d):

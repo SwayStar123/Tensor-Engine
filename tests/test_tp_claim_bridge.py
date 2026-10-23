@@ -190,11 +190,11 @@ def test_initialized_weight_and_output_read_gaussian_claim(monkeypatch):
 def test_muon_norm_reads_sum_claim_for_each_growing_side(monkeypatch):
     d = x = torch.ones(2, 1, dtype=torch.float64)
     coefs = torch.ones(1, dtype=torch.float64)
-    baseline = [muon_core(d, x, Fraction(2), Fraction(3), coefs, 1, 1, gi, go, None)[1]
+    baseline = [muon_core(d, x, Fraction(2), Fraction(3), coefs, 1, 1, gi, go, None)[0][0]
                 for gi, go in ((1, 0), (0, 1), (1, 1))]
     assert baseline == [Fraction(-11, 2), Fraction(-11, 2), Fraction(-6)]
     monkeypatch.setattr(claim_bridge, "SUM_OF_MEAN_PLUS_NOISE", _sum_claim())
-    changed = [muon_core(d, x, Fraction(2), Fraction(3), coefs, 1, 1, gi, go, None)[1]
+    changed = [muon_core(d, x, Fraction(2), Fraction(3), coefs, 1, 1, gi, go, None)[0][0]
                for gi, go in ((1, 0), (0, 1), (1, 1))]
     assert changed == [Fraction(-6), Fraction(-6), Fraction(-7)]
 
