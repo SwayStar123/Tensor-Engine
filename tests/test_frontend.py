@@ -1963,7 +1963,7 @@ def test_negative_indexed_parameter_row_executes_exactly_at_scaled_width(index):
     recorder = _Recorder(gm)
     with torch.no_grad():
         recorder.run(*inputs)
-    _check_graph(traced, model, inputs, gm, recorder.values, traced.ratios(32))
+    _check_graph(traced, model, inputs, gm, recorder.values, traced.ratios({"width": 32}))
 
 
 def test_floor_divided_parameter_slice_executes_exactly_at_third_width():
@@ -1983,7 +1983,7 @@ def test_floor_divided_parameter_slice_executes_exactly_at_third_width():
     recorder = _Recorder(gm)
     with torch.no_grad():
         recorder.run(*inputs)
-    _check_graph(traced, model, inputs, gm, recorder.values, traced.ratios(30))
+    _check_graph(traced, model, inputs, gm, recorder.values, traced.ratios({"width": 30}))
 
 
 def test_parameter_slice_rejects_build_dependent_literal_bound():
@@ -2018,7 +2018,7 @@ def test_tensor_indexed_parameter_table_executes_exactly_at_scaled_width():
     recorder = _Recorder(gm)
     with torch.no_grad():
         recorder.run(*inputs)
-    _check_graph(traced, model, inputs, gm, recorder.values, traced.ratios(32))
+    _check_graph(traced, model, inputs, gm, recorder.values, traced.ratios({"width": 32}))
 
 
 def test_single_row_parameter_table_executes_output_and_gradient_at_third_width():
@@ -2038,7 +2038,7 @@ def test_single_row_parameter_table_executes_output_and_gradient_at_third_width(
     recorder = _Recorder(gm)
     with torch.no_grad():
         recorder.run(*inputs)
-    _check_graph(traced, model, inputs, gm, recorder.values, traced.ratios(17))
+    _check_graph(traced, model, inputs, gm, recorder.values, traced.ratios({"width": 17}))
 
 
 @pytest.mark.parametrize("functional", [False, True])
@@ -2064,7 +2064,7 @@ def test_tensor_lookup_after_sliced_permuted_parameter_executes_exactly_at_scale
     recorder = _Recorder(gm)
     with torch.no_grad():
         recorder.run(*inputs)
-    _check_graph(traced, model, inputs, gm, recorder.values, traced.ratios(32))
+    _check_graph(traced, model, inputs, gm, recorder.values, traced.ratios({"width": 32}))
 
 
 @pytest.mark.parametrize("view_first", [False, True])
@@ -2092,7 +2092,7 @@ def test_parameter_shared_between_direct_and_scaled_view_executes(view_first):
     recorder = _Recorder(gm)
     with torch.no_grad():
         recorder.run(*inputs)
-    _check_graph(traced, model, inputs, gm, recorder.values, traced.ratios(32))
+    _check_graph(traced, model, inputs, gm, recorder.values, traced.ratios({"width": 32}))
 
 
 @pytest.mark.parametrize("view_first", [False, True])
@@ -2242,7 +2242,7 @@ def test_parameter_shared_between_bare_embedding_and_sliced_linear_executes_exac
     recorder = _Recorder(gm)
     with torch.no_grad():
         recorder.run(*inputs)
-    _check_graph(traced, model, inputs, gm, recorder.values, traced.ratios(32))
+    _check_graph(traced, model, inputs, gm, recorder.values, traced.ratios({"width": 32}))
 
 
 @pytest.mark.parametrize("embedding_first", [False, True])
@@ -5526,6 +5526,50 @@ def test_feature_slice_resolves_fx_bounds_in_each_build():
     traced = trace(Model, lambda _: (torch.randn(2, 3, 4),), (8, 16), {"x": "BTF"})
     selected = next(op for op in traced.graph.ops if op.attrs.get("select"))
     assert selected.attrs["select"] == {0: (0, 0.5)}
+
+
+def test_trace_check_fails_when_feature_slice_endpoint_is_off_by_one(monkeypatch):
+    from tensor_engine.primitives import reshape
+
+    class Model(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.proj = nn.Linear(4, width)
+
+        def forward(self, x):
+            y = self.proj(x)
+            return y[..., :y.shape[-1] // 2]
+
+    layouts = {"x": "BTF"}
+    trace(Model, lambda _: (torch.randn(2, 3, 4),), (8, 16), layouts)
+    monkeypatch.setattr(reshape, "round", lambda value: int(value * 100) // 100 + 1, raising=False)
+    with pytest.raises(FrontendError, match="graph check"):
+        trace(Model, lambda _: (torch.randn(2, 3, 4),), (8, 16), layouts)
+
+
+def test_trace_check_fails_when_indexed_parameter_row_is_wrong(monkeypatch):
+    from dataclasses import replace
+    from tensor_engine import frontend
+
+    class Row(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.table = nn.Parameter(torch.randn(3, width))
+
+        def forward(self, x):
+            return x * self.table[1]
+
+    parameter_map = frontend.ParameterMap
+
+    def next_row(*args, **kwargs):
+        mapped = parameter_map(*args, **kwargs)
+        return replace(mapped, apply=lambda value: mapped.apply(value).roll(1, 0))
+
+    example = lambda m: (torch.randn(2, m.table.shape[1]),)  # noqa: E731
+    trace(Row, example, (16, 32), {"x": "BF"})
+    monkeypatch.setattr(frontend, "ParameterMap", next_row)
+    with pytest.raises(FrontendError, match="graph check"):
+        trace(Row, example, (16, 32), {"x": "BF"})
 
 
 @pytest.mark.parametrize("check", [False, True])

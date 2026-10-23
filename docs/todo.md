@@ -614,7 +614,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        reshapes/flattening that merge or split non-singleton axes; these views currently reject at matrix use. Also
        open: HDiT's sliced-feature physical reshape, frontier
        hyper-connection gradients, and stateful buffer mutation remain non-executable. Unsupported physical
-       operations must reject regardless of `check`; these supported cases still require documented `check=False`.
+       operations must reject regardless of `check`; these supported cases still require documented `check=False`: HDiT's sliced-feature physical reshape
+       (`tests/test_hdit.py`, `tests/test_frontend.py` mask test, `tools/behaviour_dump.py`), frontier hyper-connections
+       (`tests/propagation_cases.py`), stateful buffer mutation (`tests/test_frontend.py`).
        Derive covariance constants for correlated permutations and table multipliers.
        Remove opt-outs after exact execution is supported.
        Batch-position L2 is explicitly rejected; support requires batch/position reduction-size rules in the IR.
