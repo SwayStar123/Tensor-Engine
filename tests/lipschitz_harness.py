@@ -7,6 +7,8 @@ from __future__ import annotations
 
 from dataclasses import replace
 
+import math
+
 import torch
 
 from tensor_engine import lipschitz as L
@@ -28,6 +30,14 @@ def norm_of(x: torch.Tensor, norm: str, n_features: int) -> torch.Tensor:
 def difference(a: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
     """a - b, zero where both are masked (-inf)."""
     return torch.where(torch.isneginf(a) & torch.isneginf(b), 0.0, a - b)
+
+
+def _quotient(a: float, b: float) -> float:
+    """a / b for a measured quantity a and its bound b: 0 when a is 0, inf when b is 0 or either is NaN (a NaN is never
+    a pass)."""
+    if a == 0:
+        return 0.0
+    return a / b if b > 0 and math.isfinite(a) else math.inf
 
 
 class OpCheck:
@@ -71,9 +81,10 @@ class OpCheck:
         if w is not None:
             allowed = allowed + b.weight.evaluate(values) * of(self.op).weight_norm(self.op, (w - w2).detach(), self.ctx)
         size = max(norm_of(y.detach(), b.norm, dims).item(), norm_of(y2.detach(), b.norm, dims).item())
-        magnitude = size / b.size.evaluate(values) if b.size.bounded else 0.0
-        r = change / allowed if differentiable else (change / allowed).item()
-        return r, magnitude
+        magnitude = _quotient(size, b.size.evaluate(values)) if b.size.bounded else 0.0
+        if differentiable and float(change) > 0 and float(allowed) > 0:
+            return change / allowed, magnitude
+        return _quotient(float(change), float(allowed)), magnitude
 
     def worst(self, trials: int = 20, steps: int = 60, seed: int = 0) -> tuple[float, float]:
         """The largest ratios over random perturbations at several scales and a gradient ascent on the change ratio."""
@@ -98,8 +109,8 @@ class OpCheck:
         for _ in range(steps):
             w, w_2 = (None, None) if not ws else ws
             r, m = self.ratio(free[:n], free[n:], w, w_2, differentiable=True)
-            worst = tuple(map(max, worst, (r.item(), m)))
-            if not r.requires_grad or not torch.isfinite(r):
+            worst = tuple(map(max, worst, (float(r), m)))
+            if not isinstance(r, torch.Tensor) or not r.requires_grad:
                 break
             opt.zero_grad()
             (-r).backward()

@@ -35,8 +35,8 @@ NORMS = ("rms", "max", "l1", "keys_l1")
 
 @dataclass(frozen=True, eq=False)
 class Bound:
-    """A node: "const" (``value``), "symbol" (``name``), "sum" / "product" / "min" of ``args``, or "unbounded"
-    (``reasons``). Build with `const`, `symbol`, `unbounded`, ``+``, ``*`` and `least`; they simplify, so a bound is
+    """A node: "const" (``value``), "symbol" (``name``), "sum" / "product" / "min" / "max" of ``args``, or "unbounded"
+    (``reasons``). Build with `const`, `symbol`, `unbounded`, ``+``, ``*``, `least` and `largest`; they simplify, so a bound is
     either one unbounded node or has none inside."""
     kind: str
     value: float = 0.0
@@ -68,7 +68,7 @@ class Bound:
             args = [out[id(a)] for a in node.args]
             out[id(node)] = {"const": lambda: node.value, "symbol": lambda: float(values[node.name]),
                              "sum": lambda: math.fsum(args), "product": lambda: math.prod(args),
-                             "min": lambda: min(args), "unbounded": lambda: math.inf}[node.kind]()
+                             "min": lambda: min(args), "max": lambda: max(args), "unbounded": lambda: math.inf}[node.kind]()
         return out[id(self)]
 
     def __repr__(self) -> str:
@@ -155,6 +155,16 @@ def least(*xs) -> Bound:
     consts = [x.value for x in finite if x.kind == "const"]
     rest = [x for x in finite if x.kind != "const"] + ([const(min(consts))] if consts else [])
     return rest[0] if len(rest) == 1 else Bound("min", args=tuple(rest))
+
+
+def largest(*xs) -> Bound:
+    xs = [_bound(x) for x in xs]
+    infinite = [x for x in xs if not x.bounded]
+    if infinite:
+        return Bound("unbounded", reasons=frozenset().union(*(x.reasons for x in infinite)))
+    consts = [x.value for x in xs if x.kind == "const"]
+    rest = [x for x in xs if x.kind != "const"] + ([const(max(consts))] if consts else [])
+    return rest[0] if len(rest) == 1 else Bound("max", args=tuple(rest))
 
 
 # ----- norms ------------------------------------------------------------------------------------------------------

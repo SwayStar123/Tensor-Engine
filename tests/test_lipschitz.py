@@ -38,6 +38,7 @@ def test_bounds_simplify_and_evaluate():
     assert L.least(infinite, a) is a                          # a bound that holds makes the min finite
     assert (L.ZERO * infinite).value == 0                     # the output does not depend on that factor
     assert L.least(infinite, L.unbounded("other")).reasons == {"why", "other"}
+    assert L.largest(a, 2.0).evaluate({"a": 1.0}) == 2.0 and not L.largest(a, infinite).bounded
     with pytest.raises(ValueError):
         L.const(-1.0)
 
