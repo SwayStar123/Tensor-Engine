@@ -13,8 +13,9 @@
    show that a trained network meets the independence hypotheses. -/
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
-import TensorEngine.Proofs.RuleBundles.WitStatic
+import TensorEngine.Proofs.RuleBundles.Restate
 import TensorEngine.Proofs.RuleBundles.WitAttend
+import TensorEngine.Proofs.RuleBundles.WitStatic
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false

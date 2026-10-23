@@ -1,19 +1,14 @@
 /- Proofs of the generated claim statements of area RuleBundles (`TensorEngine/Generated/RuleBundles.lean`, generated
    from `tensor_engine/claims/rule_bundles.py`). One `<claim>_identity_holds` per claim. Lemmas under `Proofs/RuleBundles/`. -/
 import Mathlib.Probability.Moments.Basic
-import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Generated.RuleBundles
-import TensorEngine.Proofs.Common
 import TensorEngine.Proofs.RuleBundles.Attained
+import TensorEngine.Proofs.RuleBundles.LinearValues
 import TensorEngine.Proofs.RuleBundles.Orth
 import TensorEngine.Proofs.RuleBundles.Spread
-import TensorEngine.Proofs.RuleBundles.LinearValues
-import TensorEngine.Proofs.RuleBundles.AttendW
-import TensorEngine.Proofs.RuleBundles.Restate
-import TensorEngine.Proofs.RuleBundles.WitAttend
-import TensorEngine.Proofs.RuleBundles.WitResidual
 import TensorEngine.Proofs.RuleBundles.WitAttnNet
 import TensorEngine.Proofs.RuleBundles.WitDeepNet
+import TensorEngine.Proofs.RuleBundles.WitResidual
 
 open MeasureTheory ProbabilityTheory
 

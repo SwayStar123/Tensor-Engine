@@ -1,7 +1,6 @@
 /- One executed batch SGD step preserves the invariant of `Inv.lean` (`tInv_succ`), hence the program is T executed
    steps (`tState_out`). -/
 import Mathlib.Analysis.Real.Sqrt
-import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.BatchLimit.Inv
 
 noncomputable section

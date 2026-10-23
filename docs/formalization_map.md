@@ -33,7 +33,7 @@ on the built `formal/` tree). Regenerate after adding claims, proofs or readers.
 - **Attribution:** a declaration's lines count once, for the best bridge among the roots that use it. A lemma shared
   by an engine-read claim and a research claim counts as engine.
 - **Volume:** the hand-written declaration lines. Not counted:
-  - generated Lean: the claims' statements and axiom checks, `Rules/Claims.lean`, and the generated certificate
+  - generated Lean: the claims' statements and axiom checks, `Rules/Claims/`, and the generated certificate
     proofs (reported in their own column);
   - files that nothing imports: `AttentionLimit/NetFloat.lean`, which a test runs, and the known orphan
     `AttentionLimit/NetGenEq.lean`.
@@ -318,7 +318,7 @@ Areas none of whose claims verifies an engine computation (rule, executor or rul
   Ops declarations used by those claims count as rule, so the ops bridge shows almost nothing of its own.
 - **The rule-model share counts proof length, and the statement test is generous.** A theorem counts when its
   statement mentions any constant of the model's modules, including the model's data types (`Exp`) and the generated
-  claim table (`Rules/Claims.lean`). It says what the theorem is about, not that the model is complete: the model
+  claim table (`Rules/Claims/`). It says what the theorem is about, not that the model is complete: the model
   covers `Mono` evaluation, not the `Affine` linear-program pass.
 - **3% is cited only.** The trained-network theorems whose statements are not about the model, and the claims whose
   `used_by` names live code but which no code reads.

@@ -19,7 +19,7 @@ open MeasureTheory ProbabilityTheory
 
 namespace TensorEngine.Rules.Actions
 
-open Exp Claims
+open Exp
 
 variable {A : Finset String} {r : String → ℝ}
 variable {Ω : ℝ → Type} [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]

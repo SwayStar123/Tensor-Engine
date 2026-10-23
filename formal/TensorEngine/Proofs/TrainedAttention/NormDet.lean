@@ -4,9 +4,7 @@
    mean square is at least xl > 0 (the base-point lower bound the trained theorems put on their event).
 
    The norm's Lipschitz lemmas (`dot_div_sq_le` … `rmsnorm_change_le`) are those of `Proofs/RuleCheck/NormLip.lean`,
-   restated here so that the deterministic core of the trained attention theorems does not import Mathlib.Analysis.Real.Sqrt
-import Mathlib.Algebra.BigOperators.Ring.Finset
-import the rule model (only
+   restated here so that the deterministic core of the trained attention theorems does not import the rule model (only
    `TensorEngine.Proofs.Norm`). -/
 import TensorEngine.Proofs.Norm
 import TensorEngine.Proofs.TrainedAttention.Det

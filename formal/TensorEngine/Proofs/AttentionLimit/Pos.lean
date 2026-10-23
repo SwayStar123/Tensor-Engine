@@ -2,7 +2,7 @@
    over earlier positions is a sum over earlier tags, and the classes of the uses of the shared matrices are read off
    `attnUse`. Specialised to S = d = T = 2 for the explicit class sums used by the step-2 evaluation. -/
 import Mathlib.Algebra.BigOperators.Ring.Finset
-import TensorEngine.Proofs.AttentionLimit.Limit
+import TensorEngine.Proofs.AttentionLimit.Forms
 
 open Finset
 

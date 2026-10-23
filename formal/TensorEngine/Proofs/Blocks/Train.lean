@@ -10,9 +10,8 @@
    are moment free, and recursions in the block arrays whose coefficients are the moments (the stream Gram G and the
    outputs f_t). `block_master_stat` then gives the limit of every step with no rank or pivot hypothesis. -/
 import Mathlib.Probability.Moments.Basic
-import Mathlib.Algebra.BigOperators.Ring.Finset
-import TensorEngine.Proofs.Blocks.Stat
 import TensorEngine.Proofs.Blocks.Backward
+import TensorEngine.Proofs.Blocks.Stat
 
 open MeasureTheory ProbabilityTheory Filter Topology
 

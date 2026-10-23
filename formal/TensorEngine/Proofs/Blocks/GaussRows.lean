@@ -12,10 +12,8 @@ import Mathlib.Data.Finset.Basic
 import Mathlib.LinearAlgebra.Matrix.BilinearForm
 import Mathlib.MeasureTheory.Measure.MeasureSpaceDef
 import Mathlib.MeasureTheory.Measure.LevyConvergence
-import TensorEngine.Proofs.Programs.GS
-import TensorEngine.Proofs.Programs.Chol
-import TensorEngine.Proofs.Programs.Gauss
 import Mathlib.Probability.Distributions.Gaussian.Multivariate
+import TensorEngine.Proofs.Programs.GS
 
 open MeasureTheory ProbabilityTheory Matrix Finset Filter Topology
 open scoped RealInnerProductSpace

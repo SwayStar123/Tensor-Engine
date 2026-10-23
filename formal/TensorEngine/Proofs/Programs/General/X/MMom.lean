@@ -3,8 +3,8 @@
    the program once the stored moments are the empirical ones (`inpM_eq_xin`, `empGramM_eq`); measurability of
    the input map (`meas_xM`). -/
 import Mathlib.Probability.Moments.Basic
-import Mathlib.Algebra.BigOperators.Ring.Finset
-import TensorEngine.Proofs.Programs.General.X.MRowBasic
+import TensorEngine.Proofs.Limits.Netsor
+import TensorEngine.Proofs.Programs.General.X.MDefs
 
 open MeasureTheory ProbabilityTheory Finset
 

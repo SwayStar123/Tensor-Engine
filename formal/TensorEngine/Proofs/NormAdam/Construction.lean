@@ -2,11 +2,8 @@
 
    Each step records the RMS moment, forward correction, output, backward correction, and radial
    moment. The executed-run identity and limit remain open. -/
-import Mathlib.Analysis.Real.Sqrt
 import Mathlib.Probability.Moments.Basic
-import Mathlib.Algebra.BigOperators.Ring.Finset
-import TensorEngine.Proofs.Programs.General.X.MlpDefs
-import TensorEngine.Proofs.NormAdam.Observables
+import TensorEngine.Proofs.NormAdam.Run
 
 open MeasureTheory ProbabilityTheory Finset
 

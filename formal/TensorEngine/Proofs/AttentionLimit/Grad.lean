@@ -4,8 +4,8 @@
    adjoint pairs: linear / linearT, attendMap / attendBackV, attendBackP, softmax Jacobian (symmetric),
    contract / contractBackA, contractBackB). -/
 import Mathlib.Analysis.Real.Sqrt
-import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.AttentionLimit.Net
+import TensorEngine.Proofs.AttentionLimit.Softmax
 
 open Finset
 

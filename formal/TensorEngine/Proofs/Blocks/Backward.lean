@@ -3,9 +3,7 @@
    incoming gradient): the per-head backward is a block nonlinearity, so the transposed uses of the projection
    matrices (the Ż terms) are covered by the block master theorem. -/
 import Mathlib.Probability.Moments.Basic
-import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Blocks.Heads
-import TensorEngine.OpsReal.Attention
 
 open MeasureTheory ProbabilityTheory
 

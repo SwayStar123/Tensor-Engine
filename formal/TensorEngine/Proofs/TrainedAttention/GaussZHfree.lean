@@ -5,6 +5,8 @@ import Mathlib.Analysis.Real.Sqrt
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
+import TensorEngine.Proofs.TrainedAttention.GaussBaseBasic
+import TensorEngine.Proofs.TrainedAttention.GaussClt
 import TensorEngine.Proofs.TrainedAttention.GaussZ
 
 set_option linter.unusedSimpArgs false
@@ -17,7 +19,7 @@ open scoped Classical
 
 namespace TensorEngine.Rules.TrainedAttn.Gw
 
-open Exp Claims TensorEngine.Rules Ops Trained.Witness
+open Exp TensorEngine.Rules Ops Trained.Witness
 
 variable [Cfg]
 

@@ -19,6 +19,15 @@
   resumable DDP / FSDP2 trainer, streaming preprocessing, sweeps, gates, and JUPITER Slurm bundles; unvalidated
   until Stage 1 runs on JUPITER.
 
+- **Lean incremental rebuilds (2026-10-14, P0.12).** The import checker derives project imports from declaration and
+  axiom-print dependencies, requires declaration-free modules to have none, and reports redundant direct Mathlib
+  imports only when another direct external import reaches the same module; the full built tree passes it. The rule
+  model is split by rule with one generated coefficient module per claim; 64 mixed proof files are split by dependence
+  (`docs/formalization.md`). Rebuild sizes, modules
+  (CPU s): generated area max 347 → 114, mean per claim 46 → 12 (468 → 98 s); `Rules/Model.lean` 228 → 63
+  (2701 → 434 s), `Forward` 74, `Delta` 84, `Backward` 15; `Ops.Norm` 432 → 143. `rulecheck` links without Mathlib.
+  Statements unchanged modulo proof irrelevance (26 carry a different proof of ContinuousSMul ℝ ℝ).
+
 - **P0.4 fixed-rank LoRA onset, partial (2026-10-22).** Lean proves structural two-step onset under displayed gradient formulas, a closed-form two-step fixed-gradient recurrence, and the Gaussian squared-norm pushforward.
 - **P0.4 attention Adam, partial (2026-10-22).** Proved rank-S gradient formulas, finite-width Adam weight-history identities, and positive-epsilon entrywise regularity; GenX packaging, execution, consistency, limits, and pivots remain open.
 - **P0.5 fixed-point copy-deviation TP check (2026-10-23).** The default TP report compares each reported

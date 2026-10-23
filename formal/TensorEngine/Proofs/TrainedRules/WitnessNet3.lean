@@ -1,8 +1,6 @@
 /- Non-vacuity witness, part 4: the witness network's forward values as formulas, which coordinates they depend on, and
    the independences / integrability the forward claims read. -/
-import Mathlib.Probability.Independence.Basic
 import Mathlib.Probability.Moments.Basic
-import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.TrainedRules.WitnessNet2
 
 set_option linter.unusedSimpArgs false
@@ -14,7 +12,7 @@ open MeasureTheory ProbabilityTheory
 
 namespace TensorEngine.Rules.Trained.Witness
 
-open Exp Claims TensorEngine.Rules
+open Exp TensorEngine.Rules
 
 theorem y1_eq (N : ℝ) (ω : Om N) (j : Fin (n1 N)) : net.y1 N ω j = ∑ k : Fin (d0 N), ω (Sum.inl (j, k)) := by
   simp [Mlp2Net.y1, LinLayer.out, linRV, Ops.linear_apply, net, lay1, LinLayer.W0', Z1]

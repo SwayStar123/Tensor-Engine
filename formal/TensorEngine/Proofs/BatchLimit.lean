@@ -9,12 +9,8 @@
    conditional relu theorem), `TanhLogistic` (a concrete network with no remaining hypothesis). -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Generated.BatchLimit
-import TensorEngine.Proofs.Common
-import TensorEngine.Proofs.BatchLimit.Limit
 import TensorEngine.Proofs.BatchLimit.GradMean
-import TensorEngine.Proofs.BatchLimit.Trained
 import TensorEngine.Proofs.BatchLimit.Relu
-import TensorEngine.Proofs.BatchLimit.TanhLogistic
 
 open MeasureTheory ProbabilityTheory
 

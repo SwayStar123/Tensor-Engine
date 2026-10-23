@@ -1,7 +1,7 @@
 /- The executable recurrence ops over the reals. -/
 import Mathlib.Algebra.BigOperators.Ring.Finset
-import TensorEngine.OpsReal
 import TensorEngine.Ops.Recurrence
+import TensorEngine.OpsReal
 
 open Finset
 

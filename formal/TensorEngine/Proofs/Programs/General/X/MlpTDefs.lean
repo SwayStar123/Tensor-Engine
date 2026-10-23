@@ -15,7 +15,6 @@
    Every instruction that is not a use of W has its own fresh matrix with the constant input 1 (a placeholder: a
    moment of stage b is visible only to the inputs of later stages). -/
 import Mathlib.Algebra.BigOperators.Ring.Finset
-import TensorEngine.Proofs.Programs.General.X.MDefs
 import TensorEngine.Proofs.Programs.General.X.MlpDefs
 
 noncomputable section

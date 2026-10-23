@@ -2,9 +2,8 @@
    `Ops.attendMap`) on the blocks of the query / key / value vectors are pseudo-Lipschitz in the block coordinates
    (the softmax is 2-Lipschitz in the scores; the scores are bilinear; the values enter linearly). -/
 import Mathlib.Probability.Moments.Basic
-import Mathlib.Algebra.BigOperators.Ring.Finset
-import TensorEngine.Proofs.Blocks.PLx
 import TensorEngine.Proofs.AttentionLimit.Softmax
+import TensorEngine.Proofs.Blocks.PLx
 
 open MeasureTheory ProbabilityTheory
 

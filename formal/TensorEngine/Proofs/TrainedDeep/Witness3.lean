@@ -6,6 +6,7 @@
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
+import TensorEngine.Proofs.TrainedDeep.GaussClaims
 import TensorEngine.Proofs.TrainedDeep.Witness2
 
 set_option linter.unusedSimpArgs false

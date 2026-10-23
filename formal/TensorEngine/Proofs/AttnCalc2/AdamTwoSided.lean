@@ -9,13 +9,7 @@
      m̂^α G / (|G| √v̂^α + ε); at ε = 0 it is sign(G) · ρ_t with ρ_t = m̂^α / √v̂^α (the step-1 sign update scaled). -/
 import Mathlib.Analysis.Real.Sqrt
 import Mathlib.Algebra.Field.GeomSum
-import Mathlib.Algebra.BigOperators.Ring.Finset
-import Mathlib.Data.Finset.Basic
 import Mathlib.Basic.Real.Sign
-import Mathlib.Basic.Real.Basic
-import Mathlib.Tactic.Ring
-import Mathlib.Tactic.Linarith
-import Mathlib.Tactic.FieldSimp
 
 namespace TensorEngine.AttnCalc2
 

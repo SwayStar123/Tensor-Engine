@@ -1,14 +1,16 @@
 """Measure the transitive Mathlib imports of TensorEngine Lean modules."""
 from argparse import ArgumentParser
+from dataclasses import dataclass
 import json
 from pathlib import Path
 from statistics import median
+import tomllib
 
 
 COMMANDS = {
-    "abbrev", "attribute", "class", "def", "end", "example", "inductive", "instance", "lemma",
-    "macro", "module", "namespace", "noncomputable", "open", "private", "protected", "section",
-    "set_option", "structure", "syntax", "theorem", "universe", "variable",
+    "abbrev", "attribute", "axiom", "class", "def", "end", "example", "export", "inductive", "instance", "lemma",
+    "macro", "mutual", "namespace", "noncomputable", "opaque", "open", "partial", "private", "protected", "section",
+    "set_option", "structure", "syntax", "theorem", "universe", "unsafe", "variable",
 }
 
 
@@ -35,20 +37,34 @@ def strip_comments(source: str) -> str:
     return "".join(out)
 
 
-def imports(source: str) -> tuple[str, ...]:
-    """Return module names in the leading Lean import commands."""
-    found: list[str] = []
-    importing = False
+@dataclass(frozen=True)
+class LeanImport:
+    module: str
+    public: bool
+
+
+def import_commands(source: str) -> tuple[LeanImport, ...]:
+    """Return the module names (with their `public` flag) of the leading Lean import commands."""
+    found: list[LeanImport] = []
+    importing = public = False
     for token in strip_comments(source).split():
-        if token == "public":
+        if token in ("meta", "all", "module"):
             continue
-        if token == "import":
+        if token == "public":
+            public = True
+        elif token == "import":
             importing = True
         elif not importing or token in COMMANDS or not all(part.isidentifier() for part in token.split(".")):
             break
         else:
-            found.append(token)
+            found.append(LeanImport(token, public))
+            public = False
     return tuple(found)
+
+
+def imports(source: str) -> tuple[str, ...]:
+    """Return module names in the leading Lean import commands."""
+    return tuple(command.module for command in import_commands(source))
 
 
 def module_sources(root: Path, prefix: str) -> dict[str, Path]:
@@ -56,6 +72,31 @@ def module_sources(root: Path, prefix: str) -> dict[str, Path]:
         ".".join((prefix, *path.relative_to(root).with_suffix("").parts)): path
         for path in root.rglob("*.lean")
     }
+
+
+def lake_roots(formal_root: Path) -> list[str]:
+    """Return every Lean library and executable root declared by Lake."""
+    config = tomllib.loads((formal_root / "lakefile.toml").read_text(encoding="utf-8"))
+    roots: list[str] = []
+    for library in config.get("lean_lib", []):
+        roots.extend(library.get("roots", [library["name"]]))
+    roots.extend(executable["root"] for executable in config.get("lean_exe", []))
+    return roots
+
+
+def reachable_project_modules(formal_root: Path) -> set[str]:
+    """Return project modules reachable through imports from a declared Lake root."""
+    sources = module_sources(formal_root / "TensorEngine", "TensorEngine")
+    sources["TensorEngine"] = formal_root / "TensorEngine.lean"
+    seen: set[str] = set()
+    pending = lake_roots(formal_root)
+    while pending:
+        module = pending.pop()
+        if module in seen or module not in sources:
+            continue
+        seen.add(module)
+        pending.extend(imports(sources[module].read_text(encoding="utf-8")))
+    return seen
 
 
 def closure_sizes(formal_root: Path) -> dict[str, int]:

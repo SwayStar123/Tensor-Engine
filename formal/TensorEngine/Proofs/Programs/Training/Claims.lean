@@ -2,14 +2,10 @@
    `tensor_engine/claims/programs.py` (`training_step_exact`, `training_step_mup_limit`,
    `training_step_ntk_contrast`, `training_multistep_mup_limit`,
    `training_adam_step_limit`), so that `Proofs/Programs.lean` proves each `<claim>_identity` in one line. -/
-import Mathlib.Analysis.Real.Sqrt
-import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
-import Mathlib.Algebra.BigOperators.Ring.Finset
-import TensorEngine.Proofs.Programs.Training.Law
-import TensorEngine.Proofs.Programs.Training.Adam
-import TensorEngine.Proofs.Programs.Training.NTK
 import TensorEngine.Proofs.Programs.Training.AdamT
+import TensorEngine.Proofs.Programs.Training.Law
+import TensorEngine.Proofs.Programs.Training.NTK
 
 open MeasureTheory ProbabilityTheory Finset
 

@@ -7,9 +7,8 @@ import Mathlib.Analysis.Real.Sqrt
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
-import TensorEngine.Proofs.Programs.Training.Limit
+import TensorEngine.Proofs.ElementwiseBasic
 import TensorEngine.Proofs.Programs.Training.Adam
-import TensorEngine.Proofs.Elementwise
 
 open MeasureTheory ProbabilityTheory Finset
 

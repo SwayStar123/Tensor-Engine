@@ -5,7 +5,9 @@
    `tanhCfg`: act = tanh, act' = 1 − tanh², per-sample loss ℓ_b(f) = log(1 + e^(−y_b f)) with ℓ_b' = `ylogistic (y_b)`
    (y_b ≠ 0, e.g. ±1). With 0 < β₂ < 1, ε > 0: `Reg` holds (`reg_tanhCfg`); tanh' is not constant and ℓ_b' < 0 or > 0
    never 0, so `pivot_bI_of_fwd` applies. -/
+import TensorEngine.Proofs.AdamBatch.Consistent
 import TensorEngine.Proofs.AdamBatch.Pivots
+import TensorEngine.Proofs.AdamBatch.Rank
 import TensorEngine.Proofs.Programs.General.X.MlpT
 
 open MeasureTheory Finset

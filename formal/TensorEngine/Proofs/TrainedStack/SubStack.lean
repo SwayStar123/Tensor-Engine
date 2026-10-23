@@ -8,7 +8,7 @@
    by induction (`gronwall_ball`). -/
 import Mathlib.Algebra.Field.GeomSum
 import Mathlib.Algebra.BigOperators.Ring.Finset
-import TensorEngine.Proofs.TrainedDeep.Stream
+import TensorEngine.Proofs.TrainedDeep.Basic
 
 set_option linter.unusedVariables false
 set_option linter.unusedSimpArgs false

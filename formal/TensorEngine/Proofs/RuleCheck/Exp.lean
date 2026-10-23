@@ -6,12 +6,10 @@
    hold for every A). Everything is proved from `get_build` (the coordinates of a canonical vector), never from the
    list structure. -/
 import Mathlib.Algebra.BigOperators.Ring.Finset
-import Mathlib.Data.Finset.Basic
 import Mathlib.Data.String.Basic
-import Mathlib.Basic.Real.Basic
-import Mathlib.Tactic.Ring
-import Mathlib.Tactic.NormNum
-import TensorEngine.Rules.Model
+import Mathlib.Algebra.Order.Archimedean.Real.Basic
+import Mathlib.Algebra.Order.BigOperators.Group.Finset
+import TensorEngine.Rules.Exp
 
 namespace TensorEngine.Rules
 

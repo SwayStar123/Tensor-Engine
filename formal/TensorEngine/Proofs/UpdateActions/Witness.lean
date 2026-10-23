@@ -8,8 +8,8 @@
    one-point space makes input and changes trivial; it does not exercise the probabilistic content, only that no
    hypothesis is contradictory (in particular none about sizes). -/
 import Mathlib.Probability.Moments.Basic
+import TensorEngine.Proofs.RuleCheck.ConcreteRule
 import TensorEngine.Proofs.UpdateActions.Statements
-import TensorEngine.Proofs.RuleCheck.Concrete
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false

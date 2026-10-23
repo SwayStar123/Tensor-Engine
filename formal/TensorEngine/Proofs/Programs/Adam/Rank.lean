@@ -5,7 +5,8 @@
    (`GenX.MomentFreeAt`). The moment master theorem's hypothesis `RankStableG` then follows from nonzero limit pivots
    of the TRANSPOSED uses of W alone (`rankStable_of_pivots`, via `GenX.rankStableG_of_degMomentFree`): the limit
    backward signal δh2_t is not in the L² span of the earlier ones. -/
-import TensorEngine.Proofs.Programs.Adam.Limit
+import TensorEngine.Proofs.Programs.Adam.Exec
+import TensorEngine.Proofs.Programs.Adam.IdealPL
 import TensorEngine.Proofs.Programs.Degenerate.Rank
 
 open MeasureTheory

@@ -11,7 +11,7 @@
 import Mathlib.Analysis.Real.Sqrt
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
-import TensorEngine.Proofs.TrainedRules.WitnessHist4
+import TensorEngine.Proofs.TrainedRules.WitnessHist3
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false
@@ -23,7 +23,7 @@ open MeasureTheory ProbabilityTheory
 
 namespace TensorEngine.Rules.Trained.Witness
 
-open Exp Claims TensorEngine.Rules
+open Exp TensorEngine.Rules
 
 /-! ### Adam's direction on a constant gradient sequence -/
 

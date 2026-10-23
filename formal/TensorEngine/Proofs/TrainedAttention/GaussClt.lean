@@ -7,6 +7,7 @@ import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.TrainedAttention.GaussBounds
+import TensorEngine.Proofs.TrainedAttention.GaussLin
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false
@@ -18,7 +19,7 @@ open scoped Classical
 
 namespace TensorEngine.Rules.TrainedAttn.Gw
 
-open Exp Claims TensorEngine.Rules Ops Trained.Witness
+open Exp TensorEngine.Rules Ops Trained.Witness
 
 variable [Cfg]
 

@@ -6,8 +6,8 @@ import Mathlib.Analysis.Real.Sqrt
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
-import TensorEngine.Proofs.RatesPair.Depth
 import TensorEngine.Proofs.Rates.L1
+import TensorEngine.Proofs.RatesPair.Depth
 
 open MeasureTheory ProbabilityTheory Matrix
 open scoped MatrixOrder

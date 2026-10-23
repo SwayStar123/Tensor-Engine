@@ -6,9 +6,8 @@
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
-import TensorEngine.Proofs.Programs.InProb.Prob
-import TensorEngine.Proofs.Programs.General.X.MRowCvp
 import TensorEngine.Proofs.Programs.Degenerate.Cvp
+import TensorEngine.Proofs.Programs.InProb.Prob
 
 open MeasureTheory ProbabilityTheory Filter Finset Topology
 

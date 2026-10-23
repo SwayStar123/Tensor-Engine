@@ -10,7 +10,8 @@ import Mathlib.MeasureTheory.Measure.MeasureSpaceDef
 import Mathlib.Basic.Real.Basic
 import Mathlib.Tactic.Ring
 import Mathlib.Tactic.Linarith
-import TensorEngine.Proofs.Sums
+import TensorEngine.OpsReal
+import TensorEngine.Proofs.SumsBasic
 
 open MeasureTheory ProbabilityTheory
 

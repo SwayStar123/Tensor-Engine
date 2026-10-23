@@ -8,9 +8,8 @@
      above R + |η| · bound);
    * `pos_v_R`: P(v_t > R) > 0 (v_0 = ξ_1 and the readout update is bounded). -/
 import Mathlib.Probability.Moments.Basic
-import TensorEngine.Proofs.AdamRelu.Exist
-import TensorEngine.Proofs.Programs.Adam.Pivots
-import TensorEngine.Proofs.Programs.NonSmooth.TrainPiv
+import TensorEngine.Proofs.AdamRelu.Ideal0
+import TensorEngine.Proofs.Programs.NonSmooth.PivPW
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology
 

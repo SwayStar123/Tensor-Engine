@@ -6,7 +6,8 @@ from .core import Claim, claim_exports
 AREA = "LoraOnset"
 LEAN_IMPORTS = (
     "Mathlib.MeasureTheory.Integral.Bochner.Basic",
-    "TensorEngine.Proofs.Gaussian.Basic",
+    "TensorEngine.Ops",
+    "TensorEngine.Proofs.Gaussian.Defs",
 )
 
 LORA_GAUSSIAN_PROJECTION_LAW = Claim(

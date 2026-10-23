@@ -6,8 +6,7 @@ import Mathlib.Analysis.Real.Sqrt
 import Mathlib.Probability.Independence.Basic
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
-import TensorEngine.Proofs.Blocks.PLx
-import TensorEngine.Proofs.Programs.Master
+import TensorEngine.Proofs.Programs.K4
 
 open MeasureTheory ProbabilityTheory Filter Topology
 

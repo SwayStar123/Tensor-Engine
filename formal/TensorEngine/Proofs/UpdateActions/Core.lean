@@ -6,12 +6,10 @@
    independence or distributional assumption. -/
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import Mathlib.Algebra.Order.Chebyshev
-import Mathlib.Data.Finset.Basic
 import Mathlib.Basic.Real.Basic
 import Mathlib.Tactic.Ring
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.FieldSimp
-import Mathlib.Tactic.NormNum
 import TensorEngine.OpsReal
 
 set_option linter.unusedSimpArgs false

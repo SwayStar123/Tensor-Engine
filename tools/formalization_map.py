@@ -31,7 +31,7 @@ A declaration's lines count for the best bridge among the roots that reach it, i
 9. ``unreached``: declarations no root uses.
 
 Run: ``python -m tools.formalization_map --write`` (runs Lean, ~20 min; ``--deps FILE`` reuses a dump). Needs the
-built formal/ tree. Generated Lean (the claims' statements and axiom checks, `Rules/Claims.lean`, and the generated
+built formal/ tree. Generated Lean (the claims' statements and axiom checks, `Rules/Claims/`, and the generated
 certificate proofs) is reported in its own column, never in the headline's hand-written volume.
 """
 from __future__ import annotations

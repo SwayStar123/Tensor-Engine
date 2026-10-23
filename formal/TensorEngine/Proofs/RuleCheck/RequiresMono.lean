@@ -2,7 +2,9 @@
    Every helper and the delta rule of every op kind keep them, so in `forward` (the primitive's forward terms, then
    the grown part's change terms) the checks of the first part are a prefix of the final ones: a per-op theorem
    about the first part that needs its own checks to hold (`forward_residual_sound`) gets them from the whole run's. -/
-import TensorEngine.Proofs.RuleCheck.PerOp7
+import TensorEngine.Proofs.RuleCheck.BackwardBasic
+import TensorEngine.Proofs.RuleCheck.Forward3Basic
+import TensorEngine.Rules.Delta
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false

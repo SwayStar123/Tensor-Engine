@@ -3,7 +3,7 @@
    hypothesis of the limit theorems (`Limit.lean`, `Trained.lean`) is discharged, so for every input dimension, batch
    size, number of evaluation inputs, steps, inputs X (any Gram matrix), labels and learning rate the executed outputs
    and the trained-quantity averages converge. -/
-import TensorEngine.Proofs.BatchLimit.Trained
+import TensorEngine.Proofs.BatchLimit.Limit
 
 noncomputable section
 

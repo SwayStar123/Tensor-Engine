@@ -5,7 +5,6 @@ Per area (``-k <Area>`` runs one area's checks, e.g. ``-k Norm``): the generated
 has a proof, and every proof uses only the standard axioms (no `sorry`). Area-specific "the rule computes from the
 claim" tests live in ``tests/test_claims_<area>.py``."""
 import re
-import tomllib
 from fractions import Fraction
 from pathlib import Path
 
@@ -16,6 +15,7 @@ from tensor_engine.claims import (ATTEND_MEAN_PLUS_NOISE, AREAS, CLAIMS, FORMAL,
                                   ROPE_ROTATION, SUM_OF_MEAN_PLUS_NOISE)
 from tests.lean_runner import LAKE, failure, lake, lean_file, requires_lean
 from tests.patching import patch_claim
+from tools.lean_import_closure import reachable_project_modules
 
 GENERATED = claims.generated_files()
 REPO = Path(__file__).parents[1]
@@ -234,34 +234,9 @@ def test_axiom_scan_parses_lean_output():
 # theorems are never axiom-scanned), so it can rot unnoticed: every file under formal/TensorEngine must be reachable
 # from a lake root.
 
-_LEAN_IMPORT = re.compile(r"^\s*(?:(?:public|meta)\s+)*import\s+((?:(?:public|meta)\s+)*[\w.]+(?:\s+[\w.]+)*)", re.M)
-
-def _lean_module_path(module: str) -> Path:
-    return FORMAL.joinpath(*module.split(".")).with_suffix(".lean")
-
-
-def _lake_roots() -> list[str]:
-    """The root modules of every library and executable in formal/lakefile.toml."""
-    config = tomllib.loads((FORMAL / "lakefile.toml").read_text(encoding="utf-8"))
-    roots = []
-    for lib in config.get("lean_lib", []):
-        roots += lib.get("roots", [lib["name"]])
-    return roots + [exe["root"] for exe in config.get("lean_exe", [])]
-
-
 def _reachable_lean_modules() -> set[str]:
     """The project modules the lake roots import, transitively (imports of Mathlib and core have no file here)."""
-    seen: set[str] = set()
-    todo = _lake_roots()
-    while todo:
-        module = todo.pop()
-        path = _lean_module_path(module)
-        if module in seen or not path.exists():
-            continue
-        seen.add(module)
-        for names in _LEAN_IMPORT.findall(path.read_text(encoding="utf-8")):
-            todo += [n for n in names.split() if n not in ("public", "meta")]
-    return seen
+    return reachable_project_modules(FORMAL)
 
 
 def test_every_lean_file_is_reachable_from_a_lake_root():

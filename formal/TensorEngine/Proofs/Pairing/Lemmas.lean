@@ -16,9 +16,7 @@ import Mathlib.Tactic.Ring
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.Positivity
 import Mathlib.Tactic.FieldSimp
-import TensorEngine.OpsReal
-import TensorEngine.OpsReal.Updates
-import TensorEngine.Proofs.Updates
+import TensorEngine.Proofs.UpdatesBasic
 
 open MeasureTheory ProbabilityTheory Matrix
 

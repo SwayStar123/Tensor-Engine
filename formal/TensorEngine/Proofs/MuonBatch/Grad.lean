@@ -3,7 +3,6 @@
    and ℓ differentiable with derivative ℓ' (the per-sample theorems are `Programs.GenX.netGrad*_hasDerivAt` of
    `MlpNet.lean` with input dimension d instead of 2). -/
 import Mathlib.Analysis.Real.Sqrt
-import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.MuonBatch.Exec
 
 set_option linter.deprecated false
