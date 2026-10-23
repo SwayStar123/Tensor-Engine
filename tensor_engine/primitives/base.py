@@ -509,9 +509,8 @@ def finite_keys(op, ctx, seq_len: int) -> int:
 
 
 def require_square_first_step(op, keys: int, seq_len: int) -> None:
-    """Reject attention whose source axis has a different extent than its queries: the per-key query mass, the cross-position
-    between-sequence covariance and the source-axis Jacobian transport that its first-step constants need are not derived
-    (the attempted constants failed the executed calibration, docs/findings_log.md)."""
+    """Reject attention whose source axis has a different extent than its queries (unequal extents, windows, appended keys):
+    no source-axis covariance is derived for it."""
     if keys != seq_len:
         raise UnsupportedFirstStepError(
             op.kind, op, f"unequal query/source extents ({seq_len} queries, {keys} keys) have no derived first-step constants")

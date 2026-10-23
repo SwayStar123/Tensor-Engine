@@ -111,8 +111,8 @@ class Softmax(Primitive):
         score_rms, mask = sc.ctx.notes[op.output]
         keys = finite_keys(op, sc.ctx, sc.seq_len)
         require_square_first_step(op, keys, sc.seq_len)
-        back = softmax_backward_energy(sc.seq_len, score_rms, SOFTMAX_BACKWARD_SECOND_MOMENT.formula, mask, keys)
-        source = softmax_source_uses(sc.seq_len, score_rms, SOFTMAX_BACKWARD_SECOND_MOMENT.formula, mask, keys)
+        back = softmax_backward_energy(sc.seq_len, score_rms, SOFTMAX_BACKWARD_SECOND_MOMENT.formula, mask)
+        source = softmax_source_uses(sc.seq_len, score_rms, SOFTMAX_BACKWARD_SECOND_MOMENT.formula, mask)
 
         def backward(gp):
             # the weight gradient's mean square per entry -> the score gradient's row-summed mean square (claim
@@ -182,22 +182,20 @@ def mean_sum_p2(keys: int, score_rms: float, samples: int = 20000) -> float:
     return float((softmax_draws(keys, score_rms, samples) ** 2).sum(axis=1).mean())
 
 
-def _row_mean(per_row, seq_len: int, mask, key_count: int | None) -> float:
+def _row_mean(per_row, seq_len: int, mask) -> float:
     if not isinstance(mask, str):
-        visible = mask.mask(seq_len, key_count).sum(axis=1)
+        visible = mask.mask(seq_len).sum(axis=1)
         if np.any(visible == 0):
             raise ValueError("attention visibility has a query row with no visible keys")
         return float(np.mean([per_row(int(k)) for k in visible]))
     if mask == "none":
-        key_count = seq_len if key_count is None else key_count
-        return per_row(key_count)
+        return per_row(seq_len)
     if mask != "causal":
         raise ValueError(f"unknown softmax mask {mask!r}")
-    key_count = seq_len if key_count is None else key_count
-    return float(np.mean([per_row(min(k + 1, key_count)) for k in range(seq_len)]))
+    return float(np.mean([per_row(k + 1) for k in range(seq_len)]))
 
 
-def softmax_forward_energy(seq_len: int, score_rms: float, mask="causal", key_count: int | None = None) -> float:
+def softmax_forward_energy(seq_len: int, score_rms: float, mask="causal") -> float:
     """Position-averaged squared-weight energy of Gaussian-score softmax rows."""
     score_rms = round(score_rms, 3)
 
@@ -207,7 +205,7 @@ def softmax_forward_energy(seq_len: int, score_rms: float, mask="causal", key_co
         if score_rms < 1e-6:
             return 1.0 / keys
         return mean_sum_p2(keys, score_rms)
-    return _row_mean(row, seq_len, mask, key_count)
+    return _row_mean(row, seq_len, mask)
 
 
 def _backward_row_energy(keys: int, score_rms: float, row_energy) -> float:
@@ -219,21 +217,20 @@ def _backward_row_energy(keys: int, score_rms: float, row_energy) -> float:
     return float(row_energy(softmax_draws(keys, score_rms)).mean())
 
 
-def softmax_backward_energy(seq_len: int, score_rms: float, row_energy, mask="causal",
-                            key_count: int | None = None) -> float:
+def softmax_backward_energy(seq_len: int, score_rms: float, row_energy, mask="causal") -> float:
     """Position-averaged score-gradient energy of Gaussian-score softmax rows."""
     score_rms = round(score_rms, 3)
-    return _row_mean(lambda keys: _backward_row_energy(keys, score_rms, row_energy), seq_len, mask, key_count)
+    return _row_mean(lambda keys: _backward_row_energy(keys, score_rms, row_energy), seq_len, mask)
 
 
-def softmax_source_uses(seq_len: int, score_rms: float, row_energy, mask="causal", key_count: int | None = None):
+def softmax_source_uses(seq_len: int, score_rms: float, row_energy, mask="causal"):
     """The covariance across keys of the gradient the scores' queries send to a key, Sum_t dS_ts q_t, normalised to unit mean
     variance (`use_kernels.Uses`), for independent query rows: row t's n_t visible keys are exchangeable with the sum-zero
     block a_t (I - (11^T - I) / (n_t - 1)), a_t = (row energy) / n_t (claim SOFTMAX_BACKWARD_SECOND_MOMENT, averaged over the
     score law); None if no row has two visible keys."""
     from ..use_kernels import Uses
     score_rms = round(score_rms, 3)
-    visible = _visible(seq_len, mask, key_count)
+    visible = _visible(seq_len, mask)
     counts = visible.sum(axis=1)
     energy = {int(n): _backward_row_energy(int(n), score_rms, row_energy) for n in set(counts) if n > 1}
     rows = counts > 1
@@ -245,12 +242,11 @@ def softmax_source_uses(seq_len: int, score_rms: float, row_energy, mask="causal
     return Uses(cov / scale, 0.0) if scale > 0 else None
 
 
-def _visible(seq_len: int, mask, key_count: int | None) -> np.ndarray:
+def _visible(seq_len: int, mask) -> np.ndarray:
     if not isinstance(mask, str):
-        return mask.mask(seq_len, key_count)
-    keys = seq_len if key_count is None else key_count
+        return mask.mask(seq_len)
     if mask == "none":
-        return np.ones((seq_len, keys), dtype=bool)
+        return np.ones((seq_len, seq_len), dtype=bool)
     if mask != "causal":
         raise ValueError(f"unknown softmax mask {mask!r}")
-    return np.arange(keys)[None, :] <= np.arange(seq_len)[:, None]
+    return np.arange(seq_len)[None, :] <= np.arange(seq_len)[:, None]

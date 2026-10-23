@@ -238,7 +238,8 @@ def test_softmax_source_uses_sums_the_sum_zero_row_blocks_over_the_visible_keys(
 ATTENTION_BASE = {"width": 8, "head": 8, "classes": 4}
 SKEWED_TARGETS = DataLaw(targets=(0.7, 0.1, 0.1, 0.1))     # a shared loss gradient: the loss kernel is not the identity
 # Budget for the model error of the signal covariance (assumption 4, i.i.d. Gaussian scores; the self-attended key's score
-# q_t . k_t is not exchangeable with the others): measured 3-8% of the matrix's norm here.
+# q_t . k_t is not exchangeable with the others): measured kernel errors W_k 4-5%, W_v 8% (skewed law) and 10% (i.i.d.
+# law, at the cap); step coherence W_k 1%, W_v 6-7% (unexplained).
 SIGNAL_MODEL_ERROR = 0.10
 
 
@@ -253,26 +254,37 @@ def _causal_attention_graph():
 
 
 @functools.cache
-def _executed_signal_kernels(name, batch=4, seq=4, seeds=600):
-    """The normalised covariance over positions of the executed backward signal at ``name``'s output, within a sequence and
-    between two, from ``seeds`` independent passes of the shipped model, with the jackknife standard error of each entry
-    (and, through ``stat``, of any function of the pooled matrices)."""
+def _executed_covariances(name, data, batch=4, seq=4, seeds=600):
+    """The within- and between-sequence covariances over positions of the executed backward signal at ``name``'s output at
+    the data law ``data`` (None: the i.i.d. target law), per seed of the shipped model: arrays (seed, seq, seq)."""
     from tensor_engine.validate import measure_signals
 
     graph = _causal_attention_graph()
     derivation = derive_for(graph, ADAM, init_independent_of=("depth",))
     signals = np.stack([measure_signals(graph, ADAM, ATTENTION_BASE, {}, batch=batch, seq=seq, seed=s,
-                                        data=SKEWED_TARGETS, derivation=derivation)[name][0]
+                                        data=data, derivation=derivation)[name][0]
                         for s in range(seeds)])                                 # (seed, batch, seq, feature)
     gram = np.einsum("sbth,scuh->sbctu", signals, signals) / signals.shape[-1]
     same = np.eye(batch, dtype=bool)
-    within = gram[:, same].mean(axis=1)                                   # (seed, seq, seq)
-    across = gram[:, ~same].mean(axis=1)
+    return gram[:, same].mean(axis=1), gram[:, ~same].mean(axis=1)
+
+
+def _executed_signal_kernels(name, *laws):
+    """The jackknife of the normalised executed covariances at ``name``'s output, one pair per data law in ``laws`` (default:
+    the skewed law; None: the i.i.d. target law): ``jackknife(stat)`` is ``stat(within, across, ...)`` on the pooled matrices
+    of the passes of the shipped model (normalised to unit mean variance) and its standard error from leaving out 50 groups
+    of seeds (the same seeds for every law, so a statistic of several laws is jackknifed jointly)."""
+    laws = laws or (SKEWED_TARGETS,)
+    covariances = [_executed_covariances(name, data) for data in laws]
+    seeds = len(covariances[0][0])
 
     def pooled(keep):
-        w, a = within[keep].mean(axis=0), across[keep].mean(axis=0)
-        scale = np.diag(w).mean()
-        return w / scale, a / scale
+        out = []
+        for within, across in covariances:
+            w, a = within[keep].mean(axis=0), across[keep].mean(axis=0)
+            scale = np.diag(w).mean()
+            out += [w / scale, a / scale]
+        return out
 
     def jackknife(stat):
         groups = np.array_split(np.arange(seeds), 50)
@@ -301,21 +313,32 @@ def test_square_attention_signal_kernels_match_the_executed_backward_signals(nam
     _assert_matches_executed(getattr(delta, field), _executed_signal_kernels(name))
 
 
-def _assert_shared_matches_executed(shared, jackknife):
+def _assert_shared_matches_executed(shared, name, data, iid_mixing):
     """The coherent energy of a step over its aligned one (`Coherence.shared`, what the first-step update adds to the
-    logits' change beyond the aligned part) against the claim's formula evaluated on the executed covariance."""
+    logits' change beyond the aligned part) against the claim's formula evaluated on the executed covariances, as
+    `StepContext.coherence` does: the backward signals and the loss kernel K are those at ``data``; the Jacobian's Gram
+    matrix M is that of the i.i.d. target law when ``iid_mixing`` (a gradient that reads the Jacobian through P, W_v), else K
+    (the key gradient, whose Jacobian is loss-weighted)."""
     from tensor_engine.use_kernels import Uses, coherence
 
-    def formula(within, across):
-        u = Uses(within, across)
-        return coherence(Uses(np.eye(4), 0.0), u, 4, inputs=ATTENTION_BASE["width"], kernel=u).shared
-    measured, error = jackknife(formula)
+    def formula(within, across, *iid):
+        kernel = Uses(within, across)
+        mixing = Uses(*iid) if iid else None
+        return coherence(Uses(np.eye(4), 0.0), kernel, 4, mixing=mixing, inputs=ATTENTION_BASE["width"], kernel=kernel).shared
+    laws = (data, None) if iid_mixing else (data,)
+    measured, error = _executed_signal_kernels(name, *laws)(formula)
     assert abs(shared - measured) <= SIGNAL_MODEL_ERROR * measured + 3 * error, (shared, measured, error)
 
 
 def test_square_attention_key_step_coherence_matches_the_executed_signals():
     result = predict(_causal_attention_graph(), ADAM, ATTENTION_BASE, {}, 4, 4, data=SKEWED_TARGETS)
-    _assert_shared_matches_executed(result.params[("W_k", 0)].law.coherence.shared, _executed_signal_kernels("W_k"))
+    _assert_shared_matches_executed(result.params[("W_k", 0)].law.coherence.shared, "W_k", SKEWED_TARGETS, False)
+
+
+@pytest.mark.parametrize("data", [SKEWED_TARGETS, None], ids=["skewed", "iid"])
+def test_square_attention_value_step_coherence_matches_the_executed_signals(data):
+    result = predict(_causal_attention_graph(), ADAM, ATTENTION_BASE, {}, 4, 4, data=data)
+    _assert_shared_matches_executed(result.params[("W_v", 0)].law.coherence.shared, "W_v", data, True)
 
 
 def test_the_key_gradient_must_not_carry_the_query_axis_loss_kernel(monkeypatch):
@@ -339,7 +362,7 @@ def test_the_key_gradient_must_not_carry_the_query_axis_loss_kernel(monkeypatch)
     with pytest.raises(AssertionError):
         _assert_matches_executed(law.delta.loss_kernel, _executed_signal_kernels("W_k"))
     with pytest.raises(AssertionError):
-        _assert_shared_matches_executed(law.coherence.shared, _executed_signal_kernels("W_k"))
+        _assert_shared_matches_executed(law.coherence.shared, "W_k", SKEWED_TARGETS, False)
 
 
 def test_pair_correlation_uses_the_tensor_position_extent():
@@ -351,6 +374,20 @@ def test_pair_correlation_uses_the_tensor_position_extent():
     sc = StepContext(SimpleNamespace(), batch=2, seq_len=3)
     x = Stat(1.0, uses=Uses(equicorrelated(5, 0.4), 0.1), positions=5)
     assert sc.pair_correlation(x) == pytest.approx((4 * 0.4 + 5 * 0.1) / 9)
+
+
+def test_coherence_refuses_a_loss_of_another_extent_than_the_gradients():
+    from dataclasses import replace
+    from types import SimpleNamespace
+
+    from tensor_engine.step_constants import Stat, StepContext
+    from tensor_engine.use_kernels import Uses
+
+    sc = StepContext(SimpleNamespace(), batch=2, seq_len=3, loss=Uses(np.eye(3), 0.0))
+    x = Stat(1.0, uses=Uses(np.eye(5), 0.0), positions=5)
+    with pytest.raises(NotImplementedError, match="5-position axis has no loss kernel"):
+        sc.coherence(x, x, inputs=8)
+    sc.coherence(x, replace(x, loss_kernel=Uses(np.eye(5), 0.0)), inputs=8)         # its own kernel is used
 
 
 def test_add_mixes_source_axis_spreads_at_the_source_extent():

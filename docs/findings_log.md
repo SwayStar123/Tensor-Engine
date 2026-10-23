@@ -5,8 +5,8 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 
 ## 2026-10-23 — The query projection's first-step signal covariance misses causal attention's first row
 
-Setup of the next entry (square causal attention, T = 4, batch 4, width 8, Adam, 600 executed passes; reproduce with
-`_executed_signal_kernels("W_q")` in `tests/step_constants_cases.py`). The engine gives W_q's signal covariance as the
+Setup of the next entry (square causal attention, T = 4, batch 4, width 8, Adam, 600 executed passes; reproduce both laws with
+`_executed_signal_kernels("W_q", data)` in `tests/step_constants_cases.py`). The engine gives W_q's signal covariance as the
 identity over query positions (independent rows). Executed, the first position has no signal (one visible key, so its
 score gradient is zero) and the diagonal grows with the visible-key count (0, 1.0, 1.5, 1.5). Relative Frobenius error of
 the within/between matrices (jackknife SE 7-8%): uses 53% at the i.i.d. target law and 54% at the skewed one; the
@@ -24,7 +24,9 @@ Sum_t dS_ts q_t has, for independent query rows, the covariance of the rows' sum
 (`softmax.softmax_source_uses`), with no between-sequence part: within 4% of the executed matrix (Frobenius norm), and the
 step's coherence R = 3.66 against 3.70 +- 0.06 from the executed covariance. Carrying W_q's query-axis kernel instead (the
 earlier rule) gives R = 2.47 and a matrix off by 100%. The value gradient P^T Lambda P matches within 8% (including its
-between-sequence matrix). W_q's own covariance does not (entry above).
+between-sequence matrix); its step coherence is 6-7% below the executed reference (Gram from the i.i.d. law, kernel from the
+data law) at both laws (3.70 against 3.97 +- 0.06 skewed, 3.56 against 3.78 +- 0.03 i.i.d.): within the model-error budget,
+unexplained. W_q's own covariance does not (entry above).
 
 ## 2026-10-22 — Auxiliary first-step statistics require tensor-local extents
 

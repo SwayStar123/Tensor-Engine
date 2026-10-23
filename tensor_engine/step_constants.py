@@ -520,7 +520,13 @@ class StepContext:
         ux, ug = self.uses_of(x), self.uses_of(g)
         if ux.seq != ug.seq:
             raise ValueError(f"parameter input has {ux.seq} positions but its gradient has {ug.seq}")
-        kernel = self.loss if g.loss_kernel is None else g.loss_kernel
+        kernel = g.loss_kernel
+        if kernel is None:
+            kernel = self.loss
+            if kernel is not None and kernel.seq != ux.seq:
+                raise NotImplementedError(
+                    f"first-step coherence on a {ux.seq}-position axis has no loss kernel transported from the loss's "
+                    f"{kernel.seq} positions")
         return coherence(ux, ug, self.batch, g.gram, inputs, kernel)
 
     def constant_uses(self, positions: int | None = None) -> Uses:
