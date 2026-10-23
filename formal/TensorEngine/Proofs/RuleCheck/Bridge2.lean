@@ -4,7 +4,7 @@
    contribution from it; `backward_graph_sound_of_claims` instantiates the reverse-order graph theorem: every
    tensor's gradient has the scale the backward pass computes. Concat has no constructor yet (its per-op theorems
    are stated slot by slot over zips). -/
-import TensorEngine.Proofs.RuleCheck.Bridge
+import TensorEngine.Proofs.RuleCheck.Backward3
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false
@@ -12,7 +12,7 @@ set_option maxHeartbeats 2000000
 
 namespace TensorEngine.Rules
 
-open Exp Claims
+open Exp
 
 variable {A : Finset String} {r : String → ℝ}
 

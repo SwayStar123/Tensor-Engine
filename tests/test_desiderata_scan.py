@@ -20,30 +20,32 @@ MODELS = (
 )
 OPTIMIZERS = ("adam", "muon", "sgd")
 FRONTEND = ("cnn", "gpt", "llama", "mlp")
-GEOMETRIES = ("mup", "unit", "hyperp", "ngpt", "synthesis")
+GEOMETRIES = ("mup", "unit", "hyperp", "ngpt", "synthesis", "block_unit_rms")
 EXPECTED_LABELS = (
     {f"model_zoo/{model}/{optimizer}" for model in MODELS for optimizer in OPTIMIZERS}
     | {f"frontend/{model}/{optimizer}" for model in FRONTEND for optimizer in OPTIMIZERS}
     | {f"geometry/{geometry}" for geometry in GEOMETRIES}
 )
-INFEASIBLE = ("order solution kept: no stable parameterization exists: HiGHS Infeasible; stability and desiderata "
-              "constraints are infeasible")
+CONFLICT = ("the stated desiderata conflict with stability (no stable parameterization exists: HiGHS Infeasible; "
+            "stability and desiderata constraints are infeasible)")
 UNSATISFIED = "order solution kept: enforced solution still violates the requested desiderata"
-COUPLED_REASONS = {
-    **{f"model_zoo/completep_transformer/{optimizer}": UNSATISFIED for optimizer in OPTIMIZERS},
-    **{f"model_zoo/{model}/{optimizer}": INFEASIBLE
-       for model in ("deep_transformer_alpha_half", "dropout_stack_alpha_half", "prenorm_tanh_stack")
-       for optimizer in OPTIMIZERS},
+COUPLED_REASONS = {f"model_zoo/completep_transformer/{optimizer}": UNSATISFIED for optimizer in OPTIMIZERS}
+CONFLICTS = {
+    f"model_zoo/{model}/{optimizer}": {"depth=1": CONFLICT, "depth=1, width=1": CONFLICT}
+    for model in ("deep_transformer_alpha_half", "dropout_stack_alpha_half", "prenorm_tanh_stack")
+    for optimizer in OPTIMIZERS
 }
 
 
 @pytest.mark.slow
 def test_shipped_derivation_desiderata_outcomes_are_stable():
-    """Freeze the manifest, enforced axes, coupled rays, and fallback reasons."""
+    """Freeze the manifest, enforced axes, coupled rays, fallback reasons and stability conflicts."""
     outcomes = scan(jobs=3)
-    assert len(EXPECTED_LABELS) == 182
+    assert len(EXPECTED_LABELS) == 183
     assert set(outcomes) == EXPECTED_LABELS
-    expected = {label: {"enforced": (), "coupled_unmet": {}} for label in EXPECTED_LABELS}
+    expected = {label: {"enforced": (), "coupled_unmet": {}, "conflicts": {}} for label in EXPECTED_LABELS}
     for label, reason in COUPLED_REASONS.items():
         expected[label]["coupled_unmet"] = {"depth=1, width=1": reason}
+    for label, rays in CONFLICTS.items():
+        expected[label]["conflicts"] = rays
     assert outcomes == expected

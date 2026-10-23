@@ -251,3 +251,19 @@ Compared `docs/research/complete_mue.md` (the note) and `tests/references.py` (n
 - **Figure-derived experiment details.** The note lists "64e{2,4,8,16,32,64}a vs ffn_1/ffn_8", capacity "4e4a ... 256e4a / up to 2048e4a DF", granularity "32e2a ... 512e32a", shared "64e{2..7}a{6..1}s", group-balanced "64e8a{2,4,8}g" [docs/research/complete_mue.md:127-130]. The TeX prose gives only `64e2a`, `64e4a`, `64e8a`, `64e16a` [L:551]; the other ranges are not in the TeX text (probably from figure content or file names such as `moe_16e4a`, `ffn_1_4_16_64` [L:632-641]); they cannot be verified from the source here.
 - **Setup numbers.** Note [docs/research/complete_mue.md:124-126] LM "batch 128 x 2048 tokens, 25k steps" vs paper: sequence length 2048, batch size 128 [L:542] (batch counted in sequences; consistent). Note's WSD "1k warmup, 10-20% decay" vs paper: decay 20% (25k/50k), 15% (100k), 10% (200k) [L:545]; consistent.
 - **"Expert-side SDE" note, Case A/B.** The note's summary [docs/research/complete_mue.md:93-95] and the paper [L:483, L:1540-1548] agree; the paper's appendix names them "Case 1/Case 2" for batch change at fixed tokens/steps and puts the A/B split in the main text [L:483, L:1559].
+
+## Literal TeX excerpts
+
+Verbatim lines of the TeX source (runs of spaces collapsed, blank and rule lines omitted); `% [prefix:N]` is the source line number, not TeX. Cells are `&`-separated. `tests/references.py` points every sourced value here.
+
+`complete_mue/neurips_2026.tex`:
+
+```tex
+Case & What is transferred & Multiplier $A$ & Route $R$ & Init std & LR \\ % [L:381]
+Backbone width % [L:383]
+& Router readout $W_{\mathrm{gate}}$, $\rho_d=d/d_\star$ % [L:384]
+& -- % [L:385]
+& -- % [L:386]
+& $\rho_d^{-1/2}$ % [L:387]
+& $\rho_d^{-1}$ \\ % [L:388]
+```

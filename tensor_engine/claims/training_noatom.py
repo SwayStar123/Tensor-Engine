@@ -17,7 +17,8 @@ from __future__ import annotations
 from .core import Claim
 
 AREA = "TrainingNoAtom"
-LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.TrainingNoAtom.Bounded", "TensorEngine.Proofs.TrainingNoAtom.HLimit", "TensorEngine.Proofs.TrainingNoAtom.Sharp")
+LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.TrainingNoAtom.AdamNoAtom",
+                                 "TensorEngine.Proofs.TrainingNoAtom.Sharp")
 EXTRA_THEOREMS: tuple[str, ...] = ()
 
 

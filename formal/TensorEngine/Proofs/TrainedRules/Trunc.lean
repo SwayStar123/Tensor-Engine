@@ -4,7 +4,7 @@
    (`mlp2Trunc_vanish`). So E[ms] of the truncated network's change is E[1_E ms] of M's own change, which is
    P(E) times the conditional expectation given E. -/
 import Mathlib.Probability.Moments.Basic
-import TensorEngine.Proofs.TrainedRules.Gauss
+import TensorEngine.Proofs.TrainedRules.Mlp2
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false
@@ -14,7 +14,7 @@ open MeasureTheory ProbabilityTheory
 
 namespace TensorEngine.Rules.Trained
 
-open Exp Claims TensorEngine.Rules
+open Exp TensorEngine.Rules
 
 variable {Ω : ℝ → Type} [∀ N, MeasureSpace (Ω N)]
 

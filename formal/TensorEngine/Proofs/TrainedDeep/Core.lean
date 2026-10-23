@@ -7,7 +7,10 @@ import Mathlib.Analysis.Real.Sqrt
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
+import TensorEngine.Proofs.RuleCheck.Link4Claims
 import TensorEngine.Proofs.TrainedDeep.GainsRay
+import TensorEngine.Proofs.TrainedDeep.ModelBasic
+import TensorEngine.Proofs.TrainedDeep.Stream
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false

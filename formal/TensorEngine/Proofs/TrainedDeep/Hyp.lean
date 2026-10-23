@@ -9,6 +9,7 @@ import Mathlib.Probability.Independence.Basic
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.TrainedDeep.Ray
+import TensorEngine.Proofs.TrainedRules.OpNorm
 import TensorEngine.Proofs.UpdateActions.AdamSharp
 
 set_option linter.unusedSimpArgs false

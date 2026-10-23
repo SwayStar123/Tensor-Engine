@@ -1,11 +1,8 @@
 /- Definitions for the rate of the cross-input kernel (two inputs x, x' through the SAME weights; imported by
    `Generated/Rates.lean`): the centred Gaussian pair with covariance [[a, c], [c, b]] in Cholesky form, the
    pair kernel recursion, and the explicit constants. No proofs here; they are in `Proofs/Rates/Pair*.lean`. -/
-import Mathlib.Analysis.Real.Sqrt
-import Mathlib.MeasureTheory.Integral.Bochner.Basic
-import Mathlib.Probability.Moments.Basic
-import Mathlib.Algebra.BigOperators.Ring.Finset
-import TensorEngine.Proofs.Limits.Defs
+import Mathlib.Probability.Distributions.Gaussian.Real
+import TensorEngine.OpsReal
 
 open MeasureTheory ProbabilityTheory
 

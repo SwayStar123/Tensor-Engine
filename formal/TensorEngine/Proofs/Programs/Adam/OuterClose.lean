@@ -1,8 +1,8 @@
 /- The Adam outer forms QF, QG satisfy the Lipschitz-type bound `InProb.OuterLipT` of `InProb.close_outer`
    (`QF_lipT`, `QG_lipT`). -/
 import Mathlib.Probability.Moments.Basic
-import TensorEngine.Proofs.Programs.InProb.Outer
 import TensorEngine.Proofs.Programs.Adam.OuterDefs
+import TensorEngine.Proofs.Programs.InProb.Outer
 
 open MeasureTheory ProbabilityTheory Filter Finset Topology
 

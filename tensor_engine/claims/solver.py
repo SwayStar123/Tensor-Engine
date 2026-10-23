@@ -16,7 +16,7 @@ from .core import Claim, claim_exports
 
 AREA = "Solver"
 # Lean modules the generated statements import: the certificate data types and the executable checker
-LEAN_IMPORTS = ("TensorEngine.Proofs.Solver.Check",)
+LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.Solver.Check",)
 
 LP_CERTIFICATE = Claim(
     name="lp_certificate",
@@ -117,7 +117,7 @@ CLAIMS: tuple[Claim, ...] = (LP_CERTIFICATE, ENVELOPE_CERTIFICATE, UNIQUENESS_CE
 # applies `uniqueness_certificate` to its uniqueness data)
 _CERTIFIED = ("MlpSgd", "MlpAdam", "MlpMuon", "MlpPositionsAdam", "DeepTransformerAdam", "TransformerAdam",
               "AttentionScaledAdam", "DeepTiedAdam", "NgptAdam", "DeepGqaAdam", "PrenormTanhHalfSgd",
-              "AttentionUnitScoresAdam")
+              "AttentionUnitScoresAdam", "AdapterPinnedAdam")
 _WITH_ENVELOPES = ("MlpPositionsAdam",)
 EXTRA_THEOREMS: tuple[str, ...] = tuple(
     f"Solver.{name}.{theorem}"

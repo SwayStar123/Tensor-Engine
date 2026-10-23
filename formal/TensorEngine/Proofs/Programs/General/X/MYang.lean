@@ -9,9 +9,7 @@
    part Ẑ_j = Σ_s L_js ξ_s of use j moves by 1 and the Gaussian parts of the other uses of C' do not
    (`yangW_dual`): a_j = E[⟨w_j, ξ⟩ res_k(ξ)] (`yangA_eq_cov`) = E[∂res_k/∂w_j] (`yangA_eq_deriv`, φ differentiable).
    This is Yang's Ż = Σ_j x̃^j E[∂x̃^k/∂Ẑ^j] with ∂/∂Ẑ_j the derivative along w_j (total in the row). -/
-import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
-import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Programs.General.X.MPivot
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology

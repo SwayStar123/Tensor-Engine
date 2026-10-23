@@ -1,9 +1,11 @@
 /- The natural trained theorems: Gaussian init, any network whose layers' steps are Adam's (resp. Muon's) executed
    directions of arbitrary gradients. The only hypotheses left are the base point's forward claims, the sizes and
    scales, integrability, and the shape of the trajectories: no gradient independence, no assumed actions. -/
-import Mathlib.Probability.Independence.Basic
 import Mathlib.Probability.Moments.Basic
-import TensorEngine.Proofs.TrainedRules.Natural
+import TensorEngine.Proofs.TrainedRules.AdamMlpModelClaims
+import TensorEngine.Proofs.TrainedRules.Headline
+import TensorEngine.Proofs.TrainedRules.MuonThm
+import TensorEngine.Proofs.TrainedRules.NaturalThmBasic
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false
@@ -23,12 +25,6 @@ variable {Ω : ℝ → Type} [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityM
 section Mlp2
 
 variable {d0 n1 n2 n3 : ℝ → ℕ}
-
-theorem measurableSet_mlp2Event (Z1 : ∀ N, Fin (n1 N) → Fin (d0 N) → Ω N → ℝ)
-    (Z2 : ∀ N, Fin (n2 N) → Fin (n1 N) → Ω N → ℝ) (Z3 : ∀ N, Fin (n3 N) → Fin (n2 N) → Ω N → ℝ)
-    (h1 : ∀ N i j, Measurable (Z1 N i j)) (h2 : ∀ N i j, Measurable (Z2 N i j))
-    (h3 : ∀ N i j, Measurable (Z3 N i j)) (N : ℝ) : MeasurableSet (Mlp2Event Z1 Z2 Z3 N) :=
-  ((measurableSet_gaussEv Z1 h1 N).inter (measurableSet_gaussEv Z2 h2 N)).inter (measurableSet_gaussEv Z3 h3 N)
 
 /-- **The trained Gaussian MLP with Adam, natural form.** M is any network whose three matrices' steps and grown
     parts are Adam's executed directions (`Mlp2Adam`: arbitrary gradient sequences, learning rates of the model's

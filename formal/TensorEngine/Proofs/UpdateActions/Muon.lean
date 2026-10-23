@@ -6,10 +6,9 @@
 import Mathlib.Probability.Independence.Basic
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
-import TensorEngine.Proofs.UpdateActions.NewtonSchulz
+import TensorEngine.Proofs.RuleCheck.PerOp4
 import TensorEngine.Proofs.UpdateActions.Entries
-import TensorEngine.Proofs.RuleCheck.Lower2
-import TensorEngine.Proofs.RuleCheck.Sizes
+import TensorEngine.Proofs.UpdateActions.NewtonSchulz
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false

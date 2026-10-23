@@ -8,7 +8,7 @@
    (`rulecheck`'s `sweep_builtin name=prenorm_stack_adam` / `prenorm_stack_half_adam`). `coherence` selects the stated
    propagated-change depth policy: untied blocks are read independently and tied blocks coherently. Lean core only
    (the `rulecheck` executable). -/
-import TensorEngine.Rules.Sweep
+import TensorEngine.Rules.Graph
 
 namespace TensorEngine.Rules
 

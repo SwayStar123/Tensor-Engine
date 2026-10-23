@@ -19,6 +19,19 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
 1. **Normalised-stream leftovers** (findings 2026-10-14). The exact norm min derives the external α = ½ rules; open:
    prove or refute the stated normalised-stream transport hypothesis for trained MLP / attention blocks (pathwise
    suffix transport O(1), branch outputs bounded away from zero); verify the external skew-orthogonal Adam theorem;
+   explain the α = ½ movement drift (L = 256 / 16: 0.70–0.74 at base lr 0.05) with more depths and seeds.
+
+   the α = ½ movement drift's cause is open (not a width effect); deciders: TP at L=1024 with more calculator seeds
+   (L=512 gave 0.108±0.011, 2.5 SE below the measured 0.12-0.13) and more measured seeds at the held-out depths; at α = ½
+
+   the normalised-stream transport hypothesis (parked 2026-10-23 after three gpt-6-astra rounds; exact suffix norms
+   ≈ 3, not growing from L = 16 to 64 on the finite grid (n ≤ 64 at L = 64; n = 128 only at L = 16),
+   `experiments/normalized_stream_transport.py`): missing are the init suffix
+   operator-norm bound for Gaussian blocks (with its finite-width n(L) condition) and the trained weighted-insertion
+   lemma (`docs/research/hdepth_one_step.md`); the L = 256 grid is unrun; verify the external skew-orthogonal Adam theorem;
+
+   suffix transport O(1), branch outputs bounded away from zero); verify the external skew-orthogonal Adam theorem
+   (parked 2026-10-23 after three rounds; numerically consistent; missing: (16));
    explain the α = ½ movement drift (L = 256 / 16: 0.70–0.74 at base lr 0.05) with more depths and seeds; at α = ½
    the k-norm gain's init L^-1/2 leaves `scores` at L^-1/2 (nondegeneracy unmet, reported as a linearised softmax
    read): decide whether that read is real or a gauge artifact of the gain.
@@ -47,21 +60,31 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
    - rule model (T14 E): lower bounds for pretrained weights; a witness with a trained, non-aligned grown part;
    - the trained-stack leftovers (HDEPTH for gradient-based histories, attention with growing heads or at α = ½,
      mixed optimizers, a nonzero Muon-history witness; the finite-horizon Adam restriction is done): P0.7.4;
-   - pinned multipliers and per-parameter structures of a pretrained derivation (`derive`'s overrides) are
-     solver-level, Python only: certify the pinned LP sequences (`claims/solver_certificates.py`) for the adapter stack
-     with the residual multiplier frozen.
+   - extend pinned-override certificates beyond the adapter residual/init: certify the per-parameter structures of a
+     pretrained derivation on the adapter stack and a case where an override changes a rule;
    Coverage of new primitives: P0.8.
 3. **Nondegeneracy through primitives** (workstream F):
-   - remaining positivity lemmas that compose at init (witness rows now resolve their producing op structurally);
+   - remaining positivity lemmas that compose at init (survey: `python tools/positivity_init_survey.py --no-frontier
+     --models deep_normalized_alpha_half,deep_normalized_logit`; normalized residual is blocked in 50 concrete init
+     rows for `deep_normalized_alpha_half` and 65 for `deep_normalized_logit`; a row is identified by model/optimizer,
+     parameter report, witness target, and row index; the full corpus remains unverified):
+     derive structural conditions for a nonzero attention common component, equal second moments of each
+     concat-gradient slice, and normalized-residual stream/branch orthogonality with norm-epsilon dominance. Concrete
+     concat backward slices are not represented in nondegeneracy reports, so their graph regression also remains open;
+     retain the proved upper-bound-only lerp decomposition term;
    - analyticity plus engine-generated interval certificates checked in Lean for training
      ("Θ(1) from step k");
-   - coefficient certificates: 83 of 92 limiting coefficients have kernel-checked interval certificates under stated
+   - coefficient certificates: 79 of 92 limiting coefficients have kernel-checked interval certificates under stated
      readings (2026-10-03, T4; `docs/done.md`): the kernel checks interval arithmetic of Python-built expression trees,
-     not that the number is the network's coefficient, and some lower enclosures are tiny (e.g. `mu[W_o]` ≥ 2.9e-25).
-     The 9 open, each with a stated reason: `mu[embed]`, `mu[ln_attn]`, `mu[W_q]`, `mu[W_k]`, `mu[W_v]`, `mu[q_norm]`,
-     `mu[k_norm]` (the gradient through attention, and the sum over K attended positions, not rank one) and
+     not that the number is the network's coefficient, and some lower enclosures are tiny.
+     The 13 open, each with a stated reason: `mu[embed]`, `mu[ln_attn]`, `mu[W_q]`, `mu[W_k]`, `mu[W_v]`, `mu[q_norm]`,
+     `mu[k_norm]`, `mu[W_o]` (attention or Adam-bracket gaps), `mu[W_in]` in MlpAdam, MlpTanhAdam and MlpGeluAdam
+     (Adam brackets not uniformly positive), and
      `alpha[res_attn]`, `alpha[res_mlp]` (they bind through the stream-change row, which carries the stated
      depth coherence, P0.7.4, not a per-op constant). Next:
+     - prove the product-space conditioning lemma that a sole-occurrence sign-symmetric Gaussian weight independent of
+       the other contribution and multiplier implies the two hypotheses of `centred_sum_noncancel`; the shipped rule
+       cites that theorem and states this bridge as `conditional_weight_independence`;
      - attention backward at init: all 7 remain open. External, unverified (`external/2026-10-16b:staged/results/qI_attention_init_coefficients.txt`, qB §1): mean-square tested-use
        coefficients via σ_K = E Σp², τ_K = E tr C², exact sign constants. Fit to `deep_transformer` (2026-10-16 map): its
        regime is H ∝ width at fixed head_dim, i.e. qI §6 (non-Gaussian scores, d ≥ 3), not the fixed-H Gaussian headline;
@@ -86,11 +109,16 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        reflection / half-line / 5/4 facts and the zero-variance case are known, the conditional-average step is the
        gap), with error-controlled quadrature past c = 10⁴. See `adam_feature_learning.md` (unverified analytic bracket). The Adam target is a different integral (findings
        2026-10-10); state and prove it separately. Gpt-6.1 and gpt-6-astra rounds (2026-10-08/10) did not reach either;
-     - the 9 open coefficients (7 need the attention joint-law lower bound above, 2 bind through depth coherence), and
+     - the 13 open coefficients (8 need the attention joint-law lower bound above, 2 bind through depth coherence, and
+       3 first-layer MLP Adam brackets are not uniformly positive on the constants box), and
        `monotone_shift_taylor` / `smooth_shift_taylor` (only their sup constants are proved; the elementary
        suprema and the `contract_init_forward` reconciliation are done, T14 C / D, `docs/done.md`);
-     - lift the depth-limit statements of the certificates (the stream's upper bound, the dominance rule: limits in L)
-       to a uniform bound, via the pre-norm results of P0.7.4 (`PreNormLimit`, `TrainedStack`).
+     - prove a damping-aware Adam update lower bound sufficient for `mu[W_o]`, or leave it unavailable. Its pairing
+       bracket is -7.638912156e-9 at the allowed corner `eps=1e-8`, `blocks=1024`, vocab=2,
+       width=keys=65536, `eps_norm=1e-12`, gains `(ln_attn,ln_f,ln_mlp)=(1/2,1/2,2)`, stds
+       `(embed,unembed,W_v,W_o,W_up,W_down)=(2,1/2,1/2,2,2,2)`. Its signal is 2.361087844e-9. The MLP path does not
+       repair it. The attention backward joint law remains the separate obstruction for the other
+       affected updates and `ln_attn`.
 4. **Tensor Programs Master Theorem, staged** (workstream D):
    1. **Single-matrix Gaussian conditioning completed; see `done.md`.** The original Monte Carlo failure
       remains unreproduced; its root cause is unverified.
@@ -98,22 +126,30 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
    3. NETSOR⊤;
    4. training (TP4).
    Plus the remaining L2/L3 items in `docs/formalization.md`. Rounds 4-6 done (`docs/done.md`). Open:
-   - Adam in the attention program (the update calculus and the first step are done, `attention_adam_first_step`; the
-     program needs Tensor Programs IVb outer nonlinearities for a rank-S gradient, with `adam_limit` as the template,
-     ~3k lines) and in the norm programs;
-   - attention step 2 beyond the proved frozen, single-head S = 2 case: general S, multiple heads and a trained
-     embedding;
-   - singular-Gram batches: repeated-input outputs are done for Adam and Muon (T3); Adam has only a conditional transfer
-     for arbitrary trained-network observables, so its concrete repeated-tanh empirical-average corollary remains open.
-     Weighted SGD has an unequal-weight execution test. Also open: dependent distinct inputs, B > d with distinct inputs
-     (the forward pivots at later steps), and Muon with unequal multiplicities (needs sample-indexed losses throughout
-     MuonBatch). ReLU remains excluded: `KinksOK` fails for repeated inputs;
-   - a Lean statement of the rank-r onset (zero-init B behind A x, r fixed; NETSOR⊤ assumes growing dims). The exact
-     structural analysis and stated-approximation predictions are implemented (`onset.orders`, findings 2026-10-12,
-     checked against every parameter and non-stream tensor row);
-     the representative-stream mismatch remains under P0.5.24. A Lean claim would
-     need the step dataflow over the engine's rules, or the two-step LoRA limit tied to it;
-   - TailUI for non-rank-stable programs; the initial-weight law in network form.
+   - Adam in the attention program: the finite-width rank-S gradient and weight-history identities and positive-epsilon
+     regularity are done under valid optimizer hypotheses. Still open: `attention_adam_t_steps_executed`, with a concrete
+     `GenX.Program` / `InMap` and action/event execution induction, then outer consistency, convergence and a nonzero-pivot
+     witness;
+   - Adam in the norm programs: Norm-Adam finite-state and conditional row groundwork is done; the `NormAdam.Inv` step
+     induction, run identity, outer consistency, limit, and pivot discharge remain (`norm_mlp_adam_*`);
+   - attention step 2 beyond the proved frozen, single-head S = 2 case: derive the general-S Gram table from the now
+     proved symbolic `fo`/`bo` same/opposite-before families, identify the closed form with `attnMomStar`, then prove
+     the executed limit, multiple heads and a trained embedding;
+   - singular-Gram batches: repeated-input outputs are done for Adam and Muon (T3), and Adam's five selectable trained
+     quantities and mixed-time degree-one empirical averages now transfer (`adam_batch_dedup_quantities`,
+     `adam_batch_tanh_repeated_avg`). Still open: unequal-multiplicity weighted Adam/Muon and weighted SGD;
+     dependent distinct inputs and B > d (later forward pivots). ReLU remains excluded (`KinksOK` fails);
+   - fixed-rank LoRA onset: derive the displayed fixed-gradient recurrence from a scalar loss; identify the squared-norm pushforward with a named scaled chi-square law; connect its moments and a nondegenerate Gaussian witness to the recurrence; prove executed two-step Adam adapter updates and noncancellation; expose the engine's generic output-change decomposition and check its cross-term for nonzero update exponents; extend fixed upstream gradients to changing-loss histories and the adapter stack; formalize engine step-dataflow and transient propagation; the representative-stream mismatch remains under P0.5.24;
+   - **Parked 2026-10-22:** TailUI for non-rank-stable Adam. Partial results: fixed-threshold scalar products and
+     finite sums are done, and the loss coefficient's fixed-threshold premise is proved (`adam_loss_scalar_bound`).
+     h2_t and δh2_t still
+     need a structure-sensitive moment bound for their dependent executed actions `W x/√n`; bounded coordinates of an
+     arbitrary matrix-dependent `x` do not suffice (aligning `x` with `m=o(n)` row sums makes the empirical q-th moment
+     grow as `(n/m)^(q-1)`). Mean-square closeness likewise does not transfer higher-order TailUI. Blocking lemma:
+     `tailUI_adam_executed_gvars` needs the finite-width conditional-Gaussian/correction-direction moment bound for
+     `gvarsT ... (AdamMlp.Xexec c)`.
+   - iid-network-law corollaries for Adam, Muon, ReLU SGD, and Adam+ReLU momentum
+     still need their optimizer-specific run-state identities (the finite-step SGD corollary is proved).
    (ε = 0 and α ∈ [½, 1) depth-uniformity for pre-norm: done under stated conditions, remainders under P0.7.4.
    Dimension classes and per-head blocks: done by cloud wave 2 (T10), remainders under P0.7.2.)
 5. **TP limit calculator follow-ups** (the calculator is done: `tensor_engine/tp/`, `provenance.py`). Open:
@@ -124,19 +160,23 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      (a) decide whether the default becomes "auto". Flipping it turns every graph that does not declare `uses`
      (default ONE, the TP limit) into rank one, the opposite of real training (batch x sequence >> width), and
      changes the behaviour dump;
-     (c) the momentum horizon multiplies R by at most 1/(1 - momentum), an O(1) factor, not modelled;
-     (d) at K ~ n, singular values below 0.0028 after normalisation are not lifted (the lifted fraction is 0.94, 0.91,
-     0.89 of n at n = 64, 128, 256): a constant-factor correction that grows with width;
+     (c) the momentum horizon: after t steps the filtered gradient's rank is at most t·B·P (1/(1 - momentum) is a
+     timescale, not a rank cap);
+     (d) growing-rank gradients under a flat spectrum eventually enter fixed-depth Newton–Schulz's linear branch
+     (normalised values ~ rank^-1/2 fall below 1/3.4445^5 ≈ 0.0021), where the update acts as a flat rank-R matrix.
+     Parked 2026-10-22 (attempt on `w-tpmuon-attempt`): derive the resulting rule and validate it on the executed
+     Newton–Schulz map and on the shipped default MUON in the MoE / grouped-stack TP tests; also open: exact Muon
+     damping beyond `updates.REACH`, a TP check against `Structure.FLAT`, the `offset`-with-table limit;
    - r^-1/2 fluctuation corrections after init: partly done (2026-10-03, T5) for fixed-dimension outputs whose LLN
      limit is exactly zero (`LimitModel(fluctuations=True)`, kept as a sampled CLT term). Open: growing-output moments,
-     and the own relative r^-1/2 correction of a nonzero LLN moment (dropped);
+     and a nonzero LLN moment's own relative r^-1/2 correction (dropped). Parked 2026-10-22 (attempt on branch
+     `w-tpfluct-attempt`): growing outputs need per-term coordinate provenance that survives reductions, renames and
+     mixed shared/independent sources (e.g. U[j] B[i]); the attempt did not reach it without regressing delta-rule limits;
    - Damped first steps (`damping`, findings 2026-10-12; reporting the generic first-order assumption and structural
      unknowns is done).
      Open:
-     - preregister prospective damping criteria in reachable history before treating later measurements as
-       confirmatory; the current criteria are post-hoc and the measurements are descriptive;
-     - systematically record `sqrt(v_hat) / eps` for every Adam parameter group before treating any earlier
-       base-eps-1 validation as normalized-Adam evidence;
+     - wire the opt-in observer (`experiments/damping_observation.py`) into both preregistered runners, then execute
+       and report the committed damping-history protocol; no result is claimed;
      - the tied head's `k_norm` step-1 update falls as r^-0.35 +- 0.06 (10 seeds; untied -0.49 as derived): find the
        init-gradient part the INIT reading misses;
      - explain PR #5's damped mHC recovery; the Sinkhorn gate's structurally vanishing first derivative leaves its
@@ -157,14 +197,14 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        diagnostics. Open: growing L2's width-dependent true-sum epsilon;
        graph-input and Stein zeros need a symbolic dependency DAG (and Gaussian integration by parts for Stein);
        deviation and broadcast moments need copy covariance; Sinkhorn projection cancellation needs symbolic projected
-       cotangents; smooth-map VJPs need polynomial-cost Taylor-mode propagation beyond degree eight;
-     - value symmetry of copies, the rest of class A: the exact first-block zeros are derived (`onset.first_block_null`);
-       derive the streams' deviation from copies (init: the per-stream gates' fluctuation, r^-1/2; after an update O(1)) by
-       propagating it through the delta rules from the stream-indexed parameters, and that a coefficient gradient is first
-       order in it (read gates, collapse) or second order (Sinkhorn gate): that gives the later blocks' r^-1 and the mixing
-       gates' onset from update 2, and retires `DISTINCT_STREAMS`;
+       cotangents; scalable exact multi-input smooth-map VJPs beyond degree 12 remain open (the exact path costs
+       exponentially many evaluations in the degree);
+     - value symmetry of copies, remaining class A: optimizer state beyond the first sign / Adam step is undetermined,
+       and the executed positive-epsilon row residual still needs a growing-axis scale;
      - certified null test remains open: tape conditioning can couple particle rows and the carried global parity proves
        neither row independence nor conditional sign symmetry, while a first-order Edgeworth bound is invalid at V = 8;
+     - the robust rerun's "noise (shrinks like N^-1/2)" verdict in `tp/compare.py` uses an uncalibrated 1.4x
+       coefficient cutoff; it needs a null-calibrated test at the operating point;
      - run the frontier replicas at P >= 64, V >= 8 and two or more training steps after deriving a fill-to-error bound;
        re-measure the DeepSeek replicas; treat Muon damping exactly when it wins only beyond `updates.REACH`; check
        Muon's rank structure against `Structure.FLAT` (class D is a documented convention); `offset` with a table has
@@ -210,7 +250,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
         `dI = 1`, `dO = d`. A general result needs a class-normalised Gram--Schmidt recursion, its rho-weighted Bessel and
         GIA statements, and a growing-ray transfer from arbitrary positive sequences `n_a(n) / n -> rho_a` (including
         inexact ratios), with a nonzero multi-class witness. Only then can `propagation_zdot` replace its square-class
-        statement and justify the generic `fan_in` / `fan_out` engine decomposition (item 2.4);
+        statement and justify the generic `fan_in` / `fan_out` engine decomposition (item 2.4). Parked 2026-10-22 after a gpt-6-astra round
+        that produced only definitions; first missing lemma: the block program's Z-dot coefficient equals the
+        class-filtered Gaussian projection coefficient (aspect ratio included);
       - uniqueness of the share fixed point beyond the contraction class (consumers coupled through one tensor's total);
    2. **Rectangular weights and per-head blocks in the master theorem** (done 2026-10-04/05, T10, area `Blocks`, `docs/done.md`).
       Open:
@@ -218,7 +260,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
          nonlinear in the moments), or a hypercontractive L^p (p > 2) bound for (1/m) sum |(W delta)_i|^p with delta
          W-measurable, or equicontinuity in the moments of the frozen-program averages. Also several layers, Adam, GQA / MQA
          training, S -> infinity as a block program, a Lean nondegeneracy witness for the all-trained step, a trained witness on
-         the random stream;
+         the random stream; Parked 2026-10-22 after a gpt-6-astra round with no limit result; first missing
+         lemma: the finite-T block unrolling with its finite-pivot rank bound;
       2. MoE: T >= 2 steps, a trained stream / readout, Adam, sigmoid / unnormalised gates in training, a Lean witness for the
          trained statistics, top-k over a GROWING number of experts with a capacity fraction (the threshold is an empirical
          quantile: needs its convergence, then `block_master_stat_piecewise` applies), the exact selection frequency k/N
@@ -241,13 +284,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
         trained network is not addressed, and the hypothesis of `sign_coherent_actions` (engine finding 6) stays an
         assumption for a backprop-trained network beyond the TP step.
       - Open:
-        - shared-weight diagnostics: compute the joint gradient of all uses; single-use probes are done (`docs/done.md`);
-          integrate the joint-use check in tensor_engine/frontend.py.
-        - derive the forward and roles-swapped backward P_eff coherence laws from supported structural rules and
-          explicit assumptions; shape counts and finite-size probes do not determine them;
+        - derive forward and roles-swapped coherence laws from structural rules and explicit assumptions; the Gaussian
+          block model is swap-symmetric, and graph provenance for its covariances is still absent;
         - gradient directions that change between steps / EMA mixing acting as a larger P_eff (still a hypothesis);
-        - tied embedding / head and shared QK: uses with DIFFERENT structure (lookup vs read) are not in the model (its
-          uses share one covariance); the same machinery with stacked uses;
+        - distinct-structure shared uses are diagnosed jointly but remain outside the population model;
         - reconcile w = P_eff γ² / S_qq (the summed gradient entry is √P_eff times the test use's own contribution)
           with the batch axis of `sde.py` (P2.13): the identity is exact in the model;
         - see `docs/research/moment_calculus.md` (unverified: reuse statistics, tied-readout self channel);
@@ -408,12 +448,11 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     small and noisy to reproduce it. It needs the GPU bases: decompose its output change per coordinate and check
     outlier coordinates / the last MLP's activation scale (if it is a coordinate effect it is an RMS-over-coordinates
     artefact, not a rate), and the last hidden layer's scale (u) at the end of pretraining;
-  - SGD / damped onset: `onset.orders` predicts no fixed-step onset; a linearised recurrence predicts
-    ~½ ln n / ln λ steps (findings 2026-10-12). Open: λ (the near-saddle growth per step) from theory; Adam's eps
-    rule tracks the training gradient, so a
-    zero-init parameter's deficient first gradients are damping-dominated once the deficit exceeds eps's constant:
-    decide whether eps should track the smallest gradient the step must stay sign-like for; the observed SGD
-    finite-width onsets are descriptive only: a calibrated test needs a null for the censored crossing-time distribution;
+  - SGD / damped onset: a math helper gives the conditional leading log-width coefficient for an explicit scalar
+    deficit and supplied zero-diagonal two-factor Jacobian (findings 2026-10-22). Open: derive product-pair structure
+    and its Jacobian from graph rules before attaching this prediction to `onset.orders`; extend to block Jacobians;
+    calibrate shipped-path SGD crossings, including the undetermined amplitude/threshold intercept. The required O(1)
+    derivatives remain task statistics;
   - Adam / Muon finite-width validation remains open: calibrate an Adam curve detector on separate seeds, test
     removed/sign-flipped/step-shuffled/time-shifted nulls, validate the proposed 1/k transient on held-out seeds,
     derive the absent relative correction of a nonzero LLN moment, and validate Muon. TP RMS truncation handles only
@@ -457,8 +496,6 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     (Bordelon et al. Result 1), a degeneracy no desideratum states; establish or reject the aligned-change regime for
     every optimizer with a calibrated acceptance test of the trained-logit slope (predeclared step, width range, null,
     threshold shown to reject a wrong exponent; Adam's slope is clearly negative at 4-10 steps, the damped regime).
-  - certify a contraction gap for a shipped decay gate in the executed dtype (e.g. a provable range <= 1 - delta);
-    every shipped gate currently leaves growing memory an explicit unresolved assumption under float32;
   - determine whether every finite lexicographic maximum lies in the certified gauge cone for each shipped derivation;
     this needs a certified Pareto frontier (the general implication is false, `docs/done.md`);
   - certify the symmetry of the derivation's tensors in Lean (`uniqueness.symmetry_problems` is Python): a rule-level
@@ -503,6 +540,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
         ε), the ε = 0 sup bound is iteration-uniform by a Dobrushin recursion conditional on kernel floors (F) for the
         row-normalised states, the weighted-L2 bound needs the marginal-oscillation summability (H_osc); Lean targets
         listed there, ε > 0 sup bound conjectured;
+      - S5b (copied-stream column sums, ε > 0; distinct from the S3 sup-bound above): conjectured, with a proof outline
+        in `spectral_view.md` §1.5 (steps 1 and 6 written, 2-4 stated, 5 and 7 sketched); no Lean;
       - the DeepSeek P3.2 damping case now derives, but its damping step hits `ScaleTooComplex` (33 > 32 monomials in
         `route.delta` via `_product_delta`); `tests/test_damping_regime.py` pins it;
       - centered backward remains conservative for input-dependent or random Jacobians (`dropout`, `delta_rule`,
@@ -515,6 +554,12 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       - the measured copy-aware gradients (read gates n^-1, Sinkhorn gate n^-3/2, step-1 deficits) rest on near-unit
         row sums and a small eps: execute an iteration schedule growing logarithmically in the axes, state or derive its
         `C rho^K` contraction law, and retain both constants before using the residual scale in copy backpropagation;
+      - the eps=0 two-step TP fixture checks every reported copy deviation (only `xh` is n^-1/2 at step 1), but the
+        residual gate's transient gradient is smaller than `onset.orders`: TP n^-3/2 at gradient step 0 against n^-1/2
+        at onset step 1 (finite width follows TP), TP n^-1 at step 1 against n^0 (findings 2026-10-23 "mHC first-step
+        copy deviations and residual-gate transient orders"). Resolve the transient gate-gradient
+        derivation, and the `xh` deviation (TP n^-1/2 at step 1, engine n^0; finite width
+        n^-1/2 through step 2).
       - `mix`'s fixed-sum change path and the combination logic of `copy_backward` (which overwrites gradients:
         `sinkhorn`'s fixed-size eps-scaled bound, `mix`'s rescaling shortcut, the centered overrides) are not in the Lean
         rule model;
@@ -545,8 +590,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
   - **Open, all new primitives:**
     - Tensor Programs limits: done (T12, every registered primitive has one; `tests/test_tp_primitives.py`);
     - Lean rule-model constructors and the rulecheck differential for the new kinds;
-    - isolated numerical cases for the kinds in `tests/test_conformance.py::WITHOUT_OWN_CASE`; each must vary the
-      dimensions and attributes read by its rule rather than reuse a shared full-model graph;
+    - isolated numerical cases for the kinds in `tests/test_conformance.py::WITHOUT_OWN_CASE`; each variant must
+      contain one target op, vary every rule-read branch (including linear initialization/reuse, all norm kinds and
+      reshape slices), retain target input gradients by graph edge, and beat an empirical null without expected-failure
+      opt-outs; mutation controls must remain solvable and identify the failing variant and quantity;
   - **Validation:**
     - coordinate checks along width / depth / experts are done (findings);
     - lr transfer along width on the DeepSeek-V4 replica is done (3 seeds): the engine's optimum stays put, one
@@ -589,13 +636,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        they could order parts by it.
        **Regime reads:** enforce norm init reads; represent composite residual and `depth_read` gains; improve
        attained-change provenance; certify non-vanishing verdicts against C0-C7 (unverified external note
-       external/2026-10-16b). Resolve the reads left `unknown`: the four mHC Sinkhorn reads per
-       DeepSeek V4 / V4.1 replica (PR #22: the copy-deviation envelope is Θ(1), no attained contribution) need an
-       attained lower bound on the Sinkhorn logit-Jacobian to become nondegenerate (or a proof they vanish). Spectral
-       route (`docs/research/spectral_view.md` §1, S4): at ε = 0 the forward Jacobian has the iteration-uniform
-       pointwise lower bound (f/(4n))·Δ(dZ) (Δ the cross-ratio oscillation), an attained v − size only along families
-       with Δ(dZ) = Θ(‖dZ‖_∞). Which downstream cotangents the finite or limit map's adjoint annihilates (the read's
-       nondegeneracy) is not treated there and stays open.
+       external/2026-10-16b). The four mHC Sinkhorn reads stay `unknown`: their copied-stream gradient is the defect
+       eps C rho^(K-1) (exact zero only at eps = 0; findings 2026-10-23). Open astra target (statement in
+       `docs/research/spectral_view.md` 1.5): executed Sinkhorn column-sum sensitivity <= eps C rho^(K-1), rho < 1 from
+       the entry floor; then the engine can state a coefficient instead of the unproved C, rho.
     2. **Conformance on the user's module: done.** See `docs/done.md`; fused attention intermediates remain
        unobservable, while depth is numerically covered by an observable residual stack.
     3. **Frontend reach.** The community-model corpus records trace outcomes.
@@ -711,15 +755,21 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
         $L^{-\alpha}$ residual factors. Open: lower and execute the paper's width-varying per-head ALiBi table through
         `frontend.trace(check=True)`; that lowering is not implemented.
 
-11. **Paper-reference follow-ups** (2026-10-06). `docs/papers/` (56 source-anchored paper files) was built by
-    comparing each paper with the files that cite it. Its 9b sections list where our files disagree; open items:
-    3. **Gain learning rate.** Independent-cotangent first-step theory checked (findings 2026-10-07). Open:
-       trained-cotangent anti-concentration and nonvanishing weighted-$\ell_1$ alignment after finitely many steps,
-       the $R_{ij}=\Theta(n^{-1/2})$ initialization, and a gain-only GPU transfer sweep.  Operator-size and rank bounds
-       do not imply the trained conditions; the $R_{ij}=\Theta(n^{-1})$ initialization is derived (findings 2026-10-15).
-    - **Post-filter SDE transfer validation.** Width-16 shipped-path ratios are descriptive only (findings 2026-10-11).
-      Calibrate `_paired_log_effect` through enough complete independent 12-pair `_noise_with_decay_run` null
-      experiments, freeze a justified margin before new seeds, and check longer common horizons.
+11. **Paper-reference follow-ups.** The shallow-horizon and audited CompleteP/Complete(d)P 9b references use
+    checked content citations (the whole target sentence or row); 163 of the 188 `PAPER_CLAIM_RECORDS` fields have
+    evidence parsed from literal TeX excerpts in `docs/papers` (strict parser: an undefined symbol is an error), the
+    other 25 carry a reason in `UNSOURCED_PAPER_CLAIMS` and are pinned in the test: `MUON_SPECTRAL` and `POWER_LINES_ADAMW` (all fields); `TP5_TABLE3` input and bias
+    `init_std`; `COMPLETE_D_P_TRANSFORMER` `q_norm0` lr and eps; the two MSSP router multipliers;
+    `DEPTH_COHERENCE_CLAIMS` own/prop and the `COMPLETE_D_P` multiplier; `MULTIHEAD_LIMITS` in
+    `ATTENTION_LOGIT_SCALE`; both `ATTENTION_LOGIT_SCALE_HEADS`.
+    3. **Gain learning rate.** The constant gain lr rests on an unproved, unstated trained-cotangent premise
+       (`docs/research/gain_cotangent_nondegeneracy.md`). Open: derive it, including a bound for the actual
+       coupled-minus-reference remainder; prove the $R_{ij}=\Theta(n^{-1/2})$ premise; state the positive-epsilon and
+       accumulated-moment conditions Adam needs; an engine-checkable form needs the graph IR to identify the reference
+       cotangent. The gain-only GPU transfer sweep needs a JUPITER Slurm bundle.
+    - **Post-filter SDE transfer validation.** Open: calibrate each batch/duration residual with a condition-matched,
+      defensibly exchangeable known null, then settle fixed-beta transfer. The three-block batch and duration-through-16x
+      measurements are descriptive, and the duration residual remains unexplained (findings 2026-10-22).
 
     6. **Adam feature learning (formalization).** The independent-row SGD support condition, its ReLU/GELU/SiLU
        corollaries, and shipped bias-corrected Adam first-step positivity on the training input are proved
@@ -742,14 +792,13 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        (`docs/papers/tp4b.md` 9a). See `adam_feature_learning.md`, transformer section (unverified: no uniform temporal floor). For the six-input batch counterexample, prove the conjectured population cancellation
        as an exact every-step width-limit invariant; the finite-width regression reports only four-width fitted slopes and
        proves neither a rate nor that invariant.
-    - **Post-filter SDE transfer validation.** Validate a justified transfer null for fixed β at the operating point, with held-out power controls (a held-out fixed-β batch check exceeded the current regression tolerance:
-      noise or a real failure of the rule; settle which).
     Done in a separate session (2026-10-06; findings): the weight-decay equilibrium under momentum (claim part (d), the
     correlation factor K), the Malladi / Complete(d)P attributions, and CLAUDE.md's ε ∝ B^-1/2. Still open from it:
-    - **Power Lines decay conflict.** The engine's constant decay horizon is derived, but its equivalence to
-      final-loss-optimal decay under horizon rescaling is unproved (findings 2026-10-10). Justify that bridge or keep
-      it as an explicit extra assumption; run arm D and merge arm N with the P2.16 wd-transfer sweep. External,
-      unverified (`adam_clock_rule.md`, 2026-10-16 section): in its power-law quadratic model a constant horizon is optimal only at spectral matching and −0.527 is not a joint optimum.
+    - **Power Lines decay conflict.** The external power-law quadratic argument remains unverified: its asserted
+      reduced risk and global-optimum exclusions need a complete derivation; the exact-recursion numerics are
+      exploratory, with no conclusion (findings 2026-10-22). Only a complete result can justify a model-scoped
+      final-loss qualification; generic schedules report trajectory matching only. Then run GPU arm D and merge GPU arm N with the
+      P2.16 wd-transfer sweep; both require a JUPITER Slurm bundle.
     - **SDE limit for transforms that normalise after the momentum filter.** Gaussian scalar sign has the exact local
       susceptibility and integrated-covariance scaling, yielding the weak-force response exponent only for
       $0\leq\kappa<1$. Open first: for coordinatewise $m/\sqrt{v+\epsilon}$ under Gaussian innovations, prove a
@@ -757,12 +806,19 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       versus $\beta_1$ regime. Then derive its susceptibility and covariance-kernel limits; settle the executed Muon
       polynomial under a spectral condition (or give a degenerating-spectrum counterexample); prove the diffusion for
       $\kappa<1$, integrated-OU endpoint for $\kappa=1$, and homogenisation corrector; and consume validated response
-      declarations in the joint lr / beta engine rule with an executed-path regression.
+      declarations in the joint lr / beta engine rule with an executed-path regression. Parked: the Adam denominator bound
+      and Muon spectral-gap condition remain unproved.
+
+12. **Test runtime follow-up.** Cut the uncached rulecheck corpus build further (no case, input, assertion or output
+    change, no caching of mutable objects); measure `pytest -n 4 --dist loadfile` in a Codex Cloud CPU task. Lean
+    fan-out (~230 proofs import the whole rule model) stays parked.
 
 12. **Test runtime follow-up.** Reduce the uncached rulecheck corpus build and witness replay further, then re-measure
-    Windows `pytest -n 4` (no caching of mutable objects). Lean incremental cost is structural (parked 2026-10-13, branch
-    `impl3-leanimp-1629b`): ~230 proofs import the whole rule model; a real reduction needs proofs to depend only on
-    the claims they use.
+    Windows `pytest -n 4` (no caching of mutable objects). Lean incremental cost, remaining (`docs/done.md` 2026-10-14): a
+    `delta` edit rebuilds 84 modules (2.7x), as `forward` calls `delta` and every whole-graph theorem is stated about
+    `forward`; isolating it needs per-rule statements. `Rules.Exp` / `Claim` / `Op`, `Ops`, `OpsReal` stay hubs
+    (160-850 modules; `Ops` is used by 589 at declaration level). Per-claim generated statement files measured no gain
+    over per-area ones (11.7 vs 11.4 modules) for 511 more Lean modules (about +25% full-build CPU).
 
 ## P1 — the lr-free recipe
 
@@ -1010,6 +1066,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     sampled-map transforms across seeds (it should be calibrated to its nominal level).
 26. The execution golden is platform-sensitive (float round-off on another OS / torch changes thousands of rows), so
     cloud workers cannot validate it. Consider tolerance-based comparison for float rows.
+27. Release-run harness: run the real GPU validation ladder; Stage 1 artifact/schema hardening, synthetic analysis,
+    gate boundaries, one-command Stage 2/3 advancement and preprocessing are covered, but hardware and training
+    outcomes remain unverified.
 
 ## Open questions (not tasks yet)
 

@@ -9,7 +9,7 @@ import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Independence.Basic
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
-import TensorEngine.Proofs.RuleBundles.ResidualBundle
+import TensorEngine.Proofs.RuleBundles.Residual
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false
@@ -19,8 +19,6 @@ set_option linter.unusedVariables false
 open MeasureTheory ProbabilityTheory
 
 namespace TensorEngine.Rules.Bundles
-
-open Exp Claims
 
 variable {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
 

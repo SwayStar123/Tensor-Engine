@@ -1,7 +1,7 @@
 /- The relu instance of the stream's limit recursion: F(q) = E relu(√q Z)² = q/2, so q_l = s0² (1 + c² σw²/2)^l. -/
 import Mathlib.Probability.Moments.Basic
+import TensorEngine.Proofs.ElementwiseBasic
 import TensorEngine.Proofs.ResidualLimit.Init
-import TensorEngine.Proofs.Elementwise
 
 open MeasureTheory ProbabilityTheory Filter Topology
 

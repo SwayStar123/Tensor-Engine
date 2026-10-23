@@ -10,6 +10,7 @@
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import Mathlib.Algebra.Order.Chebyshev
+import TensorEngine.Proofs.Programs.Stability.Transfer
 import TensorEngine.Proofs.StableDegree.Clip
 
 open MeasureTheory ProbabilityTheory Filter Topology Finset

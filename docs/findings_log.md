@@ -1,6 +1,6 @@
 # Findings log
 
-The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
+The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
 ## 2026-10-22 — Physical-axis L2 follows its reduced count
@@ -8,6 +8,106 @@ The full dated entries, newest first; kept verbatim. The summary of current beli
 The exponent IR maps a reduced batch axis to B and a reduced position axis to its traced extent. Init prediction
 and execution agree on B^-1/2 or T^-1/2 for iid inputs. `F.normalize(eps)` clamps the norm at eps and is modelled as
 that clamp (prediction, dominance), not as an eps added to the squared norm; its radial share and TP limit are rejected.
+
+## 2026-10-22 — Post-filter transfer residuals remain descriptive
+
+Width-16 pure-noise fixture. The exact filter and coupled-decay recursion with Muon's sampled Newton-Schulz map
+predicts tail-energy ratios (three 12-pair blocks measured):
+
+- batch 4 to 16: 0.686 (0.680-0.683), within 1%, log residual -0.004 to -0.008;
+- 4x tokens: 1.091 (1.054-1.086);
+- 16x tokens: 1.113 (1.033-1.080).
+
+Duration falls 0.4-7.2% short (log residual -0.004 to -0.075). The prediction's own error band, every step correlation
+shifted coherently by the map's standard error plus interpolation estimate, is a first-order worst case, too wide at
+16x (+-30%) to separate map error from a real shortfall: the duration shortfall is neither explained nor excluded.
+In one 12-pair block the earlier scaling of 1 - beta1 with SDE time measured 0.193 (batch) and 5.02 (4x tokens), over
+10x further from the prediction in log than the fixed rule. A 299-block base/base log-effect maximum (0.093) was not
+used: those independent pairs are not an exchangeable null for the paired, prefix-sharing cross-condition residuals, so
+no acceptance verdict is drawn.
+
+## 2026-10-22 — Power-law decay asymptotics remain unverified
+
+Exploratory exact-recursion numerics (`tools/verify_power_lines_decay.py`, bounded multi-start, two mode truncations)
+measured exposure slopes over D = 256..2048 of +0.103 (alpha<beta), -0.009 (alpha=beta) and -0.062 (alpha>beta), and a
+fixed-eta horizon slope of -0.527 (D = 2048..16384; -0.5274 vs the quoted -0.527). Each is one interval slope over four
+durations: no conclusion about the asymptotics. The external power-law quadratic claims and the exclusion of a
+joint-optimal Power Lines exponent remain unverified. The engine reports its trajectory-matching decay rule without a
+final-loss-optimality qualification. GPU arms D and N require a JUPITER Slurm bundle.
+
+## 2026-10-23 — Sinkhorn's copied-stream cotangent is a contracting defect, exact zero only at epsilon zero
+
+Refines 2026-10-15 "Width-constant positive epsilon retains Sinkhorn's source-constant cotangent": that term was an
+upper bound. For identical stream copies the loss sees the mixing through its column sums only (cotangent
+column-constant); executed, the response contracts per iteration (checked at K = 1..5 in `tests/test_streammix.py`: by
+eps at uniform logits, by rho ~ 0.06 at logits of scale 0.1 (the replicas' init), ~0.3 at scale 1, rho -> 1 as the logit
+range grows). At the executed K = 20 the defect is below fp64 resolution on the replica, so it is not measurable there;
+the engine's mixing gates are in practice untrained. It is exactly zero only at eps = 0 (column sums identically one), not
+by permutation symmetry: symmetric logits with eps > 0 keep a nonzero defect, and the replicas' first-block logits (a
+random per-copy linear) are not symmetric anyway. Without a declared iteration growth
+(`Assumptions.sinkhorn_defect_decay`) the engine states the formula eps C rho^(K-1) (C, rho unproved; open Lean target,
+spectral_view.md 1.5) and keeps the gradient scale as the upper bound; the declaration contracts it by the stated
+exponents. The reads stay `unknown`; a conditional nondegenerate reading (cross-ratio premise) was considered and never shipped.
+
+## 2026-10-23 — mHC first-step copy deviations and residual-gate transient orders
+
+In the zero-epsilon two-step hyper-residual TP fixture the reported copy deviations agree with the engine at the steady
+step, and at step 1 except `xh` (TP n^-1/2, engine n^0). `W_res`, `S_res`, `B` are n^0 from step 1. An earlier
+reading (n^-1/2 deviations; gate gradient exactly zero at step 0) was an artifact of the TP backward window of r^-1/2,
+removed by 71700a43 (reverse mode keeps the forward window; restored after a merge by 1f56aeb1). The residual gate's
+gradient is now n^-3/2 at gradient step 0 against the engine's n^-1/2 at onset step 1, and n^-1 at step 1 against n^0
+(onset step 2). Finite width (widths 16..1024, 6-8 seeds, layer 1): the gate gradient falls like r^-1.7 at step 0
+(TP's side) and r^-0.6 at step 1; the step-1 `W_res` deviation plateaus (slope 0.00), supporting n^0. The finite `xh`
+deviation is r^-0.5 at steps 0, 1 and 2, so TP's step-1 order is reproduced but the n^0 at step 2 is not at these
+widths. The gate-gradient transient and `xh` orders remain open.
+
+## 2026-10-22 — Half-depth normalised attention trades linearised scores for laziness
+
+At branch scale $L^{-1/2}$, the exact LP gives Q/K-gain product $L^{-1/2}$; forcing unit gains keeps scores $\Theta(1)$
+but makes their change $L^{-1/2}$, and the checked infeasibility witness shows stability and the stated desiderata
+cannot all hold (`experiments/half_depth_scores.py`).
+
+## 2026-10-22 — Alpha-half drift is not a width effect; the bootstrap is inconclusive
+
+The completed five-seed grid changes by 0.00006 (L=64) and 0.0054 (L=256, 4%) from n=64 to n=512, well inside the
+preregistered width-effect threshold of 0.1 (itself loose), so the downward drift of the movement is not a
+finite-width effect. No depth series meets the preregistered 90% seed-bootstrap condition: finite-correction win
+fractions are 0.426, 0.277 and 0.464 at base lr 0.05 (n=64,128,256), while base lr 0.5 is saturated near 0.8; all
+series are inconclusive, so neither a finite-depth correction nor genuine depth dependence is licensed. The shipped TP
+width limit at the matching base lr gives 0.160, 0.131, 0.132, 0.142, 0.124, 0.108 at L=16..512 (3 calculator seeds, sd
+0.01-0.03): consistent with the measurements through L=256 (no order-one discrepancy; L=32 and 64 about 2 standard
+errors low) but about 2.5 standard errors below them at L=512, where they are flat. It is non-monotone and does not
+yet say whether it flattens to a limit. (An earlier comparison set base-lr-0.5 TP values, 0.88, 0.79, 0.80, against the 0.05 measurements; that
+rate mismatch was the apparent discrepancy.)
+
+## 2026-10-23 — Normalised-stream transport remains conditional
+
+The engine needs a simultaneous operator-norm bound for every tangent suffix along the interpolation paths of a fixed
+number of optimizer steps, not merely bounded forward states or expected growth of one tangent vector. The fixed-point obstruction in the external source (ninth follow-up of
+`research/hdepth_one_step.md`) explains why normalisation by itself is insufficient, but it is not an
+engine-law Gaussian initialization or Adam-path counterexample and has no engine formal claim. The trained Gaussian
+MLP and attention width-first suffix-operator lemma remains open.
+
+## 2026-10-22 — Product-onset coefficient is conditional
+
+For a verified scalar product saddle, the supplied constant Jacobian gives `ln(λ)` and leading crossing coefficient
+`d / ln(λ)`; amplitude and threshold leave an unknown O(1) intercept. The noisy rank test calibrates only the detector.
+
+## 2026-10-22 — Smooth-map series use exact jets within an explicit budget
+
+Circular interpolation aliased omitted nonpolynomial coefficients into the retained window, so it and its
+fallback were removed. Smooth maps now use exact Taylor jets through degree 12 at a cost exponential in the degree;
+denser maps reject with the operation, degree, gap, window, budget degree and number of corrections.
+
+## 2026-10-22 — Executed bounded decay has a float32 contraction gap
+
+`bounded_decay` caps supported floating outputs so their float32 conversion is at most `1 - 2^-24`; execution tests
+cover saturation, infinities, and gradients.
+
+## 2026-10-22 — A depth supremum is not a uniform lower coefficient
+
+For conditionally orthogonal gradient branches of unequal depth order, the uniform lower mean-square coefficient keeps
+only the dominant branch. The depth-one lift of a decaying branch is an upper bound, not an exact lower coefficient.
 
 ## 2026-10-22 — Norm epsilon is exact; frontier fill remains diagnostic
 
@@ -17,6 +117,17 @@ No theory-derived bound connects `Trace.fill` to exponent or comparison error, s
 with the complete run configuration but make no validity verdict from it. The P=64 K3/Adam attempt exceeded 40 CPU
 minutes; P=32 completed with fill 1.0, but neither run established a result and no frontier result was preserved.
 
+## 2026-10-22 — Correction: the LoRA law is only identified as a squared-norm pushforward
+
+The formal result identifies the first change in the closed-form fixed-gradient recurrence with the squared-norm pushforward of the product Gaussian row law. It does not derive the gradients from a loss or prove a named chi-square law, connected moments, nondegeneracy, or an Adam history; those claims remain open.
+
+## 2026-10-22 — Fixed-rank LoRA's first fixed-gradient change has squared-norm form
+
+For a fixed input and upstream gradient, the assumed-gradient zero-init recurrence gives the first adapter-output change as a
+constant times `sum_k (A_k x)^2`. With `r` independent Gaussian rows this is a scaled chi-square-`r` variable, so at
+fixed `r` the requested Gaussian law is false (except degenerate zero scales). Lean proves the two-step algebra and
+Gaussian squared-norm pushforward. Identifying its moments or named chi-square law, deriving the displayed gradients
+from a loss, and proving changing-loss or Adam histories remain open.
 ## 2026-10-22 — Smooth-map VJPs explicitly reject windows requiring degree above eight
 
 The general pullback still enumerates Taylor combinations and is therefore supported only through degree eight. It
@@ -65,6 +176,7 @@ $\sigma^{-1}(1-\beta)^{-1/2}$ and integrated covariance proportional to $(1-\bet
 this proves the conjectured mean-response exponent for $0\leq\kappa<1$. The $\kappa=1$ response is instead an order-one
 nonlinear Gaussian CDF expression. RMS and matrix maps still need uniform denominator or spectral control, so this
 instance does not justify inferring a response law from homogeneity.
+
 ## 2026-10-22 — Same-estimator calibration leaves the Muon router contrast unresolved
 
 The calibration uses 512 independent ensembles per measurement: one shuffled numerator divided by an

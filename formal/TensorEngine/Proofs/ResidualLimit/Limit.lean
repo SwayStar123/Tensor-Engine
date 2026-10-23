@@ -1,11 +1,10 @@
 /- The residual network's T-step training program converges (master theorem for mean-square stable NETSOR⊤+
    programs): every degree-1 pseudo-Lipschitz average of the G-vars and every moment converges in probability to its
    limit row-map value, with no nondegeneracy hypothesis. -/
-import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
-import Mathlib.Algebra.BigOperators.Ring.Finset
-import TensorEngine.Proofs.ResidualLimit.RowsPL
 import TensorEngine.Proofs.Programs.Degenerate.Frozen
+import TensorEngine.Proofs.ResidualLimit.RowsPL
+import TensorEngine.Proofs.ResidualLimit.RowsStab
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology
 

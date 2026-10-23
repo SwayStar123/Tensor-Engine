@@ -7,10 +7,8 @@ import Mathlib.Basic.Real.Sign
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Generated.Calculus
-import TensorEngine.Proofs.Common
 import TensorEngine.Proofs.AttnCalc.NewtonSchulz
 import TensorEngine.Proofs.AttnCalc.Rotated
-import TensorEngine.Proofs.AttnCalc2.AdamTwoSided
 
 open MeasureTheory ProbabilityTheory
 

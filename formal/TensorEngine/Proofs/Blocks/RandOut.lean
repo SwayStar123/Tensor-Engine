@@ -10,10 +10,7 @@
    rest the rows are N(0, I ⊗ G_o) with G_o the empirical output Gram (`integral_mulVec_stdG`); G_o → K_o in probability
    by the master theorem itself (`block_master_free` for the block statistic (1/dh) Σ_c o_pc o_qc), and N(0, I ⊗ G)
    is weakly continuous in G over positive semidefinite matrices (`gaussInt_tendsto`, Lévy). -/
-import Mathlib.Analysis.Real.Sqrt
-import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
-import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Blocks.RandGen
 
 open MeasureTheory ProbabilityTheory Filter Topology Matrix

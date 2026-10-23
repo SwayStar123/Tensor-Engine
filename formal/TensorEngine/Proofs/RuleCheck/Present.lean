@@ -1,13 +1,14 @@
 /- Generic tools for the remaining per-op theorems: `rules._present` with optional inputs read through `OptScale`
    (an absent change is a zero quantity), and the algebra of `UpperSum` (shift by a factor, append, single term). -/
-import TensorEngine.Proofs.RuleCheck.Delta2
+import TensorEngine.Proofs.RuleCheck.DeltaBasic
+import TensorEngine.Proofs.RuleCheck.ForwardBasic
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false
 
 namespace TensorEngine.Rules
 
-open Exp Claims
+open Exp
 
 variable {A : Finset String} {r : String → ℝ}
 

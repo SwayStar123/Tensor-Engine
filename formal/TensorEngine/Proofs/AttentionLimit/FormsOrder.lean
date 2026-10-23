@@ -8,7 +8,6 @@
    B + 7 (dp). The forms of block t are bounded by B + 8. -/
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.AttentionLimit.Forms
-import TensorEngine.Proofs.AttentionLimit.ExecGen
 
 open Finset
 

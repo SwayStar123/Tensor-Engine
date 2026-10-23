@@ -3,17 +3,8 @@
    `card_le_of_separated`: an ε-separated subset of the closed unit ball of ℝ^n has at most (1 + 2/ε)^n points
    (the balls of radius ε/2 around its points are disjoint and lie in the ball of radius 1 + ε/2; Haar measure
    scales balls by r^n). `exists_net`: a maximal ε-separated subset (of maximal cardinality) is an ε-net. -/
-import Mathlib.Algebra.BigOperators.Ring.Finset
 import Mathlib.MeasureTheory.Constructions.HaarToSphere
-import Mathlib.MeasureTheory.Constructions.BorelSpace.Metric
 import Mathlib.Probability.Distributions.Gaussian.Real
-import Mathlib.Data.Finset.Basic
-import Mathlib.MeasureTheory.Measure.MeasureSpaceDef
-import Mathlib.Basic.Real.Basic
-import Mathlib.Tactic.Ring
-import Mathlib.Tactic.Linarith
-import Mathlib.Tactic.Positivity
-import Mathlib.Tactic.FieldSimp
 
 open MeasureTheory Finset
 

@@ -8,9 +8,8 @@ import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Generated.Pairing
-import TensorEngine.Proofs.Common
-import TensorEngine.Proofs.Updates
 import TensorEngine.Proofs.Pairing.Lemmas
+import TensorEngine.Proofs.Updates
 
 open MeasureTheory ProbabilityTheory
 

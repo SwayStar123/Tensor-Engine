@@ -1,8 +1,6 @@
 /- The tail of the normal CDF through the moments: 1 − Φ(√2 t) = e^{−t²} J_0(t) / √π (`one_sub_normCdf`), hence for
    t ≥ 0 Laplace's representation 1 − erf t = e^{−t²} / (√π (t + ρ_0(t))) (`one_sub_erf_eq`), where ρ_0 = J_1/J_0
    is the head of the continued fraction ρ_n (t + ρ_{n+1}) = (n+1)/2 (`Moments.lean`). -/
-import Mathlib.Analysis.Real.Sqrt
-import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.ErfBridge.Moments
 import TensorEngine.Proofs.Gelu.Cdf

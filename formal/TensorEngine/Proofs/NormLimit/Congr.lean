@@ -2,8 +2,8 @@
    (congruence lemmas), so evaluating them on the truncated arrays the program's nonlinearities see gives the same value as
    on the full arrays. -/
 import Mathlib.Probability.Moments.Basic
-import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.NormLimit.Idx
+import TensorEngine.Proofs.NormLimit.PL
 
 open MeasureTheory ProbabilityTheory Finset
 

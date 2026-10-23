@@ -11,9 +11,8 @@
    What this shows: every hypothesis of `ResidualBase` and of the deep readings (`ResidualBase.toDeep`) is satisfiable
    on a growing depth ray, with the engine's exponents (multiplier depth^-1, depth sums [depth] / [depth/2]). It does
    not show that the propagated changes of a TRAINED stack are orthogonal. -/
-import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
-import TensorEngine.Proofs.RuleBundles.Restate
+import TensorEngine.Proofs.RuleBundles.Deep
 import TensorEngine.Proofs.RuleCheck.Witness
 
 set_option linter.unusedSimpArgs false
@@ -26,7 +25,7 @@ open MeasureTheory ProbabilityTheory
 
 namespace TensorEngine.Rules.Bundles
 
-open Exp Claims
+open Exp
 
 /-- The ray: the axis "depth" with rate 1. -/
 abbrev rsA : Finset String := {"depth"}

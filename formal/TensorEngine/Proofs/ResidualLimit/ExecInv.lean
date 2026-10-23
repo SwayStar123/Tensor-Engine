@@ -6,9 +6,7 @@
    and transposed (`rInv`). Given the invariant, the executed forward pass at step t is `val` of the program's rows
    (`rInv_X`), its output is the program's moment f_t (`rInv_out`), its backprop signals are `val` (`rInv_D`), and one
    more executed step preserves the invariant (`rInv_succ`). At every width and every weight value. -/
-import Mathlib.Analysis.Real.Sqrt
 import Mathlib.Probability.Moments.Basic
-import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.ResidualLimit.ExecProg
 import TensorEngine.Proofs.ResidualLimit.OneStep
 

@@ -22,6 +22,7 @@ import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Programs.Stability.Perturb
+import TensorEngine.Proofs.Programs.Stability.Transfer
 
 open MeasureTheory ProbabilityTheory Filter Finset
 

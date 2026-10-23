@@ -1,84 +1,61 @@
-"""Batch/duration transfer for transforms that normalise after momentum."""
+"""Batch/duration transfer for transforms that normalise after momentum (descriptive, no acceptance verdict)."""
 import math
-import statistics
-from dataclasses import replace
 
 import pytest
-import torch
 
-from tensor_engine import MUON, Mono, TrainingScale, derive_for, parameterize
-from tensor_engine.torch_model import GraphModel, Shape, param_groups
-from tensor_engine.torch_optim import EngineOptimizer
-
-from tensor_engine.model_zoo.models import mlp
-
-
-GRAPH = mlp(biases=False)
-DERIVATION = derive_for(GRAPH, MUON)
-BASE = {"in": 16, "hidden": 16, "out": 16}
-FIXED_SCALE = TrainingScale(stationary_response="centred",
-                            stationary_mean_response=Mono.of(batch="1/2", tokens="-1/2"),
-                            integrated_covariance=Mono(),
-                            axis_ranges=(("batch", 1, 1), ("tokens", 1, 1)), mean_noise_ratio=0.5)
-
-
-def _noise_with_decay_run(seed, batch, tokens, old_beta_rule=False):
-    """Finite-horizon pure noise with coupled decay, through the shipped coefficient and group path."""
-    torch.manual_seed(seed)
-    rules = parameterize(DERIVATION, MUON, training=FIXED_SCALE)
-    if old_beta_rule:
-        rules["W_h1"] = replace(rules["W_h1"], one_minus_beta1=Mono.of(batch=1, tokens=-1))
-    shape = Shape(BASE, {"width": 1, "batch": batch / 4, "tokens": tokens / 512}, {})
-    model = GraphModel(GRAPH, DERIVATION, rules, shape).double()
-    groups = param_groups(model, 0.01, 1e-10, optimizer=MUON, base_weight_decay=0.1)
-    group = next(group for group in groups if group["name"] == "W_h1__0")
-    weight = group["params"][0]
-    weight.data.zero_()
-    beta_factor = rules["W_h1"].one_minus_beta1.value(shape.ratios)
-    optimizer = EngineOptimizer([group], momentum=1 - 0.1 * beta_factor)
-    tail = []
-    for step in range(tokens // batch):
-        weight.grad = torch.randn(batch, *weight.shape, dtype=weight.dtype).mean(dim=0)
-        optimizer.step()
-        if step >= tokens // batch // 2:
-            tail.append(float(weight.square().mean().detach()))
-    return statistics.fmean(tail)
-
-
-def _paired_log_effect(reference, transfer):
-    """Return the geometric mean of paired ratios."""
-    if len(reference) != len(transfer) or len(reference) < 2:
-        raise ValueError("paired effects require equal sample counts of at least two")
-    return math.exp(statistics.fmean(math.log(right / left) for left, right in zip(reference, transfer)))
+from experiments.sde_post_filter import (
+    TRANSFER_CONDITIONS,
+    VALIDATION_STARTS,
+    label,
+    paired_log_effect,
+    validate,
+)
 
 
 def test_paired_log_effect_uses_within_seed_ratios():
-    assert _paired_log_effect([1, 10, 100], [2, 20, 200]) == pytest.approx(2)
+    assert paired_log_effect([1, 10, 100], [2, 20, 200]) == pytest.approx(2)
 
 
 @pytest.mark.slow
-def test_fixed_beta_batch_discrepancy_and_duration_measurement_with_old_rule_controls():
-    """Record shipped-path effects without an unvalidated inferential detector."""
-    conditions = ((4, 512), (16, 512), (4, 2048))
+def test_fixed_beta_transfer_prediction_and_measurements():
+    """Pins are the Windows CPU float64 reference values (abs 1e-4)."""
+    report = validate()
+    keys = [label(condition) for condition in TRANSFER_CONDITIONS]
+    predictions = report["predictions"]
+    assert list(predictions) == keys
+    assert [block["start"] for block in report["blocks"]] == list(VALIDATION_STARTS)
+    assert list(report["old_beta_rule"]) == keys[:2]
 
-    def sample(condition, seeds, old=False):
-        batch, tokens = condition
-        return [_noise_with_decay_run(seed, batch, tokens, old) for seed in seeds]
+    ratios = [predictions[key]["ratio"] for key in keys]
+    assert ratios == pytest.approx([0.685800511, 1.090563941, 1.113142031], abs=1e-4)
+    bands = [predictions[key]["band"] for key in keys]
+    flat_bands = [value for band in bands for value in band]
+    assert flat_bands == pytest.approx([0.667539, 0.704803, 0.991272, 1.193888, 0.779388, 1.460448], abs=1e-4)
 
-    seeds = range(12)
-    held_out_seeds = range(12, 24)
-    reference = sample(conditions[0], seeds)
-    held_out_reference = sample(conditions[0], held_out_seeds)
-    batch_ratio = _paired_log_effect(reference, sample(conditions[1], seeds))
-    duration_ratio = _paired_log_effect(reference, sample(conditions[2], seeds))
-    assert batch_ratio == pytest.approx(0.680, abs=0.005)
-    assert duration_ratio == pytest.approx(1.054, abs=0.005)
-
-    old_batch_ratio = _paired_log_effect(
-        held_out_reference, sample(conditions[1], held_out_seeds, old=True)
+    expected_measurements = (
+        (0.680160706, 1.054249283, 1.032879904),
+        (0.682796930, 1.055240146, 1.055264886),
+        (0.682536589, 1.085706972, 1.080474360),
     )
-    old_duration_ratio = _paired_log_effect(
-        held_out_reference, sample(conditions[2], held_out_seeds, old=True)
+    expected_signed_residuals = (
+        (-0.008258, -0.033866, -0.074836),
+        (-0.004389, -0.032927, -0.053395),
+        (-0.004771, -0.004464, -0.029787),
     )
-    assert old_batch_ratio == pytest.approx(0.187, abs=0.005)
-    assert old_duration_ratio == pytest.approx(4.930, abs=0.01)
+    for block, measurements, residuals in zip(report["blocks"], expected_measurements, expected_signed_residuals):
+        for key, expected_measurement, expected_residual, ratio in zip(keys, measurements, residuals, ratios):
+            measured = block["measured"][key]
+            assert measured == pytest.approx(expected_measurement, abs=1e-4)
+            assert math.log(measured / ratio) == pytest.approx(expected_residual, abs=1e-4)
+
+    # The batch band (+-2.7%) is the one band narrow enough to check against the measurements.
+    batch_low, batch_high = bands[0]
+    assert all(batch_low < block["measured"][keys[0]] < batch_high for block in report["blocks"])
+
+    # One 12-pair block: the earlier scaling of 1 - beta1 with SDE time moves the ratios far more than the fixed rule.
+    controls = [report["old_beta_rule"][key] for key in keys[:2]]
+    assert controls == pytest.approx([0.192892, 5.021511], abs=1e-4)
+    fixed_worst = [max(abs(math.log(block["measured"][key] / ratio)) for block in report["blocks"])
+                   for key, ratio in zip(keys[:2], ratios)]
+    old_deviation = [abs(math.log(control / ratio)) for control, ratio in zip(controls, ratios)]
+    assert all(old > 10 * fixed for old, fixed in zip(old_deviation, fixed_worst))

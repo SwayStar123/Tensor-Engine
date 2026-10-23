@@ -1,10 +1,9 @@
 /- τ*_w > 0 for the executed batch Muon program (by induction on w) and the limit of T executed batch Muon steps with
    no hypothesis on the limit: act, act' and ℓ' Lipschitz; act injective and bounded; act' never 0 and not constant;
    ℓ' never 0; η ≠ 0; ε0 ≥ 0; μ ≠ −1; B ≥ 1 and the Gram matrix of the training inputs nonsingular. -/
-import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
-import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.MuonBatch.Final
+import TensorEngine.Proofs.MuonBatch.Tau
 
 set_option linter.deprecated false
 

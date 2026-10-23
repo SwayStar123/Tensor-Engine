@@ -5,7 +5,6 @@
 import Mathlib.Analysis.Real.Sqrt
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.PreNormLimit.InitLimit
-import TensorEngine.Proofs.PreNormLimit.OneStepScaled
 import TensorEngine.Proofs.PreNormLimit.Witness
 
 open MeasureTheory ProbabilityTheory Filter Topology

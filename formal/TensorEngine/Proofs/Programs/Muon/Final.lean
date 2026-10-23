@@ -9,9 +9,9 @@
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
+import TensorEngine.Proofs.Programs.Muon.LimCongr
 import TensorEngine.Proofs.Programs.Muon.Limit
 import TensorEngine.Proofs.Programs.Muon.Pivots
-import TensorEngine.Proofs.Programs.Muon.LimCongr
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology
 

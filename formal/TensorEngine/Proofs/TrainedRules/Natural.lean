@@ -4,9 +4,10 @@
    Muon's" (the truncated step is the same direction of the zero sequence off E, which is zero), so the hypotheses on
    the truncated network follow from those on M. -/
 import Mathlib.Probability.Moments.Basic
-import Mathlib.Algebra.BigOperators.Ring.Finset
-import TensorEngine.Proofs.TrainedRules.MuonThm
-import TensorEngine.OpsReal.Updates
+import TensorEngine.Proofs.TrainedRules.AdamMlp
+import TensorEngine.Proofs.TrainedRules.Gauss
+import TensorEngine.Proofs.TrainedRules.MuonMlpBasic
+import TensorEngine.Proofs.TrainedRules.Trunc
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false
@@ -16,7 +17,7 @@ open MeasureTheory ProbabilityTheory
 
 namespace TensorEngine.Rules.Trained
 
-open Exp Claims TensorEngine.Rules
+open Exp TensorEngine.Rules
 
 variable {A : Finset String} {r : String → ℝ}
 

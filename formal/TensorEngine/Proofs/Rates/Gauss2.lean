@@ -4,8 +4,8 @@
 import Mathlib.Analysis.Real.Sqrt
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
+import TensorEngine.Proofs.Programs.Gauss
 import TensorEngine.Proofs.Rates.Chol
-import TensorEngine.Proofs.Rates.Ortho
 
 open MeasureTheory ProbabilityTheory Filter Topology
 

@@ -15,8 +15,7 @@
    2T + 6 D_t = ms(dA_t). Every instruction that is not a use of W has its own fresh matrix with the constant input 1 (a
    placeholder: a moment of one stage is visible only to the inputs of later stages). -/
 import Mathlib.Algebra.BigOperators.Ring.Finset
-import TensorEngine.Proofs.Programs.General.X.MlpDefs
-import TensorEngine.OpsReal.Norm
+import TensorEngine.Proofs.Programs.General.X.MDefs
 
 noncomputable section
 

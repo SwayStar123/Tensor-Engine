@@ -12,6 +12,7 @@
 import Mathlib.Analysis.Real.Sqrt
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
+import TensorEngine.OpsReal.Norm
 import TensorEngine.Proofs.PreNormLimit.ExecProg2
 import TensorEngine.Proofs.PreNormLimit.Step
 

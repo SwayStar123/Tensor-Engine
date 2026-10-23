@@ -3,9 +3,8 @@
    `Proofs/Programs/NonSmooth/*.lean`. -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Generated.NonSmooth
-import TensorEngine.Proofs.Common
-import TensorEngine.Proofs.Programs.NonSmooth.MlpInitThm
 import TensorEngine.Proofs.Programs.NonSmooth.TrainPiv
+import TensorEngine.Proofs.Programs.NonSmooth.TrainThm
 
 open MeasureTheory ProbabilityTheory
 

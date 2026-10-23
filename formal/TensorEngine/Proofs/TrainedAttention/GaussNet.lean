@@ -8,10 +8,9 @@
    hidden N^(-1/2), readout N^(-1)); score multiplier κ = 1/D; both RMS norms have gain 1 and ε = 1. The training history
    is nonzero for every matrix and gain (two Adam steps of the constant gradient 1, learning rate 1 for the embedding and
    gains, 1/N for the six hidden / readout matrices: the engine's Adam learning rates). -/
-import Mathlib.Analysis.Real.Sqrt
 import Mathlib.Probability.Moments.Basic
-import TensorEngine.Proofs.TrainedAttention.GaussLin
-import TensorEngine.Proofs.TrainedAttention.Natural
+import TensorEngine.Proofs.TrainedAttention.Quant
+import TensorEngine.Proofs.TrainedRules.WitnessSpace
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false
@@ -22,7 +21,7 @@ open MeasureTheory ProbabilityTheory
 
 namespace TensorEngine.Rules.TrainedAttn.Gw
 
-open Exp Claims TensorEngine.Rules Ops Trained.Witness
+open Exp TensorEngine.Rules Ops Trained.Witness
 
 /-- The ray: one scaling axis, width, growing as N. -/
 abbrev A : Finset String := {"width"}

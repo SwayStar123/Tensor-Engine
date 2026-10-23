@@ -2,7 +2,12 @@
    tensor and change on the operator-norm event, for any training history, with the update's actions derived from the
    executed Muon step. -/
 import Mathlib.Probability.Moments.Basic
+import TensorEngine.Proofs.RuleCheck.ConcreteMuon
+import TensorEngine.Proofs.RuleCheck.LinkNode
+import TensorEngine.Proofs.TrainedRules.Mlp2ThmBasic
 import TensorEngine.Proofs.TrainedRules.MuonMlp
+import TensorEngine.Proofs.TrainedRules.MuonThmBasic
+import TensorEngine.Proofs.TrainedRules.NodeModelClaims
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false
@@ -22,12 +27,6 @@ variable {Ω : ℝ → Type} [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityM
 section Mlp2
 
 variable {d0 n1 n2 n3 : ℝ → ℕ}
-
-/-- All three matrices' updates are Muon's, with the engine's scales for plain Muon (step / grown part: W_in 1,
-    W_h1 width^-1/2, W_out width^-1). -/
-def Mlp2Muon (M : Mlp2Net Ω d0 n1 n2 n3) (A : Finset String) (r : String → ℝ) : Prop :=
-  MuonLayer M.L1 A r one one ∧ MuonLayer M.L2 A r (Ex.width (-1/2)) (Ex.width (-1/2)) ∧
-  MuonLayer M.L3 A r (Ex.width (-1)) (Ex.width (-1))
 
 /-- **The trained MLP with Muon: no gradient independence, no assumed actions** (plain Muon, `MlpMuon.ops`). -/
 theorem mlp2_relu_muon_trained (hr : ∀ a, 0 ≤ r a) {E : ∀ N, Set (Ω N)} (M : Mlp2Net Ω d0 n1 n2 n3)

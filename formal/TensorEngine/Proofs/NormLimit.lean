@@ -9,10 +9,8 @@
    unit-L2 norm in the program's gauge). -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Generated.NormLimit
-import TensorEngine.Proofs.Common
+import TensorEngine.Proofs.NormLimit.NetGradU
 import TensorEngine.Proofs.NormLimit.Tau0D
-import TensorEngine.Proofs.NormLimit.InitScale
-import TensorEngine.Proofs.NormLimit.L2
 
 open MeasureTheory ProbabilityTheory
 

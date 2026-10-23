@@ -8,8 +8,6 @@
    the Cholesky language of round 3; `Train.lean`: a rate for one μP SGD step. -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Generated.RatesPair
-import TensorEngine.Proofs.Common
-import TensorEngine.Proofs.RatesPair.Pair
 import TensorEngine.Proofs.RatesPair.Train
 import TensorEngine.Proofs.RatesPair.Witness
 

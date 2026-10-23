@@ -3,6 +3,7 @@
    and whose shared and local changes are zero, has output mxs <= c² (F = c²), U0 = U1 = 0 and the prop Lipschitz constant
    Λ = 4 c² / eps (`ms_rmsnorm_change`), along EVERY trajectory. With the multiplier k = 1/L (alpha = 1) the conclusion of
    `substack_ss_uniform` holds for every n, T and depth L >= 1 with the same constant. -/
+import TensorEngine.Proofs.TrainedDeep.BasicClaims
 import TensorEngine.Proofs.TrainedStack.SubStack
 
 set_option linter.unusedVariables false

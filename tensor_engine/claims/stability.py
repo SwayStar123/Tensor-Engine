@@ -16,8 +16,9 @@ from __future__ import annotations
 from .core import Claim, claim_exports
 
 AREA = "Stability"
-LEAN_IMPORTS = ("Mathlib.MeasureTheory.Integral.Bochner.Basic",
-                "TensorEngine.Proofs.Programs.Stability.Defs", "TensorEngine.Proofs.Programs.General.X.Base")
+LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.MeasureTheory.Integral.Bochner.Basic",
+                                 "TensorEngine.Proofs.Programs.General.X.Base",
+                                 "TensorEngine.Proofs.Programs.Stability.Defs")
 LEAN_OPENS = ("MeasureTheory",)
 EXTRA_THEOREMS: tuple[str, ...] = ()
 

@@ -1,5 +1,6 @@
 /- Proofs for the post-filter clock certificates generated from `tensor_engine/claims/post_filter.py`. -/
 import TensorEngine.Generated.PostFilter
+import TensorEngine.Proofs.Gelu.Cdf
 
 namespace TensorEngine
 
