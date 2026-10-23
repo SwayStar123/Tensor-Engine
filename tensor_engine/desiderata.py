@@ -97,8 +97,7 @@ class DesiderataReport:
 
     def undetermined(self):
         """The choices the priority order made that the constraints, the desiderata included, do not: trade-offs
-        (`uniqueness.Tradeoff`) between an objective lowered and one raised. Empty: the derivation is order independent
-        up to the gauge on every axis."""
+        (`uniqueness.Tradeoff`) between an objective lowered and one raised."""
         return self.uniqueness().undetermined()
 
     def gauge(self):

@@ -55,6 +55,15 @@ lemma pMat_val_cases {Tag : Type} [Fintype Tag] {W : ℕ} (N : Numbering Tag) (s
 
 variable {S d T : ℕ} (x : Fin S → Fin d → ℝ) (η : ℝ) (dl : Fin S → ℝ → ℝ)
 
+private lemma pair_fixed_lt (k a b : ℕ) : Nat.pair k a < Nat.pair k b ↔ a < b := by
+  constructor
+  · intro h
+    by_contra hn
+    rcases Nat.eq_or_lt_of_le (Nat.le_of_not_gt hn) with rfl | hba
+    · exact (Nat.lt_irrefl _ h)
+    · exact (Nat.lt_asymm h (Nat.pair_lt_pair_right k hba))
+  · exact Nat.pair_lt_pair_right k
+
 /-- The order of the positions: rank first, encoding second. -/
 lemma idx_lt_iff (a b : Tag S d T) :
     (numbering S d T).idx a < (numbering S d T).idx b ↔ (a.rk < b.rk ∨ (a.rk = b.rk ∧ a.enc < b.enc)) := by
@@ -73,9 +82,6 @@ lemma idx_lt_iff (a b : Tag S d T) :
   unfold Tag.key
   rw [Prod.Lex.toLex_lt_toLex]
 
-lemma numbering_idx : (numbering S d T).idx = Tag.idx := rfl
-
-/-- The matrix and orientation of the instruction of a use of a shared matrix. -/
 lemma pMat_idx_some (a : Tag S d T) (w : Fin 4) (dir : Bool) (h : attnUse a = some (w, dir)) :
     ((pMat (numbering S d T) (attnSpec x η dl) ((numbering S d T).idx a) : Fin _) : ℕ) = w.val ∧
     pTr (numbering S d T) (attnSpec x η dl) ((numbering S d T).idx a) = dir := by
@@ -233,18 +239,6 @@ lemma oppSum_eq (a : Tag S d T) (f : ℕ → ℝ) :
       ((numbering S d T).idx b) = oppClass (pMat (numbering S d T) (attnSpec x η dl))
       (pTr (numbering S d T) (attnSpec x η dl)) ((numbering S d T).idx a) <;> simp [h1, h2]
 
-/-- A tag that is not a use of a shared matrix is not "used later" (its fresh matrix is never read again). -/
-lemma not_usedLater_ph (a : Tag S d T) (h : attnUse a = none) :
-    ¬ usedLater (pMat (numbering S d T) (attnSpec x η dl)) (nIns (numbering S d T)) ((numbering S d T).idx a) := by
-  rintro ⟨j, hj, hjeq⟩
-  rw [Finset.mem_Ioo] at hj
-  have h1 := (pMat_idx_none x η dl a h).1
-  have h2 := pMat_val_cases (numbering S d T) (attnSpec x η dl) j hj.2
-  have h3 := congrArg Fin.val hjeq
-  have hj2 : j < Fintype.card (Tag S d T) := hj.2
-  rcases h2 with h2 | h2 <;> omega
-
-/-- A use that has a later use of the same matrix is "used later". -/
 lemma usedLater_of (a b : Tag S d T) (hab : (numbering S d T).idx a < (numbering S d T).idx b)
     (h : ∃ w dir dir', attnUse a = some (w, dir) ∧ attnUse b = some (w, dir')) :
     usedLater (pMat (numbering S d T) (attnSpec x η dl)) (nIns (numbering S d T)) ((numbering S d T).idx a) := by
@@ -253,6 +247,42 @@ lemma usedLater_of (a b : Tag S d T) (hab : (numbering S d T).idx a < (numbering
   exact Fin.ext (by rw [(pMat_idx_some x η dl b w dir' hb).1, (pMat_idx_some x η dl a w dir ha).1])
 
 end Generic
+
+section GenericFamilies
+
+variable {S d T : ℕ} (x : Fin S → Fin d → ℝ) (η : ℝ) (dl : Fin S → ℝ → ℝ)
+
+/-- Earlier uses in one forward family are exactly those earlier in the numbering's encoding. -/
+lemma mem_sameBefore_fo {t : Fin (T + 1)} {p : Fin S} {a : Tag S d T} :
+    a ∈ sameBefore x η dl (Tag.fo t p) ↔ ∃ t' p', a = Tag.fo t' p' ∧
+      (t'.val < t.val ∨ t' = t ∧ Nat.pair t'.val p'.val < Nat.pair t.val p.val) := by
+  simp only [sameBefore, Finset.mem_filter, Finset.mem_univ, true_and, idx_lt_iff,
+    cls_idx_eq_iff]
+  cases a <;> simp [attnUse, Tag.rk, Tag.enc, pair_fixed_lt] <;> omega
+
+/-- Earlier transposed output uses are exactly those earlier in the numbering's encoding. -/
+lemma mem_sameBefore_bo {t : Fin (T + 1)} {p : Fin S} {a : Tag S d T} :
+    a ∈ sameBefore x η dl (Tag.bo t p) ↔ ∃ t' p', a = Tag.bo t' p' ∧
+      (t'.val < t.val ∨ t' = t ∧ Nat.pair t'.val p'.val < Nat.pair t.val p.val) := by
+  simp only [sameBefore, Finset.mem_filter, Finset.mem_univ, true_and, idx_lt_iff,
+    cls_idx_eq_iff]
+  cases a <;> simp [attnUse, Tag.rk, Tag.enc, pair_fixed_lt] <;> omega
+
+/-- Before a forward output use, the opposite class consists of all earlier-block transposed uses. -/
+lemma mem_oppBefore_fo {t : Fin (T + 1)} {p : Fin S} {a : Tag S d T} :
+    a ∈ oppBefore x η dl (Tag.fo t p) ↔ ∃ t' p', a = Tag.bo t' p' ∧ t'.val < t.val := by
+  simp only [oppBefore, Finset.mem_filter, Finset.mem_univ, true_and, idx_lt_iff,
+    cls_idx_opp_iff]
+  cases a <;> simp [attnUse, Tag.rk, Tag.enc] <;> omega
+
+/-- Before a transposed output use, the opposite class consists of forward uses through that block. -/
+lemma mem_oppBefore_bo {t : Fin (T + 1)} {p : Fin S} {a : Tag S d T} :
+    a ∈ oppBefore x η dl (Tag.bo t p) ↔ ∃ t' p', a = Tag.fo t' p' ∧ t'.val ≤ t.val := by
+  simp only [oppBefore, Finset.mem_filter, Finset.mem_univ, true_and, idx_lt_iff,
+    cls_idx_opp_iff]
+  cases a <;> simp [attnUse, Tag.rk, Tag.enc] <;> omega
+
+end GenericFamilies
 
 section Two
 

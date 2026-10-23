@@ -60,7 +60,7 @@ def classify(graph) -> dict[str, list[str]]:
     groups: dict[str, list[str]] = {}
     for name, geometry in param_geometry(graph).items():
         for cls, predicate in CLASSES:
-            if predicate(geometry):
+            if predicate(graph.params[name], geometry):
                 groups.setdefault(cls, []).append(name)
                 break
     return groups

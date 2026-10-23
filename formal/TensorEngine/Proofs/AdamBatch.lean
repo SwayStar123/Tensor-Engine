@@ -95,9 +95,17 @@ theorem adam_batch_dedup_identity_holds : adam_batch_dedup_identity := by
   exact ⟨fun {n} S0 t => h.run_eq S0 t, fun hle T t b L hb hL => h.toConst hle T t hb hL,
     fun hle T t F L hL => h.observable_toConst hle T t F hL⟩
 
+theorem adam_batch_dedup_quantities_identity_holds : adam_batch_dedup_quantities_identity := by
+  intro d n c c' σ h S b hb hdl k i
+  exact h.netQState_eq S hb hdl k i
+
 theorem adam_batch_tanh_repeated_identity_holds : adam_batch_tanh_repeated_identity := by
   refine ⟨?_, fun B' hB' => Programs.AdamBatch.gram_witness_det hB'⟩
   intro d B' m hm hB' ys xs η β₁ β₂ e0 T hys hb2 hb2' he hη hb0 hb1 hK t ht b hb
   exact Programs.AdamBatch.tanh_repeat_out_limit hm hB' T hys hb2 hb2' he hη hb0 hb1 hK ht hb
+
+theorem adam_batch_tanh_repeated_avg_identity_holds : adam_batch_tanh_repeated_avg_identity := by
+  intro d B' m hm hB' ys xs η β₁ β₂ e0 T hys hb2 hb2' he hη hb0 hb1 hK D sel hsel hselB f L hf
+  exact Programs.AdamBatch.tanh_repeat_avg_limit hm hB' T hys hb2 hb2' he hη hb0 hb1 hK sel hsel hselB hf
 
 end TensorEngine
