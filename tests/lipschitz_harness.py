@@ -63,16 +63,26 @@ class OpCheck:
         return of(self.op).run(self.op, xs, w, self.ctx)
 
     def bound(self, xs, xs2, w, w2):
-        """The rule at the radii both points reach."""
-        operands = [L.Measured(s.norm, L.const(max(L.measure(L.features_last(a, t), s.norm, len(t.dims), KEY_AXIS),
-                                                   L.measure(L.features_last(b, t), s.norm, len(t.dims), KEY_AXIS))),
-                               s.numel, s.keys)
-                    for s, t, a, b in zip(self.states, self.op.inputs, xs, xs2)]
+        """The rule at the radii both points reach: each input's measured norms (the larger of the two points) in every
+        norm its slot can be read in, the one its state names as the size and the rest as `also`."""
+        operands = []
+        for s, t, a, b in zip(self.states, self.op.inputs, xs, xs2):
+            pairwise = s.keys is not None
+            radii = {n: L.const(max(L.measure(L.features_last(a, t), n, len(t.dims), KEY_AXIS),
+                                    L.measure(L.features_last(b, t), n, len(t.dims), KEY_AXIS)))
+                     for n in L.NORMS if pairwise or n != "keys_l1"}
+            operands.append(L.Measured(s.norm, radii.pop(s.norm), s.numel, s.keys, also=radii))
         values = {}
         if w is not None:
             values["w"] = max(of(self.op).weight_norm(self.op, w.detach(), self.ctx),
                               of(self.op).weight_norm(self.op, w2.detach(), self.ctx))
         return of(self.op).lipschitz(self.op, operands, None if w is None else L.symbol("w"), self.ctx), values
+
+    def unbounded(self) -> frozenset[str]:
+        """The reasons the op's own rule, at the sizes of its executed inputs, returns an unbounded constant."""
+        b, _ = self.bound(self.x0, self.x0, self.w0, self.w0)
+        constants = (*b.inputs, b.size, *b.also.values(), *(() if b.weight is None else (b.weight,)))
+        return frozenset().union(*(c.reasons for c in constants))
 
     def ratio(self, xs, xs2, w, w2, differentiable: bool = False):
         """(change / its bound, magnitude / its bound) at two points."""
@@ -84,8 +94,12 @@ class OpCheck:
                       for lip, read, a, c, t in zip(b.inputs, b.reads, xs, xs2, self.op.inputs))
         if w is not None:
             allowed = allowed + b.weight.evaluate(values) * of(self.op).weight_norm(self.op, (w - w2).detach(), self.ctx)
-        size = max(norm_of(L.features_last(v.detach(), out), b.norm, len(out.dims)).item() for v in (y, y2))
-        magnitude = _quotient(size, b.size.evaluate(values)) if b.size.bounded else 0.0
+        magnitude = 0.0
+        for norm, bound in {b.norm: b.size, **b.also}.items():
+            if norm == "keys_l1" and b.keys is None:
+                raise ValueError(f"{self.op.output.name}: a bound in keys_l1 on a tensor that is not pairwise")
+            size = max(norm_of(L.features_last(v.detach(), out), norm, len(out.dims)).item() for v in (y, y2))
+            magnitude = max(magnitude, _quotient(size, bound.evaluate(values)) if bound.bounded else 0.0)
         if differentiable and _item(change) > 0 and _item(allowed) > 0:
             return change / allowed, magnitude
         return _quotient(_item(change), _item(allowed)), magnitude
