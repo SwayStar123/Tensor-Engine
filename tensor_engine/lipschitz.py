@@ -8,7 +8,8 @@ feature coordinates, then maximised over the slots, in one of ``NORMS``:
 * "l1": the l1 norm of the slot's features (one-hot inputs, read by a lookup);
 * "keys_l1": the l1 norm over the key positions of each (query, feature) entry (attention probabilities).
 
-`convert` gives the exact factor between them. Each primitive's rule (`Primitive.lipschitz`) returns an `OpBound`:
+A masked score (-inf at every point, `keymask`) is absent from every norm. `convert` gives the exact factor between
+them. Each primitive's rule (`Primitive.lipschitz`) returns an `OpBound`:
 the norms it reads its inputs in, its output's norm and magnitude bound, and constants L_i (and L_W for its
 parameter) with ||f(x) - f(x')|| <= sum_i L_i ||x_i - x'_i|| + L_W ||W - W'|| for inputs in the balls of their
 magnitude bounds. A parameter is measured as the op uses it (multiplier x stored, after any parameter map) in the norm
@@ -176,7 +177,8 @@ def convert(source: str, target: str, numel: int, keys: int | None = None) -> fl
 
 def measure(x, norm: str, n_features: int, key_axis: int | None = None) -> float:
     """``x`` (torch, (slots..., *features) with ``n_features`` trailing feature axes) in ``norm``; ``key_axis``: the
-    key-position axis "keys_l1" sums over."""
+    key-position axis "keys_l1" sums over. A masked entry (-inf, `keymask`) is absent."""
+    x = x.masked_fill(x.isneginf(), 0.0)
     flat = x.double().flatten(x.dim() - n_features) if n_features else x.double().unsqueeze(-1)
     if norm == "rms":
         return flat.pow(2).mean(-1).sqrt().max().item()

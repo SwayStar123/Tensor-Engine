@@ -16,12 +16,18 @@ KEY_AXIS = 2           # pairwise tensors are (batch, query, key, *features)
 
 
 def norm_of(x: torch.Tensor, norm: str, n_features: int) -> torch.Tensor:
-    """`lipschitz.measure`, differentiable."""
+    """`lipschitz.measure`, differentiable (a masked entry, -inf, is absent)."""
+    x = x.masked_fill(torch.isneginf(x), 0.0)
     if norm == "keys_l1":
         return x.abs().sum(KEY_AXIS).max()
     flat = x.flatten(x.dim() - n_features) if n_features else x.unsqueeze(-1)
     return {"rms": lambda: flat.pow(2).mean(-1).sqrt().max(), "max": lambda: flat.abs().max(),
             "l1": lambda: flat.abs().sum(-1).max()}[norm]()
+
+
+def difference(a: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
+    """a - b, zero where both are masked (-inf)."""
+    return torch.where(torch.isneginf(a) & torch.isneginf(b), 0.0, a - b)
 
 
 class OpCheck:
@@ -59,8 +65,8 @@ class OpCheck:
         b, values = self.bound([x.detach() for x in xs], [x.detach() for x in xs2], w, w2)
         y, y2 = self.run(xs, w), self.run(xs2, w2)
         dims = len(self.op.output.dims)
-        change = norm_of(y - y2, b.norm, dims)
-        allowed = sum(lip.evaluate(values) * norm_of(a - c, read, len(t.dims))
+        change = norm_of(difference(y, y2), b.norm, dims)
+        allowed = sum(lip.evaluate(values) * norm_of(difference(a, c), read, len(t.dims))
                       for lip, read, a, c, t in zip(b.inputs, b.reads, xs, xs2, self.op.inputs))
         if w is not None:
             allowed = allowed + b.weight.evaluate(values) * of(self.op).weight_norm(self.op, (w - w2).detach(), self.ctx)
@@ -75,8 +81,8 @@ class OpCheck:
         worst = (0.0, 0.0)
         for trial in range(trials):
             scale = 10.0 ** (-3 + 3 * trial / max(trials - 1, 1))
-            xs = [x + scale * x.abs().mean().clamp_min(1e-3) * torch.randn(x.shape, generator=gen, dtype=x.dtype)
-                  for x in self.x0]
+            xs = [x + scale * x.masked_fill(x.isneginf(), 0.0).abs().mean().clamp_min(1e-3)
+                  * torch.randn(x.shape, generator=gen, dtype=x.dtype) for x in self.x0]
             w = None if self.w0 is None else self.w0 + scale * self.w0.abs().mean().clamp_min(1e-3) * torch.randn(
                 self.w0.shape, generator=gen, dtype=self.w0.dtype)
             worst = tuple(map(max, worst, self.ratio(self.x0, xs, self.w0, w)))

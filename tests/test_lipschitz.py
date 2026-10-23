@@ -101,15 +101,19 @@ def build(graph, base=None, base_depth=None, seed: int = 0):
     return GraphModel(graph, d, parameterize(d, ADAM), shape).double()
 
 
+HEADS = {"heads": 3, "head_dim": 2}           # merged heads fill d_model (6); rope needs an even head_dim
+
+
 def corpus():
     """(name, graph builder, base sizes) of the models every primitive's rule is checked on: each primitive's
     conformance graph and the model zoo."""
     cases = [(f"conformance:{kind}", case.graph, dict(case.kwargs).get("base"))
              for kind, p in PRIMITIVES.items() if (case := p.conformance_case()) is not None]
-    zoo = [("mlp", models.mlp, None), ("transformer", models.transformer, None),
-           ("deep_transformer", models.deep_transformer, None), ("gpt", models.gpt, None),
+    zoo = [("mlp", models.mlp, None), ("transformer", models.transformer, HEADS),
+           ("deep_transformer", models.deep_transformer, HEADS),
+           ("modern_transformer", lambda: models.deep_transformer(modern=True), HEADS), ("gpt", models.gpt, HEADS),
            ("lookup_mlp", lambda: models.lookup_mlp(tied=True), None), ("multi_stream", models.multi_stream, None),
-           ("gated_residual", models.gated_residual, None), ("dropout_attention", models.dropout_attention, None),
+           ("gated_residual", models.gated_residual, None), ("dropout_attention", models.dropout_attention, HEADS),
            ("cat_norm", models.cat_norm, None)]
     return cases + zoo
 
@@ -155,15 +159,15 @@ def _logits(model, inputs):
     return y
 
 
-COMPOSED = [("mlp", lambda: models.mlp(depth=3, act="tanh")), ("prenorm_stack", models.prenorm_mlp_stack),
-            ("gpt", models.gpt)]
+COMPOSED = [("mlp", lambda: models.mlp(depth=3, act="tanh"), None),
+            ("prenorm_stack", models.prenorm_mlp_stack, None), ("gpt", models.gpt, HEADS)]
 
 
-@pytest.mark.parametrize("name, graph", COMPOSED, ids=[c[0] for c in COMPOSED])
-def test_composed_certificate_holds(name, graph):
+@pytest.mark.parametrize("name, graph, base", COMPOSED, ids=[c[0] for c in COMPOSED])
+def test_composed_certificate_holds(name, graph, base):
     """The certified input- and weight-Lipschitz constants and output magnitude of a whole model hold between random
     and adversarially searched points (inputs perturbed; weights perturbed, the bound read at the larger norms)."""
-    model = build(graph(), base_depth=None)
+    model = build(graph(), base)
     certificate = L.certify(model, SEQ)
     ((name_out, out),) = certificate.outputs.items()
     torch.manual_seed(1)

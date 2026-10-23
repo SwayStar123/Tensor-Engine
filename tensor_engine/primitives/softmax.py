@@ -10,6 +10,7 @@ from ..assumptions import SPREAD_ATTENTION
 from ..claims import SOFTMAX_DERIVATIVE, SOFTMAX_UNIFORM_INIT
 from ..exponents import Mono, mono_max
 from ..graph import Graph, Tensor
+from ..lipschitz import OpBound, const
 from .base import KEYS, Primitive, RegimeRead, count_attrs, finite_keys, passes, visible_keys
 
 MASKS = ("causal", "none")      # which keys a query sees (`Graph.softmax`)
@@ -91,6 +92,12 @@ class Softmax(Primitive):
 
     def init_parity(self, op, xs, sweep):
         return provenance.par_generic(xs[0])
+
+    def lipschitz(self, op, xs, weight, ctx):
+        # per (query, feature) row over its visible keys, dp = p (ds - <p, ds>): ||dp||_1 is ds's mean absolute
+        # deviation under p, at most (max - min) / 2 <= max |ds| (a convex domain: the bound integrates); rows sum to 1
+        return OpBound(("max",), (const(1.0),), const(1.0), "keys_l1", keys=finite_keys(op, ctx, ctx.seq_len),
+                       also={"max": const(1.0)})
 
     def run(self, op, xs, w, ctx):
         return softmax(xs[0], _mask(op))

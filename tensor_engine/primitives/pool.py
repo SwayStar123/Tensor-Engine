@@ -34,6 +34,7 @@ from ..capture import Law, averaged
 from ..claims import BLOCK_SOFTMAX_DERIVATIVE, BLOCK_SOFTMAX_WEIGHTS, CONVEX_MEAN_PLUS_NOISE
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor, as_dims
+from ..lipschitz import OpBound, const, least
 from .base import Primitive, RegimeRead
 
 SPREAD_POOLING = Stated(
@@ -147,6 +148,21 @@ class Pool(Primitive):
 
     def init_parity(self, op, xs, sweep):
         return provenance.par_mul(xs[0], provenance.par_generic(xs[1]))
+
+    def lipschitz(self, op, xs, weight, ctx):
+        # per output channel: |sum_j p_j dv_j| <= max_j |dv_j| (p fixed), and a logit change moves it by
+        # Cov_p(dz, v) <= max_j |dz_j| max_j |v_j| (Popoviciu); sum_c max_j u_j[c]^2 over the m pooled positions is at
+        # most min(m, D_out) times a position's sum of squares: RMS factor sqrt(min(m, D_out) D_in / D_out)
+        d_in, d_out = ctx.numel(op.inputs[0].dims), ctx.numel(op.output.dims)
+        m = ctx.size(op.attrs["block"]) * (2 if op.attrs["overlap"] else 1)
+        spread = math.sqrt(min(m, d_out) * d_in / d_out)
+        v = xs[0]
+        top = v.size_in("max")
+        return OpBound(("rms", "rms"), (const(spread), spread * top), least(top, spread * v.size_in("rms")),
+                       weight=None if weight is None else top, also={"max": top})
+
+    def weight_norm(self, op, w, ctx):
+        return w.abs().max().item()        # a bias on the logits, entrywise
 
     # ----- execution -------------------------------------------------------------------------------------------------
     def run(self, op, xs, w, ctx):

@@ -23,6 +23,7 @@ from .. import rules
 from ..claims import DEPTHMIX_UNIFORM_WEIGHTS
 from ..exponents import ONE, Mono
 from ..graph import Graph, Tensor
+from ..lipschitz import OpBound, const
 from .base import Primitive
 
 
@@ -97,6 +98,10 @@ class DepthStack(Primitive):
         return xs[0]
 
     # ----- execution -------------------------------------------------------------------------------------------------
+    def lipschitz(self, op, xs, weight, ctx):
+        x = xs[0]                                   # x as the stack's one entry (a slot per entry)
+        return OpBound((x.norm,), (const(1.0),), x.size, x.norm, keys=x.keys, also=x.also)
+
     def run(self, op, xs, w, ctx):
         return depth_stack(xs[0])
 
