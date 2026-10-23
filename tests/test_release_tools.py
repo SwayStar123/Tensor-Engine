@@ -22,6 +22,18 @@ from experiments.release.train import digest, main as train_main
 from tests.test_release_train import _tiny_config, _write_data
 
 
+@pytest.fixture
+def real_plots():
+    """Tests whose subject is the landscape PNGs; matplotlib is an optional extra."""
+    pytest.importorskip("matplotlib", reason="plot tests need the `experiments` extra")
+
+
+@pytest.fixture(autouse=True)
+def _no_plots(request, monkeypatch):
+    if "real_plots" not in request.fixturenames:
+        monkeypatch.setattr(analyze, "plot_landscapes", lambda _rows, _output: None)
+
+
 def test_preprocess_shards_and_verify(tmp_path):
     docs = [("0", "abc"), ("1", "defgh")]
     manifest = preprocess.encode_documents(
@@ -74,11 +86,10 @@ def test_tiny_grid_and_pack_decision(tmp_path):
     assert pack.outcome([3, 7]) == "requeue"    # a failed sibling must not strand the task that asked for a requeue
 
 
-def test_collect_reports_pass_fail_and_missing(tmp_path, monkeypatch):
+def test_collect_reports_pass_fail_and_missing(tmp_path):
     (tmp_path / "coord").mkdir()
     (tmp_path / "coord" / "llama.json").write_text(json.dumps({"passed": True}))
     (tmp_path / "coord" / "deepseek.json").write_text(json.dumps({"passed": False}))
-    monkeypatch.setattr(analyze, "plot_landscapes", lambda _rows, _output: None)
     output = collect.collect("1a", tmp_path)
     summary = (output / "summary.md").read_text()
     assert "1a.1 coordinates" in summary and "**FAIL**" in summary
@@ -378,7 +389,7 @@ def resume_root(trained_resume_pairs, tmp_path):
     return root
 
 
-def test_gate_1a2_runs_the_real_collect_flow(tmp_path):
+def test_gate_1a2_runs_the_real_collect_flow(tmp_path, real_plots):
     assert _gate_status("1a", tmp_path, "1a.2") == "MISSING"
     planned = sweep.generate("small", "smoke", "tiny", tmp_path / "absent")
     for row in planned:
@@ -508,7 +519,7 @@ def test_gate_1b2_pass_fail_and_missing(tmp_path):
     assert _gate_status("1b", tmp_path, "1b.2") == "FAIL"
 
 
-def test_collect_picks_largest_safe_micro_and_writes_calibration(tmp_path, monkeypatch):
+def test_collect_picks_largest_safe_micro_and_writes_calibration(tmp_path):
     _write_bench_matrix(tmp_path)
     rows = list((tmp_path / "runs").glob("*/final.json"))
     victim = next(row for row in map(lambda path: json.loads(path.read_text()), rows) if row["arch"] == "llama")
@@ -520,7 +531,6 @@ def test_collect_picks_largest_safe_micro_and_writes_calibration(tmp_path, monke
     largest_path, largest = max(same_shape, key=lambda item: item[1]["micro_seqs"])
     largest["max_mem_gb"] = 89.0
     largest_path.write_text(json.dumps(largest))
-    monkeypatch.setattr(analyze, "plot_landscapes", lambda _rows, _output: None)
     collect.collect("1b", tmp_path)
     calibration = json.loads((tmp_path / "calibration" / "micro.json").read_text())
     expected = max(row["micro_seqs"] for _, row in same_shape if row is not largest)
@@ -904,7 +914,7 @@ def _synthetic_small_run(root, engine_drift=0.0):
     )
 
 
-def test_stage2_analysis_dry_run_and_planted_drift(tmp_path):
+def test_stage2_analysis_dry_run_and_planted_drift(tmp_path, real_plots):
     _synthetic_small_run(tmp_path)
     analyze.main(["--root", str(tmp_path), "--variant", "small"])
     output = collect.collect("2", tmp_path)

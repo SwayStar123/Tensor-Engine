@@ -353,16 +353,16 @@ def test_release_dims_trace_derives_and_sparse_execution_matches():
         window=128, topk_encoder=64, topk_decoder=128,
     )
     builder = lambda width, depth, experts: DeepSeekV41(
-        width, depth, experts, vocab=50304, dims=dims, sparse_moe=False
+        width, depth, experts, vocab=512, dims=dims, sparse_moe=False
     )
-    example = lambda model: (torch.randint(0, 50304, (2, 1024)),)
+    example = lambda model: (torch.randint(0, 512, (2, 256)),)
     traced = trace(
         builder, example, None, {"idx": "BT"},
         axes={"width": [256, 512], "depth": [1, 2], "experts": [4, 8]},
     )
     derivation = derive_for(traced.graph, ADAM)
     assert derivation.issues == []
-    model = DeepSeekV41(256, 1, 4, vocab=50304, dims=dims, sparse_moe=True)
+    model = DeepSeekV41(256, 1, 4, vocab=512, dims=dims, sparse_moe=True)
     assert_sparse_matches_dense(model)
 
 
