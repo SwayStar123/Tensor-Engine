@@ -5,6 +5,10 @@
 
 - **P0.1 alpha-half drift grid (2026-10-22).** Applied the preregistered held-out, width and seed-bootstrap rule to the completed five-seed grid; every series is inconclusive, while the width-effect threshold is rejected. The drift is not a width effect (<0.006 change from n=64 to 512). Added a JSON analyser and a general TP movement observable; TP at the measured base lr is consistent with the measurements (through L = 256; ≈ 2.5 SE low at L = 512) (the earlier "discrepancy" was a base-lr mismatch).
 
+- **P0.1 transport statement and probe (2026-10-23).** Sharpened the engine's α = ½ assumption to pathwise tangent
+  operator-norm and denominator bounds; the float64 probe now caches exact block Jacobians and reports exact all-suffix
+  SVD norms (finite grid, n <= 64 at L = 64). Trained Gaussian MLP and attention transport remains open.
+
 - **P0.11 post-filter transfer validation (partial, 2026-10-22).** Filter/map/decay tail-energy prediction with its
   map-error band and three-block batch / duration (to 16x) measurements; a valid cross-condition null and verdict remain open.
 

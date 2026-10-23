@@ -74,6 +74,14 @@ errors low) but about 2.5 standard errors below them at L=512, where they are fl
 yet say whether it flattens to a limit. (An earlier comparison set base-lr-0.5 TP values, 0.88, 0.79, 0.80, against the 0.05 measurements; that
 rate mismatch was the apparent discrepancy.)
 
+## 2026-10-23 — Normalised-stream transport remains conditional
+
+The engine needs a simultaneous operator-norm bound for every tangent suffix along the interpolation paths of a fixed
+number of optimizer steps, not merely bounded forward states or expected growth of one tangent vector. The fixed-point obstruction in the external source (ninth follow-up of
+`research/hdepth_one_step.md`) explains why normalisation by itself is insufficient, but it is not an
+engine-law Gaussian initialization or Adam-path counterexample and has no engine formal claim. The trained Gaussian
+MLP and attention width-first suffix-operator lemma remains open.
+
 ## 2026-10-22 — Product-onset coefficient is conditional
 
 For a verified scalar product saddle, the supplied constant Jacobian gives `ln(λ)` and leading crossing coefficient

@@ -13,6 +13,8 @@ docs or todo items cite "findings <date> '<title>'", that title is listed in the
 - [Half-depth normalised attention trades linearised scores for laziness](findings_log.md#2026-10-22--half-depth-normalised-attention-trades-linearised-scores-for-laziness)
 
 - [Alpha-half drift is not a width effect; the bootstrap is inconclusive](findings_log.md#2026-10-22--alpha-half-drift-is-not-a-width-effect-the-bootstrap-is-inconclusive)
+
+- [Normalised-stream transport remains conditional](findings_log.md#2026-10-23--normalised-stream-transport-remains-conditional)
 - [Product-onset coefficient is conditional](findings_log.md#2026-10-22--product-onset-coefficient-is-conditional)
 - [Smooth-map series use exact jets within an explicit budget](findings_log.md#2026-10-22--smooth-map-series-use-exact-jets-within-an-explicit-budget)
 - [Executed bounded decay has a float32 contraction gap](findings_log.md#2026-10-22--executed-bounded-decay-has-a-float32-contraction-gap)
@@ -256,7 +258,9 @@ Replica runs report `Trace.fill`, but no bound yet connects it to verdict error
 Axis-dependent op multipliers marked as imposed constrain the maximum over the marked input's forward alternatives.
 Subdominant initialization exponents remain free, while an alternative that raises the maximum rejects. A norm's
 change is min(relative, saturated), solved exactly; a normalised residual with imposed α = ½ derives a
-depth-independent step (lr L^−½), resting on the stated, unproved normalised-stream transport hypothesis.
+depth-independent step (lr L^−½), resting on a stated pathwise tangent operator-norm hypothesis: measured exact
+suffix norms do not grow from L = 16 to 64 at init or after two Adam steps on the finite grid (n <= 64 at L = 64;
+n = 128 only at L = 16; L = 256 unrun); the trained Gaussian lemma is open.
 
 The six-input batch construction has exact population first-step orthogonality; every-step cancellation remains a
 conjecture, and the nonzero finite-width residual has no established rate ([log](findings_log.md#2026-10-12--batch-adam-cancellation-is-a-width-limit-prediction-not-a-finite-width-property)).
