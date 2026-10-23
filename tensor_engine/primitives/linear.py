@@ -242,9 +242,11 @@ class Linear(Primitive):
                                 transpose=bool(op.attrs.get("transpose")))
 
     def constrain(self, op, xs, stored, multiplier):
-        """A column lookup of a table with a norm ball renormalises the columns it reads (torch's ``max_norm``)."""
+        """A lookup of a table with a norm ball renormalises the columns it reads; other uses read the clipped table."""
         ball = op.param.ball
         if ball is not None and is_lookup_input(op.inputs[0]):
+            if op.attrs.get("transpose"):
+                raise ValueError(f"{op.output.name}: a norm ball is executed only by untransposed lookups")
             from .. import torch_ops
             columns = xs[0].reshape(-1, xs[0].shape[-1]).ne(0).any(0)
             torch_ops.renorm_columns_(stored, columns, multiplier, ball.radius, ball.p)

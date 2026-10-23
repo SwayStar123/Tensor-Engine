@@ -531,7 +531,7 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
                 if any(type(amount) is bool for amount in amounts):
                     raise FrontendError(f"{node.name}: F.pad requires integer padding")
     records = []
-    with _module_state_preserved(models):
+    with _module_state_preserved(models):     # one model per example, so restoring after the loop equals between runs
         for gm, inputs in zip(gms, examples):
             rec = _Recorder(gm)
             with torch.no_grad():

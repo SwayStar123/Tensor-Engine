@@ -119,9 +119,8 @@ def embedding(x: torch.Tensor, w: torch.Tensor, factor: float = 1.0, padding_idx
 
 def renorm_columns_(stored: torch.Tensor, columns: torch.Tensor, multiplier: float, radius: float,
                     p: float) -> None:
-    """torch's ``embedding_renorm_`` on the effective weight ``multiplier * stored`` (a matrix whose columns are the
-    table rows), in place on ``stored``: each selected column (boolean mask) whose p-norm exceeds ``radius``
-    is scaled by ``radius / (norm + 1e-7)``. Outside autograd: the gradient sees the renormalised values, not the map."""
+    """torch's ``embedding_renorm_`` of the masked columns of ``multiplier * stored``, in place on ``stored`` and outside
+    autograd (the gradient sees the renormalised values)."""
     matrix = stored.view(-1, stored.shape[-1])
     with torch.no_grad():
         norms = abs(multiplier) * torch.linalg.vector_norm(matrix, p, dim=0)
