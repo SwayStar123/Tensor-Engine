@@ -75,6 +75,7 @@ from .lp import Certificate as SolveCertificate
 from .lp import SearchCertificate, SearchNode, highs_status
 from .lp import exact_dual, infeasibility_witness, rational_point, verify as verify_certificate
 from .param_geometry import ParamGeometry, param_geometry
+from .norm_ball import ball_effects
 from .parametric import ParametricBranch, ParametricFamily, ParametricPin, ParametricRow
 from ._parametric_affine import WorkBudgetExceeded
 from .parametric_explore import explore
@@ -2298,7 +2299,8 @@ def _evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
         if value is not None:    # None: nothing changes the stream (e.g. all of it frozen)
             ctx.require_le(value, ONE, f"stream {name} changes by O(1) per step")
     ctx.issues.extend(_own_component_issues(graph, fwd, scales, ctx))
-    ctx.issues.extend(_ball_issues(graph, scales))
+    ball_issues, ball_stated = ball_effects(graph, scales)
+    ctx.issues.extend(ball_issues)
 
     acts = _activations(assumptions, fwd, change)
     symmetry = _copy_symmetry(graph, ctx, fwd, scales, assumptions)
@@ -2332,7 +2334,8 @@ def _evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
                       grad={t.name: v for t, v in grad.items()},
                       issues=ctx.issues, assumed=_eps_notes(graph, fwd), factors=factors,
                       numeric_scales=ctx.numeric_records,
-                      stated=_stated(graph, assumptions, scales) + _tied_stated(graph, assumptions) + _copy_stated(assumptions),
+                      stated=_stated(graph, assumptions) + tuple(ball_stated) + _tied_stated(graph, assumptions)
+                             + _copy_stated(assumptions),
                       noise={t.name: mono_max(v for by in noise.values() if (v := by[t]) is not None)
                              for t in graph.tensors.values()} if noise else {},
                       deviation={} if symmetry is None else {(t.name, a): v for (t, a), v in symmetry.deviations.items()},
@@ -2447,44 +2450,12 @@ def _copy_stated(a: Assumptions) -> tuple:
                    "gradients and updates smaller than this reading; the part's size is not derived"),)
 
 
-def _stated(graph: Graph, assumptions: Assumptions, scales: dict[str, ParamScales]) -> tuple:
+def _stated(graph: Graph, assumptions: Assumptions) -> tuple:
     """The stated assumptions of the graph (`Graph.stated`) and of its ops (`Primitive.stated`), each once, in graph
     order."""
     copied = (copies.COPY_DEVIATION,) if copies.flows(graph) else ()
-    return tuple(dict.fromkeys([*graph.stated, *copied, *_ball_stated(graph, scales),
+    return tuple(dict.fromkeys([*graph.stated, *copied,
                                 *(s for op in graph.ops for s in primitives.of(op).stated(op, assumptions))]))
-
-
-def _ball_norm(param, scales: ParamScales):
-    """The p-norm scale of a ball-bearing parameter's columns, up to logarithmic factors (entries of scale e over n
-    coordinates: e + n^(1/p)), and the axes along which it grows against the ball's fixed radius."""
-    entries = [v for v in (scales.sigma, scales.mu, scales.grown) if v is not None]
-    if not entries:
-        return None, []
-    norm = mono_max(entries) + param.fan_out * param.ball.exponent
-    return norm, sorted(a for a in norm.axes if norm.get(a) > 0)
-
-
-def _ball_issues(graph: Graph, scales: dict[str, ParamScales]) -> list[str]:
-    """A ball of fixed radius binds along an axis where the columns' norm scale grows; its coefficients are not
-    derived (the rules read the table as unclipped)."""
-    issues = []
-    for name, param in graph.params.items():
-        norm, binding = _ball_norm(param, scales[name]) if param.ball is not None else (None, [])
-        if binding:
-            issues.append(f"coefficients not derived: {name}'s columns have {param.ball.p:g}-norm scale {norm} against "
-                          f"the fixed radius {param.ball.radius:g} of their norm ball, which binds along "
-                          f"{', '.join(binding)}; the rules read the table as unclipped")
-    return issues
-
-
-def _ball_stated(graph: Graph, scales: dict[str, ParamScales]) -> tuple:
-    """Each non-binding ball (`_ball_issues`) is read as clipping nothing."""
-    return tuple(Stated("norm ball inactive", f"{name}: the columns' {param.ball.p:g}-norm (up to logarithmic factors) "
-                        f"stays below the radius {param.ball.radius:g}, which needs the radius to exceed a base constant "
-                        "the engine does not determine")
-                 for name, param in graph.params.items()
-                 if param.ball is not None and not _ball_norm(param, scales[name])[1])
 
 
 def _eps_notes(graph: Graph, fwd: dict[Tensor, Mono]) -> list[str]:

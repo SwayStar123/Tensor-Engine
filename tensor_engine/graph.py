@@ -22,6 +22,7 @@ from fractions import Fraction
 from .assumptions import Stated
 from .activations import of_scale
 from .exponents import ONE, Mono, Number
+from .norm_ball import NormBall
 
 
 @dataclass(frozen=True)
@@ -51,25 +52,6 @@ def parameter_axes(x_dims: tuple[Dim, ...], dims: tuple[Dim, ...], name: str) ->
         cursor = matches[-1]
         axes.append(cursor)
     return tuple(reversed(axes))
-
-
-@dataclass(frozen=True)
-class NormBall:
-    """Every column of a matrix parameter (its fan-out vector at one fan-in index) is kept in the ball
-    ``||column||_p <= radius`` of the effective weight, by rescaling the columns an op reads when it reads them
-    (torch's ``max_norm``: a forward-time in-place renormalisation of the looked-up rows, not an optimizer projection)."""
-    radius: float
-    p: float = 2.0
-
-    def __post_init__(self):
-        if not (self.radius > 0 and self.p >= 1):
-            raise ValueError(f"a norm ball needs a positive radius and a norm type p >= 1, got {self}")
-
-    @property
-    def exponent(self) -> Fraction:
-        """How a column's norm grows with its length n when its entries are Theta(1): n^(1/p), up to logarithmic factors
-        (the sup norm of Gaussian entries grows like sqrt(log n))."""
-        return Fraction(0) if self.p == float("inf") else 1 / Fraction(self.p).limit_denominator(1000)
 
 
 @dataclass(eq=False)
