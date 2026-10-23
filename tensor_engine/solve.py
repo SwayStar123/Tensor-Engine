@@ -1061,7 +1061,8 @@ def _certify_branches(rows, variables, order, axis, pinned, desiderata, result, 
     return search
 
 
-def _infeasible(solver: str, constraint_set: str, rows, exact_rows, pins: dict[int, Fraction], n: int, axis) -> Infeasible:
+def _infeasible(solver: str, constraint_set: str, rows, exact_rows, pins: dict[int, Fraction], n: int,
+                axis) -> Infeasible:
     """The error of an infeasible LP, naming the rows (their tensors and ops) of an exact Farkas witness."""
     try:
         support = infeasibility_witness(exact_rows, n, pins)
@@ -1112,8 +1113,8 @@ def _lexicographic_max(rows, variables: list[Var], order: list[Var], axis: str |
 
     solution = dict(pinned)
     certifying = _solve_certificates.get() is not None
-    fixed_indices = {index[v]: value for v, value in pinned.items() if v in index}
-    pins0 = dict(fixed_indices)
+    requested_pins = {index[v]: value for v, value in pinned.items() if v in index}
+    fixed_indices = dict(requested_pins)       # grows by each solved variable
     steps = []
     previous = None
     for v in order:
@@ -1129,7 +1130,8 @@ def _lexicographic_max(rows, variables: list[Var], order: list[Var], axis: str |
             raise Unbounded(f"{v} is unbounded: it does not affect any constrained tensor",
                             _ray(model, variables), axis=axis)
         if status != highspy.HighsModelStatus.kOptimal:
-            raise _infeasible(f"HiGHS {model.modelStatusToString(status)}; ", constraint_set, rows, exact_rows, pins0, len(variables), axis)
+            raise _infeasible(f"HiGHS {model.modelStatusToString(status)}; ", constraint_set, rows, exact_rows,
+                              requested_pins, len(variables), axis)
         value = Fraction(float(model.getSolution().col_value[i])).limit_denominator(1000)
         solution[v] = value
         if certifying:
@@ -1144,7 +1146,7 @@ def _lexicographic_max(rows, variables: list[Var], order: list[Var], axis: str |
             point[:] = list(model.getSolution().col_value)
         model.changeColBounds(i, float(value), float(value))
     if previous is None and highs_status(model) != highspy.HighsModelStatus.kOptimal:   # nothing was maximised
-        raise _infeasible("", constraint_set, rows, exact_rows, pins0, len(variables), axis)
+        raise _infeasible("", constraint_set, rows, exact_rows, requested_pins, len(variables), axis)
     certificates = _solve_certificates.get()
     if certificates is not None:
         try:
@@ -1161,11 +1163,9 @@ def _lexicographic_max(rows, variables: list[Var], order: list[Var], axis: str |
             point=primal,
             steps=steps,
             objectives=list(requested_objectives),
-            pin_values=fixed_indices | {},
+            pin_values=requested_pins,
             weights=dict(weights),
         )
-        requested_pins = {index[v]: value for v, value in pinned.items() if v in index}
-        certificate.pin_values = requested_pins
         problems = verify_certificate(certificate, rows=exact_rows,
                                       objectives=requested_objectives, pins=requested_pins)
         if problems:

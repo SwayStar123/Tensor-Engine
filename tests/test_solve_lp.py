@@ -423,6 +423,15 @@ def test_infeasible_rows_with_nothing_to_maximise_are_infeasible_not_a_certifica
             _certifying(lambda: solve._solve_axis(rows, [A, B], order, "width", {}))
 
 
+
+@pytest.mark.parametrize("order", [[], [A], [B]])
+def test_rows_infeasible_only_under_the_pins_are_infeasible_with_a_witness_over_the_pins(order):
+    """a + b <= 0, b >= 0, a >= -1 are feasible; pinning a = 1 is not, so the witness must use the pinned value."""
+    rows = _rows([({A: 1, B: 1}, 0), ({B: -1}, 0), ({A: -1}, 1)])
+    assert solve._solve_axis(rows, [A, B], [B], "width", {})[B] == 1
+    with pytest.raises(solve.Infeasible, match=r"stability constraints are infeasible \(conflicting rows: row 0; row 1\)"):
+        _certifying(lambda: solve._solve_axis(rows, [A, B], order, "width", {A: F(1)}))
+
 def test_a_failed_exact_reconstruction_of_a_feasible_lp_is_a_certificate_error(monkeypatch):
     rows = _rows([({A: 1}, 1), ({A: -1}, 0)])
 
