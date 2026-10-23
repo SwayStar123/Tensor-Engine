@@ -60,8 +60,8 @@ class OpCheck:
 
     def bound(self, xs, xs2, w, w2):
         """The rule at the radii both points reach."""
-        operands = [L.Measured(s.norm, L.const(max(L.measure(a, s.norm, len(t.dims), KEY_AXIS),
-                                                   L.measure(b, s.norm, len(t.dims), KEY_AXIS))),
+        operands = [L.Measured(s.norm, L.const(max(L.measure(L.features_last(a, t), s.norm, len(t.dims), KEY_AXIS),
+                                                   L.measure(L.features_last(b, t), s.norm, len(t.dims), KEY_AXIS))),
                                s.numel, s.keys)
                     for s, t, a, b in zip(self.states, self.op.inputs, xs, xs2)]
         values = {}
@@ -74,13 +74,13 @@ class OpCheck:
         """(change / its bound, magnitude / its bound) at two points."""
         b, values = self.bound([x.detach() for x in xs], [x.detach() for x in xs2], w, w2)
         y, y2 = self.run(xs, w), self.run(xs2, w2)
-        dims = len(self.op.output.dims)
-        change = norm_of(difference(y, y2), b.norm, dims)
-        allowed = sum(lip.evaluate(values) * norm_of(difference(a, c), read, len(t.dims))
+        out = self.op.output
+        change = norm_of(L.features_last(difference(y, y2), out), b.norm, len(out.dims))
+        allowed = sum(lip.evaluate(values) * norm_of(L.features_last(difference(a, c), t), read, len(t.dims))
                       for lip, read, a, c, t in zip(b.inputs, b.reads, xs, xs2, self.op.inputs))
         if w is not None:
             allowed = allowed + b.weight.evaluate(values) * of(self.op).weight_norm(self.op, (w - w2).detach(), self.ctx)
-        size = max(norm_of(y.detach(), b.norm, dims).item(), norm_of(y2.detach(), b.norm, dims).item())
+        size = max(norm_of(L.features_last(v.detach(), out), b.norm, len(out.dims)).item() for v in (y, y2))
         magnitude = _quotient(size, b.size.evaluate(values)) if b.size.bounded else 0.0
         if differentiable and float(change) > 0 and float(allowed) > 0:
             return change / allowed, magnitude

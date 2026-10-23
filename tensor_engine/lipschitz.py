@@ -1,7 +1,7 @@
 """Lipschitz certificates: per-primitive bounds composed over a model's executed (unrolled) graph.
 
 A tensor is measured per slot (one example at one position; a (query, key) pair for a pairwise tensor) over its
-feature coordinates, then maximised over the slots, in one of ``NORMS``:
+feature coordinates (the executed axes `feature_axes` finds), then maximised over the slots, in one of ``NORMS``:
 
 * "rms": the RMS of the slot's features (activations);
 * "max": the largest absolute entry (scores, which softmax reads entrywise);
@@ -185,6 +185,39 @@ def convert(source: str, target: str, numel: int, keys: int | None = None) -> fl
     raise ValueError(f"unknown norms {source!r} -> {target!r}")
 
 
+def layout_of(tensor) -> tuple | None:
+    """A tensor's physical layout: its own, or the one a producer recording none keeps from its first input when it
+    keeps the number of feature dims; None for the default one (batch, positions, *features)."""
+    while ((layout := tensor.physical_layout) is None and tensor.producer is not None and tensor.producer.inputs
+           and len(tensor.producer.inputs[0].dims) == len(tensor.dims)):
+        tensor = tensor.producer.inputs[0]
+    return layout
+
+
+def feature_axes(tensor) -> tuple[int, ...]:
+    """The executed axes of a tensor's features, counted from the end: where its layout (`layout_of`) places its
+    dims, the trailing ones by default."""
+    from .graph import Dim
+    layout = layout_of(tensor)
+    if layout is None:
+        return trailing(tensor)
+    axes = tuple(i - len(layout) for i, d in enumerate(layout) if isinstance(d, Dim))
+    if len(axes) != len(tensor.dims):
+        raise ValueError(f"{tensor.name}: layout {layout} does not place its {len(tensor.dims)} feature dims")
+    return axes
+
+
+def trailing(tensor) -> tuple[int, ...]:
+    """The last len(dims) axes, counted from the end (where the executor's feature maps read features)."""
+    return tuple(range(-len(tensor.dims), 0))
+
+
+def features_last(x, tensor):
+    """``x``, an executed ``tensor``, with its feature axes moved to the end (where `measure` reads them)."""
+    axes = feature_axes(tensor)
+    return x.movedim(tuple(x.dim() + a for a in axes), tuple(range(x.dim() - len(axes), x.dim())))
+
+
 def measure(x, norm: str, n_features: int, key_axis: int | None = None) -> float:
     """``x`` (torch, (slots..., *features) with ``n_features`` trailing feature axes) in ``norm``; ``key_axis``: the
     key-position axis "keys_l1" sums over. A masked entry (-inf, `keymask`) is absent."""
@@ -220,6 +253,10 @@ class Measured:
         return least(*(size * convert(own, norm, self.numel, self.keys)
                        for own, size in ((self.norm, self.size), *self.also.items())))
 
+    def l2(self) -> Bound:
+        """A bound on a slot's l2 norm: sqrt(numel) times its RMS, at most its l1 norm."""
+        return least(math.sqrt(self.numel) * self.size_in("rms"), self.size_in("l1"))
+
 
 @dataclass(frozen=True)
 class OpBound:
@@ -233,6 +270,13 @@ class OpBound:
     weight: Bound | None = None
     keys: int | None = None
     also: Mapping[str, Bound] = field(default_factory=dict)
+
+
+def scaled(x: Measured, k=1.0) -> OpBound:
+    """The bound of a map scaling each entry of ``x`` by at most ``k`` (|f(x) - f(x')| <= k |x - x'| entrywise, f(0) =
+    0): every norm, x's own included, scales by k."""
+    return OpBound((x.norm,), (_bound(k),), k * x.size, x.norm, keys=x.keys,
+                   also={n: k * b for n, b in x.also.items()})
 
 
 def no_rule(op, reason: str) -> OpBound:
@@ -284,7 +328,8 @@ def certify(model, seq_len: int, inputs: Mapping[str, float] | None = None) -> C
             name = weight_symbol(model._key(op, layer), op)
             weights[name] = (model._key(op, layer), op)
             weight = symbol(name)
-        bound = of(op).lipschitz(op, operands, weight, ctx)
+        layer_ctx = replace(ctx, buffer=lambda name: model.fixed_buffer(name, layer))     # fixed tables are per layer
+        bound = of(op).lipschitz(op, operands, weight, layer_ctx)
         scale = model.op_scale.get((op, layer), 1.0)
         terms = [(lip * convert(x.norm, read, x.numel, x.keys) * scale, x.sources)
                  for x, read, lip in zip(operands, bound.reads, bound.inputs)]

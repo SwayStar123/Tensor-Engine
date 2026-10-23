@@ -157,7 +157,7 @@ class Norm(Primitive):
     # ----- execution -----------------------------------------------------------------------------------------------
     def lipschitz(self, op, xs, weight, ctx):
         if op.attrs.get("stats") == "batch_positions":
-            return no_rule(op, "batch statistics couple the slots")
+            return no_rule(op, "no bound derived: batch statistics couple the slots, whose count is not in the shape")
         eps = _eps(op, ctx)
         if eps <= 0:
             return no_rule(op, "eps = 0: x / |x| is not Lipschitz at 0")

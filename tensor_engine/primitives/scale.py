@@ -5,7 +5,7 @@ from .. import rules
 from ..claims import GAIN_BACKWARD, GAIN_FORWARD
 from ..exponents import Mono
 from ..graph import Graph, Tensor
-from ..lipschitz import OpBound, const, no_rule
+from ..lipschitz import scaled
 from .base import POSITION, Primitive, passes
 
 
@@ -73,23 +73,17 @@ class Scale(Primitive):
         return xs[0]
 
     def lipschitz(self, op, xs, weight, ctx):
-        if "buffer" in op.attrs or "table_value" in op.attrs:
-            return no_rule(op, "a fixed-table scale")
-        (x,) = xs
         k = abs(ctx.factor(op))
-        return OpBound((x.norm,), (const(k),), k * x.size, x.norm, keys=x.keys,
-                       also={n: k * b for n, b in x.also.items()})
+        if "buffer" in op.attrs or "table_value" in op.attrs:
+            # a fixed table multiplies entrywise: by at most max |t| (dividing: 1 / min |t|)
+            import torch
+            table = _table(op, torch.zeros((), dtype=torch.float64), ctx).abs()
+            k *= (1 / table.min() if op.attrs.get("table_divide") else table.max()).item()
+        return scaled(xs[0], k)
 
     def run(self, op, xs, w, ctx):
-        if "buffer" in op.attrs:
-            from .offset import _constant
-            table = _constant(op, xs[0], ctx)
-            if "buffer_rsqrt_shift" in op.attrs:
-                table = (table + op.attrs["buffer_rsqrt_shift"]).rsqrt()
-            return xs[0] * table * ctx.factor(op)
-        if "table_value" in op.attrs:
-            from .offset import _constant
-            table = _constant(op, xs[0])
+        if "buffer" in op.attrs or "table_value" in op.attrs:
+            table = _table(op, xs[0], ctx)
             value = xs[0] / table if op.attrs.get("table_divide") else xs[0] * table
             return value * ctx.factor(op)
         return xs[0] * ctx.factor(op)
@@ -117,3 +111,10 @@ class Scale(Primitive):
             raise NotImplementedError(f"scale {op.output.name}: fixed table statistics are not implemented")
         f = model.factor(op)
         return exponent + f.exp, coef * abs(f.coef)
+
+
+def _table(op, like, ctx):
+    """The fixed table the op multiplies by (a buffer, after its rsqrt shift) or, with ``table_divide``, divides by."""
+    from .offset import _constant
+    table = _constant(op, like, ctx)
+    return (table + op.attrs["buffer_rsqrt_shift"]).rsqrt() if "buffer_rsqrt_shift" in op.attrs else table

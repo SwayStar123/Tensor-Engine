@@ -26,6 +26,7 @@ from ..claims import (COEFFICIENT_GRADIENT, FIXED_SUM_ANNIHILATION, WEIGHTED_SUM
                       WEIGHTED_SUM_VJP)
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Dim, Graph, Tensor, as_dims, total_size
+from ..lipschitz import OpBound, least
 from .base import ALL, SCALE, Primitive, passes
 
 ORTHOGONAL_TERMS = Stated(
@@ -217,6 +218,17 @@ class Mix(Primitive):
                                           assumptions.activation_alignment, reason)
 
     # ----- execution -----------------------------------------------------------------------------------------------
+    def lipschitz(self, op, xs, weight, ctx):
+        # per slot (a pairwise X: per key pair) y = c W^T X, W terms x targets, X terms x rest: ||W^T X||_F <= ||W||_F
+        # ||X||_F, bilinear, so each factor's change times the other's bound; an entry is at most
+        # |c| max_t sum_i |W_it| max |X|
+        w, x = xs
+        c = abs(ctx.factor(op))
+        r = c / math.sqrt(ctx.numel(op.output.dims))
+        column = least(w.size_in("l1"), ctx.numel(op.attrs["over"]) * w.size_in("max"))
+        return OpBound(("rms", "rms"), (r * math.sqrt(w.numel) * x.l2(), r * w.l2() * math.sqrt(x.numel)),
+                       r * w.l2() * x.l2(), keys=x.keys, also={"max": c * column * x.size_in("max")})
+
     def run(self, op, xs, w, ctx):
         values = xs[1]
         if "values_order" in op.attrs:

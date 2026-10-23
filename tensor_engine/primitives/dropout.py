@@ -25,6 +25,7 @@ from ..claims.dropout import DROPOUT_FORWARD, DROPOUT_NOISE
 from ..capture import averaged
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Tensor
+from ..lipschitz import scaled
 from .base import Primitive
 
 PER = ("coordinate", "example")
@@ -118,6 +119,10 @@ class Dropout(Primitive):
         return xs[0]                        # odd in x; the mask is independent of every source
 
     # ----- execution -----------------------------------------------------------------------------------------------
+    def lipschitz(self, op, xs, weight, ctx):
+        # for one mask (the same draw at both points) m x / q scales each entry by 0 or 1 / q; eval mode: the identity
+        return scaled(xs[0], 1 / (1 - rate(op, ctx)) if ctx.training else 1.0)
+
     def run(self, op, xs, w, ctx):
         from .. import torch_ops
         if not ctx.training:
