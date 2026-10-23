@@ -33,16 +33,22 @@ from tensor_engine.uniqueness import analyse  # noqa: E402
 
 CERTIFIED = ("MlpSgd", "MlpAdam", "MlpMuon", "MlpPositionsAdam", "DeepTransformerAdam", "TransformerAdam",
              "AttentionScaledAdam", "DeepTiedAdam", "NgptAdam", "DeepGqaAdam", "PrenormTanhHalfSgd",
-             "AttentionUnitScoresAdam")
+             "AttentionUnitScoresAdam", "AdapterPinnedAdam")
 
 
 def derivations():
     """Name -> (description, call of derive), on the reference models of tensor_engine/model_zoo/models.py."""
-    from tensor_engine import ADAM, MUON, SGD, derive_for
+    from tensor_engine import ADAM, MUON, SGD, Mono, derive_for
     from fractions import Fraction
     from tensor_engine.model_zoo.models import attention_block, deep_transformer, mlp, prenorm_tanh_stack, transformer
     from tests.test_coherence import mlp_with_positions   # Adam's coherence envelope min(n^-1/2, sqrt(P)/n)
+    from tests.test_pretrained_pins import stack
     from tests.tp_models import attention_graph, unit
+
+    adapter_init = {"W_up_A": Mono.of(width="-1/2"), "W_down_A": Mono.of(width="-1/2")}
+
+    def adapter_pinned():
+        return derive_for(stack(pin=True), ADAM, init=adapter_init)
 
     return {
         "MlpSgd": ("derive_for(mlp(), SGD)", lambda: derive_for(mlp(), SGD)),
@@ -70,6 +76,8 @@ def derivations():
         "AttentionUnitScoresAdam": ('derive_for(unit(lambda: attention_graph(scale_heads=False), "scores")(), ADAM)',
                                     lambda: derive_for(unit(lambda: attention_graph(scale_heads=False), "scores")(),
                                                        ADAM)),
+        "AdapterPinnedAdam": ("derive_for(adapter stack with frozen residual multiplier, ADAM, adapter init override)",
+                              adapter_pinned),
     }
 
 
