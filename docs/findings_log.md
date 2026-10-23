@@ -6,25 +6,34 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 ## 2026-10-23 — A normalised-update default buys maximality, not safety
 
 Should a step normalised in its parameter's operator norm (Modula's `normalize`, `docs/papers/modular_norm.md`) be
-the default, with the plain derived exponents as an expert mode? Not on the theory:
+the default, with the plain derived exponents as an expert mode? Not as a global default:
 
 - It is not a gauge. Gauges are abc-symmetric and leave the dynamics unchanged; normalising changes the update, so it is
   an optimizer transform.
-- The plain default is already the safe reading. An update is read as aligned (gain fan_in), which by Cauchy-Schwarz is
-  the largest action any update of that entry RMS has; Muon's step is already normalised in operator norm (<= 1.21,
-  `UpdateActions`). Rates oversize a step only where the user declares a less coherent structure (an effective
-  position count: `Graph(positions=width)` moves the README MLP's Adam hidden rate from n^-1 to n^-1/2; a coherence
-  beta; `INDEPENDENT`), or where SGD's stated gradient scale is wrong.
-- What normalising adds: the per-step upper bound no longer depends on the declared structure or the gradient scale,
-  and a high-rank update keeps a Theta(1) action on generic inputs where the aligned reading under-learns. Its lower
-  bound still needs the input to overlap the update's row space, the same alignment premise.
-- Against P0.10 it is not a coefficient: a stock optimizer cannot apply it, and it needs `EngineOptimizer` and a
-  spectral norm per matrix per step.
+- What each mode assumes. Plain: the update's stated structure (aligned under `derive`; under `derive_for` the
+  optimizer's, e.g. Adam's sign reading with the declared P_eff) and, for SGD, the stated gradient scale. Normalised:
+  that the layer's input has the RMS the bound is taken at (Modula's well-normed atoms, not enforced in training) and
+  an exact or estimated spectral norm per matrix per step (Modula: two power-iteration steps).
+- Per step and layer the plain default is already the worst case. The aligned reading is the largest action an update
+  of a given entry RMS has (Cauchy-Schwarz), and Muon's step is already normalised (operator norm <= 1.21,
+  `UpdateActions`). A declared weaker coherence oversizes if false: under `derive_for(graph, ADAM)`,
+  `Graph(positions=width)` moves the README MLP's hidden Adam rate from n^-1 to n^-1/2 (readout init n^-1 to n^-3/4).
+- Other defaults can fail in the oversizing direction, and normalising does not help them, since a per-layer
+  operator-norm bound does not control downstream amplification: spread attention (sharp heads, sinks), depth
+  coherence (propagated changes read independently over untied blocks), GIA and vanishing Z-dot, momentum
+  noncancellation, the batch / duration factors.
+- Where normalising helps: SGD, a linear transform whose rate rests on the stated gradient scale, which a normalised
+  step removes; and declared or unknown update structures, where it keeps the per-step upper bound and gives a high-rank
+  update a Theta(1) action on generic inputs. Its lower bound still needs the input to overlap the update's row space.
+- Against P0.10 it is not a coefficient: a stock optimizer cannot apply it.
+
+So a normalised step is justified per transform (SGD, declared structures), not as the global default; it belongs
+with the duality-based optimizer (todo 10).
 
 ## 2026-10-23 — Orthogonal init changes constants, not exponents
 
 `InitLaw.ORTHOGONAL` draws each member matrix as a Haar semi-orthogonal Q times std sqrt(max(rows, cols)). The rules
-read two things of an init matrix: second moments (E|W x|^2 = std^2 cols |x|^2 for x independent of W under both laws,
+read two things of an init matrix: second moments (E|W x|^2 = std^2 rows |x|^2 for x independent of W under both laws,
 by rotation invariance; for orthogonal rows >= cols, exactly for every x) and the order of the operator norm (exactly
 std sqrt(max) against a Gaussian's std (sqrt(rows) + sqrt(cols)), Bai-Yin). Both agree in exponent, so no rule and no
 unit-scaling constant changes. The O(1) constants that do: the operator norm's (1 instead of 1 + sqrt(min / max)), the

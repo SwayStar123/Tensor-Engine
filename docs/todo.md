@@ -777,9 +777,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
         tokens, unrouted experts.
 
     **Prior-art follow-ups from Modula** (`references/modula`, `docs/papers/modular_norm.md`; 2026-10-23):
-    - a normalised-update default: rejected on theory (findings 2026-10-23 "A normalised-update default buys
-      maximality, not safety"); an operator-norm-normalised step is an optimizer transform and belongs with the
-      duality-based optimizer below;
+    - a normalised-update default: rejected as a global default (findings 2026-10-23 "A normalised-update default
+      buys maximality, not safety"); open as a per-transform step (normalised SGD, declared non-worst-case update
+      structures) with the duality-based optimizer below;
     - per-slice orthogonal init of a fused matrix (one stored QKV is drawn as one orthogonal matrix, `init_law`);
     - a Stiefel parameter manifold next to `Sphere` (later), plus norm-ball projections (Modula's `project`, e.g. a
       spectral-norm ball);

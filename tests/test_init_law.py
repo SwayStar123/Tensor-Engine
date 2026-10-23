@@ -7,9 +7,12 @@ import pytest
 import torch
 from torch import nn
 
-from tensor_engine import ADAM, MUON, derive, parameterize, trace, validate
+from tensor_engine import ADAM, MUON, Graph, derive, parameterize, trace, validate
 from tensor_engine.init_law import orthogonal_
 from tensor_engine.model_zoo.models import deep_transformer, mlp
+from tensor_engine.model_zoo.torch_models import GPT
+from tensor_engine.primitives.base import base_std
+from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.validate import conformance, expected_quantities, measured
 
 TRANSFORMER = {"vocab": 512, "d_model": 32, "heads": 2, "head_dim": 16, "d_ff": 86}
@@ -32,12 +35,84 @@ def test_orthogonal_draw_has_the_entry_scale_and_an_exact_gram_matrix(members, r
         orthogonal_(torch.empty(3, 4), std, 2, 5)
 
 
+def _assert_orthogonal(w, members, rows, std=None):
+    """Each of ``members`` stacked matrices of ``rows`` rows in ``w`` has every singular value equal to its entry RMS
+    times sqrt(max(rows, cols))."""
+    for member in w.detach().double().reshape(members, rows, -1):
+        rms = member.pow(2).mean().sqrt()
+        values = torch.linalg.svdvals(member) / (rms * max(member.shape) ** 0.5)
+        assert torch.allclose(values, torch.ones_like(values), atol=1e-5), values
+        if std is not None:
+            assert rms.item() == pytest.approx(std, rel=1e-5)
+
+
+class Convolutions(nn.Module):
+    def __init__(self, width, dtype=torch.float32):
+        super().__init__()
+        self.c1 = nn.Conv2d(3, width, 3, padding=1, dtype=dtype)
+        self.c2 = nn.Conv2d(width, width, 3, padding=1, groups=4, dtype=dtype)
+        self.c3 = nn.Conv2d(width, width, 3, padding=1, dtype=dtype)
+        self.head = nn.Linear(width, 10, dtype=dtype)
+
+    def forward(self, x):
+        h = torch.relu(self.c3(torch.relu(self.c2(torch.relu(self.c1(x))))))
+        return self.head(h.mean((2, 3)))
+
+
+@pytest.mark.parametrize("dtype", [torch.float32, torch.bfloat16])
+def test_traced_init_draws_each_stored_layout_orthogonal(dtype):
+    """Conv weights (out x in x kh x kw: one out x (in kh kw) matrix), a grouped conv (one matrix per group), a linear
+    head and the biases (one column each), at any storage precision."""
+    traced = trace(Convolutions, lambda m: (torch.randn(2, 3, 8, 8),), (8, 16), {"x": "BCHW"})
+    rules = parameterize(derive(traced.graph), ADAM)
+    model = Convolutions(32, dtype)
+    traced.init_(model, rules, {"width": 32}, "orthogonal")
+    plan = {name: value for name, kind, value in traced.init_plan(model, rules, {"width": 32}, "orthogonal")}
+    for name, p in model.named_parameters():
+        std, members, rows = plan[name]
+        assert (members, rows) == ((4, 8) if name == "c2.weight" else (1, p.shape[0])), name
+        if dtype == torch.float32:
+            _assert_orthogonal(p, members, rows, std)
+
+
+def test_traced_init_draws_a_transposed_embedding_orthogonal():
+    """nn.Embedding stores the engine's (d, vocab) matrix as (vocab, d); a tied head reads the same matrix."""
+    traced = trace(lambda w: GPT(w, tied=True), lambda m: (torch.randint(0, 64, (2, 16)),), (32, 64), {"idx": "BT"})
+    rules = parameterize(derive(traced.graph), ADAM)
+    model = GPT(256, tied=True)
+    traced.init_(model, rules, {"width": 256}, "orthogonal")
+    for name, p in model.named_parameters():
+        if p.dim() == 2:
+            _assert_orthogonal(p, 1, p.shape[0])
+
+
+def test_graph_model_draws_group_members_orthogonal_and_keeps_its_gaussian_draw():
+    g = Graph()
+    d, experts = g.dim("d", width=1), g.dim("experts", width=1)
+    h = g.grouped(g.linear(g.input("tokens", g.dim("vocab")), d, "embed"), experts, d, "W_e")
+    g.loss(g.linear(g.reshape(h, (g.dim("flat", width=2),), "flat"), g.dim("out"), "head"))
+    d_ = derive(g)
+    rules = parameterize(d_, ADAM)
+    shape = Shape({"vocab": 16, "d": 32, "experts": 4, "flat": 128, "out": 8}, {"width": 1.0}, {})
+    model = GraphModel(g, d_, rules, shape, init_law="orthogonal")
+    _assert_orthogonal(model.params["W_e__0"], 4, 32)
+    _assert_orthogonal(model.params["head__0"], 1, 8)
+    torch.manual_seed(0)
+    gaussian = GraphModel(g, d_, rules, shape)
+    ops = {op.output.name: op for op in g.ops}
+    torch.manual_seed(0)
+    for name in ("embed", "W_e", "head"):          # parameter creation order
+        op = ops[name]
+        expected = torch.randn([shape.size(g, dim.name) for dim in op.param.shape]) * base_std(op, gaussian.ctx) \
+            * gaussian.ctx.init_scale(op)
+        assert torch.equal(gaussian.params[f"{name}__0"].detach(), expected), name
+
+
 def test_operator_norm_constant_is_what_changes():
-    """The rules' operator-norm reads, at fan-in m > fan-out p: ||W||_op (`rules.propagation_gain` with the whole change
-    built, the RMS gain ||W||_op sqrt(m / p)) and the coherent gain on a change built through W^T (W W^T dy,
-    `claims.TRANSPOSE_REUSE_ACTION`). Both are std sqrt(max(m, p)) to leading order under both laws, so the exponents
-    agree; the constant is exactly 1 under orthogonal init, 1 + sqrt(p / m) and sqrt((m + p + 1) / m) under
-    Gaussian init (Bai-Yin, approached from below as size^-2/3; the transpose-reuse second moment)."""
+    """The O(1) constants the rules' operator-norm reads drop, at fan-in m > fan-out p: ||W||_op / (std sqrt(max)) and
+    |W W^T dy| / (std^2 m |dy|) (a change built through W^T). Exactly 1 under orthogonal init; 1 + sqrt(p / m) and
+    sqrt((m + p + 1) / m) under Gaussian init (Bai-Yin, approached from below as size^-2/3; the transpose-reuse
+    second moment). Same order, so the exponents agree."""
     torch.manual_seed(0)
     p, m = 512, 2048
     gaussian = torch.randn(p, m, dtype=torch.float64)
@@ -96,5 +171,5 @@ def test_traced_module_exponents_hold_under_orthogonal_init():
     d = derive(traced.graph)
     checks = validate.module_conformance(MLP, example, traced, d, parameterize(d, ADAM), ADAM, ratios=(4, 8, 16),
                                          seeds=8, init_law="orthogonal")
-    assert expected_quantities(traced.graph) <= measured(checks["width"])
+    assert measured(checks["width"]) - expected_quantities(traced.graph) == {("forward", "x")}   # plus the input
     assert off(checks["width"], 0.4) == []

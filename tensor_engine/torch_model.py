@@ -83,7 +83,8 @@ class GraphModel(torch.nn.Module):
     def __init__(self, graph: Graph, derivation: Derivation | None, rules: Mapping[str, Rule], shape: Shape,
                  base_std: Mapping[str, float] | None = None, unit: bool = False, seq_len: int | None = None,
                  init_law: InitLaw | str = InitLaw.GAUSSIAN):
-        """``init_law``: how random parameters are drawn (`init_law`). ``unit``: unit scaling. Stored matrices start with unit entries and a forward multiplier
+        """``init_law``: how random parameters are drawn (`init_law`).
+        ``unit``: unit scaling. Stored matrices start with unit entries and a forward multiplier
         carries their base gain, 1/sqrt(base fan-in) (use with the `UnitInit` gauge, whose rules move the
         width dependence into the multiplier too); with ``seq_len``, the ops with a unit-scaling constant
         (activations, attention's average) are also divided by their theoretical init RMS for unit inputs

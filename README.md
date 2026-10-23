@@ -28,16 +28,17 @@ for tensors whose natural scales differ by powers of the width.
 
 ## Scaling rules in plain language
 
-What the engine assumes (each rule lists the stated assumptions it reads, `Rule.assumes`):
+What the engine assumes (modelling choices are `Assumptions` fields; the stated assumptions a derivation read are in
+`Derivation.stated`):
 
 1. **At init, a weight and its input are independent.** A sum of n independent terms grows like √n (CLT).
 2. **Training aligns.** A gradient is a sum of outer products of the backward signal with the layer's inputs, so an
    update acts on later inputs like n aligned terms and grows like n (LLN). This is the largest action any update of
    a given entry size can have (Cauchy–Schwarz). Declaring weaker coherence, such as an effective position count
    `Graph(positions=...)`, gives larger rates that hold only if the declaration is true.
-3. **A weight's input aligns with the weight itself.** Backpropagation through a weight's own transpose builds
-   changes of its input along its rows, so a weight is sized for that coherent action, not only for its variance at
-   init (`Propagation`).
+3. **A change of a weight's input built through its own transpose acts coherently with the weight.**
+   Backpropagation builds such changes along the weight's rows, so a weight is sized for that coherent action, not
+   only for its variance at init (`Assumptions.propagation`).
 4. **Every update moves its output by Θ(1), and each of L residual blocks by Θ(1/L).** The blocks' own updates add
    coherently over depth (`depth coherence policy`).
 5. **How a step's size follows the gradient belongs to the optimizer** (`calculus.py`): linear for SGD, scale-free
@@ -47,7 +48,8 @@ What they imply for the `model_zoo` graphs (derived, not looked up):
 
 - **Width.** A hidden matrix starts at std n^-½. A readout to a fixed number of outputs starts at n^-1: it is sized
   for the aligned input of rule 3, so its output starts at n^-½ and grows in training. Under Adam, hidden and readout
-  rates scale as n^-1 and the input layer's as 1 (μP); under Muon the hidden rate is width-independent. Orthogonal
+  rates scale as n^-1 and the input layer's as 1 (μP); under Muon with its own update structure
+  (`derive_for(graph, MUON)`) the hidden rate is width-independent. Orthogonal
   init (`InitLaw.ORTHOGONAL`) changes no exponent: it makes each matrix's operator norm exactly std·√max(fans), where
   a Gaussian's is up to twice that.
 - **Depth.** Each residual branch is multiplied by L^-1 (CompleteP's α = 1). Adam's block rates are then

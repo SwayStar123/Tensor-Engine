@@ -64,7 +64,9 @@ def init_(model):
         elif kind == "orthogonal":
             std, members, rows = value
             for member in p.view(members, rows, -1):
-                torch.nn.init.orthogonal_(member, gain=std * max(member.shape) ** 0.5)
+                dtype = torch.promote_types(member.dtype, torch.float32)
+                draw = torch.empty(member.shape, dtype=dtype, device=member.device)
+                member.copy_(torch.nn.init.orthogonal_(draw, gain=std * max(member.shape) ** 0.5))
         else:
             p.normal_(0.0, value)
 
@@ -137,8 +139,9 @@ def set_multipliers(store=None):
 class Generated:
     """A model's engine-derived setup, as plain values.
 
-    ``init``: (torch parameter name, kind, value) in `named_parameters` order; kind "zero", "const" (fill with value),
-    "normal" (std value) or "orthogonal" ((std, members, rows), `init_law.orthogonal_`). ``multipliers``: marker name -> value (`frontend.multiplier`). ``factors``: free module
+    ``init``: (torch parameter name, kind, value) in `named_parameters` order; kind "zero", "const" (fill with
+    value), "normal" (std value) or "orthogonal" ((std, members, rows), `init_law.orthogonal_`).
+    ``multipliers``: marker name -> value (`frontend.multiplier`). ``factors``: free module
     name -> its derived multiplier (`frontend.trace(free=...)`), applied to the module's output.
     ``parameter_multipliers`` maps each torch parameter use to its gauge multiplier. ``groups`` has one dict per
     param group (its torch parameter ``name`` and scalar hyperparameters)."""

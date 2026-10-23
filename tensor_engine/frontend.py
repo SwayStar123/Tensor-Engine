@@ -353,15 +353,21 @@ class Traced:
         return {name: tuple(round(self.base_sizes[dim.name] * dim.size.value(ratios)) for dim in dims)
                 for name, dims in self.storage_member_dims.items()}
 
-    def _matrices(self, name: str, shape, member_shapes) -> tuple[int, int]:
-        """A stored parameter as (members, rows): stacked matrices (`Param.shape`: group + out + in; stored
-        transposed, the rows are its fan-in; extra leading size-1 dims count as members)."""
+    def _matrices(self, name: str, ratios: Mapping[str, float], member_shapes) -> tuple[int, int]:
+        """A stored parameter as (members, rows): its storage flattens `Param.shape` (group + out + in) in order, so
+        a member is numel(group) and its rows numel(out); stored transposed (in + out), the rows are its fan-in."""
         if name in member_shapes:
             return member_shapes[name]
         param = self.graph.params[name]
-        lead = len(shape) - len(param.out_dims) - len(param.in_dims)
-        side = len(param.in_dims if name in self.transposed else param.out_dims)
-        return math.prod(shape[:lead]), math.prod(shape[lead:lead + side])
+
+        def numel(dims):
+            return math.prod(round(self.base_sizes[dim.name] * dim.size.value(ratios)) for dim in dims)
+
+        if name not in self.transposed:
+            return numel(param.group_dims), numel(param.out_dims)
+        if param.group_dims:
+            raise NotImplementedError(f"{name}: orthogonal init of a stack of matrices stored transposed")
+        return 1, numel(param.in_dims)
 
     @torch.no_grad()
     def init_(self, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping[str, float],
@@ -389,10 +395,14 @@ class Traced:
         """Concrete ``(name, kind, value)`` initialization operations, shared with code generation: ``orthogonal``
         ones carry (std, members, rows) (`init_law.orthogonal_`)."""
         law = InitLaw(law)
-        ratios = self.ratios(scale, self._axes(rules, ("init_std",)) | self._member_axes())
+        required = self._axes(rules, ("init_std",))
+        if law == InitLaw.ORTHOGONAL:
+            required |= self._member_axes() | {axis for param in self.graph.params.values() for dim in param.shape
+                                               for axis in dim.size.axes}
+        ratios = self.ratios(scale, required)
         member_shapes = self._member_shapes(ratios)
         plan = []
-        for stored_name, p in model.named_parameters():
+        for stored_name, _ in model.named_parameters():
             name = original_parameter_name(stored_name)
             graph_param = self.graph.params.get(self.engine_name(name))
             if graph_param is not None and graph_param.pretrained:
@@ -407,7 +417,7 @@ class Traced:
                 continue
             scaled = value * rule.init_std.value(ratios)
             if kind == "normal" and law == InitLaw.ORTHOGONAL:
-                plan.append((name, "orthogonal", (scaled, *self._matrices(self.engine_name(name), p.shape,
+                plan.append((name, "orthogonal", (scaled, *self._matrices(self.engine_name(name), ratios,
                                                                           member_shapes))))
             else:
                 plan.append((name, kind, scaled))
