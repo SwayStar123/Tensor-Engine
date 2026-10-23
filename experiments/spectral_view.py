@@ -1,4 +1,4 @@
-"""Numerical checks for `docs/research/spectral_view.md` (S1, S2, S4, N1) on the shipped `torch_ops` maps."""
+"""Numerical checks for `docs/research/spectral_view.md` (S1, S2, S4, S5b, N1) on the shipped `torch_ops` maps."""
 from __future__ import annotations
 
 import argparse
@@ -116,6 +116,57 @@ def suffix_transport(seed: int, n: int, L: int, a: float = 1.0) -> dict:
     return {"actual": _opnorm(T), "log_product": log_prod}
 
 
+# ----- S5b: the column-sum contraction (pair recursion, level lemma) ---------------------------
+
+def _spread(u: torch.Tensor) -> float:
+    return math.log((u.max() / u.min()).item())
+
+
+def _round(N: torch.Tensor, Y: torch.Tensor, Xp: torch.Tensor, alpha: torch.Tensor) -> torch.Tensor:
+    """The exact pair-ratio round F_t: N = (P, R) -> (P+, R+) with P = x/x', R = y'/y (spectral_view.md S5b)."""
+    n = Y.shape[0]
+    P, R = N[:n], N[n:]
+    P2 = (Y * alpha * R[None, :]).sum(1) + (1 - Y.sum(1)) * P
+    return torch.cat([P2, 1 / ((Xp * alpha / P2[:, None]).sum(0) + (1 - Xp.sum(0)) / R)])
+
+
+def column_sum_checks(seed: int, n: int = 6, H: float = 1.0, v: float = 1e-3, T: int = 8, eps_frac: float = 0.5) -> dict:
+    """S5b lemmas on the unrolled executed iteration (eps = eps_frac * m, m = 1/(4 e^{8H})): the unrolling equals
+    `torch_ops.sinkhorn`, the pair recursion residual, the level lemma, and |dc|/(eps v) from the defects."""
+    g = torch.Generator().manual_seed(seed)
+    eps = eps_frac / (4 * math.exp(8 * H))
+    Z = (torch.rand(n, n, generator=g, device=CPU, dtype=F64) * 2 - 1) * (H - v)
+    Z2 = Z + (torch.rand(n, n, generator=g, device=CPU, dtype=F64) * 2 - 1) * v
+    A, A2 = Z.softmax(-1) + eps, Z2.softmax(-1) + eps
+    alpha = A2 / A
+
+    def run(M):
+        x, y, out = torch.ones(n, device=CPU, dtype=F64), 1 / (M.sum(0) + eps), []
+        for _ in range(T + 2):
+            X = x[:, None] * M * y[None, :]
+            r = X.sum(1)
+            Y = X / (r[:, None] + eps)
+            s = Y.sum(0)
+            out.append(dict(x=x, y=y, X=X, r=r, s=s, Y=Y, Xp=Y / (s[None, :] + eps)))
+            x, y = x / (r + eps), y / (s + eps)
+        return out
+
+    a, b = run(A), run(A2)
+    N = [torch.cat([a[t]["x"] / b[t]["x"], b[t]["y"] / a[t]["y"]]) for t in range(T + 2)]
+    unrolled = max((a[t]["X"] - sinkhorn(Z, t + 1, eps)).abs().max().item() for t in range(T))
+    recursion, level, dc = 0.0, 0.0, []
+    for t in range(T):
+        recursion = max(recursion, (_round(N[t], a[t]["Y"], a[t]["Xp"], alpha) / N[t + 1] - 1).abs().max().item())
+        phi = ((b[t]["r"] + eps) / (a[t]["r"] + eps)).log()
+        psi = ((b[t]["s"] + eps) / (a[t]["s"] + eps)).log()
+        level = max(level, max(phi.abs().max().item(), psi.abs().max().item()) - _spread(N[t + 1] / N[t]))
+        # c' - c = eps (s' - s) / ((s + eps)(s' + eps)): no cancellation between the two column sums
+        dcol = eps * (b[t]["s"] - a[t]["s"]) / ((a[t]["s"] + eps) * (b[t]["s"] + eps))
+        dc.append(dcol.abs().max().item() / (eps * v))
+    return {"unrolled_vs_shipped": unrolled, "recursion_residual": recursion, "level_excess": level,
+            "dc_over_eps_v": dc}
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--seeds", type=int, default=3)
@@ -129,6 +180,9 @@ def main() -> None:
                       + " ".join(f"K={K}:{v:.4f}" for K, v in r["l2_jacobian_times_n"].items()))
         print(f"seed {seed}: lower-bound ratio {s['lower_bound_ratio']:.3f}, "
               f"crossosc ratio {s['lower_bound_crossosc']:.12f}")
+        c = column_sum_checks(seed)
+        print(f"seed {seed} S5b: unrolled vs shipped {c['unrolled_vs_shipped']:.1e}, recursion {c['recursion_residual']:.1e}, "
+              f"level excess {c['level_excess']:.1e}, |dc|/(eps v) " + " ".join(f"{d:.1e}" for d in c["dc_over_eps_v"]))
         for L in (16, 64):
             b, t = block_factor(seed, 64, L), suffix_transport(seed, 64, L)
             bc = block_factor(seed, 64, L, channelwise=True)
