@@ -1,7 +1,8 @@
 # Done
-- **P0.10.1 divisor and capture assumptions (2026-10-22).** Negative reads state attainment when their maximal
-  forward envelope lacks an attained alternative; capture-law joins order exactly comparable piecewise scales while
-  retaining genuinely crossing parts.
+- **P0.10.1 divisor and capture assumptions (2026-10-23).** `assumptions.attained_divisors` now classifies each
+  divisor by the positivity tables (`claims/attainment.py`): a division by a term whose maximal forward envelope has no
+  attained alternative, including `upper_only` terms such as `normalized_residual_forward`, is stated. Capture-law
+  joins order exactly comparable piecewise scales and keep genuinely crossing parts.
 - **P0.4 fixed-rank LoRA onset, partial (2026-10-22).** Lean proves structural two-step onset under displayed gradient formulas, a closed-form two-step fixed-gradient recurrence, and the Gaussian squared-norm pushforward.
 - **P0.4 attention Adam, partial (2026-10-22).** Proved rank-S gradient formulas, finite-width Adam weight-history identities, and positive-epsilon entrywise regularity; GenX packaging, execution, consistency, limits, and pivots remain open.
 - **P0.5 fixed-point copy-deviation TP check (2026-10-23).** The default TP report compares each reported
@@ -48,7 +49,6 @@
 - **P0.9 MLA QK-Clip (2026-10-22).** A minimal decoupled-RoPE replica executes QK-Clip through `EngineOptimizer`: the
   graph-derived plan applies sqrt(eta) to the per-head NoPE query/key, eta to the RoPE query, and leaves the shared
   RoPE key unchanged. Malformed or conflicting decompositions reject; identical parameter actions coalesce.
-
 
 - **P0.10.8 capture laws and routed expert probes (2026-10-22).** Capture propagation now follows Sinkhorn and
   key-mask execution and conditionally follows delta-rule reads, routing, learned pooling and products under one

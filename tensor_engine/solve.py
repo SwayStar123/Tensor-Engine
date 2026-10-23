@@ -384,6 +384,20 @@ def _substitute(expr: Affine, values: dict) -> Affine:
     return out
 
 
+def _role_terms(op: Op, concrete: ParamScales | None, a: Assumptions, known: dict[str, Mono], count: int) -> list[Affine]:
+    """The op's forward terms over symbolic inputs and parameter scales, to name each term's role."""
+    name = op.param.name if op.param else None
+    ctx = _LPContext(a, known)
+    ctx.operands, ctx.parameter = op.inputs, name
+    param = None if concrete is None else ParamScales(
+        *(Affine.var(Var(kind, name)) if getattr(concrete, kind) is not None else None
+          for kind in ("sigma", "mu", "grown")))
+    terms = rules.forward(op, [Affine.var(Var("F", t.name)) for t in op.inputs], param, ctx)
+    if len(terms) != count:
+        raise DerivationError(f"{op.output.name}: symbolic forward alternatives do not match the scale rule")
+    return [term if isinstance(term, Affine) else Affine(term) for term in terms]
+
+
 def _unattained_divisors(d: Derivation, divided: frozenset[str], alternatives: dict[Tensor, list]) -> frozenset[str]:
     """Divisors whose maximal forward envelope has no attained alternative in some region."""
     attained = {t.name: d.forward[t.name] for t in d.graph.tensors.values() if t.producer is None}
@@ -396,7 +410,7 @@ def _unattained_divisors(d: Derivation, divided: frozenset[str], alternatives: d
         if variable.kind in ("sigma", "mu", "grown"):
             source = d.scales[variable.owner] if variable.kind == "grown" else d.params[variable.owner]
             scale = getattr(source, variable.kind)
-            if scale is None:
+            if scale is None:     # the symbolic pass only names scales the concrete rule read, so a parameter has them
                 raise DerivationError(f"forward alternative reads absent {variable}")
             return scale
         raise DerivationError(f"forward alternative reads unsupported {variable}")
@@ -589,7 +603,7 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
     imposed_ancestors = _imposed_ancestors(graph)
     change_terms_of: dict[Tensor, list] = {}     # a tensor's change terms in every channel, for nondegeneracy
     attained_terms_of: dict[Tensor, list] = {}   # the part of those that rests on attained claims and updates only
-    forward_metadata: dict[Tensor, tuple[Op, list[Affine], list[Affine], list, bool]] = {}
+    forward_metadata: dict[Tensor, tuple[Op, list[Affine], list, bool]] = {}
     partial: set[Tensor] = set()                 # tensors with change terms resting on an unattained claim or update
     weak_params, _ = _unattained_gradients(graph, a, zero)
     weak_updates = {Var("mu", name) for name in weak_params}     # updates whose gradient is only an upper bound
@@ -623,16 +637,6 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
                            if read.divisor and read.input_index is not None)
         xs = [fwd[t] for t in op.inputs]
         ctx.operands, ctx.reads, ctx.parameter = op.inputs, [], name
-        role_ctx = _LPContext(a, known)
-        role_ctx.operands, role_ctx.parameter = op.inputs, name
-        role_inputs = [Affine.var(Var("F", tensor.name)) for tensor in op.inputs]
-        concrete_param = live.get(name)
-        role_param = None if concrete_param is None else ParamScales(
-            Affine.var(Var("sigma", name)) if concrete_param.sigma is not None else None,
-            Affine.var(Var("mu", name)) if concrete_param.mu is not None else None,
-            Affine.var(Var("grown", name)) if concrete_param.grown is not None else None,
-        )
-        role_terms = rules.forward(op, role_inputs, role_param, role_ctx)
         claims = ExitStack()
         used = claims.enter_context(claims_used())
         term_reads = claims.enter_context(claim_terms_used())
@@ -641,12 +645,10 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
         forward_terms = [ctx.sound(t) for t in raw_forward_terms]
         ctx.operands = None
         forward_frozen = ctx.used_known
-        if len(role_terms) != len(raw_forward_terms):
-            raise DerivationError(f"{out.name}: symbolic forward alternatives do not match the scale rule")
+        # per op, not per term: any unattained claim the op reads marks all its terms unattained (conservative)
         claims_attained = not any(claim.unattained for claim in used)
         affine_terms = [term if isinstance(term, Affine) else Affine(term) for term in raw_forward_terms]
-        role_affines = [term if isinstance(term, Affine) else Affine(term) for term in role_terms]
-        forward_metadata[out] = (op, affine_terms, role_affines, list(term_reads), claims_attained)
+        forward_metadata[out] = (op, affine_terms, list(term_reads), claims_attained)
         if (_unattained_inputs(graph, op, used) or any(t.name in ctx.bounded for t in op.inputs)):
             ctx.bounded.add(out.name)
         forward_terms_of[out] = forward_terms
@@ -787,21 +789,21 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
                     noise[out][c] = _bound_var(ctx, noise_terms, Var("N" + c, out.name), f"{out.name}'s {c} is O(1)")
                 ctx.frozen = ctx.used_known = False
     relevant = set(ctx.divided)
+    role_terms_of = {}
     for out in reversed(tuple(forward_metadata)):
-        if out.name not in relevant:
-            continue
-        _, _, roles, _, _ = forward_metadata[out]
-        relevant.update(var.owner for term in roles for var, coefficient in term.coeffs
-                        if var.kind == "F" and coefficient)
+        if out.name in relevant:
+            op = forward_metadata[out][0]
+            role_terms_of[out] = _role_terms(op, live.get(op.param.name if op.param else None), a, known,
+                                             len(forward_metadata[out][1]))
+            relevant.update(var.owner for term in role_terms_of[out] for var, coefficient in term.coeffs
+                            if var.kind == "F" and coefficient)
     positivity = attains_table()
     forward_attainment = {}
-    for out, (op, terms, roles, term_reads, claims_attained) in forward_metadata.items():
-        if out.name not in relevant:
-            continue
+    for out, roles in role_terms_of.items():
+        op, terms, term_reads, claims_attained = forward_metadata[out]
         term_attained = [not forward_upper_only(op, term, role, term_reads, positivity)
                          for term, role in zip(terms, roles)]
-        forward_attainment[out] = list(zip(terms,
-                                           (value and claims_attained for value in term_attained)))
+        forward_attainment[out] = list(zip(terms, (value and claims_attained for value in term_attained)))
     return (ctx.rows, tuple(ctx.disjunctions), _pruned(desiderata), tuple(reads), tuple(exempt),
             frozenset(ctx.divided), forward_attainment, tuple(imposed))
 

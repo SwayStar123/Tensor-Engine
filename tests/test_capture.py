@@ -518,6 +518,10 @@ def test_primitive_capture_laws_by_branch():
     assert law("concat", [M, D], sizes=[Mono(), Mono()], scales={"x0": big, "x1": small}) is M
     envelope = mono_max([Mono.of(width=1), Mono.of(depth=1)])           # piecewise: no single power law
     assert law("concat", [D, M], scales={"x0": envelope, "x1": small}) is D
+    # the input selection squares the envelope scale like the law does: 2*max(w, d) leads 2*w, while the raw max(w, d)
+    # would cross 2*w
+    cat = SimpleNamespace(kind="concat", inputs=[tensor("x0"), tensor("x1")], attrs={})
+    assert of(cat).capture_inputs(cat, [D, M], {"x0": envelope, "x1": Mono.of(width=1)}) == (0,)
 
 
 def test_delta_rule_capture_requires_joint_score_value_independence():

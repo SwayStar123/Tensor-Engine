@@ -91,18 +91,28 @@ def entries(table: dict, row, direction: str, ref: ClaimRef) -> list[tuple[str, 
 
 def forward_upper_only(op: Op, term: Affine, role_term: Affine,
                        records: list[tuple[str, tuple]], table: dict) -> bool:
-    """Whether a forward term is classified only as an upper bound by the positivity table."""
+    """Whether a forward term is classified only as an upper bound by the positivity table.
+
+    A term is cited to the claim outputs it equals. One that equals none (a pretrained weight's grown part acting as
+    an update, whose gain a claim returns alone) is classified by the unique table entry of a claim the rule read
+    whose role it has; with no such entry it is the table's "passthrough" (no claim outputs it)."""
     term = term if isinstance(term, Affine) else Affine(term)
     refs = []
     for claim, outputs in records:
         refs.extend(ClaimRef(claim, index, how) for index, output in outputs
                     if (how := match(term, output, False)) in MATCHES)
-    if not refs:
-        refs.append(ClaimRef("passthrough", 0, "term"))
     cited = next((tuple(ref for ref in refs if ref.how == how) for how in MATCHES
                   if any(ref.how == how for ref in refs)), ())
     role_term = role_term if isinstance(role_term, Affine) else Affine(role_term)
     row = _ForwardRow(op.kind, symbols(role_term, op), primitives.of(op).variant(op))
+    if not cited:
+        read = {claim for claim, _ in records}
+        keys = [key for key in table if key[0] == row.op_kind and key[1] == "forward" and key[2] in read
+                and len(key) >= 5 and role_matches(row, key[4], folded_inputs=False)]
+        if len(keys) > 1:
+            raise DerivationError(f"{op.output.name}: {op.kind} forward term matches no claim output and the "
+                                  f"claims it read classify its role {len(keys)} ways: {keys}")
+        cited = (ClaimRef(keys[0][2], keys[0][3], "term"),) if keys else (ClaimRef("passthrough", 0, "term"),)
     found = []
     for ref in cited:
         prefix = (row.op_kind, "forward", ref.claim, ref.term)
@@ -118,13 +128,6 @@ def forward_upper_only(op: Op, term: Affine, role_term: Affine,
                 f"{len(matching)} matching positivity classifications (available roles: {roles})"
             )
         if matching:
-            found.append(table[matching[0]])
-    if not found:
-        recorded = {(claim, index) for claim, outputs in records for index, _ in outputs}
-        matching = [key for key in table
-                    if key[0] == row.op_kind and key[1] == "forward" and key[2:4] in recorded
-                    and (len(key) < 5 or role_matches(row, key[4], folded_inputs=False))]
-        if len(matching) == 1:
             found.append(table[matching[0]])
     if not found:
         refs_text = ", ".join(f"{ref.claim}#{ref.term}" for ref in cited)

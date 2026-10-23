@@ -54,9 +54,7 @@ class Concat(Primitive):
         return join_scaled(laws, [t.size + scales[t.name] * 2 for t in op.inputs])
 
     def capture_inputs(self, op, laws, scales):
-        exponents = [t.size + scales[t.name] * 2 if isinstance(scales[t.name], Mono) else scales[t.name]
-                     for t in op.inputs]
-        return leading_indices(exponents)
+        return leading_indices([t.size + scales[t.name] * 2 for t in op.inputs])
 
     # ----- theory --------------------------------------------------------------------------------------------------
     def forward(self, op, xs, p, ctx):

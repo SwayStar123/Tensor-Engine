@@ -37,8 +37,8 @@ from .assumptions import DEPTH_COHERENCE
 from .claims import CLAIMS
 from .claims import core as claims_core
 from .claims import solver_certificates as sc
-from .claims.attainment import ClaimRef, MATCHES, attains_table, entries as _entries, match as _match
-from .claims.attainment import role_matches, symbols as _symbols
+from .claims import attainment
+from .claims.attainment import ClaimRef, MATCHES, attains_table, role_matches
 from .exponents import ONE, Affine, Var
 from .graph import Graph, Op
 from .lp import Polyhedron
@@ -275,7 +275,7 @@ def _claim_refs(term: Affine | None, records: list) -> tuple[ClaimRef, ...]:
             how = "coef" if term_index is not None and same_side and term is not None else "used"
             refs.append(ClaimRef(claim, term_index, how))
         else:
-            refs += [ClaimRef(claim, j, _match(term, out, same_side)) for j, out in outputs]
+            refs += [ClaimRef(claim, j, attainment.match(term, out, same_side)) for j, out in outputs]
     order = {how: i for i, how in enumerate(MATCHES + ("used",))}
     best: dict[tuple, ClaimRef] = {}
     for ref in refs:
@@ -318,7 +318,7 @@ def _row_infos(call: sc.LexSolve, build: tuple) -> list[RowInfo]:
         infos.append(RowInfo(r, why, cls, channel, owner, op.output.name if op else None, op.kind if op else None,
                              channel == "F" or (channel is None and phase == "forward"),
                              str(term) if term is not None else "", refs, assumption,
-                             _symbols(term, op) if term is not None and op is not None else (),
+                             attainment.symbols(term, op) if term is not None and op is not None else (),
                              primitives.of(op).variant(op) if op is not None else None,
                              channel == "Dlocal" and any(v.kind == "Dshared" for v in _vars(term))))
     return infos
@@ -430,7 +430,7 @@ def row_status(row: RowInfo, table: dict | None = None) -> tuple[str, list[str]]
     if row.cls == "stability":
         return "target", []
     direction = "forward" if row.init else "delta"
-    found = [(ref, value) for ref in row.cited for value in _entries(table, row, direction, ref)]
+    found = [(ref, value) for ref in row.cited for value in attainment.entries(table, row, direction, ref)]
     reasons = [f"{ref.claim}#{ref.term}: {detail}" for ref, (how, detail) in found if how == "upper_only"]
     if row.cls == "desideratum":
         return "desideratum", [row.why]
