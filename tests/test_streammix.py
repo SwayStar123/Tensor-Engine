@@ -9,6 +9,8 @@
 """
 from __future__ import annotations
 
+from fractions import Fraction
+
 import pytest
 import torch
 import torch.nn as nn
@@ -26,7 +28,7 @@ from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.primitives.mix import mix, mix_values
 from tensor_engine.primitives.sinkhorn import Sinkhorn
 from tensor_engine.torch_ops import hyper_residual, hyper_update, mix_streams, sinkhorn
-from tensor_engine.solve import derive, derive_for
+from tensor_engine.solve import _along_assumptions, derive, derive_for, resolve_assumptions
 from tensor_engine.torch_model import GraphModel, Shape
 
 L = Mono.of(depth=1)
@@ -221,6 +223,142 @@ def test_sinkhorn_follows_deepseeks_kernel_order():
     # near-converged entries within [1/(n kappa^2), kappa^2/n] (numeric; the proved bound is claims.SINKHORN_EXECUTED)
     kappa = (logits.amax((-1, -2)) - logits.amin((-1, -2))).exp()[..., None, None]
     assert (p >= 1 / (4 * kappa ** 2) - 1e-6).all() and (p <= kappa ** 2 / 4 + 1e-6).all()
+
+
+@pytest.mark.parametrize("eps", [0.0, 1e-6])
+def test_executed_sinkhorn_is_exactly_row_logit_gauge_invariant(eps):
+    """The initial row softmax removes one additive constant per logits row, including with positive epsilon."""
+    torch.manual_seed(11)
+    logits = torch.randn(3, 4, 4, dtype=torch.float64)
+    row_shift = torch.randn(3, 4, 1, dtype=torch.float64)
+    actual = sinkhorn(logits + row_shift, iters=5, eps=eps)
+    expected = sinkhorn(logits, iters=5, eps=eps)
+    assert torch.allclose(actual, expected, rtol=2e-14, atol=2e-14)
+
+
+def test_positive_eps_executed_sinkhorn_has_no_column_logit_gauge():
+    """Finite positive-epsilon Sinkhorn does not inherit exact Sinkhorn's additive column-logit gauge."""
+    logits = torch.tensor([[0.2, -0.4], [0.7, 0.1]], dtype=torch.float64)
+    column_shift = torch.tensor([[0.3, -0.2]], dtype=torch.float64)
+    base = sinkhorn(logits, iters=2, eps=0.02)
+    shifted = sinkhorn(logits + column_shift, iters=2, eps=0.02)
+    assert torch.linalg.vector_norm(shifted - base).item() > 1e-6
+
+
+def test_copied_stream_mixing_gradient_is_column_constant_not_a_row_softmax_gauge():
+    """Copied sources make the mixing cotangent constant over sources, not targets. Exact column normalisation
+    kills it; positive epsilon retains a nonzero row-centred logit gradient."""
+    torch.manual_seed(41)
+    n, d = 3, 5
+    stream = torch.randn(d, dtype=torch.float64).expand(n, d).clone()
+    upstream = torch.randn(n, d, dtype=torch.float64)
+    logits = torch.randn(n, n, dtype=torch.float64, requires_grad=True)
+    mixing = sinkhorn(logits, iters=4, eps=1e-3)
+    loss = (mix_streams(mixing, stream) * upstream).sum()
+    mixing_grad, logit_grad = torch.autograd.grad(loss, (mixing, logits))
+
+    assert torch.allclose(mixing_grad, mixing_grad[:1].expand_as(mixing_grad), atol=1e-14, rtol=0)
+    assert not torch.allclose(mixing_grad, mixing_grad[:, :1].expand_as(mixing_grad), atol=1e-14, rtol=0)
+    assert torch.allclose(logit_grad.sum(dim=-1), torch.zeros(n, dtype=torch.float64), atol=1e-14, rtol=0)
+    assert logit_grad.square().sum().item() > 1e-16
+
+    exact_logits = logits.detach().clone().requires_grad_()
+    exact_loss = (mix_streams(sinkhorn(exact_logits, iters=4, eps=0), stream) * upstream).sum()
+    (exact_grad,) = torch.autograd.grad(exact_loss, exact_logits)
+    assert exact_grad.abs().max().item() < 1e-14
+
+
+@pytest.mark.parametrize("state", ["uniform", "diagonal"])
+def test_permutation_symmetric_logits_keep_a_contracting_copy_defect_only_with_positive_eps(state):
+    """Copies are identical, so the loss sees the mixing only through its column sums. At permutation-symmetric logits
+    exact normalisation makes the response exactly zero for every iteration count; with eps > 0 the symmetry does not
+    (the column sums are s / (s + eps)), and the response is a nonzero defect contracting per iteration (eps C rho^(K-1);
+    docs/research/spectral_view.md 1.5)."""
+    n = 4
+    z0 = torch.zeros(n, n, dtype=torch.float64) if state == "uniform" else 0.7 * torch.eye(n, dtype=torch.float64)
+    h = torch.randn(n, dtype=torch.float64, generator=torch.Generator().manual_seed(5))
+
+    def response(iters, eps):
+        z = z0.clone().requires_grad_()
+        (sinkhorn(z, iters, eps).sum(-2) * h).sum().backward()
+        return z.grad.abs().max().item()
+
+    assert [response(k, 0.0) for k in (1, 2, 3, 4, 5)] == [0.0] * 5
+    defect = [response(k, 1e-2) for k in (1, 2, 3, 4, 5)]
+    assert all(value > 0 for value in defect)
+    assert all(later < 0.1 * earlier for earlier, later in zip(defect, defect[1:]))
+
+
+def test_sinkhorn_states_the_copy_defect_by_the_iteration_declaration():
+    g = Graph()
+    n = g.dim("n")
+    logits = g.input("logits", (n, n), encoding="dense")
+    exact = g.sinkhorn(logits, n, n, "exact", eps=0).producer
+    regularised = g.sinkhorn(logits, n, n, "regularised", eps=1e-6, iters=7).producer
+    primitive = Sinkhorn()
+    names = lambda op, a=None: {s.name: s.statement for s in primitive.stated(op, a)}      # noqa: E731
+    assert not {name for name in names(exact) if "iteration" in name}
+    fixed = names(regularised)
+    assert "declared Sinkhorn iteration growth" not in fixed
+    assert "K=7" in fixed["fixed Sinkhorn iteration count"] and "unproved" in fixed["fixed Sinkhorn iteration count"]
+    declared = names(regularised, Assumptions(sinkhorn_defect_decay=Mono.of(width="1/2")))
+    assert "fixed Sinkhorn iteration count" not in declared
+    assert "width: 1/2" in declared["declared Sinkhorn iteration growth"]
+
+
+@pytest.mark.parametrize("bad", [Mono.of(width=-1), "width", None])
+def test_sinkhorn_defect_decay_must_be_positive_exponents(bad):
+    with pytest.raises(ValueError, match="sinkhorn_defect_decay"):
+        Assumptions(sinkhorn_defect_decay=bad)
+
+
+@pytest.mark.parametrize("random_biases", [False, True])
+def test_declared_sinkhorn_iteration_growth_contracts_the_mixing_gradient(random_biases):
+    """With a fixed iteration count the copy rule keeps the source-constant term at the gradient's scale; a declared
+    growth contracts it to the copies' centered part, which sets the logits' gradient and so Adam's epsilon. Exact
+    column sums (eps = 0) are unchanged by a declaration; a declaration the graph cannot use is refused."""
+    def scales(eps, decay):
+        d = derive_for(conformance_graph(random_biases=random_biases, eps=eps), ADAM,
+                       Assumptions(sinkhorn_defect_decay=decay))
+        r = parameterize(d, ADAM)
+        return {name: (str(d.params[name].grad_out), str(r[name].eps)) for name in ("W_res", "S_res")}
+
+    fixed = scales(1e-6, Mono())
+    assert fixed == {name: ("1", "1") for name in ("W_res", "S_res")}
+    declared = scales(1e-6, Mono.of(width="1/2"))
+    assert declared == {name: ("L^-1", "L^-1") for name in ("W_res", "S_res")}
+
+
+def test_sinkhorn_defect_decay_is_refused_where_it_cannot_apply():
+    exact = conformance_graph(eps=0.0)
+    with pytest.raises(DerivationError, match="no Sinkhorn with eps > 0"):
+        derive_for(exact, ADAM, Assumptions(sinkhorn_defect_decay=Mono.of(width=1)))
+    with pytest.raises(DerivationError, match="not a scaling axis"):
+        derive_for(conformance_graph(eps=1e-6), ADAM, Assumptions(sinkhorn_defect_decay=Mono.of(batch=1)))
+
+
+@pytest.mark.parametrize("rates, expected", [({"width": Fraction(2), "depth": Fraction(1)}, Mono.of(t=2)),
+                                              ({"depth": Fraction(1)}, Mono())])
+def test_sinkhorn_defect_decay_projects_onto_the_sampled_ray(rates, expected):
+    graph = conformance_graph(eps=1e-6)
+    assumptions = Assumptions(sinkhorn_defect_decay=Mono.of(width=1))
+    projected = graph.along(rates)
+    along = _along_assumptions(resolve_assumptions(graph, assumptions), rates, graph, projected)
+    assert along.sinkhorn_defect_decay == expected
+
+
+@pytest.mark.parametrize("grows", [False, True])
+def test_copy_rule_source_constant_takes_the_eps_scale_minus_the_declared_decay(grows):
+    g = Graph()
+    n = g.dim("n", width=1) if grows else g.dim("n")
+    op = g.sinkhorn(g.input("logits", (n, n), encoding="dense"), n, n, "B", eps=1e-6).producer
+    gradient, change, eps_scale, decay = Mono(), Mono.of(depth=-1), Mono.of(depth=-1), Mono.of(width="1/2")
+    undeclared = Sinkhorn._source_constant(op, gradient, change, eps_scale, Mono())
+    declared = Sinkhorn._source_constant(op, gradient, change, eps_scale, decay)
+    if grows:
+        assert undeclared == [gradient] and declared == [gradient + eps_scale - decay]
+    else:
+        assert [term - decay for term in undeclared] == declared
 
 
 @pytest.mark.parametrize("iters", [1, 2, 5, 20])
