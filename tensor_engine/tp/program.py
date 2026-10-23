@@ -339,6 +339,10 @@ class LimitModel:
             if stacked:         # the members of the stack: their own matrices to a per-member rule (Muon)
                 matrix.members = math.prod(self.layout.vsize(d) for d in group)
             return matrix
+        parameter_map = op.attrs.get("parameter_map")
+        if parameter_map is not None:       # stored as the executor stores it; `param` maps it to the logical dims
+            axes = tuple(parameter_map.storage_shape)
+            shape = tuple(self.layout.vsize(d) for d in axes)
         if init is None:
             return Node(Series(), axes, shape, key)
         seed = int(torch.randint(0, 2 ** 62, (1,), generator=self.gen))
@@ -349,7 +353,7 @@ class LimitModel:
             parity = {}
         else:       # a random init is a parity source of the sums along its own dims (`Layout.along`)
             parity = source(key)
-            self.layout.add_source(key, p.shape)
+            self.layout.add_source(key, axes)
         return Node(Series.of(value, init.exp, parity), axes, shape, key)
 
     def _draw(self, op: Op, shape: tuple, scale: float, seed: int) -> torch.Tensor:
@@ -447,7 +451,7 @@ class LimitModel:
             raise NotImplementedError(f"parameter map on grown parameter {op.param.name!r}")
         fn = parameter_map.apply
         degree, odd = symmetry(fn, value.shape, self.dtype)
-        return self.tape.smooth(fn, [value], [degree], value.axes, odd=odd,
+        return self.tape.smooth(fn, [value], [degree], tuple(op.param.shape), odd=odd,
                                 name=f"{op.param.name}.map")
 
     def _param_key(self, op: Op, layer: int) -> str:

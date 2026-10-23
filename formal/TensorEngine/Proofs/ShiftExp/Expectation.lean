@@ -2,6 +2,7 @@
 import Mathlib.Analysis.Calculus.MeanValue
 import TensorEngine.Proofs.Coefficients.SmoothShift
 import TensorEngine.Proofs.ShiftExp.Gaussian
+import TensorEngine.Proofs.UpdatesBasic
 
 open MeasureTheory ProbabilityTheory
 

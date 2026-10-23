@@ -3,7 +3,6 @@
    normalised input X has Gram V diag(φ^k(d)) Vᵀ, and the orbit band of `Updates.nsPoly_iterate` gives
    (17/25)² d ≤ φ^k(d) ≤ (121/100)² on [0, 1]. -/
 import TensorEngine.Generated.Capture
-import TensorEngine.Proofs.Pairing
 import TensorEngine.Proofs.UpdateActions.NewtonSchulz
 
 set_option linter.unusedSimpArgs false

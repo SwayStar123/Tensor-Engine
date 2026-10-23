@@ -1,4 +1,3 @@
-import TensorEngine.Proofs.Programs.General.X.MlpDefs
 import TensorEngine.Proofs.Programs.Adam.Defs
 
 namespace TensorEngine.Programs.GenX

@@ -2,7 +2,8 @@
    Do not edit: change the claim in Python and regenerate. Proofs live in Proofs/ShiftExp.lean. -/
 import Mathlib.Probability.Distributions.Gaussian.Real
 import Mathlib.Basic.Real.Sign
-import TensorEngine.Proofs.Coefficients
+import TensorEngine.OpsReal.Elementwise
+import TensorEngine.OpsReal.Gelu
 
 namespace TensorEngine
 

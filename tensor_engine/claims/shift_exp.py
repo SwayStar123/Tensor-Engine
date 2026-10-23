@@ -9,7 +9,8 @@ from .coefficient_certificates import BOXES, C, Q, kind_of, q_sub, render_lean, 
 from .core import Claim, claim_exports
 
 AREA = "ShiftExp"
-LEAN_IMPORTS = ("Mathlib.Probability.Distributions.Gaussian.Real", "Mathlib.Basic.Real.Sign", "TensorEngine.Proofs.Coefficients")
+LEAN_IMPORTS = ("Mathlib.Probability.Distributions.Gaussian.Real", "Mathlib.Basic.Real.Sign",
+               "TensorEngine.OpsReal.Elementwise", "TensorEngine.OpsReal.Gelu")
 
 
 def _difference(a: Q, b: Q, name: str) -> Q:

@@ -1,5 +1,8 @@
 import TensorEngine.Generated.AttnBall
+import TensorEngine.Proofs.AdamPositions.Linear
+import TensorEngine.Proofs.Composition.Lemmas
 import TensorEngine.Proofs.Positivity.Attention
+import TensorEngine.Proofs.TrainedAttention.NormDet
 
 namespace TensorEngine
 

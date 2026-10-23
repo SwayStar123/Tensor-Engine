@@ -5,15 +5,11 @@ from .core import Claim, claim_exports
 
 AREA = "AttnBall"
 LEAN_IMPORTS = (
-    "Mathlib.Algebra.BigOperators.Ring.Finset",
     "Mathlib.MeasureTheory.Integral.MeanInequalities",
-    "TensorEngine.OpsReal.Attention",
-    "TensorEngine.OpsReal.Norm",
-    "TensorEngine.Proofs.AdamPositions.Linear",
-    "TensorEngine.Proofs.AttnCond.Norm",
-    "TensorEngine.Proofs.Composition.Lemmas",
-    "TensorEngine.Proofs.StepConstants.Chi",
-    "TensorEngine.Proofs.TrainedAttention.NormDet",
+    "TensorEngine.Ops.Attention",
+    "TensorEngine.Ops.Norm",
+    "TensorEngine.OpsReal.Elementwise",
+    "TensorEngine.Proofs.AdamPositions.Defs",
 )
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 

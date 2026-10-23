@@ -1,5 +1,5 @@
 /- Gaussian moments used by the smooth-shift expectation bounds. -/
-import TensorEngine.Proofs.Updates
+import Mathlib.MeasureTheory.Integral.Gamma
 import TensorEngine.Proofs.Limits.Gaussian
 
 open MeasureTheory ProbabilityTheory

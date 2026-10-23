@@ -1012,7 +1012,7 @@ Width-only limits as in round 4 (Gaussian initialization and executed ops; iid-n
 - [x] `attention_step2_limit`. Files: `Proofs/AttentionLimit/{Pos,RowEval,Step2Forms,Chain,Gram,Gram2,GramEval,Step2Limit}.lean`,
   plus the general `Proofs/Programs/General/X/MCalc.lean` (`zG_decomp`, no pivot hypothesis). Instance S = d = T = 2,
   y0 ≠ 0. `gramEntry_sound` equates the evaluator `gramEntry` consumed by `Chain` with the limit Gram `Ch.GT`;
-  `GramEval` has one kernel-evaluated Rat example (no Rat-to-Real cast lemma). The executed score converges in probability.
+  `GramEval` has one kernel-evaluated Rat entry, `gramEntry_f0f1_half` (no Rat-to-Real cast lemma). The executed score converges in probability.
   `attention_step2_closed_form` is now only the polynomial algebra.
   Statement review: nondegenerate witness; fixed size, frozen input, SGD.
 - [x] General-S step-2 polynomial calculus (`attention_step2_general_closed_form`, `Step2G.lean`): hand-derived candidate score,

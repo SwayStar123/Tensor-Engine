@@ -1,7 +1,5 @@
 import TensorEngine.Generated.ShiftExp
-import TensorEngine.Proofs.ShiftExp.Gaussian
-import TensorEngine.Proofs.ShiftExp.Expectation
-import TensorEngine.Proofs.ShiftExp.Monotone
+import TensorEngine.Proofs.Coefficients
 import TensorEngine.Proofs.ShiftExp.MonotoneExpectation
 import TensorEngine.Proofs.ShiftExp.Nonvacuity
 

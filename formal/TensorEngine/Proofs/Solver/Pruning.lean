@@ -1,6 +1,7 @@
 /- Soundness of the executable desiderata-pruning checker. -/
+import Mathlib.Algebra.Order.Archimedean.Real.Basic
+import Mathlib.Data.Rat.BigOperators
 import TensorEngine.Proofs.Solver.Check
-import TensorEngine.Proofs.Common
 
 namespace TensorEngine.Solver
 

@@ -1,5 +1,5 @@
 /- Concrete positive witnesses for all three shift-expectation bounds. -/
-import TensorEngine.Proofs.ShiftExp.MonotoneExpectation
+import Mathlib.Probability.Distributions.Gaussian.Real
 
 open MeasureTheory ProbabilityTheory
 

@@ -7,7 +7,7 @@
    * the step-1 outputs f₁ and attention derivatives dP₁ of the closed form (`Step2.f1`, `Step2.dP1`),
    * the step-2 score `Step2.score2` (nonzero iff η ≠ 0, y₀ ≠ 0 and (1 − 3η/2) y₁ ≠ (3η/2) y₀),
    and the executed step-2 score converges in probability to it. -/
-import TensorEngine.Proofs.AttentionLimit.GramEval
+import TensorEngine.Proofs.AttentionLimit.Gram2
 
 open Finset
 

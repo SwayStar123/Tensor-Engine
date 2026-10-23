@@ -1,6 +1,6 @@
 /- Deterministic pairing for a gradient summed over positions. -/
 import TensorEngine.Generated.PositionPairing
-import TensorEngine.Proofs.AdamPositions.Witness
+import TensorEngine.Proofs.AdamPositions.General
 
 open scoped BigOperators
 open MeasureTheory ProbabilityTheory

@@ -10,7 +10,6 @@
    (RankStableG from the transposed pivots). They generalize `Proofs/Programs/Adam/` (batch 1) to B inputs per step. -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Generated.AdamBatch
-import TensorEngine.Proofs.AdamBatch.DedupThm
 import TensorEngine.Proofs.AdamBatch.DiagThm
 
 open MeasureTheory ProbabilityTheory
