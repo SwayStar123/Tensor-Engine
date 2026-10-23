@@ -10,7 +10,7 @@ from ..assumptions import SPREAD_ATTENTION
 from ..claims import SOFTMAX_DERIVATIVE, SOFTMAX_UNIFORM_INIT
 from ..exponents import Mono, mono_max
 from ..graph import Graph, Tensor
-from .base import KEYS, Primitive, RegimeRead, count_attrs, finite_keys, passes, require_square_first_step, visible_keys
+from .base import KEYS, Primitive, RegimeRead, count_attrs, finite_keys, passes, visible_keys
 
 MASKS = ("causal", "none")      # which keys a query sees (`Graph.softmax`)
 
@@ -111,7 +111,6 @@ class Softmax(Primitive):
         from ..step_constants import StepRule, mixed_gaussian
         score_rms, mask = sc.ctx.notes[op.output]
         keys = finite_keys(op, sc.ctx, sc.seq_len)
-        require_square_first_step(op, mask, keys, sc.seq_len)
         back = softmax_backward_energy(sc.seq_len, score_rms, SOFTMAX_BACKWARD_SECOND_MOMENT.formula, mask, keys)
 
         def backward(gp):
@@ -183,12 +182,18 @@ def mean_sum_p2(keys: int, score_rms: float, samples: int = 20000) -> float:
 
 
 def _row_mean(per_row, seq_len: int, mask, key_count: int | None) -> float:
+    if not isinstance(mask, str):
+        visible = mask.mask(seq_len, key_count).sum(axis=1)
+        if np.any(visible == 0):
+            raise ValueError("attention visibility has a query row with no visible keys")
+        return float(np.mean([per_row(int(k)) for k in visible]))
     if mask == "none":
         key_count = seq_len if key_count is None else key_count
         return per_row(key_count)
     if mask != "causal":
         raise ValueError(f"unknown softmax mask {mask!r}")
-    return float(np.mean([per_row(k + 1) for k in range(seq_len)]))
+    key_count = seq_len if key_count is None else key_count
+    return float(np.mean([per_row(min(k + 1, key_count)) for k in range(seq_len)]))
 
 
 def softmax_forward_energy(seq_len: int, score_rms: float, mask="causal", key_count: int | None = None) -> float:

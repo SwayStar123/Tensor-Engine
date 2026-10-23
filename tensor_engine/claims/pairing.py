@@ -24,18 +24,10 @@ from .core import F, Claim, PROBABILITY, claim_exports  # noqa: F401
 from .updates import NEWTON_SCHULZ_BAND
 
 AREA = "Pairing"
-# Lean modules the generated statements import (besides Mathlib and TensorEngine.OpsReal): the executable
-# Newton-Schulz `Ops.orthogonalise` over ℝ
-LEAN_IMPORTS = (
-    "Mathlib.Algebra.BigOperators.Ring.Finset",
-    "Mathlib.Analysis.Matrix.HermitianFunctionalCalculus",
-    "Mathlib.Basic.Real.Sign",
-    "Mathlib.LinearAlgebra.Matrix.PosDef",
-    "Mathlib.MeasureTheory.Integral.Bochner.Basic",
-    "Mathlib.Probability.Independence.Basic",
-    "Mathlib.Probability.Moments.Basic",
-    "TensorEngine.OpsReal.Updates",
-)
+# Lean modules the generated statements import: the executable Newton-Schulz `Ops.orthogonalise` over ℝ
+LEAN_IMPORTS: tuple[str, ...] = (
+                                 "Mathlib.Analysis.Matrix.HermitianFunctionalCalculus", "Mathlib.Basic.Real.Sign", "Mathlib.Probability.Moments.Basic",
+                                 "TensorEngine.Ops.Updates", "TensorEngine.OpsReal")
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 
 _NOT_ROUTED = "nondegeneracy (training does something; not routed: a lower bound, no exponent reading)"

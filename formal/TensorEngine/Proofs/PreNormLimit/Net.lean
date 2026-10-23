@@ -10,8 +10,9 @@
    (so ∂L/∂x_l = δ_l/n); gradients ∂L/∂u = δ_0/n, ∂L/∂W_l,ij = c δ_(l+1),i act(a_l,j)/(n √n), ∂L/∂v = ℓ'(f) x_L/n.
    One SGD step: learning rate η n on every weight (η_u, η_W, η_v per group). -/
 import Mathlib.Analysis.Real.Sqrt
-import TensorEngine.OpsReal.Norm
-import TensorEngine.OpsReal.Elementwise
+import TensorEngine.Ops.Elementwise
+import TensorEngine.Ops.Norm
+import TensorEngine.OpsReal
 
 noncomputable section
 

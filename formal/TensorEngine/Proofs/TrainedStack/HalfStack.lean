@@ -5,6 +5,7 @@
    sublayers (`PNTf.initProp_eq`, `tf_trained_half_of`). The Gram certificate λ_max(B) ≤ K/L instead forces
    L ≤ K T n / tr B (`certificate_depth_le`). -/
 import TensorEngine.Proofs.TrainedStack.TfNet
+import TensorEngine.Proofs.TrainedDeep.ThmHalf
 
 open Finset
 

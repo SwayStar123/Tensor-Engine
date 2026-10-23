@@ -7,7 +7,7 @@
 import Mathlib.Analysis.Real.Sqrt
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.UpdateActions.Core
-import TensorEngine.Proofs.Updates
+import TensorEngine.Proofs.UpdatesBasic
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false

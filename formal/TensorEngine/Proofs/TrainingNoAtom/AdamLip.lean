@@ -1,7 +1,5 @@
 /- Lipschitz bounds of the frozen Adam row map in the initial row (area TrainingNoAtom). -/
-import Mathlib.Analysis.Real.Sqrt
 import Mathlib.Probability.Moments.Basic
-import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.TrainingNoAtom.AdamFrozen
 
 open MeasureTheory ProbabilityTheory Finset

@@ -8,10 +8,8 @@ from .core import Claim, claim_exports  # noqa: F401
 from .trained_deep import _GAUSS, _MEAS_HYPS, _ONE_CONCL, _HALF_CONCL, _SCOPE, _SEMANTICS, _binders
 
 AREA = "TrainedStack"
-LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.MeasureTheory.Integral.Bochner.Basic", "Mathlib.Probability.Independence.Basic",
-                                 "Mathlib.Probability.HasLaw", "TensorEngine.Proofs.TrainedStack.Witness", "TensorEngine.Proofs.TrainedStack.GainThm",
-                                 "TensorEngine.Proofs.TrainedStack.TfWitness", "TensorEngine.Proofs.TrainedStack.SubWitness",
-                                 "TensorEngine.Proofs.TrainedStack.WitnessGain",
+LEAN_IMPORTS: tuple[str, ...] = (
+                                 "Mathlib.Probability.HasLaw", "TensorEngine.Proofs.TrainedStack.SubWitness",
                                  "TensorEngine.Proofs.TrainedStack.HalfSym", "TensorEngine.Proofs.TrainedStack.HalfWitness")
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 EXTRA_THEOREMS: tuple[str, ...] = (

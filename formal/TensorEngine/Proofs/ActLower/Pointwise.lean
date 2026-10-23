@@ -10,18 +10,9 @@
      x ≥ 0) and |silu'| ≤ 3/2.
    * relu: relu'(x)² + relu'(−x)² = 1 for x ≠ 0.
    Helpers live in namespace `TensorEngine.ActLower` (no clash with other areas' lemma names). -/
-import Mathlib.Analysis.SpecialFunctions.Exponential
 import Mathlib.Analysis.SpecialFunctions.Trigonometric.Series
 import Mathlib.Analysis.SpecialFunctions.Trigonometric.DerivHyp
 import Mathlib.Analysis.SpecialFunctions.Sigmoid
-import Mathlib.Basic.Real.Basic
-import Mathlib.Tactic.Ring
-import Mathlib.Tactic.Linarith
-import Mathlib.Tactic.Positivity
-import Mathlib.Tactic.FieldSimp
-import Mathlib.Tactic.FunProp
-import Mathlib.Tactic.NormNum
-import Mathlib.Tactic.Push
 import TensorEngine.OpsReal.Elementwise
 
 namespace TensorEngine.ActLower

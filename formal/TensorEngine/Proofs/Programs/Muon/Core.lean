@@ -8,13 +8,7 @@
    `Ops.orthogonalise steps (ε0/√n)` of A C Bᵀ/(n√n) is A R Bᵀ/n with R a function of the NORMALISED Gram matrices
    AᵀA/n, BᵀB/n only — scalar moments. Exact, every n ≥ 1. -/
 import Mathlib.Analysis.Real.Sqrt
-import Mathlib.Algebra.BigOperators.Ring.Finset
-import Mathlib.Data.Finset.Basic
 import Mathlib.LinearAlgebra.Matrix.BilinearForm
-import Mathlib.Basic.Real.Basic
-import Mathlib.Tactic.Ring
-import Mathlib.Tactic.FieldSimp
-import Mathlib.Tactic.NormNum
 import TensorEngine.OpsReal.Updates
 
 open Matrix Finset

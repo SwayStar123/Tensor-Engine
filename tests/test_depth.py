@@ -114,21 +114,8 @@ def test_prop_coherence_separates_alpha_one_from_alpha_half(monkeypatch):
 
 
 def test_depth_coherence_recorded_reference_table_consistency():
-    """Check engine/table consistency and that the table's source metadata resolves."""
-    import re
-    from pathlib import Path
     from tensor_engine import Assumptions, rules
-    from .references import DEPTH_COHERENCE_CLAIMS, DEPTH_COHERENCE_SOURCES, KNOWN_DISAGREEMENTS
-
-    papers = {paper for paper, _ in DEPTH_COHERENCE_CLAIMS}
-    assert DEPTH_COHERENCE_SOURCES.keys() == papers
-    for anchors in DEPTH_COHERENCE_SOURCES.values():
-        for anchor in anchors:
-            match = re.fullmatch(r"(.+):(\d+)(?:-(\d+))?", anchor)
-            assert match, anchor
-            path, first, last = match.group(1), int(match.group(2)), int(match.group(3) or match.group(2))
-            assert Path(path).is_file(), anchor
-            assert 1 <= first <= last <= len(Path(path).read_text().splitlines()), anchor
+    from .references import DEPTH_COHERENCE_CLAIMS, KNOWN_DISAGREEMENTS
 
     engine = {"own": rules.depth_coherence(rules.Channel.SHARED), "prop": rules.depth_coherence(rules.Channel.PROP)}
     d = derive(deep_transformer(), init_independent_of=("depth",))

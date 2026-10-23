@@ -4,10 +4,8 @@ Every value is a `Node` holding a `Series` and the axes of its arrays: "B" (batc
 also the query positions of attention scores), "K" (key positions), or a graph `Dim`. A width-growing
 dim (exponent 1 in width) has a *virtual* size (its particles); fixed dims keep their size.
 
-Backward passes use each op's derivative at its leading-order inputs (the Master Theorem limit of
-the gradient), applied to every order of the incoming gradient; a normaliser's is its exact derivative at the input's full
-series, with the radial moment that makes a weighted sum producing its input exact (`Tape.smooth`'s ``radial``,
-`Tape._weighted`). Exponent bookkeeping:
+Smooth-map VJPs are expanded over retained input orders; normalisers additionally have a closed-form radial-moment path.
+Exponent bookkeeping:
 * a sum over a width-growing dim of true size base * r is ``base * mean`` over its particles, one
   more power of r (moments, see `bilinear(..., moment=...)`);
 * the derivative of such a sum with respect to one coordinate has no such factor;
@@ -22,8 +20,8 @@ from fractions import Fraction
 
 import torch
 
-from .series import (Origin, Saturated, Scalar, Series, Term, WINDOW, base_points, bilinear as series_bilinear,
-                     derivation_origin, odd_product, par_even, par_generic, par_mul, product_origin,
+from .series import (Origin, Saturated, Scalar, Series, Term, WINDOW, bilinear as series_bilinear,
+                     derivation_origin, odd_product, par_mul, product_origin,
                      smooth as series_smooth)
 from .nulltest import Resolution
 from .updates import REACH, UNREACHED
@@ -33,10 +31,6 @@ from ..provenance import OWN
 
 
 CONDITION = 1e-6    # |sum_c w_c| / sum_c |w_c| below which 1 / S amplifies rounding: executed slices (`_weighted`)
-
-# Orders kept below a gradient's leading one: the updates read only the leading order of a gradient (the module docstring),
-# and each kept order is one more vector every Gaussian matrix on the way back is conditioned on
-BACKWARD_WINDOW = Fraction(1, 2)
 
 
 class Layout:
@@ -127,9 +121,9 @@ class Node:
         total = Series()
         for series, reference in pull.terms:
             total = total + (series if reference is None else series.flush(reference))
-        if not total.prune(BACKWARD_WINDOW).is_zero:
+        if not total.prune().is_zero:
             self.grad = total if self.grad is None else self.grad + total
-        if pull.cov is None or pull.cov.prune(BACKWARD_WINDOW).is_zero:
+        if pull.cov is None or pull.cov.prune().is_zero:
             return
         if self.over not in (None, pull.over):         # a second normaliser over other axes: its moment is not over ours
             self.grad = pull.cov if self.grad is None else self.grad + pull.cov
@@ -401,11 +395,12 @@ class Tape:
         if not rad.is_zero:
             def first(c):           # (R and S are constant along the covered axes)
                 return _at(c, out.over, (0,) * len(out.over))
-            moment = series_smooth(_ratio, [rad.map(lambda c: c * first(good)), s_out.map(first)], [1, -1], linear=0)
+            moment = series_smooth(_ratio, [rad.map(lambda c: c * first(good)), s_out.map(first)], [1, -1],
+                                   roles=["linear", None])
             dropped = [d for d in out.axes if d not in w.axes and d not in covered]
             radial = self._summed_map(moment, lambda c: _into(c, out.axes, w.axes, w.shape), dropped, w.name)
-            _report_unreached(radial, sum((series for series, _ in terms), Series()))
-            terms.append((radial, None))
+            rest = sum((series for series, _ in terms), Series())
+            terms.append((_diagnose_radial(radial, rest), None))
         return Pull(terms)
 
     def _add_gradient(self, out: Series, node: Node, inp: Node, exponent, array: torch.Tensor, par_g: dict,
@@ -455,45 +450,50 @@ class Tape:
 
     def smooth(self, fn, inputs: list[Node], degrees: list, axes: tuple, shift=0, odd: bool = False,
                name: str = "", linear: int | None = None, radial: tuple | None = None) -> Node:
-        """A smooth (or positively homogeneous) nonlinear map, expanded in the width (`series.smooth`); ``linear``:
-        the input fn is linear in (parities). ``radial`` = (share, over): fn normalises its single input x over the
-        array axes ``over``, f(x) = x / sqrt(ms(x) + eps) (a fixed gain or centring aside), and share(x) = eps / (ms + eps)
-        (kept along ``over``) is its closed form of x . J^T g = share(x) f(x) . g (`_radial`)."""
+        """Expand a smooth map and its VJP; ``radial`` supplies a normaliser's closed-form radial identity."""
         likes = [x.zeros(self.dtype) for x in inputs]
-        value = series_smooth(fn, [x.value for x in inputs], degrees, shift=shift, odd=odd, like=likes, linear=linear,
-                              all_orders=radial is not None)
+        roles = [None] * len(inputs)
+        if odd:
+            roles[0] = "odd"
+        if linear is not None:
+            roles[linear] = "linear"
+        value = series_smooth(fn, [x.value for x in inputs], degrees, shift=shift, like=likes, roles=roles,
+                              all_orders=radial is not None, name=name)
         shape = tuple(fn(*likes).shape)
         node = Node(value, axes, shape, name)
         if radial is not None and shift != 0:
             raise ValueError(f"{name}: a normaliser's radial identity is for an unshifted map")
-        if radial is not None and self._radial_holds(inputs[0], radial[0]):
+        if radial is not None and inputs[0].value.lead == 0:
             return self.record(node, list(inputs), lambda out: self._radial(fn, inputs[0], out, *radial), exact=True)
-        bases = base_points([x.value for x in inputs], degrees)
-        arrays = [t.coef.contiguous() if t is not None else z for (_, t), z in zip(bases, likes)]
-        pars = [t.parity if t is not None else {} for _, t in bases]
-        out_e = Fraction(shift) + sum((Fraction(d) * b for (b, _), d in zip(bases, degrees) if d is not None),
-                                      Fraction(0))
-        if linear is None:
-            jac_pars = [par_even(pars[0]) if (odd and len(inputs) == 1) else par_generic(*pars)] * len(inputs)
-        else:       # d fn / d (the linear input) has no part in it; the others' derivatives are linear in it
-            rest = par_generic(*(p for j, p in enumerate(pars) if j != linear))
-            jac_pars = [rest if i == linear else par_mul(pars[linear], rest) for i in range(len(inputs))]
-
         def vjp(g: Series):
-            _, back = torch.func.vjp(fn, *arrays)
             outs = [Series() for _ in inputs]
-            for eg, tg in g.terms.items():
-                for cg, pg in tg.parts():
-                    for i, gi in enumerate(back(cg)):
-                        outs[i].add_term(eg + out_e - bases[i][0], gi, par_mul(pg, jac_pars[i]), tg.origin)
-            return [self._rescale_broadcast(o.prune(), node, x) for o, x in zip(outs, inputs)]
-        return self.record(node, list(inputs), vjp)
+            parts = [(e, c, p, t.origin) for e, t in g.terms.items() for c, p in t.parts()]
+            stacked = Series.of(torch.stack([c for _, c, _, _ in parts]))
+            for i in range(len(inputs)):
+                def pull(*args):
+                    xs, gs = args[:-1], args[-1]
+                    _, back = torch.func.vjp(fn, *xs)
+                    return torch.func.vmap(back)(gs)[i]
 
-    @staticmethod
-    def _radial_holds(x: Node, share) -> bool:
-        """Whether the normaliser's series is the exact one: its input of order 0 (its eps compared with the true scale, not
-        a coefficient's) with no slice whose leading order vanishes (zero slices, where eps is the scale)."""
-        return x.value.lead == 0 and bool((share(x.value.terms[x.value.lead].coef) < 1).all())
+                derivative_degrees = list(degrees)
+                if derivative_degrees[i] is not None:
+                    derivative_degrees[i] -= 1
+                derivative_roles = [None] * len(inputs) + ["linear"]
+                if odd and len(inputs) == 1:
+                    derivative_roles[0] = "even"
+                if linear is not None:
+                    derivative_roles[linear] = "independent" if i == linear else "linear"
+                batch = series_smooth(pull, [x.value for x in inputs] + [stacked],
+                                      derivative_degrees + [1], shift=shift, roles=derivative_roles,
+                                      window=WINDOW, all_orders=True,
+                                      like=likes + [stacked.terms[0].coef], name=f"{name} VJP input {i}")
+                for k, (eg, _, pg, source_origin) in enumerate(parts):
+                    for e, term in batch.terms.items():
+                        origin = source_origin if e == batch.lead else product_origin(source_origin, term.origin)
+                        outs[i].add_parts(eg + e, [(c[k], par_mul(p, pg)) for c, p in term.parts()], origin)
+            # Keep each cotangent part's retained window here; Node.accept combines and prunes the total gradient.
+            return [self._rescale_broadcast(o, node, x) for o, x in zip(outs, inputs)]
+        return self.record(node, list(inputs), vjp)
 
     def _radial(self, fn, x: Node, out: Node, share, over: tuple) -> list:
         """The input gradient of a normaliser: J(x)^T g expanded at x's full series (every order, not only the leading
@@ -508,14 +508,14 @@ class Tape:
         for e, c, p, source_origin in parts:
             stacked = Series.of(c.unsqueeze(0))
             stacked.terms[stacked.lead].origin = source_origin
-            batch = series_smooth(torch.func.vmap(back, in_dims=(None, 0)), [x.value, stacked], [None, 1], linear=1,
-                                  even=0, all_orders=True)
+            batch = series_smooth(torch.func.vmap(back, in_dims=(None, 0)), [x.value, stacked], [None, 1],
+                                  roles=["even", "linear"], all_orders=True)
             for d, t in batch.terms.items():
                 origin = source_origin if d == batch.lead else product_origin(source_origin, t.origin)
                 cov.add_parts(e + d, [(value[0], par_mul(q, p)) for value, q in t.parts()], origin)
 
         def radial() -> Series:
-            rho = series_smooth(share, [x.value], [None], even=0, all_orders=True)
+            rho = series_smooth(share, [x.value], [None], roles=["even"], all_orders=True)
             if rho.is_zero:
                 return rho
             moment, dims = Series(), [out.axes[i] for i in over]
@@ -530,16 +530,66 @@ class Tape:
         return [Pull([], cov.flush(_scale(g)).prune(), [radial], over)]
 
 
-def _report_unreached(radial: Series, rest: Series) -> None:
-    """Report when a radial term overtakes the other terms only beyond the diagnostic reach."""
+def _diagnose_radial(radial: Series, rest: Series) -> Series:
+    """Report a norm-epsilon crossover beyond ``REACH`` and return the exact radial series."""
     if radial.is_zero:
-        return
+        return radial
     if rest.is_zero or radial.lead <= rest.lead:
-        return
-    ratio = rest.terms[rest.lead].coef.pow(2).mean().sqrt() / radial.terms[radial.lead].coef.pow(2).mean().sqrt()
-    crossover = float(ratio) ** (1 / float(radial.lead - rest.lead))
+        return radial
+    crossover = _leading_crossover(radial, rest)
     if crossover > REACH:
         UNREACHED.append(crossover)
+    return radial
+
+
+def _leading_crossover(radial: Series, rest: Series) -> float:
+    """Return the earliest entrywise crossing of the leading radial and remaining monomials."""
+    if radial.is_zero:
+        return math.inf
+    if rest.is_zero:
+        return 0.0
+
+    exponents = sorted(set(radial.terms) | set(rest.terms), reverse=True)
+    coefficients = [series.terms[e].coef for series in (radial, rest) for e in series.terms]
+    shape = torch.broadcast_shapes(*(coefficient.shape for coefficient in coefficients))
+
+    def leading(series: Series) -> dict:
+        unseen = torch.ones(shape, dtype=torch.bool, device=coefficients[0].device)
+        out = {}
+        for exponent in exponents:
+            term = series.terms.get(exponent)
+            if term is None:
+                continue
+            coefficient = torch.broadcast_to(term.coef, shape)
+            mask = unseen & (coefficient != 0)
+            if bool(mask.any()):
+                out[exponent] = (mask, coefficient)
+                unseen &= ~mask
+        return out
+
+    radial_leads, rest_leads = leading(radial), leading(rest)
+    radial_support = torch.zeros(shape, dtype=torch.bool, device=coefficients[0].device)
+    rest_support = torch.zeros_like(radial_support)
+    for mask, _ in radial_leads.values():
+        radial_support |= mask
+    for mask, _ in rest_leads.values():
+        rest_support |= mask
+    if bool((radial_support & ~rest_support).any()):
+        return 0.0
+
+    crossover = math.inf
+    for radial_exponent, (radial_mask, radial_coefficient) in radial_leads.items():
+        for rest_exponent, (rest_mask, rest_coefficient) in rest_leads.items():
+            mask = radial_mask & rest_mask
+            if not bool(mask.any()):
+                continue
+            if radial_exponent <= rest_exponent:
+                return 0.0
+            ratio = float((rest_coefficient[mask].abs().double()
+                           / radial_coefficient[mask].abs().double()).min())
+            value = ratio ** (1 / float(radial_exponent - rest_exponent))
+            crossover = min(crossover, value)
+    return crossover
 
 
 def _ratio(r: torch.Tensor, s: torch.Tensor) -> torch.Tensor:

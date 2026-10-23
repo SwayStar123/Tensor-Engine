@@ -6,9 +6,8 @@
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
-import TensorEngine.Proofs.RatesPair.Defs
 import TensorEngine.Proofs.Programs.Gauss
-import TensorEngine.Proofs.Rates.PairLayer
+import TensorEngine.Proofs.RatesPair.Defs
 
 open MeasureTheory ProbabilityTheory Matrix
 open scoped MatrixOrder

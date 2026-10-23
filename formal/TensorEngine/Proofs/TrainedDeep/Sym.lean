@@ -20,7 +20,7 @@
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
-import TensorEngine.Proofs.TrainedDeep.Gauss
+import TensorEngine.Proofs.TrainedDeep.ThmHalf
 
 set_option linter.unusedVariables false
 set_option linter.unusedSimpArgs false
@@ -89,7 +89,6 @@ theorem cont_blkPG {n m : ℕ} (kA kB : ℝ) {eps : ℝ} (heps : 0 < eps) : Cont
   exact cont_linear kB (continuous_fst.comp (continuous_snd.comp (continuous_snd.comp continuous_fst)))
     (cont_blkDhP kA heps)
 
-
 /-! ### measurability of the two parts -/
 
 namespace PNNet
@@ -107,13 +106,7 @@ theorem aesm_dbW (H : PNMeas M) (heps : 0 < M.eps) (N : ℝ) (l : ℕ) :
   ((cont_blkPW ((M.Wa l).kf N) ((M.Wb l).kf N) heps).comp_aestronglyMeasurable (M.aesm_blk H heps N l)).congr
     (ae_of_all _ fun ω => (M.dbW_eq N ω l).symm)
 
-theorem aesm_dbG (H : PNMeas M) (heps : 0 < M.eps) (N : ℝ) (l : ℕ) :
-    AEStronglyMeasurable (fun ω => M.dbG N ω l) volume :=
-  ((cont_blkPG ((M.Wa l).kf N) ((M.Wb l).kf N) heps).comp_aestronglyMeasurable (M.aesm_blk H heps N l)).congr
-    (ae_of_all _ fun ω => (M.dbG_eq N ω l).symm)
-
 end PNNet
-
 
 /-! ### generic facts -/
 
@@ -237,7 +230,6 @@ theorem horth_of_sym (hs : BSymAt M E N l τ) :
   rw [hs.xs ω le_rfl, hs.b_flip ω, crossN_neg_gen]
 
 end Consequences
-
 
 /-! ### the depth sum of the propagated changes -/
 

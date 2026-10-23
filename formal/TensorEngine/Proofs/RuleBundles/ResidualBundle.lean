@@ -13,7 +13,9 @@
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
+import TensorEngine.OpsReal.Elementwise
 import TensorEngine.Proofs.RuleBundles.Residual
+import TensorEngine.Proofs.RuleCheck.LinkBundlesBasic
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false
@@ -25,7 +27,7 @@ open MeasureTheory ProbabilityTheory
 
 namespace TensorEngine.Rules.Bundles
 
-open Exp Claims
+open Exp
 
 variable {A : Finset String} {r : String → ℝ}
 

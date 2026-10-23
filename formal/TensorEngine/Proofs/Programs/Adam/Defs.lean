@@ -26,9 +26,7 @@
    * the ideal program (`idealPhi`, `idealPsi`): a NETSOR⊤+ program (`GenX.xM`) whose forward / transposed outer
      terms are deterministic functions Fs_t(δh2_(<t)) and Gs_t(x1_(<t)) of the row (the limits of the outer
      averages, `Consistent`), and whose output events are its moments. -/
-import Mathlib.Analysis.Real.Sqrt
 import Mathlib.Probability.Moments.Basic
-import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Programs.General.X.MlpDefs
 import TensorEngine.Proofs.Programs.Training.Defs
 

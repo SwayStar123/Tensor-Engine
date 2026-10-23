@@ -10,9 +10,13 @@
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Independence.Basic
 import Mathlib.Probability.Moments.Basic
-import TensorEngine.Proofs.RuleCheck.LinkNorm
-import TensorEngine.Proofs.RuleCheck.LinkMlp2
-import TensorEngine.Proofs.RuleCheck.ConcreteDeep
+import TensorEngine.Proofs.Positivity
+import TensorEngine.Proofs.RuleCheck.ConcreteAttnBasic
+import TensorEngine.Proofs.RuleCheck.Link5Claims
+import TensorEngine.Proofs.RuleCheck.Link6
+import TensorEngine.Proofs.RuleCheck.Link7Claims
+import TensorEngine.Proofs.RuleCheck.LinkBundlesBasic
+import TensorEngine.Proofs.RuleCheck.LinkNodeBasic
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false
@@ -27,10 +31,6 @@ open Exp Claims
 variable {A : Finset String} {r : String → ℝ}
 
 variable {Ω : ℝ → Type} [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
-
-theorem CQ_nonneg4 {n : ℝ → ℕ} (X : ∀ N, Ω N → Fin (n N) → ℝ) (D : Fin 3 → ∀ N, Ω N → Fin (n N) → ℝ) :
-    Nonneg (CQ Ω n X D).1 ∧ Nonneg (CQ Ω n X D).2.1 ∧ Nonneg (CQ Ω n X D).2.2.1 ∧ Nonneg (CQ Ω n X D).2.2.2 :=
-  ⟨EQ_nonneg n X, EQ_nonneg n (D 0), EQ_nonneg n (D 1), EQ_nonneg n (D 2)⟩
 
 /-- `LinearInitClaims` for a real linear layer (`LinLayer.Claims`), its propagation gain dominating fan_in/2. -/
 theorem linearInitClaims_of_real (hr : ∀ a, 0 ≤ r a) {σ μ gr k fi pg : Exp} {gs : List Exp} {m nn : ℝ → ℕ}
@@ -106,36 +106,6 @@ theorem linearInitLower_of_real {σ k fi : Exp} {m nn : ℝ → ℕ} (L : LinLay
           (hX2 N) (horth N) (hsd N) (hind N), sizeRatio_mul (A := A) (r := r) nn fi hN]
         simp only [CQ]; ring⟩
 
-/-- `BiasZeroClaims` for a real bias (grown value B ~ gr, step ΔB ~ μ in the shared channel), from claims.ADD_BOUND. -/
-theorem biasZeroClaims_of_real {μ gr : Exp} {n : ℝ → ℕ} (X B ΔB : ∀ N, Ω N → Fin (n N) → ℝ)
-    (DX : Fin 3 → ∀ N, Ω N → Fin (n N) → ℝ) (hX : MsInt Ω n X) (hB : MsInt Ω n B) (hΔB : MsInt Ω n ΔB)
-    (hDX : ∀ c, MsInt Ω n (DX c)) (hb : Upper A r (EQ Ω n B) gr) (hmu : Upper A r (EQ Ω n ΔB) μ) :
-    BiasZeroClaims A r (CQ Ω n X DX) (CQ Ω n (Mlp2Net.biasOut X B) (Mlp2Net.biasChg X B ΔB DX)) μ gr := by
-  have hstep : ∀ c, MsInt Ω n (stepIn ΔB c) := fun c => by
-    match c with
-    | 0 => exact hΔB
-    | 1 => exact fun N => by simp [stepIn, Ops.meanSquare_eq]
-    | 2 => exact fun N => by simp [stepIn, Ops.meanSquare_eq]
-  have hch : ∀ c (N : ℝ), EQ Ω n (Mlp2Net.biasChg X B ΔB DX c) N
-      ≤ 2 * (EQ Ω n (DX c) N + EQ Ω n (stepIn ΔB c) N) := fun c N =>
-    EQ_le_two _ (DX c) (stepIn ΔB c) (hDX c) (hstep c) 2 (by norm_num) N (fun ω => by
-      have h := add_bound_identity_holds.2.2 (n N) (DX c N ω) (stepIn ΔB c N ω)
-      have he : (fun i => Mlp2Net.biasChg X B ΔB DX c N ω i) = fun i => Ops.biasAdd (DX c N ω i) (stepIn ΔB c N ω i) := by
-        funext i; simp [Mlp2Net.biasChg, Ops.biasAdd]; ring
-      rw [show Mlp2Net.biasChg X B ΔB DX c N ω = fun i => Mlp2Net.biasChg X B ΔB DX c N ω i from rfl, he]
-      exact h)
-  refine ⟨EQ Ω n B, EQ Ω n ΔB, 2, hb, hmu, EQ_nonneg n B, EQ_nonneg n ΔB, CQ_nonneg4 X DX,
-    ⟨EQ_nonneg n _, EQ_nonneg n _, EQ_nonneg n _⟩, fun N _ => ?_, fun N _ => ?_, fun N _ => ?_, fun N _ => ?_⟩
-  · simp only [CQ]
-    exact EQ_le_two (Mlp2Net.biasOut X B) X B hX hB 2 (by norm_num) N
-      (fun ω => add_bound_identity_holds.2.2 (n N) (X N ω) (B N ω))
-  · have := hch 0 N; rw [EQ_stepIn] at this; simp only [CQ]; exact this
-  · have := hch 1 N; rw [EQ_stepIn] at this; simp only [CQ]; simpa [muQ] using this
-  · have := hch 2 N; rw [EQ_stepIn] at this; simp only [CQ]; simpa [muQ] using this
-
-theorem actFn_zero (f : String) (hf : f = "relu" ∨ f = "tanh" ∨ f = "silu" ∨ f = "gelu") : actFn f 0 = 0 := by
-  rcases hf with rfl | rfl | rfl | rfl <;> unfold actFn <;> simp [Ops.relu, Ops.tanhAct, Ops.silu, Ops.gelu_real]
-
 /-- `ReluClaims` (the shape the corollaries use for relu and for the bounded activations) for a real activation f ∈
     {relu, tanh, SiLU, GELU}, from claims.ACT_LIPSCHITZ (forward at the base point 0, f(0) = 0, and the change). -/
 theorem reluClaims_of_real (f : String) (hf : f = "relu" ∨ f = "tanh" ∨ f = "silu" ∨ f = "gelu") {n : ℝ → ℕ}
@@ -153,29 +123,6 @@ theorem reluClaims_of_real (f : String) (hf : f = "relu" ∨ f = "tanh" ∨ f = 
   refine EQ_le_one (fun N ω i => actFn f (X N ω i)) X hX (9 / 4) N (fun ω => ?_)
   have h := act_change_le f hf' (n N) (fun _ => 0) (X N ω)
   simpa [actFn_zero f hf] using h
-
-/-- `NormClaims` for a real RMS norm with a uniform gain gv ~ σ and gain step dg ~ μ (the norm's input concentrating:
-    ms ≥ xlow for every draw, E ms ≤ Cx xlow), from claims.RMS_NORM_OUTPUT and the norm's Lipschitz bound. -/
-theorem normClaims_of_real {σ μ : Exp} {n : ℝ → ℕ} (eps gv dg xlow : ℝ → ℝ) (heps : ∀ N, 0 ≤ eps N)
-    (X : ∀ N, Ω N → Fin (n N) → ℝ) (DX : Fin 3 → ∀ N, Ω N → Fin (n N) → ℝ) (hDX : ∀ c, MsInt Ω n (DX c))
-    (hrel : ∀ c, MsInt Ω n (normRel n eps gv X DX c)) (hxlow : ∀ N ω, xlow N ≤ Ops.meanSquare (n N) (X N ω))
-    (hxpos : ∀ N : ℝ, 1 ≤ N → 0 < xlow N) (Cx : ℝ) (hconc : ∀ N : ℝ, 1 ≤ N → EQ Ω n X N ≤ Cx * xlow N)
-    (hg : Upper A r (fun N => gv N ^ 2) σ) (hmu : Upper A r (fun N => dg N ^ 2) μ) :
-    NormClaims A r (CQ Ω n X DX)
-      (CQ Ω n (fun N ω => Ops.rmsnormGain (eps N) (fun _ => gv N) (X N ω)) (normChg n eps gv dg X DX)) σ μ := by
-  obtain ⟨hb1, hb2, hb3⟩ := normChange_bounds n eps gv dg xlow heps X DX hDX hrel hxlow hxpos Cx hconc
-  refine ⟨fun N => gv N ^ 2, fun N => 2 * dg N ^ 2, fun c N => 2 * EQ Ω n (normRel n eps gv X DX c) N, 1,
-    8 * |Cx|, 8, hg, ?_, ⟨fun N _ => sq_nonneg _, fun N _ => by positivity, fun c => ⟨fun N hN => by
-      have := EQ_nonneg n (normRel n eps gv X DX c) N hN; linarith, CQ_nonneg n X DX c⟩⟩,
-    ⟨EQ_nonneg n _, EQ_nonneg n _, EQ_nonneg n _⟩, fun N _ => ?_, fun c N hN => by
-      simpa [chq_CQ, CQ_fst] using hb1 c N hN, fun c N hN => hb2 c N hN, fun c N hN => by
-      simpa [chq_CQ, CQ_fst] using hb3 c N hN⟩
-  · obtain ⟨C, hC⟩ := hmu
-    exact ⟨2 * C, fun N hN => by have := hC N hN; show 2 * dg N ^ 2 ≤ _; nlinarith⟩
-  · rw [one_mul]
-    simp only [CQ]
-    exact EQ_le_const (fun N ω => Ops.rmsnormGain (eps N) (fun _ => gv N) (X N ω)) _ N
-      (fun ω => (rms_norm_output_identity_holds (n N) (eps N) (gv N) (X N ω) (heps N)).2)
 
 /-- `NormLower` for a real RMS norm, from claims.RMS_NORM_OUTPUT_LOWER (the input's mean square positive and at least
     ε for every draw, the output's mean square integrable). -/
@@ -250,21 +197,5 @@ theorem addClaims_of_real {n : ℝ → ℕ} (X Y : ∀ N, Ω N → Fin (n N) →
         = fun i => Ops.biasAdd (DX c N ω i) (DY c N ω i) := by
       funext i; simp [Ops.biasAdd]; ring
     rw [he]; exact h)
-
-/-- The stream's change: all of it in the prop channel, the sum of its input's channel changes. -/
-def streamChg {n : ℝ → ℕ} (DX : Fin 3 → ∀ N, Ω N → Fin (n N) → ℝ) : Fin 3 → ∀ N, Ω N → Fin (n N) → ℝ
-  | 2 => fun N ω i => DX 0 N ω i + DX 1 N ω i + DX 2 N ω i
-  | _ => fun _ _ _ => 0
-
-/-- `StreamClaims` for the stream's start (the identity on the embedding): its forward value is its input, and its
-    real change, the sum of the input's channel changes, is carried in the prop channel, at most 3 times the sum of
-    the channels' mean squares (ms of a sum of three). -/
-theorem streamClaims_of_real {n : ℝ → ℕ} (X : ∀ N, Ω N → Fin (n N) → ℝ) (DX : Fin 3 → ∀ N, Ω N → Fin (n N) → ℝ)
-    (hDX : ∀ c, MsInt Ω n (DX c)) :
-    StreamClaims A r (CQ Ω n X DX) (CQ Ω n X (streamChg DX)) := by
-  have hz : ∀ N, EQ Ω n (fun _ _ _ => (0 : ℝ)) N = 0 := fun N => by unfold EQ; simp [Ops.meanSquare_eq]
-  refine ⟨CQ Ω n X DX, 3, fun N _ => rfl, fun c N _ => le_rfl, ⟨EQ_nonneg n _, EQ_nonneg n _, EQ_nonneg n _,
-    EQ_nonneg n _⟩, fun N _ => ⟨hz N, hz N⟩, fun N _ => ?_⟩
-  exact EQ_add3_le (DX 0) (DX 1) (DX 2) (hDX 0) (hDX 1) (hDX 2) N
 
 end TensorEngine.Rules

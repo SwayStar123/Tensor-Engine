@@ -2,10 +2,10 @@
    z ~ N(0, v), exactly. Both are x·s(x) with s(−x) = 1 − s(x) and 0 ≤ s ≤ 1 (s = σ, resp. Φ), so
    |act(z)| + |act(−z)| = |z| (s(z) + s(−z)) = |z|, and the law is symmetric. (The mean |·| an Adam-step coefficient
    bound needs of a silu / gelu layer's output.) -/
-import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.MeasureTheory.Order.Group.Lattice
 import Mathlib.Probability.Moments.Basic
-import TensorEngine.Proofs.Gelu.Gaussian
+import TensorEngine.Proofs.ActLower.Gaussian
+import TensorEngine.Proofs.Gelu.Pointwise
 
 open MeasureTheory ProbabilityTheory
 

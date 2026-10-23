@@ -2,7 +2,10 @@
    delta in every channel and for every update structure, the linear map's backward at init scale and for
    non-aligned structures, the normalised residual's delta and backward, the softmax delta, and the backward of the
    shape ops. -/
-import TensorEngine.Proofs.RuleCheck.Backward3
+import TensorEngine.Proofs.RuleCheck.Backward2Basic
+import TensorEngine.Proofs.RuleCheck.Forward2Basic
+import TensorEngine.Proofs.RuleCheck.Forward3Basic
+import TensorEngine.Proofs.RuleCheck.ScaleRule
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false

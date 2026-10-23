@@ -9,10 +9,9 @@ from __future__ import annotations
 from .core import Claim, claim_exports  # noqa: F401
 
 AREA = "NonSmooth"
-LEAN_IMPORTS = ("Mathlib.MeasureTheory.Measure.MeasureSpaceDef",
-                "TensorEngine.Proofs.Programs.Stability.Defs", "TensorEngine.Proofs.Programs.Degenerate.Defs",
-                "TensorEngine.Proofs.Programs.NonSmooth.Defs",
-                "TensorEngine.Proofs.Programs.NonSmooth.MlpDefs", "TensorEngine.Proofs.Programs.NonSmooth.TrainDefs")
+LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.MeasureTheory.Measure.MeasureSpaceDef",
+                                 "TensorEngine.Proofs.Programs.Degenerate.Defs",
+                                 "TensorEngine.Proofs.Programs.NonSmooth.TrainDefs")
 LEAN_OPENS = ("MeasureTheory",)
 EXTRA_THEOREMS: tuple[str, ...] = ()
 

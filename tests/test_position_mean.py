@@ -139,7 +139,7 @@ def test_position_mean_rejects_unverified_pool_output(kind, intervening, explici
 def test_position_mean_requires_recorded_layout_for_unknown_op(intervening):
     graph = Graph()
     x = graph.input("x", graph.dim("feature"), encoding="dense")
-    unverified = graph._op("reshape", (x,), x.dims, "unverified")
+    unverified = graph.slice(x, x.dims, "unverified")
     if intervening:
         unverified = graph.act(unverified, "relu", "activation")
     with pytest.raises(ValueError, match="mean:.*unverified reduction layout"):

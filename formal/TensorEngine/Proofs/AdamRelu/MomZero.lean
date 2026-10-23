@@ -21,12 +21,12 @@ import Mathlib.Algebra.BigOperators.Ring.Finset
 import Mathlib.Data.Finset.Basic
 import Mathlib.MeasureTheory.Measure.MeasureSpaceDef
 import Mathlib.Analysis.SpecialFunctions.Exponential
-import TensorEngine.Proofs.AdamRelu.Cfg
 import Mathlib.Analysis.Analytic.Order
 import Mathlib.Analysis.SpecialFunctions.Complex.Analytic
 import Mathlib.Analysis.SpecialFunctions.ExpDeriv
 import Mathlib.Analysis.SpecialFunctions.Pow.Real
 import Mathlib.MeasureTheory.Topology
+import TensorEngine.Proofs.AdamRelu.Cfg
 
 open MeasureTheory Finset Filter
 

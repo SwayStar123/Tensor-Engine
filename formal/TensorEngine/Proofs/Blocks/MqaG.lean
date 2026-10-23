@@ -3,9 +3,7 @@
    the G executed key arrays, a random variable with variance Var(h)/G for G independent keys (so a deterministic limit
    needs G -> infinity, i.e. a number of key heads that grows with the width, as grouped-query attention with a fixed
    group size). The Chebyshev rate is G B² / (n ε²). -/
-import Mathlib.Probability.Independence.Basic
 import Mathlib.Probability.Moments.Basic
-import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Blocks.FixedKV
 
 open MeasureTheory ProbabilityTheory Filter Topology

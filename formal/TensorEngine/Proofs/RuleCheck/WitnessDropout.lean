@@ -8,11 +8,10 @@
    pairwise independent, and independent of the input vector: the claims' own hypotheses. The witness shows that the
    hypotheses are satisfiable (and the theorems' conclusions are then instances); it does not claim that a trained
    network's activations are independent of its masks. -/
-import Mathlib.MeasureTheory.Integral.Bochner.Basic
-import Mathlib.Probability.Independence.Basic
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Probability.ProbabilityMassFunction.Integrals
 import TensorEngine.Proofs.RuleCheck.LinkDropout
+import TensorEngine.Rules.Model
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false
@@ -81,9 +80,6 @@ noncomputable instance (N : ℝ) : MeasureSpace (DΩ N) := ⟨Measure.pi fun _ =
 instance (N : ℝ) : IsProbabilityMeasure (volume : Measure (DΩ N)) :=
   inferInstanceAs (IsProbabilityMeasure (Measure.pi fun _ : Fin (nw N) => bern N))
 
-theorem volume_DΩ (N : ℝ) : (volume : Measure (DΩ N)) = Measure.pi fun _ => bern N := rfl
-
-/-- The masks: coordinate j of the coins, as 0 or 1. -/
 def dmask (N : ℝ) (j : Fin (nw N)) (ω : DΩ N) : ℝ := ind (ω j)
 
 /-- The input: the constant vector 1. -/

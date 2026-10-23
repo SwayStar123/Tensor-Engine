@@ -6,7 +6,6 @@ import Mathlib.Algebra.BigOperators.Ring.Finset
 import Mathlib.Tactic.Cases
 import TensorEngine.Proofs.AttentionHeads.Forms
 import TensorEngine.Proofs.AttentionLimit.Softmax
-import TensorEngine.Proofs.AttentionLimit.LinProg
 
 open Finset
 

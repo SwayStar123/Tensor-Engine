@@ -31,7 +31,7 @@ class Reshape(Primitive):
             if len(op.attrs["order"]) != len(layout):
                 return None
             return tuple(layout[index] for index in op.attrs["order"])
-        if not op.attrs.get("feature_regroup"):
+        if op.attrs.get("slice"):
             return None
         if len(layout) < len(x.dims):
             return None
@@ -45,9 +45,7 @@ class Reshape(Primitive):
         """Regroup feature dims, e.g. ``(heads, head_dim) -> (d_model,)``; sizes must match."""
         if total_size(dims) != x.size:
             raise ValueError(f"reshape of {x.name}: size {total_size(dims)} != {x.size}")
-        attrs = {"feature_regroup": True}
-        if order is not None:
-            attrs["order"] = tuple(order)
+        attrs = {} if order is None else {"order": tuple(order)}
         return graph._op(Reshape.kind, (x,), dims, name, **attrs)
 
     @staticmethod
@@ -79,7 +77,7 @@ class Reshape(Primitive):
         return (0,)
 
     def coordinate_scale_input(self, op, dims):
-        return 0 if op.attrs == {"feature_regroup": True} else None
+        return 0 if not op.attrs else None
 
     def carried(self, op):
         return op.inputs

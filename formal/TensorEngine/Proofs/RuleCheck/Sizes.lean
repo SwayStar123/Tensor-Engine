@@ -10,8 +10,8 @@
    The per-op theorems read sizes through `n_exact`-style real counts `N^v`; a Θ count enters a claim's hypothesis
    (a bound ms ≤ g² / n, a lower bound c n qx ≤ ...) and is converted by the bound that points the right way
    (`SizeTheta.lower_le`, `SizeTheta.le_upper`), the constants absorbed into the claim's constant. -/
-import TensorEngine.Proofs.RuleCheck.Scale
 import Mathlib.Analysis.SpecialFunctions.Pow.Continuity
+import TensorEngine.Proofs.RuleCheck.Scale
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false
@@ -84,30 +84,11 @@ theorem SizeTheta.upper {n : ℝ → ℕ} {e : Exp} (h : SizeTheta A r n e) :
 theorem SizeTheta.lower {n : ℝ → ℕ} {e : Exp} (h : SizeTheta A r n e) :
     Lower A r (fun N => (n N : ℝ)) (e.smul (1 / 2)) := h.lower'.lower
 
-/-- The real count N^(val e) (the exact power the abstract per-op theorems read) is within constants of n. -/
-theorem SizeTheta.rpow_le {n : ℝ → ℕ} {e : Exp} (h : SizeTheta A r n e) :
-    ∃ c : ℝ, 0 < c ∧ ∀ N : ℝ, 1 ≤ N → N ^ val A r e ≤ c * (n N : ℝ) := by
-  obtain ⟨c1, c2, hc1, hc2, h⟩ := h
-  refine ⟨1 / c1, by positivity, fun N hN => ?_⟩
-  have := (h N hN).1
-  rw [div_mul_eq_mul_div, one_mul, le_div_iff₀ hc1]
-  linarith
-
 theorem SizeTheta.le_rpow {n : ℝ → ℕ} {e : Exp} (h : SizeTheta A r n e) :
     ∃ c : ℝ, 0 < c ∧ ∀ N : ℝ, 1 ≤ N → (n N : ℝ) ≤ c * N ^ val A r e :=
   let ⟨_, c2, _, hc2, h⟩ := h
   ⟨c2, hc2, fun N hN => (h N hN).2⟩
 
-/-- Positive real constant multiple of a count. -/
-theorem SizeTheta.cmul_real {n : ℝ → ℕ} {e : Exp} (h : SizeTheta A r n e) {c : ℝ} (hc : 0 < c) :
-    ∃ c1 c2 : ℝ, 0 < c1 ∧ 0 < c2 ∧ ∀ N : ℝ, 1 ≤ N →
-      c1 * N ^ val A r e ≤ c * (n N : ℝ) ∧ c * (n N : ℝ) ≤ c2 * N ^ val A r e := by
-  obtain ⟨c1, c2, hc1, hc2, h⟩ := h
-  refine ⟨c * c1, c * c2, by positivity, by positivity, fun N hN => ?_⟩
-  obtain ⟨h1, h2⟩ := h N hN
-  exact ⟨by nlinarith, by nlinarith⟩
-
-/-- Two counts of orders e1, e2 multiply to a count of order e1 + e2. -/
 theorem SizeTheta.mul {n m : ℝ → ℕ} {e1 e2 : Exp} (h1 : SizeTheta A r n e1) (h2 : SizeTheta A r m e2) :
     SizeTheta A r (fun N => n N * m N) (e1.add e2) := by
   obtain ⟨a1, a2, ha1, ha2, ha⟩ := h1
@@ -127,13 +108,6 @@ theorem SizeTheta.mul {n m : ℝ → ℕ} {e1 e2 : Exp} (h1 : SizeTheta A r n e1
           mul_le_mul h2 k2 (Nat.cast_nonneg _) (by positivity)
       _ = a2 * b2 * (N ^ val A r e1 * N ^ val A r e2) := by ring
 
-/-- The exponent can be replaced by one with the same value along the ray. -/
-theorem SizeTheta.congr_val {n : ℝ → ℕ} {e e' : Exp} (h : SizeTheta A r n e) (hv : val A r e = val A r e') :
-    SizeTheta A r n e' := by
-  unfold SizeTheta at *
-  rwa [← hv]
-
-/-- A constant size (a fixed dimension) is of order N^0. -/
 theorem sizeTheta_const (c : ℕ) (hc : 0 < c) : SizeTheta A r (fun _ => c) Exp.one := by
   refine ⟨c, c, by exact_mod_cast hc, by exact_mod_cast hc, fun N hN => ?_⟩
   simp
@@ -234,7 +208,6 @@ theorem SizeTheta.ratio_pos {n : ℝ → ℕ} {e : Exp} (h : SizeTheta A r n e) 
     0 < sizeRatio A r n e N := by
   obtain ⟨c1, c2, hc1, hc2, hb⟩ := h.ratio_bounds
   exact lt_of_lt_of_le hc1 (hb N hN).1
-
 
 /-! ### Why the exact law cannot be used
 

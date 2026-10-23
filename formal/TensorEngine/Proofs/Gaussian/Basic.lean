@@ -21,6 +21,7 @@ import Mathlib.Probability.Distributions.Gaussian.HasGaussianLaw.Independence
 import Mathlib.MeasureTheory.Constructions.Pi
 import Mathlib.Analysis.Matrix.MeasurableSpace
 import Mathlib.Algebra.BigOperators.Ring.Finset
+import TensorEngine.OpsReal
 import TensorEngine.Proofs.Gaussian.Defs
 
 open MeasureTheory ProbabilityTheory Matrix

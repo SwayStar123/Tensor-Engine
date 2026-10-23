@@ -367,6 +367,13 @@ class Graph:
         return g
 
     @property
+    def scaling_axes(self) -> set[str]:
+        """The scaling axes any scale of the graph (dims, sequence / position / use counts, op attributes) grows with."""
+        scales = [self.seq, self.positions, self.uses, *(d.size for d in self.dims.values()),
+                  *(v for op in self.ops for v in op.attrs.values() if isinstance(v, Mono))]
+        return {axis for scale in scales for axis in scale.axes}
+
+    @property
     def free_scales(self) -> list[Op]:
         """Ops carrying a multiplier the engine must derive (``factor=None``)."""
         return [op for op in self.ops if op.is_free_scale]

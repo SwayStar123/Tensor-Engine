@@ -13,6 +13,7 @@
 import Mathlib.Analysis.Real.Sqrt
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
+import TensorEngine.Proofs.RuleCheck.LinkMlp2Basic
 import TensorEngine.Proofs.TrainedRules.OpNorm
 
 set_option linter.unusedSimpArgs false
@@ -44,12 +45,6 @@ theorem memLp_sum_mul {n : ℕ} (f g : Fin n → Ω → ℝ) (B : ℝ) (hf : ∀
     MemLp (fun ω => ∑ j, f j ω * g j ω) 2 μ :=
   memLp_finset_sum Finset.univ fun j _ => memLp_mul_of_bdd_or_zero B (hf j) (hg j) fun ω => h ω j
 
-/-- A measurable bounded function on a finite measure space is in L². -/
-theorem memLp_of_bdd [IsFiniteMeasure μ] {f : Ω → ℝ} (hf : AEStronglyMeasurable f μ) (B : ℝ)
-    (h : ∀ ω, |f ω| ≤ B) : MemLp f 2 μ :=
-  MemLp.of_bound hf B (Filter.Eventually.of_forall fun ω => by simpa using h ω)
-
-/-- The ReLU change of an L² change of a measurable input is in L² (|max(x + d, 0) - max(x, 0)| ≤ |d|). -/
 theorem memLp_relu_change {x dx : Ω → ℝ} (hx : AEStronglyMeasurable x μ) (hdx : MemLp dx 2 μ) :
     MemLp (fun ω => max (x ω + dx ω) 0 - max (x ω) 0) 2 μ := by
   refine hdx.of_le ((hx.add hdx.aestronglyMeasurable).sup aestronglyMeasurable_const |>.sub
@@ -57,13 +52,6 @@ theorem memLp_relu_change {x dx : Ω → ℝ} (hx : AEStronglyMeasurable x μ) (
   simp only [Real.norm_eq_abs]
   have := abs_max_sub_max_le_abs (x ω + dx ω) (x ω) 0
   simpa using this
-
-open Classical in
-/-- A measurable function cut to zero off a measurable set stays measurable. -/
-theorem aesm_ite {S : Set Ω} (hS : MeasurableSet S) {F : Ω → ℝ} (hF : AEStronglyMeasurable F μ) :
-    AEStronglyMeasurable (fun ω => if ω ∈ S then F ω else 0) μ := by
-  refine (hF.indicator hS).congr (Filter.Eventually.of_forall fun ω => ?_)
-  simp [Set.indicator_apply]
 
 end Generic
 

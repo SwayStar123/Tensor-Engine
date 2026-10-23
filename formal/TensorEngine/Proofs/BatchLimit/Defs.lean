@@ -18,15 +18,13 @@
    host ⟨δh2_r, δh2_s⟩ (r < cut s), 2N + 2 is W transposed on δh2_s (`bIdx`, s < N). Every instruction that is not a
    use of W has its own fresh matrix with the constant input 1. -/
 import Mathlib.Algebra.BigOperators.Ring.Finset
-import TensorEngine.Proofs.Programs.General.X.MlpDefs
-import TensorEngine.Proofs.Programs.General.X.MDefs
+import TensorEngine.Proofs.Programs.General.Defs
 
 noncomputable section
 
 namespace TensorEngine.BatchLimit
 
 open TensorEngine.Programs
-open TensorEngine.Programs.GenX (xM momF Lip thetaStarG zG gvarsT)
 
 /-- The configuration of a batch run: input dimension `d`, `B ≥ 1` batch inputs and `E` evaluation inputs (the
     inputs are `X b ·` for b < B + E), `T` steps, activation `act` with derivative `dact`, per-example loss

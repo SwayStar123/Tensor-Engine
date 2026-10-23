@@ -14,6 +14,7 @@ def _inserts_constant(transform) -> bool:
 class SpatialTransform(Primitive):
     kind = "spatial_transform"
     tp_layout_transform = True
+    affine = True
     builders = ("spatial_transform",)
 
     @staticmethod

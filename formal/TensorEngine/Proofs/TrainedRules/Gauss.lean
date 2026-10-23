@@ -4,8 +4,8 @@
 import Mathlib.Probability.Independence.Basic
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
-import TensorEngine.Proofs.TrainedRules.Mlp2Thm
 import TensorEngine.Proofs.Composition3.RectOpNorm
+import TensorEngine.Proofs.TrainedRules.Mlp2ThmBasic
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false
@@ -15,7 +15,7 @@ open MeasureTheory ProbabilityTheory
 
 namespace TensorEngine.Rules.Trained
 
-open Exp Claims TensorEngine.Rules
+open Exp TensorEngine.Rules
 
 variable {Ω : ℝ → Type} [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
 

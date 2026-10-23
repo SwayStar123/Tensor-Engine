@@ -4,6 +4,7 @@
    embedding and readout. -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.TrainedDeep.Hyp
+import TensorEngine.Proofs.TrainedDeep.StreamBasic
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false

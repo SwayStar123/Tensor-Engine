@@ -11,7 +11,6 @@ import Mathlib.MeasureTheory.Measure.MeasureSpaceDef
 import Mathlib.Basic.Real.Basic
 import Mathlib.Tactic.Ring
 import Mathlib.Tactic.NormNum
-import TensorEngine.OpsReal
 
 open MeasureTheory ProbabilityTheory
 

@@ -7,7 +7,10 @@ import Mathlib.Analysis.Real.Sqrt
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
+import TensorEngine.Proofs.RuleCheck.Link4Claims
 import TensorEngine.Proofs.TrainedDeep.GainsRay
+import TensorEngine.Proofs.TrainedDeep.ModelBasic
+import TensorEngine.Proofs.TrainedDeep.Stream
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false
@@ -83,8 +86,6 @@ theorem upper_of_bound {q B : ℝ → ℝ} {e : Exp} (hB : UB B (2 * val A r e))
   upper_of_ub (hB.of_le h) rfl
 
 theorem ub_one {B : ℝ → ℝ} (h : UB B 0) : UB B (2 * val A r one) := by rw [val_one, mul_zero]; exact h
-
-theorem optScale_none {q : ℝ → ℝ} (h : ∀ N : ℝ, 1 ≤ N → q N = 0) : OptScale A r q none := h
 
 theorem avgT_le_of {n' : ℝ → ℕ} (E : ∀ N, Set (Ω N)) (Lb : ℝ → ℕ) (X : ∀ N, Ω N → ℕ → Fin (n' N) → ℝ) (N B : ℝ)
     (hL : 0 < Lb N) (h : ∀ l < Lb N, ∫ ω, (E N).indicator (fun ω => ms (n' N) (X N ω l)) ω ≤ B) :

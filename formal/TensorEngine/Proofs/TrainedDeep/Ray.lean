@@ -1,10 +1,9 @@
 /- Bounds along a ray with real exponents (`UB q v`: q(N) ≤ C N^v for N ≥ 1, C ≥ 0), their algebra, the exponents
    of the concrete monomials of `Rules/PreNormStack.lean`, and the passage from bounds that hold on an event to
    bounds of truncated expectations (no integrability needed for an upper bound). -/
-import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
-import Mathlib.Algebra.BigOperators.Ring.Finset
-import TensorEngine.Proofs.TrainedDeep.Stream
+import TensorEngine.Proofs.TrainedDeep.Net
+import TensorEngine.Rules.PreNormStack
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false
@@ -161,8 +160,5 @@ theorem avgT_zero {n : ℝ → ℕ} (E : ∀ N, Set (Ω N)) (Lb : ℝ → ℕ) (
   unfold avgT
   rw [Finset.sum_eq_zero fun l hl => by simp [hX N _ l (Finset.mem_range.1 hl), ms_zero']]
   simp
-
-theorem EQT_nonneg {n : ℝ → ℕ} (E : ∀ N, Set (Ω N)) (X : ∀ N, Ω N → Fin (n N) → ℝ) (N : ℝ) : 0 ≤ EQT E X N :=
-  integral_nonneg fun ω => Set.indicator_nonneg (fun ω _ => ms_nonneg _ _) ω
 
 end TensorEngine.Rules.TrainedDeep

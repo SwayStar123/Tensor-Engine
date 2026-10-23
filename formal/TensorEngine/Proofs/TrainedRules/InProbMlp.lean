@@ -3,6 +3,7 @@
    output change, each channel of the logit change of M has ms at most t C N^(2e) except with probability at most
    1/t + P(E^c) (e the engine's exponent of that channel, when the channel is present). -/
 import Mathlib.Probability.Moments.Basic
+import TensorEngine.Proofs.RuleCheck.Concrete
 import TensorEngine.Proofs.TrainedRules.InProb
 import TensorEngine.Proofs.TrainedRules.Trunc
 
@@ -14,7 +15,7 @@ open MeasureTheory ProbabilityTheory
 
 namespace TensorEngine.Rules.Trained
 
-open Exp Claims TensorEngine.Rules
+open Exp TensorEngine.Rules
 
 variable {A : Finset String} {r : String → ℝ}
 variable {Ω : ℝ → Type} [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]

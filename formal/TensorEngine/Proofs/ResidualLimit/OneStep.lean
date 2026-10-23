@@ -13,8 +13,8 @@
    as exp(8 c0 A L^(1−α)); the engine's claim for α ∈ [1/2, 1) rests on incoherence, not covered here. -/
 import Mathlib.Analysis.Real.Sqrt
 import Mathlib.Algebra.BigOperators.Ring.Finset
-import TensorEngine.Proofs.ResidualLimit.Net
 import TensorEngine.Proofs.Programs.Stability.Basic
+import TensorEngine.Proofs.ResidualLimit.Net
 
 open Finset
 

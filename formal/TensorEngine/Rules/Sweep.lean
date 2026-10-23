@@ -4,32 +4,11 @@
    `sweep` query, compared with solve by `tests/test_rulecheck_differential.py`).
 
    Tensors are numbered: the graph's inputs first (scale `1`, no change), then the ops' outputs in order. -/
+import TensorEngine.Rules.Graph
 import TensorEngine.Rules.Model
+import TensorEngine.Rules.Values
 
 namespace TensorEngine.Rules
-
-/-- A tensor's value in the sweep: forward scale and change per channel (shared, local, prop; `none`: no change). -/
-abbrev ChangeVal := Exp × Option Exp × Option Exp × Option Exp
-
-/-- One op of a graph: the op, its input tensors' indices, its parameter's scales (zero-init and grown as
-    `evaluate` sets them), its context (assumptions, resolved multiplier, exact input scale) and, for a stream op
-    (`stream`, `residual`), the name of its stream (`graph.stream_of(out)`). -/
-structure GOp where
-  op : OpInfo
-  inputs : List Nat
-  p : Option ParamScales
-  ctx : Ctx
-  stream : Option String := none
-
-/-- The streams' accumulated changes, by stream name, in insertion order (a Python dict; the value may be `None`). -/
-abbrev Streams := List (String × Option Exp)
-
-/-- `d.get(k)` as presence: `some v` if the key is present (v may be `none`). -/
-def Streams.find (S : Streams) (k : String) : Option (Option Exp) := (S.find? (·.1 == k)).map (·.2)
-
-/-- `d[k] = v`: replace in place, or append. -/
-def Streams.set (S : Streams) (k : String) (v : Option Exp) : Streams :=
-  if S.any (·.1 == k) then S.map fun kv => if kv.1 == k then (k, v) else kv else S ++ [(k, v)]
 
 /-- One op's forward terms' max and its three channels' delta terms (`_delta_terms`), on its inputs' values.
     `strict`: fail when a rule records a violated `require_le` (solve records an issue and goes on; the soundness
@@ -81,10 +60,5 @@ def evaluateStreams (strict : Bool) (ops : List GOp) (env : List ChangeVal) : Na
     if U == S then pure (vals, S, true, k + 1)
     else if fuel == 0 then pure (vals, U, false, k + 1)
     else evaluateStreams strict ops env fuel U (k + 1)
-
-def MAX_STREAM_ITERATIONS : Nat := 20
-
-/-- The graph's inputs' values: scale `1`, no change. -/
-def inputVals (n : Nat) : List ChangeVal := List.replicate n (Exp.one, none, none, none)
 
 end TensorEngine.Rules

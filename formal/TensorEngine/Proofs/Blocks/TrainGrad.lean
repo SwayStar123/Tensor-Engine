@@ -4,8 +4,8 @@
    executed gradient with D (`aStep_grad`, `eStep_grad`), by forward-mode differentiation through the executed ops
    (tangents) and the adjoint identities (`head_adj` per head, `AttnNet.lin_adj`, `AttnNet.sum_outer`). -/
 import Mathlib.Algebra.BigOperators.Ring.Finset
-import TensorEngine.Proofs.Blocks.TrainAllExec
 import TensorEngine.Proofs.Blocks.HeadGrad
+import TensorEngine.Proofs.Blocks.TrainAllExec
 
 open Finset
 
@@ -131,10 +131,6 @@ section Adjoint
 
 variable (W D : TWA S (m * dh))
 
-lemma sum4_comm {ι κ : Type*} [Fintype ι] [Fintype κ] (f : ι → κ → ℝ) :
-    ∑ a, ∑ b, f a b = ∑ b, ∑ a, f a b := Finset.sum_comm
-
-/-- The per-head reassembly: Σ_p <∂L/∂o_p, o'_p> = Σ_p (<∂L/∂q_p, q'_p> + <∂L/∂k_p, k'_p> + <∂L/∂v_p, v'_p>). -/
 lemma heads_adj :
     ∑ p, ∑ l, aBA S dh m τ ys W p l * tO τ W D p l
       = (∑ p, ∑ i, aBQ S dh m τ ys W p i * tZ W D W.Q D.Q p i)

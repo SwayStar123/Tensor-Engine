@@ -4,12 +4,9 @@
    `Matrix (Fin p) (Fin q) ℝ` with `Matrix.of` / `Matrix.of.symm` (identities, so that every term is
    type-correct without unfolding `Matrix`). -/
 import Mathlib.Analysis.Real.Sqrt
-import Mathlib.Algebra.BigOperators.Ring.Finset
-import Mathlib.Data.Finset.Basic
 import Mathlib.LinearAlgebra.Matrix.BilinearForm
-import Mathlib.Basic.Real.Basic
-import TensorEngine.OpsReal
 import TensorEngine.Ops.Updates
+import TensorEngine.OpsReal
 
 open Finset
 

@@ -7,9 +7,7 @@
    (`Good`); `master_frozen_avg` copies that proof and ends by applying `AvgStab` of an arbitrary nonlinearity F(m; u)
    of the moments and the last row to the closeness it establishes (the first layer etc. are such functions of the
    row and the moments, `Cfg.h1F`, `h2F`, `vF`; they are not degree-1 pseudo-Lipschitz functions of the row alone). -/
-import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
-import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.BatchLimit.Limit
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology

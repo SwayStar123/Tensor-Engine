@@ -6,12 +6,10 @@
    hold for every A). Everything is proved from `get_build` (the coordinates of a canonical vector), never from the
    list structure. -/
 import Mathlib.Algebra.BigOperators.Ring.Finset
-import Mathlib.Data.Finset.Basic
 import Mathlib.Data.String.Basic
-import Mathlib.Basic.Real.Basic
-import Mathlib.Tactic.Ring
-import Mathlib.Tactic.NormNum
-import TensorEngine.Rules.Model
+import Mathlib.Algebra.Order.Archimedean.Real.Basic
+import Mathlib.Algebra.Order.BigOperators.Group.Finset
+import TensorEngine.Rules.Exp
 
 namespace TensorEngine.Rules
 
@@ -214,12 +212,6 @@ theorem val_mono (hr : ∀ a, 0 ≤ r a) {e g : Exp} (h : ∀ x, get e x ≤ get
   unfold val
   refine Finset.sum_le_sum fun a _ => mul_le_mul_of_nonneg_right ?_ (hr a)
   exact_mod_cast h a
-
-theorem val_le_max_left (hr : ∀ a, 0 ≤ r a) (e g : Exp) : val A r e ≤ val A r (Exp.max e g) :=
-  val_mono A r hr fun x => by rw [get_max]; exact le_max_left _ _
-
-theorem val_le_max_right (hr : ∀ a, 0 ≤ r a) (e g : Exp) : val A r g ≤ val A r (Exp.max e g) :=
-  val_mono A r hr fun x => by rw [get_max]; exact le_max_right _ _
 
 theorem val_le_maxList (hr : ∀ a, 0 ≤ r a) {ts : List Exp} {m : Exp} (h : maxList ts = some m) :
     ∀ t ∈ ts, val A r t ≤ val A r m :=

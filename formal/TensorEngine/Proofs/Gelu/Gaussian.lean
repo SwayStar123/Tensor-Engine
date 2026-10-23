@@ -8,9 +8,9 @@
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Independence.Basic
 import Mathlib.Probability.Moments.Basic
-import TensorEngine.Proofs.Gelu.Pointwise
-import TensorEngine.Proofs.ActLower.Gaussian
 import TensorEngine.Proofs.ActLower.Compose
+import TensorEngine.Proofs.ActLower.Gaussian
+import TensorEngine.Proofs.Gelu.Pointwise
 
 open MeasureTheory ProbabilityTheory
 

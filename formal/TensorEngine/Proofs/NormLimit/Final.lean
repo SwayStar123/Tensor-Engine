@@ -2,9 +2,8 @@
    norm's output scale, the gradient arriving at the norm and the gradient leaving it, with the limit values related by the
    engine's norm rules (`rms_norm_output`, `rms_norm_backward`) in the limit. -/
 import Mathlib.Probability.Moments.Basic
-import Mathlib.Algebra.BigOperators.Ring.Finset
-import TensorEngine.Proofs.NormLimit.Scale
 import TensorEngine.Proofs.Norm
+import TensorEngine.Proofs.NormLimit.Scale
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology
 

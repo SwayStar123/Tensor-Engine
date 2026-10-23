@@ -9,11 +9,8 @@
    first-step scores vanish in the limit). -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Generated.AttentionHeads
-import TensorEngine.Proofs.Common
-import TensorEngine.Proofs.AttentionHeads.Limit
-import TensorEngine.Proofs.AttentionHeads.Grad
-import TensorEngine.Proofs.AttentionHeads.OneHot
 import TensorEngine.Proofs.AttentionHeads.FirstStep
+import TensorEngine.Proofs.AttentionHeads.Grad
 
 open MeasureTheory ProbabilityTheory
 
