@@ -121,6 +121,7 @@ def renorm_columns_(stored: torch.Tensor, columns: torch.Tensor, multiplier: flo
                     p: float) -> None:
     """torch's ``embedding_renorm_`` of the masked columns of ``multiplier * stored``, in place on ``stored`` and outside
     autograd (the gradient sees the renormalised values)."""
+    assert stored.is_contiguous(), "the renormalisation is in place, so it needs a view of the stored parameter"
     matrix = stored.view(-1, stored.shape[-1])
     with torch.no_grad():
         norms = abs(multiplier) * torch.linalg.vector_norm(matrix, p, dim=0)

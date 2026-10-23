@@ -1,6 +1,8 @@
 """A matrix parameter's column norm ball (torch's embedding ``max_norm``): when a fixed radius binds along a scaling axis."""
 from __future__ import annotations
 
+import math
+from collections.abc import Mapping
 from dataclasses import dataclass
 from fractions import Fraction
 from typing import TYPE_CHECKING
@@ -21,8 +23,8 @@ class NormBall:
     p: float = 2.0
 
     def __post_init__(self):
-        if not (self.radius > 0 and self.p >= 1):
-            raise ValueError(f"a norm ball needs a positive radius and a norm type p >= 1, got {self}")
+        if not (0 < self.radius < math.inf and self.p >= 1):
+            raise ValueError(f"a norm ball needs a positive finite radius and a norm type p >= 1, got {self}")
 
     @property
     def exponent(self) -> Fraction:
@@ -39,34 +41,53 @@ def is_column_lookup(op: Op) -> bool:
 
 
 def ball_effects(graph: Graph, scales: dict[str, ParamScales]) -> tuple[list[str], list[Stated]]:
-    """(issues, stated) for the graph's norm balls, by the exponent of a column's norm scale against the fixed radius:
-    positive binds along that axis (not derived); zero is Theta(1), so the ball clips by at most an O(1) factor
-    (exponents unchanged, stated); negative is inactive for large sizes (stated). At p = inf, Theta(1) Gaussian-init
-    entries over a growing length have a sup norm growing like sqrt(log n), so zero is not derived there."""
+    """(issues, stated) for the graph's norm balls. ``scales`` are those of the effective weight, which is what the ball
+    constrains (a lookup's output factor acts after the renormalisation). The column norm's exponent against the fixed
+    radius, per scaling axis of the graph: positive along some axis binds there (not derived); strictly negative along
+    every axis is inactive (stated); otherwise Theta(1) along some axis, so the ball clips by at most an O(1) factor
+    (exponents unchanged, stated). At p = inf, Theta(1) Gaussian-init entries over a growing length have a sup norm
+    growing like sqrt(log n), so that case is not derived."""
     issues, stated = [], []
+    axes = sorted(graph.scaling_axes)
     for name, param in graph.params.items():
-        ball = param.ball
-        entries = [v for v in (scales[name].sigma, scales[name].mu, scales[name].grown) if v is not None]
-        if ball is None or not entries:
+        ball, scale = param.ball, scales[name]
+        if ball is None:
             continue
-        norm = mono_max(entries) + param.fan_out * ball.exponent
-        binding = sorted(a for a in norm.axes if norm.get(a) > 0)
-        log_growth = sorted(a for a in param.fan_out.axes if ball.p == float("inf") and norm.get(a) == 0)
+        entries = [v for v in (scale.sigma, scale.mu, scale.grown) if v is not None]
+        if not entries:
+            stated.append(Stated("norm ball inactive", f"{name}: the table is identically zero, so the radius "
+                                 f"{ball.radius:g} clips nothing"))
+            continue
+        top = mono_max(entries)
+        norm = top + param.fan_out * ball.exponent
+        binding = [a for a in axes if norm.get(a) > 0]
+        init_led = [a for a in sorted(param.fan_out.axes) if ball.p == float("inf") and norm.get(a) == 0
+                    and scale.sigma is not None and scale.sigma.get(a) == top.get(a)]
         where = (f"{name}'s columns have {ball.p:g}-norm scale {norm} against the fixed radius {ball.radius:g} of their "
                  "norm ball")
         if binding:
             issues.append(f"coefficients not derived: {where}, which binds along {', '.join(binding)}; the rules read "
                           "the table as unclipped")
-        elif log_growth:
-            issues.append(f"coefficients not derived: {where} with sup norm growing like sqrt(log n) along "
-                          f"{', '.join(log_growth)} (Gaussian init); whether the ball binds is not derived")
-        elif any(norm.get(a) < 0 for a in norm.axes):
+        elif init_led:
+            issues.append(f"coefficients not derived: {where}; Gaussian-init entries give a sup norm growing like "
+                          f"sqrt(log n) along {', '.join(init_led)} (a sign or Adam update has an exactly Theta(1) "
+                          "sup, so this is conservative); whether the ball binds is not derived")
+        elif axes and all(norm.get(a) < 0 for a in axes):
             stated.append(Stated("norm ball inactive", f"{name}: the columns' {ball.p:g}-norm (up to logarithmic "
-                                 f"factors) shrinks along every growing axis, so the radius {ball.radius:g} clips "
+                                 f"factors) shrinks along every scaling axis, so the radius {ball.radius:g} clips "
                                  "nothing at large sizes"))
         else:
             stated.append(Stated("norm ball clips at most O(1)", f"{name}: the columns' {ball.p:g}-norm is Theta(1) "
-                                 f"against the radius {ball.radius:g}, so the ball clips by at most an O(1) factor "
-                                 "and the exponents are unchanged; whether it clips (the radius against a base "
-                                 "constant) is not determined"))
+                                 f"along some axis against the radius {ball.radius:g}, so the ball clips by at most an "
+                                 "O(1) factor and the exponents are unchanged; whether it clips (the radius against a "
+                                 "base constant) is not determined"))
     return issues, stated
+
+
+def manifold_issues(graph: Graph, optimizer, geometry: Mapping) -> list[str]:
+    """A ball-bearing parameter on an optimizer's weight manifold: the ball's renormalisation is not composed with the
+    manifold's step."""
+    return [f"coefficients not derived: {name} has both a norm ball and a weight manifold; the ball's forward-time "
+            "renormalisation is not composed with the manifold's step"
+            for name, param in graph.params.items()
+            if param.ball is not None and optimizer.manifold_for(param, geometry[name]) is not None]

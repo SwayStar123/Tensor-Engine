@@ -74,8 +74,8 @@ from .graph import Graph, Op, Param, Tensor, along_scale
 from .lp import Certificate as SolveCertificate
 from .lp import SearchCertificate, SearchNode, highs_status
 from .lp import exact_dual, infeasibility_witness, rational_point, verify as verify_certificate
+from .norm_ball import ball_effects, manifold_issues
 from .param_geometry import ParamGeometry, param_geometry
-from .norm_ball import ball_effects
 from .parametric import ParametricBranch, ParametricFamily, ParametricPin, ParametricRow
 from ._parametric_affine import WorkBudgetExceeded
 from .parametric_explore import explore
@@ -1194,10 +1194,7 @@ def derive_for(graph: Graph, optimizer, assumptions: Assumptions = Assumptions()
     """
     d = derive(graph, _for(graph, optimizer, assumptions), init_independent_of, init)
     geometry = param_geometry(graph)
-    d.issues.extend(f"coefficients not derived: {name} has both a norm ball and a weight manifold; the ball's "
-                    "forward-time renormalisation is not composed with the manifold's step"
-                    for name, p in graph.params.items()
-                    if p.ball is not None and optimizer.manifold_for(p, geometry[name]) is not None)
+    d.issues.extend(manifold_issues(graph, optimizer, geometry))
     if d.assumptions.gradient_scale == GradientScale.TRAINING and any(
             optimizer.noise_powers(p, geometry[name])[0] for name, p in graph.params.items() if p.trainable):
         # an update that grows with the gradient (SGD) is sized by the largest gradient of the run: the init-scale

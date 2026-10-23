@@ -300,26 +300,70 @@ def test_the_sup_norm_of_theta_one_entries_grows_like_sqrt_log_so_the_ball_effec
     assert not any(s.name == "norm ball inactive" for s in derivation.stated)
 
 
-def _ball_outcome(p, sigma):
-    """(issues, stated names) of a frozen table of width-many Theta(...) entries with exponent ``sigma`` per column."""
+def _ball_outcome(p, sigma, mu=None, grown=None, depth=False):
+    """(issues, stated names) of a hand-built table whose columns have width-many entries of the given scales (the
+    effective weight's, which the ball constrains; a lookup's output factor acts after the renormalisation). Scales of
+    given parts cannot be set independently through ``derive``, where updates keep mu = 1."""
     graph = Graph()
     graph.params["W"] = Param("W", (graph.dim("width", width=1),), (graph.dim("vocab"),), ball=NormBall(1.0, p))
-    issues, stated = ball_effects(graph, {"W": ParamScales(Mono.of(width=sigma), None)})
+    if depth:
+        graph.dim("layers", depth=1)
+    issues, stated = ball_effects(graph, {"W": ParamScales(sigma, mu, grown)})
     return issues, [s.name for s in stated]
 
 
-def test_a_sup_norm_ball_is_inactive_where_the_entries_shrink_along_every_growing_axis():
-    assert _ball_outcome(float("inf"), Fraction(-1)) == ([], ["norm ball inactive"])
+def _w(exponent, **others):
+    return Mono.of(width=exponent, **others)
+
+
+def test_a_sup_norm_ball_is_inactive_where_the_entries_shrink_along_every_axis():
+    assert _ball_outcome(float("inf"), _w(-1)) == ([], ["norm ball inactive"])
 
 
 def test_a_strictly_shrinking_column_norm_is_inactive():
-    assert _ball_outcome(2.0, Fraction(-1)) == ([], ["norm ball inactive"])
+    assert _ball_outcome(2.0, _w(-1)) == ([], ["norm ball inactive"])
 
 
 @pytest.mark.parametrize("p, sigma", [(2.0, Fraction(-1, 2)), (3.3, Fraction(-10, 33)), (1.0, Fraction(-1))])
 def test_a_theta_one_column_norm_clips_by_at_most_a_constant_without_an_issue(p, sigma):
     """The decimal p = 3.3 gives n^(10/33) exactly, so entries n^(-10/33) cancel it."""
-    assert _ball_outcome(p, sigma) == ([], ["norm ball clips at most O(1)"])
+    assert _ball_outcome(p, _w(sigma)) == ([], ["norm ball clips at most O(1)"])
+
+
+def test_a_norm_that_shrinks_in_width_but_not_in_depth_clips_at_most_a_constant():
+    assert _ball_outcome(2.0, _w(-1), depth=True) == ([], ["norm ball clips at most O(1)"])
+    assert _ball_outcome(2.0, _w(-1, depth=-1), depth=True) == ([], ["norm ball inactive"])
+
+
+def test_an_update_part_that_dominates_the_init_raises_the_norm():
+    (issue,) = _ball_outcome(2.0, _w(-1), mu=_w(Fraction(-1, 4)))[0]
+    assert "scale n^(1/4)" in issue and "binds along width" in issue
+    (issue,) = _ball_outcome(2.0, _w(-1), grown=_w(Fraction(-1, 4)))[0]
+    assert "binds along width" in issue
+
+
+def test_the_norm_takes_the_largest_part_along_each_axis():
+    """mu shrinks in depth but not in width, so the max over parts still grows along width."""
+    (issue,) = _ball_outcome(2.0, _w(-1), mu=Mono.of(depth=-1), depth=True)[0]
+    assert "binds along width" in issue
+
+
+def test_a_frozen_or_grown_only_table_is_read_from_its_remaining_parts():
+    assert _ball_outcome(2.0, _w(-1), mu=None, grown=None) == ([], ["norm ball inactive"])
+    assert _ball_outcome(2.0, None, grown=_w(Fraction(-1, 2))) == ([], ["norm ball clips at most O(1)"])
+    assert _ball_outcome(2.0, None) == ([], ["norm ball inactive"])      # identically zero
+
+
+def test_a_sup_norm_led_by_an_update_is_not_reported_as_log_growth():
+    """A sign or Adam update has an exactly Theta(1) sup, so only the Gaussian-init part carries the sqrt(log n)."""
+    assert _ball_outcome(float("inf"), _w(-1), grown=_w(0)) == ([], ["norm ball clips at most O(1)"])
+    (issue,) = _ball_outcome(float("inf"), _w(0), grown=_w(-1))[0]
+    assert "sqrt(log n)" in issue
+
+
+def test_a_norm_ball_needs_a_finite_radius():
+    with pytest.raises(ValueError, match="finite radius"):
+        NormBall(float("inf"))
 
 
 def test_a_non_dyadic_norm_type_uses_its_exact_rational():
@@ -329,7 +373,7 @@ def test_a_non_dyadic_norm_type_uses_its_exact_rational():
     assert NormBall(1.0, 1.1).exponent == Fraction(10, 11)
 
 
-def test_a_fixed_width_table_is_inactive_and_leaves_every_coefficient_unchanged():
+def test_a_fixed_width_table_clips_at_most_a_constant_and_leaves_every_coefficient_unchanged():
     def trace_fixed(max_norm):
         return trace(lambda width: Table(width, dim=5, max_norm=max_norm), lambda _m: (TOKENS,), (4, 8),
                      {"tokens": "BT"})
