@@ -422,10 +422,10 @@ class Primitive:
         out x in matrix is one orthogonal draw)."""
         import torch
         from ..init_law import InitLaw, orthogonal_
-        std = base_std(op, ctx) * scale
         if ctx.init_law == InitLaw.ORTHOGONAL:
-            return orthogonal_(torch.empty(shape), std, ctx.numel(op.param.group_dims), ctx.numel(op.param.out_dims))
-        return torch.randn(shape) * std
+            return orthogonal_(torch.empty(shape), base_std(op, ctx) * scale, ctx.numel(op.param.group_dims),
+                               ctx.numel(op.param.out_dims))
+        return torch.randn(shape) * base_std(op, ctx) * scale
 
     def base_gain(self, op: Op, ctx) -> float:
         """The base constant that makes the output O(1) for O(1) weights (e.g. a CLT 1/sqrt(base fan-in)): the base
