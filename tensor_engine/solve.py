@@ -104,8 +104,8 @@ class Infeasible(DerivationError):
                 self._reason += f"; conflicting rows: {conflict()}"
             except CertificateValidationError as error:
                 self._failure = error
-        if self._failure is not None:
-            raise self._failure
+        if self._failure is not None:      # a fresh copy: re-raising one instance grows its traceback per read
+            raise type(self._failure)(*self._failure.args) from self._failure.__cause__
         return self._reason
 
     def _text(self) -> str:

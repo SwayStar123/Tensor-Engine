@@ -556,6 +556,21 @@ def test_conflict_is_computed_only_when_read(monkeypatch):
         _assert_every_read_raises(raised.value)
 
 
+def test_each_read_of_a_failed_witness_raises_a_fresh_error(monkeypatch):
+    rows = _broken_witness(monkeypatch)
+    with pytest.raises(solve.Infeasible) as raised:
+        solve._solve_axis(rows, [A], [A], "width", {})
+    tracebacks = []
+    for _ in range(3):
+        try:
+            raised.value.reason
+        except solve.CertificateValidationError as error:
+            tracebacks.append(traceback.format_exception(error))
+    assert len(tracebacks) == 3
+    assert len(tracebacks[0]) == len(tracebacks[1]) == len(tracebacks[2])
+    assert "could not construct an infeasibility witness" in "".join(tracebacks[2])
+
+
 def test_str_and_pickling_first_do_not_turn_a_failed_witness_into_text(monkeypatch):
     rows = _broken_witness(monkeypatch)
     with pytest.raises(solve.Infeasible) as raised:
