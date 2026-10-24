@@ -185,7 +185,7 @@ def farkas_support(rows: Sequence[Row], n: int, fixed: dict[int, Fraction],
                 data.append(float(coefficient))
                 rows_at.append(free[i])
                 columns.append(r)
-        adjusted = bound - sum(form.get(i, Fraction(0)) * value for i, value in fixed.items())
+        adjusted = bound - sum(c * fixed[i] for i, c in form.items() if i in fixed)
         if adjusted:
             data.append(float(adjusted))
             rows_at.append(len(free))
@@ -209,7 +209,7 @@ def infeasibility_witness(rows: Sequence[Row], n: int,
         raise FeasibleRows("the rows are feasible")
     equations = [({r: rows[r][0].get(i, Fraction(0)) for r in support}, Fraction(0))
                  for i in range(n) if i not in fixed]
-    equations.append(({r: rows[r][1] - sum(rows[r][0].get(i, Fraction(0)) * value for i, value in fixed.items())
+    equations.append(({r: rows[r][1] - sum(c * fixed[i] for i, c in rows[r][0].items() if i in fixed)
                        for r in support}, Fraction(-1)))
     repaired = _solve_exact(equations, support)
     if repaired is None or any(value < 0 for value in repaired.values()):
