@@ -123,7 +123,8 @@ CASES = cases()
 # which its input vanishes in training where width and the experts grow together (a degenerate read, reported).
 ROUTER_DEGENERATE = {("deepseek_v4", "muon"), ("deepseek_v41", "muon"), ("kimi_k3", "muon"), ("kimi_k3_residual", "muon"),
                      ("deepseek_v4", "hyperp"), ("kimi_k3", "hyperp"), ("kimi_k3", "moonlight"),
-                     ("deepseek_v41", "deepseek_v41")}
+                     ("deepseek_v41", "deepseek_v41")} | {(model, "dual") for model in ("deepseek_v4", "deepseek_v41",
+                                                                                      "kimi_k3", "kimi_k3_residual")}
 
 
 _ROUTER_RAY = "experts=1, width=1"
@@ -173,6 +174,9 @@ KNOWN_ISSUES = {
         ("act", "sqrt_softplus_1", "dec.0.moe.body.router.weight", _ROUTER_RAY, _ROUTER_SCALE),
     ],
 }
+# DUAL orthogonalises the routers as Muon does (`dual.Dual`, spectral kind): the same degenerate reads
+KNOWN_ISSUES.update({(model, "dual"): issues for (model, optimizer), issues in list(KNOWN_ISSUES.items())
+                     if optimizer == "muon"})
 
 
 _V4_SINKHORN = [("sinkhorn", "blocks.0.csa.hc.base_res"), ("sinkhorn_1", "blocks.0.moe1.hc.base_res"),
