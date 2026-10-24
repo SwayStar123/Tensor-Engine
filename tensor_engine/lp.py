@@ -176,6 +176,8 @@ def infeasibility_witness(rows: Sequence[Row], n: int,
     """Return an exact Farkas witness that ``rows`` are infeasible with ``fixed`` coordinates."""
     from scipy.optimize import linprog
 
+    if not rows:
+        raise FeasibleRows("no rows")
     free = [i for i in range(n) if i not in fixed]
     adjusted = [bound - sum(form.get(i, Fraction(0)) * value for i, value in fixed.items())
                 for form, bound in rows]

@@ -459,6 +459,12 @@ def test_conflict_rows_are_minimal():
         solve._solve_axis(rows, [A, B], [B], "width", {})
 
 
+def test_a_conflict_of_pins_alone_is_minimal():
+    """Pinning a = 1 against a <= 0 is infeasible with one row and no free variable, and dropping it is feasible."""
+    exact = [({0: F(1)}, F(0)), ({1: F(1)}, F(5))]
+    assert sorted(solve._minimal_conflict(exact, 2, {0: F(1)})) == [0]
+
+
 def _broken_witness(monkeypatch):
     def broken(*args):
         raise ValueError("could not construct an infeasibility witness")

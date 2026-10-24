@@ -1077,10 +1077,10 @@ def _certify_branches(rows, variables, order, axis, pinned, desiderata, result, 
 
 
 def _minimal_conflict(exact_rows, n: int, pins: dict[int, Fraction]) -> dict[int, Fraction]:
-    """An exact Farkas witness over a minimal infeasible subset of the rows: the deletion filter over all rows in row
-    order, so the subset depends only on the rows."""
-    kept = list(range(len(exact_rows)))
-    for r in range(len(exact_rows)):
+    """An exact Farkas witness over a minimal infeasible subset of the rows: the deletion filter in row order over the
+    support of the first witness (so the subset depends on the witness support HiGHS returns)."""
+    kept = sorted(infeasibility_witness(exact_rows, n, pins))
+    for r in list(kept):
         rest = [i for i in kept if i != r]
         try:
             infeasibility_witness([exact_rows[i] for i in rest], n, pins)
