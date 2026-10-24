@@ -476,7 +476,7 @@ def smooth(fn, xs: list[Series], degrees: list, shift=0, like: list | None = Non
     if all_orders and corrections:
         def directional(function, directions):
             def derivative(*args):
-                return torch.autograd.functional.jvp(function, args, directions, create_graph=True)[1]
+                return torch.func.jvp(function, args, directions)[1]
             return derivative
 
         for degree in range(3, max_degree + 1):
