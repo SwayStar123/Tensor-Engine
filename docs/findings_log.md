@@ -3,11 +3,6 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-10-23 — Physical-axis L2 follows its reduced count
-
-A reduced batch axis counts B and a reduced position axis its traced extent, so init prediction and execution agree.
-`F.normalize(eps)` is the clamp at eps; its TP limit holds where the norm grows past eps and rejects where it competes.
-
 ## 2026-10-22 — Post-filter transfer residuals remain descriptive
 
 Width-16 pure-noise fixture. The exact filter and coupled-decay recursion with Muon's sampled Newton-Schulz map
