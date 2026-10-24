@@ -8,7 +8,7 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
-from tensor_engine import ADAM, Sphere, derive, derive_for, torch_ops
+from tensor_engine import ADAM, SGD, Sphere, derive, derive_for, torch_ops
 from tensor_engine.exponents import Mono
 from tensor_engine.frontend import FrontendError, _build_check_graph, _module_state_preserved, trace
 from tensor_engine.graph import Graph, Param
@@ -335,6 +335,18 @@ def test_a_norm_that_shrinks_in_width_but_not_in_depth_clips_at_most_a_constant(
     assert _ball_outcome(2.0, _w(-1, depth=-1), depth=True) == ([], ["norm ball inactive"])
 
 
+def test_a_ball_that_clips_less_as_some_axis_grows_states_that_tuned_constants_do_not_transfer():
+    graph = Graph()
+    graph.params["W"] = Param("W", (graph.dim("width", width=1),), (graph.dim("vocab"),), ball=NormBall(1.0))
+    graph.dim("layers", depth=1)
+    cases = ((_w(Fraction(-1, 2)), True), (_w(Fraction(-1, 2), depth=-1), False), (_w(-1), False),
+             (_w(-1, depth=-1), False))     # the last is inactive, the others clip at most O(1)
+    for sigma, transfers in cases:
+        (stated,) = ball_effects(graph, {"W": ParamScales(sigma, None, None)})[1]
+        assert "the graph's scaling axes" in stated.statement
+        assert ("do not transfer" not in stated.statement) is transfers
+
+
 def test_an_update_part_that_dominates_the_init_raises_the_norm():
     (issue,) = _ball_outcome(2.0, _w(-1), mu=_w(Fraction(-1, 4)))[0]
     assert "scale n^(1/4)" in issue and "binds along width" in issue
@@ -354,11 +366,21 @@ def test_a_frozen_or_grown_only_table_is_read_from_its_remaining_parts():
     assert _ball_outcome(2.0, None) == ([], ["norm ball inactive"])      # identically zero
 
 
-def test_a_sup_norm_led_by_an_update_is_not_reported_as_log_growth():
-    """A sign or Adam update has an exactly Theta(1) sup, so only the Gaussian-init part carries the sqrt(log n)."""
-    assert _ball_outcome(float("inf"), _w(-1), grown=_w(0)) == ([], ["norm ball clips at most O(1)"])
-    (issue,) = _ball_outcome(float("inf"), _w(0), grown=_w(-1))[0]
-    assert "sqrt(log n)" in issue
+@pytest.mark.parametrize("sigma, grown", [(_w(-1), _w(0)), (_w(0), _w(-1))], ids=["update-led", "init-led"])
+def test_a_theta_one_sup_norm_over_a_growing_length_is_not_derived_whatever_part_leads(sigma, grown):
+    """An SGD or Muon update has Gaussian-like entries over width, so its sup grows like sqrt(log n) as the init's."""
+    issues, stated = _ball_outcome(float("inf"), sigma, grown=grown)
+    (issue,) = issues
+    assert "coefficients not derived" in issue and "sqrt(log n) along width" in issue and not stated
+
+
+def test_a_zero_init_table_under_sgd_reports_the_sup_norm_ball():
+    torch.manual_seed(0)
+    graph = _trace(max_norm=1e6, norm_type=float("inf"))[0].graph
+    derivation = derive_for(graph, SGD, init={"embed.weight": "zero"})
+    (issue,) = _ball_issues(derivation)
+    assert "sqrt(log n) along width" in issue
+    assert not any("norm ball" in s.name for s in derivation.stated)
 
 
 def test_a_norm_ball_needs_a_finite_radius():
