@@ -58,7 +58,6 @@ from .series import Saturated, Scalar, Series, Term, par_generic, source
 from .nulltest import Resolution
 from .tape import Layout, Node, Tape
 from .updates import Hyper, take_unreached
-from ..sde import Undetermined
 
 
 class _Ones(dict):
@@ -69,8 +68,6 @@ class _Ones(dict):
 def to_scalar(m, ratios: dict) -> Scalar:
     """A rule (Mono or Envelope) at width ratio r as c * r^e, other axes at their ratios. An envelope
     keeps the term that dominates as r -> infinity."""
-    if isinstance(m, Undetermined):
-        raise ValueError(f"coefficient is undetermined: {m.reason}")
     at = _Ones({**ratios, "width": 1.0})
     groups = m.groups if isinstance(m, Envelope) else ((m,),)
     e, c = max(min((t.get("width"), t.value(at)) for t in g) for g in groups)

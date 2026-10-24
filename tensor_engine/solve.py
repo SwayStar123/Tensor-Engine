@@ -153,7 +153,6 @@ class ParamResult:
     # entry scale of the same gradient at init scale (`GradientScale.INIT`), for the parameters whose update grows with
     # the gradient (`Optimizer.noise_powers`); None where it was not evaluated
     grad_init: Mono | None = None
-    coefficient_issue: str | None = None
 
     @property
     def grad(self) -> Mono:
@@ -2523,10 +2522,7 @@ def _evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
                               "(`copies`): its rule is the copies-broken reading")
         s = scales[name]
         structure = dict(assumptions.structures).get(name, assumptions.update_alignment)
-        issue = next((found for op in graph.ops if op.param is param
-                      if (found := primitives.of(op).coefficient_issue(op, structure))), None)
-        params[name] = ParamResult(param, s.sigma, s.mu, param_grads[name], ONE, geometry[name], structure,
-                                   coefficient_issue=issue)
+        params[name] = ParamResult(param, s.sigma, s.mu, param_grads[name], ONE, geometry[name], structure)
     def combined(t, channels):
         return mono_max(change[t][c] for c in channels if change[t][c] is not None)
 

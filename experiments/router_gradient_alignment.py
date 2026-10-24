@@ -11,7 +11,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 from scipy.stats import binom
 
-from tensor_engine import MUON, EngineOptimizer, derive_for, parameterize, trace
+from tensor_engine import ADAM, MUON, EngineOptimizer, derive_for, parameterize, trace
 from tensor_engine.primitives.grouped import grouped_linear
 from tensor_engine.primitives.route import route
 
@@ -199,7 +199,7 @@ def calibrate_null_contrast(measurements: list[Measurement], control: bool = Fal
 
 def run(widths=(8, 12, 16, 24), seeds=(0, 1, 2), backward_steps=8, batch=4):
     results = {}
-    for optimizer in (MUON,):    # Adam's lr is undetermined on this routed block (no declared sign-coherence law)
+    for optimizer in (ADAM, MUON):
         measured = [measure(width, seed, optimizer, backward_steps, batch) for width in widths for seed in seeds]
         results[optimizer.name] = measured
         calibration = calibrate_null_contrast(measured)

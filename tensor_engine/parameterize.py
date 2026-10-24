@@ -140,12 +140,8 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
                 extra = schedule(rule_data, group_training, exposure=exposures[name], parameter_scale=parameter_scale)
             except ValueError as error:
                 raise ValueError(f"{name}: transform {transform}: {error}") from error
-        if r.coefficient_issue:
-            lr = wd = Undetermined(r.coefficient_issue)
-            eps = optimizer.eps(r, alpha)
-        else:
-            lr, eps = optimizer.lr(r, alpha), optimizer.eps(r, alpha)
-            wd = optimizer.weight_decay(r, lr, DecayRadius(decay_radius).value)
+        lr, eps = optimizer.lr(r, alpha), optimizer.eps(r, alpha)
+        wd = optimizer.weight_decay(r, lr, DecayRadius(decay_radius).value)
         beta1, beta2 = ONE, ONE
         if extra:
             lr = _schedule_factor(lr, extra.lr)

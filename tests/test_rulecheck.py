@@ -58,12 +58,8 @@ MODELLED_ACTIVATIONS = {"bounded_decay", "gelu", "hardsigmoid", "hardswish", "id
                         "sigmoid", "silu", "sin", "softplus", "sqrt_softplus", "tanh"}
 NOT_YET_MODELLED_ACTIVATIONS = set()
 
-# (rule kind, owner kind, attribute): outside the exponent protocol, explicitly tracked as a gap.
-_ROUTED_LAW = ("a declared routed sign-coherence law replaces P_eff by max(0, p + k - n) in the Python rule only; the "
-               "Lean model has no field for it (todo P0.9 MoE), so no differential graph declares one")
+# (rule kind, upstream owner kind, attribute): outside the exponent protocol, explicitly tracked as a gap.
 NOT_MODELLED_UPSTREAM_ATTRIBUTES = {
-    ("linear", "linear", "routed_sign_coherence"): _ROUTED_LAW,
-    ("grouped", "grouped", "routed_sign_coherence"): _ROUTED_LAW,
     ("delta_rule", "act", "fn"): "the upstream activation's contraction-gap diagnostic is not encoded",
     ("attend", "contract", "over"): "the upstream contracted-axis regime diagnostic does not change exponents",
 }
@@ -216,8 +212,6 @@ _MIX_FIXED_SUM = ("todo, Open mHC: the rule model lacks `mix`'s fixed-sum change
                   "exact-column-sum producer acting on copies), so a query there could not be compared")
 
 UNEXERCISED_BRANCHES = {
-    ("tensor_engine/primitives/linear.py", "_positions", "if",
-     '"action_positions" in op.attrs or routed_over is None or law not in ROUTED_LAWS', "false"): _ROUTED_LAW,
     ("tensor_engine/primitives/mix.py", "Mix.delta", "if", "seen is None", "false"): _MIX_FIXED_SUM,
     ("tensor_engine/primitives/mix.py", "_seen", "if", "ctx.channel == rules.Channel.DEVIATION", "false"):
         _MIX_FIXED_SUM,

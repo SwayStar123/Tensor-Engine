@@ -14,6 +14,8 @@ import pytest
     [
         ("experiments.lora_coord_check", ["--smoke"], "coord-median h.3.c_out"),
         ("experiments.dropout_transfer", ["grid", "--smoke"], "smoke val_loss="),
+        ("experiments.frontier_transfer", ["--model", "deepseek_v41", "--arm", "engine", "--smoke"],
+         "smoke wrote"),
         ("experiments.pretrained_base_coord", ["--arm", "muon", "--smoke"], "wrote"),
         ("experiments.pretrained_base_coord", ["--arm", "hyperp", "--smoke"], "wrote"),
     ],
@@ -47,6 +49,14 @@ def test_gpu_harness_cpu_smoke(tmp_path, module, arguments, needle):
         assert payload["parameter_update"] > 0
         assert payload["optimizer_groups"]
         assert all(group["direction"] == "adam" for group in payload["optimizer_groups"])
+    elif module.endswith("frontier_transfer"):
+        smoke = payload["smoke"]
+        assert all(math.isfinite(smoke[key]) for key in ("train", "val", "test", "parameter_update"))
+        assert smoke["parameter_update"] > 0
+        assert smoke["module_changes"]
+        assert smoke["optimizer_groups"]
+        directions = {group["direction"] for group in smoke["optimizer_groups"]}
+        assert "adam" in directions and "muon_rms" in directions
     else:
         required = {"coord-median h.3.c_out.A", "coord-max/rms h.3.c_out.A", "h.3.c_out.A"}
         for width in ("32", "64"):
@@ -58,12 +68,3 @@ def test_gpu_harness_cpu_smoke(tmp_path, module, arguments, needle):
         assert math.isfinite(report["h.3.c_out.A"]["concentration"]["slopes"][0])
         assert isinstance(report["h.3.c_out.A"]["concentration"]["max_rms_increases"], bool)
         assert "outlier_confined" not in report["h.3.c_out.A"]
-
-
-def test_frontier_harness_refuses_the_undetermined_routed_lr(tmp_path):
-    """The replicas' routes declare no selection law, so Adam's routed lr is open and the harness refuses (todo)."""
-    command = [sys.executable, "-m", "experiments.frontier_transfer", "--model", "deepseek_v41", "--arm", "engine",
-               "--smoke", "--out", str(tmp_path / "frontier_transfer.json")]
-    completed = subprocess.run(command, capture_output=True, text=True, timeout=240)
-    assert completed.returncode != 0
-    assert "moe.body.router.weight: lr is undetermined" in completed.stderr

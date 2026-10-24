@@ -56,7 +56,8 @@ structure OpInfo where
   targets : Option Exp := none       -- mix: total_size(attrs["targets"]) (none: no target dims)
   kernel : Option Exp := none        -- shortconv: number of taps
   group : Option Exp := none         -- grouped: number of independent matrices
-  support : Option Exp := none       -- grouped: active routed blocks
+  support : Option Exp := none       -- linear / grouped: active routed blocks (attrs["support"])
+  supportOver : Option Exp := none   -- linear / grouped: attrs["support_over"].size, the routed group
   batched : Bool := false            -- grouped: inputs carry the group coordinate
   routedGroup : Nat := 0             -- grouped routing: 0 absent, 1 over group, 2 invalid
   routedOutput : Option Exp := none  -- grouped routing over a contracted output dimension

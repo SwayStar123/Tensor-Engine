@@ -1,7 +1,8 @@
 # Done
-- **P0.9 routed sign coherence, partial (2026-10-22).** A route with declared independent uniform selection and
-  uniform input-independent cotangent weights derives the conditional-count exponent at its direct matrix operand;
-  elsewhere, including the shipped `moe_block`, Adam lr and weight decay are undetermined.
+- **P0.9 routed sign coherence (2026-10-24).** Every routed parameter (values and router, through nonlinear paths)
+  takes P_eff from `routed_effective_positions` (count 1 + Binomial(P - 1, k/N), Lean mean and variance), under the
+  route's stated balance and spread weights; the Lean rule model reads it (`supportOver`). Measured on the executed
+  route with router-dependent weights. Adam lr is determined for the shipped `moe_block` and the frontier replicas.
 
 - **Growing position sum/mean forward rules (2026-10-22).** Reductions without reachable trainable parameters use the
   stated CLT initialisation rule and analytic input-gradient factor. Graphs with reachable trainable parameters reject

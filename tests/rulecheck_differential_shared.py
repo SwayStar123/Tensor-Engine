@@ -430,6 +430,8 @@ def _op_fields(op) -> dict:
     f["kernel"] = _m(at["kernel"].size) if op.kind == "shortconv" else "_"
     f["group"] = _m(p.group) if op.kind == "grouped" else "_"
     f["support"] = _o(at.get("support")) if op.kind in {"linear", "grouped"} else "_"
+    f["support_over"] = _m(at["support_over"].size) if op.kind in {"linear", "grouped"} and "support_over" in at \
+        else "_"
     f["batched"] = "1" if at.get("batched") else "0"
     f["slots"] = "|".join(at["slots"]) if op.kind == "delta_rule" else "-"
     f["key_size"] = _m(op.inputs[0].dims[-1].size) if op.kind == "delta_rule" else "_"
@@ -1934,7 +1936,7 @@ def _build_attribute_encoding_witnesses(*, trust_recorded_reads=False):
             for owner, attrs in actual_reads.items():
                 for attr in attrs:
                     upstream = (op.kind, getattr(owner, "kind", None), attr)
-                    if upstream in NOT_MODELLED_UPSTREAM_ATTRIBUTES:
+                    if owner is not op and upstream in NOT_MODELLED_UPSTREAM_ATTRIBUTES:
                         continue
                     reads[op.kind].add(attr)
                     contexts.setdefault((op.kind, attr), []).append((args, owner))

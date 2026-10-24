@@ -29,11 +29,12 @@ from scipy.stats import binom
 from tensor_engine import (ADAM, MUON, SGD, Assumptions, Exposure, Graph, Mono, Propagation, Undetermined,
                            derive_for, export_rules, rules)
 from tensor_engine.activations import ACTIVATIONS, sqrt_softplus
+from tensor_engine.exponents import ONE
 from tensor_engine.geometry import HYPERP
 from tensor_engine.parameterize import UnitInit, parameterize
 from tensor_engine.primitives.grouped import grouped_linear
 from tensor_engine.primitives.linear import _positions
-from tensor_engine.primitives.route import MOE_BASE, moe_block, route
+from tensor_engine.primitives.route import BALANCED_EXPOSURE, MOE_BASE, SPREAD_ROUTING, moe_block, route
 from tensor_engine.torch_routing import AuxFreeBias, HashRouting, QuantileBalancing
 from tensor_engine import torch_ops
 from tensor_engine.solve import evaluate
@@ -120,8 +121,7 @@ def _router_rule_graph(growing_experts: bool, names=None, growing_topk: bool = F
 
 
 def test_router_rule_is_derived_from_fans_and_records_paper_comparisons():
-    """Fixed fan-out is output-like; fan-out growing with fan-in is hidden-like, independent of parameter names.
-    Adam's lr is undetermined (routed sign coherence); everything else is compared."""
+    """Fixed fan-out is output-like; fan-out growing with fan-in is hidden-like, independent of parameter names."""
     fixed_derivation, fixed_adam = _derive(_router_rule_graph(False), ADAM)
     _, fixed_sgd = _derive(_router_rule_graph(False), SGD)
     _, fixed_topk_adam = _derive(_router_rule_graph(True), ADAM)
@@ -131,40 +131,41 @@ def test_router_rule_is_derived_from_fans_and_records_paper_comparisons():
     one, minus_half, minus_one = Mono(), Mono.of(width=F_(-1, 2)), Mono.of(width=-1)
 
     assert fixed_adam["gate"].init_std == minus_one and fixed_adam["gate"].multiplier == one
-    assert fixed_adam["gate"].eps == one
+    assert fixed_adam["gate"].lr == minus_one and fixed_adam["gate"].eps == one
     assert fixed_sgd["gate"].lr == minus_one
     assert fixed_topk_adam["gate"].init_std == minus_half
     assert fixed_topk_adam["gate"].multiplier == one
-    assert fixed_topk_adam["gate"].eps == minus_half
+    assert fixed_topk_adam["gate"].lr == minus_one and fixed_topk_adam["gate"].eps == minus_half
     assert fixed_topk_sgd["gate"].lr == minus_half
-    for rules_ in (fixed_adam, fixed_topk_adam, regime_iii_adam):
-        assert isinstance(rules_["gate"].lr, Undetermined)
 
     # The paper agrees on effective init and epsilon-negligible Adam updates.
     # Exact equivalence requires stored epsilon = multiplier * effective epsilon.
     effective = lambda table, quantity: table[quantity] + table["multiplier"]  # noqa: E731
     assert fixed_adam["gate"].init_std + fixed_adam["gate"].multiplier == effective(
         ref.MUP_MOE_ROUTER_FIXED, "init_std")
+    assert fixed_adam["gate"].lr + fixed_adam["gate"].multiplier == effective(
+        ref.MUP_MOE_ROUTER_FIXED, "adam_lr")
     unit = parameterize(fixed_derivation, ADAM, UnitInit())["gate"]
-    for quantity, field in (("init_std", "init_std"), ("multiplier", "multiplier")):
+    for quantity, field in (("init_std", "init_std"), ("multiplier", "multiplier"), ("adam_lr", "lr")):
         assert getattr(unit, field) == ref.MUP_MOE_ROUTER_FIXED[quantity]
     assert unit.eps == unit.multiplier + fixed_adam["gate"].eps == minus_one
 
-    # MSSP Regime III grows M, K, N and N_e together. Under that assumption all attributed router rules agree except
-    # the Adam lr, which is undetermined; the former two disagreements came from holding K fixed.
+    # MSSP Regime III grows M, K, N and N_e together. Under that assumption all five
+    # attributed router rules agree; the former two disagreements came from holding K fixed.
     for adam, sgd, table in (
         (fixed_adam, fixed_sgd, ref.MSSP_ROUTER_REGIME_I),
         (regime_iii_adam, regime_iii_sgd, ref.MSSP_ROUTER_REGIME_III),
     ):
         engine = {"init_std": adam["gate"].init_std, "multiplier": adam["gate"].multiplier,
-                  "adam_eps": adam["gate"].eps, "sgd_lr": sgd["gate"].lr}
-        assert engine == {key: table[key] for key in engine}
+                  "adam_lr": adam["gate"].lr, "adam_eps": adam["gate"].eps, "sgd_lr": sgd["gate"].lr}
+        assert engine == table
 
-    # Complete-μE disagrees when experts are fixed, but agrees on init when they grow with width.
+    # Complete-μE disagrees when experts are fixed, but agrees on init/LR when they grow with width.
     for adam, disagreements in ((fixed_adam, {"init_std"}), (fixed_topk_adam, set())):
-        engine = {"init_std": adam["gate"].init_std, "multiplier": adam["gate"].multiplier}
-        for quantity, value in engine.items():
-            assert (value != ref.COMPLETE_MUE_ROUTER[quantity]) == (quantity in disagreements), quantity
+        engine = {"init_std": adam["gate"].init_std, "multiplier": adam["gate"].multiplier, "adam_lr": adam["gate"].lr}
+        assert engine.keys() == ref.COMPLETE_MUE_ROUTER.keys()
+        for quantity, expected in ref.COMPLETE_MUE_ROUTER.items():
+            assert (engine[quantity] != expected) == (quantity in disagreements), quantity
 
 
 @pytest.mark.parametrize("growing_experts", [False, True])
@@ -239,18 +240,12 @@ def test_per_head_muon_lr_uses_the_member_shape():
 
 def test_expert_exposure_enters_the_gradients_and_adams_eps():
     """Along the experts axis (N grows, k fixed) each expert sees k / N of the positions: its gradient RMS carries
-    (k / N)^(1/2), so Adam's eps does, while its init is a dense FFN's. Balanced exposure does not determine Adam's
-    weighted sign coherence, so lr stays undetermined (eps does not depend on it)."""
-    graph = moe_block()
-    d, r = _derive(graph)
+    (k / N)^(1/2), so Adam's eps does, while its lr and init are a dense FFN's (Adam's update is scale-free)."""
+    d, r = _derive(moe_block())
     for name in ("W_gate", "W_up", "W_down"):
         assert _along(d.params[name].grad, "experts") == -0.5, name
         assert _along(r[name].eps, "experts") == -0.5, name
-        assert _along(r[name].init_std, "experts") == 0, name
-    for name in ("W_router", "W_gate", "W_up", "W_down"):
-        assert isinstance(r[name].lr, Undetermined), name
-        assert isinstance(r[name].weight_decay, Undetermined), name
-        assert "routed sign coherence" in r[name].lr.reason
+        assert _along(r[name].lr, "experts") == 0 and _along(r[name].init_std, "experts") == 0, name
     assert _along(d.grad["W_down"], "experts") == -0.5        # the values' gradient: exposure k / N
     assert _along(d.forward["routed"], "experts") == 0 and _along(d.delta["routed"], "experts") == 0
 
@@ -295,12 +290,7 @@ def test_dim_top_requires_and_uses_exact_reference_sizes():
         graph(top_base=None)
 
 
-PREMISE = "iid uniform routed sign coherence"
-DECLARED = {"selection_counts": "independent", "gradient_weights": "uniform_independent",
-            "score_gradient_weights": "uniform_independent"}
-
-
-def _minimal_routed_positions(*, declared=True):
+def _minimal_routed_positions():
     g = Graph(positions=Mono.of(positions=1))
     d = g.dim("d", width=1)
     experts = g.dim("experts", base_size=8, experts=1, top=1)
@@ -309,16 +299,16 @@ def _minimal_routed_positions(*, declared=True):
     value_x = g.input("value_x", d, encoding="dense")
     scores = g.act(g.linear(router_x, experts, "router"), "sigmoid", "scores")
     values = g.grouped(value_x, experts, d, "expert")
-    g.loss(g.route(scores, values, experts, top, "routed", **(DECLARED if declared else {})))
+    g.loss(g.route(scores, values, experts, top, "routed"))
     return g
 
 
-def _expert_op(graph):
-    return next(op for op in graph.ops if op.param is not None and op.param.name == "expert")
+def _op_of(graph, name):
+    return next(op for op in graph.ops if op.param is not None and op.param.name == name)
 
 
 def _signed_mean(positions, q):
-    """E[sign-weighted selected observation] under the declared law: sqrt(2/pi) E[M^-1/2], M = 1 + Binomial(P-1, q)."""
+    """E[sign-weighted selected observation] for uniform weights: sqrt(2/pi) E[M^-1/2], M = 1 + Binomial(P-1, q)."""
     extra = np.arange(positions)                                     # M - 1 ~ Binomial(P - 1, q)
     return math.sqrt(2 / math.pi) * float(np.sum(binom.pmf(extra, positions - 1, q) / np.sqrt(extra + 1)))
 
@@ -328,9 +318,11 @@ def _signed_mean(positions, q):
     ({"positions": 1, "top": 1, "experts": 1}, Mono()),
     ({"positions": 2, "top": 0, "experts": 1}, Mono.of(t=1)),
 ])
-def test_routed_member_effective_positions_has_the_conditional_single_token_regime(rates, expected):
-    """A routed member has P_eff ~ 1 below Pk/N=1 and ~Pk/N above it, rather than the graph's P."""
-    assert _positions(_expert_op(_minimal_routed_positions().along(rates))) == expected
+@pytest.mark.parametrize("name", ["expert", "router"])
+def test_routed_member_effective_positions_has_the_conditional_single_token_regime(rates, expected, name):
+    """A routed member's parameters (values and router alike) have P_eff ~ 1 below Pk/N = 1 and ~ Pk/N above it,
+    rather than the graph's P."""
+    assert _positions(_op_of(_minimal_routed_positions().along(rates), name)) == expected
 
 
 @pytest.mark.parametrize("rates", [
@@ -340,7 +332,7 @@ def test_routed_member_effective_positions_has_the_conditional_single_token_regi
 ])
 def test_engine_effective_positions_follow_the_exact_conditional_law_asymptotically(rates):
     """The engine's max(0, p + k - n) exponent is the large-T slope of the exact effective count 2/pi / E^2."""
-    op = _expert_op(_minimal_routed_positions().along(rates))
+    op = _op_of(_minimal_routed_positions().along(rates), "expert")
     at = {}
     for t in (16.0, 64.0):
         positions, k = round(op.attrs["positions"].value({"t": t})), op.attrs["support"].value({"t": t})
@@ -350,73 +342,27 @@ def test_engine_effective_positions_follow_the_exact_conditional_law_asymptotica
     assert slope(1) == pytest.approx(slope(0), abs=0.1)
 
 
-def test_routed_sign_coherence_leaves_lr_undetermined_without_both_laws():
-    """Adam's lr (and the weight decay derived from it) needs P_eff; eps does not."""
-    undeclared = _minimal_routed_positions(declared=False)
-    rules_by_param = parameterize(derive_for(undeclared, ADAM), ADAM)
-    reference = parameterize(derive_for(_minimal_routed_positions(), ADAM), ADAM)
-    for name in ("router", "expert"):
-        assert isinstance(rules_by_param[name].lr, Undetermined)
-        assert isinstance(rules_by_param[name].weight_decay, Undetermined)
-        assert rules_by_param[name].eps == reference[name].eps
-    assert PREMISE not in {a.name for a in derive_for(undeclared, ADAM).stated}
-    with pytest.raises(ValueError, match="gradient-weight laws require selection_counts='independent'"):
-        g = _minimal_routed_positions(declared=False)
-        g.route(g.tensors["scores"], g.tensors["expert"], g.dims["experts"], g.dims["top"], "bad",
-                gradient_weights="uniform_independent")
-
-
-def test_value_gradient_law_does_not_determine_router_score_coherence():
-    rules_by_param = parameterize(derive_for(_minimal_routed_positions(), ADAM), ADAM)
-    assert isinstance(rules_by_param["router"].lr, Undetermined)
-    assert not isinstance(rules_by_param["router"].eps, Undetermined)
-    assert not isinstance(rules_by_param["expert"].lr, Undetermined)
-
-
-def test_value_gradient_law_does_not_cross_a_nonlinear_value_path():
-    g = Graph(positions=Mono.of(positions=1))
-    d = g.dim("d", width=1)
-    experts = g.dim("experts", base_size=8, experts=1, top=1)
-    top = g.dim("top", base_size=2, top=1)
-    x = g.input("x", d, encoding="dense")
-    scores = g.linear(x, experts, "router")
-    values = g.act(g.grouped(x, experts, d, "expert"), "silu", "nonlinear_values")
-    g.loss(g.route(scores, values, experts, top, "routed", **DECLARED))
-
-    rules_by_param = parameterize(derive_for(g, ADAM), ADAM)
-    assert isinstance(rules_by_param["expert"].lr, Undetermined)
-    assert not isinstance(rules_by_param["expert"].eps, Undetermined)
-    assert not isinstance(rules_by_param["router"].lr, Undetermined)
-
-
-@pytest.mark.parametrize("declared_first", [False, True])
-def test_shared_parameter_routing_combines_sign_coherence_premises_conservatively(declared_first):
-    """One unsupported routed use leaves a shared parameter's lr undetermined."""
-    g = Graph(positions=Mono.of(positions=1))
-    d = g.dim("d", width=1)
-    experts = g.dim("experts", base_size=8, experts=1, top=1)
-    top = g.dim("top", base_size=2, top=1)
-    x = g.input("x", d, encoding="dense")
-    values = g.grouped(x, experts, d, "expert")
-    routes = []
-    for index, kwargs in enumerate((DECLARED, {}) if declared_first else ({}, DECLARED)):
-        scores = g.act(g.linear(x, experts, f"router_{index}"), "sigmoid", f"scores_{index}")
-        routes.append(g.route(scores, values, experts, top, f"routed_{index}", **kwargs))
-    g.loss(g.add(*routes, "combined"))
-
-    rule = parameterize(derive_for(g, ADAM), ADAM)["expert"]
-    assert isinstance(rule.lr, Undetermined)
-    assert not isinstance(rule.eps, Undetermined)
+def test_routed_lr_is_determined_through_router_dependent_weights_and_nonlinear_paths():
+    """The shipped block's router-dependent weights, score activation and gated experts keep every routed parameter's
+    Adam lr determined, at the routed count; it rests on the route's stated balance and spread weights."""
+    block = moe_block("sqrt_softplus", shared_act="softplus")
+    derivation = derive_for(block, ADAM)
+    rules_by_param = parameterize(derivation, ADAM)
+    for name in ("W_router", "W_gate", "W_up", "W_down"):
+        op = _op_of(block, name)
+        k, n = op.attrs["support"], op.attrs["support_over"].size
+        assert _positions(op) == (op.attrs.get("positions", ONE) + k - n).max(ONE), name
+        assert not isinstance(rules_by_param[name].lr, Undetermined), name
+    stated = {a.name for a in derivation.stated}
+    assert {BALANCED_EXPOSURE.name, SPREAD_ROUTING.name} <= stated
 
 
 def test_sparse_routing_changes_adams_expert_lr_below_one_routed_position():
-    """Old graph P_eff=t gave lr t^-1/2; routed P_eff=1 gives the maximal-update lr t^-1."""
+    """Graph P_eff = t gave lr t^-1/2; routed P_eff = 1 gives the maximal-update lr t^-1."""
     graph = _minimal_routed_positions().along({"width": 1, "positions": 1, "experts": 2, "top": 0})
-    derivation = derive_for(graph, ADAM)
-    rules_by_param = parameterize(derivation, ADAM)
+    rules_by_param = parameterize(derive_for(graph, ADAM), ADAM)
     assert rules_by_param["expert"].lr == Mono.of(t=-1)
     assert rules_by_param["expert"].eps == Mono.of(t=-1)
-    assert PREMISE in {a.name for a in derivation.stated}
 
 
 def _measure_sign_coherence(observe, experts, top, positions):
@@ -438,7 +384,7 @@ def _assert_matches_conditional_law(measured, standard_error, experts, top, posi
 
 @pytest.mark.parametrize("experts,top,positions", [(64, 1, 8), (16, 2, 32), (8, 4, 64)])
 def test_routed_effective_positions_matches_measured_sign_coherence(experts, top, positions):
-    """The route primitive matches its declared iid, uniform value-gradient conditional law."""
+    """With uniform weights the executed route's value gradient obeys the exact count law."""
     torch.manual_seed(1729 + experts + positions)
     x = torch.randn(4000, positions, experts, dtype=torch.float64)
 
@@ -453,7 +399,7 @@ def test_routed_effective_positions_matches_measured_sign_coherence(experts, top
 
 @pytest.mark.parametrize("experts,top,positions", [(64, 1, 8), (16, 2, 32), (8, 4, 64)])
 def test_router_effective_positions_matches_measured_sign_coherence(experts, top, positions):
-    """The route primitive's score branch obeys its separately declared uniform-gradient conditional law."""
+    """With uniform values the executed route's score gradient obeys the exact count law."""
     torch.manual_seed(2718 + experts + positions)
     values = torch.randn(4000, positions, experts, 1, dtype=torch.float64)
 
@@ -464,6 +410,50 @@ def test_router_effective_positions_matches_measured_sign_coherence(experts, top
 
     measured, error = _measure_sign_coherence(observe, experts, top, positions)
     _assert_matches_conditional_law(measured, error, experts, top, positions)
+
+
+def _inverse_coherence(branch, experts, top, positions, uniform, seed, trials=1500, d=8):
+    """1 / kappa^2 for one member's sign update in the shipped-style executed route: scores sigmoid(x R) from the
+    positions' own inputs select and (normalised) weight the members, values silu(x U). ``branch`` "value": a scalar
+    per (position, member) gating the value's pre-activation; "score": one gating the router logit. kappa =
+    E[o sign(sum_p o_p)] / rms(o) over the selected (position, member) summands o; ``uniform`` replaces the weights by
+    1/k (the exact-law case)."""
+    torch.manual_seed(seed)
+    x = torch.randn(trials, positions, d, dtype=torch.float64)
+    router = torch.randn(trials, d, experts, dtype=torch.float64) / math.sqrt(d)
+    up = torch.randn(trials, d, experts, dtype=torch.float64) / math.sqrt(d)
+    theta = torch.ones(trials, positions, experts, dtype=torch.float64, requires_grad=True)
+    logits, pre = x @ router, x @ up
+    bias = None
+    if uniform:         # equal scores (weights 1/k), the same selection imposed through the bias
+        top_k = logits.topk(top, dim=-1).indices
+        bias = torch.zeros_like(logits).scatter_(-1, top_k, 1.0)
+        logits = torch.ones_like(logits)
+    scores = torch.sigmoid(theta * logits if branch == "score" else logits)
+    values = torch.nn.functional.silu(theta * pre if branch == "value" else pre).unsqueeze(-1)
+    out = route(scores, values, top, normalize=True, bias=bias)
+    out.backward(torch.randn_like(out))                     # cotangent centred given the position's input
+    o = theta.grad
+    selected = o != 0
+    coherence = (o * o.sum(1, keepdim=True).sign())[selected].mean() / o[selected].square().mean().sqrt()
+    return 1 / coherence.item() ** 2
+
+
+@pytest.mark.parametrize("branch", ["value", "score"])
+def test_router_dependent_weights_follow_the_routed_count_exponent(branch):
+    """The executed route with router-dependent normalised weights and nonlinear value / score paths: the measured
+    effective count matches the uniform-weight (exact-law) one, stays flat while P k / N < 1 and grows like P beyond
+    (the engine's max(0, p + k - n)), not like the graph's P."""
+    experts, top = 64, 2
+    measured = {}
+    for positions in (4, 16, 256, 1024):
+        measured[positions] = _inverse_coherence(branch, experts, top, positions, False, positions)
+        uniform = _inverse_coherence(branch, experts, top, positions, True, positions)
+        assert measured[positions] == pytest.approx(uniform, rel=0.15), positions
+    slope = lambda a, b: math.log(measured[b] / measured[a]) / math.log(b / a)    # noqa: E731
+    exact = lambda a, b: math.log((1 + (b - 1) * top / experts) / (1 + (a - 1) * top / experts)) / math.log(b / a)  # noqa: E731
+    assert slope(4, 16) < 0.25                              # P k/N < 1: P_eff ~ 1; the graph's P would give 1
+    assert slope(256, 1024) == pytest.approx(exact(256, 1024), abs=0.15)
 
 
 def test_normalised_routing_shrinks_the_routed_output_with_k():
@@ -848,7 +838,6 @@ def test_an_nn_module_moe_traces_along_width_and_experts(router):
         assert not d.issues, (opt.name, d.issues)
     rules_ = parameterize(derive_for(t.graph, ADAM), ADAM)
     assert rules_["w_down"].eps.get("experts") == F_(-1, 2)
-    assert isinstance(rules_["router.weight"].lr, Undetermined)
 
 
 def test_traced_param_groups_step_each_member():
@@ -948,7 +937,7 @@ def test_a_parameter_used_with_different_exposures_is_rejected():
     h = g.linear(g.input("x", width), width, "W")
     g.loss(g.linear(h, width, "V", shared="W"))
     op = g.ops[-2]
-    op.attrs.update(support_over=Mono.of(experts=1), exposure_scale=Mono.of(experts=-1),
+    op.attrs.update(support_over=g.dim("experts", experts=1), support=Mono(), exposure_scale=Mono.of(experts=-1),
                     exposure_constant=Fraction(1, 2))
     with pytest.raises(ValueError, match="W: parameter uses have different data exposures"):
         parameterize(derive_for(g, ADAM), ADAM)

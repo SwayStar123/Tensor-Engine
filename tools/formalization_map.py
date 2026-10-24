@@ -119,7 +119,6 @@ ASSUMPTION_DISPOSITIONS = {
     "adam_eps_above_noise": "conditional numerical regime — finite-width gradient noise can exceed Adam's damping",
     "aligned members": "conditional modelling assumption — routed members' update directions depend on training data and state",
     "balanced exposure": "conditional modelling assumption — token-to-expert traffic need not be balanced for an arbitrary router",
-    "iid uniform routed sign coherence": "conditional modelling assumption — a router's selection counts and weighted-gradient coherence depend on the data and the trained router, so a declared law is a premise, not a graph consequence",
     "balanced_flat_spectrum": "conditional modelling assumption — a preconditioned update's singular values depend on its observed gradient",
     "built gradients are first order": "generic-operating-point assumption; structurally vanishing primitive paths are undetermined",
     "momentum numerator noncancellation": "conditional modelling assumption — filtered gradients can cancel across steps",

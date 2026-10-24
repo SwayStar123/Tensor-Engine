@@ -162,6 +162,36 @@ SPARSE_ALIGNED_SUM = Claim(
 """,
 )
 
+ROUTED_EFFECTIVE_POSITIONS = Claim(
+    name="routed_effective_positions",
+    used_by=("the linear and grouped primitives' sign-update gains (`rules.update_gains`, P_eff) for a parameter whose "
+             "output gradient a route supports on its selected positions (`route.mark_active`)"),
+    statement=("A member's parameter gradient sums over the positions that select it. Given one selected position, "
+               "each of the n other positions selects it independently (positions are the independent P_eff of "
+               "`sign_update_coherence`, and a route selects per position from that position's own scores) with "
+               "probability q (balanced exposure, q = k / N, stated by the route primitive): the count is "
+               "M = 1 + sum_i B_i with B_i in {0, 1}, E B_i = q, pairwise independent. Exactly E M = 1 + n q and "
+               "Var M = n q (1 - q) <= E M, so M concentrates at its mean as the mean grows; deterministically "
+               "max(1, (n + 1) q) <= 1 + n q <= 2 max(1, (n + 1) q) for q in [0, 1]. The selected summands' sizes "
+               "differ by bounded factors (spread routing weights, stated by the route primitive; the position-wise "
+               "Jacobians between the route and the parameter are those of the dense sign rule), so the sign update's "
+               "coherence c^2 / (c^2 + v) is Theta(1 / M): P_eff = Theta(M). Exponent reading with P = N^positions, "
+               "k = N^top, N = N^members: max(0, positions + top - members)."),
+    terms=((), (("positions", F(1)), ("top", F(1)), ("members", F(-1)))),
+    lean_identity="(" + PROBABILITY + """
+  (n : ℕ) (q : ℝ) (B : Fin n → Ω → ℝ),
+  (∀ i, Measurable (B i)) → (∀ i ω, B i ω = 0 ∨ B i ω = 1) → (∀ i, ∫ ω, B i ω = q) →
+  Pairwise (fun i j => IndepFun (B i) (B j)) →
+  ∫ ω, (1 + ∑ i, B i ω) = 1 + n * q ∧ variance (fun ω => 1 + ∑ i, B i ω) volume = n * (q - q ^ 2)) ∧
+(∀ (n : ℕ) (q : ℝ), 0 ≤ q → q ≤ 1 →
+  max 1 (((n : ℝ) + 1) * q) ≤ 1 + n * q ∧ 1 + n * q ≤ 2 * max 1 (((n : ℝ) + 1) * q))
+""",
+    lean_scaling="""
+∀ (N π κ ν : ℝ), 0 < N →
+  max 1 (N ^ π * (N ^ κ / N ^ ν)) = max (N ^ (0 : ℝ)) (N ^ ({c1_positions} * π + {c1_top} * κ + {c1_members} * ν))
+""",
+)
+
 # ----- router scores: softplus and sqrt(softplus) ------------------------------------------------------------------
 
 ACT_SOFTPLUS_FORWARD = Claim(
@@ -236,6 +266,7 @@ ACT_SOFTPLUS_BACKWARD = Claim(
 )
 
 CLAIMS = (ROUTE_NORMALIZER, ROUTE_FORWARD, ROUTE_BACKWARD_VALUES, ROUTE_WEIGHT_CHANGE, SPARSE_RMS, SPARSE_ALIGNED_SUM,
+          ROUTED_EFFECTIVE_POSITIONS,
           ACT_SOFTPLUS_FORWARD, ACT_SOFTPLUS_LIPSCHITZ, ACT_SOFTPLUS_BACKWARD)
 
 # further Lean theorems whose axioms the tests check

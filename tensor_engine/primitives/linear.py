@@ -7,19 +7,11 @@ from .. import provenance, rules
 from ..assumptions import (USES_RANK, SIMPLE_GIA_CHECK, TESTED_USE_NONCANCELLATION, VANISHING_Z_DOT,
                            GradientScale, Stated, Structure)
 from ..claims import (LINEAR_BACKWARD_ALIGNED, LINEAR_BACKWARD_RANDOM, LINEAR_INIT_COHERENT, LINEAR_INIT_FORWARD,
-                      LINEAR_LOOKUP, LINEAR_ZERO_INIT_GROWN, SPARSE_ALIGNED_SUM)
+                      LINEAR_LOOKUP, LINEAR_ZERO_INIT_GROWN, ROUTED_EFFECTIVE_POSITIONS, SPARSE_ALIGNED_SUM)
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Dim, Graph, Tensor, as_dims
 from ..param_geometry import is_lookup_input
 from .base import POSITION, Primitive, base_std, passes, weight_std
-
-IID_UNIFORM_ROUTED_SIGN_COHERENCE = Stated(
-    "iid uniform routed sign coherence",
-    "selections are independent across positions, and selected route weights are uniform and independent of the "
-    "position outer products; conditional M=1+Binomial(P-1,k/N), so the effective-position exponent is "
-    "max(0,p+k-n)")
-ROUTED_LAWS = frozenset({"iid_uniform", "iid_uniform_scores"})
-
 
 def read_fans(op) -> tuple:
     """(fan_in, fan_out) a use reads (`Graph.fans`, the stored fans as used) with a lookup's fan-in replaced by the one
@@ -48,7 +40,7 @@ class Linear(Primitive):
     applies_matrix = True
 
     claims = ("LINEAR_ZERO_INIT_GROWN", "LINEAR_INIT_COHERENT", "LINEAR_INIT_FORWARD", "LINEAR_LOOKUP",
-              "LINEAR_BACKWARD_RANDOM", "LINEAR_BACKWARD_ALIGNED", "SPARSE_ALIGNED_SUM")
+              "LINEAR_BACKWARD_RANDOM", "LINEAR_BACKWARD_ALIGNED", "SPARSE_ALIGNED_SUM", "ROUTED_EFFECTIVE_POSITIONS")
 
     builders = ("linear", "conv")
 
@@ -65,20 +57,11 @@ class Linear(Primitive):
         """Conditions behind the random-matrix readings and sign-update gains."""
         update = ((TESTED_USE_NONCANCELLATION,)
                   if assumptions is not None and _structure(op, assumptions) == Structure.SIGN else ())
-        if update and op.attrs.get("routed_sign_coherence") in ROUTED_LAWS:
-            update += (IID_UNIFORM_ROUTED_SIGN_COHERENCE,)
         if op.param.zero_init:
             return self.assumes + update
         coherent = assumptions is not None and rules.init_coherent(op, assumptions)
         forward = () if _selects(op) or coherent else (VANISHING_Z_DOT,)
         return self.assumes + forward + (SIMPLE_GIA_CHECK,) + update
-
-    def coefficient_issue(self, op, structure):
-        if (structure == Structure.SIGN and "support_over" in op.attrs
-                and op.attrs.get("routed_sign_coherence") not in ROUTED_LAWS):
-            return ("routed sign coherence needs a declared selection-count law and a weighted-gradient law "
-                    "preserved to the parameter action")
-        return None
 
     # ----- builders (`Graph` methods) ------------------------------------------------------------------------------
     @staticmethod
@@ -362,14 +345,16 @@ def _structure(op, a):
 
 
 def _positions(op):
-    """P_eff, the independent positions the weight gradient sums over per step (dilutes sign-like updates)."""
-    positions = op.attrs.get("action_positions", op.attrs.get("positions", ONE))
-    routed_over = op.attrs.get("support_over")
-    law = op.attrs.get("routed_sign_coherence")
-    if "action_positions" in op.attrs or routed_over is None or law not in ROUTED_LAWS:
+    """P_eff, the independent positions the weight gradient sums over per step (dilutes sign-like updates): a routed
+    member's parameter sums over the positions selecting it (claims.ROUTED_EFFECTIVE_POSITIONS)."""
+    if "action_positions" in op.attrs:
+        return op.attrs["action_positions"]
+    positions = op.attrs.get("positions", ONE)
+    over = op.attrs.get("support_over")
+    if over is None:
         return positions
-    # Conditional count: 1 + Binomial(P - 1, k/N).
-    return (positions + op.attrs["support"] - routed_over.size).max(ONE)
+    return mono_max(ROUTED_EFFECTIVE_POSITIONS.exponent(positions=positions, top=op.attrs["support"],
+                                                        members=over.size))
 
 
 def _backward_positions(op):
