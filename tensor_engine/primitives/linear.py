@@ -35,8 +35,8 @@ def executes_plain_linear(op) -> bool:
 ROUTED_SIGN_COHERENCE = Stated(
     "routed sign coherence",
     "a routed member's sign update has coherence Theta(1 / M) over the M = 1 + Binomial(P - 1, k / N) positions "
-    "selecting it, as a dense sign update has over its P positions (claims.ROUTED_EFFECTIVE_POSITIONS: Lean proves "
-    "M's law, this step is stated)")
+    "selecting it (widened by O(1) through a fixed positional window), as a dense sign update has over its P positions "
+    "(claims.ROUTED_EFFECTIVE_POSITIONS: Lean proves M's law, this step is stated)")
 
 
 class Linear(Primitive):
@@ -61,10 +61,7 @@ class Linear(Primitive):
         return None
 
     def local_along(self, op, dim, index):
-        if dim in summed_side(op):
-            return False
-        kernel = op.attrs.get("kernel")         # a fixed window widens the support by O(1); a growing one is not derived
-        return True if kernel is None or kernel.size == ONE else None
+        return dim not in summed_side(op)
 
     def stated(self, op, assumptions=None):
         """Conditions behind the random-matrix readings and sign-update gains."""

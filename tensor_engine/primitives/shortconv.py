@@ -39,6 +39,9 @@ class ShortConv(Primitive):
 
     builders = ("shortconv",)
 
+    def local_along(self, op, dim, index):
+        return True                             # depthwise over a fixed window of positions
+
     @staticmethod
     def shortconv(graph: Graph, x: Tensor, kernel: Dim, name: str, zero_init: bool = False) -> Tensor:
         """Causal depthwise convolution of every channel of x over its last ``kernel`` positions (zero padding), with

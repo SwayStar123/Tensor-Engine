@@ -7,6 +7,7 @@ from collections import Counter
 from .. import rules
 from ..capture import Law
 from ..claims import RESHAPE_BACKWARD_SCATTER, RESHAPE_FORWARD
+from ..exponents import ONE
 from ..graph import Dim, Graph, Tensor, total_size
 from .base import POSITION, Primitive, passes
 
@@ -83,11 +84,16 @@ class Reshape(Primitive):
                          else (x.dims, op.output.dims))
         if before is None or dim not in before or dim not in after:
             return None if before is None else False
-        # a row-major regroup keeps dim's coordinate iff the same extents follow it
-        tails = [layout[layout.index(dim) + 1:] for layout in (before, after)]
-        if not all(isinstance(entry, (Dim, int)) for tail in tails for entry in tail):
+        # a row-major regroup keeps dim's coordinate iff the extents following it have the same product
+        tails = [Counter(layout[layout.index(dim) + 1:]) for layout in (before, after)]
+        tails = [tails[0] - tails[1], tails[1] - tails[0]]              # shared dims cancel
+        if not all(isinstance(e, (Dim, int)) for t in tails for e in t):
             return None
-        return Counter(tails[0]) == Counter(tails[1])
+        if len({sum((e.size for e in t.elements() if isinstance(e, Dim)), ONE) for t in tails}) > 1:
+            return False                                                # different growth
+        if any(isinstance(e, Dim) and e.base_size is None for t in tails for e in t):
+            return None
+        return len({math.prod(e if isinstance(e, int) else e.base_size for e in t.elements()) for t in tails}) == 1
 
     def keeps_entries(self, op):
         return not op.attrs.get("slice")

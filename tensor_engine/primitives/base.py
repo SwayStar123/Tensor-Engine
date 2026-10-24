@@ -135,9 +135,10 @@ class Primitive:
         return None
 
     def local_along(self, op: Op, dim: Dim, index: int) -> bool | None:
-        """Whether input ``index``'s entry at a position and a coordinate of ``dim`` reaches only output entries at the
-        same position and coordinate, so a gradient supported on some (position, coordinate) pairs keeps that support
-        (`route.refresh_routed_support`); None: not determined."""
+        """Whether input ``index``'s entry at a coordinate of ``dim`` reaches only output entries at the same coordinate
+        and at one position (or a fixed window of positions, which widens a routed count by O(1)), so a gradient
+        supported on some (position, coordinate) pairs keeps that support (`route.carried_selections`); None: not
+        determined."""
         return True if self.elementwise else None
 
     def regime_reads(self, op) -> tuple[RegimeRead, ...]:

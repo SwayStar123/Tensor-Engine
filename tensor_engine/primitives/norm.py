@@ -118,7 +118,9 @@ class Norm(Primitive):
         return laws[0]
 
     def local_along(self, op, dim, index):
-        return dim not in op.attrs["over"] and op.attrs.get("stats", "features") == "features"   # else mixes positions
+        if op.attrs.get("stats", "features") != "features":
+            return None             # the statistics' gradient adds a small dense part at every position: not derived
+        return dim not in op.attrs["over"]
 
     def invariance(self, op, out, copies):
         # x / rms(x): degree 0 in x (the gain scales the output, not the input's scale)

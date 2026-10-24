@@ -63,7 +63,7 @@ import highspy
 import numpy as np
 
 from . import copies, primitives, rules
-from .primitives.route import refresh_routed_support
+from .primitives.route import refresh_routed_support, support_stated
 from .desiderata import (MAX_CASES, Desideratum, DesiderataReport, Read, complete as _complete, enforce as _enforce,
                          violates as _violates)
 from .claims.core import claim_terms_used, claims_used
@@ -1360,7 +1360,7 @@ def derive_for(graph: Graph, optimizer, assumptions: Assumptions = Assumptions()
     for op in graph.ops:                    # a parameter rests on the conditions of the ops reading it
         if op.param is not None and op.param.name in by_param:
             by_param[op.param.name] = tuple(dict.fromkeys(
-                by_param[op.param.name] + primitives.of(op).stated(op, d.assumptions)))
+                by_param[op.param.name] + primitives.of(op).stated(op, d.assumptions) + support_stated(op)))
     from .calculus import ORTHOGONAL_INPUT_CAPTURE
     from .capture import certificates
     d.capture = certificates(d, optimizer, ORTHOGONAL_INPUT_CAPTURE, updates)

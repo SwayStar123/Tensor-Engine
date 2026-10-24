@@ -36,7 +36,7 @@ from ..assumptions import Coherence, GradientScale, JOINT_CAPTURE_INDEPENDENCE, 
 from ..capture import Law, averaged
 from ..claims import (ROUTE_BACKWARD_VALUES, ROUTE_FORWARD, ROUTE_NORMALIZER, ROUTE_WEIGHT_CHANGE, SPARSE_RMS)
 from ..exponents import ONE, Mono, mono_max
-from ..graph import Dim, Graph, Tensor
+from ..graph import Dim, Graph, Op, Tensor
 from ..sde import Exposure
 from .base import Primitive
 
@@ -276,76 +276,76 @@ class Route(Primitive):
 
 
 ROUTED_ATTRS = ("support_over", "support", "exposure_scale", "exposure_constant")
+DENSE = "dense"
 
 
 def refresh_routed_support(graph: Graph) -> None:
-    """Mark each member parameter (the route's group among its dims) whose output gradient a route supports on its
-    selected members with ``support_over`` = the group, ``support`` = k and the route's exposure, from the whole graph
-    (`solve.derive` re-runs it, so a consumer added after the route counts). A tensor's gradient is supported iff it
-    carries the group and every consumer is the route, passes it no gradient (`Primitive.backward_zero`), or is local
-    along the group (`Primitive.local_along`) with a supported output gradient; another consumer (a readout of the
-    scores, an auxiliary loss) or a member- or position-mixing op makes it dense, and a second route over the group
-    reading it (a union of selections) is rejected."""
-    from . import of
-    routes = [op for op in graph.ops if op.kind == Route.kind]
-    groups = {op.inputs[0].dims[0] for op in routes}
+    """Mark each member parameter (a route's group among its dims) whose output gradient carries one route's selection
+    (`carried_selections`) with ``support_over`` = the group, ``support`` = k and the route's exposure, from the whole
+    graph (`solve.derive` re-runs it, so a consumer added after the route counts)."""
+    groups = {op.inputs[0].dims[0] for op in graph.ops if op.kind == Route.kind}
     for op in graph.ops:
         if op.kind != Route.kind and op.attrs.get("support_over") in groups:
             for attr in ROUTED_ATTRS:
                 op.attrs.pop(attr, None)
-    consumers: dict[int, list] = {}
+    for over in groups:
+        carried = carried_selections(graph, over)
+        for op in graph.ops:
+            route = carried.get(id(op.output))
+            if op.param is None or over not in op.param.shape or not isinstance(route, Op):
+                continue
+            if "support_over" in op.attrs:
+                raise ValueError(f"{op.output.name} carries the selections of routes over {op.attrs['support_over']} "
+                                 f"and {over}: nested routing is not derived")
+            op.attrs.update(zip(ROUTED_ATTRS, (over, route.attrs["top"], route.attrs["exposure_scale"],
+                                               route.attrs["exposure_constant"])))   # Mono attrs: `Graph.along` maps them
+
+
+def support_stated(op: Op) -> tuple[Stated, ...]:
+    """What a parameter use carrying a route's selection rests on: the route's balance (its exposure and routed count)
+    and spread weights."""
+    return (BALANCED_EXPOSURE, SPREAD_ROUTING) if "support_over" in op.attrs else ()
+
+
+def carried_selections(graph: Graph, over: Dim) -> dict[int, Op | str]:
+    """For each tensor whose gradient is reached, the route over ``over`` whose selection that gradient is supported on,
+    or DENSE (by tensor id). A route gives its scores and values its selection (whatever reaches its output); an op
+    local along the group (`Primitive.local_along`) passes on its output's; a loss, a tensor without the group, or a
+    member- or position-mixing op makes it dense; dense joined with a selection is dense, two routes' selections (a
+    union) are rejected; an op that passes no gradient (`Primitive.backward_zero`) contributes nothing."""
+    from . import of
+    consumers: dict[int, dict] = {}
     for op in graph.ops:
         for t in op.inputs:
-            consumers.setdefault(id(t), []).append(op)
+            consumers.setdefault(id(t), {})[op] = None
     losses = {id(t) for t in graph.loss_inputs}
-    for route in routes:
-        over, marks = route.inputs[0].dims[0], (route.attrs["top"], route.attrs["exposure_scale"],
-                                                 route.attrs["exposure_constant"])
-        supported = set()
-
-        def keeps(user, t):
-            """Whether ``user`` keeps ``t``'s gradient on the route's selection."""
-            if user is route:
-                return True
+    carried: dict[int, Op | str] = {}
+    for op in reversed(graph.ops):
+        t = op.output
+        reaching = {DENSE} if id(t) in losses else set()
+        for user in consumers.get(id(t), ()):
             blocked = of(user).backward_zero(user, [False] * len(user.inputs), None if user.param is None else False)[0]
-            return all(keeps_at(user, index) for index, x in enumerate(user.inputs) if x is t and not blocked[index])
-
-        def keeps_at(user, index):
-            if id(user.output) not in supported:
-                return False
-            local = of(user).local_along(user, over, index)
-            if local is None:
-                raise ValueError(f"{user.output.name}: {user.kind} does not determine whether its input {index} keeps "
-                                 f"route {route.output.name}'s selection along {over} (`Primitive.local_along`)")
-            return local
-
-        upstream, stack = set(), list(route.inputs)
-        while stack:                                # only the route's ancestors can be supported
-            t = stack.pop()
-            if t.producer is not None and id(t) not in upstream:
-                upstream.add(id(t))
-                stack.extend(t.producer.inputs)
-        for op in reversed(graph.ops):
-            t = op.output
-            users = consumers.get(id(t), [])
-            if id(t) not in upstream or over not in t.dims or id(t) in losses:
-                continue
-            rivals = [user for user in users
-                      if user is not route and user.kind == Route.kind and user.inputs[0].dims[0] == over]
-            others = [user for user in users if user not in rivals]
-            kept = bool(others) and all(keeps(user, t) for user in others)
-            if rivals and kept:
-                raise ValueError(f"{t.name} feeds routes {route.output.name} and {rivals[0].output.name} over "
-                                 f"{over}: the count of a union of selections is not derived")
-            if rivals or not kept:
-                continue
-            supported.add(id(t))
-            if op.param is not None and over in op.param.shape:
-                previous = tuple(op.attrs.get(attr) for attr in ROUTED_ATTRS[1:])
-                if op.attrs.get("support_over", over) != over or previous not in ((None,) * 3, marks):
-                    raise ValueError(f"{op.output.name} is supported by two routes with different selections "
-                                     "(nested routing is not derived)")
-                op.attrs.update(zip(ROUTED_ATTRS, (over, *marks)))     # Mono attrs: `Graph.along` maps them
+            out = carried.get(id(user.output))
+            for index, x in enumerate(user.inputs):
+                if x is not t or blocked[index]:
+                    continue
+                if user.kind == Route.kind and user.inputs[0].dims[0] == over:
+                    reaching.add(user)
+                    continue
+                if out is None:
+                    continue
+                local = out is not DENSE and of(user).local_along(user, over, index)
+                if local is None:
+                    raise ValueError(f"{user.output.name}: {user.kind} does not determine whether its input {index} "
+                                     f"keeps route {out.output.name}'s selection along {over} (`Primitive.local_along`)")
+                reaching.add(out if local else DENSE)
+        routes = sorted((r for r in reaching if r is not DENSE), key=lambda r: r.output.name)
+        if len(routes) > 1 and DENSE not in reaching:
+            raise ValueError(f"{t.name} carries the selections of routes {routes[0].output.name} and "
+                             f"{routes[1].output.name} over {over}: the count of a union of selections is not derived")
+        if reaching:
+            carried[id(t)] = routes[0] if len(reaching) == 1 and routes and over in t.dims else DENSE
+    return carried
 
 
 def members_sum(weights, values):

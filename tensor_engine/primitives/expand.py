@@ -22,7 +22,10 @@ class Expand(Primitive):
     builders = ("expand",)
 
     def local_along(self, op, dim, index):
-        return dim in op.inputs[0].dims and dim in op.output.dims      # a kept axis is not repeated
+        x = op.inputs[0]
+        if dim not in x.dims or dim not in op.output.dims:
+            return False
+        return copy_map(x.dims, op.output.dims)[op.output.dims.index(dim)] == x.dims.index(dim)   # not repeated
 
     def output_layout(self, op):
         x = op.inputs[0]
