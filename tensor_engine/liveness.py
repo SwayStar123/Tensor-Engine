@@ -34,45 +34,80 @@ LOSS_READS_ALL = Stated(
     "Liveness demands every entry of each loss and returned tensor: the loss depends on all of them.")
 
 
+CUTS = ("drops", "unread", "detached", "parameter", "invariant")    # `Cut.kind`
+
+
+@dataclass(frozen=True)
+class Cut:
+    """Why entries of a parameter are dead: an op that ``drops`` entries it reads (``detail``: which it keeps), a tensor
+    left ``unread``, a ``detached`` use, an op reading only part (or none) of its ``parameter`` whatever its output's
+    demand, or a loss ``invariant`` to it."""
+    kind: str               # one of `CUTS`
+    op: str = ""            # the op, as "kind 'output'@layer"
+    detail: str = ""
+
+    def __str__(self) -> str:
+        return {"drops": f"{self.op} reads {self.detail}", "unread": f"{self.op} {self.detail}",
+                "detached": f"{self.op} uses it detached", "parameter": f"{self.op} reads {self.detail} of its parameter",
+                "invariant": "the loss is invariant to it (onset.invariant_params)"}[self.kind]
+
+
 @dataclass(frozen=True)
 class Liveness:
     tensors: dict[tuple[str, int], torch.Tensor]    # (tensor, layer) -> its demanded entries (executed shape)
     params: dict[str, torch.Tensor]                 # parameter copy (`GraphModel` key) -> its live entries
     dims: dict[str, tuple[str, ...]]                # parameter copy -> its stored axes' dim names
-    reasons: dict[str, tuple[str, ...]]             # parameter copy with a dead entry -> why
-    invariant: frozenset[str]                       # parameter copies dead because the loss is invariant to them
+    reasons: dict[str, tuple[Cut, ...]]             # parameter copy with a dead entry -> why
 
     @property
     def dead(self) -> list[str]:
         """Parameter copies none of whose entries is live."""
         return [key for key, live in self.params.items() if not live.any()]
 
+    @property
+    def invariant(self) -> frozenset[str]:
+        """Parameter copies dead because the loss is invariant to them (a cancellation, not an index structure)."""
+        return frozenset(k for k, cuts in self.reasons.items() if any(c.kind == "invariant" for c in cuts))
+
     def dead_slices(self, key: str) -> dict[str, list[int]]:
         """Per stored axis (by dim name) of a parameter copy, the indices whose whole slice is dead."""
         live = self.params[key]
-        return {dim: dead for axis, dim in enumerate(self.dims[key])
-                if (dead := (~live.movedim(axis, 0).reshape(live.shape[axis], -1).any(1)).nonzero().flatten().tolist())}
+        return {dim: (~kept).nonzero().flatten().tolist() for dim, kept in zip(self.dims[key], _kept(live))
+                if not kept.all()}
+
+
+def _kept(mask: torch.Tensor) -> list[torch.Tensor]:
+    """Per axis of ``mask``, which indices have a set entry in their slice."""
+    return [mask.movedim(axis, 0).reshape(mask.shape[axis], -1).any(1) for axis in range(mask.dim())]
 
 
 def _name(op, layer: int) -> str:
     return f"{op.kind} {op.output.name!r}@{layer}"
 
 
+def ranges(indices: list[int]) -> str:
+    """Indices as runs, e.g. "[0, 4-9]"."""
+    runs: list[list[int]] = []
+    for i in indices:
+        if runs and i == runs[-1][1] + 1:
+            runs[-1][1] = i
+        else:
+            runs.append([i, i])
+    return "[" + ", ".join(str(a) if a == b else f"{a}-{b}" for a, b in runs) + "]"
+
+
 def _part(mask: torch.Tensor, tensor) -> str:
     """The entries of an executed ``tensor`` that ``mask`` sets, per axis that it restricts (features by dim name)."""
     names = [f"axis {a}" for a in range(mask.dim() - len(tensor.dims))] + [d.name for d in tensor.dims]
-    parts = []
-    for axis, name in enumerate(names):
-        kept = mask.movedim(axis, 0).reshape(mask.shape[axis], -1).any(1)
-        if not kept.all():
-            parts.append(f"{name} {kept.nonzero().flatten().tolist()} of {mask.shape[axis]}")
+    parts = [f"{name} {ranges(kept.nonzero().flatten().tolist())} of {len(kept)}"
+             for name, kept in zip(names, _kept(mask)) if not kept.all()]
     return "; ".join(parts) or f"{int(mask.sum())} of {mask.numel()} entries"
 
 
 def liveness(model, tokens=None, inputs=None, roots: Mapping[str, object] | None = None) -> Liveness:
     """Run ``model`` (a `GraphModel`) forward once on ``tokens`` / ``inputs`` and sweep its demand backward from
-    ``roots`` (tensor name -> its demanded entries at its last instance, a bool tensor broadcast to its executed shape;
-    default: every entry of each loss and returned tensor)."""
+    ``roots`` (tensor name -> its demanded entries at every instance, e.g. a loss inside a repeated block at each
+    layer: a bool tensor broadcast to its executed shape; default: every entry of each loss and returned tensor)."""
     model.tape = []
     try:
         with torch.no_grad():
@@ -102,8 +137,8 @@ def liveness(model, tokens=None, inputs=None, roots: Mapping[str, object] | None
     if roots is None:
         roots = {t.name: True for t in (*graph.loss_inputs, *graph.return_inputs) if t.producer is not None}
     for name, mask in roots.items():
-        last = max(i for i, step in enumerate(tape) if step[0].output.name == name)
-        demand[last] |= torch.as_tensor(mask, dtype=torch.bool).expand_as(demand[last])
+        for i in (i for i, step in enumerate(tape) if step[0].output.name == name):
+            demand[i] |= torch.as_tensor(mask, dtype=torch.bool).expand_as(demand[i])
     params: dict[str, torch.Tensor] = {}
     uses: dict[str, list[int]] = {}
     reads: dict[tuple[int, int], torch.Tensor] = {}     # (consumer, input slot) -> the demand it sends that input
@@ -139,22 +174,21 @@ def liveness(model, tokens=None, inputs=None, roots: Mapping[str, object] | None
             full[i] = of(op).demand(op, steps[i], torch.ones(steps[i].out_shape, dtype=torch.bool))
         return full[i]
 
-    def narrowed(i: int, seen: set[int]) -> set[str]:
+    def narrowed(i: int, seen: set[int]) -> set[Cut]:
         """Why some entries of tape entry ``i``'s output are not demanded: the reads downstream that drop them."""
         if i in seen or bool(demand[i].all()):
             return set()
         seen.add(i)
         op = tape[i][0]
         if not consumers.get(i):
-            return ({f"{_name(*tape[i][:2])} is demanded at {_part(demand[i], op.output)}"} if demand[i].any()
-                    else {f"{_name(*tape[i][:2])} is never read"})
+            return {Cut("unread", _name(*tape[i][:2]), f"is demanded at {_part(demand[i], op.output)}"
+                        if demand[i].any() else "is never read")}
         found = set()
         for c, slot in consumers[i]:
             own = reads_all(c)[0][slot]
-            if not own.any():
-                found.add(f"{_name(*tape[c][:2])} reads none of input {slot}")
-            elif not own.all():
-                found.add(f"{_name(*tape[c][:2])} reads only {_part(own, tape[c][0].inputs[slot])} of input {slot}")
+            if not own.all():
+                part = f"only {_part(own, tape[c][0].inputs[slot])}" if own.any() else "none"
+                found.add(Cut("drops", _name(*tape[c][:2]), f"{part} of input {slot}"))
             found |= narrowed(c, seen)
         return found
 
@@ -166,21 +200,20 @@ def liveness(model, tokens=None, inputs=None, roots: Mapping[str, object] | None
                      else tuple(f"axis {a}" for a in range(live.dim())))
         if param.name in invariant:
             params[key] = torch.zeros_like(live)
-            reasons[key] = ("the loss is invariant to it (onset.invariant_params)",)
+            reasons[key] = (Cut("invariant"),)
         elif not live.all():
             seen: set[int] = set()
             found = set().union(*(narrowed(i, seen) for i in uses[key]))
-            found |= {f"{_name(*tape[i][:2])} reads only part of its parameter" for i in uses[key]
-                      if not reads_all(i)[1].all()}
-            found |= {f"{_name(*tape[i][:2])} uses it detached" for i in uses[key]
+            found |= {Cut("parameter", _name(*tape[i][:2]), "only part" if reads_all(i)[1].any() else "none")
+                      for i in uses[key] if not reads_all(i)[1].all()}
+            found |= {Cut("detached", _name(*tape[i][:2])) for i in uses[key]
                       if tape[i][0].attrs.get("parameter_detached")}
-            reasons[key] = tuple(sorted(found))
+            reasons[key] = tuple(sorted(found, key=str))
     tensors = {}
     for i, (op, layer, _, _) in enumerate(tape):
         key = (op.output.name, layer)
         tensors[key] = demand[i] if key not in tensors else tensors[key] | demand[i]
-    return Liveness(tensors, params, dims, reasons, frozenset(k for k, p in params.items()
-                                                              if tape[uses[k][0]][0].param.name in invariant))
+    return Liveness(tensors, params, dims, reasons)
 
 
 def executed(graph, sizes: Mapping[str, int] | None = None, size: int = 4, depth: int = 2, batch: int = 2,

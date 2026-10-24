@@ -29,6 +29,7 @@ class Step:
     def same(self, i: int, j: int) -> bool:
         """Whether inputs ``i`` and ``j`` are one executed tensor (so their difference is an exact zero)."""
         return self.sources[i] == self.sources[j] and self.sources[i] is not None
+
     def nonzero(self, slot: int) -> torch.Tensor:
         """Input ``slot``'s entries that are not an exact structural zero."""
         return self.constants[slot] != 0
@@ -211,36 +212,44 @@ def softmax_constants(finite: torch.Tensor, axis: int, sink: bool = False) -> to
     return out
 
 
-def convolution(step: Step, out: torch.Tensor, kernel_size, stride=(1, 1), padding=(0, 0), dilation=(1, 1),
-                groups: int = 1, padding_mode: str = "zeros", pre_padding=None) -> tuple[torch.Tensor, torch.Tensor]:
+def _windows2d(step: Step, out_shape, kernel_size, stride=(1, 1), padding=(0, 0), dilation=(1, 1), groups: int = 1,
+               padding_mode: str = "zeros", pre_padding=None):
+    """`torch_ops.convolution`'s structure: the (pre-padded) input's nonzero mask, each spatial axis's `windows`, the
+    pre-padding's gather (None: zeros) and the channels per group (out, in)."""
+    import torch.nn.functional as F
+    nonzero, index = step.nonzero(0), None
+    if padding_mode != "zeros":            # the pre-padding is a gather of the input (reflect, replicate, circular)
+        (index,), _ = copies(lambda xs: F.pad(xs[0], pre_padding, mode=padding_mode), [step.shapes[0]])
+        nonzero, padding = nonzero.reshape(-1)[index], (0, 0)
+    if isinstance(padding, str):
+        padding = (0, 0) if padding == "valid" else tuple(d * (k - 1) // 2 for k, d in zip(kernel_size, dilation))
+    a, b = (windows(nonzero.shape[2 + i], out_shape[2 + i], kernel_size[i], stride[i], padding[i], dilation[i])
+            for i in range(2))
+    return nonzero, a, b, index, (out_shape[1] // groups, nonzero.shape[1] // groups)
+
+
+def convolution(step: Step, out: torch.Tensor, **spatial) -> tuple[torch.Tensor, torch.Tensor]:
     """`torch_ops.convolution`'s demand: each output pixel reads, at each tap, the input pixel its window places there
     (`windows`), over the input channels of its group. Returns the input's and the (out, in / groups, taps) kernel's."""
     import torch
-    import torch.nn.functional as F
-    shape = step.shapes[0]
-    nonzero = step.nonzero(0)
-    if padding_mode != "zeros":            # the pre-padding is a gather of the input (reflect, replicate, circular)
-        (index,), _ = copies(lambda xs: F.pad(xs[0], pre_padding, mode=padding_mode), [shape])
-        nonzero = nonzero.reshape(-1)[index]
-        padded, padding = tuple(index.shape), (0, 0)
-    else:
-        padded = shape
-    if isinstance(padding, str):
-        padding = (0, 0) if padding == "valid" else tuple(d * (k - 1) // 2 for k, d in zip(kernel_size, dilation))
-    a, b = (windows(padded[2 + i], out.shape[2 + i], kernel_size[i], stride[i], padding[i], dilation[i])
-            for i in range(2))
-    O, C = out.shape[1], padded[1]
-    per_out, per_in = O // groups, C // groups
-    x = torch.zeros((padded[0], C, *padded[2:]), dtype=torch.bool)
-    w = torch.zeros((O, per_in, kernel_size[0] * kernel_size[1]), dtype=torch.bool)
-    for g in range(groups):
+    nonzero, a, b, index, (per_out, per_in) = _windows2d(step, out.shape, **spatial)
+    x = torch.zeros(nonzero.shape, dtype=torch.bool)
+    w = torch.zeros((out.shape[1], per_in, a.shape[1] * b.shape[1]), dtype=torch.bool)
+    for g in range(out.shape[1] // per_out):
         o, c = out[:, g * per_out:(g + 1) * per_out], slice(g * per_in, (g + 1) * per_in)
         x[:, c] = einsum("bpq,pti,qsj->bij", o.any(1), a, b)[:, None]
         reach = einsum("pti,qsj,bcij->bcptqs", a, b, nonzero[:, c])
         w[g * per_out:(g + 1) * per_out] = einsum("bopq,bcptqs->octs", o, reach).flatten(2)
-    if padding_mode != "zeros":
-        x = gather_demand([index], x, [shape])[0]
-    return x, w
+    return (x if index is None else gather_demand([index], x, step.shapes[:1])[0]), w
+
+
+def convolution_constants(step: Step, **spatial) -> torch.Tensor:
+    """A convolution's output is an exact zero where every input entry its window reads in its group is."""
+    import torch
+    nonzero, a, b, _, (per_out, per_in) = _windows2d(step, step.out_shape, **spatial)
+    groups = step.out_shape[1] // per_out
+    reached = [einsum("bcij,pti,qsj->bpq", nonzero[:, g * per_in:(g + 1) * per_in], a, b) for g in range(groups)]
+    return zero_unless(torch.stack(reached, 1).repeat_interleave(per_out, 1), step.out_shape)
 
 
 def reduced_constants(step: Step, axes, keepdim: bool) -> torch.Tensor:

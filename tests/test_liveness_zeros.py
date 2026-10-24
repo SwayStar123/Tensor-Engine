@@ -9,8 +9,11 @@ import torch
 
 from tensor_engine.exponents import Mono
 from tensor_engine.primitives.dependence import copies
-from tests.test_liveness import check
+from tensor_engine.liveness import liveness
+from tests.test_liveness import CANCELLED, autograd_support, check, conv_graph, generic_model, random_roots
 from tests.test_liveness_random import BATCH, D, SEQ, Net, image, tokens
+
+pytestmark = pytest.mark.usefixtures("one_thread")
 
 
 def zero_into(make):
@@ -47,6 +50,16 @@ def delta(slot):
         q, k, v = (n.linear(z if c == slot else x, (heads, dk)) for c in "qkv")
         return n.g.reshape(n.g.delta_rule(q, k, v, None, None, "scan"), (hv,), "flat")
     return make
+
+
+def single_score(n, z, x):
+    """Normalised routing over one learned score and constant-zero others: every selected set's weights are 0 or the
+    constant 1, so the router never reaches the loss."""
+    experts, top, live, rest = (n.fresh_dim(name, size) for name, size in (("experts", 4), ("top", 2), ("live", 1),
+                                                                             ("rest", 3)))
+    scores = n.g.concat([n.act(n.linear(x, live, "W_router"), "sigmoid"), n.g.zero(n.linear(x, rest), "silent")],
+                        (experts,), "s")
+    return n.g.route(scores, n.g.grouped(x, experts, n.d, "W_experts"), experts, top, "routed")
 
 
 def routed(scores_zero: bool):
@@ -93,6 +106,23 @@ def test_zero_through_op(name):
     make, exact = CASES[name]
     graph, sizes = zero_into(make)
     check(graph, 0, exact, sizes=sizes, seq=SEQ)
+
+
+def test_single_score_route_weights_are_constant():
+    """The router of `single_score` is dead by structure (a cancellation, s / s = 1: autograd leaves its rounding)."""
+    graph, sizes = zero_into(single_score)
+    model, inputs = generic_model(graph, 0, sizes=sizes, seq=SEQ)
+    roots = random_roots(model, inputs, 0)
+    live = liveness(model, inputs=inputs, roots=roots)
+    _, grads = autograd_support(model, inputs, roots, 0)
+    (router,) = [key for key in live.params if key.startswith("W_router")]
+    assert router in live.dead and grads[router].abs().max() <= CANCELLED * max(g.abs().max() for g in grads.values())
+
+
+@pytest.mark.parametrize("groups, mode", [(1, "zeros"), (2, "zeros"), (1, "reflect")])
+def test_zero_rows_through_convolution(groups, mode):
+    """Output pixels whose every window entry is an exact zero are exact zeros (padding or not)."""
+    check(conv_graph(groups, mode, zero_rows=True), 0, True, seq=9)
 
 
 @pytest.mark.parametrize("combine", [lambda xs: (xs[0][:4] + xs[0][2:6]) / 2, lambda xs: xs[0][:4] - xs[0][1:5],

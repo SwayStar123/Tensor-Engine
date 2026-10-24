@@ -179,7 +179,7 @@ class Route(Primitive):
         # out = c sum over the selected members of w_e v_e (`torch_ops.route`); which k members are selected is value
         # dependent, so any may be. A value is read where its score is not an exact zero (its weight is then zero); a
         # score is read where its member's value is not an exact zero on a demanded output, except normalised weights
-        # of a single selected member (the constant 1)
+        # that are the constant 1: a single selected member, or a single score not an exact zero
         scores, values = step.nonzero(0), step.nonzero(1)
         lead = scores.dim() - 1
         flat = values.reshape(*values.shape[:lead + 1], -1)
@@ -187,7 +187,8 @@ class Route(Primitive):
         read_values = row.unsqueeze(lead) & scores.unsqueeze(-1)
         read_scores = (row.unsqueeze(lead) & flat).any(-1)
         if op.attrs["normalize"]:
-            read_scores = read_scores.any(-1, keepdim=True) & scores & (executed_k(op, step.ctx) > 1)
+            several = (scores.sum(-1, keepdim=True) > 1) & (executed_k(op, step.ctx) > 1)
+            read_scores = read_scores.any(-1, keepdim=True) & scores & several
         return [read_scores, read_values.reshape(values.shape)], None
 
     # ----- execution -----------------------------------------------------------------------------------------------

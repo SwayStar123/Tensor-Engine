@@ -184,8 +184,9 @@ for finding in lint(traced, ADAM):
 
 Most severe first: parameters, or slices of them along any dim (rows, heads, experts), whose every entry has an
 exactly zero gradient by structure (`tensor_engine.liveness`: a backward pass of per-primitive index-dependence rules,
-checked against autograd); stated desiderata that stability makes infeasible; reads that vanish along a ray (degenerate
-inputs, diagnostic regime reads such as head collapse); tensors that do not learn; undetermined coefficients.
+checked against autograd), and a traced module's parameters its forward never reads; stated desiderata that stability
+makes infeasible; reads that vanish along a ray (degenerate inputs, diagnostic regime reads such as head collapse);
+tensors that do not learn; undetermined coefficients.
 
 ### Geometry and lr-free training
 

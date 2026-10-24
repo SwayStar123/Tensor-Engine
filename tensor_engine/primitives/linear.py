@@ -229,7 +229,8 @@ class Linear(Primitive):
 
     def constants(self, op, step):
         if op.attrs.get("kernel") is not None:
-            return None
+            from .dependence import convolution_constants
+            return convolution_constants(step, **op.attrs["spatial"])
         import torch
         cols = len(op.param.out_dims) if op.attrs.get("transpose") else len(op.param.in_dims)
         silent = (step.constants[0] == 0).flatten(-cols).all(-1)       # every input feature an exact zero

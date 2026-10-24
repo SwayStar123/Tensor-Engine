@@ -7,8 +7,6 @@ import os
 
 os.environ.setdefault("CUDA_VISIBLE_DEVICES", "-1")
 
-import re
-
 import pytest
 import torch
 import torch.nn as nn
@@ -20,6 +18,8 @@ from tensor_engine.primitives.grouped import grouped_linear
 
 from tensor_engine.liveness import liveness
 from tests.test_liveness import SEQ, autograd_support, check, generic_model, random_roots
+
+pytestmark = pytest.mark.usefixtures("one_thread")
 
 SEEDS = [0, 1]
 HEADS = 2
@@ -45,13 +45,13 @@ class Block(nn.Module):
         return x + self.f2(F.gelu(self.f1(self.n2(x))))
 
 
-def analyse(build, example, layouts, seed, exact=True, points=24):
+def analyse(build, example, layouts, seed, exact=True, points=96):
     """Trace ``build(width)`` at widths (8, 16) and return the liveness of the loss reading every entry, and
     ``confirm()``: the harness checks the rules under random roots, and this liveness against the autograd support of
     that loss (a union over ``points`` generic points unless ``exact``: a selection by value)."""
-    graph = trace(build, example, (8, 16), layouts).graph
-    sizes = {name: int(re.sub(r"\D", "", name)) for name in graph.dims}
-    model, inputs = generic_model(graph, seed, sizes)
+    traced = trace(build, example, (8, 16), layouts)
+    graph, sizes = traced.graph, traced.base_sizes
+    model, inputs = generic_model(graph, seed, sizes=sizes)
     live = liveness(model, inputs=inputs)
     roots = {name: torch.ones_like(mask) for name, mask in random_roots(model, inputs, seed).items()}
 
@@ -59,7 +59,7 @@ def analyse(build, example, layouts, seed, exact=True, points=24):
         check(graph, seed, exact, sizes=sizes)
         support, nonzero = {}, {}
         for point in range(1 if exact else points):
-            model, inputs = generic_model(graph, seed + 100 * point, sizes)
+            model, inputs = generic_model(graph, seed + 100 * point, sizes=sizes)
             more, grads = autograd_support(model, inputs, roots, seed + 100 * point)
             support = {k: m | support.get(k, m) for k, m in more.items()}
             nonzero = {k: (g != 0) | nonzero.get(k, g != 0) for k, g in grads.items()}

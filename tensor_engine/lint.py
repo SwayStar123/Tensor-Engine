@@ -31,40 +31,65 @@ class Finding:
 
 
 def lint(model, optimizer=ADAM, assumptions: Assumptions = Assumptions(), training=None, sizes=None,
-         seq: int | None = None) -> list[Finding]:
-    """Ranked findings for ``model`` (a `Graph`, or a `Traced` from `trace`) under ``optimizer``. Liveness runs the
-    graph once at small executed sizes (`liveness.executed`: a trace's base sizes, else every dim 4, ``sizes`` per-dim
-    overrides, which a hand-built graph with reshapes needs; ``seq`` positions; two blocks per stream); its dead
-    findings hold at those sizes."""
+         seq: int | None = None, derivation=None) -> list[Finding]:
+    """Ranked findings for ``model`` (a `Graph`, or a `Traced` from `trace`) under ``optimizer`` (``derivation``: its
+    `derive_for` result if already at hand, else derived here with ``assumptions``). Liveness runs the graph once at
+    small executed sizes (`liveness.executed`: a trace's base sizes, else every dim 4, ``sizes`` per-dim overrides,
+    which a hand-built graph with reshapes needs; ``seq`` positions; two blocks per stream); its dead findings hold at
+    those sizes."""
     from .parameterize import parameterize
     from .solve import derive_for
     graph = getattr(model, "graph", model)
     sizes = {**getattr(model, "base_sizes", {}), **(sizes or {})}
-    derivation = derive_for(graph, optimizer, assumptions)
+    if derivation is None:
+        derivation = derive_for(graph, optimizer, assumptions)
+    elif derivation.graph is not graph:
+        raise ValueError("lint: the derivation is of another graph")
     rules = parameterize(derivation, optimizer, training=training)
-    found = [*_dead(graph, sizes, seq), *_conflicts(derivation), *_vanishing(graph, derivation),
+    found = [*_unused(model), *_dead(graph, sizes, seq), *_conflicts(derivation), *_vanishing(graph, derivation),
              *_lazy(graph, derivation), *_undetermined(rules)]
     return sorted(found, key=lambda f: (KINDS.index(f.kind), f.params, f.reason))
 
 
+FIXES = {       # `liveness.Cut.kind` -> the design change that removes it
+    "drops": "make {op} read the entries it drops, or remove the part that only feeds them",
+    "unread": "read {op}'s output, or remove what only it feeds",
+    "detached": "remove the detach at {op}, or freeze the parameter",
+    "parameter": "remove what {op} never reads of it (where it reads none: the parameter at that use)",
+    "invariant": "remove it: the loss is invariant to it whatever its value"}
+
+
+def _unused(model) -> list[Finding]:
+    return [Finding("dead", (name,), "the traced forward never reads it", "no gradient at all",
+                    "remove it, or use it in forward") for name in getattr(model, "unused", ())]
+
+
 def _dead(graph, sizes, seq: int | None) -> list[Finding]:
-    from .liveness import executed, liveness
+    import torch
+    from .liveness import executed, liveness, ranges
     model, inputs = executed(graph, sizes, seq=seq)
+    model.tape = []
     try:
-        live = liveness(model, inputs=inputs)
-    except NotImplementedError as unexecuted:        # e.g. a fixed table the hand-built graph names but does not hold
-        return [Finding("undetermined", (), f"liveness: the graph does not execute ({unexecuted})",
-                        "dead parameters not checked",
-                        "trace the module (its buffers are recorded), or execute the op")]
+        with torch.no_grad():
+            model(None, inputs=inputs)
+    except (NotImplementedError, RuntimeError, ValueError) as unexecuted:
+        # e.g. dims whose executed sizes disagree with a reshape, or a fixed table the graph names but does not hold
+        after = f" after {model.tape[-1][0].output.name!r}" if model.tape else ""
+        return [Finding("undetermined", (), f"liveness: the graph does not execute at the executed sizes{after} "
+                        f"({unexecuted})", "dead parameters not checked",
+                        "pass sizes= for its dims (a trace records them), or execute the op")]
+    finally:
+        model.tape = None
+    live = liveness(model, inputs=inputs)
     layers: dict[str, dict[int, str]] = {}          # parameter -> layer -> what of its copy is dead
-    reasons: dict[str, set[str]] = {}
+    reasons: dict[str, set] = {}
     copies: dict[str, int] = {}
     for key, mask in live.params.items():
         name, layer = key.rsplit("__", 1)
         copies[name] = copies.get(name, 0) + 1
         if mask.all():
             continue
-        slices = "; ".join(f"{dim} {idx}" for dim, idx in live.dead_slices(key).items())
+        slices = "; ".join(f"{dim} {ranges(idx)}" for dim, idx in live.dead_slices(key).items())
         layers.setdefault(name, {})[int(layer)] = ("all of it" if not mask.any() else
                                                    slices or f"{int((~mask).sum())} of {mask.numel()} entries")
         reasons.setdefault(name, set()).update(live.reasons[key])
@@ -72,10 +97,9 @@ def _dead(graph, sizes, seq: int | None) -> list[Finding]:
     for name, dead in layers.items():
         where = (next(iter(dead.values())) if copies[name] == 1 else
                  ", ".join(f"layer {layer}: {what}" for layer, what in sorted(dead.items())))
-        invariant = any(key.rsplit("__", 1)[0] == name for key in live.invariant)
-        fix = ("remove it: the loss is invariant to it whatever its value" if invariant
-               else "remove the dead part, or make the reads that drop its entries use them")
-        found.append(Finding("dead", (name,), f"never reaches the loss ({where}): {'; '.join(sorted(reasons[name]))}",
+        cuts = sorted(reasons[name], key=str)
+        fix = "; ".join(dict.fromkeys(FIXES[cut.kind].format(op=cut.op) for cut in cuts))
+        found.append(Finding("dead", (name,), f"never reaches the loss ({where}): {'; '.join(map(str, cuts))}",
                              "an exact zero gradient by structure at the executed sizes", fix))
     return found
 
@@ -112,8 +136,8 @@ def _lazy(graph, derivation) -> list[Finding]:
                     f"{', '.join(sorted(tensors))} do not learn: their per-step change is below their scale "
                     "(init, at most 1)",
                     f"changes like {change} per step",
-                    "raise the change that reaches them (a derived multiplier on the branch, a depth scaling with "
-                    "alpha < 1) or accept the lazy regime")
+                    "let the engine derive the fixed multipliers on their path (graph.scale, a residual's scale=None) "
+                    "so the desiderata can raise their change, or accept the lazy regime")
             for change, tensors in by_change.items()]
 
 

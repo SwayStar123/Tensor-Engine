@@ -19,23 +19,36 @@ from tensor_engine.liveness import executed, liveness
 from tensor_engine.model_zoo import models
 from tensor_engine.primitives import KINDS, conformance_cases
 
+pytestmark = pytest.mark.usefixtures("one_thread")
+
 BATCH, SEQ = 2, 5
 CANCELLED = 1e-12       # relative to the largest parameter gradient: an invariance's rounding residue
 
 
-def generic_model(graph, seed: int, sizes=None, seq: int = SEQ, batch: int = BATCH, depth: int = 2):
+def built(graph, seed: int, sizes=None, seq: int = SEQ, batch: int = BATCH, depth: int = 2):
+    """The executed model at its engine init (and that init, and a batch of inputs to take shapes from)."""
     torch.manual_seed(seed)
     model, inputs = executed(graph, sizes, depth=depth, batch=batch, seq=seq)
     model.eval()            # dropout's mask is random, not structural: its rule reads every entry as kept
+    return model, {k: p.detach().clone() for k, p in model.params.items()}, inputs
+
+
+def at_point(model, init, inputs, seed: int):
+    """Move ``model`` to the generic point of ``seed`` and draw its inputs: each parameter drawn around its init's mean
+    at its init's spread (0.5 for a constant init: off any special point), halved, so no softmax saturates to an exact
+    0 / 1 in float64 (a rounding zero, not a structural one)."""
     gen = torch.Generator().manual_seed(seed)
-    # the engine's init moved off any special point (a zero or unit init) and halved, so no softmax saturates to an
-    # exact 0 / 1 in float64 (a rounding zero, not a structural one)
     with torch.no_grad():
-        for p in model.params.values():
-            spread = p.std().item() if p.numel() > 1 and p.std() > 0 else 0.5
-            p.add_(spread * torch.randn(p.shape, generator=gen, dtype=p.dtype)).mul_(0.5)
-    inputs = {name: torch.randn(x.shape, generator=gen, dtype=x.dtype) for name, x in inputs.items()}
-    return model, inputs
+        for key, p in model.params.items():
+            base = init[key]
+            spread = base.std().item() * 2 ** 0.5 if base.numel() > 1 and base.std() > 0 else 0.5
+            p.copy_((base.mean() + spread * torch.randn(p.shape, generator=gen, dtype=p.dtype)) * 0.5)
+    return {name: torch.randn(x.shape, generator=gen, dtype=x.dtype) for name, x in inputs.items()}
+
+
+def generic_model(graph, seed: int, **kwargs):
+    model, init, inputs = built(graph, seed, **kwargs)
+    return model, at_point(model, init, inputs, seed)
 
 
 def random_roots(model, inputs, seed: int):
@@ -59,6 +72,7 @@ def autograd_support(model, inputs, roots, seed: int):
     """Per (tensor, layer) and per parameter copy: the entries with a nonzero gradient of a random functional of the
     roots' demanded entries, and per parameter copy its largest |gradient|."""
     inputs = {name: x.clone().requires_grad_() for name, x in inputs.items()}
+    model.zero_grad(set_to_none=True)
     model.tape = []
     model(None, inputs=inputs)
     tape, model.tape = model.tape, None
@@ -68,9 +82,9 @@ def autograd_support(model, inputs, roots, seed: int):
     gen = torch.Generator().manual_seed(seed)
     loss = 0
     for name, mask in roots.items():
-        out = [out for op, _, _, out in tape if op.output.name == name][-1]
-        weights = torch.randn(out.shape, generator=gen, dtype=out.dtype)
-        loss = loss + (out.nan_to_num(neginf=0.0) * weights * mask).sum()       # 0 * -inf of an undemanded masked score
+        for out in (out for op, _, _, out in tape if op.output.name == name):      # every instance (each layer's)
+            weights = torch.randn(out.shape, generator=gen, dtype=out.dtype)
+            loss = loss + (out.nan_to_num(neginf=0.0) * weights * mask).sum()   # 0 * -inf of an undemanded masked score
     loss.backward()
     support = {}
     for op, layer, xs, out in tape:
@@ -83,10 +97,11 @@ def autograd_support(model, inputs, roots, seed: int):
     return support, grads
 
 
-def check(graph, seed: int = 0, exact: bool = True, points: int = 24, **kwargs):
+def check(graph, seed: int = 0, exact: bool = True, points: int = 96, **kwargs):
     """Predicted-dead entries have zero gradient; predicted-live ones a nonzero one (``exact``: at one generic point;
     otherwise at some of ``points`` generic points)."""
-    model, inputs = generic_model(graph, seed, **kwargs)
+    model, init, template = built(graph, seed, **kwargs)
+    inputs = at_point(model, init, template, seed)
     roots = random_roots(model, inputs, seed)
     live = liveness(model, inputs=inputs, roots=roots)
     support, grads = autograd_support(model, inputs, roots, seed)
@@ -97,8 +112,8 @@ def check(graph, seed: int = 0, exact: bool = True, points: int = 24, **kwargs):
             assert grad.abs().max() <= CANCELLED * top, (key, grad.abs().max(), top)
             nonzero[key] = torch.zeros_like(nonzero[key])
     for other in range(1, 1 if exact else points):
-        model, inputs = generic_model(graph, seed + 100 * other, **kwargs)
-        more, grads = autograd_support(model, inputs, roots, seed + 100 * other)
+        more, grads = autograd_support(model, at_point(model, init, template, seed + 100 * other), roots,
+                                       seed + 100 * other)
         support = {k: m | more[k] for k, m in support.items()}
         nonzero = {k: m if k in live.invariant else m | (grads[k] != 0) for k, m in nonzero.items()}
     for key, grad in support.items():
@@ -228,11 +243,14 @@ def delta_graph(erase: bool, decay: str | None, beta: bool):
     return g
 
 
-def conv_graph(groups: int = 1, padding_mode: str = "zeros"):
+def conv_graph(groups: int = 1, padding_mode: str = "zeros", zero_rows: bool = False):
     """A strided, dilated 2x2 convolution (grouped, or with a non-zero padding mode) of a 3x3 image of channels,
-    average-pooled and read out per pixel."""
+    average-pooled and read out per pixel; ``zero_rows``: the image's first two rows are exact zeros."""
     g = Graph()
     h, width = dense(g)
+    if zero_rows:
+        h = g.concat([g.zero(g.slice(h, h.dims, "top", position_index=(1, slice(0, 6))), "blank"),
+                      g.slice(h, h.dims, "bottom", position_index=(1, slice(6, 9)))], h.dims, "rows", along="positions")
     image = g.reshape(h, h.dims, "image")
     image.producer.attrs.update(physical_shape=("batch", width, 3, 3), source_batch_axis=0)
     kernel, out = g.dim("kernel"), g.dim("channels", width=1)
@@ -285,6 +303,18 @@ def same_operands_graph():
     return g
 
 
+def block_loss_graph():
+    """A residual stream whose block feeds an auxiliary loss of its own (as a selector's objective): a loss at every
+    layer, so every layer's auxiliary head is live."""
+    g = Graph()
+    h, d = dense(g)
+    stream = g.stream(h, "stream", Mono.of(depth=1))
+    branch = g.act(g.linear(g.norm(stream, "ln"), d, "W_branch"), "gelu", "branch")
+    g.loss(g.linear(branch, g.dim("aux"), "W_aux"))
+    g.loss(g.linear(g.residual(stream, g.linear(branch, d, "W_back"), "res"), g.dim("out"), "W_out"))
+    return g
+
+
 def unrouted_graph():
     """Routing over four experts whose last score is the constant zero: that expert's weight is zero."""
     g = Graph()
@@ -329,6 +359,7 @@ GRAPHS = {      # name -> (graph builder, generic_model kwargs)
     "embedding": (embedding_graph, {}),
     "elementwise": (elementwise_graph, {"sizes": {"d": 16}}),
     "same_operands": (same_operands_graph, {}),
+    "block_loss": (block_loss_graph, {}),
     "unrouted": (unrouted_graph, {"sizes": {"live": 3, "one": 1, "experts": 4, "top": 2}}),
 }
 

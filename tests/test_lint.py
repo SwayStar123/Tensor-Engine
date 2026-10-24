@@ -5,13 +5,16 @@ os.environ.setdefault("CUDA_VISIBLE_DEVICES", "-1")
 
 from fractions import Fraction
 
+import pytest
 import torch
 from torch import nn
 
-from tensor_engine import ADAM, Chain, Elementwise, Graph, Mono, TrainingScale, lint, trace
+from tensor_engine import ADAM, Chain, Elementwise, Graph, Mono, TrainingScale, derive_for, lint, trace
 from tensor_engine.lint import KINDS
-from tensor_engine.model_zoo.models import completep_transformer, deep_transformer, mlp
+from tensor_engine.model_zoo.models import completep_transformer, deep_transformer, gpt, mlp
 from tests.test_liveness import window_blocks_graph
+
+pytestmark = pytest.mark.usefixtures("one_thread")
 
 
 def test_imposed_depth_scaling_conflicts_and_is_lazy():
@@ -37,10 +40,12 @@ def test_dead_slices_are_reported_per_dim():
     h = g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "W_in")
     cat = g.concat([g.linear(h, d, "W_a"), g.act(g.linear(h, d, "W_b"), "gelu")], (wide,), "cat")
     g.loss(g.linear(g.slice(cat, (half,), "back", select={0: (0.5, 1.0)}), g.dim("out"), "W_out"))
-    (dead,) = [f for f in lint(g, sizes={"wide": 8}) if f.kind == "dead"]
+    found = lint(g, sizes={"wide": 8})
+    assert lint(g, sizes={"wide": 8}, derivation=derive_for(g, ADAM)) == found
+    (dead,) = [f for f in found if f.kind == "dead"]
     assert dead.params == ("W_a",) and dead.scaling == "an exact zero gradient by structure at the executed sizes"
-    assert dead.reason == ("never reaches the loss (all of it): reshape 'back'@0 reads only wide [4, 5, 6, 7] of 8 "
-                           "of input 0")
+    assert dead.reason == "never reaches the loss (all of it): reshape 'back'@0 reads only wide [4-7] of 8 of input 0"
+    assert dead.fix == "make reshape 'back'@0 read the entries it drops, or remove the part that only feeds them"
 
 
 def test_traced_module_with_dropped_positions():
@@ -60,8 +65,8 @@ def test_traced_module_with_dropped_positions():
                    layouts={"t": "BTF", "x": "BTF"})
     (dead,) = lint(traced)
     assert dead.kind == "dead" and dead.params == ("txt.weight",)
-    assert dead.reason == ("never reaches the loss (all of it): reshape 'getitem'@0 reads only axis 1 [3, 4, 5, 6] "
-                           "of 7 of input 0")
+    assert dead.reason == ("never reaches the loss (all of it): reshape 'getitem'@0 reads only axis 1 [3-6] of 7 "
+                           "of input 0")
 
 
 def test_undetermined_coefficients():
@@ -87,6 +92,22 @@ def test_detached_parameter_is_dead():
     traced = trace(Detached, lambda model: (torch.randn(2, 8),), widths=(4, 8), layouts={"x": "BF"})
     (dead,) = lint(traced)
     assert dead.params == ("b.weight",) and dead.reason.endswith("uses it detached")
+    assert dead.fix == "remove the detach at linear 'b.weight'@0, or freeze the parameter"
+
+
+def test_parameters_the_forward_never_reads():
+    """A submodule the forward never calls: its parameters are outside the traced graph, reported from the trace."""
+    class Unused(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.fc, self.head, self.spare = (nn.Linear(8, width, bias=False), nn.Linear(width, 2, bias=False),
+                                              nn.Linear(width, 3))
+
+        def forward(self, x):
+            return self.head(torch.tanh(self.fc(x)))
+
+    traced = trace(Unused, lambda model: (torch.randn(2, 8),), widths=(4, 8), layouts={"x": "BF"})
+    assert [(f.kind, f.params) for f in lint(traced)] == [("dead", ("spare.bias",)), ("dead", ("spare.weight",))]
 
 
 def test_positions_exceed_every_block():
@@ -95,6 +116,9 @@ def test_positions_exceed_every_block():
 
 
 def test_unexecutable_graph_is_reported():
-    """A hand-built graph naming a fixed table it does not hold: liveness is reported as not run, not skipped."""
-    (unrun,) = [f for f in lint(completep_transformer()) if f.reason.startswith("liveness")]
-    assert unrun.kind == "undetermined" and unrun.scaling == "dead parameters not checked"
+    """A hand-built graph naming a fixed table it does not hold, or whose default executed sizes break a reshape:
+    liveness is reported as not run, with where it stopped, not skipped."""
+    (table,) = [f for f in lint(completep_transformer()) if f.reason.startswith("liveness")]
+    assert table.kind == "undetermined" and table.scaling == "dead parameters not checked"
+    (sizes,) = [f for f in lint(gpt()) if f.reason.startswith("liveness")]
+    assert "after 'attn0'" in sizes.reason and sizes.fix.startswith("pass sizes=")

@@ -3,6 +3,15 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-24 — Liveness on the frontier replicas: K3's first depth-read query is dead
+
+Index-level liveness on every frontier replica (trace base sizes, one block per stack) matches the replica modules' own
+zero gradients exactly (`test_liveness_matches_the_replica_modules_gradients`). For the language-model loss alone the
+dead parameters are DeepSeek V4 / V4.1's lightning indexers (they only select keys; the replicas train them through
+their own `keymask.objective`, with it nothing is dead) and Kimi K3's `blocks.0.layers.0.q_mixer`: the first read of
+the first block mixes one source, a softmax over one entry is the constant 1, so its pseudo-query never trains (later
+layers' do). A claim about the published K3 needs its actual first-read sources checked, not the replica's.
+
 ## 2026-10-22 — Post-filter transfer residuals remain descriptive
 
 Width-16 pure-noise fixture. The exact filter and coupled-decay recursion with Muon's sampled Newton-Schulz map

@@ -13,8 +13,10 @@ from tensor_engine.graph import Graph, Tensor
 from tensor_engine.primitives import KINDS
 from tests.test_liveness import BATCH, check, kinds
 
+pytestmark = pytest.mark.usefixtures("one_thread")
+
 SEQ, D, BLOCK = 6, 4, 2
-SEEDS = range(30)
+SEEDS = range(100)
 SMOOTH = ("gelu", "tanh", "silu", "sigmoid", "softplus")
 SELECTING = ("relu", "hardswish")           # piecewise: the active set depends on the point
 
