@@ -165,6 +165,7 @@ ASSUMPTION_DISPOSITIONS = {
     "positive sinkhorn epsilon transfer": "conditional modelling assumption — the epsilon * (composed depth) transfer is the numeric-scale record's choice, not derived beyond the mean-retention reading",
     "post-filter normalisation memory class": "conditional transfer regime — a post-filter normaliser's centred stationary response and integrated covariance are not derived",
     "query update as a readout": "conditional modelling assumption — query updates behave as readouts only under the stated dependence structure",
+    "routed sign coherence": "conditional modelling approximation — the sign update's coherence over a member's selecting positions is taken from the dense sign rule; Lean proves only the count's law",
     "scan gradient independence": "conditional modelling assumption — scan states and their backward signals can correlate after training",
     "selection fixed over a step": "conditional modelling assumption — routing boundaries can change during a finite update",
     "slow-memory OU limit": "conditional transfer regime — slow momentum is an augmented OU state whose relaxation must scale with the horizon",
