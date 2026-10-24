@@ -652,7 +652,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        calibration and wrong-count detectors; top-k selector covariance, and a static key axis of unknown size against a
        position-varying query. Square attention: W_v's kernel is 10% off at the i.i.d. law and its step coherence 6-7%
        low (unexplained); `use_kernels.coherence`'s formula is checked only on executed covariances, not against measured
-       first-step gains of these projections;
+       first-step gains of these projections; Muon's single-draw step constants are noise-dominated at small K (mlp,
+       T = 3, skewed law: W_h1's gain 2.42 or 3.55 with another fixed-seed stream of `use_kernels.draw`), so they need
+       several draws or a larger K;
        position sums and maxima, feature maxima (winner-dependent backward and TP rules are missing),
        growing-count scaling rules outside feature reductions,
        exact tied-leading max-pool TP expansions, position-mean, spatial-pool and spatial-transform covariance-aware

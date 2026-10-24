@@ -194,6 +194,8 @@ def mean_sum_p2(keys: int, score_rms: float, samples: int = 20000) -> float:
     """Expected sum of squared softmax weights for i.i.d. Gaussian scores."""
     if keys == 1:
         return 1.0
+    if score_rms < 1e-6:                    # uniform weights
+        return 1.0 / keys
     return float((softmax_draws(keys, score_rms, samples) ** 2).sum(axis=1).mean())
 
 
@@ -201,19 +203,10 @@ def _row_mean(per_row, seq_len: int, mask: str) -> float:
     return float(np.mean([per_row(int(n)) for n in _visible(seq_len, mask).sum(axis=1)]))
 
 
-def _forward_row_energy(keys: int, score_rms: float) -> float:
-    """E Sum p^2 of one Gaussian-score softmax row of ``keys`` keys."""
-    if keys == 1:
-        return 1.0
-    if score_rms < 1e-6:
-        return 1.0 / keys
-    return mean_sum_p2(keys, score_rms)
-
-
 def softmax_forward_energy(seq_len: int, score_rms: float, mask="causal") -> float:
     """Position-averaged squared-weight energy of Gaussian-score softmax rows."""
     score_rms = round(score_rms, 3)
-    return _row_mean(lambda keys: _forward_row_energy(keys, score_rms), seq_len, mask)
+    return _row_mean(lambda keys: mean_sum_p2(keys, score_rms), seq_len, mask)
 
 
 def _backward_row_energy(keys: int, score_rms: float, row_energy) -> float:
@@ -282,7 +275,7 @@ def build_score_rows(seq_len: int, score_rms: float, row_energy, mask="causal") 
         return None
     rank = np.maximum(counts - 1, 1)
     beta = np.array([_backward_row_energy(int(n), score_rms, row_energy) for n in counts]) / rank
-    gamma = np.array([1.0 - _forward_row_energy(int(n), score_rms) for n in counts]) / rank
+    gamma = np.array([1.0 - mean_sum_p2(int(n), score_rms) for n in counts]) / rank
     return ScoreRows(visible, beta, gamma)
 
 

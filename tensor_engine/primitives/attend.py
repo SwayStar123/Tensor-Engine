@@ -215,8 +215,9 @@ def attend_value_covariance(seq_len, score_rms, query_corr, mask="causal"):
 
 def attend_between_sequence_covariance(seq_len, query_corr, mask="causal"):
     """Covariance on source positions for two sequences, whose independently drawn weights have their row means."""
-    allowed, _, _, keys = _rows(seq_len, 0.0, mask)
-    pbar = allowed / keys[:, None]
+    from .softmax import _visible
+    allowed = _visible(seq_len, mask).astype(float)
+    pbar = allowed / allowed.sum(axis=1)[:, None]
     return pbar.T @ np.asarray(query_corr) @ pbar
 
 
