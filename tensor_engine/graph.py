@@ -43,13 +43,13 @@ def total_size(dims: tuple[Dim, ...]) -> Mono:
 
 
 # an exact count at a shape (`torch_ops.Context.position_count`): None (the sequence length), an int, "batch", or a
-# tuple expression over graph-input axes ("input", name, axis) (`count_value`)
-CountExpr = Union[None, int, str, tuple]
+# tuple expression over graph-input axes ("input", name, axis) and feature `Dim`s (`count_value`)
+CountExpr = Union[None, int, str, tuple, Dim]
 
 
 def count_value(expr: CountExpr, leaf) -> int:
     """The value of a count or traced extent expression; ``leaf`` gives that of a graph input's axis
-    ``("input", name, axis)``, of None (the sequence length) and of "batch"."""
+    ``("input", name, axis)``, of a `Dim` (its size), of None (the sequence length) and of "batch"."""
     if isinstance(expr, int):
         return expr
     if not isinstance(expr, tuple) or expr[0] == "input":
@@ -102,7 +102,7 @@ class Reduction:
             if isinstance(expr, tuple) and expr[1:] not in graph.position_extents:
                 raise ValueError(f"{name}: position count requires concrete extent for input {expr[1]!r} axis "
                                  f"{expr[2]}")
-            return graph.position_extents[expr[1:]][0] if isinstance(expr, tuple) else 1
+            return graph.position_extents[expr[1:]][0] if isinstance(expr, tuple) else 1     # evaluability only
         for extent in extents:
             if isinstance(extent, Count):
                 count_value(extent.expr, base)
