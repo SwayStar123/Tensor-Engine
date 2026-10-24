@@ -49,28 +49,30 @@ def test_measure_first_step_draws_each_input_at_its_traced_position_extent():
 
     traced = trace(Projection, lambda model: (torch.randn(2, model.linear.in_features, 5),),
                    (4, 8), {"source": "BFT"})
-    assert traced.graph.position_extents == {("source", 2): 5}
-    shape = Shape(traced.base_sizes, traced.ratios({"width": 4}), {})
-    inputs = _draw_inputs(traced.graph, shape, batch=2, T=3)
-    assert inputs["source"].shape == (2, 5, 4)
-    traced.graph.position_extents[("source", 1)] = 3
-    with pytest.raises(ValueError, match=r"source: several position axes have different extents \[5, 3\]"):
-        _draw_inputs(traced.graph, shape, batch=2, T=3)
+    assert traced.graph.position_extents == {("source", 2): (5, Mono())}
+    derivation = derive_for(traced.graph, ADAM)
+    model = GraphModel(traced.graph, derivation, parameterize(derivation, ADAM),
+                       Shape(traced.base_sizes, traced.ratios({"width": 4}), {}))
+    assert _draw_inputs(model, batch=2, T=3)["source"].shape == (2, 5, 4)
+    traced.graph.position_extents[("source", 2)] = (5, Mono.of(width=1))        # an extent that scales with the width
+    wide = GraphModel(traced.graph, derivation, parameterize(derivation, ADAM),
+                      Shape(traced.base_sizes, traced.ratios({"width": 8}), {}))
+    assert _draw_inputs(wide, batch=2, T=3)["source"].shape[1] == 10
+    traced.graph.position_extents[("source", 1)] = (3, Mono())
+    with pytest.raises(ValueError, match=r"source: drawn inputs have one position axis, not 2 \(\[5, 3\]\)"):
+        _draw_inputs(model, batch=2, T=3)
 
 
 def test_source_position_index_uses_its_own_extent_for_correlation_and_lookup_columns():
-    from types import SimpleNamespace
-
     from tensor_engine.step_constants import Stat, StepContext, _input_stat
+    from tensor_engine.torch_ops import Context
     from tensor_engine.use_kernels import Uses
 
     graph = Graph()
     vocabulary = graph.dim("vocabulary")
     source = graph.input("source_positions", vocabulary, encoding="position_index")
-    context = SimpleNamespace(
-        numel=lambda dims: 10,
-        position_extents={(source.name, 2): 5},
-    )
+    context = Context(size=lambda d: 10, base_size=None, factor=lambda op: 1.0, init_scale=None, multiplier=None,
+                      base_residuals=None, base_std={}, seq_len=3, position_extents={(source.name, 2): (5, Mono())})
     sc = StepContext(context, batch=2, seq_len=3)
     input_stat = _input_stat(source, sc)
     assert input_stat.rho_across == pytest.approx(1 / 5)
@@ -319,7 +321,7 @@ def _assert_shared_matches_executed(shared, name, data, iid_mixing):
     def formula(within, across, *iid):
         kernel = Uses(within, across)
         mixing = Uses(*iid) if iid else None
-        return coherence(Uses(np.eye(4), 0.0), kernel, 4, mixing=mixing, inputs=ATTENTION_BASE["width"], kernel=kernel).shared
+        return coherence(Uses(np.eye(4), 0.0), kernel, 4, mixing=mixing, inputs=ATTENTION_BASE["width"], gamma=kernel).shared
     laws = (data, None) if iid_mixing else (data,)
     measured, error = _executed_signal_kernels(name, *laws)(formula)
     assert abs(shared - measured) <= SIGNAL_MODEL_ERROR * measured + 3 * error, (shared, measured, error)

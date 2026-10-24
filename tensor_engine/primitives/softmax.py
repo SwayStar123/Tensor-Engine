@@ -110,7 +110,7 @@ class Softmax(Primitive):
 
         from ..step_constants import StepRule, mixed_gaussian
         score_rms, mask = sc.ctx.notes[op.output]
-        keys = finite_keys(op, sc.ctx, sc.seq_len)
+        keys = finite_keys(op, sc.ctx)
         require_square_first_step(op, keys, sc.seq_len)
         if not isinstance(mask, str):           # a key restriction upstream (`Primitive.visible_keys`), not a declared mask
             raise UnsupportedFirstStepError(op.kind, op, "restricted visibility needs the joint per-key attention-mass "
@@ -189,7 +189,7 @@ def mean_sum_p2(keys: int, score_rms: float, samples: int = 20000) -> float:
 
 
 def _row_mean(per_row, seq_len: int, mask: str) -> float:
-    return float(np.mean([per_row(int(n)) for n in _visible(seq_len, mask).sum(axis=1)]))
+    return float(np.mean([per_row(int(n)) for n in visibility(seq_len, mask).sum(axis=1)]))
 
 
 def softmax_forward_energy(seq_len: int, score_rms: float, mask="causal") -> float:
@@ -220,7 +220,7 @@ def softmax_source_uses(seq_len: int, score_rms: float, row_energy, mask="causal
     score law); None if no row has two visible keys."""
     from ..use_kernels import Uses
     score_rms = round(score_rms, 3)
-    visible = _visible(seq_len, mask)
+    visible = visibility(seq_len, mask)
     counts = visible.sum(axis=1)
     energy = {int(n): _backward_row_energy(int(n), score_rms, row_energy) for n in set(counts) if n > 1}
     rows = counts > 1
@@ -232,7 +232,8 @@ def softmax_source_uses(seq_len: int, score_rms: float, row_energy, mask="causal
     return Uses(cov / scale, 0.0) if scale > 0 else None
 
 
-def _visible(seq_len: int, mask: str) -> np.ndarray:
+def visibility(seq_len: int, mask: str) -> np.ndarray:
+    """Which keys each query row sees under a declared mask: (queries, keys) booleans."""
     if mask == "none":
         return np.ones((seq_len, seq_len), dtype=bool)
     if mask != "causal":

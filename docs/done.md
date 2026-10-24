@@ -1,4 +1,10 @@
 # Done
+- **P0.10.1 physical-axis L2 reductions (2026-10-24).** A norm's `over` is one `Reduction`: its feature dims, or batch /
+  position `Count`s at executed axes (BatchNorm, `F.normalize` over any axis). The graph records each traced input
+  extent with its scale, so a count follows the run's shape (`Context.position_count`, `Graph.along`); one evaluator
+  (`graph.count_value`) serves executed reshapes and predicted counts.
+  `F.normalize(eps)` clamps at eps; its TP limit drops the clamp where the norm's dominant term grows past eps (a row
+  whose leading coefficient vanishes could still clamp) and rejects otherwise.
 - **P0.10.3 attention source axis (2026-10-23).** First-step statistics carry their tensor's position extent, between-
   sequence covariances are position matrices, and loss kernels travel on every gradient path (transported by attention
   and position selection, merged by energy; a gradient without one is refused). The key gradient's covariance is the

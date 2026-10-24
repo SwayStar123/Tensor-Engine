@@ -12,7 +12,9 @@ from ..capture import averaged
 from ..claims import ATTEND_BACKWARD_PROBS, ATTEND_BACKWARD_VALUES, ATTEND_MEAN_PLUS_NOISE
 from ..exponents import Mono, mono_max
 from ..graph import Graph, Tensor
-from .base import Primitive, UnsupportedFirstStepError, count_attrs, finite_keys, require_square_first_step, visible_keys
+from .base import (Primitive, UnsupportedFirstStepError, count_attrs, finite_keys, require_square_first_step,
+                   visible_keys)
+from .softmax import visibility
 
 
 class Attend(Primitive):
@@ -102,7 +104,7 @@ class Attend(Primitive):
 
     def predict(self, op, xs, ctx):
         score_rms, mask = ctx.notes[op.inputs[0]]
-        keys = finite_keys(op, ctx, ctx.seq_len)
+        keys = finite_keys(op, ctx)
         return attend_out(ctx.seq_len, score_rms, xs[1][0], xs[1][1], mask=mask, key_count=keys)
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
@@ -113,7 +115,7 @@ class Attend(Primitive):
         from ..use_kernels import Uses, equicorrelated
         score_rms, mask = sc.ctx.notes[op.inputs[0]]
         t = sc.seq_len
-        require_square_first_step(op, finite_keys(op, sc.ctx, t), t)
+        require_square_first_step(op, finite_keys(op, sc.ctx), t)
         value = xs[1].rho if xs[1].rho_across is None else xs[1].rho_across
         across = attend_across(t, score_rms, value, mask)
         probs, v = op.inputs
@@ -123,7 +125,8 @@ class Attend(Primitive):
         out = Uses(attend_output_correlation(t, score_rms, sc.uses_of(xs[1]).within, mask), across)
 
         def backward(g):
-            # dv_s = Sum_t p_ts g_t: its covariance is P^T G P on the source axis, and so is that of the loss kernel; dprobs keeps the query rows (independent: the key side's covariance is `softmax`'s)
+            # dv_s = Sum_t p_ts g_t: its covariance is P^T G P on the source axis, and so is that of the loss kernel;
+            # dprobs keeps the query rows (independent: the key side's covariance is `softmax`'s)
             dprobs = replace(
                 mixed_gaussian(g, d * g.rms ** 2 * ms_v, t * sc.ctx.numel(probs.dims)),
                 uses=Uses(equicorrelated(t, 0.0), 0.0), rho=0.0, rho_across=0.0,
@@ -173,9 +176,8 @@ def attend_moments(seq_len: int, score_rms: float, mask="causal",
 
 def _rows(seq_len: int, score_rms: float, mask: str):
     """(visible keys, E p^2 and E p p' of a visible pair) of each query row, and the matrix of visible keys."""
-    from .softmax import _visible
     energy, _ = attend_moments(seq_len, round(score_rms, 3), mask)
-    allowed = _visible(seq_len, mask)
+    allowed = visibility(seq_len, mask)
     keys = allowed.sum(axis=1)
     e11 = np.divide(1.0 - energy, keys * (keys - 1), out=np.zeros(seq_len), where=keys > 1)
     return allowed.astype(float), energy / keys, e11, keys
@@ -204,8 +206,7 @@ def attend_value_covariance(seq_len, score_rms, query_corr, mask="causal"):
 
 def attend_between_sequence_covariance(seq_len, query_corr, mask="causal"):
     """Covariance on source positions for two sequences, whose independently drawn weights have their row means."""
-    from .softmax import _visible
-    allowed = _visible(seq_len, mask).astype(float)
+    allowed = visibility(seq_len, mask).astype(float)
     pbar = allowed / allowed.sum(axis=1)[:, None]
     return pbar.T @ np.asarray(query_corr) @ pbar
 

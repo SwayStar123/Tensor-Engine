@@ -153,7 +153,7 @@ class Contract(Primitive):
         # _QUERIES, independent keys); the position average of the row sums is that of the column sums
         a, b = xs
         queries = sc.seq_len
-        keys = finite_keys(op, sc.ctx, queries)
+        keys = finite_keys(op, sc.ctx)
         query_independent = Uses(equicorrelated(queries, 0.0), 0.0)
         key_independent = Uses(equicorrelated(keys, 0.0), 0.0)
         # the gradient of the keys sums to zero over the positions when the score gradient's rows sum to zero along the keys:

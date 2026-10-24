@@ -520,7 +520,7 @@ def test_conditional_contract_identity_after_qk_norm_and_rope(n, d, seed):
         x = torch.randn(chunk, n, generator=gen, dtype=torch.float64) * scale
         wq = torch.randn(chunk, d, n, generator=gen, dtype=torch.float64)
         wk = torch.randn(chunk, d, n, generator=gen, dtype=torch.float64)
-        q, k = (norm(torch.einsum("scj,sj->sc", w, x), 1) for w in (wq, wk))
+        q, k = (norm(torch.einsum("scj,sj->sc", w, x), (-1,)) for w in (wq, wk))
         # the same token at every position, then RoPE (angle = position x frequency)
         qs, ks = (rope(v[:, None, :].expand(chunk, T, d).contiguous(), 0) for v in (q, k))
         scores.append(contract(qs[:, tq:tq + 1], ks[:, tk:tk + 1], 1, f)[:, 0, 0])
@@ -528,7 +528,7 @@ def test_conditional_contract_identity_after_qk_norm_and_rope(n, d, seed):
     assert abs(mean - f ** 2 * d) < 4 * se, (mean, f ** 2 * d, se)
     # the second-moment matrix of one row given one input is the identity (sample covariance over 200k weight draws)
     x0 = torch.randn(n, generator=gen, dtype=torch.float64) * 2.5
-    z = norm(torch.einsum("scj,j->sc", torch.randn(200_000, d, n, generator=gen, dtype=torch.float64), x0), 1)
+    z = norm(torch.einsum("scj,j->sc", torch.randn(200_000, d, n, generator=gen, dtype=torch.float64), x0), (-1,))
     z = rope(z[:, None, :], 0)[:, 0]
     cov = z.T @ z / z.shape[0]
     assert (cov - torch.eye(d, dtype=torch.float64)).abs().max().item() < 0.03

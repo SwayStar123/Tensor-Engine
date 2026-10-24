@@ -33,7 +33,6 @@ from .solve import Derivation, derive_for
 from .torch_model import GraphModel, Shape, param_groups
 from .torch_optim import EngineOptimizer
 from .frontend import _MULTIPLIERS, _symbolic_trace, set_multiplier_values
-from .graph import input_position_extent
 
 
 class UnsupportedMeasurementError(RuntimeError):
@@ -625,15 +624,20 @@ class StepMeasure:
     loss_gradient_ms: float
 
 
-def _draw_inputs(graph, shape, batch: int, T: int, data=None) -> dict:
-    """A random batch of the graph's inputs (float64): dense inputs standard normal, token inputs i.i.d. from ``data.tokens``
-    (uniform by default), position indices as the encoding builds them."""
+def _draw_inputs(model, batch: int, T: int, data=None) -> dict:
+    """A random batch of ``model``'s graph inputs (float64) at its shape: dense inputs standard normal, token inputs i.i.d.
+    from ``data.tokens`` (uniform by default), position indices as the encoding builds them; one position axis each, of
+    its recorded extent at the shape (`Context.input_extents`), else ``T``."""
     from .torch_ops import ENCODINGS
+    graph, shape, ctx = model.graph, model.shape, replace(model.ctx, seq_len=T)
     inputs = {}
     for t in (t for t in graph.tensors.values() if t.producer is None):
         enc = ENCODINGS[t.encoding]
         size = shape.size(graph, t.dims[0].name)
-        positions = input_position_extent(graph.position_extents, t.name, T)
+        extents = ctx.input_extents(t.name)
+        if len(extents) > 1:
+            raise ValueError(f"{t.name}: drawn inputs have one position axis, not {len(extents)} ({extents})")
+        positions = extents[0] if extents else T
         if enc.build is None:
             inputs[t.name] = torch.randn(batch, positions, *(shape.size(graph, dim.name) for dim in t.dims), dtype=torch.float64)
         elif enc.from_ids:
@@ -656,7 +660,7 @@ def _backward_pass(graph, optimizer, base: dict, ratios: Mapping, *, batch: int,
     shape = Shape(base, _ratios_of(ratios), base_depth or {})
     torch.manual_seed(seed)
     model = GraphModel(graph, d, parameterize(d, optimizer), shape).double()
-    inputs = _draw_inputs(graph, shape, batch, seq, data)
+    inputs = _draw_inputs(model, batch, seq, data)
     (logits,), rec = model(None, record=True, retain_grad=True, inputs=inputs)
     (t_out,) = graph.loss_inputs
     if data is None or data.targets is None:

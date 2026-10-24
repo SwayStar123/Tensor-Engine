@@ -243,7 +243,7 @@ def test_the_softmax_backward_energy_reads_the_claims_formula(monkeypatch):
     class Context:
         class ctx:
             notes = {"out": (1.0, "causal")}
-            position_extents = None
+            position_count = staticmethod(lambda expr: 8)       # the op has no key count: the 8 query positions
         seq_len = 8
 
     op = type("Op", (), {"output": "out", "attrs": {}})()
@@ -295,7 +295,7 @@ def test_composed_loss_jacobian_kernel_uses_the_source_axis():
     g = Uses(equicorrelated(t, 0.45), 0.15)
     m = Uses(equicorrelated(t, 0.1), 0.05)
     S, G, M = _full(s, batch), _full(g, batch), _full(m, batch)
-    result = coherence(s, g, batch, mixing=m, kernel=g)
+    result = coherence(s, g, batch, mixing=m, gamma=g)
     k = batch * t
     expected = k * np.trace(S @ G @ S @ M) / np.trace(S @ G) ** 2
     assert result.shared == pytest.approx(max(float(expected), 1.0), rel=1e-10)

@@ -154,12 +154,12 @@ def finite_width(s: Uses, n: float) -> Uses:
 
 
 def coherence(s: Uses, g: Uses, batch: int, mixing: Uses | None = None, inputs: float | None = None,
-              kernel: Uses | None = None) -> Coherence:
+              gamma: Uses | None = None) -> Coherence:
     """The coherence of the uses with input structure ``s`` and backward-signal structure ``g`` (``batch`` sequences).
     ``mixing``: the Gram matrix of the weight's Jacobian to the logits across uses, M = A^T A (the backward structure of an
     i.i.d. loss gradient: attention reads each value at many queries); None: ``g`` (an i.i.d. loss gradient).
     ``inputs``: the number n of the weight's dense input coordinates (None: a lookup, or the limit n -> infinity).
-    ``kernel`` (Gamma): the covariance of the weight's backward signals delta_u = Sum_v J_vu^T l_v at the data's loss law
+    ``gamma``: the covariance of the weight's backward signals delta_u = Sum_v J_vu^T l_v at the data's loss law
     (None: an i.i.d. loss, Gamma = M). Derivation: a step dW = -eta G, G = Sum_u delta_u x_u^T, changes the logits by
     dz_v = Sum_u J_vu dW x_u; its aligned part <l, dz> = -eta |G|^2 has mean ~ tr(S Gamma), its energy |dz|^2 =
     eta^2 Sum_uu' M_uu' x_u^T G^T G x_u' has mean ~ tr(M S Gamma S) (Gaussian factorisation of the inputs and signals, a
@@ -184,19 +184,19 @@ def coherence(s: Uses, g: Uses, batch: int, mixing: Uses | None = None, inputs: 
     tr_sm = sm.trace()
     tr_smsm = (sm @ sm).trace() + yy
     ysy = (bm @ bs @ bg @ bs).trace() + ysy_extra
-    sign_action = float(ysy / (k * effective)) if effective > 1e-12 else 1.0 / k
+    sign_action = float(ysy / (k * effective)) if effective > 0 else 1.0 / k
     shared = float(k * tr_smsm / tr_sm ** 2) if tr_sm > 0 else 1.0
     mixed = float(tr_sm / k) if tr_sm > 0 else 1.0
     template = sm
-    if kernel is not None:
-        bk = Block.of(kernel, batch)
+    if gamma is not None:
+        bk = Block.of(gamma, batch)
         template = bs @ bk
         tr_t = template.trace()
-        _, kernel_extra = _spread_terms(s, m, kernel, batch)
+        _, kernel_extra = _spread_terms(s, m, gamma, batch)
         # tr(S Gamma) = 0: the gradient has no aligned part against these inputs (e.g. sum-zero signals on a constant
         # input), so no coherent excess over it is defined: 1, as for tr(S M) = 0 above
         shared = float(k * ((bm @ bs @ bk @ bs).trace() + kernel_extra) / tr_t ** 2) if tr_t > 0 else 1.0
-    return Coherence(float(effective), sign_action, max(shared, 1.0), mixed, s, g, batch, template, kernel, sm)
+    return Coherence(float(effective), sign_action, max(shared, 1.0), mixed, s, g, batch, template, gamma, sm)
 
 
 def project(matrix: np.ndarray, batch: int) -> Block:
