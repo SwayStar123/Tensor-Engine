@@ -1134,6 +1134,7 @@ def _input_stat(t, sc) -> Stat:
 def _input_positions(t, sc) -> int:
     """Concrete position extent of a graph input, or the loss/query extent when it has no traced position lineage."""
     extents = [sc.ctx.position_count(("input", name, k)) for name, k in sc.ctx.position_extents if name == t.name]
-    if len(extents) > 1 and len(set(extents)) != 1:
-        raise ValueError(f"{t.name}: several position axes have different extents {extents}")
+    if len(extents) > 1:        # its uses are their product, with a correlation over several axes: not derived
+        raise NotImplementedError(f"first-step coefficients of {t.name}: an input with several position axes "
+                                  f"(extents {extents})")
     return extents[0] if extents else sc.seq_len
