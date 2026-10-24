@@ -111,6 +111,12 @@ def _solve_exact(equations: list[tuple[dict[int, Fraction], Fraction]], unknowns
     return solution
 
 
+def adjusted(row: Row, fixed: dict[int, Fraction]) -> Fraction:
+    """The row's bound less its terms in the fixed coordinates."""
+    form, bound = row
+    return bound - sum(c * fixed[i] for i, c in form.items() if i in fixed)
+
+
 def combination(rows: Sequence[Row], dual: dict[int, Fraction]) -> dict[int, Fraction]:
     result: dict[int, Fraction] = {}
     for r, multiplier in dual.items():
@@ -121,7 +127,9 @@ def combination(rows: Sequence[Row], dual: dict[int, Fraction]) -> dict[int, Fra
 
 def exact_dual(rows: Sequence[Row], n: int, fixed: set[int], target: int,
                multipliers: Sequence[float]) -> dict[int, Fraction]:
-    """Rationalise a HiGHS dual, repairing its support by exact elimination."""
+    """Exact multipliers y >= 0 with sum_r y_r form_r = e_target off the fixed coordinates, from a HiGHS dual: the
+    rationalised dual, else the exact solution on its support, else on the support of a basic solution over the rows
+    the dual uses (a degenerate dual's support is dependent, and its exact solve can go negative)."""
     dual = {r: Fraction(float(value)).limit_denominator(DENOMINATOR)
             for r, value in enumerate(multipliers) if value > TOL}
 
@@ -132,17 +140,34 @@ def exact_dual(rows: Sequence[Row], n: int, fixed: set[int], target: int,
 
     if not residual(dual) and all(value >= 0 for value in dual.values()):
         return dual
-    support = sorted(dual)
-    equations = []
-    for i in range(n):
-        if i in fixed:
-            continue
-        equation = {r: rows[r][0][i] for r in support if i in rows[r][0]}
-        rhs = Fraction(1) if i == target else Fraction(0)
-        if equation or rhs:
-            equations.append((equation, rhs))
-    repaired = _solve_exact(equations, support)
-    if repaired is None or any(value < 0 for value in repaired.values()):
+    used = [r for r, value in enumerate(multipliers) if value > 0]
+    free = sorted({i for r in used for i in rows[r][0] if i not in fixed} | {target})
+
+    def solved_on(support):
+        equations = [({r: rows[r][0][i] for r in support if i in rows[r][0]}, Fraction(int(i == target)))
+                     for i in free]
+        return _solve_exact(equations, support)
+
+    def basic_support():
+        from scipy.optimize import linprog
+
+        column = {i: k for k, i in enumerate(free)}
+        entries = [(float(c), column[i], k) for k, r in enumerate(used) for i, c in rows[r][0].items() if i in column]
+        data, at, by = zip(*entries) if entries else ((), (), ())
+        matrix = _sparse().csr_matrix((data, (at, by)), shape=(len(free), len(used)))
+        result = linprog(np.zeros(len(used)), A_eq=matrix, b_eq=[float(i == target) for i in free],
+                         bounds=(0, None), method="highs-ds")
+        if not result.success:
+            raise ValueError("could not repair dual multipliers: no basic dual on their support")
+        return [used[k] for k, value in enumerate(result.x) if value > 0]
+
+    def valid(candidate):
+        return candidate is not None and all(value >= 0 for value in candidate.values())
+
+    repaired = solved_on(sorted(dual))
+    if not valid(repaired):
+        repaired = solved_on(basic_support())
+    if not valid(repaired):
         raise ValueError("could not repair dual multipliers")
     return {r: value for r, value in repaired.items() if value}
 
@@ -185,9 +210,9 @@ def farkas_support(rows: Sequence[Row], n: int, fixed: dict[int, Fraction],
                 data.append(float(coefficient))
                 rows_at.append(free[i])
                 columns.append(r)
-        adjusted = bound - sum(c * fixed[i] for i, c in form.items() if i in fixed)
-        if adjusted:
-            data.append(float(adjusted))
+        rest = adjusted((form, bound), fixed)
+        if rest:
+            data.append(float(rest))
             rows_at.append(len(free))
             columns.append(r)
     matrix = _sparse().csr_matrix((data, (rows_at, columns)), shape=(len(free) + 1, len(rows)))
@@ -196,7 +221,7 @@ def farkas_support(rows: Sequence[Row], n: int, fixed: dict[int, Fraction],
         return None
     if not result.success:
         raise ValueError("could not construct an infeasibility witness")
-    return [r for r, value in enumerate(result.x) if value > TOL]
+    return [r for r, value in enumerate(result.x) if value > 0]     # nonbasic entries are exact zeros
 
 
 def infeasibility_witness(rows: Sequence[Row], n: int,
@@ -209,8 +234,7 @@ def infeasibility_witness(rows: Sequence[Row], n: int,
         raise FeasibleRows("the rows are feasible")
     equations = [({r: rows[r][0].get(i, Fraction(0)) for r in support}, Fraction(0))
                  for i in range(n) if i not in fixed]
-    equations.append(({r: rows[r][1] - sum(c * fixed[i] for i, c in rows[r][0].items() if i in fixed)
-                       for r in support}, Fraction(-1)))
+    equations.append(({r: adjusted(rows[r], fixed) for r in support}, Fraction(-1)))
     repaired = _solve_exact(equations, support)
     if repaired is None or any(value < 0 for value in repaired.values()):
         raise ValueError("could not repair an infeasibility witness")

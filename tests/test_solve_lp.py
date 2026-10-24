@@ -527,21 +527,45 @@ def _broken_witness(monkeypatch):
     return _rows([({A: 1}, -1), ({A: -1}, -1)])
 
 
+UNCERTIFIED = "conflict is not certified: could not construct"
+
+
+def _assert_every_read_raises(error):
+    for _ in range(2):
+        with pytest.raises(solve.CertificateValidationError, match=UNCERTIFIED):
+            error.reason
+        with pytest.raises(solve.CertificateValidationError, match=UNCERTIFIED):
+            solve._conflict(error)
+
+
 def test_conflict_is_computed_only_when_read(monkeypatch):
-    """A pruned branch pays nothing for its witness; the first read of `reason` raises a missing witness, and later
-    reads return the same failure text."""
+    """A pruned branch pays nothing for its witness; a missing witness raises on every read of `reason`, before and
+    after `str` and pickling, which show its failure text."""
     rows = _broken_witness(monkeypatch)
     for order in ([A], []):
         with pytest.raises(solve.Infeasible) as raised:
             solve._solve_axis(rows, [A], order, "width", {})
-        with pytest.raises(solve.CertificateValidationError, match="no witness exists: could not construct"):
-            raised.value.reason
-        failed = raised.value.reason
-        assert failed.endswith("are infeasible (conflict witness failed: [width] HiGHS Infeasible: stability "
-                               "constraints reported infeasible but no witness exists: could not construct an "
-                               "infeasibility witness)")
-        assert raised.value.reason == failed
-        assert solve._conflict(raised.value) == f"the stated desiderata conflict with stability ({failed})"
+        _assert_every_read_raises(raised.value)
+        assert str(raised.value).endswith(
+            "are infeasible (conflict witness failed: [width] HiGHS Infeasible: stability constraints reported "
+            "infeasible but its conflict is not certified: could not construct an infeasibility witness)")
+        _assert_every_read_raises(raised.value)
+        copy = pickle.loads(pickle.dumps(raised.value))
+        assert str(copy) == str(raised.value)
+        _assert_every_read_raises(copy)
+        _assert_every_read_raises(raised.value)
+
+
+def test_str_and_pickling_first_do_not_turn_a_failed_witness_into_text(monkeypatch):
+    rows = _broken_witness(monkeypatch)
+    with pytest.raises(solve.Infeasible) as raised:
+        solve._solve_axis(rows, [A], [A], "width", {})
+    assert "(conflict witness failed: " in str(raised.value)
+    _assert_every_read_raises(raised.value)
+    with pytest.raises(solve.Infeasible) as raised:
+        solve._solve_axis(rows, [A], [A], "width", {})
+    _assert_every_read_raises(pickle.loads(pickle.dumps(raised.value)))
+    _assert_every_read_raises(raised.value)
 
 
 def test_infeasible_pickles_with_its_conflict():
@@ -556,22 +580,13 @@ def test_infeasible_pickles_with_its_conflict():
     assert copy.reason.endswith("; conflicting rows: row 0; row 1")
 
 
-def test_infeasible_with_a_failed_witness_pickles_its_failure_text(monkeypatch):
-    rows = _broken_witness(monkeypatch)
-    with pytest.raises(solve.Infeasible) as raised:
-        solve._solve_axis(rows, [A], [A], "width", {})
-    copy = pickle.loads(pickle.dumps(raised.value))
-    assert str(copy) == str(raised.value)
-    assert "(conflict witness failed: " in copy.reason
-
-
 def test_a_missing_witness_is_visible_in_tracebacks(monkeypatch):
     rows = _broken_witness(monkeypatch)
     with pytest.raises(solve.Infeasible) as raised:
         solve._solve_axis(rows, [A], [A], "width", {})
     text = "".join(traceback.format_exception(raised.value))
     assert "stability constraints are infeasible (conflict witness failed: " in text
-    assert "no witness exists: could not construct" in text
+    assert "conflict is not certified: could not construct" in text
     assert "str() failed" not in text
 
 
@@ -624,3 +639,36 @@ def test_a_later_stage_reads_the_exact_maximum(certifying):
     rows = _rows([({A: 1001}, 1000), ({B: 1, A: -1}, 0)])
     solve_ = lambda: solve._solve_axis(rows, [A, B], [A, B], "width", {})
     assert (_certifying(solve_) if certifying else solve_()) == {A: F(1000, 1001), B: F(1000, 1001)}
+
+
+X = [Var("sigma", f"x{i}") for i in range(4)]
+DEGENERATE_DUALS = [        # lexicographic LPs (in a +-10 box) whose HiGHS stage dual has a dependent support
+    ([({X[0]: -2, X[2]: 3, X[3]: -2}, -1), ({X[0]: 3, X[2]: 2, X[3]: 1001}, 3), ({X[2]: 7, X[3]: -1}, 0),
+      ({X[0]: 1, X[1]: 2, X[2]: F(1, 2), X[3]: 3}, 3), ({X[0]: F(1, 2), X[2]: -1, X[3]: 1001}, -1),
+      ({X[0]: 7, X[1]: 1001, X[2]: 7, X[3]: -999}, 0)], [X[1], X[0], X[3], X[2]]),
+    ([({X[1]: -2, X[2]: -1, X[3]: F(1, 2)}, 0), ({X[0]: 1001, X[1]: 1001}, 1),
+      ({X[0]: -999, X[1]: F(1, 2), X[3]: -999}, 1000), ({X[1]: 2, X[2]: 3}, F(1, 3))], [X[0], X[2], X[3], X[1]]),
+    ([({X[2]: 1, X[3]: 7}, 3), ({X[0]: -2, X[1]: -1, X[2]: -2, X[3]: 1001}, 1),
+      ({X[0]: 7, X[1]: 3, X[2]: 1, X[3]: 7}, 1), ({X[1]: -2, X[2]: 3}, 0), ({X[0]: 7, X[2]: 2, X[3]: 3}, 1000),
+      ({X[0]: -999, X[1]: 1, X[2]: 2}, F(1, 3)), ({X[1]: 1001, X[2]: 1001}, 3)], [X[2], X[3], X[1], X[0]]),
+    ([({X[1]: -999, X[2]: 1001}, 1), ({X[0]: -999, X[1]: 1001, X[2]: -1}, 3)], [X[0], X[2], X[1]]),
+    ([({X[1]: 1001, X[3]: 1}, 0), ({X[0]: -1, X[1]: 1, X[3]: 7}, -1),
+      ({X[0]: -2, X[1]: -2, X[2]: 1001, X[3]: 1001}, 3), ({X[0]: 3, X[1]: -2, X[3]: 3}, 1000), ({}, 0),
+      ({X[0]: -2, X[2]: 7, X[3]: -2}, 3), ({X[0]: 7}, 1000)], [X[3], X[1], X[2], X[0]]),
+]
+
+
+@pytest.mark.parametrize("spec, order", DEGENERATE_DUALS)
+def test_a_degenerate_stage_dual_is_reconstructed_exactly(spec, order):
+    """The exact solve on a dependent dual support can go negative; the dual is then solved on a basic support. The
+    certified solve (primal == dual at every stage) and the plain one agree."""
+    rows = _rows(spec + [({v: sign}, 10) for v in order for sign in (1, -1)])
+    certified = _certifying(lambda: solve._solve_axis(rows, order, order, "width", {}))
+    assert solve._solve_axis(rows, order, order, "width", {}) == certified
+
+
+def test_a_tiny_farkas_multiplier_is_kept():
+    """x <= -1 and -1e9 x <= 0 conflict with multipliers 1 and 1e-9 (below TOL): the witness keeps both rows."""
+    rows = _rows([({A: 1}, -1), ({A: -10**9}, 0), ({B: 1}, 3)])
+    with pytest.raises(solve.Infeasible, match=r"; conflicting rows: row 0; row 1$"):
+        solve._solve_axis(rows, [A, B], [B], "width", {})
