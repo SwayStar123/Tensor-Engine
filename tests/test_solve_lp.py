@@ -1,4 +1,5 @@
 """The LP loop of `solve._solve_axis` (sparse matrix, `scipy.optimize.milp`) and its per-`derive` memo."""
+import random
 import traceback
 from fractions import Fraction
 
@@ -8,7 +9,7 @@ from scipy.optimize import linprog
 
 from tensor_engine import ADAM, Graph, Mono, derive, derive_for, solve
 from tensor_engine.exponents import Affine, Var
-from tensor_engine.lp import infeasibility_witness
+from tensor_engine.lp import farkas_support, infeasibility_witness
 from tensor_engine.model_zoo.models import mlp, transformer
 
 F = Fraction
@@ -438,16 +439,39 @@ def test_infeasible_only_under_pins_names_the_pins(order):
         _certifying(lambda: solve._solve_axis(rows, [A, B], order, "width", {A: F(1)}))
 
 
-def _feasible(exact_rows, n):
+def _feasible(exact_rows, n, pins=None):
     forms = [[form.get(i, 0) for i in range(n)] for form, _ in exact_rows]
-    result = linprog(np.zeros(n), A_ub=np.array(forms, dtype=float), b_ub=[float(b) for _, b in exact_rows],
-                     bounds=(None, None), method="highs")
+    bounds = [(float(pins[i]),) * 2 if i in (pins or {}) else (None, None) for i in range(n)]
+    result = linprog(np.zeros(n), A_ub=np.array(forms, dtype=float).reshape(len(exact_rows), n),
+                     b_ub=[float(b) for _, b in exact_rows], bounds=bounds, method="highs")
     return result.status == 0
 
 
+def _deletion_filter(exact_rows, n, pins):
+    """The canonical conflict by its definition: in row order, drop each row the remaining rows do not need."""
+    kept = list(range(len(exact_rows)))
+    for r in range(len(exact_rows)):
+        rest = [i for i in kept if i != r]
+        if not _feasible([exact_rows[i] for i in rest], n, pins):
+            kept = rest
+    return kept
+
+
+def _random_infeasible_systems(count):
+    rng = random.Random(0)
+    while count:
+        n = rng.randint(1, 4)
+        rows = [({i: F(rng.randint(-3, 3)) for i in range(n) if rng.random() < 0.6}, F(rng.randint(-3, 2)))
+                for _ in range(rng.randint(2, 12))]
+        pins = {0: F(rng.randint(-2, 2))} if rng.random() < 0.3 else {}
+        if not _feasible(rows, n, pins):
+            count -= 1
+            yield rows, n, pins
+
+
 def test_conflict_rows_are_minimal():
-    """Rows 0 and 2, and rows 1 and 2, are each infeasible; the named set is the first by row order and every
-    named row is needed."""
+    """Rows 0 and 2, and rows 1 and 2, are each infeasible; the named set is the deletion filter's in row order
+    (row 0 is dropped since rows 1 and 2 still conflict) and every named row is needed."""
     rows = _rows([({A: 1}, -1), ({A: 1}, -2), ({A: -1}, -1), ({B: 1}, 5)])
     exact = [({0: F(1)}, F(-1)), ({0: F(1)}, F(-2)), ({0: F(-1)}, F(-1)), ({1: F(1)}, F(5))]
     named = sorted(solve._minimal_conflict(exact, 2, {}))
@@ -457,6 +481,35 @@ def test_conflict_rows_are_minimal():
         assert _feasible([exact[r] for r in named if r != dropped], 2)
     with pytest.raises(solve.Infeasible, match=r"; conflicting rows: row 1; row 2$"):
         solve._solve_axis(rows, [A, B], [B], "width", {})
+
+
+def test_conflict_is_the_row_order_deletion_filter():
+    """On random infeasible systems (some with a pin) the named rows are exactly the plain deletion filter's."""
+    for rows, n, pins in _random_infeasible_systems(80):
+        assert sorted(solve._minimal_conflict(rows, n, pins)) == _deletion_filter(rows, n, pins), (rows, pins)
+
+
+def test_conflict_does_not_depend_on_the_solver_witness(monkeypatch):
+    """Witnesses steered by random objectives (other vertices, as another HiGHS build may return) differ, yet the
+    named rows do not."""
+    systems = list(_random_infeasible_systems(20))
+    expected = [sorted(solve._minimal_conflict(*system)) for system in systems]
+    first_supports = [set() for _ in systems]
+    for seed in range(5):
+        rng = random.Random(seed)
+        seen = []
+
+        def steered(rows, n, pins, cost):
+            support = farkas_support(rows, n, pins, [rng.random() + 0.01 for _ in cost])
+            seen.append(None if support is None else tuple(support))
+            return support
+
+        monkeypatch.setattr(solve, "farkas_support", steered)
+        for k, system in enumerate(systems):
+            seen.clear()
+            assert sorted(solve._minimal_conflict(*system)) == expected[k]
+            first_supports[k].add(seen[0])
+    assert sum(len(supports) > 1 for supports in first_supports) >= 5
 
 
 def test_a_conflict_of_pins_alone_is_minimal():
@@ -518,3 +571,13 @@ def test_a_parameter_free_growing_sum_has_no_stable_parameterization():
     with pytest.raises(solve.Infeasible, match=r"conflicting rows: term of F\[total\]; total is O\(1\) at init$"):
         derive_for(graph("sum"), ADAM)
     assert derive_for(graph("mean"), ADAM).unmet() == {}
+
+
+def test_each_kept_row_is_proved_needed_by_an_exact_point(monkeypatch):
+    def broken(*args):
+        raise ValueError("could not reconstruct exact primal point")
+
+    monkeypatch.setattr(solve, "rational_point", broken)
+    exact = [({0: F(1)}, F(-1)), ({0: F(-1)}, F(-1))]
+    with pytest.raises(ValueError, match="could not reconstruct exact primal point"):
+        solve._minimal_conflict(exact, 1, {})

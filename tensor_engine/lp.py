@@ -171,29 +171,46 @@ class FeasibleRows(ValueError):
     """The rows (with the fixed coordinates) have a point, so there is no infeasibility witness."""
 
 
+def farkas_support(rows: Sequence[Row], n: int, fixed: dict[int, Fraction],
+                   cost: Sequence[float]) -> list[int] | None:
+    """Float support of a Farkas witness that ``rows`` are infeasible with ``fixed`` coordinates (None when they are
+    feasible); among witnesses, one minimising ``cost``."""
+    from scipy.optimize import linprog
+
+    free = {i: k for k, i in enumerate(i for i in range(n) if i not in fixed)}
+    data, rows_at, columns = [], [], []
+    for r, (form, bound) in enumerate(rows):
+        for i, coefficient in form.items():
+            if i in free:
+                data.append(float(coefficient))
+                rows_at.append(free[i])
+                columns.append(r)
+        adjusted = bound - sum(form.get(i, Fraction(0)) * value for i, value in fixed.items())
+        if adjusted:
+            data.append(float(adjusted))
+            rows_at.append(len(free))
+            columns.append(r)
+    matrix = _sparse().csr_matrix((data, (rows_at, columns)), shape=(len(free) + 1, len(rows)))
+    result = linprog(list(cost), A_eq=matrix, b_eq=[0.0] * len(free) + [-1.0], bounds=(0, None), method="highs")
+    if result.status == 2:      # the Farkas system is infeasible exactly when the rows are feasible
+        return None
+    if not result.success:
+        raise ValueError("could not construct an infeasibility witness")
+    return [r for r, value in enumerate(result.x) if value > TOL]
+
+
 def infeasibility_witness(rows: Sequence[Row], n: int,
                           fixed: dict[int, Fraction]) -> dict[int, Fraction]:
     """Return an exact Farkas witness that ``rows`` are infeasible with ``fixed`` coordinates."""
-    from scipy.optimize import linprog
-
     if not rows:
         raise FeasibleRows("no rows")
-    free = [i for i in range(n) if i not in fixed]
-    adjusted = [bound - sum(form.get(i, Fraction(0)) * value for i, value in fixed.items())
-                for form, bound in rows]
-    equalities = [[float(form.get(i, 0)) for r, (form, _) in enumerate(rows)] for i in free]
-    equalities.append([float(value) for value in adjusted])
-    result = linprog([0.0] * len(rows), A_eq=equalities,
-                     b_eq=[0.0] * len(free) + [-1.0], bounds=(0, None), method="highs")
-    if result.status == 2:      # the Farkas system is infeasible exactly when the rows are feasible
+    support = farkas_support(rows, n, fixed, [0.0] * len(rows))
+    if support is None:
         raise FeasibleRows("the rows are feasible")
-    if not result.success:
-        raise ValueError("could not construct an infeasibility witness")
-    support = [r for r, value in enumerate(result.x) if value > TOL]
-    equations = []
-    for i in free:
-        equations.append(({r: rows[r][0].get(i, Fraction(0)) for r in support}, Fraction(0)))
-    equations.append(({r: adjusted[r] for r in support}, Fraction(-1)))
+    equations = [({r: rows[r][0].get(i, Fraction(0)) for r in support}, Fraction(0))
+                 for i in range(n) if i not in fixed]
+    equations.append(({r: rows[r][1] - sum(rows[r][0].get(i, Fraction(0)) * value for i, value in fixed.items())
+                       for r in support}, Fraction(-1)))
     repaired = _solve_exact(equations, support)
     if repaired is None or any(value < 0 for value in repaired.values()):
         raise ValueError("could not repair an infeasibility witness")

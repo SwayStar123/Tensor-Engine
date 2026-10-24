@@ -72,8 +72,9 @@ from .errors import CaseSplitLimitError, CertificateValidationError, DerivationE
 from .exponents import ONE, Affine, Envelope, Mono, Var, mono_max, mono_min, ray_label
 from .graph import Graph, Op, Param, Tensor, along_scale
 from .lp import Certificate as SolveCertificate
-from .lp import SearchCertificate, SearchNode, highs_status
-from .lp import FeasibleRows, exact_dual, infeasibility_witness, rational_point, verify as verify_certificate
+from .lp import Polyhedron, SearchCertificate, SearchNode, highs_status
+from .lp import FeasibleRows, exact_dual, farkas_support, infeasibility_witness, rational_point
+from .lp import verify as verify_certificate
 from .param_geometry import ParamGeometry, param_geometry
 from .parametric import ParametricBranch, ParametricFamily, ParametricPin, ParametricRow
 from ._parametric_affine import WorkBudgetExceeded
@@ -1077,18 +1078,44 @@ def _certify_branches(rows, variables, order, axis, pinned, desiderata, result, 
 
 
 def _minimal_conflict(exact_rows, n: int, pins: dict[int, Fraction]) -> dict[int, Fraction]:
-    """An exact Farkas witness over a minimal infeasible subset of the rows: the deletion filter in row order over the
-    support of the first witness (so the subset depends on the witness support HiGHS returns)."""
-    kept = sorted(infeasibility_witness(exact_rows, n, pins))
-    for r in list(kept):
-        rest = [i for i in kept if i != r]
-        try:
-            infeasibility_witness([exact_rows[i] for i in rest], n, pins)
-        except FeasibleRows:                    # r is needed; any other failure is a bug and propagates
+    """An exact Farkas witness over the canonical minimal infeasible subset of the rows: the deletion filter over all
+    rows in row order (drop row r when the rows still kept are infeasible without it), i.e. the irreducible subset
+    with the lexicographically smallest characteristic vector, whichever witnesses the solver returns.
+
+    A witness of the kept rows that avoids r proves them infeasible without r, so only rows in the current witness
+    are tested; witnesses are steered toward late rows so early rows are skipped. The decisions are float; the final
+    exact witness proves every removal and an exact point of the kept rows without r proves each kept row needed."""
+    m = len(exact_rows)
+
+    def support(subset: list[int]) -> set[int] | None:
+        found = farkas_support([exact_rows[i] for i in subset], n, pins, [float(m - i) for i in subset])
+        return None if found is None else {subset[k] for k in found}
+
+    kept = list(range(m))
+    witness = support(kept)
+    if witness is None:
+        raise FeasibleRows("the rows are feasible")
+    for r in range(m):
+        if r not in witness:
+            kept.remove(r)
             continue
-        kept = rest
-    witness = infeasibility_witness([exact_rows[i] for i in kept], n, pins)
-    return {kept[i]: y for i, y in witness.items()}
+        rest = [i for i in kept if i != r]
+        found = support(rest) if rest else None
+        if found is None:
+            if rest:
+                _exact_point([exact_rows[i] for i in rest], n, pins)
+            continue
+        kept, witness = rest, found
+    final = infeasibility_witness([exact_rows[i] for i in kept], n, pins)
+    return {kept[k]: y for k, y in final.items()}
+
+
+def _exact_point(exact_rows, n: int, pins: dict[int, Fraction]) -> list[Fraction]:
+    """An exact point of rows with the pins (rows the Farkas LP found feasible); ValueError when there is none."""
+    result = Polyhedron(exact_rows, n).maximize({}, pins)
+    if not result.optimal:
+        raise ValueError(f"the Farkas system finds rows feasible that HiGHS calls {result.status}")
+    return rational_point(exact_rows, pins, result.x)
 
 
 def _infeasible(constraint_set: str, rows, exact_rows, variables: list[Var], pins: dict[int, Fraction], axis,
