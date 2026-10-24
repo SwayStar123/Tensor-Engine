@@ -109,7 +109,7 @@ class Softmax(Primitive):
 
         from ..step_constants import StepRule, mixed_gaussian
         score_rms, mask = sc.ctx.notes[op.output]
-        keys = finite_keys(op, sc.ctx, sc.seq_len)
+        keys = finite_keys(op, sc.ctx)
         back = softmax_backward_energy(sc.seq_len, score_rms, SOFTMAX_BACKWARD_SECOND_MOMENT.formula, mask, keys)
 
         def backward(gp):

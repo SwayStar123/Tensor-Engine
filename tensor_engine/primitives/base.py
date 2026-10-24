@@ -503,36 +503,9 @@ def count_attrs(key_count) -> dict:
     return {} if key_count is None else {"position_count": key_count}
 
 
-def finite_keys(op, ctx, seq_len: int) -> int:
-    """The number of key positions an attention op mixes over: its finite count at the context's input extents."""
-    return evaluate_position_count(op.attrs.get("position_count"), seq_len, ctx.position_extents)
-
-
-def evaluate_position_count(expr, seq_len: int, extents=None) -> int:
-    if expr is None:
-        return seq_len
-    if isinstance(expr, int):
-        return expr
-    kind, *args = expr
-    if kind == "input":
-        key = (args[0], args[1])
-        if extents is None or key not in extents:
-            raise ValueError(f"position count requires concrete extent for input {args[0]!r} axis {args[1]}")
-        return extents[key]
-    if kind == "slice":
-        size = evaluate_position_count(args[0], seq_len, extents)
-        return len(range(size)[slice(*args[1:])])
-    values = [evaluate_position_count(arg, seq_len, extents) for arg in args]
-    if kind == "add":
-        return sum(values)
-    if kind == "mul":
-        result = 1
-        for value in values:
-            result *= value
-        return result
-    if kind == "floordiv":
-        return values[0] // values[1]
-    raise ValueError(f"unknown position-count expression {expr!r}")
+def finite_keys(op, ctx) -> int:
+    """The number of key positions an attention op mixes over: its finite count at the context's shape."""
+    return ctx.position_count(op.attrs.get("position_count"))
 
 
 def mix(a: Moments, b: Moments) -> Moments:

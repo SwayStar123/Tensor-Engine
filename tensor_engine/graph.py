@@ -18,6 +18,7 @@ from __future__ import annotations
 import copy
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
+from typing import Union
 
 from .assumptions import Stated
 from .activations import of_scale
@@ -40,66 +41,56 @@ def total_size(dims: tuple[Dim, ...]) -> Mono:
     return result
 
 
+# an exact count at a shape (`torch_ops.Context.position_count`): None (the sequence length), an int, "batch", or a
+# tuple expression over graph-input axes ("input", name, axis)
+CountExpr = Union[None, int, str, tuple]
+
+
 @dataclass(frozen=True)
-class Positions:
-    """A reduced position axis: how its count scales and the exact count at a shape (`evaluate_position_count`'s
-    expression; None: the sequence length)."""
+class Count:
+    """A reduced batch or position axis: how its count scales and its exact count ``expr`` at a shape."""
     scale: Mono
-    count: object = None
+    expr: CountExpr = None
 
 
 @dataclass(frozen=True)
 class Reduction:
-    """The entries a statistic sums over: one extent per reduced axis ("batch", a `Dim`, `Positions`, the graph's
-    sequence `Mono` or a fixed count) and, for physical axes, the executed tensor's axes (None: its trailing dims or
-    batch positions). ``clamp``: an l2 norm clamped below at its eps instead of eps added to its square."""
-    extents: tuple
-    execute_axes: tuple[int, ...] | None = None
-    clamp: bool = False
+    """The entries a norm's statistic sums over: one extent per reduced axis (a feature `Dim` or a `Count`) and the
+    executed tensor's axes holding them (None: the trailing feature dims, the extents)."""
+    extents: tuple[Dim | Count, ...]
+    axes: tuple[int, ...] | None = None
 
     @staticmethod
-    def of(graph: "Graph", extents: tuple, name: str, execute_axes: tuple[int, ...] | None = None,
-           clamp: bool = False, rank: int | None = None) -> "Reduction":
-        """A reduction whose every extent has a known count: the graph's sequence (``seq_len``) or exact `Positions`.
-        ``execute_axes`` (one per extent, distinct, inside the executed tensor's ``rank``): where it stores them."""
-        from .primitives.base import evaluate_position_count
-        if execute_axes is not None:
-            if rank is None or len(execute_axes) != len(extents) or len(set(execute_axes)) != len(execute_axes) \
-                    or any(not 0 <= axis < rank for axis in execute_axes):
-                raise ValueError(f"{name}: executed axes {execute_axes} of rank {rank} do not match the "
-                                 f"{len(extents)} reduced axes")
-        checked = []
-        for extent in extents:
-            if isinstance(extent, Mono) and extent == graph.seq:
-                extent = Positions(extent)
-            if isinstance(extent, Positions):
-                try:
-                    evaluate_position_count(extent.count, 1, graph.position_extents)
-                except ValueError as error:
-                    raise ValueError(f"{name}: {error}") from error
-            elif not (extent == "batch" or isinstance(extent, Dim) or (isinstance(extent, int)
-                                                                       and not isinstance(extent, bool))):
-                raise ValueError(f"{name}: reduction extent {extent!r} is neither the batch, a feature, a fixed "
-                                 f"count nor a position with a known count (the graph's sequence is {graph.seq})")
-            checked.append(extent)
-        return Reduction(tuple(checked), execute_axes, clamp)
+    def of(extents: tuple[Dim | Count, ...], name: str,
+           executed: tuple[tuple[int, ...], int] | None = None) -> "Reduction":
+        """A checked reduction; ``executed``: the (axes, rank) of the executed tensor holding the extents, one distinct
+        axis per extent (None: the extents are the trailing feature dims)."""
+        if any(not isinstance(extent, (Dim, Count)) for extent in extents):
+            raise ValueError(f"{name}: reduction extents {extents} are neither feature dims nor counts")
+        if executed is None:
+            if any(not isinstance(extent, Dim) for extent in extents):
+                raise ValueError(f"{name}: a reduction over the trailing dims reduces feature dims only")
+            return Reduction(tuple(extents))
+        axes, rank = executed
+        if len(axes) != len(extents) or len(set(axes)) != len(axes) or any(not 0 <= a < rank for a in axes):
+            raise ValueError(f"{name}: executed axes {axes} of rank {rank} do not match the {len(extents)} reduced "
+                             "axes")
+        return Reduction(tuple(extents), tuple(axes))
 
     @property
     def size(self) -> Mono:
-        """The count's scaling (fixed counts are O(1)); construct via `of`, which checks the extents."""
         result = ONE
         for extent in self.extents:
-            if extent == "batch":
-                result = result + Mono.of(batch=1)
-            elif isinstance(extent, Dim):
-                result = result + extent.size
-            elif isinstance(extent, Positions):
-                result = result + extent.scale
+            result = result + (extent.size if isinstance(extent, Dim) else extent.scale)
         return result
 
     def mapped(self, scale) -> "Reduction":
-        return replace(self, extents=tuple(replace(e, scale=scale(e.scale)) if isinstance(e, Positions) else e
+        return replace(self, extents=tuple(replace(e, scale=scale(e.scale)) if isinstance(e, Count) else e
                                            for e in self.extents))
+
+    def __str__(self) -> str:
+        names = ",".join(e.name if isinstance(e, Dim) else f"{e.expr}~{e.scale}" for e in self.extents)
+        return f"({names})" + ("" if self.axes is None else "@" + ",".join(map(str, self.axes)))
 
 
 def parameter_axes(x_dims: tuple[Dim, ...], dims: tuple[Dim, ...], name: str) -> tuple[int, ...]:
@@ -258,7 +249,8 @@ class Graph:
         self.unit_tensors: list[Tensor] = []
         self.depth_tied: set[str] = set()      # parameters shared by every layer of their stream's block (`tie_depth`)
         self.stated: list[Stated] = []
-        self.position_extents: dict[tuple[str, int], int] = {}   # (graph input, axis) -> its traced position count
+        # (graph input, axis) -> its traced base extent and how that extent scales (`torch_ops.Context.position_count`)
+        self.position_extents: dict[tuple[str, int], tuple[int, Mono | None]] = {}
 
     # ----- declarations -------------------------------------------------------------
     def dim(self, name: str, **axes: Number) -> Dim:
@@ -406,6 +398,8 @@ class Graph:
 
         g = copy.deepcopy(self)
         g.seq, g.positions, g.uses = mapped(g.seq), mapped(g.positions), mapped(g.uses)
+        g.position_extents = {key: (base, None if scale is None else mapped(scale))
+                              for key, (base, scale) in g.position_extents.items()}
         for d in g.dims.values():
             object.__setattr__(d, "size", mapped(d.size))    # shared by every tensor and param using it
         for tensor in g.tensors.values():

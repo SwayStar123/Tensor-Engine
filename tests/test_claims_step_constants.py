@@ -243,7 +243,7 @@ def test_the_softmax_backward_energy_reads_the_claims_formula(monkeypatch):
     class Context:
         class ctx:
             notes = {"out": (1.0, "causal")}
-            position_extents = None
+            position_count = staticmethod(lambda expr: 8)       # the op has no key count: the 8 query positions
         seq_len = 8
 
     op = type("Op", (), {"output": "out", "attrs": {}})()

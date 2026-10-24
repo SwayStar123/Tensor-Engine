@@ -55,7 +55,7 @@ from tensor_engine.exponents import Envelope
 from tensor_engine.assumptions import USES_RANK
 from tensor_engine.calculus import ADAM, MUON, SGD, Chain, Orthogonal, Sphere
 from tensor_engine.update_norms import Balanced, UnitRMS
-from tensor_engine.graph import Positions, along_scale, total_size
+from tensor_engine.graph import Reduction, along_scale, total_size
 from tensor_engine.param_geometry import is_lookup_input
 from tensor_engine.model_zoo import models as M
 from tests.branch_coverage import HAVE_MONITORING, BranchRecorder, window
@@ -407,8 +407,7 @@ def _op_fields(op) -> dict:
     f = {"kind": op.kind, "fn": at.get("fn", "-"), "pname": _name(p.name) if p else "_",
          "pin": _m(p.fan_in) if p else "1", "pout": _m(p.fan_out) if p else "1",
          "transpose": "1" if at.get("transpose") else "0", "norm_kind": at.get("norm_kind") or "-",
-         "over": _m(at["reduction"].size if op.kind == "norm" else total_size(_dims(at["over"])))
-         if "over" in at else "_",
+         "over": _m(at["over"].size if op.kind == "norm" else total_size(_dims(at["over"]))) if "over" in at else "_",
          "normalized": "1" if at.get("normalized") else "0",
          "normalize": "1" if at.get("normalize") else "0",
          "same": "1" if len(op.inputs) >= 2 and op.inputs[0] is op.inputs[1] else "0",
@@ -1912,7 +1911,7 @@ def _build_attribute_encoding_witnesses(*, trust_recorded_reads=False):
         "batched": (False, True), "transpose": (False, True), "erase": (False, True),
         "slots": (("q", "k", "v", "beta", "decay"), ("q", "k", "v", "decay", "beta")),
     }
-    fields = {"support_over": "routed_output", "over": "over", "reduction": "over"}
+    fields = {"support_over": "routed_output", "over": "over"}
     witnesses = {}
     _, supplemental = _attribute_supplemental_calls()
     contexts = {}
@@ -1956,13 +1955,10 @@ def _build_attribute_encoding_witnesses(*, trust_recorded_reads=False):
                 elif attr in {"over", "kernel", "block", "rows", "targets"}:
                     pair = (graph.dim(f"encoding_a_{len(graph.dims)}", width=1),
                             graph.dim(f"encoding_b_{len(graph.dims)}", width=3))
-                elif attr == "reduction":
-                    pair = tuple(replace(saved[attr], extents=(Positions(Mono.of(width=power)),))
-                                 for power in (1, 3))
                 else:
                     pair = values.get(attr, (Mono(), Mono.of(width=1)))
                 if attr in {"over", "targets"}:
-                    pair = tuple((value,) for value in pair)
+                    pair = tuple(Reduction((value,)) if owner.kind == "norm" else (value,) for value in pair)
                 calls = []
                 try:
                     for value in pair:
@@ -1989,8 +1985,6 @@ def _build_attribute_encoding_witnesses(*, trust_recorded_reads=False):
                         encoded.append(str(int(value)))
                     elif isinstance(value, Mono):
                         encoded.append(_m(value))
-                    elif attr == "reduction":
-                        encoded.append(_m(value.size))
                     elif isinstance(value, tuple):
                         encoded.append("|".join(value))
                     else:

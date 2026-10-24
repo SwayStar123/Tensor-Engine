@@ -102,7 +102,7 @@ class Attend(Primitive):
 
     def predict(self, op, xs, ctx):
         score_rms, mask = ctx.notes[op.inputs[0]]
-        keys = finite_keys(op, ctx, ctx.seq_len)
+        keys = finite_keys(op, ctx)
         return attend_out(ctx.seq_len, score_rms, xs[1][0], xs[1][1], mask=mask, key_count=keys)
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
@@ -114,7 +114,7 @@ class Attend(Primitive):
         from ..use_kernels import Uses, equicorrelated
         score_rms, mask = sc.ctx.notes[op.inputs[0]]
         t = sc.seq_len
-        keys = finite_keys(op, sc.ctx, t)
+        keys = finite_keys(op, sc.ctx)
         energy = softmax_forward_energy(t, score_rms, mask, keys)
         value = xs[1].rho if xs[1].rho_across is None else xs[1].rho_across
         across = attend_across(t, score_rms, value, mask, keys)

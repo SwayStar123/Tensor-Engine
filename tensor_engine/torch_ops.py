@@ -18,8 +18,9 @@ import torch
 import torch.nn.functional as F
 
 from .activations import torch_functions
-from .graph import Dim, Op, Positions
-from .primitives.base import Moments, evaluate_position_count
+from .exponents import Mono
+from .graph import CountExpr, Dim, Op
+from .primitives.base import Moments
 
 ACTIVATIONS = torch_functions()      # name -> executed function (`activations.ACTIVATIONS`)
 
@@ -190,29 +191,20 @@ def act(x: torch.Tensor, fn: str) -> torch.Tensor:
     return ACTIVATIONS[fn](x)
 
 
-def norm(x: torch.Tensor, n_over: int, gain: torch.Tensor | None = None, eps: float = 1e-12,
-         kind: str = "rms", batch_positions: bool = False, feature_axis: int | None = None,
-         reduce_axes: tuple[int, ...] | None = None, clamp_eps: bool = False) -> torch.Tensor:
-    """Normalise over the trailing ``n_over`` dims, optionally times a gain: "rms" (RMSNorm, entries of
-    size 1) or "l2" (unit L2 norm, entries of size D^-1/2). ``reduce_axes`` (of ``x``) replace the trailing dims;
-    ``clamp_eps``: the l2 norm is clamped below at ``eps`` (``F.normalize``) instead of ``eps`` added to its square."""
-    if batch_positions and reduce_axes is not None:
-        raise ValueError("batch-position statistics have no explicit reduction axes")
-    dims = tuple(range(x.dim() - n_over, x.dim()))
-    if batch_positions and kind == "layer" and feature_axis is not None:
-        axis = feature_axis % x.dim()
-        canonical = x.movedim(axis, 1)
-        out = F.batch_norm(canonical, None, None, gain, None, True, 0.0, eps)
-        return out.movedim(1, axis)
-    if reduce_axes is not None:
-        dims = tuple(axis % x.dim() for axis in reduce_axes)
-    elif batch_positions:
-        features = dims if feature_axis is None else (feature_axis % x.dim(),)
-        dims = tuple(k for k in range(x.dim()) if k not in features)
+def norm(x: torch.Tensor, dims: tuple[int, ...], gain: torch.Tensor | None = None, eps: float = 1e-12,
+         kind: str = "rms", clamp: bool = False, channel_axis: int | None = None) -> torch.Tensor:
+    """Normalise over ``dims``, optionally times a gain (along ``channel_axis``, else the trailing dims): "rms"
+    (RMSNorm, entries of size 1), "layer" (centred first) or "l2" (unit L2 norm, entries of size D^-1/2). ``clamp``: the
+    l2 norm is clamped below at ``eps`` (``F.normalize``) instead of ``eps`` added to its square."""
+    dims = tuple(sorted(axis % x.dim() for axis in dims))
+    channel = None if channel_axis is None else channel_axis % x.dim()
+    if kind == "layer" and channel is not None and dims == tuple(k for k in range(x.dim()) if k != channel):
+        out = F.batch_norm(x.movedim(channel, 1), None, None, gain, None, True, 0.0, eps)     # torch's BatchNorm kernel
+        return out.movedim(1, channel)
     if kind == "layer":
         x = x - x.mean(dims, keepdim=True)
     if kind == "l2":
-        if clamp_eps:       # `F.normalize`'s form: its norm has a finite gradient at zero
+        if clamp:       # `F.normalize`'s form: its norm has a finite gradient at zero
             out = x / torch.linalg.vector_norm(x, dim=dims, keepdim=True).clamp_min(eps)
         else:
             out = x * torch.rsqrt(x.pow(2).sum(dims, keepdim=True) + eps)
@@ -220,9 +212,9 @@ def norm(x: torch.Tensor, n_over: int, gain: torch.Tensor | None = None, eps: fl
         out = x * torch.rsqrt(x.pow(2).mean(dims, keepdim=True) + eps)
     if gain is None:
         return out
-    if batch_positions and feature_axis is not None:
+    if channel is not None:
         shape = [1] * x.dim()
-        shape[feature_axis % x.dim()] = gain.numel()
+        shape[channel] = gain.numel()
         gain = gain.reshape(shape)
     return out * gain
 
@@ -301,7 +293,8 @@ class Context:
     unit: bool = False                            # unit scaling: stored weights start at unit entries
     seq_len: int | None = None                    # positions (init-RMS prediction)
     batch: int | None = None                      # sequences (init-RMS prediction of a batch reduction)
-    position_extents: Mapping[tuple[str, int], int] | None = None  # concrete graph-input position sizes for predictions
+    ratios: Mapping[str, float] = field(default_factory=dict)      # axis -> current / base (`Shape.ratios`)
+    position_extents: Mapping[tuple[str, int], tuple[int, Mono | None]] = field(default_factory=dict)  # `Graph`'s
     notes: dict = field(default_factory=dict)     # what an op hands its consumers in one prediction pass
     init_op: Callable[[Op], Op] | None = None     # the use a parameter is initialised at (None: the op itself)
     training: bool = True                         # training mode (random ops such as dropout draw their masks)
@@ -313,17 +306,35 @@ class Context:
     def numel(self, dims) -> int:
         return math.prod(self.size(d) for d in dims)
 
-    def extent(self, extent) -> int:
-        """The count of one `Reduction` extent at this shape."""
-        if extent == "batch":
-            if self.batch is None:
-                raise ValueError("a reduction over the batch axis needs the batch size")
-            return self.batch
-        if isinstance(extent, Dim):
-            return self.size(extent)
-        if isinstance(extent, Positions):
-            return evaluate_position_count(extent.count, self.seq_len, self.position_extents)
-        return extent
+    def position_count(self, expr: CountExpr) -> int:
+        """The exact count ``expr`` (`graph.Count`) at this shape: a graph input's axis is its traced base extent
+        scaled to the current ratios (an extent of no power-law scale is known at the base shape only)."""
+        if expr is None or expr == "batch":
+            count = self.seq_len if expr is None else self.batch
+            if count is None:
+                raise ValueError(f"a count of the {'positions' if expr is None else 'batch'} needs its size")
+            return count
+        if isinstance(expr, int):
+            return expr
+        kind, *args = expr
+        if kind == "input":
+            if (args[0], args[1]) not in self.position_extents:
+                raise ValueError(f"position count requires concrete extent for input {args[0]!r} axis {args[1]}")
+            base, scale = self.position_extents[args[0], args[1]]
+            if scale is None and any(ratio != 1 for ratio in self.ratios.values()):
+                raise ValueError(f"input {args[0]!r} axis {args[1]}: its traced extents are not a power law of the "
+                                 "scaling axes, so its count is known at the base shape only")
+            return base if scale is None else round(base * scale.value(self.ratios))
+        if kind == "slice":
+            return len(range(self.position_count(args[0]))[slice(*args[1:])])
+        values = [self.position_count(arg) for arg in args]
+        if kind == "add":
+            return sum(values)
+        if kind == "mul":
+            return math.prod(values)
+        if kind == "floordiv":
+            return values[0] // values[1]
+        raise ValueError(f"unknown position-count expression {expr!r}")
 
     def numeric(self, op: Op, attribute: str) -> float:
         return op.attrs[attribute] if self.constant is None else self.constant(op, attribute)

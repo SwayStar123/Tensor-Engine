@@ -7,7 +7,8 @@ from fractions import Fraction
 import pytest
 import torch
 
-from tensor_engine import ADAM, MUON, SGD, Graph, derive_for, parameterize
+from tensor_engine import ADAM, MUON, SGD, Graph, Mono, derive_for, parameterize
+from tensor_engine.graph import Count, Reduction
 from tensor_engine.torch_optim import orthogonalise
 from tensor_engine.tp import BASE_EPS
 from tensor_engine.tp.compare import compare
@@ -479,23 +480,24 @@ def test_update_null_tests_run_on_the_update_sums(opt):
     assert [str(r) for r in _bad(rows)] == []
 
 
-def _clamped_l2_graph(over_width: bool, clamp: bool = True) -> Graph:
-    """x -> W_in (width) -> l2 clamped at eps over the width dim (or, competing, over the fixed output dim) -> W_out."""
+def _clamped_l2_graph(over_width: bool, clamp: bool = True, zero_init: bool = False) -> Graph:
+    """x -> W_in (width) -> l2 clamped at eps = 100 (above its base-width norm) over the width dim (or, competing, over
+    the fixed output dim) -> W_out; unclamped: eps = 0."""
     g = Graph()
     d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
-    h = g.linear(g.input("x", d_in), n, "W_in")
+    h = g.linear(g.input("x", d_in), n, "W_in", zero_init=zero_init)
     if over_width:
-        h = g.norm(h, "nrm", gain=False, kind="l2", eps=1e-3 if clamp else 0.0, clamp=clamp)
+        h = g.norm(h, "nrm", gain=False, kind="l2", eps=100.0 if clamp else 0.0, clamp=clamp)
     y = g.linear(h, d_out, "W_out")
     if not over_width:
-        y = g.norm(y, "nrm", gain=False, kind="l2", eps=1e-3 if clamp else 0.0, clamp=clamp)
+        y = g.norm(y, "nrm", gain=False, kind="l2", eps=100.0 if clamp else 0.0, clamp=clamp)
     g.loss(y)
     return g
 
 
 def test_clamped_l2_limit_follows_the_unclamped_map_where_its_norm_grows():
-    """The norm of the width-dim entries grows like r^1/2, so the clamp at the fixed eps never binds: the limit is the
-    eps = 0 normaliser's (`F.normalize` over a feature axis)."""
+    """The norm of the width-dim entries grows like r^1/2, so the clamp at the fixed eps never binds in the limit: it is
+    the eps = 0 normaliser's (`F.normalize` over a feature axis), although the clamp binds at the base width."""
     traces = []
     for clamp in (True, False):
         g = _clamped_l2_graph(over_width=True, clamp=clamp)
@@ -509,10 +511,24 @@ def test_clamped_l2_limit_follows_the_unclamped_map_where_its_norm_grows():
         assert clamped.values[0][key].value_rms(8) == pytest.approx(plain.values[0][key].value_rms(8), rel=1e-9)
 
 
-def test_clamped_l2_limit_rejects_a_norm_of_order_one():
-    """Over the fixed output dim the norm is Theta(1): the clamp at eps competes with it."""
-    g = _clamped_l2_graph(over_width=False)
+@pytest.mark.parametrize(("over_width", "zero_init"), [(False, False), (True, True)])
+def test_clamped_l2_limit_rejects_a_norm_that_does_not_grow(over_width, zero_init):
+    """Over the fixed output dim the norm is Theta(1), and a zero-initialised input has no leading order: the clamp at
+    eps competes with it."""
+    g = _clamped_l2_graph(over_width=over_width, zero_init=zero_init)
     d = derive_for(g, SGD)
     model = LimitModel(g, d, parameterize(d, SGD), SGD, MLP_BASE, base_lr=0.5, virtual=32, seed=0)
     with pytest.raises(NotImplementedError, match="clamp may bind"):
+        model.train(TOKENS, TARGETS, 1)
+
+
+def test_tp_limit_rejects_a_norm_over_executed_axes():
+    g = Graph()
+    d_in, n = g.dim("in"), g.dim("hidden", width=1)
+    h = g.linear(g.input("x", d_in), n, "W_in")
+    over = Reduction.of((Count(Mono.of(batch=1), "batch"),), "nrm", ((0,), 3))
+    g.loss(g.linear(g.norm(h, "nrm", gain=False, kind="l2", over=over), g.dim("out"), "W_out"))
+    d = derive_for(g, SGD)
+    model = LimitModel(g, d, parameterize(d, SGD), SGD, MLP_BASE, base_lr=0.5, virtual=32, seed=0)
+    with pytest.raises(NotImplementedError, match="reduces executed axes"):
         model.train(TOKENS, TARGETS, 1)

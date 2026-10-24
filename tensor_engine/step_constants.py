@@ -918,7 +918,7 @@ def step_constants(model, optimizer, *, batch: int = 1, seq_len: int = 1, data: 
     graph = model.graph
     if graph.depth_tied:
         raise NotImplementedError("first-step constants for depth-tied parameters require aggregation of shared-use gradient laws")
-    ctx = replace(model.ctx, seq_len=seq_len, batch=batch, notes={})
+    ctx = replace(model.ctx, seq_len=seq_len, notes={})
     data = data or DataLaw()
     if data.transitions is not None:
         raise NotImplementedError("first-step constants of a Markov data law: its targets depend on the inputs")
@@ -944,8 +944,7 @@ def step_constants(model, optimizer, *, batch: int = 1, seq_len: int = 1, data: 
                   if t.name in input_stats else _input_stat(t, sc))
               for t in graph.tensors.values() if t.producer is None}
     forward: dict[str, list[Stat]] = {}
-    # one position per sequence (a position reduction then counts 1 if it is the sequence, else its traced extent)
-    ctx1 = replace(ctx, seq_len=1, notes={})
+    ctx1 = replace(ctx, seq_len=1, notes={})          # one position per sequence: the correlation between two sequences
     for op, layer, ins in instances:
         xs = [inputs[t] if i is None else stats[i] for t, i in zip(op.inputs, ins)]
         y = of(op).predict(op, [(x.rms, x.rho) for x in xs], ctx)
@@ -1134,7 +1133,7 @@ def _input_stat(t, sc) -> Stat:
 
 def _input_positions(t, sc) -> int:
     """Concrete position extent of a graph input, or the loss/query extent when it has no traced position lineage."""
-    extents = [extent for (name, _), extent in sc.ctx.position_extents.items() if name == t.name]
+    extents = [sc.ctx.position_count(("input", name, k)) for name, k in sc.ctx.position_extents if name == t.name]
     if len(extents) > 1 and len(set(extents)) != 1:
         raise ValueError(f"{t.name}: several position axes have different extents {extents}")
     return extents[0] if extents else sc.seq_len
