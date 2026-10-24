@@ -64,8 +64,7 @@ def init_(model):
         elif kind == "orthogonal":
             std, members, rows = value
             for member in p.view(members, rows, -1):
-                dtype = torch.promote_types(member.dtype, torch.float32)
-                draw = torch.empty(member.shape, dtype=dtype, device=member.device)
+                draw = torch.empty(member.shape, dtype=torch.promote_types(p.dtype, torch.float32), device=p.device)
                 member.copy_(torch.nn.init.orthogonal_(draw, gain=std * max(member.shape) ** 0.5))
         else:
             p.normal_(0.0, value)

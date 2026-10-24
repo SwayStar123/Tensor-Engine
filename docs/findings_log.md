@@ -18,6 +18,8 @@ the default, with the plain derived exponents as an expert mode? Not as a global
   of a given entry RMS has (Cauchy-Schwarz), and Muon's step is already normalised (operator norm <= 1.21,
   `UpdateActions`). A declared weaker coherence oversizes if false: under `derive_for(graph, ADAM)`,
   `Graph(positions=width)` moves the README MLP's hidden Adam rate from n^-1 to n^-1/2 (readout init n^-1 to n^-3/4).
+  Measured on rank-one steps (3 seeds, width 64 to 1024), the hidden layer's step then grows as n^0.41 where the
+  default's is flat (`tests/test_update_reading_bound.py`, which also checks the bound over `rules.update_gains`).
 - Other defaults can fail in the oversizing direction, and normalising does not help them, since a per-layer
   operator-norm bound does not control downstream amplification: spread attention (sharp heads, sinks), depth
   coherence (propagated changes read independently over untied blocks), GIA and vanishing Z-dot, momentum

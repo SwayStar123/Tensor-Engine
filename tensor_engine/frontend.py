@@ -79,7 +79,7 @@ from .activations import traced_functions, traced_methods, traced_modules, trace
 from .assumptions import Stated
 from .exponents import ONE, Mono
 from .graph import Dim, Graph, Op, Tensor
-from .init_law import InitLaw, orthogonal_
+from .init_law import InitLaw, matrices, orthogonal_
 from .parameterize import Rule
 from .primitives import PRIMITIVES, of
 from .torch_bridge import param_groups
@@ -353,22 +353,6 @@ class Traced:
         return {name: tuple(round(self.base_sizes[dim.name] * dim.size.value(ratios)) for dim in dims)
                 for name, dims in self.storage_member_dims.items()}
 
-    def _matrices(self, name: str, ratios: Mapping[str, float], member_shapes) -> tuple[int, int]:
-        """A stored parameter as (members, rows): its storage flattens `Param.shape` (group + out + in) in order, so
-        a member is numel(group) and its rows numel(out); stored transposed (in + out), the rows are its fan-in."""
-        if name in member_shapes:
-            return member_shapes[name]
-        param = self.graph.params[name]
-
-        def numel(dims):
-            return math.prod(round(self.base_sizes[dim.name] * dim.size.value(ratios)) for dim in dims)
-
-        if name not in self.transposed:
-            return numel(param.group_dims), numel(param.out_dims)
-        if param.group_dims:
-            raise NotImplementedError(f"{name}: orthogonal init of a stack of matrices stored transposed")
-        return 1, numel(param.in_dims)
-
     @torch.no_grad()
     def init_(self, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping[str, float],
               law: InitLaw | str = InitLaw.GAUSSIAN) -> None:
@@ -401,6 +385,10 @@ class Traced:
                                                for axis in dim.size.axes}
         ratios = self.ratios(scale, required)
         member_shapes = self._member_shapes(ratios)
+
+        def numel(dims):
+            return math.prod(round(self.base_sizes[dim.name] * dim.size.value(ratios)) for dim in dims)
+
         plan = []
         for stored_name, _ in model.named_parameters():
             name = original_parameter_name(stored_name)
@@ -417,8 +405,9 @@ class Traced:
                 continue
             scaled = value * rule.init_std.value(ratios)
             if kind == "normal" and law == InitLaw.ORTHOGONAL:
-                plan.append((name, "orthogonal", (scaled, *self._matrices(self.engine_name(name), ratios,
-                                                                          member_shapes))))
+                engine = self.engine_name(name)
+                view = member_shapes.get(engine) or matrices(self.graph.params[engine], numel, engine in self.transposed)
+                plan.append((name, "orthogonal", (scaled, *view)))
             else:
                 plan.append((name, kind, scaled))
         return plan
