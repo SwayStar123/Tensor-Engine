@@ -78,9 +78,10 @@ from . import torch_ops as ops
 from .activations import traced_functions, traced_methods, traced_modules, traced_shifted
 from .assumptions import Stated
 from .exponents import ONE, Mono
-from .graph import Dim, Graph, Op, Tensor
+from .graph import Count, Dim, Graph, Op, Reduction, Tensor
 from .parameterize import Rule
 from .primitives import PRIMITIVES, of
+from .sde import B
 from .torch_bridge import param_groups
 
 _MULTIPLIERS: dict[str, float] = {}
@@ -1427,6 +1428,14 @@ class _Builder:
     def sizes(self, node, k: int) -> tuple[int, ...]:
         return tuple(s[k] for s in self.shapes(node))
 
+    def extent(self, node, k: int) -> tuple[int, Mono | None]:
+        """Axis ``k``'s base size and its scale (None: its sizes are not a power law of the scaling axes)."""
+        sizes = self.sizes(node, k)
+        try:
+            return sizes[0], self.factor(*sizes)
+        except FrontendError:
+            return sizes[0], None
+
     def runtime_extent(self, value):
         """The runtime position extent read by an FX scalar expression, if it directly reads one."""
         if not isinstance(value, fx.Node):
@@ -1455,7 +1464,7 @@ class _Builder:
                         for k, axis in enumerate(axes) if axis.runtime_position is not None}
         for k, axis in enumerate(axes):
             if axis.runtime_position is not None:
-                self.g.position_extents[(graph_input.name, k)] = self.sizes(source, k)[0]
+                self.g.position_extents[(graph_input.name, k)] = self.extent(source, k)
 
         def rewrite(value):
             if value in replacements:
@@ -1852,7 +1861,7 @@ class _Builder:
             role = {"B": "batch", "F": "feat", "C": "feat"}.get(letter, "pos")
             dynamic = ("input", n.name, k) if role == "pos" else None
             if dynamic is not None:
-                self.g.position_extents[(n.name, k)] = self.sizes(n, k)[0]
+                self.g.position_extents[(n.name, k)] = self.extent(n, k)
             axes.append(Axis(role, self.dim(*self.sizes(n, k)) if role == "feat" else None,
                              runtime_position=dynamic,
                              source_extent=("input", n.name, k) if role != "feat" else None))
@@ -1980,11 +1989,10 @@ class _Builder:
             axes = [x.axes[0], Axis("feat", out), *position_axes]
             return Value(y, axes, physical_axes=[axis.role for axis in axes])
         if isinstance(mod, (nn.LayerNorm, nn.RMSNorm, _BatchNorm)):
-            stats = "features"
             batch_norm = isinstance(mod, _BatchNorm)
             if batch_norm:
-                # each channel normalised over the batch and the positions: the same scale rules as a feature norm
-                # (`Graph.norm` stats) when torch uses batch statistics (torch/nn/modules/batchnorm.py, `bn_training`)
+                # each channel normalised over the batch and the positions (a `Reduction`), with a feature norm's scale
+                # rules, when torch uses batch statistics (torch/nn/modules/batchnorm.py, `bn_training`)
                 batch_statistics = {m[path].training or (m[path].running_mean is None and m[path].running_var is None)
                                     for m in self.modules}
                 if len(batch_statistics) != 1:
@@ -1993,15 +2001,20 @@ class _Builder:
                 if x.axes[1].role != "feat" or [a.role for a in x.axes].count("feat") != 1:
                     raise FrontendError(f"{path}: {type(mod).__name__} over an input whose channel axis is not its "
                                         "one feature axis")
-                over, affine, stats = (x.axes[1].dim,), mod.affine, "batch_positions"
+                gain_dims, affine = (x.axes[1].dim,), mod.affine
                 channel = (x.physical_axes or x.storage_axes).index("feat")    # in executor order
+                # every axis but the channel: pairing equal roles in order leaves the reduced set unchanged
+                reduced = [k for k, axis in enumerate(x.axes) if axis.role != "feat"]
+                over = Reduction.of(self.g, tuple(self.count(n, x, k) for k in reduced), path,
+                                    (tuple(self.executed_axes(n, x)[k] for k in reduced), len(x.axes))) \
+                    if uses_batch_statistics else None
             else:
                 count = len(mod.normalized_shape)
                 if any(len(modules[path].normalized_shape) != count for modules in self.modules):
                     raise FrontendError(f"{path}: normalized trailing axis count differs between builds")
                 if count > len(x.axes) or any(axis.role != "feat" for axis in x.axes[-count:]):
                     raise FrontendError(f"{path}: normalized trailing axes must all be feature axes")
-                over = self.feat_dims(x.axes)[-count:]
+                over = gain_dims = self.feat_dims(x.axes)[-count:]
                 affine = mod.elementwise_affine
             if batch_norm and not uses_batch_statistics:
                 epses = [m[path].eps for m in self.modules]
@@ -2026,11 +2039,10 @@ class _Builder:
             if default_eps:
                 eps = torch.finfo(self.records[0][n.name].dtype).eps
             if batch_norm and not uses_batch_statistics:
-                y = self.g.gain(x.tensor, n.name + "_gain", over, param_name=name) if affine else x.tensor
+                y = self.g.gain(x.tensor, n.name + "_gain", gain_dims, param_name=name) if affine else x.tensor
             else:
                 y = self.g.norm(x.tensor, name if affine else n.name, gain=affine, over=over,
-                                gain_dims=over if affine else None, stats=stats,
-                                kind=kind, eps=eps, default_eps=default_eps)
+                                gain_dims=gain_dims if affine else None, kind=kind, eps=eps, default_eps=default_eps)
             if affine:
                 feature_axes = tuple(i for i, axis in enumerate(x.axes) if axis.role == "feat")
                 y.producer.attrs["uses"] = (y.producer.attrs.get("uses", ONE)
@@ -2038,7 +2050,7 @@ class _Builder:
             if batch_norm:
                 y.producer.attrs["channel_axis"] = channel
             if getattr(mod, "bias", None) is not None:
-                y = self.param_bias(y, f"{path}.bias", mod.bias, dims=over)
+                y = self.param_bias(y, f"{path}.bias", mod.bias, dims=gain_dims)
                 if batch_norm:
                     y.producer.attrs["channel_axis"] = channel
             return replace(x, tensor=y)
@@ -2489,10 +2501,15 @@ class _Builder:
             p = n1.kwargs.get("p", n1.args[1] if len(n1.args) > 1 else 2.0)
             if p != 2:
                 raise FrontendError(f"{n1.name}: F.normalize supports only p=2, not p={p!r}")
+            if len(self.shapes(n1.args[0])[0]) != len(x.axes):
+                raise FrontendError(f"{n1.name}: F.normalize of a value with untraced (implicit) axes")
             dim = n1.kwargs.get("dim", n1.args[2] if len(n1.args) > 2 else 1) % len(x.axes)
-            if x.axes[dim].role != "feat" or dim != len(x.axes) - 1:
-                raise FrontendError(f"{n1.name}: F.normalize only over the last feature axis")
-            return replace(x, tensor=self.g.norm(x.tensor, n1.name, gain=False, over=(x.axes[dim].dim,), kind="l2"))
+            epses = self.literal(n1, 3, "eps", 1e-12)
+            if len(set(epses)) != 1:
+                raise FrontendError(f"{n1.name}: F.normalize epsilon differs between builds")
+            x, over = self.normalize_over(n1, x, dim)
+            return replace(x, tensor=self.g.norm(x.tensor, n1.name, gain=False, over=over, kind="l2",
+                                                 eps=float(epses[0]), clamp=True))
         if _is_pad_target(t):
             return self.spatial_pad(n1, args[0])
         if _is_interpolate_target(t):
@@ -2854,6 +2871,36 @@ class _Builder:
             tensor = self.g.reshape(tensor, self.feat_dims(axes), n.name + "_expand_restore",
                                     order=[order.index(k) for k in range(len(order))])
         return replace(x, tensor=tensor, axes=axes)
+
+    def normalize_over(self, n, x: Value, dim: int) -> tuple[Value, tuple[Dim, ...] | Reduction]:
+        """``x`` as executed and what an l2 norm over its axis ``dim`` reduces: the trailing feature dim in place, else
+        that axis where it is executed (materialising a metadata-only layout first)."""
+        roles = [axis.role for axis in x.axes]
+        axis = x.axes[dim]
+        if axis.role == "feat" and dim == len(roles) - 1 and x.physical_axes in (None, roles):
+            return x, (axis.dim,)
+        if x.physical_axes is None and tuple(roles) != x.storage_axes:
+            x = self.materialize_layout(n, x, n.args[0], force=True, suffix="_source")
+        extent = axis.dim if axis.role == "feat" else self.count(n, x, dim)
+        return x, Reduction.of(self.g, (extent,), n.name, ((self.executed_axes(n, x)[dim],), len(roles)))
+
+    def count(self, n, x: Value, k: int) -> Count:
+        """The count of batch or position axis ``k`` of ``x`` (the input of the reducing FX node ``n``)."""
+        axis, sizes = x.axes[k], self.sizes(n.args[0], k)
+        if axis.role == "batch":
+            return Count(B, "batch")        # the engine's batch axis (`sde.B`), whatever the traced batch sizes
+        if axis.runtime_position is None and len(set(sizes)) != 1:
+            raise FrontendError(f"{n.name}: a reduction over a position axis of unknown count")
+        return Count(self.factor(*sizes), sizes[0] if axis.runtime_position is None else axis.runtime_position)
+
+    @staticmethod
+    def executed_axes(n, x: Value) -> list[int]:
+        """Where each of ``x``'s axes is executed, pairing equal roles in order (a layout keeps the axes of one role in
+        order: permuting them executes the permutation)."""
+        stored, roles = list(x.physical_axes or x.storage_axes), [axis.role for axis in x.axes]
+        if sorted(stored) != sorted(roles):
+            raise FrontendError(f"{n.name}: the executed layout {stored} does not hold the axes {roles}")
+        return [[i for i, r in enumerate(stored) if r == role][roles[:k].count(role)] for k, role in enumerate(roles)]
 
     def materialize_layout(self, n, x: Value, source, *, force: bool = False, suffix: str = "") -> Value:
         """Materialize metadata-only axes and permutations."""

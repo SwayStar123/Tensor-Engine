@@ -127,7 +127,7 @@ docs or todo items cite "findings <date> '<title>'", that title is listed in the
 - [Fixed-axis selections also require sparse first-step statistics](findings_log.md#2026-10-10--fixed-axis-selections-also-require-sparse-first-step-statistics)
 - [Growing-axis selection requires sparse backward rules](findings_log.md#2026-10-10--growing-axis-selection-requires-sparse-backward-rules)
 - [Constant folding must inspect keyword dependencies](findings_log.md#2026-10-10--constant-folding-must-inspect-keyword-dependencies)
-- [Batch-position L2 requires reduction-size rules](findings_log.md#2026-10-10--batch-position-l2-requires-reduction-size-rules)
+- [Batch-position L2 requires reduction-size rules](findings_log.md#2026-10-10--batch-position-l2-requires-reduction-size-rules) (superseded: norms carry batch / position counts, `docs/done.md` 2026-10-24)
 - [Cross-build selectors and batch-position feature axes](findings_log.md#2026-10-10--cross-build-selectors-and-batch-position-feature-axes)
 - [The engine fixes decay horizon; equivalence to final-loss-optimal decay is unproved](findings_log.md#2026-10-10--the-engine-fixes-decay-horizon-equivalence-to-final-loss-optimal-decay-is-unproved)
 - [HDEPTH shared-control correction](findings_log.md#2026-10-10--hdepth-shared-control-correction)
@@ -297,7 +297,7 @@ before they are relied on.
 - Growing-axis unbind and position indexing reject pending sparse backward rules.
 - Base-build graph equality does not validate width-dependent selectors; tuple slicing checks arguments across builds.
   Batch-position RMS/LayerNorm execution preserves multidimensional feature axes and gains, with explicit channel
-  placement for BatchNorm. Batch-position L2 rejects until reduction-size rules exist.
+  placement for BatchNorm. L2 over a batch or position axis reads that axis's count at the run's shape.
 - **Damped first steps** (2026-10-12, `damping`): for the measured attention and qk-norm parameters/configurations, a
   retained lower-order gradient shrinks the first step according to the transform's below-damping degree. The 12--36-step
   attention crossover is measured, not predicted from exponents. The base-eps-1 `unit_scores` results recorded on 2026-10-09 and

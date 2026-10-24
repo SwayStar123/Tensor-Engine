@@ -657,7 +657,7 @@ def _autograd_norm_backward(n, c, seed, eps=1e-12):
     g = torch.Generator().manual_seed(seed)
     x = (torch.randn(n, generator=g, dtype=torch.float64) * c ** 0.5).requires_grad_(True)
     u = torch.randn(n, generator=g, dtype=torch.float64)
-    (dx,) = torch.autograd.grad(torch_ops.norm(x, 1, eps=eps), x, grad_outputs=u)
+    (dx,) = torch.autograd.grad(torch_ops.norm(x, (-1,), eps=eps), x, grad_outputs=u)
     return x.pow(2).mean().item(), u.pow(2).mean().item(), dx.pow(2).mean().item(), dx.abs().mean().item()
 
 

@@ -123,7 +123,7 @@ class Softmax(Primitive):
 
         from ..step_constants import StepRule, mixed_gaussian
         score_rms, mask = sc.ctx.notes[op.output]
-        keys = finite_keys(op, sc.ctx, sc.seq_len)
+        keys = finite_keys(op, sc.ctx)
         require_square_first_step(op, keys, sc.seq_len)
         if not isinstance(mask, str):           # a key restriction upstream (`Primitive.visible_keys`), not a declared mask
             raise UnsupportedFirstStepError(op.kind, op, "restricted visibility needs the joint per-key attention-mass "
@@ -260,7 +260,7 @@ class ScoreRows:
 def build_score_rows(seq_len: int, score_rms: float, row_energy, mask="causal") -> ScoreRows | None:
     """The `ScoreRows` of Gaussian-score softmax rows over ``mask``'s visible keys; None if no row has two visible keys."""
     score_rms = round(score_rms, 3)
-    visible = _visible(seq_len, mask)
+    visible = visibility(seq_len, mask)
     counts = visible.sum(axis=1)
     if not (counts > 1).any():
         return None
@@ -270,7 +270,8 @@ def build_score_rows(seq_len: int, score_rms: float, row_energy, mask="causal") 
     return ScoreRows(visible, beta, gamma)
 
 
-def _visible(seq_len: int, mask: str) -> np.ndarray:
+def visibility(seq_len: int, mask: str) -> np.ndarray:
+    """Which keys each query row sees under a declared mask: (queries, keys) booleans."""
     if mask == "none":
         return np.ones((seq_len, seq_len), dtype=bool)
     if mask != "causal":

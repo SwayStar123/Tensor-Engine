@@ -16,8 +16,10 @@ can be declared *free* with ``graph.scale(x)``; the engine then derives them.
 from __future__ import annotations
 
 import copy
-from dataclasses import dataclass, field
+import math
+from dataclasses import dataclass, field, replace
 from fractions import Fraction
+from typing import Union
 
 from .assumptions import Stated
 from .activations import of_scale
@@ -40,13 +42,94 @@ def total_size(dims: tuple[Dim, ...]) -> Mono:
     return result
 
 
-def input_position_extent(position_extents: dict[tuple[str, int], int], name: str, default: int) -> int:
-    """An input's unique recorded position extent (traced inputs record one per position axis). An input with none recorded,
-    as every input of a hand-built graph, has the loss/query extent ``default``."""
-    extents = [extent for (input_name, _), extent in position_extents.items() if input_name == name]
-    if len(set(extents)) > 1:
-        raise ValueError(f"{name}: several position axes have different extents {extents}")
-    return extents[0] if extents else default
+# an exact count at a shape (`torch_ops.Context.position_count`): None (the sequence length), an int, "batch", or a
+# tuple expression over graph-input axes ("input", name, axis) (`count_value`)
+CountExpr = Union[None, int, str, tuple]
+
+
+def count_value(expr: CountExpr, leaf) -> int:
+    """The value of a count or traced extent expression; ``leaf`` gives that of a graph input's axis
+    ``("input", name, axis)``, of None (the sequence length) and of "batch"."""
+    if isinstance(expr, int):
+        return expr
+    if not isinstance(expr, tuple) or expr[0] == "input":
+        return leaf(expr)
+    kind, *args = expr
+    if kind == "slice":
+        start, stop, step = (None if arg is None else count_value(arg, leaf) for arg in args[1:])
+        return len(range(count_value(args[0], leaf))[slice(start, stop, step)])
+    values = [count_value(arg, leaf) for arg in args]
+    if kind == "add":
+        return sum(values)
+    if kind == "mul":
+        return math.prod(values)
+    if kind == "floordiv":
+        return values[0] // values[1]
+    if kind == "conv":
+        source, kernel, stride, padding, dilation = values
+        return (source + 2 * padding - dilation * (kernel - 1) - 1) // stride + 1
+    if kind == "pool":
+        source, kernel, stride, padding, dilation, ceil_mode = values
+        output = (source + 2 * padding - dilation * (kernel - 1) - 1 + (stride - 1 if ceil_mode else 0)) // stride + 1
+        return output - 1 if ceil_mode and (output - 1) * stride >= source + padding else output
+    raise ValueError(f"unknown count expression {expr!r}")
+
+
+@dataclass(frozen=True)
+class Count:
+    """A reduced batch or position axis: how its count scales and its exact count ``expr`` at a shape."""
+    scale: Mono
+    expr: CountExpr = None
+
+
+@dataclass(frozen=True)
+class Reduction:
+    """The entries a norm's statistic sums over: one extent per reduced axis (a feature `Dim` or a `Count`) and the
+    executed tensor's axes holding them (None: the trailing feature dims, the extents)."""
+    extents: tuple[Dim | Count, ...]
+    axes: tuple[int, ...] | None = None
+
+    @staticmethod
+    def of(graph: "Graph", extents: tuple[Dim | Count, ...], name: str,
+           executed: tuple[tuple[int, ...], int] | None = None) -> "Reduction":
+        """A checked reduction: every count evaluable from ``graph``'s recorded input extents; ``executed``: the
+        (axes, rank) of the executed tensor holding the extents, one distinct axis per extent (None: the extents are
+        the trailing feature dims)."""
+        if any(not isinstance(extent, (Dim, Count)) for extent in extents):
+            raise ValueError(f"{name}: reduction extents {extents} are neither feature dims nor counts")
+
+        def base(expr):
+            if isinstance(expr, tuple) and expr[1:] not in graph.position_extents:
+                raise ValueError(f"{name}: position count requires concrete extent for input {expr[1]!r} axis "
+                                 f"{expr[2]}")
+            return graph.position_extents[expr[1:]][0] if isinstance(expr, tuple) else 1
+        for extent in extents:
+            if isinstance(extent, Count):
+                count_value(extent.expr, base)
+        if executed is None:
+            if any(not isinstance(extent, Dim) for extent in extents):
+                raise ValueError(f"{name}: a reduction over the trailing dims reduces feature dims only")
+            return Reduction(tuple(extents))
+        axes, rank = executed
+        if len(axes) != len(extents) or len(set(axes)) != len(axes) or any(not 0 <= a < rank for a in axes):
+            raise ValueError(f"{name}: executed axes {axes} of rank {rank} do not match the {len(extents)} reduced "
+                             "axes")
+        return Reduction(tuple(extents), tuple(axes))
+
+    @property
+    def size(self) -> Mono:
+        result = ONE
+        for extent in self.extents:
+            result = result + (extent.size if isinstance(extent, Dim) else extent.scale)
+        return result
+
+    def mapped(self, scale) -> "Reduction":
+        return replace(self, extents=tuple(replace(e, scale=scale(e.scale)) if isinstance(e, Count) else e
+                                           for e in self.extents))
+
+    def __str__(self) -> str:
+        names = ",".join(e.name if isinstance(e, Dim) else f"{e.expr}~{e.scale}" for e in self.extents)
+        return f"({names})" + ("" if self.axes is None else "@" + ",".join(map(str, self.axes)))
 
 
 def parameter_axes(x_dims: tuple[Dim, ...], dims: tuple[Dim, ...], name: str) -> tuple[int, ...]:
@@ -205,7 +288,8 @@ class Graph:
         self.unit_tensors: list[Tensor] = []
         self.depth_tied: set[str] = set()      # parameters shared by every layer of their stream's block (`tie_depth`)
         self.stated: list[Stated] = []
-        self.position_extents: dict[tuple[str, int], int] = {}   # (graph input, axis) -> its traced position count
+        # (graph input, axis) -> its traced base extent and how that extent scales (`torch_ops.Context.position_count`)
+        self.position_extents: dict[tuple[str, int], tuple[int, Mono | None]] = {}
 
     # ----- declarations -------------------------------------------------------------
     def dim(self, name: str, **axes: Number) -> Dim:
@@ -353,6 +437,8 @@ class Graph:
 
         g = copy.deepcopy(self)
         g.seq, g.positions, g.uses = mapped(g.seq), mapped(g.positions), mapped(g.uses)
+        g.position_extents = {key: (base, None if scale is None else mapped(scale))
+                              for key, (base, scale) in g.position_extents.items()}
         for d in g.dims.values():
             object.__setattr__(d, "size", mapped(d.size))    # shared by every tensor and param using it
         for tensor in g.tensors.values():
@@ -362,15 +448,20 @@ class Graph:
             for key, value in op.attrs.items():
                 if isinstance(value, Mono):
                     op.attrs[key] = mapped(value)
+                elif isinstance(value, Reduction):
+                    op.attrs[key] = value.mapped(mapped)
             if op.free_axes is not None:
                 op.attrs["free_axes"] = (axis,) if set(rates) <= set(op.free_axes) else ()
         return g
 
     @property
     def scaling_axes(self) -> set[str]:
-        """The scaling axes any scale of the graph (dims, sequence / position / use counts, op attributes) grows with."""
+        """The scaling axes any scale of the graph (dims, sequence / position / use counts, op attributes, traced input
+        extents) grows with."""
         scales = [self.seq, self.positions, self.uses, *(d.size for d in self.dims.values()),
-                  *(v for op in self.ops for v in op.attrs.values() if isinstance(v, Mono))]
+                  *(v for op in self.ops for v in op.attrs.values() if isinstance(v, Mono)),
+                  *(v.size for op in self.ops for v in op.attrs.values() if isinstance(v, Reduction)),
+                  *(scale for _, scale in self.position_extents.values() if scale is not None)]
         return {axis for scale in scales for axis in scale.axes}
 
     @property

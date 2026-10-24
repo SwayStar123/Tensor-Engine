@@ -172,7 +172,7 @@ def test_norm_backward_exact_formula_is_autograd():
     x = torch.randn(8, 40, generator=g, dtype=DT).requires_grad_(True)
     u = torch.randn(8, 40, generator=g, dtype=DT)
     u = u + 3 * x.detach()                              # a large radial part, so the deficit is visible
-    (dx,) = torch.autograd.grad(torch_ops.norm(x, 1), x, u)
+    (dx,) = torch.autograd.grad(torch_ops.norm(x, (-1,)), x, u)
     ms = x.detach().pow(2).mean(-1) + 1e-12
     assert abs(float(dx.pow(2).mean(-1).sum() / (u.pow(2).mean(-1) / ms).sum()) - _exact_over_bound(u, x.detach())) < 1e-12
 

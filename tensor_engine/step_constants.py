@@ -56,7 +56,6 @@ import numpy as np
 
 from . import constants
 from .assumptions import DataLaw, SpectralProbe, Stated
-from .graph import input_position_extent
 from .use_kernels import (Coherence, Uses, coherence, cross_shared, dense, draw, equicorrelated, indicator_uses,
                           mean_offdiagonal, project)
 from .claims import (STEP_FIRST_ORDER_GAIN, STEP_FUNCTION_SPACE_COHERENT, STEP_FUNCTION_SPACE_SIGN, STEP_GAIN_GAUSSIAN,
@@ -375,8 +374,8 @@ class GradientLaw:
 
     def nonzero(self) -> float:
         """The number of entries of G that are not identically zero (columns with no use have none; a gradient whose uses cancel
-        exactly, a bias on the keys of a softmax, is zero)."""
-        if self.x is not None and self.uses > 0 and self.effective_uses <= 1e-9 * self.uses:
+        exactly, a bias on the keys of a softmax, is zero: `use_kernels.coherence` makes that structural zero exact)."""
+        if self.x is not None and self.uses > 0 and self.effective_uses == 0:
             return 0.0
         return self.rows * self.active_cols()
 
@@ -531,7 +530,7 @@ class StepContext:
         if g.loss_kernel is None:       # the loss seeds one; every backward rule carries or transports it
             from .primitives.base import UnsupportedFirstStepError
             raise UnsupportedFirstStepError(op.kind, op, "its gradient carries no loss kernel to its position axis")
-        return coherence(ux, ug, self.batch, g.gram, inputs, g.loss_kernel)
+        return coherence(ux, ug, self.batch, g.gram, inputs, gamma=g.loss_kernel)
 
     def constant_uses(self, positions: int | None = None) -> Uses:
         """The uses of the constant 1 (a bias's input): fully correlated."""
@@ -1189,4 +1188,7 @@ def _input_stat(t, sc) -> Stat:
 
 def _input_positions(t, sc) -> int:
     """Concrete position extent of a graph input, or the loss/query extent when it has no traced position lineage."""
-    return input_position_extent(sc.ctx.position_extents, t.name, sc.seq_len)
+    extents = sc.ctx.input_extents(t.name)
+    if len(set(extents)) > 1:
+        raise ValueError(f"{t.name}: several position axes have different extents {extents}")
+    return extents[0] if extents else sc.seq_len
