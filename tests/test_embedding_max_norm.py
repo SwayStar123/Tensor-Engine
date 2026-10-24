@@ -10,6 +10,7 @@ from torch import nn
 from torch.nn.utils import parametrize
 
 from tensor_engine import ADAM, SGD, Sphere, derive, derive_for, torch_ops
+from tensor_engine import frontend
 from tensor_engine.codegen import generate
 from tensor_engine.exponents import Mono
 from tensor_engine.frontend import FrontendError, _build_check_graph, _module_state_preserved, trace
@@ -137,6 +138,33 @@ def test_a_tied_head_reads_the_clipped_table():
     assert torch.equal((after != before).any(1), looked_up)
 
 
+class ViewedHead(nn.Module):
+    """A head reading a view of the table taken (under the trace's no_grad) before the lookup renormalises it."""
+
+    def __init__(self, width):
+        super().__init__()
+        self.embed = nn.Embedding(7, width, max_norm=0.5)
+
+    def forward(self, tokens):
+        head = self.embed.weight.view(7, -1)
+        return F.linear(self.embed(tokens), head)
+
+
+def test_a_head_viewing_the_table_before_its_renormalisation_passes_the_full_check(monkeypatch):
+    compared = []
+    original = frontend._compare_check_tensor
+
+    def spy(module, graph, what, scale):
+        compared.append(what)
+        original(module, graph, what, scale)
+
+    monkeypatch.setattr(frontend, "_compare_check_tensor", spy)
+    torch.manual_seed(0)
+    traced = trace(ViewedHead, lambda _m: (TOKENS,), (4, 8), {"tokens": "BT"})
+    assert traced.graph.params["embed.weight"].ball == NormBall(0.5)
+    assert "constrained parameter 'embed.weight' after the forward pass" in compared
+
+
 def test_tracing_does_not_renormalise_the_callers_module():
     torch.manual_seed(1)
     built = []
@@ -206,7 +234,8 @@ def test_the_limit_calculator_rejects_a_parameter_with_a_norm_ball():
 
 def test_renorming_every_row_instead_of_the_looked_up_ones_fails_the_check(monkeypatch):
     original = torch_ops.renorm_columns_
-    monkeypatch.setattr(torch_ops, "renorm_columns_", lambda stored, columns, *rest: original(stored, torch.ones_like(columns), *rest))
+    monkeypatch.setattr(torch_ops, "renorm_columns_",
+                        lambda stored, columns, *rest: original(stored, torch.ones_like(columns), *rest))
     torch.manual_seed(0)
     with pytest.raises(FrontendError, match="constrained parameter .* after the forward pass differs"):
         _trace(max_norm=0.5)
@@ -430,7 +459,10 @@ def test_a_norm_ball_is_a_report_that_leaves_the_returned_coupled_rules_unchange
     plain, balled = derive_for(_coupled_mlp(None), ADAM), derive_for(_coupled_mlp(NormBall(1.0)), ADAM)
     assert set(balled.coupled) == set(plain.coupled) == {"mu[W_h]", "mu[W_out]"}
     assert balled.joint_optimality_unchecked == plain.joint_optimality_unchecked == []
-    assert {n: (r.sigma, r.mu) for n, r in balled.params.items()} == {n: (r.sigma, r.mu) for n, r in plain.params.items()}
+    def rules(derivation):
+        return {name: (r.sigma, r.mu) for name, r in derivation.params.items()}
+
+    assert rules(balled) == rules(plain)
     (issue,) = _ball_issues(balled)
     assert "W_in" in issue and "binds along width" in issue
     assert [i for i in balled.issues if i != issue] == plain.issues

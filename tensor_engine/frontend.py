@@ -999,7 +999,7 @@ def _check_graph(traced: Traced, model: nn.Module, inputs: tuple, gm: fx.GraphMo
     check_inputs = tuple(value.detach().to(torch.float64).requires_grad_(True)
                          if isinstance(value, torch.Tensor) and value.is_floating_point()
                          else copy.deepcopy(value) for value in inputs)
-    check_recorded = {name: value.to(torch.float64)
+    check_recorded = {name: value.detach().to(torch.float64)
                       if isinstance(value, torch.Tensor) and value.is_floating_point() else value
                       for name, value in recorded.items()}
     with torch.random.fork_rng(devices=devices):
