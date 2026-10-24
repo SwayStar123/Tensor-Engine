@@ -1089,23 +1089,25 @@ def _certify_branches(rows, variables, order, axis, pinned, desiderata, result, 
 
 def _minimal_conflict(exact_rows, n: int, pins: dict[int, Fraction]) -> dict[int, Fraction]:
     """An exact Farkas witness over the canonical minimal infeasible subset of the rows: the deletion filter over all
-    rows in row order (drop row r when the rows still kept are infeasible without it), i.e. the irreducible subset
-    with the lexicographically smallest characteristic vector, whichever witnesses the solver returns.
+    rows in reverse row order (drop row r when the rows still kept are infeasible without it), i.e. the irreducible
+    subset with the smallest characteristic vector compared from the last row back, whichever witnesses the solver
+    returns. It keeps early rows: on the shipped models these name the stated bounds directly, where the forward
+    order names bounds propagated downstream (`tests/test_desiderata_scan.py`).
 
     A witness of the kept rows that avoids r proves them infeasible without r, so only rows in the current witness
-    are tested; witnesses are steered toward late rows so early rows are skipped. The decisions are float; the final
+    are tested; witnesses are steered toward early rows so late rows are skipped. The decisions are float; the final
     exact witness proves every removal and an exact point of the kept rows without r proves each kept row needed."""
     m = len(exact_rows)
 
     def support(subset: list[int]) -> set[int] | None:
-        found = farkas_support([exact_rows[i] for i in subset], n, pins, [float(m - i) for i in subset])
+        found = farkas_support([exact_rows[i] for i in subset], n, pins, [float(i + 1) for i in subset])
         return None if found is None else {subset[k] for k in found}
 
     kept = list(range(m))
     witness = support(kept)
     if witness is None:
         raise FeasibleRows("the rows are feasible")
-    for r in range(m):
+    for r in reversed(range(m)):
         if r not in witness:
             kept.remove(r)
             continue

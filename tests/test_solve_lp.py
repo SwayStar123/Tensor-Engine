@@ -449,9 +449,9 @@ def _feasible(exact_rows, n, pins=None):
 
 
 def _deletion_filter(exact_rows, n, pins):
-    """The canonical conflict by its definition: in row order, drop each row the remaining rows do not need."""
+    """The canonical conflict by its definition: in reverse row order, drop each row the remaining rows do not need."""
     kept = list(range(len(exact_rows)))
-    for r in range(len(exact_rows)):
+    for r in reversed(range(len(exact_rows))):
         rest = [i for i in kept if i != r]
         if not _feasible([exact_rows[i] for i in rest], n, pins):
             kept = rest
@@ -471,21 +471,21 @@ def _random_infeasible_systems(count):
 
 
 def test_conflict_rows_are_minimal():
-    """Rows 0 and 2, and rows 1 and 2, are each infeasible; the named set is the deletion filter's in row order
-    (row 0 is dropped since rows 1 and 2 still conflict) and every named row is needed."""
+    """Rows 0 and 2, and rows 1 and 2, are each infeasible; the named set is the deletion filter's in reverse row
+    order (row 1 is dropped since rows 0 and 2 still conflict) and every named row is needed."""
     rows = _rows([({A: 1}, -1), ({A: 1}, -2), ({A: -1}, -1), ({B: 1}, 5)])
     exact = [({0: F(1)}, F(-1)), ({0: F(1)}, F(-2)), ({0: F(-1)}, F(-1)), ({1: F(1)}, F(5))]
     named = sorted(solve._minimal_conflict(exact, 2, {}))
-    assert named == [1, 2]
+    assert named == [0, 2]
     assert not _feasible([exact[r] for r in named], 2)
     for dropped in named:
         assert _feasible([exact[r] for r in named if r != dropped], 2)
-    with pytest.raises(solve.Infeasible, match=r"; conflicting rows: row 1; row 2$"):
+    with pytest.raises(solve.Infeasible, match=r"; conflicting rows: row 0; row 2$"):
         solve._solve_axis(rows, [A, B], [B], "width", {})
 
 
-def test_conflict_is_the_row_order_deletion_filter():
-    """On random infeasible systems (some with a pin) the named rows are exactly the plain deletion filter's."""
+def test_conflict_is_the_reverse_row_order_deletion_filter():
+    """On random infeasible systems (some with a pin) the named rows are exactly the plain reverse deletion filter's."""
     for rows, n, pins in _random_infeasible_systems(80):
         assert sorted(solve._minimal_conflict(rows, n, pins)) == _deletion_filter(rows, n, pins), (rows, pins)
 
