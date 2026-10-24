@@ -608,3 +608,19 @@ def test_each_kept_row_is_proved_needed_by_an_exact_point(monkeypatch):
     exact = [({0: F(1)}, F(-1)), ({0: F(-1)}, F(-1))]
     with pytest.raises(ValueError, match="could not reconstruct exact primal point"):
         solve._minimal_conflict(exact, 1, {})
+
+
+@pytest.mark.parametrize("certifying", [False, True])
+def test_a_solved_variable_is_fixed_to_its_exact_maximum(certifying):
+    """1001 a <= 1 has maximum 1/1001: fixing a rounded 1/1000 would make the next stage (b <= 5) infeasible."""
+    rows = _rows([({A: 1001}, 1), ({B: 1}, 5)])
+    solve_ = lambda: solve._solve_axis(rows, [A, B], [A, B], "width", {})
+    assert (_certifying(solve_) if certifying else solve_()) == {A: F(1, 1001), B: 5}
+
+
+@pytest.mark.parametrize("certifying", [False, True])
+def test_a_later_stage_reads_the_exact_maximum(certifying):
+    """1001 a <= 1000 and b <= a: the lexicographic maximum is a = b = 1000/1001, not a rounded 999/1000."""
+    rows = _rows([({A: 1001}, 1000), ({B: 1, A: -1}, 0)])
+    solve_ = lambda: solve._solve_axis(rows, [A, B], [A, B], "width", {})
+    assert (_certifying(solve_) if certifying else solve_()) == {A: F(1000, 1001), B: F(1000, 1001)}

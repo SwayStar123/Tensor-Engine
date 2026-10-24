@@ -73,7 +73,7 @@ from .exponents import ONE, Affine, Envelope, Mono, Var, mono_max, mono_min, ray
 from .graph import Graph, Op, Param, Tensor, along_scale
 from .lp import Certificate as SolveCertificate
 from .lp import Polyhedron, SearchCertificate, SearchNode, highs_status
-from .lp import FeasibleRows, exact_dual, farkas_support, infeasibility_witness, rational_point
+from .lp import TOL, FeasibleRows, exact_dual, farkas_support, infeasibility_witness, rational_point
 from .lp import verify as verify_certificate
 from .param_geometry import ParamGeometry, param_geometry
 from .parametric import ParametricBranch, ParametricFamily, ParametricPin, ParametricRow
@@ -1207,14 +1207,20 @@ def _lexicographic_max(rows, variables: list[Var], order: list[Var], axis: str |
         if status != highspy.HighsModelStatus.kOptimal:
             raise _infeasible(constraint_set, rows, exact_rows, variables, requested_pins, axis,
                               model.modelStatusToString(status))
-        value = Fraction(float(model.getSolution().col_value[i])).limit_denominator(1000)
+        solved = model.getSolution()
+        try:
+            dual = exact_dual(exact_rows, len(variables), set(fixed_indices), i,
+                              np.maximum(-np.array(solved.row_dual), 0.0))
+        except ValueError as error:
+            raise CertificateValidationError(f"[{axis}] certificate stage {v}: {error}") from error
+        # the exact maximum is the dual bound, so a later stage never sees a rounded (possibly infeasible) value
+        value = sum(y * (exact_rows[r][1] - sum(c * fixed_indices[j] for j, c in exact_rows[r][0].items()
+                                                if j in fixed_indices)) for r, y in dual.items())
+        if abs(float(value) - solved.col_value[i]) > TOL:
+            raise CertificateValidationError(
+                f"[{axis}] certificate stage {v}: exact dual bound {value} != HiGHS maximum {solved.col_value[i]}")
         solution[v] = value
         if certifying:
-            try:
-                dual = exact_dual(exact_rows, len(variables), set(fixed_indices), i,
-                                  np.maximum(-np.array(model.getSolution().row_dual), 0.0))
-            except ValueError as error:
-                raise CertificateValidationError(f"[{axis}] certificate stage {v}: {error}") from error
             steps.append((i, dual))
         fixed_indices[i] = value
         if point is not None:
