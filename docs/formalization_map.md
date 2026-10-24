@@ -55,8 +55,8 @@ on the built `formal/` tree). Regenerate after adding claims, proofs or readers.
 <!-- BEGIN GENERATED (tools/formalization_map.py) -->
 
 **Headlines (hand-written declaration lines reachable from the corresponding roots):**
-- **single-source (claims the engine reads): 8%** (10718 of 139838 lines); **claim-count share: 22%** (133 of 598 claims).
-- **rule model (the Lean model and the theorems whose statements are about it), tied to `rules.py` by a differential test (sampled, not proved): 24%** (33574 of 139838 lines).
+- **single-source (claims the engine reads): 8%** (10718 of 139843 lines); **claim-count share: 22%** (133 of 598 claims).
+- **rule model (the Lean model and the theorems whose statements are about it), tied to `rules.py` by a differential test (sampled, not proved): 24%** (33579 of 139843 lines).
 The line volume is dominated by a few large files. All bridge figures describe code reachable from roots, not a fraction of engine behavior proved. The five engine-related bridges total 32%; 32% including TP. Generated Lean is not counted in those hand-written shares: 27013 lines, of which 17248 are verified by a certificate bridge.
 
 ### Volume by bridge
@@ -65,7 +65,7 @@ The line volume is dominated by a few large files. All bridge figures describe c
 |---|---:|---:|---|
 | rule | 10403 | 7.4% | claims -> rule (single-source; the rule computes from the claim) |
 | executor | 315 | 0.2% | claims -> executor (the training code reads the claim) |
-| rule model | 33574 | 24.0% | Lean rule model (and theorems whose statements are about it) + differential test against `rules.py` |
+| rule model | 33579 | 24.0% | Lean rule model (and theorems whose statements are about it) + differential test against `rules.py` |
 | ops | 51 | 0.0% | executable ops + differential test against `torch_ops.py` |
 | certificate | 0 | 0.0% | generated per-name certificate + test comparing it with the engine (Solver: exact; Coefficients: measured bound) |
 | TP | 459 | 0.3% | TP comparison (`tp/compare.py`): validation tooling, not the engine |
@@ -82,7 +82,7 @@ Lines are the lines hand-written declarations span (their doc comments included;
 |---|---:|---:|---|---:|---|---:|
 | Programs | 27327 | 1% | extra | 0 / 35 | - | 766 (0) |
 | Blocks | 14169 | 0% | extra | 0 / 40 | - | 506 (0) |
-| RuleCheck | 12844 | 99% | rule model | 0 / 6 | - | 56 (0) |
+| RuleCheck | 12848 | 99% | rule model | 0 / 6 | - | 56 (0) |
 | TrainedAttention | 5882 | 84% | rule model | 0 / 13 | - | 216 (0) |
 | AttentionLimit | 4615 | 0% | extra | 0 / 9 | - | 136 (0) |
 | TrainedStack | 4588 | 89% | rule model | 0 / 22 | - | 407 (0) |
@@ -100,7 +100,7 @@ Lines are the lines hand-written declarations span (their doc comments included;
 | RuleBundles | 2098 | 84% | rule model | 0 / 9 | - | 108 (0) |
 | Rates | 2076 | 0% | extra | 0 / 2 | - | 81 (0) |
 | Solver | 1679 | 0% | cited | 0 / 3 | - | 16500 (16484) |
-| RuleModel | 1676 | 100% | rule model | - | - | 343 (0) |
+| RuleModel | 1677 | 100% | rule model | - | - | 343 (0) |
 | StreamMix | 1640 | 96% | rule | 10 / 10 | primitives | 205 (0) |
 | UpdateActions | 1575 | 96% | rule model | 0 / 10 | - | 66 (0) |
 | BatchLimit | 1564 | 0% | research | 0 / 7 | - | 82 (0) |
@@ -251,6 +251,7 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 - positive sinkhorn epsilon transfer — conditional modelling assumption — the epsilon * (composed depth) transfer is the numeric-scale record's choice, not derived beyond the mean-retention reading: `primitives.sinkhorn.POSITIVE_EPS_TRANSFER`
 - post-filter normalisation memory class — conditional transfer regime — a post-filter normaliser's centred stationary response and integrated covariance are not derived: `calculus.POST_FILTER_NORMALISATION_MEMORY`
 - query update as a readout — conditional modelling assumption — query updates behave as readouts only under the stated dependence structure: `primitives.depth_read.QUERY_UPDATE`, `primitives.depth_read.DepthRead.assumes`
+- routed sign coherence — conditional modelling approximation — the sign update's coherence over a member's selecting positions is taken from the dense sign rule; Lean proves only the count's law: `primitives.linear.ROUTED_SIGN_COHERENCE`
 - row-space share — conditional modelling assumption — a fixed-fraction row space can miss a concentrated input law: `capture.ROW_SPACE_SHARE`
 - scan gradient independence — conditional modelling assumption — scan states and their backward signals can correlate after training: `primitives.delta_rule.GRADIENT_INDEPENDENCE`, `primitives.delta_rule.DeltaRule.assumes`
 - selection fixed over a step — conditional modelling assumption — routing boundaries can change during a finite update: `primitives.keymask.SELECTION_FIXED`, `primitives.keymask.Keymask.assumes`, `primitives.route.FIXED_SELECTION`, `primitives.route.Route.assumes`
