@@ -175,8 +175,8 @@ ROUTED_EFFECTIVE_POSITIONS = Claim(
                "differ by bounded factors (spread routing weights, stated by the route primitive; the position-wise "
                "Jacobians between the route and the parameter are those of the dense sign rule), so the sign update's "
                "coherence c^2 / (c^2 + v) is Theta(1 / M): P_eff = Theta(M) (this step is stated, not proved; Lean "
-               "proves the count's mean, variance and bounds). Exponent reading with P = N^positions, "
-               "k = N^top, N = N^members: max(0, positions + top - members)."),
+               "proves the count's mean, variance and bounds). Exponent reading along a scaling base s with P = "
+               "s^positions, k = s^top, N = s^members: max(0, positions + top - members)."),
     terms=((), (("positions", F(1)), ("top", F(1)), ("members", F(-1)))),
     lean_identity="(" + PROBABILITY + """
   (n : ℕ) (q : ℝ) (B : Fin n → Ω → ℝ),

@@ -26,13 +26,13 @@ import torch.nn as nn
 import torch.nn.functional as F
 from scipy.stats import binom
 
-from tensor_engine import (ADAM, MUON, SGD, Assumptions, Exposure, Graph, Mono, Propagation, Undetermined,
+from tensor_engine import (ADAM, MUON, SGD, Assumptions, Exposure, Graph, Mono, Propagation,
                            derive_for, export_rules, rules)
 from tensor_engine.activations import ACTIVATIONS, sqrt_softplus
 from tensor_engine.geometry import HYPERP
 from tensor_engine.parameterize import UnitInit, parameterize
 from tensor_engine.primitives.grouped import grouped_linear
-from tensor_engine.primitives.linear import _positions
+from tensor_engine.primitives.linear import ROUTED_SIGN_COHERENCE, _positions
 from tensor_engine.primitives.route import MOE_BASE, moe_block, route
 from tensor_engine.torch_routing import AuxFreeBias, HashRouting, QuantileBalancing
 from tensor_engine import torch_ops
@@ -341,14 +341,15 @@ def test_engine_effective_positions_follow_the_exact_conditional_law_asymptotica
     assert slope(1) == pytest.approx(slope(0), abs=0.1)
 
 
-def test_routed_lr_is_determined_through_router_dependent_weights_and_nonlinear_paths():
+def test_routed_parameters_through_router_dependent_weights_and_nonlinear_paths():
     """The shipped block's router-dependent weights, score activation and gated experts keep the selection on every
-    routed parameter's gradient path, so each is routed and its Adam lr determined."""
+    routed parameter's gradient path: each is routed and its rule states the coherence step it rests on."""
     block = moe_block("sqrt_softplus", shared_act="softplus")
     rules_by_param = parameterize(derive_for(block, ADAM), ADAM)
     for name in ("W_router", "W_gate", "W_up", "W_down"):
         assert _op_of(block, name).attrs["support_over"] is block.dims["experts"], name
-        assert not isinstance(rules_by_param[name].lr, Undetermined), name
+        assert ROUTED_SIGN_COHERENCE in rules_by_param[name].assumes, name
+    assert ROUTED_SIGN_COHERENCE not in rules_by_param["W_shared_up"].assumes
 
 
 def _router_with(extra):
@@ -398,12 +399,46 @@ def test_member_vectors_and_detached_reads_keep_routed_support():
         assert _op_of(graph, name).attrs["support_over"] is graph.dims["experts"], name
 
 
+def _reshaped_values(order):
+    """A minimal route whose values are a (d, experts) projection regrouped to (experts, d)."""
+    g = Graph(positions=Mono.of(positions=1))
+    d = g.dim("d", width=1)
+    experts = g.dim("experts", base_size=8, experts=1, top=1)
+    x = g.input("x", d, encoding="dense")
+    scores = g.act(g.linear(x, experts, "router"), "sigmoid", "scores")
+    values = g.reshape(g.linear(x, (d, experts), "proj"), (experts, d), "values", order=order)
+    g.loss(g.route(scores, values, experts, g.dim("top", base_size=2, top=1), "routed"))
+    return g
+
+
+def test_a_reshape_keeps_the_selection_only_where_it_keeps_the_member_coordinate():
+    """A permutation keeps each member's coordinate; a row-major reinterpretation of (d, experts) as (experts, d) mixes
+    the members, so the projection's gradient is dense."""
+    assert _op_of(_reshaped_values((1, 0)), "proj").attrs["support_over"].name == "experts"
+    assert "support_over" not in _op_of(_reshaped_values(None), "proj").attrs
+
+
+def test_values_read_by_two_routes_are_rejected():
+    """Two routes over one group reading the same values give each member the union of two selections, whose count
+    the engine does not derive: rejected rather than read as dense."""
+    g = Graph(positions=Mono.of(positions=1))
+    d = g.dim("d", width=1)
+    experts = g.dim("experts", base_size=8, experts=1, top=1)
+    top = g.dim("top", base_size=2, top=1)
+    x = g.input("x", d, encoding="dense")
+    values = g.grouped(x, experts, d, "expert")
+    first = g.route(g.act(g.linear(x, experts, "router_a"), "sigmoid", "a"), values, experts, top, "first")
+    with pytest.raises(ValueError, match="expert feeds routes first and second over experts: the count of a union"):
+        g.route(g.act(g.linear(x, experts, "router_b"), "sigmoid", "b"), values, experts, top, "second")
+    assert first.producer.kind == "route"
+
+
 def test_an_undeclared_op_on_a_routed_path_is_rejected(monkeypatch):
     """Whether an op keeps the selection is a primitive rule; an undeclared one fails loudly rather than reading as
     dense."""
     from tensor_engine.primitives.act import Act
     monkeypatch.setattr(Act, "elementwise", False)
-    with pytest.raises(ValueError, match="does not declare whether it keeps route routed's selection"):
+    with pytest.raises(ValueError, match="does not determine whether its input 0 keeps route routed.s selection"):
         _minimal_routed_positions()
 
 
@@ -501,22 +536,18 @@ def _slope(low, high, ratio):
 @pytest.mark.parametrize("branch", ["value", "score"])
 def test_router_dependent_weights_follow_the_routed_count_exponent(branch):
     """The executed route with router-dependent normalised weights and nonlinear value / score paths: the measured
-    effective count has the uniform-weight (exact-law) slopes, stays flat along P while P k / N < 1 and falls like
+    effective count has the slopes of the same selection with uniform weights (the exact law's case,
+    `test_routed_effective_positions_matches_measured_sign_coherence`): flat along P while P k / N < 1 and falling like
     1 / N at large P (the engine's max(0, p + k - n)); the graph's P would give slopes 1 and 0."""
     top, ratio = 2, 4
-    count = lambda positions, experts: 1 + (positions - 1) * top / experts     # noqa: E731
-    exact = {"positions": math.log(count(8, 64) / count(2, 64)) / math.log(ratio),
-             "experts": math.log(count(1024, 64) / count(1024, 16)) / math.log(ratio)}
     measured = {}
     for uniform in (False, True):
         along_p = [_inverse_coherence(branch, 64, top, positions, uniform, positions) for positions in (2, 8)]
         along_n = [_inverse_coherence(branch, experts, top, 1024, uniform, experts) for experts in (16, 64)]
         measured[uniform] = {"positions": _slope(*along_p, ratio), "experts": _slope(*along_n, ratio)}
-    for axis, expected in exact.items():
+    for axis in ("positions", "experts"):
         (routed, routed_error), (uniform, uniform_error) = measured[False][axis], measured[True][axis]
         assert abs(routed - uniform) < 4 * math.hypot(routed_error, uniform_error), axis
-        # 0.1: top-k selection shifts the selected inputs along the router direction by O(sqrt(log N)), a log factor
-        assert abs(routed - expected) < 4 * routed_error + 0.1, axis
     assert measured[False]["positions"][0] < 0.5 and measured[False]["experts"][0] < -0.5     # not the graph's P
 
 

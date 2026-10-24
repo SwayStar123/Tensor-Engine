@@ -57,8 +57,8 @@ class SinkSoftmax(Primitive):
                          mask=mask, uses=uses)
 
     # ----- theory ----------------------------------------------------------------------------------------------------
-    def local_along(self, op, dim):
-        return True       # normalises over key positions, not over a dim
+    def local_along(self, op, dim, index):
+        return True       # normalises a query's scores over its keys: the query position is kept
 
     def regime_reads(self, op):
         return (RegimeRead(0, "input"), RegimeRead(None, "sink logit"))

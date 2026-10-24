@@ -33,6 +33,9 @@ class Residual(Primitive):
 
     builders = ("residual",)
 
+    def local_along(self, op, dim, index):
+        return not _normalized(op)              # nGPT's normalisation mixes the features
+
     def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
         """An ordinary residual has a constant linear VJP; normalized residuals need their own Jacobian rule."""
         if _normalized(op):

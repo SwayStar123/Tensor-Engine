@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import math
+from collections import Counter
 
 from .. import rules
 from ..capture import Law
@@ -72,8 +73,21 @@ class Reshape(Primitive):
         return RESHAPE_BACKWARD_SCATTER.exponent(
             g=g, output_size=op.output.size, input_size=op.inputs[0].size)
 
-    def local_along(self, op, dim):
-        return dim in op.inputs[0].dims and dim in op.output.dims      # regroups entries around a kept axis
+    def local_along(self, op, dim, index):
+        x = op.inputs[0]
+        if op.attrs.get("physical_identity") or "order" in op.attrs:
+            return dim in x.dims and dim in op.output.dims                  # same entries, axes permuted
+        if op.attrs.get("slice") or "physical_index" in op.attrs:
+            return None
+        before, after = ((x.physical_layout, op.attrs["physical_shape"]) if "physical_shape" in op.attrs
+                         else (x.dims, op.output.dims))
+        if before is None or dim not in before or dim not in after:
+            return None if before is None else False
+        # a row-major regroup keeps dim's coordinate iff the same extents follow it
+        tails = [layout[layout.index(dim) + 1:] for layout in (before, after)]
+        if not all(isinstance(entry, (Dim, int)) for tail in tails for entry in tail):
+            return None
+        return Counter(tails[0]) == Counter(tails[1])
 
     def keeps_entries(self, op):
         return not op.attrs.get("slice")

@@ -134,10 +134,10 @@ class Primitive:
                 return layouts[0]
         return None
 
-    def local_along(self, op: Op, dim: Dim) -> bool | None:
-        """Whether each output coordinate along ``dim`` reads only the inputs' coordinates at the same index of ``dim``,
-        so a gradient supported on some of its coordinates keeps that support (`route.refresh_routed_support`); None:
-        not declared."""
+    def local_along(self, op: Op, dim: Dim, index: int) -> bool | None:
+        """Whether input ``index``'s entry at a position and a coordinate of ``dim`` reaches only output entries at the
+        same position and coordinate, so a gradient supported on some (position, coordinate) pairs keeps that support
+        (`route.refresh_routed_support`); None: not determined."""
         return True if self.elementwise else None
 
     def regime_reads(self, op) -> tuple[RegimeRead, ...]:

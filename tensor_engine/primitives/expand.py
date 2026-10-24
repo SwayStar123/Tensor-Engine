@@ -21,6 +21,9 @@ class Expand(Primitive):
 
     builders = ("expand",)
 
+    def local_along(self, op, dim, index):
+        return dim in op.inputs[0].dims and dim in op.output.dims      # a kept axis is not repeated
+
     def output_layout(self, op):
         x = op.inputs[0]
         layout = x.physical_layout

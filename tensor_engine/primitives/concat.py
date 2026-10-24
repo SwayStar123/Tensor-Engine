@@ -46,7 +46,7 @@ class Concat(Primitive):
             raise ValueError(f"concat {name}: cannot identify one feature axis from the symbolic dimensions")
         return graph._op(Concat.kind, tuple(xs), dims, name, along="features", axis=dims[axes[0]])
 
-    def local_along(self, op, dim):
+    def local_along(self, op, dim, index):
         return dim != op.attrs.get("axis")          # the parts sit side by side along the concatenated axis only
 
     def invariance(self, op, out, copies):

@@ -12,6 +12,7 @@ class Stream(Primitive):
     layout_preserving = True
     equivariant = True
     affine = True
+    elementwise = True
     stream_role = "start"
 
     claims = ()

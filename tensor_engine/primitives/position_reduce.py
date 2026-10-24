@@ -30,8 +30,8 @@ class PositionReduce(Primitive):
     output_factor = True
     assumes = (INDEPENDENT_POSITIONS,)
 
-    def local_along(self, op, dim):
-        return True       # reduces positions, not a dim
+    def local_along(self, op, dim, index):
+        return False      # every position gets the reduced output's gradient
 
     def output_layout(self, op):
         layout = list(op.inputs[0].physical_layout)

@@ -1357,6 +1357,10 @@ def derive_for(graph: Graph, optimizer, assumptions: Assumptions = Assumptions()
     for name, assumptions in _broadcast_param_stated(graph, d.assumptions).items():
         if name in by_param:
             by_param[name] = tuple(dict.fromkeys(by_param[name] + assumptions))
+    for op in graph.ops:                    # a parameter rests on the conditions of the ops reading it
+        if op.param is not None and op.param.name in by_param:
+            by_param[op.param.name] = tuple(dict.fromkeys(
+                by_param[op.param.name] + primitives.of(op).stated(op, d.assumptions)))
     from .calculus import ORTHOGONAL_INPUT_CAPTURE
     from .capture import certificates
     d.capture = certificates(d, optimizer, ORTHOGONAL_INPUT_CAPTURE, updates)

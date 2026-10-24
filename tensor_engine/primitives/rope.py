@@ -20,6 +20,9 @@ class Rope(Primitive):
 
     builders = ("rope",)
 
+    def local_along(self, op, dim, index):
+        return dim != op.attrs["over"]          # rotates pairs within ``over``
+
     def output_layout(self, op):
         return op.inputs[0].physical_layout
 

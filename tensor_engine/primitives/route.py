@@ -130,7 +130,7 @@ class Route(Primitive):
         refresh_routed_support(graph)
         return out
 
-    def local_along(self, op, dim):
+    def local_along(self, op, dim, index):
         return dim != op.inputs[0].dims[0]          # sums over its group's members
 
     def capture_law(self, op, laws, scales):
@@ -284,7 +284,8 @@ def refresh_routed_support(graph: Graph) -> None:
     (`solve.derive` re-runs it, so a consumer added after the route counts). A tensor's gradient is supported iff it
     carries the group and every consumer is the route, passes it no gradient (`Primitive.backward_zero`), or is local
     along the group (`Primitive.local_along`) with a supported output gradient; another consumer (a readout of the
-    scores, an auxiliary loss) or a member-mixing op makes it dense."""
+    scores, an auxiliary loss) or a member- or position-mixing op makes it dense, and a second route over the group
+    reading it (a union of selections) is rejected."""
     from . import of
     routes = [op for op in graph.ops if op.kind == Route.kind]
     groups = {op.inputs[0].dims[0] for op in routes}
@@ -306,15 +307,16 @@ def refresh_routed_support(graph: Graph) -> None:
             """Whether ``user`` keeps ``t``'s gradient on the route's selection."""
             if user is route:
                 return True
-            index = user.inputs.index(t)
-            if of(user).backward_zero(user, [False] * len(user.inputs), None if user.param is None else False)[0][index]:
-                return True                         # no gradient reaches ``t`` through ``user``
+            blocked = of(user).backward_zero(user, [False] * len(user.inputs), None if user.param is None else False)[0]
+            return all(keeps_at(user, index) for index, x in enumerate(user.inputs) if x is t and not blocked[index])
+
+        def keeps_at(user, index):
             if id(user.output) not in supported:
                 return False
-            local = of(user).local_along(user, over)
+            local = of(user).local_along(user, over, index)
             if local is None:
-                raise ValueError(f"{user.output.name}: {user.kind} does not declare whether it keeps route "
-                                 f"{route.output.name}'s selection along {over} (`Primitive.local_along`)")
+                raise ValueError(f"{user.output.name}: {user.kind} does not determine whether its input {index} keeps "
+                                 f"route {route.output.name}'s selection along {over} (`Primitive.local_along`)")
             return local
 
         upstream, stack = set(), list(route.inputs)
@@ -326,14 +328,23 @@ def refresh_routed_support(graph: Graph) -> None:
         for op in reversed(graph.ops):
             t = op.output
             users = consumers.get(id(t), [])
-            if (id(t) not in upstream or over not in t.dims or id(t) in losses or not users
-                    or not all(keeps(user, t) for user in users)):
+            if id(t) not in upstream or over not in t.dims or id(t) in losses:
+                continue
+            rivals = [user for user in users
+                      if user is not route and user.kind == Route.kind and user.inputs[0].dims[0] == over]
+            others = [user for user in users if user not in rivals]
+            kept = bool(others) and all(keeps(user, t) for user in others)
+            if rivals and kept:
+                raise ValueError(f"{t.name} feeds routes {route.output.name} and {rivals[0].output.name} over "
+                                 f"{over}: the count of a union of selections is not derived")
+            if rivals or not kept:
                 continue
             supported.add(id(t))
             if op.param is not None and over in op.param.shape:
                 previous = tuple(op.attrs.get(attr) for attr in ROUTED_ATTRS[1:])
                 if op.attrs.get("support_over", over) != over or previous not in ((None,) * 3, marks):
-                    raise ValueError(f"{op.output.name} is routed twice with different supports")
+                    raise ValueError(f"{op.output.name} is supported by two routes with different selections "
+                                     "(nested routing is not derived)")
                 op.attrs.update(zip(ROUTED_ATTRS, (over, *marks)))     # Mono attrs: `Graph.along` maps them
 
 
