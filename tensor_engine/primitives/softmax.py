@@ -24,9 +24,10 @@ SCORE_ROWS = Stated(
     "is not exchangeable with the others); the output gradient dO independent of the values and the weights (a random "
     "readout at the first step); the score gradient independent of the queries and keys it multiplies; no between-sequence "
     "part. The key side reads the values' position covariance V (its same-row term beta Pi V Pi is exact at uniform weights "
-    "or exchangeable values; 16% off at score RMS 3 for a tested non-exchangeable V); the query side takes keys and values independent across positions "
-    "(correlated ones need the law of their shared realised correlations). Executed per-entry RMS within 20% on a dense "
-    "input, a 4-token lookup and a second attention layer, at width 8 and T = 4")
+    "or exchangeable values; 16% off at score RMS 3 for a tested non-exchangeable V); the query side takes keys and values "
+    "independent across positions (correlated ones need the law of their shared realised correlations). Executed "
+    "per-entry RMS within 20% on a dense input, a 4-token lookup and a second attention layer at width 8 and T = 4; it "
+    "degrades with T (W_q 0.77, W_v 0.79 at T = 16)")
 
 
 class Softmax(Primitive):

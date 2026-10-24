@@ -345,7 +345,8 @@ SIGNAL_CASES = {
     "T4_w32": ({}, {**ATTENTION_BASE, "width": 32, "head": 32}, 4),
 }
 # The approximation budget of the per-entry gradient mean square: an explicit budget above the shipped T = 4 values (W_q 0.85,
-# the furthest), not derived; the trend with T (W_q 0.85 / 0.80 / 0.77, W_v 0.90 / 0.85 / 0.79 at T = 4 / 8 / 16) is open.
+# the furthest), not derived. Open: W_q is low at every T (0.85 / 0.80 / 0.77 at T = 4 / 8 / 16, trend not resolved at
+# 3 SE), W_v falls with T (0.90 / 0.85 / 0.79); T = 8's W_q (0.799) is outside this budget, so T = 8 is pinned instead.
 RMS_MODEL_ERROR = 0.20
 
 
@@ -478,14 +479,12 @@ def _rms_ratio(case, name):
 
 
 @pytest.mark.slow
-def test_signal_rms_falls_with_the_sequence_length_for_queries_and_values():
-    """Pins an open gap: at T = 8 W_q's and W_v's per-entry mean square is low by more than three standard errors (0.80,
-    0.85; 0.85, 0.90 at T = 4; 0.77, 0.79 at T = 16), W_k's is not (todo P0.10.3)."""
-    for name in ("W_q", "W_v"):
-        ratio, error = _rms_ratio("T8", name)
-        assert 1 - ratio > 3 * error, (name, ratio, error)
-    ratio, error = _rms_ratio("T8", "W_k")
-    assert abs(ratio - 1) <= 3 * error, ratio
+@pytest.mark.parametrize("name,recorded", [("W_q", 0.799), ("W_k", 0.980), ("W_v", 0.853)])
+def test_pins_the_open_t8_rms_deficit(name, recorded):
+    """Pins the open T = 8 RMS deficit (todo P0.10.3): the engine-over-executed per-entry mean square stays at its recorded
+    value within three standard errors, both ways (W_q and W_v low, W_k near 1), so a fix or a further degradation shows."""
+    ratio, error = _rms_ratio("T8", name)
+    assert abs(ratio - recorded) <= 3 * error, (ratio, error)
 
 
 SCORE_ROWS_SOURCE = ScoreRows.source        # the shipped laws, for mutants built on them
@@ -652,21 +651,24 @@ def _plain_sum_zero(t):
     return equicorrelated(t, -1.0 / (t - 1))
 
 
-def test_weights_read_by_two_attends_keep_the_values_key_covariance(monkeypatch):
-    """Softmax weights read by two attends (a 4-token lookup: the values' key covariance has 0.25 off the diagonal): the
-    merged weight gradient keeps that covariance (energy-weighted, like ``uses``), so the key side's rows read it as with
-    one attend; a merge where only some paths carry one is refused."""
+def test_weights_read_by_two_attends_merge_the_values_key_covariances(monkeypatch):
+    """Softmax weights read by two attends, one over a 4-token lookup's values (key covariance 0.25 off the diagonal) and
+    one over a dense input's (independent): the merged weight gradient's key covariance lies strictly between the two (the
+    key side's rows read it, not either path's alone); `_total` weights each path's by its energy, like ``uses``, and refuses
+    a merge where only some paths carry one."""
     from tensor_engine.step_constants import Stat, _total
+    from tensor_engine.use_kernels import equicorrelated
 
-    def graph(twice):
+    def graph(second):
         g = Graph()
         width, head, classes = g.dim("width"), g.dim("head"), g.dim("classes")
         x = g.linear(g.input("x", g.dim("vocab"), encoding="one_hot"), width, "emb")
         q, k, v = (g.linear(x, head, name) for name in ("W_q", "W_k", "W_v"))
         probs = g.softmax(g.contract(q, k, over=head, name="scores"), "probs", mask="causal")
         out = g.attend(probs, v, "attended")
-        if twice:
-            out = g.add(out, g.attend(probs, g.linear(x, head, "W_v2"), "attended2"), "sum")
+        if second:
+            dense = g.linear(g.input("y", width, encoding="dense"), head, "W_v2")
+            out = g.add(out, g.attend(probs, dense, "attended2"), "sum")
         g.loss(g.linear(out, classes, "W_out"))
         return g
     seen = []
@@ -675,13 +677,16 @@ def test_weights_read_by_two_attends_keep_the_values_key_covariance(monkeypatch)
         seen.append(rows.values)
         return SCORE_ROWS_SOURCE(rows, weights)
     monkeypatch.setattr(ScoreRows, "source", spy)
-    for twice in (False, True):
-        predict(graph(twice), ADAM, {**ATTENTION_BASE, "vocab": 4}, {}, 4, 4)
-    np.testing.assert_allclose(seen[-1], seen[0], atol=1e-12)
-    assert seen[0][0, 1] == pytest.approx(0.25)
-    key = np.eye(3)
+    for second in (False, True):
+        predict(graph(second), ADAM, {**ATTENTION_BASE, "vocab": 4}, {}, 4, 4)
+    alone, merged = seen[0][0, 1], seen[-1][0, 1]
+    assert alone == pytest.approx(0.25) and 0 < merged < alone, (alone, merged)
+
+    lookup, dense = equicorrelated(3, 0.25), np.eye(3)
+    combined = _total([Stat(1.0, key_uses=lookup), Stat(2.0, key_uses=dense)]).key_uses
+    np.testing.assert_allclose(combined, (1 * lookup + 4 * dense) / 5, atol=1e-12)
     with pytest.raises(ValueError, match="some carry a key_uses"):
-        _total([Stat(1.0, key_uses=key), Stat(1.0)])
+        _total([Stat(1.0, key_uses=dense), Stat(1.0)])
 
 
 def test_an_elementwise_map_of_the_scores_drops_the_softmax_row_structure():
