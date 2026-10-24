@@ -222,7 +222,8 @@ def test_transforms_without_a_first_step_say_why():
 @pytest.mark.parametrize("batch", [1, 8])
 @pytest.mark.parametrize("init_law", ["gaussian", "orthogonal"])
 def test_mlp_gains_match_the_measured_first_step(optimizer, tol, batch, init_law):
-    """Under orthogonal init, with its own Jacobian anisotropy (`haar_inv_width`), stated."""
+    """Also under orthogonal init, where the constants state it (the gains read no Jacobian anisotropy; that is
+    `tests/test_init_law.py`'s)."""
     graph = mlp(depth=2, act="gelu", biases=True)
     base = {"in": 32, "hidden": 128, "out": 10}
     sc = predict(graph, optimizer, base, {"width": 1.0}, batch, 1, init_law=init_law)

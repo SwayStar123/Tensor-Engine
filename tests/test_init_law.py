@@ -145,6 +145,35 @@ def test_first_step_constants_read_the_orthogonal_readout_anisotropy(hidden):
     assert (moments["orthogonal"] == 1.0) == (hidden >= 64)
 
 
+def test_orthogonal_init_changes_the_executed_readout_anisotropy_as_predicted():
+    """On the executed model (gelu MLP, 512 logits behind width 64), the realised V tr(H^2) / tr(H)^2 of b_h1's Jacobian
+    to the logits differs between the laws by what `step_constants` predicts (`haar_inv_width` against
+    `readout_coherence`: 9.02 - 8.00). Each law's own moment is about twice the prediction (the activation's derivative
+    spread, not counted by either); the difference cancels it, and the Gaussian recursion would predict none."""
+    graph = mlp(depth=2, act="gelu", biases=True)
+    d = derive_for(graph, ADAM)
+    rules = parameterize(d, ADAM)
+    shape = Shape({"in": 32, "hidden": 64, "out": 512}, {"width": 1.0}, {})
+    predicted, realised = {}, {}
+    for law in ("gaussian", "orthogonal"):
+        out = step_constants(GraphModel(graph, d, rules, shape, init_law=law), ADAM)
+        predicted[law] = {key[0]: p.logit_moment for key, p in out.params.items()}["b_h1"]
+        num = den = 0.0
+        for seed in range(20):
+            torch.manual_seed(seed)
+            model = GraphModel(graph, d, rules, shape, init_law=law).double()
+            _, rec = model(None, record=True, inputs={"x": torch.randn(1, 1, 32, dtype=torch.float64)})
+            pre = rec["b_h1"][0].reshape(-1).requires_grad_()
+            (slope,) = torch.autograd.grad(torch.nn.functional.gelu(pre).sum(), pre)
+            jacobian = model.params["W_out__0"].detach() * slope
+            gram = jacobian @ jacobian.T
+            num, den = num + 512 * torch.trace(gram @ gram).item(), den + torch.trace(gram).item() ** 2
+        realised[law] = num / den
+    assert predicted["gaussian"] - predicted["orthogonal"] == pytest.approx(1.0156, abs=1e-3)
+    assert realised["gaussian"] - realised["orthogonal"] == pytest.approx(
+        predicted["gaussian"] - predicted["orthogonal"], abs=0.4)
+
+
 class MLP(nn.Module):
     """The README's library-workflow model."""
     def __init__(self, width):

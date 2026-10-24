@@ -37,22 +37,18 @@ with the duality-based optimizer (todo 10).
 
 ## 2026-10-23 — Orthogonal init changes constants, not exponents
 
-`InitLaw.ORTHOGONAL` draws each member matrix as a Haar semi-orthogonal Q times std sqrt(max(rows, cols)). The rules
-read two things of an init matrix: second moments (E|W x|^2 = std^2 rows |x|^2 for x independent of W under both laws,
-by rotation invariance; for orthogonal rows >= cols, exactly for every x) and the order of the operator norm (exactly
-std sqrt(max) against a Gaussian's std (sqrt(rows) + sqrt(cols)), Bai-Yin). Both agree in exponent, so no rule changes;
-the unit-scaling constants hold asymptotically (their Gaussian pre-activation law is the fan-out -> infinity marginal of
-an orthogonal W x). The O(1) constants that do: the operator norm's (1 instead of 1 + sqrt(min / max)), the coherent
-action on a change built through W^T (1 instead of sqrt((m + p + 1) / m) at fan-in m > fan-out p), and the forward RMS's
-spread. The init claims assume independent Gaussian entries, which orthogonal entries are not, so the equivalence is
-tested (exponents along width and depth, unit-scaling and first-step constants, every stored layout), not proved; one
-engine constant does change with the law and is derived for it: the first-step constants' Jacobian anisotropy behind a
-readout (`readout_coherence`'s Wishart recursion w' = w (1 + 1/n) + 1/n), which a semi-orthogonal map of fan-in n >=
-fan-out leaves unchanged and a taller one moves by Haar-projection moments (`step_constants.haar_inv_width`, matching
-simulation and the realised Jacobian: logit moment 8.00 against Gaussian 9.02 for 512 logits behind width 64; stated,
-not proved). The guarantee is per member matrix: a slice of a fused one (one QKV, each head's block) is not orthogonal,
-its operator norm bounded only by the stored matrix's, sqrt(rows / slice rows) times the slice's ideal (sqrt(3) for a
-QKV third); a one-hot lookup's relevant norm, the largest column, is not made exact either.
+`InitLaw.ORTHOGONAL` draws each member matrix as Haar semi-orthogonal times std sqrt(max(rows, cols)). The rules read an
+init matrix's second moments, equal under both laws by rotation invariance, and its operator norm's order (exactly std
+sqrt(max), against a Gaussian's std (sqrt(rows) + sqrt(cols))), so no exponent changes; the unit-scaling constants'
+Gaussian pre-activation law is the large-fan-out limit of both. O(1) constants that change: the operator norm's (1
+instead of up to 2), and one the engine computes, the first-step constants' Jacobian anisotropy behind a map
+(`readout_coherence`'s Wishart recursion), which an orthogonal map leaves unchanged for fan-in >= fan-out and otherwise
+moves by Haar-projection moments (`step_constants.haar_inv_width`). On the executed model the realised anisotropy
+differs between the laws as predicted (512 logits behind width 64: 0.84 to 1.17 over seed sets against 1.02), though
+each law's own value is about twice the prediction (activation-derivative spread, not counted by either). Orthogonal
+entries are dependent, so none of this is proved; it is tested (exponents along width and depth, unit-scaling and
+first-step constants, every stored layout). Per member matrix only: a slice of a fused matrix (one QKV) is not
+orthogonal (its operator norm up to sqrt(3) times its ideal), nor is a lookup's largest column fixed.
 
 ## 2026-10-22 — Post-filter transfer residuals remain descriptive
 

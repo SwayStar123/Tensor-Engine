@@ -49,7 +49,10 @@ def test_mlp_width_bounded_activation(activation):
     assert off(checks, 0.15) == []
 
 
-@pytest.mark.parametrize("init_law", ["gaussian", "orthogonal"])
+ORTHOGONAL_SLOW = ["gaussian", pytest.param("orthogonal", marks=pytest.mark.slow)]
+
+
+@pytest.mark.parametrize("init_law", ORTHOGONAL_SLOW)
 @pytest.mark.parametrize("opt", [ADAM, MUON], ids=lambda o: o.name)
 def test_transformer_width(opt, init_law):
     checks = conformance(deep_transformer(modern=True), opt, "width", ratios=(1, 2, 4, 8), base=TRANSFORMER,
@@ -60,7 +63,7 @@ def test_transformer_width(opt, init_law):
     assert off(checks, 0.3, expected={("delta", "unembed")}) == []
 
 
-@pytest.mark.parametrize("init_law", ["gaussian", "orthogonal"])
+@pytest.mark.parametrize("init_law", ORTHOGONAL_SLOW)
 def test_transformer_depth(init_law):
     checks = conformance(deep_transformer(modern=True), ADAM, "depth", ratios=(1, 2, 4, 8), base=TRANSFORMER,
                          base_depth={"stream": 2}, batch=2, seq=8, seeds=4, init_law=init_law)

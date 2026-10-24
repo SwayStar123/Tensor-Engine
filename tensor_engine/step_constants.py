@@ -127,15 +127,16 @@ def scaled(stat: Stat, factor: float) -> Stat:
     return replace(stat, rms=abs(factor) * stat.rms, abs_mean=abs(factor) * stat.abs)
 
 
-def mixed_gaussian(g: Stat, ms: float, fan_in: float | None = None, fan_out: float | None = None) -> Stat:
+def mixed_gaussian(g: Stat, ms: float, fan_in: float | None = None, orthogonal_rows: float | None = None) -> Stat:
     """The gradient after a random linear map (a sum over many independent terms): Gaussian of mean square ``ms``, the
     correlations of the uses kept (the same matrix acts on every use), and now a random Jacobian. ``fan_in``: the map's
     input size, which it adds to the Jacobian's anisotropy (`inv_width`, the recursion of claim `readout_coherence`);
-    with ``fan_out``, the map is an orthogonal init matrix (`haar_inv_width`)."""
+    ``orthogonal_rows``: the map is an orthogonal init matrix with that fan-out (`haar_inv_width`), else Gaussian."""
     out = replace(g, rms=math.sqrt(max(ms, 0.0)), abs_mean=None, kurt=3.0, mixed=True)
     if fan_in is None:
         return out
-    w = wishart_inv_width(g.inv_width, fan_in) if fan_out is None else haar_inv_width(g.inv_width, fan_in, fan_out)
+    w = (wishart_inv_width(g.inv_width, fan_in) if orthogonal_rows is None
+         else haar_inv_width(g.inv_width, fan_in, orthogonal_rows))
     return replace(out, inv_width=w)
 
 
@@ -151,8 +152,10 @@ def haar_inv_width(w: float, fan_in: float, fan_out: float) -> float:
     multiple of the identity and adds nothing. For n < p it is p times a Haar rank-n projection P, whose second moments
     E P_ij P_kl = a d_ij d_kl + b (d_ik d_jl + d_il d_jk), b = n (p - n) / (p (p - 1) (p + 2)), are fixed by
     tr P = tr P^2 = n. They give V tr(H'^2) / tr(H')^2 = c (1 + (V + 1) w) + (p / n)^2 b V with c = p / n - p^3 b / n^2,
-    so w' = c w + (p - n) p / (n (p - 1) (p + 2)), dropping a relative 2 / (p (V + 1)). A ratio of expectations, as
-    the Gaussian recursion; not proved (Haar moments), checked by simulation (`tests/test_init_law.py`)."""
+    so w' = c w + (p - n) p / (n (p - 1) (p + 2)), the added constant without its relative 2 / (p (V + 1)). A ratio of
+    expectations of the bare map, within `readout_coherence`'s approximations (elementwise modulations between maps,
+    which make even a square orthogonal map add anisotropy, are not counted); not proved (Haar moments), checked by
+    simulation and on the executed model (`tests/test_init_law.py`)."""
     n, p = fan_in, fan_out
     if n >= p:
         return w

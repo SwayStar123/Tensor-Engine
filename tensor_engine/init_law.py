@@ -1,7 +1,7 @@
 """Init laws: how a random parameter's entries are drawn at its rule's entry std.
 
 ``GAUSSIAN``: i.i.d. N(0, std^2), the law the engine's init claims are proved for.
-``ORTHOGONAL`` (Modula's matrix init, `docs/papers/modular_norm.md` 4.6): each member matrix (rows x cols; a vector is
+``ORTHOGONAL`` (Modula's Linear / Conv init, `docs/papers/modular_norm.md` 4.6): each member matrix (rows x cols; a vector is
 one column) is a Haar semi-orthogonal Q times std sqrt(max(rows, cols)): entry RMS std, operator norm exactly
 std sqrt(max(rows, cols)). No derived exponent changes; why, and which constants do: findings 2026-10-23 "Orthogonal
 init changes constants, not exponents" (tested, not proved).

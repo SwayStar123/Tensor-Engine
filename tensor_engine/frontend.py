@@ -334,24 +334,23 @@ class Traced:
         """`torch_bridge.param_groups` for the traced module: one group per torch parameter, with its
         engine-scaled lr, betas (and eps, and weight decay if ``base_weight_decay``); with an engine ``optimizer``
         descriptor (e.g. a `Sphere`), also how it is updated, for `torch_optim.EngineOptimizer`."""
-        ratios = self.ratios(scale, self._axes(rules, ("lr", "eps", "weight_decay", "one_minus_beta1",
-                                                       "one_minus_beta2")) | self._member_axes())
-        groups = param_groups(dict(model.named_parameters()), rules, ratios, base_lr, base_eps,
+        required = self._axes(rules, ("lr", "eps", "weight_decay", "one_minus_beta1", "one_minus_beta2"))
+        required.update(axis for dims in self.storage_member_dims.values() for dim in dims for axis in dim.size.axes)
+        ratios = self.ratios(scale, required)
+        member_shapes = {}
+        params = dict(model.named_parameters())
+        for name, (members_dim, rows_dim) in self.storage_member_dims.items():
+            members = round(self.base_sizes[members_dim.name] * members_dim.size.value(ratios))
+            rows = round(self.base_sizes[rows_dim.name] * rows_dim.size.value(ratios))
+            member_shapes[name] = (members, rows)
+        groups = param_groups(params, rules, ratios, base_lr, base_eps,
                               optimizer=optimizer, graph=self.graph, engine_name=self.engine_name,
                               transposed=self.transposed, base_weight_decay=base_weight_decay,
                               base_betas=base_betas,
-                              member_shapes=self._member_shapes(ratios))
+                              member_shapes=member_shapes)
         for group in groups:
             group["name"] = original_parameter_name(group["name"])
         return groups
-
-    def _member_axes(self) -> set[str]:
-        return {axis for dims in self.storage_member_dims.values() for dim in dims for axis in dim.size.axes}
-
-    def _member_shapes(self, ratios: Mapping[str, float]) -> dict[str, tuple[int, int]]:
-        """(members, rows) of each parameter whose storage stacks grouped matrices (`storage_member_dims`)."""
-        return {name: tuple(round(self.base_sizes[dim.name] * dim.size.value(ratios)) for dim in dims)
-                for name, dims in self.storage_member_dims.items()}
 
     @torch.no_grad()
     def init_(self, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping[str, float],
@@ -378,12 +377,8 @@ class Traced:
         """Concrete ``(name, kind, value)`` initialization operations, shared with code generation: ``orthogonal``
         ones carry (std, members, rows) (`init_law.orthogonal_`). ``scale`` must be the one the model is built at."""
         law = InitLaw(init_law)
-        required = self._axes(rules, ("init_std",)) | {axis for param in self.graph.params.values()
-                                                       for dim in param.shape for axis in dim.size.axes}
-        if law == InitLaw.ORTHOGONAL:
-            required |= self._member_axes()
-        ratios = self.ratios(scale, required)
-        member_shapes = self._member_shapes(ratios)
+        ratios = self.ratios(scale, self._axes(rules, ("init_std",)) | {
+            axis for param in self.graph.params.values() for dim in param.shape for axis in dim.size.axes})
 
         def numel(dims):
             return math.prod(round(self.base_sizes[dim.name] * dim.size.value(ratios)) for dim in dims)
@@ -407,8 +402,7 @@ class Traced:
                 raise ValueError(f"{name}: {tuple(p.shape)} is not its shape at scale {dict(scale)}")
             if kind == "normal" and law == InitLaw.ORTHOGONAL:
                 engine = self.engine_name(name)
-                view = member_shapes.get(engine) or matrices(graph_param, numel, engine in self.transposed)
-                plan.append((name, "orthogonal", (scaled, *view)))
+                plan.append((name, "orthogonal", (scaled, *matrices(graph_param, numel, engine in self.transposed))))
             else:
                 plan.append((name, kind, scaled))
         return plan
