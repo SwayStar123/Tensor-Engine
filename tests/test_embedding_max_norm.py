@@ -276,6 +276,54 @@ def test_the_callers_table_is_restored_when_the_recording_run_raises():
     assert not torch.equal(clipped, snapshot[0])          # the failed run did clip the table before raising
 
 
+class TwoLookups(nn.Module):
+    """One balled table looked up on two token inputs: the restore must keep the first snapshot."""
+
+    def __init__(self, width):
+        super().__init__()
+        self.weight = nn.Parameter(torch.randn(7, width))
+
+    def forward(self, tokens, other):
+        return F.embedding(tokens, self.weight, max_norm=0.5) + F.embedding(other, self.weight, max_norm=0.5)
+
+
+class Bag(nn.Module):
+    def __init__(self, width, functional):
+        super().__init__()
+        self.functional = functional
+        self.bag = nn.EmbeddingBag(7, width, max_norm=0.5)
+
+    def forward(self, tokens):
+        if self.functional:
+            return F.embedding_bag(tokens, self.bag.weight, max_norm=0.5)
+        return self.bag(tokens)
+
+
+@pytest.mark.parametrize("module, inputs, layouts, rejected", [
+    (TwoLookups, (TOKENS, TOKENS.flip(0)), {"tokens": "BT", "other": "BT"}, None),
+    (lambda width: Bag(width, False), (TOKENS,), {"tokens": "BT"}, "unsupported module EmbeddingBag"),
+    (lambda width: Bag(width, True), (TOKENS,), {"tokens": "BT"}, "unsupported op .*embedding_bag"),
+], ids=["two-lookups", "embedding-bag", "functional-embedding-bag"])
+def test_the_callers_table_is_unchanged_after_a_trace_that_renormalises_it(module, inputs, layouts, rejected):
+    """Twice-looked-up tables keep their first snapshot; EmbeddingBag (rejected by the builder after the recording run
+    clipped it) is restored too."""
+    torch.manual_seed(0)
+    built, snapshot = [], []
+
+    def build(width):
+        built.append(module(width))
+        snapshot.append(next(built[-1].parameters()).detach().clone())
+        return built[-1]
+
+    if rejected is None:
+        trace(build, lambda _m: inputs, (4, 8), layouts)
+    else:
+        with pytest.raises(FrontendError, match=rejected):
+            trace(build, lambda _m: inputs, (4, 8), layouts)
+    assert all(torch.equal(next(model.parameters()).detach(), table) for model, table in zip(built, snapshot))
+    assert not torch.equal(torch.embedding_renorm_(snapshot[0].clone(), TOKENS.flatten(), 0.5, 2.0), snapshot[0])
+
+
 def test_a_norm_ball_needs_a_column_lookup():
     g = Graph()
     x = g.input("x", g.dim("in"), encoding="dense")

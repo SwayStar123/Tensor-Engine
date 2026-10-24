@@ -262,10 +262,11 @@ class _Recorder(fx.Interpreter):
         """The table node ``n``'s lookup with ``max_norm`` renormalises in place (None: no such lookup)."""
         if n.op == "call_module":
             module = self.module.get_submodule(n.target)
-            return module.weight if isinstance(module, nn.Embedding) and module.max_norm is not None else None
-        if n.op == "call_function" and n.target is F.embedding:
+            lookup = isinstance(module, (nn.Embedding, nn.EmbeddingBag))
+            return module.weight if lookup and module.max_norm is not None else None
+        if n.op == "call_function" and n.target in (F.embedding, F.embedding_bag):
             args, kwargs = self.fetch_args_kwargs_from_env(n)
-            arguments = inspect.signature(F.embedding).bind(*args, **kwargs).arguments
+            arguments = inspect.signature(n.target).bind(*args, **kwargs).arguments
             return arguments["weight"] if arguments.get("max_norm") is not None else None
         return None
 
@@ -601,7 +602,8 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
 @contextlib.contextmanager
 def _tables_restored(recorders: list[_Recorder]):
     """Runs the recorders without keeping ``max_norm``'s in-place renormalisation of the caller's tables: the builder
-    reads their init and the graph check starts from unclipped rows."""
+    reads their init and the graph check starts from unclipped rows. Gradients and buffers the runs change are not
+    restored."""
     try:
         yield
     finally:
