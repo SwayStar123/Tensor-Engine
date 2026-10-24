@@ -32,7 +32,7 @@ def spatial(op, ctx) -> dict:
     """A convolution's executed spatial attributes (`torch_ops.convolution`)."""
     attrs = op.attrs.get("spatial")
     if attrs is None:
-        raise NotImplementedError(f"convolution {op.output.name}: spatial attributes were not recorded")
+        raise NotImplementedError(f"{op.kind} convolution {op.output.name}: spatial attributes were not recorded")
     return {key: ctx.size(value) if isinstance(value, Dim) else value for key, value in attrs.items()}
 
 
@@ -267,7 +267,8 @@ class Linear(Primitive):
     def run(self, op, xs, w, ctx):
         from .. import torch_ops
         if op.attrs.get("kernel") is not None:
-            return torch_ops.convolution(xs[0], w, ctx.factor(op), **spatial(op, ctx))
+            attrs = spatial(op, ctx)
+            return torch_ops.convolution(xs[0], w, ctx.factor(op), **attrs)
         if "embedding" in op.attrs:
             return torch_ops.embedding(xs[0], w, ctx.factor(op), transpose=bool(op.attrs.get("transpose")),
                                        **op.attrs.get("embedding", {}))
