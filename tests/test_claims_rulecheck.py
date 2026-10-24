@@ -21,7 +21,7 @@ def test_rmsnorm_change_le():
             u = torch.randn(2000, n, dtype=torch.float64) * torch.rand(2000, 1, dtype=torch.float64) * 3
             v = torch.randn(2000, n, dtype=torch.float64) * torch.rand(2000, 1, dtype=torch.float64) * 3
             v[:500] = -u[:500] + 1e-3 * torch.randn(500, n, dtype=torch.float64)
-            lhs = _ms(torch_ops.norm(u, 1, eps=eps) - torch_ops.norm(v, 1, eps=eps))
+            lhs = _ms(torch_ops.norm(u, (-1,), eps=eps) - torch_ops.norm(v, (-1,), eps=eps))
             rhs = 4 * _ms(u - v) / (_ms(v) + eps)
             assert torch.all(lhs <= rhs * (1 + 1e-9) + 1e-12), (n, eps, (lhs - rhs).max())
 
@@ -34,7 +34,7 @@ def test_rmsnorm_change_le_tight():
     v = torch.randn(n, dtype=torch.float64)
     for delta in (1e-1, 1e-3, 1e-6):
         u = -delta * v
-        lhs = _ms(torch_ops.norm(u, 1, eps=0.0) - torch_ops.norm(v, 1, eps=0.0))
+        lhs = _ms(torch_ops.norm(u, (-1,), eps=0.0) - torch_ops.norm(v, (-1,), eps=0.0))
         rhs = 4 * _ms(u - v) / _ms(v)
         assert lhs <= rhs * (1 + 1e-12)
         assert abs(lhs.item() - 4.0) < 1e-9 and abs(rhs.item() - 4 * (1 + delta) ** 2) < 1e-9
