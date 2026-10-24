@@ -1,13 +1,14 @@
 """Index-level liveness: which entries of each executed tensor, and of each parameter, can reach the loss.
 
 A backward demand pass over the dataflow of one executed forward (`GraphModel.tape`; the run supplies only shapes and
-which op instance reads which). Every entry of a loss or returned tensor is demanded (`LOSS_READS_ALL`); each
+which op instance reads which). Every entry of a loss or returned tensor, at every instance, is demanded
+(`LOSS_READS_ALL`); each
 primitive maps its output's demanded entries to its inputs' and its parameter's (`Primitive.demand`), given which
 input entries are structural constants (a forward pass of `Primitive.constants`: an exact zero, a masked score). An
 entry is demanded iff some demanded output entry depends on it at a generic point (inputs and parameters in general
 position, no exact cancellation), so an undemanded entry has an identically zero gradient by structure. An op without
-a constants rule is taken to vary everywhere (a convolution): conservative, it can
-only call live an entry an exact zero upstream makes dead. Granularity:
+a constants rule is taken to vary everywhere: conservative, it can only call live an entry an exact zero upstream
+makes dead. Granularity:
 every executed axis (batch, positions, keys, entries, features, heads, groups, experts) and every parameter entry. A
 parameter is also dead when the loss is invariant to it (`onset.invariant_params`), a cancellation rather than an index
 structure.
@@ -31,15 +32,18 @@ from .torch_model import GraphModel, Shape
 
 LOSS_READS_ALL = Stated(
     "loss reads every output entry",
-    "Liveness demands every entry of each loss and returned tensor: the loss depends on all of them.")
+    "Liveness demands every entry of each loss and returned tensor at every instance: the loss depends on all of them, "
+    "and a loss inside a repeated block (e.g. a selector's own objective) is a loss at each layer, though the executor "
+    "returns the last layer's instance only.")
 
 
-CUTS = ("drops", "unread", "detached", "parameter", "invariant")    # `Cut.kind`
+CUTS = ("blocks", "drops", "unread", "detached", "parameter", "invariant")    # `Cut.kind`
 
 
 @dataclass(frozen=True)
 class Cut:
-    """Why entries of a parameter are dead: an op that ``drops`` entries it reads (``detail``: which it keeps), a tensor
+    """Why entries of a parameter are dead: an op that ``blocks`` the gradient to an input whatever its output's demand
+    (a stop-gradient, a zero, a selection), an op that ``drops`` entries it reads (``detail``: which it keeps), a tensor
     left ``unread``, a ``detached`` use, an op reading only part (or none) of its ``parameter`` whatever its output's
     demand, or a loss ``invariant`` to it."""
     kind: str               # one of `CUTS`
@@ -47,7 +51,8 @@ class Cut:
     detail: str = ""
 
     def __str__(self) -> str:
-        return {"drops": f"{self.op} reads {self.detail}", "unread": f"{self.op} {self.detail}",
+        return {"blocks": f"{self.op} passes no gradient to {self.detail}",
+                "drops": f"{self.op} reads {self.detail}", "unread": f"{self.op} {self.detail}",
                 "detached": f"{self.op} uses it detached", "parameter": f"{self.op} reads {self.detail} of its parameter",
                 "invariant": "the loss is invariant to it (onset.invariant_params)"}[self.kind]
 
@@ -74,6 +79,10 @@ class Liveness:
         live = self.params[key]
         return {dim: (~kept).nonzero().flatten().tolist() for dim, kept in zip(self.dims[key], _kept(live))
                 if not kept.all()}
+
+
+class Unexecuted(Exception):
+    """The executor could not run the graph (e.g. sizes that disagree with a reshape, a table it does not hold)."""
 
 
 def _kept(mask: torch.Tensor) -> list[torch.Tensor]:
@@ -112,9 +121,11 @@ def liveness(model, tokens=None, inputs=None, roots: Mapping[str, object] | None
     try:
         with torch.no_grad():
             model(tokens, inputs=inputs)
-        tape = model.tape
+    except (NotImplementedError, RuntimeError, ValueError) as error:
+        after = f" after {model.tape[-1][0].output.name!r}" if model.tape else ""
+        raise Unexecuted(f"the graph does not execute at these sizes{after}: {error}") from error
     finally:
-        model.tape = None
+        tape, model.tape = model.tape, None
     producer: dict[int, int] = {}
     sources = []
     for i, (op, layer, xs, out) in enumerate(tape):
@@ -186,9 +197,10 @@ def liveness(model, tokens=None, inputs=None, roots: Mapping[str, object] | None
         found = set()
         for c, slot in consumers[i]:
             own = reads_all(c)[0][slot]
-            if not own.all():
-                part = f"only {_part(own, tape[c][0].inputs[slot])}" if own.any() else "none"
-                found.add(Cut("drops", _name(*tape[c][:2]), f"{part} of input {slot}"))
+            if not own.any():
+                found.add(Cut("blocks", _name(*tape[c][:2]), f"input {slot}"))
+            elif not own.all():
+                found.add(Cut("drops", _name(*tape[c][:2]), f"only {_part(own, tape[c][0].inputs[slot])} of input {slot}"))
             found |= narrowed(c, seen)
         return found
 

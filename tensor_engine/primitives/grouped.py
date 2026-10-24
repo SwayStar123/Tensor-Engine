@@ -20,7 +20,7 @@ from ..assumptions import GradientScale, Stated
 from ..claims import LINEAR_BACKWARD_RANDOM, SPARSE_ALIGNED_SUM
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Dim, Graph, Tensor, as_dims
-from .linear import Linear, sparse_grown
+from .linear import Linear, sparse_grown, spatial
 
 ALIGNED_MEMBERS = Stated(
     "aligned members",
@@ -28,14 +28,6 @@ ALIGNED_MEMBERS = Stated(
     "input's past directions, so their contributions to the input's gradient are aligned across the members that "
     "receive a gradient (a coherent sum over them, claims.SPARSE_ALIGNED_SUM attained); members trained on unrelated "
     "inputs would add incoherently")
-
-
-def _spatial(op, ctx) -> dict:
-    """A grouped convolution's executed spatial attributes."""
-    spatial = op.attrs.get("spatial")
-    if spatial is None:
-        raise NotImplementedError(f"grouped convolution {op.output.name}: spatial attributes were not recorded")
-    return {key: ctx.size(value) if isinstance(value, Dim) else value for key, value in spatial.items()}
 
 
 class Grouped(Linear):
@@ -102,7 +94,7 @@ class Grouped(Linear):
     def constants(self, op, step):
         if "kernel" in op.attrs:
             from .dependence import convolution_constants
-            return convolution_constants(step, **_spatial(op, step.ctx))
+            return convolution_constants(step, **spatial(op, step.ctx))
         import math
         from .dependence import zero_unless
         n_group, n_out, n_in = (len(d) for d in (op.param.group_dims, op.param.out_dims, op.param.in_dims))
@@ -118,7 +110,7 @@ class Grouped(Linear):
     def demand(self, op, step, out):
         from .dependence import convolution, einsum
         if "kernel" in op.attrs:
-            x, w = convolution(step, out, **_spatial(op, step.ctx))
+            x, w = convolution(step, out, **spatial(op, step.ctx))
             return [x], w.reshape(step.w_shape)
         # y[..., g, o] = sum_i W[g, o, i] x[..., (g,) i] (`torch_ops.grouped`): every output of a member reads every
         # input feature it multiplies; W[g, o, i] is read where a demanded output meets an input not an exact zero
@@ -139,7 +131,7 @@ class Grouped(Linear):
     def run(self, op, xs, w, ctx):
         if "kernel" in op.attrs:
             from .. import torch_ops
-            return torch_ops.convolution(xs[0], w, ctx.factor(op), **_spatial(op, ctx))
+            return torch_ops.convolution(xs[0], w, ctx.factor(op), **spatial(op, ctx))
         from .. import torch_ops
         p = op.param
         return torch_ops.grouped(xs[0], w, len(p.group_dims), len(p.out_dims), len(p.in_dims),

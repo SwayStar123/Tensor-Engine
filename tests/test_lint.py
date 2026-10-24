@@ -118,7 +118,20 @@ def test_positions_exceed_every_block():
 def test_unexecutable_graph_is_reported():
     """A hand-built graph naming a fixed table it does not hold, or whose default executed sizes break a reshape:
     liveness is reported as not run, with where it stopped, not skipped."""
-    (table,) = [f for f in lint(completep_transformer()) if f.reason.startswith("liveness")]
-    assert table.kind == "undetermined" and table.scaling == "dead parameters not checked"
-    (sizes,) = [f for f in lint(gpt()) if f.reason.startswith("liveness")]
+    (table,) = [f for f in lint(completep_transformer()) if f.kind == "unchecked"]
+    assert "a fixed table (a buffer) is not executed" in table.reason
+    (sizes,) = [f for f in lint(gpt()) if f.kind == "unchecked"]
     assert "after 'attn0'" in sizes.reason and sizes.fix.startswith("pass sizes=")
+    assert not [f for f in lint(gpt(), sizes={"ctx": 9, "d_model": 16}) if f.kind == "unchecked"]
+
+
+def test_a_detached_branch_is_blocked():
+    """A map read only through a stop-gradient: the cut names the op that passes no gradient, and the fix that."""
+    g = Graph()
+    d = g.dim("d", width=1)
+    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "W_a")
+    g.loss(g.linear(g.act(g.stop_gradient(h, "sg"), "gelu"), g.dim("out"), "W_out"))
+    (dead,) = lint(g)
+    assert dead.reason == "never reaches the loss (all of it): stop_gradient 'sg'@0 passes no gradient to input 0"
+    assert dead.fix == ("let stop_gradient 'sg'@0 pass a gradient, or give what feeds it an objective of its own "
+                        "(or remove it)")

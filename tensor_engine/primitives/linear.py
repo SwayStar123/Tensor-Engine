@@ -28,6 +28,14 @@ def summed_side(op) -> tuple:
     return p.out_dims if op.attrs.get("transpose") else p.in_dims
 
 
+def spatial(op, ctx) -> dict:
+    """A convolution's executed spatial attributes (`torch_ops.convolution`)."""
+    attrs = op.attrs.get("spatial")
+    if attrs is None:
+        raise NotImplementedError(f"convolution {op.output.name}: spatial attributes were not recorded")
+    return {key: ctx.size(value) if isinstance(value, Dim) else value for key, value in attrs.items()}
+
+
 class Linear(Primitive):
     kind = "linear"
     equivariant = True
@@ -230,7 +238,7 @@ class Linear(Primitive):
     def constants(self, op, step):
         if op.attrs.get("kernel") is not None:
             from .dependence import convolution_constants
-            return convolution_constants(step, **op.attrs["spatial"])
+            return convolution_constants(step, **spatial(op, step.ctx))
         import torch
         cols = len(op.param.out_dims) if op.attrs.get("transpose") else len(op.param.in_dims)
         silent = (step.constants[0] == 0).flatten(-cols).all(-1)       # every input feature an exact zero
@@ -240,7 +248,7 @@ class Linear(Primitive):
     def demand(self, op, step, out):
         from .dependence import convolution, einsum
         if op.attrs.get("kernel") is not None:
-            x, w = convolution(step, out, **op.attrs["spatial"])
+            x, w = convolution(step, out, **spatial(op, step.ctx))
             return [x], w.reshape(step.w_shape)
         # y = W x within each position (``transpose``: W^T x): every output reads every input feature, and W's
         # entry (o, i) is read where a demanded output o meets an input feature i that is not an exact zero
@@ -259,10 +267,7 @@ class Linear(Primitive):
     def run(self, op, xs, w, ctx):
         from .. import torch_ops
         if op.attrs.get("kernel") is not None:
-            spatial = op.attrs.get("spatial")
-            if spatial is None:
-                raise NotImplementedError(f"convolution {op.output.name}: spatial attributes were not recorded")
-            return torch_ops.convolution(xs[0], w, ctx.factor(op), **spatial)
+            return torch_ops.convolution(xs[0], w, ctx.factor(op), **spatial(op, ctx))
         if "embedding" in op.attrs:
             return torch_ops.embedding(xs[0], w, ctx.factor(op), transpose=bool(op.attrs.get("transpose")),
                                        **op.attrs.get("embedding", {}))

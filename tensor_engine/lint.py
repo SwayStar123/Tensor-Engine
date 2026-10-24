@@ -1,6 +1,7 @@
 """Architecture lint: what the engine derives about a model, as ranked findings (`lint`).
 
-Sources, most severe first: parameters (or slices of them) that never reach the loss (`liveness`), desiderata that
+Sources, most severe first: a graph liveness could not execute, parameters (or slices of them) that never reach the
+loss (`liveness`; a traced module's parameters its forward never reads), desiderata that
 stability makes infeasible (`Derivation.unmet()["conflict"]`), reads that vanish along a ray (`Derivation.regimes`: the
 degenerate reads and the diagnostic ones, e.g. head collapse), tensors that do not learn (`Derivation.lazy`), and
 coefficients the theory leaves undetermined (`parameterize`).
@@ -14,13 +15,13 @@ from .calculus import ADAM
 from .exponents import ray_label
 from .sde import Undetermined
 
-KINDS = ("dead", "conflict", "vanishing", "lazy", "undetermined")      # by severity
+KINDS = ("unchecked", "dead", "conflict", "vanishing", "lazy", "undetermined")      # by severity
 
 
 @dataclass(frozen=True)
 class Finding:
     kind: str                       # one of `KINDS`
-    params: tuple[str, ...]         # the affected parameters (engine names)
+    params: tuple[str, ...]         # the affected parameters
     reason: str                     # the structural reason
     scaling: str                    # how it behaves along the scaling axes
     fix: str                        # the design change that removes it
@@ -33,7 +34,8 @@ class Finding:
 def lint(model, optimizer=ADAM, assumptions: Assumptions = Assumptions(), training=None, sizes=None,
          seq: int | None = None, derivation=None) -> list[Finding]:
     """Ranked findings for ``model`` (a `Graph`, or a `Traced` from `trace`) under ``optimizer`` (``derivation``: its
-    `derive_for` result if already at hand, else derived here with ``assumptions``). Liveness runs the graph once at
+    `derive_for` result under that optimizer if already at hand, which ``assumptions`` then do not change; else
+    derived here with them). Liveness runs the graph once at
     small executed sizes (`liveness.executed`: a trace's base sizes, else every dim 4, ``sizes`` per-dim overrides,
     which a hand-built graph with reshapes needs; ``seq`` positions; two blocks per stream); its dead findings hold at
     those sizes."""
@@ -52,6 +54,7 @@ def lint(model, optimizer=ADAM, assumptions: Assumptions = Assumptions(), traini
 
 
 FIXES = {       # `liveness.Cut.kind` -> the design change that removes it
+    "blocks": "let {op} pass a gradient, or give what feeds it an objective of its own (or remove it)",
     "drops": "make {op} read the entries it drops, or remove the part that only feeds them",
     "unread": "read {op}'s output, or remove what only it feeds",
     "detached": "remove the detach at {op}, or freeze the parameter",
@@ -65,22 +68,14 @@ def _unused(model) -> list[Finding]:
 
 
 def _dead(graph, sizes, seq: int | None) -> list[Finding]:
-    import torch
-    from .liveness import executed, liveness, ranges
+    from .liveness import Unexecuted, executed, liveness, ranges
     model, inputs = executed(graph, sizes, seq=seq)
-    model.tape = []
     try:
-        with torch.no_grad():
-            model(None, inputs=inputs)
-    except (NotImplementedError, RuntimeError, ValueError) as unexecuted:
-        # e.g. dims whose executed sizes disagree with a reshape, or a fixed table the graph names but does not hold
-        after = f" after {model.tape[-1][0].output.name!r}" if model.tape else ""
-        return [Finding("undetermined", (), f"liveness: the graph does not execute at the executed sizes{after} "
-                        f"({unexecuted})", "dead parameters not checked",
-                        "pass sizes= for its dims (a trace records them), or execute the op")]
-    finally:
-        model.tape = None
-    live = liveness(model, inputs=inputs)
+        live = liveness(model, inputs=inputs)
+    except Unexecuted as error:
+        return [Finding("unchecked", (), f"liveness: {error}", "dead parameters not checked",
+                        "pass sizes= consistent with its reshapes (a trace records them); else the op that follows "
+                        "fails to execute")]
     layers: dict[str, dict[int, str]] = {}          # parameter -> layer -> what of its copy is dead
     reasons: dict[str, set] = {}
     copies: dict[str, int] = {}
