@@ -306,6 +306,8 @@ class Context:
         """The exact count ``expr`` (`graph.Count`) at this shape: a graph input's axis is its traced base extent
         scaled to the current ratios (as `Shape.size`; an extent of no power-law scale is known at the base only)."""
         def leaf(expr):
+            if isinstance(expr, Dim):
+                return self.size(expr)
             if expr is None or expr == "batch":
                 count = self.seq_len if expr is None else self.batch
                 if count is None:

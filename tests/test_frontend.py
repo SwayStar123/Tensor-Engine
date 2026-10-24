@@ -2230,6 +2230,29 @@ def test_traced_counts_are_the_engine_batch_axis_and_executed_conv_pool_extents(
         assert list(values[norm.inputs[0].name][0].shape[2:]) == counts
 
 
+@pytest.mark.parametrize("width", [4, 6])
+def test_step_constants_refuse_an_input_with_several_position_axes(width):
+    """Equal extents (4 x 4) as well as different ones: the uses are their product, not one axis's extent."""
+    from tensor_engine.step_constants import step_constants
+    from tensor_engine.torch_model import GraphModel, Shape
+
+    class Projection(nn.Module):
+        def __init__(self, features):
+            super().__init__()
+            self.linear = nn.Linear(3, features)
+
+        def forward(self, x):
+            return self.linear(x)
+
+    traced = trace(Projection, lambda m: (torch.randn(2, 4, width, 3),), (8, 16), {"x": "BHWF"})
+    derivation = derive_for(traced.graph, ADAM)
+    model = GraphModel(traced.graph, derivation, parameterize(derivation, ADAM),
+                       Shape(traced.base_sizes, traced.ratios({"width": 8}), {}))
+    with pytest.raises(NotImplementedError,
+                       match=rf"x: an input with several position axes \(extents \[4, {width}\]\)"):
+        step_constants(model, ADAM, batch=2, seq_len=4)
+
+
 def test_step_constant_input_positions_follow_the_ratios():
     from tensor_engine.graph import Graph
     from tensor_engine.step_constants import StepContext, _input_positions
