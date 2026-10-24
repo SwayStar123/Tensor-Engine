@@ -119,9 +119,9 @@ def embedding(x: torch.Tensor, w: torch.Tensor, factor: float = 1.0, padding_idx
 
 def renorm_columns_(stored: torch.Tensor, columns: torch.Tensor, multiplier: float, radius: float,
                     p: float) -> None:
-    """torch's ``embedding_renorm_`` of the masked columns of ``multiplier * stored``, in place on ``stored`` and outside
-    autograd (the gradient sees the renormalised values)."""
-    assert stored.is_contiguous(), "the renormalisation is in place, so it needs a view of the stored parameter"
+    """torch's ``embedding_renorm_`` of the masked columns of ``multiplier * stored``, in place on ``stored`` and
+    outside autograd (the gradient sees the renormalised values)."""
+    assert stored.is_contiguous(), f"an in-place renorm needs a contiguous table, not strides {stored.stride()}"
     matrix = stored.view(-1, stored.shape[-1])
     with torch.no_grad():
         norms = abs(multiplier) * torch.linalg.vector_norm(matrix, p, dim=0)

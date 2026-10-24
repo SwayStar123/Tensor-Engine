@@ -50,6 +50,20 @@ def _trace(functional=True, **options):
     return trace(build, lambda _m: (TOKENS,), (4, 8), {"tokens": "BT"}), built[0]
 
 
+@pytest.fixture
+def compared(monkeypatch):
+    """What the trace-time check compares, in order."""
+    seen = []
+    original = frontend._compare_check_tensor
+
+    def spy(module, graph, what, scale):
+        seen.append(what)
+        original(module, graph, what, scale)
+
+    monkeypatch.setattr(frontend, "_compare_check_tensor", spy)
+    return seen
+
+
 def _engine_table_around_forward(traced, module, multiplier=1.0):
     """The engine's stored table (vocab x width) before and after one forward pass, at the effective multiplier."""
     ratios = {**traced.ratios({"width": 4}), "scale": multiplier}
@@ -150,19 +164,45 @@ class ViewedHead(nn.Module):
         return F.linear(self.embed(tokens), head)
 
 
-def test_a_head_viewing_the_table_before_its_renormalisation_passes_the_full_check(monkeypatch):
-    compared = []
-    original = frontend._compare_check_tensor
-
-    def spy(module, graph, what, scale):
-        compared.append(what)
-        original(module, graph, what, scale)
-
-    monkeypatch.setattr(frontend, "_compare_check_tensor", spy)
+def test_a_head_viewing_the_table_before_its_renormalisation_passes_the_full_check(compared):
     torch.manual_seed(0)
     traced = trace(ViewedHead, lambda _m: (TOKENS,), (4, 8), {"tokens": "BT"})
     assert traced.graph.params["embed.weight"].ball == NormBall(0.5)
     assert "constrained parameter 'embed.weight' after the forward pass" in compared
+
+
+class BlockWithTable(nn.Module):
+    def __init__(self, width):
+        super().__init__()
+        self.embed = nn.Embedding(7, width, max_norm=0.5)
+        self.proj = nn.Linear(width, width, bias=False)
+
+    def forward(self, x, tokens):
+        return x + self.proj(torch.relu(x)) + self.embed(tokens)
+
+
+class StackedTables(nn.Module):
+    """A repeated block (``blocks``, the depth stack) with its own balled table."""
+
+    def __init__(self, width):
+        super().__init__()
+        self.embed = nn.Embedding(7, width)
+        self.blocks = nn.ModuleList([BlockWithTable(width)])
+        self.head = nn.Linear(width, 7, bias=False)
+
+    def forward(self, tokens):
+        x = self.embed(tokens)
+        for block in self.blocks:
+            x = block(x, tokens)
+        return self.head(x)
+
+
+def test_a_balled_table_in_a_repeated_block_is_compared_at_its_stack_layer(compared):
+    torch.manual_seed(0)
+    traced = trace(StackedTables, lambda _m: (TOKENS,), (4, 8), {"tokens": "BT"}, stacks={"blocks": "depth"})
+    assert {name for name, param in traced.graph.params.items() if param.ball} == {"blocks.0.embed.weight"}
+    assert [what for what in compared if what.startswith("constrained")] == [
+        "constrained parameter 'blocks.0.embed.weight' after the forward pass"]
 
 
 @pytest.mark.parametrize("probe", [False, True])
@@ -315,12 +355,6 @@ def test_embedding_options_must_not_vary_with_the_scaling_axis():
         trace(Varying, lambda _m: (TOKENS,), (4, 8), {"tokens": "BT"})
 
 
-# ----- the rule: when the ball binds along a scaling axis --------------------------------------------------------
-
-def _ball_issues(derivation):
-    return [issue for issue in derivation.issues if "norm ball" in issue]
-
-
 def test_nn_embedding_options_must_not_vary_with_the_scaling_axis():
     class Varying(nn.Module):
         def __init__(self, width):
@@ -332,6 +366,18 @@ def test_nn_embedding_options_must_not_vary_with_the_scaling_axis():
 
     with pytest.raises(FrontendError, match="must not vary with a scaling axis"):
         trace(Varying, lambda _m: (TOKENS,), (4, 8), {"tokens": "BT"})
+
+
+@pytest.mark.parametrize("max_norm, norm_type, message", [(1.0, 0.5, "p >= 1"), (float("inf"), 2.0, "finite radius")])
+def test_an_nn_embedding_ball_without_a_finite_radius_or_with_p_below_one_rejects(max_norm, norm_type, message):
+    with pytest.raises(FrontendError, match=message):
+        _trace(functional=False, max_norm=max_norm, norm_type=norm_type)
+
+
+# ----- the rule: when the ball binds along a scaling axis --------------------------------------------------------
+
+def _ball_issues(derivation):
+    return [issue for issue in derivation.issues if "norm ball" in issue]
 
 
 def test_a_norm_ball_on_a_weight_manifold_is_not_derived():

@@ -423,8 +423,8 @@ class Traced:
         if engine_name in self.constant_parameter_maps:
             raise ValueError(f"{name}: a value-changing map of a parameter requires a unit multiplier, got {value}")
         if graph_param is not None and graph_param.ball is not None:
-            raise ValueError(f"{name}: a parameter with a norm ball (max_norm) requires a unit multiplier, got {value}: "
-                             "torch would renormalise the scaled temporary, not the stored table")
+            raise ValueError(f"{name}: a parameter with a norm ball (max_norm) requires a unit multiplier, got "
+                             f"{value}: torch would renormalise the scaled temporary, not the stored table")
 
     def apply_multipliers(self, model: nn.Module, rules: Mapping[str, Rule],
                           scale: Mapping[str, float],
@@ -1438,7 +1438,7 @@ class _Builder:
         self.dims: dict[tuple[int, ...], Dim] = {}
         self.values: dict[str, Any] = {}
         self.groups: dict[str, tuple] = {}         # node name -> the node in every build (base first)
-        self.lookup_balls: dict[str, set] = {}     # parameter -> the norm balls (None: none) of its untransposed lookups
+        self.lookup_balls: dict[str, set] = {}     # parameter -> its lookups' norm balls (None: none)
         self.param_owner: dict[int, str] = {}      # data_ptr -> first parameter name (tied weights)
         self.traced = Traced(self.g, {a: v[0] for a, v in axes.items()}, stacks=dict(stacks))
         self.modules = [dict(m.named_modules()) for m in models]
@@ -2368,7 +2368,7 @@ class _Builder:
 
     def limit_lookup_rows(self, y: Tensor, max_norm: float | None, norm_type: float) -> None:
         """torch's ``max_norm``: the looked-up rows (the graph's columns) are renormalised in place into the norm ball
-        before the lookup. Every lookup of a table must carry the same ball, since the renormalisation edits the table."""
+        before the lookup. Every lookup of a table carries the same ball, since the renormalisation edits the table."""
         ball = None if max_norm is None else NormBall(float(max_norm), float(norm_type))
         try:
             if ball is not None:
