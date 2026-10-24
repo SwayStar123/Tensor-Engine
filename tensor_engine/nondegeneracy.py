@@ -39,7 +39,7 @@ from .claims import core as claims_core
 from .claims import solver_certificates as sc
 from .exponents import ONE, Affine, Var
 from .graph import Graph, Op
-from .lp import Polyhedron
+from .lp import Polyhedron, solve_exact
 from .onset import DegenerateInit, Onset, onset  # noqa: F401  (re-exported)
 
 # =============================================================================================================
@@ -460,7 +460,7 @@ def _preferred_dual(cert: sc.Certificate, fixed: dict[int, Fraction], target: in
         equations = [({r: rows[r][0][i] for r in indices if i in rows[r][0]}, Fraction(int(i == target)))
                      for i in free]
         equations.append(({r: cost[r] for r in indices}, cert.point[target]))
-        return sc._solve_exact(equations, indices)
+        return solve_exact(equations, indices)
 
     exact = repair(support)
     if exact is None or any(y < 0 for y in exact.values()):

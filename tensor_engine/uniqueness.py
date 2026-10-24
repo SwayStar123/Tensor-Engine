@@ -60,7 +60,7 @@ from fractions import Fraction
 from . import rules, solve
 from .claims import solver_certificates as sc
 from .exponents import Mono, Var
-from .lp import Polyhedron, Row
+from .lp import Polyhedron, Row, rational, solve_exact
 
 REPORTED = ("sigma", "mu", "alpha")     # the quantities `derive` reports per parameter / multiplier
 TOL = 1e-9
@@ -269,12 +269,12 @@ class Space:
         result = Polyhedron(constraints, m).maximize({r: -float(g) for r, g in gap.items()})
         if not result.optimal or result.value < TOL:
             raise ValueError("an infeasible case has no Farkas certificate")
-        y = {r: sc._rational(v) for r, v in enumerate(result.x) if v > TOL}
+        y = {r: rational(v) for r, v in enumerate(result.x) if v > TOL}
         if sc._residual_of(rows, y, fixed, {}) or not sum(v * gap[r] for r, v in y.items()) < 0:
             support = sorted(y)
             equations = [({r: rows[r][0][i] for r in support if i in rows[r][0]}, Fraction(0)) for i in free]
             equations.append(({r: gap[r] for r in support}, Fraction(-1)))
-            solved = sc._solve_exact(equations, support)
+            solved = solve_exact(equations, support)
             if solved is None or any(v < 0 for v in solved.values()):
                 raise ValueError("could not repair the Farkas multipliers")
             y = {r: v for r, v in solved.items() if v != 0}
@@ -317,7 +317,7 @@ def _direction(space: Space, pivots: list[int], p: int, reads: list[int]) -> lis
         result = Polyhedron(compensated, 2 * n).maximize({k: -1.0 for k in range(2 * n)})
         if not result.optimal:
             continue
-        d = [sc._rational(result.x[i] - result.x[n + i]) for i in range(n)]
+        d = [rational(result.x[i] - result.x[n + i]) for i in range(n)]
         ok = d[p] < 0 and d[partner] > 0 and all(d[i] == 0 for i in fixed_zero)
         ok = ok and all((sum(c * d[i] for i, c in form.items()) == 0) if len(form) >= 2 and r not in cert.frozen
                         else (sum(c * d[i] for i, c in form.items()) <= 0) for r, (form, _) in enumerate(cert.rows))
@@ -335,7 +335,7 @@ def _witness(space: Space, unproved: Unproved, fixed_extra) -> list[Fraction] | 
     ``fixed_extra``, close to the float point; None if rationalising it breaks a row."""
     cert = space.cert
     free = set(cert.order) - set(fixed_extra)
-    fixed = {**space.fixed(fixed_extra), **{i: sc._rational(unproved.point[i]) for i in free}}
+    fixed = {**space.fixed(fixed_extra), **{i: rational(unproved.point[i]) for i in free}}
     try:
         chosen = sc._carriers(space.rows, space.n, fixed, cert.disjunctions)
         return sc._complete_point(space.rows + chosen, space.n, fixed)

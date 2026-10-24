@@ -5,7 +5,7 @@ from collections.abc import Sequence
 from dataclasses import replace
 from fractions import Fraction
 
-from .lp import DENOMINATOR, Polyhedron, combination, exact_dual, infeasibility_witness, rational_point
+from .lp import Polyhedron, combination, exact_dual, infeasibility_witness, rational, rational_point
 from .parametric import (Affine, AtlasEmpty, AtlasLeaf, AtlasSplit, AtlasTree,
                          DisjunctiveCertificate, FamilyCertificate, InfeasibleCertificate,
                          ParameterRegion, ParametricAtlas, ParametricBranch, ParametricFamily,
@@ -138,7 +138,7 @@ def _unbounded_certificate(family: ParametricFamily, stage: int, parameter: tupl
     result = linprog([0.0] * n, A_ub=a_ub, b_ub=b_ub, bounds=bounds, method="highs")
     if not result.success:
         raise ValueError(f"could not reconstruct recession direction for stage {family.names[target]}")
-    direction = tuple(Fraction(float(value)).limit_denominator(DENOMINATOR) for value in result.x)
+    direction = tuple(rational(value) for value in result.x)
     rows = [(row.form, row.bound[0] + sum(a * b for a, b in zip(row.bound[1], parameter)))
             for row in family.rows]
     feasible = Polyhedron(rows, n).maximize({}, fixed)

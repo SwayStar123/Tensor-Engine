@@ -80,7 +80,13 @@ class SearchCertificate:
         return self.result or []
 
 
-def _solve_exact(equations: list[tuple[dict[int, Fraction], Fraction]], unknowns: list[int]) -> dict[int, Fraction] | None:
+def rational(value: float) -> Fraction:
+    """A solver float as a fraction of denominator at most DENOMINATOR."""
+    return Fraction(float(value)).limit_denominator(DENOMINATOR)
+
+
+def solve_exact(equations: list[tuple[dict[int, Fraction], Fraction]],
+                unknowns: list[int]) -> dict[int, Fraction] | None:
     """Solve sparse rational equations, setting free unknowns to zero."""
     column = {unknown: i for i, unknown in enumerate(unknowns)}
     matrix = [[Fraction(0)] * (len(unknowns) + 1) for _ in equations]
@@ -131,8 +137,7 @@ def exact_dual(rows: Sequence[Row], fixed: Collection[int], form: dict[int, Frac
     the rows), from a HiGHS dual: the
     rationalised dual, else the exact solution on its support, else on the support of a basic solution over the rows
     the dual uses (a degenerate dual's support is dependent, and its exact solve can go negative)."""
-    dual = {r: Fraction(float(value)).limit_denominator(DENOMINATOR)
-            for r, value in enumerate(multipliers) if value > TOL}
+    dual = {r: rational(value) for r, value in enumerate(multipliers) if value > TOL}
 
     def residual(candidate):
         combined = combination(rows, candidate)
@@ -148,7 +153,7 @@ def exact_dual(rows: Sequence[Row], fixed: Collection[int], form: dict[int, Frac
     def solved_on(support):
         equations = [({r: rows[r][0][i] for r in support if i in rows[r][0]}, form.get(i, Fraction(0)))
                      for i in free]
-        return _solve_exact(equations, support)
+        return solve_exact(equations, support)
 
     def basic_support():
         from scipy.optimize import linprog
@@ -177,7 +182,7 @@ def exact_dual(rows: Sequence[Row], fixed: Collection[int], form: dict[int, Frac
 def rational_point(rows: Sequence[Row], fixed: dict[int, Fraction], values: Sequence[float]) -> list[Fraction]:
     """Rationalise a solver point and repair its free coordinates exactly when rounding breaks feasibility."""
     n = len(values)
-    point = [fixed[i] if i in fixed else Fraction(float(values[i])).limit_denominator(DENOMINATOR) for i in range(n)]
+    point = [fixed[i] if i in fixed else rational(values[i]) for i in range(n)]
     if all(sum(c * point[i] for i, c in form.items()) <= bound for form, bound in rows):
         return point
     slack = [float(bound) - sum(float(c) * values[i] for i, c in form.items()) for form, bound in rows]
@@ -185,7 +190,7 @@ def rational_point(rows: Sequence[Row], fixed: dict[int, Fraction], values: Sequ
     equations = [({i: c for i, c in form.items() if i in free},
                   bound - sum(c * fixed[i] for i, c in form.items() if i in fixed))
                  for (form, bound), gap in zip(rows, slack) if abs(gap) < TOL]
-    repaired = _solve_exact(equations, free)
+    repaired = solve_exact(equations, free)
     if repaired is None:
         raise ValueError("could not reconstruct exact primal point")
     point = [fixed[i] if i in fixed else repaired[i] for i in range(n)]
@@ -245,7 +250,7 @@ def infeasibility_witness(rows: Sequence[Row], n: int,
     equations = [({r: rows[r][0].get(i, Fraction(0)) for r in support}, Fraction(0))
                  for i in range(n) if i not in fixed]
     equations.append(({r: adjusted(rows[r], fixed) for r in support}, Fraction(-1)))
-    repaired = _solve_exact(equations, support)
+    repaired = solve_exact(equations, support)
     if repaired is None or any(value < 0 for value in repaired.values()):
         raise ValueError("could not repair an infeasibility witness")
     return {r: value for r, value in repaired.items() if value}
