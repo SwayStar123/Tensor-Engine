@@ -457,8 +457,8 @@ class StepResponse:
     # a spectral step: the coherence ratio R of its uses weighted by the map's partial divergence (`stein_shared`; None: the
     # law's own, `use_kernels.Coherence.shared`, which an entrywise step has)
     shared: float | None = None
-    template: object = field(default=None, compare=False, repr=False)   # its S_D M Lambda (`use_kernels.Coherence.template`)
-    kernel: object = field(default=None, compare=False, repr=False)     # its S_D M
+    template: object = field(default=None, compare=False, repr=False)   # its S_D M (`use_kernels.Coherence.template`)
+    sm: object = field(default=None, compare=False, repr=False)         # its S_D M
 
 
 @dataclass(frozen=True)
@@ -673,9 +673,9 @@ def stein_shared(law: GradientLaw, f: Callable, df: Callable, normalised: bool) 
     tr = float(np.trace(sm))
     if tr <= 0:
         return None, (None, None)
-    # the loss gradient's correlation across uses is not applied here (unlike `use_kernels.coherence`): the divergence weights
-    # x_q^T D x_u of an orthogonalising map are not positive (D is small, even negative, along the shared directions the
-    # loss correlation would weight), and the gain they would normalise is the spectrum's, not tr(S_D M Lambda)
+    # the signals' data-law covariance Gamma is not applied here (unlike `use_kernels.coherence`): the divergence weights
+    # x_q^T D x_u of an orthogonalising map are not positive (D is small, even negative, along the shared directions Gamma
+    # would weight), and the gain they would normalise is the spectrum's, not tr(S_D Gamma)
     block = project(sm, coh.batch)
     return max(float(law.uses * np.sum(sm * sm.T) / tr ** 2), 1.0), (block, block)
 
@@ -781,11 +781,11 @@ class ParamStep:
 
     @property
     def template(self):
-        """The uses' weights S M Lambda of its coherent logit change and S M (`use_kernels.Coherence.template`, `kernel`; a
-        spectral step's S_D M Lambda and S_D M)."""
+        """The uses' weights S Gamma of its coherent logit change and S M (`use_kernels.Coherence.template`, `sm`; a
+        spectral step's S_D M for both)."""
         if self.response.template is not None:
-            return self.response.template, self.response.kernel
-        return (None, None) if self.coherence is None else (self.coherence.template, self.coherence.kernel)
+            return self.response.template, self.response.sm
+        return (None, None) if self.coherence is None else (self.coherence.template, self.coherence.sm)
 
     def cross_factor(self, other: "ParamStep", uses: float) -> float:
         """The overlap of two parameters' coherent logit changes over their aligned parts: 1 + s s' (R' - 1) with R' the
@@ -793,10 +793,10 @@ class ParamStep:
         itself, `shared_factor`."""
         if other is self:
             return self.shared_factor
-        (a, _), (b, b_kernel) = self.template, other.template
+        (a, _), (b, b_sm) = self.template, other.template
         if a is None or b is None:
             return 1.0
-        return 1.0 + self.share * other.share * (cross_shared(a, b, b_kernel, uses) - 1.0)
+        return 1.0 + self.share * other.share * (cross_shared(a, b, b_sm, uses) - 1.0)
 
     @property
     def gain(self) -> float:

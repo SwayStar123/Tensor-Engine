@@ -413,6 +413,18 @@ def test_pair_correlation_uses_the_tensor_position_extent():
     assert sc.pair_correlation(x) == pytest.approx((4 * 0.4 + 5 * 0.1) / 9)
 
 
+def test_a_sum_zero_gradient_on_a_constant_input_has_exactly_zero_variance():
+    """tr(Gamma S) is a variance: sum-zero signals on a constant input (a key bias) give exactly 0, not a rounding below it;
+    a genuinely negative value (not covariances) is refused."""
+    from tensor_engine.use_kernels import Uses, coherence, equicorrelated
+
+    t = 7
+    signals = Uses(equicorrelated(t, -1.0 / (t - 1)), 0.0)
+    assert coherence(Uses(np.ones((t, t)), 1.0), signals, 3).effective_uses == 0.0
+    with pytest.raises(ValueError, match="negative gradient variance"):
+        coherence(Uses(np.ones((t, t)), 1.0), Uses(-np.eye(t), 0.0), 3)
+
+
 def test_coherence_refuses_a_gradient_without_a_loss_kernel():
     """No substitute (such as the loss's own query-axis kernel) for a gradient that carries no kernel to its axis."""
     from dataclasses import replace
@@ -672,13 +684,26 @@ def test_gpt_residual_merge_retains_the_loss_kernel_for_value_projection():
     assert law.coherence.effective_uses == pytest.approx(expected_effective_uses, rel=1e-12)
     assert law.coherence.shared == pytest.approx(expected_shared, rel=1e-12)
 
+GPT_MATRICES = {f"{name}{layer}" for name in ("W_q", "W_k", "W_v", "W_o", "W_up", "W_down") for layer in (0, 1)} | {
+    "wte", "wpe", "head"}
+
+
 @pytest.mark.slow
 def test_gpt_matrix_gains_match_the_measured_first_step_for_adam():
     graph, base = gpt(2), {"vocab": 64, "ctx": 16, "d_model": 64, "heads": 4, "head_dim": 16, "d_ff": 256}
     sc = predict(graph, ADAM, base, {"width": 1.0}, 8, 16)
     ms = measure(graph, ADAM, base, {"width": 1.0}, 8, 16, seeds=3)
-    matrices = {"W_q0", "W_k0", "W_v0", "W_o0", "W_up0", "W_down0", "W_up1", "W_down1", "wte", "wpe", "head"}
-    check(sc, ms, matrices, 0.20)
+    check(sc, ms, GPT_MATRICES, 0.20)
+
+
+@pytest.mark.slow
+def test_gpt_matrix_gains_match_the_measured_first_step_for_sgd():
+    """SGD's gain is E ||G||_F^2 itself (no normalisation): the 30% budget of the MLP SGD test. The key biases' gradient is
+    exactly zero (softmax shift invariance), so their gain is exactly 0, not a rounding below it."""
+    graph, base = gpt(2), {"vocab": 64, "ctx": 16, "d_model": 64, "heads": 4, "head_dim": 16, "d_ff": 256}
+    sc = predict(graph, SGD, base, {"width": 1.0}, 8, 16)
+    assert sc.params[("b_k0", 0)].gain == 0.0 and sc.params[("b_k1", 0)].gain == 0.0
+    check(sc, measure(graph, SGD, base, {"width": 1.0}, 8, 16, seeds=3), GPT_MATRICES, 0.30)
 
 
 @pytest.mark.slow

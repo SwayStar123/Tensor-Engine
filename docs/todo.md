@@ -653,7 +653,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        position-varying query. Square causal attention: W_q's signal covariance (the query axis, independent rows) misses
        the executed one by about half (the first row has no score gradient; findings 2026-10-23); W_v's kernel is 10%
        off at the i.i.d. law and its step coherence 6-7% low (unexplained); `use_kernels.coherence`'s formula is
-       checked only on executed covariances, not against measured first-step gains of these projections;
+       checked only on executed covariances, not against measured first-step gains of these projections; Muon's
+       single-draw step constants are noise-dominated at small K (mlp, T = 3, skewed law: W_h1's gain 2.42 or 3.55 with
+       another fixed-seed stream of `use_kernels.draw`), so they need several draws or a larger K;
        position sums and maxima, feature maxima (winner-dependent backward and TP rules are missing),
        growing-count scaling rules outside feature reductions,
        exact tied-leading max-pool TP expansions, position-mean, spatial-pool and spatial-transform covariance-aware

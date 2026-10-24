@@ -183,6 +183,8 @@ def mean_sum_p2(keys: int, score_rms: float, samples: int = 20000) -> float:
     """Expected sum of squared softmax weights for i.i.d. Gaussian scores."""
     if keys == 1:
         return 1.0
+    if score_rms < 1e-6:                    # uniform weights
+        return 1.0 / keys
     return float((softmax_draws(keys, score_rms, samples) ** 2).sum(axis=1).mean())
 
 
@@ -193,14 +195,7 @@ def _row_mean(per_row, seq_len: int, mask: str) -> float:
 def softmax_forward_energy(seq_len: int, score_rms: float, mask="causal") -> float:
     """Position-averaged squared-weight energy of Gaussian-score softmax rows."""
     score_rms = round(score_rms, 3)
-
-    def row(keys: int) -> float:
-        if keys == 1:
-            return 1.0
-        if score_rms < 1e-6:
-            return 1.0 / keys
-        return mean_sum_p2(keys, score_rms)
-    return _row_mean(row, seq_len, mask)
+    return _row_mean(lambda keys: mean_sum_p2(keys, score_rms), seq_len, mask)
 
 
 def _backward_row_energy(keys: int, score_rms: float, row_energy) -> float:

@@ -15,6 +15,7 @@ from tests.step_constants_cases import (
     test_signal_kernel_mutants_fail_the_executed_comparison,
     test_an_elementwise_map_of_the_scores_drops_the_softmax_row_structure,
     test_coherence_refuses_a_gradient_without_a_loss_kernel,
+    test_a_sum_zero_gradient_on_a_constant_input_has_exactly_zero_variance,
     test_add_mixes_source_axis_spreads_at_the_source_extent,
     test_auxiliary_stats_keep_the_source_position_extent,
     test_zero_backward_stats_keep_the_source_position_extent,
@@ -30,6 +31,7 @@ from tests.step_constants_cases import (
     test_group_constants_equalise_the_group_gains,
     test_gpt_residual_merge_retains_the_loss_kernel_for_value_projection,
     test_gpt_matrix_gains_match_the_measured_first_step_for_adam,
+    test_gpt_matrix_gains_match_the_measured_first_step_for_sgd,
     test_hyperp_head_and_embedding_gains_on_the_sphere,
 
 )

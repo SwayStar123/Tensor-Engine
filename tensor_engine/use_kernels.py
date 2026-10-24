@@ -123,16 +123,16 @@ class Coherence:
     """What the use correlations do to a weight's step (see the module docstring)."""
     effective_uses: float       # tr(Gamma S) = sum(Gamma o S): the gradient's variance over ms_delta ms_x
     sign_action: float          # tr(M S Gamma S) / (K tr(Gamma S)): per use, E gamma_q^2 / (w ms_x) summed over the keys' mixing M
-    shared: float               # K tr((S M)^2) / tr(S M)^2, at least 1 for correlated uses of equal strength
+    shared: float               # K tr(M S Gamma S) / tr(S Gamma)^2 (Gamma = M without a kernel), at least 1
     mixed_uses: float = 1.0     # tr(S M) / K: the cross-use terms of E sum_uu' M_uu' <x_u, x_u'> over the diagonal's (1: none)
     inputs: Uses | None = field(default=None, compare=False, repr=False)      # the structures it was computed from
     signals: Uses | None = field(default=None, compare=False, repr=False)
     batch: int = 0
-    # S M at the mean correlations: the uses' weights of the coherent logit change, whose overlap between two parameters is
-    # their cross coherence (`cross_shared`)
+    # S Gamma (S M without a kernel) at the mean correlations: the uses' weights of the coherent logit change, whose overlap
+    # between two parameters is their cross coherence (`cross_shared`)
     template: "Block | None" = field(default=None, compare=False, repr=False)
-    loss: Uses | None = field(default=None, compare=False, repr=False)      # the loss gradient's correlation it used
-    kernel: "Block | None" = field(default=None, compare=False, repr=False)  # S M (the template without the loss correlation)
+    gamma: Uses | None = field(default=None, compare=False, repr=False)     # the signals' covariance Gamma it used, if given
+    sm: "Block | None" = field(default=None, compare=False, repr=False)     # S M (the template with the Jacobian Gram)
 
 
 def dense(u: Uses, batch: int) -> np.ndarray:
@@ -165,8 +165,7 @@ def coherence(s: Uses, g: Uses, batch: int, mixing: Uses | None = None, inputs: 
     eta^2 Sum_uu' M_uu' x_u^T G^T G x_u' has mean ~ tr(M S Gamma S) (Gaussian factorisation of the inputs and signals, a
     Jacobian isotropic over features, J_vu^T J_vu' = M_uu' I); so the coherent energy over the aligned one is
     K tr(M S Gamma S) / tr(S Gamma)^2, invariant to the scale of M and Gamma (both carried at unit mean diagonal, as every
-    `Uses`). It replaces tr(S M Lambda M S) / tr(S M Lambda)^2, which read Gamma off the loss
-    correlation Lambda on the loss's own position axis."""
+    `Uses`)."""
     if inputs is not None:
         s = finite_width(s, inputs)
     t = s.seq
@@ -174,6 +173,12 @@ def coherence(s: Uses, g: Uses, batch: int, mixing: Uses | None = None, inputs: 
     m = g if mixing is None else mixing
     bs, bg, bm = Block.of(s, batch), Block.of(g, batch), Block.of(m, batch)
     effective = (bg @ bs).trace()
+    # a variance, tr(Gamma S) >= 0, of order K for unit-diagonal structures: a structural zero (sum-zero signals on a constant
+    # input, a key bias) rounds to either side of 0 at 1e-15 K, so below 1e-9 K it is exactly 0
+    if effective < -1e-9 * k:
+        raise ValueError(f"negative gradient variance tr(Gamma S) = {effective:g}: the use structures are not covariances")
+    if effective <= 1e-9 * k:
+        effective = 0.0
     sm = bs @ bm
     yy, ysy_extra = _spread_terms(s, m, g, batch)
     tr_sm = sm.trace()
@@ -204,11 +209,11 @@ def project(matrix: np.ndarray, batch: int) -> Block:
     return Block(within - across, across, batch)
 
 
-def cross_shared(a: Block, b: Block, b_kernel: Block, uses: float) -> float:
-    """K tr(A B'^T) / (tr A tr B) for two parameters' templates S M Lambda (`Coherence.template`; B' = S' M', b's `kernel`): the
+def cross_shared(a: Block, b: Block, b_sm: Block, uses: float) -> float:
+    """K tr(A B'^T) / (tr A tr B) for two parameters' templates S Gamma (`Coherence.template`; B' = S' M', b's `sm`): the
     overlap of their coherent logit changes over the uses relative to their aligned parts (for one parameter it is
     `Coherence.shared` at the mean correlations)."""
-    bt = Block(b_kernel.e.T, b_kernel.f.T, b_kernel.batch)
+    bt = Block(b_sm.e.T, b_sm.f.T, b_sm.batch)
     ta, tb = a.trace(), b.trace()
     return float(uses * (a @ bt).trace() / (ta * tb)) if ta > 0 and tb > 0 else 1.0
 
@@ -224,7 +229,10 @@ def draw(u: Uses, batch: int, rows: int, rng: np.random.Generator, spectrum: np.
     inner = u.within - across
     w, v = np.linalg.eigh((inner + inner.T) / 2)
     colour = v * np.sqrt(np.clip(w, 0.0, None))
-    wa, va = np.linalg.eigh(across)
-    shared = rng.standard_normal((rows, t)) @ (va * np.sqrt(np.clip(wa, 0.0, None))).T
+    if np.all(across == across[0, 0]):      # one shared scalar per row (the draw stream of a constant between-sequence part)
+        shared = rng.standard_normal((rows, 1)) * np.sqrt(max(float(across[0, 0]), 0.0))
+    else:
+        wa, va = np.linalg.eigh(across)
+        shared = rng.standard_normal((rows, t)) @ (va * np.sqrt(np.clip(wa, 0.0, None))).T
     out = np.concatenate([shared + rng.standard_normal((rows, t)) @ colour.T for _ in range(batch)], axis=1)
     return out if spectrum is None else np.sqrt(spectrum)[:, None] * out
