@@ -27,6 +27,7 @@ import torch
 import torch.nn.functional as F
 
 from .graph import Graph, Op, Tensor
+from .norm_ball import is_column_lookup, renorm
 from .parameterize import Rule
 from . import roles
 from . import torch_ops as ops
@@ -342,9 +343,10 @@ class GraphModel(torch.nn.Module):
         xs = [values[t] for t in op.inputs]
         w = None
         if op.param is not None:
-            multiplier = self.use_multiplier(op)
-            of(op).constrain(op, xs, self.params[self._key(op, layer)], multiplier)
-            w = self.params[self._key(op, layer)] * multiplier
+            stored, multiplier = self.params[self._key(op, layer)], self.use_multiplier(op)
+            if op.param.ball is not None and is_column_lookup(op):
+                renorm(op, xs, stored, multiplier)
+            w = stored * multiplier
             if op.attrs.get("parameter_detached"):
                 w = w.detach()
             if "parameter_map" in op.attrs:

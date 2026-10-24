@@ -10,7 +10,6 @@ from ..claims import (LINEAR_BACKWARD_ALIGNED, LINEAR_BACKWARD_RANDOM, LINEAR_IN
                       LINEAR_LOOKUP, LINEAR_ZERO_INIT_GROWN, SPARSE_ALIGNED_SUM)
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Dim, Graph, Tensor, as_dims
-from ..norm_ball import is_column_lookup
 from ..param_geometry import is_lookup_input
 from .base import POSITION, Primitive, base_std, passes, weight_std
 
@@ -241,14 +240,6 @@ class Linear(Primitive):
                                        **op.attrs.get("embedding", {}))
         return torch_ops.linear(xs[0], w, len(op.param.out_dims), len(op.param.in_dims), ctx.factor(op),
                                 transpose=bool(op.attrs.get("transpose")))
-
-    def constrain(self, op, xs, stored, multiplier):
-        """A lookup of a table with a norm ball renormalises the columns it reads; other uses read the clipped table."""
-        ball = op.param.ball
-        if ball is not None and is_column_lookup(op):
-            from .. import torch_ops
-            columns = xs[0].reshape(-1, xs[0].shape[-1]).ne(0).any(0)
-            torch_ops.renorm_columns_(stored, columns, multiplier, ball.radius, ball.p)
 
     def predict(self, op, xs, ctx):
         x, rho = xs[0]

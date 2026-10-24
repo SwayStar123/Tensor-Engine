@@ -41,6 +41,14 @@ def is_column_lookup(op: Op) -> bool:
             and not op.attrs.get("transpose") and is_lookup_input(op.inputs[0]))
 
 
+def renorm(op: Op, xs: list, stored, multiplier: float) -> None:
+    """Before the column lookup ``op`` runs: its ball renormalises the columns it reads (of ``multiplier * stored``), in
+    place on ``stored``; the parameter's other uses read the clipped table."""
+    from . import torch_ops
+    columns = xs[0].reshape(-1, xs[0].shape[-1]).ne(0).any(0)
+    torch_ops.renorm_columns_(stored, columns, multiplier, op.param.ball.radius, op.param.ball.p)
+
+
 def ball_effects(graph: Graph, scales: dict[str, ParamScales]) -> tuple[list[str], list[Stated]]:
     """(issues, stated) for the graph's norm balls. ``scales`` are those of the effective weight, which is what the ball
     constrains (a lookup's output factor acts after the renormalisation). The column norm's exponent against the fixed

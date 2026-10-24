@@ -279,7 +279,7 @@ class Graph:
 
     def limit_columns(self, y: Tensor, ball: NormBall) -> None:
         """The column lookup ``y`` renormalises the columns it reads into ``ball`` before reading them, in place on
-        the parameter (`Primitive.constrain`); the parameter's other uses read the clipped table. A column is a row of
+        the parameter (`norm_ball.renorm`); the parameter's other uses read the clipped table. A column is a row of
         torch's ``(vocab, dim)`` embedding table."""
         op = y.producer
         if op is None or not is_column_lookup(op):

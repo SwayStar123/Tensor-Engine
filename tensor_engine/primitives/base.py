@@ -410,10 +410,6 @@ class Primitive:
         """The output from the input values and the parameter as used (multiplier x stored; None without one)."""
         raise NotImplementedError(self.kind)
 
-    def constrain(self, op: Op, xs: list, stored, multiplier: float) -> None:
-        """Before ``run``: this use's in-place update of its stored parameter (a norm ball, `Param.ball`); the default
-        leaves it."""
-
     def predict(self, op: Op, xs: list[Moments], ctx) -> Moments:
         """The output's `Moments` at init from the inputs'. An op may leave what a consumer needs beyond the
         consumer's inputs' moments in ``ctx.notes`` (keyed by its output tensor; one prediction pass), e.g. softmax
